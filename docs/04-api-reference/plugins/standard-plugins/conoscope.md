@@ -10,17 +10,17 @@ related: ["plugins.index","plugins.capabilities","engine.file-io","flow.session"
 
 # Conoscope 图像、采集与分析
 
-Conoscope 是 VAM/锥镜图像观察、关注点采样、色域/对比度计算与导出插件。本主题是其单一正文；源码旁 README 保留包入口和必要风险，`Docs/ARCHITECTURE.md` 只指向这里。
+Conoscope 用于 VAM/锥镜图像观察、关注点采样、色域和对比度计算与导出。包内 README 保留入口与运行前提。
 
 ## 入口与运行依赖
 
-宿主 Tool 菜单的 `VAM` 进入 `ConoscopeWindow`。文件打开、ImageEditor 右键和采集结果入口统一通过 `ConoscopeDocument.CanOpenFile` 检查：支持 32 位浮点 XYZ CVCIE，以及带有可重放 XYZ 校正参数的三通道 CVRAW。入口依据文件的测量能力，不受编辑器当前显示 RGB 或单通道 Y 的影响；不允许把未校正 RAW 的 RGB 当作 XYZ。模块入口负责寻找/打开窗口，单文档 View 不靠静态 Window 单例刷新业务状态。
+宿主 Tool 菜单的 `VAM` 打开 `ConoscopeWindow`。文件、ImageEditor 右键和采集入口统一调用 `ConoscopeDocument.CanOpenFile`，接受浮点 XYZ CVCIE 和带可重放 XYZ 校正参数的三通道 CVRAW。判断依据是文件内容，与当前显示通道无关。禁止把未校正 RGB 当作 XYZ。模块定位窗口，文档页独立刷新。
 
-身份和最低宿主要求读取 `manifest.json`，发布版本以 `Conoscope.csproj` 生成的 DLL `FileVersion` 为准。当前工程为 Windows/x64、`net10.0-windows` WPF，引用 Engine、ImageEditor 和 Solution；完整运行还依赖匹配的 ColorVision/cvColorVision 库、OpenCV 及所用功能的供应商运行库，不能只交付一个插件 DLL。`CVCommCore.*` / `MQTTMessageLib.*` 当前类型来源与旧独立程序集的兼容要求见 [cvColorVision 命名空间与程序集](../../engine-components/cvColorVision.md#命名空间与程序集)，不把历史 DLL 名称当作本项目固定输出。
+`manifest.json` 要求宿主至少 1.4.18.4，以固定工位模板来源。发布版本取 `Conoscope.csproj` 生成的 DLL `FileVersion`。Windows/x64 的 `net10.0-windows` WPF 运行依赖匹配的 Engine、ImageEditor、Solution、ColorVision/cvColorVision、OpenCV 和对应的供应商库。`CVCommCore.*` / `MQTTMessageLib.*` 兼容要求见 [cvColorVision 命名空间与程序集](../../engine-components/cvColorVision.md#命名空间与程序集)。
 
-未打开文档时，主页显示紧凑的打开、型号和观察相机操作，工作区显示“打开数据文件”和“前往采集”入口，空文档标签栏不占位；采集、处理、分析和系统页仍可访问。打开文档后恢复主页的视图与导出分组，关闭最后一个文档后返回开始页。空工作区按整个停靠布局（包括浮动文档）判断，不以当前活动图像是否就绪判断，避免加载和切换时误回开始页。采集期间开始页入口暂时禁用并显示进度；切换工作区状态不改变用户手动折叠 Ribbon 的选择。
+主页无文档时保留打开、型号和观察相机，工作区显示“打开数据文件”和“前往采集”。隐藏空标签栏，采集、处理、分析和系统页仍可访问。按整个停靠布局（含浮动文档）判断是否为空，加载和切换中保持视图与导出分组。关闭最后一页返回开始页。采集期间禁用开始页入口并显示进度。保留 Ribbon 折叠选择。
 
-这里有四种不同来源：
+数据来源与运行条件
 
 | 来源 | 责任与前提 |
 | --- | --- |
@@ -188,7 +188,9 @@ Window 将预处理/显示属性变更合并到待执行的 Dispatcher 刷新中
 
 ## 关注点模板与分析快照
 
-`FocusPointSampler` 借用当前 XYZ，单点、选中信息与记录共用 `FocusPointMeasurementService` 圆形 ROI 算法。宽高不同的 POI 显示为椭圆，仍按横向半径取圆形均值，工具栏会提示。`FocusPoiTemplateRepository` 复用 Engine POI 与 MySQL，先保存主表，再独立事务删除并重插明细。明细失败不回滚主表。
+`ConoscopeFocusPoints` 通过 `FocusPointSampler` 临时借用 XYZ，选中读数、计算与记录共用 `FocusPointMeasurementService`。椭圆 POI 按横向半径取圆形均值，工具栏会提示。
+
+`FocusPoiTemplateRepository` 展开列表才读库。Engine `PoiTemplateStorage` 按工位保存，SQLite 保留小数，MySQL 在同一事务写主表和整数点位，断线不改存本地。覆盖前核对原点集，过期时停止。含非圆形点、动态配置或画布尺寸不符时，只能另存圆形副本。保存成功后若刷新失败，重开列表核对。
 
 记录 R/G/B 或白/黑时，全部点成功才更新窗口 `ConoscopeAnalysisSession` 对应槽位。失败提示沿用的旧来源。换图、移动或预处理后需重新记录。`FocusPointPolarEditModel` 只在提交时更新圆。
 

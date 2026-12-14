@@ -1041,6 +1041,21 @@ Count: {2}</value>
   <data name="MsgPreprocessFailedDetail" xml:space="preserve">
     <value>Failed to apply preprocess: {0}</value>
   </data>
+  <data name="FocusTemplateChanged" xml:space="preserve">
+    <value>The template changed or cannot be replaced. Select it again to review its points, or save a new copy.</value>
+  </data>
+  <data name="FocusTemplateCopy" xml:space="preserve">
+    <value>“{0}” contains other shapes, uses dynamic points, or has a different canvas size. Save the current circles as a new template and keep the original?</value>
+  </data>
+  <data name="FocusTemplateReadFailed" xml:space="preserve">
+    <value>Cannot read POI templates. Check the workstation’s template storage and try again.</value>
+  </data>
+  <data name="FocusTemplateRefreshFailed" xml:space="preserve">
+    <value>“{0}” was saved, but the list could not be refreshed. Reopen the list to check the template.</value>
+  </data>
+  <data name="FocusTemplateReplace" xml:space="preserve">
+    <value>Replace the points in “{0}”? Choose Yes to update the original or No to save a new copy.</value>
+  </data>
   <data name="MsgFocusPoiTemplateSaved" xml:space="preserve">
     <value>Saved focus points to POI template: {0}</value>
   </data>

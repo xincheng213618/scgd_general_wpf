@@ -1123,6 +1123,21 @@
   <data name="MsgPreprocessFailedDetail" xml:space="preserve">
     <value>应用前处理失败: {0}</value>
   </data>
+  <data name="FocusTemplateChanged" xml:space="preserve">
+    <value>原模板已变更或不适合覆盖。请重新选择模板核对点位，或另存为新模板。</value>
+  </data>
+  <data name="FocusTemplateCopy" xml:space="preserve">
+    <value>“{0}”包含非圆形点、动态配置或不同的画布尺寸。要将当前关注点另存为新的圆形模板吗？原模板将保留。</value>
+  </data>
+  <data name="FocusTemplateReadFailed" xml:space="preserve">
+    <value>无法读取 POI 模板。请检查工位的模板存储后重试。</value>
+  </data>
+  <data name="FocusTemplateRefreshFailed" xml:space="preserve">
+    <value>“{0}”已保存，但模板列表未能刷新。请重新打开模板列表核对。</value>
+  </data>
+  <data name="FocusTemplateReplace" xml:space="preserve">
+    <value>是否用当前关注点覆盖“{0}”？选择“是”更新原模板，选择“否”另存为新模板。</value>
+  </data>
   <data name="MsgFocusPoiTemplateSaved" xml:space="preserve">
     <value>已保存关注点到 POI 模板: {0}</value>
   </data>

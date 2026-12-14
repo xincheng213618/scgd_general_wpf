@@ -3,7 +3,7 @@
   "Id": "Conoscope",
   "name": "Conoscope",
   "version": "1.4.7.29",
-  "requires": "1.4.18.1",
+  "requires": "1.4.18.4",
   "description": "Conoscope",
   "dllpath": "Conoscope.dll"
 }

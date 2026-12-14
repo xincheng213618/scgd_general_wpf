@@ -1008,6 +1008,21 @@
   <data name="MsgPreprocessFailedDetail" xml:space="preserve">
     <value>套用前處理失敗: {0}</value>
   </data>
+  <data name="FocusTemplateChanged" xml:space="preserve">
+    <value>原範本已變更或不適合覆寫。請重新選取範本核對點位，或另存為新範本。</value>
+  </data>
+  <data name="FocusTemplateCopy" xml:space="preserve">
+    <value>「{0}」包含非圓形點、動態設定或不同的畫布尺寸。要將目前關注點另存為新的圓形範本嗎？原範本將保留。</value>
+  </data>
+  <data name="FocusTemplateReadFailed" xml:space="preserve">
+    <value>無法讀取 POI 範本。請檢查工作站的範本儲存設定後再試。</value>
+  </data>
+  <data name="FocusTemplateRefreshFailed" xml:space="preserve">
+    <value>「{0}」已儲存，但範本清單未能重新整理。請重新開啟範本清單核對。</value>
+  </data>
+  <data name="FocusTemplateReplace" xml:space="preserve">
+    <value>是否以目前關注點覆寫「{0}」？選擇「是」更新原範本，選擇「否」另存為新範本。</value>
+  </data>
   <data name="MsgFocusPoiTemplateSaved" xml:space="preserve">
     <value>已將關注點儲存到 POI 模板: {0}</value>
   </data>

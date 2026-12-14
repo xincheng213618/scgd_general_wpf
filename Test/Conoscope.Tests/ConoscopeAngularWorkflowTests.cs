@@ -154,35 +154,7 @@ public sealed class ConoscopeAngularWorkflowTests(ITestOutputHelper output)
                 Assert.Equal(1300f, document.Z!.At<float>(0, 0));
                 Assert.Equal([true, true, true, true, true], publicationThreads);
 
-                void WaitForLoad(Action start)
-                {
-                    DispatcherFrame frame = new();
-                    DispatcherTimer timeout = new() { Interval = TimeSpan.FromSeconds(10) };
-                    timeout.Tick += (_, _) => frame.Continue = false;
-                    EventHandler observe = (_, _) =>
-                    {
-                        if (document.IsLoading) return;
-                        publicationThreads.Enqueue(view.Dispatcher.CheckAccess());
-                        frame.Continue = false;
-                    };
-                    document.LoadStateChanged += observe;
-                    try
-                    {
-                        SynchronizationContext? previous = SynchronizationContext.Current;
-                        SynchronizationContext.SetSynchronizationContext(null);
-                        try { start(); }
-                        finally { SynchronizationContext.SetSynchronizationContext(previous); }
-                        if (!document.IsLoading) return;
-                        timeout.Start();
-                        Dispatcher.PushFrame(frame);
-                        Assert.False(document.IsLoading, "Conoscope view did not finish loading.");
-                    }
-                    finally
-                    {
-                        timeout.Stop();
-                        document.LoadStateChanged -= observe;
-                    }
-                }
+                void WaitForLoad(Action start) => ConoscopeTestWorkspace.WaitForLoad(view, start, () => publicationThreads.Enqueue(view.Dispatcher.CheckAccess()));
             });
         }
         finally

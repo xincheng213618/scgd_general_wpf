@@ -2330,6 +2330,51 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
+        ///   查找类似 原模板已变更或不适合覆盖。请重新选择模板核对点位，或另存为新模板。 的本地化字符串。
+        /// </summary>
+        public static string FocusTemplateChanged {
+            get {
+                return ResourceManager.GetString("FocusTemplateChanged", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 “{0}”包含非圆形点、动态配置或不同的画布尺寸。要将当前关注点另存为新的圆形模板吗？原模板将保留。 的本地化字符串。
+        /// </summary>
+        public static string FocusTemplateCopy {
+            get {
+                return ResourceManager.GetString("FocusTemplateCopy", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 无法读取 POI 模板。请检查工位的模板存储后重试。 的本地化字符串。
+        /// </summary>
+        public static string FocusTemplateReadFailed {
+            get {
+                return ResourceManager.GetString("FocusTemplateReadFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 “{0}”已保存，但模板列表未能刷新。请重新打开模板列表核对。 的本地化字符串。
+        /// </summary>
+        public static string FocusTemplateRefreshFailed {
+            get {
+                return ResourceManager.GetString("FocusTemplateRefreshFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 是否用当前关注点覆盖“{0}”？选择“是”更新原模板，选择“否”另存为新模板。 的本地化字符串。
+        /// </summary>
+        public static string FocusTemplateReplace {
+            get {
+                return ResourceManager.GetString("FocusTemplateReplace", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 半高交点：{0:F2}° / {1:F2}° 的本地化字符串。
         /// </summary>
         public static string FwhmCrossings {

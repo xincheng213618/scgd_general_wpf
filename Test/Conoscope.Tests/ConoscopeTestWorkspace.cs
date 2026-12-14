@@ -1,3 +1,4 @@
+using System.Windows.Threading;
 using ColorVision.UI;
 using Conoscope.Core;
 using OpenCvSharp;
@@ -48,6 +49,37 @@ internal static class ConoscopeTestWorkspace
         view.XMat!.Set(120, 180, 2f);
         check(view);
     });
+
+    internal static void WaitForLoad(ConoscopeView view, Action start, Action? completed = null)
+    {
+        var document = Document(view);
+        DispatcherFrame frame = new();
+        DispatcherTimer timeout = new() { Interval = TimeSpan.FromSeconds(10) };
+        timeout.Tick += (_, _) => frame.Continue = false;
+        EventHandler observe = (_, _) =>
+        {
+            if (document.IsLoading) return;
+            completed?.Invoke();
+            frame.Continue = false;
+        };
+        document.LoadStateChanged += observe;
+        try
+        {
+            SynchronizationContext? previous = SynchronizationContext.Current;
+            SynchronizationContext.SetSynchronizationContext(null);
+            try { start(); }
+            finally { SynchronizationContext.SetSynchronizationContext(previous); }
+            if (!document.IsLoading) return;
+            timeout.Start();
+            Dispatcher.PushFrame(frame);
+            Assert.False(document.IsLoading, "Conoscope view did not finish loading.");
+        }
+        finally
+        {
+            timeout.Stop();
+            document.LoadStateChanged -= observe;
+        }
+    }
 
     internal static ConoscopeDocument Document(ConoscopeView view) =>
         (ConoscopeDocument)typeof(ConoscopeView).GetField("document", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(view)!;

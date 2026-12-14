@@ -4,6 +4,7 @@ using Conoscope.ApplicationServices.FocusPoints;
 using Conoscope.Core;
 using log4net;
 using System;
+using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -32,7 +33,6 @@ internal partial class ConoscopeFocusToolbar : UserControl, IDisposable
         host.FocusCircleEditRequested += EditRequested;
         host.FocusCirclesChanged += CirclesChanged;
         host.FocusCircleSelectionChanged += SelectionChanged;
-        LoadTemplates();
         Refresh();
     }
 
@@ -55,7 +55,7 @@ internal partial class ConoscopeFocusToolbar : UserControl, IDisposable
         tglFocusCircleDrawTool.IsChecked = false;
         tglFocusCircleEraseTool.IsChecked = false;
         // The next document must not inherit the previous file's save target.
-        if (cbFocusPoiTemplate.Items.Count > 0) cbFocusPoiTemplate.SelectedIndex = 0;
+        cbFocusPoiTemplate.ItemsSource = null;
         Refresh();
     }
 
@@ -69,8 +69,7 @@ internal partial class ConoscopeFocusToolbar : UserControl, IDisposable
             ? Properties.Resources.TipHorizontalVerticalFocusPointsUnsupported
             : Properties.Resources.TbEditFocusPointTip;
         if (!CanEdit) tglFocusCircleMode.IsChecked = false;
-        cbFocusPoiTemplate.IsEnabled = CanEdit && cbFocusPoiTemplate.ItemsSource != null;
-        btnSaveFocusPoiTemplate.IsEnabled = cbFocusPoiTemplate.IsEnabled;
+        cbFocusPoiTemplate.IsEnabled = CanEdit;
         UpdateInteraction();
         RefreshCircles();
     }
@@ -116,6 +115,7 @@ internal partial class ConoscopeFocusToolbar : UserControl, IDisposable
     {
         var circles = host.FocusCircles;
         btnCalculateFocusCircles.IsEnabled = CanEdit && circles.Count > 0;
+        btnSaveFocusPoiTemplate.IsEnabled = CanEdit && circles.Count > 0;
         // Imported ellipses still use the horizontal radius for the circular ROI.
         tbCircleSamplingNotice.Visibility = circles.Any(circle =>
             circle.Attribute.RadiusY > 0 && Math.Abs(circle.Attribute.RadiusY - circle.Attribute.Radius) > 1e-6)
@@ -130,105 +130,126 @@ internal partial class ConoscopeFocusToolbar : UserControl, IDisposable
         tbSelectedFocusPointInfo.Visibility = circle == null ? Visibility.Collapsed : Visibility.Visible;
     }
 
-    private void LoadTemplates(int preferredId = -1)
+    // Opening an image does not require the template database. Read the catalogue on demand.
+    private readonly FocusPoiTemplateRepository templates = new(PoiTemplateStorage.Default);
+
+    private PoiParam? SelectedTemplate => cbFocusPoiTemplate.SelectedItem is PoiParam { Id: not -1 } item ? item : null;
+
+    private void TemplateListOpened(object? sender, EventArgs e)
     {
-        if (!FocusPoiTemplateRepository.IsAvailable) return;
+        try { ShowTemplates(templates.Load(), SelectedTemplate); }
+        catch (Exception ex)
+        {
+            cbFocusPoiTemplate.IsDropDownOpen = false;
+            ReportReadFailure(ex);
+        }
+    }
+
+    internal void ShowTemplates(IReadOnlyList<PoiParam> catalogue, PoiParam? selected)
+    {
+        // Reloading the list must not silently rebind the canvas to another editor's update.
+        List<PoiParam> entries = [new() { Id = -1, Name = "Empty" }];
+        foreach (var entry in catalogue)
+            entries.Add(entry.Id == selected?.Id ? selected : entry);
+        if (selected != null && !entries.Contains(selected)) entries.Add(selected);
         updatingTemplates = true;
         try
         {
-            var templates = FocusPoiTemplateRepository.Load();
-            cbFocusPoiTemplate.ItemsSource = templates;
-            cbFocusPoiTemplate.SelectedItem = templates.FirstOrDefault(item => item.Id == preferredId) ?? templates.FirstOrDefault();
+            cbFocusPoiTemplate.ItemsSource = entries;
+            cbFocusPoiTemplate.SelectedItem = selected ?? entries[0];
         }
         finally { updatingTemplates = false; }
     }
 
     private void TemplateSelectionChanged(object sender, SelectionChangedEventArgs e)
     {
-        if (updatingTemplates || host == null || !CanEdit || cbFocusPoiTemplate.SelectedValue is not PoiParam template) return;
+        if (updatingTemplates || host == null || !CanEdit || cbFocusPoiTemplate.SelectedItem is not PoiParam template) return;
         if (template.Id == -1)
         {
             host.ClearFocusCircles();
             return;
         }
 
-        FocusPoiTemplateRepository.LoadDetails(template);
-        host.ReplaceFocusCirclesFromPoiPoints(template.PoiPoints);
+        try
+        {
+            FocusPoiTemplateRepository.LoadDetails(template);
+            host.ReplaceFocusCirclesFromPoiPoints(template.PoiPoints);
+        }
+        catch (Exception ex)
+        {
+            updatingTemplates = true;
+            try { cbFocusPoiTemplate.SelectedItem = e.RemovedItems.Count > 0 ? e.RemovedItems[0] : null; }
+            finally { updatingTemplates = false; }
+            ReportReadFailure(ex);
+        }
+    }
+
+    private static void ReportReadFailure(Exception ex)
+    {
+        log.Error("读取 Conoscope 关注点 POI 模板失败", ex);
+        MessageBox.Show(Properties.Resources.FocusTemplateReadFailed, Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Warning);
+    }
+
+    private bool ChooseSaveTarget(out PoiParam? target)
+    {
+        target = SelectedTemplate;
+        if (target == null) return true;
+        bool canReplace = FocusPoiTemplateRepository.CanReplace(target, viewport.Width, viewport.Height);
+        string prompt = canReplace ? Properties.Resources.FocusTemplateReplace : Properties.Resources.FocusTemplateCopy;
+        var answer = MessageBox.Show(Window.GetWindow(this), CompositeFormatCache.Format(prompt, target.Name), Properties.Resources.TipSaveFocusPoiTemplate,
+            canReplace ? MessageBoxButton.YesNoCancel : MessageBoxButton.YesNo, MessageBoxImage.Question,
+            canReplace ? MessageBoxResult.Cancel : MessageBoxResult.No);
+        if (canReplace && answer == MessageBoxResult.Yes) return true;
+        target = null;
+        return canReplace ? answer == MessageBoxResult.No : answer == MessageBoxResult.Yes;
     }
 
     private void SaveTemplateClicked(object sender, RoutedEventArgs e)
     {
-        if (!CanEdit) return;
-        if (host.FocusCircles.Count == 0)
+        if (!CanEdit || host == null || host.FocusCircles.Count == 0) return;
+        var geometry = viewport.Source;
+        var selected = SelectedTemplate;
+        var circles = host.FocusCircles.ToArray();
+        if (!ChooseSaveTarget(out var target)) return;
+        if (host == null || !CanEdit || geometry != viewport.Source || SelectedTemplate != selected || !circles.SequenceEqual(host.FocusCircles))
         {
-            MessageBox.Show(Properties.Resources.MsgDrawFocusPointsFirst, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Information);
+            MessageBox.Show(Properties.Resources.MeasurementSelectionChanged, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
             return;
         }
 
-        if (!TryGetFocusPoiTemplateForSave(out PoiParam? poiParam) || poiParam == null || !SaveFocusPoiTemplate(poiParam))
-        {
-            return;
-        }
-
-        LoadTemplates(poiParam.Id);
-        MessageBox.Show(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.MsgFocusPoiTemplateSaved, poiParam.Name), Properties.Resources.TitleSuccess, MessageBoxButton.OK, MessageBoxImage.Information);
-    }
-
-    private bool TryGetFocusPoiTemplateForSave(out PoiParam? poiParam)
-    {
-        poiParam = null;
-        if (!FocusPoiTemplateRepository.IsAvailable)
-        {
-            MessageBox.Show(Properties.Resources.MsgFocusPoiTemplateSaveRequiresDatabase, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
-            return false;
-        }
-
-        string templateName = string.Format(Properties.Resources.Conoscope_FocusPointTemplateName, DateTime.Now.ToString("yyyyMMddHHmmss"));
-        poiParam = FocusPoiTemplateRepository.GetOrCreate(cbFocusPoiTemplate.SelectedValue as PoiParam, templateName);
-        if (poiParam != null)
-        {
-            return true;
-        }
-
-        MessageBox.Show(Properties.Resources.MsgFocusPoiTemplateCreateFailed, Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Warning);
-        return false;
-    }
-
-    private bool SaveFocusPoiTemplate(PoiParam poiParam)
-    {
-        poiParam.Width = viewport.Width;
-        poiParam.Height = viewport.Height;
-        poiParam.PoiPoints.Clear();
-        foreach (DVCircleText circle in host.FocusCircles)
-        {
-            double radiusX = Math.Max(circle.Attribute.Radius, ConoscopeImageHost.MinimumFocusCircleRadius);
-            double radiusY = Math.Max(circle.Attribute.RadiusY, ConoscopeImageHost.MinimumFocusCircleRadius);
-            poiParam.PoiPoints.Add(new PoiPoint
-            {
-                Id = 0,
-                Name = ConoscopeFocusPoints.ResolveFocusCircleName(circle),
-                PointType = PoiShape.Circle,
-                PixX = circle.Attribute.Center.X,
-                PixY = circle.Attribute.Center.Y,
-                PixWidth = Math.Max(1, radiusX * 2),
-                PixHeight = Math.Max(1, radiusY * 2)
-            });
-        }
-        try
-        {
-            if (!FocusPoiTemplateRepository.Save(poiParam))
-            {
-                MessageBox.Show(Properties.Resources.MsgFocusPoiTemplateSaveFailedCheckLog, Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Warning);
-                return false;
-            }
-        }
+        PoiParam saved;
+        try { saved = templates.Save(target, viewport.Width, viewport.Height, circles.Select(ToPoiPoint).ToArray()); }
         catch (Exception ex)
         {
             log.Error("保存 Conoscope 关注点 POI 模板失败", ex);
-            MessageBox.Show(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.MsgFocusPoiTemplateSaveFailedDetail, ex.Message), Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
-            return false;
+            string message = ex is FocusTemplateChangedException ? ex.Message : Properties.Resources.MsgFocusPoiTemplateSaveFailedCheckLog;
+            MessageBox.Show(message, Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
+            return;
         }
 
-        return true;
+        // The write succeeded. A catalogue error must not invite a duplicate submission.
+        ShowTemplates([saved], saved);
+        try
+        {
+            FocusPoiTemplateRepository.LoadDetails(saved);
+            FocusPoiTemplateRepository.RefreshSharedCatalogue();
+        }
+        catch (Exception ex)
+        {
+            log.Error("刷新 Conoscope 关注点 POI 模板失败", ex);
+            MessageBox.Show(CompositeFormatCache.Format(Properties.Resources.FocusTemplateRefreshFailed, saved.Name), Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
+            return;
+        }
+        MessageBox.Show(CompositeFormatCache.Format(Properties.Resources.MsgFocusPoiTemplateSaved, saved.Name), Properties.Resources.TitleSuccess, MessageBoxButton.OK, MessageBoxImage.Information);
     }
+
+    internal static PoiPoint ToPoiPoint(DVCircleText circle) => new()
+    {
+        Name = ConoscopeFocusPoints.ResolveFocusCircleName(circle),
+        PointType = PoiShape.Circle,
+        PixX = circle.Attribute.Center.X,
+        PixY = circle.Attribute.Center.Y,
+        PixWidth = Math.Max(1, 2 * Math.Max(circle.Attribute.Radius, ConoscopeImageHost.MinimumFocusCircleRadius)),
+        PixHeight = Math.Max(1, 2 * Math.Max(circle.Attribute.RadiusY, ConoscopeImageHost.MinimumFocusCircleRadius))
+    };
 }

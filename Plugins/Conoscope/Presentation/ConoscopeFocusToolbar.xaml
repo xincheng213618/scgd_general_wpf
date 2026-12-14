@@ -28,7 +28,7 @@
                 <TextBlock x:Name="tbCircleSamplingNotice" VerticalAlignment="Center" Margin="6,0"
                            Text="{x:Static properties:Resources.MsgFocusCircleSampling}" Visibility="Collapsed"
                            Foreground="{DynamicResource GlobalTextBrush}" ToolBar.OverflowMode="Never"/>
-                <ComboBox x:Name="cbFocusPoiTemplate" Width="118" Height="28" DisplayMemberPath="Key" SelectedValuePath="Value"
+                <ComboBox x:Name="cbFocusPoiTemplate" Width="118" Height="28" DisplayMemberPath="Name" DropDownOpened="TemplateListOpened"
                           ToolTip="{x:Static properties:Resources.TipFocusPoiTemplate}" AutomationProperties.Name="{x:Static properties:Resources.TipFocusPoiTemplate}"
                           SelectionChanged="TemplateSelectionChanged"/>
                 <Button x:Name="btnSaveFocusPoiTemplate" ContentTemplate="{StaticResource ConoscopeIcon.Save}" Style="{StaticResource OverlayToolButtonStyle}"
