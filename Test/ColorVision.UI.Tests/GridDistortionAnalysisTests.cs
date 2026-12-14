@@ -1,9 +1,65 @@
 using ColorVision.Core;
+using ColorVision.ImageEditor;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GridDistortion;
+using System.Globalization;
+using System.IO;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class GridDistortionAnalysisTests
 {
+    [Fact]
+    public void CsvKeepsStableItemNamesNumericValuesAndUnitsWithoutRecipeLimits()
+    {
+        var analysis = GridDistortionAnalysis.Calculate(CreateAsymmetricGrid(3, 3));
+        var metrics = GridDistortionImageViewRunner.CollectMetrics(analysis with { Optical = new() });
+        Assert.Equal(new[] { "HorizontalTVDistortion", "VerticalTVDistortion", "OpticDistortion",
+            "DistortionTop", "DistortionBottom", "DistortionLeft", "DistortionRight", "KeystoneHoriz", "KeystoneVert",
+            "MaximumTiltDegrees", "MaximumEdgeLengthDifferencePercent" }, metrics.Select(m => m.Name));
+        string path = Path.Combine(Path.GetTempPath(), $"{Guid.NewGuid():N}.csv");
+        var previous = CultureInfo.CurrentCulture;
+        try
+        {
+            CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
+            var csv = new WorkbenchCsv("GridDistortionV2", @"C:\Images\=测试,1.png", new DateTime(2026, 12, 14, 8, 7, 6), metrics);
+            csv.Write(path);
+            Assert.Equal(new byte[] { 0xef, 0xbb, 0xbf }, File.ReadAllBytes(path).Take(3));
+            var lines = File.ReadAllLines(path);
+            Assert.Equal(12, lines.Length);
+            Assert.Equal("Test_Screen,Test_item,Test_Value,unit,ImageFile,MeasuredAt", lines[0]);
+            Assert.StartsWith("GridDistortionV2,OpticDistortion,,%,", lines[3]);
+            Assert.StartsWith("GridDistortionV2,DistortionRight,-1.50656", lines[7]);
+            Assert.Contains(",°,\"'=测试,1.png\",2026-12-14 08:07:06.000", lines[10]);
+            Assert.Equal(analysis.StandardTv.HorizontalPercent, double.Parse(lines[1].Split(',')[2], CultureInfo.InvariantCulture));
+        }
+        finally
+        {
+            CultureInfo.CurrentCulture = previous;
+            File.Delete(path);
+        }
+    }
+
+    [Fact]
+    public void WorkbenchReportsSingleImageMetricsWithoutInventingUnavailableValues()
+    {
+        var grid = CreateAsymmetricGrid(3, 3);
+        var analysis = GridDistortionAnalysis.Calculate(grid);
+        string summary = GridDistortionImageViewRunner.BuildWorkbenchSummary(grid, analysis);
+        Assert.Contains($"H {4.904889:F6}%   V {10.938199:F6}%", summary);
+        foreach (double value in new[] { 4.870669, 4.749319, 5.809092, -1.506561, 4.626066, 4.537972 })
+            Assert.Contains($"{value:F6}%", summary);
+        Assert.Contains($"{4.289153:F6}°", summary);
+        Assert.Equal(2, summary.Split($"{4.626066:F6}%").Length - 1);
+        Assert.DoesNotContain("%", GridDistortionImageViewRunner.BuildWorkbenchSummary(grid with { Success = false }, null));
+
+        var radial = CreateRadialGrid(7, 7, 0.12, true);
+        var fitted = GridDistortionAnalysis.Calculate(radial);
+        Assert.True(fitted.Optical.IsAvailable);
+        Assert.Contains($"{fitted.Optical.OpticRatioPercent:F6}%", GridDistortionImageViewRunner.BuildWorkbenchSummary(radial, fitted));
+        var unavailable = fitted with { Optical = fitted.Optical with { IsAvailable = false, OpticRatioPercent = null } };
+        Assert.DoesNotContain("%", GridDistortionImageViewRunner.BuildWorkbenchSummary(radial, unavailable).Split('\n')[2]);
+    }
+
     [Fact]
     public void OneGridProducesDistinctTvAndBothPoint9Conventions()
     {

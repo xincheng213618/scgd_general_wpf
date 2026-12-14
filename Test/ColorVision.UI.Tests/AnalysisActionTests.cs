@@ -1,5 +1,6 @@
 using ColorVision.Common.MVVM;
 using ColorVision.ImageEditor;
+using ColorVision.ImageEditor.Abstractions;
 using ColorVision.ImageEditor.Tooling;
 using ColorVision.UI.Menus;
 using System.Windows;
@@ -19,6 +20,7 @@ public sealed class AnalysisActionTests
             using ImageView view = CalibratedRawDisplayTests.CreateView();
             ImageContextMenuComposer composer = new(view.EditorContext);
             Assert.Empty(composer.GetAnalysisActions());
+            Assert.Empty(composer.GetAnalysisActions(WorkbenchMode.Processing));
             LoadImage(view);
             object existingItem = new();
             view.EditorContext.ContextMenu.Items.Add(existingItem);
@@ -30,9 +32,52 @@ public sealed class AnalysisActionTests
             Assert.Contains(actions, item => item.Id == "RoiStatisticsRectangle");
             Assert.DoesNotContain(actions, item => item.Id is "RoiStatistics" or "FrequencySpectrum" or "MoireAnalysis"
                 or "InvertImage" or "BatchImageProcessing" or "OpenImage");
+            var processing = composer.GetAnalysisActions(WorkbenchMode.Processing);
+            Assert.Contains(processing, item => item.Id == "BatchImageProcessing");
+            Assert.Contains(processing, item => item.Id == "InvertImage");
+            Assert.DoesNotContain(processing, item => item.Id is "WhiteBalance" or "FindCrossLocal" or "RoiStatisticsRectangle");
+            Assert.Equal(actions.Select(a => a.Id), composer.GetAnalysisActions(WorkbenchMode.Analysis).Select(a => a.Id));
             Assert.Same(existingItem, Assert.Single(view.EditorContext.ContextMenu.Items.Cast<object>()));
+
+            view.SetImageSource(new WriteableBitmap(8, 8, 96, 96, PixelFormats.Bgr24, null), false, false);
+            var colorActions = composer.GetAnalysisActions(WorkbenchMode.Processing);
+            Assert.Contains(colorActions, item => item.Id == "WhiteBalance");
+            view.Clear();
+            Assert.Empty(composer.GetAnalysisActions(WorkbenchMode.Processing));
+            Assert.All(colorActions, item => Assert.False(item.CanExecute()));
         });
     }
+
+    [Fact]
+    public void ProcessingPreservesTheActiveOpenersCommandsAndSkipsChecksInTheOtherMode() => WpfTestHost.Invoke(() =>
+    {
+        using ImageView view = CalibratedRawDisplayTests.CreateView();
+        LoadImage(view);
+        int runs = 0;
+        var opener = new ProcessingOpener(new RelayCommand(_ => runs++));
+        view.EditorContext.IImageOpen = opener;
+        var providers = view.IEditorToolFactory.IIEditorToolContextMenus;
+        providers.Clear();
+        providers.Add(opener);
+        providers.Add(new Contribution(
+        [
+            new() { GuidId = "AlgorithmsCall", Header = "分析测量" },
+            new() { GuidId = "Probe", OwnerGuid = "AlgorithmsCall", Command = new RelayCommand(_ => { }, _ => throw new InvalidOperationException()) },
+            new() { GuidId = "Algorithms", Header = "图像处理" },
+            new() { GuidId = "Filters", OwnerGuid = "Algorithms", Header = "滤波" },
+            new() { GuidId = "Hidden", OwnerGuid = "Filters", Command = new RelayCommand(_ => runs++), Visibility = Visibility.Collapsed },
+            new() { GuidId = "Disabled", OwnerGuid = "Filters", Command = new RelayCommand(_ => runs++, _ => false) },
+            new() { GuidId = "Later", OwnerGuid = "Filters", Order = 2, Header = "后处理", Command = new RelayCommand(_ => runs++) }
+        ]));
+
+        var actions = new ImageContextMenuComposer(view.EditorContext).GetAnalysisActions(WorkbenchMode.Processing);
+        Assert.Equal(new[] { "opener.filter", "Later" }, actions.Select(a => a.Id));
+        Assert.Same(opener, actions[0].Provider);
+        Assert.Equal("滤波", actions[0].Group);
+        Assert.Equal(0, runs);
+        actions[0].Execute();
+        Assert.Equal(1, runs);
+    });
 
     [Fact]
     public void NestedActionsFollowVisibleMenuOrderAndRecheckCommandsAgainstTheirImageView()
@@ -92,5 +137,12 @@ public sealed class AnalysisActionTests
     private sealed class Contribution(List<MenuItemMetadata> entries) : IIEditorToolContextMenu
     {
         public List<MenuItemMetadata> GetContextMenuItems() => entries;
+    }
+
+    private sealed class ProcessingOpener(ICommand command) : IImageOpen, IIEditorToolContextMenu
+    {
+        public void OpenImage(EditorContext context, string? filePath) => throw new InvalidOperationException();
+        public List<MenuItemMetadata> GetContextMenuItems() =>
+            [new() { GuidId = "opener.filter", OwnerGuid = "Filters", Header = "自定义滤波", Command = command }];
     }
 }

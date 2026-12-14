@@ -38,7 +38,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GridDistortio
         }
 
         internal static async Task RunAsync(ImageProcessingContext imageContext, DrawEditorContext drawContext, RoiRect roi,
-            GridDistortionOptions options, Action<string, bool, Action?>? report = null)
+            GridDistortionOptions options, AnalysisWorkbenchReport? report = null)
         {
             void ShowFailure(string message, string title)
             {
@@ -91,18 +91,56 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GridDistortio
                     if (!imageContext.IsCurrentImageRevision(revision) ||
                         !AlgorithmResultOverlay.IsCurrentRequest(drawContext, AlgorithmResultOverlay.GridDistortionTag, request)) return;
                     RenderResult(imageContext, drawContext, result);
-                    void ShowDetails() => new GridDistortionResultWindow(result, analysis) { Owner = Application.Current.GetActiveWindow() }.Show();
+                    var metrics = analysis == null ? null : CollectMetrics(analysis);
+                    var csv = metrics == null ? null : new WorkbenchCsv("GridDistortionV2", imageContext.Config.FilePath, DateTime.Now, metrics);
+                    void ShowDetails() => new GridDistortionResultWindow(result, analysis, csv) { Owner = Application.Current.GetActiveWindow() }.Show();
                     if (report == null) ShowDetails();
                     else
                     {
-                        string text = GridDistortionResultWindow.BuildSummary(result);
-                        if (analysis != null)
-                            text += $"\n{LocalizedText.Get("标准 TV")}   H {analysis.StandardTv.HorizontalPercent:F6}%   V {analysis.StandardTv.VerticalPercent:F6}%";
-                        if (result.Warnings.Count > 0) text += "\n" + string.Join(Environment.NewLine, result.Warnings);
-                        report(text, !result.Success || result.Warnings.Count > 0, ShowDetails);
+                        report(BuildWorkbenchSummary(result, analysis), !result.Success || result.Warnings.Count > 0, ShowDetails, metrics);
                     }
                 });
             });
+        }
+
+        internal static AnalysisWorkbenchMetric[] CollectMetrics(GridDistortionAnalysis analysis)
+        {
+            var nine = analysis.ReferencePoint9;
+            return
+            [
+                new("HorizontalTVDistortion", analysis.StandardTv.HorizontalPercent, "%"),
+                new("VerticalTVDistortion", analysis.StandardTv.VerticalPercent, "%"),
+                new("OpticDistortion", analysis.Optical.IsAvailable ? analysis.Optical.OpticRatioPercent : null, "%"),
+                new("DistortionTop", nine.TopPercent, "%"), new("DistortionBottom", nine.BottomPercent, "%"),
+                new("DistortionLeft", nine.LeftPercent, "%"), new("DistortionRight", nine.RightPercent, "%"),
+                new("KeystoneHoriz", nine.KeystoneHorizontalPercent, "%"), new("KeystoneVert", nine.KeystoneVerticalPercent, "%"),
+                new("MaximumTiltDegrees", analysis.Geometry.MaximumTiltDegrees, "°"),
+                new("MaximumEdgeLengthDifferencePercent", analysis.Geometry.MaximumEdgeLengthDifferencePercent, "%")
+            ];
+        }
+
+        internal static string BuildWorkbenchSummary(GridDistortionResult result, GridDistortionAnalysis? analysis)
+        {
+            List<string> lines = [GridDistortionResultWindow.BuildSummary(result)];
+            if (result.Success && analysis != null)
+            {
+                var tv = analysis.StandardTv;
+                var nine = analysis.ReferencePoint9;
+                var geometry = analysis.Geometry;
+                string optical = analysis.Optical is { IsAvailable: true, OpticRatioPercent: double percent }
+                    ? $"{percent:F6}%" : LocalizedText.Get("不可用");
+                lines.Add($"{LocalizedText.Get("标准 TV")}   H {tv.HorizontalPercent:F6}%   V {tv.VerticalPercent:F6}%");
+                lines.Add($"{LocalizedText.Get("相对光学畸变（未标定）")}   {optical}");
+                lines.Add(LocalizedText.Format($"九点畸变   上 {nine.TopPercent:F6}%   下 {nine.BottomPercent:F6}%"));
+                lines.Add(LocalizedText.Format($"九点畸变   左 {nine.LeftPercent:F6}%   右 {nine.RightPercent:F6}%"));
+                lines.Add($"{LocalizedText.Get("梯形畸变")}   H {nine.KeystoneHorizontalPercent:F6}%   V {nine.KeystoneVerticalPercent:F6}%");
+                lines.Add($"{LocalizedText.Get("最大倾斜角")}   {geometry.MaximumTiltDegrees:F6}°");
+                lines.Add($"{LocalizedText.Get("最大边长差比例")}   {geometry.MaximumEdgeLengthDifferencePercent:F6}%");
+            }
+            foreach (var warning in result.Warnings)
+                lines.Add(warning == "Non-grid candidates were excluded by topology validation."
+                    ? LocalizedText.Get("已根据点阵排列排除阵列外的候选点。") : warning);
+            return string.Join(Environment.NewLine, lines);
         }
 
         internal static void RenderResult(ImageProcessingContext imageContext, DrawEditorContext drawContext, GridDistortionResult result)

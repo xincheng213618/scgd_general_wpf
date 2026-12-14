@@ -32,25 +32,36 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
 public sealed class AnalysisWorkbenchConfig : IConfig
 {
     public string[] Favorites { get; set; } = ["FindLuminousAreaCorner", "FindCrossLocal", "GridDistortionV2", "StripeMtf.Local"];
+    public string[] ProcessingFavorites { get; set; } = ["BasicAdjustment", "Threshold", "GaussianBlur", "InvertImage"];
 }
 
 /// <summary>Drafts belong to the view. Readings and optional details are scoped to a single image revision.</summary>
-internal sealed class AnalysisWorkbenchSession
+internal sealed class AnalysisWorkbenchSession(WorkbenchMode mode = WorkbenchMode.Analysis)
 {
     private readonly Dictionary<(Type?, string), object?> _drafts = [];
     private readonly Dictionary<string, (IAnalysisWorkbenchProvider Provider, AnalysisWorkbenchEditor Editor)> _extensions = [];
     private readonly Dictionary<(Type?, string), Reading> _readings = [];
-    internal sealed record Reading(string Text, bool Warning, DateTime Time, Action? Details, AnalysisWorkbenchMeasurement? Measurement);
+    internal sealed record Reading(string Text, bool Warning, DateTime Time, Action? Details, AnalysisWorkbenchMeasurement? Measurement, WorkbenchCsv? Csv);
 
-    internal void Record(AnalysisAction action, string text, bool warning, Action? details, AnalysisWorkbenchMeasurement? measurement = null)
+    internal void Record(AnalysisAction action, string text, bool warning, Action? details, AnalysisWorkbenchMeasurement? measurement = null,
+        IReadOnlyList<AnalysisWorkbenchMetric>? metrics = null, string? imageFile = null)
     {
         var key = (action.Provider?.GetType(), action.Id);
         if (_readings.Remove(key, out var previous)) previous.Measurement?.Dispose();
-        _readings[key] = new(text, warning, DateTime.Now, details, measurement);
+        DateTime time = DateTime.Now;
+        var csv = metrics is { Count: > 0 } ? new WorkbenchCsv(action.Id, imageFile, time, metrics.ToArray()) : null;
+        _readings[key] = new(text, warning, time, details, measurement, csv);
     }
 
     internal Reading? ResultFor(AnalysisAction? action) =>
         action == null ? null : _readings.GetValueOrDefault((action.Provider?.GetType(), action.Id));
+
+    internal void ClearWarning(AnalysisAction action)
+    {
+        if (ResultFor(action) is not { Warning: true } previous) return;
+        _readings.Remove((action.Provider?.GetType(), action.Id));
+        previous.Measurement?.Dispose();
+    }
 
     internal void ClearResults()
     {
@@ -77,9 +88,21 @@ internal sealed class AnalysisWorkbenchSession
         return editor;
     }
 
+    public WorkbenchMode Mode { get; } = mode;
     public string? SelectedId { get; set; }
+    public string SearchText { get; set; } = "";
+    public double ScrollOffset { get; set; }
     public List<string> Recent { get; } = [];
     public AnalysisWorkbenchConfig FavoritesConfig { get; } = ConfigService.Instance?.GetRequiredService<AnalysisWorkbenchConfig>() ?? new();
+    public string[] Favorites
+    {
+        get => Mode == WorkbenchMode.Analysis ? FavoritesConfig.Favorites : FavoritesConfig.ProcessingFavorites;
+        set
+        {
+            if (Mode == WorkbenchMode.Analysis) FavoritesConfig.Favorites = value;
+            else FavoritesConfig.ProcessingFavorites = value;
+        }
+    }
 
     public void Remember(string id)
     {
@@ -93,6 +116,8 @@ internal sealed class AnalysisWorkbenchSession
     {
         var key = (action.Provider?.GetType(), action.Id);
         if (!reset && _drafts.TryGetValue(key, out object? draft)) return draft;
+        if (Mode == WorkbenchMode.Processing)
+            return _drafts[key] = WorkbenchImageProcessing.CreateDraft(action);
         return _drafts[key] = action.Provider switch
         {
             CMFindLuminousArea when action.Id == "FindLuminousAreaCorner" => new FindLuminousAreaOptions(),
@@ -129,11 +154,10 @@ internal sealed class AnalysisWorkbenchSession
     };
 
     internal static Task RunAsync(EditorContext editor, AnalysisAction action, object? snapshot, SelectResult? selection,
-        Action<string, bool, Action?> report, Action<AlgorithmResult, Func<AlgorithmResult, Window>> present)
+        AnalysisWorkbenchReport report, Action<AlgorithmResult, Func<AlgorithmResult, Window>> present)
     {
         var image = editor.ProcessingContext;
         var draw = editor.DrawEditorContext;
-        void Summary(string text, bool warning) => report(text, warning, null);
         if (action.Provider is CMDistortionP9)
             return DistortionP9AnalysisRunner.RunAsync(image, default, draw, report);
         if (action.Provider is CMFindLuminousArea && action.Id == "FindLuminousAreaCurvedBoundary")
@@ -147,11 +171,11 @@ internal sealed class AnalysisWorkbenchSession
         switch (snapshot)
         {
             case FindLuminousAreaOptions luminous:
-                return new Calculate.FindLuminousArea.FindLuminousArea(image, draw).Execute(luminous, default, Summary);
+                return new Calculate.FindLuminousArea.FindLuminousArea(image, draw).Execute(luminous, default, report);
             case ArtculationConfig focus:
-                return new ArtculationEditorTool(image).ExecuteAsync(focus, Summary);
+                return new ArtculationEditorTool(image).ExecuteAsync(focus, report);
             case FindCrossImageViewOptions cross:
-                return FindCrossImageViewRunner.RunAsync(image, draw, default, cross, Summary);
+                return FindCrossImageViewRunner.RunAsync(image, draw, default, cross, report);
             case GridDistortionOptions grid:
                 return GridDistortionImageViewRunner.RunAsync(image, draw, default, grid, report);
             case StripeMtfParameters mtf:

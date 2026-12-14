@@ -25,7 +25,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLightBead
 
         public Task ExecuteAsync(FindLightBeadsConfig config, RoiRect roiRect) => ExecuteAsync(config, roiRect, null);
 
-        internal async Task ExecuteAsync(FindLightBeadsConfig config, RoiRect roiRect, Action<string, bool, Action?>? report)
+        internal async Task ExecuteAsync(FindLightBeadsConfig config, RoiRect roiRect, AnalysisWorkbenchReport? report)
         {
             Guid document = ImageContext.DocumentInstanceId;
             long revision = ImageContext.ImageRevision;
@@ -61,7 +61,8 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLightBead
                     visual, document, revision, out _)) return;
                 if (inspection == null)
                 {
-                    report?.Invoke(LocalizedText.Format($"亮点 {result.Centers.Count}，暗点候选 {result.DarkCandidates.Count}"), result.Centers.Count == 0, null);
+                    report?.Invoke(LocalizedText.Format($"亮点 {result.Centers.Count}，暗点候选 {result.DarkCandidates.Count}"), result.Centers.Count == 0,
+                        metrics: [new("BrightCount", result.Centers.Count, "count"), new("DarkCandidates", result.DarkCandidates.Count, "count")]);
                     return;
                 }
                 void Details() => new LightBeadsResultWindow(inspection)
@@ -70,7 +71,9 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLightBead
                 }.Show();
                 if (report == null) Details();
                 else report(LocalizedText.Format($"总数 {inspection.TotalCount}，正常 {inspection.NormalCount}，不良 {inspection.BadCount}，未知 {inspection.UnknownCount}"),
-                    inspection.BadCount > 0 || inspection.UnknownCount > 0, Details);
+                    inspection.BadCount > 0 || inspection.UnknownCount > 0, Details,
+                    [new("TotalCount", inspection.TotalCount, "count"), new("NormalCount", inspection.NormalCount, "count"),
+                     new("BadCount", inspection.BadCount, "count"), new("UnknownCount", inspection.UnknownCount, "count")]);
             }
             catch (Exception ex)
             {

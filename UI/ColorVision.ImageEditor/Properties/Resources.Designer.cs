@@ -4258,6 +4258,24 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 九点畸变   上 {0:F6}%   下 {1:F6}% 的本地化字符串。
+        /// </summary>
+        public static string 九点畸变___上__0_F6_____下__1_F6__ {
+            get {
+                return ResourceManager.GetString("九点畸变   上 {0:F6}%   下 {1:F6}%", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 九点畸变   左 {0:F6}%   右 {1:F6}% 的本地化字符串。
+        /// </summary>
+        public static string 九点畸变___左__0_F6_____右__1_F6__ {
+            get {
+                return ResourceManager.GetString("九点畸变   左 {0:F6}%   右 {1:F6}%", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 二值化阈值 (0-255) 的本地化字符串。
         /// </summary>
         public static string 二值化阈值__0_255_ {
@@ -4870,6 +4888,15 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 分析测量 的本地化字符串。
+        /// </summary>
+        public static string 分析测量 {
+            get {
+                return ResourceManager.GetString("分析测量", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 分析选中的光谱 的本地化字符串。
         /// </summary>
         public static string 分析选中的光谱 {
@@ -5401,6 +5428,15 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 取消预览 的本地化字符串。
+        /// </summary>
+        public static string 取消预览 {
+            get {
+                return ResourceManager.GetString("取消预览", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 变换图像 的本地化字符串。
         /// </summary>
         public static string 变换图像 {
@@ -5598,6 +5634,15 @@ namespace ColorVision.ImageEditor.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 图像处理 的本地化字符串。
+        /// </summary>
+        public static string 图像处理 {
+            get {
+                return ResourceManager.GetString("图像处理", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 图像文件|*.png;*.tif;*.tiff;*.bmp;*.jpg;*.jpeg|所有文件|*.* 的本地化字符串。
         /// </summary>
@@ -6418,6 +6463,15 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 已清空分析标记 的本地化字符串。
+        /// </summary>
+        public static string 已清空分析标记 {
+            get {
+                return ResourceManager.GetString("已清空分析标记", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 已配准图像 的本地化字符串。
         /// </summary>
         public static string 已配准图像 {
@@ -7201,6 +7255,15 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 显示标记 的本地化字符串。
+        /// </summary>
+        public static string 显示标记 {
+            get {
+                return ResourceManager.GetString("显示标记", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 显示消息 的本地化字符串。
         /// </summary>
         public static string 显示消息 {
@@ -7786,6 +7849,15 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 梯形畸变 的本地化字符串。
+        /// </summary>
+        public static string 梯形畸变 {
+            get {
+                return ResourceManager.GetString("梯形畸变", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 检出 {0} 个内侧鬼影环 的本地化字符串。
         /// </summary>
         public static string 检出__0__个内侧鬼影环 {
@@ -8100,6 +8172,15 @@ namespace ColorVision.ImageEditor.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 清空标记 的本地化字符串。
+        /// </summary>
+        public static string 清空标记 {
+            get {
+                return ResourceManager.GetString("清空标记", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 清除 Overlay 的本地化字符串。
         /// </summary>
@@ -9685,6 +9766,15 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 重载原图 的本地化字符串。
+        /// </summary>
+        public static string 重载原图 {
+            get {
+                return ResourceManager.GetString("重载原图", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 金字塔层数 的本地化字符串。
         /// </summary>
         public static string 金字塔层数 {
@@ -9802,6 +9892,15 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 隐藏标记 的本地化字符串。
+        /// </summary>
+        public static string 隐藏标记 {
+            get {
+                return ResourceManager.GetString("隐藏标记", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 面积 的本地化字符串。
         /// </summary>
         public static string 面积 {
@@ -9864,6 +9963,15 @@ namespace ColorVision.ImageEditor.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 预览 的本地化字符串。
+        /// </summary>
+        public static string 预览 {
+            get {
+                return ResourceManager.GetString("预览", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 频率 @ {0:P0} 的本地化字符串。
         /// </summary>

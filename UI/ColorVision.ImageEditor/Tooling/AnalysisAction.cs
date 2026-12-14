@@ -4,7 +4,13 @@ using System.Windows.Input;
 
 namespace ColorVision.ImageEditor.Tooling;
 
-/// <summary>An executable leaf from the current image's standard analysis menu.</summary>
+internal enum WorkbenchMode
+{
+    Analysis,
+    Processing
+}
+
+/// <summary>An executable leaf from the current image's measurement or processing menu.</summary>
 internal sealed class AnalysisAction(string id, string title, string group, ICommand command, EditorContext context, IIEditorToolContextMenu? provider)
 {
     public string Id { get; } = id;

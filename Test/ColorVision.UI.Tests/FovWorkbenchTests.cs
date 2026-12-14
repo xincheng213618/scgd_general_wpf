@@ -95,10 +95,16 @@ public sealed class FovWorkbenchTests
     private static async Task RunSuccessfully(AnalysisWorkbenchEditor editor)
     {
         string? result = null;
-        await editor.RunAsync((text, error, details) =>
+        Assert.NotNull(editor.RunWithMetricsAsync);
+        await editor.RunWithMetricsAsync((text, error, details, metrics) =>
         {
             Assert.False(error, text);
             Assert.Null(details);
+            Assert.NotNull(metrics);
+            Assert.Equal(new[] { "HorizontalFieldOfViewAngle", "VerticalFieldOfViewAngle", "DiagonalFieldOfViewAngle",
+                "H_Fov", "V_FOV", "LB-RT", "LT-RB" }, metrics.Select(m => m.Name));
+            Assert.All(metrics, m => Assert.Equal("°", m.Unit));
+            Assert.Equal((metrics[5].Value + metrics[6].Value) / 2, metrics[2].Value);
             result = text;
         });
         Assert.Contains("HorizontalFieldOfViewAngle", result, StringComparison.Ordinal);

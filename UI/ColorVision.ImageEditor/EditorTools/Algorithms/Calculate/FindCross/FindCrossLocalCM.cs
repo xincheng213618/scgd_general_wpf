@@ -146,7 +146,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindCross
             DrawEditorContext drawContext,
             RoiRect requestedRoi,
             FindCrossImageViewOptions uiOptions,
-            Action<string, bool>? report = null)
+            AnalysisWorkbenchReport? report = null)
         {
             void Fail(string message, MessageBoxImage icon = MessageBoxImage.Warning)
             {
@@ -196,7 +196,18 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindCross
                         }
 
                         RenderResult(imageContext, drawContext, result);
-                        report?.Invoke(BuildSummary(result), result.Diagnostics.Warnings.Count > 0);
+                        if (report != null)
+                        {
+                            var item = result.Items[0];
+                            var center = result.Diagnostics.CenterSubpixel ?? item.Center;
+                            report(BuildSummary(result), result.Diagnostics.Warnings.Count > 0, metrics:
+                            [
+                                new("CenterX", center.X, "px"), new("CenterY", center.Y, "px"),
+                                new("RotationAngle", item.RotationAngle, "°"), new("TiltX", item.TiltX, "°"), new("TiltY", item.TiltY, "°"),
+                                new("Confidence", result.Diagnostics.Confidence), new("PatternContrast", result.Diagnostics.PatternContrast),
+                                new("OrthogonalityError", result.Diagnostics.OrthogonalityError, "°")
+                            ]);
+                        }
                         if (uiOptions.ShowResultDialog)
                         {
                             MessageBox.Show(BuildSummary(result), LocalizedText.Get("本地 FindCross 结果"), MessageBoxButton.OK, MessageBoxImage.Information);

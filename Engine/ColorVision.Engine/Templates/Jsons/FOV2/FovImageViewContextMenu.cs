@@ -221,7 +221,7 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
                 && ReferenceEquals(config, ConfigService.Instance) && scope.IsCurrent
                 && baseline.Equals(OptionValues(scope.Current)) && globalBaseline.Equals(OptionValues(scope.Global));
 
-            Task SaveAndRun(Action<string, bool, Action?> report)
+            Task SaveAndRun(AnalysisWorkbenchReport report)
             {
                 if (!IsCurrent())
                 {
@@ -247,7 +247,9 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
                 return RunAsync(editor, default, snapshot, report, IsCurrent);
             }
 
-            return new(draft, scope.Destination, IsCurrent, SaveAndRun, camera == null ? null : () => CopyOptions(scope.Global, draft));
+            return new(draft, scope.Destination, IsCurrent,
+                legacy => SaveAndRun((text, warning, details, _) => legacy(text, warning, details)),
+                camera == null ? null : () => CopyOptions(scope.Global, draft)) { RunWithMetricsAsync = SaveAndRun };
         }
 
         private static bool SaveCameraOptions(ConfigHandler? config, FovImageViewCameraOptions current, string key,
@@ -289,7 +291,7 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
             (options.FovDist, options.CameraDegrees, options.MeasurementMode, options.MinimumConfidence);
 
         private static async Task RunAsync(EditorContext editorContext, RoiRect roi, FovImageViewOptions options,
-            Action<string, bool, Action?>? report = null, Func<bool>? isCurrent = null)
+            AnalysisWorkbenchReport? report = null, Func<bool>? isCurrent = null)
         {
             ImageProcessingContext imageContext = editorContext.ProcessingContext;
             DrawEditorContext drawContext = editorContext.DrawEditorContext;
@@ -367,8 +369,17 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
                 ShowResult(result.Error ?? LocalizedText.Get("FOV 计算失败。"), LocalizedText.Get("FOV 计算"), true);
                 return;
             }
-            Render(imageContext, drawContext, result.Calculation.Measurement);
-            ShowResult(BuildResultMessage(result), LocalizedText.Get("FOV 计算结果"), false);
+            var measurement = result.Calculation.Measurement;
+            Render(imageContext, drawContext, measurement);
+            if (report == null) ShowResult(BuildResultMessage(result), LocalizedText.Get("FOV 计算结果"), false);
+            else report(BuildResultMessage(result), false, metrics:
+            [
+                new("HorizontalFieldOfViewAngle", measurement.DirectionalHorizontalFovDegrees, "°"),
+                new("VerticalFieldOfViewAngle", measurement.DirectionalVerticalFovDegrees, "°"),
+                new("DiagonalFieldOfViewAngle", measurement.DiagonalFovDegrees, "°"),
+                new("H_Fov", measurement.HorizontalFovDegrees, "°"), new("V_FOV", measurement.VerticalFovDegrees, "°"),
+                new("LB-RT", measurement.LeftDownToRightUpDegrees, "°"), new("LT-RB", measurement.LeftUpToRightDownDegrees, "°")
+            ]);
         }
 
         internal static void Render(ImageProcessingContext imageContext, DrawEditorContext drawContext, FovMeasurement measurement)

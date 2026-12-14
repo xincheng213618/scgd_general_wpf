@@ -184,10 +184,24 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
 
         internal AlgorithmDescriptor? GetWorkbenchDescriptor(string compatibilityId)
         {
-            var descriptor = AlgorithmCatalogProjection.ForInteractiveMenu(Runtime.Catalog)
-                .FirstOrDefault(entry => entry.Presentation.CompatibilityId == compatibilityId)?.Descriptor;
+            var descriptor = FindInteractiveEntry(compatibilityId)?.Descriptor;
             return descriptor != null && DisplayMetrologyEditorTool.SupportsInlineParameters(descriptor)
                 && CanExecuteDescriptor(descriptor) ? descriptor : null;
+        }
+
+        private AlgorithmInteractiveCatalogEntry? FindInteractiveEntry(string compatibilityId) =>
+            AlgorithmCatalogProjection.ForInteractiveMenu(Runtime.Catalog)
+                .FirstOrDefault(entry => entry.Presentation.CompatibilityId == compatibilityId);
+
+        internal AlgorithmDescriptor? GetProcessingDescriptor(string compatibilityId)
+        {
+            var entry = FindInteractiveEntry(compatibilityId);
+            var group = entry?.Presentation.Group;
+            if (entry == null || (group != AlgorithmMenuGroups.Tone && group != AlgorithmMenuGroups.Filters
+                && group != AlgorithmMenuGroups.Morphology)) return null;
+            var descriptor = entry.Descriptor;
+            return descriptor.ResultSemantics == AlgorithmResultSemantics.ImageTransform
+                && UsesSpecializedAdapter(descriptor) && CanExecuteDescriptor(descriptor) ? descriptor : null;
         }
 
         private RelayCommand CreateCommand(AlgorithmInteractiveCatalogEntry entry)

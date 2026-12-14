@@ -39,7 +39,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.DistortionP9
         internal const string OverlayName = "ImageView.DistortionP9.Result";
 
         internal static async Task RunAsync(ImageProcessingContext imageContext, RoiRect requestedRoi, DrawEditorContext drawContext,
-            Action<string, bool, Action?>? report = null)
+            AnalysisWorkbenchReport? report = null)
         {
             long request = report == null ? 0 : AlgorithmResultOverlay.BeginRequest(drawContext, OverlayName);
             if (report != null) imageContext.AlgorithmOverlays.Remove(OverlayName);
@@ -80,7 +80,16 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.DistortionP9
                 }
 
                 RenderWorkbenchOverlay(imageContext, drawContext, result);
-                report(DistortionP9ResultWindow.BuildSummary(result), !result.Success || result.Metrics == null || result.Warnings.Count > 0, ShowDetails);
+                report(DistortionP9ResultWindow.BuildSummary(result), !result.Success || result.Metrics == null || result.Warnings.Count > 0, ShowDetails,
+                    result.Success && result.Metrics is { } m ?
+                    [
+                        new("HorizontalTVDistortion", m.HorizontalTvPercent, "%"), new("VerticalTVDistortion", m.VerticalTvPercent, "%"),
+                        new("DistortionTop", m.TopPercent, "%"), new("DistortionBottom", m.BottomPercent, "%"),
+                        new("DistortionLeft", m.LeftPercent, "%"), new("DistortionRight", m.RightPercent, "%"),
+                        new("KeystoneHoriz", m.KeystoneHorizontalPercent, "%"), new("KeystoneVert", m.KeystoneVerticalPercent, "%"),
+                        new("TopWidth", m.TopWidth, "px"), new("MiddleWidth", m.MiddleWidth, "px"), new("BottomWidth", m.BottomWidth, "px"),
+                        new("LeftHeight", m.LeftHeight, "px"), new("CenterHeight", m.CenterHeight, "px"), new("RightHeight", m.RightHeight, "px")
+                    ] : null);
             });
         }
 

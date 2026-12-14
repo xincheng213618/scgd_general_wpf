@@ -39,7 +39,7 @@ namespace ColorVision.ImageEditor.Tooling
 
             if (_context.ContextMenu.HasItems)
             {
-                AddMetadataItems(GetContentItems());
+                AddMetadataItems(ContentMenuProvider?.GetContextMenuItems() ?? []);
             }
             else
             {
@@ -125,32 +125,37 @@ namespace ColorVision.ImageEditor.Tooling
             return _context.ContextMenu.Items.Count > 0;
         }
 
-        private List<MenuItemMetadata> GetContentItems()
-            => (_context.ImageView.ImageContentCapability ?? (object?)_context.IImageOpen) is IIEditorToolContextMenu provider
-                ? provider.GetContextMenuItems() : [];
+        private IIEditorToolContextMenu? ContentMenuProvider =>
+            (_context.ImageView.ImageContentCapability ?? (object?)_context.IImageOpen) as IIEditorToolContextMenu;
 
-        private List<MenuItemMetadata> GetStandardItems(bool hasImage, Dictionary<MenuItemMetadata, IIEditorToolContextMenu>? analysisProviders = null)
+        private List<MenuItemMetadata> GetStandardItems(bool hasImage, Dictionary<MenuItemMetadata, IIEditorToolContextMenu>? providers = null)
         {
-            List<MenuItemMetadata> metadata = hasImage ? [.. GetContentItems()] : [];
+            List<MenuItemMetadata> metadata = [];
+            if (hasImage && ContentMenuProvider is { } content) Add(content, content.GetContextMenuItems());
             foreach (var provider in _context.IEditorToolFactory.IIEditorToolContextMenus)
             {
                 if (provider is IImageOpen) continue;
                 // This provider publishes a Copilot snapshot on right click. Listing tools must not publish one.
-                if (analysisProviders != null && provider is EditorTools.AppCommand.ZoomEditorToolContextMenu) continue;
-                var items = provider.GetContextMenuItems(hasImage);
-                if (analysisProviders != null)
-                    foreach (var item in items) analysisProviders[item] = provider;
-                metadata.AddRange(items);
+                if (providers != null && provider is EditorTools.AppCommand.ZoomEditorToolContextMenu) continue;
+                Add(provider, provider.GetContextMenuItems(hasImage));
             }
             return metadata;
+
+            void Add(IIEditorToolContextMenu provider, List<MenuItemMetadata> items)
+            {
+                if (providers != null)
+                    foreach (var item in items) providers[item] = provider;
+                metadata.AddRange(items);
+            }
         }
 
-        internal IReadOnlyList<AnalysisAction> GetAnalysisActions()
+        internal IReadOnlyList<AnalysisAction> GetAnalysisActions(WorkbenchMode mode = WorkbenchMode.Analysis)
         {
             if (!_context.DrawCanvas.HasImage || _context.ProcessingContext.IsDisposed) return [];
             List<AnalysisAction> actions = [];
             Dictionary<MenuItemMetadata, IIEditorToolContextMenu> providers = [];
-            foreach (var root in BuildMenu(GetStandardItems(hasImage: true, providers), "AlgorithmsCall"))
+            string rootId = mode == WorkbenchMode.Processing ? "Algorithms" : "AlgorithmsCall";
+            foreach (var root in BuildMenu(GetStandardItems(hasImage: true, providers), rootId))
             {
                 foreach (var child in root.Children)
                 {

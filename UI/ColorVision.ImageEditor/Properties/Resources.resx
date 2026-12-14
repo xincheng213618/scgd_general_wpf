@@ -3811,4 +3811,25 @@ ORB 特征上限: {6:N0}    最少匹配/内点: {7}/{8}    重投影阈值: {9:
   <data name="此算法需要在专用工具中完成设置。" xml:space="preserve"><value>此算法需要在专用工具中完成设置。</value></data>
   <data name="亮点 {0}，暗点候选 {1}" xml:space="preserve"><value>亮点 {0}，暗点候选 {1}</value></data>
   <data name="总数 {0}，正常 {1}，不良 {2}，未知 {3}" xml:space="preserve"><value>总数 {0}，正常 {1}，不良 {2}，未知 {3}</value></data>
+  <data name="分析测量" xml:space="preserve"><value>分析测量</value></data>
+  <data name="图像处理" xml:space="preserve"><value>图像处理</value></data>
+  <data name="预览" xml:space="preserve"><value>预览</value></data>
+  <data name="取消预览" xml:space="preserve"><value>取消预览</value></data>
+  <data name="应用会替换当前图像并清除旧测量结果，原文件不变。" xml:space="preserve"><value>应用会替换当前图像并清除旧测量结果，原文件不变。</value></data>
+  <data name="处理中…" xml:space="preserve"><value>处理中…</value></data>
+  <data name="预览中 · Esc 取消" xml:space="preserve"><value>预览中 · Esc 取消</value></data>
+  <data name="已应用到当前图像。" xml:space="preserve"><value>已应用到当前图像。</value></data>
+  <data name="隐藏标记" xml:space="preserve"><value>隐藏标记</value></data>
+  <data name="显示标记" xml:space="preserve"><value>显示标记</value></data>
+  <data name="清空标记" xml:space="preserve"><value>清空标记</value></data>
+  <data name="重载原图" xml:space="preserve"><value>重载原图</value></data>
+  <data name="已清空分析标记" xml:space="preserve"><value>已清空分析标记</value></data>
+  <data name="清空分析标记，保留测量读数和手绘标注。" xml:space="preserve"><value>清空分析标记，保留测量读数和手绘标注。</value></data>
+  <data name="当前图像没有可重载的源文件。" xml:space="preserve"><value>当前图像没有可重载的源文件。</value></data>
+  <data name="重载原图，清空分析标记和读数，放弃预览和已应用的图像处理。" xml:space="preserve"><value>重载原图，清空分析标记和读数，放弃预览和已应用的图像处理。</value></data>
+  <data name="相对光学畸变（未标定）" xml:space="preserve"><value>相对光学畸变（未标定）</value></data>
+  <data name="九点畸变   上 {0:F6}%   下 {1:F6}%" xml:space="preserve"><value>九点畸变   上 {0:F6}%   下 {1:F6}%</value></data>
+  <data name="九点畸变   左 {0:F6}%   右 {1:F6}%" xml:space="preserve"><value>九点畸变   左 {0:F6}%   右 {1:F6}%</value></data>
+  <data name="梯形畸变" xml:space="preserve"><value>梯形畸变</value></data>
+  <data name="已根据点阵排列排除阵列外的候选点。" xml:space="preserve"><value>已根据点阵排列排除阵列外的候选点。</value></data>
 </root>

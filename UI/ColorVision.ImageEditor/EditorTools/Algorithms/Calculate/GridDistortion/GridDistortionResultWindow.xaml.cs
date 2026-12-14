@@ -16,13 +16,19 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GridDistortio
         private readonly GridDistortionAnalysis? _analysis;
         private readonly IReadOnlyList<GridDistortionMetricRow> _rows;
         private readonly string _analysisJson;
+        private readonly WorkbenchCsv? _csv;
 
         public GridDistortionResultWindow(GridDistortionResult result, GridDistortionAnalysis? analysis)
+            : this(result, analysis, null) { }
+
+        internal GridDistortionResultWindow(GridDistortionResult result, GridDistortionAnalysis? analysis, WorkbenchCsv? csv)
         {
             if (result.Success && analysis == null) throw new ArgumentException("成功结果需要完整的指标分析。", nameof(analysis));
             _analysis = result.Success ? analysis : null;
             _result = result;
             InitializeComponent();
+            _csv = _analysis == null ? null : csv ?? new WorkbenchCsv("GridDistortionV2", null, DateTime.Now, GridDistortionImageViewRunner.CollectMetrics(_analysis));
+            ExportCsvButton.IsEnabled = _csv != null;
             this.ApplyCaption();
             SummaryText.Text = BuildSummary(result);
             if (!result.Success)
@@ -178,6 +184,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GridDistortio
 
         private void CopyMetrics_Click(object sender, RoutedEventArgs e) => CopyText("方案\t指标\t数值\t单位\t定义\n" +
             string.Join("\n", _rows.Select(row => $"{row.Method}\t{row.Name}\t{row.Value}\t{row.Unit}\t{row.Description}")));
+        private void ExportCsv_Click(object sender, RoutedEventArgs e) => _csv?.Save(this);
         private void CopyJson_Click(object sender, RoutedEventArgs e) => CopyText(_result.RawJson);
         private void CopyAnalysisJson_Click(object sender, RoutedEventArgs e) => CopyText(_analysisJson);
         private static void CopyText(string text)

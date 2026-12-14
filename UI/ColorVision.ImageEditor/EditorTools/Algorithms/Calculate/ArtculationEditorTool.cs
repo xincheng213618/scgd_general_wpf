@@ -175,7 +175,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate
             _ = ExecuteAsync(sharpnessConfig, null);
         }
 
-        internal async Task ExecuteAsync(ArtculationConfig config, Action<string, bool>? report)
+        internal async Task ExecuteAsync(ArtculationConfig config, AnalysisWorkbenchReport? report)
         {
             ImageFrameLease? lease = _image.AcquireImageFrame();
             if (lease == null) return;
@@ -189,7 +189,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate
                 });
                 if (!_image.IsCurrentImageRevision(revision)) return;
                 string text = $"{Properties.Resources.Artculation_ResultMsg} {value}";
-                if (report != null) report(text, false);
+                if (report != null) report(text, false, metrics: [new(algorithm.ToString(), value)]);
                 else MessageBox.Show(text, Properties.Resources.Artculation_ResultTitle, MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception error)

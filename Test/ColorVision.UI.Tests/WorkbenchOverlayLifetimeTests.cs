@@ -54,7 +54,11 @@ public sealed class WorkbenchOverlayLifetimeTests
         var options = new FindLightBeadsConfig { InspectDefects = false, Radius = 3, Threshold = 20 };
         var initialUndo = canvas.UndoStack.Count;
         List<(string Text, bool Error)> reports = [];
-        void Report(string text, bool error, Action? _) => reports.Add((text, error));
+        void Report(string text, bool error, Action? _, IReadOnlyList<AnalysisWorkbenchMetric>? metrics)
+        {
+            Assert.NotEmpty(metrics!);
+            reports.Add((text, error));
+        }
 
         await beads.ExecuteAsync(options, default, Report);
         var firstReport = Assert.Single(reports);

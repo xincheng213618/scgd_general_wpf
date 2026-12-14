@@ -30,7 +30,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLuminousA
         public void Execute(FindLuminousAreaCorner findLuminousAreaCorner, RoiRect roiRect) =>
             _ = Execute(findLuminousAreaCorner, roiRect, null);
 
-        internal Task Execute(FindLuminousAreaCorner findLuminousAreaCorner, RoiRect roiRect, Action<string, bool>? report)
+        internal Task Execute(FindLuminousAreaCorner findLuminousAreaCorner, RoiRect roiRect, AnalysisWorkbenchReport? report)
         {
             AlgorithmResultOverlay.ClearTagged(DrawContext, AlgorithmResultOverlay.FindLuminousAreaTag);
             long requestId = AlgorithmResultOverlay.BeginRequest(DrawContext, AlgorithmResultOverlay.FindLuminousAreaTag);
@@ -74,7 +74,8 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLuminousA
 
                     RenderResult(detectionResult);
                     if (report != null)
-                        report(BuildResultMessage(detectionResult, roiRect, imageWidth, imageHeight), detectionResult.Warnings.Count > 0);
+                        report(BuildResultMessage(detectionResult, roiRect, imageWidth, imageHeight), detectionResult.Warnings.Count > 0,
+                            metrics: CollectMetrics(detectionResult));
                     else
                         ShowResultDialog(detectionResult, roiRect, imageWidth, imageHeight);
                 });
@@ -118,6 +119,30 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLuminousA
                 AlgorithmResultOverlay.AddLine(DrawContext, center - topDirection * armLength, center + topDirection * armLength, pen, tag);
                 AlgorithmResultOverlay.AddLine(DrawContext, center - verticalDirection * armLength, center + verticalDirection * armLength, pen.CloneCurrentValue(), tag);
             }
+        }
+
+        private static List<AnalysisWorkbenchMetric> CollectMetrics(LuminousAreaDetectionResult result)
+        {
+            bool contour = result.HasValidContour;
+            var corners = contour ? result.EnclosingQuadrilateral : result.Corners;
+            var bounds = LuminousAreaDetector.GetBoundingRect(result);
+            List<AnalysisWorkbenchMetric> metrics =
+            [
+                new("CenterX", contour ? result.ContourCenter?.X : corners.Average(p => p.X), "px"),
+                new("CenterY", contour ? result.ContourCenter?.Y : corners.Average(p => p.Y), "px"),
+                new("Confidence", result.Confidence),
+                new("BoundsX", bounds.X, "px"), new("BoundsY", bounds.Y, "px"),
+                new("Width", bounds.Width, "px"), new("Height", bounds.Height, "px")
+            ];
+            if (contour) metrics.Add(new("ContourPoints", result.Contour.Count, "count"));
+            else metrics.Add(new("RotationAngle", Math.Atan2(corners[1].Y - corners[0].Y, corners[1].X - corners[0].X) * 180 / Math.PI, "°"));
+            string[] names = ["LT", "RT", "RB", "LB"];
+            for (int i = 0; i < Math.Min(corners.Count, names.Length); i++)
+            {
+                metrics.Add(new(names[i] + "_X", corners[i].X, "px"));
+                metrics.Add(new(names[i] + "_Y", corners[i].Y, "px"));
+            }
+            return metrics;
         }
 
         internal static string BuildResultMessage(LuminousAreaDetectionResult result, RoiRect roi, int imageWidth, int imageHeight)

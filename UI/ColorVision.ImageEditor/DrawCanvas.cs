@@ -53,8 +53,35 @@ namespace ColorVision.ImageEditor
         private readonly List<Visual> visuals = new();
         private readonly HashSet<Visual> visualSet = new();
         private readonly List<Visual> overlayVisuals = new();
+        private Dictionary<ContainerVisual, Geometry?>? _hiddenClips;
 
         public IReadOnlyList<Visual> Visuals => visuals;
+
+        // An empty clip suppresses both rendering and hit testing. The image lives outside visuals.
+        internal bool MarksHidden
+        {
+            get => _hiddenClips != null;
+            set
+            {
+                if (value == MarksHidden) return;
+                if (value)
+                {
+                    _hiddenClips = new();
+                    foreach (var visual in visuals) HideMark(visual);
+                }
+                else
+                {
+                    foreach (var (visual, clip) in _hiddenClips!) visual.Clip = clip;
+                    _hiddenClips = null;
+                }
+            }
+        }
+
+        private void HideMark(Visual visual)
+        {
+            if (_hiddenClips != null && visual is ContainerVisual mark && _hiddenClips.TryAdd(mark, mark.Clip))
+                mark.Clip = Geometry.Empty;
+        }
 
         internal TransientRoiSelectionSession? ActiveRoiSelection { get; set; }
 
@@ -406,6 +433,7 @@ namespace ColorVision.ImageEditor
                 }
 
                 AddVisualTree(visual);
+                HideMark(visual);
                 if (visual is ColorVision.ImageEditor.Draw.DrawingVisualRuler ruler && Calibration != null)
                     ruler.Calibration = Calibration;
             }
@@ -426,6 +454,9 @@ namespace ColorVision.ImageEditor
         {
             if (visual == null || !visualSet.Remove(visual)) return false;
 
+            // A detached drawing can be reused or returned by Undo after the workbench closes.
+            if (visual is ContainerVisual mark && _hiddenClips != null && _hiddenClips.Remove(mark, out var clip))
+                mark.Clip = clip;
             visuals.Remove(visual);
             RemoveVisualTree(visual);
 

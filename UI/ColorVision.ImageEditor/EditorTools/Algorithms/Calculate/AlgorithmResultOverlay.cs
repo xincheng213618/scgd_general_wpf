@@ -28,6 +28,16 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate
         public const string GridDistortionTag = "ImageView.GridDistortionV2.Result";
         public const string FovTag = "ImageView.FOV2.Result";
 
+        internal static void ClearMeasurementTags(DrawCanvas canvas)
+        {
+            for (int i = canvas.Visuals.Count - 1; i >= 0; i--)
+            {
+                if (canvas.Visuals[i] is DrawingVisualBase visual && visual.BaseAttribute?.Tag is
+                    FindCrossTag or FindLuminousAreaTag or GridDistortionTag or FovTag)
+                    canvas.RemoveOverlayVisual(visual);
+            }
+        }
+
         public static void ClearTagged(DrawEditorContext drawContext, string tag)
         {
             DrawingVisualBase[] visuals = drawContext.DrawCanvas.Visuals
@@ -146,14 +156,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate
                 long current = imageView.ImageRevision;
                 if (revision == current) return;
                 revision = current;
-                DrawCanvas canvas = imageView.EditorContext.DrawCanvas;
-                for (int i = canvas.Visuals.Count - 1; i >= 0; i--)
-                {
-                    if (canvas.Visuals[i] is DrawingVisualBase visual && visual.BaseAttribute?.Tag is
-                        AlgorithmResultOverlay.FindCrossTag or AlgorithmResultOverlay.FindLuminousAreaTag or
-                        AlgorithmResultOverlay.GridDistortionTag or AlgorithmResultOverlay.FovTag)
-                        canvas.RemoveOverlayVisual(visual);
-                }
+                AlgorithmResultOverlay.ClearMeasurementTags(imageView.EditorContext.DrawCanvas);
             }
         }
     }

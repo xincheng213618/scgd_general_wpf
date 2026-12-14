@@ -46,7 +46,7 @@ internal static class StripeMtfImageViewRunner
 
     public static void ShowOptions(EditorContext editor, IEnumerable<IRectangle> rectangles) => _ = StartAsync(editor, rectangles, null, null);
 
-    internal static Task RunCurrentAsync(EditorContext editor, StripeMtfParameters draft, Action<string, bool, Action?> report)
+    internal static Task RunCurrentAsync(EditorContext editor, StripeMtfParameters draft, AnalysisWorkbenchReport report)
     {
         ArgumentNullException.ThrowIfNull(draft);
         ArgumentNullException.ThrowIfNull(report);
@@ -54,7 +54,7 @@ internal static class StripeMtfImageViewRunner
     }
 
     private static async Task StartAsync(EditorContext editor, IEnumerable<IRectangle> rectangles, StripeMtfParameters? inlineDraft,
-        Action<string, bool, Action?>? report)
+        AnalysisWorkbenchReport? report)
     {
         ImageProcessingContext image = editor.ProcessingContext;
         DrawEditorContext draw = editor.DrawEditorContext;
@@ -109,7 +109,7 @@ internal static class StripeMtfImageViewRunner
         image.DocumentInstanceId == document && image.IsCurrentImageRevision(revision) && AlgorithmResultOverlay.IsCurrentRequest(draw, OverlayName, request);
 
     private static Task RunAsync(EditorContext editor, State state, ImageFrameLease lease, StripeMtfParameters options,
-        MtfRoi[] regions, Guid document, long revision, long request, Action<string, bool, Action?>? report)
+        MtfRoi[] regions, Guid document, long revision, long request, AnalysisWorkbenchReport? report)
     {
         return Task.Run(async () =>
         {
@@ -134,9 +134,29 @@ internal static class StripeMtfImageViewRunner
                 double elapsedMs = watch.Elapsed.TotalMilliseconds;
                 void ShowDetails() => new StripeMtfResultWindow(result, options, elapsedMs) { Owner = editor.OwnerWindow }.Show();
                 if (report == null) ShowDetails();
-                else report(BuildSummary(result, options, elapsedMs), false, ShowDetails);
+                else report(BuildSummary(result, options, elapsedMs), false, ShowDetails, CollectMetrics(result, options));
             });
         });
+    }
+
+    private static List<AnalysisWorkbenchMetric> CollectMetrics(JObject result, StripeMtfParameters options)
+    {
+        string unit = options.PercentageDisplay ? "%" : "";
+        var rows = (JArray)result[options.IsFourPart ? "resultChild" : "result"]!;
+        List<AnalysisWorkbenchMetric> metrics = [];
+        for (int i = 0; i < rows.Count; i++)
+        {
+            var row = rows[i];
+            string prefix = $"ROI{i + 1}";
+            if (options.IsFourPart)
+            {
+                metrics.Add(new(prefix + "_H", row.Value<double?>("horizontalAverage"), unit));
+                metrics.Add(new(prefix + "_V", row.Value<double?>("verticalAverage"), unit));
+                metrics.Add(new(prefix + "_AVG", row.Value<double?>("Average"), unit));
+            }
+            else metrics.Add(new(prefix + "_MTF", row.Value<double?>("mtfValue"), unit));
+        }
+        return metrics;
     }
 
     internal static string BuildSummary(JObject result, StripeMtfParameters options, double elapsedMs)

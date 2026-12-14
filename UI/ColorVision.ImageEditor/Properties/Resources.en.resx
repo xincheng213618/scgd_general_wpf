@@ -3811,4 +3811,25 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="此算法需要在专用工具中完成设置。" xml:space="preserve"><value>Configure this algorithm in its dedicated tool.</value></data>
   <data name="亮点 {0}，暗点候选 {1}" xml:space="preserve"><value>Bright points {0}, dark candidates {1}</value></data>
   <data name="总数 {0}，正常 {1}，不良 {2}，未知 {3}" xml:space="preserve"><value>Total {0}, normal {1}, defects {2}, unknown {3}</value></data>
+  <data name="分析测量" xml:space="preserve"><value>Analysis</value></data>
+  <data name="图像处理" xml:space="preserve"><value>Processing</value></data>
+  <data name="预览" xml:space="preserve"><value>Preview</value></data>
+  <data name="取消预览" xml:space="preserve"><value>Cancel preview</value></data>
+  <data name="应用会替换当前图像并清除旧测量结果，原文件不变。" xml:space="preserve"><value>Apply replaces the current image and clears its measurements. The original file stays unchanged.</value></data>
+  <data name="处理中…" xml:space="preserve"><value>Processing…</value></data>
+  <data name="预览中 · Esc 取消" xml:space="preserve"><value>Preview · Esc to cancel</value></data>
+  <data name="已应用到当前图像。" xml:space="preserve"><value>Applied to the current image.</value></data>
+  <data name="隐藏标记" xml:space="preserve"><value>Hide marks</value></data>
+  <data name="显示标记" xml:space="preserve"><value>Show marks</value></data>
+  <data name="清空标记" xml:space="preserve"><value>Clear marks</value></data>
+  <data name="重载原图" xml:space="preserve"><value>Reload original</value></data>
+  <data name="已清空分析标记" xml:space="preserve"><value>Analysis marks cleared</value></data>
+  <data name="清空分析标记，保留测量读数和手绘标注。" xml:space="preserve"><value>Clear analysis marks and keep readings and manual annotations.</value></data>
+  <data name="当前图像没有可重载的源文件。" xml:space="preserve"><value>There is no source file to reload for this image.</value></data>
+  <data name="重载原图，清空分析标记和读数，放弃预览和已应用的图像处理。" xml:space="preserve"><value>Reload the original image, clear analysis marks and readings, and discard the preview and applied edits.</value></data>
+  <data name="相对光学畸变（未标定）" xml:space="preserve"><value>Relative optical distortion (uncalibrated)</value></data>
+  <data name="九点畸变   上 {0:F6}%   下 {1:F6}%" xml:space="preserve"><value>9-point   Top {0:F6}%   Bottom {1:F6}%</value></data>
+  <data name="九点畸变   左 {0:F6}%   右 {1:F6}%" xml:space="preserve"><value>9-point   Left {0:F6}%   Right {1:F6}%</value></data>
+  <data name="梯形畸变" xml:space="preserve"><value>Keystone</value></data>
+  <data name="已根据点阵排列排除阵列外的候选点。" xml:space="preserve"><value>Non-grid candidates were excluded by topology validation.</value></data>
 </root>

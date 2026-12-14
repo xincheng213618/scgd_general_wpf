@@ -24,7 +24,11 @@ public sealed class AnalysisWorkbenchResultTests
         var options = new StripeMtfParameters { Pattern = StripeMtfPattern.Vertical, PercentageDisplay = true };
         List<(string Text, bool Error, Action? Details)> reports = [];
         await StripeMtfImageViewRunner.RunCurrentAsync(view.EditorContext, options,
-            (text, error, details) => reports.Add((text, error, details)));
+            (text, error, details, metrics) =>
+            {
+                Assert.NotEmpty(metrics!);
+                reports.Add((text, error, details));
+            });
 
         var report = Assert.Single(reports);
         Assert.False(report.Error, report.Text);
@@ -73,7 +77,11 @@ public sealed class AnalysisWorkbenchResultTests
         Assert.False(options.TryValidate(out string expected));
         List<(string Text, bool Error, Action? Details)> reports = [];
         await GridDistortionImageViewRunner.RunAsync(editor.ProcessingContext, editor.DrawEditorContext, default, options,
-            (text, error, details) => reports.Add((text, error, details)));
+            (text, error, details, metrics) =>
+            {
+                Assert.Null(metrics);
+                reports.Add((text, error, details));
+            });
         var report = Assert.Single(reports);
         Assert.True(report.Error);
         Assert.Equal(expected, report.Text);

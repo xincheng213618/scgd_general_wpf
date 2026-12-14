@@ -48,7 +48,7 @@ internal static class SfrAnalysisRunner
         return new(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
     }
 
-    internal static async Task RunAsync(ImageProcessingContext context, RoiRect requested, Action<string, bool, Action?> report,
+    internal static async Task RunAsync(ImageProcessingContext context, RoiRect requested, AnalysisWorkbenchReport report,
         SfrAnalysisOptions? options = null)
     {
         if (TransientRoiSelectionSession.CaptureSourceScope(context) is not { HasPixels: true } scope)
@@ -82,7 +82,12 @@ internal static class SfrAnalysisRunner
                     : SfrSimplePlotWindow.Explain(channel.Reason));
             var warnings = result.Channels.SelectMany(c => c.Warnings).Distinct().Select(SfrSimplePlotWindow.Explain).ToArray();
             if (warnings.Length > 0) text += "\n" + string.Join("、", warnings);
-            report(text, result.Channels.Any(c => !c.Valid) || warnings.Length > 0, () => Run(context, requested, measurement));
+            var metrics = result.Channels.SelectMany(c => new AnalysisWorkbenchMetric[]
+            {
+                new($"{c.Channel}_MTF50", c.Valid ? c.Mtf50 : null, result.Unit.ToString()),
+                new($"{c.Channel}_MTF10", c.Valid ? c.Mtf10 : null, result.Unit.ToString())
+            }).ToArray();
+            report(text, result.Channels.Any(c => !c.Valid) || warnings.Length > 0, () => Run(context, requested, measurement), metrics);
         }
         catch (Exception ex)
         {
