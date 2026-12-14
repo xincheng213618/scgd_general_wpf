@@ -9,6 +9,8 @@ internal sealed class SpectrumMeasurementSession
 {
     internal const int Capacity = 2048;
     internal Guid Id { get; } = Guid.NewGuid();
+    // Accessed only while the device operation gate is held.
+    internal bool KeepForHost { get; set; }
     internal bool SupportsSp100 { get; set; }
     internal int Sp100ConfigurationCode { get; set; } = 1;
     internal volatile SpectrumSamples Dark = new(new float[Capacity], 0);

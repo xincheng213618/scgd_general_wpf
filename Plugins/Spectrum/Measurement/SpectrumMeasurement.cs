@@ -5,24 +5,6 @@ using System.Diagnostics;
 
 namespace Spectrum
 {
-    internal sealed class MeasurementAdmissionPause : IDisposable
-    {
-        private SpectrometerManager? manager;
-
-        internal Task WhenDrained { get; }
-
-        internal MeasurementAdmissionPause(SpectrometerManager manager, Task whenDrained)
-        {
-            this.manager = manager;
-            WhenDrained = whenDrained;
-        }
-
-        public void Dispose()
-        {
-            Interlocked.Exchange(ref manager, null)?.ReleaseMeasurementPause();
-        }
-    }
-
     public sealed record SpectrumMeasurementResult(
         ViewResultSpectrum? Result,
         int? ErrorCode = null,

@@ -314,7 +314,7 @@ public partial class SpectrumUpdateWindow : Window, IDisposable
             installerLaunched = true;
             if (mainWindow != null)
             {
-                await mainWindow.PrepareForShutdownAsync();
+                await mainWindow.PrepareForShutdownAsync(exitingApplication: true);
             }
             else
             {

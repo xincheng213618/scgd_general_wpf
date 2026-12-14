@@ -617,8 +617,10 @@ namespace Spectrum
 
             try
             {
-                await PrepareForShutdownAsync();
-                Close();
+                await PrepareForShutdownAsync(SpectrumRuntime.IsStandalone);
+                // Do not re-enter Close synchronously from the WPF Closing event.
+                await Dispatcher.Yield();
+                if (IsLoaded) Close();
             }
             catch (Exception ex)
             {
@@ -627,7 +629,7 @@ namespace Spectrum
             }
         }
 
-        internal Task PrepareForShutdownAsync()
+        internal Task PrepareForShutdownAsync(bool exitingApplication)
         {
             if (isClosePrepared)
             {
@@ -636,13 +638,13 @@ namespace Spectrum
 
             if (closePreparationTask is null || closePreparationTask.IsFaulted || closePreparationTask.IsCanceled)
             {
-                closePreparationTask = PrepareForShutdownCoreAsync();
+                closePreparationTask = PrepareForShutdownCoreAsync(exitingApplication);
             }
 
             return closePreparationTask;
         }
 
-        private async Task PrepareForShutdownCoreAsync()
+        private async Task PrepareForShutdownCoreAsync(bool exitingApplication)
         {
             isPreparingClose = true;
             IsEnabled = false;
@@ -732,7 +734,7 @@ namespace Spectrum
 
                 try
                 {
-                    await Manager.DisconnectAsync();
+                    await Manager.CloseWindowConnectionAsync(exitingApplication);
                 }
                 catch (Exception ex)
                 {
@@ -762,9 +764,11 @@ namespace Spectrum
             finally
             {
                 isPreparingClose = false;
-                if (!isClosePrepared && IsLoaded)
+                if (!isClosePrepared)
                 {
-                    IsEnabled = true;
+                    measurementPause?.Dispose();
+                    measurementPause = null;
+                    if (IsLoaded) IsEnabled = true;
                 }
             }
         }
@@ -1012,7 +1016,7 @@ namespace Spectrum
         {
             try
             {
-                int result = await Manager.ConnectAsync(windowLifetimeCancellation.Token);
+                int result = await Manager.ConnectFromWindowAsync(windowLifetimeCancellation.Token);
                 if (result == 1)
                 {
                     button3.IsEnabled = true;

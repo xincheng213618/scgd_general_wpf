@@ -26,10 +26,9 @@ namespace Spectrum
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(SpectrometerManager));
         private readonly SemaphoreSlim deviceOperationGate = new(1, 1);
-        private readonly object measurementStateLock = new();
+        private readonly SpectrumMeasurementLifetime measurements = new();
         internal SpectrumCalibrationState Calibration { get; }
-        private int measurementPauseCount;
-        private TaskCompletionSource<bool>? measurementsDrained;
+        private volatile bool processExiting;
         private SpectrumAdaptiveDarkTable? adaptiveDarkTable;
         private SpectrumAdaptiveDarkStore? adaptiveDarkStore;
         private int suppressFilterWheelCalibrationSwitchCount;
@@ -87,11 +86,10 @@ namespace Spectrum
         public bool IsDeviceBusy => deviceOperationGate.CurrentCount == 0;
 
         [JsonIgnore]
-        public bool IsMeasurementActive => Volatile.Read(ref activeMeasurementCount) > 0;
+        public bool IsMeasurementActive => measurements.IsActive;
 
         [JsonIgnore]
         public bool IsBusy => IsDeviceBusy || IsMeasurementActive || SmuController.IsBusy || ShutterController.IsBusy || FilterWheelController.IsBusy;
-        private int activeMeasurementCount;
 
         [JsonIgnore]
         public bool IsCalibrationConfigurationPending => Calibration.IsPending;
@@ -132,63 +130,8 @@ namespace Spectrum
                 : Spectrometer.GetErrorMessage(resultCode);
         }
 
-        internal MeasurementAdmissionPause StopAcceptingMeasurements()
-        {
-            lock (measurementStateLock)
-            {
-                measurementPauseCount++;
-                Task whenDrained;
-                if (activeMeasurementCount == 0)
-                {
-                    whenDrained = Task.CompletedTask;
-                }
-                else
-                {
-                    measurementsDrained ??= new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    whenDrained = measurementsDrained.Task;
-                }
+        internal MeasurementAdmissionPause StopAcceptingMeasurements() => measurements.Pause();
 
-                return new MeasurementAdmissionPause(this, whenDrained);
-            }
-        }
-
-        internal void ReleaseMeasurementPause()
-        {
-            lock (measurementStateLock)
-            {
-                if (measurementPauseCount > 0)
-                    measurementPauseCount--;
-            }
-        }
-
-        private bool TryStartMeasurement()
-        {
-            lock (measurementStateLock)
-            {
-                if (measurementPauseCount > 0)
-                    return false;
-
-                activeMeasurementCount++;
-                return true;
-            }
-        }
-
-        private void FinishMeasurement()
-        {
-            TaskCompletionSource<bool>? drained = null;
-            lock (measurementStateLock)
-            {
-                activeMeasurementCount--;
-                if (activeMeasurementCount == 0)
-                {
-                    drained = measurementsDrained;
-                    measurementsDrained = null;
-                }
-            }
-
-            drained?.TrySetResult(true);
-        }
-        
         [JsonIgnore]
         public bool IsConnected { get => _IsConnected; private set { _IsConnected = value; OnPropertyChanged(); OnPropertyChanged(nameof(ConnectionTypeDisplay)); OnPropertyChanged(nameof(HardwareModel)); OnPropertyChanged(nameof(IsCalibrationReady)); } }
         private bool _IsConnected = false;
@@ -494,15 +437,22 @@ namespace Spectrum
             return operation.Entered && operation.Result;
         }
 
-        public int Connect(CancellationToken cancellationToken = default) => RunExclusive(ConnectCore, cancellationToken);
+        // Explicit API and Socket connections can outlive the hosted tool window.
+        public int Connect(CancellationToken cancellationToken = default) =>
+            RunExclusive(() => ConnectCore(keepForHost: true), cancellationToken);
+
+        internal Task<int> ConnectFromWindowAsync(CancellationToken cancellationToken) =>
+            Task.Run(() => RunExclusive(() => ConnectCore(keepForHost: false), cancellationToken), cancellationToken);
 
         public Task<int> ConnectAsync(CancellationToken cancellationToken = default) =>
             Task.Run(() => Connect(cancellationToken), cancellationToken);
 
-        private int ConnectCore()
+        private int ConnectCore(bool keepForHost)
         {
+            if (processExiting) return OperationBusy;
             if (IsConnected && Handle != IntPtr.Zero)
             {
+                Session.KeepForHost |= keepForHost;
                 return 1;
             }
 
@@ -559,6 +509,7 @@ namespace Spectrum
                 RestoreAdaptiveDarkForSerialNumber();
 
                 LoadCalibrationConfig();
+                Session.KeepForHost = keepForHost;
                 Session.SupportsSp100 = type == SpectrometerType.CMvSpectra;
                 HardwareModel = type switch
                 {
@@ -576,6 +527,7 @@ namespace Spectrum
                     log.Warn($"SP100 参数设置失败: {Spectrometer.GetErrorMessage(sp100Result)}");
                 }
 
+                AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
                 log.Info($"光谱仪连接成功，型号 {HardwareModel}，序列号 {SerialNumber}");
                 return 1;
             }
@@ -592,6 +544,7 @@ namespace Spectrum
 
             return RunExclusiveAsync(async token =>
             {
+                bool keepForHost = Session.KeepForHost;
                 for (int attempt = 1; attempt <= maxAttempts; attempt++)
                 {
                     log.Warn($"尝试重连光谱仪 ({attempt}/{maxAttempts})");
@@ -599,7 +552,7 @@ namespace Spectrum
                         return false;
                     await Task.Delay(200, token).ConfigureAwait(false);
 
-                    int result = ConnectCore();
+                    int result = ConnectCore(keepForHost);
                     if (result == 1)
                     {
                         log.Info("光谱仪重连成功");
@@ -623,6 +576,27 @@ namespace Spectrum
 
         public Task<int> DisconnectAsync(CancellationToken cancellationToken = default) =>
             Task.Run(() => Disconnect(cancellationToken), cancellationToken);
+
+        // Recheck ownership under the same gate as Connect. A Socket request may have acquired
+        // the connection while the closing window was waiting for an in-flight measurement.
+        internal Task<int> CloseWindowConnectionAsync(bool exitingApplication) =>
+            Task.Run(() => RunExclusive(() => !exitingApplication && Session.KeepForHost ? 1 : DisconnectCore()));
+
+        private void OnProcessExit(object? sender, EventArgs e)
+        {
+            processExiting = true;
+            try
+            {
+                using var pause = StopAcceptingMeasurements();
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+                pause.WhenDrained.Wait(timeout.Token);
+                Disconnect(timeout.Token);
+            }
+            catch (Exception ex)
+            {
+                log.Warn("光谱仪进程退出清理未完成，未强制释放忙碌的设备", ex);
+            }
+        }
 
         private int DisconnectCore()
         {
@@ -668,6 +642,7 @@ namespace Spectrum
 
         private void ResetConnectionState()
         {
+            AppDomain.CurrentDomain.ProcessExit -= OnProcessExit;
             IsConnected = false;
             Handle = IntPtr.Zero;
             SerialNumber = string.Empty;
@@ -1185,20 +1160,8 @@ namespace Spectrum
             return microseconds >= 1 && microseconds <= int.MaxValue;
         }
 
-        public async Task<SpectrumMeasurementResult> MeasureAsync(CancellationToken cancellationToken = default)
-        {
-            if (!TryStartMeasurement())
-                return new SpectrumMeasurementResult(null, ErrorMessage: "光谱测量服务正在停止", IsBusy: true);
-
-            try
-            {
-                return await SpectrumMeasurement.RunAsync(this, cancellationToken).ConfigureAwait(false);
-            }
-            finally
-            {
-                FinishMeasurement();
-            }
-        }
+        public Task<SpectrumMeasurementResult> MeasureAsync(CancellationToken cancellationToken = default) =>
+            measurements.RunAsync(() => SpectrumMeasurement.RunAsync(this, cancellationToken));
 
         internal Func<IntPtr, SpectrumSmoothingMethod, int, int> ConfigureMeasurementSmoothing { get; init; } = SpectrumSmoothing.Configure;
         internal Func<IntPtr, AutoIntegrationSettings, (int Code, float IntegralTime)> ReadAutoIntegrationTime { get; init; } = ReadAutoIntegrationTimeCore;
