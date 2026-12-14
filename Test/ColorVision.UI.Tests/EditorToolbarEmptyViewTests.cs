@@ -1,18 +1,70 @@
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Cie;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
+using ColorVision.ImageEditor.EditorTools.Filters;
 using ColorVision.ImageEditor.EditorTools.Histogram;
 using ColorVision.ImageEditor.EditorTools.PseudoColor;
+using ColorVision.ImageEditor.EditorTools.ThreeD;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
+using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class EditorToolbarEmptyViewTests
 {
+    [Fact]
+    public void FirstColorFrameAfterToolbarRefreshMeasuresCachedPseudoColorWithoutReopening() => WpfTestHost.Invoke(() =>
+    {
+        using var view = CalibratedRawDisplayTests.CreateView();
+        var factory = view.IEditorToolFactory;
+        var editor = view.EditorContext;
+        factory.IEditorTools.Add(new CieDiagramEditorTool(editor));
+        factory.IEditorTools.Add(new HistogramEditorTool(editor.DrawEditorContext));
+        factory.IEditorTools.Add(new AnalysisWorkbenchTool(editor));
+        factory.IEditorTools.Add(new View3DEditorTool(editor.DrawEditorContext));
+        factory.IEditorTools.Add(new DisplayShaderFilterEditorTool(editor));
+        factory.IEditorTools.Add(new PseudoColorEditorTool(editor));
+        factory.RefreshToolBars();
+        var toolbar = view.GetRegionToolBar(ToolBarLocal.Right)!;
+        using var host = new HwndSource(new HwndSourceParameters("First frame toolbar", 900, 620)
+        {
+            WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x08000080
+        }) { RootVisual = view };
+        Layout(620);
+        var control = Assert.Single(toolbar.Items.OfType<PseudoColorToolControl>());
+        Assert.Equal(Visibility.Collapsed, control.Visibility);
+
+        // Match the camera preview. The first frame arrives before the refreshed toolbar is laid out.
+        factory.ApplyImageOpenTools(null);
+        view.SetImageSource(new WriteableBitmap(360, 240, 96, 96, PixelFormats.Bgr24, null), false, false);
+        Layout(620);
+        Assert.Same(control, Assert.Single(toolbar.Items.OfType<PseudoColorToolControl>()));
+        Assert.False(toolbar.HasOverflowItems);
+        Assert.Equal(Visibility.Visible, control.Visibility);
+        Assert.True(control.DesiredSize.Height > 0 && control.ActualHeight > 0);
+
+        Layout(180);
+        Assert.True(toolbar.HasOverflowItems);
+        Assert.True(ToolBar.GetIsOverflowItem(control));
+        Layout(620);
+        Assert.False(ToolBar.GetIsOverflowItem(control));
+        Assert.True(control.ActualHeight > 0);
+
+        void Layout(double height)
+        {
+            view.Measure(new Size(900, height));
+            view.Arrange(new Rect(0, 0, 900, height));
+            view.UpdateLayout();
+            view.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
+            view.UpdateLayout();
+        }
+    });
+
     [Fact]
     public void RightToolbarFollowsImageChangesAndKeepsExistingEmptyViewRules() => WpfTestHost.Invoke(() =>
     {

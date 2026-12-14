@@ -48,7 +48,10 @@ namespace ColorVision.ImageEditor.Tooling
                     if (behavior != EmptyViewBehavior.Enabled)
                         btn.SetBinding(UIElement.IsEnabledProperty, _enabledWithImage);
                     if (behavior == EmptyViewBehavior.Hidden)
+                    {
                         btn.SetBinding(UIElement.VisibilityProperty, _visibleWithImage);
+                        btn.Loaded += RemeasureVisibleItem;
+                    }
                     if (hasExistingItems || index++ > 0)
                     {
                         btn.Margin = margin;
@@ -65,10 +68,21 @@ namespace ColorVision.ImageEditor.Tooling
             }
         }
 
+        private static void RemeasureVisibleItem(object sender, RoutedEventArgs e)
+        {
+            // A reused, collapsed item can become visible while detached during the first camera frame.
+            // WPF may then cache a zero-length toolbar slot until its panel measures the item again.
+            if (sender is FrameworkElement { Visibility: Visibility.Visible } item &&
+                !ToolBar.GetIsOverflowItem(item) && VisualTreeHelper.GetParent(item) is ToolBarPanel panel &&
+                (panel.Orientation == Orientation.Vertical ? item.DesiredSize.Height : item.DesiredSize.Width) == 0)
+                panel.InvalidateMeasure();
+        }
+
         internal void Clear()
         {
             foreach (FrameworkElement element in _generatedToolElements)
             {
+                element.Loaded -= RemeasureVisibleItem;
                 if (BindingOperations.GetBinding(element, UIElement.IsEnabledProperty) == _enabledWithImage)
                     BindingOperations.ClearBinding(element, UIElement.IsEnabledProperty);
                 if (BindingOperations.GetBinding(element, UIElement.VisibilityProperty) == _visibleWithImage)
