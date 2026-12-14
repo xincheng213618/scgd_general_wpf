@@ -395,7 +395,7 @@
                 </TabItem>
                 <TabItem Header="{x:Static properties:Resources.TabPreprocess}">
                     <ScrollViewer Style="{StaticResource RibbonTabScrollViewerStyle}">
-                        <StackPanel Style="{StaticResource RibbonTabContentPanelStyle}">
+                        <StackPanel x:Name="ProcessingGroups" Style="{StaticResource RibbonTabContentPanelStyle}">
                             <Border Style="{StaticResource RibbonGroupStyle}">
                                 <Grid>
                                     <Grid.RowDefinitions>
@@ -403,10 +403,8 @@
                                         <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
                                     <StackPanel Orientation="Vertical">
-                                        <CheckBox x:Name="chkWindowApplyFilterOnOpen"
+                                        <CheckBox x:Name="chkWindowApplyFilterOnOpen" IsChecked="{Binding ApplyFilterOnOpen, Mode=TwoWay}"
                                             Content="{x:Static properties:Resources.ChkEnablePreprocess}"
-                                            Checked="WindowPreprocess_Changed"
-                                            Unchecked="WindowPreprocess_Changed"
                                             Margin="0,0,4,8"
                                             VerticalAlignment="Center"/>
                                         <Button x:Name="btnApplyPreprocessToActiveView"
@@ -429,17 +427,15 @@
                                         <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
                                     <StackPanel Orientation="Horizontal">
-                                        <CheckBox x:Name="chkWindowEnableFilter"
+                                        <CheckBox x:Name="chkWindowEnableFilter" IsChecked="{Binding FilterEnabled, Mode=TwoWay}"
                                             Content="{x:Static properties:Resources.ChkEnableFilter}"
-                                            Checked="chkWindowEnableFilter_Changed"
-                                            Unchecked="chkWindowEnableFilter_Changed"
                                             VerticalAlignment="Center"
                                             Margin="0,0,8,0"/>
-                                        <WrapPanel x:Name="panelWindowFilterOptions" Width="300" ItemHeight="30">
+                                        <WrapPanel x:Name="panelWindowFilterOptions" Visibility="{Binding FilterEnabled, Converter={StaticResource WorkspaceVisibilityConverter}, FallbackValue=Collapsed}" Width="300" ItemHeight="30">
                                             <ComboBox x:Name="cbWindowFilterType"
                                                 Width="132"
                                                 SelectedValuePath="Tag"
-                                                SelectionChanged="cbWindowFilterType_SelectionChanged"
+                                                SelectedValue="{Binding FilterType, Mode=TwoWay}"
                                                 Style="{StaticResource RibbonComboBoxStyle}">
                                                 <ComboBoxItem Content="{x:Static properties:Resources.LowPassFilter}" Tag="{x:Static core:ImageFilterType.LowPass}"/>
                                                 <ComboBoxItem Content="{x:Static properties:Resources.MovingAverage}" Tag="{x:Static core:ImageFilterType.MovingAverage}"/>
@@ -447,40 +443,40 @@
                                                 <ComboBoxItem Content="{x:Static properties:Resources.MedianFilter}" Tag="{x:Static core:ImageFilterType.Median}"/>
                                                 <ComboBoxItem Content="{x:Static properties:Resources.BilateralFilter}" Tag="{x:Static core:ImageFilterType.Bilateral}"/>
                                             </ComboBox>
-                                            <WrapPanel x:Name="fieldWindowFilterKernel">
-                                                <TextBox x:Name="txtWindowFilterKernelSize"
+                                            <WrapPanel x:Name="fieldWindowFilterKernel" Visibility="{Binding ShowKernel, Converter={StaticResource WorkspaceVisibilityConverter}, FallbackValue=Collapsed}">
+                                                <TextBox x:Name="txtWindowFilterKernelSize" Text="{Binding FilterKernelSize, Mode=TwoWay, UpdateSourceTrigger=Explicit}"
                                                     Width="48"
                                                     Style="{StaticResource RibbonTextBoxStyle}"
                                                     PreviewKeyDown="WindowPreprocessValue_PreviewKeyDown"
                                                     LostFocus="WindowPreprocessValue_LostFocus"/>
                                             </WrapPanel>
-                                            <WrapPanel x:Name="fieldWindowFilterSigma" Margin="0,0,8,0">
+                                            <WrapPanel x:Name="fieldWindowFilterSigma" Visibility="{Binding ShowSigma, Converter={StaticResource WorkspaceVisibilityConverter}, FallbackValue=Collapsed}" Margin="0,0,8,0">
                                                 <TextBlock Text="σ" Style="{StaticResource RibbonFieldLabelStyle}"/>
-                                                <TextBox x:Name="txtWindowFilterSigma"
+                                                <TextBox x:Name="txtWindowFilterSigma" Text="{Binding FilterSigma, Mode=TwoWay, UpdateSourceTrigger=Explicit}"
                                                     Width="48"
                                                     Style="{StaticResource RibbonTextBoxStyle}"
                                                     PreviewKeyDown="WindowPreprocessValue_PreviewKeyDown"
                                                     LostFocus="WindowPreprocessValue_LostFocus"/>
                                             </WrapPanel>
-                                            <WrapPanel x:Name="fieldWindowFilterD" Margin="0,0,8,0">
+                                            <WrapPanel x:Name="fieldWindowFilterD" Visibility="{Binding ShowBilateral, Converter={StaticResource WorkspaceVisibilityConverter}, FallbackValue=Collapsed}" Margin="0,0,8,0">
                                                 <TextBlock Text="d" Style="{StaticResource RibbonFieldLabelStyle}"/>
-                                                <TextBox x:Name="txtWindowFilterD"
+                                                <TextBox x:Name="txtWindowFilterD" Text="{Binding FilterD, Mode=TwoWay, UpdateSourceTrigger=Explicit}"
                                                     Width="42"
                                                     Style="{StaticResource RibbonTextBoxStyle}"
                                                     PreviewKeyDown="WindowPreprocessValue_PreviewKeyDown"
                                                     LostFocus="WindowPreprocessValue_LostFocus"/>
                                             </WrapPanel>
-                                            <WrapPanel x:Name="fieldWindowFilterSigmaColor" Margin="0,0,8,0">
+                                            <WrapPanel x:Name="fieldWindowFilterSigmaColor" Visibility="{Binding ShowBilateral, Converter={StaticResource WorkspaceVisibilityConverter}, FallbackValue=Collapsed}" Margin="0,0,8,0">
                                                 <TextBlock Text="σColor" Style="{StaticResource RibbonFieldLabelStyle}"/>
-                                                <TextBox x:Name="txtWindowFilterSigmaColor"
+                                                <TextBox x:Name="txtWindowFilterSigmaColor" Text="{Binding FilterSigmaColor, Mode=TwoWay, UpdateSourceTrigger=Explicit}"
                                                     Width="54"
                                                     Style="{StaticResource RibbonTextBoxStyle}"
                                                     PreviewKeyDown="WindowPreprocessValue_PreviewKeyDown"
                                                     LostFocus="WindowPreprocessValue_LostFocus"/>
                                             </WrapPanel>
-                                            <WrapPanel x:Name="fieldWindowFilterSigmaSpace">
+                                            <WrapPanel x:Name="fieldWindowFilterSigmaSpace" Visibility="{Binding ShowBilateral, Converter={StaticResource WorkspaceVisibilityConverter}, FallbackValue=Collapsed}">
                                                 <TextBlock Text="σSpace" Style="{StaticResource RibbonFieldLabelStyle}"/>
-                                                <TextBox x:Name="txtWindowFilterSigmaSpace"
+                                                <TextBox x:Name="txtWindowFilterSigmaSpace" Text="{Binding FilterSigmaSpace, Mode=TwoWay, UpdateSourceTrigger=Explicit}"
                                                     Width="54"
                                                     Style="{StaticResource RibbonTextBoxStyle}"
                                                     PreviewKeyDown="WindowPreprocessValue_PreviewKeyDown"
@@ -499,24 +495,21 @@
                                     </Grid.RowDefinitions>
                                     <StackPanel Orientation="Vertical">
                                         <StackPanel Orientation="Horizontal" Margin="0,0,0,6">
-                                            <CheckBox x:Name="chkWindowUsePseudoColor"
+                                            <CheckBox x:Name="chkWindowUsePseudoColor" IsChecked="{Binding UsePseudoColor, Mode=TwoWay}"
                                                 Content="{x:Static properties:Resources.ChkPseudoColor}"
-                                                Checked="WindowDisplay_Changed"
-                                                Unchecked="WindowDisplay_Changed"
                                                 Margin="0,0,12,0"
                                                 VerticalAlignment="Center"/>
-                                            <CheckBox x:Name="chkWindowUsePseudoColorRangeLimit"
+                                            <CheckBox x:Name="chkWindowUsePseudoColorRangeLimit" IsChecked="{Binding UsePseudoColorRangeLimit, Mode=TwoWay}"
                                                 Content="{x:Static properties:Resources.ChkRangeLimit}"
-                                                Checked="WindowDisplay_Changed"
-                                                Unchecked="WindowDisplay_Changed"
                                                 Margin="0,0,12,0"
                                                 VerticalAlignment="Center"
                                                 ToolTip="{x:Static properties:Resources.TipRangeLimit}"/>
                                         </StackPanel>
-                                        <StackPanel x:Name="panelWindowPseudoColorOptions" Orientation="Horizontal" VerticalAlignment="Center">
+                                        <StackPanel x:Name="panelWindowPseudoColorOptions" Visibility="{Binding UsePseudoColor, Converter={StaticResource WorkspaceVisibilityConverter}, FallbackValue=Collapsed}" Orientation="Horizontal" VerticalAlignment="Center">
                                             <ComboBox x:Name="cbWindowPseudoColorMap"
                                                 Width="138"
-                                                SelectionChanged="cbWindowPseudoColorMap_SelectionChanged"
+                                                ItemsSource="{Binding ColorMaps}" DisplayMemberPath="Name" SelectedValuePath="Value"
+                                                SelectedValue="{Binding PseudoColorMap, Mode=TwoWay}"
                                                 Style="{StaticResource RibbonComboBoxStyle}"/>
                                         </StackPanel>
                                     </StackPanel>
@@ -530,10 +523,8 @@
                                         <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
                                     <StackPanel Orientation="Horizontal">
-                                        <CheckBox x:Name="chkWindowDustRemovalEnabled"
+                                        <CheckBox x:Name="chkWindowDustRemovalEnabled" IsChecked="{Binding DustRemovalEnabled, Mode=TwoWay}"
                                             Content="{x:Static properties:Resources.ChkEnableDustRemoval}"
-                                            Checked="WindowDustRemoval_Changed"
-                                            Unchecked="WindowDustRemoval_Changed"
                                             VerticalAlignment="Center"/>
                                     </StackPanel>
                                     <TextBlock Grid.Row="1" Text="{x:Static properties:Resources.DustLabel}" Style="{StaticResource RibbonGroupHeaderStyle}"/>

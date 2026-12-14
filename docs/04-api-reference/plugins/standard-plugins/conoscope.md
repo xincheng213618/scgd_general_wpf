@@ -183,7 +183,7 @@ Manual EZCom Software 第 109/111 页按线条横竖命名 Marker，第 110/112 
 
 “应用并保存”检查输入并合入最新的 ND 绑定、参考和高级导出配置。`ConoscopeConfigPersistence` 调用 `ConfigHandler.TrySaveAndPublish`，写盘成功再更新活对象。写入失败可重试，已落盘却应用失败则提示重开程序核对。窗口的单独保存按钮依次写插件、窗口和 Flow 配置，后项失败不撤销前项。见[配置持久化](../../ui-components/configuration.md)。
 
-Window 将预处理/显示属性变更合并到待执行的 Dispatcher 刷新中，再更新打开的 View；这不是同步完成所有渲染的承诺，也不表示所有 View 始终与全局默认值相同。
+`ConoscopeProcessingRibbonState` 在回车或失焦时只提交编辑过的滤波字段。窗口合并调度预处理和显示默认值的更新。XYZ 就绪后可重新应用到当前文档，执行前读取最新默认值。
 
 `ConoscopeGlobalReferenceStore` 持有色差 U/V 与黑白场 Y。`ConoscopeReferenceUpdate` 将新矩阵写入独立 v1 文件，U/V 使用同一编号。配置写入成功才切换内存并通知。清除也先保存配置，只清理插件目录内同类旧编号文件。历史自定义路径只读。加载跳过损坏文件及编号冲突的 U/V。异常退出可能遗留未引用的文件。
 
