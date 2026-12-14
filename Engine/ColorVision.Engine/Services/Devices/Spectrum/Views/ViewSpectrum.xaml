@@ -162,7 +162,7 @@
                             <GridViewColumn x:Name="EqeColumn" Header="EQE(%)">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate DataType="{x:Type local:ViewResultSpectrum}">
-                                        <TextBlock Text="{Binding EqePercent, StringFormat={}{0:F4}}"/>
+                                        <TextBlock Text="{Binding EqePercentOrNull, StringFormat={}{0:F4}}"/>
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>

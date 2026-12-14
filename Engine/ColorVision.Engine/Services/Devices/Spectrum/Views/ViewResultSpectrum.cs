@@ -68,7 +68,10 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
         public double? Eqe { get; set; }
 
         [DisplayName("EQE(%)")]
-        public double EqePercent => (Eqe ?? 0) * 100;
+        public double EqePercent => EqePercentOrNull ?? 0;
+
+        [Browsable(false), Newtonsoft.Json.JsonIgnore]
+        public double? EqePercentOrNull => Eqe * 100;
 
         /// <summary>
         /// Measured luminous flux (lm), including the acquisition AFactor.
@@ -300,6 +303,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
 
             OnPropertyChanged(nameof(Eqe));
             OnPropertyChanged(nameof(EqePercent));
+            OnPropertyChanged(nameof(EqePercentOrNull));
         }
 
         public float? IntTime { get; set; }
@@ -350,9 +354,9 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             fInterval = item.fInterval ?? 0;
 
             // EQE-specific fields
-            Eqe = item.Eqe ?? 0;
+            Eqe = item.Eqe;
             LuminousFlux = item.LuminousFlux;
-            RadiantFlux = item.RadiantFlux ?? 0;
+            RadiantFlux = item.RadiantFlux;
             LuminousEfficacy = ReadLuminousEfficacy(item);
             fPL = SpectrumResultFiles.ReadSamples(item, fileRoots);
 

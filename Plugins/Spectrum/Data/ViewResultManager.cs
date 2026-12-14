@@ -275,7 +275,7 @@ namespace Spectrum.Data
                 if (result.RecordKey.HasValue) EnsureCurrent(result.RecordKey, result.Id);
                 return result.CreateRawExportRecord(fluxMode);
             }).ToArray();
-            bool[] tracked = results.Select(result => result.RecordKey.HasValue).ToArray();
+            var tracked = results.Select(result => result.RecordKey.HasValue).ToArray();
             int[] ids = snapshot.Where((_, i) => tracked[i]).Select(r => r.MeasurementId).Distinct().ToArray();
             return Task.Run<IReadOnlyList<SpectrumRawExportRecord>>(() =>
             {
@@ -285,28 +285,52 @@ namespace Spectrum.Data
                     if (generation != DatabaseGeneration) throw new InvalidOperationException("导出期间光谱数据库已更换，请重新查询。");
                     EnsureDatabaseInitialized();
                     using var db = CreateDb();
-                    var profiles = db.Queryable<SpectrumMeasurementProfile>()
-                        .Where(profile => profile.IsSuccess && profile.SpectrumId.HasValue && ids.Contains(profile.SpectrumId.Value))
-                        .ToList().GroupBy(profile => profile.SpectrumId!.Value)
-                        .ToDictionary(group => group.Key, group => group.OrderByDescending(profile => profile.Id).First());
+                    var profiles = ReadProfiles(db, ids);
                     return snapshot.Select((record, index) => tracked[index] && profiles.TryGetValue(record.MeasurementId, out var profile)
                         ? WithMeasurementProfile(record, profile) : record).ToArray();
                 }
             });
         }
 
-        private static SpectrumRawExportRecord WithMeasurementProfile(SpectrumRawExportRecord record, SpectrumMeasurementProfile profile)
+        private static Dictionary<int, SpectrumMeasurementProfile> ReadProfiles(SqlSugarClient db, int[] ids)
         {
-            bool? flux = null;
+            var profiles = new Dictionary<int, SpectrumMeasurementProfile>();
+            foreach (var batch in ids.Chunk(500))
+            {
+                var rows = db.Queryable<SpectrumMeasurementProfile>()
+                    .Where(p => p.IsSuccess && p.SpectrumId.HasValue && batch.Contains(p.SpectrumId.Value))
+                    .OrderByDescending(p => p.Id).ToList();
+                foreach (var row in rows) profiles.TryAdd(row.SpectrumId!.Value, row);
+            }
+            return profiles;
+        }
+
+        private static bool? OriginalMode(SpectrumMeasurementProfile profile)
+        {
             try
             {
                 if (!string.IsNullOrWhiteSpace(profile.StepDetailsJson)
                     && JObject.Parse(profile.StepDetailsJson)["EqeMeasurement"] is { Type: JTokenType.Boolean } mode)
-                    flux = mode.Value<bool>();
+                    return mode.Value<bool>();
             }
-            catch (JsonException) { /* Preserve malformed historical JSON verbatim; do not invent metadata. */ }
+            catch (JsonException) { /* Keep malformed historical metadata unchanged. */ }
+            return null;
+        }
+
+        private static SpectrumRawExportRecord WithMeasurementProfile(SpectrumRawExportRecord record, SpectrumMeasurementProfile profile)
+        {
+            bool? flux = OriginalMode(profile);
+            string? device = record.DeviceCode;
+            try
+            {
+                if (device == null && !string.IsNullOrWhiteSpace(profile.InputParametersJson)
+                    && JObject.Parse(profile.InputParametersJson)["SerialNumber"] is { Type: JTokenType.String } serial)
+                    device = serial.Value<string>();
+            }
+            catch (JsonException) { /* The original JSON is still exported verbatim. */ }
             return record with
             {
+                DeviceCode = device,
                 Mode = flux.HasValue ? flux.Value ? "LuminousFlux" : "Luminance" : record.Mode,
                 AbsoluteUnit = flux.HasValue ? flux.Value ? "W/nm" : "W/(sr*m^2*nm)" : record.AbsoluteUnit,
                 ModeSource = flux.HasValue ? "MeasurementProfile" : record.ModeSource,
@@ -466,6 +490,7 @@ namespace Spectrum.Data
         public void LoadAll(int count = 100)
         {
             List<SprectrumModel> dbList;
+            Dictionary<int, SpectrumMeasurementProfile> profiles;
             long generation;
             lock (_databaseGate)
             {
@@ -474,9 +499,12 @@ namespace Spectrum.Data
                 using var db = CreateDb();
                 var query = db.Queryable<SprectrumModel>().OrderBy(x => x.Id, OrderByType.Desc);
                 dbList = count > 0 ? query.Take(count).ToList() : query.ToList();
+                profiles = ReadProfiles(db, dbList.Where(row => row.IsRecalculated == true).Select(row => row.Id).ToArray());
             }
 
             var results = dbList.Select(item => new ViewResultSpectrum(item) { RecordKey = new(generation, item.Id) }).ToList();
+            foreach (var row in results)
+                if (profiles.TryGetValue(row.Id, out var profile)) row.OriginalFluxMode = OriginalMode(profile);
             if (generation != DatabaseGeneration) return;
             ViewResluts.Clear();
             foreach (var result in results)

@@ -116,6 +116,31 @@ public sealed class SpectrumRawExportTests
     }
 
     [Fact]
+    public Task RecalculatedHistoryKeepsTheActualAcquisitionModeAndInstrument() => WithTemporaryDatabase(async manager =>
+    {
+        var result = manager.SaveMeasurement(new SprectrumModel
+        {
+            ColorParam = new COLOR_PARA { fPL = [1, .5f], fSpect1 = 500, fSpect2 = 501, fInterval = 1, fPh = 35 }
+        }, null, null, new SpectrumMeasurementProfile
+        {
+            InputParametersJson = """{"SerialNumber":"TEST-42"}""",
+            StepDetailsJson = """{"EqeMeasurement":false}"""
+        });
+        result.CalculateEqeParams(4.2f, 10);
+        result.IsRecalculated = true;
+        await manager.UpdateEqeFieldsAsync([result], true);
+        manager.LoadAll();
+        var historical = Assert.Single(manager.ViewResluts);
+        Assert.True(historical.DisplayFluxMode);
+        Assert.False(historical.OriginalFluxMode);
+        Assert.Equal("Luminance", historical.CreateRawExportRecord(true).Mode);
+        var raw = Assert.Single(await manager.CreateRawExportSnapshotAsync([historical], true));
+        Assert.Equal("TEST-42", raw.DeviceCode);
+        Assert.Equal("Luminance", raw.Mode);
+        Assert.Equal("MeasurementProfile", raw.ModeSource);
+    });
+
+    [Fact]
     public Task PluginRawSnapshotUsesStoredProfileEvenWhenExportModeChanged() => WithTemporaryDatabase(async manager =>
     {
         var model = new SprectrumModel

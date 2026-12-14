@@ -13,6 +13,48 @@ namespace Spectrum.Tests;
 [Collection("LocalSpectrumDriver")]
 public sealed class SpectrumColorRenderingIntegrationTests
 {
+    [Fact]
+    public async Task MixedCsvKeepsNormalLuminanceAndDistinguishesMissingEqeFromZero()
+    {
+        using var fixture = new SpectrumHistoryFixture();
+        var data = new COLOR_PARA { fPL = [1f, 0.5f, 0.1f], fSpect1 = 500, fSpect2 = 502, fInterval = 1, fPh = 35 };
+        var ordinary = new PluginResult(new SprectrumModel { Id = 1, ColorParam = data });
+        var zero = new PluginResult(new SprectrumModel { Id = 2, ColorParam = data, Eqe = 0, EqeVoltage = 0, EqeCurrentMA = 10 });
+        var missing = new PluginResult(new SprectrumModel { Id = 3, ColorParam = data, EqeVoltage = 2, EqeCurrentMA = 10 });
+
+        string path = Path.Combine(Path.GetTempPath(), $"spectrum-mixed-{Guid.NewGuid():N}.csv");
+        try
+        {
+            SpectrumCsvExportHelper.ExportLuminousFluxMode(path, new[]
+            {
+                new EngineResult(data) { AcquisitionFluxMode = false, Eqe = 0, RadiantFlux = 0 },
+                new EngineResult(data) { Eqe = 0, AcquisitionFluxMode = true, V = 0, I = 10 },
+                new EngineResult(data) { AcquisitionFluxMode = true, V = 2, I = 10 }
+            });
+            foreach (string csv in new[] { await SpectrumCsvExporterTests.ExportTextAsync([ordinary, zero, missing], true), File.ReadAllText(path) })
+            {
+                using var reader = new CsvReader(new StringReader(csv), CultureInfo.InvariantCulture);
+                Assert.True(reader.Read());
+                reader.ReadHeader();
+                Assert.Equal(reader.HeaderRecord!.Length, reader.HeaderRecord.Distinct().Count());
+                Assert.True(reader.Read());
+                Assert.Equal("Luminance", reader.GetField("Result Mode"));
+                Assert.Equal("W/(sr*m^2*nm)", reader.GetField("Absolute Spectrum Unit"));
+                Assert.Equal("35", reader.GetField("Luminance(Lv)(cd/m2)"));
+                Assert.Empty(reader.GetField("EQE(%)")!);
+                Assert.Empty(reader.GetField("RadiantFlux(W)")!);
+                Assert.True(reader.Read());
+                Assert.Equal("LuminousFlux", reader.GetField("Result Mode"));
+                Assert.Equal("W/nm", reader.GetField("Absolute Spectrum Unit"));
+                Assert.Equal("0", reader.GetField("EQE(%)"));
+                Assert.Empty(reader.GetField("Luminance(Lv)(cd/m2)")!);
+                Assert.True(reader.Read());
+                Assert.Empty(reader.GetField("EQE(%)")!);
+            }
+        }
+        finally { File.Delete(path); }
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]

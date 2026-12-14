@@ -52,6 +52,8 @@ public sealed class SpectrumCsvExporterTests
         var previous = result.CaptureEqeState();
         result.CalculateEqeParams(4.2f, 20);
         Assert.True(result.AcquisitionFluxMode);
+        Assert.Equal("Luminance", result.CreateRawExportRecord(true).Mode);
+        Assert.Equal("W/(sr*m^2*nm)", result.CreateRawExportRecord(true).AbsoluteUnit);
         result.RestoreEqeState(previous);
         Assert.False(result.AcquisitionFluxMode);
     }

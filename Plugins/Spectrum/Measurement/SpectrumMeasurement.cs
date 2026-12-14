@@ -90,7 +90,10 @@ namespace Spectrum
                 ViewResultSpectrum viewResult = SpectrometerManager.ViewResultManager.SaveMeasurement(model, capture.EqeVoltage, capture.EqeCurrent, profile);
                 profilePersisted = true;
                 if (capture.Input is { Calibration: { } calibration } input && viewResult.RecordKey is { } key)
+                {
                     viewResult.Measurement = new(key, input.ConnectionId, input.SerialNumber, calibration);
+                    viewResult.AcquisitionDeviceCode = input.SerialNumber;
+                }
                 return new SpectrumMeasurementResult(viewResult) { Timing = capture.Timing };
             }
             catch (OperationCanceledException)

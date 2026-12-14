@@ -1850,7 +1850,7 @@ namespace Spectrum
                 return;
             }
 
-            bool isEqeMode = selectedResults.Any(result => result.AcquisitionFluxMode ?? Config.EqeEnabled);
+            bool isEqeMode = selectedResults.Any(result => result.DisplayFluxMode ?? Config.EqeEnabled);
             using System.Windows.Forms.SaveFileDialog dialog = new()
             {
                 Filter = "CSV files (*.csv)|*.csv",
