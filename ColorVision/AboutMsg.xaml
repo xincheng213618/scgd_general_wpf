@@ -123,7 +123,7 @@
                 </StackPanel>
             </Grid>
             <Grid Margin="46,0,38,24" VerticalAlignment="Bottom">
-                <TextBlock x:Name="CopyrightLabel" Text="© 2023–2026 ColorVision" FontSize="10" Foreground="{DynamicResource About.Faint}" />
+                <TextBlock x:Name="CopyrightLabel" Text="© 2023–2027 ColorVision" FontSize="10" Foreground="{DynamicResource About.Faint}" />
                 <TextBlock x:Name="RuntimeLabel" HorizontalAlignment="Right" Text=".NET 10 / 64-BIT" Style="{StaticResource About.Micro}" Foreground="{DynamicResource About.Faint}" />
             </Grid>
         </Grid>
