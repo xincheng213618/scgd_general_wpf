@@ -88,6 +88,8 @@ Engine 模板和量程编辑器可直接构造，不需要代理注册。公共 
 
 类型级注册通过 `PropertyEditorHelper.RegisterEditor<TEditor>(typeof(TargetType))` 或匹配谓词完成。注册不是给每个对象存一份编辑器实例；通用注册表按编辑器类型缓存实例，编辑器必须可构造并实现 `IPropertyEditor`。
 
+内置映射在 `PropertyEditorHelper` 初始化时注册。首次查询类型映射或发现目录变化后的下一次查询，会检查外部编辑器的静态构造函数，兼容插件自行注册。此路径不在程序集变化回调里创建控件。精确映射先于谓词匹配，精确映射被其他编辑器覆盖时记录前后类型，谓词按注册顺序选择。已有面板不会自动换控件。
+
 ## 选择顺序与失败行为
 
 `PropertyEditorHelper` 的生成链按下列顺序尝试：
