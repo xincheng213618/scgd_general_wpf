@@ -1,4 +1,5 @@
 #pragma warning disable CA1822,CA1852,CA1859,CS8601,CS8603,CS8625
+using log4net;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -25,7 +26,7 @@ namespace ColorVision.UI
         private static readonly Brush HoverBrush = new SolidColorBrush(Color.FromArgb(30, 255, 255, 255));
 
         private readonly Dictionary<string, FrameworkElement> _itemContainers = new();
-        private readonly List<StatusBarMeta> _loadedItems = new();
+        private static readonly ILog Log = LogManager.GetLogger(typeof(StatusBarControl));
         private ContextMenu _contextMenu;
 
         static StatusBarControl()
@@ -45,15 +46,13 @@ namespace ColorVision.UI
         /// </summary>
         public void LoadItems(IEnumerable<StatusBarMeta> items)
         {
+            foreach (var existing in _itemContainers.Values) ReleaseIcon(existing);
             LeftItemsPanel.Children.Clear();
             CenterItemsPanel.Children.Clear();
             RightItemsPanel.Children.Clear();
             _contextMenu.Items.Clear();
             _itemContainers.Clear();
-            _loadedItems.Clear();
-
-            var itemList = items.ToList();
-            _loadedItems.AddRange(itemList);
+            var itemList = items.Where(item => item != null).ToList();
 
             foreach (var alignment in new[] { StatusBarAlignment.Left, StatusBarAlignment.Center, StatusBarAlignment.Right })
             {
@@ -76,7 +75,6 @@ namespace ColorVision.UI
         /// </summary>
         public void AddStatusBarItem(StatusBarMeta meta)
         {
-            _loadedItems.Add(meta);
             var panel = GetItemsPanel(meta.Alignment);
 
             // 找到正确的插入位置(按Order)
@@ -89,17 +87,18 @@ namespace ColorVision.UI
                     break;
             }
 
-            var container = CreateItemContainer(meta);
-            container.Tag = meta;
-            var id = GetItemId(meta);
-            _itemContainers[id] = container;
-            panel.Children.Insert(insertIndex, container);
-
             // 在分隔线之前插入右键菜单项
             int menuInsertIndex = _contextMenu.Items.Count > 0
                 ? Math.Max(0, _contextMenu.Items.Count - 2) // 分隔线和隐藏按钮之前
                 : 0;
-            AddContextMenuItem(meta, container, menuInsertIndex);
+            AddItem(meta, panel, insertIndex, menuInsertIndex);
+        }
+
+        internal void RemoveContribution(StatusBarMeta item)
+        {
+            string id = GetItemId(item);
+            if (_itemContainers.TryGetValue(id, out var current) && ReferenceEquals(current.Tag, item))
+                RemoveStatusBarItem(id);
         }
 
         /// <summary>
@@ -109,11 +108,11 @@ namespace ColorVision.UI
         {
             if (_itemContainers.TryGetValue(id, out var container))
             {
+                ReleaseIcon(container);
                 if (container.Parent is Panel panel)
                     panel.Children.Remove(container);
                 _itemContainers.Remove(id);
             }
-            _loadedItems.RemoveAll(m => GetItemId(m) == id);
 
             // 移除对应的右键菜单项
             for (int i = _contextMenu.Items.Count - 1; i >= 0; i--)
@@ -138,14 +137,37 @@ namespace ColorVision.UI
             _ => RightItemsPanel,
         };
 
-        private void AddItem(StatusBarMeta meta, Panel panel)
+        private void AddItem(StatusBarMeta meta, Panel panel, int insertIndex = -1, int menuInsertIndex = -1)
         {
-            var container = CreateItemContainer(meta);
-            container.Tag = meta;
-            var id = GetItemId(meta);
-            _itemContainers[id] = container;
-            panel.Children.Add(container);
-            AddContextMenuItem(meta, container);
+            string id = GetItemId(meta);
+            if (_itemContainers.ContainsKey(id))
+            {
+                Log.Warn($"Ignoring duplicate status item '{id}' on '{TargetName}'.");
+                return;
+            }
+
+            try
+            {
+                var container = CreateItemContainer(meta);
+                container.Tag = meta;
+                if (insertIndex < 0) panel.Children.Add(container);
+                else panel.Children.Insert(insertIndex, container);
+                _itemContainers.Add(id, container);
+                AddContextMenuItem(meta, container, menuInsertIndex);
+            }
+            catch (Exception ex)
+            {
+                RemoveContribution(meta);
+                Log.Warn($"Cannot create status item '{id}' on '{TargetName}'.", ex);
+            }
+        }
+
+        private static void ReleaseIcon(FrameworkElement container)
+        {
+            if (container.Tag is StatusBarMeta { IconContent: FrameworkElement icon }
+                && icon.Parent is ContentControl parent && ReferenceEquals(parent.Content, icon)
+                && container.IsAncestorOf(parent))
+                parent.Content = null;
         }
 
         private FrameworkElement CreateItemContainer(StatusBarMeta meta)
@@ -153,12 +175,17 @@ namespace ColorVision.UI
             if (meta.ContentFactory is { } factory)
             {
                 var content = factory();
+                if (content == null || content.Parent != null || VisualTreeHelper.GetParent(content) != null)
+                    throw new InvalidOperationException("Status ContentFactory must return a new, unattached control.");
                 if (meta.Source != null)
                     content.DataContext = meta.Source;
                 if (!meta.IsVisible)
                     content.Visibility = Visibility.Collapsed;
                 return content;
             }
+
+            if (meta.IconContent is UIElement icon && (LogicalTreeHelper.GetParent(icon) != null || VisualTreeHelper.GetParent(icon) != null))
+                throw new InvalidOperationException("Status icon is already attached to a host.");
 
             var border = new Border
             {
@@ -222,6 +249,14 @@ namespace ColorVision.UI
                         };
                         closeTimer.Start();
                     }
+                };
+
+                border.Unloaded += (_, _) =>
+                {
+                    hoverTimer?.Stop();
+                    closeTimer?.Stop();
+                    if (activePopup != null) activePopup.IsOpen = false;
+                    activePopup = null;
                 };
 
                 // 左键点击：弹出并保持，点击其他区域消失

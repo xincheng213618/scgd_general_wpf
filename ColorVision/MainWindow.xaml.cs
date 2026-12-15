@@ -279,6 +279,7 @@ namespace ColorVision
             }));
 
             InitRightMenuItemPanel();
+            Closed += (_, _) => StatusBarManager.GetInstance().OnActiveDocumentChanged(null);
 
             // 窗口关闭时自动保存布局
             this.Closing += (s, e) =>

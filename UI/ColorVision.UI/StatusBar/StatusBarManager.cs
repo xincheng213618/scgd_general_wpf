@@ -1,271 +1,237 @@
-#pragma warning disable CS8625
 using ColorVision.UI.Menus;
 using log4net;
+using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
 
-namespace ColorVision.UI
+namespace ColorVision.UI;
+
+/// <summary>Providers live for the module lifetime. Each WPF host owns its own controls and metadata.</summary>
+public class StatusBarManager
 {
-    public class StatusBarManager
+    private static readonly ILog Log = LogManager.GetLogger(typeof(StatusBarManager));
+    private static readonly Lazy<StatusBarManager> Instance = new(() => new(AssemblyHandler.Instance));
+    public static StatusBarManager GetInstance() => Instance.Value;
+
+    private sealed class Host
     {
-        private static readonly ILog log = LogManager.GetLogger(typeof(StatusBarManager));
-        private static StatusBarManager _instance;
-        private static readonly object _locker = new();
-        public static StatusBarManager GetInstance() { lock (_locker) { return _instance ??= new StatusBarManager(); } }
+        public Window? Owner { get; set; }
+        public Dictionary<IStatusBarProvider, StatusBarMeta[]> Items { get; } = new(ReferenceEqualityComparer.Instance);
+        public StatusBarMeta[] DocumentItems { get; set; } = [];
+    }
 
-        private readonly List<StatusBarMeta> _globalItems = new();
-        private readonly List<StatusBarMeta> _activeDocumentItems = new();
-        private readonly Dictionary<string, StatusBarControl> _controls = new();
-        private readonly List<IStatusBarProvider> _providers = new();
-        private readonly Dictionary<IStatusBarProvider, List<StatusBarMeta>> _providerItems = new();
-        private bool _assembled;
-        private IActiveDocumentStatusProvider _currentDocumentProvider;
+    private readonly AssemblyHandler _assemblies;
+    private readonly ConditionalWeakTable<StatusBarControl, Host> _controls = new();
+    private readonly List<IStatusBarProvider> _providers = new();
+    private readonly List<StatusBarMeta> _manualItems = new();
+    private long _providerVersion = -1;
+    private IActiveDocumentStatusProvider? _currentDocumentProvider;
 
-        private StatusBarManager() { }
+    internal StatusBarManager(AssemblyHandler assemblies) => _assemblies = assemblies;
+    internal int HostCount => _controls.Count();
 
-        /// <summary>
-        /// 在指定容器（Grid）中初始化状态栏，自动创建 StatusBarControl。
-        /// 页面上只需放一个 Grid 占位符即可。
-        /// </summary>
-        /// <param name="container">宿主 Grid 控件</param>
-        /// <param name="targetName">窗口标识，用于过滤 IStatusBarProvider 提供的项</param>
-        public StatusBarControl Init(Grid container, string targetName)
+    /// <summary>Attach a status bar to the given grid. Target names filter contributions, not window instances.</summary>
+    public StatusBarControl Init(Grid container, string targetName)
+    {
+        foreach (var previous in container.Children.OfType<StatusBarControl>())
         {
-            container.Children.Clear();
-            var control = new StatusBarControl { TargetName = targetName };
-            control.SetValue(Grid.RowProperty, 0);
-            container.Children.Add(control);
+            previous.Loaded -= OnLoaded;
+            previous.Unloaded -= OnUnloaded;
+            Detach(previous);
+        }
 
-            _controls[targetName] = control;
+        container.Children.Clear();
+        var control = new StatusBarControl { TargetName = targetName };
+        control.Loaded += OnLoaded;
+        control.Unloaded += OnUnloaded;
+        container.Children.Add(control);
+        Attach(control);
+        return control;
+    }
 
-            if (!_assembled)
+    private void OnLoaded(object sender, RoutedEventArgs e) => Attach((StatusBarControl)sender);
+    private void OnUnloaded(object sender, RoutedEventArgs e) => Detach((StatusBarControl)sender);
+
+    private void Attach(StatusBarControl control)
+    {
+        bool added = !_controls.TryGetValue(control, out var host);
+        if (host == null) _controls.Add(control, host = new Host());
+        if (host.Owner == null && Window.GetWindow(control) is { } owner)
+        {
+            host.Owner = owner;
+            owner.Closed -= OnWindowClosed;
+            owner.Closed += OnWindowClosed;
+        }
+
+        if (_providerVersion != _assemblies.DiscoveryVersion)
+            RefreshHosts();
+        else if (added)
+            RefreshControl(control, host);
+    }
+
+    private void Detach(StatusBarControl control)
+    {
+        if (!_controls.TryGetValue(control, out var host)) return;
+        _controls.Remove(control);
+        if (host.Owner is { } owner && !_controls.Any(pair => pair.Value.Owner == owner))
+            owner.Closed -= OnWindowClosed;
+        control.LoadItems([]);
+    }
+
+    private void OnWindowClosed(object? sender, EventArgs e)
+    {
+        foreach (var (control, host) in _controls.ToArray())
+            if (host.Owner == sender) Detach(control);
+    }
+
+    public void OnActiveDocumentChanged(object? activeContent)
+    {
+        if (_currentDocumentProvider != null)
+            _currentDocumentProvider.StatusBarItemsChanged -= OnCurrentProviderItemsChanged;
+        _currentDocumentProvider = activeContent as IActiveDocumentStatusProvider;
+        if (_currentDocumentProvider != null)
+            _currentDocumentProvider.StatusBarItemsChanged += OnCurrentProviderItemsChanged;
+        RefreshDocument();
+    }
+
+    private void OnCurrentProviderItemsChanged(object? sender, EventArgs e) => RunOnUiThread(() =>
+    {
+        if (ReferenceEquals(sender, _currentDocumentProvider)) RefreshDocument();
+    });
+
+    private void RefreshDocument()
+    {
+        foreach (var (control, host) in _controls.ToArray())
+        {
+            foreach (var item in host.DocumentItems) control.RemoveContribution(item);
+            host.DocumentItems = ReadDocumentItems(control);
+            foreach (var item in host.DocumentItems) control.AddStatusBarItem(item);
+        }
+    }
+
+    private StatusBarMeta[] ReadDocumentItems(StatusBarControl control)
+    {
+        var document = _currentDocumentProvider;
+        if (document == null) return [];
+        return ReadItems(control, document, document.GetActiveStatusBarItems) ?? [];
+    }
+
+    public void AddItem(StatusBarMeta item)
+    {
+        _manualItems.Add(item);
+        foreach (var (control, _) in _controls.ToArray())
+            if (Matches(control, item)) control.AddStatusBarItem(item);
+    }
+
+    public void RemoveItem(string id)
+    {
+        _manualItems.RemoveAll(item => (item.Id ?? item.Name) == id);
+        foreach (var (control, _) in _controls.ToArray())
+            control.RemoveStatusBarItem(id);
+    }
+
+    public void RefreshAll()
+    {
+        _manualItems.Clear();
+        RefreshHosts();
+    }
+
+    private void RefreshHosts()
+    {
+        SynchronizeProviders();
+        foreach (var (control, host) in _controls.ToArray())
+            RefreshControl(control, host);
+    }
+
+    private void SynchronizeProviders()
+    {
+        long version = _assemblies.DiscoveryVersion;
+        if (_providerVersion == version) return;
+
+        var previous = _providers.ToDictionary(provider => provider.GetType());
+        var current = new List<IStatusBarProvider>();
+        foreach (Type type in _assemblies.GetImplementationTypes(typeof(IStatusBarProvider)).Distinct())
+        {
+            if (previous.Remove(type, out var existing))
             {
-                LoadFromAssemblies();
-                _assembled = true;
+                current.Add(existing);
+                continue;
             }
 
-            RefreshControl(control, targetName);
-            return control;
-        }
-
-        /// <summary>
-        /// 通知活动文档已发生切换，更新上下文状态栏项。
-        /// 如果新的活动内容实现了 IActiveDocumentStatusProvider，则显示其状态栏项；
-        /// 否则清除上一个文档的状态栏项。
-        /// </summary>
-        public void OnActiveDocumentChanged(object activeContent)
-        {
-            // 取消订阅旧 provider 的事件
-            if (_currentDocumentProvider != null)
-                _currentDocumentProvider.StatusBarItemsChanged -= OnCurrentProviderItemsChanged;
-
-            // 移除旧的活动文档状态项
-            foreach (var meta in _activeDocumentItems)
+            try
             {
-                var id = meta.Id ?? meta.Name;
-                if (id != null)
-                {
-                    foreach (var kvp in _controls)
-                        kvp.Value.RemoveStatusBarItem(id);
-                }
+                if (type.GetConstructor(Type.EmptyTypes) == null) continue;
+                var provider = (IStatusBarProvider)Activator.CreateInstance(type)!;
+                if (provider is IStatusBarProviderUpdatable updatable)
+                    updatable.StatusBarItemsChanged += OnProviderItemsChanged;
+                current.Add(provider);
             }
-            _activeDocumentItems.Clear();
-            _currentDocumentProvider = null;
+            catch (Exception ex) { Log.Error($"Cannot initialize status provider '{type.FullName}'.", ex); }
+        }
 
-            // 添加新的活动文档状态项
-            if (activeContent is IActiveDocumentStatusProvider provider)
+        _providers.Clear();
+        _providers.AddRange(current);
+        _providerVersion = version;
+        foreach (var removed in previous.Values)
+        {
+            try
             {
-                _currentDocumentProvider = provider;
-                provider.StatusBarItemsChanged += OnCurrentProviderItemsChanged;
-                ApplyActiveDocumentItems(provider);
+                if (removed is IStatusBarProviderUpdatable updatable)
+                    updatable.StatusBarItemsChanged -= OnProviderItemsChanged;
+                (removed as IDisposable)?.Dispose();
             }
+            catch (Exception ex) { Log.Warn($"Cannot detach status provider '{removed.GetType().FullName}'.", ex); }
         }
+    }
 
-        /// <summary>
-        /// 当前活动文档的状态栏项发生变化时（如异步加载完成），重新获取并刷新。
-        /// </summary>
-        private void OnCurrentProviderItemsChanged(object? sender, EventArgs e)
+    private void OnProviderItemsChanged(object? sender, EventArgs e)
+    {
+        if (sender is not IStatusBarProvider provider) return;
+        RunOnUiThread(() =>
         {
-            if (sender != _currentDocumentProvider) return;
-
-            Application.Current?.Dispatcher.Invoke(() =>
+            if (!_providers.Any(current => ReferenceEquals(current, provider))) return;
+            foreach (var (control, host) in _controls.ToArray())
             {
-                // 移除旧的活动文档项
-                foreach (var meta in _activeDocumentItems)
-                {
-                    var id = meta.Id ?? meta.Name;
-                    if (id != null)
-                    {
-                        foreach (var kvp in _controls)
-                            kvp.Value.RemoveStatusBarItem(id);
-                    }
-                }
-                _activeDocumentItems.Clear();
-
-                // 重新获取并添加
-                ApplyActiveDocumentItems(_currentDocumentProvider);
-            });
-        }
-
-        /// <summary>
-        /// 从 provider 获取状态栏项并添加到所有匹配的控件中
-        /// </summary>
-        private void ApplyActiveDocumentItems(IActiveDocumentStatusProvider provider)
-        {
-            var items = provider.GetActiveStatusBarItems()?.ToList();
-            if (items != null)
-            {
-                _activeDocumentItems.AddRange(items);
-                foreach (var item in items)
-                {
-                    foreach (var kvp in _controls)
-                    {
-                        if (item.TargetName == MenuItemConstants.GlobalTarget || item.TargetName == kvp.Key)
-                            kvp.Value.AddStatusBarItem(item);
-                    }
-                }
+                var next = ReadItems(control, provider, provider.GetStatusBarIconMetadata);
+                if (next == null) continue;
+                if (host.Items.TryGetValue(provider, out var old))
+                    foreach (var item in old) control.RemoveContribution(item);
+                host.Items[provider] = next;
+                foreach (var item in next) control.AddStatusBarItem(item);
             }
-        }
+        });
+    }
 
-        /// <summary>
-        /// 运行时动态添加全局状态栏项
-        /// </summary>
-        public void AddItem(StatusBarMeta item)
+    private static void RunOnUiThread(Action update)
+    {
+        var dispatcher = Application.Current?.Dispatcher;
+        if (dispatcher == null || dispatcher.HasShutdownStarted) return;
+        if (dispatcher.CheckAccess()) update();
+        else _ = dispatcher.InvokeAsync(update);
+    }
+
+    private static bool Matches(StatusBarControl control, StatusBarMeta item) =>
+        item.TargetName == MenuItemConstants.GlobalTarget || item.TargetName == control.TargetName;
+
+    private static StatusBarMeta[]? ReadItems(StatusBarControl control, object source, Func<IEnumerable<StatusBarMeta>> read)
+    {
+        try { return read()?.Where(item => item != null && Matches(control, item)).ToArray() ?? []; }
+        catch (Exception ex)
         {
-            _globalItems.Add(item);
-            foreach (var kvp in _controls)
-            {
-                if (item.TargetName == MenuItemConstants.GlobalTarget || item.TargetName == kvp.Key)
-                    kvp.Value.AddStatusBarItem(item);
-            }
+            Log.Warn($"Cannot read status items from '{source.GetType().FullName}' for '{control.TargetName}'.", ex);
+            return null;
         }
+    }
 
-        /// <summary>
-        /// 运行时动态移除全局状态栏项
-        /// </summary>
-        public void RemoveItem(string id)
-        {
-            _globalItems.RemoveAll(i => (i.Id ?? i.Name) == id);
-            foreach (var kvp in _controls)
-                kvp.Value.RemoveStatusBarItem(id);
-        }
-
-        /// <summary>
-        /// 刷新所有已注册的控件
-        /// </summary>
-        public void RefreshAll()
-        {
-            LoadFromAssemblies();
-            foreach (var kvp in _controls)
-                RefreshControl(kvp.Value, kvp.Key);
-        }
-
-        /// <summary>
-        /// 从程序集扫描所有 IStatusBarProvider 实现，保留实例以支持动态刷新
-        /// </summary>
-        private void LoadFromAssemblies()
-        {
-            _globalItems.Clear();
-
-            if (_providers.Count == 0)
-            {
-                // 首次加载：创建实例并订阅事件
-                foreach (IStatusBarProvider provider in AssemblyHandler.GetInstance().LoadImplementations<IStatusBarProvider>())
-                {
-                    _providers.Add(provider);
-
-                    if (provider is IStatusBarProviderUpdatable updatable)
-                    {
-                        updatable.StatusBarItemsChanged += OnProviderItemsChanged;
-                    }
-                }
-            }
-
-            // 从所有已缓存的 provider 获取 metadata
-            _providerItems.Clear();
-            foreach (var provider in _providers)
-            {
-                try
-                {
-                    var metas = provider.GetStatusBarIconMetadata()?.ToList();
-                    if (metas != null && metas.Count > 0)
-                    {
-                        _providerItems[provider] = metas;
-                        _globalItems.AddRange(metas);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    log.Error($"Failed to get metadata from {provider.GetType().Name}: {ex.Message}");
-                }
-            }
-        }
-
-        /// <summary>
-        /// 当可刷新的 provider 状态变化时，重新获取其 metadata 并刷新控件
-        /// </summary>
-        private void OnProviderItemsChanged(object? sender, EventArgs e)
-        {
-            if (sender is not IStatusBarProvider provider) return;
-
-            Application.Current?.Dispatcher.Invoke(() =>
-            {
-                // 移除该 provider 旧的项
-                if (_providerItems.TryGetValue(provider, out var oldItems))
-                {
-                    foreach (var meta in oldItems)
-                    {
-                        var id = meta.Id ?? meta.Name;
-                        if (id != null)
-                        {
-                            _globalItems.RemoveAll(m => (m.Id ?? m.Name) == id);
-                            foreach (var kvp in _controls)
-                                kvp.Value.RemoveStatusBarItem(id);
-                        }
-                    }
-                }
-
-                // 获取新的项
-                try
-                {
-                    var newItems = provider.GetStatusBarIconMetadata()?.ToList();
-                    if (newItems != null && newItems.Count > 0)
-                    {
-                        _providerItems[provider] = newItems;
-                        _globalItems.AddRange(newItems);
-                        foreach (var item in newItems)
-                        {
-                            foreach (var kvp in _controls)
-                            {
-                                if (item.TargetName == MenuItemConstants.GlobalTarget || item.TargetName == kvp.Key)
-                                    kvp.Value.AddStatusBarItem(item);
-                            }
-                        }
-                    }
-                    else
-                    {
-                        _providerItems.Remove(provider);
-                    }
-                }
-                catch (Exception ex)
-                {
-                    log.Error($"Failed to refresh provider {provider.GetType().Name}: {ex.Message}");
-                }
-            });
-        }
-
-        /// <summary>
-        /// 刷新指定控件，过滤出匹配 TargetName 或 Global 的项目，
-        /// 同时包含当前活动文档的上下文项。
-        /// </summary>
-        private void RefreshControl(StatusBarControl control, string targetName)
-        {
-            var items = _globalItems
-                .Concat(_activeDocumentItems)
-                .Where(i => i.TargetName == MenuItemConstants.GlobalTarget || i.TargetName == targetName)
-                .ToList();
-
-            control.LoadItems(items);
-        }
+    private void RefreshControl(StatusBarControl control, Host host)
+    {
+        // Metadata can contain UIElement icons. Do not attach the same visual to multiple hosts
+        // or retain a closed window through an icon cached by the singleton.
+        host.Items.Clear();
+        foreach (var provider in _providers)
+            host.Items[provider] = ReadItems(control, provider, provider.GetStatusBarIconMetadata) ?? [];
+        host.DocumentItems = ReadDocumentItems(control);
+        control.LoadItems(host.Items.Values.SelectMany(items => items)
+            .Concat(_manualItems.Where(item => Matches(control, item))).Concat(host.DocumentItems));
     }
 }
