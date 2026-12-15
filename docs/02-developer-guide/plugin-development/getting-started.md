@@ -26,6 +26,8 @@ related: ["plugins.index","plugins.model","delivery.scripts","delivery.update"]
 
 安装或恢复后，重新打开应用并核对插件版本、实际加载位置与功能入口。应用重开和方法返回都不足以证明目录替换成功，具体判据见下文“安装与恢复完成判据”。
 
+已安装插件的详情页从当前主窗口菜单读取[可见动作](../../04-api-reference/ui-components/menus.md#隐藏刷新与控件状态)，包括提供者和特性生成的动作。检查缺失入口时先确认插件已加载、目标窗口和上级菜单可见。快捷方式和配置独立列出，点击配置时读取当前服务里的对象。
+
 ## 创建项目与本地构建
 
 官方插件位于 `Plugins/`；`Plugins/Directory.Build.props` 指定 x64、`net10.0-windows`，关闭热重载支持，ARM64 没有对应完整交付链。具体版本和额外属性仍以实际 `.csproj` 为准。新增项目应按现有引用边界选择宿主项目，带 WPF UI 才添加 `UseWPF`，通过 `VersionPrefix` 管理编译版本，并使 manifest 和必要静态资源进入输出。

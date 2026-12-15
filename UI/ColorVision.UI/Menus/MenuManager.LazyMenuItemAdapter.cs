@@ -35,6 +35,7 @@ namespace ColorVision.UI.Menus
                     : $"{_executeMethod?.DeclaringType?.FullName ?? type.FullName}.Execute";
             }
 
+            internal bool HasAction => _executeMethod != null;
             public string TargetName => _attr.TargetName;
             public string? OwnerGuid => _attr.OwnerGuid;
             public string? GuidId => _attr.GuidId ?? _type.FullName;

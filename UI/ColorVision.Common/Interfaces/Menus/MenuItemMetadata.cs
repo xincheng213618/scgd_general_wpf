@@ -11,7 +11,8 @@ namespace ColorVision.UI.Menus
 
         public string? OwnerGuid { get; set; } = MenuItemConstants.Menu;
 
-        public string? GuidId { get; set; } = new Guid().ToString();
+        // Providers can omit this for a fixed list. The menu host then derives an ID from the provider and position.
+        public string? GuidId { get; set; }
 
         public int Order { get; set; } = 1;
 

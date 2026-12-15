@@ -44,15 +44,15 @@ related: ["ui.framework", "ui.discovery", "ui.common", "ui.desktop", "ui.setting
 | 2 | `IMenuItemProvider` | 每次构造 provider 并枚举结果；仅收录非 null、Command 和 Header 均非 null 的元数据 |
 | 3 | 只标注 `[MenuItem]` 的类型 | Header 非 null 时建立懒 adapter；目标类到每次执行时才实例化 |
 
-直接条目和 provider 的构造/枚举异常按类型记录日志后继续；provider 已产出的条目不会因后续枚举失败而统一撤回。调用方的 `typeFilter` 在构造前按声明类型筛选，provider 整体受筛选；`TargetName` 的窗口筛选则在条目创建之后。因此为某个窗口加载菜单仍可能先构造其它窗口的条目，构造函数不应被当作只在用户点击时执行。
+直接条目、provider 和特性适配器的构造或枚举异常按声明类型记录。每轮装配分别读取条目的目标、ID、有效父级和顺序，跳过元数据异常的条目，再按父级分组建树。provider 已产出的条目在后续枚举失败时仍保留。调用方的 `typeFilter` 在构造前按声明类型筛选，provider 整体受筛选；`TargetName` 的窗口筛选则在条目创建之后。因此为某个窗口加载菜单仍可能先构造其它窗口的条目，构造函数不应被当作只在用户点击时执行。
 
-类型缓存是一份不可变快照，`AssemblyHandler.AssembliesChanged`（登记新程序集、程序集集合变化的 `RefreshAssemblies` 或 `ClearCaches`）会丢弃它；与变化并发的扫描结果只用于本次调用，不写回缓存。`RebuildAllMenus`、`RefreshMenuItemsByGuid` 和 `LoadMenuForWindow` 在快照已丢弃时重新扫描，否则只用既有类型列表重新构造条目/provider。程序集刷新本身不会重建已显示的菜单，新插件菜单仍需宿主调用重建后才出现。
+类型缓存是一份不可变快照，`AssemblyHandler.AssembliesChanged`（登记新程序集、`ClearCaches`、刷新时程序集集合变化或需要重查部分加载的类型）会丢弃它；与变化并发的扫描结果只用于本次调用，不写回缓存。`RebuildAllMenus`、`RefreshMenuItemsByGuid` 和 `LoadMenuForWindow` 在快照已丢弃时重新扫描，否则只用既有类型列表重新构造条目/provider。程序集刷新本身不会重建已显示的菜单，新插件菜单仍需宿主调用重建后才出现。
 
 普通条目实例也不是 manager 为类型维护的永久单例；重复枚举、加载或刷新会产生新实例。菜单控件持有其 `Tag`/Command，但 manager 没有统一调用这些条目或 provider 的 `Dispose`。业务资源和订阅不应依赖“菜单重建会自动清理旧实例”。
 
 ## 窗口目标、标识与父子树
 
-`MenuItemBase` 默认 `TargetName=MainWindow`、`OwnerGuid=Menu`、`GuidId=类型简单名`；`GlobalMenuBase` 改为 `TargetName=Global`。特性路径默认 Global，未指定 GuidId 时 adapter 实际使用类型 **FullName**，不是特性注释所说的简单类名。`MenuItemMetadata` 默认 GuidId 来自 `new Guid()`，即全零 GUID 字符串，不会自动生成随机唯一标识；provider 应提供稳定且不冲突的 ID。
+`MenuItemBase` 默认 `TargetName=MainWindow`、`OwnerGuid=Menu`、`GuidId=类型简单名`；`GlobalMenuBase` 改为 `TargetName=Global`。特性路径默认 Global，未指定 GuidId 时 adapter 实际使用类型 **FullName**，不是特性注释所说的简单类名。`MenuItemMetadata` 的 `GuidId` 默认留空。菜单提供者未给出 ID 时，`MenuManager` 用程序集简单名、提供者完整类型名和从零开始的枚举位置组合 ID。依赖自定义排序或隐藏的动态列表必须提供稳定的业务 ID，避免位置变化后覆盖落到其他条目。
 
 `LoadMenuForWindow(targetName, menu, typeFilter)` 只选 TargetName 精确匹配或 Global 的条目。Global 表示参与这些已接入 manager 的菜单，不会自动给任意窗口添加菜单栏。
 
@@ -75,6 +75,8 @@ manager 的 `FilteredGuids` 是旧式跨目标过滤，`ScopedFilteredItems` 是
 | Menu Unloaded 或所属 Window Closed | 注销该 Menu 的注册、事件和备份；再次装载控件不等于自动重新注册，需要调用方重新接入 |
 
 注册保留原 TargetName 和 typeFilter。`RebuildAllMenus` 只处理仍注册的菜单，并不是刷新搜索索引、快捷键或所有自定义按钮的通用广播。`IMenuService` 只暴露按父 ID 刷新入口，宿主需先创建/注入 `MenuManager`。
+
+市场详情通过 `MenuManager.GetVisibleActions` 从已装配的主窗口菜单获取本插件的动作。来源按声明类型归属，provider 生成的元数据和特性适配器也能定位到原插件。查询不再实例化菜单，跳过隐藏、未挂载和纯分组项，复用控件当前的命令、参数及路由目标。子菜单刷新或菜单重建后，下次进入详情会重新读取。没有对应窗口菜单时不凭空创建入口。
 
 ## 执行、搜索与快捷键的边界
 

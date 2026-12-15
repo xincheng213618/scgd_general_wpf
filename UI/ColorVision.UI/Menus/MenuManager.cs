@@ -46,10 +46,15 @@ namespace ColorVision.UI.Menus
         private readonly object _typeCacheLock = new();
         private readonly object _typeSnapshotPublicationLock = new();
 
-        private MenuManager()
+        private readonly IAssemblyService _assemblies;
+        public long Revision { get; private set; }
+
+        private MenuManager() : this(AssemblyHandler.GetInstance()) => MenuService.SetInstance(this);
+
+        internal MenuManager(IAssemblyService assemblies)
         {
-            MenuService.SetInstance(this);
-            AssemblyHandler.GetInstance().AssembliesChanged += (_, _) =>
+            _assemblies = assemblies;
+            _assemblies.AssembliesChanged += (_, _) =>
             {
                 lock (_typeSnapshotPublicationLock)
                 {
@@ -131,10 +136,8 @@ namespace ColorVision.UI.Menus
             phaseStopwatch.Restart();
             var windowSpecificItems = GetWindowSpecificItems(targetName, typeFilter);
             long itemDiscoveryMilliseconds = phaseStopwatch.ElapsedMilliseconds;
-            var rootMenuItems = windowSpecificItems
-                .Where(mi => GetEffectiveOwnerGuid(mi) == MenuItemConstants.Menu)
-                .OrderBy(mi => GetEffectiveOrder(mi))
-                .ToList();
+            var byOwner = windowSpecificItems.ToLookup(entry => entry.OwnerGuid, StringComparer.Ordinal);
+            var rootMenuItems = byOwner[MenuItemConstants.Menu].OrderBy(entry => entry.Order).ToList();
 
             phaseStopwatch.Restart();
             bool hideSelectedKeyboardCues = GetHideKeyboardCues(targetMenuControl);
@@ -149,7 +152,7 @@ namespace ColorVision.UI.Menus
                 targetMenuControl.Items.Add(menuItem);
                 if (mi.GuidId != null)
                 {
-                    AddChildMenuItems(menuItem, mi.GuidId, windowSpecificItems);
+                    AddChildMenuItems(menuItem, mi.GuidId, byOwner);
                 }
             }
 
@@ -161,6 +164,7 @@ namespace ColorVision.UI.Menus
                 }
             }
 
+            Revision++;
             totalStopwatch.Stop();
             log.Info($"LoadMenuForWindow completed for target: {targetName}. " +
                 $"Items={windowSpecificItems.Count}, Roots={rootMenuItems.Count}, " +
@@ -176,7 +180,7 @@ namespace ColorVision.UI.Menus
                 _menuRegistrations.Remove(registration);
             }
 
-            _menuBackups.Remove(menu);
+            if (_menuBackups.Remove(menu)) Revision++;
         }
 
         private void RegisterMenu(string targetName, Menu targetMenuControl, Func<Type, bool>? typeFilter)
@@ -191,15 +195,13 @@ namespace ColorVision.UI.Menus
             _menuRegistrations.Add(new MenuRegistration(this, targetName, targetMenuControl, typeFilter));
         }
 
-        private void AddChildMenuItems(MenuItem parent, string ownerGuid, List<IMenuItem> windowSpecificItems, HashSet<string>? visited = null)
+        private void AddChildMenuItems(MenuItem parent, string ownerGuid, ILookup<string?, MenuContribution> byOwner, HashSet<string>? visited = null)
         {
             visited ??= new HashSet<string>(StringComparer.Ordinal);
             if (!visited.Add(ownerGuid)) return;
 
             bool hideKeyboardCues = GetHideKeyboardCues(parent);
-            var children = windowSpecificItems
-                .Where(mi => GetEffectiveOwnerGuid(mi) == ownerGuid)
-                .OrderBy(mi => GetEffectiveOrder(mi)).ToList();
+            var children = byOwner[ownerGuid].OrderBy(entry => entry.Order);
 
             int? previousOrder = null;
             foreach (var mi in children)
@@ -212,7 +214,7 @@ namespace ColorVision.UI.Menus
                     continue;
 
                 // 自动添加分隔符
-                int order = GetEffectiveOrder(mi);
+                int order = mi.Order;
                 if (previousOrder is int precedingOrder
                     && order - precedingOrder > 4
                     && menuItem.Visibility == Visibility.Visible)
@@ -224,7 +226,7 @@ namespace ColorVision.UI.Menus
                 previousOrder = order;
 
                 if (mi.GuidId != null)
-                    AddChildMenuItems(menuItem, mi.GuidId, windowSpecificItems, visited);
+                    AddChildMenuItems(menuItem, mi.GuidId, byOwner, visited);
             }
 
             visited.Remove(ownerGuid);
@@ -245,31 +247,38 @@ namespace ColorVision.UI.Menus
                 var parentMenuItem = FindMenuItemByGuid(ownerGuid, targetMenuControl.Items);
                 if (parentMenuItem == null) continue;
 
-                parentMenuItem.Items.Clear();
-
                 var windowSpecificItems = GetWindowSpecificItems(targetName, typeFilter);
-                AddChildMenuItems(parentMenuItem, ownerGuid, windowSpecificItems);
+                var byOwner = windowSpecificItems.ToLookup(entry => entry.OwnerGuid, StringComparer.Ordinal);
+                parentMenuItem.Items.Clear();
+                AddChildMenuItems(parentMenuItem, ownerGuid, byOwner);
+                Revision++;
             }
         }
 
-        private static MenuItem? FindMenuItemByGuid(string guid, ItemCollection items)
+        private MenuItem? FindMenuItemByGuid(string guid, ItemCollection items)
         {
             foreach (var obj in items)
             {
-                if (obj is MenuItem mi && mi.Tag is IMenuItem iMenuItem && iMenuItem.GuidId == guid)
-                    return mi;
-
-                if (obj is MenuItem mi2)
+                if (obj is not MenuItem menu) continue;
+                try
                 {
-                    var found = FindMenuItemByGuid(guid, mi2.Items);
-                    if (found != null) return found;
+                    // Pre-existing host controls may carry an IMenuItem tag without a discovered contribution.
+                    string? id = _renderedItems.TryGetValue(menu, out var entry) ? entry.GuidId : (menu.Tag as IMenuItem)?.GuidId;
+                    if (id == guid) return menu;
                 }
+                catch (Exception ex)
+                {
+                    log.Warn("Read existing menu identity failed.", ex);
+                }
+                var found = FindMenuItemByGuid(guid, menu.Items);
+                if (found != null) return found;
             }
             return null;
         }
 
-        private MenuItem? CreateMenuItem(IMenuItem mi, bool hideKeyboardCues)
+        private MenuItem? CreateMenuItem(MenuContribution entry, bool hideKeyboardCues)
         {
+            IMenuItem mi = entry.Item;
             try
             {
                 var menuItem = new MenuItem
@@ -277,7 +286,7 @@ namespace ColorVision.UI.Menus
                     Header = hideKeyboardCues ? MenuHeader.WithHiddenAccessKey(mi.Header) : mi.Header,
                     Icon = mi.Icon,
                     InputGestureText = hideKeyboardCues ? string.Empty : mi.InputGestureText,
-                    Command = mi.Command,
+                    Command = entry.Command,
                     Tag = mi,
                     IsCheckable = mi.IsChecked.HasValue,
                     IsChecked = mi.IsChecked ?? false,
@@ -294,11 +303,12 @@ namespace ColorVision.UI.Menus
 #if DEBUG
                 menuItem.ToolTip = $"Class: {mi.GetType().Name}\nAssembly: {mi.GetType().Assembly.GetName().Name}";
 #endif
+                _renderedItems.Add(menuItem, entry);
                 return menuItem;
             }
             catch (Exception ex)
             {
-                log.Warn($"Skipped menu item from {mi.GetType().FullName} ({mi.GetType().Assembly.GetName().Name}).", ex);
+                log.Warn($"Skipped menu item from {entry.SourceType.FullName} ({entry.SourceType.Assembly.GetName().Name}).", ex);
                 return null;
             }
         }
