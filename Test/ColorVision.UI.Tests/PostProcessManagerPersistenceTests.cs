@@ -15,6 +15,63 @@ namespace ColorVision.UI.Tests;
 public sealed class PostProcessManagerPersistenceTests
 {
     [Fact]
+    public async Task ALoadedButUnregisteredPostProcessorIsKeptAsDataUntilItsModuleReturns()
+    {
+        await WpfTestHost.Invoke(async () =>
+        {
+            DirectoryInfo directory = Directory.CreateTempSubdirectory("ColorVision-PostProcessCatalog-");
+            string path = Path.Combine(directory.FullName, "PostProcessConfig.json");
+            string typeName = typeof(TrackingPostProcessor).FullName!;
+            const string config = """{"Value":19,"Destination":"retain"}""";
+            try
+            {
+                File.WriteAllText(path, JsonConvert.SerializeObject(new[]
+                {
+                    new PostProcessPersist
+                    {
+                        Name = "Report", TemplateName = "Flow", FlowKey = "flow:fixture", ProcessTypeFullName = typeName,
+                        ConfigJson = config, Tag = "Keep", FailurePolicy = PostProcessFailurePolicy.Required
+                    }
+                }));
+                // This test assembly is already loaded. It deliberately contributes nothing to the first host.
+                var empty = new AssemblyHandler(registeredAssembliesOnly: true);
+                empty.CreateHostCatalog(_ => { }).Seal();
+                var unavailable = new PostProcessManager(path, empty);
+                var original = Assert.Single(unavailable.ProcessMetas);
+                Assert.Null(original.PostProcessor);
+                Assert.Empty(unavailable.Processes);
+                Assert.False(original.HasUnreadableConfiguration);
+                var result = Assert.Single(await PostProcessExecutionRunner.ExecuteAsync(
+                    unavailable.ProcessMetas, new PostProcessContext(new PostProcessConfig()) { FlowName = "Flow" }));
+                Assert.Equal(PostProcessExecutionStatus.Unavailable, result.Status);
+                Assert.Equal(PostProcessFailurePolicy.Required, result.FailurePolicy);
+
+                unavailable.ProcessMetas.Add(new PostProcessMeta { Name = "Later", TemplateName = "Other" });
+                var persisted = JsonConvert.DeserializeObject<PostProcessPersist[]>(File.ReadAllText(path))!;
+                Assert.Equal(["Report", "Later"], persisted.Select(entry => entry.Name));
+                Assert.Equal(typeName, persisted[0].ProcessTypeFullName);
+                Assert.Equal("flow:fixture", persisted[0].FlowKey);
+                Assert.Equal(config, persisted[0].ConfigJson);
+                Assert.Equal("Keep", persisted[0].Tag);
+                Assert.Equal(PostProcessFailurePolicy.Required, persisted[0].FailurePolicy);
+
+                var restored = new AssemblyHandler(registeredAssembliesOnly: true);
+                restored.CreateHostCatalog(catalog => catalog.AddPlugin("fixture", typeof(TrackingPostProcessor).Assembly)).Seal();
+                var manager = new PostProcessManager(path, restored);
+                var loaded = Assert.IsType<TrackingPostProcessor>(manager.ProcessMetas[0].PostProcessor);
+                Assert.Equal(19, loaded.Config.Value);
+                Assert.Equal("retain", loaded.Config.Destination);
+                Assert.NotSame(loaded, Assert.Single(manager.Processes.OfType<TrackingPostProcessor>()));
+            }
+            finally
+            {
+                File.Delete(path);
+                directory.Delete();
+            }
+        });
+    }
+
+    [Fact]
     public async Task RequiredPostProcessFollowsTheSavedTemplateAfterRename()
     {
         await WpfTestHost.Invoke(async () =>

@@ -65,6 +65,7 @@ related: ["ui.index", "ui.control-catalog", "ui.configuration", "ui.settings", "
 | Socket | `SocketJsonDispatcher` / `SocketTextDispatcher` 构造时分别从 `GetImplementationTypes` 取 handler；SocketManager 默认构造器创建二者 | 各自保留 handler 集合；JSON 按 EventName 路由，文本按独立规则派发。连接存在不证明业务调用，见[Socket 协议](./ColorVision.SocketProtocol.md) |
 | 调度 | `QuartzSchedulerManager.Start` 从 `GetImplementationTypes` 取非抽象 IJob 类型并建立任务类型目录 | 任务恢复、触发器、运行和历史是不同阶段；从 InitializationTask、任务配置与错误记录排查。见[调度](./ColorVision.Scheduler.md) |
 | Solution 编辑器 | `EditorManager` 发现 IEditor 的扩展名/通用/目录标注，也接受显式描述符注册 | 订阅 `AssembliesChanged` 后按程序集增量登记并去重（无程序集服务时退回监听 `AppDomain.AssemblyLoad`），具有自己的注册规则；不能套用菜单缓存结论。见[编辑器与文档](./editor-document-lifecycle.md) |
+| 流程后处理 | `PostProcessManager` 构造时通过 `GetImplementationTypes` 创建 `IPostProcessor` 原型。元数据或构造失败只跳过该类型 | 历史配置按完整类型名匹配同一批原型。未登记的 DLL 即使已载入也不会补扫。处理器缺失时保留配置、顺序和失败策略，模块恢复并重启后重新匹配。见[流程执行](../../01-user-guide/workflow/execution.md) |
 
 已经找到入口后的问题应转到对应契约：设置丢失查[配置持久化与重载](./configuration.md)；overlay 错位先核对底图、坐标空间及图像版本，再按[Engine 历史结果与中立算法](../engine-components/result-handoff-chain.md)分流；文件打不开先查[工作区与资源路由](./ColorVision.Solution.md)。主题外观、数据库操作和客户业务成功条件不由程序集发现证明。
 
