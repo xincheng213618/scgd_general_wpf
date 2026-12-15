@@ -1015,12 +1015,7 @@ namespace ColorVision.Update
                     manifestPluginPackageStageDirectory,
                     installedPluginsDirectory,
                     manifestPluginStageDirectory);
-                foreach (string pluginId in manifestPluginIds)
-                {
-                    if (!PluginUpdater.TryGetPluginTargetDirectory(installedPluginsDirectory, pluginId, out string targetPluginDirectory))
-                        throw new InvalidDataException($"Plugin manifest id '{pluginId}' does not resolve inside the installation Plugins directory.");
-                    PluginRecoveryBackupService.Instance.EnsureCurrentVersionBackup(pluginId, targetPluginDirectory);
-                }
+                PluginUpdater.PrepareInstalledPluginBackups(installedPluginsDirectory, manifestPluginIds);
 
                 int skippedShellExtensionFiles = RemoveShellExtensionFilesFromUpdateStage(stageDirectory)
                     + RemoveShellExtensionFilesFromUpdateStage(manifestPluginStageDirectory);

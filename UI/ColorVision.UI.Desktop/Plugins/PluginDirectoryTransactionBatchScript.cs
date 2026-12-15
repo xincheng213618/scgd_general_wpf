@@ -5,7 +5,7 @@ using System.Text;
 namespace ColorVision.UI.Plugins
 {
     internal sealed record PluginDirectoryReplacement(
-        string PluginId,
+        string DirectoryName,
         string SourceDirectory,
         string TargetDirectory);
 
@@ -40,7 +40,7 @@ namespace ColorVision.UI.Plugins
                 string targetDirectory = NormalizeAbsoluteDirectory(replacement.TargetDirectory, nameof(replacement.TargetDirectory));
                 string targetParent = Path.GetDirectoryName(targetDirectory)
                     ?? throw new InvalidDataException("Plugin transaction target has no parent directory.");
-                if (!string.Equals(Path.GetFileName(targetDirectory), replacement.PluginId, StringComparison.OrdinalIgnoreCase)
+                if (!string.Equals(Path.GetFileName(targetDirectory), replacement.DirectoryName, StringComparison.OrdinalIgnoreCase)
                     || !string.Equals(Path.GetDirectoryName(normalizedTransactionDirectory), targetParent, StringComparison.OrdinalIgnoreCase))
                 {
                     throw new InvalidDataException("Plugin transaction target must be a matching direct child of one installation Plugins directory.");

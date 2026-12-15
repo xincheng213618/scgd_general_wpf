@@ -254,6 +254,48 @@ namespace ColorVision.UI.Tests
             Assert.Equal(createdValidBackups[^1].BackupDirectory, service.GetAvailableBackup("third.party", pluginDirectory)!.BackupDirectory);
         }
 
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public void RepositoryManifestCasingAndHistoricalEmptyIdRemainRecoverable(bool useBom)
+        {
+            var service = new PluginRecoveryBackupService(Path.Combine(_tempDirectory, "Backups"));
+            string plugin = CreatePlugin(Path.Combine(_tempDirectory, "Install"), "third.party", "1.0", "first");
+            File.WriteAllText(Path.Combine(plugin, "manifest.json"),
+                """{"Id":"third.party","dllpath":"ThirdParty.dll","version":"1.0"}""", new UTF8Encoding(useBom));
+            var saved = service.CreateVerifiedBackup("third.party", plugin)!;
+            Assert.Equal("third.party", saved.Manifest!.Id);
+            string metadata = Path.Combine(saved.BackupDirectory, "backup.json");
+            var contents = System.Text.Json.Nodes.JsonNode.Parse(File.ReadAllText(metadata))!;
+            contents["Manifest"]!["Id"] = "";
+            File.WriteAllText(metadata, contents.ToJsonString());
+
+            Assert.Equal("third.party", service.GetAvailableBackup("third.party", plugin)?.Manifest?.Id);
+            contents["Manifest"]!["Id"] = "other";
+            File.WriteAllText(metadata, contents.ToJsonString());
+            Assert.Null(service.GetAvailableBackup("third.party", plugin));
+        }
+
+        [Fact]
+        public void BackupUsesPhysicalFolderAndRejectsAnUnrelatedPluginAtRestore()
+        {
+            var service = new PluginRecoveryBackupService(Path.Combine(_tempDirectory, "Backups"));
+            string folder = CreatePlugin(Path.Combine(_tempDirectory, "Install"), "OldFolder", "1.0", "first");
+            string manifest = Path.Combine(folder, "manifest.json");
+            File.WriteAllText(manifest, """{"id":"third.party","dllpath":"ThirdParty.dll","version":"1.0"}""");
+            var saved = service.CreateVerifiedBackup("third.party", folder);
+            Assert.NotNull(saved);
+            Assert.Equal(folder, saved.PluginDirectory);
+            Assert.Equal(saved.BackupDirectory, service.GetAvailableBackup("third.party", folder)?.BackupDirectory);
+            Assert.Throws<InvalidDataException>(() => service.CreateVerifiedBackup("another.plugin", folder));
+            string root = Path.GetDirectoryName(folder)!;
+            new InstalledPluginTargets(root).CheckRestore("third.party", folder);
+            File.WriteAllText(manifest, """{"id":"other.plugin"}""");
+            var targets = new InstalledPluginTargets(root);
+            Assert.Throws<InvalidDataException>(() => targets.CheckRestore("third.party", folder));
+            Assert.Throws<InvalidDataException>(() => targets.Resolve("OldFolder"));
+        }
+
         [Fact]
         public void BackupCreationRejectsPathsOutsideDirectPluginsChild()
         {

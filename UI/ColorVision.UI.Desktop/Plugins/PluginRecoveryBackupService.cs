@@ -201,7 +201,7 @@ namespace ColorVision.UI.Plugins
             string completedDirectory = Path.Combine(pluginBackupRoot, backupName);
             string creatingDirectory = completedDirectory + ".creating";
             string payloadDirectory = Path.Combine(creatingDirectory, PayloadDirectoryName);
-
+            bool promoted = false;
             try
             {
                 Directory.CreateDirectory(payloadDirectory);
@@ -216,6 +216,8 @@ namespace ColorVision.UI.Plugins
                     throw new IOException($"Plugin '{pluginId}' changed while its recovery backup was being created.");
                 }
 
+                var manifest = TryReadManifestMetadata(Path.Combine(payloadDirectory, "manifest.json"));
+                ValidateBackupIdentity(location, manifest);
                 PluginRecoveryBackupMetadata metadata = new()
                 {
                     SchemaVersion = CurrentSchemaVersion,
@@ -228,7 +230,7 @@ namespace ColorVision.UI.Plugins
                     DirectoryHash = backupCatalog.DirectoryHash,
                     FileCount = backupCatalog.Files.Count,
                     TotalBytes = backupCatalog.Files.Sum(file => file.Length),
-                    Manifest = TryReadManifestMetadata(Path.Combine(payloadDirectory, "manifest.json")),
+                    Manifest = manifest,
                     Files = backupCatalog.Files.ToList(),
                 };
 
@@ -238,6 +240,7 @@ namespace ColorVision.UI.Plugins
                     new UTF8Encoding(encoderShouldEmitUTF8Identifier: false));
                 cancellationToken.ThrowIfCancellationRequested();
                 Directory.Move(creatingDirectory, completedDirectory);
+                promoted = true;
 
                 PluginRecoveryBackupInfo backup = ReadAndValidateBackup(completedDirectory, location, cancellationToken);
                 _preparedBackups[GetPreparedBackupKey(location)] = backup;
@@ -247,7 +250,7 @@ namespace ColorVision.UI.Plugins
             }
             catch
             {
-                TryDeleteDirectory(creatingDirectory);
+                TryDeleteDirectory(promoted ? completedDirectory : creatingDirectory);
                 throw;
             }
         }
@@ -465,6 +468,8 @@ namespace ColorVision.UI.Plugins
                 }, cancellationToken);
 
                 cancellationToken.ThrowIfCancellationRequested();
+                new InstalledPluginTargets(Path.GetDirectoryName(location.PluginDirectory)!)
+                    .CheckRestore(location.PluginId, location.PluginDirectory);
                 using var operation = ApplicationUpdateOperation.Begin();
                 PluginUpdater.SavePluginSettings();
 
@@ -631,6 +636,12 @@ namespace ColorVision.UI.Plugins
             }
 
             PluginLocation metadataLocation = ResolvePluginLocation(metadata.PluginId, metadata.PluginDirectory);
+            // Early schema-1 backups read "id" case-sensitively. An "Id" manifest could leave
+            // this field blank. Only a canonical folder is eligible for this historical repair.
+            if (metadata.Manifest != null && string.IsNullOrWhiteSpace(metadata.Manifest.Id)
+                && string.Equals(metadata.PluginId, Path.GetFileName(metadataLocation.PluginDirectory), StringComparison.OrdinalIgnoreCase))
+                metadata.Manifest.Id = metadata.PluginId;
+            ValidateBackupIdentity(metadataLocation, metadata.Manifest);
             if (!string.Equals(metadataLocation.ProgramDirectory, NormalizeDirectory(metadata.ProgramDirectory), StringComparison.OrdinalIgnoreCase)
                 || !string.Equals(metadataLocation.InstallationKey, metadata.InstallationKey, StringComparison.Ordinal))
             {
@@ -824,7 +835,8 @@ namespace ColorVision.UI.Plugins
             }
         }
 
-        private static string GetPreparedBackupKey(PluginLocation location) => $"{location.InstallationKey}\0{location.PluginId}";
+        private static string GetPreparedBackupKey(PluginLocation location) =>
+            $"{location.InstallationKey}\0{location.PluginId}\0{location.PluginDirectory}";
 
         private string GetPluginBackupRoot(string installationKey, string pluginId) => Path.Combine(
             _backupRootDirectory,
@@ -842,6 +854,14 @@ namespace ColorVision.UI.Plugins
             return $"{readablePrefix}-{hash}";
         }
 
+        private static void ValidateBackupIdentity(PluginLocation location, PluginRecoveryManifestMetadata? manifest)
+        {
+            if (manifest == null && string.Equals(location.PluginId, Path.GetFileName(location.PluginDirectory), StringComparison.OrdinalIgnoreCase))
+                return; // Legacy backup at its canonical location.
+            if (!string.Equals(location.PluginId, manifest?.Id?.Trim(), StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"The manifest in '{location.PluginDirectory}' does not identify plugin '{location.PluginId}'.");
+        }
+
         private static PluginLocation ResolvePluginLocation(string pluginId, string pluginDirectory)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(pluginId);
@@ -854,10 +874,11 @@ namespace ColorVision.UI.Plugins
             if (pluginsDirectory == null
                 || programDirectory == null
                 || !string.Equals(Path.GetFileName(pluginsDirectory), "Plugins", StringComparison.OrdinalIgnoreCase)
-                || !PluginUpdater.TryGetPluginTargetDirectory(pluginsDirectory, pluginId, out string expectedPluginDirectory)
+                || !PluginInstallation.IsValidName(pluginId)
+                || !PluginUpdater.TryGetPluginTargetDirectory(pluginsDirectory, Path.GetFileName(normalizedPluginDirectory), out string expectedPluginDirectory)
                 || !string.Equals(normalizedPluginDirectory, NormalizeDirectory(expectedPluginDirectory), StringComparison.OrdinalIgnoreCase))
             {
-                throw new ArgumentException("Plugin directory must be Plugins/<plugin-id> under one application installation.", nameof(pluginDirectory));
+                throw new ArgumentException("Plugin directory must be a direct child of the installation Plugins folder.", nameof(pluginDirectory));
             }
 
             string normalizedProgramDirectory = NormalizeDirectory(programDirectory);
@@ -981,37 +1002,28 @@ namespace ColorVision.UI.Plugins
 
             try
             {
-                byte[] bytes = File.ReadAllBytes(manifestPath);
-                using JsonDocument document = JsonDocument.Parse(bytes);
-                JsonElement root = document.RootElement;
+                PluginManifest manifest = PluginInstallation.ReadManifest(manifestPath, out string hash);
                 return new PluginRecoveryManifestMetadata
                 {
-                    Id = GetString(root, "id"),
-                    Name = GetString(root, "name"),
-                    Version = GetString(root, "version"),
-                    Requires = GetString(root, "requires"),
-                    Description = GetString(root, "description"),
-                    DllPath = GetString(root, "dllpath"),
-                    Author = GetString(root, "author"),
-                    Url = GetString(root, "url"),
-                    EntryPoint = GetString(root, "entry_point"),
-                    Icon = GetString(root, "icon"),
-                    ManifestVersion = root.TryGetProperty("manifest_version", out JsonElement manifestVersion)
-                        && manifestVersion.TryGetInt32(out int value) ? value : 0,
-                    Sha256 = Convert.ToHexString(SHA256.HashData(bytes)),
+                    Id = manifest.Id,
+                    Name = manifest.Name ?? string.Empty,
+                    Version = manifest.Version ?? string.Empty,
+                    Requires = manifest.Requires ?? string.Empty,
+                    Description = manifest.Description ?? string.Empty,
+                    DllPath = manifest.DllName ?? string.Empty,
+                    Author = manifest.Author ?? string.Empty,
+                    Url = manifest.Url ?? string.Empty,
+                    EntryPoint = manifest.EntryPoint ?? string.Empty,
+                    Icon = manifest.Icon ?? string.Empty,
+                    ManifestVersion = manifest.ManifestVersion,
+                    Sha256 = hash,
                 };
             }
-            catch (JsonException)
+            catch (Exception ex) when (ex is Newtonsoft.Json.JsonException or InvalidDataException)
             {
                 return null;
             }
         }
-
-        private static string GetString(JsonElement element, string propertyName) =>
-            element.TryGetProperty(propertyName, out JsonElement property)
-                && property.ValueKind == JsonValueKind.String
-                    ? property.GetString() ?? string.Empty
-                    : string.Empty;
 
         private static bool ManifestMetadataMatches(
             PluginRecoveryManifestMetadata? expected,
@@ -1020,7 +1032,7 @@ namespace ColorVision.UI.Plugins
             if (expected == null || actual == null)
                 return expected == null && actual == null;
 
-            return string.Equals(expected.Id, actual.Id, StringComparison.Ordinal)
+            return string.Equals(expected.Id, actual.Id, StringComparison.OrdinalIgnoreCase)
                 && string.Equals(expected.Name, actual.Name, StringComparison.Ordinal)
                 && string.Equals(expected.Version, actual.Version, StringComparison.Ordinal)
                 && string.Equals(expected.Requires, actual.Requires, StringComparison.Ordinal)

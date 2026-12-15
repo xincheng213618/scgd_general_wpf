@@ -90,9 +90,9 @@ python .\Scripts\package_cvxp.py --project-file .\Plugins\SystemMonitor\SystemMo
 
 `UpdatePluginWithRestartArguments` 为本次安装创建独立临时目录，经 `StagePluginPackagesForUpdate` 分开准备 manifest 包与 legacy overlay。提取使用 `ZipFile.ExtractToDirectory`；manifest 位于包根或一层包装目录时都可识别：
 
-- manifest 包按 `id` 规范化到安装 `Plugins/<id>/`；多个顶层 manifest、重复 ID、不能解析成直接子目录的 ID 会拒绝。路径准备和目录事务还检查目标范围、目录重叠及相应 reparse point。
+- manifest 包按 `id` 放入暂存目录。首次安装使用 `Plugins/<id>/`，已有安装按清单定位目录别名。更新、删除和恢复前都要核对目录归属。多个顶层 manifest、重复 ID、不能解析成直接子目录的 ID 会拒绝。路径准备和目录事务还检查目标范围、目录重叠及相应 reparse point。
 - 无 manifest 包保持历史相对目录布局，以 overlay 方式覆盖。这个兼容分支没有可靠的完整目录回滚，不应作为新包规范。
-- 正常 manifest 更新为已有目标取得持久恢复备份，然后生成外部更新脚本。更新协调器按当前可执行文件完整路径定位其它实例；协调失败会记录日志并继续，不能保证所有占用一定已消失。
+- 正常 manifest 更新为已有目标取得持久恢复备份，然后生成外部更新脚本。更新协调器按当前可执行文件完整路径检查其他实例，存在同目录的工作实例或无法确认时停止交接。
 
 `PluginDirectoryTransactionBatchScript` 先把所有新内容复制到安装 Plugins 目录下、同卷的 `.ColorVisionUpdate-<GUID>/incoming`，随后逐个把旧目录移入 `rollback`，再把新目录移到目标。它替换整个插件目录，旧包中有而新包中没有的文件会消失，其它插件目录不应受影响。
 

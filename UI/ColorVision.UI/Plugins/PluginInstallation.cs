@@ -1,5 +1,6 @@
 using Newtonsoft.Json;
 using System.IO;
+using System.Security.Cryptography;
 
 namespace ColorVision.UI.Plugins;
 
@@ -11,6 +12,7 @@ public sealed class PluginInstallation
     public PluginManifest? Manifest { get; }
     public Exception? ManifestError { get; }
     public string? ManifestId => Manifest?.Id;
+    public string? ManifestSha256 { get; }
     public string Id => ManifestId ?? DirectoryName;
     public string? Conflict { get; private set; }
 
@@ -21,15 +23,24 @@ public sealed class PluginInstallation
         string path = Path.Combine(DirectoryPath, "manifest.json");
         try
         {
-            var manifest = JsonConvert.DeserializeObject<PluginManifest>(File.ReadAllText(path));
-            string? id = manifest?.Id?.Trim();
-            if (!IsValidName(id))
-                throw new InvalidDataException($"Plugin manifest has a missing or invalid Id: '{path}'.");
-            manifest!.Id = id!;
-            Manifest = manifest;
+            Manifest = ReadManifest(path, out string hash);
+            ManifestSha256 = hash;
         }
         catch (FileNotFoundException) { } // A legacy installation has no manifest.
         catch (Exception ex) { ManifestError = ex; }
+    }
+
+    public static PluginManifest ReadManifest(string path, out string sha256)
+    {
+        byte[] bytes = File.ReadAllBytes(path);
+        using var reader = new StreamReader(new MemoryStream(bytes, writable: false));
+        var manifest = JsonConvert.DeserializeObject<PluginManifest>(reader.ReadToEnd());
+        string? id = manifest?.Id?.Trim();
+        if (!IsValidName(id))
+            throw new InvalidDataException($"Plugin manifest has a missing or invalid Id: '{path}'.");
+        sha256 = Convert.ToHexString(SHA256.HashData(bytes));
+        manifest!.Id = id!;
+        return manifest;
     }
 
     public static bool SupportsHost(string? requirement, Version? hostVersion) =>

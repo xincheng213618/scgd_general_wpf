@@ -304,17 +304,22 @@ namespace ColorVision.UI.Tests
             Assert.True(await WaitForDirectoryDeletionAsync(tempRoot));
         }
 
-        [Fact]
-        public async Task ManifestPluginBatchReplacesWholeDirectoryAndPreservesOtherPlugins()
+        [Theory]
+        [InlineData("third.party")]
+        [InlineData("历史目录 Ω")]
+        public async Task ManifestPluginBatchReplacesWholeDirectoryAndPreservesOtherPlugins(string installationFolder)
         {
             string tempRoot = Path.Combine(_rootDirectory, "Manifest Plugin Stage %CACHE%!");
             string stagedPluginDirectory = Path.Combine(tempRoot, "ColorVision", "Plugins", "third.party");
             string targetDirectory = Path.Combine(_rootDirectory, "Manifest Plugin Target %PATH%! & ^");
-            string targetPluginDirectory = Path.Combine(targetDirectory, "Plugins", "third.party");
+            string targetPluginDirectory = Path.Combine(targetDirectory, "Plugins", installationFolder);
             string otherPluginDirectory = Path.Combine(targetDirectory, "Plugins", "other.plugin");
             Directory.CreateDirectory(stagedPluginDirectory);
             Directory.CreateDirectory(targetPluginDirectory);
             Directory.CreateDirectory(otherPluginDirectory);
+            File.WriteAllText(Path.Combine(targetPluginDirectory, "manifest.json"), """{"id":"third.party","dllpath":"ThirdParty.dll"}""");
+            File.WriteAllText(Path.Combine(stagedPluginDirectory, "manifest.json"), """{"id":"third.party","dllpath":"ThirdParty.dll"}""");
+            File.WriteAllText(Path.Combine(stagedPluginDirectory, "ThirdParty.dll"), "new");
             File.WriteAllText(Path.Combine(stagedPluginDirectory, "payload.txt"), "new");
             File.WriteAllText(Path.Combine(targetPluginDirectory, "payload.txt"), "old");
             File.WriteAllText(Path.Combine(targetPluginDirectory, "obsolete.dll"), "obsolete");
@@ -342,6 +347,8 @@ namespace ColorVision.UI.Tests
             BatchResult result = await RunBatchAsync(batchPath, workingDirectory: tempRoot);
 
             Assert.True(result.ExitCode == 0, result.ToString());
+            if (installationFolder != "third.party")
+                Assert.False(Directory.Exists(Path.Combine(targetDirectory, "Plugins", "third.party")));
             Assert.Equal("new", File.ReadAllText(Path.Combine(targetPluginDirectory, "payload.txt")));
             Assert.False(File.Exists(Path.Combine(targetPluginDirectory, "obsolete.dll")));
             Assert.Equal("keep", File.ReadAllText(Path.Combine(otherPluginDirectory, "keep.dll")));

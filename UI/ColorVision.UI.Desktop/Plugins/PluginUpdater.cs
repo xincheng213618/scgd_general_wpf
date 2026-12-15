@@ -36,11 +36,13 @@ namespace ColorVision.UI.Plugins
                 string programPluginsDirectory = Path.Combine(programDirectory, "Plugins");
                 EnsureExistingDirectoryIsNotReparsePoint(programDirectory, "ColorVision installation directory", mustExist: true);
                 EnsureExistingDirectoryIsNotReparsePoint(programPluginsDirectory, "ColorVision Plugins directory");
+                var installed = new InstalledPluginTargets(programPluginsDirectory);
                 List<string> targetPluginDirectories = new();
                 foreach (string packageName in packageNames)
                 {
-                    if (TryGetPluginTargetDirectory(programPluginsDirectory, packageName, out string targetPluginDirectory))
+                    if (PluginInstallation.IsValidName(packageName))
                     {
+                        string targetPluginDirectory = installed.Resolve(packageName);
                         EnsureExistingDirectoryIsNotReparsePoint(targetPluginDirectory, "Plugin deletion target");
                         targetPluginDirectories.Add(targetPluginDirectory);
                     }
@@ -178,13 +180,7 @@ namespace ColorVision.UI.Plugins
                 string batchFilePath = Path.Combine(tempRoot, "update.bat");
                 File.WriteAllText(batchFilePath, string.Empty);
                 handoffState = ExitUpdateHandoff.Prepare(baseDir, tempRoot);
-                foreach (string pluginId in stagingPlan.ManifestPluginIds)
-                {
-                    if (!TryGetPluginTargetDirectory(programPluginsDirectory, pluginId, out string targetPluginDirectory))
-                        throw new InvalidDataException($"Plugin manifest id '{pluginId}' does not resolve inside the installation Plugins directory.");
-
-                    PluginRecoveryBackupService.Instance.EnsureCurrentVersionBackup(pluginId, targetPluginDirectory);
-                }
+                PrepareInstalledPluginBackups(programPluginsDirectory, stagingPlan.ManifestPluginIds);
 
                 InstalledUpdateHistory? installed = InstalledUpdateHistory.Prepare(handoffState, historyEndpoint,
                     programPluginsDirectory, stagingRoot, stagingPlan.ManifestPluginIds);
@@ -228,6 +224,14 @@ namespace ColorVision.UI.Plugins
                     MessageBox.Show($"Update failed: {ex.Message}");
                 return false;
             }
+        }
+
+        public static void PrepareInstalledPluginBackups(string pluginsDirectory, IReadOnlyList<string> pluginIds)
+        {
+            if (pluginIds.Count == 0) return;
+            var installed = new InstalledPluginTargets(pluginsDirectory);
+            foreach (string id in pluginIds)
+                PluginRecoveryBackupService.Instance.EnsureCurrentVersionBackup(id, installed.Resolve(id));
         }
 
         internal static void SavePluginSettings()
@@ -343,12 +347,13 @@ namespace ColorVision.UI.Plugins
                     .ToDictionary(path => Path.GetFileName(path) ?? throw new InvalidDataException("A staged plugin package directory has no name."), StringComparer.OrdinalIgnoreCase)
                 : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+            var installed = new InstalledPluginTargets(normalizedInstalledRoot);
             var manifestPluginIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach ((string directoryName, string sourceDirectory) in applicationDirectories)
             {
                 EnsureExistingDirectoryIsNotReparsePoint(sourceDirectory, "Application plugin delta directory", mustExist: true);
-                if (!TryGetPluginTargetDirectory(normalizedInstalledRoot, directoryName, out string installedDirectory))
-                    continue;
+                string installedDirectory = installed.Resolve(directoryName);
+                EnsureExistingDirectoryIsNotReparsePoint(installedDirectory, "Installed plugin directory");
 
                 string stagedManifestPath = Path.Combine(sourceDirectory, "manifest.json");
                 string installedManifestPath = Path.Combine(installedDirectory, "manifest.json");
@@ -374,12 +379,13 @@ namespace ColorVision.UI.Plugins
             {
                 if (!TryGetPluginTargetDirectory(normalizedApplicationRoot, pluginId, out string applicationDirectory)
                     || !TryGetPluginTargetDirectory(normalizedManifestPackageRoot, pluginId, out string packageDirectory)
-                    || !TryGetPluginTargetDirectory(normalizedInstalledRoot, pluginId, out string installedDirectory)
                     || !TryGetPluginTargetDirectory(normalizedTransactionRoot, pluginId, out string transactionDirectory))
                 {
                     throw new InvalidDataException($"Plugin manifest id '{pluginId}' is not a safe direct-child directory name.");
                 }
 
+                string installedDirectory = installed.Resolve(pluginId);
+                EnsureExistingDirectoryIsNotReparsePoint(installedDirectory, "Installed plugin directory");
                 bool hasApplicationDelta = Directory.Exists(applicationDirectory);
                 bool hasFullManifestPackage = Directory.Exists(packageDirectory);
                 if (hasFullManifestPackage)
@@ -447,6 +453,7 @@ namespace ColorVision.UI.Plugins
             EnsureExistingDirectoryIsNotReparsePoint(normalizedPreparedRoot, "Prepared plugin transaction root", mustExist: true);
             EnsureExistingDirectoryIsNotReparsePoint(normalizedTargetRoot, "Installed Plugins root");
 
+            var installed = new InstalledPluginTargets(normalizedTargetRoot);
             var replacements = new List<PluginDirectoryReplacement>();
             foreach (string sourceDirectory in Directory
                 .EnumerateDirectories(normalizedPreparedRoot, "*", SearchOption.TopDirectoryOnly)
@@ -454,13 +461,13 @@ namespace ColorVision.UI.Plugins
             {
                 string pluginId = Path.GetFileName(sourceDirectory);
                 if (!TryGetPluginTargetDirectory(normalizedPreparedRoot, pluginId, out string expectedSourceDirectory)
-                    || !string.Equals(expectedSourceDirectory, Path.GetFullPath(sourceDirectory), StringComparison.OrdinalIgnoreCase)
-                    || !TryGetPluginTargetDirectory(normalizedTargetRoot, pluginId, out string targetDirectory))
+                    || !string.Equals(expectedSourceDirectory, Path.GetFullPath(sourceDirectory), StringComparison.OrdinalIgnoreCase))
                 {
                     throw new InvalidDataException($"Prepared plugin directory '{sourceDirectory}' is outside a safe direct-child transaction path.");
                 }
 
-                replacements.Add(new PluginDirectoryReplacement(pluginId, sourceDirectory, targetDirectory));
+                string targetDirectory = installed.Resolve(pluginId);
+                replacements.Add(new PluginDirectoryReplacement(Path.GetFileName(targetDirectory), sourceDirectory, targetDirectory));
             }
 
             if (replacements.Count == 0)
@@ -727,16 +734,17 @@ namespace ColorVision.UI.Plugins
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
                 .ToList();
+            var installedTargets = new InstalledPluginTargets(targetPluginsRoot);
             var replacements = new List<PluginDirectoryReplacement>(normalizedManifestPluginIds.Count);
             foreach (string pluginId in normalizedManifestPluginIds)
             {
-                if (!TryGetPluginTargetDirectory(manifestStagingRoot, pluginId, out string sourceDirectory)
-                    || !TryGetPluginTargetDirectory(targetPluginsRoot, pluginId, out string targetDirectory))
+                if (!TryGetPluginTargetDirectory(manifestStagingRoot, pluginId, out string sourceDirectory))
                 {
                     throw new InvalidDataException($"Plugin manifest id '{pluginId}' is not a safe direct child directory.");
                 }
 
-                replacements.Add(new PluginDirectoryReplacement(pluginId, sourceDirectory, targetDirectory));
+                string targetDirectory = installedTargets.Resolve(pluginId);
+                replacements.Add(new PluginDirectoryReplacement(Path.GetFileName(targetDirectory), sourceDirectory, targetDirectory));
             }
 
             if (!string.IsNullOrWhiteSpace(legacyStageDirectory))

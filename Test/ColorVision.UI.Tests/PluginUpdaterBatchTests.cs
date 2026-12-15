@@ -295,6 +295,36 @@ namespace ColorVision.UI.Tests
         }
 
         [Fact]
+        public void DeltaSeedsFromAnAliasWithoutRenamingOrDuplicatingIt()
+        {
+            string plugins = Path.Combine(_tempDirectory, "Install", "Plugins");
+            string alias = Directory.CreateDirectory(Path.Combine(plugins, "OldFolder")).FullName;
+            string delta = Path.Combine(_tempDirectory, "delta");
+            string partial = Directory.CreateDirectory(Path.Combine(delta, "third.party")).FullName;
+            string transaction = Path.Combine(_tempDirectory, "transactions");
+            File.WriteAllText(Path.Combine(alias, "manifest.json"), """{"id":"third.party","dllpath":"ThirdParty.dll"}""");
+            File.WriteAllText(Path.Combine(alias, "ThirdParty.dll"), "old");
+            File.WriteAllText(Path.Combine(alias, "stays.txt"), "unchanged");
+            File.WriteAllText(Path.Combine(partial, "ThirdParty.dll"), "new");
+
+            var ids = PluginUpdater.PrepareCombinedManifestPluginDirectoriesForTransaction(
+                delta, Path.Combine(_tempDirectory, "packages"), plugins, transaction);
+            Assert.Equal("third.party", Assert.Single(ids));
+            Assert.Equal("unchanged", File.ReadAllText(Path.Combine(transaction, "third.party", "stays.txt")));
+            Assert.Equal("new", File.ReadAllText(Path.Combine(transaction, "third.party", "ThirdParty.dll")));
+            var script = new StringBuilder();
+            PluginUpdater.AppendPreparedManifestDirectoryTransaction(script, transaction, plugins, "fail");
+            Assert.Contains(alias, script.ToString());
+            Assert.False(Directory.Exists(Path.Combine(plugins, "third.party")));
+            Assert.Equal("old", File.ReadAllText(Path.Combine(alias, "ThirdParty.dll")));
+
+            string conflict = Directory.CreateDirectory(Path.Combine(plugins, "AnotherFolder")).FullName;
+            File.WriteAllText(Path.Combine(conflict, "manifest.json"), """{"id":"THIRD.PARTY"}""");
+            Assert.Throws<InvalidDataException>(() => new InstalledPluginTargets(plugins).Resolve("third.party"));
+            Assert.Throws<InvalidDataException>(() => new InstalledPluginTargets(plugins).CheckRestore("third.party", alias));
+        }
+
+        [Fact]
         public void CombinedIncrementalPluginDirectoryIsSeededFromInstalledContent()
         {
             string applicationPluginsStage = Path.Combine(_tempDirectory, "Delta", "ColorVision", "Plugins");
