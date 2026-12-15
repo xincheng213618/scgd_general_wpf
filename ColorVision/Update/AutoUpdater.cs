@@ -1019,16 +1019,15 @@ namespace ColorVision.Update
                     log.Info($"Skipped {skippedShellExtensionFiles} shell extension file(s) during incremental update.");
                 }
 
-                if (manifestPluginIds.Count > 0)
-                {
-                    string hostAssembly = Path.Combine(stageDirectory, Path.GetFileName(typeof(AutoUpdater).Assembly.Location));
-                    Version? targetHost = File.Exists(hostAssembly) ? AssemblyName.GetAssemblyName(hostAssembly).Version : CurrentVersion;
-                    PluginUpdater.ValidateStagedPlugins(manifestPluginStageDirectory, installedPluginsDirectory, manifestPluginIds, targetHost);
-                }
+                string hostAssembly = Path.Combine(stageDirectory, Path.GetFileName(typeof(AutoUpdater).Assembly.Location));
+                Version? targetHost = File.Exists(hostAssembly) ? AssemblyName.GetAssemblyName(hostAssembly).Version : CurrentVersion;
+                PluginUpdater.ValidateStagedPlugins(manifestPluginStageDirectory, installedPluginsDirectory, manifestPluginIds, targetHost);
 
                 using var operation = ApplicationUpdateOperation.Begin(onExit: !restartApplication);
                 File.WriteAllText(batchFilePath, string.Empty);
                 handoffState = ExitUpdateHandoff.Prepare(programDirectory, tempRoot);
+                ApplicationUpdateJournal.Prepare(handoffState, CurrentVersion, targetHost, applicationPackagePaths.Count > 0,
+                    manifestPluginStageDirectory, manifestPluginIds);
                 Task downloadManagerStopTask = Aria2cDownloadManager.StopExistingDaemonForUpdateHandoffAsync();
                 PluginUpdater.PrepareInstalledPluginBackups(installedPluginsDirectory, manifestPluginIds);
 
@@ -1055,7 +1054,7 @@ namespace ColorVision.Update
                 InstalledUpdateHistory? installed = InstalledUpdateHistory.Prepare(handoffState,
                     UpdateHistoryDeviceIdentity.TryGetConfiguredHistoryEndpoint(historySource), installedPluginsDirectory,
                     manifestPluginStageDirectory, manifestPluginIds,
-                    applicationPackagePaths.Count == 0 ? null : Path.Combine(stageDirectory, Path.GetFileName(typeof(AutoUpdater).Assembly.Location)),
+                    applicationPackagePaths.Count == 0 ? null : hostAssembly,
                     CurrentVersion);
                 string batchContent = CreateIncrementalUpdateBatch(
                     stageDirectory,
@@ -1168,17 +1167,25 @@ namespace ColorVision.Update
             sb.AppendLine();
             ExternalUpdateBatchScript.AppendWaitGate(sb);
             ExternalUpdateBatchScript.AppendLog(sb, "Application update started.");
+            sb.AppendLine("set \"PLUGIN_ROLLBACK_FAILED=\"");
             sb.AppendLine("call :skip_shell_extension_files");
             sb.AppendLine("if errorlevel 1 goto fail");
             sb.AppendLine();
+            ApplicationUpdateJournal.AppendBegin(sb, handoffState);
             ApplicationUpdateFilePreparation.AppendToBatch(sb);
             sb.AppendLine("call :copy_application_files");
             sb.AppendLine("if errorlevel 1 goto fail");
+            var pluginTransaction = new StringBuilder();
             PluginUpdater.AppendPreparedManifestDirectoryTransaction(
-                sb,
+                pluginTransaction,
                 Path.Combine(cleanupDirectory, "ManifestPlugins"),
                 Path.Combine(programDirectory, "Plugins"),
                 failureLabel: "fail");
+            if (pluginTransaction.Length > 0)
+            {
+                ApplicationUpdateJournal.AppendPluginSwitch(sb);
+                sb.Append(pluginTransaction);
+            }
             sb.AppendLine("call :repair_service_host");
             sb.AppendLine("goto success");
             sb.AppendLine();
@@ -1209,9 +1216,11 @@ namespace ColorVision.Update
             sb.AppendLine("if errorlevel 1 exit /b 1");
             sb.AppendLine("exit /b 0");
             sb.AppendLine();
+            ApplicationUpdateJournal.AppendPhaseFunction(sb);
             AppendServiceHostRepairBatch(sb);
             sb.AppendLine();
             sb.AppendLine(":success");
+            ApplicationUpdateJournal.AppendSuccess(sb);
             ExternalUpdateBatchScript.AppendLog(sb, "Application update completed.");
             installed?.AppendSuccess(sb);
             sb.AppendLine("call :complete_handoff");
@@ -1219,6 +1228,7 @@ namespace ColorVision.Update
             sb.AppendLine("exit /b 0");
             sb.AppendLine();
             sb.AppendLine(":fail");
+            ApplicationUpdateJournal.AppendFailure(sb);
             ExternalUpdateBatchScript.AppendLog(sb, "Application update failed.");
             sb.AppendLine("call :complete_handoff");
             sb.AppendLine("call :schedule_cleanup");

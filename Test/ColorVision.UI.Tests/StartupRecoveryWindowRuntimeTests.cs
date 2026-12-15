@@ -1,4 +1,5 @@
 using ColorVision.Recovery;
+using ColorVision.Update;
 using ColorVision.UI.Plugins;
 using System.IO;
 using System.Windows;
@@ -11,6 +12,39 @@ namespace ColorVision.UI.Tests;
 [Collection(AssemblyDiscoveryCollection.CollectionName)]
 public sealed class StartupRecoveryWindowRuntimeTests
 {
+    [Theory]
+    [InlineData(ApplicationUpdatePhase.CopyingFiles, true, "InterruptedFileCopy", true)]
+    [InlineData(ApplicationUpdatePhase.CopyingFiles, false, "InterruptedPluginCopy", false)]
+    [InlineData(ApplicationUpdatePhase.SwitchingPlugins, true, "InterruptedPluginSwitch", false)]
+    [InlineData(ApplicationUpdatePhase.PluginsReverted, true, "UpdatePluginsReverted", false)]
+    [InlineData(ApplicationUpdatePhase.PluginRollbackFailed, true, "UpdatePluginRollbackFailed", false)]
+    public void InterruptedUpdateOffersRecoveryWithoutPretendingTheWholeApplicationWasRestored(
+        ApplicationUpdatePhase phase, bool application, string key, bool recommendRepair)
+    {
+        Assert.True(StartupMaintenanceController.ShouldShowRecovery(null, true, interruptedUpdate: true));
+        Assert.True(StartupMaintenanceController.ShouldCompleteCancelledRecovery(null, true, interruptedUpdate: true));
+        Assert.False(StartupMaintenanceController.ShouldCompleteCancelledRecovery(null, false, interruptedUpdate: true));
+        WpfTestHost.Invoke(() =>
+        {
+            var intent = new ApplicationUpdateIntent(Guid.NewGuid(), DateTimeOffset.UtcNow,
+                new Version(1, 4, 2), new Version(1, 4, 3), application, new Dictionary<string, string?> { ["helper"] = "2.0" });
+            using var window = new StartupRecoveryWindow(null, false, interruptedUpdate: new(phase, intent));
+            try
+            {
+                Assert.Equal(StartupMaintenanceText.Get("InterruptedUpdate"), window.RecoverySubtitle);
+                Assert.Equal(StartupMaintenanceText.Get(key), window.RecoveryExplanation);
+                Assert.NotEqual(key, window.RecoveryExplanation);
+                Assert.Equal(application, window.RecoveryHeadline.Contains("1.4.2", StringComparison.Ordinal));
+                Assert.Equal(application, window.RecoveryHeadline.Contains("1.4.3", StringComparison.Ordinal));
+                Assert.Equal(recommendRepair ? global::ColorVision.DisplayText.Get("完整安装包修复") :
+                    global::ColorVision.DisplayText.Get("安全启动"), window.RecommendedRecoveryActionText);
+                Assert.Equal(StartupRecoveryAction.Exit, window.Result.Action);
+                Assert.True(window.CanRunRecommendedRecovery);
+            }
+            finally { window.Close(); }
+        });
+    }
+
     [Fact]
     public void BackupChoicesExposeHostVersionAndKeepBusyGuard()
     {

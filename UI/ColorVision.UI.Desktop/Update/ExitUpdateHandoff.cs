@@ -241,6 +241,20 @@ namespace ColorVision.Update
             finally { mutex.ReleaseMutex(); }
         }
 
+        // Journal inspection and acknowledgement must not race a new updater or consume a live operation.
+        internal static void WithIdleStateFile(string programDirectory, string? stateRootOverride, string fileName, Action<string> action)
+        {
+            (string markerPath, string reopenRequestPath) = GetStatePaths(programDirectory, stateRootOverride);
+            string path = Path.Combine(Path.GetDirectoryName(markerPath)!, fileName);
+            if (!File.Exists(path)) return;
+            WithMarkerLock(markerPath, () =>
+            {
+                if (File.Exists(path) && !TryReadActiveMarker(markerPath, reopenRequestPath, out _))
+                    action(path);
+                return true;
+            });
+        }
+
         private static bool OwnsMarker(ExitUpdateHandoffState state) =>
             File.Exists(state.MarkerPath) && string.Equals(File.ReadLines(state.MarkerPath).FirstOrDefault(), state.LaunchToken, StringComparison.Ordinal);
 

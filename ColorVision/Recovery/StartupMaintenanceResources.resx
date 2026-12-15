@@ -36,4 +36,13 @@
   <data name="MainWindowStartupFailed" xml:space="preserve"><value>ColorVision 主窗口未能打开。是否重启进入故障恢复？你可以在加载插件前检查并安装主程序更新，或选择安全启动。
 
 {0}</value></data>
+  <data name="InterruptedUpdate" xml:space="preserve"><value>上次更新没有完成</value></data>
+  <data name="UpdateTargets" xml:space="preserve"><value>主程序 {0} → {1}，涉及 {2} 个清单插件</value></data>
+  <data name="UpdatePluginTargets" xml:space="preserve"><value>涉及 {0} 个清单插件</value></data>
+  <data name="InterruptedFileCopy" xml:space="preserve"><value>主程序文件可能只替换了一部分。建议用完整安装包修复当前版本，再检查插件。</value></data>
+  <data name="InterruptedPluginCopy" xml:space="preserve"><value>插件文件可能只替换了一部分。建议先安全启动，再检查插件或从备份恢复。</value></data>
+  <data name="InterruptedPluginSwitch" xml:space="preserve"><value>未能确认插件目录已全部切换。请先安全启动，核对主程序和插件版本，必要时从备份恢复。</value></data>
+  <data name="UpdatePluginsReverted" xml:space="preserve"><value>已撤销清单插件的目录切换。之前复制的文件没有回退。请先安全启动，核对版本后再更新。</value></data>
+  <data name="UpdatePluginRollbackFailed" xml:space="preserve"><value>部分插件目录未能恢复。请先安全启动并保留现场文件，再从已验证的备份恢复受影响的插件。</value></data>
+  <data name="PluginUpdateTitle" xml:space="preserve"><value>插件更新</value></data>
 </root>

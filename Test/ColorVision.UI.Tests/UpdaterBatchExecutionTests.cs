@@ -256,13 +256,14 @@ namespace ColorVision.UI.Tests
             File.SetLastWriteTimeUtc(Path.Combine(tempRoot, "installed-update.json"), DateTime.UtcNow.AddMinutes(-1));
 
             string batchPath = Path.Combine(tempRoot, "update.bat");
-            File.WriteAllText(batchPath, BuildApplicationBatch(stage, tempRoot, target, "unused.exe", restartApplication: false, installed: installed),
+            File.WriteAllText(batchPath, BuildApplicationBatch(stage, tempRoot, target, "unused.exe", restartApplication: false, installed: installed, handoff: handoff),
                 new UTF8Encoding(false));
             DateTime started = DateTime.UtcNow;
             BatchResult result = await RunBatchAsync(batchPath, workingDirectory: tempRoot);
 
             Assert.Equal(success, result.ExitCode == 0);
             Assert.Equal(success, File.Exists(pending));
+            Assert.Equal(!success, File.Exists(Path.Combine(state, "update.incomplete")));
             if (success)
             {
                 var receipt = JsonSerializer.Deserialize<PendingInstalledUpdate>(File.ReadAllText(pending));
@@ -274,6 +275,138 @@ namespace ColorVision.UI.Tests
                 Assert.True(File.GetLastWriteTimeUtc(pending) >= started);
             }
             Assert.True(await WaitForDirectoryDeletionAsync(tempRoot));
+        }
+
+        [Fact]
+        public async Task JournalWriteFailureStopsBeforeFilePreparationAndLeavesExistingDataAlone()
+        {
+            string state = Path.Combine(_rootDirectory, "state");
+            string root = Path.Combine(_rootDirectory, "journal");
+            string stage = Directory.CreateDirectory(Path.Combine(root, "ColorVision")).FullName;
+            string target = Directory.CreateDirectory(Path.Combine(_rootDirectory, "target")).FullName;
+            File.WriteAllText(Path.Combine(stage, "payload.txt"), "new");
+            File.WriteAllText(Path.Combine(target, "payload.txt"), "old");
+            var handoff = ExitUpdateHandoff.Prepare(target, root, state);
+            string blocked = Directory.CreateDirectory(Path.Combine(Path.GetDirectoryName(handoff.MarkerPath)!, "update.incomplete")).FullName;
+            File.WriteAllText(Path.Combine(blocked, "keep.txt"), "unrelated");
+            string path = Path.Combine(root, "update.bat");
+            ExternalUpdateBatchScript.Write(path, BuildApplicationBatch(stage, root, target, "unused.exe", restartApplication: false, handoff: handoff));
+
+            var result = await RunBatchAsync(path, workingDirectory: root);
+
+            Assert.Equal(1, result.ExitCode);
+            Assert.Equal("old", File.ReadAllText(Path.Combine(target, "payload.txt")));
+            Assert.Equal("unrelated", File.ReadAllText(Path.Combine(blocked, "keep.txt")));
+            Assert.Single(Directory.EnumerateFileSystemEntries(blocked));
+            Assert.False(File.Exists(handoff.MarkerPath));
+            Assert.True(await WaitForDirectoryDeletionAsync(root));
+        }
+
+        [Fact]
+        public void UnreadableJournalDoesNotBreakStartupOrGetDiscarded()
+        {
+            string state = Path.Combine(_rootDirectory, "state");
+            string target = Path.Combine(_rootDirectory, "target");
+            string directory = Directory.CreateDirectory(Path.Combine(state, ExitUpdateHandoff.GetInstallationKey(target))).FullName;
+            string path = Path.Combine(directory, "update.incomplete");
+            foreach (string text in new[] { "", "CopyingFiles\n{", "SwitchingPlugins\n{}", "Unknown\n{}" })
+            {
+                File.WriteAllText(path, text);
+                Assert.Null(ApplicationUpdateJournal.Read(target, state));
+                ApplicationUpdateJournal.Acknowledge(target, Guid.NewGuid(), state);
+                Assert.Equal(text, File.ReadAllText(path));
+            }
+        }
+
+        [Theory]
+        [InlineData(ApplicationUpdatePhase.CopyingFiles)]
+        [InlineData(ApplicationUpdatePhase.SwitchingPlugins)]
+        [InlineData(ApplicationUpdatePhase.PluginsReverted)]
+        [InlineData(ApplicationUpdatePhase.PluginRollbackFailed)]
+        public async Task InterruptedCombinedUpdateRetainsTheLastDiskPhase(ApplicationUpdatePhase expected)
+        {
+            string state = Path.Combine(_rootDirectory, "状态 Ω %PATH%! & ^");
+            string root = Path.Combine(_rootDirectory, "组合更新 Ω %PATH%! & ^");
+            string stage = Directory.CreateDirectory(Path.Combine(root, "ColorVision")).FullName;
+            string target = Directory.CreateDirectory(Path.Combine(_rootDirectory, "旧版本 Ω %PATH%! & ^")).FullName;
+            var handoff = ExitUpdateHandoff.Prepare(target, root, state);
+            File.WriteAllText(Path.Combine(stage, "application.txt"), "new host");
+            File.WriteAllText(Path.Combine(target, "application.txt"), "old host");
+            foreach (string id in new[] { "alpha", "beta" })
+            {
+                string source = Directory.CreateDirectory(Path.Combine(root, "ManifestPlugins", id)).FullName;
+                string live = Directory.CreateDirectory(Path.Combine(target, "Plugins", id)).FullName;
+                File.WriteAllText(Path.Combine(source, "manifest.json"), $$"""{"id":"{{id}}","version":"2.0"}""");
+                File.WriteAllText(Path.Combine(source, "payload.txt"), "new");
+                File.WriteAllText(Path.Combine(live, "payload.txt"), "old");
+            }
+
+            string path = Path.Combine(root, "update.bat");
+            string batch = BuildApplicationBatch(stage, root, target, "unused.exe", restartApplication: false, handoff: handoff);
+            Assert.False(File.Exists(Path.Combine(Path.GetDirectoryName(handoff.MarkerPath)!, "update.incomplete")));
+            bool crash = expected is ApplicationUpdatePhase.CopyingFiles or ApplicationUpdatePhase.SwitchingPlugins;
+            if (crash)
+            {
+                // Simulate a stopped updater with no chance to release its marker or execute its failure handler.
+                string command = expected == ApplicationUpdatePhase.CopyingFiles
+                    ? "call :copy_application_files" : "call :copy_complete_directory";
+                Assert.Contains(command, batch);
+                batch = batch.Replace(command, "exit /b 77", StringComparison.Ordinal);
+            }
+            else
+            {
+                // Lose the second payload after the first directory has switched. Exercise real reverse moves.
+                const string second = "move /y \"%PLUGIN_TRANSACTION_ROOT%\\incoming\\1\"";
+                Assert.Contains(second, batch);
+                batch = batch.Replace(second, "move /y \"%PLUGIN_TRANSACTION_ROOT%\\missing\"", StringComparison.Ordinal);
+                if (expected == ApplicationUpdatePhase.PluginRollbackFailed)
+                {
+                    const string undo = "move /y \"%PLUGIN_ROLLBACK_0%\"";
+                    Assert.Contains(undo, batch);
+                    batch = batch.Replace(undo, "move /y \"%PLUGIN_ROLLBACK_0%\\absent\"", StringComparison.Ordinal);
+                }
+            }
+
+            ExternalUpdateBatchScript.Write(path, batch);
+            var result = await RunBatchAsync(path, workingDirectory: root);
+            string log = File.ReadAllText(Path.Combine(Path.GetDirectoryName(handoff.MarkerPath)!, "update.log"));
+            Assert.True(result.ExitCode == (crash ? 77 : 1), result + Environment.NewLine + log);
+            Assert.Equal(expected == ApplicationUpdatePhase.CopyingFiles ? "old host" : "new host",
+                File.ReadAllText(Path.Combine(target, "application.txt")));
+            if (crash)
+            {
+                Assert.Null(ApplicationUpdateJournal.Read(target, state)); // The simulated PID is still alive.
+                File.WriteAllLines(handoff.MarkerPath, [handoff.LaunchToken, root, "999999"]);
+            }
+            else
+            {
+                Assert.True(await WaitForDirectoryDeletionAsync(root));
+                Assert.Equal("old", File.ReadAllText(Path.Combine(target, "Plugins", "beta", "payload.txt")));
+                string first = Path.Combine(target, "Plugins", "alpha", "payload.txt");
+                if (expected == ApplicationUpdatePhase.PluginsReverted)
+                    Assert.Equal("old", File.ReadAllText(first));
+                else
+                {
+                    Assert.False(File.Exists(first));
+                    string retained = Assert.Single(Directory.EnumerateDirectories(Path.Combine(target, "Plugins"), ".ColorVisionUpdate-*"));
+                    Assert.Equal("old", File.ReadAllText(Path.Combine(retained, "rollback", "0", "payload.txt")));
+                }
+            }
+
+            Assert.Null(ApplicationUpdateJournal.Read(target + "-other", state));
+            var pending = Assert.IsType<InterruptedApplicationUpdate>(ApplicationUpdateJournal.Read(target, state));
+            Assert.Equal(expected, pending.Phase);
+            Assert.Equal(Guid.ParseExact(handoff.LaunchToken, "N"), pending.Intent.OperationId);
+            Assert.Equal(new Version(1, 2), pending.Intent.FromVersion);
+            Assert.Equal(new Version(1, 3), pending.Intent.TargetVersion);
+            Assert.Equal("2.0", pending.Intent.Plugins["alpha"]);
+            Assert.Equal(2, pending.Intent.Plugins.Count);
+            Assert.True(pending.Intent.IncludesApplication);
+            ApplicationUpdateJournal.Acknowledge(target, Guid.NewGuid(), state);
+            Assert.NotNull(ApplicationUpdateJournal.Read(target, state));
+            ApplicationUpdateJournal.Acknowledge(target, pending.Intent.OperationId, state);
+            Assert.Null(ApplicationUpdateJournal.Read(target, state));
+            Assert.True(File.Exists(Path.Combine(Path.GetDirectoryName(handoff.MarkerPath)!, "update.last-interrupted")));
         }
 
         [Fact]
@@ -705,14 +838,15 @@ namespace ColorVision.UI.Tests
             bool restartApplication = true,
             int originalProcessId = 999999,
             string? scanProtectionId = null,
-            InstalledUpdateHistory? installed = null)
+            InstalledUpdateHistory? installed = null,
+            ExitUpdateHandoffState? handoff = null)
         {
             MethodInfo method = typeof(AutoUpdater).GetMethod(
                 "CreateIncrementalUpdateBatch",
                 BindingFlags.NonPublic | BindingFlags.Static)
                 ?? throw new MissingMethodException(typeof(AutoUpdater).FullName, "CreateIncrementalUpdateBatch");
 
-            ExitUpdateHandoffState handoffState = new(
+            ExitUpdateHandoffState handoffState = handoff ?? new(
                 Path.Combine(cleanupDirectory, "handoff", "update.pending"),
                 Path.Combine(cleanupDirectory, "handoff", "reopen.requested"),
                 "0123456789abcdef0123456789abcdef",
@@ -720,7 +854,11 @@ namespace ColorVision.UI.Tests
             // Model an activated handoff only inside the isolated test root. Other callers only inspect the generated text.
             if (Path.GetFullPath(cleanupDirectory).StartsWith(_rootDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
             {
+                Directory.CreateDirectory(cleanupDirectory);
                 Directory.CreateDirectory(Path.GetDirectoryName(handoffState.MarkerPath)!);
+                string plugins = Path.Combine(cleanupDirectory, "ManifestPlugins");
+                ApplicationUpdateJournal.Prepare(handoffState, new Version(1, 2), new Version(1, 3), true, plugins,
+                    Directory.Exists(plugins) ? Directory.GetDirectories(plugins).Select(dir => Path.GetFileName(dir)!).ToArray() : []);
                 File.WriteAllLines(handoffState.MarkerPath, [handoffState.LaunchToken, cleanupDirectory, Environment.ProcessId.ToString()]);
             }
             return ShortenBatchWaits((string)method.Invoke(null, [

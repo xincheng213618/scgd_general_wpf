@@ -487,6 +487,8 @@ namespace ColorVision
                 {
                     StartupRegistryChecker.Clear();
                     ApplicationUpdateScanProtection.CompleteAfterUpdateRestart();
+                    if (app.StartupSession.Readiness == StartupReadiness.Ready && app.InterruptedUpdate is { } interrupted)
+                        ApplicationUpdateJournal.Acknowledge(AppContext.BaseDirectory, interrupted.Intent.OperationId);
                     if (app.StartupSession.Readiness == StartupReadiness.Ready && app.CanCreateAutomaticSnapshotAfterHealthyStartup)
                     {
                         PluginRecoveryBackupService.Instance.ScheduleHealthyStartupBackups(app.StartupPluginReport);

@@ -36,4 +36,13 @@
   <data name="MainWindowStartupFailed" xml:space="preserve"><value>ColorVision 主視窗無法開啟。是否重新啟動並進入故障復原？你可以在載入外掛程式前檢查並安裝主程式更新，或選擇安全啟動。
 
 {0}</value></data>
+  <data name="InterruptedUpdate" xml:space="preserve"><value>上次更新沒有完成</value></data>
+  <data name="UpdateTargets" xml:space="preserve"><value>主程式 {0} → {1}，涉及 {2} 個資訊清單外掛程式</value></data>
+  <data name="UpdatePluginTargets" xml:space="preserve"><value>涉及 {0} 個資訊清單外掛程式</value></data>
+  <data name="InterruptedFileCopy" xml:space="preserve"><value>主程式檔案可能只替換了一部分。建議用完整安裝包修復目前版本，再檢查外掛程式。</value></data>
+  <data name="InterruptedPluginCopy" xml:space="preserve"><value>外掛程式檔案可能只替換了一部分。建議先安全啟動，再檢查外掛程式或從備份還原。</value></data>
+  <data name="InterruptedPluginSwitch" xml:space="preserve"><value>無法確認外掛程式目錄已全部切換。請先安全啟動，核對主程式和外掛程式版本，必要時從備份還原。</value></data>
+  <data name="UpdatePluginsReverted" xml:space="preserve"><value>已撤銷資訊清單外掛程式的目錄切換。先前複製的檔案沒有回復。請先安全啟動，核對版本後再更新。</value></data>
+  <data name="UpdatePluginRollbackFailed" xml:space="preserve"><value>部分外掛程式目錄未能還原。請先安全啟動並保留現有檔案，再從已驗證的備份還原受影響的外掛程式。</value></data>
+  <data name="PluginUpdateTitle" xml:space="preserve"><value>外掛程式更新</value></data>
 </root>

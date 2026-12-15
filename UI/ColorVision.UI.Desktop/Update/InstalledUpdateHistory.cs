@@ -92,7 +92,7 @@ public sealed class InstalledUpdateHistory
         builder.AppendLine(":installed_receipt_done");
     }
 
-    private static string? ReadPluginVersion(string plugins, string pluginId, InstalledPluginTargets? installed = null)
+    internal static string? ReadPluginVersion(string plugins, string pluginId, InstalledPluginTargets? installed = null)
     {
         if (!PluginUpdater.TryGetPluginTargetDirectory(plugins, pluginId, out string directory))
             return null;

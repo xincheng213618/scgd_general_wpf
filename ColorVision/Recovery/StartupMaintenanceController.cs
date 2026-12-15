@@ -34,11 +34,11 @@ internal static class StartupMaintenanceController
         _ => null,
     };
 
-    internal static bool ShouldShowRecovery(StartupMaintenanceMode? mode, bool startupWasHealthy)
-        => mode == StartupMaintenanceMode.Recovery || !startupWasHealthy;
+    internal static bool ShouldShowRecovery(StartupMaintenanceMode? mode, bool startupWasHealthy, bool interruptedUpdate = false)
+        => mode == StartupMaintenanceMode.Recovery || !startupWasHealthy || interruptedUpdate;
 
-    internal static bool ShouldCompleteCancelledRecovery(StartupMaintenanceMode? mode, bool startupWasHealthy)
-        => mode == StartupMaintenanceMode.Recovery && startupWasHealthy;
+    internal static bool ShouldCompleteCancelledRecovery(StartupMaintenanceMode? mode, bool startupWasHealthy, bool interruptedUpdate = false)
+        => startupWasHealthy && (mode == StartupMaintenanceMode.Recovery || interruptedUpdate);
 
     internal static IReadOnlyList<string> ParseSkippedPluginKeys(string? value)
     {

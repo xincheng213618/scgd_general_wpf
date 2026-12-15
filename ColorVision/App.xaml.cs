@@ -64,6 +64,7 @@ namespace ColorVision
 
         internal bool CanCreateAutomaticSnapshotAfterHealthyStartup { get; private set; }
         internal PluginLoadReport StartupPluginReport { get; private set; } = PluginLoadReport.Empty;
+        internal Update.InterruptedApplicationUpdate? InterruptedUpdate { get; private set; }
         internal Startup.StartupSession StartupSession { get; } = new();
 
         public App()
@@ -318,14 +319,18 @@ namespace ColorVision
             IReadOnlyList<string> skipOncePluginKeys = maintenanceMode == StartupMaintenanceMode.SkipSelectedPlugins
                 ? requestedSkipPluginKeys : Array.Empty<string>();
 
-            if (StartupMaintenanceController.ShouldShowRecovery(maintenanceMode, startupWasHealthy))
+            // Only an interactive instance that will actually start may acknowledge an interrupted update.
+            InterruptedUpdate = Update.ApplicationUpdateJournal.Read(AppContext.BaseDirectory);
+            if (InterruptedUpdate is { } pending)
+                log.Warn($"Interrupted update {pending.Intent.OperationId:N}: {pending.Phase}, host {pending.Intent.FromVersion} -> {pending.Intent.TargetVersion}, plugins={pending.Intent.Plugins.Count}.");
+            if (StartupMaintenanceController.ShouldShowRecovery(maintenanceMode, startupWasHealthy, InterruptedUpdate != null))
             {
                 StartupRecoveryResult recoveryResult = ShowStartupRecoveryWindow(maintenanceMode == StartupMaintenanceMode.Recovery);
                 if (Dispatcher.HasShutdownStarted
                     || Dispatcher.HasShutdownFinished
                     || recoveryResult.Action == StartupRecoveryAction.Exit)
                 {
-                    if (StartupMaintenanceController.ShouldCompleteCancelledRecovery(maintenanceMode, startupWasHealthy))
+                    if (StartupMaintenanceController.ShouldCompleteCancelledRecovery(maintenanceMode, startupWasHealthy, InterruptedUpdate != null))
                         StartupRegistryChecker.CompleteForRecoveryRestart();
                     if (!Dispatcher.HasShutdownStarted && !Dispatcher.HasShutdownFinished)
                         Shutdown();
@@ -343,7 +348,7 @@ namespace ColorVision
             _startupWizardWasShown = startWindow.ShowSetupWizardAfterPreparation;
             long windowMs = startupPhaseStopwatch.ElapsedMilliseconds;
             var cancellationToken = startWindow.StartupCancellationToken;
-            Task preload = startupWasHealthy && maintenanceMode == null && !_startupWizardWasShown
+            Task preload = startupWasHealthy && InterruptedUpdate == null && maintenanceMode == null && !_startupWizardWasShown
                 ? AssemblyHandler.Instance.PreloadBuiltInTypesAsync(_moduleCatalog, cancellationToken)
                 : Task.CompletedTask;
             startWindow.PrepareStartupAsync = async () =>
@@ -447,7 +452,7 @@ namespace ColorVision
                 StartupRegistryChecker.MarkStage("PluginsSkipped");
             }
 
-            CanCreateAutomaticSnapshotAfterHealthyStartup = shouldLoadPlugins
+            CanCreateAutomaticSnapshotAfterHealthyStartup = InterruptedUpdate == null && shouldLoadPlugins
                 && skipOncePluginKeys.Count == 0
                 && !StartupPluginReport.HasFailures;
 
@@ -475,7 +480,7 @@ namespace ColorVision
 
             try
             {
-                using StartupRecoveryWindow recoveryWindow = new(StartupRegistryChecker.PreviousFailure, manualRequest);
+                using StartupRecoveryWindow recoveryWindow = new(StartupRegistryChecker.PreviousFailure, manualRequest, interruptedUpdate: InterruptedUpdate);
                 recoveryWindow.ShowDialog();
                 return recoveryWindow.Result;
             }

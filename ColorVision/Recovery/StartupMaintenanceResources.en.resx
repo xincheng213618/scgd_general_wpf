@@ -36,4 +36,13 @@ Please reopen ColorVision and try again.</value></data>
   <data name="MainWindowStartupFailed" xml:space="preserve"><value>The ColorVision main window could not open. Restart into startup recovery? You can check for and install app updates before plugins load, or choose safe startup.
 
 {0}</value></data>
+  <data name="InterruptedUpdate" xml:space="preserve"><value>The previous update did not finish</value></data>
+  <data name="UpdateTargets" xml:space="preserve"><value>Application {0} → {1}, {2} manifest plugins</value></data>
+  <data name="UpdatePluginTargets" xml:space="preserve"><value>{0} manifest plugins</value></data>
+  <data name="InterruptedFileCopy" xml:space="preserve"><value>Some application files may have changed. Repair this version with the full installer, then check your plugins.</value></data>
+  <data name="InterruptedPluginCopy" xml:space="preserve"><value>Some plugin files may have changed. Start in safe mode, then check the plugins or restore a backup.</value></data>
+  <data name="InterruptedPluginSwitch" xml:space="preserve"><value>The plugin switch could not be confirmed. Start in safe mode and check application and plugin versions before restoring a backup.</value></data>
+  <data name="UpdatePluginsReverted" xml:space="preserve"><value>Manifest plugin changes were reversed. Previously copied files were not restored. Start in safe mode and check versions before retrying.</value></data>
+  <data name="UpdatePluginRollbackFailed" xml:space="preserve"><value>Some plugin folders could not be restored. Start in safe mode, keep the existing files and restore affected plugins from verified backups.</value></data>
+  <data name="PluginUpdateTitle" xml:space="preserve"><value>Plugin update</value></data>
 </root>

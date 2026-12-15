@@ -23,6 +23,7 @@ namespace ColorVision.Recovery
     public partial class StartupRecoveryWindow : Window, INotifyPropertyChanged, IDisposable
     {
         private readonly StartupFailureInfo? _previousFailure;
+        private readonly InterruptedApplicationUpdate? _interruptedUpdate;
         private readonly bool _manualRequest;
         private readonly bool _isRunningApplication;
         private readonly Action? _validateRuntimeOperation;
@@ -49,7 +50,9 @@ namespace ColorVision.Recovery
 
         public string CurrentApplicationVersionText { get; }
 
-        public string RecoverySubtitle => _isRunningApplication
+        public string RecoverySubtitle => _interruptedUpdate != null
+            ? StartupMaintenanceText.Get("InterruptedUpdate")
+            : _isRunningApplication
             ? StartupMaintenanceText.Get("RuntimeRecoverySubtitle")
             : _manualRequest ? StartupMaintenanceText.Get("ManualRecoveryHeadline") : LocalizedText.Get("ColorVision 上次未能正常启动");
 
@@ -77,6 +80,14 @@ namespace ColorVision.Recovery
         {
             get
             {
+                if (_interruptedUpdate?.Intent is { } intent)
+                {
+                    if (intent.Plugins.Count == 0)
+                        return intent.IncludesApplication ? $"ColorVision {intent.FromVersion} → {intent.TargetVersion}" : StartupMaintenanceText.Get("PluginUpdateTitle");
+                    return intent.IncludesApplication
+                        ? string.Format(StartupMaintenanceText.Get("UpdateTargets"), intent.FromVersion, intent.TargetVersion, intent.Plugins.Count)
+                        : string.Format(StartupMaintenanceText.Get("UpdatePluginTargets"), intent.Plugins.Count);
+                }
                 if (_manualRequest && _previousFailure == null)
                     return StartupMaintenanceText.Get("ManualRecoveryHeadline");
                 string? component = RecordedComponent;
@@ -96,17 +107,32 @@ namespace ColorVision.Recovery
             }
         }
 
-        public string RecoveryExplanation => _isRunningApplication
-            ? StartupMaintenanceText.Get("RuntimeRecoveryExplanation")
-            : _manualRequest && _previousFailure == null
-            ? StartupMaintenanceText.Get("ManualRecoveryExplanation")
-            : IsDependencyFailure
-            ? LocalizedText.Get("建议使用完整安装包修复；现有配置和用户数据会保留。")
-            : IsPluginLoadingFailure
-                ? LocalizedText.Get("建议使用安全启动，本次不加载任何插件。")
-                : LocalizedText.Get("可先使用安全启动排除插件影响，或从右下角正常启动。");
+        public string RecoveryExplanation
+        {
+            get
+            {
+                if (_isRunningApplication) return StartupMaintenanceText.Get("RuntimeRecoveryExplanation");
+                if (IsDependencyFailure) return LocalizedText.Get("建议使用完整安装包修复；现有配置和用户数据会保留。");
+                if (_interruptedUpdate is { } update)
+                    return StartupMaintenanceText.Get(update.Phase switch
+                    {
+                        ApplicationUpdatePhase.CopyingFiles => update.Intent.IncludesApplication ? "InterruptedFileCopy" : "InterruptedPluginCopy",
+                        ApplicationUpdatePhase.PluginsReverted => "UpdatePluginsReverted",
+                        ApplicationUpdatePhase.PluginRollbackFailed => "UpdatePluginRollbackFailed",
+                        _ => "InterruptedPluginSwitch"
+                    });
+                if (_manualRequest && _previousFailure == null)
+                    return StartupMaintenanceText.Get("ManualRecoveryExplanation");
+                return IsPluginLoadingFailure
+                    ? LocalizedText.Get("建议使用安全启动，本次不加载任何插件。")
+                    : LocalizedText.Get("可先使用安全启动排除插件影响，或从右下角正常启动。");
+            }
+        }
 
-        public string RecommendedRecoveryActionText => IsDependencyFailure
+        private bool RecommendFullRepair => IsDependencyFailure ||
+            _interruptedUpdate is { Phase: ApplicationUpdatePhase.CopyingFiles, Intent.IncludesApplication: true };
+
+        public string RecommendedRecoveryActionText => RecommendFullRepair
             ? LocalizedText.Get("完整安装包修复")
             : _isRunningApplication ? StartupMaintenanceText.Get("RuntimeSafeStartAction") : LocalizedText.Get("安全启动");
 
@@ -157,7 +183,7 @@ namespace ColorVision.Recovery
         public bool CanRunFullApplicationRepair =>
             !_isRecoveryBusy && AutoUpdater.CurrentVersion != null;
 
-        public bool CanRunRecommendedRecovery => IsDependencyFailure
+        public bool CanRunRecommendedRecovery => RecommendFullRepair
             ? CanRunFullApplicationRepair
             : CanContinueStartup;
 
@@ -203,9 +229,10 @@ namespace ColorVision.Recovery
 
         internal StartupRecoveryWindow(StartupFailureInfo? previousFailure, bool manualRequest,
             bool isRunningApplication = false, Action? validateRuntimeOperation = null,
-            Action<Window>? prepareRuntimeOperation = null)
+            Action<Window>? prepareRuntimeOperation = null, InterruptedApplicationUpdate? interruptedUpdate = null)
         {
             _previousFailure = previousFailure;
+            _interruptedUpdate = interruptedUpdate;
             _manualRequest = manualRequest;
             _isRunningApplication = isRunningApplication;
             _validateRuntimeOperation = validateRuntimeOperation;
@@ -481,7 +508,7 @@ namespace ColorVision.Recovery
 
         private void RecommendedRecovery_Click(object sender, RoutedEventArgs e)
         {
-            if (IsDependencyFailure)
+            if (RecommendFullRepair)
             {
                 FullApplicationRepair_Click(sender, e);
                 return;
@@ -831,6 +858,11 @@ namespace ColorVision.Recovery
         private string BuildFeedbackDraft()
         {
             List<string> details = new() { LocalizedText.Get("启动恢复反馈") };
+            if (_interruptedUpdate is { } update)
+            {
+                details.Add(RecoveryHeadline);
+                details.Add($"Update {update.Intent.OperationId:N} / {update.Phase}");
+            }
             if (!string.IsNullOrWhiteSpace(_previousFailure?.Stage))
                 details.Add(LocalizedText.Format($"阶段：{_previousFailure.Stage}"));
             if (!string.IsNullOrWhiteSpace(_previousFailure?.Component))
