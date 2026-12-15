@@ -4,27 +4,29 @@ knowledge_type: "topic"
 status: "current"
 summary: "主程序物理光谱仪配置、本地 SDK 连接与采集窗口、本地节点及原光谱节点转发；区分本地执行、服务执行和历史结果存储。"
 aliases: ["光谱仪搜不到", "光谱仪连接方式", "光谱单次采集", "SpectrumColorMeasurement", "CaptureColorMeasurementAsync", "ConfigSpectrum", "InfoSpectrum", "GetSpectrSerialNumberAsync", "SpectrumDeviceDiscovery", "CMvSpectra", "Gaolitong", "光谱仪配置分类", "物理光谱仪管理", "PhySpectrumManager", "SpectrumLicenseUpdateService", "光谱仪联网更新许可证", "ND位置记忆", "本地ND标定切换", "光闸", "遮光", "通光", "光谱采集全黑", "快门方向检测", "使用滤色轮校零"]
-code_paths: ["Engine/ColorVision.Engine/Services/Devices/Spectrum", "Engine/ColorVision.Engine/Services/Devices/CfwPort", "Engine/ColorVision.Engine/Services/PhySpectrums", "Engine/ColorVision.Engine/Services/PhyCameras/Licenses/LicenseManagerWindow.xaml.cs"]
+code_paths: ["Engine/ColorVision.Engine/Services/Devices/Spectrum", "UI/ColorVision.ImageEditor/Draw/Plot/SpectrumPlotSeries.cs", "Engine/ColorVision.Engine/Services/Devices/CfwPort", "Engine/ColorVision.Engine/Services/PhySpectrums", "Engine/ColorVision.Engine/Services/PhyCameras/Licenses/LicenseManagerWindow.xaml.cs"]
 related: ["engine.devices", "engine.native-bindings", "ui.property-grid", "plugins.spectrum"]
 ---
 
 # 主程序光谱仪搜索与配置
 
-本页适用于 ColorVision 设备树中光谱仪的属性页和许可证管理窗口。独立光谱仪软件的连接、测量与标定见 [Spectrum 插件](../plugins/standard-plugins/spectrum.md)。
+主程序光谱仪在设备树中配置。独立版见 [Spectrum 插件](../plugins/standard-plugins/spectrum.md)。
 
-主程序光谱卡片与 `ViewSpectrum` 结果详情的登记、首次显示和首结果入口见[设备详情视图按需初始化](./device-service-chain.md#设备详情视图按需初始化)。
+光谱卡片与 `ViewSpectrum` 的首次显示见[设备详情视图按需初始化](./device-service-chain.md#设备详情视图按需初始化)。
 
 ## 显示与 CSV 导出
 
-结果列表展示序号、测量时间、积分时间和光谱测量指标。标准亮度和光通量 CSV 保留 `Lot` 的 `BatchID` 与 380–780 nm 固定列，在实测波长范围内按起点和间隔对齐光谱。没有实测样本的列留空，不插值。
+亮度与光通量 CSV 保留 `Lot` 的 `BatchID` 和 380–780 nm 固定列，无对应实测值时留空，不插值。混合导出按行标明模式、单位，分列记录亮度和光通量，缺失 EQE 留空。绝对光谱比较只显示同单位曲线，标题显示跳过数，相对光谱可跨模式比较。蓝光比按光谱表步长取有限正值，计算 415–455 nm 占 400–500 nm 的百分比。
 
-新结果插到列表开头，普通历史查询按结果 ID 降序加载。工具栏可展开或收起测量列表。右下角齿轮打开 **光谱仪视图配置**（`ViewSpectrumConfig`），可修改自动刷新、查询数量、防负亮度和亮度最小值。**显示光谱彩色填充**控制相对和绝对光谱的单曲线填充。关闭**显示显色指数**会隐藏 Ra、R1～R15 和显色性状态，开启后恢复逐列设置。分析与导出仍提供显色结果。
+新结果置顶，历史按 ID 降序。工具栏可收起列表。右下角齿轮打开 **光谱仪视图配置**（`ViewSpectrumConfig`），可设自动刷新、查询数量、防负亮度和最小值。**显示光谱彩色填充**控制单曲线填充。关闭**显示显色指数**隐藏 Ra、R1～R15 和状态，开启后恢复逐列设置，不影响分析和导出。
 
 ## 本地连接与采集
 
-在光谱仪的 **修改配置 → 设备与连接** 设置 **启用本地光谱仪**，右键设备卡片选择 **本地光谱仪** 打开本地窗口，属性中的 **本地光谱仪管理** 也保留入口。新配置及缺少 `UseLocalSpectrum` 字段的旧配置优先本地，已保存的选择继续生效。下次打开时按偏好选用 SDK 或服务，已经打开的连接继续由原后端管理，关闭后才切换。服务打开后心跳断线不代表释放硬件，需要确认服务连接已关闭后再打开本地。窗口和流程共用设备会话及 Spectrum 插件的驱动占用保护，原生释放失败时不允许再创建连接。
+在 **修改配置 → 设备与连接** 设置 **启用本地光谱仪**。右键设备卡片选 **本地光谱仪**，或在属性中选 **本地光谱仪管理**。新配置和缺少 `UseLocalSpectrum` 的旧配置默认本地，已有偏好在重开连接时生效。服务心跳断开不表示已释放硬件，切换前要确认服务连接已关闭。窗口与流程共用设备会话，并与 Spectrum 插件互斥。原生释放失败时禁止重新连接。
 
-本地连接失败后，如果 SDK 确认光谱仪已经关闭（关闭接口返回 `-13006`）且句柄释放成功，设备卡片恢复“打开”按钮，弹窗保留原始连接错误。
+本地连接失败后，SDK 返回 `-13006` 且句柄释放成功时恢复“打开”按钮，并提示原始错误。
+
+本地普通采集起止波长限 380–780 nm 的 0.1 nm 网格，返回所选区间两端在内的实测谱，亮度等原生指标仍按全谱计算。已知暗谱点数必须匹配当前孔位的波长表，失败时恢复原暗谱。校零取消后沿用上次有效暗谱。SP100 扣暗设置仅下发至 CMvSpectra。
 
 本地窗口支持连接、断开、单次/连续采集、停止、手动校零、自适应校零初始化、重置校零、自动积分、校正组和结果导出。关闭窗口保留连接；设备卡片和本地窗口的停止按钮仅在连续采集中显示，断开命令仍可请求停止当前单次或连续采集。自动曝光通过 `CM_Emission_GetAutoTimeCancelable` 在各次 SDK 调用之间检查停止请求，停止后不继续校零或开始正式采集；窗口和流程共用该取消通道。设备占用保留到原生工作真正结束后释放，停止完成前不接受新的连接或测量。正在执行的单次厂商 SDK 采样需要先返回，当前接口不能强制中断该采样；已完成的正式采集继续保存和展示。物理 SN、连接类型、串口和许可证沿用现有配置，连接后核对实际 SN，拒绝误连其它设备。已导入的许可证写入应用 `license` 目录供 SDK 验证；已有 LIC 文件继续供 SDK 使用，客户端到期判断使用配置库中的许可证记录。相对校正文件路径以应用目录解析，采集前验证波长/幅度文件，修改校正组在下次采集生效，不重启服务。修改连接类型、SN 或串口后需要关闭重开。
 
@@ -189,7 +191,7 @@ ND 采集始终读取实际孔位，加载该孔位对应的波长和幅值文�
 
 该接口只完成光谱仪的一次采集，不切换 ND、画面或外部机构。四色校正窗口负责将结果绑定到当前 R/G/B/W 样本；现场仍需核对设备连接、当前 ND、被测画面与数据库结果归属。
 
-幅值光谱校正记录远程采集开始时的标定组、文件路径和源 DAT 内容指纹。应用时核对原设备配置来源、当前标定组、原文件与新 DAT 指纹，在原设备配置中更新幅值文件。切库、改组、文件替换或保存冲突时保留生成的 DAT 供检查，重新采集后可再次应用。本地模式下次测量使用保存的文件。服务模式在保存后显示是否已提交原设备的重启请求。
+应用幅值校正前复核设备配置来源、采集时的分组和路径、原 DAT 与新 DAT 指纹。`SpectrumMagnitudeFile` 在同一文件读锁下验证新文件的 4001 点标准网格和有限系数。切库、改组、文件替换或保存冲突时保留新 DAT 供检查，需重采。本地下次测量使用已保存文件。服务模式显示是否已提交原设备的重启请求。
 
 在设备配置的 **校准与校正** 页或设备卡片打开 **标定文件分组**。下拉列表显示分组名称及其关联孔位。**添加分组** 和 **编辑名称** 在弹窗中填写名称。选中分组后，在 **当前分组设置** 选择幅值文件、波长文件和关联孔位。多个分组可选择同一份波长文件。滤光轮确认切到已关联孔位后自动应用标定。
 

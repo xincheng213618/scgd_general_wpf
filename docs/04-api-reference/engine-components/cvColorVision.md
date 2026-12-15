@@ -4,7 +4,7 @@ knowledge_type: "reference"
 status: "current"
 summary: "定位供应商 native DLL 的相机、光谱、PG 与源表绑定契约，以及内部版的交付边界。"
 aliases: ["设备SDK入口在哪里","cvColorVision","cvCameraCSLib","CVCommCore","MQTTMessageLib","CVCommCore.dll","MQTTMessageLib.dll"]
-code_paths: ["Engine/cvColorVision/README.md","Engine/cvColorVision/Camera","Engine/cvColorVision/CVCommCore","Engine/cvColorVision/MQTTMessageLib","Engine/cvColorVision/Devices/Spectrometer/Spectrometer.cs","Engine/cvColorVision/cvColorVision.csproj"]
+code_paths: ["Engine/cvColorVision/README.md","Engine/cvColorVision/Camera","Engine/cvColorVision/CVCommCore","Engine/cvColorVision/MQTTMessageLib","Engine/cvColorVision/Devices/Spectrometer","Engine/cvColorVision/cvColorVision.csproj"]
 related: ["engine.index","engine.native-integration","ui.core"]
 ---
 
@@ -25,6 +25,10 @@ FOV、SFR、畸变、鬼影与清晰度测量使用本地算法。依赖 `FovImg
 随包 `cvCamera.dll` 的旧独立校正、ND 校正文件、校正文件生成、旧键盘亮度、句柄式 XYZ/POI 及相机灯珠检测导出已退役。原来调用 `CM_InitCalibration`、`CM_LoadItemV1`、`CM_RoutineCalibrationV1` 或 `CM_TransformV1` 的客户端需要迁移到 `opencv_helper.dll` 的本地校正接口。相机取图接口继续提供 RAW，`CM_GetFrame` 最后一个参数保留原布局，占位时传空指针。相机内部 ND 滤轮及校正服务的 MQTT 接口沿用原有契约。
 
 桌面 DLL 已退役独立 `NdCFWPort`、旧光谱 ND 联动、窄字符标定加载、暗表及幅值生成导出。加载原有标定 DAT 使用 `CM_Emission_LoadWavaLengthFileW` 和 `CM_Emission_LoadMagiudeFileW`，亮场和暗场原始样本使用 `CM_Emission_CaptureRaw` 并返回有效点数。光谱滤轮光路、暗表持久化和幅值生成由 C# 管理。Windows 服务继续使用各自随包交付的原生库。
+
+本地 `CM_Emission_GetData` 及对应的 Ex 路径共享标定处理。`SpectrumCalibrationGrid` 在采集前校验 380–780 nm 内且与 0.1 nm 对齐的起止波长。原生返回相应子区间的真实光谱，两端都保留，未使用的容量清零。亮度、峰值等原生指标仍从完整标定光谱计算。无效区间返回 `-3`。服务结果和旧记录仍按各自声明的网格解读。
+
+`SpectrumMagnitudeFile` 统一读写幅值 DAT。`SpectrumCalibrationFileValidator.ValidateMaguideFile` 是二进制结构预检。编辑时还要求有效积分时间、有限且严格递增的波长、有限系数，允许有符号系数。应用校正还须匹配 380–780 nm、0.1 nm、4001 点的标准网格。生成输出完成后才替换目标，校正另存不能覆盖已有文件。
 
 `CameraNativeLibrary` 依次查找托管程序集和宿主旁的 `runtimes/win-x64/native/`，兼容 RID 发布时的平铺输出。`SetDllDirectoryW` 将实际目录设为进程 DLL 搜索目录，供 SCGDCamLayer 等 SDK 后续按名称加载依赖。宿主在设备运行时须保留该搜索目录，系统和用户 `PATH` 独立。
 

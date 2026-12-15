@@ -4998,7 +4998,7 @@
         "Engine/cvColorVision/Camera",
         "Engine/cvColorVision/CVCommCore",
         "Engine/cvColorVision/MQTTMessageLib",
-        "Engine/cvColorVision/Devices/Spectrometer/Spectrometer.cs",
+        "Engine/cvColorVision/Devices/Spectrometer",
         "Engine/cvColorVision/cvColorVision.csproj"
       ],
       "related": [
@@ -5516,6 +5516,7 @@
       ],
       "code_paths": [
         "Engine/ColorVision.Engine/Services/Devices/Spectrum",
+        "UI/ColorVision.ImageEditor/Draw/Plot/SpectrumPlotSeries.cs",
         "Engine/ColorVision.Engine/Services/Devices/CfwPort",
         "Engine/ColorVision.Engine/Services/PhySpectrums",
         "Engine/ColorVision.Engine/Services/PhyCameras/Licenses/LicenseManagerWindow.xaml.cs"
@@ -5527,7 +5528,8 @@
         "plugins.spectrum"
       ],
       "code_scopes": [
-        "Engine/ColorVision.Engine"
+        "Engine/ColorVision.Engine",
+        "UI/ColorVision.ImageEditor"
       ],
       "domain": "engine",
       "title": "主程序光谱仪搜索与配置",
@@ -8542,8 +8544,14 @@
       "knowledge_id": "plugins.spectrum",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "光谱仪软件 Spectrum 的连接、标定、单次测量和 CSV 导出；标定状态与测量前文件复核、EQE 输入及独立 ZIP/cvxp 发布版本来源。",
+      "summary": "Spectrum 连接与测量、标定回退、滤轮孔位、EQE 和暗谱来源、蓝光比新旧口径、跨库校正保护、混合 CSV 及 ZIP 和 cvxp 发布。",
       "aliases": [
+        "SpectrumMeasurementRequest",
+        "SpectrumCalibrationState",
+        "SpectrumMeasurementIdentity",
+        "SpectrumMeasurementSession",
+        "BlueRatioVersion",
+        "蓝光比",
         "HoleMapping",
         "孔位映射",
         "编辑滤光轮配置",
@@ -8564,6 +8572,7 @@
       ],
       "code_paths": [
         "Plugins/Spectrum",
+        "UI/ColorVision.ImageEditor/Draw/Plot/SpectrumPlotSeries.cs",
         "Scripts/Spectrum.bat",
         "Scripts/build_spectrum.py"
       ],
@@ -8577,7 +8586,8 @@
       ],
       "code_scopes": [
         "Plugins/Spectrum",
-        "Scripts"
+        "Scripts",
+        "UI/ColorVision.ImageEditor"
       ],
       "domain": "plugins",
       "title": "Spectrum 插件",
@@ -8609,6 +8619,9 @@
       ],
       "code_paths": [
         "Plugins/Spectrum/Socket",
+        "Plugins/Spectrum/Measurement",
+        "Plugins/Spectrum/Calibration/SpectrumCalibrationState.cs",
+        "Plugins/Spectrum/Configs/FilterWheelController.cs",
         "Plugins/Spectrum/SpectrometerManager.cs",
         "Plugins/Spectrum/Configs/ShutterController.cs",
         "Plugins/Spectrum/Data/ViewResultManager.cs",

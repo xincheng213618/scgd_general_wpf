@@ -2,9 +2,9 @@
 knowledge_id: "plugins.spectrum"
 knowledge_type: "topic"
 status: "current"
-summary: "光谱仪软件 Spectrum 的连接、标定、单次测量和 CSV 导出；标定状态与测量前文件复核、EQE 输入及独立 ZIP/cvxp 发布版本来源。"
-aliases: ["HoleMapping","孔位映射","编辑滤光轮配置","Spectrum 如何校准和发布","光谱测量结果不一致","Spectrum","Spectrum.bat","SpectrometerManager","SpectrumMeasurementResult","ViewResultManagerConfig","ViewResultSpectrum","SpectrumMeasurementProfile","光谱仪软件","连接光谱仪","单次测试","IsCalibrationReady","设备序列号未知，无法保存标定配置"]
-code_paths: ["Plugins/Spectrum","Scripts/Spectrum.bat","Scripts/build_spectrum.py"]
+summary: "Spectrum 连接与测量、标定回退、滤轮孔位、EQE 和暗谱来源、蓝光比新旧口径、跨库校正保护、混合 CSV 及 ZIP 和 cvxp 发布。"
+aliases: ["SpectrumMeasurementRequest","SpectrumCalibrationState","SpectrumMeasurementIdentity","SpectrumMeasurementSession","BlueRatioVersion","蓝光比","HoleMapping","孔位映射","编辑滤光轮配置","Spectrum 如何校准和发布","光谱测量结果不一致","Spectrum","Spectrum.bat","SpectrometerManager","SpectrumMeasurementResult","ViewResultManagerConfig","ViewResultSpectrum","SpectrumMeasurementProfile","光谱仪软件","连接光谱仪","单次测试","IsCalibrationReady","设备序列号未知，无法保存标定配置"]
+code_paths: ["Plugins/Spectrum","UI/ColorVision.ImageEditor/Draw/Plot/SpectrumPlotSeries.cs","Scripts/Spectrum.bat","Scripts/build_spectrum.py"]
 related: ["plugins.index","plugins.capabilities","plugins.spectrum-socket","ui.documents","operations.main-window","ui.themes"]
 ---
 
@@ -44,6 +44,8 @@ Windows build 22000 或更高版本固定尝试将菜单与原生最小化、最
 
 每行的 `CalibrationGroupName` 不在此窗口展示，复制与提交时原样保留。该字段注释描述了自动切组用途，但当前 `SpectrometerManager.OnFilterWheelPositionChanged` 实际先按标定组的 `FilterWheelPosition` 查找，再按孔位的 ND 名称查找，并不调用 `GetCalibrationGroupName`。自动切组关联仍在“标定文件分组管理”维护，不能把此字段的保存误认为运行时已经使用它。
 
+滤轮已连接时，查询或切换失败后先重新确认孔位。已知孔位有匹配分组时，只有该分组加载成功才能测量。若切组失败，原标定文件即使恢复成功，也要切回原测量孔位或修复新分组。自动校零临时转到遮光孔位不会触发切组。恢复原位失败时本次操作失败，孔位显示未知。未连接滤轮或已确认的孔位没有匹配分组时，仍按当前活动标定判断。
+
 窗口按钮、主题和滚动需在 WPF 宿主验收。
 
 ## 先查什么
@@ -53,33 +55,35 @@ Windows build 22000 或更高版本固定尝试将菜单与原生最小化、最
 | 工具菜单没有“光谱仪软件” | 插件目录、`manifest.json`、`Spectrum.dll`、宿主版本要求 |
 | 窗口状态栏为空 | `LoadMenuForWindow("Spectrum", ...)`、`StatusBarManager.Init(..., "Spectrum")` |
 | 连接失败 | USB/COM 配置、原生 DLL、设备占用和驱动。设备已打开并读取到 SN 后，界面单独提示许可证问题 |
-| 已连接但测量按钮不可用 | `IsCalibrationReady`、`CalibrationStatus`、配置路径与已加载文件指纹 |
+| 已连接但测量按钮不可用 | 查看 `CalibrationStatus`，核对已加载标定、文件指纹与已连接滤轮的测量孔位 |
 | SN 为空或标定失败 | 设备序列号、当前 SN 的标定分组、`WavaLength.dat` / `Magiude.dat`，以及失败后的旧标定恢复状态 |
 | 自动校零失败 | 检查所选遮光方式：Shutter 的连接与开关确认，或滤色轮连接、遮光孔位和原孔位恢复；Socket/Job 同样要求所选控制器可用 |
 | 测量超时或曲线不刷新 | 积分时间、同步频率模式、SDK 返回码、重试结果 |
 | 结果列表有数据但数据库没有 | `ViewResultManager`、SQLite 路径、写入异常 |
-| EQE 字段为 0 | SMU 配置、测量模式、EQE 回写 |
+| EQE 为空或不符 | 核对原采集模式、`StepDetailsJson.EqeSource`、电流单位和有无重算。没有测得的值在结果表和 CSV 留空 |
 | Socket 无响应或请求结果难以判断 | [Spectrum Socket 业务契约](./spectrum-socket.md)及其公共传输层入口 |
 
 ## 运行链路
 
-宿主按 `manifest.json` 加载 `Spectrum.dll`，`MenuSpectrumWindow` 在工具菜单提供“光谱仪软件”入口。`MainWindow` 是 WPF 组合点，负责生命周期、提示、结果列表和绘图；`SpectrometerManager` 是无窗口依赖的设备入口，管理光谱仪句柄、标定状态和测量流程。Shutter、滤光轮和 SMU 各自在控制器内串行化设备访问。
+宿主按 `manifest.json` 加载 `Spectrum.dll`，由 `MenuSpectrumWindow` 在工具菜单提供“光谱仪软件”。`MainWindow` 负责窗口、列表和绘图。单次、连续、Socket 和调度通过 `SpectrometerManager.MeasureAsync` 进入 `Measurement/SpectrumMeasurement.cs`，在设备操作获准后创建只读 `SpectrumMeasurementRequest`。设备层只消费当次请求。快门、滤轮手动命令与测量互斥，各控制器仍串行访问各自的设备。
 
-`IsConnected` 只表示通信已经建立。连接后按设备 SN 加载标定分组；`IsCalibrationReady` 检查已连接、没有加载或配置提交在途，以及已加载快照的分组名和路径与当前配置一致。这个属性不会重新读取文件内容。
+`IsConnected` 只表示通信已建立。按 SN 加载分组后，`IsCalibrationReady` 检查连接、加载状态、分组、路径和已连接滤轮的孔位。它不重复读盘。
 
-测量入口的 `TryGetCalibrationNotReadyReason` 还会重算两个文件的 SHA-256。文件在加载后被替换，即使按钮先前可用，本次测量也会拒绝并要求重新加载；文件不存在或不可读也会使快照失效。排查时同时看 `CalibrationStatus` 和本次测量结果。
+测量前 `SpectrumCalibrationState.CheckReady` 复核波长和幅值文件的 SHA-256。加载和回退期间持有文件读锁。候选加载、保存或并发选择失败后，只能恢复内容与原指纹一致的标定。文件缺失、被替换或回退失败时，查看 `CalibrationStatus` 并重新加载。
 
 使用串口快门并同时启用 **自动校零** 和 **自动积分** 时，先用当前积分时间和平均次数遮光校零一次，恢复通光后再自动积分、正式测量并更新界面。积分时间改变也不补采暗谱。暗谱与正式采集的时长可能不同，差异较大时可在积分时间稳定后复测。仅开自动积分时沿用当前光路，仅开普通自动校零时按输入参数校零。滤色轮校零和自适应暗表仍使用正式采集时长。
 
 启用同步频率时，校零和亮谱各自用对应的积分时间换算实际时长和平均次数。通过界面、Socket 或定时任务单独校零时，按当前输入做相同换算。测量结果记录亮谱的实际参数。自动积分成功并完成测量后，输入框显示同步换算前的自动积分值，供下一轮使用。
 
-Manager 将结果与测量画像写入同一数据库事务，并返回 `SpectrumMeasurementResult`。MainWindow 异步更新界面，历史曲线在第一次查看时生成。
+每次连接拥有独立的 `SpectrumMeasurementSession`。`ViewResultManager.SaveMeasurement` 在设备锁外将结果与测量画像写入同一事务。`SpectrumMeasurementResult` 带回成功记录或错误，跨线程的界面投影可能稍后完成。
 
 独立 WPF 入口 `App.Application_Startup` 初始化配置和公共 Socket 模块，依赖配套的 ColorVision 库、原生 DLL、设备驱动及标定资源。独立更新由 `Update/SpectrumUpdateService.cs` 负责。
 
 主测量的界面连接和 Socket 连接都在读到设备序列号后，由 C# 读取程序目录下 `license` 中对应的 LIC 并判断到期时间。文件名沿用原始序列号或其 MD5。导入支持现有 LIC 和含 LIC 的 ZIP，校验内容后保存到这个目录。安装目录没有写入权限时，导入窗口显示具体失败原因。续期在下次连接时读取。高利通当前的串口驱动路径不返回可用于许可证匹配的序列号，需使用可读到设备 SN 的连接方式。
 
-`MainWindow.PrepareForShutdownCoreAsync` 停止接收新测量、取消连续测量，等待在途测量结束（包括其保存路径），随后尝试断开光谱仪并关闭辅助设备。`CloseAuxiliaryDevicesAsync` 的 `12` 秒仅限制等待 `IsBusy` 消退的轮询，超时仍忙的设备会警告并跳过强制释放；后续非忙设备的关闭及前面的在途等待不受这个计时器限制。它不是窗口关闭的总截止时间，也不保证所有设备已经安全关闭。
+关闭窗口先暂停受理测量，停止连续测量并等待在途保存。独立版退出、独立版更新、显式断开及只由窗口建立的连接按原流程关设备。在宿主中，成功执行 `Connect` 或 `ConnectAsync`（含 Socket 对已有连接的再次连接）后，关闭插件窗口保留光谱仪连接。仅执行状态查询或测量不会取得连接的使用权。两种模式关窗都会尝试关闭源表、快门和滤轮。需要这些辅助设备时，应重新确认连接及光路。
+
+`CloseAuxiliaryDevicesAsync` 的 12 秒仅限制等待辅助设备空闲的轮询，超时仍忙时警告并跳过强制释放。进程退出也会尝试清理仍打开的光谱仪。SDK 调用可能阻塞，无法保证关窗总时长或异常退出后的硬件状态。
 
 ## 设备、标定和测量
 
@@ -106,9 +110,9 @@ Manager 将结果与测量画像写入同一数据库事务，并返回 `Spectru
 
 左侧源表面板提供手动连接、设置输出和读数、关闭输出。齿轮打开源表配置，串口填写 COM 和波特率，网口填写 IPv4 地址；测量设置含接线、端子、延时及 Keithley 普通测量的 NPLC。A/B 通道和电压源、电流源各有独立的源值和保护限值，界面统一使用 V 和 mA。新配置提供 Keithley 2400/2600，安装厂商 DLL 后也可选择 Precise S100。已保存的 VXI-11 配置仍可使用。虚拟源表已移除，编号 4 留空。
 
-EQE 测量先取 `MainWindowConfig.EqeVoltage` / `EqeCurrentMA`。源表已打开且本次成功取得采样时，以实测电压、电流覆盖；未连接或没有取得本次采样时仍使用配置值。因此有 EQE 结果不等于本次读取过源表，配置值的来源必须与实验条件一致。
+EQE 开关、电压、电流、源表通道与设定、自动积分阈值、同步和采集参数在受理后固定。用户随后编辑的值供下一轮使用。`InputParametersJson` 记录当时请求，`StepDetailsJson` 记录实际积分时间、平均次数、暗谱来源、点数、摘要及 `EqeSource`。`Smu` 表示本轮实测，`Manual` 表示使用输入值，`ManualFallback` 表示计划读取源表但未取得本轮数值，`None` 表示普通测量。手动读源表和测量自动读源表均成对回填电压、电流。读数期间手工修改过输入时保留编辑值。
 
-“重新计算 EQE”保留已记录的光通量，并据此计算光效；尚无光通量的记录使用原始测量值 `fPh` 初始化。防负亮度仅作用于亮度显示，不截断光通量或光效。
+“重新计算 EQE”保留已记录的光通量并计算光效，未记录时使用原始测量值 `fPh`。防负亮度仅影响亮度显示。重算后的列表、曲线和结果 CSV 使用重算模式，完整光谱 CSV 优先按原始测量画像恢复采集模式和单位。
 
 主程序与独立 Spectrum 共用 `cvColorVision.SpectrumColorRendering`，由有效相对光谱按 CIE 13.3-1995 计算 Ra、R1～R14，并输出日本肤色色样扩展 R15。Ra 只取 R1～R8 的平均值；Ri 保留负数，不裁剪到 0～100。计算使用 CIE 1931 2° 标准观察者、Robertson 光谱色温、5000 K 以下的黑体或不低于 5000 K 的 CIE D 系列参考光源、色适应与 CIE 1964 U*V*W* 色差。CRI 的参考色温从光谱独立计算，不使用设备旧 `fCCT` 选择参考光源。色样、日光基函数与色匹配函数的来源和许可随库保留在 `ColorRenderingData/NOTICE.txt`，运行时不依赖 Python 或联网。
 
@@ -124,11 +128,17 @@ EQE 测量先取 `MainWindowConfig.EqeVoltage` / `EqeCurrentMA`。源表已打�
 
 图上读数使用临时悬浮提示，不预留常驻说明行。它针对当前选中记录，在鼠标对应的最近原始采样点显示波长、相对值、绝对值和单位，并附带记录时间与关键指标摘要，同时绘制游标和点标记；多曲线比较时仍读取选中记录，不自动跳到其它曲线。读数使用完整采样数组，保留负值，不按展示表抽样或插值；只在实际绘图区和测量波段内显示，移出、清空或切换记录时关闭。亮度模式绝对值单位为 `W/(sr·m²·nm)`，光通量模式为 `W/nm`，已记录的模式优先于当前窗口配置，两端共用 `SpectrumPlotCursor` 与 `SpectrumHoverReadout`。
 
-普通和 EQE 结果表均显示平均波长、Ra 与 R1～R15；两种 CSV 模式均导出这些数值与状态。新测量沿用既有字段保存，不改变原生结构布局或数据库表；历史记录查看时从保存的光谱重新计算，不覆盖历史数据库。独立参考光谱测试覆盖黑体、日光、荧光灯与 LED，以及无效光谱、负显色指数和两种导出模式；数值对照不代替实物标定和计量验收。
+普通和 EQE 结果表均显示平均波长、Ra 与 R1～R15；两种 CSV 模式均导出这些数值与状态。显色性沿用原结构。查看历史记录时从保存的光谱重新计算，无需覆盖旧数据。独立参考光谱测试覆盖黑体、日光、荧光灯与 LED，以及无效光谱、负显色指数和两种导出模式；数值对照不代替实物标定和计量验收。
+
+新测量与主程序共用 `SpectrumBlueLight.CalculatePercent`。按光谱表步长（通常约 1 nm）累加 415–455 nm 与 400–500 nm 的有限正值，取前者占后者的百分比，含两端。只算实测覆盖的波段，分母为零时显示 0。比较不同光源时应使用相同且覆盖 400–500 nm 的范围。插件新行写 `BlueRatioVersion=1`，缺少版本的历史行按原起点偏移 35–75 nm 与 20–120 nm 计算并保留负值。数值提示说明使用的口径，旧行不回填。
+
+本地光谱请求的起止波长须落在 380–780 nm、0.1 nm 的网格上，终点大于起点。原生采集返回对应区间的实际样本，包含两端。亮度及峰值等原生指标仍按完整标定光谱计算。已知暗谱有效点数须与探测器波长文件一致，旧自适应表没有点数时沿用兼容路径。SP100 扣暗设置只对 CMvSpectra 下发。
 
 主测量使用 `CM_*` API，`DirectSpectrometer/` 诊断工具使用 `SA_*` API；两者共享原生驱动并具有全会话互斥关系，不能同时连接。
 
-幅值标定的亮、暗样本共用 `CM_Emission_CaptureRaw`，按有效点数绘图并核对波长文件。C# 对亮场扣暗并将负值置零，以样条将测量与参考光谱换算至 380–780 nm 的 0.1 nm 网格，再按比值生成原格式的幅值 DAT。短波端使用自然样条在首个采样波长的切线外推。旧 DAT 可以直接加载。设备波长表覆盖 380 nm 时，测量无需短波外推。若波长表起点高于 380 nm，旧系数可能包含旧公式的外推误差，可用修正后的生成流程重新标定这一段。输出支持 Unicode 路径，文件完整写入后才替换目标。二次校正兼容样条过冲产生的有限负系数，校正倍率仍须非负。
+每个幅值标定窗口保留打开时的暗谱。预览采暗只更新该窗口，普通校零也不会替换预览数据。重连后需重新打开。二次校正使用本窗口最近一次成功测量，改变列表选择、Socket 和调度新增记录不会替换它。打开和保存时复核数据库代次与 ID、连接、SN、标定组及文件指纹。重建数据库后即使出现同号记录也要重测。新 DAT 另存，不自动修改活动分组。
+
+幅值标定的亮、暗样本共用 `CM_Emission_CaptureRaw`，按有效点数绘图并核对波长文件。C# 对亮场扣暗并将负值置零，以样条将测量与参考光谱换算至 380–780 nm 的 0.1 nm 网格，再按比值生成原格式的幅值 DAT。短波端使用自然样条在首个采样波长的切线外推。旧 DAT 可以直接加载。设备波长表覆盖 380 nm 时，测量无需短波外推。若波长表起点高于 380 nm，旧系数可能包含旧公式的外推误差，可用修正后的生成流程重新标定这一段。两端共用 `cvColorVision.SpectrumMagnitudeFile` 读写。输出支持 Unicode 路径，文件完整写入后才替换目标。二次校正兼容样条过冲产生的有限负系数，校正倍率仍须非负。
 
 测量区域齿轮打开 **自动积分与数据采集配置**，在数据采集配置中选择 **平滑算法**。`GetDataConfig.SmoothingMethod` 默认 `Mean=0`（均值滤波）；旧配置缺少该字段时继续使用均值，`FilterBW` 原值、宽度小于等于 2 回退 5 点及偶数窗口规则保持兼容。`SavitzkyGolay=1`（SG，二阶，试验）在原始采样索引上复用预计算卷积核，窗口必须是 3～2047 的奇数且不超过实际点数。算法在每次普通或同步频率采集前应用；切回均值恢复原操作，测量画像记录所选算法。SG 保留零填充、负旁瓣和边缘过冲，目前只有合成数据验证，会改变测量结果，正式使用前需核对实测光谱与标定。
 
@@ -139,7 +149,8 @@ EQE 测量先取 `MainWindowConfig.EqeVoltage` / `EqeCurrentMA`。源表已打�
 | 插件元数据 | [manifest.json](https://github.com/xincheng213618/scgd_general_wpf/blob/master/Plugins/Spectrum/manifest.json) | 插件身份、DLL 路径和最低宿主要求；版本由专用脚本按编译后的 `Spectrum.exe` 同步 |
 | 构建与发布版本 | `Spectrum.csproj`、`Scripts/build_spectrum.py` | 工程的 `VersionPrefix` 生成版本；专用发布脚本读取编译后 `Spectrum.exe` 的四段 `FileVersion` 并同步源目录和输出目录的 manifest |
 | 窗口 | `MainWindow.xaml(.cs)` | 生命周期、连接/测量按钮、EQE、结果列表、绘图和用户提示 |
-| 设备状态 | `SpectrometerManager.cs` | 原生句柄、标定快照、设备操作门禁和一次完整测量；不创建窗口或文件对话框 |
+| 设备状态 | `SpectrometerManager.cs`、`Measurement/` | 句柄、请求快照、连接状态、操作互斥、测量与保存 |
+| 标定状态 | `Calibration/SpectrumCalibrationState.cs` | 串行加载、提交与回退，核对已加载的两个原始文件 |
 | 标定 | `Calibration/` | 按光谱仪 SN 管理标定分组 |
 | 辅助设备 | `Configs/*Controller.cs` | Shutter、滤光轮、SMU 各自的连接、命令和释放门禁 |
 | 许可证 | `License/` | 本地许可证导入、读取和原生日志入口 |
@@ -148,7 +159,7 @@ EQE 测量先取 `MainWindowConfig.EqeVoltage` / `EqeCurrentMA`。源表已打�
 | 测量画像 | `SpectrumMeasurementProfile` | 测量上下文和配置快照 |
 | CSV | `SpectrumCsvExporter.cs` | 无 UI 的不可变快照、实际波长对齐和流式写入 |
 
-主程序和插件的普通光谱列表不显示电压、电流，列菜单也不提供这两项；EQE 模式显示对应列。“自动调整列宽”不会恢复普通模式下的电压、电流列。CSV 按调用时选中结果建立不可变快照，Normal/EQE 模式使用各自固定字段，不按界面可见列生成。波长取各结果 `SpectralDatas` 的网格并集，先输出全部绝对值列，再输出对应 `sp` 相对值列；某条记录没有的波长留空。
+主程序和插件的普通光谱列表不显示电压、电流，列菜单也不提供这两项；EQE 模式显示对应列。“自动调整列宽”不会恢复普通模式下的电压、电流列。CSV 按调用时选中结果建立不可变快照，纯普通和纯 EQE 保留各自列结构。混合选择增加 `Result Mode`、`Absolute Spectrum Unit` 和普通亮度列，按行保留亮度或光通量，不适用或缺失的电学字段留空。波长取各结果 `SpectralDatas` 的网格并集，先输出全部绝对值列，再输出对应 `sp` 相对值列；某条记录没有的波长留空。
 
 单击工具栏保存图标直接打开保存对话框，将所选记录导出为测量结果 CSV。结果行右键提供“导出此条测量结果 CSV”和“导出此条完整光谱 CSV”，两项都只导出鼠标所在记录。完整光谱仅通过结果行右键导出，两端共用 `cvColorVision.SpectrumRawExporter`。每个采样点占一行，输出波长、相对值、绝对值及单位，并附采样网格、测量参数与显色性结果。实际有效范围内的全部点均保留；0.1 nm 的 4001 点仍为 4001 行，不插值、抽样或截去负值。有效范围已知时裁掉 ABI 末尾填充容量；历史波长元数据无效时保留原数值及元数据，波长列留空并标记 `InvalidStoredMetadata`，不把显示层回退网格当作原始网格。缺少有效结束波长时标记 `StoredIntervalWithoutValidEnd`，不自行推断原数组中哪些值是填充。
 
@@ -161,6 +172,10 @@ EQE 测量先取 `MainWindowConfig.EqeVoltage` / `EqeCurrentMA`。源表已打�
 `SpectralDatas` 按 `max(1, round(1 / fInterval))` 的步长取点并补上实际末端。例如 380–780 nm、0.1 nm 间隔的 4001 个原始点会形成 401 个导出采样点；不能把 CSV 列数当作原始 `fPL` 长度。排查导出为空时先确认已选中结果及有效的 `fSpect1/fSpect2/fInterval/fPL`。
 
 保存前 `ViewResultSpectrum.NormalizeColorParam` 会规范化波长元数据并裁剪 `fPL`。有效起止波长和间隔下，点数按 `round((fSpect2 - fSpect1) / fInterval) + 1` 计算并限制在实际数组容量内；旧数据元信息无效时另有起点、间隔和最多 `4001` 点的初始回退规则，不能一律保存 native 数组全部容量。历史明细和曲线按需生成。
+
+初次加载遇到无法解码的历史光谱 JSON 时，结果栏上方提示数量和前五个 ID。保留原记录，仍可显示其它有效记录和保存新测量。数据库无法打开或表结构异常时需另行排查。
+
+普通查询按钮在后台读取和解析记录，成功后一次替换列表、清空旧选择和曲线。较新的请求、写入、清除或关窗使过时结果失效。当前查询失败时保留已有列表。删除、重算和完整导出都核对记录所属库。每个视图通过 `SpectrumPlotSeries` 持有曲线，绝对光谱对比只叠加与所选记录单位一致的曲线，标题显示跳过数量。相对光谱仍可跨模式比较。
 
 插件启动和普通查询按记录 ID 降序加载，实时新增结果插入首行。`ViewResultManagerConfig.Count` 限制普通查询加载数量和实时新增后的显示行数，超出时从列表末尾移除，数据库记录保留。`Count <= 0` 时普通查询加载全部，实时列表也不裁剪。自动刷新控制是否选中新结果，通用查询和表头提供临时排序。
 
@@ -187,8 +202,8 @@ EQE 测量先取 `MainWindowConfig.EqeVoltage` / `EqeCurrentMA`。源表已打�
 | EQE 测量 | 确认电压、电流来源，结果对象中的值、EQE 字段与导出结果一致 |
 | 数据落库 | `Spectrum.db` 在同一事务中写入结果和测量画像；重置/删除不会发布数据库中已不存在的结果 |
 | 标定切换 | 快速切组、无效候选和取消不会让声明快照与 native 状态错配；失败能恢复上一组或明确锁住测量 |
-| Socket | 在宿主进程仍存活、服务启用且设备前提满足时验证无 Spectrum 窗口操作；区分连接与 readiness、忙与取消，校零要求快门 |
-| 调度 | 在进程及 Scheduler 仍运行且设备前提满足时验证无窗口调用和执行历史；窗口关闭导致的断开不能视为保持可测量 |
+| Socket | 在宿主启用服务，先通过 Socket 连接再关窗，验证光谱仪仍连接。校零按配置要求快门或滤轮就绪，显式断开后复查状态 |
+| 调度 | 验证进程和 Scheduler 运行时的无窗口调用与执行历史。关闭只由窗口建立的连接后应拒绝测量 |
 | 双通道发布 | 插件 latest、独立 latest/latest-version、签名、下载大小和 SHA-256 全部通过专用脚本验收 |
 
 ## 本地构建与测试

@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "Spectrum Socket 的启用与状态查询、五个指令的参数和返回值；连接成功与标定就绪不同，30/60 秒取消不保证原生操作按时停止。"
 aliases: ["光谱仪远程连接和测量","Spectrum Socket 指令","SpectrumStatus","SpectrumConnect","SpectrumDarkCalibration","SpectrumAutoIntTime","SpectrumMeasure","SpectrumStatusSocketHandler","SpectrumConnectSocketHandler","SpectrumDarkCalibrationSocketHandler","SpectrumAutoIntTimeSocketHandler","SpectrumMeasureSocketHandler","Spectrum.Socket","光谱仪Socket接入","Handler not found for event: SpectrumStatus"]
-code_paths: ["Plugins/Spectrum/Socket","Plugins/Spectrum/SpectrometerManager.cs","Plugins/Spectrum/Configs/ShutterController.cs","Plugins/Spectrum/Data/ViewResultManager.cs","Plugins/Spectrum/Models/ViewResultSpectrum.cs","Plugins/Spectrum/App.xaml","Plugins/Spectrum/App.xaml.cs","Plugins/Spectrum/MainWindow.xaml.cs","UI/ColorVision.SocketProtocol/SocketManagerWindow.xaml.cs","UI/ColorVision.SocketProtocol/SocketManagerWindow.xaml","UI/ColorVision.SocketProtocol/SocketConfig.cs"]
+code_paths: ["Plugins/Spectrum/Socket","Plugins/Spectrum/Measurement","Plugins/Spectrum/Calibration/SpectrumCalibrationState.cs","Plugins/Spectrum/Configs/FilterWheelController.cs","Plugins/Spectrum/SpectrometerManager.cs","Plugins/Spectrum/Configs/ShutterController.cs","Plugins/Spectrum/Data/ViewResultManager.cs","Plugins/Spectrum/Models/ViewResultSpectrum.cs","Plugins/Spectrum/App.xaml","Plugins/Spectrum/App.xaml.cs","Plugins/Spectrum/MainWindow.xaml.cs","UI/ColorVision.SocketProtocol/SocketManagerWindow.xaml.cs","UI/ColorVision.SocketProtocol/SocketManagerWindow.xaml","UI/ColorVision.SocketProtocol/SocketConfig.cs"]
 related: ["plugins.spectrum","ui.socket-protocol"]
 ---
 
@@ -89,7 +89,7 @@ Socket 校零不回退到人工遮光，复用 [Spectrum 的 Shutter/滤色轮�
 | `PeakWavelength` / `HalfBandwidth` | `fLp` / `fHW`，数值 |
 | `ColorPurity` / `Ra` | D65 参考白点的兴奋纯度（0～1）、CIE 13.3 Ra，数值或 null |
 | `IP` | 字符串，带 `%` 后缀 |
-| `Blue` | 字符串，比例乘 `100` 后取两位小数的文本，**不带 `%`**；分母为零时为 `"0"` |
+| `Blue` | 字符串。按光谱表步长取有限正值，415–455 nm 之和占 400–500 nm 的百分比，含两端，保留至两位小数，**不带 `%`**。分母为零返回 `"0"`。旧记录口径见 [Spectrum](./spectrum.md) |
 | `IntTime` | 本次亮谱采集使用的积分时间，单位 ms，数值 |
 | `Average` | 本次亮谱采集使用的平均次数，整数 |
 
@@ -112,7 +112,7 @@ Socket 校零不回退到人工遮光，复用 [Spectrum 的 Shutter/滤色轮�
 }
 ```
 
-测量失败或取消不等于数据库完全未写入：采集已开始但成功路径未完成时，Manager 的 `finally` 会尽力单独保存失败/取消的测量画像，保存失败仅记录日志。事务回滚的范围是那次数据库事务，不会撤销此前的设备动作；结果有效点数、显示集合上限和 CSV 见 [Spectrum 结果契约](./spectrum.md)。
+测量失败或取消不等于数据库完全未写入：采集已开始但成功路径未完成时，`SpectrumMeasurement.RunAsync` 的 `finally` 会尽力单独保存失败/取消的测量画像，保存失败仅记录日志。事务回滚的范围是那次数据库事务，不会撤销此前的设备动作；结果有效点数、显示集合上限和 CSV 见 [Spectrum 结果契约](./spectrum.md)。
 
 ## 业务错误与窗口边界
 
@@ -126,10 +126,12 @@ Socket 校零不回退到人工遮光，复用 [Spectrum 的 Shutter/滤色轮�
 
 `MeasureAsync` 会把部分内部异常转成失败结果，因此数据库或采集异常可能表现为 `-3`，不能只检查 `-99`。公共分发/解析错误不属于上述业务码表，按[公共 Socket 契约](../../ui-components/ColorVision.SocketProtocol.md)处理。
 
-业务 handler 不要求 `MainWindow` 已打开，不等于“关闭独立程序后仍提供后台服务”。Spectrum 窗口关闭会暂停接收新测量、等待在途路径并尝试断开设备；独立 WPF 程序也没有在 `App.xaml` 配置关闭窗口后常驻的模式。宿主仍存活且入口已启用时，可以在没有 Spectrum 窗口的情况下重新连接并操作，但仍须满足设备、标定和所选自动遮光控制器门禁。
+在 ColorVision 宿主中，`SpectrumConnect` 成功后，即使是复用窗口已打开的光谱仪，关闭 Spectrum 窗口也会保留该连接。仅查询状态或发起测量不会改变窗口持有的连接。关窗期间暂停接收测量，并等待在途保存。关窗后会尝试关闭源表、快门和滤轮，自动遮光操作仍需要相应控制器。宿主退出或独立程序退出后不再提供服务。结束使用请显式发出 `disconnect` 并核对响应。
+
+测量请求受理后固定设备、标定、自动积分和 EQE 输入。源表缺测时保留使用输入值的兼容行为。`StepDetailsJson.EqeSource` 在测量画像区分手工输入、实测和回退，Socket 仍返回原字段。标定与已知孔位冲突、滤轮切换后位置不明、暗谱已知点数与波长表不符时，即使之前连接成功也可能返回 `-3`，按 `Msg` 排查。
 
 ## 实现与验证范围
 
-五个 handler 的 `Handle` 定义参数和返回码；设备互斥、标定检查和取消观察点在 `SpectrometerManager`，快门确认在 `Configs/ShutterController.cs`，滤色轮位置确认在 `Configs/FilterWheelController.cs`，结果事务在 `Data/ViewResultManager.cs`，字段格式在 `Models/ViewResultSpectrum.cs`。扩展指令时保留这些责任边界，传输注册只依公共 Socket 的当前发现规则。
+五个 handler 的 `Handle` 定义参数和返回码。`SpectrometerManager` 执行设备操作，`SpectrumCalibrationState` 复核标定，`Measurement/` 管理测量请求、取消与保存，快门确认在 `Configs/ShutterController.cs`，滤色轮位置确认在 `Configs/FilterWheelController.cs`，结果事务在 `Data/ViewResultManager.cs`，字段格式在 `Models/ViewResultSpectrum.cs`。扩展指令时保留这些责任边界，传输注册只依公共 Socket 的当前发现规则。
 
 验收分别核对 handler 字段及异常、忙与取消时序，以及经授权的快门恢复、原生长调用和进程生命周期。
