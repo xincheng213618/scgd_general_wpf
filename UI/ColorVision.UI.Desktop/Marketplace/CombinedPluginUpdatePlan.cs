@@ -2,6 +2,8 @@ using ColorVision.UI.Marketplace;
 
 namespace ColorVision.UI.Desktop.Marketplace
 {
+    // Retain the original marketplace API for callers displaying PluginInfoVMs.
+    // The host and downloads keep only the immutable plan produced at this boundary.
     public class CombinedPluginUpdatePlan
     {
         public Version? HostVersion { get; init; }
@@ -11,6 +13,15 @@ namespace ColorVision.UI.Desktop.Marketplace
         public List<string> UnresolvedPlugins { get; } = new();
         public bool HasUpdates => Updates.Count > 0;
         public bool IsComplete => UnresolvedPlugins.Count == 0;
+
+        public PluginUpdatePlan Freeze() => new()
+        {
+            HostVersion = HostVersion,
+            SourceUrl = SourceUrl,
+            Updates = [.. Updates.Select(item => item.Freeze())],
+            SkippedIncompatiblePlugins = [.. SkippedIncompatiblePlugins],
+            UnresolvedPlugins = [.. UnresolvedPlugins],
+        };
 
         public CombinedPluginUpdatePlan CreateCompatibleSubset(Version hostVersion)
         {
@@ -29,5 +40,14 @@ namespace ColorVision.UI.Desktop.Marketplace
     {
         public required PluginInfoVM Plugin { get; init; }
         public required MarketplacePluginVersionInfo VersionInfo { get; init; }
+
+        internal PluginUpdateTarget Freeze()
+        {
+            string id = Plugin.PackageName ?? string.Empty;
+            string? note = string.IsNullOrWhiteSpace(VersionInfo.ChangeLog) ? Plugin.PluginInfo?.ChangeLog : VersionInfo.ChangeLog;
+            return new PluginUpdateTarget(id, Plugin.Name ?? Plugin.PluginInfo?.Name ?? id, Plugin.AssemblyVersion,
+                VersionInfo.Version, VersionInfo.RequiresVersion, VersionInfo.FileHash,
+                string.IsNullOrWhiteSpace(note) ? Plugin.Description : note, Plugin.AssemblyName);
+        }
     }
 }

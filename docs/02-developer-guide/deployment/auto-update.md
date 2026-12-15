@@ -185,6 +185,8 @@ flowchart LR
 
 客户端使用 `GET /api/app/latest-version`、`POST /api/plugins/batch-version-check` 和 `GET /api/plugins/{id}?view=update`。多来源探测返回的版本可直接用于本轮计划。插件候选来自同一来源的批量版本结果，再按详情筛选兼容版本。任一候选插件在重试和同源缓存回退后仍缺少元数据时，本轮组合更新延期。
 
+市场保留原有 `CombinedPluginUpdatePlan` 供现有调用方使用。主程序在检查结果进入预览和预下载前调用 `Freeze()`，把插件 ID、显示信息、已装版本、目标版本、最低宿主、来源和预期摘要存入不可变的 `PluginUpdatePlan`。勾选插件和按退出时宿主筛选均各自产生独立子集。市场窗口后续刷新不改变已确认的目标，同一版本变更摘要后也会重新预取。
+
 `AutoUpdater` 保存同 URL 的最后成功版本和 ETag。后续请求可带 `If-None-Match`，服务器返回 304 时使用旧版本并报告 `Success`。断网、超时、HTTP 异常或无效载荷可能返回旧版本，并携带 `NoInternetConnection` 或 `ServerUnavailable`；组合更新要求检查成功。交互入口仅对 `ServerUnavailable` 重试一次。
 
 `MarketplaceClient` 按来源及插件 ID 或 ID 集合保存成功响应，请求失败时可回退到同一来源的旧结果。单插件详情或更新元数据返回 404 时，清除该来源和插件 ID 的两种旧响应。较早发出的请求即使稍后成功，也不能恢复旧缓存。绑定来源的 HTTP 插件包缺少预期摘要时，由下载器向该来源校验本地文件，避免仅凭同名文件复用其它来源的包。

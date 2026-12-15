@@ -1,6 +1,7 @@
 using ColorVision.UI.Desktop.Marketplace;
 using ColorVision.UI.Marketplace;
-using System.Runtime.CompilerServices;
+using ColorVision.UI.Plugins;
+using ColorVision.Update;
 
 namespace ColorVision.UI.Tests;
 
@@ -112,42 +113,99 @@ public sealed class PluginUpdateCompatibilityTests
     [Fact]
     public void CompatibleSubsetExcludesPluginsThatRequireTargetApplicationVersion()
     {
-        CombinedPluginUpdatePlan plan = new() { HostVersion = new Version(1, 4, 10, 90) };
-        plan.Updates.Add(CreateUpdate("CurrentCompatible", null));
-        plan.Updates.Add(CreateUpdate("TargetOnly", "1.4.10.90"));
+        PluginUpdatePlan plan = new()
+        {
+            HostVersion = new Version(1, 4, 10, 90),
+            Updates = [CreateUpdate("CurrentCompatible", null), CreateUpdate("TargetOnly", "1.4.10.90")],
+        };
 
-        CombinedPluginUpdatePlan subset = plan.CreateCompatibleSubset(new Version(1, 4, 10, 85));
+        PluginUpdatePlan subset = plan.CreateCompatibleSubset(new Version(1, 4, 10, 85));
 
         Assert.Single(subset.Updates);
-        Assert.Equal("CurrentCompatible", subset.Updates[0].Plugin.PackageName);
+        Assert.Equal("CurrentCompatible", subset.Updates[0].PluginId);
         Assert.Contains("TargetOnly", subset.SkippedIncompatiblePlugins);
     }
 
     [Fact]
     public void CompatibleSubsetPreservesUnresolvedPluginMetadata()
     {
-        CombinedPluginUpdatePlan plan = new() { HostVersion = new Version(1, 4, 10, 90) };
-        plan.UnresolvedPlugins.Add("UnavailablePlugin");
+        PluginUpdatePlan plan = new() { HostVersion = new Version(1, 4, 10, 90), UnresolvedPlugins = ["UnavailablePlugin"] };
 
-        CombinedPluginUpdatePlan subset = plan.CreateCompatibleSubset(new Version(1, 4, 10, 85));
+        PluginUpdatePlan subset = plan.CreateCompatibleSubset(new Version(1, 4, 10, 85));
 
         Assert.False(subset.IsComplete);
         Assert.Contains("UnavailablePlugin", subset.UnresolvedPlugins);
     }
 
-    private static CombinedPluginUpdateItem CreateUpdate(string pluginId, string? requiresVersion)
+    private static PluginUpdateTarget CreateUpdate(string pluginId, string? requiresVersion) =>
+        new(pluginId, pluginId, new Version(1, 0), "2.0.0.0", requiresVersion);
+
+    [Fact]
+    public void PreviewSelectionCannotMutateAnotherConsumerOrSelectTheApplicationAsAPlugin()
     {
-        PluginInfoVM plugin = (PluginInfoVM)RuntimeHelpers.GetUninitializedObject(typeof(PluginInfoVM));
-        plugin.PackageName = pluginId;
-        plugin.Name = pluginId;
-        return new CombinedPluginUpdateItem
+        PluginUpdatePlan plan = new()
         {
-            Plugin = plugin,
-            VersionInfo = new MarketplacePluginVersionInfo
-            {
-                Version = "2.0.0.0",
-                RequiresVersion = requiresVersion,
-            },
+            Updates = [CreateUpdate("application", null), CreateUpdate("other", null)],
         };
+        UpdatePreviewDialogContext context = new();
+        context.Items.Add(new UpdatePreviewItem { Kind = UpdatePreviewItemKind.Application, ItemId = "application", IsSelectable = true, IsSelected = true });
+        context.Items.Add(new UpdatePreviewItem { Kind = UpdatePreviewItemKind.Plugin, ItemId = "OTHER", IsSelectable = true, IsSelected = true });
+        var selected = CombinedUpdateCoordinator.SelectPluginUpdates(plan, context)!;
+        Assert.Equal("other", Assert.Single(selected.Updates).PluginId);
+        Assert.Equal(2, plan.Updates.Count);
+        Assert.Equal(2, plan.CreateCompatibleSubset(new Version(2, 0)).Updates.Count);
+    }
+
+    [Fact]
+    public void SamePublishedVersionWithDifferentHashRequiresNewPrefetch()
+    {
+        var target = CreateUpdate("example", null);
+        PluginUpdatePlan plan = new() { SourceUrl = "https://example.invalid", Updates = [target] };
+        var revised = plan with { Updates = [target with { ExpectedHash = new string('a', 64) }] };
+        Assert.NotEqual(CombinedUpdateCoordinator.CreatePrefetchPlanKey(null, plan),
+            CombinedUpdateCoordinator.CreatePrefetchPlanKey(null, revised));
+        Assert.Empty((plan with { UnresolvedPlugins = ["other"] }).CreatePackageRequests());
+        Assert.Empty((plan with { Updates = [target, target with { PluginId = "" }] }).CreatePackageRequests());
+    }
+}
+
+[Collection(AssemblyDiscoveryCollection.CollectionName)]
+public sealed class PluginUpdatePlanTests
+{
+    [Fact]
+    public void MarketplaceRefreshCannotRetargetPreviewAndDownloadAfterFreeze()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            var plugin = new PluginInfoVM(new PluginInfo
+            {
+                Manifest = new PluginManifest { Id = "fixture", Version = "1.0" },
+                Name = "Original",
+                Description = "offline",
+            }, skipIndividualCheck: true);
+            string hash = new string('f', 64);
+            var server = new MarketplacePluginVersionInfo { Version = "2.0", RequiresVersion = "1.2", ChangeLog = "Selected", FileHash = hash };
+            CombinedPluginUpdatePlan mutable = new() { SourceUrl = "https://example.invalid", HostVersion = new Version(2, 0) };
+            mutable.Updates.Add(new CombinedPluginUpdateItem { Plugin = plugin, VersionInfo = server });
+            var plan = mutable.Freeze();
+
+            plugin.Name = plugin.PackageName = "different";
+            plugin.AssemblyVersion = new Version(3, 0);
+            server.Version = "4.0";
+            server.RequiresVersion = "9.9";
+            server.ChangeLog = "Unrelated";
+            server.FileHash = null;
+            mutable.Updates.Clear();
+            mutable.UnresolvedPlugins.Add("another");
+            var target = Assert.Single(plan.CreateCompatibleSubset(new Version(2, 0)).Updates);
+            Assert.Equal("Original", target.DisplayName);
+            Assert.Equal("Selected", target.Summary);
+            var request = Assert.Single(plan.CreatePackageRequests());
+            Assert.Equal("fixture", request.PluginId);
+            Assert.Equal("2.0", request.Version);
+            Assert.Equal(new Version(1, 0), request.InstalledVersion);
+            Assert.Equal(hash, request.ExpectedHash);
+            Assert.Equal("https://example.invalid", request.SourceUrl);
+        });
     }
 }
