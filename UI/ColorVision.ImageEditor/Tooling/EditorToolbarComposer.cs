@@ -1,3 +1,4 @@
+using log4net;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -12,6 +13,7 @@ namespace ColorVision.ImageEditor.Tooling
     /// <summary>Owns toolbar attachments and generated controls, while tool instances remain owned by the extension host.</summary>
     internal sealed class EditorToolbarComposer
     {
+        private static readonly ILog Log = LogManager.GetLogger(typeof(EditorToolbarComposer));
         private readonly Func<ToolBarLocal, ToolBar?> _resolveToolbar;
         private readonly Binding _enabledWithImage;
         private readonly Binding _visibleWithImage;
@@ -30,40 +32,53 @@ namespace ColorVision.ImageEditor.Tooling
         {
             Clear();
 
-            foreach (var group in tools.GroupBy(t => t.ToolBarLocal))
+            List<(IEditorTool Tool, ToolBarLocal Location, int Order)> entries = [];
+            foreach (IEditorTool tool in tools)
+            {
+                try { entries.Add((tool, tool.ToolBarLocal, tool.Order)); }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    Log.Warn($"Skip toolbar placement from {tool.GetType().FullName}.", ex);
+                }
+            }
+
+            foreach (var group in entries.GroupBy(entry => entry.Location))
             {
                 ToolBar? toolBar = _resolveToolbar(group.Key);
-                if (toolBar == null)
-                {
-                    continue;
-                }
-
+                if (toolBar == null) continue;
                 Thickness margin = GetSpacingFor(group.Key);
-                bool hasExistingItems = toolBar.Items.Count > 0;
-                int index = 0;
-                foreach (IEditorTool tool in group.OrderBy(t => t.Order))
+                foreach (var entry in group.OrderBy(entry => entry.Order))
                 {
-                    FrameworkElement btn = CreateToolControl(tool);
-                    var behavior = tool.EmptyViewBehavior;
-                    if (behavior != EmptyViewBehavior.Enabled)
-                        btn.SetBinding(UIElement.IsEnabledProperty, _enabledWithImage);
-                    if (behavior == EmptyViewBehavior.Hidden)
+                    var tool = entry.Tool;
+                    FrameworkElement? button = null;
+                    try
                     {
-                        btn.SetBinding(UIElement.VisibilityProperty, _visibleWithImage);
-                        btn.Loaded += RemeasureVisibleItem;
+                        var behavior = tool.EmptyViewBehavior;
+                        var control = CreateToolControl(tool);
+                        if (control == null || control.Parent != null)
+                        {
+                            Log.Warn($"Skip missing or already attached toolbar control from {tool.GetType().FullName}.");
+                            continue;
+                        }
+                        button = control;
+                        if (tool is not IEditorCustomControlTool && button is ButtonBase host)
+                            _generatedIconHosts.Add(host);
+                        if (behavior != EmptyViewBehavior.Enabled)
+                            button.SetBinding(UIElement.IsEnabledProperty, _enabledWithImage);
+                        if (behavior == EmptyViewBehavior.Hidden)
+                        {
+                            button.SetBinding(UIElement.VisibilityProperty, _visibleWithImage);
+                            button.Loaded += RemeasureVisibleItem;
+                        }
+                        if (toolBar.Items.Count > 0) button.Margin = margin;
+                        toolBar.Items.Add(button);
+                        _generatedToolElements.Add(button);
                     }
-                    if (hasExistingItems || index++ > 0)
+                    catch (Exception ex) when (ex is not OutOfMemoryException)
                     {
-                        btn.Margin = margin;
+                        if (button != null) Detach(button);
+                        Log.Warn($"Skip toolbar control from {tool.GetType().FullName}.", ex);
                     }
-
-                    toolBar.Items.Add(btn);
-                    _generatedToolElements.Add(btn);
-                    if (tool is not IEditorCustomControlTool && btn is ButtonBase iconHost)
-                    {
-                        _generatedIconHosts.Add(iconHost);
-                    }
-                    hasExistingItems = true;
                 }
             }
         }
@@ -80,7 +95,14 @@ namespace ColorVision.ImageEditor.Tooling
 
         internal void Clear()
         {
-            foreach (FrameworkElement element in _generatedToolElements)
+            foreach (FrameworkElement element in _generatedToolElements) Detach(element);
+            _generatedToolElements.Clear();
+            _generatedIconHosts.Clear();
+        }
+
+        private void Detach(FrameworkElement element)
+        {
+            try
             {
                 element.Loaded -= RemeasureVisibleItem;
                 if (BindingOperations.GetBinding(element, UIElement.IsEnabledProperty) == _enabledWithImage)
@@ -97,9 +119,10 @@ namespace ColorVision.ImageEditor.Tooling
                     parentToolBar.Items.Remove(element);
                 }
             }
-
-            _generatedToolElements.Clear();
-            _generatedIconHosts.Clear();
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Log.Warn($"Failed to detach toolbar control {element.GetType().FullName}.", ex);
+            }
         }
 
         internal static FrameworkElement CreateToolControl(IEditorTool editorTool)
@@ -115,7 +138,6 @@ namespace ColorVision.ImageEditor.Tooling
                     Height = 27,
                     Width = 27,
                     Padding = new Thickness(3),
-                    Content = editorTool.Icon,
                     Command = editorTool.Command,
                     DataContext = toggleTool
                 };
@@ -128,6 +150,7 @@ namespace ColorVision.ImageEditor.Tooling
                     UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
                 };
                 tbtn.SetBinding(ToggleButton.IsCheckedProperty, binding);
+                tbtn.Content = editorTool.Icon;
                 return tbtn;
             }
             else if (editorTool is IEditorTextTool editorTextTool)
@@ -145,8 +168,8 @@ namespace ColorVision.ImageEditor.Tooling
             else
             {
                 var button = new Button() { Height = 27, Width = 27, Padding = new Thickness(3) };
-                button.Content = editorTool.Icon;
                 button.Command = editorTool.Command;
+                button.Content = editorTool.Icon;
                 return button;
             }
         }

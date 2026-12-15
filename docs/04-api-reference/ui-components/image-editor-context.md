@@ -104,14 +104,14 @@ related: ["ui.image-editor", "ui.discovery", "ui.configuration", "algorithms.pla
 
 这些边界不要求每项功能新增一个接口，也不要求把 `ImageView` 变成通用服务容器。优先复用已有上下文，只有确实存在不同实现或需要隔离外部资源时才引入新的替换接缝。
 
-`EditorToolFactory.cs` 中的 `IEditorToolFactory` 实际是类。构造时各扩展点走不同发现入口，并非全部统一为无参反射：
+`EditorToolFactory.cs` 中的 `IEditorToolFactory` 是类。每个视图创建工厂时取一次 `IAssemblyService`，从同一发现范围装配各类扩展，沿用各自构造约束。
 
 | 扩展点 | 当前构造约束 |
 | --- | --- |
-| `IDVContextMenu` | `AssemblyHandler` 的程序集/类型集合；优先可解析上下文构造，无匹配时才尝试 public 无参构造 |
-| `IIEditorToolContextMenu`、全局 `IEditorTool` | `Application.Current.GetAssemblies()` 与 `AssemblyHandler.GetTypes`；要求可解析的 public 上下文构造，不提供无参回退 |
-| `IImageComponent` | `AssemblyService.LoadImplementations<IImageComponent>()`；不同于上述上下文注入通道 |
-| `IImageOpen` | `AssemblyService` 程序集内查 `FileExtensionAttribute`，对每个后缀用 `Activator.CreateInstance(type, context)` 创建实例；后缀转小写后 `Dictionary.Add`，重复后缀会冲突，不是后者自动覆盖 |
+| `IDVContextMenu` | 优先选择可解析的上下文构造。没有匹配项时才尝试 public 无参构造 |
+| `IIEditorToolContextMenu`、全局 `IEditorTool` | 必须有可解析的 public 上下文构造 |
+| `IImageComponent` | 由 `LoadImplementations<IImageComponent>()` 创建，视图完成基础装配后逐个调用 `Execute` |
+| `IImageOpen` | 按 `FileExtensionAttribute` 分组，用视图上下文为每种格式创建独立实例。相同扩展名优先内置打开器，构造失败时按[图片打开规则](./ColorVision.ImageEditor.md)尝试下一候选 |
 
 上下文构造只匹配 `EditorContext`、`DrawEditorContext`、`ImageProcessingContext`、`DrawCanvas`、`TextEditingContext`、`ImageViewConfig` 六种精确类型；选择参数最多且所有参数可解析的 public 构造。它不是通用 DI，不自动匹配基类、任意接口或新增服务。每个视图装配自己的扩展实例，程序集与类型的缓存规则见[UI 扩展发现](./ui-runtime-handoff.md)。
 
@@ -121,7 +121,9 @@ ImageView 画布的右键菜单通过 `MenuAppearance.ShowIcons` 隐藏各级菜
 
 图像处理提交像素或裁剪替换当前图像后，画布右键菜单显示 **清空**。源文件可重新打开时也显示 **还原原图**。左侧工具栏可直接清空已载入的图像。
 
-`RefreshToolBars` 委托 `EditorToolbarComposer` 移除自己生成的 UI 元素，并从现有工具集合重新装配；它不重扫程序集、重建打开器或发现新加载插件。composer 只拥有 UI 附着，工具实例仍由工厂管理。初始化时工厂早于 `Crosshair` 创建，随后才执行 `IImageComponent.Execute` 等步骤；扩展构造不能假定所有视图服务都已就绪。
+扩展构造、图像组件初始化、工具元数据或控件创建失败时分别记日志并继续装配其他项。右键菜单的提供者或单项命令状态检查失败也不会遮住其它可用项。不得复用已挂载在其它视图的控件。装配容错不撤销扩展已经执行的副作用，也不改变图像解码、测量或命令执行的失败处理。
+
+`RefreshToolBars` 由 `EditorToolbarComposer` 解除自己生成的 UI 附着，再用现有工具集合装配。刷新不重扫程序集，不创建新的打开器。工具实例仍由工厂管理。工厂早于 `Crosshair` 创建，扩展构造时不能假定所有视图服务都已就绪。
 
 `IEditorTool.EmptyViewBehavior` 声明工具栏在空图时的行为。`Enabled` 由工具自身控制可用性，`Disabled` 置灰，`Hidden` 隐藏且不占位。未声明时沿用 `SupportsEmptyView` 和工具栏位置的原有规则。算法分析台、伪彩色均用 `public EmptyViewBehavior EmptyViewBehavior => EmptyViewBehavior.Hidden;`，继承 `IEditorToggleToolBase` 时加 `override`。`EditorToolbarComposer` 统一绑定 `DrawCanvas.HasImage`，刷新时仅解除自己安装的状态绑定。右键菜单仍由 `GetContextMenuItems(bool hasImage)` 控制。
 

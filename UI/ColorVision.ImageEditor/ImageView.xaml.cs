@@ -300,8 +300,7 @@ namespace ColorVision.ImageEditor
             this.Focus();
 
             Config.Cleared += Config_Cleared;
-            foreach (var item in IEditorToolFactory.IImageComponents)
-                item.Execute(this);
+            IEditorToolFactory.ExecuteComponents();
 
             _drawing.Attach();
             Drop += ImageView_Drop;

@@ -4,6 +4,7 @@ using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.Tooling;
 using ColorVision.UI;
+using log4net;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -19,6 +20,7 @@ namespace ColorVision.ImageEditor
     /// </summary>
     public class IEditorToolFactory : IDisposable
     {
+        private static readonly ILog Log = LogManager.GetLogger(typeof(IEditorToolFactory));
         private static readonly Type[] SupportedContextTypes =
         {
             typeof(EditorContext),
@@ -45,7 +47,7 @@ namespace ColorVision.ImageEditor
                 return null;
             }
 
-            return GetEffectiveEditorTools().FirstOrDefault(tool => string.Equals(tool.GuidId, guidId, StringComparison.Ordinal));
+            return GetEffectiveEditorTools().FirstOrDefault(tool => TryGetId(tool, out string? id) && string.Equals(id, guidId, StringComparison.Ordinal));
         }
 
         public ObservableCollection<IEditorTool> IEditorTools { get; set; } = new ObservableCollection<IEditorTool>();
@@ -54,50 +56,68 @@ namespace ColorVision.ImageEditor
         public Dictionary<string, IImageOpen> IImageOpens { get; set; }
         public ObservableCollection<IDVContextMenu> ContextMenuProviders { get; set; } = new ObservableCollection<IDVContextMenu>();
 
-
         public IEditorToolFactory(ImageView imageView, EditorContext context)
+            : this(imageView, context, AssemblyService.Instance ?? AssemblyHandler.Instance) { }
+
+        internal IEditorToolFactory(ImageView imageView, EditorContext context, IAssemblyService assemblyService)
         {
             _toolbarComposer = new EditorToolbarComposer(imageView.GetRegionToolBar, context.DrawCanvas);
             _context = context;
-
-            var assemblyService = AssemblyHandler.GetInstance();
-            foreach (var type in assemblyService.GetImplementationTypes(typeof(IDVContextMenu)))
-            {
-                if (CreateContextBoundOrDefaultInstance(type, context) is IDVContextMenu instance)
-                {
-                    if (!IsAlgorithmMenuExecutable(instance, context)) continue;
-                    ContextMenuProviders.Add(instance);
-                }
-            }
-
-            // 加载上下文菜单
-            foreach (var type in assemblyService.GetImplementationTypes(typeof(IIEditorToolContextMenu)))
-            {
-                if (CreateContextBoundInstance(type, context) is IIEditorToolContextMenu instance)
-                {
-                    if (!IsAlgorithmMenuExecutable(instance, context)) continue;
-                    IIEditorToolContextMenus.Add(instance);
-                }
-            }
-
-            // 加载编辑器工具
-            foreach (var type in assemblyService.GetImplementationTypes(typeof(IEditorTool)))
-            {
-                if (CanCreateGlobalEditorTool(type) && CreateEditorTool(type, context) is IEditorTool instance)
-                {
-                    IEditorTools.Add(instance);
-                }
-            }
-
-            // 加载图像组件
-            foreach (var item in AssemblyService.Instance.LoadImplementations<IImageComponent>())
-            {
-                IImageComponents.Add(item);
-            }
+            LoadExtensions(ContextMenuProviders, allowDefault: true, menu: true);
+            LoadExtensions(IIEditorToolContextMenus, allowDefault: false, menu: true);
+            LoadExtensions(IEditorTools, allowDefault: false, menu: false);
+            foreach (var component in assemblyService.LoadImplementations<IImageComponent>())
+                IImageComponents.Add(component);
 
             IImageOpens = ImageOpenRegistry.Create(assemblyService.GetImplementationTypes(typeof(IImageOpen)), context);
 
             RefreshToolBars();
+
+            void LoadExtensions<T>(ICollection<T> destination, bool allowDefault, bool menu)
+            {
+                foreach (Type type in assemblyService.GetImplementationTypes(typeof(T)))
+                {
+                    try
+                    {
+                        object? instance = CreateContextBoundInstance(type, context);
+                        if (instance == null && allowDefault && type.GetConstructor(Type.EmptyTypes) != null)
+                            instance = Activator.CreateInstance(type);
+                        if (instance is T item && (!menu || IsAlgorithmMenuExecutable(item, context)))
+                            destination.Add(item);
+                    }
+                    catch (Exception ex) when (ex is not OutOfMemoryException)
+                    {
+                        Log.Warn($"Skip {typeof(T).Name} from {type.FullName} during view creation.", ex);
+                    }
+                }
+            }
+        }
+
+        internal void ExecuteComponents()
+        {
+            foreach (var component in IImageComponents.ToArray())
+            {
+                try { component.Execute(_context.ImageView); }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    Log.Warn($"Image component {component.GetType().FullName} failed to initialize.", ex);
+                }
+            }
+        }
+
+        private static bool TryGetId(IEditorTool tool, out string? id)
+        {
+            try
+            {
+                id = tool.GuidId;
+                return true;
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Log.Warn($"Skip editor tool {tool.GetType().FullName} with unreadable ID.", ex);
+                id = null;
+                return false;
+            }
         }
 
         public IReadOnlyList<IEditorTool> GetEffectiveEditorTools()
@@ -107,16 +127,15 @@ namespace ColorVision.ImageEditor
 
             foreach (IEditorTool tool in _imageOpenEditorTools)
             {
+                if (!TryGetId(tool, out string? id)) continue;
                 effectiveTools.Add(tool);
-                if (!string.IsNullOrWhiteSpace(tool.GuidId))
-                {
-                    overriddenGuids.Add(tool.GuidId);
-                }
+                if (!string.IsNullOrWhiteSpace(id))
+                    overriddenGuids.Add(id);
             }
 
             foreach (IEditorTool tool in IEditorTools)
             {
-                if (!string.IsNullOrWhiteSpace(tool.GuidId) && overriddenGuids.Contains(tool.GuidId))
+                if (!TryGetId(tool, out string? id) || (!string.IsNullOrWhiteSpace(id) && overriddenGuids.Contains(id)))
                 {
                     continue;
                 }
@@ -203,7 +222,7 @@ namespace ColorVision.ImageEditor
             ++_imageOpenToolsGeneration;
             object? previousOwner = _currentImageOpen;
             _currentImageOpen = null;
-            HashSet<IDisposable> disposableTools = new(IEditorTools.Concat(_imageOpenEditorTools).OfType<IDisposable>());
+            HashSet<IDisposable> disposableTools = new(IEditorTools.Concat(_imageOpenEditorTools).OfType<IDisposable>(), ReferenceEqualityComparer.Instance);
             _imageOpenEditorTools.Clear();
             try
             {
@@ -213,14 +232,16 @@ namespace ColorVision.ImageEditor
             finally
             {
                 _toolbarComposer.Clear();
-                foreach (IDisposable item in disposableTools) item.Dispose();
+                foreach (IDisposable item in disposableTools)
+                {
+                    try { item.Dispose(); }
+                    catch (Exception ex) when (ex is not OutOfMemoryException)
+                    {
+                        Log.Warn($"Failed to release editor tool {item.GetType().FullName}.", ex);
+                    }
+                }
                 GC.SuppressFinalize(this);
             }
-        }
-
-        private static bool CanCreateGlobalEditorTool(Type type)
-        {
-            return SelectContextConstructor(type) != null;
         }
 
         private static bool IsAlgorithmMenuExecutable(object instance, EditorContext context)
@@ -245,12 +266,6 @@ namespace ColorVision.ImageEditor
             return ctor == null
                 ? null
                 : ctor.Invoke(ctor.GetParameters().Select(parameter => ResolveContextArgument(parameter.ParameterType, context)).ToArray());
-        }
-
-        private static object? CreateContextBoundOrDefaultInstance(Type type, EditorContext context)
-        {
-            return CreateContextBoundInstance(type, context)
-                ?? (type.GetConstructor(Type.EmptyTypes) != null ? Activator.CreateInstance(type) : null);
         }
 
         private static ConstructorInfo? SelectContextConstructor(Type type)
@@ -303,11 +318,6 @@ namespace ColorVision.ImageEditor
             }
 
             throw new InvalidOperationException($"Unsupported context type: {contextType.FullName}");
-        }
-
-        private static object? CreateEditorTool(Type type, EditorContext context)
-        {
-            return CreateContextBoundInstance(type, context);
         }
 
         /// <summary>
