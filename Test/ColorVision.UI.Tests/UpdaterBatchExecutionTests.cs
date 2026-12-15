@@ -612,6 +612,69 @@ namespace ColorVision.UI.Tests
             Assert.True(await WaitForDirectoryDeletionAsync(tempRoot));
         }
 
+        [Theory]
+        [InlineData("directory")]
+        [InlineData("file")]
+        [InlineData("transaction")]
+        public async Task PluginSwitchLeavesUnexpectedOccupantsAndTheirContentsAlone(string conflict)
+        {
+            string state = Path.Combine(_rootDirectory, "state");
+            string root = Path.Combine(_rootDirectory, "switch");
+            string stage = Directory.CreateDirectory(Path.Combine(root, "ColorVision")).FullName;
+            string target = Directory.CreateDirectory(Path.Combine(_rootDirectory, "target")).FullName;
+            string plugins = Path.Combine(target, "Plugins");
+            string source = Directory.CreateDirectory(Path.Combine(root, "ManifestPlugins", "alpha")).FullName;
+            string live = Path.Combine(plugins, "alpha");
+            Directory.CreateDirectory(plugins);
+            File.WriteAllText(Path.Combine(stage, "application.txt"), "new");
+            File.WriteAllText(Path.Combine(source, "payload.txt"), "new");
+            if (conflict == "directory")
+            {
+                Directory.CreateDirectory(live);
+                File.WriteAllText(Path.Combine(live, "payload.txt"), "old");
+            }
+            var handoff = ExitUpdateHandoff.Prepare(target, root, state);
+            string batch = BuildApplicationBatch(stage, root, target, "unused.exe", restartApplication: false, handoff: handoff);
+            string unexpected = Path.Combine(live, "keep.txt");
+            switch (conflict)
+            {
+                case "directory":
+                    // Occupy the name between moving the old directory away and moving the replacement in.
+                    const string label = ":combined_plugin_transaction_no_target_0";
+                    Assert.Contains(label, batch);
+                    batch = batch.Replace(label, label + "\r\nmkdir \"%PLUGIN_TARGET_0%\"\r\n>\"%PLUGIN_TARGET_0%\\keep.txt\" echo unrelated", StringComparison.Ordinal);
+                    break;
+                case "file":
+                    unexpected = live;
+                    File.WriteAllText(live, "unrelated");
+                    break;
+                case "transaction":
+                    const string start = "set \"PLUGIN_TRANSACTION_ROOT=";
+                    string assignment = Assert.Single(batch.Split('\n').Where(line => line.StartsWith(start, StringComparison.Ordinal)));
+                    string directory = assignment[start.Length..].TrimEnd('\r', '"');
+                    Assert.Equal(Path.GetFullPath(plugins), Path.GetDirectoryName(Path.GetFullPath(directory)));
+                    Directory.CreateDirectory(directory);
+                    unexpected = Path.Combine(directory, "keep.txt");
+                    File.WriteAllText(unexpected, "unrelated");
+                    break;
+            }
+
+            string path = Path.Combine(root, "update.bat");
+            ExternalUpdateBatchScript.Write(path, batch);
+            var result = await RunBatchAsync(path, workingDirectory: root);
+            Assert.Equal(1, result.ExitCode);
+            Assert.Equal("unrelated", File.ReadAllText(unexpected).Trim());
+            if (conflict == "directory")
+            {
+                Assert.Equal(ApplicationUpdatePhase.PluginRollbackFailed, ApplicationUpdateJournal.Read(target, state)?.Phase);
+                string retained = Assert.Single(Directory.EnumerateDirectories(plugins, ".ColorVisionUpdate-*"));
+                Assert.Equal("old", File.ReadAllText(Path.Combine(retained, "rollback", "0", "payload.txt")));
+                Assert.Equal("new", File.ReadAllText(Path.Combine(retained, "incoming", "0", "payload.txt")));
+                Assert.Single(Directory.EnumerateFileSystemEntries(live));
+            }
+            Assert.True(await WaitForDirectoryDeletionAsync(root));
+        }
+
         [Fact]
         public async Task LegacyPluginBatchPreservesPluginsRelativeOverlayLayout()
         {

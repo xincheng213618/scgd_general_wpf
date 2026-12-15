@@ -54,7 +54,6 @@ namespace ColorVision.UI.Plugins
             }
 
             builder.AppendLine($"set \"PLUGIN_TRANSACTION_ROOT={ExternalUpdateBatchScript.EscapeQuotedValue(normalizedTransactionDirectory)}\"");
-            builder.AppendLine("if exist \"%PLUGIN_TRANSACTION_ROOT%\" rd /s /q \"%PLUGIN_TRANSACTION_ROOT%\"");
             builder.AppendLine("if exist \"%PLUGIN_TRANSACTION_ROOT%\" goto " + failureLabel);
             builder.AppendLine("mkdir \"%PLUGIN_TRANSACTION_ROOT%\\incoming\"");
             builder.AppendLine("if errorlevel 1 goto " + failureLabel);
@@ -62,11 +61,17 @@ namespace ColorVision.UI.Plugins
             builder.AppendLine("if errorlevel 1 goto " + failureLabel);
             builder.AppendLine("set \"PLUGIN_ROLLBACK_FAILED=0\"");
 
+            // A copy can fail before later entries are visited. Never use inherited flags in rollback.
+
+            for (int index = 0; index < replacements.Count; index++)
+            {
+                builder.AppendLine($"set \"PLUGIN_HAD_TARGET_{index}=0\"");
+                builder.AppendLine($"set \"PLUGIN_INSTALLED_{index}=0\"");
+            }
+
             for (int index = 0; index < replacements.Count; index++)
             {
                 PluginDirectoryReplacement replacement = replacements[index];
-                builder.AppendLine($"set \"PLUGIN_HAD_TARGET_{index}=0\"");
-                builder.AppendLine($"set \"PLUGIN_INSTALLED_{index}=0\"");
                 builder.AppendLine($"set \"COPY_SOURCE={ExternalUpdateBatchScript.EscapeQuotedValue(replacement.SourceDirectory)}\"");
                 builder.AppendLine($"set \"COPY_TARGET=%PLUGIN_TRANSACTION_ROOT%\\incoming\\{index}\"");
                 builder.AppendLine("call :copy_complete_directory");
@@ -79,10 +84,12 @@ namespace ColorVision.UI.Plugins
                 builder.AppendLine($"set \"PLUGIN_TARGET_{index}={ExternalUpdateBatchScript.EscapeQuotedValue(replacement.TargetDirectory)}\"");
                 builder.AppendLine($"set \"PLUGIN_ROLLBACK_{index}=%PLUGIN_TRANSACTION_ROOT%\\rollback\\{index}\"");
                 builder.AppendLine($"if not exist \"%PLUGIN_TARGET_{index}%\" goto {labelPrefix}_no_target_{index}");
+                builder.AppendLine($"if not exist \"%PLUGIN_TARGET_{index}%\\\" goto {labelPrefix}_rollback");
                 builder.AppendLine($"move /y \"%PLUGIN_TARGET_{index}%\" \"%PLUGIN_ROLLBACK_{index}%\" >nul");
                 builder.AppendLine($"if errorlevel 1 goto {labelPrefix}_rollback");
                 builder.AppendLine($"set \"PLUGIN_HAD_TARGET_{index}=1\"");
                 builder.AppendLine($":{labelPrefix}_no_target_{index}");
+                builder.AppendLine($"if exist \"%PLUGIN_TARGET_{index}%\" goto {labelPrefix}_rollback");
                 builder.AppendLine($"move /y \"%PLUGIN_TRANSACTION_ROOT%\\incoming\\{index}\" \"%PLUGIN_TARGET_{index}%\" >nul");
                 builder.AppendLine($"if errorlevel 1 goto {labelPrefix}_rollback");
                 builder.AppendLine($"set \"PLUGIN_INSTALLED_{index}=1\"");
@@ -95,18 +102,26 @@ namespace ColorVision.UI.Plugins
 
             for (int index = replacements.Count - 1; index >= 0; index--)
             {
-                builder.AppendLine($"if \"%PLUGIN_HAD_TARGET_{index}%\"==\"1\" goto {labelPrefix}_restore_old_{index}");
-                builder.AppendLine($"if not \"%PLUGIN_INSTALLED_{index}%\"==\"1\" goto {labelPrefix}_rollback_next_{index}");
-                builder.AppendLine($"if exist \"%PLUGIN_TARGET_{index}%\" rd /s /q \"%PLUGIN_TARGET_{index}%\"");
-                builder.AppendLine($"if exist \"%PLUGIN_TARGET_{index}%\" set \"PLUGIN_ROLLBACK_FAILED=1\"");
-                builder.AppendLine($"goto {labelPrefix}_rollback_next_{index}");
+                // Move only a replacement we installed back to its empty staging slot. Never recursively
+                // delete a live plugin path. Another program may have occupied the name since the old move.
+                string blocked = $"{labelPrefix}_blocked_{index}";
+                string next = $"{labelPrefix}_rollback_next_{index}";
+                builder.AppendLine($"if \"%PLUGIN_HAD_TARGET_{index}%\"==\"1\" if not exist \"%PLUGIN_ROLLBACK_{index}%\\\" goto {blocked}");
+                builder.AppendLine($"if not \"%PLUGIN_INSTALLED_{index}%\"==\"1\" goto {labelPrefix}_restore_old_{index}");
+                builder.AppendLine($"if not exist \"%PLUGIN_TARGET_{index}%\" goto {labelPrefix}_restore_old_{index}");
+                builder.AppendLine($"if not exist \"%PLUGIN_TARGET_{index}%\\\" goto {blocked}");
+                builder.AppendLine($"if exist \"%PLUGIN_TRANSACTION_ROOT%\\incoming\\{index}\" goto {blocked}");
+                builder.AppendLine($"move /y \"%PLUGIN_TARGET_{index}%\" \"%PLUGIN_TRANSACTION_ROOT%\\incoming\\{index}\" >nul");
+                builder.AppendLine($"if errorlevel 1 goto {blocked}");
                 builder.AppendLine($":{labelPrefix}_restore_old_{index}");
-                builder.AppendLine($"if exist \"%PLUGIN_TARGET_{index}%\" rd /s /q \"%PLUGIN_TARGET_{index}%\"");
-                builder.AppendLine($"if exist \"%PLUGIN_TARGET_{index}%\" set \"PLUGIN_ROLLBACK_FAILED=1\"");
-                builder.AppendLine($"if not exist \"%PLUGIN_ROLLBACK_{index}%\" set \"PLUGIN_ROLLBACK_FAILED=1\"");
-                builder.AppendLine($"if exist \"%PLUGIN_ROLLBACK_{index}%\" move /y \"%PLUGIN_ROLLBACK_{index}%\" \"%PLUGIN_TARGET_{index}%\" >nul");
-                builder.AppendLine($"if not exist \"%PLUGIN_TARGET_{index}%\" set \"PLUGIN_ROLLBACK_FAILED=1\"");
-                builder.AppendLine($":{labelPrefix}_rollback_next_{index}");
+                builder.AppendLine($"if not \"%PLUGIN_HAD_TARGET_{index}%\"==\"1\" goto {next}");
+                builder.AppendLine($"if exist \"%PLUGIN_TARGET_{index}%\" goto {blocked}");
+                builder.AppendLine($"move /y \"%PLUGIN_ROLLBACK_{index}%\" \"%PLUGIN_TARGET_{index}%\" >nul");
+                builder.AppendLine($"if errorlevel 1 goto {blocked}");
+                builder.AppendLine($"if exist \"%PLUGIN_TARGET_{index}%\\\" goto {next}");
+                builder.AppendLine($":{blocked}");
+                builder.AppendLine("set \"PLUGIN_ROLLBACK_FAILED=1\"");
+                builder.AppendLine($":{next}");
             }
 
             builder.AppendLine("if \"%PLUGIN_ROLLBACK_FAILED%\"==\"0\" rd /s /q \"%PLUGIN_TRANSACTION_ROOT%\" >nul 2>nul");
