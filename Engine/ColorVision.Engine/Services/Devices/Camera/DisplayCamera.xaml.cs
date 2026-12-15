@@ -94,6 +94,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
         [PropertyVisibility(nameof(UseLocalCamera))]
         public bool UseMotorReadbackForVid { get; set; } = true;
 
+        [Category("AcquisitionDisplay"), LocalizedDisplayName("Focus_Edit_FitTolerance")]
+        [LocalizedDescription("Focus_Edit_FitToleranceHint")]
+        [PropertyVisibility(nameof(UseLocalCamera))]
+        public double FitScoreTolerancePercent { get; set; } = LocalAutoFocusSettings.DefaultFitScoreTolerancePercent;
+
         [Category("AcquisitionDisplay"), LocalizedDisplayName("CameraFocusChart_AutoSave")]
         [LocalizedDescription("CameraFocusChart_AutoSaveHint")]
         [PropertyVisibility(nameof(UseLocalCamera))]

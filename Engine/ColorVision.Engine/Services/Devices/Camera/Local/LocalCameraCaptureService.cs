@@ -154,6 +154,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 if (request.AutoFocus is { } focus)
                 {
                     float focusExposure = device.Config.IsExpThree ? cameraParameters.ExpTimeR : cameraParameters.ExpTime;
+                    focus = focus.WithCameraPreferences(device.DisplayConfig);
                     FlowNodeTiming.Run("AutoFocus", () => device.LocalCameraSession.AutoFocus(focus, focusExposure, cameraParameters.Gain, request.Stop, includeVid: false));
                     request.Stop.ThrowIfCancellationRequested();
                 }

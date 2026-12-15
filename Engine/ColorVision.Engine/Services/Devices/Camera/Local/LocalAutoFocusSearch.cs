@@ -15,6 +15,8 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
 {
     internal bool FineOnly { get; init; }
     internal bool UseMotorReadbackForVid { get; init; } = true;
+    internal const double DefaultFitScoreTolerancePercent = 1;
+    internal double FitScoreTolerancePercent { get; init; } = DefaultFitScoreTolerancePercent;
     internal bool UseHardwareFocusRoiTest { get; init; }
     internal int? MaxDiffStepOverride { get; init; }
     internal double MaxDiffStep => MaxDiffStepOverride ?? FineStep * Reduction;
@@ -27,6 +29,14 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
 
     internal static LocalAutoFocusSettings FromTemplate(AutoFocusParam template, MotorConfig motor) =>
         LocalAutoFocusParameters.FromTemplate(template).Build(motor);
+
+    internal LocalAutoFocusSettings WithCameraPreferences(DisplayCameraConfig display) => this with
+    {
+        UseMotorReadbackForVid = display.UseMotorReadbackForVid,
+        FitScoreTolerancePercent = display.FitScoreTolerancePercent
+    };
+
+    internal static bool IsValidFitTolerance(double percent) => percent is >= 0 and <= 100;
 
     internal void Validate()
     {
@@ -42,6 +52,8 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
             throw new ArgumentException("自动对焦最低评价值必须为非负有限值，超时必须大于 0。");
         if (Method == FindFuncModel.FindMaxDiff && MaxDiffStepOverride is int step && (step < 1 || step > (long)Maximum - Minimum))
             throw new ArgumentException(EngineLocalization.Get("Focus_Edit_InvalidFine"));
+        if (Method == FindFuncModel.FindMaxDiff && !FineOnly && !IsValidFitTolerance(FitScoreTolerancePercent))
+            throw new ArgumentException(EngineLocalization.Get("Focus_Edit_InvalidFitTolerance"));
         if (!double.IsFinite(EarlyStopRatio) || EarlyStopRatio < 0 || EarlyStopRatio >= 1 || EarlyStopCount < 1)
             throw new ArgumentException("粗扫提前停止比例须在 0（关闭）到 1 之间，连续低点数至少为 1。");
     }
@@ -222,7 +234,10 @@ internal static class LocalAutoFocusSearch
                 // Always capture a new frame, even when a scan already visited the fitted position.
                 double score = AcquireSample(fitted.Position, Remaining());
                 verification = new(fitted.Position, fitted.Score, score, bestPosition, bestScore);
-                if (score > bestScore) (bestPosition, bestScore) = (fitted.Position, score);
+                // Zero keeps the original strict comparison, including ties.
+                double tolerance = settings.FitScoreTolerancePercent;
+                if (score > bestScore || (tolerance > 0 && score > settings.MinimumScore && score >= bestScore * (1 - tolerance / 100)))
+                    (bestPosition, bestScore) = (fitted.Position, score);
             }
         }
         else if (settings.Method == FindFuncModel.FindDichotomy)

@@ -4,6 +4,7 @@ using ColorVision.Engine.Services.Devices;
 using ColorVision.Engine.Services.Devices.Calibration;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Configs;
+using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.CfwPort;
 using ColorVision.Engine.Services.Devices.PG;
 using ColorVision.Engine.Services.Devices.Sensor;
@@ -66,6 +67,7 @@ public class LocalDeviceDisplayConfigTests
                 nameof(DisplayCameraConfig.UseLocalCamera),
                 nameof(DisplayCameraConfig.HikCaptureBayerMode),
                 nameof(DisplayCameraConfig.UseMotorReadbackForVid),
+                nameof(DisplayCameraConfig.FitScoreTolerancePercent),
                 nameof(DisplayCameraConfig.SaveLocalAutoFocusChart),
                 nameof(DisplayCameraConfig.LocalAutoFocusChartDirectory)
             ];
@@ -78,12 +80,15 @@ public class LocalDeviceDisplayConfigTests
             config.HikOutputBgr = false;
             config.SaveLocalCaptureFiles = false;
             var draft = new CameraAcquisitionSettingsDraft(config);
+            Assert.Equal(1, JsonConvert.DeserializeObject<DisplayCameraConfig>("{}")!.FitScoreTolerancePercent);
+            Assert.Equal(1, draft.Settings.FitScoreTolerancePercent);
             Assert.False(draft.Apply(config));
             Assert.Equal(config.LocalAutoFocusChartDirectory, draft.Settings.LocalAutoFocusChartDirectory);
             Assert.Equal(HikBayerQuality.AcceleratedQ2, draft.Settings.HikCaptureBayerMode);
 
             draft.Settings.UseLocalCamera = false;
             draft.Settings.HikCaptureBayerMode = HikBayerQuality.Fast;
+            draft.Settings.FitScoreTolerancePercent = 0.5;
             draft.Settings.SaveLocalAutoFocusChart = true;
             draft.Settings.LocalAutoFocusChartDirectory = string.Empty;
             Assert.True(config.UseLocalCamera);
@@ -108,6 +113,9 @@ public class LocalDeviceDisplayConfigTests
             Assert.False(restored.HikOutputBgr);
             Assert.False(restored.SaveLocalCaptureFiles);
             Assert.False(restored.UseMotorReadbackForVid);
+            Assert.Equal(0.5, restored.FitScoreTolerancePercent);
+            Assert.Equal(0.5, LocalCameraMotorTests.Settings().WithCameraPreferences(restored).FitScoreTolerancePercent);
+            Assert.Equal(1, restoredManager.GetDisplayConfig<DisplayCameraConfig>("other-camera").FitScoreTolerancePercent);
             Assert.True(restored.SaveLocalAutoFocusChart);
             Assert.Empty(restored.LocalAutoFocusChartDirectory);
             Assert.Equal(75, restored.TakePictureDelay);
@@ -161,11 +169,19 @@ public class LocalDeviceDisplayConfigTests
                     DockPanel[] focusFields =
                     [
                         fields[nameof(DisplayCameraConfig.UseMotorReadbackForVid)],
+                        fields[nameof(DisplayCameraConfig.FitScoreTolerancePercent)],
                         fields[nameof(DisplayCameraConfig.SaveLocalAutoFocusChart)],
                         fields[nameof(DisplayCameraConfig.LocalAutoFocusChartDirectory)]
                     ];
                     var binding = toggle.GetBindingExpression(ToggleSwitch.IsCheckedProperty)!;
                     Assert.All(focusFields, field => Assert.Equal(Visibility.Visible, field.Visibility));
+                    var tolerance = Assert.Single(fields[nameof(DisplayCameraConfig.FitScoreTolerancePercent)].Children.OfType<TextBox>());
+                    var toleranceBinding = tolerance.GetBindingExpression(TextBox.TextProperty)!;
+                    Assert.Equal(1, Assert.IsType<DisplayCameraConfig>(toleranceBinding.DataItem).FitScoreTolerancePercent);
+                    tolerance.SetCurrentValue(TextBox.TextProperty, "0");
+                    toleranceBinding.UpdateSource();
+                    Assert.Equal(0, Assert.IsType<DisplayCameraConfig>(toleranceBinding.DataItem).FitScoreTolerancePercent);
+                    Assert.Equal(1, camera.DisplayConfig.FitScoreTolerancePercent);
 
                     toggle.SetCurrentValue(ToggleSwitch.IsCheckedProperty, false);
                     binding.UpdateSource();

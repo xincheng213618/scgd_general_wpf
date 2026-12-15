@@ -1,4 +1,5 @@
 ﻿using ColorVision.Engine.Services.Devices.Camera.Configs;
+using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Themes;
 using ColorVision.UI;
@@ -19,6 +20,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
     {
         private (string Name, string? CameraCode, bool IsAutoOpen) initialConnectionSettings;
         private readonly CameraAcquisitionSettingsDraft acquisitionDraft;
+        private TextBox fitToleranceEditor = null!;
         private readonly DeviceConfigurationTarget openingTarget;
 
         public DeviceCamera DeviceCamera { get; set; }
@@ -62,6 +64,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
             foreach (string name in CameraAcquisitionSettingsDraft.EditableProperties)
             {
                 var field = PropertyEditorHelper.GenProperties(acquisitionDraft.Settings, name, Properties.Resources.ResourceManager);
+                if (name == nameof(DisplayCameraConfig.FitScoreTolerancePercent))
+                    fitToleranceEditor = field.Children.OfType<TextBox>().Single();
                 field.Margin = new Thickness(0, 3, 0, 5);
                 field.MinHeight = 28;
                 AcquisitionFields.Children.Add(field);
@@ -71,6 +75,18 @@ namespace ColorVision.Engine.Services.Devices.Camera
         private void Ok_Click(object sender, RoutedEventArgs e)
         {
             Keyboard.ClearFocus();
+            fitToleranceEditor.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+            if (Validation.GetHasError(fitToleranceEditor) || !LocalAutoFocusSettings.IsValidFitTolerance(acquisitionDraft.Settings.FitScoreTolerancePercent))
+            {
+                if (acquisitionDraft.Settings.UseLocalCamera)
+                {
+                    StatusText.Text = EngineLocalization.Get("Focus_Edit_InvalidFitTolerance");
+                    StatusText.Visibility = Visibility.Visible;
+                    fitToleranceEditor.Focus();
+                    return;
+                }
+                acquisitionDraft.Settings.FitScoreTolerancePercent = DeviceCamera.DisplayConfig.FitScoreTolerancePercent;
+            }
             try
             {
                 DeviceCamera.DemandConfigurationAccess();

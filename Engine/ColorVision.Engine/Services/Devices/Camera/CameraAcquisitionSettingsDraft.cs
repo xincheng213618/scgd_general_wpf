@@ -12,6 +12,7 @@ internal sealed class CameraAcquisitionSettingsDraft
         nameof(DisplayCameraConfig.UseLocalCamera),
         nameof(DisplayCameraConfig.HikCaptureBayerMode),
         nameof(DisplayCameraConfig.UseMotorReadbackForVid),
+        nameof(DisplayCameraConfig.FitScoreTolerancePercent),
         nameof(DisplayCameraConfig.SaveLocalAutoFocusChart),
         nameof(DisplayCameraConfig.LocalAutoFocusChartDirectory)
     ];

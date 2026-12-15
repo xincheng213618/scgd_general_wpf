@@ -347,7 +347,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             CancellationToken stop = default, bool showProgress = false, List<KeyValuePair<int, double>>? evidenceSamples = null,
             bool previewBestPosition = false)
         {
-            settings = settings with { UseMotorReadbackForVid = DisplayConfig.UseMotorReadbackForVid };
+            settings = settings.WithCameraPreferences(DisplayConfig);
             // Preview delivery coalesces frames. Tag the whole ROI run, not just its first callback.
             Guid? focusRoiSession = settings.UseHardwareFocusRoiTest ? Guid.NewGuid() : null;
             Action<LocalAutoFocusFrame>? preview = showProgress ? source =>

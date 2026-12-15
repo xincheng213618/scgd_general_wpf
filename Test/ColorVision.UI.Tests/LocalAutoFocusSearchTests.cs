@@ -123,6 +123,50 @@ public class LocalAutoFocusSearchTests
             initialPosition: 1001));
     }
 
+    [Theory]
+    [InlineData(1001, 0, 0, true)]
+    [InlineData(1000, 0, 0, false)]
+    [InlineData(1000, 0, 1, true)]
+    [InlineData(990, 0, 1, true)]
+    [InlineData(989.99, 0, 1, false)]
+    [InlineData(995, 0, 0.5, true)]
+    [InlineData(994.99, 0, 0.5, false)]
+    [InlineData(990, 990, 1, false)]
+    [InlineData(991, 995, 1, false)]
+    [InlineData(0, 0, 100, false)]
+    public void MaximumDifferenceChecksFitToleranceAndMinimumScore(double measured, double minimum, double tolerance, bool useFit)
+    {
+        var settings = LocalCameraMotorTests.Settings() with { MinimumScore = minimum, FitScoreTolerancePercent = tolerance };
+        var finalMoves = new List<int>();
+        var result = LocalAutoFocusSearch.Run(settings, (position, _) =>
+        {
+            // The fine grid peaks at 450 with score 1000. The fitted vertex is at 463.5.
+            if (position == 463) return measured;
+            return 1000 + (13.5 * 13.5 - Math.Pow(position - 463.5, 2)) / 1000;
+        }, (position, _) => finalMoves.Add(position));
+
+        var verification = Assert.IsType<LocalFocusVerification>(result.Verification);
+        Assert.Equal(450, verification.ScanBestPosition);
+        Assert.Equal(1000, verification.ScanBestScore);
+        Assert.Equal(463, verification.Position);
+        Assert.Equal(measured, verification.MeasuredScore);
+        Assert.Equal(useFit ? 463 : 450, result.Position);
+        Assert.Equal(useFit ? measured : 1000, result.Score);
+        if (useFit) Assert.Empty(finalMoves);
+        else Assert.Equal(450, Assert.Single(finalMoves));
+    }
+
+    [Theory]
+    [InlineData(-0.1)]
+    [InlineData(100.1)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void InvalidFitToleranceIsRejectedBeforeScanning(double tolerance)
+    {
+        var settings = LocalCameraMotorTests.Settings() with { FitScoreTolerancePercent = tolerance };
+        Assert.Throws<ArgumentException>(() => settings.Validate());
+    }
+
     [Fact]
     public void MaximumDifferenceUsesMeasuredScoresForTheMinimumThreshold()
     {

@@ -7851,6 +7851,8 @@ Continue investigating with the original error below.</value></data>
   <data name="Focus_Edit_Link" xml:space="preserve"><value>Relink</value></data>
   <data name="Focus_Edit_Evaluation" xml:space="preserve"><value>Sharpness metric</value></data>
   <data name="Focus_Edit_Score" xml:space="preserve"><value>Score threshold</value></data>
+  <data name="Focus_Edit_FitTolerance" xml:space="preserve"><value>Fit score tolerance (%)</value></data>
+  <data name="Focus_Edit_FitToleranceHint" xml:space="preserve"><value>How far the measured score at the fitted position may fall below the best fine scan score, as a percentage. Set to 0 to accept only higher scores.</value></data>
   <data name="Focus_Edit_Timeout" xml:space="preserve"><value>Total timeout (s)</value></data>
   <data name="Focus_Edit_Stop" xml:space="preserve"><value>Stop step</value></data>
   <data name="Focus_Edit_Swing" xml:space="preserve"><value>Swing step</value></data>
@@ -7865,6 +7867,7 @@ Continue investigating with the original error below.</value></data>
   <data name="Focus_Edit_Number" xml:space="preserve"><value>Enter a valid number.</value></data>
   <data name="Focus_Edit_InvalidTimeout" xml:space="preserve"><value>Enter a positive timeout with up to three decimal places.</value></data>
   <data name="Focus_Edit_InvalidFine" xml:space="preserve"><value>The fine step must be a positive integer within the search range.</value></data>
+  <data name="Focus_Edit_InvalidFitTolerance" xml:space="preserve"><value>Fit score tolerance must be between 0% and 100%.</value></data>
   <data name="Focus_Edit_EvaluationRequired" xml:space="preserve"><value>Select a sharpness metric.</value></data>
   <data name="Focus_Edit_OtherRule" xml:space="preserve"><value>Fine focus starts at the current position. Its first step depends on the swing, reduction factor and stop step.</value></data>
   <data name="Focus_Edit_LinkedRule" xml:space="preserve"><value>Fine step uses swing × reduction, with at least one step of motion. Stop step affects fine focus only.</value></data>

@@ -5260,6 +5260,8 @@
   <data name="Focus_Edit_Link" xml:space="preserve"><value>恢复联动</value></data>
   <data name="Focus_Edit_Evaluation" xml:space="preserve"><value>清晰度评价方式</value></data>
   <data name="Focus_Edit_Score" xml:space="preserve"><value>评价值下限</value></data>
+  <data name="Focus_Edit_FitTolerance" xml:space="preserve"><value>拟合评分容差（%）</value></data>
+  <data name="Focus_Edit_FitToleranceHint" xml:space="preserve"><value>允许拟合点实拍分低于细扫最高分的百分比。设为 0 时只接受更高分。</value></data>
   <data name="Focus_Edit_Timeout" xml:space="preserve"><value>总超时（秒）</value></data>
   <data name="Focus_Edit_Stop" xml:space="preserve"><value>停止步长</value></data>
   <data name="Focus_Edit_Swing" xml:space="preserve"><value>摆动步长</value></data>
@@ -5274,6 +5276,7 @@
   <data name="Focus_Edit_Number" xml:space="preserve"><value>请输入有效的数值。</value></data>
   <data name="Focus_Edit_InvalidTimeout" xml:space="preserve"><value>总超时须大于 0，最多保留三位小数。</value></data>
   <data name="Focus_Edit_InvalidFine" xml:space="preserve"><value>精定位步进须为正整数，且不能超过搜索范围。</value></data>
+  <data name="Focus_Edit_InvalidFitTolerance" xml:space="preserve"><value>拟合评分容差须在 0% 到 100% 之间。</value></data>
   <data name="Focus_Edit_EvaluationRequired" xml:space="preserve"><value>请选择清晰度评价方式。</value></data>
   <data name="Focus_Edit_OtherRule" xml:space="preserve"><value>微对焦从当前位置开始，起始步长受摆动步长、缩减系数和停止步长限制。</value></data>
   <data name="Focus_Edit_LinkedRule" xml:space="preserve"><value>精定位步进沿用摆动步长与缩减系数的乘积，最小移动 1 步。停止步长只影响微对焦。</value></data>
