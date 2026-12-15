@@ -175,15 +175,21 @@ internal static class StartupMaintenanceController
     internal static void ThrowIfBlocked(App app)
     {
         ThrowIfOpeningBlocked(app, MaintenanceActions.OpenRecovery);
+        ThrowIfWorkActive(app);
+        if (ApplicationUpdateOperation.IsPreparing || ApplicationUpdateOperation.IsCommitted
+            || CombinedUpdateCoordinator.HasPackageMaintenanceProtection || ExitUpdateHandoff.HasActiveUpdateForCleanup())
+            throw new InvalidOperationException(StartupMaintenanceText.Get("UpdateBusy"));
+    }
+
+    internal static void ThrowIfWorkActive(App app, Window? operationDialog = null)
+    {
         var flow = new FlowOperationsRuntimeStatusProvider().Capture();
         if (!flow.Available || flow.IsActive)
             throw new InvalidOperationException(StartupMaintenanceText.Get("FlowBusy"));
         if (CopilotAgentTaskHost.Shared.IsActive || CopilotAgentTaskHost.Shared.QueuedCount > 0
             || CopilotBackgroundShellCommandRegistry.Shared.HasActiveCommands
-            || app.Windows.Cast<Window>().Any(HasBusyView))
+            || app.Windows.Cast<Window>().Any(window => !ReferenceEquals(window, operationDialog) && HasBusyView(window)))
             throw new InvalidOperationException(StartupMaintenanceText.Get("TaskBusy"));
-        if (CombinedUpdateCoordinator.HasPackageMaintenanceProtection || ExitUpdateHandoff.HasActiveUpdateForCleanup())
-            throw new InvalidOperationException(StartupMaintenanceText.Get("UpdateBusy"));
     }
 
     internal static void ThrowIfOpeningBlocked(App app, string actionId)

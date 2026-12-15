@@ -447,7 +447,6 @@ namespace ColorVision.UI.Plugins
 
             string? restoreRoot = null;
             ExitUpdateHandoffState? handoffState = null;
-            bool handoffStarted = false;
             try
             {
                 restoreRoot = Path.Combine(Path.GetTempPath(), $"ColorVisionPluginRestore-{Guid.NewGuid():N}");
@@ -465,9 +464,9 @@ namespace ColorVision.UI.Plugins
                     }
                 }, cancellationToken);
 
-                ConfigService.Instance.SaveConfigs();
-                PluginLoaderConfig.Instance.Save();
-                ApplicationUpdateProcessCoordinator.CloseOtherApplicationProcesses();
+                cancellationToken.ThrowIfCancellationRequested();
+                using var operation = ApplicationUpdateOperation.Begin();
+                PluginUpdater.SavePluginSettings();
 
                 string executablePath = Environment.ProcessPath
                     ?? Process.GetCurrentProcess().MainModule?.FileName
@@ -501,24 +500,13 @@ namespace ColorVision.UI.Plugins
                     startInfo.Verb = "runas";
                 }
 
-                using Process restoreProcess = ExitUpdateHandoff.Start(handoffState, startInfo);
-                handoffStarted = true;
-                try
-                {
-                    ApplicationUpdateShutdown.Request();
-                }
-                catch (Exception ex)
-                {
-                    log.Error("Plugin recovery updater started, but application shutdown could not be requested. The handoff remains active.", ex);
-                }
+                cancellationToken.ThrowIfCancellationRequested();
+                operation.Start(startInfo, handoffState);
             }
             catch
             {
-                if (!handoffStarted)
-                {
-                    ExitUpdateHandoff.Clear(handoffState);
-                    TryDeleteDirectory(restoreRoot);
-                }
+                ExitUpdateHandoff.Clear(handoffState);
+                TryDeleteDirectory(restoreRoot);
                 throw;
             }
         }

@@ -283,7 +283,8 @@ namespace ColorVision
             // 窗口关闭时自动保存布局
             this.Closing += (s, e) =>
             {
-                if (!EditorDocumentService.TryCloseAllDocuments())
+                if (ApplicationUpdateOperation.IsPreparing
+                    || (!ApplicationUpdateOperation.IsCommitted && !EditorDocumentService.TryCloseAllDocuments()))
                 {
                     e.Cancel = true;
                     return;

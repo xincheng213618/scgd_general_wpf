@@ -30,7 +30,6 @@ namespace ColorVision.UI.Plugins
 
             string? tempDirectory = null;
             ExitUpdateHandoffState? handoffState = null;
-            bool handoffStarted = false;
             try
             {
                 string programDirectory = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
@@ -54,8 +53,8 @@ namespace ColorVision.UI.Plugins
                 targetPluginDirectories = targetPluginDirectories.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 if (targetPluginDirectories.Count == 0) return;
 
-                ConfigService.Instance.SaveConfigs();
-                PluginLoaderConfig.Instance.Save();
+                using var operation = ApplicationUpdateOperation.Begin();
+                SavePluginSettings();
 
                 tempDirectory = Path.Combine(Path.GetTempPath(), $"ColorVisionPluginsUpdate-{Guid.NewGuid():N}");
                 Directory.CreateDirectory(tempDirectory);
@@ -64,7 +63,6 @@ namespace ColorVision.UI.Plugins
                 string executablePath = Path.Combine(programDirectory, executableName);
                 File.WriteAllText(batchFilePath, string.Empty);
                 handoffState = ExitUpdateHandoff.Prepare(programDirectory, tempDirectory);
-                ApplicationUpdateProcessCoordinator.CloseOtherApplicationProcesses();
                 GenerateDeleteBatchFile(batchFilePath, targetPluginDirectories, executablePath, Environment.ProcessId, handoffState);
 
                 ProcessStartInfo startInfo = new()
@@ -80,30 +78,15 @@ namespace ColorVision.UI.Plugins
                     startInfo.WindowStyle = ProcessWindowStyle.Normal;
                 }
 
-                using Process updateProcess = ExitUpdateHandoff.Start(handoffState, startInfo);
-                handoffStarted = true;
-                try
-                {
-                    ApplicationUpdateShutdown.Request();
-                }
-                catch (Exception ex)
-                {
-                    log.Error("Plugin deletion updater started, but application shutdown could not be requested. The handoff remains active.", ex);
-                }
+                operation.Start(startInfo, handoffState);
             }
             catch (Exception ex)
             {
-                if (!handoffStarted)
-                {
-                    ExitUpdateHandoff.Clear(handoffState);
-                    TryDeleteDirectory(tempDirectory);
-                    log.Error("Plugin deletion failed before updater batch started.", ex);
+                ExitUpdateHandoff.Clear(handoffState);
+                TryDeleteDirectory(tempDirectory);
+                log.Warn("Plugin deletion was not started.", ex);
+                if (ex is not OperationCanceledException)
                     MessageBox.Show($"Delete failed: {ex.Message}");
-                }
-                else
-                {
-                    log.Error("Plugin deletion handoff is active; updater staging and marker were preserved.", ex);
-                }
             }
         }
 
@@ -151,20 +134,18 @@ namespace ColorVision.UI.Plugins
         public static void UpdatePluginWithRestartArguments(string? restartArguments, params string[] downloadPaths) =>
             UpdatePluginFromSource(restartArguments, null, downloadPaths);
 
-        internal static void UpdatePluginFromSource(string? restartArguments, Uri? historyEndpoint, params string[] downloadPaths)
+        public static bool TryUpdatePlugin(params string[] downloadPaths) =>
+            UpdatePluginFromSource("-c MenuPluginManager", null, downloadPaths);
+
+        internal static bool UpdatePluginFromSource(string? restartArguments, Uri? historyEndpoint, params string[] downloadPaths)
         {
-            if (downloadPaths == null || downloadPaths.Length == 0) return;
+            if (downloadPaths == null || downloadPaths.Length == 0) return false;
 
             string? tempRoot = null;
             ExitUpdateHandoffState? handoffState = null;
-            bool handoffStarted = false;
             try
             {
-                // 1. 保存配置（原逻辑）
-                ConfigService.Instance.SaveConfigs();
-                PluginLoaderConfig.Instance.Save();
-
-                // 2. 定义临时与目标路径
+                // 定义临时与目标路径
                 tempRoot = Path.Combine(Path.GetTempPath(), $"ColorVisionPluginsUpdate-{Guid.NewGuid():N}");
                 string stageRoot = Path.Combine(tempRoot, "ColorVision");
                 string stagingRoot = Path.Combine(stageRoot, "Plugins");
@@ -179,10 +160,10 @@ namespace ColorVision.UI.Plugins
                 if (string.IsNullOrEmpty(exeName))
                     throw new InvalidOperationException("Cannot determine the current executable file name.");
 
-                // 3. 创建本次更新独立的临时目录
+                // 创建本次更新独立的临时目录
                 Directory.CreateDirectory(stagingRoot);
 
-                // 4. Manifest packages are complete plugin directories. Legacy packages keep
+                // Manifest packages are complete plugin directories. Legacy packages keep
                 // their historical overlay layout in an isolated compatibility stage.
                 PluginPackageStagingPlan stagingPlan = StagePluginPackagesForUpdate(
                     downloadPaths,
@@ -190,12 +171,13 @@ namespace ColorVision.UI.Plugins
                     legacyStagingRoot,
                     Path.Combine(tempRoot, "Packages"));
 
-                // 5. Close other processes from this exact installation, then create and verify
-                // a persistent backup for every installed manifest target before any overwrite.
+                using var operation = ApplicationUpdateOperation.Begin();
+                SavePluginSettings();
+
+                // Create and verify a persistent backup for every installed manifest target before any overwrite.
                 string batchFilePath = Path.Combine(tempRoot, "update.bat");
                 File.WriteAllText(batchFilePath, string.Empty);
                 handoffState = ExitUpdateHandoff.Prepare(baseDir, tempRoot);
-                ApplicationUpdateProcessCoordinator.CloseOtherApplicationProcesses();
                 foreach (string pluginId in stagingPlan.ManifestPluginIds)
                 {
                     if (!TryGetPluginTargetDirectory(programPluginsDirectory, pluginId, out string targetPluginDirectory))
@@ -218,7 +200,7 @@ namespace ColorVision.UI.Plugins
                     installed: installed
                 );
 
-                // 6. 启动批处理（管理员权限：如果安装在 Program Files 下）
+                // 安装目录不可写时请求管理员权限。
                 var psi = new ProcessStartInfo
                 {
                     FileName = batchFilePath,
@@ -234,31 +216,26 @@ namespace ColorVision.UI.Plugins
 
                 // 主程序、插件和组合更新共用同一份完整程序快照策略。
                 ApplicationSnapshotService.Instance.CreateUpdateSnapshotIfEnabled();
-                using Process updateProcess = ExitUpdateHandoff.Start(handoffState, psi);
-                handoffStarted = true;
-                try
-                {
-                    ApplicationUpdateShutdown.Request();
-                }
-                catch (Exception ex)
-                {
-                    log.Error("Plugin updater started, but application shutdown could not be requested. The handoff remains active.", ex);
-                }
+                operation.Start(psi, handoffState);
+                return true;
             }
             catch (Exception ex)
             {
-                if (!handoffStarted)
-                {
-                    ExitUpdateHandoff.Clear(handoffState);
-                    TryDeleteDirectory(tempRoot);
-                    log.Error("Plugin update failed before updater batch started.", ex);
+                ExitUpdateHandoff.Clear(handoffState);
+                TryDeleteDirectory(tempRoot);
+                log.Warn("Plugin update was not started.", ex);
+                if (ex is not OperationCanceledException)
                     MessageBox.Show($"Update failed: {ex.Message}");
-                }
-                else
-                {
-                    log.Error("Plugin update handoff is active; updater staging and marker were preserved.", ex);
-                }
+                return false;
             }
+        }
+
+        internal static void SavePluginSettings()
+        {
+            // The main application saves on its dispatcher after document consent.
+            if (Application.Current is not IUpdateShutdownHost)
+                ConfigService.Instance.SaveConfigs();
+            PluginLoaderConfig.Instance.Save();
         }
 
         private static void TryDeleteDirectory(string? directory)

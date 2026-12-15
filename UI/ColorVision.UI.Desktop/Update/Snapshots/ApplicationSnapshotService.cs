@@ -541,41 +541,44 @@ namespace ColorVision.Update
             string restoreRoot = Path.Combine(Path.GetTempPath(), "ColorVisionSnapshotRestore");
             Directory.CreateDirectory(restoreRoot);
             string stageDirectory = Path.Combine(restoreRoot, Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(stageDirectory);
-
-            ZipFile.ExtractToDirectory(snapshot.FilePath, stageDirectory, true);
-            cancellationToken.ThrowIfCancellationRequested();
-
-            string manifestPath = Path.Combine(stageDirectory, ManifestFileName);
-            if (File.Exists(manifestPath))
-                File.Delete(manifestPath);
-
-            string programDirectory = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
-            string executableName = Path.GetFileName(Environment.ProcessPath) ?? "ColorVision.exe";
-            RemoveShellExtensionFilesFromRestoreStage(stageDirectory);
-
-            string batchPath = Path.Combine(stageDirectory, "update.bat");
-            File.WriteAllText(batchPath, string.Empty);
-            ExitUpdateHandoffState handoffState = ExitUpdateHandoff.Prepare(programDirectory, stageDirectory);
-            ExternalUpdateBatchScript.Write(batchPath, CreateRestoreBatch(stageDirectory, programDirectory, executableName, Environment.ProcessId, handoffState));
-
-            ProcessStartInfo startInfo = new()
-            {
-                FileName = batchPath,
-                UseShellExecute = true,
-                WindowStyle = ProcessWindowStyle.Hidden,
-            };
-
-            if (!ApplicationUpdatePrivilegeBroker.TryPrepareApplicationDirectory())
-            {
-                startInfo.Verb = "runas";
-                startInfo.WindowStyle = ProcessWindowStyle.Normal;
-            }
-
+            ExitUpdateHandoffState? handoffState = null;
             try
             {
-                using Process restoreProcess = ExitUpdateHandoff.Start(handoffState, startInfo);
-                ApplicationUpdateShutdown.Request();
+                Directory.CreateDirectory(stageDirectory);
+
+                ZipFile.ExtractToDirectory(snapshot.FilePath, stageDirectory, true);
+                cancellationToken.ThrowIfCancellationRequested();
+
+                string manifestPath = Path.Combine(stageDirectory, ManifestFileName);
+                if (File.Exists(manifestPath))
+                    File.Delete(manifestPath);
+
+                string programDirectory = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
+                string executableName = Path.GetFileName(Environment.ProcessPath) ?? "ColorVision.exe";
+                RemoveShellExtensionFilesFromRestoreStage(stageDirectory);
+
+                string batchPath = Path.Combine(stageDirectory, "update.bat");
+                File.WriteAllText(batchPath, string.Empty);
+                using var operation = ApplicationUpdateOperation.Begin(restoringSnapshot: true);
+                handoffState = ExitUpdateHandoff.Prepare(programDirectory, stageDirectory);
+                ExternalUpdateBatchScript.Write(batchPath, CreateRestoreBatch(stageDirectory, programDirectory, executableName, Environment.ProcessId, handoffState));
+
+                ProcessStartInfo startInfo = new()
+                {
+                    FileName = batchPath,
+                    UseShellExecute = true,
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                    WorkingDirectory = stageDirectory,
+                };
+
+                if (!ApplicationUpdatePrivilegeBroker.TryPrepareApplicationDirectory())
+                {
+                    startInfo.Verb = "runas";
+                    startInfo.WindowStyle = ProcessWindowStyle.Normal;
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                operation.Start(startInfo, handoffState);
             }
             catch
             {

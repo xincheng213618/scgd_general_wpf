@@ -711,7 +711,8 @@ namespace ColorVision
                         handoffState = ApplicationExitCleanup.RunSocketBeforePrefetchedUpdate(
                             _isSessionEnding,
                             () => new ApplicationExitHandoffState(
-                                Update.ExitUpdateHandoff.IsUpdateActive(AppDomain.CurrentDomain.BaseDirectory),
+                                Update.ApplicationUpdateOperation.IsCommitted || Update.ApplicationUpdateOperation.IsPreparing
+                                    || Update.ExitUpdateHandoff.IsUpdateActive(AppDomain.CurrentDomain.BaseDirectory),
                                 _isSingleInstanceReplacement
                                     || Update.ApplicationUpdateProcessCoordinator.IsSingleInstanceReplacementRequested(Environment.ProcessId)),
                             () =>
