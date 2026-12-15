@@ -650,7 +650,7 @@ namespace ColorVision.UI.Tests
                     break;
                 case "transaction":
                     const string start = "set \"PLUGIN_TRANSACTION_ROOT=";
-                    string assignment = Assert.Single(batch.Split('\n').Where(line => line.StartsWith(start, StringComparison.Ordinal)));
+                    string assignment = Assert.Single(batch.Split('\n'), line => line.StartsWith(start, StringComparison.Ordinal));
                     string directory = assignment[start.Length..].TrimEnd('\r', '"');
                     Assert.Equal(Path.GetFullPath(plugins), Path.GetDirectoryName(Path.GetFullPath(directory)));
                     Directory.CreateDirectory(directory);

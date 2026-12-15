@@ -120,7 +120,7 @@ public sealed class MenuActionTests
 
     public sealed class Provider<T> : IMenuItemProvider
     {
-        public static int Calls { get; set; }
+        internal static int Calls { get; set; }
         public IEnumerable<MenuItemMetadata> GetMenuItems()
         {
             Calls++;
@@ -145,7 +145,7 @@ public sealed class MenuActionTests
     {
         public override string OwnerGuid => RootId;
         public override string Header => "_Direct";
-        public static int CommandReads { get; set; }
+        internal static int CommandReads { get; set; }
         public override ICommand Command
         {
             get { CommandReads++; return ApplicationCommands.Open; }
@@ -168,7 +168,7 @@ public sealed class MenuActionTests
     [MenuItemAttribute("Lazy", OwnerGuid = RootId)]
     public sealed class LazyAction<T>
     {
-        public static int Constructed { get; set; }
+        internal static int Constructed { get; set; }
         public LazyAction() => Constructed++;
         public void Execute() { }
     }
@@ -177,6 +177,6 @@ public sealed class MenuActionTests
     public sealed class AmbiguousAction<T>
     {
         public void Execute() { }
-        public void Execute<U>() { }
+        public void Execute<TValue>() { }
     }
 }
