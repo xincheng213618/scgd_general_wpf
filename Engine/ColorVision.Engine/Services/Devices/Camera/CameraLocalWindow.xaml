@@ -107,8 +107,6 @@
                         <Button x:Name="btn_close" Margin="3,0,0,0" Padding="5" Click="btn_close_Click" Content="{x:Static properties:Resources.Close}" IsEnabled="False" />
                     </UniformGrid>
 
-                    <TextBlock x:Name="MotorStatusText" Margin="0,3,0,0" Visibility="Collapsed" TextWrapping="Wrap"
-                               AutomationProperties.LiveSetting="Polite"/>
                     <TextBlock x:Name="MotorReadout" Margin="0,2,0,0" Visibility="Collapsed">
                         <Run Text="{engine:EngineLang CameraPanel_MotorPosition}"/>
                         <Run Text="{Binding Config.MotorConfig.Readout.Position, Mode=OneWay, TargetNullValue=—}"/>

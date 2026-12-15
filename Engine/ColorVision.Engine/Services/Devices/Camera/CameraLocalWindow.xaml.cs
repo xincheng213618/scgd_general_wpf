@@ -218,9 +218,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             cb_bpp.IsEnabled = canConfigure;
 
             bool canCapture = isConnected && !busy && !awaitingClose;
-            var motor = Device.LocalCameraSession.MotorStatus;
-            Controls.CameraPanelState.ShowMotorStatus(MotorStatusText, motor);
-            MotorReadout.Visibility = motor.CanRead ? Visibility.Visible : Visibility.Collapsed;
+            MotorReadout.Visibility = Device.LocalCameraSession.MotorStatus.CanRead ? Visibility.Visible : Visibility.Collapsed;
             string? calibrationError = GetMissingCalibrationMessage();
             CalibrationAvailabilityText.Text = calibrationError ?? string.Empty;
             CalibrationAvailabilityText.Visibility = calibrationError == null ? Visibility.Collapsed : Visibility.Visible;
@@ -645,6 +643,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     return;
                 }
 
+                int previousVersion = Device.LocalCameraSession.ConnectionVersion;
                 int nErr = await Task.Run(() => Device.LocalCameraSession.Open(cameraId, m_etakeImageMode, m_nBppIndex == 0 ? 8 : 16));
                 if (nErr != cvErrorDefine.CV_ERR_SUCCESS)
                 {
@@ -674,6 +673,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     AttachLiveCallback();
                     UpdateConnectionState(true);
                 }
+                if (!_disposed && Controls.CameraPanelState.GetMotorOpenWarning(Device.LocalCameraSession, previousVersion) is { } warning)
+                    MessageBox1.Show(this, warning, "ColorVision");
             }
             catch (Exception ex)
             {

@@ -1035,7 +1035,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             bool? motorPowerEnabled = Device.CameraBackend.LocalOwned ? Device.LocalCameraSession.MotorPowerEnabled : null;
             var motor = Device.PhyCamera?.Config.MotorConfig ?? Device.Config.MotorConfig;
             var motorStatus = Device.CameraBackend.OpensLocally ? Device.LocalCameraSession.MotorStatus : default;
-            CameraPanelState.ShowMotorStatus(Actions.MotorStatusText, motorStatus);
             bool hardwareFocusRoiSupported = Device.CameraBackend.LocalOwned && motor.IsUseMotor && Device.LocalCameraSession.SupportsHardwareFocusRoiTest;
             Capture.SetFocusOperationState(panelOperating && !readingPosition, state.Busy, _panelAutoFocusButton,
                 _panelOperation?.IsSend == true && !stoppingFocus, stoppingFocus, motorPowerEnabled, hardwareFocusRoiSupported, motorStatus.CanRead);
@@ -1127,6 +1126,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 EnsureTimedButtonOperations();
                 MsgRecord msgRecord;
                 bool serviceOnly = !Device.CameraBackend.OpensLocally;
+                int previousVersion = Device.LocalCameraSession.ConnectionVersion;
                 try { msgRecord = DService.Open(DService.Config.CameraID, Device.Config.TakeImageMode, (int)DService.Config.ImageBpp); }
                 catch (InvalidOperationException ex)
                 {
@@ -1136,7 +1136,10 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 TrackPanelOperation(msgRecord);
                 ServicesHelper.SendTimedCommand(this, button, msgRecord, onTerminalStateChanged: (_, state) =>
                 {
-                    if (state == MsgRecordState.Success) RefreshPanelState();
+                    if (state != MsgRecordState.Success || IsDisposed) return;
+                    RefreshPanelState();
+                    if (!serviceOnly && CameraPanelState.GetMotorOpenWarning(Device.LocalCameraSession, previousVersion) is { } warning)
+                        MessageBox1.Show(Application.Current.GetActiveWindow(), warning, "ColorVision");
                 });
                 DService.TrackPanelFailure(msgRecord, serviceOnly, (_, reason) =>
                 {
@@ -2057,6 +2060,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
             try
             {
+                int previousVersion = Device.LocalCameraSession.ConnectionVersion;
                 (bool isSuccess, string errorMessage) = await Task.Run(() => OpenLocalVideoInternal(restoreSharedPreview));
                 if (IsDisposed) return;
                 if (!isSuccess)
@@ -2091,6 +2095,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     });
                 else StartPreview();
                 logger.Info("视频模式初始化结束");
+                if (localVideoOpened && _sharedLocalVideo && !restoreSharedPreview
+                    && CameraPanelState.GetMotorOpenWarning(Device.LocalCameraSession, previousVersion) is { } warning)
+                    MessageBox1.Show(Application.Current.GetActiveWindow(), warning, "ColorVision");
             }
             catch (Exception ex)
             {
