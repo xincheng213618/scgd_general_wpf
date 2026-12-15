@@ -359,6 +359,17 @@ namespace ColorVision.UI.Desktop.Marketplace
             return true;
         }
 
+        public Task<bool> InstallCombinedUpdateAsync(CombinedPluginUpdatePlan plan, Action? onDownloadFailed = null,
+            CancellationToken cancellationToken = default)
+        {
+            if (!plan.IsComplete || plan.Updates.Count == 0)
+            {
+                onDownloadFailed?.Invoke();
+                return Task.FromResult(false);
+            }
+            return _packageDownloadService.InstallBatchAsync(CreateCombinedUpdateRequests(plan), null, onDownloadFailed, cancellationToken);
+        }
+
         public async Task<bool> PrefetchCombinedUpdateAsync(CombinedPluginUpdatePlan plan, CancellationToken cancellationToken = default)
         {
             var prepared = await PrefetchCombinedUpdateWithProofAsync(plan, cancellationToken).ConfigureAwait(false);

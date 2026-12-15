@@ -608,6 +608,16 @@ namespace ColorVision.UI.Tests
         }
 
         [Fact]
+        public void RefreshFailuresUseOfflineOrUnavailableMessageInsteadOfLatestVersion()
+        {
+            Assert.Null(CombinedUpdateCoordinator.GetRefreshFailureMessage(UpdateServerCheckStatus.Success));
+            Assert.Equal(Resources.UpdatePreviewNoInternetConnectionMessage,
+                CombinedUpdateCoordinator.GetRefreshFailureMessage(UpdateServerCheckStatus.NoInternetConnection));
+            Assert.Equal(Resources.UpdatePreviewServerUnavailableMessage,
+                CombinedUpdateCoordinator.GetRefreshFailureMessage(UpdateServerCheckStatus.ServerUnavailable));
+        }
+
+        [Fact]
         public void InteractiveUpdateCheckRetriesOnlyTransientServerFailures()
         {
             Assert.False(CombinedUpdateCoordinator.ShouldRetryInteractiveCheck(UpdateServerCheckStatus.Success));

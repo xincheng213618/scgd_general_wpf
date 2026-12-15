@@ -261,6 +261,35 @@ namespace ColorVision.UI.Tests
         }
 
         [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task BatchReportsTheHandoffResultAfterAllPackagesAreChecked(bool accepted)
+        {
+            string path = CreatePackage("PluginA", "1.0.0", """{"id":"PluginA","version":"1.0.0"}""");
+            var client = new FakeMarketplacePackageClient { ExistingFileResolver = (_, _, _, _) => path };
+            var installer = new FakeMarketplacePackageInstaller { Accept = accepted };
+            var service = CreateService(client, new FakeMarketplacePackageDownloader(), installer, new FakeMarketplacePackageUi(_downloadDirectory));
+            bool downloadError = false;
+            bool started = await service.InstallBatchAsync([CreateRequest("PluginA", "1.0.0")], null,
+                () => downloadError = true, CancellationToken.None);
+            Assert.Equal(accepted, started);
+            Assert.False(downloadError);
+            Assert.Single(installer.InstallCalls);
+        }
+
+        [Fact]
+        public async Task ValidPackageIsNotReportedAsInstalledWhenHandoffIsDeclined()
+        {
+            string path = CreatePackage("PluginA", "1.0.0", """{"id":"PluginA","version":"1.0.0"}""");
+            var client = new FakeMarketplacePackageClient { ExistingFileResolver = (_, _, _, _) => path };
+            var installer = new FakeMarketplacePackageInstaller { Accept = false };
+            var service = CreateService(client, new FakeMarketplacePackageDownloader(), installer, new FakeMarketplacePackageUi(_downloadDirectory));
+
+            Assert.False(await service.InstallPackageAsync(CreateRequest("PluginA", "1.0.0")));
+            Assert.Single(installer.InstallCalls);
+        }
+
+        [Theory]
         [InlineData("1.0.0.0", true)]
         [InlineData("1.0.1", false)]
         [InlineData("1.0.0-preview", false)]
@@ -627,6 +656,13 @@ namespace ColorVision.UI.Tests
         private sealed class FakeMarketplacePackageInstaller : IMarketplacePackageInstaller
         {
             public List<InstallInvocation> InstallCalls { get; } = new();
+            public bool Accept { get; init; } = true;
+
+            public bool TryInstallFromSource(string? restartArguments, Uri? historyEndpoint, params string[] packagePaths)
+            {
+                Install(restartArguments, packagePaths);
+                return Accept;
+            }
 
             public void Install(string? restartArguments, params string[] packagePaths)
             {

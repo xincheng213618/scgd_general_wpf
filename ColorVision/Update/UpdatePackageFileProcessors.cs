@@ -19,8 +19,9 @@ namespace ColorVision.Update
             if (!AutoUpdater.IsIncrementalPackageFileReady(filePath))
                 return new FileOpenRouteResult(true, false, "不是有效的增量更新包。");
 
-            AutoUpdater.RestartIsIncrementApplication(new[] { filePath }, null);
-            return new FileOpenRouteResult(true, true);
+            bool started = AutoUpdater.TryStartIncrementalApplicationUpdate(
+                [filePath], null, restartApplication: true, allowElevationFallback: true, showErrors: true);
+            return new FileOpenRouteResult(true, started);
         }
     }
 
@@ -34,8 +35,7 @@ namespace ColorVision.Update
             if (!PluginUpdater.IsPluginPackageFileReady(filePath))
                 return new FileOpenRouteResult(true, false, "不是有效的插件包。");
 
-            PluginUpdater.UpdatePlugin(filePath);
-            return new FileOpenRouteResult(true, true);
+            return new FileOpenRouteResult(true, PluginUpdater.TryUpdatePlugin(filePath));
         }
     }
 
@@ -56,8 +56,7 @@ namespace ColorVision.Update
                 using ZipArchive archive = ZipFile.OpenRead(filePath);
                 if (archive.Entries.Any(IsTopLevelPluginManifest))
                 {
-                    PluginUpdater.UpdatePlugin(filePath);
-                    return new FileOpenRouteResult(true, true);
+                    return new FileOpenRouteResult(true, PluginUpdater.TryUpdatePlugin(filePath));
                 }
             }
             catch (Exception ex)

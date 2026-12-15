@@ -48,6 +48,13 @@ namespace ColorVision.UI.Desktop.Marketplace
 
         void InstallFromSource(string? restartArguments, Uri? historyEndpoint, params string[] packagePaths) =>
             Install(restartArguments, packagePaths);
+
+        // Existing adapters have no failure channel. New ones can report cancellation or a failed handoff.
+        bool TryInstallFromSource(string? restartArguments, Uri? historyEndpoint, params string[] packagePaths)
+        {
+            InstallFromSource(restartArguments, historyEndpoint, packagePaths);
+            return true;
+        }
     }
 
     public interface IMarketplacePackageUi
@@ -117,7 +124,14 @@ namespace ColorVision.UI.Desktop.Marketplace
 
         public void InstallFromSource(string? restartArguments, Uri? historyEndpoint, params string[] packagePaths)
         {
-            PluginUpdater.UpdatePluginFromSource(restartArguments, historyEndpoint, packagePaths);
+            TryInstallFromSource(restartArguments, historyEndpoint, packagePaths);
+        }
+
+        public bool TryInstallFromSource(string? restartArguments, Uri? historyEndpoint, params string[] packagePaths)
+        {
+            bool Start() => PluginUpdater.UpdatePluginFromSource(restartArguments, historyEndpoint, packagePaths);
+            var dispatcher = Application.Current?.Dispatcher;
+            return dispatcher == null || dispatcher.CheckAccess() ? Start() : dispatcher.Invoke(Start);
         }
     }
 
@@ -504,8 +518,7 @@ namespace ColorVision.UI.Desktop.Marketplace
 
             await UpdateDownloadHistory.WaitForPackageDeliveriesAsync([packagePath], cancellationToken).ConfigureAwait(false);
             cancellationToken.ThrowIfCancellationRequested();
-            _installer.InstallFromSource(restartArguments, package.HistoryEndpoint, packagePath);
-            return true;
+            return _installer.TryInstallFromSource(restartArguments, package.HistoryEndpoint, packagePath);
         }
 
         public bool TryValidateBatchInstall(IEnumerable<string> packagePaths, IEnumerable<MarketplacePackageRequest>? requests = null)
@@ -537,10 +550,10 @@ namespace ColorVision.UI.Desktop.Marketplace
 
         public void StartBackgroundBatchInstall(IEnumerable<MarketplacePackageRequest> requests, string? restartArguments = null, Action? onEmpty = null, CancellationToken cancellationToken = default)
         {
-            _ = StartBackgroundBatchInstallCoreAsync(requests, restartArguments, onEmpty, cancellationToken);
+            _ = InstallBatchAsync(requests, restartArguments, onEmpty, cancellationToken);
         }
 
-        private async Task StartBackgroundBatchInstallCoreAsync(IEnumerable<MarketplacePackageRequest> requests, string? restartArguments, Action? onEmpty, CancellationToken cancellationToken)
+        internal async Task<bool> InstallBatchAsync(IEnumerable<MarketplacePackageRequest> requests, string? restartArguments, Action? onEmpty, CancellationToken cancellationToken)
         {
             try
             {
@@ -550,14 +563,14 @@ namespace ColorVision.UI.Desktop.Marketplace
                 if (packages.Count == 0)
                 {
                     RunOnUIThread(() => onEmpty?.Invoke());
-                    return;
+                    return false;
                 }
 
                 if (packages.Count != distinctRequests.Count)
                 {
                     log.Warn($"Marketplace background batch install aborted: expected {distinctRequests.Count} packages, got {packages.Count}.");
                     RunOnUIThread(() => onEmpty?.Invoke());
-                    return;
+                    return false;
                 }
 
                 string[] packagePaths = packages.Select(package => package.Path).ToArray();
@@ -565,14 +578,14 @@ namespace ColorVision.UI.Desktop.Marketplace
                 if (!ValidatePreparedPackages(packages, showError: true))
                 {
                     RunOnUIThread(() => onEmpty?.Invoke());
-                    return;
+                    return false;
                 }
 
                 await UpdateDownloadHistory.WaitForPackageDeliveriesAsync(packagePaths, cancellationToken).ConfigureAwait(false);
                 cancellationToken.ThrowIfCancellationRequested();
                 Uri? endpoint = packages[0].HistoryEndpoint;
-                _installer.InstallFromSource(restartArguments, packages.All(package => Equals(package.HistoryEndpoint, endpoint)) ? endpoint : null,
-                    packagePaths);
+                return _installer.TryInstallFromSource(restartArguments,
+                    packages.All(package => Equals(package.HistoryEndpoint, endpoint)) ? endpoint : null, packagePaths);
             }
             catch (OperationCanceledException)
             {
@@ -580,9 +593,10 @@ namespace ColorVision.UI.Desktop.Marketplace
             }
             catch (Exception ex)
             {
-                log.Error($"StartBackgroundBatchInstallCoreAsync failed: {ex.Message}", ex);
+                log.Error($"Plugin batch installation failed: {ex.Message}", ex);
                 RunOnUIThread(() => onEmpty?.Invoke());
             }
+            return false;
         }
 
         private static List<MarketplacePackageRequest> GetDistinctRequests(IEnumerable<MarketplacePackageRequest> requests)

@@ -143,12 +143,16 @@ namespace ColorVision
             Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
 
             string inputFile = parser.GetValue("input");
-            if (exportFile == null && Update.StartupUpdatePackageHandler.Classify(inputFile) != Update.StartupUpdatePackageKind.None)
+            if (exportFile == null)
             {
-                if (Update.StartupUpdatePackageHandler.HandleIfUpdatePackage(inputFile))
+                var outcome = Update.StartupUpdatePackageHandler.HandleIfUpdatePackage(inputFile);
+                if (outcome != Update.StartupUpdateOutcome.NotHandled)
                 {
-                    // A successful update handoff exits the process. Reaching here means preparation failed.
-                    Environment.Exit(-1);
+                    // No application services or recovery session have been started. WPF shutdown
+                    // can still be pending after a successful handoff returns to this dispatcher.
+                    Exit -= Application_Exit;
+                    if (outcome == Update.StartupUpdateOutcome.Failed)
+                        Shutdown(-1);
                     return;
                 }
             }

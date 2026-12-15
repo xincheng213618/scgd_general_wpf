@@ -36,6 +36,8 @@ namespace ColorVision.Update
             : LatestVersion;
     }
 
+    internal enum UpdateStartResult { DownloadFailed, NotStarted, HandedOff }
+
     internal enum UpdateServerCheckStatus
     {
         Success,
@@ -397,74 +399,64 @@ namespace ColorVision.Update
             };
         }
 
-        public static void StartUpdatePlan(AutoUpdatePlan plan, Action? downloadFailedAction = null)
-        {
-            _ = StartUpdatePlanAsync(plan, downloadFailedAction);
-        }
+        public static void StartUpdatePlan(AutoUpdatePlan plan, Action? downloadFailedAction = null) =>
+            _ = NotifyOnFailureAsync(StartUpdatePlanAsync(plan), downloadFailedAction);
 
-        public static void StartFullUpdate(Version version, Action? downloadFailedAction = null)
-        {
+        public static void StartFullUpdate(Version version, Action? downloadFailedAction = null) =>
             StartFullUpdate(version, downloadFailedAction, sourceUrl: null);
+
+        internal static void StartFullUpdate(Version version, Action? downloadFailedAction, string? sourceUrl) =>
+            _ = NotifyOnFailureAsync(StartFullUpdateAsync(version, sourceUrl), downloadFailedAction);
+
+        private static async Task NotifyOnFailureAsync(Task<UpdateStartResult> update, Action? failed)
+        {
+            if (await update.ConfigureAwait(false) != UpdateStartResult.HandedOff && failed != null)
+                PostToUiThread(failed);
         }
 
-        internal static void StartFullUpdate(Version version, Action? downloadFailedAction, string? sourceUrl,
-            IReadOnlyList<string>? alreadyDownloadedPackages = null)
-        {
-            AutoUpdatePlan plan = new()
+        internal static Task<UpdateStartResult> StartFullUpdateAsync(Version version, string? sourceUrl,
+            IReadOnlyList<string>? alreadyDownloadedPackages = null) =>
+            StartUpdatePlanAsync(new AutoUpdatePlan
             {
                 CurrentVersion = CurrentVersion ?? version,
                 LatestVersion = version,
-                VersionsToApply = new[] { version },
+                VersionsToApply = [version],
                 IsIncremental = false,
                 SourceUrl = sourceUrl,
-            };
-            _ = StartUpdatePlanAsync(plan, downloadFailedAction, alreadyDownloadedPackages);
-        }
+            }, alreadyDownloadedPackages);
 
-        private static async Task StartUpdatePlanAsync(AutoUpdatePlan plan, Action? downloadFailedAction,
+        internal static async Task<UpdateStartResult> StartUpdatePlanAsync(AutoUpdatePlan plan,
             IReadOnlyList<string>? alreadyDownloadedPackages = null)
         {
             try
             {
                 PreparedApplicationPackages prepared = await PrepareUpdatePlanPackagesAsync(
-                    plan,
-                    showDownloadWindow: true,
-                    CancellationToken.None).ConfigureAwait(false);
+                    plan, showDownloadWindow: true, CancellationToken.None).ConfigureAwait(false);
                 IReadOnlyList<string> packagePaths = prepared.Paths;
+                if (plan.IsIncremental && RequiresFullInstallerFallback(plan.VersionsToApply.Distinct().Count(), packagePaths.Count))
+                {
+                    log.Warn($"Incremental update chain is incomplete; falling back to the full installer for {plan.LatestVersion}.");
+                    return await StartFullUpdateAsync(plan.LatestVersion, prepared.SourceUrl, alreadyDownloadedPackages).ConfigureAwait(false);
+                }
+                if (!plan.IsIncremental && packagePaths.Count != 1)
+                {
+                    log.Error($"Full installer download failed for {plan.TargetVersion}.");
+                    return UpdateStartResult.DownloadFailed;
+                }
+
                 IEnumerable<string> receiptPackagePaths = alreadyDownloadedPackages == null
                     ? packagePaths : packagePaths.Concat(alreadyDownloadedPackages);
-
-                if (plan.IsIncremental)
-                {
-                    int expectedCount = plan.VersionsToApply.Distinct().Count();
-                    if (RequiresFullInstallerFallback(expectedCount, packagePaths.Count))
-                    {
-                        log.Warn($"Incremental update chain is incomplete; falling back to the full installer for {plan.LatestVersion}.");
-                        PostToUiThread(() => StartFullUpdate(plan.LatestVersion, downloadFailedAction, prepared.SourceUrl, alreadyDownloadedPackages));
-                        return;
-                    }
-
-                    await UpdateDownloadHistory.WaitForPackageDeliveriesAsync(receiptPackagePaths).ConfigureAwait(false);
-                    if (!UpdateIncrementalApplications(packagePaths, prepared.SourceUrl))
-                        PostToUiThread(() => downloadFailedAction?.Invoke());
-                    return;
-                }
-
-                if (packagePaths.Count == 1)
-                {
-                    await UpdateDownloadHistory.WaitForPackageDeliveriesAsync(receiptPackagePaths).ConfigureAwait(false);
-                    if (!TryRestartApplication(packagePaths[0], showError: true))
-                        PostToUiThread(() => downloadFailedAction?.Invoke());
-                    return;
-                }
-
-                log.Error($"Full installer download failed for {plan.TargetVersion}.");
-                PostToUiThread(() => downloadFailedAction?.Invoke());
+                await UpdateDownloadHistory.WaitForPackageDeliveriesAsync(receiptPackagePaths).ConfigureAwait(false);
+                bool started = plan.IsIncremental
+                    ? UpdateIncrementalApplications(packagePaths, prepared.SourceUrl)
+                    : TryRestartApplication(packagePaths[0], showError: true);
+                return started ? UpdateStartResult.HandedOff : UpdateStartResult.NotStarted;
             }
+            catch (OperationCanceledException) { return UpdateStartResult.NotStarted; }
             catch (Exception ex)
             {
                 log.Error("Application update download failed.", ex);
-                PostToUiThread(() => downloadFailedAction?.Invoke());
+                return UpdateStartResult.DownloadFailed;
             }
         }
 
