@@ -27,7 +27,12 @@ namespace ColorVision.UI
     public class AssemblyHandler: IAssemblyService
     {
         private static readonly ILog Log = LogManager.GetLogger(typeof(AssemblyHandler));
-        private static readonly Lazy<AssemblyHandler> LazyInstance = new(() => new AssemblyHandler());
+        private static readonly Lazy<AssemblyHandler> LazyInstance = new(() =>
+        {
+            var handler = new AssemblyHandler(registeredAssembliesOnly: false);
+            AssemblyService.SetInstance(handler);
+            return handler;
+        });
         /// <summary>
         /// Gets the singleton instance of AssemblyHandler
         /// </summary>
@@ -43,9 +48,12 @@ namespace ColorVision.UI
             "Newtonsoft", "EntityFramework", "log4net", "HandyControl"
         };
 
-        private Assembly[]? _assemblies;
+        private volatile Assembly[]? _assemblies;
         private readonly HashSet<Assembly> _registeredAssemblies = new();
-        private readonly ConcurrentDictionary<Assembly, Type[]> _assemblyTypeCache = new();
+        private ConcurrentDictionary<Assembly, Type[]> _assemblyTypeCache = new();
+        private ConcurrentDictionary<Assembly, Type[]> _partialTypeCache = new();
+        private long _discoveryVersion;
+        internal long DiscoveryVersion => Volatile.Read(ref _discoveryVersion);
         private ConcurrentDictionary<Type, Type[]> _implementationTypeCache = new();
         private readonly object _assembliesLock = new();
         private bool _registeredAssembliesOnly;
@@ -108,10 +116,7 @@ namespace ColorVision.UI
             }
         }
 
-        private AssemblyHandler()
-        {
-            AssemblyService.SetInstance(this);
-        }
+        internal AssemblyHandler(bool registeredAssembliesOnly) => _registeredAssembliesOnly = registeredAssembliesOnly;
 
         /// <summary>
         /// Registers an assembly that intentionally contributes application features.
@@ -130,6 +135,9 @@ namespace ColorVision.UI
                 if (!_registeredAssemblies.Add(assembly))
                     return;
 
+                // A new module can make a previously missing dependency resolvable.
+                bool retryPartial = ResetPartialTypes();
+                changed = _assemblies != null && retryPartial;
                 if (_assemblies != null
                     && !_assemblies.Contains(assembly)
                     && IsCustomAssembly(assembly.GetName().Name, assembly)
@@ -140,10 +148,27 @@ namespace ColorVision.UI
                 }
 
                 Volatile.Write(ref _implementationTypeCache, new());
+                if (changed) Interlocked.Increment(ref _discoveryVersion);
             }
 
-            if (changed)
-                AssembliesChanged?.Invoke(this, EventArgs.Empty);
+            if (changed) NotifyAssembliesChanged();
+        }
+
+        private bool ResetPartialTypes() => !Interlocked.Exchange(ref _partialTypeCache, new()).IsEmpty;
+
+        private void NotifyAssembliesChanged()
+        {
+            if (AssembliesChanged is not { } subscribers) return;
+            foreach (EventHandler subscriber in subscribers.GetInvocationList())
+            {
+                try { subscriber(this, EventArgs.Empty); }
+                catch (Exception ex)
+                {
+                    // Registration is already committed. A failing consumer must not leave the
+                    // module catalog or the caches of later subscribers out of sync.
+                    Log.Error($"Assembly change subscriber '{subscriber.Method.DeclaringType?.FullName}' failed.", ex);
+                }
+            }
         }
 
         /// <summary>
@@ -233,13 +258,15 @@ namespace ColorVision.UI
 
         private bool TryLoadAssemblyTypes(Assembly assembly, out Type[] types, bool preload = false)
         {
-            if (_assemblyTypeCache.TryGetValue(assembly, out types!))
+            var complete = Volatile.Read(ref _assemblyTypeCache);
+            var partial = Volatile.Read(ref _partialTypeCache);
+            if (complete.TryGetValue(assembly, out types!) || partial.TryGetValue(assembly, out types!))
                 return true;
 
             try
             {
                 types = assembly.GetTypes();
-                _assemblyTypeCache.TryAdd(assembly, types);
+                complete.TryAdd(assembly, types);
                 return true;
             }
             catch (Exception) when (preload)
@@ -252,7 +279,7 @@ namespace ColorVision.UI
             catch (ReflectionTypeLoadException ex)
             {
                 types = ex.Types.OfType<Type>().Where(IsMetadataResolvable).ToArray();
-                _assemblyTypeCache.TryAdd(assembly, types);
+                partial.TryAdd(assembly, types);
                 Log.Error($"Failed to load types from assembly '{assembly.FullName}': {ex.Message}", ex);
                 return true;
             }
@@ -307,6 +334,7 @@ namespace ColorVision.UI
             bool changed;
             lock (_assembliesLock)
             {
+                bool retryPartial = ResetPartialTypes();
                 IEnumerable<Assembly> candidates = _registeredAssembliesOnly
                     ? _registeredAssemblies
                     : AppDomain.CurrentDomain.GetAssemblies().Concat(_registeredAssemblies);
@@ -319,18 +347,17 @@ namespace ColorVision.UI
                     })
                     .ToArray();
 
-                changed = _assemblies != null && !_assemblies.ToHashSet().SetEquals(customAssemblies);
+                changed = _assemblies != null && (retryPartial || !_assemblies.SequenceEqual(customAssemblies));
                 _assemblies = customAssemblies;
 
-                // Clear cache when assemblies are refreshed
                 Volatile.Write(ref _implementationTypeCache, new());
+                if (changed) Interlocked.Increment(ref _discoveryVersion);
 
                 if (Log.IsDebugEnabled)
                     Log.Debug($"Loaded {customAssemblies.Length} custom assemblies");
             }
 
-            if (changed)
-                AssembliesChanged?.Invoke(this, EventArgs.Empty);
+            if (changed) NotifyAssembliesChanged();
             return customAssemblies;
         }
 
@@ -408,6 +435,8 @@ namespace ColorVision.UI
         public IReadOnlyList<Type> GetImplementationTypes(Type serviceType)
         {
             ArgumentNullException.ThrowIfNull(serviceType);
+            // Initialize discovery before choosing a cache. The first refresh replaces the cache.
+            if (_assemblies == null) _ = GetAssemblies();
             // An in-flight query may finish after registration or a refresh. Keep its result
             // in the old snapshot rather than repopulating the current cache with stale types.
             return Volatile.Read(ref _implementationTypeCache).GetOrAdd(serviceType, key =>
@@ -444,11 +473,13 @@ namespace ColorVision.UI
             lock (_assembliesLock)
             {
                 _assemblies = null;
-                _assemblyTypeCache.Clear();
+                Volatile.Write(ref _assemblyTypeCache, new());
+                ResetPartialTypes();
                 Volatile.Write(ref _implementationTypeCache, new());
+                Interlocked.Increment(ref _discoveryVersion);
             }
 
-            AssembliesChanged?.Invoke(this, EventArgs.Empty);
+            NotifyAssembliesChanged();
         }
     }
 
