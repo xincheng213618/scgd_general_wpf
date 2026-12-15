@@ -715,12 +715,6 @@ namespace ColorVision.UI.Plugins
             }
         }
 
-        internal static string EscapeForBatchValue(string path)
-        {
-            if (string.IsNullOrEmpty(path)) return string.Empty;
-            return path.Replace("%", "%%");
-        }
-
         internal static void GenerateBatchFile(
             string batchFilePath,
             string baseDir,
@@ -774,24 +768,23 @@ namespace ColorVision.UI.Plugins
                 EnsureExistingDirectoryIsNotReparsePoint(legacyStageDirectory, "Legacy plugin staging directory");
             }
 
-            var escapedExePath = EscapeForBatchValue(Path.Combine(baseDir, exeName));
+            var escapedExePath = ExternalUpdateBatchScript.EscapeQuotedValue(Path.Combine(baseDir, exeName));
 
             StringBuilder sb = ExternalUpdateBatchScript.Create();
             sb.AppendLine("title ColorVision Updater");
             sb.AppendLine($"set \"EXEPATH={escapedExePath}\"");
-            sb.AppendLine($"set \"UPDATE_ROOT={EscapeForBatchValue(Path.GetDirectoryName(batchFilePath)!)}\"");
+            sb.AppendLine($"set \"UPDATE_ROOT={ExternalUpdateBatchScript.EscapeQuotedValue(Path.GetDirectoryName(batchFilePath)!)}\"");
             ExternalUpdateBatchScript.AppendSessionVariables(sb, originalProcessId, handoffState);
             sb.AppendLine();
-            sb.AppendLine(string.Format(Properties.Resources.EchoTerminatingProcess, exeName));
-            sb.AppendLine("call :wait_for_original_process");
+            ExternalUpdateBatchScript.AppendWaitGate(sb);
             ExternalUpdateBatchScript.AppendLog(sb, "Plugin update started.");
             sb.AppendLine();
             if (!string.IsNullOrWhiteSpace(legacyStageDirectory))
             {
                 sb.AppendLine(Properties.Resources.EchoStartCopyingFiles);
                 sb.AppendLine(Properties.Resources.RemStagePointsToTemp);
-                sb.AppendLine($"set \"STAGE={EscapeForBatchValue(legacyStageDirectory)}\"");
-                sb.AppendLine($"set \"LEGACY_TARGET={EscapeForBatchValue(targetPluginsRoot)}\"");
+                sb.AppendLine($"set \"STAGE={ExternalUpdateBatchScript.EscapeQuotedValue(legacyStageDirectory)}\"");
+                sb.AppendLine($"set \"LEGACY_TARGET={ExternalUpdateBatchScript.EscapeQuotedValue(targetPluginsRoot)}\"");
                 ExternalUpdateBatchScript.AppendLog(sb, "Legacy plugin overlay started; reliable rollback is unavailable for packages without manifest.json.");
                 sb.AppendLine("where robocopy >nul 2>nul");
                 sb.AppendLine("if errorlevel 1 goto fallback_copy");
@@ -848,10 +841,7 @@ namespace ColorVision.UI.Plugins
             sb.AppendLine("exit /b 0");
             sb.AppendLine();
 
-            sb.AppendLine(":schedule_cleanup");
-            sb.AppendLine(Properties.Resources.EchoSchedulingCleanup);
-            sb.AppendLine("start \"\" /d \"%TEMP%\" /b cmd /d /c ping -n 4 127.0.0.1 ^>nul ^& rd /s /q \"%UPDATE_ROOT%\" 2^>nul");
-            sb.AppendLine("exit /b 0");
+            ExternalUpdateBatchScript.AppendScheduleCleanup(sb);
             sb.AppendLine();
 
             if (replacements.Count > 0)
@@ -893,15 +883,15 @@ namespace ColorVision.UI.Plugins
             }
 
             StringBuilder builder = ExternalUpdateBatchScript.Create();
-            builder.AppendLine($"set \"EXEPATH={EscapeForBatchValue(executablePath)}\"");
-            builder.AppendLine($"set \"UPDATE_ROOT={EscapeForBatchValue(Path.GetDirectoryName(batchFilePath)!)}\"");
+            builder.AppendLine($"set \"EXEPATH={ExternalUpdateBatchScript.EscapeQuotedValue(executablePath)}\"");
+            builder.AppendLine($"set \"UPDATE_ROOT={ExternalUpdateBatchScript.EscapeQuotedValue(Path.GetDirectoryName(batchFilePath)!)}\"");
             ExternalUpdateBatchScript.AppendSessionVariables(builder, originalProcessId, handoffState);
-            builder.AppendLine("call :wait_for_original_process");
+            ExternalUpdateBatchScript.AppendWaitGate(builder);
             ExternalUpdateBatchScript.AppendLog(builder, "Plugin deletion started.");
 
             foreach (string targetPluginDirectory in targetPluginDirectories)
             {
-                builder.AppendLine($"set \"TARGET={EscapeForBatchValue(targetPluginDirectory)}\"");
+                builder.AppendLine($"set \"TARGET={ExternalUpdateBatchScript.EscapeQuotedValue(targetPluginDirectory)}\"");
                 builder.AppendLine("if exist \"%TARGET%\" rd /s /q \"%TARGET%\"");
                 builder.AppendLine("if exist \"%TARGET%\" goto fail");
             }
@@ -923,9 +913,7 @@ namespace ColorVision.UI.Plugins
             ExternalUpdateBatchScript.AppendRestartAndComplete(builder, "-c MenuPluginManager");
             builder.AppendLine("exit /b 0");
             builder.AppendLine();
-            builder.AppendLine(":schedule_cleanup");
-            builder.AppendLine("start \"\" /d \"%TEMP%\" /b cmd /d /c ping -n 4 127.0.0.1 ^>nul ^& rd /s /q \"%UPDATE_ROOT%\" 2^>nul");
-            builder.AppendLine("exit /b 0");
+            ExternalUpdateBatchScript.AppendScheduleCleanup(builder);
             builder.AppendLine();
             ExternalUpdateBatchScript.AppendWaitForOriginalProcess(builder);
             ExternalUpdateBatchScript.Write(batchFilePath, builder.ToString());

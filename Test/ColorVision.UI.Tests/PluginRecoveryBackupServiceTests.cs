@@ -339,10 +339,10 @@ namespace ColorVision.UI.Tests
             Assert.Contains("ColorVision Plugin Recovery", batch, StringComparison.Ordinal);
             Assert.Contains("\\Plugins\\.ColorVisionRecovery-", batch, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("move /y \"%PLUGIN_TARGET_0%\" \"%PLUGIN_ROLLBACK_0%\"", batch, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("set \"COPY_SOURCE=" + EscapeForBatchValue(stageDirectory), batch, StringComparison.Ordinal);
+            Assert.Contains("set \"COPY_SOURCE=" + ExternalUpdateBatchScript.EscapeQuotedValue(stageDirectory), batch, StringComparison.Ordinal);
             Assert.Contains("set \"ORIGINAL_PID=4242\"", batch, StringComparison.Ordinal);
-            Assert.Contains("taskkill /f /pid \"%ORIGINAL_PID%\"", batch, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("taskkill /f /im", batch, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("call :wait_for_original_process" + Environment.NewLine + "if not \"%ERRORLEVEL%\"==\"0\" exit /b 1", batch, StringComparison.Ordinal);
+            Assert.DoesNotContain("taskkill", batch, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("robocopy \"%COPY_SOURCE%\" \"%PLUGIN_TARGET_0%\"", batch, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("enabledelayedexpansion", batch, StringComparison.OrdinalIgnoreCase);
         }
@@ -432,8 +432,6 @@ namespace ColorVision.UI.Tests
             File.WriteAllText(Path.Combine(pluginDirectory, "obsolete.dll"), "obsolete");
             return pluginDirectory;
         }
-
-        private static string EscapeForBatchValue(string value) => value.Replace("%", "%%", StringComparison.Ordinal);
 
         public void Dispose()
         {

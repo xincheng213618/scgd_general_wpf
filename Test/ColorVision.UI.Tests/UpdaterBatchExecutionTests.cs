@@ -41,6 +41,130 @@ namespace ColorVision.UI.Tests
         }
 
         [Fact]
+        public async Task OriginalStillRunningAbortsBeforeCopyAndDoesNotLaunchAnotherInstance()
+        {
+            string root = Path.Combine(_rootDirectory, "wait");
+            string stage = Directory.CreateDirectory(Path.Combine(root, "ColorVision")).FullName;
+            string target = Directory.CreateDirectory(Path.Combine(_rootDirectory, "timeout target")).FullName;
+            File.WriteAllText(Path.Combine(stage, "payload.txt"), "new");
+            File.WriteAllText(Path.Combine(target, "payload.txt"), "old");
+            string opened = Path.Combine(target, "opened.txt");
+            File.WriteAllText(Path.Combine(target, "reopen.cmd"), $"@echo off\r\n>\"{opened}\" echo opened\r\nexit");
+            using Process original = Process.Start(new ProcessStartInfo("cmd.exe", "/d /c set /p input=")
+            {
+                UseShellExecute = false, RedirectStandardInput = true, CreateNoWindow = true
+            })!;
+            try
+            {
+                string batchPath = Path.Combine(root, "update.bat");
+                string batch = BuildApplicationBatch(stage, root, target, "reopen.cmd", originalProcessId: original.Id)
+                    .Replace("WaitForExit(15000)", "WaitForExit(80)", StringComparison.Ordinal);
+                Assert.DoesNotContain("taskkill", batch, StringComparison.OrdinalIgnoreCase);
+                ExternalUpdateBatchScript.Write(batchPath, batch);
+                var outcome = await RunBatchAsync(batchPath, workingDirectory: root);
+                Assert.NotEqual(0, outcome.ExitCode);
+                Assert.False(original.HasExited);
+                Assert.Equal("old", File.ReadAllText(Path.Combine(target, "payload.txt")));
+                Assert.False(File.Exists(opened));
+                Assert.Contains("Update cancelled before copying files.", outcome.ToString(), StringComparison.Ordinal);
+                Assert.True(await WaitForDirectoryDeletionAsync(root));
+            }
+            finally
+            {
+                original.StandardInput.Close();
+                await original.WaitForExitAsync().WaitAsync(TimeSpan.FromSeconds(10));
+            }
+        }
+
+        [Fact]
+        public async Task StaleBatchCannotCopyOrClearANewerOwnersMarkerOrReopenRequest()
+        {
+            string root = Path.Combine(_rootDirectory, "stale");
+            string stage = Directory.CreateDirectory(Path.Combine(root, "ColorVision")).FullName;
+            string target = Directory.CreateDirectory(Path.Combine(_rootDirectory, "stale target")).FullName;
+            File.WriteAllText(Path.Combine(stage, "payload.txt"), "new");
+            File.WriteAllText(Path.Combine(target, "payload.txt"), "old");
+            string path = Path.Combine(root, "update.bat");
+            ExternalUpdateBatchScript.Write(path, BuildApplicationBatch(stage, root, target, "unused.exe", restartApplication: false));
+            string marker = Path.Combine(root, "handoff", "update.pending");
+            string request = Path.Combine(root, "handoff", "reopen.requested");
+            string nextToken = Guid.NewGuid().ToString("N");
+            File.WriteAllLines(marker, [nextToken, root, "1"]);
+            File.WriteAllText(request, "new request");
+
+            var outcome = await RunBatchAsync(path, new Dictionary<string, string> { ["ERRORLEVEL"] = "0" }, workingDirectory: root);
+            Assert.NotEqual(0, outcome.ExitCode);
+            Assert.Equal("old", File.ReadAllText(Path.Combine(target, "payload.txt")));
+            Assert.Equal(nextToken, File.ReadLines(marker).First());
+            Assert.Equal("new request", File.ReadAllText(request));
+        }
+
+        [Theory]
+        [InlineData("delete")]
+        [InlineData("recover")]
+        [InlineData("snapshot")]
+        public async Task MaintenanceBatchCompletesOnlyItsOwnHandoff(string operation)
+        {
+            string root = Directory.CreateDirectory(Path.Combine(_rootDirectory, "暂存 %CV_SEGMENT% Ω " + operation)).FullName;
+            string unrelated = Directory.CreateDirectory(Path.Combine(_rootDirectory, "暂存 unrelated Ω " + operation)).FullName;
+            string target = Directory.CreateDirectory(Path.Combine(_rootDirectory, "安装 & 目录")).FullName;
+            string plugin = Directory.CreateDirectory(Path.Combine(target, "Plugins", "历史目录")).FullName;
+            const string exe = "restart-probe.exe";
+            File.Copy(Path.Combine(Environment.SystemDirectory, "cmd.exe"), Path.Combine(target, exe));
+            string path = Path.Combine(root, "update.bat");
+            string sentinel = Path.Combine(target, "untouched.txt");
+            File.WriteAllText(sentinel, "unrelated");
+            File.WriteAllText(Path.Combine(plugin, "obsolete.txt"), "old");
+            var handoff = ExitUpdateHandoff.Prepare(target, root, Path.Combine(_rootDirectory, "state"));
+            switch (operation)
+            {
+                case "delete":
+                    PluginUpdater.GenerateDeleteBatchFile(path, [plugin], Path.Combine(target, exe), int.MaxValue, handoff);
+                    break;
+                case "recover":
+                    string stage = Directory.CreateDirectory(Path.Combine(root, "restore")).FullName;
+                    File.WriteAllText(Path.Combine(stage, "restored.txt"), "plugin");
+                    ExternalUpdateBatchScript.Write(path, PluginRecoveryBackupService.CreateRestoreBatch(
+                        path, stage, plugin, target, exe, int.MaxValue, handoff));
+                    break;
+                case "snapshot":
+                    File.WriteAllText(Path.Combine(root, "restored.txt"), "application");
+                    ExternalUpdateBatchScript.Write(path, ApplicationSnapshotService.CreateRestoreBatch(
+                        root, target, exe, int.MaxValue, handoff));
+                    break;
+            }
+            // Use a real executable. START invokes .cmd through an extra unquoted cmd /K
+            // which treats the '&' in the installation path as a command separator.
+            string originalCommand = "start \"\" /b \"%EXEPATH%\"" + (operation == "delete" ? " -c MenuPluginManager" : "");
+            string script = File.ReadAllText(path);
+            Assert.Contains(originalCommand, script, StringComparison.Ordinal);
+            ExternalUpdateBatchScript.Write(path, script.Replace(originalCommand,
+                "start \"\" /b \"%EXEPATH%\" /d /c set COLORVISION_UPDATE_TOKEN", StringComparison.Ordinal));
+            File.WriteAllText(handoff.ReopenRequestPath, "requested");
+            var outcome = await RunBatchAsync(path, new Dictionary<string, string> { ["CV_SEGMENT"] = "unrelated" }, workingDirectory: root);
+            Assert.True(outcome.ExitCode == 0, outcome.ToString());
+            Assert.Contains($"COLORVISION_UPDATE_TOKEN={handoff.LaunchToken}", outcome.StandardOutput, StringComparison.Ordinal);
+            Assert.False(Directory.Exists(Path.Combine(_rootDirectory, "安装 ^& 目录")));
+            Assert.Equal("unrelated", File.ReadAllText(sentinel));
+            if (operation == "snapshot")
+            {
+                Assert.Equal("application", File.ReadAllText(Path.Combine(target, "restored.txt")));
+                Assert.False(File.Exists(Path.Combine(target, "update.bat")));
+                Assert.True(File.Exists(Path.Combine(plugin, "obsolete.txt")));
+            }
+            else if (operation == "recover")
+            {
+                Assert.Equal("plugin", File.ReadAllText(Path.Combine(plugin, "restored.txt")));
+                Assert.False(File.Exists(Path.Combine(plugin, "obsolete.txt")));
+            }
+            else Assert.False(Directory.Exists(plugin));
+            Assert.False(File.Exists(handoff.MarkerPath));
+            Assert.False(File.Exists(handoff.ReopenRequestPath));
+            Assert.True(await WaitForDirectoryDeletionAsync(root));
+            Assert.True(Directory.Exists(unrelated));
+        }
+
+        [Fact]
         public async Task ApplicationBatchCopiesFilesAndCleansSpecialCharacterStageDirectory()
         {
             string tempRoot = Path.Combine(_rootDirectory, "Application Update Root %CACHE%!");
@@ -246,7 +370,6 @@ namespace ColorVision.UI.Tests
             using FileStream locked = new(destination, FileMode.Open, FileAccess.Read, FileShare.Read);
             string opened = Path.Combine(target, "opened.txt");
             File.WriteAllText(Path.Combine(target, "reopen.cmd"), $"@echo off{Environment.NewLine}>\"{opened}\" echo opened{Environment.NewLine}exit");
-            File.WriteAllText(Path.Combine(handoff, "update.pending"), "pending");
             File.WriteAllText(Path.Combine(handoff, "reopen.requested"), "requested");
             string batchPath = Path.Combine(tempRoot, "update.bat");
             File.WriteAllText(batchPath, BuildApplicationBatch(stage, tempRoot, target, "reopen.cmd", restartApplication: true), new UTF8Encoding(false));
@@ -460,7 +583,7 @@ namespace ColorVision.UI.Tests
                 restartApplication: false);
 
             Assert.Contains("set \"RESTART_APPLICATION=0\"", batch, StringComparison.Ordinal);
-            Assert.Contains("if exist \"%REOPEN_REQUEST%\" start \"\" /b \"%EXEPATH%\"", batch, StringComparison.Ordinal);
+            Assert.Contains("if \"%ERRORLEVEL%\"==\"10\" start \"\" /b \"%EXEPATH%\"", batch, StringComparison.Ordinal);
             Assert.DoesNotContain("taskkill /f /im", batch, StringComparison.OrdinalIgnoreCase);
         }
 
@@ -479,11 +602,11 @@ namespace ColorVision.UI.Tests
             Assert.Contains("GetProcessById([int]$env:ORIGINAL_PID)", batch, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("WaitForExit(15000)", batch, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("tasklist", batch, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains("taskkill /f /pid \"%ORIGINAL_PID%\"", batch, StringComparison.OrdinalIgnoreCase);
-            Assert.DoesNotContain("taskkill /f /im", batch, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("call :wait_for_original_process" + Environment.NewLine + "if not \"%ERRORLEVEL%\"==\"0\" exit /b 1", batch, StringComparison.Ordinal);
+            Assert.DoesNotContain("taskkill", batch, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("Waiting for original application process to exit.", batch, StringComparison.Ordinal);
             Assert.Contains("Original application process exited normally.", batch, StringComparison.Ordinal);
-            Assert.Contains("Original application process exit timed out; forcing termination.", batch, StringComparison.Ordinal);
+            Assert.Contains("Update cancelled before copying files.", batch, StringComparison.Ordinal);
         }
 
         [Fact]
@@ -521,7 +644,6 @@ namespace ColorVision.UI.Tests
                 Path.Combine(targetDirectory, executableName),
                 $"@echo off{Environment.NewLine}>\"{openedMarkerPath}\" echo opened{Environment.NewLine}exit",
                 new UTF8Encoding(false));
-            File.WriteAllText(Path.Combine(handoffDirectory, "update.pending"), "pending");
             File.WriteAllText(Path.Combine(handoffDirectory, "reopen.requested"), "requested");
 
             string batchPath = Path.Combine(tempRoot, "update.bat");
@@ -574,7 +696,7 @@ namespace ColorVision.UI.Tests
             Assert.True(await WaitForDirectoryDeletionAsync(tempRoot));
         }
 
-        private static string BuildApplicationBatch(
+        private string BuildApplicationBatch(
             string stageDirectory,
             string cleanupDirectory,
             string targetDirectory,
@@ -595,8 +717,12 @@ namespace ColorVision.UI.Tests
                 Path.Combine(cleanupDirectory, "handoff", "reopen.requested"),
                 "0123456789abcdef0123456789abcdef",
                 cleanupDirectory);
-            // Production ExitUpdateHandoff.Prepare creates this directory before launching the batch.
-            if (Directory.Exists(cleanupDirectory)) Directory.CreateDirectory(Path.GetDirectoryName(handoffState.MarkerPath)!);
+            // Model an activated handoff only inside the isolated test root. Other callers only inspect the generated text.
+            if (Path.GetFullPath(cleanupDirectory).StartsWith(_rootDirectory + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+            {
+                Directory.CreateDirectory(Path.GetDirectoryName(handoffState.MarkerPath)!);
+                File.WriteAllLines(handoffState.MarkerPath, [handoffState.LaunchToken, cleanupDirectory, Environment.ProcessId.ToString()]);
+            }
             return ShortenBatchWaits((string)method.Invoke(null, [
                 stageDirectory,
                 cleanupDirectory,
@@ -656,7 +782,16 @@ namespace ColorVision.UI.Tests
             Task<string> standardError = process.StandardError.ReadToEndAsync();
 
             using CancellationTokenSource timeout = new(TimeSpan.FromSeconds(30));
-            await process.WaitForExitAsync(timeout.Token);
+            try
+            {
+                await process.WaitForExitAsync(timeout.Token);
+            }
+            catch (OperationCanceledException) when (timeout.IsCancellationRequested)
+            {
+                if (!process.HasExited) process.Kill(entireProcessTree: true);
+                await process.WaitForExitAsync();
+                throw new TimeoutException($"Timed out running test batch {batchPath}: {await standardOutput} {await standardError}");
+            }
             return new BatchResult(process.ExitCode, await standardOutput, await standardError);
         }
 

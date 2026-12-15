@@ -143,6 +143,37 @@ namespace ColorVision.UI.Tests
         }
 
         [Fact]
+        public void LongRunningUpdaterRetainsOwnershipButReusedPidDoesNot()
+        {
+            var (program, root, stateRoot) = CreateActiveUpdate();
+            var state = ExitUpdateHandoff.Prepare(program, root, stateRoot);
+            Assert.True(ExitUpdateHandoff.TryActivate(state, Environment.ProcessId));
+            File.SetLastWriteTimeUtc(state.MarkerPath, DateTime.UtcNow.AddHours(-1));
+            Assert.True(ExitUpdateHandoff.IsUpdateActive(program, stateRoot));
+            Assert.True(ExitUpdateHandoff.HasActiveUpdateForCleanup(stateRoot));
+            Assert.Throws<InvalidOperationException>(() => ExitUpdateHandoff.Prepare(program, root, stateRoot));
+
+            string[] lines = File.ReadAllLines(state.MarkerPath);
+            Assert.True(long.Parse(lines[3]) > 0);
+            lines[3] = "1";
+            File.WriteAllLines(state.MarkerPath, lines);
+            Assert.False(ExitUpdateHandoff.HasActiveUpdateForCleanup(stateRoot));
+            Assert.False(ExitUpdateHandoff.IsUpdateActive(program, stateRoot));
+            Assert.False(File.Exists(state.MarkerPath));
+        }
+
+        [Fact]
+        public void LegacyMarkerWithPidOnlyRetainsItsExpiry()
+        {
+            var (program, root, stateRoot) = CreateActiveUpdate();
+            var state = ExitUpdateHandoff.Prepare(program, root, stateRoot);
+            File.WriteAllLines(state.MarkerPath, [state.LaunchToken, root, Environment.ProcessId.ToString()]);
+            Assert.True(ExitUpdateHandoff.IsUpdateActive(program, stateRoot));
+            File.SetLastWriteTimeUtc(state.MarkerPath, DateTime.UtcNow.AddHours(-1));
+            Assert.False(ExitUpdateHandoff.IsUpdateActive(program, stateRoot));
+        }
+
+        [Fact]
         public void ExitedUpdaterProcessClearsHandoffAndContinues()
         {
             (string programDirectory, string updateRoot, string stateRoot) = CreateActiveUpdate();

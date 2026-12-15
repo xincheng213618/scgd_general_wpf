@@ -598,23 +598,25 @@ namespace ColorVision.Update
             string executablePath = Path.Combine(programDirectory, executableName);
             StringBuilder sb = ExternalUpdateBatchScript.Create();
             sb.AppendLine("title ColorVision Snapshot Restore");
-            sb.AppendLine($"set \"STAGE={EscapeForBatchValue(stageDirectory)}\"");
-            sb.AppendLine($"set \"TARGET={EscapeForBatchValue(programDirectory)}\"");
-            sb.AppendLine($"set \"EXE={EscapeForBatchValue(executableName)}\"");
-            sb.AppendLine($"set \"EXEPATH={EscapeForBatchValue(executablePath)}\"");
+            sb.AppendLine($"set \"STAGE={ExternalUpdateBatchScript.EscapeQuotedValue(stageDirectory)}\"");
+            sb.AppendLine($"set \"TARGET={ExternalUpdateBatchScript.EscapeQuotedValue(programDirectory)}\"");
+            sb.AppendLine($"set \"EXE={ExternalUpdateBatchScript.EscapeQuotedValue(executableName)}\"");
+            sb.AppendLine($"set \"EXEPATH={ExternalUpdateBatchScript.EscapeQuotedValue(executablePath)}\"");
+            sb.AppendLine("set \"UPDATE_ROOT=%STAGE%\"");
             ExternalUpdateBatchScript.AppendSessionVariables(sb, originalProcessId, handoffState);
-            sb.AppendLine("call :wait_for_original_process");
+            ExternalUpdateBatchScript.AppendWaitGate(sb);
             ExternalUpdateBatchScript.AppendLog(sb, "Snapshot restore started.");
             sb.AppendLine("robocopy \"%STAGE%\" \"%TARGET%\" *.* /E /XF update.bat snapshot-manifest.json /NFL /NDL /NP /NJH /NJS /R:2 /W:1");
             sb.AppendLine("if %ERRORLEVEL% GEQ 8 goto fail");
             ExternalUpdateBatchScript.AppendLog(sb, "Snapshot restore completed.");
             ExternalUpdateBatchScript.AppendRestartAndComplete(sb, restartArguments: null);
-            sb.AppendLine("start \"\" /d \"%TEMP%\" /b cmd /d /c ping -n 4 127.0.0.1 ^>nul ^& rd /s /q \"%STAGE%\" 2^>nul");
+            sb.AppendLine("call :schedule_cleanup");
             sb.AppendLine("exit /b 0");
             sb.AppendLine(":fail");
             ExternalUpdateBatchScript.AppendLog(sb, "Snapshot restore failed.");
             ExternalUpdateBatchScript.AppendRestartAndComplete(sb, restartArguments: null);
             sb.AppendLine("exit /b 1");
+            ExternalUpdateBatchScript.AppendScheduleCleanup(sb);
             ExternalUpdateBatchScript.AppendWaitForOriginalProcess(sb);
             return sb.ToString();
         }
@@ -662,16 +664,6 @@ namespace ColorVision.Update
         {
             string sanitized = Regex.Replace(value, @"[\\/:*?""<>|]+", "_");
             return string.IsNullOrWhiteSpace(sanitized) ? "unknown" : sanitized;
-        }
-
-        private static string EscapeForBatchValue(string value)
-        {
-            return value
-                .Replace("^", "^^")
-                .Replace("&", "^&")
-                .Replace("|", "^|")
-                .Replace("<", "^<")
-                .Replace(">", "^>");
         }
 
         private void CreateHealthyStartupAutomaticSnapshot()

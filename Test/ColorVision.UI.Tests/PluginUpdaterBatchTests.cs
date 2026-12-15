@@ -46,11 +46,11 @@ namespace ColorVision.UI.Tests
 
             Assert.Contains("robocopy \"%STAGE%\" \"%LEGACY_TARGET%\" *.* /E ", batch, StringComparison.Ordinal);
             Assert.Contains("setlocal DisableDelayedExpansion", batch, StringComparison.Ordinal);
-            Assert.Contains(PluginUpdater.EscapeForBatchValue(baseDirectory), batch, StringComparison.Ordinal);
-            Assert.Contains("^>nul ^& rd /s /q \"%UPDATE_ROOT%\" 2^>nul", batch, StringComparison.Ordinal);
-            Assert.Equal(2, batch.Split("call :schedule_cleanup", StringSplitOptions.None).Length - 1);
-            Assert.Contains("taskkill /f /pid \"%ORIGINAL_PID%\"", batch, StringComparison.Ordinal);
-            Assert.DoesNotContain("taskkill /f /im", batch, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(ExternalUpdateBatchScript.EscapeQuotedValue(baseDirectory), batch, StringComparison.Ordinal);
+            Assert.Contains("^>nul ^& rd /s /q \"%%UPDATE_ROOT%%\" 2^>nul", batch, StringComparison.Ordinal);
+            Assert.Equal(3, batch.Split("call :schedule_cleanup", StringSplitOptions.None).Length - 1);
+            Assert.Contains("call :wait_for_original_process" + Environment.NewLine + "if not \"%ERRORLEVEL%\"==\"0\" exit /b 1", batch, StringComparison.Ordinal);
+            Assert.DoesNotContain("taskkill", batch, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("UPDATE_STATE", batch, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(":rollback", batch, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("enabledelayedexpansion", batch, StringComparison.OrdinalIgnoreCase);
@@ -94,7 +94,7 @@ namespace ColorVision.UI.Tests
             Assert.Contains("move /y \"%PLUGIN_TARGET_0%\" \"%PLUGIN_ROLLBACK_0%\"", batch, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("Plugin directory transaction failed; rolling back switched plugins.", batch, StringComparison.Ordinal);
             Assert.Contains("persistent recovery backup was preserved", batch, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains(PluginUpdater.EscapeForBatchValue(stagedPluginDirectory), batch, StringComparison.Ordinal);
+            Assert.Contains(ExternalUpdateBatchScript.EscapeQuotedValue(stagedPluginDirectory), batch, StringComparison.Ordinal);
             Assert.DoesNotContain("robocopy \"%STAGE%\" \"%TARGET%\"", batch, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("/MIR", batch, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("taskkill /f /im", batch, StringComparison.OrdinalIgnoreCase);
@@ -123,8 +123,8 @@ namespace ColorVision.UI.Tests
             }
 
             string batch = File.ReadAllText(batchFilePath);
-            Assert.Contains("taskkill /f /pid \"%ORIGINAL_PID%\"", batch, StringComparison.Ordinal);
-            Assert.DoesNotContain("taskkill /f /im", batch, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains("call :wait_for_original_process" + Environment.NewLine + "if not \"%ERRORLEVEL%\"==\"0\" exit /b 1", batch, StringComparison.Ordinal);
+            Assert.DoesNotContain("taskkill", batch, StringComparison.OrdinalIgnoreCase);
             Assert.Contains(ExitUpdateHandoff.LaunchTokenEnvironmentVariable, batch, StringComparison.Ordinal);
             Assert.Contains("if exist \"%TARGET%\" goto fail", batch, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("Plugin deletion failed.", batch, StringComparison.Ordinal);
@@ -138,7 +138,7 @@ namespace ColorVision.UI.Tests
             string probeBatchPath = Path.Combine(_tempDirectory, "probe.bat");
             File.WriteAllText(
                 probeBatchPath,
-                $"@echo off{Environment.NewLine}setlocal DisableDelayedExpansion{Environment.NewLine}set \"VALUE={PluginUpdater.EscapeForBatchValue(value)}\"{Environment.NewLine}set VALUE");
+                $"@echo off{Environment.NewLine}setlocal DisableDelayedExpansion{Environment.NewLine}set \"VALUE={ExternalUpdateBatchScript.EscapeQuotedValue(value)}\"{Environment.NewLine}set VALUE");
 
             ProcessStartInfo startInfo = new("cmd.exe")
             {

@@ -1149,13 +1149,13 @@ namespace ColorVision.Update
             string executablePath = Path.Combine(programDirectory, executableName);
             StringBuilder sb = ExternalUpdateBatchScript.Create();
             sb.AppendLine("title ColorVision Incremental Updater");
-            sb.AppendLine($"set \"STAGE={EscapeForBatchValue(stageDirectory)}\"");
-            sb.AppendLine($"set \"UPDATE_ROOT={EscapeForBatchValue(cleanupDirectory)}\"");
-            sb.AppendLine($"set \"TARGET={EscapeForBatchValue(programDirectory)}\"");
-            sb.AppendLine($"set \"EXE={EscapeForBatchValue(executableName)}\"");
-            sb.AppendLine($"set \"EXEPATH={EscapeForBatchValue(executablePath)}\"");
+            sb.AppendLine($"set \"STAGE={ExternalUpdateBatchScript.EscapeQuotedValue(stageDirectory)}\"");
+            sb.AppendLine($"set \"UPDATE_ROOT={ExternalUpdateBatchScript.EscapeQuotedValue(cleanupDirectory)}\"");
+            sb.AppendLine($"set \"TARGET={ExternalUpdateBatchScript.EscapeQuotedValue(programDirectory)}\"");
+            sb.AppendLine($"set \"EXE={ExternalUpdateBatchScript.EscapeQuotedValue(executableName)}\"");
+            sb.AppendLine($"set \"EXEPATH={ExternalUpdateBatchScript.EscapeQuotedValue(executablePath)}\"");
             ExternalUpdateBatchScript.AppendSessionVariables(sb, originalProcessId, handoffState);
-            sb.AppendLine($"set \"{ApplicationUpdateScanProtection.ProtectionIdEnvironmentVariable}={EscapeForBatchValue(scanProtectionId ?? string.Empty)}\"");
+            sb.AppendLine($"set \"{ApplicationUpdateScanProtection.ProtectionIdEnvironmentVariable}={ExternalUpdateBatchScript.EscapeQuotedValue(scanProtectionId ?? string.Empty)}\"");
             sb.AppendLine($"set \"REPAIR_SERVICE_HOST={(repairServiceHost ? "1" : "0")}\"");
             sb.AppendLine($"set \"RESTART_APPLICATION={(restartApplication ? "1" : "0")}\"");
             sb.AppendLine($"set \"SERVICE_NAME={ServiceHostProtocol.ServiceName}\"");
@@ -1166,7 +1166,7 @@ namespace ColorVision.Update
             sb.AppendLine("set \"SERVICE_EXE=%SERVICE_DEST%\\%SERVICE_EXE_NAME%\"");
             sb.AppendLine("set \"SERVICE_LOG=%SERVICE_DEST%\\install.log\"");
             sb.AppendLine();
-            sb.AppendLine("call :wait_for_original_process");
+            ExternalUpdateBatchScript.AppendWaitGate(sb);
             ExternalUpdateBatchScript.AppendLog(sb, "Application update started.");
             sb.AppendLine("call :skip_shell_extension_files");
             sb.AppendLine("if errorlevel 1 goto fail");
@@ -1226,22 +1226,15 @@ namespace ColorVision.Update
             sb.AppendLine();
             sb.AppendLine(":complete_handoff");
             sb.AppendLine("if \"%RESTART_APPLICATION%\"==\"1\" goto launch_after_update");
-            sb.AppendLine("del /f /q \"%UPDATE_MARKER%\" >nul 2>nul");
-            sb.AppendLine("ping -n 2 127.0.0.1 >nul");
-            sb.AppendLine("if exist \"%REOPEN_REQUEST%\" start \"\" /b \"%EXEPATH%\"");
-            sb.AppendLine("del /f /q \"%REOPEN_REQUEST%\" >nul 2>nul");
+            sb.AppendLine("call :release_handoff");
+            // A reopen request is consumed atomically with the marker, even for an exit-time update.
+            sb.AppendLine("if \"%ERRORLEVEL%\"==\"10\" start \"\" /b \"%EXEPATH%\"");
             sb.AppendLine("exit /b 0");
             sb.AppendLine(":launch_after_update");
-            sb.AppendLine($"set \"{ExitUpdateHandoff.LaunchTokenEnvironmentVariable}=%UPDATE_TOKEN%\"");
-            sb.AppendLine("start \"\" /b \"%EXEPATH%\"");
-            sb.AppendLine("ping -n 4 127.0.0.1 >nul");
-            sb.AppendLine("del /f /q \"%UPDATE_MARKER%\" >nul 2>nul");
-            sb.AppendLine("del /f /q \"%REOPEN_REQUEST%\" >nul 2>nul");
+            ExternalUpdateBatchScript.AppendRestartAndComplete(sb, restartArguments: null);
             sb.AppendLine("exit /b 0");
             sb.AppendLine();
-            sb.AppendLine(":schedule_cleanup");
-            sb.AppendLine("start \"\" /d \"%TEMP%\" /b cmd /d /c ping -n 4 127.0.0.1 ^>nul ^& rd /s /q \"%UPDATE_ROOT%\" 2^>nul");
-            sb.AppendLine("exit /b 0");
+            ExternalUpdateBatchScript.AppendScheduleCleanup(sb);
             return sb.ToString();
         }
 
@@ -1289,11 +1282,6 @@ namespace ColorVision.Update
             sb.AppendLine(":service_host_log");
             sb.AppendLine(">>\"%SERVICE_LOG%\" echo [%date% %time%] %~1");
             sb.AppendLine("exit /b 0");
-        }
-
-        private static string EscapeForBatchValue(string value)
-        {
-            return value.Replace("%", "%%");
         }
 
         public static void RestartApplication(string downloadPath)

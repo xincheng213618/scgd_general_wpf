@@ -143,16 +143,8 @@ namespace ColorVision.Update
                     string[] lines = File.ReadAllLines(markerPath);
                     if (lines.Length < 3 || !int.TryParse(lines[2], out int processId))
                         return true;
-                    if (processId > 0)
-                    {
-                        try
-                        {
-                            using Process process = Process.GetProcessById(processId);
-                            if (!process.HasExited)
-                                return true;
-                        }
-                        catch (ArgumentException) { }
-                    }
+                    if (processId > 0 && IsUpdaterRunning(processId, ReadProcessStartTime(lines)))
+                        return true;
                     if (processId <= 0 && DateTime.UtcNow - File.GetLastWriteTimeUtc(markerPath) <= MaximumPreparationAge)
                         return true;
                 }
@@ -197,13 +189,15 @@ namespace ColorVision.Update
                 int updaterProcessId = markerLines.Length >= 3 && int.TryParse(markerLines[2], out int parsedProcessId)
                     ? parsedProcessId
                     : 0;
-                bool updaterIsStarting = updaterProcessId <= 0 && markerAge <= MaximumPreparationAge;
-                bool updaterIsRunning = updaterProcessId > 0 && IsProcessRunning(updaterProcessId);
-                bool markerIsActive = markerAge >= TimeSpan.FromMinutes(-1) &&
-                    markerAge <= MaximumMarkerAge &&
-                    Directory.Exists(updateRoot) &&
-                    File.Exists(Path.Combine(updateRoot, "update.bat")) &&
-                    (updaterIsStarting || updaterIsRunning);
+                long startTime = ReadProcessStartTime(markerLines);
+                // A known process instance can own a large copy longer than the old 15-minute lease.
+                // Keep the age limit for older markers that only contain a potentially reused PID.
+                bool markerIsActive = updaterProcessId > 0 && startTime > 0
+                    ? IsUpdaterRunning(updaterProcessId, startTime)
+                    : markerAge >= TimeSpan.FromMinutes(-1) && File.Exists(Path.Combine(updateRoot, "update.bat")) &&
+                      (updaterProcessId <= 0
+                          ? markerAge <= MaximumPreparationAge
+                          : markerAge <= MaximumMarkerAge && IsUpdaterRunning(updaterProcessId, 0));
                 if (markerIsActive)
                     return true;
 
@@ -229,11 +223,14 @@ namespace ColorVision.Update
             }
         }
 
+        internal static string GetMarkerMutexName(string markerPath) =>
+            @"Global\ColorVision.UpdateState." + GetInstallationKey(markerPath);
+
         // Serialize read/check/replace, including stale-marker removal. Never hold this lock
         // across an installer launch, elevation prompt or application shutdown.
         private static T WithMarkerLock<T>(string markerPath, Func<T> action)
         {
-            using Mutex mutex = new(false, @"Global\ColorVision.UpdateState." + GetInstallationKey(markerPath));
+            using Mutex mutex = new(false, GetMarkerMutexName(markerPath));
             try
             {
                 if (!mutex.WaitOne(TimeSpan.FromSeconds(5)))
@@ -254,7 +251,7 @@ namespace ColorVision.Update
             {
                 File.WriteAllLines(
                     temporaryMarkerPath,
-                    [state.LaunchToken, state.UpdateRoot, updaterProcessId.ToString()],
+                    [state.LaunchToken, state.UpdateRoot, updaterProcessId.ToString(), GetProcessStartTime(updaterProcessId).ToString()],
                     new UTF8Encoding(false));
                 File.Move(temporaryMarkerPath, state.MarkerPath, overwrite: updaterProcessId > 0);
             }
@@ -264,17 +261,32 @@ namespace ColorVision.Update
             }
         }
 
-        private static bool IsProcessRunning(int processId)
+        private static long ReadProcessStartTime(string[] lines) =>
+            lines.Length >= 4 && long.TryParse(lines[3], out long start) && start > 0 ? start : 0;
+
+        private static long GetProcessStartTime(int processId)
+        {
+            if (processId <= 0) return 0;
+            try
+            {
+                using Process process = Process.GetProcessById(processId);
+                return process.StartTime.ToFileTimeUtc();
+            }
+            catch (Exception ex) when (ex is ArgumentException or InvalidOperationException or System.ComponentModel.Win32Exception)
+            {
+                return 0;
+            }
+        }
+
+        private static bool IsUpdaterRunning(int processId, long expectedStart)
         {
             try
             {
                 using Process process = Process.GetProcessById(processId);
-                return !process.HasExited;
+                return !process.HasExited && (expectedStart == 0 || process.StartTime.ToFileTimeUtc() == expectedStart);
             }
-            catch
-            {
-                return false;
-            }
+            catch (ArgumentException) { return false; }
+            // Other inspection failures propagate to the caller's conservative marker handling.
         }
 
         public static Process Start(ExitUpdateHandoffState state, ProcessStartInfo startInfo)

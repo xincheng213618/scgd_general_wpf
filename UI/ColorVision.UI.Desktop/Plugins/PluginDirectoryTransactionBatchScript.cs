@@ -53,7 +53,7 @@ namespace ColorVision.UI.Plugins
                 EnsureExistingDirectoryIsNotReparsePoint(targetDirectory, "Installed plugin target");
             }
 
-            builder.AppendLine($"set \"PLUGIN_TRANSACTION_ROOT={EscapeValue(normalizedTransactionDirectory)}\"");
+            builder.AppendLine($"set \"PLUGIN_TRANSACTION_ROOT={ExternalUpdateBatchScript.EscapeQuotedValue(normalizedTransactionDirectory)}\"");
             builder.AppendLine("if exist \"%PLUGIN_TRANSACTION_ROOT%\" rd /s /q \"%PLUGIN_TRANSACTION_ROOT%\"");
             builder.AppendLine("if exist \"%PLUGIN_TRANSACTION_ROOT%\" goto " + failureLabel);
             builder.AppendLine("mkdir \"%PLUGIN_TRANSACTION_ROOT%\\incoming\"");
@@ -67,7 +67,7 @@ namespace ColorVision.UI.Plugins
                 PluginDirectoryReplacement replacement = replacements[index];
                 builder.AppendLine($"set \"PLUGIN_HAD_TARGET_{index}=0\"");
                 builder.AppendLine($"set \"PLUGIN_INSTALLED_{index}=0\"");
-                builder.AppendLine($"set \"COPY_SOURCE={EscapeValue(replacement.SourceDirectory)}\"");
+                builder.AppendLine($"set \"COPY_SOURCE={ExternalUpdateBatchScript.EscapeQuotedValue(replacement.SourceDirectory)}\"");
                 builder.AppendLine($"set \"COPY_TARGET=%PLUGIN_TRANSACTION_ROOT%\\incoming\\{index}\"");
                 builder.AppendLine("call :copy_complete_directory");
                 builder.AppendLine($"if errorlevel 1 goto {labelPrefix}_rollback");
@@ -76,7 +76,7 @@ namespace ColorVision.UI.Plugins
             for (int index = 0; index < replacements.Count; index++)
             {
                 PluginDirectoryReplacement replacement = replacements[index];
-                builder.AppendLine($"set \"PLUGIN_TARGET_{index}={EscapeValue(replacement.TargetDirectory)}\"");
+                builder.AppendLine($"set \"PLUGIN_TARGET_{index}={ExternalUpdateBatchScript.EscapeQuotedValue(replacement.TargetDirectory)}\"");
                 builder.AppendLine($"set \"PLUGIN_ROLLBACK_{index}=%PLUGIN_TRANSACTION_ROOT%\\rollback\\{index}\"");
                 builder.AppendLine($"if not exist \"%PLUGIN_TARGET_{index}%\" goto {labelPrefix}_no_target_{index}");
                 builder.AppendLine($"move /y \"%PLUGIN_TARGET_{index}%\" \"%PLUGIN_ROLLBACK_{index}%\" >nul");
@@ -136,8 +136,6 @@ namespace ColorVision.UI.Plugins
             builder.AppendLine("if errorlevel 1 exit /b 1");
             builder.AppendLine("exit /b 0");
         }
-
-        private static string EscapeValue(string value) => value.Replace("%", "%%", StringComparison.Ordinal);
 
         private static string NormalizeAbsoluteDirectory(string directory, string parameterName)
         {

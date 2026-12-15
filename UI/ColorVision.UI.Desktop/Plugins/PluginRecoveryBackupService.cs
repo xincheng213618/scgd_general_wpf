@@ -500,10 +500,10 @@ namespace ColorVision.UI.Plugins
 
             StringBuilder builder = ExternalUpdateBatchScript.Create();
             builder.AppendLine("title ColorVision Plugin Recovery");
-            builder.AppendLine($"set \"EXEPATH={EscapeForBatchValue(Path.Combine(programDirectory, executableName))}\"");
-            builder.AppendLine($"set \"UPDATE_ROOT={EscapeForBatchValue(Path.GetDirectoryName(batchFilePath)!)}\"");
+            builder.AppendLine($"set \"EXEPATH={ExternalUpdateBatchScript.EscapeQuotedValue(Path.Combine(programDirectory, executableName))}\"");
+            builder.AppendLine($"set \"UPDATE_ROOT={ExternalUpdateBatchScript.EscapeQuotedValue(Path.GetDirectoryName(batchFilePath)!)}\"");
             ExternalUpdateBatchScript.AppendSessionVariables(builder, originalProcessId, handoffState);
-            builder.AppendLine("call :wait_for_original_process");
+            ExternalUpdateBatchScript.AppendWaitGate(builder);
             ExternalUpdateBatchScript.AppendLog(builder, "Plugin recovery started.");
             PluginDirectoryTransactionBatchScript.AppendTransaction(
                 builder,
@@ -525,9 +525,7 @@ namespace ColorVision.UI.Plugins
             builder.AppendLine(":complete_handoff");
             ExternalUpdateBatchScript.AppendRestartAndComplete(builder, restartArguments: null);
             builder.AppendLine("exit /b 0");
-            builder.AppendLine(":schedule_cleanup");
-            builder.AppendLine("start \"\" /d \"%TEMP%\" /b cmd /d /c ping -n 4 127.0.0.1 ^>nul ^& rd /s /q \"%UPDATE_ROOT%\" 2^>nul");
-            builder.AppendLine("exit /b 0");
+            ExternalUpdateBatchScript.AppendScheduleCleanup(builder);
             PluginDirectoryTransactionBatchScript.AppendCopyCompleteDirectoryFunction(builder);
             ExternalUpdateBatchScript.AppendWaitForOriginalProcess(builder);
             return builder.ToString();
@@ -1122,8 +1120,6 @@ namespace ColorVision.UI.Plugins
                 EnsureExistingDirectoryIsNotReparsePoint(currentDirectory, "Plugin recovery backup path", mustExist: true);
             }
         }
-
-        private static string EscapeForBatchValue(string value) => value.Replace("%", "%%", StringComparison.Ordinal);
 
         private static void TryDeleteDirectory(string? directory)
         {
