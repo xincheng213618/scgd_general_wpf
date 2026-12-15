@@ -21,6 +21,7 @@ import type {
   DeviceUpdateHistoryItem,
   DeviceUpdateHistoryQuery,
   DeviceUpdateOverviewItem,
+  LegacyFeedbackMachine,
   DeviceUpdatePage,
   DeviceUpdateRequestItem,
   DeviceUpdateTimelineItem,
@@ -110,11 +111,29 @@ export function getDeviceUpdateTimeline(query: DeviceUpdateHistoryQuery, signal?
   return getJson<DeviceUpdatePage<DeviceUpdateTimelineItem>>(`/api/admin/stats/update-history?${search}`, signal)
 }
 
-export function getDeviceUpdateOverview(query: DeviceUpdateHistoryQuery, includeFeedback: boolean, signal?: AbortSignal) {
+export function getDeviceUpdateOverview(query: DeviceUpdateHistoryQuery & { includeUpdateSource?: boolean }, includeFeedback: boolean, signal?: AbortSignal) {
   const search = updateHistorySearch(query)
   if (query.machineMatch) search.set('machineMatch', query.machineMatch)
+  if (query.includeUpdateSource) search.set('includeUpdateSource', 'true')
   if (includeFeedback) search.set('includeFeedback', 'true')
   return getJson<DeviceUpdatePage<DeviceUpdateOverviewItem>>(`/api/admin/stats/update-devices?${search}`, signal, { retryOnBadGateway: true })
+}
+
+export function getLegacyFeedbackMachines(query: Pick<DeviceUpdateHistoryQuery, 'machine' | 'page' | 'pageSize'>, signal?: AbortSignal) {
+  const search = updateHistorySearch(query)
+  search.set('includeFeedback', 'true')
+  search.set('view', 'legacy')
+  return getJson<DeviceUpdatePage<LegacyFeedbackMachine>>(`/api/admin/stats/update-devices?${search}`, signal, { retryOnBadGateway: true })
+}
+
+export function saveDeviceDisplayName(deviceId: string, payload: {
+  machineName: string
+  previousDisplayName: string | null
+  displayName: string
+}) {
+  return putJson<{ changed: boolean, machineDisplayName: string }>(
+    `/api/admin/update-devices/${encodeURIComponent(deviceId)}/display-name`, payload,
+  )
 }
 
 export function getActivationLicenses(params: { current?: number; pageSize?: number; q?: string; status?: string }, signal?: AbortSignal) {

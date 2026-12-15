@@ -1,3 +1,5 @@
+import type { DeviceUpdateOverviewItem } from '../types/admin'
+
 export const devicesOverviewPath = '/admin/devices'
 export const updateDeviceDetailPrefix = `${devicesOverviewPath}/`
 const legacyDeviceDetailPrefix = '/admin/update-history/devices/'
@@ -19,6 +21,18 @@ export function isUpdateDeviceDetailPath(pathname: string): boolean {
 
 export function normalizeUpdateDeviceId(value: string | null | undefined): string | undefined {
   return value && /^[0-9a-f]{64}$/.test(value) ? value : undefined
+}
+
+export function updateDeviceIdentity({ deviceId, machineName, feedbackSummary }: Pick<DeviceUpdateOverviewItem, 'deviceId' | 'machineName' | 'feedbackSummary'>) {
+  const machine = machineName?.trim()
+  const name = feedbackSummary?.machineDisplayName?.trim() || machine
+  const shortId = `${deviceId.slice(0, 8)}…${deviceId.slice(-6)}`
+  return {
+    title: name || shortId,
+    secondaryMachine: machine && machine !== name ? machine : undefined,
+    shortId,
+    usesIdAsTitle: !name,
+  }
 }
 
 export function updateDeviceDetailPath(deviceId: string): string {

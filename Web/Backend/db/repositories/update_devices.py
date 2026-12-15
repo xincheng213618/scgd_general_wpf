@@ -1,7 +1,9 @@
-"""Read a device summary from update activity."""
+"""Page identified devices across update activity and optional feedback."""
 
+import json
 from contextlib import closing
 
+from db.repositories.update_history import latest_update_source
 from services.update_history import is_update_device_id
 
 
@@ -15,8 +17,11 @@ def _request_time_as_utc(value: str) -> str:
 
 def list_update_devices(
     get_db, *, machine: str, component_type: str, page: int, page_size: int, exact_machine_name: bool = False,
+    include_update_source: bool = False, feedback_devices: dict[str, tuple[str | None, str | None]] | None = None,
+    display_names: dict[str, str] | None = None,
 ) -> dict:
     name_matches = "INSTR(LOWER(machine_name), LOWER(:machine)) > 0"
+    aliases = []
     filter_sql = "device_id > ''"
     if machine:
         if exact_machine_name:
@@ -27,6 +32,9 @@ def list_update_devices(
             machine = machine.lower()
             filter_sql += " AND device_id = :machine"
         else:
+            aliases = [name for name, label in (display_names or {}).items() if machine.casefold() in label.casefold()]
+            if aliases:
+                name_matches = f"({name_matches} OR machine_casefold(machine_name) IN (SELECT value FROM json_each(:aliases)))"
             filter_sql += " AND device_id IN (SELECT device_id FROM named_devices)"
     device_filter_sql = filter_sql
     if component_type:
@@ -38,16 +46,24 @@ def list_update_devices(
         "download_component": component_type or "app",
         "page_size": page_size,
         "offset": (page - 1) * page_size,
+        "feedback": json.dumps(feedback_devices or {}),
+        "aliases": json.dumps(aliases),
     }
     with closing(get_db()) as db:
-        if exact_machine_name and machine:
+        db.execute("BEGIN")
+        if (exact_machine_name and machine) or aliases:
             db.create_function(
                 "machine_casefold", 1, lambda value: value.casefold() if isinstance(value, str) else None,
                 deterministic=True,
             )
         rows = db.execute(
             f"""
-            WITH named_devices AS (
+            WITH feedback_devices AS (
+                SELECT key AS device_id, json_extract(value, '$[0]') AS machine_name,
+                       json_extract(value, '$[1]') AS received_at
+                FROM json_each(:feedback)
+            ),
+            named_devices AS (
                 SELECT device_id FROM update_request_log
                 WHERE device_id > '' AND {name_matches}
                 UNION
@@ -56,28 +72,36 @@ def list_update_devices(
                 UNION
                 SELECT device_id FROM update_install_history
                 WHERE device_id > '' AND {name_matches}
+                UNION
+                SELECT device_id FROM feedback_devices WHERE {name_matches}
             ),
             activity AS (
                 SELECT device_id, {_request_time_as_utc("MAX(requested_at)")} AS last_request_at,
-                       NULL AS last_download_at, NULL AS last_install_at, COUNT(*) AS request_count, 0 AS download_count
+                       NULL AS last_download_at, NULL AS last_install_at, COUNT(*) AS request_count, 0 AS download_count,
+                       NULL AS last_feedback_at
                 FROM update_request_log
                 WHERE {filter_sql}
                 GROUP BY device_id
                 UNION ALL
-                SELECT device_id, NULL, MAX(updated_at), NULL, 0, COUNT(*)
+                SELECT device_id, NULL, MAX(updated_at), NULL, 0, COUNT(*), NULL
                 FROM update_history
                 WHERE {filter_sql}
                 GROUP BY device_id
                 UNION ALL
-                SELECT device_id, NULL, NULL, MAX(completed_at), 0, 0
+                SELECT device_id, NULL, NULL, MAX(completed_at), 0, 0, NULL
                 FROM update_install_history
                 WHERE :component_type = '' AND {device_filter_sql}
                 GROUP BY device_id
+                UNION ALL
+                SELECT device_id, NULL, NULL, NULL, 0, 0, received_at
+                FROM feedback_devices
+                WHERE :component_type = '' AND {device_filter_sql}
             ),
             devices AS (
                 SELECT device_id, MAX(last_request_at) AS last_request_at, MAX(last_download_at) AS last_download_at,
                        SUM(request_count) AS request_count, SUM(download_count) AS download_count,
-                       MAX(COALESCE(last_request_at, last_download_at, last_install_at)) AS last_activity_at
+                       MAX(COALESCE(last_request_at, last_download_at, last_install_at)) IS NULL AS feedback_only,
+                       MAX(COALESCE(last_request_at, last_download_at, last_install_at, last_feedback_at)) AS last_activity_at
                 FROM activity
                 GROUP BY device_id
             ),
@@ -88,6 +112,7 @@ def list_update_devices(
                 LIMIT :page_size OFFSET :offset
             )
             SELECT totals.total, page.device_id AS deviceId,
+                   page.feedback_only,
                    (
                        SELECT machine_name FROM (
                            SELECT machine_name, {_request_time_as_utc("requested_at")} AS observed_at,
@@ -142,9 +167,21 @@ def list_update_devices(
             parameters,
         ).fetchall()
 
-    items = [dict(row) for row in rows if row["deviceId"] is not None]
+        items = [dict(row) for row in rows if row["deviceId"] is not None]
+        if include_update_source:
+            for item in items:
+                item["latestUpdateSource"] = latest_update_source(db, item["deviceId"])
+
     for item in items:
         del item["total"]
+        if item.pop("feedback_only"):
+            item["feedbackOnly"] = True
+        # Component filters restrict activity and ordering, not the identity of a matching device.
+        if feedback_devices and item["deviceId"] in feedback_devices:
+            name, received_at = feedback_devices[item["deviceId"]]
+            item["machineName"] = item["machineName"] or name
+            if received_at:
+                item["lastFeedbackAt"] = received_at
         latest_download = {
             "updatedAt": item.pop("download_updated_at"),
             "fromVersion": item.pop("download_from_version"),

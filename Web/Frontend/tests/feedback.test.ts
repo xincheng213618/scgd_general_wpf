@@ -16,8 +16,42 @@ import {
 } from '../src/utils/feedback.ts'
 import {
   feedbackAttachmentUrl, getFeedbackDetail, getFeedbackInbox, getPersonalFeedbackDetail, getPersonalFeedbackInbox,
+  getDeviceUpdateOverview, getLegacyFeedbackMachines,
 } from '../src/services/admin.ts'
 import type { FeedbackDetail } from '../src/types/admin.ts'
+import { updateDeviceIdentity } from '../src/utils/updateDevices.ts'
+
+test('device titles prefer the display name, then Windows machine name, then short ID', () => {
+  const device = { deviceId: 'a'.repeat(64), machineName: 'DESKTOP-TEST001' }
+  const plain = updateDeviceIdentity(device)
+  assert.equal(plain.title, device.machineName)
+  assert.equal(plain.secondaryMachine, undefined)
+  assert.equal(plain.usesIdAsTitle, false)
+  const named = updateDeviceIdentity({ ...device, feedbackSummary: { count: 0, machineDisplayName: '检测工位' } })
+  assert.equal(named.title, '检测工位')
+  assert.equal(named.secondaryMachine, device.machineName)
+  assert.equal(updateDeviceIdentity({ ...device, feedbackSummary: { count: 1, machineDisplayName: ' ' } }).title, device.machineName)
+  assert.equal(updateDeviceIdentity({ ...device, machineName: null }).title, 'aaaaaaaa…aaaaaa')
+})
+
+test('the device overview opts into feedback and legacy name groups have a separate paged query', async (t) => {
+  const requests: URL[] = []
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    requests.push(new URL(String(url), 'http://localhost'))
+    return Response.json({ items: [], total: 0, page: 2, pageSize: 20 })
+  })
+  const query = { machine: '五号 & A', page: 2, pageSize: 20 }
+  await getDeviceUpdateOverview(query, false)
+  await getDeviceUpdateOverview(query, true)
+  await getLegacyFeedbackMachines(query)
+  assert.equal(requests[0].searchParams.has('includeFeedback'), false)
+  assert.equal(requests[1].searchParams.get('includeFeedback'), 'true')
+  assert.equal(requests[1].searchParams.has('view'), false)
+  assert.equal(requests[2].pathname, '/api/admin/stats/update-devices')
+  assert.deepEqual(Object.fromEntries(requests[2].searchParams), {
+    machine: query.machine, page: '2', pageSize: '20', includeFeedback: 'true', view: 'legacy',
+  })
+})
 
 test('feedback links preserve selected filter and encode the stable record ID', () => {
   const path = feedbackDetailPath('/admin/feedback', '20260920_BJT_PC', '?status=resolved')

@@ -34,9 +34,11 @@ def _install_item(row: sqlite3.Row) -> dict:
     }
 
 
-def _timeline_observations(db: sqlite3.Connection, device_id: str, before: str | None):
+def _timeline_observations(db: sqlite3.Connection, device_id: str, before: str | None, *, after: str | None = None):
     for observed, previous in app_version_transitions(db, device_id):
         observed_at = normalize_update_timestamp(observed["firstReportedAt"], field="firstReportedAt")
+        if after is not None and observed_at <= after:
+            break
         if before is not None and observed_at > before:
             continue
         if previous:
@@ -53,6 +55,27 @@ def _timeline_observations(db: sqlite3.Connection, device_id: str, before: str |
             ):
                 continue
         yield observed_at, {"kind": "observed", **observed, "previousVersion": previous["version"] if previous else None}
+
+
+def latest_update_source(db: sqlite3.Connection, device_id: str) -> dict | None:
+    """Use the newest change on the device timeline, falling back to its baseline only."""
+    install = db.execute(
+        """SELECT completed_at AS updatedAt, report_ip AS reportIp, report_location AS reportLocation
+           FROM update_install_history WHERE device_id = ?
+           ORDER BY completed_at DESC, operation_id DESC LIMIT 1""",
+        (device_id,),
+    ).fetchone()
+    after = install["updatedAt"] if install else None
+    observation = next(_timeline_observations(db, device_id, before=None, after=after), None)
+    if observation:
+        observed_at, item = observation
+        # First sight of a version alone does not supersede a confirmed installation.
+        if item["previousVersion"] or not install:
+            return {
+                "kind": "observed" if item["previousVersion"] else "baseline", "updatedAt": observed_at,
+                "reportIp": item["reportIp"], "reportLocation": item["reportLocation"],
+            }
+    return {"kind": "installed", **install} if install else None
 
 
 class SqliteUpdateHistoryRepository:

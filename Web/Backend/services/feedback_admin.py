@@ -81,6 +81,25 @@ class _FeedbackInventorySnapshot:
     def device_counts(self) -> tuple[Counter[str], Counter[str]]:
         return _count_feedback_by_device(self.records)
 
+    @cached_property
+    def devices(self) -> dict[str, tuple[str | None, str | None]]:
+        """One row per real ID, most recent receipt and most recent usable name independently."""
+        devices = {}
+        for record in self.records:  # Already ordered by receipt time and feedback ID, newest first.
+            device_id = record.get("update_device_id")
+            if not device_id:
+                continue
+            if device_id not in devices:
+                received = _parse_timestamp(record["created_at"])
+                # Use the same sortable UTC precision as the update history.
+                timestamp = received.strftime("%Y-%m-%dT%H:%M:%S.%f0Z") if received else None
+                devices[device_id] = (None, timestamp)
+            name, timestamp = devices[device_id]
+            candidate = record["machine_name"].strip()
+            if not name and candidate and candidate.isprintable() and len(candidate) <= MAX_MACHINE_LENGTH:
+                devices[device_id] = (candidate, timestamp)
+        return devices
+
 
 class FeedbackInventoryIndex:
     """Rebuildable, per-application read model; files remain authoritative."""
@@ -558,7 +577,7 @@ def query_feedback(
         needle = legacy_name.casefold()
         records = [
             item for item in records
-            if "update_device_id" not in item and item["machine_name"].casefold() == needle
+            if "update_device_id" not in item and item["machine_name"].strip().casefold() == needle
         ]
     if normalized_machine:
         needle = normalized_machine.casefold()
@@ -626,25 +645,172 @@ def _count_feedback_by_device(records: Sequence[Mapping[str, Any]]) -> tuple[Cou
         device_id = item.get("update_device_id")
         if device_id is not None:
             exact_counts[device_id] += 1
-        elif name := item["machine_name"].casefold():
+        elif name := item["machine_name"].strip().casefold():
             legacy_counts[name] += 1
     return exact_counts, legacy_counts
 
 
+class MachineNameConflict(Exception):
+    """The shared Markdown file cannot be safely changed from this snapshot."""
+
+
+@dataclass
+class _MachineNameTable:
+    path: Path
+    original: bytes
+    lines: list[str]
+    rows: dict[str, tuple[int, str]]
+    end: int
+    malformed: bool
+
+
+_MAX_NOTES_BYTES = 1024 * 1024
+_MACHINE_HEADER = ["机器名", "客户", "远程软件", "远程设备代码", "备注", "信息记录日期", "设备显示名"]
+
+
+def _read_machine_table(storage: Path) -> _MachineNameTable:
+    """Keep the original bytes, including BOM and line endings. Only the last cell is public to this view."""
+    root = _available_feedback_directory(storage)
+    if root is None:
+        raise FileNotFoundError()
+    path = root / "机器备注.md"
+    info = path.lstat()
+    if not stat.S_ISREG(info.st_mode) or _is_reparse_point(info) or info.st_size > _MAX_NOTES_BYTES:
+        raise OSError("Machine notes unavailable")
+    original = path.read_bytes()
+    lines = original.decode("utf-8").splitlines(keepends=True)
+
+    def cells(line: str) -> list[str]:
+        line = line.lstrip("\ufeff").strip()
+        if not line.startswith("|") or not line.endswith("|"):
+            return []
+        return [cell.strip() for cell in line[1:-1].split("|")]
+
+    headers = [i for i, line in enumerate(lines) if cells(line) == _MACHINE_HEADER]
+    if len(headers) != 1 or headers[0] + 1 >= len(lines):
+        raise MachineNameConflict("请检查机器备注表的表头和设备显示名列")
+    separator = cells(lines[headers[0] + 1])
+    if len(separator) != len(_MACHINE_HEADER) or not all(re.fullmatch(r":?-{3,}:?", cell) for cell in separator):
+        raise MachineNameConflict("请检查机器备注表的分隔行")
+
+    rows: dict[str, tuple[int, str]] = {}
+    malformed = False
+    end = headers[0] + 2
+    while end < len(lines) and lines[end].lstrip().startswith("|"):
+        row = cells(lines[end])
+        if len(row) != len(_MACHINE_HEADER) or not row[0]:
+            malformed = True
+        else:
+            key, label = row[0].casefold(), row[-1]
+            if key in rows or len(label) > 80 or not label.isprintable():
+                rows[key] = (-1, "")
+            else:
+                rows[key] = (end, label)
+        end += 1
+    return _MachineNameTable(path, original, lines, rows, end, malformed)
+
+
+def _machine_display_names(storage: Path) -> dict[str, str]:
+    try:
+        table = _read_machine_table(storage)
+    except (OSError, UnicodeError, MachineNameConflict):
+        return {}
+    return {key: label for key, (_, label) in table.rows.items() if label}
+
+
+def update_machine_display_name(storage: Path, machine: str, payload: Any) -> dict:
+    if not isinstance(payload, dict) or set(payload) != {"machineName", "previousDisplayName", "displayName"}:
+        raise ValueError("请提供机器名、原显示名和新显示名")
+    if not machine or machine != payload["machineName"]:
+        raise MachineNameConflict("设备的机器名已变化，请刷新页面后核对")
+    label = payload["displayName"]
+    if (not isinstance(label, str) or not label.strip() or len(label) > 80 or not label.isprintable()
+            or any(c in label for c in "|<>[]\\")):
+        raise ValueError("请输入 1 至 80 个可打印字符，不支持竖线、尖括号、方括号或反斜杠")
+    label = label.strip()
+    with _write_lock:
+        table = _read_machine_table(storage)
+        index, current = table.rows.get(machine.strip().casefold(), (None, ""))
+        if index == -1 or table.malformed:
+            raise MachineNameConflict("机器备注表中有重复机器名或格式异常，请核对原表")
+        if (current or None) != payload["previousDisplayName"]:
+            raise MachineNameConflict("显示名已被其他人修改，请核对最新名称后再保存")
+        if current == label:
+            return {"changed": False, "machineDisplayName": current}
+        if index is None:
+            if not re.fullmatch(r"[\w. -]+", machine) or len(machine) > MAX_MACHINE_LENGTH:
+                raise ValueError("机器名含不支持的字符，无法添加到备注表")
+            last = table.lines[table.end - 1]
+            newline = "\r\n" if last.endswith("\r\n") else "\n"
+            if not last.endswith("\n"):
+                table.lines[table.end - 1] += newline
+            table.lines.insert(table.end, f"| {machine} |  |  |  |  |  | {label} |{newline}")
+        else:
+            prefix, _, suffix = table.lines[index].rsplit("|", 2)
+            table.lines[index] = f"{prefix}| {label} |{suffix}"
+
+        encoded = "".join(table.lines).encode("utf-8")
+        if len(encoded) > _MAX_NOTES_BYTES:
+            raise ValueError("机器备注文件超过大小限制")
+        temporary = table.path.with_name(f".machine-names.{uuid.uuid4().hex}.tmp")
+        try:
+            with temporary.open("xb") as stream:
+                stream.write(encoded)
+                stream.flush()
+                os.fsync(stream.fileno())
+            if _is_link(table.path) or table.path.read_bytes() != table.original:
+                raise MachineNameConflict("机器备注文件刚被修改，请刷新核对后重试")
+            os.replace(temporary, table.path)
+        finally:
+            temporary.unlink(missing_ok=True)
+    return {"changed": True, "machineDisplayName": label}
+
+
+@dataclass(frozen=True)
+class FeedbackDeviceDirectory:
+    inventory: _FeedbackInventorySnapshot
+    display_names: dict[str, str]
+
+    @classmethod
+    def read(cls, storage: Path, index: FeedbackInventoryIndex):
+        return cls(index.snapshot(storage, require_available=True), _machine_display_names(storage))
+
+    def summary(self, device_id: str, machine: str | None) -> dict[str, int | str]:
+        exact, legacy = self.inventory.device_counts
+        name = (machine or "").strip().casefold()
+        result: dict[str, int | str] = {"count": exact[device_id], "legacyCount": legacy[name]}
+        if label := self.display_names.get(name):
+            result["machineDisplayName"] = label
+        return result
+
+    def legacy_page(self, machine: str, page: int, page_size: int) -> dict:
+        """Name groups are links to old feedback, never identities or update events."""
+        _, counts = self.inventory.device_counts
+        groups = {}
+        needle = machine.casefold()
+        for row in self.inventory.records:
+            if row.get("update_device_id"):
+                continue
+            name = row["machine_name"].strip()
+            key = name.casefold()
+            if not name or key in groups or len(name) > MAX_MACHINE_LENGTH or not name.isprintable():
+                continue
+            label = self.display_names.get(key)
+            if needle in key or needle in (label or "").casefold():
+                groups[key] = {"machineName": name, "machineDisplayName": label, "count": counts[key],
+                               "lastFeedbackAt": row["created_at"] or None}
+        offset = (page - 1) * page_size
+        return {"items": list(groups.values())[offset:offset + page_size], "total": len(groups),
+                "page": page, "pageSize": page_size}
+
+
 def summarize_feedback_by_device(
     storage: Path, device_names: Mapping[str, str | None], inventory_index: FeedbackInventoryIndex | None = None,
-) -> dict[str, dict[str, int]]:
+) -> dict[str, dict[str, int | str]]:
     if not device_names:
         return {}
-    normalized_names = {device_id: (name or "").strip().casefold() for device_id, name in device_names.items()}
-    if inventory_index is not None:
-        exact_counts, legacy_counts = inventory_index.snapshot(storage, require_available=True).device_counts
-    else:
-        exact_counts, legacy_counts = _count_feedback_by_device(_all_feedback(storage, require_available=True))
-    return {
-        device_id: {"count": exact_counts[device_id], "legacyCount": legacy_counts[name]}
-        for device_id, name in normalized_names.items()
-    }
+    directory = FeedbackDeviceDirectory.read(storage, inventory_index or FeedbackInventoryIndex())
+    return {device_id: directory.summary(device_id, name) for device_id, name in device_names.items()}
 
 
 def get_feedback_detail(

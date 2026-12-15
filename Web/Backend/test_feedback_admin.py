@@ -25,6 +25,26 @@ from services.feedback_admin import (
 
 
 class FeedbackAdminTests(unittest.TestCase):
+    def test_device_names_ignore_conflicts_broken_rows_and_unrelated_markdown(self):
+        notes = self.feedback_root / "机器备注.md"
+        header = "| 机器名 | 客户 | 远程软件 | 远程设备代码 | 备注 | 信息记录日期 | 设备显示名 |\n"
+        notes.write_text(
+            "# 机器备注\n\n" + header + "|---|---|---|---|---|---|---|\n"
+            "| Line-A | | | | | | 检测工位 |\n"
+            "| Line-B | | | | | | 工位一 |\n"
+            "| line-b | | | | | | 工位二 |\n"
+            "| Line-C | | | | 仅供内部 | 2026-02-01 |\n"
+            "| Line-D | | | | | | |\n"
+            "\n| Line-E | | | | | | 无关内容 |\n", encoding="utf-8",
+        )
+        devices = {key: key for key in ("LINE-A", "Line", "Line-B", "Line-C", "Line-D", "Line-E")}
+        summary = summarize_feedback_by_device(self.storage, devices)
+        self.assertEqual({key: row.get("machineDisplayName") for key, row in summary.items()}, {
+            **dict.fromkeys(devices), "LINE-A": "检测工位",
+        })
+        notes.write_text(notes.read_text(encoding="utf-8").replace("设备显示名", "其他信息"), encoding="utf-8")
+        self.assertNotIn("machineDisplayName", summarize_feedback_by_device(self.storage, devices)["LINE-A"])
+
     def test_personal_devices_group_by_exact_id_and_page_in_latest_feedback_order(self):
         for key, device_id, machine, owner, hour in (
             ("original", "a" * 64, "RENAMED", 7, 1),

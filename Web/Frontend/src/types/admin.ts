@@ -94,13 +94,28 @@ export interface DeviceUpdateRequestItem {
 export interface DeviceUpdateOverviewItem {
   deviceId: string
   machineName: string | null
+  feedbackOnly?: boolean
+  lastFeedbackAt?: string
   lastRequestAt: string | null
   lastDownloadAt: string | null
   requestCount: number
   downloadCount: number
   lastReportedAppVersion: string | null
   latestDownload: Pick<DeviceUpdateHistoryItem, 'updatedAt' | 'fromVersion' | 'toVersion' | 'componentType' | 'componentId'> | null
-  feedbackSummary?: { count: number, legacyCount?: number } | null
+  latestUpdateSource?: {
+    kind: 'installed' | 'observed' | 'baseline'
+    updatedAt: string
+    reportIp: string | null
+    reportLocation: string | null
+  } | null
+  feedbackSummary?: { count: number, legacyCount?: number, machineDisplayName?: string } | null
+}
+
+export interface LegacyFeedbackMachine {
+  machineName: string
+  machineDisplayName: string | null
+  count: number
+  lastFeedbackAt: string | null
 }
 
 export interface DeviceUpdatePage<T> {
