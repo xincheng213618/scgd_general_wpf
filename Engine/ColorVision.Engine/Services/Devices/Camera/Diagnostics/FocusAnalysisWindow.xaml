@@ -57,7 +57,30 @@
                         </StackPanel>
                     </StackPanel>
                 </DockPanel>
-                <TextBlock x:Name="RangeText" Margin="0,8,0,0" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                <DockPanel Margin="0,8,0,0">
+                    <Button x:Name="TravelButton" DockPanel.Dock="Right" MinWidth="118" Padding="10,3" Margin="8,0,0,0"
+                            VerticalAlignment="Top" Content="{engine:EngineLang FocusAnalysis_EditTravel}" Click="Travel_Click"
+                            ToolTip="{engine:EngineLang FocusAnalysis_EditTravelHint}" ToolTipService.ShowOnDisabled="True"/>
+                    <StackPanel>
+                        <TextBlock x:Name="RangeText" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="PlanText" Margin="0,3,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                    </StackPanel>
+                </DockPanel>
+                <StackPanel x:Name="TravelEditor" Visibility="Collapsed" Margin="0,8,0,0">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Padding="12,3" Margin="6,0,0,0" Click="CancelTravel_Click"
+                                Content="{engine:EngineLang Cancel}"/>
+                        <Button x:Name="SaveTravelButton" DockPanel.Dock="Right" Padding="12,3" Click="SaveTravel_Click"
+                                Content="{engine:EngineLang FocusAnalysis_SaveTravel}"/>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{engine:EngineLang FocusAnalysis_MotorMin}"/>
+                            <TextBox x:Name="MotorMinBox" Width="110" Margin="6,0,14,0" AutomationProperties.Name="{engine:EngineLang FocusAnalysis_MotorMin}"/>
+                            <TextBlock Text="{engine:EngineLang FocusAnalysis_MotorMax}"/>
+                            <TextBox x:Name="MotorMaxBox" Width="110" Margin="6,0,0,0" AutomationProperties.Name="{engine:EngineLang FocusAnalysis_MotorMax}"/>
+                        </StackPanel>
+                    </DockPanel>
+                    <TextBlock x:Name="TravelHint" Margin="0,4,0,0" TextWrapping="Wrap" AutomationProperties.LiveSetting="Polite"/>
+                </StackPanel>
             </StackPanel>
         </Border>
         <Grid Grid.Row="2" Margin="0,10,0,6">
@@ -76,18 +99,20 @@
         <DataGrid Grid.Row="4" x:Name="Results" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False" CanUserSortColumns="False"
                   HeadersVisibility="Column" RowHeight="27" ColumnHeaderHeight="30" Height="170" CanUserResizeRows="False" GridLinesVisibility="Horizontal">
             <DataGrid.Columns>
-                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Method}" Binding="{Binding Method}" Width="122"/>
-                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Peak}" Binding="{Binding Peak}" Width="98"/>
-                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Readback}" Binding="{Binding Readback}" Width="114"/>
-                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Raw}" Binding="{Binding PeakScore, StringFormat=G6}" Width="108"/>
-                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Spread}" Binding="{Binding Spread}" Width="96"/>
-                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Contrast}" Binding="{Binding ContrastText}" Width="106"/>
+                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Method}" Binding="{Binding Method}" Width="102"/>
+                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Peak}" Binding="{Binding Peak}" Width="86"/>
+                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Readback}" Binding="{Binding Readback}" Width="110"/>
+                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Raw}" Binding="{Binding PeakScore, StringFormat=G6}" Width="98"/>
+                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Spread}" Binding="{Binding Spread}" Width="90"/>
+                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Contrast}" Binding="{Binding ContrastText}" Width="98"/>
+                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_RelativeDrop}" Binding="{Binding RelativeDropText}" Width="98"/>
                 <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Result}" Binding="{Binding Verdict}" Width="*" MinWidth="210"/>
             </DataGrid.Columns>
         </DataGrid>
         <Border Grid.Row="5" Background="{DynamicResource SecondaryRegionBrush}" CornerRadius="6" Margin="0,10,0,0" Padding="12,9">
             <StackPanel>
-                <TextBlock x:Name="Summary" FontWeight="SemiBold" TextWrapping="Wrap" Text="{engine:EngineLang FocusAnalysis_Principle}"/>
+                <TextBlock x:Name="Summary" FontWeight="SemiBold" TextWrapping="Wrap" Visibility="Collapsed" Margin="0,0,0,4"/>
+                <TextBlock TextWrapping="Wrap" Text="{engine:EngineLang FocusAnalysis_Principle}"/>
                 <TextBlock Margin="0,4,0,0" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}" Text="{engine:EngineLang FocusAnalysis_Limit}"/>
             </StackPanel>
         </Border>

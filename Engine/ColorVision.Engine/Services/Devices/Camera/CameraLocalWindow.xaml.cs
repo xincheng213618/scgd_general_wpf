@@ -235,7 +235,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 MessageBox1.Show(this, EngineLocalization.Get("FocusAnalysis_Connect"), EngineLocalization.Get("FocusAnalysis_Title"));
                 return;
             }
-            new Diagnostics.FocusAnalysisWindow(Device) { Owner = this }.ShowDialog();
+            try { new Diagnostics.FocusAnalysisWindow(Device) { Owner = this }.ShowDialog(); }
+            catch (InvalidOperationException ex) { MessageBox1.Show(this, ex.Message, EngineLocalization.Get("FocusAnalysis_Title")); }
         }
 
         private void HikCaptureTest_Click(object sender, RoutedEventArgs e)

@@ -1,4 +1,5 @@
 using ColorVision.Core;
+using ColorVision.Engine;
 using ColorVision.Engine.Services.Devices.Camera.Diagnostics;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Camera.Video;
@@ -78,6 +79,43 @@ public sealed class FocusAnalysisTests
     }
 
     [Fact]
+    public void SharedPeakCanHaveASingleWinnerWhenRelativeDropBreaksTheTie()
+    {
+        double[] sharp = [0, 2, 10, 4, 0], broad = [0, 6, 10, 8, 0];
+        var data = (from pass in Enumerable.Range(1, Scan.Rounds)
+                    from i in Enumerable.Range(0, Scan.Points)
+                    select new FocusSample(pass, 100 + 100 * i, 102 + 100 * i, sharp[i], broad[i] * 1000, 1, i / 4d)).ToArray();
+        var analysis = FocusAnalysis.Calculate(Scan, data);
+        var best = Assert.Single(analysis.Recommendations);
+        var other = analysis.Curves.Single(c => c.Method == EvaFunc.Tenengrad);
+        Assert.Equal(EvaFunc.Variance, best.Method);
+        Assert.Equal(best.Peak, other.Peak);
+        Assert.Equal(EngineLocalization.Get("FocusAnalysis_NoScatter"), best.ContrastText);
+        Assert.Equal(best.ContrastText, other.ContrastText);
+        Assert.Equal(0.6.ToString("P2"), best.RelativeDropText);
+        Assert.Equal(0.2.ToString("P2"), other.RelativeDropText);
+        Assert.Equal(EngineLocalization.Get("FocusAnalysis_Best"), analysis.GetVerdict(best));
+        Assert.Equal(EngineLocalization.Get("FocusAnalysis_Eligible"), analysis.GetVerdict(other));
+        Assert.Contains(string.Format(EngineLocalization.Get("FocusAnalysis_SamePeak"), 2, 300), analysis.RecommendationText);
+        Assert.Contains(best.RelativeDropText, analysis.RecommendationText);
+        Assert.All(analysis.Curves.Where(c => c.Warning != null), c => Assert.Equal("—", c.RelativeDropText));
+    }
+
+    [Fact]
+    public void TiedMethodsCanPeakAtDifferentMotorTargets()
+    {
+        double[] first = [0, 5, 10, 5, 0], second = [5, 10, 5, 2, 0];
+        var data = (from pass in Enumerable.Range(1, Scan.Rounds)
+                    from i in Enumerable.Range(0, Scan.Points)
+                    select new FocusSample(pass, 100 + 100 * i, 100 + 100 * i, first[i], second[i], 1, 1)).ToArray();
+        var analysis = FocusAnalysis.Calculate(Scan, data);
+        Assert.Equal(2, analysis.Recommendations.Length);
+        Assert.All(analysis.Recommendations, c => Assert.Equal(EngineLocalization.Get("FocusAnalysis_Tied"), analysis.GetVerdict(c)));
+        Assert.Contains(analysis.RecommendedMethods, analysis.RecommendationText);
+        Assert.Contains(EngineLocalization.Get("FocusAnalysis_DifferentPeaks"), analysis.RecommendationText);
+    }
+
+    [Fact]
     public void FlatEdgeCompetingAndUnresolvedPeaksDoNotWinEvenAtLargeScale()
     {
         var data = (from pass in Enumerable.Range(1, 3)
@@ -86,6 +124,7 @@ public sealed class FocusAnalysisTests
                         new double[] { 0, 10, 3, 9, 0 }[i], (pass + (i == 2 ? 0.1 : 0)) / 4)).ToArray();
         var analysis = FocusAnalysis.Calculate(Scan, data);
         Assert.Empty(analysis.Recommendations);
+        Assert.Equal(EngineLocalization.Get("FocusAnalysis_None"), analysis.RecommendationText);
         Assert.Equal(new[] { "Flat", "Boundary", "Multiple", "Weak" }, analysis.Curves.Select(c => c.Warning));
         Assert.Throws<ArgumentException>(() => FocusAnalysis.Calculate(Scan, data[..^1]));
     }

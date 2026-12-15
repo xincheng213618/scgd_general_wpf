@@ -9,6 +9,7 @@ using ColorVision.Engine.Services.Devices.Algorithm;
 using ColorVision.Engine.Services.Devices.Calibration;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Controls;
+using ColorVision.Engine.Services.Devices.Camera.Diagnostics;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Camera.Video;
 using ColorVision.Engine.Services.Devices.Camera.Views;
@@ -1101,6 +1102,46 @@ public sealed class DockViewLifecycleTests
             handler.ConfigFilePath = path;
             File.Delete(path);
         }
+    });
+
+    [Fact]
+    public void FocusAnalysisShowsTheConfiguredTravelAndActualGridAndRejectsStaleLimits() => WpfTestHost.Invoke(() =>
+    {
+        using var scope = new Scope();
+        using var camera = new DeviceCamera(Resource("focus-analysis-limits"));
+        var motor = camera.Config.MotorConfig;
+        motor.IsUseMotor = true;
+        motor.MaxPosition = 250000;
+        AttachTestMotor(camera);
+        camera.LocalCameraSession.Open("camera", cvColorVision.TakeImageMode.Measure_Normal, 16);
+        camera.DisplayConfig.ExpTimeR = camera.DisplayConfig.ExpTime = 350;
+        camera.DisplayConfig.Gain = 10;
+        camera.DisplayConfig.LocalAutoFocusJson = new LocalAutoFocusParameters(cvColorVision.EvaFunc.Variance,
+            10000, 260000, 20000, 500, 0.3, 200, 0, 300000).ToJson();
+        var window = new FocusAnalysisWindow(camera);
+        try
+        {
+            Assert.Equal("10000", window.StartBox.Text);
+            Assert.Equal("250000", window.EndBox.Text);
+            Assert.Contains("260000", window.RangeText.Text);
+            Assert.Contains("250000", window.RangeText.Text);
+            window.StartBox.Text = "0";
+            Assert.Contains("240000", window.PlanText.Text);
+            Assert.Contains("39", window.PlanText.Text);
+            Assert.True(window.RunButton.IsEnabled);
+            window.EndBox.Text = "250001";
+            Assert.False(window.RunButton.IsEnabled);
+            Assert.Contains("250001", window.PlanText.Text);
+            Assert.Contains("250000", window.PlanText.Text);
+            window.EndBox.Text = "180000";
+            Assert.True(window.RunButton.IsEnabled);
+            motor.MaxPosition = 240000;
+            window.StepBox.Text = "10000";
+            Assert.False(window.RunButton.IsEnabled);
+            Assert.Equal(EngineLocalization.Get("FocusAnalysis_Reconnect"), window.PlanText.Text);
+            Assert.False(camera.CameraBackend.IsCommandRunning);
+        }
+        finally { window.Close(); }
     });
 
     [Fact]

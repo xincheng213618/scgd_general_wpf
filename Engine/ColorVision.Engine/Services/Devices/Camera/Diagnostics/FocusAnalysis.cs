@@ -47,12 +47,37 @@ internal sealed record FocusComparison(EvaFunc Method, double[] Normalized, int 
     internal string ContrastText => Warning is "Flat" or "Boundary" ? "—"
         : double.IsInfinity(Contrast) ? EngineLocalization.Get("FocusAnalysis_NoScatter")
         : Contrast.ToString("0.##", CultureInfo.CurrentCulture);
+    internal string RelativeDropText => Warning is "Flat" or "Boundary" ? "—"
+        : RelativeDrop.ToString(RelativeDrop is > 0 and < 0.0001 ? "0.##E+0%" : "P2", CultureInfo.CurrentCulture);
 }
 
 internal sealed record FocusAnalysis(FocusScan Scan, IReadOnlyList<FocusSample> Samples,
     FocusComparison[] Curves, FocusComparison[] Recommendations)
 {
     internal string RecommendedMethods => string.Join(" / ", Recommendations.Select(c => c.Method));
+
+    internal string GetVerdict(FocusComparison curve)
+    {
+        string key = curve.Warning ?? (!Recommendations.Contains(curve) ? "Eligible" : Recommendations.Length > 1 ? "Tied" : "Best");
+        return EngineLocalization.Get("FocusAnalysis_" + key);
+    }
+
+    internal string RecommendationText
+    {
+        get
+        {
+            if (Recommendations.FirstOrDefault() is not { } best) return EngineLocalization.Get("FocusAnalysis_None");
+            string summary = string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("FocusAnalysis_Recommendation"),
+                GetVerdict(best), RecommendedMethods, best.Spread, best.ContrastText, best.RelativeDropText);
+            // A shared peak is independent of a tie in the ranking. Exclude rejected curves from both claims.
+            var eligible = Curves.Where(c => c.Warning == null).ToArray();
+            if (eligible.Length < 2) return summary;
+            string peaks = eligible.All(c => c.Peak == best.Peak)
+                ? string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("FocusAnalysis_SamePeak"), eligible.Length, best.Peak)
+                : EngineLocalization.Get("FocusAnalysis_DifferentPeaks");
+            return $"{summary} {peaks}";
+        }
+    }
 
     // Screening criteria, not an optical accuracy specification. Never compare raw units across metrics.
     internal static FocusAnalysis Calculate(FocusScan scan, IReadOnlyList<FocusSample> samples)
