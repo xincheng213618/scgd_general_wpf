@@ -33,7 +33,7 @@ public sealed class LegacySpectrumLoopCommandTests
         spectrum.Params =
         [
             new SpectrumNodeProperty { Cmd = SPCommCmdType.校零 },
-            new SpectrumNodeProperty { Cmd = SPCommCmdType.检测, Data = new SpectrumParamData { IntegralTime = 73 } },
+            new SpectrumNodeProperty { Cmd = SPCommCmdType.检测, Data = new SpectrumParamData { IntegralTime = 73, IsWithND = true } },
         ];
         Connect(start, loop);
         Connect(loop, spectrum);
@@ -59,6 +59,8 @@ public sealed class LegacySpectrumLoopCommandTests
         CVMQTTRequest sample = await ReadRequestAsync();
         Assert.Equal(("GetData", 2), (sample.EventName, sample.ZIndex));
         Assert.Equal(73f, Assert.IsType<JObject>(sample.Data).Value<float>("IntegralTime"));
+        Assert.Null(((JObject)sample.Data)["IsWithND"]);
+        Assert.True(JObject.FromObject(spectrum.Params[1].Data).Value<bool>("IsWithND"));
         Assert.True(spectrum.DoServerStatusRecv(Reply(sample, new JObject { ["MasterId"] = 23, ["MasterResultType"] = 300 })));
         Assert.Equal(StatusTypeEnum.Completed, (await finished.Task.WaitAsync(deadline)).Status);
         Assert.Equal(2, start.PublishCount);

@@ -94,7 +94,7 @@ public sealed class SpectrumMqttResultQueueTests
             JObject packet = JObject.Parse(await client.Commands.Reader.ReadAsync().AsTask().WaitAsync(Deadline));
             Assert.Equal(continuous ? "EQE.GetDataAuto" : "EQE.GetData", packet.Value<string>("EventName"));
             var parameters = Assert.IsType<JObject>(packet["params"]);
-            Assert.True(parameters.Value<bool>("IsWithND"));
+            Assert.Null(parameters["IsWithND"]);
             Assert.Equal(1.25, parameters.Value<double>("AFactor"));
             Assert.Equal("EQEData.json", parameters.Value<string>("OutputDataFilename"));
             var smuData = Assert.IsType<JObject>(parameters["SMUData"]);

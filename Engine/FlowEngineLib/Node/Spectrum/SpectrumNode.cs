@@ -95,7 +95,7 @@ public class SpectrumNode : CVBaseServerNode
 		}
 	}
 
-	[STNodeProperty("启用ND", "启用ND滤轮(自动曝光)", true)]
+	[STNodeProperty("启用ND", "本地光谱仪自动积分时启用 ND 滤轮", true)]
 	public bool IsWithND
 	{
 		get
@@ -232,6 +232,6 @@ public class SpectrumNode : CVBaseServerNode
 			OutputDataFilename = _OutputDataFilename,
 			IsWithND = _IsWithND,
 			SMUData = sMUResult
-		};
+		}.AsRequest();
 	}
 }

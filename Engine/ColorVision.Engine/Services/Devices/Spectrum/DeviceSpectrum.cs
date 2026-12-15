@@ -95,7 +95,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         public bool IsAutoIntTime { get => _IsAutoIntTime; set { _IsAutoIntTime = value; OnPropertyChanged(); } }
         private bool _IsAutoIntTime;
 
-        [DisplayName("IsEnableNd")]
+        [DisplayName("IsEnableNd"), PropertyVisibility(nameof(UseLocalSpectrum))]
         public bool IsWithND { get => _IsWithND; set { _IsWithND = value; OnPropertyChanged(); } }
         private bool _IsWithND;
 
@@ -123,9 +123,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         public int MaxAveNum { get => _MaxAveNum; set { _MaxAveNum = value; OnPropertyChanged(); } }
         private int _MaxAveNum = 10;
 
-        [DisplayName("SpectrumNdPosition")]
-        public int PortNum { get => _PortNum; set { _PortNum = value; OnPropertyChanged(); } }
-        private int _PortNum = 1;
+        // Confirmed position only. A saved drop-down selection is not a hardware reading.
+        internal int PortNum { get; set; } = -1;
 
 
 
@@ -1326,7 +1325,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             var cfwPort = optics.NdDevice;
             if (nd.HasConfiguredWheel && (SpectrumBackend.OpensLocally || cfwPort?.CfwBackend.OpensLocally == true))
             {
-                msgRecord = RunLocalNdCommand("SetPort", holeIndex, optics);
+                msgRecord = SwitchLocalCalibrationHole(holeIndex, optics);
                 return true;
             }
             if (nd.IsBingNDDevice)
@@ -1350,8 +1349,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 return true;
             }
 
-            msgRecord = DService.SendNdCommand(holeIndex, optics);
-            return true;
+            error = UseFilterWheelForPosition;
+            return false;
         }
 
         public void OpenCalibrationGroupWindow()
@@ -1359,8 +1358,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             var owner = Application.Current.GetActiveWindow();
             if (!TryAdmitConfigurationEdit(CaptureConfigurationTarget(), owner)) return;
             new SpectrumCalibrationGroupWindow(this) { Owner = owner, WindowStartupLocation = WindowStartupLocation.CenterOwner }.ShowDialog();
-            if (DisplayLazy.IsValueCreated)
-                DisplayLazy.Value.RefreshNDHoleMappings();
         }
 
         public bool ApplyActiveCalibrationGroup(bool restartService)

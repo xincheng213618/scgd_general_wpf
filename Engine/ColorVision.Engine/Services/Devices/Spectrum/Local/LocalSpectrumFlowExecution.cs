@@ -49,6 +49,8 @@ internal sealed class LocalSpectrumFlowExecution : FlowLocalExecution
     {
         var data = JObject.FromObject(request.Data);
         var parameters = data.ToObject<LocalSpectrumParameters>()!;
+        // The serialized service request omits this local-only setting. Legacy JSON still carries its own value.
+        if (request.Data is SpectrumParamData spectrum) parameters.IsWithND = spectrum.IsWithND;
         parameters.Eqe = request.EventName == "EQE.GetData";
         if (parameters.Eqe) parameters.ApplySmuData(data["SMUData"]);
         return parameters;

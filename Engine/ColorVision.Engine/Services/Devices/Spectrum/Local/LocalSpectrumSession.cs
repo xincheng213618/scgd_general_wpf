@@ -533,7 +533,7 @@ internal sealed class LocalSpectrumSession : IDisposable
         }
     }
 
-    internal int ControlNd(ConfigSpectrum config, int? port, CancellationToken token = default, LocalSpectrumOpticalScope? opticalScope = null)
+    internal int ControlNd(ConfigSpectrum config, int port, CancellationToken token = default, LocalSpectrumOpticalScope? opticalScope = null)
     {
         lock (gate)
         {
@@ -541,8 +541,8 @@ internal sealed class LocalSpectrumSession : IDisposable
             token.ThrowIfCancellationRequested();
             opticalScope?.EnsureCurrent();
             using var operation = nd.Acquire(config.NDConfig, opticalScope);
-            int actual = port.HasValue ? operation.SetPort(port.Value) : operation.GetPort();
-            if (port.HasValue && actual != port.Value) throw new InvalidOperationException($"ND 未确认到达孔位 {port.Value}，实际孔位为 {actual}。");
+            int actual = operation.SetPort(port);
+            if (actual != port) throw new InvalidOperationException($"ND 未确认到达孔位 {port}，实际孔位为 {actual}。");
             token.ThrowIfCancellationRequested();
             opticalScope?.EnsureCurrent();
             return actual;

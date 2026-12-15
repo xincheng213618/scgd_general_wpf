@@ -231,8 +231,6 @@ public partial class DeviceSpectrum
 
     internal MsgRecord RunLocalSpectrumCommand(string eventName)
     {
-        if (eventName is "SetPort" or "GetPort")
-            return RunLocalNdCommand(eventName, eventName == "SetPort" ? DisplayConfig.PortNum : null);
         if (eventName is "GetDataAutoStop" or "Close") return FinishLocalCommand(eventName);
         // Snapshot UI settings before leaving the dispatcher; continuous runs keep their starting parameters.
         LocalSpectrumParameters parameters = BuildLocalSpectrumParameters(eventName.StartsWith("EQE", StringComparison.Ordinal) ? true : null);
@@ -271,6 +269,8 @@ public partial class DeviceSpectrum
             }, () => string.Equals(Code, deviceCode, StringComparison.Ordinal)
                 && (resultDatabase == null || OwnsLocalSpectrumResultDatabase(resultDatabase)));
         }
+        if (eventName is not ("Open" or "InitDark" or "ResetDark" or "InitAutoDark" or "ShutterConnect" or "ShutterDisconnect" or "ShutterDoOpen" or "ShutterDoClose"))
+            return StartLocalRecord(eventName, () => Task.FromException<object?>(new NotSupportedException($"本地光谱仪暂不支持 {eventName} 操作。")));
         return RunLocalSpectrumWork(eventName, () =>
         {
             EnsureLocalSpectrumConnected(optics, licenseSource);
@@ -279,7 +279,6 @@ public partial class DeviceSpectrum
             else if (eventName == "ResetDark") LocalSession.ResetDark(config);
             else if (eventName == "InitAutoDark") LocalSession.InitAutoDark(config, optics, SpectrumBackend.LocalCancellationToken);
             else if (eventName is "ShutterConnect" or "ShutterDisconnect" or "ShutterDoOpen" or "ShutterDoClose") LocalSession.ControlShutter(eventName, config, opticalScope: optics);
-            else throw new NotSupportedException($"本地光谱仪暂不支持 {eventName} 操作。");
             return null;
         });
     }
@@ -301,24 +300,24 @@ public partial class DeviceSpectrum
     internal bool UsesLocalNd => SpectrumBackend.OpensLocally || (Config.NDConfig.IsBingNDDevice && GetBoundCfwPort()?.CfwBackend.OpensLocally == true);
 
     internal const string NdConfigurationChangedMessage = "光谱仪配置来源已更改，无法应用本次 ND 结果。";
+    internal const string UseFilterWheelForPosition = "光谱仪服务不再控制 ND 孔位，请绑定独立滤色轮，并在滤色轮面板切换或读取位置。";
 
-    internal MsgRecord RunLocalNdCommand(string eventName, int? port, LocalSpectrumOpticalScope? optics = null)
+    private MsgRecord SwitchLocalCalibrationHole(int port, LocalSpectrumOpticalScope optics)
     {
-        DeviceConfigurationTarget configurationTarget = optics?.ConfigurationTarget ?? CaptureConfigurationTarget();
+        DeviceConfigurationTarget configurationTarget = optics.ConfigurationTarget;
         bool reserveSpectrum = SpectrumBackend.OpensLocally;
         Exception? reservationError = null;
         try
         {
             if (!IsConfigurationTargetCurrent(configurationTarget)) throw new InvalidOperationException(NdConfigurationChangedMessage);
             if (!Config.NDConfig.HasConfiguredWheel) throw new InvalidOperationException(LocalSpectrumNd.WheelNotConfigured);
-            optics ??= SnapshotNdCommandOptics();
             optics.RequireNdCurrent();
             if (reserveSpectrum) SpectrumBackend.BeginLocalCommand();
             else if (DService.DeviceStatus is DeviceStatusType.Busy or DeviceStatusType.SP_Continuous_Mode)
                 throw new InvalidOperationException("光谱仪正在采集，请完成或停止后再切换 ND。");
         }
         catch (Exception ex) { reservationError = ex; }
-        return StartLocalRecord(eventName, async () =>
+        return StartLocalRecord("SwitchCalibrationHole", async () =>
         {
             if (reservationError != null) throw reservationError;
             try
@@ -326,7 +325,7 @@ public partial class DeviceSpectrum
                 var result = await Task.Run(() =>
                 {
                     if (!IsConfigurationTargetCurrent(configurationTarget)) throw new InvalidOperationException(NdConfigurationChangedMessage);
-                    return ExecuteLocalNd(optics!, port, reserveSpectrum ? SpectrumBackend.LocalCancellationToken : CancellationToken.None);
+                    return ExecuteLocalNd(optics, port, reserveSpectrum ? SpectrumBackend.LocalCancellationToken : CancellationToken.None);
                 });
                 bool Apply() => ApplyLocalNdState(result.Port, result.Calibration, configurationTarget, optics);
                 bool accepted = Application.Current?.Dispatcher is { } dispatcher ? await dispatcher.InvokeAsync(Apply) : Apply();
@@ -337,16 +336,16 @@ public partial class DeviceSpectrum
         }, () => IsConfigurationTargetCurrent(configurationTarget));
     }
 
-    internal (int Port, LocalSpectrumNd.Calibration? Calibration) ExecuteLocalNd(LocalSpectrumOpticalScope optics, int? port, CancellationToken token)
+    internal (int Port, LocalSpectrumNd.Calibration? Calibration) ExecuteLocalNd(LocalSpectrumOpticalScope optics, int port, CancellationToken token)
     {
         ConfigSpectrum config = optics.Configuration;
         if (!config.NDConfig.HasConfiguredWheel) throw new InvalidOperationException(LocalSpectrumNd.WheelNotConfigured);
         optics.RequireNdCurrent();
         // Validate the destination before moving, then commit files only after the SDK confirms its position.
         bool allowUnassociated = config.NDConfig.HasBoundWheel;
-        LocalSpectrumNd.Calibration? calibration = port.HasValue ? LocalSpectrumNd.ResolveCalibration(config, port.Value, allowUnassociated) : null;
+        LocalSpectrumNd.Calibration? calibration = LocalSpectrumNd.ResolveCalibration(config, port, allowUnassociated);
         int actual = LocalSession.ControlNd(config, port, token, opticalScope: optics);
-        return (actual, port.HasValue ? calibration : LocalSpectrumNd.ResolveCalibration(config, actual, allowUnassociated));
+        return (actual, calibration);
     }
 
     internal bool ApplyLocalNdState(int port, LocalSpectrumNd.Calibration? calibration, DeviceConfigurationTarget target, LocalSpectrumOpticalScope? optics = null)
