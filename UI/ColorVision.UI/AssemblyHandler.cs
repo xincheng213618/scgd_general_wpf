@@ -349,10 +349,17 @@ namespace ColorVision.UI
         /// Loads and instantiates all implementations of the specified interface type
         /// </summary>
         /// <typeparam name="T">The interface type to find implementations for</typeparam>
-        /// <param name="args">Optional constructor arguments (currently unused)</param>
+        /// <param name="args">Public constructor arguments. No arguments selects the parameterless constructor.</param>
         /// <returns>List of instantiated implementations</returns>
         /// <exception cref="ArgumentException">Thrown when T is not an interface type</exception>
-        public List<T> LoadImplementations<T>(params object?[]? args) where T : class
+        public List<T> LoadImplementations<T>(params object?[]? args) where T : class =>
+            LoadImplementationsWithDiagnostics<T>(null, args);
+
+        /// <summary>
+        /// Creates fresh instances. A caller that tracks required contributions can also observe
+        /// constructor failures, including a missing public constructor, without losing healthy siblings.
+        /// </summary>
+        public List<T> LoadImplementationsWithDiagnostics<T>(Action<Type, Exception>? onFailure, params object?[]? args) where T : class
         {
             var interfaceType = typeof(T);
 
@@ -363,9 +370,35 @@ namespace ColorVision.UI
                     nameof(T));
             }
 
-            var implementationTypes = GetImplementationTypes(interfaceType)
-                .Where(type => type.GetConstructor(Type.EmptyTypes) != null);
-            return InstantiateTypes<T>(implementationTypes, args);
+            var instances = new List<T>();
+            foreach (Type type in GetImplementationTypes(interfaceType))
+            {
+                try
+                {
+                    if (args is not { Length: > 0 })
+                    {
+                        if (type.GetConstructor(Type.EmptyTypes) == null)
+                        {
+                            if (onFailure == null) continue;
+                            throw new MissingMethodException(type.FullName, ".ctor()");
+                        }
+
+                        instances.Add((T)Activator.CreateInstance(type)!);
+                    }
+                    else
+                    {
+                        instances.Add((T)Activator.CreateInstance(type, args)!);
+                    }
+                }
+                catch (Exception ex)
+                {
+                    Exception cause = ex is TargetInvocationException { InnerException: { } inner } ? inner : ex;
+                    Log.Error($"Failed to create instance of '{type.FullName}': {cause.Message}", ex);
+                    onFailure?.Invoke(type, cause);
+                }
+            }
+
+            return instances;
         }
 
         /// <summary>
@@ -401,37 +434,6 @@ namespace ColorVision.UI
                    && !type.IsAbstract
                    && !type.ContainsGenericParameters
                    && serviceType.IsAssignableFrom(type);
-        }
-
-        /// <summary>
-        /// Instantiates a list of types
-        /// </summary>
-        private static List<T> InstantiateTypes<T>(IEnumerable<Type> types, params object?[]? args) where T : class
-        {
-            var instances = new List<T>();
-
-            foreach (var type in types)
-            {
-                try
-                {
-                    // Note: args parameter is currently unused but kept for future extensibility
-                    var instance = Activator.CreateInstance(type) as T;
-                    if (instance != null)
-                    {
-                        instances.Add(instance);
-                    }
-                    else
-                    {
-                        Log.Warn($"Created instance of '{type.FullName}' but it could not be cast to '{typeof(T).Name}'");
-                    }
-                }
-                catch (Exception ex)
-                {
-                    Log.Error($"Failed to create instance of '{type.FullName}': {ex.Message}", ex);
-                }
-            }
-
-            return instances;
         }
 
         /// <summary>

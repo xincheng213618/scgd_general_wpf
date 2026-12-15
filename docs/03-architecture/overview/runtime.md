@@ -67,7 +67,7 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 | 功能启动器 | `--feature` 先按 Header、再按类型名匹配 `IFeatureLauncher`；匹配后执行并清理启动记录，未找到则交给主窗口工厂。Execute 返回不证明该功能后续的异步业务完成 |
 | 主窗口选择 | 未指定 `--feature` 或未匹配功能时，`MainWindowFactory.Create()` 按 Windows build 22000 门禁选择窗口：Windows 11 使用 `CompactMainWindow`，Windows 10 使用普通原生 `MainWindow` |
 | 主窗口初始化 | 主窗口首帧后执行必要的 `IMainWindowInitialized`，按 Order、Name 排序并返回 Task；文件打开只等待工作区。实现 `IBackgroundMainWindowInitializer` 的更新检查、启动问候在必要初始化后独立运行，不计入必要就绪条件 |
-| 启动健康标记 | 普通主窗口由 `StartupSession` 汇总首帧与必要初始化结果，两者完成后仅发布一次 Ready 或 Degraded 并清理本次尝试记录；有传播到宿主的初始化异常时为 Degraded，不安排健康启动备份。正常返回但离线的连接步骤仍不等于设备可用；功能启动器继续按 Execute 返回的独立边界处理 |
+| 启动健康标记 | 普通主窗口由 `StartupSession` 汇总首帧与必要初始化结果，两者完成后仅发布一次 Ready 或 Degraded 并清理本次尝试记录；必要初始化器缺少公共无参构造、构造失败、读取排序元数据失败或执行异常传播到宿主时均为 Degraded。失败类型和原因进入结果，其余可用步骤继续执行。后台主窗口初始化器失败只记日志。Degraded 不安排健康启动备份。正常返回但离线的连接步骤仍不等于设备可用；功能启动器继续按 Execute 返回的独立边界处理 |
 
 `IInitializer` 的实例构造发生在 `--skip` 过滤之前，跳过其 InitializeAsync 不保证没有构造副作用。程序集过滤、provider 构造及各消费者缓存见[扩展发现与排查](../../04-api-reference/ui-components/ui-runtime-handoff.md)；插件的清单、条件依赖预检和装载失败规则只在[插件装载](../../02-developer-guide/plugin-development/overview.md)中维护。
 

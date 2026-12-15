@@ -136,8 +136,8 @@ namespace ColorVision
                 .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .ToHashSet(StringComparer.Ordinal);
 
-            return AssemblyHandler.GetInstance()
-                .LoadImplementations<IInitializer>()
+            _initializerResults.Clear();
+            return StartupInitializerDiscovery.Load<IInitializer>(_initializerResults)
                 .Where(initializer => !skipNames.Contains(initializer.Name))
                 .OrderBy(initializer => initializer.Order)
                 .ThenBy(initializer => initializer.Name, StringComparer.Ordinal)
@@ -223,14 +223,14 @@ namespace ColorVision
 
         private static string GetStartupStage(IInitializer initializer) => StartupText.GetStage(initializer.GetType().Name);
 
-        private IReadOnlyList<StartupInitializerResult> _initializerResults = [];
+        private readonly List<StartupInitializerResult> _initializerResults = [];
         private readonly object _startupStateLock = new();
 
         private async Task InitializedOver()
         {
             Stopwatch stopwatch = Stopwatch.StartNew();
             double completedWeight = 0;
-            _initializerResults = await StartupInitializerRunner.RunAsync(_IComponentInitializers,
+            _initializerResults.AddRange(await StartupInitializerRunner.RunAsync(_IComponentInitializers,
                 starting: initializer =>
                 {
                     lock (_startupStateLock)
@@ -254,7 +254,7 @@ namespace ColorVision
                         UpdateStartupProgress(completedWeight);
                     }
                     await YieldToUiIfDueAsync();
-                }, cancellationToken: _startupCancellation.Token).ConfigureAwait(false);
+                }, cancellationToken: _startupCancellation.Token).ConfigureAwait(false));
             log.Info($"Startup initializers completed in {stopwatch.ElapsedMilliseconds} ms. " +
                 $"Summed={_initializerResults.Sum(result => result.Duration.TotalMilliseconds):0} ms, " +
                 $"Failures={_initializerResults.Count(result => !result.Succeeded)}.");

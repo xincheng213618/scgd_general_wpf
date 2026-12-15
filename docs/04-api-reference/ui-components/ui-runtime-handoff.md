@@ -45,7 +45,7 @@ related: ["ui.index", "ui.control-catalog", "ui.configuration", "ui.settings", "
 
 `Assembly.GetTypes()` 抛出 `ReflectionTypeLoadException` 时，AssemblyHandler 记录错误并保留 `Types` 中的非空项；其中特性或构造函数签名仍引用缺失依赖的类型也会剔除并记录 `Skip partially loadable type` 警告（这类类型即使可构造，也会让消费方的 `IsDefined`、`GetCustomAttribute` 或 `GetConstructor` 抛异常），该程序集仍可进入发现视图，正常扩展不会随缺失依赖的类型一起消失。其它类型读取异常返回空集合，并使程序集无法进入新建或刷新的视图。应核对目标类型及失败日志，部分成功不证明全部扩展可用。完整加载的程序集不做该检查，成员签名引用缺失依赖时，菜单扫描会跳过该类型并记录 `Skip menu discovery` 警告，其它消费方按各自容错处理。
 
-通用 `LoadImplementations<T>(params object?[]? args)` 要求 `T` 为接口，否则抛出 `Type parameter T must be an interface`。候选取自 `GetImplementationTypes`，并要求具有公共无参构造；缓存的是候选类型，每次调用都重新实例化。`args` 当前不传给构造函数，不能靠此参数注入依赖。单项构造异常记录 `Failed to create instance` 后继续，其它实例仍可返回。构造可以产生副作用，这个方法也不统一调用 `Initialize`、`Dispose` 或业务命令。
+通用 `LoadImplementations<T>(params object?[]? args)` 要求 `T` 为接口，否则抛出 `Type parameter T must be an interface`。候选取自 `GetImplementationTypes`。缓存的是候选类型，每次调用都重新实例化。不传参数时只创建具备公共无参构造的候选，显式传参时由 `Activator` 匹配公共构造函数。单项构造异常记录 `Failed to create instance` 后继续，其它实例仍可返回。宿主启动通过 `LoadImplementationsWithDiagnostics` 接收失败类型和异常，必要初始化器即使缺少公共无参构造也计入启动失败。构造可以产生副作用，这个方法也不统一调用 `Initialize`、`Dispose` 或业务命令。
 
 ## 各消费方的发现与刷新
 

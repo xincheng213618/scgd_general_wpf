@@ -450,8 +450,9 @@ namespace ColorVision
         public static async Task LoadIMainWindowInitialized()
         {
             Stopwatch stopwatch = Stopwatch.StartNew();
-            List<IMainWindowInitialized> initializers = AssemblyHandler.GetInstance().LoadImplementations<IMainWindowInitialized>();
-            IReadOnlyList<StartupInitializerResult> results = await MainWindowInitializerRunner.RunRequiredAsync(initializers);
+            var results = new List<StartupInitializerResult>();
+            List<IMainWindowInitialized> initializers = StartupInitializerDiscovery.Load<IMainWindowInitialized>(results);
+            results.AddRange(await MainWindowInitializerRunner.RunRequiredAsync(initializers));
             if (Application.Current is App app)
             {
                 app.StartupSession.AddResults(results);
