@@ -7109,6 +7109,15 @@
   <data name="CameraPanel_MotorReadPosition" xml:space="preserve"><value>讀取</value></data>
   <data name="CameraPanel_MotorPosition" xml:space="preserve"><value>位置</value></data>
   <data name="CameraPanel_SavePosition" xml:space="preserve"><value>儲存輸入的絕對位置</value></data>
+  <data name="CameraPanel_MotorDisconnected" xml:space="preserve"><value>馬達未連線</value></data>
+  <data name="CameraPanel_MotorConnecting" xml:space="preserve"><value>正在連線馬達</value></data>
+  <data name="CameraPanel_MotorReadFailed" xml:space="preserve"><value>馬達已連線，位置讀取失敗</value></data>
+  <data name="CameraPanel_MotorFailed" xml:space="preserve"><value>馬達連線失敗</value></data>
+  <data name="CameraPanel_MotorReconnect" xml:space="preserve"><value>馬達設定已變更，請重新連線</value></data>
+  <data name="CameraPanel_MotorUnavailable" xml:space="preserve"><value>馬達無法使用，請檢查設備</value></data>
+  <data name="CameraPanel_MotorOutside" xml:space="preserve"><value>馬達已連線，位置超出設定行程</value></data>
+  <data name="CameraPanel_MotorUnconfirmed" xml:space="preserve"><value>電機已連接，位置待確認</value></data>
+  <data name="LocalMotor_MoveUnconfirmed" xml:space="preserve"><value>電機移動未獲確認 (0)。目標 {0}，電機設定行程 [{1}, {2}]。請檢查驅動器狀態和實際位置。</value></data>
   <data name="CameraPanel_DeletePosition" xml:space="preserve"><value>刪除此位置</value></data>
   <data name="CameraPanel_VidTarget" xml:space="preserve"><value>目標 VID (mm)</value></data>
   <data name="CameraPanel_VidMove" xml:space="preserve"><value>按 VID 移動</value></data>
@@ -8731,13 +8740,17 @@
   <data name="FocusAnalysis_Limit" xml:space="preserve"><value>曲線依各方法的多輪均值分別正規化。推薦僅適用於目前圖案、區域與步長，不能證明絕對焦點準確度。不會修改對焦範本。</value></data>
   <data name="FocusAnalysis_Device" xml:space="preserve"><value>{0}    曝光 {1:G6} ms    增益 {2:G5}</value></data>
   <data name="FocusAnalysis_Range" xml:space="preserve"><value>馬達行程 {0} ~ {1}。依固定步長遞增，完成後返回開始前的位置。停止或異常時不追加移動。</value></data>
+  <data name="FocusAnalysis_InvalidTravel" xml:space="preserve"><value>馬達上下限須為整數，下限須小於上限。僅 VID 序列埠馬達支援負下限。</value></data>
+  <data name="FocusAnalysis_TravelChanged" xml:space="preserve"><value>相機、馬達設定或使用狀態已變更，未儲存。請重新開啟對焦評價分析。</value></data>
+  <data name="FocusAnalysis_ScanOutside" xml:space="preserve"><value>掃描區間 [{0}, {1}] 超出馬達設定行程 [{2}, {3}]。請調整掃描上下限。</value></data>
+  <data name="FocusAnalysis_NedTarget" xml:space="preserve"><value>NED 序列埠馬達無法表示目標位置 {0}，請核對掃描範圍和返回位置。</value></data>
   <data name="FocusAnalysis_Target" xml:space="preserve"><value>馬達目標位置</value></data>
   <data name="FocusAnalysis_Normalized" xml:space="preserve"><value>正規化評價值</value></data>
   <data name="FocusAnalysis_InvalidRange" xml:space="preserve"><value>請在行程 {0} ~ {1} 內遞增掃描，步長為正整數，每輪至少 5 點，掃描 2 ~ 20 輪，總幀數不超過 10000。</value></data>
   <data name="FocusAnalysis_InvalidRoi" xml:space="preserve"><value>ROI 請填寫原圖像素座標 X,Y,寬,高，區域至少 3×3 且須在圖內。留空使用全圖。</value></data>
   <data name="FocusAnalysis_InvalidExposure" xml:space="preserve"><value>曝光必須大於 0，增益不能為負。</value></data>
   <data name="FocusAnalysis_InvalidFrame" xml:space="preserve"><value>未收到有效的原始對焦幀，或清晰度計算失敗。</value></data>
-  <data name="FocusAnalysis_Outside" xml:space="preserve"><value>目前讀數超出馬達設定行程，請核對馬達位置。</value></data>
+  <data name="FocusAnalysis_Outside" xml:space="preserve"><value>馬達讀回 {0} 超出設定行程 [{1}, {2}]，已停止掃描，請確認實際位置。</value></data>
   <data name="FocusAnalysis_Starting" xml:space="preserve"><value>準備掃描，每輪 {0} 點，共 {1} 幀。</value></data>
   <data name="FocusAnalysis_Progress" xml:space="preserve"><value>第 {0}/{1} 輪    已擷取 {2}/{3} 幀    目標 {4}    回讀 {5}</value></data>
   <data name="FocusAnalysis_Completed" xml:space="preserve"><value>已完成 {0} 輪 × {1} 點，共 {2} 幀。取樣範圍 {3} ~ {4}。</value></data>

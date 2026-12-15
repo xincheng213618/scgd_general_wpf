@@ -2900,6 +2900,15 @@
   <data name="CameraPanel_MotorReadPosition" xml:space="preserve"><value>读取</value></data>
   <data name="CameraPanel_MotorPosition" xml:space="preserve"><value>位置</value></data>
   <data name="CameraPanel_SavePosition" xml:space="preserve"><value>保存输入的绝对位置</value></data>
+  <data name="CameraPanel_MotorDisconnected" xml:space="preserve"><value>电机未连接</value></data>
+  <data name="CameraPanel_MotorConnecting" xml:space="preserve"><value>正在连接电机</value></data>
+  <data name="CameraPanel_MotorReadFailed" xml:space="preserve"><value>电机已连接，位置读取失败</value></data>
+  <data name="CameraPanel_MotorFailed" xml:space="preserve"><value>电机连接失败</value></data>
+  <data name="CameraPanel_MotorReconnect" xml:space="preserve"><value>电机配置已更改，请重连</value></data>
+  <data name="CameraPanel_MotorUnavailable" xml:space="preserve"><value>电机不可用，请检查设备</value></data>
+  <data name="CameraPanel_MotorOutside" xml:space="preserve"><value>电机已连接，位置超出配置行程</value></data>
+  <data name="CameraPanel_MotorUnconfirmed" xml:space="preserve"><value>电机已连接，位置待确认</value></data>
+  <data name="LocalMotor_MoveUnconfirmed" xml:space="preserve"><value>电机移动未获确认 (0)。目标 {0}，电机配置行程 [{1}, {2}]。请检查驱动器状态和实际位置。</value></data>
   <data name="CameraPanel_DeletePosition" xml:space="preserve"><value>删除此位置</value></data>
   <data name="CameraPanel_VidTarget" xml:space="preserve"><value>目标 VID (mm)</value></data>
   <data name="CameraPanel_VidMove" xml:space="preserve"><value>按 VID 移动</value></data>
@@ -5172,13 +5181,17 @@
   <data name="FocusAnalysis_Limit" xml:space="preserve"><value>曲线按各方法的多轮均值分别归一化。推荐仅适用于当前图案、区域和步长，不能证明绝对焦点准确度。不会修改对焦模板。</value></data>
   <data name="FocusAnalysis_Device" xml:space="preserve"><value>{0}    曝光 {1:G6} ms    增益 {2:G5}</value></data>
   <data name="FocusAnalysis_Range" xml:space="preserve"><value>电机行程 {0} ~ {1}。按固定步长递增，完成后返回起始前的位置。停止或异常时不追加移动。</value></data>
+  <data name="FocusAnalysis_InvalidTravel" xml:space="preserve"><value>电机上下限须为整数，下限须小于上限。仅 VID 串口电机支持负下限。</value></data>
+  <data name="FocusAnalysis_TravelChanged" xml:space="preserve"><value>相机、电机配置或占用状态已变化，未保存。请重新打开对焦评价分析。</value></data>
+  <data name="FocusAnalysis_ScanOutside" xml:space="preserve"><value>扫描区间 [{0}, {1}] 超出电机配置行程 [{2}, {3}]。请调整扫描上下限。</value></data>
+  <data name="FocusAnalysis_NedTarget" xml:space="preserve"><value>NED 串口电机无法表示目标位置 {0}，请核对扫描范围和返回位置。</value></data>
   <data name="FocusAnalysis_Target" xml:space="preserve"><value>电机目标位置</value></data>
   <data name="FocusAnalysis_Normalized" xml:space="preserve"><value>归一化评价值</value></data>
   <data name="FocusAnalysis_InvalidRange" xml:space="preserve"><value>请在行程 {0} ~ {1} 内递增扫描，步长为正整数，每轮至少 5 点，扫描 2 ~ 20 轮，总帧数不超过 10000。</value></data>
   <data name="FocusAnalysis_InvalidRoi" xml:space="preserve"><value>ROI 请填写原图像素坐标 X,Y,宽,高，区域至少 3×3 且须在图内。留空使用全图。</value></data>
   <data name="FocusAnalysis_InvalidExposure" xml:space="preserve"><value>曝光必须大于 0，增益不能为负。</value></data>
   <data name="FocusAnalysis_InvalidFrame" xml:space="preserve"><value>未收到有效的原始对焦帧，或清晰度计算失败。</value></data>
-  <data name="FocusAnalysis_Outside" xml:space="preserve"><value>当前读数超出电机配置行程，请核对电机位置。</value></data>
+  <data name="FocusAnalysis_Outside" xml:space="preserve"><value>电机回读 {0} 超出配置行程 [{1}, {2}]，已停止扫描，请核对实际位置。</value></data>
   <data name="FocusAnalysis_Starting" xml:space="preserve"><value>准备扫描，每轮 {0} 点，共 {1} 帧。</value></data>
   <data name="FocusAnalysis_Progress" xml:space="preserve"><value>第 {0}/{1} 轮    已采集 {2}/{3} 帧    目标 {4}    回读 {5}</value></data>
   <data name="FocusAnalysis_Completed" xml:space="preserve"><value>已完成 {0} 轮 × {1} 点，共 {2} 帧。采样范围 {3} ~ {4}。</value></data>

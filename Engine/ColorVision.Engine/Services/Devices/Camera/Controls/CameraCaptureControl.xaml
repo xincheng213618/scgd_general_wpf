@@ -227,8 +227,8 @@
                                     ToolTip="{engine:EngineLang CameraMotor_SpeedSettings}"
                                     AutomationProperties.Name="{engine:EngineLang CameraMotor_SpeedSettings}"/>
                             <TextBlock Text="{engine:EngineLang CameraPanel_MotorPosition}"/>
-                            <TextBox Margin="4,0" Background="Transparent" BorderThickness="0" IsReadOnly="True"
-                                     Text="{Binding Config.MotorConfig.Position, Mode=OneWay}"
+                            <TextBox x:Name="CurrentPositionBox" Margin="4,0" Background="Transparent" BorderThickness="0" IsReadOnly="True"
+                                     Text="{Binding Config.MotorConfig.Readout.Position, Mode=OneWay, TargetNullValue=—}"
                                      AutomationProperties.Name="{x:Static properties:Resources.CurrentPosition}"/>
                         </DockPanel>
                     </StackPanel>

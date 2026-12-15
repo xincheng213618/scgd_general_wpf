@@ -11,10 +11,13 @@ internal sealed record FocusScan(int Start, int End, int Step, int Rounds, float
 {
     internal int Points => checked((int)(((long)End - Start) / Step + 1));
     internal int Frames => checked(Points * Rounds);
+    internal int LastTarget => checked((int)(Start + (Points - 1L) * Step));
 
     internal void Validate(int minimum, int maximum)
     {
-        if (Start < minimum || End > maximum || Start >= End || Step < 1 || (long)End - Start < 4L * Step
+        if (Start < minimum || End > maximum)
+            throw new ArgumentException(string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("FocusAnalysis_ScanOutside"), Start, End, minimum, maximum));
+        if (Start >= End || Step < 1 || (long)End - Start < 4L * Step
             || Rounds is < 2 or > 20 || (((long)End - Start) / Step + 1) * Rounds > 10000)
             throw new ArgumentException(string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("FocusAnalysis_InvalidRange"), minimum, maximum));
         if (!float.IsFinite(Exposure) || Exposure <= 0 || !float.IsFinite(Gain) || Gain < 0)

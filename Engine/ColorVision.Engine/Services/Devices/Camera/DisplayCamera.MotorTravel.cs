@@ -1,3 +1,4 @@
+using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Camera.Templates.AutoFocus;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Configs;
@@ -57,10 +58,10 @@ public partial class DisplayCamera
         editor.Submitting += (_, args) =>
         {
             if ((draft.Minimum, draft.Maximum) == original) return;
-            if (draft.Minimum < 0 || draft.Minimum >= draft.Maximum)
+            if (!LocalMotorSettings.IsValidTravel(motor.eFOCUSCOMMUN, draft.Minimum, draft.Maximum))
             {
                 args.Cancel = true;
-                args.ErrorMessage = EngineLocalization.Get("电机行程下限必须为非负整数且小于上限。");
+                args.ErrorMessage = EngineLocalization.Get("FocusAnalysis_InvalidTravel");
                 return;
             }
             if (Device.PhyCamera != null || !ReferenceEquals(Device.Config.MotorConfig, motor)

@@ -41,6 +41,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         private int openedBpp;
         public TakeImageMode OpenedMode { get; private set; }
         internal string? OpenedCameraId => openedCameraId;
+        // Deferred UI updates must not cross a close/reopen of the same physical camera.
+        internal int ConnectionVersion { get; private set; }
         internal LocalCalibrationRoi OpenedCalibrationRoi => native.OpenedCalibrationRoi;
         public bool OpenedUseHikMvs { get; private set; }
         public int OpenedHikBayerQuality { get; private set; }
@@ -69,6 +71,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         private bool nativeClosePending;
         private readonly Func<MotorConfig> getMotorConfig;
         private readonly LocalCameraMotorSession motor;
+        private readonly Action<int?, double?> publishMotorPosition;
+        private volatile string? motorOpenFailure;
         private readonly object focusSync = new();
         private CancellationTokenSource? focusCancellation;
         private (PreviewRegistration Preview, CancellationTokenSource Cancellation)? vidJog;
@@ -92,6 +96,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 else device.LocalCalibrationCacheManager.OnMeasurementClosed();
             };
             getMotorConfig = () => device.PhyCamera?.Config.MotorConfig ?? device.Config.MotorConfig;
+            publishMotorPosition = device.PublishLocalMotorPosition;
             motor = new LocalCameraMotorSession(new LocalCameraMotorNative(() => OpenedPreviewColorOrder == CameraPreviewColorOrder.Rgb));
         }
 
@@ -110,6 +115,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             this.getHikOutputBgr = getHikOutputBgr ?? (() => true);
             this.measurementAvailabilityChanged = measurementAvailabilityChanged;
             getMotorConfig = () => cameraConfig.MotorConfig;
+            publishMotorPosition = (position, vid) => cameraConfig.MotorConfig.SetReadout(position, vid);
             motor = new LocalCameraMotorSession(motorNative ?? new LocalCameraMotorNative(() => OpenedPreviewColorOrder == CameraPreviewColorOrder.Rgb));
         }
 
@@ -179,6 +185,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                     return cvErrorDefine.CV_ERR_SUCCESS;
                 }
                 SetMeasurementActive(false);
+                motorOpenFailure = null;
                 if (cameraId.Length == 0)
                 {
                     IReadOnlyList<string> cameraIds = native.GetCameraIds();
@@ -195,6 +202,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                     ensureAvailable(cameraId);
                     // Reserve ownership and publish the resolved identity under the same lock.
                     backend.BeginLocalOpen();
+                    ConnectionVersion++;
                     config.CameraID = cameraId;
                 }
                 bool openedSuccessfully = false;
@@ -227,10 +235,12 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                         if (result == cvErrorDefine.CV_ERR_SUCCESS)
                         {
                             config.TakeImageMode = takeImageMode;
-                            try { motor.Open(getMotorConfig()); }
+                            var motorConfig = getMotorConfig();
+                            try { motor.Open(motorConfig); }
                             catch (Exception error)
                             {
-                                if (getMotorConfig().IsCameraLinkage)
+                                motorOpenFailure = error.Message;
+                                if (motorConfig.IsCameraLinkage)
                                 {
                                     try { motor.Close(); CloseNativeCamera(); }
                                     catch (Exception cleanup) { throw new AggregateException(error, cleanup); }
@@ -238,6 +248,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                                 }
                                 log.Warn("本地电机连接失败；相机联动未启用，相机仍可取图。", error);
                             }
+                            if (motor.IsReady) ReadInitialMotorPosition(motorConfig);
                         }
                     }
                     if (result == cvErrorDefine.CV_ERR_SUCCESS && (identitySavePending || !string.IsNullOrWhiteSpace(config.CameraCode)
@@ -265,6 +276,41 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                     RefreshStatus();
                 }
             }
+        }
+
+        // Read once per real connection, while this session owns the motor. A read or VID conversion
+        // failure must not undo a successful open, change the drive target, or trigger a homing move.
+        private void ReadInitialMotorPosition(MotorConfig config)
+        {
+            int position;
+            try
+            {
+                position = motor.ReadPosition();
+                string detail = $"[LocalMotor] Connected Camera={openedCameraId} Port={config.SzComName} Position={position} MotorRange=[{config.MinPosition},{config.MaxPosition}]";
+                if (ShouldWarnAboutPosition(config, position)) log.Warn(detail + " OutsideConfiguredTravel=True");
+                else log.Info(detail);
+            }
+            catch (Exception error)
+            {
+                log.Warn($"[LocalMotor] Camera={openedCameraId} Port={config.SzComName} Stage=InitialReadback", error);
+                publishMotorPosition(null, null);
+                return;
+            }
+            PublishReadback(position);
+        }
+
+        private void PublishReadback(int? position)
+        {
+            double? vid = null;
+            if (position.HasValue)
+            {
+                try { vid = motor.ConvertVid(position.Value); }
+                catch (InvalidOperationException error)
+                {
+                    log.Warn($"[LocalMotor] Camera={openedCameraId} Position={position} Stage=VidConversion", error);
+                }
+            }
+            publishMotorPosition(position, vid);
         }
 
         private void EnsureLicenseAvailable()
@@ -548,6 +594,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 try
                 {
                     motor.Close();
+                    motorOpenFailure = null;
                     if (handle == IntPtr.Zero) return;
                     bool isOpen = native.IsOpen(handle);
                     if (!isOpen && !nativeClosePending && !requiresCloseAfterFocusRoiRestoreFailure) return;
@@ -595,6 +642,27 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         internal bool HasRegisteredPreview
         {
             get { lock (SyncRoot) return preview != null || retiringPreview != null; }
+        }
+
+        // VID may stop outside the manual travel after a template search or near the encoder origin.
+        private static bool ShouldWarnAboutPosition(MotorConfig config, int position) =>
+            config.eFOCUSCOMMUN != FOCUS_COMMUN.VID_SERIAL && (position < config.MinPosition || position > config.MaxPosition);
+
+        internal LocalMotorStatus MotorStatus
+        {
+            get
+            {
+                var config = getMotorConfig();
+                if (config.IsUseMotor && backend.LocalOwned && backend.Status == DeviceStatusType.Opening)
+                    return new(LocalMotorState.Connecting, config.SzComName);
+                if (config.IsUseMotor && motorOpenFailure is { } failure)
+                    return new(LocalMotorState.Failed, config.SzComName, failure);
+                var status = motor.GetStatus(config);
+                if (status.State == LocalMotorState.Connected && getConfig().MotorConfig.Readout.Position is int position
+                    && ShouldWarnAboutPosition(config, position))
+                    return status with { State = LocalMotorState.Outside, Detail = $"{position} ∉ [{config.MinPosition}, {config.MaxPosition}]" };
+                return status;
+            }
         }
 
         internal bool? MotorPowerEnabled => motor.PowerEnabled;
@@ -679,7 +747,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 if (closingRequested) throw new OperationCanceledException();
                 focusCancellation = cancellation;
             }
-            try { return session.AnalyzeFocus(handle, scan, cancellation.Token, progress); }
+            try { return session.AnalyzeFocus(handle, scan, cancellation.Token, progress, PublishReadback); }
             finally { lock (focusSync) focusCancellation = null; }
         });
 
@@ -857,6 +925,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         private void RefreshStatus()
         {
             bool isOpen = IsOpen;
+            if (backend.LocalOwned && (!isOpen || motor.PositionUnknown || (!motor.IsReady && getMotorConfig().IsUseMotor)))
+                publishMotorPosition(null, null);
             if (!isOpen)
             {
                 SetMeasurementActive(false);

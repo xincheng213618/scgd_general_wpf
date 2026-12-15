@@ -107,6 +107,12 @@
                         <Button x:Name="btn_close" Margin="3,0,0,0" Padding="5" Click="btn_close_Click" Content="{x:Static properties:Resources.Close}" IsEnabled="False" />
                     </UniformGrid>
 
+                    <TextBlock x:Name="MotorStatusText" Margin="0,3,0,0" Visibility="Collapsed" TextWrapping="Wrap"
+                               AutomationProperties.LiveSetting="Polite"/>
+                    <TextBlock x:Name="MotorReadout" Margin="0,2,0,0" Visibility="Collapsed">
+                        <Run Text="{engine:EngineLang CameraPanel_MotorPosition}"/>
+                        <Run Text="{Binding Config.MotorConfig.Readout.Position, Mode=OneWay, TargetNullValue=—}"/>
+                    </TextBlock>
                     <Separator Margin="0,8" />
 
                     <Button x:Name="HikCaptureTestButton" Margin="0,0,0,8" Click="HikCaptureTest_Click" Content="{engine:EngineLang HikTest_Title}" ToolTip="{engine:EngineLang HikTest_EntryHint}" />

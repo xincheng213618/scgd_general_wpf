@@ -49,6 +49,26 @@ public class LocalCameraMotorFlowTests
     }
 
     [Theory]
+    [InlineData(CamMotorRunType.焦距)]
+    [InlineData(CamMotorRunType.自动对焦)]
+    public async Task LocalMotorCommandCanOutlastNodeTimeout(CamMotorRunType command)
+    {
+        using var scope = new Scope();
+        scope.Native.MoveResponse = _ =>
+        {
+            if (scope.Native.Moves == 1) Thread.Sleep(100);
+            return cvErrorDefine.CV_ERR_SUCCESS;
+        };
+
+        var result = await scope.Run(command, maxTime: 1);
+
+        Assert.True(scope.Native.Moves > 0);
+        Assert.Equal(StatusTypeEnum.Completed, result.Status);
+        Assert.Equal(0, scope.Start!.PublishCount);
+        Assert.NotNull(scope.Response);
+    }
+
+    [Theory]
     [InlineData(false)]
     [InlineData(true)]
     public async Task LocalMotorOrTemplateFailureNeverFallsBackToMqtt(bool missingTemplate)
@@ -139,7 +159,7 @@ public class LocalCameraMotorFlowTests
             });
         }
 
-        internal Task<FlowEngineEventArgs> Run(CamMotorRunType command, bool missingTemplate = false)
+        internal Task<FlowEngineEventArgs> Run(CamMotorRunType command, bool missingTemplate = false, int maxTime = 5000)
         {
             var completed = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
             WpfTestHost.Invoke(() =>
@@ -151,6 +171,7 @@ public class LocalCameraMotorFlowTests
                 foreach (var item in new STNode[] { Start, node, end }) { item.Create(); container.Nodes.Add(item); }
                 node.DeviceCode = Device.Code;
                 node.RunType = command;
+                node.MaxTime = maxTime;
                 node.Position = 150;
                 node.Aperture = 2.8f;
                 node.AutoFocusTemp = missingTemplate ? "missing-focus-template" : Template.Key;

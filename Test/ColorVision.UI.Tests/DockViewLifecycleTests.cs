@@ -880,6 +880,85 @@ public sealed class DockViewLifecycleTests
         });
     }
 
+    private static LocalCameraMotorTests.FakeMotor AttachTestMotor(DeviceCamera camera)
+    {
+        var motor = new LocalCameraMotorTests.FakeMotor();
+        var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), camera.CameraBackend, camera.Config, motorNative: motor);
+        camera.LocalCameraSession.Dispose();
+        typeof(DeviceCamera).GetField("<LocalCameraSession>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(camera, session);
+        return motor;
+    }
+
+    [Fact]
+    public void CameraShowsMotorConnectionIndependentlyOfCameraAndPowerState() => WpfTestHost.Invoke(() =>
+    {
+        using var scope = new Scope();
+        using var camera = new DeviceCamera(Resource("motor-connection"));
+        var motor = AttachTestMotor(camera);
+        var config = camera.Config.MotorConfig;
+        config.IsUseMotor = true;
+        config.IsCameraLinkage = false;
+        config.SzComName = "COM823";
+        config.eFOCUSCOMMUN = cvColorVision.FOCUS_COMMUN.VID_SERIAL;
+        camera.CameraBackend.SetPreference(true);
+        var display = Assert.IsType<DisplayCamera>(camera.GetDisplayControl());
+        var capture = display.Capture;
+        var status = display.Actions.MotorStatusText;
+        void CheckStatus(string key, string position, bool canRead, bool canMove)
+        {
+            Pump();
+            Assert.Equal(key == "Connected" ? Visibility.Collapsed : Visibility.Visible, status.Visibility);
+            if (key == "Connected") Assert.Empty(status.Text);
+            else
+            {
+                Assert.Contains(EngineLocalization.Get("CameraPanel_Motor" + key), status.Text);
+                Assert.Contains("COM823", status.Text);
+            }
+            Assert.Equal(position, capture.CurrentPositionBox.Text);
+            Assert.Equal(canRead, capture.ReadPositionButton.IsEnabled);
+            Assert.Equal(canMove, capture.MoveButton.IsEnabled);
+        }
+        void Open() => camera.LocalCameraSession.Open("camera", cvColorVision.TakeImageMode.Measure_Normal, 16);
+        CheckStatus("Disconnected", "—", false, false);
+        motor.ConfigurationError = true;
+        Open();
+        Assert.True(camera.CameraBackend.LocalOwned);
+        CheckStatus("Failed", "—", false, false);
+        Assert.True(capture.TakePhotoButton.IsEnabled);
+        Assert.Equal(0, motor.PositionReads);
+        camera.LocalCameraSession.Close(true);
+        motor.ConfigurationError = false;
+        motor.PositionResponse = () => (0, 0);
+        Open();
+        CheckStatus("ReadFailed", "—", true, true);
+        motor.PositionResponse = () => (0, cvColorVision.cvErrorDefine.CV_ERR_SUCCESS);
+        camera.ExecuteLocalMotor(m => m.ReadPosition());
+        CheckStatus("Connected", "0", true, true);
+        camera.LocalCameraSession.SetMotorPowerEnabled(false);
+        CheckStatus("Connected", "0", true, false);
+        camera.LocalCameraSession.Close(true);
+        CheckStatus("Disconnected", "—", false, false);
+        motor.PositionResponse = () => (-461, cvColorVision.cvErrorDefine.CV_ERR_SUCCESS);
+        Open();
+        CheckStatus("Connected", "-461", true, true);
+        camera.PublishLocalMotorPosition(221, null);
+        // Allow no dispatcher turn between close and reopen. Both notifications will see an open camera.
+        camera.LocalCameraSession.Close(true);
+        motor.PositionResponse = () => (317, cvColorVision.cvErrorDefine.CV_ERR_SUCCESS);
+        Open();
+        CheckStatus("Connected", "317", true, true);
+        Assert.Equal(0, motor.Moves);
+        Assert.Equal(0, motor.Homes);
+        motor.MoveResult = 0;
+        var failure = Assert.Throws<InvalidOperationException>(() => camera.ExecuteLocalMotor(m => m.Move(1000, absolute: true)));
+        CheckStatus("Unconfirmed", "—", true, true);
+        Assert.Equal(failure.Message, status.ToolTip);
+        motor.PositionResponse = () => (423, cvColorVision.cvErrorDefine.CV_ERR_SUCCESS);
+        camera.ExecuteLocalMotor(m => m.ReadPosition());
+        CheckStatus("Connected", "423", true, true);
+        Assert.Equal(1, motor.Moves);
+    });
+
     [Fact]
     public void SharedLocalVideoUsesThePhysicalMotorConfiguration()
     {

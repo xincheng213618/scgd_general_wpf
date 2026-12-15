@@ -66,7 +66,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Controls
         internal bool IsHardwareFocusRoiTestSelected => HardwareFocusRoiTestCheckBox.IsEnabled && HardwareFocusRoiTestCheckBox.IsChecked == true;
 
         internal void SetFocusOperationState(bool operating, bool busy, Button? activeFocus, bool canStop, bool stopping,
-            bool? motorPowerEnabled = null, bool hardwareFocusRoiSupported = false)
+            bool? motorPowerEnabled = null, bool hardwareFocusRoiSupported = false, bool motorConnected = true)
         {
             IsEnabled = !operating || activeFocus != null;
             ExposurePanel.IsEnabled = !operating;
@@ -77,13 +77,14 @@ namespace ColorVision.Engine.Services.Devices.Camera.Controls
             EditFocusButton.IsEnabled = !busy;
             ComboxAutoFocus.IsEnabled = !busy;
             MotorPowerButton.Visibility = motorPowerEnabled.HasValue ? Visibility.Visible : Visibility.Collapsed;
-            MotorPowerButton.IsEnabled = !busy;
+            MotorPowerButton.IsEnabled = motorConnected && !busy;
+            ReadPositionButton.IsEnabled = motorConnected && !busy;
             if (motorPowerEnabled is bool powered)
             {
                 MotorPowerButton.Content = EngineLocalization.Get(powered ? "CameraPanel_MotorDisablePower" : "CameraPanel_MotorEnablePower");
                 MotorPowerButton.ToolTip = EngineLocalization.Get(powered ? "CameraPanel_MotorDisablePowerHint" : "CameraPanel_MotorEnablePowerHint");
             }
-            bool motionEnabled = motorPowerEnabled != false;
+            bool motionEnabled = motorConnected && motorPowerEnabled != false;
             MoveButton.IsEnabled = motionEnabled;
             MoveToVidButton.IsEnabled = motionEnabled;
             JogLeftButton.IsEnabled = motionEnabled;

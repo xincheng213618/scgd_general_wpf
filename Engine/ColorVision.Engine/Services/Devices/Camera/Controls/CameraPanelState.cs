@@ -1,4 +1,6 @@
 using ColorVision.Engine.Services.Devices.Camera.Local;
+using System.Windows;
+using System.Windows.Controls;
 
 namespace ColorVision.Engine.Services.Devices.Camera.Controls
 {
@@ -6,6 +8,26 @@ namespace ColorVision.Engine.Services.Devices.Camera.Controls
     internal sealed record CameraPanelState(bool Connected, bool Busy, bool CanConnect, bool ShowPreview, bool CanPreview,
         bool ShowCapture, bool CanCapture, bool ShowParameters, bool ShowServiceSettings, string StatusKey)
     {
+        internal static void ShowMotorStatus(TextBlock label, LocalMotorStatus motor)
+        {
+            if (motor.State is LocalMotorState.Disabled or LocalMotorState.Connected)
+            {
+                label.Visibility = Visibility.Collapsed;
+                label.Text = string.Empty;
+                label.ToolTip = null;
+                return;
+            }
+            label.Visibility = Visibility.Visible;
+            string state = EngineLocalization.Get("CameraPanel_Motor" + motor.State);
+            label.Text = string.IsNullOrWhiteSpace(motor.Port) ? state : $"{state} · {motor.Port}";
+            label.ToolTip = motor.Detail ?? label.Text;
+            label.SetResourceReference(TextBlock.ForegroundProperty, motor.State switch
+            {
+                LocalMotorState.Disconnected or LocalMotorState.Connecting => "SecondaryTextBrush",
+                _ => "EditorSyntaxErrorBrush"
+            });
+        }
+
         internal static CameraPanelState Create(CameraBackendState backend, bool previewing, bool operating)
         {
             DeviceStatusType status = backend.Status;

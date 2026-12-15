@@ -37,5 +37,7 @@
                     CommandParameter="{Binding RelativeSource={RelativeSource Self}}"
                     ToolTip="{x:Static properties:Resources.MenuPhyCameraManager}" AutomationProperties.Name="{x:Static properties:Resources.MenuPhyCameraManager}" />
         </Grid>
+        <TextBlock x:Name="MotorStatusText" Margin="0,3,0,0" TextWrapping="Wrap" Visibility="Collapsed"
+                   AutomationProperties.LiveSetting="Polite"/>
     </StackPanel>
 </UserControl>

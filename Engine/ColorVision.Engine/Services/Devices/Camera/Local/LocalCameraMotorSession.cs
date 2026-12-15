@@ -32,6 +32,9 @@ internal sealed record LocalMotorSettings(bool Enabled, bool CameraLinkage, FOCU
 
     internal bool SupportsPowerControl => Controller is FOCUS_COMMUN.VID_SERIAL or FOCUS_COMMUN.SV6100;
 
+    internal static bool IsValidTravel(FOCUS_COMMUN controller, int minimum, int maximum) =>
+        minimum < maximum && (controller == FOCUS_COMMUN.VID_SERIAL || minimum >= 0);
+
     internal VidMotorSpeedParameters SpeedParameters => new(Speed, Acceleration, Deceleration, HomeAcceleration, HomeHighSpeed, HomeLowSpeed);
 
     internal void Validate()
@@ -39,9 +42,11 @@ internal sealed record LocalMotorSettings(bool Enabled, bool CameraLinkage, FOCU
         if (!Enabled) return;
         if (!Enum.IsDefined(Controller) || !Regex.IsMatch(Port, @"^COM[1-9][0-9]*$") || !int.TryParse(Port.AsSpan(3), out _) || BaudRate <= 0)
             throw new ArgumentException("请配置有效的电机类型、COM 端口和波特率。");
-        if (Minimum < 0 || Minimum >= Maximum || Timeout <= 0 || HomeTimeout <= 0 || !Enum.IsDefined(HomeWay) || !Enum.IsDefined(Search)
+        if (!IsValidTravel(Controller, Minimum, Maximum))
+            throw new ArgumentException(EngineLocalization.Get("FocusAnalysis_InvalidTravel"));
+        if (Timeout <= 0 || HomeTimeout <= 0 || !Enum.IsDefined(HomeWay) || !Enum.IsDefined(Search)
             || (Controller != FOCUS_COMMUN.VID_SERIAL && !SpeedParameters.IsValid))
-            throw new ArgumentException("电机行程、运行/回零速度、加减速度和超时配置无效。");
+            throw new ArgumentException("电机运行或回零参数、搜索方式或超时配置无效。");
     }
 }
 
@@ -278,7 +283,14 @@ internal sealed class LocalCameraMotorNative(Func<bool> sourceIsRgb) : ILocalCam
     }
 }
 
-// Commands run under the owning LocalCameraSession.SyncRoot. The UI reads PowerEnabled without that lock.
+internal enum LocalMotorState { Disabled, Disconnected, Connecting, Connected, ReadFailed, Unconfirmed, Failed, Reconnect, Unavailable, Outside }
+
+internal readonly record struct LocalMotorStatus(LocalMotorState State, string Port, string? Detail = null)
+{
+    internal bool CanRead => State is LocalMotorState.Connected or LocalMotorState.ReadFailed or LocalMotorState.Unconfirmed or LocalMotorState.Outside;
+}
+
+// Commands run under the owning LocalCameraSession.SyncRoot. UI status never waits for a native call.
 internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative native)
 {
     private enum PowerState { Unavailable, Enabled, Released }
@@ -289,10 +301,25 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
     private static readonly Dictionary<string, LocalCameraMotorSession> owners = new(StringComparer.OrdinalIgnoreCase);
     private static readonly Dictionary<string, (int Code, string Reason)> lockedVidPorts = new(StringComparer.OrdinalIgnoreCase);
     private IntPtr handle;
-    private LocalMotorSettings? connection;
-    private bool ready;
+    private volatile LocalMotorSettings? connection;
+    private volatile bool ready;
     private volatile PowerState powerState;
-    private string? openError;
+    private volatile string? openError;
+    private sealed record PositionIssue(LocalMotorState State, string Message);
+    private volatile PositionIssue? positionIssue;
+
+    internal bool IsReady => ready;
+    internal bool PositionUnknown => positionIssue != null;
+
+    internal LocalMotorStatus GetStatus(MotorConfig config)
+    {
+        string port = connection?.Port ?? config.SzComName;
+        if (!config.IsUseMotor) return new(LocalMotorState.Disabled, port);
+        if (openError is { } failure) return new(LocalMotorState.Unavailable, port, failure);
+        if (!ready) return new(LocalMotorState.Disconnected, port);
+        if (!MatchesConfiguration(config)) return new(LocalMotorState.Reconnect, port);
+        return positionIssue is { } issue ? new(issue.State, port, issue.Message) : new(LocalMotorState.Connected, port);
+    }
 
     private VidMotorSpeedSnapshot? activeVidSpeedSnapshot;
 
@@ -456,6 +483,11 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
 
     internal void EnsureConfiguration(MotorConfig config, bool useTemplateTravel = false)
     {
+        if (!MatchesConfiguration(config, useTemplateTravel)) throw new InvalidOperationException("电机配置已更改，请先关闭本地相机后重新连接。");
+    }
+
+    private bool MatchesConfiguration(MotorConfig config, bool useTemplateTravel = false)
+    {
         LocalMotorSettings next = LocalMotorSettings.FromConfig(config);
         if (useTemplateTravel && connection is { } connected)
             next = next with { Minimum = connected.Minimum, Maximum = connected.Maximum };
@@ -465,7 +497,7 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
             next = next with { Speed = running.Speed, Acceleration = running.Acceleration, Deceleration = running.Deceleration,
                 HomeAcceleration = running.HomeAcceleration, HomeHighSpeed = running.HomeHighSpeed, HomeLowSpeed = running.HomeLowSpeed };
         }
-        if (connection != next) throw new InvalidOperationException("电机配置已更改，请先关闭本地相机后重新连接。");
+        return connection == next;
     }
 
     private LocalMotorSettings RequireOpen()
@@ -492,14 +524,32 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
         return settings;
     }
 
-    internal int ReadPosition()
+    internal int ReadPosition() => ReadPosition(RequireOpen().Timeout, "读取本地电机位置");
+
+    private int ReadPosition(int timeout, string operation, Action? checkCompletion = null)
     {
-        var settings = RequireOpen();
-        Check(native.GetPosition(handle, out int position, settings.Timeout), "读取本地电机位置");
-        return position;
+        try
+        {
+            int code = native.GetPosition(handle, out int position, timeout);
+            checkCompletion?.Invoke();
+            Check(code, operation);
+            positionIssue = null;
+            return position;
+        }
+        catch (Exception error) when (error is not OperationCanceledException)
+        {
+            positionIssue = new(LocalMotorState.ReadFailed, error.Message);
+            throw;
+        }
     }
 
     internal int Move(int position, bool absolute)
+    {
+        SendMove(position, absolute);
+        return ReadPosition();
+    }
+
+    private void SendMove(int position, bool absolute)
     {
         var settings = EnsureMotionAllowed();
         long target = absolute ? position : (long)ReadPosition() + position;
@@ -508,8 +558,20 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
         int code = native.Move(handle, (int)target, settings.Timeout);
         if (code == cvErrorDefine.CV_ERR_MOTOR_OUT_SCOPO)
             throw new LocalMotorTravelLimitException(LocalCameraCaptureService.CreateNativeException(operation, code).Message, settings.Minimum, settings.Maximum);
+        CheckMove(code, operation, settings, (int)target);
+    }
+
+    private void CheckMove(int code, string operation, LocalMotorSettings settings, int target)
+    {
+        // VID returns FALSE for several reasons, including a missing in-position confirmation.
+        // A generic failure alone cannot establish that a travel limit was hit.
+        if (code == 0 && settings.Controller == FOCUS_COMMUN.VID_SERIAL)
+        {
+            string message = string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("LocalMotor_MoveUnconfirmed"), target, settings.Minimum, settings.Maximum);
+            positionIssue = new(LocalMotorState.Unconfirmed, message);
+            throw new InvalidOperationException(message);
+        }
         Check(code, operation);
-        return ReadPosition();
     }
 
     internal int JogVid(bool towardMaximum, int speed, CancellationToken stop, Action<int?> reportSpeed)
@@ -603,10 +665,12 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
         focus.Remaining(watch.ElapsedMilliseconds, token, "准备自动对焦");
         native.PrepareFocus(cameraHandle, exposure, gain);
         // Record the start position and let searches that depend on it plan their first move.
-        const string readPositionOperation = "读取本地电机位置";
-        int positionTimeout = focus.Remaining(watch.ElapsedMilliseconds, token, readPositionOperation);
-        int positionCode = native.GetPosition(handle, out int initialPosition, Math.Min(settings.Timeout, positionTimeout));
-        CheckFocusOperation(positionCode, focus, watch.ElapsedMilliseconds, readPositionOperation, token);
+        int ReadFocusPosition(string operation)
+        {
+            int timeout = Math.Min(settings.Timeout, focus.Remaining(watch.ElapsedMilliseconds, token, operation));
+            return ReadPosition(timeout, operation, () => focus.Remaining(watch.ElapsedMilliseconds, token, operation));
+        }
+        int initialPosition = ReadFocusPosition("读取本地电机位置");
         double movementMs = 0, evaluationMs = 0;
 
         void MoveForFocus(int position, string operation)
@@ -620,7 +684,8 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
                 MQTTServiceBase.log.Warn($"[LocalAutoFocus] {operation}失败，端口 {settings.Port}，驱动返回 {code}，重试一次（超时 {retryTimeout} ms）。");
                 code = native.Move(handle, position, retryTimeout);
             }
-            CheckFocusOperation(code, focus, watch.ElapsedMilliseconds, operation, token);
+            focus.Remaining(watch.ElapsedMilliseconds, token, operation);
+            CheckMove(code, operation, settings, position);
             movementMs += Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         }
 
@@ -673,13 +738,7 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
             log.Info(FormattableString.Invariant($"[LocalAutoFocus] Port={settings.Port} FitPosition={fit.Position} PredictedScore={fit.PredictedScore:R} MeasuredScore={fit.MeasuredScore:R} ScanBestPosition={fit.ScanBestPosition} ScanBestScore={fit.ScanBestScore:R} SelectedPosition={result.Position} ScanBestStage=Fine"));
 
         if (vidMapping != null && focus.UseMotorReadbackForVid)
-        {
-            const string operation = "读取对焦完成后的电机实际位置";
-            int remaining = focus.Remaining(watch.ElapsedMilliseconds, token, operation);
-            int code = native.GetPosition(handle, out int actualPosition, Math.Min(settings.Timeout, remaining));
-            CheckFocusOperation(code, focus, watch.ElapsedMilliseconds, operation, token);
-            result = result with { ActualPosition = actualPosition };
-        }
+            result = result with { ActualPosition = ReadFocusPosition("读取对焦完成后的电机实际位置") };
         result = result with { VidPosition = ConvertVid(vidMapping, result.MotorPosition) };
         progress?.Invoke(result.MotorPosition, result.VidPosition, null);
         long totalMs = watch.ElapsedMilliseconds;
@@ -736,6 +795,7 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
         connection = null;
         ready = false;
         openError = null;
+        positionIssue = null;
         powerState = PowerState.Unavailable;
     }
 

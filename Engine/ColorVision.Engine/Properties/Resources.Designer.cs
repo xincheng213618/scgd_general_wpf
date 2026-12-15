@@ -2267,6 +2267,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 正在连接电机 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_MotorConnecting {
+            get {
+                return ResourceManager.GetString("CameraPanel_MotorConnecting", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 下使能（手动调焦） 的本地化字符串。
         /// </summary>
         public static string CameraPanel_MotorDisablePower {
@@ -2285,6 +2294,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 电机未连接 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_MotorDisconnected {
+            get {
+                return ResourceManager.GetString("CameraPanel_MotorDisconnected", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 上使能（软件控制） 的本地化字符串。
         /// </summary>
         public static string CameraPanel_MotorEnablePower {
@@ -2302,6 +2320,15 @@ namespace ColorVision.Engine.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 电机连接失败 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_MotorFailed {
+            get {
+                return ResourceManager.GetString("CameraPanel_MotorFailed", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 回原点 的本地化字符串。
         /// </summary>
@@ -2357,6 +2384,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 电机已连接，位置超出配置行程 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_MotorOutside {
+            get {
+                return ResourceManager.GetString("CameraPanel_MotorOutside", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 位置 的本地化字符串。
         /// </summary>
         public static string CameraPanel_MotorPosition {
@@ -2365,6 +2401,15 @@ namespace ColorVision.Engine.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 电机已连接，位置读取失败 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_MotorReadFailed {
+            get {
+                return ResourceManager.GetString("CameraPanel_MotorReadFailed", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 读取 的本地化字符串。
         /// </summary>
@@ -2375,6 +2420,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 电机配置已更改，请重连 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_MotorReconnect {
+            get {
+                return ResourceManager.GetString("CameraPanel_MotorReconnect", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 设定 的本地化字符串。
         /// </summary>
         public static string CameraPanel_MotorSetAperture {
@@ -2383,6 +2437,24 @@ namespace ColorVision.Engine.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 电机不可用，请检查设备 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_MotorUnavailable {
+            get {
+                return ResourceManager.GetString("CameraPanel_MotorUnavailable", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 电机已连接，位置待确认 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_MotorUnconfirmed {
+            get {
+                return ResourceManager.GetString("CameraPanel_MotorUnconfirmed", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 仅服务模式支持 ND 自动切换；本地自动曝光前请取消勾选 的本地化字符串。
         /// </summary>
@@ -7256,6 +7328,51 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 电机上下限须为整数，下限须小于上限。仅 VID 串口电机支持负下限。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_InvalidTravel {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_InvalidTravel", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 NED 串口电机无法表示目标位置 {0}，请核对扫描范围和返回位置。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_NedTarget {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_NedTarget", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 电机回读 {0} 超出配置行程 [{1}, {2}]，已停止扫描，请核对实际位置。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Outside {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Outside", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 扫描区间 [{0}, {1}] 超出电机配置行程 [{2}, {3}]。请调整扫描上下限。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_ScanOutside {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_ScanOutside", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 相机、电机配置或占用状态已变化，未保存。请重新打开对焦评价分析。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_TravelChanged {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_TravelChanged", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 关闭 的本地化字符串。
         /// </summary>
         public static string FocusDisabled {
@@ -9309,6 +9426,15 @@ namespace ColorVision.Engine.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 电机移动未获确认 (0)。目标 {0}，电机配置行程 [{1}, {2}]。请检查驱动器状态和实际位置。 的本地化字符串。
+        /// </summary>
+        public static string LocalMotor_MoveUnconfirmed {
+            get {
+                return ResourceManager.GetString("LocalMotor_MoveUnconfirmed", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 低速回原点 的本地化字符串。
         /// </summary>

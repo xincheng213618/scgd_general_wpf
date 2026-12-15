@@ -231,13 +231,14 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 }
             }, allowLive);
 
-        private void PublishLocalMotorPosition(int position, double? vidPosition)
+        internal void PublishLocalMotorPosition(int? position, double? vidPosition)
         {
-            Application.Current.Dispatcher.BeginInvoke(() =>
+            var target = Config.MotorConfig;
+            int version = LocalCameraSession.ConnectionVersion;
+            Application.Current?.Dispatcher.BeginInvoke(() =>
             {
-                if (IsDisposed) return;
-                Config.MotorConfig.Position = position;
-                Config.MotorConfig.VIDPosition = vidPosition ?? 0;
+                if (IsDisposed || version != LocalCameraSession.ConnectionVersion || !ReferenceEquals(Config.MotorConfig, target)) return;
+                target.SetReadout(position, vidPosition);
             });
         }
 

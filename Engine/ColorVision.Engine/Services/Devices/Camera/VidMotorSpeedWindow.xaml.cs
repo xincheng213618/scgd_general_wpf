@@ -16,7 +16,7 @@ internal partial class VidMotorSpeedWindow : Window
 {
     private static readonly ILog Log = LogManager.GetLogger(typeof(VidMotorSpeedWindow));
     private readonly DeviceCamera device;
-    private readonly DeviceCamera.VidMotorSpeedDatabaseTarget? databaseTarget;
+    private readonly DeviceCamera.MotorSettingsTarget? databaseTarget;
     private VidMotorSpeedSnapshot? snapshot;
     private VidMotorSpeedParameters? pendingDatabaseSave;
     private bool busy;
@@ -26,7 +26,7 @@ internal partial class VidMotorSpeedWindow : Window
     internal VidMotorSpeedWindow(DeviceCamera device)
     {
         this.device = device ?? throw new ArgumentNullException(nameof(device));
-        databaseTarget = device.CaptureVidMotorSpeedDatabaseTarget();
+        databaseTarget = device.CaptureMotorSettingsTarget() is { Controller: cvColorVision.FOCUS_COMMUN.VID_SERIAL } target ? target : null;
         InitializeComponent();
         this.ApplyCaption();
     }

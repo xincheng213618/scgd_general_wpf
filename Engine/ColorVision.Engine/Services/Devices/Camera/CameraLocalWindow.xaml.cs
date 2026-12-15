@@ -218,6 +218,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
             cb_bpp.IsEnabled = canConfigure;
 
             bool canCapture = isConnected && !busy && !awaitingClose;
+            var motor = Device.LocalCameraSession.MotorStatus;
+            Controls.CameraPanelState.ShowMotorStatus(MotorStatusText, motor);
+            MotorReadout.Visibility = motor.CanRead ? Visibility.Visible : Visibility.Collapsed;
             string? calibrationError = GetMissingCalibrationMessage();
             CalibrationAvailabilityText.Text = calibrationError ?? string.Empty;
             CalibrationAvailabilityText.Visibility = calibrationError == null ? Visibility.Collapsed : Visibility.Visible;
