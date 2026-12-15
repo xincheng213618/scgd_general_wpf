@@ -309,9 +309,11 @@ internal sealed class LocalSpectrumSession : IDisposable
             var effective = parameters.AutoIntegration ? parameters : parameters.WithSyncFrequencyTiming(settings);
             bool withNd = parameters.IsWithND && config.NDConfig.IsNDPort;
             using var ndOperation = config.NDConfig.HasConfiguredWheel ? nd.Acquire(config.NDConfig, opticalScope) : null;
-            int? ndPort = ndOperation?.GetPort();
+            var dual = opticalScope?.DualWheel;
+            int? observed = ndOperation?.GetPort();
+            int? ndPort = dual == null ? observed : dual.ResolveNdPort(observed!.Value);
             LocalSpectrumNd.Calibration? calibration = ndPort.HasValue ? LocalSpectrumNd.ResolveCalibration(config, ndPort.Value,
-                allowUnassociated: config.NDConfig.HasBoundWheel && !(withNd && parameters.AutoIntegration)) : null;
+                allowUnassociated: dual == null && config.NDConfig.HasBoundWheel && !(withNd && parameters.AutoIntegration)) : null;
             string wave = calibration?.WavelengthFile ?? ResolvePath(config.WavelengthFile), magnitude = calibration?.MagnitudeFile ?? ResolvePath(config.MaguideFile);
             int wavelengthCount = calibration?.WavelengthCount ?? 0;
             if (calibration == null && DeviceSpectrum.ValidateMeasurementCalibrationFiles(wave, magnitude, out wavelengthCount) is string error)
@@ -350,12 +352,19 @@ internal sealed class LocalSpectrumSession : IDisposable
                     DarkCore(parameters.WithSyncFrequencyTiming(settings), config, false, ndOperation, opticalScope, cancellationToken);
                 if (parameters.AutoIntegration)
                 {
+                    if (dual != null && parameters.AutoInitDark && !parameters.SelfAdaptionInitDark && observed != dual.MeasurementPort)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        opticalScope!.EnsureCurrent();
+                        ndOperation!.SetPort(dual.MeasurementPort);
+                    }
                     float time = withNd
                         ? FindNdAutoTime(ndOperation!, initialNdPort!.Value, config, cancellationToken, ref ndMoveAttempted, opticalScope)
                         : FindAutoTime(config, cancellationToken, opticalScope);
                     if (withNd)
                     {
-                        ndPort = ndOperation!.GetPort();
+                        int confirmed = ndOperation!.GetPort();
+                        ndPort = dual?.ResolveNdPort(confirmed) ?? confirmed;
                         calibration = LocalSpectrumNd.ResolveCalibration(config, ndPort.Value)!;
                         wave = calibration.WavelengthFile;
                         magnitude = calibration.MagnitudeFile;
@@ -568,6 +577,8 @@ internal sealed class LocalSpectrumSession : IDisposable
         int darkPort = GetDarkNdPort(config, SharesNdShutter(config, opticalScope));
         if (rates.ContainsKey(darkPort))
             throw new InvalidOperationException($"ND 校零孔位 {darkPort} 不能参与自动换档。");
+        if (opticalScope?.DualWheel is { } dual && rates.Keys.Any(port => !dual.IsNdPort(port)))
+            throw new InvalidOperationException("光路轮孔位不能参与 ND 自动换档，请检查倍率配置。");
 
         int[] ports = rates.OrderBy(entry => entry.Value).Select(entry => entry.Key).ToArray();
         // Validate every candidate before moving the filter wheel.
@@ -604,18 +615,20 @@ internal sealed class LocalSpectrumSession : IDisposable
         if ((config.IsShutterEnable && !sharesNdShutter) || operation == null) { WithShutterBlocked(config, acquireDark, opticalScope); return; }
         int darkPort = GetDarkNdPort(config, sharesNdShutter);
         if (darkPort < 0) throw new InvalidOperationException("请配置 ND 校零孔位或启用外部快门后再校零。");
-        int previous = operation.GetPort();
-        if (previous == darkPort) throw new InvalidOperationException("当前 ND 位于校零孔，请先切到测量孔位。");
+        // A shared dual controller must always reopen the configured light path, even when
+        // the last command selected an attenuator or the shutter was already closed.
+        int measurement = opticalScope?.DualWheel?.MeasurementPort ?? operation.GetPort();
+        if (measurement == darkPort) throw new InvalidOperationException("当前 ND 位于校零孔，请先切到测量孔位。");
         opticalScope?.EnsureCurrent();
         Exception? failure = null;
         try { operation.SetPort(darkPort); acquireDark(); }
         catch (Exception ex) { failure = ex; }
         try
         {
-            if (operation.RestorePort(previous) != previous)
-                throw new InvalidOperationException("ND 未确认到达原测量孔位。");
+            if (operation.RestorePort(measurement) != measurement)
+                throw new InvalidOperationException("ND 未确认到达测量孔位。");
         }
-        catch (Exception ex) { throw new InvalidOperationException($"校零后恢复 ND 测量位 {previous} 失败，请检查光路。", failure == null ? ex : new AggregateException(failure, ex)); }
+        catch (Exception ex) { throw new InvalidOperationException($"校零后恢复 ND 测量位 {measurement} 失败，请检查光路。", failure == null ? ex : new AggregateException(failure, ex)); }
         if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
     }
 

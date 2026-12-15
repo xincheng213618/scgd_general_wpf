@@ -1592,6 +1592,192 @@ public sealed class LocalSpectrumTests
     }
 
     [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void SharedDualWheelDarkNeverRestoresTheAttenuatorInsteadOfTheLightPath(int nd)
+    {
+        WithSharedDualWheel(nd, 5, 9, (session, scope, wheel, native) =>
+        {
+            native.OnDark = () => Assert.Equal(5, wheel.Port);
+            native.OnCapture = () => Assert.Equal(9, wheel.Port);
+            var result = session.Capture(new() { AutoInitDark = true }, scope.Configuration, opticalScope: scope);
+            Assert.Equal(nd, result.NDPort);
+            Assert.Equal([5, 9], wheel.Moves);
+        });
+    }
+
+    [Theory]
+    [InlineData(1, 5, 9)]
+    [InlineData(3, 5, 9)]
+    [InlineData(2, 8, 7)]
+    public void SharedDualWheelUsesConfiguredLightForSearchAndCaptureAndKeepsNdAcrossShots(int nd, int dark, int light)
+    {
+        WithSharedDualWheel(nd, dark, light, (session, scope, wheel, native) =>
+        {
+            var config = scope.Configuration;
+            native.OnAutoTime = _ => Assert.Equal(light, wheel.Port);
+            native.OnDark = () => Assert.Equal(dark, wheel.Port);
+            native.OnCapture = () => Assert.Equal(light, wheel.Port);
+            for (int shot = 0; shot < 2; shot++)
+            {
+                var result = session.Capture(new() { AutoIntegration = true, AutoInitDark = true }, config, opticalScope: scope);
+                Assert.Equal(nd, result.NDPort);
+                Assert.Equal("selected", result.NdCalibration?.GroupName);
+                Assert.Equal(config.CalibrationGroups[1].MaguideFile, native.MagnitudePath);
+                Assert.Equal(light, wheel.Port);
+            }
+            Assert.Equal([light, dark, light, dark, light], wheel.Moves);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SharedDualWheelStopsBeforeCaptureWhenMeasurementCannotBeConfirmed(bool beforeSearch)
+    {
+        WithSharedDualWheel(1, 5, 9, (session, scope, wheel, native) =>
+        {
+            wheel.FailPort = 9;
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                session.Capture(new() { AutoIntegration = beforeSearch, AutoInitDark = true }, scope.Configuration, opticalScope: scope));
+            Assert.Contains("9", error.Message);
+            Assert.Equal(beforeSearch ? 0 : 1, native.DarkCalls);
+            Assert.DoesNotContain("auto", native.Calls);
+            Assert.Equal(0, native.CaptureCalls);
+        });
+    }
+
+    [Fact]
+    public void SharedDualWheelKeepsAutomaticNdOnTheAttenuatorAndForgetsItOnWheelReconnect()
+    {
+        WithSharedDualWheel(1, 5, 9, (session, scope, wheel, native) =>
+        {
+            var config = scope.Configuration;
+            config.NDConfig.EnableResetND = true;
+            native.AutoTimes = new([20, 220]);
+            var result = session.Capture(new() { IsWithND = true, AutoIntegration = true, AutoInitDark = true }, config, opticalScope: scope);
+            Assert.Equal([9, 0, 1, 5, 9], wheel.Moves);
+            Assert.Equal(1, result.NDPort);
+            Assert.Equal("selected", result.NdCalibration?.GroupName);
+
+            var binding = scope.Nd!;
+            binding.ExecuteLocal("Close", null, autoConnect: false);
+            binding.ExecuteLocal("Open", null, autoConnect: true);
+            Assert.Contains("尚未确认 ND", Assert.Throws<InvalidOperationException>(() =>
+                session.Capture(new() { AutoInitDark = true }, config, opticalScope: scope)).Message);
+            Assert.Equal(1, native.CaptureCalls);
+            Assert.Equal(1, native.DarkCalls);
+        });
+    }
+
+    [Fact]
+    public void SharedDualWheelRejectsShutterPositionsInAutomaticNdRates()
+    {
+        WithSharedDualWheel(1, 5, 9, (session, scope, wheel, native) =>
+        {
+            scope.Configuration.NDConfig.LocalNDRates![9] = 10;
+            Assert.Contains("光路轮", Assert.Throws<InvalidOperationException>(() =>
+                session.Capture(new() { IsWithND = true, AutoIntegration = true }, scope.Configuration, opticalScope: scope)).Message);
+            Assert.Empty(wheel.Moves);
+            Assert.DoesNotContain("auto", native.Calls);
+        });
+    }
+
+    [Theory]
+    [InlineData("manual")]
+    [InlineData("adaptive")]
+    [InlineData("failure")]
+    [InlineData("cancel")]
+    [InlineData("restore")]
+    public void SharedDualWheelReturnsToMeasurementEvenWhenStartingAtDarkOrSamplingFails(string mode)
+    {
+        WithSharedDualWheel(5, 5, 9, (session, scope, wheel, native) =>
+        {
+            using var stop = new CancellationTokenSource();
+            native.OnDark = () =>
+            {
+                Assert.Equal(5, wheel.Port);
+                if (mode == "cancel") stop.Cancel();
+                if (mode == "restore") wheel.FailPort = 9;
+            };
+            var config = scope.Configuration;
+            void Zero() => session.Dark(new(), config, opticalScope: scope, cancellationToken: stop.Token);
+            switch (mode)
+            {
+                case "manual": Zero(); break;
+                case "adaptive": session.InitAutoDark(config, scope); break;
+                case "failure":
+                    native.DarkCode = 0;
+                    Assert.Contains("光谱校零", Assert.Throws<InvalidOperationException>(Zero).Message);
+                    break;
+                case "cancel": Assert.Throws<OperationCanceledException>(Zero); break;
+                case "restore":
+                    Assert.Contains("恢复", Assert.Throws<InvalidOperationException>(Zero).Message);
+                    break;
+            }
+            Assert.Equal(mode == "adaptive" ? 2 : 1, native.DarkCalls);
+            Assert.Equal(9, wheel.Moves.Last());
+            Assert.Equal(mode == "restore" ? 5 : 9, wheel.Port);
+            Assert.Equal(0, native.CaptureCalls);
+        });
+    }
+
+    private static void WithSharedDualWheel(int initial, int dark, int light,
+        Action<LocalSpectrumSession, LocalSpectrumOpticalScope, FakeDirectNdTransport, FakeNative> run)
+    {
+        using var files = new CalibrationFiles();
+        using var selected = new CalibrationFiles();
+        WpfTestHost.Invoke(() =>
+        {
+            var managerField = typeof(ServiceManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
+            object? previousManager = managerField.GetValue(null);
+            var previousConfig = ConfigService.Instance;
+            try
+            {
+                ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false });
+                var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
+                managerField.SetValue(null, manager);
+                manager.DeviceServices = [];
+                var transport = new FakeDirectNdTransport { Port = initial };
+                var settings = new ConfigCfwPort { SzComName = "COM7649", IsAutoOpen = false, Ports = 12, Delay = 0, RetryCount = 0 };
+                var resource = new SysResourceModel { Id = -2, Code = $"dual-{Guid.NewGuid():N}", Type = (int)ServiceTypes.FilterWheel, Value = JsonConvert.SerializeObject(settings) };
+                using var wheel = new DeviceCfwPort(resource, new LocalCfwPortSession(transport));
+                wheel.DisplayConfig.UseLocalCfwPort = true;
+                wheel.DisplayConfig.WheelCount = 2;
+                wheel.DisplayConfig.SecondWheelStart = 5;
+                var config = files.Config;
+                ConfigureNd(config, selected.Config);
+                config.CalibrationGroups[1].GroupName = "selected";
+                config.CalibrationGroups[1].NDHoleIndex = initial < 5 ? initial : 1;
+                config.NDConfig.IsBingNDDevice = true;
+                config.NDConfig.NDBindDeviceCode = wheel.Code;
+                config.NDConfig.DarkNDPort = -1;
+                config.IsShutterEnable = true;
+                config.ShutterCfg.UseFilterWheel = true;
+                config.ShutterCfg.FilterWheelDeviceCode = wheel.Code;
+                config.ShutterCfg.DarkPort = dark;
+                config.ShutterCfg.MeasurementPort = light;
+                config.SelfAdaptionInitDark.StepCount = 1;
+                config.Code = $"dual-spectrum-{Guid.NewGuid():N}";
+                var spectrum = (DeviceSpectrum)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSpectrum));
+                spectrum.SysResourceModel = new SysResourceModel { Id = -3, Code = config.Code, Type = (int)ServiceTypes.Spectrum };
+                spectrum.Config = config;
+                manager.DeviceServices = [spectrum, wheel];
+                var native = new FakeNative();
+                using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore);
+                var scope = LocalSpectrumOpticalScope.Capture(spectrum, config);
+                session.Open(config, opticalScope: scope);
+                run(session, scope, transport, native);
+            }
+            finally
+            {
+                managerField.SetValue(null, previousManager);
+                ConfigService.SetInstance(previousConfig);
+            }
+        });
+    }
+
+    [Theory]
     [InlineData("before open")]
     [InlineData("ND dark")]
     [InlineData("shutter dark")]
@@ -1987,12 +2173,13 @@ public sealed class LocalSpectrumTests
     private sealed class FakeDirectNdTransport : ILocalCfwPortTransport
     {
         internal int Port;
+        internal int? FailPort;
         internal List<int> Moves { get; } = [];
         internal int OpenCalls { get; private set; }
         internal int CloseCalls { get; private set; }
         public void Open(LocalCfwPortConnection config) => OpenCalls++;
         public void Close() => CloseCalls++;
-        public void SetPort(int port) { Moves.Add(port); Port = port; }
+        public void SetPort(int port) { Moves.Add(port); if (FailPort != port) Port = port; }
         public int ReadPort(int timeout) => Port;
     }
 

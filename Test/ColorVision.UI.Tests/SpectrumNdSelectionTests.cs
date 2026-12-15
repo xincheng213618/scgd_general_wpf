@@ -905,6 +905,8 @@ public sealed class SpectrumNdSelectionTests
                     new LocalCfwPortSession(serial));
                 wheel.DService.Dispose();
                 wheel.Config.SzComName = "COM9053";
+                wheel.Config.Ports = 12;
+                wheel.DisplayConfig.WheelCount = 2;
                 wheel.Config.SendTopic = "test/nd/cmd";
                 wheel.Config.SubscribeTopic = "test/nd/status";
                 wheel.DisplayConfig.UseLocalCfwPort = false;
@@ -934,6 +936,8 @@ public sealed class SpectrumNdSelectionTests
                 using var nd = new LocalSpectrumNd().Acquire(optics.Configuration.NDConfig, optics);
                 Assert.Equal(3, nd.GetPort());
                 Assert.Equal(4, nd.SetPort(4));
+                Assert.Equal(8, nd.SetPort(8));
+                Assert.Equal(4, nd.RestorePort(4));
                 if (serviceOwnsWheel)
                 {
                     Assert.Throws<InvalidOperationException>(() => nd.GetPort());
@@ -943,6 +947,13 @@ public sealed class SpectrumNdSelectionTests
             await Task.WhenAll(replies, operation).WaitAsync(cancellation.Token);
             Assert.Equal(serviceOwnsWheel ? 0 : 1, serial.Opens);
             Assert.Equal(serviceOwnsWheel ? 3 : 4, serial.Port);
+            WpfTestHost.Invoke(() =>
+            {
+                Pump();
+                Assert.Equal(4, wheel!.RecentPositions.First);
+                Assert.Equal(8, wheel.RecentPositions.Second);
+                Assert.Null(wheel.DisplayConfig.PortNum);
+            });
             Assert.False(client.Commands.Reader.TryRead(out _));
         }
         finally
@@ -963,6 +974,10 @@ public sealed class SpectrumNdSelectionTests
             [
                 ("GetPort", null, 3),
                 ("SetPort", 4, 2),
+                ("GetPort", null, 4),
+                ("SetPort", 8, 8),
+                ("GetPort", null, 8),
+                ("SetPort", 4, 4),
                 ("GetPort", null, 4),
                 ("GetPort", null, null),
                 ("SetPort", 5, 5),

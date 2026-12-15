@@ -25,6 +25,7 @@ internal sealed class LocalSpectrumOpticalScope
     internal DeviceCfwPort? NdDevice => Nd?.Device;
     internal LocalCfwPortConnection? DirectNdConnection { get; }
     internal bool SharesNdShutter => Nd != null && ReferenceEquals(Nd, Shutter);
+    internal LocalSpectrumDualWheel? DualWheel { get; }
     internal bool IsDeviceCurrent => ownsDevice();
     internal bool IsNdCurrent => ownsNd() && (Nd?.IsCurrent ?? true);
     internal bool IsShutterCurrent => ownsShutter() && (Shutter?.IsCurrent ?? true);
@@ -83,6 +84,8 @@ internal sealed class LocalSpectrumOpticalScope
         {
             var wheel = FindWheel(wheels.Where(SameHierarchy), shutterConfig.FilterWheelDeviceCode);
             Shutter = ReferenceEquals(NdDevice, wheel) ? Nd : new LocalSpectrumWheelBinding(wheel, manager!, openLocallyWhenIdle: false);
+            if (SharesNdShutter && Shutter is { UsesLocal: true } && wheel.DisplayConfig.WheelCount == 2)
+                DualWheel = new LocalSpectrumDualWheel(Shutter, config);
         }
         if (directConnection != null)
         {
@@ -147,6 +150,35 @@ internal sealed class LocalSpectrumOpticalScope
             config.Addr, config.BaudRate, config.DelayTime);
 }
 
+// NOW reports the last addressed wheel. The shutter's two holes identify the light path;
+// only confirmations from the other wheel on this open connection identify the ND calibration.
+internal sealed class LocalSpectrumDualWheel
+{
+    private readonly LocalCfwPortSession session;
+    private readonly int ndStart, ndEnd;
+    internal int MeasurementPort { get; }
+
+    internal LocalSpectrumDualWheel(LocalSpectrumWheelBinding binding, ConfigSpectrum config)
+    {
+        session = binding.Device.LocalSession;
+        int total = binding.Connection.Ports;
+        int split = binding.Device.DisplayConfig.SecondWheelStart;
+        MeasurementPort = config.ShutterCfg.MeasurementPort;
+        int dark = config.NDConfig.DarkNDPort >= 0 ? config.NDConfig.DarkNDPort : config.ShutterCfg.DarkPort;
+        bool Valid(int port) => port >= 0 && port < total && binding.Holes.Count(hole => hole.Index == port) == 1;
+        if (split <= 0 || split >= total || !Valid(MeasurementPort) || !Valid(dark) || MeasurementPort == dark
+            || (MeasurementPort < split) != (dark < split))
+            throw new InvalidOperationException("双轮光谱测量位和校零位必须是同一光路轮上的两个不同孔位，请检查孔位映射和第二轮起始孔位。");
+        (ndStart, ndEnd) = MeasurementPort < split ? (split, total) : (0, split);
+    }
+
+    internal bool IsNdPort(int port) => port >= ndStart && port < ndEnd;
+
+    internal int ResolveNdPort(int observed) => IsNdPort(observed) ? observed
+        : session.LastConfirmedInRange(ndStart, ndEnd)
+            ?? throw new InvalidOperationException("本次连接尚未确认 ND 轮档位，请先切换到所需 ND 档位再测量。");
+}
+
 internal sealed class LocalSpectrumWheelBinding
 {
     private readonly Func<bool> ownsWheel;
@@ -175,14 +207,16 @@ internal sealed class LocalSpectrumWheelBinding
         string sendTopic = Service.SendTopic;
         string subscribeTopic = Service.SubscribeTopic;
         int? parentId = device.SysResourceModel.Pid;
-        Connection = LocalCfwPortConnection.From(device.Config);
+        Connection = device.LocalConnection;
+        var layout = (device.DisplayConfig.WheelCount, device.DisplayConfig.SecondWheelStart);
         UsesLocal = openLocallyWhenIdle
             ? !device.CfwBackend.HasOpenServiceConnection(Connection.PortName)
             : device.CfwBackend.OpensLocally;
         ownsWheel = () => !Service.IsDisposed && ReferenceEquals(device.DService, Service) && target.IsCurrent(device)
             && ReferenceEquals(LocalSpectrumOpticalScope.LocalDao(device), localDao)
             && parentId == device.SysResourceModel.Pid && ReferenceEquals(device.Config, config)
-            && LocalCfwPortConnection.From(config) == Connection && string.Equals(config.SN, serial, StringComparison.OrdinalIgnoreCase)
+            && device.LocalConnection == Connection && string.Equals(config.SN, serial, StringComparison.OrdinalIgnoreCase)
+            && (device.DisplayConfig.WheelCount, device.DisplayConfig.SecondWheelStart) == layout
             && string.Equals(Service.SendTopic, sendTopic, StringComparison.Ordinal)
             && string.Equals(Service.SubscribeTopic, subscribeTopic, StringComparison.Ordinal)
             && ReferenceEquals(ServiceManager.Current, manager) && manager.DeviceServices.Contains(device);
