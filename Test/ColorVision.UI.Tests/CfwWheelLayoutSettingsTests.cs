@@ -36,7 +36,6 @@ public sealed class CfwWheelLayoutSettingsTests
         Assert.Equal("ND", restored.FirstWheelName);
         Assert.Equal("光路", restored.SecondWheelName);
         Assert.Equal(local, restored.UseLocalCfwPort);
-        Assert.False(restored.EnableCameraCompatibility);
     }
 
     [Fact]

@@ -35,6 +35,8 @@ related: ["platform.system", "platform.startup-integrity", "delivery.update", "d
 
 键盘可按 `Alt+H` 后按 `S` 打开，初始焦点位于“刷新状态”。Tab / Shift+Tab 在窗口内循环，空闲时 Esc 关闭；已有操作忙碌时忽略该关闭快捷键，不将 Enter 指定为服务启停、安装或卸载的全窗口默认动作。
 
+管理窗口提供“状态与日志”“支持与诊断”和“系统维护”三个页面。服务主机不再查询或管理虚拟串口，现有驱动和串口对由系统保留。
+
 1. 点击“刷新状态”，同时查看“运行状态”“安装完整性”和“服务连接”。运行状态来自SCM；连接正常只表示读到了运行版本，是否就绪还要核对运行路径和文件完整性，条件见后文。
 2. 查看“运行日志”“安装记录”和“操作记录”。前两项读取安装目录下 `ColorVisionServiceHost.log` 与 `install.log` 的最近一段，操作记录显示管理页面的调用与响应。默认勾选的“自动刷新”每2秒刷新日志，**不重新查询服务状态**；外部启停或更新服务后仍需点击“刷新状态”。
 3. 确认目标后选择恢复动作。“系统维护 → 服务控制”提供“启动服务”和“后台更新服务”等独立操作；概览中的安装、修复或重新安装按钮均调用 `InstallAsync`，不是自动选择启动/自更新的 `EnsureReadyAsync`。安装按钮要求程序包可用且完整、不会降级，并且页面没有正在执行的操作；具体权限和就绪条件见后文。
@@ -58,7 +60,7 @@ related: ["platform.system", "platform.startup-integrity", "delivery.update", "d
 
 ### 命令分类不能按名称猜测
 
-无需broker ticket的六个命令是 `ping`、`status`、`application-startup-status`、`issue-broker-ticket`、`self-update`、`prepare-application-update`，其余命令默认要求票据，连 `com0com-status` / `com0com-list` 也不例外。共享UI客户端与服务端的 `RequiresBrokerTicket` 必须保持一致；独立CLI的现有差异见入口段落。
+无需broker ticket的六个命令是 `ping`、`status`、`application-startup-status`、`issue-broker-ticket`、`self-update`、`prepare-application-update`，其余命令默认要求票据。共享UI客户端与服务端的 `RequiresBrokerTicket` 必须保持一致；独立CLI的现有差异见入口段落。
 
 免票据不等于免身份检查或只读：`application-startup-status` 更新内存启动状态，另要求主程序调用者和已知状态；`prepare-application-update` 使用调用者目录与SID修改目录权限；`self-update` 会进入代理自身更新链。`status` 返回代理进程信息，不检查全部业务服务、数据库或设备健康。
 

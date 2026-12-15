@@ -27,9 +27,7 @@ public partial class EditCfwPort : Window
         DataContext = Draft;
         AddFields(LocalModeField, nameof(Draft.UseLocalCfwPort));
         AddFields(AutoConnectField, nameof(Draft.IsAutoOpen));
-        AddFields(DeviceFields, nameof(Draft.SzComName), nameof(Draft.BaudRate), nameof(Draft.Timeout), nameof(Draft.Ports), nameof(Draft.RetryCount), nameof(Draft.Delay));
-        AddFields(CameraCompatibilityField, nameof(Draft.EnableCameraCompatibility));
-        AddFields(CameraCompatibilityPortField, nameof(Draft.CameraCompatibilityPort));
+        AddFields(DeviceFields, nameof(Draft.SzComName), nameof(Draft.BaudRate), nameof(Draft.Timeout), nameof(Draft.Ports), nameof(Draft.RetryCount));
         AddFields(LicenseFields, nameof(Draft.SN));
     }
 
@@ -68,7 +66,7 @@ public partial class EditCfwPort : Window
         }
         if (Draft.UseLocalCfwPort)
         {
-            try { LocalCfwPortConnection.From(Draft, Draft.EnableCameraCompatibility ? Draft.CameraCompatibilityPort : null).Validate(); }
+            try { LocalCfwPortConnection.From(Draft).Validate(); }
             catch (Exception error) when (error is ArgumentException)
             {
                 StatusText.Text = error.Message;

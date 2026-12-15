@@ -23,7 +23,7 @@ public sealed class LocalCameraWheelBindingTests
         public List<int> Moves { get; } = [];
         public bool Timeout;
         public Action? OnOpen;
-        public void Open(LocalCfwPortConnection config) { Assert.Null(config.CameraPort); OnOpen?.Invoke(); }
+        public void Open(LocalCfwPortConnection config) => OnOpen?.Invoke();
         public void Close() { }
         public void SetPort(int port) { Moves.Add(port); Current = port; }
         public int ReadPort(int timeout) => Timeout ? throw new TimeoutException() : Current;
@@ -35,7 +35,7 @@ public sealed class LocalCameraWheelBindingTests
     public async Task NativeCallbacksDriveTheBoundWheelWithoutOpeningACameraOrSerialPort(bool restore)
     {
         var transport = new MemoryWheel();
-        await using var wheelSession = new LocalCfwPortSession(transport, () => throw new InvalidOperationException("Unexpected serial bridge"));
+        await using var wheelSession = new LocalCfwPortSession(transport);
         var services = typeof(ServiceManager).GetField("_instance", BindingFlags.NonPublic | BindingFlags.Static)!;
         var physical = typeof(PhyCameraManager).GetField("_instance", BindingFlags.NonPublic | BindingFlags.Static)!;
         var previousServices = services.GetValue(null);
@@ -63,15 +63,19 @@ public sealed class LocalCameraWheelBindingTests
                 var cameras = (PhyCameraManager)RuntimeHelpers.GetUninitializedObject(typeof(PhyCameraManager));
                 cameras.PhyCameras = [];
                 physical.SetValue(null, cameras);
+                string wheelCode = $"CFW.Direct.{Guid.NewGuid():N}";
+                DisplayConfigManager.Instance.Object[wheelCode] = Newtonsoft.Json.Linq.JObject.Parse("""
+                    {"UseLocalCfwPort":true,"EnableCameraCompatibility":true,"CameraCompatibilityPort":"COM8951",
+                     "WheelCount":2,"SecondWheelStart":5}
+                    """);
                 wheel = new DeviceCfwPort(new SysResourceModel
                 {
-                    Id = -4, Code = $"CFW.Direct.{Guid.NewGuid():N}",
+                    Id = -4, Code = wheelCode,
                     Value = JsonConvert.SerializeObject(new ConfigCfwPort { SzComName = "COM8951", Ports = 12, Delay = 0 })
                 }, wheelSession);
                 manager.DeviceServices.Add(wheel);
-                wheel.DisplayConfig.UseLocalCfwPort = true;
-                wheel.DisplayConfig.WheelCount = 2;
-                wheel.DisplayConfig.SecondWheelStart = 5;
+                Assert.True(wheel.DisplayConfig.UseLocalCfwPort);
+                Assert.Equal(2, wheel.DisplayConfig.WheelCount);
                 settings.NDBindDeviceCode = wheel.Code;
             });
             Assert.Same(wheel, LocalCameraWheelBinding.Resolve(camera, settings.NDBindDeviceCode));

@@ -36,7 +36,7 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
         private int _Ports = 6;
 
 
-        [DisplayName("读回延时 (ms)"), Description("发送切位命令后，等待滤色轮稳定再读回孔位。")]
+        [Browsable(false)] // Preserve existing hardware timing when editing other settings.
         public int Delay { get => _Delay; set { _Delay = value; OnPropertyChanged(); } }
         private int _Delay;
 

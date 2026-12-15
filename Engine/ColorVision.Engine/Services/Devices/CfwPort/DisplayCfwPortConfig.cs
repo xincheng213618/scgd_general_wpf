@@ -8,12 +8,6 @@ public sealed class DisplayCfwPortConfig : IDisplayConfigBase
     public bool UseLocalCfwPort { get => useLocalCfwPort; set => SetProperty(ref useLocalCfwPort, value); }
     private bool useLocalCfwPort;
 
-    public bool EnableCameraCompatibility { get => enableCameraCompatibility; set => SetProperty(ref enableCameraCompatibility, value); }
-    private bool enableCameraCompatibility;
-
-    public string CameraCompatibilityPort { get => cameraCompatibilityPort; set => SetProperty(ref cameraCompatibilityPort, value ?? string.Empty); }
-    private string cameraCompatibilityPort = string.Empty;
-
     public int WheelCount { get => wheelCount; set { if (wheelCount != value) SetProperty(ref wheelCount, value); } }
     private int wheelCount = 1;
 

@@ -23,12 +23,14 @@ public sealed class DualWheelDisplayTests
         WithCard((device, card, recorder) =>
         {
             device.Config.SzComName = "COM13";
-            device.DisplayConfig.CameraCompatibilityPort = "COM31";
-            device.DisplayConfig.EnableCameraCompatibility = true;
+            device.DisplayConfig.UseLocalCfwPort = true;
             var editor = new EditCfwPort(device);
             try
             {
                 Pump();
+                Assert.Null(editor.FindName("CameraCompatibilityField"));
+                Assert.Null(editor.FindName("CameraCompatibilityPortField"));
+                Assert.Equal(5, Assert.IsType<StackPanel>(editor.FindName("DeviceFields")).Children.Count);
                 var count = Assert.IsType<ComboBox>(editor.FindName("WheelCountSelector"));
                 var fields = Assert.IsType<StackPanel>(editor.FindName("DualWheelFields"));
                 Assert.Equal(1, count.SelectedItem);

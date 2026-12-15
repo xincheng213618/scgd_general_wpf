@@ -514,9 +514,6 @@ public sealed class LocalCfwPortTests
             device.DisplayConfig.UseLocalCfwPort = false;
             AssertCameraCaptureRejected(device);
             device.DisplayConfig.UseLocalCfwPort = true;
-            device.DisplayConfig.EnableCameraCompatibility = true;
-            AssertCameraCaptureRejected(device);
-            device.DisplayConfig.EnableCameraCompatibility = false;
             device.DService.DeviceStatus = DeviceStatusType.Opened;
             AssertCameraCaptureRejected(device);
             device.DService.DeviceStatus = DeviceStatusType.OffLine;
@@ -606,9 +603,6 @@ public sealed class LocalCfwPortTests
             device.Config.Delay++;
             AssertCameraCaptureRejected(device);
             device.Config.Delay--;
-            device.DisplayConfig.EnableCameraCompatibility = true;
-            AssertCameraCaptureRejected(device);
-            device.DisplayConfig.EnableCameraCompatibility = false;
             using (device.DService.ReserveForCalibration())
                 AssertCameraCaptureRejected(device);
             using var lease = device.ReserveLocalCameraCapture();
@@ -693,11 +687,10 @@ public sealed class LocalCfwPortTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ManualFlowAndSpectrumShareLocalConnectionAndCalibrationReservation(bool withCamera)
+    public async Task ManualFlowAndSpectrumShareLocalConnectionAndCalibrationReservation(bool dualWheel)
     {
         var native = new FakeTransport();
-        var camera = withCamera ? new LocalCfwCameraBridgeTests.CameraPort() : null;
-        await using var session = new LocalCfwPortSession(native, () => camera ?? throw new InvalidOperationException());
+        await using var session = new LocalCfwPortSession(native);
         DeviceCfwPort? device = null;
         IConfigService? previousConfig = null;
         var managerField = typeof(ServiceManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
@@ -723,25 +716,15 @@ public sealed class LocalCfwPortTests
                 manager.DeviceServices.Add(device);
                 Assert.False(device.DisplayConfig.UseLocalCfwPort);
                 device.DisplayConfig.UseLocalCfwPort = true;
-                device.DisplayConfig.EnableCameraCompatibility = withCamera;
-                if (withCamera) device.DisplayConfig.WheelCount = 2;
-                device.DisplayConfig.CameraCompatibilityPort = Connection().PortName;
+                if (dualWheel) device.DisplayConfig.WheelCount = 2;
                 Assert.Equal(DeviceStatusType.Closed, device.DService.DeviceStatus);
                 device.Config.Ports = 12;
                 Assert.Equal(Enumerable.Range(0, 12), device.FilterWheelConfig.HoleMapping.Select(item => item.HoleIndex));
-                if (!withCamera) device.Config.Ports = 6;
+                if (!dualWheel) device.Config.Ports = 6;
             });
             Assert.Equal(MsgRecordState.Success, (await Command(() => device!.DService.Open())).MsgRecordState);
-            if (camera != null)
+            using (device!.ReserveLocalCameraCapture())
             {
-                // A settings edit cannot turn a running compatibility bridge into a direct connection.
-                WpfTestHost.Invoke(() => device!.DisplayConfig.EnableCameraCompatibility = false);
-                AssertCameraCaptureRejected(device!);
-                WpfTestHost.Invoke(() => device!.DisplayConfig.EnableCameraCompatibility = true);
-            }
-            else
-            {
-                using var lease = device!.ReserveLocalCameraCapture();
                 Assert.Throws<InvalidOperationException>(() =>
                 {
                     using var shutter = new LocalSpectrumFilterWheel(new ShutterConfig
@@ -782,18 +765,19 @@ public sealed class LocalCfwPortTests
             // The reservation owner is a worker thread, so a UI command must fail without moving the wheel.
             var blocked = await Command(() => device!.DService.SetPort(3));
             Assert.Equal(MsgRecordState.Fail, blocked.MsgRecordState);
-            if (camera != null)
-            {
-                Assert.Empty(await camera.ExchangeAsync("3"));
-                Assert.Equal(2, native.Port);
-            }
+            AssertCameraCaptureRejected(device!);
+            Assert.Equal(2, native.Port);
             // Dispose the reservation, then exercise positioning on one fixed worker, as local spectrum does.
             spectrum.Dispose();
-            if (camera != null)
+            if (dualWheel)
             {
-                Assert.Equal("55", await camera.ExchangeAsync("5NOW"));
+                using (var lease = device!.ReserveLocalCameraCapture())
+                {
+                    Assert.Equal(5, lease.Execute(5));
+                    Assert.Equal(5, lease.Execute(null));
+                }
                 Assert.Equal(5, native.Port);
-                // Both Flow and the bridge publish at Normal priority. A synchronous Invoke can overtake them.
+                // Both Flow and camera callbacks publish at Normal priority. A synchronous Invoke can overtake them.
                 await System.Windows.Application.Current.Dispatcher.InvokeAsync(() =>
                 {
                     Assert.Equal(2, device!.DisplayConfig.PortNum);

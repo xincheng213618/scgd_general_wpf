@@ -1,4 +1,3 @@
-using ColorVision.Engine.Services.Devices.CfwPort;
 using cvColorVision;
 using FlowEngineLib.Algorithm;
 using System;
@@ -13,7 +12,6 @@ internal static class LocalCameraWheelRestore
     private static readonly log4net.ILog Log = log4net.LogManager.GetLogger(typeof(LocalCameraWheelRestore));
 
     // Called under the camera session lock. Direct control owns the wheel for the entire operation.
-    // A serial bridge instead acquires its own reservation on the reader thread for each command.
     internal static void Run(DeviceCamera device, IntPtr handle,
         IReadOnlyList<(ImageChannelType ChannelType, int CfwPort)>? captureChannels, Action capture)
     {
@@ -53,24 +51,13 @@ internal static class LocalCameraWheelRestore
                 throw LocalCameraCaptureService.CreateNativeException($"相机滤轮切回孔位 {port} 失败", result);
         }
 
-        DeviceCfwPort? FindBridge()
-        {
-            string? cameraCode = device.PhyCamera?.Code ?? device.Config.CameraCode;
-            if (string.IsNullOrWhiteSpace(cameraCode) || ServiceManager.Current is not { } manager) return null;
-            var bridges = manager.DeviceServices.OfType<DeviceCfwPort>()
-                .Where(d => string.Equals(d.Config.SN, cameraCode, StringComparison.OrdinalIgnoreCase) && d.LocalSession.HasCameraBridge)
-                .Take(2).ToArray();
-            if (bridges.Length > 1) throw new InvalidOperationException("同一物理相机匹配了多个滤轮兼容串口，请检查滤轮设备的相机绑定。");
-            return bridges.FirstOrDefault();
-        }
-
         int Resolve(int observed)
         {
-            var bridge = direct?.Wheel ?? FindBridge();
-            if (bridge == null || bridge.DisplayConfig.WheelCount != 2) return observed;
+            var boundWheel = direct?.Wheel;
+            if (boundWheel == null || boundWheel.DisplayConfig.WheelCount != 2) return observed;
             var channels = captureChannels ?? LocalCameraCaptureService.GetChannelConfigs(device, device.Config.IsExpThree ? 3 : 1);
-            return SelectReturnPort(observed, bridge.Config.Ports, bridge.DisplayConfig.SecondWheelStart,
-                channels.Select(channel => channel.CfwPort), bridge.LocalSession.LastConfirmedInRange);
+            return SelectReturnPort(observed, boundWheel.Config.Ports, boundWheel.DisplayConfig.SecondWheelStart,
+                channels.Select(channel => channel.CfwPort), boundWheel.LocalSession.LastConfirmedInRange);
         }
 
         Run(Read, Move, capture, Resolve);

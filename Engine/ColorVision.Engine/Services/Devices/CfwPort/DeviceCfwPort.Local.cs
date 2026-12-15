@@ -42,8 +42,7 @@ internal sealed class LocalCameraWheelLease(Func<int?, int> execute, Action rele
 public partial class DeviceCfwPort
 {
     internal LocalCfwPortSession LocalSession { get; }
-    internal LocalCfwPortConnection LocalConnection => LocalCfwPortConnection.From(Config,
-        DisplayConfig is { UseLocalCfwPort: true, EnableCameraCompatibility: true } ? DisplayConfig.CameraCompatibilityPort : null);
+    internal LocalCfwPortConnection LocalConnection => LocalCfwPortConnection.From(Config);
     internal CfwPortBackendState CfwBackend { get; private set; } = null!;
     private volatile bool localDisposed;
 
@@ -62,8 +61,6 @@ public partial class DeviceCfwPort
                     throw new InvalidOperationException("本地滤色轮或连接配置已更改，请重新连接相机。");
                 if (!DisplayConfig.UseLocalCfwPort)
                     throw new InvalidOperationException("相机直接控制滤色轮时，请在滤色轮配置中开启“使用本地滤色轮”。");
-                if (DisplayConfig.EnableCameraCompatibility || connection.CameraPort != null)
-                    throw new InvalidOperationException("相机直接控制滤色轮时，请关闭相机兼容串口并重新连接滤色轮。");
             }
 
             if (!CfwBackend.LocalOwned)
@@ -110,7 +107,6 @@ public partial class DeviceCfwPort
         CfwBackend = new(DisplayConfig.UseLocalCfwPort);
         CfwBackend.Changed += RefreshLocalCfwStatus;
         LocalSession.StatusChanged += CfwBackend.SetLocalStatus;
-        LocalSession.ReserveCameraCommand = () => DService.ReserveForCalibration();
         LocalSession.CameraPositionConfirmed += OnCameraPositionConfirmed;
         DisplayConfig.PropertyChanged += LocalCfwPreferenceChanged;
         LocalCfwPortFlowExecution.Register();

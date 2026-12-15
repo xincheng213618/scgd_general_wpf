@@ -42,14 +42,6 @@
                     <StackPanel x:Name="LocalModeField"/>
                     <StackPanel x:Name="AutoConnectField" Visibility="{Binding UseLocalCfwPort, Converter={StaticResource bool2VisibilityConverter1}}"/>
                     <StackPanel x:Name="DeviceFields"/>
-                    <StackPanel Visibility="{Binding UseLocalCfwPort, Converter={StaticResource bool2VisibilityConverter}}">
-                        <StackPanel x:Name="CameraCompatibilityField"/>
-                        <StackPanel Visibility="{Binding EnableCameraCompatibility, Converter={StaticResource bool2VisibilityConverter}}">
-                            <StackPanel x:Name="CameraCompatibilityPortField"/>
-                            <TextBlock Margin="0,4,0,3" TextWrapping="Wrap" Foreground="{DynamicResource GlobalTextBrush}" Opacity="0.75"
-                                       Text="{i18n:EngineLang Key='请使用已创建的 com0com 串口对。例如，滤轮端选 COM31，物理相机的滤色轮串口选 COM32。修改后先重连滤色轮，再连接相机。'}"/>
-                        </StackPanel>
-                    </StackPanel>
                     <StackPanel x:Name="LicenseFields" Visibility="{Binding UseLocalCfwPort, Converter={StaticResource bool2VisibilityConverter1}}"/>
                     <DockPanel MinHeight="28" Margin="0,3">
                         <TextBlock Text="{x:Static properties:Resources.LabelFilterWheelCount}" Style="{StaticResource WheelFieldLabel}"/>

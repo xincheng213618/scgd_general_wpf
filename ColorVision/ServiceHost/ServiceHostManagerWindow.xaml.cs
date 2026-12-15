@@ -36,7 +36,6 @@ namespace ColorVision.ServiceHost
             "install.log");
 
         private ServiceHostStatus? _lastStatus;
-        private Com0ComStatusInfo? _com0ComStatus;
         private bool _isBusy;
         private bool _isRefreshingLogs;
         private readonly ModuleLogViewerBinder _logBinder;
@@ -86,6 +85,9 @@ namespace ColorVision.ServiceHost
         private void InitializeStaticText()
         {
             ServiceNameText.Text = ServiceHostProtocol.ServiceName;
+            LogFolderText.Text = Path.GetDirectoryName(ServiceHostLogPath) ?? ServiceHostProtocol.InstallDirectory;
+            PackageFolderText.Text = ServiceHostProtocol.PackageDirectory;
+            InstallFolderText.Text = ServiceHostProtocol.InstallDirectory;
             SummaryText.Text = LocalizedText.Get("正在检查服务状态…");
             ActionHintText.Text = LocalizedText.Get("建议操作：刷新");
         }
@@ -137,63 +139,6 @@ namespace ColorVision.ServiceHost
         private async void StatusButton_Click(object sender, RoutedEventArgs e)
         {
             await RunClientCommandAsync("Status", token => ColorVisionServiceHostClient.Default.StatusAsync(cancellationToken: token), refreshAfter: true, useBusyState: false).ConfigureAwait(true);
-        }
-
-        private async void Com0ComRefreshButton_Click(object sender, RoutedEventArgs e)
-        {
-            SetBusy(true);
-            try
-            {
-                await RefreshCom0ComAsync(_lastStatus?.State == ServiceHostInstallState.Running).ConfigureAwait(true);
-            }
-            finally
-            {
-                SetBusy(false);
-            }
-        }
-
-        private async void Com0ComCreateButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (Com0ComPortAComboBox.SelectedItem is not int portA
-                || Com0ComPortBComboBox.SelectedItem is not int portB
-                || portA == portB)
-            {
-                MessageBox.Show(this, LocalizedText.Get("请选择两个不同的可用端口号。"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            await RunCom0ComOperationAsync(
-                "Create com0com Pair",
-                token => ColorVisionServiceHostClient.Default.CreateCom0ComPairAsync(portA, portB, cancellationToken: token)).ConfigureAwait(true);
-        }
-
-        private void Com0ComPortComboBox_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
-        {
-            UpdateButtonAvailability();
-        }
-
-        private async void Com0ComDeleteButton_Click(object sender, RoutedEventArgs e)
-        {
-            if (Com0ComPairsGrid.SelectedItem is not Com0ComPairInfo pair)
-                return;
-
-            MessageBoxResult result = MessageBox.Show(
-                this,
-                LocalizedText.Format($"是否删除 com0com 端口对 {pair.DisplayName}？"),
-                "ColorVision",
-                MessageBoxButton.YesNo,
-                MessageBoxImage.Question);
-            if (result != MessageBoxResult.Yes)
-                return;
-
-            await RunCom0ComOperationAsync(
-                $"Delete com0com Pair {pair.PairNumber}",
-                token => ColorVisionServiceHostClient.Default.DeleteCom0ComPairAsync(pair.PairNumber, cancellationToken: token)).ConfigureAwait(true);
-        }
-
-        private void Com0ComPairsGrid_SelectionChanged(object sender, System.Windows.Controls.SelectionChangedEventArgs e)
-        {
-            UpdateButtonAvailability();
         }
 
         private async void WriteMarkerButton_Click(object sender, RoutedEventArgs e)
@@ -353,36 +298,6 @@ namespace ColorVision.ServiceHost
             }
         }
 
-        private async Task RunCom0ComOperationAsync(
-            string name,
-            Func<CancellationToken, Task<ServiceHostResponse>> operation)
-        {
-            SetBusy(true);
-            AppendLog($"> {name}");
-            try
-            {
-                ServiceHostResponse response = await operation(CancellationToken.None).ConfigureAwait(true);
-                AppendLog(response.ToDisplayText());
-                MessageBox.Show(
-                    this,
-                    response.Success ? response.Message : response.ToDisplayText(),
-                    "ColorVision",
-                    MessageBoxButton.OK,
-                    response.Success ? MessageBoxImage.Information : MessageBoxImage.Warning);
-            }
-            catch (Exception ex)
-            {
-                log.Error($"{name} failed.", ex);
-                AppendLog(ex.ToString());
-                MessageBox.Show(this, ex.Message, "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
-            }
-            finally
-            {
-                await RefreshCom0ComAsync(_lastStatus?.State == ServiceHostInstallState.Running).ConfigureAwait(true);
-                SetBusy(false);
-            }
-        }
-
         private async Task RunThumbnailCommandAsync(string command, string label, string successMessage, string failureFormat)
         {
             SetBusy(true);
@@ -447,17 +362,24 @@ namespace ColorVision.ServiceHost
                 ServiceHostStatus status = await ColorVisionServiceHostManager.QueryStatusAsync().ConfigureAwait(true);
                 _lastStatus = status;
                 UpdateStatusView(status);
-                await RefreshCom0ComAsync(status.State == ServiceHostInstallState.Running).ConfigureAwait(true);
             }
             catch (Exception ex)
             {
-                SummaryText.Text = LocalizedText.Get("无法读取服务状态");
-                SummaryText.Visibility = Visibility.Visible;
+                _lastStatus = null;
+                SummaryText.Visibility = Visibility.Collapsed;
                 VersionBadgeText.Text = LocalizedText.Get("当前版本 未知");
                 StateText.Text = LocalizedText.Get("未知");
+                UpdateStateBadge(ServiceHostInstallState.Unknown);
+                HealthTitleText.Text = LocalizedText.Get("无法读取服务状态");
+                HealthDescriptionText.Text = ex.Message;
+                HealthIconText.Text = "\uE783";
+                HealthIconText.Foreground = (Brush)FindResource("ServiceHost.Error");
+                HealthIconBorder.Background = (Brush)FindResource("ServiceHost.ErrorBackground");
+                ConnectionText.Text = IntegrityText.Text = LocalizedText.Get("未知");
+                IntegrityDetailText.Text = string.Empty;
+                ActionHintText.Visibility = Visibility.Visible;
                 ActionHintText.Text = LocalizedText.Get("建议操作：检查日志后重试");
                 AppendLog(ex.Message);
-                HideCom0ComTab();
             }
             finally
             {
@@ -555,108 +477,10 @@ namespace ColorVision.ServiceHost
             return $"{bytes} B";
         }
 
-        private async Task RefreshCom0ComAsync(bool serviceRunning)
-        {
-            if (!serviceRunning)
-            {
-                HideCom0ComTab();
-                return;
-            }
-
-            try
-            {
-                ServiceHostResponse statusResponse = await ColorVisionServiceHostClient.Default
-                    .GetCom0ComStatusAsync(cancellationToken: CancellationToken.None)
-                    .ConfigureAwait(true);
-                Com0ComStatusInfo? status = statusResponse.Data?.ToObject<Com0ComStatusInfo>();
-                if (!statusResponse.Success || status?.Installed != true)
-                {
-                    HideCom0ComTab();
-                    return;
-                }
-
-                Com0ComTab.Visibility = Visibility.Visible;
-                _com0ComStatus = status;
-                UpdateCom0ComView(status);
-
-                ServiceHostResponse listResponse = await ColorVisionServiceHostClient.Default
-                    .ListCom0ComPairsAsync(cancellationToken: CancellationToken.None)
-                    .ConfigureAwait(true);
-                Com0ComStatusInfo? listedStatus = listResponse.Data?.ToObject<Com0ComStatusInfo>();
-                if (listResponse.Success && listedStatus?.Installed == true)
-                {
-                    _com0ComStatus = listedStatus;
-                    UpdateCom0ComView(listedStatus);
-                }
-                else
-                {
-                    _com0ComStatus = null;
-                    Com0ComSummaryText.Text = LocalizedText.Format($"已安装，但读取端口对失败：{listResponse.Message}");
-                    Com0ComPairsGrid.ItemsSource = null;
-                    ClearCom0ComPortChoices();
-                    Com0ComPairCountText.Text = LocalizedText.Get("端口对列表不可用");
-                }
-            }
-            catch (Exception ex)
-            {
-                log.Warn("Failed to query com0com status.", ex);
-                HideCom0ComTab();
-            }
-            finally
-            {
-                UpdateButtonAvailability();
-            }
-        }
-
-        private void UpdateCom0ComView(Com0ComStatusInfo status)
-        {
-            string version = string.IsNullOrWhiteSpace(status.Version) ? LocalizedText.Get("未知") : status.Version;
-            Com0ComSummaryText.Text = LocalizedText.Format($"版本 {version} · 驱动 {status.DriverState}");
-            Com0ComPathText.Text = status.SetupExecutablePath;
-            Com0ComPairsGrid.ItemsSource = status.Pairs;
-            Com0ComPairCountText.Text = LocalizedText.Format($"{status.Pairs.Count} 对端口");
-            UpdateCom0ComPortChoices(status);
-        }
-
-        private void UpdateCom0ComPortChoices(Com0ComStatusInfo status)
-        {
-            int? selectedPortA = Com0ComPortAComboBox.SelectedItem is int portA ? portA : null;
-            int? selectedPortB = Com0ComPortBComboBox.SelectedItem is int portB ? portB : null;
-            Com0ComPortAComboBox.ItemsSource = status.AvailablePortNumbers;
-            Com0ComPortBComboBox.ItemsSource = status.AvailablePortNumbers;
-
-            Com0ComPortAComboBox.SelectedItem = selectedPortA.HasValue && status.AvailablePortNumbers.Contains(selectedPortA.Value)
-                ? selectedPortA.Value
-                : status.SuggestedPair?.PortA;
-            Com0ComPortBComboBox.SelectedItem = selectedPortB.HasValue && status.AvailablePortNumbers.Contains(selectedPortB.Value)
-                ? selectedPortB.Value
-                : status.SuggestedPair?.PortB;
-        }
-
-        private void ClearCom0ComPortChoices()
-        {
-            Com0ComPortAComboBox.ItemsSource = null;
-            Com0ComPortBComboBox.ItemsSource = null;
-        }
-
-        private void HideCom0ComTab()
-        {
-            if (ReferenceEquals(ManagerTabs.SelectedItem, Com0ComTab))
-                ManagerTabs.SelectedIndex = 0;
-            Com0ComTab.Visibility = Visibility.Collapsed;
-            _com0ComStatus = null;
-            Com0ComPairsGrid.ItemsSource = null;
-            ClearCom0ComPortChoices();
-            Com0ComSummaryText.Text = LocalizedText.Get("不可用");
-            Com0ComPathText.Text = string.Empty;
-            Com0ComPairCountText.Text = string.Empty;
-        }
-
         private void UpdateStatusView(ServiceHostStatus status)
         {
             UpdateVersionPresentation(status);
             StateText.Text = FormatState(status.State);
-            ActionHintText.Text = GetActionHint(status);
             ConnectionText.Text = status.State == ServiceHostInstallState.Running && status.RunningVersion != null
                 ? LocalizedText.Get("连接正常")
                 : status.State == ServiceHostInstallState.Running ? LocalizedText.Get("服务无响应") : LocalizedText.Get("未连接");
@@ -787,6 +611,7 @@ namespace ColorVision.ServiceHost
             HealthIconBorder.Background = (Brush)FindResource(backgroundKey);
             InstallButton.Content = installButtonText;
             InstallButton.Style = (Style)FindResource(installButtonStyle);
+            ActionHintText.Visibility = foregroundKey == "ServiceHost.Success" ? Visibility.Collapsed : Visibility.Visible;
             ActionHintText.Text = string.IsNullOrWhiteSpace(deploymentFailure)
                 ? GetActionHint(status)
                 : LocalizedText.Get("建议操作：查看操作记录并处理错误后重试");
@@ -915,13 +740,6 @@ namespace ColorVision.ServiceHost
             CopyStatusButton.IsEnabled = enabled;
             SendFeedbackButton.IsEnabled = enabled;
             RefreshLogsButton.IsEnabled = enabled;
-            bool canManageCom0Com = enabled && isRunning && _com0ComStatus?.Installed == true;
-            bool hasValidPortSelection = Com0ComPortAComboBox.SelectedItem is int portA
-                && Com0ComPortBComboBox.SelectedItem is int portB
-                && portA != portB;
-            Com0ComRefreshButton.IsEnabled = enabled && isRunning;
-            Com0ComCreateButton.IsEnabled = canManageCom0Com && hasValidPortSelection;
-            Com0ComDeleteButton.IsEnabled = canManageCom0Com && Com0ComPairsGrid.SelectedItem is Com0ComPairInfo;
         }
 
         private static string FormatVersion(Version? version)

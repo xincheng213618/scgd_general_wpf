@@ -1002,9 +1002,6 @@ Startup driver: {1}    USB driver: {2}</value>
   <data name="下一个匹配项 (Enter)" xml:space="preserve">
     <value>Next Match (Enter)</value>
   </data>
-  <data name="串口驱动" xml:space="preserve">
-    <value>Serial Port Driver</value>
-  </data>
   <data name="临时自动复核（仅下一任务/本任务）" xml:space="preserve">
     <value>Temporary Automatic Review (Next/Current Task Only)</value>
   </data>
@@ -1068,23 +1065,11 @@ Startup driver: {1}    USB driver: {2}</value>
   <data name="关闭查找 (Esc)" xml:space="preserve">
     <value>Close Find (Esc)</value>
   </data>
-  <data name="内部端口 A" xml:space="preserve">
-    <value>Internal Port A</value>
-  </data>
-  <data name="内部端口 B" xml:space="preserve">
-    <value>Internal Port B</value>
-  </data>
   <data name="分支" xml:space="preserve">
     <value>Branch</value>
   </data>
   <data name="切回计划模式，在输入框中补充反馈后生成修订计划" xml:space="preserve">
     <value>Return to plan mode, add feedback in the input box, then generate a revised plan</value>
-  </data>
-  <data name="创建串口对" xml:space="preserve">
-    <value>Create Port Pair</value>
-  </data>
-  <data name="删除所选" xml:space="preserve">
-    <value>Delete Selected</value>
   </data>
   <data name="删除这条后续消息" xml:space="preserve">
     <value>Delete This Follow-up</value>
@@ -1235,9 +1220,6 @@ Startup driver: {1}    USB driver: {2}</value>
   </data>
   <data name="工作区" xml:space="preserve">
     <value>Workspace</value>
-  </data>
-  <data name="已有串口对" xml:space="preserve">
-    <value>Existing Port Pairs</value>
   </data>
   <data name="序号" xml:space="preserve">
     <value>Index</value>
@@ -1569,12 +1551,6 @@ Startup driver: {1}    USB driver: {2}</value>
   <data name="立即重新保存当前 Copilot 会话" xml:space="preserve">
     <value>Save the current Copilot conversation again now</value>
   </data>
-  <data name="端口 A" xml:space="preserve">
-    <value>Port A</value>
-  </data>
-  <data name="端口 B" xml:space="preserve">
-    <value>Port B</value>
-  </data>
   <data name="系统维护" xml:space="preserve">
     <value>System Maintenance</value>
   </data>
@@ -1610,9 +1586,6 @@ Startup driver: {1}    USB driver: {2}</value>
   </data>
   <data name="范围" xml:space="preserve">
     <value>Scope</value>
-  </data>
-  <data name="虚拟串口" xml:space="preserve">
-    <value>Virtual Serial Ports</value>
   </data>
   <data name="设置" xml:space="preserve">
     <value>Settings</value>
@@ -3594,17 +3567,8 @@ Workspace: {2}</value>
   <data name="未设置模型" xml:space="preserve">
     <value>Model Not Set</value>
   </data>
-  <data name="{0} 对端口" xml:space="preserve">
-    <value>{0} Port Pairs</value>
-  </data>
   <data name="不可用" xml:space="preserve">
     <value>Unavailable</value>
-  </data>
-  <data name="已安装，但读取端口对失败：{0}" xml:space="preserve">
-    <value>Installed, but pair listing failed: {0}</value>
-  </data>
-  <data name="是否删除 com0com 端口对 {0}？" xml:space="preserve">
-    <value>Delete com0com pair {0}?</value>
   </data>
   <data name="是否卸载 ColorVisionServiceHost？" xml:space="preserve">
     <value>Uninstall ColorVisionServiceHost?</value>
@@ -3614,15 +3578,6 @@ Workspace: {2}</value>
   </data>
   <data name="未找到服务主机安装包程序。" xml:space="preserve">
     <value>Service host package executable was not found.</value>
-  </data>
-  <data name="版本 {0} · 驱动 {1}" xml:space="preserve">
-    <value>Version {0} · Driver {1}</value>
-  </data>
-  <data name="端口对列表不可用" xml:space="preserve">
-    <value>Pair list unavailable</value>
-  </data>
-  <data name="请选择两个不同的可用端口号。" xml:space="preserve">
-    <value>Select two different available port numbers.</value>
   </data>
   <data name="{0} 执行服务维护脚本失败，退出码 {1}（{2}）。" xml:space="preserve">
     <value>{0} failed while running the service maintenance script. Exit code: {1} ({2}).</value>

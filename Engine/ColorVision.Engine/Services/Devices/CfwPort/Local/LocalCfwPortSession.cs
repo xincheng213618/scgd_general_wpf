@@ -6,10 +6,10 @@ using System.Threading.Tasks;
 
 namespace ColorVision.Engine.Services.Devices.CfwPort.Local;
 
-internal sealed record LocalCfwPortConnection(string PortName, int BaudRate, int Timeout, int RetryCount, int Ports, int Delay, string? CameraPort = null)
+internal sealed record LocalCfwPortConnection(string PortName, int BaudRate, int Timeout, int RetryCount, int Ports, int Delay)
 {
-    internal static LocalCfwPortConnection From(ConfigCfwPort config, string? cameraPort = null) => new(config.SzComName?.Trim().ToUpperInvariant() ?? string.Empty,
-        config.BaudRate, config.Timeout, config.RetryCount, config.Ports, config.Delay, cameraPort?.Trim().ToUpperInvariant());
+    internal static LocalCfwPortConnection From(ConfigCfwPort config) => new(config.SzComName?.Trim().ToUpperInvariant() ?? string.Empty,
+        config.BaudRate, config.Timeout, config.RetryCount, config.Ports, config.Delay);
 
     internal void Validate()
     {
@@ -17,14 +17,10 @@ internal sealed record LocalCfwPortConnection(string PortName, int BaudRate, int
             throw new ArgumentException("请选择有效的滤色轮串口，例如 COM12。");
         if (BaudRate <= 0 || Timeout <= 0 || RetryCount < 0 || Delay < 0 || Ports is not (6 or 12))
             throw new ArgumentException("滤色轮波特率和超时必须大于零，重试次数和延时不能为负数，孔位数量须为 6 或 12。");
-        if (CameraPort != null && (!CameraPort.StartsWith("COM", StringComparison.OrdinalIgnoreCase)
-            || !int.TryParse(CameraPort.AsSpan(3), out int camera) || camera <= 0 || camera == number
-            || !CameraPort.Equals($"COM{camera}", StringComparison.OrdinalIgnoreCase)))
-            throw new ArgumentException("相机兼容串口须为不同于物理串口的有效 COM 端口，例如 COM31。");
     }
 }
 
-internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = null, Func<ILocalCfwCameraPort>? cameraPortFactory = null) : IAsyncDisposable
+internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = null) : IAsyncDisposable
 {
     private static readonly Dictionary<string, LocalCfwPortSession> Owners = new(StringComparer.OrdinalIgnoreCase);
     internal static void EnsureNotLocallyOwned(string endpoint)
@@ -34,23 +30,17 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
     }
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly ILocalCfwPortTransport transport = transport ?? new LocalCfwPortTransport();
-    private LocalCfwCameraBridge? cameraBridge;
     private volatile bool cameraCaptureActive;
     // Publish physical readbacks synchronously. A camera operation may need them before the UI processes its events.
     private readonly object historySync = new();
     private long[] confirmedOrder = [];
     private long sequence;
-    internal Func<IDisposable>? ReserveCameraCommand { get; set; }
     internal event Action<int>? CameraPositionConfirmed;
     private LocalCfwPortConnection? connection;
     private volatile bool disposed;
     private bool quarantined;
     internal event Action<DeviceStatusType>? StatusChanged;
     internal string? Endpoint => connection?.PortName;
-    internal bool HasCameraBridge
-    {
-        get { lock (historySync) return !disposed && confirmedOrder.Length > 0 && cameraBridge != null; }
-    }
 
     internal int? LastConfirmedInRange(int startInclusive, int endExclusive)
     {
@@ -162,10 +152,7 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
         {
             if (Owners.TryGetValue(config.PortName, out var owner) && !ReferenceEquals(owner, this))
                 throw new InvalidOperationException($"另一个本地滤色轮正在使用 {config.PortName}。");
-            if (config.CameraPort is { } cameraPort && Owners.ContainsKey(cameraPort))
-                throw new InvalidOperationException($"相机兼容串口 {cameraPort} 已被占用。");
             Owners[config.PortName] = this;
-            if (config.CameraPort != null) Owners[config.CameraPort] = this;
         }
         connection = config;
         SetStatus(DeviceStatusType.Opening);
@@ -174,12 +161,6 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
             token.ThrowIfCancellationRequested();
             transport.Open(config);
             int port = ConfirmOpenPosition(config, token);
-            if (config.CameraPort != null)
-            {
-                cameraBridge = new LocalCfwCameraBridge(cameraPortFactory?.Invoke() ?? new SerialCfwCameraPort(), ForwardCameraCommand);
-                cameraBridge.Open(config.CameraPort, config.BaudRate, config.Ports);
-                token.ThrowIfCancellationRequested();
-            }
             lock (historySync)
             {
                 confirmedOrder = new long[config.Ports];
@@ -204,9 +185,9 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
         try
         {
             ObjectDisposedException.ThrowIf(disposed, this);
-            if (quarantined || connection == null || connection != config || cameraBridge != null || config.CameraPort != null)
-                throw new InvalidOperationException("请核对本地滤色轮配置，关闭相机兼容串口后重新连接滤色轮。");
-            var lease = new LocalCameraWheelLease(target => ExecuteCameraCommand(target, CancellationToken.None), () =>
+            if (quarantined || connection == null || connection != config)
+                throw new InvalidOperationException("请核对本地滤色轮配置并重新连接滤色轮。");
+            var lease = new LocalCameraWheelLease(ExecuteCameraCommand, () =>
             {
                 cameraCaptureActive = false;
                 gate.Release();
@@ -218,31 +199,16 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
         catch { gate.Release(); throw; }
     }
 
-    private int ForwardCameraCommand(int? target, CancellationToken stop)
+    private int ExecuteCameraCommand(int? target)
     {
-        // Do not queue moves behind a measurement or replay them after the SDK has timed out.
-        using var reservation = ReserveCameraCommand?.Invoke();
-        if (!gate.Wait(0, stop)) throw new InvalidOperationException("本地滤色轮正在执行其他命令。");
-        try { return ExecuteCameraCommand(target, stop); }
-        finally { gate.Release(); }
-    }
-
-    private int ExecuteCameraCommand(int? target, CancellationToken stop)
-    {
-        stop.ThrowIfCancellationRequested();
         if (disposed || quarantined || connection == null) throw new InvalidOperationException("本地滤色轮已关闭。");
         if (target is < 0 || target >= connection.Ports) throw new ArgumentOutOfRangeException(nameof(target), "滤色轮孔位超出配置范围。");
-        // The virtual serial peer has a 2 s deadline. In-process calls use the wheel's own timeout.
-        int timeout = cameraBridge == null ? connection.Timeout : 1900;
-        long start = Environment.TickCount64;
         if (target.HasValue)
         {
-            transport.SetCameraPort(target.Value, timeout);
-            if (connection.Delay > 0) stop.WaitHandle.WaitOne(connection.Delay);
+            transport.SetCameraPort(target.Value, connection.Timeout);
+            if (connection.Delay > 0) Thread.Sleep(connection.Delay);
         }
-        long remaining = cameraBridge == null ? timeout : timeout - (Environment.TickCount64 - start);
-        if (remaining <= 0) throw new TimeoutException("滤轮切位超过相机等待时间。");
-        int position = transport.ReadPort((int)remaining);
+        int position = transport.ReadPort(connection.Timeout);
         if (position < 0 || position >= connection.Ports || (target.HasValue && position != target))
             throw new InvalidOperationException($"相机请求孔位 {target}，滤轮实际返回 {position}。");
         RecordConfirmation(position);
@@ -277,23 +243,14 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
         {
             lock (historySync) confirmedOrder = [];
             SetStatus(DeviceStatusType.Closing);
-            try
-            {
-                try { cameraBridge?.Dispose(); }
-                finally { transport.Close(); }
-                cameraBridge = null;
-            }
+            try { transport.Close(); }
             catch (Exception error)
             {
                 quarantined = true;
                 throw new InvalidOperationException($"释放滤色轮失败（{connection.PortName}）。", error);
             }
 
-            lock (Owners)
-            {
-                Owners.Remove(connection.PortName);
-                if (connection.CameraPort != null) Owners.Remove(connection.CameraPort);
-            }
+            lock (Owners) Owners.Remove(connection.PortName);
             connection = null;
         }
         SetStatus(DeviceStatusType.Closed);
