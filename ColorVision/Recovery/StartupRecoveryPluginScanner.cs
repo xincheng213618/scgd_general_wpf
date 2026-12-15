@@ -122,7 +122,9 @@ namespace ColorVision.Recovery
                     backup.PluginDirectory);
                 if (existingDirectoryItem != null)
                 {
-                    existingDirectoryItem.SetBackup(backup);
+                    if (existingDirectoryItem.PluginId == null
+                        || string.Equals(existingDirectoryItem.PluginId, backup.PluginId, StringComparison.OrdinalIgnoreCase))
+                        existingDirectoryItem.SetBackup(backup);
                     continue;
                 }
 

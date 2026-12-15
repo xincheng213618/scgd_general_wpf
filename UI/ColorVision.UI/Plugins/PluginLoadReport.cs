@@ -19,7 +19,13 @@ namespace ColorVision.UI.Plugins
         PluginLoadStatus Status,
         string? Detail = null,
         string? UserMessage = null,
-        Exception? Error = null);
+        Exception? Error = null)
+    {
+        public LoadedPluginEntry? Entry { get; init; }
+    }
+
+    /// <summary>Identity of the managed entry actually registered by this discovery pass.</summary>
+    public sealed record LoadedPluginEntry(string ManifestSha256, string AssemblyPath, Guid ModuleVersionId);
 
     /// <summary>What one PluginLoader pass did; presenting it is the host's decision.</summary>
     public sealed class PluginLoadReport

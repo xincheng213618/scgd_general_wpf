@@ -63,6 +63,7 @@ namespace ColorVision
         private SingleInstanceRuntimeCoordinator? _singleInstanceRuntimeCoordinator;
 
         internal bool CanCreateAutomaticSnapshotAfterHealthyStartup { get; private set; }
+        internal PluginLoadReport StartupPluginReport { get; private set; } = PluginLoadReport.Empty;
         internal Startup.StartupSession StartupSession { get; } = new();
 
         public App()
@@ -437,6 +438,7 @@ namespace ColorVision
                     moduleCatalog,
                     skipOncePluginKeys,
                     pluginKey => StartupRegistryChecker.MarkStage("LoadingPlugin", pluginKey), cancellationToken);
+                StartupPluginReport = pluginReport;
                 StartupRegistryChecker.MarkStage("PluginsLoaded");
                 log.Info($"Startup plugin loading took {startupPhaseStopwatch.ElapsedMilliseconds} ms.");
                 if (pluginReport.UserMessages.Count > 0)
@@ -449,7 +451,7 @@ namespace ColorVision
 
             CanCreateAutomaticSnapshotAfterHealthyStartup = shouldLoadPlugins
                 && skipOncePluginKeys.Count == 0
-                && PluginLoader.LastLoadCompletedWithoutFailures;
+                && !StartupPluginReport.HasFailures;
 
             moduleCatalog.Seal();
 

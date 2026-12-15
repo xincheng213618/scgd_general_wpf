@@ -33,7 +33,7 @@ namespace ColorVision.UI.Tests
             Assert.Equal("third.party", created.PluginId);
             Assert.Equal("Third Party", created.PluginName);
             Assert.Equal("1.2.3", created.Version);
-            Assert.Equal(3, created.FileCount);
+            Assert.Equal(4, created.FileCount);
             Assert.True(created.TotalBytes > 0);
             Assert.Equal(64, created.DirectoryHash.Length);
             Assert.Equal(ExitUpdateHandoff.GetInstallationKey(programDirectory), created.InstallationKey);
@@ -43,7 +43,9 @@ namespace ColorVision.UI.Tests
             using JsonDocument metadata = JsonDocument.Parse(File.ReadAllText(Path.Combine(created.BackupDirectory, "backup.json")));
             Assert.Equal(1, metadata.RootElement.GetProperty("SchemaVersion").GetInt32());
             Assert.Equal("third.party", metadata.RootElement.GetProperty("PluginId").GetString());
-            Assert.Equal(3, metadata.RootElement.GetProperty("Files").GetArrayLength());
+            JsonElement files = metadata.RootElement.GetProperty("Files");
+            Assert.Equal(created.FileCount, files.GetArrayLength());
+            Assert.Contains(files.EnumerateArray(), file => file.GetProperty("RelativePath").GetString() == "ThirdParty.dll");
             Assert.Equal(64, metadata.RootElement.GetProperty("Manifest").GetProperty("Sha256").GetString()!.Length);
 
             File.WriteAllText(Path.Combine(pluginDirectory, "payload.txt"), "new payload");
@@ -76,14 +78,14 @@ namespace ColorVision.UI.Tests
             string pluginDirectory = CreatePlugin(Path.Combine(_tempDirectory, "Install"), "third.party", "1.0", "payload");
             string backupRoot = Path.Combine(_tempDirectory, "Backups");
             PluginRecoveryBackupService service = new(backupRoot, "1.4.14.48");
-            Assert.True(service.TryCreateHealthyStartupBackup("third.party", pluginDirectory));
+            Assert.True(service.TryCreateHealthyStartupBackup(Loaded(pluginDirectory)));
             PluginRecoveryBackupInfo backup = service.GetAvailableBackup("third.party", pluginDirectory)!;
 
             using FileStream lockedSource = new(Path.Combine(pluginDirectory, "payload.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
             using FileStream lockedBackup = new(Path.Combine(backup.PayloadDirectory, "payload.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None);
             PluginRecoveryBackupService restartedService = new(backupRoot, "1.4.14.48");
 
-            Assert.False(restartedService.TryCreateHealthyStartupBackup("third.party", pluginDirectory));
+            Assert.False(restartedService.TryCreateHealthyStartupBackup(Loaded(pluginDirectory)));
             Assert.Single(Directory.EnumerateDirectories(Path.GetDirectoryName(backup.BackupDirectory)!));
         }
 
@@ -97,18 +99,18 @@ namespace ColorVision.UI.Tests
             string pluginDirectory = CreatePlugin(programDirectory, "third.party", "1.0", "before update");
             string backupRoot = Path.Combine(_tempDirectory, "Backups");
             PluginRecoveryBackupService service = new(backupRoot, "1.4.14.48");
-            Assert.True(service.TryCreateHealthyStartupBackup("third.party", pluginDirectory));
+            Assert.True(service.TryCreateHealthyStartupBackup(Loaded(pluginDirectory)));
 
             CreatePlugin(programDirectory, "third.party", pluginVersion, "after update");
             PluginRecoveryBackupService updatedService = new(backupRoot, applicationVersion);
-            Assert.True(updatedService.TryCreateHealthyStartupBackup("third.party", pluginDirectory));
+            Assert.True(updatedService.TryCreateHealthyStartupBackup(Loaded(pluginDirectory)));
             PluginRecoveryBackupInfo backup = updatedService.GetAvailableBackup("third.party", pluginDirectory)!;
             Assert.Equal(applicationVersion, backup.ApplicationVersion);
             Assert.Equal(pluginVersion, backup.Version);
             Assert.Equal("after update", File.ReadAllText(Path.Combine(backup.PayloadDirectory, "payload.txt")));
 
             PluginRecoveryBackupService restartedService = new(backupRoot, applicationVersion);
-            Assert.False(restartedService.TryCreateHealthyStartupBackup("third.party", pluginDirectory));
+            Assert.False(restartedService.TryCreateHealthyStartupBackup(Loaded(pluginDirectory)));
             Assert.Equal(2, Directory.EnumerateDirectories(Path.GetDirectoryName(backup.BackupDirectory)!).Count());
         }
 
@@ -118,11 +120,12 @@ namespace ColorVision.UI.Tests
             string pluginDirectory = CreatePlugin(Path.Combine(_tempDirectory, "Install"), "third.party", "1.0", "payload");
             string backupRoot = Path.Combine(_tempDirectory, "Backups");
             PluginRecoveryBackupService service = new(backupRoot, "1.4.14.48");
-            PluginRecoveryBackupInfo original = service.CreateVerifiedBackup("third.party", pluginDirectory)!;
+            Assert.True(service.TryCreateHealthyStartupBackup(Loaded(pluginDirectory)));
+            PluginRecoveryBackupInfo original = service.GetAvailableBackup("third.party", pluginDirectory)!;
             File.WriteAllText(Path.Combine(original.PayloadDirectory, "payload.txt"), "corrupted");
 
             PluginRecoveryBackupService restartedService = new(backupRoot, "1.4.14.48");
-            Assert.False(restartedService.TryCreateHealthyStartupBackup("third.party", pluginDirectory));
+            Assert.False(restartedService.TryCreateHealthyStartupBackup(Loaded(pluginDirectory)));
             Assert.Null(restartedService.GetAvailableBackup("third.party", pluginDirectory));
             PluginRecoveryBackupInfo replacement = restartedService.EnsureCurrentVersionBackup("third.party", pluginDirectory)!;
             Assert.NotEqual(original.BackupDirectory, replacement.BackupDirectory);
@@ -143,8 +146,8 @@ namespace ColorVision.UI.Tests
 
             PluginRecoveryBackupService restartedService = new(backupRoot, "1.4.14.48");
             Assert.Equal(string.Empty, restartedService.ReadBackupMetadata(original.BackupDirectory).ApplicationVersion);
-            Assert.True(restartedService.TryCreateHealthyStartupBackup("third.party", pluginDirectory));
-            Assert.False(new PluginRecoveryBackupService(backupRoot, "1.4.14.48").TryCreateHealthyStartupBackup("third.party", pluginDirectory));
+            Assert.True(restartedService.TryCreateHealthyStartupBackup(Loaded(pluginDirectory)));
+            Assert.False(new PluginRecoveryBackupService(backupRoot, "1.4.14.48").TryCreateHealthyStartupBackup(Loaded(pluginDirectory)));
             Assert.Equal(2, Directory.EnumerateDirectories(Path.GetDirectoryName(original.BackupDirectory)!).Count());
         }
 
@@ -156,12 +159,12 @@ namespace ColorVision.UI.Tests
             PluginRecoveryBackupService service = new(backupRoot, "1.4.14.48");
             using (FileStream lockedSource = new(Path.Combine(pluginDirectory, "payload.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
             {
-                Assert.Throws<IOException>(() => service.TryCreateHealthyStartupBackup("third.party", pluginDirectory));
+                Assert.Throws<IOException>(() => service.TryCreateHealthyStartupBackup(Loaded(pluginDirectory)));
                 Assert.Null(service.GetRecoveryBackupCandidate("third.party", pluginDirectory));
             }
 
             PluginRecoveryBackupService restartedService = new(backupRoot, "1.4.14.48");
-            Assert.True(restartedService.TryCreateHealthyStartupBackup("third.party", pluginDirectory));
+            Assert.True(restartedService.TryCreateHealthyStartupBackup(Loaded(pluginDirectory)));
             Assert.NotNull(restartedService.GetAvailableBackup("third.party", pluginDirectory));
         }
 
@@ -344,6 +347,79 @@ namespace ColorVision.UI.Tests
             Assert.DoesNotContain("enabledelayedexpansion", batch, StringComparison.OrdinalIgnoreCase);
         }
 
+        [Theory]
+        [InlineData(PluginLoadStatus.Failed)]
+        [InlineData(PluginLoadStatus.Skipped)]
+        [InlineData(PluginLoadStatus.Disabled)]
+        [InlineData(PluginLoadStatus.Retired)]
+        public void OnlyVerifiedLoadedEntriesQualifyForStartupBackup(PluginLoadStatus status)
+        {
+            string plugin = CreatePlugin(Path.Combine(_tempDirectory, "Install"), "third.party", "1.0", "valid");
+            var service = new PluginRecoveryBackupService(Path.Combine(_tempDirectory, "Backups"));
+            var loaded = Loaded(plugin);
+            Assert.False(service.TryCreateHealthyStartupBackup(loaded with { Status = status }));
+            Assert.False(service.TryCreateHealthyStartupBackup(loaded with { Entry = null }));
+            Assert.False(service.TryCreateHealthyStartupBackup(loaded with { Entry = loaded.Entry! with { ModuleVersionId = Guid.NewGuid() } }));
+            File.AppendAllText(Path.Combine(plugin, "manifest.json"), " ");
+            Assert.False(service.TryCreateHealthyStartupBackup(loaded));
+            Assert.Empty(service.GetRecoveryBackupChoices("third.party", plugin));
+        }
+
+        [Fact]
+        public void MissingEntryAfterLoadCannotPromoteOrHideTheLastWorkingBackup()
+        {
+            string install = Path.Combine(_tempDirectory, "Install");
+            string plugin = CreatePlugin(install, "third.party", "1.0", "valid");
+            var service = new PluginRecoveryBackupService(Path.Combine(_tempDirectory, "Backups"));
+            Assert.True(service.TryCreateHealthyStartupBackup(Loaded(plugin)));
+            var first = service.GetRecoveryBackupCandidate("third.party", plugin)!;
+            Assert.True(first.FromHealthyStartup);
+            Assert.True(first.HasEntry);
+            for (int version = 2; version <= 6; version++)
+            {
+                CreatePlugin(install, "third.party", $"{version}.0", "incomplete");
+                var beforeDeletion = Loaded(plugin);
+                File.Delete(Path.Combine(plugin, "ThirdParty.dll"));
+                Assert.False(service.TryCreateHealthyStartupBackup(beforeDeletion));
+                var archive = service.EnsureCurrentVersionBackup("third.party", plugin);
+                Assert.NotNull(archive);
+                Assert.False(archive.FromHealthyStartup);
+                Assert.False(archive.HasEntry);
+            }
+            Assert.Equal(first.BackupDirectory, Assert.Single(service.GetRecoveryBackupChoices("third.party", plugin)).BackupDirectory);
+            Assert.Equal(first.BackupDirectory, service.GetAvailableBackup("third.party", plugin)?.BackupDirectory);
+            Assert.Equal(first.BackupDirectory, Assert.Single(service.GetRecoveryBackupCandidates(install)).BackupDirectory);
+            Assert.Equal(first.BackupDirectory, Assert.Single(service.GetAvailableBackups(install)).BackupDirectory);
+            Assert.Equal(3, Directory.GetDirectories(Path.GetDirectoryName(first.BackupDirectory)!).Length);
+        }
+
+        [Fact]
+        public void KnownHealthyVersionPrecedesANewerArchiveUntilTheNewEntryActuallyLoads()
+        {
+            string install = Path.Combine(_tempDirectory, "Install");
+            string plugin = CreatePlugin(install, "third.party", "1.0", "valid");
+            var service = new PluginRecoveryBackupService(Path.Combine(_tempDirectory, "Backups"));
+            Assert.True(service.TryCreateHealthyStartupBackup(Loaded(plugin)));
+            CreatePlugin(install, "third.party", "2.0", "unknown");
+            var archived = service.EnsureCurrentVersionBackup("third.party", plugin)!;
+            Assert.False(archived.FromHealthyStartup);
+            Assert.Equal("1.0", service.GetRecoveryBackupCandidate("third.party", plugin)?.Version);
+            Assert.Equal("1.0", service.GetAvailableBackup("third.party", plugin)?.Version);
+            Assert.Equal(new[] { "1.0", "2.0" }, service.GetRecoveryBackupChoices("third.party", plugin).Select(choice => choice.Version));
+            Assert.True(service.TryCreateHealthyStartupBackup(Loaded(plugin)));
+            Assert.Equal("2.0", service.GetAvailableBackup("third.party", plugin)?.Version);
+        }
+
+        private static PluginLoadResult Loaded(string directory)
+        {
+            PluginInstallation.ReadManifest(Path.Combine(directory, "manifest.json"), out string hash);
+            return new PluginLoadResult("third.party", directory, PluginLoadStatus.Loaded)
+            {
+                Entry = new LoadedPluginEntry(hash, Path.Combine(directory, "ThirdParty.dll"),
+                    typeof(FactAttribute).Assembly.ManifestModule.ModuleVersionId)
+            };
+        }
+
         private static string CreatePlugin(string programDirectory, string pluginId, string version, string payload)
         {
             string pluginDirectory = Path.Combine(programDirectory, "Plugins", pluginId);
@@ -351,6 +427,7 @@ namespace ColorVision.UI.Tests
             File.WriteAllText(
                 Path.Combine(pluginDirectory, "manifest.json"),
                 $$"""{"id":"{{pluginId}}","name":"Third Party","version":"{{version}}","requires":"1.0","dllpath":"ThirdParty.dll","author":"ColorVision","url":"https://example.invalid","manifest_version":1}""");
+            File.Copy(typeof(FactAttribute).Assembly.Location, Path.Combine(pluginDirectory, "ThirdParty.dll"), overwrite: true);
             File.WriteAllText(Path.Combine(pluginDirectory, "payload.txt"), payload);
             File.WriteAllText(Path.Combine(pluginDirectory, "obsolete.dll"), "obsolete");
             return pluginDirectory;

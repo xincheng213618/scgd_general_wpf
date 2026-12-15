@@ -40,7 +40,7 @@ namespace ColorVision.Recovery
         private bool _isSelected;
         private bool _isRecoveryBusy;
         private string _backupText = "无备份";
-        private PluginRecoveryBackupInfo? _backup;
+        public IReadOnlyList<PluginRecoveryBackupInfo> Backups { get; private set; } = [];
 
         public event PropertyChangedEventHandler? PropertyChanged;
 
@@ -98,7 +98,7 @@ namespace ColorVision.Recovery
             }
         }
 
-        public bool CanRestoreBackup => _backup != null && !_isRecoveryBusy;
+        public bool CanRestoreBackup => Backup != null && !_isRecoveryBusy;
 
         public string BackupText
         {
@@ -113,7 +113,16 @@ namespace ColorVision.Recovery
             }
         }
 
-        public PluginRecoveryBackupInfo? Backup => _backup;
+        public PluginRecoveryBackupInfo? Backup => Backups.FirstOrDefault();
+        public string? BackupHint => Backup == null ? null : DescribeBackup(Backup);
+
+        internal static string DescribeBackup(PluginRecoveryBackupInfo backup)
+        {
+            string version = string.IsNullOrWhiteSpace(backup.Version) ? "?" : backup.Version;
+            string host = string.IsNullOrWhiteSpace(backup.ApplicationVersion) ? "?" : backup.ApplicationVersion;
+            string source = backup.FromHealthyStartup ? DisplayText.Get("启动通过") : DisplayText.Get("目录副本");
+            return $"{version}  ·  {source}  ·  ColorVision {host}  ·  {backup.CreatedUtc.LocalDateTime:yyyy-MM-dd HH:mm:ss}";
+        }
 
         public StartupRecoveryPluginSelection ToSelection() => new(
             PluginKey,
@@ -122,10 +131,19 @@ namespace ColorVision.Recovery
             DirectoryPath,
             IsLegacy);
 
-        public void SetBackup(PluginRecoveryBackupInfo? backup)
+        public void SetBackup(PluginRecoveryBackupInfo? backup) => SetBackups(backup == null ? [] : [backup]);
+
+        public void SetBackups(IReadOnlyList<PluginRecoveryBackupInfo> backups)
         {
-            _backup = backup;
-            BackupText = backup == null ? "无备份" : "验证并回退";
+            Backups = backups;
+            BackupText = backups.Count switch
+            {
+                0 => DisplayText.Get("无备份"),
+                1 => DisplayText.Get("验证并回退"),
+                _ => DisplayText.Format($"选择版本 ({backups.Count})")
+            };
+            OnPropertyChanged(nameof(Backups));
+            OnPropertyChanged(nameof(BackupHint));
             OnPropertyChanged(nameof(Backup));
             OnPropertyChanged(nameof(CanRestoreBackup));
         }

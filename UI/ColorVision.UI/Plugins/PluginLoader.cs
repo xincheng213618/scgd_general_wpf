@@ -235,7 +235,11 @@ namespace ColorVision.UI.Plugins
                 info.AssemblyPublicKeyToken = BitConverter.ToString(name.GetPublicKeyToken() ?? []);
             }
             log.Info($"Loaded plugin '{id}': {dllPath}");
-            return Result(PluginLoadStatus.Loaded);
+            return Result(PluginLoadStatus.Loaded) with
+            {
+                Entry = entry.ManifestSha256 == null ? null
+                    : new LoadedPluginEntry(entry.ManifestSha256, dllPath, assembly.ManifestModule.ModuleVersionId)
+            };
         }
     }
 }

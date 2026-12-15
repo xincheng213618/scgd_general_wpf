@@ -5,6 +5,8 @@ using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
+using System.Reflection.Metadata;
+using System.Reflection.PortableExecutable;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -60,6 +62,10 @@ namespace ColorVision.UI.Plugins
         public required DateTimeOffset CreatedUtc { get; init; }
 
         public string ApplicationVersion { get; init; } = string.Empty;
+
+        public Guid? LoadedModuleVersionId { get; init; }
+        public bool FromHealthyStartup => LoadedModuleVersionId is { } id && id != Guid.Empty;
+        public bool HasEntry { get; init; }
 
         public required string DirectoryHash { get; init; }
 
@@ -120,14 +126,21 @@ namespace ColorVision.UI.Plugins
             _applicationVersion = applicationVersion;
         }
 
-        public void ScheduleHealthyStartupBackups()
+        public void ScheduleHealthyStartupBackups() => ScheduleHealthyStartupBackups(PluginLoader.LastReport);
+
+        public void ScheduleHealthyStartupBackups(PluginLoadReport report)
         {
-            if (Interlocked.Exchange(ref _healthyStartupBackupScheduled, 1) != 0)
+            ArgumentNullException.ThrowIfNull(report);
+            if (report.HasFailures || report.Results.Any(item => item.Status == PluginLoadStatus.Skipped))
+                return;
+            PluginLoadResult[] loaded = report.Results
+                .Where(item => item is { Status: PluginLoadStatus.Loaded, Entry: not null }).ToArray();
+            if (loaded.Length == 0 || Interlocked.Exchange(ref _healthyStartupBackupScheduled, 1) != 0)
                 return;
 
             try
             {
-                new Thread(PrepareHealthyStartupBackups)
+                new Thread(() => PrepareHealthyStartupBackups(loaded))
                 {
                     IsBackground = true,
                     Name = "ColorVision plugin recovery backup",
@@ -164,11 +177,12 @@ namespace ColorVision.UI.Plugins
                     return preparedBackup;
                 }
 
-                PluginRecoveryBackupInfo? availableBackup = GetAvailableBackup(pluginId, pluginDirectory);
-                if (currentManifest != null
-                    && availableBackup != null
-                    && string.Equals(availableBackup.ApplicationVersion, _applicationVersion, StringComparison.Ordinal)
-                    && ManifestMetadataMatches(availableBackup.Manifest, currentManifest))
+                PluginRecoveryBackupInfo? availableBackup = FindBackups(location, includeIncomplete: true)
+                    .Where(backup => string.Equals(backup.ApplicationVersion, _applicationVersion, StringComparison.Ordinal)
+                        && ManifestMetadataMatches(backup.Manifest, currentManifest))
+                    .Select(backup => TryReadBackupMetadata(backup.BackupDirectory, location, out var verified) ? verified : null)
+                    .FirstOrDefault(backup => backup != null);
+                if (currentManifest != null && availableBackup != null)
                 {
                     _preparedBackups[preparedBackupKey] = availableBackup;
                     log.Info($"Reused verified plugin recovery backup for current '{pluginId}' installation: {availableBackup.BackupDirectory}");
@@ -179,7 +193,11 @@ namespace ColorVision.UI.Plugins
             }
         }
 
-        public PluginRecoveryBackupInfo? CreateVerifiedBackup(string pluginId, string pluginDirectory, CancellationToken cancellationToken = default)
+        public PluginRecoveryBackupInfo? CreateVerifiedBackup(string pluginId, string pluginDirectory, CancellationToken cancellationToken = default) =>
+            CreateVerifiedBackupCore(pluginId, pluginDirectory, null, cancellationToken);
+
+        private PluginRecoveryBackupInfo? CreateVerifiedBackupCore(string pluginId, string pluginDirectory, LoadedPluginEntry? loaded,
+            CancellationToken cancellationToken)
         {
             PluginLocation location = ResolvePluginLocation(pluginId, pluginDirectory);
             if (!TryGetExistingDirectoryAttributes(location.PluginDirectory, out FileAttributes pluginAttributes))
@@ -218,6 +236,8 @@ namespace ColorVision.UI.Plugins
 
                 var manifest = TryReadManifestMetadata(Path.Combine(payloadDirectory, "manifest.json"));
                 ValidateBackupIdentity(location, manifest);
+                if (loaded != null && !MatchesLoad(location, manifest, loaded, payloadDirectory))
+                    throw new IOException($"Plugin '{pluginId}' changed after startup. Its backup will not be promoted.");
                 PluginRecoveryBackupMetadata metadata = new()
                 {
                     SchemaVersion = CurrentSchemaVersion,
@@ -227,6 +247,7 @@ namespace ColorVision.UI.Plugins
                     InstallationKey = location.InstallationKey,
                     CreatedUtc = createdUtc,
                     ApplicationVersion = _applicationVersion,
+                    LoadedModuleVersionId = loaded?.ModuleVersionId,
                     DirectoryHash = backupCatalog.DirectoryHash,
                     FileCount = backupCatalog.Files.Count,
                     TotalBytes = backupCatalog.Files.Sum(file => file.Length),
@@ -258,62 +279,54 @@ namespace ColorVision.UI.Plugins
         public PluginRecoveryBackupInfo? GetAvailableBackup(string pluginId, string pluginDirectory)
         {
             PluginLocation location;
-            try
-            {
-                location = ResolvePluginLocation(pluginId, pluginDirectory);
-            }
-            catch (ArgumentException)
-            {
-                return null;
-            }
+            try { location = ResolvePluginLocation(pluginId, pluginDirectory); }
+            catch (ArgumentException) { return null; }
 
-            string pluginBackupRoot = GetPluginBackupRoot(location.InstallationKey, pluginId);
-            if (!Directory.Exists(pluginBackupRoot))
-                return null;
-            EnsureDirectoryChainIsNotReparsePoint(_backupRootDirectory, pluginBackupRoot);
-
-            foreach (string backupDirectory in Directory
-                .EnumerateDirectories(pluginBackupRoot, "*", SearchOption.TopDirectoryOnly)
-                .Where(path => !path.EndsWith(".creating", StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase))
-            {
-                if (TryReadBackupMetadata(backupDirectory, location, out PluginRecoveryBackupInfo? backup))
-                    return backup;
-            }
-
-            return null;
+            return FindBackups(location)
+                .Select(backup => TryReadBackupMetadata(backup.BackupDirectory, location, out var verified) ? verified : null)
+                .FirstOrDefault(backup => backup?.HasEntry == true);
         }
 
-        public PluginRecoveryBackupInfo? GetRecoveryBackupCandidate(string pluginId, string pluginDirectory)
+        public PluginRecoveryBackupInfo? GetRecoveryBackupCandidate(string pluginId, string pluginDirectory) =>
+            GetRecoveryBackupChoices(pluginId, pluginDirectory).FirstOrDefault();
+
+        public IReadOnlyList<PluginRecoveryBackupInfo> GetRecoveryBackupChoices(string pluginId, string pluginDirectory)
         {
             PluginLocation location;
-            try
-            {
-                location = ResolvePluginLocation(pluginId, pluginDirectory);
-            }
-            catch (ArgumentException)
-            {
-                return null;
-            }
+            try { location = ResolvePluginLocation(pluginId, pluginDirectory); }
+            catch (ArgumentException) { return []; }
+            return FindBackups(location).ToArray();
+        }
 
-            string pluginBackupRoot = GetPluginBackupRoot(location.InstallationKey, pluginId);
-            if (!Directory.Exists(pluginBackupRoot))
-                return null;
-            EnsureDirectoryChainIsNotReparsePoint(_backupRootDirectory, pluginBackupRoot);
+        private IEnumerable<PluginRecoveryBackupInfo> FindBackups(PluginLocation location, bool includeIncomplete = false)
+        {
+            string root = GetPluginBackupRoot(location.InstallationKey, location.PluginId);
+            if (!Directory.Exists(root)) return [];
+            EnsureDirectoryChainIsNotReparsePoint(_backupRootDirectory, root);
+            return ReadCandidates(root, location, includeIncomplete);
+        }
 
-            foreach (string backupDirectory in Directory
-                .EnumerateDirectories(pluginBackupRoot, "*", SearchOption.TopDirectoryOnly)
+        // Startup and recovery browsing read metadata only. Content verification belongs to
+        // update or restore, and a newer pre-update archive cannot hide a known healthy version.
+        private IEnumerable<PluginRecoveryBackupInfo> ReadCandidates(string root, PluginLocation? expected, bool includeIncomplete = false)
+        {
+            return Directory.EnumerateDirectories(root, "*", SearchOption.TopDirectoryOnly)
                 .Where(path => !path.EndsWith(".creating", StringComparison.OrdinalIgnoreCase))
-                .OrderByDescending(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase))
-            {
-                if (TryReadRecoveryBackupCandidate(backupDirectory, location, out PluginRecoveryBackupInfo? backup))
-                    return backup;
-            }
-
-            return null;
+                .Select(path => TryReadRecoveryBackupCandidate(path, expected, out var backup) ? backup : null)
+                .OfType<PluginRecoveryBackupInfo>()
+                .Where(backup => includeIncomplete || backup.HasEntry)
+                .OrderByDescending(backup => backup.FromHealthyStartup)
+                .ThenByDescending(backup => backup.CreatedUtc)
+                .ThenByDescending(backup => backup.BackupDirectory, StringComparer.OrdinalIgnoreCase);
         }
 
-        public IReadOnlyList<PluginRecoveryBackupInfo> GetAvailableBackups(string programDirectory)
+        public IReadOnlyList<PluginRecoveryBackupInfo> GetAvailableBackups(string programDirectory) =>
+            FindInstallationBackups(programDirectory, verify: true);
+
+        public IReadOnlyList<PluginRecoveryBackupInfo> GetRecoveryBackupCandidates(string programDirectory) =>
+            FindInstallationBackups(programDirectory, verify: false);
+
+        private IReadOnlyList<PluginRecoveryBackupInfo> FindInstallationBackups(string programDirectory, bool verify)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(programDirectory);
             if (!Path.IsPathFullyQualified(programDirectory))
@@ -338,71 +351,17 @@ namespace ColorVision.UI.Plugins
                     continue;
                 }
 
-                PluginRecoveryBackupInfo? latest = Directory
-                    .EnumerateDirectories(pluginRoot, "*", SearchOption.TopDirectoryOnly)
-                    .Where(path => !path.EndsWith(".creating", StringComparison.OrdinalIgnoreCase))
-                    .Select(path => TryReadBackupMetadata(path, expectedLocation: null, out PluginRecoveryBackupInfo? backup) ? backup : null)
-                    .Where(backup => backup != null
-                        && string.Equals(backup.InstallationKey, installationKey, StringComparison.Ordinal)
-                        && string.Equals(
-                            NormalizeDirectory(Path.GetDirectoryName(Path.GetDirectoryName(backup.PluginDirectory)!)!),
-                            normalizedProgramDirectory,
-                            StringComparison.OrdinalIgnoreCase))
-                    .OrderByDescending(backup => backup!.CreatedUtc)
-                    .ThenByDescending(backup => backup!.BackupDirectory, StringComparer.OrdinalIgnoreCase)
-                    .FirstOrDefault();
-                if (latest != null)
-                    latestBackups.Add(latest);
-            }
-
-            return latestBackups
-                .OrderByDescending(backup => backup.CreatedUtc)
-                .ThenBy(backup => backup.PluginName, StringComparer.CurrentCultureIgnoreCase)
-                .ToList();
-        }
-
-        public IReadOnlyList<PluginRecoveryBackupInfo> GetRecoveryBackupCandidates(string programDirectory)
-        {
-            ArgumentException.ThrowIfNullOrWhiteSpace(programDirectory);
-            if (!Path.IsPathFullyQualified(programDirectory))
-                throw new ArgumentException("ColorVision installation directory must be an absolute path.", nameof(programDirectory));
-            string normalizedProgramDirectory = NormalizeDirectory(programDirectory);
-            string installationKey = ExitUpdateHandoff.GetInstallationKey(normalizedProgramDirectory);
-            string installationRoot = Path.Combine(_backupRootDirectory, installationKey);
-            if (!Directory.Exists(installationRoot))
-                return Array.Empty<PluginRecoveryBackupInfo>();
-            EnsureDirectoryChainIsNotReparsePoint(_backupRootDirectory, installationRoot);
-
-            var latestBackups = new List<PluginRecoveryBackupInfo>();
-            foreach (string pluginRoot in Directory.EnumerateDirectories(installationRoot, "*", SearchOption.TopDirectoryOnly))
-            {
-                try
+                foreach (PluginRecoveryBackupInfo candidate in ReadCandidates(pluginRoot, expected: null))
                 {
-                    EnsureExistingDirectoryIsNotReparsePoint(pluginRoot, "Plugin-scoped recovery backup root", mustExist: true);
-                }
-                catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException)
-                {
-                    log.Warn($"Ignored unsafe plugin recovery backup root '{pluginRoot}': {ex.Message}");
-                    continue;
-                }
-
-                foreach (string backupDirectory in Directory
-                    .EnumerateDirectories(pluginRoot, "*", SearchOption.TopDirectoryOnly)
-                    .Where(path => !path.EndsWith(".creating", StringComparison.OrdinalIgnoreCase))
-                    .OrderByDescending(path => Path.GetFileName(path), StringComparer.OrdinalIgnoreCase))
-                {
-                    if (!TryReadRecoveryBackupCandidate(backupDirectory, expectedLocation: null, out PluginRecoveryBackupInfo? backup)
-                        || backup == null
-                        || !string.Equals(backup.InstallationKey, installationKey, StringComparison.Ordinal)
-                        || !string.Equals(
-                            NormalizeDirectory(Path.GetDirectoryName(Path.GetDirectoryName(backup.PluginDirectory)!)!),
-                            normalizedProgramDirectory,
-                            StringComparison.OrdinalIgnoreCase))
-                    {
+                    if (!string.Equals(candidate.InstallationKey, installationKey, StringComparison.Ordinal)
+                        || !string.Equals(NormalizeDirectory(Path.GetDirectoryName(Path.GetDirectoryName(candidate.PluginDirectory)!)!),
+                            normalizedProgramDirectory, StringComparison.OrdinalIgnoreCase))
                         continue;
-                    }
 
-                    latestBackups.Add(backup);
+                    PluginRecoveryBackupInfo? backup = candidate;
+                    if (verify && (!TryReadBackupMetadata(candidate.BackupDirectory, null, out backup) || backup?.HasEntry != true))
+                        continue;
+                    latestBackups.Add(backup!);
                     break;
                 }
             }
@@ -446,6 +405,8 @@ namespace ColorVision.UI.Plugins
                 throw new InvalidOperationException("A plugin backup can only be restored to the currently running ColorVision installation.");
 
             PluginRecoveryBackupInfo validatedBackup = ReadAndValidateBackup(backup.BackupDirectory, location, cancellationToken);
+            if (!validatedBackup.HasEntry)
+                throw new InvalidDataException("The backup does not contain the plugin entry DLL.");
             cancellationToken.ThrowIfCancellationRequested();
 
             string? restoreRoot = null;
@@ -671,6 +632,8 @@ namespace ColorVision.UI.Plugins
                 InstallationKey = metadata.InstallationKey,
                 CreatedUtc = metadata.CreatedUtc,
                 ApplicationVersion = metadata.ApplicationVersion,
+                LoadedModuleVersionId = metadata.LoadedModuleVersionId,
+                HasEntry = HasRestorableEntry(metadataLocation, metadata),
                 DirectoryHash = metadata.DirectoryHash,
                 FileCount = metadata.FileCount,
                 TotalBytes = metadata.TotalBytes,
@@ -735,7 +698,9 @@ namespace ColorVision.UI.Plugins
                 string normalizedCurrentBackup = NormalizeDirectory(currentBackupDirectory);
                 HashSet<string> retainedDirectories = validBackups
                     .Where(backup => !string.Equals(backup.BackupDirectory, normalizedCurrentBackup, StringComparison.OrdinalIgnoreCase))
-                    .OrderByDescending(backup => backup.CreatedUtc)
+                    .OrderByDescending(backup => backup.HasEntry)
+                    .ThenByDescending(backup => backup.FromHealthyStartup)
+                    .ThenByDescending(backup => backup.CreatedUtc)
                     .ThenByDescending(backup => backup.BackupDirectory, StringComparer.OrdinalIgnoreCase)
                     .Take(MaximumCompletedBackupsPerPlugin - 1)
                     .Select(backup => backup.BackupDirectory)
@@ -764,75 +729,95 @@ namespace ColorVision.UI.Plugins
             }
         }
 
-        internal bool TryCreateHealthyStartupBackup(string pluginId, string pluginDirectory)
+        internal bool TryCreateHealthyStartupBackup(PluginLoadResult result)
         {
-            PluginLocation location = ResolvePluginLocation(pluginId, pluginDirectory);
+            if (result is not { Status: PluginLoadStatus.Loaded, Entry: { } entry })
+                return false;
+
+            PluginLocation location = ResolvePluginLocation(result.Id, result.Directory);
             object backupLock = _pluginBackupLocks.GetOrAdd(GetPreparedBackupKey(location), static _ => new object());
             lock (backupLock)
             {
-                PluginRecoveryManifestMetadata? manifest = TryReadManifestMetadata(Path.Combine(location.PluginDirectory, "manifest.json"));
-                if (manifest == null || !string.Equals(manifest.Id, pluginId, StringComparison.OrdinalIgnoreCase))
+                var manifest = TryReadManifestMetadata(Path.Combine(location.PluginDirectory, "manifest.json"));
+                if (manifest == null || !string.Equals(manifest.Id, result.Id, StringComparison.OrdinalIgnoreCase)
+                    || !string.Equals(manifest.Sha256, entry.ManifestSha256, StringComparison.OrdinalIgnoreCase))
                     return false;
 
-                // Completed metadata is enough to decide whether this version was backed up.
-                // Do not cache this candidate as verified: update and restore still validate payloads.
-                PluginRecoveryBackupInfo? candidate = GetRecoveryBackupCandidate(pluginId, pluginDirectory);
-                if (candidate != null
+                // Do not open a completed payload on the startup path. Actual restore still verifies it.
+                PluginRecoveryBackupInfo? candidate = GetRecoveryBackupCandidate(result.Id, result.Directory);
+                if (candidate?.LoadedModuleVersionId == entry.ModuleVersionId
                     && string.Equals(candidate.ApplicationVersion, _applicationVersion, StringComparison.Ordinal)
                     && ManifestMetadataMatches(candidate.Manifest, manifest))
-                {
                     return false;
-                }
 
-                return CreateVerifiedBackup(pluginId, pluginDirectory) != null;
+                if (!MatchesLoad(location, manifest, entry, location.PluginDirectory))
+                    return false;
+                return CreateVerifiedBackupCore(result.Id, result.Directory, entry, CancellationToken.None) != null;
             }
         }
 
-        private void PrepareHealthyStartupBackups()
+        private static string EntryRelativePath(PluginLocation location, PluginRecoveryManifestMetadata? manifest)
+        {
+            var model = new PluginManifest { DllName = manifest?.DllPath ?? string.Empty };
+            string entry = PluginInstallation.GetEntryPath(location.PluginDirectory, model);
+            return Path.GetRelativePath(location.PluginDirectory, entry);
+        }
+
+        private static bool HasRestorableEntry(PluginLocation location, PluginRecoveryBackupMetadata metadata)
+        {
+            try
+            {
+                string entry = NormalizeRelativePath(EntryRelativePath(location, metadata.Manifest));
+                return metadata.Files.Any(file => file is { Length: > 0 }
+                    && string.Equals(file.RelativePath, entry, StringComparison.OrdinalIgnoreCase));
+            }
+            catch (InvalidDataException) { return false; }
+        }
+
+        private static bool MatchesLoad(PluginLocation location, PluginRecoveryManifestMetadata? manifest, LoadedPluginEntry loaded,
+            string root)
+        {
+            if (manifest == null || !string.Equals(manifest.Sha256, loaded.ManifestSha256, StringComparison.OrdinalIgnoreCase))
+                return false;
+            string relative = EntryRelativePath(location, manifest);
+            string expected = Path.Combine(location.PluginDirectory, relative);
+            if (!string.Equals(expected, loaded.AssemblyPath, StringComparison.OrdinalIgnoreCase)) return false;
+            string path = Path.Combine(root, relative);
+            if (!File.Exists(path)) return false;
+
+            // Read the PE metadata only. Loading a second copy here would execute plugin code
+            // and could resolve to the assembly already in the default load context.
+            try
+            {
+                using var stream = File.OpenRead(path);
+                using PEReader pe = new(stream);
+                if (!pe.HasMetadata) return false;
+                MetadataReader reader = pe.GetMetadataReader();
+                return reader.GetGuid(reader.GetModuleDefinition().Mvid) == loaded.ModuleVersionId;
+            }
+            catch (BadImageFormatException) { return false; }
+        }
+
+        private void PrepareHealthyStartupBackups(IReadOnlyList<PluginLoadResult> loaded)
         {
             Thread.Sleep(HealthyStartupBackupDelay);
             Stopwatch stopwatch = Stopwatch.StartNew();
             int createdCount = 0;
-            try
+            foreach (var result in loaded)
             {
-                string pluginsDirectory = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Plugins");
-                if (!Directory.Exists(pluginsDirectory))
-                    return;
-
-                foreach (string pluginDirectory in Directory.EnumerateDirectories(pluginsDirectory, "*", SearchOption.TopDirectoryOnly))
+                try
                 {
-                    PluginRecoveryManifestMetadata? manifest = TryReadManifestMetadata(Path.Combine(pluginDirectory, "manifest.json"));
-                    if (manifest == null
-                        || string.IsNullOrWhiteSpace(manifest.Id)
-                        || !string.Equals(Path.GetFileName(pluginDirectory), manifest.Id, StringComparison.OrdinalIgnoreCase))
-                    {
-                        continue;
-                    }
-
-                    try
-                    {
-                        if (!TryCreateHealthyStartupBackup(manifest.Id, pluginDirectory))
-                            continue;
-                        createdCount++;
-                    }
-                    catch (Exception ex)
-                    {
-                        log.Warn($"Unable to prepare background recovery backup for plugin '{manifest.Id}': {ex.Message}");
-                    }
-
+                    if (!TryCreateHealthyStartupBackup(result)) continue;
+                    createdCount++;
                     Thread.Sleep(50);
                 }
+                catch (Exception ex)
+                {
+                    log.Warn($"Unable to prepare background recovery backup for plugin '{result.Id}': {ex.Message}");
+                }
             }
-            catch (Exception ex)
-            {
-                log.Warn($"Unable to enumerate plugins for background recovery backup: {ex.Message}");
-            }
-            finally
-            {
-                stopwatch.Stop();
-                if (createdCount > 0)
-                    log.Info($"Healthy-start plugin recovery backups created for {createdCount} plugin(s) in {stopwatch.ElapsedMilliseconds} ms.");
-            }
+            if (createdCount > 0)
+                log.Info($"Healthy-start plugin recovery backups created for {createdCount} plugin(s) in {stopwatch.ElapsedMilliseconds} ms.");
         }
 
         private static string GetPreparedBackupKey(PluginLocation location) =>
@@ -1174,6 +1159,8 @@ namespace ColorVision.UI.Plugins
             public DateTimeOffset CreatedUtc { get; set; }
 
             public string ApplicationVersion { get; set; } = string.Empty;
+
+            public Guid? LoadedModuleVersionId { get; set; }
 
             public string DirectoryHash { get; set; } = string.Empty;
 

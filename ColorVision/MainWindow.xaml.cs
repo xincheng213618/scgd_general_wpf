@@ -460,11 +460,10 @@ namespace ColorVision
                 {
                     StartupRegistryChecker.Clear();
                     ApplicationUpdateScanProtection.CompleteAfterUpdateRestart();
-                    if (app.StartupSession.Readiness == StartupReadiness.Ready)
+                    if (app.StartupSession.Readiness == StartupReadiness.Ready && app.CanCreateAutomaticSnapshotAfterHealthyStartup)
                     {
-                        PluginRecoveryBackupService.Instance.ScheduleHealthyStartupBackups();
-                        if (app.CanCreateAutomaticSnapshotAfterHealthyStartup)
-                            ApplicationSnapshotService.Instance.ScheduleHealthyStartupAutomaticSnapshot();
+                        PluginRecoveryBackupService.Instance.ScheduleHealthyStartupBackups(app.StartupPluginReport);
+                        ApplicationSnapshotService.Instance.ScheduleHealthyStartupAutomaticSnapshot();
                     }
                     log.Info($"Startup readiness={app.StartupSession.Readiness}. Failures={app.StartupSession.Results.Count(item => !item.Succeeded)}.");
                 }

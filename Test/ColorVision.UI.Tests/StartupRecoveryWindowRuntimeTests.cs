@@ -1,4 +1,5 @@
 using ColorVision.Recovery;
+using ColorVision.UI.Plugins;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -10,6 +11,34 @@ namespace ColorVision.UI.Tests;
 [Collection(AssemblyDiscoveryCollection.CollectionName)]
 public sealed class StartupRecoveryWindowRuntimeTests
 {
+    [Fact]
+    public void BackupChoicesExposeHostVersionAndKeepBusyGuard()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            StartupRecoveryPluginItem item = CreatePlugin("Demo", false);
+            PluginRecoveryBackupInfo Backup(string version) => new()
+            {
+                PluginId = item.PluginKey, PluginDirectory = item.DirectoryPath, BackupDirectory = version,
+                PayloadDirectory = version, DirectoryHash = "hash", FileCount = 2, TotalBytes = 5,
+                Manifest = new() { Id = item.PluginKey, Version = version },
+                InstallationKey = "test", ApplicationVersion = "1.4.18.125", CreatedUtc = DateTimeOffset.UtcNow
+            };
+            var first = Backup("1.0");
+            item.SetBackups([first, Backup("2.0")]);
+            Assert.Same(first, item.Backup);
+            Assert.Contains("1.4.18.125", item.BackupHint);
+            Assert.Contains("2", item.BackupText);
+            Assert.True(item.CanRestoreBackup);
+            item.SetRecoveryBusy(true);
+            Assert.False(item.CanRestoreBackup);
+            item.SetRecoveryBusy(false);
+            item.SetBackups([]);
+            Assert.False(item.CanRestoreBackup);
+            Assert.Null(item.Backup);
+        });
+    }
+
     [Fact]
     public void ConstructingRuntimeRecoveryDoesNotValidateOrChooseARestart()
     {

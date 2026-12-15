@@ -323,33 +323,29 @@ namespace ColorVision.Recovery
             StartupRecoveryPluginItem[] plugins,
             CancellationToken cancellationToken)
         {
-            (StartupRecoveryPluginItem Item, PluginRecoveryBackupInfo? Backup)[] backups = await Task.Run(() =>
+            var backups = await Task.Run(() =>
             {
-                var results = new (StartupRecoveryPluginItem, PluginRecoveryBackupInfo?)[plugins.Length];
-                for (int index = 0; index < plugins.Length; index++)
+                var choices = new List<(StartupRecoveryPluginItem Item, IReadOnlyList<PluginRecoveryBackupInfo> Backups)>();
+                foreach (StartupRecoveryPluginItem item in plugins)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    StartupRecoveryPluginItem item = plugins[index];
-                    PluginRecoveryBackupInfo? backup = item.Backup;
                     try
                     {
-                        backup ??= PluginRecoveryBackupService.Instance.GetRecoveryBackupCandidate(
-                                item.PluginId ?? item.DirectoryName,
-                                item.DirectoryPath);
+                        var available = PluginRecoveryBackupService.Instance.GetRecoveryBackupChoices(
+                            item.PluginId ?? item.Backup?.PluginId ?? item.DirectoryName, item.DirectoryPath);
+                        choices.Add((item, available));
                     }
-                    catch
+                    catch (Exception ex)
                     {
                         // A damaged or inaccessible backup must not hide the plugin from recovery.
+                        System.Diagnostics.Trace.TraceWarning($"Cannot list backups for {item.PluginKey}: {ex.Message}");
                     }
-
-                    results[index] = (item, backup);
                 }
-
-                return results;
+                return choices;
             }, cancellationToken).ConfigureAwait(true);
 
-            foreach ((StartupRecoveryPluginItem item, PluginRecoveryBackupInfo? backup) in backups)
-                item.SetBackup(backup);
+            foreach (var (item, available) in backups)
+                item.SetBackups(available);
         }
 
         private async Task CheckForApplicationUpdateAsync(CancellationToken cancellationToken)
@@ -521,19 +517,37 @@ namespace ColorVision.Recovery
 
         private async void RestorePluginBackup_Click(object sender, RoutedEventArgs e)
         {
-            if (_isRecoveryBusy ||
-                _isRefreshingPlugins ||
-                sender is not Button { CommandParameter: StartupRecoveryPluginItem item } ||
-                item.Backup == null || !TryValidateRuntimeOperation())
-                return;
+            if (_isRecoveryBusy || _isRefreshingPlugins || sender is not Button { CommandParameter: StartupRecoveryPluginItem item } button
+                || item.Backup == null) return;
 
-            string message = LocalizedText.Format($"将先校验最近一次备份，再退出 ColorVision 并回退插件“{item.DisplayName}”。确定继续？");
-            if (MessageBox.Show(this, message, "ColorVision", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            if (item.Backups.Count == 1)
+            {
+                await RestorePluginBackupAsync(item, item.Backup);
+                return;
+            }
+
+            var menu = new ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            foreach (var backup in item.Backups)
+            {
+                var option = new MenuItem { Header = StartupRecoveryPluginItem.DescribeBackup(backup) };
+                option.Click += async (_, _) => await RestorePluginBackupAsync(item, backup);
+                menu.Items.Add(option);
+            }
+            menu.IsOpen = true;
+        }
+
+        private async Task RestorePluginBackupAsync(StartupRecoveryPluginItem item, PluginRecoveryBackupInfo backup)
+        {
+            if (_isRecoveryBusy || _isRefreshingPlugins || !Plugins.Contains(item)
+                || !item.Backups.Contains(backup) || !TryValidateRuntimeOperation()) return;
+            string message = LocalizedText.Format($"将先校验所选备份，再退出 ColorVision 并回退插件“{item.DisplayName}”。")
+                + Environment.NewLine + StartupRecoveryPluginItem.DescribeBackup(backup)
+                + Environment.NewLine + LocalizedText.Get("确定继续？");
+            if (MessageBox.Show(this, message, "ColorVision", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
                 return;
             if (!TryPrepareRuntimeOperation())
                 return;
 
-            PluginRecoveryBackupInfo backup = item.Backup;
             SetRecoveryBusy(true);
             OperationStatusText = LocalizedText.Format($"正在准备回退 {item.DisplayName}...");
 

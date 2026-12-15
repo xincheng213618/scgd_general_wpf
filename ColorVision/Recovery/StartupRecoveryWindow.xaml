@@ -430,6 +430,7 @@
                                         <DataTemplate>
                                             <Button Click="RestorePluginBackup_Click"
                                                     CommandParameter="{Binding}"
+                                                    ToolTip="{Binding BackupHint}"
                                                     Content="{Binding BackupText}">
                                                 <Button.Style>
                                                     <Style BasedOn="{StaticResource RecoveryCompactButtonStyle}"

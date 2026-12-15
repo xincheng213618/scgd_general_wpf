@@ -104,18 +104,22 @@ python .\Scripts\package_cvxp.py --project-file .\Plugins\SystemMonitor\SystemMo
 
 `PluginRecoveryBackupService` 默认存放在 `Environments.DirLocalAppData/PluginRecovery`，按精确安装目录和插件身份隔离；不是主程序可选完整快照，也不是更新临时目录里的 rollback。
 
-主窗口首次呈现后，后台按软件版本和各插件 manifest 判断是否需要备份：软件版本变化时为各插件创建一次新备份，单个插件更新时只为该插件创建一次；首次安装、备份缺失或旧备份未记录软件版本时补建一次。后续版本不变的启动只读取清单和完成备份元数据，不扫描源文件或校验 payload，也不输出备份完成日志。备份失败不会记为完成，后续启动可重试。这里沿用主窗口的启动完成边界，不代表设备或插件业务逐项验收。
+主程序使用本次启动的 `PluginLoadReport`。仅在必要初始化成功、未临时跳过插件、装载没有失败时调度自动备份。只有本次登记成功且有清单的插件才参与。禁用、退役和未装载的目录不会被标记为启动通过。
 
-新建备份时，服务比较复制前后源目录和副本的内容目录，记录软件版本、逐文件 SHA-256、文件数/总字节数及 manifest 元数据，通过校验后才把 `.creating` 目录变为完成备份。备份按软件版本和 manifest 元数据复用，可能不包含两者未变时目录后续的文件改动。旧格式备份仍可验证和还原。完成新备份后尝试保留最近三个已验证备份；删除失败只记录警告，因此实际数量可能更多。损坏或 `.creating` 条目不会作为普通旧备份自动删除。
+新建启动备份时，后台核对入口路径、清单 SHA-256 和实际加载程序集的模块版本标识（MVID）。复制后复核副本，防止把后台任务开始前换入的另一份 DLL 记为本次加载的版本。启动通过只说明插件在该宿主完成装载，且必要启动步骤没有报告失败。功能、设备和测量结果仍需另行验收。
+
+新建备份时比较复制前后源目录和副本，记录软件版本、逐文件 SHA-256、文件数、总字节数和清单信息。临时目录以 `.creating` 结尾，改名后再次核验。当前版本和清单未变时可能复用已有副本，不能据此还原每次本地文件改动。旧版清单的 `Id` 与 `id` 使用相同解析规则。
+
+恢复页优先列出启动通过的版本，其次是更新前目录副本。可以选择插件版本并查看宿主版本和备份时间。新版本缺少入口时，仍允许更新前保存原始目录用于排查，文件目录中缺少入口的副本不列入回退选项。每个插件尽力保留三份已校验备份，保留新建副本并优先保留有入口且启动通过的版本。损坏、正在创建和清理失败的目录可能额外占用空间。
 
 ### 备份复用与校验时机
 
 | API / 阶段 | 实际校验 |
 | --- | --- |
-| 正常启动后台备份 | 只检查完成备份元数据中的软件版本和 manifest；匹配即跳过，不把候选放入已验证缓存；需新建时执行完整复制和校验 |
+| 正常启动后台备份 | 已有相同宿主版本、清单和模块标识的启动备份时跳过，不打开其 payload。需要新建时执行完整复制和校验 |
 | `EnsureCurrentVersionBackup` 命中本进程已准备备份 | 检查备份目录仍存在、软件版本和 manifest 元数据匹配；不重新扫描源目录或校验备份 payload |
-| `EnsureCurrentVersionBackup` 从磁盘查找备份 | 经 `GetAvailableBackup` 校验备份后，再按当前软件版本和 manifest 元数据决定复用；没有合适备份才新建 |
-| `GetRecoveryBackupCandidate` / `GetRecoveryBackupCandidates` | 只读取候选元数据；损坏或被占用的 payload 也可能出现在列表 |
+| `EnsureCurrentVersionBackup` 从磁盘查找备份 | 按当前软件版本和清单筛选，再验证文件内容。没有合适副本才新建 |
+| `GetRecoveryBackupCandidate` / `GetRecoveryBackupCandidates` / `GetRecoveryBackupChoices` | 只读元数据并检查入口文件记录。内容损坏或被占用的 payload 也可能出现在列表，恢复前仍须完整验证 |
 | `GetAvailableBackup` / `GetAvailableBackups`、`ReadBackupMetadata` / `TryReadBackupMetadata` | 读取元数据并验证 payload 的内容与 manifest；后两个方法也不是仅仅读元数据 |
 | `RestoreAsync` | 重新验证 payload、复制并复核暂存内容，只允许恢复到当前运行的同一安装位置，再交给外部目录替换脚本 |
 
@@ -123,7 +127,7 @@ python .\Scripts\package_cvxp.py --project-file .\Plugins\SystemMonitor\SystemMo
 
 | 观察到的信号 | 可以确认什么，不能确认什么 |
 | --- | --- |
-| `InstallPackageAsync` 返回 `true` | 包准备/预检后调用过安装器；底层 void 更新方法会捕获错误，因此不证明交接已启动或目录替换成功 |
+| `InstallPackageAsync` 返回 `true` | 默认安装器已启动外部交接，目录替换结果仍需查看日志并核对重启后的版本。只实现旧接口的第三方安装器只能确认已调用 |
 | 已出现恢复候选 | 有可展示的备份元数据，不证明 payload 校验通过 |
 | `RestoreAsync` 正常返回 | 已完成校验、暂存和外部恢复交接，不是等待恢复进程执行完毕 |
 | 应用重开或交接标记消失 | 成功和失败分支都会尝试重开并清交接标记，不证明替换成功；须核对更新日志、目标版本/文件和新进程加载，加载失败处理属于[装载契约](./overview.md) |
