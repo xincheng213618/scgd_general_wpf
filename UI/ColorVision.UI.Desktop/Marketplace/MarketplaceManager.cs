@@ -106,7 +106,7 @@ namespace ColorVision.UI.Desktop.Marketplace
 
             foreach (var item in UI.Plugins.PluginLoader.Config.Plugins)
             {
-                if (item.Value.Manifest != null)
+                if (item.Value.IsInstalled && item.Value.Manifest != null)
                 {
                     // Version state is populated by the batch update check.
                     PluginInfoVM info = new PluginInfoVM(item.Value, skipIndividualCheck: true);

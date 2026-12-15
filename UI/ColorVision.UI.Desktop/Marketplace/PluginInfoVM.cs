@@ -100,8 +100,9 @@ namespace ColorVision.UI.Desktop.Marketplace
             Name = Resources.ResourceManager.GetString($"MarketplacePluginName_{pluginInfo.Manifest.Id}", CultureInfo.CurrentUICulture) ?? pluginInfo.Name;
             Description = Resources.ResourceManager.GetString($"MarketplacePluginDescription_{pluginInfo.Manifest.Id}", CultureInfo.CurrentUICulture) ?? pluginInfo.Description;
             PackageName = pluginInfo.Manifest.Id;
-            AssemblyVersion = pluginInfo.AssemblyVersion;
-            AssemblyBuildDate = pluginInfo.AssemblyBuildDate;
+            AssemblyVersion = Version.TryParse(pluginInfo.Manifest.Version, out var installedVersion)
+                ? installedVersion : pluginInfo.Assembly?.GetName().Version;
+            AssemblyBuildDate = pluginInfo.Assembly == null ? null : pluginInfo.AssemblyBuildDate;
 
             // Icon is now lazy-loaded from PluginInfo, with fallback to default
             Icon = pluginInfo.Icon ?? MarketplaceClient.GetDefaultPluginIcon();
@@ -162,7 +163,7 @@ namespace ColorVision.UI.Desktop.Marketplace
 
         public void OpenLocalPath()
         {
-            string localPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Plugins", PackageName);
+            string localPath = PluginInfo.PluginDirectory;
             log.Info($"OpenLocalPath:{localPath}");
             PlatformHelper.OpenFolder(localPath);
         }

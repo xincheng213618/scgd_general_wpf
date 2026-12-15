@@ -751,7 +751,7 @@ namespace ColorVision.Recovery
                 pluginInfo.Enabled = false;
             }
 
-            config.Save();
+            config.SaveOrThrow();
         }
 
         private void CloseWithResult(

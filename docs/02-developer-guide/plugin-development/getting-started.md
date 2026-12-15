@@ -58,7 +58,7 @@ dotnet build .\Plugins\SystemMonitor\SystemMonitor.csproj -c Debug -p:Platform=x
 | manifest `id` | 正式包根目录、`<id>-<FileVersion>.cvxp` 文件名、上传插件标识和安装目录 |
 | manifest `dllpath` | 相对插件根目录的主 DLL；可与项目名及 `id` 不同，打包器据此读取编译版本 |
 | manifest `version` | 正式打包时由主 DLL `FileVersion` 同步；只改 JSON 不会改变 DLL ABI 或编译版本 |
-| manifest `requires` | 应声明真实最低宿主要求；不能据此推断所有安装入口或启动加载器都会拦截不兼容包 |
+| manifest `requires` | 声明真实最低宿主要求。市场选择版本时比较目标宿主，启动加载时比较当前入口程序集版本 |
 
 打包器要求 manifest 为不超过 1 MiB 的 UTF-8 JSON 对象，按大小写无关字段处理：`id` 必须为 1–64 字符、ASCII 字母开头，其后允许字母、数字、点、下划线和连字符；`dllpath` 若提供必须为目录内相对 DLL 路径，不能含父目录跳转、绝对路径或冒号。它不会强制三个名字相同。
 

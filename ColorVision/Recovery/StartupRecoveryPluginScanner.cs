@@ -1,5 +1,4 @@
 using ColorVision.UI.Plugins;
-using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.IO;
@@ -45,16 +44,14 @@ namespace ColorVision.Recovery
 
             if (Directory.Exists(fullPluginsDirectory))
             {
-                var directories = Directory.EnumerateDirectories(fullPluginsDirectory)
-                    .Select(directory => (Directory: directory, Manifest: ReadManifest(directory)))
-                    .ToArray();
+                var directories = PluginInstallation.Discover(fullPluginsDirectory);
                 foreach (var entry in directories)
                 {
-                    if (entry.Manifest.Id != null)
-                        manifestIds.Add(entry.Manifest.Id);
+                    if (entry.ManifestId != null)
+                        manifestIds.Add(entry.ManifestId);
                 }
                 foreach (var entry in directories)
-                    items.Add(CreateItem(entry.Directory, entry.Manifest, config, manifestIds));
+                    items.Add(CreateItem(entry, config, manifestIds));
             }
 
             AddMissingPluginBackups(items, config, fullPluginsDirectory, manifestIds);
@@ -66,33 +63,14 @@ namespace ColorVision.Recovery
                 .ToArray();
         }
 
-        private static (PluginManifest? Manifest, string? Id, bool Invalid) ReadManifest(string directory)
-        {
-            string manifestPath = Path.Combine(directory, "manifest.json");
-            if (!File.Exists(manifestPath))
-                return (null, null, false);
-
-            try
-            {
-                PluginManifest? manifest = JsonConvert.DeserializeObject<PluginManifest>(File.ReadAllText(manifestPath));
-                return string.IsNullOrWhiteSpace(manifest?.Id)
-                    ? (manifest, null, true)
-                    : (manifest, manifest.Id.Trim(), false);
-            }
-            catch
-            {
-                return (null, null, true);
-            }
-        }
-
         private static StartupRecoveryPluginItem CreateItem(
-            string directory,
-            (PluginManifest? Manifest, string? Id, bool Invalid) manifestData,
-            PluginLoaderConfig config,
-            IReadOnlySet<string> manifestIds)
+            PluginInstallation installation, PluginLoaderConfig config, IReadOnlySet<string> manifestIds)
         {
-            string directoryName = Path.GetFileName(directory);
-            var (manifest, pluginId, invalidManifest) = manifestData;
+            string directory = installation.DirectoryPath;
+            string directoryName = installation.DirectoryName;
+            PluginManifest? manifest = installation.Manifest;
+            string? pluginId = installation.ManifestId;
+            bool invalidManifest = installation.ManifestError != null;
             string pluginKey = pluginId ?? directoryName;
             string? directoryAlias = pluginId != null && manifestIds.Contains(directoryName) ? null : directoryName;
             PluginInfo? configuredPlugin = config.FindPlugin(pluginId, directoryAlias);
@@ -107,7 +85,7 @@ namespace ColorVision.Recovery
                 VersionText = !string.IsNullOrWhiteSpace(manifest?.Version)
                     ? manifest.Version.Trim()
                     : invalidManifest ? "无法读取" : "未知",
-                IsEnabled = configuredPlugin?.Enabled ?? true,
+                IsEnabled = config.IsStateAvailable && (configuredPlugin?.Enabled ?? true),
                 LastWriteTime = GetLatestWriteTime(directory),
                 IsLegacy = pluginId == null,
                 HasInvalidManifest = invalidManifest,
@@ -171,7 +149,7 @@ namespace ColorVision.Recovery
                     DirectoryPath = backup.PluginDirectory,
                     DisplayName = backup.PluginName,
                     VersionText = string.IsNullOrWhiteSpace(backup.Version) ? "未知" : backup.Version,
-                    IsEnabled = configuredPlugin?.Enabled ?? true,
+                    IsEnabled = config.IsStateAvailable && (configuredPlugin?.Enabled ?? true),
                     LastWriteTime = backup.CreatedUtc.LocalDateTime,
                     IsLegacy = backup.Manifest == null,
                     HasInvalidManifest = false,

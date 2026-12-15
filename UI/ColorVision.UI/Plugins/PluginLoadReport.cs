@@ -41,6 +41,7 @@ namespace ColorVision.UI.Plugins
         public IReadOnlyList<string> UserMessages => Failures
             .Select(result => result.UserMessage)
             .OfType<string>()
+            .Distinct(StringComparer.Ordinal)
             .ToArray();
     }
 }
