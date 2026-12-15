@@ -347,17 +347,38 @@ namespace ColorVision
             }
         }
 
-        private void InitRightMenuItemPanel()
+        private void InitRightMenuItemPanel() =>
+            PopulateRightMenu(RightMenuItemPanel, AssemblyService.Instance.LoadImplementations<IRightMenuItemProvider>());
+
+        internal static void PopulateRightMenu(Panel panel, IEnumerable<IRightMenuItemProvider> providers)
         {
-            var allSettings = new List<MenuItemMetadata>();
-            foreach (var item in AssemblyService.Instance.LoadImplementations<IRightMenuItemProvider>())
+            var items = new List<(Type Provider, MenuItemMetadata Item)>();
+            foreach (IRightMenuItemProvider provider in providers)
             {
-                allSettings.AddRange(item.GetMenuItems());
+                try
+                {
+                    // A deferred iterator can throw on MoveNext or Dispose. Publish only complete contributions.
+                    var supplied = provider.GetMenuItems()?.ToArray();
+                    if (supplied == null) continue;
+                    foreach (var item in supplied)
+                    {
+                        if (item != null && item.Visibility == Visibility.Visible)
+                            items.Add((provider.GetType(), item));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Warn($"Cannot enumerate right menu provider '{provider.GetType().FullName}'.", ex);
+                }
             }
-            allSettings.Sort((a, b) => a.Order.CompareTo(b.Order));
-            foreach (var item in allSettings)
+
+            foreach (var (provider, item) in items.OrderBy(entry => entry.Item.Order))
             {
-                RightMenuItemPanel.Children.Add(CreateRightMenuButton(item));
+                try { panel.Children.Add(CreateRightMenuButton(item)); }
+                catch (Exception ex)
+                {
+                    log.Warn($"Cannot create right menu button '{item.Header}' from '{provider.FullName}'.", ex);
+                }
             }
         }
 
@@ -391,6 +412,10 @@ namespace ColorVision
 
         private static object? NormalizeRightMenuIcon(object? icon)
         {
+            // ContentPresenter may not attach the icon until the first layout, outside the provider guard.
+            if (icon is UIElement element && (LogicalTreeHelper.GetParent(element) != null || VisualTreeHelper.GetParent(element) != null))
+                throw new InvalidOperationException("A right menu icon must not be attached to another control.");
+
             switch (icon)
             {
                 case TextBlock textBlock:

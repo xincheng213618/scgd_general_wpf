@@ -97,7 +97,7 @@ manager 的 `FilteredGuids` 是旧式跨目标过滤，`ScopedFilteredItems` 是
 
 订阅不把丢弃的 MenuItem 强引用留在运行时集合上，也不把子菜单弹出层的临时 Unloaded 当作永久解绑。此适配只属于 MenuManager 创建的控件，不改变 Common 层的 `ToMenuItem()` 扩展。
 
-`IRightMenuItemProvider` 则由 `MainWindow.InitRightMenuItemPanel` 单独装配右侧按钮，不经 MenuManager 树和隐藏覆盖；其它地方直接使用 `ToMenuItem()` 也不能自动获得 manager 的配置规则。
+`IRightMenuItemProvider` 由 `MainWindow.InitRightMenuItemPanel` 单独装配右侧按钮，不经 MenuManager 树和隐藏覆盖。按提供者完整枚举后接收可见项，按 `Order` 稳定排序。枚举失败跳过整个提供者，单个按钮构建失败只跳过该项，日志标明来源。其它地方直接使用 `ToMenuItem()` 也不能自动获得 manager 的配置规则。
 
 ## 菜单覆盖配置
 
