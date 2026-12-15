@@ -428,8 +428,53 @@
   <data name="UploadEstimatedRemaining" xml:space="preserve">
     <value>预计剩余 {0}</value>
   </data>
-  <data name="UploadWaitingForConfirmation" xml:space="preserve">
-    <value>上传完成，等待服务器确认...</value>
+  <data name="FeedbackReceiptExpired" xml:space="preserve">
+    <value>无法确认上次是否已收件，请先核对反馈记录。</value>
+  </data>
+  <data name="FeedbackPreparing" xml:space="preserve">
+    <value>正在校验附件…</value>
+  </data>
+  <data name="FeedbackFileChanged" xml:space="preserve">
+    <value>附件内容已改变，请放弃续传后重新发送。</value>
+  </data>
+  <data name="FeedbackInvalidReceipt" xml:space="preserve">
+    <value>服务器回执与上传内容不符。</value>
+  </data>
+  <data name="FeedbackConfirmed" xml:space="preserve">
+    <value>服务器已确认 {0}</value>
+  </data>
+  <data name="FeedbackRetrying" xml:space="preserve">
+    <value>连接中断，正在重试并核对断点（{0}）…</value>
+  </data>
+  <data name="FeedbackLegacy" xml:space="preserve">
+    <value>旧版服务正在接收附件，无法显示确认进度或续传。</value>
+  </data>
+  <data name="FeedbackPause" xml:space="preserve">
+    <value>暂停上传</value>
+  </data>
+  <data name="FeedbackResume" xml:space="preserve">
+    <value>继续上传</value>
+  </data>
+  <data name="FeedbackRestore" xml:space="preserve">
+    <value>恢复未完成的反馈</value>
+  </data>
+  <data name="FeedbackForget" xml:space="preserve">
+    <value>放弃续传</value>
+  </data>
+  <data name="FeedbackForgetConfirm" xml:space="preserve">
+    <value>移除本机续传记录并恢复编辑？附件将保留。</value>
+  </data>
+  <data name="FeedbackUploadPaused" xml:space="preserve">
+    <value>已暂停。继续上传时将核对服务器断点。</value>
+  </data>
+  <data name="FeedbackTooManyFiles" xml:space="preserve">
+    <value>每条反馈最多添加 10 个附件。</value>
+  </data>
+  <data name="FeedbackSaving" xml:space="preserve">
+    <value>附件已收齐，正在保存反馈…</value>
+  </data>
+  <data name="FeedbackDraftReadFailed" xml:space="preserve">
+    <value>无法读取已保存的续传记录。</value>
   </data>
   <data name="SendFailed" xml:space="preserve">
     <value>发送失败: {0}</value>

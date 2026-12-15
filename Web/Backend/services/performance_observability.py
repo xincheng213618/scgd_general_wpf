@@ -19,7 +19,7 @@ def request_category(path: str, *, method: str = "GET", attachment: bool = False
     """Separate file delivery from page/API work, including failed transfers."""
     transfer_file = path.startswith("/api/transfer/files/") and method in {"GET", "HEAD", "PUT", "POST"}
     transfer_chunk = path.startswith("/api/transfer/uploads/") and method == "PATCH"
-    if (attachment or transfer_file or transfer_chunk
+    if (attachment or transfer_file or transfer_chunk or (path == "/api/feedback/uploads" and method == "PUT")
             or path.startswith(("/upload/", "/download/", "/api/packages/"))
             or path.endswith("/download") or "/attachments/" in path):
         return "transfer"

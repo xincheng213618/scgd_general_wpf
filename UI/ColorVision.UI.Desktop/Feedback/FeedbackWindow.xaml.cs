@@ -8,11 +8,9 @@ using log4net;
 using Microsoft.Win32;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
-using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.IO.Compression;
-using System.Net.Http;
 using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -75,103 +73,6 @@ namespace ColorVision.UI.Desktop.Feedback
         }
     }
 
-    internal readonly record struct FeedbackUploadProgress(long BytesSent, long? TotalBytes, bool IsComplete);
-
-    /// <summary>
-    /// HttpContent wrapper that reports upload progress via IProgress.
-    /// </summary>
-    internal class ProgressableStreamContent : HttpContent
-    {
-        private readonly HttpContent _innerContent;
-        private readonly IProgress<FeedbackUploadProgress> _progress;
-
-        public ProgressableStreamContent(HttpContent innerContent, IProgress<FeedbackUploadProgress> progress)
-        {
-            _innerContent = innerContent;
-            foreach (var header in _innerContent.Headers)
-                Headers.TryAddWithoutValidation(header.Key, header.Value);
-            _progress = progress;
-        }
-
-        protected override Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context)
-            => SerializeToStreamAsync(stream, context, CancellationToken.None);
-
-        protected override async Task SerializeToStreamAsync(Stream stream, System.Net.TransportContext? context, CancellationToken cancellationToken)
-        {
-            long? totalLength = _innerContent.Headers.ContentLength;
-            var progressStream = new ProgressWriteStream(stream, totalLength, _progress);
-            await _innerContent.CopyToAsync(progressStream, cancellationToken);
-            _progress.Report(new FeedbackUploadProgress(progressStream.BytesWritten, totalLength, IsComplete: true));
-        }
-
-        private sealed class ProgressWriteStream(Stream inner, long? totalLength, IProgress<FeedbackUploadProgress> progress) : Stream
-        {
-            private static readonly TimeSpan ReportInterval = TimeSpan.FromMilliseconds(200);
-            private long _lastReportTimestamp;
-
-            public long BytesWritten { get; private set; }
-
-            public override bool CanRead => false;
-            public override bool CanSeek => false;
-            public override bool CanWrite => true;
-            public override long Length => throw new NotSupportedException();
-            public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
-
-            public override void Flush() => inner.Flush();
-            public override Task FlushAsync(CancellationToken cancellationToken) => inner.FlushAsync(cancellationToken);
-
-            public override void Write(byte[] buffer, int offset, int count)
-            {
-                inner.Write(buffer, offset, count);
-                Report(count);
-            }
-
-            public override async Task WriteAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken)
-            {
-                await inner.WriteAsync(buffer.AsMemory(offset, count), cancellationToken);
-                Report(count);
-            }
-
-            public override async ValueTask WriteAsync(ReadOnlyMemory<byte> buffer, CancellationToken cancellationToken = default)
-            {
-                await inner.WriteAsync(buffer, cancellationToken);
-                Report(buffer.Length);
-            }
-
-            private void Report(int count)
-            {
-                if (count == 0)
-                    return;
-
-                BytesWritten += count;
-                long now = Stopwatch.GetTimestamp();
-                if (BytesWritten != count && Stopwatch.GetElapsedTime(_lastReportTimestamp, now) < ReportInterval)
-                    return;
-
-                _lastReportTimestamp = now;
-                progress.Report(new FeedbackUploadProgress(BytesWritten, totalLength, IsComplete: false));
-            }
-
-            public override int Read(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-            public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-            public override void SetLength(long value) => throw new NotSupportedException();
-        }
-
-        protected override bool TryComputeLength(out long length)
-        {
-            var contentLength = _innerContent.Headers.ContentLength;
-            length = contentLength ?? -1;
-            return contentLength.HasValue;
-        }
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-                _innerContent.Dispose();
-            base.Dispose(disposing);
-        }
-    }
-
     /// <summary>
     /// FeedbackWindow — allows users to send feedback with log files, screenshots, and attachments.
     /// </summary>
@@ -183,6 +84,8 @@ namespace ColorVision.UI.Desktop.Feedback
         private readonly ObservableCollection<CollectorItem> _collectorItems = new();
         private readonly HashSet<string> _generatedDiagnosticPackages = new(StringComparer.OrdinalIgnoreCase);
         private CancellationTokenSource? _uploadCancellation;
+        private FeedbackUploadDraft? _pending;
+        private bool _closed;
         private bool _placeholderActive = true;
         private DateTimeOffset? _diagnosticsCollectedAtUtc;
 
@@ -197,8 +100,18 @@ namespace ColorVision.UI.Desktop.Feedback
         {
             InitializeComponent();
             this.ApplyCaption();
-            Closed += (_, _) => _uploadCancellation?.Cancel();
+            Closed += (_, _) =>
+            {
+                _closed = true;
+                _uploadCancellation?.Cancel();
+            };
             ApplyInitialDraft(initialMessage, initialAttachmentPaths);
+            if (_placeholderActive && _attachments.Count == 0)
+            {
+                LoadPendingDrafts();
+                MessageTextBox.TextChanged += (_, _) => UpdatePendingVisibility();
+                _attachments.CollectionChanged += (_, _) => UpdatePendingVisibility();
+            }
         }
 
         private void ApplyInitialDraft(
@@ -629,126 +542,204 @@ namespace ColorVision.UI.Desktop.Feedback
             }
         }
 
+        private void LoadPendingDrafts()
+        {
+            try
+            {
+                var pending = FeedbackUploadStore.Default.Load();
+                PendingDrafts.ItemsSource = pending;
+                PendingDrafts.SelectedIndex = 0;
+                UpdatePendingVisibility();
+            }
+            catch (Exception ex)
+            {
+                log.Warn("Could not load feedback drafts.", ex);
+                StatusText.Text = Properties.Resources.FeedbackDraftReadFailed;
+            }
+        }
+
+        private bool CanRestore => _pending == null && _attachments.Count == 0
+            && (_placeholderActive || string.IsNullOrWhiteSpace(MessageTextBox.Text));
+
+        private void UpdatePendingVisibility()
+        {
+            PendingPanel.Visibility = CanRestore && PendingDrafts.HasItems ? Visibility.Visible : Visibility.Collapsed;
+        }
+
+        private void Restore_Click(object sender, RoutedEventArgs e)
+        {
+            if (!CanRestore || PendingDrafts.SelectedItem is not FeedbackUploadDraft draft)
+                return;
+            _pending = draft;
+            PendingPanel.Visibility = Visibility.Collapsed;
+            _placeholderActive = false;
+            MessageTextBox.Text = draft.Fields["message"];
+            MessageTextBox.SetResourceReference(Control.ForegroundProperty, "GlobalTextBrush");
+            foreach (var file in draft.Files)
+            {
+                _attachments.Add(new AttachmentItem { FilePath = file.Path });
+                if (file.Generated)
+                    _generatedDiagnosticPackages.Add(file.Path);
+            }
+            _diagnosticsCollectedAtUtc = DateTimeOffset.TryParse(draft.Fields.GetValueOrDefault("diagnosticsCollectedAt"),
+                out var collected) ? collected : null;
+            StatusText.Text = Properties.Resources.FeedbackUploadPaused;
+            SetInputEnabled(true);
+        }
+
+        private void Forget_Click(object sender, RoutedEventArgs e)
+        {
+            if (_pending == null || MessageBox.Show(this, Properties.Resources.FeedbackForgetConfirm,
+                    Properties.Resources.SendFeedback, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
+                return;
+            try
+            {
+                FeedbackUploadStore.Default.Remove(_pending);
+                _pending = null;
+                LoadPendingDrafts();
+                UploadProgressPanel.Visibility = Visibility.Collapsed;
+                StatusText.Text = string.Empty;
+                SetInputEnabled(true);
+            }
+            catch (Exception ex)
+            {
+                StatusText.Text = ex.Message;
+            }
+        }
+
+        private Dictionary<string, string> CreateFields(string message)
+        {
+            var fields = new Dictionary<string, string>
+            {
+                ["message"] = message,
+                ["userName"] = Environment.UserName,
+                ["machineName"] = Environment.MachineName,
+                ["appVersion"] = typeof(FeedbackWindow).Assembly.GetName().Version?.ToString() ?? "",
+                ["machineInfo"] = $"{Environment.MachineName} / {Environment.OSVersion}",
+                ["clientSubmittedAt"] = FormatFeedbackTimestamp(DateTimeOffset.UtcNow)
+            };
+            if (_diagnosticsCollectedAtUtc is DateTimeOffset collected)
+                fields["diagnosticsCollectedAt"] = FormatFeedbackTimestamp(collected);
+            return fields;
+        }
+
+        private void ShowProgress(FeedbackUploadProgress transfer)
+        {
+            UploadSizeText.Text = string.Format(Properties.Resources.FeedbackConfirmed,
+                FormatUploadSize(transfer.Confirmed, transfer.Total));
+            UploadProgressBar.IsIndeterminate = false;
+            UploadProgressBar.Value = transfer.Percent;
+            UploadSpeedText.Text = string.Empty;
+            if (transfer.Retry > 0)
+            {
+                StatusText.Text = string.Format(Properties.Resources.FeedbackRetrying, transfer.Retry);
+                return;
+            }
+            if (transfer.Confirmed == transfer.Total)
+            {
+                StatusText.Text = Properties.Resources.FeedbackSaving;
+                return;
+            }
+            string status = Properties.Resources.Sending;
+            if (transfer.BytesPerSecond > 0)
+            {
+                UploadSpeedText.Text = $"{FormatFileSize((long)transfer.BytesPerSecond)}/s";
+                double seconds = Math.Ceiling((transfer.Total - transfer.Confirmed) / transfer.BytesPerSecond);
+                if (seconds < TimeSpan.FromDays(1).TotalSeconds)
+                {
+                    var remaining = TimeSpan.FromSeconds(seconds);
+                    string time = remaining.ToString(remaining.TotalHours >= 1 ? @"h\:mm\:ss" : @"m\:ss", CultureInfo.InvariantCulture);
+                    status += " · " + string.Format(Properties.Resources.UploadEstimatedRemaining, time);
+                }
+            }
+            StatusText.Text = status;
+        }
+
         private async void Send_Click(object sender, RoutedEventArgs e)
         {
             string message = _placeholderActive ? string.Empty : MessageTextBox.Text.Trim();
-
             SetInputEnabled(false);
-
-            if (!HasDiagnosticPackage() && _collectorItems.Any(c => c.IsChecked))
+            if (_pending == null && !HasDiagnosticPackage() && _collectorItems.Any(c => c.IsChecked))
                 await AddLogPackageAttachmentAsync(false);
-
-            if (string.IsNullOrEmpty(message) && _attachments.Count == 0)
+            if (_closed)
+                return;
+            if ((string.IsNullOrEmpty(message) && _attachments.Count == 0) || _attachments.Count > 10)
             {
                 SetInputEnabled(true);
-                MessageBox.Show(this, Properties.Resources.FeedbackEmptyWarning, Properties.Resources.SendFeedback, MessageBoxButton.OK, MessageBoxImage.Warning);
+                MessageBox.Show(this, _attachments.Count > 10 ? Properties.Resources.FeedbackTooManyFiles : Properties.Resources.FeedbackEmptyWarning,
+                    Properties.Resources.SendFeedback, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
+            using var cancellation = new CancellationTokenSource();
+            _uploadCancellation = cancellation;
+            var token = cancellation.Token;
+            string[] paths = _attachments.Select(file => file.FilePath).ToArray();
+            var fields = _pending?.Fields ?? CreateFields(message);
             UploadProgressBar.Value = 0;
-            UploadProgressBar.IsIndeterminate = false;
-            UploadSizeText.Text = FormatUploadSize(0, null);
+            UploadProgressBar.IsIndeterminate = true;
+            UploadSizeText.Text = string.Empty;
             UploadSpeedText.Text = string.Empty;
             UploadProgressPanel.Visibility = Visibility.Visible;
-            StatusText.Text = Properties.Resources.Sending + "...";
-
-            using var uploadCancellation = new CancellationTokenSource();
-            _uploadCancellation = uploadCancellation;
-            bool uploadCompleted = false;
-            bool feedbackSubmitted = false;
+            StatusText.Text = paths.Length == 0 ? Properties.Resources.Sending : Properties.Resources.FeedbackPreparing;
             try
             {
                 Uri endpoint = UpdateHistoryDeviceIdentity.OfficialFeedbackEndpoint;
-                using var form = new MultipartFormDataContent();
-
-                form.Add(new StringContent(message), "message");
-                form.Add(new StringContent(Environment.UserName), "userName");
-                form.Add(new StringContent(Environment.MachineName), "machineName");
-                form.Add(new StringContent(typeof(FeedbackWindow).Assembly.GetName().Version?.ToString() ?? ""), "appVersion");
-                form.Add(new StringContent($"{Environment.MachineName} / {Environment.OSVersion}"), "machineInfo");
-                form.Add(new StringContent(FormatFeedbackTimestamp(DateTimeOffset.UtcNow)), "clientSubmittedAt");
-                if (_diagnosticsCollectedAtUtc is DateTimeOffset collectedAt)
-                    form.Add(new StringContent(FormatFeedbackTimestamp(collectedAt)), "diagnosticsCollectedAt");
-
-                string? updateDeviceId = await FeedbackUploadDeviceIdentity.TryGetAsync(endpoint, uploadCancellation.Token);
-
-                foreach (var attachment in _attachments)
+                string? deviceId = await FeedbackUploadDeviceIdentity.TryGetAsync(endpoint, token);
+                bool legacy = paths.Length == 0;
+                if (!legacy)
                 {
-                    if (File.Exists(attachment.FilePath))
+                    using var sources = new FeedbackUploadSources();
+                    bool resuming = _pending != null;
+                    var draft = await Task.Run(() => sources.OpenAsync(fields, paths, _generatedDiagnosticPackages, _pending, token), token);
+                    token.ThrowIfCancellationRequested();
+                    if (!resuming)
+                        FeedbackUploadStore.Default.Save(draft);
+                    _pending = draft;
+                    PendingPanel.Visibility = Visibility.Collapsed;
+                    CancelButton.Content = Properties.Resources.FeedbackPause;
+                    StatusText.Text = Properties.Resources.Sending;
+                    var progress = new Progress<FeedbackUploadProgress>(transfer =>
                     {
-                        var fileContent = new StreamContent(File.OpenRead(attachment.FilePath));
-                        form.Add(fileContent, "files", attachment.FileName);
+                        if (_uploadCancellation == cancellation && !token.IsCancellationRequested && _pending != null)
+                            ShowProgress(transfer);
+                    });
+                    using var http = FeedbackUploadClient.CreateClient();
+                    var client = new FeedbackUploadClient(http, endpoint, store: FeedbackUploadStore.Default);
+                    string? id = await client.UploadAsync(draft, sources, deviceId, resuming, progress, token);
+                    legacy = id == null;
+                    if (legacy)
+                    {
+                        FeedbackUploadStore.Default.Remove(draft);
+                        _pending = null;
+                        CancelButton.Content = Properties.Resources.Cancel;
+                        StatusText.Text = Properties.Resources.FeedbackLegacy;
                     }
                 }
+                if (legacy)
+                    await FeedbackUploadClient.SendLegacyAsync(endpoint, fields, paths, deviceId, token);
 
-                long? totalBytes = form.Headers.ContentLength;
-                UploadSizeText.Text = FormatUploadSize(0, totalBytes);
-                var uploadWatch = Stopwatch.StartNew();
-                var progress = new Progress<FeedbackUploadProgress>(transfer =>
+                _uploadCancellation = null;
+                if (_pending != null)
                 {
-                    if (uploadCompleted || uploadCancellation.IsCancellationRequested)
-                        return;
-
-                    UploadSizeText.Text = FormatUploadSize(transfer.BytesSent, transfer.TotalBytes);
-                    UploadProgressBar.IsIndeterminate = !transfer.IsComplete && transfer.TotalBytes is not > 0;
-                    if (transfer.IsComplete)
-                    {
-                        UploadProgressBar.Value = 100;
-                        UploadSpeedText.Text = string.Empty;
-                        StatusText.Text = Properties.Resources.UploadWaitingForConfirmation;
-                        return;
-                    }
-
-                    int percent = transfer.TotalBytes is > 0
-                        ? (int)Math.Min(99, 100.0 * transfer.BytesSent / transfer.TotalBytes.Value)
-                        : 0;
-                    UploadProgressBar.Value = percent;
-                    string status = Properties.Resources.Sending;
-
-                    double elapsedSeconds = uploadWatch.Elapsed.TotalSeconds;
-                    if (elapsedSeconds >= 1 && transfer.BytesSent > 0)
-                    {
-                        double bytesPerSecond = transfer.BytesSent / elapsedSeconds;
-                        UploadSpeedText.Text = $"{FormatFileSize((long)bytesPerSecond)}/s";
-                        if (transfer.TotalBytes is long total && total > transfer.BytesSent)
-                        {
-                            double seconds = (total - transfer.BytesSent) / bytesPerSecond;
-                            if (elapsedSeconds >= 3 && seconds < TimeSpan.FromDays(1).TotalSeconds)
-                            {
-                                var remaining = TimeSpan.FromSeconds(Math.Ceiling(seconds));
-                                string time = remaining.TotalHours >= 1
-                                    ? remaining.ToString(@"h\:mm\:ss", CultureInfo.InvariantCulture)
-                                    : remaining.ToString(@"m\:ss", CultureInfo.InvariantCulture);
-                                status += " · " + string.Format(Properties.Resources.UploadEstimatedRemaining, time);
-                            }
-                        }
-                    }
-                    StatusText.Text = status;
-                });
-
-                using var progressContent = new ProgressableStreamContent(form, progress);
-                using var httpClient = FeedbackUploadDeviceIdentity.CreateClient(updateDeviceId);
-                using var response = await httpClient.PostAsync(endpoint, progressContent, uploadCancellation.Token);
-                uploadCompleted = true;
-                if (response.IsSuccessStatusCode)
-                {
-                    feedbackSubmitted = true;
-                    UploadProgressBar.Value = 100;
-                    string sentMessage = Properties.Resources.FeedbackSent;
-                    StatusText.Text = sentMessage;
-                    MessageBox1.Show(this, sentMessage, Properties.Resources.SendFeedback, MessageBoxButton.OK, MessageBoxImage.Information);
-                    this.Close();
+                    ShowProgress(new(_pending.Total, _pending.Total));
+                    try { FeedbackUploadStore.Default.Remove(_pending); }
+                    catch (Exception ex) { log.Warn("Could not remove completed feedback draft.", ex); }
+                    _pending = null;
                 }
-                else
-                {
-                    string body = await response.Content.ReadAsStringAsync();
-                    StatusText.Text = string.Format(Properties.Resources.SendFailed, response.StatusCode);
-                    log.Error($"Feedback send failed: {response.StatusCode} {body}");
-                }
+                CleanupCollectedFiles(_generatedDiagnosticPackages);
+                _generatedDiagnosticPackages.Clear();
+                if (_closed)
+                    return;
+                UploadProgressBar.IsIndeterminate = false;
+                UploadProgressBar.Value = 100;
+                StatusText.Text = Properties.Resources.FeedbackSent;
+                MessageBox1.Show(this, Properties.Resources.FeedbackSent, Properties.Resources.SendFeedback, MessageBoxButton.OK, MessageBoxImage.Information);
+                Close();
             }
-            catch (OperationCanceledException) when (uploadCancellation.IsCancellationRequested)
+            catch (OperationCanceledException) when (token.IsCancellationRequested)
             {
-                // Closing the window cancels the in-flight upload.
+                StatusText.Text = Properties.Resources.FeedbackUploadPaused;
             }
             catch (Exception ex)
             {
@@ -757,16 +748,10 @@ namespace ColorVision.UI.Desktop.Feedback
             }
             finally
             {
-                uploadCompleted = true;
+                _uploadCancellation = null;
                 UploadProgressBar.IsIndeterminate = false;
                 UploadSpeedText.Text = string.Empty;
-                _uploadCancellation = null;
-                // Multipart content has disposed its file streams before this cleanup runs.
-                if (feedbackSubmitted)
-                {
-                    CleanupCollectedFiles(_generatedDiagnosticPackages);
-                    _generatedDiagnosticPackages.Clear();
-                }
+                CancelButton.Content = Properties.Resources.Cancel;
                 SetInputEnabled(true);
             }
         }
@@ -799,6 +784,11 @@ namespace ColorVision.UI.Desktop.Feedback
         private void SetInputEnabled(bool isEnabled)
         {
             SendButton.IsEnabled = isEnabled;
+            SendButton.Content = _pending == null ? Properties.Resources.SendFeedback : Properties.Resources.FeedbackResume;
+            ForgetButton.Visibility = isEnabled && _pending != null ? Visibility.Visible : Visibility.Collapsed;
+            PendingPanel.IsEnabled = isEnabled;
+            isEnabled &= _pending == null;
+            MessageTextBox.IsReadOnly = !isEnabled;
             PackLogsButton.IsEnabled = isEnabled;
             ClearDiagnosticsButton.IsEnabled = isEnabled && _collectorItems.Any(item => item.Collector is IFeedbackDiagnosticCleanupSource);
             AddFileButton.IsEnabled = isEnabled;
@@ -828,7 +818,10 @@ namespace ColorVision.UI.Desktop.Feedback
 
         private void Cancel_Click(object sender, RoutedEventArgs e)
         {
-            this.Close();
+            if (_pending != null && _uploadCancellation != null)
+                _uploadCancellation.Cancel();
+            else
+                Close();
         }
 
         internal readonly record struct LogPackageResult(string ZipPath, int TotalFiles, DateTimeOffset CollectedAtUtc);

@@ -105,20 +105,16 @@ def collect_uploaded_files(files: Any) -> list[UploadedFile]:
     ]
 
 
-def save_feedback(
-    storage: Path,
+def prepare_feedback_metadata(
     *,
     form: Any,
-    files: Any,
     remote_addr: str | None,
-    max_feedback_files: int,
     max_feedback_field_length: int,
-    sanitize_filename: Callable[[str], str],
     hash_ip: Callable[[str | None], str],
     owner_user_id: int | None = None,
     owner_username: str = "",
     header_update_device_id: str | None = None,
-) -> FeedbackSaveResult:
+) -> dict[str, Any]:
     message = read_limited_form_value(
         form,
         "message",
@@ -163,38 +159,13 @@ def save_feedback(
         "diagnosticsCollectedAt",
     )
 
-    uploaded_files = collect_uploaded_files(files)
-    if len(uploaded_files) > max_feedback_files:
-        raise FeedbackValidationError(f"A maximum of {max_feedback_files} files is allowed")
-    if not message and not uploaded_files:
-        raise FeedbackValidationError("Message or at least one file is required")
-
-    now = datetime.now(timezone.utc)
-    feedback_id = build_feedback_id(
-        now,
-        message=message,
-        user_name=user_name,
-        machine_name=machine_name,
-    )
-    machine_dir = storage / "Feedback" / _safe_machine_slug(machine_name)
-    from services.feedback_admin import _is_link
-    for ancestor in (storage / "Feedback", machine_dir):
-        if ancestor.exists() and _is_link(ancestor):
-            raise FeedbackValidationError("Feedback storage cannot use a linked directory")
-    feedback_dir = machine_dir / feedback_id
-    feedback_dir.mkdir(parents=True, exist_ok=True)
-
     metadata: dict[str, Any] = {
-        "feedbackId": feedback_id,
         "message": message,
         "userName": user_name,
         "appVersion": app_version,
         "machineInfo": machine_info,
         "machineName": machine_name,
         "clientIp": hash_ip(remote_addr),
-        "createdAt": now.isoformat(),
-        "serverReceivedAt": now.isoformat(),
-        "serverReceivedTimeZone": "UTC",
         "clientSubmittedAt": client_submitted_at or None,
         "diagnosticsCollectedAt": diagnostics_collected_at or None,
         "ownerUserId": owner_user_id if isinstance(owner_user_id, int) and owner_user_id > 0 else None,
@@ -204,20 +175,77 @@ def save_feedback(
     update_device_id = header_update_device_id if is_update_device_id(header_update_device_id) else form.get("updateDeviceId")
     if is_update_device_id(update_device_id):
         metadata["updateDeviceId"] = update_device_id
+    return metadata
+
+
+def assign_feedback_receipt(metadata: dict[str, Any]) -> None:
+    now = datetime.now(timezone.utc)
+    metadata.update(
+        feedbackId=build_feedback_id(now, message=metadata["message"], user_name=metadata["userName"],
+                                     machine_name=metadata["machineName"]),
+        createdAt=now.isoformat(), serverReceivedAt=now.isoformat(), serverReceivedTimeZone="UTC",
+    )
+
+
+def feedback_destination(storage: Path, metadata: dict[str, Any]) -> Path:
+    from services.feedback_admin import _is_link
+    machine_dir = storage / "Feedback" / _safe_machine_slug(metadata["machineName"])
+    for ancestor in (storage / "Feedback", machine_dir):
+        if ancestor.exists() and _is_link(ancestor):
+            raise FeedbackValidationError("Feedback storage cannot use a linked directory")
+    return machine_dir / metadata["feedbackId"]
+
+
+def attachment_name(filename: str, sanitize_filename: Callable[[str], str]) -> str:
+    safe_name = sanitize_filename(filename)
+    if (not safe_name or safe_name in {".", ".."} or safe_name.endswith((" ", "."))
+            or any(ord(c) < 32 or c in "/\\:" for c in safe_name)
+            or _is_reserved_attachment_name(safe_name)):
+        raise FeedbackValidationError("Attachment filename is reserved")
+    return safe_name
+
+
+def save_feedback(
+    storage: Path,
+    *,
+    form: Any,
+    files: Any,
+    remote_addr: str | None,
+    max_feedback_files: int,
+    max_feedback_field_length: int,
+    sanitize_filename: Callable[[str], str],
+    hash_ip: Callable[[str | None], str],
+    owner_user_id: int | None = None,
+    owner_username: str = "",
+    header_update_device_id: str | None = None,
+) -> FeedbackSaveResult:
+    metadata = prepare_feedback_metadata(
+        form=form, remote_addr=remote_addr, max_feedback_field_length=max_feedback_field_length,
+        hash_ip=hash_ip, owner_user_id=owner_user_id, owner_username=owner_username,
+        header_update_device_id=header_update_device_id,
+    )
+    uploaded_files = collect_uploaded_files(files)
+    if len(uploaded_files) > max_feedback_files:
+        raise FeedbackValidationError(f"A maximum of {max_feedback_files} files is allowed")
+    if not metadata["message"] and not uploaded_files:
+        raise FeedbackValidationError("Message or at least one file is required")
+    assign_feedback_receipt(metadata)
+    feedback_dir = feedback_destination(storage, metadata)
+    feedback_dir.mkdir(parents=True, exist_ok=True)
 
     for uploaded in uploaded_files:
-        safe_name = sanitize_filename(uploaded.filename)
-        if not safe_name or _is_reserved_attachment_name(safe_name):
-            raise FeedbackValidationError("Attachment filename is reserved")
+        safe_name = attachment_name(uploaded.filename, sanitize_filename)
         output_path = unique_output_path(feedback_dir, safe_name)
         uploaded.save(str(output_path))
         metadata["files"].append(output_path.name)
 
-    if not message and not metadata["files"]:
-        raise FeedbackValidationError("Message or at least one valid file is required")
+    write_feedback_json(feedback_dir / "feedback.json", metadata)
+    refresh_feedback_index(storage)
+    return FeedbackSaveResult(metadata["feedbackId"], feedback_dir, metadata)
 
-    metadata_path = feedback_dir / "feedback.json"
-    temporary_path = feedback_dir / f".feedback.json.{uuid.uuid4().hex}.tmp"
+
+def write_feedback_json(metadata_path: Path, metadata: dict[str, Any]) -> None:
+    temporary_path = metadata_path.with_name(f".{metadata_path.name}.{uuid.uuid4().hex}.tmp")
     encoded = (json.dumps(metadata, indent=2, ensure_ascii=False) + "\n").encode("utf-8")
     try:
         with temporary_path.open("xb") as metadata_file:
@@ -229,15 +257,11 @@ def save_feedback(
         if temporary_path.exists():
             temporary_path.unlink()
 
+
+def refresh_feedback_index(storage: Path) -> None:
     try:
         from services.feedback_admin import write_feedback_index
         write_feedback_index(storage)
     except OSError:
         logging.getLogger(__name__).warning("Feedback saved, but share index refresh failed", exc_info=True)
-
-    return FeedbackSaveResult(
-        feedback_id=feedback_id,
-        feedback_dir=feedback_dir,
-        metadata=metadata,
-    )
 

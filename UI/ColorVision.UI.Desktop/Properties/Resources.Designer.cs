@@ -2427,16 +2427,23 @@ namespace ColorVision.UI.Desktop.Properties {
             }
         }
 
-        /// <summary>
-        ///   查找类似 上传完成，等待服务器确认... 的本地化字符串。
-        /// </summary>
-        public static string UploadWaitingForConfirmation {
-            get {
-                return ResourceManager.GetString("UploadWaitingForConfirmation", resourceCulture);
-            }
-        }
+        public static string FeedbackConfirmed => ResourceManager.GetString("FeedbackConfirmed", resourceCulture);
+        public static string FeedbackDraftReadFailed => ResourceManager.GetString("FeedbackDraftReadFailed", resourceCulture);
+        public static string FeedbackFileChanged => ResourceManager.GetString("FeedbackFileChanged", resourceCulture);
+        public static string FeedbackForget => ResourceManager.GetString("FeedbackForget", resourceCulture);
+        public static string FeedbackForgetConfirm => ResourceManager.GetString("FeedbackForgetConfirm", resourceCulture);
+        public static string FeedbackInvalidReceipt => ResourceManager.GetString("FeedbackInvalidReceipt", resourceCulture);
+        public static string FeedbackLegacy => ResourceManager.GetString("FeedbackLegacy", resourceCulture);
+        public static string FeedbackPause => ResourceManager.GetString("FeedbackPause", resourceCulture);
+        public static string FeedbackPreparing => ResourceManager.GetString("FeedbackPreparing", resourceCulture);
+        public static string FeedbackReceiptExpired => ResourceManager.GetString("FeedbackReceiptExpired", resourceCulture);
+        public static string FeedbackRestore => ResourceManager.GetString("FeedbackRestore", resourceCulture);
+        public static string FeedbackResume => ResourceManager.GetString("FeedbackResume", resourceCulture);
+        public static string FeedbackRetrying => ResourceManager.GetString("FeedbackRetrying", resourceCulture);
+        public static string FeedbackSaving => ResourceManager.GetString("FeedbackSaving", resourceCulture);
+        public static string FeedbackTooManyFiles => ResourceManager.GetString("FeedbackTooManyFiles", resourceCulture);
+        public static string FeedbackUploadPaused => ResourceManager.GetString("FeedbackUploadPaused", resourceCulture);
 
-        
         /// <summary>
         ///   查找类似 支持 HTTP、HTTPS、FTP 和磁力链接。多个链接可换行或用分号分隔。 的本地化字符串。
         /// </summary>
