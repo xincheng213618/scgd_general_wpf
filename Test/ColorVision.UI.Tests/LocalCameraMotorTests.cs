@@ -845,26 +845,40 @@ public class LocalCameraMotorTests
     }
 
     [Fact]
-    public void HeadlessFocusLogsOneBoundaryWarningWithoutFailingTheMeasurement()
+    public void HeadlessFocusLogsEverySampleAndOnlyWarnsAtTheBoundary()
     {
         var native = new FakeMotor { FocusPosition = -20 };
+        var expected = new List<string>();
+        int index = 0;
+        native.OnSample = () =>
+        {
+            double score = 1000000 - Math.Pow(native.Position - native.FocusPosition, 2);
+            expected.Add(FormattableString.Invariant($"[LocalAutoFocus] Sample Port=COM791 Index={++index} TargetPosition={native.Position} Score={score:R}"));
+        };
         using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), Configuration(), motorNative: native);
         session.Open("boundary-camera", TakeImageMode.Measure_Normal, 16);
         var logger = (Logger)LogManager.GetLogger(typeof(LocalCameraSession).Assembly, typeof(LocalCameraSession)).Logger;
+        var motorLogger = (Logger)LogManager.GetLogger(typeof(LocalCameraMotorSession).Assembly, typeof(LocalCameraMotorSession)).Logger;
         var hierarchy = Assert.IsType<Hierarchy>(logger.Repository);
         bool configured = hierarchy.Configured;
         Level level = logger.Level;
+        Level motorLevel = motorLogger.Level;
         var appender = new MemoryAppender();
         try
         {
             hierarchy.Configured = true;
             logger.Level = Level.Info;
+            motorLogger.Level = Level.Info;
             logger.AddAppender(appender);
+            motorLogger.AddAppender(appender);
             var result = session.AutoFocus(Settings(), 10, 1);
             Assert.Equal(0, result.Position);
+            index = 0;
             native.FocusPosition = 463;
             Assert.Equal(463, session.AutoFocus(Settings(), 10, 1).Position);
             var events = appender.GetEvents();
+            var samples = events.Where(e => e.Level == Level.Info && e.RenderedMessage?.StartsWith("[LocalAutoFocus] Sample ", StringComparison.Ordinal) == true);
+            Assert.Equal(expected, samples.Select(e => e.RenderedMessage));
             var warning = Assert.Single(events, e => e.RenderedMessage?.Contains("[LocalAutoFocus] SearchBoundary Camera=boundary-camera") == true);
             Assert.Equal(Level.Warn, warning.Level);
             Assert.Contains("Boundary=Lower Position=0 TemplateRange=[0,1000]", warning.RenderedMessage);
@@ -872,6 +886,8 @@ public class LocalCameraMotorTests
         }
         finally
         {
+            motorLogger.RemoveAppender(appender);
+            motorLogger.Level = motorLevel;
             logger.RemoveAppender(appender);
             logger.Level = level;
             hierarchy.Configured = configured;

@@ -671,6 +671,7 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
             return ReadPosition(timeout, operation, () => focus.Remaining(watch.ElapsedMilliseconds, token, operation));
         }
         int initialPosition = ReadFocusPosition("读取本地电机位置");
+        int sampleIndex = 0;
         double movementMs = 0, evaluationMs = 0;
 
         void MoveForFocus(int position, string operation)
@@ -699,6 +700,7 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
             long started = Stopwatch.GetTimestamp();
             CheckFocusOperation(native.EvaluateFocus(cameraHandle, focus.Evaluation, out double value, preview), focus, watch.ElapsedMilliseconds, "自动对焦取图评价", token);
             evaluationMs += Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+            log.Info(FormattableString.Invariant($"[LocalAutoFocus] Sample Port={settings.Port} Index={++sampleIndex} TargetPosition={position} Score={value:R}"));
             progress?.Invoke(position, vid, value);
             return value;
         }, (position, _) => MoveForFocus(position, $"移动至最佳对焦位置 {position}"), token, () => watch.ElapsedMilliseconds, initialPosition);
