@@ -422,6 +422,11 @@
                     </Grid>
                 </Grid>
             </Border>
+            <ScrollViewer x:Name="SetupFailure" Grid.Column="2" Visibility="Collapsed"
+                          VerticalScrollBarVisibility="Auto" Padding="28">
+                <TextBlock x:Name="SetupFailureText" TextWrapping="Wrap" FontSize="15"
+                           Foreground="{DynamicResource GlobalTextBrush}"/>
+            </ScrollViewer>
         </Grid>
 
         <Border Grid.Row="2"

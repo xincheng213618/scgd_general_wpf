@@ -683,6 +683,7 @@
   <data name="Treemap_Error" xml:space="preserve"><value>Error</value></data>
   <data name="Treemap_Prompt" xml:space="preserve"><value>Prompt</value></data>
   <data name="Treemap_SelectValidDir" xml:space="preserve"><value>Please select a valid directory first.</value></data>
+  <data name="Wizard_SetupInterrupted" xml:space="preserve"><value>設定未完成。請關閉精靈，檢查下列元件或記錄後再試。</value></data>
   <data name="Wizard_Intro" xml:space="preserve"><value>完成必要的環境檢查和服務設定後即可使用 ColorVision。</value></data>
   <data name="Wizard_StepProgressFormat" xml:space="preserve"><value>步驟 {0} / {1}</value></data>
   <data name="Wizard_Required" xml:space="preserve"><value>必需</value></data>

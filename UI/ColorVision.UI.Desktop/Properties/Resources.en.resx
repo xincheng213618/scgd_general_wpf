@@ -771,6 +771,7 @@
   <data name="Treemap_SelectValidDir" xml:space="preserve">
     <value>Please select a valid directory first.</value>
   </data>
+  <data name="Wizard_SetupInterrupted" xml:space="preserve"><value>Setup could not finish. Close the wizard and check the component or log below before trying again.</value></data>
   <data name="Wizard_Intro" xml:space="preserve"><value>Complete the required environment checks and service configuration to get ColorVision ready.</value></data>
   <data name="Wizard_StepProgressFormat" xml:space="preserve"><value>Step {0} of {1}</value></data>
   <data name="Wizard_Required" xml:space="preserve"><value>Required</value></data>

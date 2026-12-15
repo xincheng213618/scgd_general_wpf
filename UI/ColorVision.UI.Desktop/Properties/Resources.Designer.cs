@@ -2573,6 +2573,15 @@ namespace ColorVision.UI.Desktop.Properties {
         }
         
         /// <summary>
+        ///   查找类似 配置未完成。请关闭向导，检查以下组件或日志后重试。 的本地化字符串。
+        /// </summary>
+        public static string Wizard_SetupInterrupted {
+            get {
+                return ResourceManager.GetString("Wizard_SetupInterrupted", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 步骤 {0} / {1} 的本地化字符串。
         /// </summary>
         public static string Wizard_StepProgressFormat {
