@@ -5,7 +5,6 @@ using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.Tooling;
 using ColorVision.UI;
 using System;
-using System.ComponentModel;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Linq;
@@ -52,7 +51,7 @@ namespace ColorVision.ImageEditor
         public ObservableCollection<IEditorTool> IEditorTools { get; set; } = new ObservableCollection<IEditorTool>();
         public ObservableCollection<IIEditorToolContextMenu> IIEditorToolContextMenus { get; set; } = new ObservableCollection<IIEditorToolContextMenu>();
         public ObservableCollection<IImageComponent> IImageComponents { get; set; } = new ObservableCollection<IImageComponent>();
-        public Dictionary<string, IImageOpen> IImageOpens { get; set; } = new Dictionary<string, IImageOpen>();
+        public Dictionary<string, IImageOpen> IImageOpens { get; set; }
         public ObservableCollection<IDVContextMenu> ContextMenuProviders { get; set; } = new ObservableCollection<IDVContextMenu>();
 
 
@@ -96,24 +95,7 @@ namespace ColorVision.ImageEditor
                 IImageComponents.Add(item);
             }
 
-            // 加载图像打开器
-            foreach (var type in assemblyService.GetImplementationTypes(typeof(IImageOpen)))
-            {
-                var attr = type.GetCustomAttributes(typeof(FileExtensionAttribute), false)
-                    .Cast<FileExtensionAttribute>().FirstOrDefault();
-                if (attr != null)
-                {
-                    foreach (var ext in attr.Extensions)
-                    {
-                        var extLower = ext.ToLowerInvariant();
-
-                        if (Activator.CreateInstance(type, context) is IImageOpen instance)
-                        {
-                            IImageOpens.Add(extLower, instance);
-                        }
-                    }
-                }
-            }
+            IImageOpens = ImageOpenRegistry.Create(assemblyService.GetImplementationTypes(typeof(IImageOpen)), context);
 
             RefreshToolBars();
         }

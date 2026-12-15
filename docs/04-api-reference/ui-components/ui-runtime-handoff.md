@@ -61,7 +61,7 @@ related: ["ui.index", "ui.control-catalog", "ui.configuration", "ui.settings", "
 | 状态栏 | `StatusBarManager` 通过通用帮助器构造 `IStatusBarProvider`；活动文档项另来自 IActiveDocumentStatusProvider | 全局 provider 列表非空后复用实例；RefreshAll 重取元数据，不重扫新 provider。绑定值、项目变化事件和文档切换分开，见[状态栏](./status-bar.md) |
 | 热键 | `HotkeyService` 独立发现 `IHotkeyProvider` / `IHotKey`，也接收显式注册 | 发现定义、设置草稿、窗口/全局注册和释放分层，菜单隐藏不会注销热键。见[快捷键](./hotkeys.md) |
 | 搜索 | `SearchManager` 接收 `ISearch`、`ISearchProvider`、`IDynamicSearchProvider`、`IAsyncSearchProvider` | 所见程序集序列变化才重建 provider；常规候选刷新复用实例。静态候选、动态查询和过滤见[产品搜索](./search.md) |
-| 图像打开与工具 | `IEditorToolFactory` 构造时从 `GetImplementationTypes` 取 `IImageOpen`、工具和两类右键菜单接口，类型集合在多个图像视图间复用，按接口选取可解析构造函数 | RefreshToolBars 重建已有工具的控件，不重扫类型；当前 opener 还可覆盖工具。见[编辑器上下文](./image-editor-context.md) |
+| 图像打开与工具 | `IEditorToolFactory` 构造时从 `GetImplementationTypes` 取 `IImageOpen`、工具和两类右键菜单接口，类型集合在多个图像视图间复用，按接口选取可解析构造函数。打开器按扩展名分组，优先 ImageEditor 自带实现，失败时尝试其余候选 | RefreshToolBars 重建已有工具的控件，不重扫类型；当前 opener 还可覆盖工具。见[编辑器上下文](./image-editor-context.md) |
 | Socket | `SocketJsonDispatcher` / `SocketTextDispatcher` 构造时分别从 `GetImplementationTypes` 取 handler；SocketManager 默认构造器创建二者 | 各自保留 handler 集合；JSON 按 EventName 路由，文本按独立规则派发。连接存在不证明业务调用，见[Socket 协议](./ColorVision.SocketProtocol.md) |
 | 调度 | `QuartzSchedulerManager.Start` 从 `GetImplementationTypes` 取非抽象 IJob 类型并建立任务类型目录 | 任务恢复、触发器、运行和历史是不同阶段；从 InitializationTask、任务配置与错误记录排查。见[调度](./ColorVision.Scheduler.md) |
 | Solution 编辑器 | `EditorManager` 发现 IEditor 的扩展名/通用/目录标注，也接受显式描述符注册 | 订阅 `AssembliesChanged` 后按程序集增量登记并去重（无程序集服务时退回监听 `AppDomain.AssemblyLoad`），具有自己的注册规则；不能套用菜单缓存结论。见[编辑器与文档](./editor-document-lifecycle.md) |
