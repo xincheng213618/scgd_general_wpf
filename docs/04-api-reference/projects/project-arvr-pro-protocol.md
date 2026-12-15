@@ -4,7 +4,7 @@ knowledge_type: "reference"
 status: "current"
 summary: "ARVRPro TCP/JSON 对接：初始化与 RunAll、流程启用设置、切图确认、AOI 切图节点、状态码和最终结果关联；说明分帧与并发会话限制。"
 aliases: ["ARVR TCP 协议","ARVRPRO TCP 通讯协议手册","ProjectARVRInit","SwitchPG","SwitchPGCompleted","SwitchGroup","RunAll","GetProcessEnable","SetProcessEnable","ARVRTestType","Partial applied","No enabled ARVR flow","ARVR test is busy","ProjectARVRResult","AoiSwitchPG","AOITestSwitchImageComplete","外部切图","ExternalImageSwitchNode","UseLegacyARVROutput","SNlocked"]
-code_paths: ["Projects/ProjectARVRPro/Services/SocketControl.cs","Projects/ProjectARVRPro/Services/RunAllSocket.cs","Projects/ProjectARVRPro/Services/SwitchGroupSocket.cs","Projects/ProjectARVRPro/Services/ProcessEnableSocket.cs","Projects/ProjectARVRPro/Flow/ExternalImageSwitchNode.cs","Projects/ProjectARVRPro/Services/ExternalImageSwitchService.cs","Projects/ProjectARVRPro/Services/AOITestSwitchImageCompleteHandler.cs","Projects/ProjectARVRPro/ARVRWindow.xaml.cs","Projects/ProjectARVRPro/ProjectARVRProConfig.cs","Projects/ProjectARVRPro/ObjectiveTestResult.cs","Projects/ProjectARVRPro/LegacyARVR/","UI/ColorVision.SocketProtocol/SocketManager.cs","UI/ColorVision.SocketProtocol/SocketJsonDispatcher.cs","UI/ColorVision.SocketProtocol/SocketConfig.cs"]
+code_paths: ["Projects/ProjectARVRPro/Services/SocketControl.cs","Projects/ProjectARVRPro/Services/LuxDeviceMeasurements.cs","Projects/ProjectARVRPro/Services/LocalVidFocus.cs","Projects/ProjectARVRPro/Services/RunAllSocket.cs","Projects/ProjectARVRPro/Services/SwitchGroupSocket.cs","Projects/ProjectARVRPro/Services/ProcessEnableSocket.cs","Projects/ProjectARVRPro/Flow/ExternalImageSwitchNode.cs","Projects/ProjectARVRPro/Services/ExternalImageSwitchService.cs","Projects/ProjectARVRPro/Services/AOITestSwitchImageCompleteHandler.cs","Projects/ProjectARVRPro/ARVRWindow.xaml.cs","Projects/ProjectARVRPro/ProjectARVRProConfig.cs","Projects/ProjectARVRPro/ObjectiveTestResult.cs","Projects/ProjectARVRPro/LegacyARVR/","UI/ColorVision.SocketProtocol/SocketManager.cs","UI/ColorVision.SocketProtocol/SocketJsonDispatcher.cs","UI/ColorVision.SocketProtocol/SocketConfig.cs"]
 related: ["projects.arvr-pro","projects.arvr-pro-processes","projects.arvr-pro-demo","ui.socket-protocol"]
 ---
 
@@ -136,7 +136,11 @@ RunAll 启动时取当前启用步骤列表，依次运行。`AllowTestFailures`
 {"Version":"1.0","MsgID":"vid-001","EventName":"MeasureVID","SerialNumber":"SN001","Code":0,"Msg":"OK","Data":{"VID":123.45,"Pass":true}}
 ```
 
-在 **流程处理配置 → 其他配置** 设置 **VID 相机**、测量方式、K/B 和限值，与 LUX VID 文本命令共用配置。默认使用设备列表中的首台相机。VID 测量需要本地相机。手选相机找不到或设备代码重复时，测量失败并提示检查配置。自动聚焦和微聚焦使用该相机面板的对焦模板。直接获取位置无需模板。JSON 命令独立执行本次 VID 测量。
+在 **流程处理配置 → 其他配置** 设置 **VID 相机**、测量方式、K/B 和限值，与 LUX `T0001` 共用配置。默认使用设备列表中的首台相机。VID 测量需要本地相机。手选相机找不到或设备代码重复时，测量失败并提示检查配置。JSON 命令独立执行本次 VID 测量。
+
+**自动聚焦** 和 **微聚焦** 使用相机面板的**本机参数**。相机尚无本机参数时，首次 VID 聚焦前自动复制原来选中的共享模板，保留原步进计算、清晰度阈值和超时。此后修改共享模板不会影响本机副本。缺少有效参数或转换保存失败时，本次测量失败。**直接获取位置** 不读取或转换聚焦参数。
+
+自动转换需要同时支持此功能的 ARVRPro 和 ColorVision。旧版插件仍读共享模板。新版插件在缺少 `PrepareSelectedAutoFocus` 的宿主上仍可使用共享模板，若已选本机参数则提示更新宿主。
 
 原始 VID 为有符号毫米值。修正后的屈光度为 `C = (1000 / 原始 VID) × K + B`，其中 K 无单位、B 的单位为 D。**VID 输出单位**默认 `mm`，三个选项分别输出 `1000 / C`（mm）、`1 / C`（m）和 `C`（D）。JSON 和 LUX 文本回包沿用原数值字段，LUX `B_<SN>.csv` 记录所选单位。上下限也使用该单位，填 `0` 表示关闭对应限值。原始 VID 为 `0` 或非有限值时测量失败。修正到 `0 D` 时可直接输出 `0 D`，输出为距离时按测量失败处理。
 

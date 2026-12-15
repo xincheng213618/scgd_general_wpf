@@ -1,5 +1,6 @@
 using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.Messages;
+using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Spectrum.Dao;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -9,6 +10,7 @@ using ProjectARVRPro.Process.Blank;
 using ProjectARVRPro.Process.OpticCenter;
 using ProjectARVRPro.Services;
 using System.IO;
+using System.Runtime.CompilerServices;
 
 namespace ProjectARVRPro.Tests;
 
@@ -278,6 +280,54 @@ public sealed class LuxProtocolTests
         running.Complete("duplicate");
         Assert.Equal("H0321,FIRST,00;", Assert.Single(first));
         Assert.Equal("H03AR00,SECOND,00;", Assert.Single(second));
+    }
+
+    [Fact]
+    public void VidPositionReadBypassesAllFocusSettings()
+    {
+        var local = new LocalVidFocus((_, _, _, _) => throw new InvalidOperationException(),
+            (_, _, _, _) => throw new InvalidOperationException(), (_, _, _) => throw new InvalidOperationException());
+        Assert.Null(local.Prepare(null!, LuxVidMeasurementMode.GetPosition, captureEvidence: true));
+    }
+
+    [Theory]
+    [InlineData(LuxVidMeasurementMode.AutoFocus, false, false)]
+    [InlineData(LuxVidMeasurementMode.AutoFocus, false, true)]
+    [InlineData(LuxVidMeasurementMode.FineFocus, true, false)]
+    [InlineData(LuxVidMeasurementMode.FineFocus, true, true)]
+    public void VidPreparesSelectedFocusBeforeOpeningAndPreservesExportAndCancellation(
+        LuxVidMeasurementMode mode, bool expectedFineOnly, bool captureEvidence)
+    {
+        var camera = (DeviceCamera)RuntimeHelpers.GetUninitializedObject(typeof(DeviceCamera));
+        using var stop = new CancellationTokenSource();
+        int prepared = 0, executed = 0;
+        var local = new LocalVidFocus((_, _, _, _) => throw new InvalidOperationException(),
+            (_, _, _, _) => throw new InvalidOperationException(), (selected, fineOnly, export) =>
+            {
+                prepared++;
+                Assert.Same(camera, selected);
+                Assert.Equal(expectedFineOnly, fineOnly);
+                Assert.Equal(captureEvidence, export);
+                return token =>
+                {
+                    executed++;
+                    Assert.Equal(stop.Token, token);
+                    return null!;
+                };
+            });
+        var measure = local.Prepare(camera, mode, captureEvidence);
+        Assert.NotNull(measure);
+        Assert.Equal((1, 0), (prepared, executed));
+        measure(stop.Token);
+        Assert.Equal((1, 1), (prepared, executed));
+    }
+
+    [Fact]
+    public void CurrentHostCanBindSelectedVidFocus()
+    {
+        var method = typeof(DeviceCamera).GetMethod("PrepareSelectedAutoFocus", [typeof(bool), typeof(bool)]);
+        Assert.NotNull(method);
+        Assert.NotNull(method.CreateDelegate<LocalVidFocus.PrepareFocus>());
     }
 
     [Fact]

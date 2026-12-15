@@ -1,7 +1,6 @@
 using ColorVision.Engine.Messages;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Camera;
-using ColorVision.Engine.Services.Devices.Camera.Templates.AutoFocus;
 using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.Devices.Spectrum.Dao;
 using log4net;
@@ -82,16 +81,9 @@ internal static class LuxDeviceMeasurements
         }
         LuxVidMeasurementMode mode = config.LuxVidMode;
         if (!Enum.IsDefined(mode)) throw new InvalidOperationException("请选择有效的 VID 测量方式。");
-        bool fineFocus = mode == LuxVidMeasurementMode.FineFocus;
         LocalVidFocus localFocus = LocalVidFocus.ForCamera(camera);
-        AutoFocusParam? template = null;
-        if (mode != LuxVidMeasurementMode.GetPosition)
-        {
-            DisplayCameraConfig display = camera.DisplayConfig;
-            if (display.AutoFocusTemplateIndex < 0 || display.AutoFocusTemplateIndex >= TemplateAutoFocus.Params.Count)
-                throw new InvalidOperationException($"请先在 VID 相机“{camera.Name}”上选择自动对焦模板。");
-            template = TemplateAutoFocus.Params[display.AutoFocusTemplateIndex].Value;
-        }
+        bool captureEvidence = export != null && mode != LuxVidMeasurementMode.GetPosition && VidFocusImageExport.HostSupportsEvidence;
+        var measure = localFocus.Prepare(camera, mode, captureEvidence);
         if (!camera.RoutesLocally)
         {
             MsgReturn? opened = await WaitForResultAsync(localFocus.Open(camera), cancellationToken);
@@ -99,12 +91,9 @@ internal static class LuxDeviceMeasurements
         }
         cancellationToken.ThrowIfCancellationRequested();
         if (!camera.RoutesLocally) throw new InvalidOperationException("所选 VID 相机未建立本地相机会话。");
-        bool captureEvidence = export != null && template != null && VidFocusImageExport.HostSupportsEvidence;
         if (export != null && !captureEvidence)
             log.Warn("VID 对焦图像需要支持图像导出的宿主和本地相机聚焦模式。");
-        MsgRecord command = captureEvidence ? VidFocusImageExport.Measure(camera, template!, cancellationToken, fineFocus)
-            : template == null ? camera.DService.GetPosition()
-            : localFocus.Measure(camera, template, cancellationToken, fineFocus);
+        MsgRecord command = measure == null ? camera.DService.GetPosition() : measure(cancellationToken);
         MsgReturn? response = await WaitForResultAsync(command, cancellationToken);
         if (response != null && captureEvidence && export!.TryCaptureResult(response, out double? vid))
             return vid;
