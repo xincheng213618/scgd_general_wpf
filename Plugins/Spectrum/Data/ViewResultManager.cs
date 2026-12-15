@@ -41,6 +41,7 @@ namespace Spectrum.Data
 
     public class ViewResultManager : ViewModelBase
     {
+        private static readonly log4net.ILog log = log4net.LogManager.GetLogger(typeof(ViewResultManager));
         private static ViewResultManager _instance;
         private static readonly object _locker = new();
         private static readonly object _dbInitLocker = new();
@@ -79,6 +80,17 @@ namespace Spectrum.Data
 
         public ObservableCollection<ViewResultSpectrum> ViewResluts { get; set; } = new SpectrumHistoryCollection();
         private int historyVersion;
+        private string historyWarning = string.Empty;
+        public string HistoryWarning
+        {
+            get => historyWarning;
+            private set
+            {
+                if (value == historyWarning) return;
+                historyWarning = value;
+                OnPropertyChanged();
+            }
+        }
 
         public int ViewReslutsSelectedIndex { get => _ViewReslutsSelectedIndex; set { _ViewReslutsSelectedIndex = value; OnPropertyChanged(); } }
         private int _ViewReslutsSelectedIndex = -1;
@@ -129,7 +141,7 @@ namespace Spectrum.Data
                 try { await QueryAsync(); }
                 catch (Exception ex)
                 {
-                    log4net.LogManager.GetLogger(typeof(ViewResultManager)).Error("查询光谱历史失败", ex);
+                    log.Error("查询光谱历史失败", ex);
                     MessageBox.Show(LocalizedText.Get("光谱查询失败，当前列表已保留。详情请查看日志。"),
                         LocalizedText.Get("查询失败"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
@@ -148,8 +160,15 @@ namespace Spectrum.Data
                         MessageBox.Show(LocalizedText.Get("通用查询窗口正在使用数据库，请先关闭查询窗口再重置。"), LocalizedText.Get("无法重置"), MessageBoxButton.OK, MessageBoxImage.Information);
                 }
             });
-            EnsureDatabaseInitialized();
-            LoadAll(Config.Count);
+            // Startup has no previous list to fall back to. A damaged payload must not block new saves.
+            List<int> unreadable = [];
+            int version = Interlocked.Increment(ref historyVersion);
+            if (PublishHistory(version, ReadHistory(version, Config.Count, unreadable)) && unreadable.Count != 0)
+            {
+                string ids = string.Join(", ", unreadable.Take(5)) + (unreadable.Count > 5 ? "…" : string.Empty);
+                HistoryWarning = LocalizedText.Format($"启动时跳过 {unreadable.Count} 条无法解析的光谱记录（ID {ids}），原数据已保留。");
+                log.Warn(HistoryWarning);
+            }
         }
 
 
@@ -309,6 +328,7 @@ namespace Spectrum.Data
                 _pendingResultsToPublish.Clear();
                 Interlocked.Increment(ref _databaseGeneration);
             }
+            HistoryWarning = string.Empty;
             ViewReslutsClear();
         }
 
@@ -330,6 +350,7 @@ namespace Spectrum.Data
                 _pendingResultsToPublish.Clear();
                 Interlocked.Increment(ref _databaseGeneration);
             }
+            HistoryWarning = string.Empty;
             ViewReslutsClear();
             return true;
         }
@@ -401,7 +422,7 @@ namespace Spectrum.Data
             PublishHistory(version, ReadHistory(version, count));
         }
 
-        private List<ViewResultSpectrum>? ReadHistory(int version, int count)
+        private List<ViewResultSpectrum>? ReadHistory(int version, int count, List<int>? unreadable = null)
         {
             List<SprectrumModel> dbList;
             Dictionary<int, SpectrumMeasurementProfile> profiles;
@@ -421,9 +442,16 @@ namespace Spectrum.Data
             foreach (var item in dbList)
             {
                 if (version != Volatile.Read(ref historyVersion) || generation != DatabaseGeneration) return null;
-                ViewResultSpectrum row = new(item) { RecordKey = new(generation, item.Id) };
-                if (profiles.TryGetValue(item.Id, out var profile)) row.OriginalFluxMode = OriginalMode(profile);
-                results.Add(row);
+                try
+                {
+                    ViewResultSpectrum row = new(item) { RecordKey = new(generation, item.Id) };
+                    if (profiles.TryGetValue(item.Id, out var profile)) row.OriginalFluxMode = OriginalMode(profile);
+                    results.Add(row);
+                }
+                catch (JsonException) when (unreadable != null)
+                {
+                    unreadable.Add(item.Id);
+                }
             }
             return results;
         }
@@ -433,6 +461,7 @@ namespace Spectrum.Data
         {
             if (rows == null || version != Volatile.Read(ref historyVersion)
                 || rows.Count != 0 && rows[0].RecordKey?.IsCurrent != true) return false;
+            HistoryWarning = string.Empty;
             ViewReslutsSelectedIndex = -1;
             if (ViewResluts is SpectrumHistoryCollection history) history.Replace(rows);
             else

@@ -497,6 +497,7 @@
                                         <Grid Grid.Row="2">
                                             <Grid.RowDefinitions>
                                                 <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
                                                 <RowDefinition Height="*" />
                                             </Grid.RowDefinitions>
                                             <Grid MinHeight="40" Background="{DynamicResource CV.Surface.Window}">
@@ -565,7 +566,9 @@
                                             </StackPanel>
                                             </Grid>
 
-                                            <ListView x:Name="ViewResultList" Grid.Row="1" Padding="2" BorderThickness="0" PreviewKeyDown="listView1_PreviewKeyDown" SelectedIndex="{Binding ViewResultManager.ViewReslutsSelectedIndex}" SelectionChanged="listView1_SelectionChanged" SelectionMode="Extended" Style="{StaticResource ListView.Small}">
+                                            <TextBlock Grid.Row="1" Margin="8,2,8,5" Style="{StaticResource DeviceErrorTextStyle}"
+                                                       Text="{Binding ViewResultManager.HistoryWarning}" />
+                                            <ListView x:Name="ViewResultList" Grid.Row="2" Padding="2" BorderThickness="0" PreviewKeyDown="listView1_PreviewKeyDown" SelectedIndex="{Binding ViewResultManager.ViewReslutsSelectedIndex}" SelectionChanged="listView1_SelectionChanged" SelectionMode="Extended" Style="{StaticResource ListView.Small}">
                                                 <ListView.ItemContainerStyle>
                                                     <Style TargetType="ListViewItem" BasedOn="{StaticResource ListViewItemBaseStyle.Small}">
                                                         <Setter Property="ContextMenu"><Setter.Value><ContextMenu/></Setter.Value></Setter>

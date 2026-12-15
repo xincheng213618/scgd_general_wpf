@@ -65,6 +65,27 @@ public sealed class SpectrumHistoryDeletionTests
     });
 
     [Fact]
+    public void InvalidHistoricalJsonCannotDisableStartupAndSavingNewMeasurements() => WpfTestHost.Invoke(() =>
+    {
+        using var fixture = new SpectrumHistoryFixture();
+        using var db = fixture.OpenDatabase();
+        var corrupt = new SprectrumModel { ColorParamJson = "invalid-json" };
+        int invalidId = db.Insertable(corrupt).ExecuteReturnIdentity();
+        int goodId = db.Insertable(NewMeasurement()).ExecuteReturnIdentity();
+
+        var restarted = new ViewResultManager();
+        Assert.Equal(goodId, Assert.Single(restarted.ViewResluts).Id);
+        Assert.Contains($"ID {invalidId}", restarted.HistoryWarning);
+        var result = restarted.SaveMeasurement(NewMeasurement(), null, null, new SpectrumMeasurementProfile());
+        Assert.True(result.Id > goodId);
+        Assert.Equal("invalid-json", db.Queryable<SprectrumModel>().Single(x => x.Id == invalidId).ColorParamJson);
+        Assert.Equal(3, db.Queryable<SprectrumModel>().Count());
+        restarted.LoadAll(1);
+        Assert.Empty(restarted.HistoryWarning);
+        Assert.Equal(result.Id, Assert.Single(restarted.ViewResluts).Id);
+    });
+
+    [Fact]
     public void HistoryDecoderMatchesStoredSinglesAndSupportsLegacyNumbers()
     {
         var data = new COLOR_PARA
