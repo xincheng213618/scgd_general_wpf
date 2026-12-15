@@ -22,7 +22,8 @@ public sealed class LocalCameraWheelBindingTests
         public int Current = 9;
         public List<int> Moves { get; } = [];
         public bool Timeout;
-        public void Open(LocalCfwPortConnection config) { Assert.Null(config.CameraPort); }
+        public Action? OnOpen;
+        public void Open(LocalCfwPortConnection config) { Assert.Null(config.CameraPort); OnOpen?.Invoke(); }
         public void Close() { }
         public void SetPort(int port) { Moves.Add(port); Current = port; }
         public int ReadPort(int timeout) => Timeout ? throw new TimeoutException() : Current;
@@ -78,13 +79,19 @@ public sealed class LocalCameraWheelBindingTests
             Assert.Throws<InvalidOperationException>(() => LocalCameraWheelBinding.Resolve(camera, ""));
             Assert.Throws<InvalidOperationException>(() => LocalCameraWheelRestore.Run(camera, IntPtr.Zero, null, () => Assert.Fail("unprepared")));
             var connection = wheel!.LocalConnection;
-            await wheelSession.ExecuteAsync("Open", connection);
-            await wheelSession.ExecuteAsync("SetPort", connection, 2);
 
             // Only allocate the SDK manager. Never enumerate, open or acquire from a physical camera.
             IntPtr handle = native.Initialize();
             try
             {
+                Assert.Null(wheelSession.Endpoint);
+                native.PrepareMeasurement(handle);
+                Assert.Equal(connection.PortName, wheelSession.Endpoint);
+                Assert.Equal(DeviceStatusType.Opened, wheel.DService.DeviceStatus);
+                Assert.Equal(9, wheelSession.LastConfirmedInRange(5, 12));
+                Assert.Empty(transport.Moves);
+                await wheelSession.ExecuteAsync("SetPort", connection, 2);
+
                 transport.Timeout = true;
                 Assert.Throws<InvalidOperationException>(() => native.PrepareMeasurement(handle));
                 Assert.Null(native.BoundWheel);
@@ -115,7 +122,12 @@ public sealed class LocalCameraWheelBindingTests
                 Assert.Equal(restore ? 9 : 7, transport.Current);
                 using (wheel.DService.ReserveForCalibration())
                     Assert.Throws<InvalidOperationException>(() => LocalCameraWheelRestore.Run(camera, handle, channels, () => Assert.Fail("busy")));
-                settings.NDBindDeviceCode = "changed";
+                await wheelSession.ExecuteAsync("Close", connection);
+                transport.OnOpen = () => settings.NDBindDeviceCode = "changed";
+                int moves = transport.Moves.Count;
+                Assert.Throws<InvalidOperationException>(() => LocalCameraWheelRestore.Run(camera, handle, channels, () => Assert.Fail("rebound during open")));
+                Assert.Equal("changed", settings.NDBindDeviceCode);
+                Assert.Equal(moves, transport.Moves.Count);
                 Assert.Throws<InvalidOperationException>(() => LocalCameraWheelRestore.Run(camera, handle, channels, () => Assert.Fail("stale")));
                 native.Close(handle);
                 Assert.Null(native.BoundWheel);

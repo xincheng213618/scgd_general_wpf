@@ -47,22 +47,38 @@ public partial class DeviceCfwPort
     internal CfwPortBackendState CfwBackend { get; private set; } = null!;
     private volatile bool localDisposed;
 
-    internal LocalCameraWheelLease ReserveLocalCameraCapture()
+    internal LocalCameraWheelLease ReserveLocalCameraCapture(Action? ensureBinding = null)
     {
         ObjectDisposedException.ThrowIf(localDisposed, this);
         var service = DService;
         var reservation = service.ReserveForCalibration(allowThreadCommands: false);
         try
         {
+            var connection = LocalConnection;
+            void EnsureDirectControl()
+            {
+                ensureBinding?.Invoke();
+                if (localDisposed || service.IsDisposed || !ReferenceEquals(service, DService) || LocalConnection != connection)
+                    throw new InvalidOperationException("本地滤色轮或连接配置已更改，请重新连接相机。");
+                if (!DisplayConfig.UseLocalCfwPort)
+                    throw new InvalidOperationException("相机直接控制滤色轮时，请在滤色轮配置中开启“使用本地滤色轮”。");
+                if (DisplayConfig.EnableCameraCompatibility || connection.CameraPort != null)
+                    throw new InvalidOperationException("相机直接控制滤色轮时，请关闭相机兼容串口并重新连接滤色轮。");
+            }
+
+            if (!CfwBackend.LocalOwned)
+            {
+                EnsureDirectControl();
+                // Keep the reservation, but never hold the shared backend lock during the serial probe.
+                ExecuteLocalCfwAsync("Open", connection, null, false, CancellationToken.None).GetAwaiter().GetResult();
+            }
             lock (CfwPortBackendState.Sync)
             {
                 CfwBackend.EnsureAvailable(true);
-                if (localDisposed || service.IsDisposed || !ReferenceEquals(service, DService)
-                    || !DisplayConfig.UseLocalCfwPort || !CfwBackend.LocalOwned || CfwBackend.Status != DeviceStatusType.Opened)
-                    throw new InvalidOperationException("请先连接本地滤色轮，再使用相机直接控制。");
-                if (DisplayConfig.EnableCameraCompatibility)
-                    throw new InvalidOperationException("相机直接控制滤色轮时，请关闭相机兼容串口并重新连接滤色轮。");
-                return LocalSession.ReserveCameraCapture(LocalConnection, reservation);
+                EnsureDirectControl();
+                if (!CfwBackend.LocalOwned || CfwBackend.Status != DeviceStatusType.Opened)
+                    throw new InvalidOperationException("本地滤色轮尚未就绪，请稍后重试。");
+                return LocalSession.ReserveCameraCapture(connection, reservation);
             }
         }
         catch { reservation.Dispose(); throw; }

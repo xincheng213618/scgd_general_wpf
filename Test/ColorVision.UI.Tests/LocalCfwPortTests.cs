@@ -508,13 +508,54 @@ public sealed class LocalCfwPortTests
     }
 
     [Fact]
+    public Task DirectCameraOpensOnlyAnAvailableLocalWheelAndCanRetryAfterProbeFailure() =>
+        WithDirectCameraWheel((device, native) =>
+        {
+            device.DisplayConfig.UseLocalCfwPort = false;
+            AssertCameraCaptureRejected(device);
+            device.DisplayConfig.UseLocalCfwPort = true;
+            device.DisplayConfig.EnableCameraCompatibility = true;
+            AssertCameraCaptureRejected(device);
+            device.DisplayConfig.EnableCameraCompatibility = false;
+            device.DService.DeviceStatus = DeviceStatusType.Opened;
+            AssertCameraCaptureRejected(device);
+            device.DService.DeviceStatus = DeviceStatusType.OffLine;
+            AssertCameraCaptureRejected(device);
+            device.DService.DeviceStatus = DeviceStatusType.Closed;
+            using (device.DService.ReserveForCalibration())
+                AssertCameraCaptureRejected(device);
+            Assert.Equal(0, native.Opens);
+
+            native.ReadTimesOut = true;
+            var error = Assert.Throws<InvalidOperationException>(() => { using var unexpected = device.ReserveLocalCameraCapture(); });
+            Assert.Contains("NOW", error.Message);
+            Assert.Equal(1, native.Closes);
+            Assert.False(device.CfwBackend.LocalOwned);
+            LocalCfwPortSession.EnsureNotLocallyOwned(device.LocalConnection.PortName);
+
+            native.ReadTimesOut = false;
+            native.OnOpen = () =>
+            {
+                Assert.Throws<InvalidOperationException>(() => device.DService.ReserveForCalibration());
+                Assert.Equal(MsgRecordState.Fail, device.DService.Clsoe().MsgRecordState);
+            };
+            using (var lease = device.ReserveLocalCameraCapture())
+                Assert.Equal(2, lease.Execute(null));
+            Assert.Equal(DeviceStatusType.Opened, device.DService.DeviceStatus);
+            Assert.Equal(2, native.Opens);
+            Assert.Equal(0, native.Sets);
+            Assert.Null(device.DisplayConfig.PortNum);
+            return Task.CompletedTask;
+        }, openManually: false);
+
+    [Fact]
     public Task DirectCaptureOwnsTheWholeSequenceAcrossSdkThreadsAndPreservesManualTargets() =>
         WithDirectCameraWheel(async (device, native) =>
         {
             var session = device.LocalSession;
             List<int> confirmed = [];
             session.CameraPositionConfirmed += confirmed.Add;
-            using var lease = WpfTestHost.Invoke(device.ReserveLocalCameraCapture);
+            using var lease = WpfTestHost.Invoke(() => device.ReserveLocalCameraCapture());
             Assert.Equal(2, lease.Execute(null));
             Assert.Equal(5, await Task.Run(() => lease.Execute(5)));
             Assert.Equal(device.Config.Timeout, native.CameraTimeout);
@@ -553,7 +594,9 @@ public sealed class LocalCfwPortTests
             Assert.Equal(MsgRecordState.Success, (await Command(() => device.DService.SetPort(3))).MsgRecordState);
             Assert.Equal(MsgRecordState.Success, (await Command(device.DService.Clsoe)).MsgRecordState);
             Assert.Equal(1, native.Closes);
-            AssertCameraCaptureRejected(device);
+            using var reopened = device.ReserveLocalCameraCapture();
+            Assert.Equal(3, reopened.Execute(null));
+            Assert.Equal(2, native.Opens);
         });
 
     [Fact]
@@ -616,7 +659,7 @@ public sealed class LocalCfwPortTests
     private static void AssertCameraCaptureRejected(DeviceCfwPort device) =>
         Assert.Throws<InvalidOperationException>(() => { using var unexpected = device.ReserveLocalCameraCapture(); });
 
-    private static async Task WithDirectCameraWheel(Func<DeviceCfwPort, FakeTransport, Task> verify)
+    private static async Task WithDirectCameraWheel(Func<DeviceCfwPort, FakeTransport, Task> verify, bool openManually = true)
     {
         var native = new FakeTransport { Port = 2 };
         await using var session = new LocalCfwPortSession(native);
@@ -635,10 +678,11 @@ public sealed class LocalCfwPortTests
                 device.DisplayConfig.UseLocalCfwPort = true;
                 device.DisplayConfig.FirstWheelTargetPortNum = 1;
                 device.DisplayConfig.SecondWheelTargetPortNum = 6;
-                AssertCameraCaptureRejected(device);
+                Assert.Equal(0, native.Opens);
             });
-            Assert.Equal(MsgRecordState.Success, (await Command(device!.DService.Open)).MsgRecordState);
-            await verify(device, native);
+            if (openManually)
+                Assert.Equal(MsgRecordState.Success, (await Command(device!.DService.Open)).MsgRecordState);
+            await verify(device!, native);
         }
         finally
         {

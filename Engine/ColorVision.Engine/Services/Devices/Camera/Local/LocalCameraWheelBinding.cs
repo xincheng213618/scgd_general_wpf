@@ -71,9 +71,12 @@ internal sealed class LocalCameraWheelBinding
 
     internal IDisposable Reserve(CFWPORT settings)
     {
-        if (!settings.IsLocalWheelEnabled || settings.NDBindDeviceCode != code || !isCurrent())
-            throw new InvalidOperationException("本地滤轮绑定或配置已更改，请关闭相机后重新连接。");
-        var lease = Wheel.ReserveLocalCameraCapture();
+        void EnsureBinding()
+        {
+            if (!settings.IsLocalWheelEnabled || settings.NDBindDeviceCode != code || !isCurrent())
+                throw new InvalidOperationException("本地滤轮绑定或配置已更改，请关闭相机后重新连接。");
+        }
+        var lease = Wheel.ReserveLocalCameraCapture(EnsureBinding);
         if (Active.TryAdd(handle, lease)) return new Operation(handle);
         lease.Dispose();
         throw new InvalidOperationException("当前相机正在使用本地滤轮。");
