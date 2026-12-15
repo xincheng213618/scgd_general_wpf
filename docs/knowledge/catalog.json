@@ -3036,6 +3036,9 @@
         "我的反馈",
         "Feedback Inbox",
         "反馈上传",
+        "反馈断点续传",
+        "X-Feedback-Upload",
+        "FeedbackUploadClient",
         "feedback:read",
         "feedback:manage",
         "feedback_attachment_download",
@@ -3051,6 +3054,7 @@
       ],
       "code_paths": [
         "Web/Backend/feedback_service.py",
+        "Web/Backend/services/feedback_uploads.py",
         "Web/Backend/services/feedback_admin.py",
         "Web/Backend/routes/public_api.py",
         "Web/Backend/routes/admin_api.py",
@@ -6452,7 +6456,7 @@
       "knowledge_id": "operations.camera",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "本地与服务相机控制、共享电机会话、自动曝光与自动对焦模板、无文件预览；明确占用、超时、结果完成及帧寿命。",
+      "summary": "本地与服务相机控制、电机连接与位置回读、电机位模板、曝光与对焦、预览和采集结果。说明会话占用、超时及帧寿命。",
       "aliases": [
         "CamMotorNode",
         "本地电机",
@@ -6499,7 +6503,11 @@
         "CameraFocusFrameProcessor",
         "CameraRealtimeFramePipeline",
         "海康取图测试",
-        "HikCaptureBenchmark"
+        "HikCaptureBenchmark",
+        "电机位模板",
+        "电机连接状态",
+        "连接后读取电机位置",
+        "绝对位置"
       ],
       "code_paths": [
         "Engine/ColorVision.Engine/Services/Devices/Camera/Local",
@@ -6528,7 +6536,15 @@
         "UI/ColorVision.ImageEditor/Realtime/RealtimeFramePresenter.cs",
         "UI/ColorVision.ImageEditor/Presentation/ImageStreamPresentation.cs",
         "Engine/ColorVision.Engine/Services/Devices/Camera/Diagnostics",
-        "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Camera/CamMotorNode.cs"
+        "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Camera/CamMotorNode.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/Controls/CameraCaptureControl.xaml",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/Controls/CameraCaptureControl.xaml.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/Controls/CameraActionsControl.xaml",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/Controls/CameraPanelState.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/DeviceCamera.VidMotorSettings.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/DisplayCamera.MotorTravel.cs",
+        "Engine/ColorVision.Engine/PropertyEditor/CamMotorCommandPropertiesEditor.cs",
+        "Engine/ColorVision.Engine/Services/PhyCameras/Configs/MotorConfig.cs"
       ],
       "related": [
         "engine.devices",
@@ -6536,7 +6552,8 @@
         "operations.physical-camera",
         "operations.camera-configuration",
         "engine.camera-preview-plan",
-        "ui.image-editor-context"
+        "ui.image-editor-context",
+        "operations.focus-analysis"
       ],
       "code_scopes": [
         "Engine/ColorVision.Engine",
@@ -6584,6 +6601,7 @@
         "Engine/ColorVision.Engine/Services/Devices/Camera/EditCamera.xaml.cs",
         "Engine/ColorVision.Engine/Services/Devices/Camera/Templates/CameraRunParam/CameraRunParam.cs",
         "Engine/ColorVision.Engine/Services/PhyCameras/Configs/ConfigPhyCamera.cs",
+        "Engine/ColorVision.Engine/Services/PhyCameras/Configs/CameraParameterLimit.cs",
         "Engine/ColorVision.Engine/Services/PhyCameras/Configs/PhyCameraCfg.cs",
         "Engine/ColorVision.Engine/Services/PhyCameras/EditConfigPhyCamera.xaml.cs",
         "Engine/ColorVision.Engine/Services/PhyCameras/PhyCameraConfigEditor.xaml.cs",
@@ -6930,7 +6948,7 @@
       "knowledge_id": "operations.focus-analysis",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "用同一批电机扫焦帧比较四种清晰度评价方法，解释峰位、推荐条件与旧模板阈值的兼容性。",
+      "summary": "核对电机配置行程和扫描上下限，用同一批扫焦帧比较四种评价方法，判断峰位和推荐依据并复核生产参数。",
       "aliases": [
         "对焦评价分析",
         "FocusAnalysisWindow",
@@ -6939,7 +6957,11 @@
         "Tenengrad",
         "CalResol",
         "峰位极差",
-        "清晰度评价函数"
+        "清晰度评价函数",
+        "扫描上下限",
+        "电机上下限",
+        "电机超限",
+        "分差 / 全幅"
       ],
       "code_paths": [
         "Engine/ColorVision.Engine/Services/Devices/Camera/Diagnostics/FocusAnalysis.cs",
@@ -6948,7 +6970,10 @@
         "Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalCameraMotorSession.FocusAnalysis.cs",
         "Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalCameraMotorSession.cs",
         "Engine/ColorVision.Engine/Services/Devices/Camera/Video/CameraFocusFrameProcessor.cs",
-        "Native/opencv_helper/opencv_media_export.cpp"
+        "Native/opencv_helper/opencv_media_export.cpp",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/DeviceCamera.VidMotorSettings.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalCameraSession.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/CameraLocalWindow.xaml.cs"
       ],
       "related": [
         "operations.camera",
@@ -9037,6 +9062,8 @@
       ],
       "code_paths": [
         "Projects/ProjectARVRPro/Services/SocketControl.cs",
+        "Projects/ProjectARVRPro/Services/LuxDeviceMeasurements.cs",
+        "Projects/ProjectARVRPro/Services/LocalVidFocus.cs",
         "Projects/ProjectARVRPro/Services/RunAllSocket.cs",
         "Projects/ProjectARVRPro/Services/SwitchGroupSocket.cs",
         "Projects/ProjectARVRPro/Services/ProcessEnableSocket.cs",
