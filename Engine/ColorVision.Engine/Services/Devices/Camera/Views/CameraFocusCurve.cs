@@ -20,9 +20,11 @@ internal static class CameraFocusCurve
         ? string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("CameraFocusChart_BestWithVid"), result.MotorPosition, result.Score, vid)
         : string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("CameraFocusChart_Best"), result.MotorPosition, result.Score);
 
-    internal static string CurveReadout(LocalAutoFocusResult result)
+    internal static string CurveReadout(LocalAutoFocusResult result, bool showReadback = false)
     {
-        string best = BestReadout(result);
+        string best = showReadback && result.ActualPosition is int actual && result.VidPosition is double vid
+            ? string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("CameraFocusChart_ReadbackWithVid"), actual, result.Score, vid)
+            : BestReadout(result);
         if (result.Verification is not { } fit) return best;
         return best + "\n" + string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("CameraFocusChart_FitCheck"),
             fit.Position, fit.PredictedScore, fit.MeasuredScore);

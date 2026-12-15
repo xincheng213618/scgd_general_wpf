@@ -6,6 +6,34 @@ namespace ColorVision.UI.Tests;
 public class LocalAutoFocusSearchTests
 {
     [Theory]
+    [InlineData(360000, 400000, 356000, 360000, "Lower")]
+    [InlineData(350000, 400000, 356000, 356000, "None")]
+    [InlineData(350000, 400000, 405000, 400000, "Upper")]
+    public void FocusBoundaryUsesSelectedTargetBeforeMotorReadback(int lower, int upper, int peak, int expected, string boundary)
+    {
+        var settings = LocalCameraMotorTests.Settings() with
+        {
+            Minimum = lower, Maximum = upper, InitialStep = 10000, FineStep = 2000, Reduction = 0.5, StopStep = 200
+        };
+        var result = LocalAutoFocusSearch.Run(settings, (position, _) => 10000 - Math.Pow((position - peak) / 1000d, 2), (_, _) => { });
+        var withReadback = result with { ActualPosition = expected == lower ? lower + 4 : lower };
+        Assert.Equal(expected, withReadback.Position);
+        Assert.Equal(boundary, withReadback.Boundary.ToString());
+    }
+
+    [Theory]
+    [InlineData(-1, 400, "Lower")]
+    [InlineData(1, 600, "Upper")]
+    public void FineFocusReportsTheLimitOfItsOwnSearchWindow(int direction, int expected, string boundary)
+    {
+        var settings = LocalCameraMotorTests.Settings() with { FineOnly = true };
+        var result = LocalAutoFocusSearch.Run(settings, (position, _) => 2000 + direction * position,
+            (_, _) => { }, initialPosition: 500);
+        Assert.Equal(expected, result.Position);
+        Assert.Equal(boundary, result.Boundary.ToString());
+    }
+
+    [Theory]
     [InlineData(FindFuncModel.FindDichotomy)]
     [InlineData(FindFuncModel.FindMaxSearch)]
     public void SearchStaysWithinTravelAndFinishesAtTheBestSample(FindFuncModel method)

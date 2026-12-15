@@ -6095,6 +6095,9 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="CameraFocusChart_Sample" xml:space="preserve"><value>Position {0} · Score {1:G6}</value></data>
   <data name="CameraFocusChart_Best" xml:space="preserve"><value>Best position {0} · Score {1:G6}</value></data>
   <data name="CameraFocusChart_BestWithVid" xml:space="preserve"><value>Best position {0} · Score {1:G6} · VID {2:G8}</value></data>
+  <data name="CameraFocusChart_ReadbackWithVid" xml:space="preserve"><value>Readback {0} · Score {1:G6} · VID {2:G8}</value></data>
+  <data name="CameraFocusChart_LowerBoundary" xml:space="preserve"><value>Focus at lower limit {0}. Consider a lower start.</value></data>
+  <data name="CameraFocusChart_UpperBoundary" xml:space="preserve"><value>Focus at upper limit {0}. Consider a higher end.</value></data>
   <data name="CameraFocusChart_FitCheck" xml:space="preserve"><value>○ Fit {0} · Predicted {1:G6} · Measured {2:G6}</value></data>
   <data name="CameraFocusChart_VideoReadout" xml:space="preserve"><value>FPS {0:F1} · {1:N0} frames shown · Sharpness {2}</value></data>
   <data name="CameraFocusChart_CurrentVid" xml:space="preserve"><value>Current VID {0:G8}</value></data>

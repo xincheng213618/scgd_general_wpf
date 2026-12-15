@@ -709,6 +709,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 string vidDetails = result.ActualPosition is int actualPosition
                     ? FormattableString.Invariant($" ActualPosition={actualPosition} VidMm={result.VidPosition:R} VidSource=ActualPosition")
                     : result.VidPosition is double vid ? FormattableString.Invariant($" VidMm={vid:R} VidSource=TargetPosition") : string.Empty;
+                if (result.Boundary != FocusBoundary.None)
+                    log.Warn(FormattableString.Invariant($"[LocalAutoFocus] SearchBoundary Camera={OpenedCameraId} Boundary={result.Boundary} Position={result.Position} TemplateRange=[{settings.Minimum},{settings.Maximum}] FineOnly={settings.FineOnly} Score={result.Score}{vidDetails}"));
                 log.Info(FormattableString.Invariant($"[LocalAutoFocus] Completed Camera={OpenedCameraId} Position={result.Position} Score={result.Score} Samples={result.Samples} TotalMs={result.TotalTime}{vidDetails}{roiDetails}"));
                 return result;
 

@@ -99,7 +99,13 @@ public partial class CameraFocusChart : UserControl
         if (mode != ChartMode.AutoFocus || !focusRunning) return;
         focusRunning = false;
         bestFocus = result;
-        ChartReadout.Text = CameraFocusCurve.CurveReadout(result);
+        ChartReadout.Text = CameraFocusCurve.CurveReadout(result, showReadback: true);
+        SetBoundaryNotice(result.Boundary switch
+        {
+            FocusBoundary.Lower => FormatReadout("CameraFocusChart_LowerBoundary", result.Position),
+            FocusBoundary.Upper => FormatReadout("CameraFocusChart_UpperBoundary", result.Position),
+            _ => null
+        });
         RefreshMotorVid(openWhenEntering: false);
         ScheduleRedraw();
     }
@@ -118,16 +124,20 @@ public partial class CameraFocusChart : UserControl
         RefreshMotorVid(openWhenEntering: false);
     }
 
-    internal void BeginVideo(bool calculateFocus)
+    internal void BeginVideo(bool calculateFocus, bool resumeAfterFocus = false)
     {
+        // Automatic preview recovery immediately replaces the completed focus plot.
+        string? notice = resumeAfterFocus && mode == ChartMode.AutoFocus ? BoundaryReadout.Text : null;
+        bool open = string.IsNullOrEmpty(notice) || ChartPanel.Visibility == Visibility.Visible;
         Reset();
         mode = ChartMode.Video;
+        SetBoundaryNotice(notice);
         videoClock.Start();
         ChartTitle.Text = EngineLocalization.Get("CameraFocusChart_Video");
         ChartReadout.TextWrapping = TextWrapping.NoWrap;
         ChartReadout.TextTrimming = TextTrimming.CharacterEllipsis;
         ResetVideoSamples(calculateFocus);
-        SetOpen(true);
+        SetOpen(open);
     }
 
     internal void UpdateVideoDisplayMetrics(double fps, long displayedFrames)
@@ -154,7 +164,7 @@ public partial class CameraFocusChart : UserControl
         if (mode == ChartMode.AutoFocus)
         {
             SetDetailReadout(bestFocus?.VidPosition is double bestVid && bestVid == MotorVid
-                && (MotorPosition == null || bestFocus.Position == MotorPosition) ? null : currentVid);
+                && (MotorPosition == null || bestFocus.MotorPosition == MotorPosition) ? null : currentVid);
             return;
         }
 
@@ -170,6 +180,12 @@ public partial class CameraFocusChart : UserControl
         ChartTitle.Text = EngineLocalization.Get("CameraFocusChart_Position");
         ChartReadout.Text = currentVid;
         if (entering) SetOpen(openWhenEntering);
+    }
+
+    private void SetBoundaryNotice(string? text)
+    {
+        BoundaryReadout.Text = text ?? string.Empty;
+        BoundaryNotice.Visibility = string.IsNullOrEmpty(text) ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void SetDetailReadout(string? text)
@@ -238,6 +254,7 @@ public partial class CameraFocusChart : UserControl
         ChartReadout.TextWrapping = TextWrapping.Wrap;
         ChartReadout.TextTrimming = TextTrimming.None;
         ChartReadout.ToolTip = null;
+        SetBoundaryNotice(null);
         SetDetailReadout(null);
         plot?.Plot.Clear();
     }
@@ -280,11 +297,12 @@ public partial class CameraFocusChart : UserControl
 
     private void UpdatePanelHeight()
     {
+        double noticeHeight = BoundaryNotice.Visibility == Visibility.Visible ? 24 : 0;
         Height = ChartPanel.Visibility == Visibility.Visible ? mode switch
         {
-            ChartMode.AutoFocus => 226 + (ChartDetailReadout.Visibility == Visibility.Visible ? 20 : 0)
+            ChartMode.AutoFocus => 226 + noticeHeight + (ChartDetailReadout.Visibility == Visibility.Visible ? 20 : 0)
                 + (bestFocus?.Verification != null ? 20 : 0),
-            ChartMode.Video when videoFocusEnabled => ChartDetailReadout.Visibility == Visibility.Visible ? 240 : 204,
+            ChartMode.Video when videoFocusEnabled => noticeHeight + (ChartDetailReadout.Visibility == Visibility.Visible ? 240 : 204),
             _ => double.NaN
         } : double.NaN;
     }

@@ -16,6 +16,7 @@
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
                 <DockPanel Margin="0,0,0,4">
                     <Button x:Name="HideChartButton" DockPanel.Dock="Right" Content="×" Width="24" Height="24" Padding="0" Click="CloseChart_Click"
@@ -39,6 +40,11 @@
                 <TextBlock x:Name="ChartDetailReadout" Grid.Row="3" Margin="0,4,0,0" TextWrapping="Wrap"
                            Visibility="Collapsed" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                            Foreground="{DynamicResource GlobalTextBrush}"/>
+                <Border x:Name="BoundaryNotice" Grid.Row="4" Margin="0,5,0,0" Padding="6,0,0,0" Visibility="Collapsed"
+                        BorderBrush="{DynamicResource WarningBrush}" BorderThickness="3,0,0,0">
+                    <TextBlock x:Name="BoundaryReadout" FontWeight="SemiBold" TextWrapping="Wrap"
+                               Foreground="{DynamicResource GlobalTextBrush}" AutomationProperties.LiveSetting="Polite"/>
+                </Border>
             </Grid>
         </Border>
     </Grid>

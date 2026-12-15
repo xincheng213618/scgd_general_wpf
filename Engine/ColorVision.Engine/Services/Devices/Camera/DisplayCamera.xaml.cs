@@ -1675,7 +1675,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             RefreshCrossGuideOverlay();
         }
 
-        private void StartRealtimeView(ViewCamera view, bool preserveDisplayedFrameCount)
+        private void StartRealtimeView(ViewCamera view, bool preserveDisplayedFrameCount, bool resumeAfterFocus = false)
         {
             view.EnsureInitialized();
             _localRealtimePipeline.Start(view.ImageView, Device.DisplayConfig.LocalVideoTransform, showOverlayRoi: false,
@@ -1684,7 +1684,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     view.FocusChart.UpdateVideoDisplayMetrics(metrics.Fps, _localRealtimePipeline.CurrentDisplayedFrameCount),
                 displayRoi: Device.DisplayConfig.LocalVideoRoi,
                 colorOrder: _sharedLocalVideo ? Device.LocalCameraSession.OpenedPreviewColorOrder : _legacyVideoColorOrder);
-            view.FocusChart.BeginVideo(IsRealtimeArticulationEnabled);
+            view.FocusChart.BeginVideo(IsRealtimeArticulationEnabled, resumeAfterFocus);
             UpdateLocalVideoReadout(view);
         }
 
@@ -2071,7 +2071,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 {
                     SetLocalVideoStatus(null);
                     Actions.LocalVideoButton.Content = EngineLocalization.Get("CameraPanel_StopPreview");
-                    StartRealtimeView(Device.View, preserveDisplayedFrameCount: false);
+                    StartRealtimeView(Device.View, preserveDisplayedFrameCount: false, resumeAfterFocus: restoreSharedPreview);
                     SetLocalVideoPoiTemplateSupported(true);
                     if (_sharedLocalVideo) _localVideoWatchdog.Start(Environment.TickCount64);
                     Device.DisplayConfig.IsLocalVideoOpen = true;

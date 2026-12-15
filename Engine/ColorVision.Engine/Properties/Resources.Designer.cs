@@ -1859,6 +1859,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 对焦选中下限 {0}，可向下扩大搜索范围 的本地化字符串。
+        /// </summary>
+        public static string CameraFocusChart_LowerBoundary {
+            get {
+                return ResourceManager.GetString("CameraFocusChart_LowerBoundary", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 电机位置 的本地化字符串。
         /// </summary>
         public static string CameraFocusChart_Position {
@@ -1867,6 +1876,15 @@ namespace ColorVision.Engine.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 到位读数 {0}　评价值 {1:G6}　VID {2:G8} 的本地化字符串。
+        /// </summary>
+        public static string CameraFocusChart_ReadbackWithVid {
+            get {
+                return ResourceManager.GetString("CameraFocusChart_ReadbackWithVid", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 位置 {0}　评价值 {1:G6} 的本地化字符串。
         /// </summary>
@@ -1921,6 +1939,15 @@ namespace ColorVision.Engine.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 对焦选中上限 {0}，可向上扩大搜索范围 的本地化字符串。
+        /// </summary>
+        public static string CameraFocusChart_UpperBoundary {
+            get {
+                return ResourceManager.GetString("CameraFocusChart_UpperBoundary", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 视频清晰度趋势 的本地化字符串。
         /// </summary>

@@ -151,6 +151,47 @@ public sealed class CameraViewLifecycleTests
     });
 
     [Fact]
+    public void FocusBoundaryStaysInTheChartAcrossPreviewRecoveryAndClearsOnTheNextRun() => StaTest.Run(() =>
+    {
+        var chart = new CameraFocusChart();
+        var panel = (Border)chart.FindName("ChartPanel");
+        var notice = (Border)chart.FindName("BoundaryNotice");
+        var text = (TextBlock)chart.FindName("BoundaryReadout");
+        chart.BeginAutoFocus();
+        chart.MotorPosition = 360004;
+        chart.MotorVid = 6159.9;
+        chart.CompleteAutoFocus(new LocalAutoFocusResult(360000, 65, 18, 100)
+        {
+            Boundary = FocusBoundary.Lower, ActualPosition = 360004, VidPosition = 6159.9
+        });
+        Assert.Equal(Visibility.Visible, notice.Visibility);
+        Assert.Contains("360000", text.Text);
+        Assert.Contains("360004", ((TextBlock)chart.FindName("ChartReadout")).Text);
+        Assert.Equal(Visibility.Collapsed, ((TextBlock)chart.FindName("ChartDetailReadout")).Visibility);
+        chart.MotorPosition = 360005;
+        Assert.Equal(Visibility.Visible, ((TextBlock)chart.FindName("ChartDetailReadout")).Visibility);
+        string lower = text.Text;
+        ((Button)chart.FindName("HideChartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        chart.BeginVideo(calculateFocus: true, resumeAfterFocus: true);
+        chart.UpdateVideoCrossGuideStatus("PASS");
+        Assert.Equal(Visibility.Collapsed, panel.Visibility);
+        ((Button)chart.FindName("ShowChartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(Visibility.Visible, notice.Visibility);
+        Assert.Equal(lower, text.Text);
+
+        chart.BeginAutoFocus();
+        Assert.Equal(Visibility.Collapsed, notice.Visibility);
+        chart.CompleteAutoFocus(new LocalAutoFocusResult(400000, 70, 20, 110) { Boundary = FocusBoundary.Upper });
+        Assert.Contains("400000", text.Text);
+        chart.BeginVideo(calculateFocus: false);
+        Assert.Equal(Visibility.Collapsed, notice.Visibility);
+        chart.BeginAutoFocus();
+        chart.CompleteAutoFocus(new LocalAutoFocusResult(356000, 72, 20, 100));
+        Assert.Empty(text.Text);
+        Assert.Equal(Visibility.Collapsed, notice.Visibility);
+    });
+
+    [Fact]
     public void FocusCurveShowsTheVerifiedScoreAndKeepsRepeatedMeasurements() => StaTest.Run(() =>
     {
         var chart = new CameraFocusChart();

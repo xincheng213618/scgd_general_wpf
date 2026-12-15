@@ -64,8 +64,11 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
 internal sealed record LocalFocusVerification(int Position, double PredictedScore, double MeasuredScore,
     int ScanBestPosition, double ScanBestScore);
 
+internal enum FocusBoundary { None, Lower, Upper }
+
 internal sealed record LocalAutoFocusResult(int Position, double Score, int Samples, long TotalTime)
 {
+    internal FocusBoundary Boundary { get; init; }
     internal LocalFocusVerification? Verification { get; init; }
     internal int? ActualPosition { get; init; }
     internal int MotorPosition => ActualPosition ?? Position;
@@ -176,27 +179,29 @@ internal static class LocalAutoFocusSearch
             return points;
         }
 
+        // Only the full search range (or the micro-focus neighborhood) limits the final target.
+        int searchMinimum = settings.Minimum, searchMaximum = settings.Maximum;
         void ClimbNearby(int start)
         {
-            int minimum = (int)Math.Max(settings.Minimum, (long)start - settings.InitialStep);
-            int maximum = (int)Math.Min(settings.Maximum, (long)start + settings.InitialStep);
+            searchMinimum = (int)Math.Max(settings.Minimum, (long)start - settings.InitialStep);
+            searchMaximum = (int)Math.Min(settings.Maximum, (long)start + settings.InitialStep);
             int step = (int)Math.Clamp(Math.Floor(settings.FineStep * settings.Reduction), settings.StopStep, settings.InitialStep - 1d);
             int direction = 1;
             Sample(start);
             while (true)
             {
                 int center = bestPosition;
-                Sample((int)Math.Clamp((long)center + direction * (long)step, minimum, maximum));
+                Sample((int)Math.Clamp((long)center + direction * (long)step, searchMinimum, searchMaximum));
                 if (bestPosition != center) continue;
 
-                Sample((int)Math.Clamp((long)center - direction * (long)step, minimum, maximum));
+                Sample((int)Math.Clamp((long)center - direction * (long)step, searchMinimum, searchMaximum));
                 if (bestPosition != center)
                 {
                     direction = -direction;
                     continue;
                 }
 
-                if (ConfirmInterpolatedPeak(minimum, maximum) || step == settings.StopStep) break;
+                if (ConfirmInterpolatedPeak(searchMinimum, searchMaximum) || step == settings.StopStep) break;
                 step = Math.Max(settings.StopStep, Math.Min(step - 1, (int)Math.Floor(step * settings.Reduction)));
             }
         }
@@ -258,7 +263,12 @@ internal static class LocalAutoFocusSearch
         if (settings.FineOnly || settings.Method != FindFuncModel.FindMaxDiff || motorPosition != bestPosition)
             move(bestPosition, Remaining());
         Remaining();
-        return new(bestPosition, bestScore, samples, elapsed()) { Verification = verification };
+        return new(bestPosition, bestScore, samples, elapsed())
+        {
+            Verification = verification,
+            Boundary = bestPosition == searchMinimum ? FocusBoundary.Lower
+                : bestPosition == searchMaximum ? FocusBoundary.Upper : FocusBoundary.None
+        };
     }
 
     private static (int Position, double Score)? FitFinePeak(List<(int Position, double Score)> points,

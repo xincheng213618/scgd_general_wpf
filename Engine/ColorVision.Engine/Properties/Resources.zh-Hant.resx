@@ -7063,6 +7063,9 @@
   <data name="CameraFocusChart_Sample" xml:space="preserve"><value>位置 {0}　評價值 {1:G6}</value></data>
   <data name="CameraFocusChart_Best" xml:space="preserve"><value>最佳位置 {0}　評價值 {1:G6}</value></data>
   <data name="CameraFocusChart_BestWithVid" xml:space="preserve"><value>最佳位置 {0}　評價值 {1:G6}　VID {2:G8}</value></data>
+  <data name="CameraFocusChart_ReadbackWithVid" xml:space="preserve"><value>到位讀數 {0}　評價值 {1:G6}　VID {2:G8}</value></data>
+  <data name="CameraFocusChart_LowerBoundary" xml:space="preserve"><value>對焦選中下限 {0}，可向下擴大搜尋範圍</value></data>
+  <data name="CameraFocusChart_UpperBoundary" xml:space="preserve"><value>對焦選中上限 {0}，可向上擴大搜尋範圍</value></data>
   <data name="CameraFocusChart_FitCheck" xml:space="preserve"><value>○ 擬合位置 {0}　預測 {1:G6}　實測 {2:G6}</value></data>
   <data name="CameraFocusChart_VideoReadout" xml:space="preserve"><value>FPS {0:F1} · 已顯示 {1:N0} 影格 · 清晰度 {2}</value></data>
   <data name="CameraFocusChart_CurrentVid" xml:space="preserve"><value>目前 VID {0:G8}</value></data>

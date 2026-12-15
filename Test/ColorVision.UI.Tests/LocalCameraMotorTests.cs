@@ -11,6 +11,10 @@ using System.Runtime.CompilerServices;
 using ColorVision.Engine.Messages;
 using ColorVision.Engine;
 using ColorVision.Engine.Services.Devices.Camera;
+using log4net;
+using log4net.Appender;
+using log4net.Core;
+using log4net.Repository.Hierarchy;
 
 namespace ColorVision.UI.Tests;
 
@@ -720,6 +724,40 @@ public class LocalCameraMotorTests
         else Assert.Contains($"({code})", Assert.IsType<InvalidOperationException>(error).Message);
         Assert.Equal(expectedMoves, native.Moves);
         Assert.Equal(0, samples);
+    }
+
+    [Fact]
+    public void HeadlessFocusLogsOneBoundaryWarningWithoutFailingTheMeasurement()
+    {
+        var native = new FakeMotor { FocusPosition = -20 };
+        using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), Configuration(), motorNative: native);
+        session.Open("boundary-camera", TakeImageMode.Measure_Normal, 16);
+        var logger = (Logger)LogManager.GetLogger(typeof(LocalCameraSession).Assembly, typeof(LocalCameraSession)).Logger;
+        var hierarchy = Assert.IsType<Hierarchy>(logger.Repository);
+        bool configured = hierarchy.Configured;
+        Level level = logger.Level;
+        var appender = new MemoryAppender();
+        try
+        {
+            hierarchy.Configured = true;
+            logger.Level = Level.Info;
+            logger.AddAppender(appender);
+            var result = session.AutoFocus(Settings(), 10, 1);
+            Assert.Equal(0, result.Position);
+            native.FocusPosition = 463;
+            Assert.Equal(463, session.AutoFocus(Settings(), 10, 1).Position);
+            var events = appender.GetEvents();
+            var warning = Assert.Single(events, e => e.RenderedMessage?.Contains("[LocalAutoFocus] SearchBoundary Camera=boundary-camera") == true);
+            Assert.Equal(Level.Warn, warning.Level);
+            Assert.Contains("Boundary=Lower Position=0 TemplateRange=[0,1000]", warning.RenderedMessage);
+            Assert.Equal(2, events.Count(e => e.RenderedMessage?.Contains("[LocalAutoFocus] Completed Camera=boundary-camera") == true));
+        }
+        finally
+        {
+            logger.RemoveAppender(appender);
+            logger.Level = level;
+            hierarchy.Configured = configured;
+        }
     }
 
     [Fact]
