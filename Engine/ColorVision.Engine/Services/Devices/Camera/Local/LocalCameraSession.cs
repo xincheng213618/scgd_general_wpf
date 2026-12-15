@@ -60,6 +60,10 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         private bool disposed;
         private bool identitySavePending;
         private bool filterWheelPrepared;
+        internal LocalCameraWheelBinding? BoundWheel => native.BoundWheel;
+        internal bool HasPreparedSerialWheel(CFWPORT wheel) => filterWheelPrepared
+            && native.PreparedSerialWheel is { } active && active.BaudRate == wheel.BaudRate
+            && string.Equals(active.Port, wheel.SzComName?.Trim(), StringComparison.OrdinalIgnoreCase);
         private bool requiresCloseAfterFailedOpen;
         private bool requiresCloseAfterFocusRoiRestoreFailure;
         private bool nativeClosePending;

@@ -6137,7 +6137,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 滤色轮数量(6,12) 的本地化字符串。
+        ///   查找类似 总孔位数（6 或 12） 的本地化字符串。
         /// </summary>
         public static string FilterWheelCount {
             get {
@@ -19160,6 +19160,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 孔位 的本地化字符串。
+        /// </summary>
+        public static string 孔位 {
+            get {
+                return ResourceManager.GetString("孔位", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 存在 的本地化字符串。
         /// </summary>
         public static string 存在 {
@@ -20780,6 +20789,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 拍照后恢复原孔位 的本地化字符串。
+        /// </summary>
+        public static string 拍照后恢复原孔位 {
+            get {
+                return ResourceManager.GetString("拍照后恢复原孔位", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 指令 / 事件 的本地化字符串。
         /// </summary>
         public static string 指令___事件 {
@@ -20878,6 +20896,15 @@ namespace ColorVision.Engine.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 控制方式 的本地化字符串。
+        /// </summary>
+        public static string 控制方式 {
+            get {
+                return ResourceManager.GetString("控制方式", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 描述: 的本地化字符串。
         /// </summary>
@@ -21716,6 +21743,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 最近记录 的本地化字符串。
+        /// </summary>
+        public static string 最近记录 {
+            get {
+                return ResourceManager.GetString("最近记录", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 有序文件列表 的本地化字符串。
         /// </summary>
         public static string 有序文件列表 {
@@ -22030,6 +22066,15 @@ namespace ColorVision.Engine.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 本地滤轮设备 的本地化字符串。
+        /// </summary>
+        public static string 本地滤轮设备 {
+            get {
+                return ResourceManager.GetString("本地滤轮设备", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 本地点阵畸变 的本地化字符串。
         /// </summary>
@@ -23831,6 +23876,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 滤轮设备 的本地化字符串。
+        /// </summary>
+        public static string 滤轮设备 {
+            get {
+                return ResourceManager.GetString("滤轮设备", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 灯条检测模板 的本地化字符串。
         /// </summary>
         public static string 灯条检测模板 {
@@ -24335,6 +24389,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 相机内置滤轮 的本地化字符串。
+        /// </summary>
+        public static string 相机内置滤轮 {
+            get {
+                return ResourceManager.GetString("相机内置滤轮", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 相机取图 的本地化字符串。
         /// </summary>
         public static string 相机取图 {
@@ -24730,6 +24793,33 @@ namespace ColorVision.Engine.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 第一轮名称 的本地化字符串。
+        /// </summary>
+        public static string 第一轮名称 {
+            get {
+                return ResourceManager.GetString("第一轮名称", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 第二轮名称 的本地化字符串。
+        /// </summary>
+        public static string 第二轮名称 {
+            get {
+                return ResourceManager.GetString("第二轮名称", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 第二轮起始孔位 的本地化字符串。
+        /// </summary>
+        public static string 第二轮起始孔位 {
+            get {
+                return ResourceManager.GetString("第二轮起始孔位", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 等待 的本地化字符串。
         /// </summary>

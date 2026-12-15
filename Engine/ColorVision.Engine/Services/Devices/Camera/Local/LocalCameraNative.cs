@@ -23,6 +23,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         IntPtr Initialize();
         bool IsOpen(IntPtr handle);
         LocalCalibrationRoi OpenedCalibrationRoi { get; }
+        (string Port, uint BaudRate)? PreparedSerialWheel => null;
+        LocalCameraWheelBinding? BoundWheel => null;
         void PrepareMeasurement(IntPtr handle);
         int Open(IntPtr handle, string cameraId, (CameraModel Model, CameraMode Mode) cameraType, TakeImageMode mode, int bpp,
             bool useHikMvs, int hikBayerQuality, bool hikOutputBgr);
@@ -37,8 +39,26 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
     internal sealed class LocalCameraNative(DeviceCamera device) : ILocalCameraNative
     {
         public LocalCalibrationRoi OpenedCalibrationRoi { get; private set; }
+        public (string Port, uint BaudRate)? PreparedSerialWheel { get; private set; }
+        public LocalCameraWheelBinding? BoundWheel { get; private set; }
 
-        public int SwitchMode(IntPtr handle, TakeImageMode mode, int bpp) => cvCameraCSLib.CM_SwitchCaptureMode(handle, mode, bpp);
+        public int SwitchMode(IntPtr handle, TakeImageMode mode, int bpp)
+        {
+            using var operation = ReserveWheelForOpen(mode);
+            int result = cvCameraCSLib.CM_SwitchCaptureMode(handle, mode, bpp);
+            if (BoundWheel != null && result != cvErrorDefine.CV_ERR_SUCCESS && !IsOpen(handle))
+                ReleaseFilterWheel(handle);
+            return result;
+        }
+
+        private IDisposable? ReserveWheelForOpen(TakeImageMode mode)
+        {
+            if (mode == TakeImageMode.Live || device.Config.CameraMode != CameraMode.CV_MODE) return null;
+            var settings = device.PhyCamera?.Config.CFW ?? device.Config.CFW;
+            if (settings.IsLocalWheelEnabled && BoundWheel == null)
+                throw new InvalidOperationException("本地滤轮配置已更改，请关闭相机后重新连接。");
+            return BoundWheel?.Reserve(settings);
+        }
 
         public CameraSensorRoi ReadCameraRoi(IntPtr handle)
         {
@@ -76,7 +96,29 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         {
             try
             {
-                ConfigureFilterWheel(device, (enabled, port, baudRate) => cvCameraCSLib.CM_SetPortComParam(handle, enabled, port, baudRate), CameraMode.CV_MODE);
+                if (BoundWheel != null) ReleaseFilterWheel(handle);
+                var settings = device.PhyCamera?.Config.CFW ?? device.Config.CFW;
+                if (settings.IsLocalWheelEnabled)
+                {
+                    var wheel = LocalCameraWheelBinding.Resolve(device, settings.NDBindDeviceCode);
+                    var binding = new LocalCameraWheelBinding(handle, wheel);
+                    using var operation = binding.Reserve(settings);
+                    // A retained SDK manager may still own the previous serial endpoint.
+                    ReleaseFilterWheel(handle);
+                    binding.Register();
+                    BoundWheel = binding;
+                    // Probe before detaching a live preview. A failed read must not cause a move.
+                    int result = cvCameraCSLib.CM_GetPort(handle, out _);
+                    if (result != cvErrorDefine.CV_ERR_SUCCESS)
+                        throw LocalCameraCaptureService.CreateNativeException($"读取本地滤轮 {wheel.Name} 当前位置失败", result);
+                    return;
+                }
+                ConfigureFilterWheel(device, (enabled, port, baudRate) =>
+                {
+                    int result = cvCameraCSLib.CM_SetPortComParam(handle, enabled, port, baudRate);
+                    PreparedSerialWheel = enabled && result == cvErrorDefine.CV_ERR_SUCCESS ? (port, baudRate) : null;
+                    return result;
+                }, CameraMode.CV_MODE);
             }
             catch (Exception error)
             {
@@ -112,6 +154,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 // Preserve the existing disabled-serial configuration for other modes.
                 if (cameraType.Mode != CameraMode.CV_MODE)
                     ConfigureFilterWheel(device, (enabled, port, baudRate) => cvCameraCSLib.CM_SetPortComParam(handle, enabled, port, baudRate), cameraType.Mode);
+                using var operation = ReserveWheelForOpen(mode);
                 result = cvCameraCSLib.CM_Open(handle);
                 if (result != cvErrorDefine.CV_ERR_SUCCESS) throw CreateOpenException("CM_Open", cameraId, result, GetCameraIds);
                 OpenedCalibrationRoi = ReadCalibrationRoi(cameraConfig);
@@ -153,8 +196,11 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 throw new InvalidOperationException($"配置本地相机滤光轮失败：{port}，{baudRate}（CM_SetPortComParam 返回 {result}）。");
         }
 
-        private static void ReleaseFilterWheel(IntPtr handle)
+        private void ReleaseFilterWheel(IntPtr handle)
         {
+            BoundWheel?.Unregister();
+            BoundWheel = null;
+            PreparedSerialWheel = null;
             int result = cvCameraCSLib.CM_SetPortComParam(handle, false, string.Empty, 9600);
             if (result != 1)
                 throw new InvalidOperationException($"释放本地相机滤光轮串口失败（CM_SetPortComParam 返回 {result}）。");

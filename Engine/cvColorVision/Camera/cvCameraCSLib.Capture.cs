@@ -25,6 +25,15 @@ namespace cvColorVision
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_IsFeatureAvailable",  CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public unsafe static extern bool CM_IsFeatureAvailable_Gen(IntPtr handle, int pid);
         public static bool CM_IsFeatureAvailable(IntPtr handle, int pid) => CM_IsFeatureAvailable_Gen(handle, pid);
+        // target = -1 reads the wheel, otherwise the zero-based position must be confirmed before returning.
+        [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+        public delegate int FilterWheelCallbackV1(IntPtr context, int target, out int actual);
+
+        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_SetFilterWheelCallbackV1", CallingConvention = CallingConvention.StdCall)]
+        public static extern int CM_SetFilterWheelCallbackV1(IntPtr handle, FilterWheelCallbackV1 callback, IntPtr context);
+
+        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_GetPort", CallingConvention = CallingConvention.StdCall)]
+        public static extern int CM_GetPort(IntPtr handle, out int port);
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_SetPort",  CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public unsafe static extern int CM_SetPort(IntPtr handle, int port);
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_IsBurstmodeAvailable",  CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]

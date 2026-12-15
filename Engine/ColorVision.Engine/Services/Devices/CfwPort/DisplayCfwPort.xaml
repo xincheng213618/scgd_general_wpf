@@ -34,6 +34,18 @@
         <Border x:Name="DisPlayBorder" Style="{DynamicResource CV.DeviceControl.Body}" Visibility="{Binding ElementName=DisplayHeaderToggle, Path=IsChecked, Converter={StaticResource bool2VisibilityConverter}}">
             <StackPanel>
                 <DockPanel LastChildFill="False">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal"
+                                Visibility="{Binding ElementName=DualWheelPositions, Path=IsVisible, Converter={StaticResource bool2VisibilityConverter}}">
+                        <TextBlock x:Name="UnmappedPortText" Margin="0,0,6,0" Visibility="Collapsed" FontWeight="SemiBold"/>
+                        <TextBlock Opacity="0.8" Text="{i18n:EngineLang Key='最近记录'}"
+                                   ToolTip="{i18n:EngineLang Key='本次连接中各轮最近一次读位或切换成功的结果。刷新只能读回一个孔位。'}"/>
+                        <Button x:Name="DualWheelRefresh" Margin="4,0,0,0" Width="24" Height="24" Padding="2"
+                                IsEnabled="{Binding ElementName=PositionActions, Path=IsEnabled}" Click="GetPort_Click"
+                                ToolTip="{i18n:EngineLang Key='本次连接中各轮最近一次读位或切换成功的结果。刷新只能读回一个孔位。'}"
+                                AutomationProperties.Name="{x:Static properties:Resources.FilterWheelReadPosition}">
+                            <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="13" HorizontalAlignment="Center"/>
+                        </Button>
+                    </StackPanel>
                     <StackPanel DockPanel.Dock="Left" VerticalAlignment="Center">
                         <DockPanel x:Name="TextBlockUnknow" HorizontalAlignment="Left">
                             <TextBlock HorizontalAlignment="Center" Text="{x:Static properties:Resources.UnknownStatus}" />
@@ -53,18 +65,47 @@
                     <TextBlock x:Name="OpeningPositionText" DockPanel.Dock="Left" Margin="8,0,0,0"
                                Text="{i18n:EngineLang Key='正在读取当前孔位…'}" Visibility="Collapsed" />
                 </DockPanel>
-                <StackPanel x:Name="PositionActions" Orientation="Horizontal" Margin="0,5,0,0" Visibility="Collapsed">
-                    <ComboBox x:Name="CombPort" Width="88" Height="24" Style="{StaticResource ComboBox.Small}"
-                              SelectedValuePath="HoleIndex" DisplayMemberPath="HoleName" SelectionChanged="TargetHole_SelectionChanged"
-                              AutomationProperties.Name="{x:Static properties:Resources.FilterWheelSetPosition}"/>
-                    <Button x:Name="SwitchPositionButton" Height="24" Margin="5,0,0,0" Click="SetPort_Click"
-                            Content="{x:Static properties:Resources.Switch}"/>
-                    <TextBlock x:Name="CurrentHoleText" Margin="12,0,0,0" MaxWidth="64" FontWeight="SemiBold" Text="—"/>
-                    <Button x:Name="RefreshPositionButton" Margin="4,0,0,0" Width="24" Height="24" Padding="2"
-                            Click="GetPort_Click" ToolTip="{x:Static properties:Resources.FilterWheelReadPosition}"
-                            AutomationProperties.Name="{x:Static properties:Resources.FilterWheelReadPosition}">
-                        <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="13" HorizontalAlignment="Center"/>
-                    </Button>
+                <StackPanel x:Name="PositionActions" Margin="0,5,0,0" Visibility="Collapsed">
+                    <StackPanel x:Name="SingleWheelPositions" Orientation="Horizontal">
+                        <ComboBox x:Name="CombPort" Width="88" Height="24" Style="{StaticResource ComboBox.Small}"
+                                  SelectedValuePath="HoleIndex" DisplayMemberPath="HoleName" SelectionChanged="TargetHole_SelectionChanged"
+                                  AutomationProperties.Name="{x:Static properties:Resources.FilterWheelSetPosition}"/>
+                        <Button x:Name="SwitchPositionButton" Height="24" Margin="5,0,0,0" Click="SetPort_Click"
+                                Content="{x:Static properties:Resources.Switch}"/>
+                        <TextBlock x:Name="CurrentHoleText" Margin="12,0,0,0" MaxWidth="64" FontWeight="SemiBold" Text="—"/>
+                        <Button x:Name="RefreshPositionButton" Margin="4,0,0,0" Width="24" Height="24" Padding="2"
+                                Click="GetPort_Click" ToolTip="{x:Static properties:Resources.FilterWheelReadPosition}"
+                                AutomationProperties.Name="{x:Static properties:Resources.FilterWheelReadPosition}">
+                            <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="13" HorizontalAlignment="Center"/>
+                        </Button>
+                    </StackPanel>
+                    <Grid x:Name="DualWheelPositions" Visibility="Collapsed">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="5"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="88"/>
+                            <ColumnDefinition Width="Auto"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock x:Name="FirstWheelLabel" MaxWidth="56" Margin="0,0,6,0" Text="{Binding DisplayConfig.FirstWheelName}"/>
+                        <ComboBox x:Name="FirstWheelTarget" Grid.Column="1" Height="24" Style="{StaticResource ComboBox.Small}"
+                                  SelectedValuePath="HoleIndex" DisplayMemberPath="HoleName" SelectionChanged="TargetHole_SelectionChanged"
+                                  AutomationProperties.LabeledBy="{Binding ElementName=FirstWheelLabel}"/>
+                        <Button x:Name="FirstWheelSwitch" Grid.Column="2" Height="24" Margin="5,0,0,0" Click="SetPort_Click"
+                                Content="{x:Static properties:Resources.Switch}" AutomationProperties.HelpText="{Binding DisplayConfig.FirstWheelName}"/>
+                        <TextBlock x:Name="FirstWheelPosition" Grid.Column="3" Margin="10,0,0,0" FontWeight="SemiBold" Text="—"/>
+                        <TextBlock x:Name="SecondWheelLabel" Grid.Row="2" MaxWidth="56" Margin="0,0,6,0" Text="{Binding DisplayConfig.SecondWheelName}"/>
+                        <ComboBox x:Name="SecondWheelTarget" Grid.Row="2" Grid.Column="1" Height="24" Style="{StaticResource ComboBox.Small}"
+                                  SelectedValuePath="HoleIndex" DisplayMemberPath="HoleName" SelectionChanged="TargetHole_SelectionChanged"
+                                  AutomationProperties.LabeledBy="{Binding ElementName=SecondWheelLabel}"/>
+                        <Button x:Name="SecondWheelSwitch" Grid.Row="2" Grid.Column="2" Height="24" Margin="5,0,0,0" Click="SetPort_Click"
+                                Content="{x:Static properties:Resources.Switch}" AutomationProperties.HelpText="{Binding DisplayConfig.SecondWheelName}"/>
+                        <TextBlock x:Name="SecondWheelPosition" Grid.Row="2" Grid.Column="3" Margin="10,0,0,0" FontWeight="SemiBold" Text="—"/>
+                    </Grid>
                 </StackPanel>
 
             </StackPanel>

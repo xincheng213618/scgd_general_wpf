@@ -910,7 +910,7 @@
     <value>Retry Count</value>
   </data>
   <data name="FilterWheelCount" xml:space="preserve">
-    <value>Number of color filters (6, 12)</value>
+    <value>Total positions (6 or 12)</value>
   </data>
   <data name="AutoConnect" xml:space="preserve">
     <value>Automatic Connection</value>
@@ -7793,4 +7793,23 @@ Continue investigating with the original error below.</value></data>
   <data name="ResultView_SpectrumTitle" xml:space="preserve"><value>Spectrometer View Settings</value></data>
   <data name="ResultView_SmuTitle" xml:space="preserve"><value>SMU View Settings</value></data>
   <data name="ResultView_InvalidField" xml:space="preserve"><value>Check the highlighted field.</value></data>
+  <data name="最近记录" xml:space="preserve"><value>Last seen</value></data>
+  <data name="第一轮名称" xml:space="preserve"><value>First wheel name</value></data>
+  <data name="第二轮名称" xml:space="preserve"><value>Second wheel name</value></data>
+  <data name="第二轮起始孔位" xml:space="preserve"><value>Second wheel starts at</value></data>
+  <data name="孔位从 0 开始。第二轮从指定孔位起算，例如 5 表示第一轮为 0–4，第二轮从 5 开始。" xml:space="preserve"><value>Positions start at 0. Enter 5 to assign positions 0–4 to the first wheel and positions 5 and above to the second.</value></data>
+  <data name="滤轮数量只能为 1 或 2。" xml:space="preserve"><value>Select 1 or 2 wheels.</value></data>
+  <data name="请填写两只滤轮的名称。" xml:space="preserve"><value>Enter a name for each wheel.</value></data>
+  <data name="第二轮起始孔位必须大于 0 且小于总孔位数。" xml:space="preserve"><value>The second wheel must start above 0 and below the total number of positions.</value></data>
+  <data name="按当前孔位映射，每只滤轮至少需要一个有效孔位。" xml:space="preserve"><value>Each wheel needs at least one valid position in the current mapping.</value></data>
+  <data name="本次连接中各轮最近一次读位或切换成功的结果。刷新只能读回一个孔位。" xml:space="preserve"><value>Last successful read or switch for each wheel in this connection. Refresh returns only one position.</value></data>
+  <data name="拍照后恢复原孔位" xml:space="preserve"><value>Restore filter position after capture</value></data>
+  <data name="控制方式" xml:space="preserve"><value>Control mode</value></data>
+  <data name="本地滤轮设备" xml:space="preserve"><value>Local filter wheel</value></data>
+  <data name="串口（兼容）" xml:space="preserve"><value>Serial port (compatibility)</value></data>
+  <data name="相机内置滤轮" xml:space="preserve"><value>Built-in camera wheel</value></data>
+  <data name="滤轮设备" xml:space="preserve"><value>Filter wheel</value></data>
+  <data name="请选择本地滤轮设备。" xml:space="preserve"><value>Select a local filter wheel.</value></data>
+  <data name="孔位" xml:space="preserve"><value>Position</value></data>
+  <data name="本地 CV 测量通过串口或直连本地滤轮时，拍照前读取当前孔位，拍照后恢复该孔位并读回确认。" xml:space="preserve"><value>For local CV measurements with a serial or directly bound filter wheel, read its position before capture, then restore and verify it afterward.</value></data>
 </root>

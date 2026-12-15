@@ -44,6 +44,7 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
             subscribedService = DService;
             subscribedDevice.ConfigChanged += Device_ConfigChanged;
             subscribedDevice.PropertyChanged += Device_PropertyChanged;
+            subscribedDevice.DisplayConfig.PropertyChanged += DisplayConfig_PropertyChanged;
 
             DService_DeviceStatusChanged(sender, DService.DeviceStatus);
             subscribedService.DeviceStatusChanged += DService_DeviceStatusChanged;
@@ -51,38 +52,86 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
 
         private void Device_ConfigChanged(object? sender, EventArgs e) => RefreshPortMappings();
 
+        private void DisplayConfig_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName is not (nameof(DisplayCfwPortConfig.WheelCount) or nameof(DisplayCfwPortConfig.SecondWheelStart))) return;
+            if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(() => DisplayConfig_PropertyChanged(sender, e)); return; }
+            if (!disposed && ReferenceEquals(sender, Device.DisplayConfig)) RefreshPortMappings();
+        }
+
         private void RefreshPortMappings()
         {
             refreshingPortMappings = true;
             try
             {
-                CombPort.ItemsSource = Device.FilterWheelConfig.HoleMapping;
-                CombPort.SelectedValue = Device.DisplayConfig.TargetPortNum ?? Device.ConfirmedPort;
+                var mapping = Device.FilterWheelConfig.HoleMapping;
+                CombPort.ItemsSource = mapping;
+                var display = Device.DisplayConfig;
+                CombPort.SelectedValue = display.TargetPortNum ?? Device.ConfirmedPort;
+                bool dual = display.UsesTwoWheels(Device.Config.Ports);
+                SingleWheelPositions.Visibility = dual ? Visibility.Collapsed : Visibility.Visible;
+                DualWheelPositions.Visibility = dual ? Visibility.Visible : Visibility.Collapsed;
+                if (dual)
+                {
+                    var holes = mapping.Where(h => h.HoleIndex >= 0 && h.HoleIndex < Device.Config.Ports).ToArray();
+                    FirstWheelTarget.ItemsSource = holes.Where(h => h.HoleIndex < display.SecondWheelStart).ToArray();
+                    SecondWheelTarget.ItemsSource = holes.Where(h => h.HoleIndex >= display.SecondWheelStart).ToArray();
+                    FirstWheelTarget.SelectedValue = display.FirstWheelTargetPortNum ?? display.TargetPortNum;
+                    SecondWheelTarget.SelectedValue = display.SecondWheelTargetPortNum ?? display.TargetPortNum;
+                }
             }
             finally { refreshingPortMappings = false; }
+            RefreshRecentPositions();
             RefreshCurrentPosition();
         }
 
         private void TargetHole_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (refreshingPortMappings) return;
-            if (CombPort.SelectedValue is int port) Device.DisplayConfig.TargetPortNum = port;
+            if (sender is ComboBox { SelectedValue: int port })
+            {
+                if (sender == FirstWheelTarget) Device.DisplayConfig.FirstWheelTargetPortNum = port;
+                else if (sender == SecondWheelTarget) Device.DisplayConfig.SecondWheelTargetPortNum = port;
+                else Device.DisplayConfig.TargetPortNum = port;
+            }
             RefreshPositionActions();
         }
 
         private void Device_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName != nameof(DeviceCfwPort.ConfirmedPort)) return;
+            if (e.PropertyName is not (nameof(DeviceCfwPort.ConfirmedPort) or nameof(DeviceCfwPort.RecentPositions))) return;
             if (!Dispatcher.CheckAccess()) { Dispatcher.BeginInvoke(() => Device_PropertyChanged(sender, e)); return; }
-            if (!disposed && ReferenceEquals(sender, Device)) RefreshCurrentPosition();
+            if (disposed || !ReferenceEquals(sender, Device)) return;
+            if (e.PropertyName == nameof(DeviceCfwPort.RecentPositions)) RefreshRecentPositions();
+            else RefreshCurrentPosition();
+        }
+
+        private string HoleName(int? index) => index is int port
+            ? CombPort.Items.OfType<HoleMap>().FirstOrDefault(hole => hole.HoleIndex == port)?.HoleName ?? port.ToString(CultureInfo.CurrentCulture)
+            : "—";
+
+        private void RefreshRecentPositions()
+        {
+            if (DualWheelPositions.Visibility != Visibility.Visible) return;
+            var (first, second) = Device.RecentPositions;
+            FirstWheelPosition.Text = HoleName(first);
+            SecondWheelPosition.Text = HoleName(second);
+            refreshingPortMappings = true;
+            try
+            {
+                if (FirstWheelTarget.SelectedItem == null && first.HasValue) FirstWheelTarget.SelectedValue = first;
+                if (SecondWheelTarget.SelectedItem == null && second.HasValue) SecondWheelTarget.SelectedValue = second;
+            }
+            finally { refreshingPortMappings = false; }
+            RefreshPositionActions();
         }
 
         private void RefreshCurrentPosition()
         {
-            CurrentHoleText.Text = Device.ConfirmedPort is int port
-                ? Device.FilterWheelConfig.HoleMapping.FirstOrDefault(hole => hole.HoleIndex == port)?.HoleName
-                    ?? port.ToString(CultureInfo.CurrentCulture)
-                : "—";
+            CurrentHoleText.Text = HoleName(Device.ConfirmedPort);
+            UnmappedPortText.Text = CurrentHoleText.Text;
+            UnmappedPortText.Visibility = Device.ConfirmedPort is int raw && !CombPort.Items.OfType<HoleMap>().Any(h => h.HoleIndex == raw)
+                ? Visibility.Visible : Visibility.Collapsed;
             if (CombPort.SelectedItem == null && Device.ConfirmedPort is int current)
             {
                 refreshingPortMappings = true;
@@ -96,7 +145,18 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
         {
             var status = DService.DeviceStatus;
             PositionActions.IsEnabled = !portCommandPending && status != DeviceStatusType.Busy && DeviceCfwPort.HasOpenConnection(status);
-            SwitchPositionButton.IsEnabled = CombPort.SelectedValue is int port && Device.ConfirmedPort != port;
+            SwitchPositionButton.IsEnabled = CanSwitch(CombPort);
+            FirstWheelSwitch.IsEnabled = CanSwitch(FirstWheelTarget);
+            SecondWheelSwitch.IsEnabled = CanSwitch(SecondWheelTarget);
+        }
+
+        private bool CanSwitch(ComboBox target)
+        {
+            if (target.SelectedItem is not HoleMap hole) return false;
+            if (Device.ConfirmedPort != hole.HoleIndex) return true;
+            // Temporary spectrum moves may have updated one wheel after the last manual command.
+            return (target == FirstWheelTarget && Device.RecentPositions.First != hole.HoleIndex)
+                || (target == SecondWheelTarget && Device.RecentPositions.Second != hole.HoleIndex);
         }
 
         private void DService_DeviceStatusChanged(object? sender, DeviceStatusType e)
@@ -165,7 +225,8 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
 
         private void SetPort_Click(object sender, RoutedEventArgs e)
         {
-            if (CombPort.SelectedValue is int port && Device.ConfirmedPort != port) RunPortCommand(port);
+            var target = sender == FirstWheelSwitch ? FirstWheelTarget : sender == SecondWheelSwitch ? SecondWheelTarget : CombPort;
+            if (target.IsVisible && CanSwitch(target) && target.SelectedItem is HoleMap hole) RunPortCommand(hole.HoleIndex);
         }
 
         private void CameraOffline_Click(object sender, RoutedEventArgs e) => RunCommand(DService.Open);
@@ -259,6 +320,7 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
             {
                 subscribedDevice.ConfigChanged -= Device_ConfigChanged;
                 subscribedDevice.PropertyChanged -= Device_PropertyChanged;
+                subscribedDevice.DisplayConfig.PropertyChanged -= DisplayConfig_PropertyChanged;
             }
             if (subscribedService != null) subscribedService.DeviceStatusChanged -= DService_DeviceStatusChanged;
         }

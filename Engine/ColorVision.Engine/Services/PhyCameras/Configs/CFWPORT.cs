@@ -1,93 +1,97 @@
 ﻿using ColorVision.Common.MVVM;
 using ColorVision.Engine.PropertyEditor;
 using ColorVision.Engine.Services.Devices.CfwPort;
+using ColorVision.Engine.Utilities;
 using cvColorVision;
+using Newtonsoft.Json;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
 
 namespace ColorVision.Engine.Services.PhyCameras.Configs
 {
+    public enum CfwControlMode
+    {
+        [LocalizedDescription("本地滤轮设备")] LocalDevice,
+        [LocalizedDescription("串口（兼容）")] SerialCompatibility,
+        [LocalizedDescription("相机内置滤轮")] CameraBuiltIn
+    }
 
     public class CFWPORT : ViewModelBase
     {
-        public CFWPORT()
-        {
-            _ChannelCfgs = new List<ChannelCfg> { };
-        }
-
         public CFWPORT CloneForEdit()
         {
             var copy = this.Clone();
             copy.ChannelCfgs = ChannelCfgs?
                 .Select(item => new ChannelCfg { Cfwport = item.Cfwport, Chtype = item.Chtype })
                 .ToList() ?? new List<ChannelCfg>();
-            if (copy.IsCOM && copy.IsBingNDDevice)
-            {
-                copy.IsBingNDDevice = false;
-            }
-
+            copy.NDRate = NDRate?.ToList() ?? [];
+            copy.NDCaliNameGroups = NDCaliNameGroups?.ToList() ?? [];
             return copy;
         }
 
         public void EnsureChannelCfgsForEdit()
         {
-            ChannelCfgs ??= new List<ChannelCfg>();
-
-            if (ChannelCfgs.Count == 0)
-            {
-                AddDefaultChannelCfgs();
-            }
-
-            while (ChannelCfgs.Count < 9)
-            {
-                ChannelCfgs.Add(new ChannelCfg());
-            }
-
-            OnPropertyChanged(nameof(ChannelCfgs));
+            ChannelCfgs ??= [];
+            if (ChannelCfgs.Count < 3)
+                ChannelCfgs = [.. ChannelCfgs, .. DefaultChannels().Skip(ChannelCfgs.Count)];
         }
+
+        internal void ResetChannels() => ChannelCfgs = [.. DefaultChannels(), .. ChannelCfgs.Skip(3)];
+
+        private static ChannelCfg[] DefaultChannels() =>
+        [
+            new() { Cfwport = 0, Chtype = ImageChannelType.Gray_Y },
+            new() { Cfwport = 1, Chtype = ImageChannelType.Gray_X },
+            new() { Cfwport = 2, Chtype = ImageChannelType.Gray_Z }
+        ];
 
         public void NormalizeChannelCfgsForSave()
         {
             EnsureChannelCfgsForEdit();
-
-            if (CFWNum > 1)
+            if (IsLocalWheelEnabled)
             {
-                ChannelCfgs[3].Chtype = ChannelCfgs[0].Chtype;
-                ChannelCfgs[4].Chtype = ChannelCfgs[1].Chtype;
-                ChannelCfgs[5].Chtype = ChannelCfgs[2].Chtype;
+                SzComName = string.Empty;
+                IsNDPort = false;
+                if (ChannelCfgs.Count > 3)
+                    ChannelCfgs = ChannelCfgs.GetRange(0, 3);
             }
-
-            if (CFWNum > 2)
-            {
-                ChannelCfgs[6].Chtype = ChannelCfgs[0].Chtype;
-                ChannelCfgs[7].Chtype = ChannelCfgs[1].Chtype;
-                ChannelCfgs[8].Chtype = ChannelCfgs[2].Chtype;
-            }
-
-            int targetCount = CFWNum switch
-            {
-                1 => 3,
-                2 => 6,
-                _ => 9,
-            };
-
-            if (ChannelCfgs.Count > targetCount)
-            {
-                ChannelCfgs = ChannelCfgs.GetRange(0, targetCount);
-            }
+            else if (!IsBingNDDevice || IsCOM)
+                UseLocalBoundWheel = false;
         }
 
-        private void AddDefaultChannelCfgs()
+        // Direct control uses the device code. Camera COM and legacy ND options do not apply.
+        public bool ShouldSerializeIsBingNDDevice() => !IsLocalWheelEnabled;
+        public bool ShouldSerializeIsCOM() => !IsLocalWheelEnabled;
+        public bool ShouldSerializeSzComName() => !IsLocalWheelEnabled;
+        public bool ShouldSerializeBaudRate() => !IsLocalWheelEnabled;
+        public bool ShouldSerializeCFWNum() => !IsLocalWheelEnabled;
+        public bool ShouldSerializeIsCFWNum1() => !IsLocalWheelEnabled;
+        public bool ShouldSerializeIsCFWNum2() => !IsLocalWheelEnabled;
+        public bool ShouldSerializeIsCFWNum3() => !IsLocalWheelEnabled;
+        public bool ShouldSerializeEnableResetND() => !IsLocalWheelEnabled;
+        public bool ShouldSerializeIsNDPort() => !IsLocalWheelEnabled;
+        public bool ShouldSerializeNDMaxExpTime() => !IsLocalWheelEnabled;
+        public bool ShouldSerializeNDMinExpTime() => !IsLocalWheelEnabled;
+        public bool ShouldSerializeNDRate() => !IsLocalWheelEnabled;
+        public bool ShouldSerializeNDCaliNameGroups() => !IsLocalWheelEnabled;
+
+        public bool IsUseCFW
         {
-            ChannelCfgs.Add(new ChannelCfg { Cfwport = 0, Chtype = ImageChannelType.Gray_Y });
-            ChannelCfgs.Add(new ChannelCfg { Cfwport = 1, Chtype = ImageChannelType.Gray_X });
-            ChannelCfgs.Add(new ChannelCfg { Cfwport = 2, Chtype = ImageChannelType.Gray_Z });
+            get => _IsUseCFW;
+            set
+            {
+                SetProperty(ref _IsUseCFW, value);
+                NotifyWheelModeChanged();
+            }
         }
-
-        public bool IsUseCFW { get => _IsUseCFW; set { _IsUseCFW = value; OnPropertyChanged(); } }
         private bool _IsUseCFW;
 
+        // PropertyEditSession omits non-browsable values from its snapshots.
+        [JsonIgnore, Browsable(false)]
+        public bool ShowLegacyFields => false;
+
+        [PropertyVisibility(nameof(ShowLegacyFields))]
         public bool IsBingNDDevice
         {
             get => _IsBingNDDevice;
@@ -106,16 +110,60 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
                 }
 
                 OnPropertyChanged();
-                OnPropertyChanged(nameof(IsSerialPortVisible));
+                NotifyWheelModeChanged();
             }
         }
         private bool _IsBingNDDevice = true;
 
-        [PropertyEditorType(typeof(DeviceNameEditor)), DeviceSourceType(typeof(DeviceCfwPort)), PropertyVisibility(nameof(IsBingNDDevice))]
+        [LocalizedDisplayName("滤轮设备"), PropertyEditorType(typeof(DeviceNameEditor)), DeviceSourceType(typeof(DeviceCfwPort)), PropertyVisibility(nameof(IsLocalWheelEnabled))]
         public string NDBindDeviceCode { get => _NDBindDeviceCode; set { _NDBindDeviceCode = value; OnPropertyChanged(); } }
         private string _NDBindDeviceCode = "";
 
+        [PropertyVisibility(nameof(ShowLegacyFields))]
+        public bool UseLocalBoundWheel
+        {
+            get => useLocalBoundWheel;
+            set
+            {
+                SetProperty(ref useLocalBoundWheel, value);
+                NotifyWheelModeChanged();
+            }
+        }
+        private bool useLocalBoundWheel;
 
+        [JsonIgnore, LocalizedDisplayName("控制方式"), PropertyVisibility(nameof(IsUseCFW))]
+        public CfwControlMode ControlMode
+        {
+            get => IsCOM ? CfwControlMode.SerialCompatibility
+                : IsBingNDDevice && UseLocalBoundWheel ? CfwControlMode.LocalDevice : CfwControlMode.CameraBuiltIn;
+            set
+            {
+                // Copying an old service binding must not convert it into a direct connection.
+                if (ControlMode == value) return;
+                _IsBingNDDevice = useLocalBoundWheel = value == CfwControlMode.LocalDevice;
+                _IsCOM = value == CfwControlMode.SerialCompatibility;
+                OnPropertyChanged(nameof(IsBingNDDevice));
+                OnPropertyChanged(nameof(UseLocalBoundWheel));
+                OnPropertyChanged(nameof(IsCOM));
+                NotifyWheelModeChanged();
+            }
+        }
+
+        [JsonIgnore, Browsable(false)]
+        public bool IsLocalWheelEnabled => IsUseCFW && IsBingNDDevice && !IsCOM && UseLocalBoundWheel;
+
+        [JsonIgnore, Browsable(false)]
+        public bool IsRestorePositionVisible => IsSerialPortVisible || IsLocalWheelEnabled;
+
+        private void NotifyWheelModeChanged()
+        {
+            OnPropertyChanged(nameof(ControlMode));
+            OnPropertyChanged(nameof(IsSerialPortVisible));
+            OnPropertyChanged(nameof(IsLocalWheelEnabled));
+            OnPropertyChanged(nameof(IsRestorePositionVisible));
+        }
+
+        [PropertyVisibility(nameof(ShowLegacyFields))]
         public bool IsCOM
         {
             get => _IsCOM;
@@ -134,12 +182,13 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
                 }
 
                 OnPropertyChanged();
-                OnPropertyChanged(nameof(IsSerialPortVisible));
+                NotifyWheelModeChanged();
             }
         }
         private bool _IsCOM;
 
-        public bool IsSerialPortVisible => IsCOM && !IsBingNDDevice;
+        [JsonIgnore, Browsable(false)]
+        public bool IsSerialPortVisible => IsUseCFW && IsCOM && !IsBingNDDevice;
 
         [PropertyEditorType(typeof(TextSerialPortPropertiesEditor)), PropertyVisibility(nameof(IsSerialPortVisible))]
         public string SzComName { get => _szComName; set { _szComName = value; OnPropertyChanged(); } }
@@ -149,6 +198,12 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
         public int BaudRate { get => _BaudRate; set { _BaudRate = value; OnPropertyChanged(); } }
         private int _BaudRate = 9600;
 
+        [LocalizedDisplayName("拍照后恢复原孔位"), PropertyVisibility(nameof(IsRestorePositionVisible))]
+        [LocalizedDescription("本地 CV 测量通过串口或直连本地滤轮时，拍照前读取当前孔位，拍照后恢复该孔位并读回确认。")]
+        public bool RestorePositionAfterCapture { get => restorePositionAfterCapture; set => SetProperty(ref restorePositionAfterCapture, value); }
+        private bool restorePositionAfterCapture;
+
+        [PropertyVisibility(nameof(ShowLegacyFields))]
         public int CFWNum
         {
             get => _CFWNum; set
@@ -182,22 +237,27 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
 
         public List<ChannelCfg> ChannelCfgs { get => _ChannelCfgs; set { _ChannelCfgs = value; OnPropertyChanged(); } }
 
-        private List<ChannelCfg> _ChannelCfgs;
+        private List<ChannelCfg> _ChannelCfgs = [];
 
+        [PropertyVisibility(nameof(ShowLegacyFields))]
         public bool EnableResetND { get => _EnableResetND; set { _EnableResetND = value; OnPropertyChanged(); } }
         private bool _EnableResetND;
 
+        [PropertyVisibility(nameof(ShowLegacyFields))]
         public bool IsNDPort { get => _IsNDPort; set { _IsNDPort = value; OnPropertyChanged(); } }
         private bool _IsNDPort;
 
+        [PropertyVisibility(nameof(ShowLegacyFields))]
         public double NDMaxExpTime { get => _NDMaxExpTime; set { _NDMaxExpTime = value; OnPropertyChanged(); } }
         private double _NDMaxExpTime;
+        [PropertyVisibility(nameof(ShowLegacyFields))]
         public double NDMinExpTime { get => _NDMinExpTime; set { _NDMinExpTime = value; OnPropertyChanged(); } }
         private double _NDMinExpTime;
 
+        [PropertyVisibility(nameof(ShowLegacyFields))]
         public List<int> NDRate { get; set; } = new List<int>();
 
-        [CollectionEditorType(typeof(TextSelectFilePropertiesEditor))]
+        [PropertyVisibility(nameof(ShowLegacyFields))]
         public List<string> NDCaliNameGroups { get; set; } = new List<string>();
 
     }

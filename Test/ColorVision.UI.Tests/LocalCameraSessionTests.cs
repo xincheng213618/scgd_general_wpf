@@ -150,6 +150,26 @@ public class LocalCameraSessionTests
     }
 
     [Fact]
+    public void WheelRestorationRequiresTheSerialConnectionPreparedForThisSession()
+    {
+        var native = new FakeNative { PreparedSerialWheel = ("COM32", 9600) };
+        var config = new ConfigCamera { CameraMode = CameraMode.CV_MODE, ImageBpp = ImageBpp.bpp16 };
+        var wheel = new CFWPORT { SzComName = " com32 ", BaudRate = 9600 };
+        using var session = new LocalCameraSession(native, new CameraBackendState(true), config);
+        Assert.False(session.HasPreparedSerialWheel(wheel));
+        session.Open("cv-camera", TakeImageMode.Measure_Normal, 16);
+        Assert.True(session.HasPreparedSerialWheel(wheel));
+        wheel.SzComName = "COM31";
+        Assert.False(session.HasPreparedSerialWheel(wheel));
+        wheel.SzComName = "COM32";
+        wheel.BaudRate = 19200;
+        Assert.False(session.HasPreparedSerialWheel(wheel));
+        wheel.BaudRate = 9600;
+        session.Close(true);
+        Assert.False(session.HasPreparedSerialWheel(wheel));
+    }
+
+    [Fact]
     public void FailedCvPhotoOpenDoesNotPreventVideoAndPreparationIsRetriedForPhoto()
     {
         var native = new FakeNative { OpenResult = -10009, SwitchResult = 1 };
@@ -1368,6 +1388,7 @@ public class LocalCameraSessionTests
         public int Releases;
         public int Scans, Initializations, Opens, Closes, Switches;
         public int MeasurementPreparations;
+        public (string Port, uint BaudRate)? PreparedSerialWheel { get; init; }
         public Action? OnPrepareMeasurement;
         public int SwitchResult = cvErrorDefine.CV_ERR_CAM_TYPE_NOT;
         public Action? OnSwitch;

@@ -26,7 +26,7 @@ internal sealed class LocalCfwPortFlowExecution : FlowLocalExecution
     {
         if (operation != "SetPort") throw new NotSupportedException($"本地滤色轮流程不支持 {operation}。");
         this.device = device;
-        config = LocalCfwPortConnection.From(device.Config);
+        config = device.LocalConnection;
         port = (data == null ? null : JObject.FromObject(data).Value<int?>("PortNum")) ?? throw new ArgumentException("滤色轮流程缺少孔位。");
     }
     public override void Bind(CVStartCFC action) => stop = action.RuntimeResources.StopToken;

@@ -259,6 +259,8 @@ public class NativeCameraErrorTests
         Assert.Equal(invalidHandle, cvCameraCSLib.CM_SetImageBpp(IntPtr.Zero, 8));
         Assert.Equal(invalidHandle, cvCameraCSLib.CM_SetParam(IntPtr.Zero, 0, 0));
         Assert.Equal(invalidHandle, cvCameraCSLib.CM_SetPort(IntPtr.Zero, 0));
+        Assert.Equal(invalidHandle, cvCameraCSLib.CM_GetPort(IntPtr.Zero, out _));
+        Assert.Equal(invalidHandle, cvCameraCSLib.CM_SetFilterWheelCallbackV1(IntPtr.Zero, null, IntPtr.Zero));
         Assert.Equal(invalidHandle, cvCameraCSLib.UpdateCfgJson(IntPtr.Zero, ConfigType.Cfg_Camera, "{}"));
         Assert.Equal(invalidHandle, cvCameraCSLib.CM_SetCallBack(IntPtr.Zero, (_, _, _, _, _, _, _, _) => 0, IntPtr.Zero));
         Assert.Equal(invalidHandle, cvCameraCSLib.CM_UnregisterCallBack(IntPtr.Zero));

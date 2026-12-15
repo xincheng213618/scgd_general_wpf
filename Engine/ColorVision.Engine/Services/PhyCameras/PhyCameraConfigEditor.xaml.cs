@@ -8,7 +8,6 @@ using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
 
 namespace ColorVision.Engine.Services.PhyCameras
 {
@@ -108,19 +107,12 @@ namespace ColorVision.Engine.Services.PhyCameras
 
         private void InitializeGeneratedFields()
         {
-            AddGeneratedField(CfwConfigPanel, EditConfig.CFW, nameof(CFWPORT.IsUseCFW), Properties.Resources.LabelEnableCFW);
-            AddGeneratedField(CfwConfigPanel, EditConfig.CFW, nameof(CFWPORT.IsBingNDDevice), Properties.Resources.LabelBindNDDevice, nameof(CFWPORT.IsUseCFW));
-            AddGeneratedField(CfwConfigPanel, EditConfig.CFW, nameof(CFWPORT.NDBindDeviceCode), Properties.Resources.FilterWheel_NdDevice, nameof(CFWPORT.IsUseCFW));
-            AddGeneratedField(CfwConfigPanel, EditConfig.CFW, nameof(CFWPORT.IsCOM), Properties.Resources.EnableSerialPort, nameof(CFWPORT.IsUseCFW));
-            AddGeneratedField(CfwConfigPanel, EditConfig.CFW, nameof(CFWPORT.SzComName), Properties.Resources.Serial, nameof(CFWPORT.IsUseCFW));
-            AddGeneratedField(CfwConfigPanel, EditConfig.CFW, nameof(CFWPORT.BaudRate), Properties.Resources.BaudRate, nameof(CFWPORT.IsUseCFW));
-            AddGeneratedField(CfwConfigPanel, EditConfig.CFW, nameof(CFWPORT.CFWNum), Properties.Resources.LabelFilterWheelCount, nameof(CFWPORT.IsUseCFW));
-            AddGeneratedField(CfwConfigPanel, EditConfig.CFW, nameof(CFWPORT.EnableResetND), Properties.Resources.FilterWheel_ResetNd, nameof(CFWPORT.IsUseCFW));
-            AddGeneratedField(CfwConfigPanel, EditConfig.CFW, nameof(CFWPORT.IsNDPort), Properties.Resources.FilterWheel_NdPort, nameof(CFWPORT.IsUseCFW));
-            AddGeneratedField(CfwConfigPanel, EditConfig.CFW, nameof(CFWPORT.NDMaxExpTime), Properties.Resources.FilterWheel_MaxExposure, nameof(CFWPORT.IsUseCFW));
-            AddGeneratedField(CfwConfigPanel, EditConfig.CFW, nameof(CFWPORT.NDMinExpTime), Properties.Resources.FilterWheel_MinExposure, nameof(CFWPORT.IsUseCFW));
-            AddGeneratedField(CfwConfigPanel, EditConfig.CFW, nameof(CFWPORT.NDRate), Properties.Resources.FilterWheel_Rate, nameof(CFWPORT.IsUseCFW));
-            AddGeneratedField(CfwConfigPanel, EditConfig.CFW, nameof(CFWPORT.NDCaliNameGroups), Properties.Resources.FilterWheel_CalibrationGroups, nameof(CFWPORT.IsUseCFW));
+            AddCfwField(nameof(CFWPORT.IsUseCFW), Properties.Resources.LabelEnableCFW);
+            AddCfwField(nameof(CFWPORT.ControlMode));
+            AddCfwField(nameof(CFWPORT.NDBindDeviceCode));
+            AddCfwField(nameof(CFWPORT.SzComName), Properties.Resources.Serial);
+            AddCfwField(nameof(CFWPORT.BaudRate), Properties.Resources.BaudRate);
+            AddCfwField(nameof(CFWPORT.RestorePositionAfterCapture));
 
             AddGeneratedPanel(CameraCfgPanel, EditConfig.CameraCfg, showCategoryHeader: false);
             AddGeneratedPanel(MotorConfigPanel, EditConfig.MotorConfig, showCategoryHeader: false);
@@ -136,42 +128,13 @@ namespace ColorVision.Engine.Services.PhyCameras
             InitializeGeneratedFields();
         }
 
-        private void AddGeneratedField(Panel panel, object config, string propertyName, string? labelText = null, string? visibleWhenProperty = null)
+        private void AddCfwField(string propertyName, string? labelText = null)
         {
-            try
-            {
-                var field = PropertyEditorHelper.GenProperties(config, propertyName);
-                field.HorizontalAlignment = HorizontalAlignment.Stretch;
-                field.VerticalAlignment = VerticalAlignment.Top;
-                NormalizeGeneratedText(field);
-
-                if (!string.IsNullOrWhiteSpace(labelText))
-                {
-                    var label = field.Children.OfType<TextBlock>().FirstOrDefault();
-                    if (label != null)
-                    {
-                        label.Text = labelText;
-                    }
-                }
-
-                if (string.IsNullOrWhiteSpace(visibleWhenProperty))
-                {
-                    panel.Children.Add(field);
-                    return;
-                }
-
-                var host = new Border
-                {
-                    Child = field,
-                    HorizontalAlignment = HorizontalAlignment.Stretch,
-                    VerticalAlignment = VerticalAlignment.Top
-                };
-                BindBoolVisibility(host, config, visibleWhenProperty);
-                panel.Children.Add(host);
-            }
-            catch
-            {
-            }
+            var field = PropertyEditorHelper.GenProperties(EditConfig.CFW, propertyName);
+            NormalizeGeneratedText(field);
+            if (labelText != null && field.Children.OfType<TextBlock>().FirstOrDefault() is { } label)
+                label.Text = labelText;
+            CfwConfigPanel.Children.Add(field);
         }
 
         private void AddGeneratedPanel(Panel panel, object config, bool showCategoryHeader = true)
@@ -185,22 +148,6 @@ namespace ColorVision.Engine.Services.PhyCameras
             {
                 panel.Children.Add(editor);
             }
-        }
-
-        private void BindBoolVisibility(FrameworkElement element, object source, string path)
-        {
-            var binding = new Binding(path)
-            {
-                Source = source,
-                Mode = BindingMode.OneWay
-            };
-
-            if (TryFindResource("bool2VisibilityConverter") is IValueConverter converter)
-            {
-                binding.Converter = converter;
-            }
-
-            element.SetBinding(UIElement.VisibilityProperty, binding);
         }
 
         private static void NormalizeGeneratedEditor(StackPanel editor)
@@ -246,6 +193,14 @@ namespace ColorVision.Engine.Services.PhyCameras
         {
             if (!TryValidateCameraModel(_cameraModelAnchor, EditConfig.CameraModel, out message))
                 return false;
+
+            if (EditConfig.CameraMode == CameraMode.CV_MODE && EditConfig.CFW.IsLocalWheelEnabled
+                && string.IsNullOrWhiteSpace(EditConfig.CFW.NDBindDeviceCode))
+            {
+                message = EngineLocalization.Get("请选择本地滤轮设备。");
+                ConfigTabs.SelectedItem = CfwTab;
+                return false;
+            }
 
             if (HasInvalidTextInput(CameraCfgPanel) || HasInvalidTextInput(CameraParameterLimitPanel))
             {
@@ -319,11 +274,7 @@ namespace ColorVision.Engine.Services.PhyCameras
             }
         }
 
-        private void ResetChannels_Click(object sender, RoutedEventArgs e)
-        {
-            EditConfig.CFW.ChannelCfgs.Clear();
-            EditConfig.CFW.EnsureChannelCfgsForEdit();
-        }
+        private void ResetChannels_Click(object sender, RoutedEventArgs e) => EditConfig.CFW.ResetChannels();
 
         public void OpenPropertyEditor(Window owner) => OpenPropertyEditor(owner, _ => _cameraModelAnchor);
 

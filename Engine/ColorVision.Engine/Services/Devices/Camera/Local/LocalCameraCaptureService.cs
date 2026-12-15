@@ -134,7 +134,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             long prepareTimeMs = calibrationPlan == null ? 0 : stopwatch.ElapsedMilliseconds;
             int captureTimeMs = 0;
             int saveTimeMs = 0;
-            try
+            void AcquireFrame()
             {
                 if (request.IsAutoExposure)
                 {
@@ -221,7 +221,12 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                     captureTimeMs = ToMilliseconds(captureStopwatch.ElapsedMilliseconds);
                     captureStage?.Complete();
                 }
+            }
 
+            try
+            {
+                LocalCameraWheelRestore.Run(device, cameraHandle, captureChannels, AcquireFrame);
+                if (frame == null) throw new InvalidOperationException("本地相机未返回图像。");
                 int calibrationTimeMs = ToMilliseconds(prepareTimeMs + ApplyCaptureCalibration(frame, calibrationPlan, request.ColorOutput));
 
                 request.Stop.ThrowIfCancellationRequested();
