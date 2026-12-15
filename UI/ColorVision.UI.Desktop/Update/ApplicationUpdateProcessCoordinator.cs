@@ -221,8 +221,31 @@ namespace ColorVision.Update
             }
         }
 
+        internal static void EnsureNoOtherApplicationProcesses() =>
+            EnsureNoOtherApplicationProcesses(Environment.ProcessPath
+                ?? throw new InvalidOperationException("无法确定当前应用程序路径，请稍后重试。"), Environment.ProcessId);
+
+        // Updates must never close an unrelated user's session or discard another window's work.
+        internal static void EnsureNoOtherApplicationProcesses(string executablePath, int currentProcessId)
+        {
+            List<Process> peers = FindApplicationProcesses(Path.GetFullPath(executablePath), currentProcessId, null, null);
+            try
+            {
+                if (peers.Count != 0)
+                    throw new InvalidOperationException($"请先保存工作并关闭同一安装目录中的其他应用实例（PID {string.Join(", ", peers.Select(p => p.Id))}），然后重试。");
+            }
+            finally
+            {
+                DisposeProcesses(peers);
+            }
+        }
+
         private static List<Process> FindEarlierApplicationProcesses(
-            string normalizedExecutablePath, int currentProcessId, int currentProcessSessionId, DateTime currentProcessStartTimeUtc)
+            string normalizedExecutablePath, int currentProcessId, int currentProcessSessionId, DateTime currentProcessStartTimeUtc) =>
+            FindApplicationProcesses(normalizedExecutablePath, currentProcessId, currentProcessSessionId, currentProcessStartTimeUtc);
+
+        private static List<Process> FindApplicationProcesses(
+            string normalizedExecutablePath, int currentProcessId, int? sessionId, DateTime? startedBeforeUtc)
         {
             string processName = Path.GetFileNameWithoutExtension(normalizedExecutablePath);
             if (string.IsNullOrWhiteSpace(processName))
@@ -237,7 +260,7 @@ namespace ColorVision.Update
                 {
                     if (process.Id == currentProcessId
                         || process.HasExited
-                        || process.SessionId != currentProcessSessionId)
+                        || (sessionId.HasValue && process.SessionId != sessionId.Value))
                     {
                         continue;
                     }
@@ -253,7 +276,7 @@ namespace ColorVision.Update
                         Path.GetFullPath(candidateExecutablePath),
                         normalizedExecutablePath,
                         StringComparison.OrdinalIgnoreCase)
-                        || !IsEarlierProcess(process, currentProcessStartTimeUtc, currentProcessId))
+                        || (startedBeforeUtc.HasValue && !IsEarlierProcess(process, startedBeforeUtc.Value, currentProcessId)))
                     {
                         continue;
                     }
@@ -286,10 +309,11 @@ namespace ColorVision.Update
             {
                 DisposeProcesses(targetProcesses);
                 throw new InvalidOperationException(
-                    $"Unable to verify earlier ColorVision process(es): {string.Join(", ", unresolvedProcessIds)}. Close them manually and retry.");
+                    $"Unable to verify ColorVision process(es): {string.Join(", ", unresolvedProcessIds)}. Close them manually and retry.");
             }
 
-            targetProcesses.Sort(CompareProcessStartOrder);
+            if (startedBeforeUtc.HasValue)
+                targetProcesses.Sort(CompareProcessStartOrder);
             return targetProcesses;
         }
 

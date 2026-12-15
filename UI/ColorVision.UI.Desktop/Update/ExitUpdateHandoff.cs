@@ -30,24 +30,34 @@ namespace ColorVision.Update
 
             (string markerPath, string reopenRequestPath) = GetStatePaths(programDirectory, stateRootOverride);
             Directory.CreateDirectory(Path.GetDirectoryName(markerPath)!);
-            TryDeleteFile(reopenRequestPath);
+            return WithMarkerLock(markerPath, () =>
+            {
+                if (TryReadActiveMarker(markerPath, reopenRequestPath, out _))
+                    throw new InvalidOperationException("此安装目录已有更新正在进行，请稍后重试。");
+                TryDeleteFile(reopenRequestPath);
 
-            string launchToken = Guid.NewGuid().ToString("N");
-            ExitUpdateHandoffState state = new(
-                markerPath,
-                reopenRequestPath,
-                launchToken,
-                Path.GetFullPath(updateRoot));
-            WriteMarker(state, updaterProcessId: 0);
-            return state;
+                string launchToken = Guid.NewGuid().ToString("N");
+                ExitUpdateHandoffState state = new(
+                    markerPath,
+                    reopenRequestPath,
+                    launchToken,
+                    Path.GetFullPath(updateRoot));
+                WriteMarker(state, updaterProcessId: 0);
+                return state;
+            });
         }
 
         public static bool TryActivate(ExitUpdateHandoffState state, int updaterProcessId)
         {
             try
             {
-                WriteMarker(state, updaterProcessId);
-                return true;
+                return WithMarkerLock(state.MarkerPath, () =>
+                {
+                    if (updaterProcessId <= 0 || !OwnsMarker(state))
+                        return false;
+                    WriteMarker(state, updaterProcessId);
+                    return true;
+                });
             }
             catch
             {
@@ -71,29 +81,32 @@ namespace ColorVision.Update
             bool requestReopen)
         {
             (string markerPath, string reopenRequestPath) = GetStatePaths(programDirectory, stateRootOverride);
-            if (!TryReadActiveMarker(markerPath, reopenRequestPath, out string[] markerLines))
-                return false;
-
-            if (!string.IsNullOrWhiteSpace(launchToken) &&
-                string.Equals(launchToken, markerLines[0], StringComparison.Ordinal))
+            return ReadMarkerState(markerPath, () =>
             {
-                Environment.SetEnvironmentVariable(LaunchTokenEnvironmentVariable, null);
-                Clear(markerPath, reopenRequestPath);
-                return false;
-            }
+                if (!TryReadActiveMarker(markerPath, reopenRequestPath, out string[] markerLines))
+                    return false;
 
-            if (!requestReopen) return true;
+                if (markerLines.Length > 0 && !string.IsNullOrWhiteSpace(launchToken) &&
+                    string.Equals(launchToken, markerLines[0], StringComparison.Ordinal))
+                {
+                    Environment.SetEnvironmentVariable(LaunchTokenEnvironmentVariable, null);
+                    Clear(markerPath, reopenRequestPath);
+                    return false;
+                }
 
-            try
-            {
-                File.WriteAllText(reopenRequestPath, DateTime.UtcNow.ToString("O"), new UTF8Encoding(false));
-                return true;
-            }
-            catch
-            {
-                Clear(markerPath, reopenRequestPath);
-                return false;
-            }
+                if (!requestReopen) return true;
+
+                try
+                {
+                    File.WriteAllText(reopenRequestPath, DateTime.UtcNow.ToString("O"), new UTF8Encoding(false));
+                    return true;
+                }
+                catch
+                {
+                    // A failed notification must not authorize a second launch during installation.
+                    return true;
+                }
+            });
         }
 
         public static bool IsUpdateActive(string programDirectory)
@@ -154,7 +167,7 @@ namespace ColorVision.Update
         internal static bool IsUpdateActive(string programDirectory, string? stateRootOverride)
         {
             (string markerPath, string reopenRequestPath) = GetStatePaths(programDirectory, stateRootOverride);
-            return TryReadActiveMarker(markerPath, reopenRequestPath, out _);
+            return ReadMarkerState(markerPath, () => TryReadActiveMarker(markerPath, reopenRequestPath, out _));
         }
 
         private static bool TryReadActiveMarker(
@@ -200,11 +213,39 @@ namespace ColorVision.Update
             }
             catch
             {
-                Clear(markerPath, reopenRequestPath);
+                // The owner may be replacing the file. Keep an unreadable marker protected.
                 markerLines = Array.Empty<string>();
-                return false;
+                return File.Exists(markerPath);
             }
         }
+
+        private static bool ReadMarkerState(string markerPath, Func<bool> read)
+        {
+            try { return WithMarkerLock(markerPath, read); }
+            catch (Exception ex) when (ex is TimeoutException or UnauthorizedAccessException or IOException)
+            {
+                // A busy owner must not crash the launching application or lose its marker.
+                return File.Exists(markerPath);
+            }
+        }
+
+        // Serialize read/check/replace, including stale-marker removal. Never hold this lock
+        // across an installer launch, elevation prompt or application shutdown.
+        private static T WithMarkerLock<T>(string markerPath, Func<T> action)
+        {
+            using Mutex mutex = new(false, @"Global\ColorVision.UpdateState." + GetInstallationKey(markerPath));
+            try
+            {
+                if (!mutex.WaitOne(TimeSpan.FromSeconds(5)))
+                    throw new TimeoutException("等待更新交接状态超时。");
+            }
+            catch (AbandonedMutexException) { }
+            try { return action(); }
+            finally { mutex.ReleaseMutex(); }
+        }
+
+        private static bool OwnsMarker(ExitUpdateHandoffState state) =>
+            File.Exists(state.MarkerPath) && string.Equals(File.ReadLines(state.MarkerPath).FirstOrDefault(), state.LaunchToken, StringComparison.Ordinal);
 
         private static void WriteMarker(ExitUpdateHandoffState state, int updaterProcessId)
         {
@@ -215,7 +256,7 @@ namespace ColorVision.Update
                     temporaryMarkerPath,
                     [state.LaunchToken, state.UpdateRoot, updaterProcessId.ToString()],
                     new UTF8Encoding(false));
-                File.Move(temporaryMarkerPath, state.MarkerPath, overwrite: true);
+                File.Move(temporaryMarkerPath, state.MarkerPath, overwrite: updaterProcessId > 0);
             }
             finally
             {
@@ -241,6 +282,8 @@ namespace ColorVision.Update
             Process? process = null;
             try
             {
+                if (!WithMarkerLock(state.MarkerPath, () => OwnsMarker(state)))
+                    throw new InvalidOperationException("更新已失效，请重新检查更新。");
                 process = Process.Start(startInfo) ?? throw new InvalidOperationException("Failed to start external update process.");
                 if (!TryActivate(state, process.Id))
                 {
@@ -267,8 +310,20 @@ namespace ColorVision.Update
 
         public static void Clear(ExitUpdateHandoffState? state)
         {
-            if (state != null)
-                Clear(state.MarkerPath, state.ReopenRequestPath);
+            if (state == null) return;
+            try
+            {
+                WithMarkerLock(state.MarkerPath, () =>
+                {
+                    if (OwnsMarker(state))
+                        Clear(state.MarkerPath, state.ReopenRequestPath);
+                    return true;
+                });
+            }
+            catch
+            {
+                // Best effort only. An abandoned handoff expires on the next launch.
+            }
         }
 
         private static void Clear(string markerPath, string reopenRequestPath)

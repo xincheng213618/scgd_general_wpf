@@ -16,6 +16,48 @@ namespace ColorVision.UI.Tests
         }
 
         [Fact]
+        public void ActiveOwnerCannotBeOverwrittenOrClearedByAnExpiredOwner()
+        {
+            var (program, root, stateRoot) = CreateActiveUpdate();
+            var original = ExitUpdateHandoff.Prepare(program, root, stateRoot);
+            Assert.True(ExitUpdateHandoff.TryDeferLaunchForActiveUpdate(program, null, stateRoot, true));
+            Assert.Throws<InvalidOperationException>(() => ExitUpdateHandoff.Prepare(program, root, stateRoot));
+            Assert.True(File.Exists(original.ReopenRequestPath));
+            ExitUpdateHandoff.Clear(original);
+            var current = ExitUpdateHandoff.Prepare(program, root, stateRoot);
+            Assert.True(ExitUpdateHandoff.TryDeferLaunchForActiveUpdate(program, null, stateRoot, true));
+            Assert.False(ExitUpdateHandoff.TryActivate(original, Environment.ProcessId));
+            ExitUpdateHandoff.Clear(original);
+            Assert.Equal(current.LaunchToken, File.ReadAllLines(current.MarkerPath)[0]);
+            Assert.True(File.Exists(current.ReopenRequestPath));
+            Assert.True(ExitUpdateHandoff.IsUpdateActive(program, stateRoot));
+        }
+
+        [Fact]
+        public void FailedReopenRequestStillDefersLaunchAndKeepsTheActiveMarker()
+        {
+            var (program, root, stateRoot) = CreateActiveUpdate();
+            var state = ExitUpdateHandoff.Prepare(program, root, stateRoot);
+            Directory.CreateDirectory(state.ReopenRequestPath);
+            Assert.True(ExitUpdateHandoff.TryDeferLaunchForActiveUpdate(program, null, stateRoot, true));
+            Assert.True(ExitUpdateHandoff.IsUpdateActive(program, stateRoot));
+        }
+
+        [Fact]
+        public void SimultaneousPreparationsElectOnlyOneOwner()
+        {
+            var (program, root, stateRoot) = CreateActiveUpdate();
+            var owners = new System.Collections.Concurrent.ConcurrentBag<ExitUpdateHandoffState>();
+            Parallel.For(0, 12, _ =>
+            {
+                try { owners.Add(ExitUpdateHandoff.Prepare(program, root, stateRoot)); }
+                catch (InvalidOperationException) { }
+            });
+            var owner = Assert.Single(owners);
+            Assert.Equal(owner.LaunchToken, File.ReadAllLines(owner.MarkerPath)[0]);
+        }
+
+        [Fact]
         public void ActiveUpdateDefersLaunchAndRecordsReopenRequest()
         {
             (string programDirectory, string updateRoot, string stateRoot) = CreateActiveUpdate();
