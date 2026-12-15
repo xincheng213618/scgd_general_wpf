@@ -210,7 +210,7 @@ namespace ProjectARVRPro
                     {
                         if (testItem != null)
                         {
-                            rows.Add(CreateCsvRow(testScreenName, testItem.Name, testItem));
+                            rows.Add(CreateCsvRow(testScreenName, testItem.Name, testItem, testItem.DisplayAsPercentage ? 100 : 1));
                         }
                     }
                 }

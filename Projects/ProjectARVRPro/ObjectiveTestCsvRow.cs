@@ -139,7 +139,8 @@ public static class ObjectiveTestCsvRowCollector
             {
                 if (item == null)
                     continue;
-                double scale = useDemuraUniformityDisplayUnits && item is { Name: DemuraAoiEvaluator.W255UniformityItemName, Unit: "%" } ? 100 : 1;
+                double scale = item.DisplayAsPercentage ||
+                    (useDemuraUniformityDisplayUnits && item is { Name: DemuraAoiEvaluator.W255UniformityItemName, Unit: "%" }) ? 100 : 1;
                 rows.Add(CreateItemRow(testScreen, item.Name, item, scale));
             }
             return;

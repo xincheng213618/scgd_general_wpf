@@ -95,7 +95,8 @@ public sealed class MTFProcessTests
         Assert.Equal(new[] { "zero", "rectangle" }, items.Select(item => item.Name));
         Assert.Equal(new[] { 0d, 0.5d }, items.Select(item => item.Value));
         var rows = process.GetObjectiveCsvRows(ctx.Result);
-        Assert.Equal(new[] { "0", "0.5" }, rows.Select(row => row.TestValue));
+        Assert.Equal(new[] { "0", "50" }, rows.Select(row => row.TestValue));
+        Assert.All(rows, row => Assert.Equal("50", row.UpperLimit));
         Assert.Equal(new[] { passed ? "pass" : "fail", "pass" }, rows.Select(row => row.TestResult));
         Assert.All(rows, row => Assert.Equal("Panel", row.TestScreen));
         var snapshot = Assert.IsType<MTFViewTestResult>(JsonConvert.DeserializeObject<MTFViewTestResult>(ctx.Result.ViewResultJson!));
@@ -265,6 +266,139 @@ public sealed class MTFProcessTests
         Assert.True(await process.Execute(ctx));
         Assert.True(ctx.Result.Result);
         Assert.Equal(grouped ? 2 : 1, process.GetObjectiveCsvRows(ctx.Result).Count);
+    }
+
+    [Fact]
+    public async Task LegacyServicePercentagesUseRatioLimitsAndPercentDisplayAcrossSnapshots()
+    {
+        using var files = new MtfFiles();
+        files.Add("""{"result":[{"name":"low","mtfValue":19.125},{"name":"high","mtfValue":84.25},{"name":"small","mtfValue":0.75}]}""",
+            parameters: """{"pattern":2,"CalcMethod":0}""");
+        var process = files.CreateProcess();
+        var ctx = CreateContext(files.OpenDatabase());
+        Assert.True(await process.Execute(ctx));
+        Assert.False(ctx.Result.Result);
+        var points = ctx.ObjectiveTestResult.DynamicTestResults["Panel"];
+        Assert.Equal(new[] { 0.19125, 0.8425, 0.0075 }, points.Select(p => p.Value));
+        Assert.Equal(new[] { false, true, false }, points.Select(p => p.TestResult));
+        Assert.All(points, p => Assert.Equal(0.5, p.LowLimit));
+        Assert.Equal(19.125.ToString("F3"), points[0].TestValue);
+        var rows = process.GetObjectiveCsvRows(ctx.Result);
+        Assert.Equal("Panel,low,19.125,%,50,0,fail", rows[0].ToCsvLine());
+        Assert.Equal("Panel,high,84.25,%,50,0,pass", rows[1].ToCsvLine());
+        var restored = JsonConvert.DeserializeObject<ObjectiveTestResult>(JsonConvert.SerializeObject(ctx.ObjectiveTestResult))!;
+        var summary = ObjectiveTestResultCsvExporter.CollectRows(restored, true).Where(r => r.TestScreen == "Panel");
+        Assert.Equal(rows.Select(r => r.ToCsvLine()), summary.Select(r => r.ToCsvLine()));
+    }
+
+    [Theory]
+    [InlineData(true, 25, 0.5, 0.125, 0.375)]
+    [InlineData(true, 25, 50, 12.5, 0.375)]
+    [InlineData(false, 0.25, 50, 12.5, 0.375)]
+    [InlineData(false, 0.25, 0.5, 0.125, 0.375)]
+    public async Task RawUnitAndRecipeUnitAreIndependent(bool percent, double raw, double min, double offset, double expected)
+    {
+        using var files = new MtfFiles();
+        files.Add(JsonConvert.SerializeObject(new { result = new[] { new { name = "A", mtfValue = raw } } }),
+            parameters: JsonConvert.SerializeObject(new { CalcMethod = 0, PercentageDisplay = percent }));
+        var process = files.CreateProcess();
+        process.Config.Unit = "";
+        process.Config.RecipeConfig.UnifiedRecipe.Min = min;
+        process.Config.RecipeConfig.UnifiedRecipe.B = offset;
+        var ctx = CreateContext(files.OpenDatabase());
+        Assert.True(await process.Execute(ctx));
+        var point = Assert.Single(ctx.ObjectiveTestResult.DynamicTestResults["Panel"]);
+        Assert.Equal(expected, point.Value);
+        Assert.Equal(0.5, point.LowLimit);
+        Assert.False(point.TestResult);
+        Assert.DoesNotContain("DisplayAsPercentage", JsonConvert.SerializeObject(point));
+        Assert.Equal("Panel,A,0.375,,0.5,0,fail", Assert.Single(process.GetObjectiveCsvRows(ctx.Result)).ToCsvLine());
+    }
+
+    [Theory]
+    [InlineData("{}", 19)]
+    [InlineData("invalid", 19)]
+    [InlineData("""{"CalcMethod":1}""", 19)]
+    [InlineData("""{"CalcMethod":0,"PercentageDisplay":false}""", 1.2)]
+    [InlineData("""{"CalcMethod":0}""", 101)]
+    [InlineData("""{"Algorithm":"StripeMtf","Parameters":{"PercentageDisplay":false}}""", -0.1)]
+    public async Task InvalidSourceDoesNotClampToPassOrKeepAStalePoint(string parameters, double raw)
+    {
+        using var files = new MtfFiles();
+        files.Add(JsonConvert.SerializeObject(new { result = new[] { new { name = "A", mtfValue = raw } } }), parameters: parameters);
+        var ctx = CreateContext(files.OpenDatabase());
+        Assert.False(await files.CreateProcess().Execute(ctx));
+        Assert.Contains("原值=", ctx.Result.Msg);
+        Assert.False(ctx.ObjectiveTestResult.TotalResult);
+        Assert.False(ctx.Result.Result);
+        Assert.False(ctx.ObjectiveTestResult.DynamicTestResults.ContainsKey("Panel"));
+    }
+
+    [Fact]
+    public async Task ExplicitUnitsAndPercentFormatScaleExactlyOnce()
+    {
+        using var files = new MtfFiles();
+        files.Add("""{"result":[{"name":"A","mtfValue":0.75}]}""", parameters: "{}");
+        var process = files.CreateProcess();
+        process.Config.InputScale = MtfScale.Percent;
+        process.Config.RecipeScale = MtfScale.Percent;
+        process.Config.ShowConfig = "P2";
+        var ctx = CreateContext(files.OpenDatabase());
+        Assert.True(await process.Execute(ctx));
+        var point = Assert.Single(ctx.ObjectiveTestResult.DynamicTestResults["Panel"]);
+        Assert.Equal(0.0075, point.Value);
+        Assert.Equal(0.005, point.LowLimit);
+        Assert.Equal(0.0075.ToString("P2"), point.TestValue);
+        Assert.Equal("Panel,A,0.75,%,0.5,0,pass", Assert.Single(process.GetObjectiveCsvRows(ctx.Result)).ToCsvLine());
+    }
+
+    [Fact]
+    public void HistoricalPercentLabelAloneDoesNotRescaleArchivedRows()
+    {
+        var process = new MTFProcess();
+        var result = new ProjectARVRReuslt
+        {
+            ViewResultJson = """{"Items":[{"Name":"A","Value":1,"Unit":"%","LowLimit":0.5}]}"""
+        };
+        Assert.Equal("MTF,A,1,%,0.5,0,pass", Assert.Single(process.GetObjectiveCsvRows(result)).ToCsvLine());
+    }
+
+    [Fact]
+    public void GeneratedStepKeyAvoidsExistingNames()
+    {
+        ProcessMeta[] group = [new() { Process = new MTFProcess() }, new() { Process = new MTFProcess() },
+            new() { Process = new MTFProcess { Config = new() { Name = "MTF_Step1" } } }];
+        Assert.Equal("MTF_Step1_", Assert.IsType<MTFProcess>(group[0].GetProcessForExecution(group)).Config.Name);
+        Assert.Same(group[1].Process, group[1].GetProcessForExecution(group));
+        Assert.Same(group[2].Process, group[2].GetProcessForExecution(group));
+    }
+
+    [Fact]
+    public async Task RepeatedStepsKeepAllScreensAndLastProtocolKeyWithoutEditingTemplates()
+    {
+        using var files = new MtfFiles();
+        files.Add(FlatOnly);
+        var ctx = CreateContext(files.OpenDatabase());
+        ctx.ObjectiveTestResult.DynamicTestResults.Clear();
+        var group = Enumerable.Range(0, 6).Select(_ => new ProcessMeta { Process = files.CreateProcess() }).ToList();
+        group.Add(new ProcessMeta { Process = files.CreateProcess(), IsEnabled = false });
+        var results = new List<ProjectARVRReuslt>();
+        foreach (var step in group.Take(6))
+        {
+            var process = Assert.IsType<MTFProcess>(step.GetProcessForExecution(group));
+            ctx.Result = new ProjectARVRReuslt { Result = true, Id = results.Count + 1 };
+            ResultProcessResolver.Capture(ctx.Result, process);
+            Assert.True(await process.Execute(ctx));
+            results.Add(ctx.Result);
+            Assert.Equal("Panel", Assert.IsType<MTFProcess>(step.Process).Config.Name);
+        }
+        string[] keys = ["Panel_Step1", "Panel_Step2", "Panel_Step3", "Panel_Step4", "Panel_Step5", "Panel"];
+        Assert.Equal(keys, ctx.ObjectiveTestResult.DynamicTestResults.Keys);
+        var rows = new ProjectARVRResultCsvExporter.FlowCsvReader([files.CreateProcess()]).CollectRows(results);
+        Assert.Equal(keys, rows.Select(row => row.TestScreen));
+        await group[2].GetProcessForExecution(group)!.ExecuteFailure(ctx);
+        Assert.DoesNotContain("Panel_Step3", ctx.ObjectiveTestResult.DynamicTestResults.Keys);
+        Assert.Contains("Panel", ctx.ObjectiveTestResult.DynamicTestResults.Keys);
     }
 
     private static string StripePattern(int pattern) =>

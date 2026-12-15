@@ -1003,6 +1003,7 @@ namespace ProjectARVRPro
             _switchPgAcknowledgement.Clear();
             UpdateTestButtonState();
             CurrentFlowResult = null!;
+            _currentFlowProcess = null;
             bool flowStarted = false;
             Stopwatch startupTiming = Stopwatch.StartNew();
             try
@@ -1036,7 +1037,7 @@ namespace ProjectARVRPro
                 PrepareExecutionStatus();
 
                 CurrentFlowResult.Code = ViewResultManager.Config.CreateFlowCode(ProjectARVRProConfig.Instance.SN, DateTime.Now);
-                _currentFlowProcess = runProcessMeta?.GetProcessForExecution() ?? ProcessManager.CreateBlankProcess();
+                _currentFlowProcess = runProcessMeta?.GetProcessForExecution(ProcessMetas) ?? ProcessManager.CreateBlankProcess();
                 ResultProcessResolver.Capture(CurrentFlowResult, _currentFlowProcess);
 
                 ProcessMeta? cameraOverrideMeta = applyCameraParameterOverride ? runProcessMeta : null;
@@ -1060,7 +1061,7 @@ namespace ProjectARVRPro
                 {
                     CurrentFlowResult.FlowStatus = FlowStatus.Failed;
                     CurrentFlowResult.Msg = "PictureSwitchFailed";
-                    await ExecuteProcessFailureAsync(runProcessMeta?.Process);
+                    await ExecuteProcessFailureAsync(_currentFlowProcess);
                     RecordFlowFailure(CurrentFlowResult.Msg);
                     SaveFlowResult(CurrentFlowResult);
                     SaveObjectiveTestResultRecord(CurrentFlowResult);
@@ -1079,7 +1080,7 @@ namespace ProjectARVRPro
                 {
                     CurrentFlowResult.FlowStatus = FlowStatus.Failed;
                     CurrentFlowResult.Msg = "PreProcessFailed";
-                    await ExecuteProcessFailureAsync(runProcessMeta?.Process);
+                    await ExecuteProcessFailureAsync(_currentFlowProcess);
                     RecordFlowFailure(CurrentFlowResult.Msg);
                     SaveFlowResult(CurrentFlowResult);
                     SaveObjectiveTestResultRecord(CurrentFlowResult);
@@ -1103,7 +1104,7 @@ namespace ProjectARVRPro
                 _isFlowLifecycleActive = true;
                 if (!await receipt.StartAsync(flowControl, cancellationToken))
                 {
-                    await HandleFlowStartFailureAsync(FlowStartRejectedMessage, runProcessMeta?.Process, receipt, persistResult: true);
+                    await HandleFlowStartFailureAsync(FlowStartRejectedMessage, _currentFlowProcess, receipt, persistResult: true);
                     return false;
                 }
 
@@ -1163,7 +1164,7 @@ namespace ProjectARVRPro
                             TotalTime = stopwatch.ElapsedMilliseconds,
                         }, receipt);
                     }
-                    await ExecuteProcessFailureAsync(runProcessMeta?.Process, receipt);
+                    await ExecuteProcessFailureAsync(_currentFlowProcess, receipt);
                     RecordFlowFailure(CurrentFlowResult.Msg);
                     TryAttachCapturedImage(CurrentFlowResult, receipt);
                     SaveFlowResult(CurrentFlowResult, receipt);
@@ -1858,6 +1859,8 @@ namespace ProjectARVRPro
                     else
                     {
                         string failureMessage = $"自定义 IProcess 执行失败: {result.Model} -> {processTypeName}";
+                        if (process is Process.MTF.MTFProcess && result.Msg?.StartsWith("MTF 解析失败 [", StringComparison.Ordinal) == true)
+                            failureMessage = result.Msg;
                         log.Error($"{failureMessage}，当前结果按失败处理");
                         result.FlowStatus = FlowStatus.Failed;
                         RecordFlowFailure(failureMessage);
@@ -3213,7 +3216,7 @@ namespace ProjectARVRPro
 
                     log.Info($"一键执行 [{i + 1}/{enabledMetas.Count}]: {meta.Name} ({meta.FlowTemplate})");
 
-                    _currentFlowProcess = meta.GetProcessForExecution();
+                    _currentFlowProcess = meta.GetProcessForExecution(ProcessMetas);
                     TemplateModel<FlowParam> templateParam = SelectFlowTemplate(meta);
                     _currentFlowTemplateId = templateParam.Id;
                     CurrentFlowResult.Model = templateParam.Key;
@@ -3249,7 +3252,7 @@ namespace ProjectARVRPro
                     {
                         CurrentFlowResult.FlowStatus = FlowStatus.Failed;
                         CurrentFlowResult.Msg = "PictureSwitchFailed";
-                        await ExecuteProcessFailureAsync(meta.Process);
+                        await ExecuteProcessFailureAsync(_currentFlowProcess);
                         RecordFlowFailure(CurrentFlowResult.Msg);
                         SaveFlowResult(CurrentFlowResult);
                         SaveObjectiveTestResultRecord(CurrentFlowResult);
@@ -3273,7 +3276,7 @@ namespace ProjectARVRPro
                     {
                         CurrentFlowResult.FlowStatus = FlowStatus.Failed;
                         CurrentFlowResult.Msg = "PreProcessFailed";
-                        await ExecuteProcessFailureAsync(meta.Process);
+                        await ExecuteProcessFailureAsync(_currentFlowProcess);
                         RecordFlowFailure(CurrentFlowResult.Msg);
                         SaveFlowResult(CurrentFlowResult);
                         SaveObjectiveTestResultRecord(CurrentFlowResult);
@@ -3385,7 +3388,7 @@ namespace ProjectARVRPro
                     {
                         CurrentFlowResult.FlowStatus = flowResult.EventName == "OverTime" ? FlowStatus.OverTime : FlowStatus.Failed;
                         CurrentFlowResult.Msg = flowResult.Params;
-                        await ExecuteProcessFailureAsync(meta.Process, receipt);
+                        await ExecuteProcessFailureAsync(_currentFlowProcess, receipt);
                         RecordFlowFailure(CurrentFlowResult.Msg, flowResult.EventName == "OverTime" ? -2 : -1);
                         TryAttachCapturedImage(CurrentFlowResult, receipt);
                         ShowExecutionResult(flowResult.EventName, CurrentFlowResult.Msg);

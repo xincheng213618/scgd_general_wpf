@@ -132,10 +132,12 @@ namespace ProjectARVRPro.Process
             ? $"流程项“{Name}”无法加载处理类型“{UnresolvedProcessTypeFullName}”。请恢复处理器或重新选择处理类型。"
             : null;
 
-        internal IProcess? GetProcessForExecution()
+        internal IProcess? GetProcessForExecution(IReadOnlyList<ProcessMeta>? group = null)
         {
             if (GetUnavailableProcessError() is string error)
                 throw new InvalidOperationException(error);
+            if (Process is MTF.MTFProcess mtf && group != null)
+                return mtf.ForStep(this, group);
             return Process;
         }
 
