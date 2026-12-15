@@ -245,30 +245,51 @@ namespace ColorVision.Engine.Services.Devices.Camera
         internal MsgRecord AutoFocusLocally(AutoFocusParam template, CancellationToken stop = default, bool fineOnly = false) =>
             RunLocalAutoFocus(template, stop, fineOnly, captureEvidence: false);
 
-        internal MsgRecord TestAutoFocusWithHardwareRoi(AutoFocusParam template, CancellationToken stop, bool fineOnly) =>
-            RunLocalAutoFocus(template, stop, fineOnly, captureEvidence: false, useHardwareFocusRoiTest: true);
+        internal MsgRecord RunPanelAutoFocus(CancellationToken stop, bool fineOnly, bool hardwareRoi)
+        {
+            LocalAutoFocusSettings settings;
+            string source;
+            try
+            {
+                settings = ResolveDeviceFocus(fineOnly, out source) with { UseHardwareFocusRoiTest = hardwareRoi };
+            }
+            catch (Exception ex) { return RunLocalCommand("AutoFocus", () => throw ex); }
+            return StartLocalAutoFocus(settings, stop, captureEvidence: false, source, panelResult: true);
+        }
 
         /// <summary>Runs local autofocus and returns a detached <see cref="CameraAutoFocusEvidence"/> in the completed command.</summary>
         public MsgRecord AutoFocusLocallyWithEvidence(AutoFocusParam template, CancellationToken stop, bool fineOnly) =>
             RunLocalAutoFocus(template, stop, fineOnly, captureEvidence: true);
 
-        private MsgRecord RunLocalAutoFocus(AutoFocusParam template, CancellationToken stop, bool fineOnly, bool captureEvidence, bool useHardwareFocusRoiTest = false)
+        /// <summary>Snapshot the panel selection before opening the camera, copying a legacy selection to this device once.</summary>
+        public Func<CancellationToken, MsgRecord> PrepareSelectedAutoFocus(bool fineOnly, bool captureEvidence)
+        {
+            var settings = ResolveDeviceFocus(fineOnly, out string source);
+            return stop => StartLocalAutoFocus(settings, stop, captureEvidence, source);
+        }
+
+        internal LocalAutoFocusSettings ResolveDeviceFocus(bool fineOnly, out string source) =>
+            LocalAutoFocusParameters.ResolveSelection(DisplayConfig, PhyCamera?.Config.MotorConfig ?? Config.MotorConfig,
+                LocalAutoFocusParameters.SaveDisplaySettings, out source) with { FineOnly = fineOnly };
+
+        private MsgRecord RunLocalAutoFocus(AutoFocusParam template, CancellationToken stop, bool fineOnly, bool captureEvidence)
         {
             LocalAutoFocusSettings settings;
             try
             {
-                settings = LocalAutoFocusSettings.FromTemplate(template, PhyCamera?.Config.MotorConfig ?? Config.MotorConfig) with
-                {
-                    FineOnly = fineOnly,
-                    UseHardwareFocusRoiTest = useHardwareFocusRoiTest
-                };
+                settings = LocalAutoFocusSettings.FromTemplate(template, PhyCamera?.Config.MotorConfig ?? Config.MotorConfig) with { FineOnly = fineOnly };
             }
             catch (Exception ex) { return RunLocalCommand("AutoFocus", () => throw ex); }
+            return StartLocalAutoFocus(settings, stop, captureEvidence, $"Template Name={template.Name} Id={template.Id}");
+        }
+
+        private MsgRecord StartLocalAutoFocus(LocalAutoFocusSettings settings, CancellationToken stop, bool captureEvidence, string source, bool panelResult = false)
+        {
             float exposure = (float)(Config.CameraMode == CameraMode.CV_MODE ? DisplayConfig.ExpTimeR : DisplayConfig.ExpTime);
             float gain = DisplayConfig.Gain;
             bool saveResult = !captureEvidence && DisplayConfig.SaveLocalAutoFocusChart;
             string saveDirectory = DisplayConfig.LocalAutoFocusChartDirectory;
-            MQTTServiceBase.log.Info($"[LocalAutoFocus] Template Name={template.Name} Id={template.Id}");
+            MQTTServiceBase.log.Info($"[LocalAutoFocus] {source}");
             return RunLocalCommand("AutoFocus", () =>
             {
                 List<KeyValuePair<int, double>>? curve = captureEvidence || saveResult ? new() : null;
@@ -282,7 +303,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 using (capture.Frame)
                 {
                     stop.ThrowIfCancellationRequested();
-                    if (useHardwareFocusRoiTest)
+                    if (settings.UseHardwareFocusRoiTest)
                     {
                         var metadata = capture.Frame.Metadata;
                         MQTTServiceBase.log.Info(FormattableString.Invariant($"[LocalAutoFocusRoi] RestoredCapture Camera={Code} Width={metadata.Width} Height={metadata.Height} Bits={metadata.SourceBpp} Channels={metadata.Channels} CaptureMs={capture.CaptureTimeMs} TotalMs={capture.TotalTimeMs}"));
@@ -314,6 +335,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
                         MQTTServiceBase.log.Warn($"[LocalAutoFocus] Camera={Code} result could not be saved.", ex);
                     }
                 }
+                // Only the camera card needs to distinguish the selected target from a drive readback.
+                if (panelResult) return result;
                 return new { Position = result.MotorPosition, result.Score, result.Samples, result.TotalTime, result.VidPosition };
             });
         }

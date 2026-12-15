@@ -114,6 +114,15 @@ namespace ColorVision.Engine.Services.Devices.Camera
         public string LocalAutoExposureJson { get; set; } = string.Empty;
 
         public int AutoFocusTemplateIndex { get; set; }
+        [Browsable(false)]
+        public string LocalAutoFocusJson { get; set; } = string.Empty;
+        [Browsable(false)]
+        public bool UseLocalAutoFocus { get; set; }
+        [Browsable(false)]
+        public Dictionary<string, string> LocalAutoFocusCopies { get; set; } = new(StringComparer.Ordinal);
+        [Browsable(false)]
+        public string LocalAutoFocusOriginalName { get; set; } = string.Empty;
+        internal void NotifyLocalAutoFocusApplied() => OnPropertyChanged(nameof(LocalAutoFocusJson));
 
         public double OpenTime { get; set; } = 10;
         public double CloseTime { get; set; } = 10;
@@ -128,6 +137,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         [Browsable(false)]
         public ObservableCollection<int> SavedMotorPositions { get; } = [];
+
+        [JsonProperty]
+        internal ObservableCollection<MotorPositionTemplate> MotorPositionTemplates { get; } = [];
 
         [LocalizedDisplayName(nameof(Properties.Resources.Camera_RoiRegion))]
         public Rect LocalVideoRoi
@@ -334,6 +346,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
         private MsgRecord? _panelOperation;
         private CancellationTokenSource? _panelAutoFocusCancellation;
         private Button? _panelAutoFocusButton;
+        private int _panelFocusConnection;
         private bool _resumeLocalVideoAfterAutoFocus;
         private Configs.ConfigCamera? _panelConfig;
         private DVRectangleText? _localVideoRoiVisual;
@@ -402,8 +415,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Capture.ChangeFilterButton.Click += NDport_Click;
             Capture.AutoFocusButton.Click += AutoFocus_Click;
             Capture.FineFocusButton.Click += (sender, _) => StartAutoFocus(sender, fineOnly: true);
-            Capture.EditFocusButton.Click += EditAutoFocus;
-            Capture.SavedMotorPositionsChanged += SaveDisplayConfig;
+            Capture.EditFocusButton.Click += (_, _) => EditAutoFocus();
+            Capture.BindMotorPositions(DisplayCameraConfig);
+            Capture.SavedMotorPositionsChanged += SaveMotorPositions;
             Capture.MoveButton.Click += Move_Click;
             Capture.MoveToVidButton.Click += MoveToVid_Click;
             Capture.JogLeftButton.Click += JogMotor_Click;
@@ -437,9 +451,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Capture.ComboxAutoExpTimeParamTemplate1.SelectedIndex = 0;
             Capture.ComboxAutoExpTimeParamTemplate1.DataContext = Device.DisplayConfig;
 
-            Capture.ComboxAutoFocus.ItemsSource = TemplateAutoFocus.Params;
-            Capture.ComboxAutoFocus.SelectedIndex = 0;
-            Capture.ComboxAutoFocus.DataContext = Device.DisplayConfig;
+            RefreshFocusSources();
 
             DisplayCameraConfig.PropertyChanged += DisplayCameraConfig_PropertyChanged;
             Device.RealtimeCameraConfig.PropertyChanged += RealtimeCameraConfig_PropertyChanged;
@@ -455,6 +467,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void Device_ConfigChanged(object? sender, EventArgs e)
         {
+            Capture.BindMotorPositions(DisplayCameraConfig);
             if (_panelConfig != null) _panelConfig.PropertyChanged -= CameraPanel_PropertyChanged;
             _panelConfig = Device.Config;
             _panelConfig.PropertyChanged += CameraPanel_PropertyChanged;
@@ -1009,7 +1022,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
             bool readingPosition = _panelOperation?.MsgSend?.EventName == "GetPosition";
             CameraPanelState state = CameraPanelState.Create(Device.CameraBackend, previewing, panelOperating);
             static Visibility Visible(bool value) => value ? Visibility.Visible : Visibility.Collapsed;
-            if (_templateOptionsAreLocal != Device.CameraBackend.OpensLocally) RefreshAutoExpTimeTemplateOptions();
+            if (_templateOptionsAreLocal != Device.CameraBackend.OpensLocally)
+            {
+                RefreshAutoExpTimeTemplateOptions();
+                RefreshFocusSources();
+            }
             bool opening = _panelOperation?.MsgSend?.EventName == "Open";
             bool closing = _panelOperation?.MsgSend?.EventName == "Close";
             Actions.ToolTip = state.Busy ? EngineLocalization.Get(state.StatusKey) : null;
@@ -1045,6 +1062,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Capture.AutoExposureButton.ToolTip = Device.RoutesLocally ? null : EngineLocalization.Get("独立自曝沿用相机当前增益；拍前自曝使用本次取图增益");
             Capture.CaptureOnlyPanel.Visibility = Visible(!previewing && !Device.CameraBackend.VideoOwned);
             Capture.MotorControls.Visibility = Visible(Device.CameraBackend.LocalOwned);
+            if (!Device.CameraBackend.LocalOwned || _panelFocusConnection != Device.LocalCameraSession.ConnectionVersion)
+            {
+                Capture.SetFocusPosition(null);
+                if (_panelAutoFocusButton == null) _panelFocusConnection = Device.LocalCameraSession.ConnectionVersion;
+            }
             Capture.MotorSpeedSettingsButton.Visibility = Visible(Device.CameraBackend.LocalOwned && motor.IsUseMotor && motor.eFOCUSCOMMUN == FOCUS_COMMUN.VID_SERIAL);
             Capture.MotorSpeedSettingsButton.IsEnabled = motorStatus.CanRead && !state.Busy && Device.CanConfigure && Device.LocalCameraSession.CanEditVidMotorSpeedParameters;
             Capture.VidTargetPanel.Visibility = Visible(Device.CameraBackend.LocalOwned
@@ -1087,7 +1109,15 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 bool canceledByUser = state == MsgRecordState.Fail && _panelAutoFocusCancellation?.IsCancellationRequested == true
                     && sender is MsgRecord canceled && canceled.MsgReturn.Code == DeviceCamera.LocalAutoFocusCanceledCode;
                 bool resumePreview = _resumeLocalVideoAfterAutoFocus && !_sharedVideoActive && Device.CameraBackend.LocalOwned;
-                if (_panelAutoFocusButton is { } focusButton) Capture.ResetFocusButton(focusButton);
+                if (_panelAutoFocusButton is { } focusButton)
+                {
+                    Capture.ResetFocusButton(focusButton);
+                    if (!IsDisposed && state == MsgRecordState.Success && Device.CameraBackend.LocalOwned
+                        && _panelFocusConnection == Device.LocalCameraSession.ConnectionVersion
+                        && _panelAutoFocusCancellation?.IsCancellationRequested == false
+                        && sender is MsgRecord focus && focus.MsgReturn.Data is LocalAutoFocusResult result)
+                        Capture.SetFocusPosition(result);
+                }
                 _panelAutoFocusButton = null;
                 _panelAutoFocusCancellation = null;
                 _resumeLocalVideoAfterAutoFocus = false;
@@ -1423,19 +1453,20 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 return;
             }
             if (_panelOperation != null || _isOpeningLocalVideo || !Device.CameraBackend.LocalOwned) return;
-            if (!CameraTemplateSelection.TryResolveRequired(Capture.ComboxAutoFocus.SelectedItem, out AutoFocusParam param))
+            if (!LocalAutoFocusParameters.HasDeviceParameters(DisplayCameraConfig) &&
+                !LocalAutoFocusParameters.HasLegacySelection(DisplayCameraConfig))
             {
-                ShowRequiredTemplateMessage(Properties.Resources.AutoFocusTemplate);
+                EditAutoFocus();
                 return;
             }
+            Capture.SetFocusPosition(null);
+            _panelFocusConnection = Device.LocalCameraSession.ConnectionVersion;
             MsgRecord msgRecord;
             var cancellation = new CancellationTokenSource();
             bool resumePreview = _sharedVideoActive && DisplayCameraConfig.IsLocalVideoOpen;
             try
             {
-                msgRecord = Capture.IsHardwareFocusRoiTestSelected
-                    ? Device.TestAutoFocusWithHardwareRoi(param, cancellation.Token, fineOnly)
-                    : Device.AutoFocusLocally(param, cancellation.Token, fineOnly);
+                msgRecord = Device.RunPanelAutoFocus(cancellation.Token, fineOnly, Capture.IsHardwareFocusRoiTestSelected);
             }
             catch { cancellation.Dispose(); throw; }
             _resumeLocalVideoAfterAutoFocus = resumePreview;
@@ -1473,10 +1504,33 @@ namespace ColorVision.Engine.Services.Devices.Camera
             EditSelectedAutoExpTimeTemplate(Capture.ComboxAutoExpTimeParamTemplate);
         }
 
-        private void EditAutoFocus(object sender, RoutedEventArgs e)
+        private void RefreshFocusSources()
         {
-            var windowTemplate = new TemplateEditorWindow(new TemplateAutoFocus(), Capture.ComboxAutoFocus.SelectedIndex) { Owner = Application.Current.GetActiveWindow() };
-            windowTemplate.ShowDialog();
+            var combo = Capture.ComboxAutoFocus;
+            combo.SelectionChanged -= FocusSourceChanged;
+            bool local = Device.CameraBackend.OpensLocally;
+            combo.ItemsSource = local ? new[] { new TemplateBase { Key = EngineLocalization.Get("CameraPanel_LocalExposure") } } : TemplateAutoFocus.Params;
+            combo.SelectedIndex = local ? 0 : DisplayCameraConfig.AutoFocusTemplateIndex;
+            combo.SelectionChanged += FocusSourceChanged;
+        }
+
+        private void FocusSourceChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (Device.CameraBackend.OpensLocally || Capture.ComboxAutoFocus.SelectedIndex < 0) return;
+            DisplayCameraConfig.AutoFocusTemplateIndex = Capture.ComboxAutoFocus.SelectedIndex;
+            SaveDisplayConfig();
+        }
+
+        private void EditAutoFocus()
+        {
+            var owner = Window.GetWindow(this);
+            if (!Device.CameraBackend.OpensLocally)
+            {
+                new TemplateEditorWindow(new TemplateAutoFocus(), DisplayCameraConfig.AutoFocusTemplateIndex) { Owner = owner }.ShowDialog();
+                return;
+            }
+            var editor = new LocalAutoFocusConfigurationWindow(DisplayCameraConfig, Device.PhyCamera?.Config.MotorConfig ?? Device.Config.MotorConfig) { Owner = owner };
+            editor.ShowDialog();
         }
 
         private void EditAutoExpTime1(object sender, RoutedEventArgs e)
@@ -1502,9 +1556,20 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void Move_Click(object sender, RoutedEventArgs e)
         {
+            if (IsDisposed || sender is not Button { IsEnabled: true } button || _panelOperation != null
+                || _isOpeningLocalVideo || !Device.CameraBackend.LocalOwned) return;
             bool absolute = Capture.CheckBoxIsAbs.IsChecked == true;
-            string target = absolute ? Capture.AbsolutePositionBox.Text : Capture.TextPos.Text;
-            if (sender is not Button button || !int.TryParse(target, out int pos)) return;
+            if (!Capture.TryGetMoveTarget(out int pos)) return;
+            if (absolute && Capture.AbsolutePositionBox.SelectedItem is MotorPositionTemplate)
+            {
+                var motor = Device.PhyCamera?.Config.MotorConfig ?? Device.Config.MotorConfig;
+                int maximum = motor.eFOCUSCOMMUN == FOCUS_COMMUN.NED_SERIAL ? Math.Min(motor.MaxPosition, short.MaxValue) : motor.MaxPosition;
+                if (pos < motor.MinPosition || pos > maximum)
+                {
+                    Capture.ShowPositionError(string.Format(EngineLocalization.Get("CameraPanel_TemplateOutside"), pos, motor.MinPosition, maximum));
+                    return;
+                }
+            }
             MsgRecord record = Device.MoveMotorAndCaptureLocally(pos, absolute);
             TrackPanelOperation(record);
             ServicesHelper.SendCommand(button, record);
@@ -1743,6 +1808,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             PhyCameraManager.GetInstance().Loaded -= PhyCameraManager_Loaded;
             DService.DeviceStatusChanged -= DService_DeviceStatusChanged;
             TemplateAutoExpTime.Params.CollectionChanged -= AutoExpTimeTemplateParams_CollectionChanged;
+            Capture.ComboxAutoFocus.SelectionChanged -= FocusSourceChanged;
             DisplayCameraConfig.PropertyChanged -= DisplayCameraConfig_PropertyChanged;
             Device.RealtimeCameraConfig.PropertyChanged -= RealtimeCameraConfig_PropertyChanged;
 
@@ -1955,6 +2021,13 @@ namespace ColorVision.Engine.Services.Devices.Camera
         private string BuildButtonOperationKey(string actionKey)
         {
             return $"camera:{Device.Config.Code}:{actionKey}";
+        }
+
+        private static void SaveMotorPositions()
+        {
+            if (ConfigService.Instance is not ConfigHandler handler) { SaveDisplayConfig(); return; }
+            if (!handler.TrySave(DisplayConfigManager.Instance, out string error))
+                throw new InvalidOperationException(error);
         }
 
         private static void SaveDisplayConfig()

@@ -1,4 +1,3 @@
-using ColorVision.Engine.Services.Devices.Camera.Templates.AutoFocus;
 using cvColorVision;
 using FlowEngineLib;
 using FlowEngineLib.Base;
@@ -20,17 +19,17 @@ internal sealed class LocalCameraMotorExecution : FlowLocalExecution
 
     public override bool UseNodeTimeout => false;
 
-    internal static FlowLocalExecution Create(CVMQTTRequest request)
+    internal static FlowLocalExecution Create(CVMQTTRequest request, string? focusJson = null)
     {
         var device = ServiceManager.Current?.DeviceServices.OfType<DeviceCamera>()
             .FirstOrDefault(camera => string.Equals(camera.Code, request.DeviceCode, StringComparison.Ordinal))
             ?? throw new InvalidOperationException($"找不到相机：{request.DeviceCode}");
         if (!device.CameraBackend.OpensLocally)
             throw new InvalidOperationException("相机电机仅支持本地相机。请先关闭服务相机会话，再启用本地取图。");
-        return new LocalCameraMotorExecution(device, request);
+        return new LocalCameraMotorExecution(device, request, focusJson);
     }
 
-    private LocalCameraMotorExecution(DeviceCamera device, CVMQTTRequest request)
+    private LocalCameraMotorExecution(DeviceCamera device, CVMQTTRequest request, string? focusJson)
     {
         this.device = device;
         serialNumber = request.SerialNumber;
@@ -47,11 +46,7 @@ internal sealed class LocalCameraMotorExecution : FlowLocalExecution
                 operation = _ => device.ExecuteLocalMotor(motor => { motor.Aperture(value); return null; });
                 break;
             case "AutoFocus" when request.Data is AutoFocusData focus:
-                string? name = focus.AutoFocusTemplate?.Name;
-                AutoFocusParam template = TemplateAutoFocus.Params.FirstOrDefault(item => !string.IsNullOrWhiteSpace(name)
-                    && string.Equals(item.Key, name, StringComparison.Ordinal))?.Value
-                    ?? throw new InvalidOperationException($"找不到自动对焦模板：{name}");
-                LocalAutoFocusSettings settings = LocalAutoFocusSettings.FromTemplate(template, device.PhyCamera?.Config.MotorConfig ?? device.Config.MotorConfig);
+                var settings = LocalFlowFocus.Resolve(device, focusJson, focus.AutoFocusTemplate?.Name, fineOnly: false);
                 float exposure = (float)(device.Config.CameraMode == CameraMode.CV_MODE ? device.DisplayConfig.ExpTimeR : device.DisplayConfig.ExpTime);
                 float gain = device.DisplayConfig.Gain;
                 operation = token => device.ExecuteLocalAutoFocus(settings, exposure, gain, token,

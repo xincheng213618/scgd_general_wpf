@@ -7,7 +7,6 @@ using ColorVision.Common.MVVM;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Local;
-using ColorVision.Engine.Services.Devices.Camera.Templates.AutoFocus;
 using ColorVision.Engine.Services.Devices.Camera.Templates.CameraRunParam;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Engine.Services.PhyCameras.Group;
@@ -55,7 +54,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         Usage = "Flow_LocalCamera_Usage",
         Processing = "Flow_LocalCamera_Processing",
         Notes = "Flow_LocalCamera_Notes")]
-    public sealed class LocalCameraNode : LocalDeviceFlowNodeBase, IRepeatParameterNode
+    public sealed class LocalCameraNode : LocalDeviceFlowNodeBase, IRepeatParameterNode, ILocalFocusNode
     {
         private sealed record CameraExecutionParameters(DeviceCamera Device, CameraRunParam CameraParameters, CalibrationParam? Calibration,
             CVImageFlipMode FlipMode, string? AutoExposureConfiguration, bool AutoConnect, bool SaveFiles, string CalibTempName,
@@ -73,7 +72,8 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         private bool _IsAutoExp;
         private string _AutoExposureJson = string.Empty;
         private LocalCameraFocusMode focusMode;
-        private string autoFocusTemplateName = string.Empty;
+        private string autoFocusJson = string.Empty;
+        private bool pendingLegacyIndex;
         private bool _SaveFiles = true;
         private CVImageFlipMode _FlipMode = CVImageFlipMode.None;
 
@@ -112,7 +112,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         public bool ShowFocusMode => FocusMode != LocalCameraFocusMode.FocusDisabled || SupportsAutoFocus;
 
         [Browsable(false), JsonIgnore]
-        public bool ShowAutoFocusTemplate => FocusMode != LocalCameraFocusMode.FocusDisabled && SupportsAutoFocus;
+        public bool ShowFocusSource => FocusMode != LocalCameraFocusMode.FocusDisabled && SupportsAutoFocus;
 
         private bool SupportsAutoFocus => ServiceManager.Current?.DeviceServices.OfType<DeviceCamera>()
             .Any(camera => string.Equals(camera.Code, DeviceCode, StringComparison.Ordinal) && GetMotorConfig(camera).IsUseMotor) == true;
@@ -128,15 +128,55 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 focusMode = value;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(ShowFocusMode));
-                OnPropertyChanged(nameof(ShowAutoFocusTemplate));
+                OnPropertyChanged(nameof(ShowFocusSource));
             }
         }
 
+        // Hidden fields are read from pre-migration canvases. A node override is independent of the device.
+        [Browsable(false), STNodeProperty("Focus_Edit_UseDevice", "", false, true)]
+        public bool UseLocalAutoFocus { get; set; }
+
+        [Browsable(false), STNodeProperty("AutoFocusTemplate", "", false, true)]
+        public string AutoFocusTemplateName { get; set; } = string.Empty;
+
+        string? ILocalFocusNode.LegacyFocusName
+        {
+            get => UseLocalAutoFocus ? null : AutoFocusTemplateName;
+            set => AutoFocusTemplateName = value ?? string.Empty;
+        }
+
         [Category("本地相机")]
-        [PropertyVisibility(nameof(ShowAutoFocusTemplate))]
-        [PropertyEditorType(typeof(AutoFocusTemplatePropertiesEditor))]
-        [STNodeProperty("AutoFocusTemplate", "Flow_LocalCamera_FocusTemplateHint", true)]
-        public string AutoFocusTemplateName { get => autoFocusTemplateName; set { autoFocusTemplateName = value ?? string.Empty; OnPropertyChanged(); } }
+        [PropertyVisibility(nameof(ShowFocusSource))]
+        [PropertyEditorType(typeof(LocalAutoFocusPropertiesEditor))]
+        [STNodeProperty("Focus_Edit_Title", "默认跟随设备。修改后应用，参数将随流程保存。", true)]
+        public string AutoFocusJson
+        {
+            get => autoFocusJson;
+            set
+            {
+                autoFocusJson = value ?? string.Empty;
+                pendingLegacyIndex = false;
+                if (!string.IsNullOrEmpty(autoFocusJson)) AutoFocusTemplateName = string.Empty;
+                OnPropertyChanged();
+            }
+        }
+
+        public override void OnLoadNode(Dictionary<string, byte[]> data)
+        {
+            base.OnLoadNode(data);
+            if (UseLocalAutoFocus) AutoFocusTemplateName = string.Empty;
+            pendingLegacyIndex = FocusMode != LocalCameraFocusMode.FocusDisabled && !UseLocalAutoFocus &&
+                !data.ContainsKey(nameof(AutoFocusJson)) && string.IsNullOrWhiteSpace(AutoFocusTemplateName);
+            if (FocusMode != LocalCameraFocusMode.FocusDisabled)
+                LocalFlowFocus.Import(this, pendingLegacyIndex);
+        }
+
+        protected override void OnSaveNode(Dictionary<string, byte[]> data)
+        {
+            base.OnSaveNode(data);
+            // Keep a deferred legacy index distinguishable from a new, explicit "follow device" selection.
+            if (pendingLegacyIndex) data.Remove(nameof(AutoFocusJson));
+        }
 
         [Category("本地相机")]
         [STNodeProperty("保存文件", "启用时保存 CVRAW，写入完成后继续；关闭时仅保留缓存。数据库记录始终先写入，后续色度参数沿用此设置。", true)]
@@ -169,7 +209,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             {
                 if (args.PropertyName != nameof(DeviceCode)) return;
                 OnPropertyChanged(nameof(ShowFocusMode));
-                OnPropertyChanged(nameof(ShowAutoFocusTemplate));
+                OnPropertyChanged(nameof(ShowFocusSource));
             };
             SelectFirstAvailableDevice<DeviceCamera>();
         }
@@ -337,15 +377,11 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             if (!motor.IsUseMotor)
                 throw new InvalidOperationException("所选相机未启用电机，请在取图节点关闭聚焦或选择支持聚焦的相机。");
 
-            string name = AutoFocusTemplateName;
-            var templates = TemplateAutoFocus.Params;
-            int index = string.IsNullOrWhiteSpace(name) ? device.DisplayConfig.AutoFocusTemplateIndex : -1;
-            var template = string.IsNullOrWhiteSpace(name)
-                ? (index >= 0 && index < templates.Count ? templates[index] : null)
-                : templates.FirstOrDefault(item => string.Equals(item.Key, name, StringComparison.Ordinal));
-            if (template == null)
-                throw new InvalidOperationException(string.IsNullOrWhiteSpace(name) ? "请为本地相机取图节点选择自动对焦模板。" : $"找不到自动对焦模板：{name}");
-            return (LocalAutoFocusSettings.FromTemplate(template.Value, motor) with { FineOnly = mode == LocalCameraFocusMode.FineFocus }, template.Key);
+            LocalFlowFocus.Import(this, pendingLegacyIndex);
+            if (pendingLegacyIndex) throw new InvalidOperationException(EngineLocalization.Get("Focus_Edit_Missing"));
+            string? name = ((ILocalFocusNode)this).LegacyFocusName;
+            var settings = LocalFlowFocus.Resolve(device, AutoFocusJson, name, mode == LocalCameraFocusMode.FineFocus);
+            return (settings, string.IsNullOrWhiteSpace(name) ? null : name);
         }
 
         private static MotorConfig GetMotorConfig(DeviceCamera device) => device.PhyCamera?.Config.MotorConfig ?? device.Config.MotorConfig;

@@ -18,6 +18,79 @@ namespace ColorVision.UI.Tests;
 
 public class LocalCameraMotorFlowTests
 {
+    [Fact]
+    public void OldMotorNodeMigratesOnlyOnLocalCameraAndSurvivesRemovalOfSharedTemplate()
+    {
+        using var scope = new Scope();
+        WpfTestHost.Invoke(() =>
+        {
+            var old = new CamMotorNode();
+            old.Create();
+            old.DeviceCode = scope.Device.Code;
+            old.RunType = CamMotorRunType.自动对焦;
+            old.AutoFocusTemp = scope.Template.Key;
+            var properties = STNodeSavedState.Parse(old.GetSaveData()).Properties;
+            properties.Remove(nameof(CamMotorNode.AutoFocusJson));
+            var node = new CamMotorNode();
+            node.Create();
+            scope.Backend.SetPreference(false);
+            node.OnLoadNode(properties);
+            Assert.Empty(node.AutoFocusJson);
+            Assert.Equal(scope.Template.Key, node.AutoFocusTemp);
+            scope.Backend.SetPreference(true);
+            node.OnLoadNode(properties);
+            Assert.Empty(node.AutoFocusTemp);
+            Assert.True(node.ShowFocusParameters);
+            Assert.Equal(LocalAutoFocusParameters.FromTemplate(scope.Template.Value), LocalAutoFocusParameters.FromJson(node.AutoFocusJson));
+            Assert.Empty(scope.Device.DisplayConfig.LocalAutoFocusJson);
+            var migrated = STNodeSavedState.Parse(node.GetSaveData()).Properties;
+            string config = Newtonsoft.Json.JsonConvert.SerializeObject(scope.Device.DisplayConfig);
+            DisplayConfigManager.Instance.Configs[scope.Device.Config.Code] =
+                Newtonsoft.Json.JsonConvert.DeserializeObject<DisplayCameraConfig>(config)!;
+            TemplateAutoFocus.Params.Remove(scope.Template);
+            var originalCanvas = new CamMotorNode();
+            originalCanvas.Create();
+            originalCanvas.OnLoadNode(properties);
+            Assert.Equal(node.AutoFocusJson, originalCanvas.AutoFocusJson);
+            Assert.Empty(originalCanvas.AutoFocusTemp);
+            var restored = new CamMotorNode();
+            restored.Create();
+            restored.OnLoadNode(migrated);
+            var settings = LocalFlowFocus.Resolve(scope.Device, restored.AutoFocusJson, restored.AutoFocusTemp, false);
+            Assert.Equal(1000, settings.Maximum);
+            Assert.Equal(50, settings.MaxDiffStep);
+            Assert.Empty(scope.Native.Events);
+        });
+    }
+
+    [Fact]
+    public void DelayedLegacyTemplateNeverSubstitutesDeviceParametersAndOnlyCopiesOnce()
+    {
+        using var scope = new Scope();
+        WpfTestHost.Invoke(() =>
+        {
+            var device = scope.Device.DisplayConfig;
+            device.LocalAutoFocusJson = (LocalAutoFocusParameters.FromTemplate(scope.Template.Value) with { Maximum = 2000 }).ToJson();
+            var node = new CamMotorNode();
+            node.Create();
+            node.DeviceCode = scope.Device.Code;
+            node.RunType = CamMotorRunType.自动对焦;
+            node.AutoFocusTemp = scope.Template.Key;
+            TemplateAutoFocus.Params.Remove(scope.Template);
+            LocalFlowFocus.Import(node);
+            Assert.Empty(node.AutoFocusJson);
+            Assert.Throws<InvalidOperationException>(() => LocalFlowFocus.Resolve(scope.Device, node.AutoFocusJson, node.AutoFocusTemp, false));
+            TemplateAutoFocus.Params.Add(scope.Template);
+            LocalFlowFocus.Import(node);
+            scope.Template.Value.MaxPosition = 3000;
+            Assert.Equal(1000, LocalFlowFocus.Resolve(scope.Device, node.AutoFocusJson, null, false).Maximum);
+            Assert.Equal(1000, LocalFlowFocus.Resolve(scope.Device, null, scope.Template.Key, false).Maximum);
+            Assert.Equal(2000, LocalFlowFocus.Resolve(scope.Device, null, null, true).Maximum);
+            Assert.Single(device.LocalAutoFocusCopies);
+            Assert.Empty(scope.Native.Events);
+        });
+    }
+
     // Saved motor nodes must share the camera owner and completion path without MQTT.
     [Theory]
     [InlineData(CamMotorRunType.焦距, null)]

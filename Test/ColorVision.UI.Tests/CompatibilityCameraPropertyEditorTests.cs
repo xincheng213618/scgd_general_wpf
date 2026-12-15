@@ -1,4 +1,5 @@
 using ColorVision.Engine;
+using ColorVision.Engine.FlowProcessing.Editor;
 using ColorVision.Engine.FlowProcessing.Editor.NodeConfiguration;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.PropertyEditor;
@@ -21,6 +22,7 @@ using Newtonsoft.Json.Linq;
 using ST.Library.UI.NodeEditor;
 using System.Collections;
 using System.ComponentModel;
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -229,6 +231,77 @@ public sealed class CompatibilityCameraPropertyEditorTests
         Assert.True(manager.IsEnabled);
     });
 
+    [Theory]
+    [InlineData("zh-CN", "电机位", "相对位移")]
+    [InlineData("zh-Hant", "馬達位置", "相對位移")]
+    [InlineData("en-US", "Motor position", "Offset")]
+    public void CameraMotorCommandsKeepLegacyValuesAndShowOnlyActiveSettings(string culture, string motorLabel, string offsetLabel) => WpfTestHost.Invoke(() =>
+    {
+        using var resources = new EditorResources();
+        CultureInfo previous = CultureInfo.CurrentUICulture;
+        try
+        {
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
+            var node = new CamMotorNode();
+            node.Create();
+            node.OnLoadNode(new Dictionary<string, byte[]>
+            {
+                ["RunType"] = Encoding.UTF8.GetBytes("焦距"),
+                ["IsAbs"] = Encoding.UTF8.GetBytes("True"),
+                ["Position"] = Encoding.UTF8.GetBytes("150000"),
+                ["Aperture"] = Encoding.UTF8.GetBytes("4")
+            });
+            DockPanel Row(string name) => PropertyEditorHelper.GenProperties(typeof(CamMotorNode).GetProperty(name)!, node);
+            var command = Assert.Single(Row(nameof(node.RunType)).Children.OfType<ComboBox>());
+            var absolute = Row(nameof(node.IsAbs));
+            var position = Row(nameof(node.Position));
+            var aperture = Row(nameof(node.Aperture));
+            var focus = Row(nameof(node.AutoFocusJson));
+            var action = new FlowEngineLib.Base.CVStartCFC("SYNTHETIC-MOTOR-COMMAND");
+            using var runtime = action.RuntimeResources;
+            var getRequest = typeof(CamMotorNode).GetMethod("getBaseEventData", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            object Request() => getRequest.Invoke(node, [action])!;
+            void CheckRows(Visibility move, Visibility iris, Visibility autoFocus)
+            {
+                Assert.Equal(move, absolute.Visibility);
+                Assert.Equal(move, position.Visibility);
+                Assert.Equal(iris, aperture.Visibility);
+                Assert.Equal(autoFocus, focus.Visibility);
+            }
+
+            Assert.Equal(motorLabel, FlowNodePropertyMetadataProvider.Instance.GetDisplayName(typeof(CamMotorNode).GetProperty(nameof(node.Position))!));
+            Assert.Equal(motorLabel, Assert.IsType<KeyValuePair<CamMotorRunType, string>>(command.SelectedItem).Value);
+            Assert.Equal($"{motorLabel} 150000", node.GetCompactSummary());
+            CheckRows(Visibility.Visible, Visibility.Collapsed, Visibility.Collapsed);
+            var absoluteMove = Assert.IsType<FocusPosData>(Request());
+            Assert.Equal((150000, true), (absoluteMove.nPosition, absoluteMove.bAbs));
+
+            command.SetCurrentValue(Selector.SelectedValueProperty, CamMotorRunType.自动对焦);
+            CheckRows(Visibility.Collapsed, Visibility.Collapsed, Visibility.Visible);
+            Assert.IsType<AutoFocusData>(Request());
+            Assert.DoesNotContain("150000", node.GetCompactSummary());
+            command.SetCurrentValue(Selector.SelectedValueProperty, CamMotorRunType.光圈);
+            CheckRows(Visibility.Collapsed, Visibility.Visible, Visibility.Collapsed);
+            Assert.Equal(4f, Assert.IsType<FocusApertureData>(Request()).dPosition);
+
+            node.RunType = CamMotorRunType.焦距;
+            CheckRows(Visibility.Visible, Visibility.Collapsed, Visibility.Collapsed);
+            Assert.Equal(CamMotorRunType.焦距, command.SelectedValue);
+            Assert.Equal(150000, node.Position);
+            node.IsAbs = false;
+            node.Position = -100;
+            Assert.Equal($"{offsetLabel} -100", node.GetCompactSummary());
+            var relative = Assert.IsType<FocusPosData>(Request());
+            Assert.Equal((-100, false), (relative.nPosition, relative.bAbs));
+            var saved = STNodeSavedState.Parse(node.GetSaveData()).Properties;
+            Assert.Equal("焦距", Encoding.UTF8.GetString(saved["RunType"]));
+            Assert.Equal("-100", Encoding.UTF8.GetString(saved["Position"]));
+            Assert.Equal("False", Encoding.UTF8.GetString(saved["IsAbs"]));
+            Assert.DoesNotContain(nameof(CamMotorNode.AutoFocusJson), saved.Keys);
+        }
+        finally { CultureInfo.CurrentUICulture = previous; }
+    });
+
     [Fact]
     public void LocalCameraStoresInlineAutoExposureJsonAndIgnoresLegacyTemplateNames() => WpfTestHost.Invoke(() =>
     {
@@ -429,6 +502,7 @@ public sealed class CompatibilityCameraPropertyEditorTests
             ["ComboBox.Small"] = new Style(typeof(ComboBox)),
             ["TextBox.Small"] = new Style(typeof(TextBox)),
             ["bool2VisibilityConverter"] = new BooleanToVisibilityConverter(),
+            ["enum2VisibilityConverter"] = new ColorVision.Themes.Converter.EnumToVisibilityConverter(),
             ["ComboBoxPlus.Small"] = new Style(typeof(HandyControl.Controls.ComboBox)),
             ["DrawingImageEdit"] = new DrawingImage()
         };

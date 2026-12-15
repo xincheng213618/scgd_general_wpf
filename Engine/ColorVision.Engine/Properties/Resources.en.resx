@@ -3616,7 +3616,14 @@ Please close camera or other programs using this serial port, or check device co
   <data name="Flow_LocalCamera_Usage" xml:space="preserve"><value>1. Select the device code and configure the exposure time, gain, and average count.&#xA;2. Select a calibration template when calibration is required; leave it empty to output RAW only.&#xA;3. Enable auto connect, auto exposure, file saving, and image flipping as needed.&#xA;4. Connect OUT to a downstream local calibration, POI, or other algorithm node.</value></data>
   <data name="Flow_LocalCamera_FocusMode" xml:space="preserve"><value>Focus before capture</value></data>
   <data name="Flow_LocalCamera_FocusModeHint" xml:space="preserve"><value>Fine focus searches near the current motor position. Full focus uses the template range and the device's search method.</value></data>
-  <data name="Flow_LocalCamera_FocusTemplateHint" xml:space="preserve"><value>Leave blank to use the autofocus template selected in the camera panel.</value></data>
+  <data name="Flow_LocalCamera_FocusTemplateHint" xml:space="preserve"><value>Follows the camera by default. Templates selected by older flows are copied into the node.</value></data>
+  <data name="Flow_CamMotor_Notes" xml:space="preserve"><value>Stop preview before moving the motor or adjusting the aperture. Stopping the flow prevents further samples and retains device handles until the current SDK call returns. Autofocus refreshes the open camera view and returns the position and score without creating a measurement record or replacing the flow image.</value></data>
+  <data name="Flow_CamMotor_Offset" xml:space="preserve"><value>Offset</value></data>
+  <data name="Flow_CamMotor_Position" xml:space="preserve"><value>Motor position</value></data>
+  <data name="Flow_CamMotor_PositionHint" xml:space="preserve"><value>Enter an integer. With Absolute position enabled, enter the target motor position. Otherwise, enter the offset from the current position.</value></data>
+  <data name="Flow_CamMotor_Processing" xml:space="preserve"><value>The node reuses the local camera and motor session and connects automatically if the camera is closed. Motor moves and aperture changes use the motor timeout. Autofocus settings determine the overall focus timeout.</value></data>
+  <data name="Flow_CamMotor_Summary" xml:space="preserve"><value>Move the motor, adjust the aperture, or run autofocus on a local camera.</value></data>
+  <data name="Flow_CamMotor_Usage" xml:space="preserve"><value>Select a local camera with the motor enabled. Choose Motor position for an absolute target or a relative offset. Autofocus searches using the camera’s focus settings by default, or settings saved with this node.</value></data>
   <data name="FocusDisabled" xml:space="preserve"><value>Off</value></data>
   <data name="FineFocus" xml:space="preserve"><value>Fine focus</value></data>
   <data name="FullFocus" xml:space="preserve"><value>Full focus</value></data>
@@ -6096,9 +6103,9 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="CameraFocusChart_Best" xml:space="preserve"><value>Best position {0} · Score {1:G6}</value></data>
   <data name="CameraFocusChart_BestWithVid" xml:space="preserve"><value>Best position {0} · Score {1:G6} · VID {2:G8}</value></data>
   <data name="CameraFocusChart_ReadbackWithVid" xml:space="preserve"><value>Readback {0} · Score {1:G6} · VID {2:G8}</value></data>
+  <data name="CameraFocusChart_FitCheck" xml:space="preserve"><value>○ Fit {0} · Predicted {1:G6} · Measured {2:G6}</value></data>
   <data name="CameraFocusChart_LowerBoundary" xml:space="preserve"><value>Focus at lower limit {0}. Consider a lower start.</value></data>
   <data name="CameraFocusChart_UpperBoundary" xml:space="preserve"><value>Focus at upper limit {0}. Consider a higher end.</value></data>
-  <data name="CameraFocusChart_FitCheck" xml:space="preserve"><value>○ Fit {0} · Predicted {1:G6} · Measured {2:G6}</value></data>
   <data name="CameraFocusChart_VideoReadout" xml:space="preserve"><value>FPS {0:F1} · {1:N0} frames shown · Sharpness {2}</value></data>
   <data name="CameraFocusChart_CurrentVid" xml:space="preserve"><value>Current VID {0:G8}</value></data>
   <data name="CameraFocusChart_CurrentPositionAndVid" xml:space="preserve"><value>Motor position {0} · VID {1:G8}</value></data>
@@ -6141,8 +6148,14 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="CameraPanel_MotorReadPosition" xml:space="preserve"><value>Read</value></data>
   <data name="CameraPanel_MotorPosition" xml:space="preserve"><value>Position</value></data>
   <data name="CameraPanel_SavePosition" xml:space="preserve"><value>Save the entered absolute position</value></data>
+  <data name="CameraPanel_SaveFocusPosition" xml:space="preserve"><value>Save preset…</value></data>
+  <data name="CameraPanel_FocusTarget" xml:space="preserve"><value>Focus target {0}</value></data>
+  <data name="CameraPanel_FocusReadback" xml:space="preserve"><value>Focus readback {0}</value></data>
+  <data name="CameraPanel_PositionTemplateHint" xml:space="preserve"><value>Select a motor position preset or enter a coordinate. Click Move to move the motor.</value></data>
+  <data name="CameraPanel_TemplateOutside" xml:space="preserve"><value>Preset position {0} is outside the available travel [{1}, {2}]. The motor did not move.</value></data>
   <data name="CameraPanel_MotorDisconnected" xml:space="preserve"><value>Motor disconnected</value></data>
   <data name="CameraPanel_MotorConnecting" xml:space="preserve"><value>Connecting motor…</value></data>
+  <data name="CameraPanel_MotorConnected" xml:space="preserve"><value>Motor connected</value></data>
   <data name="CameraPanel_MotorReadFailed" xml:space="preserve"><value>Motor connected, position read failed</value></data>
   <data name="CameraPanel_MotorFailed" xml:space="preserve"><value>Motor connection failed</value></data>
   <data name="CameraPanel_MotorReconnect" xml:space="preserve"><value>Motor settings changed. Reconnect.</value></data>
@@ -7753,8 +7766,8 @@ Continue investigating with the original error below.</value></data>
   <data name="FocusAnalysis_Connect" xml:space="preserve"><value>Enable the motor and connect the local camera in single-frame mode.</value></data>
   <data name="FocusAnalysis_Run" xml:space="preserve"><value>Start scan</value></data>
   <data name="FocusAnalysis_Stop" xml:space="preserve"><value>Stop scan</value></data>
-  <data name="FocusAnalysis_Start" xml:space="preserve"><value>Start</value></data>
-  <data name="FocusAnalysis_End" xml:space="preserve"><value>End limit</value></data>
+  <data name="FocusAnalysis_Start" xml:space="preserve"><value>Scan start</value></data>
+  <data name="FocusAnalysis_End" xml:space="preserve"><value>Scan limit</value></data>
   <data name="FocusAnalysis_Step" xml:space="preserve"><value>Step</value></data>
   <data name="FocusAnalysis_Rounds" xml:space="preserve"><value>Passes</value></data>
   <data name="FocusAnalysis_Roi" xml:space="preserve"><value>ROI  X,Y,W,H (blank = full frame)</value></data>
@@ -7767,14 +7780,28 @@ Continue investigating with the original error below.</value></data>
   <data name="FocusAnalysis_Raw" xml:space="preserve"><value>Mean score</value></data>
   <data name="FocusAnalysis_Spread" xml:space="preserve"><value>Peak range</value></data>
   <data name="FocusAnalysis_Contrast" xml:space="preserve"><value>Gap / noise</value></data>
+  <data name="FocusAnalysis_RelativeDrop" xml:space="preserve"><value>Gap / span</value></data>
   <data name="FocusAnalysis_Result" xml:space="preserve"><value>Assessment</value></data>
-  <data name="FocusAnalysis_Principle" xml:space="preserve"><value>We prefer the smallest peak range, then the strongest separation from adjacent points relative to noise.</value></data>
-  <data name="FocusAnalysis_Limit" xml:space="preserve"><value>Each mean curve is scaled separately. Recommendations apply to this target, ROI and step only. Absolute accuracy is unverified. Templates are unchanged.</value></data>
+  <data name="FocusAnalysis_Principle" xml:space="preserve"><value>Prefer the smallest peak range, then the largest gap / noise, then the largest gap / span. Gap is the drop to the higher neighbor. Span is the maximum minus the minimum score.</value></data>
+  <data name="FocusAnalysis_Limit" xml:space="preserve"><value>Curves are scaled separately. Results apply only to this pattern, ROI and step. Absolute accuracy is unverified. Autofocus settings are unchanged.</value></data>
   <data name="FocusAnalysis_Device" xml:space="preserve"><value>{0}    Exposure {1:G6} ms    Gain {2:G5}</value></data>
-  <data name="FocusAnalysis_Range" xml:space="preserve"><value>Travel {0}–{1}. Fixed ascending steps. Returns to the original position only after a completed scan. No extra motion on stop or error.</value></data>
+  <data name="FocusAnalysis_Range" xml:space="preserve"><value>{0} motor travel [{1}, {2}]  ·  {3}</value></data>
+  <data name="FocusAnalysis_Logical" xml:space="preserve"><value>Logical camera</value></data>
+  <data name="FocusAnalysis_Physical" xml:space="preserve"><value>Physical camera</value></data>
+  <data name="FocusAnalysis_NoFocusRange" xml:space="preserve"><value>No autofocus range. Check both scan limits.</value></data>
+  <data name="FocusAnalysis_FocusRange" xml:space="preserve"><value>Autofocus [{0}, {1}] initializes the scan settings only.</value></data>
+  <data name="FocusAnalysis_EditTravel" xml:space="preserve"><value>Motor limits…</value></data>
+  <data name="FocusAnalysis_EditTravelHint" xml:space="preserve"><value>Requires configuration access. Set limits for this motor and reconnect the local camera after saving.</value></data>
+  <data name="FocusAnalysis_MotorMin" xml:space="preserve"><value>Motor minimum</value></data>
+  <data name="FocusAnalysis_MotorMax" xml:space="preserve"><value>Motor maximum</value></data>
+  <data name="FocusAnalysis_SaveTravel" xml:space="preserve"><value>Save motor limits</value></data>
   <data name="FocusAnalysis_InvalidTravel" xml:space="preserve"><value>Enter integer motor limits with the minimum below the maximum. Only VID serial motors support a negative minimum.</value></data>
   <data name="FocusAnalysis_TravelChanged" xml:space="preserve"><value>The camera, motor settings or busy state changed. Limits were not saved. Reopen focus analysis.</value></data>
+  <data name="FocusAnalysis_SavedTravel" xml:space="preserve"><value>Motor travel [{0}, {1}] saved. The current connection still uses the previous limits.</value></data>
+  <data name="FocusAnalysis_Plan" xml:space="preserve"><value>Each pass goes from {0} to {1}. {2} points × {3} passes, {4} frames. Returns to the original position on completion only.</value></data>
   <data name="FocusAnalysis_ScanOutside" xml:space="preserve"><value>Scan interval [{0}, {1}] exceeds configured motor travel [{2}, {3}]. Adjust the scan limits.</value></data>
+  <data name="FocusAnalysis_Reconnect" xml:space="preserve"><value>Motor settings changed. Close this window, then disconnect and reconnect the local camera before scanning.</value></data>
+  <data name="FocusAnalysis_ConfirmBoundary" xml:space="preserve"><value>Each pass runs from {0} to {1} and reaches an endpoint of the configured travel [{2}, {3}]. Verify this motor’s zero, usable travel and return path. Start the scan?</value></data>
   <data name="FocusAnalysis_NedTarget" xml:space="preserve"><value>The NED serial motor cannot represent target position {0}. Check the scan range and return position.</value></data>
   <data name="FocusAnalysis_Target" xml:space="preserve"><value>Motor target</value></data>
   <data name="FocusAnalysis_Normalized" xml:space="preserve"><value>Normalized score</value></data>
@@ -7790,22 +7817,71 @@ Continue investigating with the original error below.</value></data>
   <data name="FocusAnalysis_Stopped" xml:space="preserve"><value>Stopped. Check the current motor position.</value></data>
   <data name="FocusAnalysis_Incomplete" xml:space="preserve"><value>Incomplete scan. No recommendation.</value></data>
   <data name="FocusAnalysis_Flat" xml:space="preserve"><value>Constant score</value></data>
-  <data name="FocusAnalysis_Boundary" xml:space="preserve"><value>Edge peak. Widen range.</value></data>
+  <data name="FocusAnalysis_Boundary" xml:space="preserve"><value>Edge peak. Check safe travel.</value></data>
   <data name="FocusAnalysis_Multiple" xml:space="preserve"><value>Competing peaks</value></data>
   <data name="FocusAnalysis_Unstable" xml:space="preserve"><value>Peak range exceeds one step</value></data>
   <data name="FocusAnalysis_Weak" xml:space="preserve"><value>Flat top or gap below 2× noise</value></data>
   <data name="FocusAnalysis_Best" xml:space="preserve"><value>Recommended</value></data>
+  <data name="FocusAnalysis_Tied" xml:space="preserve"><value>Joint recommendation</value></data>
   <data name="FocusAnalysis_Eligible" xml:space="preserve"><value>Usable peak</value></data>
   <data name="FocusAnalysis_NoScatter" xml:space="preserve"><value>No scatter</value></data>
   <data name="FocusAnalysis_Travel" xml:space="preserve"><value>Readback did not increase near peak</value></data>
-  <data name="FocusAnalysis_Recommendation" xml:space="preserve"><value>Recommended {0}. Peak range {1}, gap / noise ({2}). Smallest peak range wins, followed by better peak separation.</value></data>
-  <data name="FocusAnalysis_None" xml:space="preserve"><value>No reliable choice. Review the table, adjust the range, step or ROI and check illumination and target.</value></data>
+  <data name="FocusAnalysis_Recommendation" xml:space="preserve"><value>{0} — {1}. Peak range {2}, gap / noise {3}, gap / span {4}.</value></data>
+  <data name="FocusAnalysis_SamePeak" xml:space="preserve"><value>All {0} eligible metrics reach their highest mean score at motor target {1}.</value></data>
+  <data name="FocusAnalysis_DifferentPeaks" xml:space="preserve"><value>Eligible metrics peak at different targets. Verify with a reference sample.</value></data>
+  <data name="FocusAnalysis_None" xml:space="preserve"><value>No reliable choice. See the table and check travel, step, ROI, lighting and pattern.</value></data>
   <data name="ResultView_AutoRefresh" xml:space="preserve"><value>Auto refresh</value></data>
   <data name="ResultView_AutoRefreshHelp" xml:space="preserve"><value>Switch to the newest result when it arrives.</value></data>
   <data name="ResultView_QueryCountHelp" xml:space="preserve"><value>Number of records to load in a history query. Enter 0 to load all records.</value></data>
   <data name="ResultView_SpectrumTitle" xml:space="preserve"><value>Spectrometer View Settings</value></data>
   <data name="ResultView_SmuTitle" xml:space="preserve"><value>SMU View Settings</value></data>
   <data name="ResultView_InvalidField" xml:space="preserve"><value>Check the highlighted field.</value></data>
+  <data name="Focus_Edit_Title" xml:space="preserve"><value>Autofocus settings</value></data>
+  <data name="Focus_Edit_Source" xml:space="preserve"><value>Source</value></data>
+  <data name="Focus_Edit_Name" xml:space="preserve"><value>Local preset name</value></data>
+  <data name="Focus_Edit_Manage" xml:space="preserve"><value>Manage shared templates…</value></data>
+  <data name="Focus_Edit_Apply" xml:space="preserve"><value>Apply to camera</value></data>
+  <data name="Focus_Edit_SaveAs" xml:space="preserve"><value>Save as…</value></data>
+  <data name="Focus_Edit_Save" xml:space="preserve"><value>Save</value></data>
+  <data name="Focus_Edit_Min" xml:space="preserve"><value>Minimum position</value></data>
+  <data name="Focus_Edit_Max" xml:space="preserve"><value>Maximum position</value></data>
+  <data name="Focus_Edit_Coarse" xml:space="preserve"><value>Coarse step</value></data>
+  <data name="Focus_Edit_Fine" xml:space="preserve"><value>Fine step</value></data>
+  <data name="Focus_Edit_Initial" xml:space="preserve"><value>Initial step</value></data>
+  <data name="Focus_Edit_Link" xml:space="preserve"><value>Relink</value></data>
+  <data name="Focus_Edit_Evaluation" xml:space="preserve"><value>Sharpness metric</value></data>
+  <data name="Focus_Edit_Score" xml:space="preserve"><value>Score threshold</value></data>
+  <data name="Focus_Edit_Timeout" xml:space="preserve"><value>Total timeout (s)</value></data>
+  <data name="Focus_Edit_Stop" xml:space="preserve"><value>Stop step</value></data>
+  <data name="Focus_Edit_Swing" xml:space="preserve"><value>Swing step</value></data>
+  <data name="Focus_Edit_Reduction" xml:space="preserve"><value>Step reduction factor</value></data>
+  <data name="Focus_Edit_FindMaxDiff" xml:space="preserve"><value>Local camera · Maximum difference</value></data>
+  <data name="Focus_Edit_FindMaxSearch" xml:space="preserve"><value>Local camera · Maximum search</value></data>
+  <data name="Focus_Edit_FindDichotomy" xml:space="preserve"><value>Local camera · Bisection</value></data>
+  <data name="Focus_Edit_Defaults" xml:space="preserve"><value>Defaults (motor range)</value></data>
+  <data name="Focus_Edit_Shared" xml:space="preserve"><value>Imported copy · {0}</value></data>
+  <data name="Focus_Edit_Local" xml:space="preserve"><value>Local preset · {0}</value></data>
+  <data name="Focus_Edit_Integer" xml:space="preserve"><value>Enter integer motor positions and steps.</value></data>
+  <data name="Focus_Edit_Number" xml:space="preserve"><value>Enter a valid number.</value></data>
+  <data name="Focus_Edit_InvalidTimeout" xml:space="preserve"><value>Enter a positive timeout with up to three decimal places.</value></data>
+  <data name="Focus_Edit_InvalidFine" xml:space="preserve"><value>The fine step must be a positive integer within the search range.</value></data>
+  <data name="Focus_Edit_EvaluationRequired" xml:space="preserve"><value>Select a sharpness metric.</value></data>
+  <data name="Focus_Edit_OtherRule" xml:space="preserve"><value>Fine focus starts at the current position. Its first step depends on the swing, reduction factor and stop step.</value></data>
+  <data name="Focus_Edit_LinkedRule" xml:space="preserve"><value>Fine step uses swing × reduction, with at least one step of motion. Stop step affects fine focus only.</value></data>
+  <data name="Focus_Edit_ManualRule" xml:space="preserve"><value>A manual fine step affects maximum difference only. Fine focus keeps the advanced settings.</value></data>
+  <data name="Focus_Edit_Estimate" xml:space="preserve"><value>Estimated samples    Coarse {0}    Fine {1}    Fit check 0–1</value></data>
+  <data name="Focus_Edit_Summary" xml:space="preserve"><value>Timeout {0} s    Initial fine focus step {1}</value></data>
+  <data name="Focus_Edit_Variable" xml:space="preserve"><value>The number of samples depends on the coarse peak and step rounding.</value></data>
+  <data name="Focus_Edit_Dichotomy" xml:space="preserve"><value>Search from the current position, halving the step when reversing direction.</value></data>
+  <data name="Focus_Edit_MaxSearch" xml:space="preserve"><value>Scan from the nearer end and reduce the step around the best position.</value></data>
+  <data name="Focus_Edit_Scope" xml:space="preserve"><value>Applies to this camera and flows using its local settings. Shared templates stay unchanged.</value></data>
+  <data name="Focus_Edit_EnterName" xml:space="preserve"><value>Enter a local preset name.</value></data>
+  <data name="Focus_Edit_Duplicate" xml:space="preserve"><value>This local preset name is taken. Enter another name.</value></data>
+  <data name="Focus_Edit_Saved" xml:space="preserve"><value>Saved a local preset. Select Apply to use it on this camera.</value></data>
+  <data name="Focus_Edit_Missing" xml:space="preserve"><value>Apply local autofocus settings in the camera panel first.</value></data>
+  <data name="Focus_Edit_Invalid" xml:space="preserve"><value>Invalid local autofocus settings. Reload a template or the defaults.</value></data>
+  <data name="Focus_Edit_UseDevice" xml:space="preserve"><value>Use local autofocus settings</value></data>
+  <data name="Focus_Edit_UseDeviceHint" xml:space="preserve"><value>Read the camera’s last applied local settings on each run.</value></data>
   <data name="最近记录" xml:space="preserve"><value>Last seen</value></data>
   <data name="第一轮名称" xml:space="preserve"><value>First wheel name</value></data>
   <data name="第二轮名称" xml:space="preserve"><value>Second wheel name</value></data>

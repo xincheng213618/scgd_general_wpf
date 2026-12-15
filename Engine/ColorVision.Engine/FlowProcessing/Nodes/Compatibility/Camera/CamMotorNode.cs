@@ -1,28 +1,25 @@
 #nullable disable
 using System.ComponentModel;
+using System.Collections.Generic;
 using ColorVision.Engine.PropertyEditor;
 using ColorVision.Engine.Services.Devices.Camera.Local;
-using System.Drawing;
-using System.Reflection;
 using FlowEngineLib.Base;
 using Newtonsoft.Json;
+using ST.Library.UI;
 using ST.Library.UI.NodeEditor;
 
 namespace FlowEngineLib;
 
 [STNode("传感器", CategoryOrder = 700)]
 [STNodeSerializationModel("FlowEngineLib.dll|FlowEngineLib.CamMotorNode")]
-[FlowNodeDocumentation(
-	"通过本地相机会话控制焦距、光圈或执行自动对焦。",
-	Usage = "选择已启用电机的本地相机和命令。自动对焦须选择行程匹配的模板。",
-	Processing = "复用本地相机与电机会话，配置为本地取图的相机关闭时自动连接。",
-	Notes = "焦距和光圈操作须先停止预览。停止流程会阻止后续对焦采样，当前 SDK 调用返回前保留句柄。自动对焦会刷新已打开的对应相机画面，流程输出为位置和评价结果，不生成测量记录或替换当前流程图像。")]
-public class CamMotorNode : CVBaseServerNode
+[FlowNodeDocumentation("Flow_CamMotor_Summary", Usage = "Flow_CamMotor_Usage",
+	Processing = "Flow_CamMotor_Processing", Notes = "Flow_CamMotor_Notes")]
+public class CamMotorNode : CVBaseServerNode, ILocalFocusNode
 {
 	[Browsable(false), JsonIgnore]
 	public override bool RequiresRemoteService => false;
 
-	protected override FlowLocalExecution CreateLocalExecution(CVMQTTRequest request) => LocalCameraMotorExecution.Create(request);
+	protected override FlowLocalExecution CreateLocalExecution(CVMQTTRequest request) => LocalCameraMotorExecution.Create(request, AutoFocusJson);
 
 	private CamMotorRunType _RunType;
 
@@ -32,11 +29,10 @@ public class CamMotorNode : CVBaseServerNode
 
 	private float _Aperture;
 
-	private string _AutoFocusTemp;
+	private string autoFocusJson = string.Empty;
 
-	private STNodeEditText<CamMotorRunType> m_ctrl_RunType;
-
-	[STNodeProperty("命令", "命令", true)]
+	[PropertyEditorType(typeof(CamMotorCommandPropertiesEditor))]
+	[STNodeProperty("命令", "Flow_CamMotor_Summary", true)]
 	public CamMotorRunType RunType
 	{
 		get
@@ -45,12 +41,15 @@ public class CamMotorNode : CVBaseServerNode
 		}
 		set
 		{
-			SetRunType(value);
+			_RunType = value;
 			OnPropertyChanged();
+			OnPropertyChanged(nameof(ShowFocusParameters));
+			Invalidate();
 		}
 	}
 
-	[STNodeProperty("绝对位置", "绝对位置", true)]
+	[PropertyVisibility(nameof(RunType), CamMotorRunType.焦距)]
+	[STNodeProperty("绝对位置", "Flow_CamMotor_PositionHint", true)]
 	public bool IsAbs
 	{
 		get
@@ -61,10 +60,12 @@ public class CamMotorNode : CVBaseServerNode
 		{
 			_bAbs = value;
 			OnPropertyChanged();
+			Invalidate();
 		}
 	}
 
-	[STNodeProperty("焦距", "焦距", true)]
+	[PropertyVisibility(nameof(RunType), CamMotorRunType.焦距)]
+	[STNodeProperty("Flow_CamMotor_Position", "Flow_CamMotor_PositionHint", true)]
 	public int Position
 	{
 		get
@@ -75,9 +76,11 @@ public class CamMotorNode : CVBaseServerNode
 		{
 			_Pos = value;
 			OnPropertyChanged();
+			Invalidate();
 		}
 	}
 
+	[PropertyVisibility(nameof(RunType), CamMotorRunType.光圈)]
 	[STNodeProperty("光圈", "光圈", true)]
 	public float Aperture
 	{
@@ -89,22 +92,43 @@ public class CamMotorNode : CVBaseServerNode
 		{
 			_Aperture = value;
 			OnPropertyChanged();
+			Invalidate();
 		}
 	}
 
-	[STNodeProperty("自动对焦模板", "自动对焦模板", true)]
-	[PropertyEditorType(typeof(AutoFocusTemplatePropertiesEditor))]
-	public string AutoFocusTemp
+	[Browsable(false), STNodeProperty("自动对焦模板", "", false, true)]
+	public string AutoFocusTemp { get; set; } = string.Empty;
+
+	string ILocalFocusNode.LegacyFocusName { get => AutoFocusTemp; set => AutoFocusTemp = value ?? string.Empty; }
+
+	[Browsable(false), JsonIgnore]
+	public bool ShowFocusParameters => RunType == CamMotorRunType.自动对焦;
+
+	[PropertyVisibility(nameof(ShowFocusParameters))]
+	[PropertyEditorType(typeof(LocalAutoFocusPropertiesEditor))]
+	[STNodeProperty("Focus_Edit_Title", "Flow_LocalCamera_FocusTemplateHint", true)]
+	public string AutoFocusJson
 	{
-		get
-		{
-			return _AutoFocusTemp;
-		}
+		get => autoFocusJson;
 		set
 		{
-			_AutoFocusTemp = value;
+			autoFocusJson = value ?? string.Empty;
+			if (!string.IsNullOrEmpty(autoFocusJson)) AutoFocusTemp = string.Empty;
 			OnPropertyChanged();
 		}
+	}
+
+	public override void OnLoadNode(Dictionary<string, byte[]> data)
+	{
+		base.OnLoadNode(data);
+		if (ShowFocusParameters) LocalFlowFocus.Import(this);
+	}
+
+	protected override void OnSaveNode(Dictionary<string, byte[]> data)
+	{
+		base.OnSaveNode(data);
+		// An empty local override has the same meaning as a missing key in a legacy canvas.
+		if (string.IsNullOrEmpty(AutoFocusJson)) data.Remove(nameof(AutoFocusJson));
 	}
 
 	public CamMotorNode()
@@ -114,18 +138,17 @@ public class CamMotorNode : CVBaseServerNode
 		_bAbs = true;
 	}
 
-	protected override void OnCreate()
-	{
-		base.OnCreate();
-		Rectangle custom_item = m_custom_item;
-		m_ctrl_RunType = CreateControl(typeof(STNodeEditText<CamMotorRunType>), custom_item, "命令:", _RunType);
-	}
+	// Old canvases store the enum name “焦距”. Only this camera node's display text changes.
+	internal static string GetCommandLabel(CamMotorRunType command) =>
+		Lang.Get(command == CamMotorRunType.焦距 ? "Flow_CamMotor_Position" : command.ToString());
 
-	private void SetRunType(CamMotorRunType value)
+	protected override string GetCompactSummaryValue() => RunType switch
 	{
-		_RunType = value;
-		m_ctrl_RunType.Value = value;
-	}
+		CamMotorRunType.焦距 when !IsAbs => $"{Lang.Get("Flow_CamMotor_Offset")} {Position}",
+		CamMotorRunType.焦距 => $"{GetCommandLabel(RunType)} {Position}",
+		CamMotorRunType.光圈 => $"{GetCommandLabel(RunType)} {Aperture}",
+		_ => GetCommandLabel(RunType)
+	};
 
 	protected override object getBaseEventData(CVStartCFC start)
 	{
@@ -142,29 +165,10 @@ public class CamMotorNode : CVBaseServerNode
 			break;
 		case CamMotorRunType.自动对焦:
 			operatorCode = "AutoFocus";
-			result = new AutoFocusData(_AutoFocusTemp);
+			LocalFlowFocus.Import(this);
+			result = new AutoFocusData(AutoFocusTemp);
 			break;
 		}
 		return result;
-	}
-
-	private void Hide(string name, bool isHide)
-	{
-		PropertyInfo[] properties = GetType().GetProperties();
-		for (int i = 0; i < properties.Length; i++)
-		{
-			object[] customAttributes = properties[i].GetCustomAttributes(inherit: true);
-			foreach (object obj in customAttributes)
-			{
-				if (obj is STNodePropertyAttribute)
-				{
-					STNodePropertyAttribute sTNodePropertyAttribute = obj as STNodePropertyAttribute;
-					if (sTNodePropertyAttribute.Name == name)
-					{
-						sTNodePropertyAttribute.IsHide = isHide;
-					}
-				}
-			}
-		}
 	}
 }

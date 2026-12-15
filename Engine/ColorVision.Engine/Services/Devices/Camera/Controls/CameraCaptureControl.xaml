@@ -140,11 +140,30 @@
                                 Content="{engine:EngineLang CameraPanel_FineFocus}" ToolTip="{engine:EngineLang CameraPanel_FineFocusHint}"/>
                         <Grid Width="20" Margin="5,0" HorizontalAlignment="Left" DockPanel.Dock="Right">
                             <TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource GlobalTextBrush}" Text=""/>
-                            <Button Width="20" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" x:Name="EditFocusButton"/>
+                            <Button Width="20" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" x:Name="EditFocusButton" ToolTip="{engine:EngineLang Focus_Edit_Title}"/>
                         </Grid>
-                        <ComboBox d:DataContext="{d:DesignInstance local:DisplayCameraConfig}" x:Name="ComboxAutoFocus" DisplayMemberPath="Key" SelectedIndex="{Binding AutoFocusTemplateIndex}" SelectedValuePath="Value" Style="{StaticResource ComboBox.Small}"/>
+                        <ComboBox x:Name="ComboxAutoFocus" DisplayMemberPath="Key" Style="{StaticResource ComboBox.Small}"/>
                     </DockPanel>
                     <StackPanel x:Name="MotorMovementPanel">
+                        <StackPanel x:Name="FocusPositionPanel" Visibility="Collapsed" Margin="0,3,0,2">
+                            <DockPanel>
+                                <Button DockPanel.Dock="Right" x:Name="NamePositionButton" Padding="5,1" Margin="3,0,0,0"
+                                        Content="{engine:EngineLang CameraPanel_SaveFocusPosition}" Click="NamePosition_Click"/>
+                                <TextBlock x:Name="FocusPositionText" VerticalAlignment="Center" TextWrapping="Wrap"
+                                           AutomationProperties.LiveSetting="Polite"/>
+                            </DockPanel>
+                            <DockPanel x:Name="PositionNaming" Visibility="Collapsed" Margin="0,2,0,0">
+                                <Button DockPanel.Dock="Right" Padding="4,1" Content="{x:Static properties:Resources.Cancel}"
+                                        Click="CancelPositionName_Click"/>
+                                <Button x:Name="SaveTemplateButton" DockPanel.Dock="Right" Padding="4,1" Margin="3,0"
+                                        Content="{x:Static properties:Resources.Save}" Click="SaveTemplate_Click"/>
+                                <hc:TextBox x:Name="PositionNameBox" Style="{DynamicResource TextBoxPlus.Small}"
+                                            hc:InfoElement.Placeholder="{x:Static properties:Resources.InputTemplateName}"
+                                            AutomationProperties.Name="{x:Static properties:Resources.TemplateName}"/>
+                            </DockPanel>
+                        </StackPanel>
+                        <TextBlock x:Name="PositionError" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,2,0,0"
+                                   Foreground="{DynamicResource EditorSyntaxErrorBrush}" AutomationProperties.LiveSetting="Polite"/>
                         <DockPanel Margin="0,1,0,0">
                             <Button Content="{x:Static properties:Resources.Move}" Padding="5,1" DockPanel.Dock="Right" x:Name="MoveButton"/>
                             <CheckBox x:Name="CheckBoxIsAbs" Content="{x:Static properties:Resources.AbsolutePosition}"
@@ -158,8 +177,9 @@
                                             AutomationProperties.Name="{engine:EngineLang CameraPanel_SavePosition}"/>
                                     <ComboBox x:Name="AbsolutePositionBox" Style="{StaticResource ComboBox.Small}"
                                               IsEditable="True" IsTextSearchEnabled="False" Text="0" HorizontalContentAlignment="Stretch"
+                                              SelectionChanged="AbsolutePosition_SelectionChanged"
                                               TextBoxBase.TextChanged="AbsolutePosition_TextChanged"
-                                              ItemsSource="{Binding DisplayConfig.SavedMotorPositions}"
+                                              ToolTip="{engine:EngineLang CameraPanel_PositionTemplateHint}"
                                               AutomationProperties.Name="{x:Static properties:Resources.AbsolutePosition}">
                                         <ComboBox.ItemTemplate>
                                             <DataTemplate>
@@ -168,7 +188,8 @@
                                                             Focusable="False" Click="DeletePosition_Click"
                                                             ToolTip="{engine:EngineLang CameraPanel_DeletePosition}"
                                                             AutomationProperties.Name="{engine:EngineLang CameraPanel_DeletePosition}"/>
-                                                    <TextBlock Text="{Binding}" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding}" VerticalAlignment="Center" MaxWidth="260"
+                                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding}"/>
                                                 </DockPanel>
                                             </DataTemplate>
                                         </ComboBox.ItemTemplate>
@@ -203,7 +224,7 @@
                                     ToolTip="{engine:EngineLang CameraPanel_MotorJogRight}"
                                     AutomationProperties.Name="{engine:EngineLang CameraPanel_MotorJogRight}"/>
                             <DockPanel Grid.Column="3" Margin="6,0,0,0">
-                                <Button x:Name="ApertureButton" Width="30" Padding="2,1" DockPanel.Dock="Right"
+                                <Button x:Name="ApertureButton" MinWidth="36" Padding="2,1" DockPanel.Dock="Right"
                                         Content="{engine:EngineLang CameraPanel_MotorSetAperture}"
                                         ToolTip="{x:Static properties:Resources.AdjustAperture}"
                                         AutomationProperties.Name="{x:Static properties:Resources.AdjustAperture}"/>

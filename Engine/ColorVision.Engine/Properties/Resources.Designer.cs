@@ -1850,6 +1850,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 ○ 拟合位置 {0}　预测 {1:G6}　实测 {2:G6} 的本地化字符串。
+        /// </summary>
+        public static string CameraFocusChart_FitCheck {
+            get {
+                return ResourceManager.GetString("CameraFocusChart_FitCheck", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 隐藏曲线 的本地化字符串。
         /// </summary>
         public static string CameraFocusChart_Hide {
@@ -1866,7 +1875,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CameraFocusChart_LowerBoundary", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 电机位置 的本地化字符串。
         /// </summary>
@@ -1884,7 +1893,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CameraFocusChart_ReadbackWithVid", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 位置 {0}　评价值 {1:G6} 的本地化字符串。
         /// </summary>
@@ -1947,7 +1956,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CameraFocusChart_UpperBoundary", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 视频清晰度趋势 的本地化字符串。
         /// </summary>
@@ -2186,6 +2195,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 删除此位置 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_DeletePosition {
+            get {
+                return ResourceManager.GetString("CameraPanel_DeletePosition", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 关闭 的本地化字符串。
         /// </summary>
         public static string CameraPanel_Disconnect {
@@ -2231,6 +2249,24 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 对焦回读 {0} 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_FocusReadback {
+            get {
+                return ResourceManager.GetString("CameraPanel_FocusReadback", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 对焦目标 {0} 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_FocusTarget {
+            get {
+                return ResourceManager.GetString("CameraPanel_FocusTarget", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 硬件 ROI 对焦测试 的本地化字符串。
         /// </summary>
         public static string CameraPanel_HardwareFocusRoiTest {
@@ -2267,6 +2303,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 电机已连接 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_MotorConnected {
+            get {
+                return ResourceManager.GetString("CameraPanel_MotorConnected", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 正在连接电机 的本地化字符串。
         /// </summary>
         public static string CameraPanel_MotorConnecting {
@@ -2274,7 +2319,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CameraPanel_MotorConnecting", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 下使能（手动调焦） 的本地化字符串。
         /// </summary>
@@ -2301,7 +2346,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CameraPanel_MotorDisconnected", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 上使能（软件控制） 的本地化字符串。
         /// </summary>
@@ -2328,7 +2373,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CameraPanel_MotorFailed", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 回原点 的本地化字符串。
         /// </summary>
@@ -2391,7 +2436,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CameraPanel_MotorOutside", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 位置 的本地化字符串。
         /// </summary>
@@ -2409,7 +2454,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CameraPanel_MotorReadFailed", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 读取 的本地化字符串。
         /// </summary>
@@ -2427,7 +2472,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CameraPanel_MotorReconnect", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 设定 的本地化字符串。
         /// </summary>
@@ -2445,7 +2490,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CameraPanel_MotorUnavailable", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 电机已连接，位置待确认 的本地化字符串。
         /// </summary>
@@ -2454,7 +2499,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("CameraPanel_MotorUnconfirmed", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 仅服务模式支持 ND 自动切换；本地自动曝光前请取消勾选 的本地化字符串。
         /// </summary>
@@ -2479,6 +2524,15 @@ namespace ColorVision.Engine.Properties {
         public static string CameraPanel_NoCalibrationTemplate {
             get {
                 return ResourceManager.GetString("CameraPanel_NoCalibrationTemplate", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 选择电机位模板或输入绝对位置。点击“移动”才会执行。 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_PositionTemplateHint {
+            get {
+                return ResourceManager.GetString("CameraPanel_PositionTemplateHint", resourceCulture);
             }
         }
         
@@ -2546,6 +2600,24 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 存为模板… 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_SaveFocusPosition {
+            get {
+                return ResourceManager.GetString("CameraPanel_SaveFocusPosition", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存输入的绝对位置 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_SavePosition {
+            get {
+                return ResourceManager.GetString("CameraPanel_SavePosition", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 请先断开服务相机，再开始本地预览 的本地化字符串。
         /// </summary>
         public static string CameraPanel_ServicePreviewHint {
@@ -2596,6 +2668,51 @@ namespace ColorVision.Engine.Properties {
         public static string CameraPanel_StopPreviewHint {
             get {
                 return ResourceManager.GetString("CameraPanel_StopPreviewHint", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 模板电机位 {0} 超出可用行程 [{1}, {2}]，未移动。 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_TemplateOutside {
+            get {
+                return ResourceManager.GetString("CameraPanel_TemplateOutside", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 实时速度 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_VidActualSpeed {
+            get {
+                return ResourceManager.GetString("CameraPanel_VidActualSpeed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 驱动器回读的实际速度。正负表示方向，— 表示暂无读数。 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_VidActualSpeedHint {
+            get {
+                return ResourceManager.GetString("CameraPanel_VidActualSpeedHint", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 长按速度 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_VidJogSpeed {
+            get {
+                return ResourceManager.GetString("CameraPanel_VidJogSpeed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 请输入正整数。使用驱动器速度单位，仅用于 VID 长按移动。 的本地化字符串。
+        /// </summary>
+        public static string CameraPanel_VidJogSpeedHint {
+            get {
+                return ResourceManager.GetString("CameraPanel_VidJogSpeedHint", resourceCulture);
             }
         }
         
@@ -4441,6 +4558,27 @@ namespace ColorVision.Engine.Properties {
         public static string DeviceDataPathUpdated {
             get {
                 return ResourceManager.GetString("DeviceDataPathUpdated", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 确定删除以下设备吗？
+        ///{0}
+        ///
+        ///删除后，该设备的配置将从当前配置库中移除。 的本地化字符串。
+        /// </summary>
+        public static string DeviceDelete_ConfirmationMessage {
+            get {
+                return ResourceManager.GetString("DeviceDelete_ConfirmationMessage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 确认删除设备 的本地化字符串。
+        /// </summary>
+        public static string DeviceDelete_ConfirmationTitle {
+            get {
+                return ResourceManager.GetString("DeviceDelete_ConfirmationTitle", resourceCulture);
             }
         }
         
@@ -6371,6 +6509,69 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 移动电机或调光圈前请停止预览。停止流程后不再采样，当前 SDK 调用返回前仍保留设备句柄。自动对焦会刷新已打开的相机画面，输出位置和评分，不生成测量记录，也不替换流程图像。 的本地化字符串。
+        /// </summary>
+        public static string Flow_CamMotor_Notes {
+            get {
+                return ResourceManager.GetString("Flow_CamMotor_Notes", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 相对位移 的本地化字符串。
+        /// </summary>
+        public static string Flow_CamMotor_Offset {
+            get {
+                return ResourceManager.GetString("Flow_CamMotor_Offset", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 电机位 的本地化字符串。
+        /// </summary>
+        public static string Flow_CamMotor_Position {
+            get {
+                return ResourceManager.GetString("Flow_CamMotor_Position", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 请输入整数。勾选“绝对位置”时填写目标电机位，取消勾选时填写相对当前位置的位移。 的本地化字符串。
+        /// </summary>
+        public static string Flow_CamMotor_PositionHint {
+            get {
+                return ResourceManager.GetString("Flow_CamMotor_PositionHint", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 节点复用本地相机和电机会话，相机关闭时自动连接。电机移动和光圈调整使用电机超时，自动对焦的总超时由聚焦参数决定。 的本地化字符串。
+        /// </summary>
+        public static string Flow_CamMotor_Processing {
+            get {
+                return ResourceManager.GetString("Flow_CamMotor_Processing", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 通过本地相机移动电机、调整光圈或执行自动对焦。 的本地化字符串。
+        /// </summary>
+        public static string Flow_CamMotor_Summary {
+            get {
+                return ResourceManager.GetString("Flow_CamMotor_Summary", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 选择已启用电机的本地相机。选择“电机位”可指定绝对位置或相对位移。自动对焦按聚焦参数搜索，默认跟随设备，也可为节点单独设置。 的本地化字符串。
+        /// </summary>
+        public static string Flow_CamMotor_Usage {
+            get {
+                return ResourceManager.GetString("Flow_CamMotor_Usage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 确认删除流程 &quot;{0}&quot; ? 的本地化字符串。
         /// </summary>
         public static string Flow_ConfirmDeleteFlow {
@@ -6533,7 +6734,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 留空时使用相机面板当前选择的自动对焦模板。 的本地化字符串。
+        ///   查找类似 默认跟随设备，旧流程指定的模板会复制为节点参数。 的本地化字符串。
         /// </summary>
         public static string Flow_LocalCamera_FocusTemplateHint {
             get {
@@ -7328,6 +7529,600 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 应用到当前相机 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Apply {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Apply", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 粗定位步进 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Coarse {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Coarse", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 默认参数（电机配置范围） 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Defaults {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Defaults", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 从当前位置找峰，改变方向时步长减半。 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Dichotomy {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Dichotomy", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 本地模板名已存在，请换一个名称。 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Duplicate {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Duplicate", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 请输入本地模板名。 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_EnterName {
+            get {
+                return ResourceManager.GetString("Focus_Edit_EnterName", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 预计采样　粗扫 {0} 点　精扫 {1} 点　拟合复测 0–1 次 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Estimate {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Estimate", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 清晰度评价方式 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Evaluation {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Evaluation", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 请选择清晰度评价方式。 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_EvaluationRequired {
+            get {
+                return ResourceManager.GetString("Focus_Edit_EvaluationRequired", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 本地相机 · 二分 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_FindDichotomy {
+            get {
+                return ResourceManager.GetString("Focus_Edit_FindDichotomy", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 本地相机 · 最大差异 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_FindMaxDiff {
+            get {
+                return ResourceManager.GetString("Focus_Edit_FindMaxDiff", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 本地相机 · 最大值搜索 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_FindMaxSearch {
+            get {
+                return ResourceManager.GetString("Focus_Edit_FindMaxSearch", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 精定位步进 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Fine {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Fine", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 初始步长 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Initial {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Initial", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 电机位置和步进须填写整数。 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Integer {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Integer", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 本机聚焦参数无效，请重新载入模板或默认参数。 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Invalid {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Invalid", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 精定位步进须为正整数，且不能超过搜索范围。 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_InvalidFine {
+            get {
+                return ResourceManager.GetString("Focus_Edit_InvalidFine", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 总超时须大于 0，最多保留三位小数。 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_InvalidTimeout {
+            get {
+                return ResourceManager.GetString("Focus_Edit_InvalidTimeout", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 恢复联动 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Link {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Link", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 精定位步进沿用摆动步长与缩减系数的乘积，最小移动 1 步。停止步长只影响微对焦。 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_LinkedRule {
+            get {
+                return ResourceManager.GetString("Focus_Edit_LinkedRule", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 本地模板 · {0} 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Local {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Local", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 管理共享模板… 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Manage {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Manage", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 手填的精定位步进只用于最大差异搜索，微对焦仍使用高级参数。 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_ManualRule {
+            get {
+                return ResourceManager.GetString("Focus_Edit_ManualRule", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 最大电机位 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Max {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Max", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 从较近一端扫描，在最佳位置附近逐轮缩小步长。 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_MaxSearch {
+            get {
+                return ResourceManager.GetString("Focus_Edit_MaxSearch", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 最小电机位 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Min {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Min", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 请先在相机面板的聚焦设置中应用本机参数。 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Missing {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Missing", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 本地模板名 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Name {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Name", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 请输入有效的数值。 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Number {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Number", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 微对焦从当前位置开始，起始步长受摆动步长、缩减系数和停止步长限制。 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_OtherRule {
+            get {
+                return ResourceManager.GetString("Focus_Edit_OtherRule", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 步长缩减系数 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Reduction {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Reduction", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Save {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Save", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 另存为… 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_SaveAs {
+            get {
+                return ResourceManager.GetString("Focus_Edit_SaveAs", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 已另存为本地模板。点击应用后用于当前相机。 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Saved {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Saved", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 应用到当前相机和使用本机聚焦参数的流程。共享模板不变。 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Scope {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Scope", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 评价值下限 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Score {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Score", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 原模板副本 · {0} 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Shared {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Shared", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 参数来源 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Source {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Source", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 停止步长 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Stop {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Stop", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 总超时 {0} 秒　微对焦起步 {1} 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Summary {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Summary", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 摆动步长 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Swing {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Swing", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 总超时（秒） 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Timeout {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Timeout", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 自动聚焦参数 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Title {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Title", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 使用本机聚焦参数 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_UseDevice {
+            get {
+                return ResourceManager.GetString("Focus_Edit_UseDevice", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 每次运行读取相机上次应用的本机聚焦参数。 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_UseDeviceHint {
+            get {
+                return ResourceManager.GetString("Focus_Edit_UseDeviceHint", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 实际采样点数取决于粗扫峰位与步进取整。 的本地化字符串。
+        /// </summary>
+        public static string Focus_Edit_Variable {
+            get {
+                return ResourceManager.GetString("Focus_Edit_Variable", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 推荐 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Best {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Best", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 峰位在边界，请核对安全行程 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Boundary {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Boundary", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 已完成 {0} 轮 × {1} 点，共 {2} 帧。采样范围 {3} ~ {4}。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Completed {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Completed", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 每轮将从 {0} 扫到 {1}，其中有目标位于电机配置行程 [{2}, {3}] 的边界。请核实本机零点、实际可用行程及回程路径。确认开始扫描？ 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_ConfirmBoundary {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_ConfirmBoundary", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 请启用电机，并以拍照模式连接本地相机。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Connect {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Connect", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 分差 / 波动 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Contrast {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Contrast", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 {0}    曝光 {1:G6} ms    增益 {2:G5} 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Device {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Device", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 通过筛选的方法峰位不一致，请用参考样品复核。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_DifferentPeaks {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_DifferentPeaks", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 电机上下限… 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_EditTravel {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_EditTravel", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 需配置权限。按设备实际行程设置上下限，保存后重新连接本地相机。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_EditTravelHint {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_EditTravelHint", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 可用 · 峰值可区分 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Eligible {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Eligible", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 扫描完成后，四种评价方法的曲线将在这里叠加显示。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Empty {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Empty", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 扫描上限 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_End {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_End", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 评分不变，无法区分焦点 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Flat {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Flat", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 自动聚焦 [{0}, {1}]，仅用于预填扫描参数。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_FocusRange {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_FocusRange", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 采样不完整，本次不推荐。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Incomplete {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Incomplete", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 曝光必须大于 0，增益不能为负。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_InvalidExposure {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_InvalidExposure", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 未收到有效的原始对焦帧，或清晰度计算失败。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_InvalidFrame {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_InvalidFrame", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 请在行程 {0} ~ {1} 内递增扫描，步长为正整数，每轮至少 5 点，扫描 2 ~ 20 轮，总帧数不超过 10000。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_InvalidRange {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_InvalidRange", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 ROI 请填写原图像素坐标 X,Y,宽,高，区域至少 3×3 且须在图内。留空使用全图。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_InvalidRoi {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_InvalidRoi", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 电机上下限须为整数，下限须小于上限。仅 VID 串口电机支持负下限。 的本地化字符串。
         /// </summary>
         public static string FocusAnalysis_InvalidTravel {
@@ -7335,7 +8130,61 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("FocusAnalysis_InvalidTravel", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   查找类似 曲线分别归一化。推荐仅适用于本次图案、ROI 和步长，不能证明绝对焦点准确。分析不修改自动聚焦参数。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Limit {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Limit", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 逻辑相机 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Logical {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Logical", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 评价方法 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Method {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Method", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 电机上限 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_MotorMax {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_MotorMax", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 电机下限 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_MotorMin {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_MotorMin", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 存在相近的多个峰 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Multiple {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Multiple", resourceCulture);
+            }
+        }
+        
         /// <summary>
         ///   查找类似 NED 串口电机无法表示目标位置 {0}，请核对扫描范围和返回位置。 的本地化字符串。
         /// </summary>
@@ -7344,7 +8193,43 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("FocusAnalysis_NedTarget", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   查找类似 未设置自动聚焦范围，请核对扫描上下限。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_NoFocusRange {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_NoFocusRange", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 暂无可靠推荐。请按表中原因核对行程、步长、ROI、光照和图案。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_None {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_None", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 归一化评价值 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Normalized {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Normalized", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 未见波动 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_NoScatter {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_NoScatter", resourceCulture);
+            }
+        }
+        
         /// <summary>
         ///   查找类似 电机回读 {0} 超出配置行程 [{1}, {2}]，已停止扫描，请核对实际位置。 的本地化字符串。
         /// </summary>
@@ -7353,7 +8238,187 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("FocusAnalysis_Outside", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   查找类似 峰值目标 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Peak {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Peak", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 物理相机 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Physical {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Physical", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 每轮 {0} → {1}，{2} 点 × {3} 轮，共 {4} 帧。完成后回到扫描前的位置，停止或异常时不再移动。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Plan {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Plan", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 先选峰位极差最小的，再依次比较分差 / 波动、分差 / 全幅，均取较大值。分差为峰顶减去较高侧邻点的分数，全幅为最高分减最低分。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Principle {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Principle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 第 {0}/{1} 轮    已采集 {2}/{3} 帧    目标 {4}    回读 {5} 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Progress {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Progress", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 {0}电机行程 [{1}, {2}]　·　{3} 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Range {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Range", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 峰值均分 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Raw {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Raw", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 该点平均回读 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Readback {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Readback", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 每个位置每轮取一帧，同一帧计算四项分数。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Ready {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Ready", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 {0} {1}。峰位极差 {2}，分差 / 波动 {3}，分差 / 全幅 {4}。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Recommendation {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Recommendation", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 电机配置已更改。请关闭此窗口，断开并重新连接本地相机后再扫描。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Reconnect {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Reconnect", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 分差 / 全幅 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_RelativeDrop {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_RelativeDrop", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 判断依据 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Result {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Result", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 ROI  X,Y,宽,高（留空为全图） 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Roi {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Roi", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 扫描轮数 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Rounds {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Rounds", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 开始扫描 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Run {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Run", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 通过筛选的 {0} 种方法，平均分都在电机目标位置 {1} 最高。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_SamePeak {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_SamePeak", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 已保存电机行程 [{0}, {1}]，本次连接仍使用原行程。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_SavedTravel {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_SavedTravel", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存曲线 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_SavePlot {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_SavePlot", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 保存电机行程 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_SaveTravel {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_SaveTravel", resourceCulture);
+            }
+        }
+        
         /// <summary>
         ///   查找类似 扫描区间 [{0}, {1}] 超出电机配置行程 [{2}, {3}]。请调整扫描上下限。 的本地化字符串。
         /// </summary>
@@ -7362,7 +8427,106 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("FocusAnalysis_ScanOutside", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   查找类似 峰位极差 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Spread {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Spread", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 扫描下限 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Start {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Start", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 准备扫描，每轮 {0} 点，共 {1} 帧。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Starting {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Starting", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 扫描步长 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Step {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Step", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 停止扫描 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Stop {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Stop", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 扫描已停止，请核对当前电机位置。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Stopped {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Stopped", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 正在停止，等待本次移动或取图结束… 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Stopping {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Stopping", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 电机目标位置 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Target {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Target", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 并列推荐 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Tied {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Tied", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 对焦评价分析 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Title {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Title", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 峰顶附近回读未递增，请核对步长 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Travel {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Travel", resourceCulture);
+            }
+        }
+        
         /// <summary>
         ///   查找类似 相机、电机配置或占用状态已变化，未保存。请重新打开对焦评价分析。 的本地化字符串。
         /// </summary>
@@ -7371,7 +8535,25 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("FocusAnalysis_TravelChanged", resourceCulture);
             }
         }
-
+        
+        /// <summary>
+        ///   查找类似 各轮峰位相差超过一步 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Unstable {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Unstable", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 平顶或分差小于两倍波动 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Weak {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Weak", resourceCulture);
+            }
+        }
+        
         /// <summary>
         ///   查找类似 关闭 的本地化字符串。
         /// </summary>
@@ -9218,7 +10400,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("LiveCurve_CheckSelection", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 当前模式下没有可绘制的数据 的本地化字符串。
         /// </summary>
@@ -9227,7 +10409,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("LiveCurve_NoPairs", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 当前没有可见的数据系列 的本地化字符串。
         /// </summary>
@@ -9236,7 +10418,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("LiveCurve_NoVisibleSeries", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 选择并执行流程，节点完成后曲线会自动更新。 的本地化字符串。
         /// </summary>
@@ -9245,7 +10427,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("LiveCurve_Start", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 展开或收起测量数据 的本地化字符串。
         /// </summary>
@@ -9254,7 +10436,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("LiveCurve_ToggleTable", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 加载备份 的本地化字符串。
         /// </summary>
@@ -9434,7 +10616,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("LocalMotor_MoveUnconfirmed", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 低速回原点 的本地化字符串。
         /// </summary>
@@ -11740,6 +12922,60 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 自动刷新 的本地化字符串。
+        /// </summary>
+        public static string ResultView_AutoRefresh {
+            get {
+                return ResourceManager.GetString("ResultView_AutoRefresh", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 收到新结果时自动切换到该结果。 的本地化字符串。
+        /// </summary>
+        public static string ResultView_AutoRefreshHelp {
+            get {
+                return ResourceManager.GetString("ResultView_AutoRefreshHelp", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 请检查标记的输入项。 的本地化字符串。
+        /// </summary>
+        public static string ResultView_InvalidField {
+            get {
+                return ResourceManager.GetString("ResultView_InvalidField", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 普通历史查询加载的条数。填 0 时查询全部。 的本地化字符串。
+        /// </summary>
+        public static string ResultView_QueryCountHelp {
+            get {
+                return ResourceManager.GetString("ResultView_QueryCountHelp", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 源表视图配置 的本地化字符串。
+        /// </summary>
+        public static string ResultView_SmuTitle {
+            get {
+                return ResourceManager.GetString("ResultView_SmuTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 光谱仪视图配置 的本地化字符串。
+        /// </summary>
+        public static string ResultView_SpectrumTitle {
+            get {
+                return ResourceManager.GetString("ResultView_SpectrumTitle", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 保存天数 的本地化字符串。
         /// </summary>
         public static string RetentionDays {
@@ -13963,6 +15199,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 光通量换算系数必须是大于 0 的有限数值。 的本地化字符串。
+        /// </summary>
+        public static string SpectrumEditorInvalidFluxDivisor {
+            get {
+                return ResourceManager.GetString("SpectrumEditorInvalidFluxDivisor", resourceCulture);
+            }
+        }
+        
+        /// <summary>
         ///   查找类似 请选择有效串口 COM1–COM256；使用默认连接时请关闭“串口连接”。 的本地化字符串。
         /// </summary>
         public static string SpectrumEditorInvalidPort {
@@ -14312,6 +15557,15 @@ namespace ColorVision.Engine.Properties {
         public static string SpectrumRemoveLicenseSuccess {
             get {
                 return ResourceManager.GetString("SpectrumRemoveLicenseSuccess", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 反接（本地） 的本地化字符串。
+        /// </summary>
+        public static string SpectrumReverseLocalShutter {
+            get {
+                return ResourceManager.GetString("SpectrumReverseLocalShutter", resourceCulture);
             }
         }
         
@@ -19293,7 +20547,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("孔位", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 存在 的本地化字符串。
         /// </summary>
@@ -20922,7 +22176,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("拍照后恢复原孔位", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 指令 / 事件 的本地化字符串。
         /// </summary>
@@ -21030,7 +22284,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("控制方式", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 描述: 的本地化字符串。
         /// </summary>
@@ -21876,7 +23130,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("最近记录", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 有序文件列表 的本地化字符串。
         /// </summary>
@@ -22200,7 +23454,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("本地滤轮设备", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 本地点阵畸变 的本地化字符串。
         /// </summary>
@@ -24009,7 +25263,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("滤轮设备", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 灯条检测模板 的本地化字符串。
         /// </summary>
@@ -24522,7 +25776,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("相机内置滤轮", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 相机取图 的本地化字符串。
         /// </summary>
@@ -24927,7 +26181,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("第一轮名称", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 第二轮名称 的本地化字符串。
         /// </summary>
@@ -24936,7 +26190,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("第二轮名称", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 第二轮起始孔位 的本地化字符串。
         /// </summary>
@@ -24945,7 +26199,7 @@ namespace ColorVision.Engine.Properties {
                 return ResourceManager.GetString("第二轮起始孔位", resourceCulture);
             }
         }
-
+        
         /// <summary>
         ///   查找类似 等待 的本地化字符串。
         /// </summary>
@@ -27544,6 +28798,15 @@ namespace ColorVision.Engine.Properties {
         public static string 高电容模式 {
             get {
                 return ResourceManager.GetString("高电容模式", resourceCulture);
+            }
+        }
+        
+        /// <summary>
+        ///   查找类似 高级 的本地化字符串。
+        /// </summary>
+        public static string 高级 {
+            get {
+                return ResourceManager.GetString("高级", resourceCulture);
             }
         }
         

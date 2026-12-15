@@ -1,5 +1,4 @@
 using ColorVision.Engine.Services.Devices.Camera.Local;
-using ColorVision.Engine.Services.Devices.Camera.Templates.AutoFocus;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Engine.Utilities;
@@ -24,8 +23,12 @@ public partial class DisplayCamera
 
         string title = Properties.Resources.MotorConfig;
         string message = failure + "\n\n" + EngineLocalization.Format($"当前配置的电机行程 [{range.Minimum}, {range.Maximum}]。");
-        if (CameraTemplateSelection.TryResolveRequired(Capture.ComboxAutoFocus.SelectedItem, out AutoFocusParam template))
-            message += "\n" + EngineLocalization.Format($"当前自动聚焦模板「{template.Name}」的搜索区间 [{template.MinPosition}, {template.MaxPosition}]。");
+        try
+        {
+            if (LocalAutoFocusParameters.ReadDevice(DisplayCameraConfig) is { } focus)
+                message += $"\n{EngineLocalization.Get("Focus_Edit_Title")} [{focus.Minimum}, {focus.Maximum}]";
+        }
+        catch (InvalidOperationException error) { message += "\n" + error.Message; }
         message += "\n\n" + EngineLocalization.Get("是否打开电机配置？请按设备实际行程填写，保存后关闭并重新连接相机。");
         if (MessageBox1.Show(owner, message, title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes)
             return;

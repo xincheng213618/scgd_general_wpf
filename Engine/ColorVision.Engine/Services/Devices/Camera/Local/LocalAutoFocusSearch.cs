@@ -16,24 +16,17 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
     internal bool FineOnly { get; init; }
     internal bool UseMotorReadbackForVid { get; init; } = true;
     internal bool UseHardwareFocusRoiTest { get; init; }
+    internal int? MaxDiffStepOverride { get; init; }
+    internal double MaxDiffStep => MaxDiffStepOverride ?? FineStep * Reduction;
+    internal int MicroInitialStep => (int)Math.Clamp(Math.Floor(FineStep * Reduction), StopStep, InitialStep - 1d);
 
     // In FindMaxSearch, 0 disables early stopping. Otherwise the coarse scan ends once the peak is bracketed:
     // an earlier sample and EarlyStopCount consecutive later samples score below EarlyStopRatio × peak.
     internal double EarlyStopRatio { get; init; }
     internal int EarlyStopCount { get; init; } = 2;
 
-    internal static LocalAutoFocusSettings FromTemplate(AutoFocusParam template, MotorConfig motor)
-    {
-        ArgumentNullException.ThrowIfNull(template);
-        var settings = new LocalAutoFocusSettings(template.EvaFunc, motor.FindFuncModel, template.MinPosition, template.MaxPosition,
-            template.CurStep, template.Forwardparam, template.Curtailparam, template.StopStep, template.MinValue, template.nTimeout)
-        {
-            EarlyStopRatio = motor.FocusEarlyStopRatio,
-            EarlyStopCount = motor.FocusEarlyStopCount
-        };
-        settings.Validate();
-        return settings;
-    }
+    internal static LocalAutoFocusSettings FromTemplate(AutoFocusParam template, MotorConfig motor) =>
+        LocalAutoFocusParameters.FromTemplate(template).Build(motor);
 
     internal void Validate()
     {
@@ -47,6 +40,8 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
             throw new ArgumentException("自动对焦摆动步长须在搜索范围内，缩减系数必须大于 0 且小于 1。");
         if (!double.IsFinite(MinimumScore) || MinimumScore < 0 || Timeout <= 0)
             throw new ArgumentException("自动对焦最低评价值必须为非负有限值，超时必须大于 0。");
+        if (Method == FindFuncModel.FindMaxDiff && MaxDiffStepOverride is int step && (step < 1 || step > (long)Maximum - Minimum))
+            throw new ArgumentException(EngineLocalization.Get("Focus_Edit_InvalidFine"));
         if (!double.IsFinite(EarlyStopRatio) || EarlyStopRatio < 0 || EarlyStopRatio >= 1 || EarlyStopCount < 1)
             throw new ArgumentException("粗扫提前停止比例须在 0（关闭）到 1 之间，连续低点数至少为 1。");
     }
@@ -185,7 +180,7 @@ internal static class LocalAutoFocusSearch
         {
             searchMinimum = (int)Math.Max(settings.Minimum, (long)start - settings.InitialStep);
             searchMaximum = (int)Math.Min(settings.Maximum, (long)start + settings.InitialStep);
-            int step = (int)Math.Clamp(Math.Floor(settings.FineStep * settings.Reduction), settings.StopStep, settings.InitialStep - 1d);
+            int step = settings.MicroInitialStep;
             int direction = 1;
             Sample(start);
             while (true)
@@ -219,7 +214,7 @@ internal static class LocalAutoFocusSearch
             int center = coarse.MaxBy(point => point.Score).Position;
             int minimum = (int)Math.Max(settings.Minimum, (long)center - settings.InitialStep);
             int maximum = (int)Math.Min(settings.Maximum, (long)center + settings.InitialStep);
-            var fine = ScanLegacy(minimum, maximum, settings.FineStep * settings.Reduction, center);
+            var fine = ScanLegacy(minimum, maximum, settings.MaxDiffStep, center);
             (bestPosition, bestScore) = fine.MaxBy(point => point.Score);
 
             if (FitFinePeak(fine, minimum, maximum, settings) is { } fitted)

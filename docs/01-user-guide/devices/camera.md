@@ -2,10 +2,10 @@
 knowledge_id: "operations.camera"
 knowledge_type: "topic"
 status: "current"
-summary: "本地与服务相机控制、共享电机会话、自动曝光与自动对焦模板、无文件预览；明确占用、超时、结果完成及帧寿命。"
-aliases: ["CamMotorNode", "本地电机", "自动聚焦模板", "相机联动", "BV/LV本地转发", "CV本地转发", "CVCameraNode", "LVCameraNode", "使用本地相机", "本地相机优先", "相机拍图", "相机服务", "手动采集成功流程失败", "采集超时", "无文件预览", "本地相机管理", "本地相机取图", "视频模式", "相机结果查询", "是否重启服务", "CameraLog", "DeviceCamera", "MQTTCamera", "DisplayCamera", "ViewCamera", "CameraLocalWindow", "LocalCameraNode", "LocalCameraSession", "LocalFrameFileService", "SaveFiles", "AutoRefreshView", "本地相机尚未打开", "LocalFlowFrame", "LocalFlowFrameLease", "LocalFlowFrameRuntime", "SetCurrentFrame", "TryAcquireCurrentFrame", "FlowRuntimeResources", "本地帧租约", "流程帧内存", "SaveFiles=false", "CIE重新分配", "CameraFocusFrameProcessor", "CameraRealtimeFramePipeline", "海康取图测试", "HikCaptureBenchmark"]
-code_paths: ["Engine/ColorVision.Engine/Services/Devices/Camera/Local","Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Camera/LVCameraNode.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Camera/CVCameraNode.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DeviceCamera.Local.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DeviceCamera.Commands.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DeviceCamera.cs","Engine/ColorVision.Engine/Services/Devices/Camera/MQTTCamera.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DisplayCamera.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Views/ViewCamera.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Video/CameraRealtimeFramePipeline.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Video/CameraFocusFrameProcessor.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalCameraNode.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhyCamera.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DisplayCamera.xaml","Engine/ColorVision.Engine/Services/Devices/Camera/CameraLocalWindow.xaml","Engine/ColorVision.Engine/Services/Devices/Camera/CameraLocalWindow.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Views/ViewCamera.xaml","Engine/ColorVision.Engine/Services/Devices/Camera/Views/ViewCameraConfig.cs","Engine/ColorVision.Engine/Abstractions/ViewConfigBase.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/DisplayFlow.xaml.cs","Engine/FlowEngineLib/Base/FlowRuntimeResources.cs","Engine/FlowEngineLib/Base/CVStartCFC.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalCalibrationNode.cs","UI/ColorVision.ImageEditor/Realtime/RealtimeFramePresenter.cs","UI/ColorVision.ImageEditor/Presentation/ImageStreamPresentation.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Diagnostics","Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Camera/CamMotorNode.cs"]
-related: ["engine.devices", "operations.device-configuration", "operations.physical-camera", "operations.camera-configuration", "engine.camera-preview-plan", "ui.image-editor-context"]
+summary: "本地与服务相机控制、电机连接与位置回读、电机位模板、曝光与对焦、预览和采集结果。说明会话占用、超时及帧寿命。"
+aliases: ["CamMotorNode", "本地电机", "自动聚焦模板", "相机联动", "BV/LV本地转发", "CV本地转发", "CVCameraNode", "LVCameraNode", "使用本地相机", "本地相机优先", "相机拍图", "相机服务", "手动采集成功流程失败", "采集超时", "无文件预览", "本地相机管理", "本地相机取图", "视频模式", "相机结果查询", "是否重启服务", "CameraLog", "DeviceCamera", "MQTTCamera", "DisplayCamera", "ViewCamera", "CameraLocalWindow", "LocalCameraNode", "LocalCameraSession", "LocalFrameFileService", "SaveFiles", "AutoRefreshView", "本地相机尚未打开", "LocalFlowFrame", "LocalFlowFrameLease", "LocalFlowFrameRuntime", "SetCurrentFrame", "TryAcquireCurrentFrame", "FlowRuntimeResources", "本地帧租约", "流程帧内存", "SaveFiles=false", "CIE重新分配", "CameraFocusFrameProcessor", "CameraRealtimeFramePipeline", "海康取图测试", "HikCaptureBenchmark", "电机位模板", "电机连接状态", "连接后读取电机位置", "绝对位置"]
+code_paths: ["Engine/ColorVision.Engine/Services/Devices/Camera/Local","Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Camera/LVCameraNode.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Camera/CVCameraNode.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DeviceCamera.Local.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DeviceCamera.Commands.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DeviceCamera.cs","Engine/ColorVision.Engine/Services/Devices/Camera/MQTTCamera.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DisplayCamera.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Views/ViewCamera.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Video/CameraRealtimeFramePipeline.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Video/CameraFocusFrameProcessor.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalCameraNode.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhyCamera.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DisplayCamera.xaml","Engine/ColorVision.Engine/Services/Devices/Camera/CameraLocalWindow.xaml","Engine/ColorVision.Engine/Services/Devices/Camera/CameraLocalWindow.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Views/ViewCamera.xaml","Engine/ColorVision.Engine/Services/Devices/Camera/Views/ViewCameraConfig.cs","Engine/ColorVision.Engine/Abstractions/ViewConfigBase.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/DisplayFlow.xaml.cs","Engine/FlowEngineLib/Base/FlowRuntimeResources.cs","Engine/FlowEngineLib/Base/CVStartCFC.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalCalibrationNode.cs","UI/ColorVision.ImageEditor/Realtime/RealtimeFramePresenter.cs","UI/ColorVision.ImageEditor/Presentation/ImageStreamPresentation.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Diagnostics","Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Camera/CamMotorNode.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Controls/CameraCaptureControl.xaml","Engine/ColorVision.Engine/Services/Devices/Camera/Controls/CameraCaptureControl.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Controls/CameraActionsControl.xaml","Engine/ColorVision.Engine/Services/Devices/Camera/Controls/CameraPanelState.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DeviceCamera.VidMotorSettings.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DisplayCamera.MotorTravel.cs","Engine/ColorVision.Engine/PropertyEditor/CamMotorCommandPropertiesEditor.cs","Engine/ColorVision.Engine/Services/PhyCameras/Configs/MotorConfig.cs"]
+related: ["engine.devices", "operations.device-configuration", "operations.physical-camera", "operations.camera-configuration", "engine.camera-preview-plan", "ui.image-editor-context", "operations.focus-analysis"]
 ---
 
 # 相机服务、采集与结果视图
@@ -104,15 +104,17 @@ LV 优先选用原生 Mono8/Mono16。单色相机缺少 Mono16 时，可将 Mono
 
 ## 电机与自动对焦
 
-本地相机连接时按物理配置（未绑定时按逻辑配置）打开已启用的电机。同一串口仅允许一个本地会话。修改电机配置后须重连。`IsCameraLinkage` 开启时，电机连接失败会回滚相机打开。关闭时仍可取图，电机操作报告原始错误。联动打开失败且资源未释放时，先关闭再重连相机。
+本地连接按物理相机配置打开电机，未绑定时用逻辑配置。串口独占，改配置须重连。电机连接失败时，启用 `IsCameraLinkage` 会回滚相机打开，资源未释放须先关闭再重连。未启用仍可取图，操作电机时报告原始错误。
 
 相机面板和本地相机管理不显示电机连接状态行。手动打开时，电机连接或首次读取位置失败会弹窗提示。连接时只读一次位置，不回零、不移动。读失败显示“—”，可点 **读取** 重试。VID 保留实际读数，即使超出配置行程也不标红。
 
-本地 `VID_SERIAL` 沿用驱动器速度。连接后点电机区 **设置**，读取运行和回零的速度、加减速度。确认下发前检查参数是否变化，写入后逐项读回校验，成功后无需重连。默认仅更新驱动器，勾选 **同时保存到数据库** 才更新相机配置。`[VidMotorSpeed]` 按 `Id` 记录读写值、结果、时间戳和耗时。
+本地 `VID_SERIAL` 沿用驱动器速度。连接后点 **设置** 读运行、回零速度及加减速度。下发前检查变化，写后逐项读回，成功无需重连。勾选 **同时保存到数据库** 才更新相机配置。`[VidMotorSpeed]` 按 `Id` 记录读写值、结果、时间和耗时。
 
-本地相机和视频模式支持移动、回零、读位置、调光圈和自动对焦。服务相机隐藏电机区。勾选 **绝对位置**，输入整数后点保存图标，按相机记录。下拉选值，点 **移动** 才执行，点 × 删除记录。坐标限位由控制器处理。步长取正整数，左右箭头分别负向、正向移动一步。`VID.IsUseVID=true` 时浮窗显示电机位置及映射的 VID，换算同服务端 `CalDistanceExV4`，文件无效或结果非有限时报错。
+本地拍照和视频支持移动、回零、读位置、调光圈和对焦。服务相机隐藏电机区。步长取正整数，左减右加。`VID.IsUseVID=true` 时浮窗显示电机位及 VID，换算同服务端 `CalDistanceExV4`，文件无效或结果非有限时报错。
 
-本地 `VID_SERIAL` 视频模式下，长按左右箭头会在配置行程内连续移动。视频面板的 **长按速度** 按相机保存，默认 10000，最高采用当前驱动器的普通运行速度。**实时速度** 显示驱动器读回的带方向数值，读不到时显示「—」。
+本地面板对焦成功后，点 **存为模板** 命名保存电机位。优先存“对焦回读”，无回读时存“对焦目标”。**绝对位置** 下拉框按相机列出数值和名称，保留手输整数和数字收藏。选中后点 **移动** 才执行，模板越界会提示。点 × 删除。
+
+本地 `VID_SERIAL` 视频中长按箭头可在行程内连续移动。**长按速度** 按相机保存，默认 10000，上限为驱动器运行速度。**实时速度** 带方向，读不到显示「—」。
 
 松手、按 Esc、离开箭头、失去鼠标捕获或结束预览时，程序发送减速暂停指令，并读回速度和位置确认停止。替换旧目标并解除暂停后，程序再次检查零速、位置稳定和行程，再恢复驱动器的普通运行速度。日志 `[VidMotorHold]` 分别记录 `HaltAck`、`ZeroSpeed` 和 `ReplaceTarget` 的结果。
 
@@ -126,25 +128,25 @@ LV 优先选用原生 Mono8/Mono16。单色相机缺少 Mono16 时，可将 Mono
 
 本地相机启用 VID 后，输入带符号的“目标 VID (mm)”并点“按 VID 移动”。程序按映射文件在电机 `MinPosition` / `MaxPosition` 内反算绝对坐标。多解取最小有效坐标，移动后读回位置和 VID。无解时提示所用区间。
 
-从视频模式启动本地对焦时先切到拍照，结束后恢复视频。参数来自 `Camera,AutoFocus` 模板，搜索方式来自电机配置。
+本地对焦用**本机参数**，缺失时首次聚焦复制原选共享模板，保留模板及序号。齿轮可编辑、载入副本或恢复默认。**另存为** 仅存本地模板，**应用到当前相机** 后生效。视频对焦临时切到拍照。
 
-海康 MVS **硬件 ROI 对焦测试** 从 `(0,0,9568,6380)` 切至居中 `2048×2048`，结束或停止后恢复全幅。进入 ROI 和恢复全幅的首张图各自适应窗口一次。固定起点和模板可对照日志中的切换、移动、取图评分耗时。
+海康 MVS **硬件 ROI 对焦测试** 从 `(0,0,9568,6380)` 切至居中 `2048×2048`，结束或停止后恢复全幅。两次切换后首帧均适应窗口。固定起点和参数可对照切换、移动及评分耗时。
 
-- 本地自动聚焦按模板的绝对坐标范围和步长搜索。软件行程需要临时调整时，用模板范围，搜索结束后恢复。驱动器限位和停机联锁继续生效。
-- “最大差异”在模板范围内正向粗扫，只定范围（粗峰±初始步长）。按摆动步长×缩减系数正向细扫，跨过粗峰坐标时补拍一次，后续步点不变。只用细扫新分数选峰并做全段二次拟合。模板范围内的拟合点实拍分更高才采用，否则取细扫最佳点。
+- 按绝对坐标搜索，必要时临时调整软件行程并在结束后恢复。驱动器限位和停机联锁有效。
+- “最大差异”正向粗扫定范围（粗峰±粗步进），正向细扫跨过粗峰时补拍，不移后续点。只用细扫新分选峰并全段二次拟合。搜索范围内拟合点实拍分更高才采用。精定位步进默认用摆动步长×缩减系数，可直接填整数或恢复联动。预计点数含粗峰补拍。
 - “二分”从当前位置局部找峰。“最大值搜索”从较近一端扫描，保持原网格并逐步缩小邻域。
 - “最大值搜索”的“粗扫提前停止比例”默认 0（关闭）。设为 0.3–0.5 后，峰前须出现低于“峰值 × 比例”的点，峰后须连续出现“粗扫提前停止连续低点数”（默认 2）个同类点，才可结束粗扫。多峰光路应保持关闭。
-- “微对焦”从当前位置试探邻点，沿评价值上升的方向移动，两侧都没有改善时缩小步长。搜索限于当前位置左右各一个模板初始步长和模板搜索范围的交集，适合已经接近焦点时使用。
-- `nTimeout` 单位为毫秒，限制整次搜索总耗时（含移动、曝光、评价）；长行程、小步长或长曝光要增大。本地对焦时，启动用的“自动聚焦”或“微对焦”按钮原位变为“停止对焦”。程序等待当前 SDK 调用返回，取消后续移动和取图。
-- 本地 `VID_SERIAL` 移动（含对焦）在同一轮确认到位标志、位置误差在驱动器容差内且速度为零后立即成功。同坐标也检查，不重发指令。对焦移动返回 `0` 时，在模板剩余时间内向同一目标重试一次，记录目标和串口。再失败则结束对焦。
-- 对焦沿用当前手动曝光和增益，不执行曝光模板。模板和 VID 文件以启动时为准。`VID_SERIAL` 可在线下发六项速度参数。更改搜索方式或 VID 路径须重连相机。
-- 曲线橙点是选中位置，空心圈是拟合点复测分。“×”隐藏，“曲线”恢复。中间帧不保存、不入库，完成后另拍一帧显示。
-- 目标落在搜索上下限（微对焦按本次邻域）时，曲线浮窗提示方向，日志记 `SearchBoundary`。恢复预览保留提示，不弹窗、不改结果。
-- 相机 **修改配置 → 设备与连接** 开启 **使用本地相机** 后显示以下三项，关闭后保留设置。
-- **VID 使用电机到位读数** 默认开启，按相机保存，下次对焦生效。用最终读数换算 VID，读失败则测量失败。关闭时用目标位置。日志记录目标 `Position`、读数 `ActualPosition`（开启时）、原始毫米值 `VidMm` 和来源 `VidSource`。
-- **自动保存对焦结果** 按设备、日期和时间归档 `FocusImage.png`、`FocusCurve.png`、`FocusSamples.csv`。两图标注最终位置、实测分和已启用映射的 VID。CSV 按采样顺序保存目标 `MotorPosition` 和实测分 `Sharpness`，含复测和重复位置。隐藏曲线时也保存。**对焦结果保存目录** 默认“文档/ColorVision/AutoFocus”。
+- “微对焦”限于当前位置±初始步长与搜索范围的交集，沿评分上升方向移动，两侧均无改善时缩步。手填精步进不影响微对焦、二分或最大值搜索。
+- 总超时按秒填写（`nTimeout` 毫秒），含移动、曝光和评价，长行程、小步长或长曝光时调大。原按钮变为“停止对焦”，点击后等当前 SDK 调用返回再停止。
+- `VID_SERIAL` 同轮确认到位、误差在容差内且速度为零后成功。同坐标也检查，不重发指令。对焦移动返回 `0` 时在剩余时间内向同一目标重试一次，记录目标和串口，再失败则停止。
+- 启动时固定手动曝光、增益、对焦参数和 VID 文件。更改搜索方式或 VID 路径须重连。
+- 曲线橙点为选中位置，空心圈为拟合复测分。“×”隐藏，“曲线”恢复。中间帧不保存、不入库，完成后另拍显示。
+- 目标在搜索边界（微对焦按本次邻域）时浮窗提示方向，日志记 `SearchBoundary`。恢复预览保留提示，不弹窗、不改结果。
+- **修改配置 → 设备与连接** 启用 **使用本地相机** 显示以下设置，关闭后保留。
+- **VID 使用电机到位读数** 默认开启，按相机保存，下次对焦生效。用读数换算 VID，读失败则测量失败。关闭时用目标。日志含 `Position`、`ActualPosition`（启用时）、`VidMm` 和 `VidSource`。
+- **自动保存对焦结果** 按设备、日期和时间归档 `FocusImage.png`、`FocusCurve.png`、`FocusSamples.csv`，隐藏曲线也保存。两图标注最终位置、实测分及启用的 VID。CSV 按顺序含目标、实测分、复测和重复位置。**对焦结果保存目录** 默认“文档/ColorVision/AutoFocus”。
 
-流程“电机[相机]”节点 `CamMotorNode` 兼容已有存档。启用本地取图后，节点可自动连接已关闭的相机。相机仍由服务占用时须先关闭。调焦距或光圈前须停止预览。超时由电机配置或对焦模板控制。自动对焦刷新已打开的相机画面，结束后显示最佳位置图像。节点向流程交付位置和评价结果。
+流程 `CamMotorNode` 的 **电机位** 沿用旧“焦距”字段，勾选绝对位置填坐标，否则填偏移量。**自动对焦** 只显示对焦参数，跟随设备或用节点副本，兼容旧模板名。先释放服务占用，本地可自动连接。移动或调光圈前停预览。超时由电机或对焦参数控制。对焦刷新已有画面，显示最佳图并交付位置和评分。
 
 ## 使用远程相机取图
 
@@ -230,9 +232,13 @@ L/BV 和 CV 节点在所选设备走本地取图时显示“保存文件”，�
 | `IsAutoExp` / `SaveFiles` | `false` / `true`；关闭保存时只写 CVRAW 缓存，数据库记录仍保留 |
 | `FlipMode` | `None` |
 
-画布右键的「相机」菜单在「通用相机」之后提供「相机取图」。节点开启自动曝光后，可编辑参数或载入本地模板，应用后随画布保存。选择“恢复设备参数”并应用可重新跟随设备。旧画布继续读取 `AutoExposureJson`。通用相机仍使用 V1 模板。
+右键画布选「相机 → 相机取图」。开启自动曝光后可编辑或载入本地模板，应用后随画布保存。旧画布沿用 `AutoExposureJson`，通用相机仍用 V1 模板。
 
-带电机的相机可启用“取图前聚焦”，旧流程默认关闭。“微聚焦”在当前位置附近找焦，“全范围聚焦”使用模板范围和设备搜索方式。模板留空时沿用相机面板当前选择。启用自动曝光时先测曝光，再聚焦和取图。视图开启自动刷新时，聚焦后的采集帧直接更新画面。聚焦失败或停止流程时结束取图。
+带电机可启用“取图前聚焦”（微聚焦或全范围）。先自曝（如启用），再聚焦取图。聚焦失败或流程停止即终止取图。
+
+“相机取图”和“电机[相机]”的聚焦参数默认跟随设备。点**应用到节点**保存独立参数。曝光、聚焦均可选**恢复设备参数**后应用。
+
+旧流程仅本地相机自动转换。按原模板名复制到节点，旧取图节点未指定名称时用原序号。保留原聚焦开关和跟随设备设置。相机按名称保存副本，重开原流程优先用副本。指定模板缺失或无效时聚焦前报错。
 
 取图走 RAW 按需色度路径，不生成整幅 CIE/XYZ 内存；需要完整 CIE 的下游接普通本地校正节点并关闭其加速。旧流程中的 `AllowAcceleration`、`SaveAsynchronously` 被忽略。关闭自动连接时须先建立本地会话，否则提示“本地相机尚未打开”。所有本地测量请求由进程级 `CaptureLock` 串行化，**不同设备也不会并行测量**。
 
