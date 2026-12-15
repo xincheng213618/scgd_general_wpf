@@ -14,11 +14,11 @@ related: ["plugins.index","plugins.getting-started","ui.discovery"]
 
 ## 主程序的装载顺序
 
-`ColorVision/App.xaml.cs` 将工作目录设为程序基础目录，先建立 `ModuleCatalog` 并注册内置模块；正常插件阶段调用 `PluginLoader.LoadPlugins(catalog, skipOncePluginKeys, onPluginLoading)`，扫描 `Plugins/` 的直接子目录。启动恢复可跳过全部插件或指定插件；装载结束后记录 `PluginsLoaded` 并 `Seal()` 目录，再进入后续窗口流程。
+`ColorVision/App.xaml.cs` 将工作目录设为程序基础目录，先建立 `ModuleCatalog` 并注册内置模块；正常插件阶段调用 `PluginLoader.LoadPluginsAsync`，扫描 `Plugins/` 的直接子目录。启动恢复可跳过全部插件或指定插件；装载结束后记录 `PluginsLoaded` 并 `Seal()` 目录，再进入后续窗口流程。
 
 `PluginLoader.LoadPlugins(string path)` 本身允许传入路径，没有 `ModuleCatalog` 参数的重载不会登记模块；它仍会加载程序集并在末尾刷新 `AssemblyHandler`。这些重载不能当作隔离测试器：扫描会创建缺失目录、保存插件配置，加载及后续实例化可执行插件代码。
 
-`ModuleCatalog` 按大小写不敏感的 `Kind:Id` 记录程序集：同一键/同一程序集重复注册幂等，同键换程序集或封存后注册会抛异常。它记录模块并交给 `IAssemblyService.RegisterAssembly`，不负责启动业务，也不是完整依赖排序器。
+`ModuleCatalog` 按大小写不敏感的 `Kind:Id` 记录程序集：同一键/同一程序集重复注册幂等，同键换程序集或封存后注册会抛异常。主程序通过 `AssemblyHandler.CreateHostCatalog(BuiltInModules.Register)` 建立唯一登记入口。主程序中的插件应由加载器通过该目录登记。直接调用 `RegisterAssembly` 只允许重复确认已登记的程序集，新增程序集会抛出异常。封存后刷新缓存不会开放新的写入口，也不支持原位热替换。独立宿主仍可使用原有的 `ModuleCatalog(IAssemblyService)` 或直接登记方式。
 
 ## manifest 实际参与哪些门禁
 

@@ -50,13 +50,14 @@ namespace ColorVision.UI
 
         private volatile Assembly[]? _assemblies;
         private readonly HashSet<Assembly> _registeredAssemblies = new();
-        private ConcurrentDictionary<Assembly, Type[]> _assemblyTypeCache = new();
-        private ConcurrentDictionary<Assembly, Type[]> _partialTypeCache = new();
+        private ConcurrentDictionary<Assembly, IReadOnlyList<Type>> _assemblyTypeCache = new();
+        private ConcurrentDictionary<Assembly, IReadOnlyList<Type>> _partialTypeCache = new();
         private long _discoveryVersion;
         internal long DiscoveryVersion => Volatile.Read(ref _discoveryVersion);
-        private ConcurrentDictionary<Type, Type[]> _implementationTypeCache = new();
+        private ConcurrentDictionary<Type, IReadOnlyList<Type>> _implementationTypeCache = new();
         private readonly object _assembliesLock = new();
         private bool _registeredAssembliesOnly;
+        private bool _catalogOwnsRegistration;
 
         public event EventHandler? AssembliesChanged;
 
@@ -119,11 +120,38 @@ namespace ColorVision.UI
         internal AssemblyHandler(bool registeredAssembliesOnly) => _registeredAssembliesOnly = registeredAssembliesOnly;
 
         /// <summary>
-        /// Registers an assembly that intentionally contributes application features.
-        /// Registration also updates an existing discovery snapshot so correctness no
-        /// longer depends on whether the assembly was loaded before the first scan.
+        /// Establishes the main application's only module writer. Standalone hosts can continue
+        /// registering assemblies directly without creating an application catalog.
         /// </summary>
-        public void RegisterAssembly(Assembly assembly)
+        public ModuleCatalog CreateHostCatalog(Action<ModuleCatalog> registerBuiltIns)
+        {
+            ArgumentNullException.ThrowIfNull(registerBuiltIns);
+            bool invalidate;
+            lock (_assembliesLock)
+            {
+                if (_catalogOwnsRegistration)
+                    throw new InvalidOperationException("This discovery service already has a host catalog.");
+                _catalogOwnsRegistration = true;
+                _registeredAssemblies.Clear();
+                invalidate = _assemblies != null;
+                if (invalidate)
+                {
+                    _assemblies = null;
+                    Volatile.Write(ref _implementationTypeCache, new());
+                    Interlocked.Increment(ref _discoveryVersion);
+                }
+            }
+
+            var catalog = ModuleCatalog.CreateForHost(assembly => RegisterCore(assembly, fromCatalog: true));
+            registerBuiltIns(catalog);
+            UseRegisteredAssembliesOnly();
+            if (invalidate) NotifyAssembliesChanged();
+            return catalog;
+        }
+
+        public void RegisterAssembly(Assembly assembly) => RegisterCore(assembly, fromCatalog: false)?.Invoke();
+
+        private Action? RegisterCore(Assembly assembly, bool fromCatalog)
         {
             ArgumentNullException.ThrowIfNull(assembly);
             if (assembly.IsDynamic)
@@ -132,8 +160,9 @@ namespace ColorVision.UI
             bool changed = false;
             lock (_assembliesLock)
             {
-                if (!_registeredAssemblies.Add(assembly))
-                    return;
+                if (_registeredAssemblies.Contains(assembly)) return null;
+                if (_catalogOwnsRegistration && !fromCatalog)
+                    throw new InvalidOperationException("Register additional modules through the host module catalog before it is sealed.");
 
                 // A new module can make a previously missing dependency resolvable.
                 bool retryPartial = ResetPartialTypes();
@@ -146,12 +175,12 @@ namespace ColorVision.UI
                     _assemblies = _assemblies.Append(assembly).ToArray();
                     changed = true;
                 }
-
+                _registeredAssemblies.Add(assembly);
                 Volatile.Write(ref _implementationTypeCache, new());
                 if (changed) Interlocked.Increment(ref _discoveryVersion);
             }
 
-            if (changed) NotifyAssembliesChanged();
+            return changed ? NotifyAssembliesChanged : null;
         }
 
         private bool ResetPartialTypes() => !Interlocked.Exchange(ref _partialTypeCache, new()).IsEmpty;
@@ -256,7 +285,7 @@ namespace ColorVision.UI
             }, cancellationToken);
         }
 
-        private bool TryLoadAssemblyTypes(Assembly assembly, out Type[] types, bool preload = false)
+        private bool TryLoadAssemblyTypes(Assembly assembly, out IReadOnlyList<Type> types, bool preload = false)
         {
             var complete = Volatile.Read(ref _assemblyTypeCache);
             var partial = Volatile.Read(ref _partialTypeCache);
@@ -265,8 +294,7 @@ namespace ColorVision.UI
 
             try
             {
-                types = assembly.GetTypes();
-                complete.TryAdd(assembly, types);
+                types = complete.GetOrAdd(assembly, Array.AsReadOnly(assembly.GetTypes()));
                 return true;
             }
             catch (Exception) when (preload)
@@ -278,8 +306,7 @@ namespace ColorVision.UI
             }
             catch (ReflectionTypeLoadException ex)
             {
-                types = ex.Types.OfType<Type>().Where(IsMetadataResolvable).ToArray();
-                partial.TryAdd(assembly, types);
+                types = partial.GetOrAdd(assembly, Array.AsReadOnly(ex.Types.OfType<Type>().Where(IsMetadataResolvable).ToArray()));
                 Log.Error($"Failed to load types from assembly '{assembly.FullName}': {ex.Message}", ex);
                 return true;
             }
@@ -320,7 +347,7 @@ namespace ColorVision.UI
         public IReadOnlyList<Type> GetTypes(Assembly assembly)
         {
             ArgumentNullException.ThrowIfNull(assembly);
-            return TryLoadAssemblyTypes(assembly, out Type[] types)
+            return TryLoadAssemblyTypes(assembly, out IReadOnlyList<Type> types)
                 ? types
                 : Array.Empty<Type>();
         }
@@ -335,7 +362,7 @@ namespace ColorVision.UI
             lock (_assembliesLock)
             {
                 bool retryPartial = ResetPartialTypes();
-                IEnumerable<Assembly> candidates = _registeredAssembliesOnly
+                IEnumerable<Assembly> candidates = _registeredAssembliesOnly || _catalogOwnsRegistration
                     ? _registeredAssemblies
                     : AppDomain.CurrentDomain.GetAssemblies().Concat(_registeredAssemblies);
                 customAssemblies = candidates
@@ -358,19 +385,15 @@ namespace ColorVision.UI
             }
 
             if (changed) NotifyAssembliesChanged();
-            return customAssemblies;
+            return (Assembly[])customAssemblies.Clone();
         }
 
         /// <summary>
-        /// Gets the cached list of custom assemblies, loading them if necessary
+        /// Returns a copy so legacy array callers cannot replace an entry in the discovery cache.
         /// </summary>
-        public Assembly[] GetAssemblies()
-        {
-            if (_assemblies != null)
-                return _assemblies;
-
-            return RefreshAssemblies();
-        }
+        public Assembly[] GetAssemblies() => _assemblies is { } snapshot
+            ? (Assembly[])snapshot.Clone()
+            : RefreshAssemblies();
 
         /// <summary>
         /// Loads and instantiates all implementations of the specified interface type
@@ -442,7 +465,7 @@ namespace ColorVision.UI
             return Volatile.Read(ref _implementationTypeCache).GetOrAdd(serviceType, key =>
             {
                 var implementationTypes = new List<Type>();
-                var assemblies = GetAssemblies();
+                var assemblies = _assemblies ?? GetAssemblies();
 
                 foreach (var assembly in assemblies)
                 {
@@ -453,7 +476,7 @@ namespace ColorVision.UI
                 if (Log.IsDebugEnabled)
                     Log.Debug($"Found {implementationTypes.Count} implementations of '{key.Name}'");
 
-                return implementationTypes.ToArray();
+                return implementationTypes.AsReadOnly();
             });
         }
 

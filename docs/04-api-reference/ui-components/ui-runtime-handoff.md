@@ -26,7 +26,7 @@ related: ["ui.index", "ui.control-catalog", "ui.configuration", "ui.settings", "
 
 ## AssemblyHandler 的过滤与缓存
 
-主程序在 `BuiltInModules.Register` 之后调用 `UseRegisteredAssembliesOnly()`，此后发现视图只来自显式登记的程序集：内置模块、`BuiltInModules` 中列出的主程序与基础库，以及 `PluginLoader` 加载后登记的插件。插件和内置模块因此走同一条发现路径；未登记的程序集即使已在进程中也不会被扫描。主程序项目引用新的第一方程序集时，必须同时在 `BuiltInModules` 或其模块的 `Register` 中登记。启用后，应用目录（`Plugins` 子目录除外）中引用 `ColorVision.Common` 或 `ColorVision.UI` 却未登记的程序集会记录 `references ColorVision extension contracts but is not registered in the module catalog` 警告。未调用该开关的宿主（测试、独立运行的插件或客户应用）仍合并 AppDomain 已加载项与登记项。
+主程序用 `CreateHostCatalog` 接管登记，清除之前的独立登记和发现快照。登记内置模块后启用 `UseRegisteredAssembliesOnly()` 的未登记诊断。主程序发现范围只来自该目录登记的程序集：内置模块、`BuiltInModules` 中列出的主程序与基础库，以及 `PluginLoader` 加载后登记的插件。插件和内置模块因此走同一条发现路径；未登记的程序集即使已在进程中也不会被扫描。主程序项目引用新的第一方程序集时，必须同时在 `BuiltInModules` 或其模块的 `Register` 中登记。启用后，应用目录（`Plugins` 子目录除外）中引用 `ColorVision.Common` 或 `ColorVision.UI` 却未登记的程序集会记录 `references ColorVision extension contracts but is not registered in the module catalog` 警告。未调用该开关的宿主（测试、独立运行的插件或客户应用）仍合并 AppDomain 已加载项与登记项。
 
 两种模式都要求程序集名称非空、非动态、有可读取的 `Location`，且位置在 `AppDomain.CurrentDomain.BaseDirectory` 之下。路径比较不区分大小写并保留目录分隔边界，不按当前工作目录判断，也不只限基础目录的第一层。
 
@@ -34,14 +34,14 @@ related: ["ui.index", "ui.control-catalog", "ui.configuration", "ui.settings", "
 
 | API | 缓存与返回语义 |
 | --- | --- |
-| `GetAssemblies()` | 已有快照时直接返回；首次调用才执行 `RefreshAssemblies()` |
-| `RegisterAssembly(assembly)` | 拒绝动态程序集；新登记项只有通过过滤且类型读取成功，才补入已有快照。已有快照新增程序集或需要重试部分加载时发布 `AssembliesChanged`。每次新增登记均丢弃部分加载结果并清空通用实现类型缓存；重复登记同一程序集直接返回，不是强制重试 |
+| `GetAssemblies()` | 返回已有快照的数组副本。首次调用执行 `RefreshAssemblies()`，其返回值也是副本 |
+| `RegisterAssembly(assembly)` | 主程序只允许通过目录新增登记，独立宿主仍可直接调用。动态程序集会被拒绝。新登记项通过过滤且类型读取成功后，才补入已有快照。已有快照新增程序集或需要重试部分加载时发布 `AssembliesChanged`。每次新增登记均丢弃部分加载结果并清空通用实现类型缓存；重复登记同一程序集直接返回，不是强制重试 |
 | `RefreshAssemblies()` | 合并 AppDomain 已加载项和显式登记项（只认登记模式下仅取登记项），过滤并读取类型后重建程序集快照；清空通用实现类型缓存，保留成功的程序集类型缓存。已有快照且程序集列表变化或存在待重试的部分加载时发布 `AssembliesChanged`，首次建立快照不发布 |
-| `GetTypes(assembly)` | 完整加载按程序集复用类型快照，部分加载只复用到下一次新增登记或刷新；`ReflectionTypeLoadException` 保留特性与构造签名都能解析的可加载项，其它异常记录错误并返回空集合、不缓存。直接调用不额外执行目录/名称过滤 |
-| `GetImplementationTypes(type)` | 在发现视图中返回可赋值给该接口或基类的非抽象、非开放泛型 class，按服务类型缓存，程序集集合变化时清空。不检查构造函数形态，由调用方决定如何构造 |
+| `GetTypes(assembly)` | 完整加载按程序集复用只读类型快照，部分加载只复用到下一次新增登记或刷新；`ReflectionTypeLoadException` 保留特性与构造签名都能解析的可加载项，其它异常记录错误并返回空集合、不缓存。直接调用不额外执行目录/名称过滤 |
+| `GetImplementationTypes(type)` | 在发现视图中返回可赋值给该接口或基类的非抽象、非开放泛型 class，按服务类型缓存只读结果，程序集集合变化时清空。不检查构造函数形态，由调用方决定如何构造 |
 | `ClearCaches()` | 清空程序集快照、程序集类型缓存和通用实现类型缓存并发布 `AssembliesChanged`；保留显式登记集合，不卸载 DLL，不清理已创建对象 |
 
-发现范围变化时 `AssemblyHandler` 更新目录版本并在锁外同步触发 `AssembliesChanged`。单个订阅者异常会被记录，其余订阅者仍可收到通知。订阅者只应丢弃自己的类型缓存，下次查询时重建；它不重建已显示的菜单、设置窗口或已创建的 provider。`IAssemblyService` 为 `GetTypes`、`GetImplementationTypes` 和该事件提供默认实现，其它实现不提供事件时，消费者只是不会自动失效。
+主程序登记新模块时，目录和发现快照都写入完成并释放锁后，再通知 `AssembliesChanged` 订阅者。注册失败时撤销本次目录记录。单个订阅者异常会被记录，其余订阅者仍可收到通知。订阅者只应丢弃自己的类型缓存，下次查询时重建；它不重建已显示的菜单、设置窗口或已创建的 provider。`IAssemblyService` 为 `GetTypes`、`GetImplementationTypes` 和该事件提供默认实现，其它实现不提供事件时，消费者只是不会自动失效。
 
 `Assembly.GetTypes()` 抛出 `ReflectionTypeLoadException` 时，AssemblyHandler 记录错误并保留 `Types` 中的非空项；其中特性或构造函数签名仍引用缺失依赖的类型也会剔除并记录 `Skip partially loadable type` 警告（这类类型即使可构造，也会让消费方的 `IsDefined`、`GetCustomAttribute` 或 `GetConstructor` 抛异常），该程序集仍可进入发现视图，正常扩展不会随缺失依赖的类型一起消失。其它类型读取异常返回空集合，并使程序集无法进入新建或刷新的视图。应核对目标类型及失败日志，部分成功不证明全部扩展可用。完整加载的程序集不做该检查，成员签名引用缺失依赖时，菜单扫描会跳过该类型并记录 `Skip menu discovery` 警告，其它消费方按各自容错处理。
 

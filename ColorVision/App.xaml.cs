@@ -164,9 +164,7 @@ namespace ColorVision
             long entryMs = startupPhaseStopwatch.ElapsedMilliseconds;
 
             ConfigHandler.ConfigureMaintenanceResetSections(Settings.Maintenance.ConfigurationMaintenanceControl.ResetSectionNames, Settings.Maintenance.MaintenanceStartupGuard.CanApplyReset);
-            _moduleCatalog = new ModuleCatalog(AssemblyHandler.GetInstance());
-            BuiltInModules.Register(_moduleCatalog);
-            AssemblyHandler.GetInstance().UseRegisteredAssembliesOnly();
+            _moduleCatalog = AssemblyHandler.Instance.CreateHostCatalog(BuiltInModules.Register);
             long modulesMs = startupPhaseStopwatch.ElapsedMilliseconds;
             ConfigHandler configHandler = ConfigHandler.GetInstance();
             configHandler.IsAutoSave = false;

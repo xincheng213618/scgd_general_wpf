@@ -20,15 +20,29 @@ namespace ColorVision.UI
     /// </summary>
     public sealed class ModuleCatalog
     {
-        private readonly IAssemblyService _assemblyService;
+        private readonly Func<Assembly, Action?> _register;
         private readonly Dictionary<string, ModuleRegistration> _registrations = new(StringComparer.OrdinalIgnoreCase);
         private readonly object _lock = new();
         private bool _isSealed;
 
         public ModuleCatalog(IAssemblyService assemblyService)
         {
-            _assemblyService = assemblyService ?? throw new ArgumentNullException(nameof(assemblyService));
+            ArgumentNullException.ThrowIfNull(assemblyService);
+            _register = assembly =>
+            {
+                assemblyService.RegisterAssembly(assembly);
+                return null;
+            };
         }
+
+        private ModuleCatalog(Func<Assembly, Action?> register) => _register = register;
+
+        /// <summary>
+        /// The host supplies its private registration path. The returned notification runs only
+        /// after both the catalog and discovery have committed, with neither lock held.
+        /// </summary>
+        public static ModuleCatalog CreateForHost(Func<Assembly, Action?> register) =>
+            new(register ?? throw new ArgumentNullException(nameof(register)));
 
         public bool IsSealed
         {
@@ -64,6 +78,7 @@ namespace ColorVision.UI
             ArgumentNullException.ThrowIfNull(assembly);
 
             string key = $"{kind}:{id}";
+            Action? notify;
             lock (_lock)
             {
                 if (_isSealed)
@@ -77,9 +92,16 @@ namespace ColorVision.UI
                     return;
                 }
 
-                _assemblyService.RegisterAssembly(assembly);
                 _registrations.Add(key, new ModuleRegistration(id, kind, assembly));
+                try { notify = _register(assembly); }
+                catch
+                {
+                    _registrations.Remove(key);
+                    throw;
+                }
             }
+
+            notify?.Invoke();
         }
     }
 }
