@@ -17,6 +17,48 @@ namespace ColorVision.UI.Tests;
 public sealed class PhysicalCameraConfigEditorTests
 {
     [Fact]
+    public void EditingMotorSettingsWithLegacyZeroExposureDoesNotInterruptSave() => WpfTestHost.Invoke(() =>
+    {
+        var dictionaries = ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase)
+            .Select(uri => new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) }).ToArray();
+        var resources = Application.Current.Resources.MergedDictionaries;
+        foreach (var dictionary in dictionaries) resources.Add(dictionary);
+        try { VerifyLegacyExposureSave(); }
+        finally { foreach (var dictionary in dictionaries) resources.Remove(dictionary); }
+    });
+
+    private static void VerifyLegacyExposureSave()
+    {
+        var saved = JObject.Parse("""
+            { "CameraParameterLimit": { "ExpMin": 0, "ExpDefalut": 10, "ExpMax": 60000, "GainMin": 0, "GainDefault": 1, "GainMax": 100 } }
+            """).ToObject<ConfigPhyCamera>()!;
+        var draft = saved.Clone();
+        var editor = new PhyCameraConfigEditor();
+        editor.Initialize(draft);
+        Assert.Equal(1f, draft.CameraParameterLimit.ExpMin);
+        Assert.Equal(0f, saved.CameraParameterLimit.ExpMin);
+        editor.SelectMotorSettings();
+        draft.MotorConfig.MinPosition = -10;
+        Assert.True(editor.TryValidateCameraParameters(out string message), message);
+        Assert.Empty(message);
+        Assert.Same(editor.FindName("MotorTab"), ((ListBox)editor.FindName("ConfigTabs")).SelectedItem);
+
+        editor.SelectCameraParameters();
+        var panel = (StackPanel)editor.FindName("CameraParameterLimitPanel");
+        var input = Assert.Single(Descendants<TextBox>(panel), box =>
+            box.GetBindingExpression(TextBox.TextProperty)?.ParentBinding.Path.Path == "Exposure.Minimum");
+        input.SetCurrentValue(TextBox.TextProperty, "0");
+        input.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+        Assert.Equal(0f, draft.CameraParameterLimit.ExpMin);
+        Assert.True(editor.TryValidateCameraParameters(out message), message);
+        draft.CopyTo(saved);
+        Assert.Equal(1f, saved.CameraParameterLimit.ExpMin);
+        Assert.Equal(10f, saved.CameraParameterLimit.ExpDefalut);
+        Assert.Equal(60000f, saved.CameraParameterLimit.ExpMax);
+        Assert.Equal(-10, saved.MotorConfig.MinPosition);
+    }
+
+    [Fact]
     public void CompactEditorKeepsCameraAndMotorFieldsAlignedWhenVisibilityChanges()
     {
         WpfTestHost.Invoke(() =>

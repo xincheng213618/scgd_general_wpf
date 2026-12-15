@@ -30,6 +30,7 @@ namespace ColorVision.Engine.Services.PhyCameras
             ArgumentNullException.ThrowIfNull(config);
             _isInitializing = true;
             EditConfig = config;
+            EditConfig.CameraParameterLimit.NormalizeExposureMinimum();
             EditConfig.CFW.EnsureChannelCfgsForEdit();
             DataContext = this;
             SetCameraModelConstraint(cameraModelAnchor);

@@ -41,6 +41,7 @@ public sealed class CameraParameterRange : ViewModelBase
 [LocalizedDisplayName(nameof(Resources.SectionParamLimits))]
 public sealed class CameraParameterLimit : ViewModelBase
 {
+    private const float DefaultExposureMinimum = 1;
     private CameraParameterRange _gain = CreateDefaultGain();
     private CameraParameterRange _exposure = CreateDefaultExposure();
 
@@ -71,8 +72,17 @@ public sealed class CameraParameterLimit : ViewModelBase
     [Browsable(false)]
     public float ExpDefalut { get => Exposure.Default; set { Exposure.Default = value; OnPropertyChanged(); } }
 
+    // Some existing physical cameras store ExpMin = 0. Repair only the draft, keeping
+    // a valid sub-millisecond default inside its exposure range.
+    internal void NormalizeExposureMinimum()
+    {
+        if (Exposure.Minimum == 0)
+            Exposure.Minimum = Exposure.Default is > 0 and < DefaultExposureMinimum ? Exposure.Default : DefaultExposureMinimum;
+    }
+
     public bool TryValidate(out string message)
     {
+        NormalizeExposureMinimum();
         if (!Gain.IsValid(0))
         {
             message = EngineLocalization.Get("CameraParameter_GainRangeError");
@@ -95,5 +105,5 @@ public sealed class CameraParameterLimit : ViewModelBase
 
     internal static CameraParameterRange CreateDefaultGain() => new() { Minimum = 0, Maximum = 100, Default = 10 };
 
-    private static CameraParameterRange CreateDefaultExposure() => new() { Minimum = 1, Maximum = 60000, Default = 100 };
+    private static CameraParameterRange CreateDefaultExposure() => new() { Minimum = DefaultExposureMinimum, Maximum = 60000, Default = 100 };
 }

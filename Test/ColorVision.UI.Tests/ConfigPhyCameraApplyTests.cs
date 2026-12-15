@@ -101,6 +101,42 @@ public sealed class ConfigPhyCameraApplyTests
         Assert.Equal(8f, physical.CameraParameterLimit.Gain.Default);
     }
 
+    [Theory]
+    [InlineData(0f, 10f, 1f)]
+    [InlineData(0f, 0.5f, 0.5f)]
+    [InlineData(0.2f, 10f, 0.2f)]
+    [InlineData(2f, 10f, 2f)]
+    public void SavingPhysicalCameraRepairsOnlyZeroExposureMinimum(float minimum, float defaultTime, float expected)
+    {
+        var limits = new CameraParameterLimit();
+        Assert.Equal(1f, limits.ExpMin);
+        limits.Exposure.Minimum = minimum;
+        limits.Exposure.Default = defaultTime;
+        limits.Exposure.Maximum = 2000f;
+
+        Assert.True(limits.TryValidate(out string message), message);
+        Assert.Empty(message);
+        var saved = JObject.FromObject(limits);
+        Assert.Equal(expected, saved.Value<float>("ExpMin"));
+        Assert.Equal(defaultTime, saved.Value<float>("ExpDefalut"));
+        Assert.Equal(2000f, saved.Value<float>("ExpMax"));
+        Assert.Equal(0f, saved.Value<float>("GainMin"));
+        var reopened = saved.ToObject<CameraParameterLimit>()!;
+        Assert.Equal(expected, reopened.Exposure.Minimum);
+        Assert.True(reopened.TryValidate(out _));
+    }
+
+    [Theory]
+    [InlineData(-1f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(101f)]
+    public void InvalidExposureLimitsStillFailValidation(float minimum)
+    {
+        var limits = new CameraParameterLimit { ExpMin = minimum };
+        Assert.False(limits.TryValidate(out _));
+    }
+
     [Fact]
     public void InvalidSavedRangesCanBeEditedWithoutBreakingRuntimeSliders()
     {
