@@ -142,8 +142,8 @@
                                         <RowDefinition Height="Auto"/>
                                     </Grid.RowDefinitions>
 
-                                    <TextBlock Grid.Column="1" Text="R" Style="{StaticResource ChannelHeaderStyle}"/>
-                                    <TextBlock Grid.Column="2" Text="G" Style="{StaticResource ChannelHeaderStyle}"/>
+                                    <TextBlock Grid.Column="1" Text="G" Style="{StaticResource ChannelHeaderStyle}"/>
+                                    <TextBlock Grid.Column="2" Text="R" Style="{StaticResource ChannelHeaderStyle}"/>
                                     <TextBlock Grid.Column="3" Text="B" Style="{StaticResource ChannelHeaderStyle}"/>
 
                                     <TextBlock Grid.Row="1" Text="{x:Static properties:Resources.Channel}" Style="{StaticResource DetailLabelStyle}" VerticalAlignment="Center" Margin="0,0,6,8"/>
