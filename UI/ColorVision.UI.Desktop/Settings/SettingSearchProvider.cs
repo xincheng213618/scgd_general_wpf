@@ -45,10 +45,10 @@ internal static class SettingNavigation
         }
 
         var window = new SettingWindow { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
-        SettingChangeAudit? audit = window.CaptureSettings();
+        window.BeginChangeAudit();
         if (settingId != null) window.NavigateToSetting(settingId);
         window.ShowDialog();
         ConfigService.Instance.SaveConfigs();
-        audit?.LogChanges();
+        window.ChangeAudit?.LogChanges();
     }
 }

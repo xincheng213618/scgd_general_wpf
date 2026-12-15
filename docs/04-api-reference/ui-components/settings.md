@@ -16,7 +16,7 @@ related: ["ui.desktop", "ui.configuration", "ui.property-grid", "ui.discovery", 
 
 工具菜单“选项”及默认 `Ctrl+,` 进入 `MenuOptions.Execute`，与全局搜索中的设置结果共用 `SettingNavigation.Show`。已有可见的 `SettingWindow` 会被激活复用；没有可见窗口时新建并 `ShowDialog()`，返回后无条件调用 `ConfigService.Instance.SaveConfigs()`，不检查 `DialogResult`。因此，从这个入口关闭窗口不能解释为取消修改或不保存；复用已有窗口不会额外启动一次保存流程。
 
-关窗保存成功后，应用日志 `SettingsChanged` 对比打开和关闭时的配置属性，只记录最终有差异的选项。数值、开关和枚举保留旧值与新值，敏感字段、自由文本和复合值以 `[REDACTED]` 显示。此事件由“选项”入口产生。
+关窗保存成功后，应用日志 `SettingsChanged` 以打开窗口或最近一次配置重载后重新绑定时的值为基准，对比关闭时的配置属性，只记录最终有差异的选项。数值、开关和枚举保留旧值与新值，敏感字段、自由文本和复合值以 `[REDACTED]` 显示。此事件由“选项”入口产生。
 
 `SettingWindow` 装配 controller，转发搜索和分组选择，并提供按稳定 ID 定位条目的 `NavigateToSetting`；通用窗口没有“保存/取消”事务或回滚处理。`SettingRowFactory` 将原始 `metadata.Source` 交给 `PropertyEditorHelper.GenProperties`，没有先建立工作副本。编辑何时写回、是否触发额外行为取决于具体编辑器和属性 setter；自定义页面也可以有自己的保存、下载或系统操作。
 
@@ -32,7 +32,7 @@ related: ["ui.desktop", "ui.configuration", "ui.property-grid", "ui.discovery", 
 
 ## 发现来源与两层缓存
 
-`ConfigSettingManager.GetAllSettings` 使用 `AssemblyHandler.GetAssemblies()` 的缓存/过滤程序集视图，不是扫描磁盘上所有 DLL。首次建立类型缓存时通过 `AssemblyHandler.GetImplementationTypes` 收集非抽象、非开放泛型的 `IConfigSettingProvider` 与 `IConfig` 实现 class：
+`ConfigSettingManager.GetAllSettings` 使用 `AssemblyHandler.GetAssemblies()` 的缓存/过滤程序集视图，不是扫描磁盘上所有 DLL。重建条目时通过 `AssemblyHandler.GetImplementationTypes` 收集非抽象、非开放泛型的 `IConfigSettingProvider` 与 `IConfig` 实现 class：
 
 | 来源 | 生成规则与失败边界 |
 | --- | --- |
@@ -42,9 +42,9 @@ related: ["ui.desktop", "ui.configuration", "ui.property-grid", "ui.discovery", 
 
 两条来源不统一去重；同一个设置同时由 provider 和特性贡献，可能产生重复项。manager 返回已缓存的元数据列表，元数据中的 `Source` 是对象引用，不是每次渲染重新解析。
 
-`InvalidateCache()` **只清设置项缓存，不清 provider/config 类型缓存**。因此不能仅靠它发现后来加载插件的新设置类型；即使再次打开窗口，也仍要考虑 manager 的类型缓存和 `AssemblyHandler` 的上游缓存。它也不通知已打开的 controller 重新加载。当前窗口的搜索、切组只是使用已有 entries，不重新调用 manager。
+设置项按发现目录版本、配置版本和手动失效次数复用。新增模块进入发现目录后，下次查询会发现新设置类型。`InvalidateCache()` 只清条目，不强制上游重扫，也不通知已打开的 controller。普通搜索和切组继续使用已有 entries。
 
-配置重载可能替换源实例，已有元数据、编辑器和自定义页面仍可能持有旧引用。失效设置项缓存与重建控件是不同动作；具体替换和订阅责任继续查[配置重载](./configuration.md)。
+切换配置服务或收到当前服务的 `ConfigsReloaded` 时，已加载的标准设置窗口在 UI 线程重建条目和控件，保留搜索词和仍存在的选中分组。只在已加载期间订阅。旧对象上尚未保存的更改不会合并到新对象。显式传入的固定设置列表、未发出重载通知的适配器和自行长期持有旧对象的业务组件不在此范围内。具体替换和订阅责任继续查[配置重载](./configuration.md)。
 
 ## 侧栏、搜索与自定义页面
 

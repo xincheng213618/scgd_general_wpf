@@ -12,34 +12,47 @@ namespace ColorVision.UI
         private static readonly object _locker = new();
         public static ConfigSettingManager GetInstance() { lock (_locker) { return _instance ??= new ConfigSettingManager(); } }
 
-        private bool _typeCacheBuilt;
-        private readonly List<Type> _providerTypeCache = new();
-        private readonly List<Type> _configTypeCache = new();
-        private List<ConfigSettingMetadata>? _settingsCache;
-        private void EnsureTypeCaches()
-        {
-            if (_typeCacheBuilt) return;
-            var assemblyService = AssemblyHandler.GetInstance();
-            _providerTypeCache.AddRange(assemblyService.GetImplementationTypes(typeof(IConfigSettingProvider)));
-            _configTypeCache.AddRange(assemblyService.GetImplementationTypes(typeof(IConfig)));
-            _typeCacheBuilt = true;
-        }
+        private readonly AssemblyHandler _assemblies;
+        private long _invalidation;
+        private volatile SettingsSnapshot? _snapshot;
+        private readonly record struct VersionKey(long Modules, long Configuration, long Invalidation);
+        private sealed record SettingsSnapshot(VersionKey Version, List<ConfigSettingMetadata> Items);
+
+        public ConfigSettingManager() : this(AssemblyHandler.Instance) { }
+        internal ConfigSettingManager(AssemblyHandler assemblies) => _assemblies = assemblies;
+
+        private VersionKey CurrentVersion => new(_assemblies.DiscoveryVersion, ConfigService.Revision, Volatile.Read(ref _invalidation));
 
         public List<ConfigSettingMetadata> GetAllSettings()
         {
-            if (_settingsCache != null) return _settingsCache;
+            VersionKey version = CurrentVersion;
+            if (_snapshot is { } cached && cached.Version == version) return cached.Items;
 
-            EnsureTypeCaches();
+            // Never hold a lock across plugin constructors or config resolution. A reload while a
+            // provider is enumerating must not publish the old Source as the current configuration.
+            var items = BuildSettings();
+            if (version != CurrentVersion)
+            {
+                version = CurrentVersion;
+                items = BuildSettings();
+            }
+            if (version == CurrentVersion)
+                _snapshot = new SettingsSnapshot(version, items);
+            return items;
+        }
+
+        private List<ConfigSettingMetadata> BuildSettings()
+        {
             var allSettings = new List<ConfigSettingMetadata>();
 
             // 1. 接口方式：IConfigSettingProvider（复杂场景）
-            foreach (var t in _providerTypeCache)
+            foreach (var t in _assemblies.GetImplementationTypes(typeof(IConfigSettingProvider)))
             {
                 try
                 {
                     if (Activator.CreateInstance(t) is IConfigSettingProvider provider)
                     {
-                        allSettings.AddRange(provider.GetConfigSettings());
+                        allSettings.AddRange(provider.GetConfigSettings().Where(item => item != null).ToArray());
                     }
                 }
                 catch (Exception ex)
@@ -49,7 +62,7 @@ namespace ColorVision.UI
             }
 
             // 2. 属性标注方式：[ConfigSetting] on IConfig properties（简单场景）
-            foreach (var configType in _configTypeCache)
+            foreach (var configType in _assemblies.GetImplementationTypes(typeof(IConfig)))
             {
                 try
                 {
@@ -98,17 +111,14 @@ namespace ColorVision.UI
                 }
             }
 
-            _settingsCache = allSettings
-                .GroupBy(s => s.Type)
-                .SelectMany(g => g.OrderBy(s => s.Order))
-                .ToList();
-
-            return _settingsCache;
+            return allSettings.GroupBy(s => s.Type)
+                .SelectMany(g => g.OrderBy(s => s.Order)).ToList();
         }
 
         public void InvalidateCache()
         {
-            _settingsCache = default;
+            Interlocked.Increment(ref _invalidation);
+            _snapshot = null;
         }
     }
 }

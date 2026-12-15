@@ -55,7 +55,7 @@ related: ["ui.index", "ui.control-catalog", "ui.configuration", "ui.settings", "
 | --- | --- | --- |
 | 菜单 | `MenuManager` 在发现视图的类型快照中筛选 `IMenuItem`、`IMenuItemProvider`、`MenuItemAttribute`，排除开放泛型和直接标注 Obsolete 的类型 | 类型快照在 `AssembliesChanged` 后丢弃，下次加载或重建菜单时重扫；已显示的菜单不会自动重建，仍需宿主调用重建。见[菜单](./menus.md) |
 | 文件打开与导出 | `FileProcessorFactory` 通过 `GetImplementationTypes` 取得 `IFileOpenActionProcessor` / `IFileExporter`，按 `FileExtensionAttribute` 建立扩展名映射，`GenericFileAttribute` 导出器作为兜底 | 映射在首次使用时建立，`AssembliesChanged` 后丢弃重建；每次调用重新构造处理器，单个处理器构造失败记录警告并跳过。见[工作区与资源路由](./ColorVision.Solution.md) |
-| 设置 | `ConfigSettingManager.GetAllSettings` 取 provider 和 `IConfig` 的实现类型，再读属性上的 ConfigSetting 标注 | 类型与条目两层缓存；`InvalidateCache` 只清条目，重建条目重新解析配置对象，不重扫类型。见[设置发现与搜索](./settings.md) |
+| 设置 | `ConfigSettingManager.GetAllSettings` 取 provider 和 `IConfig` 的实现类型，再读属性上的 ConfigSetting 标注 | 复用程序集实现类型缓存。目录或配置版本变化后重取条目和 `Source`，`InvalidateCache` 可手动清条目。见[设置发现与搜索](./settings.md) |
 | 向导 | `WizardManager.Initialized` 从 `GetImplementationTypes` 取 `IWizardStep`、`IWizardInitializer`，无参构造后分别按 Order 排序 | 每次 Initialized 清列表并扫描；不统一过滤业务可见性，反射或构造异常可中断发现。见[向导](./wizards.md) |
 | 属性编辑 | `PropertyEditorHelper` 静态初始化注册内置映射，并触发外部 IPropertyEditor 类型的静态构造；类型映射仍需注册 | 不是为每个实现类自动建立属性类型映射；显式 RegisterEditor、属性指定类型和元数据 provider 各有入口，实例缓存与字段选择见[PropertyGrid](./property-grid.md) |
 | 状态栏 | `StatusBarManager` 通过通用帮助器构造 `IStatusBarProvider`；活动文档项另来自 IActiveDocumentStatusProvider | 全局 provider 列表非空后复用实例；RefreshAll 重取元数据，不重扫新 provider。绑定值、项目变化事件和文档切换分开，见[状态栏](./status-bar.md) |

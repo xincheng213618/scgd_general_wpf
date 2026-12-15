@@ -67,7 +67,7 @@ related: ["ui.framework","ui.settings","ui.wizards","ui.menus","ui.property-grid
 
 `LoadConfigs` / `ReloadFromDisk` 在状态替换和事务结束后同步直接调用 `ConfigsReloaded`。它不是统一的 UI Dispatcher 派发，也没有逐订阅者异常隔离；一个订阅者抛错可能阻止后续订阅者，且已替换的缓存不会因此回滚。订阅者应重新取得配置，解除旧对象订阅，并在自身线程/生命周期边界处理未结束工作；保留旧引用的模块仍可能继续使用旧值。
 
-`ConfigSettingManager` 的设置元数据也缓存 `Source` 对象。`InvalidateCache` 只清设置项缓存，不清程序集类型缓存，也不会自动改写已打开控件的绑定。配置服务本身不自动替所有使用方调用该方法；窗口发现、搜索和页面复用见[设置窗口](./settings.md)，具体编辑器和导入链分别见[属性编辑](./property-grid.md)、[导入导出](../../01-user-guide/data-management/export-import.md)。
+`ConfigSettingManager` 的设置元数据缓存 `Source` 对象。`ConfigService.SetInstance` 切换服务或当前服务通过 `IConfigReloadNotifier` 报告重载时，`ConfigService.Revision` 递增并发出 `ConfigurationsChanged`。设置项在下次读取时重新取源，打开的标准设置窗口调度重建。`InvalidateCache` 只清设置项缓存，不清程序集类型缓存，也不主动重建界面。窗口发现、搜索和页面复用见[设置窗口](./settings.md)，具体编辑器和导入链分别见[属性编辑](./property-grid.md)、[导入导出](../../01-user-guide/data-management/export-import.md)。
 
 ## 保存是合并目标文件，不是完整内存镜像
 
