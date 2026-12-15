@@ -237,6 +237,32 @@ namespace ColorVision.UI.Tests
             Assert.Equal(0, client.VerifyFileHashCalls);
         }
 
+        [Theory]
+        [InlineData("PluginA/bin/entry.dll", "ok", true)]
+        [InlineData("plugina/BIN/ENTRY.DLL", "ok", true)]
+        [InlineData("PluginA/bin/entry.dll", "", false)]
+        [InlineData("Other/bin/entry.dll", "ok", false)]
+        [InlineData("PluginA/entry.dll", "ok", false)]
+        public void PreflightChecksTheDeclaredEntryInTheManifestDirectory(string entry, string payload, bool accepted)
+        {
+            string path = CreatePackage("PluginA", "1.0.0", """{"Id":"PluginA","dllpath":"bin\\entry.dll"}""");
+            using (var archive = ZipFile.Open(path, ZipArchiveMode.Update))
+            using (var output = archive.CreateEntry(entry).Open())
+                output.Write(Encoding.UTF8.GetBytes(payload));
+
+            Assert.Equal(accepted, MarketplacePackagePreflightReader.Read(path).IsValid);
+        }
+
+        [Theory]
+        [InlineData("{}")]
+        [InlineData("""{"id":".."}""")]
+        [InlineData("""{"id":"PluginA","dllpath":"../other.dll"}""")]
+        public void PreflightRejectsInvalidIdOrEntry(string json)
+        {
+            string path = CreatePackage("PluginA", "1.0.0", json);
+            Assert.False(MarketplacePackagePreflightReader.Read(path).IsValid);
+        }
+
         [Fact]
         public async Task InstallPackageAsync_InstallsPackageThatPassesManifestPreflight()
         {

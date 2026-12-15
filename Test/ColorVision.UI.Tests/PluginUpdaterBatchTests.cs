@@ -335,7 +335,7 @@ namespace ColorVision.UI.Tests
             string transactionStage = Path.Combine(_tempDirectory, "Delta", "ManifestPlugins");
             Directory.CreateDirectory(deltaDirectory);
             Directory.CreateDirectory(installedDirectory);
-            File.WriteAllText(Path.Combine(installedDirectory, "manifest.json"), "{\"id\":\"third.party\",\"version\":\"1.0\"}");
+            File.WriteAllText(Path.Combine(installedDirectory, "manifest.json"), """{"id":"third.party","version":"1.0","dllpath":"unchanged.dll"}""");
             File.WriteAllText(Path.Combine(installedDirectory, "unchanged.dll"), "unchanged");
             File.WriteAllText(Path.Combine(installedDirectory, "changed.dll"), "old");
             // The main application delta need not contain manifest.json when it did not change.
@@ -347,6 +347,7 @@ namespace ColorVision.UI.Tests
                 installedPluginsRoot,
                 transactionStage);
 
+            PluginUpdater.ValidateStagedPlugins(transactionStage, installedPluginsRoot, pluginIds, new Version(1, 0));
             Assert.Equal(["third.party"], pluginIds);
             Assert.False(Directory.Exists(deltaDirectory));
             Assert.Equal("new", File.ReadAllText(Path.Combine(transactionStage, "third.party", "changed.dll")));
@@ -370,7 +371,7 @@ namespace ColorVision.UI.Tests
             File.WriteAllText(Path.Combine(installedDirectory, "manifest.json"), "{\"id\":\"third.party\",\"version\":\"1.0\"}");
             File.WriteAllText(Path.Combine(installedDirectory, "obsolete.dll"), "obsolete");
             File.WriteAllText(Path.Combine(deltaDirectory, "application-only.dll"), "application delta");
-            File.WriteAllText(Path.Combine(packageDirectory, "manifest.json"), "{\"id\":\"third.party\",\"version\":\"2.0\"}");
+            File.WriteAllText(Path.Combine(packageDirectory, "manifest.json"), """{"id":"third.party","version":"2.0","dllpath":"package.dll"}""");
             File.WriteAllText(Path.Combine(packageDirectory, "package.dll"), "complete package");
 
             IReadOnlyList<string> pluginIds = PluginUpdater.PrepareCombinedManifestPluginDirectoriesForTransaction(
@@ -379,6 +380,7 @@ namespace ColorVision.UI.Tests
                 installedPluginsRoot,
                 transactionStage);
 
+            PluginUpdater.ValidateStagedPlugins(transactionStage, installedPluginsRoot, pluginIds, new Version(1, 0));
             string preparedDirectory = Path.Combine(transactionStage, "third.party");
             Assert.Equal(["third.party"], pluginIds);
             Assert.True(File.Exists(Path.Combine(preparedDirectory, "package.dll")));
@@ -386,6 +388,63 @@ namespace ColorVision.UI.Tests
             Assert.False(File.Exists(Path.Combine(preparedDirectory, "application-only.dll")));
             Assert.False(Directory.Exists(deltaDirectory));
             Assert.False(Directory.Exists(packageDirectory));
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        public void FullPackageCannotBorrowMissingOrEmptyEntryFromAnotherStage(string? contents)
+        {
+            string stage = Path.Combine(_tempDirectory, "Stage");
+            string existing = Directory.CreateDirectory(Path.Combine(stage, "third.party")).FullName;
+            File.WriteAllText(Path.Combine(existing, "ThirdParty.dll"), "older");
+            string package = CreatePluginPackage("MissingEntry", "third.party", wrapped: true);
+            using (var archive = ZipFile.Open(package, ZipArchiveMode.Update))
+            {
+                const string entry = "MissingEntry/ThirdParty.dll";
+                archive.GetEntry(entry)!.Delete();
+                if (contents != null) archive.CreateEntry(entry);
+            }
+
+            Assert.Throws<InvalidDataException>(() => StagePackages([package], stage));
+            Assert.Equal("older", File.ReadAllText(Path.Combine(existing, "ThirdParty.dll")));
+        }
+
+        [Fact]
+        public void FinalStageChecksImplicitEntryAgainstPhysicalFolderAndRequiresAgainstTargetHost()
+        {
+            string installed = Path.Combine(_tempDirectory, "Installed", "Plugins");
+            string alias = Directory.CreateDirectory(Path.Combine(installed, "old-folder")).FullName;
+            string stage = Path.Combine(_tempDirectory, "Stage");
+            string plugin = Directory.CreateDirectory(Path.Combine(stage, "third.party")).FullName;
+            File.WriteAllText(Path.Combine(alias, "manifest.json"), """{"Id":"third.party"}""");
+            File.WriteAllText(Path.Combine(plugin, "manifest.json"), """{"Id":"third.party","requires":"2.0"}""");
+            File.WriteAllText(Path.Combine(plugin, "third.party.dll"), "not the entry of an alias");
+
+            void Check(Version version) => PluginUpdater.ValidateStagedPlugins(stage, installed, ["third.party"], version);
+            Assert.Contains("old-folder.dll", Assert.Throws<InvalidDataException>(() => Check(new Version(2, 0))).Message);
+            File.WriteAllText(Path.Combine(plugin, "old-folder.dll"), "entry");
+            Assert.Contains("requires host", Assert.Throws<InvalidDataException>(() => Check(new Version(1, 0))).Message);
+            Check(new Version(2, 0));
+        }
+
+        [Fact]
+        public void IncrementalManifestPointingAtMissingEntryIsRejectedAfterMerge()
+        {
+            string installed = Path.Combine(_tempDirectory, "Installed", "Plugins");
+            string baseline = Directory.CreateDirectory(Path.Combine(installed, "third.party")).FullName;
+            File.WriteAllText(Path.Combine(baseline, "manifest.json"), """{"id":"third.party","dllpath":"old.dll"}""");
+            File.WriteAllText(Path.Combine(baseline, "old.dll"), "valid baseline");
+            string delta = Path.Combine(_tempDirectory, "Delta");
+            string update = Directory.CreateDirectory(Path.Combine(delta, "third.party")).FullName;
+            File.WriteAllText(Path.Combine(update, "manifest.json"), """{"id":"third.party","dllpath":"new.dll"}""");
+            string merged = Path.Combine(_tempDirectory, "Merged");
+
+            var ids = PluginUpdater.PrepareCombinedManifestPluginDirectoriesForTransaction(
+                delta, Path.Combine(_tempDirectory, "Packages"), installed, merged);
+            Assert.Contains("new.dll", Assert.Throws<InvalidDataException>(() =>
+                PluginUpdater.ValidateStagedPlugins(merged, installed, ids, new Version(1, 0))).Message);
+            Assert.Equal("valid baseline", File.ReadAllText(Path.Combine(baseline, "old.dll")));
         }
 
         [Fact]

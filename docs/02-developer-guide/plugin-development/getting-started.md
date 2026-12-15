@@ -58,7 +58,7 @@ dotnet build .\Plugins\SystemMonitor\SystemMonitor.csproj -c Debug -p:Platform=x
 | manifest `id` | 正式包根目录、`<id>-<FileVersion>.cvxp` 文件名、上传插件标识和安装目录 |
 | manifest `dllpath` | 相对插件根目录的主 DLL；可与项目名及 `id` 不同，打包器据此读取编译版本 |
 | manifest `version` | 正式打包时由主 DLL `FileVersion` 同步；只改 JSON 不会改变 DLL ABI 或编译版本 |
-| manifest `requires` | 声明真实最低宿主要求。市场选择版本时比较目标宿主，启动加载时比较当前入口程序集版本 |
+| manifest `requires` | 声明真实最低宿主要求。市场选择版本和安装前核对目标宿主。启动加载时比较当前入口程序集版本 |
 
 打包器要求 manifest 为不超过 1 MiB 的 UTF-8 JSON 对象，按大小写无关字段处理：`id` 必须为 1–64 字符、ASCII 字母开头，其后允许字母、数字、点、下划线和连字符；`dllpath` 若提供必须为目录内相对 DLL 路径，不能含父目录跳转、绝对路径或冒号。它不会强制三个名字相同。
 
@@ -80,7 +80,7 @@ python .\Scripts\package_cvxp.py --project-file .\Plugins\SystemMonitor\SystemMo
 
 ## 下载与安装预检
 
-市场下载链 `MarketplacePackageDownloadService` 先准备包，再由 `MarketplacePackagePreflightReader` 检查顶层 manifest 的路径、数量、大小/JSON，以及非空 manifest ID 与请求 ID 是否一致。预检接受无顶层 manifest 的历史包；它不是所有归档项的全面安全审计，也没有证明 DLL 来源可信。
+市场下载链 `MarketplacePackageDownloadService` 先准备包，再由 `MarketplacePackagePreflightReader` 检查顶层 manifest 的路径、数量、大小/JSON，以及 manifest ID 是否有效、是否与请求一致。安装时还会比对已声明的版本，并在清单所在目录核对显式 `dllpath` 指向的非空文件。预检接受无顶层 manifest 的历史包；它不是所有归档项的全面安全审计，也没有证明 DLL 来源可信。
 
 `MarketplaceClient.VerifyFileHash` 先要求文件可用；只有提供 `ExpectedHash` 才比较 SHA-256，缺少 hash 时跳过摘要验证。摘要匹配只能说明与给定摘要一致，不能单独证明发布者身份；本地直接交给 `PluginUpdater` 的包也不能默认拥有市场请求身份/hash 校验。
 
@@ -92,6 +92,7 @@ python .\Scripts\package_cvxp.py --project-file .\Plugins\SystemMonitor\SystemMo
 
 - manifest 包按 `id` 放入暂存目录。首次安装使用 `Plugins/<id>/`，已有安装按清单定位目录别名。更新、删除和恢复前都要核对目录归属。多个顶层 manifest、重复 ID、不能解析成直接子目录的 ID 会拒绝。路径准备和目录事务还检查目标范围、目录重叠及相应 reparse point。
 - 无 manifest 包保持历史相对目录布局，以 overlay 方式覆盖。这个兼容分支没有可靠的完整目录回滚，不应作为新包规范。
+- 安装交接前再次用最终目录检查入口文件和最低宿主版本。省略 `dllpath` 时按实际安装目录名加 `.dll` 查找。入口存在且非空只能证明包中有该文件，能否装载及运行仍由启动检查和功能验收确认。
 - 正常 manifest 更新为已有目标取得持久恢复备份，然后生成外部更新脚本。更新协调器按当前可执行文件完整路径检查其他实例，存在同目录的工作实例或无法确认时停止交接。
 
 `PluginDirectoryTransactionBatchScript` 先把所有新内容复制到安装 Plugins 目录下、同卷的 `.ColorVisionUpdate-<GUID>/incoming`，随后逐个把旧目录移入 `rollback`，再把新目录移到目标。它替换整个插件目录，旧包中有而新包中没有的文件会消失，其它插件目录不应受影响。

@@ -66,13 +66,16 @@ public sealed class PluginInstallation
         return entries;
     }
 
-    public static string GetEntryPath(string directory, PluginManifest? manifest)
+    public static string GetEntryPath(string directory, PluginManifest? manifest) =>
+        Path.GetFullPath(Path.Combine(directory, GetEntryRelativePath(Path.GetFileName(Path.TrimEndingDirectorySeparator(directory)), manifest)));
+
+    public static string GetEntryRelativePath(string directoryName, PluginManifest? manifest)
     {
         string relative = string.IsNullOrWhiteSpace(manifest?.DllName)
-            ? Path.GetFileName(Path.TrimEndingDirectorySeparator(directory)) + ".dll" : manifest.DllName;
+            ? directoryName + ".dll" : manifest.DllName;
         if (!relative.EndsWith(".dll", StringComparison.OrdinalIgnoreCase)
             || Path.IsPathRooted(relative) || relative.Split(['/', '\\']).Any(part => !IsValidName(part)))
-            throw new InvalidDataException($"Invalid plugin entry '{relative}' in '{directory}'.");
-        return Path.GetFullPath(Path.Combine(directory, relative));
+            throw new InvalidDataException($"Invalid plugin entry '{relative}' in '{directoryName}'.");
+        return relative;
     }
 }

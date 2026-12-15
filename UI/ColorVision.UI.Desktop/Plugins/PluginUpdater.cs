@@ -172,6 +172,8 @@ namespace ColorVision.UI.Plugins
                     stagingRoot,
                     legacyStagingRoot,
                     Path.Combine(tempRoot, "Packages"));
+                ValidateStagedPlugins(stagingRoot, programPluginsDirectory, stagingPlan.ManifestPluginIds,
+                    System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version);
 
                 using var operation = ApplicationUpdateOperation.Begin();
                 SavePluginSettings();
@@ -361,14 +363,14 @@ namespace ColorVision.UI.Plugins
                     continue;
 
                 string manifestPath = File.Exists(stagedManifestPath) ? stagedManifestPath : installedManifestPath;
-                string pluginId = ReadValidatedManifestId(manifestPath, directoryName);
+                string pluginId = ReadPackageManifest(manifestPath, directoryName).Id;
                 manifestPluginIds.Add(pluginId);
             }
 
             foreach ((string directoryName, string sourceDirectory) in packageDirectories)
             {
                 EnsureExistingDirectoryIsNotReparsePoint(sourceDirectory, "Manifest plugin package directory", mustExist: true);
-                manifestPluginIds.Add(ReadValidatedManifestId(Path.Combine(sourceDirectory, "manifest.json"), directoryName));
+                manifestPluginIds.Add(ReadPackageManifest(Path.Combine(sourceDirectory, "manifest.json"), directoryName).Id);
             }
 
             if (manifestPluginIds.Count == 0)
@@ -406,7 +408,7 @@ namespace ColorVision.UI.Plugins
                     string installedManifestPath = Path.Combine(installedDirectory, "manifest.json");
                     if (!File.Exists(installedManifestPath))
                         throw new InvalidDataException($"Installed plugin '{pluginId}' has no manifest.json and cannot seed an incremental directory transaction.");
-                    ReadValidatedManifestId(installedManifestPath, pluginId);
+                    ReadPackageManifest(installedManifestPath, pluginId);
                     Directory.CreateDirectory(transactionDirectory);
                     OverlayDirectory(installedDirectory, transactionDirectory);
                     OverlayDirectory(applicationDirectory, transactionDirectory);
@@ -419,7 +421,7 @@ namespace ColorVision.UI.Plugins
                     Directory.Move(applicationDirectory, transactionDirectory);
                 }
 
-                ReadValidatedManifestId(Path.Combine(transactionDirectory, "manifest.json"), pluginId);
+                ReadPackageManifest(Path.Combine(transactionDirectory, "manifest.json"), pluginId);
             }
 
             return manifestPluginIds
@@ -532,7 +534,7 @@ namespace ColorVision.UI.Plugins
             }
         }
 
-        private static string ReadValidatedManifestId(string manifestPath, string directoryName)
+        private static PluginManifest ReadPackageManifest(string manifestPath, string? expectedId = null)
         {
             if (!File.Exists(manifestPath))
                 throw new InvalidDataException($"Plugin manifest is missing: {manifestPath}");
@@ -540,18 +542,42 @@ namespace ColorVision.UI.Plugins
             PluginManifest manifest;
             try
             {
-                manifest = JsonConvert.DeserializeObject<PluginManifest>(File.ReadAllText(manifestPath))
-                    ?? throw new InvalidDataException($"Plugin manifest is empty: {manifestPath}");
+                manifest = PluginInstallation.ReadManifest(manifestPath, out _);
             }
             catch (JsonException ex)
             {
                 throw new InvalidDataException($"Plugin manifest is invalid: {manifestPath}", ex);
             }
 
-            string pluginId = manifest.Id?.Trim() ?? string.Empty;
-            if (!string.Equals(pluginId, directoryName, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Plugin manifest id '{pluginId}' does not match directory '{directoryName}'.");
-            return pluginId;
+            if (expectedId != null && !string.Equals(manifest.Id, expectedId, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"Plugin manifest id '{manifest.Id}' does not match directory '{expectedId}'.");
+            return manifest;
+        }
+
+        private static void CheckEntry(string sourceDirectory, string targetDirectoryName, PluginManifest manifest)
+        {
+            string relative = PluginInstallation.GetEntryRelativePath(targetDirectoryName, manifest);
+            var file = new FileInfo(Path.Combine(sourceDirectory, relative));
+            if (!file.Exists || file.Length == 0)
+                throw new InvalidDataException($"Plugin '{manifest.Id}' has a missing or empty entry '{relative}'.");
+        }
+
+        /// <summary>Validate the final merged payload against its actual installation folder and target host.</summary>
+        public static void ValidateStagedPlugins(string stagingRoot, string installedRoot, IReadOnlyList<string> pluginIds, Version? targetHost)
+        {
+            if (pluginIds.Count == 0)
+                return;
+
+            var installed = new InstalledPluginTargets(installedRoot);
+            foreach (string id in pluginIds)
+            {
+                string target = installed.Resolve(id);
+                string staged = Path.Combine(stagingRoot, id);
+                PluginManifest manifest = ReadPackageManifest(Path.Combine(staged, "manifest.json"), id);
+                CheckEntry(staged, Path.GetFileName(target), manifest);
+                if (!PluginInstallation.SupportsHost(manifest.Requires, targetHost))
+                    throw new InvalidDataException($"Plugin '{id}' requires host {manifest.Requires}, target host: {targetHost}.");
+            }
         }
 
         public static bool IsPluginPackageFileReady(string? packagePath)
@@ -625,23 +651,18 @@ namespace ColorVision.UI.Plugins
             if (manifestPaths.Count > 1)
                 throw new InvalidDataException("Plugin package contains more than one top-level manifest.json.");
 
-            PluginManifest? manifest;
-            try
-            {
-                manifest = JsonConvert.DeserializeObject<PluginManifest>(File.ReadAllText(manifestPaths[0]));
-            }
-            catch (JsonException ex)
-            {
-                throw new InvalidDataException("Plugin manifest.json is not valid JSON.", ex);
-            }
-
-            string pluginId = manifest?.Id?.Trim() ?? string.Empty;
+            PluginManifest manifest = ReadPackageManifest(manifestPaths[0]);
+            string pluginId = manifest.Id;
             if (!TryGetPluginTargetDirectory(stagingRoot, pluginId, out string targetPluginDirectory))
                 throw new InvalidDataException("Plugin manifest id must be a valid single directory name.");
             if (!stagedPluginIds.Add(pluginId))
                 throw new InvalidDataException($"Plugin package '{pluginId}' was supplied more than once.");
 
             string pluginSourceDirectory = Path.GetDirectoryName(manifestPaths[0])!;
+            // An explicit entry must come from this full package, never from an earlier overlay.
+            // The legacy implicit name depends on the installed directory and is checked after merging.
+            if (!string.IsNullOrWhiteSpace(manifest.DllName))
+                CheckEntry(pluginSourceDirectory, pluginId, manifest);
             if (Directory.Exists(targetPluginDirectory))
             {
                 OverlayDirectory(pluginSourceDirectory, targetPluginDirectory);

@@ -975,16 +975,12 @@ namespace ColorVision.Update
                 if (applicationPackagePaths.Count == 0 && pluginPackagePaths.Count == 0)
                     return false;
 
-                using var operation = ApplicationUpdateOperation.Begin(onExit: !restartApplication);
                 // 更新脚本、解包中间文件和最终待复制文件相互隔离。
                 tempRoot = Path.Combine(Path.GetTempPath(), $"ColorVisionUpdate-{Guid.NewGuid():N}");
                 Directory.CreateDirectory(tempRoot);
                 string batchFilePath = Path.Combine(tempRoot, "update.bat");
                 string programDirectory = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
                 string executableName = Path.GetFileName(Environment.ProcessPath) ?? "ColorVision.exe";
-                File.WriteAllText(batchFilePath, string.Empty);
-                handoffState = ExitUpdateHandoff.Prepare(programDirectory, tempRoot);
-                Task downloadManagerStopTask = Aria2cDownloadManager.StopExistingDaemonForUpdateHandoffAsync();
                 scanProtectionId = ApplicationUpdateScanProtection.TryBegin(tempRoot);
 
                 string stageDirectory = Path.Combine(tempRoot, "ColorVision");
@@ -1015,7 +1011,6 @@ namespace ColorVision.Update
                     manifestPluginPackageStageDirectory,
                     installedPluginsDirectory,
                     manifestPluginStageDirectory);
-                PluginUpdater.PrepareInstalledPluginBackups(installedPluginsDirectory, manifestPluginIds);
 
                 int skippedShellExtensionFiles = RemoveShellExtensionFilesFromUpdateStage(stageDirectory)
                     + RemoveShellExtensionFilesFromUpdateStage(manifestPluginStageDirectory);
@@ -1023,6 +1018,19 @@ namespace ColorVision.Update
                 {
                     log.Info($"Skipped {skippedShellExtensionFiles} shell extension file(s) during incremental update.");
                 }
+
+                if (manifestPluginIds.Count > 0)
+                {
+                    string hostAssembly = Path.Combine(stageDirectory, Path.GetFileName(typeof(AutoUpdater).Assembly.Location));
+                    Version? targetHost = File.Exists(hostAssembly) ? AssemblyName.GetAssemblyName(hostAssembly).Version : CurrentVersion;
+                    PluginUpdater.ValidateStagedPlugins(manifestPluginStageDirectory, installedPluginsDirectory, manifestPluginIds, targetHost);
+                }
+
+                using var operation = ApplicationUpdateOperation.Begin(onExit: !restartApplication);
+                File.WriteAllText(batchFilePath, string.Empty);
+                handoffState = ExitUpdateHandoff.Prepare(programDirectory, tempRoot);
+                Task downloadManagerStopTask = Aria2cDownloadManager.StopExistingDaemonForUpdateHandoffAsync();
+                PluginUpdater.PrepareInstalledPluginBackups(installedPluginsDirectory, manifestPluginIds);
 
                 TimeSpan? privilegeTimeout = allowElevationFallback ? null : TimeSpan.FromSeconds(3);
                 string serviceHostPackageDirectory = Path.Combine(stageDirectory, "ServiceHost");
