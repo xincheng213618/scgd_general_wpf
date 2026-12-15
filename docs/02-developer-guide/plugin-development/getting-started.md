@@ -111,7 +111,7 @@ python .\Scripts\package_cvxp.py --project-file .\Plugins\SystemMonitor\SystemMo
 
 新建启动备份时，后台核对入口路径、清单 SHA-256 和实际加载程序集的模块版本标识（MVID）。复制后复核副本，防止把后台任务开始前换入的另一份 DLL 记为本次加载的版本。启动通过只说明插件在该宿主完成装载，且必要启动步骤没有报告失败。功能、设备和测量结果仍需另行验收。
 
-新建备份时比较复制前后源目录和副本，记录软件版本、逐文件 SHA-256、文件数、总字节数和清单信息。临时目录以 `.creating` 结尾，改名后再次核验。当前版本和清单未变时可能复用已有副本，不能据此还原每次本地文件改动。旧版清单的 `Id` 与 `id` 使用相同解析规则。
+新建备份时比较复制前后源目录和副本，记录软件版本、逐文件 SHA-256、文件数、总字节数和清单信息。临时目录以 `.creating` 结尾，改名后再次核验。旧版清单的 `Id` 与 `id` 使用相同解析规则。
 
 恢复页优先列出启动通过的版本，其次是更新前目录副本。可以选择插件版本并查看宿主版本和备份时间。新版本缺少入口时，仍允许更新前保存原始目录用于排查，文件目录中缺少入口的副本不列入回退选项。每个插件尽力保留三份已校验备份，保留新建副本并优先保留有入口且启动通过的版本。损坏、正在创建和清理失败的目录可能额外占用空间。
 
@@ -120,11 +120,12 @@ python .\Scripts\package_cvxp.py --project-file .\Plugins\SystemMonitor\SystemMo
 | API / 阶段 | 实际校验 |
 | --- | --- |
 | 正常启动后台备份 | 已有相同宿主版本、清单和模块标识的启动备份时跳过，不打开其 payload。需要新建时执行完整复制和校验 |
-| `EnsureCurrentVersionBackup` 命中本进程已准备备份 | 检查备份目录仍存在、软件版本和 manifest 元数据匹配；不重新扫描源目录或校验备份 payload |
-| `EnsureCurrentVersionBackup` 从磁盘查找备份 | 按当前软件版本和清单筛选，再验证文件内容。没有合适副本才新建 |
+| 更新前 `EnsureCurrentVersionBackup` | 对安装目录逐文件计算摘要，核对同宿主版本副本的目录摘要并实读校验备份。即便本进程刚完成启动备份，也只复用内容一致的副本。文件新增、删除或内容变化会触发新备份，损坏副本不复用。读不到源文件或无法备份时停止更新 |
 | `GetRecoveryBackupCandidate` / `GetRecoveryBackupCandidates` / `GetRecoveryBackupChoices` | 只读元数据并检查入口文件记录。内容损坏或被占用的 payload 也可能出现在列表，恢复前仍须完整验证 |
 | `GetAvailableBackup` / `GetAvailableBackups`、`ReadBackupMetadata` / `TryReadBackupMetadata` | 读取元数据并验证 payload 的内容与 manifest；后两个方法也不是仅仅读元数据 |
 | `RestoreAsync` | 重新验证 payload、复制并复核暂存内容，只允许恢复到当前运行的同一安装位置，再交给外部目录替换脚本 |
+
+更新前保存的是检查时的文件内容。备份完成后其他进程仍可改动源目录。普通更新前副本不继承启动通过记录，恢复时仍优先推荐已验证启动的版本。
 
 ### 安装与恢复完成判据
 

@@ -100,7 +100,6 @@ namespace ColorVision.UI.Plugins
 
         private readonly string _backupRootDirectory;
         private readonly string _applicationVersion;
-        private readonly ConcurrentDictionary<string, PluginRecoveryBackupInfo> _preparedBackups = new(StringComparer.OrdinalIgnoreCase);
         private readonly ConcurrentDictionary<string, object> _pluginBackupLocks = new(StringComparer.OrdinalIgnoreCase);
         private int _healthyStartupBackupScheduled;
 
@@ -160,46 +159,20 @@ namespace ColorVision.UI.Plugins
             CancellationToken cancellationToken = default)
         {
             PluginLocation location = ResolvePluginLocation(pluginId, pluginDirectory);
-            string preparedBackupKey = GetPreparedBackupKey(location);
-            object backupLock = _pluginBackupLocks.GetOrAdd(preparedBackupKey, static _ => new object());
-
-            lock (backupLock)
+            lock (GetBackupLock(location))
             {
-                cancellationToken.ThrowIfCancellationRequested();
-                PluginRecoveryManifestMetadata? currentManifest = TryReadManifestMetadata(Path.Combine(location.PluginDirectory, "manifest.json"));
-                if (currentManifest != null
-                    && _preparedBackups.TryGetValue(preparedBackupKey, out PluginRecoveryBackupInfo? preparedBackup)
-                    && Directory.Exists(preparedBackup.BackupDirectory)
-                    && string.Equals(preparedBackup.ApplicationVersion, _applicationVersion, StringComparison.Ordinal)
-                    && ManifestMetadataMatches(preparedBackup.Manifest, currentManifest))
-                {
-                    log.Info($"Reused healthy-start plugin recovery backup for '{pluginId}': {preparedBackup.BackupDirectory}");
-                    return preparedBackup;
-                }
-
-                PluginRecoveryBackupInfo? availableBackup = FindBackups(location, includeIncomplete: true)
-                    .Where(backup => string.Equals(backup.ApplicationVersion, _applicationVersion, StringComparison.Ordinal)
-                        && ManifestMetadataMatches(backup.Manifest, currentManifest))
-                    .Select(backup => TryReadBackupMetadata(backup.BackupDirectory, location, out var verified) ? verified : null)
-                    .FirstOrDefault(backup => backup != null);
-                if (currentManifest != null && availableBackup != null)
-                {
-                    _preparedBackups[preparedBackupKey] = availableBackup;
-                    log.Info($"Reused verified plugin recovery backup for current '{pluginId}' installation: {availableBackup.BackupDirectory}");
-                    return availableBackup;
-                }
-
-                return CreateVerifiedBackup(pluginId, pluginDirectory, cancellationToken);
+                return CreateVerifiedBackupCore(location, null, cancellationToken, reuseMatching: true);
             }
         }
 
         public PluginRecoveryBackupInfo? CreateVerifiedBackup(string pluginId, string pluginDirectory, CancellationToken cancellationToken = default) =>
-            CreateVerifiedBackupCore(pluginId, pluginDirectory, null, cancellationToken);
+            CreateVerifiedBackupCore(ResolvePluginLocation(pluginId, pluginDirectory), null, cancellationToken);
 
-        private PluginRecoveryBackupInfo? CreateVerifiedBackupCore(string pluginId, string pluginDirectory, LoadedPluginEntry? loaded,
-            CancellationToken cancellationToken)
+        private PluginRecoveryBackupInfo? CreateVerifiedBackupCore(PluginLocation location, LoadedPluginEntry? loaded,
+            CancellationToken cancellationToken, bool reuseMatching = false)
         {
-            PluginLocation location = ResolvePluginLocation(pluginId, pluginDirectory);
+            cancellationToken.ThrowIfCancellationRequested();
+            string pluginId = location.PluginId;
             if (!TryGetExistingDirectoryAttributes(location.PluginDirectory, out FileAttributes pluginAttributes))
                 return null;
             if (pluginAttributes.HasFlag(FileAttributes.ReparsePoint))
@@ -207,7 +180,26 @@ namespace ColorVision.UI.Plugins
             if (PathsOverlap(location.PluginDirectory, _backupRootDirectory))
                 throw new InvalidOperationException("Plugin recovery backup storage must be outside the plugin directory being backed up.");
 
-            cancellationToken.ThrowIfCancellationRequested();
+            DirectoryCatalog sourceBeforeCopy = CreateDirectoryCatalog(location.PluginDirectory, cancellationToken);
+            if (reuseMatching)
+            {
+                // A full directory swap also replaces local files that have no version in the manifest.
+                bool MatchesSource(PluginRecoveryBackupInfo backup) => backup.Manifest != null
+                    && string.Equals(backup.ApplicationVersion, _applicationVersion, StringComparison.Ordinal)
+                    && string.Equals(backup.DirectoryHash, sourceBeforeCopy.DirectoryHash, StringComparison.OrdinalIgnoreCase);
+
+                foreach (var candidate in FindBackups(location, includeIncomplete: true).Where(MatchesSource))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (TryReadBackupMetadata(candidate.BackupDirectory, location, out var verified, cancellationToken)
+                        && verified != null && MatchesSource(verified))
+                    {
+                        log.Info($"Reused verified plugin recovery backup for '{pluginId}': {verified.BackupDirectory}");
+                        return verified;
+                    }
+                }
+            }
+
             string pluginBackupRoot = GetPluginBackupRoot(location.InstallationKey, pluginId);
             Directory.CreateDirectory(pluginBackupRoot);
             EnsureExistingDirectoryIsNotReparsePoint(_backupRootDirectory, "Plugin recovery backup root");
@@ -223,7 +215,6 @@ namespace ColorVision.UI.Plugins
             try
             {
                 Directory.CreateDirectory(payloadDirectory);
-                DirectoryCatalog sourceBeforeCopy = CreateDirectoryCatalog(location.PluginDirectory, cancellationToken);
                 CopyDirectory(location.PluginDirectory, payloadDirectory, cancellationToken);
                 DirectoryCatalog sourceAfterCopy = CreateDirectoryCatalog(location.PluginDirectory, cancellationToken);
                 DirectoryCatalog backupCatalog = CreateDirectoryCatalog(payloadDirectory, cancellationToken);
@@ -264,7 +255,6 @@ namespace ColorVision.UI.Plugins
                 promoted = true;
 
                 PluginRecoveryBackupInfo backup = ReadAndValidateBackup(completedDirectory, location, cancellationToken);
-                _preparedBackups[GetPreparedBackupKey(location)] = backup;
                 log.Info($"Created verified plugin recovery backup for '{pluginId}': {completedDirectory}");
                 PruneOlderVerifiedBackups(pluginBackupRoot, completedDirectory, location);
                 return backup;
@@ -643,11 +633,12 @@ namespace ColorVision.UI.Plugins
         private bool TryReadBackupMetadata(
             string backupDirectory,
             PluginLocation? expectedLocation,
-            out PluginRecoveryBackupInfo? backup)
+            out PluginRecoveryBackupInfo? backup,
+            CancellationToken cancellationToken = default)
         {
             try
             {
-                backup = ReadAndValidateBackup(backupDirectory, expectedLocation);
+                backup = ReadAndValidateBackup(backupDirectory, expectedLocation, cancellationToken);
                 return true;
             }
             catch (Exception ex) when (ex is IOException or InvalidDataException or UnauthorizedAccessException or ArgumentException or JsonException)
@@ -733,8 +724,7 @@ namespace ColorVision.UI.Plugins
                 return false;
 
             PluginLocation location = ResolvePluginLocation(result.Id, result.Directory);
-            object backupLock = _pluginBackupLocks.GetOrAdd(GetPreparedBackupKey(location), static _ => new object());
-            lock (backupLock)
+            lock (GetBackupLock(location))
             {
                 var manifest = TryReadManifestMetadata(Path.Combine(location.PluginDirectory, "manifest.json"));
                 if (manifest == null || !string.Equals(manifest.Id, result.Id, StringComparison.OrdinalIgnoreCase)
@@ -750,7 +740,7 @@ namespace ColorVision.UI.Plugins
 
                 if (!MatchesLoad(location, manifest, entry, location.PluginDirectory))
                     return false;
-                return CreateVerifiedBackupCore(result.Id, result.Directory, entry, CancellationToken.None) != null;
+                return CreateVerifiedBackupCore(location, entry, CancellationToken.None) != null;
             }
         }
 
@@ -818,8 +808,8 @@ namespace ColorVision.UI.Plugins
                 log.Info($"Healthy-start plugin recovery backups created for {createdCount} plugin(s) in {stopwatch.ElapsedMilliseconds} ms.");
         }
 
-        private static string GetPreparedBackupKey(PluginLocation location) =>
-            $"{location.InstallationKey}\0{location.PluginId}\0{location.PluginDirectory}";
+        private object GetBackupLock(PluginLocation location) =>
+            _pluginBackupLocks.GetOrAdd($"{location.InstallationKey}\0{location.PluginId}\0{location.PluginDirectory}", static _ => new object());
 
         private string GetPluginBackupRoot(string installationKey, string pluginId) => Path.Combine(
             _backupRootDirectory,

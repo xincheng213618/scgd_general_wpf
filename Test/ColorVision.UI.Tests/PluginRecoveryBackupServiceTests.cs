@@ -114,6 +114,71 @@ namespace ColorVision.UI.Tests
             Assert.Equal(2, Directory.EnumerateDirectories(Path.GetDirectoryName(backup.BackupDirectory)!).Count());
         }
 
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public void UpdateCapturesLocalChangesWithUnchangedManifestAndKeepsHealthyFallback(bool restart)
+        {
+            string plugin = CreatePlugin(Path.Combine(_tempDirectory, "Install"), "third.party", "1.0", "before");
+            string root = Path.Combine(_tempDirectory, "Backups");
+            PluginRecoveryBackupService service = new(root, "1.4.14.48");
+            Assert.True(service.TryCreateHealthyStartupBackup(Loaded(plugin)));
+            var healthy = Assert.IsType<PluginRecoveryBackupInfo>(service.GetAvailableBackup("third.party", plugin));
+            File.WriteAllText(Path.Combine(plugin, "payload.txt"), "edited");
+            File.WriteAllText(Path.Combine(plugin, "local.ini"), "local settings");
+
+            if (restart) service = new PluginRecoveryBackupService(root, "1.4.14.48");
+            var archive = Assert.IsType<PluginRecoveryBackupInfo>(service.EnsureCurrentVersionBackup("third.party", plugin));
+            Assert.NotEqual(healthy.BackupDirectory, archive.BackupDirectory);
+            Assert.False(archive.FromHealthyStartup);
+            Assert.Equal("edited", File.ReadAllText(Path.Combine(archive.PayloadDirectory, "payload.txt")));
+            Assert.Equal("local settings", File.ReadAllText(Path.Combine(archive.PayloadDirectory, "local.ini")));
+            Assert.Equal(healthy.BackupDirectory, service.GetRecoveryBackupCandidate("third.party", plugin)?.BackupDirectory);
+            Assert.Equal(archive.BackupDirectory, service.EnsureCurrentVersionBackup("third.party", plugin)?.BackupDirectory);
+
+            File.WriteAllText(Path.Combine(plugin, "payload.txt"), "second");
+            var revised = Assert.IsType<PluginRecoveryBackupInfo>(service.EnsureCurrentVersionBackup("third.party", plugin));
+            Assert.NotEqual(archive.BackupDirectory, revised.BackupDirectory);
+            Assert.Equal("second", File.ReadAllText(Path.Combine(revised.PayloadDirectory, "payload.txt")));
+        }
+
+        [Fact]
+        public void UpdateRequiresReadableSourceEvenWhenStartupBackupWasJustPrepared()
+        {
+            string plugin = CreatePlugin(Path.Combine(_tempDirectory, "Install"), "third.party", "1.0", "payload");
+            var service = new PluginRecoveryBackupService(Path.Combine(_tempDirectory, "Backups"));
+            Assert.True(service.TryCreateHealthyStartupBackup(Loaded(plugin)));
+            var original = Assert.IsType<PluginRecoveryBackupInfo>(service.GetAvailableBackup("third.party", plugin));
+
+            using (File.Open(Path.Combine(plugin, "payload.txt"), FileMode.Open, FileAccess.ReadWrite, FileShare.None))
+            {
+                Assert.ThrowsAny<IOException>(() => service.EnsureCurrentVersionBackup("third.party", plugin));
+            }
+
+            Assert.Equal(original.BackupDirectory, service.EnsureCurrentVersionBackup("third.party", plugin)?.BackupDirectory);
+            Assert.Single(service.GetRecoveryBackupChoices("third.party", plugin));
+        }
+
+        [Theory]
+        [InlineData("backup.json")]
+        [InlineData("payload.txt")]
+        public void UpdateRechecksPreparedBackupEvenWithoutRestarting(string damagedFile)
+        {
+            string pluginDirectory = CreatePlugin(Path.Combine(_tempDirectory, "Install"), "third.party", "1.0", "payload");
+            PluginRecoveryBackupService service = new(Path.Combine(_tempDirectory, "Backups"), "1.4.14.48");
+            Assert.True(service.TryCreateHealthyStartupBackup(Loaded(pluginDirectory)));
+            var original = Assert.IsType<PluginRecoveryBackupInfo>(service.GetAvailableBackup("third.party", pluginDirectory));
+            string root = damagedFile == "backup.json" ? original.BackupDirectory : original.PayloadDirectory;
+            File.WriteAllText(Path.Combine(root, damagedFile), "damaged");
+
+            var replacement = Assert.IsType<PluginRecoveryBackupInfo>(service.EnsureCurrentVersionBackup("third.party", pluginDirectory));
+
+            Assert.NotEqual(original.BackupDirectory, replacement.BackupDirectory);
+            Assert.True(service.TryReadBackupMetadata(replacement.BackupDirectory, out _));
+            Assert.Equal("payload", File.ReadAllText(Path.Combine(replacement.PayloadDirectory, "payload.txt")));
+            Assert.Equal("damaged", File.ReadAllText(Path.Combine(root, damagedFile)));
+        }
+
         [Fact]
         public void SkippedStartupDoesNotTreatCorruptCandidateAsVerifiedForUpdate()
         {
