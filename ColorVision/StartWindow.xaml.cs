@@ -3,6 +3,7 @@ using ColorVision.UI;
 using ColorVision.Startup;
 using ColorVision.Recovery;
 using ColorVision.ServiceHost;
+using ColorVision.UI.ServiceHost;
 using ColorVision.UI.Shell;
 using ColorVision.UI.Desktop.Operations;
 using Dm.util;
@@ -121,9 +122,9 @@ namespace ColorVision
             _IComponentInitializers = CreateSortedInitializers();
             _startupTotalSteps = _IComponentInitializers.Count;
             LoadStartupProgressProfile();
-            UpdateStartupProgress(0);
+            StartupRegistryChecker.MarkStage("PreparingServiceHost", ServiceHostProtocol.ServiceName);
+            UpdateStartupProgress(0, stage: StartupText.PreparingServiceHost);
             await YieldToUiAsync();
-            await ServiceHostStartupUpdateChecker.CheckBeforeServiceRecoveryAsync();
             await InitializedOver();
         }
 
@@ -230,6 +231,13 @@ namespace ColorVision
         {
             Stopwatch stopwatch = Stopwatch.StartNew();
             double completedWeight = 0;
+            StartupInitializerResult host = await ServiceHostStartupUpdateChecker.CheckBeforeServiceRecoveryAsync(
+                _IComponentInitializers, ColorVisionServiceHostManager.EnsureReadyAsync, _startupCancellation.Token);
+            _initializerResults.Add(host);
+            log.Info($"Service host readiness check completed in {host.Duration.TotalMilliseconds:0} ms. Success={host.Succeeded}.");
+            if (!host.Succeeded)
+                _ = Dispatcher.InvokeAsync(() => HandyControl.Controls.Growl.WarningGlobal(StartupText.ServiceHostUnavailable));
+
             _initializerResults.AddRange(await StartupInitializerRunner.RunAsync(_IComponentInitializers,
                 starting: initializer =>
                 {
@@ -333,7 +341,6 @@ namespace ColorVision
                     CreateAndShowMainWindow();
                 }
                 _ = StartFailureWatchdogAsync();
-                ScheduleServiceHostStartupUpdate();
                 Close();
             }
             catch (Exception ex)
@@ -409,12 +416,6 @@ namespace ColorVision
                     log.Warn("Local ColorVision failure watchdog is unavailable; Windows application restart registration remains as fallback.");
             }
             catch (Exception ex) { log.Warn("Unable to start the local failure watchdog.", ex); }
-        }
-
-        private static void ScheduleServiceHostStartupUpdate()
-        {
-            Dispatcher dispatcher = Application.Current.Dispatcher;
-            _ = dispatcher.BeginInvoke(async () => await ServiceHostStartupUpdateChecker.CheckAndUpdateAsync().ConfigureAwait(true), DispatcherPriority.ApplicationIdle);
         }
 
     }

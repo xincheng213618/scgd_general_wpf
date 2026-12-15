@@ -9,7 +9,7 @@ using System.Windows;
 
 namespace ColorVision.Engine
 {
-    public class MySqlInitializer : InitializerBase, IInitializerDependencies
+    public class MySqlInitializer : ServiceRecoveryInitializer, IInitializerDependencies
     {
         private const string DefaultMySqlServiceName = "MySQL";
         private static readonly ILog log = LogManager.GetLogger(typeof(MySqlInitializer));
@@ -24,7 +24,7 @@ namespace ColorVision.Engine
             try
             {
                 MySqlConnectionAttempt attempt = await MySqlControl.GetInstance().ConnectWithOutcomeAsync();
-                if (attempt.IsCurrent && IsLocalMySqlHost(attempt.Host))
+                if (ServiceHostAvailable && attempt.IsCurrent && IsLocalMySqlHost(attempt.Host))
                     await TryRepairLocalMySqlViaServiceHostAsync(attempt);
             }
             finally

@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "ColorVision 服务主机的状态刷新、安装修复、日志诊断、身份票据与就绪条件；自动刷新只更新日志，客户端超时不取消命令，服务停止超过两分钟仍等待排空，服务启动成功日志不证明后台清理和启动完整性检查完成。"
 aliases: ["ColorVisionServiceHost", "ColorVision 服务主机", "ColorVision Service Host", "服务主机安装记录", "ServiceHostLogReader", "后台权限代理", "本机特权服务", "服务宿主", "命名管道", "SCM停止预算", "broker ticket", "ServiceHostProtocol", "ColorVisionServiceHostClient", "IColorVisionServiceHostClient", "ServiceHostPipeClient", "ServiceHostCallerIdentity", "ServiceHostBrokerTicketService", "ServiceHostCommandHandler", "ServiceHostPipeServer", "ColorVisionServiceHostService", "ColorVisionServiceHostManager", "ServiceHostStatus", "ServiceHostRuntimeIntegrityChecker", "ServiceHostStartupUpdateChecker", "ServiceHostManagerWindow", "ColorVisionServiceHostWizardStep", "Program.BeginConsoleShutdown"]
-code_paths: ["src/ColorVisionServiceHost", "UI/ColorVision.UI/ServiceHost/ServiceHostProtocol.cs", "UI/ColorVision.UI/ServiceHost/IColorVisionServiceHostClient.cs", "UI/ColorVision.UI/ServiceHost/ProcessTerminationBroker.cs", "ColorVision/ServiceHost"]
+code_paths: ["src/ColorVisionServiceHost", "UI/ColorVision.UI/ServiceHost/ServiceHostProtocol.cs", "UI/ColorVision.UI/ServiceHost/IColorVisionServiceHostClient.cs", "UI/ColorVision.UI/ServiceHost/ProcessTerminationBroker.cs", "UI/ColorVision.UI/ServiceHost/ServiceRecoveryInitializer.cs", "ColorVision/ServiceHost", "ColorVision/StartWindow.xaml.cs", "Engine/ColorVision.Engine/Services/StartupManagedService.cs", "Engine/ColorVision.Engine/MySqlInitializer.cs", "Engine/ColorVision.Engine/MQTT/MqttInitializer.cs", "Engine/ColorVision.Engine/Services/RC/RCInitializer.cs"]
 related: ["platform.system", "platform.startup-integrity", "delivery.update", "delivery.update-scan-protection", "plugins.windows-service", "engine.shell-extension", "engine.mysql-recovery", "ui.socket-protocol"]
 ---
 
@@ -20,7 +20,7 @@ related: ["platform.system", "platform.startup-integrity", "delivery.update", "d
 | --- | --- |
 | `ServiceHostManagerWindow`、`ColorVisionServiceHostManager` | 查看状态，以及明确执行安装/卸载/启停、自更新和维护；安装/启停等管理路径可启动提权PowerShell，不是只读诊断 |
 | `ColorVisionServiceHostWizardStep` | 必需的启动向导步骤，以 `IsReadyForPackagedVersion` 判定可继续；配置动作调用 `EnsureReadyAsync`，刷新动作查询状态 |
-| `ServiceHostStartupUpdateChecker.CheckAndUpdateAsync` | 名称虽是检查，实际调用 `EnsureReadyAsync`，可能启动、更新或修复服务 |
+| `ServiceHostStartupUpdateChecker.CheckBeforeServiceRecoveryAsync` | 常规启动和安全启动在运行初始化器前等待一次 `EnsureReadyAsync`。服务未注册时优先安装，已停止时按版本与完整性选择启动或修复，可能请求管理员权限 |
 | `ColorVisionServiceHostClient` | 向本机命名管道发送请求；通用发送方法不自动安装服务或调用 `EnsureReadyAsync` |
 | 服务进程普通非交互启动 | 由 `ServiceBase` 进入SCM服务生命周期；默认交互启动只显示帮助，不负责安装/卸载 |
 | 服务进程 `--run` / `--send <command>` | 前者启动真实管道与更新扫描保护，后者发送真实请求；都不是无副作用的文档验证命令 |
@@ -74,7 +74,11 @@ related: ["platform.system", "platform.startup-integrity", "delivery.update", "d
 
 ## 本机服务注册恢复
 
-ColorVision 每次启动通过带票据的 `service-check-and-restore` 提交本地 MySQL 实例、`RegistrationCenterService`、`CVMainService_x64` 和 `CVMainService_dev` 的服务名。服务已注册时，代理从 Windows 读取实际程序路径和启动信息到 `HKLM\SOFTWARE\ColorVision\ServiceHost\ServiceRecovery`。通过代理安装成功后也刷新记录。通过代理卸载时先记录当前注册，原文件与恢复记录继续保留。
+主程序在 `PreparingServiceHost` 阶段检查 Windows 服务注册、运行文件和管道响应。即使随包文件与已安装文件版本相同，也可能缺少服务注册。检查通过后，初始化器才通过带票据的 `service-check-and-restore` 提交本地 MySQL 实例、`RegistrationCenterService`、`CVMainService_x64` 和 `CVMainService_dev` 的服务名。
+
+如果安装失败、取消提权或服务未就绪，主程序记录原因并提示一次。本次启动的 `ServiceRecoveryInitializer` 实例跳过上述恢复请求及通过代理启动 mosquitto 的操作，仍尝试连接 MySQL、MQTT 和注册中心。主窗口按 `Degraded` 完成启动，不在空闲时再次安装。可在“帮助 → Servicee Host”手动修复。已就绪后发出的服务请求仍使用原有超时。
+
+服务已注册时，代理从 Windows 读取实际程序路径和启动信息到 `HKLM\SOFTWARE\ColorVision\ServiceHost\ServiceRecovery`。通过代理安装成功后也刷新记录。通过代理卸载时先记录当前注册，原文件与恢复记录继续保留。
 
 Windows 注册缺失时，代理按服务名用保存的原程序重新注册并启动。MySQL 复用现有的 `mysqld --install`，沿用原选项文件及数据目录。成功时主程序静默继续。已使用的服务恢复失败时提示原因，原程序文件缺失显示“服务未安装”并标出原路径。未曾安装的可选 CV 服务没有记录时保持安静。
 

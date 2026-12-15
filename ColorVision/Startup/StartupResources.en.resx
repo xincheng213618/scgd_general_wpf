@@ -13,6 +13,8 @@
   <data name="Headline6" xml:space="preserve"><value>Make the unseen measurable</value></data>
   <data name="Capabilities" xml:space="preserve"><value>Optics  /  Color  /  Machine vision</value></data>
   <data name="PreparingWorkspace" xml:space="preserve"><value>Preparing your workspace</value></data>
+  <data name="PreparingServiceHost" xml:space="preserve"><value>Preparing ColorVision Service Host</value></data>
+  <data name="ServiceHostUnavailable" xml:space="preserve"><value>ColorVision Service Host is unavailable. Local service recovery was skipped for this startup. Open Service Host in the Help menu to repair it.</value></data>
   <data name="ConnectingServices" xml:space="preserve"><value>Connecting services</value></data>
   <data name="LoadingWorkspace" xml:space="preserve"><value>Loading your workspace</value></data>
   <data name="LoadingTemplates" xml:space="preserve"><value>Loading inspection templates</value></data>

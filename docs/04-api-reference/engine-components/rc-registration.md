@@ -26,7 +26,7 @@ MQTT 传输与设备请求见[消息契约](../../02-developer-guide/engine-deve
 
 桌面端直接使用 `MqttRCService` 的固定注册参数，旧客户端配置中的自定义值不会覆盖这套参数。注册主题、新建终端的收发主题与 Windows 服务管理器的配置同步共用同一注册中心名称。部署沿用自定义注册中心或注册凭据时，升级前需核对服务端 `NodeName`、`RCNodeName` 和数据库注册账户，确保与桌面端匹配。服务端文件同步见[Windows 服务管理器](../plugins/standard-plugins/windows-service.md#安装、数据库与配置顺序)。
 
-`RCInitializer.Order=4` 先尝试 `Connect()`；失败分支还可能经 ServiceHost 启动或安装本地服务。`ServiceInitializer.Order=5` 装配服务树并应用早到更新。初始化器返回、进程启动和设备动作可执行也必须分别判断。
+`RCInitializer.Order=4` 在 [权限服务就绪](../../03-architecture/components/service-host.md#本机服务注册恢复) 时先检查注册中心的本机服务注册，再尝试 `Connect()`，必要时启动服务并重连，最后并行检查 x64 和 dev 服务。权限服务未就绪时仍尝试直接连接注册中心。`ServiceInitializer.Order=5` 装配服务树并应用早到更新。设备动作是否可执行需单独验证。
 
 ## 注册、令牌与保活
 

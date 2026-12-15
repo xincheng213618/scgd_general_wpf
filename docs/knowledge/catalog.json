@@ -7910,7 +7910,13 @@
         "UI/ColorVision.UI/ServiceHost/ServiceHostProtocol.cs",
         "UI/ColorVision.UI/ServiceHost/IColorVisionServiceHostClient.cs",
         "UI/ColorVision.UI/ServiceHost/ProcessTerminationBroker.cs",
-        "ColorVision/ServiceHost"
+        "UI/ColorVision.UI/ServiceHost/ServiceRecoveryInitializer.cs",
+        "ColorVision/ServiceHost",
+        "ColorVision/StartWindow.xaml.cs",
+        "Engine/ColorVision.Engine/Services/StartupManagedService.cs",
+        "Engine/ColorVision.Engine/MySqlInitializer.cs",
+        "Engine/ColorVision.Engine/MQTT/MqttInitializer.cs",
+        "Engine/ColorVision.Engine/Services/RC/RCInitializer.cs"
       ],
       "related": [
         "platform.system",
@@ -7923,7 +7929,9 @@
         "ui.socket-protocol"
       ],
       "code_scopes": [
+        "ColorVision",
         "ColorVision/ServiceHost",
+        "Engine/ColorVision.Engine",
         "UI/ColorVision.UI",
         "src/ColorVisionServiceHost"
       ],

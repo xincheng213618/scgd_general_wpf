@@ -1,6 +1,10 @@
+using ColorVision.UI;
 using ColorVision.UI.ServiceHost;
 using log4net;
 using System;
+using System.Collections.Generic;
+using System.Diagnostics;
+using System.Threading;
 using System.Threading.Tasks;
 
 namespace ColorVision.ServiceHost
@@ -16,45 +20,35 @@ namespace ColorVision.ServiceHost
     internal static class ServiceHostStartupUpdateChecker
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(ServiceHostStartupUpdateChecker));
-        private static bool _isChecking;
 
-        internal static async Task CheckBeforeServiceRecoveryAsync()
+        internal static async Task<StartupInitializerResult> CheckBeforeServiceRecoveryAsync(
+            IReadOnlyList<IInitializer> initializers,
+            Func<CancellationToken, Task<ServiceHostEnsureResult>> ensureReady,
+            CancellationToken cancellationToken)
         {
+            cancellationToken.ThrowIfCancellationRequested();
+            Stopwatch stopwatch = Stopwatch.StartNew();
+            Exception? error = null;
             try
             {
-                Version? packaged = ColorVisionServiceHostManager.GetExecutableVersion(ServiceHostProtocol.PackageExecutablePath);
-                Version? installed = ColorVisionServiceHostManager.GetExecutableVersion(ServiceHostProtocol.InstalledExecutablePath);
-                if (packaged != null && installed != null && packaged > installed)
-                    await CheckAndUpdateAsync();
+                // Matching files do not prove that Windows has registered the service or its pipe is ready.
+                ServiceHostEnsureResult result = await ensureReady(cancellationToken).ConfigureAwait(false);
+                if (result.Success) log.Info(result.Summary);
+                else error = new InvalidOperationException(result.Summary);
             }
             catch (Exception ex)
             {
-                log.Warn("Unable to verify the service host version before service recovery.", ex);
+                error = ex;
             }
-        }
 
-        public static async Task CheckAndUpdateAsync()
-        {
-            if (_isChecking)
-                return;
+            cancellationToken.ThrowIfCancellationRequested();
+            if (error != null)
+                log.Warn("ColorVisionServiceHost is unavailable. Skipping local service recovery for this startup.", error);
+            foreach (IInitializer initializer in initializers)
+                if (initializer is ServiceRecoveryInitializer recovery)
+                    recovery.ServiceHostAvailable = error == null;
 
-            _isChecking = true;
-            try
-            {
-                ServiceHostEnsureResult result = await ColorVisionServiceHostManager.EnsureReadyAsync().ConfigureAwait(true);
-                if (result.Success)
-                    log.Info(result.Summary);
-                else
-                    log.Warn($"ColorVisionServiceHost startup readiness failed: {result.Summary}");
-            }
-            catch (Exception ex)
-            {
-                log.Warn("Service host startup update check failed.", ex);
-            }
-            finally
-            {
-                _isChecking = false;
-            }
+            return new StartupInitializerResult(ServiceHostProtocol.ServiceName, stopwatch.Elapsed, error);
         }
 
         internal static ServiceHostStartupAction ResolveAction(ServiceHostStatus status)

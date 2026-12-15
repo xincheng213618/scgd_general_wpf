@@ -13,6 +13,8 @@
   <data name="Headline6" xml:space="preserve"><value>讓不可見，成為可判斷</value></data>
   <data name="Capabilities" xml:space="preserve"><value>光學  /  色彩  /  機器視覺</value></data>
   <data name="PreparingWorkspace" xml:space="preserve"><value>正在準備工作空間</value></data>
+  <data name="PreparingServiceHost" xml:space="preserve"><value>正在準備 ColorVision 權限服務</value></data>
+  <data name="ServiceHostUnavailable" xml:space="preserve"><value>ColorVision 權限服務尚未就緒，本次啟動已略過本機服務復原。可從「說明」選單開啟服務主機進行修復。</value></data>
   <data name="ConnectingServices" xml:space="preserve"><value>正在連接基礎服務</value></data>
   <data name="LoadingWorkspace" xml:space="preserve"><value>正在載入工作空間</value></data>
   <data name="LoadingTemplates" xml:space="preserve"><value>正在加載檢測模板</value></data>

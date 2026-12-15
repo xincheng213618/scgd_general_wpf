@@ -19,7 +19,7 @@ Engine 设备与注册中心通过 `MQTTControl` 共用 broker 连接；设备�
 | 层级 | 关键对象 | 职责 |
 | --- | --- | --- |
 | 全局连接 | `MQTTControl` | 复用一个 `IMqttClient`，固定匿名连接 `127.0.0.1:1883`，负责断线重连、订阅缓存、发布消息和最近 200 条 trace |
-| 启动 | `MqttInitializer` | 先连接本机 broker；失败时检查 `mosquitto` Windows 服务，按状态尝试启动后重连 |
+| 启动 | `MqttInitializer` | 先连接本机 broker，失败时检查 `mosquitto` Windows 服务。服务停止或暂停时，只有权限服务就绪才尝试启动并重连 |
 | 设备命令 | `MQTTServiceBase` | 构造 `MsgRecord`，发送 `MsgSend`，按 `MsgID` 匹配 `MsgReturn`，处理超时 |
 | 设备配置绑定 | `MQTTDeviceService<T>` | 从设备 `Config` 读取 `SendTopic`、`SubscribeTopic` |
 | 消息类型 | `MsgSend`、`MsgReturn`、`MQTTMessageLib/*EventEnum` | EventName、DeviceCode、Token、参数和返回码 |

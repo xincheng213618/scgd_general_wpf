@@ -26,6 +26,7 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 | 单实例与宿主入口 | 根据调试器和多实例配置决定是否替换较早实例；完成交接后处理配置重载/自动保存；此时尚未装配 MCP 与 LAN 运维入口 |
 | 恢复选择 | 上次尝试未完成，或显式请求 `recovery` 时，在外部插件装载前显示恢复窗口；退出则不继续，继续时采用用户选定的插件跳过和向导策略 |
 | 外部扩展与窗口 | 先显示 `StartWindow`，首帧后装配宿主与允许的插件，或记录 `PluginsSkipped`；宿主阶段之间和各插件之间让出 UI，封存模块目录后进入向导或初始化器。向导完成后再进入常规初始化器，不重复装载插件 |
+| 权限服务 | 运行常规初始化器前显示“正在准备 ColorVision 权限服务”。主程序先检查并按需安装、启动或更新 [ColorVisionServiceHost](../components/service-host.md#本机服务注册恢复)。失败时跳过本次依赖代理的服务恢复，保留连接尝试并记录启动降级 |
 
 正常启动且无需向导时，`AssemblyHandler.PreloadBuiltInTypesAsync` 与启动窗口显示并行，只预读已登记的内置程序集类型。进入宿主装配前等待预读结束。预读不实例化扩展，也不发布程序集发现结果。只有完整类型列表进入缓存，读取失败或只能加载部分类型时，由原发现流程在插件装载后重试。恢复、维护与向导路径跳过预读。
 
@@ -96,7 +97,7 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 | `Slow startup initializer … completed` | 只输出耗时至少 `100 ms` 的 `IInitializer`；短初始化器不再逐项写开始、线程、队列和完成日志，失败仍单独记录 Error |
 | `Device display controls generated` | `Creation` 是当前卡片构造时间，`PanelBuild` 是替换显示集合的时间，`Total` 是整个同步装配耗时；未在该调用内初始化的详情内容不计入这两个值 |
 | `Device view initialized. View=…, Duration=…ms.` | 一种详情实例首次成功创建 XAML 和初始化内容的时间；可能发生在首帧前，也可能由首次切换详情或收到结果触发，应同时核对它与 `StopAndReport` 的先后 |
-| `Startup initializers completed … Summed=…, Failures=…` | `completed` 是整个初始化器调度墙钟时间，`Summed` 是单项耗时之和，`Failures` 是宿主捕获的失败数；UI 检查点和调度间隙只进入墙钟时间，不能用两者之差宣称首帧节省量 |
+| `Startup initializers completed … Summed=…, Failures=…` | 从权限服务检查开始计时。该项单独记录 `Service host readiness check completed`，也计入耗时之和 `Summed` 和失败数 `Failures`。UI 检查点和调度间隙只进入总墙钟时间 |
 | `Main window XAML construction` / `Main window initialized event completed` | 前者包含 Initialized 事件；后者覆盖停靠面板、工作区、布局、主题、菜单、热键和右侧入口的共同装配。日常日志不再输出这些内部子步骤及各 provider 的成功耗时 |
 | `Main window creation and Show` / `Compact title bar attachment completed` | 前者覆盖工厂创建与 `Show` 返回，后者只覆盖紧凑标题栏附加；返回均不代表 `ContentRendered` 已发生 |
 | `Slow main-window initializer … completed` / `Main window required initializers completed` | 单项只记录至少 `100 ms` 的主窗口初始化器，名称使用类型名；总日志记录墙钟时间、数量和捕获失败数。0 次捕获失败不证明外部设备或服务业务健康 |
