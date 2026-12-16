@@ -7,7 +7,7 @@
 		<ImplicitUsings>enable</ImplicitUsings>
 		<UseWPF>true</UseWPF>
 		<ApplicationIcon>Assets\ProjectKB.ico</ApplicationIcon>
-		<VersionPrefix>1.4.6.33</VersionPrefix>
+		<VersionPrefix>1.4.6.34</VersionPrefix>
 	</PropertyGroup>
 
 	<ItemGroup>
