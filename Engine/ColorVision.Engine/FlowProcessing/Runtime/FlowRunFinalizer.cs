@@ -142,9 +142,7 @@ namespace ColorVision.Engine.FlowProcessing
                 FlowFinalOutcomeResolver.Resolve(
                     request.EngineResult,
                     postProcessResults);
-            if (request.Batch != null
-                && request.EngineResult.Status == FlowStatus.Completed
-                && HasRequiredPostProcessFailure(postProcessResults))
+            if (request.Batch != null && request.EngineResult.Succeeded && finalOutcome == FlowFinalOutcome.Failed)
             {
                 persistence.ApplyRequiredPostProcessFailure(
                     request.Batch,
@@ -197,16 +195,6 @@ namespace ColorVision.Engine.FlowProcessing
                 FlowFinalOutcome.TimedOut => FlowStatus.OverTime,
                 _ => FlowStatus.Failed,
             };
-        }
-
-        internal static bool HasRequiredPostProcessFailure(
-            IEnumerable<PostProcessExecutionResult> results)
-        {
-            ArgumentNullException.ThrowIfNull(results);
-            return results.Any(result =>
-                !result.Succeeded
-                && result.FailurePolicy
-                    == PostProcessFailurePolicy.Required);
         }
 
         private static void RecordPostProcessIncidents(

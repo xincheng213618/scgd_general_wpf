@@ -27,6 +27,7 @@ using ProjectKB.Modbus;
 using SqlSugar;
 using ST.Library.UI.NodeEditor;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -69,8 +70,8 @@ namespace ProjectKB
         private readonly CancellationTokenSource _lifetimeCancellation = new();
         private readonly Dictionary<KBItem, DVRectangle> _keyVisuals = new();
         private readonly ResultImagePlaceholderCache _resultImagePlaceholderCache = new();
-        private bool _isDisposed;
-        private bool _isFlowLifecycleActive;
+        private volatile bool _isDisposed;
+        private volatile bool _isFlowLifecycleActive;
         private bool _modbusStatusSubscribed;
         private int _resultImageRequestId;
         private KBItemMaster? _displayedKeyResult;
@@ -397,9 +398,37 @@ namespace ProjectKB
         {
             STNodeEditorMain = new STNodeEditor();
             STNodeEditorMain.LoadAssembly("FlowEngineLib.dll");
-            flowEngine = new FlowEngineControl(STNodeEditorMain, false);
+            flowEngine = new FlowEngineControl(STNodeEditorMain, false)
+            {
+                CanStartFromCommand = CanStartFromCommand,
+                ServiceTokensProvider = static () => MqttRCService.GetInstance().ServiceTokens
+            };
+            flowEngine.PropertyChanged += FlowEngine_PropertyChanged;
         }
 
+        // An external command has no RunTemplateAsync continuation to apply deferred selection changes.
+        private void FlowEngine_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(FlowEngineControl.IsRunning) && CanStartFromCommand()
+                && sender is FlowEngineControl { IsRunning: false })
+                _ = Dispatcher.InvokeAsync(() =>
+                {
+                    if (ReferenceEquals(sender, flowEngine)) ApplyPendingFlowRefresh();
+                });
+        }
+
+        // Called from a command thread under the engine lock. Do not read controls or query the engine here.
+        internal bool CanStartFromCommand() => !_isDisposed && !_isFlowLifecycleActive;
+
+        internal bool TryReserveFlowStart()
+        {
+            if (!CanStartFromCommand()) return false;
+            _isFlowLifecycleActive = true;
+            if (flowEngine?.IsRunning != true) return true;
+
+            _isFlowLifecycleActive = false;
+            return false;
+        }
 
         public Task Refresh()
         {
@@ -498,6 +527,7 @@ namespace ProjectKB
 
             try
             {
+                if (flowEngine != null) flowEngine.PropertyChanged -= FlowEngine_PropertyChanged;
                 flowEngine?.Dispose();
             }
             catch (Exception ex)
@@ -606,15 +636,14 @@ namespace ProjectKB
                 return;
             }
 
-            if (IsFlowBusy)
+            if (FlowTemplate.SelectedItem is not TemplateModel<FlowParam> template)
+                return;
+            if (!TryReserveFlowStart())
             {
                 log.Info("当前存在流程执行或正在处理流程结果");
                 return;
             }
-            if (FlowTemplate.SelectedItem is not TemplateModel<FlowParam> template)
-                return;
 
-            _isFlowLifecycleActive = true;
             try
             {
                 ModbusStation station = triggerStation ?? ModbusControl.GetInstance().CaptureStation();
@@ -822,13 +851,12 @@ namespace ProjectKB
         {
             KBItemMaster result = CurrentFlowResult;
             string statusName = flowResult.Status.ToString();
-            bool completed = flowResult.Status == FlowStatus.Completed;
             try
             {
                 stopwatch.Stop();
                 result.RunTime = stopwatch.ElapsedMilliseconds;
                 result.FlowStatus = flowResult.Status;
-                result.Msg = completed ? statusName : flowResult.Message;
+                result.Msg = flowResult.Succeeded ? statusName : flowResult.Message;
                 timer.Change(Timeout.Infinite, 500);
                 Interlocked.Exchange(ref _pendingUiUpdate, 0);
 
@@ -839,7 +867,7 @@ namespace ProjectKB
                     ProjectKBConfig.Instance.SNlocked = false;
                 SNtextBox.Focus();
 
-                if (completed)
+                if (flowResult.Succeeded)
                 {
                     await FinalizeCurrentFlowRunAsync(flowResult, receipt);
                     if (_isDisposed) return;
@@ -861,7 +889,7 @@ namespace ProjectKB
                 else
                     log.Error("流程运行失败" + statusName + Environment.NewLine + flowResult.Message);
 
-                if (!timedOut && flowResult.Message.Contains("SDK return failed", StringComparison.Ordinal))
+                if (flowResult.Status == FlowStatus.Failed && flowResult.Message.Contains("SDK return failed", StringComparison.Ordinal))
                 {
                     try
                     {
@@ -2180,6 +2208,7 @@ namespace ProjectKB
             UnsubscribeModbusStatus();
             ImageView.Dispose();
             _flowNodeExecutionRecorder.Dispose();
+            if (flowEngine != null) flowEngine.PropertyChanged -= FlowEngine_PropertyChanged;
             flowEngine?.Dispose();
             STNodeEditorMain?.Dispose();
             timer?.Dispose();

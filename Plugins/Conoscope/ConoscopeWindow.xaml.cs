@@ -883,15 +883,14 @@ namespace Conoscope
                     return;
                 }
 
-                if (!result.Started)
+                var flow = result.FlowResult;
+                if (flow?.Succeeded != true)
                 {
-                    return;
-                }
-
-                if (!result.Completed)
-                {
-                    var failure = result.FlowResult!;
-                    MessageBox.Show(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.MsgFlowFailedDetail, failure.Status, failure.Message), Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    string detail = flow == null
+                        ? ColorVision.Engine.Properties.Resources.Flow_FlowNotStartedMessage
+                        : string.IsNullOrWhiteSpace(flow.Message) ? flow.FinalOutcome.ToString() : flow.Message;
+                    MessageBox.Show(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.MsgFlowFailedDetail, detail),
+                        Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
 
@@ -909,7 +908,7 @@ namespace Conoscope
             {
                 if (!disposed)
                 {
-                    MessageBox.Show(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.MsgFlowFailedDetail, ex.Message, string.Empty), Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
+                    MessageBox.Show(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.MsgFlowFailedDetail, ex.Message), Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
                 }
             }
             finally

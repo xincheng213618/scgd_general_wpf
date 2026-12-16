@@ -14,18 +14,26 @@ public partial class ARVRWindow
             _ = Dispatcher.InvokeAsync(UpdateTestButtonState);
     }
 
+    private Action? _testStop;
+
+    internal Action? CaptureTestStop()
+    {
+        if (_isDisposed || _isRunAllRunning || _isFlowStartPending || !flowEngine.IsRunning) return null;
+        return _currentFlowBatch is { } receipt ? receipt.RequestUserStop : flowEngine.CaptureStop();
+    }
+
     private void UpdateTestButtonState()
     {
-        if (_isDisposed || _isRunAllRunning) return;
+        if (_isDisposed) return;
         Dispatcher.Invoke(() =>
         {
             bool deviceRunning = IsJsonVidRunning || _luxSession?.Request.SocketCode is "01" or "31";
             ExecutionToolbar.IsEnabled = !deviceRunning;
             ConfigurationActions.IsEnabled = !deviceRunning;
-            bool canStop = !_isFlowStartPending && flowEngine.IsRunning;
-            TestButton.Content = DisplayText.Get(canStop ? "停止" : "测试");
-            TestButton.IsEnabled = !IsJsonVidRunning && !_isFlowCompletionPending
-                && (canStop || _luxSession == null && !_isFlowStartPending && !_isFlowLifecycleActive && !IsResultExportPending);
+            _testStop = CaptureTestStop();
+            TestButton.Content = DisplayText.Get(_testStop != null ? "停止" : "测试");
+            TestButton.IsEnabled = !_isRunAllRunning && !IsJsonVidRunning && !_isFlowCompletionPending
+                && (_testStop != null || _luxSession == null && !_isFlowStartPending && !_isFlowLifecycleActive && !IsResultExportPending);
         });
     }
 

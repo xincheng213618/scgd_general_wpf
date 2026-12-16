@@ -64,27 +64,12 @@ public class CVServiceProxy
 		return m_nodeType + "/CMD/" + m_nodeName;
 	}
 
-	public string GetSendTopic()
-	{
-		string result = DefaultPublishTopic;
-		MQTTServiceInfo service = FlowServiceManager.Instance.GetService(m_nodeType, m_nodeName);
-		if (service != null)
-		{
-			result = service.PublishTopic;
-		}
-		return result;
-	}
+	private MQTTServiceInfo GetRuntimeService(CVStartCFC action) =>
+		action?.StartNode?.Controller?.RuntimeServices.GetService(m_nodeType, m_nodeName);
 
-	public string GetRecvTopic()
-	{
-		string result = DefaultSubscribeTopic;
-		MQTTServiceInfo service = FlowServiceManager.Instance.GetService(m_nodeType, m_nodeName);
-		if (service != null)
-		{
-			result = service.SubscribeTopic;
-		}
-		return result;
-	}
+	public string GetSendTopic(CVStartCFC action = null) => GetRuntimeService(action)?.PublishTopic ?? DefaultPublishTopic;
+
+	public string GetRecvTopic(CVStartCFC action = null) => GetRuntimeService(action)?.SubscribeTopic ?? DefaultSubscribeTopic;
 
 	protected string GetToken()
 	{
@@ -112,7 +97,7 @@ public class CVServiceProxy
 				CVBaseEventCmd cmd = AddActionCmd(cVTransAction, actionEvent);
 				string message = JsonConvert.SerializeObject(actionEvent, Formatting.None);
 				string token = GetToken();
-				MQActionEvent act = new MQActionEvent(actionEvent.MsgID, m_nodeName, GetDeviceCode(), GetSendTopic(), actionEvent.EventName, message, token);
+				MQActionEvent act = new MQActionEvent(actionEvent.MsgID, m_nodeName, GetDeviceCode(), GetSendTopic(action), actionEvent.EventName, message, token);
 				DoServerTransfer(cVTransAction, act, cmd);
 			}
 		}
@@ -123,12 +108,12 @@ public class CVServiceProxy
 		logger.DebugFormat("DoServerTransfer => {0}", JsonConvert.SerializeObject(act));
 		if (m_in_act_status == null || m_in_act_status.ConnectionCount == 0)
 		{
-			trans.trans_action.StartNode.DoSubscribe(GetRecvTopic(), this);
+			trans.trans_action.StartNode.DoSubscribe(GetRecvTopic(trans.trans_action), this);
 		}
 		trans.ResetStartTime();
 		if (m_op_act != null && m_op_act.ConnectionCount > 0)
 		{
-			act.Topic = GetRecvTopic();
+			act.Topic = GetRecvTopic(trans.trans_action);
 			m_op_act.TransferData(act);
 		}
 		else

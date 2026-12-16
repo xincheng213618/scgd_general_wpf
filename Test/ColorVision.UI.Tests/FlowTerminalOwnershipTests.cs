@@ -111,6 +111,7 @@ public sealed class FlowTerminalOwnershipTests
     public void ServiceCommandsOnlyChangeTheMatchingRun(string terminal, FlowStatus status) => StaTest.Run(() =>
     {
         using var graph = new EndGraph();
+        using var engine = graph.AttachEngine();
         var start = graph.Start;
         const string serial = "batch?1";
         const string normalized = "batch_1";
@@ -136,7 +137,8 @@ public sealed class FlowTerminalOwnershipTests
 
         Send(terminal, serial);
         Send(terminal, normalized);
-        Assert.Equal(status, action.TerminalResult.Status);
+        var result = action.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+        Assert.Equal(status, result.Status);
         Assert.Equal(normalized, action.TerminalResult.SerialNumber);
         Assert.True(action.RuntimeResources.IsDisposed);
         Assert.Equal(1, start.PublishedStatuses);
@@ -195,6 +197,8 @@ public sealed class FlowTerminalOwnershipTests
             Assert.Equal(ConnectionStatus.Connected, EndInput.ConnectOption(end.GetAllInputOptions()[0], false));
             CVEndNode.EndDelayMilliseconds = endDelay;
         }
+
+        internal FlowEngineControl AttachEngine() => new(container, false, new FlowNodeManager());
 
         internal CVStartCFC StartRun() => Assert.IsType<CVStartCFC>(Start.TryStartRun(SerialNumber));
 

@@ -49,10 +49,11 @@ public abstract class BaseStartNode : CVTerminalNode, IDisposable
 
 	public virtual bool IsExecutionReady => !RequiresConnectionReady || Ready;
 
-	internal Func<string> ExecutionBlockReasonProvider { get; set; }
+	internal volatile FlowEngineControl Controller;
+	internal CVStartCFC ActiveAction => activeAction;
 
 	public bool CanAcceptStart => m_op_start != null && m_op_start.ConnectionCount > 0
-		&& ExecutionBlockReasonProvider?.Invoke() == null;
+		&& Controller?.ExecutionBlockReason == null;
 
 	protected int TopicSubscriptionVersion => Volatile.Read(ref topicSubscriptionVersion);
 
@@ -190,7 +191,7 @@ public abstract class BaseStartNode : CVTerminalNode, IDisposable
 
 	internal bool TryDispatch(CVStartCFC action, CancellationToken cancellationToken)
 	{
-		string blockReason = ExecutionBlockReasonProvider?.Invoke();
+		string blockReason = Controller?.ExecutionBlockReason;
 		if (blockReason != null) { logger.Warn(blockReason); return false; }
 		lock (actionLock)
 		{
@@ -226,11 +227,18 @@ public abstract class BaseStartNode : CVTerminalNode, IDisposable
 	// Only a new Start allocates resources. Pause, resume, Stop and Fail target the current SN.
 	internal void DispatchCommand(ActionTypeEnum command, string serialNumber)
 	{
+		FlowEngineControl controller = Controller;
+		if (command == ActionTypeEnum.Stop && controller != null)
+		{
+			controller.StopFromCommand(this, serialNumber);
+			return;
+		}
 		CVStartCFC current = GetCFC(serialNumber);
 		if (current == null)
 		{
-			if (command == ActionTypeEnum.Start && !Running)
-				TryStartRun(serialNumber);
+			// Detached nodes can still receive queued MQTT or property callbacks.
+			if (command == ActionTypeEnum.Start && !Running && controller != null)
+				_ = controller.StartFromCommandAsync(this, serialNumber);
 			return;
 		}
 
@@ -439,7 +447,7 @@ public abstract class BaseStartNode : CVTerminalNode, IDisposable
 
 	public virtual void Dispose()
 	{
-		ExecutionBlockReasonProvider = null;
+		Controller = null;
 		lock (topicSubscriptionsLock)
 		{
 			topicServer.Clear();

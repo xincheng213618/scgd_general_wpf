@@ -7905,4 +7905,5 @@ Continue investigating with the original error below.</value></data>
   <data name="请选择本地滤轮设备。" xml:space="preserve"><value>Select a local filter wheel.</value></data>
   <data name="孔位" xml:space="preserve"><value>Position</value></data>
   <data name="本地 CV 测量通过串口或直连本地滤轮时，拍照前读取当前孔位，拍照后恢复该孔位并读回确认。" xml:space="preserve"><value>For local CV measurements with a serial or directly bound filter wheel, read its position before capture, then restore and verify it afterward.</value></data>
+  <data name="正在收尾…" xml:space="preserve"><value>Finalizing…</value></data>
 </root>

@@ -1254,7 +1254,9 @@ public class CVBaseServerNode : CVDeviceNode
 		return result;
 	}
 
-	private MQTTServiceInfo GetRuntimeService() => FlowServiceManager.Instance.GetService(m_nodeType, m_nodeName);
+	internal volatile FlowServiceManager RuntimeServices;
+
+	private MQTTServiceInfo GetRuntimeService() => RuntimeServices?.GetService(m_nodeType, m_nodeName);
 
 	protected bool GetRecvMasterResult(AlgorithmPreStepParam param)
 	{

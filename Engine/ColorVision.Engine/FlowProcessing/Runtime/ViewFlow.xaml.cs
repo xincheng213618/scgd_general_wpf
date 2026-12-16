@@ -67,7 +67,7 @@ namespace ColorVision.Engine.FlowProcessing
         public bool IsStandalone => _isStandalone;
         public bool IsExecutionActive =>
             FlowEngineControl.IsRunning || _executionSession.IsRunActive;
-        public bool IsExecutionStopping => _executionSession.IsStopRequested;
+        public bool IsExecutionStopping => _executionSession.IsStopRequested || FlowEngineControl.IsStopping;
         public bool IsExecutionProgressIndeterminate => IsStandalone || !FlowEngineControl.IsRunning || IsExecutionStopping;
         private bool CanEditFlow => !IsExecutionActive && STNodeEditorMain.EnableEdit;
         public bool IsCurrentBatchActive =>
@@ -118,6 +118,7 @@ namespace ColorVision.Engine.FlowProcessing
             }
 
             // Read the current session when delivered; a queued engine notification may belong to an earlier phase.
+            EditorCanvas.SetExecutionReadOnly(IsExecutionActive);
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExecutionActive)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExecutionStopping)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExecutionProgressIndeterminate)));
@@ -126,7 +127,7 @@ namespace ColorVision.Engine.FlowProcessing
 
         private void FlowEngineControl_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(FlowEngineControl.IsRunning))
+            if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName is nameof(FlowEngineControl.IsRunning) or nameof(FlowEngineControl.IsStopping))
                 NotifyExecutionStateChanged();
         }
 
@@ -578,13 +579,9 @@ namespace ColorVision.Engine.FlowProcessing
 
         internal Task<FlowRunFinalizedData?> RunFlowAsync(
             TemplateModel<FlowParam>? flowTemplate = null,
-            bool reportStartupFailures = false,
             TimeSpan? executionTimeout = null,
-            CancellationToken cancellationToken = default)
-        {
-            return _executionSession.RunFlowAsync(flowTemplate: flowTemplate,
-                reportStartupFailures: reportStartupFailures, executionTimeout: executionTimeout, cancellationToken: cancellationToken);
-        }
+            CancellationToken cancellationToken = default) =>
+            _executionSession.RunFlowAsync(flowTemplate: flowTemplate, executionTimeout: executionTimeout, cancellationToken: cancellationToken);
 
         public void Clear()
         {
@@ -1131,9 +1128,13 @@ namespace ColorVision.Engine.FlowProcessing
 
         private void ReportRunFlowFailure(Exception ex)
         {
-            string message = $"流程执行失败：{ex.Message}";
-            log.Error("流程命令执行失败。", ex);
-            ShowExecutionSummary(message);
+            string message = ex.Message;
+            if (ex is not FlowStartRejectedException)
+            {
+                message = $"流程执行失败：{ex.Message}";
+                log.Error("流程命令执行失败。", ex);
+                ShowExecutionSummary(message);
+            }
             MessageBox.Show(
                 Application.Current?.GetActiveWindow(),
                 message,
@@ -1157,9 +1158,9 @@ namespace ColorVision.Engine.FlowProcessing
             return _standaloneStartNodeName;
         }
 
-        private void StopStandaloneFlow(bool updateLog = false, CVCommonNode[]? previousNodes = null)
+        private void StopStandaloneFlow(CVCommonNode[]? previousNodes = null)
         {
-            _executionSession.StopFlow(updateLog);
+            _executionSession.StopFlow();
             _executionSession.DetachNodeEvents(previousNodes);
         }
 

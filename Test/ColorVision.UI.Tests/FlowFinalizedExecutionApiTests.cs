@@ -55,7 +55,7 @@ public class FlowFinalizedExecutionApiTests
 
         MethodInfo finalizedManagerMethod = typeof(FlowEngineManager).GetMethod(
             nameof(FlowEngineManager.RunFlowAsync),
-            [typeof(TemplateModel<FlowParam>)])!;
+            [typeof(TemplateModel<FlowParam>), typeof(TimeSpan?), typeof(CancellationToken)])!;
         Assert.Equal(
             typeof(Task<FlowRunFinalizedData>),
             finalizedManagerMethod.ReturnType);
@@ -91,8 +91,10 @@ public class FlowFinalizedExecutionApiTests
         FlowFinalOutcome outcome,
         bool expectedSuccess)
     {
-        FlowJobResult result = FlowJob.CreateJobResult(CreateFinalizedData(outcome));
+        FlowRunFinalizedData finalized = CreateFinalizedData(outcome);
+        FlowJobResult result = FlowJob.CreateJobResult(finalized);
 
+        Assert.Equal(expectedSuccess, finalized.Succeeded);
         Assert.Equal(expectedSuccess, result.Success);
         Assert.Equal(outcome.ToString(), result.Status);
     }

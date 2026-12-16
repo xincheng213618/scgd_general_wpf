@@ -106,7 +106,7 @@ public partial class FlowEngineControl : IDisposable, INotifyPropertyChanged
 		{
 			lock (stateLock)
 			{
-				return activeCancellation != null || IsGraphBusyLocked;
+				return activeExecution != null || IsGraphBusyLocked;
 			}
 		}
 	}
@@ -139,7 +139,7 @@ public partial class FlowEngineControl : IDisposable, INotifyPropertyChanged
 	{
 		lock (stateLock)
 		{
-			return activeCancellation == null && !IsGraphBusyLocked
+			return activeExecution == null && !IsGraphBusyLocked
 				&& name != null
 				&& startNodeNames.TryGetValue(name, out BaseStartNode startNode)
 				&& IsStartReady(startNode)
@@ -420,7 +420,7 @@ public partial class FlowEngineControl : IDisposable, INotifyPropertyChanged
 					return;
 				}
 				attachedStartNodes.Add(baseStartNode);
-				baseStartNode.ExecutionBlockReasonProvider = () => ExecutionBlockReason;
+				baseStartNode.Controller = this;
 				RebuildStartNodeRegistryLocked();
 			}
 		}
@@ -433,6 +433,7 @@ public partial class FlowEngineControl : IDisposable, INotifyPropertyChanged
 				{
 					return;
 				}
+				serverNode.RuntimeServices = RuntimeServices;
 				device = new DeviceNode(serverNode);
 				attachedDeviceNodes.Add(serverNode, device);
 				RebuildServicesLocked();
@@ -461,12 +462,13 @@ public partial class FlowEngineControl : IDisposable, INotifyPropertyChanged
 			}
 			if (node is BaseStartNode baseStartNode && attachedStartNodes.Remove(baseStartNode))
 			{
-				baseStartNode.ExecutionBlockReasonProvider = null;
+				baseStartNode.Controller = null;
 				RebuildStartNodeRegistryLocked();
 				startToStop = baseStartNode;
 			}
 			else if (node is CVBaseServerNode serverNode && attachedDeviceNodes.Remove(serverNode, out DeviceNode device))
 			{
+				serverNode.RuntimeServices = null;
 				RebuildServicesLocked();
 				deviceToRemove = device;
 			}
@@ -625,8 +627,11 @@ public partial class FlowEngineControl : IDisposable, INotifyPropertyChanged
 			}
 			foreach (BaseStartNode startNode in startNodes)
 			{
-				startNode.ExecutionBlockReasonProvider = null;
+				startNode.Controller = null;
 			}
+			foreach (var server in attachedDeviceNodes.Keys)
+				server.RuntimeServices = null;
+			RuntimeServices.Clear();
 			attachedNodes.Clear();
 			attachedStartNodes.Clear();
 			attachedDeviceNodes.Clear();
@@ -644,7 +649,7 @@ public partial class FlowEngineControl : IDisposable, INotifyPropertyChanged
 	public void LoadFromFile(string strFileName, List<MQTTServiceInfo> services)
 	{
 		LoadFromFile(strFileName);
-		NodeManager.UpdateDevice(services);
+		UpdateServices(services);
 	}
 
 	public void LoadFromBase64(string base64Data, bool waitReady = false)
@@ -660,6 +665,13 @@ public partial class FlowEngineControl : IDisposable, INotifyPropertyChanged
 	public void LoadFromBase64(string base64Data, List<MQTTServiceInfo> services, bool waitReady = false)
 	{
 		LoadFromBase64(base64Data, waitReady);
+		UpdateServices(services);
+	}
+
+	private void UpdateServices(List<MQTTServiceInfo> services)
+	{
+		if (services == null) return;
+		RuntimeServices.Replace(services);
 		NodeManager.UpdateDevice(services);
 	}
 
@@ -790,14 +802,13 @@ public partial class FlowEngineControl : IDisposable, INotifyPropertyChanged
 		}
 	}
 
-	private CVStartCFC TryStartRun(string name, string serialNumber, CancellationToken token,
-		Action<FlowRuntimeResources> initializeRuntimeResources)
+	private CVStartCFC TryStartRun(string name, Execution execution, Action<FlowRuntimeResources> initializeRuntimeResources)
 	{
-		BaseStartNode startNode;
+		BaseStartNode startNode = execution.Start;
 		lock (stateLock)
 		{
 			// StartAsync already owns this controller. Recheck the graph after readiness and token loading.
-			if (IsGraphBusyLocked || name == null || !startNodeNames.TryGetValue(name, out startNode)
+			if (IsGraphBusyLocked || !startNodeNames.TryGetValue(name, out var current) || !ReferenceEquals(current, startNode)
 				|| !IsStartReady(startNode) || !startNode.CanAcceptStart)
 			{
 				logger.WarnFormat("Flow start rejected because the start node is missing, busy, or not ready => {0}", name);
@@ -806,9 +817,9 @@ public partial class FlowEngineControl : IDisposable, INotifyPropertyChanged
 		}
 		try
 		{
-			logger.DebugFormat("Starting flow serialNumber={0}", serialNumber);
+			logger.DebugFormat("Starting flow serialNumber={0}", execution.SerialNumber);
 			startNode.PersistResults = PersistResults;
-			return startNode.TryStartRun(serialNumber, initializeRuntimeResources, token);
+			return startNode.TryStartRun(execution.SerialNumber, initializeRuntimeResources, execution.Cancellation.Token);
 		}
 		finally
 		{

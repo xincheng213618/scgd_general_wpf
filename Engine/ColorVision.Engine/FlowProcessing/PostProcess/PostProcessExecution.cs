@@ -91,6 +91,29 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
 
         public FlowFinalOutcome FinalOutcome { get; }
 
+        /// <summary>Workspace success includes required post-processing. Warnings remain visible.</summary>
+        [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+        public bool Succeeded => FinalOutcome is FlowFinalOutcome.Succeeded or FlowFinalOutcome.SucceededWithWarnings;
+
+        [Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+        public string Message
+        {
+            get
+            {
+                string message = EngineResult.Message ?? string.Empty;
+                if (FinalOutcome == FlowFinalOutcome.Succeeded || PostProcessResults.Count == 0)
+                    return message;
+
+                string failures = string.Join("; ", PostProcessResults.Where(item => !item.Succeeded)
+                    .Select(item => string.IsNullOrWhiteSpace(item.Message) ? item.Name : $"{item.Name}: {item.Message}"));
+                if (string.IsNullOrWhiteSpace(failures))
+                    return message;
+
+                string detail = $"{EngineLocalization.Get("后处理")}: {failures}";
+                return string.IsNullOrWhiteSpace(message) ? detail : $"{message} | {detail}";
+            }
+        }
+
         public IReadOnlyList<PostProcessExecutionResult> PostProcessResults { get; }
 
         public DateTime FinalizedTimeUtc { get; }
@@ -163,6 +186,16 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
 
     internal static class FlowFinalOutcomeResolver
     {
+        internal static string GetDisplayName(string status) => status switch
+        {
+            nameof(FlowFinalOutcome.Succeeded) => EngineLocalization.Get("成功"),
+            nameof(FlowFinalOutcome.SucceededWithWarnings) => EngineLocalization.Get("完成（有警告）"),
+            nameof(FlowFinalOutcome.Failed) => Properties.Resources.ExecutionFailed,
+            nameof(FlowFinalOutcome.Canceled) => EngineLocalization.Get("已取消"),
+            nameof(FlowFinalOutcome.TimedOut) => EngineLocalization.Get("已超时"),
+            _ => status
+        };
+
         internal static FlowFinalOutcome FromEngineStatus(FlowStatus status) => status switch
         {
             FlowStatus.Completed => FlowFinalOutcome.Succeeded,
@@ -178,21 +211,18 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
             ArgumentNullException.ThrowIfNull(engineResult);
             ArgumentNullException.ThrowIfNull(postProcessResults);
 
-            FlowFinalOutcome engineOutcome = FromEngineStatus(engineResult.Status);
-            if (engineOutcome != FlowFinalOutcome.Succeeded)
-                return engineOutcome;
+            FlowFinalOutcome outcome = FromEngineStatus(engineResult.Status);
+            if (outcome != FlowFinalOutcome.Succeeded)
+                return outcome;
 
-            PostProcessExecutionResult[] failedResults = postProcessResults
-                .Where(result => !result.Succeeded)
-                .ToArray();
-            if (failedResults.Any(result =>
-                    result.FailurePolicy == PostProcessFailurePolicy.Required))
+            foreach (var result in postProcessResults)
             {
-                return FlowFinalOutcome.Failed;
+                if (result.Succeeded) continue;
+                if (result.FailurePolicy == PostProcessFailurePolicy.Required)
+                    return FlowFinalOutcome.Failed;
+                outcome = FlowFinalOutcome.SucceededWithWarnings;
             }
-            return failedResults.Length > 0
-                ? FlowFinalOutcome.SucceededWithWarnings
-                : FlowFinalOutcome.Succeeded;
+            return outcome;
         }
     }
 }

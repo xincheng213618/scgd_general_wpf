@@ -93,6 +93,37 @@ public sealed class FlowRunPoiSocketTests
     }
 
     [Fact]
+    public async Task StartupRejectionReturnsItsReasonWithoutQueryingPoi()
+    {
+        var service = new FlowPoiExecutionService(_ => throw new FlowStartRejectedException("Selected start is unavailable"),
+            _ => throw new InvalidOperationException("Must not read"));
+        var result = await service.RunAsync(new() { FlowId = 42 });
+        Assert.Equal(409, result.Code);
+        Assert.Equal("Selected start is unavailable", result.Message);
+        Assert.Null(result.Data);
+    }
+
+    [Fact]
+    public async Task FailedRequiredPostProcessorReportsItsCauseWithoutReadingPoints()
+    {
+        var run = Run(FlowFinalOutcome.Failed);
+        DateTime now = DateTime.UtcNow;
+        var failed = new FlowRunFinalizedData(run.Finalized.EngineResult, FlowFinalOutcome.Failed,
+            [new PostProcessExecutionResult("export", "Test", PostProcessFailurePolicy.Required,
+                PostProcessExecutionStatus.ReturnedFalse, "archive unavailable", now, now)], now);
+        bool read = false;
+        var service = new FlowPoiExecutionService(_ => Task.FromResult(run with { Finalized = failed }),
+            _ => { read = true; return [Point]; });
+
+        var result = await service.RunAsync(new() { FlowId = 42 });
+        Assert.False(read);
+        Assert.Equal(500, result.Code);
+        Assert.Equal(nameof(FlowFinalOutcome.Failed), result.Data!.Status);
+        Assert.Contains("export", result.Message);
+        Assert.Contains("archive unavailable", result.Message);
+    }
+
+    [Fact]
     public async Task EmptyAndUnavailableResultsRemainFailuresWithExecutionIdentity()
     {
         var empty = new FlowPoiExecutionService(_ => Task.FromResult(Run(FlowFinalOutcome.Succeeded)), _ => []);

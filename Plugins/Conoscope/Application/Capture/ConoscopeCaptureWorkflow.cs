@@ -8,6 +8,7 @@ using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
 using ColorVision.Engine.FlowProcessing;
+using ColorVision.Engine.FlowProcessing.PostProcess;
 using ColorVision.Engine.Templates.Jsons;
 using FlowEngineLib;
 using System;
@@ -19,10 +20,8 @@ using System.Threading.Tasks;
 
 namespace Conoscope.ApplicationServices.Capture
 {
-    internal sealed record ConoscopeFlowCaptureResult(FlowRunResult? FlowResult, string? FilePath)
+    internal sealed record ConoscopeFlowCaptureResult(FlowRunFinalizedData? FlowResult, string? FilePath)
     {
-        public bool Started => FlowResult is not null;
-        public bool Completed => FlowResult?.Status == FlowStatus.Completed;
         public bool HasFile => !string.IsNullOrWhiteSpace(FilePath);
     }
 
@@ -44,13 +43,12 @@ namespace Conoscope.ApplicationServices.Capture
 
         public static async Task<ConoscopeFlowCaptureResult> RunFlowAsync(TemplateModel<FlowParam> flowTemplate)
         {
-            FlowRunResult? result = (await FlowEngineManager.GetInstance().RunFlowAsync(flowTemplate))?.EngineResult;
-            var capture = new ConoscopeFlowCaptureResult(result, null);
-            if (!capture.Completed)
-                return capture;
-
-            return capture with { FilePath = await WaitForFlowCvcieAsync(result!) };
+            var result = await FlowEngineManager.GetInstance().RunFlowAsync(flowTemplate);
+            return new(result, await ResolveFlowFileAsync(result, WaitForFlowCvcieAsync));
         }
+
+        internal static Task<string?> ResolveFlowFileAsync(FlowRunFinalizedData? result, Func<FlowRunResult, Task<string?>> findFile) =>
+            result is { Succeeded: true } ? findFile(result.EngineResult) : Task.FromResult<string?>(null);
 
         public static async Task<ConoscopeCameraCaptureResult> CaptureCameraAsync(DeviceCamera camera, CalibrationParam calibrationParam)
         {

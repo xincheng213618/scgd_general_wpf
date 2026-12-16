@@ -141,6 +141,7 @@ public class ConventionalFlowNodeTests
         Assert.Equal(wireName, result.Value<string>("Status"));
         Assert.Null(result["ExecutionId"]);
         Assert.Null(result["IsExecutionTimeout"]);
+        Assert.Null(result["Succeeded"]);
         var message = JObject.Parse(action.BuildStatusMsg("Service", "Device", 1));
         Assert.Equal(wireName, message.Value<string>("EventName"));
         Assert.Equal("SN-wire", message.Value<string>("SerialNumber"));
@@ -192,6 +193,11 @@ public class ConventionalFlowNodeTests
         Assert.True(start.Completion.IsCompletedSuccessfully);
         var result = start.Completion.GetAwaiter().GetResult();
         Assert.Equal(expectedStatus, result.Status);
+        Assert.Equal("test reason", result.Message);
+        Assert.False(result.IsExecutionTimeout);
+        bool error = expectedStatus is FlowStatus.Failed or FlowStatus.OverTime;
+        Assert.Equal(error ? termination.Title : string.Empty, result.ErrorNodeName);
+        Assert.Equal(error ? termination.NodeID : string.Empty, result.ErrorNodeId);
         Assert.True(start.HasFinished);
         Assert.Equal("test reason", start.Data["TerminationReason"]);
         Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(start.Data["TerminationNodeId"])));
@@ -205,6 +211,45 @@ public class ConventionalFlowNodeTests
         Assert.Equal("test reason", start.Data["TerminationReason"]);
         Assert.Equal(firstEndTime, start.EndTime);
         Assert.Same(result, start.TerminalResult);
+    }
+
+    [Theory]
+    [InlineData(FlowTerminationStatus.Completed, null, "流程主动结束")]
+    [InlineData(FlowTerminationStatus.Completed, "", "")]
+    [InlineData(FlowTerminationStatus.Canceled, "  ", "Flow execution was canceled.")]
+    public void TerminationUsesTheConfiguredDefaultOrFallsBackForBlankReasons(
+        FlowTerminationStatus status, string? reason, string expectedMessage)
+    {
+        FlowSourceNode source = new();
+        FlowTerminationNode termination = new() { TerminationStatus = status };
+        if (reason != null) termination.Reason = reason;
+        Create(source, termination);
+        Connect(source.Output, termination.GetAllInputOptions()[0]);
+        CVStartCFC start = new("termination-default");
+
+        source.Send(start);
+
+        Assert.True(start.Completion.IsCompletedSuccessfully);
+        Assert.Equal(expectedMessage, start.TerminalResult.Message);
+        Assert.Equal(termination.Reason, start.Data["TerminationReason"]);
+        Assert.False(start.Data.ContainsKey("Msg"));
+    }
+
+    [Theory]
+    [InlineData(FlowStatus.Runing, false, FlowStatus.Completed, "")]
+    [InlineData(FlowStatus.Canceled, false, FlowStatus.Canceled, "Flow execution was canceled.")]
+    [InlineData(FlowStatus.Canceled, true, FlowStatus.OverTime, "Flow execution timed out.")]
+    public void OrdinaryCompletionIgnoresUnrelatedReasonData(
+        FlowStatus status, bool timedOut, FlowStatus expectedStatus, string expectedMessage)
+    {
+        CVStartCFC start = new("ordinary-end") { FlowStatus = status };
+        start.Data["TerminationReason"] = "unrelated node output";
+
+        Assert.True(start.TryFinish(timedOut: timedOut));
+
+        Assert.Equal(expectedStatus, start.TerminalResult.Status);
+        Assert.Equal(expectedMessage, start.TerminalResult.Message);
+        Assert.Equal(timedOut, start.TerminalResult.IsExecutionTimeout);
     }
 
     [Fact]

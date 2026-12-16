@@ -8875,4 +8875,5 @@
   <data name="请选择本地滤轮设备。" xml:space="preserve"><value>請選擇本機濾輪裝置。</value></data>
   <data name="孔位" xml:space="preserve"><value>孔位</value></data>
   <data name="本地 CV 测量通过串口或直连本地滤轮时，拍照前读取当前孔位，拍照后恢复该孔位并读回确认。" xml:space="preserve"><value>本機 CV 測量透過序列埠或直接連接本機濾輪時，拍照前讀取目前孔位，拍照後恢復該孔位並讀回確認。</value></data>
+  <data name="正在收尾…" xml:space="preserve"><value>正在收尾…</value></data>
 </root>

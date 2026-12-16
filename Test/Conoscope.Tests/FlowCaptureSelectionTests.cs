@@ -1,35 +1,67 @@
 using ColorVision.Engine;
+using ColorVision.Engine.FlowProcessing.PostProcess;
 using ColorVision.FileIO;
 using Conoscope.ApplicationServices.Capture;
 using FlowEngineLib;
 using System.IO;
+using System.Reflection;
 
 namespace Conoscope.Tests;
 
 public sealed class FlowCaptureSelectionTests
 {
     [Theory]
-    [InlineData(FlowStatus.Completed, true)]
-    [InlineData(FlowStatus.Failed, false)]
-    [InlineData(FlowStatus.OverTime, false)]
-    [InlineData(FlowStatus.Canceled, false)]
-    public void OnlyCompletedEngineRunCanResolveCaptureFile(FlowStatus status, bool expected)
+    [InlineData(FlowStatus.Completed, FlowFinalOutcome.Succeeded, true)]
+    [InlineData(FlowStatus.Failed, FlowFinalOutcome.Failed, false)]
+    [InlineData(FlowStatus.OverTime, FlowFinalOutcome.TimedOut, false)]
+    [InlineData(FlowStatus.Canceled, FlowFinalOutcome.Canceled, false)]
+    public async Task OnlySuccessfulSessionsLookUpTheirOwnCapture(FlowStatus status, FlowFinalOutcome outcome, bool expected)
     {
-        var result = new FlowRunResult("start", "capture-1", status, 17, "result");
-        var capture = new ConoscopeFlowCaptureResult(result, null);
-        Assert.Same(result, capture.FlowResult);
-        Assert.True(capture.Started);
-        Assert.Equal(expected, capture.Completed);
-        Assert.False(capture.HasFile);
+        var engine = new FlowRunResult("start", "capture-1", status, 17, "result");
+        var session = new FlowRunFinalizedData(engine, outcome, [], DateTime.UtcNow);
+        var path = await ConoscopeCaptureWorkflow.ResolveFlowFileAsync(session, result =>
+        {
+            Assert.True(expected);
+            Assert.Same(engine, result);
+            return Task.FromResult<string?>("capture.cvcie");
+        });
+
+        Assert.Equal(expected ? "capture.cvcie" : null, path);
+    }
+
+    [Theory]
+    [InlineData(PostProcessFailurePolicy.Required, FlowFinalOutcome.Failed, false)]
+    [InlineData(PostProcessFailurePolicy.Warning, FlowFinalOutcome.SucceededWithWarnings, true)]
+    public async Task RequiredPostProcessFailureBlocksCaptureEvenWhenEngineCompleted(
+        PostProcessFailurePolicy policy, FlowFinalOutcome outcome, bool allowImage)
+    {
+        var now = DateTime.UtcNow;
+        var engine = new FlowRunResult("start", "capture-2", FlowStatus.Completed, 12, "engine complete");
+        // Engine creates post-process details internally. Keep this fixture independent of real processors.
+        var failure = (PostProcessExecutionResult)Activator.CreateInstance(typeof(PostProcessExecutionResult),
+            BindingFlags.Instance | BindingFlags.NonPublic, null,
+            ["Archive", "TestProcessor", policy, PostProcessExecutionStatus.ReturnedFalse, "archive unavailable", now, now, null], null)!;
+        var session = new FlowRunFinalizedData(engine, outcome, [failure], now);
+        bool readImage = false;
+        var path = await ConoscopeCaptureWorkflow.ResolveFlowFileAsync(session, result =>
+        {
+            readImage = true;
+            Assert.Same(engine, result);
+            return Task.FromResult<string?>("capture.cvcie");
+        });
+
+        Assert.True(engine.Succeeded);
+        Assert.Equal(allowImage, readImage);
+        Assert.Equal(allowImage ? "capture.cvcie" : null, path);
+        Assert.Contains("Archive", session.Message, StringComparison.Ordinal);
+        Assert.Contains("archive unavailable", session.Message, StringComparison.Ordinal);
     }
 
     [Fact]
-    public void MissingFlowResultDoesNotStartCapture()
+    public async Task MissingFlowResultDoesNotStartCapture()
     {
-        var capture = new ConoscopeFlowCaptureResult(null, null);
-        Assert.False(capture.Started);
-        Assert.False(capture.Completed);
-        Assert.False(capture.HasFile);
+        Assert.Null(await ConoscopeCaptureWorkflow.ResolveFlowFileAsync(null,
+            _ => throw new InvalidOperationException("A missing run must not query images.")));
     }
 
     [Fact]

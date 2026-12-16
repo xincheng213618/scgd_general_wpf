@@ -21,11 +21,11 @@ namespace ProjectARVRPro;
 public partial class ARVRWindow
 {
     private readonly CancellationTokenSource _luxLifetime = new();
-    private LuxCommandSession? _luxSession;
+    private volatile LuxCommandSession? _luxSession;
     private ProcessMeta? _luxFlowMeta;
     private TemplateModel<FlowParam>? _luxFlowTemplate;
 
-    internal bool IsJsonVidRunning { get; private set; }
+    internal bool IsJsonVidRunning { get => Volatile.Read(ref field); private set => Volatile.Write(ref field, value); }
 
     internal async Task<(bool Busy, ObjectiveTestItem? Result)> MeasureVidForJsonAsync(string serialNumber)
     {
@@ -37,6 +37,7 @@ public partial class ARVRWindow
         IsJsonVidRunning = true;
         try
         {
+            if (flowEngine?.IsRunning == true) return (true, null);
             UpdateTestButtonState();
             var export = VidFocusImageExport.Capture(ViewResultManager.Config, serialNumber);
             var (succeeded, item) = await LuxDeviceMeasurements.MeasureVidResultAsync(_luxLifetime.Token, export);
@@ -65,8 +66,13 @@ public partial class ARVRWindow
             return null; // The original protocol has no BUSY response.
         }
 
-        ClearSocketSwitchSession();
         _luxSession = session;
+        if (flowEngine?.IsRunning == true)
+        {
+            _luxSession = null;
+            return null;
+        }
+        ClearSocketSwitchSession();
         session.FlowGroup = ProcessManager.ActiveGroup?.Name;
         SocketControl.Current.Stream = stream;
         ProjectConfig.SN = request.SerialNumber;

@@ -201,6 +201,7 @@ public sealed class KBFlowBatchReceiptTests
         Assert.False(timerStarted);
         Assert.Same(terminal, result);
         Assert.Equal(status, result.Status);
+        Assert.Equal(status == FlowStatus.Completed, result.Succeeded);
         Assert.Equal(terminal.Message, result.Message);
         Assert.Equal(terminal.TotalTime, result.TotalTime);
         Assert.True(receipt.TryClaimCompletion(result.SerialNumber));

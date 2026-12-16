@@ -60,8 +60,7 @@ public sealed class FlowExecutionEditingTests
             singleton.SetValue(null, registry);
             try
             {
-                var failure = Assert.Throws<InvalidOperationException>(() => PumpUntil(
-                    fixture.Session.RunFlowAsync(reportStartupFailures: true)));
+                var failure = Assert.Throws<FlowStartRejectedException>(() => PumpUntil(fixture.Session.RunFlowAsync()));
                 Assert.Contains(connected ? ColorVision.Engine.Properties.Resources.TokenEmpty_RefreshingToken_PleaseRetry
                     : ColorVision.Engine.Properties.Resources.RegistryCenterNotConnected, failure.Message);
                 Assert.Contains("Editing test start → Observed server (Service=TEST/Observed, DeviceCode=DEV)", failure.Message);
@@ -119,7 +118,7 @@ public sealed class FlowExecutionEditingTests
                 // The original flow stays active while a second database with the same batch ID becomes current.
                 connected = second;
                 if (terminalStatus == FlowStatus.Canceled)
-                    fixture.Session.StopFlow(updateSummary: false);
+                    fixture.Session.StopFlow();
                 fixture.PreProcess.Release.SetResult(true);
 
                 if (terminalStatus != FlowStatus.Canceled)
@@ -293,7 +292,7 @@ public sealed class FlowExecutionEditingTests
             Assert.True(active.IsExecutionActive);
             Assert.True(active.IsEditorReadOnly);
             Assert.False(fixture.Manager.FlowEngineControl.IsRunning);
-            fixture.MainSession.StopFlow(updateSummary: false);
+            fixture.MainSession.StopFlow();
             var stopping = fixture.ValidateCopilotWithoutEditing(revision);
             Assert.True(stopping.RevisionMatches);
             Assert.NotNull(stopping.IsValid);
@@ -343,15 +342,16 @@ public sealed class FlowExecutionEditingTests
             Assert.False(fixture.View.FlowEngineControl.IsRunning);
             fixture.AssertEditingBlocked();
             AssertExecutionControls(fixture.View, active: true, stopping: false, indeterminate: true);
-            string completedSummary = fixture.View.logTextBox.Text;
+            string pendingSummary = fixture.View.logTextBox.Text;
+            Assert.Contains(EngineLocalization.Get("正在收尾…"), pendingSummary);
 
             fixture.View.StopFlowCommand.Execute(null);
             Assert.False(run.IsCompleted);
             fixture.AssertEditingBlocked();
             AssertExecutionControls(fixture.View, active: true, stopping: true, indeterminate: true);
-            Assert.Equal(completedSummary, fixture.View.logTextBox.Text);
+            Assert.Equal(pendingSummary, fixture.View.logTextBox.Text);
             fixture.View.StopFlowCommand.Execute(null);
-            Assert.Equal(completedSummary, fixture.View.logTextBox.Text);
+            Assert.Equal(pendingSummary, fixture.View.logTextBox.Text);
             fixture.PostProcess.Release.SetResult([]);
             PumpUntil(run);
 
@@ -360,10 +360,61 @@ public sealed class FlowExecutionEditingTests
             Assert.Equal(originallyEditable, fixture.View.STNodeEditorMain.EnableEdit);
             Assert.Equal(originallyEditable, fixture.View.ClearCommand.CanExecute(null));
             AssertExecutionControls(fixture.View, active: false, stopping: false, indeterminate: true);
-            Assert.Equal(completedSummary, fixture.View.logTextBox.Text);
+            string completedSummary = fixture.View.logTextBox.Text;
+            Assert.Contains(EngineLocalization.Get("成功"), completedSummary);
+            Assert.DoesNotContain(EngineLocalization.Get("正在收尾…"), completedSummary);
             fixture.Session.StopFlow();
             fixture.View.StopFlowCommand.Execute(null);
             Assert.Equal(completedSummary, fixture.View.logTextBox.Text);
+        });
+    }
+
+    [Theory]
+    [InlineData(PostProcessFailurePolicy.Required, FlowFinalOutcome.Failed, false)]
+    [InlineData(PostProcessFailurePolicy.Warning, FlowFinalOutcome.SucceededWithWarnings, true)]
+    public void WorkspaceShowsTheFinalOutcomeBeforeNotifyingObservers(
+        PostProcessFailurePolicy policy, FlowFinalOutcome outcome, bool succeeded)
+    {
+        WithFixture(fixture =>
+        {
+            var template = new TemplateModel<FlowParam>("Final result", new FlowParam { Id = 709, FlowKey = "final" });
+            var (start, sink) = fixture.CreateMainGraph(template);
+            var manager = fixture.Manager;
+            var view = manager.View;
+            template.Value.DataBase64 = Convert.ToBase64String(view.STNodeEditorMain.GetCanvasData());
+            view.SetDocumentBaseline(template.Value);
+            var notifications = new List<(FlowRunFinalizedData result, string summary, double progress)>();
+            view.RunFinalized += (_, result) => notifications.Add((result, view.logTextBox.Text, manager.BatchProgress));
+            fixture.PreProcess.Release.SetResult(true);
+            var run = manager.RunFlowAsync();
+            fixture.Run = run;
+            var deadline = TimeSpan.FromSeconds(8);
+            PumpUntil(Task.WhenAny(sink.Started.Task, run).WaitAsync(deadline));
+            Assert.True(sink.Started.Task.IsCompletedSuccessfully);
+            start.Complete(sink.Started.Task.Result);
+            PumpUntil(Task.WhenAny(fixture.PostProcess.Entered.Task, run).WaitAsync(deadline));
+            Assert.True(fixture.PostProcess.Entered.Task.IsCompletedSuccessfully);
+            Assert.True(manager.BatchProgress < 100);
+            Assert.Contains(EngineLocalization.Get("正在收尾…"), view.logTextBox.Text);
+            Assert.Empty(notifications);
+
+            DateTime now = DateTime.UtcNow;
+            fixture.PostProcess.Release.SetResult([new PostProcessExecutionResult("archive", "Test", policy,
+                PostProcessExecutionStatus.ReturnedFalse, "write failed", now, now)]);
+            PumpUntil(run.WaitAsync(deadline));
+            var final = Assert.IsType<FlowRunFinalizedData>(run.Result);
+            var notification = Assert.Single(notifications);
+            Assert.Same(final, notification.result);
+            Assert.True(final.EngineResult.Succeeded);
+            Assert.Equal(outcome, final.FinalOutcome);
+            Assert.Equal(succeeded, final.Succeeded);
+            Assert.Equal(100, notification.progress);
+            Assert.Equal(view.logTextBox.Text, notification.summary);
+            Assert.Contains(FlowFinalOutcomeResolver.GetDisplayName(outcome.ToString()), notification.summary);
+            Assert.Contains("archive", notification.summary);
+            Assert.Contains("write failed", notification.summary);
+            Assert.DoesNotContain(EngineLocalization.Get("正在收尾…"), notification.summary);
+            Assert.Equal(final.Message, FlowJob.CreateJobResult(final).Message);
         });
     }
 
@@ -391,7 +442,7 @@ public sealed class FlowExecutionEditingTests
             fixture.Start.nodeRunEvent.Invoke(fixture.Start, new FlowEngineNodeRunEventArgs { SerialNumber = serialNumber, SendMsgId = messageId });
             Assert.False(drain.WaitAsync(TimeSpan.Zero, generation).GetAwaiter().GetResult());
 
-            fixture.Session.StopFlow(updateSummary: false);
+            fixture.Session.StopFlow();
             Assert.True(fixture.Session.IsStopRequested);
             Assert.False(drain.WaitAsync(TimeSpan.Zero, generation).GetAwaiter().GetResult());
             fixture.Start.nodeEndEvent.Invoke(fixture.Start, new FlowEngineNodeEndEventArgs
@@ -437,10 +488,9 @@ public sealed class FlowExecutionEditingTests
                 fixture.Start.Complete(fixture.Sink.Started.Task.Result);
                 fixture.PostProcess.Release.SetResult([]);
             }
-            PumpUntil(run);
-
             if (preProcessSucceeded)
             {
+                PumpUntil(run);
                 FlowRunFinalizedData result = Assert.IsType<FlowRunFinalizedData>(run.Result);
                 Assert.Equal(FlowFinalOutcome.Succeeded, result.FinalOutcome);
                 Assert.Equal(3, journal.CompletionRequests.Count);
@@ -459,7 +509,9 @@ public sealed class FlowExecutionEditingTests
             }
             else
             {
-                Assert.Null(run.Result);
+                var rejection = Assert.Throws<FlowStartRejectedException>(() => PumpUntil(run));
+                fixture.Run = null;
+                Assert.Equal(fixture.View.logTextBox.Text, rejection.Message);
                 Assert.False(fixture.Sink.Started.Task.IsCompleted);
                 Assert.Single(journal.CompletionRequests);
                 Assert.Equal(FlowStatus.Failed, journal.CompletedRun?.Status);
@@ -568,6 +620,59 @@ public sealed class FlowExecutionEditingTests
     }
 
     [Fact]
+    public void CommandRunLocksTheCanvasAndWorkspaceStopWaitsForTheActualRun()
+    {
+        WithFixture(fixture =>
+        {
+            var view = fixture.Manager.View;
+            var template = new TemplateModel<FlowParam>("Command", new FlowParam { Id = 792, FlowKey = "command" });
+            var (start, _) = fixture.CreateMainGraph(template);
+            view.STNodeEditorMain.EnableEdit = true;
+            start.DispatchCommand(ActionTypeEnum.Start, "external");
+            var action = Assert.IsType<CVStartCFC>(start.GetCFC("external"));
+            Assert.True(view.IsExecutionActive);
+            Assert.False(view.STNodeEditorMain.EnableEdit);
+            Assert.True(view.StopFlowCommand.CanExecute(null));
+            Assert.False(view.RunFlowCommand.CanExecute(null));
+            Assert.Null(fixture.MainSession.RunFlowAsync().GetAwaiter().GetResult());
+            view.StopFlowCommand.Execute(null);
+            Task stopped = fixture.MainSession.StopAndWaitForSettlementAsync();
+            PumpUntil(stopped.WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.Equal(FlowStatus.Canceled, action.TerminalResult.Status);
+            Assert.Contains(EngineLocalization.Get("已取消"), view.logTextBox.Text);
+            Assert.False(start.Running);
+            Assert.False(view.IsExecutionActive);
+            PumpUntil(view.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.Background).Task);
+            Assert.True(view.STNodeEditorMain.EnableEdit);
+            Assert.True(view.RunFlowCommand.CanExecute(null));
+            Assert.False(fixture.PreProcess.Entered.Task.IsCompleted);
+        });
+    }
+
+    [Fact]
+    public void LateWorkspaceStopShowsTheCommittedDirectResult()
+    {
+        WithFixture(fixture =>
+        {
+            var view = fixture.Manager.View;
+            var template = new TemplateModel<FlowParam>("Direct", new FlowParam { Id = 793 });
+            var (start, _) = fixture.CreateMainGraph(template);
+            start.DispatchCommand(ActionTypeEnum.Start, "direct");
+            var action = Assert.IsType<CVStartCFC>(start.GetCFC("direct"));
+            using var pendingNotification = action.DeferFlowCompletionNotification();
+            start.Complete(action);
+            Assert.True(action.TerminalResult.Succeeded);
+            Assert.True(view.IsExecutionActive);
+
+            PumpUntil(fixture.MainSession.StopAndWaitForSettlementAsync().WaitAsync(TimeSpan.FromSeconds(5)));
+            Assert.False(view.IsExecutionActive);
+            Assert.Contains(EngineLocalization.Get("成功"), view.logTextBox.Text);
+            Assert.DoesNotContain(EngineLocalization.Get("已取消"), view.logTextBox.Text);
+            Assert.False(fixture.PostProcess.Entered.Task.IsCompleted);
+        });
+    }
+
+    [Fact]
     public void BackgroundEngineNotificationsRefreshBindingsFromCurrentStateAndIdleStopPreservesSummary()
     {
         WithFixture(fixture =>
@@ -618,7 +723,7 @@ public sealed class FlowExecutionEditingTests
                 Assert.False(fixture.Manager.FlowEngineControl.IsRunning);
                 Assert.Contains("running", Assert.Throws<InvalidOperationException>(() =>
                     fixture.Manager.Copilot.AddCopilotFlowNode("must-not-be-created", 0, 0, null)).Message);
-                session.StopFlow(updateSummary: false);
+                session.StopFlow();
                 Assert.Contains("running", Assert.Throws<InvalidOperationException>(() =>
                     fixture.Manager.Copilot.SetCopilotFlowNodeProperty("must-not-be-found", "Title", "Changed", null)).Message);
                 Assert.Empty(view.STNodeEditorMain.Nodes.Cast<STNode>());
@@ -888,7 +993,7 @@ public sealed class FlowExecutionEditingTests
             Assert.False(sink.Started.Task.IsCompleted);
             Assert.False(fixture.PostProcess.Entered.Task.IsCompleted);
 
-            fixture.MainSession.StopFlow(updateSummary: false);
+            fixture.MainSession.StopFlow();
             fixture.PreProcess.Release.SetResult(true);
             PumpUntil(run);
             Assert.Null(run.Result);
@@ -930,6 +1035,9 @@ public sealed class FlowExecutionEditingTests
             Assert.False(activeRun.IsCompleted);
             Assert.False(fixture.MainSession.IsStopRequested);
 
+            start.DispatchCommand(ActionTypeEnum.Start, "competing-command");
+            Assert.False(start.Running);
+            Assert.False(view.FlowEngineControl.IsRunning);
             Task<FlowRunFinalizedData?> duplicate = fixture.Manager.RunFlowAsync(templateB);
             Assert.True(duplicate.IsCompleted);
             Assert.Null(duplicate.GetAwaiter().GetResult());
@@ -952,7 +1060,7 @@ public sealed class FlowExecutionEditingTests
             }
             else
             {
-                fixture.MainSession.StopFlow(updateSummary: false);
+                fixture.MainSession.StopFlow();
                 fixture.PreProcess.Release.SetResult(true);
                 PumpUntil(activeRun);
                 Assert.Null(activeRun.Result);
@@ -1019,9 +1127,10 @@ public sealed class FlowExecutionEditingTests
                 // Invalidate the pending selection without ever loading its synthetic template.
                 workspace.AdoptSavedCanvas(templateA);
                 releaseSelection.TrySetResult();
-                PumpUntil(first);
             }
-            Assert.Null(first.Result);
+            var failure = Assert.Throws<FlowStartRejectedException>(() => PumpUntil(first));
+            fixture.Run = null;
+            Assert.Equal(view.logTextBox.Text, failure.Message);
 
             Task<FlowRunFinalizedData?> retry = fixture.MainSession.RunFlowAsync();
             fixture.Run = retry;
@@ -1030,12 +1139,32 @@ public sealed class FlowExecutionEditingTests
             Assert.False(retry.IsCompleted);
             Assert.False(fixture.MainSession.IsStopRequested);
             Assert.False(view.STNodeEditorMain.EnableEdit);
-            fixture.MainSession.StopFlow(updateSummary: false);
+            fixture.MainSession.StopFlow();
             fixture.PreProcess.Release.SetResult(true);
             PumpUntil(retry);
             Assert.Null(retry.Result);
             Assert.False(sink.Started.Task.IsCompleted);
             Assert.True(view.STNodeEditorMain.EnableEdit);
+        });
+    }
+
+    [Fact]
+    public void WorkspaceApiReportsMissingStartWithoutAModalDialogOrBatch()
+    {
+        WithFixture(fixture =>
+        {
+            var manager = fixture.Manager;
+            var template = new TemplateModel<FlowParam>("Missing start", new FlowParam { Id = 847 });
+            var (start, _) = fixture.CreateMainGraph(template);
+            manager.View.STNodeEditorMain.Nodes.Remove(start);
+            bool record = false;
+            manager.BatchRecord += (_, _) => record = true;
+            var failure = Assert.Throws<FlowStartRejectedException>(() => PumpUntil(manager.RunFlowAsync()));
+            Assert.Equal(ColorVision.Engine.Properties.Resources.WorkflowStartNodeNotFound_RunFailed, failure.Message);
+            Assert.Equal(failure.Message, manager.View.logTextBox.Text);
+            Assert.False(record);
+            Assert.False(manager.View.IsExecutionActive);
+            Assert.False(fixture.PreProcess.Entered.Task.IsCompleted);
         });
     }
 
@@ -1057,7 +1186,9 @@ public sealed class FlowExecutionEditingTests
             Task<FlowRunFinalizedData?> run = fixture.Manager.RunFlowAsync(templateB);
             fixture.Run = run;
             Assert.True(run.IsCompleted);
-            Assert.Null(run.GetAwaiter().GetResult());
+            var failure = Assert.Throws<FlowStartRejectedException>(() => run.GetAwaiter().GetResult());
+            fixture.Run = null;
+            Assert.Equal(fixture.Manager.View.logTextBox.Text, failure.Message);
 
             Assert.Equal(nodes, editor.Nodes.Cast<STNode>().ToArray());
             Assert.Equal(canvas, editor.GetCanvasData());
@@ -1173,7 +1304,7 @@ public sealed class FlowExecutionEditingTests
             finally
             {
                 control.PropertyChanged -= ObserveStart;
-                fixture.MainSession.StopFlow(updateSummary: false);
+                fixture.MainSession.StopFlow();
                 fixture.PreProcess.Release.TrySetResult(true);
                 fixture.PostProcess.Release.TrySetResult([]);
                 await scheduler.Shutdown(waitForJobsToComplete: true);
@@ -1456,7 +1587,9 @@ public sealed class FlowExecutionEditingTests
             Task<FlowRunFinalizedData?> run = fixture.MainSession.RunFlowAsync(snapshot);
             fixture.Run = run;
             Assert.True(run.IsCompleted);
-            Assert.Null(run.GetAwaiter().GetResult());
+            var failure = Assert.Throws<FlowStartRejectedException>(() => run.GetAwaiter().GetResult());
+            fixture.Run = null;
+            Assert.Equal(fixture.Manager.View.logTextBox.Text, failure.Message);
 
             Assert.Equal(nodes, editor.Nodes.Cast<STNode>().ToArray());
             Assert.False(editor.IsModified);
@@ -1667,8 +1800,8 @@ public sealed class FlowExecutionEditingTests
 
         public void Dispose()
         {
-            Session.StopFlow(updateSummary: false);
-            MainSession.StopFlow(updateSummary: false);
+            Session.StopFlow();
+            MainSession.StopFlow();
             PreProcess.Release.TrySetResult(false);
             PostProcess.Release.TrySetResult([]);
             if (Run != null) PumpUntil(Run);

@@ -6,10 +6,12 @@ using SqlSugar;
 using ST.Library.UI.NodeEditor;
 using System.ComponentModel;
 using System.IO;
+using System.Reflection;
 using System.Windows.Threading;
 
 namespace ProjectARVRPro.Tests;
 
+[Collection(nameof(SocketControlTestGroup))]
 public sealed class FlowBatchFinalizationTests
 {
     // Hold the End node until the test chooses whether completion or stop wins.
@@ -55,6 +57,7 @@ public sealed class FlowBatchFinalizationTests
             var outcome = await receipt.AwaitCompletionAsync(run).WaitAsync(watchdog);
             Assert.Equal(expected, closed?.Status);
             Assert.Equal(expected, outcome.Status);
+            Assert.Equal(expected == FlowStatus.Completed, outcome.Succeeded);
             Assert.Equal(outcome, closed);
             var terminal = await run.Completion;
             Assert.Equal(terminal.ExecutionId, outcome.ExecutionId);
@@ -83,6 +86,52 @@ public sealed class FlowBatchFinalizationTests
         Assert.Equal(ConnectionStatus.Connected, output.ConnectOption(waiting.m_in_start));
         return (start, waiting);
     }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task DirectExecutionAndStationCannotTakeEachOthersReservation(bool runAll) =>
+        SocketControlTests.WithSocketWindowAsync(async (window, _, _) =>
+        {
+            using var editor = new STNodeEditor();
+            using var engine = new FlowEngineControl(editor, false, new FlowNodeManager()) { PersistResults = false };
+            CreateWaitingFlow(editor);
+            const BindingFlags fields = BindingFlags.NonPublic | BindingFlags.Instance;
+            typeof(ARVRWindow).GetField("flowEngine", fields)!.SetValue(window, engine);
+            engine.CanStartFromCommand = window.CanStartFromCommand;
+            var watchdog = TimeSpan.FromSeconds(5);
+
+            var external = await engine.StartAsync(engine.GetStartNodeName(), "external");
+            Assert.True(external.Started);
+            Assert.False(window.TryReserveFlowStart(runAll));
+            Assert.False(external.Completion.IsCompleted);
+            var stop = Assert.IsType<Action>(window.CaptureTestStop());
+            stop();
+            Assert.Equal(FlowStatus.Canceled, (await external.Completion.WaitAsync(watchdog)).Status);
+            Assert.Null(window.CaptureTestStop());
+            Assert.True(await Task.Run(engine.CanStartFromCommand));
+
+            var retry = await engine.StartAsync(engine.GetStartNodeName(), "external");
+            Assert.True(retry.Started);
+            stop();
+            Assert.False(engine.IsStopping);
+            Assert.True(engine.IsRunning);
+            Assert.False(retry.Completion.IsCompleted);
+            Assert.IsType<Action>(window.CaptureTestStop())();
+            Assert.Equal(FlowStatus.Canceled, (await retry.Completion.WaitAsync(watchdog)).Status);
+
+            Assert.True(window.TryReserveFlowStart(runAll));
+            Assert.False(await Task.Run(engine.CanStartFromCommand));
+            Assert.False(window.TryReserveFlowStart(!runAll));
+            var receipt = new ArvrFlowBatchReceipt(new MeasureBatchModel { Id = 3, Code = "station" }, () => throw new InvalidOperationException());
+            var run = await receipt.StartAsync(engine);
+            Assert.True(run.Started);
+            Assert.Null(window.CaptureTestStop()); // still preparing a single run or executing RunAll
+            stop(); // A queued click for the previous graph cannot stop the station run.
+            receipt.RequestUserStop();
+            Assert.Equal(FlowStatus.Canceled, (await run.Completion.WaitAsync(watchdog)).Status);
+            Assert.False(await Task.Run(engine.CanStartFromCommand));
+        });
 
     [Fact]
     public Task StoppingAFinishedBatchCannotCancelANewerRunWithTheSameCode() =>

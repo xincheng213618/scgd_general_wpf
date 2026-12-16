@@ -146,29 +146,38 @@ namespace ProjectARVRPro
         private double _currentRefreshLoadGraphMs;
         private double _currentRefreshAttachNodesMs;
         private double _currentRefreshTotalMs;
-        private bool _isFlowStartPending;
-        private bool _isFlowLifecycleActive;
-        private bool _isFlowCompletionPending;
-        private bool _runAllSessionPrepared;
-        private LegacySocketFlowStart? _pendingLegacySocketFlowStart;
+        private volatile bool _isFlowStartPending;
+        private volatile bool _isFlowLifecycleActive;
+        private volatile bool _isFlowCompletionPending;
+        private volatile bool _runAllSessionPrepared;
+        private volatile LegacySocketFlowStart? _pendingLegacySocketFlowStart;
         private (TemplateModel<FlowParam> Template, bool LegacySocketFlow)? _retryFlow;
-        internal bool IsResultExportPending { get; private set; }
+        internal bool IsResultExportPending { get => Volatile.Read(ref field); private set => Volatile.Write(ref field, value); }
         internal bool IsCompletingFlowBatch => BatchFinalization.IsCompleting || BatchFinalization.CloseRequested;
         internal int? CurrentFlowResultBatchId => CurrentFlowResult is { BatchId: > 0 } result ? result.BatchId : null;
 
-        internal bool IsTestExecutionBusy => _isDisposed
-            || IsSwitchRun
-            || _luxSession != null
-            || IsJsonVidRunning
-            || _isFlowCompletionPending
-            || IsCompletingFlowBatch
-            || _isFlowStartPending
-            || flowEngine?.IsRunning == true
-            || _isFlowLifecycleActive
-            || _isRunAllRunning
-            || IsResultExportPending
-            || _runAllSessionPrepared
-            || _pendingLegacySocketFlowStart != null;
+        // Called under the engine lock, including from MQTT. Only read the station's own state here.
+        internal bool CanStartFromCommand() => !_isDisposed && !IsSwitchRun && _luxSession == null && !IsJsonVidRunning
+            && !_runAllSessionPrepared && _pendingLegacySocketFlowStart == null
+            && !_isRunAllRunning && !_isFlowStartPending && !_isFlowLifecycleActive && !_isFlowCompletionPending
+            && !IsResultExportPending && !IsCompletingFlowBatch;
+
+        internal bool IsTestExecutionBusy => !CanStartFromCommand() || flowEngine?.IsRunning == true;
+
+        // Reserve on the dispatcher before checking the engine. A command already admitted wins.
+        internal bool TryReserveFlowStart(bool runAll)
+        {
+            if (_isDisposed || _pendingLegacySocketFlowStart != null || _isFlowStartPending || _isFlowLifecycleActive || _isRunAllRunning || IsResultExportPending)
+                return false;
+
+            if (runAll) _isRunAllRunning = true;
+            else _isFlowStartPending = true;
+            if (flowEngine?.IsRunning != true) return true;
+
+            if (runAll) _isRunAllRunning = false;
+            else _isFlowStartPending = false;
+            return false;
+        }
 
         internal bool IsTestConfigurationBusy => IsTestExecutionBusy
             || (SocketControl.Current.Stream is { CanWrite: true } stream && _switchPgAcknowledgement.HasPendingForStream(stream));
@@ -186,18 +195,30 @@ namespace ProjectARVRPro
 
         public bool TryPrepareRunAllSession(string? serialNumber, out string resolvedSerialNumber)
         {
-            if (IsTestExecutionBusy)
+            if (CanStartFromCommand())
             {
-                resolvedSerialNumber = string.IsNullOrWhiteSpace(_objectiveSessionSerialNumber)
-                    ? ProjectARVRProConfig.Instance.SN
-                    : _objectiveSessionSerialNumber;
-                log.Warn($"当前测试正在执行，拒绝启动 RunAll：{serialNumber}");
-                return false;
+                _runAllSessionPrepared = true;
+                try
+                {
+                    if (flowEngine?.IsRunning != true)
+                    {
+                        resolvedSerialNumber = InitializeTestSession(serialNumber);
+                        return true;
+                    }
+                }
+                catch
+                {
+                    _runAllSessionPrepared = false;
+                    throw;
+                }
+                _runAllSessionPrepared = false;
             }
 
-            resolvedSerialNumber = InitializeTestSession(serialNumber);
-            _runAllSessionPrepared = true;
-            return true;
+            resolvedSerialNumber = string.IsNullOrWhiteSpace(_objectiveSessionSerialNumber)
+                ? ProjectARVRProConfig.Instance.SN
+                : _objectiveSessionSerialNumber;
+            log.Warn($"当前测试正在执行，拒绝启动 RunAll：{serialNumber}");
+            return false;
         }
 
         private void EnsureTestSession(string serialNumber)
@@ -265,14 +286,17 @@ namespace ProjectARVRPro
         internal bool TryQueueLegacySocketFlow(NetworkStream stream, TemplateModel<FlowParam> template)
         {
             VerifyAccess();
-            if (IsTestExecutionBusy)
+            if (!CanStartFromCommand())
                 return false;
 
             var start = new LegacySocketFlowStart(stream, template);
             _pendingLegacySocketFlowStart = start;
-            var dispatch = Application.Current.Dispatcher.BeginInvoke(() => DispatchLegacySocketFlow(start));
-            if (dispatch.Status != DispatcherOperationStatus.Aborted)
-                return true;
+            if (flowEngine?.IsRunning != true)
+            {
+                var dispatch = Application.Current.Dispatcher.BeginInvoke(() => DispatchLegacySocketFlow(start));
+                if (dispatch.Status != DispatcherOperationStatus.Aborted)
+                    return true;
+            }
 
             _pendingLegacySocketFlowStart = null;
             return false;
@@ -425,7 +449,7 @@ namespace ProjectARVRPro
             log.Info($"ARVR阶段耗时: {JsonConvert.SerializeObject(timing)}");
         }
 
-        bool IsSwitchRun;
+        private volatile bool IsSwitchRun;
         internal bool TryAcknowledgeSocketSwitch(NetworkStream stream)
         {
             Dispatcher.VerifyAccess();
@@ -559,7 +583,7 @@ namespace ProjectARVRPro
         Stopwatch stopwatch = new Stopwatch();
 
         private LogOutput? logOutput;
-        private bool _isDisposed;
+        private volatile bool _isDisposed;
         private EventHandler? _activeGroupChangedHandler;
         private EventHandler? _activeProcessMetasChangedHandler;
         private void Window_Initialized(object sender, EventArgs e)
@@ -580,7 +604,11 @@ namespace ProjectARVRPro
             ApplyResultOverlayConfig();
             STNodeEditorMain = new STNodeEditor();
             STNodeEditorMain.LoadAssembly("FlowEngineLib.dll");
-            flowEngine = new FlowEngineControl(STNodeEditorMain, false);
+            flowEngine = new FlowEngineControl(STNodeEditorMain, false)
+            {
+                CanStartFromCommand = CanStartFromCommand,
+                ServiceTokensProvider = static () => MqttRCService.GetInstance().ServiceTokens
+            };
             flowEngine.PropertyChanged += FlowEngine_PropertyChanged;
 
             timer = new Timer(TimeRun, null, Timeout.Infinite, Timeout.Infinite);
@@ -936,14 +964,9 @@ namespace ProjectARVRPro
 
         private async void TestClick(object sender, RoutedEventArgs e)
         {
-            if (!_isRunAllRunning && flowEngine.IsRunning && _currentFlowBatch is { } receipt)
-            {
-                // The run's completion owns the outcome, including a finish committed just before Stop.
-                receipt.RequestUserStop();
-                return;
-            }
-
-            await RunTemplate();
+            // A late click on the displayed Stop action must never start the next test.
+            if (_testStop is { } stop) stop();
+            else await RunTemplate();
         }
 
 
@@ -977,21 +1000,20 @@ namespace ProjectARVRPro
             CancellationToken cancellationToken = default,
             bool legacySocketFlow = false)
         {
-            if (_isDisposed || _pendingLegacySocketFlowStart != null || _isFlowStartPending || flowEngine.IsRunning || _isFlowLifecycleActive || _isRunAllRunning || IsResultExportPending)
+            if (!TryReserveFlowStart(runAll: false))
             {
                 log.Info("当前存在流程执行或正在处理流程结果");
                 return false;
             }
 
-            _isFlowStartPending = true;
-            _switchPgAcknowledgement.Clear();
-            UpdateTestButtonState();
-            CurrentFlowResult = null!;
-            _currentFlowProcess = null;
             bool flowStarted = false;
             Stopwatch startupTiming = Stopwatch.StartNew();
             try
             {
+                CurrentFlowResult = null!;
+                _currentFlowProcess = null;
+                _switchPgAcknowledgement.Clear();
+                UpdateTestButtonState();
                 cancellationToken.ThrowIfCancellationRequested();
                 string currentSerialNumber = ProjectARVRProConfig.Instance.SN;
                 EnsureTestSession(currentSerialNumber);
@@ -1216,7 +1238,7 @@ namespace ProjectARVRPro
             CurrentFlowResult.FlowStatus = flowResult.Status;
 
             long runRecordStarted = Stopwatch.GetTimestamp();
-            bool deferDiagnostics = !_isDisposed && flowResult.Status == FlowStatus.Completed;
+            bool deferDiagnostics = !_isDisposed && flowResult.Succeeded;
             _currentFlowDiagnosticsDeferred = deferDiagnostics;
             Task diagnosticsBackpressure = Task.CompletedTask;
             if (deferDiagnostics)
@@ -1456,8 +1478,7 @@ namespace ProjectARVRPro
                     return;
 
                 _isFlowCompletionPending = true;
-                bool completed = flowResult.Status == FlowStatus.Completed;
-                if (completed)
+                if (flowResult.Succeeded)
                     BatchFinalization.BeginCompletion();
                 (bool switchNext, SocketResponse? response) handoff;
                 try
@@ -1468,7 +1489,7 @@ namespace ProjectARVRPro
                 finally
                 {
                     _isFlowCompletionPending = false;
-                    if (completed)
+                    if (flowResult.Succeeded)
                         EndFlowBatchCompletion();
                     UpdateTestButtonState();
                 }
@@ -1504,7 +1525,7 @@ namespace ProjectARVRPro
             string statusName = flowResult.Status.ToString();
             string message = flowResult.Message;
 
-            if (flowResult.Status == FlowStatus.Completed)
+            if (flowResult.Succeeded)
             {
                 ShowExecutionResult(statusName, message);
                 bool processingSucceeded;
@@ -3031,7 +3052,7 @@ namespace ProjectARVRPro
             RefreshStepBar();
         }
 
-        private bool _isRunAllRunning;
+        private volatile bool _isRunAllRunning;
 
         private async void RunAllClick(object sender, RoutedEventArgs e)
         {
@@ -3057,29 +3078,24 @@ namespace ProjectARVRPro
         public async Task RunAllAsync()
         {
             if (_isDisposed || _pendingLegacySocketFlowStart != null || _luxSession != null || IsJsonVidRunning || IsCompletingFlowBatch) return;
-            if (_isRunAllRunning)
-            {
-                log.Info("一键执行已在运行中，忽略重复调用");
-                return;
-            }
-            if (_isFlowStartPending || flowEngine.IsRunning || _isFlowLifecycleActive || IsResultExportPending)
+            if (!TryReserveFlowStart(runAll: true))
             {
                 log.Info("当前存在流程执行或正在处理流程结果，无法一键执行");
                 return;
             }
-            if (GetRunAllConfigurationError() is string configurationError)
-            {
-                ShowExecutionResult("Failed", configurationError);
-                log.Warn(configurationError);
-                return;
-            }
-            _isRunAllRunning = true;
-            CurrentFlowResult = null!;
             ProjectARVRReuslt? lastPersistedRunAllResult = null;
             ArvrFlowBatchReceipt? resultReceipt = null;
             SocketResponse? completionResponse = null;
             try
             {
+                if (GetRunAllConfigurationError() is string configurationError)
+                {
+                    ShowExecutionResult("Failed", configurationError);
+                    log.Warn(configurationError);
+                    return;
+                }
+                CurrentFlowResult = null!;
+                UpdateTestButtonState();
                 bool usePreparedSession = _runAllSessionPrepared;
                 _runAllSessionPrepared = false;
                 if (!usePreparedSession)
@@ -3210,14 +3226,13 @@ namespace ProjectARVRPro
                     string flowMessage = GetRunAllMessage(flowResult, run.Started, meta.Name, meta.FlowTemplate);
                     log.Info($"流程 {meta.Name} 完成: {statusName}, 耗时 {stopwatch.ElapsedMilliseconds}ms");
 
-                    bool completed = flowResult.Status == FlowStatus.Completed;
-                    if (completed)
+                    if (flowResult.Succeeded)
                         BatchFinalization.BeginCompletion();
                     await FinalizeCurrentFlowRunAsync(flowResult, receipt);
                     if (_isDisposed)
                         return;
 
-                    if (completed)
+                    if (flowResult.Succeeded)
                     {
                         ShowExecutionResult(statusName, flowMessage);
                         bool processingSucceeded = await ProcessCompletedFlowAsync(receipt);

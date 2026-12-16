@@ -60,6 +60,8 @@ public sealed class SocketControlTests
     [Theory]
     [InlineData("_isFlowStartPending")]
     [InlineData("_isFlowLifecycleActive")]
+    [InlineData("_isFlowCompletionPending")]
+    [InlineData("_runAllSessionPrepared")]
     [InlineData("_isRunAllRunning")]
     [InlineData("IsSwitchRun")]
     public async Task StartingAnotherSocketTestWhileBusyPreservesTheRunningSession(string busyField)
@@ -67,7 +69,7 @@ public sealed class SocketControlTests
         using var running = await LoopbackPair.OpenAsync();
         using var competing = await LoopbackPair.OpenAsync();
 
-        await WithSocketWindowAsync((window, config, acknowledgement) =>
+        await WithSocketWindowAsync(async (window, config, acknowledgement) =>
         {
             var initialize = new FlowInit();
             SocketResponse accepted = initialize.Handle(running.Stream, new SocketRequest
@@ -82,7 +84,9 @@ public sealed class SocketControlTests
             object? originalObjective = objectiveProperty.GetValue(window);
             var originalResult = new ProjectARVRReuslt { SN = "SN-RUNNING", BatchId = 17 };
             resultProperty.SetValue(window, originalResult);
-            typeof(ARVRWindow).GetField(busyField, PrivateInstance)!.SetValue(window, true);
+            FieldInfo field = typeof(ARVRWindow).GetField(busyField, PrivateInstance)!;
+            field.SetValue(window, true);
+            Assert.False(await Task.Run(window.CanStartFromCommand));
 
             AssertBusy(initialize);
             AssertBusy(new FlowSocketMsgHandle());
@@ -92,7 +96,8 @@ public sealed class SocketControlTests
             Assert.Equal("SN-RUNNING", config.SN);
             Assert.Same(running.Stream, SocketControl.Current.Stream);
             Assert.True(acknowledgement.IsAwaiting(running.Stream));
-            return Task.CompletedTask;
+            field.SetValue(window, false);
+            Assert.True(await Task.Run(window.CanStartFromCommand));
 
             void AssertBusy(ISocketJsonHandler handler)
             {
@@ -292,7 +297,7 @@ public sealed class SocketControlTests
         });
     }
 
-    private static Task WithSocketWindowAsync(Func<ARVRWindow, ProjectARVRProConfig, SwitchPgAcknowledgement, Task> action) =>
+    internal static Task WithSocketWindowAsync(Func<ARVRWindow, ProjectARVRProConfig, SwitchPgAcknowledgement, Task> action) =>
         ArvrDrawingOverlayCompatibilityTests.RunAsyncOnStaThread(async () =>
         {
             const BindingFlags privateStatic = BindingFlags.Static | BindingFlags.NonPublic;

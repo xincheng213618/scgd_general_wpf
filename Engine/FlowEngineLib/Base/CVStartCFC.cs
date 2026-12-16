@@ -185,6 +185,12 @@ public sealed class CVStartCFC
 				message = flowStatus.ToString();
 			}
 		}
+		else if (!string.IsNullOrWhiteSpace(GetDataString("TerminationNodeId")))
+		{
+			string reason = GetDataString("TerminationReason");
+			if (!string.IsNullOrWhiteSpace(reason))
+				message = reason;
+		}
 		long totalTime = (long)GetTotalTime().TotalMilliseconds;
 		return new FlowRunResult(finishState.StartNodeName ?? string.Empty, SerialNumber, flowStatus, totalTime, message, errorNodeName, errorNodeId)
 		{

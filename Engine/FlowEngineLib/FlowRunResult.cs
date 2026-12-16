@@ -23,6 +23,10 @@ public sealed record FlowRunResult(string StartNodeName, string SerialNumber,
 	[property: Newtonsoft.Json.JsonConverter(typeof(Newtonsoft.Json.Converters.StringEnumConverter))] FlowStatus Status,
 	long TotalTime, string Message, string ErrorNodeName = "", string ErrorNodeId = "")
 {
+	/// <summary>The graph completed successfully. Host processing and product judgments follow this result.</summary>
+	[Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+	public bool Succeeded => Status == FlowStatus.Completed;
+
 	[Newtonsoft.Json.JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
 	public Guid ExecutionId { get; internal init; }
 

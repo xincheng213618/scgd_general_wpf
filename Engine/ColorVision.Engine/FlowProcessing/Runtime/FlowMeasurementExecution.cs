@@ -1,6 +1,5 @@
 using ColorVision.Common.Utilities;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
-using ColorVision.Engine.Services.RC;
 using FlowEngineLib;
 using FlowEngineLib.Base;
 using System;
@@ -14,7 +13,7 @@ public static class FlowMeasurementExecution
     /// <summary>Binds the caller's persisted batch before the first node can publish a result.</summary>
     public static async Task<FlowEngineRun> StartMeasurementAsync(this FlowEngineControl engine,
         string startNodeName, string serialNumber, MeasureBatchModel? batch = null,
-        TimeSpan? executionTimeout = null, CancellationToken cancellationToken = default)
+        TimeSpan? executionTimeout = null, CancellationToken cancellationToken = default, string? flowName = null)
     {
         ArgumentNullException.ThrowIfNull(engine);
         string serial = Tool.SanitizeFileName(serialNumber);
@@ -22,8 +21,7 @@ public static class FlowMeasurementExecution
         Guid executionId = Guid.Empty;
         try
         {
-            FlowEngineRun run = await engine.StartAsync(startNodeName, serial, executionTimeout, cancellationToken,
-                Initialize, static () => MqttRCService.GetInstance().ServiceTokens).ConfigureAwait(false);
+            FlowEngineRun run = await engine.StartAsync(startNodeName, serial, executionTimeout, cancellationToken, Initialize).ConfigureAwait(false);
             if (run.Started)
                 return run with { Completion = ObserveCompletionAsync(run.Completion) };
 
@@ -68,7 +66,7 @@ public static class FlowMeasurementExecution
                 throw;
             }
             FlowRuntimeActivityRegistry.MarkCompleted(executionId, result.Status, result.TotalTime);
-            FlowPerformanceSampler.QueueIfDue(result.SerialNumber, null, null, result.StartNodeName);
+            FlowPerformanceSampler.QueueIfDue(result.SerialNumber, flowName, batch?.Id, result.StartNodeName);
             return result;
         }
     }
