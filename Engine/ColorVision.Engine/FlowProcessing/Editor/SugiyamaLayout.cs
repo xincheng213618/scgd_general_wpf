@@ -464,7 +464,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor
 
         internal static void AlignTerminalPorts(IReadOnlyCollection<STNode> reachable, ConnectionInfo[] connections)
         {
-            // The terminal's main port is above its center. Align only unambiguous forward links.
+            // Align only unambiguous forward links in the fixed-width columns.
             foreach (var outgoing in connections.Where(link => link.Output.Owner is BaseStartNode)
                 .GroupBy(link => (BaseStartNode)link.Output.Owner))
                 Align(outgoing.Key, outgoing.Key.m_op_start, outgoing);
@@ -486,15 +486,17 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 STNodeOption neighbor = port == input ? output : input;
                 if (!reachable.Contains(neighbor.Owner))
                     return;
-                int deltaY = (neighbor.DotTop + neighbor.DotSize / 2) - (port.DotTop + port.DotSize / 2);
-                if (deltaY == 0)
+                Rectangle candidate = terminal.Rectangle;
+                // Right-align Start in its column so narrowing it doesn't lengthen the first wire.
+                if (terminal is BaseStartNode)
+                    candidate.X += Math.Max(0, CVCommonNode.StandardNodeWidth - terminal.Width);
+                candidate.Y += (neighbor.DotTop + neighbor.DotSize / 2) - (port.DotTop + port.DotSize / 2);
+                if (candidate.Location == terminal.Location)
                     return;
 
-                Rectangle candidate = terminal.Rectangle;
-                candidate.Offset(0, deltaY);
                 var canvasNodes = terminal.Owner?.Nodes.Cast<STNode>() ?? reachable;
                 if (!canvasNodes.Any(node => node != terminal && IntersectsWithMargin(candidate, node.Rectangle)))
-                    terminal.Top = candidate.Top;
+                    terminal.Location = candidate.Location;
             }
         }
 

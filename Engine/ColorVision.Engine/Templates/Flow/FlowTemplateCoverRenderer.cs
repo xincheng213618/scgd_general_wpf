@@ -72,6 +72,7 @@ internal static class FlowTemplateCoverRenderer
         var bounds = new Rectangle(Read("Left"), Read("Top"), Read("Width"), Read("Height"));
         if (bounds.Width <= 0 || bounds.Height <= 0) throw new InvalidDataException("Invalid saved node dimensions.");
         var ports = STNodeSavedState.ReadPortLayout(state.Properties);
+        string? savedTitle = state.Properties.TryGetValue("Title", out var titleBytes) ? Encoding.UTF8.GetString(titleBytes) : ports?.Title;
         STNodePreviewAppearance appearance;
         if (node.Schema.NodeType == typeof(STMissingNode))
             appearance = new(ports?.Title ?? "?", Color.Goldenrod, "courier new", 8.25f, FontStyle.Regular, GraphicsUnit.Point, 26, 20, [], [], []);
@@ -82,11 +83,16 @@ internal static class FlowTemplateCoverRenderer
             {
                 defaults.Create();
                 appearance = defaults.CapturePreviewAppearance(state.Properties);
+                if (appearance.EndCap != null)
+                {
+                    // Older terminals had different dimensions. Preserve their origin and room for renamed titles.
+                    bounds.Height = defaults.Height;
+                    bounds.Width = savedTitle == null || savedTitle == appearance.Title ? defaults.Width : Math.Max(bounds.Width, defaults.Width);
+                }
             }
             finally { if (defaults is IDisposable disposable) disposable.Dispose(); }
         }
-        string title = state.Properties.TryGetValue("Title", out var titleBytes) ? Encoding.UTF8.GetString(titleBytes) : ports?.Title ?? appearance.Title;
-        return new(node, state, bounds, appearance with { Title = title }, ports);
+        return new(node, state, bounds, appearance with { Title = savedTitle ?? appearance.Title }, ports);
     }
 
     private static void DrawGrid(Graphics graphics, Size size, STNodeVisualTheme theme)
@@ -125,17 +131,24 @@ internal static class FlowTemplateCoverRenderer
                 }
 
                 Rectangle bounds = node.Bounds;
-                SetRoundedRectangle(outline, bounds, style.CornerRadius);
-                title.Color = theme.TitleSurface(appearance.TitleColor);
                 format.Alignment = StringAlignment.Center;
-
-                var clip = graphics.Save();
-                graphics.SetClip(outline, CombineMode.Intersect);
-                graphics.FillPath(body, outline);
-                graphics.FillRectangle(title, bounds.Left, bounds.Top, bounds.Width, appearance.TitleHeight);
-                graphics.DrawString(appearance.Title, font, Brushes.White, new RectangleF(bounds.Left, bounds.Top + 2, bounds.Width, appearance.TitleHeight), format);
-                graphics.Restore(clip);
-                graphics.DrawPath(border, outline);
+                if (appearance.EndCap is { } cap)
+                {
+                    title.Color = cap.DrawSurface(graphics, bounds, style.CornerRadius, theme, appearance.TitleColor);
+                    graphics.DrawString(appearance.Title, font, title, cap.TitleBounds(bounds), format);
+                }
+                else
+                {
+                    SetRoundedRectangle(outline, bounds, style.CornerRadius);
+                    title.Color = theme.TitleSurface(appearance.TitleColor);
+                    var clip = graphics.Save();
+                    graphics.SetClip(outline, CombineMode.Intersect);
+                    graphics.FillPath(body, outline);
+                    graphics.FillRectangle(title, bounds.Left, bounds.Top, bounds.Width, appearance.TitleHeight);
+                    graphics.DrawString(appearance.Title, font, Brushes.White, new RectangleF(bounds.Left, bounds.Top + 2, bounds.Width, appearance.TitleHeight), format);
+                    graphics.Restore(clip);
+                    graphics.DrawPath(border, outline);
+                }
 
                 if (!node.Source.Schema.IsEnd && node.Source.Inputs.Count(port => !port.Schema.IsEmpty) > 1)
                 {

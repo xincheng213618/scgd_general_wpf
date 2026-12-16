@@ -91,6 +91,43 @@ public sealed class SugiyamaLayoutTests
     }
 
     [Fact]
+    public void CameraCaptureKeepsTerminalsLevelAndEquallySpaced()
+    {
+        StaTest.Run(() =>
+        {
+            using var editor = new STNodeEditor { ClientSize = new Size(1200, 800) };
+            var preset = Assert.IsType<FlowTemplatePreset>(FlowTemplatePresets.Find("flow-camera-capture"));
+            byte[] draft = Convert.FromBase64String(FlowTemplatePresets.CreateDraft(preset).DataBase64);
+            using var snapshot = STNodeEditor.ReadCanvasSnapshot(draft);
+            Assert.All(snapshot.Nodes, node => Assert.Equal(CVCommonNode.StandardNodeMinHeight, node.Height));
+            editor.LoadCanvas(draft);
+            var start = Assert.IsType<MQTTStartNode>(editor.Nodes[0]);
+            var camera = editor.Nodes[1];
+            var end = Assert.IsType<CVEndNode>(editor.Nodes[2]);
+
+            AssertAligned();
+            start.Top += 25;
+            end.Top += 25;
+            new FlowGraphLayoutService(editor).Apply();
+            AssertAligned();
+
+            void AssertAligned()
+            {
+                foreach (var terminal in new CVTerminalNode[] { start, end })
+                {
+                    Assert.Equal(camera.Top, terminal.Top);
+                    Assert.Equal(camera.Bottom, terminal.Bottom);
+                    Assert.Equal(96, terminal.Width);
+                }
+                Assert.True(camera.Left > start.Right);
+                Assert.Equal(camera.Left - start.Right, end.Left - camera.Right);
+                Assert.All(editor.GetConnections(), link =>
+                    Assert.Equal(link.Output.DotTop + link.Output.DotSize / 2, link.Input.DotTop + link.Input.DotSize / 2));
+            }
+        });
+    }
+
+    [Fact]
     public void AutoLayoutAlignsBothTerminalPortsInTheMtfRoiFlow()
     {
         StaTest.Run(() =>

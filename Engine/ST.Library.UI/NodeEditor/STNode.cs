@@ -13,7 +13,7 @@ namespace ST.Library.UI.NodeEditor;
 
 public abstract partial class STNode : INotifyPropertyChanged
 {
-	private const int DefaultTitleHeight = 26;
+	protected const int DefaultTitleHeight = 26;
 	private const int TitleHorizontalPadding = 40;
 	private const int TitleVerticalOffset = 2;
 	private static readonly ConditionalWeakTable<Type, PropertyInfo[]> s_persistentProperties = new();
@@ -453,6 +453,8 @@ public abstract partial class STNode : INotifyPropertyChanged
 
 	protected virtual int OptionRowsTop => TitleHeight;
 
+	protected internal virtual STNodeEndCap EndCap => null;
+
 	public Rectangle MarkRectangle => _MarkRectangle;
 
 	public int TitleHeight
@@ -808,7 +810,7 @@ public abstract partial class STNode : INotifyPropertyChanged
 	{
 		Graphics graphics = dt.Graphics;
 		int cornerRadius = _Owner?.NodeCornerRadius ?? 0;
-		if (_BackColor.A != 0)
+		if (_BackColor.A != 0 && Height > _TitleHeight)
 		{
 			dt.SolidBrush.Color = BackColor;
 			if (cornerRadius > 0)
@@ -841,7 +843,12 @@ public abstract partial class STNode : INotifyPropertyChanged
 		m_sf.LineAlignment = StringAlignment.Center;
 		Graphics graphics = dt.Graphics;
 		SolidBrush solidBrush = dt.SolidBrush;
-		if (_TitleColor.A != 0)
+		Color titleText = _ForeColor;
+		if (EndCap != null)
+		{
+			titleText = EndCap.DrawSurface(graphics, TitleRectangle, _Owner?.NodeCornerRadius ?? 0, _Owner?.VisualTheme, _TitleColor);
+		}
+		else if (_TitleColor.A != 0)
 		{
 			solidBrush.Color = _Owner?.VisualTheme?.TitleSurface(_TitleColor) ?? _TitleColor;
 			int cornerRadius = _Owner?.NodeCornerRadius ?? 0;
@@ -865,12 +872,13 @@ public abstract partial class STNode : INotifyPropertyChanged
 			progressRectangle.Width = (int)Math.Round(progressRectangle.Width * _TitleProgress);
 			if (progressRectangle.Width > 0)
 			{
-				solidBrush.Color = _Owner?.VisualTheme?.TitleProgress(_TitleProgressColor) ?? _TitleProgressColor;
+				Color progress = _Owner?.VisualTheme?.TitleProgress(_TitleProgressColor) ?? _TitleProgressColor;
+				solidBrush.Color = EndCap == null ? progress : Color.FromArgb(progress.A / 5, progress);
 				int cornerRadius = _Owner?.NodeCornerRadius ?? 0;
-				if (cornerRadius > 0)
+				if (cornerRadius > 0 || EndCap != null)
 				{
 					graphics.SmoothingMode = SmoothingMode.AntiAlias;
-					using GraphicsPath nodePath = CreateRoundedRectanglePath(Rectangle, cornerRadius);
+					using GraphicsPath nodePath = EndCap?.CreatePath(Rectangle, cornerRadius) ?? CreateRoundedRectanglePath(Rectangle, cornerRadius);
 					GraphicsState graphicsState = graphics.Save();
 					graphics.SetClip(nodePath, CombineMode.Intersect);
 					graphics.FillRectangle(solidBrush, progressRectangle);
@@ -884,25 +892,27 @@ public abstract partial class STNode : INotifyPropertyChanged
 		}
 		if (_LockOption)
 		{
-			solidBrush.Color = _ForeColor;
-			int num = _Top + _TitleHeight / 2 - 5;
-			graphics.FillRectangle(dt.SolidBrush, _Left + 4, num, 2, 4);
-			graphics.FillRectangle(dt.SolidBrush, _Left + 6, num, 2, 2);
-			graphics.FillRectangle(dt.SolidBrush, _Left + 8, num, 2, 4);
-			graphics.FillRectangle(dt.SolidBrush, _Left + 3, num + 4, 8, 6);
+			solidBrush.Color = titleText;
+			int left = _Left + (EndCap == STNodeEndCap.Right ? 9 : 3);
+			int top = _Top + _TitleHeight / 2 - 5;
+			graphics.FillRectangle(solidBrush, left + 1, top, 2, 4);
+			graphics.FillRectangle(solidBrush, left + 3, top, 2, 2);
+			graphics.FillRectangle(solidBrush, left + 5, top, 2, 4);
+			graphics.FillRectangle(solidBrush, left, top + 4, 8, 6);
 		}
 		if (_LockLocation)
 		{
-			solidBrush.Color = _ForeColor;
-			int num2 = _Top + _TitleHeight / 2 - 5;
-			graphics.FillRectangle(solidBrush, Right - 9, num2, 4, 4);
-			graphics.FillRectangle(solidBrush, Right - 11, num2 + 4, 8, 2);
-			graphics.FillRectangle(solidBrush, Right - 8, num2 + 6, 2, 4);
+			solidBrush.Color = titleText;
+			int left = Right - (EndCap == STNodeEndCap.Left ? 17 : 11);
+			int top = _Top + _TitleHeight / 2 - 5;
+			graphics.FillRectangle(solidBrush, left + 2, top, 4, 4);
+			graphics.FillRectangle(solidBrush, left, top + 4, 8, 2);
+			graphics.FillRectangle(solidBrush, left + 3, top + 6, 2, 4);
 		}
 		string text = OnGetDrawTitle();
-		if (!string.IsNullOrEmpty(text) && _ForeColor.A != 0)
+		if (!string.IsNullOrEmpty(text) && titleText.A != 0)
 		{
-			solidBrush.Color = _ForeColor;
+			solidBrush.Color = titleText;
 			graphics.SmoothingMode = SmoothingMode.HighQuality;
 			graphics.DrawString(text, _Font, solidBrush, GetTitleTextRectangle(), m_sf);
 		}
@@ -910,6 +920,7 @@ public abstract partial class STNode : INotifyPropertyChanged
 
 	protected virtual Rectangle GetTitleTextRectangle()
 	{
+		if (EndCap != null) return EndCap.TitleBounds(TitleRectangle);
 		Rectangle rectangle = TitleRectangle;
 		rectangle.Offset(0, TitleVerticalOffset);
 		return rectangle;

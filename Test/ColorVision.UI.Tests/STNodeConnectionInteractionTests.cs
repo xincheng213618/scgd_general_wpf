@@ -87,6 +87,40 @@ public class STNodeConnectionInteractionTests
         });
     }
 
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(10, true)]
+    public void TerminalHitTestingAndSelectionFollowTheRoundedOuterEdge(int radius, bool dark)
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            var theme = dark ? STNodeVisualTheme.Dark : STNodeVisualTheme.Light;
+            using var editor = new STNodeEditor
+            {
+                VisualTheme = theme, NodeCornerRadius = radius, ShowGrid = false, ShowNodeShadow = false
+            };
+            using var start = new MQTTStartNode { Location = new Drawing.Point(20, 20) };
+            var end = new CVEndNode { Location = new Drawing.Point(200, 20) };
+            start.Create();
+            end.Create();
+            editor.Nodes.AddRange([start, end]);
+            editor.AddSelectedNode(start);
+            editor.AddSelectedNode(end);
+            using var image = (Drawing.Bitmap)editor.GetCanvasImage(new Drawing.Rectangle(0, 0, 340, 130));
+            foreach (var node in new CVTerminalNode[] { start, end })
+            {
+                int outer = node == start ? node.Left + 6 : node.Right - 6;
+                int inner = node == start ? node.Right - 6 : node.Left + 6;
+                int y = node.Top + 6;
+                Assert.Null(editor.FindNodeFromPoint(new Drawing.PointF(outer, y)).Node);
+                Assert.Same(node, editor.FindNodeFromPoint(new Drawing.PointF(inner, y)).Node);
+                Assert.Same(node, editor.FindNodeFromPoint(new Drawing.PointF(outer, node.Top + node.Height / 2)).Node);
+                Assert.Equal(theme.Canvas.ToArgb(), image.GetPixel(outer, y).ToArgb());
+                Assert.NotEqual(theme.Canvas.ToArgb(), image.GetPixel(inner, y).ToArgb());
+            }
+        });
+    }
+
     [Fact]
     public void TerminalLoopPortsShareOneCanvasPointAndRestoreLegacyWires()
     {
@@ -108,7 +142,7 @@ public class STNodeConnectionInteractionTests
             Assert.Equal(ConnectionStatus.Connected, legacySource.GetAllOutputOptions()
                 .Single(option => option.DataType == typeof(CVLoopCFC)).ConnectOption(end.GetAllInputOptions()[2]));
             start.SetFixedSize(CVCommonNode.StandardNodeWidth, CVCommonNode.StandardNodeMinHeight);
-            end.SetFixedSize(112, 86);
+            end.SetFixedSize(112, 44);
 
             using var restored = new ConnectionEditor { EnableEdit = true, LimitCanvasToContentBounds = false };
             restored.LoadCanvas(original.GetCanvasData());
@@ -120,10 +154,13 @@ public class STNodeConnectionInteractionTests
             Assert.Equal(end.Location, restoredEnd.Location);
             foreach (var terminal in new CVDeviceNode[] { restoredStart, restoredEnd })
             {
-                Assert.True(terminal.Width < CVCommonNode.StandardNodeWidth && terminal.Height < CVCommonNode.StandardNodeMinHeight);
-                Assert.True(terminal.Width > terminal.Height);
+                Assert.Equal(CVCommonNode.StandardNodeMinHeight, terminal.Height);
+                Assert.Equal(96, terminal.Width);
                 Assert.Equal(terminal.Rectangle, terminal.TitleRectangle);
                 var appearance = terminal.CapturePreviewAppearance(new Dictionary<string, byte[]>());
+                Assert.Same(terminal == restoredStart ? STNodeEndCap.Left : STNodeEndCap.Right, appearance.EndCap);
+                Assert.Equal("Segoe UI", appearance.FontName);
+                Assert.Equal(Drawing.FontStyle.Regular, appearance.FontStyle);
                 var ports = terminal == restoredStart ? outputs : inputs;
                 for (int row = 0; row < 2; row++)
                 {

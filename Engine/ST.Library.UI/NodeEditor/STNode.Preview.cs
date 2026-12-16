@@ -13,6 +13,7 @@ public sealed record STNodePreviewAppearance(string Title, Color TitleColor, str
     STNodePreviewPort[] Inputs, STNodePreviewPort[] Outputs)
 {
     public int OptionRowsTop { get; init; } = TitleHeight;
+    public STNodeEndCap EndCap { get; init; }
 }
 
 public sealed record STNodePreviewText(Rectangle Bounds, string Label, string Value, bool Centered = false);
@@ -32,7 +33,8 @@ public abstract partial class STNode
         return new STNodePreviewAppearance(Title, TitleColor, Font.Name, Font.Size, Font.Style, Font.Unit,
             TitleHeight, ItemHeight, texts, CapturePorts(GetAllInputOptions()), CapturePorts(GetAllOutputOptions()))
         {
-            OptionRowsTop = this.OptionRowsTop
+            OptionRowsTop = this.OptionRowsTop,
+            EndCap = this.EndCap
         };
     }
 

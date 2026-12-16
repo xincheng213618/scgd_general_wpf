@@ -3,26 +3,19 @@ using ST.Library.UI.NodeEditor;
 
 namespace FlowEngineLib.Base;
 
-/// <summary>Start and End share a single title band with main and loop ports along its edge.</summary>
+/// <summary>Start and End use the full height for the title but keep the standard port rows.</summary>
 public abstract class CVTerminalNode : CVDeviceNode
 {
 	protected CVTerminalNode(string title, string nodeType, string nodeName)
 		: base(title, nodeType, nodeName, "DEV01")
 	{
-		ItemHeight = 22;
-		TitleHeight = 2 * ItemHeight;
+		TitleHeight = StandardNodeMinHeight;
+		Font = new Font("Segoe UI", 9f, FontStyle.Regular);
 	}
 
-	protected override int OptionRowsTop => 0;
-	protected override int MinimumNodeWidth => 112;
-	protected override int MinimumNodeHeight => TitleHeight;
+	protected override int OptionRowsTop => DefaultTitleHeight;
+	protected override int MinimumNodeWidth => 96;
 	protected override bool ShouldDrawOptionText(STNodeOption op) => false;
-
-	protected override void OnCreate()
-	{
-		base.OnCreate();
-		TitleColor = Color.FromArgb(200, Color.Goldenrod);
-	}
 
 	protected override void OnCreated()
 	{

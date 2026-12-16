@@ -61,9 +61,9 @@ related: ["flow.architecture","flow.runtime","flow.workspace","operations.main-w
 `STNodeOption.Text` 值及端口顺序保持不变，因此该规则只释放节点正文的显示空间，
 不改变连线、执行或保存兼容性。自动尺寸计算也只计入实际绘制的端口文字。
 
-`STNode.OptionRowsTop` 控制端口行相对节点顶部的偏移，画布和流程封面共用这个值。普通节点的端口从标题下方排列。Start 和 End 使用横向标题条，侧边上方连接主流程，下方连接循环。旧流程的多个循环槽位共用下方连接点，原端口索引和连线保持不变。打开流程保留节点坐标，自动布局时会尝试将单条向右的主流程连线水平对齐。
+`STNode.OptionRowsTop` 控制端口行相对节点顶部的偏移，画布和流程封面共用这个值。Start 和 End 默认宽 96、高 80，与普通单输入节点等高，长标题可横向扩展。两者用 `STNodeEndCap` 绘制镜像轮廓，外侧为半圆，内侧为接线直边。点选、选中框和流程封面沿用同一轮廓。主流程端口与普通节点的第一行对齐，下方的循环端口兼容旧流程的多个槽位，保留原索引和连线。打开流程保留已保存的坐标。新建预设和自动布局时，单条向右的主流程连线会尽量保持水平，起点在列内靠右以保持间距一致。
 
-`FlowEditorCanvas` 将当前黑白主题映射到 `STNodeEditor.VisualTheme`：画布保留原有方格，降低网格对比度；节点正文、端口、连线和边框随主题切换。标题保留实色背景，`TitleProgress` 继续在整块标题内填充。颜色映射只作用于绘制，不回写节点类别颜色、进度或端口数据类型，也不改变节点尺寸、排列及执行面板。
+`FlowEditorCanvas` 将当前黑白主题映射到 `STNodeEditor.VisualTheme`：画布保留原有方格，降低网格对比度；节点正文、端口、连线和边框随主题切换。普通节点标题保留实色背景。起止节点使用主题强调色的浅底和描边，标题用 Segoe UI 常规字重，进度填充降低不透明度以保持文字可读。颜色映射只作用于绘制，不回写节点类别颜色、进度或端口数据类型，也不改变节点尺寸、排列及执行面板。
 
 当前由 `FlowProcessing/Editor/FlowEditorCanvas.xaml` 声明 `<st:STNodeEditor />`，
 `ViewFlow` 组合 Canvas，`FlowEngineToolWindow` 再承载 standalone `ViewFlow`。

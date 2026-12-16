@@ -10,6 +10,8 @@ namespace FlowEngineLib.End;
 [STNode("全局", CategoryOrder = 0)]
 public class CVEndNode : CVTerminalNode
 {
+	protected override STNodeEndCap EndCap => STNodeEndCap.Right;
+
 	private static readonly ILog logger = LogManager.GetLogger(typeof(CVEndNode));
 
 	private static int endDelayMilliseconds;

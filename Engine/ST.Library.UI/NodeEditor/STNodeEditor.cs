@@ -1603,7 +1603,7 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 
 	private void ProcessMouseClick(STNodeMouseEventArgs e)
 	{
-		if (_ActiveNode != null && m_is_process_mouse_event && PointInRectangle(_ActiveNode.Rectangle, m_pt_in_canvas.X, m_pt_in_canvas.Y))
+		if (_ActiveNode != null && m_is_process_mouse_event && PointInNode(_ActiveNode, m_pt_in_canvas))
 		{
 			_ActiveNode.OnMouseClick(e.WithLocation((int)m_pt_down_in_canvas.X - _ActiveNode.Left, (int)m_pt_down_in_canvas.Y - _ActiveNode.Top));
 		}
@@ -1809,12 +1809,20 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 			{
 				return;
 			}
-			DrawNodeOutline(dt.Graphics, node.Rectangle, _BorderHoverColor, 1f, inset: true);
+			DrawNodeOutline(dt.Graphics, node, _BorderHoverColor, 1f);
 			return;
 		}
 
 		Image image = isActive ? m_img_border_active : (isSelected ? m_img_border_selected : (isHovered ? m_img_border_hover : m_img_border));
-		RenderBorder(dt.Graphics, node.Rectangle, image);
+		if (node.EndCap != null)
+		{
+			Rectangle shadow = node.Rectangle;
+			shadow.Offset(0, 2);
+			using var path = node.EndCap.CreatePath(shadow, _NodeCornerRadius);
+			using var brush = new SolidBrush(Color.FromArgb(32, Color.Black));
+			dt.Graphics.FillPath(brush, path);
+		}
+		else RenderBorder(dt.Graphics, node.Rectangle, image);
 		if (!string.IsNullOrEmpty(node.Mark))
 		{
 			RenderBorder(dt.Graphics, node.MarkRectangle, image);
@@ -1828,9 +1836,11 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 		{
 			float scale = Math.Max(_CanvasScale, 0.2f);
 			bool emphasized = isActive || node.IsSelected;
-			DrawNodeOutline(dt.Graphics, node.Rectangle,
+			if (node.EndCap != null && !emphasized && _HoverNode != node)
+				return; // The end cap already draws its own accent outline.
+			DrawNodeOutline(dt.Graphics, node,
 				emphasized || _HoverNode == node ? _VisualTheme.Accent : _VisualTheme.Border,
-				(emphasized ? 2f : 1f) / scale, inset: true);
+				(emphasized ? 2f : 1f) / scale);
 			return;
 		}
 		if (!isActive && !node.IsSelected)
@@ -1841,20 +1851,22 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 		float canvasScale = Math.Max(_CanvasScale, 0.2f);
 		Color outlineColor = isActive ? _BorderActiveColor : _BorderSelectedColor;
 		float outlineWidth = (isActive ? 2f : 1.5f) / canvasScale;
-		DrawNodeOutline(dt.Graphics, node.Rectangle, outlineColor, outlineWidth, inset: true);
+		DrawNodeOutline(dt.Graphics, node, outlineColor, outlineWidth);
 	}
 
-	private void DrawNodeOutline(Graphics graphics, Rectangle rectangle, Color color, float width, bool inset)
+	private void DrawNodeOutline(Graphics graphics, STNode node, Color color, float width)
 	{
 		GraphicsState graphicsState = graphics.Save();
 		graphics.SmoothingMode = SmoothingMode.AntiAlias;
-		float pathInset = inset ? width / 2f : 0f;
+		Rectangle rectangle = node.Rectangle;
+		float pathInset = width / 2f;
 		RectangleF outlineRectangle = new RectangleF(
 			rectangle.Left + pathInset,
 			rectangle.Top + pathInset,
 			Math.Max(0f, rectangle.Width - pathInset * 2f),
 			Math.Max(0f, rectangle.Height - pathInset * 2f));
-		using GraphicsPath outlinePath = CreateRoundedRectanglePath(outlineRectangle, _NodeCornerRadius);
+		using GraphicsPath outlinePath = node.EndCap?.CreatePath(outlineRectangle, _NodeCornerRadius)
+			?? CreateRoundedRectanglePath(outlineRectangle, _NodeCornerRadius);
 		using Pen outlinePen = new Pen(color, width);
 		graphics.DrawPath(outlinePen, outlinePath);
 		graphics.Restore(graphicsState);
@@ -2767,7 +2779,7 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 			}
 			// A later port wins, with outputs above inputs when their hit areas overlap.
 			m_find.NodeOption = FindHitOption(node.OutputOptions, pt, dotPadding) ?? FindHitOption(node.InputOptions, pt, dotPadding);
-			if (PointInRectangle(node.Rectangle, pt.X, pt.Y))
+			if (PointInNode(node, pt))
 			{
 				m_find.Node = node;
 			}
@@ -2777,6 +2789,14 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 			}
 		}
 		return m_find;
+	}
+
+	private bool PointInNode(STNode node, PointF pt)
+	{
+		if (!PointInRectangle(node.Rectangle, pt.X, pt.Y)) return false;
+		if (node.EndCap == null) return true;
+		using var outline = node.EndCap.CreatePath(node.Rectangle, _NodeCornerRadius);
+		return outline.IsVisible(pt);
 	}
 
 	private STNodeOption FindHitOption(STNodeOptionCollection options, PointF pt, int dotPadding)

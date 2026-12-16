@@ -13,6 +13,8 @@ namespace FlowEngineLib.Start;
 
 public abstract class BaseStartNode : CVTerminalNode, IDisposable
 {
+	protected override STNodeEndCap EndCap => STNodeEndCap.Left;
+
 	private static readonly ILog logger = LogManager.GetLogger(typeof(BaseStartNode));
 
 	public STNodeOption m_op_start;
