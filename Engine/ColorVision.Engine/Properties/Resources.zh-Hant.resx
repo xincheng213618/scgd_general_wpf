@@ -8876,4 +8876,13 @@
   <data name="孔位" xml:space="preserve"><value>孔位</value></data>
   <data name="本地 CV 测量通过串口或直连本地滤轮时，拍照前读取当前孔位，拍照后恢复该孔位并读回确认。" xml:space="preserve"><value>本機 CV 測量透過序列埠或直接連接本機濾輪時，拍照前讀取目前孔位，拍照後恢復該孔位並讀回確認。</value></data>
   <data name="正在收尾…" xml:space="preserve"><value>正在收尾…</value></data>
+  <data name="Camera_AutoAdaptHikIp" xml:space="preserve"><value>自動調整相機 IP</value></data>
+  <data name="Camera_HikIpMismatch" xml:space="preserve"><value>已找到相機 {0}，但相機和電腦網卡不在同一網段，無法連線。&#10;&#10;相機 IP　{1}&#10;網卡 IP　{2}</value></data>
+  <data name="Camera_HikIpConfirm" xml:space="preserve"><value>是否將相機 IP 改為 {0} 並重新連線？&#10;子網路遮罩為 {1}，電腦網路設定維持不變。&#10;&#10;如需保留原相機 IP，請選「否」。</value></data>
+  <data name="Camera_HikIpDeclined" xml:space="preserve"><value>已取消修改，相機 IP 維持不變。</value></data>
+  <data name="Camera_HikIpManual" xml:space="preserve"><value>請在相機面板點選「連線」，確認新位址後再執行。</value></data>
+  <data name="Camera_HikIpRetryFailed" xml:space="preserve"><value>相機 {0} 的 IP 已改為 {1}，但重新連線失敗。請在海康 MVS 中檢查連線和裝置佔用。</value></data>
+  <data name="Camera_HikIpFailed" xml:space="preserve"><value>相機 {0} 自動調整 IP 未完成，請在海康 MVS 中檢查位址。{1}</value></data>
+  <data name="Camera_HikIpUnverified" xml:space="preserve"><value>未能確認相機已使用新位址 {0}。</value></data>
+  <data name="Camera_HikIpConflict" xml:space="preserve"><value>無法確認候選位址可用，或相機、網卡資訊已變更。未執行改址。</value></data>
 </root>

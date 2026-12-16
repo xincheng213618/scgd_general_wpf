@@ -27,7 +27,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         LocalCameraWheelBinding? BoundWheel => null;
         void PrepareMeasurement(IntPtr handle);
         int Open(IntPtr handle, string cameraId, (CameraModel Model, CameraMode Mode) cameraType, TakeImageMode mode, int bpp,
-            bool useHikMvs, int hikBayerQuality, bool hikOutputBgr);
+            bool useHikMvs, int hikBayerQuality, bool hikOutputBgr, HikIpChange? approvedIp = null);
         int SwitchMode(IntPtr handle, TakeImageMode mode, int bpp);
         CameraSensorRoi ReadCameraRoi(IntPtr handle) => throw new NotSupportedException();
         void SetCameraRoi(IntPtr handle, CameraSensorRoi roi) => throw new NotSupportedException();
@@ -130,7 +130,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         }
 
         public int Open(IntPtr handle, string cameraId, (CameraModel Model, CameraMode Mode) cameraType, TakeImageMode mode, int bpp,
-            bool useHikMvs, int hikBayerQuality, bool hikOutputBgr)
+            bool useHikMvs, int hikBayerQuality, bool hikOutputBgr, HikIpChange? approvedIp = null)
         {
             try
             {
@@ -155,7 +155,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 if (cameraType.Mode != CameraMode.CV_MODE)
                     ConfigureFilterWheel(device, (enabled, port, baudRate) => cvCameraCSLib.CM_SetPortComParam(handle, enabled, port, baudRate), cameraType.Mode);
                 using var operation = ReserveWheelForOpen(mode);
-                result = cvCameraCSLib.CM_Open(handle);
+                result = HikCameraIpRecovery.Open(handle, cameraId, cameraType.Model, cameraType.Mode, useHikMvs, approvedIp);
                 if (result != cvErrorDefine.CV_ERR_SUCCESS) throw CreateOpenException("CM_Open", cameraId, result, GetCameraIds);
                 OpenedCalibrationRoi = ReadCalibrationRoi(cameraConfig);
                 return result;

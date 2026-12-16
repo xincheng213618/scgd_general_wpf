@@ -160,7 +160,10 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             }
         }
 
-        public int Open(string cameraId, TakeImageMode takeImageMode, int imageBpp)
+        public int Open(string cameraId, TakeImageMode takeImageMode, int imageBpp) =>
+            HikCameraIpRecovery.WithConfirmation(approved => OpenCore(cameraId, takeImageMode, imageBpp, approved));
+
+        internal int OpenCore(string cameraId, TakeImageMode takeImageMode, int imageBpp, HikIpChange? approvedIp)
         {
             lock (SyncRoot)
             {
@@ -216,7 +219,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                     bool hikOutputBgr = getHikOutputBgr();
                     CameraPreviewColorOrder previewColorOrder = CameraRealtimeFramePipeline.ResolveHikColorOrder(
                         cameraType.Model, cameraType.Mode, useHikMvs, hikOutputBgr);
-                    int result = native.Open(manager, cameraId, cameraType, takeImageMode, imageBpp, useHikMvs, hikBayerQuality, hikOutputBgr);
+                    int result = native.Open(manager, cameraId, cameraType, takeImageMode, imageBpp, useHikMvs, hikBayerQuality, hikOutputBgr, approvedIp);
                     if (result == cvErrorDefine.CV_ERR_SUCCESS && !native.IsOpen(manager))
                         throw new InvalidOperationException("本地相机返回打开成功，但未建立会话。");
                     if (native.IsOpen(manager))
@@ -355,7 +358,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 else
                 {
                     if (!autoConnect) throw new InvalidOperationException("本地相机尚未打开，请先连接相机。");
-                    result = Open(config.CameraID?.Trim() ?? string.Empty, mode, (int)config.ImageBpp);
+                    // An unattended flow must not hold the session lock waiting for an IP confirmation.
+                    result = OpenCore(config.CameraID?.Trim() ?? string.Empty, mode, (int)config.ImageBpp, null);
                     if (result == cvErrorDefine.CV_ERR_SUCCESS) config.TakeImageMode = mode;
                 }
                 if (result != cvErrorDefine.CV_ERR_SUCCESS)

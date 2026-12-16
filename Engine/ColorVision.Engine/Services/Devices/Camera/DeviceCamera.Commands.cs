@@ -19,6 +19,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
     public partial class DeviceCamera
     {
         internal const int LocalAutoFocusCanceledCode = -2;
+        internal const int LocalIpChangeDeclinedCode = -3;
         internal const string VidMotorJogEvent = "JogVidMotor";
         internal readonly record struct LocalMotorTravelLimit(int Minimum, int Maximum);
         private object? motorMovePreviewSync;
@@ -75,7 +76,13 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     record.MsgReturn = new MsgReturn
                     {
                         MsgID = record.MsgID, EventName = eventName, DeviceCode = Code,
-                        Code = failure == null ? 0 : canceled ? LocalAutoFocusCanceledCode : -1,
+                        Code = failure switch
+                        {
+                            null => 0,
+                            HikIpDeclinedException => LocalIpChangeDeclinedCode,
+                            _ when canceled => LocalAutoFocusCanceledCode,
+                            _ => -1
+                        },
                         Message = canceled ? EngineLocalization.Get(eventName == "FocusAnalysis" ? "FocusAnalysis_Stopped" : "CameraPanel_AutoFocusStopped") : failure?.Message ?? "ok",
                         Data = failure is LocalMotorTravelLimitException limit ? new LocalMotorTravelLimit(limit.Minimum, limit.Maximum) : data!
                     };

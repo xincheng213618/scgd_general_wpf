@@ -677,6 +677,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 if (!_disposed && Controls.CameraPanelState.GetMotorOpenWarning(Device.LocalCameraSession, previousVersion) is { } warning)
                     MessageBox1.Show(this, warning, "ColorVision");
             }
+            catch (HikIpDeclinedException) { }
             catch (Exception ex)
             {
                 log.Error("Local camera connection failed.", ex);

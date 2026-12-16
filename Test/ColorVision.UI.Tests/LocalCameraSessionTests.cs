@@ -1429,7 +1429,7 @@ public class LocalCameraSessionTests
         public int OpenedHikBayerQuality;
         public bool OpenedHikOutputBgr;
         public int Open(IntPtr handle, string cameraId, (CameraModel Model, CameraMode Mode) cameraType, TakeImageMode mode, int bpp,
-            bool useHikMvs, int hikBayerQuality, bool hikOutputBgr)
+            bool useHikMvs, int hikBayerQuality, bool hikOutputBgr, HikIpChange? approvedIp = null)
         {
             Opens++;
             OnOpen?.Invoke();

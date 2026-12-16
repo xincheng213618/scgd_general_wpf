@@ -7906,4 +7906,13 @@ Continue investigating with the original error below.</value></data>
   <data name="孔位" xml:space="preserve"><value>Position</value></data>
   <data name="本地 CV 测量通过串口或直连本地滤轮时，拍照前读取当前孔位，拍照后恢复该孔位并读回确认。" xml:space="preserve"><value>For local CV measurements with a serial or directly bound filter wheel, read its position before capture, then restore and verify it afterward.</value></data>
   <data name="正在收尾…" xml:space="preserve"><value>Finalizing…</value></data>
+  <data name="Camera_AutoAdaptHikIp" xml:space="preserve"><value>Automatically adjust camera IP</value></data>
+  <data name="Camera_HikIpMismatch" xml:space="preserve"><value>Found camera {0}, but it cannot connect because the camera and PC adapter are on different subnets.&#10;&#10;Camera IP  {1}&#10;Adapter IP  {2}</value></data>
+  <data name="Camera_HikIpConfirm" xml:space="preserve"><value>Change the camera IP to {0} and reconnect?&#10;Subnet mask: {1}. PC network settings will stay unchanged.&#10;&#10;Choose No to keep the current camera IP.</value></data>
+  <data name="Camera_HikIpDeclined" xml:space="preserve"><value>Canceled. The camera IP is unchanged.</value></data>
+  <data name="Camera_HikIpManual" xml:space="preserve"><value>Click Connect on the camera panel and confirm the new IP before running again.</value></data>
+  <data name="Camera_HikIpRetryFailed" xml:space="preserve"><value>The IP of camera {0} changed to {1}, but reconnection failed. Check the connection and device access in Hikrobot MVS.</value></data>
+  <data name="Camera_HikIpFailed" xml:space="preserve"><value>Automatic IP adjustment for camera {0} did not complete. Check the address in Hikrobot MVS. {1}</value></data>
+  <data name="Camera_HikIpUnverified" xml:space="preserve"><value>Could not verify the new camera address {0}.</value></data>
+  <data name="Camera_HikIpConflict" xml:space="preserve"><value>Address availability could not be verified or the camera or adapter changed. No address was assigned.</value></data>
 </root>

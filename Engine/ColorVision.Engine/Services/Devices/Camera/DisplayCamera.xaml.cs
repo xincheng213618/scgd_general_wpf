@@ -2139,7 +2139,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
             try
             {
                 int previousVersion = Device.LocalCameraSession.ConnectionVersion;
-                (bool isSuccess, string errorMessage) = await Task.Run(() => OpenLocalVideoInternal(restoreSharedPreview));
+                (bool isSuccess, string errorMessage) = await Task.Run(() =>
+                    HikCameraIpRecovery.WithConfirmation(approved => OpenLocalVideoInternal(restoreSharedPreview, approved)));
                 if (IsDisposed) return;
                 if (!isSuccess)
                 {
@@ -2177,6 +2178,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     && CameraPanelState.GetMotorOpenWarning(Device.LocalCameraSession, previousVersion) is { } warning)
                     MessageBox1.Show(Application.Current.GetActiveWindow(), warning, "ColorVision");
             }
+            catch (HikIpDeclinedException) { }
             catch (Exception ex)
             {
                 logger.Error("启动本地视频失败", ex);
@@ -2198,13 +2200,13 @@ namespace ColorVision.Engine.Services.Devices.Camera
             }
         }
 
-        private (bool isSuccess, string errorMessage) OpenLocalVideoInternal(bool restoreSharedPreview)
+        private (bool isSuccess, string errorMessage) OpenLocalVideoInternal(bool restoreSharedPreview, HikIpChange? approvedIp)
         {
             lock (_localVideoHandleSync)
             {
                 if (IsDisposed) return (false, string.Empty);
-                if (restoreSharedPreview) return OpenSharedLocalVideo(reuseOpenSessionOnly: true);
-                if (Device.CameraBackend.OpensLocally) return OpenSharedLocalVideo();
+                if (restoreSharedPreview) return OpenSharedLocalVideo(null, reuseOpenSessionOnly: true);
+                if (Device.CameraBackend.OpensLocally) return OpenSharedLocalVideo(approvedIp);
                 _sharedLocalVideo = false;
                 try
                 {
@@ -2213,19 +2215,20 @@ namespace ColorVision.Engine.Services.Devices.Camera
                         Device.EnsureLocalCameraAvailable();
                         Device.CameraBackend.BeginLocalOpen(video: true);
                     }
-                    var result = OpenLocalVideoInternalCore();
+                    var result = OpenLocalVideoInternalCore(approvedIp);
                     if (!result.isSuccess) ReleaseFailedLocalVideo();
                     return result;
                 }
                 catch (Exception ex)
                 {
                     ReleaseFailedLocalVideo();
+                    if (ex is HikIpConfirmationRequired) throw;
                     return (false, ex.Message);
                 }
             }
         }
 
-        private (bool isSuccess, string errorMessage) OpenSharedLocalVideo(bool reuseOpenSessionOnly = false)
+        private (bool isSuccess, string errorMessage) OpenSharedLocalVideo(HikIpChange? approvedIp, bool reuseOpenSessionOnly = false)
         {
             bool commandStarted = false;
             try
@@ -2238,7 +2241,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 {
                     bool isOpen = session.IsOpen;
                     if (reuseOpenSessionOnly && (!isOpen || session.HasRegisteredPreview)) return (false, string.Empty);
-                    int result = isOpen ? session.SwitchMode(TakeImageMode.Live, 8) : session.Open(Device.Config.CameraID, TakeImageMode.Live, 8);
+                    int result = isOpen ? session.SwitchMode(TakeImageMode.Live, 8) : session.OpenCore(Device.Config.CameraID, TakeImageMode.Live, 8, approvedIp);
                     if (result != cvErrorDefine.CV_ERR_SUCCESS) throw LocalCameraCaptureService.CreateNativeException("进入本地视频模式失败", result);
                     session.UseOpened(handle =>
                     {
@@ -2253,7 +2256,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 }
                 return (true, string.Empty);
             }
-            catch (Exception ex)
+            catch (Exception ex) when (ex is not HikIpConfirmationRequired)
             {
                 logger.Error("打开共享本地视频失败", ex);
                 return (false, ex.Message);
@@ -2285,7 +2288,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             return result;
         }
 
-        private (bool isSuccess, string errorMessage) OpenLocalVideoInternalCore()
+        private (bool isSuccess, string errorMessage) OpenLocalVideoInternalCore(HikIpChange? approvedIp)
         {
             string configuredCameraId = Device.Config.CameraID ?? string.Empty;
             CameraModel cameraModel = Device.Config.CameraModel;
@@ -2309,15 +2312,16 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
             int nErr = cvErrorDefine.CV_ERR_UNKNOWN;
             logger.Info("CM_Open");
-            if (!TryOpenLocalVideoCamera(cameraModel, cameraMode, out nErr, out string errorMessage))
+            if (!TryOpenLocalVideoCamera(cameraModel, cameraMode, cameraId, approvedIp, out nErr, out string errorMessage))
             {
+                if (approvedIp != null) return (false, errorMessage);
                 string retryCameraId = ResolveLocalCameraId(ignoreConfiguredId: true);
                 if (!string.IsNullOrWhiteSpace(retryCameraId) && !retryCameraId.Equals(cameraId, StringComparison.OrdinalIgnoreCase))
                 {
                     logger.Warn($"CM_Open failed, retry with refreshed CameraID. errorCode={nErr}, error={errorMessage}, old={cameraId}, new={retryCameraId}");
                     ApplyLocalVideoCameraSettings(retryCameraId);
                     cameraId = retryCameraId;
-                    if (!TryOpenLocalVideoCamera(cameraModel, cameraMode, out nErr, out errorMessage))
+                    if (!TryOpenLocalVideoCamera(cameraModel, cameraMode, cameraId, null, out nErr, out errorMessage))
                     {
                         return (false, errorMessage);
                     }
@@ -2378,7 +2382,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             if (result != cvErrorDefine.CV_ERR_SUCCESS) throw LocalCameraCaptureService.CreateNativeException("设置本地视频位深失败", result);
         }
 
-        private bool TryOpenLocalVideoCamera(CameraModel cameraModel, CameraMode cameraMode, out int errorCode, out string errorMessage)
+        private bool TryOpenLocalVideoCamera(CameraModel cameraModel, CameraMode cameraMode, string cameraId, HikIpChange? approvedIp, out int errorCode, out string errorMessage)
         {
             var physicalConfig = Device.PhyCamera?.Config?.CameraCfg;
             JObject cameraConfig = physicalConfig == null ? new JObject() : JObject.Parse(LocalCameraSession.BuildCameraConfigurationJson(physicalConfig));
@@ -2395,7 +2399,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 return false;
             }
 
-            errorCode = cvCameraCSLib.CM_Open(m_hCamHandle);
+            errorCode = HikCameraIpRecovery.Open(m_hCamHandle, cameraId, cameraModel, cameraMode, useHikMvs, approvedIp);
             if (errorCode != cvErrorDefine.CV_ERR_SUCCESS)
             {
                 errorMessage = GetCameraErrorMessage(errorCode);

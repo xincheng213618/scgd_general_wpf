@@ -5315,4 +5315,13 @@
   <data name="孔位" xml:space="preserve"><value>孔位</value></data>
   <data name="本地 CV 测量通过串口或直连本地滤轮时，拍照前读取当前孔位，拍照后恢复该孔位并读回确认。" xml:space="preserve"><value>本地 CV 测量通过串口或直连本地滤轮时，拍照前读取当前孔位，拍照后恢复该孔位并读回确认。</value></data>
   <data name="正在收尾…" xml:space="preserve"><value>正在收尾…</value></data>
+  <data name="Camera_AutoAdaptHikIp" xml:space="preserve"><value>自动适配相机 IP</value></data>
+  <data name="Camera_HikIpMismatch" xml:space="preserve"><value>已找到相机 {0}，但相机和电脑网卡不在同一网段，无法连接。&#10;&#10;相机 IP　{1}&#10;网卡 IP　{2}</value></data>
+  <data name="Camera_HikIpConfirm" xml:space="preserve"><value>是否将相机 IP 改为 {0} 并重新连接？&#10;子网掩码为 {1}，电脑网络设置保持不变。&#10;&#10;如需保留原相机 IP，请选“否”。</value></data>
+  <data name="Camera_HikIpDeclined" xml:space="preserve"><value>已取消修改，相机 IP 保持不变。</value></data>
+  <data name="Camera_HikIpManual" xml:space="preserve"><value>请在相机面板点击“连接”，确认新地址后再运行。</value></data>
+  <data name="Camera_HikIpRetryFailed" xml:space="preserve"><value>相机 {0} 的 IP 已改为 {1}，但重连失败。请在海康 MVS 中检查连接和设备占用。</value></data>
+  <data name="Camera_HikIpFailed" xml:space="preserve"><value>相机 {0} 自动适配 IP 未完成，请在海康 MVS 中检查地址。{1}</value></data>
+  <data name="Camera_HikIpUnverified" xml:space="preserve"><value>未能确认相机已使用新地址 {0}。</value></data>
+  <data name="Camera_HikIpConflict" xml:space="preserve"><value>无法确认候选地址可用，或相机、网卡信息已变化。未执行改址。</value></data>
 </root>

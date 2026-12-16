@@ -386,7 +386,7 @@ public class LocalCameraOwnershipTests
         public void PrepareMeasurement(IntPtr handle) { }
         public int SwitchMode(IntPtr handle, TakeImageMode mode, int bpp) => cvErrorDefine.CV_ERR_CAM_TYPE_NOT;
         public int Open(IntPtr handle, string cameraId, (CameraModel Model, CameraMode Mode) cameraType, TakeImageMode mode, int bpp,
-            bool useHikMvs, int hikBayerQuality, bool hikOutputBgr) { Opens++; opened = OpenResult == cvErrorDefine.CV_ERR_SUCCESS; return OpenResult; }
+            bool useHikMvs, int hikBayerQuality, bool hikOutputBgr, HikIpChange? approvedIp = null) { Opens++; opened = OpenResult == cvErrorDefine.CV_ERR_SUCCESS; return OpenResult; }
         public void Close(IntPtr handle) { if (!FailClose) opened = false; }
         public void DetachCallback(IntPtr handle) { }
         public void Release(IntPtr handle) { Releases++; }

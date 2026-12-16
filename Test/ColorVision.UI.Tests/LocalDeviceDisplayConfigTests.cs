@@ -124,6 +124,17 @@ public class LocalDeviceDisplayConfigTests
     }
 
     [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LegacyHikIpToggleIsIgnoredWithoutChangingOtherCameraPreferences(bool oldValue)
+    {
+        var json = new JObject { ["AutoAdaptHikCameraIp"] = oldValue, ["UseHikMvs"] = false };
+        var config = json.ToObject<DisplayCameraConfig>()!;
+        Assert.False(config.UseHikMvs);
+        Assert.Null(JObject.FromObject(config)["AutoAdaptHikCameraIp"]);
+    }
+
+    [Theory]
     [InlineData("{}", HikBayerQuality.AcceleratedQ2)]
     [InlineData("{\"HikBayerQuality\":3}", HikBayerQuality.AcceleratedQ2)]
     [InlineData("{\"HikBayerQuality\":0}", HikBayerQuality.AcceleratedQ2)]
@@ -157,6 +168,7 @@ public class LocalDeviceDisplayConfigTests
                     window.Show();
                     var section = Assert.IsType<StackPanel>(window.FindName("AcquisitionFields"));
                     var fields = section.Children.OfType<DockPanel>().ToDictionary(field => Assert.IsAssignableFrom<PropertyInfo>(field.Tag).Name);
+                    Assert.DoesNotContain("AutoAdaptHikCameraIp", fields.Keys);
                     var quality = Assert.Single(fields[nameof(DisplayCameraConfig.HikCaptureBayerMode)].Children.OfType<ComboBox>());
                     var choices = quality.Items.Cast<KeyValuePair<object?, string>>().ToArray();
                     Assert.Equal(6, choices.Length);

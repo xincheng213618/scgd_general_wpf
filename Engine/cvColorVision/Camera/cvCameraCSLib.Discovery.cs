@@ -133,8 +133,19 @@ namespace cvColorVision
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_GetCameraIDV1",  CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         private static extern int GetAllCameraIDV1Native(CameraModel eMdl, StringBuilder sn, int len);
 
-        private static int GetAllCameraIDV1(CameraModel model, StringBuilder buffer, int capacity, bool allowDownload = true, CancellationToken cancellationToken = default) =>
-            OptionalCameraRuntime.Invoke(model, () => GetAllCameraIDV1Native(model, buffer, capacity), allowDownload, cancellationToken);
+        // A second MVS enumeration can invalidate the SDK-owned device list before it is copied.
+        private static readonly object HikDeviceListGate = new();
+
+        public static T WithHikDeviceList<T>(Func<T> operation)
+        {
+            lock (HikDeviceListGate) return operation();
+        }
+
+        private static int GetAllCameraIDV1(CameraModel model, StringBuilder buffer, int capacity, bool allowDownload = true, CancellationToken cancellationToken = default)
+        {
+            int Discover() => GetAllCameraIDV1Native(model, buffer, capacity);
+            return OptionalCameraRuntime.Invoke(model, () => model == CameraModel.HK_USB ? WithHikDeviceList(Discover) : Discover(), allowDownload, cancellationToken);
+        }
       
         public static int GetAllCameraIDV1(CameraModel eMdl, ref string szText)
         {
