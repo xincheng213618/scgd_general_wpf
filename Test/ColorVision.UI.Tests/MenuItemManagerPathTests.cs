@@ -42,7 +42,8 @@ public sealed class MenuItemManagerPathTests
     [Fact]
     public void SearchRefreshUsesTheEditedOwnerAndRestoresTheVisibleSelection()
     {
-        StaTest.Run(() =>
+        // ShowDetail creates a ComboBox that inherits styles from the shared WPF application.
+        WpfTestHost.Invoke(() =>
         {
             MenuItemSetting leaf = Item(LocalTarget, "leaf", "Action", "local");
             MenuItemManagerWindow editor = CreateEditor(

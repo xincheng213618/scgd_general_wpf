@@ -5,7 +5,6 @@ using ColorVision.UI.Maintenance;
 using ColorVision.Update;
 using System.Globalization;
 using System.IO;
-using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -899,9 +898,7 @@ public sealed class StorageMaintenanceTests
                     new() { Name = MaintenanceText.Title, Description = MaintenanceText.Description, Type = ConfigSettingType.TabItem,
                         ViewType = typeof(PreviewMaintenancePage), Order = 850 }
                 ];
-                ConstructorInfo constructor = typeof(SettingWindow).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null,
-                    [typeof(IEnumerable<ConfigSettingMetadata>)], null) ?? throw new InvalidOperationException("The isolated settings constructor must remain available.");
-                SettingWindow window = (SettingWindow)constructor.Invoke([settings]);
+                SettingWindow window = new(settings);
                 StorageMaintenanceControl? page = null;
                 try
                 {
@@ -951,9 +948,7 @@ public sealed class StorageMaintenanceTests
             for (int index = 0; index < 6; index++)
                 settings.Add(new() { Name = $"诊断选项 {index + 1}", Description = "合成设置用于验证长页面的滚动与分区，不修改运行参数。",
                     Section = ConfigSettingConstants.SectionDiagnostics, BindingName = nameof(PreviewSettings.EnableDiagnostics), Source = values, Order = 610 + index });
-            ConstructorInfo constructor = typeof(SettingWindow).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null,
-                [typeof(IEnumerable<ConfigSettingMetadata>)], null) ?? throw new InvalidOperationException("The isolated settings constructor must remain available.");
-            SettingWindow window = (SettingWindow)constructor.Invoke([settings]);
+            SettingWindow window = new(settings);
             try
             {
                 Grid host = Assert.IsType<Grid>(window.Content);
