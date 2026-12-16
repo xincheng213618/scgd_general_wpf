@@ -29,7 +29,7 @@ related: ["algorithms.index","engine.template-design","flow.templates","engine.r
 
 服务型 `Algorithm*` 在 `SendCommand` 中打包 `CVTemplateParam`、文件路径和设备信息，经 `MQTTAlgorithm` 发给执行端。计算实现、路径可见性和服务版本不一定都在本仓库中；文档中的请求字段不能证明服务支持所有组合。
 
-Flow 模板仍属于 Templates：`TemplateFlow` 保存画布与包，`FlowProcessing/Editor` 编辑，`FlowExecutionSession` / `FlowHeadlessExecutionService` 把快照交给节点执行内核。最终业务完成需要等宿主最终化，不能仅以某节点或引擎完成事件代替。
+`TemplateFlow` 保存画布与流程包，`FlowProcessing/Editor` 负责编辑。共享会话和项目窗口通过 `StartMeasurementAsync` 绑定批次，由 `FlowEngineControl` 执行节点图。业务完成还要核对所属会话或项目的后处理与输出。
 
 ## 按问题选择证据
 

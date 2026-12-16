@@ -39,7 +39,7 @@ Conoscope 用于 VAM/锥镜图像观察、关注点采样、色域和对比度�
 
 | 阶段 | 当前判据 | 不代表什么 |
 | --- | --- | --- |
-| Flow 返回 | `ConoscopeFlowCaptureResult.Started` 仅检查返回对象非空，`Completed` 检查 `FlowStatus.Completed` | 不代表已经找到测量文件，也不是原生设备安全确认 |
+| Flow 返回 | `FlowEngineManager.RunFlowAsync(flowTemplate)` 返回引擎结果。`ConoscopeFlowCaptureResult.Started` 只检查返回对象非空，只有 `FlowStatus.Completed` 才查询测量文件 | 与底层 `FlowEngineRun.Started` 含义不同，仍需核对文件、显示和设备状态 |
 | 相机回包 | 等待 `MsgRecordState.Success / Fail / Timeout`，只有 `Success` 继续找文件 | 不代表文件已经落地或本地可读 |
 | 找到文件 | `HasFile` 表示得到非空路径；查找器接受通过头部/校正能力检查的 CVCIE 或校正 CVRAW | 不证明三个通道已完整加载或最终渲染成功 |
 | 窗口操作成功 | 业务成功且有文件时调用 `OpenConoscope`，然后将按钮操作标为成功 | 不等待文档首屏或完整 XYZ 加载 |

@@ -5,7 +5,7 @@ status: "current"
 summary: "流程编辑器的打开与保存步骤、导出/删除范围、切换提示和工作区隔离；区分当前画布与已保存模板。"
 aliases: ["流程设计","拖节点","节点参数","保存流程","ViewFlow","FlowEditorCanvas","ActiveFlowParam","FlowTemplateWorkspaceController","流程编辑器","流程引擎模板管理","自动对齐","适应全部节点"]
 code_paths: ["Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowEngineManager.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowTemplateWorkspaceController.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorCanvas.xaml","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorCanvas.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEngineToolWindow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorOperations.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowNodeContextMenuService.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowRepeatRegionWindow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/IvRepeatCsv.cs"]
-related: ["flow.architecture","flow.editor","flow.templates","flow.session","flow.headless","ui.property-grid"]
+related: ["flow.architecture","flow.editor","flow.templates","flow.session","ui.property-grid"]
 ---
 
 # 流程编辑器：画布与工作区文档命令
@@ -127,11 +127,11 @@ ARVRPro、KB 的流程编辑按钮在未选择模板时仍可打开空白独立�
 
 ## 当前画布与已保存版本
 
-UI 手动运行及未指定模板的运行接口读取当前画布，可执行尚未保存的编辑。指定模板的运行接口只使用本次成功选择返回的快照，选择失败或快照失效时停止启动。Quartz `FlowJob` 在主工作区运行并等待最终化，任务有模板绑定时选择该模板的已保存内容，旧任务无绑定时沿用当前画布。`HeadlessFlowJob` / `RunSavedFlowHeadlessAsync` 在独立运行时按 `FlowKey` 读取已保存模板。
+UI 手动运行及未指定模板的运行接口读取当前画布，可执行尚未保存的编辑。指定模板的运行接口只使用本次成功选择返回的快照，选择失败或快照失效时停止启动。Quartz `FlowJob` 在主工作区运行并等待最终化，任务有模板绑定时选择该模板的已保存内容，旧任务无绑定时沿用当前画布。
 
-定时任务和按已保存模板运行的无界面入口都要求 `FlowKey` 对应唯一模板。旧模板共享同一资源而产生重复标识时，任务编辑器不提供这些模板，已有绑定会报告重复标识并停止启动。
+任务绑定的 `FlowKey` 必须唯一。旧模板共享同一资源而产生重复标识时，任务编辑器不提供这些模板，已有绑定会报告重复标识并停止启动。
 
-因此启用读取已保存模板的入口前，应保存并确认 `FlowKey`、起始节点和实际版本；无界面请求创建后的字节副本不再随继续编辑变化。执行完成判据见[执行会话](./execution.md)，无界面边界见[隔离执行](../../04-api-reference/algorithms/templates/flow-engine.md)。
+启用定时任务前，先保存画布，确认绑定的模板、起始节点和实际版本。执行完成判据见[执行会话](./execution.md)。
 
 ## 故障定位与验证
 
@@ -142,7 +142,7 @@ UI 手动运行及未指定模板的运行接口读取当前画布，可执行�
 | 保存提示版本冲突 | 保留需要的画布修改，再刷新核对配置库中的已保存版本 |
 | 导出缺少刚编辑的节点 | 确认画布已保存，再核对模板管理器选中的导出对象和包内画布 |
 | 刷新或切换被取消 | 是否选择取消、保存校验或写入失败；程序化切换是否遇到未保存修改。此时应保留原画布与历史，先处理修改再重试 |
-| 改了画布但调度像没变 | 区分 `FlowJob` 与 `HeadlessFlowJob`，核对当前画布和已保存版本 |
+| 改了画布但调度像没变 | 核对任务绑定的 `FlowKey`、已保存的内容和主工作区是否有未保存修改 |
 | 快速切模板显示错对象 | generation、latest-wins 和失败恢复，不只看下拉框文字 |
 | 图能运行但参数不对 | 节点属性、设备/模板绑定及输入来源；再进入[执行诊断](./execution.md) |
 

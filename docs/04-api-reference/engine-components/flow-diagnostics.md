@@ -5,18 +5,18 @@ status: "current"
 summary: "Flow本地诊断SQLite快照、节点尝试与Incident事件列表的读写边界；快照不保证包含未保存画布，终态持久化与业务结果分开，中断恢复不续跑节点，心跳不是判死条件。"
 aliases: ["离线节点分析","FlowAnalysisDataSource","流程运行诊断","流程 Incident 管理","复制稳定标识","定位当前画布节点","NodeExecutionFailed","NodeTimeout","PostProcessFailed","流程诊断快照","FlowTemplateSnapshotFactory","进程中断恢复","流程心跳","节点执行尝试","诊断记录未完成","Incident确认关闭","异常事件管理","FlowExecutionJournal","FlowExecutionJournalCoordinator","FlowExecutionJournalScope","FlowRunRecord","FlowNodeAttempt","FlowTemplateSnapshot","FlowIncidentService","FlowIncidentManagementWindow","FlowOwnerProcessState","RunRecovered","流程分析","阶段耗时","FlowNodeTiming","InspectFlowIncident","inspect_flow_incident","诊断选中事故","ListFlowIncidents","list_flow_incidents","InspectRecordedFlowTemplate","inspect_recorded_flow_template","留存流程模板","InspectFlowRunHistory","inspect_flow_run_history","流程运行历史对照","CompareRecordedFlowTemplates","compare_recorded_flow_templates","留存流程配置差异","InspectFlowRunEvents","inspect_flow_run_events","流程运行事件续读","ListFlowRuns","list_flow_runs","留存流程运行发现","InspectFlowRunAttempts","inspect_flow_run_attempts","运行节点尝试续读"]
 code_paths: ["Engine/ColorVision.Engine/FlowProcessing/Diagnostics","Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowTemplateWorkspaceController.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowExecutionSession.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowRunFinalizer.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalFlowNodeBase.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalFindLuminousAreaNode.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalFrameFileService.cs","Engine/ColorVision.Engine/Services/FlowDiagnostics","ColorVision/Copilot/Capabilities/CopilotFlowIncidentInspectionService.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotInspectFlowIncidentTool.cs","ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowIncident.cs","UI/ColorVision.Common/Interfaces/Copilot/CopilotFlowIncidentContext.cs","ColorVision/Copilot/Capabilities/CopilotFlowIncidentQueryService.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotListFlowIncidentsTool.cs","ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowIncidents.cs","ColorVision/Copilot/Capabilities/CopilotRecordedFlowTemplateInspectionService.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotInspectRecordedFlowTemplateTool.cs","ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.RecordedFlowTemplate.cs","ColorVision/Copilot/Capabilities/CopilotFlowRunHistoryInspectionService.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotInspectFlowRunHistoryTool.cs","ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowRunHistory.cs","ColorVision/Copilot/Capabilities/CopilotRecordedFlowTemplateComparisonService.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotCompareRecordedFlowTemplatesTool.cs","ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.RecordedFlowTemplateComparison.cs","ColorVision/Copilot/Capabilities/CopilotRecordedFlowTemplateComparisonService.Cursor.cs","ColorVision/Copilot/Capabilities/CopilotFlowRunEventInspectionService.cs","ColorVision/Copilot/Capabilities/CopilotFlowRunEventInspectionService.Cursor.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotInspectFlowRunEventsTool.cs","ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowRunEvents.cs","Engine/ColorVision.Engine/FlowProcessing/Integration/FlowCopilotService.cs","UI/ColorVision.Common/Interfaces/Copilot/CopilotSensitiveTextRedactor.cs","ColorVision/Copilot/Capabilities/CopilotFlowRunQueryService.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotListFlowRunsTool.cs","ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowRuns.cs","ColorVision/Copilot/Skills/colorvision-flow-diagnostics","ColorVision/Copilot/Capabilities/CopilotFlowRunAttemptInspectionService.cs","ColorVision/Copilot/Capabilities/CopilotFlowRunAttemptInspectionService.Cursor.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotInspectFlowRunAttemptsTool.cs","ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowRunAttempts.cs"]
-related: ["flow.session","flow.templates","flow.headless","operations.data","ui.sqlite-storage","copilot.mcp-server"]
+related: ["flow.session","flow.templates","flow.measurement","operations.data","ui.sqlite-storage","copilot.mcp-server"]
 ---
 
 # Flow 运行诊断、中断恢复与 Incident 处置
 
-使用“流程 Incident 管理”查看异常事件、关联运行和节点尝试，或核对进程退出后的遗留记录。`FlowExecutionJournal` 是共享执行会话的本地诊断存储，不是业务执行器：有记录不证明设备动作或外部交付成功，没有记录也不证明流程未运行。业务完成以[共享会话最终化](../../01-user-guide/workflow/execution.md)及所属项目输出为准；[隔离无界面执行](../algorithms/templates/flow-engine.md)不会自动获得这套共享会话记录。
+使用“流程 Incident 管理”查看异常事件、关联运行和节点尝试，或核对进程退出后的遗留记录。`FlowExecutionJournal` 是共享执行会话的本地诊断存储，不是业务执行器：有记录不证明设备动作或外部交付成功，没有记录也不证明流程未运行。业务完成以[共享会话最终化](../../01-user-guide/workflow/execution.md)及所属项目输出为准。直接接入[Flow 测量](../algorithms/templates/flow-engine.md)的项目另行维护批次和诊断。
 
 “中断恢复”是将确认失去拥有进程的遗留运行记录标为失败，并保留异常证据；它不续跑节点、不重放设备请求、不重做后处理，也不回滚 MySQL 批次或文件。
 
 ## 打开并查询异常事件
 
-从流程编辑器工具栏点击“流程 Incident 管理”。窗口读取整份本地诊断库，不自动筛选为当前画布的流程，也不是全部运行记录列表。首次加载会构造 `FlowIncidentService`，可能初始化或迁移 SQLite 表、payload 字段与索引，删除旧的 TemplateId + hash 唯一索引，并设置 WAL / busy timeout；打开窗口不属于严格零写入检查。
+从画布右下角依次打开“流程分析 → 异常记录”，进入“流程 Incident 管理”。即使当前流程没有运行记录，也能查询本机所有流程的异常。只读数据源和从异常记录打开的运行分析不显示这个入口。首次打开异常记录会构造 `FlowIncidentService`，可能初始化或迁移 SQLite 表、payload 字段与索引，删除旧的 TemplateId + hash 唯一索引，并设置 WAL / busy timeout。
 
 1. 选择状态，按需填写严重级别、类型或搜索文本。
 2. 点击“刷新”，或在搜索框按 Enter，应用当前筛选并回到第一页。窗口每页 50 条，翻页沿用上次已应用的筛选。当前页因记录减少而超出范围时，显示实际最后一页。
@@ -38,7 +38,7 @@ related: ["flow.session","flow.templates","flow.headless","operations.data","ui.
 | 操作 | 结果与限制 |
 | --- | --- |
 | 打开运行分析 | 按所选运行 ID 打开分析，支持带业务批次和无业务批次的本地运行日志。优先定位 Incident 关联的节点尝试。旧汇总缺少可用运行关联时，提示并显示稳定标识 |
-| 定位当前画布节点 | 当前流程与记录的 FlowKey 相同，或正 TemplateId 相同后，尝试按 NodeId 定位；不会切换模板、加载诊断快照或比较版本/hash。定位成功也不能证明画布就是运行时版本 |
+| 定位当前画布节点 | 需从画布右下角的流程分析进入，且异常包含 NodeId。当前流程与记录的 FlowKey 相同，或正 TemplateId 相同时尝试定位。不会切换模板、加载诊断快照或比较版本/hash。定位成功也不能证明画布就是运行时版本 |
 | 复制稳定标识 | 复制 IncidentId、RunRecordId、RunKey、FlowKey、TemplateId、NodeId；不包含快照正文或 SN |
 
 ## Copilot 正式事故诊断
@@ -107,7 +107,7 @@ ARVRPro 的现场只读窗口可将数据库路径、来源标签和完整运行
 
 `PreProcessTiming` 和 `SocketMessageUiTiming` 的 INFO 门槛只控制日志输出，与业务超时、判定无关。日志级别和覆盖阶段从节点和窗口实现核对。
 
-`FlowPerformanceSampler` 在引擎完成后尝试后台采样，两类入口共用 30 秒节流。请求、采样的时间分别看 `RequestedAt`、`SampledAt`；`QueueDelayMs` 有助识别线程池拥塞。直接用 `FlowControl` 的入口可能没有业务批次或模板名，需按 SN、起始节点和时间关联。采样缺失可能来自首样本、并发占用或读取失败。持续未完成的流程没有中途样本。
+`FlowPerformanceSampler` 在引擎完成后尝试后台采样，按 30 秒节流。请求、采样的时间分别看 `RequestedAt`、`SampledAt`。`QueueDelayMs` 有助识别线程池拥塞。未记录批次或模板名时，结合 SN、起始节点和时间关联。采样缺失可能来自首样本、并发占用或读取失败。持续未完成的流程没有中途样本。
 
 CPU / I/O 速率基于两次实际读取之间的窗口。进程 I/O 包括文件、网络与设备活动，不能当作磁盘物理吞吐。系统 CPU 在超过 64 个逻辑处理器时只代表调用线程所在的处理器组。内存和线程池是读取时快照；`SamplingMs` 只计读取。日志不含频率或温度，判断降频仍需独立现场证据。
 

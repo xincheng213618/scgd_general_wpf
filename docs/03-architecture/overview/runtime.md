@@ -190,7 +190,7 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 | 服务树或设备控件为空 | `ServiceManager` 在数据库连接可用时加载 TypeServices、TerminalServices、DeviceServices 和 GroupResources；按[设备服务链](../../04-api-reference/engine-components/device-service-chain.md)核对数据库与对象装配 |
 | 数据库模板不可见 | `TemplateControl` 连接可用时发现 IITemplateLoad 并调用 Load；程序集发现、数据库和具体加载器均需核对，见[模板注册与持久化](../components/templates/design.md) |
 | 设备在线但不能执行 | 按[RC 注册与就绪](../../04-api-reference/engine-components/rc-registration.md)区分连接、令牌、服务快照和设备状态 |
-| 图已结束但业务未完成 | 先识别[Flow 执行路径](../components/engine/flow-engine.md)：共享会话还有前后处理与最终化；无界面裸请求及直接持有 FlowControl 的项目有各自完成契约 |
+| 图已结束但业务未完成 | 从[Flow 执行路径](../components/engine/flow-engine.md)确认调用方。共享会话查看 `RunFinalized`，项目窗口核对本次运行后的判定、保存及协议回写 |
 
 ## 验证入口与缺口
 

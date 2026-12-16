@@ -4,17 +4,17 @@ knowledge_type: "topic"
 status: "current"
 summary: "从工作流程面板或流程编辑器开始执行；流程停止请求与结果返回按启动准备、引擎和前后处理收尾分阶段判断，区分当前画布、诊断快照、执行耗时和结果落库；停止请求不保证设备停稳。"
 aliases: ["工作流程","流程编辑器","流程启动","流程运行","流程卡住","流程没结束","执行流程","停止流程","已经取消执行","执行耗时","流程后处理","RunFlowCommand","StopFlowCommand","RunFinalized","执行调试","StopFlow","CVBaseServerNode","FlowExecutionSession","FlowJob"]
-code_paths: ["Engine/ColorVision.Engine/FlowProcessing/Runtime/DisplayFlow.xaml","Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml","Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowExecutionSession.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowRunExecutor.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowRunFinalizer.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowControl.cs","Engine/ColorVision.Engine/FlowProcessing/PostProcess/PostProcessExecution.cs","Engine/ColorVision.Engine/FlowProcessing/PostProcess/IVL/IvScanPostProcessor.cs","Engine/ColorVision.Engine/FlowProcessing/PostProcess/IVL/IVPlotWindow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Scheduling/FlowJob.cs"]
-related: ["flow.architecture","flow.templates","flow.workspace","flow.headless","flow.diagnostics"]
+code_paths: ["Engine/ColorVision.Engine/FlowProcessing/Runtime/DisplayFlow.xaml","Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml","Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowExecutionSession.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowMeasurementExecution.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowRunFinalizer.cs","Engine/FlowEngineLib/FlowEngineControl.Execution.cs","Engine/ColorVision.Engine/FlowProcessing/PostProcess/PostProcessExecution.cs","Engine/ColorVision.Engine/FlowProcessing/PostProcess/IVL/IvScanPostProcessor.cs","Engine/ColorVision.Engine/FlowProcessing/PostProcess/IVL/IVPlotWindow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Scheduling/FlowJob.cs"]
+related: ["flow.architecture","flow.templates","flow.workspace","flow.measurement","flow.diagnostics"]
 ---
 
 # 流程执行：启动、停止与最终化
 
-从“工作流程”面板或“流程编辑器”点击“执行流程”，运行对应工作区的节点图。本页说明启动前提、停止行为，以及如何区分引擎结束、后处理完成和结果落库。共享业务链由 `FlowExecutionSession` 编排；项目窗口直接持有 `FlowControl` 的入口可能使用自己的完成规则。
+从“工作流程”面板或“流程编辑器”点击“执行流程”，运行对应工作区的节点图。`FlowExecutionSession` 负责批次、前后处理和最终化。ARVRPro 和 KB 等项目窗口使用同一节点图引擎，项目判定、保存和协议回写由各项目完成。
 
 `ViewFlow.NodeExecutionCompleted` 在会话接受当前运行的一次节点结束通知后发布，携带批次 ID、SN、节点身份和状态码；旧 SN、未匹配的节点尝试及重复结束通知不会发布。该事件表示节点收尾，整图完成、后处理和诊断写入各自有独立时序。订阅者须快速返回，将耗时工作转交后台。订阅者异常会被隔离记录，不中断流程节点收尾。
 
-编辑与保存见[工作区](./design.md)，数据库/包格式见[模板持久化](../../04-api-reference/engine-components/template-flow-chain.md)。不需要 UI 批次和前后处理的裸图运行见[无界面执行](../../04-api-reference/algorithms/templates/flow-engine.md)。
+编辑与保存见[工作区](./design.md)，数据库和包格式见[模板持久化](../../04-api-reference/engine-components/template-flow-chain.md)，调用入口见[Flow 测量接入](../../04-api-reference/algorithms/templates/flow-engine.md)。
 
 在流程编辑器右上角打开“流程处理”，进入“预处理”页签。点击“添加”后，选择带名称和用途说明的动作卡片，再点击“添加”，即可在右侧编辑参数。所有已启用动作在每次流程启动前按列表顺序执行，修改自动保存。旧配置的 `TemplateNames` 字段会被忽略，避免界面隐藏的旧限制影响执行。首次创建预处理配置时，默认启用一条“缓存大小清理”，超过 100 GiB 后清理到 50 GiB；已有配置中的启用状态、目录和容量设置继续保留，已删除的动作不会自动补回。清理会永久删除配置目录内匹配的旧文件，使用前应确认缓存目录；具体范围与文件保护边界见[缓存清理](../../04-api-reference/extensions/flow-node.md#节点目录与右键菜单)。
 
@@ -35,7 +35,7 @@ related: ["flow.architecture","flow.templates","flow.workspace","flow.headless",
 | 业务批次可以创建 | MySQL 已连接时，在启动引擎前写入 `MeasureBatchModel`；未连接时使用仅驻留内存的批次，不向配置库保存结果 |
 | 前处理通过，起始节点就绪 | 前处理拒绝时不启动引擎；随后最多等待5秒的起始节点准备，再尝试启动 |
 
-所选起点只通向本地执行节点时，可跳过注册中心和 token 检查，由断线的 MQTT/MQTT V5 起点在进程内分发。未连线的远程节点和仅从其他起点可达的远程节点不会阻止运行。条件分支的可能出口中只要能到达远程节点，就需要服务就绪。节点还可能有自己的文件、设备或环境要求。5秒是启动准备等待，不是整图执行上限；共享会话没有向 `FlowRunExecutor` 设置整图超时，节点自身仍可报告超时。
+所选起点只通向本地执行节点时，可跳过注册中心和 token 检查，由断线的 MQTT/MQTT V5 起点在进程内分发。未连线的远程节点和仅从其他起点可达的远程节点不会阻止运行。条件分支的可能出口中只要能到达远程节点，就需要服务就绪。节点还可能有自己的文件、设备或环境要求。起点准备最多等待 5 秒。手动运行默认不设整图超时，定时任务可设置引擎执行超时，节点另有各自的超时规则。
 
 运行请求采用非等待式预约：从选择指定模板或等待当前模板快照开始，一直占用到最终收尾结束。期间的重复请求立即拒绝，返回结果的 API 返回 `null`，按钮入口不启动，也不排队。即使请求指定了另一个模板，也不会停止当前流程、替换画布或改写原执行摘要。选择失败、快照过期或启动异常时同样释放预约，后续请求可重新尝试。
 
@@ -76,14 +76,14 @@ related: ["flow.architecture","flow.templates","flow.workspace","flow.headless",
 | 请求停止时的阶段 | 后续行为 |
 | --- | --- |
 | 启动准备或前处理 | 取消后等待已进入的前处理动作返回，跳过剩余动作和节点图；已创建的批次会尝试写入取消状态 |
-| 节点图尚未结束 | `FlowRunExecutor` 停止本次运行并返回取消结果，然后进入收尾。停止调用不等待硬件停稳 |
+| 节点图尚未结束 | `FlowEngineControl` 只停止本次运行，按取消结果进入收尾。停止调用不等待硬件停稳 |
 | 引擎已结束，正在收尾或后处理 | 引擎终态在 UI 通知送达前已经确定，等待通知期间点击停止仍保留该结果。后处理继续等待已进入的处理返回，最终状态由引擎结果和后处理策略计算 |
 
 流程停止时，尚未启动进程的命令行脚本节点会跳过脚本。已经启动的进程仍受该节点的超时配置约束，停止后的脚本结果不会交给下游节点。脚本超过配置的时限时，流程终态和节点诊断均记录超时。脚本的每次调用用独立的诊断消息 ID 配对开始与结束，同一 SN 重试时旧进程迟到的取消通知仍归于原调用。
 
 引擎已启动且有批次时，后处理也会在图失败、取消或超时后执行，并非仅成功后执行。各处理器应根据批次状态决定自己的行为。尚未启动图的前处理拒绝/取消不走这条后处理链。
 
-没有活动生命周期、但底层 `FlowControl.IsFlowRun` 仍为真时，停止入口才直接调用底层停止。刷新工作区也会先取消并等待收尾，不能用刷新绕过仍未返回的前后处理。
+没有活动会话但当前控制器仍在运行时，`StopFlow()` 调用 `FlowEngineControl.Stop()`。刷新工作区会先请求取消并等待收尾。即使图已经结束，也要等已进入的前后处理返回。
 
 停止只发出取消请求，不立即解除画布只读；前后处理或收尾仍未返回时，继续等待其结束后才能编辑。停止等待提示独立于执行摘要：后处理期间请求停止保留已有引擎结果和失败摘要，不将已经完成的引擎结果改写为“已取消”；启动前已取消的会话在退出时才显示取消结果。空闲时调用停止不清除上次执行摘要。
 
@@ -91,8 +91,8 @@ related: ["flow.architecture","flow.templates","flow.workspace","flow.headless",
 
 | 信号或结果 | 能确认什么 |
 | --- | --- |
-| `FlowControl.FlowCompleted` | 底层图给出终止结果；结果可能是成功、失败、取消或超时 |
-| `EngineExecutionCompleted` | 会话完成引擎阶段的收尾尝试，尚未执行共享后处理。`FlowExecutionCompleted` 是它的过时兼容别名 |
+| `FlowEngineRun.Completion` | 本次图启动或执行的结果。启动是否被接受见 `Started`，结果状态和原因见 `Status`、`Message` |
+| `EngineExecutionCompleted` | 共享会话已尝试完成引擎阶段的收尾，尚未执行共享后处理。`FlowControlData.FlowStatus` 表示引擎状态 |
 | `RunFinalized` / `FlowRunFinalizedData` | 已等待本链匹配的后处理返回，并计算 `FinalOutcome`；仍需分别核对持久化与项目外部输出 |
 
 引擎成功时，必需后处理失败使 `FinalOutcome` 为 `Failed`；仅警告级失败为 `SucceededWithWarnings`；没有失败则为 `Succeeded`。引擎本身失败、取消或超时时，后处理不会将其提升为成功。后处理调度整体抛错会作为一项警告结果返回，需查看 `PostProcessResults`，不能只读取引擎状态。
@@ -127,16 +127,16 @@ IVL 相机 CSV 和内置曲线按成功的 XYZ POI 主记录关联，同组明�
 | `RunFlowAndWaitForFinalizationAsync()` | 返回最终结果，应读取 `FinalOutcome` 与 `PostProcessResults`；未进入最终化时可返回 `null`，启动异常也可能抛出 |
 | `FlowJob.Execute()` | 在 WPF Dispatcher 上执行任务绑定的已保存模板，沿主工作区的流程链等待最终化，再写入 `context.Result`。旧的未绑定任务继续运行当前主工作区流程 |
 
-`FlowJob` 将 `Succeeded` / `SucceededWithWarnings` 映射为成功，并将实际流程名、批次号和失败后处理摘要写入[任务历史](../../04-api-reference/ui-components/ColorVision.Scheduler.md)。计划任务启动被拒绝时，已识别的原因直接进入历史，例如开始节点未连接或缺少节点组件。启动诊断无需操作员确认弹窗。部分 `Projects/*` 窗口直接监听 `FlowCompleted` 后执行自己的 `Processing`、导出或协议响应，须继续核对所属项目的完成规则。
+`FlowJob` 将 `Succeeded` / `SucceededWithWarnings` 映射为成功，并将实际流程名、批次号和失败后处理摘要写入[任务历史](../../04-api-reference/ui-components/ColorVision.Scheduler.md)。计划任务启动被拒绝时，已识别的原因直接进入历史，例如开始节点未连接或缺少节点组件。启动诊断无需操作员确认弹窗。
 
 ## 耗时与落库状态
 
-从画布右下角打开“流程分析”，查看留存的节点耗时、执行时序和消息。窗口可在同流程的记录和全部流程的近期记录之间切换。本机诊断窗口的工具栏提供“数据库清理”，可在打开的维护窗口选择数据源。ARVRPro 的批次测量图像和算法结果可从项目主窗口或结果统计的“流程结果查询”打开。
+从画布右下角打开“流程分析”，查看留存的节点耗时、执行时序和消息。窗口可在同流程的记录和全部流程的近期记录之间切换。在本机分析窗口点击[异常记录](../../04-api-reference/engine-components/flow-diagnostics.md#打开并查询异常事件)，可跨流程查看超时、失败和中断事件，默认显示待处置的记录。点击“数据库清理”可在维护窗口选择数据源。ARVRPro 的批次测量图像和算法结果可从项目主窗口或结果统计的“流程结果查询”打开。
 
 | 字段或现象 | 判读方式 |
 | --- | --- |
-| `FlowControlData.TotalTime` / `FlowJobResult.TotalTime` | 正常图终止时来自引擎结果；执行器合成的取消结果没有填充此值，不能把0解释为没有运行 |
-| 批次 `TotalTime` / journal `ElapsedMs` | 会话计时从创建批次前开始，到收到执行器结果、进入最终化时停止；包含前处理及启动等待，不包含后处理和随后诊断收尾的耗时 |
+| `FlowControlData.TotalTime` / `FlowJobResult.TotalTimeMs` | 来自引擎记录的本次图执行耗时，单位为毫秒。未启动时可能为 0，不能据此判断是否进入过前处理 |
+| 批次 `TotalTime` / journal `ElapsedMs` | 会话计时从创建批次前开始，到收到本次运行结果、进入最终化时停止；包含前处理及启动等待，不包含后处理和随后诊断收尾的耗时 |
 | 后处理耗时 | 查看后处理日志、事件中的 `elapsedMs`，或各 `PostProcessExecutionResult` 的开始/结束时间；不能直接由上述总耗时推算 |
 | 最终结果已返回，但批次仍是旧状态 | 会话捕获并记录 MySQL 批次完成更新失败；必需后处理失败后的批次更新也可能失败 |
 | 最终结果已返回，但本地诊断未完成 | 节点记录等待是有界的，journal 终态写入也可能失败；继续查存储错误和对应记录 |
@@ -165,7 +165,7 @@ IVL 相机 CSV 和内置曲线按成功的 XYZ POI 主记录关联，同组明�
 | 执行前 | 按运行未启动、提示刷新服务、起始节点缺失 | 工作区加载、所选起点及其连线。可到达远程节点时再查注册中心/token |
 | 模板选择 | 提示未保存修改或模板正在切换 | 指定模板的运行请求未取得有效快照；先处理当前画布修改，再等待目标选择完成后重试，不会回退运行旧图或其它模板 |
 | 批次/前处理 | 立即报错或报告前处理失败 | MySQL 批次创建、输入参数和前处理日志 |
-| 启动准备 | 摘要显示未能从所选起点启动，或已有流程正在运行 | 并发拒绝先等待完成或停止；其他拒绝核对起点、后续连线、流程占用和设备/服务就绪。“流程启动准备”日志的 `ReadinessSucceeded=false` 表示准备未通过，准备成功但 `Started=false` 表示随后启动被拒绝；不能直接归因为 MQTT 断线 |
+| 启动准备 | 未能从所选起点启动，或已有流程正在运行 | 等待上一次运行完成，确认所选起点及连线、设备和服务就绪。`Started=false` 时查看本次启动结果的消息 |
 | 设备节点 | 等待超时、无响应、返回码异常 | 设备 Code、连接、MQTT/串口/IP 与对应设备日志 |
 | 模板节点 | 节点结束但数值不对 | 模板版本、阈值、图片来源和校准数据 |
 | 最终化/数据 | 引擎结束但最终失败或看不到结果 | 后处理策略与异常、批次/SN、数据库与文件写入结果 |
@@ -179,7 +179,7 @@ IVL 相机 CSV 和内置曲线按成功的 XYZ POI 主记录关联，同组明�
 
 ## 源码与验证边界
 
-`DisplayFlow.xaml` 的执行/停止命令绑定到 `ViewFlow`。同目录 `FlowExecutionSession.cs` 负责启动与收尾，`FlowRunExecutor.cs` 负责等待和取消，`FlowControl.cs` 连接底层引擎；`FlowRunFinalizer.cs` 和 `PostProcess/PostProcessExecution.cs` 负责后处理及最终状态。
+`DisplayFlow.xaml` 的执行和停止命令绑定到 `ViewFlow`。`FlowExecutionSession.cs` 通过 `StartMeasurementAsync` 启动本次测量，`FlowEngineControl.Execution.cs` 负责就绪等待、取消、超时和结果返回。`FlowRunFinalizer.cs` 与 `PostProcess/PostProcessExecution.cs` 负责后处理及最终状态。
 
 验收时用实际会话检查后处理与旧版持久化的顺序、停止阶段与耗时范围、当前画布与诊断快照的差异，并确认结果写入目标 MySQL 或 SQLite。
 

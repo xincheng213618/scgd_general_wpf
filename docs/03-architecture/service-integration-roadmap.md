@@ -115,7 +115,7 @@ flowchart TB
 - 设备实现和旧服务适配放在 `Engine/ColorVision.Engine/Services/**`，Flow 原语保留在 `Engine/FlowEngineLib/`；不让设备 UI 各自实现一套协议。
 - 中立算法继续使用 `UI/ColorVision.Algorithms` 的输入、结果和 provider 契约，不能为旧表/消息加入 Engine DAO 依赖。Engine 历史结果继续通过既有 handler 链；两条结果链在合适的适配层衔接，见[结果交接契约](../04-api-reference/engine-components/result-handoff-chain.md)。
 - 客户判定、MES/外部协议和客户导出继续由 `Projects/` 负责。新运行及结果契约向这些消费者提供稳定入口，不能把客户规则放进通用 native 算法。
-- `ColorVisionServiceHost` 继续负责特权维护。若未来确需无人值守或崩溃隔离，另设普通权限的测量工作进程；不要把全部相机 SDK 和算法塞进权限服务。现有 `FlowHeadlessExecutionService` 可以作为复用起点，但不等于已完成 Windows 服务化、无 UI 依赖和独立进程交付。
+- `ColorVisionServiceHost` 继续负责特权维护。若未来确需无人值守或崩溃隔离，另设普通权限的测量工作进程；不要把全部相机 SDK 和算法塞进权限服务。当前流程任务依赖主工作区和 WPF Dispatcher，独立进程仍需另行设计和验证。
 - 多进程部署还需解决设备唯一所有者、配置/结果目录和账户权限。当前本地配置在用户目录，不能假定后台服务账户会读到同一份配置；显式迁移目录和访问权限应随该阶段设计。
 
 ## 分阶段实施与验收
@@ -206,7 +206,7 @@ B 和 C 可按项目需求交错推进，但同一能力应先明确配置与结
 
 | 仓库/工作区 | 初始版本锚点 | 关键核对入口 |
 | --- | --- | --- |
-| ColorVision 主仓库 | `7e5e5c930`，含已有未提交资源生成文件变更 | 本文 `code_paths`；另含 `FlowProcessing/Runtime/FlowHeadlessExecutionService.cs`、`Services/ServiceInitializer.cs`、`Archive/` |
+| ColorVision 主仓库 | `7e5e5c930`，含已有未提交资源生成文件变更 | 本文 `code_paths`；另含 `Services/ServiceInitializer.cs`、`Archive/` |
 | `cvwindowsservice` | `c427404e` | `CVWindowsServiceLib/Service/MQTTServiceNodeManager.cs`、`CVRepositoryLib/Services/Comm/SysResourceService.cs`、`CVWindowsServiceLib/Device/CVBaseDeviceControl.cs`、`FlowPlugin/FlowDevice.cs`、`CVArchivedLib/ArchivedJob.cs`、宿主及基础库 `.csproj` |
 | `scgd_internal_dll` | `2a57108e`，含未提交 C++ 修改和新增文件 | `cvCameraItem/cvCameraItem/cvCamera.h`、`cvCalibration.h`、`cvSpectrometer.h`、`cvFlow.h`、`cvCameraTCL.vcxproj`；与主仓库托管绑定及实际调用对照 |
 
