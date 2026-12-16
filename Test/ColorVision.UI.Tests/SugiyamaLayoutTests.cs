@@ -1,8 +1,12 @@
 using ColorVision.Engine.FlowProcessing.Editor;
 using ColorVision.Engine.Templates.Flow;
+using FlowEngineLib;
+using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
 using FlowEngineLib.End;
+using FlowEngineLib.Logical;
 using FlowEngineLib.Node.OLED;
+using FlowEngineLib.Node.POI;
 using FlowEngineLib.Start;
 using ST.Library.UI.NodeEditor;
 using System.Drawing;
@@ -12,7 +16,7 @@ namespace ColorVision.UI.Tests;
 public sealed class SugiyamaLayoutTests
 {
     [Fact]
-    public void AutoLayoutReducesPortCrossingsAndReordersMergeInputs()
+    public void AutoLayoutMinimizesCrossingsWithoutReorderingPortsBasedOnTitle()
     {
         StaTest.Run(() =>
         {
@@ -44,11 +48,76 @@ public sealed class SugiyamaLayoutTests
 
             new SugiyamaLayout(connections, 40, 35, 220, 80).Execute(start);
 
-            // The crossing-reduction swaps reverse the capture order produced by the barycenter sweeps.
-            Assert.True(second.Top < first.Top);
-            Assert.True(upper.Top < lower.Top);
-            Assert.Equal(new[] { merge.Inputs[1], merge.Inputs[0], merge.Inputs[2], merge.DataIn }, merge.GetAllInputOptions());
+            // With distinct sockets on both ends, this order has five crossings. Reversing both
+            // columns adds one at the start and one at the merge. A title never makes ports interchangeable.
+            Assert.True(first.Top < second.Top);
+            Assert.True(lower.Top < upper.Top);
+            Assert.Equal(new[] { merge.Inputs[0], merge.Inputs[1], merge.Inputs[2], merge.DataIn }, merge.GetAllInputOptions());
             Assert.Equal((17, 25), (disconnected.Left, disconnected.Top));
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void AutoLayoutMatchesCieAndPoiSocketsAndIgnoresAndConnectionOrder(bool reverse)
+    {
+        StaTest.Run(() =>
+        {
+            using var editor = new STNodeEditor { EnableHistory = true, ClientSize = new Size(1700, 780) };
+            using var start = new MQTTStartNode();
+            var camera = new LVCameraNode();
+            var points = new BuildPOINode { Top = 20 };
+            var calibration = new CalibrationNode { Top = 240 };
+            var measure = new RealPOINode();
+#pragma warning disable CS0618 // These two analysis steps belong to the existing POI workflow.
+            var first = new POIAnalysisNode { ZIndex = 2 };
+            var second = new POIAnalysisNode { ZIndex = 3 };
+#pragma warning restore CS0618
+            var join = new LogicalANDNode { Title = "分析完成" };
+            var end = new CVEndNode();
+            STNode[] nodes = [start, camera, points, calibration, measure, first, second, join, end];
+            foreach (STNode node in nodes)
+            {
+                node.Create();
+                editor.Nodes.Add(node);
+            }
+            void Link(STNode source, STNode target, string? port = null)
+            {
+                var output = source.GetAllOutputOptions().Single(option => option.DataType == typeof(CVStartCFC));
+                var input = target.GetAllInputOptions().Single(option => target == join ? option.DataType == typeof(object)
+                    : port != null ? option.Text == port : option.DataType == typeof(CVStartCFC));
+                Assert.Equal(ConnectionStatus.Connected, output.ConnectOption(input));
+            }
+            Link(start, camera);
+            Link(camera, points);
+            Link(camera, calibration);
+            Link(points, measure, "IN_POI");
+            Link(calibration, measure, "IN_CIE");
+            Link(measure, first);
+            Link(measure, second);
+            Link(reverse ? second : first, join);
+            Link(reverse ? first : second, join);
+            Link(join, end);
+            var inputs = join.GetAllInputOptions();
+            var wires = editor.GetConnections().Select(edge => (edge.Output, edge.Input)).ToHashSet();
+            var before = nodes.Select(node => node.Location).ToArray();
+            editor.ClearHistory();
+            var layout = new FlowGraphLayoutService(editor);
+            layout.Apply();
+            var after = nodes.Select(node => node.Location).ToArray();
+            Assert.Equal(calibration.Left, points.Left);
+            Assert.True(calibration.Bottom < points.Top);
+            Assert.True(first.Bottom < second.Top);
+            Assert.Equal(inputs, join.GetAllInputOptions());
+            Assert.True(wires.SetEquals(editor.GetConnections().Select(edge => (edge.Output, edge.Input))));
+            editor.Undo();
+            Assert.Equal(before, nodes.Select(node => node.Location));
+            editor.Redo();
+            Assert.Equal(after, nodes.Select(node => node.Location));
+            layout.Apply();
+            Assert.Equal(after, nodes.Select(node => node.Location));
+            Assert.Equal(inputs, join.GetAllInputOptions());
         });
     }
 
@@ -123,6 +192,67 @@ public sealed class SugiyamaLayoutTests
                 Assert.Equal(camera.Left - start.Right, end.Left - camera.Right);
                 Assert.All(editor.GetConnections(), link =>
                     Assert.Equal(link.Output.DotTop + link.Output.DotSize / 2, link.Input.DotTop + link.Input.DotSize / 2));
+            }
+        });
+    }
+
+    [Fact]
+    public void LogicalAndKeepsOneInputPointAndTerminalHeightAfterLayoutAndReload()
+    {
+        StaTest.Run(() =>
+        {
+            using var editor = new STNodeEditor { ClientSize = new Size(1200, 800) };
+            using var start = new MQTTStartNode();
+            var upper = new CalibrationNode { Title = "A" };
+            var lower = new CalibrationNode { Title = "B" };
+            var join = new LogicalANDNode { Location = new Point(-200, 60) };
+            var end = new CVEndNode();
+            foreach (var node in new STNode[] { start, upper, lower, join, end })
+            {
+                node.Create();
+                editor.Nodes.Add(node);
+            }
+            foreach (var branch in new[] { upper, lower })
+            {
+                Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(branch.GetAllInputOptions().Single()));
+                var inputs = join.GetAllInputOptions();
+                var point = new PointF(join.Left, inputs[0].DotTop + inputs[0].DotSize / 2);
+                Assert.Same(inputs[^1], editor.FindNodeFromPoint(point).NodeOption);
+                Assert.Equal(ConnectionStatus.Connected, branch.GetAllOutputOptions().Single().ConnectOption(inputs[^1]));
+            }
+            Assert.Equal(ConnectionStatus.Connected, join.GetAllOutputOptions().Single().ConnectOption(end.m_in_start));
+            new FlowGraphLayoutService(editor).Apply();
+            AssertAligned(join, end);
+            Assert.Equal(join.Left - upper.Right, end.Left - join.Right);
+
+            // Simulate a saved, fixed-size hub from before the full-height title.
+            join.Title = "逻辑与";
+            join.SetFixedSize(CVCommonNode.StandardNodeWidth, 86);
+            var detached = new LogicalANDNode();
+            detached.Create();
+            detached.OnLoadNode(STNodeSavedState.Parse(join.GetSaveData()).Properties);
+            AssertAligned(detached, end);
+            using var restored = new STNodeEditor();
+            restored.LoadCanvas(editor.GetCanvasData());
+            using var restoredStart = restored.Nodes.OfType<MQTTStartNode>().Single();
+            var restoredJoin = restored.Nodes.OfType<LogicalANDNode>().Single();
+            Assert.Equal(join.Location, restoredJoin.Location);
+            Assert.Equal(5, restored.GetConnections().Length);
+            AssertAligned(restoredJoin, restored.Nodes.OfType<CVEndNode>().Single());
+
+            static void AssertAligned(LogicalANDNode hub, CVEndNode end)
+            {
+                Assert.Equal(end.Size, hub.Size);
+                Assert.Equal("AND", hub.Title);
+                Assert.Equal(end.Top, hub.Top);
+                Assert.Equal(hub.Rectangle, hub.TitleRectangle);
+                var appearance = hub.CapturePreviewAppearance(new Dictionary<string, byte[]>());
+                Assert.Same(STNodeEndCap.Middle, appearance.EndCap);
+                var inputs = hub.GetAllInputOptions();
+                Assert.Equal(3, inputs.Length);
+                Assert.All(inputs, input => Assert.Equal(inputs[0].DotRectangle, input.DotRectangle));
+                Assert.Equal(end.m_in_start.DotTop, inputs[0].DotTop);
+                Assert.Equal(end.m_in_start.DotTop, hub.GetAllOutputOptions().Single().DotTop);
             }
         });
     }

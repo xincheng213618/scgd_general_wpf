@@ -36,6 +36,44 @@ namespace ColorVision.UI.Tests;
 public sealed class CompatibilityCameraPropertyEditorTests
 {
     [Fact]
+    public void PoiIndexAndCalibrationFileUseTheirOwnInspectorVisibility() => WpfTestHost.Invoke(() =>
+    {
+        using var resources = new EditorResources();
+#pragma warning disable CS0618 // POI analysis is still editable in saved flows.
+        var analysis = new POIAnalysisNode { ZIndex = 2 };
+#pragma warning restore CS0618
+        var calibration = new FlowEngineLib.Algorithm.CalibrationNode { ImgFileName = "saved.cvraw" };
+        analysis.Create();
+        calibration.Create();
+
+        var indexRow = Assert.Single(Rows(analysis, false), row => IsRow(row, nameof(analysis.ZIndex)));
+        var index = Assert.Single(indexRow.Children.OfType<TextBox>());
+        Assert.Equal("2", index.Text);
+        index.SetCurrentValue(TextBox.TextProperty, "3");
+        index.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+        Assert.Equal(3, analysis.ZIndex);
+
+        var standard = Rows(calibration, false);
+        Assert.Contains(standard, row => IsRow(row, nameof(calibration.TempName)));
+        Assert.DoesNotContain(standard, row => IsRow(row, nameof(calibration.ImgFileName)) || IsRow(row, nameof(calibration.ZIndex)));
+        var advanced = Rows(calibration, true);
+        Assert.Contains(advanced, row => IsRow(row, nameof(calibration.ImgFileName)));
+        Assert.Contains(advanced, row => IsRow(row, nameof(calibration.ZIndex)));
+        Assert.Equal("saved.cvraw", calibration.ImgFileName);
+
+        static bool IsRow(DockPanel row, string name) => row.Tag is PropertyInfo property && property.Name == name;
+
+        static DockPanel[] Rows(STNode node, bool advanced)
+        {
+            var options = FlowNodePropertyMetadataProvider.GetInspectorOptions(useCompactLabels: true);
+            options.ShowAdvancedProperties = advanced;
+            var form = PropertyEditorHelper.GenPropertyEditorControl(node, PropertyEditorHelper.GetResourceManager(node),
+                metadataProvider: FlowNodePropertyMetadataProvider.Instance, advancedOptions: options);
+            return form.Children.OfType<StackPanel>().SelectMany(group => group.Children.OfType<DockPanel>()).ToArray();
+        }
+    });
+
+    [Fact]
     public void DeviceCommandPanelExcludesPhysicalSpectrumManagerOnlyInTheConfiguredHost() => WpfTestHost.Invoke(() =>
     {
         using var resources = new EditorResources();

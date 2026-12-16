@@ -5826,7 +5826,10 @@
         "Engine/ST.Library.UI/NodeEditor/STNodeEditor.cs",
         "Engine/ST.Library.UI/NodeEditor/STNodeCanvasSnapshot.cs",
         "Engine/ST.Library.UI/NodeEditor/STNodeTreeView.cs",
-        "Engine/ST.Library.UI/NodeContainer/CVNodeContainer.cs"
+        "Engine/ST.Library.UI/NodeContainer/CVNodeContainer.cs",
+        "Engine/ST.Library.UI/NodeEditor/STNodeEndCap.cs",
+        "Engine/ST.Library.UI/NodeEditor/STNode.Preview.cs",
+        "Engine/ST.Library.UI/NodeEditor/STNodeHubPorts.cs"
       ],
       "related": [
         "flow.architecture",
@@ -6161,7 +6164,8 @@
         "Engine/ColorVision.Engine/Templates/Flow/FlowTemplateCoverService.cs",
         "Engine/ColorVision.Engine/Templates/Flow/Versioning",
         "Engine/ColorVision.Engine/FlowProcessing/Compilation/FlowCanvasCatalogBuilder.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Compilation/StnV1NeutralCodec.cs"
+        "Engine/ColorVision.Engine/FlowProcessing/Compilation/StnV1NeutralCodec.cs",
+        "Engine/ColorVision.Engine/Templates/Flow/FlowTemplateCoverRenderer.cs"
       ],
       "related": [
         "flow.architecture",
@@ -6209,7 +6213,9 @@
         "Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorOperations.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Editor/FlowNodeContextMenuService.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Editor/FlowRepeatRegionWindow.xaml.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Editor/IvRepeatCsv.cs"
+        "Engine/ColorVision.Engine/FlowProcessing/Editor/IvRepeatCsv.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/Editor/FlowNodePropertyMetadataProvider.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/Editor/SugiyamaLayout.cs"
       ],
       "related": [
         "flow.architecture",

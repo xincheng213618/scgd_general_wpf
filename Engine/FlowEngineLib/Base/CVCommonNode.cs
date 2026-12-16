@@ -13,7 +13,8 @@ namespace FlowEngineLib.Base;
 public partial class CVCommonNode : STNode
 {
 	public const int StandardNodeWidth = 160;
-	public const int StandardNodeMinHeight = 80;
+	public const int StandardNodeMinHeight = STNodeEndCap.MinimumHeight;
+	internal static STNodeEndCap ControlShape { get; } = new(StandardNodeWidth);
 	protected const int StandardNodeContentPadding = 5;
 	protected const int StandardNodeContentWidth = StandardNodeWidth - StandardNodeContentPadding * 2;
 	protected const int CompactSummaryTop = 30;
@@ -147,7 +148,7 @@ public partial class CVCommonNode : STNode
 	protected override void OnDrawBody(DrawingTools dt)
 	{
 		base.OnDrawBody(dt);
-		if (!ShouldDrawCompactSummary())
+		if (EndCap != null || !ShouldDrawCompactSummary())
 		{
 			return;
 		}

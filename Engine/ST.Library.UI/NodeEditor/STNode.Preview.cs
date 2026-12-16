@@ -14,6 +14,7 @@ public sealed record STNodePreviewAppearance(string Title, Color TitleColor, str
 {
     public int OptionRowsTop { get; init; } = TitleHeight;
     public STNodeEndCap EndCap { get; init; }
+    public string Detail { get; init; }
 }
 
 public sealed record STNodePreviewText(Rectangle Bounds, string Label, string Value, bool Centered = false);
@@ -30,11 +31,13 @@ public abstract partial class STNode
         var texts = _ShowControls ? _Controls.Cast<STNodeControl>().Where(control => control.Visable)
             .Select(control => control.CapturePreviewText(savedProperties)).Where(text => text != null).Cast<STNodePreviewText>().ToArray()
             : Array.Empty<STNodePreviewText>();
-        return new STNodePreviewAppearance(Title, TitleColor, Font.Name, Font.Size, Font.Style, Font.Unit,
+        string title = savedProperties.TryGetValue(nameof(Title), out byte[] bytes) ? Encoding.UTF8.GetString(bytes) : Title;
+        return new STNodePreviewAppearance(PreviousTitles.Contains(title) ? Title : title, TitleColor, Font.Name, Font.Size, Font.Style, Font.Unit,
             TitleHeight, ItemHeight, texts, CapturePorts(GetAllInputOptions()), CapturePorts(GetAllOutputOptions()))
         {
             OptionRowsTop = this.OptionRowsTop,
-            EndCap = this.EndCap
+            EndCap = this.EndCap,
+            Detail = GetEndCapDetail(savedProperties)
         };
     }
 
@@ -58,6 +61,7 @@ public abstract partial class STNode
     /// <summary>Reads an ordinary saved display value by the control's localized property label, without invoking a setter.</summary>
     public string ReadPreviewValue(string label, IReadOnlyDictionary<string, byte[]> savedProperties)
     {
+        if (savedProperties == null) return null;
         static string Normalize(string text) => new((text ?? string.Empty).Where(char.IsLetterOrDigit).ToArray());
         string key = Normalize(label);
         if (key.Length == 0) return null;

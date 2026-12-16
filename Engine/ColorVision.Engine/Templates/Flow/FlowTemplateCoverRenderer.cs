@@ -1,4 +1,6 @@
 using ColorVision.Engine.FlowProcessing.Compilation;
+using FlowEngineLib.Base;
+using FlowEngineLib.Logical;
 using ST.Library.UI.NodeEditor;
 using System;
 using System.Collections.Generic;
@@ -15,15 +17,33 @@ namespace ColorVision.Engine.Templates.Flow;
 /// <summary>Saved geometry and display-only node metadata, drawn with the editor's palette and connection routing.</summary>
 internal static class FlowTemplateCoverRenderer
 {
-    private sealed record Node(NeutralNode Source, STNodeSavedState State, Rectangle Bounds, STNodePreviewAppearance Appearance, STNodePortLayout? Ports);
+    private sealed record Node(NeutralNode Source, Rectangle Bounds, STNodePreviewAppearance Appearance, STNodePortLayout? Ports)
+    {
+        public bool SharesInput => Source.Schema.NodeType == typeof(LogicalANDNode);
+
+        public Type PortType(bool input, int index)
+        {
+            Type type = (input ? Source.Inputs : Source.Outputs)[index].DataType;
+            if (type != typeof(object) || Appearance.EndCap == null || Ports == null) return type;
+
+            // Detached hubs start untyped. Only use known wire types, never load types named by a template.
+            var saved = input && SharesInput
+                ? Ports.Inputs.FirstOrDefault(port => port.TypeName == typeof(CVStartCFC).FullName)
+                : (input ? Ports.Inputs : Ports.Outputs).ElementAtOrDefault(index);
+            if (saved?.TypeName == typeof(CVStartCFC).FullName) return typeof(CVStartCFC);
+            if (saved?.TypeName == typeof(CVLoopCFC).FullName) return typeof(CVLoopCFC);
+            return type;
+        }
+    }
 
     internal static byte[] Render(byte[] data, FlowTemplateCoverStyle style)
     {
         var canvas = StnV1NeutralCodec.Decode(data, new StnV1CodecOptions(), allowMissingNodes: true);
-        Node[] nodes = canvas.Nodes.Select(ReadNode).ToArray();
-        var byId = nodes.ToDictionary(node => node.Source.NodeId);
         using var bitmap = new Bitmap(FlowTemplateCoverService.PixelWidth, FlowTemplateCoverService.PixelHeight);
         using var graphics = Graphics.FromImage(bitmap);
+        using var titleFont = STNodeEndCap.CreateTitleFont();
+        Node[] nodes = canvas.Nodes.Select(node => ReadNode(node, graphics, titleFont)).ToArray();
+        var byId = nodes.ToDictionary(node => node.Source.NodeId);
         graphics.Clear(style.Theme.Canvas);
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
         graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
@@ -64,7 +84,7 @@ internal static class FlowTemplateCoverRenderer
         return output.ToArray();
     }
 
-    private static Node ReadNode(NeutralNode node)
+    private static Node ReadNode(NeutralNode node, Graphics graphics, Font titleFont)
     {
         var state = STNodeSavedState.Parse(node.Payload);
         int Read(string key) => state.Properties.TryGetValue(key, out var bytes) && bytes.Length == sizeof(int)
@@ -72,10 +92,10 @@ internal static class FlowTemplateCoverRenderer
         var bounds = new Rectangle(Read("Left"), Read("Top"), Read("Width"), Read("Height"));
         if (bounds.Width <= 0 || bounds.Height <= 0) throw new InvalidDataException("Invalid saved node dimensions.");
         var ports = STNodeSavedState.ReadPortLayout(state.Properties);
-        string? savedTitle = state.Properties.TryGetValue("Title", out var titleBytes) ? Encoding.UTF8.GetString(titleBytes) : ports?.Title;
         STNodePreviewAppearance appearance;
         if (node.Schema.NodeType == typeof(STMissingNode))
-            appearance = new(ports?.Title ?? "?", Color.Goldenrod, "courier new", 8.25f, FontStyle.Regular, GraphicsUnit.Point, 26, 20, [], [], []);
+            appearance = new(state.Properties.TryGetValue("Title", out var titleBytes) ? Encoding.UTF8.GetString(titleBytes) : ports?.Title ?? "?",
+                Color.Goldenrod, "courier new", 8.25f, FontStyle.Regular, GraphicsUnit.Point, 26, 20, [], [], []);
         else
         {
             var defaults = (STNode)Activator.CreateInstance(node.Schema.NodeType, nonPublic: true)!;
@@ -83,16 +103,18 @@ internal static class FlowTemplateCoverRenderer
             {
                 defaults.Create();
                 appearance = defaults.CapturePreviewAppearance(state.Properties);
-                if (appearance.EndCap != null)
+                if (!state.Properties.ContainsKey("Title") && ports?.Title is { } portTitle)
+                    appearance = appearance with { Title = portTitle };
+                if (appearance.EndCap is { } cap)
                 {
-                    // Older terminals had different dimensions. Preserve their origin and room for renamed titles.
-                    bounds.Height = defaults.Height;
-                    bounds.Width = savedTitle == null || savedTitle == appearance.Title ? defaults.Width : Math.Max(bounds.Width, defaults.Width);
+                    // Measure localized and custom labels like the live editor, without restoring node properties.
+                    bounds.Height = cap.MeasureHeight(Math.Max(node.Inputs.Length, node.Outputs.Length), appearance.ItemHeight);
+                    bounds.Width = cap.MeasureWidth(graphics, appearance.Title, titleFont);
                 }
             }
             finally { if (defaults is IDisposable disposable) disposable.Dispose(); }
         }
-        return new(node, state, bounds, appearance with { Title = savedTitle ?? appearance.Title }, ports);
+        return new(node, bounds, appearance, ports);
     }
 
     private static void DrawGrid(Graphics graphics, Size size, STNodeVisualTheme theme)
@@ -135,7 +157,7 @@ internal static class FlowTemplateCoverRenderer
                 if (appearance.EndCap is { } cap)
                 {
                     title.Color = cap.DrawSurface(graphics, bounds, style.CornerRadius, theme, appearance.TitleColor);
-                    graphics.DrawString(appearance.Title, font, title, cap.TitleBounds(bounds), format);
+                    cap.DrawLabel(graphics, bounds, font, title, format, appearance.Title, appearance.Detail, theme);
                 }
                 else
                 {
@@ -150,7 +172,7 @@ internal static class FlowTemplateCoverRenderer
                     graphics.DrawPath(border, outline);
                 }
 
-                if (!node.Source.Schema.IsEnd && node.Source.Inputs.Count(port => !port.Schema.IsEmpty) > 1)
+                if (appearance.EndCap == null && !node.Source.Schema.IsEnd && node.Source.Inputs.Count(port => !port.Schema.IsEmpty) > 1)
                 {
                     format.Alignment = StringAlignment.Near;
                     foreach (var input in node.Source.Inputs.Where(port => !port.Schema.IsEmpty))
@@ -175,7 +197,11 @@ internal static class FlowTemplateCoverRenderer
                     graphics.DrawString(control.Value, font, text, rect, format);
                     graphics.Restore(state);
                 }
-                foreach (var port in node.Source.Inputs.Where(port => !port.Schema.IsEmpty)) DrawPort(graphics, node, true, port.LocalIndex, theme, portBrush, portPen);
+                foreach (var port in node.Source.Inputs.Where(port => !port.Schema.IsEmpty))
+                {
+                    DrawPort(graphics, node, true, port.LocalIndex, theme, portBrush, portPen);
+                    if (node.SharesInput) break;
+                }
                 foreach (var port in node.Source.Outputs.Where(port => !port.Schema.IsEmpty)) DrawPort(graphics, node, false, port.LocalIndex, theme, portBrush, portPen);
             }
         }
@@ -185,7 +211,7 @@ internal static class FlowTemplateCoverRenderer
     private static RectangleF PortBounds(Node node, bool input, int index)
     {
         var ports = input ? node.Appearance.Inputs : node.Appearance.Outputs;
-        int anchorIndex = ports.ElementAtOrDefault(index)?.DisplayAnchorIndex ?? index;
+        int anchorIndex = input && node.SharesInput ? 0 : ports.ElementAtOrDefault(index)?.DisplayAnchorIndex ?? index;
         var anchor = ports.ElementAtOrDefault(anchorIndex);
         int row = anchor?.DisplayRow ?? index;
         float size = Math.Max(1, anchor?.DotSize ?? 10);
@@ -197,7 +223,7 @@ internal static class FlowTemplateCoverRenderer
     {
         var defaults = (input ? node.Appearance.Inputs : node.Appearance.Outputs).ElementAtOrDefault(index);
         if (defaults?.DotColor is Color dot && dot.A != 0) return theme.ResolveAccent(dot);
-        Type type = (input ? node.Source.Inputs : node.Source.Outputs)[index].DataType;
+        Type type = node.PortType(input, index);
         Color color = type.Name == "CVStartCFC" ? Color.DarkGreen : type == typeof(bool) || type.Name == "CVLoopCFC" ? Color.DodgerBlue
             : type == typeof(string) ? Color.Yellow : type == typeof(int) ? Color.Cornsilk
             : type.Name is "MQActionEvent" or "CVMQTTRequest" or "CVBaseDataFlowResp" ? Color.DeepPink : Color.Gray;
@@ -212,7 +238,7 @@ internal static class FlowTemplateCoverRenderer
         bool single = saved?.IsSingle ?? defaults?.IsSingle ?? input;
         var rect = PortBounds(node, input, index);
         Color color = PortColor(node, input, index, theme);
-        Type type = (input ? node.Source.Inputs : node.Source.Outputs)[index].DataType;
+        Type type = node.PortType(input, index);
         if (type == typeof(object))
         {
             pen.Color = color;

@@ -31,8 +31,11 @@ public class ManualConfirmNode : CVCommonNodeHub
 	public ManualConfirmNode()
 		: base(bSingle: true, "手动确认")
 	{
+		UseEndCapStyle();
 		_MessageText = "Next Step!";
 	}
+
+	protected override STNodeEndCap EndCap => CVCommonNode.ControlShape;
 
 	private void ShowConfirmation()
 	{

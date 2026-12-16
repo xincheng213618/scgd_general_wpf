@@ -100,15 +100,14 @@ public sealed class ConditionBranchNode : CVDeviceNode
 		conditionSource = FlowConditionSource.FlowStatus;
 		expectedStatus = FlowStatus.Runing;
 		conditionOperator = FlowConditionOperator.Equal;
-		AutoSize = false;
-		Width = StandardNodeWidth;
-		Height = 100;
+		UseEndCapStyle();
 	}
+
+	protected override STNodeEndCap EndCap => ControlShape;
 
 	protected override void OnCreate()
 	{
 		base.OnCreate();
-		TitleColor = Color.FromArgb(200, Color.DarkCyan);
 		STNodeOption input = InputOptions.Add("IN", typeof(CVStartCFC), bSingle: true);
 		outputTrue = OutputOptions.Add("OUT_TRUE", typeof(CVStartCFC), bSingle: false);
 		outputFalse = OutputOptions.Add("OUT_FALSE", typeof(CVStartCFC), bSingle: false);

@@ -43,7 +43,8 @@ public sealed class STNodeHubPorts
         input.DataTransfer += inputTransfer;
         output.Connected += outputConnected;
         output.DisConnected += outputDisconnected;
-        node.SetFixedSize(node.Width, node.TitleHeight + node.InputOptionsCount * 20);
+        if (node.EndCap != null) node.RefreshEndCapSize();
+        else node.SetFixedSize(node.Width, node.TitleHeight + node.InputOptionsCount * 20);
     }
 
     public void RestoreCount(int count)
@@ -102,7 +103,8 @@ public sealed class STNodeHubPorts
         node.InputOptions.RemoveAt(index);
         node.OutputOptions.RemoveAt(index);
         node.Owner?.BuildLinePath();
-        node.SetFixedSize(node.Width, node.Height - 20);
+        if (node.EndCap != null) node.RefreshEndCapSize();
+        else node.SetFixedSize(node.Width, node.Height - 20);
     }
 
     public void TransferData(object sender, STNodeOptionEventArgs e)

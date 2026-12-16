@@ -1,13 +1,13 @@
 using System;
+using System.Collections.Generic;
 using System.Drawing;
 using FlowEngineLib.Base;
 using log4net;
-using Newtonsoft.Json;
 using ST.Library.UI.NodeEditor;
 
 namespace FlowEngineLib.Logical;
 
-[STNode("运算", CategoryOrder = 100)]
+[STNode("运算", "逻辑与：同一轮所有已连接的分支到齐后继续。", CategoryOrder = 100)]
 public class LogicalANDNode : STNodeInHub
 {
 	public static readonly ILog logger = LogManager.GetLogger(typeof(LogicalANDNode));
@@ -16,31 +16,25 @@ public class LogicalANDNode : STNodeInHub
 	private STNodeOption m_op_result;
 
 	public LogicalANDNode()
-		: base(bSingle: true, "逻辑与")
+		: base(bSingle: true, "AND")
 	{
+		UseEndCapStyle();
 	}
+
+	protected override STNodeEndCap EndCap => STNodeEndCap.Middle;
+
+	protected override IReadOnlyList<string> PreviousTitles => LegacyTitles;
+	private static readonly string[] LegacyTitles = { "逻辑与", "邏輯與", "LogicalAND" };
 
 	protected override void OnCreate()
 	{
 		base.OnCreate();
 		m_op_result = base.OutputOptions.Add("OUT", typeof(CVStartCFC), bSingle: false);
-		ApplyStandardSize();
-	}
-
-	protected override void OnOwnerChanged()
-	{
-		base.OnOwnerChanged();
-		ApplyStandardSize();
 	}
 
 	protected override Point OnSetOptionDotLocation(STNodeOption op, Point pt, int nIndex)
 	{
-		if (!op.IsInput)
-		{
-			return base.OnSetOptionDotLocation(op, pt, nIndex);
-		}
-
-		return new Point(Left - op.DotSize / 2, Top + TitleHeight + (ItemHeight - op.DotSize) / 2);
+		return op.IsInput ? new Point(pt.X, Top + OptionRowsTop + (ItemHeight - op.DotSize) / 2) : pt;
 	}
 
 	protected override void OnDrawBody(DrawingTools dt)
@@ -51,15 +45,7 @@ public class LogicalANDNode : STNodeInHub
 			base.OnDrawOptionDot(dt, visibleInput);
 		}
 
-		foreach (STNodeOption outputOption in OutputOptions)
-		{
-			if (outputOption == STNodeOption.Empty)
-			{
-				continue;
-			}
-			base.OnDrawOptionDot(dt, outputOption);
-			base.OnDrawOptionText(dt, outputOption);
-		}
+		base.OnDrawOptionDot(dt, m_op_result);
 	}
 
 	private STNodeOption GetVisibleInputOption()
@@ -79,24 +65,15 @@ public class LogicalANDNode : STNodeInHub
 	protected override void DoInputConnected(STNodeOption sender, STNodeOptionEventArgs e)
 	{
 		base.DoInputConnected(sender, e);
-		ApplyStandardSize();
+		// Adding the next free input no longer changes the size, so position it explicitly.
+		SetOptionsLocation();
 	}
 
-	protected override void DoInputDisConnected(STNodeOption sender, STNodeOptionEventArgs e)
-	{
-		base.DoInputDisConnected(sender, e);
-		ApplyStandardSize();
-	}
-
-	public override void OnLoadNode(System.Collections.Generic.Dictionary<string, byte[]> dic)
+	public override void OnLoadNode(Dictionary<string, byte[]> dic)
 	{
 		base.OnLoadNode(dic);
-		ApplyStandardSize();
-	}
-
-	private void ApplyStandardSize()
-	{
-		SetFixedSize(CVCommonNode.StandardNodeWidth, CVCommonNode.StandardNodeMinHeight);
+		// The hub restores its remaining slots after STNode has measured the saved title.
+		SetOptionsLocation();
 	}
 
 	protected override void DoInputDataTransfer(STNodeOption sender, STNodeOptionEventArgs e)

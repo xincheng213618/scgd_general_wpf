@@ -1,7 +1,7 @@
 using FlowEngineLib.Base;
 using ST.Library.UI.NodeEditor;
 using System;
-using System.Drawing;
+using System.Collections.Generic;
 
 namespace FlowEngineLib.Logical;
 
@@ -47,15 +47,19 @@ public sealed class FlowTerminationNode : CVDeviceNode
 	{
 		terminationStatus = FlowTerminationStatus.Completed;
 		reason = "流程主动结束";
-		AutoSize = false;
-		Width = StandardNodeWidth;
-		Height = StandardNodeMinHeight;
+		UseEndCapStyle();
 	}
+
+	private static readonly STNodeEndCap ExitShape = new(StandardNodeWidth, roundRight: true);
+	protected override STNodeEndCap EndCap => ExitShape;
+
+	protected override string GetEndCapDetail(IReadOnlyDictionary<string, byte[]> savedProperties) =>
+		Enum.TryParse(ReadPreviewValue("结束状态", savedProperties), out FlowTerminationStatus saved)
+			? saved.ToString() : GetCompactSummaryValue();
 
 	protected override void OnCreate()
 	{
 		base.OnCreate();
-		TitleColor = Color.FromArgb(200, Color.Firebrick);
 		STNodeOption input = InputOptions.Add("IN", typeof(CVStartCFC), bSingle: true);
 		input.DataTransfer += Input_DataTransfer;
 	}

@@ -4,22 +4,45 @@ using System.Drawing.Drawing2D;
 
 namespace ST.Library.UI.NodeEditor;
 
-/// <summary>One semicircular edge, with the opposite edge reserved for ports.</summary>
-public sealed class STNodeEndCap
+/// <summary>Full-height flow symbols shared by the canvas and detached template previews.</summary>
+public class STNodeEndCap
 {
-    public static STNodeEndCap Left { get; } = new(true);
-    public static STNodeEndCap Right { get; } = new(false);
+    public const int MinimumWidth = 96;
+    public const int MinimumHeight = 80;
+    public static STNodeEndCap Left { get; } = new();
+    public static STNodeEndCap Middle { get; } = new();
+    public static STNodeEndCap Right { get; } = new();
 
-    private readonly bool roundLeft;
+    private readonly bool multiRow;
+    private readonly bool roundRight;
+    internal int MinWidth { get; } = MinimumWidth;
 
-    private STNodeEndCap(bool roundLeft) => this.roundLeft = roundLeft;
+    private STNodeEndCap() { }
+
+    public STNodeEndCap(int minimumWidth, bool roundRight = false)
+    {
+        MinWidth = minimumWidth;
+        multiRow = true;
+        this.roundRight = roundRight;
+    }
+
+    public static Font CreateTitleFont() => new("Segoe UI", 9f, FontStyle.Regular);
+
+    public int MeasureWidth(Graphics graphics, string title, Font font)
+    {
+        return Math.Max(MinWidth, (int)graphics.MeasureString(title, font).Width + STNode.TitleHorizontalPadding);
+    }
+
+    // The standard height includes two rows. Keep each additional port pair independently accessible.
+    public int MeasureHeight(int rows, int itemHeight) =>
+        MinimumHeight + (multiRow ? Math.Max(0, rows - 2) * itemHeight : 0);
 
     internal GraphicsPath CreatePath(RectangleF bounds, int cornerRadius)
     {
         float diameter = Math.Min(bounds.Width, bounds.Height);
-        float inner = Math.Min(diameter, Math.Min(12, 2 * cornerRadius));
-        float left = roundLeft ? diameter : inner;
-        float right = roundLeft ? inner : diameter;
+        float inner = Math.Min(diameter, multiRow ? 40 : Math.Min(12, 2 * cornerRadius));
+        float left = this == Left ? diameter : inner;
+        float right = this == Right || this == Middle || roundRight ? diameter : inner;
         var path = new GraphicsPath();
         if (left > 0) path.AddArc(bounds.Left, bounds.Top, left, left, 180, 90);
         if (right > 0)
@@ -37,8 +60,27 @@ public sealed class STNodeEndCap
     // The curved end has less area. Shift the label slightly toward the straight edge.
     public Rectangle TitleBounds(Rectangle bounds)
     {
-        bounds.Offset(roundLeft ? 3 : -3, 0);
+        if (this == Left) bounds.Offset(3, 0);
+        if (this == Right || this == Middle || roundRight) bounds.Offset(-3, 0);
         return bounds;
+    }
+
+    public void DrawLabel(Graphics graphics, Rectangle bounds, Font font, SolidBrush brush, StringFormat format,
+        string title, string detail, STNodeVisualTheme theme)
+    {
+        Rectangle label = TitleBounds(bounds);
+        if (!string.IsNullOrEmpty(detail)) label.Offset(0, -13);
+        if (!string.IsNullOrEmpty(title)) graphics.DrawString(title, font, brush, label, format);
+        if (!string.IsNullOrEmpty(detail))
+            DrawDetail(graphics, TitleBounds(bounds), font, brush, format, detail, theme ?? STNodeVisualTheme.Light);
+    }
+
+    protected virtual void DrawDetail(Graphics graphics, Rectangle bounds, Font font, SolidBrush brush,
+        StringFormat format, string detail, STNodeVisualTheme theme)
+    {
+        bounds.Offset(0, 13);
+        brush.Color = theme.SecondaryText;
+        graphics.DrawString(detail, font, brush, bounds, format);
     }
 
     /// <summary>Paint the same tinted surface and outline in the editor and preview. Returns the label color.</summary>

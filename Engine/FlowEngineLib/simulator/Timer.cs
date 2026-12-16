@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Threading.Tasks;
 using FlowEngineLib.Base;
 using FlowEngineLib.Repeat;
@@ -24,15 +23,20 @@ internal class Timer : CVCommonNode, ISTNodeHub
     public int Time
     {
         get => time;
-        set { time = value; OnPropertyChanged(); }
+        set { time = value; OnPropertyChanged(); Invalidate(); }
     }
 
     public Timer() : base("Timer", "Timer", "Timer")
     {
         // Keep the saved hub port count and indices, including the unused spare pair.
         ports = new STNodeHubPorts(this, true, "IN", "OUT", InputDataTransfer);
-        TitleColor = Color.FromArgb(200, Color.DarkOrange);
+        UseEndCapStyle();
     }
+
+    protected override STNodeEndCap EndCap => ControlShape;
+
+    protected override string GetEndCapDetail(IReadOnlyDictionary<string, byte[]> savedProperties) =>
+        int.TryParse(ReadPreviewValue("Timer.Time", savedProperties), out int saved) ? $"{saved} ms" : GetCompactSummaryValue();
 
     protected override string GetCompactSummaryValue() => $"{Time} ms";
 

@@ -1,6 +1,7 @@
 #pragma warning disable CA1854
 using FlowEngineLib.Base;
 using FlowEngineLib.End;
+using FlowEngineLib.Logical;
 using FlowEngineLib.Start;
 using ST.Library.UI.NodeEditor;
 using System;
@@ -46,16 +47,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor
         private int _layoutSlotHeight;
 
         // Port-level edge information for port-aware crossing reduction
-        private struct PortEdge
-        {
-            public STNode From;
-            public STNode To;
-            public int OutputPortIndex;
-            public int InputPortIndex;
-            public int OutputPortCount;
-            public int InputPortCount;
-            public bool IsPrimaryLayoutEdge;
-        }
+        private readonly record struct PortEdge(STNode From, STNode To, double OutputOffset, double InputOffset, bool IsPrimaryLayoutEdge);
         private List<PortEdge> _portEdges;
 
         private sealed class SharedFanOutPlacement
@@ -94,13 +86,13 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             BuildGraph(rootNode);
             if (_reachable.Count == 0) return;
             NormalizeReachableNodeDisplay();
+            BuildPortEdges();
             _layoutSlotHeight = Math.Max(90, _reachable.Max(node => node.Height));
 
             AssignLayers(rootNode);
             ReduceCrossings();
             AssignCoordinates();
             FoldIfNeeded();
-            ReorderCommutativeMergeInputsForLayout();
         }
 
         /// <summary>
@@ -190,8 +182,17 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                     _layoutParents[node].AddRange(_parents[node]);
                 }
             }
+        }
 
-            // Build port-level edge information for port-aware crossing reduction
+        private void BuildPortEdges()
+        {
+            var offsets = new Dictionary<STNodeOption, double>();
+            foreach (var node in _reachable)
+            {
+                if (node.InputOptionsCount > 1) AddPortOffsets(node.GetAllInputOptions(), offsets);
+                if (node.OutputOptionsCount > 1) AddPortOffsets(node.GetAllOutputOptions(), offsets);
+            }
+
             _portEdges = new List<PortEdge>();
             foreach (var conn in _connections)
             {
@@ -199,34 +200,32 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 var to = conn.Input.Owner;
                 if (!_reachable.Contains(from) || !_reachable.Contains(to)) continue;
 
-                int outIdx = 0, outCount = 1;
-                var outputOptions = from.GetOutputOptions();
-                if (outputOptions != null)
-                {
-                    outIdx = Array.IndexOf(outputOptions, conn.Output);
-                    if (outIdx < 0) outIdx = 0;
-                    outCount = outputOptions.Length;
-                }
+                _portEdges.Add(new PortEdge(from, to, offsets.GetValueOrDefault(conn.Output),
+                    offsets.GetValueOrDefault(conn.Input), IsPrimaryLayoutEdge(conn)));
+            }
+        }
 
-                int inIdx = 0, inCount = 1;
-                var inputOptions = to.GetInputOptions();
-                if (inputOptions != null)
-                {
-                    inIdx = Array.IndexOf(inputOptions, conn.Input);
-                    if (inIdx < 0) inIdx = 0;
-                    inCount = inputOptions.Length;
-                }
-
-                _portEdges.Add(new PortEdge
-                {
-                    From = from,
-                    To = to,
-                    OutputPortIndex = outIdx,
-                    InputPortIndex = inIdx,
-                    OutputPortCount = Math.Max(1, outCount),
-                    InputPortCount = Math.Max(1, inCount),
-                    IsPrimaryLayoutEdge = IsPrimaryLayoutEdge(conn)
-                });
+        // Stay within one layer slot. Coincident sockets (AND, aliased loop ports) have equal weight
+        // regardless of their serialization index. Detached drafts may not have measured their dots yet.
+        private static void AddPortOffsets(STNodeOption[] options, Dictionary<STNodeOption, double> offsets)
+        {
+            int top = int.MaxValue, bottom = int.MinValue;
+            for (int i = 0; i < options.Length; i++)
+            {
+                STNodeOption port = options[i];
+                if (port == STNodeOption.Empty) continue;
+                STNodeOption anchor = port.DisplayAnchor ?? port;
+                int y = anchor.Owner?.Owner == null && anchor.TextRectangle.IsEmpty
+                    ? (anchor == port ? i : Array.IndexOf(options, anchor))
+                    : anchor.DotTop + anchor.DotSize / 2;
+                offsets[port] = y;
+                top = Math.Min(top, y);
+                bottom = Math.Max(bottom, y);
+            }
+            foreach (STNodeOption port in options)
+            {
+                if (port == STNodeOption.Empty) continue;
+                offsets[port] = top == bottom ? 0 : ((offsets[port] - top) / (bottom - top) - 0.5) * 0.6;
             }
         }
 
@@ -427,9 +426,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor
         {
             position = 0;
             if (!positions.TryGetValue(useParents ? edge.From : edge.To, out int index)) return false;
-            position = index + (useParents
-                ? PortFraction(edge.OutputPortIndex, edge.OutputPortCount)
-                : PortFraction(edge.InputPortIndex, edge.InputPortCount));
+            position = index + (useParents ? edge.OutputOffset : edge.InputOffset);
             return true;
         }
 
@@ -487,9 +484,11 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 if (!reachable.Contains(neighbor.Owner))
                     return;
                 Rectangle candidate = terminal.Rectangle;
-                // Right-align Start in its column so narrowing it doesn't lengthen the first wire.
+                // Keep the normal wire gap when the start or the last join occupies a narrower column.
                 if (terminal is BaseStartNode)
                     candidate.X += Math.Max(0, CVCommonNode.StandardNodeWidth - terminal.Width);
+                else if (neighbor.Owner is LogicalANDNode join)
+                    candidate.X -= Math.Max(0, CVCommonNode.StandardNodeWidth - join.Width);
                 candidate.Y += (neighbor.DotTop + neighbor.DotSize / 2) - (port.DotTop + port.DotSize / 2);
                 if (candidate.Location == terminal.Location)
                     return;
@@ -882,13 +881,13 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             return best;
         }
 
-        private int GetOriginalPortOrder(STNode from, STNode to)
+        private double GetOriginalPortOrder(STNode from, STNode to)
         {
-            int order = int.MaxValue;
+            double order = double.MaxValue;
             foreach (var edge in _portEdges)
             {
                 if (edge.From == from && edge.To == to)
-                    order = Math.Min(order, edge.OutputPortIndex);
+                    order = Math.Min(order, edge.OutputOffset);
             }
 
             return order;
@@ -967,53 +966,6 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             PlaceSharedFanOuts(sharedFanOuts, visualRows, columnXs, columnGap, placed);
             PlaceSerialSatellites(mergeNode, mergeX, placed);
             SeparateColocatedSharedTargets(sharedFanOuts, mergeNode, placed);
-        }
-
-        private static bool IsCommutativeMergeNode(STNode node)
-        {
-            string typeName = node.GetType().FullName ?? node.GetType().Name;
-            if (typeName == "FlowEngineLib.Logical.LogicalANDNode")
-                return true;
-
-            string title = node.OnGetDrawTitle() ?? node.Title ?? string.Empty;
-            return title.Contains("逻辑与", StringComparison.OrdinalIgnoreCase)
-                || title.Contains("LogicalAND", StringComparison.OrdinalIgnoreCase);
-        }
-
-        private void ReorderCommutativeMergeInputsForLayout()
-        {
-            foreach (var mergeNode in _reachable.Where(IsCommutativeMergeNode))
-            {
-                var inputOptions = mergeNode.GetAllInputOptions()?.ToList();
-                if (inputOptions == null || inputOptions.Count <= 2)
-                    continue;
-
-                var connectedInputs = _connections
-                    .Where(conn => conn.Input.Owner == mergeNode
-                        && conn.Input != STNodeOption.Empty
-                        && IsFlowControlType(conn.Input.DataType))
-                    .GroupBy(conn => conn.Input)
-                    .Select(group => new
-                    {
-                        Input = group.Key,
-                        SourceCenterY = group.Average(conn => GetCenterY(conn.Output.Owner)),
-                        SourceLeft = group.Min(conn => conn.Output.Owner.Left)
-                    })
-                    .OrderBy(item => item.SourceCenterY)
-                    .ThenBy(item => item.SourceLeft)
-                    .Select(item => item.Input)
-                    .ToList();
-
-                if (connectedInputs.Count <= 1)
-                    continue;
-
-                var connectedSet = new HashSet<STNodeOption>(connectedInputs);
-                var reordered = connectedInputs
-                    .Concat(inputOptions.Where(option => !connectedSet.Contains(option)))
-                    .ToList();
-
-                mergeNode.ReorderInputOptions(reordered);
-            }
         }
 
         private int GetHorizontalNodeGap()
@@ -1764,17 +1716,8 @@ namespace ColorVision.Engine.FlowProcessing.Editor
         }
 
         /// <summary>
-        /// Maps a port index to a fractional offset for barycenter calculation.
-        /// Port 0 → −0.3, last port → +0.3, middle → 0.
-        /// This encourages nodes connected via upper ports to be placed above
-        /// those connected via lower ports, reducing crossings at multi-port nodes.
+        /// Compares visible port positions on both sides without changing the input or output lists.
         /// </summary>
-        private static double PortFraction(int portIndex, int portCount)
-        {
-            if (portCount <= 1) return 0;
-            return ((double)portIndex / (portCount - 1) - 0.5) * 0.6;
-        }
-
         private static long GetSwapCrossingReduction(IEnumerable<PortEdge> firstEdges, IEnumerable<PortEdge> secondEdges,
             Dictionary<STNode, int> neighborPositions, bool useParents)
         {
@@ -1797,7 +1740,7 @@ namespace ColorVision.Engine.FlowProcessing.Editor
         /// <summary>
         /// Post-processing: try swapping adjacent nodes within each layer to further
         /// reduce edge crossings. This catches cases the barycenter heuristic misses,
-        /// especially around multi-input nodes like logical AND (逻辑与).
+        /// especially around nodes with multiple ordered inputs.
         /// </summary>
         private void SwapOptimize(ILookup<STNode, PortEdge> incomingEdges, ILookup<STNode, PortEdge> outgoingEdges)
         {

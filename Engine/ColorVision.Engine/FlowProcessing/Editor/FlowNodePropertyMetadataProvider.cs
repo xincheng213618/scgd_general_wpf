@@ -5,6 +5,7 @@ using FlowEngineLib;
 using FlowEngineLib.Algorithm;
 using FlowEngineLib.Node.Algorithm;
 using FlowEngineLib.Node.OLED;
+using FlowEngineLib.Node.POI;
 using FlowEngineLib.Node.SMU;
 using ST.Library.UI.NodeEditor;
 using ST.Library.UI;
@@ -221,7 +222,10 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 return true;
             }
 
-            return propertyInfo.Name == nameof(FlowEngineLib.Base.CVCommonNode.ZIndex);
+#pragma warning disable CS0618 // Existing flows and presets still edit the POI analysis node.
+            return propertyInfo.Name == nameof(FlowEngineLib.Base.CVCommonNode.ZIndex)
+                && nodeType != typeof(POIAnalysisNode);
+#pragma warning restore CS0618
         }
 
         private static Type? GetNodeType(PropertyInfo propertyInfo)

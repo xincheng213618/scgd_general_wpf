@@ -774,6 +774,9 @@
   <data name="逻辑与" xml:space="preserve">
     <value>逻辑与</value>
   </data>
+  <data name="逻辑与：同一轮所有已连接的分支到齐后继续。" xml:space="preserve">
+    <value>逻辑与：同一轮所有已连接的分支到齐后继续。</value>
+  </data>
   <data name="类型" xml:space="preserve">
     <value>类型</value>
   </data>
