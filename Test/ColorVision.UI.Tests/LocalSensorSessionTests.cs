@@ -597,6 +597,20 @@ public sealed class LocalSensorSessionTests
     private static LocalSensorConnectionConfig Config() => new() { IsNet = true, Addr = "fake-" + Guid.NewGuid(), Port = 1234 };
 
     [Fact]
+    public void EditingTheSensorEndpointPreservesItsLegacyCategory()
+    {
+        var config = new ConfigSensor { Category = "Sensor.Legacy", IsNet = true, Addr = "127.0.0.1", Port = 1000 };
+        var display = new DisplaySensorConfig();
+        var draft = new SensorConfigurationDraft(config, display);
+        draft.Config.Port = 1001;
+
+        Assert.True(draft.TryApply(config, display, out string error), error);
+        Assert.Equal(1001, config.Port);
+        Assert.Equal("Sensor.Legacy", config.Category);
+        Assert.False(draft.DisplaySettingsChanged);
+    }
+
+    [Fact]
     public void LocalOptionsAreStoredOnlyInDisplayConfiguration()
     {
         var settings = new DisplaySensorConfig { UseLocalSensor = true, ConnectTimeout = 2500, DataBits = 7,
