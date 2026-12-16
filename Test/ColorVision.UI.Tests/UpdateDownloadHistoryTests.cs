@@ -140,6 +140,8 @@ public sealed class UpdateDownloadHistoryTests : IDisposable
         string modern = CreatePackage("modern", """{"id":"_legacy","version":"2.1.0.0"}""");
         Assert.Equal(("_legacy", "2.1.0.0"),
             MarketplacePackageDownloadService.ReadDownloadIdentity(modern, request, null));
+        Assert.Equal(("_legacy", "2.0.0.0"),
+            MarketplacePackageDownloadService.ReadDownloadIdentity(modern, request, MarketplaceClient.ComputeFileHash(modern)));
 
         string old = CreatePackage("old", null);
         Assert.Null(MarketplacePackageDownloadService.ReadDownloadIdentity(old, request, null));

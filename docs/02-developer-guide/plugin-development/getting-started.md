@@ -26,7 +26,7 @@ related: ["plugins.index","plugins.model","delivery.scripts","delivery.update"]
 
 安装或恢复后，重新打开应用并核对插件版本、实际加载位置与功能入口。应用重开和方法返回都不足以证明目录替换成功，具体判据见下文“安装与恢复完成判据”。
 
-已安装插件的详情页从当前主窗口菜单读取[可见动作](../../04-api-reference/ui-components/menus.md#隐藏刷新与控件状态)，包括提供者和特性生成的动作。检查缺失入口时先确认插件已加载、目标窗口和上级菜单可见。快捷方式和配置独立列出，点击配置时读取当前服务里的对象。
+已安装插件的详情页从当前主窗口菜单读取[可见动作](../../04-api-reference/ui-components/menus.md#隐藏、刷新与控件状态)，包括提供者和特性生成的动作。检查缺失入口时先确认插件已加载、目标窗口和上级菜单可见。快捷方式和配置独立列出，点击配置时读取当前服务里的对象。
 
 ## 创建项目与本地构建
 
@@ -82,7 +82,7 @@ python .\Scripts\package_cvxp.py --project-file .\Plugins\SystemMonitor\SystemMo
 
 ## 下载与安装预检
 
-市场下载链 `MarketplacePackageDownloadService` 先准备包，再由 `MarketplacePackagePreflightReader` 检查顶层 manifest 的路径、数量、大小/JSON，以及 manifest ID 是否有效、是否与请求一致。安装时还会比对已声明的版本，并在清单所在目录核对显式 `dllpath` 指向的非空文件。预检接受无顶层 manifest 的历史包；它不是所有归档项的全面安全审计，也没有证明 DLL 来源可信。
+市场下载链 `MarketplacePackageDownloadService` 先准备包，再由 `MarketplacePackagePreflightReader` 检查顶层 manifest 的路径、数量、大小、JSON 格式和插件 ID。ID 必须有效且与请求一致，显式 `dllpath` 必须指向清单所在目录下的非空文件。PluginKit 可能沿用旧清单，`version` 与发布版本不同仍可安装。预检兼容无顶层 manifest 的历史包，不保证所有归档项安全或 DLL 来源可信。
 
 `MarketplaceClient.VerifyFileHash` 先要求文件可用；只有提供 `ExpectedHash` 才比较 SHA-256，缺少 hash 时跳过摘要验证。摘要匹配只能说明与给定摘要一致，不能单独证明发布者身份；本地直接交给 `PluginUpdater` 的包也不能默认拥有市场请求身份/hash 校验。
 

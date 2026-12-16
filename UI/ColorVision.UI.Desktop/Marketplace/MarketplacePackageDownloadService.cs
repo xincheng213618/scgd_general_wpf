@@ -614,21 +614,16 @@ namespace ColorVision.UI.Desktop.Marketplace
             if (!PluginUpdater.IsPluginPackageFileReady(path))
                 return null;
 
-            // History records what arrived, even when a different release must be rejected at install time.
-            MarketplacePackagePreflight preflight = MarketplacePackagePreflightReader.Read(path, request, checkVersion: false);
+            MarketplacePackagePreflight preflight = MarketplacePackagePreflightReader.Read(path, request);
             if (!preflight.IsValid)
                 return null;
 
             string? id = preflight.Manifest?.Id?.Trim();
-            string? version = preflight.Manifest?.Version?.Trim();
-            // A trusted digest ties a legacy package without complete metadata to the selected release.
-            if (verifiedSha256 is { Length: 64 } && verifiedSha256.All(Uri.IsHexDigit))
-            {
-                if (string.IsNullOrWhiteSpace(id))
-                    id = request.PluginId.Trim();
-                if (string.IsNullOrWhiteSpace(version))
-                    version = request.Version.Trim();
-            }
+            // The verified catalog hash identifies the release even when a legacy manifest is stale.
+            bool verified = verifiedSha256 is { Length: 64 } && verifiedSha256.All(Uri.IsHexDigit);
+            if (verified && string.IsNullOrWhiteSpace(id))
+                id = request.PluginId.Trim();
+            string? version = verified ? request.Version.Trim() : preflight.Manifest?.Version?.Trim();
 
             return id is { Length: > 0 and <= 128 } && !id.Any(char.IsControl)
                 && version is { Length: > 0 and <= 128 } && !version.Any(char.IsControl) ? (id, version) : null;

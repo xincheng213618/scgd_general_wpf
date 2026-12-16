@@ -316,32 +316,36 @@ namespace ColorVision.UI.Tests
         }
 
         [Theory]
-        [InlineData("1.0.0.0", true)]
-        [InlineData("1.0.1", false)]
-        [InlineData("1.0.0-preview", false)]
-        public async Task InstallationComparesDeclaredVersionWithSelection(string version, bool accepted)
+        [InlineData("1.0.4.0", "1.0")]
+        [InlineData("0.3.0.0", "0.1.0")]
+        [InlineData("1.0.0", "1.0.0-preview")]
+        public async Task StaleManifestVersionDoesNotBlockSingleOrBatchInstallation(string release, string declared)
         {
-            string path = CreatePackage("PluginA", "1.0.0", $$$"""{"id":"PluginA","version":"{{{version}}}"}""");
+            string path = CreatePackage("PluginA", release, $$"""{"id":"PluginA","version":"{{declared}}","dllpath":"PluginA.dll"}""");
+            using (var archive = ZipFile.Open(path, ZipArchiveMode.Update))
+            using (var output = archive.CreateEntry("PluginA/PluginA.dll").Open())
+                output.WriteByte(1);
             var client = new FakeMarketplacePackageClient { ExistingFileResolver = (_, _, _, _) => path };
             var installer = new FakeMarketplacePackageInstaller();
             var service = CreateService(client, new FakeMarketplacePackageDownloader(), installer, new FakeMarketplacePackageUi(_downloadDirectory));
-            var request = CreateRequest("PluginA", "1.0.0");
+            var request = CreateRequest("PluginA", release);
 
-            Assert.Equal(accepted, await service.InstallPackageAsync(request));
-            Assert.Equal(accepted, service.TryValidateBatchInstall([path], [request]));
-            Assert.Equal(accepted, installer.InstallCalls.Count != 0);
+            Assert.True(await service.InstallPackageAsync(request));
+            Assert.Single(installer.InstallCalls);
+            Assert.True(service.TryValidateBatchInstall([path], [request]));
+            Assert.True(service.ValidatePreparedPackages([new MarketplacePreparedPackage(path, request)], showError: false));
         }
 
         [Fact]
-        public void UnattendedOnlineInstallRequiresMatchingHashAndRelease()
+        public void UnattendedOnlineInstallRequiresMatchingHashAndPluginIdEvenWithStaleVersion()
         {
-            string path = CreatePackage("PluginA", "1.0.0", """{"id":"PluginA","version":"1.0.0"}""");
+            string path = CreatePackage("PluginA", "1.0.0", """{"id":"PluginA","version":"0.9"}""");
             string? Find(string? hash) => MarketplaceClient.GetVerifiedExitPackage(_downloadDirectory, "PluginA", "1.0.0", hash);
 
             Assert.Null(Find(null));
             Assert.Null(Find(new string('0', 64)));
             Assert.Equal(path, Find(MarketplaceClient.ComputeFileHash(path)));
-            string wrong = CreatePackage("PluginA", "2.0.0", """{"id":"PluginA","version":"1.0.0"}""");
+            string wrong = CreatePackage("PluginA", "2.0.0", """{"id":"PluginB","version":"2.0.0"}""");
             Assert.Null(MarketplaceClient.GetVerifiedExitPackage(_downloadDirectory, "PluginA", "2.0.0", MarketplaceClient.ComputeFileHash(wrong)));
         }
 
