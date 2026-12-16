@@ -3708,6 +3708,7 @@ Please close camera or other programs using this serial port, or check device co
   <data name="保存" xml:space="preserve"><value>Save</value></data>
   <data name="取消" xml:space="preserve"><value>Cancel</value></data>
   <data name="流程版本历史" xml:space="preserve"><value>Flow Version History</value></data>
+  <data name="异常记录" xml:space="preserve"><value>Incidents</value></data>
   <data name="流程 Incident 管理" xml:space="preserve"><value>Flow Incident Management</value></data>
   <data name="适应全部节点" xml:space="preserve"><value>Fit All Nodes</value></data>
   <data name="执行分析" xml:space="preserve"><value>Execution Analysis</value></data>

@@ -24545,6 +24545,15 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 异常记录 的本地化字符串。
+        /// </summary>
+        public static string 异常记录 {
+            get {
+                return ResourceManager.GetString("异常记录", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 流程 Incident 管理 的本地化字符串。
         /// </summary>
         public static string 流程_Incident_管理 {

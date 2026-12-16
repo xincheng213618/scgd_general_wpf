@@ -155,6 +155,7 @@ public sealed class FlowIncidentWindowActionTests
                     open.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                     Assert.Null(error);
                     var analysis = Assert.Single(window.OwnedWindows.OfType<FlowExecutionAnalysisWindow>());
+                    Assert.Equal(Visibility.Collapsed, Assert.IsType<Button>(analysis.FindName("IncidentRecordsButton")).Visibility);
                     var frame = Assert.IsType<Frame>(analysis.FindName("AnalysisFrame"));
                     const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
                     var navigationLoading = typeof(FlowExecutionAnalysisWindow).GetField("_isNavigationLoading", fields)!;

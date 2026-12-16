@@ -3491,6 +3491,7 @@
   <data name="注意：{0} 个低/零实测点未参与除法，校正比例由相邻有效点插值或延伸。" xml:space="preserve"><value>注意：{0} 个低/零实测点未参与除法，校正比例由相邻有效点插值或延伸。</value></data>
   <data name="流程" xml:space="preserve"><value>流程</value></data>
   <data name="流程 Incident" xml:space="preserve"><value>流程 Incident</value></data>
+  <data name="异常记录" xml:space="preserve"><value>异常记录</value></data>
   <data name="流程 Incident 管理" xml:space="preserve"><value>流程 Incident 管理</value></data>
   <data name="流程内容已恢复，但本地版本目录更新失败。&#10;请查看日志并重新保存。" xml:space="preserve"><value>流程内容已恢复，但本地版本目录更新失败。
 请查看日志并重新保存。</value></data>

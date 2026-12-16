@@ -52,7 +52,6 @@ namespace ColorVision.Engine.FlowProcessing
         public RelayCommand ClearCommand { get; set; }
         public RelayCommand SaveCommand { get; set; }
         public RelayCommand VersionHistoryCommand { get; set; }
-        public RelayCommand IncidentManagementCommand { get; set; }
 
         public RelayCommand AutoAlignmentCommand { get; set; }
 
@@ -224,8 +223,6 @@ namespace ColorVision.Engine.FlowProcessing
                 _ => ShowVersionHistory(),
                 _ => GetActiveFlowParam()?.FlowKey != null
                     && !IsExecutionActive);
-            IncidentManagementCommand =
-                new RelayCommand(_ => ShowIncidentManagement());
             AutoAlignmentCommand = new RelayCommand(a => AutoAlignment(), _ => CanEditFlow && !EditorCanvas.IsListView);
             OpenFlowTemplateCommand = new RelayCommand(a => OpenFlowTemplate());
             NewFlowCommand =
@@ -572,38 +569,20 @@ namespace ColorVision.Engine.FlowProcessing
                 throw new InvalidOperationException(result.FailureReason);
         }
 
-        private void ShowIncidentManagement()
+        private bool FocusIncidentNode(FlowIncidentDetail detail)
         {
-            bool FocusIncidentNode(FlowIncidentDetail detail)
-            {
-                FlowParam? activeFlow = GetActiveFlowParam();
-                FlowRunRecord? incidentRun = detail.Run;
-                if (activeFlow == null || incidentRun == null)
-                    return false;
+            FlowParam? activeFlow = GetActiveFlowParam();
+            FlowRunRecord? incidentRun = detail.Run;
+            if (activeFlow == null || incidentRun == null)
+                return false;
 
-                bool isSameFlow =
-                    !string.IsNullOrWhiteSpace(activeFlow.FlowKey)
-                    && string.Equals(
-                        activeFlow.FlowKey,
-                        incidentRun.FlowKey,
-                        StringComparison.Ordinal);
-                if (!isSameFlow
-                    && (activeFlow.Id <= 0
-                        || activeFlow.Id != incidentRun.TemplateId))
-                {
-                    return false;
-                }
+            bool isSameFlow = !string.IsNullOrWhiteSpace(activeFlow.FlowKey)
+                && string.Equals(activeFlow.FlowKey, incidentRun.FlowKey, StringComparison.Ordinal);
+            if (!isSameFlow && (activeFlow.Id <= 0 || activeFlow.Id != incidentRun.TemplateId))
+                return false;
 
-                DockViewManager.GetInstance().ActiveView(this);
-                return _executionNavigator.TryFocusExecutionNode(
-                    detail.Incident.NodeId);
-            }
-
-            new FlowIncidentManagementWindow(FocusIncidentNode)
-            {
-                Owner = Application.Current.GetActiveWindow(),
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            }.Show();
+            DockViewManager.GetInstance().ActiveView(this);
+            return _executionNavigator.TryFocusExecutionNode(detail.Incident.NodeId);
         }
 
         internal Task RefreshRuntimeAsync(FlowWorkspaceReplacementMode replacementMode = FlowWorkspaceReplacementMode.PreserveChanges)
@@ -1247,6 +1226,7 @@ namespace ColorVision.Engine.FlowProcessing
             else
                 window = new FlowExecutionAnalysisWindow(FocusFlowNode);
 
+            window.FocusIncidentNode = FocusIncidentNode;
             window.Owner = Application.Current.GetActiveWindow();
             window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
             window.Show();

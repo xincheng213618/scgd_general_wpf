@@ -37,6 +37,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private readonly string? _initialNodeName;
         private readonly FlowIdentity? _initialFlowIdentity;
         private readonly Func<FlowNodeRecord, bool>? _focusFlowNode;
+        internal Func<FlowIncidentDetail, bool>? FocusIncidentNode { get; set; }
         private IReadOnlyList<FlowRunNavigationItem> _allRuns = Array.Empty<FlowRunNavigationItem>();
         private IReadOnlyList<FlowRunNavigationItem> _sameFlowRuns = Array.Empty<FlowRunNavigationItem>();
         private FlowExecutionAnalysisSession? _session;
@@ -136,6 +137,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             _focusFlowNode = focusFlowNode;
             InitializeComponent();
             Visibility maintenanceVisibility = _dataSource.IsReadOnly ? Visibility.Collapsed : Visibility.Visible;
+            IncidentRecordsButton.Visibility = maintenanceVisibility;
             ClearAllRecordsButton.Visibility = maintenanceVisibility;
             DatabaseCleanupButton.Visibility = maintenanceVisibility;
             this.ApplyCaption();
@@ -903,6 +905,33 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 ClearAllRecordsButton.IsEnabled = true;
                 SetLoading(false);
             }
+        }
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            base.OnSourceInitialized(e);
+            // A run opened from the incident list already has that list as its owner.
+            if (Owner is FlowIncidentManagementWindow)
+                IncidentRecordsButton.Visibility = Visibility.Collapsed;
+        }
+
+        private void IncidentRecordsButton_Click(object sender, RoutedEventArgs e)
+        {
+            if (_dataSource.IsReadOnly || Owner is FlowIncidentManagementWindow) return;
+
+            var existing = OwnedWindows.OfType<FlowIncidentManagementWindow>().FirstOrDefault();
+            if (existing != null)
+            {
+                if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
+                existing.Activate();
+                return;
+            }
+
+            new FlowIncidentManagementWindow(FocusIncidentNode)
+            {
+                Owner = this,
+                WindowStartupLocation = WindowStartupLocation.CenterOwner,
+            }.Show();
         }
 
         private void OpenDatabaseCleanupButton_Click(object sender, RoutedEventArgs e)
