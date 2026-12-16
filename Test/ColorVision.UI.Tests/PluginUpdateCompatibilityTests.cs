@@ -2,6 +2,8 @@ using ColorVision.UI.Desktop.Marketplace;
 using ColorVision.UI.Marketplace;
 using ColorVision.UI.Plugins;
 using ColorVision.Update;
+using System.Reflection;
+using System.Reflection.Emit;
 
 namespace ColorVision.UI.Tests;
 
@@ -173,6 +175,30 @@ public sealed class PluginUpdateCompatibilityTests
 public sealed class PluginUpdatePlanTests
 {
     [Fact]
+    public void LoadedEntryFileVersionPreventsRepeatedUpdatesWhenManifestAndAssemblyVersionsAreStale()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            var assembly = AssemblyBuilder.DefineDynamicAssembly(
+                new AssemblyName("plugin-" + Guid.NewGuid().ToString("N")) { Version = new Version(1, 0, 0, 0) },
+                AssemblyBuilderAccess.RunAndCollect);
+            assembly.SetCustomAttribute(new CustomAttributeBuilder(
+                typeof(AssemblyFileVersionAttribute).GetConstructor([typeof(string)])!, ["1.0.4.0"]));
+            var plugin = new PluginInfoVM(new PluginInfo
+            {
+                Manifest = new PluginManifest { Id = "fixture", Version = "1.0" },
+                Assembly = assembly,
+            }, skipIndividualCheck: true);
+
+            plugin.SetVersionFromBatchCheck("1.0.4.0");
+            Assert.Equal(new Version(1, 0, 4, 0), plugin.AssemblyVersion);
+            Assert.False(plugin.HasUpdate);
+            plugin.SetVersionFromBatchCheck("1.0.4.1");
+            Assert.True(plugin.HasUpdate);
+        });
+    }
+
+    [Fact]
     public void MarketplaceRefreshCannotRetargetPreviewAndDownloadAfterFreeze()
     {
         WpfTestHost.Invoke(() =>
@@ -180,6 +206,7 @@ public sealed class PluginUpdatePlanTests
             var plugin = new PluginInfoVM(new PluginInfo
             {
                 Manifest = new PluginManifest { Id = "fixture", Version = "1.0" },
+                AssemblyVersion = new Version(9, 0), // Saved metadata from a previous load.
                 Name = "Original",
                 Description = "offline",
             }, skipIndividualCheck: true);
