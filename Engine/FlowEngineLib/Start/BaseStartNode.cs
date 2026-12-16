@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Linq;
 using System.Runtime.ExceptionServices;
 using System.Threading;
@@ -12,7 +11,7 @@ using ST.Library.UI.NodeEditor;
 
 namespace FlowEngineLib.Start;
 
-public abstract class BaseStartNode : CVDeviceNode, IDisposable
+public abstract class BaseStartNode : CVTerminalNode, IDisposable
 {
 	private static readonly ILog logger = LogManager.GetLogger(typeof(BaseStartNode));
 
@@ -69,13 +68,12 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 	public event FlowStartEventHandler Finished;
 
 	protected BaseStartNode(string title, int loopNum = 2)
-		: base(title, "StartNode", "S1", "DEV01")
+		: base(title, "StartNode", "S1")
 	{
 		LoopNum = loopNum;
 		topicServer = new Dictionary<string, List<CVBaseServerNode>>();
 		topicServerProxy = new Dictionary<string, List<CVServiceProxy>>();
 		startActions = new Dictionary<string, CVStartCFC>();
-		SetFixedSize(StandardNodeWidth, StandardNodeMinHeight);
 		Ready = false;
 		Running = false;
 	}
@@ -83,7 +81,6 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 	protected override void OnCreate()
 	{
 		base.OnCreate();
-		base.TitleColor = Color.FromArgb(200, Color.Goldenrod);
 		m_op_start = new STNodeOption("OUT_START", typeof(CVStartCFC), bSingle: false);
 		base.OutputOptions.Add(m_op_start);
 		m_op_loop = new STNodeOption[LoopNum];

@@ -1,5 +1,4 @@
 using System;
-using System.Drawing;
 using System.Threading;
 using System.Threading.Tasks;
 using FlowEngineLib.Base;
@@ -9,7 +8,7 @@ using ST.Library.UI.NodeEditor;
 namespace FlowEngineLib.End;
 
 [STNode("全局", CategoryOrder = 0)]
-public class CVEndNode : CVDeviceNode
+public class CVEndNode : CVTerminalNode
 {
 	private static readonly ILog logger = LogManager.GetLogger(typeof(CVEndNode));
 
@@ -26,17 +25,13 @@ public class CVEndNode : CVDeviceNode
 	protected STNodeOption[] m_in_loop_next;
 
 	public CVEndNode()
-		: base("EndNode", "EndNode", "EN1", "DEV01")
+		: base("EndNode", "EndNode", "EN1")
 	{
-		SetFixedSize(StandardNodeWidth, StandardNodeMinHeight);
 	}
-
-	protected override bool ShouldDrawOptionText(STNodeOption op) => false;
 
 	protected override void OnCreate()
 	{
 		base.OnCreate();
-		base.TitleColor = Color.FromArgb(200, Color.Goldenrod);
 		m_in_loop_next = new STNodeOption[2];
 		m_in_start = base.InputOptions.Add("IN", typeof(CVStartCFC), bSingle: true);
 		// Keep the old second slot in saved flows and accept new connections on the visible port.

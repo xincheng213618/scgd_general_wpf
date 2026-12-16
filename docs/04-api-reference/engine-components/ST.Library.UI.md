@@ -43,9 +43,9 @@ related: ["flow.architecture","flow.runtime","flow.workspace","operations.main-w
 
 `STNode.SetPropertyValueFromString` 只修改一个公开且可写的 `STNodeProperty`，使用其 `DescriptorType` 的字符串转换；隐藏、只读和索引属性被拒绝。它不调用完整节点的 `OnLoadNode`，因此不会因缺少其他保存字段而清空备注、分组或业务配置。`OnLoadNode` 继续用于完整持久化数据恢复，二进制属性编解码不被当作文本输入协议。调用方负责编辑资格、授权与失败回滚；Copilot 在离图副本上预览，并在正式应用失败时恢复目标属性。
 
-`STNodeOption.GetConnectedOption()` 在画布与无界面宿主中都返回连接的对端：输入返回上游输出，输出返回下游输入。成功断开的 `DisConnected` 事件携带 `ConnectionStatus.DisConnected`；被取消的断开不改连线与数据。连线检查按有向图遍历，已有环路也会结束查询，新连接仍拒绝形成回路。拖动连线期间切换为只读后，释放鼠标不会提交连接。
+`STNodeOption.GetConnectedOption()` 在 `STNodeEditor` 和 `CVNodeContainer` 中都返回连接的对端：输入返回上游输出，输出返回下游输入。成功断开的 `DisConnected` 事件携带 `ConnectionStatus.DisConnected`；被取消的断开不改连线与数据。连线检查按有向图遍历，已有环路也会结束查询，新连接仍拒绝形成回路。拖动连线期间切换为只读后，释放鼠标不会提交连接。
 
-锁定任一端口所属节点后，不能新增或手动断开连接。删除节点、移除端口和清空画布属于结构移除，仍会清理两端连线，不受端口锁或普通断开取消事件阻止；删除节点可连同锁定状态与连线一起撤销、重做。`NodeRemoved` 通知发生时，节点已经离开宿主集合且关联连线已清理，编辑器与无界面宿主遵循相同规则。
+锁定任一端口所属节点后，不能新增或手动断开连接。删除节点、移除端口和清空画布属于结构移除，仍会清理两端连线，不受端口锁或普通断开取消事件阻止；删除节点可连同锁定状态与连线一起撤销、重做。`NodeRemoved` 通知发生时，节点已经离开宿主集合且关联连线已清理，`STNodeEditor` 与 `CVNodeContainer` 遵循相同规则。
 
 ## WPF 呈现与兼容
 
@@ -60,6 +60,8 @@ related: ["flow.architecture","flow.runtime","flow.workspace","operations.main-w
 单输入节点不绘制输入名称，输出名称无论端口数量都不绘制。端口圆点、连接命中区、
 `STNodeOption.Text` 值及端口顺序保持不变，因此该规则只释放节点正文的显示空间，
 不改变连线、执行或保存兼容性。自动尺寸计算也只计入实际绘制的端口文字。
+
+`STNode.OptionRowsTop` 控制端口行相对节点顶部的偏移，画布和流程封面共用这个值。普通节点的端口从标题下方排列。Start 和 End 使用横向标题条，侧边上方连接主流程，下方连接循环。旧流程的多个循环槽位共用下方连接点，原端口索引和连线保持不变。打开流程保留节点坐标，自动布局时会尝试将单条向右的主流程连线水平对齐。
 
 `FlowEditorCanvas` 将当前黑白主题映射到 `STNodeEditor.VisualTheme`：画布保留原有方格，降低网格对比度；节点正文、端口、连线和边框随主题切换。标题保留实色背景，`TitleProgress` 继续在整块标题内填充。颜色映射只作用于绘制，不回写节点类别颜色、进度或端口数据类型，也不改变节点尺寸、排列及执行面板。
 

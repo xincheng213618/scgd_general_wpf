@@ -451,6 +451,8 @@ public abstract partial class STNode : INotifyPropertyChanged
 
 	public Rectangle TitleRectangle => new Rectangle(_Left, _Top, _Width, _TitleHeight);
 
+	protected virtual int OptionRowsTop => TitleHeight;
+
 	public Rectangle MarkRectangle => _MarkRectangle;
 
 	public int TitleHeight
@@ -1109,7 +1111,7 @@ public abstract partial class STNode : INotifyPropertyChanged
 		{
 			if (outputOption.DisplayAnchor == null) num2 += _ItemHeight;
 		}
-		int height = _TitleHeight + ((num > num2) ? num : num2);
+		int height = Math.Max(_TitleHeight, OptionRowsTop + Math.Max(num, num2));
 		SizeF sizeF = SizeF.Empty;
 		SizeF sizeF2 = SizeF.Empty;
 		foreach (STNodeOption inputOption2 in _InputOptions)
@@ -1511,7 +1513,8 @@ public abstract partial class STNode : INotifyPropertyChanged
 	protected virtual void SetOptionsLocation()
 	{
 		int num = 0;
-		Rectangle rect = new Rectangle(Left + 10, _Top + _TitleHeight, _Width - 20, _ItemHeight);
+		int rowsTop = _Top + OptionRowsTop;
+		Rectangle rect = new Rectangle(Left + 10, rowsTop, _Width - 20, _ItemHeight);
 		foreach (STNodeOption inputOption in _InputOptions)
 		{
 			if (inputOption.DisplayAnchor != null)
@@ -1529,7 +1532,7 @@ public abstract partial class STNode : INotifyPropertyChanged
 			rect.Y += _ItemHeight;
 			num++;
 		}
-		rect.Y = _Top + _TitleHeight;
+		rect.Y = rowsTop;
 		m_sf.Alignment = StringAlignment.Far;
 		foreach (STNodeOption outputOption in _OutputOptions)
 		{

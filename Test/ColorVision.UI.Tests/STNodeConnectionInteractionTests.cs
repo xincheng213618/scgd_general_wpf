@@ -98,12 +98,16 @@ public class STNodeConnectionInteractionTests
             var legacyTarget = new LoopNode();
             var legacySource = new LoopNextNode();
             foreach (var node in new STNode[] { start, legacyTarget, legacySource, end }) node.Create();
+            start.Location = new Drawing.Point(40, 80);
+            legacyTarget.Location = new Drawing.Point(250, 80);
+            legacySource.Location = new Drawing.Point(500, 80);
+            end.Location = new Drawing.Point(750, 80);
             original.Nodes.AddRange([start, legacyTarget, legacySource, end]);
             Assert.Equal(ConnectionStatus.Connected, start.GetAllOutputOptions()[2].ConnectOption(
                 legacyTarget.GetAllInputOptions().Single(option => option.DataType == typeof(CVLoopCFC))));
             Assert.Equal(ConnectionStatus.Connected, legacySource.GetAllOutputOptions()
                 .Single(option => option.DataType == typeof(CVLoopCFC)).ConnectOption(end.GetAllInputOptions()[2]));
-            start.SetFixedSize(112, 86);
+            start.SetFixedSize(CVCommonNode.StandardNodeWidth, CVCommonNode.StandardNodeMinHeight);
             end.SetFixedSize(112, 86);
 
             using var restored = new ConnectionEditor { EnableEdit = true, LimitCanvasToContentBounds = false };
@@ -112,8 +116,24 @@ public class STNodeConnectionInteractionTests
             var restoredEnd = restored.Nodes.OfType<CVEndNode>().Single();
             var outputs = restoredStart.GetAllOutputOptions();
             var inputs = restoredEnd.GetAllInputOptions();
+            Assert.Equal(start.Location, restoredStart.Location);
+            Assert.Equal(end.Location, restoredEnd.Location);
             foreach (var terminal in new CVDeviceNode[] { restoredStart, restoredEnd })
-                Assert.Equal(new Drawing.Size(CVCommonNode.StandardNodeWidth, CVCommonNode.StandardNodeMinHeight), terminal.Rectangle.Size);
+            {
+                Assert.True(terminal.Width < CVCommonNode.StandardNodeWidth && terminal.Height < CVCommonNode.StandardNodeMinHeight);
+                Assert.True(terminal.Width > terminal.Height);
+                Assert.Equal(terminal.Rectangle, terminal.TitleRectangle);
+                var appearance = terminal.CapturePreviewAppearance(new Dictionary<string, byte[]>());
+                var ports = terminal == restoredStart ? outputs : inputs;
+                for (int row = 0; row < 2; row++)
+                {
+                    var port = ports[row];
+                    int centerY = port.DotTop + port.DotSize / 2;
+                    Assert.InRange(centerY, terminal.Top, terminal.Bottom);
+                    Assert.Equal(terminal.Top + appearance.OptionRowsTop + row * appearance.ItemHeight + appearance.ItemHeight / 2, centerY);
+                    Assert.Same(port, restored.FindNodeFromPoint(new Drawing.PointF(port.DotLeft + port.DotSize / 2, centerY)).NodeOption);
+                }
+            }
             Assert.Equal(outputs[1].DotRectangle, outputs[2].DotRectangle);
             Assert.Equal(inputs[1].DotRectangle, inputs[2].DotRectangle);
             Assert.NotEqual(outputs[0].DotTop, outputs[1].DotTop);
@@ -121,7 +141,10 @@ public class STNodeConnectionInteractionTests
             Assert.Single(outputs[2].ConnectedOption);
             Assert.Single(inputs[2].ConnectedOption);
 
-            restoredEnd.Location = new Drawing.Point(750, 80);
+            restoredEnd.Location = new Drawing.Point(800, 100);
+            restored.BeginConnection(outputs[0]);
+            restored.ReleaseOver(inputs[0]);
+            Assert.Same(inputs[0], Assert.Single(outputs[0].ConnectedOption));
             for (int i = 0; i < 2; i++)
             {
                 var source = new LoopNextNode { Location = new Drawing.Point(400, 60 + i * 100) };
@@ -133,7 +156,7 @@ public class STNodeConnectionInteractionTests
                 Assert.Same(inputs[1], Assert.Single(output.ConnectedOption));
             }
             Assert.Equal(2, inputs[1].ConnectionCount);
-            Assert.Equal(4, restored.GetConnections().Length);
+            Assert.Equal(5, restored.GetConnections().Length);
         });
     }
 

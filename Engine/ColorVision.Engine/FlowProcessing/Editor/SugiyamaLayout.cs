@@ -1,6 +1,7 @@
 #pragma warning disable CA1854
 using FlowEngineLib.Base;
 using FlowEngineLib.End;
+using FlowEngineLib.Start;
 using ST.Library.UI.NodeEditor;
 using System;
 using System.Collections.Generic;
@@ -457,38 +458,43 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 }
             }
 
-            AlignEndInputPorts();
+            AlignTerminalPorts(_reachable, _connections);
             NormalizeLayoutOrigin();
         }
 
-        private void AlignEndInputPorts()
+        internal static void AlignTerminalPorts(IReadOnlyCollection<STNode> reachable, ConnectionInfo[] connections)
         {
-            // The last backward pass can move the node feeding the End after the End has been placed.
-            var incomingByEnd = _connections
-                .Where(connection => connection.Input.Owner is CVEndNode { LockLocation: false } end && _reachable.Contains(end))
-                .GroupBy(connection => (CVEndNode)connection.Input.Owner);
+            // The terminal's main port is above its center. Align only unambiguous forward links.
+            foreach (var outgoing in connections.Where(link => link.Output.Owner is BaseStartNode)
+                .GroupBy(link => (BaseStartNode)link.Output.Owner))
+                Align(outgoing.Key, outgoing.Key.m_op_start, outgoing);
+            foreach (var incoming in connections.Where(link => link.Input.Owner is CVEndNode)
+                .GroupBy(link => (CVEndNode)link.Input.Owner))
+                Align(incoming.Key, incoming.Key.m_in_start, incoming);
 
-            foreach (var incoming in incomingByEnd)
+            void Align(CVTerminalNode terminal, STNodeOption port, IEnumerable<ConnectionInfo> edges)
             {
-                CVEndNode end = incoming.Key;
-                ConnectionInfo[] links = incoming.Take(2).ToArray();
-                if (links.Length != 1 || links[0].Input != end.m_in_start)
-                    continue;
-
+                if (terminal.LockLocation || !reachable.Contains(terminal))
+                    return;
+                ConnectionInfo[] links = edges.Take(2).ToArray();
+                if (links.Length != 1)
+                    return;
                 STNodeOption input = links[0].Input;
                 STNodeOption output = links[0].Output;
-                if (!_reachable.Contains(output.Owner) || output.DotLeft + output.DotSize >= input.DotLeft - 1)
-                    continue;
-
-                int deltaY = (output.DotTop + output.DotSize / 2) - (input.DotTop + input.DotSize / 2);
+                if ((port != input && port != output) || output.DotLeft + output.DotSize >= input.DotLeft - 1)
+                    return;
+                STNodeOption neighbor = port == input ? output : input;
+                if (!reachable.Contains(neighbor.Owner))
+                    return;
+                int deltaY = (neighbor.DotTop + neighbor.DotSize / 2) - (port.DotTop + port.DotSize / 2);
                 if (deltaY == 0)
-                    continue;
+                    return;
 
-                Rectangle candidate = end.Rectangle;
+                Rectangle candidate = terminal.Rectangle;
                 candidate.Offset(0, deltaY);
-                var canvasNodes = end.Owner?.Nodes.Cast<STNode>() ?? _reachable;
-                if (!canvasNodes.Any(node => node != end && IntersectsWithMargin(candidate, node.Rectangle)))
-                    end.Top = candidate.Top;
+                var canvasNodes = terminal.Owner?.Nodes.Cast<STNode>() ?? reachable;
+                if (!canvasNodes.Any(node => node != terminal && IntersectsWithMargin(candidate, node.Rectangle)))
+                    terminal.Top = candidate.Top;
             }
         }
 

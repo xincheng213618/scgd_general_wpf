@@ -146,7 +146,7 @@ internal static class FlowTemplateCoverRenderer
                         if (port?.DisplayAnchorIndex != null) continue;
                         string name = node.Ports?.Inputs.ElementAtOrDefault(input.LocalIndex)?.Name ?? input.Schema.Text;
                         graphics.DrawString(name, font, text, new RectangleF(bounds.Left + 10,
-                            bounds.Top + appearance.TitleHeight + (port?.DisplayRow ?? input.LocalIndex) * appearance.ItemHeight,
+                            bounds.Top + appearance.OptionRowsTop + (port?.DisplayRow ?? input.LocalIndex) * appearance.ItemHeight,
                             Math.Max(0, bounds.Width - 20), appearance.ItemHeight), format);
                     }
                 }
@@ -177,7 +177,7 @@ internal static class FlowTemplateCoverRenderer
         int row = anchor?.DisplayRow ?? index;
         float size = Math.Max(1, anchor?.DotSize ?? 10);
         return new RectangleF((input ? node.Bounds.Left : node.Bounds.Right) - size / 2,
-            node.Bounds.Top + node.Appearance.TitleHeight + row * node.Appearance.ItemHeight + (node.Appearance.ItemHeight - size) / 2f, size, size);
+            node.Bounds.Top + node.Appearance.OptionRowsTop + row * node.Appearance.ItemHeight + (node.Appearance.ItemHeight - size) / 2f, size, size);
     }
 
     private static Color PortColor(Node node, bool input, int index, STNodeVisualTheme theme)

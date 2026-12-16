@@ -172,6 +172,7 @@ public partial class CVCommonNode : STNode
 	}
 
 	protected virtual int MinimumNodeWidth => StandardNodeWidth;
+	protected virtual int MinimumNodeHeight => StandardNodeMinHeight;
 
 	protected bool ShouldDrawCompactSummary()
 	{
@@ -220,7 +221,7 @@ public partial class CVCommonNode : STNode
 	protected override Size GetDefaultNodeSize(Graphics g)
 	{
 		Size size = base.GetDefaultNodeSize(g);
-		return new Size(Math.Max(MinimumNodeWidth, size.Width), Math.Max(StandardNodeMinHeight, size.Height));
+		return new Size(Math.Max(MinimumNodeWidth, size.Width), Math.Max(MinimumNodeHeight, size.Height));
 	}
 
 	protected STNodeEditText<T> CreateControl<T>(Type clsType, Rectangle rect, string text, T value)

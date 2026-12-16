@@ -10,7 +10,10 @@ namespace ST.Library.UI.NodeEditor;
 /// <summary>Detached display information. Reading it never restores node properties or connects options.</summary>
 public sealed record STNodePreviewAppearance(string Title, Color TitleColor, string FontName, float FontSize,
     FontStyle FontStyle, GraphicsUnit FontUnit, int TitleHeight, int ItemHeight, STNodePreviewText[] Texts,
-    STNodePreviewPort[] Inputs, STNodePreviewPort[] Outputs);
+    STNodePreviewPort[] Inputs, STNodePreviewPort[] Outputs)
+{
+    public int OptionRowsTop { get; init; } = TitleHeight;
+}
 
 public sealed record STNodePreviewText(Rectangle Bounds, string Label, string Value, bool Centered = false);
 public sealed record STNodePreviewPort(string Name, bool IsSingle, bool IsEmpty, int DotSize, Color DotColor)
@@ -27,7 +30,10 @@ public abstract partial class STNode
             .Select(control => control.CapturePreviewText(savedProperties)).Where(text => text != null).Cast<STNodePreviewText>().ToArray()
             : Array.Empty<STNodePreviewText>();
         return new STNodePreviewAppearance(Title, TitleColor, Font.Name, Font.Size, Font.Style, Font.Unit,
-            TitleHeight, ItemHeight, texts, CapturePorts(GetAllInputOptions()), CapturePorts(GetAllOutputOptions()));
+            TitleHeight, ItemHeight, texts, CapturePorts(GetAllInputOptions()), CapturePorts(GetAllOutputOptions()))
+        {
+            OptionRowsTop = this.OptionRowsTop
+        };
     }
 
     private static STNodePreviewPort[] CapturePorts(STNodeOption[] options)

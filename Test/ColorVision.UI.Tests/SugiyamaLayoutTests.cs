@@ -91,7 +91,7 @@ public sealed class SugiyamaLayoutTests
     }
 
     [Fact]
-    public void AutoLayoutAlignsTheMtfRoiOutputWithTheEndInput()
+    public void AutoLayoutAlignsBothTerminalPortsInTheMtfRoiFlow()
     {
         StaTest.Run(() =>
         {
@@ -100,11 +100,14 @@ public sealed class SugiyamaLayoutTests
             editor.LoadCanvas(Convert.FromBase64String(FlowTemplatePresets.CreateDraft(preset).DataBase64));
             editor.ClearHistory();
             ConnectionInfo[] connections = editor.GetConnections();
+            ConnectionInfo first = Assert.Single(connections, link => link.Output.Owner is BaseStartNode);
             ConnectionInfo terminal = Assert.Single(connections, link => link.Output.Owner is Algorithm2InNode && link.Input.Owner is CVEndNode);
+            Assert.Equal(first.Output.DotTop + first.Output.DotSize / 2, first.Input.DotTop + first.Input.DotSize / 2);
             Point[] originalLocations = editor.Nodes.Cast<STNode>().Select(node => node.Location).ToArray();
 
             new FlowGraphLayoutService(editor).Apply();
 
+            Assert.Equal(first.Output.DotTop + first.Output.DotSize / 2, first.Input.DotTop + first.Input.DotSize / 2);
             Assert.Equal(terminal.Output.DotTop + terminal.Output.DotSize / 2, terminal.Input.DotTop + terminal.Input.DotSize / 2);
             Assert.Equal(connections, editor.GetConnections());
             editor.Undo();
