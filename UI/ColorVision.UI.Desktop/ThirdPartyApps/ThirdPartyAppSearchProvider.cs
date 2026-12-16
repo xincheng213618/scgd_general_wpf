@@ -8,8 +8,12 @@ namespace ColorVision.UI.Desktop.ThirdPartyApps
         {
             var manager = ThirdPartyAppManager.GetInstance();
             manager.Refresh();
+            return CreateItems(manager.Apps);
+        }
 
-            foreach (var app in manager.Apps
+        internal static IEnumerable<SearchMeta> CreateItems(IEnumerable<ThirdPartyAppInfo> apps)
+        {
+            foreach (var app in apps
                 .Where(app => app.IsAuthorized && app.IsInstalled && !string.IsNullOrWhiteSpace(app.Name))
                 .OrderBy(app => app.Order)
                 .ThenBy(app => app.Name, StringComparer.CurrentCultureIgnoreCase))
@@ -21,7 +25,7 @@ namespace ColorVision.UI.Desktop.ThirdPartyApps
                     GuidId = BuildSearchId(app),
                     Header = BuildHeader(app),
                     Description = app.Group,
-                    Aliases = new[] { app.Name, app.Group ?? string.Empty, app.Category.ToString() },
+                    Aliases = [app.Name, app.Group ?? string.Empty, app.Category.ToString(), .. app.SearchAliases],
                     Icon = app.IconSource,
                     Command = app.DoubleClickCommand,
                 };

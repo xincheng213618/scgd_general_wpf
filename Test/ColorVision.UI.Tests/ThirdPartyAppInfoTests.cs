@@ -1,4 +1,5 @@
 using ColorVision.Common.ThirdPartyApps;
+using ColorVision.Engine.Messages;
 using ColorVision.ToolPlugins.HostBenchmark;
 using ColorVision.UI.Authorizations;
 using ColorVision.UI.Desktop.MenuItemManager;
@@ -6,6 +7,7 @@ using ColorVision.UI.Desktop.ThirdPartyApps;
 using ColorVision.UI.Menus;
 using ColorVision.UI.Menus.Base.Edit;
 using ColorVision.UI.Menus.Base.File;
+using ColorVision.UI.Search;
 
 namespace ColorVision.UI.Tests
 {
@@ -87,6 +89,30 @@ namespace ColorVision.UI.Tests
                 Assert.Equal("ServiceManager", menu.GuidId);
                 Assert.Equal(0, menu.Order);
                 Assert.True(menu.Command!.CanExecute(null));
+            }
+            finally
+            {
+                Authorization.Instance = previousAuthorization;
+            }
+        }
+
+        [Fact]
+        public void MessageRecordsToolIsAvailableToGuestsUnderItsWindowAndFormerMenuNames()
+        {
+            Authorization previousAuthorization = Authorization.Instance;
+            try
+            {
+                Authorization.Instance = new Authorization { PermissionMode = PermissionMode.Guest };
+                var app = Assert.Single(new MessagesListAppProvider().GetThirdPartyApps());
+                app.RefreshStatus();
+
+                Assert.Equal(ThirdPartyAppCategory.Internal, app.Category);
+                Assert.NotNull(app.LaunchAction);
+                var search = Assert.Single(ThirdPartyAppSearchProvider.CreateItems([app]));
+                var result = new SearchResultItem(search, "Tools");
+                Assert.True(search.Command!.CanExecute(null));
+                Assert.Same(result, Assert.Single(SearchQuery.MatchAndRank([result], [], Engine.Properties.Resources.MsgLogWindow)));
+                Assert.Same(result, Assert.Single(SearchQuery.MatchAndRank([result], [], Engine.Properties.Resources.MsgLogWin)));
             }
             finally
             {

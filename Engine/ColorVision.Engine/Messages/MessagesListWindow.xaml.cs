@@ -1,12 +1,14 @@
 ﻿#pragma warning disable CS8604
+using ColorVision.Common.ThirdPartyApps;
 using ColorVision.Engine.MQTT;
 using ColorVision.Themes;
 using ColorVision.UI;
-using ColorVision.UI.Menus;
+using ColorVision.UI.Authorizations;
 using Newtonsoft.Json;
 using System;
-using System.Linq;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
@@ -15,16 +17,34 @@ using System.Windows.Input;
 
 namespace ColorVision.Engine.Messages
 {
-    public class ExportMsgList : MenuItemBase
+    public sealed class MessagesListAppProvider : IThirdPartyAppProvider
     {
-        public override string OwnerGuid => MenuItemConstants.View;
-        public override string GuidId => "MsgList";
-        public override string Header => ColorVision.Engine.Properties.Resources.MsgLogWin;
-        public override int Order => 20;
-
-        public override void Execute()
+        public IEnumerable<ThirdPartyAppInfo> GetThirdPartyApps()
         {
-            new MessagesListWindow() { Owner = Application.Current.GetActiveWindow() }.Show();
+            yield return new ThirdPartyAppInfo
+            {
+                Name = ColorVision.Engine.Properties.Resources.MsgLogWindow,
+                SearchAliases = [ColorVision.Engine.Properties.Resources.MsgLogWin, "MsgList"],
+                Group = "ColorVision",
+                Category = ThirdPartyAppCategory.Internal,
+                RequiredPermission = PermissionMode.Guest,
+                Order = 20,
+                IconGlyph = ThirdPartyAppIconGlyphs.DataFile,
+                LaunchAction = OpenWindow,
+            };
+        }
+
+        private static void OpenWindow()
+        {
+            var existing = Application.Current.Windows.OfType<MessagesListWindow>().FirstOrDefault();
+            if (existing != null)
+            {
+                if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
+                existing.Activate();
+                return;
+            }
+
+            new MessagesListWindow { Owner = Application.Current.MainWindow }.Show();
         }
     }
 

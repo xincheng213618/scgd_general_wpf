@@ -34,6 +34,7 @@ namespace ColorVision.Common.ThirdPartyApps
     {
         public string Name { get; set; } = string.Empty;
         public string Group { get; set; } = string.Empty;
+        public IReadOnlyList<string> SearchAliases { get; set; } = Array.Empty<string>();
         public ThirdPartyAppCategory Category { get; set; } = ThirdPartyAppCategory.External;
         public PermissionMode RequiredPermission { get; set; } = PermissionMode.Guest;
         public string? ActionId { get; set; }
