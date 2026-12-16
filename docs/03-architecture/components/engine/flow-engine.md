@@ -3,7 +3,7 @@ knowledge_id: "flow.architecture"
 knowledge_type: "topic"
 status: "current"
 summary: "Flow 的画布、节点图执行、模板存储和工作区职责，以及共享会话与项目窗口如何启动测量、判断业务完成。"
-aliases: ["Flow架构","工作流程","自动化流程","节点结束是不是流程结束","FlowEngineRun","EngineExecutionCompleted","RunFinalized"]
+aliases: ["Flow架构","工作流程","自动化流程","节点结束是不是流程结束","FlowEngineRun","FlowRunResult","RunFinalized"]
 code_paths: ["Engine/FlowEngineLib/FlowEngineControl.cs","Engine/FlowEngineLib/Runtime","Engine/ColorVision.Engine/Templates/Flow/TemplateFlow.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorCanvas.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowExecutionSession.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowMeasurementExecution.cs"]
 related: ["flow.index","flow.editor","flow.runtime","flow.templates","flow.workspace","flow.session","flow.measurement"]
 ---
@@ -33,11 +33,12 @@ Flow 将设备动作、模板处理和结果输出组织成可重复的节点图
 工作区 / FlowJob → ViewFlow → FlowExecutionSession → 批次与前处理
 ARVRPro / KB → 项目窗口 → 项目准备与批次
 
-共同启动 → StartMeasurementAsync → FlowEngineControl.StartAsync
-         → FlowEngineRun.Started → FlowEngineRun.Completion
+业务入口 → StartMeasurementAsync → FlowEngineControl.StartAsync
+起点命令 → DispatchCommand → 同一控制器的启动检查
+         → FlowEngineRun.Started → FlowEngineRun.Completion → FlowRunResult
 ```
 
-图执行完成后，工作区会话由 `FlowRunFinalizer` 汇总后处理结果，发布 `RunFinalized`。ARVRPro 和 KB 在各自窗口继续执行项目判定、保存及协议回写。
+手动起点和 MQTT 命令与业务入口共用引擎的运行状态和停止逻辑。直接命令只执行节点图。工作区由 `FlowRunFinalizer` 汇总后处理，`RunFlowAsync` 和 `RunFinalized` 交付同一份 `FlowRunFinalizedData`。调度、POI 和 Conoscope 按这份结果的 `Succeeded` 判断成功。ARVRPro 和 KB 按 `FlowRunResult.Succeeded` 决定是否进入项目判定，项目负责保存及协议回写。
 
 单个节点、整图和业务处理分别完成。引擎状态见[完成链路](../../../04-api-reference/engine-components/FlowEngineLib.md#完成链路)，工作区最终结果见[执行会话](../../../01-user-guide/workflow/execution.md)。
 

@@ -64,14 +64,14 @@ related: ["flow.architecture","flow.templates","flow.workspace","flow.measuremen
 1. 确认所在工作区、模板、起始节点和节点绑定。运行会创建业务批次，也可能控制设备或写外部系统，使用已获授权的输入和目标。
 2. 需要按保存版本复现时，先确认保存成功。UI 手动运行和未指定模板的运行接口可使用未保存的画布；程序化指定模板时，若当前画布有未保存修改则拒绝切换，不弹保存对话框，也不继续运行旧图。`FlowJob` 使用主工作区，不跟随任意独立窗口的激活状态。完整输入差异见[当前画布与已保存版本](./design.md#当前画布与已保存版本)。
 3. 点击“执行流程”，记录 SN、批次和开始时间。剩余时间估算使用当前进程中最近使用的 100 个流程的耗时缓存，缺少历史时在后台读取。
-4. 等待共享链最终化，再核对最终状态、后处理结果和本流程负责的输出。API 调用方使用 `RunFlowAndWaitForFinalizationAsync()`；事件订阅方使用 `RunFinalized`。
+4. 等待共享链最终化，再核对最终状态、后处理结果和本流程负责的输出。API 调用方使用 `FlowEngineManager.RunFlowAsync()`；事件订阅方使用 `RunFinalized`。
 5. 执行过程中需要中止时点击“停止流程”，按下节确认后续状态；不要仅凭停止提示判断设备停稳或数据写入已停止。
 
 ## 停止后会发生什么
 
 `StopFlow()` 请求取消活动生命周期的 token。取消在不同阶段产生不同结果：
 
-会话接受启动后，“执行流程”切换为“停止流程”，覆盖启动准备、前处理、节点运行、后处理和收尾；这段时间不能再次启动。点击停止后按钮暂时禁用，并显示“正在停止，等待当前环节结束…”，直到整个会话退出才恢复执行按钮。进度条在启动准备、后处理和停止等待期间显示活动状态，不把节点图完成的 100% 当作所有工作已经结束。
+会话接受启动后，“执行流程”切换为“停止流程”。点击停止后按钮暂时禁用，并显示“正在停止，等待当前环节结束…”，直到整个会话退出才恢复。节点图结束后，工作区显示“正在收尾…”。后处理完成才显示最终结果并将主工作区进度置为 100%。进度到 100% 表示收尾已完成，成功与否请看最终状态。
 
 | 请求停止时的阶段 | 后续行为 |
 | --- | --- |
@@ -83,17 +83,17 @@ related: ["flow.architecture","flow.templates","flow.workspace","flow.measuremen
 
 引擎已启动且有批次时，后处理也会在图失败、取消或超时后执行，并非仅成功后执行。各处理器应根据批次状态决定自己的行为。尚未启动图的前处理拒绝/取消不走这条后处理链。
 
-没有活动会话但当前控制器仍在运行时，`StopFlow()` 调用 `FlowEngineControl.Stop()`。刷新工作区会先请求取消并等待收尾。即使图已经结束，也要等已进入的前后处理返回。
+手动起点或 MQTT 直接启动节点图时，画布也会锁定，工作区的“停止流程”会请求停止该次运行，等控制器返回后显示实际结果。直接启动只执行节点图，不创建工作区批次。刷新工作区时会等待当前运行释放画布，包括已进入的前后处理。
 
-停止只发出取消请求，不立即解除画布只读；前后处理或收尾仍未返回时，继续等待其结束后才能编辑。停止等待提示独立于执行摘要：后处理期间请求停止保留已有引擎结果和失败摘要，不将已经完成的引擎结果改写为“已取消”；启动前已取消的会话在退出时才显示取消结果。空闲时调用停止不清除上次执行摘要。
+等待停止期间画布保持只读。启动前已取消的会话在退出时才显示取消结果。空闲时调用停止会保留上次执行摘要。
 
 ## 完成判据
 
 | 信号或结果 | 能确认什么 |
 | --- | --- |
 | `FlowEngineRun.Completion` | 本次图启动或执行的结果。启动是否被接受见 `Started`，结果状态和原因见 `Status`、`Message` |
-| `EngineExecutionCompleted` | 共享会话已尝试完成引擎阶段的收尾，尚未执行共享后处理。`FlowControlData.FlowStatus` 表示引擎状态 |
-| `RunFinalized` / `FlowRunFinalizedData` | 已等待本链匹配的后处理返回，并计算 `FinalOutcome`；仍需分别核对持久化与项目外部输出 |
+| `FlowRunResult` | `Succeeded` 表示节点图已完成。工作区从 `EngineResult` 读取本次图执行的状态、耗时、消息和错误节点 |
+| `RunFinalized` / `FlowRunFinalizedData` | `Succeeded` 同时考虑必需后处理。`FinalOutcome` 区分成功、带警告完成、失败、取消和超时。`Message` 包含引擎消息及后处理失败原因 |
 
 引擎成功时，必需后处理失败使 `FinalOutcome` 为 `Failed`；仅警告级失败为 `SucceededWithWarnings`；没有失败则为 `Succeeded`。引擎本身失败、取消或超时时，后处理不会将其提升为成功。后处理调度整体抛错会作为一项警告结果返回，需查看 `PostProcessResults`，不能只读取引擎状态。
 
@@ -123,8 +123,7 @@ IVL 相机 CSV 和内置曲线按成功的 XYZ POI 主记录关联，同组明�
 
 | 调用入口 | 返回边界 |
 | --- | --- |
-| `FlowEngineManager.RunFlowAsync()` | 同样等待本会话执行链返回，但仅给出 `FlowControlData` 引擎结果；不能由此判定后处理成功 |
-| `RunFlowAndWaitForFinalizationAsync()` | 返回最终结果，应读取 `FinalOutcome` 与 `PostProcessResults`；未进入最终化时可返回 `null`，启动异常也可能抛出 |
+| `FlowEngineManager.RunFlowAsync()` | 等待后处理结束后返回 `FlowRunFinalizedData`。空闲检查未通过或手动在启动前取消时返回 `null`。校验拒绝时抛出 `FlowStartRejectedException` 并保留具体原因，程序化调用不弹启动错误对话框 |
 | `FlowJob.Execute()` | 在 WPF Dispatcher 上执行任务绑定的已保存模板，沿主工作区的流程链等待最终化，再写入 `context.Result`。旧的未绑定任务继续运行当前主工作区流程 |
 
 `FlowJob` 将 `Succeeded` / `SucceededWithWarnings` 映射为成功，并将实际流程名、批次号和失败后处理摘要写入[任务历史](../../04-api-reference/ui-components/ColorVision.Scheduler.md)。计划任务启动被拒绝时，已识别的原因直接进入历史，例如开始节点未连接或缺少节点组件。启动诊断无需操作员确认弹窗。
@@ -135,7 +134,7 @@ IVL 相机 CSV 和内置曲线按成功的 XYZ POI 主记录关联，同组明�
 
 | 字段或现象 | 判读方式 |
 | --- | --- |
-| `FlowControlData.TotalTime` / `FlowJobResult.TotalTimeMs` | 来自引擎记录的本次图执行耗时，单位为毫秒。未启动时可能为 0，不能据此判断是否进入过前处理 |
+| `FlowRunResult.TotalTime` / `FlowJobResult.TotalTimeMs` | 来自引擎记录的本次图执行耗时，单位为毫秒。未启动时可能为 0，不能据此判断是否进入过前处理 |
 | 批次 `TotalTime` / journal `ElapsedMs` | 会话计时从创建批次前开始，到收到本次运行结果、进入最终化时停止；包含前处理及启动等待，不包含后处理和随后诊断收尾的耗时 |
 | 后处理耗时 | 查看后处理日志、事件中的 `elapsedMs`，或各 `PostProcessExecutionResult` 的开始/结束时间；不能直接由上述总耗时推算 |
 | 最终结果已返回，但批次仍是旧状态 | 会话捕获并记录 MySQL 批次完成更新失败；必需后处理失败后的批次更新也可能失败 |

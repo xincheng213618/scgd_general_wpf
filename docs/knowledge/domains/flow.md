@@ -45,4 +45,4 @@ next: false
   说明 ST WPF 节点画布、端口、类型目录及 STN 兼容边界。
 
 - [FlowEngineLib](../../04-api-reference/engine-components/FlowEngineLib.md) — `flow.runtime`
-  节点图加载、服务绑定、弃用节点兼容，以及 FlowEngineControl 的启动、停止、超时与完成通知。
+  节点图加载、服务绑定、弃用节点兼容，以及 FlowEngineControl 的启动、停止、超时与结果返回。

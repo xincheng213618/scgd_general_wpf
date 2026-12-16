@@ -1,6 +1,6 @@
 # FlowEngineLib
 
-ColorVision 的节点图执行内核：加载画布、管理开始节点与服务绑定、分发节点数据及引擎完成事件。可视化画布由 `ST.Library.UI` 提供；模板数据库、编辑工作区、宿主前后处理和客户结果不由本库拥有。
+ColorVision 的节点图执行内核：加载画布、管理开始节点与服务绑定、分发节点数据并返回本次运行的结果。可视化画布由 `ST.Library.UI` 提供；模板数据库、编辑工作区、宿主前后处理和客户结果不由本库拥有。
 
 ## 使用前提与边界
 
@@ -8,7 +8,7 @@ ColorVision 的节点图执行内核：加载画布、管理开始节点与服�
 - 将 `FlowEngineControl` 绑定到画布，加载流程后调用 `StartAsync`。`FlowEngineRun.Started` 表示启动是否被接受，等待本次 `Completion` 可取得结果或拒绝原因。涉及测量批次的应用通过 [StartMeasurementAsync](../../docs/04-api-reference/algorithms/templates/flow-engine.md) 接入。
 - `Stop()` 可中断就绪等待或停止当前运行。结束、取消和超时共用一次终态判定，后到的通知不会改写结果。
 - 本地节点不必要求服务连接；需要外部服务的节点则依赖匹配的服务信息与请求/响应链。加载图或发起请求不证明设备动作已完成，也不授权操作设备。
-- `Finished` 与本次执行的等待任务共用只读结果。客户判定、导出和宿主后处理需另行确认。
+- `FlowEngineRun.Completion` 返回本次运行的只读 `FlowRunResult`。客户判定、导出和宿主后处理需另行确认。
 
 ## 源码知识入口
 

@@ -35,7 +35,7 @@ related: ["projects.index","projects.capabilities"]
 
 `ProjectKBWindow` 初始化 FlowEngine；选择 Flow 模板时，用模板名调用 `RecipeManager.SetCurrentTemplate(Name)`。`AutoModbusConnect` 打开时，窗口启动后连接 Modbus 并订阅 `StatusChanged`。PLC 把寄存器写为 `1` 后触发 `RunTemplate()`；SN 为空且启用 `IgnoreAutoRunWhenSnEmpty` 时，本次自动触发会被忽略并写回 `0`。Flow 完成后 `ProcessResultAsync()` 读取 `KB`/`KB_Raw` 和 `POI_Y`/`POI_Y_V2`，计算每个按键亮度、局部对比度、均匀性和不良点，保存数据库、txt、summary、CSV，按条件调用 MES `Collect_test`，然后请求 Modbus 写回 `0`。
 
-一轮检测在启动时固定流程模板、流程图和 Recipe。准备、执行和结果收尾期间的模板选择及外部刷新合并处理，当前检测结束后按最新选择加载流程图。超时恢复清理本轮流程图后，也按最新选择加载。
+一轮检测在启动时固定流程模板、流程图和 Recipe。准备、执行和收尾期间拒绝起点直接启动。检测与直接命令共用同一引擎，运行结束后再按最新选择加载待刷新的流程图。`FlowRunResult.Succeeded` 表示图执行成功，键位结果仍需按 Recipe 判定。超时恢复清理本轮流程图后，也按最新选择加载。
 
 项目用 `BatchResultMasterDao.InsertForFlow` 创建批次并保留数据库连接信息，通过 `StartMeasurementAsync` 绑定本批次。回写时按批次 ID 和流程编号匹配，只更新状态、耗时及流程结果。算法主记录、键位模板、POI 和失败预览图也从原批次所在的库读取。后处理遇到原批次缺失或连接失败时保存失败结果。
 

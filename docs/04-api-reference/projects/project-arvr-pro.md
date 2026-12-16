@@ -50,7 +50,7 @@ related: ["projects.index","projects.arvr-pro-demo","projects.arvr-pro-protocol"
 
 外部系统发送 `ProjectARVRInit`，或用户在窗口输入 SN 后，`ARVRWindow` 选择当前 `ProcessGroup` 并找到下一个启用的 `ProcessMeta`。步骤启用 `PictureSwitchConfig` 时先切图，再运行绑定的 FlowEngine 模板。该次启动选定的处理实例通过 `IProcess.Execute(ctx)` 读取 Engine 结果并应用自身 Recipe，最后写入 `ObjectiveTestResult`，按配置保存 SQLite、CSV、Legacy CSV、客户 XLSX，并通过 Socket 返回下一步或最终结果。
 
-上方“测试”按钮在单流程实际运行时显示“停止”，启动准备和结果收尾期间暂不可点击。手动停止生效时，本次运行按 `Canceled` 收尾，即使启用 `AllowTestFailures` 也不再发送下一项 `SwitchPG`。若引擎已提交结果，延迟送达的通知保留原终态，同一次运行只收尾一次。实际执行失败仍按 `AllowTestFailures` 决定是否继续。“一键执行”期间上方按钮不提供停止操作。
+上方“测试”按钮在单流程实际运行时显示“停止”，启动准备和结果收尾期间暂不可点击。手动停止只取消本批次的令牌，仍等待该批次的 `FlowEngineRun.Completion`。停止生效时，本次运行按 `Canceled` 收尾，即使启用 `AllowTestFailures` 也不再发送下一项 `SwitchPG`。若引擎已提交结果，延迟送达的通知保留原终态，同一次运行只收尾一次。实际执行失败仍按 `AllowTestFailures` 决定是否继续。“一键执行”期间上方按钮不提供停止操作。工站准备、执行及收尾期间拒绝起点直接启动。空闲时由起点命令启动的图也可用此按钮停止，停止操作只绑定当时的运行。
 
 节点诊断由 `FlowNodeExecutionRecorder` 按运行编号收尾，旧流程的迟到事件不能关闭新一轮。新批次启动前会收尾停止流程的残留记录。诊断落库超时或失败记日志，操作员可继续启动下一轮。
 

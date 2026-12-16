@@ -138,9 +138,9 @@ Engine 本地节点由 `LocalFlowNodeBase` 在输入到达时捕获 `CVStartCFC`
 
 ## 流程完成与节点完成
 
-`BaseStartNode` 创建并保存 `CVStartCFC`，通过 `m_op_start` 和 `m_op_loop` 分发启动动作，管理 `Ready`、`Running` 及 `startActions`。`CVEndNode` 接收开始或循环动作；其 `DoNodeEnded(...)` 仅在 `TryDoFinishing()` 成功时调用 `FireFinished()`，避免重复发布流程完成。
+`BaseStartNode` 一次只持有一个 `CVStartCFC`，按当前动作判断 `Running`。开始端口 `m_op_start` 和循环端口 `m_op_loop` 负责传递动作。分支复制动作时共享同一次执行的资源和完成任务。
 
-`nodeEndEvent` 只表示单个节点结束。整条流程的完成需要到达结束节点并发布 `FireFinished()`；服务主题或操作码不匹配通常表现为超时或没有响应。运行会话的状态与失败语义见[FlowEngineLib](../engine-components/FlowEngineLib.md)。
+`nodeEndEvent` 只表示单个节点结束。`CVEndNode`、主动终止节点、失败和停止都通过 `CVStartCFC.TryFinish()` 提交结果，首次提交生效。调用方等待本次 `FlowEngineRun.Completion`。服务主题或操作码不匹配通常表现为超时或没有响应。运行会话的状态与失败语义见[FlowEngineLib](../engine-components/FlowEngineLib.md)。
 
 开始节点只注销与登记项共享运行资源的动作。End 在延迟前后均核对该归属，同 SN 重试期间收到其他运行的动作会忽略。分支副本共享原运行的完成状态。
 

@@ -5616,7 +5616,7 @@
         "自动化流程",
         "节点结束是不是流程结束",
         "FlowEngineRun",
-        "EngineExecutionCompleted",
+        "FlowRunResult",
         "RunFinalized"
       ],
       "code_paths": [
@@ -5895,15 +5895,15 @@
         "FlowEngineRun.Started",
         "FlowEngineRun.Completion",
         "FlowEngineManager.RunFlowAsync",
-        "RunFlowAndWaitForFinalizationAsync",
-        "FlowControlData",
+        "FlowRunResult",
+        "FlowRunFinalizedData",
         "InsertForFlow"
       ],
       "code_paths": [
         "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowEngineManager.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowMeasurementExecution.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowMeasurementBatch.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowControlData.cs",
+        "Engine/FlowEngineLib/FlowRunResult.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowExecutionSession.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Scheduling/FlowJob.cs",
         "Engine/ColorVision.Engine/Dao/MeasureBatchModel.cs",
@@ -6015,7 +6015,7 @@
       "knowledge_id": "flow.runtime",
       "knowledge_type": "reference",
       "status": "current",
-      "summary": "节点图加载、服务绑定、弃用节点兼容，以及 FlowEngineControl 的启动、停止、超时与完成通知。",
+      "summary": "节点图加载、服务绑定、弃用节点兼容，以及 FlowEngineControl 的启动、停止、超时与结果返回。",
       "aliases": [
         "上游DLL更新",
         "反编译比对",
@@ -6027,6 +6027,8 @@
         "FlowEngineControl",
         "FlowEngineControl.StartAsync",
         "FlowEngineRun",
+        "FlowRunResult",
+        "FlowStatus",
         "CVStartCFC",
         "弃用节点兼容",
         "合规验证旧流程",

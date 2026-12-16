@@ -2,8 +2,8 @@
 knowledge_id: "flow.runtime"
 knowledge_type: "reference"
 status: "current"
-summary: "节点图加载、服务绑定、弃用节点兼容，以及 FlowEngineControl 的启动、停止、超时与完成通知。"
-aliases: ["上游DLL更新", "反编译比对", "只提供DLL", "节点类型映射","跨程序集节点名称匹配","流程节点结束为什么业务还没完成","FlowEngineLib","FlowEngineControl","FlowEngineControl.StartAsync","FlowEngineRun","CVStartCFC","弃用节点兼容","合规验证旧流程","AlgComplianceMathNode","AlgComplianceContrastNode","AlgComplianceJudgmentNode","ComplianceMathType","Compliance_Math","Compliance_Contrast","Compliance.Judgment"]
+summary: "节点图加载、服务绑定、弃用节点兼容，以及 FlowEngineControl 的启动、停止、超时与结果返回。"
+aliases: ["上游DLL更新", "反编译比对", "只提供DLL", "节点类型映射","跨程序集节点名称匹配","流程节点结束为什么业务还没完成","FlowEngineLib","FlowEngineControl","FlowEngineControl.StartAsync","FlowEngineRun","FlowRunResult","FlowStatus","CVStartCFC","弃用节点兼容","合规验证旧流程","AlgComplianceMathNode","AlgComplianceContrastNode","AlgComplianceJudgmentNode","ComplianceMathType","Compliance_Math","Compliance_Contrast","Compliance.Judgment"]
 code_paths: ["Engine/FlowEngineLib","Engine/ST.Library.UI/NodeEditor/STNodeTypeRegistry.cs","Engine/ST.Library.UI/NodeEditor/STNodeTreeView.cs"]
 related: ["flow.architecture","flow.editor","flow.workspace","flow.templates","flow.session","flow.measurement","flow.node-extension"]
 ---
@@ -20,9 +20,9 @@ related: ["flow.architecture","flow.editor","flow.workspace","flow.templates","f
 | 重复打开同一流程没有变化 | `loadedCanvas` 的 MD5 缓存是否直接命中 |
 | 开始按钮点了但没跑 | `GetStartNodeName()`、`startNodeNames`、`IsExecutionReady`、`CanAcceptStart` |
 | 服务节点没有设备 | `FlowNodeManager.UpdateDevice`、`MQTTServiceInfo`、节点 `NodeType` |
-| 节点执行但流程不结束 | 是否连接 `CVEndNode`，是否走到 `CVStartCFC.FireFinished()` |
-| 最后一个节点结束后固定多等一段时间 | “设置 → 其他 → 流程后处理时间（毫秒）”及最后节点到完成事件的间隔 |
-| `Finished` 重复触发 | `clear()` 是否解绑旧 `BaseStartNode.Finished` |
+| 节点执行但流程不结束 | 是否连接 `CVEndNode`，是否走到 `CVStartCFC.TryFinish()` |
+| 最后一个节点结束后固定多等一段时间 | “设置 → 其他 → 流程后处理时间（毫秒）”及最后节点到整图完成的间隔 |
+| 同一 SN 重跑后结果混淆 | 是否等待本次 `FlowEngineRun.Completion`，批次和 `ExecutionId` 是否对应 |
 | 项目包收不到结果 | 本次 `Started` 是否为真、`Completion` 的终态、项目的批次匹配和结果处理 |
 | UI 选择和节点参数不一致 | 属性元数据、`FlowPropertyEditorRegistry` 与选择器绑定；专用补充面板再查 `NodeConfiguration/` |
 
@@ -31,16 +31,20 @@ related: ["flow.architecture","flow.editor","flow.workspace","flow.templates","f
 | 对象 | 负责 |
 | --- | --- |
 | `FlowEngineControl` | 加载画布，绑定开始节点与服务节点，统一管理启动、停止、就绪与运行状态 |
-| `FlowEngineRun` | `Started` 表示本次启动是否被接受，`Completion` 提供本次运行的 `Task<FlowEngineEventArgs>` |
-| `FlowNodeManager` / `FlowServiceManager` | 设备视图、服务节点同步和 MQTT service 绑定 |
+| `FlowEngineRun` | `Started` 表示本次启动是否被接受，`Completion` 提供本次运行的 `Task<FlowRunResult>` |
+| `FlowNodeManager` / `FlowServiceManager` | 设备视图与各控制器独立的 MQTT 服务主题表 |
 
-`FlowEngineControl.NodeAdded` 会把节点分成两类：`BaseStartNode` 进入 `startNodeNames` 并订阅完成事件；`CVBaseServerNode` 进入服务节点集合并同步到设备视图。
+`FlowEngineControl.NodeAdded` 将起点登记到 `startNodeNames`，将服务节点同步到设备视图。手动起点和 MQTT 的 `DispatchCommand` 通过同一个控制器启动新图。未挂接的起点忽略新启动命令。暂停、恢复、停止和失败按起点和规范化执行编号匹配当前运行。
 
-`FlowEngineControl.StartAsync` 在准备阶段就占用本控制器，`IsRunning` 此时已为真。启动前检查缺失节点、起点、连线和服务就绪。起点准备最多等待 5 秒。并发请求、未就绪或启动被拒绝时，返回 `Started=false`，可读取 `Completion` 中的原因。派发前取消返回 `Canceled`。无效参数、服务信息读取或节点派发异常仍可能抛出。
+`FlowEngineControl.StartAsync` 与起点命令共用启动检查。控制器从准备阶段开始占用，`IsRunning` 为真，起点就绪最多等待 5 秒。工作区和工站通过 `CanStartFromCommand` 阻止直接命令在业务准备或收尾期间插入。该回调在控制器锁内执行，只能读取线程安全的宿主状态。并发、起点不可用或缺失节点等拒绝返回 `Started=false`，原因见 `Completion`。派发前取消返回 `Canceled`。无效参数、服务信息读取或节点派发异常仍可能抛出。
 
-`FlowEngineControl.Execution.cs` 中的执行超时从节点派发返回后等待本次结果时起算。未设置或使用 `Timeout.InfiniteTimeSpan` 时不限时。超时先于节点终态时返回 `OverTime`，`FlowEngineControl.Stop()` 或取消先到时返回 `Canceled`。`Stop()` 会中断就绪等待或请求停止当次运行，不能据此判断设备已经停稳。
+执行超时从节点派发返回后等待结果时起算。未设置或使用 `Timeout.InfiniteTimeSpan` 时不限时。超时先于节点终态时返回 `OverTime`，取消先到时返回 `Canceled`。已提交的结果保持不变。
 
-流程执行编号会被旧服务用于结果文件名，开始入口通过 `Tool.SanitizeFileName` 将 Windows 非法文件名字符（含 `?`、路径分隔符和控制字符）替换为 `_`，去除尾部点/空格，空名与保留设备名使用安全占位/前缀。合法编号保持不变。回调使用规范化编号，等待和停止按本次运行对象区分重复编号。拥有业务批次的调用方须在创建批次和诊断记录前生成此编号，不能只在某个算法请求发送时替换，否则会割裂批次、消息和完成事件的关联。客户产品 SN 是独立业务字段，保留原值用于显示、追溯和协议回传；用它生成文件名时单独格式化，不改写文件内容或历史批次。
+`Stop()` 请求中断就绪等待或停止本次运行。`StopAsync()` 等待本次运行释放节点图，返回与 `Completion` 相同的实际结果。没有活动运行或启动异常未产生结果时返回 `null`。延迟触发的界面操作可用 `CaptureStop()` 绑定当时的运行，避免误停同编号的下一次执行。设备是否停稳需另行确认。
+
+流程执行编号会被旧服务用于结果文件名，开始入口通过 `Tool.SanitizeFileName` 将 Windows 非法文件名字符（含 `?`、路径分隔符和控制字符）替换为 `_`，去除尾部点/空格，空名与保留设备名使用安全占位/前缀。合法编号保持不变。回调使用规范化编号，等待和停止按本次运行对象区分重复编号。拥有业务批次的调用方须在创建批次和诊断记录前生成此编号，不能只在某个算法请求发送时替换，否则会割裂批次、消息和整图完成的关联。客户产品 SN 是独立业务字段，保留原值用于显示、追溯和协议回传；用它生成文件名时单独格式化，不改写文件内容或历史批次。
+
+加载画布时传入的服务列表用于设备绑定。起点可到达远端节点时，两种启动路径都会通过 `ServiceTokensProvider` 读取最新服务列表。每个控制器一次替换整张主题表，按服务类型和服务码查找收发主题，未匹配时使用节点默认主题。节点的设备凭据仍由原设备绑定提供。
 
 业务入口通过 [`StartMeasurementAsync`](../algorithms/templates/flow-engine.md) 绑定批次。`FlowEngineControl` 在首个节点派发前调用宿主提供的运行资源初始化方法，数据库连接与结果回写由宿主管理。
 
@@ -55,10 +59,10 @@ related: ["flow.architecture","flow.editor","flow.workspace","flow.templates","f
 | `CVCommonNode` | 节点名、类型、设备码、端口事件、颜色注册 |
 | `BaseStartNode` | 创建开始输出，维护 Ready/Running，分发 `CVStartCFC` |
 | `CVBaseServerNode` | 模板、图片、Token、超时、请求参数和服务端响应 |
-| `CVEndNode` | 与异常、超时和单次停止共用 `CVStartCFC.TryFinish()`，仅首次终止会发布 `Finished` |
+| `CVEndNode` | 与异常、超时和单次停止共用 `CVStartCFC.TryFinish()`，首次提交确定本次结果 |
 | `AlgorithmNode` / `AlgorithmARVRNode` | 把模板、图像、颜色、POI、SMU 数据打包成算法请求 |
 
-`FlowEndDelayMilliseconds` 是运行级配置。执行已满 500 ms、仍在运行且未收到停止请求时，`CVEndNode` 在发布完成事件前另等配置的 1–1000 ms。配置为 0 时直接进入完成检查。分析流程节拍时可分别比较最后节点结束到完成事件、完成事件到下一轮启动的间隔。修改现场配置后，用实际流程核对结果完整性和外部联动时序。
+`FlowEndDelayMilliseconds` 是运行级配置。执行已满 500 ms、仍在运行且未收到停止请求时，`CVEndNode` 在提交终态前另等配置的 1–1000 ms。配置为 0 时直接进入完成检查。分析流程节拍时可分别比较最后节点结束到整图完成、整图完成到下一轮启动的间隔。修改现场配置后，用实际流程核对结果完整性和外部联动时序。
 
 大部分节点构建并转发执行参数，由服务完成算法。`LightingSensorNode` 复用现有 `LightingControl` 服务，支持 A/B 通道开关和查询，不另建连接或本地后端。
 
@@ -116,21 +120,18 @@ flowchart TD
   CFC --> Server["CVBaseServerNode / 具体节点"]
   Server --> End["CVEndNode"]
   End --> Commit["CVStartCFC.TryFinish()"]
-  Commit --> Finish["CVStartCFC.FireFinished()"]
-  Finish --> StartEvent["BaseStartNode.Finished"]
-  StartEvent --> EngineEvent["FlowEngineControl.Finished"]
+  Stop["停止、超时或失败"] --> Commit
+  Commit --> Finish["固定 FlowRunResult 并清理资源"]
   Finish --> Tracked["本次 FlowEngineRun.Completion"]
 ```
 
-正常结束由 End 节点提交终态。调用方等待本次 `FlowEngineRun.Completion`，通过 `Status`、`Message` 和错误节点判断整图结果。`FlowEngineControl.Finished` 供观察，不能代替本次等待或业务最终化。
+各分支副本共享一个终态和完成任务。一个分支提交后，其他分支通过 `ShouldStop` 拒绝迟到的本地结果。`CVStartCFC.TryFinish()` 在清理节点前固定状态、耗时、消息和错误节点，后续停止、取消或超时保留已提交的结果。正常完成时，服务节点可推迟通知以先发出末节点诊断。停止或超时可直接取已提交的结果，避免被下游人工确认无限期阻塞，末节点诊断可能随后到达。复用同一 SN 时，每次运行仍有独立的 `ExecutionId`，旧分支无法结束新运行。
 
-`CVStartCFC` 首次结束时在清理节点前固定状态、耗时、消息和错误节点信息。各分支副本共享终态、延迟通知计数、运行标识 `ExecutionId` 和完成任务。已提交的结果优先于之后的停止、取消或超时，即使节点的完成通知尚未发出。
-
-一次启动只等待自己派发的动作。同一起点复用相同 SN 时，旧运行的延迟通知不会结束新运行。起点的 `Finished`、`FlowEngineControl.Finished` 和 `FlowEngineRun.Completion` 共享一份只读 `FlowEngineEventArgs`。订阅者抛出异常时记录日志并继续通知其他订阅者。`IsExecutionTimeout` 仅标记整次执行达到时限，节点自身超时仍保留节点信息。
+`FlowStatus` 在批次表 `result_code` 中沿用原编号，依次为 `Ready=0`、`Runing=1`、`Paused=2`、`Failed=3`、`Canceled=4`、`OverTime=5`、`Completed=6`。条件分支模板和 MQTT 状态消息沿用名称。“流程终止”节点主动完成或取消时，非空的 `TerminationReason` 随 `FlowRunResult.Message` 返回。暂停消息传到 End 或“流程终止”节点时，流程保持暂停，等待恢复、停止或失败命令。`IsExecutionTimeout` 仅标记整图时限到期，节点自身超时会保留错误节点。
 
 流程结束时，`BaseStartNode.DoFinishing` 沿开始端口传递终态，供沿途节点释放运行记录；宿主后处理属于后续阶段。单次停止取消 `StopToken` 并释放运行资源，已停止的分支无法再次完成流程。资源释放失败时继续尝试其余资源，将异常写入日志，并发布已确定的终态。`CVBaseServerNode` 收到 `Completed` 时只清理并转发状态。`IgnoreErrors` 用于上游出错后的收尾，保留本节点自身的失败状态。
 
-清空或分离图、移除开始节点以及调用 `BaseStartNode.StopAll()` 会停止受影响的运行。批量清理在资源释放后直接完成对应等待任务，返回 `Status=Canceled`，无需另发 `Finished`。已提交终态的运行保留原结果。
+清空或分离图、移除开始节点时，`BaseStartNode.StopForTeardown()` 会停止受影响的运行。清理时先释放资源，再以 `Status=Canceled` 完成本次等待。已提交终态的运行保留原结果。
 
 “逻辑与”“组合”及多输入服务和本地节点只汇合同一次运行的分支。重复框内还要求轮次一致。同 SN 重新测量时，旧分支的结果和停止信号不会参与或清空新运行的待汇合输入。
 
