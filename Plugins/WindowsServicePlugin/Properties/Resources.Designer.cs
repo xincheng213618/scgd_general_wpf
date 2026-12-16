@@ -142,15 +142,6 @@ namespace WindowsServicePlugin.Properties {
         }
         
         /// <summary>
-        ///   查找类似 清空当前记录 的本地化字符串。
-        /// </summary>
-        public static string ClearCurrentLogRecords {
-            get {
-                return ResourceManager.GetString("ClearCurrentLogRecords", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 清空该服务日志 的本地化字符串。
         /// </summary>
         public static string ClearServiceLogs {
@@ -1000,15 +991,6 @@ namespace WindowsServicePlugin.Properties {
         public static string ServiceInstallManager {
             get {
                 return ResourceManager.GetString("ServiceInstallManager", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 服务日志 的本地化字符串。
-        /// </summary>
-        public static string ServiceLog {
-            get {
-                return ResourceManager.GetString("ServiceLog", resourceCulture);
             }
         }
         

@@ -6,7 +6,7 @@
         xmlns:local="clr-namespace:WindowsServicePlugin.ServiceManager"
         xmlns:res="clr-namespace:WindowsServicePlugin.Properties"
         mc:Ignorable="d" d:DataContext="{d:DesignInstance local:ServiceInstallViewModel}"
-        Title="{x:Static res:Resources.ServiceInstallManager}" Width="980" Height="780" MinWidth="900" MinHeight="740"
+        Title="{x:Static res:Resources.ServiceInstallManager}" Width="880" Height="660" MinWidth="800" MinHeight="640"
         Background="{DynamicResource CV.Surface.Window}" Foreground="{DynamicResource CV.Text.Primary}"
         FontSize="13" UseLayoutRounding="True" SnapsToDevicePixels="True" WindowStartupLocation="CenterScreen">
     <Window.Resources>
@@ -19,12 +19,12 @@
                 <Setter Property="MinHeight" Value="30" />
             </Style>
             <Style x:Key="InstallSection" TargetType="Border" BasedOn="{StaticResource ServiceDivider}">
-                <Setter Property="Padding" Value="0,0,0,12" />
-                <Setter Property="Margin" Value="0,0,0,14" />
+                <Setter Property="Padding" Value="0,0,0,8" />
+                <Setter Property="Margin" Value="0,0,0,10" />
             </Style>
         </ResourceDictionary>
     </Window.Resources>
-    <Grid Margin="24,20,24,18">
+    <Grid Margin="20,16,20,14">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="Auto" />
@@ -43,7 +43,7 @@
                 </Style>
             </StackPanel.Style>
 
-            <Grid Margin="0,0,0,18">
+            <Grid Margin="0,0,0,12">
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="Auto" />
                     <ColumnDefinition Width="*" />
@@ -58,7 +58,7 @@
 
             <Border Style="{StaticResource InstallSection}">
                 <StackPanel Grid.IsSharedSizeScope="True">
-                    <Grid Margin="0,0,0,10">
+                    <Grid Margin="0,0,0,8">
                         <Grid.ColumnDefinitions>
                             <ColumnDefinition Width="*" />
                             <ColumnDefinition Width="Auto" />
@@ -128,7 +128,7 @@
 
             <Border Style="{StaticResource InstallSection}">
                 <StackPanel>
-                    <DockPanel Margin="0,0,0,12">
+                    <DockPanel Margin="0,0,0,8">
                         <TextBlock Text="{x:Static res:Resources.InstallOptions}" Style="{StaticResource ServiceSectionTitle}" Margin="0,0,24,0" />
                         <CheckBox Content="{x:Static res:Resources.UpdateDatabaseLatest}" IsChecked="{Binding AutoUpdateDatabase}" VerticalAlignment="Center" />
                     </DockPanel>
@@ -150,10 +150,10 @@
             </Border>
         </StackPanel>
 
-        <TextBlock Grid.Row="1" Text="{x:Static res:Resources.InstallLog}" Style="{StaticResource ServiceSectionTitle}" Margin="0,0,0,10" />
+        <TextBlock Grid.Row="1" Text="{x:Static res:Resources.InstallLog}" Style="{StaticResource ServiceSectionTitle}" Margin="0,0,0,8" />
         <local:ServiceOperationLog x:Name="OperationLog" Grid.Row="2" />
 
-        <Grid Grid.Row="3" Margin="0,16,0,0">
+        <Grid Grid.Row="3" Margin="0,12,0,0">
             <Grid.ColumnDefinitions>
                 <ColumnDefinition Width="*" />
                 <ColumnDefinition Width="Auto" />

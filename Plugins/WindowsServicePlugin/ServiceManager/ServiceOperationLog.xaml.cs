@@ -9,13 +9,10 @@ public partial class ServiceOperationLog : UserControl, IDisposable
 
     public ServiceOperationLog() => InitializeComponent();
 
-    // Capture belongs to the window lifetime, including time spent on other tabs.
     public void StartCapture()
     {
         _logBinder ??= new ModuleLogViewerBinder(LogViewer, "WindowsServicePlugin.ServiceManager");
     }
-
-    public void Clear() => LogViewer.Clear();
 
     public void Dispose()
     {

@@ -103,9 +103,6 @@
   <data name="x64ServiceLog" xml:space="preserve">
     <value>x64服务日志</value>
   </data>
-  <data name="ServiceLog" xml:space="preserve">
-    <value>服务日志</value>
-  </data>
   <data name="SpectrometerLog" xml:space="preserve">
     <value>光谱仪日志</value>
   </data>
@@ -417,9 +414,6 @@
   </data>
   <data name="PackageNotSelected" xml:space="preserve">
     <value>尚未选择安装包</value>
-  </data>
-  <data name="ClearCurrentLogRecords" xml:space="preserve">
-    <value>清空当前记录</value>
   </data>
   <data name="ClearServiceLogs" xml:space="preserve">
     <value>清空该服务日志</value>

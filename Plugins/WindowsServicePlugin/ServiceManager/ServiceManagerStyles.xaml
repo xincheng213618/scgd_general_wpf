@@ -8,7 +8,7 @@
     <BooleanToVisibilityConverter x:Key="BoolToVis" />
 
     <Style x:Key="ServiceHeading" TargetType="TextBlock">
-        <Setter Property="FontSize" Value="30" />
+        <Setter Property="FontSize" Value="26" />
         <Setter Property="FontWeight" Value="SemiBold" />
         <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}" />
         <Setter Property="TextWrapping" Value="Wrap" />
@@ -26,8 +26,8 @@
     <Style x:Key="ServiceDivider" TargetType="Border">
         <Setter Property="BorderBrush" Value="{DynamicResource CV.Border.Weak}" />
         <Setter Property="BorderThickness" Value="0,0,0,1" />
-        <Setter Property="Padding" Value="0,0,0,20" />
-        <Setter Property="Margin" Value="0,0,0,20" />
+        <Setter Property="Padding" Value="0,0,0,14" />
+        <Setter Property="Margin" Value="0,0,0,12" />
     </Style>
     <Style x:Key="ServiceSecondaryButton" TargetType="Button" BasedOn="{StaticResource CV.Button.Secondary}">
         <Setter Property="MinWidth" Value="64" />
@@ -173,7 +173,7 @@
     </Style>
 
     <DataTemplate x:Key="ServicePackagePath">
-        <Border Background="{DynamicResource CV.Surface.Control}" CornerRadius="6" Padding="12,9">
+        <Border Background="{DynamicResource CV.Surface.Control}" CornerRadius="6" Padding="10,7">
             <TextBlock TextTrimming="CharacterEllipsis" ToolTip="{Binding}" Foreground="{DynamicResource CV.Text.Secondary}">
                 <TextBlock.Style>
                     <Style TargetType="TextBlock">
