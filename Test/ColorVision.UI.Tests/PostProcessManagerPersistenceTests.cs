@@ -4,6 +4,7 @@ using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.PostProcess;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
+using FlowEngineLib;
 using FlowEngineLib.Base;
 using Newtonsoft.Json;
 using System.IO;
@@ -143,7 +144,7 @@ public sealed class PostProcessManagerPersistenceTests
 
         static Task<FlowRunFinalizedData> Finalize(TemplateModel<FlowParam> flow)
             => new FlowRunFinalizer(new DefaultFlowPostProcessExecutor(), new NoPersistence()).FinalizeAsync(new FlowRunFinalizationRequest(
-                new FlowControlData { Status = StatusTypeEnum.Completed }, new MeasureBatchModel(), flow.Key, 0) { FlowKey = flow.Value.FlowKey },
+                new FlowRunResult("start", "SN-1", FlowStatus.Completed, 0, string.Empty), new MeasureBatchModel(), flow.Key, 0) { FlowKey = flow.Value.FlowKey },
                 journalScope: null);
     }
 
@@ -188,7 +189,7 @@ public sealed class PostProcessManagerPersistenceTests
 
             var finalizer = new FlowRunFinalizer(new DefaultFlowPostProcessExecutor(), new NoPersistence());
             Task<FlowRunFinalizedData> finalization = finalizer.FinalizeAsync(new FlowRunFinalizationRequest(
-                new FlowControlData { Status = StatusTypeEnum.Completed }, new MeasureBatchModel(), "Inspection", 0) { FlowKey = flowKey },
+                new FlowRunResult("start", "SN-1", FlowStatus.Completed, 0, string.Empty), new MeasureBatchModel(), "Inspection", 0) { FlowKey = flowKey },
                 journalScope: null);
             Assert.Same(started.Task, await Task.WhenAny(started.Task, finalization).WaitAsync(TimeSpan.FromSeconds(5)));
             WpfTestHost.Invoke(() =>
@@ -303,7 +304,7 @@ public sealed class PostProcessManagerPersistenceTests
                     });
                 Assert.Equal(1, later.Executions);
                 Assert.Equal(expectedOutcome, FlowFinalOutcomeResolver.Resolve(
-                    new FlowControlData { Status = StatusTypeEnum.Completed }, results));
+                    new FlowRunResult("start", "SN-1", FlowStatus.Completed, 0, string.Empty), results));
 
                 manager.ProcessMetas.Add(new PostProcessMeta { Name = "New step", TemplateName = "Flow" });
                 List<PostProcessPersist> saved = JsonConvert.DeserializeObject<List<PostProcessPersist>>(File.ReadAllText(path))!;

@@ -79,7 +79,7 @@ public class CVBaseServerNodeIn2Hub : CVBaseServerNode
         action.NormalizeStopStatus();
         if (action.IsPaused)
         {
-            if (!action.HasFinished && !action.RuntimeResources.IsDisposed) DoTransferToServer(action, e);
+            if (!action.IsRetired) DoTransferToServer(action, e);
             return;
         }
         if (action.TryGetStopStatus(out _))
@@ -95,7 +95,7 @@ public class CVBaseServerNodeIn2Hub : CVBaseServerNode
         CVStartCFC execution;
         lock (inputSync)
         {
-            if (action.HasFinished || action.RuntimeResources.IsDisposed) return;
+            if (action.IsRetired) return;
             execution = new CVStartCFC(action);
             sender.Data = execution;
             int received = 0;
@@ -122,7 +122,7 @@ public class CVBaseServerNodeIn2Hub : CVBaseServerNode
             ClearInputs();
         }
 
-        if (execution.HasFinished || execution.RuntimeResources.IsDisposed) return;
+        if (execution.IsRetired) return;
         CVStartCFC[] previousInputs = requestInputs.Value;
         try
         {
@@ -131,7 +131,7 @@ public class CVBaseServerNodeIn2Hub : CVBaseServerNode
             if (stopped != null)
             {
                 var terminal = new CVStartCFC(execution);
-                terminal.SetStatusType(stopped.FlowStatus);
+                terminal.FlowStatus = stopped.FlowStatus;
                 terminal.TryFinish();
                 m_op_end.TransferData(terminal);
             }

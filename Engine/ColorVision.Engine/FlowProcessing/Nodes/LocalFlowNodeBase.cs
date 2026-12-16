@@ -96,12 +96,8 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             if (this.inputNames.Distinct(StringComparer.Ordinal).Count() != this.inputNames.Length) throw new ArgumentException("本地节点输入端口名称不能重复。", nameof(inputNames));
             AutoSize = false;
             Width = StandardNodeWidth;
-            Height = 85;
-            if (this.inputNames.Length > 1)
-            {
-                int offset = 15 * (this.inputNames.Length - 1);
-                Height += offset;
-            }
+            // Detached presets are rendered before the editor can measure the compact node.
+            Height = this.inputNames.Length == 1 ? StandardNodeMinHeight : 85 + 15 * (this.inputNames.Length - 1);
         }
 
         public override void OnLoadNode(Dictionary<string, byte[]> dic)
@@ -328,7 +324,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             LocalFlowInputSnapshot[]? readyInputs = null;
             lock (inputSync)
             {
-                if (start.HasFinished || start.RuntimeResources.IsDisposed) return;
+                if (start.IsRetired) return;
                 if (!pendingInputSets.TryGetValue(start.SerialNumber, out LocalFlowInputSnapshot?[]? inputs))
                 {
                     inputs = new LocalFlowInputSnapshot?[inputNames.Length];
@@ -346,7 +342,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 }
             }
 
-            if (readyInputs != null && !start.HasFinished && !start.RuntimeResources.IsDisposed)
+            if (readyInputs != null && !start.IsRetired)
             {
                 BeginExecution(readyInputs[0].Action, readyInputs);
             }
@@ -446,7 +442,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             public override object? Complete(CVStartCFC owner)
             {
                 owner.RuntimeResources.StopToken.ThrowIfCancellationRequested();
-                if (owner.IsDel || owner.TryGetStopStatus(out _)) throw new OperationCanceledException("流程已停止，本地结果不再交接。");
+                if (owner.ShouldStop) throw new OperationCanceledException("流程已停止，本地结果不再交接。");
                 if (owner.SerialNumber != serialNumber) throw new InvalidOperationException("本地结果与当前流程批次不匹配。");
                 owner.Data = action.Data;
                 return result;
@@ -472,7 +468,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             using var activation = timing.Activate();
             try
             {
-                if (transaction.trans_action.RuntimeResources.IsDisposed || transaction.trans_action.IsDel || transaction.trans_action.TryGetStopStatus(out _)) return;
+                if (transaction.trans_action.ShouldStop) return;
                 if (preparationError != null) throw preparationError;
                 LocalNodeExecutionResult result = FlowNodeTiming.Run("ExecuteLocal", () => ExecuteLocal(transaction.trans_action));
                 if (transaction.trans_action.RuntimeResources.IsDisposed) return;

@@ -37,13 +37,12 @@ public class CVTransAction
 	{
 		trans_action.AddResult(nodeName, status, startTime);
 		trans_action.BuildStatusMsg(serverName, deviceCode, zIdx);
-		trans_action.GetStartNode().DoPublishStatus(serverName);
+		trans_action.StartNode.DoPublishStatus(serverName);
 	}
 
 	public void NodeOverTime(string nodeName, string nodeId = "")
 	{
-		trans_action.OverTime(nodeName, startTime, nodeId);
-		trans_action.TryFinish();
+		trans_action.TryFinish(() => trans_action.OverTime(nodeName, startTime, nodeId));
 	}
 
 	public void NodeFinished(string masterValue, int masterId, int masterResultType)
@@ -63,8 +62,7 @@ public class CVTransAction
 
 	public void NodeFailed(string msg, string nodeName, string nodeId = "")
 	{
-		trans_action.Failed(msg, nodeName, startTime, nodeId);
-		trans_action.TryFinish();
+		trans_action.TryFinish(() => trans_action.Failed(msg, nodeName, startTime, nodeId));
 	}
 
 	public void Cancel()

@@ -1,10 +1,12 @@
+using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.PostProcess;
 using ColorVision.Engine.FlowProcessing.Scheduling;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
-using FlowEngineLib.Base;
+using FlowEngineLib;
+using SqlSugar;
 using System.Reflection;
 
 namespace ColorVision.UI.Tests;
@@ -12,13 +14,37 @@ namespace ColorVision.UI.Tests;
 public class FlowFinalizedExecutionApiTests
 {
     [Fact]
-    public void EngineAndFinalizedApisExposeIndependentReturnTypes()
+    public void BatchResultCodesRoundTripWithoutRenumberingHistory()
     {
-        Assert.Equal(
-            typeof(EventHandler<FlowControlData>),
-            typeof(ViewFlow)
-                .GetEvent(nameof(ViewFlow.EngineExecutionCompleted))!
-                .EventHandlerType);
+        using var db = new SqlSugarClient(new ConnectionConfig
+        {
+            ConnectionString = "Data Source=:memory:", DbType = DbType.Sqlite,
+            IsAutoCloseConnection = false, InitKeyType = InitKeyType.Attribute
+        });
+        db.Ado.ExecuteCommand("CREATE TABLE t_scgd_measure_batch (id INTEGER PRIMARY KEY, result_code INTEGER)");
+        FlowStatus[] stored = [FlowStatus.Ready, FlowStatus.Runing, FlowStatus.Paused, FlowStatus.Failed,
+            FlowStatus.Canceled, FlowStatus.OverTime, FlowStatus.Completed];
+        for (int code = 0; code < stored.Length; code++)
+        {
+            db.Ado.ExecuteCommand($"INSERT INTO t_scgd_measure_batch (id, result_code) VALUES ({code}, {code})");
+            var batch = db.Queryable<MeasureBatchModel>().Where(item => item.Id == code)
+                .Select(item => new MeasureBatchModel { FlowStatus = item.FlowStatus }).Single();
+            Assert.Equal(stored[code], batch.FlowStatus);
+            Assert.Equal(code, (int)batch.FlowStatus);
+            int next = (code + 1) % stored.Length;
+            batch.FlowStatus = stored[next];
+            db.Updateable(batch).UpdateColumns(item => item.FlowStatus).Where(item => item.Id == code).ExecuteCommand();
+            Assert.Equal(next, db.Ado.GetInt($"SELECT result_code FROM t_scgd_measure_batch WHERE id = {code}"));
+        }
+    }
+
+    [Fact]
+    public void WorkspaceRunReturnsBothEngineResultAndFinalOutcome()
+    {
+        Assert.Equal(typeof(Task<FlowRunResult>),
+            typeof(FlowEngineRun).GetProperty(nameof(FlowEngineRun.Completion))!.PropertyType);
+        Assert.Equal(typeof(FlowRunResult),
+            typeof(FlowRunFinalizedData).GetProperty(nameof(FlowRunFinalizedData.EngineResult))!.PropertyType);
         Assert.Equal(
             typeof(EventHandler<FlowRunFinalizedData>),
             typeof(ViewFlow)
@@ -27,20 +53,15 @@ public class FlowFinalizedExecutionApiTests
         Assert.Equal(typeof(EventHandler<FlowNodeExecutionCompletedEventArgs>),
             typeof(ViewFlow).GetEvent(nameof(ViewFlow.NodeExecutionCompleted))!.EventHandlerType);
 
-        MethodInfo engineManagerMethod = typeof(FlowEngineManager).GetMethod(
-            nameof(FlowEngineManager.RunFlowAsync),
-            [typeof(TemplateModel<FlowParam>)])!;
-        Assert.Equal(typeof(Task<FlowControlData>), engineManagerMethod.ReturnType);
-
         MethodInfo finalizedManagerMethod = typeof(FlowEngineManager).GetMethod(
-            nameof(FlowEngineManager.RunFlowAndWaitForFinalizationAsync),
+            nameof(FlowEngineManager.RunFlowAsync),
             [typeof(TemplateModel<FlowParam>)])!;
         Assert.Equal(
             typeof(Task<FlowRunFinalizedData>),
             finalizedManagerMethod.ReturnType);
 
         MethodInfo finalizedViewMethod = typeof(ViewFlow).GetMethod(
-            "RunFlowAndWaitForFinalizationAsync",
+            "RunFlowAsync",
             BindingFlags.Instance | BindingFlags.NonPublic)!;
         Assert.Equal(typeof(Task<FlowRunFinalizedData>), finalizedViewMethod.ReturnType);
 
@@ -48,17 +69,12 @@ public class FlowFinalizedExecutionApiTests
             "ColorVision.Engine.FlowProcessing.FlowExecutionSession",
             throwOnError: true)!;
         Assert.Equal(
-            typeof(EventHandler<FlowControlData>),
-            sessionType
-                .GetEvent("EngineExecutionCompleted", BindingFlags.Instance | BindingFlags.Public)!
-                .EventHandlerType);
-        Assert.Equal(
             typeof(EventHandler<FlowRunFinalizedData>),
             sessionType
                 .GetEvent("RunFinalized", BindingFlags.Instance | BindingFlags.Public)!
                 .EventHandlerType);
         MethodInfo finalizedSessionMethod = sessionType.GetMethod(
-            "RunFlowAndWaitForFinalizationAsync",
+            "RunFlowAsync",
             BindingFlags.Instance | BindingFlags.Public)!;
         Assert.Equal(
             typeof(Task<FlowRunFinalizedData>),
@@ -115,13 +131,6 @@ public class FlowFinalizedExecutionApiTests
             DateTime.UtcNow);
     }
 
-    private static FlowControlData CreateEngineResult()
-    {
-        return new FlowControlData
-        {
-            Status = StatusTypeEnum.Completed,
-            Message = "engine result",
-            TotalTime = 123
-        };
-    }
+    private static FlowRunResult CreateEngineResult() =>
+        new("start", "SN-1", FlowStatus.Completed, 123, "engine result");
 }

@@ -23,19 +23,19 @@ public class FlowEngineControlLifecycleTests
         {
             using var editor = new STNodeEditor();
             using var control = new InspectableFlowEngineControl(editor, false, new FlowNodeManager());
-            var start = CreateStartNode("SafeSN");
-            var sink = new StartSinkNode();
-            sink.Create();
-            editor.Nodes.Add(start);
-            editor.Nodes.Add(sink);
-            Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(sink.Input));
+            var start = CreateConnectedStart(editor, "SafeSN");
 
-            Assert.True(control.TryStartByName("SafeSN", "P5QD0L??GLJ002Q"));
+            var run = control.StartAsync("SafeSN", "P5QD0L??GLJ002Q").GetAwaiter().GetResult();
+            Assert.True(run.Started);
             CVStartCFC action = Assert.IsType<CVStartCFC>(start.GetCFC("P5QD0L__GLJ002Q"));
             Assert.Equal("P5QD0L__GLJ002Q", action.SerialNumber);
             Assert.Same(action, start.GetCFC("P5QD0L??GLJ002Q"));
 
-            control.StopNode("SafeSN", "P5QD0L??GLJ002Q");
+            control.Stop();
+            var result = AwaitResult(run);
+            Assert.Equal(FlowStatus.Canceled, result.Status);
+            Assert.Equal(action.SerialNumber, result.SerialNumber);
+            Assert.Same(action.TerminalResult, result);
 
             Assert.False(start.Running);
             Assert.False(control.IsRunning);
@@ -50,16 +50,11 @@ public class FlowEngineControlLifecycleTests
             using var editor = new STNodeEditor();
             var nodeManager = new FlowNodeManager();
             using var control = new InspectableFlowEngineControl(editor, false, nodeManager);
-            var start = CreateStartNode("Local");
-            var sink = new StartSinkNode();
-            sink.Create();
-            editor.Nodes.Add(start);
-            editor.Nodes.Add(sink);
-            Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(sink.Input));
+            var start = CreateConnectedStart(editor, "Local");
             Assert.False(start.Ready);
 
             Assert.True(control.EnsureStartNodeReadyAsync("Local", TimeSpan.FromMilliseconds(100)).GetAwaiter().GetResult());
-            Assert.True(control.TryStartByName("Local", "SN-Local"));
+            Assert.True(control.StartAsync("Local", "SN-Local").GetAwaiter().GetResult().Started);
             Assert.True(start.Running);
         });
     }
@@ -79,21 +74,26 @@ public class FlowEngineControlLifecycleTests
             first.RequiresReady = true;
             first.EnsureReadyHandler = _ => Task.FromResult(false);
             selected.RequiresReady = true;
-            selected.EnsureReadyHandler = _ =>
-            {
-                selected.Ready = true;
-                return Task.FromResult(true);
-            };
+            selected.EnsureReadyHandler = _ => Task.FromResult(true);
             editor.Nodes.Add(first);
             editor.Nodes.Add(selected);
             editor.Nodes.Add(sink);
             Assert.Equal(ConnectionStatus.Connected, selected.m_op_start.ConnectOption(sink.Input));
 
-            Assert.False(control.TryStartByName("Selected", "SN-BeforeReady"));
-            Assert.True(control.EnsureStartNodeReadyAsync("Selected", TimeSpan.FromSeconds(1)).GetAwaiter().GetResult());
-            Assert.Equal(0, first.EnsureReadyCallCount);
+            var rejected = control.StartAsync("Selected", "SN-BeforeReady").GetAwaiter().GetResult();
+            Assert.False(rejected.Started);
+            Assert.Equal(FlowStatus.Failed, AwaitResult(rejected).Status);
+            Assert.False(selected.Running);
             Assert.Equal(1, selected.EnsureReadyCallCount);
-            Assert.True(control.TryStartByName("Selected", "SN-Ready"));
+
+            selected.EnsureReadyHandler = _ =>
+            {
+                selected.Ready = true;
+                return Task.FromResult(true);
+            };
+            Assert.True(control.StartAsync("Selected", "SN-Ready").GetAwaiter().GetResult().Started);
+            Assert.Equal(0, first.EnsureReadyCallCount);
+            Assert.Equal(2, selected.EnsureReadyCallCount);
             Assert.True(selected.Running);
         });
     }
@@ -169,7 +169,7 @@ public class FlowEngineControlLifecycleTests
             {
                 Assert.True(run.Started);
                 engineControl.Stop();
-                Assert.Equal(StatusTypeEnum.Canceled, run.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Status);
+                Assert.Equal(FlowStatus.Canceled, run.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Status);
             }
 
             var first = Start(41);
@@ -241,7 +241,7 @@ public class FlowEngineControlLifecycleTests
                 Assert.Equal(batch.Id, first.OriginalId);
                 Assert.Null(first.ReplacementId);
                 engineControl.Stop();
-                Assert.Equal(StatusTypeEnum.Canceled, run.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Status);
+                Assert.Equal(FlowStatus.Canceled, run.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Status);
 
                 Assert.Throws<InvalidOperationException>(() => engineControl.StartMeasurementAsync(start.NodeName, "SN?1", other).GetAwaiter().GetResult());
                 Assert.Throws<InvalidOperationException>(() => engineControl.StartMeasurementAsync(start.NodeName, "different", batch).GetAwaiter().GetResult());
@@ -316,16 +316,16 @@ public class FlowEngineControlLifecycleTests
             }
 
             bool ready = readiness.WaitAsync(testWait).GetAwaiter().GetResult();
-            bool started = ready && control.TryStartByName("Late", "SN-Late");
+            bool started = ready && control.StartAsync("Late", "SN-Late").GetAwaiter().GetResult().Started;
             Assert.False(ready);
             Assert.False(started);
-            Assert.Equal(0, start.ActiveCount);
+            Assert.False(start.Running);
             Assert.False(control.IsRunning);
         });
     }
 
     [Fact]
-    public void AttachIsIdempotentAndNodeRemovalUnsubscribesStartNode()
+    public void AttachIsIdempotentAndOnlyRegisteredStartNodesCanRun()
     {
         StaTest.Run(() =>
         {
@@ -334,36 +334,39 @@ public class FlowEngineControlLifecycleTests
             var nodeManager = new FlowNodeManager();
             using var control = new InspectableFlowEngineControl(false, nodeManager);
             var startNode = CreateStartNode("Start-A");
+            var sink = new StartSinkNode();
+            sink.Create();
             editor.Nodes.Add(startNode);
+            editor.Nodes.Add(sink);
+            Assert.Equal(ConnectionStatus.Connected, startNode.m_op_start.ConnectOption(sink.Input));
 
             control.AttachNodeEditor(editor);
             control.AttachNodeEditor(editor);
 
-            int finishedCount = 0;
-            control.Finished += (_, _) => finishedCount++;
-            startNode.RaiseFinished("SN-1");
-
-            Assert.Equal(1, finishedCount);
             Assert.Equal(new[] { "Start-A" }, control.GetStartNodeNames());
-
+            var first = control.StartAsync(startNode.NodeName, "SN-1").GetAwaiter().GetResult();
+            Assert.True(first.Started);
+            var old = Assert.IsType<CVStartCFC>(startNode.GetCFC("SN-1"));
             editor.Nodes.Remove(startNode);
-            startNode.RaiseFinished("SN-2");
 
-            Assert.Equal(1, finishedCount);
+            Assert.Equal(FlowStatus.Canceled, AwaitResult(first).Status);
             Assert.Empty(control.GetStartNodeNames());
+            Assert.False(control.StartAsync(startNode.NodeName, "SN-2").GetAwaiter().GetResult().Started);
 
             editor.Nodes.Add(startNode);
-            startNode.RaiseFinished("SN-3");
-
-            Assert.Equal(2, finishedCount);
+            Assert.Equal(ConnectionStatus.Connected, startNode.m_op_start.ConnectOption(sink.Input));
             Assert.Equal(new[] { "Start-A" }, control.GetStartNodeNames());
+            var next = control.StartAsync(startNode.NodeName, "SN-1").GetAwaiter().GetResult();
+            Assert.True(next.Started);
+            Assert.False(old.TryFinish());
+            Assert.False(next.Completion.IsCompleted);
+            Assert.True(startNode.GetCFC("SN-1").TryFinish());
+            Assert.Equal(FlowStatus.Completed, AwaitResult(next).Status);
 
             control.DetachNodeEditor();
-            startNode.RaiseFinished("SN-4");
-
-            Assert.Equal(2, finishedCount);
             Assert.Empty(control.GetStartNodeNames());
-            Assert.Equal(1, editor.Nodes.Count);
+            Assert.False(control.StartAsync(startNode.NodeName, "SN-4").GetAwaiter().GetResult().Started);
+            Assert.Equal(2, editor.Nodes.Count);
         });
     }
 
@@ -541,20 +544,46 @@ public class FlowEngineControlLifecycleTests
             Assert.Equal(ConnectionStatus.Connected, startA.m_op_start.ConnectOption(sink.Input));
             Assert.Equal(ConnectionStatus.Connected, startB.m_op_start.ConnectOption(sink.Input));
 
-            control.StartByName("Start-A", "SN-A1");
-            startA.AddActive("SN-A2");
+            var first = control.StartAsync("Start-A", "SN-A1").GetAwaiter().GetResult();
+            Assert.True(first.Started);
+            var active = Assert.IsType<CVStartCFC>(startA.GetCFC("SN-A1"));
             Assert.True(control.IsRunning);
-            Assert.True(startA.Running);
-            Assert.Equal(2, startA.ActiveCount);
 
             editor.Nodes.Remove(startA);
 
+            Assert.Equal(FlowStatus.Canceled, AwaitResult(first).Status);
             Assert.False(control.IsRunning);
             Assert.False(startA.Running);
-            Assert.Equal(0, startA.ActiveCount);
-            control.StartByName("Start-B", "SN-B");
+            Assert.True(active.RuntimeResources.IsDisposed);
+            Assert.True(control.StartAsync("Start-B", "SN-B").GetAwaiter().GetResult().Started);
             Assert.True(control.IsRunning);
             Assert.True(startB.Running);
+        });
+    }
+
+    [Theory]
+    [InlineData("SN_1")]
+    [InlineData("SN-2")]
+    public void ASecondStartCannotReplaceTheCurrentActionAndCanRetryAfterStop(string requestedSerial)
+    {
+        StaTest.Run(() =>
+        {
+            using var editor = new STNodeEditor();
+            var start = CreateConnectedStart(editor);
+            var active = Assert.IsType<CVStartCFC>(start.TryStartRun("SN?1"));
+
+            Assert.Null(start.TryStartRun(requestedSerial));
+            Assert.Same(active, start.GetCFC("SN_1"));
+            Assert.Null(start.GetCFC("SN-2"));
+            Assert.False(active.Completion.IsCompleted);
+            Assert.False(active.RuntimeResources.IsDisposed);
+
+            start.DispatchCommand(ActionTypeEnum.Stop, "SN?1");
+            Assert.Equal(FlowStatus.Canceled, active.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Status);
+            Assert.True(active.RuntimeResources.IsDisposed);
+            var retry = Assert.IsType<CVStartCFC>(start.TryStartRun(requestedSerial));
+            Assert.NotEqual(active.RuntimeResources.ExecutionId, retry.RuntimeResources.ExecutionId);
+            Assert.True(retry.TryFinish());
         });
     }
 
@@ -565,18 +594,19 @@ public class FlowEngineControlLifecycleTests
         {
             using var editor = new STNodeEditor();
             var nodeManager = new FlowNodeManager();
-            var runningStart = CreateStartNode("Running");
-            var waitingStart = CreateStartNode("Waiting");
-            runningStart.Running = true;
-            editor.Nodes.Add(runningStart);
-            editor.Nodes.Add(waitingStart);
+            var runningStart = CreateConnectedStart(editor, "Running");
+            var waitingStart = CreateConnectedStart(editor, "Waiting");
+            var active = Assert.IsType<CVStartCFC>(runningStart.TryStartRun("SN-Running"));
             using var control = new InspectableFlowEngineControl(false, nodeManager);
 
             control.AttachNodeEditor(editor);
-            control.StartByName("Waiting", "SN-Waiting");
+            Assert.False(control.StartAsync("Waiting", "SN-Waiting").GetAwaiter().GetResult().Started);
 
             Assert.True(control.IsRunning);
             Assert.False(waitingStart.Running);
+            runningStart.DispatchCommand(ActionTypeEnum.Stop, "SN-Running");
+            Assert.Equal(FlowStatus.Canceled, active.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Status);
+            Assert.True(control.StartAsync("Waiting", "SN-Waiting").GetAwaiter().GetResult().Started);
         });
     }
 
@@ -674,28 +704,24 @@ public class FlowEngineControlLifecycleTests
             using var editor = new STNodeEditor();
             var nodeManager = new FlowNodeManager();
             using var control = new InspectableFlowEngineControl(editor, false, nodeManager);
-            var start = CreateStartNode("Start");
-            var sink = new StartSinkNode();
-            sink.Create();
-            editor.Nodes.Add(start);
-            editor.Nodes.Add(sink);
-            Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(sink.Input));
+            var start = CreateConnectedStart(editor);
 
-            Assert.True(control.TryStartByName("Start", "SN-1"));
+            var run = control.StartAsync("Start", "SN-1").GetAwaiter().GetResult();
+            Assert.True(run.Started);
             Assert.True(start.Running);
             Assert.True(control.IsRunning);
 
-            control.StopNode("Start", "SN-1");
+            control.Stop();
+            Assert.Equal(FlowStatus.Canceled, AwaitResult(run).Status);
             Assert.False(start.Running);
             Assert.False(control.IsRunning);
-            Assert.Equal(0, start.ActiveCount);
 
             var otherStart = CreateStartNode("Other");
             editor.Nodes.Add(otherStart);
             editor.Nodes.Remove(otherStart);
 
             Assert.False(control.IsRunning);
-            control.StartByName("Start", "SN-2");
+            Assert.True(control.StartAsync("Start", "SN-2").GetAwaiter().GetResult().Started);
             Assert.True(start.Running);
             Assert.True(control.IsRunning);
         });
@@ -708,37 +734,39 @@ public class FlowEngineControlLifecycleTests
         {
             using var editor = new STNodeEditor();
             using var control = new InspectableFlowEngineControl(editor, false, new FlowNodeManager());
-            var start = CreateStartNode("Start");
-            var sink = new StartSinkNode();
-            sink.Create();
-            editor.Nodes.Add(start);
-            editor.Nodes.Add(sink);
-            Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(sink.Input));
-            var results = new List<FlowEngineEventArgs>();
-            control.Finished += (_, result) => results.Add(result);
+            var start = CreateConnectedStart(editor);
             const string serialNumber = "SN-REUSED";
 
-            Assert.True(control.TryStartByName(start.NodeName, serialNumber));
+            var firstRun = control.StartAsync(start.NodeName, serialNumber).GetAwaiter().GetResult();
+            Assert.True(firstRun.Started);
             CVStartCFC first = Assert.IsType<CVStartCFC>(start.GetCFC(serialNumber));
             var lateBranch = new CVStartCFC(first);
             var resource = new DisposableProbe();
             first.RuntimeResources.Set("resource", resource);
 
-            control.StopNode(start.NodeName, serialNumber);
+            control.Stop();
+            var canceled = AwaitResult(firstRun);
 
             Assert.True(first.RuntimeResources.StopToken.IsCancellationRequested);
             Assert.True(resource.IsDisposed);
-            Assert.Equal(StatusTypeEnum.Canceled, Assert.Single(results).Status);
+            Assert.Equal(FlowStatus.Canceled, canceled.Status);
+            Assert.Same(first.TerminalResult, canceled);
             Assert.False(control.IsRunning);
-            Assert.True(control.TryStartByName(start.NodeName, serialNumber));
+            var retry = control.StartAsync(start.NodeName, serialNumber).GetAwaiter().GetResult();
+            Assert.True(retry.Started);
             CVStartCFC next = Assert.IsType<CVStartCFC>(start.GetCFC(serialNumber));
 
-            Assert.False(lateBranch.TryDoFinishing());
+            Assert.False(lateBranch.TryFinish());
+            Assert.Same(canceled, lateBranch.TerminalResult);
             Assert.Same(next, start.GetCFC(serialNumber));
             Assert.True(control.IsRunning);
-            Assert.True(next.TryDoFinishing());
-            next.FireFinished();
-            Assert.Equal(new[] { StatusTypeEnum.Canceled, StatusTypeEnum.Completed }, results.Select(result => result.Status));
+            Assert.False(retry.Completion.IsCompleted);
+            Assert.True(next.TryFinish());
+            var completed = AwaitResult(retry);
+            Assert.Equal(FlowStatus.Completed, completed.Status);
+            Assert.Same(next.TerminalResult, completed);
+            Assert.NotEqual(canceled.ExecutionId, completed.ExecutionId);
+            Assert.False(control.IsRunning);
         });
     }
 
@@ -751,34 +779,28 @@ public class FlowEngineControlLifecycleTests
         {
             using var editor = new STNodeEditor();
             using var control = new InspectableFlowEngineControl(editor, false, new FlowNodeManager());
-            var start = CreateStartNode("Start");
-            var sink = new StartSinkNode();
-            sink.Create();
-            editor.Nodes.Add(start);
-            editor.Nodes.Add(sink);
-            Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(sink.Input));
-            var results = new List<FlowEngineEventArgs>();
-            control.Finished += (_, result) => results.Add(result);
+            var start = CreateConnectedStart(editor);
             const string serialNumber = "SN-CLEANUP";
-            Assert.True(control.TryStartByName(start.NodeName, serialNumber));
+            var run = control.StartAsync(start.NodeName, serialNumber).GetAwaiter().GetResult();
+            Assert.True(run.Started);
             CVStartCFC action = Assert.IsType<CVStartCFC>(start.GetCFC(serialNumber));
             var first = new ThrowingDisposableProbe();
             var second = new ThrowingDisposableProbe();
             action.RuntimeResources.Set("first", first);
             action.RuntimeResources.Set("second", second);
 
-            Exception? error = Record.Exception(() =>
-            {
-                if (stop)
-                    control.StopNode(start.NodeName, serialNumber);
-                else if (action.TryDoFinishing())
-                    action.FireFinished();
-            });
+            if (stop)
+                control.Stop();
+            else
+                Assert.True(action.TryFinish());
 
-            Assert.Equal(2, first.DisposeCount + second.DisposeCount);
-            Assert.Null(error);
+            var result = AwaitResult(run);
+            Assert.Equal(1, first.DisposeCount);
+            Assert.Equal(1, second.DisposeCount);
             Assert.True(action.RuntimeResources.StopToken.IsCancellationRequested);
-            Assert.Equal(stop ? StatusTypeEnum.Canceled : StatusTypeEnum.Completed, Assert.Single(results).Status);
+            Assert.Same(action.TerminalResult, result);
+            Assert.Equal(stop ? FlowStatus.Canceled : FlowStatus.Completed, result.Status);
+            Assert.False(start.Running);
             Assert.False(control.IsRunning);
         });
     }
@@ -786,49 +808,39 @@ public class FlowEngineControlLifecycleTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AStartNodeSubscriberCannotSuppressEngineCompletionOrBlockTheNextRun(bool stop)
+    public void CancelingOneWaiterCannotSuppressCompletionOrBlockTheNextRun(bool stop)
     {
         StaTest.Run(() =>
         {
             using var editor = new STNodeEditor();
             using var control = new InspectableFlowEngineControl(false, new FlowNodeManager());
-            var start = CreateStartNode("Start");
-            var sink = new StartSinkNode();
-            sink.Create();
-            start.Finished += (_, result) =>
-            {
-                throw new InvalidOperationException("Start node subscriber failed.");
-            };
-            editor.Nodes.Add(start);
-            editor.Nodes.Add(sink);
-            Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(sink.Input));
+            var start = CreateConnectedStart(editor);
             control.AttachNodeEditor(editor);
-            var nodeResults = new List<FlowEngineEventArgs>();
-            var engineResults = new List<FlowEngineEventArgs>();
-            start.Finished += (_, result) => nodeResults.Add(result);
-            control.Finished += (_, result) => engineResults.Add(result);
-
             const string serial = "SN-OBSERVER";
-            Assert.True(control.TryStartByName(start.NodeName, serial));
+            var run = control.StartAsync(start.NodeName, serial).GetAwaiter().GetResult();
+            Assert.True(run.Started);
             CVStartCFC action = Assert.IsType<CVStartCFC>(start.GetCFC(serial));
-            Exception? error = Record.Exception(() =>
-            {
-                if (stop)
-                    control.StopNode(start.NodeName, serial);
-                else if (action.TryDoFinishing())
-                    action.FireFinished();
-            });
+            using var observer = new CancellationTokenSource();
+            var wait = action.Completion.WaitAsync(observer.Token);
+            observer.Cancel();
+            Assert.ThrowsAny<OperationCanceledException>(() => wait.GetAwaiter().GetResult());
+            Assert.False(action.Completion.IsCompleted);
+            Assert.False(run.Completion.IsCompleted);
+            Assert.True(control.IsRunning);
 
-            StatusTypeEnum expected = stop ? StatusTypeEnum.Canceled : StatusTypeEnum.Completed;
-            FlowEngineEventArgs engineResult = Assert.Single(engineResults);
-            FlowEngineEventArgs nodeResult = Assert.Single(nodeResults);
-            Assert.Same(nodeResult, engineResult);
-            Assert.Equal(expected, engineResult.Status);
-            Assert.Equal(serial, engineResult.SerialNumber);
-            Assert.Equal(serial, nodeResult.SerialNumber);
-            Assert.Null(error);
+            if (stop)
+                control.Stop();
+            else
+                Assert.True(action.TryFinish());
+
+            var result = AwaitResult(run);
+            Assert.Same(action.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult(), result);
+            Assert.Equal(stop ? FlowStatus.Canceled : FlowStatus.Completed, result.Status);
+            Assert.Equal(serial, result.SerialNumber);
             Assert.False(control.IsRunning);
-            Assert.True(control.TryStartByName(start.NodeName, serial));
+            var next = control.StartAsync(start.NodeName, serial).GetAwaiter().GetResult();
+            Assert.True(next.Started);
+            Assert.False(next.Completion.IsCompleted);
         });
     }
 
@@ -843,35 +855,35 @@ public class FlowEngineControlLifecycleTests
             var start = CreateStartNode("Start");
             editor.Nodes.Add(start);
 
-            Assert.False(control.TryStartByName("Start", "SN-1"));
+            var rejected = control.StartAsync(start.NodeName, "SN-1").GetAwaiter().GetResult();
+            Assert.False(rejected.Started);
+            Assert.Equal(FlowStatus.Failed, AwaitResult(rejected).Status);
             Assert.False(control.StartAsync(start.NodeName, "SN-2").GetAwaiter().GetResult().Started);
 
-            Assert.Equal(0, start.ActiveCount);
             Assert.False(start.Running);
             Assert.False(control.IsRunning);
         });
     }
 
     [Fact]
-    public void RemovingRunningStartCancelsActionsAndDisposesRuntimeResources()
+    public void RemovingRunningStartCancelsItsActionAndDisposesRuntimeResources()
     {
         StaTest.Run(() =>
         {
             using var editor = new STNodeEditor();
             var nodeManager = new FlowNodeManager();
             using var control = new InspectableFlowEngineControl(editor, false, nodeManager);
-            var start = CreateStartNode("Start");
-            editor.Nodes.Add(start);
-            var action = start.AddActive("SN-1");
+            var start = CreateConnectedStart(editor);
+            var action = Assert.IsType<CVStartCFC>(start.TryStartRun("SN-1"));
             var resource = new DisposableProbe();
             action.RuntimeResources.Set("probe", resource);
 
             editor.Nodes.Remove(start);
 
-            Assert.Equal(StatusTypeEnum.Canceled, action.FlowStatus);
+            Assert.Equal(FlowStatus.Canceled, action.FlowStatus);
+            Assert.Equal(FlowStatus.Canceled, action.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Status);
             Assert.True(action.RuntimeResources.IsDisposed);
             Assert.True(resource.IsDisposed);
-            Assert.Equal(0, start.ActiveCount);
             Assert.False(start.Running);
             Assert.False(control.IsRunning);
         });
@@ -1002,54 +1014,92 @@ public class FlowEngineControlLifecycleTests
     }
 
     [Fact]
-    public void StopAllRejectsNewActionsUntilTeardownCompletes()
+    public void StopForTeardownRejectsNewActionsUntilTeardownCompletes()
     {
         StaTest.Run(() =>
         {
             using var editor = new STNodeEditor();
-            var start = CreateStartNode("Start");
-            var sink = new StartSinkNode();
-            sink.Create();
-            editor.Nodes.Add(start);
-            editor.Nodes.Add(sink);
-            Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(sink.Input));
-            var activeAction = start.AddActive("SN-1");
+            var start = CreateConnectedStart(editor);
+            var activeAction = Assert.IsType<CVStartCFC>(start.TryStartRun("SN-1"));
             using var resource = new BlockingDisposableProbe();
             activeAction.RuntimeResources.Set("blocking", resource);
 
-            Task stopTask = Task.Run(start.StopAll);
-            Assert.True(resource.Entered.Wait(TimeSpan.FromSeconds(5)));
+            Task stopTask = Task.Run(start.StopForTeardown);
+            try
+            {
+                Assert.True(resource.Entered.Wait(TimeSpan.FromSeconds(5)));
+                Assert.False(activeAction.Completion.IsCompleted);
+                Assert.Null(start.TryStartRun("SN-2"));
+            }
+            finally
+            {
+                resource.Release.Set();
+            }
 
-            start.Start("SN-2");
-            resource.Release.Set();
-
-            Assert.True(stopTask.Wait(TimeSpan.FromSeconds(5)));
-            Assert.Equal(0, start.ActiveCount);
+            stopTask.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
             Assert.False(start.Running);
             Assert.True(activeAction.RuntimeResources.IsDisposed);
+            Assert.Equal(FlowStatus.Canceled, activeAction.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Status);
+            var retry = Assert.IsType<CVStartCFC>(start.TryStartRun("SN-2"));
+            Assert.True(retry.TryFinish());
         });
     }
 
     [Fact]
-    public void StopAllCleansEveryActionWhenFinishingOneActionFails()
+    public void StopForTeardownReleasesTheStartEvenWhenStatusPublicationFails()
     {
         StaTest.Run(() =>
         {
-            var start = CreateStartNode("Start");
-            var firstAction = start.AddActive("SN-1");
-            var secondAction = start.AddActive("SN-2");
+            using var editor = new STNodeEditor();
+            var start = CreateConnectedStart(editor);
+            var action = Assert.IsType<CVStartCFC>(start.TryStartRun("SN-1"));
+            var resource = new DisposableProbe();
+            action.RuntimeResources.Set("probe", resource);
+            start.ThrowOnPublish = true;
+
+            Assert.Throws<InvalidOperationException>(start.StopForTeardown);
+
+            Assert.False(start.Running);
+            Assert.True(resource.IsDisposed);
+            Assert.Equal(FlowStatus.Canceled, action.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Status);
+            start.ThrowOnPublish = false;
+            var retry = Assert.IsType<CVStartCFC>(start.TryStartRun("SN-1"));
+            Assert.True(retry.TryFinish());
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void GraphTeardownReleasesBothStartsWhenOneFailsToPublish(bool detach)
+    {
+        StaTest.Run(() =>
+        {
+            using var editor = new STNodeEditor();
+            using var control = new InspectableFlowEngineControl(editor, false, new FlowNodeManager());
+            var first = CreateConnectedStart(editor, "First");
+            var second = CreateConnectedStart(editor, "Second");
+            var firstAction = Assert.IsType<CVStartCFC>(first.TryStartRun("SN-1"));
+            var secondAction = Assert.IsType<CVStartCFC>(second.TryStartRun("SN-2"));
             var firstResource = new DisposableProbe();
             var secondResource = new DisposableProbe();
             firstAction.RuntimeResources.Set("first", firstResource);
             secondAction.RuntimeResources.Set("second", secondResource);
-            start.ThrowOnPublish = true;
+            first.ThrowOnPublish = true;
 
-            Assert.Throws<InvalidOperationException>(start.StopAll);
+            if (detach)
+                control.DetachNodeEditor();
+            else
+                control.FlowClear();
 
-            Assert.Equal(0, start.ActiveCount);
-            Assert.False(start.Running);
+            Assert.Equal(1, first.PublishFailures);
+            Assert.False(first.Running);
+            Assert.False(second.Running);
+            Assert.False(control.IsRunning);
             Assert.True(firstResource.IsDisposed);
             Assert.True(secondResource.IsDisposed);
+            Assert.Equal(FlowStatus.Canceled, firstAction.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Status);
+            Assert.Equal(FlowStatus.Canceled, secondAction.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Status);
         });
     }
 
@@ -1059,31 +1109,18 @@ public class FlowEngineControlLifecycleTests
         StaTest.Run(() =>
         {
             using var editor = new STNodeEditor();
-            var start = CreateStartNode("Start");
-            var sink = new StartSinkNode();
-            sink.Create();
-            editor.Nodes.Add(start);
-            editor.Nodes.Add(sink);
-            Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(sink.Input));
+            var start = CreateConnectedStart(editor);
 
             int editorThreadId = Environment.CurrentManagedThreadId;
-            int finishedCount = 0;
+            CVStartCFC action = Assert.IsType<CVStartCFC>(start.TryStartRun("SN-Worker"));
             start.RecordLayoutThreads = true;
-            start.Finished += (_, _) => Interlocked.Increment(ref finishedCount);
-            CVStartCFC action = start.AddActive("SN-Worker");
+            var completionTask = Task.Run(() => action.TryFinish());
+            PumpDispatcherUntilCompleted(editor.Dispatcher, completionTask.WaitAsync(TimeSpan.FromSeconds(5)));
 
-            Task completionTask = Task.Run(() =>
-            {
-                if (action.TryDoFinishing())
-                {
-                    action.FireFinished();
-                }
-            });
-
-            PumpDispatcherUntilCompleted(editor.Dispatcher, completionTask);
-
-            Assert.Equal(1, Volatile.Read(ref finishedCount));
-            Assert.Equal(0, start.ActiveCount);
+            Assert.True(completionTask.GetAwaiter().GetResult());
+            Assert.True(action.Completion.IsCompletedSuccessfully);
+            Assert.Same(action.TerminalResult, action.Completion.GetAwaiter().GetResult());
+            Assert.Equal(FlowStatus.Completed, action.TerminalResult.Status);
             Assert.False(start.Running);
             Assert.NotEmpty(start.LayoutThreadIds);
             Assert.All(start.LayoutThreadIds, threadId => Assert.Equal(editorThreadId, threadId));
@@ -1091,28 +1128,29 @@ public class FlowEngineControlLifecycleTests
     }
 
     [Fact]
-    public void FinishedAndNodeChurnAreSerialized()
+    public void UnrelatedNodeChurnCannotDisruptWorkerCompletion()
     {
         StaTest.Run(() =>
         {
             using var editor = new STNodeEditor();
             var nodeManager = new FlowNodeManager();
             using var control = new InspectableFlowEngineControl(editor, false, nodeManager);
-            var stableStart = CreateStartNode("Stable");
-            editor.Nodes.Add(stableStart);
+            var stableStart = CreateConnectedStart(editor, "Stable");
             var churnNodes = Enumerable.Range(0, 64).Select(index => CreateStartNode($"Churn-{index}")).ToArray();
             foreach (var node in churnNodes)
             {
                 editor.Nodes.Add(node);
             }
+            var run = control.StartAsync(stableStart.NodeName, "SN-Stable").GetAwaiter().GetResult();
+            Assert.True(run.Started);
+            var action = Assert.IsType<CVStartCFC>(stableStart.GetCFC("SN-Stable"));
             using var gate = new ManualResetEventSlim();
             Task completionTask = Task.Run(() =>
             {
                 gate.Wait();
+                Assert.True(action.TryFinish());
                 for (int i = 0; i < 2_000; i++)
-                {
-                    stableStart.RaiseFinished($"SN-{i}");
-                }
+                    Assert.False(action.TryFinish());
             });
 
             gate.Set();
@@ -1123,9 +1161,17 @@ public class FlowEngineControlLifecycleTests
                 editor.Nodes.Add(node);
             }
 
-            Assert.True(completionTask.Wait(TimeSpan.FromSeconds(10)));
+            PumpDispatcherUntilCompleted(editor.Dispatcher, completionTask.WaitAsync(TimeSpan.FromSeconds(10)));
+            var result = AwaitResult(run);
+            Assert.Same(action.TerminalResult, result);
+            Assert.Equal(FlowStatus.Completed, result.Status);
+            Assert.False(control.IsRunning);
+            Assert.Equal(churnNodes.Length + 1, control.GetStartNodeNames().Length);
         });
     }
+
+    private static FlowRunResult AwaitResult(FlowEngineRun run) =>
+        run.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
 
     private static void PumpDispatcherUntilCompleted(Dispatcher dispatcher, Task task)
     {
@@ -1146,6 +1192,17 @@ public class FlowEngineControlLifecycleTests
         var node = new TestStartNode(name);
         node.Create();
         return node;
+    }
+
+    private static TestStartNode CreateConnectedStart(STNodeEditor editor, string name = "Start")
+    {
+        var start = CreateStartNode(name);
+        var sink = new StartSinkNode();
+        sink.Create();
+        editor.Nodes.Add(start);
+        editor.Nodes.Add(sink);
+        Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(sink.Input));
+        return start;
     }
 
     private static TestServerNode CreateServerNode(string serviceType, string serviceCode, string deviceCode)
@@ -1196,16 +1253,6 @@ public class FlowEngineControlLifecycleTests
                 : Array.Empty<string>();
         }
 
-        public void StartByName(string name, string serialNumber)
-        {
-            TryStartNode(name, serialNumber);
-        }
-
-        public bool TryStartByName(string name, string serialNumber)
-        {
-            return TryStartNode(name, serialNumber);
-        }
-
         public int LoadedCanvasCount => loadedCanvas.Count;
 
         public void SeedLoadedCanvasCache()
@@ -1222,12 +1269,7 @@ public class FlowEngineControlLifecycleTests
             NodeName = name;
         }
 
-        public void RaiseFinished(string serialNumber)
-        {
-            FireFinished(new CVStartCFC(serialNumber));
-        }
-
-        public int ActiveCount => startActions.Count;
+        public int PublishFailures { get; private set; }
 
         public bool ThrowOnPublish { get; set; }
 
@@ -1249,18 +1291,11 @@ public class FlowEngineControlLifecycleTests
             return EnsureReadyHandler?.Invoke(cancellationToken) ?? base.EnsureReadyAsync(cancellationToken);
         }
 
-        public CVStartCFC AddActive(string serialNumber)
-        {
-            var action = new CVStartCFC(this, ActionTypeEnum.Start, serialNumber);
-            startActions.Add(serialNumber, action);
-            Running = true;
-            return action;
-        }
-
         public override void DoPublishStatus(string msg)
         {
             if (ThrowOnPublish)
             {
+                PublishFailures++;
                 throw new InvalidOperationException("Test finishing failure.");
             }
         }

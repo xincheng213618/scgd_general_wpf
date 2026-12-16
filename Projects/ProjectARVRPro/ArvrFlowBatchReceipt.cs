@@ -9,6 +9,7 @@ namespace ProjectARVRPro;
 internal sealed class ArvrFlowBatchReceipt
 {
     private Task<FlowEngineRun>? _start;
+    private CancellationTokenSource? _stop;
     private bool _userStopRequested;
 
     internal ArvrFlowBatchReceipt(MeasureBatchModel batch, Func<SqlSugarClient> openDatabase)
@@ -34,57 +35,52 @@ internal sealed class ArvrFlowBatchReceipt
     {
         if (_start != null)
             throw new InvalidOperationException("该 ARVR 流程批次已经启动。");
-        return _start = engine.StartMeasurementAsync(engine.GetStartNodeName(), Code, Batch, executionTimeout, cancellationToken);
+        // Only this batch can be stopped, even after the engine accepts another run with the same code.
+        _stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        return _start = engine.StartMeasurementAsync(engine.GetStartNodeName(), Code, Batch, executionTimeout, _stop.Token);
     }
 
-    internal async Task<FlowControlData> AwaitCompletionAsync(FlowEngineRun run)
+    internal async Task<FlowRunResult> AwaitCompletionAsync(FlowEngineRun run)
     {
         // Even an immediately completed flow must let the dispatcher leave the start guard first.
         var terminal = await run.Completion.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
-        if (!string.Equals(terminal.SerialNumber, Code, StringComparison.Ordinal))
-            throw new InvalidOperationException("流程终态与当前 ARVR 批次号不匹配。");
-        return ToFlowResult(terminal);
+        return StationResult(terminal);
     }
 
-    internal void RequestUserStop(FlowEngineControl engine)
+    internal void RequestUserStop()
     {
+        if (_stop is not { IsCancellationRequested: false }) return;
         _userStopRequested = true;
-        engine.Stop();
+        _stop.Cancel();
     }
 
-    private FlowControlData ToFlowResult(FlowEngineEventArgs terminal)
+    internal async Task<FlowRunResult?> StopAsync()
     {
-        FlowControlData result = FlowControlData.FromEngine(terminal);
-        return result.FlowStatus == FlowStatus.Canceled
+        _stop?.Cancel();
+        if (_start == null || _start.IsFaulted || _start.IsCanceled)
+            return null;
+
+        // Closing the window must not wait for the UI dispatcher.
+        FlowEngineRun run = await _start.ConfigureAwait(false);
+        return StationResult(await run.Completion.ConfigureAwait(false));
+    }
+
+    private FlowRunResult StationResult(FlowRunResult result)
+    {
+        if (!string.Equals(result.SerialNumber, Code, StringComparison.Ordinal))
+            throw new InvalidOperationException("流程终态与当前 ARVR 批次号不匹配。");
+        return result.Status == FlowStatus.Canceled
             ? result with { Message = _userStopRequested ? "用户停止测试" : "测试已取消" }
             : result;
     }
 
-    internal async Task<FlowControlData?> StopAsync(FlowEngineControl engine)
+    internal void SetOutcome(FlowRunResult outcome, long elapsedMilliseconds)
     {
-        if (_start == null)
-            return null;
-
-        FlowEngineRun? accepted = _start.IsCompletedSuccessfully ? await _start.ConfigureAwait(false) : null;
-        FlowEngineEventArgs? result = accepted?.Completion.IsCompletedSuccessfully == true
-            ? await accepted.Completion.ConfigureAwait(false)
-            : engine.Stop();
-        if (result == null && !_start.IsFaulted && !_start.IsCanceled)
-        {
-            // The engine can release a finished run before the outer completion task is published.
-            FlowEngineRun run = await _start.ConfigureAwait(false);
-            result = await run.Completion.ConfigureAwait(false);
-        }
-        return result != null && string.Equals(result.SerialNumber, Code, StringComparison.Ordinal)
-            ? ToFlowResult(result)
-            : null;
-    }
-
-    internal void SetOutcome(FlowControlData outcome, long elapsedMilliseconds)
-    {
+        _stop?.Dispose();
+        _stop = null;
         Batch.TotalTime = (int)Math.Clamp(elapsedMilliseconds, 0L, int.MaxValue);
-        Batch.FlowStatus = outcome.FlowStatus;
-        Batch.Result = outcome.Message ?? outcome.FlowStatus.ToString();
+        Batch.FlowStatus = outcome.Status;
+        Batch.Result = outcome.Message;
     }
 
     internal void WriteOutcome()

@@ -602,8 +602,7 @@ namespace ProjectKB
 
             if (!Dispatcher.CheckAccess())
             {
-                Task dispatchedTask = await Dispatcher.InvokeAsync(() => RunTemplateAsync(triggerStation));
-                await dispatchedTask;
+                await Dispatcher.InvokeAsync(() => RunTemplateAsync(triggerStation)).Task.Unwrap();
                 return;
             }
 
@@ -667,7 +666,7 @@ namespace ProjectKB
                 _hasExecutionTiming = true;
                 KBFlowBatchReceipt receipt = CreateCurrentFlowBatch(station);
                 CancellationToken lifetime = _lifetimeCancellation.Token;
-                FlowControlData result = await RunCapturedFlowAsync(receipt, () =>
+                FlowRunResult result = await RunCapturedFlowAsync(receipt, () =>
                 {
                     _flowNodeExecutionRecorder.StartRun(receipt.BatchId, receipt.Code);
                     return receipt.StartAsync(flowEngine, lifetime);
@@ -697,7 +696,7 @@ namespace ProjectKB
             }
         }
 
-        internal static async Task<FlowControlData> RunCapturedFlowAsync(KBFlowBatchReceipt receipt, Func<Task<FlowEngineRun>> start,
+        internal static async Task<FlowRunResult> RunCapturedFlowAsync(KBFlowBatchReceipt receipt, Func<Task<FlowEngineRun>> start,
             Action onRunning, CancellationToken lifetime)
         {
             try
@@ -706,17 +705,20 @@ namespace ProjectKB
                 FlowEngineRun run = await start();
                 lifetime.ThrowIfCancellationRequested();
                 if (run.Started && !run.Completion.IsCompleted)
-                    onRunning();
+                {
+                    try { onRunning(); }
+                    catch (Exception ex) { log.Warn("刷新流程计时器失败", ex); }
+                }
 
                 // 启动被拒绝和同步完成也从本次运行读取终态，避免共享事件串到下一批。
-                FlowEngineEventArgs result = await run.Completion.WaitAsync(lifetime);
+                FlowRunResult result = await run.Completion.WaitAsync(lifetime);
                 lifetime.ThrowIfCancellationRequested();
-                return FlowControlData.FromEngine(result);
+                return result;
             }
             catch (Exception ex) when (!lifetime.IsCancellationRequested)
             {
                 log.Error("运行流程失败", ex);
-                return FlowControlData.FromEngine(new FlowEngineEventArgs(string.Empty, receipt.Code, StatusTypeEnum.Failed, 0, ex.Message));
+                return new FlowRunResult(string.Empty, receipt.Code, FlowStatus.Failed, 0, ex.Message);
             }
         }
 
@@ -743,22 +745,19 @@ namespace ProjectKB
         }
 
 
-        private async Task FinalizeCurrentFlowRunAsync(FlowControlData flowControlData, KBFlowBatchReceipt? receipt)
+        private async Task FinalizeCurrentFlowRunAsync(FlowRunResult flowResult, KBFlowBatchReceipt receipt)
         {
-            if (receipt == null || !ReferenceEquals(_currentFlowBatch, receipt))
+            if (!ReferenceEquals(_currentFlowBatch, receipt))
                 return;
 
             string serialNumber = receipt.Code;
-            long elapsedMilliseconds = Math.Max(0, stopwatch.ElapsedMilliseconds);
-            CurrentFlowResult.RunTime = elapsedMilliseconds;
-            CurrentFlowResult.FlowStatus = flowControlData.FlowStatus;
+            long elapsedMilliseconds = CurrentFlowResult.RunTime;
 
             try
             {
                 try
                 {
-                    receipt.WriteOutcome(flowControlData.FlowStatus, elapsedMilliseconds,
-                        flowControlData.Message ?? flowControlData.FlowStatus.ToString());
+                    receipt.WriteOutcome(flowResult.Status, elapsedMilliseconds, flowResult.Message);
                 }
                 catch (Exception ex)
                 {
@@ -768,7 +767,7 @@ namespace ProjectKB
                 try
                 {
                     FlowNodeRecordDataBaseHelper.RecordFlowRun(_currentFlowTemplateId, FlowName, serialNumber,
-                        flowControlData.FlowStatus, elapsedMilliseconds);
+                        flowResult.Status, elapsedMilliseconds);
                 }
                 catch (Exception ex)
                 {
@@ -819,87 +818,75 @@ namespace ProjectKB
             }
         }
 
-        private async Task HandleFlowCompletedAsync(FlowControlData flowControlData, KBFlowBatchReceipt receipt)
+        private async Task HandleFlowCompletedAsync(FlowRunResult flowResult, KBFlowBatchReceipt receipt)
         {
-            var source = receipt.Source;
-            IReadOnlyList<MeasureResultImgModel> ReadImages(int batchId) => source.GetImages(batchId);
-            FlowStatus status = flowControlData.FlowStatus;
-            string statusName = status.ToString();
-            string? message = flowControlData.Message;
-            bool isCompleted = status == FlowStatus.Completed;
-            bool isOverTime = status == FlowStatus.OverTime;
+            KBItemMaster result = CurrentFlowResult;
+            string statusName = flowResult.Status.ToString();
+            bool completed = flowResult.Status == FlowStatus.Completed;
             try
             {
                 stopwatch.Stop();
-                timer.Change(Timeout.Infinite, 500); // 停止定时器
+                result.RunTime = stopwatch.ElapsedMilliseconds;
+                result.FlowStatus = flowResult.Status;
+                result.Msg = completed ? statusName : flowResult.Message;
+                timer.Change(Timeout.Infinite, 500);
                 Interlocked.Exchange(ref _pendingUiUpdate, 0);
 
                 log.Info($"流程执行Elapsed Time: {stopwatch.ElapsedMilliseconds} ms");
-                ShowExecutionResult(statusName, message);
-                CurrentFlowResult.Msg = statusName;
+                ShowExecutionResult(statusName, flowResult.Message);
 
-                if (string.Equals(SNtextBox.Text, CurrentFlowResult.SN, StringComparison.Ordinal))
+                if (string.Equals(SNtextBox.Text, result.SN, StringComparison.Ordinal))
                     ProjectKBConfig.Instance.SNlocked = false;
                 SNtextBox.Focus();
 
-                if (!isCompleted)
+                if (completed)
                 {
-                    string failureMessage = message ?? statusName;
-                    CurrentFlowResult.Msg = failureMessage;
-                    CurrentFlowResult.FlowStatus = flowControlData.FlowStatus;
-                    if (isOverTime)
-                    {
-                        log.Info("流程运行超时，正在重新尝试");
-                    }
-                    else
-                    {
-                        log.Error("流程运行失败" + statusName + Environment.NewLine + failureMessage);
-
-                        if (failureMessage.Contains("SDK return failed", StringComparison.Ordinal))
-                        {
-                            try
-                            {
-                                int batchId = CurrentFlowResult.BatchId;
-                                var image = await Task.Run(() => source.GetImages(batchId).FirstOrDefault());
-                                if (image != null)
-                                    CurrentFlowResult.ResultImagFile = image.FileUrl;
-                            }
-                            catch (Exception ex)
-                            {
-                                log.Warn($"读取失败批次的预览图失败，batchId={CurrentFlowResult.BatchId}", ex);
-                            }
-                        }
-                    }
-
-                    CurrentFlowResult.RunTime = Math.Max(0, stopwatch.ElapsedMilliseconds);
-                    ShowExecutionResult(statusName, failureMessage);
-
-                    KBItemMaster result = CurrentFlowResult;
-                    Exception? historyError = await SaveFailedFlowHistoryAndFinalizeAsync(
-                        () => ViewResultManager.Save(result, readMeasureResults: ReadImages),
-                        async () =>
-                        {
-                            // 先让失败状态完成一次 UI 渲染，再等待节点统计写入和批次落库。
-                            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
-                            await FinalizeCurrentFlowRunAsync(flowControlData, receipt);
-                        });
-                    if (historyError != null && !_isDisposed)
-                        ExecutionStatus.Status = ExecutionStatus.Status.WithAdditionalMessage(LocalizedText.Get("本地检测历史写入失败"), historyError.Message);
-                }
-
-                if (isCompleted)
-                {
-                    await FinalizeCurrentFlowRunAsync(flowControlData, receipt);
+                    await FinalizeCurrentFlowRunAsync(flowResult, receipt);
+                    if (_isDisposed) return;
                     try
                     {
-                        await Dispatcher.InvokeAsync(() => ProcessResultAsync(receipt)).Task.Unwrap();
+                        await ProcessResultAsync(receipt);
                     }
                     catch (Exception ex)
                     {
                         MessageBox.Show(Application.Current.GetActiveWindow(), ex.Message);
                     }
+                    return;
                 }
-                else if (isOverTime)
+
+                var source = receipt.Source;
+                bool timedOut = flowResult.Status == FlowStatus.OverTime;
+                if (timedOut)
+                    log.Info("流程运行超时，正在重新尝试");
+                else
+                    log.Error("流程运行失败" + statusName + Environment.NewLine + flowResult.Message);
+
+                if (!timedOut && flowResult.Message.Contains("SDK return failed", StringComparison.Ordinal))
+                {
+                    try
+                    {
+                        var image = await Task.Run(() => source.GetImages(receipt.BatchId).FirstOrDefault());
+                        if (image != null)
+                            result.ResultImagFile = image.FileUrl;
+                    }
+                    catch (Exception ex)
+                    {
+                        log.Warn($"读取失败批次的预览图失败，batchId={receipt.BatchId}", ex);
+                    }
+                }
+
+                Exception? historyError = await SaveFailedFlowHistoryAndFinalizeAsync(
+                    () => ViewResultManager.Save(result, readMeasureResults: source.GetImages),
+                    async () =>
+                    {
+                        // 先让失败状态完成一次 UI 渲染，再等待节点统计写入和批次落库。
+                        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+                        await FinalizeCurrentFlowRunAsync(flowResult, receipt);
+                    });
+                if (_isDisposed) return;
+                if (historyError != null)
+                    ExecutionStatus.Status = ExecutionStatus.Status.WithAdditionalMessage(LocalizedText.Get("本地检测历史写入失败"), historyError.Message);
+                if (timedOut)
                 {
                     ClearFlowSafely();
                     _ = Refresh();
@@ -908,7 +895,7 @@ namespace ProjectKB
             catch (Exception ex)
             {
                 log.Error("处理流程结果失败", ex);
-                await FinalizeCurrentFlowRunAsync(flowControlData, receipt);
+                await FinalizeCurrentFlowRunAsync(flowResult, receipt);
             }
         }
 
@@ -2192,7 +2179,6 @@ namespace ProjectKB
             DebounceTimer.Cancel("KBUploadSN");
             UnsubscribeModbusStatus();
             ImageView.Dispose();
-            flowEngine?.Stop();
             _flowNodeExecutionRecorder.Dispose();
             flowEngine?.Dispose();
             STNodeEditorMain?.Dispose();

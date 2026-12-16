@@ -563,12 +563,11 @@ public sealed class SpectrumMqttResultQueueTests
                 using var engine = new FlowEngineControl(graph, false, new FlowNodeManager());
                 spectrum.Device.Config.SendTopic = node.GetSendTopic();
                 spectrum.Device.Config.SubscribeTopic = node.GetRecvTopic();
-                var completed = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-                engine.Finished += (_, args) => completed.TrySetResult(args);
                 MQActionEvent? sent = null;
                 start.OnPublish = action => sent = action;
 
-                Assert.True(engine.TryStartNode(start.NodeName, "spectrum-flow-test"));
+                var run = await engine.StartAsync(start.NodeName, "spectrum-flow-test");
+                Assert.True(run.Started);
                 CVMQTTRequest request = JsonConvert.DeserializeObject<CVMQTTRequest>(Assert.IsType<MQActionEvent>(sent).Message)!;
                 Assert.Equal("GetData", request.EventName);
                 string topic = Assert.Single(start.SubscribedTopics, candidate => candidate == node.GetRecvTopic());
@@ -579,7 +578,7 @@ public sealed class SpectrumMqttResultQueueTests
                 if (switchDatabase) stores.SwitchToReplacement(spectrum.Device);
 
                 Assert.True(node.DoServerStatusRecv(Response()));
-                Assert.Equal(StatusTypeEnum.Completed, (await completed.Task.WaitAsync(Deadline)).Status);
+                Assert.Equal(FlowStatus.Completed, (await run.Completion.WaitAsync(Deadline)).Status);
                 Assert.False(node.DoServerStatusRecv(Response()));
                 await ReplyContinuousInlineAsync(spectrum, client, .23f);
                 await marker.Task.WaitAsync(Deadline);

@@ -161,12 +161,11 @@ public sealed partial class CameraResultSelectionTests
                 using var engine = new FlowEngineControl(graph, false, new FlowNodeManager());
                 fixture.Device.Config.SendTopic = node.GetSendTopic();
                 fixture.Device.Config.SubscribeTopic = node.GetRecvTopic();
-                var completed = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-                engine.Finished += (_, args) => completed.TrySetResult(args);
                 MQActionEvent? sent = null;
                 start.OnPublish = action => sent = action;
 
-                Assert.True(engine.TryStartNode(start.NodeName, "camera-flow-test"));
+                var run = await engine.StartAsync(start.NodeName, "camera-flow-test");
+                Assert.True(run.Started);
                 CVMQTTRequest request = JsonConvert.DeserializeObject<CVMQTTRequest>(Assert.IsType<MQActionEvent>(sent).Message)!;
                 Assert.Equal("GetData", request.EventName);
                 string topic = Assert.Single(start.SubscribedTopics, candidate => candidate == node.GetRecvTopic());
@@ -177,7 +176,7 @@ public sealed partial class CameraResultSelectionTests
                 if (reconnect) databases.SwitchToSecond(fixture.Device);
 
                 Assert.True(node.DoServerStatusRecv(Response()));
-                Assert.Equal(StatusTypeEnum.Completed, (await completed.Task.WaitAsync(Deadline)).Status);
+                Assert.Equal(FlowStatus.Completed, (await run.Completion.WaitAsync(Deadline)).Status);
                 Assert.False(node.DoServerStatusRecv(Response()));
                 await PublishAndWaitForMarkerAsync(fixture, 91);
 

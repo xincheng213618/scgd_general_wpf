@@ -27,15 +27,15 @@ public static class FlowMeasurementExecution
             if (run.Started)
                 return run with { Completion = ObserveCompletionAsync(run.Completion) };
 
-            FlowEngineEventArgs rejection = await run.Completion.ConfigureAwait(false);
-            FlowRuntimeActivityRegistry.MarkCompleted(executionId, FlowControlData.MapStatus(rejection.Status), 0);
-            if (rejection.Status != StatusTypeEnum.Failed)
+            FlowRunResult rejection = await run.Completion.ConfigureAwait(false);
+            FlowRuntimeActivityRegistry.MarkCompleted(executionId, rejection.Status, 0);
+            if (rejection.Status != FlowStatus.Failed)
                 return run;
 
             string message = engine.IsRunning
                 ? EngineLocalization.Format($"未能从“{startNodeName}”启动流程：已有流程正在运行，请等待完成或停止后重试。")
                 : EngineLocalization.Format($"未能从“{startNodeName}”启动流程。请检查该起点是否已连接后续节点、流程是否仍在运行，以及设备或服务连接是否就绪。");
-            return new FlowEngineRun(false, Task.FromResult(new FlowEngineEventArgs(startNodeName, serial, rejection.Status, 0, message)));
+            return new FlowEngineRun(false, Task.FromResult(rejection with { Message = message }));
         }
         catch
         {
@@ -55,9 +55,9 @@ public static class FlowMeasurementExecution
             FlowRuntimeActivityRegistry.MarkStarted(executionId);
         }
 
-        async Task<FlowEngineEventArgs> ObserveCompletionAsync(Task<FlowEngineEventArgs> completion)
+        async Task<FlowRunResult> ObserveCompletionAsync(Task<FlowRunResult> completion)
         {
-            FlowEngineEventArgs result;
+            FlowRunResult result;
             try
             {
                 result = await completion.ConfigureAwait(false);
@@ -67,7 +67,7 @@ public static class FlowMeasurementExecution
                 FlowRuntimeActivityRegistry.MarkCompleted(executionId, FlowStatus.Failed, 0);
                 throw;
             }
-            FlowRuntimeActivityRegistry.MarkCompleted(executionId, FlowControlData.MapStatus(result.Status), result.TotalTime);
+            FlowRuntimeActivityRegistry.MarkCompleted(executionId, result.Status, result.TotalTime);
             FlowPerformanceSampler.QueueIfDue(result.SerialNumber, null, null, result.StartNodeName);
             return result;
         }

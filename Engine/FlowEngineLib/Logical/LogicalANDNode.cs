@@ -136,7 +136,7 @@ public class LogicalANDNode : STNodeInHub
 	private void CompleteJoin(CVStartCFC action, CVStartCFC[] inputs)
 	{
 		int masterId = -1;
-		StatusTypeEnum status = StatusTypeEnum.Runing;
+		FlowStatus status = FlowStatus.Runing;
 		CVStartCFC stoppedInput = null;
 		CVStartCFC resultInput = null;
 		foreach (CVStartCFC input in inputs)
@@ -157,14 +157,14 @@ public class LogicalANDNode : STNodeInHub
 		if (stoppedInput != null)
 		{
 			CopyStopData(stoppedInput, action);
-			action.SetStatusType(status);
+			action.FlowStatus = status;
 			EnsureStopData(action);
 			action.TryFinish();
 			DoResultOutTransferData(action, masterId);
 			return;
 		}
 
-		var output = new CVStartCFC(action) { WasDispatched = action.WasDispatched };
+		var output = new CVStartCFC(action);
 		// The join owns its captured input snapshots. Keep the result and its provider data together.
 		if (resultInput != null)
 			output.Data = resultInput.Data;
@@ -254,7 +254,7 @@ public class LogicalANDNode : STNodeInHub
 					continue;
 				}
 
-				SetOptionText(sTNodeOption, cVStartCFC.GetActionType().ToString());
+				SetOptionText(sTNodeOption, cVStartCFC.ActionType.ToString());
 			}
 		}
 		catch (Exception ex)

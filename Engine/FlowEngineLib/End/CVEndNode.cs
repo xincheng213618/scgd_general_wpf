@@ -94,8 +94,8 @@ public class CVEndNode : CVTerminalNode
 
 	private static bool CanFinish(CVStartCFC action)
 	{
-		if (action.HasFinished || action.RuntimeResources.IsDisposed) return false;
-		var start = action.GetStartNode();
+		if (action.IsRetired) return false;
+		var start = action.StartNode;
 		return start == null || ReferenceEquals(start.GetCFC(action.SerialNumber)?.RuntimeResources, action.RuntimeResources);
 	}
 

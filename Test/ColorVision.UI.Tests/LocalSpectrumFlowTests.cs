@@ -188,12 +188,10 @@ public sealed class LocalSpectrumFlowTests
                 Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(spectrum.GetAllInputOptions()[0], false));
                 Assert.Equal(ConnectionStatus.Connected, spectrum.GetAllOutputOptions()[0].ConnectOption(end.m_in_start, false));
                 using var control = new FlowEngineControl(container, false, new FlowNodeManager()) { PersistResults = false };
-                var completion = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-                control.Finished += (_, result) => completion.TrySetResult(result);
                 Assert.False(spectrum.RequiresRemoteService);
-                Assert.True(control.TryStartNode(start.NodeName, "local-spectrum-no-db"));
-                var result = completion.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
-                Assert.Equal(fail ? StatusTypeEnum.Failed : StatusTypeEnum.Completed, result.Status);
+                var run = control.StartReadyRun(start.NodeName, "local-spectrum-no-db");
+                var result = run.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+                Assert.Equal(fail ? FlowStatus.Failed : FlowStatus.Completed, result.Status);
                 Assert.Equal(0, start.PublishCount);
                 Assert.Equal(fail ? 0 : 1, completed);
                 Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref disposed) == 1, TimeSpan.FromSeconds(5)));

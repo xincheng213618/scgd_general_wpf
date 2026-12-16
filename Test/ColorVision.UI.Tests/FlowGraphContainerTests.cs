@@ -22,16 +22,15 @@ public sealed class FlowGraphContainerTests
                 container,
                 isAutoStartName: false,
                 nodeManager);
-            FlowEngineEventArgs? completed = null;
-            control.Finished += (_, args) => completed = args;
 
             control.Load(canvas, waitReady: false);
-            bool started = control.TryStartNode("FixtureStart", "SN-CONTAINER");
+            var run = control.StartAsync("FixtureStart", "SN-CONTAINER").GetAwaiter().GetResult();
 
-            Assert.True(started);
-            Assert.NotNull(completed);
-            Assert.Equal("SN-CONTAINER", completed!.SerialNumber);
-            Assert.Equal(StatusTypeEnum.Completed, completed.Status);
+            Assert.True(run.Started);
+            Assert.True(run.Completion.IsCompletedSuccessfully);
+            var completed = run.Completion.GetAwaiter().GetResult();
+            Assert.Equal("SN-CONTAINER", completed.SerialNumber);
+            Assert.Equal(FlowStatus.Completed, completed.Status);
             Assert.False(control.IsRunning);
             Assert.Equal(2, container.Nodes.Count);
         });
@@ -56,7 +55,11 @@ public sealed class FlowGraphContainerTests
 
             Assert.Equal(new[] { "FixtureStart" }, control.GetStartNodeNames());
             Assert.Equal(2, container.Nodes.Count);
-            Assert.True(control.TryStartNode("FixtureStart", "SN-AFTER-FAILURE"));
+            var run = control.StartAsync("FixtureStart", "SN-AFTER-FAILURE").GetAwaiter().GetResult();
+            Assert.True(run.Started);
+            var result = run.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+            Assert.Equal("SN-AFTER-FAILURE", result.SerialNumber);
+            Assert.Equal(FlowStatus.Completed, result.Status);
         });
     }
 

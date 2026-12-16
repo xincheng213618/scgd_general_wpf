@@ -14,7 +14,7 @@ public sealed class FlowUpstreamProtocolTests
     [Fact]
     public void StatusPayloadKeepsTtlFirstAndLeavesTheActionDataUntouched()
     {
-        var action = new CVStartCFC("status-protocol") { TTL = 42, FlowStatus = StatusTypeEnum.Completed };
+        var action = new CVStartCFC("status-protocol") { TTL = 42, FlowStatus = FlowStatus.Completed };
         using var resources = action.RuntimeResources;
         action.Data.Add("result", new JObject { ["status"] = "完成" });
         action.Data.Add("ttl", "extension field");

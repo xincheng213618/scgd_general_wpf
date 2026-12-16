@@ -63,7 +63,7 @@ internal sealed class LocalSensorFlowExecution : FlowLocalExecution
     }
     public override object Complete(CVStartCFC action)
     {
-        if (action.RuntimeResources.IsDisposed || action.IsDel || action.TryGetStopStatus(out _)) throw new OperationCanceledException("流程已停止，丢弃本地传感器结果。");
+        if (action.ShouldStop) throw new OperationCanceledException("流程已停止，丢弃本地传感器结果。");
         action.Data["LocalSensor"] = result!;
         device.PublishLocalSensorResult(result);
         return result ?? new { Message = "ok" };

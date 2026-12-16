@@ -21,7 +21,7 @@ public static class CalibrationFlowResultTracking
 		{
 			CVMQTTRequest request = command.cmd;
 			Action<CVServerResponse> publish = (binder ?? BindResult)?.Invoke(
-				flow, flow.GetStartNode(), request, action.Topic, command.ReplyTopic);
+				flow, flow.StartNode, request, action.Topic, command.ReplyTopic);
 			RemoteFlowResultTracking.Track(command, publish);
 		}
 		catch (Exception error)

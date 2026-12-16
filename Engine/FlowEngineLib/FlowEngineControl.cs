@@ -30,8 +30,6 @@ public partial class FlowEngineControl : IDisposable, INotifyPropertyChanged
 
 	protected bool IsAutoStartName;
 
-	private bool dispatching;
-
 	protected readonly FlowNodeManager NodeManager;
 
 	private readonly List<BaseStartNode> attachedStartNodes;
@@ -113,9 +111,7 @@ public partial class FlowEngineControl : IDisposable, INotifyPropertyChanged
 		}
 	}
 
-	private bool IsGraphBusyLocked => dispatching || attachedStartNodes.Any(node => node.Running);
-
-	public event FlowEngineEventHandler Finished;
+	private bool IsGraphBusyLocked => attachedStartNodes.Any(node => node.Running);
 
 	private bool GetFlowReady()
 	{
@@ -425,7 +421,6 @@ public partial class FlowEngineControl : IDisposable, INotifyPropertyChanged
 				}
 				attachedStartNodes.Add(baseStartNode);
 				baseStartNode.ExecutionBlockReasonProvider = () => ExecutionBlockReason;
-				baseStartNode.Finished += Start_Finished;
 				RebuildStartNodeRegistryLocked();
 			}
 		}
@@ -466,7 +461,6 @@ public partial class FlowEngineControl : IDisposable, INotifyPropertyChanged
 			}
 			if (node is BaseStartNode baseStartNode && attachedStartNodes.Remove(baseStartNode))
 			{
-				baseStartNode.Finished -= Start_Finished;
 				baseStartNode.ExecutionBlockReasonProvider = null;
 				RebuildStartNodeRegistryLocked();
 				startToStop = baseStartNode;
@@ -559,7 +553,7 @@ public partial class FlowEngineControl : IDisposable, INotifyPropertyChanged
 	{
 		try
 		{
-			startNode.StopAll();
+			startNode.StopForTeardown();
 		}
 		catch (Exception ex)
 		{
@@ -593,35 +587,6 @@ public partial class FlowEngineControl : IDisposable, INotifyPropertyChanged
 				services[serverNode.NodeType] = new ServiceNode(serverNode.NodeType);
 			}
 			services[serverNode.NodeType].AddMQTTService(serverNode);
-		}
-	}
-
-	private void Start_Finished(object sender, FlowEngineEventArgs e)
-	{
-		if (sender is not BaseStartNode baseStartNode)
-		{
-			return;
-		}
-		FlowEngineEventHandler finished;
-		lock (stateLock)
-		{
-			if (!attachedStartNodes.Contains(baseStartNode))
-			{
-				return;
-			}
-			finished = Finished;
-		}
-		Delegate[] handlers = finished?.GetInvocationList() ?? Array.Empty<Delegate>();
-		foreach (FlowEngineEventHandler handler in handlers.Cast<FlowEngineEventHandler>())
-		{
-			try
-			{
-				handler(sender, e);
-			}
-			catch (Exception ex)
-			{
-				logger.Error("Flow completion subscriber failed.", ex);
-			}
 		}
 	}
 
@@ -660,7 +625,6 @@ public partial class FlowEngineControl : IDisposable, INotifyPropertyChanged
 			}
 			foreach (BaseStartNode startNode in startNodes)
 			{
-				startNode.Finished -= Start_Finished;
 				startNode.ExecutionBlockReasonProvider = null;
 			}
 			attachedNodes.Clear();
@@ -826,64 +790,34 @@ public partial class FlowEngineControl : IDisposable, INotifyPropertyChanged
 		}
 	}
 
-	// Direct dispatch is reserved for graph-level tests. Application runs always own a completion task.
-	internal bool TryStartNode(string name, string serialNumber, Action<FlowRuntimeResources> initializeRuntimeResources = null) =>
-		TryStartRun(name, serialNumber, execution: null, initializeRuntimeResources) != null;
-
-	private CVStartCFC TryStartRun(string name, string serialNumber, CancellationTokenSource execution, Action<FlowRuntimeResources> initializeRuntimeResources = null)
+	private CVStartCFC TryStartRun(string name, string serialNumber, CancellationToken token,
+		Action<FlowRuntimeResources> initializeRuntimeResources)
 	{
-		string blockReason = ExecutionBlockReason;
-		if (blockReason != null) { logger.Warn(blockReason); return null; }
-		serialNumber = ColorVision.Common.Utilities.Tool.SanitizeFileName(serialNumber);
-		BaseStartNode startNode = null;
+		BaseStartNode startNode;
 		lock (stateLock)
 		{
-			if (ReferenceEquals(activeCancellation, execution) && !IsGraphBusyLocked
-				&& name != null
-				&& startNodeNames.TryGetValue(name, out startNode)
-				&& IsStartReady(startNode)
-				&& startNode.CanAcceptStart)
+			// StartAsync already owns this controller. Recheck the graph after readiness and token loading.
+			if (IsGraphBusyLocked || name == null || !startNodeNames.TryGetValue(name, out startNode)
+				|| !IsStartReady(startNode) || !startNode.CanAcceptStart)
 			{
-				dispatching = true;
+				logger.WarnFormat("Flow start rejected because the start node is missing, busy, or not ready => {0}", name);
+				return null;
 			}
-			else
-			{
-				startNode = null;
-			}
-		}
-		if (startNode == null)
-		{
-			logger.WarnFormat("Flow start rejected because the start node is missing, busy, or not ready => {0}", name);
-			return null;
 		}
 		try
 		{
 			logger.DebugFormat("Starting flow serialNumber={0}", serialNumber);
 			startNode.PersistResults = PersistResults;
-			return startNode.TryStartRun(serialNumber, execution != null, initializeRuntimeResources, execution?.Token ?? default);
+			return startNode.TryStartRun(serialNumber, initializeRuntimeResources, token);
 		}
 		finally
 		{
 			bool detached;
 			lock (stateLock)
-			{
 				detached = !attachedStartNodes.Contains(startNode);
-				dispatching = false;
-			}
 			if (detached)
-			{
 				StopStartNode(startNode);
-			}
 		}
-	}
-
-	internal void StopNode(string name, string serialNumber)
-	{
-		BaseStartNode startNode;
-		lock (stateLock)
-			startNodeNames.TryGetValue(name ?? string.Empty, out startNode);
-		if (startNode?.GetCFC(serialNumber) is { } action)
-			StopRun(action, timedOut: false);
 	}
 
 	public void LoadFromFile(string strFileName)

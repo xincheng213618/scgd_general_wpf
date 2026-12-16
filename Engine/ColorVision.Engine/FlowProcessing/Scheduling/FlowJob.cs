@@ -123,7 +123,7 @@ namespace ColorVision.Engine.FlowProcessing.Scheduling
                         ?? throw new InvalidOperationException(ambiguous ? SavedFlowTemplateBinding.AmbiguousMessage(config.FlowKey)
                             : EngineLocalization.Get("任务绑定的流程模板不可用，请编辑任务并重新选择。"))
                     : null;
-                return FlowEngineManager.GetInstance().View.RunFlowAndWaitForFinalizationAsync(
+                return FlowEngineManager.GetInstance().View.RunFlowAsync(
                     template, reportStartupFailures: true, executionTimeout: executionTimeout, cancellationToken: cancellationToken);
             }, DispatcherPriority.Normal, cancellationToken).Task.Unwrap();
         }

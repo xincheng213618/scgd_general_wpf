@@ -145,10 +145,8 @@ public sealed class LocalLightBeadsTests
         for (int index = 0; index < nodes.Length - 1; index++)
             nodes[index].GetAllOutputOptions()[0].ConnectOption(nodes[index + 1].GetAllInputOptions()[0], false);
         using var control = new FlowEngineControl(canvas, false, new FlowNodeManager()) { PersistResults = false };
-        var completed = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-        control.Finished += (_, result) => completed.TrySetResult(result);
-        Assert.True(control.TryStartNode(start.NodeName, "led-offline-flow"));
-        Assert.Equal(StatusTypeEnum.Completed, completed.Task.WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult().Status);
+        var run = control.StartReadyRun(start.NodeName, "led-offline-flow");
+        Assert.Equal(FlowStatus.Completed, run.Completion.WaitAsync(TimeSpan.FromSeconds(15)).GetAwaiter().GetResult().Status);
         Assert.Equal(0, start.PublishCount);
     });
 

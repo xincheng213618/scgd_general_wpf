@@ -1,9 +1,7 @@
 using ColorVision.Engine;
-using ColorVision.Engine.FlowProcessing;
 using ColorVision.FileIO;
 using Conoscope.ApplicationServices.Capture;
 using FlowEngineLib;
-using FlowEngineLib.Base;
 using System.IO;
 
 namespace Conoscope.Tests;
@@ -11,14 +9,15 @@ namespace Conoscope.Tests;
 public sealed class FlowCaptureSelectionTests
 {
     [Theory]
-    [InlineData(StatusTypeEnum.Completed, true)]
-    [InlineData(StatusTypeEnum.Failed, false)]
-    [InlineData(StatusTypeEnum.OverTime, false)]
-    [InlineData(StatusTypeEnum.Canceled, false)]
-    public void OnlyCompletedEngineRunCanResolveCaptureFile(StatusTypeEnum status, bool expected)
+    [InlineData(FlowStatus.Completed, true)]
+    [InlineData(FlowStatus.Failed, false)]
+    [InlineData(FlowStatus.OverTime, false)]
+    [InlineData(FlowStatus.Canceled, false)]
+    public void OnlyCompletedEngineRunCanResolveCaptureFile(FlowStatus status, bool expected)
     {
-        var result = FlowControlData.FromEngine(new FlowEngineEventArgs("start", "capture-1", status, 17, "result"));
+        var result = new FlowRunResult("start", "capture-1", status, 17, "result");
         var capture = new ConoscopeFlowCaptureResult(result, null);
+        Assert.Same(result, capture.FlowResult);
         Assert.True(capture.Started);
         Assert.Equal(expected, capture.Completed);
         Assert.False(capture.HasFile);

@@ -1,7 +1,7 @@
 using ColorVision.Engine;
-using ColorVision.Engine.FlowProcessing;
 using FlowEngineLib;
 using FlowEngineLib.Base;
+using FlowEngineLib.End;
 using SqlSugar;
 using ST.Library.UI.NodeEditor;
 using System.ComponentModel;
@@ -12,13 +12,11 @@ namespace ProjectARVRPro.Tests;
 
 public sealed class FlowBatchFinalizationTests
 {
-    private sealed class WaitingNode : STNode
+    // Hold the End node until the test chooses whether completion or stop wins.
+    private sealed class WaitingNode : CVEndNode
     {
-        protected override void OnCreate()
-        {
-            base.OnCreate();
-            InputOptions.Add("IN", typeof(CVStartCFC), true);
-        }
+        protected override void DoNodeEnded(CVStartCFC startAction) { }
+        public void Complete(CVStartCFC action) => base.DoNodeEnded(action);
     }
 
     [Theory]
@@ -30,14 +28,7 @@ public sealed class FlowBatchFinalizationTests
         {
             using var editor = new STNodeEditor();
             using var engine = new FlowEngineControl(editor, false, new FlowNodeManager()) { PersistResults = false };
-            var start = new CameraOverrideTestStartNode();
-            var waiting = new WaitingNode();
-            start.Create();
-            waiting.Create();
-            editor.Nodes.Add(start);
-            editor.Nodes.Add(waiting);
-            var output = start.GetAllOutputOptions().First(option => option.DataType == typeof(CVStartCFC));
-            Assert.Equal(ConnectionStatus.Connected, output.ConnectOption(waiting.GetAllInputOptions().Single()));
+            var (start, waiting) = CreateWaitingFlow(editor);
 
             var receipt = new ArvrFlowBatchReceipt(new MeasureBatchModel { Id = 3, Code = "current" }, () => throw new InvalidOperationException());
             var watchdog = TimeSpan.FromSeconds(5);
@@ -47,33 +38,79 @@ public sealed class FlowBatchFinalizationTests
             {
                 var action = Assert.IsType<CVStartCFC>(start.GetCFC(receipt.Code));
                 using var deferred = action.DeferFlowCompletionNotification();
-                action.SetStatusType(StatusTypeEnum.Completed);
-                action.DoFinishing();
-                action.FireFinished();
-                receipt.RequestUserStop(engine);
+                waiting.Complete(action);
+                Assert.True(action.HasFinished);
+                receipt.RequestUserStop();
             }
             else if (expected == FlowStatus.Canceled)
             {
-                receipt.RequestUserStop(engine);
+                receipt.RequestUserStop();
             }
             else
             {
                 await run.Completion.WaitAsync(watchdog);
             }
 
-            var closed = await receipt.StopAsync(engine).WaitAsync(watchdog);
+            var closed = await receipt.StopAsync().WaitAsync(watchdog);
             var outcome = await receipt.AwaitCompletionAsync(run).WaitAsync(watchdog);
-            Assert.Equal(expected, closed?.FlowStatus);
-            Assert.Equal(expected, outcome.FlowStatus);
+            Assert.Equal(expected, closed?.Status);
+            Assert.Equal(expected, outcome.Status);
+            Assert.Equal(outcome, closed);
+            var terminal = await run.Completion;
+            Assert.Equal(terminal.ExecutionId, outcome.ExecutionId);
             if (expected == FlowStatus.Canceled)
                 Assert.Equal("用户停止测试", outcome.Message);
+            else
+                Assert.Same(terminal, outcome);
             if (expected == FlowStatus.OverTime)
             {
                 Assert.True(outcome.IsExecutionTimeout);
                 Assert.Equal("MTF(Camera) OverTime 10min", ARVRWindow.GetRunAllMessage(outcome, true, "MTF", "Camera"));
-                var nodeTimeout = new FlowControlData { Status = StatusTypeEnum.OverTime, Message = "node-specific timeout" };
+                var nodeTimeout = new FlowRunResult("start", receipt.Code, FlowStatus.OverTime, 0, "node-specific timeout");
                 Assert.Equal(nodeTimeout.Message, ARVRWindow.GetRunAllMessage(nodeTimeout, true, "MTF", "Camera"));
             }
+        });
+
+    private static (CameraOverrideTestStartNode Start, WaitingNode End) CreateWaitingFlow(STNodeEditor editor)
+    {
+        var start = new CameraOverrideTestStartNode();
+        var waiting = new WaitingNode();
+        start.Create();
+        waiting.Create();
+        editor.Nodes.Add(start);
+        editor.Nodes.Add(waiting);
+        var output = start.GetAllOutputOptions().First(option => option.DataType == typeof(CVStartCFC));
+        Assert.Equal(ConnectionStatus.Connected, output.ConnectOption(waiting.m_in_start));
+        return (start, waiting);
+    }
+
+    [Fact]
+    public Task StoppingAFinishedBatchCannotCancelANewerRunWithTheSameCode() =>
+        ArvrDrawingOverlayCompatibilityTests.RunAsyncOnStaThread(async () =>
+        {
+            using var editor = new STNodeEditor();
+            using var engine = new FlowEngineControl(editor, false, new FlowNodeManager()) { PersistResults = false };
+            var (start, waiting) = CreateWaitingFlow(editor);
+            var watchdog = TimeSpan.FromSeconds(5);
+            var first = new ArvrFlowBatchReceipt(new MeasureBatchModel { Id = 1, Code = "shared" }, () => throw new InvalidOperationException());
+            var next = new ArvrFlowBatchReceipt(new MeasureBatchModel { Id = 2, Code = first.Code }, () => throw new InvalidOperationException());
+            var firstRun = await first.StartAsync(engine);
+            Assert.True(firstRun.Started);
+            waiting.Complete(Assert.IsType<CVStartCFC>(start.GetCFC(first.Code)));
+            var firstResult = await firstRun.Completion.WaitAsync(watchdog);
+
+            var nextRun = await next.StartAsync(engine);
+            Assert.True(nextRun.Started);
+            first.RequestUserStop();
+            Assert.Same(firstResult, await first.StopAsync().WaitAsync(watchdog));
+            Assert.True(engine.IsRunning);
+            Assert.False(nextRun.Completion.IsCompleted);
+
+            waiting.Complete(Assert.IsType<CVStartCFC>(start.GetCFC(next.Code)));
+            var nextResult = await nextRun.Completion.WaitAsync(watchdog);
+            Assert.Equal(FlowStatus.Completed, firstResult.Status);
+            Assert.Equal(FlowStatus.Completed, nextResult.Status);
+            Assert.NotEqual(firstResult.ExecutionId, nextResult.ExecutionId);
         });
 
     [Fact]
@@ -81,14 +118,15 @@ public sealed class FlowBatchFinalizationTests
         ArvrDrawingOverlayCompatibilityTests.RunAsyncOnStaThread(async () =>
         {
             var receipt = new ArvrFlowBatchReceipt(new MeasureBatchModel { Id = 1, Code = "current" }, () => throw new InvalidOperationException());
-            var terminal = new FlowEngineEventArgs("start", receipt.Code, StatusTypeEnum.Completed, 36, "OK");
+            var terminal = new FlowRunResult("start", receipt.Code, FlowStatus.Completed, 36, "OK");
             var run = new FlowEngineRun(true, Task.FromResult(terminal));
-            Task<FlowControlData> completed = receipt.AwaitCompletionAsync(run);
+            Task<FlowRunResult> completed = receipt.AwaitCompletionAsync(run);
             Assert.False(completed.IsCompleted);
-            FlowControlData outcome = await completed;
-            Assert.Equal((receipt.Code, FlowStatus.Completed, 36L), (outcome.SerialNumber, outcome.FlowStatus, outcome.TotalTime));
+            FlowRunResult outcome = await completed;
+            Assert.Same(terminal, outcome);
+            Assert.Equal((receipt.Code, FlowStatus.Completed, 36L), (outcome.SerialNumber, outcome.Status, outcome.TotalTime));
 
-            var previous = new FlowEngineEventArgs("start", "previous", StatusTypeEnum.Failed, 72, "previous outcome");
+            var previous = new FlowRunResult("start", "previous", FlowStatus.Failed, 72, "previous outcome");
             await Assert.ThrowsAsync<InvalidOperationException>(() => receipt.AwaitCompletionAsync(new FlowEngineRun(true, Task.FromResult(previous))));
         });
 
@@ -102,9 +140,9 @@ public sealed class FlowBatchFinalizationTests
             FlowEngineRun run = await receipt.StartAsync(engine, cancellationToken: new CancellationToken(canceled: true));
             Assert.False(run.Started);
             Assert.False(engine.IsRunning);
-            FlowControlData outcome = await receipt.AwaitCompletionAsync(run);
-            Assert.Equal((receipt.Code, FlowStatus.Canceled), (outcome.SerialNumber, outcome.FlowStatus));
-            Assert.Equal(FlowStatus.Canceled, (await receipt.StopAsync(engine))?.FlowStatus);
+            FlowRunResult outcome = await receipt.AwaitCompletionAsync(run);
+            Assert.Equal((receipt.Code, FlowStatus.Canceled), (outcome.SerialNumber, outcome.Status));
+            Assert.Equal(FlowStatus.Canceled, (await receipt.StopAsync())?.Status);
             await Assert.ThrowsAsync<InvalidOperationException>(() => receipt.StartAsync(engine));
         });
 

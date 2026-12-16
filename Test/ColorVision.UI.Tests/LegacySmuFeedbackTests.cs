@@ -34,11 +34,9 @@ public sealed class LegacySmuFeedbackTests
         Connect(smu.GetAllOutputOptions().Single(port => port.DataType == typeof(CVStartCFC)), consumer.Input);
         Connect(consumer.Output, end.m_in_start);
         using var control = new FlowEngineControl(container, false, new FlowNodeManager()) { PersistResults = false };
-        var completion = new TaskCompletionSource<StatusTypeEnum>(TaskCreationOptions.RunContinuationsAsynchronously);
-        control.Finished += (_, args) => completion.TrySetResult(args.Status);
         const string serial = "legacy-sample-feedback";
 
-        Assert.True(control.TryStartNode(start.NodeName, serial));
+        var run = control.StartReadyRun(start.NodeName, serial);
         CVStartCFC root = Assert.IsType<CVStartCFC>(start.GetCFC(serial));
         Assert.False(root.Data.ContainsKey(smu.LoopName));
         CompleteSample(smu, Assert.Single(start.Requests), 1);
@@ -56,7 +54,7 @@ public sealed class LegacySmuFeedbackTests
         Assert.Equal(new[] { 1d, 2d, 3d }, start.Requests.Select(MeasureValue));
         CompleteSample(smu, start.Requests[2], 3);
         Assert.Equal(3, ReadSampleStep(consumer, smu.LoopName));
-        Assert.Equal(StatusTypeEnum.Completed, completion.Task.WaitAsync(Deadline).GetAwaiter().GetResult());
+        Assert.Equal(FlowStatus.Completed, run.Completion.WaitAsync(Deadline).GetAwaiter().GetResult().Status);
     });
 
     private static int ReadSampleStep(SampleConsumer consumer, string loopName)

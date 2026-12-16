@@ -47,7 +47,7 @@ internal sealed class LocalSpectrumNdFlowExecution : FlowLocalExecution
     {
         try
         {
-            if (action.RuntimeResources.IsDisposed || action.IsDel || action.TryGetStopStatus(out _)) throw new OperationCanceledException("流程已停止，丢弃 ND 切位结果。");
+            if (action.ShouldStop) throw new OperationCanceledException("流程已停止，丢弃 ND 切位结果。");
             var confirmed = result ?? throw new InvalidOperationException("ND 没有返回确认孔位。");
             bool Apply() => device.ApplyLocalNdState(confirmed.Port, confirmed.Calibration, optics.ConfigurationTarget, optics);
             bool accepted = Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess() ? dispatcher.Invoke(Apply) : Apply();

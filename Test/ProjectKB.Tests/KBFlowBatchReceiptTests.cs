@@ -1,7 +1,5 @@
 using ColorVision.Engine;
-using ColorVision.Engine.FlowProcessing;
 using FlowEngineLib;
-using FlowEngineLib.Base;
 using ProjectKB.Modbus;
 using SqlSugar;
 using System.Collections.Specialized;
@@ -130,7 +128,7 @@ public sealed class KBFlowBatchReceiptTests
         var result = new KBItemMaster { BatchId = receipt.BatchId, Code = receipt.Code, SN = original.Name };
 
         bool timerStarted = false;
-        var rejected = new FlowEngineEventArgs("start", receipt.Code, StatusTypeEnum.Failed, 0, failureReason);
+        var rejected = new FlowRunResult("start", receipt.Code, FlowStatus.Failed, 0, failureReason);
         var completion = await ProjectKBWindow.RunCapturedFlowAsync(receipt,
             () => startMode switch
             {
@@ -141,12 +139,12 @@ public sealed class KBFlowBatchReceiptTests
             () => timerStarted = true, CancellationToken.None);
 
         Assert.False(timerStarted);
-        Assert.Equal(FlowStatus.Failed, completion.FlowStatus);
+        Assert.Equal(FlowStatus.Failed, completion.Status);
         Assert.Equal(failureReason, completion.Message);
         Assert.Equal(original.Code, completion.SerialNumber);
         Assert.True(receipt.TryClaimCompletion(completion.SerialNumber));
-        receipt.WriteOutcome(completion.FlowStatus, 75, completion.Message);
-        result.FlowStatus = completion.FlowStatus;
+        receipt.WriteOutcome(completion.Status, 75, completion.Message);
+        result.FlowStatus = completion.Status;
         result.Msg = completion.Message;
         history.Save(result);
         Assert.False(receipt.TryClaimCompletion(original.Code));
@@ -187,12 +185,13 @@ public sealed class KBFlowBatchReceiptTests
     }
 
     [Theory]
-    [InlineData(true, StatusTypeEnum.Completed, FlowStatus.Completed)]
-    [InlineData(false, StatusTypeEnum.Canceled, FlowStatus.Canceled)]
-    public async Task ImmediateTerminalResultSkipsTimerAndRetainsEngineOutcome(bool started, StatusTypeEnum status, FlowStatus expected)
+    [InlineData(true, FlowStatus.Completed)]
+    [InlineData(true, FlowStatus.OverTime)]
+    [InlineData(false, FlowStatus.Canceled)]
+    public async Task ImmediateTerminalResultSkipsTimerAndRetainsEngineOutcome(bool started, FlowStatus status)
     {
         var receipt = new KBFlowBatchReceipt(new MeasureBatchModel { Id = 1, Code = "instant" }, () => throw new InvalidOperationException());
-        var terminal = new FlowEngineEventArgs("start", receipt.Code, status, 42, "engine outcome");
+        var terminal = new FlowRunResult("start", receipt.Code, status, 42, "engine outcome");
         bool timerStarted = false;
 
         var result = await ProjectKBWindow.RunCapturedFlowAsync(receipt,
@@ -200,11 +199,26 @@ public sealed class KBFlowBatchReceiptTests
             () => timerStarted = true, CancellationToken.None);
 
         Assert.False(timerStarted);
-        Assert.Equal(expected, result.FlowStatus);
+        Assert.Same(terminal, result);
+        Assert.Equal(status, result.Status);
         Assert.Equal(terminal.Message, result.Message);
         Assert.Equal(terminal.TotalTime, result.TotalTime);
         Assert.True(receipt.TryClaimCompletion(result.SerialNumber));
         Assert.False(receipt.TryClaimCompletion(result.SerialNumber));
+    }
+
+    [Fact]
+    public async Task TimerFailureCannotReplaceAnAcceptedRunWithALocalFailure()
+    {
+        var receipt = new KBFlowBatchReceipt(new MeasureBatchModel { Id = 1, Code = "timer" }, () => throw new InvalidOperationException());
+        var end = new TaskCompletionSource<FlowRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var running = ProjectKBWindow.RunCapturedFlowAsync(receipt, () => Task.FromResult(new FlowEngineRun(true, end.Task)),
+            () => throw new InvalidOperationException("timer unavailable"), CancellationToken.None);
+
+        Assert.False(running.IsCompleted);
+        var terminal = new FlowRunResult("start", receipt.Code, FlowStatus.Canceled, 32, "engine canceled");
+        end.SetResult(terminal);
+        Assert.Same(terminal, await running.WaitAsync(TimeSpan.FromSeconds(5)));
     }
 
     [Fact]
@@ -213,8 +227,8 @@ public sealed class KBFlowBatchReceiptTests
         var first = new KBFlowBatchReceipt(new MeasureBatchModel { Id = 1, Code = "shared" }, () => throw new InvalidOperationException());
         var next = new KBFlowBatchReceipt(new MeasureBatchModel { Id = 2, Code = "shared" }, () => throw new InvalidOperationException());
         using CancellationTokenSource lifetime = new();
-        var oldEnd = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var nextEnd = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var oldEnd = new TaskCompletionSource<FlowRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var nextEnd = new TaskCompletionSource<FlowRunResult>(TaskCreationOptions.RunContinuationsAsynchronously);
         int timerStarts = 0;
         var oldTask = ProjectKBWindow.RunCapturedFlowAsync(first, () => Task.FromResult(new FlowEngineRun(true, oldEnd.Task)),
             () => timerStarts++, lifetime.Token);
@@ -224,12 +238,12 @@ public sealed class KBFlowBatchReceiptTests
 
         var nextTask = ProjectKBWindow.RunCapturedFlowAsync(next, () => Task.FromResult(new FlowEngineRun(true, nextEnd.Task)),
             () => timerStarts++, CancellationToken.None);
-        oldEnd.SetResult(new FlowEngineEventArgs("start", first.Code, StatusTypeEnum.Failed, 17, "late failure"));
+        oldEnd.SetResult(new FlowRunResult("start", first.Code, FlowStatus.Failed, 17, "late failure"));
         Assert.False(nextTask.IsCompleted);
-        nextEnd.SetResult(new FlowEngineEventArgs("start", next.Code, StatusTypeEnum.Completed, 32, "new outcome"));
+        nextEnd.SetResult(new FlowRunResult("start", next.Code, FlowStatus.Completed, 32, "new outcome"));
         var result = await nextTask.WaitAsync(TimeSpan.FromSeconds(5));
         Assert.Equal(2, timerStarts);
-        Assert.Equal(FlowStatus.Completed, result.FlowStatus);
+        Assert.Equal(FlowStatus.Completed, result.Status);
         Assert.Equal("new outcome", result.Message);
         Assert.True(next.TryClaimCompletion(result.SerialNumber));
     }

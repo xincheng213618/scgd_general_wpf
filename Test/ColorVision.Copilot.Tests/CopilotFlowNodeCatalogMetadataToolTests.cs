@@ -26,7 +26,7 @@ public sealed class CopilotFlowNodeCatalogMetadataToolTests
                         Properties = [new()
                         {
                             PropertyName = "ExpectedStatus", DisplayName = "期望状态", Description = "Recorded declaration.",
-                            DataType = "StatusTypeEnum", IsWritable = true, DescriptorType = "ST.Library.UI.NodeEditor.STNodePropertyDescriptor",
+                            DataType = "FlowStatus", IsWritable = true, DescriptorType = "ST.Library.UI.NodeEditor.STNodePropertyDescriptor",
                             DeclaredEnumNames = ["Runing", "Completed"],
                         }, new()
                         {

@@ -154,7 +154,7 @@ public sealed class TimerRepeatTests
                 if (disposeResources) action.RuntimeResources.Dispose();
                 else
                 {
-                    var stopped = new CVStartCFC(action) { FlowStatus = StatusTypeEnum.Canceled };
+                    var stopped = new CVStartCFC(action) { FlowStatus = FlowStatus.Canceled };
                     FlowInput(timer).ReceiveData(stopped);
                 }
                 CompleteDelay(delay);
@@ -273,7 +273,7 @@ public sealed class TimerRepeatTests
 
     private static CVStartCFC Action(string serialNumber)
     {
-        var action = new CVStartCFC(serialNumber) { FlowStatus = StatusTypeEnum.Runing };
+        var action = new CVStartCFC(serialNumber) { FlowStatus = FlowStatus.Runing };
         action.Data["value"] = 0;
         return action;
     }

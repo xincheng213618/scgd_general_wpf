@@ -1,5 +1,6 @@
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Services.Devices.Camera.Local;
+using FlowEngineLib;
 using FlowEngineLib.Base;
 using Newtonsoft.Json.Linq;
 using OpenCvSharp;
@@ -141,7 +142,7 @@ public sealed class LocalPixelProcessingFlowTests
             Assert.Single(pseudo.GetAllInputOptions()).ReceiveData(action);
 
             CVStartCFC failed = await sink.Received.WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.Equal(StatusTypeEnum.Failed, failed.FlowStatus);
+            Assert.Equal(FlowStatus.Failed, failed.FlowStatus);
             Assert.True(failed.TryGetCurrentFrame(out LocalFlowFrame? frame));
             Assert.Same(original, frame);
             Assert.Empty(directory.GetFiles());
@@ -178,7 +179,7 @@ public sealed class LocalPixelProcessingFlowTests
             Assert.Single(pseudo.GetAllInputOptions()).ReceiveData(action);
 
             CVStartCFC result = await sink.Received.WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.Equal(StatusTypeEnum.Failed, result.FlowStatus);
+            Assert.Equal(FlowStatus.Failed, result.FlowStatus);
             Assert.Equal(13, result.Data["MasterId"]);
             Assert.True(result.TryGetCurrentFrame(out LocalFlowFrame? frame));
             Assert.Same(previous, frame);

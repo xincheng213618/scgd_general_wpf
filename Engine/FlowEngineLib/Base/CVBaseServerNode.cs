@@ -385,7 +385,7 @@ public class CVBaseServerNode : CVDeviceNode
 			e = new STNodeOptionEventArgs(e.IsSponsor, source, e.Status);
 		}
 		CVTransAction cVTransAction = GetOrAdmitTransaction(action);
-		if (cVTransAction != null && !cVTransAction.IsCanceled && (!action.IsRunning || !IsRetiredRun(action)))
+		if (cVTransAction != null && !cVTransAction.IsCanceled && (!action.IsRunning || !action.IsRetired))
 		{
 			CVMQTTRequest actionEvent = getActionEvent(e);
 			if (actionEvent != null)
@@ -411,7 +411,7 @@ public class CVBaseServerNode : CVDeviceNode
 	{
 		string serialNumber = action.SerialNumber;
 		CVTransAction candidate = null;
-		while (!action.IsRunning || !IsRetiredRun(action))
+		while (!action.IsRunning || !action.IsRetired)
 		{
 			m_trans_action.TryGetValue(serialNumber, out CVTransAction current);
 			if (current != null && OwnsRun(current, action))
@@ -420,7 +420,7 @@ public class CVBaseServerNode : CVDeviceNode
 				return current;
 			}
 			if (!action.IsRunning && (!_ignoreErrors || current != null)) return null;
-			if (current != null && !IsRetiredRun(current.trans_action)) return null;
+			if (current != null && !current.trans_action.IsRetired) return null;
 
 			candidate ??= new CVTransAction(action);
 			if (current == null)
@@ -435,8 +435,6 @@ public class CVBaseServerNode : CVDeviceNode
 		}
 		return null;
 	}
-
-	private static bool IsRetiredRun(CVStartCFC action) => action.HasFinished || action.RuntimeResources.IsDisposed;
 
 	private static bool OwnsRun(CVTransAction transaction, CVStartCFC action) =>
 		ReferenceEquals(transaction.trans_action.RuntimeResources, action.RuntimeResources);
@@ -468,7 +466,7 @@ public class CVBaseServerNode : CVDeviceNode
 		if (m_in_act_status == null || m_in_act_status.ConnectionCount == 0)
 		{
 			cmd.ReplyTopic = GetRecvTopic();
-			trans.trans_action.GetStartNode().DoSubscribe(cmd.ReplyTopic, this);
+			trans.trans_action.StartNode.DoSubscribe(cmd.ReplyTopic, this);
 		}
 		trans.ResetStartTime();
 		if (m_op_svr_out_act != null && m_op_svr_out_act.ConnectionCount > 0)
@@ -496,7 +494,7 @@ public class CVBaseServerNode : CVDeviceNode
 
 	protected virtual void DispatchRemoteCommand(CVTransAction trans, MQActionEvent action, CVBaseEventCmd command)
 	{
-		var start = trans.trans_action.GetStartNode();
+		var start = trans.trans_action.StartNode;
 		RemoteFlowResultTracking.TrackRegistered(trans.trans_action, start, action, command, RemoteResultBinderOverride);
 		start.DoPublish(action);
 	}
@@ -756,22 +754,22 @@ public class CVBaseServerNode : CVDeviceNode
 					logger.DebugFormat("[{0}]DoServerTransfer => {1}", ToShortString(), cVStartCFC.ToShortString());
 				}
 				cVStartCFC.NormalizeStopStatus();
-				if (cVStartCFC.IsRunning && IsRetiredRun(cVStartCFC)) return;
+				if (cVStartCFC.IsRunning && cVStartCFC.IsRetired) return;
 				if (cVTransByEvent != null && !OwnsRun(cVTransByEvent, cVStartCFC))
 				{
-					if (cVStartCFC.FlowStatus == StatusTypeEnum.Completed || ShouldEndFlowImmediately(cVStartCFC))
+					if (cVStartCFC.FlowStatus == FlowStatus.Completed || ShouldEndFlowImmediately(cVStartCFC))
 						m_op_end.TransferData(cVStartCFC);
 					// A retry can reach this node before the retired run's stop is forwarded.
-					if (!cVStartCFC.IsRunning || !IsRetiredRun(cVTransByEvent.trans_action)) return;
+					if (!cVStartCFC.IsRunning || !cVTransByEvent.trans_action.IsRetired) return;
 					cVTransByEvent = null;
 				}
-				if (cVStartCFC.FlowStatus == StatusTypeEnum.Completed)
+				if (cVStartCFC.FlowStatus == FlowStatus.Completed)
 				{
 					DoTransCompleted(cVTransByEvent, cVStartCFC);
 					return;
 				}
 				bool isIgnoredErrorExecution = false;
-				if (_ignoreErrors && cVStartCFC.FlowStatus != StatusTypeEnum.Runing)
+				if (_ignoreErrors && cVStartCFC.FlowStatus != FlowStatus.Runing)
 				{
 					if (!TryStartIgnoredErrorExecution(cVStartCFC))
 					{
@@ -793,12 +791,12 @@ public class CVBaseServerNode : CVDeviceNode
 					m_op_end.TransferData(e.Data);
 					return;
 				}
-				if (isIgnoredErrorExecution || cVStartCFC.FlowStatus == StatusTypeEnum.Runing)
+				if (isIgnoredErrorExecution || cVStartCFC.FlowStatus == FlowStatus.Runing)
 				{
 					if (cVTransByEvent != null)
 					{
 						cVTransByEvent.ResetStartTime();
-						if (cVTransByEvent.trans_action.FlowStatus == StatusTypeEnum.Paused)
+						if (cVTransByEvent.trans_action.FlowStatus == FlowStatus.Paused)
 						{
 							foreach (CVBaseEventCmd value in
 								cVTransByEvent.GetActionCommandsSnapshot())
@@ -811,7 +809,7 @@ public class CVBaseServerNode : CVDeviceNode
 							}
 							return;
 						}
-						if (cVTransByEvent.trans_action.FlowStatus != StatusTypeEnum.Runing)
+						if (cVTransByEvent.trans_action.FlowStatus != FlowStatus.Runing)
 						{
 							DoTransferToServer(cVStartCFC, e);
 						}
@@ -911,7 +909,7 @@ public class CVBaseServerNode : CVDeviceNode
 	private void DoIgnoredFailedResponse(CVTransAction trans, CVServerResponse resp)
 	{
 		string nodeName = GetFullNodeName();
-		trans.trans_action.SetStatusType(StatusTypeEnum.Runing);
+		trans.trans_action.FlowStatus = FlowStatus.Runing;
 		AddIgnoredFailedNode(trans.trans_action, resp, nodeName);
 		if (resp.Data != null)
 		{
@@ -1086,7 +1084,7 @@ public class CVBaseServerNode : CVDeviceNode
 
 	private bool TryCancelClaimedResponse(CVTransAction trans, CVBaseEventCmd command)
 	{
-		if (!trans.IsCanceled && (command.AllowTerminalCleanup || !IsRetiredRun(trans.trans_action))) return false;
+		if (!trans.IsCanceled && (command.AllowTerminalCleanup || !trans.trans_action.IsRetired)) return false;
 		command.RemoteResult = null;
 		PublishCanceledAttempt(trans, command, "Flow stopped before the node response was delivered.");
 		return true;
@@ -1179,7 +1177,7 @@ public class CVBaseServerNode : CVDeviceNode
 
 	private bool IsCacheActResponse(CVTransAction trans, CVServerResponse status)
 	{
-		return trans.trans_action.FlowStatus == StatusTypeEnum.Paused;
+		return trans.trans_action.FlowStatus == FlowStatus.Paused;
 	}
 
 	private static bool ShouldEndFlowImmediately(CVStartCFC start)

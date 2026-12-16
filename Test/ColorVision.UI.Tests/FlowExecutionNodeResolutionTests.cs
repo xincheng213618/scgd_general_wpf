@@ -136,11 +136,12 @@ public class FlowExecutionNodeResolutionTests
     [Fact]
     public void FailedAction_CarriesStableNodeIdToFlowCompletionData()
     {
-        var action = new CVBaseCFC("serial", ActionTypeEnum.Start);
+        var action = new CVStartCFC("serial");
 
         action.Failed("failed", "PG.GECS.SVR.PG.Default", DateTime.Now, "node-id");
 
-        Assert.Equal("node-id", action.Data["ErrorNodeId"]);
+        Assert.True(action.TryFinish());
+        Assert.Equal("node-id", action.TerminalResult.ErrorNodeId);
     }
 
     private static CVCommonNode CreateNode(string title, string nodeName)

@@ -200,7 +200,7 @@ internal sealed class LocalCameraFlowExecution : FlowLocalExecution
     {
         using var activation = timing.Activate();
         if (capture == null) throw new InvalidOperationException("本地相机未返回取图结果。");
-        if (action.RuntimeResources.IsDisposed || action.IsDel || action.TryGetStopStatus(out _))
+        if (action.ShouldStop)
             throw new OperationCanceledException("流程已停止，本地取图结果不再交接。");
         if (!string.Equals(action.SerialNumber, serialNumber, StringComparison.Ordinal))
             throw new InvalidOperationException("本地取图结果与当前流程批次不匹配。");

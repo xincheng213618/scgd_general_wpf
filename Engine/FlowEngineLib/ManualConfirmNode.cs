@@ -64,7 +64,7 @@ public class ManualConfirmNode : CVCommonNodeHub
 			{
 				if (e.Data is CVStartCFC start)
 				{
-					if (start.FlowStatus == StatusTypeEnum.Runing)
+					if (start.FlowStatus == FlowStatus.Runing)
 					{
 						ShowConfirmation();
 						if (logger.IsInfoEnabled)

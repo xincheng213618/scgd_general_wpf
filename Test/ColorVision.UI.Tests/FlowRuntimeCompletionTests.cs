@@ -20,41 +20,37 @@ public sealed class FlowRuntimeCompletionTests
         using var start = new RuntimeTestStartNode();
         start.Create();
         var run = new CVStartCFC(start, ActionTypeEnum.Start, "SN-TWO-BRANCHES");
-        run.TrackCompletion();
         var first = new CVStartCFC(run);
         var second = new CVStartCFC(run);
-        var notifications = new List<FlowEngineEventArgs>();
-        start.Finished += (_, args) => notifications.Add(args);
+        Assert.Same(run.Completion, first.Completion);
+        Assert.Same(run.Completion, second.Completion);
         using (run.DeferFlowCompletionNotification())
         {
             Assert.True(first.TryFinish(() => first.Failed("sensor error", "Sensor", DateTime.Now, "sensor-1")));
             Assert.True(run.RuntimeResources.IsDisposed);
-            Assert.False(second.TryFinish(() => second.SetStatusType(StatusTypeEnum.Completed)));
-            Assert.Equal(StatusTypeEnum.Runing, second.FlowStatus);
-            Assert.Empty(notifications);
-            Assert.False(run.TrackedCompletion.Task.IsCompleted);
+            Assert.False(second.TryFinish(() => second.FlowStatus = FlowStatus.Completed));
+            Assert.Equal(FlowStatus.Runing, second.FlowStatus);
+            Assert.Same(first.TerminalResult, run.TerminalResult);
+            Assert.Same(first.TerminalResult, second.TerminalResult);
+            Assert.False(run.Completion.IsCompleted);
         }
-        var published = Assert.Single(notifications);
-        Assert.True(run.TrackedCompletion.Task.IsCompletedSuccessfully);
-        var awaited = run.TrackedCompletion.Task.GetAwaiter().GetResult();
-        Assert.Same(published, awaited);
-        Assert.Equal(StatusTypeEnum.Failed, awaited.Status);
-        Assert.Equal(awaited.Status, published.Status);
-        Assert.Equal("sensor error", published.Message);
-        Assert.Equal("sensor-1", published.ErrorNodeId);
-        Assert.Equal(awaited.ExecutionId, published.ExecutionId);
+        Assert.True(run.Completion.IsCompletedSuccessfully);
+        var result = run.Completion.GetAwaiter().GetResult();
+        Assert.Same(first.TerminalResult, result);
+        Assert.Equal(FlowStatus.Failed, result.Status);
+        Assert.Equal("sensor error", result.Message);
+        Assert.Equal("Sensor", result.ErrorNodeName);
+        Assert.Equal("sensor-1", result.ErrorNodeId);
+        Assert.Equal(run.RuntimeResources.ExecutionId, result.ExecutionId);
     });
 
     [Theory]
-    [InlineData(StatusTypeEnum.Completed)]
-    [InlineData(StatusTypeEnum.Failed)]
-    public void DeferredCompletionKeepsTheFinishingCopyInsteadOfTheUpstreamCopy(StatusTypeEnum expected) => StaTest.Run(() =>
+    [InlineData(FlowStatus.Completed)]
+    [InlineData(FlowStatus.Failed)]
+    public void DeferredCompletionKeepsTheFinishingCopyInsteadOfTheUpstreamCopy(FlowStatus expected) => StaTest.Run(() =>
     {
         using var start = new RuntimeTestStartNode();
         start.Create();
-        StatusTypeEnum? receivedStatus = null;
-        string? receivedMessage = null;
-        start.Finished += (_, args) => { receivedStatus = args.Status; receivedMessage = args.Message; };
         var upstream = new CVStartCFC(start, ActionTypeEnum.Start, "SN-DEFERRED-COPY");
         using (upstream.DeferFlowCompletionNotification())
         {
@@ -62,47 +58,52 @@ public sealed class FlowRuntimeCompletionTests
             downstream.Data["Msg"] = "downstream failure";
             using (downstream.DeferFlowCompletionNotification())
             {
-                Assert.True(downstream.TryDoFinishing());
-                downstream.FireFinished();
+                Assert.True(downstream.TryFinish());
+                Assert.Same(downstream.TerminalResult, upstream.TerminalResult);
+                Assert.False(downstream.Completion.IsCompleted);
             }
-            Assert.Null(receivedStatus);
+            Assert.False(upstream.Completion.IsCompleted);
         }
-        Assert.Equal(expected, receivedStatus);
-        if (expected == StatusTypeEnum.Failed) Assert.Equal("downstream failure", receivedMessage);
-        Assert.Equal(StatusTypeEnum.Runing, upstream.FlowStatus);
+        Assert.True(upstream.Completion.IsCompletedSuccessfully);
+        var result = upstream.Completion.GetAwaiter().GetResult();
+        Assert.Equal(expected, result.Status);
+        Assert.Equal(expected == FlowStatus.Failed ? "downstream failure" : string.Empty, result.Message);
+        Assert.Equal(FlowStatus.Runing, upstream.FlowStatus);
     });
 
     [Theory]
-    [InlineData(0, false, StatusTypeEnum.Completed)]
-    [InlineData(0, true, StatusTypeEnum.Completed)]
-    [InlineData(500, false, StatusTypeEnum.Failed)]
+    [InlineData(0, false, FlowStatus.Completed)]
+    [InlineData(0, true, FlowStatus.Completed)]
+    [InlineData(500, false, FlowStatus.Failed)]
     public void TerminalNodeEndIsPublishedBeforeFlowCompletion(
         int responseCode,
         bool ignoreErrors,
-        StatusTypeEnum expectedStatus)
+        FlowStatus expectedStatus)
     {
         RunInSta(async () =>
         {
             using var graph = CreateGraph();
             graph.Sensor.IgnoreErrors = ignoreErrors;
-            int nodeEndCountAtCompletion = -1;
-            graph.Control.Finished += (_, _) =>
-                Volatile.Write(
-                    ref nodeEndCountAtCompletion,
-                    graph.NodeEnds.Count);
+            string serial = $"SN-END-BEFORE-COMPLETION-{responseCode}";
+            Task<FlowRunResult>? nodeCompletion = null;
+            var pendingAtNodeEnd = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+            graph.Sensor.nodeEndEvent += (_, _) =>
+                pendingAtNodeEnd.TrySetResult(nodeCompletion is { IsCompleted: false });
             graph.Start.OnPublish = action =>
+            {
+                nodeCompletion = graph.Start.GetCFC(serial).Completion;
                 Respond(graph.Sensor, action, responseCode);
+            };
 
-            FlowEngineEventArgs completed = await StartAndWaitAsync(
-                graph.Control,
-                graph.Start.NodeName,
-                $"SN-END-BEFORE-COMPLETION-{responseCode}");
+            var completed = await StartAndWaitAsync(graph.Control, graph.Start.NodeName, serial);
 
             Assert.Equal(expectedStatus, completed.Status);
             Assert.Equal(1, graph.Start.PublishCount);
             Assert.Single(graph.NodeRuns);
             Assert.Single(graph.NodeEnds);
-            Assert.Equal(1, Volatile.Read(ref nodeEndCountAtCompletion));
+            Assert.True(await pendingAtNodeEnd.Task.WaitAsync(TimeSpan.FromSeconds(2)));
+            Assert.NotNull(nodeCompletion);
+            Assert.Same(completed, await nodeCompletion.WaitAsync(TimeSpan.FromSeconds(2)));
         });
     }
 
@@ -116,14 +117,14 @@ public sealed class FlowRuntimeCompletionTests
             graph.Start.OnPublish = action =>
                 Respond(graph.Sensor, action, 500);
 
-            FlowEngineEventArgs completed = await StartAndWaitAsync(
+            FlowRunResult completed = await StartAndWaitAsync(
                 graph.Control,
                 graph.Start.NodeName,
                 "SN-CONTINUE-ON-FAIL");
 
             FlowEngineNodeEndEventArgs end =
                 Assert.Single(graph.NodeEnds);
-            Assert.Equal(StatusTypeEnum.Completed, completed.Status);
+            Assert.Equal(FlowStatus.Completed, completed.Status);
             Assert.Equal(1, graph.Start.PublishCount);
             Assert.Equal(0, end.RecvStatusCode);
             Assert.Equal(1, graph.NormalEnd.RunningCount);
@@ -147,12 +148,12 @@ public sealed class FlowRuntimeCompletionTests
                     CreateResponse(request, 0, graph.Sensor.NodeID)));
             };
 
-            FlowEngineEventArgs completed = await StartAndWaitAsync(
+            FlowRunResult completed = await StartAndWaitAsync(
                 graph.Control,
                 graph.Start.NodeName,
                 "SN-NODE-ID-ROUTING");
 
-            Assert.Equal(StatusTypeEnum.Completed, completed.Status);
+            Assert.Equal(FlowStatus.Completed, completed.Status);
             Assert.Equal(1, graph.Start.PublishCount);
         });
     }
@@ -187,13 +188,13 @@ public sealed class FlowRuntimeCompletionTests
                     $"Unexpected publishing node: {action.NodeId}.");
             };
 
-            FlowEngineEventArgs completed = await StartAndWaitAsync(
+            FlowRunResult completed = await StartAndWaitAsync(
                 graph.Control,
                 graph.Start.NodeName,
                 "SN-IGNORE-UPSTREAM-ERROR");
             await cleanupEnded.Task.WaitAsync(TimeSpan.FromSeconds(2));
 
-            Assert.Equal(StatusTypeEnum.Failed, completed.Status);
+            Assert.Equal(FlowStatus.Failed, completed.Status);
             Assert.Equal(
                 new[] { graph.Failing.NodeID, graph.Cleanup.NodeID },
                 publishedNodeIds);
@@ -207,64 +208,36 @@ public sealed class FlowRuntimeCompletionTests
         {
             using var graph = CreateGraph();
             graph.Sensor.MaxTime = 2_000;
-            var completion =
-                new TaskCompletionSource<FlowEngineEventArgs>(
-                    TaskCreationOptions.RunContinuationsAsynchronously);
-            graph.Control.Finished += (_, args) =>
-                completion.TrySetResult(args);
-
-            Assert.True(graph.Control.TryStartNode(
-                graph.Start.NodeName,
-                "SN-CANCEL-ACTIVE"));
+            var execution = await graph.Control.StartAsync(graph.Start.NodeName, "SN-CANCEL-ACTIVE");
+            Assert.True(execution.Started);
             await WaitUntilAsync(() => graph.NodeRuns.Count == 1);
-            graph.Control.StopNode(
-                graph.Start.NodeName,
-                "SN-CANCEL-ACTIVE");
+            Assert.False(execution.Completion.IsCompleted);
+            graph.Control.Stop();
 
-            FlowEngineEventArgs completed =
-                await completion.Task.WaitAsync(TimeSpan.FromSeconds(2));
+            var completed = await execution.Completion.WaitAsync(TimeSpan.FromSeconds(2));
             await WaitUntilAsync(() => graph.NodeEnds.Count == 1);
 
             FlowEngineNodeRunEventArgs run =
                 Assert.Single(graph.NodeRuns);
             FlowEngineNodeEndEventArgs end =
                 Assert.Single(graph.NodeEnds);
-            Assert.Equal(StatusTypeEnum.Canceled, completed.Status);
+            Assert.Equal(FlowStatus.Canceled, completed.Status);
             Assert.Equal(run.SendMsgId, end.RecvMsgId);
             Assert.Equal(FlowFailureKind.Canceled, end.FailureKind);
             Assert.Equal(1, graph.Start.PublishCount);
         });
     }
 
-    private static async Task<FlowEngineEventArgs> StartAndWaitAsync(
+    private static async Task<FlowRunResult> StartAndWaitAsync(
         FlowEngineControl control,
         string startNodeName,
         string serialNumber)
     {
-        var completion =
-            new TaskCompletionSource<FlowEngineEventArgs>(
-                TaskCreationOptions.RunContinuationsAsynchronously);
-        FlowEngineEventHandler? handler = null;
-        handler = (_, args) =>
-        {
-            if (!string.Equals(
-                    args.SerialNumber,
-                    serialNumber,
-                    StringComparison.Ordinal))
-            {
-                return;
-            }
-            control.Finished -= handler;
-            completion.TrySetResult(args);
-        };
-        control.Finished += handler;
-        if (!control.TryStartNode(startNodeName, serialNumber))
-        {
-            control.Finished -= handler;
-            throw new InvalidOperationException(
-                $"Flow did not start: {startNodeName}/{serialNumber}.");
-        }
-        return await completion.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        var run = await control.StartAsync(startNodeName, serialNumber);
+        Assert.True(run.Started);
+        var result = await run.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(serialNumber, result.SerialNumber);
+        return result;
     }
 
     private static void Respond(

@@ -109,16 +109,9 @@ public sealed class FlowEngineManager : ViewModelBase
             ? version
             : new Version();
 
-    public Task<FlowControlData?> RunFlowAsync(TemplateModel<FlowParam>? flowTemplate = null)
-    {
-        return View.RunFlowAndWaitAsync(flowTemplate);
-    }
-
-    public Task<FlowRunFinalizedData?> RunFlowAndWaitForFinalizationAsync(
-        TemplateModel<FlowParam>? flowTemplate = null)
-    {
-        return View.RunFlowAndWaitForFinalizationAsync(flowTemplate);
-    }
+    /// <summary>Runs the workspace flow and returns its engine result and post-processing outcome together.</summary>
+    public Task<FlowRunFinalizedData?> RunFlowAsync(TemplateModel<FlowParam>? flowTemplate = null) =>
+        View.RunFlowAsync(flowTemplate);
 
     public Task RefreshFlowAsync()
     {

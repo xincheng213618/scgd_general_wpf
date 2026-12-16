@@ -1,6 +1,7 @@
 using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.PostProcess;
+using FlowEngineLib;
 using FlowEngineLib.Base;
 using Newtonsoft.Json;
 
@@ -9,15 +10,15 @@ namespace ColorVision.UI.Tests;
 public class PostProcessFinalOutcomeTests
 {
     [Theory]
-    [InlineData(StatusTypeEnum.Completed, FlowFinalOutcome.Succeeded)]
-    [InlineData(StatusTypeEnum.Failed, FlowFinalOutcome.Failed)]
-    [InlineData(StatusTypeEnum.Canceled, FlowFinalOutcome.Canceled)]
-    [InlineData(StatusTypeEnum.OverTime, FlowFinalOutcome.TimedOut)]
+    [InlineData(FlowStatus.Completed, FlowFinalOutcome.Succeeded)]
+    [InlineData(FlowStatus.Failed, FlowFinalOutcome.Failed)]
+    [InlineData(FlowStatus.Canceled, FlowFinalOutcome.Canceled)]
+    [InlineData(FlowStatus.OverTime, FlowFinalOutcome.TimedOut)]
     public void NoPostProcessMapsEngineStatus(
-        StatusTypeEnum engineStatus,
+        FlowStatus engineStatus,
         FlowFinalOutcome expectedOutcome)
     {
-        var engineResult = new FlowControlData { Status = engineStatus };
+        var engineResult = new FlowRunResult("start", "SN-1", engineStatus, 0, string.Empty);
 
         FlowFinalOutcome outcome = FlowFinalOutcomeResolver.Resolve(
             engineResult,
@@ -33,7 +34,7 @@ public class PostProcessFinalOutcomeTests
             Meta("warning", PostProcessFailurePolicy.Warning, new StubPostProcessor(() => false)));
 
         FlowFinalOutcome outcome = FlowFinalOutcomeResolver.Resolve(
-            new FlowControlData { Status = StatusTypeEnum.Completed },
+            new FlowRunResult("start", "SN-1", FlowStatus.Completed, 0, string.Empty),
             results);
 
         Assert.Equal(FlowFinalOutcome.SucceededWithWarnings, outcome);
@@ -49,18 +50,18 @@ public class PostProcessFinalOutcomeTests
             Meta("required", PostProcessFailurePolicy.Required, new StubPostProcessor(() => false)));
 
         FlowFinalOutcome outcome = FlowFinalOutcomeResolver.Resolve(
-            new FlowControlData { Status = StatusTypeEnum.Completed },
+            new FlowRunResult("start", "SN-1", FlowStatus.Completed, 0, string.Empty),
             results);
 
         Assert.Equal(FlowFinalOutcome.Failed, outcome);
     }
 
     [Theory]
-    [InlineData(StatusTypeEnum.Failed, FlowFinalOutcome.Failed)]
-    [InlineData(StatusTypeEnum.Canceled, FlowFinalOutcome.Canceled)]
-    [InlineData(StatusTypeEnum.OverTime, FlowFinalOutcome.TimedOut)]
+    [InlineData(FlowStatus.Failed, FlowFinalOutcome.Failed)]
+    [InlineData(FlowStatus.Canceled, FlowFinalOutcome.Canceled)]
+    [InlineData(FlowStatus.OverTime, FlowFinalOutcome.TimedOut)]
     public async Task RequiredPostProcessFailureDoesNotHideEngineTerminalOutcome(
-        StatusTypeEnum engineStatus,
+        FlowStatus engineStatus,
         FlowFinalOutcome expectedOutcome)
     {
         IReadOnlyList<PostProcessExecutionResult> results = await RunAsync(
@@ -70,7 +71,7 @@ public class PostProcessFinalOutcomeTests
                 new StubPostProcessor(() => false)));
 
         FlowFinalOutcome outcome = FlowFinalOutcomeResolver.Resolve(
-            new FlowControlData { Status = engineStatus },
+            new FlowRunResult("start", "SN-1", engineStatus, 0, string.Empty),
             results);
 
         Assert.Equal(expectedOutcome, outcome);

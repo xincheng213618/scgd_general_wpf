@@ -12,7 +12,7 @@ internal sealed class BranchJoinInputs
     {
         lock (sync)
         {
-            if (action.HasFinished || action.RuntimeResources.IsDisposed) return null;
+            if (action.IsRetired) return null;
 
             sender.Data = new CVStartCFC(action);
             int received = 0;

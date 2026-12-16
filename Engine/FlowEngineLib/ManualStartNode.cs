@@ -35,7 +35,7 @@ internal class ManualStartNode : BaseStartNode
 		set
 		{
 			_Action = value;
-			DoStartTransferData(new CVStartCFC(this, _Action, _sn));
+			DispatchCommand(_Action, _sn);
 			OnPropertyChanged();
 		}
 	}

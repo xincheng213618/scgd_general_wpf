@@ -1,7 +1,9 @@
+using FlowEngineLib;
 using FlowEngineLib.Base;
 using FlowEngineLib.End;
 using FlowEngineLib.Logical;
 using FlowEngineLib.Start;
+using Newtonsoft.Json.Linq;
 using ST.Library.UI.NodeEditor;
 using System.Text;
 
@@ -36,7 +38,7 @@ public class ConventionalFlowNodeTests
     public void StatusConditionTriggersOnlySelectedOutput()
     {
         FlowSourceNode source = new();
-        ConditionBranchNode condition = new() { ExpectedStatus = StatusTypeEnum.Failed };
+        ConditionBranchNode condition = new() { ExpectedStatus = FlowStatus.Failed };
         FlowSinkNode trueSink = new();
         FlowSinkNode falseSink = new();
         FlowSinkNode errorSink = new();
@@ -50,7 +52,7 @@ public class ConventionalFlowNodeTests
         int errorBaseline = errorSink.TransferCount;
 
         CVStartCFC failed = new("failed");
-        failed.SetStatusType(StatusTypeEnum.Failed);
+        failed.FlowStatus = FlowStatus.Failed;
         source.Send(failed);
 
         Assert.Equal(trueBaseline + 1, trueSink.TransferCount);
@@ -110,6 +112,40 @@ public class ConventionalFlowNodeTests
         Assert.Contains("不是有效数字", Assert.IsType<string>(invalidComparison.Data["ConditionError"]));
     }
 
+    [Theory]
+    [InlineData(FlowStatus.Runing, "Runing")]
+    [InlineData(FlowStatus.Paused, "Paused")]
+    [InlineData(FlowStatus.Failed, "Failed")]
+    [InlineData(FlowStatus.Canceled, "Canceled")]
+    [InlineData(FlowStatus.OverTime, "OverTime")]
+    [InlineData(FlowStatus.Completed, "Completed")]
+    public void StatusNamesRemainStableInTemplatesAndServiceMessages(FlowStatus status, string wireName)
+    {
+        var node = new ConditionBranchNode();
+        node.Create();
+        Assert.Equal(FlowStatus.Runing, node.ExpectedStatus);
+        var state = ParseState(node.GetSaveData());
+        state[nameof(node.ExpectedStatus)] = Encoding.UTF8.GetBytes(wireName);
+        node.OnLoadNode(state);
+        Assert.Equal(status, node.ExpectedStatus);
+        Assert.Equal(wireName, Encoding.UTF8.GetString(ParseState(node.GetSaveData())[nameof(node.ExpectedStatus)]));
+
+        var action = new CVStartCFC("SN-wire") { FlowStatus = status };
+        using var resources = action.RuntimeResources;
+        var serialized = JObject.FromObject(action);
+        Assert.Equal(wireName, serialized.Value<string>("FlowStatus"));
+        Assert.Equal(false, serialized.Value<bool?>("IsDel"));
+        Assert.Null(serialized["ShouldStop"]);
+        Assert.Null(serialized["IsRetired"]);
+        var result = JObject.FromObject(new FlowRunResult("start", "SN-wire", status, 25, string.Empty));
+        Assert.Equal(wireName, result.Value<string>("Status"));
+        Assert.Null(result["ExecutionId"]);
+        Assert.Null(result["IsExecutionTimeout"]);
+        var message = JObject.Parse(action.BuildStatusMsg("Service", "Device", 1));
+        Assert.Equal(wireName, message.Value<string>("EventName"));
+        Assert.Equal("SN-wire", message.Value<string>("SerialNumber"));
+    }
+
     [Fact]
     public void ConditionConfigurationRoundTripsThroughNodeState()
     {
@@ -119,7 +155,7 @@ public class ConventionalFlowNodeTests
         original.DataKey = "MasterResultType";
         original.ConditionOperator = FlowConditionOperator.NotEqual;
         original.CompareValue = "7";
-        original.ExpectedStatus = StatusTypeEnum.OverTime;
+        original.ExpectedStatus = FlowStatus.OverTime;
         Dictionary<string, byte[]> state = ParseState(original.GetSaveData());
 
         ConditionBranchNode restored = new();
@@ -130,15 +166,15 @@ public class ConventionalFlowNodeTests
         Assert.Equal("MasterResultType", restored.DataKey);
         Assert.Equal(FlowConditionOperator.NotEqual, restored.ConditionOperator);
         Assert.Equal("7", restored.CompareValue);
-        Assert.Equal(StatusTypeEnum.OverTime, restored.ExpectedStatus);
+        Assert.Equal(FlowStatus.OverTime, restored.ExpectedStatus);
     }
 
     [Theory]
-    [InlineData(FlowTerminationStatus.Completed, StatusTypeEnum.Completed)]
-    [InlineData(FlowTerminationStatus.Failed, StatusTypeEnum.Failed)]
-    [InlineData(FlowTerminationStatus.Canceled, StatusTypeEnum.Canceled)]
-    [InlineData(FlowTerminationStatus.OverTime, StatusTypeEnum.OverTime)]
-    public void TerminationMapsStatusAndFinishesExactlyOnce(FlowTerminationStatus terminationStatus, StatusTypeEnum expectedStatus)
+    [InlineData(FlowTerminationStatus.Completed, FlowStatus.Completed)]
+    [InlineData(FlowTerminationStatus.Failed, FlowStatus.Failed)]
+    [InlineData(FlowTerminationStatus.Canceled, FlowStatus.Canceled)]
+    [InlineData(FlowTerminationStatus.OverTime, FlowStatus.OverTime)]
+    public void TerminationMapsStatusAndFinishesExactlyOnce(FlowTerminationStatus terminationStatus, FlowStatus expectedStatus)
     {
         FlowSourceNode source = new();
         FlowTerminationNode termination = new()
@@ -153,7 +189,10 @@ public class ConventionalFlowNodeTests
         source.Send(start);
 
         Assert.Equal(expectedStatus, start.FlowStatus);
-        Assert.True(start.IsDel);
+        Assert.True(start.Completion.IsCompletedSuccessfully);
+        var result = start.Completion.GetAwaiter().GetResult();
+        Assert.Equal(expectedStatus, result.Status);
+        Assert.True(start.HasFinished);
         Assert.Equal("test reason", start.Data["TerminationReason"]);
         Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(start.Data["TerminationNodeId"])));
         DateTime firstEndTime = start.EndTime;
@@ -165,6 +204,7 @@ public class ConventionalFlowNodeTests
         Assert.Equal(expectedStatus, start.FlowStatus);
         Assert.Equal("test reason", start.Data["TerminationReason"]);
         Assert.Equal(firstEndTime, start.EndTime);
+        Assert.Same(result, start.TerminalResult);
     }
 
     [Fact]

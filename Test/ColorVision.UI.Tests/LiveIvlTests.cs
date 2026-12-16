@@ -1,7 +1,7 @@
 using ColorVision.Engine;
-using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Monitoring;
 using ColorVision.Engine.Services.Devices.SMU.Dao;
+using FlowStatus = FlowEngineLib.FlowStatus;
 
 namespace ColorVision.UI.Tests;
 

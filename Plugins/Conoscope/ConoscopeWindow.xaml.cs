@@ -891,7 +891,7 @@ namespace Conoscope
                 if (!result.Completed)
                 {
                     var failure = result.FlowResult!;
-                    MessageBox.Show(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.MsgFlowFailedDetail, failure.FlowStatus, failure.Message), Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    MessageBox.Show(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.MsgFlowFailedDetail, failure.Status, failure.Message), Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;
                 }
 

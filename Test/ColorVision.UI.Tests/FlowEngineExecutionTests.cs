@@ -13,24 +13,23 @@ namespace ColorVision.UI.Tests;
 public class FlowEngineExecutionTests
 {
     [Theory]
-    [InlineData(StatusTypeEnum.Completed, FlowStatus.Completed)]
-    [InlineData(StatusTypeEnum.Failed, FlowStatus.Failed)]
-    [InlineData(StatusTypeEnum.Canceled, FlowStatus.Canceled)]
-    [InlineData(StatusTypeEnum.OverTime, FlowStatus.OverTime)]
-    public void FinishedAndAwaitUseTheSameTerminalResultDespiteLateChanges(StatusTypeEnum status, FlowStatus expected)
+    [InlineData(FlowStatus.Completed)]
+    [InlineData(FlowStatus.Failed)]
+    [InlineData(FlowStatus.Canceled)]
+    [InlineData(FlowStatus.OverTime)]
+    public void NodeAndEngineKeepTheSameTerminalResultDespiteLateChanges(FlowStatus status)
     {
         RunInSta(() =>
         {
             using var fixture = new FlowFixture();
             TestStartNode start = fixture.AddConnectedStart("Selected");
             const string sn = "SN-Finished";
-            int notifications = 0;
-            FlowEngineEventArgs? published = null;
-            Assert.DoesNotContain(typeof(FlowEngineEventArgs).GetProperties(), property => property.SetMethod?.IsPublic == true);
-            fixture.Engine.Finished += (_, data) => { notifications++; published = data; };
+            Assert.DoesNotContain(typeof(FlowRunResult).GetProperties(), property =>
+                property.SetMethod is { IsPublic: true } setter &&
+                !setter.ReturnParameter.GetRequiredCustomModifiers().Contains(typeof(System.Runtime.CompilerServices.IsExternalInit)));
             var execution = fixture.RunAsync("Selected", sn, executionTimeout: null);
             var action = Assert.IsType<CVStartCFC>(start.GetCFC(sn));
-            bool hasError = status is StatusTypeEnum.Failed or StatusTypeEnum.OverTime;
+            bool hasError = status is FlowStatus.Failed or FlowStatus.OverTime;
             using (action.DeferFlowCompletionNotification())
             {
                 if (hasError)
@@ -40,25 +39,22 @@ public class FlowEngineExecutionTests
                     action.Data["Msg"] = "read failed";
                 }
                 start.Complete(sn, status);
-                action.SetStatusType(StatusTypeEnum.Paused);
+                action.FlowStatus = FlowStatus.Paused;
                 action.Data["Msg"] = "late change";
-                Assert.False(action.TryDoFinishing());
+                Assert.False(action.TryFinish());
+                Assert.Equal(status, action.TerminalResult.Status);
+                Assert.False(action.Completion.IsCompleted);
                 Assert.False(execution.IsCompleted);
             }
 
             var result = execution.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
-            Assert.Equal(1, notifications);
-            Assert.NotNull(published);
-            Assert.Same(published, result.Data);
-            Assert.Equal(result.Data.Status, published.Status);
-            Assert.Equal(result.Data.ExecutionId, published.ExecutionId);
-            Assert.Equal(result.Data.Message, published.Message);
-            Assert.Equal(result.Data.ErrorNodeId, published.ErrorNodeId);
-            Assert.Equal(status, action.FinishedStatus);
-            Assert.Equal(expected, FlowControlData.FromEngine(result.Data).FlowStatus);
+            Assert.True(result.Started);
+            Assert.Same(action.TerminalResult, result.Data);
+            Assert.True(action.Completion.IsCompletedSuccessfully);
+            Assert.Same(action.Completion.GetAwaiter().GetResult(), result.Data);
             Assert.Equal(status, result.Data.Status);
             Assert.False(result.Data.IsExecutionTimeout);
-            Assert.Equal(hasError ? "read failed" : status == StatusTypeEnum.Canceled ? "Flow execution was canceled." : string.Empty, result.Data.Message);
+            Assert.Equal(hasError ? "read failed" : status == FlowStatus.Canceled ? "Flow execution was canceled." : string.Empty, result.Data.Message);
             Assert.Equal(hasError ? "Sensor" : string.Empty, result.Data.ErrorNodeName);
             Assert.Equal(hasError ? "node-1" : string.Empty, result.Data.ErrorNodeId);
             Assert.Equal(action.RuntimeResources.ExecutionId, result.Data.ExecutionId);
@@ -83,13 +79,13 @@ public class FlowEngineExecutionTests
             Assert.False(execution.IsCompleted);
 
             Assert.Equal(executionSerialNumber, start.GetCFC(executionSerialNumber).SerialNumber);
-            start.Complete(executionSerialNumber, StatusTypeEnum.Completed);
+            start.Complete(executionSerialNumber, FlowStatus.Completed);
             var result = execution.WaitAsync(TimeSpan.FromSeconds(2))
                 .GetAwaiter()
                 .GetResult();
 
             Assert.True(result.Started);
-            Assert.Equal(StatusTypeEnum.Completed, result.Data.Status);
+            Assert.Equal(FlowStatus.Completed, result.Data.Status);
             Assert.Equal("Selected", result.Data.StartNodeName);
             Assert.Equal(executionSerialNumber, result.Data.SerialNumber);
             Assert.False(fixture.Engine.IsRunning);
@@ -108,14 +104,14 @@ public class FlowEngineExecutionTests
             sink.Input.DataTransfer += (_, e) =>
             {
                 if (e.TargetOption.Data is CVStartCFC action && action.IsRunning)
-                    start.Complete(action.SerialNumber, StatusTypeEnum.Completed);
+                    start.Complete(action.SerialNumber, FlowStatus.Completed);
             };
 
             var result = fixture.RunAsync("Selected", "SN-Inline", executionTimeout: null)
                 .WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
 
             Assert.True(result.Started);
-            Assert.Equal(StatusTypeEnum.Completed, result.Data.Status);
+            Assert.Equal(FlowStatus.Completed, result.Data.Status);
             Assert.False(fixture.Engine.IsRunning);
         });
     }
@@ -130,24 +126,35 @@ public class FlowEngineExecutionTests
             const string serialNumber = "SN-Reused-During-Readiness";
             var first = fixture.RunAsync("Selected", serialNumber);
             CVStartCFC previousRun = Assert.IsType<CVStartCFC>(start.GetCFC(serialNumber));
-            start.Complete(serialNumber, StatusTypeEnum.Completed);
-            Assert.True(first.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Started);
+            using var deferred = previousRun.DeferFlowCompletionNotification();
+            start.Complete(serialNumber, FlowStatus.Completed);
+            fixture.Engine.Stop();
+            var firstResult = first.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+            Assert.True(firstResult.Started);
+            Assert.Equal(FlowStatus.Completed, firstResult.Data.Status);
+            Assert.Same(previousRun.TerminalResult, firstResult.Data);
+            Assert.False(previousRun.Completion.IsCompleted);
             start.RequiresReady = true;
             start.Ready = false;
             start.EnsureReadyHandler = _ =>
             {
-                previousRun.FireFinished();
+                deferred.Dispose();
                 start.Ready = true;
                 return Task.FromResult(true);
             };
 
             var retry = fixture.RunAsync("Selected", serialNumber, executionTimeout: null);
 
-            Assert.NotSame(previousRun, Assert.IsType<CVStartCFC>(start.GetCFC(serialNumber)));
+            var nextRun = Assert.IsType<CVStartCFC>(start.GetCFC(serialNumber));
+            Assert.NotSame(previousRun, nextRun);
+            Assert.True(previousRun.Completion.IsCompletedSuccessfully);
+            Assert.Same(firstResult.Data, previousRun.Completion.GetAwaiter().GetResult());
             Assert.False(retry.IsCompleted);
-            start.Complete(serialNumber, StatusTypeEnum.Completed);
+            start.Complete(serialNumber, FlowStatus.Completed);
             var result = retry.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
-            Assert.Equal(StatusTypeEnum.Completed, result.Data.Status);
+            Assert.Equal(FlowStatus.Completed, result.Data.Status);
+            Assert.Same(nextRun.TerminalResult, result.Data);
+            Assert.NotEqual(firstResult.Data.ExecutionId, result.Data.ExecutionId);
         });
     }
 
@@ -172,8 +179,8 @@ public class FlowEngineExecutionTests
             fixture.Engine.PropertyChanged += RestartOnIdle;
             try
             {
-                Assert.Equal(StatusTypeEnum.Canceled, fixture.Engine.Stop().Status);
-                Assert.Equal(StatusTypeEnum.Canceled, first.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Status);
+                fixture.Engine.Stop();
+                Assert.Equal(FlowStatus.Canceled, first.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Status);
             }
             finally { fixture.Engine.PropertyChanged -= RestartOnIdle; }
 
@@ -198,14 +205,19 @@ public class FlowEngineExecutionTests
             var action = Assert.IsType<CVStartCFC>(start.GetCFC(serialNumber));
             using var deferred = action.DeferFlowCompletionNotification();
             // The dispatcher remains occupied until the worker has committed the result.
-            Task.Run(() => start.Complete(serialNumber, StatusTypeEnum.Failed))
+            Task.Run(() => start.Complete(serialNumber, FlowStatus.Failed))
                 .WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
             Assert.False(execution.Completion.IsCompleted);
-            Assert.Equal(StatusTypeEnum.Failed, fixture.Engine.Stop().Status);
+            Assert.Equal(FlowStatus.Failed, action.TerminalResult.Status);
+            fixture.Engine.Stop();
             cancellation.Cancel();
             var result = execution.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
-            Assert.Equal(StatusTypeEnum.Failed, result.Status);
+            Assert.Equal(FlowStatus.Failed, result.Status);
+            Assert.Same(action.TerminalResult, result);
             Assert.Equal(action.RuntimeResources.ExecutionId, result.ExecutionId);
+            Assert.False(action.Completion.IsCompleted);
+            deferred.Dispose();
+            Assert.Same(result, action.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult());
             Assert.False(fixture.Engine.IsRunning);
         });
     }
@@ -236,8 +248,8 @@ public class FlowEngineExecutionTests
                 .GetResult();
 
             Assert.False(result.Started);
-            Assert.Equal(StatusTypeEnum.Canceled, result.Data.Status);
-            Assert.Equal(0, start.ActiveCount);
+            Assert.Equal(FlowStatus.Canceled, result.Data.Status);
+            Assert.False(start.Running);
             Assert.False(fixture.Engine.IsRunning);
         });
     }
@@ -264,9 +276,9 @@ public class FlowEngineExecutionTests
                 }).GetAwaiter().GetResult();
 
             Assert.False(run.Started);
-            Assert.Equal(StatusTypeEnum.Canceled, run.Completion.GetAwaiter().GetResult().Status);
+            Assert.Equal(FlowStatus.Canceled, run.Completion.GetAwaiter().GetResult().Status);
             Assert.Equal(0, dispatched);
-            Assert.Equal(0, start.ActiveCount);
+            Assert.False(start.Running);
             Assert.False(fixture.Engine.IsRunning);
         });
     }
@@ -286,8 +298,8 @@ public class FlowEngineExecutionTests
                 "SN-Canceled",
                 executionTimeout: null,
                 cancellation.Token);
-            Assert.Equal(1, selected.ActiveCount);
-            Assert.Equal(0, first.ActiveCount);
+            var active = Assert.IsType<CVStartCFC>(selected.GetCFC("SN-Canceled"));
+            Assert.False(first.Running);
 
             cancellation.Cancel();
             var result = execution.WaitAsync(TimeSpan.FromSeconds(2))
@@ -295,9 +307,10 @@ public class FlowEngineExecutionTests
                 .GetResult();
 
             Assert.True(result.Started);
-            Assert.Equal(StatusTypeEnum.Canceled, result.Data.Status);
-            Assert.Equal(0, selected.ActiveCount);
-            Assert.Equal(0, first.ActiveCount);
+            Assert.Equal(FlowStatus.Canceled, result.Data.Status);
+            Assert.Same(active.TerminalResult, result.Data);
+            Assert.False(selected.Running);
+            Assert.False(first.Running);
             Assert.False(fixture.Engine.IsRunning);
         });
     }
@@ -317,20 +330,20 @@ public class FlowEngineExecutionTests
             Assert.False(waiting.IsCompleted);
             Assert.True(fixture.Engine.IsRunning);
             Assert.False(fixture.Engine.StartAsync(start.NodeName, "same").GetAwaiter().GetResult().Started);
-            Assert.Null(fixture.Engine.Stop());
+            fixture.Engine.Stop();
             var canceled = waiting.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
             Assert.False(canceled.Started);
-            Assert.Equal(StatusTypeEnum.Canceled, canceled.Completion.GetAwaiter().GetResult().Status);
+            Assert.Equal(FlowStatus.Canceled, canceled.Completion.GetAwaiter().GetResult().Status);
             Assert.False(fixture.Engine.IsRunning);
-            Assert.Equal(0, start.ActiveCount);
+            Assert.False(start.Running);
 
             start.RequiresReady = false;
             var next = fixture.Engine.StartAsync(start.NodeName, "same").GetAwaiter().GetResult();
             Assert.True(next.Started);
             ready.SetResult(true);
             Assert.False(next.Completion.IsCompleted);
-            start.Complete("same", StatusTypeEnum.Completed);
-            Assert.Equal(StatusTypeEnum.Completed, next.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Status);
+            start.Complete("same", FlowStatus.Completed);
+            Assert.Equal(FlowStatus.Completed, next.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Status);
         });
     }
 
@@ -345,23 +358,23 @@ public class FlowEngineExecutionTests
             using var cancellation = new CancellationTokenSource();
             var start = fixture.AddStart("Selected");
             var sink = fixture.Connect(start);
-            int published = 0;
-            fixture.Engine.Finished += (_, _) => published++;
-            StatusTypeEnum? whileDispatching = null;
+            FlowRunResult? whileDispatching = null;
+            bool? lateFinish = null;
             sink.Input.DataTransfer += (_, args) =>
             {
                 if (args.TargetOption.Data is not CVStartCFC { IsRunning: true } action) return;
                 if (useToken) cancellation.Cancel();
                 else fixture.Engine.Stop();
-                whileDispatching = action.FinishedStatus;
-                action.TryFinish();
+                whileDispatching = action.TerminalResult;
+                lateFinish = action.TryFinish();
             };
             var run = fixture.Engine.StartAsync(start.NodeName, "first", cancellationToken: cancellation.Token).GetAwaiter().GetResult();
             Assert.True(run.Started);
-            Assert.Equal(StatusTypeEnum.Canceled, whileDispatching);
-            Assert.Equal(StatusTypeEnum.Canceled, run.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Status);
-            Assert.Equal(1, published);
-            Assert.Equal(0, start.ActiveCount);
+            Assert.NotNull(whileDispatching);
+            Assert.Equal(FlowStatus.Canceled, whileDispatching.Status);
+            Assert.False(lateFinish);
+            Assert.Same(whileDispatching, run.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult());
+            Assert.False(start.Running);
             Assert.False(fixture.Engine.IsRunning);
         });
     }
@@ -373,22 +386,66 @@ public class FlowEngineExecutionTests
         {
             using var fixture = new FlowFixture();
             var start = fixture.AddConnectedStart("Selected");
-            var published = new List<FlowEngineEventArgs>();
-            fixture.Engine.Finished += (_, result) => published.Add(result);
             var run = fixture.Engine.StartAsync(start.NodeName, "repeat-stop").GetAwaiter().GetResult();
             var action = Assert.IsType<CVStartCFC>(start.GetCFC("repeat-stop"));
             var branch = new CVStartCFC(action);
             using var deferred = action.DeferFlowCompletionNotification();
-            var stopped = fixture.Engine.Stop();
+            fixture.Engine.Stop();
             var result = run.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
-            Assert.Same(stopped, result);
-            Assert.Equal(StatusTypeEnum.Canceled, result.Status);
-            Assert.Null(fixture.Engine.Stop());
-            Assert.Empty(published);
+            Assert.Same(action.TerminalResult, result);
+            Assert.Equal(FlowStatus.Canceled, result.Status);
+            fixture.Engine.Stop();
+            Assert.False(action.Completion.IsCompleted);
+            Assert.Same(action.Completion, branch.Completion);
             deferred.Dispose();
-            branch.FireFinished();
-            action.FireFinished();
-            Assert.Same(result, Assert.Single(published));
+            Assert.False(branch.TryFinish());
+            Assert.False(action.TryFinish());
+            Assert.Same(result, branch.TerminalResult);
+            Assert.Same(result, action.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult());
+            Assert.Same(result, run.Completion.GetAwaiter().GetResult());
+        });
+    }
+
+    [Fact]
+    public void RacingBranchFailureAndRepeatedStopsKeepTheWinningResult()
+    {
+        RunInSta(() =>
+        {
+            using var fixture = new FlowFixture();
+            var start = fixture.AddConnectedStart("Selected");
+            var run = fixture.Engine.StartAsync(start.NodeName, "race-stop").GetAwaiter().GetResult();
+            Assert.True(run.Started);
+            var action = Assert.IsType<CVStartCFC>(start.GetCFC("race-stop"));
+            var branch = new CVStartCFC(action);
+            using var deferred = action.DeferFlowCompletionNotification();
+            var gate = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            async Task<bool> FinishBranchAsync()
+            {
+                await gate.Task.ConfigureAwait(false);
+                return branch.TryFinish(() => branch.Failed("read failed", "Sensor", branch.StartTime, "node-1"));
+            }
+            async Task StopAsync()
+            {
+                await gate.Task.ConfigureAwait(false);
+                fixture.Engine.Stop();
+            }
+
+            var finishing = FinishBranchAsync();
+            var racing = Task.WhenAll(finishing, StopAsync(), StopAsync());
+            gate.SetResult();
+            racing.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+
+            bool branchWon = finishing.GetAwaiter().GetResult();
+            var result = run.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+            Assert.Equal(branchWon ? FlowStatus.Failed : FlowStatus.Canceled, result.Status);
+            Assert.Equal(branchWon ? "node-1" : string.Empty, result.ErrorNodeId);
+            Assert.Same(branch.TerminalResult, result);
+            Assert.False(action.Completion.IsCompleted);
+            Assert.True(action.RuntimeResources.IsDisposed);
+            Assert.False(fixture.Engine.IsRunning);
+            Assert.False(start.Running);
+            deferred.Dispose();
+            Assert.Same(result, action.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult());
         });
     }
 
@@ -402,8 +459,6 @@ public class FlowEngineExecutionTests
             using var fixture = new FlowFixture();
             var start = fixture.AddConnectedStart("Selected");
             start.ThrowOnPublish = true;
-            FlowEngineEventArgs? published = null;
-            fixture.Engine.Finished += (_, args) => published = args;
             var run = fixture.Engine.StartAsync(start.NodeName, "publish-failure").GetAwaiter().GetResult();
             var action = Assert.IsType<CVStartCFC>(start.GetCFC("publish-failure"));
             if (stop)
@@ -412,10 +467,11 @@ public class FlowEngineExecutionTests
                 Assert.True(action.TryFinish());
 
             var result = run.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
-            Assert.Same(published, result);
-            Assert.Equal(stop ? StatusTypeEnum.Canceled : StatusTypeEnum.Completed, result.Status);
+            Assert.Same(action.TerminalResult, result);
+            Assert.Same(result, action.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult());
+            Assert.Equal(stop ? FlowStatus.Canceled : FlowStatus.Completed, result.Status);
             Assert.True(action.RuntimeResources.IsDisposed);
-            Assert.Equal(0, start.ActiveCount);
+            Assert.False(start.Running);
             Assert.False(fixture.Engine.IsRunning);
         });
     }
@@ -433,11 +489,15 @@ public class FlowEngineExecutionTests
             action.Failed("read failed", "Sensor", action.StartTime, "node-1");
             Assert.True(action.TryFinish());
             var terminal = run.Completion.WaitAsync(TimeSpan.FromSeconds(3)).GetAwaiter().GetResult();
-            Assert.Equal(StatusTypeEnum.Failed, terminal.Status);
+            Assert.Equal(FlowStatus.Failed, terminal.Status);
             Assert.False(terminal.IsExecutionTimeout);
             Assert.Equal("read failed", terminal.Message);
             Assert.Equal("node-1", terminal.ErrorNodeId);
             Assert.Equal(action.RuntimeResources.ExecutionId, terminal.ExecutionId);
+            Assert.Same(action.TerminalResult, terminal);
+            Assert.False(action.Completion.IsCompleted);
+            deferred.Dispose();
+            Assert.Same(terminal, action.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult());
             Assert.False(fixture.Engine.IsRunning);
         });
     }
@@ -448,27 +508,26 @@ public class FlowEngineExecutionTests
         RunInSta(() =>
         {
             using var fixture = new FlowFixture();
-            TestStartNode start = fixture.AddConnectedStart("Selected");
-            FlowEngineEventArgs? published = null;
-            fixture.Engine.Finished += (_, args) => published = args;
+            TestStartNode start = fixture.AddStart("Selected");
+            StartSinkNode sink = fixture.Connect(start);
+            CVStartCFC? dispatched = null;
+            sink.Input.DataTransfer += (_, args) =>
+            {
+                if (args.TargetOption.Data is CVStartCFC { IsRunning: true } action)
+                    dispatched = action;
+            };
 
-            var result = fixture.RunAsync(
-                    "Selected",
-                    "SN-Timeout",
-                    TimeSpan.FromMilliseconds(100))
-                .WaitAsync(TimeSpan.FromSeconds(2))
-                .GetAwaiter()
-                .GetResult();
+            var result = fixture.RunAsync("Selected", "SN-Timeout", TimeSpan.FromMilliseconds(100))
+                .WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
 
             Assert.True(result.Started);
-            Assert.Equal(StatusTypeEnum.OverTime, result.Data.Status);
-            Assert.True(FlowControlData.FromEngine(result.Data).IsExecutionTimeout);
-            Assert.NotNull(published);
-            Assert.True(published.IsExecutionTimeout);
-            Assert.Equal(result.Data.Status, published.Status);
-            Assert.Equal(result.Data.ExecutionId, published.ExecutionId);
-            Assert.Equal(result.Data.Message, published.Message);
-            Assert.Equal(0, start.ActiveCount);
+            Assert.Equal(FlowStatus.OverTime, result.Data.Status);
+            Assert.True(result.Data.IsExecutionTimeout);
+            Assert.NotNull(dispatched);
+            Assert.Same(dispatched.TerminalResult, result.Data);
+            Assert.Same(result.Data, dispatched.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult());
+            Assert.Equal(dispatched.RuntimeResources.ExecutionId, result.Data.ExecutionId);
+            Assert.False(start.Running);
             Assert.False(fixture.Engine.IsRunning);
         });
     }
@@ -484,7 +543,7 @@ public class FlowEngineExecutionTests
             Assert.Throws<ArgumentOutOfRangeException>(() => fixture.RunAsync(
                 "Selected", "SN-Oversized", TimeSpan.FromSeconds(4_294_968)).GetAwaiter().GetResult());
 
-            Assert.Equal(0, start.ActiveCount);
+            Assert.False(start.Running);
             Assert.False(fixture.Engine.IsRunning);
         });
     }
@@ -507,7 +566,7 @@ public class FlowEngineExecutionTests
                 .GetResult();
 
             Assert.False(rejected.Started);
-            Assert.Equal(StatusTypeEnum.Failed, rejected.Data.Status);
+            Assert.Equal(FlowStatus.Failed, rejected.Data.Status);
             Assert.Equal("未能从“Selected”启动流程。请检查该起点是否已连接后续节点、流程是否仍在运行，以及设备或服务连接是否就绪。", rejected.Data.Message);
 
             fixture.Connect(start);
@@ -515,7 +574,7 @@ public class FlowEngineExecutionTests
                 "Selected",
                 "SN-Next",
                 executionTimeout: null);
-            start.Complete("SN-Next", StatusTypeEnum.Completed);
+            start.Complete("SN-Next", FlowStatus.Completed);
             var completed = execution.WaitAsync(TimeSpan.FromSeconds(2))
                 .GetAwaiter()
                 .GetResult();
@@ -538,19 +597,19 @@ public class FlowEngineExecutionTests
             remote.Create();
             fixture.Editor.Nodes.Add(remote);
             var local = fixture.RunAsync("Selected", "SN-Local", executionTimeout: null);
-            start.Complete("SN-Local", StatusTypeEnum.Completed);
-            Assert.Equal(StatusTypeEnum.Completed, local.GetAwaiter().GetResult().Data.Status);
+            start.Complete("SN-Local", FlowStatus.Completed);
+            Assert.Equal(FlowStatus.Completed, local.GetAwaiter().GetResult().Data.Status);
             Assert.Equal(0, attempts);
             Assert.Equal(ConnectionStatus.Connected, start.StartOutput.ConnectOption(remote.GetAllInputOptions()[0]));
 
             Assert.Same(lookupError, Assert.Throws<InvalidOperationException>(() => fixture.RunAsync(
                 "Selected", "SN-Unavailable", executionTimeout: null).GetAwaiter().GetResult()));
             Assert.False(fixture.Engine.IsRunning);
-            Assert.Equal(0, start.ActiveCount);
+            Assert.False(start.Running);
 
             var retry = fixture.RunAsync("Selected", "SN-Retry", executionTimeout: null);
-            Assert.Equal(1, start.ActiveCount);
-            start.Complete("SN-Retry", StatusTypeEnum.Completed);
+            Assert.True(start.Running);
+            start.Complete("SN-Retry", FlowStatus.Completed);
             var result = retry.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
             Assert.Equal("SN-Retry", result.Data.SerialNumber);
             Assert.False(fixture.Engine.IsRunning);
@@ -580,7 +639,7 @@ public class FlowEngineExecutionTests
                     action.RuntimeResources.Set("probe", resource);
                     throw startupError;
                 }
-                if (action.FlowStatus == StatusTypeEnum.Failed)
+                if (action.FlowStatus == FlowStatus.Failed)
                 {
                     rejectedTransfers++;
                     if (cleanupThrows)
@@ -593,14 +652,14 @@ public class FlowEngineExecutionTests
                 "Selected", serial, executionTimeout: null).GetAwaiter().GetResult()));
 
             Assert.False(fixture.Engine.IsRunning);
-            Assert.Equal(0, start.ActiveCount);
+            Assert.False(start.Running);
             Assert.False(resource.CanRead);
             Assert.Equal(1, rejectedTransfers);
 
             failStartup = false;
             var retry = fixture.RunAsync("Selected", serial, executionTimeout: null);
-            start.Complete(serial, StatusTypeEnum.Completed);
-            Assert.Equal(StatusTypeEnum.Completed, retry.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Data.Status);
+            start.Complete(serial, FlowStatus.Completed);
+            Assert.Equal(FlowStatus.Completed, retry.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Data.Status);
         });
     }
 
@@ -626,10 +685,10 @@ public class FlowEngineExecutionTests
                 .GetResult();
 
             Assert.False(rejected.Started);
-            Assert.Equal(StatusTypeEnum.Failed, rejected.Data.Status);
+            Assert.Equal(FlowStatus.Failed, rejected.Data.Status);
             Assert.Equal("Could not start the flow from “Selected”: a flow is already running. Wait for it to finish or stop it before trying again.", rejected.Data.Message);
 
-            start.Complete("SN-First", StatusTypeEnum.Completed);
+            start.Complete("SN-First", FlowStatus.Completed);
             var completed = firstExecution.WaitAsync(TimeSpan.FromSeconds(2))
                 .GetAwaiter()
                 .GetResult();
@@ -651,20 +710,22 @@ public class FlowEngineExecutionTests
                 "SN-Old",
                 executionTimeout: null,
                 cancellation.Token);
+            var lateBranch = new CVStartCFC(Assert.IsType<CVStartCFC>(start.GetCFC("SN-Old")));
             cancellation.Cancel();
             var canceled = canceledExecution.WaitAsync(TimeSpan.FromSeconds(2))
                 .GetAwaiter()
                 .GetResult();
-            Assert.Equal(StatusTypeEnum.Canceled, canceled.Data.Status);
+            Assert.Equal(FlowStatus.Canceled, canceled.Data.Status);
 
             var nextExecution = fixture.RunAsync(
                 "Selected",
                 "SN-New",
                 executionTimeout: null);
-            start.RaiseFinished("SN-Old", StatusTypeEnum.Completed);
+            Assert.False(lateBranch.TryFinish());
+            Assert.Same(canceled.Data, lateBranch.TerminalResult);
             Assert.False(nextExecution.IsCompleted);
 
-            start.Complete("SN-New", StatusTypeEnum.Completed);
+            start.Complete("SN-New", FlowStatus.Completed);
             var completed = nextExecution.WaitAsync(TimeSpan.FromSeconds(2))
                 .GetAwaiter()
                 .GetResult();
@@ -686,9 +747,9 @@ public class FlowEngineExecutionTests
                 "Selected", serialNumber, executionTimeout: null, cancellation.Token);
             CVStartCFC firstAction = Assert.IsType<CVStartCFC>(start.GetCFC(serialNumber));
             using var deferredCompletion = firstAction.DeferFlowCompletionNotification();
-            start.Complete(serialNumber, StatusTypeEnum.Completed);
+            start.Complete(serialNumber, FlowStatus.Completed);
             cancellation.Cancel();
-            Assert.Equal(StatusTypeEnum.Completed, firstExecution.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Data.Status);
+            Assert.Equal(FlowStatus.Completed, firstExecution.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Data.Status);
 
             var retry = fixture.RunAsync(
                 "Selected", serialNumber, executionTimeout: null);
@@ -697,22 +758,24 @@ public class FlowEngineExecutionTests
             Assert.True(fixture.Engine.IsRunning);
             Assert.False(retry.IsCompleted);
 
-            start.Complete(serialNumber, StatusTypeEnum.Failed);
+            start.Complete(serialNumber, FlowStatus.Failed);
             var completed = retry.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
-            Assert.Equal(StatusTypeEnum.Failed, completed.Data.Status);
+            Assert.Equal(FlowStatus.Failed, completed.Data.Status);
         });
     }
 
     [Fact]
-    public void ThrowingSubscriberCannotPreventRunCompletion()
+    public void ThrowingIdleSubscriberCannotPreventRunCompletion()
     {
         RunInSta(() =>
         {
             using var fixture = new FlowFixture();
             TestStartNode start = fixture.AddConnectedStart("Selected");
             int throwingSubscriberCalls = 0;
-            fixture.Engine.Finished += (_, _) =>
+            fixture.Engine.PropertyChanged += (_, args) =>
             {
+                if (args.PropertyName != nameof(FlowEngineControl.IsRunning) || fixture.Engine.IsRunning)
+                    return;
                 throwingSubscriberCalls++;
                 throw new InvalidOperationException("subscriber failure");
             };
@@ -721,14 +784,16 @@ public class FlowEngineExecutionTests
                 "Selected",
                 "SN-Subscriber",
                 executionTimeout: null);
-            start.Complete("SN-Subscriber", StatusTypeEnum.Completed);
+            start.Complete("SN-Subscriber", FlowStatus.Completed);
 
             var result = execution.WaitAsync(TimeSpan.FromSeconds(2))
                 .GetAwaiter()
                 .GetResult();
 
             Assert.Equal(1, throwingSubscriberCalls);
+            Assert.Equal(FlowStatus.Completed, result.Data.Status);
             Assert.Equal("SN-Subscriber", result.Data.SerialNumber);
+            Assert.False(fixture.Engine.IsRunning);
         });
     }
 
@@ -773,7 +838,7 @@ public class FlowEngineExecutionTests
 
         public FlowEngineControl Engine { get; }
 
-        public async Task<(bool Started, FlowEngineEventArgs Data)> RunAsync(string name, string serial,
+        public async Task<(bool Started, FlowRunResult Data)> RunAsync(string name, string serial,
             TimeSpan? executionTimeout = null, CancellationToken cancellationToken = default)
         {
             var run = _serviceTokensProvider == null
@@ -822,8 +887,6 @@ public class FlowEngineExecutionTests
             NodeName = name;
         }
 
-        public int ActiveCount => startActions.Count;
-
         public STNodeOption StartOutput => m_op_start;
 
         public bool RequiresReady { get; set; }
@@ -845,18 +908,11 @@ public class FlowEngineExecutionTests
                 ?? base.EnsureReadyAsync(cancellationToken);
         }
 
-        public void Complete(string serialNumber, StatusTypeEnum status)
+        public void Complete(string serialNumber, FlowStatus status)
         {
             CVStartCFC action = GetCFC(serialNumber)
                 ?? throw new InvalidOperationException($"No active flow exists for {serialNumber}.");
-            action.TryFinish(() => action.SetStatusType(status));
-        }
-
-        public void RaiseFinished(string serialNumber, StatusTypeEnum status)
-        {
-            var action = new CVStartCFC(this, ActionTypeEnum.Start, serialNumber);
-            action.SetStatusType(status);
-            action.FireFinished();
+            action.TryFinish(() => action.FlowStatus = status);
         }
     }
 

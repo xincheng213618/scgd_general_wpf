@@ -1,3 +1,4 @@
+using FlowEngineLib;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -72,7 +73,7 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
     public sealed class FlowRunFinalizedData
     {
         public FlowRunFinalizedData(
-            FlowControlData engineResult,
+            FlowRunResult engineResult,
             FlowFinalOutcome finalOutcome,
             IReadOnlyList<PostProcessExecutionResult> postProcessResults,
             DateTime finalizedTimeUtc)
@@ -84,7 +85,7 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
             FinalizedTimeUtc = finalizedTimeUtc;
         }
 
-        public FlowControlData EngineResult { get; }
+        public FlowRunResult EngineResult { get; }
 
         public string FlowName { get; internal init; } = string.Empty;
 
@@ -162,21 +163,22 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
 
     internal static class FlowFinalOutcomeResolver
     {
+        internal static FlowFinalOutcome FromEngineStatus(FlowStatus status) => status switch
+        {
+            FlowStatus.Completed => FlowFinalOutcome.Succeeded,
+            FlowStatus.Canceled => FlowFinalOutcome.Canceled,
+            FlowStatus.OverTime => FlowFinalOutcome.TimedOut,
+            _ => FlowFinalOutcome.Failed
+        };
+
         public static FlowFinalOutcome Resolve(
-            FlowControlData engineResult,
+            FlowRunResult engineResult,
             IEnumerable<PostProcessExecutionResult> postProcessResults)
         {
             ArgumentNullException.ThrowIfNull(engineResult);
             ArgumentNullException.ThrowIfNull(postProcessResults);
 
-            FlowFinalOutcome engineOutcome = engineResult.FlowStatus switch
-            {
-                FlowStatus.Completed => FlowFinalOutcome.Succeeded,
-                FlowStatus.Canceled => FlowFinalOutcome.Canceled,
-                FlowStatus.OverTime => FlowFinalOutcome.TimedOut,
-                _ => FlowFinalOutcome.Failed
-            };
-
+            FlowFinalOutcome engineOutcome = FromEngineStatus(engineResult.Status);
             if (engineOutcome != FlowFinalOutcome.Succeeded)
                 return engineOutcome;
 

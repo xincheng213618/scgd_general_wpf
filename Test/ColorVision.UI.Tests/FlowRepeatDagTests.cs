@@ -238,7 +238,7 @@ public sealed class FlowRepeatDagTests
 
     private static CVStartCFC Action()
     {
-        var action = new CVStartCFC(Guid.NewGuid().ToString()) { FlowStatus = StatusTypeEnum.Runing };
+        var action = new CVStartCFC(Guid.NewGuid().ToString()) { FlowStatus = FlowStatus.Runing };
         action.Data["value"] = 0;
         return action;
     }

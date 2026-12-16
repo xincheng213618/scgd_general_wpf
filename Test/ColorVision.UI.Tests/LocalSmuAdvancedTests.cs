@@ -257,10 +257,9 @@ public sealed class LocalSmuAdvancedTests
         var managerField=typeof(ServiceManager).GetField("_instance",BindingFlags.Static|BindingFlags.NonPublic)!;
         object? previousManager=null;IConfigService? previousConfig=null;
         DeviceSMU? device=null;CVNodeContainer? container=null;FlowEngineControl? control=null;ProbeEnd? end=null;RuntimeTestStartNode? start=null;
-        var completion=new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
         try
         {
-            WpfTestHost.Invoke(()=>
+            var run = await WpfTestHost.Invoke(() =>
             {
                 previousManager=managerField.GetValue(null);previousConfig=ConfigService.Instance;
                 TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave=false });
@@ -277,11 +276,11 @@ public sealed class LocalSmuAdvancedTests
                 Assert.Equal(ConnectionStatus.Connected,start.m_op_start.ConnectOption(node.GetAllInputOptions()[0],false));
                 Assert.Equal(ConnectionStatus.Connected,node.GetAllOutputOptions()[0].ConnectOption(end.m_in_start,false));
                 control=new FlowEngineControl(container,false,new FlowNodeManager()){PersistResults=false};
-                control.Finished+=(_,result)=>completion.TrySetResult(result);
-                Assert.True(control.TryStartNode(start.NodeName,"advanced-smu-flow"));
+                return control.StartAsync(start.NodeName, "advanced-smu-flow");
             });
-            var result=await completion.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.Equal(fails?StatusTypeEnum.Failed:StatusTypeEnum.Completed,result.Status);
+            Assert.True(run.Started);
+            var result = await run.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(fails?FlowStatus.Failed:FlowStatus.Completed,result.Status);
             Assert.Equal(1,native.Captures);Assert.False(native.RequestedCloseOutput);
             Assert.Equal(new[]{Channel.A},native.ClosedChannels);Assert.Equal(0,start!.PublishCount);
             if(fails)Assert.Equal(0,end!.Calls);

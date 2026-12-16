@@ -7,87 +7,94 @@ using Newtonsoft.Json;
 
 namespace FlowEngineLib.Base;
 
-public class CVStartCFC : CVBaseCFC
+public sealed class CVStartCFC
 {
 	private static readonly ILog logger = LogManager.GetLogger(typeof(CVStartCFC));
 
-    [JsonIgnore] internal Repeat.FlowRepeatRegionRun RepeatRun { get; set; }
-    [JsonIgnore] internal int RepeatRound { get; set; }
-    [JsonIgnore]
-    public bool PersistResults { get; set; } = true;
-	internal bool WasDispatched { get; set; }
+	public DateTime StartTime;
+	public DateTime EndTime;
+	public long Id;
+	public string SerialNumber;
+	public int TTL;
+	public Dictionary<string, object> Data;
 
+	internal ActionTypeEnum ActionType { get; private set; }
+
+	[JsonConverter(typeof(Newtonsoft.Json.Converters.StringEnumConverter))]
+	public FlowStatus FlowStatus;
+
+	[JsonIgnore] public bool IsPaused => FlowStatus == FlowStatus.Paused;
+	[JsonIgnore] public bool IsRunning => FlowStatus == FlowStatus.Runing;
+
+	[JsonIgnore] internal Repeat.FlowRepeatRegionRun RepeatRun { get; set; }
+	[JsonIgnore] internal int RepeatRound { get; set; }
+	[JsonIgnore]
+	public bool PersistResults { get; set; } = true;
+
+	// Shared by every branch and repeat round of one execution.
 	private sealed class FlowFinishState
 	{
-		public readonly object Lock = new object();
-
-		public volatile bool IsFinished;
-
-		public FlowEngineEventArgs TerminalResult;
-
+		public readonly TaskCompletionSource<FlowRunResult> Completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
+		public volatile FlowRunResult Result;
 		public string StartNodeName;
+		// Cleanup owns the first hold. A node can also hold completion until its terminal callback finishes.
+		public int Holds = 1;
 
-		public bool NotificationRequested;
-
-		public int FinishedNotificationDeferralCount;
-
-		public CVStartCFC PendingFinishedAction;
-
-		public TaskCompletionSource<FlowEngineEventArgs> TrackedCompletion;
+		public void Release(bool teardown = false)
+		{
+			lock (this)
+			{
+				if (--Holds == 0 || teardown)
+					Completion.TrySetResult(Result);
+			}
+		}
 	}
 
-	private sealed class FinishedNotificationDeferral : IDisposable
+	private sealed class CompletionDeferral : IDisposable
 	{
-		private CVStartCFC owner;
+		private FlowFinishState state;
 
-		public FinishedNotificationDeferral(CVStartCFC owner)
-		{
-			this.owner = owner;
-		}
+		public CompletionDeferral(FlowFinishState state) => this.state = state;
 
-		public void Dispose()
-		{
-			CVStartCFC currentOwner = System.Threading.Interlocked.Exchange(ref owner, null);
-			currentOwner?.ReleaseFinishedNotification();
-		}
+		public void Dispose() => System.Threading.Interlocked.Exchange(ref state, null)?.Release();
 	}
 
 	[JsonIgnore]
-	private BaseStartNode StartNode;
+	internal BaseStartNode StartNode { get; private set; }
 
 	[JsonIgnore]
 	private readonly FlowFinishState finishState;
 
 	[JsonIgnore]
-	public StatusTypeEnum? FinishedStatus => TerminalResult?.Status;
+	public FlowStatus? FinishedStatus => TerminalResult?.Status;
 
-	internal void TrackCompletion() => finishState.TrackedCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-	[JsonIgnore]
-	public bool HasFinished => finishState.IsFinished;
-	internal TaskCompletionSource<FlowEngineEventArgs> TrackedCompletion => finishState.TrackedCompletion;
-	internal FlowEngineEventArgs TerminalResult
+	[JsonProperty("IsDel")]
+	public bool HasFinished => finishState.Result != null;
+
+	[JsonIgnore] public bool IsRetired => HasFinished || RuntimeResources.IsDisposed;
+
+	/// <summary>Also reject late local results while another branch is still releasing resources.</summary>
+	[JsonIgnore] public bool ShouldStop => IsRetired || TryGetStopStatus(out _);
+
+	internal Task<FlowRunResult> Completion => finishState.Completion.Task;
+
+	internal FlowRunResult TerminalResult
 	{
-		get { lock (finishState.Lock) return finishState.TerminalResult; }
+		get { lock (finishState) return finishState.Result; }
 	}
 
 	[JsonIgnore]
-	public FlowRuntimeResources RuntimeResources { get; private set; }
+	public FlowRuntimeResources RuntimeResources { get; }
 
 	public CVStartCFC()
 		: this("")
 	{
 	}
 
-	public CVStartCFC(StatusTypeEnum statusType, Dictionary<string, object> data)
-		: base(statusType, data)
-	{
-		finishState = new FlowFinishState();
-		RuntimeResources = new FlowRuntimeResources();
-	}
-
 	public CVStartCFC(CVStartCFC startCFC)
-		: base(startCFC.FlowStatus, startCFC.Data)
 	{
+		FlowStatus = startCFC.FlowStatus;
+		Data = new Dictionary<string, object>(startCFC.Data);
 		StartNode = startCFC.StartNode;
 		PersistResults = startCFC.PersistResults;
 		finishState = startCFC.finishState;
@@ -98,100 +105,95 @@ public class CVStartCFC : CVBaseCFC
 		EndTime = startCFC.EndTime;
 		Id = startCFC.Id;
 		SerialNumber = startCFC.SerialNumber;
-		IsDel = startCFC.IsDel;
 		TTL = startCFC.TTL;
-		SetActionType(startCFC.GetActionType());
-		FlowStatus = startCFC.FlowStatus;
+		ActionType = startCFC.ActionType;
 	}
 
 	public CVStartCFC(string sn)
-		: this(ActionTypeEnum.Start, sn)
-	{
-	}
-
-	public CVStartCFC(ActionTypeEnum actionType, string sn)
-		: this(null, actionType, sn)
+		: this(null, ActionTypeEnum.Start, sn)
 	{
 	}
 
 	public CVStartCFC(BaseStartNode startNode, ActionTypeEnum actionType, string sn)
-		: base(sn, actionType)
 	{
+		StartTime = DateTime.Now;
+		Id = StartTime.Ticks;
+		SerialNumber = sn;
+		Data = new Dictionary<string, object>();
+		SetActionType(actionType);
 		finishState = new FlowFinishState();
 		RuntimeResources = new FlowRuntimeResources();
 		SetStartNode(startNode);
 	}
 
-	public void DoFinishing() => TryDoFinishing();
-
-	public bool TryDoFinishing() => TryDoFinishing(null);
-
-	// Node exits publish only after the shared finish lock has been released.
-	// Startup rejection and bulk teardown deliberately use TryDoFinishing without notification.
-	internal bool TryFinish(Action prepareFinishing = null, bool timedOut = false)
+	/// <summary>Commit the first terminal branch, clean up once, then release this run's waiters.</summary>
+	internal bool TryFinish(Action prepareFinishing = null, bool timedOut = false, bool teardown = false)
 	{
-		try
+		lock (finishState)
 		{
-			if (!TryDoFinishing(prepareFinishing, timedOut: timedOut))
+			if (HasFinished)
 				return false;
-		}
-		catch (Exception error) when (TerminalResult != null)
-		{
-			// A status publish or downstream cleanup failure must not strand the committed run.
-			logger.Error($"Failed to publish terminal status or clean up flow {SerialNumber}.", error);
-		}
-		FireFinished();
-		return true;
-	}
 
-	internal bool TryDoFinishing(Action prepareFinishing, bool completeTrackedRun = false, bool timedOut = false)
-	{
-		lock (finishState.Lock)
-		{
-			if (finishState.IsFinished)
-			{
-				return false;
-			}
 			prepareFinishing?.Invoke();
-			finishState.IsFinished = true;
-			DoFinishingCore(completeTrackedRun, timedOut);
+			NormalizeStopStatus();
+			// A pause can travel through a pass-through branch all the way to End.
+			if (FlowStatus is FlowStatus.Paused or FlowStatus.Ready)
+				return false;
+
+			EndTime = DateTime.Now;
+			if (FlowStatus == FlowStatus.Runing)
+				FlowStatus = FlowStatus.Completed;
+
+			finishState.Result = CreateResult(timedOut);
+			try
+			{
+				StartNode?.DoFinishing(this);
+			}
+			catch (Exception error) when (!teardown)
+			{
+				logger.Error($"Failed to publish terminal status or clean up flow {SerialNumber}.", error);
+			}
+			finally
+			{
+				try { RuntimeResources.Dispose(); }
+				catch (Exception error) { logger.Error($"Failed to release runtime resources for flow {SerialNumber}.", error); }
+				finishState.Release(teardown);
+			}
 			return true;
 		}
 	}
 
-	private void DoFinishingCore(bool completeTrackedRun, bool timedOut)
+	private FlowRunResult CreateResult(bool timedOut)
 	{
-		IsDel = true;
-		EndTime = DateTime.Now;
-		NormalizeStopStatus();
-		if (FlowStatus == StatusTypeEnum.Runing)
+		FlowStatus flowStatus = timedOut ? FlowStatus.OverTime : FlowStatus;
+		string message = flowStatus == FlowStatus.Canceled ? "Flow execution was canceled." : string.Empty;
+		string errorNodeName = string.Empty;
+		string errorNodeId = string.Empty;
+		if (timedOut)
+			message = "Flow execution timed out.";
+		else if (flowStatus is FlowStatus.Failed or FlowStatus.OverTime)
 		{
-			FlowStatus = StatusTypeEnum.Completed;
-		}
-		// Freeze the finishing branch's result before cleanup or deferred callbacks can change its data.
-		finishState.TerminalResult = BaseStartNode.CreateFinishedEventArgs(this, finishState.StartNodeName, timedOut);
-		try
-		{
-			StartNode?.DoFinishing(this);
-		}
-		finally
-		{
-			try { RuntimeResources.Dispose(); }
-			catch (Exception error)
+			errorNodeName = GetDataString("ErrorNodeName");
+			errorNodeId = GetDataString("ErrorNodeId");
+			message = GetDataString("Msg");
+			if (string.IsNullOrWhiteSpace(message) && !string.IsNullOrWhiteSpace(errorNodeName))
 			{
-				logger.Error($"Failed to release runtime resources for flow {SerialNumber}.", error);
+				message = GetDataString(errorNodeName);
 			}
-			if (completeTrackedRun)
-				finishState.TrackedCompletion?.TrySetResult(finishState.TerminalResult);
+			if (string.IsNullOrWhiteSpace(message))
+			{
+				message = flowStatus.ToString();
+			}
 		}
+		long totalTime = (long)GetTotalTime().TotalMilliseconds;
+		return new FlowRunResult(finishState.StartNodeName ?? string.Empty, SerialNumber, flowStatus, totalTime, message, errorNodeName, errorNodeId)
+		{
+			ExecutionId = RuntimeResources.ExecutionId,
+			IsExecutionTimeout = timedOut
+		};
 	}
 
-	public BaseStartNode GetStartNode()
-	{
-		return StartNode;
-	}
-
-	public void SetStartNode(BaseStartNode startNode)
+	internal void SetStartNode(BaseStartNode startNode)
 	{
 		StartNode = startNode;
 		finishState.StartNodeName ??= startNode?.NodeName;
@@ -238,50 +240,144 @@ public class CVStartCFC : CVBaseCFC
 		return SerialNumber + "/" + FlowStatus.ToString() + "/" + StartTime.ToString("O");
 	}
 
-	public void FireFinished()
-	{
-		BaseStartNode startNode;
-		lock (finishState.Lock)
-		{
-			if (finishState.NotificationRequested) return;
-			finishState.NotificationRequested = true;
-			if (finishState.FinishedNotificationDeferralCount > 0)
-			{
-				finishState.PendingFinishedAction = this;
-				return;
-			}
-			startNode = StartNode;
-		}
-		startNode?.FireFinished(this);
-	}
-
-	/// <summary>
-	/// Defers the flow-completed notification until the current node has
-	/// published its terminal notification.
-	/// </summary>
+	/// <summary>Publish the last node's diagnostics before completing the flow.</summary>
 	public IDisposable DeferFlowCompletionNotification()
 	{
-		lock (finishState.Lock)
-			finishState.FinishedNotificationDeferralCount++;
-		return new FinishedNotificationDeferral(this);
+		lock (finishState)
+			finishState.Holds++;
+		return new CompletionDeferral(finishState);
 	}
 
-	private void ReleaseFinishedNotification()
+	public bool TryGetStopStatus(out FlowStatus status)
 	{
-		CVStartCFC finishedAction = null;
-		lock (finishState.Lock)
-		{
-			if (finishState.FinishedNotificationDeferralCount <= 0)
-				return;
+		status = FlowStatus;
+		if (status is FlowStatus.Failed or FlowStatus.Canceled or FlowStatus.OverTime)
+			return true;
 
-			finishState.FinishedNotificationDeferralCount--;
-			if (finishState.FinishedNotificationDeferralCount == 0
-				&& finishState.PendingFinishedAction != null)
-			{
-				finishedAction = finishState.PendingFinishedAction;
-				finishState.PendingFinishedAction = null;
-			}
+		// Some service nodes report a terminal state only in the error node's data.
+		var key = GetDataString("ErrorNodeName");
+		if (string.IsNullOrWhiteSpace(key))
+			return false;
+
+		var text = GetDataString(key);
+		if (string.Equals(text, nameof(FlowStatus.Canceled), StringComparison.OrdinalIgnoreCase))
+			status = FlowStatus.Canceled;
+		else if (string.Equals(text, nameof(FlowStatus.OverTime), StringComparison.OrdinalIgnoreCase))
+			status = FlowStatus.OverTime;
+		else if (string.Equals(text, nameof(FlowStatus.Failed), StringComparison.OrdinalIgnoreCase) || Data.ContainsKey("Msg"))
+			status = FlowStatus.Failed;
+		else
+			return false;
+		return true;
+	}
+
+	private string GetDataString(string key)
+	{
+		try
+		{
+			return Data != null && Data.TryGetValue(key, out object value) ? Convert.ToString(value) ?? string.Empty : string.Empty;
 		}
-		finishedAction?.StartNode?.FireFinished(finishedAction);
+		catch (Exception error)
+		{
+			// A node's diagnostic value must not prevent run cleanup.
+			logger.Warn($"Cannot read flow completion detail '{key}'.", error);
+			return string.Empty;
+		}
+	}
+
+	public void NormalizeStopStatus()
+	{
+		if (TryGetStopStatus(out FlowStatus statusType))
+		{
+			FlowStatus = statusType;
+		}
+	}
+
+	public void Failed(string message, string nodeName, DateTime startTime, string nodeId = "")
+	{
+		FlowStatus = FlowStatus.Failed;
+		string errorNodeName = nodeName ?? string.Empty;
+		AddData("Msg", message ?? string.Empty);
+		AddData("ErrorNodeName", errorNodeName);
+		if (!string.IsNullOrWhiteSpace(nodeId))
+		{
+			AddData("ErrorNodeId", nodeId);
+		}
+		if (!string.IsNullOrWhiteSpace(errorNodeName))
+		{
+			AddResultStatus(errorNodeName, FlowStatus.ToString(), startTime);
+		}
+		else
+		{
+			AddTTL(startTime);
+		}
+	}
+
+	internal void SetActionType(ActionTypeEnum actionType)
+	{
+		ActionType = actionType;
+		FlowStatus = actionType switch
+		{
+			ActionTypeEnum.Start => FlowStatus.Runing,
+			ActionTypeEnum.Pause => FlowStatus.Paused,
+			ActionTypeEnum.Stop => FlowStatus.Canceled,
+			_ => FlowStatus.Failed
+		};
+	}
+
+	public void AddTTL(DateTime startTime)
+	{
+		TTL += (int)(DateTime.Now - startTime).TotalSeconds;
+	}
+
+	public void AddResult(string nodeName, CVServerResponse status, DateTime startTime)
+	{
+		AddResultStatus(nodeName, status.Status.ToString(), startTime);
+	}
+
+	public void OverTime(string nodeName, DateTime startTime, string nodeId = "")
+	{
+		FlowStatus = FlowStatus.OverTime;
+		AddResultStatus(nodeName, FlowStatus.ToString(), startTime);
+		AddData("ErrorNodeName", nodeName);
+		if (!string.IsNullOrWhiteSpace(nodeId))
+		{
+			AddData("ErrorNodeId", nodeId);
+		}
+	}
+
+	private void AddResultStatus(string nodeName, string status, DateTime startTime)
+	{
+		AddTTL(startTime);
+		AddData(nodeName, status);
+	}
+
+	private void AddData(string nodeName, object status) => Data[nodeName] = status;
+
+	public bool GetDataValueInt(string key, ref int value)
+	{
+		if (Data.ContainsKey(key) && Data[key] != null)
+		{
+			value = Convert.ToInt32(Data[key]);
+			return true;
+		}
+		return false;
+	}
+
+	public bool GetDataValueString(string key, ref string value)
+	{
+		if (Data.ContainsKey(key) && Data[key] != null)
+		{
+			value = Data[key].ToString();
+			return true;
+		}
+		return false;
+	}
+
+	public void MasterValue(string masterValue, int masterId, int masterResultType)
+	{
+		AddData("MasterValue", masterValue);
+		AddData("MasterId", masterId);
+		AddData("MasterResultType", masterResultType);
 	}
 }

@@ -107,7 +107,7 @@ public class LocalCameraMotorFlowTests
             scope.Backend.SetPreference(false); // The active owner wins over the next-open preference.
         }
         var result = await scope.Run(command);
-        Assert.Equal(StatusTypeEnum.Completed, result.Status);
+        Assert.Equal(FlowStatus.Completed, result.Status);
         Assert.Equal(0, scope.Start!.PublishCount);
         Assert.True(scope.Session.IsOpen);
         Assert.Equal(TakeImageMode.Measure_Normal, scope.Session.OpenedMode);
@@ -136,7 +136,7 @@ public class LocalCameraMotorFlowTests
         var result = await scope.Run(command, maxTime: 1);
 
         Assert.True(scope.Native.Moves > 0);
-        Assert.Equal(StatusTypeEnum.Completed, result.Status);
+        Assert.Equal(FlowStatus.Completed, result.Status);
         Assert.Equal(0, scope.Start!.PublishCount);
         Assert.NotNull(scope.Response);
     }
@@ -149,7 +149,7 @@ public class LocalCameraMotorFlowTests
         using var scope = new Scope();
         scope.Native.MoveResult = -10063;
         var result = await scope.Run(missingTemplate ? CamMotorRunType.自动对焦 : CamMotorRunType.焦距, missingTemplate);
-        Assert.Equal(StatusTypeEnum.Failed, result.Status);
+        Assert.Equal(FlowStatus.Failed, result.Status);
         Assert.Equal(0, scope.Start!.PublishCount);
         if (missingTemplate) Assert.Empty(scope.Native.Events);
         // A failed request must release the command reservation.
@@ -232,10 +232,9 @@ public class LocalCameraMotorFlowTests
             });
         }
 
-        internal Task<FlowEngineEventArgs> Run(CamMotorRunType command, bool missingTemplate = false, int maxTime = 5000)
+        internal async Task<FlowRunResult> Run(CamMotorRunType command, bool missingTemplate = false, int maxTime = 5000)
         {
-            var completed = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-            WpfTestHost.Invoke(() =>
+            var run = await WpfTestHost.Invoke(() =>
             {
                 container = new CVNodeContainer();
                 Start = new RuntimeTestStartNode();
@@ -253,10 +252,10 @@ public class LocalCameraMotorFlowTests
                 Assert.Equal(ConnectionStatus.Connected, node.GetAllOutputOptions()[0].ConnectOption(end.m_in_start, false));
                 node.nodeEndEvent += (_, args) => { if (!string.IsNullOrWhiteSpace(args.RecvPayload)) Response = JObject.Parse(args.RecvPayload); };
                 control = new FlowEngineControl(container, false, new FlowNodeManager());
-                control.Finished += (_, args) => completed.TrySetResult(args);
-                Assert.True(control.TryStartNode(Start.NodeName, "motor-flow"));
+                return control.StartAsync(Start.NodeName, "motor-flow");
             });
-            return completed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.True(run.Started);
+            return await run.Completion.WaitAsync(TimeSpan.FromSeconds(10));
         }
 
         public void Dispose()

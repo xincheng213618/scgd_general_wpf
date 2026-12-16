@@ -33,7 +33,7 @@ public sealed class FlowRepeatJoinIntegrationTests
         const string firstFailure = "The first invocation failed after the second finished.";
         var join = new LocalJoinProbe(controlled: true, new ConcurrentQueue<(int, int)>());
         join.Create();
-        var start = new CVStartCFC(serialNumber) { FlowStatus = StatusTypeEnum.Runing, PersistResults = false };
+        var start = new CVStartCFC(serialNumber) { FlowStatus = FlowStatus.Runing, PersistResults = false };
         var runEvents = new List<FlowEngineNodeRunEventArgs>();
         var endEvents = Channel.CreateUnbounded<FlowEngineNodeEndEventArgs>();
         var updates = new ConcurrentBag<FlowNodeMessage>();
@@ -98,7 +98,7 @@ public sealed class FlowRepeatJoinIntegrationTests
     {
         var join = new LocalJoinProbe(controlled: true, new ConcurrentQueue<(int, int)>());
         join.Create();
-        var run = new CVStartCFC("overlapping-inputs") { FlowStatus = StatusTypeEnum.Runing, PersistResults = false };
+        var run = new CVStartCFC("overlapping-inputs") { FlowStatus = FlowStatus.Runing, PersistResults = false };
         var ends = Channel.CreateUnbounded<FlowEngineNodeEndEventArgs>();
         join.nodeEndEvent += (_, args) => ends.Writer.TryWrite(args);
         TimeSpan deadline = TimeSpan.FromSeconds(10);
@@ -154,9 +154,7 @@ public sealed class FlowRepeatJoinIntegrationTests
         Assert.Equal(ConnectionStatus.Connected, branches.Second.ConnectOption(join.GetAllInputOptions()[1], false));
         Assert.Equal(ConnectionStatus.Connected, join.GetAllOutputOptions().Single().ConnectOption(end.m_in_start, false));
         using var control = new FlowEngineControl(container, false, new FlowNodeManager()) { PersistResults = false };
-        var completed = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-        control.Finished += (_, result) => completed.TrySetResult(result);
-        Assert.True(control.TryStartNode(start.NodeName, serial));
+        var run = control.StartReadyRun(start.NodeName, serial);
         var active = Assert.IsType<CVStartCFC>(start.GetCFC(serial));
         var input = new CVStartCFC(active);
         var bypass = new CVStartCFC(active);
@@ -177,7 +175,7 @@ public sealed class FlowRepeatJoinIntegrationTests
         CVStartCFC result = Assert.IsType<CVStartCFC>(repeat.Output.Data);
         Assert.Same(bypass.RuntimeResources, result.RuntimeResources);
         Assert.True(result.IsSameExecutionIteration(bypass));
-        Assert.Equal(StatusTypeEnum.Completed, completed.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult().Status);
+        Assert.Equal(FlowStatus.Completed, run.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult().Status);
         Assert.Equal((1002, 42), Assert.Single(pairs));
         Assert.Equal(1, end.SuccessfulOutputs);
         Assert.Equal(3002, end.FinalMasterId);
@@ -194,7 +192,7 @@ public sealed class FlowRepeatJoinIntegrationTests
         repeat.SetRepeatRegion("shared-source-repeat", 2, 1);
         Assert.Equal(ConnectionStatus.Connected, source.First.ConnectOption(repeat.Input, false));
         Assert.Equal(ConnectionStatus.Connected, source.First.ConnectOption(bypass.Input, false));
-        var active = new CVStartCFC("same-output-repeat-input") { FlowStatus = StatusTypeEnum.Runing, PersistResults = false };
+        var active = new CVStartCFC("same-output-repeat-input") { FlowStatus = FlowStatus.Runing, PersistResults = false };
         using var resources = active.RuntimeResources;
         var input = new CVStartCFC(active);
         input.MasterValue("upstream", 71, 100);
@@ -261,12 +259,10 @@ public sealed class FlowRepeatJoinIntegrationTests
             .ConnectOption(loop.GetAllInputOptions().Single(port => port.Text == "IN_LP_NEXT"), false));
         Assert.Equal(ConnectionStatus.Connected, loopNext.GetAllOutputOptions().Single(port => port.Text == "OUT").ConnectOption(end.m_in_start, false));
         using var control = new FlowEngineControl(container, false, new FlowNodeManager()) { PersistResults = false };
-        var finished = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-        control.Finished += (_, args) => finished.TrySetResult(args);
 
-        Assert.True(control.TryStartNode(start.NodeName, "legacy-loop-repeat"));
+        var run = control.StartReadyRun(start.NodeName, "legacy-loop-repeat");
 
-        Assert.Equal(StatusTypeEnum.Completed, finished.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult().Status);
+        Assert.Equal(FlowStatus.Completed, run.Completion.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult().Status);
         Assert.Equal(2, local.Calls);
         Assert.Equal(4, repeat.Calls);
         Assert.Equal(1, end.SuccessfulOutputs);
@@ -316,14 +312,12 @@ public sealed class FlowRepeatJoinIntegrationTests
         Assert.Equal(ConnectionStatus.Connected, loopNext.GetAllOutputOptions().Single(port => port.DataType == typeof(CVStartCFC)).ConnectOption(end.m_in_start, false));
 
         using var control = new FlowEngineControl(container, false, new FlowNodeManager()) { PersistResults = false };
-        var finished = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-        control.Finished += (_, args) => finished.TrySetResult(args);
         const string serial = "legacy-smu-loop-repeat";
         var requests = Channel.CreateUnbounded<(MQActionEvent Message, int PreparedStep)>();
         start.OnPublish = message => requests.Writer.TryWrite((message, smu.GetPreparedStep(serial)));
         TimeSpan deadline = TimeSpan.FromSeconds(5);
 
-        Assert.True(control.TryStartNode(start.NodeName, serial));
+        var run = control.StartReadyRun(start.NodeName, serial);
         for (int step = 1; step <= 2; step++)
         {
             (MQActionEvent outbound, int preparedStep) = requests.Reader.ReadAsync().AsTask().WaitAsync(deadline).GetAwaiter().GetResult();
@@ -339,7 +333,7 @@ public sealed class FlowRepeatJoinIntegrationTests
             }));
         }
 
-        Assert.Equal(StatusTypeEnum.Completed, finished.Task.WaitAsync(deadline).GetAwaiter().GetResult().Status);
+        Assert.Equal(FlowStatus.Completed, run.Completion.WaitAsync(deadline).GetAwaiter().GetResult().Status);
         Assert.Equal(2, local.Calls);
         Assert.Equal(4, repeat.Calls);
         Assert.Equal(1, end.SuccessfulOutputs);
@@ -378,27 +372,38 @@ public sealed class FlowRepeatJoinIntegrationTests
         Assert.Equal(ConnectionStatus.Connected, join.GetAllOutputOptions().Single().ConnectOption(end.m_in_start, false));
         using var control = new FlowEngineControl(container, false, new FlowNodeManager()) { PersistResults = false };
 
-        Assert.True(control.TryStartNode(start.NodeName, serialNumber));
+        var firstRun = control.StartReadyRun(start.NodeName, serialNumber);
         var retired = new CVStartCFC(start.GetCFC(serialNumber));
         retired.MasterValue(null!, 101, 100);
         if (lateDelivery == "reentrant")
         {
-            control.Finished += (_, args) =>
+            var restarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            void RestartWhenIdle(object? sender, System.ComponentModel.PropertyChangedEventArgs args)
             {
-                if (args.Status != StatusTypeEnum.Canceled || !control.TryStartNode(start.NodeName, serialNumber)) return;
-                var first = new CVStartCFC(start.GetCFC(serialNumber));
-                first.MasterValue(null!, 201, 100);
-                branches.First.TransferData(first);
-            };
-            retired.SetStatusType(StatusTypeEnum.Canceled);
+                if (args.PropertyName != nameof(control.IsRunning) || control.IsRunning) return;
+                control.PropertyChanged -= RestartWhenIdle;
+                try
+                {
+                    control.StartReadyRun(start.NodeName, serialNumber);
+                    var first = new CVStartCFC(start.GetCFC(serialNumber));
+                    first.MasterValue(null!, 201, 100);
+                    branches.First.TransferData(first);
+                    restarted.TrySetResult();
+                }
+                catch (Exception ex) { restarted.TrySetException(ex); }
+            }
+            control.PropertyChanged += RestartWhenIdle;
+            retired.FlowStatus = FlowStatus.Canceled;
             branches.Second.TransferData(retired);
+            restarted.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
         }
         else
         {
             if (lateDelivery == "pending") branches.First.TransferData(retired);
-            control.StopNode(start.NodeName, serialNumber);
-            Assert.True(control.TryStartNode(start.NodeName, serialNumber));
+            control.Stop();
         }
+        Assert.Equal(FlowStatus.Canceled, firstRun.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult().Status);
+        if (lateDelivery != "reentrant") control.StartReadyRun(start.NodeName, serialNumber);
         Assert.True(retired.RuntimeResources.IsDisposed);
 
         var active = Assert.IsType<CVStartCFC>(start.GetCFC(serialNumber));
@@ -418,7 +423,7 @@ public sealed class FlowRepeatJoinIntegrationTests
             if (lateDelivery != "reentrant")
             {
                 branches.First.TransferData(left);
-                if (lateDelivery == "terminal") retired.SetStatusType(StatusTypeEnum.Canceled);
+                if (lateDelivery == "terminal") retired.FlowStatus = FlowStatus.Canceled;
                 branches.Second.TransferData(retired);
                 Assert.Equal(0, end.SuccessfulOutputs);
             }
@@ -460,7 +465,7 @@ public sealed class FlowRepeatJoinIntegrationTests
         Assert.Equal(ConnectionStatus.Connected, branches.Second.ConnectOption(join.GetAllInputOptions().Last(), false));
         Assert.Equal(ConnectionStatus.Connected, join.GetAllOutputOptions().Single().ConnectOption(end.m_in_start, false));
         using var control = new FlowEngineControl(container, false, new FlowNodeManager()) { PersistResults = false };
-        Assert.True(control.TryStartNode(start.NodeName, serialNumber));
+        control.StartReadyRun(start.NodeName, serialNumber);
         var active = Assert.IsType<CVStartCFC>(start.GetCFC(serialNumber));
         int firstType = firstId == 0 ? (int)CVCommCore.CVResultType.Algorithm_BuildPOI : (int)CVCommCore.CVResultType.Camera_Img;
         var left = new CVStartCFC(active) { TTL = 300 };
@@ -502,7 +507,7 @@ public sealed class FlowRepeatJoinIntegrationTests
         Assert.Equal("first-port-value", left.Data["MasterValue"]);
         Assert.Equal("second-port-value", right.Data["MasterValue"]);
         Assert.Same(active.RuntimeResources, output.RuntimeResources);
-        Assert.Same(start, output.GetStartNode());
+        Assert.Same(start, output.StartNode);
         Assert.Equal(firstPortArrivesLast ? 300 : 400, output.TTL);
         Assert.Null(start.GetCFC(serialNumber));
 
@@ -548,7 +553,6 @@ public sealed class FlowRepeatJoinIntegrationTests
         Assert.Equal(ConnectionStatus.Connected, branches.Second.ConnectOption(join.GetAllInputOptions()[1], false));
         Assert.Equal(ConnectionStatus.Connected, join.GetAllOutputOptions().Single().ConnectOption(end.m_in_start, false));
         using var control = new FlowEngineControl(container, false, new FlowNodeManager()) { PersistResults = false };
-        var completed = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
         int dispatches = 0;
         if (join is CVBaseServerNode server)
         {
@@ -569,14 +573,14 @@ public sealed class FlowRepeatJoinIntegrationTests
         }
         else join.nodeRunEvent += (_, _) => Interlocked.Increment(ref dispatches);
 
-        Assert.True(control.TryStartNode(start.NodeName, serialNumber));
+        var firstRun = control.StartReadyRun(start.NodeName, serialNumber);
         var retired = new CVStartCFC(start.GetCFC(serialNumber));
         retired.MasterValue(null!, 101, lateDelivery == "pending" ? 100 : 25);
         if (lateDelivery == "pending") branches.First.TransferData(retired);
-        control.StopNode(start.NodeName, serialNumber);
+        control.Stop();
+        Assert.Equal(FlowStatus.Canceled, firstRun.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult().Status);
         Assert.True(retired.RuntimeResources.IsDisposed);
-        control.Finished += (_, args) => completed.TrySetResult(args);
-        Assert.True(control.TryStartNode(start.NodeName, serialNumber));
+        var run = control.StartReadyRun(start.NodeName, serialNumber);
 
         var active = Assert.IsType<CVStartCFC>(start.GetCFC(serialNumber));
         var left = new CVStartCFC(active);
@@ -592,14 +596,14 @@ public sealed class FlowRepeatJoinIntegrationTests
         else
         {
             branches.First.TransferData(left);
-            if (lateDelivery == "terminal") retired.SetStatusType(StatusTypeEnum.Canceled);
+            if (lateDelivery == "terminal") retired.FlowStatus = FlowStatus.Canceled;
             branches.Second.TransferData(retired);
             Assert.Equal(0, Volatile.Read(ref dispatches));
             branches.Second.TransferData(right);
         }
 
         Assert.Equal(1, Volatile.Read(ref dispatches));
-        Assert.Equal(StatusTypeEnum.Completed, completed.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult().Status);
+        Assert.Equal(FlowStatus.Completed, run.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult().Status);
         Assert.Equal((201, 202), Assert.Single(pairs));
         Assert.Equal(1, end.SuccessfulOutputs);
     });
@@ -634,7 +638,7 @@ public sealed class FlowRepeatJoinIntegrationTests
                 CVMQTTRequest request = await graph.Requests.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
                 await Task.Run(() => graph.Reply(request));
             }
-        Assert.Equal(StatusTypeEnum.Completed, (await graph.Completed.Task.WaitAsync(TimeSpan.FromSeconds(10))).Status);
+        Assert.Equal(FlowStatus.Completed, (await graph.Completion.WaitAsync(TimeSpan.FromSeconds(10))).Status);
         graph.AssertThreeRounds();
         Assert.Equal(3, graph.Start.PublishCount);
     }
@@ -658,7 +662,7 @@ public sealed class FlowRepeatJoinIntegrationTests
                 CVMQTTRequest request = await graph.RoiRequests.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
                 await Task.Run(() => graph.ReplyRoi(request));
             }
-        Assert.Equal(StatusTypeEnum.Completed, (await graph.Completed.Task.WaitAsync(TimeSpan.FromSeconds(10))).Status);
+        Assert.Equal(FlowStatus.Completed, (await graph.Completion.WaitAsync(TimeSpan.FromSeconds(10))).Status);
         graph.AssertThreeRounds();
         Assert.Equal(6, graph.Start.PublishCount);
         CVStartCFC[] cameraOutputs = graph.Camera.Published.ToArray();
@@ -698,9 +702,9 @@ public sealed class FlowRepeatJoinIntegrationTests
             Assert.True(algorithm.RoiAccepted.Task.IsCompleted);
             Assert.Empty(graph.Pairs);
             Assert.Equal(0, graph.Start.PublishCount);
-            Assert.False(graph.Completed.Task.IsCompleted);
+            Assert.False(graph.Completion.IsCompleted);
             algorithm.AllowRoi.TrySetResult();
-            Assert.Equal(StatusTypeEnum.Completed, (await graph.Completed.Task.WaitAsync(TimeSpan.FromSeconds(10))).Status);
+            Assert.Equal(FlowStatus.Completed, (await graph.Completion.WaitAsync(TimeSpan.FromSeconds(10))).Status);
             graph.AssertThreeRounds();
         }
         finally
@@ -728,7 +732,7 @@ public sealed class FlowRepeatJoinIntegrationTests
         Assert.Single(graph.Pairs);
         Assert.Equal(2, graph.Camera.Calls);
         graph.Roi.Output.TransferData(pendingRoi);
-        Assert.Equal(StatusTypeEnum.Completed, (await graph.Completed.Task.WaitAsync(TimeSpan.FromSeconds(10))).Status);
+        Assert.Equal(FlowStatus.Completed, (await graph.Completion.WaitAsync(TimeSpan.FromSeconds(10))).Status);
         graph.AssertThreeRounds();
     }
 
@@ -751,7 +755,7 @@ public sealed class FlowRepeatJoinIntegrationTests
                 Assert.Equal((1000 + round, 2000 + round), (execution.ImageId, execution.RoiId));
                 execution.Continue.TrySetResult();
             }
-        Assert.Equal(StatusTypeEnum.Completed, (await graph.Completed.Task.WaitAsync(TimeSpan.FromSeconds(10))).Status);
+        Assert.Equal(FlowStatus.Completed, (await graph.Completion.WaitAsync(TimeSpan.FromSeconds(10))).Status);
         graph.AssertThreeRounds();
         Assert.Equal(0, graph.Start.PublishCount);
     }
@@ -774,14 +778,14 @@ public sealed class FlowRepeatJoinIntegrationTests
             ? null : await graph.Requests.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(10));
         if (cancel)
         {
-            graph.Control.StopNode(graph.Start.NodeName, JoinGraph.SerialNumber);
+            graph.Control.Stop();
             execution?.Continue.TrySetResult();
             if (request != null) graph.Algorithm!.DoServerStatusRecv(graph.Response(request, 0));
         }
         else if (execution != null) execution.Continue.TrySetException(new InvalidOperationException("synthetic join failure"));
         else graph.Reply(request!, 500);
-        Assert.Equal(cancel ? StatusTypeEnum.Canceled : StatusTypeEnum.Failed,
-            (await graph.Completed.Task.WaitAsync(TimeSpan.FromSeconds(10))).Status);
+        Assert.Equal(cancel ? FlowStatus.Canceled : FlowStatus.Failed,
+            (await graph.Completion.WaitAsync(TimeSpan.FromSeconds(10))).Status);
         if (execution != null) await execution.Exited.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(new[] { (1001, 2001) }, graph.Pairs.ToArray());
         Assert.Equal(1, graph.Camera.Calls);
@@ -800,7 +804,7 @@ public sealed class FlowRepeatJoinIntegrationTests
         foreach (STNode node in new STNode[] { branches, merge }) { node.Create(); container.Nodes.Add(node); }
         Assert.Equal(ConnectionStatus.Connected, branches.First.ConnectOption(merge.GetAllInputOptions().Last(), false));
         Assert.Equal(ConnectionStatus.Connected, branches.Second.ConnectOption(merge.GetAllInputOptions().Last(), false));
-        var run = new CVStartCFC("merge-source-actions") { FlowStatus = StatusTypeEnum.Runing, PersistResults = false };
+        var run = new CVStartCFC("merge-source-actions") { FlowStatus = FlowStatus.Runing, PersistResults = false };
         using var resources = run.RuntimeResources;
         var left = new CVStartCFC(run) { TTL = 11 };
         left.MasterValue("left", 501, (int)CVCommCore.CVResultType.Camera_Img);
@@ -841,7 +845,7 @@ public sealed class FlowRepeatJoinIntegrationTests
         foreach (STNode node in new STNode[] { branches, merge }) { node.Create(); container.Nodes.Add(node); }
         Assert.Equal(ConnectionStatus.Connected, branches.First.ConnectOption(merge.GetAllInputOptions().Last(), false));
         Assert.Equal(ConnectionStatus.Connected, branches.Second.ConnectOption(merge.GetAllInputOptions().Last(), false));
-        var run = new CVStartCFC("merge-log-level") { FlowStatus = StatusTypeEnum.Runing, PersistResults = false };
+        var run = new CVStartCFC("merge-log-level") { FlowStatus = FlowStatus.Runing, PersistResults = false };
         using var resources = run.RuntimeResources;
         var left = new CVStartCFC(run);
         left.MasterValue("left", 501, 25);
@@ -935,7 +939,7 @@ public sealed class FlowRepeatJoinIntegrationTests
         internal Channel<CVMQTTRequest> RoiRequests { get; } = Channel.CreateUnbounded<CVMQTTRequest>();
         private readonly ConcurrentQueue<int> serverRoiImageIds = new();
         internal ConcurrentQueue<(int ImageId, int RoiId)> Pairs { get; } = new();
-        internal TaskCompletionSource<FlowEngineEventArgs> Completed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        internal Task<FlowRunResult> Completion { get; private set; } = null!;
 
         internal JoinGraph(bool roiFirst, bool local, bool controlled, bool realRoi = false, bool controlledRoi = false, Algorithm2InNode? algorithmOverride = null)
         {
@@ -967,7 +971,6 @@ public sealed class FlowRepeatJoinIntegrationTests
             Assert.Equal(ConnectionStatus.Connected, join.GetAllOutputOptions().Single(port => port.DataType == typeof(CVStartCFC)).ConnectOption(End.m_in_start, false));
             Assert.True(FlowRepeatRegion.TryCreate(Members, out _, out string error), error);
             Control = new FlowEngineControl(container, false, new FlowNodeManager()) { PersistResults = false };
-            Control.Finished += (_, args) => Completed.TrySetResult(args);
             Start.OnPublish = action =>
             {
                 CVMQTTRequest request = JsonConvert.DeserializeObject<CVMQTTRequest>(action.Message)!;
@@ -985,7 +988,7 @@ public sealed class FlowRepeatJoinIntegrationTests
             };
         }
 
-        internal void StartFlow() => Assert.True(Control.TryStartNode(Start.NodeName, SerialNumber));
+        internal void StartFlow() => Completion = Control.StartReadyRun(Start.NodeName, SerialNumber).Completion;
 
         internal void Reply(CVMQTTRequest request, int code = 0) => Assert.True(Algorithm!.DoServerStatusRecv(Response(request, code)));
 

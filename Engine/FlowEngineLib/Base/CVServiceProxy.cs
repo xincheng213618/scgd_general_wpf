@@ -123,7 +123,7 @@ public class CVServiceProxy
 		logger.DebugFormat("DoServerTransfer => {0}", JsonConvert.SerializeObject(act));
 		if (m_in_act_status == null || m_in_act_status.ConnectionCount == 0)
 		{
-			trans.trans_action.GetStartNode().DoSubscribe(GetRecvTopic(), this);
+			trans.trans_action.StartNode.DoSubscribe(GetRecvTopic(), this);
 		}
 		trans.ResetStartTime();
 		if (m_op_act != null && m_op_act.ConnectionCount > 0)
@@ -133,7 +133,7 @@ public class CVServiceProxy
 		}
 		else
 		{
-			trans.trans_action.GetStartNode().DoPublish(act);
+			trans.trans_action.StartNode.DoPublish(act);
 		}
 		Task.Run(delegate
 		{
@@ -169,7 +169,7 @@ public class CVServiceProxy
 		if (cVServerResponse != null
 			&& cVTransAction != null
 			&& cVTransAction.trans_action.FlowStatus
-				== StatusTypeEnum.Runing
+				== FlowStatus.Runing
 			&& cVTransAction.TryGetActionCommand(
 				cVServerResponse.Id,
 				out CVBaseEventCmd cVBaseEventCmd))
@@ -243,7 +243,7 @@ public class CVServiceProxy
 		CVServerResponse resp = cmd.resp;
 		if (resp.Status == ActionStatusEnum.Finish)
 		{
-			trans.trans_action.SetStatusType(StatusTypeEnum.Runing);
+			trans.trans_action.FlowStatus = FlowStatus.Runing;
 			if (cmd.resp.Data != null)
 			{
 				trans.NodeFinished(m_nodeType, cmd.resp.Data);
@@ -294,7 +294,7 @@ public class CVServiceProxy
 
 	private bool IsCacheActResponse(CVTransAction trans, CVServerResponse status)
 	{
-		return trans.trans_action.FlowStatus == StatusTypeEnum.Paused;
+		return trans.trans_action.FlowStatus == FlowStatus.Paused;
 	}
 
 	private async void WaitingOverTime(CVBaseEventCmd cmd)

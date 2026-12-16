@@ -14,7 +14,7 @@ public sealed class FlowEngineTeardownTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void ClearingOrDetachingGraphSettlesTrackedRunAfterResourceDisposal(bool detach)
+    public void ClearingOrDetachingGraphSettlesRunAfterResourceDisposal(bool detach)
     {
         RunInSta(async () =>
         {
@@ -23,21 +23,17 @@ public sealed class FlowEngineTeardownTests
             control.Load(CreateCanvas(new FlowWaitingTestNode()), waitReady: false);
             var start = Assert.Single(container.Nodes.Cast<STNode>().OfType<FlowGraphTestStartNode>());
             var end = Assert.Single(container.Nodes.Cast<STNode>().OfType<FlowWaitingTestNode>());
-            int startNotifications = 0;
-            int engineNotifications = 0;
-            start.Finished += (_, _) => startNotifications++;
-            control.Finished += (_, _) => engineNotifications++;
 
             using var testCancellation = new CancellationTokenSource();
             FlowEngineRun execution = await control.StartAsync(start.NodeName, "SN-CLEANUP", cancellationToken: testCancellation.Token);
             Assert.True(execution.Started);
-            Task<FlowEngineEventArgs> run = execution.Completion;
+            Task<FlowRunResult> run = execution.Completion;
             try
             {
                 CVStartCFC action = Assert.IsType<CVStartCFC>(end.LastStartedAction);
                 bool? completedDuringDisposal = null;
                 using var registration = action.RuntimeResources.StopToken.Register(
-                    () => completedDuringDisposal = action.TrackedCompletion.Task.IsCompleted);
+                    () => completedDuringDisposal = action.Completion.IsCompleted || run.IsCompleted);
 
                 if (detach)
                     control.DetachNodeEditor();
@@ -46,12 +42,13 @@ public sealed class FlowEngineTeardownTests
 
                 Assert.False(completedDuringDisposal);
                 Assert.True(action.RuntimeResources.IsDisposed);
-                Assert.True(action.TrackedCompletion.Task.IsCompletedSuccessfully);
-                Assert.Equal(0, startNotifications);
-                Assert.Equal(0, engineNotifications);
+                Assert.True(action.Completion.IsCompletedSuccessfully);
 
-                FlowEngineEventArgs result = await run.WaitAsync(LifecycleTestTimeout);
-                Assert.Equal(StatusTypeEnum.Canceled, result.Status);
+                FlowRunResult result = await run.WaitAsync(LifecycleTestTimeout);
+                Assert.Same(action.TerminalResult, result);
+                Assert.Same(await action.Completion, result);
+                Assert.Equal(FlowStatus.Canceled, result.Status);
+                Assert.False(action.TryFinish());
                 Assert.False(control.IsRunning);
             }
             finally
@@ -74,30 +71,30 @@ public sealed class FlowEngineTeardownTests
             using var control = new FlowEngineControl(container, isAutoStartName: false, new FlowNodeManager());
             control.Load(CreateCanvas(new FlowWaitingTestNode()), waitReady: false);
             var end = Assert.Single(container.Nodes.Cast<STNode>().OfType<FlowWaitingTestNode>());
-            int engineNotifications = 0;
-            control.Finished += (_, _) => engineNotifications++;
 
             using var testCancellation = new CancellationTokenSource();
             FlowEngineRun execution = await control.StartAsync("FixtureStart", "SN-DETACH-TERMINAL", cancellationToken: testCancellation.Token);
             Assert.True(execution.Started);
-            Task<FlowEngineEventArgs> run = execution.Completion;
+            Task<FlowRunResult> run = execution.Completion;
             try
             {
                 CVStartCFC action = Assert.IsType<CVStartCFC>(end.LastStartedAction);
                 using var deferred = action.DeferFlowCompletionNotification();
                 action.Failed("terminal result before detach", "FailedNode", action.StartTime, "failed-id");
-                Assert.True(action.TryDoFinishing());
-                action.FireFinished();
+                Assert.True(action.TryFinish());
 
                 control.DetachNodeEditor();
 
-                Assert.False(action.TrackedCompletion.Task.IsCompleted);
+                Assert.False(action.Completion.IsCompleted);
+                Assert.False(run.IsCompleted);
+                Assert.Equal(FlowStatus.Failed, action.TerminalResult.Status);
                 deferred.Dispose();
-                Assert.True(action.TrackedCompletion.Task.IsCompletedSuccessfully);
-                Assert.Equal(0, engineNotifications);
+                Assert.True(action.Completion.IsCompletedSuccessfully);
 
-                FlowEngineEventArgs result = await run.WaitAsync(LifecycleTestTimeout);
-                Assert.Equal(StatusTypeEnum.Failed, result.Status);
+                FlowRunResult result = await run.WaitAsync(LifecycleTestTimeout);
+                Assert.Same(action.TerminalResult, result);
+                Assert.Same(await action.Completion, result);
+                Assert.Equal(FlowStatus.Failed, result.Status);
                 Assert.Equal("terminal result before detach", result.Message);
                 Assert.Equal("failed-id", result.ErrorNodeId);
             }

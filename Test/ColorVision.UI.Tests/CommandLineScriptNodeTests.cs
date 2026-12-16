@@ -34,15 +34,15 @@ public sealed class CommandLineScriptNodeTests
             if (stopBeforeDispatch)
             {
                 // The run event is synchronous and precedes queuing the script worker.
-                script.nodeRunEvent += (_, _) => graph.Start.Stop(SerialNumber);
+                script.nodeRunEvent += (_, _) => graph.Start.DispatchCommand(ActionTypeEnum.Stop, SerialNumber);
             }
 
-            Assert.True(graph.Start.TryStart(SerialNumber));
+            var action = graph.StartRun();
             var result = await graph.ScriptFinished.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            var outcome = await graph.FlowFinished.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var outcome = (await action.Completion.WaitAsync(TimeSpan.FromSeconds(10))).Status;
 
             Assert.Equal(!stopBeforeDispatch, File.Exists(marker));
-            Assert.Equal(stopBeforeDispatch ? StatusTypeEnum.Canceled : StatusTypeEnum.Completed, outcome);
+            Assert.Equal(stopBeforeDispatch ? FlowStatus.Canceled : FlowStatus.Completed, outcome);
             Assert.Equal(stopBeforeDispatch ? FlowFailureKind.Canceled : null, result.FailureKind);
         }
         finally
@@ -71,16 +71,16 @@ public sealed class CommandLineScriptNodeTests
                 """);
             var script = new ObservedScriptNode { ScriptType = CommandLineScriptType.PowerShell, ScriptFile = scriptFile };
             using var graph = new ScriptFlow(script);
-            Assert.True(graph.Start.TryStart(SerialNumber));
+            var action = graph.StartRun();
             Assert.True(await Task.Run(() => entered.WaitOne(TimeSpan.FromSeconds(10))));
-            CVStartCFC action = graph.Start.GetCFC(SerialNumber);
+            Assert.Same(action, graph.Start.GetCFC(SerialNumber));
 
-            graph.Start.Stop(SerialNumber);
+            graph.Start.DispatchCommand(ActionTypeEnum.Stop, SerialNumber);
             release.Set();
             var result = await graph.ScriptFinished.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.True(SpinWait.SpinUntil(() => !script.HasPendingRun(SerialNumber), TimeSpan.FromSeconds(10)));
 
-            Assert.Equal(StatusTypeEnum.Canceled, await graph.FlowFinished.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+            Assert.Equal(FlowStatus.Canceled, (await action.Completion.WaitAsync(TimeSpan.FromSeconds(10))).Status);
             Assert.DoesNotContain(action.Data.Keys, key => key.EndsWith(".Result", StringComparison.Ordinal));
             Assert.Equal(1, graph.DownstreamTransfers); // Only the stop notification reaches downstream.
             Assert.Equal(FlowFailureKind.Canceled, result.FailureKind);
@@ -125,13 +125,13 @@ public sealed class CommandLineScriptNodeTests
             script.nodeRunEvent += (_, args) => started.Add(args);
             script.nodeEndEvent += (_, args) => completed.Writer.TryWrite(args);
 
-            Assert.True(graph.Start.TryStart(SerialNumber));
+            var action = graph.StartRun();
             Assert.True(await Task.Run(() => firstEntered.WaitOne(deadline)));
-            graph.Start.Stop(SerialNumber);
-            Assert.Equal(StatusTypeEnum.Canceled, await graph.FlowFinished.Task.WaitAsync(deadline));
+            graph.Start.DispatchCommand(ActionTypeEnum.Stop, SerialNumber);
+            Assert.Equal(FlowStatus.Canceled, (await action.Completion.WaitAsync(deadline)).Status);
 
             script.Arguments = $"-Gate {gateName}-Retry";
-            Assert.True(graph.Start.TryStart(SerialNumber));
+            var retry = graph.StartRun();
             Assert.True(await Task.Run(() => retryEntered.WaitOne(deadline)));
             firstRelease.Set();
             FlowEngineNodeEndEventArgs canceled = await completed.Reader.ReadAsync().AsTask().WaitAsync(deadline);
@@ -140,6 +140,8 @@ public sealed class CommandLineScriptNodeTests
             retryRelease.Set();
             FlowEngineNodeEndEventArgs succeeded = await completed.Reader.ReadAsync().AsTask().WaitAsync(deadline);
             Assert.Equal(0, succeeded.RecvStatusCode);
+            Assert.Equal(FlowStatus.Completed, (await retry.Completion.WaitAsync(deadline)).Status);
+            Assert.NotEqual(action.RuntimeResources.ExecutionId, retry.RuntimeResources.ExecutionId);
             Assert.True(SpinWait.SpinUntil(() => !script.HasPendingRun(SerialNumber), deadline));
 
             Assert.Equal(2, started.Count);
@@ -172,9 +174,9 @@ public sealed class CommandLineScriptNodeTests
         using var graph = new ScriptFlow(script);
         TimeSpan deadline = TimeSpan.FromSeconds(10);
 
-        Assert.True(graph.Start.TryStart(SerialNumber));
+        var action = graph.StartRun();
         FlowEngineNodeEndEventArgs result = await graph.ScriptFinished.Task.WaitAsync(deadline);
-        Assert.Equal(StatusTypeEnum.OverTime, await graph.FlowFinished.Task.WaitAsync(deadline));
+        Assert.Equal(FlowStatus.OverTime, (await action.Completion.WaitAsync(deadline)).Status);
         Assert.True(SpinWait.SpinUntil(() => !script.HasPendingRun(SerialNumber), deadline));
 
         Assert.Equal(-2, result.RecvStatusCode);
@@ -188,9 +190,9 @@ public sealed class CommandLineScriptNodeTests
         using var graph = new ScriptFlow(script);
         TimeSpan deadline = TimeSpan.FromSeconds(10);
 
-        Assert.True(graph.Start.TryStart(SerialNumber));
+        var action = graph.StartRun();
         FlowEngineNodeEndEventArgs result = await graph.ScriptFinished.Task.WaitAsync(deadline);
-        Assert.Equal(StatusTypeEnum.Failed, await graph.FlowFinished.Task.WaitAsync(deadline));
+        Assert.Equal(FlowStatus.Failed, (await action.Completion.WaitAsync(deadline)).Status);
         Assert.True(SpinWait.SpinUntil(() => !script.HasPendingRun(SerialNumber), deadline));
 
         Assert.Equal(-1, result.RecvStatusCode);
@@ -224,9 +226,9 @@ public sealed class CommandLineScriptNodeTests
             using var graph = new ScriptFlow(script);
             TimeSpan deadline = TimeSpan.FromSeconds(15);
 
-            Assert.True(graph.Start.TryStart(SerialNumber));
+            var action = graph.StartRun();
             FlowEngineNodeEndEventArgs result = await graph.ScriptFinished.Task.WaitAsync(deadline);
-            Assert.Equal(StatusTypeEnum.Completed, await graph.FlowFinished.Task.WaitAsync(deadline));
+            Assert.Equal(FlowStatus.Completed, (await action.Completion.WaitAsync(deadline)).Status);
             Assert.Equal(0, result.RecvStatusCode);
             using var payload = JsonDocument.Parse(result.RecvPayload!);
             Assert.Equal(stdout, payload.RootElement.GetProperty("StandardOutput").GetString());
@@ -244,11 +246,11 @@ public sealed class CommandLineScriptNodeTests
     {
         var script = new ObservedScriptNode { ScriptType = CommandLineScriptType.Cmd, CommandText = "exit /b 0" };
         using var graph = new ScriptFlow(script);
-        script.nodeEndEvent += (_, _) => graph.Start.Stop(SerialNumber);
+        script.nodeEndEvent += (_, _) => graph.Start.DispatchCommand(ActionTypeEnum.Stop, SerialNumber);
 
-        Assert.True(graph.Start.TryStart(SerialNumber));
+        var action = graph.StartRun();
         var result = await graph.ScriptFinished.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Equal(StatusTypeEnum.Canceled, await graph.FlowFinished.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        Assert.Equal(FlowStatus.Canceled, (await action.Completion.WaitAsync(TimeSpan.FromSeconds(10))).Status);
         Assert.True(SpinWait.SpinUntil(() => !script.HasPendingRun(SerialNumber), TimeSpan.FromSeconds(10)));
 
         Assert.Equal(0, result.RecvStatusCode);
@@ -267,7 +269,6 @@ public sealed class CommandLineScriptNodeTests
         private int downstreamTransfers;
         public FlowGraphTestStartNode Start { get; } = new();
         public int DownstreamTransfers => Volatile.Read(ref downstreamTransfers);
-        public TaskCompletionSource<StatusTypeEnum> FlowFinished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource<FlowEngineNodeEndEventArgs> ScriptFinished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public ScriptFlow(CommandLineScriptNode script)
@@ -285,9 +286,10 @@ public sealed class CommandLineScriptNodeTests
                 if (args.TargetOption.Data is CVStartCFC)
                     Interlocked.Increment(ref downstreamTransfers);
             };
-            Start.Finished += (_, args) => FlowFinished.TrySetResult(args.Status);
             script.nodeEndEvent += (_, args) => ScriptFinished.TrySetResult(args);
         }
+
+        public CVStartCFC StartRun() => Assert.IsType<CVStartCFC>(Start.TryStartRun(SerialNumber));
 
         public void Dispose() => graph.Dispose();
     }

@@ -74,15 +74,6 @@ namespace ColorVision.Engine.FlowProcessing
             _executionSession.IsCurrentBatchActive;
 
         /// <summary>
-        /// The graph engine has stopped. Post-processing may still be running.
-        /// </summary>
-        public event EventHandler<FlowControlData>? EngineExecutionCompleted
-        {
-            add => _executionSession.EngineExecutionCompleted += value;
-            remove => _executionSession.EngineExecutionCompleted -= value;
-        }
-
-        /// <summary>
         /// The graph engine and all post-processing have reached a final
         /// business outcome.
         /// </summary>
@@ -585,19 +576,13 @@ namespace ColorVision.Engine.FlowProcessing
             return _executionSession.SelectFlowTemplateAsync(flowTemplate, allowEmptyFlow, replacementMode);
         }
 
-        internal Task<FlowControlData?> RunFlowAndWaitAsync(
-            TemplateModel<FlowParam>? flowTemplate = null)
-        {
-            return _executionSession.RunFlowAndWaitAsync(flowTemplate: flowTemplate);
-        }
-
-        internal Task<FlowRunFinalizedData?> RunFlowAndWaitForFinalizationAsync(
+        internal Task<FlowRunFinalizedData?> RunFlowAsync(
             TemplateModel<FlowParam>? flowTemplate = null,
             bool reportStartupFailures = false,
             TimeSpan? executionTimeout = null,
             CancellationToken cancellationToken = default)
         {
-            return _executionSession.RunFlowAndWaitForFinalizationAsync(flowTemplate: flowTemplate,
+            return _executionSession.RunFlowAsync(flowTemplate: flowTemplate,
                 reportStartupFailures: reportStartupFailures, executionTimeout: executionTimeout, cancellationToken: cancellationToken);
         }
 

@@ -17,7 +17,7 @@ public class CVLoopCFC
 	public string NodeName;
 
 	public CVLoopCFC(CVStartCFC startCFC, string nodeName)
-		: this(startCFC.GetStartNode(), startCFC.GetSerialNumber(), nodeName, startCFC)
+		: this(startCFC.StartNode, startCFC.SerialNumber, nodeName, startCFC)
 	{
 	}
 

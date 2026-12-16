@@ -77,7 +77,7 @@ internal sealed class LocalCameraMotorExecution : FlowLocalExecution
 
     public override object Complete(CVStartCFC action)
     {
-        if (action.RuntimeResources.IsDisposed || action.IsDel || action.TryGetStopStatus(out _))
+        if (action.ShouldStop)
             throw new OperationCanceledException("流程已停止，本地电机结果不再交接。");
         if (!string.Equals(action.SerialNumber, serialNumber, StringComparison.Ordinal))
             throw new InvalidOperationException("本地电机结果与当前流程批次不匹配。");

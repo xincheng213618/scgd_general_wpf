@@ -7,13 +7,9 @@ using FlowEngineLib.Base;
 
 namespace FlowEngineLib;
 
-/// <summary>Acceptance is available immediately after dispatch, even when completion takes longer.</summary>
-public sealed record FlowEngineRun(bool Started, Task<FlowEngineEventArgs> Completion);
-
 public partial class FlowEngineControl
 {
 	private CancellationTokenSource activeCancellation;
-	private CVStartCFC activeAction;
 
 	public event PropertyChangedEventHandler PropertyChanged;
 
@@ -34,8 +30,8 @@ public partial class FlowEngineControl
 		ValidateExecutionTimeout(executionTimeout);
 
 		serialNumber = ColorVision.Common.Utilities.Tool.SanitizeFileName(serialNumber);
-		FlowEngineRun Rejected(string message, StatusTypeEnum status = StatusTypeEnum.Failed) =>
-			new(false, Task.FromResult(new FlowEngineEventArgs(startNodeName, serialNumber, status, 0, message)));
+		FlowEngineRun Rejected(string message, FlowStatus status = FlowStatus.Failed) =>
+			new(false, Task.FromResult(new FlowRunResult(startNodeName, serialNumber, status, 0, message)));
 
 		CancellationTokenSource execution;
 		lock (stateLock)
@@ -65,17 +61,15 @@ public partial class FlowEngineControl
 				FlowServiceManager.Instance.AddMQTTService(services);
 
 			token.ThrowIfCancellationRequested();
-			action = TryStartRun(startNodeName, serialNumber, execution, initializeRuntimeResources);
+			action = TryStartRun(startNodeName, serialNumber, token, initializeRuntimeResources);
 			if (action == null)
 				return Rejected("Flow start was rejected.");
 
-			lock (stateLock)
-				activeAction = action;
 			return new FlowEngineRun(true, WaitForCompletionAsync(action, execution, executionTimeout));
 		}
 		catch (OperationCanceledException) when (execution.IsCancellationRequested)
 		{
-			return Rejected("Flow execution was canceled before it started.", StatusTypeEnum.Canceled);
+			return Rejected("Flow execution was canceled before it started.", FlowStatus.Canceled);
 		}
 		finally
 		{
@@ -84,35 +78,23 @@ public partial class FlowEngineControl
 		}
 	}
 
-	/// <summary>Stops only the run captured here. A previously committed result always wins.</summary>
-	public FlowEngineEventArgs Stop()
+	/// <summary>Request cancellation of this run only. Its completion task owns the outcome.</summary>
+	public void Stop()
 	{
 		CancellationTokenSource execution;
-		CVStartCFC action;
 		lock (stateLock)
-		{
 			execution = activeCancellation;
-			action = activeAction;
-		}
 
-		try
-		{
-			return action == null ? null : StopRun(action, timedOut: false);
-		}
-		finally
-		{
-			// Interrupt readiness or a wait for a deferred notification, never a later run.
-			try { execution?.Cancel(); }
-			catch (ObjectDisposedException) { }
-		}
+		try { execution?.Cancel(); }
+		catch (ObjectDisposedException) { } // Completion may have released the captured run.
 	}
 
-	private async Task<FlowEngineEventArgs> WaitForCompletionAsync(CVStartCFC action,
+	private async Task<FlowRunResult> WaitForCompletionAsync(CVStartCFC action,
 		CancellationTokenSource execution, TimeSpan? executionTimeout)
 	{
 		try
 		{
-			return await action.TrackedCompletion.Task
+			return await action.Completion
 				.WaitAsync(executionTimeout ?? Timeout.InfiniteTimeSpan, execution.Token).ConfigureAwait(false);
 		}
 		catch (OperationCanceledException) when (execution.IsCancellationRequested)
@@ -129,21 +111,18 @@ public partial class FlowEngineControl
 		}
 	}
 
-	private static FlowEngineEventArgs StopRun(CVStartCFC action, bool timedOut)
+	private static FlowRunResult StopRun(CVStartCFC action, bool timedOut)
 	{
 		if (action.TerminalResult is { } committed)
 			return committed;
-		action.GetStartNode().TryStopRun(action, timedOut);
-		return action.TerminalResult;
+		action.StartNode.TryStopRun(action, timedOut);
+		return action.TerminalResult ?? throw new InvalidOperationException("The active flow stopped without an outcome.");
 	}
 
 	private void ReleaseExecution(CancellationTokenSource execution)
 	{
 		lock (stateLock)
-		{
-			activeAction = null;
 			activeCancellation = null;
-		}
 		execution.Dispose();
 		NotifyRunningChanged();
 	}

@@ -183,7 +183,7 @@ public sealed class FlowPoiExecutionService
         manager.BatchRecord += CaptureBatch;
         try
         {
-            FlowRunFinalizedData? finalized = await manager.RunFlowAndWaitForFinalizationAsync(template);
+            FlowRunFinalizedData? finalized = await manager.RunFlowAsync(template);
             if (finalized == null)
                 throw new FlowPoiExecutionException(409, "流程未能启动：请检查流程占用、未保存的画布、起始节点及设备/服务连接。");
 

@@ -58,7 +58,7 @@ internal sealed class LocalPGFlowExecution : FlowLocalExecution
     }
     public override object Complete(CVStartCFC action)
     {
-        if (action.RuntimeResources.IsDisposed || action.IsDel || action.TryGetStopStatus(out _)) throw new OperationCanceledException("流程已停止，丢弃本地 PG 结果。");
+        if (action.ShouldStop) throw new OperationCanceledException("流程已停止，丢弃本地 PG 结果。");
         action.Data["LocalPG"] = result!;
         device.PublishLocalPGResult(result);
         return result ?? new { Message = "ok" };

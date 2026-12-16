@@ -14,10 +14,10 @@ namespace ColorVision.UI.Tests;
 public sealed class ServerTransactionOwnershipTests
 {
     [Theory]
-    [InlineData(StatusTypeEnum.Runing)]
-    [InlineData(StatusTypeEnum.Canceled)]
-    [InlineData(StatusTypeEnum.Completed)]
-    public void LateInputCannotChangeTheServerCommandOfASameSerialRetry(StatusTypeEnum lateStatus) => StaTest.Run(() =>
+    [InlineData(FlowStatus.Runing)]
+    [InlineData(FlowStatus.Canceled)]
+    [InlineData(FlowStatus.Completed)]
+    public void LateInputCannotChangeTheServerCommandOfASameSerialRetry(FlowStatus lateStatus) => StaTest.Run(() =>
     {
         using var graph = new ServerGraph();
         CVTransAction first = graph.StartRun();
@@ -25,7 +25,7 @@ public sealed class ServerTransactionOwnershipTests
         graph.StopRun();
         CVTransAction retry = graph.StartRun();
         DateTime commandStarted = retry.startTime = new DateTime(2026, 1, 1);
-        late.SetStatusType(lateStatus);
+        late.FlowStatus = lateStatus;
 
         graph.Server.Input.ReceiveData(late);
 
@@ -85,7 +85,8 @@ public sealed class ServerTransactionOwnershipTests
         var retryEnd = ends.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
         Assert.Equal((retryId, (int?)0, (FlowFailureKind?)null), (retryEnd.RecvMsgId, retryEnd.RecvStatusCode, retryEnd.FailureKind));
         Assert.Equal((retry.trans_action.RuntimeResources, 202), Assert.Single(observer.RunningOutputs));
-        Assert.Equal(StatusTypeEnum.Completed, retry.trans_action.FinishedStatus);
+        var result = retry.trans_action.Completion.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+        Assert.Equal(FlowStatus.Completed, result.Status);
         Assert.False(ends.Reader.TryRead(out _));
     });
 
@@ -102,7 +103,7 @@ public sealed class ServerTransactionOwnershipTests
         var finishingEntered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var finishStop = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         TimeSpan deadline = TimeSpan.FromSeconds(5);
-        Task<bool> stop = Task.Run(() => root.TryDoFinishing(() =>
+        Task<bool> stop = Task.Run(() => root.TryFinish(() =>
         {
             finishingEntered.TrySetResult();
             finishStop.Task.WaitAsync(deadline).GetAwaiter().GetResult();
@@ -131,7 +132,8 @@ public sealed class ServerTransactionOwnershipTests
         graph.StartRun();
         var stopped = Assert.IsType<CVStartCFC>(graph.Start.GetCFC(ServerGraph.SerialNumber));
         graph.StopRun();
-        Assert.Equal(StatusTypeEnum.Canceled, stopped.FinishedStatus);
+        var result = stopped.Completion.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+        Assert.Equal(FlowStatus.Canceled, result.Status);
         Assert.True(stopped.RuntimeResources.IsDisposed);
         graph.Server.EnableTerminalCleanup();
         var ended = new TaskCompletionSource<FlowEngineNodeEndEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -144,7 +146,7 @@ public sealed class ServerTransactionOwnershipTests
 
         FlowEngineNodeEndEventArgs outcome = ended.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
         Assert.Equal((commandId, (int?)0, (FlowFailureKind?)null), (outcome.RecvMsgId, outcome.RecvStatusCode, outcome.FailureKind));
-        Assert.Equal(StatusTypeEnum.Canceled, stopped.FinishedStatus);
+        Assert.Same(result, stopped.TerminalResult);
     });
 
     [Fact]
@@ -152,7 +154,7 @@ public sealed class ServerTransactionOwnershipTests
     {
         using var graph = new ServerGraph();
         CVTransAction first = graph.StartRun();
-        graph.Start.BeforeTerminalTransfer = () => Assert.True(graph.Start.TryStart(ServerGraph.SerialNumber));
+        graph.Start.BeforeTerminalTransfer = () => Assert.NotNull(graph.Start.TryStartRun(ServerGraph.SerialNumber));
 
         graph.StopRun();
 
@@ -176,7 +178,7 @@ public sealed class ServerTransactionOwnershipTests
         if (restartInOverride)
             graph.Server.BeforeRelease = () => retry = graph.StartRun();
 
-        Assert.True(root.TryDoFinishing());
+        Assert.True(root.TryFinish());
 
         Assert.Equal(1, graph.Server.ReleaseCount);
         Assert.Same(retry, graph.Server.PendingRun);
@@ -197,7 +199,7 @@ public sealed class ServerTransactionOwnershipTests
         graph.StartRun();
         CVStartCFC root = Assert.IsType<CVStartCFC>(graph.Start.GetCFC(ServerGraph.SerialNumber));
 
-        Assert.True(root.TryDoFinishing());
+        Assert.True(root.TryFinish());
         Task release = Assert.IsAssignableFrom<Task>(graph.Server.DeferredRelease);
         CVTransAction retry = graph.StartRun();
         resumeRelease.SetResult();
@@ -225,11 +227,11 @@ public sealed class ServerTransactionOwnershipTests
 
         internal CVTransAction StartRun()
         {
-            Assert.True(Start.TryStart(SerialNumber));
+            Assert.NotNull(Start.TryStartRun(SerialNumber));
             return Assert.IsType<CVTransAction>(Server.PendingRun);
         }
 
-        internal void StopRun() => Start.Stop(SerialNumber);
+        internal void StopRun() => Start.DispatchCommand(ActionTypeEnum.Stop, SerialNumber);
 
         internal RecordingEndNode ObserveResults()
         {
@@ -242,7 +244,7 @@ public sealed class ServerTransactionOwnershipTests
 
         public void Dispose()
         {
-            Start.StopAll();
+            Start.StopForTeardown();
             Start.Dispose();
             container.Dispose();
         }

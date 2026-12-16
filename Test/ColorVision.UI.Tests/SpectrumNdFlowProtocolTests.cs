@@ -38,11 +38,9 @@ public sealed class SpectrumNdFlowProtocolTests
             Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(wheel.GetAllInputOptions()[0], false));
             Assert.Equal(ConnectionStatus.Connected, wheel.GetAllOutputOptions()[0].ConnectOption(end.m_in_start, false));
             using var engine = new FlowEngineControl(graph, false, new FlowNodeManager()) { PersistResults = false };
-            var completion = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-            engine.Finished += (_, result) => completion.TrySetResult(result);
-            Assert.True(engine.TryStartNode(start.NodeName, "no-remote-spectrum-wheel"));
-            var result = completion.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
-            Assert.Equal(StatusTypeEnum.Failed, result.Status);
+            var run = engine.StartReadyRun(start.NodeName, "no-remote-spectrum-wheel");
+            var result = run.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+            Assert.Equal(FlowStatus.Failed, result.Status);
             Assert.Equal(0, start.PublishCount);
         }
         finally

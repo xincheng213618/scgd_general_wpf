@@ -939,7 +939,7 @@ namespace ProjectARVRPro
             if (!_isRunAllRunning && flowEngine.IsRunning && _currentFlowBatch is { } receipt)
             {
                 // The run's completion owns the outcome, including a finish committed just before Stop.
-                receipt.RequestUserStop(flowEngine);
+                receipt.RequestUserStop();
                 return;
             }
 
@@ -1090,7 +1090,7 @@ namespace ProjectARVRPro
                 if (_isDisposed) return false;
                 if (!run.Started)
                 {
-                    FlowControlData rejected = await receipt.AwaitCompletionAsync(run);
+                    FlowRunResult rejected = await receipt.AwaitCompletionAsync(run);
                     if (_isDisposed) return false;
                     await HandleFlowStartFailureAsync(rejected, receipt);
                     return false;
@@ -1107,14 +1107,15 @@ namespace ProjectARVRPro
                 if (_isDisposed) return false;
                 if (CurrentFlowResult != null)
                 {
+                    CurrentFlowResult.FlowStatus = FlowStatus.Canceled;
                     var receipt = _currentFlowBatch;
                     if (receipt != null)
                     {
-                        var terminal = await receipt.StopAsync(flowEngine) ?? CreateLocalFlowResult(StatusTypeEnum.Canceled, "测试已取消", stopwatch.ElapsedMilliseconds);
+                        var terminal = await receipt.StopAsync()
+                            ?? new FlowRunResult(string.Empty, receipt.Code, FlowStatus.Canceled, stopwatch.ElapsedMilliseconds, "测试已取消");
                         if (_isDisposed) return false;
                         await FinalizeCurrentFlowRunAsync(terminal, receipt);
                     }
-                    CurrentFlowResult.FlowStatus = FlowStatus.Canceled;
                     RecordFlowFailure("测试已取消");
                     SaveFlowResult(CurrentFlowResult, receipt);
                     SaveObjectiveTestResultRecord(CurrentFlowResult);
@@ -1136,7 +1137,8 @@ namespace ProjectARVRPro
                     var receipt = _currentFlowBatch;
                     if (receipt != null)
                     {
-                        var terminal = await receipt.StopAsync(flowEngine) ?? CreateLocalFlowResult(StatusTypeEnum.Failed, CurrentFlowResult.Msg, stopwatch.ElapsedMilliseconds);
+                        var terminal = await receipt.StopAsync()
+                            ?? new FlowRunResult(string.Empty, receipt.Code, FlowStatus.Failed, stopwatch.ElapsedMilliseconds, CurrentFlowResult.Msg);
                         if (_isDisposed) return false;
                         await FinalizeCurrentFlowRunAsync(terminal, receipt);
                     }
@@ -1203,36 +1205,24 @@ namespace ProjectARVRPro
             return receipt;
         }
 
-        private FlowControlData CreateLocalFlowResult(StatusTypeEnum status, string message, long elapsedMilliseconds) =>
-            new()
-            {
-                SerialNumber = CurrentFlowResult.Code,
-                Status = status,
-                Message = message,
-                TotalTime = elapsedMilliseconds
-            };
-
-        private async Task FinalizeCurrentFlowRunAsync(FlowControlData flowResult, ArvrFlowBatchReceipt? receipt)
+        private async Task FinalizeCurrentFlowRunAsync(FlowRunResult flowResult, ArvrFlowBatchReceipt receipt)
         {
-            string serialNumber = string.IsNullOrWhiteSpace(flowResult.SerialNumber)
-                ? CurrentFlowResult.Code
-                : flowResult.SerialNumber;
-            if (receipt != null && (!ReferenceEquals(_currentFlowBatch, receipt)
-                || !string.Equals(receipt.Code, serialNumber, StringComparison.Ordinal)))
+            if (!ReferenceEquals(_currentFlowBatch, receipt) || !string.Equals(receipt.Code, flowResult.SerialNumber, StringComparison.Ordinal))
                 return;
 
+            string serialNumber = receipt.Code;
             long elapsedMilliseconds = Math.Max(0, stopwatch.ElapsedMilliseconds);
             CurrentFlowResult.RunTime = elapsedMilliseconds;
-            CurrentFlowResult.FlowStatus = flowResult.FlowStatus;
+            CurrentFlowResult.FlowStatus = flowResult.Status;
 
             long runRecordStarted = Stopwatch.GetTimestamp();
-            bool deferDiagnostics = !_isDisposed && flowResult.FlowStatus == FlowStatus.Completed;
+            bool deferDiagnostics = !_isDisposed && flowResult.Status == FlowStatus.Completed;
             _currentFlowDiagnosticsDeferred = deferDiagnostics;
             Task diagnosticsBackpressure = Task.CompletedTask;
             if (deferDiagnostics)
             {
                 Task<int> runWrite = FlowNodeRecordDataBaseHelper.QueueFlowRunAsync(
-                    _currentFlowTemplateId, FlowName, serialNumber, flowResult.FlowStatus, elapsedMilliseconds);
+                    _currentFlowTemplateId, FlowName, serialNumber, flowResult.Status, elapsedMilliseconds);
                 _currentFlowRunRecordMs = Stopwatch.GetElapsedTime(runRecordStarted).TotalMilliseconds;
                 long recorderStarted = Stopwatch.GetTimestamp();
                 // CompleteRunAsync seals this recorder before its first await so the next run can start independently.
@@ -1240,35 +1230,30 @@ namespace ProjectARVRPro
                     ? _flowNodeExecutionRecorder.CompleteRunAsync(flushTimeout: TimeSpan.FromSeconds(5))
                     : null;
                 _currentNodeRecorderFlushMs = Stopwatch.GetElapsedTime(recorderStarted).TotalMilliseconds;
-                Task completion = ObserveFlowDiagnosticsAsync(serialNumber, CurrentFlowResult.BatchId,
+                Task completion = ObserveFlowDiagnosticsAsync(serialNumber, receipt.BatchId,
                     runRecordStarted, runWrite, recorderWrite);
                 diagnosticsBackpressure = _flowDiagnosticsWrites.Track(serialNumber, completion);
             }
             else
             {
                 FlowNodeRecordDataBaseHelper.RecordFlowRun(
-                    _currentFlowTemplateId, FlowName, serialNumber, flowResult.FlowStatus, elapsedMilliseconds);
+                    _currentFlowTemplateId, FlowName, serialNumber, flowResult.Status, elapsedMilliseconds);
                 _currentFlowRunRecordMs = Stopwatch.GetElapsedTime(runRecordStarted).TotalMilliseconds;
             }
 
             // Once a terminal write owns the batch, closing the window must drain it
             // rather than write a second, canceled state for that same run.
-            int batchId = receipt?.BatchId ?? CurrentFlowResult.BatchId;
+            int batchId = receipt.BatchId;
             _currentFlowBatch = null;
 
             long batchFinalizeStarted = Stopwatch.GetTimestamp();
             try
             {
-                if (receipt != null)
-                {
-                    receipt.SetOutcome(flowResult, elapsedMilliseconds);
-                    if (!_isDisposed && flowResult.FlowStatus == FlowStatus.Completed)
-                        await BatchFinalization.RunAsync(receipt.WriteOutcome);
-                    else
-                        receipt.WriteOutcome();
-                }
-                else if (batchId > 0)
-                    log.Warn($"回写流程批次缺少原数据库连接 => batchId={batchId}, serialNumber={serialNumber}");
+                receipt.SetOutcome(flowResult, elapsedMilliseconds);
+                if (deferDiagnostics)
+                    await BatchFinalization.RunAsync(receipt.WriteOutcome);
+                else
+                    receipt.WriteOutcome();
             }
             catch (Exception ex)
             {
@@ -1290,6 +1275,7 @@ namespace ProjectARVRPro
                     log.Warn($"等待流程诊断写入队列超时 => serialNumber={serialNumber}");
                 _currentFlowDiagnosticsBackpressureMs = Stopwatch.GetElapsedTime(backpressureStarted).TotalMilliseconds;
             }
+            _currentFlowFinalizeMilliseconds = (long)Stopwatch.GetElapsedTime(runRecordStarted).TotalMilliseconds;
         }
 
         private static async Task ObserveFlowDiagnosticsAsync(string serialNumber, int batchId, long queuedAt,
@@ -1349,12 +1335,12 @@ namespace ProjectARVRPro
             stepBar.Start(normalizedStepIndex);
         }
 
-        private async Task HandleFlowStartFailureAsync(FlowControlData failure, ArvrFlowBatchReceipt receipt)
+        private async Task HandleFlowStartFailureAsync(FlowRunResult failure, ArvrFlowBatchReceipt receipt)
         {
             stopwatch.Stop();
             timer.Change(Timeout.Infinite, 500);
             CurrentFlowResult.FlowCompletedAt = DateTime.Now;
-            string message = failure.FlowStatus == FlowStatus.Canceled ? "测试已取消" : FlowStartRejectedMessage;
+            string message = failure.Status == FlowStatus.Canceled ? "测试已取消" : FlowStartRejectedMessage;
             CurrentFlowResult.Msg = message;
             await FinalizeCurrentFlowRunAsync(failure, receipt);
             if (_isDisposed) return;
@@ -1408,8 +1394,7 @@ namespace ProjectARVRPro
 
         private void RecordFlowFailure(string? message, int code = -1)
         {
-            string normalizedMessage = string.IsNullOrWhiteSpace(message) ? "ARVR Test Fail" : message.Trim();
-            string failureMessage = normalizedMessage;
+            string failureMessage = string.IsNullOrWhiteSpace(message) ? "ARVR Test Fail" : message.Trim();
 
             _lastFlowFailureMessage = failureMessage;
             _firstFlowFailure ??= (code, failureMessage);
@@ -1463,18 +1448,42 @@ namespace ProjectARVRPro
 
         private async Task ObserveSingleFlowAsync(FlowEngineRun run, ArvrFlowBatchReceipt receipt)
         {
+            var observedResult = CurrentFlowResult;
             try
             {
-                FlowControlData flowResult = await receipt.AwaitCompletionAsync(run);
+                FlowRunResult flowResult = await receipt.AwaitCompletionAsync(run);
                 if (_isDisposed || !ReferenceEquals(_currentFlowBatch, receipt) || !_isFlowLifecycleActive)
                     return;
 
-                await CompleteSingleFlowAsync(flowResult, receipt);
+                _isFlowCompletionPending = true;
+                bool completed = flowResult.Status == FlowStatus.Completed;
+                if (completed)
+                    BatchFinalization.BeginCompletion();
+                (bool switchNext, SocketResponse? response) handoff;
+                try
+                {
+                    UpdateTestButtonState();
+                    handoff = await ProcessSingleFlowCompletionAsync(flowResult, receipt);
+                }
+                finally
+                {
+                    _isFlowCompletionPending = false;
+                    if (completed)
+                        EndFlowBatchCompletion();
+                    UpdateTestButtonState();
+                }
+
+                // The station can reply as soon as it sees the notification. Release
+                // the completion guard before advertising that it may advance.
+                if (!_isDisposed && handoff.response != null)
+                    SendCompletedTestResponse(handoff.response);
+                else if (!_isDisposed && handoff.switchNext && !BatchFinalization.CloseRequested)
+                    SwitchPG();
             }
             catch (Exception ex)
             {
                 log.Error($"流程结果处理异常 => code={receipt.Code}", ex);
-                if (_isDisposed || CurrentFlowResult?.Code != receipt.Code)
+                if (_isDisposed || !ReferenceEquals(CurrentFlowResult, observedResult))
                     return;
 
                 _isFlowLifecycleActive = false;
@@ -1482,59 +1491,26 @@ namespace ProjectARVRPro
             }
         }
 
-        private async Task CompleteSingleFlowAsync(FlowControlData flowResult, ArvrFlowBatchReceipt receipt)
-        {
-            _isFlowCompletionPending = true;
-            bool completed = flowResult.FlowStatus == FlowStatus.Completed;
-            if (completed)
-                BatchFinalization.BeginCompletion();
-            (bool switchNext, SocketResponse? response) handoff;
-            try
-            {
-                UpdateTestButtonState();
-                handoff = await ProcessSingleFlowCompletionAsync(flowResult, receipt);
-            }
-            finally
-            {
-                _isFlowCompletionPending = false;
-                if (completed)
-                    EndFlowBatchCompletion();
-                UpdateTestButtonState();
-            }
-
-            // The station can reply as soon as it sees the notification. Release
-            // the completion guard before advertising that it may advance.
-            if (!_isDisposed && handoff.response != null)
-                SendCompletedTestResponse(handoff.response);
-            else if (!_isDisposed && handoff.switchNext && !BatchFinalization.CloseRequested)
-                SwitchPG();
-        }
-
-        private async Task<(bool SwitchNext, SocketResponse? Response)> ProcessSingleFlowCompletionAsync(FlowControlData flowResult, ArvrFlowBatchReceipt receipt)
+        private async Task<(bool SwitchNext, SocketResponse? Response)> ProcessSingleFlowCompletionAsync(FlowRunResult flowResult, ArvrFlowBatchReceipt receipt)
         {
             stopwatch.Stop();
             CurrentFlowResult.FlowCompletedAt = DateTime.Now;
             timer.Change(Timeout.Infinite, 500); // 停止定时器
 
             log.Debug($"流程执行Elapsed Time: {stopwatch.ElapsedMilliseconds} ms");
-            Stopwatch flowFinalizeStopwatch = Stopwatch.StartNew();
             await FinalizeCurrentFlowRunAsync(flowResult, receipt);
             if (_isDisposed)
                 return default;
-            flowFinalizeStopwatch.Stop();
-            _currentFlowFinalizeMilliseconds = Math.Max(0, flowFinalizeStopwatch.ElapsedMilliseconds);
-            string statusName = flowResult.FlowStatus.ToString();
-            string message = flowResult.Message ?? statusName;
-            ShowExecutionResult(statusName, message);
+            string statusName = flowResult.Status.ToString();
+            string message = flowResult.Message;
 
-            if (flowResult.FlowStatus == FlowStatus.Completed)
+            if (flowResult.Status == FlowStatus.Completed)
             {
-                _flowRuntimeEstimates.RecordCompleted(_currentRuntimeEstimateKey, stopwatch.ElapsedMilliseconds);
-                CurrentFlowResult.Msg = "Completed";
+                ShowExecutionResult(statusName, message);
                 bool processingSucceeded;
                 try
                 {
-                    processingSucceeded = await Processing(flowResult.SerialNumber, receipt);
+                    processingSucceeded = await ProcessCompletedFlowAsync(receipt);
                 }
                 catch (Exception ex)
                 {
@@ -1563,7 +1539,7 @@ namespace ProjectARVRPro
                 TryCount = 0;
                 return (switchNext, response);
             }
-            else if (flowResult.FlowStatus == FlowStatus.OverTime)
+            else if (flowResult.Status == FlowStatus.OverTime)
             {
                 log.Warn("流程运行超时，正在重新尝试");
                 CurrentFlowResult.MarkTimedOutAttempt(message);
@@ -1578,6 +1554,7 @@ namespace ProjectARVRPro
 
                 if (TryCount < ProjectARVRProConfig.Instance.TryCountMax && (_luxSession != null || retryFlow.HasValue))
                 {
+                    ShowExecutionResult(statusName, message);
                     await Task.Delay(200);
                     if (_isDisposed || BatchFinalization.CloseRequested)
                         return default;
@@ -1609,12 +1586,11 @@ namespace ProjectARVRPro
                 log.Error("流程运行失败" + statusName + message);
                 CurrentFlowResult.Msg = message;
                 await ExecuteProcessFailureAsync(_currentFlowProcess, receipt);
-                RecordFlowFailure(CurrentFlowResult.Msg, _firstFlowFailure?.Code ?? -1);
+                RecordFlowFailure(CurrentFlowResult.Msg);
                 TryAttachCapturedImage(CurrentFlowResult, receipt);
 
                 SaveFlowResult(CurrentFlowResult, receipt);
                 SaveObjectiveTestResultRecord(CurrentFlowResult);
-                ShowExecutionResult(statusName, CurrentFlowResult.Msg);
 
                 TryCount = 0;
 
@@ -1625,18 +1601,21 @@ namespace ProjectARVRPro
                     return default;
                 }
                 _isFlowLifecycleActive = false;
-                if (flowResult.FlowStatus != FlowStatus.Canceled && ProjectARVRProConfig.Instance.AllowTestFailures && !IsTestTypeCompleted())
+                if (flowResult.Status != FlowStatus.Canceled && ProjectARVRProConfig.Instance.AllowTestFailures && !IsTestTypeCompleted())
                     return (true, null);
 
                 return (false, await TestCompletedAsync(deferSocketResponse: true));
             }
         }
 
-        private async Task<bool> Processing(string serialNumber, ArvrFlowBatchReceipt? receipt)
+        private async Task<bool> ProcessCompletedFlowAsync(ArvrFlowBatchReceipt receipt)
         {
+            _flowRuntimeEstimates.RecordCompleted(_currentRuntimeEstimateKey, stopwatch.ElapsedMilliseconds);
+            ProjectARVRReuslt result = CurrentFlowResult;
+            result.Msg = "Completed";
             Stopwatch batchLookupStopwatch = Stopwatch.StartNew();
-            bool ownsBatch = receipt != null && receipt.BatchId == CurrentFlowResult.BatchId
-                && string.Equals(receipt.Code, serialNumber, StringComparison.Ordinal)
+            bool ownsBatch = receipt.BatchId == result.BatchId
+                && string.Equals(receipt.Code, result.Code, StringComparison.Ordinal)
                 && ArvrBatchHistory.ContainsBatch(receipt.Batch, receipt.OpenDatabase);
             batchLookupStopwatch.Stop();
 
@@ -1650,10 +1629,6 @@ namespace ProjectARVRPro
                 return false;
             }
 
-            ProjectARVRReuslt result = CurrentFlowResult ?? new ProjectARVRReuslt { ObjectiveSessionKey = ObjectiveTestResult.ObjectiveSessionKey };
-
-            result.BatchId = receipt!.BatchId;
-            result.FlowStatus = FlowStatus.Completed;
             result.CreateTime = DateTime.Now;
             result.Result = true;
 
@@ -3068,12 +3043,12 @@ namespace ProjectARVRPro
                 ? ProcessManager.ActiveGroup?.GetDuplicateMtfOutputKeyError()
                 : null;
 
-        internal static string GetRunAllMessage(FlowControlData result, bool started, string name, string template) =>
-            result.FlowStatus switch
+        internal static string GetRunAllMessage(FlowRunResult result, bool started, string name, string template) =>
+            result.Status switch
             {
                 FlowStatus.Failed when !started => $"{name}({template}) {FlowStartRejectedMessage}",
                 FlowStatus.OverTime when result.IsExecutionTimeout => $"{name}({template}) OverTime {RunAllTimeoutMinutes}min",
-                _ => result.Message ?? result.FlowStatus.ToString()
+                _ => result.Message
             };
 
         /// <summary>
@@ -3225,32 +3200,27 @@ namespace ProjectARVRPro
                         timer.Change(0, ExecutionStatusRefreshIntervalMs);
                     }
 
-                    FlowControlData flowResult = await receipt.AwaitCompletionAsync(run);
+                    FlowRunResult flowResult = await receipt.AwaitCompletionAsync(run);
                     if (_isDisposed || !ReferenceEquals(_currentFlowBatch, receipt)) return;
 
                     stopwatch.Stop();
                     CurrentFlowResult.FlowCompletedAt = DateTime.Now;
                     timer.Change(Timeout.Infinite, 500);
-                    string statusName = flowResult.FlowStatus.ToString();
+                    string statusName = flowResult.Status.ToString();
                     string flowMessage = GetRunAllMessage(flowResult, run.Started, meta.Name, meta.FlowTemplate);
                     log.Info($"流程 {meta.Name} 完成: {statusName}, 耗时 {stopwatch.ElapsedMilliseconds}ms");
 
-                    Stopwatch flowFinalizeStopwatch = Stopwatch.StartNew();
-                    bool completed = flowResult.FlowStatus == FlowStatus.Completed;
+                    bool completed = flowResult.Status == FlowStatus.Completed;
                     if (completed)
                         BatchFinalization.BeginCompletion();
                     await FinalizeCurrentFlowRunAsync(flowResult, receipt);
                     if (_isDisposed)
                         return;
-                    flowFinalizeStopwatch.Stop();
-                    _currentFlowFinalizeMilliseconds = Math.Max(0, flowFinalizeStopwatch.ElapsedMilliseconds);
-                    ShowExecutionResult(statusName, flowMessage);
 
                     if (completed)
                     {
-                        _flowRuntimeEstimates.RecordCompleted(_currentRuntimeEstimateKey, stopwatch.ElapsedMilliseconds);
-                        CurrentFlowResult.Msg = "Completed";
-                        bool processingSucceeded = await Processing(flowResult.SerialNumber, receipt);
+                        ShowExecutionResult(statusName, flowMessage);
+                        bool processingSucceeded = await ProcessCompletedFlowAsync(receipt);
                         if (_isDisposed)
                             return;
                         lastPersistedRunAllResult = CurrentFlowResult;
@@ -3268,16 +3238,15 @@ namespace ProjectARVRPro
                     }
                     else
                     {
-                        bool timedOut = flowResult.FlowStatus == FlowStatus.OverTime;
+                        bool timedOut = flowResult.Status == FlowStatus.OverTime;
                         CurrentFlowResult.Msg = flowMessage;
                         await ExecuteProcessFailureAsync(_currentFlowProcess, receipt);
                         RecordFlowFailure(CurrentFlowResult.Msg, timedOut ? -2 : -1);
                         TryAttachCapturedImage(CurrentFlowResult, receipt);
-                        ShowExecutionResult(statusName, CurrentFlowResult.Msg);
                         SaveFlowResult(CurrentFlowResult, receipt);
                         SaveObjectiveTestResultRecord(CurrentFlowResult);
                         lastPersistedRunAllResult = CurrentFlowResult;
-                        if (flowResult.FlowStatus == FlowStatus.Canceled)
+                        if (flowResult.Status == FlowStatus.Canceled)
                             break;
 
                         if (!ProjectARVRProConfig.Instance.AllowTestFailures)
@@ -3306,7 +3275,8 @@ namespace ProjectARVRPro
                     var receipt = _currentFlowBatch;
                     if (receipt != null)
                     {
-                        var terminal = await receipt.StopAsync(flowEngine) ?? CreateLocalFlowResult(StatusTypeEnum.Failed, message, stopwatch.ElapsedMilliseconds);
+                        var terminal = await receipt.StopAsync()
+                            ?? new FlowRunResult(string.Empty, receipt.Code, FlowStatus.Failed, stopwatch.ElapsedMilliseconds, message);
                         if (_isDisposed) return;
                         await FinalizeCurrentFlowRunAsync(terminal, receipt);
                     }
@@ -3371,19 +3341,17 @@ namespace ProjectARVRPro
                 _ = Dispatcher.BeginInvoke(() => { if (!_isDisposed) Close(); });
         }
 
-        private static async Task FinalizeClosingFlowAsync(ArvrFlowBatchReceipt receipt, Task<FlowControlData?> stopping,
+        private static async Task FinalizeClosingFlowAsync(ArvrFlowBatchReceipt receipt,
             int templateId, string flowName, long elapsedMilliseconds)
         {
             try
             {
                 // A late completion owns only its captured batch. Never block or revisit the closed dispatcher.
-                var terminal = await stopping.ConfigureAwait(false) ?? new FlowControlData
-                {
-                    SerialNumber = receipt.Code, Status = StatusTypeEnum.Canceled, Message = "ARVRWindow closed"
-                };
+                var terminal = await receipt.StopAsync().ConfigureAwait(false)
+                    ?? new FlowRunResult(string.Empty, receipt.Code, FlowStatus.Canceled, elapsedMilliseconds, "ARVRWindow closed");
                 receipt.SetOutcome(terminal, elapsedMilliseconds);
                 receipt.WriteOutcome();
-                FlowNodeRecordDataBaseHelper.RecordFlowRun(templateId, flowName, receipt.Code, terminal.FlowStatus, elapsedMilliseconds);
+                FlowNodeRecordDataBaseHelper.RecordFlowRun(templateId, flowName, receipt.Code, terminal.Status, elapsedMilliseconds);
             }
             catch (Exception ex)
             {
@@ -3441,7 +3409,7 @@ namespace ProjectARVRPro
             else if (_currentFlowBatch is { } receipt)
             {
                 _currentFlowBatch = null;
-                _ = FinalizeClosingFlowAsync(receipt, receipt.StopAsync(flowEngine), _currentFlowTemplateId, FlowName, stopwatch.ElapsedMilliseconds);
+                _ = FinalizeClosingFlowAsync(receipt, _currentFlowTemplateId, FlowName, stopwatch.ElapsedMilliseconds);
             }
             _flowNodeExecutionRecorder.Dispose();
             if (!FlowDiagnosticsWriteQueue.WaitAsync(_flowDiagnosticsWrites.DrainAsync(),

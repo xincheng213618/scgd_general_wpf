@@ -9,6 +9,7 @@ using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
 using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.Templates.Jsons;
+using FlowEngineLib;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -18,10 +19,10 @@ using System.Threading.Tasks;
 
 namespace Conoscope.ApplicationServices.Capture
 {
-    internal sealed record ConoscopeFlowCaptureResult(FlowControlData? FlowResult, string? FilePath)
+    internal sealed record ConoscopeFlowCaptureResult(FlowRunResult? FlowResult, string? FilePath)
     {
         public bool Started => FlowResult is not null;
-        public bool Completed => FlowResult?.FlowStatus == FlowStatus.Completed;
+        public bool Completed => FlowResult?.Status == FlowStatus.Completed;
         public bool HasFile => !string.IsNullOrWhiteSpace(FilePath);
     }
 
@@ -43,7 +44,7 @@ namespace Conoscope.ApplicationServices.Capture
 
         public static async Task<ConoscopeFlowCaptureResult> RunFlowAsync(TemplateModel<FlowParam> flowTemplate)
         {
-            FlowControlData? result = await FlowEngineManager.GetInstance().RunFlowAsync(flowTemplate);
+            FlowRunResult? result = (await FlowEngineManager.GetInstance().RunFlowAsync(flowTemplate))?.EngineResult;
             var capture = new ConoscopeFlowCaptureResult(result, null);
             if (!capture.Completed)
                 return capture;
@@ -128,7 +129,7 @@ namespace Conoscope.ApplicationServices.Capture
             }
         }
 
-        private static async Task<string?> WaitForFlowCvcieAsync(FlowControlData flowResult)
+        private static async Task<string?> WaitForFlowCvcieAsync(FlowRunResult flowResult)
         {
             MeasureBatchModel? batch = null;
             if (!string.IsNullOrWhiteSpace(flowResult.SerialNumber))

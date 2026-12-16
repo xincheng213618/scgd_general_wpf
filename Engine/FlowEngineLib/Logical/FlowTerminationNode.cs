@@ -66,7 +66,8 @@ public sealed class FlowTerminationNode : CVDeviceNode
 
 	private void Input_DataTransfer(object sender, STNodeOptionEventArgs e)
 	{
-		if (e.Status != ConnectionStatus.Connected || e.Data is not CVStartCFC start)
+		if (e.Status != ConnectionStatus.Connected || e.Data is not CVStartCFC start
+			|| start.FlowStatus is FlowStatus.Paused or FlowStatus.Ready)
 		{
 			return;
 		}
@@ -84,13 +85,13 @@ public sealed class FlowTerminationNode : CVDeviceNode
 		switch (TerminationStatus)
 		{
 		case FlowTerminationStatus.Completed:
-			start.SetStatusType(StatusTypeEnum.Completed);
+			start.FlowStatus = FlowStatus.Completed;
 			break;
 		case FlowTerminationStatus.Failed:
 			start.Failed(Reason, Title, terminationTime, NodeID);
 			break;
 		case FlowTerminationStatus.Canceled:
-			start.SetStatusType(StatusTypeEnum.Canceled);
+			start.FlowStatus = FlowStatus.Canceled;
 			break;
 		case FlowTerminationStatus.OverTime:
 			start.OverTime(Title, terminationTime, NodeID);

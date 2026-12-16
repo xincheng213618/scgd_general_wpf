@@ -48,12 +48,10 @@ public sealed class LocalSensorFlowTests
                 Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(sensor.GetAllInputOptions()[0], false));
                 Assert.Equal(ConnectionStatus.Connected, sensor.GetAllOutputOptions()[0].ConnectOption(end.m_in_start, false));
                 using var control = new FlowEngineControl(container, false, new FlowNodeManager()) { PersistResults = false };
-                var completion = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-                control.Finished += (_, result) => completion.TrySetResult(result);
                 Assert.False(sensor.RequiresRemoteService);
-                Assert.True(control.TryStartNode(start.NodeName, "local-sensor"));
-                var result = completion.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
-                Assert.Equal(fail ? StatusTypeEnum.Failed : StatusTypeEnum.Completed, result.Status);
+                var run = control.StartReadyRun(start.NodeName, "local-sensor");
+                var result = run.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+                Assert.Equal(fail ? FlowStatus.Failed : FlowStatus.Completed, result.Status);
                 Assert.Equal(0, start.PublishCount);
                 Assert.Equal(1, Volatile.Read(ref created));
                 Assert.Equal(fail ? 0 : 1, completed);
@@ -187,7 +185,7 @@ public sealed class LocalSensorFlowTests
         var copy = new CVStartCFC(action);
         bool canceled = false;
         using var registration = copy.RuntimeResources.StopToken.Register(() => canceled = true);
-        action.DoFinishing();
+        Assert.True(action.TryFinish());
         Assert.True(canceled);
         Assert.True(copy.RuntimeResources.StopToken.IsCancellationRequested);
     }

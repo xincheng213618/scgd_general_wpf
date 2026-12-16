@@ -46,11 +46,10 @@ public sealed class LegacySpectrumLoopCommandTests
 
         var requests = Channel.CreateUnbounded<MQActionEvent>();
         start.OnPublish = action => requests.Writer.TryWrite(action);
-        var finished = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var engine = new FlowEngineControl(graph, false, new FlowNodeManager());
-        engine.Finished += (_, args) => finished.TrySetResult(args);
 
-        Assert.True(engine.TryStartNode(start.NodeName, "offline-spectrum-loop"));
+        var run = await engine.StartAsync(start.NodeName, "offline-spectrum-loop");
+        Assert.True(run.Started);
         CVMQTTRequest dark = await ReadRequestAsync();
         Assert.Equal(("InitDark", 1), (dark.EventName, dark.ZIndex));
         Assert.Null(dark.Data);
@@ -62,7 +61,7 @@ public sealed class LegacySpectrumLoopCommandTests
         Assert.Null(((JObject)sample.Data)["IsWithND"]);
         Assert.True(JObject.FromObject(spectrum.Params[1].Data).Value<bool>("IsWithND"));
         Assert.True(spectrum.DoServerStatusRecv(Reply(sample, new JObject { ["MasterId"] = 23, ["MasterResultType"] = 300 })));
-        Assert.Equal(StatusTypeEnum.Completed, (await finished.Task.WaitAsync(deadline)).Status);
+        Assert.Equal(FlowStatus.Completed, (await run.Completion.WaitAsync(deadline)).Status);
         Assert.Equal(2, start.PublishCount);
 
         async Task<CVMQTTRequest> ReadRequestAsync()

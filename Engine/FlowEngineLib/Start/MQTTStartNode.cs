@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Threading;
 using System.Threading.Tasks;
 using FlowEngineLib.Base;
@@ -123,7 +122,6 @@ public class MQTTStartNode : BaseStartNode
 		base.OnCreate();
 		_StartTopic = "FLOW/CMD";
 		_StatusTopicName = "FLOW/STATUS";
-		base.TitleColor = Color.FromArgb(200, Color.Goldenrod);
 	}
 
 	protected override void OnNodeNameChanged(string oldValue, string newValue)
@@ -529,14 +527,8 @@ public class MQTTStartNode : BaseStartNode
 				}
 				return;
 			}
-			if (text.Equals(GetStartTopic()))
-			{
-				CVStartCFC action = GetAction(cVMQTTRequest);
-				if (action != null)
-				{
-					DoDispatch(action);
-				}
-			}
+			if (text.Equals(GetStartTopic()) && ParseCommand(cVMQTTRequest.EventName) is { } command)
+				DispatchCommand(command, cVMQTTRequest.SerialNumber);
 		}
 		else if (resultData_MQTT.EventType == EventTypeEnum.ClientConnected)
 		{
@@ -553,28 +545,14 @@ public class MQTTStartNode : BaseStartNode
 		}
 	}
 
-	private CVStartCFC GetAction(CVMQTTRequest evt)
+	internal static ActionTypeEnum? ParseCommand(string eventName) => eventName?.ToUpperInvariant() switch
 	{
-		CVStartCFC result = null;
-		string value = evt.EventName.ToUpper();
-		if ("START".Equals(value))
-		{
-			result = new CVStartCFC(evt.SerialNumber);
-		}
-		else if ("STOP".Equals(value))
-		{
-			result = new CVStartCFC(ActionTypeEnum.Stop, evt.SerialNumber);
-		}
-		else if ("PAUSE".Equals(value))
-		{
-			result = new CVStartCFC(ActionTypeEnum.Pause, evt.SerialNumber);
-		}
-		else if ("FAIL".Equals(value))
-		{
-			result = new CVStartCFC(ActionTypeEnum.Fail, evt.SerialNumber);
-		}
-		return result;
-	}
+		"START" => ActionTypeEnum.Start,
+		"PAUSE" => ActionTypeEnum.Pause,
+		"STOP" => ActionTypeEnum.Stop,
+		"FAIL" => ActionTypeEnum.Fail,
+		_ => null
+	};
 
 	public override void DoPublishStatus(string msg)
 	{

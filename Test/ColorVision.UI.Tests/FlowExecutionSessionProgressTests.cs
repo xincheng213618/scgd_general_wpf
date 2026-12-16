@@ -104,7 +104,7 @@ public sealed class FlowExecutionSessionProgressTests
             if (hasHistory) fixture.ExpectedDurations[timer.NodeID] = 250;
             FlowEngineNodeRunEventArgs? started = null;
             timer.nodeRunEvent += (_, args) => { started = args; fixture.StartNodeProgress(timer, args.ExpectedDurationMs); };
-            var action = new CVStartCFC("timer-progress") { FlowStatus = StatusTypeEnum.Runing };
+            var action = new CVStartCFC("timer-progress") { FlowStatus = FlowStatus.Runing };
             try
             {
                 timer.GetAllInputOptions()[0].ReceiveData(action);

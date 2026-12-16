@@ -106,9 +106,6 @@ public sealed class RepeatParameterRuntimeTests
         var node = CreateNode(2);
         using var start = new RuntimeTestStartNode();
         start.Create();
-        int completed = 0;
-        StatusTypeEnum? status = null;
-        start.Finished += (_, args) => { completed++; status = args.Status; };
         node.Unavailable = unavailable;
         node.SetRepeatParameterValues(new Dictionary<string, double[]> { [key] = values });
         Assert.False(FlowRepeatRegion.TryValidate(new[] { node }, out string error));
@@ -117,9 +114,12 @@ public sealed class RepeatParameterRuntimeTests
         action.SetStartNode(start);
         node.Input.ReceiveData(action);
         Assert.Empty(node.Received);
-        Assert.Equal(StatusTypeEnum.Failed, action.FlowStatus);
-        Assert.Equal(StatusTypeEnum.Failed, status);
-        Assert.Equal(1, completed);
+        Assert.Equal(FlowStatus.Failed, action.FlowStatus);
+        Assert.True(action.Completion.IsCompletedSuccessfully);
+        var result = action.Completion.GetAwaiter().GetResult();
+        Assert.Equal(FlowStatus.Failed, result.Status);
+        Assert.False(action.TryFinish());
+        Assert.Same(result, action.TerminalResult);
         Assert.True(action.RuntimeResources.IsDisposed);
     }
 
@@ -134,7 +134,7 @@ public sealed class RepeatParameterRuntimeTests
         var action = CreateAction();
         node.Input.ReceiveData(action);
         Assert.Equal(0, node.Count);
-        Assert.Equal(StatusTypeEnum.Failed, action.FlowStatus);
+        Assert.Equal(FlowStatus.Failed, action.FlowStatus);
         Assert.True(action.RuntimeResources.IsDisposed);
     }
 
@@ -281,10 +281,10 @@ public sealed class RepeatParameterRuntimeTests
     }
 
     [Theory]
-    [InlineData(StatusTypeEnum.Canceled)]
-    [InlineData(StatusTypeEnum.Failed)]
-    [InlineData(StatusTypeEnum.OverTime)]
-    public void UnsuccessfulBatchKeepsStopPropagationAndNeverReportsAllRoundsComplete(StatusTypeEnum status)
+    [InlineData(FlowStatus.Canceled)]
+    [InlineData(FlowStatus.Failed)]
+    [InlineData(FlowStatus.OverTime)]
+    public void UnsuccessfulBatchKeepsStopPropagationAndNeverReportsAllRoundsComplete(FlowStatus status)
     {
         var node = CreateNode(3);
         node.Manual = true;
@@ -303,9 +303,9 @@ public sealed class RepeatParameterRuntimeTests
             Assert.Single(node.Received);
             Assert.Equal(0, after.Count);
             Assert.Equal(status, after.LastReceived!.FlowStatus);
-            Assert.Equal(status == StatusTypeEnum.Canceled ? STNodeGroupState.Stopped : STNodeGroupState.Failed,
+            Assert.Equal(status == FlowStatus.Canceled ? STNodeGroupState.Stopped : STNodeGroupState.Failed,
                 ((ISTNodeGroupMember)node).GroupState);
-            Assert.Equal(string.Format(FlowRepeatRegion.Text(status == StatusTypeEnum.Canceled ? "已停止 · 第 {0} / {1} 次" : "失败 · 第 {0} / {1} 次"), 1, 3),
+            Assert.Equal(string.Format(FlowRepeatRegion.Text(status == FlowStatus.Canceled ? "已停止 · 第 {0} / {1} 次" : "失败 · 第 {0} / {1} 次"), 1, 3),
                 ((ISTNodeGroupMember)node).GroupTitle);
         }
         finally { action.RuntimeResources.Dispose(); }
@@ -367,7 +367,7 @@ public sealed class RepeatParameterRuntimeTests
 
     private static CVStartCFC CreateAction()
     {
-        var action = new CVStartCFC("repeat-parameters") { FlowStatus = StatusTypeEnum.Runing };
+        var action = new CVStartCFC("repeat-parameters") { FlowStatus = FlowStatus.Runing };
         action.Data["value"] = 0;
         return action;
     }

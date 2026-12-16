@@ -37,7 +37,7 @@ internal sealed class LocalCfwPortFlowExecution : FlowLocalExecution
     }
     public override object Complete(CVStartCFC action)
     {
-        if (action.RuntimeResources.IsDisposed || action.IsDel || action.TryGetStopStatus(out _)) throw new OperationCanceledException("流程已停止，丢弃滤色轮结果。");
+        if (action.ShouldStop) throw new OperationCanceledException("流程已停止，丢弃滤色轮结果。");
         if (!actualPort.HasValue) throw new InvalidOperationException("滤色轮没有返回确认孔位。");
         device.UpdateConfirmedPort(actualPort.Value);
         return new JObject { ["Port"] = actualPort.Value };

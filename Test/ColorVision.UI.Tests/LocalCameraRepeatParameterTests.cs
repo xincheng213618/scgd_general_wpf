@@ -233,8 +233,6 @@ public sealed class LocalCameraRepeatParameterTests
             }
             Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(node.GetAllInputOptions().Single()));
             Assert.Equal(ConnectionStatus.Connected, node.GetAllOutputOptions().Single().ConnectOption(end.m_in_start));
-            var finished = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-            control.Finished += (_, result) => finished.TrySetResult(result);
             int published = 0;
             using var subscription = ResultMessageBus.Default.Subscribe(message =>
             {
@@ -245,10 +243,10 @@ public sealed class LocalCameraRepeatParameterTests
             CVFileReadCache.IsEnabled = true;
             try
             {
-                Assert.True(control.TryStartNode(start.NodeName, serialNumber));
+                var run = control.StartReadyRun(start.NodeName, serialNumber);
                 Assert.True(enteredCapture.Wait(TimeSpan.FromSeconds(10)));
-                control.StopNode(start.NodeName, serialNumber);
-                Assert.Equal(StatusTypeEnum.Canceled, finished.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult().Status);
+                control.Stop();
+                Assert.Equal(FlowStatus.Canceled, run.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult().Status);
                 Assert.True(captureStop.IsCancellationRequested);
                 releaseCapture.Set();
                 Assert.True(SpinWait.SpinUntil(() =>

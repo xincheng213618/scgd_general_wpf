@@ -1,5 +1,6 @@
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.PostProcess;
+using FlowEngineLib;
 using log4net;
 using System;
 using System.Collections.Generic;
@@ -12,7 +13,7 @@ using System.Windows;
 namespace ColorVision.Engine.FlowProcessing
 {
     internal sealed record FlowRunFinalizationRequest(
-        FlowControlData EngineResult,
+        FlowRunResult EngineResult,
         MeasureBatchModel? Batch,
         string FlowName,
         long ElapsedMilliseconds)
@@ -142,7 +143,7 @@ namespace ColorVision.Engine.FlowProcessing
                     request.EngineResult,
                     postProcessResults);
             if (request.Batch != null
-                && request.EngineResult.FlowStatus == FlowStatus.Completed
+                && request.EngineResult.Status == FlowStatus.Completed
                 && HasRequiredPostProcessFailure(postProcessResults))
             {
                 persistence.ApplyRequiredPostProcessFailure(

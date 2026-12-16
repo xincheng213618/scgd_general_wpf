@@ -96,7 +96,7 @@ internal sealed class LocalSpectrumFlowExecution : FlowLocalExecution
 
     public override object Complete(CVStartCFC action)
     {
-        if (action.RuntimeResources.IsDisposed || action.IsDel || action.TryGetStopStatus(out _)) throw new OperationCanceledException(EngineLocalization.Get("流程已停止，丢弃本地光谱结果。"));
+        if (action.ShouldStop) throw new OperationCanceledException(EngineLocalization.Get("流程已停止，丢弃本地光谱结果。"));
         if (operation == "InitDark") return new { Message = "校零完成" };
         if (capture == null) throw new InvalidOperationException(EngineLocalization.Get("本地光谱仪未返回结果。"));
         var model = LocalSpectrumResultService.SaveFlow(capture, parameters, action, zIndex, resultDatabase);
