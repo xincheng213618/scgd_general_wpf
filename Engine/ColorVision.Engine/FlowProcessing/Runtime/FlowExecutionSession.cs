@@ -33,8 +33,6 @@ namespace ColorVision.Engine.FlowProcessing
         private static readonly ILog log = LogManager.GetLogger(typeof(FlowExecutionSession));
         private readonly ViewFlow View;
         private readonly FlowEngineManager FlowEngineManager;
-        private FlowControl FlowControl => View.FlowControl;
-        private readonly FlowRunExecutor _flowRunExecutor;
         private readonly FlowRunFinalizer _runFinalizer;
         private readonly Func<MySqlConnectedEndpoint?> _getBatchEndpoint;
         private readonly FlowTemplateWorkspaceController
@@ -70,7 +68,6 @@ namespace ColorVision.Engine.FlowProcessing
         {
             FlowEngineManager = flowEngineManager;
             View = view;
-            _flowRunExecutor = new FlowRunExecutor(FlowControl);
             _runFinalizer = new FlowRunFinalizer();
             _getBatchEndpoint = getBatchEndpoint ?? (static () => MySqlControl.GetInstance().ConnectedEndpoint);
             _templateWorkspace =
@@ -240,7 +237,7 @@ namespace ColorVision.Engine.FlowProcessing
                 {
                     completedBatch.FlowStatus = flowControlData.FlowStatus;
                     completedBatch.TotalTime = (int)_stopwatch.ElapsedMilliseconds;
-                    completedBatch.Result = flowControlData.Params;
+                    completedBatch.Result = flowControlData.Message;
                     try
                     {
                         FlowMeasurementBatch.UpdateOutcome(completedBatch);
@@ -256,7 +253,7 @@ namespace ColorVision.Engine.FlowProcessing
                     : flowControlData.ErrorNodeName;
                 _runningNodeNames.Clear();
                 ResetNodeTitleProgress();
-                string msg = $"{completedFlowName} {flowControlData.EventName}{Environment.NewLine}{ColorVision.Engine.Properties.Resources.Flow_NodeLabel}{lastNodes}{Environment.NewLine}{flowControlData.Params}{Environment.NewLine}{_stopwatch.ElapsedMilliseconds}ms";
+                string msg = $"{completedFlowName} {flowControlData.FlowStatus}{Environment.NewLine}{ColorVision.Engine.Properties.Resources.Flow_NodeLabel}{lastNodes}{Environment.NewLine}{flowControlData.Message}{Environment.NewLine}{_stopwatch.ElapsedMilliseconds}ms";
                 lock (_executionStateSync)
                     _completedErrorNodeKey = completedErrorNodeKey;
                 View.ShowExecutionSummary(msg);
@@ -267,7 +264,7 @@ namespace ColorVision.Engine.FlowProcessing
                     flowControlData.FlowStatus, _stopwatch.ElapsedMilliseconds, completedErrorNodeKey, flowControlData.Message);
                 if (flowControlData.FlowStatus is FlowStatus.Failed or FlowStatus.OverTime)
                     log.WarnFormat("FlowExecutionFailure SerialNumber={0} BatchId={1} ErrorNode={2} Detail={3}",
-                        flowControlData.SerialNumber, completedBatch?.Id, completedErrorNodeKey, flowControlData.Params);
+                        flowControlData.SerialNumber, completedBatch?.Id, completedErrorNodeKey, flowControlData.Message);
                 if (log.IsDebugEnabled) log.Debug(msg);
                 FlowPerformanceSampler.QueueIfDue(flowControlData.SerialNumber, completedFlowName, completedBatch?.Id, flowControlData.StartNodeName);
 
@@ -393,7 +390,7 @@ namespace ColorVision.Engine.FlowProcessing
         private bool CanPresentRuntimeProgress => _stopwatch.IsRunning
             && CurrentBatch?.Code is string serialNumber
             && _runLifecycle.CanContinue(serialNumber)
-            && (FlowControl.IsFlowRun || !_runningNodeNames.IsEmpty);
+            && (View.FlowEngineControl.IsRunning || !_runningNodeNames.IsEmpty);
 
         private void UpdateRuntimeProgress(object? sender)
         {
@@ -1040,7 +1037,7 @@ namespace ColorVision.Engine.FlowProcessing
             TimeSpan? executionTimeout = null,
             CancellationToken cancellationToken = default)
         {
-            FlowEngineRunner.ValidateTimeouts(readinessTimeout: null, executionTimeout);
+            FlowEngineControl.ValidateExecutionTimeout(executionTimeout);
             cancellationToken.ThrowIfCancellationRequested();
             // Reserve the entire request before selecting a template. Selection
             // otherwise refreshes the workspace and can cancel another run.
@@ -1051,7 +1048,7 @@ namespace ColorVision.Engine.FlowProcessing
             }
             try
             {
-                if (_runLifecycle.IsActive || FlowControl.IsFlowRun)
+                if (_runLifecycle.IsActive || View.FlowEngineControl.IsRunning)
                 {
                     log.Info("流程正在运行或正在启动");
                     return default;
@@ -1143,7 +1140,7 @@ namespace ColorVision.Engine.FlowProcessing
                 }
                 if (failure != null)
                 {
-                    string message = $"{failure} {FlowControl.DescribeRemoteDependency(startNodeName, remote)}";
+                    string message = $"{failure} {startNodeName} → {remote.Title} (Service={remote.NodeType}/{remote.NodeName}, DeviceCode={remote.DeviceCode})";
                     View.ShowExecutionSummary(message);
                     if (reportStartupFailures) throw new InvalidOperationException(message);
                     MessageBox.Show(Application.Current.GetActiveWindow(), message);
@@ -1158,7 +1155,7 @@ namespace ColorVision.Engine.FlowProcessing
             if (!_runLifecycle.TryBegin(
                     sn,
                     flowRunCts,
-                    FlowControl.IsFlowRun))
+                    View.FlowEngineControl.IsRunning))
             {
                 log.Info("流程正在运行或正在启动");
                 return default;
@@ -1189,7 +1186,7 @@ namespace ColorVision.Engine.FlowProcessing
                     unstartedBatchStatus = FlowStatus.Canceled;
                     unstartedBatchResult = ColorVision.Engine.Properties.Resources.ExecutionCancelled;
                     return new FlowRunCoreResult(
-                        CreateCanceledFlowData(startNodeName, sn, unstartedBatchResult),
+                        FlowControlData.Create(startNodeName, sn, StatusTypeEnum.Canceled, unstartedBatchResult),
                         null);
                 }
 
@@ -1222,8 +1219,9 @@ namespace ColorVision.Engine.FlowProcessing
                 };
                 CurrentBatch = preparedBatch;
                 MySqlConnectedEndpoint? endpoint = _getBatchEndpoint();
-                FlowControl.PersistResults = endpoint?.IsCurrent == true;
-                FlowMeasurementBatch? databaseBatch = FlowControl.PersistResults ? FlowMeasurementBatch.Insert(preparedBatch, endpoint!) : null;
+                View.FlowEngineControl.PersistResults = endpoint?.IsCurrent == true;
+                if (View.FlowEngineControl.PersistResults)
+                    FlowMeasurementBatch.Insert(preparedBatch, endpoint!);
                 journalScope = TryBeginExecutionJournal(
                     selectedFlowParam,
                     flowName,
@@ -1283,7 +1281,7 @@ namespace ColorVision.Engine.FlowProcessing
                     unstartedBatchStatus = FlowStatus.Canceled;
                     unstartedBatchResult = ColorVision.Engine.Properties.Resources.ExecutionCancelled;
                     return new FlowRunCoreResult(
-                        CreateCanceledFlowData(startNodeName, sn, unstartedBatchResult),
+                        FlowControlData.Create(startNodeName, sn, StatusTypeEnum.Canceled, unstartedBatchResult),
                         null);
                 }
                 if (preProcessFailure != null)
@@ -1302,30 +1300,17 @@ namespace ColorVision.Engine.FlowProcessing
                     "engine-starting",
                     "EngineStarting",
                     message: $"从节点 {startNodeName} 启动流程引擎。");
-                bool executionStarted;
-                FlowControlData executionData;
-                bool startRejected;
-                FlowRunExecutionResult execution =
-                    await _flowRunExecutor.RunAsync(
-                        startNodeName,
-                        sn,
-                        executionTimeout,
-                        flowRunCts.Token,
-                        databaseBatch);
-                executionStarted = execution.Started;
-                executionData = execution.Data;
-                startRejected =
-                    execution.Termination
-                    == FlowRunTermination.StartRejected;
-
-                if (startRejected)
+                FlowEngineRun execution = await View.FlowEngineControl.StartMeasurementAsync(
+                    startNodeName, sn, preparedBatch, executionTimeout, flowRunCts.Token);
+                FlowControlData executionData = FlowControlData.FromEngine(await execution.Completion);
+                if (!execution.Started && executionData.Status == StatusTypeEnum.Failed)
                 {
                     unstartedBatchResult = executionData.Message;
                     View.ShowExecutionSummary(unstartedBatchResult);
                     return new FlowRunCoreResult(null, null, StartupFailureReason: unstartedBatchResult);
                 }
 
-                if (!executionStarted)
+                if (!execution.Started)
                 {
                     unstartedBatchStatus = executionData.FlowStatus;
                     unstartedBatchResult = executionData.Message;
@@ -1355,7 +1340,7 @@ namespace ColorVision.Engine.FlowProcessing
                 unstartedBatchStatus = FlowStatus.Canceled;
                 unstartedBatchResult = ColorVision.Engine.Properties.Resources.ExecutionCancelled;
                 return new FlowRunCoreResult(
-                    CreateCanceledFlowData(startNodeName, sn, unstartedBatchResult),
+                    FlowControlData.Create(startNodeName, sn, StatusTypeEnum.Canceled, unstartedBatchResult),
                     null);
             }
             catch (Exception ex)
@@ -1425,22 +1410,6 @@ namespace ColorVision.Engine.FlowProcessing
             }
         }
 
-        private static FlowControlData CreateCanceledFlowData(
-            string startNodeName,
-            string serialNumber,
-            string message)
-        {
-            return new FlowControlData
-            {
-                StartNodeName = startNodeName,
-                SerialNumber = serialNumber,
-                EventName = StatusTypeEnum.Canceled.ToString(),
-                Status = StatusTypeEnum.Canceled,
-                Message = message,
-                Params = message
-            };
-        }
-
         private void FinalizeUnstartedBatch(MeasureBatchModel batch, FlowStatus status, string result)
         {
             try
@@ -1475,7 +1444,7 @@ namespace ColorVision.Engine.FlowProcessing
         public void StopFlow(bool updateSummary = true)
         {
             bool hasActiveLifecycle = _runLifecycle.IsActive;
-            if (!hasActiveLifecycle && !FlowControl.IsFlowRun) return;
+            if (!hasActiveLifecycle && !View.FlowEngineControl.IsRunning) return;
             CancellationTokenSource? flowRunCts =
                 _runLifecycle.RequestCancellation();
             View.NotifyExecutionStateChanged();
@@ -1489,9 +1458,9 @@ namespace ColorVision.Engine.FlowProcessing
                 {
                 }
             }
-            else if (!hasActiveLifecycle && FlowControl.IsFlowRun)
+            else if (!hasActiveLifecycle && View.FlowEngineControl.IsRunning)
             {
-                FlowControl.Stop();
+                View.FlowEngineControl.Stop();
             }
 
             // The cancellation gate rejects progress while this run still owns its pending node callbacks.

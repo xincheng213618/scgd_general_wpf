@@ -12,20 +12,13 @@ namespace ColorVision.UI.Tests;
 public class FlowFinalizedExecutionApiTests
 {
     [Fact]
-    public void CompatibilityAndFinalizedApisExposeIndependentReturnTypes()
+    public void EngineAndFinalizedApisExposeIndependentReturnTypes()
     {
         Assert.Equal(
             typeof(EventHandler<FlowControlData>),
             typeof(ViewFlow)
                 .GetEvent(nameof(ViewFlow.EngineExecutionCompleted))!
                 .EventHandlerType);
-        EventInfo legacyEvent = typeof(ViewFlow)
-            .GetEvent(nameof(ViewFlow.FlowExecutionCompleted))!;
-        Assert.Equal(
-            typeof(EventHandler<FlowControlData>),
-            legacyEvent.EventHandlerType);
-        Assert.NotNull(
-            legacyEvent.GetCustomAttribute<ObsoleteAttribute>());
         Assert.Equal(
             typeof(EventHandler<FlowRunFinalizedData>),
             typeof(ViewFlow)
@@ -34,10 +27,10 @@ public class FlowFinalizedExecutionApiTests
         Assert.Equal(typeof(EventHandler<FlowNodeExecutionCompletedEventArgs>),
             typeof(ViewFlow).GetEvent(nameof(ViewFlow.NodeExecutionCompleted))!.EventHandlerType);
 
-        MethodInfo legacyManagerMethod = typeof(FlowEngineManager).GetMethod(
+        MethodInfo engineManagerMethod = typeof(FlowEngineManager).GetMethod(
             nameof(FlowEngineManager.RunFlowAsync),
             [typeof(TemplateModel<FlowParam>)])!;
-        Assert.Equal(typeof(Task<FlowControlData>), legacyManagerMethod.ReturnType);
+        Assert.Equal(typeof(Task<FlowControlData>), engineManagerMethod.ReturnType);
 
         MethodInfo finalizedManagerMethod = typeof(FlowEngineManager).GetMethod(
             nameof(FlowEngineManager.RunFlowAndWaitForFinalizationAsync),
@@ -45,16 +38,6 @@ public class FlowFinalizedExecutionApiTests
         Assert.Equal(
             typeof(Task<FlowRunFinalizedData>),
             finalizedManagerMethod.ReturnType);
-
-        MethodInfo legacyCoordinatorMethod = typeof(FlowExecutionCoordinator).GetMethod(
-            nameof(FlowExecutionCoordinator.RunSelectedFlowAsync))!;
-        Assert.Equal(typeof(Task<FlowControlData>), legacyCoordinatorMethod.ReturnType);
-
-        MethodInfo finalizedCoordinatorMethod = typeof(FlowExecutionCoordinator).GetMethod(
-            nameof(FlowExecutionCoordinator.RunSelectedFlowAndWaitForFinalizationAsync))!;
-        Assert.Equal(
-            typeof(Task<FlowRunFinalizedData>),
-            finalizedCoordinatorMethod.ReturnType);
 
         MethodInfo finalizedViewMethod = typeof(ViewFlow).GetMethod(
             "RunFlowAndWaitForFinalizationAsync",
@@ -137,8 +120,7 @@ public class FlowFinalizedExecutionApiTests
         return new FlowControlData
         {
             Status = StatusTypeEnum.Completed,
-            EventName = StatusTypeEnum.Completed.ToString(),
-            Params = "engine result",
+            Message = "engine result",
             TotalTime = 123
         };
     }

@@ -65,7 +65,7 @@ public abstract class BaseStartNode : CVTerminalNode, IDisposable
 
 	private volatile bool running;
 
-	public event FlowStartEventHandler Finished;
+	public event FlowEngineEventHandler Finished;
 
 	protected BaseStartNode(string title, int loopNum = 2)
 		: base(title, "StartNode", "S1")
@@ -204,12 +204,14 @@ public abstract class BaseStartNode : CVTerminalNode, IDisposable
 	{
 	}
 
-	private bool TryStartup(CVStartCFC action)
+	private bool TryStartup(CVStartCFC action, CancellationToken cancellationToken)
 	{
 		string blockReason = ExecutionBlockReasonProvider?.Invoke();
 		if (blockReason != null) { logger.Warn(blockReason); return false; }
 		lock (startActionsLock)
 		{
+			// A stop before registration sees no action. Check under the same lock used by TryStopRun.
+			cancellationToken.ThrowIfCancellationRequested();
 			if (stopAllDepth > 0 || startActions.Count != 0)
 			{
 				return false;
@@ -240,7 +242,7 @@ public abstract class BaseStartNode : CVTerminalNode, IDisposable
 		}
 	}
 
-	protected virtual void DoStartTransferData(CVStartCFC action)
+	protected virtual void DoStartTransferData(CVStartCFC action, CancellationToken cancellationToken = default)
 	{
 		if (action != null)
 			action.SerialNumber = ColorVision.Common.Utilities.Tool.SanitizeFileName(action.SerialNumber);
@@ -256,7 +258,7 @@ public abstract class BaseStartNode : CVTerminalNode, IDisposable
 			{
 				if (action.IsRunning)
 				{
-					if (!TryStartup(action))
+					if (!TryStartup(action, cancellationToken))
 					{
 						action.SetStatusType(StatusTypeEnum.Failed);
 					}
@@ -452,7 +454,8 @@ public abstract class BaseStartNode : CVTerminalNode, IDisposable
 
 	public bool TryStart(string serialNumber) => TryStartRun(serialNumber, trackCompletion: false) != null;
 
-	internal CVStartCFC TryStartRun(string serialNumber, bool trackCompletion, Action<FlowRuntimeResources> initializeRuntimeResources = null)
+	internal CVStartCFC TryStartRun(string serialNumber, bool trackCompletion, Action<FlowRuntimeResources> initializeRuntimeResources = null,
+		CancellationToken cancellationToken = default)
 	{
 		serialNumber = ColorVision.Common.Utilities.Tool.SanitizeFileName(serialNumber);
 		if (!CanAcceptStart)
@@ -466,7 +469,10 @@ public abstract class BaseStartNode : CVTerminalNode, IDisposable
 			initializeRuntimeResources?.Invoke(start.RuntimeResources);
 			if (trackCompletion)
 				start.TrackCompletion();
-			DoDispatch(start);
+			// The first node can block or finish synchronously, before the engine can await completion.
+			using var stopDuringDispatch = cancellationToken.Register(() => TryStopRun(start));
+			cancellationToken.ThrowIfCancellationRequested();
+			DoDispatch(start, cancellationToken);
 			// A downstream node can finish synchronously before dispatch returns.
 			return start.WasDispatched ? start : null;
 		}
@@ -480,37 +486,32 @@ public abstract class BaseStartNode : CVTerminalNode, IDisposable
 		}
 	}
 
-	protected void DoDispatch(CVStartCFC start)
+	protected void DoDispatch(CVStartCFC start, CancellationToken cancellationToken = default)
 	{
 		if (start.GetActionType() == ActionTypeEnum.Start)
 		{
 			start.SetStartNode(this);
 		}
-		DoStartTransferData(start);
+		DoStartTransferData(start, cancellationToken);
 	}
 
 	public void Stop(string serialNumber)
 	{
-		CVStartCFC action = new CVStartCFC(ActionTypeEnum.Stop, serialNumber);
-		DoStartTransferData(action);
+		if (GetCFC(serialNumber) is { } action)
+			TryStopRun(action);
 	}
 
-	internal bool TryStopRun(CVStartCFC action)
+	internal void TryStopRun(CVStartCFC action, bool timedOut = false)
 	{
 		if (!ReferenceEquals(GetCFC(action.SerialNumber), action))
-			return false;
-		bool stopped = TryFinishStoppedAction(action, ActionTypeEnum.Stop);
-		DoStatusTransferData(action);
-		return stopped;
+			return;
+		// Device cleanup still receives Stop for a local execution deadline.
+		if (TryFinishStoppedAction(action, ActionTypeEnum.Stop, timedOut))
+			DoStatusTransferData(action);
 	}
 
-	private static bool TryFinishStoppedAction(CVStartCFC action, ActionTypeEnum actionType)
-	{
-		if (!action.TryDoFinishing(() => action.SetActionType(actionType)))
-			return false;
-		action.FireFinished();
-		return true;
-	}
+	private static bool TryFinishStoppedAction(CVStartCFC action, ActionTypeEnum actionType, bool timedOut = false) =>
+		action.TryFinish(() => action.SetActionType(actionType), timedOut);
 
 	public void StopAll()
 	{
@@ -567,19 +568,16 @@ public abstract class BaseStartNode : CVTerminalNode, IDisposable
 			logger.WarnFormat("Fire Flow Finished ignored because start action is null");
 			return;
 		}
-		FlowStartEventHandler finished = Finished;
+		FlowEngineEventHandler finished = Finished;
 		if (finished == null && startAction.TrackedCompletion == null)
 			return;
 
-		FlowStartEventArgs result = startAction.TrackedTerminalResult ?? CreateFinishedEventArgs(startAction);
-		foreach (FlowStartEventHandler handler in finished?.GetInvocationList() ?? Array.Empty<Delegate>())
+		FlowEngineEventArgs result = startAction.TerminalResult ?? CreateFinishedEventArgs(startAction, NodeName);
+		foreach (FlowEngineEventHandler handler in finished?.GetInvocationList() ?? Array.Empty<Delegate>())
 		{
 			try
 			{
-				handler(this, new FlowStartEventArgs(result.SerialNumber, result.Status, result.TotalTime, result.Message, result.ErrorNodeName, result.ErrorNodeId)
-				{
-					ExecutionId = result.ExecutionId
-				});
+				handler(this, result);
 			}
 			catch (Exception error)
 			{
@@ -589,21 +587,23 @@ public abstract class BaseStartNode : CVTerminalNode, IDisposable
 		startAction.TrackedCompletion?.TrySetResult(result);
 	}
 
-	internal static FlowStartEventArgs CreateFinishedEventArgs(CVStartCFC startAction)
+	internal static FlowEngineEventArgs CreateFinishedEventArgs(CVStartCFC startAction, string startNodeName, bool timedOut = false)
 	{
-		StatusTypeEnum flowStatus = startAction.FlowStatus;
-		string message = string.Empty;
+		StatusTypeEnum flowStatus = timedOut ? StatusTypeEnum.OverTime : startAction.FlowStatus;
+		string message = flowStatus == StatusTypeEnum.Canceled ? "Flow execution was canceled." : string.Empty;
 		string errorNodeName = string.Empty;
 		string errorNodeId = string.Empty;
-		if (flowStatus == StatusTypeEnum.Failed || flowStatus == StatusTypeEnum.OverTime)
+		if (timedOut)
+			message = "Flow execution timed out.";
+		else if (flowStatus == StatusTypeEnum.Failed || flowStatus == StatusTypeEnum.OverTime)
 		{
 			Dictionary<string, object> data = startAction.Data;
 			errorNodeName = GetDataString(data, "ErrorNodeName");
 			errorNodeId = GetDataString(data, "ErrorNodeId");
 			message = GetDataString(data, "Msg");
-			if (string.IsNullOrWhiteSpace(message) && !string.IsNullOrWhiteSpace(errorNodeName) && data != null && data.TryGetValue(errorNodeName, out object nodeStatusObj))
+			if (string.IsNullOrWhiteSpace(message) && !string.IsNullOrWhiteSpace(errorNodeName))
 			{
-				message = Convert.ToString(nodeStatusObj) ?? string.Empty;
+				message = GetDataString(data, errorNodeName);
 			}
 			if (string.IsNullOrWhiteSpace(message))
 			{
@@ -611,18 +611,24 @@ public abstract class BaseStartNode : CVTerminalNode, IDisposable
 			}
 		}
 		long totalTime = (long)startAction.GetTotalTime().TotalMilliseconds;
-		return new FlowStartEventArgs(startAction.SerialNumber, flowStatus, totalTime, message, errorNodeName, errorNodeId)
+		return new FlowEngineEventArgs(startNodeName, startAction.SerialNumber, flowStatus, totalTime, message, errorNodeName, errorNodeId)
 		{
-			ExecutionId = startAction.RuntimeResources.ExecutionId
+			ExecutionId = startAction.RuntimeResources.ExecutionId,
+			IsExecutionTimeout = timedOut
 		};
 	}
 
 	private static string GetDataString(Dictionary<string, object> data, string key)
 	{
-		if (data != null && data.TryGetValue(key, out object value))
+		try
 		{
-			return Convert.ToString(value) ?? string.Empty;
+			return data != null && data.TryGetValue(key, out object value) ? Convert.ToString(value) ?? string.Empty : string.Empty;
 		}
-		return string.Empty;
+		catch (Exception error)
+		{
+			// A node's diagnostic value must not prevent run cleanup.
+			logger.Warn($"Cannot read flow completion detail '{key}'.", error);
+			return string.Empty;
+		}
 	}
 }

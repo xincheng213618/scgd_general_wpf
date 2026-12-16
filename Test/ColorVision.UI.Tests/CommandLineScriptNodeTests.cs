@@ -265,7 +265,7 @@ public sealed class CommandLineScriptNodeTests
     {
         private readonly CVNodeContainer graph = new();
         private int downstreamTransfers;
-        public HeadlessTestStartNode Start { get; } = new();
+        public FlowGraphTestStartNode Start { get; } = new();
         public int DownstreamTransfers => Volatile.Read(ref downstreamTransfers);
         public TaskCompletionSource<StatusTypeEnum> FlowFinished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public TaskCompletionSource<FlowEngineNodeEndEventArgs> ScriptFinished { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);

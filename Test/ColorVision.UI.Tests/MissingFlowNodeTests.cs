@@ -141,7 +141,7 @@ public sealed class MissingFlowNodeTests
     [Fact]
     public void MissingNodeBlocksBothEngineAndDirectStartUntilRemoved() => StaTest.Run(() =>
     {
-        var start = new HeadlessTestStartNode();
+        var start = new FlowGraphTestStartNode();
         var end = new CVEndNode();
         var fixture = new MissingNodeFixtureNode();
         fixture.Create();
@@ -160,15 +160,15 @@ public sealed class MissingFlowNodeTests
         int finished = 0;
         control.Finished += (_, _) => finished++;
         Assert.Contains(MissingModel, control.ExecutionBlockReason);
-        Assert.False(control.CanStartNode("HeadlessStart"));
-        Assert.False(control.TryStartNode("HeadlessStart", "SYNTHETIC-MISSING"));
-        var loadedStart = Assert.Single(container.Nodes.OfType<HeadlessTestStartNode>());
+        Assert.False(control.CanStartNode("FixtureStart"));
+        Assert.False(control.TryStartNode("FixtureStart", "SYNTHETIC-MISSING"));
+        var loadedStart = Assert.Single(container.Nodes.OfType<FlowGraphTestStartNode>());
         Assert.False(loadedStart.TryStart("SYNTHETIC-DIRECT"));
         Assert.False(control.IsRunning);
         Assert.Equal(0, finished);
         container.Nodes.Remove(Assert.Single(container.Nodes.OfType<STMissingNode>()));
         Assert.Null(control.ExecutionBlockReason);
-        Assert.True(control.TryStartNode("HeadlessStart", "SYNTHETIC-REPAIRED"));
+        Assert.True(control.TryStartNode("FixtureStart", "SYNTHETIC-REPAIRED"));
         Assert.Equal(1, finished);
     });
 

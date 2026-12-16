@@ -23,14 +23,17 @@ public class CVStartCFC : CVBaseCFC
 
 		public volatile bool IsFinished;
 
-		public StatusTypeEnum? Status;
+		public FlowEngineEventArgs TerminalResult;
+
+		public string StartNodeName;
+
+		public bool NotificationRequested;
 
 		public int FinishedNotificationDeferralCount;
 
 		public CVStartCFC PendingFinishedAction;
 
-		public TaskCompletionSource<FlowStartEventArgs> TrackedCompletion;
-		public FlowStartEventArgs TrackedTerminalResult;
+		public TaskCompletionSource<FlowEngineEventArgs> TrackedCompletion;
 	}
 
 	private sealed class FinishedNotificationDeferral : IDisposable
@@ -56,18 +59,15 @@ public class CVStartCFC : CVBaseCFC
 	private readonly FlowFinishState finishState;
 
 	[JsonIgnore]
-	public StatusTypeEnum? FinishedStatus
-	{
-		get { lock (finishState.Lock) return finishState.Status; }
-	}
+	public StatusTypeEnum? FinishedStatus => TerminalResult?.Status;
 
 	internal void TrackCompletion() => finishState.TrackedCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
 	[JsonIgnore]
 	public bool HasFinished => finishState.IsFinished;
-	internal TaskCompletionSource<FlowStartEventArgs> TrackedCompletion => finishState.TrackedCompletion;
-	internal FlowStartEventArgs TrackedTerminalResult
+	internal TaskCompletionSource<FlowEngineEventArgs> TrackedCompletion => finishState.TrackedCompletion;
+	internal FlowEngineEventArgs TerminalResult
 	{
-		get { lock (finishState.Lock) return finishState.TrackedTerminalResult; }
+		get { lock (finishState.Lock) return finishState.TerminalResult; }
 	}
 
 	[JsonIgnore]
@@ -119,23 +119,32 @@ public class CVStartCFC : CVBaseCFC
 	{
 		finishState = new FlowFinishState();
 		RuntimeResources = new FlowRuntimeResources();
-		StartNode = startNode;
+		SetStartNode(startNode);
 	}
 
-	public void DoFinishing()
+	public void DoFinishing() => TryDoFinishing();
+
+	public bool TryDoFinishing() => TryDoFinishing(null);
+
+	// Node exits publish only after the shared finish lock has been released.
+	// Startup rejection and bulk teardown deliberately use TryDoFinishing without notification.
+	internal bool TryFinish(Action prepareFinishing = null, bool timedOut = false)
 	{
-		lock (finishState.Lock)
+		try
 		{
-			if (finishState.IsFinished)
-			{
-				return;
-			}
-			finishState.IsFinished = true;
-			DoFinishingCore();
+			if (!TryDoFinishing(prepareFinishing, timedOut: timedOut))
+				return false;
 		}
+		catch (Exception error) when (TerminalResult != null)
+		{
+			// A status publish or downstream cleanup failure must not strand the committed run.
+			logger.Error($"Failed to publish terminal status or clean up flow {SerialNumber}.", error);
+		}
+		FireFinished();
+		return true;
 	}
 
-	public bool TryDoFinishing()
+	internal bool TryDoFinishing(Action prepareFinishing, bool completeTrackedRun = false, bool timedOut = false)
 	{
 		lock (finishState.Lock)
 		{
@@ -143,13 +152,14 @@ public class CVStartCFC : CVBaseCFC
 			{
 				return false;
 			}
+			prepareFinishing?.Invoke();
 			finishState.IsFinished = true;
-			DoFinishingCore();
+			DoFinishingCore(completeTrackedRun, timedOut);
 			return true;
 		}
 	}
 
-	private void DoFinishingCore(bool completeTrackedRun = false)
+	private void DoFinishingCore(bool completeTrackedRun, bool timedOut)
 	{
 		IsDel = true;
 		EndTime = DateTime.Now;
@@ -158,7 +168,8 @@ public class CVStartCFC : CVBaseCFC
 		{
 			FlowStatus = StatusTypeEnum.Completed;
 		}
-		finishState.Status = FlowStatus;
+		// Freeze the finishing branch's result before cleanup or deferred callbacks can change its data.
+		finishState.TerminalResult = BaseStartNode.CreateFinishedEventArgs(this, finishState.StartNodeName, timedOut);
 		try
 		{
 			StartNode?.DoFinishing(this);
@@ -170,29 +181,8 @@ public class CVStartCFC : CVBaseCFC
 			{
 				logger.Error($"Failed to release runtime resources for flow {SerialNumber}.", error);
 			}
-			if (finishState.TrackedCompletion is { } completion)
-			{
-				FlowStartEventArgs result = BaseStartNode.CreateFinishedEventArgs(this);
-				finishState.TrackedTerminalResult = result;
-				if (completeTrackedRun)
-					completion.TrySetResult(result);
-			}
-		}
-	}
-
-	internal bool TryDoFinishing(Action prepareFinishing, bool completeTrackedRun = false)
-	{
-		ArgumentNullException.ThrowIfNull(prepareFinishing);
-		lock (finishState.Lock)
-		{
-			if (finishState.IsFinished)
-			{
-				return false;
-			}
-			prepareFinishing();
-			finishState.IsFinished = true;
-			DoFinishingCore(completeTrackedRun);
-			return true;
+			if (completeTrackedRun)
+				finishState.TrackedCompletion?.TrySetResult(finishState.TerminalResult);
 		}
 	}
 
@@ -204,6 +194,7 @@ public class CVStartCFC : CVBaseCFC
 	public void SetStartNode(BaseStartNode startNode)
 	{
 		StartNode = startNode;
+		finishState.StartNodeName ??= startNode?.NodeName;
 	}
 
 	public bool IsSameFlow(CVStartCFC other)
@@ -252,6 +243,8 @@ public class CVStartCFC : CVBaseCFC
 		BaseStartNode startNode;
 		lock (finishState.Lock)
 		{
+			if (finishState.NotificationRequested) return;
+			finishState.NotificationRequested = true;
 			if (finishState.FinishedNotificationDeferralCount > 0)
 			{
 				finishState.PendingFinishedAction = this;

@@ -35,7 +35,6 @@ public class CVBaseServerNode : CVDeviceNode
 	protected int _MaxTime;
 	protected bool _ContinueOnFail;
 
-	internal IFlowServiceResolver RuntimeServiceResolver { get; set; }
 	internal RemoteFlowResultBinder RemoteResultBinderOverride { get; set; }
 
 	protected STNodeOption m_op_svr_out_act;
@@ -790,7 +789,7 @@ public class CVBaseServerNode : CVDeviceNode
 					{
 						Reset(cVStartCFC);
 					}
-					FinishFlow(cVStartCFC);
+					cVStartCFC.TryFinish();
 					m_op_end.TransferData(e.Data);
 					return;
 				}
@@ -1196,14 +1195,6 @@ public class CVBaseServerNode : CVDeviceNode
 		return Interlocked.Exchange(ref state.Started, 1) == 0;
 	}
 
-	private static void FinishFlow(CVStartCFC start)
-	{
-		if (start.TryDoFinishing())
-		{
-			start.FireFinished();
-		}
-	}
-
 	protected void RemoveActionCmd(CVTransAction trans, string key)
 	{
 		trans.TryTakeActionCommand(key, out _);
@@ -1265,15 +1256,7 @@ public class CVBaseServerNode : CVDeviceNode
 		return result;
 	}
 
-	private MQTTServiceInfo GetRuntimeService()
-	{
-		IFlowServiceResolver serviceResolver =
-			RuntimeServiceResolver
-			?? FlowRuntimeServiceResolver.Ambient;
-		return serviceResolver != null
-			? serviceResolver.GetService(m_nodeType, m_nodeName)
-			: FlowServiceManager.Instance.GetService(m_nodeType, m_nodeName);
-	}
+	private MQTTServiceInfo GetRuntimeService() => FlowServiceManager.Instance.GetService(m_nodeType, m_nodeName);
 
 	protected bool GetRecvMasterResult(AlgorithmPreStepParam param)
 	{

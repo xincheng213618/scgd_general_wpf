@@ -114,7 +114,7 @@ public class LogicalANDNode : STNodeInHub
 				else if (ShouldEndFlowImmediately(cVStartCFC))
 				{
 					EnsureStopData(cVStartCFC);
-					FinishFlow(cVStartCFC);
+					cVStartCFC.TryFinish();
 					joinInputs.ClearRun(InputOptions, cVStartCFC);
 					DoResultOutTransferData(cVStartCFC);
 				}
@@ -159,7 +159,7 @@ public class LogicalANDNode : STNodeInHub
 			CopyStopData(stoppedInput, action);
 			action.SetStatusType(status);
 			EnsureStopData(action);
-			FinishFlow(action);
+			action.TryFinish();
 			DoResultOutTransferData(action, masterId);
 			return;
 		}
@@ -214,14 +214,6 @@ public class LogicalANDNode : STNodeInHub
 		foreach (var item in source.Data)
 		{
 			target.Data[item.Key] = item.Value;
-		}
-	}
-
-	private static void FinishFlow(CVStartCFC start)
-	{
-		if (start.TryDoFinishing())
-		{
-			start.FireFinished();
 		}
 	}
 

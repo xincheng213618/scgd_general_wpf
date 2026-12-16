@@ -20,7 +20,7 @@ namespace Conoscope.ApplicationServices.Capture
 {
     internal sealed record ConoscopeFlowCaptureResult(FlowControlData? FlowResult, string? FilePath)
     {
-        public bool Started => FlowResult != null;
+        public bool Started => FlowResult is not null;
         public bool Completed => FlowResult?.FlowStatus == FlowStatus.Completed;
         public bool HasFile => !string.IsNullOrWhiteSpace(FilePath);
     }
@@ -44,15 +44,11 @@ namespace Conoscope.ApplicationServices.Capture
         public static async Task<ConoscopeFlowCaptureResult> RunFlowAsync(TemplateModel<FlowParam> flowTemplate)
         {
             FlowControlData? result = await FlowEngineManager.GetInstance().RunFlowAsync(flowTemplate);
-            if (result == null)
-            {
-                return new ConoscopeFlowCaptureResult(null, null);
-            }
+            var capture = new ConoscopeFlowCaptureResult(result, null);
+            if (!capture.Completed)
+                return capture;
 
-            string? filePath = result.FlowStatus == FlowStatus.Completed
-                ? await WaitForFlowCvcieAsync(result)
-                : null;
-            return new ConoscopeFlowCaptureResult(result, filePath);
+            return capture with { FilePath = await WaitForFlowCvcieAsync(result!) };
         }
 
         public static async Task<ConoscopeCameraCaptureResult> CaptureCameraAsync(DeviceCamera camera, CalibrationParam calibrationParam)

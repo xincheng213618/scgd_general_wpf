@@ -127,7 +127,7 @@ public sealed class FlowExecutionSessionProgressTests
 
             // The finalizer stops timing before publishing the final summary; node-end events may still be draining.
             fixture.Stopwatch.Stop();
-            fixture.Manager.FlowControl.IsFlowRun = false;
+            fixture.StopEngine();
             fixture.RunningNodeNames["pending-node"] = "Old node";
             fixture.Manager.BatchProgress = 100;
             fixture.View.ShowExecutionSummary("Completed: final results");
@@ -154,7 +154,7 @@ public sealed class FlowExecutionSessionProgressTests
             Assert.Equal(summary, fixture.View.logTextBox.Text);
             Assert.Equal(37, fixture.Manager.BatchProgress);
             Assert.Equal(0, fixture.PendingUiUpdate);
-            Assert.True(fixture.Manager.FlowControl.IsFlowRun);
+            Assert.True(fixture.Manager.FlowEngineControl.IsRunning);
             fixture.RequestProgress();
             Assert.Equal(0, fixture.PendingUiUpdate);
             FlushDispatcher();
@@ -171,7 +171,7 @@ public sealed class FlowExecutionSessionProgressTests
             fixture.RequestProgress();
             fixture.Session.StopFlow();
             fixture.Lifecycle.Complete("SN-OLD");
-            fixture.Manager.FlowControl.IsFlowRun = false;
+            fixture.StopEngine();
             fixture.Begin("SN-NEW", "New node");
             fixture.Manager.BatchProgress = 0;
             fixture.View.ShowExecutionSummary("Run new flow");
@@ -237,8 +237,17 @@ public sealed class FlowExecutionSessionProgressTests
             }
         }
 
+        private readonly FlowGraphTestStartNode start = new();
+        private FlowEngineRun? run;
+
         public ProgressFixture()
         {
+            var sink = new FlowWaitingTestNode();
+            start.Create();
+            sink.Create();
+            View.STNodeEditorMain.Nodes.Add(start);
+            View.STNodeEditorMain.Nodes.Add(sink);
+            start.m_op_start.ConnectOption(sink.GetAllInputOptions()[0]);
             Session = (FlowExecutionSession)typeof(ViewFlow).GetField("_executionSession", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(View)!;
         }
 
@@ -246,13 +255,20 @@ public sealed class FlowExecutionSessionProgressTests
         {
             var cancellation = new CancellationTokenSource();
             cancellations.Add(cancellation);
-            Assert.True(Lifecycle.TryBegin(serialNumber, cancellation, Manager.FlowControl.IsFlowRun));
+            Assert.True(Lifecycle.TryBegin(serialNumber, cancellation, Manager.FlowEngineControl.IsRunning));
             Manager.Batch = new MeasureBatchModel { Code = serialNumber };
             SetField("_lastFlowTime", 1000L);
             SetField("_currentNodeName", nodeName);
             Invoke("InvalidateExecutionPresentation");
             Stopwatch.Restart();
-            Manager.FlowControl.IsFlowRun = true;
+            run = Manager.FlowEngineControl.StartAsync(start.NodeName, serialNumber).GetAwaiter().GetResult();
+            Assert.True(run.Started);
+        }
+
+        public void StopEngine()
+        {
+            Manager.FlowEngineControl.Stop();
+            run!.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
         }
 
         public void RequestProgress() => Invoke("UpdateRuntimeProgress", [null]);

@@ -43,7 +43,7 @@ public class CVTransAction
 	public void NodeOverTime(string nodeName, string nodeId = "")
 	{
 		trans_action.OverTime(nodeName, startTime, nodeId);
-		FinishFlow();
+		trans_action.TryFinish();
 	}
 
 	public void NodeFinished(string masterValue, int masterId, int masterResultType)
@@ -64,15 +64,7 @@ public class CVTransAction
 	public void NodeFailed(string msg, string nodeName, string nodeId = "")
 	{
 		trans_action.Failed(msg, nodeName, startTime, nodeId);
-		FinishFlow();
-	}
-
-	private void FinishFlow()
-	{
-		if (trans_action.TryDoFinishing())
-		{
-			trans_action.FireFinished();
-		}
+		trans_action.TryFinish();
 	}
 
 	public void Cancel()

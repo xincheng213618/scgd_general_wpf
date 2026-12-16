@@ -73,7 +73,7 @@ namespace ColorVision.Engine.Services.Operations
                 Available = true,
                 HasConfiguredFlow = hasConfiguredFlow || aggregate.EngineRunning,
                 LifecycleActive = mainLifecycleActive || aggregate.EngineRunning,
-                EngineRunning = aggregate.EngineRunning || manager.FlowControl.IsFlowRun,
+                EngineRunning = aggregate.EngineRunning || manager.FlowEngineControl.IsRunning,
                 BatchIsCurrentLifecycle = mainBatchActive,
                 ProgressAvailable = mainLifecycleActive,
                 CancelAvailable = mainLifecycleActive,

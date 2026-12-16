@@ -1,12 +1,38 @@
 using ColorVision.Engine;
+using ColorVision.Engine.FlowProcessing;
 using ColorVision.FileIO;
 using Conoscope.ApplicationServices.Capture;
+using FlowEngineLib;
+using FlowEngineLib.Base;
 using System.IO;
 
 namespace Conoscope.Tests;
 
 public sealed class FlowCaptureSelectionTests
 {
+    [Theory]
+    [InlineData(StatusTypeEnum.Completed, true)]
+    [InlineData(StatusTypeEnum.Failed, false)]
+    [InlineData(StatusTypeEnum.OverTime, false)]
+    [InlineData(StatusTypeEnum.Canceled, false)]
+    public void OnlyCompletedEngineRunCanResolveCaptureFile(StatusTypeEnum status, bool expected)
+    {
+        var result = FlowControlData.FromEngine(new FlowEngineEventArgs("start", "capture-1", status, 17, "result"));
+        var capture = new ConoscopeFlowCaptureResult(result, null);
+        Assert.True(capture.Started);
+        Assert.Equal(expected, capture.Completed);
+        Assert.False(capture.HasFile);
+    }
+
+    [Fact]
+    public void MissingFlowResultDoesNotStartCapture()
+    {
+        var capture = new ConoscopeFlowCaptureResult(null, null);
+        Assert.False(capture.Started);
+        Assert.False(capture.Completed);
+        Assert.False(capture.HasFile);
+    }
+
     [Fact]
     public void LatestSuccessfulReadableImageWinsRegardlessOfDatabaseEnumerationOrder()
     {

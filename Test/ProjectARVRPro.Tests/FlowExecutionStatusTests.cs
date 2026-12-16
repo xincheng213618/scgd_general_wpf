@@ -70,6 +70,7 @@ public sealed class FlowExecutionStatusTests
     [InlineData(FlowStatus.OverTime, null, "超时", "该记录未保存具体原因。")]
     [InlineData(FlowStatus.Failed, "PictureSwitchFailed", "失败", "切图失败")]
     [InlineData(FlowStatus.Failed, "测试已取消", "已取消", "测试已取消")]
+    [InlineData(FlowStatus.Canceled, "用户停止测试", "已取消", "用户停止测试")]
     public void FailedResultExplainsOtherTerminalOutcomes(FlowStatus status, string? reason, string heading, string detail)
     {
         ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>

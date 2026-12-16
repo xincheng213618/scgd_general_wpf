@@ -1,5 +1,7 @@
 using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing;
+using FlowEngineLib;
+using FlowEngineLib.Base;
 using ProjectKB.Modbus;
 using SqlSugar;
 using System.Collections.Specialized;
@@ -110,9 +112,10 @@ public sealed class KBFlowBatchReceiptTests
     }
 
     [Theory]
-    [InlineData(false, "FlowStartRejected")]
-    [InlineData(true, "Bound database changed before dispatch")]
-    public async Task CapturedBatchStartRejectionOrExceptionCompletesTheOwnedRunOnce(bool throwOnStart, string failureReason)
+    [InlineData("rejected", "FlowStartRejected")]
+    [InlineData("faulted", "Bound database changed before dispatch")]
+    [InlineData("threw", "Flow diagnostics are already recording another run")]
+    public async Task CapturedBatchStartRejectionOrExceptionCompletesTheOwnedRunOnce(string startMode, string failureReason)
     {
         using var databases = new TestDatabases();
         var original = new MeasureBatchModel { Code = "owned-flow", Name = "SN-OWNED" };
@@ -122,28 +125,30 @@ public sealed class KBFlowBatchReceiptTests
         Assert.Equal(original.Id, unrelated.Id);
         var receipt = new KBFlowBatchReceipt(original, databases.Capture("a"));
         Assert.False(receipt.TryClaimCompletion("OWNED-FLOW"));
-        List<FlowControlData> completions = [];
         var openHistory = databases.Capture("history");
         using var history = new ViewResultManager(new ViewResultManagerConfig { AutoRefresh = false }, openHistory());
         var result = new KBItemMaster { BatchId = receipt.BatchId, Code = receipt.Code, SN = original.Name };
 
-        bool started = await ProjectKBWindow.StartCapturedFlowAsync(receipt,
-            () => throwOnStart ? Task.FromException<bool>(new InvalidOperationException(failureReason)) : Task.FromResult(false),
-            data =>
+        bool timerStarted = false;
+        var rejected = new FlowEngineEventArgs("start", receipt.Code, StatusTypeEnum.Failed, 0, failureReason);
+        var completion = await ProjectKBWindow.RunCapturedFlowAsync(receipt,
+            () => startMode switch
             {
-                completions.Add(data);
-                Assert.True(receipt.TryClaimCompletion(data.SerialNumber));
-                receipt.WriteOutcome(data.FlowStatus, 75, data.Params);
-                result.FlowStatus = data.FlowStatus;
-                result.Msg = data.Params;
-                history.Save(result);
-                return Task.CompletedTask;
-            }, CancellationToken.None);
+                "threw" => throw new InvalidOperationException(failureReason),
+                "faulted" => Task.FromException<FlowEngineRun>(new InvalidOperationException(failureReason)),
+                _ => Task.FromResult(new FlowEngineRun(false, Task.FromResult(rejected)))
+            },
+            () => timerStarted = true, CancellationToken.None);
 
-        Assert.False(started);
-        var completion = Assert.Single(completions);
-        Assert.Equal("Failed", completion.EventName);
+        Assert.False(timerStarted);
+        Assert.Equal(FlowStatus.Failed, completion.FlowStatus);
+        Assert.Equal(failureReason, completion.Message);
         Assert.Equal(original.Code, completion.SerialNumber);
+        Assert.True(receipt.TryClaimCompletion(completion.SerialNumber));
+        receipt.WriteOutcome(completion.FlowStatus, 75, completion.Message);
+        result.FlowStatus = completion.FlowStatus;
+        result.Msg = completion.Message;
+        history.Save(result);
         Assert.False(receipt.TryClaimCompletion(original.Code));
         var failed = databases.Read("a", original.Id);
         Assert.Equal(original.Name, failed.Name);
@@ -167,22 +172,66 @@ public sealed class KBFlowBatchReceiptTests
         databases.Insert("a", batch);
         var receipt = new KBFlowBatchReceipt(batch, databases.Capture("a"));
         using CancellationTokenSource lifetime = new();
-        int completions = 0;
+        bool timerStarted = false;
 
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ProjectKBWindow.StartCapturedFlowAsync(receipt,
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => ProjectKBWindow.RunCapturedFlowAsync(receipt,
             () =>
             {
                 lifetime.Cancel();
-                return Task.FromCanceled<bool>(lifetime.Token);
+                return Task.FromCanceled<FlowEngineRun>(lifetime.Token);
             },
-            _ =>
-            {
-                completions++;
-                return Task.CompletedTask;
-            }, lifetime.Token));
+            () => timerStarted = true, lifetime.Token));
 
-        Assert.Equal(0, completions);
+        Assert.False(timerStarted);
         Assert.Equal(FlowStatus.Ready, databases.Read("a", batch.Id).FlowStatus);
+    }
+
+    [Theory]
+    [InlineData(true, StatusTypeEnum.Completed, FlowStatus.Completed)]
+    [InlineData(false, StatusTypeEnum.Canceled, FlowStatus.Canceled)]
+    public async Task ImmediateTerminalResultSkipsTimerAndRetainsEngineOutcome(bool started, StatusTypeEnum status, FlowStatus expected)
+    {
+        var receipt = new KBFlowBatchReceipt(new MeasureBatchModel { Id = 1, Code = "instant" }, () => throw new InvalidOperationException());
+        var terminal = new FlowEngineEventArgs("start", receipt.Code, status, 42, "engine outcome");
+        bool timerStarted = false;
+
+        var result = await ProjectKBWindow.RunCapturedFlowAsync(receipt,
+            () => Task.FromResult(new FlowEngineRun(started, Task.FromResult(terminal))),
+            () => timerStarted = true, CancellationToken.None);
+
+        Assert.False(timerStarted);
+        Assert.Equal(expected, result.FlowStatus);
+        Assert.Equal(terminal.Message, result.Message);
+        Assert.Equal(terminal.TotalTime, result.TotalTime);
+        Assert.True(receipt.TryClaimCompletion(result.SerialNumber));
+        Assert.False(receipt.TryClaimCompletion(result.SerialNumber));
+    }
+
+    [Fact]
+    public async Task ClosingWhileRunningIgnoresLateCompletionEvenWhenNextRunUsesTheSameCode()
+    {
+        var first = new KBFlowBatchReceipt(new MeasureBatchModel { Id = 1, Code = "shared" }, () => throw new InvalidOperationException());
+        var next = new KBFlowBatchReceipt(new MeasureBatchModel { Id = 2, Code = "shared" }, () => throw new InvalidOperationException());
+        using CancellationTokenSource lifetime = new();
+        var oldEnd = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var nextEnd = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+        int timerStarts = 0;
+        var oldTask = ProjectKBWindow.RunCapturedFlowAsync(first, () => Task.FromResult(new FlowEngineRun(true, oldEnd.Task)),
+            () => timerStarts++, lifetime.Token);
+        Assert.False(oldTask.IsCompleted);
+        lifetime.Cancel();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => oldTask.WaitAsync(TimeSpan.FromSeconds(5)));
+
+        var nextTask = ProjectKBWindow.RunCapturedFlowAsync(next, () => Task.FromResult(new FlowEngineRun(true, nextEnd.Task)),
+            () => timerStarts++, CancellationToken.None);
+        oldEnd.SetResult(new FlowEngineEventArgs("start", first.Code, StatusTypeEnum.Failed, 17, "late failure"));
+        Assert.False(nextTask.IsCompleted);
+        nextEnd.SetResult(new FlowEngineEventArgs("start", next.Code, StatusTypeEnum.Completed, 32, "new outcome"));
+        var result = await nextTask.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(2, timerStarts);
+        Assert.Equal(FlowStatus.Completed, result.FlowStatus);
+        Assert.Equal("new outcome", result.Message);
+        Assert.True(next.TryClaimCompletion(result.SerialNumber));
     }
 
     [Theory]

@@ -81,11 +81,8 @@ public class CVEndNode : CVTerminalNode
 				await Task.Delay(delay).ConfigureAwait(false);
 				if (!CanFinish(startAction)) return;
 			}
-			if (!startAction.TryDoFinishing())
-				return;
-			if (logger.IsDebugEnabled)
-				logger.DebugFormat("Flow Finished[{0}/{1}/{2}]", startAction.SerialNumber, startAction.FlowStatus, startAction.GetTotalTime());
-			startAction.FireFinished();
+			if (startAction.TryFinish() && logger.IsDebugEnabled)
+				logger.DebugFormat("Flow Finished[{0}/{1}/{2}]", startAction.SerialNumber, startAction.FinishedStatus, startAction.GetTotalTime());
 		}
 		catch (Exception ex)
 		{

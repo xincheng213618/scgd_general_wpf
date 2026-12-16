@@ -1,4 +1,3 @@
-using ColorVision.Database;
 using ColorVision.Engine;
 using log4net;
 using Microsoft.Data.Sqlite;
@@ -14,16 +13,9 @@ namespace ProjectARVRPro;
 internal static class ArvrBatchHistory
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(ArvrBatchHistory));
-    private static readonly Func<BatchResultMasterDao, int, MeasureBatchModel?>? ReadBoundBatch =
-        typeof(BatchResultMasterDao).GetMethod(nameof(BatchResultMasterDao.GetByIdForHistory), [typeof(int)])
-            ?.CreateDelegate<Func<BatchResultMasterDao, int, MeasureBatchModel?>>();
-    private static readonly Func<BatchResultMasterDao, MeasureBatchModel, Func<SqlSugarClient>?>? ReadOwnedDatabase =
-        typeof(BatchResultMasterDao).GetMethod("TryGetOwnedDatabaseFactory", [typeof(MeasureBatchModel)])
-            ?.CreateDelegate<Func<BatchResultMasterDao, MeasureBatchModel, Func<SqlSugarClient>?>>();
 
-    internal static Func<SqlSugarClient>? CaptureDatabase(MeasureBatchModel batch) => ReadOwnedDatabase == null
-        ? CaptureConfiguredDatabase()
-        : ReadOwnedDatabase(BatchResultMasterDao.Instance, batch);
+    internal static Func<SqlSugarClient>? CaptureDatabase(MeasureBatchModel batch) =>
+        BatchResultMasterDao.Instance.TryGetOwnedDatabaseFactory(batch);
 
     internal static string? GetDatabaseKey(Func<SqlSugarClient> openBatchDatabase)
     {
@@ -108,21 +100,11 @@ internal static class ArvrBatchHistory
 
         try
         {
-            Func<SqlSugarClient>? configuredDatabase = ReadBoundBatch == null ? CaptureConfiguredDatabase() : null;
-            MeasureBatchModel? batch;
-            if (read != null)
-                batch = read(result.BatchId);
-            else if (configuredDatabase != null)
-            {
-                using var db = configuredDatabase();
-                batch = db.Queryable<MeasureBatchModel>().First(item => item.Id == result.BatchId);
-            }
-            else
-                batch = ReadBoundBatch!(BatchResultMasterDao.Instance, result.BatchId);
+            MeasureBatchModel? batch = read != null ? read(result.BatchId) : BatchResultMasterDao.Instance.GetByIdForHistory(result.BatchId);
             if (batch?.Id != result.BatchId) return null;
             if (!string.IsNullOrWhiteSpace(result.BatchDatabaseKey))
             {
-                var openDatabase = configuredDatabase ?? CaptureDatabase(batch);
+                var openDatabase = CaptureDatabase(batch);
                 if (openDatabase == null || !string.Equals(GetDatabaseKey(openDatabase), result.BatchDatabaseKey, StringComparison.Ordinal))
                     return null;
             }
@@ -138,15 +120,4 @@ internal static class ArvrBatchHistory
         }
     }
 
-    private static Func<SqlSugarClient> CaptureConfiguredDatabase()
-    {
-        string connectionString = MySqlControl.GetConnectionString();
-        return () => new SqlSugarClient(new ConnectionConfig
-        {
-            ConnectionString = connectionString,
-            DbType = DbType.MySql,
-            IsAutoCloseConnection = true,
-            InitKeyType = InitKeyType.Attribute,
-        });
-    }
 }

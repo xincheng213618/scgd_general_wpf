@@ -65,7 +65,7 @@ public sealed class LocalFlowTemplateStorageTests
             editor.LoadCanvas(Convert.FromBase64String(reopened.DataBase64));
             Assert.Equal(2, editor.Nodes.Count);
             Assert.Single(editor.GetConnectionInfo());
-            var start = Assert.IsType<HeadlessTestStartNode>(editor.Nodes[0]);
+            var start = Assert.IsType<FlowGraphTestStartNode>(editor.Nodes[0]);
             Assert.Equal("原始节点", start.NodeName);
             Assert.Equal(25, start.Left);
             start.NodeName = "修改后的节点";
@@ -78,7 +78,7 @@ public sealed class LocalFlowTemplateStorageTests
             Assert.Equal(value.Id, saved.Id);
             using var finalEditor = new STNodeEditor();
             finalEditor.LoadCanvas(Convert.FromBase64String(saved.DataBase64));
-            var finalStart = Assert.IsType<HeadlessTestStartNode>(finalEditor.Nodes[0]);
+            var finalStart = Assert.IsType<FlowGraphTestStartNode>(finalEditor.Nodes[0]);
             Assert.Equal("修改后的节点", finalStart.NodeName);
             Assert.Equal(150, finalStart.Left);
             Assert.Single(finalEditor.GetConnectionInfo());
@@ -335,7 +335,7 @@ public sealed class LocalFlowTemplateStorageTests
     private static byte[] CreateCanvas(string name)
     {
         using var editor = new STNodeEditor();
-        var start = new HeadlessTestStartNode();
+        var start = new FlowGraphTestStartNode();
         var end = new CVEndNode();
         start.Create();
         end.Create();

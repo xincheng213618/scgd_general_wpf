@@ -135,9 +135,7 @@ namespace ColorVision.Engine.FlowProcessing.Scheduling
             bool success = result.FinalOutcome is
                 FlowFinalOutcome.Succeeded or
                 FlowFinalOutcome.SucceededWithWarnings;
-            string message = string.IsNullOrWhiteSpace(result.EngineResult.Params)
-                ? result.EngineResult.Message ?? string.Empty
-                : result.EngineResult.Params;
+            string message = result.EngineResult.Message ?? string.Empty;
             string postProcessFailures = string.Join(
                 "; ",
                 result.PostProcessResults

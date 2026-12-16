@@ -8,10 +8,10 @@ namespace ProjectARVRPro;
 
 public partial class ARVRWindow
 {
-    private void FlowControl_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    private void FlowEngine_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(flowControl.IsFlowRun))
-            UpdateTestButtonState();
+        if (!_isDisposed && e.PropertyName == nameof(flowEngine.IsRunning))
+            _ = Dispatcher.InvokeAsync(UpdateTestButtonState);
     }
 
     private void UpdateTestButtonState()
@@ -22,7 +22,7 @@ public partial class ARVRWindow
             bool deviceRunning = IsJsonVidRunning || _luxSession?.Request.SocketCode is "01" or "31";
             ExecutionToolbar.IsEnabled = !deviceRunning;
             ConfigurationActions.IsEnabled = !deviceRunning;
-            bool canStop = flowControl.IsFlowRun;
+            bool canStop = !_isFlowStartPending && flowEngine.IsRunning;
             TestButton.Content = DisplayText.Get(canStop ? "停止" : "测试");
             TestButton.IsEnabled = !IsJsonVidRunning && !_isFlowCompletionPending
                 && (canStop || _luxSession == null && !_isFlowStartPending && !_isFlowLifecycleActive && !IsResultExportPending);

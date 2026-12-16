@@ -3,26 +3,31 @@ using FlowEngineLib.Base;
 
 namespace FlowEngineLib;
 
-public class FlowEngineEventArgs : EventArgs
+public sealed class FlowEngineEventArgs : EventArgs
 {
-	public string StartNodeName { get; set; }
+	public string StartNodeName { get; }
 
-	public string SerialNumber { get; set; }
+	public string SerialNumber { get; }
 
-	public string Message { get; set; }
+	public string Message { get; }
 
-	public StatusTypeEnum Status { get; set; }
+	public StatusTypeEnum Status { get; }
 
-	public long TotalTime { get; set; }
+	public long TotalTime { get; }
 
-	public string ErrorNodeName { get; set; }
+	public string ErrorNodeName { get; }
 
-	public string ErrorNodeId { get; set; }
+	public string ErrorNodeId { get; }
 
 	/// <summary>The process-local identity of the run producing this event, when supplied by the engine.</summary>
 	[Newtonsoft.Json.JsonIgnore]
 	[System.Text.Json.Serialization.JsonIgnore]
 	public Guid ExecutionId { get; internal init; }
+
+	/// <summary>The caller's execution deadline elapsed, independently of any node timeout.</summary>
+	[Newtonsoft.Json.JsonIgnore]
+	[System.Text.Json.Serialization.JsonIgnore]
+	public bool IsExecutionTimeout { get; internal init; }
 
 	public FlowEngineEventArgs(
 		string startNodeName,

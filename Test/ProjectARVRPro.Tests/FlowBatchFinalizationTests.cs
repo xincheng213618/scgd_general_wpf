@@ -1,6 +1,9 @@
 using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing;
+using FlowEngineLib;
+using FlowEngineLib.Base;
 using SqlSugar;
+using ST.Library.UI.NodeEditor;
 using System.ComponentModel;
 using System.IO;
 using System.Windows.Threading;
@@ -9,6 +12,102 @@ namespace ProjectARVRPro.Tests;
 
 public sealed class FlowBatchFinalizationTests
 {
+    private sealed class WaitingNode : STNode
+    {
+        protected override void OnCreate()
+        {
+            base.OnCreate();
+            InputOptions.Add("IN", typeof(CVStartCFC), true);
+        }
+    }
+
+    [Theory]
+    [InlineData(FlowStatus.Completed)]
+    [InlineData(FlowStatus.Canceled)]
+    [InlineData(FlowStatus.OverTime)]
+    public Task StopAndCloseKeepTheRunOutcomeAndStationMessage(FlowStatus expected) =>
+        ArvrDrawingOverlayCompatibilityTests.RunAsyncOnStaThread(async () =>
+        {
+            using var editor = new STNodeEditor();
+            using var engine = new FlowEngineControl(editor, false, new FlowNodeManager()) { PersistResults = false };
+            var start = new CameraOverrideTestStartNode();
+            var waiting = new WaitingNode();
+            start.Create();
+            waiting.Create();
+            editor.Nodes.Add(start);
+            editor.Nodes.Add(waiting);
+            var output = start.GetAllOutputOptions().First(option => option.DataType == typeof(CVStartCFC));
+            Assert.Equal(ConnectionStatus.Connected, output.ConnectOption(waiting.GetAllInputOptions().Single()));
+
+            var receipt = new ArvrFlowBatchReceipt(new MeasureBatchModel { Id = 3, Code = "current" }, () => throw new InvalidOperationException());
+            var watchdog = TimeSpan.FromSeconds(5);
+            var run = await receipt.StartAsync(engine, expected == FlowStatus.OverTime ? TimeSpan.FromMilliseconds(40) : null);
+            Assert.True(run.Started);
+            if (expected == FlowStatus.Completed)
+            {
+                var action = Assert.IsType<CVStartCFC>(start.GetCFC(receipt.Code));
+                using var deferred = action.DeferFlowCompletionNotification();
+                action.SetStatusType(StatusTypeEnum.Completed);
+                action.DoFinishing();
+                action.FireFinished();
+                receipt.RequestUserStop(engine);
+            }
+            else if (expected == FlowStatus.Canceled)
+            {
+                receipt.RequestUserStop(engine);
+            }
+            else
+            {
+                await run.Completion.WaitAsync(watchdog);
+            }
+
+            var closed = await receipt.StopAsync(engine).WaitAsync(watchdog);
+            var outcome = await receipt.AwaitCompletionAsync(run).WaitAsync(watchdog);
+            Assert.Equal(expected, closed?.FlowStatus);
+            Assert.Equal(expected, outcome.FlowStatus);
+            if (expected == FlowStatus.Canceled)
+                Assert.Equal("用户停止测试", outcome.Message);
+            if (expected == FlowStatus.OverTime)
+            {
+                Assert.True(outcome.IsExecutionTimeout);
+                Assert.Equal("MTF(Camera) OverTime 10min", ARVRWindow.GetRunAllMessage(outcome, true, "MTF", "Camera"));
+                var nodeTimeout = new FlowControlData { Status = StatusTypeEnum.OverTime, Message = "node-specific timeout" };
+                Assert.Equal(nodeTimeout.Message, ARVRWindow.GetRunAllMessage(nodeTimeout, true, "MTF", "Camera"));
+            }
+        });
+
+    [Fact]
+    public Task ImmediateCompletionYieldsUntilAcceptanceAndRejectsAnotherBatch() =>
+        ArvrDrawingOverlayCompatibilityTests.RunAsyncOnStaThread(async () =>
+        {
+            var receipt = new ArvrFlowBatchReceipt(new MeasureBatchModel { Id = 1, Code = "current" }, () => throw new InvalidOperationException());
+            var terminal = new FlowEngineEventArgs("start", receipt.Code, StatusTypeEnum.Completed, 36, "OK");
+            var run = new FlowEngineRun(true, Task.FromResult(terminal));
+            Task<FlowControlData> completed = receipt.AwaitCompletionAsync(run);
+            Assert.False(completed.IsCompleted);
+            FlowControlData outcome = await completed;
+            Assert.Equal((receipt.Code, FlowStatus.Completed, 36L), (outcome.SerialNumber, outcome.FlowStatus, outcome.TotalTime));
+
+            var previous = new FlowEngineEventArgs("start", "previous", StatusTypeEnum.Failed, 72, "previous outcome");
+            await Assert.ThrowsAsync<InvalidOperationException>(() => receipt.AwaitCompletionAsync(new FlowEngineRun(true, Task.FromResult(previous))));
+        });
+
+    [Fact]
+    public Task CanceledBeforeDispatchReturnsOneCanceledOutcomeAndCannotReuseTheBatch() =>
+        ArvrDrawingOverlayCompatibilityTests.RunAsyncOnStaThread(async () =>
+        {
+            using var editor = new STNodeEditor();
+            using var engine = new FlowEngineControl(editor, false);
+            var receipt = new ArvrFlowBatchReceipt(new MeasureBatchModel { Id = 2, Code = "cancel" }, () => throw new InvalidOperationException());
+            FlowEngineRun run = await receipt.StartAsync(engine, cancellationToken: new CancellationToken(canceled: true));
+            Assert.False(run.Started);
+            Assert.False(engine.IsRunning);
+            FlowControlData outcome = await receipt.AwaitCompletionAsync(run);
+            Assert.Equal((receipt.Code, FlowStatus.Canceled), (outcome.SerialNumber, outcome.FlowStatus));
+            Assert.Equal(FlowStatus.Canceled, (await receipt.StopAsync(engine))?.FlowStatus);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => receipt.StartAsync(engine));
+        });
+
     [Fact]
     public async Task DeferredBatchOutcomeUsesTheOriginalDatabaseAndPreservesArchiveStatus()
     {

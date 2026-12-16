@@ -8,10 +8,10 @@ using System.IO;
 
 namespace ColorVision.UI.Tests;
 
-public sealed class FlowHeadlessHostTests
+public sealed class FlowGraphContainerTests
 {
     [Fact]
-    public void HeadlessControlLoadsAndExecutesExistingStnBytes()
+    public void ContainerLoadsAndExecutesExistingStnBytes()
     {
         StaTest.Run(() =>
         {
@@ -26,11 +26,11 @@ public sealed class FlowHeadlessHostTests
             control.Finished += (_, args) => completed = args;
 
             control.Load(canvas, waitReady: false);
-            bool started = control.TryStartNode("HeadlessStart", "SN-HEADLESS");
+            bool started = control.TryStartNode("FixtureStart", "SN-CONTAINER");
 
             Assert.True(started);
             Assert.NotNull(completed);
-            Assert.Equal("SN-HEADLESS", completed!.SerialNumber);
+            Assert.Equal("SN-CONTAINER", completed!.SerialNumber);
             Assert.Equal(StatusTypeEnum.Completed, completed.Status);
             Assert.False(control.IsRunning);
             Assert.Equal(2, container.Nodes.Count);
@@ -38,7 +38,7 @@ public sealed class FlowHeadlessHostTests
     }
 
     [Fact]
-    public void CorruptReplacementPreservesReadyHeadlessGeneration()
+    public void CorruptReplacementPreservesReadyGraph()
     {
         StaTest.Run(() =>
         {
@@ -54,14 +54,14 @@ public sealed class FlowHeadlessHostTests
 
             Assert.ThrowsAny<Exception>(() => control.Load(corrupt, waitReady: false));
 
-            Assert.Equal(new[] { "HeadlessStart" }, control.GetStartNodeNames());
+            Assert.Equal(new[] { "FixtureStart" }, control.GetStartNodeNames());
             Assert.Equal(2, container.Nodes.Count);
-            Assert.True(control.TryStartNode("HeadlessStart", "SN-AFTER-FAILURE"));
+            Assert.True(control.TryStartNode("FixtureStart", "SN-AFTER-FAILURE"));
         });
     }
 
     [Fact]
-    public void HeadlessControlLoadsExistingStnFileThroughPublicApi()
+    public void ContainerLoadsExistingStnFileThroughPublicApi()
     {
         StaTest.Run(() =>
         {
@@ -79,7 +79,7 @@ public sealed class FlowHeadlessHostTests
 
                 control.LoadFromFile(filePath);
 
-                Assert.Equal(new[] { "HeadlessStart" }, control.GetStartNodeNames());
+                Assert.Equal(new[] { "FixtureStart" }, control.GetStartNodeNames());
                 Assert.Equal(2, container.Nodes.Count);
             }
             finally
@@ -90,13 +90,13 @@ public sealed class FlowHeadlessHostTests
     }
 
     [Fact]
-    public void HeadlessClearDisconnectsDetachedNodesAndPublishesRemoval()
+    public void ContainerClearDisconnectsDetachedNodesAndPublishesRemoval()
     {
         StaTest.Run(() =>
         {
             using var container = new CVNodeContainer();
             container.LoadCanvas(CreateCanvas());
-            var start = Assert.IsType<HeadlessTestStartNode>(container.Nodes[0]);
+            var start = Assert.IsType<FlowGraphTestStartNode>(container.Nodes[0]);
             var end = Assert.IsType<CVEndNode>(container.Nodes[1]);
             int removed = 0;
             container.NodeRemoved += (_, _) => removed++;
@@ -114,7 +114,7 @@ public sealed class FlowHeadlessHostTests
     }
 
     [Fact]
-    public void EditorAndHeadlessHostsDecodeEquivalentRuntimeGraphs()
+    public void EditorAndContainerDecodeEquivalentRuntimeGraphs()
     {
         StaTest.Run(() =>
         {
@@ -140,7 +140,7 @@ public sealed class FlowHeadlessHostTests
     private static byte[] CreateCanvas()
     {
         using var editor = new STNodeEditor();
-        var start = new HeadlessTestStartNode();
+        var start = new FlowGraphTestStartNode();
         var end = new CVEndNode();
         start.Create();
         end.Create();
@@ -153,11 +153,11 @@ public sealed class FlowHeadlessHostTests
     }
 }
 
-public sealed class HeadlessTestStartNode : BaseStartNode
+public sealed class FlowGraphTestStartNode : BaseStartNode
 {
-    public HeadlessTestStartNode()
-        : base("Headless test start")
+    public FlowGraphTestStartNode()
+        : base("Fixture start")
     {
-        NodeName = "HeadlessStart";
+        NodeName = "FixtureStart";
     }
 }

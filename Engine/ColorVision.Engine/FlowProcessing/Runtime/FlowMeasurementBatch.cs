@@ -12,13 +12,6 @@ internal sealed class FlowMeasurementBatch(string serialNumber, int batchId, str
 {
     private const string ResourceKey = "ColorVision.Engine.FlowMeasurementBatch";
 
-    internal static FlowMeasurementBatch CapturePersisted(string serialNumber, int batchId, string connectionString, long batchInsertStartedAt)
-    {
-        var endpoint = MySqlControl.GetInstance().ConnectedEndpoint;
-        if (endpoint?.IsCurrent != true || !MatchesTarget(endpoint, connectionString)) endpoint = null;
-        return new FlowMeasurementBatch(serialNumber, batchId, connectionString, batchInsertStartedAt, endpoint);
-    }
-
     internal void Bind(FlowRuntimeResources resources) => resources.Set(ResourceKey, this);
 
     internal static Func<SqlSugarClient> InsertForFlow(MeasureBatchModel batch, MySqlConnectedEndpoint? endpoint)
@@ -30,7 +23,7 @@ internal sealed class FlowMeasurementBatch(string serialNumber, int batchId, str
         if (endpoint?.IsCurrent != true)
             throw new InvalidOperationException("创建流程批次需要已验证的 MySQL 连接。");
 
-        batch.FlowStartReceipt = Insert(batch, endpoint);
+        Insert(batch, endpoint);
         return endpoint.CreateDbClient;
     }
 
@@ -41,7 +34,8 @@ internal sealed class FlowMeasurementBatch(string serialNumber, int batchId, str
         batch.Id = db.Insertable(batch).ExecuteReturnIdentity();
         if (batch.Id <= 0) throw new InvalidOperationException("创建流程批次失败，数据库未返回有效批次 ID。");
         batch.DatabaseEndpoint = endpoint;
-        return new(batch.Code!, batch.Id, db.CurrentConnectionConfig.ConnectionString, startedAt, endpoint);
+        batch.FlowStartReceipt = new(batch.Code!, batch.Id, db.CurrentConnectionConfig.ConnectionString, startedAt, endpoint);
+        return batch.FlowStartReceipt;
     }
 
     internal static void UpdateOutcome(MeasureBatchModel batch)

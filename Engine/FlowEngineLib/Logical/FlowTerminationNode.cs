@@ -71,10 +71,7 @@ public sealed class FlowTerminationNode : CVDeviceNode
 			return;
 		}
 
-		if (start.TryDoFinishing(() => ApplyTermination(start)))
-		{
-			start.FireFinished();
-		}
+		start.TryFinish(() => ApplyTermination(start));
 	}
 
 	private void ApplyTermination(CVStartCFC start)

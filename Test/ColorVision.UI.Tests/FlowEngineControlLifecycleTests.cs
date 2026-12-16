@@ -2,7 +2,6 @@
 using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing;
-using ColorVision.Engine.MQTT;
 using FlowEngineLib;
 using FlowEngineLib.Base;
 using FlowEngineLib.Start;
@@ -100,7 +99,7 @@ public class FlowEngineControlLifecycleTests
     }
 
     [Fact]
-    public void FlowControlAsyncReadinessUsesTheSelectedStartNode()
+    public void AsyncReadinessUsesTheSelectedStartNode()
     {
         StaTest.Run(() =>
         {
@@ -115,16 +114,15 @@ public class FlowEngineControlLifecycleTests
             selected.EnsureReadyHandler = _ => Task.FromResult(false);
             editor.Nodes.Add(first);
             editor.Nodes.Add(selected);
-            var flowControl = new FlowControl(MQTTControl.GetInstance(), engineControl);
 
-            bool started = flowControl.TryStartAsync("Selected", "SN-Selected").GetAwaiter().GetResult();
+            bool started = engineControl.StartAsync("Selected", "SN-Selected").GetAwaiter().GetResult().Started;
 
             Assert.False(started);
             Assert.Equal(0, first.EnsureReadyCallCount);
             Assert.Equal(1, selected.EnsureReadyCallCount);
             Assert.False(first.Running);
             Assert.False(selected.Running);
-            Assert.False(flowControl.IsFlowRun);
+            Assert.False(engineControl.IsRunning);
         });
     }
 
@@ -141,7 +139,6 @@ public class FlowEngineControlLifecycleTests
             editor.Nodes.Add(start);
             editor.Nodes.Add(sink);
             Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(sink.Input));
-            var flowControl = new FlowControl(MQTTControl.GetInstance(), engineControl, () => []);
             var endpoint = new MySqlConnectedEndpoint(_ => true, () => new SqlSugarClient(new ConnectionConfig
             {
                 ConnectionString = "Data Source=:memory:",
@@ -156,16 +153,32 @@ public class FlowEngineControlLifecycleTests
                     dispatchedBatchIds.Add(FlowMeasurementBatch.ResolveId(new CVStartCFC(action), endpoint, _ => null));
             };
 
-            Assert.True(flowControl.TryStartWithBatchAsync("SN?1", 41, connectionString, Stopwatch.GetTimestamp()).GetAwaiter().GetResult());
-            Assert.False(flowControl.TryStartWithBatchAsync("SN?1", 42, connectionString, Stopwatch.GetTimestamp()).GetAwaiter().GetResult());
-            flowControl.Stop();
-            Assert.True(flowControl.TryStartWithBatchAsync("SN?1", 43, connectionString, Stopwatch.GetTimestamp()).GetAwaiter().GetResult());
-            flowControl.Stop();
-            Assert.True(flowControl.TryStartAsync("SN?1").GetAwaiter().GetResult());
-            flowControl.Stop();
-            flowControl.PersistResults = false;
-            Assert.True(flowControl.TryStartWithBatchAsync("SN?1", 44, connectionString, Stopwatch.GetTimestamp()).GetAwaiter().GetResult());
-            flowControl.Stop();
+            FlowEngineRun Start(int? id)
+            {
+                var batch = id.HasValue ? new MeasureBatchModel
+                {
+                    Id = id.Value,
+                    Code = "SN_1",
+                    DatabaseEndpoint = endpoint,
+                    FlowStartReceipt = new FlowMeasurementBatch("SN_1", id.Value, connectionString, Stopwatch.GetTimestamp(), endpoint)
+                } : null;
+                return engineControl.StartMeasurementAsync(start.NodeName, "SN?1", batch).GetAwaiter().GetResult();
+            }
+
+            void Stop(FlowEngineRun run)
+            {
+                Assert.True(run.Started);
+                engineControl.Stop();
+                Assert.Equal(StatusTypeEnum.Canceled, run.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Status);
+            }
+
+            var first = Start(41);
+            Assert.False(Start(42).Started);
+            Stop(first);
+            Stop(Start(43));
+            Stop(Start(null));
+            engineControl.PersistResults = false;
+            Stop(Start(44));
 
             Assert.Equal(new int?[] { 41, 43, null, null }, dispatchedBatchIds);
         });
@@ -212,7 +225,6 @@ public class FlowEngineControlLifecycleTests
                 editor.Nodes.Add(start);
                 editor.Nodes.Add(sink);
                 Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(sink.Input));
-                var control = new FlowControl(MQTTControl.GetInstance(), engineControl, () => []);
                 List<(MySqlConnectedEndpoint? Endpoint, int? OriginalId, int? ReplacementId)> dispatched = [];
                 sink.Input.DataTransfer += (_, args) =>
                 {
@@ -222,16 +234,18 @@ public class FlowEngineControlLifecycleTests
                         FlowMeasurementBatch.ResolveId(action, replacement, _ => other.Id)));
                 };
 
-                Assert.True(control.TryStartWithBatchAsync("SN?1", batch).GetAwaiter().GetResult());
+                var run = engineControl.StartMeasurementAsync(start.NodeName, "SN?1", batch).GetAwaiter().GetResult();
+                Assert.True(run.Started);
                 var first = Assert.Single(dispatched);
                 Assert.Same(original, first.Endpoint);
                 Assert.Equal(batch.Id, first.OriginalId);
                 Assert.Null(first.ReplacementId);
-                control.Stop();
+                engineControl.Stop();
+                Assert.Equal(StatusTypeEnum.Canceled, run.Completion.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult().Status);
 
-                Assert.Throws<InvalidOperationException>(() => control.TryStartWithBatchAsync("SN?1", other).GetAwaiter().GetResult());
-                Assert.Throws<InvalidOperationException>(() => control.TryStartWithBatchAsync("different", batch).GetAwaiter().GetResult());
-                Assert.False(control.IsFlowRun);
+                Assert.Throws<InvalidOperationException>(() => engineControl.StartMeasurementAsync(start.NodeName, "SN?1", other).GetAwaiter().GetResult());
+                Assert.Throws<InvalidOperationException>(() => engineControl.StartMeasurementAsync(start.NodeName, "different", batch).GetAwaiter().GetResult());
+                Assert.False(engineControl.IsRunning);
                 Assert.Single(dispatched);
             });
         }
@@ -783,15 +797,13 @@ public class FlowEngineControlLifecycleTests
             sink.Create();
             start.Finished += (_, result) =>
             {
-                result.SerialNumber = "CHANGED-BY-SUBSCRIBER";
-                result.Status = StatusTypeEnum.Failed;
                 throw new InvalidOperationException("Start node subscriber failed.");
             };
             editor.Nodes.Add(start);
             editor.Nodes.Add(sink);
             Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(sink.Input));
             control.AttachNodeEditor(editor);
-            var nodeResults = new List<FlowStartEventArgs>();
+            var nodeResults = new List<FlowEngineEventArgs>();
             var engineResults = new List<FlowEngineEventArgs>();
             start.Finished += (_, result) => nodeResults.Add(result);
             control.Finished += (_, result) => engineResults.Add(result);
@@ -809,9 +821,9 @@ public class FlowEngineControlLifecycleTests
 
             StatusTypeEnum expected = stop ? StatusTypeEnum.Canceled : StatusTypeEnum.Completed;
             FlowEngineEventArgs engineResult = Assert.Single(engineResults);
-            FlowStartEventArgs nodeResult = Assert.Single(nodeResults);
+            FlowEngineEventArgs nodeResult = Assert.Single(nodeResults);
+            Assert.Same(nodeResult, engineResult);
             Assert.Equal(expected, engineResult.Status);
-            Assert.Equal(expected, nodeResult.Status);
             Assert.Equal(serial, engineResult.SerialNumber);
             Assert.Equal(serial, nodeResult.SerialNumber);
             Assert.Null(error);
@@ -832,13 +844,11 @@ public class FlowEngineControlLifecycleTests
             editor.Nodes.Add(start);
 
             Assert.False(control.TryStartByName("Start", "SN-1"));
-            var flowControl = new FlowControl(MQTTControl.GetInstance(), control);
-            Assert.False(flowControl.TryStartAsync("SN-2").GetAwaiter().GetResult());
+            Assert.False(control.StartAsync(start.NodeName, "SN-2").GetAwaiter().GetResult().Started);
 
             Assert.Equal(0, start.ActiveCount);
             Assert.False(start.Running);
             Assert.False(control.IsRunning);
-            Assert.False(flowControl.IsFlowRun);
         });
     }
 
@@ -1188,7 +1198,7 @@ public class FlowEngineControlLifecycleTests
 
         public void StartByName(string name, string serialNumber)
         {
-            StartNode(name, serialNumber);
+            TryStartNode(name, serialNumber);
         }
 
         public bool TryStartByName(string name, string serialNumber)

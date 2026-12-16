@@ -35,7 +35,6 @@ namespace ColorVision.Engine.FlowProcessing.Integration
         private IDisposable? _copilotAgentExtensionRegistration;
 
         private ViewFlow View => _manager.View;
-        private FlowControl FlowControl => _manager.FlowControl;
         private FlowParam? SelectedFlowParam => _manager.SelectedFlowParam;
         private int TemplateFlowParamsIndex => _manager.TemplateFlowParamsIndex;
         private ObservableCollection<TemplateModel<FlowParam>> FlowParams => _manager.FlowParams;
@@ -73,6 +72,7 @@ namespace ColorVision.Engine.FlowProcessing.Integration
             var recentRunMessage = TakeRecentFlowMessageTail(CopilotBusinessContextBuilder.MaskSensitiveText(View?.logTextBox?.Text), 6000);
             var failureEvidence = ExtractRecentFlowFailureEvidence(recentRunMessage);
             var focusedNodes = nodes.Where(node => node.IsSelected || node.IsActive).ToArray();
+            bool isRunning = _manager.FlowEngineControl.IsRunning;
 
             return new CopilotFlowContextSnapshot
             {
@@ -82,8 +82,8 @@ namespace ColorVision.Engine.FlowProcessing.Integration
                 FlowName = flowParam?.Name ?? string.Empty,
                 TemplateName = flowParam?.Name ?? string.Empty,
                 TemplateId = flowParam?.Id.ToString() ?? string.Empty,
-                Status = FlowControl?.IsFlowRun == true ? "Running" : batch?.FlowStatus.ToString() ?? "Ready",
-                IsRunning = FlowControl?.IsFlowRun == true,
+                Status = isRunning ? "Running" : batch?.FlowStatus.ToString() ?? "Ready",
+                IsRunning = isRunning,
                 BatchSerialNumber = FirstNonEmpty(batch?.Code, batch?.Name),
                 BatchStatus = batch?.FlowStatus.ToString() ?? string.Empty,
                 BatchResult = batch?.Result ?? string.Empty,

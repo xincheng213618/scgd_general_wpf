@@ -113,9 +113,8 @@ public sealed class FlowRunFinalizerTests
         string firstFlowKey = $"older-flow-{Guid.NewGuid():N}";
         string secondFlowKey = $"newer-flow-{Guid.NewGuid():N}";
         var finalizer = new FlowRunFinalizer(new StubPostProcessExecutor(), new DefaultFlowRunFinalizationPersistence());
-        FlowRunFinalizationRequest request = Request(StatusTypeEnum.Completed, new MeasureBatchModel { Id = firstBatchId, TId = 17 })
+        FlowRunFinalizationRequest request = Request(StatusTypeEnum.Completed, new MeasureBatchModel { Id = firstBatchId, TId = 17 }, serialNumber)
             with { FlowKey = firstFlowKey };
-        request.EngineResult.SerialNumber = serialNumber;
 
         await finalizer.FinalizeAsync(request, journalScope: null);
         await finalizer.FinalizeAsync(request with
@@ -180,14 +179,14 @@ public sealed class FlowRunFinalizerTests
 
     private static FlowRunFinalizationRequest Request(
         StatusTypeEnum status,
-        MeasureBatchModel? batch)
+        MeasureBatchModel? batch, string serialNumber = "SN-1")
     {
         return new FlowRunFinalizationRequest(
             new FlowControlData
             {
                 Status = status,
-                SerialNumber = "SN-1",
-                Params = "engine-result",
+                SerialNumber = serialNumber,
+                Message = "engine-result",
             },
             batch,
             "flow-a",

@@ -76,7 +76,7 @@ public class InputMergeNode : STNodeInHub
 				}
 				else if (ShouldEndFlowImmediately(cVStartCFC))
 				{
-					FinishFlow(cVStartCFC);
+					cVStartCFC.TryFinish();
 					joinInputs.ClearRun(InputOptions, cVStartCFC);
 					DoResultOutTransferData(cVStartCFC);
 				}
@@ -118,21 +118,13 @@ public class InputMergeNode : STNodeInHub
 		else
 		{
 			action.SetStatusType(status);
-			FinishFlow(action);
+			action.TryFinish();
 		}
 	}
 
 	private static bool ShouldEndFlowImmediately(CVStartCFC start)
 	{
 		return start.TryGetStopStatus(out _);
-	}
-
-	private static void FinishFlow(CVStartCFC start)
-	{
-		if (start.TryDoFinishing())
-		{
-			start.FireFinished();
-		}
 	}
 
 	private void setNextStepParam(CVStartCFC start, List<MergeAlgorithmPreStepParam> master)

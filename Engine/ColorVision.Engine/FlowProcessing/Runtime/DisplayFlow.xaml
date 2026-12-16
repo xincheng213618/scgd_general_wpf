@@ -64,12 +64,12 @@
                                 Height="35">
                         <Button Content="{x:Static properties:Resources.ExecutionProcess}"
                                 Command="{Binding View.RunFlowCommand}"
-                                Visibility="{Binding FlowControl.IsFlowRun,Converter={StaticResource bool2VisibilityConverter1}}"
+                                Visibility="{Binding FlowEngineControl.IsRunning,Converter={StaticResource bool2VisibilityConverter1}}"
                                 FontWeight="Bold"
                                 FontSize="16" />
                         <Button Content="{x:Static properties:Resources.StopProcess}"
                                 Command="{Binding View.StopFlowCommand}"
-                                Visibility="{Binding FlowControl.IsFlowRun,Converter={StaticResource bool2VisibilityConverter}}"
+                                Visibility="{Binding FlowEngineControl.IsRunning,Converter={StaticResource bool2VisibilityConverter}}"
                                 FontWeight="Bold"
                                 FontSize="16"/>
                     </StackPanel>

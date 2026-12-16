@@ -93,13 +93,13 @@ namespace ProjectARVRPro
         public DateTime? PreProcessingCompletedAt { get; set; }
 
         /// <summary>
-        /// FlowControl 开始执行本流程的时间。
+        /// 开始执行本流程的时间。
         /// </summary>
         [SugarColumn(IsNullable = true)]
         public DateTime? FlowStartedAt { get; set; }
 
         /// <summary>
-        /// FlowControl 返回本流程终态的时间。
+        /// 引擎返回本流程终态的时间。
         /// </summary>
         [SugarColumn(IsNullable = true)]
         public DateTime? FlowCompletedAt { get; set; }

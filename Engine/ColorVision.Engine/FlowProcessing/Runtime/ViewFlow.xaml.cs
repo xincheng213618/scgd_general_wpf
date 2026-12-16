@@ -6,7 +6,6 @@ using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.Editor;
 using ColorVision.Engine.FlowProcessing.Integration;
 using ColorVision.Engine.FlowProcessing.PostProcess;
-using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services.RC;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
@@ -64,13 +63,12 @@ namespace ColorVision.Engine.FlowProcessing
 
 
         public STNodeEditor STNodeEditorMain => EditorCanvas.NodeEditor;
-        public FlowControl FlowControl => _isStandalone ? _standaloneFlowControl! : FlowEngineManager.FlowControl;
         public CVCommonNode? LastNode => _executionSession.LastNode;
         public bool IsStandalone => _isStandalone;
         public bool IsExecutionActive =>
-            FlowControl.IsFlowRun || _executionSession.IsRunActive;
+            FlowEngineControl.IsRunning || _executionSession.IsRunActive;
         public bool IsExecutionStopping => _executionSession.IsStopRequested;
-        public bool IsExecutionProgressIndeterminate => IsStandalone || !FlowControl.IsFlowRun || IsExecutionStopping;
+        public bool IsExecutionProgressIndeterminate => IsStandalone || !FlowEngineControl.IsRunning || IsExecutionStopping;
         private bool CanEditFlow => !IsExecutionActive && STNodeEditorMain.EnableEdit;
         public bool IsCurrentBatchActive =>
             _executionSession.IsCurrentBatchActive;
@@ -79,20 +77,6 @@ namespace ColorVision.Engine.FlowProcessing
         /// The graph engine has stopped. Post-processing may still be running.
         /// </summary>
         public event EventHandler<FlowControlData>? EngineExecutionCompleted
-        {
-            add => _executionSession.EngineExecutionCompleted += value;
-            remove => _executionSession.EngineExecutionCompleted -= value;
-        }
-
-        /// <summary>
-        /// Compatibility alias for <see cref="EngineExecutionCompleted"/>.
-        /// This event does not represent the final business outcome.
-        /// </summary>
-        [Obsolete(
-            "FlowExecutionCompleted reports graph-engine completion only. "
-            + "Use EngineExecutionCompleted for that phase, or RunFinalized "
-            + "for the final business outcome.")]
-        public event EventHandler<FlowControlData>? FlowExecutionCompleted
         {
             add => _executionSession.EngineExecutionCompleted += value;
             remove => _executionSession.EngineExecutionCompleted -= value;
@@ -116,7 +100,6 @@ namespace ColorVision.Engine.FlowProcessing
         }
 
         private readonly bool _isStandalone;
-        private readonly FlowControl? _standaloneFlowControl;
         private readonly FlowNodeManager? _standaloneNodeManager;
         private readonly FlowNodeContextMenuService _nodeContextMenuService;
         private readonly FlowExecutionNavigator _executionNavigator;
@@ -150,9 +133,9 @@ namespace ColorVision.Engine.FlowProcessing
             CommandManager.InvalidateRequerySuggested();
         }
 
-        private void FlowControl_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+        private void FlowEngineControl_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(FlowControl.IsFlowRun))
+            if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(FlowEngineControl.IsRunning))
                 NotifyExecutionStateChanged();
         }
 
@@ -195,7 +178,6 @@ namespace ColorVision.Engine.FlowProcessing
             {
                 _standaloneNodeManager = new FlowNodeManager();
                 FlowEngineControl = new FlowEngineControl(false, _standaloneNodeManager);
-                _standaloneFlowControl = new FlowControl(MQTTControl.GetInstance(), FlowEngineControl);
             }
             else
             {
@@ -278,7 +260,7 @@ namespace ColorVision.Engine.FlowProcessing
                     menuItem.ItemsSource = STNodeEditorMain.UndoHistory;
             }));
             DataContext = this;
-            FlowControl.PropertyChanged += FlowControl_PropertyChanged;
+            FlowEngineControl.PropertyChanged += FlowEngineControl_PropertyChanged;
             EditorCanvas.ResetCanvasInteractionMode();
         }
 
@@ -1106,7 +1088,7 @@ namespace ColorVision.Engine.FlowProcessing
         {
             if (_disposed) return;
             _disposed = true;
-            FlowControl.PropertyChanged -= FlowControl_PropertyChanged;
+            FlowEngineControl.PropertyChanged -= FlowEngineControl_PropertyChanged;
             if (_isStandalone)
             {
                 StopStandaloneFlow();
@@ -1116,8 +1098,7 @@ namespace ColorVision.Engine.FlowProcessing
             }
             else
             {
-                if (FlowEngineManager.FlowControl?.IsFlowRun == true)
-                    FlowEngineManager.FlowControl.Stop();
+                FlowEngineControl.Stop();
                 FlowEngineControl.DetachNodeEditor(STNodeEditorMain);
             }
             _executionSession.Dispose();

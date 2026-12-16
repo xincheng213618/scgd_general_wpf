@@ -51,12 +51,12 @@ public sealed class FlowTerminalOwnershipTests
         using var graph = new EndGraph(endDelay: 25);
         CVStartCFC run = graph.StartRun();
         var branch = new CVStartCFC(run) { Id = run.Id + 1, StartTime = DateTime.Now.AddSeconds(-1) };
-        var finished = new TaskCompletionSource<FlowStartEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var finished = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
         graph.Start.Finished += (_, args) => finished.TrySetResult(args);
 
         graph.EndInput.TransferData(branch);
 
-        FlowStartEventArgs result = finished.Task.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
+        FlowEngineEventArgs result = finished.Task.WaitAsync(TimeSpan.FromSeconds(2)).GetAwaiter().GetResult();
         Assert.Equal(StatusTypeEnum.Completed, result.Status);
         Assert.Equal(run.RuntimeResources.ExecutionId, result.ExecutionId);
         Assert.Null(graph.Start.GetCFC(EndGraph.SerialNumber));
@@ -69,7 +69,7 @@ public sealed class FlowTerminalOwnershipTests
         private readonly int previousEndDelay = CVEndNode.EndDelayMilliseconds;
         internal RecordingStart Start { get; } = new();
         internal STNodeOption EndInput { get; }
-        internal List<FlowStartEventArgs> Finished { get; } = [];
+        internal List<FlowEngineEventArgs> Finished { get; } = [];
 
         internal EndGraph(int endDelay = 0)
         {

@@ -20,29 +20,26 @@ namespace ColorVision.Engine.FlowProcessing
     internal static class FlowRuntimeActivityRegistry
     {
         private static readonly object SyncRoot = new();
-        private static readonly Dictionary<FlowControl, DateTimeOffset> Active =
-            new(ReferenceEqualityComparer.Instance);
+        private static readonly Dictionary<Guid, DateTimeOffset> Active = new();
         private static bool _hasObservedRun;
         private static Guid _lastExecutionId;
         private static string _lastRunStatus = string.Empty;
         private static long? _lastRunDurationMilliseconds;
 
-        internal static void MarkStarted(FlowControl owner)
+        internal static void MarkStarted(Guid executionId)
         {
-            ArgumentNullException.ThrowIfNull(owner);
             lock (SyncRoot)
             {
-                Active[owner] = DateTimeOffset.UtcNow;
+                Active[executionId] = DateTimeOffset.UtcNow;
                 _hasObservedRun = true;
             }
         }
 
-        internal static void MarkCompleted(FlowControl owner, Guid executionId, FlowStatus status, long durationMilliseconds)
+        internal static void MarkCompleted(Guid executionId, FlowStatus status, long durationMilliseconds)
         {
-            ArgumentNullException.ThrowIfNull(owner);
             lock (SyncRoot)
             {
-                Active.Remove(owner);
+                if (!Active.Remove(executionId)) return;
                 _hasObservedRun = true;
                 _lastExecutionId = executionId;
                 _lastRunStatus = status.ToString();

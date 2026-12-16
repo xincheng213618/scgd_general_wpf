@@ -2,7 +2,6 @@
 using ColorVision.Common.MVVM;
 using ColorVision.Engine.FlowProcessing.Integration;
 using ColorVision.Engine.FlowProcessing.PostProcess;
-using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services.Logging;
 using ColorVision.Engine.Services.RC;
 using ColorVision.Engine.Templates;
@@ -45,7 +44,6 @@ public sealed class FlowEngineManager : ViewModelBase
 
     public static FlowEngineConfig Config => FlowEngineConfig.Instance;
 
-    public FlowControl FlowControl { get; }
     public ObservableCollection<TemplateModel<FlowParam>> FlowParams { get; } = TemplateFlow.Params;
     public ContextMenu ContextMenu { get; }
     public RelayCommand EditTemplateFlowCommand { get; }
@@ -131,7 +129,6 @@ public sealed class FlowEngineManager : ViewModelBase
     {
         CreateFlowTemplate = createFlowTemplate ?? (() => new TemplateFlow());
         FlowEngineControl = new FlowEngineControl(false);
-        FlowControl = new FlowControl(MQTTControl.GetInstance(), FlowEngineControl);
         View = new ViewFlow(this);
         Copilot = new FlowCopilotService(this);
 

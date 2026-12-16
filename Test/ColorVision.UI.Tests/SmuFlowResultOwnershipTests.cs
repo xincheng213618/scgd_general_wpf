@@ -167,9 +167,9 @@ public sealed class SmuFlowResultOwnershipTests
         internal CVMQTTRequest Start(string serial, MySqlConnectedEndpoint? batchEndpoint = null)
         {
             sent = null;
-            var action = engine.TryStartRun(start.NodeName, serial, trackCompletion: false,
+            bool started = engine.TryStartNode(start.NodeName, serial,
                 initializeRuntimeResources: batchEndpoint == null ? null : new FlowMeasurementBatch(serial, 1, "offline", 0, batchEndpoint).Bind);
-            Assert.NotNull(action);
+            Assert.True(started);
             var published = Assert.IsType<MQActionEvent>(sent);
             Assert.Equal(Owner.Config.SendTopic, published.Topic);
             Assert.Contains(Owner.Config.SubscribeTopic, start.SubscribedTopics);

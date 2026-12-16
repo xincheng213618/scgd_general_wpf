@@ -79,11 +79,6 @@ public class CVBaseServerNodeHub : CVBaseServerNode
         return index >= 0 && index < inputs.Length ? inputs[index] : null;
     }
 
-    private static void FinishFlow(CVStartCFC start)
-    {
-        if (start.TryDoFinishing()) start.FireFinished();
-    }
-
     private void DoInputDataTransfer(STNodeOption sender, STNodeOptionEventArgs e)
     {
         if (e.Status != ConnectionStatus.Connected) return;
@@ -108,7 +103,7 @@ public class CVBaseServerNodeHub : CVBaseServerNode
         {
             // A delayed terminal notification must not erase inputs of a newer run/round.
             lock (inputSync) ClearInputs(action);
-            FinishFlow(action);
+            action.TryFinish();
             m_op_end.TransferData(action);
             return;
         }
@@ -154,7 +149,7 @@ public class CVBaseServerNodeHub : CVBaseServerNode
             {
                 var terminal = new CVStartCFC(execution);
                 terminal.SetStatusType(stopped.FlowStatus);
-                FinishFlow(terminal);
+                terminal.TryFinish();
                 m_op_end.TransferData(terminal);
             }
             else DoTransferToServer(execution, e);

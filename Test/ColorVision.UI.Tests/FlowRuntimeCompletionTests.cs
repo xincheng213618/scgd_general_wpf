@@ -14,6 +14,37 @@ namespace ColorVision.UI.Tests;
 
 public sealed class FlowRuntimeCompletionTests
 {
+    [Fact]
+    public void FirstBranchOwnsTheResultAndPublishesOnceAfterNodeCleanup() => StaTest.Run(() =>
+    {
+        using var start = new RuntimeTestStartNode();
+        start.Create();
+        var run = new CVStartCFC(start, ActionTypeEnum.Start, "SN-TWO-BRANCHES");
+        run.TrackCompletion();
+        var first = new CVStartCFC(run);
+        var second = new CVStartCFC(run);
+        var notifications = new List<FlowEngineEventArgs>();
+        start.Finished += (_, args) => notifications.Add(args);
+        using (run.DeferFlowCompletionNotification())
+        {
+            Assert.True(first.TryFinish(() => first.Failed("sensor error", "Sensor", DateTime.Now, "sensor-1")));
+            Assert.True(run.RuntimeResources.IsDisposed);
+            Assert.False(second.TryFinish(() => second.SetStatusType(StatusTypeEnum.Completed)));
+            Assert.Equal(StatusTypeEnum.Runing, second.FlowStatus);
+            Assert.Empty(notifications);
+            Assert.False(run.TrackedCompletion.Task.IsCompleted);
+        }
+        var published = Assert.Single(notifications);
+        Assert.True(run.TrackedCompletion.Task.IsCompletedSuccessfully);
+        var awaited = run.TrackedCompletion.Task.GetAwaiter().GetResult();
+        Assert.Same(published, awaited);
+        Assert.Equal(StatusTypeEnum.Failed, awaited.Status);
+        Assert.Equal(awaited.Status, published.Status);
+        Assert.Equal("sensor error", published.Message);
+        Assert.Equal("sensor-1", published.ErrorNodeId);
+        Assert.Equal(awaited.ExecutionId, published.ExecutionId);
+    });
+
     [Theory]
     [InlineData(StatusTypeEnum.Completed)]
     [InlineData(StatusTypeEnum.Failed)]

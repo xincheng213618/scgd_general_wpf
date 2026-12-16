@@ -276,7 +276,7 @@ public sealed class FlowRepeatRegion
     internal static void Fail(CVStartCFC action, CVCommonNode node, string message)
     {
         action.Failed(message, node.NodeName, DateTime.Now, node.NodeID);
-        if (action.TryDoFinishing()) action.FireFinished();
+        action.TryFinish();
     }
 }
 
