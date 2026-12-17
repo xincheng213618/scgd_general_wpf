@@ -7,6 +7,7 @@ ColorVision 的 AR/VR 光学检测项目包，运行时加载 `ProjectARVRPro.dl
 - Windows x64 / .NET 10 WPF；项目依赖 `ColorVision.Engine` 及其 Flow、通信、图像和数据库运行组件，不能只复制项目 DLL 单独运行。
 - 宿主版本要求读取随包 `manifest.json` 的 `requires`。项目版本独立于主程序；手工修改 `ProjectARVRPro.csproj` 的 `VersionPrefix`，打包器从主 DLL 同步 manifest 版本。
 - 运行检测需要现场的 Flow 模板、设备服务、Engine MySQL 数据和匹配的 Recipe；本地结果保存在 SQLite。
+- W255 和按 Key 亮色度直接从至少两个有效 POI 计算亮度均匀性（最小 Y / 最大 Y）和色度均匀性（最大 Δu′v′）。旧模板的关注点分析结果名称不再生效。曾用自定义公式的工位请复核配方和限值。两项可分别显示为百分比或小数，配方仍使用原始比例。
 - “算法实证”支持发光区、十字 RGB 和点阵畸变，打开和换图只加载原图，点击“开始验证”才计算；需项目包与宿主算法组件配套更新。服务端 AA / 旧版畸变调用可选的 `CV_algorithm.dll`，需配套 `opencv_world401.dll` 和 VC++ 运行库，可从主服务发现或手选。参考参数不等于历史参数，可选模板或导入 JSON；不回写检测结果。
 - 流程配置默认位于 `%APPDATA%\ColorVision\Config\ProjectARVRProProcessGroups.json`，结果库为同目录 `ProjectARVRPro.db`。首次升级仅在能确认旧共享 `ProcessGroups.json` 属于 ARVRPro 时复制迁移，原文件保留；Recipe 随流程或解析实例保存。
 - 使用 LUX TCP 协议时，宿主 Socket 解析模式选 `Text`，在“流程处理配置 → 其他配置”填写 LUX 设备号和 VID 设置，并在活动流程组填写 `SocketCode`。使用 ARVRPro JSON 协议时选 `Json`。两种协议的 VID 测量默认使用第一台相机，也可在“其他配置”指定相机。VID/光通量指令不自动显示检测窗口。

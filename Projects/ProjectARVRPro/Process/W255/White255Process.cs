@@ -3,8 +3,7 @@ using ColorVision.Common.Algorithms;
 using ColorVision.Engine;
 using ColorVision.Engine.Media;
 using ColorVision.Engine.Services.Results.LightArea;
-using ColorVision.Engine.Templates.Jsons;
-using ColorVision.Engine.Templates.POI.AlgorithmImp; // PoiPointResultModel
+using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using ColorVision.ImageEditor.Draw;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process.KeyedResults;
@@ -27,17 +26,12 @@ namespace ProjectARVRPro.Process.W255
             W255RecipeConfig recipeConfig = Config.RecipeConfig;
             W255ViewTestResult testResult = new W255ViewTestResult();
             bool hasCenter = false;
-            bool hasLuminanceUniformity = false;
-            bool hasColorUniformity = false;
 
             try
             {
                 if (ctx.Batch == null)
                     throw new InvalidDataException("W255 缺少测量批次。");
                 var values = ctx.GetMeasureResults();
-                bool calculateUniformityFromCorrectedPoi = Config.CalculateUniformityFromCorrectedPoi;
-                string luminanceUniformityResultName = Config.GetLuminanceUniformityResultName();
-                string colorUniformityResultName = Config.GetColorUniformityResultName();
                 if (values.Count > 0)
                     ctx.Result.FileName = values[0].FileUrl;
 
@@ -63,8 +57,7 @@ namespace ProjectARVRPro.Process.W255
                         foreach (var item in poiPoints)
                         {
                             bool isCenter = !string.IsNullOrWhiteSpace(Config.Key_Center) && item.PoiName == Config.Key_Center;
-                            if (isCenter)
-                                LuminanceChromaticityBatchResults.RequireCenterValue(item);
+                            LuminanceChromaticityBatchResults.RequirePoiValues(item, isCenter);
 
                             var poi = new PoiResultCIExyuvData(item) { Id = id++ };
                             poi.CCT = recipeConfig.CenterCorrelatedColorTemperature.Apply(poi.CCT);
@@ -135,20 +128,6 @@ namespace ProjectARVRPro.Process.W255
                             }
                         }
                     }
-                    if (master.ImgFileType == ViewResultAlgType.PoiAnalysis && !calculateUniformityFromCorrectedPoi &&
-                        LuminanceChromaticityBatchResults.ReadUniformityRecord(ctx, master, luminanceUniformityResultName, colorUniformityResultName) is { } measurement)
-                    {
-                        if (measurement.IsLuminance)
-                        {
-                            SetLuminanceUniformity(ctx, testResult, recipeConfig, measurement.Value);
-                            hasLuminanceUniformity = true;
-                        }
-                        else
-                        {
-                            SetColorUniformity(ctx, testResult, recipeConfig, measurement.Value);
-                            hasColorUniformity = true;
-                        }
-                    }
 
                     if (master.ImgFileType == ViewResultAlgType.FOV)
                     {
@@ -165,8 +144,7 @@ namespace ProjectARVRPro.Process.W255
                 else
                     ctx.Result.Result &= testResult.ColorCenterRmsToD65.TestResult;
 
-                if (!TryPopulateUniformity(ctx, testResult, hasLuminanceUniformity, hasColorUniformity))
-                    throw new InvalidDataException("未能计算有效的亮度和色度均匀性。");
+                PopulateUniformity(ctx, testResult);
 
                 var luminances = testResult.ViewPoixyuvDatas.Select(LuminanceChromaticityBatchResults.ReadMeasuredLuminance).ToArray();
                 testResult.AverageLuminance = LuminanceChromaticityBatchResults.CreateLuminanceItem(nameof(testResult.AverageLuminance), luminances.Average(), recipeConfig.AverageLuminance);
@@ -204,27 +182,13 @@ namespace ProjectARVRPro.Process.W255
                 ? LuminanceChromaticityCompatibility.ToW255TestResult(white) : null!;
         }
 
-        internal bool TryPopulateUniformity(IProcessExecutionContext ctx, W255ViewTestResult testResult, bool hasLuminanceUniformity, bool hasColorUniformity)
+        internal void PopulateUniformity(IProcessExecutionContext ctx, W255ViewTestResult testResult)
         {
             bool useCorrectedPoi = Config.CalculateUniformityFromCorrectedPoi;
-            if (!useCorrectedPoi && hasLuminanceUniformity && hasColorUniformity)
-                return true;
-
-            var points = useCorrectedPoi ? testResult.ViewPoixyuvDatas
-                : testResult.ViewPoixyuvDatas.Select(point => new PoiResultCIExyuvData(point.POIPointResultModel)).ToList();
-            var calculation = LuminanceChromaticityUniformityCalculator.Calculate(points);
-            if (!calculation.Success)
-            {
-                ctx.Log?.Error($"W255本地均匀性计算失败: message={calculation.ErrorMessage}");
-                return false;
-            }
-
-            if (useCorrectedPoi || !hasLuminanceUniformity)
-                SetLuminanceUniformity(ctx, testResult, Config.RecipeConfig, calculation.LuminanceUniformity);
-            if (useCorrectedPoi || !hasColorUniformity)
-                SetColorUniformity(ctx, testResult, Config.RecipeConfig, calculation.ColorUniformity);
-            ctx.Log?.Info($"W255均匀性来源: {(useCorrectedPoi ? "corrected-poi" : "raw-poi-fallback")}, pointCount={calculation.PointCount}, luminance={testResult.LuminanceUniformity.Value:R}, color={testResult.ColorUniformity.Value:R}");
-            return true;
+            var calculation = LuminanceChromaticityBatchResults.CalculateUniformity(testResult.ViewPoixyuvDatas, useCorrectedPoi);
+            SetLuminanceUniformity(ctx, testResult, Config.RecipeConfig, calculation.LuminanceUniformity);
+            SetColorUniformity(ctx, testResult, Config.RecipeConfig, calculation.ColorUniformity);
+            ctx.Log?.Info($"W255均匀性来源: {(useCorrectedPoi ? "corrected-poi" : "raw-poi")}, pointCount={calculation.PointCount}, luminance={testResult.LuminanceUniformity.Value:R}, color={testResult.ColorUniformity.Value:R}");
         }
 
         private void SetLuminanceUniformity(IProcessExecutionContext ctx, W255TestResult testResult, W255RecipeConfig recipeConfig, double value)

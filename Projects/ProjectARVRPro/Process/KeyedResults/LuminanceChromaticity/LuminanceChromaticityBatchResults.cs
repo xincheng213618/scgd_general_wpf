@@ -1,10 +1,6 @@
-using ColorVision.Database;
 using ColorVision.Engine;
-using ColorVision.Engine.Templates.Jsons;
-using ColorVision.Engine.Templates.Jsons.PoiAnalysis;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using MQTTMessageLib.Algorithm;
-using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Process.Uniformity;
 using ProjectARVRPro.Recipe;
@@ -15,6 +11,7 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
 
 internal static class LuminanceChromaticityBatchResults
 {
+    private static readonly string[] UniformityFields = [nameof(POIResultDataCIExyuv.Y), nameof(POIResultDataCIExyuv.u), nameof(POIResultDataCIExyuv.v)];
     private static readonly string[] CenterFields =
     [
         nameof(POIResultDataCIExyuv.Y), nameof(POIResultDataCIExyuv.x), nameof(POIResultDataCIExyuv.y),
@@ -27,32 +24,15 @@ internal static class LuminanceChromaticityBatchResults
         return context.ReadDetails(PoiPointResultDao.Instance, master.Id);
     }
 
-    internal static (bool IsLuminance, double Value)? ReadUniformityRecord(IProcessExecutionContext context, AlgResultMasterModel master,
-        string luminanceName, string colorName)
+    internal static LuminanceChromaticityUniformityCalculationResult CalculateUniformity(
+        IReadOnlyList<PoiResultCIExyuvData> points, bool useCorrectedPoi)
     {
-        bool isLuminance = LuminanceChromaticityUniformityCalculator.MatchesResultName(master.TName, luminanceName);
-        bool isColor = LuminanceChromaticityUniformityCalculator.MatchesResultName(master.TName, colorName);
-        if (isLuminance && isColor)
-            throw new InvalidDataException($"同一个 PoiAnalysis 结果同时匹配亮度和色度均匀性 TName：{master.TName}。");
-        if (!isLuminance && !isColor) return null;
+        var source = useCorrectedPoi ? points : points.Select(point => new PoiResultCIExyuvData(point.POIPointResultModel)).ToArray();
+        var calculation = LuminanceChromaticityUniformityCalculator.Calculate(source);
+        if (!calculation.Success)
+            throw new InvalidDataException(calculation.ErrorMessage);
 
-        string metric = isLuminance ? "亮度均匀性" : "色度均匀性";
-        RequireSuccessfulRecord(master, metric);
-        var details = context.ReadDetails(DeatilCommonDao.Instance, master.Id);
-        if (details.Count != 1)
-            throw new InvalidDataException($"{metric}记录 {master.Id} 需要一条结果明细，实际 {details.Count} 条。");
-
-        string? path = JsonConvert.DeserializeObject<ResultFile>(details[0].ResultJson)?.ResultFileName;
-        if (string.IsNullOrWhiteSpace(path))
-            throw new InvalidDataException($"{metric}记录 {master.Id} 缺少结果文件路径。");
-
-        var json = JObject.Parse(File.ReadAllText(path));
-        if (json.GetValue(nameof(PoiAnalysisResult.result), StringComparison.OrdinalIgnoreCase) is not JObject result
-            || !result.TryGetValue(nameof(PoiAnalysisItem.Value), StringComparison.OrdinalIgnoreCase, out var token)
-            || !TryReadFiniteMeasurement(token, out double measured))
-            throw new InvalidDataException($"{metric}记录 {master.Id} 缺少有限的实测字段 Value。");
-
-        return (isLuminance, measured);
+        return calculation;
     }
 
     private static void RequireSuccessfulRecord(AlgResultMasterModel master, string name)
@@ -61,24 +41,24 @@ internal static class LuminanceChromaticityBatchResults
             throw new InvalidDataException($"{name}记录 {master.Id} 执行失败（执行码 {code}）。");
     }
 
-    internal static void RequireCenterValue(PoiPointResultModel point)
+    internal static void RequirePoiValues(PoiPointResultModel point, bool isCenter)
     {
+        string label = isCenter ? "中心点" : "点位";
         if (string.IsNullOrWhiteSpace(point.Value))
-            throw new InvalidDataException($"中心点 [{point.PoiName}] 缺少实测数据。");
+            throw new InvalidDataException($"{label} [{point.PoiName}] 缺少实测数据。");
 
         var json = JObject.Parse(point.Value);
-        foreach (string field in CenterFields)
+        foreach (string field in isCenter ? CenterFields : UniformityFields)
         {
             // X/Y and x/y represent different quantities in the same POI payload.
             StringComparison comparison = field is "Y" or "x" or "y" ? StringComparison.Ordinal : StringComparison.OrdinalIgnoreCase;
             if (!json.TryGetValue(field, comparison, out var token) || !TryReadFiniteMeasurement(token, out _))
-                throw new InvalidDataException($"中心点 [{point.PoiName}] 缺少有限的实测字段 {field}。");
+                throw new InvalidDataException($"{label} [{point.PoiName}] 缺少有限的实测字段 {field}。");
         }
     }
 
     internal static double ReadMeasuredLuminance(PoiResultCIExyuvData point)
     {
-        ReadRawLuminance(point.POIPointResultModel);
         if (!double.IsFinite(point.Y))
             throw new InvalidDataException($"点位 [{point.Name}] 缺少有限的实测亮度 Y。");
 
