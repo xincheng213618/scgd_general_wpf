@@ -9,7 +9,7 @@ namespace ColorVision.ImageEditor.Presentation;
 public sealed class ImageShaderPresentation : IDisposable
 {
     private readonly ImagePresentation _presentation;
-    private readonly DisplayShaderFilterEffect? _effect;
+    private DisplayShaderFilterEffect? _effect;
     private Effect? _previousEffect;
     private bool _attached;
     private bool _disposed;
@@ -20,8 +20,6 @@ public sealed class ImageShaderPresentation : IDisposable
         _presentation = presentation;
         State = new DisplayShaderFilterState();
         State.CopyFrom(DisplayShaderFilterDefaultConfig.Current.State);
-        if (DisplayShaderFilterEnvironment.Current.CanUseShaderFilter)
-            _effect = new DisplayShaderFilterEffect();
         State.PropertyChanged += OnStateChanged;
         Apply();
     }
@@ -48,19 +46,22 @@ public sealed class ImageShaderPresentation : IDisposable
     private void Apply()
     {
         if (_disposed) return;
-        _effect?.Apply(State);
-        if (State.IsEnabled && _effect != null)
+        if (!State.IsEnabled || !DisplayShaderFilterEnvironment.Current.CanUseShaderFilter)
         {
-            if (!_attached)
-            {
-                _previousEffect = _presentation.SceneEffect;
-                _attached = true;
-            }
-            // Existing shader filters affect the complete scene. Keep that compatibility
-            // explicit instead of silently changing annotation and screenshot appearance.
-            _presentation.SetSceneEffect(_effect);
+            Detach();
+            return;
         }
-        else Detach();
+
+        // Edits made while disabled are applied together on first enable or re-enable.
+        _effect ??= new DisplayShaderFilterEffect();
+        _effect.Apply(State);
+        if (!_attached)
+        {
+            _previousEffect = _presentation.SceneEffect;
+            _attached = true;
+        }
+        // Existing filters affect the complete scene, including annotations and snapshots.
+        _presentation.SetSceneEffect(_effect);
     }
 
     private void Detach()

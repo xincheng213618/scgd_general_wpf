@@ -22,6 +22,8 @@ related: ["algorithms.index","algorithms.onnx","ui.index","ui.image-editor","ui.
 
 在 `StandardAlgorithmCatalog.Create()` 登记 Descriptor、参数与宿主能力，在 `ImageAlgorithmPlatform` 的 runtime provider 列表登记 `IImageAlgorithmProvider`；菜单复用 Catalog 投影与发布门禁。像素输出沿用本页的预览/应用链；几何结果在图上叠加走 `AlgorithmGeometryArtifact/AlgorithmOverlayArtifact → AlgorithmOverlayRenderer → AlgorithmOverlayManager`，接入方法与清理契约见[结果交接](../../04-api-reference/engine-components/result-handoff-chain.md#统一算法-overlay-是另一条链)。两类结果都必须遵守本页的 document/revision/invocation 有效性；Engine 数据库历史 handler 和客户判定、导出继续按结果交接页的对应责任维护。
 
+默认运行时和兼容性检查共用一次标准目录构建。`StandardAlgorithmCatalog.BuiltIn` 在目录开放注册前索引已冻结的标准描述。之后添加的扩展不会进入标准契约，`StandardAlgorithmAdapterContract` 仍校验主版本和执行契约。显式调用 `StandardAlgorithmCatalog.Create()` 会得到独立的目录。
+
 ## 当前发布清单
 
 默认 `ImageAlgorithmPlatform.Runtime` 使用现有 `IAlgorithmProviderAvailability` 做失败即停的发布门禁。Catalog 继续保留完整 Descriptor、alias、参数 schema 和文档入口；未发布 provider 不进入菜单、Batch 等可执行投影，`CanExecuteDescriptor`/`CanAttemptExecution` 返回 false，绕过 UI 直接调用 Runner 也只会得到 `provider_unavailable`，其 `provider_dependency_unavailable` 详情包含 `algorithm_experimental` 和稳定的待验证原因码。实现源码和 provider 级测试可继续用于收口验证，但不构成产品可用承诺。

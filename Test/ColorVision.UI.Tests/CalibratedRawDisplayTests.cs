@@ -275,6 +275,13 @@ public sealed class CalibratedRawDisplayTests
 
     internal static ImageView CreateView()
     {
+        var created = CreateViewWithTools();
+        created.IEditorToolFactory.IEditorTools.Clear();
+        return created;
+    }
+
+    internal static ImageView CreateViewWithTools()
+    {
         Application app = Application.Current;
         app.Resources["TextBox.Small"] = new Style(typeof(TextBox));
         app.Resources["ComboBox.Small"] = new Style(typeof(ComboBox));
@@ -283,9 +290,7 @@ public sealed class CalibratedRawDisplayTests
         app.Resources["BaseStyle"] = new Style(typeof(Control));
         app.Resources["RangeSliderBaseStyle"] = new Style(typeof(HandyControl.Controls.RangeSlider));
         app.Resources["bool2VisibilityConverter"] = new BooleanToVisibilityConverter();
-        ImageView created = new();
-        created.IEditorToolFactory.IEditorTools.Clear();
-        return created;
+        return new ImageView();
     }
 
     private static IEnumerable<DependencyObject> Descendants(DependencyObject parent)

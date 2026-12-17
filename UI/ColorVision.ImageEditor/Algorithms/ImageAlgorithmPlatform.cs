@@ -17,7 +17,7 @@ namespace ColorVision.ImageEditor.Algorithms
 
         private static AlgorithmRuntime CreateRuntime()
             => new(
-                StandardAlgorithmCatalog.Create(),
+                StandardAlgorithmCatalog.BuiltIn.Catalog,
                 CreateDefaultProviders(),
                 new AlgorithmExecutionScheduler(),
                 new IAlgorithmParameterMigrator[]

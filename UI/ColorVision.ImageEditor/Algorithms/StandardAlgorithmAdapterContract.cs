@@ -1,7 +1,6 @@
 using ColorVision.Algorithms;
 using System;
 using System.Collections.Generic;
-using System.Linq;
 
 namespace ColorVision.ImageEditor.Algorithms
 {
@@ -12,13 +11,10 @@ namespace ColorVision.ImageEditor.Algorithms
     /// </summary>
     internal static class StandardAlgorithmAdapterContract
     {
-        private static readonly Lazy<IReadOnlyDictionary<AlgorithmId, AlgorithmDescriptor>> CanonicalDescriptors = new(
-            () => StandardAlgorithmCatalog.Create().Descriptors.ToDictionary(descriptor => descriptor.Id));
-
         public static bool IsCompatible(AlgorithmDescriptor descriptor)
         {
             ArgumentNullException.ThrowIfNull(descriptor);
-            return CanonicalDescriptors.Value.TryGetValue(descriptor.Id, out AlgorithmDescriptor? canonical)
+            return StandardAlgorithmCatalog.BuiltIn.Contracts.TryGetValue(descriptor.Id, out AlgorithmDescriptor? canonical)
                 && canonical.Version.Major == descriptor.Version.Major
                 && AlgorithmDescriptorContract.ExecutionShapeEquals(canonical, descriptor);
         }

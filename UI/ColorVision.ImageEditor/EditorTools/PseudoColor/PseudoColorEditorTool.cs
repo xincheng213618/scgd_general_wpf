@@ -45,21 +45,18 @@ namespace ColorVision.ImageEditor.EditorTools.PseudoColor
                 DataContext = State,
             };
             _toolControl.EffectToggle.ToolTip = SettingsText.PseudoColor;
-            _toolControl.EffectToggle.ContextMenu = new ContextMenu
-            {
-                Items =
+            ImageToolMenu.Attach(_toolControl.EffectToggle, () =>
+            [
+                ImageToolMenu.CreateToggle(SettingsText.PseudoAutoRange, State, nameof(PseudoColorState.IsAutoSetRange)),
+                ImageToolMenu.CreateModeMenu(Resources.ColormapTypes, () => State.ColormapTypes, mode => State.ColormapTypes = mode,
+                    mode => mode.ToString()["COLORMAP_".Length..].Replace('_', ' ')),
+                new Separator(),
+                new MenuItem
                 {
-                    ImageToolMenu.CreateToggle(SettingsText.PseudoAutoRange, State, nameof(PseudoColorState.IsAutoSetRange)),
-                    ImageToolMenu.CreateModeMenu(Resources.ColormapTypes, () => State.ColormapTypes, mode => State.ColormapTypes = mode,
-                        mode => mode.ToString()["COLORMAP_".Length..].Replace('_', ' ')),
-                    new Separator(),
-                    new MenuItem
-                    {
-                        Header = Resources.ImageView_ContextSettings,
-                        Command = new RelayCommand(_ => _context.OpenSettingsWindow(ImageSettingsCategories.PseudoColor))
-                    }
+                    Header = Resources.ImageView_ContextSettings,
+                    Command = new RelayCommand(_ => _context.OpenSettingsWindow(ImageSettingsCategories.PseudoColor))
                 }
-            };
+            ]);
             return _toolControl;
         }
 

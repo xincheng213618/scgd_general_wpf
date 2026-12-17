@@ -4594,6 +4594,7 @@
         "Engine/ColorVision.Engine/Services/LocalConfigurationDao.cs",
         "Engine/ColorVision.Engine/Services/ServiceManager.cs",
         "Engine/ColorVision.Engine/Services/ServiceInitializer.cs",
+        "Engine/ColorVision.Engine/Services/DeviceImageRuntime.cs",
         "Engine/ColorVision.Engine/Services/WindowService.xaml.cs",
         "Engine/ColorVision.Engine/Services/WindowService.xaml",
         "Engine/ColorVision.Engine/Services/DevicePropertyWindow.xaml",

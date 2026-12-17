@@ -2,6 +2,7 @@ using ColorVision.Algorithms;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
+using System.Linq;
 using System.Reflection;
 using System.Text.Json;
 using System.Text.Json.Serialization;
@@ -56,6 +57,15 @@ namespace ColorVision.ImageEditor.Algorithms
             | AlgorithmHostCapabilities.Headless
             | AlgorithmHostCapabilities.Local
             | AlgorithmHostCapabilities.Deterministic;
+
+        // Snapshot the frozen registrations before callers can extend the default catalog.
+        // Explicit Create() calls still get independent, mutable catalogs.
+        internal static class BuiltIn
+        {
+            internal static readonly AlgorithmCatalog Catalog = Create();
+            internal static readonly IReadOnlyDictionary<AlgorithmId, AlgorithmDescriptor> Contracts =
+                Catalog.Descriptors.ToDictionary(descriptor => descriptor.Id).AsReadOnly();
+        }
 
         public static AlgorithmCatalog Create()
         {

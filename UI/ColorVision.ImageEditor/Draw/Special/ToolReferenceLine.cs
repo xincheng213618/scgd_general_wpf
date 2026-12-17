@@ -535,6 +535,7 @@ namespace ColorVision.ImageEditor.Draw.Special
         private Matrix _overlayMatrix;
         private readonly ImageView? _profileView;
         private readonly IDisposable? _settingsRegistration;
+        private ReferenceLine? _referenceLine;
         private int _configurationRevision;
         private bool _disposed;
 
@@ -554,11 +555,31 @@ namespace ColorVision.ImageEditor.Draw.Special
             _profileView = editorContext.ImageView;
             _profileView.ConfigurationCodeChanged += ConfigurationCodeChanged;
             _settingsRegistration = _profileView.RegisterSettingsProvider(GetSettingsEntries);
-            ReferenceLine.EditProfile = OpenOptionsEditor;
-            ReloadProfileOptions();
         }
 
-        public ReferenceLine ReferenceLine { get; set; } = new ReferenceLine();
+        public ReferenceLine ReferenceLine
+        {
+            get => _referenceLine ??= CreateReferenceLine();
+            set
+            {
+                ArgumentNullException.ThrowIfNull(value);
+                if (ReferenceEquals(value, _referenceLine)) return;
+                if (_referenceLine != null && _profileView != null) _referenceLine.EditProfile = null;
+                _referenceLine = value;
+                if (_profileView != null && !_disposed) value.EditProfile = OpenOptionsEditor;
+            }
+        }
+
+        private ReferenceLine CreateReferenceLine()
+        {
+            var line = new ReferenceLine();
+            if (_profileView != null && !_disposed)
+            {
+                line.ApplyOptions(ReadProfileOptions());
+                line.EditProfile = OpenOptionsEditor;
+            }
+            return line;
+        }
 
         private IEnumerable<ImageViewSettingsEntry> GetSettingsEntries()
         {
@@ -661,7 +682,7 @@ namespace ColorVision.ImageEditor.Draw.Special
             if (!_profileView!.TryResetProfileOptions(ProfileToolId, out string error))
                 throw new InvalidOperationException(error);
 
-            ReloadProfileOptions();
+            ApplyProfileOptions(ReadProfileOptions());
         }
 
         private void EnsureCurrentConfiguration(int revision)
@@ -673,13 +694,15 @@ namespace ColorVision.ImageEditor.Draw.Special
         private void ConfigurationCodeChanged(object? sender, EventArgs e)
         {
             _configurationRevision++;
-            ReloadProfileOptions();
+            // The host normally assigns the camera profile immediately after creating the view.
+            // An unused reference line can read that profile directly on first access.
+            if (_referenceLine != null) ApplyProfileOptions(ReadProfileOptions());
         }
 
-        private void ReloadProfileOptions()
+        private ReferenceLineParam ReadProfileOptions()
         {
             ReferenceLineParam options = _profileView!.ReadProfileOptions(ProfileToolId, static () => new ReferenceLineParam());
-            ApplyProfileOptions(options.HasValidGeometry() ? options : new ReferenceLineParam());
+            return options.HasValidGeometry() ? options : new ReferenceLineParam();
         }
 
         private void ApplyProfileOptions(ReferenceLineParam options)
@@ -849,7 +872,7 @@ namespace ColorVision.ImageEditor.Draw.Special
             if (_profileView != null)
             {
                 _profileView.ConfigurationCodeChanged -= ConfigurationCodeChanged;
-                ReferenceLine.EditProfile = null;
+                if (_referenceLine != null) _referenceLine.EditProfile = null;
             }
             _settingsRegistration?.Dispose();
             IsChecked = false;

@@ -55,18 +55,15 @@ namespace ColorVision.ImageEditor.EditorTools.Filters
             {
                 DataContext = this
             };
-            _toolControl.EffectToggle.ContextMenu = new ContextMenu
-            {
-                Items =
-                {
-                    ImageToolMenu.CreateModeMenu(SettingsText.ChannelMode, () => State.ChannelMode, mode => State.ChannelMode = mode, SettingsText.FilterMode),
-                    ImageToolMenu.CreateToggle(SettingsText.Invert, State, nameof(DisplayShaderFilterState.Invert)),
-                    ImageToolMenu.CreateModeMenu(SettingsText.ThresholdMode, () => State.ThresholdMode, mode => State.ThresholdMode = mode, SettingsText.FilterMode),
-                    ImageToolMenu.CreateModeMenu(SettingsText.PseudoColorMode, () => State.PseudoColorMode, mode => State.PseudoColorMode = mode, SettingsText.FilterMode),
-                    new Separator(),
-                    new MenuItem { Header = Resources.ImageView_ContextSettings, Command = OpenSettingsCommand }
-                }
-            };
+            ImageToolMenu.Attach(_toolControl.EffectToggle, () =>
+            [
+                ImageToolMenu.CreateModeMenu(SettingsText.ChannelMode, () => State.ChannelMode, mode => State.ChannelMode = mode, SettingsText.FilterMode),
+                ImageToolMenu.CreateToggle(SettingsText.Invert, State, nameof(DisplayShaderFilterState.Invert)),
+                ImageToolMenu.CreateModeMenu(SettingsText.ThresholdMode, () => State.ThresholdMode, mode => State.ThresholdMode = mode, SettingsText.FilterMode),
+                ImageToolMenu.CreateModeMenu(SettingsText.PseudoColorMode, () => State.PseudoColorMode, mode => State.PseudoColorMode = mode, SettingsText.FilterMode),
+                new Separator(),
+                new MenuItem { Header = Resources.ImageView_ContextSettings, Command = OpenSettingsCommand }
+            ]);
             return _toolControl;
         }
 

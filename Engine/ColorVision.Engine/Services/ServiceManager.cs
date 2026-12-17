@@ -133,6 +133,10 @@ namespace ColorVision.Engine.Services
         public void GenDeviceDisplayControl()
         {
             Stopwatch totalStopwatch = Stopwatch.StartNew();
+            // The first directory can arrive after startup. Overlap the catalog with card creation.
+            if (!DeviceImageRuntime.Preparation.IsValueCreated && DeviceImageRuntime.HasVisibleView(DeviceServices))
+                _ = DeviceImageRuntime.Preparation.Value;
+
             Stopwatch phaseStopwatch = Stopwatch.StartNew();
             LastGenControl = new ObservableCollection<DeviceService>();
             List<IDisPlayControl> displayControls = new() { FlowEngineManager.GetInstance().DisplayFlow };

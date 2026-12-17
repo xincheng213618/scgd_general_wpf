@@ -4,7 +4,6 @@ using ColorVision.Common.Utilities;
 using ColorVision.Database;
 using ColorVision.Engine.Services.Results;
 using ColorVision.ImageEditor;
-using ColorVision.ImageEditor.Algorithms;
 using ColorVision.UI;
 using ColorVision.UI.Sorts;
 using log4net;
@@ -31,7 +30,6 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
     public partial class AlgorithmView : UserControl, IDisposable, IActiveDocumentStatusProvider
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(AlgorithmView));
-        private static readonly Lazy<Task> RuntimePreparation = new(() => Task.Run(PrepareDefaultRuntime));
         private bool _isInitialized;
         private bool _isInitializing;
         private volatile bool _isDisposed;
@@ -75,26 +73,13 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
 
             if (deferInitialization)
             {
-                // Overlap the shared algorithm catalog with dock restoration. Only the UI thread creates the editor.
-                _ = RuntimePreparation.Value;
+                // A standalone host can create a shell without generating device cards.
+                _ = DeviceImageRuntime.Preparation.Value;
                 Loaded += View_Loaded;
                 IsVisibleChanged += View_IsVisibleChanged;
             }
             else
                 EnsureInitialized();
-        }
-
-        private static void PrepareDefaultRuntime()
-        {
-            try
-            {
-                _ = ImageAlgorithmPlatform.Runtime;
-            }
-            catch (Exception ex)
-            {
-                // ImageView reads the same Lazy and will still surface its original failure on first use.
-                log.Warn("Could not prepare the default image algorithm runtime.", ex);
-            }
         }
 
         private void View_Loaded(object sender, RoutedEventArgs e)

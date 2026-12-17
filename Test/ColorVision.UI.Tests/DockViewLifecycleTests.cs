@@ -475,6 +475,23 @@ public sealed class DockViewLifecycleTests
     [InlineData("camera")]
     [InlineData("algorithm")]
     [InlineData("calibration")]
+    public void StartupChecksOnlyVisibleImageRegistrationsWithoutCreatingTheirPages(string kind) => WpfTestHost.Invoke(() =>
+    {
+        using var scope = new Scope();
+        using DeviceService device = CreateDevice(kind);
+        DockViewRegistration registration = Registration(device);
+        Assert.False(DeviceImageRuntime.HasVisibleView([]));
+        registration.IsVisible = false;
+        Assert.False(DeviceImageRuntime.HasVisibleView([device]));
+        registration.IsVisible = true;
+        Assert.True(DeviceImageRuntime.HasVisibleView([device]));
+        Assert.Null(registration.Current);
+    });
+
+    [Theory]
+    [InlineData("camera")]
+    [InlineData("algorithm")]
+    [InlineData("calibration")]
     public void DirectDeviceViewAccessStillReleasesTheViewOnDocumentClose(string kind)
     {
         WpfTestHost.Invoke(() =>

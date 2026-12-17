@@ -1,8 +1,8 @@
+using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Algorithm.Views;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.Themes;
-using System.Reflection;
 using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -22,8 +22,7 @@ public sealed class AlgorithmViewStartupTests
             {
                 TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
                 using var closed = new AlgorithmView(null, deferInitialization: true);
-                var preparation = Assert.IsType<Lazy<Task>>(typeof(AlgorithmView)
-                    .GetField("RuntimePreparation", BindingFlags.Static | BindingFlags.NonPublic)!.GetValue(null));
+                var preparation = DeviceImageRuntime.Preparation;
                 Assert.True(preparation.IsValueCreated);
                 Task pending = preparation.Value;
                 closed.Dispose();
