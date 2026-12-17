@@ -29,6 +29,8 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         public int TotalTime { get; init; }
         public bool DatabasePersisted { get; init; }
         public string? ResultHandle { get; init; }
+        // A compatibility node passes the reply through CVTransAction.NodeFinished again.
+        [JsonIgnore] public string? MasterValue => ResultHandle;
     }
 
     [STNode("Flow_LocalDevices", "关注点布点(Re)", CategoryOrder = 9900, NodeOrder = 40)]
@@ -36,6 +38,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
     {
         private string layoutRoiTemplateName = "POI_W_AUTO";
         private string rePoiTemplateName = "POI_Black";
+        internal string? PointNamePrefix { get; init; }
 
         [Category("本地关注点布点(Re)")]
         [STNodeProperty("布点 ROI", "包含目标四角点的 POI 模板，例如 POI_W_AUTO", true)]
@@ -82,7 +85,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             using (FlowNodeTiming.Stage? remapStage = FlowNodeTiming.Measure("RemapPoi"))
             {
                 stopwatch = Stopwatch.StartNew();
-                points = LocalPoiRemappingCalculator.Remap(template, layout);
+                points = LocalPoiRemappingCalculator.Remap(template, layout, PointNamePrefix);
                 stopwatch.Stop();
                 remapStage?.Complete();
             }
@@ -115,7 +118,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             action.MasterValue(handle, masterId, (int)ViewResultAlgType.BuildPOI);
             if (action.PersistResults)
                 ResultMessageBus.Default.PublishPersisted(ResultRoutes.LocalFlow, ResultKinds.Algorithm, string.Empty, OperatorCode,
-                    action.SerialNumber, NodeID, ZIndex, masterId, (int)ViewResultAlgType.BuildPOI, databaseEndpoint: endpoint);
+                    action.SerialNumber, ExecutionNodeId, ZIndex, masterId, (int)ViewResultAlgType.BuildPOI, databaseEndpoint: endpoint);
             return new LocalNodeExecutionResult
             {
                 Data = new LocalBuildPoiNodeResultData

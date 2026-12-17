@@ -516,12 +516,13 @@ public class CVBaseServerNode : CVDeviceNode
 			}
 			catch (Exception ex) { failure = ex; }
 			CVMQTTRequest request = cmd.cmd;
+			string failureMessage = failure?.Message ?? execution?.FailureMessage;
 			DoServerStatusRecv(new CVBaseDataFlowResp
 			{
 				MsgID = request.MsgID, SerialNumber = request.SerialNumber,
 				ServiceName = request.ServiceCode, DeviceNodeCode = request.DeviceNodeCode,
 				EventName = request.EventName, ZIndex = request.ZIndex,
-				Code = failure == null ? 0 : -1, Message = failure?.Message ?? "ok",
+				Code = failureMessage == null ? 0 : -1, Message = failureMessage ?? "ok",
 				Data = failure == null ? execution : null
 			});
 		}

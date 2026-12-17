@@ -7,8 +7,11 @@
       "knowledge_id": "algorithms.arvr",
       "knowledge_type": "reference",
       "status": "current",
-      "summary": "ARVR 远端模板与请求对应关系、结果版本及 SFR 曲线与 CSV 范围；本地条纹 MTF 另有独立主题。",
+      "summary": "ARVR 服务模板与结果版本、AI算法2 的 MTF 和十字计算本地调用条件、SFR 曲线与 CSV 范围。",
       "aliases": [
+        "AI算法2",
+        "Algorithm2InNode",
+        "CV_Ali_findCross",
         "CV_Ali_calcMtf",
         "ARVR算法",
         "MTF SFR FOV模板对应哪个结果",
@@ -30,6 +33,9 @@
         "Sfr2PlotWindow"
       ],
       "code_paths": [
+        "Engine/FlowEngineLib/Node/OLED/Algorithm2InNode.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Algorithm/Local",
+        "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalAlgorithmJsonFile.cs",
         "Engine/ColorVision.Engine/Templates/Jsons/SFR2",
         "Engine/ColorVision.Engine/Templates/Jsons/Ghost2",
         "Engine/ColorVision.Engine/Templates/Jsons/MTF2",
@@ -5658,6 +5664,9 @@
         "CalibrationTemplatePropertiesEditor"
       ],
       "code_paths": [
+        "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/POI/BuildPOINode.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalBuildPoiNode.cs",
+        "Engine/ColorVision.Engine/Templates/POI/LocalPoiRemappingCalculator.cs",
         "Engine/FlowEngineLib/Node/Algorithm/AlgDataConvertNode.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Calibration/CalibrationNode.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/POI/RealPOINode.cs",

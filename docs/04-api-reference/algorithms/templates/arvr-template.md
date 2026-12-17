@@ -2,9 +2,9 @@
 knowledge_id: "algorithms.arvr"
 knowledge_type: "reference"
 status: "current"
-summary: "ARVR 远端模板与请求对应关系、结果版本及 SFR 曲线与 CSV 范围；本地条纹 MTF 另有独立主题。"
-aliases: ["CV_Ali_calcMtf", "ARVR算法", "MTF SFR FOV模板对应哪个结果", "SFR2.0", "MTF2.0", "FOV2.0", "Ghost2.0", "Ghost1.0", "畸变2.0", "StereoFusion", "ARVR屏幕缺陷检测", "SFR曲线", "SFR导出CSV", "MTF@Freq", "Freq@MTF", "AlgorithmARVRNode", "TemplateMTF2", "ViewHandleSFR2", "Sfr2PlotWindow"]
-code_paths: ["Engine/ColorVision.Engine/Templates/Jsons/SFR2", "Engine/ColorVision.Engine/Templates/Jsons/Ghost2", "Engine/ColorVision.Engine/Templates/Jsons/MTF2", "Engine/ColorVision.Engine/Templates/Jsons/FOV2", "Engine/ColorVision.Engine/Templates/Jsons/Distortion2", "Engine/ColorVision.Engine/Templates/Jsons/BinocularFusion", "Engine/ColorVision.Engine/Templates/Jsons/FindCross", "Engine/ColorVision.Engine/Templates/Jsons/DetectScreenDefects", "Engine/ColorVision.Engine/Services/Devices/Algorithm/JsonDisplayAlgorithmBase.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Algorithm/AlgorithmARVRNode.cs", "Engine/FlowEngineLib/Base/CVBaseServerNode.cs", "Engine/ColorVision.Engine/PropertyEditor/AlgorithmTemplatePropertiesEditor.cs", "Engine/ColorVision.Engine/Services/ResultHandleRegistry.cs", "Engine/ColorVision.Engine/Services/Devices/Algorithm/Views/AlgorithmView.xaml.cs", "Engine/ColorVision.Engine/Services/Results/AlgorithmResultDataSaver.cs", "Engine/cvColorVision/MQTTMessageLib/Algorithm/MQTTAlgorithmEventEnum.cs"]
+summary: "ARVR 服务模板与结果版本、AI算法2 的 MTF 和十字计算本地调用条件、SFR 曲线与 CSV 范围。"
+aliases: ["AI算法2", "Algorithm2InNode", "CV_Ali_findCross", "CV_Ali_calcMtf", "ARVR算法", "MTF SFR FOV模板对应哪个结果", "SFR2.0", "MTF2.0", "FOV2.0", "Ghost2.0", "Ghost1.0", "畸变2.0", "StereoFusion", "ARVR屏幕缺陷检测", "SFR曲线", "SFR导出CSV", "MTF@Freq", "Freq@MTF", "AlgorithmARVRNode", "TemplateMTF2", "ViewHandleSFR2", "Sfr2PlotWindow"]
+code_paths: ["Engine/FlowEngineLib/Node/OLED/Algorithm2InNode.cs", "Engine/ColorVision.Engine/Services/Devices/Algorithm/Local", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalAlgorithmJsonFile.cs", "Engine/ColorVision.Engine/Templates/Jsons/SFR2", "Engine/ColorVision.Engine/Templates/Jsons/Ghost2", "Engine/ColorVision.Engine/Templates/Jsons/MTF2", "Engine/ColorVision.Engine/Templates/Jsons/FOV2", "Engine/ColorVision.Engine/Templates/Jsons/Distortion2", "Engine/ColorVision.Engine/Templates/Jsons/BinocularFusion", "Engine/ColorVision.Engine/Templates/Jsons/FindCross", "Engine/ColorVision.Engine/Templates/Jsons/DetectScreenDefects", "Engine/ColorVision.Engine/Services/Devices/Algorithm/JsonDisplayAlgorithmBase.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Algorithm/AlgorithmARVRNode.cs", "Engine/FlowEngineLib/Base/CVBaseServerNode.cs", "Engine/ColorVision.Engine/PropertyEditor/AlgorithmTemplatePropertiesEditor.cs", "Engine/ColorVision.Engine/Services/ResultHandleRegistry.cs", "Engine/ColorVision.Engine/Services/Devices/Algorithm/Views/AlgorithmView.xaml.cs", "Engine/ColorVision.Engine/Services/Results/AlgorithmResultDataSaver.cs", "Engine/cvColorVision/MQTTMessageLib/Algorithm/MQTTAlgorithmEventEnum.cs"]
 related: ["algorithms.index", "algorithms.json-templates", "algorithms.template-menus", "algorithms.find-cross", "algorithms.grid-distortion", "engine.results", "algorithms.stripe-mtf"]
 ---
 
@@ -57,7 +57,7 @@ ARVR 远端入口通过算法服务计算，宿主负责选择模板、发送请
 
 **AI算法** 和 **ARVR算法** 将 **POI模板** 作为独立属性行，供使用 POI 输入的算子引用。
 
-**AI算法**、**AI算法2** 和 **ARVR算法** 使用 `1024` 缓存大小。**AI算法** 和 **ARVR算法** 发送默认绿色。旧流程中这些节点原有的自定义 `Color` 和 `BufferLen` 在加载时忽略，重新保存时省略。
+**AI算法**、**AI算法2** 和 **ARVR算法** 的服务请求使用 `1024` 缓存大小。**AI算法** 和 **ARVR算法** 发送默认绿色。旧流程中这些节点原有的自定义 `Color` 和 `BufferLen` 在加载时忽略，重新保存时省略。
 
 旧 **AI算法** 流程里的灯带检测和像素级灯珠检测、旧 **AI算法2** 流程里的灯带检测和 JND 仍能读取原配置。运行到这些算子时会提示重新选择。新建 **AI算法2** 节点默认选用 MTF。
 
@@ -66,6 +66,15 @@ ARVR 远端入口通过算法服务计算，宿主负责选择模板、发送请
 ARVR算法、通用算法和 AI算法2 的 SFR 参数选择器均使用 SFR2.0 JSON 模板。已有流程保存的旧 SFR 模板名称不会自动迁移，应重新选择 SFR2.0 模板并保存流程；字典号 `9` 的 Gamma 模板不能直接作为字典号 `49` 的 JSON 模板使用。
 
 **ARVR.Ghost算法** 流程节点已移除。通用算法的鬼影参数选择器使用字典号 `38` 的 Ghost2.0 JSON 模板。字典号 `7` 的 Ghost1.0 模板不会自动转换。历史列表不按 Ghost 版本筛选，明细和导出按 `Version == "2.0"` 匹配 Ghost2.0 处理器。
+
+### AI算法2 直接调用本机服务算法库
+
+**MTF** 和 **十字计算** 沿用原节点、连线与参数模板，无需切换开关。图像接 `IN_IMG`，关注点布点接 `IN_ROI`。两个输入按端口和本次运行轮次配对，允许任意到达顺序。
+
+- 图像分支提供方向已确定的 8 或 16 位单通道、三通道 RAW 帧时，节点从内存读取像素。布点可来自本地 Re 的内存句柄或上游布点结果。旧重映射配置的本地执行条件见[布点和校正节点](../../engine-components/flow-conversion-calibration-nodes.md)。
+- 本机按 Windows 服务 `CVMainService_x64` 的安装位置解析 `plugin\Algorithm\CV_algorithm.dll`。MTF 2.0 与 FindCross 1.0 分别调用 `CV_Ali_calcMtf`、`CV_Ali_findCross`，使用原 JSON 模板和按原服务规则取整的 `RoiRects`。持久化流程使用本批次数据库中的模板。SFR、缺少适配的 RAW 帧、模板或算法库时走原服务。SDK 已执行并返回失败时沿用“允许失败继续”，不会补发一次服务请求。
+- 节点记录中的 `Backend=Local`、`LibraryVersion` 和 `ImageRead=false` 可用于核对执行路径。相机的“保存文件”独立生效。关闭前须确认其他分支不依赖磁盘图像，缓存淘汰后无法从该路径重新打开原图。
+- 开启结果保存时仍写入算法历史。成功记录的明细通过 `ResultFileName` 指向 SDK 输出的 JSON，失败记录保留错误信息。十字 RGB 分离及下方的自研条纹 MTF 保持各自原有算法。
 
 ### 本地条纹 MTF
 

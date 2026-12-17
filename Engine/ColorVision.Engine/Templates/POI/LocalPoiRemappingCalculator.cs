@@ -41,7 +41,7 @@ namespace ColorVision.Engine.Templates.POI
             => handle != null && handle.StartsWith(LayoutHandlePrefix, StringComparison.Ordinal)
                 && action.RuntimeResources.TryGet<PoiParam>(handle, out var layout) ? layout : null;
 
-        public static List<LocalPoiRemappedPoint> Remap(PoiParam template, LocalPoiMappingPoint[] layout)
+        public static List<LocalPoiRemappedPoint> Remap(PoiParam template, LocalPoiMappingPoint[] layout, string? namePrefix = null)
         {
             ArgumentNullException.ThrowIfNull(template);
             ArgumentNullException.ThrowIfNull(layout);
@@ -58,7 +58,7 @@ namespace ColorVision.Engine.Templates.POI
                 result.Add(new LocalPoiRemappedPoint
                 {
                     PoiId = point.Id,
-                    Name = point.Name ?? point.Id.ToString(),
+                    Name = namePrefix + (point.Name ?? point.Id.ToString()),
                     PointType = ToPoiPointType(point.PointType),
                     X = ConvertCoordinate(mapped.X, point.Name),
                     Y = ConvertCoordinate(mapped.Y, point.Name),

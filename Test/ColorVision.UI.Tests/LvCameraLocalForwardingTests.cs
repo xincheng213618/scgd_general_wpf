@@ -367,6 +367,11 @@ public sealed class LvCameraLocalForwardingTests
             Assert.True(node.SaveFiles);
             node.SaveFiles = false;
             Assert.True(node.ShowLocalCameraSettings);
+            Assert.False(node.RequiresRemoteService);
+            var lv = new LVCameraNode { DeviceCode = scope.Camera.Code };
+            Assert.False(lv.RequiresRemoteService);
+            lv.DeviceCode = "missing-camera";
+            Assert.True(lv.RequiresRemoteService);
             Assert.Equal("FlowEngineLib.dll|FlowEngineLib.CVCameraNode", STNodeTypeRegistry.GetModelByType(typeof(CVCameraNode)));
             canvas.Nodes.Add(node);
             canvas.LoadCanvas(canvas.GetCanvasData());

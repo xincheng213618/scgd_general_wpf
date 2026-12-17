@@ -1,15 +1,40 @@
 #nullable disable
+using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.PropertyEditor;
+using ColorVision.Engine.Templates.POI;
 using FlowEngineLib.Base;
 using FlowEngineLib.Node.POI;
 using ST.Library.UI.NodeEditor;
+using System.Linq;
 
 namespace FlowEngineLib;
 
 [STNode("关注点", CategoryOrder = 310)]
 [STNodeSerializationModel("FlowEngineLib.dll|FlowEngineLib.BuildPOINode")]
+[FlowNodeDocumentation("使用布点 ROI 和 POI 模板(Re) 重映射时，可直接在本地布点，无需先保存图像。",
+    Notes = "本地有两套模板、选择数据库输出且不另存模板时复用关注点布点(Re)。其他情况继续由算法服务处理。")]
 public class BuildPOINode : CVBaseServerNode
 {
+	private bool UsesLocalRemapping => BuildType == POIBuildType.ReMapping && POIOutput == POIStorageModel.Db
+		&& !string.IsNullOrWhiteSpace(LayoutROITemplate) && !string.IsNullOrWhiteSpace(RePOITemplateName)
+		&& string.IsNullOrWhiteSpace(SavePOITempName)
+		&& TemplatePoi.Params.Any(item => item.Key == LayoutROITemplate)
+		&& TemplatePoi.Params.Any(item => item.Key == RePOITemplateName);
+
+	public override bool RequiresRemoteService => !UsesLocalRemapping;
+
+	protected override FlowLocalExecution CreateLocalExecution(CVMQTTRequest request)
+	{
+		if (!UsesLocalRemapping) return null;
+		var data = (BuildPOIData)request.Data;
+		return new LocalBuildPoiNode
+		{
+			LayoutROITemplateName = data.POITemplateParam.Name,
+			RePOITemplateName = data.RePOITemplateParam.Name,
+			PointNamePrefix = data.PrefixName
+		}.CreateCompatibilityExecution(request, null);
+	}
+
 	private string _RePOITemplateName;
 
 	private string _LayoutROITemplate;

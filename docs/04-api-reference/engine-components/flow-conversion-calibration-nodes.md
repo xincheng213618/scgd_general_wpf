@@ -4,7 +4,7 @@ knowledge_type: "reference"
 status: "current"
 summary: "定位 Flow 数据转换、图像转换、校准及属性选择器。"
 aliases: ["找不到图像转换或校准模板","AlgDataConvertNode","LocalCalibrationRealPoiNode","CalibrationTemplatePropertiesEditor"]
-code_paths: ["Engine/FlowEngineLib/Node/Algorithm/AlgDataConvertNode.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Calibration/CalibrationNode.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/POI/RealPOINode.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalCalibrationNode.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalRealPoiNode.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalCalibrationRealPoiNode.cs","Engine/ColorVision.Engine/Services/Devices/Calibration","Engine/ColorVision.Engine/PropertyEditor/FlowNodePropertyEditorRegistration.cs"]
+code_paths: ["Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/POI/BuildPOINode.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalBuildPoiNode.cs","Engine/ColorVision.Engine/Templates/POI/LocalPoiRemappingCalculator.cs","Engine/FlowEngineLib/Node/Algorithm/AlgDataConvertNode.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Calibration/CalibrationNode.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/POI/RealPOINode.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalCalibrationNode.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalRealPoiNode.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalCalibrationRealPoiNode.cs","Engine/ColorVision.Engine/Services/Devices/Calibration","Engine/ColorVision.Engine/PropertyEditor/FlowNodePropertyEditorRegistration.cs"]
 related: ["flow.index","flow.templates","ui.property-grid"]
 ---
 
@@ -26,7 +26,9 @@ related: ["flow.index","flow.templates","ui.property-grid"]
 
 该节点直接按 `IN_POI` 提供的点位、形状和尺寸测量，输入点位须对应当前图像坐标。旧流程保存的 `UseROI` 字段在加载时忽略，重新保存时不再写入；之前依赖全幅坐标转换的流程，需在上游布点时提供当前图像坐标。物理相机 ROI 采集及校正文件区域匹配仍由相机和本地校正链路负责。
 
-本地“关注点布点(Re)”沿用 POI 模板中的点名。旧流程保存的 `PrefixName` 在加载时忽略，重新保存时省略。按带前缀点名匹配的下游需改用模板点名。
+旧“关注点布点”在布点类型为 `ReMapping`、本机能找到所选的“布点 ROI”和“POI 模板(Re)”、输出到数据库且未指定另存 POI 模板时，自动复用本地“关注点布点(Re)”。两套模板分别提供目标四角与待映射点位，重映射不检查也不读取图像文件。保留旧节点的点名前缀、节点标识和 Z 索引。缺少本地模板、普通布点、CAD 映射、文件输出和另存模板仍走服务。
+
+独立的“关注点布点(Re)”沿用 POI 模板中的点名。该节点旧配置中的 `PrefixName` 在加载时忽略，重新保存时省略。下游 [AI算法2 的 MTF 和十字计算](../algorithms/templates/arvr-template.md#ai算法2-直接调用本机服务算法库) 可以读取已入库的布点明细，关闭流程结果持久化时读取当次运行的布点句柄。
 
 节点诊断将重映射布点分成 `LoadPoiTemplate`、`ResolvePoiLayout`、`RemapPoi`、`PersistPoiLayoutMaster` 和 `PersistPoiLayoutDetails`。下游读取已保存的点位时，`ReadPoiLayoutDetails` 记录 MySQL 明细查询。使用旧版布点文件时还会记录 `FindPoiLayoutFiles`，实际解析的文件分别记为 `ReadPoiLayoutFile`。这些阶段已包含在节点的 `ExecuteLocal` 中。
 

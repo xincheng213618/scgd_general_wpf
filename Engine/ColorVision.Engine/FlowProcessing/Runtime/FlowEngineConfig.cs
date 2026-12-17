@@ -1,4 +1,5 @@
 using ColorVision.Common.MVVM;
+using ColorVision.Engine.Services.Devices.Algorithm.Local;
 using ColorVision.UI;
 using FlowEngineLib.End;
 using System.ComponentModel;
@@ -36,6 +37,7 @@ public sealed class FlowEngineConfigInitializer : InitializerBase
 {
     public override Task InitializeAsync()
     {
+        LocalServiceAlgorithmExecution.Register();
         CVEndNode.EndDelayMilliseconds = FlowEngineConfig.Instance.FlowEndDelayMilliseconds;
         return Task.CompletedTask;
     }

@@ -4,12 +4,9 @@ using ColorVision.Engine.PropertyEditor;
 using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
 using ST.Library.UI.NodeEditor;
-using ColorVision.Engine.Services;
-using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.FileIO;
 using Newtonsoft.Json;
-using System.Linq;
 
 namespace FlowEngineLib;
 
@@ -25,8 +22,10 @@ public class CVCameraNode : CVBaseServerNode
 	private bool saveFiles = true;
 
 	[Browsable(false), JsonIgnore]
-	public bool ShowLocalCameraSettings => ServiceManager.Current?.DeviceServices.OfType<DeviceCamera>()
-		.Any(camera => camera.Code == DeviceCode && camera.CameraBackend.OpensLocally) == true;
+	public bool ShowLocalCameraSettings => LocalCameraFlowExecution.UsesLocalCamera(DeviceCode);
+
+	[Browsable(false), JsonIgnore]
+	public override bool RequiresRemoteService => !ShowLocalCameraSettings;
 
 	[Category("本地相机")]
 	[PropertyVisibility(nameof(ShowLocalCameraSettings))]

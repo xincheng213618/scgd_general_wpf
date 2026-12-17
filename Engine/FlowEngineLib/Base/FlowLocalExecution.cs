@@ -24,6 +24,9 @@ public abstract class FlowLocalExecution : IDisposable
     public static Func<CVBaseServerNode, bool> CanExecuteLocally { get; set; } = CanExecuteRegistered;
     public static Func<CVBaseServerNode, CVMQTTRequest, FlowLocalExecution> CreateForNode { get; set; } = CreateRegistered;
     public virtual bool UseNodeTimeout => true;
+    // A completed measurement can have a failed device reply with a history record of its own.
+    // Complete still runs only after the command wins against timeout and cancellation.
+    public virtual string FailureMessage => null;
     public virtual void Bind(CVStartCFC action) { }
 
     public static void RegisterBackend(string key, Func<CVBaseServerNode, bool> canExecute, Func<CVBaseServerNode, CVMQTTRequest, FlowLocalExecution> create)

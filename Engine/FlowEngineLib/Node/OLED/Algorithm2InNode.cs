@@ -6,6 +6,8 @@ using ST.Library.UI.NodeEditor;
 namespace FlowEngineLib.Node.OLED;
 
 [STNode("Algorithm", CategoryOrder = 320)]
+[FlowNodeDocumentation("MTF 和十字计算使用 IN_IMG 的当前 RAW 帧和 IN_ROI 的布点结果。匹配本机服务算法库和模板时自动在本地计算。",
+	Notes = "本地执行沿用原算法模板及结果格式。没有可用的本地输入或算法库时使用原服务，SFR 继续由服务执行。")]
 public class Algorithm2InNode : CVBaseServerNodeHub
 {
 	private static readonly ILog logger = LogManager.GetLogger(typeof(Algorithm2InNode));
@@ -104,6 +106,9 @@ public class Algorithm2InNode : CVBaseServerNodeHub
 		}
 		base.nodeEvent?.Invoke(this, new FlowEngineNodeEventArgs());
 	}
+
+	// The host must bind both branches while this request's hub snapshot is active.
+	public (CVStartCFC Image, CVStartCFC Roi) GetExecutionInputs() => (GetInputAction(0), GetInputAction(1));
 
 	protected override object getBaseEventData(CVStartCFC start)
 	{
