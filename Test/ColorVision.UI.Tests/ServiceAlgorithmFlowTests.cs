@@ -14,6 +14,7 @@ using FlowEngineLib;
 using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
 using FlowEngineLib.End;
+using FlowEngineLib.Logical;
 using FlowEngineLib.Node.OLED;
 using FlowEngineLib.Node.POI;
 using Newtonsoft.Json.Linq;
@@ -80,6 +81,46 @@ public sealed class ServiceAlgorithmFlowTests
         }, 80 * 60 * 3 * 2, 0);
         frame.MasterId = id;
         return frame;
+    }
+
+    [Fact]
+    public async Task ConcurrentMeasurementsKeepIndependentResultsEvenBeyondThePoolSize()
+    {
+        using var barrier = new Barrier(3);
+        Task<string> Run(ViewResultAlgType type, string result) => Task.Factory.StartNew(() =>
+            ServiceAlgorithmLibrary.RunWithResultBuffer(type, buffer =>
+            {
+                System.Text.Encoding.UTF8.GetBytes(result, buffer);
+                Assert.True(barrier.SignalAndWait(TimeSpan.FromSeconds(10)));
+                return (1, buffer.Length);
+            }), CancellationToken.None, TaskCreationOptions.LongRunning, TaskScheduler.Default);
+
+        string[] results = await Task.WhenAll(Run(ViewResultAlgType.MTF, "左眼 MTF"),
+            Run(ViewResultAlgType.MTF, "右眼 MTF"), Run(ViewResultAlgType.FindCross, "十字"));
+        Assert.Equal(new[] { "左眼 MTF", "右眼 MTF", "十字" }, results);
+    }
+
+    [Fact]
+    public void ReusedOutputCannotLeakFailedOrCancelledResults()
+    {
+        const ViewResultAlgType type = ViewResultAlgType.MTF;
+        var failure = Assert.Throws<ServiceAlgorithmException>(() => ServiceAlgorithmLibrary.RunWithResultBuffer(type, buffer =>
+        {
+            "failed result"u8.CopyTo(buffer);
+            return (-3, buffer.Length);
+        }));
+        Assert.Equal("ERR_JSON", failure.Code);
+        Assert.Throws<OperationCanceledException>(() => ServiceAlgorithmLibrary.RunWithResultBuffer(type, buffer =>
+        {
+            "cancelled result"u8.CopyTo(buffer);
+            throw new OperationCanceledException();
+        }));
+        Assert.Throws<InvalidDataException>(() => ServiceAlgorithmLibrary.RunWithResultBuffer(type, buffer => (1, buffer.Length)));
+        Assert.Equal("ok", ServiceAlgorithmLibrary.RunWithResultBuffer(type, buffer =>
+        {
+            "ok"u8.CopyTo(buffer);
+            return (1, buffer.Length);
+        }));
     }
 
     [Fact]
@@ -359,7 +400,8 @@ public sealed class ServiceAlgorithmFlowTests
     private sealed class RawSource : CVBaseServerNode
     {
         internal RawSource() : base("RAW", "Camera", "SVR.Camera.Default", "DEV.Camera.Default") => operatorCode = "GetData";
-        public override bool RequiresRemoteService => false;
+        public bool Remote { get; init; }
+        public override bool RequiresRemoteService => Remote;
         protected override object getBaseEventData(CVStartCFC start) => new { };
         protected override FlowLocalExecution CreateLocalExecution(CVMQTTRequest request) => new Capture();
 
@@ -374,6 +416,57 @@ public sealed class ServiceAlgorithmFlowTests
             public override void Dispose() { }
         }
     }
+
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(1, false)]
+    public void ImagePreflightFollowsOnlyThePairedTimerRow(int localRow, bool useTestImage) => WpfTestHost.Invoke(() =>
+    {
+        using var canvas = new CVNodeContainer();
+        STNode local = useTestImage ? new TestMessageBoxNode() : new RawSource();
+        var remote = new RawSource { Remote = true };
+        var timer = new FlowEngineLib.simulator.Timer();
+        var next = new FlowEngineLib.simulator.Timer();
+        var mtf = new Algorithm2InNode();
+        var cross = new Algorithm2InNode();
+        foreach (var node in new STNode[] { local, remote, timer, next, mtf, cross }) { node.Create(); canvas.Nodes.Add(node); }
+        timer.OnLoadNode(new() { ["count"] = BitConverter.GetBytes(2) });
+        cross.Algorithm = Algorithm2Type.十字计算;
+        Assert.False(LocalServiceAlgorithmExecution.HasLocalImageSource(mtf));
+        Connect(local, 0, timer, localRow);
+        Connect(remote, 0, timer, 1 - localRow);
+        Connect(timer, localRow, next, 0);
+        Connect(next, 0, mtf, 0);
+        Connect(timer, 1 - localRow, mtf, 1);
+        Connect(timer, 1 - localRow, cross, 0);
+        Connect(next, 0, cross, 1);
+        Assert.True(LocalServiceAlgorithmExecution.HasLocalImageSource(mtf));
+        Assert.False(LocalServiceAlgorithmExecution.HasLocalImageSource(cross));
+    });
+
+    [Fact]
+    public void ImagePreflightStopsAtCalibrationAndBranchJoins() => WpfTestHost.Invoke(() =>
+    {
+        using var canvas = new CVNodeContainer();
+        var camera = new RawSource();
+        var direct = new Algorithm2InNode();
+        foreach (var node in new STNode[] { camera, direct }) { node.Create(); canvas.Nodes.Add(node); }
+        Connect(camera, 0, direct, 0);
+        Assert.True(LocalServiceAlgorithmExecution.HasLocalImageSource(direct));
+        foreach (var intermediate in new STNode[] { new LocalCalibrationNode(), new LogicalANDNode(), new AnyPathMergeNode() })
+        {
+            var timer = new FlowEngineLib.simulator.Timer();
+            var algorithm = new Algorithm2InNode();
+            foreach (var node in new STNode[] { intermediate, timer, algorithm }) { node.Create(); canvas.Nodes.Add(node); }
+            Connect(camera, 0, intermediate, 0);
+            Connect(intermediate, 0, timer, 0);
+            Connect(timer, 0, algorithm, 0);
+            Assert.False(LocalServiceAlgorithmExecution.HasLocalImageSource(algorithm));
+        }
+    });
+
+    private static void Connect(STNode source, int output, STNode target, int input) =>
+        Assert.Equal(ConnectionStatus.Connected, source.GetAllOutputOptions()[output].ConnectOption(target.GetAllInputOptions()[input], false));
 
     [Theory]
     [InlineData(false, false, FlowStatus.Completed)]

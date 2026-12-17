@@ -11,7 +11,9 @@ using FlowEngineLib.Base;
 using FlowEngineLib.Node.OLED;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
+using ST.Library.UI.NodeEditor;
 using System;
+using System.Collections.Generic;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
@@ -43,10 +45,29 @@ internal sealed class LocalServiceAlgorithmExecution : FlowLocalExecution
     private static bool CanRunLocally(Algorithm2InNode node)
     {
         if (node.Algorithm is not (Algorithm2Type.MTF or Algorithm2Type.十字计算)) return false;
-        var source = node.GetAllInputOptions().FirstOrDefault()?.GetConnectedOption().FirstOrDefault()?.Owner;
-        return source is LocalCameraNode or TestMessageBoxNode or CVBaseServerNode { NodeType: "Camera", RequiresRemoteService: false }
+        return HasLocalImageSource(node)
             && ServiceAlgorithmTemplate.Match(node.Algorithm, node.BuildTemp(), null) != null
             && ServiceAlgorithmLibrary.TryOpen() != null;
+    }
+
+    internal static bool HasLocalImageSource(Algorithm2InNode node)
+    {
+        // Follow IN_IMG only. A saved multi-row timer forwards each input to its own output.
+        var input = node.GetAllInputOptions().FirstOrDefault();
+        HashSet<STNodeOption> visited = [];
+        while (input is { ConnectionCount: 1 } && visited.Add(input))
+        {
+            var output = input.ConnectedOption.First();
+            var source = output.Owner;
+            if (source is not ISTNodeHub)
+                return source is LocalCameraNode or TestMessageBoxNode or CVBaseServerNode { NodeType: "Camera", RequiresRemoteService: false };
+
+            int index = Array.IndexOf(source.GetAllOutputOptions(), output);
+            var inputs = source.GetAllInputOptions();
+            if ((uint)index >= (uint)inputs.Length) return false;
+            input = inputs[index];
+        }
+        return false;
     }
 
     internal static LocalServiceAlgorithmExecution? TryCreate(Algorithm2InNode node, CVMQTTRequest request,

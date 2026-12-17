@@ -1,10 +1,10 @@
+using ColorVision.Core;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.RC;
 using log4net;
 using System;
-using System.Diagnostics;
+using System.Buffers;
 using System.IO;
-using System.Linq;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Threading;
@@ -28,16 +28,15 @@ internal sealed class ServiceAlgorithmLibrary : IServiceAlgorithmLibrary
     private static readonly ILog Log = LogManager.GetLogger(typeof(ServiceAlgorithmLibrary));
     private static readonly object LoadLock = new();
     private static ServiceAlgorithmLibrary? loaded;
-    private const string OpenCvName = "opencv_world401.dll";
-    private const DllImportSearchPath Dependencies = DllImportSearchPath.UseDllDirectoryForDependencies | DllImportSearchPath.System32;
-    private readonly CreateHandle create;
-    private readonly ReleaseHandle release;
+    private readonly CvAlgorithmRuntime runtime;
     private readonly Calculate mtf, findCross;
-    private readonly byte[] output = new byte[4 * 1024 * 1024];
+    private const int ResultCapacity = 4 * 1024 * 1024;
+    // Keep two warm buffers for paired measurements. Additional calls rent independently.
+    private static readonly ArrayPool<byte> ResultBuffers = ArrayPool<byte>.Create(ResultCapacity, maxArraysPerBucket: 2);
 
-    internal string LibraryPath { get; }
-    internal string? OpenCvPath { get; }
-    public string? Version { get; }
+    internal string LibraryPath => runtime.LibraryPath;
+    internal string? OpenCvPath => runtime.OpenCvPath;
+    public string? Version => runtime.Version;
 
     internal static string? ResolvePath(string? executable)
     {
@@ -69,44 +68,13 @@ internal sealed class ServiceAlgorithmLibrary : IServiceAlgorithmLibrary
         }
     }
 
-    private static string? FindModulePath(Func<ProcessModule, bool> matches)
-    {
-        using var process = Process.GetCurrentProcess();
-        return process.Modules.Cast<ProcessModule>().FirstOrDefault(matches)?.FileName;
-    }
-
-    private static string? LoadedOpenCv() => FindModulePath(module =>
-        string.Equals(module.ModuleName, OpenCvName, StringComparison.OrdinalIgnoreCase));
-
     private ServiceAlgorithmLibrary(string path)
     {
-        // Keep the application's OpenCV binding stable even when this is its first native operation.
-        string appOpenCv = Path.Combine(AppContext.BaseDirectory, "runtimes", "win-x64", "native", OpenCvName);
-        var assembly = typeof(ServiceAlgorithmLibrary).Assembly;
-        IntPtr dependency = LoadedOpenCv() == null && File.Exists(appOpenCv)
-            ? NativeLibrary.Load(appOpenCv, assembly, Dependencies) : IntPtr.Zero;
-        IntPtr module;
-        try { module = NativeLibrary.Load(path, assembly, Dependencies); }
-        finally { if (dependency != IntPtr.Zero) NativeLibrary.Free(dependency); }
-        try
-        {
-            string? actualPath = FindModulePath(candidate => candidate.BaseAddress == module);
-            if (actualPath == null || !string.Equals(actualPath, path, StringComparison.OrdinalIgnoreCase))
-                throw new DllNotFoundException($"服务算法库路径不匹配，预期 {path}，实际 {actualPath}。");
-            LibraryPath = actualPath;
-            Version = FileVersionInfo.GetVersionInfo(actualPath).FileVersion;
-            T Export<T>(string name) where T : Delegate =>
-                Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(module, name));
-            create = Export<CreateHandle>("CV_Ali_creatHandle");
-            release = Export<ReleaseHandle>("CV_Ali_releaseHandle");
-            mtf = Export<Calculate>("CV_Ali_calcMtf");
-            findCross = Export<Calculate>("CV_Ali_findCross");
-            OpenCvPath = LoadedOpenCv();
-            Export<Initialize>("CV_Ali_initial")();
-            Log.Info($"服务算法库已加载 {path} ({Version}), OpenCV={OpenCvPath}");
-        }
-        catch { NativeLibrary.Free(module); throw; }
-        // Keep the initialized module loaded for the lifetime of this process.
+        const string mtfEntry = "CV_Ali_calcMtf", crossEntry = "CV_Ali_findCross";
+        runtime = CvAlgorithmRuntime.Open(path, mtfEntry, crossEntry);
+        mtf = runtime.Export<Calculate>(mtfEntry);
+        findCross = runtime.Export<Calculate>(crossEntry);
+        Log.Info($"本地流程使用服务算法库 {LibraryPath} ({Version}), OpenCV={OpenCvPath}");
     }
 
     public string Run(ViewResultAlgType type, LocalFlowFrameLease image, string template, string roi, CancellationToken stop)
@@ -117,32 +85,43 @@ internal sealed class ServiceAlgorithmLibrary : IServiceAlgorithmLibrary
             ViewResultAlgType.FindCross => findCross,
             _ => throw new NotSupportedException(type.ToString())
         };
-        lock (output)
-        {
-            stop.ThrowIfCancellationRequested();
-            var info = image.Metadata;
-            if (info.PrimaryBufferKind != LocalFrameBufferKind.CvRaw || !image.IsRawFlipApplied ||
-                info.Width <= 0 || info.Height <= 0 || info.SourceBpp is not (8 or 16) || info.Channels is not (1 or 3) ||
-                image.RawPointer == IntPtr.Zero || image.RawLength != checked(info.Width * info.Height * info.Channels * (info.SourceBpp / 8)))
-                throw new InvalidOperationException("算法输入需要方向已确定、连续排列的 8/16 位单通道或三通道 RAW 帧。");
+        stop.ThrowIfCancellationRequested();
+        var info = image.Metadata;
+        if (info.PrimaryBufferKind != LocalFrameBufferKind.CvRaw || !image.IsRawFlipApplied ||
+            info.Width <= 0 || info.Height <= 0 || info.SourceBpp is not (8 or 16) || info.Channels is not (1 or 3) ||
+            image.RawPointer == IntPtr.Zero || image.RawLength != checked(info.Width * info.Height * info.Channels * (info.SourceBpp / 8)))
+            throw new InvalidOperationException("算法输入需要方向已确定、连续排列的 8/16 位单通道或三通道 RAW 帧。");
 
-            IntPtr handle = create();
-            if (handle == IntPtr.Zero) throw new InvalidOperationException($"无法创建 {type} 算法句柄。");
-            try
+        IntPtr handle = runtime.CreateHandle();
+        if (handle == IntPtr.Zero) throw new InvalidOperationException($"无法创建 {type} 算法句柄。");
+        try
+        {
+            return RunWithResultBuffer(type, output =>
             {
-                // Some versions leave resultLength at capacity. Read only the terminated result of this call.
-                Array.Clear(output);
-                int length = output.Length, bpp = 0, channels = 0;
+                int length = ResultCapacity, bpp = 0, channels = 0;
                 int code = calculate(handle, info.Width, info.Height, info.SourceBpp, info.Channels, image.RawPointer,
                     template, roi, output, ref length, ref bpp, ref channels, IntPtr.Zero);
                 stop.ThrowIfCancellationRequested();
-                if (code != 1) throw new ServiceAlgorithmException(DescribeError(code));
-                int end = Array.IndexOf(output, (byte)0);
-                if (end <= 0 || length < end || length > output.Length) throw new InvalidDataException($"{type} SDK 返回的结果长度无效。");
-                return Encoding.UTF8.GetString(output, 0, end);
-            }
-            finally { release(handle); }
+                return (code, length);
+            });
         }
+        finally { runtime.ReleaseHandle(handle); }
+    }
+
+    internal static string RunWithResultBuffer(ViewResultAlgType type, Func<byte[], (int Code, int Length)> calculate)
+    {
+        byte[] output = ResultBuffers.Rent(ResultCapacity);
+        try
+        {
+            // The SDK may leave resultLength at capacity. Never read a previous call's suffix.
+            Array.Clear(output, 0, ResultCapacity);
+            var (code, length) = calculate(output);
+            if (code != 1) throw new ServiceAlgorithmException(DescribeError(code));
+            int end = Array.IndexOf(output, (byte)0, 0, ResultCapacity);
+            if (end <= 0 || length < end || length > ResultCapacity) throw new InvalidDataException($"{type} SDK 返回的结果长度无效。");
+            return Encoding.UTF8.GetString(output, 0, end);
+        }
+        finally { ResultBuffers.Return(output); }
     }
 
     private static string DescribeError(int code) => code switch
@@ -150,9 +129,6 @@ internal sealed class ServiceAlgorithmLibrary : IServiceAlgorithmLibrary
         0 => "FAILED", 2 => "PART_SUCCESS", -1 => "ERR_LENGTH", -2 => "ERR_FILE", -3 => "ERR_JSON", _ => "UNKNOWN"
     };
 
-    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void Initialize();
-    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate IntPtr CreateHandle();
-    [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int ReleaseHandle(IntPtr handle);
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     private delegate int Calculate(IntPtr handle, int width, int height, int bpp, int channels, IntPtr pixels,
         [MarshalAs(UnmanagedType.LPUTF8Str)] string template, [MarshalAs(UnmanagedType.LPUTF8Str)] string roi,

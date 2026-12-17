@@ -121,38 +121,25 @@ public static class ServerAaLuminousEvidenceAlgorithm
 
     private sealed class NativeRuntime
     {
-        private readonly IntPtr _module;
-        private readonly CreateHandle _create;
-        private readonly ReleaseHandle _release;
+        private readonly CvAlgorithmRuntime _runtime;
         private readonly FindPoints _find;
         private readonly object _gate = new();
         public string Sha256 { get; }
 
         public NativeRuntime(string path)
         {
-            if (!Environment.Is64BitProcess) throw new PlatformNotSupportedException("服务端 AA DLL 需要 x64 进程。");
-            using (FileStream file = File.OpenRead(path)) Sha256 = Convert.ToHexString(SHA256.HashData(file));
-            // Resolve opencv_world401.dll beside this DLL; never change the process DLL search path.
-            _module = NativeLibrary.Load(path, typeof(ServerAaLuminousEvidenceAlgorithm).Assembly,
-                DllImportSearchPath.UseDllDirectoryForDependencies | DllImportSearchPath.SafeDirectories);
-            try
-            {
-                _create = Load<CreateHandle>("CV_Ali_creatHandle");
-                _release = Load<ReleaseHandle>("CV_Ali_releaseHandle");
-                _find = Load<FindPoints>("CV_Ali_findPointsSocket");
-                Load<Initialize>("CV_Ali_initial")();
-            }
-            catch { NativeLibrary.Free(_module); throw; }
-            // Validated modules remain loaded until process exit, as the provider owns global state.
+            const string entry = "CV_Ali_findPointsSocket";
+            using FileStream file = File.OpenRead(path);
+            Sha256 = Convert.ToHexString(SHA256.HashData(file));
+            _runtime = CvAlgorithmRuntime.Open(path, entry);
+            _find = _runtime.Export<FindPoints>(entry);
         }
-
-        private T Load<T>(string name) where T : Delegate => Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(_module, name));
 
         public NativeReply Find(Mat pixels, int depth, string parameterJson)
         {
             lock (_gate)
             {
-                IntPtr handle = _create();
+                IntPtr handle = _runtime.CreateHandle();
                 if (handle == IntPtr.Zero) throw new InvalidOperationException("无法创建服务端 AA 算法句柄。");
                 try
                 {
@@ -164,13 +151,10 @@ public static class ServerAaLuminousEvidenceAlgorithm
                     int end = Array.IndexOf(output, (byte)0);
                     return new NativeReply(code, Encoding.UTF8.GetString(output, 0, end < 0 ? output.Length : end));
                 }
-                finally { _release(handle); }
+                finally { _runtime.ReleaseHandle(handle); }
             }
         }
 
-        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void Initialize();
-        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate IntPtr CreateHandle();
-        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int ReleaseHandle(IntPtr handle);
         [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Ansi)]
         private delegate int FindPoints(IntPtr handle, int width, int height, int depth, int channels, IntPtr data,
             [MarshalAs(UnmanagedType.LPUTF8Str)] string parameters, [Out] byte[] output, ref int length,

@@ -176,37 +176,24 @@ public static class ServerDistortionEvidenceAlgorithm
 
     private sealed class NativeRuntime
     {
-        private readonly IntPtr _module;
-        private readonly CreateHandle _create;
-        private readonly ReleaseHandle _release;
+        private readonly CvAlgorithmRuntime _runtime;
         private readonly Calculate _calculate;
         private readonly object _gate = new();
         internal object Library { get; }
 
         internal NativeRuntime(string path)
         {
-            if (!Environment.Is64BitProcess) throw new PlatformNotSupportedException("服务端畸变 DLL 需要 x64 进程。");
+            const string entry = "CV_Ali_calcDistortionSocket";
             Library = DistortionEvidenceArtifacts.LibraryFile(path);
-            _module = NativeLibrary.Load(path, typeof(ServerDistortionEvidenceAlgorithm).Assembly,
-                DllImportSearchPath.UseDllDirectoryForDependencies | DllImportSearchPath.SafeDirectories);
-            try
-            {
-                _create = Load<CreateHandle>("CV_Ali_creatHandle");
-                _release = Load<ReleaseHandle>("CV_Ali_releaseHandle");
-                _calculate = Load<Calculate>("CV_Ali_calcDistortionSocket");
-                Load<Initialize>("CV_Ali_initial")();
-            }
-            catch { NativeLibrary.Free(_module); throw; }
-            // Keep validated provider modules loaded until process exit, matching the AA adapter.
+            _runtime = CvAlgorithmRuntime.Open(path, entry);
+            _calculate = _runtime.Export<Calculate>(entry);
         }
-
-        private T Load<T>(string name) where T : Delegate => Marshal.GetDelegateForFunctionPointer<T>(NativeLibrary.GetExport(_module, name));
 
         internal NativeReply Run(Mat pixels, int depth, string parameters)
         {
             lock (_gate)
             {
-                IntPtr handle = _create();
+                IntPtr handle = _runtime.CreateHandle();
                 if (handle == IntPtr.Zero) throw new InvalidOperationException("无法创建服务端畸变算法句柄。");
                 try
                 {
@@ -219,14 +206,11 @@ public static class ServerDistortionEvidenceAlgorithm
                     if (end < 0) throw new InvalidDataException("服务端畸变返回未终止的 JSON；结果缓冲区可能不足。");
                     return new(code, Encoding.UTF8.GetString(output, 0, end));
                 }
-                finally { _release(handle); }
+                finally { _runtime.ReleaseHandle(handle); }
             }
         }
 
         // Source ABI: AlgorithmPlugin/Features/ARVR_V2/CV_Algorithm.h and API/CV_Algorithm_Proxy.cs.
-        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate void Initialize();
-        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate IntPtr CreateHandle();
-        [UnmanagedFunctionPointer(CallingConvention.StdCall)] private delegate int ReleaseHandle(IntPtr handle);
         [UnmanagedFunctionPointer(CallingConvention.StdCall, CharSet = CharSet.Ansi)]
         private delegate int Calculate(IntPtr handle, int width, int height, int depth, int channels, IntPtr data,
             [MarshalAs(UnmanagedType.LPUTF8Str)] string parameters, [Out] byte[] output, ref int length,
