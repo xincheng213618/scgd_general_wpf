@@ -5,6 +5,8 @@ using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
@@ -12,6 +14,28 @@ namespace ColorVision.UI.Tests;
 [Collection(AssemblyDiscoveryCollection.CollectionName)]
 public sealed class StartupRecoveryWindowRuntimeTests
 {
+    [Fact]
+    public void RecoveryUsesSoftwareBeforeLoadedWithoutChangingOtherWindows()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            RenderMode previous = RenderOptions.ProcessRenderMode;
+            using var window = new StartupRecoveryWindow(new StartupFailureInfo(null, "PluginsLoaded", null, null, null));
+            try
+            {
+                Assert.Equal(StartupMaintenanceText.Get("RenderingRecoveryAdvice"), window.RecoveryExplanation);
+                IntPtr handle = new WindowInteropHelper(window).EnsureHandle();
+                Assert.Equal(RenderMode.SoftwareOnly, HwndSource.FromHwnd(handle).CompositionTarget.RenderMode);
+                Assert.Equal(previous, RenderOptions.ProcessRenderMode);
+                Assert.False(window.IsLoaded);
+                Click(FindButton(window, "NormalActionText"));
+                Assert.Equal(StartupRecoveryAction.NormalStart, window.Result.Action);
+                Assert.Empty(window.Result.SelectedPlugins);
+            }
+            finally { window.Close(); }
+        });
+    }
+
     [Theory]
     [InlineData(ApplicationUpdatePhase.CopyingFiles, true, "InterruptedFileCopy", true)]
     [InlineData(ApplicationUpdatePhase.CopyingFiles, false, "InterruptedPluginCopy", false)]

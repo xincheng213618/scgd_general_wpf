@@ -45,4 +45,10 @@
   <data name="UpdatePluginsReverted" xml:space="preserve"><value>已撤銷資訊清單外掛程式的目錄切換。先前複製的檔案沒有回復。請先安全啟動，核對版本後再更新。</value></data>
   <data name="UpdatePluginRollbackFailed" xml:space="preserve"><value>部分外掛程式目錄未能還原。請先安全啟動並保留現有檔案，再從已驗證的備份還原受影響的外掛程式。</value></data>
   <data name="PluginUpdateTitle" xml:space="preserve"><value>外掛程式更新</value></data>
+  <data name="SoftwareRendering" xml:space="preserve"><value>一律使用軟體轉譯（白畫面或黑畫面時開啟）</value></data>
+  <data name="SoftwareRenderingStartup" xml:space="preserve"><value>僅對目前使用者和此安裝目錄生效。繼續啟動時套用，取消勾選可恢復預設轉譯。大圖縮放和 3D 顯示可能變慢。</value></data>
+  <data name="SoftwareRenderingRuntime" xml:space="preserve"><value>下次啟動時生效，僅影響目前使用者和此安裝目錄。大圖縮放和 3D 顯示可能變慢。</value></data>
+  <data name="SoftwareRenderingForced" xml:space="preserve"><value>本次由 --software-rendering 強制使用軟體轉譯。此選項只影響日後不帶該參數的啟動。</value></data>
+  <data name="SoftwareRenderingSaveFailed" xml:space="preserve"><value>無法儲存轉譯設定。{0}</value></data>
+  <data name="RenderingRecoveryAdvice" xml:space="preserve"><value>如果上次視窗全白或全黑，可在「診斷與反饋」中勾選軟體轉譯，再按「正常啟動」。</value></data>
 </root>

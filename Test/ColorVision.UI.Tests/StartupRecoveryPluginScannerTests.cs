@@ -1,4 +1,5 @@
 using ColorVision.Recovery;
+using ColorVision.UI.Plugins;
 using System.IO;
 
 namespace ColorVision.UI.Tests
@@ -38,6 +39,18 @@ namespace ColorVision.UI.Tests
             Assert.Equal("2.0", item.VersionText);
             Assert.True(item.IsSuspected);
             Assert.False(item.IsLegacy);
+        }
+
+        [Theory]
+        [InlineData("LoadingPlugins", true)]
+        [InlineData("PluginsLoaded", false)]
+        [InlineData("PluginsSkipped", false)]
+        public void LatestPluginIsOnlySuspectedDuringLoading(string stage, bool expected)
+        {
+            Directory.CreateDirectory(Path.Combine(_tempDirectory, "TestPlugin"));
+            var failure = new StartupFailureInfo(null, stage, null, null, null);
+            var item = Assert.Single(StartupRecoveryPluginScanner.Scan(_tempDirectory, failure, new PluginLoaderConfig()));
+            Assert.Equal(expected, item.IsSuspected);
         }
 
         [Fact]

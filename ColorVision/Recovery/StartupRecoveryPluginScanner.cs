@@ -232,7 +232,7 @@ namespace ColorVision.Recovery
                 }
             }
 
-            if (previousFailure.Stage?.Contains("plugin", StringComparison.OrdinalIgnoreCase) != true)
+            if (!previousFailure.WasLoadingPlugins)
                 return;
 
             StartupRecoveryPluginItem? latestEnabledPlugin = items

@@ -16,6 +16,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Threading;
 
 namespace ColorVision.Recovery
@@ -26,6 +27,7 @@ namespace ColorVision.Recovery
         private readonly InterruptedApplicationUpdate? _interruptedUpdate;
         private readonly bool _manualRequest;
         private readonly bool _isRunningApplication;
+        private readonly StartupRenderingMode? _rendering;
         private readonly Action? _validateRuntimeOperation;
         private readonly Action<Window>? _prepareRuntimeOperation;
         private readonly CancellationTokenSource _windowCancellation = new();
@@ -123,7 +125,9 @@ namespace ColorVision.Recovery
                     });
                 if (_manualRequest && _previousFailure == null)
                     return StartupMaintenanceText.Get("ManualRecoveryExplanation");
-                return IsPluginLoadingFailure
+                if (_previousFailure?.Stage is "PluginsLoaded" or "CoreInitialized" or "PluginsSkipped")
+                    return StartupMaintenanceText.Get("RenderingRecoveryAdvice");
+                return _previousFailure?.WasLoadingPlugins == true
                     ? LocalizedText.Get("建议使用安全启动，本次不加载任何插件。")
                     : LocalizedText.Get("可先使用安全启动排除插件影响，或从右下角正常启动。");
             }
@@ -140,9 +144,6 @@ namespace ColorVision.Recovery
             !string.IsNullOrWhiteSpace(component)
             ? component.Trim()
             : null;
-
-        private bool IsPluginLoadingFailure =>
-            _previousFailure?.Stage?.Contains("plugin", StringComparison.OrdinalIgnoreCase) == true;
 
         private bool IsDependencyFailure =>
             string.Equals(_previousFailure?.Stage, "DependencyFailure", StringComparison.OrdinalIgnoreCase);
@@ -229,12 +230,14 @@ namespace ColorVision.Recovery
 
         internal StartupRecoveryWindow(StartupFailureInfo? previousFailure, bool manualRequest,
             bool isRunningApplication = false, Action? validateRuntimeOperation = null,
-            Action<Window>? prepareRuntimeOperation = null, InterruptedApplicationUpdate? interruptedUpdate = null)
+            Action<Window>? prepareRuntimeOperation = null, InterruptedApplicationUpdate? interruptedUpdate = null,
+            StartupRenderingMode? rendering = null)
         {
             _previousFailure = previousFailure;
             _interruptedUpdate = interruptedUpdate;
             _manualRequest = manualRequest;
             _isRunningApplication = isRunningApplication;
+            _rendering = rendering ?? (Application.Current as App)?.Rendering;
             _validateRuntimeOperation = validateRuntimeOperation;
             _prepareRuntimeOperation = prepareRuntimeOperation;
             CurrentApplicationVersionText =
@@ -242,10 +245,46 @@ namespace ColorVision.Recovery
             DataContext = this;
             InitializeComponent();
             this.ApplyCaption();
+            SoftwareRenderingCheckBox.Content = StartupMaintenanceText.Get("SoftwareRendering");
+            SoftwareRenderingCheckBox.IsChecked = _rendering?.AlwaysUseSoftware == true;
+            if (_rendering == null)
+                SoftwareRenderingCheckBox.IsEnabled = false;
+            RenderingHint.Text = RenderingHintText;
 
             Loaded += StartupRecoveryWindow_Loaded;
             Closing += StartupRecoveryWindow_Closing;
             Closed += StartupRecoveryWindow_Closed;
+        }
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            // Recovery must be readable even if the normal GPU surface cannot be captured.
+            if (HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.CompositionTarget is { } target)
+                target.RenderMode = RenderMode.SoftwareOnly;
+            base.OnSourceInitialized(e);
+        }
+
+        private string RenderingHintText => StartupMaintenanceText.Get(_rendering?.RequestedByArgument == true
+            ? "SoftwareRenderingForced" : _isRunningApplication ? "SoftwareRenderingRuntime" : "SoftwareRenderingStartup");
+
+        private void SoftwareRendering_Click(object sender, RoutedEventArgs e)
+        {
+            if (_rendering == null || _isRecoveryBusy || !TryValidateRuntimeOperation())
+            {
+                SoftwareRenderingCheckBox.IsChecked = _rendering?.AlwaysUseSoftware == true;
+                return;
+            }
+
+            try
+            {
+                _rendering.SavePreference(SoftwareRenderingCheckBox.IsChecked == true);
+                RenderingHint.Text = RenderingHintText;
+            }
+            catch (Exception ex)
+            {
+                SoftwareRenderingCheckBox.IsChecked = _rendering.AlwaysUseSoftware;
+                RenderingHint.Text = string.Format(StartupMaintenanceText.Get("SoftwareRenderingSaveFailed"), ex.GetBaseException().Message);
+            }
         }
 
         private async void StartupRecoveryWindow_Loaded(object sender, RoutedEventArgs e)

@@ -24,6 +24,7 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
+using System.Windows.Input;
 using System.Windows.Threading;
 
 namespace ColorVision
@@ -66,6 +67,7 @@ namespace ColorVision
         internal PluginLoadReport StartupPluginReport { get; private set; } = PluginLoadReport.Empty;
         internal Update.InterruptedApplicationUpdate? InterruptedUpdate { get; private set; }
         internal Startup.StartupSession StartupSession { get; } = new();
+        internal StartupRenderingMode Rendering { get; private init; }
 
         public App()
         {
@@ -136,6 +138,8 @@ namespace ColorVision
                 return;
             }
             StartupMaintenanceMode? maintenanceMode = StartupMaintenanceController.ParseMode(parser.GetValue(StartupMaintenanceController.ArgumentName));
+            if (e.Args.Length == 0 && Keyboard.Modifiers == ModifierKeys.Shift)
+                maintenanceMode = StartupMaintenanceMode.Recovery;
             IReadOnlyList<string> requestedSkipPluginKeys = StartupMaintenanceController.ParseSkippedPluginKeys(parser.GetValue(StartupMaintenanceController.SkipPluginsArgumentName));
             if (maintenanceMode == StartupMaintenanceMode.SkipSelectedPlugins && requestedSkipPluginKeys.Count == 0)
                 maintenanceMode = StartupMaintenanceMode.Recovery; // Invalid selection asks again instead of silently loading every plugin.
@@ -177,7 +181,7 @@ namespace ColorVision
             bool traceStartup = Environment.GetEnvironmentVariable("COLORVISION_STARTUP_TRACE") == "1";
             string coreBreakdown = coreMs < 1000 && !traceStartup ? string.Empty :
                 $" EntryAndRecovery={entryMs}ms, Modules={modulesMs - entryMs}ms, ConfigAndLog={configurationMs - modulesMs}ms, ThemeAndLanguage={coreMs - configurationMs}ms.";
-            log.Info($"Startup core setup completed in {coreMs} ms.{coreBreakdown}");
+            log.Info($"Startup core setup completed in {coreMs} ms. Version={typeof(App).Assembly.GetName().Version}, WPF={Rendering.Mode}.{coreBreakdown}");
             startupPhaseStopwatch.Restart();
             //Thread.CurrentThread.CurrentUICulture = new System.Globalization.CultureInfo("en");
             //Thread.CurrentThread.CurrentUICulture = new System.Globalization.CultureInfo("ja");
@@ -325,6 +329,7 @@ namespace ColorVision
                 log.Warn($"Interrupted update {pending.Intent.OperationId:N}: {pending.Phase}, host {pending.Intent.FromVersion} -> {pending.Intent.TargetVersion}, plugins={pending.Intent.Plugins.Count}.");
             if (StartupMaintenanceController.ShouldShowRecovery(maintenanceMode, startupWasHealthy, InterruptedUpdate != null))
             {
+                var previousMode = Rendering.Mode;
                 StartupRecoveryResult recoveryResult = ShowStartupRecoveryWindow(maintenanceMode == StartupMaintenanceMode.Recovery);
                 if (Dispatcher.HasShutdownStarted
                     || Dispatcher.HasShutdownFinished
@@ -337,6 +342,8 @@ namespace ColorVision
                     return;
                 }
 
+                if (Rendering.Mode != previousMode)
+                    Rendering.Apply();
                 shouldLoadPlugins = recoveryResult.Action != StartupRecoveryAction.SkipAllOnce;
                 shouldShowSetupWizard |= recoveryResult.Action == StartupRecoveryAction.RunSetupWizard;
                 skipOncePluginKeys = recoveryResult.SelectedPluginKeys;

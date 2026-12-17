@@ -18,13 +18,13 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 
 | 阶段 | 行为与分支 |
 | --- | --- |
-| 进程入口 | 消费故障重启参数及 `--wait-for-process`，等待原进程退出后才读取一次性渲染参数；`--software-rendering` 在创建 App 和任何 WPF 窗口之前设置进程渲染模式，随后建立计时、其余参数和早期日志 |
+| 进程入口 | 消费故障重启参数及 `--wait-for-process`，等待原进程退出，建立计时、参数和早期日志。创建 App 和任何 WPF 窗口前，按 `--software-rendering` 和当前用户保存的偏好设置进程渲染模式 |
 | 更新交接 | App 先检查同安装目录的活动更新；已有交接可推迟本次启动。解析维护参数后，将当前工作目录设为应用基础目录，再处理 `input` 中的更新包 |
 | 本次启动记录 | `StartupRegistryChecker.CheckAndSet()` 收集未完成尝试并创建当前记录；此时还没有加载主配置和内置模块 |
 | 基础装配 | 配置维护重置规则，创建 `ModuleCatalog`，由 `BuiltInModules.Register` 显式登记内置模块；随后加载主配置、暂关自动保存，应用日志、主题和界面语言 |
 | 独立文件路径 | `export` 处理后结束常规启动路径；`input` 的 `.cvraw` / `.cvcie` 被独立打开路由接管时也提前返回。普通 PNG、JPEG、TIFF 继续常规启动，详见[文件启动与验证](../../00-getting-started/first-steps.md) |
 | 单实例与宿主入口 | 根据调试器和多实例配置决定是否替换较早实例；完成交接后处理配置重载/自动保存；此时尚未装配 MCP 与 LAN 运维入口 |
-| 恢复选择 | 上次尝试未完成，或显式请求 `recovery` 时，在外部插件装载前显示恢复窗口；退出则不继续，继续时采用用户选定的插件跳过和向导策略 |
+| 恢复选择 | 上次尝试未完成、更新中断、显式请求 `recovery` 或无参数启动时单独按住 Shift，均在外部插件装载前显示恢复窗口。继续时应用渲染选择、插件跳过和向导策略 |
 | 外部扩展与窗口 | 先显示 `StartWindow`，首帧后装配宿主与允许的插件，或记录 `PluginsSkipped`；宿主阶段之间和各插件之间让出 UI，封存模块目录后进入向导或初始化器。向导完成后再进入常规初始化器，不重复装载插件 |
 | 权限服务 | 运行常规初始化器前显示“正在准备 ColorVision 权限服务”。主程序先检查并按需安装、启动或更新 [ColorVisionServiceHost](../components/service-host.md#本机服务注册恢复)。失败时跳过本次依赖代理的服务恢复，保留连接尝试并记录启动降级 |
 
@@ -129,13 +129,15 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 
 主窗口创建失败时，错误提示可重启到故障恢复。也可在安装目录使用 `& .\ColorVision.exe --startup-maintenance recovery` 打开该窗口。启动阶段的恢复窗口先于插件装载，可直接在 **应用更新与修复** 中安装主程序更新。主程序已运行时，可以在[应用搜索](../../04-api-reference/ui-components/search.md)中查找 **故障恢复** 或 **初始化向导**。入口来自 `StartupMaintenanceSearchProvider`，无需菜单注册。
 
+恢复窗口在 `OnSourceInitialized` 中单独为自己的 `HwndTarget` 设置 `SoftwareOnly`。仅打开窗口不会更改进程渲染或保存偏好。用户切换 **始终使用软件渲染** 时立即写入 `HKCU\Software\ColorVision\ColorVision\Rendering\<安装目录键>` 的 `SoftwareRendering` 值，保留在启动记录之外。启动阶段继续时，在显示启动页前应用选择。运行期修改先检查维护权限和任务状态，仅对后续启动生效。白屏或一次未完成的启动均不会自动更改偏好或禁用插件。
+
 搜索目录只提供名称、说明、别名和命令。执行时要求当前主窗口已加载且可见，并通过 `MaintenanceAccess` 对 `application` 资源检查实际动作：故障恢复使用 `maintenance.recovery.open`，初始化向导使用 `maintenance.setup.open`，默认策略均要求应用管理员。执行前重新决策，不只使用搜索结果显示时的按钮状态；两种动作可由替换策略分别决定。随后以主窗口为 Owner 居中打开对话框。打开时不要求结束运行任务，也不先重启或关闭主窗口。运行期向导使用 `runInitializers: false`，不重复首次初始化器，但步骤本身的刷新、配置或安装行为仍然保留。
 
 ### 插件列表如何产生
 
 恢复页读取 `Plugins/` 顶层插件目录的清单、文件时间、持久禁用状态和当前安装的备份候选，不读取 `.deps.json` 或加载插件程序集。无清单和清单损坏的目录仍可显示；目录已经缺失但有备份时，显示“仅备份可恢复”，这种条目不能选来跳过或禁用。
 
-“疑似”优先匹配上次记录中的组件键；没有匹配项、且故障阶段含 plugin 时，回退到最近修改的已启用项。它是排查线索，不是插件故障鉴定。列表中的 **验证并回退** 表示已找到备份元数据；完整 payload 校验在执行还原时进行，按钮可用不表示文件已验证或回退一定成功。
+“疑似”优先匹配上次记录中的组件键。没有匹配项时，只有 `LoadingPlugins` 和 `LoadingPlugin` 阶段会提示最近修改的已启用项。插件已加载完成或已跳过时，窗口提供白屏、黑屏的处理提示，不据此推断最近更新的插件有故障。列表中的 **验证并回退** 表示已找到备份元数据，执行还原时才会校验完整内容。
 
 ### 根据动作选择结果
 
@@ -174,7 +176,7 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 
 | 参数值 | 行为 |
 | --- | --- |
-| `--software-rendering` | 在 `App` 构造和资源初始化前将当前进程的 `RenderOptions.ProcessRenderMode` 设为 `SoftwareOnly`；不写注册表或配置，普通启动仍使用 WPF 默认的硬件优先模式。用户入口与远程白屏判断见[主程序启动](../../00-getting-started/first-steps.md#远程白屏时使用软件渲染兼容模式) |
+| `--software-rendering` | 强制本次进程使用 `SoftwareOnly`，即使取消勾选也不覆盖本次参数。参数本身不写配置。无此参数时按保存的偏好选择，默认使用 WPF 的 `Default`。用户入口与远程白屏判断见[主程序启动](../../00-getting-started/first-steps.md#远程白屏时使用软件渲染兼容模式) |
 | `--startup-maintenance safe-start` | 本次跳过全部外部插件 |
 | `--startup-maintenance skip-plugins` 与 `--startup-skip-plugins` | 后者为一个 JSON 字符串数组参数，保留精确插件键；解析失败或空列表改走恢复页，不静默加载全部插件 |
 | `--startup-maintenance setup` / `recovery` | 兼容的显式向导 / 恢复启动分支 |
