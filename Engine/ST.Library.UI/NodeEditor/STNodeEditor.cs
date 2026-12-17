@@ -2807,6 +2807,10 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 			if (option != STNodeOption.Empty && option.DisplayAnchor == null
 				&& PointInRectangle(Rectangle.Inflate(option.DotRectangle, dotPadding, dotPadding), pt.X, pt.Y))
 			{
+				// A shared dot can represent multiple single-connection slots. Prefer a free slot.
+				if (option.IsSingle && option.ConnectionCount > 0)
+					foreach (STNodeOption sibling in options)
+						if (sibling.DisplayAnchor == option && sibling.ConnectionCount == 0) return sibling;
 				return option;
 			}
 		}

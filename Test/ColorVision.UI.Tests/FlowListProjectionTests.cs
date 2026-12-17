@@ -1,3 +1,4 @@
+using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing.Editor;
 using FlowEngineLib;
@@ -100,7 +101,7 @@ public sealed class FlowListProjectionTests
             Assert.Equal(typeof(object), ports[2].DataType);
             Assert.Equal(connections, restored.GetConnections());
 
-            var thirdSource = Add(editor, new FlowRerouteNode());
+            var thirdSource = Add(editor, new LocalPoiNode());
             ConnectLogicalAndInput(thirdSource, logicalAnd);
             Assert.False(FlowListProjection.Build(editor).CanShowList);
         });
@@ -131,13 +132,18 @@ public sealed class FlowListProjectionTests
             Assert.Equal(350, savedTimer.Time);
             Assert.Equal("350 ms", row.Summary);
             Assert.Single(row.InputPorts);
-            Assert.Equal(2, savedTimer.InputOptionsCount);
+            Assert.Single(savedTimer.GetAllInputOptions());
+            Assert.Single(savedTimer.GetAllOutputOptions());
             Assert.Equal(connections, restored.GetConnections());
 
-            var otherSource = Add(editor, new FlowRerouteNode());
+            var otherSource = Add(editor, new LocalPoiNode());
             Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(otherSource.GetAllInputOptions()[0]));
+            // A legacy two-channel timer also saved a trailing spare.
+            timer.OnLoadNode(new() { ["count"] = BitConverter.GetBytes(3) });
             Assert.Equal(ConnectionStatus.Connected, otherSource.GetAllOutputOptions()[0].ConnectOption(timer.GetAllInputOptions()[1]));
-            Assert.False(FlowListProjection.Build(editor).CanShowList);
+            restored.LoadCanvas(editor.GetCanvasData());
+            Assert.Equal(2, restored.Nodes.Cast<STNode>().OfType<TimerNode>().Single().InputOptionsCount);
+            Assert.False(FlowListProjection.Build(restored).CanShowList);
         });
     }
 
@@ -296,7 +302,7 @@ public sealed class FlowListProjectionTests
             using var editor = new STNodeEditor();
             using var start = Add(editor, new TestStart());
             var branch = Add(editor, new ConditionBranchNode());
-            var step = Add(editor, new FlowRerouteNode());
+            var step = Add(editor, new LocalPoiNode());
             var end = Add(editor, new CVEndNode());
             Connect(start, branch);
             Assert.Equal(ConnectionStatus.Connected, branch.GetAllOutputOptions().Single(port => port.Text == "OUT_FALSE")
@@ -317,7 +323,7 @@ public sealed class FlowListProjectionTests
         {
             using var editor = new STNodeEditor();
             using var start = Add(editor, new TestStart());
-            var step = Add(editor, new FlowRerouteNode());
+            var step = Add(editor, new LocalPoiNode());
             var end = Add(editor, new CVEndNode());
             Connect(start, step);
             Connect(step, end);
@@ -339,9 +345,9 @@ public sealed class FlowListProjectionTests
         {
             using var editor = new STNodeEditor();
             using var start = Add(editor, new TestStart());
-            var first = Add(editor, new FlowRerouteNode());
-            var second = Add(editor, new FlowRerouteNode());
-            var third = Add(editor, new FlowRerouteNode());
+            var first = Add(editor, new LocalPoiNode());
+            var second = Add(editor, new LocalPoiNode());
+            var third = Add(editor, new LocalPoiNode());
             var end = Add(editor, new CVEndNode());
             Connect(start, first);
             Connect(start, second);

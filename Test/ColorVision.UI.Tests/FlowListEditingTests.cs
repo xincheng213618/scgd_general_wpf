@@ -1,4 +1,5 @@
 using ColorVision.Engine.FlowProcessing.Editor;
+using ColorVision.Engine.FlowProcessing.Nodes;
 using FlowEngineLib.Base;
 using FlowEngineLib.End;
 using FlowEngineLib.Logical;
@@ -24,7 +25,7 @@ public sealed class FlowListEditingTests
             AssertEdge(start, timer);
             AssertEdge(timer, end);
 
-            var before = Create(new FlowRerouteNode());
+            var before = Create(new LocalPoiNode());
             Assert.True(FlowListEditing.TryInsertAfter(editor, start, before));
             AssertEdge(before, timer);
             var after = Create(new TimerNode());
@@ -38,14 +39,16 @@ public sealed class FlowListEditingTests
             editor.Redo();
             AssertEdge(timer, after);
             AssertEdge(after, end);
-            Assert.Equal(2, after.InputOptionsCount);
+            Assert.Single(after.GetAllInputOptions());
+            Assert.Single(after.GetAllOutputOptions());
 
             Assert.True(FlowListEditing.TryDeleteStep(editor, timer));
             AssertEdge(before, after);
             editor.Undo();
             AssertEdge(before, timer);
             AssertEdge(timer, after);
-            Assert.Equal(2, timer.InputOptionsCount);
+            Assert.Single(timer.GetAllInputOptions());
+            Assert.Single(timer.GetAllOutputOptions());
             Assert.Equal(350, timer.Time);
             editor.Redo();
             AssertEdge(before, after);
@@ -60,8 +63,8 @@ public sealed class FlowListEditingTests
         {
             using var editor = new STNodeEditor { EnableHistory = true };
             var start = Create(new MQTTStartNode());
-            var capture = Create(new FlowRerouteNode());
-            var distortion = Create(new FlowRerouteNode());
+            var capture = Create(new LocalPoiNode());
+            var distortion = Create(new LocalPoiNode());
             var end = Create(new CVEndNode());
 
             Assert.True(FlowListEditing.TryInsertFirst(editor, start, capture, end));
@@ -97,7 +100,7 @@ public sealed class FlowListEditingTests
             using var editor = new STNodeEditor { EnableHistory = true };
             var start = Add(editor, new MQTTStartNode());
             var end = Add(editor, new CVEndNode());
-            var step = Create(new FlowRerouteNode());
+            var step = Create(new LocalPoiNode());
             editor.ClearHistory();
 
             Assert.True(FlowListEditing.CanInsertFirstBetweenExistingBoundaries(editor, start, end));
@@ -129,7 +132,7 @@ public sealed class FlowListEditingTests
         {
             using var editor = new STNodeEditor { EnableHistory = true };
             var start = Add(editor, new MQTTStartNode());
-            var measurement = Add(editor, new FlowRerouteNode());
+            var measurement = Add(editor, new LocalPoiNode());
             var logicalAnd = Add(editor, new LogicalANDNode());
             var end = Add(editor, new CVEndNode());
             Assert.Equal(ConnectionStatus.Connected, Output(start).ConnectOption(Input(measurement)));
@@ -137,7 +140,7 @@ public sealed class FlowListEditingTests
             Assert.Equal(ConnectionStatus.Connected, Output(logicalAnd).ConnectOption(Input(end)));
             editor.ClearHistory();
 
-            var added = Create(new FlowRerouteNode());
+            var added = Create(new LocalPoiNode());
             Assert.True(FlowListEditing.CanInsertAfter(editor, logicalAnd));
             Assert.True(FlowListEditing.TryInsertAfter(editor, logicalAnd, added));
             AssertEdge(logicalAnd, added);
@@ -170,9 +173,9 @@ public sealed class FlowListEditingTests
         {
             using var editor = new STNodeEditor { EnableHistory = true };
             var start = Add(editor, new MQTTStartNode());
-            var camera = Add(editor, new FlowRerouteNode());
-            var fieldOfView = Add(editor, new FlowRerouteNode());
-            var luminousArea = Add(editor, new FlowRerouteNode());
+            var camera = Add(editor, new LocalPoiNode());
+            var fieldOfView = Add(editor, new LocalPoiNode());
+            var luminousArea = Add(editor, new LocalPoiNode());
             var logicalAnd = Add(editor, new LogicalANDNode());
             var end = Add(editor, new CVEndNode());
             Assert.Equal(ConnectionStatus.Connected, Output(start).ConnectOption(Input(camera)));
@@ -230,7 +233,7 @@ public sealed class FlowListEditingTests
         {
             using var editor = new STNodeEditor { EnableHistory = true };
             var start = Add(editor, new MQTTStartNode());
-            var step = Add(editor, new FlowRerouteNode());
+            var step = Add(editor, new LocalPoiNode());
             var end = Add(editor, new CVEndNode());
             Assert.Equal(ConnectionStatus.Connected, Output(start).ConnectOption(Input(step)));
             Assert.Equal(ConnectionStatus.Connected, Output(step).ConnectOption(Input(end)));
@@ -252,8 +255,8 @@ public sealed class FlowListEditingTests
         StaTest.Run(() =>
         {
             using var editor = new STNodeEditor { EnableHistory = true };
-            var camera = Add(editor, new FlowRerouteNode());
-            var poi = Add(editor, new FlowRerouteNode());
+            var camera = Add(editor, new LocalPoiNode());
+            var poi = Add(editor, new LocalPoiNode());
             var algorithm = Add(editor, new Algorithm2InNode());
             var end = Add(editor, new CVEndNode());
             STNodeOption imageInput = algorithm.GetAllInputOptions().Single(input => input.Text == "IN_IMG");
@@ -267,8 +270,8 @@ public sealed class FlowListEditingTests
             Assert.False(FlowListEditing.CanInsertAfter(editor, camera));
             Assert.False(FlowListEditing.CanInsertAfter(editor, poi));
             Assert.True(FlowListEditing.CanInsertAfter(editor, algorithm));
-            Assert.False(FlowListEditing.TryInsertAfter(editor, camera, Create(new FlowRerouteNode())));
-            Assert.False(FlowListEditing.TryInsertAfter(editor, poi, Create(new FlowRerouteNode())));
+            Assert.False(FlowListEditing.TryInsertAfter(editor, camera, Create(new LocalPoiNode())));
+            Assert.False(FlowListEditing.TryInsertAfter(editor, poi, Create(new LocalPoiNode())));
             Assert.Same(Output(camera), Assert.Single(imageInput.ConnectedOption));
             Assert.Same(Output(poi), Assert.Single(roiInput.ConnectedOption));
             Assert.Empty(editor.UndoHistory);
@@ -283,7 +286,7 @@ public sealed class FlowListEditingTests
             using var editor = new STNodeEditor { EnableHistory = true };
             var start = Add(editor, new MQTTStartNode());
             var end = Add(editor, new CVEndNode());
-            var step = Create(new FlowRerouteNode());
+            var step = Create(new LocalPoiNode());
             Assert.Equal(ConnectionStatus.Connected, Output(start).ConnectOption(Input(end)));
             editor.ClearHistory();
             Input(end).Connected += (_, args) =>

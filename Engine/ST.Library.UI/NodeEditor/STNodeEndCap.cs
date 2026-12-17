@@ -16,6 +16,7 @@ public class STNodeEndCap
     private readonly bool multiRow;
     private readonly bool roundRight;
     internal int MinWidth { get; } = MinimumWidth;
+    public bool ShowProgress { get; init; }
 
     private STNodeEndCap() { }
 
@@ -85,6 +86,10 @@ public class STNodeEndCap
 
     /// <summary>Paint the same tinted surface and outline in the editor and preview. Returns the label color.</summary>
     public Color DrawSurface(Graphics graphics, Rectangle bounds, int cornerRadius, STNodeVisualTheme theme, Color titleColor)
+        => DrawSurface(graphics, bounds, cornerRadius, theme, titleColor, -1f, Color.Empty);
+
+    internal Color DrawSurface(Graphics graphics, Rectangle bounds, int cornerRadius, STNodeVisualTheme theme,
+        Color titleColor, float progress, Color progressColor)
     {
         theme ??= STNodeVisualTheme.Light;
         Color accent = theme.ResolveAccent(titleColor);
@@ -93,6 +98,15 @@ public class STNodeEndCap
         using var border = new Pen(Blend(theme.Surface, accent, 0.82f), 1f);
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
         graphics.FillPath(fill, path);
+        if (ShowProgress && progress > 0f && progressColor.A != 0)
+        {
+            // Clip the full node, including extra port rows. Draw the border and labels above the fill.
+            var state = graphics.Save();
+            graphics.IntersectClip(new RectangleF(bounds.X, bounds.Y, bounds.Width * progress, bounds.Height));
+            fill.Color = Blend(fill.Color, theme.TitleProgress(progressColor), 0.32f);
+            graphics.FillPath(fill, path);
+            graphics.Restore(state);
+        }
         graphics.DrawPath(border, path);
         return Blend(accent, theme.Text, theme.IsDark ? 0.55f : 0.28f);
     }

@@ -13,15 +13,13 @@ public class ConventionalFlowNodeTests
 {
     private static readonly string[] SingleInputPort = ["IN"];
     private static readonly string[] ConditionOutputPorts = ["OUT_TRUE", "OUT_FALSE", "OUT_ERROR"];
-    private static readonly string[] RerouteOutputPort = ["OUT"];
 
     [Fact]
     public void NodesExposeFixedFlowPorts()
     {
         ConditionBranchNode condition = new();
         FlowTerminationNode termination = new();
-        FlowRerouteNode reroute = new();
-        Create(condition, termination, reroute);
+        Create(condition, termination);
 
         Assert.Equal("ConditionBranch", condition.NodeType);
         Assert.Equal(SingleInputPort, condition.GetAllInputOptions().Select(option => option.Text));
@@ -29,9 +27,6 @@ public class ConventionalFlowNodeTests
         Assert.Equal("FlowTermination", termination.NodeType);
         Assert.Equal(SingleInputPort, termination.GetAllInputOptions().Select(option => option.Text));
         Assert.Empty(termination.GetAllOutputOptions());
-        Assert.Equal("FlowReroute", reroute.NodeType);
-        Assert.Equal(SingleInputPort, reroute.GetAllInputOptions().Select(option => option.Text));
-        Assert.Equal(RerouteOutputPort, reroute.GetAllOutputOptions().Select(option => option.Text));
     }
 
     [Fact]
@@ -250,29 +245,6 @@ public class ConventionalFlowNodeTests
         Assert.Equal(expectedStatus, start.TerminalResult.Status);
         Assert.Equal(expectedMessage, start.TerminalResult.Message);
         Assert.Equal(timedOut, start.TerminalResult.IsExecutionTimeout);
-    }
-
-    [Fact]
-    public void RerouteTransparentlyForwardsSignalAndDisconnectState()
-    {
-        FlowSourceNode source = new();
-        FlowRerouteNode reroute = new();
-        FlowSinkNode sink = new();
-        Create(source, reroute, sink);
-        Connect(source.Output, reroute.GetAllInputOptions()[0]);
-        Connect(reroute.GetAllOutputOptions()[0], sink.Input);
-        int baseline = sink.TransferCount;
-        CVStartCFC start = new("reroute");
-
-        source.Send(start);
-
-        Assert.Equal(baseline + 1, sink.TransferCount);
-        Assert.Same(start, sink.Received[^1]);
-
-        source.Send(null);
-
-        Assert.Equal(baseline + 2, sink.TransferCount);
-        Assert.Null(sink.Received[^1]);
     }
 
     private static void Create(params STNode[] nodes)

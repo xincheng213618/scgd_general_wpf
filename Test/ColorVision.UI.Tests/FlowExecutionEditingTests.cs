@@ -20,7 +20,6 @@ using FlowEngineLib;
 using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
 using FlowEngineLib.End;
-using FlowEngineLib.Logical;
 using FlowEngineLib.Runtime;
 using FlowEngineLib.Start;
 using Quartz;
@@ -180,7 +179,7 @@ public sealed class FlowExecutionEditingTests
                 Assert.NotEqual(first.SourceInstanceId, otherSnapshot.SourceInstanceId);
             }
 
-            var node = new FlowRerouteNode();
+            var node = new LocalPoiNode();
             node.Create();
             fixture.Manager.View.STNodeEditorMain.Nodes.Add(node);
             var changed = fixture.Manager.Copilot.CaptureCopilotFlowSnapshot();
@@ -197,7 +196,7 @@ public sealed class FlowExecutionEditingTests
             var editor = fixture.Manager.View.STNodeEditorMain;
             for (var index = 0; index < 205; index++)
             {
-                var node = new FlowRerouteNode();
+                var node = new LocalPoiNode();
                 node.Create();
                 editor.Nodes.Add(node);
             }

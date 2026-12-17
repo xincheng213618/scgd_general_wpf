@@ -14,6 +14,7 @@ namespace FlowEngineLib.simulator;
 internal class Timer : CVCommonNode, ISTNodeHub
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(Timer));
+    private static readonly STNodeEndCap TimerShape = new(StandardNodeWidth) { ShowProgress = true };
     private readonly STNodeHubPorts ports;
     private readonly object timerSync = new();
     private readonly Dictionary<(STNodeOption, FlowRuntimeResources), MyTimer> timers = new();
@@ -28,12 +29,12 @@ internal class Timer : CVCommonNode, ISTNodeHub
 
     public Timer() : base("Timer", "Timer", "Timer")
     {
-        // Keep the saved hub port count and indices, including the unused spare pair.
         ports = new STNodeHubPorts(this, true, "IN", "OUT", InputDataTransfer);
         UseEndCapStyle();
     }
 
-    protected override STNodeEndCap EndCap => ControlShape;
+    bool ISTNodeHub.KeepSparePair => false;
+    protected override STNodeEndCap EndCap => TimerShape;
 
     protected override string GetEndCapDetail(IReadOnlyDictionary<string, byte[]> savedProperties) =>
         int.TryParse(ReadPreviewValue("Timer.Time", savedProperties), out int saved) ? $"{saved} ms" : GetCompactSummaryValue();
@@ -140,5 +141,12 @@ internal class Timer : CVCommonNode, ISTNodeHub
     {
         base.OnLoadNode(data);
         ports.RestoreCount(BitConverter.ToInt32(data["count"], 0));
+    }
+
+    protected override void OnEditorLoadCompleted()
+    {
+        // Legacy timers may have several wired channels followed by an empty spare.
+        ports.TrimUnusedTrailingPairs();
+        base.OnEditorLoadCompleted();
     }
 }

@@ -61,11 +61,11 @@ related: ["flow.architecture","flow.runtime","flow.workspace","operations.main-w
 `STNodeOption.Text` 值及端口顺序保持不变，因此该规则只释放节点正文的显示空间，
 不改变连线、执行或保存兼容性。自动尺寸计算也只计入实际绘制的端口文字。
 
-`STNode.OptionRowsTop` 控制端口行相对节点顶部的偏移。Start、AND 和 End 最小宽度为 96，高度为 80，长标题可横向扩展。Start 左侧为半圆，AND 和 End 右侧为半圆。三者的主流程端口与普通节点第一行对齐。AND 共用一个输入接线点，增加分支不会撑高节点。起止节点的循环端口保留旧流程的槽位索引和连线。手动确认和定时器保留每对输入输出及备用端口，行数增加时自动长高。
+`STNode.OptionRowsTop` 控制端口行相对节点顶部的偏移。Start、AND、OR 和 End 最小宽度为 96，高度为 80，长标题可横向扩展。Start 左侧为半圆，AND、OR 和 End 右侧为半圆。四者的主流程端口与普通节点第一行对齐。AND 和 OR 都只显示一个输入接线点。AND 动态增加输入，OR 的两个固定输入通过 `DisplayAnchor` 共用位置，拖线时优先选空闲端口。起止节点的循环端口保留旧流程的槽位索引和连线。手动确认保留动态备用端口。定时器的 `ISTNodeHub.KeepSparePair` 为 false。新建时只显示一对端口，旧图和封面仅收起末尾未接线的行。
 
 打开流程保留已保存的坐标。自动布局按可见端口的纵向位置计算交叉，同点端口权重相同。布局不改写端口集合，也不根据标题推断端口能否交换。新建预设和自动布局时，单条向右的主流程连线会尽量保持水平。Start 在列内靠右，AND 直接连接 End 时按汇合节点实际宽度调整末端间距。
 
-`FlowEditorCanvas` 将明暗主题映射到 `STNodeEditor.VisualTheme`。普通节点保留实色标题和进度条。Start、AND、End、手动确认、手动分支、条件分支、定时器和流程终止共用 `STNodeEndCap` 的淡色填充、同色描边与 Segoe UI 常规字重，不绘制进度条。点选、选中框和流程封面沿用同一轮廓。主题切换不回写节点类别颜色、进度或端口数据类型，也不改变节点尺寸、排列及执行面板。
+`FlowEditorCanvas` 将明暗主题映射到 `STNodeEditor.VisualTheme`。普通节点保留实色标题和进度条。Start、AND、OR、End、手动确认、手动分支、条件分支、定时器和流程终止共用 `STNodeEndCap` 的淡色填充、同色描边与 Segoe UI 常规字重。其中只有定时器启用 `STNodeEndCap.ShowProgress`，等待时从左向右填充圆角背景，标题和毫秒数保持可见。点选、选中框和流程封面沿用同一轮廓。主题切换不回写节点类别颜色、进度或端口数据类型，也不改变节点尺寸、排列及执行面板。
 
 当前由 `FlowProcessing/Editor/FlowEditorCanvas.xaml` 声明 `<st:STNodeEditor />`，
 `ViewFlow` 组合 Canvas，`FlowEngineToolWindow` 再承载 standalone `ViewFlow`。

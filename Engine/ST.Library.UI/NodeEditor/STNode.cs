@@ -186,7 +186,7 @@ public abstract partial class STNode : INotifyPropertyChanged
 		set
 		{
 			_TitleProgressColor = value;
-			if (EndCap == null) Invalidate(new Rectangle(0, 0, _Width, _TitleHeight));
+			InvalidateTitleProgress();
 		}
 	}
 
@@ -205,8 +205,14 @@ public abstract partial class STNode : INotifyPropertyChanged
 				return;
 			}
 			_TitleProgress = progress;
-			if (EndCap == null) Invalidate(new Rectangle(0, 0, _Width, _TitleHeight));
+			InvalidateTitleProgress();
 		}
+	}
+
+	private void InvalidateTitleProgress()
+	{
+		if (EndCap == null) Invalidate(new Rectangle(0, 0, _Width, _TitleHeight));
+		else if (EndCap.ShowProgress) Invalidate();
 	}
 
 	public Color MarkColor
@@ -869,7 +875,8 @@ public abstract partial class STNode : INotifyPropertyChanged
 		Color titleText = _ForeColor;
 		if (EndCap != null)
 		{
-			titleText = EndCap.DrawSurface(graphics, Rectangle, _Owner?.NodeCornerRadius ?? 0, _Owner?.VisualTheme, _TitleColor);
+			titleText = EndCap.DrawSurface(graphics, Rectangle, _Owner?.NodeCornerRadius ?? 0, _Owner?.VisualTheme,
+				_TitleColor, _TitleProgress, _TitleProgressColor);
 		}
 		else if (_TitleColor.A != 0)
 		{

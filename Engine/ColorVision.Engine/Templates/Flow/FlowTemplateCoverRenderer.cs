@@ -17,7 +17,7 @@ namespace ColorVision.Engine.Templates.Flow;
 /// <summary>Saved geometry and display-only node metadata, drawn with the editor's palette and connection routing.</summary>
 internal static class FlowTemplateCoverRenderer
 {
-    private sealed record Node(NeutralNode Source, Rectangle Bounds, STNodePreviewAppearance Appearance, STNodePortLayout? Ports)
+    private sealed record Node(NeutralNode Source, Rectangle Bounds, STNodePreviewAppearance Appearance, STNodePortLayout? Ports, int VisibleRows)
     {
         public bool SharesInput => Source.Schema.NodeType == typeof(LogicalANDNode);
 
@@ -42,7 +42,13 @@ internal static class FlowTemplateCoverRenderer
         using var bitmap = new Bitmap(FlowTemplateCoverService.PixelWidth, FlowTemplateCoverService.PixelHeight);
         using var graphics = Graphics.FromImage(bitmap);
         using var titleFont = STNodeEndCap.CreateTitleFont();
-        Node[] nodes = canvas.Nodes.Select(node => ReadNode(node, graphics, titleFont)).ToArray();
+        var connected = new HashSet<NeutralPort>();
+        foreach (var edge in canvas.Connections)
+        {
+            connected.Add(edge.Input);
+            connected.Add(edge.Output);
+        }
+        Node[] nodes = canvas.Nodes.Select(node => ReadNode(node, graphics, titleFont, connected)).ToArray();
         var byId = nodes.ToDictionary(node => node.Source.NodeId);
         graphics.Clear(style.Theme.Canvas);
         graphics.SmoothingMode = SmoothingMode.AntiAlias;
@@ -84,7 +90,7 @@ internal static class FlowTemplateCoverRenderer
         return output.ToArray();
     }
 
-    private static Node ReadNode(NeutralNode node, Graphics graphics, Font titleFont)
+    private static Node ReadNode(NeutralNode node, Graphics graphics, Font titleFont, IReadOnlySet<NeutralPort> connected)
     {
         var state = STNodeSavedState.Parse(node.Payload);
         int Read(string key) => state.Properties.TryGetValue(key, out var bytes) && bytes.Length == sizeof(int)
@@ -92,6 +98,7 @@ internal static class FlowTemplateCoverRenderer
         var bounds = new Rectangle(Read("Left"), Read("Top"), Read("Width"), Read("Height"));
         if (bounds.Width <= 0 || bounds.Height <= 0) throw new InvalidDataException("Invalid saved node dimensions.");
         var ports = STNodeSavedState.ReadPortLayout(state.Properties);
+        int rows = Math.Max(node.Inputs.Length, node.Outputs.Length);
         STNodePreviewAppearance appearance;
         if (node.Schema.NodeType == typeof(STMissingNode))
             appearance = new(state.Properties.TryGetValue("Title", out var titleBytes) ? Encoding.UTF8.GetString(titleBytes) : ports?.Title ?? "?",
@@ -102,19 +109,25 @@ internal static class FlowTemplateCoverRenderer
             try
             {
                 defaults.Create();
+                // Match the editor's post-load trim without changing saved port indices or invoking node loaders.
+                if (defaults is ISTNodeHub { KeepSparePair: false } && node.Inputs.Length == node.Outputs.Length)
+                {
+                    while (rows > 1 && !connected.Contains(node.Inputs[rows - 1]) && !connected.Contains(node.Outputs[rows - 1]))
+                        rows--;
+                }
                 appearance = defaults.CapturePreviewAppearance(state.Properties);
                 if (!state.Properties.ContainsKey("Title") && ports?.Title is { } portTitle)
                     appearance = appearance with { Title = portTitle };
                 if (appearance.EndCap is { } cap)
                 {
                     // Measure localized and custom labels like the live editor, without restoring node properties.
-                    bounds.Height = cap.MeasureHeight(Math.Max(node.Inputs.Length, node.Outputs.Length), appearance.ItemHeight);
+                    bounds.Height = cap.MeasureHeight(rows, appearance.ItemHeight);
                     bounds.Width = cap.MeasureWidth(graphics, appearance.Title, titleFont);
                 }
             }
             finally { if (defaults is IDisposable disposable) disposable.Dispose(); }
         }
-        return new(node, bounds, appearance, ports);
+        return new(node, bounds, appearance, ports, rows);
     }
 
     private static void DrawGrid(Graphics graphics, Size size, STNodeVisualTheme theme)
@@ -232,6 +245,7 @@ internal static class FlowTemplateCoverRenderer
 
     private static void DrawPort(Graphics graphics, Node node, bool input, int index, STNodeVisualTheme theme, SolidBrush brush, Pen pen)
     {
+        if (index >= node.VisibleRows) return;
         var saved = (input ? node.Ports?.Inputs : node.Ports?.Outputs)?.ElementAtOrDefault(index);
         var defaults = (input ? node.Appearance.Inputs : node.Appearance.Outputs).ElementAtOrDefault(index);
         if (defaults?.DisplayAnchorIndex != null) return;

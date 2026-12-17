@@ -217,6 +217,15 @@ public sealed class CVStartCFC
 			&& ReferenceEquals(RepeatRun, other.RepeatRun) && (RepeatRun == null || RepeatRound == other.RepeatRound);
 	}
 
+	// LoopNode and the legacy SMU sweep issue a fresh marker on every visit, including nested loops.
+	internal long GetLoopVisitId()
+	{
+		long latest = 0;
+		foreach (object value in Data.Values)
+			if (value is LoopDataInfo visit && visit.VisitId > latest) latest = visit.VisitId;
+		return latest;
+	}
+
 	/// <summary>Owns a node-created resource and releases intermediate repeat resources between rounds.</summary>
 	public void SetRuntimeResource(string key, object value)
 	{

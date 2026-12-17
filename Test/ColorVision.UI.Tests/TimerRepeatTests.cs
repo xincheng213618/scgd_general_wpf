@@ -6,6 +6,7 @@ using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using FlowEngineLib;
 using FlowEngineLib.Base;
+using FlowEngineLib.Logical;
 using FlowEngineLib.Runtime;
 using FlowEngineLib.Node.Spectrum;
 using FlowEngineLib.Repeat;
@@ -16,10 +17,91 @@ namespace ColorVision.UI.Tests;
 
 public sealed class TimerRepeatTests
 {
+    [Fact]
+    public void OneTimerWaitFansOutWithoutAddingPortsAndCanBeRewired()
+        => StaTest.Run(() =>
+        {
+            using var editor = new STNodeEditor { EnableHistory = true };
+            CVCommonNode timer = Timer(0);
+            var source = Probe();
+            var alternate = Probe();
+            var first = Probe();
+            var second = Probe();
+            foreach (var node in new STNode[] { timer, source, alternate, first, second }) editor.Nodes.Add(node);
+            var input = Assert.Single(timer.GetAllInputOptions());
+            var output = Assert.Single(timer.GetAllOutputOptions());
+            Connect(output, first.Input);
+            Connect(output, second.Input);
+            Connect(source.Output, input);
+            Assert.Same(input, Assert.Single(timer.GetAllInputOptions()));
+            Assert.Same(output, Assert.Single(timer.GetAllOutputOptions()));
+            Assert.Equal(ConnectionStatus.SingleOption, alternate.Output.ConnectOption(input));
+            int waits = 0;
+            timer.nodeRunEvent += (_, _) => waits++;
+            var signal = Action("fan-out");
+            try
+            {
+                source.Output.TransferData(signal);
+                Assert.Equal(1, waits);
+                Assert.Equal(1, first.Count);
+                Assert.Equal(1, second.Count);
+            }
+            finally { signal.RuntimeResources.Dispose(); }
+
+            editor.ExecuteEditTransaction("disconnect", () =>
+            {
+                input.DisConnectionAll();
+                output.DisConnectionAll();
+            });
+            Assert.Equal(typeof(object), Assert.Single(timer.GetAllInputOptions()).DataType);
+            Assert.Equal(typeof(object), Assert.Single(timer.GetAllOutputOptions()).DataType);
+            editor.Undo();
+            Assert.Same(source.Output, Assert.Single(input.ConnectedOption));
+            Assert.Equal(2, output.ConnectionCount);
+            editor.Redo();
+            Connect(alternate.Output, input);
+            Assert.Equal(typeof(CVStartCFC), output.DataType);
+        });
+
+    [Fact]
+    public void LoadingLegacyTimerDropsOnlyTheSpareAndForwardsEachWiredRowIndependently()
+        => StaTest.Run(() =>
+        {
+            using var editor = new STNodeEditor();
+            CVCommonNode timer = Timer(0);
+            timer.OnLoadNode(new() { ["count"] = BitConverter.GetBytes(3) });
+            var merge = new AnyPathMergeNode();
+            var second = Probe();
+            merge.Create();
+            foreach (var node in new STNode[] { timer, merge, second }) editor.Nodes.Add(node);
+            Connect(timer.GetAllOutputOptions()[0], merge.GetAllInputOptions()[0]);
+            Connect(timer.GetAllOutputOptions()[0], merge.GetAllInputOptions()[1]);
+            Connect(timer.GetAllOutputOptions()[1], second.Input);
+
+            editor.LoadCanvas(editor.GetCanvasData());
+            timer = editor.Nodes.Cast<STNode>().OfType<FlowEngineLib.simulator.Timer>().Single();
+            Assert.Equal(2, timer.InputOptionsCount);
+            Assert.Equal(2, timer.OutputOptionsCount);
+            var merged = Probe();
+            second = editor.Nodes.Cast<STNode>().OfType<FlowRepeatRegionTests.ProbeNode>().Single();
+            Connect(editor.Nodes.Cast<STNode>().OfType<AnyPathMergeNode>().Single().GetAllOutputOptions()[0], merged.Input);
+            var signal = Action("legacy-timer");
+            try
+            {
+                timer.GetAllInputOptions()[0].ReceiveData(signal);
+                Assert.Equal(1, merged.Count);
+                Assert.Equal(0, second.Count);
+                timer.GetAllInputOptions()[1].ReceiveData(signal);
+                Assert.Equal(1, merged.Count);
+                Assert.Equal(1, second.Count);
+            }
+            finally { signal.RuntimeResources.Dispose(); }
+        });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void SourceTimerSpectrumAcceptsTheActualDevicePortsAndTheUnusedSparePair(bool localSpectrum)
+    public void SourceTimerSpectrumUsesOnePairWithTheActualDevicePorts(bool localSpectrum)
         => StaTest.Run(() =>
         {
             var source = new LocalSmuNode();
@@ -29,7 +111,8 @@ public sealed class TimerRepeatTests
             spectrum.Create();
             Connect(FlowOutput(source), timer.GetAllInputOptions()[0]);
             Connect(timer.GetAllOutputOptions()[0], FlowInput(spectrum));
-            Assert.Equal(2, timer.InputOptionsCount);
+            Assert.Single(timer.GetAllInputOptions());
+            Assert.Single(timer.GetAllOutputOptions());
             Assert.True(FlowRepeatRegion.TryCreate([source, timer, spectrum], out var region, out string error), error);
             Assert.Equal(new CVCommonNode[] { source, timer, spectrum }, region.Nodes);
             Assert.True(FlowRepeatRegion.TryCreate([timer], out _, out error), error);
@@ -209,12 +292,13 @@ public sealed class TimerRepeatTests
             byte[] saved = editor.GetCanvasData();
             var decoded = StnV1NeutralCodec.Decode(saved, new());
             var timerSchema = decoded.Nodes.Single(node => node.Schema.NodeType == timer.GetType()).Schema;
-            Assert.Equal(2, timerSchema.Inputs.Length);
-            Assert.Equal(2, timerSchema.Outputs.Length);
+            Assert.Single(timerSchema.Inputs);
+            Assert.Single(timerSchema.Outputs);
             using var loaded = new CVNodeContainer();
             loaded.LoadCanvas(saved);
             CVCommonNode restored = loaded.Nodes.Cast<STNode>().OfType<CVCommonNode>().Single(node => node.GetType() == timer.GetType());
-            Assert.Equal(2, restored.InputOptionsCount);
+            Assert.Single(restored.GetAllInputOptions());
+            Assert.Single(restored.GetAllOutputOptions());
             Assert.Equal(17, restored.GetType().GetProperty("Time")!.GetValue(restored));
             Assert.Equal(id, restored.RepeatRegionId);
             Assert.Equal(3, restored.RepeatCount);
@@ -227,11 +311,12 @@ public sealed class TimerRepeatTests
         });
 
     [Fact]
-    public void ConnectedNonFlowHubChannelsAndMultipleFlowChannelsRemainOutsideTheRepeatContract()
+    public void LegacyNonFlowChannelsAndMultipleFlowChannelsRemainOutsideTheRepeatContract()
         => StaTest.Run(() =>
         {
             using var editor = new STNodeEditor();
             CVCommonNode timer = Timer(0);
+            timer.OnLoadNode(new() { ["count"] = BitConverter.GetBytes(3) });
             var source = Probe();
             editor.Nodes.Add(timer);
             editor.Nodes.Add(source);

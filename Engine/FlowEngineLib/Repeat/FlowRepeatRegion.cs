@@ -311,7 +311,7 @@ internal sealed class FlowRepeatRegionRun : IDisposable
     {
         Region = region;
         input = new CVStartCFC(action);
-        loopVisitId = input.Data.Values.OfType<LoopDataInfo>().Select(info => info.VisitId).DefaultIfEmpty().Max();
+        loopVisitId = input.GetLoopVisitId();
         count = region.Count;
         this.parameters = parameters;
         inputs = region.Nodes.ToDictionary(node => node, node => node.GetAllInputOptions().Where(port => port.DataType == typeof(CVStartCFC)).ToArray());

@@ -196,8 +196,10 @@ public sealed class SugiyamaLayoutTests
         });
     }
 
-    [Fact]
-    public void LogicalAndKeepsOneInputPointAndTerminalHeightAfterLayoutAndReload()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void LogicalGatesKeepOneInputPointAndTerminalHeightAfterLayoutAndReload(bool isOr)
     {
         StaTest.Run(() =>
         {
@@ -205,7 +207,9 @@ public sealed class SugiyamaLayoutTests
             using var start = new MQTTStartNode();
             var upper = new CalibrationNode { Title = "A" };
             var lower = new CalibrationNode { Title = "B" };
-            var join = new LogicalANDNode { Location = new Point(-200, 60) };
+            STNode Gate() => isOr ? new AnyPathMergeNode() : new LogicalANDNode();
+            var join = Gate();
+            join.Location = new Point(-200, 60);
             var end = new CVEndNode();
             foreach (var node in new STNode[] { start, upper, lower, join, end })
             {
@@ -217,8 +221,9 @@ public sealed class SugiyamaLayoutTests
                 Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(branch.GetAllInputOptions().Single()));
                 var inputs = join.GetAllInputOptions();
                 var point = new PointF(join.Left, inputs[0].DotTop + inputs[0].DotSize / 2);
-                Assert.Same(inputs[^1], editor.FindNodeFromPoint(point).NodeOption);
-                Assert.Equal(ConnectionStatus.Connected, branch.GetAllOutputOptions().Single().ConnectOption(inputs[^1]));
+                var hit = editor.FindNodeFromPoint(point).NodeOption;
+                Assert.Same(inputs.First(port => port.ConnectionCount == 0), hit);
+                Assert.Equal(ConnectionStatus.Connected, branch.GetAllOutputOptions().Single().ConnectOption(hit));
             }
             Assert.Equal(ConnectionStatus.Connected, join.GetAllOutputOptions().Single().ConnectOption(end.m_in_start));
             new FlowGraphLayoutService(editor).Apply();
@@ -226,30 +231,33 @@ public sealed class SugiyamaLayoutTests
             Assert.Equal(join.Left - upper.Right, end.Left - join.Right);
 
             // Simulate a saved, fixed-size hub from before the full-height title.
-            join.Title = "逻辑与";
+            join.Title = isOr ? "任一路汇合" : "逻辑与";
             join.SetFixedSize(CVCommonNode.StandardNodeWidth, 86);
-            var detached = new LogicalANDNode();
+            var detached = Gate();
             detached.Create();
             detached.OnLoadNode(STNodeSavedState.Parse(join.GetSaveData()).Properties);
             AssertAligned(detached, end);
             using var restored = new STNodeEditor();
             restored.LoadCanvas(editor.GetCanvasData());
             using var restoredStart = restored.Nodes.OfType<MQTTStartNode>().Single();
-            var restoredJoin = restored.Nodes.OfType<LogicalANDNode>().Single();
+            var restoredJoin = restored.Nodes.Cast<STNode>().Single(n => n.GetType() == join.GetType());
             Assert.Equal(join.Location, restoredJoin.Location);
             Assert.Equal(5, restored.GetConnections().Length);
+            Assert.Equal(new[] { "A", "B" }, restoredJoin.GetAllInputOptions().Take(2)
+                .Select(port => Assert.Single(port.ConnectedOption).Owner.Title));
             AssertAligned(restoredJoin, restored.Nodes.OfType<CVEndNode>().Single());
 
-            static void AssertAligned(LogicalANDNode hub, CVEndNode end)
+            void AssertAligned(STNode hub, CVEndNode end)
             {
                 Assert.Equal(end.Size, hub.Size);
-                Assert.Equal("AND", hub.Title);
+                Assert.Equal(isOr ? "OR" : "AND", hub.Title);
                 Assert.Equal(end.Top, hub.Top);
                 Assert.Equal(hub.Rectangle, hub.TitleRectangle);
                 var appearance = hub.CapturePreviewAppearance(new Dictionary<string, byte[]>());
                 Assert.Same(STNodeEndCap.Middle, appearance.EndCap);
                 var inputs = hub.GetAllInputOptions();
-                Assert.Equal(3, inputs.Length);
+                Assert.Equal(isOr ? 2 : 3, inputs.Length);
+                if (isOr) Assert.Equal(0, appearance.Inputs[1].DisplayAnchorIndex);
                 Assert.All(inputs, input => Assert.Equal(inputs[0].DotRectangle, input.DotRectangle));
                 Assert.Equal(end.m_in_start.DotTop, inputs[0].DotTop);
                 Assert.Equal(end.m_in_start.DotTop, hub.GetAllOutputOptions().Single().DotTop);

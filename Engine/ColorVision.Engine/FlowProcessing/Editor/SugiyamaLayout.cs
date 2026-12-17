@@ -487,8 +487,8 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 // Keep the normal wire gap when the start or the last join occupies a narrower column.
                 if (terminal is BaseStartNode)
                     candidate.X += Math.Max(0, CVCommonNode.StandardNodeWidth - terminal.Width);
-                else if (neighbor.Owner is LogicalANDNode join)
-                    candidate.X -= Math.Max(0, CVCommonNode.StandardNodeWidth - join.Width);
+                else if (neighbor.Owner is LogicalANDNode or AnyPathMergeNode)
+                    candidate.X -= Math.Max(0, CVCommonNode.StandardNodeWidth - neighbor.Owner.Width);
                 candidate.Y += (neighbor.DotTop + neighbor.DotSize / 2) - (port.DotTop + port.DotSize / 2);
                 if (candidate.Location == terminal.Location)
                     return;
