@@ -36,7 +36,7 @@ related: ["engine.index", "engine.native-integration", "algorithms.json-template
 
 | 工程声明 | 当前资源 | 验证方式与边界 |
 | --- | --- | --- |
-| WPF `Resource` | `Assets/Image/` 中列出的图标、背景和 `Assets/png/PowerToy.png` | 检查 WPF 资源与实际使用路径，不要求在输出目录出现同名散文件；背景明确为 `CopyToOutputDirectory=Never` |
+| WPF `Resource` | `Assets/Image/` 下的 `ColorVision.png`、`ColorVision1.ico` 和 `connect.png` | 检查 WPF 资源与实际使用路径，不要求在输出目录出现同名散文件 |
 | `EmbeddedResource` | `Templates/Jsons/**/*.schema.json` 与 `Templates/Jsons/Schemas/schema-index.json` | 检查程序集清单资源及 `LogicalName`，不是检查文件是否被复制到输出目录 |
 | 工具 EXE / 外部运行文件 | 本工程没有通用“工具 EXE 自动复制”声明 | 追踪实际所属项目或交付脚本，不能从上述资源项推断工具已打包 |
 

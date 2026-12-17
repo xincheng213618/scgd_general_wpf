@@ -10,9 +10,10 @@
     </UserControl.Resources>
 
     <StackPanel>
-        <ToggleButton x:Name="EffectToggle" Margin="0,0,0,2" IsChecked="{Binding IsEnabled, Mode=TwoWay}">
-            <Image Margin="-5" Source="/ColorVision.ImageEditor;component/Assets/png/PowerToy.png" Style="{StaticResource ToolBarImage}" />
-        </ToggleButton>
+        <ToggleButton x:Name="EffectToggle" Width="28" Height="28" Style="{DynamicResource ImageToolbarToggle}"
+                      ContentTemplate="{DynamicResource ImageToolbar.Icon.PseudoColor}"
+                      AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}"
+                      IsChecked="{Binding IsEnabled, Mode=TwoWay}" />
         <Grid Height="120" Visibility="{Binding IsEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />

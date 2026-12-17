@@ -58,6 +58,18 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
+  <data name="打开图像" xml:space="preserve"><value>Open image</value></data>
+  <data name="绘图模式" xml:space="preserve"><value>Drawing mode</value></data>
+  <data name="鼠标放大镜" xml:space="preserve"><value>Mouse magnifier</value></data>
+  <data name="缩放倍率" xml:space="preserve"><value>Zoom factor</value></data>
+  <data name="橡皮擦" xml:space="preserve"><value>Eraser</value></data>
+  <data name="多边形" xml:space="preserve"><value>Polygon</value></data>
+  <data name="箭头" xml:space="preserve"><value>Arrow</value></data>
+  <data name="自由套索" xml:space="preserve"><value>Freehand lasso</value></data>
+  <data name="线段" xml:space="preserve"><value>Line segment</value></data>
+  <data name="贝塞尔曲线" xml:space="preserve"><value>Bézier curve</value></data>
+  <data name="画笔" xml:space="preserve"><value>Brush</value></data>
+  <data name="图形编辑" xml:space="preserve"><value>Shape editor</value></data>
   <data name="Zoom" xml:space="preserve">
     <value>Zoom</value>
   </data>

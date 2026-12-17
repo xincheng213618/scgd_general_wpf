@@ -1,8 +1,10 @@
+using ColorVision.ImageEditor.Properties;
 using log4net;
 using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
@@ -61,8 +63,12 @@ namespace ColorVision.ImageEditor.Tooling
                             continue;
                         }
                         button = control;
-                        if (tool is not IEditorCustomControlTool && button is ButtonBase host)
-                            _generatedIconHosts.Add(host);
+                        string? id = null;
+                        if (tool is not IEditorCustomControlTool)
+                        {
+                            id = tool.GuidId;
+                            ConfigureTool(button, id);
+                        }
                         if (behavior != EmptyViewBehavior.Enabled)
                             button.SetBinding(UIElement.IsEnabledProperty, _enabledWithImage);
                         if (behavior == EmptyViewBehavior.Hidden)
@@ -70,9 +76,14 @@ namespace ColorVision.ImageEditor.Tooling
                             button.SetBinding(UIElement.VisibilityProperty, _visibleWithImage);
                             button.Loaded += RemeasureVisibleItem;
                         }
-                        if (toolBar.Items.Count > 0) button.Margin = margin;
-                        toolBar.Items.Add(button);
-                        _generatedToolElements.Add(button);
+                        if (toolBar.Items.Count > 0 && group.Key == ToolBarLocal.Top && id is ("ZoomIn" or "FullScreen"))
+                        {
+                            var separator = new Separator();
+                            separator.SetResourceReference(FrameworkElement.StyleProperty, "ImageToolbarSeparator");
+                            AddItem(toolBar, separator);
+                        }
+                        else if (toolBar.Items.Count > 0) button.Margin = margin;
+                        AddItem(toolBar, button);
                     }
                     catch (Exception ex) when (ex is not OutOfMemoryException)
                     {
@@ -81,6 +92,66 @@ namespace ColorVision.ImageEditor.Tooling
                     }
                 }
             }
+        }
+
+        private void AddItem(ToolBar toolbar, FrameworkElement item)
+        {
+            toolbar.Items.Add(item);
+            _generatedToolElements.Add(item);
+        }
+
+        private void ConfigureTool(FrameworkElement control, string? id)
+        {
+            if (control is ButtonBase host)
+            {
+                _generatedIconHosts.Add(host);
+                host.SetResourceReference(FrameworkElement.StyleProperty, host is ToggleButton ? "ImageToolbarToggle" : "CV.Button.ToolbarIcon");
+            }
+            else if (control is TextBox && id == "ZoomRatio")
+            {
+                control.ClearValue(Control.BackgroundProperty);
+                control.SetResourceReference(FrameworkElement.StyleProperty, "ImageToolbarZoom");
+            }
+
+            // Format-specific tools can replace a built-in slot (e.g. the CVCIE magnifier).
+            string? label = id switch
+            {
+                "ImageEditMode" => DisplayText.Get("绘图模式"),
+                "MouseMagnifierManager" => DisplayText.Get("鼠标放大镜"),
+                "ZoomIn" => Resources.ZoomIn,
+                "ZoomOut" => Resources.ZoomOut,
+                "ZoomUniform" => Resources.ZoomUniform,
+                "ZoomRatio" => DisplayText.Get("缩放倍率"),
+                "FullScreen" => $"{Resources.FullScreen} (F11)",
+                "ToolReferenceLine" => Settings.SettingsText.ReferenceLine,
+                "OpenImage" => DisplayText.Get("打开图像"),
+                "SaveAs" => Resources.SaveAsImage,
+                "CloseImageEditorTool" => DisplayText.Get("清空"),
+                "ImageViewSettings" => Resources.ImageView_ContextSettings,
+                "CIE1931" => Resources.Cie_Title,
+                "Histogram" => Resources.Histogram_Title,
+                "AnalysisWorkbench" => DisplayText.Get("算法分析台"),
+                "View3D" => Resources.ThreeD_View3D,
+                "MeasureManager" => DisplayText.Get("测量"),
+                "EraseManager" => DisplayText.Get("橡皮擦"),
+                "CircleManager" => Resources.Graphic_CircleShape,
+                "RectangleManager" => Resources.Graphic_RectShape,
+                "PolygonManager" => DisplayText.Get("多边形"),
+                "ArrowManager" => DisplayText.Get("箭头"),
+                "自由套索" => DisplayText.Get("自由套索"),
+                "LineManager" => DisplayText.Get("线段"),
+                "TextManager" => Resources.Draw_Text,
+                "BezierCurveManager" => DisplayText.Get("贝塞尔曲线"),
+                "BrushManager" => DisplayText.Get("画笔"),
+                "GraphicEditorTool" => DisplayText.Get("图形编辑"),
+                _ => null
+            };
+            if (label == null) return;
+            if (control is ButtonBase button && id != "CIE1931")
+                button.SetResourceReference(ContentControl.ContentTemplateProperty, $"ImageToolbar.Icon.{id}");
+            control.ToolTip = label;
+            AutomationProperties.SetName(control, label);
+            ToolTipService.SetShowOnDisabled(control, true);
         }
 
         private static void RemeasureVisibleItem(object sender, RoutedEventArgs e)
@@ -135,9 +206,9 @@ namespace ColorVision.ImageEditor.Tooling
             {
                 var tbtn = new ToggleButton
                 {
-                    Height = 27,
-                    Width = 27,
-                    Padding = new Thickness(3),
+                    Height = 28,
+                    Width = 28,
+                    Padding = new Thickness(4),
                     Command = editorTool.Command,
                     DataContext = toggleTool
                 };
@@ -167,7 +238,7 @@ namespace ColorVision.ImageEditor.Tooling
             }
             else
             {
-                var button = new Button() { Height = 27, Width = 27, Padding = new Thickness(3) };
+                var button = new Button() { Height = 28, Width = 28, Padding = new Thickness(4) };
                 button.Command = editorTool.Command;
                 button.Content = editorTool.Icon;
                 return button;
@@ -176,13 +247,9 @@ namespace ColorVision.ImageEditor.Tooling
 
         private static Thickness GetSpacingFor(ToolBarLocal loc)
         {
-            return loc switch
-            {
-                ToolBarLocal.Top => new Thickness(5, 0, 0, 0),
-                ToolBarLocal.Left => new Thickness(0, 5, 0, 0),
-                ToolBarLocal.Right => new Thickness(0, 5, 0, 0),
-                _ => new Thickness(5, 0, 0, 0)
-            };
+            return loc is ToolBarLocal.Left or ToolBarLocal.Right or ToolBarLocal.LeftTop or ToolBarLocal.RightBottom
+                ? new Thickness(0, 2, 0, 0)
+                : new Thickness(2, 0, 0, 0);
         }
 
         internal static Image CreateResourceImage(string resourcePath)

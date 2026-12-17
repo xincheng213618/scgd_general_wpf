@@ -20,6 +20,19 @@
         <Style BasedOn="{StaticResource TextBox.Small}" TargetType="TextBox">
             <EventSetter Event="PreviewKeyDown" Handler="TextBox_PreviewKeyDown" />
         </Style>
+        <SolidColorBrush x:Key="ImageToolbarSurface" Color="{DynamicResource GlobalBackgroundColor}" Opacity="0.9" />
+        <Style x:Key="ImageToolbar" TargetType="ToolBar" BasedOn="{StaticResource ToolBarBaseStyle}">
+            <Style.Resources>
+                <ResourceDictionary Source="Tooling/ImageToolbarIcons.xaml" />
+            </Style.Resources>
+            <Setter Property="ToolBarTray.IsLocked" Value="True" />
+            <Setter Property="BorderBrush" Value="{DynamicResource CV.Border.Workspace}" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="hc:BorderElement.CornerRadius" Value="8" />
+            <Setter Property="Padding" Value="4" />
+            <Setter Property="SnapsToDevicePixels" Value="True" />
+            <EventSetter Event="Loaded" Handler="ImageToolBar_Loaded" />
+        </Style>
         <Style x:Key="CompactInspectorButtonStyle" TargetType="Button">
             <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
             <Setter Property="Background" Value="Transparent" />
@@ -108,9 +121,57 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="CompactInspectorFieldStyle" TargetType="Border">
+            <Setter Property="Background" Value="{DynamicResource CV.Surface.WorkspaceIcon}" />
+            <Setter Property="BorderBrush" Value="Transparent" />
+            <Setter Property="BorderThickness" Value="1" />
+            <Setter Property="CornerRadius" Value="5" />
+            <Setter Property="Padding" Value="6,0,2,0" />
+            <Setter Property="Margin" Value="2" />
+            <Style.Triggers>
+                <Trigger Property="IsMouseOver" Value="True">
+                    <Setter Property="BorderBrush" Value="{DynamicResource CV.Border.Control}" />
+                </Trigger>
+                <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                    <Setter Property="Background" Value="{DynamicResource GlobalBackground}" />
+                    <Setter Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}" />
+                </Trigger>
+            </Style.Triggers>
+        </Style>
         <Style x:Key="CompactInspectorValueTextBoxStyle" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
-            <Setter Property="Padding" Value="4,0" />
-            <Setter Property="MinHeight" Value="20" />
+            <Setter Property="Padding" Value="2,0" />
+            <Setter Property="Height" Value="24" />
+            <Setter Property="FontSize" Value="12" />
+            <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}" />
+            <Setter Property="VerticalContentAlignment" Value="Center" />
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="TextBox">
+                        <Grid Background="Transparent">
+                            <ScrollViewer x:Name="PART_ContentHost" Margin="{TemplateBinding Padding}" VerticalAlignment="Center" />
+                            <Viewbox x:Name="Preview" StretchDirection="DownOnly" Margin="{TemplateBinding Padding}"
+                                     IsHitTestVisible="False" Visibility="Collapsed">
+                                <TextBlock x:Name="PreviewValue" Foreground="{TemplateBinding Foreground}"
+                                           Text="{Binding Tag, RelativeSource={RelativeSource TemplatedParent}, StringFormat={}{0:0.###}}" />
+                            </Viewbox>
+                        </Grid>
+                        <ControlTemplate.Triggers>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsKeyboardFocusWithin" Value="False" />
+                                    <Condition Property="Validation.HasError" Value="False" />
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="PART_ContentHost" Property="Opacity" Value="0" />
+                                <Setter TargetName="Preview" Property="Visibility" Value="Visible" />
+                            </MultiTrigger>
+                            <Trigger Property="Tag" Value="{x:Null}">
+                                <Setter TargetName="PART_ContentHost" Property="Opacity" Value="1" />
+                                <Setter TargetName="Preview" Property="Visibility" Value="Collapsed" />
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
         </Style>
         <Style x:Key="CompactInspectorValueComboBoxStyle" TargetType="ComboBox" BasedOn="{StaticResource ComboBox.Small}">
             <Setter Property="MinHeight" Value="20" />
@@ -129,6 +190,11 @@
                 </DrawingGroup>
             </DrawingBrush.Drawing>
         </DrawingBrush>
+        <DrawingBrush x:Key="CompactInspectorSwatch" Opacity="0.42" TileMode="Tile" Viewport="0 0 8 8" ViewportUnits="Absolute">
+            <DrawingBrush.Drawing>
+                <GeometryDrawing Brush="{DynamicResource CV.Text.WorkspaceMuted}" Geometry="M0,0 H4 V4 H0 Z M4,4 H8 V8 H4 Z" />
+            </DrawingBrush.Drawing>
+        </DrawingBrush>
         <GeometryDrawing x:Key="SmallGridGeometry" Brush="{DynamicResource GlobalTextBrush}" Geometry="M0,0 L0,1 0.03,1 0.03,0.03 1,0.03 1,0 Z" />
 
         <GeometryDrawing x:Key="LargeGridGeometry" Brush="{DynamicResource GlobalTextBrush}" Geometry="M0,0 L0,1 0.015,1 0.015,0.015 1,0.015 1,0 Z" />
@@ -144,6 +210,45 @@
             <ColumnDefinition Width="Auto" />
         </Grid.ColumnDefinitions>
         <Grid x:Name="ImageContentGrid" Grid.Row="1">
+            <Grid.Resources>
+                <Style x:Key="ImageToolbarSeparator" TargetType="Separator">
+                    <Setter Property="Margin" Value="5,0" />
+                    <Setter Property="Template">
+                        <Setter.Value>
+                            <ControlTemplate TargetType="Separator">
+                                <Border Width="1" Height="16" Background="{DynamicResource CV.Border.Control}" SnapsToDevicePixels="True" />
+                            </ControlTemplate>
+                        </Setter.Value>
+                    </Setter>
+                </Style>
+                <Style x:Key="ImageToolbarToggle" TargetType="ToggleButton" BasedOn="{StaticResource CompactInspectorToggleButtonStyle}">
+                    <Setter Property="BorderBrush" Value="{DynamicResource CV.Text.Primary}" />
+                    <Setter Property="Foreground" Value="{DynamicResource CV.Text.WorkspaceMuted}" />
+                    <Setter Property="FocusVisualStyle" Value="{DynamicResource {x:Static SystemParameters.FocusVisualStyleKey}}" />
+                    <Style.Triggers>
+                        <Trigger Property="IsChecked" Value="True">
+                            <Setter Property="Foreground" Value="{DynamicResource CV.Accent.Primary}" />
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+                <Style x:Key="ImageToolbarZoom" TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+                    <Setter Property="Width" Value="54" />
+                    <Setter Property="Height" Value="28" />
+                    <Setter Property="Padding" Value="2,0" />
+                    <Setter Property="VerticalContentAlignment" Value="Center" />
+                    <Setter Property="Background" Value="{DynamicResource CV.Surface.WorkspaceIcon}" />
+                    <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}" />
+                    <Setter Property="BorderBrush" Value="Transparent" />
+                    <Style.Triggers>
+                        <Trigger Property="IsMouseOver" Value="True">
+                            <Setter Property="BorderBrush" Value="{DynamicResource CV.Border.Control}" />
+                        </Trigger>
+                        <Trigger Property="IsKeyboardFocused" Value="True">
+                            <Setter Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}" />
+                        </Trigger>
+                    </Style.Triggers>
+                </Style>
+            </Grid.Resources>
             <Grid Background="{StaticResource LargeGridLinesDrawingBrush}" Visibility="Collapsed" />
             <Grid Background="{StaticResource SmallGridLinesDrawingBrush}" Visibility="Collapsed" />
 
@@ -160,37 +265,39 @@
                 <ToolBar x:Name="ToolBarAl" Grid.Row="0" HorizontalAlignment="Left" VerticalAlignment="Bottom" x:FieldModifier="public" Background="Transparent" Opacity="0.8" Style="{StaticResource ToolBarBaseStyle}" ToolBarTray.IsLocked="True" Loaded="ImageToolBar_Loaded" Visibility="{Binding Config.IsToolBarAlVisible, Converter={StaticResource bool2VisibilityConverter}}" />
 
                 <StackPanel x:Name="DrawToolbarHost"
-                        Margin="0,0,0,6"
+                            Margin="6,0,6,6"
                             HorizontalAlignment="Center"
                             VerticalAlignment="Bottom"
                             Panel.ZIndex="10"
                             Visibility="{Binding Config.IsToolBarDrawVisible, Converter={StaticResource bool2VisibilityConverter}}">
                     <Border x:Name="CompactInspectorOverlay"
-                        Margin="0,0,0,2"
-                            Padding="5,3"
+                            Margin="0,0,0,4"
+                            Padding="2"
                             HorizontalAlignment="Center"
-                            Background="{DynamicResource GlobalBackground}"
-                            BorderBrush="{DynamicResource BorderBrush}"
-                            BorderThickness="0"
-                            CornerRadius="12"
-                            Visibility="Collapsed"
-                            Opacity="0.9">
-                        <StackPanel x:Name="CompactInspectorPanel" Orientation="Horizontal" />
+                            Background="{StaticResource ImageToolbarSurface}"
+                            BorderBrush="{DynamicResource CV.Border.Workspace}"
+                            BorderThickness="1"
+                            CornerRadius="8"
+                            Visibility="Collapsed">
+                        <WrapPanel x:Name="CompactInspectorPanel" />
                     </Border>
-                    <ToolBarTray x:Name="ToolBarDraw" HorizontalAlignment="Center" VerticalAlignment="Bottom" Opacity="0.9">
-                        <ToolBar ToolBarTray.IsLocked="True" Loaded="ImageToolBar_Loaded" />
+                    <ToolBarTray x:Name="ToolBarDraw" HorizontalAlignment="Center" VerticalAlignment="Bottom">
+                        <ToolBar Background="{StaticResource ImageToolbarSurface}" Style="{StaticResource ImageToolbar}" />
                     </ToolBarTray>
                 </StackPanel>
 
-                <ToolBarTray x:Name="ToolBarTop" Grid.Row="0" Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Top" Opacity="0.9" Visibility="{Binding Config.IsToolBarTopVisible, Converter={StaticResource bool2VisibilityConverter}}">
-                    <ToolBar Margin="0,2,4,0" ToolBarTray.IsLocked="True" Loaded="ImageToolBar_Loaded" />
+                <ToolBarTray x:Name="ToolBarTop" Margin="6,8,6,0" HorizontalAlignment="Center" VerticalAlignment="Top"
+                             Visibility="{Binding Config.IsToolBarTopVisible, Converter={StaticResource bool2VisibilityConverter}}">
+                    <ToolBar Background="{StaticResource ImageToolbarSurface}" Style="{StaticResource ImageToolbar}" />
                 </ToolBarTray>
 
-                <ToolBarTray x:Name="ToolBarLeft" Margin="2,50,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Opacity="0.9" Orientation="Vertical" Visibility="{Binding Config.IsToolBarLeftVisible, Converter={StaticResource bool2VisibilityConverter}}">
-                    <ToolBar Padding="2,3" ToolBarTray.IsLocked="True" Loaded="ImageToolBar_Loaded" />
+                <ToolBarTray x:Name="ToolBarLeft" Margin="6,52,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" Orientation="Vertical"
+                             Visibility="{Binding Config.IsToolBarLeftVisible, Converter={StaticResource bool2VisibilityConverter}}">
+                    <ToolBar Background="{StaticResource ImageToolbarSurface}" Style="{StaticResource ImageToolbar}" />
                 </ToolBarTray>
-                <ToolBarTray x:Name="ToolBarRight" Grid.Row="0" Grid.Column="1" Margin="0,50,2,0" HorizontalAlignment="Right" VerticalAlignment="Top" Opacity="0.9" Orientation="Vertical" Visibility="{Binding Config.IsToolBarRightVisible, Converter={StaticResource bool2VisibilityConverter}}">
-                    <ToolBar Padding="2,3" ToolBarTray.IsLocked="True" Loaded="ImageToolBar_Loaded" />
+                <ToolBarTray x:Name="ToolBarRight" Margin="0,52,6,0" HorizontalAlignment="Right" VerticalAlignment="Top" Orientation="Vertical"
+                             Visibility="{Binding Config.IsToolBarRightVisible, Converter={StaticResource bool2VisibilityConverter}}">
+                    <ToolBar Background="{StaticResource ImageToolbarSurface}" Style="{StaticResource ImageToolbar}" />
                 </ToolBarTray>
 
                 <Border x:Name="ImageGroupNavigator"

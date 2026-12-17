@@ -11,6 +11,7 @@ using System.Linq;
 using System.Reflection;
 using System.Resources;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
@@ -148,8 +149,8 @@ namespace ColorVision.ImageEditor
                 items.Add(new CompactInspectorButtonItem
                 {
                     Order = 10_000,
-                    Icon = CompactInspectorIcons.CreateText("⋯"),
-                    Width = 22,
+                    Icon = CompactInspectorIcons.CreateText("⋯", 16),
+                    Width = 26,
                     ToolTip = LocalizedText.Get("完整编辑"),
                     Command = new RelayCommand(_ =>
                     {
@@ -234,8 +235,8 @@ namespace ColorVision.ImageEditor
             {
                 CompactInspectorEditorKind.Toggle => CreateToggleElement(item, toolTip),
                 CompactInspectorEditorKind.Brush => CreateBrushElement(item, property, toolTip),
-                CompactInspectorEditorKind.Number => CreateTextInputElement(item, property, toolTip, HorizontalAlignment.Center),
-                CompactInspectorEditorKind.Text => CreateTextInputElement(item, property, toolTip, HorizontalAlignment.Left),
+                CompactInspectorEditorKind.Number => CreateTextInputElement(item, toolTip, isNumber: true),
+                CompactInspectorEditorKind.Text => CreateTextInputElement(item, toolTip, isNumber: false),
                 CompactInspectorEditorKind.Enum => CreateEnumElement(item, property, toolTip),
                 _ => CreateAutoElement(item, property, toolTip),
             };
@@ -260,7 +261,7 @@ namespace ColorVision.ImageEditor
             Button button = new Button
             {
                 Width = item.Width,
-                Height = 20,
+                Height = 26,
                 Padding = new Thickness(4, 0, 4, 0),
                 Margin = new Thickness(0),
                 MinWidth = item.Width,
@@ -282,8 +283,8 @@ namespace ColorVision.ImageEditor
                 CompactInspectorEditorKind.Toggle => CreateToggleElement(item, toolTip),
                 CompactInspectorEditorKind.Brush => CreateBrushElement(item, property, toolTip),
                 CompactInspectorEditorKind.Enum => CreateEnumElement(item, property, toolTip),
-                CompactInspectorEditorKind.Number => CreateTextInputElement(item, property, toolTip, HorizontalAlignment.Center),
-                _ => CreateTextInputElement(item, property, toolTip, HorizontalAlignment.Left),
+                CompactInspectorEditorKind.Number => CreateTextInputElement(item, toolTip, isNumber: true),
+                _ => CreateTextInputElement(item, toolTip, isNumber: false),
             };
         }
 
@@ -322,7 +323,7 @@ namespace ColorVision.ImageEditor
             ToggleButton toggleButton = new ToggleButton
             {
                 MinWidth = item.ToggleMinWidth,
-                Height = item.ToggleHeight,
+                Height = Math.Max(item.ToggleHeight, 26),
                 Padding = new Thickness(4, 0, 4, 0),
                 Margin = new Thickness(0),
                 ToolTip = toolTip,
@@ -385,8 +386,8 @@ namespace ColorVision.ImageEditor
         {
             Button button = new Button
             {
-                Width = 20,
-                Height = 20,
+                Width = 22,
+                Height = 22,
                 Padding = new Thickness(0),
                 ToolTip = toolTip,
             };
@@ -408,24 +409,37 @@ namespace ColorVision.ImageEditor
             }
 
             button.Click += (_, __) => OpenColorPicker(item.Source, property, button);
-            return WrapControlInChip(button, toolTip);
+            Border swatch = WrapControlInChip(button, toolTip);
+            swatch.SetResourceReference(Border.BackgroundProperty, "CompactInspectorSwatch");
+            swatch.SetResourceReference(Border.BorderBrushProperty, "CV.Border.Workspace");
+            swatch.BorderThickness = new Thickness(1);
+            swatch.CornerRadius = new CornerRadius(6);
+            swatch.Margin = new Thickness(3);
+            return swatch;
         }
 
-        private static FrameworkElement CreateTextInputElement(CompactInspectorPropertyItem item, PropertyInfo property, string toolTip, HorizontalAlignment alignment)
+        private static TextBox CreateTextInputElement(CompactInspectorPropertyItem item, string toolTip, bool isNumber)
         {
             TextBox textBox = new TextBox
             {
                 Width = item.Width,
-                Height = 20,
-                MinWidth = item.Width,
                 Margin = new Thickness(0),
                 ToolTip = toolTip,
-                HorizontalContentAlignment = alignment,
+                HorizontalContentAlignment = isNumber ? HorizontalAlignment.Center : HorizontalAlignment.Left,
             };
 
             textBox.SetResourceReference(FrameworkElement.StyleProperty, "CompactInspectorValueTextBoxStyle");
+            AutomationProperties.SetName(textBox, toolTip);
             textBox.SetBinding(TextBox.TextProperty, CreateBinding(item.Source, item.PropertyName));
-            return WrapControlInChip(textBox, toolTip);
+            if (isNumber)
+            {
+                // The formatted preview must never write back to the two-way editor.
+                textBox.SetBinding(FrameworkElement.TagProperty, new Binding(item.PropertyName) { Source = item.Source, Mode = BindingMode.OneWay });
+                TextBlock hint = new TextBlock();
+                hint.SetBinding(TextBlock.TextProperty, new Binding(nameof(TextBox.Text)) { Source = textBox, StringFormat = toolTip + "  {0}" });
+                textBox.ToolTip = hint;
+            }
+            return textBox;
         }
 
         private static FrameworkElement CreateEnumElement(CompactInspectorPropertyItem item, PropertyInfo property, string toolTip)
@@ -433,7 +447,7 @@ namespace ColorVision.ImageEditor
             ComboBox comboBox = new ComboBox
             {
                 Width = Math.Max(item.Width, 72),
-                Height = 20,
+                Height = 26,
                 MinWidth = Math.Max(item.Width, 72),
                 Margin = new Thickness(0),
                 ToolTip = toolTip,
@@ -448,7 +462,8 @@ namespace ColorVision.ImageEditor
         private static FrameworkElement WrapWithLabel(CompactInspectorPropertyItem item, FrameworkElement element, string toolTip)
         {
             FrameworkElement? prefix = CreatePrefixElement(item);
-            if (prefix == null && (!item.ShowLabel || string.IsNullOrWhiteSpace(item.Label)))
+            bool hasLabel = item.ShowLabel && !string.IsNullOrWhiteSpace(item.Label);
+            if (element is not TextBox && prefix == null && !hasLabel)
             {
                 return element;
             }
@@ -456,7 +471,6 @@ namespace ColorVision.ImageEditor
             StackPanel stackPanel = new StackPanel
             {
                 Orientation = Orientation.Horizontal,
-                Margin = new Thickness(2, 0, 0, 0),
                 VerticalAlignment = VerticalAlignment.Center,
                 ToolTip = toolTip,
             };
@@ -465,20 +479,27 @@ namespace ColorVision.ImageEditor
             {
                 stackPanel.Children.Add(prefix);
             }
-            else
+            else if (hasLabel)
             {
-                stackPanel.Children.Add(new TextBlock
+                TextBlock label = new TextBlock
                 {
                     Text = item.Label,
-                    Margin = new Thickness(0, 0, 4, 0),
+                    Margin = new Thickness(0, 0, 3, 0),
                     VerticalAlignment = VerticalAlignment.Center,
-                    FontSize = 10.5,
-                    Opacity = 0.72,
-                });
+                    FontSize = 11,
+                    FontWeight = FontWeights.SemiBold,
+                };
+                label.SetResourceReference(TextBlock.ForegroundProperty, "CV.Text.WorkspaceMuted");
+                stackPanel.Children.Add(label);
             }
 
             stackPanel.Children.Add(element);
-            return stackPanel;
+            if (element is not TextBox)
+                return stackPanel;
+
+            Border field = new Border { Child = stackPanel, ToolTip = toolTip };
+            field.SetResourceReference(FrameworkElement.StyleProperty, "CompactInspectorFieldStyle");
+            return field;
         }
 
         private static FrameworkElement? CreatePrefixElement(CompactInspectorPropertyItem item)
@@ -496,12 +517,15 @@ namespace ColorVision.ImageEditor
 
             prefix.Margin = new Thickness(0, 0, 4, 0);
             prefix.VerticalAlignment = VerticalAlignment.Center;
-            prefix.Opacity = 0.78;
+            if (prefix is TextBlock text && text.ReadLocalValue(TextBlock.ForegroundProperty) == DependencyProperty.UnsetValue)
+                text.SetResourceReference(TextBlock.ForegroundProperty, "CV.Text.WorkspaceMuted");
             return prefix;
         }
 
         private static Border WrapControlInChip(FrameworkElement control, string? toolTip)
         {
+            if (!string.IsNullOrWhiteSpace(toolTip))
+                AutomationProperties.SetName(control, toolTip);
             Border border = CreateChipBorder(toolTip);
             border.Child = control;
             return border;
@@ -511,7 +535,7 @@ namespace ColorVision.ImageEditor
         {
             Border border = new Border
             {
-                Margin = new Thickness(1, 0, 0, 0),
+                Margin = new Thickness(2),
                 Padding = new Thickness(0),
                 CornerRadius = new CornerRadius(8),
                 BorderThickness = new Thickness(0),

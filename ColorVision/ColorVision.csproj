@@ -67,7 +67,6 @@
     <None Remove="Assets\Image\Paomedia-Small-N-Flat-Key.ico" />
     <None Remove="Assets\Pets\xiaocai.png" />
     <None Remove="Assets\png\background0.png" />
-    <None Remove="Assets\png\PowerToy.png" />
     <None Remove="ToolPlugins\HostBenchmark\BenchmarkOptics.png" />
   </ItemGroup>
 
@@ -162,7 +161,6 @@
     <Resource Include="Assets\png\background0.png">
       <CopyToOutputDirectory>Never</CopyToOutputDirectory>
     </Resource>
-    <Resource Include="Assets\png\PowerToy.png" />
     <Resource Include="ToolPlugins\HostBenchmark\BenchmarkOptics.png" />
   </ItemGroup>
 
