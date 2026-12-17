@@ -33,12 +33,18 @@ namespace ColorVision.ImageEditor
 
         private readonly EditorToolbarComposer _toolbarComposer;
         private readonly EditorContext _context;
-        private readonly List<IEditorTool> _imageOpenEditorTools = new();
+        private IReadOnlyList<IEditorTool> _imageOpenEditorTools = [];
+        private EditorToolSet _published = EditorToolSet.Empty;
+        private readonly HashSet<IEditorToggleTool> _retiring = new(ReferenceEqualityComparer.Instance);
         private object? _currentImageOpen;
         private long _imageOpenToolsGeneration;
+        private long _toolbarRevision;
+        private int _refreshDepth;
+        private bool _querying;
         private bool _disposed;
 
-        public T? GetIEditorTool<T>() where T : IEditorTool => GetEffectiveEditorTools().OfType<T>().FirstOrDefault();
+        // Old binary callers expect the first assignable tool, including derived drawing tools.
+        public T? GetIEditorTool<T>() where T : IEditorTool => QueryTools().Entries.Select(e => e.Tool).OfType<T>().FirstOrDefault();
 
         public IEditorTool? GetIEditorTool(string guidId)
         {
@@ -47,8 +53,20 @@ namespace ColorVision.ImageEditor
                 return null;
             }
 
-            return GetEffectiveEditorTools().FirstOrDefault(tool => TryGetId(tool, out string? id) && string.Equals(id, guidId, StringComparison.Ordinal));
+            return QueryTools().Entries.FirstOrDefault(e => e.LegacyId == guidId).Tool;
         }
+
+        /// <summary>Find one implementation. Ambiguous registrations return null and are logged.</summary>
+        public IEditorTool? GetToolById(string toolId) => string.IsNullOrWhiteSpace(toolId) ? null :
+            QueryTools().FindUnique(entry => entry.ToolId == toolId, toolId);
+
+        /// <summary>Find the current implementation in a replaceable slot.</summary>
+        public IEditorTool? GetToolBySlot(string slotId) => string.IsNullOrWhiteSpace(slotId) ? null :
+            QueryTools().FindUnique(entry => entry.SlotId == slotId, slotId);
+
+        /// <summary>Match the exact runtime type, never a derived tool such as ArrowManager for LineManager.</summary>
+        public T? GetExactTool<T>() where T : class, IEditorTool =>
+            QueryTools().FindUnique(static entry => entry.Tool.GetType() == typeof(T), typeof(T).Name) as T;
 
         public ObservableCollection<IEditorTool> IEditorTools { get; set; } = new ObservableCollection<IEditorTool>();
         public ObservableCollection<IIEditorToolContextMenu> IIEditorToolContextMenus { get; set; } = new ObservableCollection<IIEditorToolContextMenu>();
@@ -105,46 +123,18 @@ namespace ColorVision.ImageEditor
             }
         }
 
-        private static bool TryGetId(IEditorTool tool, out string? id)
+        private EditorToolSet QueryTools()
         {
-            try
-            {
-                id = tool.GuidId;
-                return true;
-            }
-            catch (Exception ex) when (ex is not OutOfMemoryException)
-            {
-                Log.Warn($"Skip editor tool {tool.GetType().FullName} with unreadable ID.", ex);
-                id = null;
-                return false;
-            }
+            if (_disposed) return EditorToolSet.Empty;
+            if (_querying || _published.Matches(IEditorTools)) return _published;
+            // Existing plugins can add/remove tools and query them before explicitly refreshing the UI.
+            long revision = _toolbarRevision;
+            _querying = true;
+            try { return EditorToolSet.Resolve(IEditorTools, _imageOpenEditorTools, () => revision == _toolbarRevision) ?? _published; }
+            finally { _querying = false; }
         }
 
-        public IReadOnlyList<IEditorTool> GetEffectiveEditorTools()
-        {
-            List<IEditorTool> effectiveTools = new();
-            HashSet<string> overriddenGuids = new(StringComparer.Ordinal);
-
-            foreach (IEditorTool tool in _imageOpenEditorTools)
-            {
-                if (!TryGetId(tool, out string? id)) continue;
-                effectiveTools.Add(tool);
-                if (!string.IsNullOrWhiteSpace(id))
-                    overriddenGuids.Add(id);
-            }
-
-            foreach (IEditorTool tool in IEditorTools)
-            {
-                if (!TryGetId(tool, out string? id) || (!string.IsNullOrWhiteSpace(id) && overriddenGuids.Contains(id)))
-                {
-                    continue;
-                }
-
-                effectiveTools.Add(tool);
-            }
-
-            return effectiveTools;
-        }
+        public IReadOnlyList<IEditorTool> GetEffectiveEditorTools() => QueryTools().Entries.Select(e => e.Tool).ToArray();
 
         // Keep the existing method signature for independently built image plugins.
         public void ApplyImageOpenTools(IImageOpen? imageOpen)
@@ -152,9 +142,9 @@ namespace ColorVision.ImageEditor
 
         internal bool ApplyImageContentTools(object? imageOpen)
         {
-            long generation = ++_imageOpenToolsGeneration;
             if (_disposed) return false;
-            IReadOnlyList<IEditorTool> previousTools = GetEffectiveEditorTools();
+            long generation = ++_imageOpenToolsGeneration;
+            ++_toolbarRevision;
             object? previousOwner = _currentImageOpen;
             // Keep accepted tools until commit so a reentrant replacement can retire their toggles.
             // Detach their owner first; its callback must not recursively deactivate it again.
@@ -187,43 +177,87 @@ namespace ColorVision.ImageEditor
                 if (!IsCurrentImageOpenTools(generation)) return false;
             }
 
+            var tools = EditorToolSet.Resolve(IEditorTools, incomingTools, () => IsCurrentImageOpenTools(generation));
+            if (tools == null) return false;
             _currentImageOpen = imageOpen;
-            _imageOpenEditorTools.Clear();
-            _imageOpenEditorTools.AddRange(incomingTools);
-
-            // Removing a button does not stop its tool's input handlers or overlays.
-            HashSet<IEditorTool> effectiveTools = new(GetEffectiveEditorTools(), ReferenceEqualityComparer.Instance);
-            foreach (IEditorToggleTool tool in previousTools.OfType<IEditorToggleTool>())
-            {
-                if (!effectiveTools.Contains(tool))
-                    tool.IsChecked = false;
-                if (!IsCurrentImageOpenTools(generation)) return false;
-            }
-
-            RefreshToolBars();
+            _imageOpenEditorTools = incomingTools;
+            RefreshToolBars(allowReuse: true, tools);
             if (!IsCurrentImageOpenTools(generation)) return false;
 
             if (imageOpen is IImageOpenEditorToolLifecycle lifecycle)
-            {
                 lifecycle.OnEditorToolsActivated(_context);
-            }
             return IsCurrentImageOpenTools(generation);
+        }
+
+        private void RefreshToolBars(bool allowReuse, EditorToolSet? tools = null)
+        {
+            if (_disposed) return;
+            long revision = ++_toolbarRevision;
+            bool IsCurrent() => !_disposed && _toolbarRevision == revision;
+            _refreshDepth++;
+            try
+            {
+                tools ??= EditorToolSet.Resolve(IEditorTools, _imageOpenEditorTools, IsCurrent);
+                if (tools == null) return;
+                ChangeActiveTools(tools);
+                if (IsCurrent()) _toolbarComposer.Refresh(tools.Entries, allowReuse, IsCurrent);
+            }
+            finally { _refreshDepth--; }
+        }
+
+        private void ChangeActiveTools(EditorToolSet tools)
+        {
+            // A notification can publish another set synchronously. Give it the remaining work,
+            // excluding any tools that have become active again. Never retire the same instance twice.
+            foreach (var entry in _published.Entries)
+            {
+                // On final shutdown disposable tools own their teardown. A view-backed toggle
+                // such as edit mode would otherwise write a new user preference while closing.
+                if (entry.Tool is IEditorToggleTool old && (!_disposed || old is not IDisposable)) _retiring.Add(old);
+            }
+            foreach (var entry in tools.Entries)
+                if (entry.Tool is IEditorToggleTool active) _retiring.Remove(active);
+            _published = tools;
+            while (_retiring.Count > 0)
+            {
+                var tool = _retiring.First();
+                _retiring.Remove(tool);
+                try { tool.IsChecked = false; }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    Log.Warn($"Failed to deactivate editor tool {tool.GetType().FullName}.", ex);
+                }
+            }
         }
 
         private bool IsCurrentImageOpenTools(long generation)
             => !_disposed && _imageOpenToolsGeneration == generation;
 
-        public void RefreshToolBars() => _toolbarComposer.Refresh(GetEffectiveEditorTools());
+        /// <summary>Apply this view's placement overrides without changing other views or the content lifecycle.
+        /// Passing null restores tool defaults.</summary>
+        public void SetToolbarLayout(IReadOnlyDictionary<string, EditorToolPlacement>? layout)
+        {
+            if (_disposed || !_toolbarComposer.SetLayout(layout)) return;
+            RefreshToolBars(allowReuse: true);
+        }
+
+        public void RefreshToolBars()
+        {
+            // An extension may ask for another refresh from its own factory or property getter.
+            // Coalesce that request, while still allowing new content and layout to supersede us.
+            if (_refreshDepth == 0) RefreshToolBars(allowReuse: false);
+        }
 
         public void Dispose()
         {
             if (_disposed) return;
             _disposed = true;
             ++_imageOpenToolsGeneration;
+            ++_toolbarRevision;
             object? previousOwner = _currentImageOpen;
             _currentImageOpen = null;
             HashSet<IDisposable> disposableTools = new(IEditorTools.Concat(_imageOpenEditorTools).OfType<IDisposable>(), ReferenceEqualityComparer.Instance);
-            _imageOpenEditorTools.Clear();
+            _imageOpenEditorTools = [];
             try
             {
                 if (previousOwner is IImageOpenEditorToolLifecycle lifecycle)
@@ -231,6 +265,7 @@ namespace ColorVision.ImageEditor
             }
             finally
             {
+                ChangeActiveTools(EditorToolSet.Empty);
                 _toolbarComposer.Clear();
                 foreach (IDisposable item in disposableTools)
                 {
@@ -324,7 +359,7 @@ namespace ColorVision.ImageEditor
         /// 生成编辑器工具的 UI 元素
         /// </summary>
         /// <returns>Button 或 ToggleButton</returns>
-        public static FrameworkElement GenIEditorTool(IEditorTool editorTool) => EditorToolbarComposer.CreateToolControl(editorTool);
+        public static FrameworkElement GenIEditorTool(IEditorTool editorTool) => EditorToolPresenter.CreateStandalone(editorTool);
 
         /// <summary>
         /// 尝试从资源中查找并返回图像

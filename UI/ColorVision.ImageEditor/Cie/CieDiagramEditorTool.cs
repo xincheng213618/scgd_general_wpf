@@ -26,7 +26,7 @@ namespace ColorVision.ImageEditor.Cie
         public ToolBarLocal ToolBarLocal => ToolBarLocal.Right;
         public bool SupportsEmptyView => true;
 
-        public string? GuidId => "CIE1931";
+        public string? GuidId => EditorToolSlots.CieDiagram;
 
         public int Order => 0;
 

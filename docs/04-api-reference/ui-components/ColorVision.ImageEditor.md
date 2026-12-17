@@ -26,7 +26,7 @@ related: ["ui.discovery","ui.image-editor-context","ui.property-grid","engine.re
 
 图像预览有键盘焦点或鼠标位于预览内时，F11 与图像工具栏全屏按钮效果相同，适用于主窗口中的图像和独立 ImageView 宿主。未由图像处理的 F11 才在冒泡阶段进入[主窗口全屏](../../01-user-guide/interface/main-window.md#全屏与最大化)。若先进入主窗口全屏，再通过图像按钮进入图像全屏，第一次 F11 / Esc 只返回全屏工作区，第二次才恢复普通窗口。已处理的按键、带修饰键的 F11 和长按重复事件不再次切换。
 
-四边浮动工具栏和绘图属性条共用半透明底色，图标与文字保持清晰。伪彩色按钮使用 `Tooling/ImageToolbarIcons.xaml` 中的 `ImageToolbar.Icon.PseudoColor` 矢量模板。图标缺失时检查按钮所在工具栏能否解析该资源，并在 WPF 预览中核对首帧、溢出和缩放。
+四边浮动工具栏和绘图属性条共用半透明底色，图标与文字保持清晰。绘图属性条换行后，`ImageView.UpdateSideToolbarSpace` 只在左右工具栏与底部区域横向重合时预留高度。超出空间的按钮从侧栏箭头打开，属性条过高时可以滚动。伪彩色按钮使用 `Tooling/ImageToolbarIcons.xaml` 中的 `ImageToolbar.Icon.PseudoColor` 矢量模板。图标缺失时检查按钮所在工具栏能否解析该资源，并在 WPF 预览中核对首帧、溢出和缩放。
 
 ## CIE 色度图与手动色域计算
 
@@ -200,7 +200,7 @@ Catalog 与独立工具使用同一分组，组内 `Order` 直接参与排序。
 | 现象 | 先查的代码边界 |
 | --- | --- |
 | 图像区空白或仍像旧图 | 实际打开器、文件/编码、最终 `ImageSourceLoaded` 与当前路径；不要把旧显示当成本次打开成功，也不要一概先重装 native DLL |
-| 工具栏缺项或工具重复 | `EditorToolFactory.cs` 的发现集合、上下文构造、可见性和 opener 的 `GuidId` 覆盖；算法入口另查 Runtime 门禁；通用规则见[UI 发现链](./ui-runtime-handoff.md) |
+| 工具栏缺项或工具重复 | 先检查 `EditorToolFactory.cs` 的发现及上下文构造，再看 `EditorToolSet` 按 `SlotId` 的覆盖、当前视图布局和空图规则。旧工具使用 `GuidId`。算法入口另查 Runtime 门禁。通用规则见[UI 发现链](./ui-runtime-handoff.md) |
 | 标注或结果偏移、换图后残留 | 图像坐标空间、裁剪/旋转、画布缩放；再按注释、历史 handler 或统一 overlay 分流，避免混用清理机制 |
 | 保存缺标注、位深变化或只生成一个文件 | 捕获是否成功、使用哪种输出分支、外部渲染是否完成、源像素格式和双输出异常 |
 | 伪彩/滤镜、CIE 或 3D 显示异常 | 当前输入类型及工具配置，再查 shader、colormap、CIE 数据/图片资源或 3D 依赖；视觉效果不构成测量正确性证明 |

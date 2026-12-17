@@ -77,7 +77,7 @@ namespace ColorVision.ImageEditor.Draw.Ruler
                 {
                     UnLoad();
                 }
-
+                OnPropertyChanged();
             }
         }
 

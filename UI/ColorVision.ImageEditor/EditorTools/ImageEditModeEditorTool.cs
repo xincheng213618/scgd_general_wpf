@@ -28,7 +28,6 @@ namespace ColorVision.ImageEditor.EditorTools
                 }
 
                 _context.SetImageEditMode(value);
-                OnPropertyChanged();
             }
         }
 

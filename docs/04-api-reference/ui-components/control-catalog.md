@@ -48,7 +48,7 @@ related: ["ui.index","ui.property-grid","ui.settings","ui.wizards","ui.menus","u
 | 设置页与设置搜索 | `IConfigSettingProvider`、`[ConfigSetting]`、`SettingSearchProvider`、`SettingWindow.NavigateToSetting` | [发现缓存、共享条目目录、定位与活对象编辑](./settings.md)；索引不实例化页面 |
 | 属性编辑器 | `PropertyEditorTypeAttribute`、`IPropertyEditor.GenProperties`、`PropertyEditorRegistry` | [选择、复用与失败契约](./property-grid.md)，不要在缓存编辑器实例里持有目标对象 |
 | 图像打开器 | `IImageOpen`、`FileExtensionAttribute` | 新格式优先走打开器 |
-| 图像工具 | `IEditorTool`、`IEditorToggleTool`、`IEditorCustomControlTool` | 工具由 ImageEditor 工厂装配 |
+| 图像工具 | `IEditorTool`、`IDescribedEditorTool`、`IEditorToggleTool`、`IEditorTextTool`、`IEditorCustomControlTool` | 工具工厂按当前内容解析工具，按视图装配按钮、输入框或自定义控件 |
 | 图像右键菜单 | `IDVContextMenu`、`IIEditorToolContextMenu` | 前者按 `ContextType` 为匹配图元提供 MenuItem，后者为标准菜单提供元数据；两者均可注入上下文，构造规则见[图像编辑器上下文](./image-editor-context.md) |
 | Solution 编辑器 | `IEditor`、`EditorForExtensionAttribute` | 新文件类型不要硬写在文件树里 |
 | 向导步骤 | `IWizardStep`、`IWizardInitializer` | [步骤应用、初始化时序和完成标记](./wizards.md) |

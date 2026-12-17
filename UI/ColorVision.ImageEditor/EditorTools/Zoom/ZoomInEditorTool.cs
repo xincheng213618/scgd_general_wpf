@@ -1,5 +1,4 @@
-﻿using ColorVision.Common.MVVM;
-using ColorVision.ImageEditor.Draw;
+﻿using ColorVision.ImageEditor.Draw;
 using System.Windows.Input;
 
 namespace ColorVision.ImageEditor.EditorTools.Zoom
@@ -13,10 +12,7 @@ namespace ColorVision.ImageEditor.EditorTools.Zoom
 
         public object Icon { get; set; } = IEditorToolFactory.TryFindResource("DrawingImagezoom_in");
 
-        public ICommand? Command { get; set; } = new RelayCommand((o) =>
-        {
-            EditorContext.Zoombox.Zoom(1.25);
-        });
+        public ICommand? Command { get; set; } = EditorContext.ZoomInCommand;
     }
 
 

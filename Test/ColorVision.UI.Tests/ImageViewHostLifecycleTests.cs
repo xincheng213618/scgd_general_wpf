@@ -13,6 +13,7 @@ using ColorVision.Engine.Templates.Jsons.FOV2;
 using ColorVision.Engine.Templates.Jsons.KB;
 using ColorVision.Engine.Templates.POI;
 using ColorVision.ImageEditor;
+using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.Tif;
 using ColorVision.Solution.MultiImageViewer;
 using ColorVision.Themes;
@@ -39,6 +40,23 @@ namespace ColorVision.UI.Tests;
 
 public sealed class ImageViewHostLifecycleTests(ITestOutputHelper output)
 {
+    [Theory]
+    [InlineData("poi")]
+    [InlineData("keyboard")]
+    public void PoiEditorsStartWithContinuousDrawingForBothShapes(string kind) => WpfTestHost.Invoke(() =>
+    {
+        using var scope = new PresentationScope();
+        Window window = CreateEditor(kind);
+        using var view = Preview(window);
+        try
+        {
+            Assert.True(view.ImageEditMode);
+            Assert.True(Assert.IsType<CircleManager>(view.IEditorToolFactory.GetToolBySlot(EditorToolSlots.Circle)).Config.IsContinuous);
+            Assert.True(Assert.IsType<RectangleManager>(view.IEditorToolFactory.GetToolBySlot(EditorToolSlots.Rectangle)).Config.IsContinuous);
+        }
+        finally { window.Close(); }
+    });
+
 
     [Theory]
     [InlineData("roi")]

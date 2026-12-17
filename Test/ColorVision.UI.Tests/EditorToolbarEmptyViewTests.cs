@@ -160,10 +160,8 @@ public sealed class EditorToolbarEmptyViewTests
         Assert.False(Assert.Single(toolbar.Items.OfType<TextBox>()).IsEnabled);
     });
 
-    [Fact]
-    public void FirstColorFrameAfterToolbarRefreshMeasuresCachedPseudoColorWithoutReopening() => WpfTestHost.Invoke(() =>
+    private static ToolBar PopulateRightToolbar(ImageView view)
     {
-        using var view = CalibratedRawDisplayTests.CreateView();
         var factory = view.IEditorToolFactory;
         var editor = view.EditorContext;
         factory.IEditorTools.Add(new CieDiagramEditorTool(editor));
@@ -173,7 +171,15 @@ public sealed class EditorToolbarEmptyViewTests
         factory.IEditorTools.Add(new DisplayShaderFilterEditorTool(editor));
         factory.IEditorTools.Add(new PseudoColorEditorTool(editor));
         factory.RefreshToolBars();
-        var toolbar = view.GetRegionToolBar(ToolBarLocal.Right)!;
+        return view.GetRegionToolBar(ToolBarLocal.Right)!;
+    }
+
+    [Fact]
+    public void FirstColorFrameAfterToolbarRefreshMeasuresCachedPseudoColorWithoutReopening() => WpfTestHost.Invoke(() =>
+    {
+        using var view = CalibratedRawDisplayTests.CreateView();
+        var factory = view.IEditorToolFactory;
+        var toolbar = PopulateRightToolbar(view);
         using var host = new HwndSource(new HwndSourceParameters("First frame toolbar", 900, 620)
         {
             WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x08000080
@@ -201,6 +207,58 @@ public sealed class EditorToolbarEmptyViewTests
         Assert.False(ToolBar.GetIsOverflowItem(control));
         Assert.True(control.ActualHeight > 0);
         Assert.Same(template, toggle.ContentTemplate);
+    });
+
+    [Fact]
+    public void WrappedInspectorLeavesTheSideToolbarAccessibleAndReleasesSpaceWhenHidden() => WpfTestHost.Invoke(() =>
+    {
+        using var view = CalibratedRawDisplayTests.CreateView();
+        var toolbar = PopulateRightToolbar(view);
+        using var host = new HwndSource(new HwndSourceParameters("Inspector and side tools", 900, 380)
+        {
+            WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x08000080
+        }) { RootVisual = view };
+        view.SetImageSource(new WriteableBitmap(360, 240, 96, 96, PixelFormats.Bgr24, null), false, false);
+        view.ImageEditMode = true;
+        view.EditorContext.SelectionVisual.SetRender(new DVCircleText());
+        var inspector = Assert.IsType<Border>(view.FindName("CompactInspectorOverlay"));
+        var control = Assert.Single(toolbar.Items.OfType<PseudoColorToolControl>());
+        Layout(view, 224, 380);
+        Assert.Equal(Visibility.Visible, inspector.Visibility);
+        var scroll = Assert.IsType<ScrollViewer>(view.FindName("CompactInspectorScroll"));
+        Assert.Equal(0, scroll.ScrollableHeight);
+        Assert.True(toolbar.TranslatePoint(new Point(0, toolbar.ActualHeight), view).Y <= scroll.TranslatePoint(new Point(), view).Y);
+        Assert.True(toolbar.HasOverflowItems);
+        Assert.True(ToolBar.GetIsOverflowItem(control));
+        // The test host uses WPF's own template. Check the actual item in the overflow popup
+        // independently of the theme's name for the arrow.
+        toolbar.IsOverflowOpen = true;
+        try
+        {
+            Layout(view, 224, 380);
+            var toggle = Assert.IsType<ToggleButton>(control.FindName("EffectToggle"));
+            Assert.True(toggle.IsVisible && toggle.IsEnabled && toggle.ActualHeight > 0);
+        }
+        finally { toolbar.IsOverflowOpen = false; }
+
+        Layout(view, 160, 260);
+        Assert.True(scroll.ScrollableHeight > 0);
+        Assert.True(toolbar.TranslatePoint(new Point(0, toolbar.ActualHeight), view).Y <= scroll.TranslatePoint(new Point(), view).Y);
+        scroll.ScrollToBottom();
+        Layout(view, 160, 260);
+        Assert.True(scroll.VerticalOffset > 0);
+
+        // A short but wide canvas has space beside the inspector. Leave the full toolbar there.
+        Layout(view, 900, 260);
+        Assert.Equal(0, scroll.ScrollableHeight);
+        Assert.False(toolbar.HasOverflowItems);
+        Assert.False(ToolBar.GetIsOverflowItem(control));
+        Assert.Same(control, Assert.Single(toolbar.Items.OfType<PseudoColorToolControl>()));
+        Layout(view, 224, 380);
+        view.ImageEditMode = false;
+        Layout(view, 224, 380);
+        Assert.False(toolbar.HasOverflowItems);
+        Assert.False(ToolBar.GetIsOverflowItem(control));
     });
 
     private static void Layout(ImageView view, double width, double height)

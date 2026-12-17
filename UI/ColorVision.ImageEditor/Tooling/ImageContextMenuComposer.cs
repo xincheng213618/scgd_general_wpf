@@ -107,8 +107,7 @@ namespace ColorVision.ImageEditor.Tooling
 
         private bool TryCreateReferenceLineContextMenu()
         {
-            ToolReferenceLine? referenceTool = _context.IEditorToolFactory.GetIEditorTool<ToolReferenceLine>();
-            if (referenceTool?.IsChecked != true)
+            if (_context.IEditorToolFactory.GetToolBySlot(EditorToolSlots.ReferenceLine) is not ToolReferenceLine { IsChecked: true } referenceTool)
             {
                 return false;
             }

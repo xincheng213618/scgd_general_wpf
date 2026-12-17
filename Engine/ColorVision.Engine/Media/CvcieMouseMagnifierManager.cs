@@ -23,7 +23,7 @@ namespace ColorVision.Engine.Media
     }
 
 
-    internal sealed class CvcieMouseMagnifierManager : IEditorToggleToolBase, IDisposable
+    internal sealed class CvcieMouseMagnifierManager : IEditorToggleToolBase, IDescribedEditorTool, IDisposable
     {
         private readonly EditorContext _context;
         private readonly ImageMouseInfoProvider _mouseInfoProvider;
@@ -53,7 +53,8 @@ namespace ColorVision.Engine.Media
             Icon = IEditorToolFactory.TryFindResource("DrawingImageMouse");
         }
 
-        public override string? GuidId => nameof(MouseMagnifierManager);
+        public override string? GuidId => EditorToolSlots.Magnifier;
+        public EditorToolDescriptor Descriptor { get; } = new("calibrated.magnifier", EditorToolSlots.Magnifier) { AllowControlReuse = true };
 
         public override bool IsChecked
         {
@@ -80,6 +81,7 @@ namespace ColorVision.Engine.Media
                     Image.MouseEnter -= MouseEnter;
                     Image.MouseLeave -= MouseLeave;
                 }
+                OnPropertyChanged();
             }
         }
         private bool _isChecked;

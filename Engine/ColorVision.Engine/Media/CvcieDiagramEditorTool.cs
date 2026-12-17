@@ -11,7 +11,7 @@ using System.Windows.Input;
 
 namespace ColorVision.Engine.Media
 {
-    internal sealed class CvcieDiagramEditorTool : IEditorTool, IDisposable
+    internal sealed class CvcieDiagramEditorTool : IDescribedEditorTool, IDisposable
     {
         private readonly EditorContext _context;
         private readonly CvcieProbeUpdates _updates;
@@ -33,7 +33,8 @@ namespace ColorVision.Engine.Media
         public ToolBarLocal ToolBarLocal => ToolBarLocal.Right;
         public bool SupportsEmptyView => true;
 
-        public string? GuidId => "CIE1931";
+        public string? GuidId => EditorToolSlots.CieDiagram;
+        public EditorToolDescriptor Descriptor { get; } = new("calibrated.cie1931", EditorToolSlots.CieDiagram) { AllowControlReuse = true };
 
         public int Order => 0;
 

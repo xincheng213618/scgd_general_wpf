@@ -13,6 +13,7 @@ public sealed class ImageShaderPresentation : IDisposable
     private Effect? _previousEffect;
     private bool _attached;
     private bool _disposed;
+    private int _persistenceOwners;
 
     internal ImageShaderPresentation(ImagePresentation presentation)
     {
@@ -26,6 +27,21 @@ public sealed class ImageShaderPresentation : IDisposable
     }
 
     public DisplayShaderFilterState State { get; }
+
+    internal bool HasExternalPersistence => _persistenceOwners != 0;
+
+    // A toolbar slot can be replaced while an external owner is still saving this view's state.
+    internal void AttachPersistenceOwner() => _persistenceOwners++;
+    internal void DetachPersistenceOwner() => _persistenceOwners--;
+
+    internal void RestoreDefaults() => DisplayShaderFilterDefaultConfig.Current.ApplyTo(State);
+
+    internal void SaveAsDefault()
+    {
+        var defaults = DisplayShaderFilterDefaultConfig.Current;
+        defaults.UpdateFrom(State);
+        Settings.ImageSettingsPersistence.Save(defaults);
+    }
 
     private void OnStateChanged(object? sender, PropertyChangedEventArgs e) => Apply();
 

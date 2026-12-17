@@ -216,6 +216,11 @@ namespace ColorVision.ImageEditor
             _imageGroup.Changed += (_, _) => UpdateImageGroupNavigator();
             _imageGroup.SelectedImageChanged += (_, change) => SelectedImageChanged?.Invoke(this, change);
             InitializeComponent();
+            ZoomGrid.SizeChanged += ToolbarLayoutChanged;
+            DrawToolbarHost.SizeChanged += ToolbarLayoutChanged;
+            DrawToolbarHost.IsVisibleChanged += (_, _) => UpdateSideToolbarSpace();
+            ToolBarLeft.SizeChanged += ToolbarLayoutChanged;
+            ToolBarRight.SizeChanged += ToolbarLayoutChanged;
         }
 
         private EditorContext CreateEditorContext()
@@ -434,6 +439,28 @@ namespace ColorVision.ImageEditor
             if (e.Handled || e.Key != Key.F11 || Keyboard.Modifiers != ModifierKeys.None || !CanToggleFullScreen) return;
             e.Handled = true;
             if (!e.IsRepeat) ToggleFullScreen();
+        }
+
+        private void ToolbarLayoutChanged(object sender, SizeChangedEventArgs e) => UpdateSideToolbarSpace();
+
+        private void UpdateSideToolbarSpace()
+        {
+            // Let the vertical ToolBar overflow naturally only where the bottom inspector could
+            // cover it. Reserving a full grid row also hides usable buttons on wide, short views.
+            double sideSpace = (ZoomGrid.ActualWidth - DrawToolbarHost.ActualWidth) / 2;
+            ReserveSpace(ToolBarLeft);
+            ReserveSpace(ToolBarRight);
+
+            void ReserveSpace(ToolBarTray tray)
+            {
+                const double gap = 4;
+                var margin = tray.Margin;
+                double bottom = DrawToolbarHost.Visibility == Visibility.Visible && DrawToolbarHost.ActualHeight > 0 &&
+                    sideSpace < margin.Left + tray.ActualWidth + margin.Right + gap
+                    ? DrawToolbarHost.ActualHeight + DrawToolbarHost.Margin.Bottom + gap : 0;
+                if (margin.Bottom != bottom)
+                    tray.Margin = new Thickness(margin.Left, margin.Top, margin.Right, bottom);
+            }
         }
 
         private void ImageToolBar_Loaded(object sender, RoutedEventArgs e)

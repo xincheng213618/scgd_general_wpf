@@ -87,17 +87,15 @@ namespace ColorVision.ImageEditor
                 return;
             }
 
-            if (Current != null)
-            {
-                Current.IsChecked = false;
-            }
+            // Unchecking a drawing tool calls back here with null. Detach it first so the
+            // inspector receives one settled selection, not a transient empty selection.
+            var previous = Current;
+            Current = null;
+            if (previous != null) previous.IsChecked = false;
+            if (Current != null) return;
             Current = drawEditor;
-            if (Current != null)
-            {
-                Current.IsChecked = true;
-            }
-
-            CurrentChanged?.Invoke(this, EventArgs.Empty);
+            if (drawEditor != null) drawEditor.IsChecked = true;
+            if (ReferenceEquals(Current, drawEditor)) CurrentChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 }

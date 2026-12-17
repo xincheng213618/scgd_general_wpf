@@ -264,27 +264,36 @@
                 <ComboBox x:Name="ComboBoxLayers" Grid.Column="1" Margin="5,5,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" x:FieldModifier="public" BorderThickness="0" DisplayMemberPath="DisplayName" Opacity="0.6" SelectedIndex="0" Style="{StaticResource ComboBox.Small}" Visibility="Collapsed" />
                 <ToolBar x:Name="ToolBarAl" Grid.Row="0" HorizontalAlignment="Left" VerticalAlignment="Bottom" x:FieldModifier="public" Background="Transparent" Opacity="0.8" Style="{StaticResource ToolBarBaseStyle}" ToolBarTray.IsLocked="True" Loaded="ImageToolBar_Loaded" Visibility="{Binding Config.IsToolBarAlVisible, Converter={StaticResource bool2VisibilityConverter}}" />
 
-                <StackPanel x:Name="DrawToolbarHost"
-                            Margin="6,0,6,6"
-                            HorizontalAlignment="Center"
-                            VerticalAlignment="Bottom"
-                            Panel.ZIndex="10"
-                            Visibility="{Binding Config.IsToolBarDrawVisible, Converter={StaticResource bool2VisibilityConverter}}">
-                    <Border x:Name="CompactInspectorOverlay"
-                            Margin="0,0,0,4"
-                            Padding="2"
-                            HorizontalAlignment="Center"
-                            Background="{StaticResource ImageToolbarSurface}"
-                            BorderBrush="{DynamicResource CV.Border.Workspace}"
-                            BorderThickness="1"
-                            CornerRadius="8"
-                            Visibility="Collapsed">
-                        <WrapPanel x:Name="CompactInspectorPanel" />
-                    </Border>
-                    <ToolBarTray x:Name="ToolBarDraw" HorizontalAlignment="Center" VerticalAlignment="Bottom">
+                <!-- Leave the top toolbar and the two vertical overflow buttons accessible on small canvases. -->
+                <Grid x:Name="DrawToolbarHost"
+                      Margin="6,88,6,6"
+                      HorizontalAlignment="Center"
+                      VerticalAlignment="Bottom"
+                      Panel.ZIndex="10"
+                      Visibility="{Binding Config.IsToolBarDrawVisible, Converter={StaticResource bool2VisibilityConverter}}">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="*" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <ScrollViewer x:Name="CompactInspectorScroll" HorizontalAlignment="Center" Focusable="False" Margin="0,0,0,4"
+                                  Visibility="{Binding Visibility, ElementName=CompactInspectorOverlay}"
+                                  HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto"
+                                  BorderThickness="0" Padding="0" Background="{x:Null}">
+                        <Border x:Name="CompactInspectorOverlay"
+                                Padding="2"
+                                HorizontalAlignment="Center"
+                                Background="{StaticResource ImageToolbarSurface}"
+                                BorderBrush="{DynamicResource CV.Border.Workspace}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Visibility="Collapsed">
+                            <WrapPanel x:Name="CompactInspectorPanel" />
+                        </Border>
+                    </ScrollViewer>
+                    <ToolBarTray x:Name="ToolBarDraw" Grid.Row="1" HorizontalAlignment="Center" VerticalAlignment="Bottom">
                         <ToolBar Background="{StaticResource ImageToolbarSurface}" Style="{StaticResource ImageToolbar}" />
                     </ToolBarTray>
-                </StackPanel>
+                </Grid>
 
                 <ToolBarTray x:Name="ToolBarTop" Margin="6,8,6,0" HorizontalAlignment="Center" VerticalAlignment="Top"
                              Visibility="{Binding Config.IsToolBarTopVisible, Converter={StaticResource bool2VisibilityConverter}}">
