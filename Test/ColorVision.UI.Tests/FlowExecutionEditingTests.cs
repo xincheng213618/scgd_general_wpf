@@ -322,7 +322,7 @@ public sealed class FlowExecutionEditingTests
             // Editing must be locked before control returns to the caller, even before the engine starts.
             Assert.True(fixture.View.IsExecutionActive);
             fixture.AssertEditingBlocked();
-            AssertExecutionControls(fixture.View, active: true, stopping: false, indeterminate: true);
+            AssertExecutionControls(fixture.View, active: true, stopping: false, indeterminate: true, DispatcherPriority.Render);
             PumpUntil(Task.WhenAny(fixture.PreProcess.Entered.Task, run));
             Assert.True(fixture.PreProcess.Entered.Task.IsCompleted);
             fixture.AssertEditingBlocked();
@@ -347,7 +347,7 @@ public sealed class FlowExecutionEditingTests
             fixture.View.StopFlowCommand.Execute(null);
             Assert.False(run.IsCompleted);
             fixture.AssertEditingBlocked();
-            AssertExecutionControls(fixture.View, active: true, stopping: true, indeterminate: true);
+            AssertExecutionControls(fixture.View, active: true, stopping: true, indeterminate: true, DispatcherPriority.Render);
             Assert.Equal(pendingSummary, fixture.View.logTextBox.Text);
             fixture.View.StopFlowCommand.Execute(null);
             Assert.Equal(pendingSummary, fixture.View.logTextBox.Text);
@@ -685,7 +685,7 @@ public sealed class FlowExecutionEditingTests
             var engine = fixture.Manager.FlowEngineControl;
             var first = Task.Run(() => engine.StartAsync(start.NodeName, "first")).GetAwaiter().GetResult();
             Assert.True(first.Started);
-            AssertExecutionControls(view, active: true, stopping: false, indeterminate: false);
+            AssertExecutionControls(view, active: true, stopping: false, indeterminate: false, DispatcherPriority.Render);
             Assert.Equal(0, view.ProgressBar1.Value);
             fixture.Manager.BatchProgress = 42;
             Assert.Equal(42, view.ProgressBar1.Value);
@@ -701,7 +701,7 @@ public sealed class FlowExecutionEditingTests
                 engine.Stop();
                 await next.Completion;
             }).WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
-            AssertExecutionControls(view, active: false, stopping: false, indeterminate: true);
+            AssertExecutionControls(view, active: false, stopping: false, indeterminate: true, DispatcherPriority.Render);
             view.StopFlowCommand.Execute(null);
             Assert.Equal("Previous run completed", view.logTextBox.Text);
         });
@@ -1646,11 +1646,12 @@ public sealed class FlowExecutionEditingTests
         task.GetAwaiter().GetResult();
     }
 
-    private static void AssertExecutionControls(ViewFlow view, bool active, bool stopping, bool indeterminate)
+    private static void AssertExecutionControls(ViewFlow view, bool active, bool stopping, bool indeterminate,
+        DispatcherPriority priority = DispatcherPriority.ContextIdle)
     {
-        // Drain actual WPF binding and command requery work; no manual binding refresh or timing assumptions.
+        // Let bindings initialize at idle, but check transitions before the deferred command requery hides a gray frame.
         var frame = new DispatcherFrame();
-        Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() => frame.Continue = false));
+        Dispatcher.CurrentDispatcher.BeginInvoke(priority, new Action(() => frame.Continue = false));
         Dispatcher.PushFrame(frame);
 
         Assert.Equal(active, view.IsExecutionActive);

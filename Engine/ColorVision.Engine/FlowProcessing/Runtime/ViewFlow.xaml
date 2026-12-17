@@ -129,9 +129,11 @@
                         </Grid.ColumnDefinitions>
 
                         <Grid Margin="0,0,6,0" VerticalAlignment="Center">
+                            <!-- A parameter change refreshes CanExecute before render. The global command requery runs later. -->
                             <Button x:Name="RunButton" Width="50" Height="50"
                                     Padding="3"
                                     ToolTip="{x:Static properties:Resources.ExecutionProcess}" Margin="6,0,0,0"
+                                    CommandParameter="{Binding IsExecutionActive}"
                                     Visibility="{Binding IsExecutionActive, Converter={StaticResource bool2VisibilityConverter1}}"
                                     Command="{Binding RunFlowCommand}">
                                 <TextBlock Text="&#xE768;"
@@ -142,6 +144,7 @@
                             <Button x:Name="StopButton" Width="50" Height="50"
                                     Padding="3"
                                     ToolTip="{x:Static properties:Resources.StopProcess}" Margin="6,0,0,0"
+                                    CommandParameter="{Binding CanStopFlow}"
                                     Visibility="{Binding IsExecutionActive, Converter={StaticResource bool2VisibilityConverter}}"
                                     Command="{Binding StopFlowCommand}">
                                 <TextBlock Text="&#xE71A;"

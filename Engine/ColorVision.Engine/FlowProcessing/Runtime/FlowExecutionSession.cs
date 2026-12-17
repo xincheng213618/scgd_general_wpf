@@ -191,6 +191,7 @@ namespace ColorVision.Engine.FlowProcessing
 
         private async Task<FlowRunFinalizedData?> FinalizeFlowCompletionAsync(
             FlowRunResult engineResult,
+            long prepareMs,
             MeasureBatchModel? completedBatch,
             string? flowKey,
             FlowExecutionJournalScope? journalScope)
@@ -235,9 +236,9 @@ namespace ColorVision.Engine.FlowProcessing
                 lock (_executionStateSync)
                     _completedErrorNodeKey = completedErrorNodeKey;
                 View.ShowExecutionSummary($"{completedFlowName} {EngineLocalization.Get("正在收尾…")}");
-                log.InfoFormat("FlowExecutionCompleted SerialNumber={0} FlowName={1} BatchId={2} Status={3} ElapsedMs={4} ErrorNode={5} Message={6}",
+                log.InfoFormat("FlowExecutionCompleted SerialNumber={0} FlowName={1} BatchId={2} Status={3} ElapsedMs={4} PrepareMs={5} EngineMs={6} ErrorNode={7} Message={8}",
                     engineResult.SerialNumber, completedFlowName, completedBatch?.Id,
-                    engineResult.Status, _stopwatch.ElapsedMilliseconds, completedErrorNodeKey, engineResult.Message);
+                    engineResult.Status, _stopwatch.ElapsedMilliseconds, prepareMs, engineResult.TotalTime, completedErrorNodeKey, engineResult.Message);
                 if (engineResult.Status is FlowStatus.Failed or FlowStatus.OverTime)
                     log.WarnFormat("FlowExecutionFailure SerialNumber={0} BatchId={1} ErrorNode={2} Detail={3}",
                         engineResult.SerialNumber, completedBatch?.Id, completedErrorNodeKey, engineResult.Message);
@@ -391,9 +392,15 @@ namespace ColorVision.Engine.FlowProcessing
 
                     msg = $"{_flowName}{ColorVision.Engine.Properties.Resources.Flow_LastExecutionLabel}{lastFlowTime} ms{Environment.NewLine}{ColorVision.Engine.Properties.Resources.Flow_ExecutingNodeLabel}{runningNodes}{Environment.NewLine}{ColorVision.Engine.Properties.Resources.Flow_ElapsedTimeLabel}{elapsedTime} {Environment.NewLine}{ColorVision.Engine.Properties.Resources.Flow_EstimatedRemainingLabel}{remainingTime}";
                 }
+                string? serialNumber = CurrentBatch?.Code;
+                long queuedAt = Stopwatch.GetTimestamp();
                 View.Dispatcher.BeginInvoke(() =>
                 {
                     Interlocked.Exchange(ref _pendingUiUpdate, 0);
+                    // A stalled dispatcher can deliver this update after the engine has already finished.
+                    long waitMs = (long)Stopwatch.GetElapsedTime(queuedAt).TotalMilliseconds;
+                    if (waitMs >= 500)
+                        log.WarnFormat("FlowProgressDispatcherDelay SerialNumber={0} WaitMs={1}", serialNumber, waitMs);
                     if (generation != Volatile.Read(ref _executionGeneration)
                         || !CanPresentRuntimeProgress)
                         return;
@@ -1223,6 +1230,7 @@ namespace ColorVision.Engine.FlowProcessing
                     "engine-starting",
                     "EngineStarting",
                     message: $"从节点 {startNodeName} 启动流程引擎。");
+                long prepareMs = _stopwatch.ElapsedMilliseconds;
                 FlowEngineRun execution = await View.FlowEngineControl.StartMeasurementAsync(
                     startNodeName, sn, preparedBatch, executionTimeout, flowRunCts.Token, flowName);
                 FlowRunResult executionData = await execution.Completion;
@@ -1240,6 +1248,7 @@ namespace ColorVision.Engine.FlowProcessing
                 FlowRunFinalizedData? finalizedResult =
                     await FinalizeFlowCompletionAsync(
                         executionData,
+                        prepareMs,
                         preparedBatch,
                         executionSnapshot.FlowKey,
                         journalScope);

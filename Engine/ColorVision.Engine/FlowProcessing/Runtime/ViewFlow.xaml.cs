@@ -68,6 +68,7 @@ namespace ColorVision.Engine.FlowProcessing
         public bool IsExecutionActive =>
             FlowEngineControl.IsRunning || _executionSession.IsRunActive;
         public bool IsExecutionStopping => _executionSession.IsStopRequested || FlowEngineControl.IsStopping;
+        public bool CanStopFlow => IsExecutionActive && !IsExecutionStopping;
         public bool IsExecutionProgressIndeterminate => IsStandalone || !FlowEngineControl.IsRunning || IsExecutionStopping;
         private bool CanEditFlow => !IsExecutionActive && STNodeEditorMain.EnableEdit;
         public bool IsCurrentBatchActive =>
@@ -121,6 +122,7 @@ namespace ColorVision.Engine.FlowProcessing
             EditorCanvas.SetExecutionReadOnly(IsExecutionActive);
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExecutionActive)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExecutionStopping)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanStopFlow)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExecutionProgressIndeterminate)));
             CommandManager.InvalidateRequerySuggested();
         }
@@ -190,7 +192,7 @@ namespace ColorVision.Engine.FlowProcessing
             AutoSizeCommand = new RelayCommand(a => _layoutService.FitToViewport(), _ => !EditorCanvas.IsListView);
             RefreshCommand = new RelayCommand(_ => RefreshDocument(confirmReplacement: false));
             RunFlowCommand = new RelayCommand(a => RunFlow(), _ => !IsExecutionActive);
-            StopFlowCommand = new RelayCommand(a => StopFlow(), _ => IsExecutionActive && !IsExecutionStopping);
+            StopFlowCommand = new RelayCommand(a => StopFlow(), _ => CanStopFlow);
             ClearCommand = new RelayCommand(a => Clear(), _ => CanEditFlow);
             SaveCommand = new RelayCommand(a => Save());
             VersionHistoryCommand = new RelayCommand(
@@ -1145,7 +1147,7 @@ namespace ColorVision.Engine.FlowProcessing
 
         private void StopFlow()
         {
-            if (!IsExecutionActive || IsExecutionStopping) return;
+            if (!CanStopFlow) return;
             _executionSession.StopFlow();
         }
 
