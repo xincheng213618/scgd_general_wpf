@@ -37,7 +37,6 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Runtime.Serialization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -48,27 +47,11 @@ using System.Windows.Controls;
 
 namespace ColorVision.Engine.Services.Devices.Spectrum
 {
-    internal readonly record struct SpectrumElectricalInputs(double Voltage, double CurrentValue, bool? CurrentInAmperes)
-    {
-        // An untagged legacy value keeps the original interpretation at each consumer.
-        internal double NativeCurrentAmps => CurrentInAmperes == false ? CurrentValue / 1000.0 : CurrentValue;
-        internal double LegacyRemoteCurrent => CurrentInAmperes == true ? CurrentValue * 1000.0 : CurrentValue;
-    }
-
     public class DisplaySpectrumConfig : IDisplayConfigBase
     {
         [DisplayName("启用本地光谱仪")]
         [Description("默认开启；下次打开时直接连接本机光谱仪；已打开的连接在关闭前保持当前模式。")]
-        public bool UseLocalSpectrum
-        {
-            get => _useLocalSpectrum;
-            set
-            {
-                _useLocalSpectrum = value;
-                OnPropertyChanged();
-                OnPropertyChanged(nameof(ManualCurrent));
-            }
-        }
+        public bool UseLocalSpectrum { get => _useLocalSpectrum; set { _useLocalSpectrum = value; OnPropertyChanged(); } }
         private bool _useLocalSpectrum = true;
 
         [DisplayName("SpectrumReverseLocalShutter")]
@@ -126,13 +109,9 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         // Confirmed position only. A saved drop-down selection is not a hardware reading.
         internal int PortNum { get; set; } = -1;
 
-
-
-
         private readonly object _electricalInputsLock = new();
         private double _manualVoltage = 5;
-        private double _manualCurrent = 1;
-        private ManualCurrentInput? _manualCurrentInput;
+        private double _manualCurrentMilliamps = 1;
         private SmuReading? _smuReading;
 
         [JsonIgnore]
@@ -147,8 +126,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         [Browsable(false)]
         public double I
         {
-            get => ReadElectricalInputs().Current;
-            set => SetManualCurrent(value, inAmperes: null);
+            get => ReadElectricalInputs().CurrentMilliamps;
+            set => ManualCurrent = value;
         }
 
         [JsonProperty("V")]
@@ -164,86 +143,30 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             }
         }
 
-        [JsonIgnore]
+        [JsonProperty("I")]
         [DisplayName("SpectrumCurrent")]
         public double ManualCurrent
         {
-            get
+            get { lock (_electricalInputsLock) return _manualCurrentMilliamps; }
+            set
             {
-                lock (_electricalInputsLock)
-                {
-                    var inputs = ReadManualElectricalInputs();
-                    return UseLocalSpectrum ? inputs.NativeCurrentAmps : inputs.LegacyRemoteCurrent;
-                }
-            }
-            set => SetManualCurrent(value, UseLocalSpectrum);
-        }
-
-        internal void SetManualCurrent(double value, bool? inAmperes)
-        {
-            lock (_electricalInputsLock)
-            {
-                _manualCurrent = value;
-                _manualCurrentInput = inAmperes is bool amps ? new(value, amps) : null;
-                _smuReading = null;
-            }
-            OnPropertyChanged(nameof(ManualCurrent));
-            NotifyElectricalInputsChanged();
-        }
-
-        [JsonProperty("I")]
-        private double SerializedManualCurrent
-        {
-            get { lock (_electricalInputsLock) return _manualCurrentInput?.Value ?? _manualCurrent; }
-            set { lock (_electricalInputsLock) _manualCurrent = value; }
-        }
-
-        [JsonProperty("ManualCurrentInput", NullValueHandling = NullValueHandling.Ignore)]
-        private ManualCurrentInput? SerializedManualCurrentInput
-        {
-            get { lock (_electricalInputsLock) return _manualCurrentInput; }
-            set { lock (_electricalInputsLock) _manualCurrentInput = value; }
-        }
-
-        [OnDeserializing]
-        private void ResetManualCurrentInput(StreamingContext context)
-        {
-            lock (_electricalInputsLock)
-            {
-                // Populate can load a legacy configuration over a tagged value. I and ManualCurrentInput may arrive in either order.
-                _manualCurrent = _manualCurrentInput?.Value ?? _manualCurrent;
-                _manualCurrentInput = null;
-                _smuReading = null;
+                lock (_electricalInputsLock) { _manualCurrentMilliamps = value; _smuReading = null; }
+                OnPropertyChanged();
+                NotifyElectricalInputsChanged();
             }
         }
 
-        [OnDeserialized]
-        private void NotifyDeserializedManualCurrent(StreamingContext context)
-        {
-            OnPropertyChanged(nameof(ManualCurrent));
-            NotifyElectricalInputsChanged();
-        }
-
-        internal (double Voltage, double Current) ReadElectricalInputs()
-        {
-            var inputs = ReadEffectiveElectricalInputs();
-            return (inputs.Voltage, inputs.CurrentValue);
-        }
-
-        internal SpectrumElectricalInputs ReadEffectiveElectricalInputs()
+        internal (double Voltage, double CurrentMilliamps) ReadElectricalInputs()
         {
             SmuReading? reading;
-            SpectrumElectricalInputs manual;
+            (double Voltage, double CurrentMilliamps) manual;
             lock (_electricalInputsLock)
             {
                 reading = _smuReading;
-                manual = ReadManualElectricalInputs();
+                manual = (_manualVoltage, _manualCurrentMilliamps);
             }
             return reading?.IsCurrent() == true ? reading.Inputs : manual;
         }
-
-        private SpectrumElectricalInputs ReadManualElectricalInputs() =>
-            new(_manualVoltage, _manualCurrentInput?.Value ?? _manualCurrent, _manualCurrentInput?.InAmperes);
 
         internal void ApplySmuReadings(double? voltage, double? currentMilliamps, Func<bool> isCurrent,
             DeviceSMU? sourceDevice = null, SMUChannelType? sourceChannel = null)
@@ -252,7 +175,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             lock (_electricalInputsLock)
             {
                 if (voltage is double v && currentMilliamps is double i && double.IsFinite(v) && double.IsFinite(i))
-                    _smuReading = new(new(v, i, CurrentInAmperes: false), isCurrent,
+                    _smuReading = new((v, i), isCurrent,
                         sourceDevice == null ? null : new WeakReference<DeviceSMU>(sourceDevice), sourceChannel);
                 else if (_smuReading?.IsFrom(sourceDevice, sourceChannel) == true)
                     _smuReading = null;
@@ -267,17 +190,12 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             OnPropertyChanged(nameof(I));
         }
 
-        private sealed record SmuReading(SpectrumElectricalInputs Inputs, Func<bool> IsCurrent,
+        private sealed record SmuReading((double Voltage, double CurrentMilliamps) Inputs, Func<bool> IsCurrent,
             WeakReference<DeviceSMU>? SourceDevice, SMUChannelType? SourceChannel)
         {
             internal bool IsFrom(DeviceSMU? device, SMUChannelType? channel) => device != null && channel.HasValue
                 && SourceChannel == channel && SourceDevice?.TryGetTarget(out var target) == true && ReferenceEquals(target, device);
         }
-
-        private sealed record ManualCurrentInput(
-            [property: JsonProperty(Required = Required.Always)] double Value,
-            [property: JsonProperty(Required = Required.Always)] bool InAmperes);
-
 
     }
 

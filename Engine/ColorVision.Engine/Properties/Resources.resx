@@ -1091,7 +1091,7 @@
   <data name="SpectrumIntegrationTime" xml:space="preserve"><value>积分时间 (ms)</value></data>
   <data name="SpectrumNdPosition" xml:space="preserve"><value>ND 孔位</value></data>
   <data name="SpectrumVoltage" xml:space="preserve"><value>电压 (V)</value></data>
-  <data name="SpectrumCurrent" xml:space="preserve"><value>手填电流（本地 A / 服务 mA）</value></data>
+  <data name="SpectrumCurrent" xml:space="preserve"><value>手填电流 (mA)</value></data>
   <data name="ShutterConfig" xml:space="preserve"><value>快门设置</value></data>
   <data name="SelfAdaptionInitDark" xml:space="preserve"><value>自适应校零设置</value></data>
   <data name="NDConfig" xml:space="preserve"><value>ND 滤光轮设置</value></data>
@@ -4841,7 +4841,7 @@
   <data name="保存标定配置失败：{0}" xml:space="preserve"><value>保存标定配置失败：{0}</value></data>
   <data name="设备标定配置已变更，请重新打开后编辑。" xml:space="preserve"><value>设备标定配置已变更，请重新打开后编辑。</value></data>
   <data name="使用 ND" xml:space="preserve"><value>使用 ND</value></data>
-  <data name="清除当前连接的暗数据，并关闭自动校零和自适应暗校正。" xml:space="preserve"><value>清除当前连接的暗数据，并关闭自动校零和自适应暗校正。</value></data>
+  <data name="清除此光谱仪保存的暗谱和自适应暗表，并关闭自动校零和自适应暗校正。" xml:space="preserve"><value>清除此光谱仪保存的暗谱和自适应暗表，并关闭自动校零和自适应暗校正。</value></data>
   <data name="遮光" xml:space="preserve"><value>遮光</value></data>
   <data name="按光闸配置遮光。此按钮只切换光路，不执行校零。" xml:space="preserve"><value>按光闸配置遮光。此按钮只切换光路，不执行校零。</value></data>
   <data name="通光" xml:space="preserve"><value>通光</value></data>
@@ -4920,7 +4920,7 @@
   <data name="光通量/EQE" xml:space="preserve"><value>光通量/EQE</value></data>
   <data name="默认使用本次流程的上游源表电压、电流测量 EQE；也可关闭上游输入后手动填写。" xml:space="preserve"><value>默认使用本次流程的上游源表电压、电流测量 EQE；也可关闭上游输入后手动填写。</value></data>
   <data name="使用上游源表电压/流" xml:space="preserve"><value>使用上游源表电压/流</value></data>
-  <data name="默认开启；EQE 必须取得本次流程上游 SMU 的实际测量结果，否则报错。关闭后手动填写 V/A。" xml:space="preserve"><value>默认开启；EQE 必须取得本次流程上游 SMU 的实际测量结果，否则报错。关闭后手动填写 V/A。</value></data>
+  <data name="默认开启。EQE 需要本次流程上游源表的实测值。关闭后手动填写电压 (V) 和电流 (mA)。" xml:space="preserve"><value>默认开启。EQE 需要本次流程上游源表的实测值。关闭后手动填写电压 (V) 和电流 (mA)。</value></data>
   <data name="EQE 修正系数，必须大于 0" xml:space="preserve"><value>EQE 修正系数，必须大于 0</value></data>
   <data name="电压(V)" xml:space="preserve"><value>电压(V)</value></data>
   <data name="EQE 的电压输入" xml:space="preserve"><value>EQE 的电压输入</value></data>

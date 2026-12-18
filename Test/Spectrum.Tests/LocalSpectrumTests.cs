@@ -321,15 +321,15 @@ public sealed class LocalSpectrumTests
                 device.DService = service;
                 device.DisplayConfig.IsLuminousFluxMode = true;
                 device.DisplayConfig.V = 4.5;
-                device.DisplayConfig.I = .025;
+                device.DisplayConfig.I = 25;
                 var source = (DeviceSMU)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSMU));
                 bool sourceCurrent = true;
                 ApplySmuCurrent(17);
 
-                await AssertCaptureAsync(expectedVoltage: 2.5f, expectedAmps: .017f, expectedMilliamps: 17f);
+                await AssertCaptureAsync(expectedVoltage: 2.5f, expectedAmps: .017, expectedMilliamps: 17f);
 
                 sourceCurrent = false;
-                await AssertCaptureAsync(expectedVoltage: 4.5f, expectedAmps: .025f, expectedMilliamps: 25f);
+                await AssertCaptureAsync(expectedVoltage: 4.5f, expectedAmps: .025, expectedMilliamps: 25f);
 
                 sourceCurrent = true;
                 double?[] invalidCurrents = [null, double.NaN];
@@ -337,17 +337,19 @@ public sealed class LocalSpectrumTests
                 {
                     ApplySmuCurrent(17);
                     ApplySmuCurrent(invalidCurrent);
-                    await AssertCaptureAsync(expectedVoltage: 4.5f, expectedAmps: .025f, expectedMilliamps: 25f);
+                    await AssertCaptureAsync(expectedVoltage: 4.5f, expectedAmps: .025, expectedMilliamps: 25f);
                 }
 
-                Assert.Equal(2 + invalidCurrents.Length, native.CaptureCalls);
+                device.DisplayConfig.I = .025;
+                await AssertCaptureAsync(expectedVoltage: 4.5f, expectedAmps: .000025, expectedMilliamps: .025f);
+                Assert.Equal(3 + invalidCurrents.Length, native.CaptureCalls);
                 Assert.False(client.IsConnected);
                 Assert.Equal(DeviceStatusType.Opened, backend.Status);
 
                 void ApplySmuCurrent(double? current) => device.ApplySmuReadings(null, 2.5, current, () => sourceCurrent,
                     sourceDevice: source, sourceChannel: SMUChannelType.A);
 
-                async Task AssertCaptureAsync(float expectedVoltage, float expectedAmps, float expectedMilliamps)
+                async Task AssertCaptureAsync(float expectedVoltage, double expectedAmps, float expectedMilliamps)
                 {
                     var (succeeded, result) = await service.GetDataResultAsync().WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -2354,7 +2356,7 @@ public sealed class LocalSpectrumTests
         public List<(float Time, int Average)> DarkCaptureSettings = [];
         public bool CaptureFails;
         public COLOR_PARA_EQE? EqeData;
-        public (float Voltage, float Current) EqeElectricalInputs;
+        public (float Voltage, double Current) EqeElectricalInputs;
         public Action? OnCapture;
         public int SmoothingCode = 1;
         public int DarkCount = 2;

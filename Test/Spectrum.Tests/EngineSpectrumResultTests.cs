@@ -112,12 +112,15 @@ public sealed class EngineSpectrumResultTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void EqeHistoryStoresMilliampsAndTheActualSourceAssociation(bool upstream)
+    [InlineData(false, 25, .025)]
+    [InlineData(true, 25, .025)]
+    [InlineData(false, .025, .000025)]
+    [InlineData(true, .025, .000025)]
+    public void EqeHistoryStoresMilliampsAndTheActualSourceAssociation(bool upstream, double milliamps, double amperes)
     {
-        var parameters = new LocalSpectrumParameters { Eqe = true, Voltage = 5, Current = .025f };
-        if (upstream) parameters.ApplySmuData(new FlowEngineLib.SMUResultData(FlowEngineLib.SMUChannelType.A, 4.5, 25, 123, 200));
+        var parameters = new LocalSpectrumParameters { Eqe = true, Voltage = 5 };
+        if (upstream) parameters.ApplySmuData(new FlowEngineLib.SMUResultData(FlowEngineLib.SMUChannelType.A, 4.5, milliamps, 123, 200));
+        else parameters.Current = LocalSpectrumParameters.ToAmperes(milliamps);
         var capture = new LocalSpectrumCapture
         {
             DeviceCode = "EQE.TEST", IntegralTime = 100,
@@ -126,13 +129,13 @@ public sealed class EngineSpectrumResultTests
         };
         var model = LocalSpectrumResultService.CreateModel(capture, parameters);
         Assert.Equal(upstream ? 4.5f : 5f, model.VResult);
-        Assert.Equal(25f, model.IResult);
+        Assert.Equal((float)milliamps, model.IResult);
         var view = ColorVision.Engine.Services.Devices.Spectrum.DeviceSpectrum.CreateLocalSpectrumView(capture);
         Assert.Equal(model.VResult, view.V);
         Assert.Equal(model.IResult, view.I);
         Assert.Equal(upstream ? 123 : (int?)null, model.SmuDataId);
-        Assert.Equal(.025f, JObject.Parse(model.Params!)["Current"]!.Value<float>());
-        if (upstream) Assert.Equal(25, JObject.Parse(model.Params!)["SMUData"]!["I"]!.Value<double>());
+        Assert.Equal(amperes, JObject.Parse(model.Params!)["Current"]!.Value<double>());
+        if (upstream) Assert.Equal(milliamps, JObject.Parse(model.Params!)["SMUData"]!["I"]!.Value<double>());
     }
 
     [Fact]
@@ -147,7 +150,7 @@ public sealed class EngineSpectrumResultTests
             fSpect1 = 380, fSpect2 = 780, fInterval = .1f, fPL = samples, fPlambda = .5f,
             fCIEx = 3, fCIEy = 6, fCIEz = 2, fCIEy_2015 = 7, fx_2015 = .25f, fPh = 5
         };
-        var parameters = new LocalSpectrumParameters { Eqe = true, AFactor = 2.5, Voltage = 4, Current = .025f };
+        var parameters = new LocalSpectrumParameters { Eqe = true, AFactor = 2.5, Voltage = 4, Current = .025 };
 
         var capture = LocalSpectrumNative.CreateEqeCapture(data, parameters);
         var eqe = Assert.IsType<COLOR_PARA_EQE>(capture.EqeData);
@@ -158,7 +161,7 @@ public sealed class EngineSpectrumResultTests
         Assert.Equal(15f, eqe.dIm);
         Assert.Equal(.15625, eqe.dW, precision: 12);
         Assert.Equal(150.0, eqe.dP, precision: 5);
-        Assert.Equal((double)parameters.Current, eqe.dCurrent);
+        Assert.Equal(parameters.Current, eqe.dCurrent);
         Assert.Equal(25f, stored.IResult);
         Assert.Equal(1.25f, capture.Data.fPlambda);
         Assert.Equal(5f, capture.Data.fPh);
@@ -182,7 +185,7 @@ public sealed class EngineSpectrumResultTests
         float voltage, float luminousFlux, double? expected, string csvValue)
     {
         using var db = CreateSpectrumDatabase();
-        var parameters = new LocalSpectrumParameters { Eqe = true, Voltage = voltage, Current = .025f };
+        var parameters = new LocalSpectrumParameters { Eqe = true, Voltage = voltage, Current = LocalSpectrumParameters.ToAmperes(25) };
         parameters.Validate();
         var data = new COLOR_PARA
         {

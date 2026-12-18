@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using ColorVision.Engine.FlowProcessing.Editor;
+using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Messages;
@@ -296,6 +297,76 @@ public sealed class SpectrumNdSelectionTests
                 DockViewManager.GetInstance().RemoveView(device.ViewShell);
             }
         }
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FluxInputsShowMilliampsAndApplyTheDisplayedValueToTheNode(bool local)
+    {
+        static TextBox CheckInputs(FrameworkElement view)
+        {
+            var voltage = Assert.IsType<TextBlock>(view.FindName("SpectrumVoltageUnit"));
+            var current = Assert.IsType<TextBlock>(view.FindName("SpectrumCurrentUnit"));
+            var input = Assert.IsType<TextBox>(view.FindName("SpectrumCurrentInput"));
+            Assert.EndsWith("(V)", voltage.Text);
+            Assert.EndsWith("(mA)", current.Text);
+            Assert.True(current.IsVisible && input.IsVisible);
+            Assert.True(current.ActualWidth > 0 && input.ActualWidth > 0);
+            Assert.Same(current, System.Windows.Automation.AutomationProperties.GetLabeledBy(input));
+            return input;
+        }
+
+        WpfTestHost.Invoke(() =>
+        {
+            using var scope = new TestScope();
+            using var device = CreateSpectrum();
+            device.SpectrumBackend.SetPreference(local);
+            if (local) device.SpectrumBackend.SetLocalStatus(DeviceStatusType.Opened);
+            else device.DService.DeviceStatus = DeviceStatusType.Opened;
+            device.DisplayConfig.IsLuminousFluxMode = true;
+            device.DisplayConfig.I = 1;
+            using var card = new DisplaySpectrum(device);
+            var host = ShowCard(card);
+            LocalSpectrumWindow? manager = null;
+            try
+            {
+                host.Width = 300;
+                host.Height = 580;
+                Pump();
+                var input = CheckInputs(card);
+                Assert.Equal("1", input.Text);
+                input.SetCurrentValue(TextBox.TextProperty, "25");
+                input.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+                Assert.Equal(25, device.DisplayConfig.I);
+                Assert.Equal(.025, device.BuildLocalSpectrumParameters().Current);
+                if (!local) return;
+                var node = new LocalSpectrumNode { Eqe = true, UseUpstreamVI = false };
+                manager = new LocalSpectrumWindow(device)
+                {
+                    WindowStartupLocation = WindowStartupLocation.Manual, Left = -10000, Top = -10000,
+                    ShowActivated = false, ShowInTaskbar = false
+                };
+                manager.AttachNode(node);
+                manager.Show();
+                Pump();
+                var localInput = CheckInputs(manager);
+                Assert.Equal("25", localInput.Text);
+                localInput.SetCurrentValue(TextBox.TextProperty, "50");
+                localInput.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+                Assert.IsType<Button>(manager.FindName("ApplyNodeButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(50f, node.Current);
+                Assert.Equal(.05, device.BuildLocalSpectrumParameters().Current);
+                Assert.Equal("50", input.Text);
+            }
+            finally
+            {
+                manager?.Close();
+                host.Content = null;
+                host.Close();
+                DockViewManager.GetInstance().RemoveView(device.ViewShell);
+            }
+        });
     }
 
     [Theory]

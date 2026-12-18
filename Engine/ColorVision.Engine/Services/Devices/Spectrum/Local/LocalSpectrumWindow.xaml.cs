@@ -204,10 +204,9 @@ public partial class LocalSpectrumWindow : Window
         node.SelfAdaptionInitDark = device.DisplayConfig.IsShutter;
         node.Eqe = device.DisplayConfig.IsLuminousFluxMode;
         node.AFactor = device.DisplayConfig.Divisor;
-        var inputs = device.DisplayConfig.ReadEffectiveElectricalInputs();
+        var inputs = device.DisplayConfig.ReadElectricalInputs();
         node.Voltage = (float)inputs.Voltage;
-        node.Current = (float)(inputs.CurrentInAmperes.HasValue || device.IsLocalSpectrumBackend
-            ? inputs.NativeCurrentAmps : inputs.LegacyRemoteCurrent / 1000.0);
+        node.Current = (float)inputs.CurrentMilliamps;
         Message.Text = LocalizedText.Get("参数已应用到节点，请保存流程。");
     }
 

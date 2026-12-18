@@ -100,21 +100,18 @@
                                 </DockPanel>
                             </UniformGrid>
                         </StackPanel>
-                        <DockPanel Visibility="{Binding DisplayConfig.IsLuminousFluxMode, Converter={StaticResource bool2VisibilityConverter}}">
-                            <StackPanel Orientation="Horizontal">
-                                <DockPanel>
-                                    <TextBlock Margin="0,0,5,0" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{x:Static properties:Resources.V}" />
-                                    <TextBlock Width="30" Block.TextAlignment="Center" DockPanel.Dock="Right" Text="V" />
-                                    <TextBox Width="50" BorderThickness="0,0,0,1" Text="{Binding DisplayConfig.V, StringFormat={}{0:F1}}" />
-                                </DockPanel>
-                                <DockPanel>
-                                    <TextBlock Margin="0,0,5,0" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{x:Static properties:Resources.I}" />
-                                    <TextBlock x:Name="SpectrumCurrentUnit" Width="30" Block.TextAlignment="Center" DockPanel.Dock="Right" Text="{Binding DisplayCurrentUnit}" />
-                                    <TextBox x:Name="SpectrumCurrentInput" Width="50" BorderThickness="0,0,0,1" Text="{Binding DisplayCurrent, StringFormat={}{0:G7}}" />
-
-                                </DockPanel>
+                        <UniformGrid Columns="2" Margin="0,2,0,4" Visibility="{Binding DisplayConfig.IsLuminousFluxMode, Converter={StaticResource bool2VisibilityConverter}}">
+                            <StackPanel Margin="0,0,5,0">
+                                <TextBlock x:Name="SpectrumVoltageUnit" Text="{display:EngineLang Key='电压 (V)'}" />
+                                <TextBox AutomationProperties.LabeledBy="{Binding ElementName=SpectrumVoltageUnit}" BorderThickness="0,0,0,1"
+                                         Text="{Binding DisplayConfig.V, StringFormat={}{0:G7}, ValidatesOnExceptions=True}" />
                             </StackPanel>
-                        </DockPanel>
+                            <StackPanel Margin="5,0,0,0">
+                                <TextBlock x:Name="SpectrumCurrentUnit" Text="{display:EngineLang Key='电流 (mA)'}" />
+                                <TextBox x:Name="SpectrumCurrentInput" AutomationProperties.LabeledBy="{Binding ElementName=SpectrumCurrentUnit}" BorderThickness="0,0,0,1"
+                                         Text="{Binding DisplayConfig.I, StringFormat={}{0:G7}, ValidatesOnExceptions=True}" />
+                            </StackPanel>
+                        </UniformGrid>
                         <StackPanel Margin="0,0,0,5">
                             <StackPanel Orientation="Horizontal">
                                 <Button x:Name="btn_oneTest" Margin="2" Click="Button_Click_OneTest" Content="{x:Static properties:Resources.SingleTest}" />

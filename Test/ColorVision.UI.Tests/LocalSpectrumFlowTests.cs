@@ -125,7 +125,7 @@ public sealed class LocalSpectrumFlowTests
             parameters.Validate();
             Assert.True(parameters.Eqe);
             Assert.Equal(custom ? 3.25f : 4.5f, parameters.Voltage);
-            Assert.Equal(custom ? .0125f : .025f, parameters.Current);
+            Assert.Equal(custom ? .0125 : .025, parameters.Current);
             Assert.Equal(123, parameters.SMUData!.MasterId);
             Assert.Equal(25, upstream.I);
             Assert.Equal(4.5, upstream.V);
@@ -152,7 +152,7 @@ public sealed class LocalSpectrumFlowTests
             {
                 var parameters = LocalSpectrumFlowExecution.ReadLegacyParameters(request);
                 parameters.Validate();
-                Assert.Equal(.01f, parameters.Current);
+                Assert.Equal(.01, parameters.Current);
                 Assert.Equal(0, parameters.SMUData!.MasterId);
             }
             else Assert.Contains("上游源表", Assert.Throws<InvalidOperationException>(() => LocalSpectrumFlowExecution.ReadLegacyParameters(request)).Message);

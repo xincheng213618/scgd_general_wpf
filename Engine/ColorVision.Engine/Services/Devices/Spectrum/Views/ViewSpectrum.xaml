@@ -431,14 +431,14 @@
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn x:Name="VoltageColumn" Header="{x:Static properties:Resources.V}" >
+                            <GridViewColumn x:Name="VoltageColumn" Header="{display:EngineLang Key='电压 (V)'}" >
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate  DataType="{x:Type local:ViewResultSpectrum}">
                                         <TextBlock Text="{ Binding V}"/>
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn x:Name="CurrentColumn" Header="{x:Static properties:Resources.I}" >
+                            <GridViewColumn x:Name="CurrentColumn" Header="{display:EngineLang Key='电流 (mA)'}" >
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate  DataType="{x:Type local:ViewResultSpectrum}">
                                         <TextBlock Text="{ Binding I}"/>

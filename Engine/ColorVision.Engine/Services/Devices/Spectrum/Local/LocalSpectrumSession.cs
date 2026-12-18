@@ -27,9 +27,11 @@ public sealed class LocalSpectrumParameters
     public bool Eqe { get; set; }
     public double AFactor { get; set; } = 1;
     public float Voltage { get; set; }
-    public float Current { get; set; }
-    // The service/flow contract stores SMU current in mA; local EQE uses A.
+    // Capture parameters use A. The UI, persisted settings and SMU protocol use mA.
+    public double Current { get; set; }
     public FlowEngineLib.SMUResultData? SMUData { get; set; }
+
+    internal static double ToAmperes(double milliamps) => milliamps / 1000.0;
 
     internal void ApplySmuData(object? value)
     {
@@ -38,7 +40,7 @@ public sealed class LocalSpectrumParameters
             throw new InvalidOperationException("EQE 缺少本次流程上游源表的电压、电流。请先执行源表测量，或切换为手动输入：本地光谱节点关闭“使用上游源表电压/流”，旧 EQE 节点开启“自定义电压/流”。");
         SMUData = data.ToObject<FlowEngineLib.SMUResultData>()!;
         Voltage = (float)SMUData.V;
-        Current = (float)(SMUData.I / 1000.0);
+        Current = ToAmperes(SMUData.I);
     }
 
     public void Validate()
@@ -46,7 +48,7 @@ public sealed class LocalSpectrumParameters
         SpectrumSyncTiming.ValidateIntegralTime(IntegralTime);
         if (NumberOfAverage < 1)
             throw new InvalidOperationException("平均次数至少为 1。");
-        if (Eqe && (!double.IsFinite(AFactor) || AFactor <= 0 || !float.IsFinite(Voltage) || !float.IsFinite(Current) || Current <= 0))
+        if (Eqe && (!double.IsFinite(AFactor) || AFactor <= 0 || !float.IsFinite(Voltage) || !double.IsFinite(Current) || Current <= 0))
             throw new InvalidOperationException("EQE 系数和电流必须大于 0，电压必须为有限值。");
     }
 

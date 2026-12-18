@@ -4343,7 +4343,7 @@ Please close camera or other programs using this serial port, or check device co
   <data name="SpectrumIntegrationTime" xml:space="preserve"><value>Integration time (ms)</value></data>
   <data name="SpectrumNdPosition" xml:space="preserve"><value>ND position</value></data>
   <data name="SpectrumVoltage" xml:space="preserve"><value>Voltage (V)</value></data>
-  <data name="SpectrumCurrent" xml:space="preserve"><value>Manual current (local A / service mA)</value></data>
+  <data name="SpectrumCurrent" xml:space="preserve"><value>Manual current (mA)</value></data>
   <data name="ShutterConfig" xml:space="preserve"><value>Shutter settings</value></data>
   <data name="SelfAdaptionInitDark" xml:space="preserve"><value>Adaptive dark settings</value></data>
   <data name="NDConfig" xml:space="preserve"><value>ND filter wheel settings</value></data>
@@ -7432,7 +7432,7 @@ Continue investigating with the original error below.</value></data>
   <data name="保存标定配置失败：{0}" xml:space="preserve"><value>Could not save the calibration settings: {0}</value></data>
   <data name="设备标定配置已变更，请重新打开后编辑。" xml:space="preserve"><value>The device calibration settings have changed. Reopen the settings before editing.</value></data>
   <data name="使用 ND" xml:space="preserve"><value>Use ND</value></data>
-  <data name="清除当前连接的暗数据，并关闭自动校零和自适应暗校正。" xml:space="preserve"><value>Clear dark data for the current connection and turn off auto zeroing and adaptive dark correction.</value></data>
+  <data name="清除此光谱仪保存的暗谱和自适应暗表，并关闭自动校零和自适应暗校正。" xml:space="preserve"><value>Clear the saved dark spectrum and adaptive dark table for this spectrometer and turn off automatic zeroing and adaptive dark correction.</value></data>
   <data name="遮光" xml:space="preserve"><value>Block light</value></data>
   <data name="按光闸配置遮光。此按钮只切换光路，不执行校零。" xml:space="preserve"><value>Block light using the configured shutter. This switches the optical path without zeroing.</value></data>
   <data name="通光" xml:space="preserve"><value>Pass light</value></data>
@@ -7511,7 +7511,7 @@ Continue investigating with the original error below.</value></data>
   <data name="光通量/EQE" xml:space="preserve"><value>Luminous flux / EQE</value></data>
   <data name="默认使用本次流程的上游源表电压、电流测量 EQE；也可关闭上游输入后手动填写。" xml:space="preserve"><value>EQE uses voltage and current measured by the upstream source meter during this flow run by default. Disable upstream input to enter values manually.</value></data>
   <data name="使用上游源表电压/流" xml:space="preserve"><value>Use upstream source meter voltage and current</value></data>
-  <data name="默认开启；EQE 必须取得本次流程上游 SMU 的实际测量结果，否则报错。关闭后手动填写 V/A。" xml:space="preserve"><value>Enabled by default. EQE requires actual readings from the upstream SMU in this run. Disable this option to enter V and A manually.</value></data>
+  <data name="默认开启。EQE 需要本次流程上游源表的实测值。关闭后手动填写电压 (V) 和电流 (mA)。" xml:space="preserve"><value>Enabled by default. EQE requires readings from the upstream SMU in this run. Turn this off to enter voltage (V) and current (mA) manually.</value></data>
   <data name="EQE 修正系数，必须大于 0" xml:space="preserve"><value>EQE correction factor. It must be greater than 0.</value></data>
   <data name="电压(V)" xml:space="preserve"><value>Voltage (V)</value></data>
   <data name="EQE 的电压输入" xml:space="preserve"><value>Voltage input for EQE.</value></data>

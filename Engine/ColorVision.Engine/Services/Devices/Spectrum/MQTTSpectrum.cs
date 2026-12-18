@@ -630,23 +630,21 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
             if (endpoint == null || !CanPublish()) return RejectEqeDatabase(message.EventName);
 
-            var electricalInputs = settings.ReadEffectiveElectricalInputs();
-            double voltage = electricalInputs.Voltage;
-            double current = electricalInputs.LegacyRemoteCurrent;
-            int? masterId = SaveEqeElectricalInputs(endpoint, voltage, current, CanPublish);
+            var (voltage, currentMilliamps) = settings.ReadElectricalInputs();
+            int? masterId = SaveEqeElectricalInputs(endpoint, voltage, currentMilliamps, CanPublish);
             if (masterId == null) return RejectEqeDatabase(message.EventName);
 
             parameters.Add("AFactor", settings.Divisor);
             parameters.Add("OutputDataFilename", "EQEData.json");
             parameters.Add("SMUData", new Dictionary<string, object>
             {
-                ["V"] = voltage, ["I"] = current, ["Channel"] = 0, ["MasterId"] = masterId.Value, ["MasterResultType"] = 200,
+                ["V"] = voltage, ["I"] = currentMilliamps, ["Channel"] = 0, ["MasterId"] = masterId.Value, ["MasterResultType"] = 200,
             });
             return PublishSpectrumCommand(owner, message, timeout, () => CanPublish() ? null : EqeDatabaseChangedMessage,
                 resultEndpoint: endpoint, resultCapture: resultCapture);
         }
 
-        private static int? SaveEqeElectricalInputs(MySqlConnectedEndpoint endpoint, double voltage, double current, Func<bool> canPublish)
+        private static int? SaveEqeElectricalInputs(MySqlConnectedEndpoint endpoint, double voltage, double currentMilliamps, Func<bool> canPublish)
         {
             using var db = endpoint.CreateDbClient();
             if (!canPublish()) return null;
@@ -655,7 +653,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             bool committed = false;
             try
             {
-                var result = new SMUResultModel { VResult = (float)voltage, IResult = (float)current, CreateDate = DateTime.Now };
+                var result = new SMUResultModel { VResult = (float)voltage, IResult = (float)currentMilliamps, CreateDate = DateTime.Now };
                 int id = db.Insertable(result).ExecuteReturnIdentity();
                 if (id <= 0) throw new InvalidOperationException("保存 EQE 的源表关联记录失败。");
                 if (!canPublish()) return null;

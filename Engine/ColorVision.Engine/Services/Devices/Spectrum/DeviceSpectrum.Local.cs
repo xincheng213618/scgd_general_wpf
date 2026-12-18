@@ -26,20 +26,6 @@ public partial class DeviceSpectrum
     [Browsable(false)]
     public bool IsLocalSpectrumBackend => SpectrumBackend.OpensLocally;
 
-    [Browsable(false), JsonIgnore]
-    public double DisplayCurrent
-    {
-        get
-        {
-            var inputs = DisplayConfig.ReadEffectiveElectricalInputs();
-            return IsLocalSpectrumBackend ? inputs.NativeCurrentAmps : inputs.LegacyRemoteCurrent;
-        }
-        set => DisplayConfig.SetManualCurrent(value, IsLocalSpectrumBackend);
-    }
-
-    [Browsable(false), JsonIgnore]
-    public string DisplayCurrentUnit => IsLocalSpectrumBackend ? "A" : "mA";
-
     [CommandDisplay("本地光谱仪管理", Order = -2, CategoryOrder = 0), Category("DeviceConnection")]
     public RelayCommand OpenLocalSpectrumManagerCommand { get; private set; } = null!;
 
@@ -55,14 +41,11 @@ public partial class DeviceSpectrum
     private void LocalDisplayConfigChanged(object? sender, PropertyChangedEventArgs e)
     {
         if (e.PropertyName == nameof(DisplaySpectrumConfig.UseLocalSpectrum)) SpectrumBackend.SetPreference(DisplayConfig.UseLocalSpectrum);
-        else if (e.PropertyName == nameof(DisplaySpectrumConfig.I)) OnPropertyChanged(nameof(DisplayCurrent));
     }
     private void RefreshLocalSpectrumStatus()
     {
         DService?.RefreshBackendStatus();
         OnPropertyChanged(nameof(IsLocalSpectrumBackend));
-        OnPropertyChanged(nameof(DisplayCurrent));
-        OnPropertyChanged(nameof(DisplayCurrentUnit));
     }
 
     public void OpenLocalSpectrumWindow(ColorVision.Engine.FlowProcessing.Nodes.LocalSpectrumNode? node = null)
@@ -84,14 +67,14 @@ public partial class DeviceSpectrum
     internal LocalSpectrumParameters BuildLocalSpectrumParameters(bool? eqe = null)
     {
         var settings = DisplayConfig;
-        var electricalInputs = settings.ReadEffectiveElectricalInputs();
+        var electricalInputs = settings.ReadElectricalInputs();
         return new()
         {
             IntegralTime = (float)settings.IntTime, NumberOfAverage = settings.AveNum,
             AutoIntegration = settings.IsAutoIntTime, AutoInitDark = settings.IsAutoDark,
             SelfAdaptionInitDark = settings.IsShutter, IsWithND = settings.IsWithND,
             Eqe = eqe ?? settings.IsLuminousFluxMode, AFactor = settings.Divisor,
-            Voltage = (float)electricalInputs.Voltage, Current = (float)electricalInputs.NativeCurrentAmps
+            Voltage = (float)electricalInputs.Voltage, Current = LocalSpectrumParameters.ToAmperes(electricalInputs.CurrentMilliamps)
         };
     }
 
