@@ -45,8 +45,6 @@ public class SMUBaseNode : CVBaseServerNode, ICVLoopNextNode
 
 	protected STNodeEditText<string> m_ctrl_channel;
 
-	protected STNodeEditText<bool> m_ctrl_closeOut;
-
 	protected string loopName;
 
 	protected SMUChannelType _channel;
@@ -149,7 +147,7 @@ public class SMUBaseNode : CVBaseServerNode, ICVLoopNextNode
 		custom_item.Y += 25;
 		m_ctrl_lpName = CreateStringControl(custom_item, "LoopName:", loopName);
 		custom_item.Y += 25;
-		m_ctrl_closeOut = CreateControl(typeof(STNodeEditText<bool>), custom_item, "关闭输出:", _IsCloseOutput);
+		CreateControl(typeof(STNodeEditText<bool>), custom_item, "关闭输出:", _IsCloseOutput);
 	}
 
 	protected virtual void updateUI()
@@ -172,7 +170,7 @@ public class SMUBaseNode : CVBaseServerNode, ICVLoopNextNode
 
 	protected override void DispatchRemoteCommand(CVTransAction trans, MQActionEvent action, CVBaseEventCmd command)
 	{
-		var start = trans.trans_action.GetStartNode();
+		var start = trans.trans_action.StartNode;
 		RemoteFlowResultTracking.TrackRegistered(trans.trans_action, start, action, command, RemoteResultBinderOverride);
 		CVMQTTRequest request = command.cmd;
 		var target = new RemoteTarget(action.Topic, request.ServiceCode, request.DeviceCode);
@@ -204,7 +202,7 @@ public class SMUBaseNode : CVBaseServerNode, ICVLoopNextNode
 
 	internal static void DispatchRemoteSweep(CVTransAction trans, MQActionEvent action, CVBaseEventCmd command, RemoteFlowResultBinder binder)
 	{
-		var start = trans.trans_action.GetStartNode();
+		var start = trans.trans_action.StartNode;
 		RemoteFlowResultTracking.TrackRegistered(trans.trans_action, start, action, command, binder);
 		var target = new RemoteTarget(action.Topic, command.cmd.ServiceCode, command.cmd.DeviceCode);
 		var channel = (command.cmd.Data as SMUSweepParam)?.DeviceParam?.Channel;
@@ -291,7 +289,7 @@ public class SMUBaseNode : CVBaseServerNode, ICVLoopNextNode
 				updateUI();
 				// Keep the previously published sample stable and bind the next step before dispatch.
 				CVStartCFC previous = trans.trans_action;
-				var next = new CVStartCFC(previous) { WasDispatched = previous.WasDispatched };
+				var next = new CVStartCFC(previous);
 				AddCFCData(next);
 				trans.trans_action = next;
 				DoNextActionEvent(trans);
@@ -448,7 +446,7 @@ public class SMUBaseNode : CVBaseServerNode, ICVLoopNextNode
 		}
 		foreach (RemoteOutput output in run.Remote)
 		{
-			if (trans.trans_action.FlowStatus == StatusTypeEnum.OverTime || trans.IsCanceled)
+			if (trans.trans_action.FlowStatus == FlowStatus.OverTime || trans.IsCanceled)
 				logger.WarnFormat("源表采集结束时设备输出状态待确认，将尝试在原路由关闭输出。Device={0}, SN={1}",
 					output.Target.Device, output.SerialNumber);
 			ObserveCloseOutputTask(CloseRemoteOutputAsync(output));

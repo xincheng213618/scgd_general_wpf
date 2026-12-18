@@ -1,7 +1,6 @@
 ﻿using LocalizedText = global::Spectrum.DisplayText;
 #pragma warning disable CA1822,CS0618
 using ColorVision.UI.Menus;
-using cvColorVision;
 using ScottPlot;
 using Spectrum.Menus;
 using System.Windows;
@@ -24,6 +23,7 @@ namespace Spectrum.Calibration
     public partial class GenerateAmplitudeWindow : Window, IDisposable
     {
         private SpectrometerManager Manager => SpectrometerManager.Instance;
+        private readonly AmplitudeCalibration preview = new(SpectrometerManager.Instance, SpectrometerManager.Instance.Session);
         private readonly CancellationTokenSource windowLifetimeCancellation = new();
         private bool closed;
         private bool disposed;
@@ -60,8 +60,15 @@ namespace Spectrum.Calibration
         {
             AmplitudePlot.Plot.Clear();
 
-            bool hasDark = PlotSamples(Manager.DarkSamples, LocalizedText.Get("暗数据"), System.Drawing.Color.DodgerBlue);
-            bool hasLight = PlotSamples(Manager.LightSamples, LocalizedText.Get("亮数据"), System.Drawing.Color.OrangeRed);
+            string source = preview.Dark.Source switch
+            {
+                "Preview" => LocalizedText.Get("本次标定"),
+                "None" => LocalizedText.Get("未采集"),
+                _ => LocalizedText.Get("打开窗口时的暗谱")
+            };
+            string darkLabel = LocalizedText.Format($"暗数据 ({source})");
+            bool hasDark = PlotSamples(preview.Dark, darkLabel, System.Drawing.Color.DodgerBlue);
+            bool hasLight = PlotSamples(preview.Light, LocalizedText.Get("亮数据"), System.Drawing.Color.OrangeRed);
 
             AmplitudePlot.Plot.ShowLegend();
             AmplitudePlot.Plot.Axes.AutoScale();
@@ -73,7 +80,7 @@ namespace Spectrum.Calibration
             StatusText.Text = LocalizedText.Format($"暗数据: {darkStatus}  |  亮数据: {lightStatus}");
         }
 
-        private bool PlotSamples(SpectrometerManager.CalibrationSamples samples, string label, System.Drawing.Color color)
+        private bool PlotSamples(SpectrumSamples samples, string label, System.Drawing.Color color)
         {
             int count = samples.SampleCount;
             if (count <= 0)
@@ -148,9 +155,7 @@ namespace Spectrum.Calibration
             StatusText.Text = captureDark ? LocalizedText.Get("正在获取暗数据…") : LocalizedText.Get("正在获取亮数据…");
             try
             {
-                int result = captureDark
-                    ? await Manager.CaptureDarkDataAsync(windowLifetimeCancellation.Token)
-                    : await Manager.CaptureLightDataAsync(windowLifetimeCancellation.Token);
+                int result = await preview.CaptureAsync(captureDark, windowLifetimeCancellation.Token);
                 if (closed)
                     return;
 
@@ -162,7 +167,7 @@ namespace Spectrum.Calibration
                 }
                 else
                 {
-                    string error = Spectrometer.GetErrorMessage(result);
+                    string error = Manager.GetOperationErrorMessage(result);
                     StatusText.Text = LocalizedText.Format($"{operation}获取失败：{error}");
                     MessageBox.Show(this, StatusText.Text, LocalizedText.Get("提示"), MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
@@ -200,14 +205,13 @@ namespace Spectrum.Calibration
             StatusText.Text = LocalizedText.Get("正在采集并生成幅值标定文件…");
             try
             {
-                (int captureResult, int generateResult) = await Manager
-                    .GenerateAmplitudeAsync(outputPath, windowLifetimeCancellation.Token);
+                (int captureResult, int generateResult) = await preview.GenerateAsync(outputPath, windowLifetimeCancellation.Token);
                 if (closed)
                     return;
 
                 if (captureResult != 1)
                 {
-                    string error = Spectrometer.GetErrorMessage(captureResult);
+                    string error = Manager.GetOperationErrorMessage(captureResult);
                     StatusText.Text = LocalizedText.Format($"获取亮数据失败：{error}");
                     MessageBox.Show(this, StatusText.Text, LocalizedText.Get("提示"), MessageBoxButton.OK, MessageBoxImage.Warning);
                     return;

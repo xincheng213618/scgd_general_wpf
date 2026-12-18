@@ -215,7 +215,7 @@ public sealed class LocalSpectrumTests
     {
         using var files = new CalibrationFiles();
         var native = new FakeNative();
-        using var session = new LocalSpectrumSession(native);
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore);
         session.Open(files.Config);
 
         session.Capture(new() { IntegralTime = time, AutoInitDark = true }, files.Config);
@@ -234,7 +234,7 @@ public sealed class LocalSpectrumTests
         files.Config.GetDataConfig.Syncfreq = 100;
         files.Config.GetDataConfig.SyncfreqFactor = 3;
         var native = new FakeNative();
-        using var session = new LocalSpectrumSession(native);
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore);
         session.Open(files.Config);
         var parameters = new LocalSpectrumParameters { IntegralTime = requestedTime, NumberOfAverage = 2, AutoInitDark = true };
 
@@ -321,15 +321,15 @@ public sealed class LocalSpectrumTests
                 device.DService = service;
                 device.DisplayConfig.IsLuminousFluxMode = true;
                 device.DisplayConfig.V = 4.5;
-                device.DisplayConfig.I = .025;
+                device.DisplayConfig.I = 25;
                 var source = (DeviceSMU)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSMU));
                 bool sourceCurrent = true;
                 ApplySmuCurrent(17);
 
-                await AssertCaptureAsync(expectedVoltage: 2.5f, expectedAmps: .017f, expectedMilliamps: 17f);
+                await AssertCaptureAsync(expectedVoltage: 2.5f, expectedAmps: .017, expectedMilliamps: 17f);
 
                 sourceCurrent = false;
-                await AssertCaptureAsync(expectedVoltage: 4.5f, expectedAmps: .025f, expectedMilliamps: 25f);
+                await AssertCaptureAsync(expectedVoltage: 4.5f, expectedAmps: .025, expectedMilliamps: 25f);
 
                 sourceCurrent = true;
                 double?[] invalidCurrents = [null, double.NaN];
@@ -337,17 +337,19 @@ public sealed class LocalSpectrumTests
                 {
                     ApplySmuCurrent(17);
                     ApplySmuCurrent(invalidCurrent);
-                    await AssertCaptureAsync(expectedVoltage: 4.5f, expectedAmps: .025f, expectedMilliamps: 25f);
+                    await AssertCaptureAsync(expectedVoltage: 4.5f, expectedAmps: .025, expectedMilliamps: 25f);
                 }
 
-                Assert.Equal(2 + invalidCurrents.Length, native.CaptureCalls);
+                device.DisplayConfig.I = .025;
+                await AssertCaptureAsync(expectedVoltage: 4.5f, expectedAmps: .000025, expectedMilliamps: .025f);
+                Assert.Equal(3 + invalidCurrents.Length, native.CaptureCalls);
                 Assert.False(client.IsConnected);
                 Assert.Equal(DeviceStatusType.Opened, backend.Status);
 
                 void ApplySmuCurrent(double? current) => device.ApplySmuReadings(null, 2.5, current, () => sourceCurrent,
                     sourceDevice: source, sourceChannel: SMUChannelType.A);
 
-                async Task AssertCaptureAsync(float expectedVoltage, float expectedAmps, float expectedMilliamps)
+                async Task AssertCaptureAsync(float expectedVoltage, double expectedAmps, float expectedMilliamps)
                 {
                     var (succeeded, result) = await service.GetDataResultAsync().WaitAsync(TimeSpan.FromSeconds(5));
 
@@ -582,7 +584,7 @@ public sealed class LocalSpectrumTests
             token.WaitHandle.WaitOne();
             finishSample.Wait(CancellationToken.None);
         } };
-        using var session = new LocalSpectrumSession(native);
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore);
         session.Open(files.Config);
         var parameters = new LocalSpectrumParameters { AutoIntegration = true, AutoInitDark = true };
         backend.BeginLocalCommand();
@@ -620,7 +622,7 @@ public sealed class LocalSpectrumTests
     {
         using var files = new CalibrationFiles();
         var native = new FakeNative { AutoTimeCode = code };
-        using var session = new LocalSpectrumSession(native);
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore);
         session.Open(files.Config);
         var parameters = new LocalSpectrumParameters { AutoIntegration = true, AutoInitDark = true };
         if (code == Spectrometer.AutoExposureCancelledErrorCode)
@@ -653,7 +655,7 @@ public sealed class LocalSpectrumTests
         using var files = new CalibrationFiles();
         var config = files.Config;
         var native = new FakeNative();
-        using var session = new LocalSpectrumSession(native);
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore);
         session.Open(config);
         var result = session.Capture(new() { AutoIntegration = true, AutoInitDark = true }, config);
         Assert.Equal(240, result.IntegralTime);
@@ -679,7 +681,7 @@ public sealed class LocalSpectrumTests
         var native = new FakeNative();
         var port = new FakeShutterPort(native.Calls) { DarkCommand = reverseLocalShutter ? "b" : "a" };
         var wheel = new FakeFilterWheel(native.Calls, files.Config.ShutterCfg);
-        using var session = new LocalSpectrumSession(native, shutter: new(_ => port, _ => wheel, ms =>
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore, shutter: new(_ => port, _ => wheel, ms =>
         {
             Assert.Equal(files.Config.ShutterCfg.DelayTime, ms);
             native.Calls.Add("shutter-settled");
@@ -726,7 +728,7 @@ public sealed class LocalSpectrumTests
         files.Config.ShutterCfg.ReverseLocalShutter = reverseLocalShutter;
         var native = new FakeNative();
         var port = new FakeShutterPort(native.Calls);
-        using var session = new LocalSpectrumSession(native, shutter: new(_ => port, waitForSettle: _ => { }));
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore, shutter: new(_ => port, waitForSettle: _ => { }));
         session.Open(files.Config);
         string[] expectedCommands = reverseLocalShutter ? ["b", "a"] : ["a", "b"];
 
@@ -946,7 +948,7 @@ public sealed class LocalSpectrumTests
                 return [succeeded == (command == "a") ? "turn on" : "turn off"];
             }
         }, _ => { wheelAcquisitions++; return wheel; }, _ => { });
-        using var session = new LocalSpectrumSession(native, shutter: shutter);
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore, shutter: shutter);
         session.Open(files.Config);
         var error = Assert.Throws<InvalidOperationException>(() => session.Capture(new() { AutoInitDark = true }, files.Config));
         string[] expected = ["smoothing", "wave", "magnitude", "shutter-dark"];
@@ -970,7 +972,7 @@ public sealed class LocalSpectrumTests
         files.Config.IsShutterEnable = true;
         var native = new FakeNative();
         var port = new FakeShutterPort(native.Calls) { Reply = _ => [failsWhenBlocking ? "turn off" : "turn on"] };
-        using var session = new LocalSpectrumSession(native, shutter: new(_ => port, waitForSettle: _ => { }));
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore, shutter: new(_ => port, waitForSettle: _ => { }));
         session.Open(files.Config);
         Assert.Throws<InvalidOperationException>(() => session.Capture(new() { AutoIntegration = true, AutoInitDark = true }, files.Config));
         Assert.Equal(new[] { "a", "b" }, port.Commands);
@@ -987,7 +989,7 @@ public sealed class LocalSpectrumTests
         using var files = new CalibrationFiles();
         files.Config.IsShutterEnable = true;
         var native = new FakeNative { DarkValue = 17 };
-        using var session = new LocalSpectrumSession(native, shutter: new(_ => new FakeShutterPort(native.Calls), waitForSettle: _ => { }));
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore, shutter: new(_ => new FakeShutterPort(native.Calls), waitForSettle: _ => { }));
         session.Open(files.Config);
         session.Dark(new() { IntegralTime = 55 }, files.Config);
         native.DarkValue = 99;
@@ -996,6 +998,7 @@ public sealed class LocalSpectrumTests
 
         Assert.Throws<InvalidOperationException>(() => session.Capture(new() { AutoIntegration = true, AutoInitDark = true }, files.Config));
         Assert.Equal(new[] { (55f, 1), (100f, 1) }, native.DarkCaptureSettings);
+        Assert.Equal(17, files.DarkStore.LoadMeasured(files.Config.SN)!.Samples.Span[0]);
 
         native.CaptureFails = false;
         session.Capture(new(), files.Config);
@@ -1207,6 +1210,273 @@ public sealed class LocalSpectrumTests
         Assert.Equal(0, settleCalls);
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MeasuredDarkSurvivesANewSessionWithBothZeroingOptionsOff(bool auto)
+    {
+        using var files = new CalibrationFiles();
+        var config = files.Config;
+        var native = new FakeNative { DarkValue = 123.5f };
+        var settings = new LocalSpectrumParameters { IntegralTime = 19, NumberOfAverage = 10, AutoInitDark = auto };
+        using (var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore))
+        {
+            session.Open(config);
+            if (auto) session.Capture(settings, config);
+            else session.Dark(settings, config);
+        }
+        var saved = files.DarkStore.LoadMeasured(config.SN)!;
+        Assert.Equal(19, saved.IntegralTime);
+        Assert.Equal(10, saved.NumberOfAverage);
+        Assert.Equal(2, saved.Samples.Length);
+        Assert.Null(files.DarkStore.Load(config.SN));
+        Assert.Equal(files.DarkPath, Assert.Single(Directory.GetFiles(files.DarkStoreDirectory)));
+        Assert.Equal(1, native.DarkCalls);
+
+        var next = new FakeNative();
+        using var reopened = new LocalSpectrumSession(next, adaptiveDarkStore: files.DarkStore);
+        config.SN = " test-spectrum ";
+        reopened.Open(config);
+        reopened.Capture(new() { IntegralTime = 19, NumberOfAverage = 10, Eqe = true, Current = 0.001f, AFactor = 0.857 }, config);
+        Assert.Equal([123.5f, 123.5f, 0], next.LastCaptureDark[..3]);
+        Assert.Equal(0, next.DarkCalls);
+        reopened.Close();
+        config.SN = next.Serial = "OTHER-SPECTRUM";
+        reopened.Open(config);
+        reopened.Capture(new(), config);
+        Assert.Equal(0, next.LastCaptureDark[0]);
+        reopened.Close();
+        config.SN = next.Serial = "TEST-SPECTRUM";
+        config.SpectrometerType = EngineSpectrometerType.LightModule;
+        reopened.Open(config);
+        reopened.Capture(new(), config);
+        Assert.Equal(0, next.LastCaptureDark[0]);
+    }
+
+    [Fact]
+    public void AdaptiveReadIsTemporaryAndNeverOverwritesMeasuredDark()
+    {
+        using var files = new CalibrationFiles();
+        var config = files.Config;
+        config.SelfAdaptionInitDark.StepCount = 1;
+        var native = new FakeNative { DarkValue = 7 };
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore);
+        session.Open(config);
+        session.Dark(new(), config);
+        native.DarkSampleValue = time => time;
+        session.InitAutoDark(config);
+        session.Close();
+        session.Open(config);
+        session.Capture(new(), config);
+        Assert.Equal(7, native.LastCaptureDark[0]);
+        var both = new LocalSpectrumParameters { IntegralTime = 150, AutoInitDark = true, SelfAdaptionInitDark = true };
+        var snapshot = File.ReadAllBytes(files.DarkPath);
+        using (File.Open(files.DarkPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            Assert.Equal("Adaptive", DarkSource(session.Capture(both, config)));
+            Assert.Equal([150, 150, 0], native.LastCaptureDark[..3]);
+            Assert.Equal("Measured", DarkSource(session.Capture(new(), config)));
+            Assert.Equal(7, native.LastCaptureDark[0]);
+            session.Capture(new() { IntegralTime = 125, SelfAdaptionInitDark = true }, config);
+            Assert.Equal(125, native.LastCaptureDark[0]);
+        }
+        Assert.Equal(snapshot, File.ReadAllBytes(files.DarkPath));
+        Assert.Equal(files.DarkPath, Assert.Single(Directory.GetFiles(files.DarkStoreDirectory)));
+        session.Close();
+        session.Open(config);
+        session.Capture(new(), config);
+        Assert.Equal([7, 7, 0], native.LastCaptureDark[..3]);
+        Assert.Equal(3, native.DarkCalls);
+        native.DarkSampleValue = null;
+        native.DarkValue = 42;
+        session.Capture(new() { AutoInitDark = true }, config);
+        session.Close();
+        session.Open(config);
+        session.Capture(new(), config);
+        Assert.Equal(42, native.LastCaptureDark[0]);
+        session.Capture(new() { IntegralTime = 175, SelfAdaptionInitDark = true }, config);
+        Assert.Equal(175, native.LastCaptureDark[0]);
+        session.Capture(new(), config);
+        Assert.Equal(42, native.LastCaptureDark[0]);
+        Assert.Equal(4, native.DarkCalls);
+    }
+
+    [Fact]
+    public void LegacyAdaptiveTableDoesNotBecomeAMeasuredZeroAndSurvivesNewZero()
+    {
+        using var files = new CalibrationFiles();
+        Directory.CreateDirectory(files.DarkStoreDirectory);
+        using (var writer = new BinaryWriter(File.Create(Path.Combine(files.DarkStoreDirectory, files.Config.SN + ".dat"))))
+        {
+            writer.Write(2UL);
+            foreach (float time in new[] { 100f, 200f })
+            {
+                writer.Write(time);
+                for (int i = 0; i < 2048; i++) writer.Write(i < 2 ? time + i : 0f);
+            }
+        }
+        var native = new FakeNative();
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore);
+        session.Open(files.Config);
+        session.Capture(new() { SelfAdaptionInitDark = true, IntegralTime = 125 }, files.Config);
+        Assert.Equal([125, 126, 0], native.LastCaptureDark[..3]);
+        Assert.Null(files.DarkStore.LoadMeasured(files.Config.SN));
+        session.Close();
+        session.Open(files.Config);
+        Assert.Equal("None", DarkSource(session.Capture(new(), files.Config)));
+        Assert.Equal([0, 0, 0], native.LastCaptureDark[..3]);
+        Assert.Equal(0, native.DarkCalls);
+        native.DarkValue = 11;
+        session.Dark(new(), files.Config);
+        session.Close();
+        session.Open(files.Config);
+        session.Capture(new() { SelfAdaptionInitDark = true, IntegralTime = 125 }, files.Config);
+        Assert.Equal([125, 126, 0], native.LastCaptureDark[..3]);
+        session.Capture(new(), files.Config);
+        Assert.Equal([11, 11, 0], native.LastCaptureDark[..3]);
+    }
+
+    [Theory]
+    [InlineData("missing")]
+    [InlineData("range")]
+    [InlineData("count")]
+    public void UnusableAdaptiveTableOnlyFallsBackToAMatchingMeasuredDark(string fault)
+    {
+        using var files = new CalibrationFiles();
+        var config = files.Config;
+        var native = new FakeNative { DarkValue = 11 };
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore);
+        session.Open(config);
+        var adaptive = new LocalSpectrumParameters { IntegralTime = 19, NumberOfAverage = 10, SelfAdaptionInitDark = true };
+        Assert.Contains("初始化", Assert.Throws<InvalidOperationException>(() => session.Capture(adaptive, config)).Message);
+        session.Dark(new() { IntegralTime = 19, NumberOfAverage = 10 }, config);
+        if (fault != "missing")
+        {
+            config.SelfAdaptionInitDark.StepCount = 1;
+            config.SelfAdaptionInitDark.BeginIntegralTime = fault == "range" ? 100 : 10;
+            native.DarkCount = fault == "count" ? 1 : 2;
+            native.DarkValue = 80;
+            session.InitAutoDark(config);
+        }
+        session.Close();
+        session.Open(config);
+        int calls = native.DarkCalls;
+        Assert.Equal("MeasuredFallback", DarkSource(session.Capture(adaptive, config)));
+        Assert.Equal([11, 11, 0], native.LastCaptureDark[..3]);
+        adaptive.IntegralTime = 20;
+        Assert.Throws<InvalidOperationException>(() => session.Capture(adaptive, config));
+        adaptive.IntegralTime = 19;
+        adaptive.NumberOfAverage = 1;
+        Assert.Throws<InvalidOperationException>(() => session.Capture(adaptive, config));
+        Assert.Equal(calls, native.DarkCalls);
+        Assert.Equal(1, native.CaptureCalls);
+    }
+
+    private static string? DarkSource(LocalSpectrumCapture result) =>
+        Newtonsoft.Json.Linq.JObject.Parse(result.AcquisitionParametersJson!)["Dark"]?["Source"]?.ToString();
+
+    [Theory]
+    [InlineData("file")]
+    [InlineData("sample")]
+    [InlineData("capture")]
+    [InlineData("cancel")]
+    public void FailedOrCanceledZeroKeepsPreviousSpectrumInMemoryAndOnDisk(string fault)
+    {
+        using var files = new CalibrationFiles();
+        var native = new FakeNative { DarkValue = 17 };
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore);
+        session.Open(files.Config);
+        session.Dark(new(), files.Config);
+        native.DarkValue = fault == "sample" ? float.NaN : 98;
+        if (fault == "file")
+        {
+            using var locked = File.Open(files.DarkPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            Assert.Contains("保存暗谱失败", Assert.Throws<InvalidOperationException>(() => session.Dark(new(), files.Config)).Message);
+        }
+        else if (fault == "cancel")
+        {
+            using var stop = new CancellationTokenSource();
+            native.OnCapture = stop.Cancel;
+            Assert.Equal(401, session.Capture(new() { AutoInitDark = true }, files.Config, stop.Token).Data.fPL.Length);
+            native.OnCapture = null;
+        }
+        else
+        {
+            native.CaptureFails = fault == "capture";
+            Assert.Throws<InvalidOperationException>(() => session.Capture(new() { AutoInitDark = true }, files.Config));
+            native.CaptureFails = false;
+        }
+        session.Capture(new(), files.Config);
+        Assert.Equal(17, native.LastCaptureDark[0]);
+        Assert.Single(Directory.GetFiles(files.DarkStoreDirectory));
+        session.Close();
+        session.Open(files.Config);
+        session.Capture(new(), files.Config);
+        Assert.Equal(17, native.LastCaptureDark[0]);
+    }
+
+    [Theory]
+    [InlineData("checksum")]
+    [InlineData("truncated")]
+    [InlineData("wrong-device")]
+    [InlineData("count")]
+    public void UnusableSavedDarkRequiresNewZeroOrResetBeforeMeasurement(string fault)
+    {
+        using var files = new CalibrationFiles();
+        var native = new FakeNative { DarkValue = 11, DarkCount = fault == "count" ? 1 : 2 };
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore);
+        session.Open(files.Config);
+        session.Dark(new(), files.Config);
+        session.Close();
+        string file = files.DarkPath;
+        if (fault == "truncated")
+        {
+            using var stream = File.OpenWrite(file);
+            stream.SetLength(18);
+        }
+        if (fault == "checksum")
+        {
+            byte[] bytes = File.ReadAllBytes(file);
+            bytes[^1] ^= 1;
+            File.WriteAllBytes(file, bytes);
+        }
+        if (fault == "wrong-device")
+        {
+            files.Config.SN = native.Serial = "OTHER";
+            File.Move(file, file.Replace("TEST-SPECTRUM", "OTHER", StringComparison.Ordinal));
+        }
+        session.Open(files.Config);
+        Assert.Contains("重新校零", Assert.Throws<InvalidOperationException>(() => session.Capture(new(), files.Config)).Message);
+        Assert.Equal(0, native.CaptureCalls);
+        native.DarkCount = 2;
+        bool reset = fault is "wrong-device" or "truncated";
+        if (reset) session.ResetDark(files.Config);
+        else session.Dark(new(), files.Config);
+        session.Capture(new(), files.Config);
+        Assert.Equal(reset ? 0 : 11, native.LastCaptureDark[0]);
+    }
+
+    [Fact]
+    public void FailedResetKeepsBothTheActiveSpectrumAndAdaptiveTable()
+    {
+        using var files = new CalibrationFiles();
+        files.Config.SelfAdaptionInitDark.StepCount = 1;
+        var native = new FakeNative { DarkValue = 18 };
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore);
+        session.Open(files.Config);
+        session.Dark(new(), files.Config);
+        native.DarkValue = 80;
+        session.InitAutoDark(files.Config);
+        using (File.Open(files.DarkPath, FileMode.Open, FileAccess.Read, FileShare.Read))
+            Assert.Throws<InvalidOperationException>(() => session.ResetDark(files.Config));
+        session.Close();
+        session.Open(files.Config);
+        session.Capture(new(), files.Config);
+        Assert.Equal(18, native.LastCaptureDark[0]);
+        session.Capture(new() { SelfAdaptionInitDark = true }, files.Config);
+        Assert.Equal(80, native.LastCaptureDark[0]);
+    }
+
     [Fact]
     public void ResetDarkClearsManualAndAdaptiveDataWithoutReconnectingOrChangingCalibration()
     {
@@ -1236,6 +1506,8 @@ public sealed class LocalSpectrumTests
 
         session.Close();
         session.Open(files.Config);
+        session.Capture(new(), files.Config);
+        Assert.All(native.LastCaptureDark, value => Assert.Equal(0, value));
         Assert.Contains("初始化", Assert.Throws<InvalidOperationException>(() => session.Capture(new() { SelfAdaptionInitDark = true }, files.Config)).Message);
         session.InitAutoDark(files.Config);
         session.Capture(new() { SelfAdaptionInitDark = true }, files.Config);
@@ -1438,7 +1710,7 @@ public sealed class LocalSpectrumTests
         }
         var wheel = new FakeNd();
         var native = new FakeNative { OnAutoTime = _ => { }, AutoTimes = new([1, 100]) };
-        using var session = new LocalSpectrumSession(native, nd: new(_ => wheel));
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: first.DarkStore, nd: new(_ => wheel));
         session.Open(first.Config);
         var result = session.Capture(new() { IsWithND = true, AutoIntegration = true, AutoInitDark = true, Eqe = eqe, Current = 1 }, first.Config);
         Assert.Equal(measuringHole, result.NDPort);
@@ -1499,7 +1771,7 @@ public sealed class LocalSpectrumTests
         var wheel = new FakeNd { Port = 1, FailRestore = restoreFails };
         var native = new FakeNative { DarkCode = 0 };
         int wheelAcquisitions = 0;
-        using var session = new LocalSpectrumSession(native, nd: new(_ => { wheelAcquisitions++; return wheel; }));
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore, nd: new(_ => { wheelAcquisitions++; return wheel; }));
         session.Open(files.Config);
         var error = Assert.Throws<InvalidOperationException>(() => session.Capture(new() { IsWithND = true, AutoInitDark = true }, files.Config));
         Assert.Equal(new[] { 4, 1 }, wheel.Moves);
@@ -1520,7 +1792,7 @@ public sealed class LocalSpectrumTests
         var wheel = new FakeNd();
         using var stopped = new CancellationTokenSource();
         var native = new FakeNative { AutoTimes = new([1, 1500]), OnAutoTime = _ => { if (cancel && wheel.Port == 1) stopped.Cancel(); } };
-        using var session = new LocalSpectrumSession(native, nd: new(_ => wheel));
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore, nd: new(_ => wheel));
         session.Open(files.Config);
         var parameters = new LocalSpectrumParameters { IsWithND = true, AutoIntegration = true, AutoInitDark = true };
         if (cancel) Assert.Throws<OperationCanceledException>(() => session.Capture(parameters, files.Config, stopped.Token));
@@ -1544,7 +1816,7 @@ public sealed class LocalSpectrumTests
         files.Config.NDConfig.EnableResetND = true;
         var wheel = new FakeNd { Port = 1 };
         var native = new FakeNative { AutoTimes = new([100]), CaptureFails = true, DarkValue = 40 };
-        using var session = new LocalSpectrumSession(native, nd: new(_ => wheel));
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore, nd: new(_ => wheel));
         session.Open(files.Config);
         session.Dark(new(), files.Config);
         wheel.Moves.Clear();
@@ -1559,6 +1831,7 @@ public sealed class LocalSpectrumTests
         Assert.Equal(restoreFails ? 0 : 1, wheel.Port);
         Assert.Equal(1, native.CaptureCalls);
         Assert.Equal(7, native.LastCaptureDark[0]);
+        Assert.Equal(40, files.DarkStore.LoadMeasured(files.Config.SN)!.Samples.Span[0]);
         if (restoreFails)
         {
             Assert.Contains("恢复初始孔位 1 失败", error.Message);
@@ -1589,6 +1862,192 @@ public sealed class LocalSpectrumTests
         Assert.Throws<InvalidOperationException>(() => session.Capture(new() { IsWithND = true, AutoIntegration = true }, files.Config));
         Assert.Empty(wheel.Moves);
         Assert.Equal(0, native.CaptureCalls);
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(3)]
+    public void SharedDualWheelDarkNeverRestoresTheAttenuatorInsteadOfTheLightPath(int nd)
+    {
+        WithSharedDualWheel(nd, 5, 9, (session, scope, wheel, native) =>
+        {
+            native.OnDark = () => Assert.Equal(5, wheel.Port);
+            native.OnCapture = () => Assert.Equal(9, wheel.Port);
+            var result = session.Capture(new() { AutoInitDark = true }, scope.Configuration, opticalScope: scope);
+            Assert.Equal(nd, result.NDPort);
+            Assert.Equal([5, 9], wheel.Moves);
+        });
+    }
+
+    [Theory]
+    [InlineData(1, 5, 9)]
+    [InlineData(3, 5, 9)]
+    [InlineData(2, 8, 7)]
+    public void SharedDualWheelUsesConfiguredLightForSearchAndCaptureAndKeepsNdAcrossShots(int nd, int dark, int light)
+    {
+        WithSharedDualWheel(nd, dark, light, (session, scope, wheel, native) =>
+        {
+            var config = scope.Configuration;
+            native.OnAutoTime = _ => Assert.Equal(light, wheel.Port);
+            native.OnDark = () => Assert.Equal(dark, wheel.Port);
+            native.OnCapture = () => Assert.Equal(light, wheel.Port);
+            for (int shot = 0; shot < 2; shot++)
+            {
+                var result = session.Capture(new() { AutoIntegration = true, AutoInitDark = true }, config, opticalScope: scope);
+                Assert.Equal(nd, result.NDPort);
+                Assert.Equal("selected", result.NdCalibration?.GroupName);
+                Assert.Equal(config.CalibrationGroups[1].MaguideFile, native.MagnitudePath);
+                Assert.Equal(light, wheel.Port);
+            }
+            Assert.Equal([light, dark, light, dark, light], wheel.Moves);
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SharedDualWheelStopsBeforeCaptureWhenMeasurementCannotBeConfirmed(bool beforeSearch)
+    {
+        WithSharedDualWheel(1, 5, 9, (session, scope, wheel, native) =>
+        {
+            wheel.FailPort = 9;
+            var error = Assert.Throws<InvalidOperationException>(() =>
+                session.Capture(new() { AutoIntegration = beforeSearch, AutoInitDark = true }, scope.Configuration, opticalScope: scope));
+            Assert.Contains("9", error.Message);
+            Assert.Equal(beforeSearch ? 0 : 1, native.DarkCalls);
+            Assert.DoesNotContain("auto", native.Calls);
+            Assert.Equal(0, native.CaptureCalls);
+        });
+    }
+
+    [Fact]
+    public void SharedDualWheelKeepsAutomaticNdOnTheAttenuatorAndForgetsItOnWheelReconnect()
+    {
+        WithSharedDualWheel(1, 5, 9, (session, scope, wheel, native) =>
+        {
+            var config = scope.Configuration;
+            config.NDConfig.EnableResetND = true;
+            native.AutoTimes = new([20, 220]);
+            var result = session.Capture(new() { IsWithND = true, AutoIntegration = true, AutoInitDark = true }, config, opticalScope: scope);
+            Assert.Equal([9, 0, 1, 5, 9], wheel.Moves);
+            Assert.Equal(1, result.NDPort);
+            Assert.Equal("selected", result.NdCalibration?.GroupName);
+
+            var binding = scope.Nd!;
+            binding.ExecuteLocal("Close", null, autoConnect: false);
+            binding.ExecuteLocal("Open", null, autoConnect: true);
+            Assert.Contains("尚未确认 ND", Assert.Throws<InvalidOperationException>(() =>
+                session.Capture(new() { AutoInitDark = true }, config, opticalScope: scope)).Message);
+            Assert.Equal(1, native.CaptureCalls);
+            Assert.Equal(1, native.DarkCalls);
+        });
+    }
+
+    [Fact]
+    public void SharedDualWheelRejectsShutterPositionsInAutomaticNdRates()
+    {
+        WithSharedDualWheel(1, 5, 9, (session, scope, wheel, native) =>
+        {
+            scope.Configuration.NDConfig.LocalNDRates![9] = 10;
+            Assert.Contains("光路轮", Assert.Throws<InvalidOperationException>(() =>
+                session.Capture(new() { IsWithND = true, AutoIntegration = true }, scope.Configuration, opticalScope: scope)).Message);
+            Assert.Empty(wheel.Moves);
+            Assert.DoesNotContain("auto", native.Calls);
+        });
+    }
+
+    [Theory]
+    [InlineData("manual")]
+    [InlineData("adaptive")]
+    [InlineData("failure")]
+    [InlineData("cancel")]
+    [InlineData("restore")]
+    public void SharedDualWheelReturnsToMeasurementEvenWhenStartingAtDarkOrSamplingFails(string mode)
+    {
+        WithSharedDualWheel(5, 5, 9, (session, scope, wheel, native) =>
+        {
+            using var stop = new CancellationTokenSource();
+            native.OnDark = () =>
+            {
+                Assert.Equal(5, wheel.Port);
+                if (mode == "cancel") stop.Cancel();
+                if (mode == "restore") wheel.FailPort = 9;
+            };
+            var config = scope.Configuration;
+            void Zero() => session.Dark(new(), config, opticalScope: scope, cancellationToken: stop.Token);
+            switch (mode)
+            {
+                case "manual": Zero(); break;
+                case "adaptive": session.InitAutoDark(config, scope); break;
+                case "failure":
+                    native.DarkCode = 0;
+                    Assert.Contains("光谱校零", Assert.Throws<InvalidOperationException>(Zero).Message);
+                    break;
+                case "cancel": Assert.Throws<OperationCanceledException>(Zero); break;
+                case "restore":
+                    Assert.Contains("恢复", Assert.Throws<InvalidOperationException>(Zero).Message);
+                    break;
+            }
+            Assert.Equal(mode == "adaptive" ? 2 : 1, native.DarkCalls);
+            Assert.Equal(9, wheel.Moves.Last());
+            Assert.Equal(mode == "restore" ? 5 : 9, wheel.Port);
+            Assert.Equal(0, native.CaptureCalls);
+        });
+    }
+
+    private static void WithSharedDualWheel(int initial, int dark, int light,
+        Action<LocalSpectrumSession, LocalSpectrumOpticalScope, FakeDirectNdTransport, FakeNative> run)
+    {
+        using var files = new CalibrationFiles();
+        using var selected = new CalibrationFiles();
+        WpfTestHost.Invoke(() =>
+        {
+            var managerField = typeof(ServiceManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
+            object? previousManager = managerField.GetValue(null);
+            var previousConfig = ConfigService.Instance;
+            try
+            {
+                ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false });
+                var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
+                managerField.SetValue(null, manager);
+                manager.DeviceServices = [];
+                var transport = new FakeDirectNdTransport { Port = initial };
+                var settings = new ConfigCfwPort { SzComName = "COM7649", IsAutoOpen = false, Ports = 12, Delay = 0, RetryCount = 0 };
+                var resource = new SysResourceModel { Id = -2, Code = $"dual-{Guid.NewGuid():N}", Type = (int)ServiceTypes.FilterWheel, Value = JsonConvert.SerializeObject(settings) };
+                using var wheel = new DeviceCfwPort(resource, new LocalCfwPortSession(transport));
+                wheel.DisplayConfig.UseLocalCfwPort = true;
+                wheel.DisplayConfig.WheelCount = 2;
+                wheel.DisplayConfig.SecondWheelStart = 5;
+                var config = files.Config;
+                ConfigureNd(config, selected.Config);
+                config.CalibrationGroups[1].GroupName = "selected";
+                config.CalibrationGroups[1].NDHoleIndex = initial < 5 ? initial : 1;
+                config.NDConfig.IsBingNDDevice = true;
+                config.NDConfig.NDBindDeviceCode = wheel.Code;
+                config.NDConfig.DarkNDPort = -1;
+                config.IsShutterEnable = true;
+                config.ShutterCfg.UseFilterWheel = true;
+                config.ShutterCfg.FilterWheelDeviceCode = wheel.Code;
+                config.ShutterCfg.DarkPort = dark;
+                config.ShutterCfg.MeasurementPort = light;
+                config.SelfAdaptionInitDark.StepCount = 1;
+                config.Code = $"dual-spectrum-{Guid.NewGuid():N}";
+                var spectrum = (DeviceSpectrum)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSpectrum));
+                spectrum.SysResourceModel = new SysResourceModel { Id = -3, Code = config.Code, Type = (int)ServiceTypes.Spectrum };
+                spectrum.Config = config;
+                manager.DeviceServices = [spectrum, wheel];
+                var native = new FakeNative();
+                using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore);
+                var scope = LocalSpectrumOpticalScope.Capture(spectrum, config);
+                session.Open(config, opticalScope: scope);
+                run(session, scope, transport, native);
+            }
+            finally
+            {
+                managerField.SetValue(null, previousManager);
+                ConfigService.SetInstance(previousConfig);
+            }
+        });
     }
 
     [Theory]
@@ -1644,7 +2103,7 @@ public sealed class LocalSpectrumTests
 
                 void ReplaceWheel() => manager.DeviceServices = [spectrum, replacement];
                 var native = new FakeNative { OnDark = ReplaceWheel };
-                using var session = new LocalSpectrumSession(native);
+                using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore);
                 var scope = LocalSpectrumOpticalScope.Capture(spectrum, config);
                 if (timing == "before open")
                 {
@@ -1794,7 +2253,7 @@ public sealed class LocalSpectrumTests
     {
         using var files = new CalibrationFiles();
         var native = new FakeNative { SmoothingCode = selectionCode };
-        using var session = new LocalSpectrumSession(native);
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore);
         session.Open(files.Config);
         files.Config.GetDataConfig.SmoothingMethod = SpectrumSmoothingMethod.SavitzkyGolay;
         files.Config.GetDataConfig.FilterBW = width;
@@ -1802,6 +2261,66 @@ public sealed class LocalSpectrumTests
         Assert.Equal(0, native.CaptureCalls);
         Assert.Equal(0, native.DarkCalls);
         Assert.DoesNotContain("wave", native.Calls);
+    }
+
+    [Theory]
+    [InlineData(379f, 780f)]
+    [InlineData(380f, 780.1f)]
+    [InlineData(400f, 400f)]
+    [InlineData(400.05f, 700f)]
+    [InlineData(float.NaN, 780f)]
+    public void InvalidRangeStopsBeforeCalibrationAndDark(float start, float end)
+    {
+        using var files = new CalibrationFiles();
+        var native = new FakeNative();
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore);
+        session.Open(files.Config);
+        files.Config.GetDataConfig.SetWL1 = start;
+        files.Config.GetDataConfig.SetWL2 = end;
+        var error = Assert.Throws<InvalidOperationException>(() => session.Capture(new() { AutoInitDark = true }, files.Config));
+        Assert.Contains("0.1 nm", error.Message);
+        Assert.Equal(0, native.CaptureCalls);
+        Assert.Equal(0, native.DarkCalls);
+        Assert.DoesNotContain("wave", native.Calls);
+    }
+
+    [Theory]
+    [InlineData(EngineSpectrometerType.CMvSpectra)]
+    [InlineData(EngineSpectrometerType.Gaolitong)]
+    [InlineData(EngineSpectrometerType.LightModule)]
+    public void OnlySp100ReceivesDarkWindowSettingsAndDisablingReachesNative(EngineSpectrometerType type)
+    {
+        using var files = new CalibrationFiles();
+        files.Config.SpectrometerType = type;
+        files.Config.SetEmissionSP100Config.IsEnabled = true;
+        var native = new FakeNative();
+        using var session = new LocalSpectrumSession(native);
+        session.Open(files.Config);
+        session.Capture(new(), files.Config);
+        files.Config.SetEmissionSP100Config.IsEnabled = false;
+        session.Capture(new(), files.Config);
+        session.Capture(new(), files.Config);
+        if (type == EngineSpectrometerType.CMvSpectra)
+            Assert.Equal([true, true, false], native.Sp100Settings);
+        else
+            Assert.Empty(native.Sp100Settings);
+    }
+
+    [Fact]
+    public void BadAutomaticDarkCountPreventsCaptureAndRestoresPreviousDark()
+    {
+        using var files = new CalibrationFiles();
+        var native = new FakeNative { DarkValue = 17 };
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore);
+        session.Open(files.Config);
+        session.Dark(new(), files.Config);
+        native.DarkValue = 87;
+        native.DarkCount = 1;
+        var error = Assert.Throws<InvalidOperationException>(() => session.Capture(new() { AutoInitDark = true }, files.Config));
+        Assert.Contains("波长标定点数", error.Message);
+        Assert.Equal(0, native.CaptureCalls);
+        session.Capture(new(), files.Config);
+        Assert.Equal(17, native.LastCaptureDark[0]);
     }
 
     [Fact]
@@ -1837,9 +2356,11 @@ public sealed class LocalSpectrumTests
         public List<(float Time, int Average)> DarkCaptureSettings = [];
         public bool CaptureFails;
         public COLOR_PARA_EQE? EqeData;
-        public (float Voltage, float Current) EqeElectricalInputs;
+        public (float Voltage, double Current) EqeElectricalInputs;
         public Action? OnCapture;
         public int SmoothingCode = 1;
+        public int DarkCount = 2;
+        public List<bool> Sp100Settings { get; } = [];
         public (SpectrumSmoothingMethod Method, int Width) Smoothing;
         public (SpectrumSmoothingMethod Method, int Width) CaptureSmoothing;
         public Action? OnLoadMagnitude;
@@ -1858,7 +2379,11 @@ public sealed class LocalSpectrumTests
         public int LoadWavelength(IntPtr h, string path) { Calls.Add("wave"); return 1; }
         public string? MagnitudePath;
         public int LoadMagnitude(IntPtr h, string path) { Calls.Add("magnitude"); MagnitudePath = path; OnLoadMagnitude?.Invoke(); return 1; }
-        public int Configure(IntPtr h, ColorVision.Engine.Services.Devices.Spectrum.Configs.SetEmissionSP100Config c) => 1;
+        public int Configure(IntPtr h, ColorVision.Engine.Services.Devices.Spectrum.Configs.SetEmissionSP100Config c)
+        {
+            Sp100Settings.Add(c.IsEnabled);
+            return 1;
+        }
         public int ConfigureSmoothing(IntPtr h, SpectrumSmoothingMethod method, int filterWidth)
         { Calls.Add("smoothing"); Smoothing = (method, filterWidth); return SmoothingCode; }
         public Action<CancellationToken>? OnAutoTime;
@@ -1874,7 +2399,7 @@ public sealed class LocalSpectrumTests
             DarkAverage = avg;
             DarkCaptureSettings.Add((time, avg));
             OnDark?.Invoke();
-            sampleCount = DarkCode == 1 ? 2 : 0;
+            sampleCount = DarkCode == 1 ? DarkCount : 0;
             Array.Fill(data, DarkSampleValue?.Invoke(time) ?? DarkValue, 0, sampleCount);
             return DarkCode;
         }
@@ -1921,12 +2446,13 @@ public sealed class LocalSpectrumTests
     private sealed class FakeDirectNdTransport : ILocalCfwPortTransport
     {
         internal int Port;
+        internal int? FailPort;
         internal List<int> Moves { get; } = [];
         internal int OpenCalls { get; private set; }
         internal int CloseCalls { get; private set; }
         public void Open(LocalCfwPortConnection config) => OpenCalls++;
         public void Close() => CloseCalls++;
-        public void SetPort(int port) { Moves.Add(port); Port = port; }
+        public void SetPort(int port) { Moves.Add(port); if (FailPort != port) Port = port; }
         public int ReadPort(int timeout) => Port;
     }
 
@@ -1951,6 +2477,7 @@ public sealed class LocalSpectrumTests
     {
         public ConfigSpectrum Config { get; } = LocalSpectrumTests.Config();
         public string DarkStoreDirectory { get; } = Path.Combine(Path.GetTempPath(), $"local-spectrum-dark-{Guid.NewGuid():N}");
+        public string DarkPath => Path.Combine(DarkStoreDirectory, Config.SN + ".dat");
         public SpectrumAdaptiveDarkStore DarkStore => new(DarkStoreDirectory);
         public CalibrationFiles()
         {

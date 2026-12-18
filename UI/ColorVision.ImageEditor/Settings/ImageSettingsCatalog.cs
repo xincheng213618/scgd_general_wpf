@@ -80,16 +80,14 @@ namespace ColorVision.ImageEditor.Settings
                     }
                 };
             }
-            if (view.IEditorToolFactory.GetIEditorTool<DisplayShaderFilterEditorTool>() is { } shader)
+            var shader = view.EditorContext.ProcessingContext.DisplayEffects.Shader;
+            yield return new(SettingsText.Filters, SettingsText.Filters, shader.State)
             {
-                yield return new(SettingsText.Filters, SettingsText.Filters, shader.State)
-                {
-                    Id = "shader", OwnerId = "ImageEditor", CategoryId = ImageSettingsCategories.Filters,
-                    Scope = ImageSettingsScope.CurrentView, Order = 30,
-                    Description = shader.HasExternalPersistence ? SettingsText.ExternalHint : SettingsText.CurrentOnly,
-                    Actions = new[] { new ImageSettingsAction(SettingsText.RestoreDefaults, shader.RestoreDefaults), new ImageSettingsAction(SettingsText.SetAsDefault, shader.SaveAsDefault) { SavedSource = DisplayShaderFilterDefaultConfig.Current.State } }
-                };
-            }
+                Id = "shader", OwnerId = "ImageEditor", CategoryId = ImageSettingsCategories.Filters,
+                Scope = ImageSettingsScope.CurrentView, Order = 30,
+                Description = shader.HasExternalPersistence ? SettingsText.ExternalHint : SettingsText.CurrentOnly,
+                Actions = new[] { new ImageSettingsAction(SettingsText.RestoreDefaults, shader.RestoreDefaults), new ImageSettingsAction(SettingsText.SetAsDefault, shader.SaveAsDefault) { SavedSource = DisplayShaderFilterDefaultConfig.Current.State } }
+            };
             string profileKey = view.Config.CalibrationProfileKey ?? ImageCalibrationConfig.DefaultKey;
             yield return new(SettingsText.Calibration, string.Format(SettingsText.ProfileName, profileKey), view.Config.Calibration)
             {

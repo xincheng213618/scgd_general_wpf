@@ -15,25 +15,32 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
 {
     internal bool FineOnly { get; init; }
     internal bool UseMotorReadbackForVid { get; init; } = true;
+    internal bool UseUniqueAutoFocusPosition { get; init; }
+    internal FocusFitMode FitMode { get; init; } = FocusFitMode.FullRangeQuadratic;
+    internal const double DefaultFitScoreTolerancePercent = 1;
+    internal double FitScoreTolerancePercent { get; init; } = DefaultFitScoreTolerancePercent;
     internal bool UseHardwareFocusRoiTest { get; init; }
+    internal int? MaxDiffStepOverride { get; init; }
+    internal double MaxDiffStep => MaxDiffStepOverride ?? FineStep * Reduction;
+    internal int MicroInitialStep => (int)Math.Clamp(Math.Floor(FineStep * Reduction), StopStep, InitialStep - 1d);
 
     // In FindMaxSearch, 0 disables early stopping. Otherwise the coarse scan ends once the peak is bracketed:
     // an earlier sample and EarlyStopCount consecutive later samples score below EarlyStopRatio × peak.
     internal double EarlyStopRatio { get; init; }
     internal int EarlyStopCount { get; init; } = 2;
 
-    internal static LocalAutoFocusSettings FromTemplate(AutoFocusParam template, MotorConfig motor)
+    internal static LocalAutoFocusSettings FromTemplate(AutoFocusParam template, MotorConfig motor) =>
+        LocalAutoFocusParameters.FromTemplate(template).Build(motor);
+
+    internal LocalAutoFocusSettings WithCameraPreferences(DisplayCameraConfig display) => this with
     {
-        ArgumentNullException.ThrowIfNull(template);
-        var settings = new LocalAutoFocusSettings(template.EvaFunc, motor.FindFuncModel, template.MinPosition, template.MaxPosition,
-            template.CurStep, template.Forwardparam, template.Curtailparam, template.StopStep, template.MinValue, template.nTimeout)
-        {
-            EarlyStopRatio = motor.FocusEarlyStopRatio,
-            EarlyStopCount = motor.FocusEarlyStopCount
-        };
-        settings.Validate();
-        return settings;
-    }
+        UseMotorReadbackForVid = display.UseMotorReadbackForVid,
+        UseUniqueAutoFocusPosition = display.UseUniqueAutoFocusPosition,
+        FitMode = display.FocusFitMode,
+        FitScoreTolerancePercent = display.FitScoreTolerancePercent
+    };
+
+    internal static bool IsValidFitTolerance(double percent) => percent is >= 0 and <= 100;
 
     internal void Validate()
     {
@@ -47,6 +54,14 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
             throw new ArgumentException("自动对焦摆动步长须在搜索范围内，缩减系数必须大于 0 且小于 1。");
         if (!double.IsFinite(MinimumScore) || MinimumScore < 0 || Timeout <= 0)
             throw new ArgumentException("自动对焦最低评价值必须为非负有限值，超时必须大于 0。");
+        if (Method == FindFuncModel.FindMaxDiff && MaxDiffStepOverride is int step && (step < 1 || step > (long)Maximum - Minimum))
+            throw new ArgumentException(EngineLocalization.Get("Focus_Edit_InvalidFine"));
+        if (Method == FindFuncModel.FindMaxDiff && !FineOnly)
+        {
+            if (!Enum.IsDefined(FitMode)) throw new ArgumentException(EngineLocalization.Get("Focus_Edit_InvalidFitMode"));
+            if (!IsValidFitTolerance(FitScoreTolerancePercent))
+                throw new ArgumentException(EngineLocalization.Get("Focus_Edit_InvalidFitTolerance"));
+        }
         if (!double.IsFinite(EarlyStopRatio) || EarlyStopRatio < 0 || EarlyStopRatio >= 1 || EarlyStopCount < 1)
             throw new ArgumentException("粗扫提前停止比例须在 0（关闭）到 1 之间，连续低点数至少为 1。");
     }
@@ -64,11 +79,17 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
 internal sealed record LocalFocusVerification(int Position, double PredictedScore, double MeasuredScore,
     int ScanBestPosition, double ScanBestScore);
 
+internal enum FocusBoundary { None, Lower, Upper }
+
 internal sealed record LocalAutoFocusResult(int Position, double Score, int Samples, long TotalTime)
 {
+    internal FocusBoundary Boundary { get; init; }
     internal LocalFocusVerification? Verification { get; init; }
     internal int? ActualPosition { get; init; }
     internal int MotorPosition => ActualPosition ?? Position;
+    // Keep the measured curve, selected target and drive readback independent of the VID output.
+    internal int? VidPointOverride { get; init; }
+    internal int ResultPosition => VidPointOverride ?? MotorPosition;
     internal double? VidPosition { get; init; }
 }
 
@@ -176,27 +197,29 @@ internal static class LocalAutoFocusSearch
             return points;
         }
 
+        // Only the full search range (or the micro-focus neighborhood) limits the final target.
+        int searchMinimum = settings.Minimum, searchMaximum = settings.Maximum;
         void ClimbNearby(int start)
         {
-            int minimum = (int)Math.Max(settings.Minimum, (long)start - settings.InitialStep);
-            int maximum = (int)Math.Min(settings.Maximum, (long)start + settings.InitialStep);
-            int step = (int)Math.Clamp(Math.Floor(settings.FineStep * settings.Reduction), settings.StopStep, settings.InitialStep - 1d);
+            searchMinimum = (int)Math.Max(settings.Minimum, (long)start - settings.InitialStep);
+            searchMaximum = (int)Math.Min(settings.Maximum, (long)start + settings.InitialStep);
+            int step = settings.MicroInitialStep;
             int direction = 1;
             Sample(start);
             while (true)
             {
                 int center = bestPosition;
-                Sample((int)Math.Clamp((long)center + direction * (long)step, minimum, maximum));
+                Sample((int)Math.Clamp((long)center + direction * (long)step, searchMinimum, searchMaximum));
                 if (bestPosition != center) continue;
 
-                Sample((int)Math.Clamp((long)center - direction * (long)step, minimum, maximum));
+                Sample((int)Math.Clamp((long)center - direction * (long)step, searchMinimum, searchMaximum));
                 if (bestPosition != center)
                 {
                     direction = -direction;
                     continue;
                 }
 
-                if (ConfirmInterpolatedPeak(minimum, maximum) || step == settings.StopStep) break;
+                if (ConfirmInterpolatedPeak(searchMinimum, searchMaximum) || step == settings.StopStep) break;
                 step = Math.Max(settings.StopStep, Math.Min(step - 1, (int)Math.Floor(step * settings.Reduction)));
             }
         }
@@ -214,15 +237,19 @@ internal static class LocalAutoFocusSearch
             int center = coarse.MaxBy(point => point.Score).Position;
             int minimum = (int)Math.Max(settings.Minimum, (long)center - settings.InitialStep);
             int maximum = (int)Math.Min(settings.Maximum, (long)center + settings.InitialStep);
-            var fine = ScanLegacy(minimum, maximum, settings.FineStep * settings.Reduction, center);
-            (bestPosition, bestScore) = fine.MaxBy(point => point.Score);
+            var fine = ScanLegacy(minimum, maximum, settings.MaxDiffStep, center);
+            var scanBest = fine.MaxBy(point => point.Score);
+            (bestPosition, bestScore) = scanBest;
 
-            if (FitFinePeak(fine, minimum, maximum, settings) is { } fitted)
+            if (FitFinePeak(fine, scanBest, minimum, maximum, settings) is { } fitted)
             {
                 // Always capture a new frame, even when a scan already visited the fitted position.
                 double score = AcquireSample(fitted.Position, Remaining());
                 verification = new(fitted.Position, fitted.Score, score, bestPosition, bestScore);
-                if (score > bestScore) (bestPosition, bestScore) = (fitted.Position, score);
+                // Zero keeps the original strict comparison, including ties.
+                double tolerance = settings.FitScoreTolerancePercent;
+                if (score > bestScore || (tolerance > 0 && score > settings.MinimumScore && score >= bestScore * (1 - tolerance / 100)))
+                    (bestPosition, bestScore) = (fitted.Position, score);
             }
         }
         else if (settings.Method == FindFuncModel.FindDichotomy)
@@ -258,13 +285,32 @@ internal static class LocalAutoFocusSearch
         if (settings.FineOnly || settings.Method != FindFuncModel.FindMaxDiff || motorPosition != bestPosition)
             move(bestPosition, Remaining());
         Remaining();
-        return new(bestPosition, bestScore, samples, elapsed()) { Verification = verification };
+        return new(bestPosition, bestScore, samples, elapsed())
+        {
+            Verification = verification,
+            Boundary = bestPosition == searchMinimum ? FocusBoundary.Lower
+                : bestPosition == searchMaximum ? FocusBoundary.Upper : FocusBoundary.None
+        };
     }
 
     private static (int Position, double Score)? FitFinePeak(List<(int Position, double Score)> points,
-        int fineMinimum, int fineMaximum, LocalAutoFocusSettings settings)
+        (int Position, double Score) scanBest, int fineMinimum, int fineMaximum, LocalAutoFocusSettings settings)
     {
         if (points.Count < 3) return null;
+
+        // The original fit may extrapolate within the full search range. A local fit must
+        // have two samples on either side and keep the vertex between the nearest neighbors.
+        int lower = settings.Minimum, upper = settings.Maximum;
+        if (settings.FitMode == FocusFitMode.LocalFivePointQuadratic)
+        {
+            int peakIndex = points.IndexOf(scanBest);
+            if (peakIndex < 2 || peakIndex + 2 >= points.Count) return null;
+            points = points.GetRange(peakIndex - 2, 5);
+            fineMinimum = points[0].Position;
+            fineMaximum = points[4].Position;
+            lower = points[1].Position;
+            upper = points[3].Position;
+        }
 
         // Center and scale the coordinate before solving the same quadratic least-squares fit as the native code.
         double scale = ((long)fineMaximum - fineMinimum) / 2d;
@@ -290,9 +336,8 @@ internal static class LocalAutoFocusSearch
         double quadratic = coefficients.At<double>(2, 0);
         if (!(quadratic < 0)) return null;
 
-        // A peak may lie outside the fine scan. Check the full allowed range before truncating.
         double peak = center - linear / (2 * quadratic) * scale;
-        if (!(peak >= settings.Minimum && peak <= settings.Maximum)) return null;
+        if (!(peak >= lower && peak <= upper)) return null;
 
         int target = (int)peak;
         double offset = (target - center) / scale;

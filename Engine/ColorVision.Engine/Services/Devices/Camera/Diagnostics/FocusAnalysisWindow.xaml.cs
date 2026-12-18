@@ -1,8 +1,10 @@
 using ColorVision.Core;
 using ColorVision.Engine.Messages;
-using ColorVision.Engine.Services.Devices.Camera.Templates.AutoFocus;
+using ColorVision.Engine.Services.Devices.Camera.Local;
+using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.Themes;
+using ColorVision.Themes.Controls;
 using cvColorVision;
 using Microsoft.Win32;
 using System;
@@ -20,9 +22,13 @@ namespace ColorVision.Engine.Services.Devices.Camera.Diagnostics;
 public partial class FocusAnalysisWindow : Window
 {
     private readonly DeviceCamera device;
+    private readonly MotorConfig motor;
+    private readonly DeviceCamera.MotorSettingsTarget? travelTarget;
+    private readonly int connectionVersion;
     private readonly int minimum, maximum;
     private readonly float exposure, gain;
     private FocusAnalysis? result;
+    private FocusAnalysis? Displayed => CoarseButton.IsChecked == true && result?.Coarse != null ? result.Coarse : result;
     private CancellationTokenSource? cancellation;
     private bool closeRequested;
 
@@ -32,34 +38,36 @@ public partial class FocusAnalysisWindow : Window
         InitializeComponent();
         Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         this.ApplyCaption();
-        var motor = device.PhyCamera?.Config.MotorConfig ?? device.Config.MotorConfig;
+        motor = device.PhyCamera?.Config.MotorConfig ?? device.Config.MotorConfig;
+        travelTarget = device.CaptureMotorSettingsTarget();
+        connectionVersion = device.LocalCameraSession.ConnectionVersion;
         minimum = motor.MinPosition;
         maximum = motor.MaxPosition;
         var display = device.DisplayConfig;
         exposure = (float)(device.Config.CameraMode == CameraMode.CV_MODE ? display.ExpTimeR : display.ExpTime);
         gain = display.Gain;
-        var template = TemplateAutoFocus.Params.ElementAtOrDefault(display.AutoFocusTemplateIndex)?.Value;
-        int start = Math.Max(minimum, template?.MinPosition ?? minimum);
-        int end = Math.Min(maximum, template?.MaxPosition ?? maximum);
+        var template = LocalAutoFocusParameters.ReadDevice(display);
+        int start = Math.Max(minimum, template?.Minimum ?? minimum);
+        int end = Math.Min(maximum, template?.Maximum ?? maximum);
         // A disjoint template should prompt the operator to set a valid range, never expand to full travel.
         if (end <= start && template != null)
         {
-            start = template.MinPosition;
-            end = template.MaxPosition;
-            Status.Text = Format("InvalidRange", minimum, maximum);
+            start = template.Minimum;
+            end = template.Maximum;
         }
         int step = (int)Math.Max(1, ((long)end - start) / 20);
-        if (template != null && template.CurStep > 0 && 4L * template.CurStep <= (long)end - start) step = template.CurStep;
+        if (template != null && template.InitialStep > 0 && 4L * template.InitialStep <= (long)end - start) step = template.InitialStep;
         StartBox.Text = start.ToString(CultureInfo.CurrentCulture);
         EndBox.Text = end.ToString(CultureInfo.CurrentCulture);
         StepBox.Text = step.ToString(CultureInfo.CurrentCulture);
         DeviceText.Text = Format("Device", device.Code, exposure, gain);
-        RangeText.Text = Format("Range", minimum, maximum);
-        if (!motor.IsUseMotor)
-        {
-            Status.Text = TextFor("Connect");
-            RunButton.IsEnabled = false;
-        }
+        string source = TextFor(device.PhyCamera == null ? "Logical" : "Physical");
+        RangeText.Text = Format("Range", source, minimum, maximum, template == null
+            ? TextFor("NoFocusRange") : Format("FocusRange", template.Minimum, template.Maximum));
+        Settings.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((_, _) => UpdatePlan()));
+        AutoFineBox.Checked += (_, _) => UpdatePlan();
+        AutoFineBox.Unchecked += (_, _) => UpdatePlan();
+        UpdatePlan();
         SpectrumPlotStyle.ApplyTheme(Chart.Plot, ThemeManager.Current.CurrentUITheme == Theme.Dark);
         Chart.Plot.XLabel(TextFor("Target"));
         Chart.Plot.YLabel(TextFor("Normalized"));
@@ -70,6 +78,77 @@ public partial class FocusAnalysisWindow : Window
 
     private static string TextFor(string key) => EngineLocalization.Get("FocusAnalysis_" + key);
     private static string Format(string key, params object[] args) => string.Format(CultureInfo.CurrentCulture, TextFor(key), args);
+
+    private bool TravelChanged => connectionVersion != device.LocalCameraSession.ConnectionVersion
+        || !ReferenceEquals(motor, device.PhyCamera?.Config.MotorConfig ?? device.Config.MotorConfig)
+        || (minimum, maximum) != (motor.MinPosition, motor.MaxPosition);
+
+    private FocusScan? UpdatePlan()
+    {
+        if (cancellation != null || TravelEditor.Visibility == Visibility.Visible) return null;
+        StepLabel.Text = TextFor(AutoFineBox.IsChecked == true ? "CoarseStep" : "Step");
+        var status = device.LocalCameraSession.MotorStatus;
+        bool reconnect = TravelChanged || status.State == LocalMotorState.Reconnect;
+        TravelButton.IsEnabled = travelTarget?.IsCurrent(device) == true && !reconnect;
+        RunButton.IsEnabled = false;
+        PlanText.SetResourceReference(TextBlock.ForegroundProperty, "EditorSyntaxErrorBrush");
+        if (reconnect || !status.CanRead)
+        {
+            PlanText.Text = reconnect ? TextFor("Reconnect") : status.Detail ?? TextFor("Connect");
+            return null;
+        }
+        try
+        {
+            var scan = ReadSettings();
+            PlanText.Text = Format(scan.AutoRefine ? "AutoPlan" : "Plan", scan.Start, scan.LastTarget, scan.Points, scan.Rounds, scan.Frames);
+            PlanText.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryTextBrush");
+            RunButton.IsEnabled = true;
+            return scan;
+        }
+        catch (ArgumentException error) { PlanText.Text = error.Message; return null; }
+    }
+
+    private void Travel_Click(object sender, RoutedEventArgs e)
+    {
+        if (cancellation != null || !TravelButton.IsEnabled || travelTarget == null) return;
+        if (TravelChanged || !travelTarget.IsCurrent(device)) { UpdatePlan(); return; }
+        Settings.IsEnabled = TravelButton.IsEnabled = RunButton.IsEnabled = false;
+        MotorMinBox.Text = minimum.ToString(CultureInfo.CurrentCulture);
+        MotorMaxBox.Text = maximum.ToString(CultureInfo.CurrentCulture);
+        TravelHint.Text = TextFor("EditTravelHint");
+        TravelHint.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryTextBrush");
+        TravelEditor.Visibility = Visibility.Visible;
+        MotorMinBox.Focus();
+    }
+
+    private void CancelTravel_Click(object sender, RoutedEventArgs e)
+    {
+        TravelEditor.Visibility = Visibility.Collapsed;
+        Settings.IsEnabled = true;
+        UpdatePlan();
+    }
+
+    private void SaveTravel_Click(object sender, RoutedEventArgs e)
+    {
+        if (cancellation != null || TravelEditor.Visibility != Visibility.Visible || travelTarget == null) return;
+        try
+        {
+            if (!int.TryParse(MotorMinBox.Text, out int lower) || !int.TryParse(MotorMaxBox.Text, out int upper))
+                throw new ArgumentException(TextFor("InvalidTravel"));
+            if ((lower, upper) == (minimum, maximum)) { CancelTravel_Click(sender, e); return; }
+            device.SaveMotorTravel(travelTarget, lower, upper);
+            MQTTServiceBase.log.Info($"[FocusAnalysis] Travel saved Camera={device.Code} Port={travelTarget.Port} Previous=[{minimum},{maximum}] Next=[{lower},{upper}] ReconnectRequired=True");
+            TravelEditor.Visibility = Visibility.Collapsed;
+            RangeText.Text = Format("SavedTravel", lower, upper);
+            // The connected motor still uses its original limits. Never reopen a camera or move it here.
+            UpdatePlan();
+        }
+        catch (Exception error)
+        {
+            TravelHint.Text = error.Message;
+            TravelHint.SetResourceReference(TextBlock.ForegroundProperty, "EditorSyntaxErrorBrush");
+        }
+    }
 
     private FocusScan ReadSettings()
     {
@@ -84,7 +163,7 @@ public partial class FocusAnalysisWindow : Window
                 || !int.TryParse(parts[2], out roi.Width) || !int.TryParse(parts[3], out roi.Height) || roi.Width < 3 || roi.Height < 3)
                 throw new ArgumentException(TextFor("InvalidRoi"));
         }
-        var scan = new FocusScan(start, end, step, rounds, exposure, gain, roi);
+        var scan = new FocusScan(start, end, step, rounds, exposure, gain, roi) { AutoRefine = AutoFineBox.IsChecked == true };
         scan.Validate(minimum, maximum);
         return scan;
     }
@@ -92,16 +171,21 @@ public partial class FocusAnalysisWindow : Window
     private async void Run_Click(object sender, RoutedEventArgs e)
     {
         if (cancellation != null) { Stop(); return; }
-        FocusScan scan;
-        try { scan = ReadSettings(); }
-        catch (ArgumentException error) { Status.Text = error.Message; return; }
+        if (UpdatePlan() is not { } scan) return;
+        if ((scan.Start == minimum || scan.LastTarget == maximum)
+            && MessageBox1.Show(this, Format("ConfirmBoundary", scan.Start, scan.LastTarget, minimum, maximum),
+                Title, MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
+            return;
+        if (TravelChanged) { UpdatePlan(); return; }
 
         using var source = new CancellationTokenSource();
         cancellation = source;
-        Settings.IsEnabled = CsvButton.IsEnabled = PngButton.IsEnabled = false;
+        Settings.IsEnabled = TravelButton.IsEnabled = CsvButton.IsEnabled = PngButton.IsEnabled = false;
+        MQTTServiceBase.log.Info($"[FocusAnalysis] Requested Camera={device.Code} Controller={motor.eFOCUSCOMMUN} Port={motor.SzComName} MotorRange=[{minimum},{maximum}] Range=[{scan.Start},{scan.End}] LastTarget={scan.LastTarget} Step={scan.Step} Rounds={scan.Rounds} AutoRefine={scan.AutoRefine}");
         RunButton.Content = TextFor("Stop");
-        Status.Text = Format("Starting", scan.Points, scan.Frames);
-        Summary.Text = TextFor("Principle");
+        string phase = scan.AutoRefine ? TextFor("Coarse") + " · " : string.Empty;
+        Status.Text = phase + Format("Starting", scan.Points, scan.Frames);
+        Summary.Visibility = Stages.Visibility = Visibility.Collapsed;
         result = null;
         Results.ItemsSource = null;
         Chart.Plot.Clear();
@@ -113,27 +197,41 @@ public partial class FocusAnalysisWindow : Window
         Progress.Value = 0;
         try
         {
+            void FineStarting(FocusScan fine) => Dispatcher.BeginInvoke(() =>
+            {
+                if (source != cancellation || source.IsCancellationRequested) return;
+                phase = TextFor("Fine") + " · ";
+                PlanText.Text = Format("FinePlan", fine.Start, fine.LastTarget, fine.Step, fine.Points, fine.Rounds, fine.Frames);
+                Progress.Value = 0;
+                Progress.Maximum = fine.Frames;
+                EmptyText.Text = Status.Text = phase + Format("Starting", fine.Points, fine.Frames);
+            });
+
             void Report(int count, FocusSample sample) => Dispatcher.BeginInvoke(() =>
             {
                 if (source != cancellation || source.IsCancellationRequested) return;
                 Progress.Value = count;
-                Status.Text = Format("Progress", sample.Round, scan.Rounds, count, scan.Frames, sample.Position, sample.Readback);
+                Status.Text = phase + Format("Progress", sample.Round, scan.Rounds, count, Progress.Maximum, sample.Position, sample.Readback);
                 EmptyText.Text = Status.Text;
             });
 
             var record = device.RunLocalCommand("FocusAnalysis", () =>
-                device.LocalCameraSession.AnalyzeFocus(scan, source.Token, Report));
+                device.LocalCameraSession.AnalyzeFocus(scan, source.Token, Report, FineStarting));
             var state = await record.LegacyNotificationCompletion;
             if (state == MsgRecordState.Success && record.MsgReturn.Data is FocusAnalysis analysis)
             {
+                FineButton.IsChecked = true;
                 ShowResults(analysis);
                 result = analysis;
+                if (analysis.Coarse != null) Stages.Visibility = Visibility.Visible;
                 CsvButton.IsEnabled = PngButton.IsEnabled = true;
             }
             else
             {
                 Status.Text = source.IsCancellationRequested && record.MsgReturn.Code == DeviceCamera.LocalAutoFocusCanceledCode
                     ? TextFor("Stopped") : record.MsgReturn.Message;
+                if (record.MsgReturn.Code != DeviceCamera.LocalAutoFocusCanceledCode)
+                    MQTTServiceBase.log.Warn($"[FocusAnalysis] Command failed Camera={device.Code} Error={Status.Text}");
                 EmptyText.Text = TextFor("Incomplete");
             }
         }
@@ -145,17 +243,24 @@ public partial class FocusAnalysisWindow : Window
         finally
         {
             cancellation = null;
-            Settings.IsEnabled = RunButton.IsEnabled = true;
+            Settings.IsEnabled = true;
+            UpdatePlan();
             RunButton.Content = TextFor("Run");
             Progress.Visibility = Visibility.Collapsed;
             if (closeRequested) Close();
         }
     }
 
+    private void Stage_Checked(object sender, RoutedEventArgs e)
+    {
+        if (result?.Coarse != null && Displayed is { } selected) ShowResults(selected);
+    }
+
     private void ShowResults(FocusAnalysis analysis)
     {
         var scan = analysis.Scan;
         var chart = Chart.Plot;
+        chart.Clear();
         string[] colors = ["#258AD8", "#E17D18", "#119B83", "#A364D7"];
         double[] x = analysis.Samples.Take(scan.Points).Select(s => (double)s.Position).ToArray();
         foreach (var curve in analysis.Curves)
@@ -179,22 +284,23 @@ public partial class FocusAnalysisWindow : Window
             c.PeakScore,
             Spread = c.Warning == "Flat" ? "—" : c.Spread.ToString(CultureInfo.CurrentCulture),
             c.ContrastText,
-            Verdict = TextFor(c.Warning ?? (analysis.Recommendations.Contains(c) ? "Best" : "Eligible"))
+            c.RelativeDropText,
+            Verdict = analysis.GetVerdict(c)
         }).ToArray();
-        Status.Text = Format("Completed", scan.Rounds, scan.Points, scan.Frames, x[0], x[^1]);
-        Summary.Text = analysis.Recommendations.FirstOrDefault() is { } best
-            ? Format("Recommendation", analysis.RecommendedMethods, best.Spread, best.ContrastText)
-            : TextFor("None");
+        Status.Text = Format("Completed", scan.Rounds, scan.Points, scan.Frames, x[0], x[^1], scan.Step);
+        Summary.Text = analysis.RecommendationText;
+        Summary.Visibility = Visibility.Visible;
     }
 
     private void Export_Click(object sender, RoutedEventArgs e)
     {
-        if (result == null) return;
+        if (Displayed is not { } selected) return;
         bool csv = sender == CsvButton;
+        string phase = selected.Scan.AutoRefine ? "Coarse_" : selected.Coarse != null ? "Fine_" : string.Empty;
         var dialog = new SaveFileDialog
         {
             Filter = csv ? "CSV (*.csv)|*.csv" : "PNG (*.png)|*.png",
-            FileName = $"FocusAnalysis_{DateTime.Now:yyyyMMdd_HHmmss}"
+            FileName = $"FocusAnalysis_{phase}{DateTime.Now:yyyyMMdd_HHmmss}"
         };
         if (dialog.ShowDialog(this) != true) return;
         try
@@ -203,9 +309,9 @@ public partial class FocusAnalysisWindow : Window
             {
                 using var writer = new StreamWriter(dialog.FileName, false, new UTF8Encoding(true));
                 writer.WriteLine("Round,MotorTarget,MotorReadback,Variance,Tenengrad,Laplace,CalResol,ExposureMs,Gain,RoiX,RoiY,RoiWidth,RoiHeight");
-                var scan = result.Scan;
+                var scan = selected.Scan;
                 var roi = scan.Roi;
-                foreach (var p in result.Samples)
+                foreach (var p in selected.Samples)
                     writer.WriteLine(FormattableString.Invariant($"{p.Round},{p.Position},{p.Readback},{p.Variance:R},{p.Tenengrad:R},{p.Laplace:R},{p.CalResol:R},{scan.Exposure:R},{scan.Gain:R},{roi.X},{roi.Y},{roi.Width},{roi.Height}"));
             }
             else Chart.Plot.SavePng(dialog.FileName, 1400, 760);

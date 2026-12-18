@@ -1,5 +1,4 @@
 #pragma warning disable CA1805
-using ColorVision.Common.MVVM;
 using ColorVision.Themes;
 using log4net;
 using System.ComponentModel;
@@ -9,42 +8,6 @@ using System.Windows.Threading;
 
 namespace ColorVision.UI.Desktop.Wizards
 {
-    public class WizardManager : ViewModelBase
-    {
-        private static readonly ILog log = LogManager.GetLogger(typeof(WizardManager));
-        private static WizardManager _instance;
-        private static readonly object _locker = new();
-        public static WizardManager GetInstance() { lock (_locker) { _instance ??= new WizardManager(); return _instance; } }
-        public List<IWizardStep> IWizardSteps { get; private set; } = new();
-        public List<IWizardInitializer> WizardInitializers { get; private set; } = new();
-
-        public void Initialized()
-        {
-            IWizardSteps.Clear();
-            WizardInitializers.Clear();
-            var assemblyService = AssemblyHandler.GetInstance();
-            foreach (var type in assemblyService.GetImplementationTypes(typeof(IWizardStep)))
-            {
-                if (Activator.CreateInstance(type) is IWizardStep wizardStep)
-                {
-                    log.Debug(type);
-                    IWizardSteps.Add(wizardStep);
-                }
-            }
-
-            foreach (var type in assemblyService.GetImplementationTypes(typeof(IWizardInitializer)))
-            {
-                if (Activator.CreateInstance(type) is IWizardInitializer initializer)
-                {
-                    log.Debug(type);
-                    WizardInitializers.Add(initializer);
-                }
-            }
-            IWizardSteps = IWizardSteps.OrderBy(handler => handler.Order).ToList();
-            WizardInitializers = WizardInitializers.OrderBy(handler => handler.Order).ToList();
-        }
-    }
-
     /// <summary>
     /// WizardWindow.xaml interaction logic.
     /// </summary>
@@ -54,115 +17,156 @@ namespace ColorVision.UI.Desktop.Wizards
 
         public static WizardWindowConfig WindowConfig => WizardWindowConfig.Instance;
 
+        private readonly WizardManager _manager;
+        private readonly WizardWindowConfig _configuration;
+        private readonly Action _saveConfigs;
+        private WizardSession? _session;
+        private List<IWizardStep> Steps => _session!.Steps;
         private int _currentStepIndex;
-        private List<IWizardStep> _wizardSteps = new();
         private INotifyPropertyChanged? _observedStep;
         private bool _initializersRun;
         private bool _isTransitioning;
+        private bool _closed;
+        private bool _failed;
+        private bool Inactive => _closed || _failed || Dispatcher.HasShutdownStarted;
 
-        public WizardWindow()
-            : this(runInitializers: true)
-        {
-        }
+        public WizardWindow() : this(runInitializers: true) { }
 
         public WizardWindow(bool runInitializers)
+            : this(runInitializers, WizardManager.GetInstance(), WindowConfig, () => ConfigHandler.GetInstance().SaveConfigs()) { }
+
+        internal WizardWindow(bool runInitializers, WizardManager manager, WizardWindowConfig configuration, Action saveConfigs)
         {
+            _manager = manager;
+            _configuration = configuration;
+            _saveConfigs = saveConfigs;
             _initializersRun = !runInitializers;
             InitializeComponent();
             this.ApplyCaption();
-            WindowConfig.SetWindow(this);
+            configuration.SetWindow(this);
         }
 
         private void Window_Initialized(object sender, EventArgs e)
         {
-            WizardManager.GetInstance().Initialized();
-            _wizardSteps = WizardManager.GetInstance().IWizardSteps;
-            ListWizard.ItemsSource = _wizardSteps;
-
-            Dispatcher.BeginInvoke(new Action(async () =>
+            BtnPrevious.IsEnabled = BtnNext.IsEnabled = BtnFinish.IsEnabled = false;
+            try
             {
-                try
-                {
-                    if (!_initializersRun && !_wizardSteps.Any(step => step.RunsBeforeInitializers))
-                    {
-                        _initializersRun = true;
-                        if (RunInitializers())
-                            return;
-                    }
+                _session = _manager.CreateSession();
+                ListWizard.ItemsSource = Steps;
+            }
+            catch (Exception ex)
+            {
+                ShowSetupFailure(ex);
+                return;
+            }
 
-                    if (_wizardSteps.Count > 0)
-                    {
-                        _currentStepIndex = 0;
-                        await ShowCurrentStepAsync().ConfigureAwait(true);
-                    }
-                }
-                catch (Exception ex)
+            Dispatcher.BeginInvoke(new Action(async () => await NavigateAsync(async () =>
+            {
+                if (!_initializersRun && !Steps.Any(step => step.RunsBeforeInitializers) && RunInitializers())
+                    return;
+                if (Steps.Count == 0)
                 {
-                    log.Error("Failed to initialize the configuration wizard.", ex);
-                    MessageBox.Show(this, ex.Message, "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
+                    ShowSetupFailure(new InvalidOperationException(Properties.Resources.Wizard_Steps));
+                    return;
                 }
-            }), DispatcherPriority.Loaded);
+                await ShowCurrentStepAsync();
+            })), DispatcherPriority.Loaded);
         }
 
         private bool RunInitializers()
         {
-            bool isFirstRun = !WindowConfig.WizardCompletionKey;
-            foreach (IWizardInitializer initializer in WizardManager.GetInstance().WizardInitializers)
+            _initializersRun = true;
+            bool isFirstRun = !_configuration.WizardCompletionKey;
+            foreach (var initializer in _session!.Initializers)
             {
-                WizardInitializationContext context = new(this, isFirstRun);
-                initializer.Initialize(context);
+                var context = new WizardInitializationContext(this, isFirstRun);
+                try { initializer.Initialize(context); }
+                catch (Exception ex)
+                {
+                    throw new InvalidOperationException($"{initializer.GetType().FullName}: {ex.GetBaseException().Message}", ex);
+                }
+                if (Inactive) return true;
                 if (context.SkipRequested)
                 {
-                    SkipWizardConfiguration();
+                    SaveCompletion(true);
+                    CompleteWizard();
                     return true;
                 }
             }
-
             return false;
         }
 
-        private async Task ShowCurrentStepAsync()
+        protected override void OnClosed(EventArgs e)
         {
-            if (_wizardSteps.Count == 0)
-                return;
+            _closed = true;
+            ObserveStep(null);
+            if (_session != null) _manager.Release(_session);
+            _session = null;
+            ListWizard.ItemsSource = null;
+            BorderContent.DataContext = null;
+            base.OnClosed(e);
+        }
 
+        private void ShowSetupFailure(Exception error)
+        {
+            log.Error("Wizard setup failed.", error);
+            if (Inactive) return;
+            _failed = true;
+            ObserveStep(null);
+            BtnPrevious.IsEnabled = BtnNext.IsEnabled = BtnFinish.IsEnabled = false;
+            RequiredStepHint.Visibility = BorderContent.Visibility = Visibility.Collapsed;
+            string details = error is AggregateException aggregate
+                ? string.Join(Environment.NewLine, aggregate.InnerExceptions.Select(item => item.Message))
+                : error.Message;
+            SetupFailureText.Text = $"{Properties.Resources.Wizard_SetupInterrupted}{Environment.NewLine}{Environment.NewLine}{details}";
+            SetupFailure.Visibility = Visibility.Visible;
+        }
+
+        private async Task NavigateAsync(Func<Task> navigate)
+        {
+            if (Inactive || _isTransitioning) return;
             _isTransitioning = true;
-            IWizardStep currentStep = _wizardSteps[_currentStepIndex];
-            ObserveStep(currentStep);
-
-            BorderContent.DataContext = currentStep;
-            ListWizard.SelectedIndex = _currentStepIndex;
-            ListWizard.ScrollIntoView(currentStep);
-            WizardProgress.Value = (_currentStepIndex + 1) * 100.0 / _wizardSteps.Count;
-            StepProgressText.Text = string.Format(
-                Properties.Resources.Wizard_StepProgressFormat,
-                _currentStepIndex + 1,
-                _wizardSteps.Count);
-            UpdateNavigationState();
-
             try
             {
-                await currentStep.RefreshAsync().ConfigureAwait(true);
+                BtnPrevious.IsEnabled = BtnNext.IsEnabled = BtnFinish.IsEnabled = false;
+                await navigate();
             }
-            catch (Exception ex)
-            {
-                log.Warn($"Wizard step refresh failed: {currentStep.GetType().FullName}", ex);
-            }
+            catch (Exception ex) { ShowSetupFailure(ex); }
             finally
             {
                 _isTransitioning = false;
                 UpdateNavigationState();
-                await Dispatcher.InvokeAsync(() =>
-                {
-                    CurrentStepTitle.Focus();
-                }, DispatcherPriority.Input);
             }
         }
 
-        private void ObserveStep(IWizardStep step)
+        private async Task ShowCurrentStepAsync()
+        {
+            if (Inactive || Steps.Count == 0) return;
+            IWizardStep currentStep = Steps[_currentStepIndex];
+            ObserveStep(currentStep);
+            BorderContent.DataContext = currentStep;
+            ListWizard.SelectedIndex = _currentStepIndex;
+            ListWizard.ScrollIntoView(currentStep);
+            WizardProgress.Value = (_currentStepIndex + 1) * 100.0 / Steps.Count;
+            StepProgressText.Text = string.Format(Properties.Resources.Wizard_StepProgressFormat, _currentStepIndex + 1, Steps.Count);
+            UpdateNavigationState();
+            if (Inactive) return;
+            try { await currentStep.RefreshAsync(); }
+            catch (Exception ex)
+            {
+                log.Warn($"Wizard step refresh failed: {currentStep.GetType().FullName}", ex);
+            }
+            if (!Inactive)
+                await Dispatcher.InvokeAsync(() => { if (!Inactive) CurrentStepTitle.Focus(); }, DispatcherPriority.Input);
+        }
+
+        private void ObserveStep(IWizardStep? step)
         {
             if (_observedStep != null)
-                _observedStep.PropertyChanged -= CurrentStep_PropertyChanged;
+            {
+                try { _observedStep.PropertyChanged -= CurrentStep_PropertyChanged; }
+                catch (Exception ex) { log.Warn($"Wizard step detach failed: {_observedStep.GetType().FullName}", ex); }
+            }
 
             _observedStep = step as INotifyPropertyChanged;
             if (_observedStep != null)
@@ -171,161 +175,120 @@ namespace ColorVision.UI.Desktop.Wizards
 
         private void CurrentStep_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (!Dispatcher.CheckAccess())
-            {
-                Dispatcher.BeginInvoke(new Action(UpdateNavigationState));
-                return;
-            }
-
-            UpdateNavigationState();
+            if (Dispatcher.CheckAccess()) UpdateNavigationState();
+            else if (!Dispatcher.HasShutdownStarted) Dispatcher.BeginInvoke(new Action(UpdateNavigationState));
         }
 
         private void UpdateNavigationState()
         {
-            if (_wizardSteps.Count == 0)
-                return;
-
-            IWizardStep currentStep = _wizardSteps[_currentStepIndex];
-            bool canNavigate = !_isTransitioning && currentStep.CanContinue;
-
-            BtnPrevious.IsEnabled = !_isTransitioning && _currentStepIndex > 0;
-            BtnNext.IsEnabled = canNavigate;
-            BtnFinish.IsEnabled = canNavigate;
-            RequiredStepHint.Visibility = currentStep.IsRequired && !currentStep.ConfigurationStatus
-                ? Visibility.Visible
-                : Visibility.Collapsed;
-
-            bool isLastStep = _currentStepIndex == _wizardSteps.Count - 1;
-            BtnNext.Visibility = isLastStep ? Visibility.Collapsed : Visibility.Visible;
-            BtnFinish.Visibility = isLastStep ? Visibility.Visible : Visibility.Collapsed;
+            if (Inactive || Steps.Count == 0) return;
+            try
+            {
+                var currentStep = Steps[_currentStepIndex];
+                bool canNavigate = !_isTransitioning && currentStep.CanContinue;
+                BtnPrevious.IsEnabled = !_isTransitioning && _currentStepIndex > 0;
+                BtnNext.IsEnabled = BtnFinish.IsEnabled = canNavigate;
+                RequiredStepHint.Visibility = currentStep.IsRequired && !currentStep.ConfigurationStatus
+                    ? Visibility.Visible : Visibility.Collapsed;
+                bool isLastStep = _currentStepIndex == Steps.Count - 1;
+                BtnNext.Visibility = isLastStep ? Visibility.Collapsed : Visibility.Visible;
+                BtnFinish.Visibility = isLastStep ? Visibility.Visible : Visibility.Collapsed;
+            }
+            catch (Exception ex) { ShowSetupFailure(ex); }
         }
 
         private async Task<bool> ApplyCurrentStepAsync()
         {
-            if (_wizardSteps.Count == 0)
-                return true;
-
-            _isTransitioning = true;
-            UpdateNavigationState();
+            var step = Steps[_currentStepIndex];
+            if (!step.CanContinue) return false;
             try
             {
-                return await _wizardSteps[_currentStepIndex].ApplyAsync().ConfigureAwait(true);
+                bool applied = await step.ApplyAsync();
+                return applied && !Inactive;
             }
             catch (Exception ex)
             {
-                log.Error($"Wizard step apply failed: {_wizardSteps[_currentStepIndex].GetType().FullName}", ex);
-                MessageBox.Show(this, ex.Message, "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
+                log.Error($"Wizard step apply failed: {step.GetType().FullName}", ex);
+                if (!Inactive) MessageBox.Show(this, ex.Message, "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
                 return false;
             }
-            finally
-            {
-                _isTransitioning = false;
-                UpdateNavigationState();
-            }
         }
 
-        private async void Previous_Click(object sender, RoutedEventArgs e)
+        private async void Previous_Click(object sender, RoutedEventArgs e) => await NavigateAsync(async () =>
         {
-            if (_isTransitioning || _currentStepIndex <= 0)
-                return;
-
+            if (_currentStepIndex <= 0) return;
             _currentStepIndex--;
-            await ShowCurrentStepAsync().ConfigureAwait(true);
-        }
+            await ShowCurrentStepAsync();
+        });
 
-        private async void Next_Click(object sender, RoutedEventArgs e)
+        private async void Next_Click(object sender, RoutedEventArgs e) => await NavigateAsync(async () =>
         {
-            if (_isTransitioning || _currentStepIndex >= _wizardSteps.Count - 1)
-                return;
-
-            IWizardStep currentStep = _wizardSteps[_currentStepIndex];
-            if (!currentStep.CanContinue)
-            {
-                UpdateNavigationState();
-                return;
-            }
-            if (!await ApplyCurrentStepAsync().ConfigureAwait(true))
-                return;
-
+            if (_currentStepIndex >= Steps.Count - 1 || !await ApplyCurrentStepAsync()) return;
             int nextStepIndex = _currentStepIndex + 1;
-            if (!_initializersRun && ShouldRunInitializersBefore(nextStepIndex))
-            {
-                _initializersRun = true;
-                if (RunInitializers())
-                    return;
-            }
-
+            if (!_initializersRun && ShouldRunInitializersBefore(nextStepIndex) && RunInitializers()) return;
             _currentStepIndex = nextStepIndex;
-            await ShowCurrentStepAsync().ConfigureAwait(true);
-        }
+            await ShowCurrentStepAsync();
+        });
 
         private bool ShouldRunInitializersBefore(int nextStepIndex)
         {
-            if (nextStepIndex >= _wizardSteps.Count || _wizardSteps[nextStepIndex].RunsBeforeInitializers)
+            if (nextStepIndex >= Steps.Count || Steps[nextStepIndex].RunsBeforeInitializers)
                 return false;
 
-            return _wizardSteps
+            return Steps
                 .Take(nextStepIndex)
                 .Where(step => step.RunsBeforeInitializers)
                 .All(step => step.ConfigurationStatus);
         }
 
-        private async void ConfigurationComplete_Click(object sender, RoutedEventArgs e)
+        private async Task<bool> EnsureRequiredStepsAsync()
         {
-            IWizardStep? incompleteRequiredStep = _wizardSteps.FirstOrDefault(step => step.IsRequired && !step.ConfigurationStatus);
-            if (incompleteRequiredStep != null)
-            {
-                _currentStepIndex = _wizardSteps.IndexOf(incompleteRequiredStep);
-                await ShowCurrentStepAsync().ConfigureAwait(true);
-                return;
-            }
-            if (!_wizardSteps[_currentStepIndex].CanContinue)
-            {
-                UpdateNavigationState();
-                return;
-            }
-            if (!await ApplyCurrentStepAsync().ConfigureAwait(true))
-                return;
-
-            if (!_initializersRun)
-            {
-                _initializersRun = true;
-                if (RunInitializers())
-                    return;
-            }
-
-            bool result = _wizardSteps.All(item => item.ConfigurationStatus);
-            WindowConfig.WizardCompletionKey = result;
-            ConfigHandler.GetInstance().SaveConfigs();
-
-            if (!result)
-            {
-                if (MessageBox.Show(
-                    Application.Current.GetActiveWindow(),
-                    Properties.Resources.SkipIncompleteConfigPrompt,
-                    "ColorVision",
-                    MessageBoxButton.YesNo,
-                    MessageBoxImage.Question) != MessageBoxResult.Yes)
-                {
-                    return;
-                }
-
-                WindowConfig.WizardCompletionKey = true;
-                ConfigHandler.GetInstance().SaveConfigs();
-            }
-
-            CompleteWizard();
+            if (Inactive || Steps.Count == 0) return false;
+            int required = Steps.FindIndex(step => step.IsRequired && !step.ConfigurationStatus);
+            if (required < 0) return true;
+            _currentStepIndex = required;
+            await ShowCurrentStepAsync();
+            return false;
         }
 
-        private void SkipWizardConfiguration()
+        private async void ConfigurationComplete_Click(object sender, RoutedEventArgs e) => await NavigateAsync(async () =>
         {
-            WindowConfig.WizardCompletionKey = true;
-            ConfigHandler.GetInstance().SaveConfigs();
+            if (!await EnsureRequiredStepsAsync() || !await ApplyCurrentStepAsync()) return;
+            // An awaited step can invalidate an earlier prerequisite. Only optional items may be skipped.
+            if (!await EnsureRequiredStepsAsync()) return;
+            if (!_initializersRun && (RunInitializers() || !await EnsureRequiredStepsAsync())) return;
+
+            bool complete = Steps.All(step => step.ConfigurationStatus);
+            SaveCompletion(complete);
+            if (!complete)
+            {
+                if (Inactive || MessageBox.Show(this, Properties.Resources.SkipIncompleteConfigPrompt,
+                    "ColorVision", MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes) return;
+                if (!await EnsureRequiredStepsAsync()) return;
+                SaveCompletion(true);
+            }
             CompleteWizard();
+        });
+
+        private void SaveCompletion(bool complete)
+        {
+            if (Inactive) return;
+            bool previous = _configuration.WizardCompletionKey;
+            try
+            {
+                _configuration.WizardCompletionKey = complete;
+                _saveConfigs();
+            }
+            catch
+            {
+                _configuration.WizardCompletionKey = previous;
+                throw;
+            }
         }
 
         private void CompleteWizard()
         {
+            if (Inactive) return;
             if (Application.Current.MainWindow == this)
             {
                 Process.Start(Application.ResourceAssembly.Location.Replace(".dll", ".exe"));

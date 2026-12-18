@@ -6,7 +6,7 @@ using cvColorVision;
 using log4net;
 using Newtonsoft.Json;
 using SpectrumResources = Spectrum.Properties.Resources;
-using Spectrum.Calibration.Correction;
+using Spectrum.Calibration;
 using Spectrum.Configs;
 using Spectrum.Data;
 using Spectrum.License;
@@ -16,234 +16,21 @@ using System.Diagnostics;
 using System.Globalization;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text;
 
 #pragma warning disable CA1001 // App-lifetime singleton owns the device gate.
 
 namespace Spectrum
 {
-    public enum AutoDarkControlMode
-    {
-        Shutter,
-        FilterWheel
-    }
-
-    [DisplayName("EmissionSP100设置")]
-    public class SetEmissionSP100Config : ViewModelBase, IConfig
-    {
-        public static SetEmissionSP100Config Instance => ConfigService.Instance.GetRequiredService<SetEmissionSP100Config>();
-
-        public bool IsEnabled { get => _IsEnabled; set { _IsEnabled = value; OnPropertyChanged(); } }
-        private bool _IsEnabled = true;
-
-        public int nStartPos { get => _nStartPos; set { _nStartPos = value; OnPropertyChanged(); } }
-        private int _nStartPos = 1691;
-
-        public int nEndPos { get => _nEndPos; set { _nEndPos = value; OnPropertyChanged(); } }
-        private int _nEndPos = 2048;
-
-        public double dMeanThreshold { get => _dMeanThreshold; set { _dMeanThreshold = value; OnPropertyChanged(); } }
-        private double _dMeanThreshold = 80;
-    }
-    [DisplayName("自动积分时间配置")]
-    public class IntTimeConfig : ViewModelBase, IConfig
-    {
-        [DisplayName("积分时间上限Ms")]
-        public int IntLimitTime { get => _IntLimitTime; set { _IntLimitTime = value; OnPropertyChanged(); } }
-        private int _IntLimitTime = 6000;
-
-        [DisplayName("自动积分时间起始")]
-        public float AutoIntTimeB { get => _AutoIntTimeB; set { _AutoIntTimeB = value; OnPropertyChanged(); } }
-        private float _AutoIntTimeB = 1;
-
-        [DisplayName("自动积分阈值(%)")]
-        public double MaxPercent { get => _MaxPercent; set { _MaxPercent = value; OnPropertyChanged(); Max = (int)(_MaxPercent * 655.35); } } // 655.35 = 65535 / 100, converts percentage to 16-bit ADC scale
-        private double _MaxPercent = 76.3;
-
-        [Browsable(false)]
-        public int Max { get => _Max; set { _Max = value; OnPropertyChanged(); } }
-        private int _Max = 50000;
-
-        [DisplayName("旧版本模式")]
-        public bool IsOldVersion { get => _IsOldVersion; set { _IsOldVersion = value; OnPropertyChanged(); } }
-        private bool _IsOldVersion = false;
-    }
-
-    public class GetDataConfig : ViewModelBase, IConfig
-    {
-        [DisplayName("平滑算法")]
-        [Description("默认均值滤波保持原有测量数据；SG 使用优化后的二阶算法，会改变光谱结果，尚未通过真实光谱数据验证。")]
-        public SpectrumSmoothingMethod SmoothingMethod { get => _SmoothingMethod; set { _SmoothingMethod = value; OnPropertyChanged(); } }
-        private SpectrumSmoothingMethod _SmoothingMethod = SpectrumSmoothingMethod.Mean;
-
-        [DisplayName("是否开启同步频率")]
-        public bool IsSyncFrequencyEnabled { get => _IsSyncFrequencyEnabled; set { _IsSyncFrequencyEnabled = value; OnPropertyChanged(); } }
-        private bool _IsSyncFrequencyEnabled;
-
-        [DisplayName("同步频率")]
-        public double Syncfreq { get => _Syncfreq; set { _Syncfreq = value; OnPropertyChanged(); } }
-        private double _Syncfreq = 1000;
-
-        [DisplayName("同步频率系数")]
-        public int SyncfreqFactor { get => _SyncfreqFactor; set { _SyncfreqFactor = value; OnPropertyChanged(); } }
-        private int _SyncfreqFactor = 10;
-
-        [DisplayName("滤波宽度")]
-        [Description("原始采样点数。均值滤波沿用原规则：小于等于 2 时使用 5 点，支持偶数窗口；SG 必须使用 3～2047 的奇数，且不超过实际采样点数。")]
-        public int FilterBW { get => _FilterBW; set { _FilterBW = value; OnPropertyChanged(); } }
-        private int _FilterBW = 5;
-
-        [DisplayName("起始波长")]
-        public float SetWL1 { get => _SetWL1; set { _SetWL1 = value; OnPropertyChanged(); } }
-        private float _SetWL1 = 380;
-
-        [DisplayName("结束波长")]
-        public float SetWL2 { get => _SetWL2; set { _SetWL2 = value; OnPropertyChanged(); } }
-        private float _SetWL2 = 780;
-    }
-
-    [DisplayName("自动积分与数据采集配置")]
-    public class MeasurementDataConfig : ViewModelBase
-    {
-
-        [DisplayName("自动积分时间配置")]
-        public IntTimeConfig IntTimeConfig { get => _IntTimeConfig; set { _IntTimeConfig = value; OnPropertyChanged(); } }
-        private IntTimeConfig _IntTimeConfig = new IntTimeConfig();
-
-        [DisplayName("数据采集配置")]
-        public GetDataConfig GetDataConfig { get => _GetDataConfig; set { _GetDataConfig = value; OnPropertyChanged(); } }
-        private GetDataConfig _GetDataConfig = new GetDataConfig();
-    }
-
-
-    public class AutodarkParam : ViewModelBase,IConfig
-    {
-        [DisplayName("AutoDarkControlMode")]
-        public AutoDarkControlMode ControlMode
-        {
-            get => _ControlMode;
-            set { _ControlMode = value; OnPropertyChanged(); }
-        }
-        private AutoDarkControlMode _ControlMode = AutoDarkControlMode.Shutter;
-
-        [DisplayName("FilterWheelDarkPosition")]
-        [PropertyVisibility(nameof(ControlMode), AutoDarkControlMode.FilterWheel)]
-        public int FilterWheelDarkPosition
-        {
-            get => _FilterWheelDarkPosition;
-            set { _FilterWheelDarkPosition = value; OnPropertyChanged(); }
-        }
-        private int _FilterWheelDarkPosition = -1;
-
-        [DisplayName("起始时间(ms)")]
-        public float fTimeStart { get => _fTimeStart; set { _fTimeStart = value; OnPropertyChanged(); OnPropertyChanged(nameof(nEndTime)); } }
-        private float _fTimeStart = 50f;
-
-        [DisplayName("步进(ms)")]
-        public int nStepTime { get => _nStepTime; set { _nStepTime = value; OnPropertyChanged(); OnPropertyChanged(nameof(nEndTime)); } }
-        private int _nStepTime = 100;
-
-        [DisplayName("步数")]
-        public int nStepCount { get => _nStepCount; set { _nStepCount = Math.Max(1, value); OnPropertyChanged(); OnPropertyChanged(nameof(nEndTime)); } }
-        private int _nStepCount = 1;
-
-        [DisplayName("结束时间(ms)")]
-        [JsonIgnore]
-        public int nEndTime { get => (int)Math.Round(fTimeStart + (long)nStepCount * nStepTime); set => RecalculateStepCount(value); }
-
-        private void RecalculateStepCount(int _nEndTime)
-        {
-            if (nStepTime > 0)
-            {
-                double intervals = Math.Max(0, (_nEndTime - fTimeStart) / nStepTime);
-                nStepCount = (int)Math.Round(intervals);
-            }
-            else
-            {
-                nStepCount = 1;
-            }
-        }
-
-        /// <summary>
-        /// Action delegate set by MainWindow to execute adaptive auto dark calibration
-        /// </summary>
-        [JsonIgnore]
-        [Browsable(false)]
-        public Action ExecuteAdaptiveAutoDark { get; set; }
-    }
-
-    internal sealed class MeasurementAdmissionPause : IDisposable
-    {
-        private SpectrometerManager? manager;
-
-        internal Task WhenDrained { get; }
-
-        internal MeasurementAdmissionPause(SpectrometerManager manager, Task whenDrained)
-        {
-            this.manager = manager;
-            WhenDrained = whenDrained;
-        }
-
-        public void Dispose()
-        {
-            Interlocked.Exchange(ref manager, null)?.ReleaseMeasurementPause();
-        }
-    }
-
-    public sealed record SpectrumMeasurementResult(
-        ViewResultSpectrum? Result,
-        int? ErrorCode = null,
-        string? ErrorMessage = null,
-        bool IsBusy = false)
-    {
-        public bool IsSuccess => Result != null;
-        internal (float IntegralTime, int Average) Timing { get; init; }
-    }
-
-    internal sealed record SpectrumCalibrationSnapshot(
-        string GroupName,
-        string WavelengthPath,
-        string WavelengthSha256,
-        string MagnitudePath,
-        string MagnitudeSha256)
-    {
-        internal bool MatchesConfigured(string groupName, string wavelengthPath, string magnitudePath)
-        {
-            try
-            {
-                return string.Equals(GroupName, groupName, StringComparison.Ordinal)
-                    && string.Equals(WavelengthPath, Path.GetFullPath(wavelengthPath), StringComparison.OrdinalIgnoreCase)
-                    && string.Equals(MagnitudePath, Path.GetFullPath(magnitudePath), StringComparison.OrdinalIgnoreCase);
-            }
-            catch (Exception)
-            {
-                return false;
-            }
-        }
-    }
-
-    public sealed record SpectrumCalibrationApplyResult(bool IsSuccess, string ErrorMessage)
-    {
-        public static SpectrumCalibrationApplyResult Success { get; } = new(true, string.Empty);
-
-        internal int RequestVersion { get; init; }
-    }
-
     public partial class SpectrometerManager : ViewModelBase,IConfig
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(SpectrometerManager));
         private readonly SemaphoreSlim deviceOperationGate = new(1, 1);
-        private readonly object measurementStateLock = new();
-        private readonly object calibrationStateLock = new();
-        private int measurementPauseCount;
-        private TaskCompletionSource<bool>? measurementsDrained;
-        private SpectrumCalibrationSnapshot? loadedCalibration;
+        private readonly SpectrumMeasurementLifetime measurements = new();
+        internal SpectrumCalibrationState Calibration { get; }
+        private volatile bool processExiting;
         private SpectrumAdaptiveDarkTable? adaptiveDarkTable;
         private SpectrumAdaptiveDarkStore? adaptiveDarkStore;
-        private int calibrationRequestVersion;
-        private bool calibrationLoadInProgress;
-        private int pendingCalibrationConfigurationVersion;
         private int suppressFilterWheelCalibrationSwitchCount;
 
         public const int CalibrationUnavailable = int.MinValue + 1;
@@ -256,11 +43,37 @@ namespace Spectrum
 
         public static ViewResultManager ViewResultManager => ViewResultManager.GetInstance();
 
-        [JsonIgnore]
-        public ShutterController ShutterController { get; set; } = new ShutterController();
+        private ShutterController shutter = new();
+        private FilterWheelController wheel = new();
 
         [JsonIgnore]
-        public FilterWheelController FilterWheelController { get; set; } = new FilterWheelController();
+        public ShutterController ShutterController
+        {
+            get => shutter;
+            set
+            {
+                ArgumentNullException.ThrowIfNull(value);
+                shutter.Device = null;
+                shutter = value;
+                shutter.Device = this;
+            }
+        }
+
+        [JsonIgnore]
+        public FilterWheelController FilterWheelController
+        {
+            get => wheel;
+            set
+            {
+                ArgumentNullException.ThrowIfNull(value);
+                wheel.Device = null;
+                wheel.PositionChanged -= OnFilterWheelPositionChanged;
+                wheel = value;
+                wheel.Device = this;
+                wheel.PositionChanged += OnFilterWheelPositionChanged;
+                NotifyWheelStateChanged();
+            }
+        }
 
         [JsonIgnore]
         public SmuController SmuController { get; set; } = new SmuController();
@@ -274,34 +87,33 @@ namespace Spectrum
         public bool IsDeviceBusy => deviceOperationGate.CurrentCount == 0;
 
         [JsonIgnore]
-        public bool IsMeasurementActive => Volatile.Read(ref activeMeasurementCount) > 0;
+        public bool IsMeasurementActive => measurements.IsActive;
 
         [JsonIgnore]
         public bool IsBusy => IsDeviceBusy || IsMeasurementActive || SmuController.IsBusy || ShutterController.IsBusy || FilterWheelController.IsBusy;
-        private int activeMeasurementCount;
 
         [JsonIgnore]
-        public bool IsCalibrationConfigurationPending => Volatile.Read(ref pendingCalibrationConfigurationVersion) != 0;
+        public bool IsCalibrationConfigurationPending => Calibration.IsPending;
 
         [JsonIgnore]
-        public bool IsCalibrationReady => IsConnected
-            && !Volatile.Read(ref calibrationLoadInProgress)
-            && !IsCalibrationConfigurationPending
-            && loadedCalibration?.MatchesConfigured(ActiveCalibrationGroupName, WavelengthFile, MaguideFile) == true;
+        public bool IsCalibrationReady => Calibration.IsReady;
 
         [JsonIgnore]
-        public string CalibrationStatus
+        public string CalibrationStatus => Calibration.Status;
+
+        internal void NotifyCalibrationChanged()
         {
-            get => _CalibrationStatus;
-            private set { _CalibrationStatus = value; OnPropertyChanged(); OnPropertyChanged(nameof(IsCalibrationReady)); }
+            OnPropertyChanged(nameof(IsCalibrationConfigurationPending));
+            OnPropertyChanged(nameof(ActiveCalibrationGroupName));
+            OnPropertyChanged(nameof(CalibrationStatus));
+            OnPropertyChanged(nameof(IsCalibrationReady));
         }
-        private string _CalibrationStatus = "标定文件尚未加载";
 
         [JsonIgnore]
         public string LastOperationError
         {
             get => _LastOperationError;
-            private set { _LastOperationError = value; OnPropertyChanged(); }
+            internal set { _LastOperationError = value; OnPropertyChanged(); }
         }
         private string _LastOperationError = string.Empty;
 
@@ -319,63 +131,8 @@ namespace Spectrum
                 : Spectrometer.GetErrorMessage(resultCode);
         }
 
-        internal MeasurementAdmissionPause StopAcceptingMeasurements()
-        {
-            lock (measurementStateLock)
-            {
-                measurementPauseCount++;
-                Task whenDrained;
-                if (activeMeasurementCount == 0)
-                {
-                    whenDrained = Task.CompletedTask;
-                }
-                else
-                {
-                    measurementsDrained ??= new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    whenDrained = measurementsDrained.Task;
-                }
+        internal MeasurementAdmissionPause StopAcceptingMeasurements() => measurements.Pause();
 
-                return new MeasurementAdmissionPause(this, whenDrained);
-            }
-        }
-
-        internal void ReleaseMeasurementPause()
-        {
-            lock (measurementStateLock)
-            {
-                if (measurementPauseCount > 0)
-                    measurementPauseCount--;
-            }
-        }
-
-        private bool TryStartMeasurement()
-        {
-            lock (measurementStateLock)
-            {
-                if (measurementPauseCount > 0)
-                    return false;
-
-                activeMeasurementCount++;
-                return true;
-            }
-        }
-
-        private void FinishMeasurement()
-        {
-            TaskCompletionSource<bool>? drained = null;
-            lock (measurementStateLock)
-            {
-                activeMeasurementCount--;
-                if (activeMeasurementCount == 0)
-                {
-                    drained = measurementsDrained;
-                    measurementsDrained = null;
-                }
-            }
-
-            drained?.TrySetResult(true);
-        }
-        
         [JsonIgnore]
         public bool IsConnected { get => _IsConnected; private set { _IsConnected = value; OnPropertyChanged(); OnPropertyChanged(nameof(ConnectionTypeDisplay)); OnPropertyChanged(nameof(HardwareModel)); OnPropertyChanged(nameof(IsCalibrationReady)); } }
         private bool _IsConnected = false;
@@ -440,605 +197,36 @@ namespace Spectrum
         [JsonIgnore]
         public string ActiveCalibrationGroupName
         {
-            get => CalibrationGroupConfig.ActiveGroupName;
-            set
-            {
-                lock (calibrationStateLock)
-                {
-                    if (CalibrationGroupConfig.ActiveGroupName == value) return;
-                    string previousGroupName = CalibrationGroupConfig.ActiveGroupName;
-                    CalibrationGroupConfig.ActiveGroupName = value;
-                    OnPropertyChanged();
-                    ApplyActiveGroup(previousGroupName);
-                    if (!IsConnected)
-                        SaveCalibrationConfig();
-                }
-            }
+            get => Calibration.SelectedGroup;
+            set => Calibration.Select(value);
         }
 
         [JsonIgnore]
         public RelayCommand ApplyActiveGroupCommand { get; set; }
 
-        /// <summary>
-        /// Loads calibration config for the current SN.
-        /// </summary>
         public void LoadCalibrationConfig()
         {
             if (string.IsNullOrEmpty(SerialNumber)) return;
-            CalibrationGroupConfig = CalibrationGroupConfig.Load(SerialNumber);
-            OnPropertyChanged(nameof(CalibrationGroupNames));
+            var config = CalibrationGroupConfig.Load(SerialNumber);
+            if (IsConnected) _ = Calibration.ApplyAsync(config, Session.Id);
+            else PublishCalibrationGroup(config);
+        }
+
+        internal void PublishCalibrationGroup(CalibrationGroupConfig configuration)
+        {
+            // A corrupt or orphaned active group must never reuse paths from the last instrument.
+            _WavelengthFile = configuration.ActiveGroup?.WavelengthFile ?? string.Empty;
+            _MaguideFile = configuration.ActiveGroup?.MaguideFile ?? string.Empty;
+            CalibrationGroupConfig = configuration;
+            OnPropertyChanged(nameof(WavelengthFile));
+            OnPropertyChanged(nameof(MaguideFile));
             OnPropertyChanged(nameof(ActiveCalibrationGroupName));
-            ApplyActiveGroup();
         }
 
-        /// <summary>
-        /// Saves calibration config for the current SN.
-        /// </summary>
-        public bool SaveCalibrationConfig()
-        {
-            lock (calibrationStateLock)
-            {
-                if (string.IsNullOrEmpty(SerialNumber))
-                {
-                    LastOperationError = "设备序列号未知，无法保存标定配置";
-                    return false;
-                }
-
-                CalibrationGroupConfig configuration = CalibrationGroupConfig.Clone();
-                if (configuration.TrySave(SerialNumber, out string errorMessage))
-                    return true;
-
-                LastOperationError = $"保存标定配置失败：{errorMessage}";
-                return false;
-            }
-        }
-
-        /// <summary>
-        /// Applies the active calibration group: updates WavelengthFile/MaguideFile and reloads if connected.
-        /// </summary>
-        private void ApplyActiveGroup(string? rollbackGroupName = null)
-        {
-            var group = CalibrationGroupConfig.ActiveGroup;
-            if (group == null) return;
-
-            WavelengthFile = group.WavelengthFile;
-            MaguideFile = group.MaguideFile;
-
-            if (IsConnected && Handle != IntPtr.Zero)
-            {
-                string? lastLoadedGroupName = loadedCalibration?.GroupName;
-                CalibrationGroupConfig requestedConfiguration = CalibrationGroupConfig.Clone();
-                int requestVersion = BeginCalibrationRequest("正在加载标定文件…", requiresConfigurationCommit: true);
-                _ = ReloadActiveGroupAsync(
-                    requestVersion,
-                    requestedConfiguration,
-                    rollbackGroupName,
-                    lastLoadedGroupName);
-            }
-            else
-            {
-                loadedCalibration = null;
-                CalibrationStatus = "连接光谱仪后加载标定文件";
-            }
-        }
-
-        private async Task ReloadActiveGroupAsync(
-            int requestVersion,
-            CalibrationGroupConfig requestedConfiguration,
-            string? rollbackGroupName,
-            string? lastLoadedGroupName)
-        {
-            CalibrationGroup requestedGroup = requestedConfiguration.ActiveGroup
-                ?? throw new InvalidOperationException("标定配置中没有活动分组");
-            SpectrumCalibrationApplyResult result = await ReloadCalibrationFilesAsync(
-                requestVersion,
-                requestedGroup.GroupName,
-                requestedGroup.WavelengthFile,
-                requestedGroup.MaguideFile).ConfigureAwait(false);
-
-            if (requestVersion != Volatile.Read(ref calibrationRequestVersion))
-                return;
-
-            if (result.IsSuccess)
-            {
-                if (CommitCalibrationConfiguration(requestedConfiguration, requestVersion))
-                    return;
-
-                if (requestVersion != Volatile.Read(ref calibrationRequestVersion))
-                    return;
-
-                string saveError = LastOperationError;
-                if (TryRestoreConfiguredCalibration(lastLoadedGroupName, requestVersion))
-                {
-                    SpectrumCalibrationApplyResult restore = await RestoreConfiguredCalibrationAsync(requestVersion).ConfigureAwait(false);
-                    string restoreStatus = restore.IsSuccess
-                        ? $"标定切换未保存，已恢复：{ActiveCalibrationGroupName}（{saveError}）"
-                        : $"标定切换未保存且恢复失败：{restore.ErrorMessage}";
-                    TrySetCalibrationStatus(restore.RequestVersion, restoreStatus);
-                }
-                else
-                {
-                    ClearPendingCalibrationConfiguration(requestVersion);
-                    SpectrumCalibrationSnapshot? loadedSnapshot = GetLoadedCalibrationSnapshot();
-                    if (loadedSnapshot != null)
-                        InvalidateLoadedCalibration(loadedSnapshot, $"标定配置保存失败：{saveError}");
-                    TrySetCalibrationStatus(requestVersion, $"标定已加载但配置保存失败：{saveError}");
-                }
-                return;
-            }
-
-            string? restoredGroupName = loadedCalibration?.GroupName ?? rollbackGroupName;
-            if (TryRestoreConfiguredCalibration(restoredGroupName, requestVersion))
-            {
-                ClearPendingCalibrationConfiguration(requestVersion);
-                string failureStatus = IsCalibrationReady
-                    ? $"标定切换失败，继续使用：{restoredGroupName}"
-                    : $"标定切换失败，原标定也不可用：{result.ErrorMessage}";
-                TrySetCalibrationStatus(requestVersion, failureStatus);
-            }
-            else
-            {
-                ClearPendingCalibrationConfiguration(requestVersion);
-            }
-        }
-
-        private bool TryRestoreConfiguredCalibration(string? groupName, int expectedRequestVersion)
-        {
-            lock (calibrationStateLock)
-            {
-                if (expectedRequestVersion != calibrationRequestVersion)
-                    return false;
-
-                CalibrationGroup? group = CalibrationGroupConfig.Groups.FirstOrDefault(item =>
-                    string.Equals(item.GroupName, groupName, StringComparison.Ordinal));
-                if (group == null)
-                    return false;
-
-                CalibrationGroupConfig.ActiveGroupName = group.GroupName;
-                _WavelengthFile = group.WavelengthFile;
-                _MaguideFile = group.MaguideFile;
-                OnPropertyChanged(nameof(ActiveCalibrationGroupName));
-                OnPropertyChanged(nameof(WavelengthFile));
-                OnPropertyChanged(nameof(MaguideFile));
-                OnPropertyChanged(nameof(IsCalibrationReady));
-                return true;
-            }
-        }
-
-        private int BeginCalibrationRequest(
-            string status,
-            bool requiresConfigurationCommit = false,
-            bool rejectWhenConfigurationPending = false)
-        {
-            lock (calibrationStateLock)
-            {
-                if (rejectWhenConfigurationPending && pendingCalibrationConfigurationVersion != 0)
-                    return 0;
-
-                int requestVersion = ++calibrationRequestVersion;
-                calibrationLoadInProgress = true;
-                if (requiresConfigurationCommit)
-                {
-                    pendingCalibrationConfigurationVersion = requestVersion;
-                    OnPropertyChanged(nameof(IsCalibrationConfigurationPending));
-                }
-                CalibrationStatus = status;
-                LastOperationError = string.Empty;
-                return requestVersion;
-            }
-        }
-
-        private void ClearPendingCalibrationConfiguration(int requestVersion)
-        {
-            lock (calibrationStateLock)
-            {
-                if (pendingCalibrationConfigurationVersion != requestVersion)
-                    return;
-
-                pendingCalibrationConfigurationVersion = 0;
-                OnPropertyChanged(nameof(IsCalibrationConfigurationPending));
-                OnPropertyChanged(nameof(IsCalibrationReady));
-            }
-        }
-
-        internal bool IsCalibrationRequestCurrent(int requestVersion)
-        {
-            lock (calibrationStateLock)
-                return requestVersion != 0 && requestVersion == calibrationRequestVersion;
-        }
-
-        private bool TrySetCalibrationStatus(int expectedRequestVersion, string status)
-        {
-            lock (calibrationStateLock)
-            {
-                if (expectedRequestVersion == 0 || expectedRequestVersion != calibrationRequestVersion)
-                    return false;
-
-                CalibrationStatus = status;
-                return true;
-            }
-        }
+        public bool SaveCalibrationConfig() => Calibration.SaveCurrent();
 
         public Task<SpectrumCalibrationApplyResult> ApplyConfiguredCalibrationAsync(CancellationToken cancellationToken = default)
-            => ApplyCalibrationRequestAsync(
-                ActiveCalibrationGroupName,
-                WavelengthFile,
-                MaguideFile,
-                requiresConfigurationCommit: false,
-                rejectWhenConfigurationPending: true,
-                cancellationToken);
-
-        internal async Task<SpectrumCalibrationApplyResult> ApplyCalibrationAsync(
-            string groupName,
-            string wavelengthFile,
-            string magnitudeFile,
-            CancellationToken cancellationToken = default)
-            => await ApplyCalibrationRequestAsync(
-                groupName,
-                wavelengthFile,
-                magnitudeFile,
-                requiresConfigurationCommit: true,
-                rejectWhenConfigurationPending: false,
-                cancellationToken).ConfigureAwait(false);
-
-        internal async Task<SpectrumCalibrationApplyResult> RestoreConfiguredCalibrationAsync(
-            int pendingRequestVersion,
-            CancellationToken cancellationToken = default)
-        {
-            if (!TryBeginCalibrationRestore(
-                pendingRequestVersion,
-                out int restoreRequestVersion,
-                out string groupName,
-                out string wavelengthFile,
-                out string magnitudeFile))
-            {
-                return new SpectrumCalibrationApplyResult(false, "标定恢复请求已被更新的选择替代");
-            }
-
-            try
-            {
-                SpectrumCalibrationApplyResult result = await ReloadCalibrationFilesAsync(
-                    restoreRequestVersion,
-                    groupName,
-                    wavelengthFile,
-                    magnitudeFile,
-                    cancellationToken).ConfigureAwait(false);
-                return result with { RequestVersion = restoreRequestVersion };
-            }
-            finally
-            {
-                ClearPendingCalibrationConfiguration(pendingRequestVersion);
-            }
-        }
-
-        private bool TryBeginCalibrationRestore(
-            int pendingRequestVersion,
-            out int restoreRequestVersion,
-            out string groupName,
-            out string wavelengthFile,
-            out string magnitudeFile)
-        {
-            lock (calibrationStateLock)
-            {
-                if (pendingRequestVersion == 0
-                    || calibrationRequestVersion != pendingRequestVersion
-                    || pendingCalibrationConfigurationVersion != pendingRequestVersion)
-                {
-                    restoreRequestVersion = 0;
-                    groupName = string.Empty;
-                    wavelengthFile = string.Empty;
-                    magnitudeFile = string.Empty;
-                    return false;
-                }
-
-                restoreRequestVersion = ++calibrationRequestVersion;
-                groupName = ActiveCalibrationGroupName;
-                wavelengthFile = WavelengthFile;
-                magnitudeFile = MaguideFile;
-                calibrationLoadInProgress = true;
-                CalibrationStatus = "正在恢复上一组标定文件…";
-                LastOperationError = string.Empty;
-                return true;
-            }
-        }
-
-        private async Task<SpectrumCalibrationApplyResult> ApplyCalibrationRequestAsync(
-            string groupName,
-            string wavelengthFile,
-            string magnitudeFile,
-            bool requiresConfigurationCommit,
-            bool rejectWhenConfigurationPending,
-            CancellationToken cancellationToken)
-        {
-            int requestVersion = BeginCalibrationRequest(
-                "正在加载标定文件…",
-                requiresConfigurationCommit,
-                rejectWhenConfigurationPending);
-            if (requestVersion == 0)
-                return new SpectrumCalibrationApplyResult(false, "标定配置正在提交，请稍候");
-
-            try
-            {
-                SpectrumCalibrationApplyResult result = await ReloadCalibrationFilesAsync(
-                    requestVersion,
-                    groupName,
-                    wavelengthFile,
-                    magnitudeFile,
-                    cancellationToken).ConfigureAwait(false);
-                if (requiresConfigurationCommit && !result.IsSuccess)
-                    ClearPendingCalibrationConfiguration(requestVersion);
-                return result with { RequestVersion = requestVersion };
-            }
-            catch
-            {
-                if (requiresConfigurationCommit)
-                    ClearPendingCalibrationConfiguration(requestVersion);
-                throw;
-            }
-        }
-
-        private async Task<SpectrumCalibrationApplyResult> ReloadCalibrationFilesAsync(
-            int requestVersion,
-            string groupName,
-            string wavelengthFile,
-            string magnitudeFile,
-            CancellationToken cancellationToken = default)
-        {
-            SpectrumCalibrationSnapshot? previousSnapshot = loadedCalibration;
-            bool candidateLoadStarted = false;
-            try
-            {
-                if (!TryCreateCalibrationSnapshot(groupName, wavelengthFile, magnitudeFile, out SpectrumCalibrationSnapshot? candidate, out string validationError))
-                {
-                    SpectrumCalibrationApplyResult invalid = new(false, validationError);
-                    CommitCalibrationResult(requestVersion, previousSnapshot, invalid);
-                    return invalid;
-                }
-
-                SpectrumCalibrationApplyResult result = await RunExclusiveAsync(token => Task.Run(() =>
-                {
-                    token.ThrowIfCancellationRequested();
-                    if (requestVersion != Volatile.Read(ref calibrationRequestVersion))
-                        return new SpectrumCalibrationApplyResult(false, "标定加载请求已被更新的选择替代");
-                    if (!IsConnected || Handle == IntPtr.Zero)
-                        return new SpectrumCalibrationApplyResult(false, "光谱仪未连接");
-
-                    candidateLoadStarted = true;
-                    SpectrumCalibrationApplyResult loadResult;
-                    try
-                    {
-                        loadResult = LoadCalibrationFilesCore(candidate!);
-                    }
-                    catch (Exception ex)
-                    {
-                        log.Error("加载候选标定时发生异常", ex);
-                        loadResult = new SpectrumCalibrationApplyResult(false, ex.GetBaseException().Message);
-                    }
-                    if (loadResult.IsSuccess)
-                        return CompleteCalibrationLoadWithinDeviceGate(requestVersion, candidate, loadResult);
-
-                    if (previousSnapshot != null)
-                    {
-                        SpectrumCalibrationApplyResult restoreResult;
-                        try
-                        {
-                            restoreResult = LoadCalibrationFilesCore(previousSnapshot);
-                        }
-                        catch (Exception ex)
-                        {
-                            log.Error("恢复上一组标定时发生异常", ex);
-                            restoreResult = new SpectrumCalibrationApplyResult(false, ex.GetBaseException().Message);
-                        }
-                        if (restoreResult.IsSuccess)
-                        {
-                            SpectrumCalibrationApplyResult restoredFailure = loadResult with
-                            {
-                                ErrorMessage = $"{loadResult.ErrorMessage}；已恢复上一组标定"
-                            };
-                            return CompleteCalibrationLoadWithinDeviceGate(requestVersion, previousSnapshot, restoredFailure);
-                        }
-
-                        SpectrumCalibrationApplyResult restoreFailed = loadResult with
-                        {
-                            ErrorMessage = $"{loadResult.ErrorMessage}；恢复上一组标定也失败：{restoreResult.ErrorMessage}"
-                        };
-                        return CompleteCalibrationLoadWithinDeviceGate(requestVersion, null, restoreFailed);
-                    }
-
-                    return CompleteCalibrationLoadWithinDeviceGate(requestVersion, null, loadResult);
-                }, CancellationToken.None), cancellationToken).ConfigureAwait(false);
-
-                return result;
-            }
-            catch (OperationCanceledException)
-            {
-                SpectrumCalibrationApplyResult cancelled = new(false, "标定文件加载已取消");
-                CommitCalibrationResult(requestVersion, previousSnapshot, cancelled);
-                throw;
-            }
-            catch (Exception ex)
-            {
-                log.Warn("切换校准组时重新加载标定文件失败", ex);
-                SpectrumCalibrationApplyResult failed = new(false, ex.GetBaseException().Message);
-                CommitCalibrationResult(requestVersion, candidateLoadStarted ? null : previousSnapshot, failed);
-                return failed;
-            }
-        }
-
-        private bool CommitCalibrationResult(
-            int requestVersion,
-            SpectrumCalibrationSnapshot? snapshot,
-            SpectrumCalibrationApplyResult result)
-        {
-            lock (calibrationStateLock)
-            {
-                if (requestVersion != calibrationRequestVersion)
-                    return false;
-
-                loadedCalibration = snapshot;
-                calibrationLoadInProgress = false;
-                LastOperationError = result.ErrorMessage;
-                if (result.IsSuccess)
-                    CalibrationStatus = $"标定已加载：{snapshot!.GroupName}";
-                else if (snapshot != null)
-                    CalibrationStatus = $"标定切换失败，已恢复：{snapshot.GroupName}";
-                else
-                    CalibrationStatus = $"标定不可用：{result.ErrorMessage}";
-                return true;
-            }
-        }
-
-        private SpectrumCalibrationSnapshot? GetLoadedCalibrationSnapshot()
-        {
-            lock (calibrationStateLock)
-                return loadedCalibration;
-        }
-
-        private SpectrumCalibrationApplyResult CompleteCalibrationLoadWithinDeviceGate(
-            int requestVersion,
-            SpectrumCalibrationSnapshot? effectiveSnapshot,
-            SpectrumCalibrationApplyResult result)
-        {
-            if (CommitCalibrationResult(requestVersion, effectiveSnapshot, result))
-                return result;
-
-            SpectrumCalibrationSnapshot? declaredSnapshot = GetLoadedCalibrationSnapshot();
-            if (declaredSnapshot != null && declaredSnapshot != effectiveSnapshot)
-            {
-                SpectrumCalibrationApplyResult restoreResult;
-                try
-                {
-                    restoreResult = LoadCalibrationFilesCore(declaredSnapshot);
-                }
-                catch (Exception ex)
-                {
-                    log.Error("恢复被替代请求之前的标定时发生异常", ex);
-                    restoreResult = new SpectrumCalibrationApplyResult(false, ex.GetBaseException().Message);
-                }
-
-                if (!restoreResult.IsSuccess)
-                {
-                    InvalidateLoadedCalibration(
-                        declaredSnapshot,
-                        $"被替代的标定请求已改变硬件，恢复失败：{restoreResult.ErrorMessage}");
-                }
-            }
-
-            return new SpectrumCalibrationApplyResult(false, "标定加载请求已被更新的选择替代");
-        }
-
-        private void InvalidateLoadedCalibration(SpectrumCalibrationSnapshot expectedSnapshot, string errorMessage)
-        {
-            lock (calibrationStateLock)
-            {
-                if (loadedCalibration != expectedSnapshot)
-                    return;
-
-                loadedCalibration = null;
-                LastOperationError = errorMessage;
-                if (calibrationLoadInProgress)
-                    OnPropertyChanged(nameof(IsCalibrationReady));
-                else
-                    CalibrationStatus = $"标定不可用：{errorMessage}";
-            }
-        }
-
-        internal bool CommitCalibrationConfiguration(CalibrationGroupConfig configuration, int expectedRequestVersion = 0)
-        {
-            ArgumentNullException.ThrowIfNull(configuration);
-            lock (calibrationStateLock)
-            {
-                if (expectedRequestVersion != 0 && expectedRequestVersion != calibrationRequestVersion)
-                {
-                    LastOperationError = "标定加载请求已被更新的选择替代";
-                    return false;
-                }
-
-                CalibrationGroupConfig committedConfiguration = configuration.Clone();
-                CalibrationGroup? activeGroup = committedConfiguration.ActiveGroup;
-                if (activeGroup == null)
-                    throw new InvalidOperationException("标定配置中没有活动分组");
-
-                if (string.IsNullOrEmpty(SerialNumber))
-                {
-                    LastOperationError = "设备序列号未知，无法保存标定配置";
-                    return false;
-                }
-                if (!committedConfiguration.TrySave(SerialNumber, out string saveError))
-                {
-                    LastOperationError = $"保存标定配置失败：{saveError}";
-                    return false;
-                }
-
-                CalibrationGroupConfig = committedConfiguration;
-                activeGroup = CalibrationGroupConfig.ActiveGroup
-                    ?? throw new InvalidOperationException("标定配置中没有活动分组");
-                _WavelengthFile = activeGroup.WavelengthFile;
-                _MaguideFile = activeGroup.MaguideFile;
-                pendingCalibrationConfigurationVersion = 0;
-                OnPropertyChanged(nameof(IsCalibrationConfigurationPending));
-                OnPropertyChanged(nameof(ActiveCalibrationGroupName));
-                OnPropertyChanged(nameof(WavelengthFile));
-                OnPropertyChanged(nameof(MaguideFile));
-                OnPropertyChanged(nameof(IsCalibrationReady));
-
-                if (IsCalibrationReady)
-                    CalibrationStatus = $"标定已加载：{activeGroup.GroupName}";
-                else if (!IsConnected)
-                    CalibrationStatus = "连接光谱仪后加载标定文件";
-
-                LastOperationError = string.Empty;
-                return true;
-            }
-        }
-
-        internal static bool TryCreateCalibrationSnapshot(
-            string groupName,
-            string wavelengthFile,
-            string magnitudeFile,
-            out SpectrumCalibrationSnapshot? snapshot,
-            out string errorMessage)
-        {
-            snapshot = null;
-            errorMessage = string.Empty;
-            try
-            {
-                string wavelengthPath = Path.GetFullPath(wavelengthFile);
-                CalibrationFileValidationResult wavelengthValidation = CalibrationFileValidator.ValidateWavelengthFile(wavelengthPath);
-                if (!wavelengthValidation.IsValid)
-                {
-                    errorMessage = $"波长文件无效：{wavelengthValidation.Message}";
-                    return false;
-                }
-
-                string magnitudePath = Path.GetFullPath(magnitudeFile);
-                CalibrationFileValidationResult magnitudeValidation = CalibrationFileValidator.ValidateMaguideFile(magnitudePath);
-                if (!magnitudeValidation.IsValid)
-                {
-                    errorMessage = $"幅值文件无效：{magnitudeValidation.Message}";
-                    return false;
-                }
-
-                snapshot = new SpectrumCalibrationSnapshot(
-                    groupName,
-                    wavelengthPath,
-                    ComputeFileSha256(wavelengthPath),
-                    magnitudePath,
-                    ComputeFileSha256(magnitudePath));
-                return true;
-            }
-            catch (Exception ex) when (ex is ArgumentException or IOException or UnauthorizedAccessException or NotSupportedException)
-            {
-                errorMessage = $"无法读取标定文件：{ex.GetBaseException().Message}";
-                return false;
-            }
-        }
-
-        private static string ComputeFileSha256(string filePath)
-        {
-            using FileStream stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            return Convert.ToHexString(SHA256.HashData(stream));
-        }
+            => Calibration.ApplyAsync(null, Session.Id, cancellationToken);
 
         /// <summary>
         /// Called when the CFW (filter wheel) switches to a position. If a calibration group
@@ -1046,9 +234,7 @@ namespace Spectrum
         /// </summary>
         public void OnNDPositionChanged(string ndPositionName)
         {
-            string? groupName;
-            lock (calibrationStateLock)
-                groupName = CalibrationGroupConfig.FindGroupForNDPosition(ndPositionName)?.GroupName;
+            string? groupName = CalibrationGroupConfig.FindGroupForNDPosition(ndPositionName)?.GroupName;
 
             if (groupName != null)
             {
@@ -1073,40 +259,46 @@ namespace Spectrum
                 return;
             }
 
-            // First try to find a group by FilterWheelPosition
-            string? groupName;
-            string? ndName;
-            lock (calibrationStateLock)
+            if (GroupForWheel(position) is string group)
             {
-                groupName = CalibrationGroupConfig.FindGroupForFilterWheelPosition(position)?.GroupName;
-                ndName = groupName == null ? FilterWheelConfig.GetHoleName(position) : null;
+                log.Debug($"滤光轮位置切换至 {position}，自动切换校准组 '{group}'");
+                ActiveCalibrationGroupName = group;
             }
+        }
 
-            if (groupName != null)
-            {
-                log.Debug($"滤光轮位置切换至 {position}，自动切换校准组 '{groupName}'");
-                ActiveCalibrationGroupName = groupName;
-                return;
-            }
+        private string? GroupForWheel(int position)
+        {
+            var groups = CalibrationGroupConfig;
+            if (groups.FindGroupForFilterWheelPosition(position) is { } group) return group.GroupName;
+            var name = ConfigService.Instance?.GetRequiredService<SpectrumConfig>().FilterWheelConfig.GetHoleName(position);
+            return name == null ? null : groups.FindGroupForNDPosition(name)?.GroupName;
+        }
 
-            // Fallback: try to find by ND name
-            if (!string.IsNullOrEmpty(ndName))
-            {
-                OnNDPositionChanged(ndName);
-            }
-            else
-            {
-                log.Debug($"滤光轮位置切换至 {position}，无匹配校准组");
-            }
+        internal string? WheelCalibrationError(string loadedGroup)
+        {
+            if (!wheel.IsConnected || Volatile.Read(ref suppressFilterWheelCalibrationSwitchCount) > 0) return null;
+            int position = wheel.CurrentPosition;
+            if (position is < 0 or > 4) return "滤色轮孔位未确认，请查询或重新设置测量孔位";
+            return GroupForWheel(position) is string group && group != loadedGroup
+                ? $"滤色轮孔位 {position} 需要标定组 {group}，当前加载的是 {loadedGroup}，请检查孔位和标定文件"
+                : null;
+        }
+
+        internal void NotifyWheelStateChanged()
+        {
+            if (Volatile.Read(ref suppressFilterWheelCalibrationSwitchCount) > 0) return;
+            OnPropertyChanged(nameof(CalibrationStatus));
+            OnPropertyChanged(nameof(IsCalibrationReady));
         }
 
         public SpectrometerManager()
         {
-            MaguideFile = "Magiude.dat";
-            ApplyActiveGroupCommand = new RelayCommand(a => ApplyActiveGroup());
+            Calibration = new SpectrumCalibrationState(this);
+            ApplyActiveGroupCommand = new RelayCommand(_ => Calibration.Select(ActiveCalibrationGroupName, force: true));
 
-            // Subscribe to filter wheel position changes for auto-switching calibration groups
-            FilterWheelController.PositionChanged += OnFilterWheelPositionChanged;
+            shutter.Device = this;
+            wheel.Device = this;
+            wheel.PositionChanged += OnFilterWheelPositionChanged;
         }
         public FilterWheelConfig FilterWheelConfig => Config.FilterWheelConfig;
 
@@ -1241,6 +433,8 @@ namespace Spectrum
 
             try
             {
+                // Direct controller callers may already be in flight. Do not collect light through a moving path.
+                if (ShutterController.IsBusy || FilterWheelController.IsBusy) return (false, default);
                 return (true, await operation(cancellationToken).ConfigureAwait(false));
             }
             finally
@@ -1249,15 +443,29 @@ namespace Spectrum
             }
         }
 
-        public int Connect(CancellationToken cancellationToken = default) => RunExclusive(ConnectCore, cancellationToken);
+        // Manual commands share the capture gate. Automatic dark operations already own it.
+        internal async Task<bool> TryRunOpticalControlAsync(Func<Task<bool>> action)
+        {
+            var operation = await TryRunExclusiveAsync(_ => action()).ConfigureAwait(false);
+            return operation.Entered && operation.Result;
+        }
+
+        // Explicit API and Socket connections can outlive the hosted tool window.
+        public int Connect(CancellationToken cancellationToken = default) =>
+            RunExclusive(() => ConnectCore(keepForHost: true), cancellationToken);
+
+        internal Task<int> ConnectFromWindowAsync(CancellationToken cancellationToken) =>
+            Task.Run(() => RunExclusive(() => ConnectCore(keepForHost: false), cancellationToken), cancellationToken);
 
         public Task<int> ConnectAsync(CancellationToken cancellationToken = default) =>
             Task.Run(() => Connect(cancellationToken), cancellationToken);
 
-        private int ConnectCore()
+        private int ConnectCore(bool keepForHost)
         {
+            if (processExiting) return OperationBusy;
             if (IsConnected && Handle != IntPtr.Zero)
             {
+                Session.KeepForHost |= keepForHost;
                 return 1;
             }
 
@@ -1313,9 +521,9 @@ namespace Spectrum
                 }
                 RestoreAdaptiveDarkForSerialNumber();
 
-                // Loading the group updates both file paths. IsConnected remains false here,
-                // so ApplyActiveGroup does not load the same files a second time.
                 LoadCalibrationConfig();
+                Session.KeepForHost = keepForHost;
+                Session.SupportsSp100 = type == SpectrometerType.CMvSpectra;
                 HardwareModel = type switch
                 {
                     SpectrometerType.CMvSpectra => "SP-100",
@@ -1323,30 +531,8 @@ namespace Spectrum
                     SpectrometerType.Gaolitong => "高利通",
                     _ => type.ToString()
                 };
+                Calibration.LoadOnConnect();
                 IsConnected = true;
-
-                if (!TryCreateCalibrationSnapshot(ActiveCalibrationGroupName, WavelengthFile, MaguideFile, out SpectrumCalibrationSnapshot? calibration, out string calibrationError))
-                {
-                    LastOperationError = calibrationError;
-                    CalibrationStatus = $"标定不可用：{calibrationError}";
-                    log.Error(CalibrationStatus);
-                }
-                else
-                {
-                    SpectrumCalibrationApplyResult calibrationResult = LoadCalibrationFilesCore(calibration!);
-                    if (!calibrationResult.IsSuccess)
-                    {
-                        LastOperationError = calibrationResult.ErrorMessage;
-                        CalibrationStatus = $"标定不可用：{calibrationResult.ErrorMessage}";
-                        log.Error(CalibrationStatus);
-                    }
-                    else
-                    {
-                        loadedCalibration = calibration;
-                        LastOperationError = string.Empty;
-                        CalibrationStatus = $"标定已加载：{calibration!.GroupName}";
-                    }
-                }
 
                 int sp100Result = ApplySp100ConfigurationCore();
                 if (sp100Result != 1)
@@ -1354,6 +540,7 @@ namespace Spectrum
                     log.Warn($"SP100 参数设置失败: {Spectrometer.GetErrorMessage(sp100Result)}");
                 }
 
+                AppDomain.CurrentDomain.ProcessExit += OnProcessExit;
                 log.Info($"光谱仪连接成功，型号 {HardwareModel}，序列号 {SerialNumber}");
                 return 1;
             }
@@ -1370,6 +557,7 @@ namespace Spectrum
 
             return RunExclusiveAsync(async token =>
             {
+                bool keepForHost = Session.KeepForHost;
                 for (int attempt = 1; attempt <= maxAttempts; attempt++)
                 {
                     log.Warn($"尝试重连光谱仪 ({attempt}/{maxAttempts})");
@@ -1377,7 +565,7 @@ namespace Spectrum
                         return false;
                     await Task.Delay(200, token).ConfigureAwait(false);
 
-                    int result = ConnectCore();
+                    int result = ConnectCore(keepForHost);
                     if (result == 1)
                     {
                         log.Info("光谱仪重连成功");
@@ -1401,6 +589,27 @@ namespace Spectrum
 
         public Task<int> DisconnectAsync(CancellationToken cancellationToken = default) =>
             Task.Run(() => Disconnect(cancellationToken), cancellationToken);
+
+        // Recheck ownership under the same gate as Connect. A Socket request may have acquired
+        // the connection while the closing window was waiting for an in-flight measurement.
+        internal Task<int> CloseWindowConnectionAsync(bool exitingApplication) =>
+            Task.Run(() => RunExclusive(() => !exitingApplication && Session.KeepForHost ? 1 : DisconnectCore()));
+
+        private void OnProcessExit(object? sender, EventArgs e)
+        {
+            processExiting = true;
+            try
+            {
+                using var pause = StopAcceptingMeasurements();
+                using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(12));
+                pause.WhenDrained.Wait(timeout.Token);
+                Disconnect(timeout.Token);
+            }
+            catch (Exception ex)
+            {
+                log.Warn("光谱仪进程退出清理未完成，未强制释放忙碌的设备", ex);
+            }
+        }
 
         private int DisconnectCore()
         {
@@ -1446,21 +655,13 @@ namespace Spectrum
 
         private void ResetConnectionState()
         {
-            lock (calibrationStateLock)
-            {
-                calibrationRequestVersion++;
-                calibrationLoadInProgress = false;
-                pendingCalibrationConfigurationVersion = 0;
-                OnPropertyChanged(nameof(IsCalibrationConfigurationPending));
-                loadedCalibration = null;
-                adaptiveDarkTable = null;
-                darkSamples = new(new float[CalibrationSampleCapacity], 0);
-                lightSamples = new(new float[CalibrationSampleCapacity], 0);
-                Handle = IntPtr.Zero;
-                IsConnected = false;
-                SerialNumber = string.Empty;
-                CalibrationStatus = "标定文件尚未加载";
-            }
+            AppDomain.CurrentDomain.ProcessExit -= OnProcessExit;
+            IsConnected = false;
+            Handle = IntPtr.Zero;
+            SerialNumber = string.Empty;
+            adaptiveDarkTable = null;
+            session = new SpectrumMeasurementSession();
+            Calibration.Reset();
             SpectrometerNativeSession.Release(SpectrometerNativeSessionOwner.Main);
         }
 
@@ -1532,36 +733,16 @@ namespace Spectrum
             }
         }
 
-        private SpectrumCalibrationApplyResult LoadCalibrationFilesCore(SpectrumCalibrationSnapshot snapshot)
-        {
-            int wavelengthResult = Spectrometer.CM_Emission_LoadWavaLengthFile(Handle, snapshot.WavelengthPath);
-            if (wavelengthResult != 1)
-            {
-                string message = $"加载波长文件失败：{Spectrometer.GetErrorMessage(wavelengthResult)}";
-                log.Warn($"{message}，文件: {snapshot.WavelengthPath}");
-                return new SpectrumCalibrationApplyResult(false, message);
-            }
-
-            log.Info($"加载波长文件成功: {snapshot.WavelengthPath}");
-            int magnitudeResult = Spectrometer.CM_Emission_LoadMagiudeFile(Handle, snapshot.MagnitudePath);
-            if (magnitudeResult != 1)
-            {
-                string message = $"加载幅值文件失败：{Spectrometer.GetErrorMessage(magnitudeResult)}";
-                log.Warn($"{message}，文件: {snapshot.MagnitudePath}");
-                return new SpectrumCalibrationApplyResult(false, message);
-            }
-
-            log.Info($"加载幅值文件成功: {snapshot.MagnitudePath}");
-            return SpectrumCalibrationApplyResult.Success;
-        }
-
         private int ApplySp100ConfigurationCore()
         {
             if (Handle == IntPtr.Zero)
                 return -1;
 
-            log.Debug($"设置 SP100 参数: IsEnabled={SetEmissionSP100Config.IsEnabled}, nStartPos={SetEmissionSP100Config.nStartPos}, nEndPos={SetEmissionSP100Config.nEndPos}, dMeanThreshold={SetEmissionSP100Config.dMeanThreshold}");
-            return Spectrometer.CM_SetEmissionSP100(Handle, SetEmissionSP100Config.IsEnabled, SetEmissionSP100Config.nStartPos, SetEmissionSP100Config.nEndPos, SetEmissionSP100Config.dMeanThreshold);
+            if (!Session.SupportsSp100) return 1;
+            var settings = SetEmissionSP100Config;
+            int code = Spectrometer.CM_SetEmissionSP100(Handle, settings.IsEnabled, settings.nStartPos, settings.nEndPos, settings.dMeanThreshold);
+            Session.Sp100ConfigurationCode = code;
+            return code;
         }
 
         public Task<int> ApplySp100ConfigurationAsync(CancellationToken cancellationToken = default) =>
@@ -1576,6 +757,11 @@ namespace Spectrum
             bool requireAutomaticControl = false,
             CancellationToken cancellationToken = default)
         {
+            float requestedTime = IntTime;
+            int requestedAverage = Average;
+            bool sync = GetDataConfig.IsSyncFrequencyEnabled;
+            double frequency = GetDataConfig.Syncfreq;
+            int factor = GetDataConfig.SyncfreqFactor;
             var operation = await TryRunExclusiveAsync(
                 token => Task.Run(async () =>
                 {
@@ -1583,10 +769,9 @@ namespace Spectrum
                     if (!IsConnected || Handle == IntPtr.Zero)
                         return -1;
 
-                    GetDataConfig settings = GetDataConfig;
-                    (float integralTime, int average) = (IntTime, Average);
-                    if (settings.IsSyncFrequencyEnabled)
-                        (integralTime, average) = SpectrumSyncTiming.Calculate(integralTime, average, settings.Syncfreq, settings.SyncfreqFactor);
+                    var (integralTime, average) = sync
+                        ? SpectrumSyncTiming.Calculate(requestedTime, requestedAverage, frequency, factor)
+                        : (requestedTime, requestedAverage);
 
                     float[] dark = new float[CalibrationSampleCapacity];
                     int sampleCount = 0;
@@ -1597,7 +782,12 @@ namespace Spectrum
                     if (result == 1)
                     {
                         token.ThrowIfCancellationRequested();
-                        darkSamples = new(dark, sampleCount);
+                        if (sampleCount <= 0 || sampleCount > dark.Length)
+                        {
+                            LastOperationError = $"暗数据有效点数 {sampleCount} 无效";
+                            return CalibrationUnavailable;
+                        }
+                        Session.Dark = new(dark, sampleCount, Source: "Zero", IntegralTime: integralTime, Average: average);
                     }
                     LastOperationError = error;
                     return result;
@@ -1711,7 +901,8 @@ namespace Spectrum
             CancellationToken cancellationToken,
             Func<int> darkOperation)
         {
-            bool shouldControlFilterWheel = FilterWheelController.IsConnected;
+            var controller = FilterWheelController;
+            bool shouldControlFilterWheel = controller.IsConnected;
             if (requireAutomaticControl && !shouldControlFilterWheel)
                 return (FilterWheelOperationFailed, "滤色轮未连接，无法自动校零");
             if (!shouldControlFilterWheel)
@@ -1727,9 +918,9 @@ namespace Spectrum
             if (darkPosition is < 0 or > 4)
                 return (FilterWheelOperationFailed, "请在自动校零参数中设置滤色轮遮光孔位（0-4）");
 
-            int originalPosition = FilterWheelController.CurrentPosition;
+            int originalPosition = controller.CurrentPosition;
             if (originalPosition < 0)
-                originalPosition = await FilterWheelController.QueryPositionAsync().ConfigureAwait(false);
+                originalPosition = await controller.QueryPositionAsync().ConfigureAwait(false);
             if (originalPosition is < 0 or > 4)
                 return (FilterWheelOperationFailed, "无法读取滤色轮当前孔位，校零已取消");
             if (requireAutomaticControl && originalPosition == darkPosition)
@@ -1747,12 +938,12 @@ namespace Spectrum
                 if (restoreRequired)
                 {
                     log.Debug($"滤色轮从测量孔位 {originalPosition} 切换到遮光孔位 {darkPosition} 进行校零");
-                    switchedToDark = await FilterWheelController.SetPositionAsync(darkPosition).ConfigureAwait(false);
+                    switchedToDark = await controller.SetPositionAsync(darkPosition).ConfigureAwait(false);
                     if (!switchedToDark)
                     {
-                        error = string.IsNullOrWhiteSpace(FilterWheelController.LastErrorMessage)
+                        error = string.IsNullOrWhiteSpace(controller.LastErrorMessage)
                             ? $"滤色轮未能切换到遮光孔位 {darkPosition}"
-                            : FilterWheelController.LastErrorMessage;
+                            : controller.LastErrorMessage;
                     }
                 }
 
@@ -1766,21 +957,33 @@ namespace Spectrum
             }
             finally
             {
-                if (restoreRequired)
+                try
                 {
-                    log.Debug($"滤色轮恢复测量孔位 {originalPosition}");
-                    restored = await FilterWheelController.SetPositionAsync(originalPosition).ConfigureAwait(false);
-                    if (!restored)
-                        log.Error($"滤色轮未能恢复测量孔位 {originalPosition}: {FilterWheelController.LastErrorMessage}");
+                    if (restoreRequired)
+                    {
+                        log.Debug($"滤色轮恢复测量孔位 {originalPosition}");
+                        restored = await controller.SetPositionAsync(originalPosition).ConfigureAwait(false);
+                        if (!restored)
+                            log.Error($"滤色轮未能恢复测量孔位 {originalPosition}: {controller.LastErrorMessage}");
+                    }
                 }
-                Interlocked.Decrement(ref suppressFilterWheelCalibrationSwitchCount);
+                catch (Exception ex)
+                {
+                    restored = false;
+                    log.Error($"滤色轮恢复测量孔位 {originalPosition} 异常", ex);
+                }
+                finally
+                {
+                    Interlocked.Decrement(ref suppressFilterWheelCalibrationSwitchCount);
+                    if (!restored) controller.CurrentPosition = -1;
+                }
             }
 
             if (!restored)
             {
-                string restoreError = string.IsNullOrWhiteSpace(FilterWheelController.LastErrorMessage)
+                string restoreError = string.IsNullOrWhiteSpace(controller.LastErrorMessage)
                     ? $"滤色轮未能恢复测量孔位 {originalPosition}，请检查光路"
-                    : $"{FilterWheelController.LastErrorMessage}，请检查光路";
+                    : $"{controller.LastErrorMessage}，请检查光路";
                 return (FilterWheelOperationFailed, string.IsNullOrWhiteSpace(error) ? restoreError : $"{error}；{restoreError}");
             }
             if (!switchedToDark)
@@ -1793,139 +996,19 @@ namespace Spectrum
         /// </summary>
         public event EventHandler DataAcquired;
 
-        private const int CalibrationSampleCapacity = 2048;
-        internal sealed record CalibrationSamples(float[] Values, int SampleCount, bool HasKnownSampleCount = true);
-        private volatile CalibrationSamples darkSamples = new(new float[CalibrationSampleCapacity], 0);
-        private volatile CalibrationSamples lightSamples = new(new float[CalibrationSampleCapacity], 0);
-        internal CalibrationSamples DarkSamples => darkSamples;
-        internal CalibrationSamples LightSamples => lightSamples;
+        private const int CalibrationSampleCapacity = SpectrumMeasurementSession.Capacity;
+        private volatile SpectrumMeasurementSession session = new();
+        internal SpectrumMeasurementSession Session => session;
+        internal SpectrumSamples DarkSamples => Session.Dark;
+        internal void NotifyCalibrationPreview() => DataAcquired?.Invoke(this, EventArgs.Empty);
 
-        public async Task<(int CaptureResult, int GenerateResult)> GenerateAmplitudeAsync(
-            string outputPath,
-            CancellationToken cancellationToken = default)
-        {
-            ArgumentException.ThrowIfNullOrWhiteSpace(outputPath);
-
-            var result = await RunExclusiveAsync(token => Task.Run(() =>
-            {
-                token.ThrowIfCancellationRequested();
-                if (!IsConnected || Handle == IntPtr.Zero)
-                    return (Capture: -1, Generate: -1);
-
-                float integrationTime = IntTime;
-                int average = Average;
-                string wavelengthPath = WavelengthFile;
-                string sourcePath = CSFile;
-                float[] bright = new float[CalibrationSampleCapacity];
-                int capture = CaptureRaw(Handle, integrationTime, average, bright, out int sampleCount);
-                if (capture != 1)
-                    return (Capture: capture, Generate: -1);
-
-                token.ThrowIfCancellationRequested();
-                if (sampleCount <= 0 || sampleCount > bright.Length)
-                {
-                    LastOperationError = $"亮数据有效点数 {sampleCount} 无效";
-                    return (Capture: capture, Generate: CalibrationUnavailable);
-                }
-
-                lightSamples = new(bright, sampleCount);
-                CalibrationSamples dark = darkSamples;
-                if (dark.HasKnownSampleCount && dark.SampleCount > 0 && dark.SampleCount != sampleCount)
-                {
-                    LastOperationError = $"暗数据有效点数 {dark.SampleCount} 与亮数据有效点数 {sampleCount} 不一致";
-                    return (Capture: capture, Generate: CalibrationUnavailable);
-                }
-
-                log.Debug($"生成幅值文件参数: IntTime={integrationTime}, CSFile={sourcePath}, WavelengthFile={wavelengthPath}, MaguideFileOutput={outputPath}");
-                try
-                {
-                    int darkSampleCount = dark.HasKnownSampleCount ? dark.SampleCount : sampleCount;
-                    MagnitudeCalibrationGenerator.Generate(integrationTime, dark.Values.AsSpan(0, darkSampleCount),
-                        bright.AsSpan(0, sampleCount), sourcePath, wavelengthPath, outputPath, token);
-                    LastOperationError = string.Empty;
-                    return (Capture: capture, Generate: 1);
-                }
-                catch (Exception ex) when (ex is InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
-                {
-                    LastOperationError = ex.Message;
-                    return (Capture: capture, Generate: CalibrationUnavailable);
-                }
-            }, token), cancellationToken).ConfigureAwait(false);
-
-            if (result.Capture != 1)
-            {
-                string errorMsg = Spectrometer.GetErrorMessage(result.Capture);
-                log.Error($"获取 LightData 失败: {errorMsg}");
-                return (result.Capture, result.Generate);
-            }
-            DataAcquired?.Invoke(this, EventArgs.Empty);
-
-            if (result.Generate == 1)
-                log.Info($"幅值文件生成成功: {outputPath}");
-            else
-            {
-                string errorMsg = GetOperationErrorMessage(result.Generate);
-                log.Error($"幅值文件生成失败: {errorMsg}");
-            }
-
-            return (result.Capture, result.Generate);
-        }
-
-        public async Task<int> CaptureLightDataAsync(CancellationToken cancellationToken = default)
-        {
-            int ret = await CaptureCalibrationDataAsync(captureDark: false, cancellationToken).ConfigureAwait(false);
-            if (ret == 1)
-            {
-                log.Info("LightData 获取成功");
-                DataAcquired?.Invoke(this, EventArgs.Empty);
-            }
-            else
-            {
-                string errorMsg = Spectrometer.GetErrorMessage(ret);
-                log.Error($"LightData 获取失败: {errorMsg}");
-            }
-            return ret;
-        }
-
-        public async Task<int> CaptureDarkDataAsync(CancellationToken cancellationToken = default)
-        {
-            int ret = await CaptureCalibrationDataAsync(captureDark: true, cancellationToken).ConfigureAwait(false);
-            if (ret == 1)
-            {
-                log.Info("校零成功");
-                DataAcquired?.Invoke(this, EventArgs.Empty);
-            }
-            else
-            {
-                string errorMsg = Spectrometer.GetErrorMessage(ret);
-                log.Error($"校零失败: {errorMsg}");
-            }
-            return ret;
-        }
-
-        private Task<int> CaptureCalibrationDataAsync(bool captureDark, CancellationToken cancellationToken)
-        {
-            return RunExclusiveAsync(token => Task.Run(() =>
-            {
-                token.ThrowIfCancellationRequested();
-                if (!IsConnected || Handle == IntPtr.Zero)
-                    return -1;
-
-                // The operator sets the optical path for this calibration preview.
-                float[] samples = new float[CalibrationSampleCapacity];
-                int result = CaptureRaw(Handle, IntTime, Average, samples, out int sampleCount);
-                if (result != 1)
-                    return result;
-
-                token.ThrowIfCancellationRequested();
-                if (captureDark)
-                    darkSamples = new(samples, sampleCount);
-                else
-                    lightSamples = new(samples, sampleCount);
-                return result;
-            }, token), cancellationToken);
-        }
-
+        // Programmatic callers share a preview for the connection. Each dialog has its own.
+        internal AmplitudeCalibration Amplitude => Session.GetAmplitude(this);
+        internal SpectrumSamples LightSamples => Amplitude.Light;
+        public Task<int> CaptureLightDataAsync(CancellationToken cancellationToken = default) => Amplitude.CaptureAsync(false, cancellationToken);
+        public Task<int> CaptureDarkDataAsync(CancellationToken cancellationToken = default) => Amplitude.CaptureAsync(true, cancellationToken);
+        public Task<(int CaptureResult, int GenerateResult)> GenerateAmplitudeAsync(string outputPath, CancellationToken cancellationToken = default)
+            => Amplitude.GenerateAsync(outputPath, cancellationToken);
 
         public float IntTime { get => _IntTime; set { _IntTime = value; OnPropertyChanged(); } }
         private float _IntTime = 100;
@@ -1941,7 +1024,7 @@ namespace Spectrum
                 if (string.Equals(_WavelengthFile, value, StringComparison.Ordinal)) return;
                 _WavelengthFile = value;
                 OnPropertyChanged();
-                OnCalibrationPathChanged();
+                Calibration.PathsChanged();
             }
         }
         private string _WavelengthFile = "WavaLength.dat";
@@ -1957,17 +1040,10 @@ namespace Spectrum
                 if (string.Equals(_MaguideFile, value, StringComparison.Ordinal)) return;
                 _MaguideFile = value;
                 OnPropertyChanged();
-                OnCalibrationPathChanged();
+                Calibration.PathsChanged();
             }
         }
-        private string _MaguideFile;
-
-        private void OnCalibrationPathChanged()
-        {
-            OnPropertyChanged(nameof(IsCalibrationReady));
-            if (IsConnected && !IsCalibrationReady)
-                CalibrationStatus = "标定配置已改变，等待重新加载";
-        }
+        private string _MaguideFile = "Magiude.dat";
 
         public string MaguideFileOutput { get => _MaguideFileOutput; set { _MaguideFileOutput = value; OnPropertyChanged(); } }
         private string _MaguideFileOutput;
@@ -2002,18 +1078,18 @@ namespace Spectrum
 
         public async Task<(bool Entered, float? IntegrationTime)> TryGetAutoIntegrationTimeAsync(CancellationToken cancellationToken = default)
         {
-            var operation = await TryRunExclusiveAsync(
-                token => Task.Run<float?>(() =>
+            var operation = await TryRunExclusiveAsync(token =>
+            {
+                var settings = new AutoIntegrationSettings(IntTimeConfig);
+                bool sync = GetDataConfig.IsSyncFrequencyEnabled;
+                double syncFrequency = GetDataConfig.Syncfreq;
+                int syncFactor = GetDataConfig.SyncfreqFactor, average = Average;
+                float requestedTime = IntTime;
+                return Task.Run<float?>(() =>
                 {
                     token.ThrowIfCancellationRequested();
-                    if (!IsConnected || Handle == IntPtr.Zero)
-                        return null;
-
-                    GetDataConfig settings = GetDataConfig;
-                    bool sync = settings.IsSyncFrequencyEnabled;
-                    double syncFrequency = settings.Syncfreq;
-                    int syncFactor = settings.SyncfreqFactor, average = Average;
-                    (int returnCode, float integrationTime) = ReadAutoIntegrationTime(Handle, IntTimeConfig);
+                    if (!IsConnected || Handle == IntPtr.Zero) return null;
+                    (int returnCode, float integrationTime) = ReadAutoIntegrationTime(Handle, settings);
                     token.ThrowIfCancellationRequested();
                     if (returnCode != 1)
                     {
@@ -2025,10 +1101,10 @@ namespace Spectrum
                         ? SpectrumSyncTiming.Calculate(integrationTime, average, syncFrequency, syncFactor).IntegralTime
                         : integrationTime;
                     // Store the unadjusted time so the next measurement uses the original number of samples per period.
-                    IntTime = integrationTime;
+                    if (IntTime == requestedTime) IntTime = integrationTime;
                     return effectiveTime;
-                }, CancellationToken.None),
-                cancellationToken).ConfigureAwait(false);
+                }, CancellationToken.None);
+            }, cancellationToken).ConfigureAwait(false);
 
             return (operation.Entered, operation.Result);
         }
@@ -2110,106 +1186,17 @@ namespace Spectrum
             return microseconds >= 1 && microseconds <= int.MaxValue;
         }
 
-        public async Task<SpectrumMeasurementResult> MeasureAsync(CancellationToken cancellationToken = default)
-        {
-            if (!TryStartMeasurement())
-                return new SpectrumMeasurementResult(null, ErrorMessage: "光谱测量服务正在停止", IsBusy: true);
-
-            try
-            {
-                return await MeasureTrackedAsync(cancellationToken).ConfigureAwait(false);
-            }
-            finally
-            {
-                FinishMeasurement();
-            }
-        }
-
-        private async Task<SpectrumMeasurementResult> MeasureTrackedAsync(CancellationToken cancellationToken)
-        {
-            Stopwatch totalStopwatch = Stopwatch.StartNew();
-            SpectrumMeasurementProfile profile = new() { CreateTime = DateTime.Now };
-            bool operationStarted = false;
-            bool profilePersisted = false;
-
-            SpectrumMeasurementResult Failure(int? code, string message)
-            {
-                profile.ErrorCode = code;
-                profile.ErrorMessage = message;
-                profile.IsSuccess = false;
-                log.Warn(message);
-                return new SpectrumMeasurementResult(null, code, message);
-            }
-
-            try
-            {
-                var operation = await TryRunExclusiveAsync(
-                    token => Task.Run(async () =>
-                    {
-                        operationStarted = true;
-                        return await CaptureMeasurementCoreAsync(profile, token).ConfigureAwait(false);
-                    }, CancellationToken.None),
-                    cancellationToken).ConfigureAwait(false);
-
-                if (!operation.Entered)
-                    return new SpectrumMeasurementResult(null, ErrorMessage: "光谱仪正在执行其他操作", IsBusy: true);
-
-                MeasurementCapture capture = operation.Result
-                    ?? new MeasurementCapture(null, null, null, null, "测量未返回结果");
-                if (!capture.ColorParam.HasValue)
-                    return Failure(capture.ErrorCode, capture.ErrorMessage ?? "测量失败");
-
-                cancellationToken.ThrowIfCancellationRequested();
-                SprectrumModel model = new()
-                {
-                    ColorParam = capture.ColorParam.Value,
-                    TotalDurationMs = totalStopwatch.ElapsedMilliseconds
-                };
-                totalStopwatch.Stop();
-                profile.TotalDurationMs = totalStopwatch.ElapsedMilliseconds;
-                ViewResultSpectrum viewResult = ViewResultManager.SaveMeasurement(model, capture.EqeVoltage, capture.EqeCurrent, profile);
-                profilePersisted = true;
-                return new SpectrumMeasurementResult(viewResult) { Timing = capture.Timing };
-            }
-            catch (OperationCanceledException)
-            {
-                profile.ErrorMessage = "测量已取消";
-                throw;
-            }
-            catch (Exception ex)
-            {
-                log.Error("光谱测量异常", ex);
-                return Failure(null, ex.GetBaseException().Message);
-            }
-            finally
-            {
-                if (totalStopwatch.IsRunning)
-                    totalStopwatch.Stop();
-                if (!profilePersisted)
-                    profile.TotalDurationMs = totalStopwatch.ElapsedMilliseconds;
-                if (operationStarted && !profilePersisted)
-                {
-                    try
-                    {
-                        ViewResultManager.SaveMeasurementProfile(profile);
-                    }
-                    catch (Exception ex)
-                    {
-                        log.Error("保存测量耗时记录失败", ex);
-                    }
-                }
-                if (operationStarted)
-                    log.Info($"测量耗时: total={profile.TotalDurationMs}ms, autoDark={profile.AutoDarkDurationMs ?? 0}ms, autoIntegration={profile.AutoIntegrationDurationMs ?? 0}ms, adaptiveDark={profile.AdaptiveAutoDarkDurationMs ?? 0}ms, acquire={profile.AcquireDurationMs ?? 0}ms, persist={profile.PersistDurationMs ?? 0}ms, success={profile.IsSuccess}, spectrumId={profile.SpectrumId?.ToString() ?? "-"}");
-            }
-        }
+        public Task<SpectrumMeasurementResult> MeasureAsync(CancellationToken cancellationToken = default) =>
+            measurements.RunAsync(() => SpectrumMeasurement.RunAsync(this, cancellationToken));
 
         internal Func<IntPtr, SpectrumSmoothingMethod, int, int> ConfigureMeasurementSmoothing { get; init; } = SpectrumSmoothing.Configure;
-        internal Func<IntPtr, IntTimeConfig, (int Code, float IntegralTime)> ReadAutoIntegrationTime { get; init; } = ReadAutoIntegrationTimeCore;
+        internal Func<IntPtr, AutoIntegrationSettings, (int Code, float IntegralTime)> ReadAutoIntegrationTime { get; init; } = ReadAutoIntegrationTimeCore;
         internal delegate int CaptureRawSamples(IntPtr handle, float integrationTime, int average, float[] samples, out int sampleCount);
         internal CaptureRawSamples CaptureRaw { get; init; } = Spectrometer.CaptureRawSamples;
         internal Func<IntPtr, float, int, int, float[], float, float, (int Code, COLOR_PARA Data)> CaptureLight { get; init; } = CaptureLightCore;
 
-        internal async Task<MeasurementCapture> CaptureMeasurementCoreAsync(SpectrumMeasurementProfile profile, CancellationToken cancellationToken)
+        internal async Task<MeasurementCapture> CaptureMeasurementCoreAsync(
+            SpectrumMeasurementRequest input, SpectrumMeasurementProfile profile, CancellationToken cancellationToken)
         {
             MeasurementCapture Failure(int? code, string message)
             {
@@ -2221,44 +1208,27 @@ namespace Spectrum
             cancellationToken.ThrowIfCancellationRequested();
             if (!IsConnected || Handle == IntPtr.Zero)
                 return Failure(null, "光谱仪未连接");
-            if (!TryGetCalibrationNotReadyReason(out string calibrationError))
+            if (Session.Id != input.ConnectionId || SerialNumber != input.SerialNumber)
+                return Failure(CalibrationUnavailable, "设备连接已更换，请重新测量");
+            if (!Calibration.CheckReady(input.Calibration, out string calibrationError))
                 return Failure(CalibrationUnavailable, calibrationError);
 
-            var settings = GetDataConfig;
-            bool? serialDirection = EnableAutodark && AutodarkParam.ControlMode == AutoDarkControlMode.Shutter
-                && ShutterController.IsConnected ? ShutterController.Config.ReverseShutter : null;
-            var input = new
-            {
-                SerialNumber, HardwareModel,
-                RequestedIntTime = IntTime,
-                Average,
-                settings.FilterBW,
-                settings.SmoothingMethod,
-                EnableAutodark,
-                AutodarkParam.ControlMode,
-                ReverseShutter = serialDirection,
-                AutodarkParam.FilterWheelDarkPosition,
-                EnableAdaptiveAutoDark,
-                EnableAutoIntegration,
-                settings.IsSyncFrequencyEnabled,
-                settings.Syncfreq,
-                settings.SyncfreqFactor,
-                settings.SetWL1,
-                settings.SetWL2,
-                CalibrationGroup = loadedCalibration?.GroupName,
-                WavelengthFile = loadedCalibration?.WavelengthPath,
-                WavelengthSha256 = loadedCalibration?.WavelengthSha256,
-                MagnitudeFile = loadedCalibration?.MagnitudePath,
-                MagnitudeSha256 = loadedCalibration?.MagnitudeSha256
-            };
             profile.MeasurementMode = input.IsSyncFrequencyEnabled ? "sync-frequency" : "standard";
             profile.InputParametersJson = JsonConvert.SerializeObject(input);
+            if (Session.Sp100ConfigurationCode != 1)
+                return Failure(Session.Sp100ConfigurationCode, "SP100 参数设置失败，请检查起止位置和均值阈值并重新应用。");
+            if (SpectrumCalibrationGrid.ValidateRange(input.SetWL1, input.SetWL2) is string rangeError)
+                return Failure(-3, rangeError);
+
             int smoothingResult = ConfigureMeasurementSmoothing(Handle, input.SmoothingMethod, input.FilterBW);
             if (smoothingResult != 1)
                 return Failure(smoothingResult, $"设置光谱平滑算法失败: {Spectrometer.GetErrorMessage(smoothingResult)}");
 
             bool refreshDark = input.EnableAutodark || input.EnableAdaptiveAutoDark;
-            float[] dark = refreshDark ? new float[CalibrationSampleCapacity] : darkSamples.Values;
+            var appliedDark = Session.Dark;
+            float[] dark = refreshDark ? new float[CalibrationSampleCapacity] : appliedDark.Values;
+            float darkTime = 0;
+            int darkAverage = 0;
             int sampleCount = 0;
             bool hasKnownSampleCount = true;
 
@@ -2281,6 +1251,7 @@ namespace Spectrum
                     cancellationToken,
                     () => CaptureRaw(Handle, time, average, dark, out sampleCount)).ConfigureAwait(false);
                 profile.AutoDarkDurationMs = stepStopwatch.ElapsedMilliseconds;
+                (darkTime, darkAverage) = (time, average);
                 if (darkResult != 1)
                     return Failure(darkResult, darkError);
                 cancellationToken.ThrowIfCancellationRequested();
@@ -2303,7 +1274,7 @@ namespace Spectrum
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 Stopwatch stepStopwatch = Stopwatch.StartNew();
-                (int returnCode, float value) = ReadAutoIntegrationTime(Handle, IntTimeConfig);
+                (int returnCode, float value) = ReadAutoIntegrationTime(Handle, input.AutoIntegration);
                 profile.AutoIntegrationDurationMs = stepStopwatch.ElapsedMilliseconds;
                 if (returnCode != 1)
                     return Failure(returnCode, $"自动积分时间获取失败: {Spectrometer.GetErrorMessage(returnCode)}");
@@ -2332,15 +1303,29 @@ namespace Spectrum
                 if (adaptiveDarkResult != 1)
                     return Failure(adaptiveDarkResult, $"自适应校零数据获取失败: {Spectrometer.GetErrorMessage(adaptiveDarkResult)}");
                 hasKnownSampleCount = table.HasKnownSampleCount;
+                (darkTime, darkAverage) = (effectiveTime, effectiveAverage);
             }
 
             cancellationToken.ThrowIfCancellationRequested();
+            if (refreshDark && hasKnownSampleCount && (sampleCount <= 0 || sampleCount > dark.Length))
+                return Failure(CalibrationUnavailable, $"暗数据有效点数 {sampleCount} 无效");
+            if (refreshDark)
+                appliedDark = new(dark, sampleCount, hasKnownSampleCount,
+                    input.EnableAdaptiveAutoDark ? "Adaptive" : "Automatic", darkTime, darkAverage);
+            if (SpectrumCalibrationFileValidator.ValidateDarkSampleCount(appliedDark.KnownDarkCount, input.Calibration!.WavelengthCount) is string darkMismatch)
+                return Failure(CalibrationUnavailable, darkMismatch);
+
+            if (WheelCalibrationError(input.Calibration.GroupName) is string wheelError)
+                return Failure(CalibrationUnavailable, wheelError);
+
             Stopwatch acquireStopwatch = Stopwatch.StartNew();
             (int acquireResult, COLOR_PARA colorParam) = CaptureLight(
                 Handle, effectiveTime, effectiveAverage, input.FilterBW, dark, input.SetWL1, input.SetWL2);
             if (!input.IsSyncFrequencyEnabled && acquireResult == -13007)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                if (WheelCalibrationError(input.Calibration.GroupName) is string retryError)
+                    return Failure(CalibrationUnavailable, retryError);
                 log.Warn($"采集数据超时，正在重试: {Spectrometer.GetErrorMessage(acquireResult)}");
                 (acquireResult, colorParam) = CaptureLight(
                     Handle, effectiveTime, effectiveAverage, input.FilterBW, dark, input.SetWL1, input.SetWL2);
@@ -2350,44 +1335,32 @@ namespace Spectrum
             if (acquireResult != 1)
                 return Failure(acquireResult, $"光谱数据采集失败: {Spectrometer.GetErrorMessage(acquireResult)}");
             cancellationToken.ThrowIfCancellationRequested();
+            if (WheelCalibrationError(input.Calibration.GroupName) is string moved)
+                return Failure(CalibrationUnavailable, moved);
             if (refreshDark)
-                darkSamples = new(dark, sampleCount, hasKnownSampleCount);
+                Session.Dark = appliedDark;
             if (input.EnableAutoIntegration && IntTime == input.RequestedIntTime)
                 IntTime = integrationTime;
 
             colorParam.fPh = colorParam.fPh < 1 ? (float)Math.Round(colorParam.fPh, 4) : (float)Math.Round(colorParam.fPh, 2);
 
-            float? eqeVoltage = null;
-            float? eqeCurrent = null;
-            if (MainWindowConfig.Instance.EqeEnabled)
+            SmuMeasurementSnapshot? reading = null;
+            if (input.Smu != null)
             {
-                eqeVoltage = MainWindowConfig.Instance.EqeVoltage;
-                eqeCurrent = MainWindowConfig.Instance.EqeCurrentMA;
-                if (SmuController.IsOpen)
-                {
-                    (bool entered, SmuMeasurementSnapshot? captured) = await SmuController
-                        .TryCaptureMeasurementSnapshotAsync(cancellationToken)
-                        .ConfigureAwait(false);
-                    if (entered && captured is { } snapshot)
-                    {
-                        SmuController.ApplyMeasurement(snapshot);
-                        eqeVoltage = snapshot.Voltage;
-                        eqeCurrent = snapshot.CurrentMA;
-                        MainWindowConfig.Instance.EqeVoltage = snapshot.Voltage;
-                        MainWindowConfig.Instance.EqeCurrentMA = snapshot.CurrentMA;
-                    }
-                }
+                var measured = await SmuController.TryCaptureAsync(input.Smu, true, cancellationToken).ConfigureAwait(false);
+                reading = measured.Snapshot;
             }
+            var (eqeVoltage, eqeCurrent, source) = input.ResolveElectrical(reading);
 
             profile.StepDetailsJson = JsonConvert.SerializeObject(new
             {
-                ActualIntTime = effectiveTime, ActualAverage = effectiveAverage,
+                ActualIntTime = effectiveTime, ActualAverage = effectiveAverage, Dark = appliedDark.Describe(),
                 EqeVoltage = eqeVoltage, EqeCurrentMA = eqeCurrent,
-                EqeMeasurement = eqeVoltage.HasValue && eqeCurrent.HasValue
+                EqeMeasurement = input.Electrical.Enabled, EqeSource = source
             });
             return new MeasurementCapture(colorParam, eqeVoltage, eqeCurrent, null, null)
             {
-                Timing = (effectiveTime, effectiveAverage)
+                Input = input, SmuReading = reading, Timing = (effectiveTime, effectiveAverage)
             };
         }
 
@@ -2398,10 +1371,12 @@ namespace Spectrum
             int? ErrorCode,
             string? ErrorMessage)
         {
+            internal SpectrumMeasurementRequest? Input { get; init; }
+            internal SmuMeasurementSnapshot? SmuReading { get; init; }
             internal (float IntegralTime, int Average) Timing { get; init; }
         }
 
-        private static (int Code, float IntegralTime) ReadAutoIntegrationTimeCore(IntPtr handle, IntTimeConfig config)
+        private static (int Code, float IntegralTime) ReadAutoIntegrationTimeCore(IntPtr handle, AutoIntegrationSettings config)
         {
             float integrationTime = 0;
             int result = config.IsOldVersion
@@ -2416,51 +1391,6 @@ namespace Spectrum
             COLOR_PARA data = new();
             int code = Spectrometer.CM_Emission_GetData(handle, 0, integrationTime, average, filterWidth, dark, 0, 0, startWavelength, endWavelength, ref data);
             return (code, data);
-        }
-
-        private bool TryGetCalibrationNotReadyReason(out string errorMessage)
-        {
-            if (Volatile.Read(ref calibrationLoadInProgress))
-            {
-                errorMessage = "标定文件正在加载，请稍候";
-                return false;
-            }
-            if (Volatile.Read(ref pendingCalibrationConfigurationVersion) != 0)
-            {
-                errorMessage = "标定配置正在提交，请稍候";
-                return false;
-            }
-
-            SpectrumCalibrationSnapshot? snapshot = loadedCalibration;
-            if (snapshot == null || !snapshot.MatchesConfigured(ActiveCalibrationGroupName, WavelengthFile, MaguideFile))
-            {
-                errorMessage = string.IsNullOrWhiteSpace(CalibrationStatus)
-                    ? "标定文件尚未成功加载"
-                    : CalibrationStatus;
-                return false;
-            }
-
-            try
-            {
-                if (!string.Equals(snapshot.WavelengthSha256, ComputeFileSha256(snapshot.WavelengthPath), StringComparison.OrdinalIgnoreCase)
-                    || !string.Equals(snapshot.MagnitudeSha256, ComputeFileSha256(snapshot.MagnitudePath), StringComparison.OrdinalIgnoreCase))
-                {
-                    loadedCalibration = null;
-                    CalibrationStatus = "标定文件在加载后发生变化，请重新加载";
-                    errorMessage = CalibrationStatus;
-                    return false;
-                }
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                loadedCalibration = null;
-                CalibrationStatus = $"无法验证已加载的标定文件：{ex.GetBaseException().Message}";
-                errorMessage = CalibrationStatus;
-                return false;
-            }
-
-            errorMessage = string.Empty;
-            return true;
         }
     }
 }

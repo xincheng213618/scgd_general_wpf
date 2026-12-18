@@ -6,6 +6,34 @@ namespace ColorVision.UI.Tests;
 public class LocalAutoFocusSearchTests
 {
     [Theory]
+    [InlineData(360000, 400000, 356000, 360000, "Lower")]
+    [InlineData(350000, 400000, 356000, 356000, "None")]
+    [InlineData(350000, 400000, 405000, 400000, "Upper")]
+    public void FocusBoundaryUsesSelectedTargetBeforeMotorReadback(int lower, int upper, int peak, int expected, string boundary)
+    {
+        var settings = LocalCameraMotorTests.Settings() with
+        {
+            Minimum = lower, Maximum = upper, InitialStep = 10000, FineStep = 2000, Reduction = 0.5, StopStep = 200
+        };
+        var result = LocalAutoFocusSearch.Run(settings, (position, _) => 10000 - Math.Pow((position - peak) / 1000d, 2), (_, _) => { });
+        var withReadback = result with { ActualPosition = expected == lower ? lower + 4 : lower };
+        Assert.Equal(expected, withReadback.Position);
+        Assert.Equal(boundary, withReadback.Boundary.ToString());
+    }
+
+    [Theory]
+    [InlineData(-1, 400, "Lower")]
+    [InlineData(1, 600, "Upper")]
+    public void FineFocusReportsTheLimitOfItsOwnSearchWindow(int direction, int expected, string boundary)
+    {
+        var settings = LocalCameraMotorTests.Settings() with { FineOnly = true };
+        var result = LocalAutoFocusSearch.Run(settings, (position, _) => 2000 + direction * position,
+            (_, _) => { }, initialPosition: 500);
+        Assert.Equal(expected, result.Position);
+        Assert.Equal(boundary, result.Boundary.ToString());
+    }
+
+    [Theory]
     [InlineData(FindFuncModel.FindDichotomy)]
     [InlineData(FindFuncModel.FindMaxSearch)]
     public void SearchStaysWithinTravelAndFinishesAtTheBestSample(FindFuncModel method)
@@ -93,6 +121,120 @@ public class LocalAutoFocusSearchTests
             (_, _) => throw new Xunit.Sdk.XunitException("Sample started outside the template range."),
             (_, _) => throw new Xunit.Sdk.XunitException("Move started outside the template range."),
             initialPosition: 1001));
+    }
+
+    [Theory]
+    [InlineData(1001, 0, 0, true)]
+    [InlineData(1000, 0, 0, false)]
+    [InlineData(1000, 0, 1, true)]
+    [InlineData(990, 0, 1, true)]
+    [InlineData(989.99, 0, 1, false)]
+    [InlineData(995, 0, 0.5, true)]
+    [InlineData(994.99, 0, 0.5, false)]
+    [InlineData(990, 990, 1, false)]
+    [InlineData(991, 995, 1, false)]
+    [InlineData(0, 0, 100, false)]
+    public void MaximumDifferenceChecksFitToleranceAndMinimumScore(double measured, double minimum, double tolerance, bool useFit)
+    {
+        var settings = LocalCameraMotorTests.Settings() with { MinimumScore = minimum, FitScoreTolerancePercent = tolerance };
+        var finalMoves = new List<int>();
+        var result = LocalAutoFocusSearch.Run(settings, (position, _) =>
+        {
+            // The fine grid peaks at 450 with score 1000. The fitted vertex is at 463.5.
+            if (position == 463) return measured;
+            return 1000 + (13.5 * 13.5 - Math.Pow(position - 463.5, 2)) / 1000;
+        }, (position, _) => finalMoves.Add(position));
+
+        var verification = Assert.IsType<LocalFocusVerification>(result.Verification);
+        Assert.Equal(450, verification.ScanBestPosition);
+        Assert.Equal(1000, verification.ScanBestScore);
+        Assert.Equal(463, verification.Position);
+        Assert.Equal(measured, verification.MeasuredScore);
+        Assert.Equal(useFit ? 463 : 450, result.Position);
+        Assert.Equal(useFit ? measured : 1000, result.Score);
+        if (useFit) Assert.Empty(finalMoves);
+        else Assert.Equal(450, Assert.Single(finalMoves));
+    }
+
+    [Theory]
+    [InlineData(FocusFitMode.FullRangeQuadratic, 473, 473)]
+    [InlineData(FocusFitMode.LocalFivePointQuadratic, 463, 463)]
+    [InlineData(FocusFitMode.LocalFivePointQuadratic, 463, 460)]
+    public void FitModeChangesOnlyTheQuadraticWindowAndKeepsVerification(FocusFitMode mode, int vertex, int expected)
+    {
+        var settings = LocalCameraMotorTests.Settings() with { MaxDiffStepOverride = 20, FitMode = mode };
+        var samples = new List<int>();
+        var result = LocalAutoFocusSearch.Run(settings, (position, _) =>
+        {
+            samples.Add(position);
+            if (position == vertex && expected != vertex) return 800;
+            // A drop far from the peak pulls the full-range fit away from the local parabola.
+            return 1000 - Math.Pow(position - 463.5, 2) / 1000 - (position == 600 ? 350 : 0);
+        }, (_, _) => { });
+
+        Assert.Equal(Enumerable.Range(0, 11).Select(i => 100 * i)
+            .Concat(Enumerable.Range(0, 11).Select(i => 400 + 20 * i)).Append(vertex), samples);
+        var verification = Assert.IsType<LocalFocusVerification>(result.Verification);
+        Assert.Equal(460, verification.ScanBestPosition);
+        Assert.Equal(vertex, verification.Position);
+        Assert.Equal(expected, result.Position);
+    }
+
+    [Fact]
+    public void LocalFitUsesTheActualPositionsAroundAnOffGridCoarsePeak()
+    {
+        var settings = LocalCameraMotorTests.Settings() with { MaxDiffStepOverride = 30, FitMode = FocusFitMode.LocalFivePointQuadratic };
+        var result = LocalAutoFocusSearch.Run(settings, (position, _) => 1000 - Math.Pow(position - 497.5, 2) / 1000, (_, _) => { });
+        Assert.Equal(500, result.Verification!.ScanBestPosition);
+        Assert.Equal(497, result.Position);
+    }
+
+    [Theory]
+    [InlineData(0, 20, 0, "Lower")]
+    [InlineData(18, 20, 20, "None")]
+    [InlineData(980, 20, 980, "None")]
+    [InlineData(1000, 20, 1000, "Upper")]
+    [InlineData(510, 100, 500, "None")]
+    public void LocalFitNeedsTwoSamplesOnEachSide(int peak, int step, int expected, string boundary)
+    {
+        var settings = LocalCameraMotorTests.Settings() with { MaxDiffStepOverride = step, FitMode = FocusFitMode.LocalFivePointQuadratic };
+        var result = LocalAutoFocusSearch.Run(settings, (position, _) => 2000000 - Math.Pow(position - peak, 2), (_, _) => { });
+        Assert.Null(result.Verification);
+        Assert.Equal(expected, result.Position);
+        Assert.Equal(boundary, result.Boundary.ToString());
+    }
+
+    [Theory]
+    [InlineData(99, 20, 100, 20, 99)]
+    [InlineData(1, 20, 100, 99, 99)]
+    public void LocalFitRejectsConvexOrUnbracketedVertices(int a, int b, int c, int d, int e)
+    {
+        var settings = LocalCameraMotorTests.Settings() with { FitMode = FocusFitMode.LocalFivePointQuadratic };
+        int[] scores = [a, b, c, d, e];
+        var result = LocalAutoFocusSearch.Run(settings,
+            (p, _) => p is >= 400 and <= 600 ? scores[(p - 400) / 50] : 0, (_, _) => { });
+        Assert.Null(result.Verification);
+        Assert.Equal(500, result.Position);
+    }
+
+    [Fact]
+    public void InvalidFitModeIsRejectedOnlyWhenTheSearchUsesIt()
+    {
+        var settings = LocalCameraMotorTests.Settings() with { FitMode = (FocusFitMode)99 };
+        Assert.Throws<ArgumentException>(() => settings.Validate());
+        (settings with { FineOnly = true }).Validate();
+        (settings with { Method = FindFuncModel.FindMaxSearch }).Validate();
+    }
+
+    [Theory]
+    [InlineData(-0.1)]
+    [InlineData(100.1)]
+    [InlineData(double.NaN)]
+    [InlineData(double.PositiveInfinity)]
+    public void InvalidFitToleranceIsRejectedBeforeScanning(double tolerance)
+    {
+        var settings = LocalCameraMotorTests.Settings() with { FitScoreTolerancePercent = tolerance };
+        Assert.Throws<ArgumentException>(() => settings.Validate());
     }
 
     [Fact]

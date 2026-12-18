@@ -43,8 +43,10 @@ namespace ColorVision.UI.LogImp
             };
             _appender.AddFilter(new LoggerPrefixFilter(prefixes));
             _appender.AddFilter(new DenyAllFilter());
-            _hierarchy.Root.AddAppender(_appender);
-            log4net.Config.BasicConfigurator.Configure(_hierarchy);
+            if (_hierarchy.Configured)
+                _hierarchy.Root.AddAppender(_appender);
+            else
+                log4net.Config.BasicConfigurator.Configure(_hierarchy, _appender);
             logViewer.SetViewerContextMenu(CreateContextMenu(logViewer));
         }
 
@@ -58,7 +60,6 @@ namespace ColorVision.UI.LogImp
             _disposed = true;
             _hierarchy.Root.RemoveAppender(_appender);
             _appender.Dispose();
-            log4net.Config.BasicConfigurator.Configure(_hierarchy);
         }
 
         private ContextMenu CreateContextMenu(LogViewerControl logViewer)

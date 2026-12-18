@@ -365,17 +365,11 @@
   <data name="TipRangeLimit" xml:space="preserve">
     <value>启用后只在有效圆域内做显示映射；关闭后整图显示。</value>
   </data>
-  <data name="TipSelectedFocusPoint" xml:space="preserve">
-    <value>当前选中关注点</value>
-  </data>
   <data name="TipFocusPoiTemplate" xml:space="preserve">
     <value>关注点 POI 模板</value>
   </data>
   <data name="TipSaveFocusPoiTemplate" xml:space="preserve">
     <value>保存当前关注点到 POI 模板</value>
-  </data>
-  <data name="TipManageFocusPoiTemplate" xml:space="preserve">
-    <value>管理 POI 模板</value>
   </data>
   <data name="TbCircleFitTip" xml:space="preserve">
     <value>按有效圆区适应</value>
@@ -523,17 +517,11 @@
   <data name="MsgSelectExportFolder" xml:space="preserve">
     <value>选择导出文件夹</value>
   </data>
+  <data name="MeasurementSelectionChanged" xml:space="preserve">
+    <value>测量图像、视场或参考数据已改变。本次操作已停止，请核对当前图像后重试。</value>
+  </data>
   <data name="MsgExportFailed" xml:space="preserve">
     <value>导出失败: {0}</value>
-  </data>
-  <data name="MsgSelectAzimuthFirst" xml:space="preserve">
-    <value>请先选择一个方位角</value>
-  </data>
-  <data name="MsgSelectPolarFirst" xml:space="preserve">
-    <value>请先选择一个极角</value>
-  </data>
-  <data name="MsgNoFixedLightSource" xml:space="preserve">
-    <value>当前色差基准不是固定光源</value>
   </data>
   <data name="MsgInvalidCustomUV" xml:space="preserve">
     <value>请输入有效的自定义 u/v 基准坐标</value>
@@ -565,23 +553,11 @@
   <data name="TbCircleTip" xml:space="preserve">
     <value>仅绘制新的关注点圆</value>
   </data>
-  <data name="TbEdit" xml:space="preserve">
-    <value>编辑</value>
-  </data>
-  <data name="TbEditTip" xml:space="preserve">
-    <value>选中并拖拽已有关注点圆</value>
-  </data>
   <data name="TbEraserTip" xml:space="preserve">
     <value>框选擦除关注点圆</value>
   </data>
   <data name="TbCalcTip" xml:space="preserve">
     <value>计算全部关注点</value>
-  </data>
-  <data name="TbClearAll" xml:space="preserve">
-    <value>清</value>
-  </data>
-  <data name="TbClearAllTip" xml:space="preserve">
-    <value>清空全部关注点</value>
   </data>
   <data name="PanelColorDiff" xml:space="preserve">
     <value>色差</value>
@@ -736,15 +712,6 @@
   <data name="HintSectionExport" xml:space="preserve">
     <value>提示: 截面导出将仅导出指定角度的单一截面数据</value>
   </data>
-  <data name="MsgSelectOneChannel" xml:space="preserve">
-    <value>请至少选择一个通道</value>
-  </data>
-  <data name="MsgSelectOneExportMode" xml:space="preserve">
-    <value>请至少选择一种导出模式</value>
-  </data>
-  <data name="MsgSettingsError" xml:space="preserve">
-    <value>设置错误: {0}</value>
-  </data>
   <data name="MsgInvalidAzimuthStep" xml:space="preserve">
     <value>方位角步进必须是0.1-180之间的数值</value>
   </data>
@@ -761,7 +728,7 @@
     <value>方位角截面角度必须是0-180之间的数值</value>
   </data>
   <data name="MsgInvalidPolarSection" xml:space="preserve">
-    <value>极角截面角度必须是0-80之间的数值</value>
+    <value>请输入 0° 到 {0}° 之间的极角截面角度。</value>
   </data>
   <data name="GroupBoxSamplingSettings" xml:space="preserve">
     <value>采样设置</value>
@@ -796,12 +763,20 @@
   <data name="MsgContrastReferenceImageSizeMismatch" xml:space="preserve">
     <value>{0}基准图尺寸与当前图像不一致，请重新保存基准图</value>
   </data>
-  <data name="MsgFocusPointDisplayInfoNotFound" xml:space="preserve">
-    <value>未找到关注点 {0} 的显示信息。</value>
+  <data name="MsgFocusCircleSampling" xml:space="preserve">
+    <value>椭圆关注点按横向半径取圆形均值</value>
   </data>
-  <data name="MsgMeasurementCaptureMissingFocusPoint" xml:space="preserve">
-    <value>{0} 数据中缺少关注点 {1}。
-来源: {2}</value>
+  <data name="MsgMeasurementDuplicateFocusPoint" xml:space="preserve">
+    <value>{0} 记录中有重名的关注点“{1}”。请为每个关注点设置不同的名称后重新记录。</value>
+  </data>
+  <data name="MsgMeasurementOrderMatch" xml:space="preserve">
+    <value>多点记录没有共同的关注点名称，已按记录顺序配对。请核对各点的位置。</value>
+  </data>
+  <data name="MsgMeasurementPartialMatch" xml:space="preserve">
+    <value>仅计算多点记录中共有的 {0} 个关注点，另有 {1} 个名称未匹配。</value>
+  </data>
+  <data name="MsgMeasurementSinglePoint" xml:space="preserve">
+    <value>单点记录（{0}）的测量值用于所有配对。</value>
   </data>
   <data name="GroupBoxPreprocessSettings" xml:space="preserve">
     <value>预处理设置</value>
@@ -937,6 +912,9 @@
   </data>
   <data name="SlotBlack" xml:space="preserve">
     <value>黑</value>
+  </data>
+  <data name="MsgSlotNotUpdated" xml:space="preserve">
+    <value>{0} 未更新，计算仍使用上次记录（来源为 {1}）。</value>
   </data>
   <data name="MsgSlotRecordedDetail" xml:space="preserve">
     <value>{0} 已记录
@@ -1102,20 +1080,38 @@
   <data name="MsgPreprocessFailedDetail" xml:space="preserve">
     <value>应用前处理失败: {0}</value>
   </data>
+  <data name="FocusTemplateChanged" xml:space="preserve">
+    <value>原模板已变更或不适合覆盖。请重新选择模板核对点位，或另存为新模板。</value>
+  </data>
+  <data name="FocusTemplateCopy" xml:space="preserve">
+    <value>“{0}”包含非圆形点、动态配置或不同的画布尺寸。要将当前关注点另存为新的圆形模板吗？原模板将保留。</value>
+  </data>
+  <data name="FocusTemplateReadFailed" xml:space="preserve">
+    <value>无法读取 POI 模板。请检查工位的模板存储后重试。</value>
+  </data>
+  <data name="FocusTemplateRefreshFailed" xml:space="preserve">
+    <value>“{0}”已保存，但模板列表未能刷新。请重新打开模板列表核对。</value>
+  </data>
+  <data name="FocusTemplateReplace" xml:space="preserve">
+    <value>是否用当前关注点覆盖“{0}”？选择“是”更新原模板，选择“否”另存为新模板。</value>
+  </data>
+  <data name="ConfigHostCannotPersist" xml:space="preserve">
+    <value>当前配置服务无法确认写入结果。设置未保存。</value>
+  </data>
+  <data name="ConfigPublishFailed" xml:space="preserve">
+    <value>设置已写入文件，但当前会话未能完整应用。请重新打开程序核对。{0}</value>
+  </data>
+  <data name="ConfigSectionSaveFailed" xml:space="preserve">
+    <value>未能保存配置项 {0}。之前写入的配置项仍然有效。{1}</value>
+  </data>
+  <data name="InvalidReferencePlane" xml:space="preserve">
+    <value>参考图须为非空单通道图像，U、V 的尺寸须相同。</value>
+  </data>
   <data name="MsgFocusPoiTemplateSaved" xml:space="preserve">
     <value>已保存关注点到 POI 模板: {0}</value>
   </data>
-  <data name="MsgFocusPoiTemplateSaveRequiresDatabase" xml:space="preserve">
-    <value>数据库未连接，无法保存 POI 模板。</value>
-  </data>
-  <data name="MsgFocusPoiTemplateCreateFailed" xml:space="preserve">
-    <value>创建 POI 模板失败。</value>
-  </data>
   <data name="MsgFocusPoiTemplateSaveFailedCheckLog" xml:space="preserve">
     <value>保存失败，具体报错信息请查看日志。</value>
-  </data>
-  <data name="MsgFocusPoiTemplateSaveFailedDetail" xml:space="preserve">
-    <value>保存失败: {0}</value>
   </data>
   <data name="TitleFocusPointPolarEditor" xml:space="preserve">
     <value>关注点极坐标编辑</value>
@@ -1264,9 +1260,6 @@
   </data>
   <data name="ExportEstimateFormat" xml:space="preserve">
     <value>约 {0:N0} 个采样值，CSV 大小估计 {1:N1} MiB（实际大小随数值变化）。</value>
-  </data>
-  <data name="ExportEstimateInvalid" xml:space="preserve">
-    <value>输入有效步长后显示导出规模。</value>
   </data>
   <data name="ExportInvalidPrefix" xml:space="preserve">
     <value>请输入有效的文件名前缀，不要包含路径或文件名非法字符。</value>

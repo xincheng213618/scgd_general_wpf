@@ -35,16 +35,6 @@ public class CVMQTTRequest
 	{
 	}
 
-	public CVMQTTRequest(MQTTServiceInfo service, string deviceCode, string eventName, string sn, object data)
-		: this(service.ServiceCode, deviceCode, eventName, sn, data, service.Token, -1)
-	{
-	}
-
-	public CVMQTTRequest(string serviceCode, string deviceCode, string eventName)
-		: this(serviceCode, deviceCode, eventName, null, string.Empty)
-	{
-	}
-
 	public CVMQTTRequest(string serviceCode, string deviceCode, string eventName, string token)
 		: this(serviceCode, deviceCode, eventName, null, token)
 	{

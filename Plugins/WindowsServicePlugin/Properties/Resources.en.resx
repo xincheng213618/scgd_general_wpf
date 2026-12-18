@@ -123,9 +123,6 @@
   <data name="x64ServiceLog" xml:space="preserve">
     <value>x64 service log</value>
   </data>
-  <data name="ServiceLog" xml:space="preserve">
-    <value>Service Log</value>
-  </data>
   <data name="SpectrometerLog" xml:space="preserve">
     <value>Spectrometer log</value>
   </data>
@@ -243,9 +240,6 @@
   <data name="UpdateConfig" xml:space="preserve">
     <value>Update Config</value>
   </data>
-  <data name="Update" xml:space="preserve">
-    <value>Update</value>
-  </data>
   <data name="OpenInstallManagerToolTip" xml:space="preserve">
     <value>Open the service installation manager to check updates and install.</value>
   </data>
@@ -329,9 +323,6 @@
   </data>
   <data name="MqttServiceInfo" xml:space="preserve">
     <value>MQTT Service Info</value>
-  </data>
-  <data name="LogOutput" xml:space="preserve">
-    <value>Log Output</value>
   </data>
   <data name="MqttServiceDisplayName" xml:space="preserve">
     <value>MQTT Service</value>
@@ -437,9 +428,6 @@
   </data>
   <data name="PackageNotSelected" xml:space="preserve">
     <value>No package selected</value>
-  </data>
-  <data name="ClearCurrentLogRecords" xml:space="preserve">
-    <value>Clear current records</value>
   </data>
   <data name="ClearServiceLogs" xml:space="preserve">
     <value>Clear this service log</value>

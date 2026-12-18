@@ -106,7 +106,7 @@ public sealed class FlowPoiExecutionService
                 run.Finalized.EngineResult.TotalTime,
                 Array.Empty<FlowPoiPoint>());
 
-            if (run.Finalized.FinalOutcome is not (FlowFinalOutcome.Succeeded or FlowFinalOutcome.SucceededWithWarnings))
+            if (!run.Finalized.Succeeded)
             {
                 int code = run.Finalized.FinalOutcome switch
                 {
@@ -114,7 +114,7 @@ public sealed class FlowPoiExecutionService
                     FlowFinalOutcome.TimedOut => 504,
                     _ => 500
                 };
-                return new(code, $"流程执行未成功：{data.Status}。{run.Finalized.EngineResult.Message}", data);
+                return new(code, $"流程执行未成功：{data.Status}。{run.Finalized.Message}", data);
             }
 
             if (run.BatchId <= 0)
@@ -125,6 +125,10 @@ public sealed class FlowPoiExecutionService
             return points.Count == 0
                 ? new(422, "流程已完成，本次批次没有 POI_XYZ 点位结果。", data)
                 : new(200, "流程执行完成", data);
+        }
+        catch (FlowStartRejectedException ex)
+        {
+            return new(409, ex.Message);
         }
         catch (FlowPoiExecutionException ex)
         {
@@ -183,9 +187,9 @@ public sealed class FlowPoiExecutionService
         manager.BatchRecord += CaptureBatch;
         try
         {
-            FlowRunFinalizedData? finalized = await manager.RunFlowAndWaitForFinalizationAsync(template);
+            FlowRunFinalizedData? finalized = await manager.RunFlowAsync(template);
             if (finalized == null)
-                throw new FlowPoiExecutionException(409, "流程未能启动：请检查流程占用、未保存的画布、起始节点及设备/服务连接。");
+                throw new FlowPoiExecutionException(409, "流程正在运行或已在启动前取消。");
 
             // Do not read manager.Batch after awaiting: another caller may
             // already have replaced it. Reject any mismatched captured identity.

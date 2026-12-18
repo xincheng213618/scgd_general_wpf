@@ -2,6 +2,7 @@ using ColorVision.Common.MVVM;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.SMU;
 using ColorVision.Engine.Services.Devices.SMU.Dao;
+using FlowEngineLib;
 using log4net;
 using System;
 using System.ComponentModel.DataAnnotations;

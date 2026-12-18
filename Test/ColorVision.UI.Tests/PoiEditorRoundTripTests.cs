@@ -11,6 +11,7 @@ using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
 using System.Windows.Interop;
+using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
 
@@ -49,6 +50,8 @@ public sealed class PoiEditorRoundTripTests
                 editor = new EditPoiParam(template);
                 return editor.PoiLoadTask;
             });
+            // Point loading can finish before WPF has bound the polygon list on a cold start.
+            await editor!.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
             foreach (var change in changes)
             {
                 await WpfTestHost.Invoke(() =>

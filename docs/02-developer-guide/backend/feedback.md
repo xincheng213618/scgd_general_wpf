@@ -3,8 +3,8 @@ knowledge_id: "delivery.backend-feedback"
 knowledge_type: "topic"
 status: "current"
 summary: "反馈提交按服务端账号归属，普通用户只读本人记录，研发只读账号/API key可下载全部诊断附件，管理员独立更新状态；新目录使用北京时间和机器标识。"
-aliases: ["反馈收件箱", "我的反馈", "Feedback Inbox", "反馈上传", "feedback:read", "feedback:manage", "feedback_attachment_download", "download_feedback.ps1", "ownerUserId", "machineName", "serverReceivedAt", "feedback.json", ".admin.json", "反馈设备", "scope=own", "feedback-devices"]
-code_paths: ["Web/Backend/feedback_service.py", "Web/Backend/services/feedback_admin.py", "Web/Backend/routes/public_api.py", "Web/Backend/routes/admin_api.py", "Web/Backend/services/permission_service.py", "Web/Backend/services/api_key_service.py", "Web/Frontend/src/pages/FeedbackPage.tsx", "Web/Frontend/src/services/admin.ts", "Scripts/download_feedback.ps1", "Scripts/configure_feedback.ps1", "UI/ColorVision.UI.Desktop/Feedback", "Web/Frontend/src/pages/PersonalFeedbackPage.tsx", "Web/Frontend/src/components/FeedbackSubmitter.tsx", "Web/Frontend/src/components/AccountFeedbackDevices.tsx"]
+aliases: ["反馈收件箱", "我的反馈", "Feedback Inbox", "反馈上传", "反馈断点续传", "X-Feedback-Upload", "FeedbackUploadClient", "feedback:read", "feedback:manage", "feedback_attachment_download", "download_feedback.ps1", "ownerUserId", "machineName", "serverReceivedAt", "feedback.json", ".admin.json", "反馈设备", "scope=own", "feedback-devices"]
+code_paths: ["Web/Backend/feedback_service.py", "Web/Backend/services/feedback_uploads.py", "Web/Backend/services/feedback_admin.py", "Web/Backend/routes/public_api.py", "Web/Backend/routes/admin_api.py", "Web/Backend/services/permission_service.py", "Web/Backend/services/api_key_service.py", "Web/Frontend/src/pages/FeedbackPage.tsx", "Web/Frontend/src/services/admin.ts", "Scripts/download_feedback.ps1", "Scripts/configure_feedback.ps1", "UI/ColorVision.UI.Desktop/Feedback", "Web/Frontend/src/pages/PersonalFeedbackPage.tsx", "Web/Frontend/src/components/FeedbackSubmitter.tsx", "Web/Frontend/src/components/AccountFeedbackDevices.tsx"]
 related: ["delivery.backend", "delivery.backend-auth", "delivery.backend-accounts", "delivery.artifact-delivery", "ui.desktop"]
 ---
 
@@ -16,22 +16,34 @@ related: ["delivery.backend", "delivery.backend-auth", "delivery.backend-account
 
 ## 提交与账号归属
 
-提交使用 multipart form。匿名旧客户端仍可提交；已登录数据库账号提交时，Backend 只使用已验证 Session 中的稳定 `user_id` 写入 `ownerUserId` / `ownerUsername`。客户端表单里的同名字段被忽略，`userName`、`machineName`、`machineInfo`、版本和客户端时间均是诊断信息，不是授权依据。
+提交支持分块会话和原有 multipart form。匿名旧客户端仍可提交；已登录数据库账号提交时，Backend 只使用已验证 Session 中的稳定 `user_id` 写入 `ownerUserId` / `ownerUsername`。客户端表单里的同名字段被忽略，`userName`、`machineName`、`machineInfo`、版本和客户端时间均是诊断信息，不是授权依据。
 
 桌面反馈窗口直接匿名提交。Backend 仍兼容其他已登录客户端的 Session 归属，但 ColorVision 本地 RBAC 用户、Windows 用户名和机器名与 Web 账号不是同一身份，不能据此自动认领。
 
-桌面窗口显示已上传大小、请求总大小和百分比，传输有足够数据后显示平均速度和预计剩余时间。传输完成后进入等待确认状态，收到服务端成功响应才显示发送成功。客户端通过单次 multipart 请求流式发送附件，超时为 4 小时。中断后需重新发送。
+桌面附件使用分块会话，按服务器确认的附件净字节计算进度、速度和剩余时间。全部字节收到后等待保存，只有收到完成回执和反馈编号才显示 100%。纯文本沿用 `POST /api/feedback`。新提交首次创建会话遇到旧服务器的 404/405 时回退到原单次 multipart 请求，显示不定进度，超时 4 小时，无法续传。已建立的会话不自动回退。
 
 | 字段 | 契约 |
 | --- | --- |
 | `message`、`userName`、`appVersion`、`machineInfo` | 每项最多 4000 字符 |
 | `machineName` | 最多 255 字符；仅用于显示、筛选与安全目录标签 |
-| `X-Update-Device-Id` / `updateDeviceId` | 可选。桌面端只在向官方服务的首个请求头中附带公开更新设备号，接口也接受表单字段 `updateDeviceId`。有效的 64 位小写十六进制编号保存在 `feedback.json.updateDeviceId`。缺失或无效时照常接收反馈。 |
+| `X-Update-Device-Id` / `updateDeviceId` | 可选。桌面端仅对官方服务的会话清单或原提交请求附带公开更新设备号，不随重定向转发，接口也接受表单字段 `updateDeviceId`。有效的 64 位小写十六进制编号保存在 `feedback.json.updateDeviceId`。缺失或无效时照常接收反馈。 |
 | `clientSubmittedAt`、`diagnosticsCollectedAt` | 可选 ISO 8601，必须带时区，服务端归一为 UTC；未知时不从复制时间猜测 |
-| 文件 | 全部 multipart 文件字段合计最多 10 个；净化后仍须有有效正文或附件 |
-| 请求 | 反馈提交不使用其他上传接口的 500 MiB 全局 `MAX_CONTENT_LENGTH` 上限；部署在前面的代理或 WSGI 服务仍可能有独立请求体与超时限制 |
+| 文件 | 每条反馈最多 10 个附件，净化后仍须有有效正文或附件 |
+| 请求 | 原 multipart 接口不使用其他上传接口的 500 MiB 全局 `MAX_CONTENT_LENGTH` 上限。分块协议限制单次请求大小。代理或 WSGI 服务可能另有限制 |
 
-附件名在净化后拒绝大小写变体的 `feedback.json`、`.admin.json` 及其内部临时命名空间，攻击者不能上传状态或归属 metadata。`feedback.json` 用同目录临时文件、flush/fsync 和 `os.replace` 完成；替换前失败不会产生完整 metadata，但附件与目录不是整体事务，失败目录仍可能作为异常历史记录被管理员看见。
+附件名在净化后拒绝大小写变体的 `feedback.json`、`.admin.json` 及其内部临时命名空间。`feedback.json` 用同目录临时文件、flush/fsync 和 `os.replace` 完成。旧 multipart 接口失败时可能留下不完整的目录。
+
+### 反馈断点续传
+
+分块接口在请求头携带随机 32 字节的小写十六进制 `X-Feedback-Upload`，与创建时的账号归属一起校验。请勿记录或转发该值。分块请求不跟随重定向，也不生成云盘分享。现有 HTTP 通道仍是明文。
+
+| 请求 | 语义 |
+| --- | --- |
+| `POST /api/feedback/uploads` | 创建或查询。JSON 清单至多 256 KiB，含原反馈字段和有序的 `files` 数组，每项含 `name`、`size`、`sha256`。同一键必须沿用相同清单 |
+| `PUT /api/feedback/uploads` | 原始二进制块，必须声明长度和 `Upload-Offset`，按全部附件累计，单块不跨文件且至多 4 MiB。服务端同步文件并原子更新断点后返回 `offset`、`total`、`complete`。位置冲突返回 409 |
+| `POST /api/feedback/uploads/complete` | 收齐后逐文件核对大小和 SHA-256，再把完整目录移入收件箱并刷新索引。成功返回 201、`complete=true` 和 `feedbackId`。重复查询或提交复用同一编号。校验失败返回 422 并重置断点 |
+
+桌面首块 64 KiB，按确认耗时调整至 64 KiB–4 MiB。单块超时 60 秒，临时故障连续退避重试至多 5 次，每次先重新查询断点。服务端在制品根的 `.feedback-uploads` 暂存文件和回执，单进程内串行处理同一会话的写入。创建或查询时每小时至多清理一次超过 7 天未活动的记录。过期的未完成上传可从头开始；发起过最终提交后，客户端查询时带 `X-Feedback-Require-Existing: 1`，回执丢失且会话已清理时返回 410，先核对收件箱再决定是否重发。
 
 ## 目录名与时间口径
 
@@ -77,7 +89,15 @@ Feedback/<安全机器标识>/yyyyMMdd_HHmmss_BJT_<12位唯一后缀>/
 
 ### 关联设备更新记录
 
-具备全量反馈读取范围和 `updates:history:read` 的后台用户，可以从「设备管理 → 客户端设备」查看同设备号反馈和完整机器名匹配的历史候选。带设备号的反馈可以直接打开对应设备的详情页。反馈详情把提交时上报的程序版本和提交时间之前最近的主程序下载回执放在一起。缺少客户端提交时间时取服务端接收时间。
+具备全量反馈读取范围和 `updates:history:read` 的后台用户，可以从「设备管理 → 客户端设备」查看同设备号反馈和完整机器名匹配的历史候选。选择「全部组件」时，带有效设备号的历史反馈会自动纳入列表，无需重新上传。只在反馈中出现的设备标为「仅有反馈」，点击名称直达反馈页签。机器名优先取更新记录，缺失时取该设备最近一次提供的有效反馈机器名。反馈上报版本只在反馈中展示，不能据此推断安装结果。
+
+「无设备号的历史反馈」使用 `GET /api/admin/stats/update-devices?includeFeedback=true&view=legacy`，按完整机器名忽略大小写归组，可按机器名和显示名查询，按最近接收时间倒序分页。点击名称用 `legacy_machine` 打开对应反馈。分组包括已有同名设备的历史反馈，不计入设备总数。缺少有效设备号和可用机器名的记录仍可从收件箱检查。此视图要求上述两种权限，不支持组件或精确设备筛选。
+
+反馈详情把提交时上报的程序版本和提交时间之前最近的主程序下载回执放在一起。缺少客户端提交时间时取服务端接收时间。
+
+同一权限下，设备列表和详情通过 `includeFeedback=true` 读取 `feedbackSummary.machineDisplayName`。制品根的 `Feedback/机器备注.md` 是显示名的唯一来源，直接改表后刷新页面即可。UTF-8 表头依次为「机器名、客户、远程软件、远程设备代码、备注、信息记录日期、设备显示名」。只在末列填写适合后台显示的简称，远程代码和备注正文不会返回。按当前展示的完整机器名匹配，忽略大小写。同名设备共用简称，设备号和反馈计数仍独立。标题优先使用显示名，未填写时显示 Windows 机器名。两者都缺失时才用缩短的设备号占位，完整设备号可复制。
+
+有全量反馈管理和设备更新记录读取权限的用户可在列表或详情点名称后的「编辑」，填写或修改设备显示名。`PUT /api/admin/update-devices/<device_id>/display-name` 要求 `machineName`、`previousDisplayName`（未设置时传 `null`）和 `displayName`（1–80 个可打印字符，排除竖线、尖括号、方括号和反斜杠）。保存时从设备记录核对机器名，在进程内加锁重读共享表。已登记的机器只改末列，未登记的机器追加一行，其余字段留空。文件缺失或格式异常时拒绝写入。原名称不符或替换前发现文件变化时返回 409，保留草稿以供核对。使用同目录临时文件原子替换，外部编辑器和其他进程不共享进程锁。实际修改写入审计，审计中保留设备号，省略显示名和备注。
 
 前台 `GET /api/account/feedback-devices` 从当前数据库账号的反馈中按有效 `update_device_id` 分组，按最近接收时间倒序返回机器名、版本、反馈条数及最近反馈编号和时间，隐藏设备号。缺少标识的反馈只计入 `unidentified_count`，不按机器名或 IP 合并。匿名反馈不会关联到个人中心。
 

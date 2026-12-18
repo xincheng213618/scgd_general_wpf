@@ -107,6 +107,7 @@ namespace ColorVision.Engine.Templates.Flow
             "FocusTempName",
             "AlgTempName",
             "AutoFocusTemp",
+            "AutoFocusTemplateName",
             "ModelName",
             "LayoutROITemplate",
             "LayoutROITemplateName",

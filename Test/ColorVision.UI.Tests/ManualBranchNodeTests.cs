@@ -87,12 +87,12 @@ public class ManualBranchNodeTests
         branch.Create();
         MethodInfo? onMouseClick = typeof(ManualBranchNode).GetMethod("OnMouseClick", BindingFlags.Instance | BindingFlags.NonPublic);
         Assert.NotNull(onMouseClick);
-        int selectorY = branch.TitleHeight + 35;
+        int selectorY = branch.Height / 2 + 14;
 
-        onMouseClick.Invoke(branch, new object[] { new STNodeMouseEventArgs(STMouseButtons.Left, 1, branch.Width - 15, selectorY, 0) });
+        onMouseClick.Invoke(branch, new object[] { new STNodeMouseEventArgs(STMouseButtons.Left, 1, branch.Width / 2 + 24, selectorY, 0) });
         Assert.Equal(ManualBranchPath.B, branch.SelectedPath);
 
-        onMouseClick.Invoke(branch, new object[] { new STNodeMouseEventArgs(STMouseButtons.Left, 1, 15, selectorY, 0) });
+        onMouseClick.Invoke(branch, new object[] { new STNodeMouseEventArgs(STMouseButtons.Left, 1, branch.Width / 2 - 24, selectorY, 0) });
         Assert.Equal(ManualBranchPath.A, branch.SelectedPath);
     }
 

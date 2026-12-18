@@ -13,6 +13,30 @@ namespace Conoscope.Core
     {
         private const int PlaneBandRows = 128;
 
+        // Preserve the mean of per-pixel chromaticities, including the boundary of the 25 px disc.
+        internal static ConoscopeUvReference? CalculateCenterReference(Mat xPlane, Mat yPlane, Mat zPlane)
+        {
+            const int radius = 25;
+            int cx = xPlane.Width / 2, cy = xPlane.Height / 2;
+            double sumU = 0, sumV = 0;
+            int count = 0;
+            int lastX = Math.Min(xPlane.Width - 1, cx + radius);
+            int lastY = Math.Min(xPlane.Height - 1, cy + radius);
+            for (int y = Math.Max(0, cy - radius); y <= lastY; y++)
+            {
+                for (int x = Math.Max(0, cx - radius); x <= lastX; x++)
+                {
+                    int dx = x - cx, dy = y - cy;
+                    if (dx * dx + dy * dy > radius * radius) continue;
+                    var (u, v) = CalculateUv(xPlane.At<float>(y, x), yPlane.At<float>(y, x), zPlane.At<float>(y, x));
+                    sumU += u;
+                    sumV += v;
+                    count++;
+                }
+            }
+            return count == 0 ? null : new ConoscopeUvReference(sumU / count, sumV / count);
+        }
+
         public static ConoscopeChromaticity Calculate(double X, double Y, double Z)
         {
             var (x, y) = CalculateXy(X, Y, Z);
@@ -368,6 +392,16 @@ namespace Conoscope.Core
             Cv2.Divide(numerator, denominator, result, scale);
             result.SetTo(Scalar.All(0), zeroMask);
         }
+
+        internal static string GetCurveUnit(ExportChannel channel) => channel switch
+        {
+            ExportChannel.X or ExportChannel.Y or ExportChannel.Z => "cd/m²",
+            ExportChannel.CieX or ExportChannel.CieY => "CIE xy",
+            ExportChannel.CieU or ExportChannel.CieV => "CIE u′v′",
+            ExportChannel.ColorDifference => "Δu′v′",
+            ExportChannel.Contrast => "ratio",
+            _ => channel.ToString()
+        };
 
         public static string GetChannelLabel(ExportChannel channel)
         {

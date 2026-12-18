@@ -44,6 +44,7 @@ class PerformanceObservabilityTests(unittest.TestCase):
         self.assertEqual(request_category("/api/transfer/files/file.zip"), "transfer")
         self.assertEqual(request_category("/api/app/releases/1.0/download"), "transfer")
         self.assertEqual(request_category("/api/feedback/id/attachments/log.zip"), "transfer")
+        self.assertEqual(request_category("/api/feedback/uploads", method="PUT"), "transfer")
 
     def test_record_slow_request_adds_utc_timestamp_and_bounds_buffer(self):
         buffer = []

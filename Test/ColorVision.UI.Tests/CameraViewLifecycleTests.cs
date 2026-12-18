@@ -151,6 +151,60 @@ public sealed class CameraViewLifecycleTests
     });
 
     [Fact]
+    public void FocusBoundaryStaysInTheChartAcrossPreviewRecoveryAndClearsOnTheNextRun() => StaTest.Run(() =>
+    {
+        var chart = new CameraFocusChart();
+        var panel = (Border)chart.FindName("ChartPanel");
+        var notice = (Border)chart.FindName("BoundaryNotice");
+        var text = (TextBlock)chart.FindName("BoundaryReadout");
+        chart.Resources["DangerBrush"] = Brushes.Crimson;
+        void CheckMarker(ScottPlot.Color expected)
+        {
+            ((Button)chart.FindName("HideChartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ((Button)chart.FindName("ShowChartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var plot = Assert.IsType<WpfPlot>(((ContentControl)chart.FindName("PlotHost")).Content).Plot;
+            Assert.Equal(expected, Assert.Single(plot.PlottableList.OfType<Marker>()).MarkerFillColor);
+        }
+        chart.BeginAutoFocus();
+        chart.MotorPosition = 360004;
+        chart.MotorVid = 6159.9;
+        chart.CompleteAutoFocus(new LocalAutoFocusResult(360000, 65, 18, 100)
+        {
+            Boundary = FocusBoundary.Lower, ActualPosition = 360004, VidPosition = 6159.9
+        });
+        Assert.Equal(Visibility.Visible, notice.Visibility);
+        Assert.Contains("360000", text.Text);
+        Assert.Same(Brushes.Crimson, notice.BorderBrush);
+        Assert.Same(Brushes.Crimson, text.Foreground);
+        CheckMarker(ScottPlot.Colors.Red);
+        Assert.Contains("360004", ((TextBlock)chart.FindName("ChartReadout")).Text);
+        Assert.Equal(Visibility.Collapsed, ((TextBlock)chart.FindName("ChartDetailReadout")).Visibility);
+        chart.MotorPosition = 360005;
+        Assert.Equal(Visibility.Visible, ((TextBlock)chart.FindName("ChartDetailReadout")).Visibility);
+        string lower = text.Text;
+        ((Button)chart.FindName("HideChartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        chart.BeginVideo(calculateFocus: true, resumeAfterFocus: true);
+        chart.UpdateVideoCrossGuideStatus("PASS");
+        Assert.Equal(Visibility.Collapsed, panel.Visibility);
+        ((Button)chart.FindName("ShowChartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Equal(Visibility.Visible, notice.Visibility);
+        Assert.Equal(lower, text.Text);
+
+        chart.BeginAutoFocus();
+        Assert.Equal(Visibility.Collapsed, notice.Visibility);
+        chart.CompleteAutoFocus(new LocalAutoFocusResult(400000, 70, 20, 110) { Boundary = FocusBoundary.Upper });
+        Assert.Contains("400000", text.Text);
+        CheckMarker(ScottPlot.Colors.Red);
+        chart.BeginVideo(calculateFocus: false);
+        Assert.Equal(Visibility.Collapsed, notice.Visibility);
+        chart.BeginAutoFocus();
+        chart.CompleteAutoFocus(new LocalAutoFocusResult(356000, 72, 20, 100));
+        Assert.Empty(text.Text);
+        CheckMarker(ScottPlot.Colors.Orange);
+        Assert.Equal(Visibility.Collapsed, notice.Visibility);
+    });
+
+    [Fact]
     public void FocusCurveShowsTheVerifiedScoreAndKeepsRepeatedMeasurements() => StaTest.Run(() =>
     {
         var chart = new CameraFocusChart();
@@ -177,6 +231,45 @@ public sealed class CameraViewLifecycleTests
         var markers = plot.PlottableList.OfType<Marker>().ToArray();
         Assert.Equal((80000d, 28.4), (markers[0].Location.X, markers[0].Location.Y));
         Assert.Equal((90000d, 28.6), (markers[1].Location.X, markers[1].Location.Y));
+    });
+
+    [Fact]
+    public void VidResultUsesOneCoordinateForTheReadoutCurveAndCsvAfterRejectedFit() => StaTest.Run(() =>
+    {
+        KeyValuePair<int, double>[] samples = [new(200, 8), new(200, 12), new(220, 7), new(198, 9)];
+        var result = new LocalAutoFocusResult(200, 12, samples.Length, 40)
+        {
+            ActualPosition = 201, VidPointOverride = 202, VidPosition = 1234.5,
+            Verification = new(198, 13, 9, 200, 12)
+        };
+        var chart = new CameraFocusChart();
+        chart.BeginAutoFocus();
+        ((Button)chart.FindName("HideChartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        foreach (var sample in samples) chart.AddAutoFocusSample(sample.Key, sample.Value);
+        chart.MotorPosition = result.ResultPosition;
+        chart.MotorVid = result.VidPosition;
+        chart.CompleteAutoFocus(result);
+        ((Button)chart.FindName("ShowChartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        Assert.Contains("202", ((TextBlock)chart.FindName("ChartReadout")).Text);
+        Assert.Equal(Visibility.Collapsed, ((TextBlock)chart.FindName("ChartDetailReadout")).Visibility);
+        var plot = Assert.IsType<WpfPlot>(((ContentControl)chart.FindName("PlotHost")).Content).Plot;
+        var curve = Assert.Single(plot.PlottableList.OfType<Scatter>());
+        Assert.Equal(new[] { 198d, 200, 202, 220 }, curve.Data.GetScatterPoints().Select(p => p.X));
+        var marker = plot.PlottableList.OfType<Marker>().Last();
+        Assert.Equal((202d, 12d), (marker.Location.X, marker.Location.Y));
+
+        var frame = BitmapSource.Create(2, 2, 96, 96, PixelFormats.Gray8, null, new byte[4], 2);
+        var evidence = new CameraAutoFocusEvidence(frame, result, samples, "cam", "Variance");
+        Assert.Equal(202, evidence.Position);
+        Assert.Equal(1234.5, evidence.VidPosition);
+        string path = Path.GetTempFileName();
+        try
+        {
+            evidence.SaveSamplesCsv(path, default);
+            Assert.Equal(new[] { "MotorPosition,Sharpness", "200,8", "202,12", "220,7", "198,9" }, File.ReadAllLines(path));
+            Assert.Equal(200, samples[1].Key);
+        }
+        finally { File.Delete(path); }
     });
 
     [Fact]

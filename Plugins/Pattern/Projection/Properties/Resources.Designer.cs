@@ -70,15 +70,6 @@ namespace ImageProjector.Properties {
         }
         
         /// <summary>
-        ///   查找类似 浏览... 的本地化字符串。
-        /// </summary>
-        public static string Browse {
-            get {
-                return ResourceManager.GetString("Browse", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 错误 的本地化字符串。
         /// </summary>
         public static string Error {

@@ -7,6 +7,7 @@ using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using ColorVision.SocketProtocol;
+using FlowEngineLib;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SqlSugar;
@@ -89,6 +90,37 @@ public sealed class FlowRunPoiSocketTests
         Assert.Equal(expectedCode, result.Code);
         Assert.Empty(result.Data!.Poi);
         Assert.Equal(outcome.ToString(), result.Data.Status);
+    }
+
+    [Fact]
+    public async Task StartupRejectionReturnsItsReasonWithoutQueryingPoi()
+    {
+        var service = new FlowPoiExecutionService(_ => throw new FlowStartRejectedException("Selected start is unavailable"),
+            _ => throw new InvalidOperationException("Must not read"));
+        var result = await service.RunAsync(new() { FlowId = 42 });
+        Assert.Equal(409, result.Code);
+        Assert.Equal("Selected start is unavailable", result.Message);
+        Assert.Null(result.Data);
+    }
+
+    [Fact]
+    public async Task FailedRequiredPostProcessorReportsItsCauseWithoutReadingPoints()
+    {
+        var run = Run(FlowFinalOutcome.Failed);
+        DateTime now = DateTime.UtcNow;
+        var failed = new FlowRunFinalizedData(run.Finalized.EngineResult, FlowFinalOutcome.Failed,
+            [new PostProcessExecutionResult("export", "Test", PostProcessFailurePolicy.Required,
+                PostProcessExecutionStatus.ReturnedFalse, "archive unavailable", now, now)], now);
+        bool read = false;
+        var service = new FlowPoiExecutionService(_ => Task.FromResult(run with { Finalized = failed }),
+            _ => { read = true; return [Point]; });
+
+        var result = await service.RunAsync(new() { FlowId = 42 });
+        Assert.False(read);
+        Assert.Equal(500, result.Code);
+        Assert.Equal(nameof(FlowFinalOutcome.Failed), result.Data!.Status);
+        Assert.Contains("export", result.Message);
+        Assert.Contains("archive unavailable", result.Message);
     }
 
     [Fact]
@@ -346,7 +378,7 @@ public sealed class FlowRunPoiSocketTests
 
     private static FlowPoiRun Run(FlowFinalOutcome outcome) => new(42, "White", 137,
         new FlowRunFinalizedData(
-            new FlowControlData { SerialNumber = "execution-137", TotalTime = 150, Message = "Done" },
+            new FlowRunResult("start", "execution-137", FlowStatus.Completed, 150, "Done"),
             outcome, [], DateTime.UtcNow));
 
     private static readonly FlowPoiPoint Point = new(301, "White POI", 7, "center", 100, 200, 3, 3,

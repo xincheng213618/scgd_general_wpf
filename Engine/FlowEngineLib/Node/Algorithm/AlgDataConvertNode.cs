@@ -1,13 +1,10 @@
 using FlowEngineLib.Base;
-using log4net;
 using ST.Library.UI.NodeEditor;
 
 namespace FlowEngineLib.Node.Algorithm;
 
 public class AlgDataConvertNode : CVBaseServerNode
 {
-	private static readonly ILog logger = LogManager.GetLogger(typeof(AlgDataConvertNode));
-
 	private CVDataConvertMethodType _MethodType;
 
 	private CVDataConvertInputType _InType;

@@ -10,24 +10,14 @@ using System.Linq;
 namespace ColorVision.Engine.Services.Results
 {
     // Queries load fully; the next live insertion applies the usual limit to the same list.
-    internal sealed class ResultHistoryCollection<T>(Func<T, int> getId, int maxCount) : ObservableCollection<T>, ISortableCollection where T : class
+    internal sealed class ResultHistoryCollection<T>(Func<T, int> getId) : ObservableCollection<T>, ISortableCollection where T : class
     {
+        private const int MaxCount = 500;
         private const int BatchSortMinimumCount = 1000;
         private SortedDictionary<int, T> _byId = new();
         private IQueryResultList<T>? _queryResults;
-        private int _maxCount = Math.Max(1, maxCount);
 
         public IQueryResultList<T> QueryResults => _queryResults ??= new QueryResultList(this);
-
-        public int MaxCount
-        {
-            get => _maxCount;
-            set
-            {
-                _maxCount = Math.Max(1, value);
-                TrimToCount(_maxCount, 0);
-            }
-        }
 
         public bool ContainsId(int id) => _byId.ContainsKey(id);
 
@@ -55,7 +45,7 @@ namespace ColorVision.Engine.Services.Results
             int id = getId(item);
             if (_byId.ContainsKey(id)) return;
             if (Count > MaxCount)
-                index = TrimToCount(MaxCount, index);
+                index = TrimToLiveLimit(index);
             if (Count == MaxCount)
             {
                 var oldest = _byId.First();
@@ -96,10 +86,9 @@ namespace ColorVision.Engine.Services.Results
             base.ClearItems();
         }
 
-        private int TrimToCount(int limit, int insertionIndex)
+        private int TrimToLiveLimit(int insertionIndex)
         {
-            int removeCount = Count - limit;
-            if (removeCount <= 0) return insertionIndex;
+            int removeCount = Count - MaxCount;
             if (removeCount == 1)
             {
                 int removedIndex = IndexOf(_byId.First().Value);
@@ -110,7 +99,7 @@ namespace ColorVision.Engine.Services.Results
             CheckReentrancy();
             int cutoffId = _byId.Keys.ElementAt(removeCount - 1);
             // Rebuild only when the discarded rows substantially outnumber the retained rows.
-            var retainedById = removeCount >= 2L * limit ? new SortedDictionary<int, T>() : null;
+            var retainedById = removeCount >= 2 * MaxCount ? new SortedDictionary<int, T>() : null;
             int retainedCount = 0;
             int adjustedIndex = insertionIndex;
             for (int index = 0; index < Count; index++)

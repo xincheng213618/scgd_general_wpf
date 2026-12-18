@@ -116,6 +116,31 @@ public sealed class SpectrumRawExportTests
     }
 
     [Fact]
+    public Task RecalculatedHistoryKeepsTheActualAcquisitionModeAndInstrument() => WithTemporaryDatabase(async manager =>
+    {
+        var result = manager.SaveMeasurement(new SprectrumModel
+        {
+            ColorParam = new COLOR_PARA { fPL = [1, .5f], fSpect1 = 500, fSpect2 = 501, fInterval = 1, fPh = 35 }
+        }, null, null, new SpectrumMeasurementProfile
+        {
+            InputParametersJson = """{"SerialNumber":"TEST-42"}""",
+            StepDetailsJson = """{"EqeMeasurement":false}"""
+        });
+        result.CalculateEqeParams(4.2f, 10);
+        result.IsRecalculated = true;
+        await manager.UpdateEqeFieldsAsync([result], true);
+        manager.LoadAll();
+        var historical = Assert.Single(manager.ViewResluts);
+        Assert.True(historical.DisplayFluxMode);
+        Assert.False(historical.OriginalFluxMode);
+        Assert.Equal("Luminance", historical.CreateRawExportRecord(true).Mode);
+        var raw = Assert.Single(await manager.CreateRawExportSnapshotAsync([historical], true));
+        Assert.Equal("TEST-42", raw.DeviceCode);
+        Assert.Equal("Luminance", raw.Mode);
+        Assert.Equal("MeasurementProfile", raw.ModeSource);
+    });
+
+    [Fact]
     public Task PluginRawSnapshotUsesStoredProfileEvenWhenExportModeChanged() => WithTemporaryDatabase(async manager =>
     {
         var model = new SprectrumModel
@@ -186,30 +211,8 @@ public sealed class SpectrumRawExportTests
 
     private static async Task WithTemporaryDatabase(Func<ViewResultManager, Task> run)
     {
-        var previousConfig = ColorVision.UI.ConfigService.Instance;
-        var managerType = typeof(ViewResultManager);
-        var initialized = managerType.GetField("_dbInitialized", System.Reflection.BindingFlags.Static | System.Reflection.BindingFlags.NonPublic)!;
-        object? previousInitialized = initialized.GetValue(null);
-        string previousDirectory = ViewResultManager.DirectoryPath;
-        string previousDatabase = ViewResultManager.SqliteDbPath;
-        string path = Path.Combine(Path.GetTempPath(), $"spectrum-raw-{Guid.NewGuid():N}.db");
-        ColorVision.UI.ConfigService.SetInstance(new ColorVision.UI.ConfigHandler { IsAutoSave = false });
-        try
-        {
-            ViewResultManager.DirectoryPath = Path.GetTempPath();
-            ViewResultManager.SqliteDbPath = path;
-            initialized.SetValue(null, false);
-            await run(new ViewResultManager());
-        }
-        finally
-        {
-            ViewResultManager.DirectoryPath = previousDirectory;
-            ViewResultManager.SqliteDbPath = previousDatabase;
-            initialized.SetValue(null, previousInitialized);
-            ColorVision.UI.ConfigService.SetInstance(previousConfig);
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-            File.Delete(path);
-        }
+        using var fixture = new SpectrumHistoryFixture();
+        await run(fixture.Manager);
     }
 
     [Theory]

@@ -14,7 +14,6 @@ using ColorVision.UI.Sorts;
 using cvColorVision;
 using log4net;
 using ScottPlot;
-using ScottPlot.Plottables;
 using Spectrum.Calibration;
 using Spectrum.Configs;
 using Spectrum.Data;
@@ -31,7 +30,6 @@ using System.Diagnostics;
 using System.IO;
 using System.IO.Ports;
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -83,9 +81,7 @@ namespace Spectrum
         private Task? deferredInitializationTask;
         private Task? closePreparationTask;
         private MeasurementAdmissionPause? measurementPause;
-        private int latestSessionMeasurementResultId;
-        private string latestSessionMagnitudeFile = string.Empty;
-        private string latestSessionMagnitudeFileSha256 = string.Empty;
+        private SpectrumMeasurementIdentity? latestWindowMeasurement;
         private bool absoluteSpectrumPlotInitialized;
         private bool isPreparingClose;
         private bool isClosePrepared;
@@ -113,96 +109,13 @@ namespace Spectrum
                 return false;
             }
 
-            if (latestSessionMeasurementResultId <= 0)
+            if (latestWindowMeasurement == null)
             {
                 result = null;
-                reason = "当前会话还没有可用于校正的测量结果，请先用当前标定文件完成一次正常测量。";
+                reason = "请先在本窗口使用当前标定完成一次测量。";
                 return false;
             }
-
-            result = ViewResultSpectrums.FirstOrDefault(item => item.Id == latestSessionMeasurementResultId);
-            if (result == null)
-            {
-                reason = "当前会话最近一次测量结果已不在列表中，请重新测量后再校正。";
-                return false;
-            }
-
-            if (string.IsNullOrWhiteSpace(Manager.MaguideFile))
-            {
-                result = null;
-                reason = "当前标定组没有幅值 DAT，请先配置后重新测量。";
-                return false;
-            }
-
-            string currentMagnitudeFile;
-            string currentMagnitudeHash;
-            try
-            {
-                currentMagnitudeFile = Path.GetFullPath(Manager.MaguideFile);
-                currentMagnitudeHash = ComputeMagnitudeFileSha256(currentMagnitudeFile);
-            }
-            catch (Exception ex)
-            {
-                result = null;
-                reason = $"无法读取当前幅值 DAT：{ex.GetBaseException().Message}";
-                return false;
-            }
-
-            if (!string.Equals(currentMagnitudeFile, latestSessionMagnitudeFile, StringComparison.OrdinalIgnoreCase))
-            {
-                result = null;
-                reason = "最近一次测量后当前幅值 DAT 已发生切换，请使用当前标定文件重新测量后再校正。";
-                return false;
-            }
-            if (!string.Equals(currentMagnitudeHash, latestSessionMagnitudeFileSha256, StringComparison.OrdinalIgnoreCase))
-            {
-                result = null;
-                reason = "最近一次测量后当前幅值 DAT 内容已发生变化，请重新测量后再校正。";
-                return false;
-            }
-
-            reason = string.Empty;
-            return true;
-        }
-
-        private static (string Path, string Sha256) CaptureMagnitudeFileSnapshot()
-        {
-            if (string.IsNullOrWhiteSpace(Manager.MaguideFile))
-                throw new InvalidOperationException("当前标定组没有幅值 DAT。");
-            string path = Path.GetFullPath(Manager.MaguideFile);
-            return (path, ComputeMagnitudeFileSha256(path));
-        }
-
-        private void TrackCorrectionMeasurementResult(
-            SpectrumMeasurementResult result,
-            (string Path, string Sha256)? magnitudeSnapshot)
-        {
-            if (!result.IsSuccess || result.Result == null || magnitudeSnapshot == null)
-                return;
-
-            (string path, string sha256) = magnitudeSnapshot.Value;
-            try
-            {
-                if (!string.Equals(Path.GetFullPath(Manager.MaguideFile), path, StringComparison.OrdinalIgnoreCase)
-                    || !string.Equals(ComputeMagnitudeFileSha256(path), sha256, StringComparison.OrdinalIgnoreCase))
-                {
-                    return;
-                }
-            }
-            catch
-            {
-                return;
-            }
-
-            latestSessionMeasurementResultId = result.Result.Id;
-            latestSessionMagnitudeFile = path;
-            latestSessionMagnitudeFileSha256 = sha256;
-        }
-
-        private static string ComputeMagnitudeFileSha256(string filePath)
-        {
-            using FileStream stream = new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            return Convert.ToHexString(SHA256.HashData(stream));
+            return latestWindowMeasurement.TryResolve(Manager, ViewResultSpectrums, out result, out reason);
         }
 
         public static ViewResultManager ViewResultManager => ViewResultManager.GetInstance();
@@ -704,8 +617,10 @@ namespace Spectrum
 
             try
             {
-                await PrepareForShutdownAsync();
-                Close();
+                await PrepareForShutdownAsync(SpectrumRuntime.IsStandalone);
+                // Do not re-enter Close synchronously from the WPF Closing event.
+                await Dispatcher.Yield();
+                if (IsLoaded) Close();
             }
             catch (Exception ex)
             {
@@ -714,7 +629,7 @@ namespace Spectrum
             }
         }
 
-        internal Task PrepareForShutdownAsync()
+        internal Task PrepareForShutdownAsync(bool exitingApplication)
         {
             if (isClosePrepared)
             {
@@ -723,13 +638,13 @@ namespace Spectrum
 
             if (closePreparationTask is null || closePreparationTask.IsFaulted || closePreparationTask.IsCanceled)
             {
-                closePreparationTask = PrepareForShutdownCoreAsync();
+                closePreparationTask = PrepareForShutdownCoreAsync(exitingApplication);
             }
 
             return closePreparationTask;
         }
 
-        private async Task PrepareForShutdownCoreAsync()
+        private async Task PrepareForShutdownCoreAsync(bool exitingApplication)
         {
             isPreparingClose = true;
             IsEnabled = false;
@@ -788,6 +703,8 @@ namespace Spectrum
 
                 try
                 {
+                    spectrumSeries.Clear();
+                    ViewResultManager.CancelHistoryQuery();
                     ViewResultManager.ViewResluts.CollectionChanged -= ViewResults_CollectionChanged;
                     Config.PropertyChanged -= MainWindowConfig_PropertyChanged;
                     Manager.AutodarkParam.ExecuteAdaptiveAutoDark = null;
@@ -817,7 +734,7 @@ namespace Spectrum
 
                 try
                 {
-                    await Manager.DisconnectAsync();
+                    await Manager.CloseWindowConnectionAsync(exitingApplication);
                 }
                 catch (Exception ex)
                 {
@@ -847,9 +764,11 @@ namespace Spectrum
             finally
             {
                 isPreparingClose = false;
-                if (!isClosePrepared && IsLoaded)
+                if (!isClosePrepared)
                 {
-                    IsEnabled = true;
+                    measurementPause?.Dispose();
+                    measurementPause = null;
+                    if (IsLoaded) IsEnabled = true;
                 }
             }
         }
@@ -1041,7 +960,7 @@ namespace Spectrum
             string title = SpectrumResources.AbsoluteSpectrumCurve;
             string fontName = Fonts.Detect(title);
             wpfplot2.Plot.XLabel(SpectrumResources.波长Nm);
-            wpfplot2.Plot.YLabel(SpectrumResources.AbsoluteSpectrum + (Config.EqeEnabled ? " (W/nm)" : " (W/(sr·m²·nm))"));
+            UpdateAbsoluteAxis((ViewResultList.SelectedItem as ViewResultSpectrum)?.DisplayFluxMode ?? Config.EqeEnabled);
             wpfplot2.Plot.Axes.Title.Label.Text = title;
             wpfplot2.Plot.Axes.Title.Label.FontName = fontName;
             wpfplot2.Plot.Axes.Left.Label.FontName = fontName;
@@ -1097,7 +1016,7 @@ namespace Spectrum
         {
             try
             {
-                int result = await Manager.ConnectAsync(windowLifetimeCancellation.Token);
+                int result = await Manager.ConnectFromWindowAsync(windowLifetimeCancellation.Token);
                 if (result == 1)
                 {
                     button3.IsEnabled = true;
@@ -1253,21 +1172,11 @@ namespace Spectrum
             SetOperationButtonsEnabled(false);
             try
             {
-                (string Path, string Sha256)? magnitudeSnapshot = null;
-                try
-                {
-                    magnitudeSnapshot = CaptureMagnitudeFileSnapshot();
-                }
-                catch (Exception ex)
-                {
-                    log.Warn("无法记录本次测量使用的幅值 DAT，结果不会用于光谱校正。", ex);
-                }
-
                 SpectrumMeasurementResult result = await Manager.MeasureAsync();
                 if (!result.IsSuccess)
                     ShowMeasurementFailure(result);
                 else
-                    TrackCorrectionMeasurementResult(result, magnitudeSnapshot);
+                    latestWindowMeasurement = result.Result!.Measurement;
             }
             finally
             {
@@ -1377,16 +1286,6 @@ namespace Spectrum
             while (Manager.MeasurementNum <= 0 || completedCount < Manager.MeasurementNum)
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                (string Path, string Sha256)? magnitudeSnapshot = null;
-                try
-                {
-                    magnitudeSnapshot = CaptureMagnitudeFileSnapshot();
-                }
-                catch (Exception ex)
-                {
-                    log.Warn("无法记录本次连续测量使用的幅值 DAT，结果不会用于光谱校正。", ex);
-                }
-
                 SpectrumMeasurementResult result = await Manager.MeasureAsync(cancellationToken);
                 if (!result.IsSuccess)
                 {
@@ -1395,7 +1294,7 @@ namespace Spectrum
                 }
                 else
                 {
-                    TrackCorrectionMeasurementResult(result, magnitudeSnapshot);
+                    latestWindowMeasurement = result.Result!.Measurement;
                 }
 
                 completedCount++;
@@ -1428,7 +1327,7 @@ namespace Spectrum
             button7.IsEnabled = running;
             TimeEstimationPanel.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
             button3.IsEnabled = !running;
-            button5.IsEnabled = !running;
+            SingleMeasurementHost.IsEnabled = !running;
             ButtonAutoInt.IsEnabled = !running;
             if (running)
             {
@@ -1533,105 +1432,40 @@ namespace Spectrum
                 && xy.Y <= 1;
         }
 
-        bool MulComparison;
-        Scatter? LastMulSelectComparsion;
-        private bool IsShowingAbsoluteSpectrum { get; set; } = false;
+        private readonly SpectrumPlotSeries<ViewResultSpectrum> spectrumSeries = new();
+        private bool MulComparison;
+        private bool IsShowingAbsoluteSpectrum { get; set; }
+
+        private SpectrumPlotData PlotData(ViewResultSpectrum result) => new(result.fPL, result.fSpect1, result.fInterval,
+            result.fPlambda, result.DisplayFluxMode ?? Config.EqeEnabled, result.SpectrumRevision);
+
+        private void UpdateAbsoluteAxis(bool flux, int skipped = 0)
+        {
+            wpfplot2.Plot.YLabel($"{SpectrumResources.AbsoluteSpectrum} ({SpectrumPlotData.AbsoluteUnit(flux)})");
+            wpfplot2.Plot.Axes.Title.Label.Text = SpectrumResources.AbsoluteSpectrumCurve
+                + (skipped > 0 ? LocalizedText.Format($"（已隐藏 {skipped} 条不同单位的曲线）") : string.Empty);
+        }
 
         private void DrawPlot()
         {
-            if (ViewResultList.SelectedItem is not Models.ViewResultSpectrum selectedResult)
-                return;
-
-            if (IsShowingAbsoluteSpectrum)
+            if (ViewResultList.SelectedItem is not ViewResultSpectrum selected)
             {
-                DrawAbsolutePlot();
+                ClearResultView();
                 return;
             }
-
-            wpfplot1.Plot.Axes.SetLimitsX(380, 780);
-            wpfplot1.Plot.Axes.SetLimitsY(-0.05, 1.05);
-            wpfplot1.Plot.Axes.Bottom.Min = selectedResult.fSpect1;
-            wpfplot1.Plot.Axes.Bottom.Max = selectedResult.fSpect2;
-            wpfplot1.Plot.Axes.Left.Min = -0.05;
-            wpfplot1.Plot.Axes.Left.Max = 1.05;
-
-            UpdateSpectrumCursors(selectedResult, false);
-            Scatter selectedPlot = selectedResult.ScatterPlot;
-            ClearSpectrumFill(wpfplot1);
-            if (MulComparison)
-            {
-                if (LastMulSelectComparsion != null)
+            bool absolute = IsShowingAbsoluteSpectrum;
+            var control = absolute ? wpfplot2 : wpfplot1;
+            if (selected.fSpect2 > selected.fSpect1)
+                control.Plot.Axes.SetLimitsX(selected.fSpect1, selected.fSpect2);
+            int skipped = spectrumSeries.Draw(control.Plot, selected, MulComparison ? ViewResultSpectrums : null, PlotData,
+                absolute, spectrumCurveColor, static wavelength =>
                 {
-                    LastMulSelectComparsion.Color = Color.FromColor(System.Drawing.Color.DarkGoldenrod);
-                    LastMulSelectComparsion.LineWidth = 1;
-                    LastMulSelectComparsion.MarkerSize = 1;
-                }
-
-                LastMulSelectComparsion = selectedPlot;
-                selectedPlot.LineWidth = 3;
-                selectedPlot.MarkerSize = 3;
-                selectedPlot.Color = Color.FromColor(System.Drawing.Color.Red);
-                if (!wpfplot1.Plot.PlottableList.Contains(selectedPlot))
-                    wpfplot1.Plot.PlottableList.Add(selectedPlot);
-            }
-            else
-            {
-                wpfplot1.Plot.Remove(LastMulSelectComparsion);
-                wpfplot1.Plot.Remove(selectedPlot);
-                AddSpectrumFill(wpfplot1, selectedPlot);
-                selectedPlot.Color = spectrumCurveColor;
-                selectedPlot.LineWidth = 1;
-                selectedPlot.MarkerSize = 1;
-                wpfplot1.Plot.PlottableList.Add(selectedPlot);
-                LastMulSelectComparsion = selectedPlot;
-            }
-
-            wpfplot1.Refresh();
-        }
-
-        private void DrawAbsolutePlot()
-        {
-            if (ViewResultList.SelectedItem is not Models.ViewResultSpectrum selectedResult)
-                return;
-
-            wpfplot2.Plot.Axes.SetLimitsX(380, 780);
-            wpfplot2.Plot.Axes.Bottom.Min = selectedResult.fSpect1;
-            wpfplot2.Plot.Axes.Bottom.Max = selectedResult.fSpect2;
-            wpfplot2.Plot.Axes.Left.Min = -0.05;
-            wpfplot2.Plot.Axes.Left.Max = double.NaN;
-
-            UpdateSpectrumCursors(selectedResult, true);
-            Scatter selectedPlot = selectedResult.AbsoluteScatterPlot;
-            ClearSpectrumFill(wpfplot2);
-            if (MulComparison)
-            {
-                if (LastMulSelectComparsion != null)
-                {
-                    LastMulSelectComparsion.Color = Color.FromColor(System.Drawing.Color.DarkGoldenrod);
-                    LastMulSelectComparsion.LineWidth = 1;
-                    LastMulSelectComparsion.MarkerSize = 1;
-                }
-
-                LastMulSelectComparsion = selectedPlot;
-                selectedPlot.LineWidth = 3;
-                selectedPlot.MarkerSize = 3;
-                selectedPlot.Color = Color.FromColor(System.Drawing.Color.Red);
-                if (!wpfplot2.Plot.PlottableList.Contains(selectedPlot))
-                    wpfplot2.Plot.PlottableList.Add(selectedPlot);
-            }
-            else
-            {
-                wpfplot2.Plot.Remove(LastMulSelectComparsion);
-                wpfplot2.Plot.Remove(selectedPlot);
-                AddSpectrumFill(wpfplot2, selectedPlot);
-                selectedPlot.Color = spectrumCurveColor;
-                selectedPlot.LineWidth = 1;
-                selectedPlot.MarkerSize = 1;
-                wpfplot2.Plot.PlottableList.Add(selectedPlot);
-                LastMulSelectComparsion = selectedPlot;
-            }
-
-            wpfplot2.Refresh();
+                    var rgb = SpectrumChromaticity.DisplayRgb(wavelength);
+                    return new Color(rgb.red, rgb.green, rgb.blue);
+                });
+            UpdateAbsoluteAxis(PlotData(selected).FluxMode, skipped);
+            UpdateSpectrumCursors(selected, absolute);
+            control.Refresh();
         }
 
         private void ToggleSpectrumType_Click(object sender, RoutedEventArgs e)
@@ -1652,72 +1486,8 @@ namespace Spectrum
                 SpectrumTypeText.Text = SpectrumResources.相对光谱;
             }
 
-            ReDrawPlot();
+            DrawPlot();
         }
-
-        private void ReDrawPlot()
-        {
-            if (ViewResultList.SelectedIndex < 0) return;
-
-            if (IsShowingAbsoluteSpectrum)
-            {
-                ClearSpectrumSeries(wpfplot2);
-                LastMulSelectComparsion = null;
-                if (MulComparison)
-                {
-                    ViewResultList.SelectedIndex = ViewResultList.Items.Count > 0 && ViewResultList.SelectedIndex == -1 ? 0 : ViewResultList.SelectedIndex;
-                    for (int i = 0; i < ViewResultSpectrums.Count; i++)
-                    {
-                        if (i == ViewResultList.SelectedIndex) continue;
-                        var plot = ViewResultSpectrums[i].AbsoluteScatterPlot;
-                        plot.Color = Color.FromColor(System.Drawing.Color.DarkGoldenrod);
-                        plot.LineWidth = 1;
-                        plot.MarkerSize = 1;
-                        wpfplot2.Plot.PlottableList.Add(plot);
-                    }
-                }
-                DrawAbsolutePlot();
-            }
-            else
-            {
-                ClearSpectrumSeries(wpfplot1);
-                LastMulSelectComparsion = null;
-                if (MulComparison)
-                {
-                    ViewResultList.SelectedIndex = ViewResultList.Items.Count > 0 && ViewResultList.SelectedIndex == -1 ? 0 : ViewResultList.SelectedIndex;
-                    for (int i = 0; i < ViewResultSpectrums.Count; i++)
-                    {
-                        if (i == ViewResultList.SelectedIndex) continue;
-                        var plot = ViewResultSpectrums[i].ScatterPlot;
-                        plot.Color = Color.FromColor(System.Drawing.Color.DarkGoldenrod);
-                        plot.LineWidth = 1;
-                        plot.MarkerSize = 1;
-                        wpfplot1.Plot.PlottableList.Add(plot);
-                    }
-                }
-                DrawPlot();
-            }
-        }
-
-        private static void ClearSpectrumSeries(ScottPlot.WPF.WpfPlot plotControl)
-        {
-            var dataPlots = plotControl.Plot.PlottableList
-                .Where(plot => plot is Scatter or Marker or Polygon)
-                .ToArray();
-            foreach (var plot in dataPlots)
-                plotControl.Plot.Remove(plot);
-        }
-
-        private static void ClearSpectrumFill(ScottPlot.WPF.WpfPlot control) => SpectrumPlotStyle.ClearFill(control.Plot);
-
-        private static void AddSpectrumFill(ScottPlot.WPF.WpfPlot control, Scatter curve)
-            => SpectrumPlotStyle.AddFill(control.Plot, curve, wavelength =>
-            {
-                var rgb = SpectrumChromaticity.DisplayRgb(wavelength);
-                return new Color(rgb.red, rgb.green, rgb.blue);
-            });
-
-
 
         private void ButtonMul_Click(object sender, RoutedEventArgs e)
         {
@@ -1728,7 +1498,7 @@ namespace Spectrum
                     return;
                 ViewResultList.SelectedIndex = 0;
             }
-            ReDrawPlot();
+            DrawPlot();
         }
 
         private ObservableCollection<GridViewColumnVisibility> GridViewColumnVisibilitys { get; set; } = new ObservableCollection<GridViewColumnVisibility>();
@@ -1758,7 +1528,7 @@ namespace Spectrum
                 else if (ViewResultList.SelectedIndex < 0)
                     ViewResultList.SelectedIndex = 0;
                 else
-                    ReDrawPlot();
+                    DrawPlot();
             }));
         }
 
@@ -1776,7 +1546,7 @@ namespace Spectrum
             }
             else
             {
-                ClearCieSelection();
+                ClearResultView();
             }
         }
 
@@ -1854,11 +1624,10 @@ namespace Spectrum
         {
             relativeCursor?.Clear();
             absoluteCursor?.Clear();
-            LastMulSelectComparsion = null;
-            ClearSpectrumSeries(wpfplot1);
+            spectrumSeries.Clear();
+            UpdateAbsoluteAxis(Config.EqeEnabled);
             wpfplot1.Refresh();
-            ClearSpectrumSeries(wpfplot2);
-            wpfplot2.Refresh();
+            if (absoluteSpectrumPlotInitialized) wpfplot2.Refresh();
             ClearCieSelection();
         }
 
@@ -1956,7 +1725,7 @@ namespace Spectrum
                 return;
             }
 
-            bool isEqeMode = selectedResults.Any(result => result.AcquisitionFluxMode ?? Config.EqeEnabled);
+            bool isEqeMode = selectedResults.Any(result => result.DisplayFluxMode ?? Config.EqeEnabled);
             using System.Windows.Forms.SaveFileDialog dialog = new()
             {
                 Filter = "CSV files (*.csv)|*.csv",
@@ -2059,7 +1828,8 @@ namespace Spectrum
         {
             if (!IsInitialized) return;
 
-            wpfplot2.Plot.YLabel(SpectrumResources.AbsoluteSpectrum + (eqeEnabled ? " (W/nm)" : " (W/(sr·m²·nm))"));
+            if (IsShowingAbsoluteSpectrum && ViewResultList.SelectedItem != null) DrawPlot();
+            else UpdateAbsoluteAxis((ViewResultList.SelectedItem as ViewResultSpectrum)?.DisplayFluxMode ?? eqeEnabled);
             EqePanel.Visibility = eqeEnabled ? Visibility.Visible : Visibility.Collapsed;
             EqeGroupBox.Visibility = eqeEnabled ? Visibility.Visible : Visibility.Collapsed;
             var eqeColumns = new[] { ColEqe, ColLuminousFlux, ColRadiantFlux, ColLuminousEfficacy, ColVoltage, ColCurrent, ColRecalculated };
@@ -2090,8 +1860,7 @@ namespace Spectrum
 
         private async void CalculateEqe_Click(object sender, RoutedEventArgs e)
         {
-            float voltage = MainWindowConfig.Instance.EqeVoltage;
-            float currentMA = MainWindowConfig.Instance.EqeCurrentMA;
+            var input = Config.Electrical;
 
             var selectedItems = ViewResultList.SelectedItems.Cast<ViewResultSpectrum>().ToList();
             if (selectedItems.Count == 0)
@@ -2110,7 +1879,7 @@ namespace Spectrum
             {
                 foreach (var item in selectedItems)
                 {
-                    item.CalculateEqeParams(voltage, currentMA);
+                    item.CalculateEqeParams(input.Voltage, input.CurrentMA);
                     item.IsRecalculated = true;
                 }
                 await ViewResultManager.UpdateEqeFieldsAsync(selectedItems, isRecalculated: true);
@@ -2127,6 +1896,7 @@ namespace Spectrum
             {
                 if (calculateButton != null)
                     calculateButton.IsEnabled = true;
+                if (IsLoaded) DrawPlot();
             }
         }
 
@@ -2200,13 +1970,14 @@ namespace Spectrum
             try
             {
                 operationScope = EnsureSmuTimedButtonOperations().Begin(button, runningText: SpectrumResources.SmuMeasureOrSet);
-                success = await Manager.SmuController.MeasureAndApplyAsync();
-                if (success)
+                var config = Config;
+                var requested = config.Electrical;
+                var reading = await Manager.SmuController.MeasureForDisplayAsync();
+                if (reading is { } actual)
                 {
-                    var (voltage, currentMA) = Manager.SmuController.GetVI();
-                    MainWindowConfig.Instance.EqeVoltage = voltage;
-                    MainWindowConfig.Instance.EqeCurrentMA = currentMA;
-                    log.Debug($"SMU 测量结果: V={voltage}, I={currentMA}mA");
+                    success = true;
+                    config.ApplySmuReading(requested, actual.Voltage, actual.CurrentMA);
+                    log.Debug($"SMU 测量结果: V={actual.Voltage}, I={actual.CurrentMA}mA");
                 }
                 else
                 {

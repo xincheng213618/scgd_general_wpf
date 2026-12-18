@@ -71,12 +71,12 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
         {
         }
 
-        internal PostProcessManager(string persistFilePath)
+        internal PostProcessManager(string persistFilePath, IAssemblyService? assemblies = null)
         {
             _persistFilePath = Path.GetFullPath(persistFilePath);
             PostProcessConfig = PostProcessConfig.Instance;
 
-            LoadProcesses();
+            LoadProcesses(assemblies ?? AssemblyHandler.Instance);
             ProcessMetas.CollectionChanged += ProcessMetas_CollectionChanged;
             EditCommand = new RelayCommand(a => Edit());
             AddMetaCommand = new RelayCommand(a => AddMeta(), a => Processes.Count > 0 && templateModels.Count > 0);
@@ -87,35 +87,25 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
             LoadPersistedMetas();
         }
 
-        private void LoadProcesses()
+        private void LoadProcesses(IAssemblyService assemblies)
         {
-            var processList = new System.Collections.Generic.List<IPostProcessor>();
-            foreach (Type type in AssemblyHandler.GetInstance().GetImplementationTypes(typeof(IPostProcessor)))
+            var prototypes = new List<(IPostProcessor Process, PostProcessMetadata Metadata)>();
+            foreach (Type type in assemblies.GetImplementationTypes(typeof(IPostProcessor)))
             {
                 try
                 {
+                    PostProcessMetadata metadata = PostProcessMetadata.FromType(type);
                     if (Activator.CreateInstance(type) is IPostProcessor process)
-                    {
-                        processList.Add(process);
-                    }
+                        prototypes.Add((process, metadata));
                 }
                 catch (Exception ex)
                 {
-                    log.Error(ex);
+                    log.Warn($"Unable to load registered postprocessor {type.FullName}.", ex);
                 }
             }
-            
-            // Sort by metadata order, then by display name
-            var sortedProcesses = processList
-                .Select(p => new { Process = p, Metadata = PostProcessMetadata.FromProcess(p) })
-                .OrderBy(x => x.Metadata.Order)
-                .ThenBy(x => x.Metadata.DisplayName)
-                .Select(x => x.Process);
-            
-            foreach (var process in sortedProcesses)
-            {
-                Processes.Add(process);
-            }
+
+            foreach (var entry in prototypes.OrderBy(item => item.Metadata.Order).ThenBy(item => item.Metadata.DisplayName))
+                Processes.Add(entry.Process);
         }
 
         private void ProcessMetas_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
@@ -333,8 +323,13 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
             IPostProcessor? prototype;
             try
             {
-                prototype = FindProcessorPrototype(item.ProcessTypeFullName);
-                if (prototype == null) return meta;
+                // A saved name can select a registered prototype, never opt a loaded dependency into discovery.
+                prototype = Processes.FirstOrDefault(process => process.GetType().FullName == item.ProcessTypeFullName);
+                if (prototype == null)
+                {
+                    log.Warn($"Postprocessor '{item.ProcessTypeFullName}' for '{item.Name}' is unavailable. Keeping its configuration.");
+                    return meta;
+                }
                 meta.PostProcessor = prototype.CreateInstance();
             }
             catch (Exception error)
@@ -355,19 +350,6 @@ namespace ColorVision.Engine.FlowProcessing.PostProcess
                 log.Warn($"Unable to apply postprocessor configuration for {item.Name}.", error);
             }
             return meta;
-        }
-
-        private IPostProcessor? FindProcessorPrototype(string? typeName)
-        {
-            if (string.IsNullOrWhiteSpace(typeName)) return null;
-            IPostProcessor? prototype = Processes.FirstOrDefault(process => process.GetType().FullName == typeName);
-            if (prototype != null) return prototype;
-
-            Type? type = AppDomain.CurrentDomain.GetAssemblies().SelectMany(assembly => assembly.GetTypes())
-                .FirstOrDefault(candidate => candidate.FullName == typeName && typeof(IPostProcessor).IsAssignableFrom(candidate));
-            if (type == null || Activator.CreateInstance(type) is not IPostProcessor discovered) return null;
-            Processes.Add(discovered);
-            return discovered;
         }
 
         private void SavePersistedMetas(bool throwOnFailure = false)

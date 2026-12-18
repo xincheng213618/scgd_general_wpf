@@ -216,6 +216,12 @@ namespace ColorVision.ImageEditor
             _imageGroup.Changed += (_, _) => UpdateImageGroupNavigator();
             _imageGroup.SelectedImageChanged += (_, change) => SelectedImageChanged?.Invoke(this, change);
             InitializeComponent();
+            ZoomGrid.SizeChanged += ToolbarLayoutChanged;
+            foreach (FrameworkElement bar in new FrameworkElement[] { ToolBarTop, ToolBarLeft, ToolBarRight, DrawToolbarHost })
+            {
+                bar.SizeChanged += ToolbarLayoutChanged;
+                bar.IsVisibleChanged += (_, _) => UpdateToolbarSpace();
+            }
         }
 
         private EditorContext CreateEditorContext()
@@ -300,8 +306,7 @@ namespace ColorVision.ImageEditor
             this.Focus();
 
             Config.Cleared += Config_Cleared;
-            foreach (var item in IEditorToolFactory.IImageComponents)
-                item.Execute(this);
+            IEditorToolFactory.ExecuteComponents();
 
             _drawing.Attach();
             Drop += ImageView_Drop;
@@ -435,6 +440,44 @@ namespace ColorVision.ImageEditor
             if (e.Handled || e.Key != Key.F11 || Keyboard.Modifiers != ModifierKeys.None || !CanToggleFullScreen) return;
             e.Handled = true;
             if (!e.IsRepeat) ToggleFullScreen();
+        }
+
+        public Thickness OverlayInsets { get; private set; } = new(6);
+
+        private void ToolbarLayoutChanged(object sender, SizeChangedEventArgs e) => UpdateToolbarSpace();
+
+        private void UpdateToolbarSpace()
+        {
+            UpdateSideToolbarSpace();
+            const double gap = 6;
+            var insets = new Thickness(
+                gap + (ToolBarLeft.IsVisible ? ToolBarLeft.Margin.Left + ToolBarLeft.ActualWidth : 0),
+                gap + (ToolBarTop.IsVisible ? ToolBarTop.Margin.Top + ToolBarTop.ActualHeight : 0),
+                gap + (ToolBarRight.IsVisible ? ToolBarRight.Margin.Right + ToolBarRight.ActualWidth : 0),
+                gap + (DrawToolbarHost.IsVisible ? DrawToolbarHost.Margin.Bottom + DrawToolbarHost.ActualHeight : 0));
+            if (OverlayInsets == insets) return;
+            OverlayInsets = insets;
+            OnPropertyChanged(nameof(OverlayInsets));
+        }
+
+        private void UpdateSideToolbarSpace()
+        {
+            // Let the vertical ToolBar overflow naturally only where the bottom inspector could
+            // cover it. Reserving a full grid row also hides usable buttons on wide, short views.
+            double sideSpace = (ZoomGrid.ActualWidth - DrawToolbarHost.ActualWidth) / 2;
+            ReserveSpace(ToolBarLeft);
+            ReserveSpace(ToolBarRight);
+
+            void ReserveSpace(ToolBarTray tray)
+            {
+                const double gap = 4;
+                var margin = tray.Margin;
+                double bottom = DrawToolbarHost.Visibility == Visibility.Visible && DrawToolbarHost.ActualHeight > 0 &&
+                    sideSpace < margin.Left + tray.ActualWidth + margin.Right + gap
+                    ? DrawToolbarHost.ActualHeight + DrawToolbarHost.Margin.Bottom + gap : 0;
+                if (margin.Bottom != bottom)
+                    tray.Margin = new Thickness(margin.Left, margin.Top, margin.Right, bottom);
+            }
         }
 
         private void ImageToolBar_Loaded(object sender, RoutedEventArgs e)

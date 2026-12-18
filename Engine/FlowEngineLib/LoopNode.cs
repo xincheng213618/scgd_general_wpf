@@ -137,12 +137,12 @@ public class LoopNode : CVDeviceNode
 		if (HasData(e))
 		{
 			CVStartCFC cVStartCFC = (CVStartCFC)e.Data;
-			if (cVStartCFC.IsRunning && !cVStartCFC.HasFinished && !cVStartCFC.RuntimeResources.IsDisposed)
+			if (cVStartCFC.IsRunning && !cVStartCFC.IsRetired)
 			{
 				LoopDataModel loop = new(m_begin_val, m_end_val, m_step_val, cVStartCFC);
 				// A retry can start after the previous run is retired but before its stop signal arrives here.
 				LoopDataModel active = m_actionBegin.AddOrUpdate(cVStartCFC.SerialNumber, loop, (_, current) =>
-					current.startCFC.HasFinished || current.startCFC.RuntimeResources.IsDisposed ? loop : current);
+					current.startCFC.IsRetired ? loop : current);
 				if (ReferenceEquals(active, loop))
 				{
 					doOutput(loop);
@@ -179,7 +179,7 @@ public class LoopNode : CVDeviceNode
 	private void doOutput(LoopDataModel loopData)
 	{
 		CVStartCFC action = loopData.startCFC;
-		if (action.HasFinished || action.RuntimeResources.IsDisposed)
+		if (action.IsRetired)
 		{
 			stop(action, clearLabel: false);
 			return;
@@ -189,7 +189,7 @@ public class LoopNode : CVDeviceNode
 		action.Data[base.NodeName] = new LoopDataInfo(loopData.m_cur_step, hasNext);
 		action.AddTTL(loopData.startTime);
 		// A downstream action retained from an earlier visit must still identify that visit.
-		m_op_end.TransferData(new CVStartCFC(action) { WasDispatched = action.WasDispatched });
+		m_op_end.TransferData(new CVStartCFC(action));
 		if (!hasNext) stop(action, clearLabel: false);
 	}
 }

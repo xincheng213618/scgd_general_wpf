@@ -177,8 +177,6 @@
   <data name="Shutter" xml:space="preserve"><value>快門</value></data>
   <data name="Connect" xml:space="preserve"><value>連接</value></data>
   <data name="Disconnect" xml:space="preserve"><value>斷開</value></data>
-  <data name="OpenShutter" xml:space="preserve"><value>打開快門</value></data>
-  <data name="CloseShutter" xml:space="preserve"><value>關閉快門</value></data>
   <data name="FilterWheel" xml:space="preserve"><value>濾色輪</value></data>
   <data name="AutoDarkControlMode" xml:space="preserve"><value>自動校零方式</value></data>
   <data name="FilterWheelDarkPosition" xml:space="preserve"><value>濾色輪遮光孔位</value></data>
@@ -236,8 +234,6 @@
   <data name="AdaptiveAutoDarkSuccess" xml:space="preserve"><value>自適應校零成功</value></data>
   <data name="AdaptiveAutoDarkFailed" xml:space="preserve"><value>自適應校零失敗: {0}</value></data>
   <data name="ContinuousTestCompletedWithFailureCount" xml:space="preserve"><value>連續測試執行完畢，執行失敗 {0} 次</value></data>
-  <data name="ConnectionFailedWithDeviceDetected" xml:space="preserve"><value>連接失敗: {0}&#xA;&#xA;檢測到設備: {1}&#xA;連接失敗可能是授權問題。&#xA;&#xA;是否打開授權管理器?</value></data>
-  <data name="ConnectionFailedLicenseCheckTitle" xml:space="preserve"><value>連接失敗 - 授權檢查</value></data>
   <data name="ConnectionFailedWithError" xml:space="preserve"><value>連接失敗: {0}</value></data>
   <data name="ConnectSourceMeter" xml:space="preserve"><value>連接源表</value></data>
   <data name="DisconnectSourceMeter" xml:space="preserve"><value>斷開源表</value></data>
@@ -257,7 +253,6 @@
   <data name="CurrentSourceModeHint" xml:space="preserve"><value>電流源模式: 測量值單位為 mA，限制值單位為 V</value></data>
   <data name="LuminousFluxMode" xml:space="preserve"><value>光通量模式</value></data>
   <data name="BrightnessChromaticityMode" xml:space="preserve"><value>亮色度模式</value></data>
-  <data name="DeviceNameRequired" xml:space="preserve"><value>設備名稱不能為空</value></data>
   <data name="ConnectingSourceMeter" xml:space="preserve"><value>正在連接源表...</value></data>
   <data name="ConnectedStatus" xml:space="preserve"><value>已連接</value></data>
   <data name="DisconnectingSourceMeter" xml:space="preserve"><value>正在斷開源表...</value></data>
@@ -399,9 +394,6 @@
   <data name="UpdateUnsafeInstallPath" xml:space="preserve">
     <value>安裝路徑包含更新命令無法安全處理的字符。</value>
   </data>
-  <data name=" (切换滤色轮时自动加载)" xml:space="preserve">
-    <value> (切換濾色輪時自動加載)</value>
-  </data>
   <data name="DLL位置" xml:space="preserve">
     <value>DLL位置</value>
   </data>
@@ -410,9 +402,6 @@
   </data>
   <data name="从 CSV/TXT 导入" xml:space="preserve">
     <value>從 CSV/TXT 導入</value>
-  </data>
-  <data name="使用当前选中结果预览并导出 DAT；不会更改当前标定组。" xml:space="preserve">
-    <value>使用當前選中結果預覽並導出 DAT；不會更改當前標定組。</value>
   </data>
   <data name="保存" xml:space="preserve">
     <value>保存</value>
@@ -441,9 +430,6 @@
   <data name="分组名称" xml:space="preserve">
     <value>分組名稱</value>
   </data>
-  <data name="分组详情" xml:space="preserve">
-    <value>分組詳情</value>
-  </data>
   <data name="删除" xml:space="preserve">
     <value>刪除</value>
   </data>
@@ -455,9 +441,6 @@
   </data>
   <data name="取消" xml:space="preserve">
     <value>取消</value>
-  </data>
-  <data name="同步许可证" xml:space="preserve">
-    <value>同步許可證</value>
   </data>
   <data name="大小" xml:space="preserve">
     <value>大小</value>
@@ -477,9 +460,6 @@
   <data name="实际耗时 (ms)" xml:space="preserve">
     <value>實際耗時 (ms)</value>
   </data>
-  <data name="导入时间" xml:space="preserve">
-    <value>導入時間</value>
-  </data>
   <data name="导入覆盖 380–780 nm 的两列标准谱；可按 Ctrl+V 粘贴。" xml:space="preserve">
     <value>導入覆蓋 380–780 nm 的兩列標準譜；可按 Ctrl+V 粘貼。</value>
   </data>
@@ -495,9 +475,6 @@
   <data name="就绪" xml:space="preserve">
     <value>就緒</value>
   </data>
-  <data name="幅值文件状态: " xml:space="preserve">
-    <value>幅值文件狀態: </value>
-  </data>
   <data name="幅值标定文件" xml:space="preserve">
     <value>幅值標定文件</value>
   </data>
@@ -509,9 +486,6 @@
   </data>
   <data name="当前 DAT" xml:space="preserve">
     <value>當前 DAT</value>
-  </data>
-  <data name="当前分组: " xml:space="preserve">
-    <value>當前分組: </value>
   </data>
   <data name="当前校正后绝对光谱（只读）" xml:space="preserve">
     <value>當前校正後絕對光譜（只讀）</value>
@@ -528,9 +502,6 @@
   <data name="提交" xml:space="preserve">
     <value>提交</value>
   </data>
-  <data name="提示: 配置滤色轮位置后，切换滤色轮时将自动加载对应分组的标定文件。也可使分组名称与滤色轮位置名称匹配(如 ND0, ND10, ND100, Empty)实现自动关联。" xml:space="preserve">
-    <value>提示: 配置濾色輪位置後，切換濾色輪時將自動加載對應分組的標定文件。也可使分組名稱與濾色輪位置名稱匹配(如 ND0, ND10, ND100, Empty)實現自動關聯。</value>
-  </data>
   <data name="文件名" xml:space="preserve">
     <value>文件名</value>
   </data>
@@ -543,9 +514,6 @@
   <data name="暂无孔位映射，点击“添加”创建。" xml:space="preserve">
     <value>暫無孔位映射，點擊“添加”創建。</value>
   </data>
-  <data name="未验证" xml:space="preserve">
-    <value>未驗證</value>
-  </data>
   <data name="标准值" xml:space="preserve">
     <value>標準值</value>
   </data>
@@ -554,12 +522,6 @@
   </data>
   <data name="标准绝对光谱（可编辑）" xml:space="preserve">
     <value>標準絕對光譜（可編輯）</value>
-  </data>
-  <data name="标定文件信息" xml:space="preserve">
-    <value>標定文件信息</value>
-  </data>
-  <data name="标定文件分组" xml:space="preserve">
-    <value>標定文件分組</value>
   </data>
   <data name="标定文件分组管理" xml:space="preserve">
     <value>標定文件分組管理</value>
@@ -575,9 +537,6 @@
   </data>
   <data name="波长 (nm)" xml:space="preserve">
     <value>波長 (nm)</value>
-  </data>
-  <data name="波长文件状态: " xml:space="preserve">
-    <value>波長文件狀態: </value>
   </data>
   <data name="波长标定文件" xml:space="preserve">
     <value>波長標定文件</value>
@@ -677,9 +636,6 @@
   </data>
   <data name="选择..." xml:space="preserve">
     <value>選擇...</value>
-  </data>
-  <data name="配置保存路径: " xml:space="preserve">
-    <value>配置保存路徑: </value>
   </data>
   <data name="间隔 (ms)" xml:space="preserve">
     <value>間隔 (ms)</value>
@@ -794,9 +750,6 @@
   <data name="光通量模式 (EQE 模式)" xml:space="preserve">
     <value>光通量模式 (EQE 模式)</value>
   </data>
-  <data name="全屏" xml:space="preserve">
-    <value>全屏</value>
-  </data>
   <data name="共 {0} / {1} 条" xml:space="preserve">
     <value>共 {0} / {1} 條</value>
   </data>
@@ -823,9 +776,6 @@
   </data>
   <data name="取消下载" xml:space="preserve">
     <value>取消下載</value>
-  </data>
-  <data name="同步" xml:space="preserve">
-    <value>同步</value>
   </data>
   <data name="同步频率测量" xml:space="preserve">
     <value>同步頻率測量</value>
@@ -859,9 +809,6 @@
   </data>
   <data name="已粘贴 {0} 个标准谱点。" xml:space="preserve">
     <value>已粘貼 {0} 個標準譜點。</value>
-  </data>
-  <data name="已载入当前选中的校正后光谱：{0} 点。" xml:space="preserve">
-    <value>已載入當前選中的校正後光譜：{0} 點。</value>
   </data>
   <data name="已连接 (Connected)" xml:space="preserve">
     <value>已連接 (Connected)</value>
@@ -1029,9 +976,6 @@
   <data name="自动积分时间" xml:space="preserve">
     <value>自動積分時間</value>
   </data>
-  <data name="至少保留一个分组" xml:space="preserve">
-    <value>至少保留一個分組</value>
-  </data>
   <data name="色差 dC" xml:space="preserve">
     <value>色差 dC</value>
   </data>
@@ -1049,9 +993,6 @@
   </data>
   <data name="蓝光比 (Blue Light Ratio)" xml:space="preserve">
     <value>藍光比 (Blue Light Ratio)</value>
-  </data>
-  <data name="许可证同步完成" xml:space="preserve">
-    <value>許可證同步完成</value>
   </data>
   <data name="许可证目录: {0}" xml:space="preserve">
     <value>許可證目錄: {0}</value>
@@ -1142,7 +1083,6 @@
   <data name="色度状态" xml:space="preserve">
     <value>色度状态</value>
   </data>
-  <data name="导出" xml:space="preserve"><value>匯出</value></data>
   <data name="导出测量结果 CSV" xml:space="preserve"><value>匯出測量結果 CSV</value></data>
   <data name="每个波长一行，保留全部采样点和负值" xml:space="preserve"><value>每個波長一列，保留全部取樣點和負值</value></data>
   <data name="显示或隐藏测量列表" xml:space="preserve"><value>顯示或隱藏測量列表</value></data>
@@ -1151,7 +1091,6 @@
   <data name="分析此光谱" xml:space="preserve"><value>分析此光譜</value></data>
   <data name="导出此条测量结果 CSV" xml:space="preserve"><value>匯出此筆測量結果 CSV</value></data>
   <data name="导出此条完整光谱 CSV" xml:space="preserve"><value>匯出此筆完整光譜 CSV</value></data>
-  <data name="光谱分析" xml:space="preserve"><value>光譜分析</value></data>
   <data name="多曲线比较" xml:space="preserve"><value>多曲線比較</value></data>
   <data name="遮光" xml:space="preserve">
     <value>遮光</value>

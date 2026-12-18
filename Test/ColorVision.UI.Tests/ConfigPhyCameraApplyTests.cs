@@ -1,4 +1,5 @@
 using ColorVision.Common.MVVM;
+using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Camera.Configs;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using cvColorVision;
@@ -53,21 +54,30 @@ public sealed class ConfigPhyCameraApplyTests
         Assert.Equal(ImageBpp.bpp16, target.ImageBpp);
     }
 
-    [Fact]
-    public void ApplyToCanCopyCameraIdExplicitly()
+    [Theory]
+    [InlineData("2")]
+    [InlineData("\"BV_Q\"")]
+    public void LegacyCameraTypeIsIgnoredWhenLoadingAndSavingBothConfigurations(string legacyType)
     {
-        ConfigCamera target = new()
-        {
-            CameraID = "LOCAL-CAMERA-ID"
-        };
-        ConfigPhyCamera source = new()
-        {
-            CameraID = "PHYSICAL-CAMERA-ID"
-        };
+        string json = $$"""
+            { "CameraType": {{legacyType}}, "CameraID": "physical-id", "CameraModel": 1, "CameraMode": 2 }
+            """;
+        var physical = ServiceObjectBaseExtensions.TryDeserializeConfig<ConfigPhyCamera>(json);
+        var logical = ServiceObjectBaseExtensions.TryDeserializeConfig<ConfigCamera>(json);
 
-        source.ApplyTo(target, includeCameraId: true);
+        Assert.Equal(CameraModel.HK_USB, logical.CameraModel);
+        Assert.Equal(CameraMode.LV_MODE, logical.CameraMode);
+        logical.CameraID = "resolved-id";
+        physical.ApplyTo(logical, includeCameraId: false);
 
-        Assert.Equal("PHYSICAL-CAMERA-ID", target.CameraID);
+        Assert.Equal("resolved-id", logical.CameraID);
+        foreach (var saved in new[] { JObject.FromObject(physical), JObject.FromObject(logical) })
+        {
+            Assert.Null(saved["CameraType"]);
+            Assert.Equal((int)CameraModel.HK_USB, (int)saved["CameraModel"]!);
+            Assert.Equal((int)CameraMode.LV_MODE, (int)saved["CameraMode"]!);
+            Assert.Equal((int)ImageChannel.One, (int)saved["Channel"]!);
+        }
     }
 
     [Fact]
@@ -99,6 +109,42 @@ public sealed class ConfigPhyCameraApplyTests
         var draft = physical.Clone();
         draft.CameraParameterLimit.Gain.Default = 12;
         Assert.Equal(8f, physical.CameraParameterLimit.Gain.Default);
+    }
+
+    [Theory]
+    [InlineData(0f, 10f, 1f)]
+    [InlineData(0f, 0.5f, 0.5f)]
+    [InlineData(0.2f, 10f, 0.2f)]
+    [InlineData(2f, 10f, 2f)]
+    public void SavingPhysicalCameraRepairsOnlyZeroExposureMinimum(float minimum, float defaultTime, float expected)
+    {
+        var limits = new CameraParameterLimit();
+        Assert.Equal(1f, limits.ExpMin);
+        limits.Exposure.Minimum = minimum;
+        limits.Exposure.Default = defaultTime;
+        limits.Exposure.Maximum = 2000f;
+
+        Assert.True(limits.TryValidate(out string message), message);
+        Assert.Empty(message);
+        var saved = JObject.FromObject(limits);
+        Assert.Equal(expected, saved.Value<float>("ExpMin"));
+        Assert.Equal(defaultTime, saved.Value<float>("ExpDefalut"));
+        Assert.Equal(2000f, saved.Value<float>("ExpMax"));
+        Assert.Equal(0f, saved.Value<float>("GainMin"));
+        var reopened = saved.ToObject<CameraParameterLimit>()!;
+        Assert.Equal(expected, reopened.Exposure.Minimum);
+        Assert.True(reopened.TryValidate(out _));
+    }
+
+    [Theory]
+    [InlineData(-1f)]
+    [InlineData(float.NaN)]
+    [InlineData(float.PositiveInfinity)]
+    [InlineData(101f)]
+    public void InvalidExposureLimitsStillFailValidation(float minimum)
+    {
+        var limits = new CameraParameterLimit { ExpMin = minimum };
+        Assert.False(limits.TryValidate(out _));
     }
 
     [Fact]
@@ -183,7 +229,7 @@ public sealed class ConfigPhyCameraApplyTests
         var draft = config.Clone();
         var physical = new ConfigPhyCamera { CameraID = "PHYSICAL-CAMERA-ID" };
 
-        physical.ApplyTo(draft, includeCameraId: true, includeCameraType: false);
+        physical.ApplyTo(draft);
         draft.CopyTo(config);
 
         Assert.Equal("PHYSICAL-CAMERA-ID", config.CameraID);

@@ -1,8 +1,12 @@
 using ColorVision.Recovery;
+using ColorVision.Update;
+using ColorVision.UI.Plugins;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
+using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
@@ -10,6 +14,89 @@ namespace ColorVision.UI.Tests;
 [Collection(AssemblyDiscoveryCollection.CollectionName)]
 public sealed class StartupRecoveryWindowRuntimeTests
 {
+    [Fact]
+    public void RecoveryUsesSoftwareBeforeLoadedWithoutChangingOtherWindows()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            RenderMode previous = RenderOptions.ProcessRenderMode;
+            using var window = new StartupRecoveryWindow(new StartupFailureInfo(null, "PluginsLoaded", null, null, null));
+            try
+            {
+                Assert.Equal(StartupMaintenanceText.Get("RenderingRecoveryAdvice"), window.RecoveryExplanation);
+                IntPtr handle = new WindowInteropHelper(window).EnsureHandle();
+                Assert.Equal(RenderMode.SoftwareOnly, HwndSource.FromHwnd(handle).CompositionTarget.RenderMode);
+                Assert.Equal(previous, RenderOptions.ProcessRenderMode);
+                Assert.False(window.IsLoaded);
+                Click(FindButton(window, "NormalActionText"));
+                Assert.Equal(StartupRecoveryAction.NormalStart, window.Result.Action);
+                Assert.Empty(window.Result.SelectedPlugins);
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Theory]
+    [InlineData(ApplicationUpdatePhase.CopyingFiles, true, "InterruptedFileCopy", true)]
+    [InlineData(ApplicationUpdatePhase.CopyingFiles, false, "InterruptedPluginCopy", false)]
+    [InlineData(ApplicationUpdatePhase.SwitchingPlugins, true, "InterruptedPluginSwitch", false)]
+    [InlineData(ApplicationUpdatePhase.PluginsReverted, true, "UpdatePluginsReverted", false)]
+    [InlineData(ApplicationUpdatePhase.PluginRollbackFailed, true, "UpdatePluginRollbackFailed", false)]
+    public void InterruptedUpdateOffersRecoveryWithoutPretendingTheWholeApplicationWasRestored(
+        ApplicationUpdatePhase phase, bool application, string key, bool recommendRepair)
+    {
+        Assert.True(StartupMaintenanceController.ShouldShowRecovery(null, true, interruptedUpdate: true));
+        Assert.True(StartupMaintenanceController.ShouldCompleteCancelledRecovery(null, true, interruptedUpdate: true));
+        Assert.False(StartupMaintenanceController.ShouldCompleteCancelledRecovery(null, false, interruptedUpdate: true));
+        WpfTestHost.Invoke(() =>
+        {
+            var intent = new ApplicationUpdateIntent(Guid.NewGuid(), DateTimeOffset.UtcNow,
+                new Version(1, 4, 2), new Version(1, 4, 3), application, new Dictionary<string, string?> { ["helper"] = "2.0" });
+            using var window = new StartupRecoveryWindow(null, false, interruptedUpdate: new(phase, intent));
+            try
+            {
+                Assert.Equal(StartupMaintenanceText.Get("InterruptedUpdate"), window.RecoverySubtitle);
+                Assert.Equal(StartupMaintenanceText.Get(key), window.RecoveryExplanation);
+                Assert.NotEqual(key, window.RecoveryExplanation);
+                Assert.Equal(application, window.RecoveryHeadline.Contains("1.4.2", StringComparison.Ordinal));
+                Assert.Equal(application, window.RecoveryHeadline.Contains("1.4.3", StringComparison.Ordinal));
+                Assert.Equal(recommendRepair ? global::ColorVision.DisplayText.Get("完整安装包修复") :
+                    global::ColorVision.DisplayText.Get("安全启动"), window.RecommendedRecoveryActionText);
+                Assert.Equal(StartupRecoveryAction.Exit, window.Result.Action);
+                Assert.True(window.CanRunRecommendedRecovery);
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Fact]
+    public void BackupChoicesExposeHostVersionAndKeepBusyGuard()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            StartupRecoveryPluginItem item = CreatePlugin("Demo", false);
+            PluginRecoveryBackupInfo Backup(string version) => new()
+            {
+                PluginId = item.PluginKey, PluginDirectory = item.DirectoryPath, BackupDirectory = version,
+                PayloadDirectory = version, DirectoryHash = "hash", FileCount = 2, TotalBytes = 5,
+                Manifest = new() { Id = item.PluginKey, Version = version },
+                InstallationKey = "test", ApplicationVersion = "1.4.18.125", CreatedUtc = DateTimeOffset.UtcNow
+            };
+            var first = Backup("1.0");
+            item.SetBackups([first, Backup("2.0")]);
+            Assert.Same(first, item.Backup);
+            Assert.Contains("1.4.18.125", item.BackupHint);
+            Assert.Contains("2", item.BackupText);
+            Assert.True(item.CanRestoreBackup);
+            item.SetRecoveryBusy(true);
+            Assert.False(item.CanRestoreBackup);
+            item.SetRecoveryBusy(false);
+            item.SetBackups([]);
+            Assert.False(item.CanRestoreBackup);
+            Assert.Null(item.Backup);
+        });
+    }
+
     [Fact]
     public void ConstructingRuntimeRecoveryDoesNotValidateOrChooseARestart()
     {

@@ -7,6 +7,7 @@ type SearchValues = Pick<DeviceUpdateHistoryQuery, 'machine' | 'componentType'>
 
 type FilterProps = SearchValues & {
   placeholder: string
+  hideComponent?: boolean
   onSearch: (values: SearchValues) => void
   onClear: () => void
 }
@@ -15,7 +16,7 @@ export function DeviceUpdateFilters(props: FilterProps) {
   return <FilterForm key={JSON.stringify([props.machine, props.componentType])} {...props} />
 }
 
-function FilterForm({ machine, componentType, placeholder, onSearch, onClear }: FilterProps) {
+function FilterForm({ machine, componentType, placeholder, hideComponent, onSearch, onClear }: FilterProps) {
   const [name, setName] = useState(machine)
   const [component, setComponent] = useState(componentType)
   return (
@@ -26,9 +27,9 @@ function FilterForm({ machine, componentType, placeholder, onSearch, onClear }: 
       <Flex gap={8} wrap align="center">
         <Input aria-label={placeholder} allowClear placeholder={placeholder} style={{ flex: '1 1 280px', maxWidth: 440 }}
           value={name} onChange={(event) => setName(event.target.value)} />
-        <Select<'all' | 'app' | 'plugin'> aria-label="组件" value={component ?? 'all'} style={{ minWidth: 108 }}
+        {!hideComponent && <Select<'all' | 'app' | 'plugin'> aria-label="组件" value={component ?? 'all'} style={{ minWidth: 108 }}
           options={[{ value: 'all', label: '全部组件' }, { value: 'app', label: '主程序' }, { value: 'plugin', label: '插件' }]}
-          onChange={(value) => setComponent(value === 'all' ? undefined : value)} />
+          onChange={(value) => setComponent(value === 'all' ? undefined : value)} />}
         <Button type="primary" htmlType="submit" icon={<SearchOutlined />}>查询</Button>
         <Button onClick={() => {
           setName('')

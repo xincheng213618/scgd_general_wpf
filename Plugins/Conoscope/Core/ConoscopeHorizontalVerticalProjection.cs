@@ -93,7 +93,7 @@ namespace Conoscope.Core
                 throw new ArgumentOutOfRangeException(nameof(sourcePixelsPerDegree));
             }
 
-            if (!double.IsFinite(maxPolarAngle) || maxPolarAngle <= 0 || maxPolarAngle >= 90)
+            if (!SupportsMaxAngle(maxPolarAngle))
             {
                 throw new ArgumentOutOfRangeException(nameof(maxPolarAngle));
             }
@@ -246,9 +246,7 @@ namespace Conoscope.Core
             if (!IsProjectedCoordinateSystem(coordinateSystem)
                 || !double.IsFinite(horizontalAngle)
                 || !double.IsFinite(verticalAngle)
-                || !double.IsFinite(maxPolarAngle)
-                || maxPolarAngle <= 0
-                || maxPolarAngle >= 90
+                || !SupportsMaxAngle(maxPolarAngle)
                 || Math.Abs(horizontalAngle) >= 90
                 || Math.Abs(verticalAngle) >= 90)
             {
@@ -277,11 +275,9 @@ namespace Conoscope.Core
             if (!IsProjectedCoordinateSystem(coordinateSystem)
                 || !double.IsFinite(polarAngle)
                 || !double.IsFinite(azimuthAngle)
-                || !double.IsFinite(maxPolarAngle)
+                || !SupportsMaxAngle(maxPolarAngle)
                 || polarAngle < 0
-                || polarAngle > maxPolarAngle + 0.000001
-                || maxPolarAngle <= 0
-                || maxPolarAngle >= 90)
+                || polarAngle > maxPolarAngle + 0.000001)
             {
                 return false;
             }
@@ -309,6 +305,8 @@ namespace Conoscope.Core
 
             return double.IsFinite(horizontalAngle) && double.IsFinite(verticalAngle);
         }
+
+        internal static bool SupportsMaxAngle(double maxPolarAngle) => maxPolarAngle is > 0 and < 90;
 
         public static bool IsProjectedCoordinateSystem(ConoscopeCoordinateSystem coordinateSystem)
         {

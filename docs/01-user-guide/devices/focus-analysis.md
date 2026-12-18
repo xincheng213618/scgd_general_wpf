@@ -2,9 +2,9 @@
 knowledge_id: "operations.focus-analysis"
 knowledge_type: "topic"
 status: "current"
-summary: "用同一批电机扫焦帧比较四种清晰度评价方法，解释峰位、推荐条件与旧模板阈值的兼容性。"
-aliases: ["对焦评价分析", "FocusAnalysisWindow", "FocusAnalysis", "M_FocusScoreV1", "Tenengrad", "CalResol", "峰位极差", "清晰度评价函数"]
-code_paths: ["Engine/ColorVision.Engine/Services/Devices/Camera/Diagnostics/FocusAnalysis.cs", "Engine/ColorVision.Engine/Services/Devices/Camera/Diagnostics/FocusAnalysisWindow.xaml", "Engine/ColorVision.Engine/Services/Devices/Camera/Diagnostics/FocusAnalysisWindow.xaml.cs", "Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalCameraMotorSession.FocusAnalysis.cs", "Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalCameraMotorSession.cs", "Engine/ColorVision.Engine/Services/Devices/Camera/Video/CameraFocusFrameProcessor.cs", "Native/opencv_helper/opencv_media_export.cpp"]
+summary: "核对电机配置行程和扫描上下限，用同一批扫焦帧比较四种评价方法，判断峰位和推荐依据并复核生产参数。"
+aliases: ["对焦评价分析", "FocusAnalysisWindow", "FocusAnalysis", "M_FocusScoreV1", "Tenengrad", "CalResol", "峰位极差", "清晰度评价函数", "扫描上下限", "电机上下限", "电机超限", "分差 / 全幅"]
+code_paths: ["Engine/ColorVision.Engine/Services/Devices/Camera/Diagnostics/FocusAnalysis.cs", "Engine/ColorVision.Engine/Services/Devices/Camera/Diagnostics/FocusAnalysisWindow.xaml", "Engine/ColorVision.Engine/Services/Devices/Camera/Diagnostics/FocusAnalysisWindow.xaml.cs", "Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalCameraMotorSession.FocusAnalysis.cs", "Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalCameraMotorSession.cs", "Engine/ColorVision.Engine/Services/Devices/Camera/Video/CameraFocusFrameProcessor.cs", "Native/opencv_helper/opencv_media_export.cpp", "Engine/ColorVision.Engine/Services/Devices/Camera/DeviceCamera.VidMotorSettings.cs", "Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalCameraSession.cs", "Engine/ColorVision.Engine/Services/Devices/Camera/CameraLocalWindow.xaml.cs"]
 related: ["operations.camera", "engine.opencv-helper-api"]
 ---
 
@@ -12,19 +12,47 @@ related: ["operations.camera", "engine.opencv-helper-api"]
 
 在[本地相机管理](./camera.md#使用本地相机管理)以拍照模式连接带电机的相机，点击“海康取图测试”下方的 **对焦评价分析**。分析会实际移动电机和取图。开始前确认设备空闲、行程安全，固定样品、图案、光照、曝光和增益。
 
-1. 核对扫描区间和步长。模板范围与电机行程相交时预填交集。每轮从起点正向等距扫描，不超过上限。每轮至少 5 点，默认 3 轮，可设 2～20 轮，总计最多 10000 帧。
+## 核对行程和扫描范围
+
+- **电机行程** 来自当前绑定的物理相机，未绑定时来自逻辑相机。窗口标明来源和上下限。驱动器还有自己的限位，不能根据另一台电脑的配置推断本机可用行程。
+- **自动聚焦** 显示本机对焦参数中的搜索范围。分析仅用它预填扫描区间和步长。两段范围相交时预填交集，无交集时保留原搜索范围并提示调整，未设置时先显示电机行程。分析不会临时扩大电机行程。普通本地自动聚焦的行程逻辑见[电机与自动对焦](./camera.md#电机与自动对焦)。
+- **扫描下限、扫描上限** 只对本次分析有效。上下限均须在配置行程内。上限不一定是采样点。例如下限 0、上限 250000、步长 20000，最后一点是 240000，每轮 13 点。若本机上限为 240000，输入 250000 仍会被拦截。
+
+有配置权限时可点 **电机上下限**，按实际行程填写整数，下限须小于上限。仅 VID 串口电机支持负下限。NED 串口电机的绝对目标和返回位置须符合 16 位有符号坐标范围。**保存电机行程** 只更新所示来源的上下限，不移动电机，不改曝光、增益和自动聚焦参数。保存后关闭窗口，断开并重连本地相机。调整本次扫描范围无需改电机配置。
+
+## 扫描与排查
+
+1. 默认勾选 **粗扫后自动细扫**，核对粗扫的首末目标、点数和帧数即可。每段均从各自下限正向等距扫描，每轮至少 5 点。默认每段 3 轮，可设 2～20 轮，两段合计最多 10000 帧。取消勾选可只分析手填的固定步长。
 2. ROI 留空测全图，或填写原图像素坐标 `X,Y,宽,高`，最小 3×3。这里的 ROI 只影响评分。对照生产时用相同图案、视场、颜色顺序和位深。
-3. 点击 **开始扫描**。每个位置先回读，再取一帧计算全部四项。完整扫描后返回原位置。停止或异常时不追加移动，请确认电机实际位置。
-4. 可保存叠加曲线 PNG，或导出 CSV，按采样顺序查看每帧的轮次、电机目标和回读、四项原始分、曝光、增益和 ROI。全图用四个 0 表示。
+3. 点击一次 **开始扫描**。目标触及配置行程边界时，需确认本机零点、可用行程和回程路径。每个位置先回读，再取一帧计算全部四项。粗扫找到可靠峰后，程序在粗扫实测范围内自动细扫，沿用曝光、增益、ROI 和轮数，逐点重新取图。进度按阶段显示。扫描前、逐点和回程均校验回读是否在配置行程内。全程成功后只回原位一次，该位置可能在扫描区间以外。停止或异常时不追加移动，请确认电机实际位置。
+4. 完成后默认看 **细扫描**，可切换到 **粗扫描** 比较峰位。切换不移动电机。**保存曲线** 和 **导出 CSV** 仅导出当前显示的阶段，双阶段文件名分别带 `Coarse`、`Fine`。CSV 按采样顺序列出轮次、电机目标和回读、四项原始分、曝光、增益和 ROI。全图用四个 0 表示。
+
+**细扫范围和步长如何确定**
+
+- 粗扫只筛选候选方法。同峰时覆盖峰位左右各一个粗步长，相邻峰时取两者左右邻点之间的区间。四种方法共用同一组等距细扫位置。步长按整数取值，区间居中，不超出粗扫实际首末点。
+- 用峰位极差最小、分差占全幅比例较大的候选估算细分数。按峰顶附近分差近似随步长平方变化，取 `向下取整(√(分差 / (2 × 波动)))`，一般将一个粗步长分成 2～10 份。波动为零时取允许的最大份数，受整数步长和剩余帧数限制。例如粗步长 10000、同峰 360000、允许细分 10 份时，自动细扫 350000～370000，步长 1000，每轮 21 点。最终判断以细扫实测分数为准。
+- 无可靠候选、峰相距超过一个粗步长、回读未递增、步长已为 1 或剩余帧数不足时，显示原因，停止在粗扫结果，不给最终推荐。最高分落在实际首末点时，请先核对安全行程及搜索范围。
+
+排查超限时，保留报错时间和机台的 `[FocusAnalysis]` 日志。先核对 `MotorRange`、`Range`、`LastTarget`，再按 `Phase` 区分粗扫、细扫或单段，按 `Stage` 区分初始回读、采样移动、取图或回程。移动失败时，`LastReadback` 代表上次成功读到的位置，不能据此认定本次已到位。结合驱动器日志核实具体原因。复核推荐结果时，查看每段的 `Metric` 记录，其中包含每种方法的峰位、峰位极差、分差、波动、分差占全幅的比例和未通过原因。
+
+驱动明确报告超出行程时会保留错误码 `-10073`。VID 返回 `0` 表示移动未获确认，单凭这个码无法判断是否超限。面板显示“位置待确认”时，检查驱动器状态、零点与实际位置，可点 **读取** 获取当前坐标。读数成功仅说明已取得位置，仍需核实驱动器是否允许继续运行。请勿直接放宽上下限重试。
 
 ## 选择评价方法
 
-横轴是电机目标位置。每种评价按目标位置计算跨轮均分，再分别缩放到 0～1 叠图。表中保留峰值均分和该位置的平均回读。各方法量纲不同，不能直接比较原始分数大小。
+横轴是电机目标位置。每种方法按目标位置计算跨轮均分，按各自分数范围归一化。粗扫或单段使用本段范围，细扫使用本方法粗细两段的最高与最低均分，避免把局部小变化放大到整个纵轴。表中保留峰值均分和该位置的平均回读。各方法量纲不同，不能直接比较原始分数大小。
 
 - **峰位极差** 是各轮最高分对应目标位置的最大值减最小值，反映当前步长下的重复性。
 - **分差 / 波动** 衡量能否分辨相邻点。分差取均值曲线峰顶减较高一侧邻点，波动取这三点各自跨轮的合并标准差。未观察到波动时不显示无穷大。
-- 恒定、任一轮或均值峰在边界、相近多峰、极差超过一步、平顶或分差不足两倍波动时不推荐。峰附近三点的回读若未依次递增，也应检查步长和电机。全部不合适时不选。
-- 优先选极差小的，再比较分差与波动的比值，最后看分差占曲线全幅的比例。表现相同可并列。这里的筛选条件仅供当前图案、区域和步长参考。**峰位稳定不能证明绝对焦点准确**，需用已知参考样品验证。分析不会改写模板。
+- **分差 / 全幅** 是该分差占本方法均值曲线最高分与最低分之差的百分比。两条曲线即使都在同一电机位达峰、都显示“未见波动”，这一列仍可能不同。
+- 恒定、任一轮或均值峰在边界、相近多峰、极差超过一步、平顶或分差不足两倍波动时不推荐。左、右端指实际采样的首、末点。自动模式检查每轮回读是否严格递增，单段模式检查峰附近三点。全部不合适时不选。
+- 自动细扫时，方法必须通过两段检查，且细扫峰与本方法的粗扫峰偏移不超过一个粗步长。未通过时不回退到粗扫推荐。
+- 先选峰位极差最小的方法，再优先选择 **分差 / 全幅** 较大的方法，最后比较 **分差 / 波动**。这样能在重复性相同时优先选出邻点变化更明显的峰。按未舍入的数值排序，三项表现相同时并列推荐。摘要另列可用方法的峰位是否一致。
+
+**纳入 SOP 前的复核**
+
+1. 按机台和生产图案分别保留完整的曲线和 CSV，记录相机、位深、曝光、增益、ROI、扫描范围、步长和轮数。出现超限或异常回读时，先排查电机和行程，避免直接扩大范围重扫。
+2. 仅凭粗扫同峰无法判断细扫仍会同峰。自动细扫步长仅供本次分析使用。如果生产步长不同，可关闭自动细扫，在已确认安全的区间内按生产步长复测。如果并列或峰位不一致，用已知参考样品核对实际焦点和重复性。
+3. 对照生产实际使用的设备或流程节点参数验证自动聚焦，复核最低评价值和最终成像。分析中的 ROI 只裁剪本次评分区域，普通本地自动聚焦按收到的整帧评分。分析不改写自动聚焦参数。**峰位稳定不能证明绝对焦点准确**，一次推荐也不能直接推广到其他机台或图案。
 
 ## 生产评分与升级
 

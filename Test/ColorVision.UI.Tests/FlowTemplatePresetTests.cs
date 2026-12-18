@@ -240,10 +240,9 @@ public sealed class FlowTemplatePresetTests
         foreach (STNode node in new STNode[] { start, end }) { node.Create(); canvas.Nodes.Add(node); }
         start.m_op_start.ConnectOption(end.m_in_start, false);
         using var control = new FlowEngineControl(canvas, false, new FlowNodeManager()) { PersistResults = false };
-        var completed = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-        control.Finished += (_, result) => completed.TrySetResult(result);
         Assert.False(start.IsExecutionReady);
-        Assert.True(control.TryStartNode(start.NodeName, "preset-local-contract"));
-        Assert.Equal(StatusTypeEnum.Completed, completed.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult().Status);
+        FlowEngineRun run = control.StartAsync(start.NodeName, "preset-local-contract").GetAwaiter().GetResult();
+        Assert.True(run.Started);
+        Assert.Equal(FlowStatus.Completed, run.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult().Status);
     });
 }

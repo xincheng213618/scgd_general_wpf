@@ -75,7 +75,7 @@ next: false
   白框横向色差的曲边搜索、红蓝同侧线心分离、光心与角度标定、质量提示和流程结果。
 
 - [ARVR 算法与模板](../../04-api-reference/algorithms/templates/arvr-template.md) — `algorithms.arvr`
-  ARVR 远端模板与请求对应关系、结果版本及 SFR 曲线与 CSV 范围；本地条纹 MTF 另有独立主题。
+  ARVR 服务模板与结果版本、AI算法2 的 MTF 和十字计算本地调用条件、SFR 曲线与 CSV 范围。
 
 - [Blob / 连通域 V1](../../02-developer-guide/core-concepts/blob-analysis-v1.md) — `algorithms.blob-analysis`
   BlobAnalysis 保留实现的参数、结果与验证契约；默认运行时由 Experimental 门禁拒绝执行。

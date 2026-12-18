@@ -141,9 +141,6 @@
   <data name="Theme" xml:space="preserve">
     <value>主題</value>
   </data>
-  <data name="MenuTheme" xml:space="preserve">
-    <value>主題(H)</value>
-  </data>
   <data name="ThemeUseSystem" xml:space="preserve">
     <value>跟隨系統</value>
   </data>

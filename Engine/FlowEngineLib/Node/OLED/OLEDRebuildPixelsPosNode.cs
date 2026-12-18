@@ -1,15 +1,12 @@
 using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
 using FlowEngineLib.Node.Algorithm;
-using log4net;
 using ST.Library.UI.NodeEditor;
 
 namespace FlowEngineLib.Node.OLED;
 
 public class OLEDRebuildPixelsPosNode : CVBaseServerNodeHub
 {
-	private static readonly ILog logger = LogManager.GetLogger(typeof(OLEDRebuildPixelsPosNode));
-
 	private CVOLED_Channel _Channel;
 
 	private string _OutputTemplateName;

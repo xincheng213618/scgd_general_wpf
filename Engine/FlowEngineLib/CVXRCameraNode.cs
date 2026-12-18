@@ -1,7 +1,6 @@
 using System.Drawing;
 using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
-using FlowEngineLib.Camera;
 using ST.Library.UI.NodeEditor;
 
 namespace FlowEngineLib;
@@ -48,15 +47,9 @@ public class CVXRCameraNode : CVBaseServerNode
 
 	private STNodeEditText<string> m_ctrl_poitemplate;
 
-	private STNodeText[] m_ctrl_Text;
-
 	private STNodeEditText<string> m_ctrl_algTemp;
 
 	private STNodeEditText<AlgorithmARVRType> m_ctrl_algType;
-
-	private Channel _Channel;
-
-	private string[] szTypeCode = new string[3] { "R", "G", "B" };
 
 	[STNodeProperty("平均次数", "平均次数", true)]
 	public int AvgCount
@@ -260,13 +253,21 @@ public class CVXRCameraNode : CVBaseServerNode
 	protected override void OnCreate()
 	{
 		base.OnCreate();
-		float[] array = new float[3] { _TempR, _TempG, _TempB };
-		_Channel = new Channel();
-		for (int i = 0; i < szTypeCode.Length; i++)
-		{
-			_Channel.Add(szTypeCode[i], i, array[i]);
-		}
-		initCtrl();
+		Rectangle custom_item = m_custom_item;
+		m_ctrl_expTime = new STNodeEditText<float>[3];
+		m_ctrl_expTime[0] = CreateControl(typeof(STNodeEditText<float>), custom_item, "R 曝光(ms):", _TempR);
+		custom_item.Y += 25;
+		m_ctrl_expTime[1] = CreateControl(typeof(STNodeEditText<float>), custom_item, "G 曝光(ms):", _TempG);
+		custom_item.Y += 25;
+		m_ctrl_expTime[2] = CreateControl(typeof(STNodeEditText<float>), custom_item, "B 曝光(ms):", _TempB);
+		custom_item.Y += 25;
+		m_ctrl_caliTemp = CreateControl(typeof(STNodeEditText<string>), custom_item, "校正:", _CalibTempName);
+		custom_item.Y += 25;
+		m_ctrl_poitemplate = CreateControl(typeof(STNodeEditText<string>), custom_item, "POI:", GetPOITempDisplay());
+		custom_item.Y += 25;
+		m_ctrl_algType = CreateControl(typeof(STNodeEditText<AlgorithmARVRType>), custom_item, "XR:", _Algorithm);
+		custom_item.Y += 25;
+		m_ctrl_algTemp = CreateControl(typeof(STNodeEditText<string>), custom_item, "XR参数:", _XRTempName);
 	}
 
 	private string GetPOITempDisplay()
@@ -286,73 +287,6 @@ public class CVXRCameraNode : CVBaseServerNode
 	protected override int GetMaxDelay()
 	{
 		return base.GetMaxDelay() + (int)(_TempR + _TempG + _TempB);
-	}
-
-	private void initCtrl2()
-	{
-		int channelCount = _Channel.GetChannelCount();
-		m_ctrl_Text = new STNodeText[channelCount];
-		int num = 0;
-		for (int i = 0; i < channelCount; i++)
-		{
-			ChannelData channel = _Channel.GetChannel(i);
-			m_ctrl_Text[i] = new STNodeText();
-			m_ctrl_Text[i].Text = getChannelText(channel);
-			num = 45 + i * 25;
-			m_ctrl_Text[i].DisplayRectangle = new Rectangle(5, num, 135, 18);
-			base.Controls.Add(m_ctrl_Text[i]);
-		}
-		num = 120;
-		m_ctrl_caliTemp = new STNodeEditText<string>();
-		m_ctrl_caliTemp.Text = "校正:";
-		m_ctrl_caliTemp.DisplayRectangle = new Rectangle(5, num, 135, 18);
-		m_ctrl_caliTemp.Value = _CalibTempName;
-		base.Controls.Add(m_ctrl_caliTemp);
-	}
-
-	private void initCtrl()
-	{
-		int channelCount = _Channel.GetChannelCount();
-		m_ctrl_expTime = new STNodeEditText<float>[channelCount];
-		Rectangle custom_item = m_custom_item;
-		for (int i = 0; i < channelCount; i++)
-		{
-			ChannelData channel = _Channel.GetChannel(i);
-			m_ctrl_expTime[i] = CreateControl(typeof(STNodeEditText<float>), custom_item, szTypeCode[i] + " 曝光(ms):", channel.Temp);
-			custom_item.Y += 25;
-		}
-		m_ctrl_caliTemp = CreateControl(typeof(STNodeEditText<string>), custom_item, "校正:", _CalibTempName);
-		custom_item.Y += 25;
-		m_ctrl_poitemplate = CreateControl(typeof(STNodeEditText<string>), custom_item, "POI:", GetPOITempDisplay());
-		custom_item.Y += 25;
-		m_ctrl_algType = CreateControl(typeof(STNodeEditText<AlgorithmARVRType>), custom_item, "XR:", _Algorithm);
-		custom_item.Y += 25;
-		m_ctrl_algTemp = CreateControl(typeof(STNodeEditText<string>), custom_item, "XR参数:", _XRTempName);
-	}
-
-	private string getChannelText(ChannelData chData)
-	{
-		return "[" + chData.FWPort + "]" + chData.TypeCode + "曝光(ms):" + chData.Temp;
-	}
-
-	private void setCtrlText()
-	{
-		int channelCount = _Channel.GetChannelCount();
-		for (int i = 0; i < channelCount; i++)
-		{
-			ChannelData channel = _Channel.GetChannel(i);
-			m_ctrl_Text[i].Text = getChannelText(channel);
-		}
-	}
-
-	private void setEditValue()
-	{
-		int channelCount = _Channel.GetChannelCount();
-		for (int i = 0; i < channelCount; i++)
-		{
-			ChannelData channel = _Channel.GetChannel(i);
-			m_ctrl_expTime[i].Value = channel.Temp;
-		}
 	}
 
 	protected override object getBaseEventData(CVStartCFC start)

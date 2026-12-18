@@ -1,4 +1,5 @@
 #pragma warning disable CA1816,CS8603
+using ColorVision.Engine.Templates.Jsons.FindCross;
 using ColorVision.Engine.Templates.Jsons.FOV2;
 using ColorVision.Engine.Templates.Jsons.Ghost2;
 using ColorVision.Engine.Templates.Jsons.KB;
@@ -30,7 +31,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
     {
         private static readonly ILog logger = LogManager.GetLogger(typeof(DisplayAlgorithm));
         private static readonly HashSet<Type> HiddenDevicePanelAlgorithms =
-            [typeof(AlgorithmFOV2), typeof(AlgorithmMTF2), typeof(AlgorithmGhost2), typeof(AlgorithmKB)];
+            [typeof(AlgorithmFOV2), typeof(AlgorithmMTF2), typeof(AlgorithmGhost2), typeof(AlgorithmKB), typeof(AlgorithmFindCross)];
 
         private bool _isInitialized;
         private bool _isDisposed;

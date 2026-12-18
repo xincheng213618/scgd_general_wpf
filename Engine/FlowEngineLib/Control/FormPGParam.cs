@@ -1,5 +1,4 @@
 using System;
-using System.ComponentModel;
 using System.Windows.Forms;
 using FlowEngineLib.Base;
 using FlowEngineLib.Node.PG;
@@ -9,8 +8,6 @@ namespace FlowEngineLib.Control;
 public class FormPGParam : Form, ILoopFormProperty
 {
 	private DialogLoopProperty<PGNodeProperty> dialog;
-
-	private IContainer components;
 
 	private DataGridView dataGridView1;
 
@@ -84,15 +81,6 @@ public class FormPGParam : Form, ILoopFormProperty
 			pGNodeProperty.Data.IndexFrame = int.Parse(textBox_index_frame.Text);
 		}
 		dialog.Insert(pGNodeProperty);
-	}
-
-	protected override void Dispose(bool disposing)
-	{
-		if (disposing && components != null)
-		{
-			components.Dispose();
-		}
-		base.Dispose(disposing);
 	}
 
 	private void InitializeComponent()

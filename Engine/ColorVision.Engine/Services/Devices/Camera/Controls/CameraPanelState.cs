@@ -1,4 +1,5 @@
 using ColorVision.Engine.Services.Devices.Camera.Local;
+using System;
 
 namespace ColorVision.Engine.Services.Devices.Camera.Controls
 {
@@ -6,6 +7,18 @@ namespace ColorVision.Engine.Services.Devices.Camera.Controls
     internal sealed record CameraPanelState(bool Connected, bool Busy, bool CanConnect, bool ShowPreview, bool CanPreview,
         bool ShowCapture, bool CanCapture, bool ShowParameters, bool ShowServiceSettings, string StatusKey)
     {
+        // Only a new, successful manual camera open can need a separate motor warning.
+        // Linked motor failures already reach the caller as camera open failures.
+        internal static string? GetMotorOpenWarning(LocalCameraSession session, int previousVersion)
+        {
+            if (session.ConnectionVersion == previousVersion) return null;
+            var motor = session.MotorStatus;
+            if (motor.State is not (LocalMotorState.Failed or LocalMotorState.Unavailable or LocalMotorState.ReadFailed)) return null;
+            string state = EngineLocalization.Get("CameraPanel_Motor" + motor.State);
+            if (!string.IsNullOrWhiteSpace(motor.Port)) state += $" · {motor.Port}";
+            return string.IsNullOrWhiteSpace(motor.Detail) ? state : state + Environment.NewLine + motor.Detail;
+        }
+
         internal static CameraPanelState Create(CameraBackendState backend, bool previewing, bool operating)
         {
             DeviceStatusType status = backend.Status;

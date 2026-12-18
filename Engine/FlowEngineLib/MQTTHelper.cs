@@ -430,11 +430,6 @@ public class MQTTHelper
         }
     }
 
-    public async Task ReconnectAsync_Client()
-    {
-        await TryReconnectAsync_Client();
-    }
-
     public async Task<bool> TryReconnectAsync_Client(
         CancellationToken cancellationToken = default)
     {
@@ -509,11 +504,6 @@ public class MQTTHelper
             }, generation);
         }
         return success;
-    }
-
-    public async Task SubscribeAsync_Client(string topic)
-    {
-        await TrySubscribeAsync_Client(topic);
     }
 
     public async Task<bool> TrySubscribeAsync_Client(

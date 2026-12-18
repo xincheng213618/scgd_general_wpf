@@ -1,5 +1,8 @@
+using System;
+using System.ComponentModel;
 using System.Drawing;
 using FlowEngineLib.Base;
+using Newtonsoft.Json;
 using ST.Library.UI.NodeEditor;
 
 namespace FlowEngineLib;
@@ -49,6 +52,19 @@ public class FWNode : CVBaseServerNode
 		operatorCode = "SetPort";
 		_Port = 0;
 		_ModelType = FWModelType.FilterWheel;
+	}
+
+	// Legacy spectrum wheel nodes can still use the local controller, but must never
+	// fall through to SVR.Spectrum, even when no spectrum backend was registered.
+	[Browsable(false), JsonIgnore]
+	public override bool RequiresRemoteService => ModelType != FWModelType.Spectrum_FilterWheel && base.RequiresRemoteService;
+
+	protected override FlowLocalExecution CreateLocalExecution(CVMQTTRequest request)
+	{
+		var execution = base.CreateLocalExecution(request);
+		if (execution == null && ModelType == FWModelType.Spectrum_FilterWheel)
+			throw new NotSupportedException("光谱仪服务已移除 ND 切位，请改用独立滤轮节点，或在光谱仪上绑定本地滤轮。");
+		return execution;
 	}
 
 	protected override void OnCreate()

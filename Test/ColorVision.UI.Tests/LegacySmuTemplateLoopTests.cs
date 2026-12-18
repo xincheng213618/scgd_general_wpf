@@ -36,31 +36,30 @@ public sealed class LegacySmuTemplateLoopTests
         start.OnPublish = request => requests.Writer.TryWrite(request);
         var nodeEnds = Channel.CreateUnbounded<FlowEngineNodeEndEventArgs>();
         smu.nodeEndEvent += (_, args) => nodeEnds.Writer.TryWrite(args);
-        var results = Channel.CreateUnbounded<FlowEngineEventArgs>();
         using var control = new FlowEngineControl(graph, false, new FlowNodeManager()) { PersistResults = false };
-        control.Finished += (_, args) => results.Writer.TryWrite(args);
         Assert.Equal(5, smu.PreparedPointCount);
 
         if (previousOnePointTemplate)
         {
             const string previous = "template-previous-one-point";
-            Assert.True(control.TryStartNode(start.NodeName, previous));
+            var firstRun = await control.StartAsync(start.NodeName, previous);
+            Assert.True(firstRun.Started);
             Assert.Equal(1, (await ReplyToNextSample(previous, 1, 1)).Step);
             Assert.Equal(1, smu.PreparedPointCount);
-            // Settle the first run even on the old implementation, which never reaches End for this response.
-            if (start.GetCFC(previous) != null) control.StopNode(start.NodeName, previous);
-            Assert.Equal(previous, (await results.Reader.ReadAsync().AsTask().WaitAsync(deadline)).SerialNumber);
+            var firstResult = await firstRun.Completion.WaitAsync(deadline);
+            Assert.Equal((previous, FlowStatus.Completed), (firstResult.SerialNumber, firstResult.Status));
         }
 
         const string serial = "template-actual-points";
-        Assert.True(control.TryStartNode(start.NodeName, serial));
+        var run = await control.StartAsync(start.NodeName, serial);
+        Assert.True(run.Started);
         for (int step = 1; step <= pointCount; step++)
         {
             LoopDataInfo visit = await ReplyToNextSample(serial, step, pointCount);
             Assert.Equal((step, step < pointCount), (visit.Step, visit.HasNext));
         }
-        FlowEngineEventArgs completed = await results.Reader.ReadAsync().AsTask().WaitAsync(deadline);
-        Assert.Equal((serial, StatusTypeEnum.Completed), (completed.SerialNumber, completed.Status));
+        var completed = await run.Completion.WaitAsync(deadline);
+        Assert.Equal((serial, FlowStatus.Completed), (completed.SerialNumber, completed.Status));
         Assert.Equal(pointCount + (previousOnePointTemplate ? 1 : 0), start.PublishCount);
 
         async Task<LoopDataInfo> ReplyToNextSample(string expectedSerial, int step, int points)

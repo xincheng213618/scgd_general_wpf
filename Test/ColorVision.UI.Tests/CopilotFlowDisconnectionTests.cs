@@ -100,7 +100,7 @@ public sealed class CopilotFlowDisconnectionTests
             {
                 Assert.True(lifecycle.TryBegin("disconnect-guard-test", cancellation, false));
                 Assert.True(manager.View.IsExecutionActive);
-                Assert.False(manager.FlowControl.IsFlowRun);
+                Assert.False(manager.FlowEngineControl.IsRunning);
             }
             try
             {

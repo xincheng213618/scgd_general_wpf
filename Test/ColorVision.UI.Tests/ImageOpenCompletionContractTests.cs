@@ -953,7 +953,6 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
         var skipped = new ImagePixelSample { PixelX = 5, PixelY = 4 };
         var latest = new ImagePixelSample { PixelX = 8, PixelY = 6 };
         PoiMeasurementPoint firstPoint = new(2, 3, 7, 7, PoiMeasurementShape.Circle);
-        PoiMeasurementPoint skippedPoint = new(5, 4, 2, 4, PoiMeasurementShape.Rect);
         PoiMeasurementPoint latestPoint = new(8, 6, 9, 5, PoiMeasurementShape.Ellipse);
         CvcieProbeResult firstResult = new(3, new(1, 2, 3, 4, 5, 6, 7, 8, 9));
         CvcieProbeResult latestResult = new(1, new(0, 11, 0, 0, 0, 0, 0, 0, 0));
@@ -978,8 +977,11 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
                     rendered.Add((sample, point, result));
                     if (ReferenceEquals(sample, latest)) latestRendered.TrySetResult();
                 });
-                updates.Update(first, firstPoint);
-                updates.Update(skipped, skippedPoint);
+                var options = CvcieMouseProbeOptions.GetOrCreate(view);
+                options.MagnigifierType = MagnigifierType.Circle;
+                options.Radius = 3.5;
+                updates.OnPixelSampleChanged(null, first);
+                updates.OnPixelSampleChanged(null, skipped);
                 if (transition == "reset") updates.Reset();
                 if (transition == "replace")
                 {
@@ -987,7 +989,11 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
                     view.Clear();
                     Assert.NotEqual(version, view.ContentVersion);
                 }
-                updates.Update(latest, latestPoint);
+                options.MagnigifierType = MagnigifierType.Ellipse;
+                options.RectWidth = 9;
+                options.RectHeight = 5;
+                updates.OnPixelSampleChanged(null, latest);
+                options.RectWidth = 12; // A queued sample keeps the geometry at the time of the event.
                 var active = Assert.Single(started);
                 Assert.Equal(firstPoint, active.Point);
                 if (transition == "reset") Assert.True(active.Token.IsCancellationRequested);

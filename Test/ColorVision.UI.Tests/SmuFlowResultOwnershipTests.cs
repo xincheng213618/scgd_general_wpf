@@ -46,7 +46,7 @@ public sealed class SmuFlowResultOwnershipTests
 
                 current = first.Endpoint;
                 fixture.Owner.ResultDatabaseEndpoint = first.Endpoint;
-                CVMQTTRequest request = fixture.Start("first", first.Endpoint);
+                var (request, completion) = await fixture.StartAsync("first", first.Endpoint);
                 Assert.Equal(scan ? "Scan" : "GetData", request.EventName);
                 Assert.False(fixture.Receive(request, Point(first.Id), code: 102));
                 Assert.False(fixture.Receive(request, Point(first.Id), receivedTopic: "test/unrelated/status"));
@@ -55,11 +55,11 @@ public sealed class SmuFlowResultOwnershipTests
                 // The old command still finishes the graph. Its result has no authority over the newly bound database.
                 current = next.Endpoint;
                 fixture.Owner.ResultDatabaseEndpoint = next.Endpoint;
-                await fixture.CompleteAsync(request, Point(first.Id));
+                await fixture.CompleteAsync(request, completion, Point(first.Id));
                 Assert.False(fixture.Receive(request, Point(first.Id)));
 
-                var nextRequest = fixture.Start("next", next.Endpoint);
-                await fixture.CompleteAsync(nextRequest, Point(next.Id));
+                var (nextRequest, nextCompletion) = await fixture.StartAsync("next", next.Endpoint);
+                await fixture.CompleteAsync(nextRequest, nextCompletion, Point(next.Id));
                 var result = await fixture.ReadAsync();
                 Assert.Equal(next.Id, result.Id);
                 Assert.Equal(8d, result.VList[0]);
@@ -99,12 +99,12 @@ public sealed class SmuFlowResultOwnershipTests
             var sweep = Assert.IsType<SMUSweepNode>(fixture.Node);
             sweep.Source = SourceType.Voltage_V;
             sweep.EndVal = 12;
-            var request = fixture.Start("inline");
+            var (request, completion) = await fixture.StartAsync("inline");
             Assert.Equal("Scan", request.EventName);
             sweep.Source = SourceType.Current_I;
             sweep.EndVal = 31;
 
-            await fixture.CompleteAsync(request, new JObject
+            await fixture.CompleteAsync(request, completion, new JObject
             {
                 ["VList"] = new JArray(2, 3), ["IList"] = new JArray(.01, .02), ["ScanList"] = new JArray(2, 3),
             });
@@ -164,16 +164,17 @@ public sealed class SmuFlowResultOwnershipTests
             start.OnPublish = action => sent = action;
         }
 
-        internal CVMQTTRequest Start(string serial, MySqlConnectedEndpoint? batchEndpoint = null)
+        internal async Task<(CVMQTTRequest Request, Task<FlowRunResult> Completion)> StartAsync(string serial,
+            MySqlConnectedEndpoint? batchEndpoint = null)
         {
             sent = null;
-            var action = engine.TryStartRun(start.NodeName, serial, trackCompletion: false,
+            var run = await engine.StartAsync(start.NodeName, serial,
                 initializeRuntimeResources: batchEndpoint == null ? null : new FlowMeasurementBatch(serial, 1, "offline", 0, batchEndpoint).Bind);
-            Assert.NotNull(action);
+            Assert.True(run.Started);
             var published = Assert.IsType<MQActionEvent>(sent);
             Assert.Equal(Owner.Config.SendTopic, published.Topic);
             Assert.Contains(Owner.Config.SubscribeTopic, start.SubscribedTopics);
-            return JsonConvert.DeserializeObject<CVMQTTRequest>(published.Message)!;
+            return (JsonConvert.DeserializeObject<CVMQTTRequest>(published.Message)!, run.Completion);
         }
 
         internal bool Receive(CVMQTTRequest request, JObject data, int code = 0, string? receivedTopic = null) => Node.DoServerStatusRecv(new CVBaseDataFlowResp
@@ -183,20 +184,11 @@ public sealed class SmuFlowResultOwnershipTests
             ZIndex = request.ZIndex, ReceivedTopic = receivedTopic ?? Owner.Config.SubscribeTopic,
         });
 
-        internal async Task CompleteAsync(CVMQTTRequest request, JObject data)
+        internal async Task CompleteAsync(CVMQTTRequest request, Task<FlowRunResult> completion, JObject data)
         {
-            var completed = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-            FlowEngineEventHandler handler = (_, args) =>
-            {
-                if (args.SerialNumber == request.SerialNumber) completed.TrySetResult(args);
-            };
-            engine.Finished += handler;
-            try
-            {
-                Assert.True(Receive(request, data));
-                Assert.Equal(StatusTypeEnum.Completed, (await completed.Task.WaitAsync(Deadline)).Status);
-            }
-            finally { engine.Finished -= handler; }
+            Assert.True(Receive(request, data));
+            var outcome = await completion.WaitAsync(Deadline);
+            Assert.Equal((request.SerialNumber, FlowStatus.Completed), (outcome.SerialNumber, outcome.Status));
         }
 
         internal Task<ViewResultSMU> ReadAsync() => presented.Reader.ReadAsync().AsTask().WaitAsync(Deadline);

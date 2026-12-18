@@ -40,6 +40,15 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
         FindMaxSearch = 2,
     }
 
+    // Live UI state has its own notifications. A missing reading must not look like a measured zero.
+    public sealed class MotorReadout : ViewModelBase
+    {
+        private int? position;
+        private double? vidPosition;
+        public int? Position { get => position; internal set => SetProperty(ref position, value); }
+        public double? VidPosition { get => vidPosition; internal set => SetProperty(ref vidPosition, value); }
+    }
+
     [LocalizedDisplayName(nameof(Resources.MotorConfig))]
     public class MotorConfigBase: ViewModelBase
     {
@@ -70,15 +79,23 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
         public int BaudRate { get => _BaudRate; set { _BaudRate = value; OnPropertyChanged(); } }
         private int _BaudRate = 9600;
 
-        [JsonIgnore]
-        [Browsable(false)]
-        public int Position { get => _Position; set { _Position = value; OnPropertyChanged(); } }
-        private int _Position;
+        [JsonIgnore, Browsable(false)]
+        public MotorReadout Readout { get; } = new();
 
-        [JsonIgnore]
-        [Browsable(false)]
-        public double VIDPosition { get => _VIDPosition; set { _VIDPosition = value; OnPropertyChanged(); } }
-        private double _VIDPosition ;
+        [JsonIgnore, Browsable(false)]
+        public int Position { get => Readout.Position ?? 0; set { Readout.Position = value; OnPropertyChanged(); } }
+
+        [JsonIgnore, Browsable(false)]
+        public double VIDPosition { get => Readout.VidPosition ?? 0; set { Readout.VidPosition = value; OnPropertyChanged(); } }
+
+        internal void SetReadout(int? position, double? vid)
+        {
+            if (Readout.Position == position && Readout.VidPosition == vid) return;
+            Readout.Position = position;
+            Readout.VidPosition = vid;
+            OnPropertyChanged(nameof(Position));
+            OnPropertyChanged(nameof(VIDPosition));
+        }
 
         [LocalizedDisplayName(nameof(Resources.Timeout)), PropertyVisibility(nameof(ShowMotorSettings))]
         public int DwTimeOut { get => _dwTimeOut; set { _dwTimeOut = value; OnPropertyChanged(); } }

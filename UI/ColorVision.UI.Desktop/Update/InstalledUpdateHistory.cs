@@ -45,11 +45,12 @@ public sealed class InstalledUpdateHistory
                     components.Add(new(Guid.NewGuid(), "app", "ColorVision", currentAppVersion?.ToString(), target.ToString()));
             }
 
+            var installed = new InstalledPluginTargets(installedPlugins);
             foreach (string pluginId in pluginIds)
             {
                 string? target = ReadPluginVersion(stagedPlugins, pluginId);
                 if (target != null)
-                    components.Add(new(Guid.NewGuid(), "plugin", pluginId, ReadPluginVersion(installedPlugins, pluginId), target));
+                    components.Add(new(Guid.NewGuid(), "plugin", pluginId, ReadPluginVersion(installedPlugins, pluginId, installed), target));
             }
             if (components.Count is 0 or > MaxOperationComponents)
                 return null;
@@ -91,11 +92,11 @@ public sealed class InstalledUpdateHistory
         builder.AppendLine(":installed_receipt_done");
     }
 
-    private static string? ReadPluginVersion(string plugins, string pluginId)
+    internal static string? ReadPluginVersion(string plugins, string pluginId, InstalledPluginTargets? installed = null)
     {
         if (!PluginUpdater.TryGetPluginTargetDirectory(plugins, pluginId, out string directory))
             return null;
-        string manifest = Path.Combine(directory, "manifest.json");
+        string manifest = Path.Combine(installed?.Resolve(pluginId) ?? directory, "manifest.json");
         if (!File.Exists(manifest))
             return null;
         try

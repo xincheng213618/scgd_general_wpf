@@ -65,7 +65,7 @@ related: ["ui.framework", "ui.discovery", "ui.menus", "ui.hotkeys", "ui.settings
 | `StartupMaintenanceSearchProvider` | 主程序集提供的搜索专用静态目录，贡献“初始化向导”和“故障恢复”，不注册菜单或快捷键。名称、说明与中英文别名可检索；显示为高级维护，类型筛选仍属于 `Commands`，受 `EnableMenuIndex` 控制 |
 | `SettingSearchProvider` | 从 `SettingEntryCatalog` 的页/行元数据构建目录，不读取配置属性值或构造自定义页面；选中后打开/激活设置窗口并定位稳定设置 ID，不直接修改设置 |
 | `TemplateSearchProvider` | 枚举已注册模板的名称，身份包含注册键与名称；执行时重新解析当前注册并检查名称仍存在，然后打开模板入口 |
-| `ThirdPartyAppSearchProvider` | 刷新工具目录，取已授权、已安装、名称非空的工具；使用已有 `DoubleClickCommand`，安装与业务权限仍由工具模块负责 |
+| `ThirdPartyAppSearchProvider` | 刷新工具目录，取已授权、已安装、名称非空的工具。除名称、分组和类别外，还可按 `ThirdPartyAppInfo.SearchAliases` 检索。例如输入“消息日志”可找到“Msg记录窗口”。执行沿用 `DoubleClickCommand`，安装与业务权限仍由工具模块负责 |
 | `FlowNodeDynamicSearchProvider` | 查询本地版本侧车并复核当前流程版本；执行只打开流程编辑器并定位节点，不启动流程 |
 | Everything / 浏览器 | 显式外部启动入口，不将外部检索结果返回或混入本地索引 |
 

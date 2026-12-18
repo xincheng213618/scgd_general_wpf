@@ -67,22 +67,9 @@ namespace ColorVision.UI.Search
             item.TargetName is MenuItemConstants.MainWindowTarget or MenuItemConstants.GlobalTarget
             && item.Visibility == Visibility.Visible && !string.IsNullOrWhiteSpace(item.Header);
 
-        private static bool IsEmptyGroup(IMenuItem item)
-        {
-            // MenuItemBase supplies a command even for group headers whose Execute is empty.
-            // Routed commands and custom RelayCommand getters are actions in their own right.
-            if (item is not MenuItemBase) return false;
-            Type type = item.GetType();
-            return type.GetMethod(nameof(MenuItemBase.Execute), Type.EmptyTypes)?.DeclaringType == typeof(MenuItemBase)
-                && type.GetProperty(nameof(MenuItemBase.Command))?.DeclaringType == typeof(MenuItemBase)
-                && type.GetProperty(nameof(MenuItemBase.RelayCommand))?.DeclaringType == typeof(MenuItemBase)
-                && type.GetInterfaceMap(typeof(IMenuItem)).TargetMethods.Any(method =>
-                    method.DeclaringType == typeof(MenuItemBase) && method.Name == "get_Command");
-        }
-
         internal static SearchMeta? CreateSearchItem(IMenuItem item, string? owner = null)
         {
-            if (!IsVisible(item) || (owner ?? item.OwnerGuid) == MenuItemConstants.Menu || IsEmptyGroup(item)
+            if (!IsVisible(item) || (owner ?? item.OwnerGuid) == MenuItemConstants.Menu || MenuManager.IsEmptyGroup(item)
                 || item.Command is not { } command) return null;
 
             HotKeys presentation = new() { Name = item.Header! };

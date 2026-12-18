@@ -7,8 +7,11 @@
       "knowledge_id": "algorithms.arvr",
       "knowledge_type": "reference",
       "status": "current",
-      "summary": "ARVR 远端模板与请求对应关系、结果版本及 SFR 曲线与 CSV 范围；本地条纹 MTF 另有独立主题。",
+      "summary": "ARVR 服务模板与结果版本、AI算法2 的 MTF 和十字计算本地调用条件、SFR 曲线与 CSV 范围。",
       "aliases": [
+        "AI算法2",
+        "Algorithm2InNode",
+        "CV_Ali_findCross",
         "CV_Ali_calcMtf",
         "ARVR算法",
         "MTF SFR FOV模板对应哪个结果",
@@ -30,6 +33,9 @@
         "Sfr2PlotWindow"
       ],
       "code_paths": [
+        "Engine/FlowEngineLib/Node/OLED/Algorithm2InNode.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Algorithm/Local",
+        "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalAlgorithmJsonFile.cs",
         "Engine/ColorVision.Engine/Templates/Jsons/SFR2",
         "Engine/ColorVision.Engine/Templates/Jsons/Ghost2",
         "Engine/ColorVision.Engine/Templates/Jsons/MTF2",
@@ -3036,6 +3042,9 @@
         "我的反馈",
         "Feedback Inbox",
         "反馈上传",
+        "反馈断点续传",
+        "X-Feedback-Upload",
+        "FeedbackUploadClient",
         "feedback:read",
         "feedback:manage",
         "feedback_attachment_download",
@@ -3051,6 +3060,7 @@
       ],
       "code_paths": [
         "Web/Backend/feedback_service.py",
+        "Web/Backend/services/feedback_uploads.py",
         "Web/Backend/services/feedback_admin.py",
         "Web/Backend/routes/public_api.py",
         "Web/Backend/routes/admin_api.py",
@@ -4530,6 +4540,9 @@
       "summary": "设备工厂、资源重载、显示装配与详情视图按需初始化；旧对象释放、集合重建和显示替换并非一个事务，记录存在、界面可见、服务在线和动作完成分别判断。",
       "aliases": [
         "设备打不开",
+        "本地滤轮设备",
+        "本地滤色轮",
+        "相机直控滤轮",
         "设备服务",
         "设备连接",
         "设备资源有记录却不出现",
@@ -4581,6 +4594,7 @@
         "Engine/ColorVision.Engine/Services/LocalConfigurationDao.cs",
         "Engine/ColorVision.Engine/Services/ServiceManager.cs",
         "Engine/ColorVision.Engine/Services/ServiceInitializer.cs",
+        "Engine/ColorVision.Engine/Services/DeviceImageRuntime.cs",
         "Engine/ColorVision.Engine/Services/WindowService.xaml.cs",
         "Engine/ColorVision.Engine/Services/WindowService.xaml",
         "Engine/ColorVision.Engine/Services/DevicePropertyWindow.xaml",
@@ -4588,6 +4602,8 @@
         "Engine/ColorVision.Engine/Services/Devices/DeviceServiceFactory.cs",
         "Engine/ColorVision.Engine/Services/Type/TypeService.cs",
         "Engine/ColorVision.Engine/Services/DeviceService.cs",
+        "Engine/ColorVision.Engine/Services/Devices/CfwPort",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalCameraWheelBinding.cs",
         "Engine/ColorVision.Engine/Services/Devices/Camera/DeviceCamera.cs",
         "Engine/ColorVision.Engine/Services/Devices/Camera/DisplayCamera.xaml.cs",
         "Engine/ColorVision.Engine/Services/Devices/Camera/Views/ViewCamera.xaml.cs",
@@ -4983,7 +4999,7 @@
       "knowledge_id": "engine.native-bindings",
       "knowledge_type": "reference",
       "status": "current",
-      "summary": "定位供应商 native DLL 的相机、光谱、PG 与源表绑定契约，以及内部版的交付边界。",
+      "summary": "定位相机、光谱与源表的原生绑定契约、图卡通信路径和内部版交付边界。",
       "aliases": [
         "设备SDK入口在哪里",
         "cvColorVision",
@@ -4998,7 +5014,7 @@
         "Engine/cvColorVision/Camera",
         "Engine/cvColorVision/CVCommCore",
         "Engine/cvColorVision/MQTTMessageLib",
-        "Engine/cvColorVision/Devices/Spectrometer/Spectrometer.cs",
+        "Engine/cvColorVision/Devices/Spectrometer",
         "Engine/cvColorVision/cvColorVision.csproj"
       ],
       "related": [
@@ -5055,7 +5071,10 @@
         "Native/opencv_helper/exports/sfr_export.cpp",
         "Native/opencv_cuda/opencv_cuda.vcxproj",
         "Scripts/verify_native_contracts.py",
-        "Engine/ColorVision.Engine/Media/CVRawOpen.cs"
+        "Engine/ColorVision.Engine/Media/CVRawOpen.cs",
+        "Engine/ColorVision.Engine/Media/CVRawThumbnailProvider.cs",
+        "UI/ColorVision.Common/Interfaces/ThumbnailProviderFactory.cs",
+        "UI/ColorVision.Common/Interfaces/IThumbnailProvider.cs"
       ],
       "related": [
         "engine.index",
@@ -5076,6 +5095,7 @@
         "Native/opencv_cuda",
         "Native/opencv_helper",
         "Scripts",
+        "UI/ColorVision.Common",
         "UI/ColorVision.Core"
       ],
       "domain": "engine",
@@ -5250,7 +5270,7 @@
         "注册令牌",
         "MqttRCService",
         "PendingServiceUpdateBuffer",
-        "TryGetUsableToken",
+        "GetUsableToken",
         "ServiceTokensUpdated",
         "LiveTime",
         "LastAliveTime"
@@ -5393,7 +5413,7 @@
       "knowledge_id": "engine.sensor-device",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "本地 TCP/串口通用指令设备、回包分帧、模板持久化和旧传感器结点转发；明确打开、模板命令超时、关闭取消和服务占用边界。",
+      "summary": "本地 TCP/串口通用指令设备、回包分帧、模板持久化、流程模板执行、连接与取消。",
       "aliases": [
         "本地通用传感器",
         "通用传感器模板",
@@ -5403,7 +5423,8 @@
       ],
       "code_paths": [
         "Engine/ColorVision.Engine/Services/Devices/Sensor",
-        "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalSensorNode.cs"
+        "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalSensorNode.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Sensor/TempCommonSensorNode.cs"
       ],
       "related": [
         "engine.devices",
@@ -5516,6 +5537,7 @@
       ],
       "code_paths": [
         "Engine/ColorVision.Engine/Services/Devices/Spectrum",
+        "UI/ColorVision.ImageEditor/Draw/Plot/SpectrumPlotSeries.cs",
         "Engine/ColorVision.Engine/Services/Devices/CfwPort",
         "Engine/ColorVision.Engine/Services/PhySpectrums",
         "Engine/ColorVision.Engine/Services/PhyCameras/Licenses/LicenseManagerWindow.xaml.cs"
@@ -5527,7 +5549,8 @@
         "plugins.spectrum"
       ],
       "code_scopes": [
-        "Engine/ColorVision.Engine"
+        "Engine/ColorVision.Engine",
+        "UI/ColorVision.ImageEditor"
       ],
       "domain": "engine",
       "title": "主程序光谱仪搜索与配置",
@@ -5598,14 +5621,14 @@
       "knowledge_id": "flow.architecture",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "区分 Flow 底层画布、节点内核、模板存储、编辑工作区、共享会话与隔离执行的所有权。",
+      "summary": "Flow 的画布、节点图执行、模板存储和工作区职责，以及共享会话与项目窗口如何启动测量、判断业务完成。",
       "aliases": [
         "Flow架构",
         "工作流程",
         "自动化流程",
         "节点结束是不是流程结束",
-        "FlowRuntimeHost",
-        "FlowCompleted",
+        "FlowEngineRun",
+        "FlowRunResult",
         "RunFinalized"
       ],
       "code_paths": [
@@ -5614,7 +5637,7 @@
         "Engine/ColorVision.Engine/Templates/Flow/TemplateFlow.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorCanvas.xaml.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowExecutionSession.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowHeadlessExecutionService.cs"
+        "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowMeasurementExecution.cs"
       ],
       "related": [
         "flow.index",
@@ -5623,7 +5646,7 @@
         "flow.templates",
         "flow.workspace",
         "flow.session",
-        "flow.headless"
+        "flow.measurement"
       ],
       "code_scopes": [
         "Engine/ColorVision.Engine",
@@ -5647,6 +5670,9 @@
         "CalibrationTemplatePropertiesEditor"
       ],
       "code_paths": [
+        "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/POI/BuildPOINode.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalBuildPoiNode.cs",
+        "Engine/ColorVision.Engine/Templates/POI/LocalPoiRemappingCalculator.cs",
         "Engine/FlowEngineLib/Node/Algorithm/AlgDataConvertNode.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Calibration/CalibrationNode.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/POI/RealPOINode.cs",
@@ -5776,7 +5802,7 @@
       "related": [
         "flow.session",
         "flow.templates",
-        "flow.headless",
+        "flow.measurement",
         "operations.data",
         "ui.sqlite-storage",
         "copilot.mcp-server"
@@ -5815,7 +5841,10 @@
         "Engine/ST.Library.UI/NodeEditor/STNodeEditor.cs",
         "Engine/ST.Library.UI/NodeEditor/STNodeCanvasSnapshot.cs",
         "Engine/ST.Library.UI/NodeEditor/STNodeTreeView.cs",
-        "Engine/ST.Library.UI/NodeContainer/CVNodeContainer.cs"
+        "Engine/ST.Library.UI/NodeContainer/CVNodeContainer.cs",
+        "Engine/ST.Library.UI/NodeEditor/STNodeEndCap.cs",
+        "Engine/ST.Library.UI/NodeEditor/STNode.Preview.cs",
+        "Engine/ST.Library.UI/NodeEditor/STNodeHubPorts.cs"
       ],
       "related": [
         "flow.architecture",
@@ -5830,58 +5859,6 @@
       "title": "ST.Library.UI",
       "source": "docs/04-api-reference/engine-components/ST.Library.UI.md",
       "url": "/04-api-reference/engine-components/ST.Library.UI",
-      "searchable": true
-    },
-    {
-      "knowledge_id": "flow.headless",
-      "knowledge_type": "topic",
-      "status": "current",
-      "summary": "隔离STN流程的加载、起始节点就绪、执行超时与诊断收尾；停止请求不证明设备停稳，默认执行不限时，批次与前后处理由调用方负责。",
-      "aliases": [
-        "无界面运行流程",
-        "独立调度",
-        "流程就绪等待",
-        "无界面流程超时",
-        "节点结束诊断",
-        "FlowHeadlessExecutionRequest",
-        "FlowHeadlessExecutionService",
-        "FlowHeadlessExecutionResult",
-        "FlowHeadlessExecutionObserver",
-        "RunSavedFlowHeadlessAsync",
-        "HeadlessFlowJob",
-        "FlowRuntimeHost",
-        "FlowEngineRunner",
-        "流程ContentHash",
-        "无界面流程Started=false",
-        "HeadlessStartupException",
-        "ReadinessTimeoutMs",
-        "ExecutionTimeoutMs"
-      ],
-      "code_paths": [
-        "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowHeadlessExecutionService.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowExecutionCoordinator.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Runtime/AsyncOperationDrain.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Scheduling/HeadlessFlowJob.cs",
-        "Engine/FlowEngineLib/Runtime/FlowRuntimeHost.cs",
-        "Engine/FlowEngineLib/Runtime/FlowEngineRunner.cs",
-        "Engine/FlowEngineLib/FlowEngineControl.cs",
-        "Engine/FlowEngineLib/Start/BaseStartNode.cs"
-      ],
-      "related": [
-        "flow.architecture",
-        "flow.runtime",
-        "flow.templates",
-        "flow.session",
-        "ui.scheduler"
-      ],
-      "code_scopes": [
-        "Engine/ColorVision.Engine",
-        "Engine/FlowEngineLib"
-      ],
-      "domain": "flow",
-      "title": "Flow 隔离无界面执行",
-      "source": "docs/04-api-reference/algorithms/templates/flow-engine.md",
-      "url": "/04-api-reference/algorithms/templates/flow-engine",
       "searchable": true
     },
     {
@@ -5907,7 +5884,7 @@
         "flow.node-extension",
         "flow.templates",
         "flow.workspace",
-        "flow.headless",
+        "flow.measurement",
         "flow.conversion-calibration",
         "algorithms.find-cross",
         "algorithms.grid-distortion"
@@ -5920,6 +5897,58 @@
       "title": "Flow 节点检索入口",
       "source": "docs/04-api-reference/flow_nodes_summary.md",
       "url": "/04-api-reference/flow_nodes_summary",
+      "searchable": true
+    },
+    {
+      "knowledge_id": "flow.measurement",
+      "knowledge_type": "topic",
+      "status": "current",
+      "summary": "从工作区、计划任务或项目窗口启动测量，区分启动接受、图执行结果和业务最终化，核对批次归属、停止与超时。",
+      "aliases": [
+        "Flow 测量接入",
+        "流程批次绑定",
+        "流程就绪等待",
+        "FlowMeasurementExecution",
+        "StartMeasurementAsync",
+        "FlowEngineRun.Started",
+        "FlowEngineRun.Completion",
+        "FlowEngineManager.RunFlowAsync",
+        "FlowRunResult",
+        "FlowRunFinalizedData",
+        "InsertForFlow"
+      ],
+      "code_paths": [
+        "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowEngineManager.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowMeasurementExecution.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowMeasurementBatch.cs",
+        "Engine/FlowEngineLib/FlowRunResult.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowExecutionSession.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/Scheduling/FlowJob.cs",
+        "Engine/ColorVision.Engine/Dao/MeasureBatchModel.cs",
+        "Engine/FlowEngineLib/FlowEngineControl.cs",
+        "Engine/FlowEngineLib/FlowEngineControl.Execution.cs",
+        "Projects/ProjectARVRPro/ArvrFlowBatchReceipt.cs",
+        "Projects/ProjectKB/KBFlowBatchReceipt.cs"
+      ],
+      "related": [
+        "flow.architecture",
+        "flow.runtime",
+        "flow.templates",
+        "flow.session",
+        "ui.scheduler",
+        "projects.arvr-pro",
+        "projects.kb"
+      ],
+      "code_scopes": [
+        "Engine/ColorVision.Engine",
+        "Engine/FlowEngineLib",
+        "Projects/ProjectARVRPro",
+        "Projects/ProjectKB"
+      ],
+      "domain": "flow",
+      "title": "Flow 测量接入",
+      "source": "docs/04-api-reference/algorithms/templates/flow-engine.md",
+      "url": "/04-api-reference/algorithms/templates/flow-engine",
       "searchable": true
     },
     {
@@ -6004,7 +6033,7 @@
       "knowledge_id": "flow.runtime",
       "knowledge_type": "reference",
       "status": "current",
-      "summary": "节点图加载、服务绑定、弃用节点兼容、完成事件和隔离 RuntimeHost 的执行边界。",
+      "summary": "节点图加载、服务绑定、弃用节点兼容，以及 FlowEngineControl 的启动、停止、超时与结果返回。",
       "aliases": [
         "上游DLL更新",
         "反编译比对",
@@ -6013,10 +6042,12 @@
         "跨程序集节点名称匹配",
         "流程节点结束为什么业务还没完成",
         "FlowEngineLib",
-        "FlowEngineAPI",
         "FlowEngineControl",
+        "FlowEngineControl.StartAsync",
+        "FlowEngineRun",
+        "FlowRunResult",
+        "FlowStatus",
         "CVStartCFC",
-        "FlowRuntimeHost",
         "弃用节点兼容",
         "合规验证旧流程",
         "AlgComplianceMathNode",
@@ -6038,7 +6069,7 @@
         "flow.workspace",
         "flow.templates",
         "flow.session",
-        "flow.headless",
+        "flow.measurement",
         "flow.node-extension"
       ],
       "code_scopes": [
@@ -6082,9 +6113,9 @@
         "Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml",
         "Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowExecutionSession.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowRunExecutor.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowMeasurementExecution.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowRunFinalizer.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowControl.cs",
+        "Engine/FlowEngineLib/FlowEngineControl.Execution.cs",
         "Engine/ColorVision.Engine/FlowProcessing/PostProcess/PostProcessExecution.cs",
         "Engine/ColorVision.Engine/FlowProcessing/PostProcess/IVL/IvScanPostProcessor.cs",
         "Engine/ColorVision.Engine/FlowProcessing/PostProcess/IVL/IVPlotWindow.xaml.cs",
@@ -6094,11 +6125,12 @@
         "flow.architecture",
         "flow.templates",
         "flow.workspace",
-        "flow.headless",
+        "flow.measurement",
         "flow.diagnostics"
       ],
       "code_scopes": [
-        "Engine/ColorVision.Engine"
+        "Engine/ColorVision.Engine",
+        "Engine/FlowEngineLib"
       ],
       "domain": "flow",
       "title": "流程执行：启动、停止与最终化",
@@ -6147,13 +6179,14 @@
         "Engine/ColorVision.Engine/Templates/Flow/FlowTemplateCoverService.cs",
         "Engine/ColorVision.Engine/Templates/Flow/Versioning",
         "Engine/ColorVision.Engine/FlowProcessing/Compilation/FlowCanvasCatalogBuilder.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Compilation/StnV1NeutralCodec.cs"
+        "Engine/ColorVision.Engine/FlowProcessing/Compilation/StnV1NeutralCodec.cs",
+        "Engine/ColorVision.Engine/Templates/Flow/FlowTemplateCoverRenderer.cs"
       ],
       "related": [
         "flow.architecture",
         "flow.workspace",
         "flow.session",
-        "flow.headless",
+        "flow.measurement",
         "engine.template-design",
         "engine.results"
       ],
@@ -6195,14 +6228,15 @@
         "Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorOperations.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Editor/FlowNodeContextMenuService.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Editor/FlowRepeatRegionWindow.xaml.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Editor/IvRepeatCsv.cs"
+        "Engine/ColorVision.Engine/FlowProcessing/Editor/IvRepeatCsv.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/Editor/FlowNodePropertyMetadataProvider.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/Editor/SugiyamaLayout.cs"
       ],
       "related": [
         "flow.architecture",
         "flow.editor",
         "flow.templates",
         "flow.session",
-        "flow.headless",
         "ui.property-grid"
       ],
       "code_scopes": [
@@ -6450,7 +6484,7 @@
       "knowledge_id": "operations.camera",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "本地与服务相机控制、共享电机会话、自动曝光与自动对焦模板、无文件预览；明确占用、超时、结果完成及帧寿命。",
+      "summary": "本地与服务相机控制、电机连接与位置回读、绝对位置收藏、曝光与对焦、预览和采集结果。说明会话占用、超时及帧寿命。",
       "aliases": [
         "CamMotorNode",
         "本地电机",
@@ -6497,7 +6531,11 @@
         "CameraFocusFrameProcessor",
         "CameraRealtimeFramePipeline",
         "海康取图测试",
-        "HikCaptureBenchmark"
+        "HikCaptureBenchmark",
+        "电机位模板",
+        "电机连接状态",
+        "连接后读取电机位置",
+        "绝对位置"
       ],
       "code_paths": [
         "Engine/ColorVision.Engine/Services/Devices/Camera/Local",
@@ -6526,7 +6564,15 @@
         "UI/ColorVision.ImageEditor/Realtime/RealtimeFramePresenter.cs",
         "UI/ColorVision.ImageEditor/Presentation/ImageStreamPresentation.cs",
         "Engine/ColorVision.Engine/Services/Devices/Camera/Diagnostics",
-        "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Camera/CamMotorNode.cs"
+        "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Camera/CamMotorNode.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/Controls/CameraCaptureControl.xaml",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/Controls/CameraCaptureControl.xaml.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/Controls/CameraActionsControl.xaml",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/Controls/CameraPanelState.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/DeviceCamera.VidMotorSettings.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/DisplayCamera.MotorTravel.cs",
+        "Engine/ColorVision.Engine/PropertyEditor/CamMotorCommandPropertiesEditor.cs",
+        "Engine/ColorVision.Engine/Services/PhyCameras/Configs/MotorConfig.cs"
       ],
       "related": [
         "engine.devices",
@@ -6534,7 +6580,8 @@
         "operations.physical-camera",
         "operations.camera-configuration",
         "engine.camera-preview-plan",
-        "ui.image-editor-context"
+        "ui.image-editor-context",
+        "operations.focus-analysis"
       ],
       "code_scopes": [
         "Engine/ColorVision.Engine",
@@ -6582,6 +6629,7 @@
         "Engine/ColorVision.Engine/Services/Devices/Camera/EditCamera.xaml.cs",
         "Engine/ColorVision.Engine/Services/Devices/Camera/Templates/CameraRunParam/CameraRunParam.cs",
         "Engine/ColorVision.Engine/Services/PhyCameras/Configs/ConfigPhyCamera.cs",
+        "Engine/ColorVision.Engine/Services/PhyCameras/Configs/CameraParameterLimit.cs",
         "Engine/ColorVision.Engine/Services/PhyCameras/Configs/PhyCameraCfg.cs",
         "Engine/ColorVision.Engine/Services/PhyCameras/EditConfigPhyCamera.xaml.cs",
         "Engine/ColorVision.Engine/Services/PhyCameras/PhyCameraConfigEditor.xaml.cs",
@@ -6905,8 +6953,7 @@
         "Engine/ColorVision.Engine/Services/ServiceManager.cs",
         "Engine/ColorVision.Engine/Services/Type/TypeService.cs",
         "Engine/ColorVision.Engine/Services/RC/MQTTRCService.cs",
-        "Engine/ColorVision.Engine/PropertyEditor/DeviceNameEditor.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowControl.cs"
+        "Engine/ColorVision.Engine/PropertyEditor/DeviceNameEditor.cs"
       ],
       "related": [
         "engine.devices",
@@ -6928,7 +6975,7 @@
       "knowledge_id": "operations.focus-analysis",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "用同一批电机扫焦帧比较四种清晰度评价方法，解释峰位、推荐条件与旧模板阈值的兼容性。",
+      "summary": "核对电机配置行程和扫描上下限，用同一批扫焦帧比较四种评价方法，判断峰位和推荐依据并复核生产参数。",
       "aliases": [
         "对焦评价分析",
         "FocusAnalysisWindow",
@@ -6937,7 +6984,11 @@
         "Tenengrad",
         "CalResol",
         "峰位极差",
-        "清晰度评价函数"
+        "清晰度评价函数",
+        "扫描上下限",
+        "电机上下限",
+        "电机超限",
+        "分差 / 全幅"
       ],
       "code_paths": [
         "Engine/ColorVision.Engine/Services/Devices/Camera/Diagnostics/FocusAnalysis.cs",
@@ -6946,7 +6997,10 @@
         "Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalCameraMotorSession.FocusAnalysis.cs",
         "Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalCameraMotorSession.cs",
         "Engine/ColorVision.Engine/Services/Devices/Camera/Video/CameraFocusFrameProcessor.cs",
-        "Native/opencv_helper/opencv_media_export.cpp"
+        "Native/opencv_helper/opencv_media_export.cpp",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/DeviceCamera.VidMotorSettings.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalCameraSession.cs",
+        "Engine/ColorVision.Engine/Services/Devices/Camera/CameraLocalWindow.xaml.cs"
       ],
       "related": [
         "operations.camera",
@@ -7449,70 +7503,6 @@
       "searchable": true
     },
     {
-      "knowledge_id": "platform.developer-tools",
-      "knowledge_type": "topic",
-      "status": "current",
-      "summary": "开发工具管理的Python/Node检测、当前应用与新终端命令路径、官方版本选择和安装校验；下载等待30分钟，关窗停止后续安装但不取消下载或终止安装器。",
-      "aliases": [
-        "开发工具管理",
-        "系统开发工具",
-        "Python安装",
-        "Node.js安装",
-        "npm版本",
-        "命令路径详情",
-        "当前应用",
-        "新终端参考",
-        "随附包管理器",
-        "刷新检测",
-        "获取可安装版本",
-        "下载并安装",
-        "npmmirror",
-        "NVM_HOME",
-        "FNM_DIR",
-        "VOLTA_HOME",
-        "DeveloperToolsAppProvider",
-        "DeveloperToolsWindow",
-        "DeveloperToolPageModel",
-        "DeveloperToolDiscoveryService",
-        "DeveloperToolCatalogService",
-        "DeveloperToolInstallerService",
-        "DeveloperToolRelease",
-        "ResolvePathCommand",
-        "PrepareInstaller",
-        "VerifiedInstaller",
-        "官网SHA256",
-        "下载服务返回了意外的文件路径",
-        "安装向导已退出"
-      ],
-      "code_paths": [
-        "ColorVision/ToolPlugins/DeveloperTools",
-        "Engine/ColorVision.Engine/Services/DeveloperTools",
-        "UI/ColorVision.Common/ThirdPartyApps/ThirdPartyAppManager.cs",
-        "UI/ColorVision.UI/Download/IDownloadService.cs",
-        "UI/ColorVision.UI/Environments.cs",
-        "UI/ColorVision.UI.Desktop/Download/Aria2cDownloadService.cs",
-        "UI/ColorVision.UI.Desktop/Download/Aria2cDownloadManager.cs",
-        "UI/ColorVision.UI.Desktop/Download/DownloadWindow.xaml.cs"
-      ],
-      "related": [
-        "ui.common",
-        "ui.desktop",
-        "ui.storage-maintenance"
-      ],
-      "code_scopes": [
-        "ColorVision/ToolPlugins",
-        "Engine/ColorVision.Engine",
-        "UI/ColorVision.Common",
-        "UI/ColorVision.UI",
-        "UI/ColorVision.UI.Desktop"
-      ],
-      "domain": "platform",
-      "title": "开发工具管理：检测与安装 Python、Node.js",
-      "source": "docs/02-developer-guide/core-concepts/developer-tools-manager.md",
-      "url": "/02-developer-guide/core-concepts/developer-tools-manager",
-      "searchable": true
-    },
-    {
       "knowledge_id": "platform.extensibility",
       "knowledge_type": "index",
       "status": "current",
@@ -7908,7 +7898,13 @@
         "UI/ColorVision.UI/ServiceHost/ServiceHostProtocol.cs",
         "UI/ColorVision.UI/ServiceHost/IColorVisionServiceHostClient.cs",
         "UI/ColorVision.UI/ServiceHost/ProcessTerminationBroker.cs",
-        "ColorVision/ServiceHost"
+        "UI/ColorVision.UI/ServiceHost/ServiceRecoveryInitializer.cs",
+        "ColorVision/ServiceHost",
+        "ColorVision/StartWindow.xaml.cs",
+        "Engine/ColorVision.Engine/Services/StartupManagedService.cs",
+        "Engine/ColorVision.Engine/MySqlInitializer.cs",
+        "Engine/ColorVision.Engine/MQTT/MqttInitializer.cs",
+        "Engine/ColorVision.Engine/Services/RC/RCInitializer.cs"
       ],
       "related": [
         "platform.system",
@@ -7921,7 +7917,9 @@
         "ui.socket-protocol"
       ],
       "code_scopes": [
+        "ColorVision",
         "ColorVision/ServiceHost",
+        "Engine/ColorVision.Engine",
         "UI/ColorVision.UI",
         "src/ColorVisionServiceHost"
       ],
@@ -8411,7 +8409,7 @@
       "code_paths": [
         "ColorVision/App.xaml.cs",
         "ColorVision/MainWindow.xaml.cs",
-        "UI/ColorVision.Common/Interfaces/IPlugin.cs",
+        "UI/ColorVision.Common/Interfaces/Menus/IMenuItem.cs",
         "UI/ColorVision.Common/Interfaces/Assembly/ModuleCatalog.cs",
         "UI/ColorVision.UI/Plugins/PluginManifest.cs",
         "UI/ColorVision.UI/Plugins/PluginLoader.cs",
@@ -8542,8 +8540,14 @@
       "knowledge_id": "plugins.spectrum",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "光谱仪软件 Spectrum 的连接、标定、单次测量和 CSV 导出；标定状态与测量前文件复核、EQE 输入及独立 ZIP/cvxp 发布版本来源。",
+      "summary": "Spectrum 连接与测量、标定回退、滤轮孔位、EQE 和暗谱来源、蓝光比新旧口径、跨库校正保护、混合 CSV 及 ZIP 和 cvxp 发布。",
       "aliases": [
+        "SpectrumMeasurementRequest",
+        "SpectrumCalibrationState",
+        "SpectrumMeasurementIdentity",
+        "SpectrumMeasurementSession",
+        "BlueRatioVersion",
+        "蓝光比",
         "HoleMapping",
         "孔位映射",
         "编辑滤光轮配置",
@@ -8564,6 +8568,7 @@
       ],
       "code_paths": [
         "Plugins/Spectrum",
+        "UI/ColorVision.ImageEditor/Draw/Plot/SpectrumPlotSeries.cs",
         "Scripts/Spectrum.bat",
         "Scripts/build_spectrum.py"
       ],
@@ -8577,7 +8582,8 @@
       ],
       "code_scopes": [
         "Plugins/Spectrum",
-        "Scripts"
+        "Scripts",
+        "UI/ColorVision.ImageEditor"
       ],
       "domain": "plugins",
       "title": "Spectrum 插件",
@@ -8609,6 +8615,9 @@
       ],
       "code_paths": [
         "Plugins/Spectrum/Socket",
+        "Plugins/Spectrum/Measurement",
+        "Plugins/Spectrum/Calibration/SpectrumCalibrationState.cs",
+        "Plugins/Spectrum/Configs/FilterWheelController.cs",
         "Plugins/Spectrum/SpectrometerManager.cs",
         "Plugins/Spectrum/Configs/ShutterController.cs",
         "Plugins/Spectrum/Data/ViewResultManager.cs",
@@ -8768,6 +8777,7 @@
         "Projects/ProjectARVRPro/TestResultViewWindow.xaml",
         "Projects/ProjectARVRPro/ThunderbirdSerialDebugWindow.xaml",
         "Projects/ProjectARVRPro/ARVRWindow.xaml.cs",
+        "Projects/ProjectARVRPro/ArvrFlowBatchReceipt.cs",
         "Projects/ProjectARVRPro/FlowRuntimeEstimateCache.cs",
         "Projects/ProjectARVRPro/FlowRunningNodeTracker.cs",
         "Projects/ProjectARVRPro/ResultImagePresentation.cs",
@@ -9016,6 +9026,8 @@
       ],
       "code_paths": [
         "Projects/ProjectARVRPro/Services/SocketControl.cs",
+        "Projects/ProjectARVRPro/Services/LuxDeviceMeasurements.cs",
+        "Projects/ProjectARVRPro/Services/LocalVidFocus.cs",
         "Projects/ProjectARVRPro/Services/RunAllSocket.cs",
         "Projects/ProjectARVRPro/Services/SwitchGroupSocket.cs",
         "Projects/ProjectARVRPro/Services/ProcessEnableSocket.cs",
@@ -9591,7 +9603,7 @@
       "knowledge_id": "ui.database",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "MySQL 连接配置与业务 DAO、POI 模板的工位存储来源，以及旧插件注册的二进制兼容。",
+      "summary": "MySQL 连接配置与业务 DAO、POI 模板的工位存储来源，以及旧插件升级时的数据库注册检查。",
       "aliases": [
         "数据库操作",
         "数据库浏览器",
@@ -9611,9 +9623,9 @@
       ],
       "code_paths": [
         "UI/ColorVision.Database",
-        "UI/ColorVision.Database/Compatibility/LegacyDatabaseBrowserRegistration.cs",
         "Engine/ColorVision.Engine/Mysql/MySqlConnect.xaml",
         "Engine/ColorVision.Engine/Mysql/MySqlConnect.xaml.cs",
+        "Engine/ColorVision.Engine/Dao/MeasureResultImgModel.cs",
         "Engine/ColorVision.Engine/Templates/POI/PoiTemplateStorage.cs",
         "Engine/ColorVision.Engine/Media/PoiImageViewComponent.cs"
       ],
@@ -9640,7 +9652,7 @@
       "knowledge_id": "ui.database-query",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "实体驱动的通用查询窗口，支持参数化筛选、调用方固定范围、前后台查询和只读模式。可写模式的表维护作用于整表。",
+      "summary": "通用查询支持常用字段、日期范围、同批结果预览与最近查询。保留调用方范围、后台读取和只读模式，表维护作用于整表。",
       "aliases": [
         "通用查询",
         "高级查询",
@@ -9658,11 +9670,19 @@
         "QueryOperator",
         "GenericQueryConditionSupport",
         "GenericQuerySessionStore",
-        "GenericQueryBaseConfig"
+        "GenericQueryBaseConfig",
+        "GenericQueryViewOptions",
+        "最近查询",
+        "查询结果预览",
+        "整天查询"
       ],
       "code_paths": [
         "UI/ColorVision.Database/GenericQueryWindow.xaml",
         "UI/ColorVision.Database/GenericQueryWindow.xaml.cs",
+        "UI/ColorVision.Database/GenericQuery.cs",
+        "UI/ColorVision.Database/GenericQueryConditionEditor.xaml",
+        "UI/ColorVision.Database/GenericQueryConditionEditor.xaml.cs",
+        "UI/ColorVision.Database/GenericQueryViewOptions.cs",
         "UI/ColorVision.Database/GenericQueryConditionSupport.cs",
         "UI/ColorVision.Database/GenericQuerySessionStore.cs",
         "UI/ColorVision.Database/IEntity.cs",
@@ -9859,6 +9879,7 @@
         "UI/ColorVision.UI/HotKey/HotkeyService.cs",
         "UI/ColorVision.UI/Search/SearchManager.cs",
         "UI/ColorVision.UI.Desktop/Wizards/WizardWindow.xaml.cs",
+        "UI/ColorVision.UI.Desktop/Wizards/WizardManager.cs",
         "UI/ColorVision.ImageEditor/EditorToolFactory.cs",
         "UI/ColorVision.SocketProtocol/SocketJsonDispatcher.cs",
         "UI/ColorVision.SocketProtocol/SocketTextDispatcher.cs",
@@ -10443,46 +10464,35 @@
       "knowledge_id": "ui.image-tools",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "ImageTools内置注册、多图列表中的单张预览、刷新与SQLite缩略图缓存；重选不保证重载，关窗不清缓存，缓存关闭也不等于零数据库访问。",
+      "summary": "ImageTools 的内置模块注册、景深融合文件夹菜单与运行依赖。",
       "aliases": [
-        "多图查看",
-        "缩略图缓存",
         "ColorVision.ImageTools",
         "ImageToolsModule",
-        "MultiImageViewer",
-        "MultiImageViewerEditor",
-        "MultiImageViewerConfig",
-        "ImageFileInfo",
-        "ThumbnailCacheManager",
-        "ThumbnailCache.db"
+        "FusionFolderMenuContribution",
+        "colorvision.image-tools.fusion"
       ],
       "code_paths": [
         "UI/ColorVision.ImageTools/README.md",
         "UI/ColorVision.ImageTools/ImageToolsModule.cs",
         "UI/ColorVision.ImageTools/ColorVision.ImageTools.csproj",
-        "UI/ColorVision.ImageTools/MultiImageViewer",
+        "UI/ColorVision.ImageTools/Fusion/FusionFolderMenuContribution.cs",
         "UI/ColorVision.Common/Interfaces/Assembly/ModuleCatalog.cs",
-        "UI/ColorVision.Common/Interfaces/ThumbnailProviderFactory.cs",
-        "Engine/ColorVision.Engine/Media/CVRawThumbnailProvider.cs",
         "ColorVision/BuiltInModules.cs"
       ],
       "related": [
         "ui.index",
         "ui.solution",
         "ui.image-editor",
-        "ui.documents",
         "ui.image-fusion",
-        "ui.storage-maintenance",
         "plugins.model"
       ],
       "code_scopes": [
         "ColorVision",
-        "Engine/ColorVision.Engine",
         "UI/ColorVision.Common",
         "UI/ColorVision.ImageTools"
       ],
       "domain": "ui",
-      "title": "多图查看、刷新与缩略图缓存",
+      "title": "ColorVision.ImageTools 模块与景深融合入口",
       "source": "docs/04-api-reference/ui-components/ColorVision.ImageTools.md",
       "url": "/04-api-reference/ui-components/ColorVision.ImageTools",
       "searchable": true
@@ -10882,14 +10892,14 @@
         "UI/ColorVision.UI/Environments.cs",
         "Engine/ColorVision.Engine/Services/Devices/ScheduledDeviceJobHelper.cs",
         "Engine/ColorVision.Engine/Services/Devices/Camera/Job/CameraCaptureJob.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Scheduling/HeadlessFlowJob.cs"
+        "Engine/ColorVision.Engine/FlowProcessing/Scheduling/FlowJob.cs"
       ],
       "related": [
         "ui.index",
         "ui.status-bar",
         "ui.configuration",
         "flow.templates",
-        "flow.headless"
+        "flow.session"
       ],
       "code_scopes": [
         "Engine/ColorVision.Engine",
@@ -11333,7 +11343,6 @@
         "StorageMaintenanceViewModel",
         "MaintenanceFileCleanup",
         "ConfigMaintenanceResetService",
-        "ThumbnailCacheMaintenanceSnapshot",
         "HasPackageMaintenanceProtection",
         "HasActiveUpdateForCleanup",
         "文件缓存管理",
@@ -11353,8 +11362,6 @@
         "UI/ColorVision.UI.Desktop/Update/ExitUpdateHandoff.cs",
         "UI/ColorVision.UI.Desktop/Download/Aria2cDownloadManager.cs",
         "UI/ColorVision.UI.Desktop/Download/Infrastructure/DownloadTaskStore.cs",
-        "UI/ColorVision.ImageTools/MultiImageViewer/ThumbnailCacheManager.cs",
-        "UI/ColorVision.ImageTools/MultiImageViewer/ThumbnailCacheManager.Maintenance.cs",
         "Engine/ColorVision.Engine/Services/Storage",
         "Engine/ColorVision.Engine/FlowProcessing/PreProcess"
       ],
@@ -11370,7 +11377,6 @@
         "ColorVision/Settings",
         "ColorVision/Update",
         "Engine/ColorVision.Engine",
-        "UI/ColorVision.ImageTools",
         "UI/ColorVision.UI",
         "UI/ColorVision.UI.Desktop"
       ],
@@ -11547,11 +11553,13 @@
       "code_paths": [
         "UI/ColorVision.UI.Desktop/Wizards/WizardWindow.xaml",
         "UI/ColorVision.UI.Desktop/Wizards/WizardWindow.xaml.cs",
+        "UI/ColorVision.UI.Desktop/Wizards/WizardManager.cs",
         "UI/ColorVision.UI.Desktop/Wizards/WizardWindowConfig.cs",
         "UI/ColorVision.Common/Interfaces/IWizardStep.cs",
         "UI/ColorVision.Common/Interfaces/Window/WindowConfig.cs",
         "UI/ColorVision.UI/AssemblyHandler.cs",
         "ColorVision/App.xaml.cs",
+        "ColorVision/StartWindow.xaml.cs",
         "ColorVision/Wizards/ApplicationUpdateWizardStep.cs",
         "ColorVision/Wizards/RecommendedSoftwareWizardStep.cs",
         "ColorVision/Wizards/CameraDriverWizardStep.cs",

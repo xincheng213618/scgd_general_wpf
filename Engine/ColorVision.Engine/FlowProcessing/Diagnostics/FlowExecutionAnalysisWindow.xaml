@@ -111,6 +111,11 @@
                 </StackPanel>
 
                 <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="IncidentRecordsButton"
+                            Content="{engine:EngineLang Key='异常记录'}"
+                            ToolTip="{engine:EngineLang Key='流程 Incident 管理'}"
+                            Click="IncidentRecordsButton_Click"
+                            Style="{StaticResource ShellActionButtonStyle}"/>
                     <Button x:Name="RefreshButton" Content="{engine:EngineLang Key='刷新'}"
                             ToolTip="{engine:EngineLang Key='重新读取本次流程的节点与消息记录'}"
                             Click="RefreshButton_Click"

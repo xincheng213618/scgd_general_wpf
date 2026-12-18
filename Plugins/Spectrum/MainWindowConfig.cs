@@ -25,14 +25,43 @@ namespace Spectrum
         public bool LogControlVisibility { get => _LogControlVisibility; set { _LogControlVisibility  =value;OnPropertyChanged(); } }
         private bool _LogControlVisibility = true;
 
-        public bool EqeEnabled { get => _EqeEnabled; set { _EqeEnabled = value; OnPropertyChanged(); } }
-        private bool _EqeEnabled;
+        // Keep the existing three serialized settings, but read and apply them as a single value.
+        private EqeInput electrical = new(false, 5f, 20f);
+        internal EqeInput Electrical => Volatile.Read(ref electrical);
 
-        public float EqeVoltage { get => _EqeVoltage; set { _EqeVoltage = value; OnPropertyChanged(); } }
-        private float _EqeVoltage = 5.0f;
+        public bool EqeEnabled
+        {
+            get => Electrical.Enabled;
+            set { UpdateElectrical(input => input with { Enabled = value }); OnPropertyChanged(); }
+        }
 
-        public float EqeCurrentMA { get => _EqeCurrentMA; set { _EqeCurrentMA = value; OnPropertyChanged(); } }
-        private float _EqeCurrentMA = 20.0f;
+        public float EqeVoltage
+        {
+            get => Electrical.Voltage;
+            set { UpdateElectrical(input => input with { Voltage = value }); OnPropertyChanged(); }
+        }
+
+        public float EqeCurrentMA
+        {
+            get => Electrical.CurrentMA;
+            set { UpdateElectrical(input => input with { CurrentMA = value }); OnPropertyChanged(); }
+        }
+
+        private void UpdateElectrical(Func<EqeInput, EqeInput> update)
+        {
+            EqeInput current;
+            do { current = Electrical; }
+            while (!ReferenceEquals(Interlocked.CompareExchange(ref electrical, update(current), current), current));
+        }
+
+        internal void ApplySmuReading(EqeInput requested, float voltage, float currentMA)
+        {
+            // A manual edit during capture belongs to the next measurement, even if edited back.
+            EqeInput updated = new(requested.Enabled, voltage, currentMA);
+            if (!ReferenceEquals(Interlocked.CompareExchange(ref electrical, updated, requested), requested)) return;
+            OnPropertyChanged(nameof(EqeVoltage));
+            OnPropertyChanged(nameof(EqeCurrentMA));
+        }
 
         [JsonIgnore]
         public bool IsFull { get => _IsFull; set { _IsFull = value; OnPropertyChanged(); } }

@@ -23,37 +23,28 @@ namespace ColorVision.Engine.Media
     }
 
 
-    internal sealed class CvcieMouseMagnifierManager : IEditorToggleToolBase, IDisposable
+    internal sealed class CvcieMouseMagnifierManager : IEditorToggleToolBase, IDescribedEditorTool, IDisposable
     {
+        private static readonly Typeface LabelTypeface = new("Arial");
         private readonly EditorContext _context;
-        private readonly ImageMouseInfoProvider _mouseInfoProvider;
         private readonly CvcieProbeUpdates _updates;
-        private readonly Func<bool> _showDateFilePath;
-        private readonly Func<int, int, (int pointIndex, int listIndex)> _findNearbyPoints;
-        private readonly Func<CvcieMouseProbeOptions> _getOptions;
-        private DrawingVisual DrawVisualImage { get; } = new DrawingVisual();
-        private Zoombox ZoomboxSub => _context.Zoombox;
+        private readonly DrawingVisual _overlay = new() { Effect = new DropShadowEffect { Opacity = 0.5 } };
+        private readonly SolidColorBrush _background = new(Color.FromArgb(0xAA, 0, 0, 0));
         private DrawCanvas Image => _context.DrawCanvas;
 
         public CvcieMouseMagnifierManager(
             EditorContext editorContext,
-            Func<PoiMeasurementPoint, CancellationToken, ValueTask<CvcieProbeResult?>> calculatePoi,
-            Func<bool> showDateFilePath,
-            Func<int, int, (int pointIndex, int listIndex)> findNearbyPoints,
-            Func<CvcieMouseProbeOptions> getOptions)
+            Func<PoiMeasurementPoint, CancellationToken, ValueTask<CvcieProbeResult?>> calculatePoi)
         {
             _context = editorContext;
-            _mouseInfoProvider = editorContext.MouseInfoProvider;
             _updates = new CvcieProbeUpdates(editorContext.ImageView, calculatePoi, RenderSample);
-            _showDateFilePath = showDateFilePath;
-            _findNearbyPoints = findNearbyPoints;
-            _getOptions = getOptions;
             ToolBarLocal = ToolBarLocal.Top;
             Order = 0;
             Icon = IEditorToolFactory.TryFindResource("DrawingImageMouse");
         }
 
-        public override string? GuidId => nameof(MouseMagnifierManager);
+        public override string? GuidId => EditorToolSlots.Magnifier;
+        public EditorToolDescriptor Descriptor { get; } = new("calibrated.magnifier", EditorToolSlots.Magnifier) { AllowControlReuse = true };
 
         public override bool IsChecked
         {
@@ -69,25 +60,21 @@ namespace ColorVision.Engine.Media
                 DrawVisualImageControl(_isChecked);
                 if (value)
                 {
-                    _mouseInfoProvider.PixelSampleChanged += HandlePixelSampleChanged;
+                    _context.MouseInfoProvider.PixelSampleChanged += _updates.OnPixelSampleChanged;
                     Image.MouseEnter += MouseEnter;
                     Image.MouseLeave += MouseLeave;
                 }
                 else
                 {
                     _updates.Reset();
-                    _mouseInfoProvider.PixelSampleChanged -= HandlePixelSampleChanged;
+                    _context.MouseInfoProvider.PixelSampleChanged -= _updates.OnPixelSampleChanged;
                     Image.MouseEnter -= MouseEnter;
                     Image.MouseLeave -= MouseLeave;
                 }
+                OnPropertyChanged();
             }
         }
         private bool _isChecked;
-
-        private void HandlePixelSampleChanged(object? sender, ImagePixelSample pixelSample)
-        {
-            if (IsChecked) _updates.Update(pixelSample, _getOptions().CreateMeasurementPoint(pixelSample.PixelX, pixelSample.PixelY));
-        }
 
         public void MouseEnter(object sender, MouseEventArgs e) => DrawVisualImageControl(true);
 
@@ -99,110 +86,49 @@ namespace ColorVision.Engine.Media
 
         private void RenderSample(ImagePixelSample pixelSample, PoiMeasurementPoint point, CvcieProbeResult result)
         {
+            if (Image.Source is not BitmapSource) return;
+
             (int channels, PoiMeasurementResult measurement) = result;
-            if (channels == 1)
-            {
-                DrawProbeOverlay(pixelSample, $"Y:{measurement.Y:F4}", string.Empty, point);
-            }
-            else
-            {
-                DrawProbeOverlay(
-                    pixelSample,
-                    BuildPrimaryText(pixelSample, measurement.X, measurement.Y, measurement.Z),
-                    $"x:{measurement.ChromaX:F4},y:{measurement.ChromaY:F4},u:{measurement.U:F2},v:{measurement.V:F2}",
-                    point);
-            }
-        }
+            Point center = pixelSample.ViewPosition;
+            Matrix matrix = _context.Zoombox.ContentMatrix;
+            using DrawingContext dc = _overlay.RenderOpen();
+            DrawOutline(new Pen(Brushes.Black, 2 / matrix.M11));
+            DrawOutline(new Pen(Brushes.White, 1 / matrix.M11));
 
-        private void DrawProbeOverlay(ImagePixelSample pixelSample, string text1, string text2, PoiMeasurementPoint point)
-        {
-            Point viewPosition = pixelSample.ViewPosition;
+            // Keep labels at screen size while the sampling outline scales with the image.
+            double scaleX = 1 / matrix.M11, scaleY = 1 / matrix.M22;
+            dc.PushTransform(new MatrixTransform(scaleX, matrix.M12, matrix.M21, scaleY, (1 - scaleX) * center.X, (1 - scaleY) * center.Y));
+            var culture = System.Globalization.CultureInfo.CurrentCulture;
+            double dpi = VisualTreeHelper.GetDpi(_overlay).PixelsPerDip;
+            FormattedText Label(string text) => new(text, culture, FlowDirection.LeftToRight, LabelTypeface, 10, Brushes.White, dpi);
 
-            if (Image.Source is not BitmapSource)
-            {
-                return;
-            }
-
-            using DrawingContext dc = DrawVisualImage.RenderOpen();
-
-            if (point.Shape is PoiMeasurementShape.Circle or PoiMeasurementShape.Ellipse)
-            {
-                double radiusX = point.Width / 2.0;
-                double radiusY = point.Shape == PoiMeasurementShape.Ellipse ? point.Height / 2.0 : radiusX;
-                dc.DrawEllipse(Brushes.Transparent, new Pen(Brushes.Black, 2 / ZoomboxSub.ContentMatrix.M11), viewPosition, radiusX, radiusY);
-                dc.DrawEllipse(Brushes.Transparent, new Pen(Brushes.White, 1 / ZoomboxSub.ContentMatrix.M11), viewPosition, radiusX, radiusY);
-            }
-            else if (point.Shape == PoiMeasurementShape.Rect)
-            {
-                double rectWidthValue = point.Width;
-                double rectHeightValue = point.Height;
-                dc.DrawRectangle(Brushes.Transparent, new Pen(Brushes.Black, 2 / ZoomboxSub.ContentMatrix.M11), new Rect(viewPosition.X - rectWidthValue / 2, viewPosition.Y - rectHeightValue / 2, rectWidthValue, rectHeightValue));
-                dc.DrawRectangle(Brushes.Transparent, new Pen(Brushes.White, 1 / ZoomboxSub.ContentMatrix.M11), new Rect(viewPosition.X - rectWidthValue / 2, viewPosition.Y - rectHeightValue / 2, rectWidthValue, rectHeightValue));
-            }
-
-            var transform = new MatrixTransform(1 / ZoomboxSub.ContentMatrix.M11, ZoomboxSub.ContentMatrix.M12, ZoomboxSub.ContentMatrix.M21, 1 / ZoomboxSub.ContentMatrix.M22, (1 - 1 / ZoomboxSub.ContentMatrix.M11) * viewPosition.X, (1 - 1 / ZoomboxSub.ContentMatrix.M22) * viewPosition.Y);
-            dc.PushTransform(transform);
-
-            double x1 = viewPosition.X + 1;
-            double y1 = viewPosition.Y + 26;
-            double height = 0;
-
-            Brush brush = Brushes.White;
-            FontFamily fontFamily = new("Arial");
-            double fontSize = 10;
-            FormattedText formattedText = new(pixelSample.ValueText, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(fontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), fontSize, brush, VisualTreeHelper.GetDpi(DrawVisualImage).PixelsPerDip);
-            FormattedText formattedTex1 = new(pixelSample.CoordinateText, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(fontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), fontSize, brush, VisualTreeHelper.GetDpi(DrawVisualImage).PixelsPerDip);
-            FormattedText formattedTex4 = new(text1, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(fontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), fontSize, brush, VisualTreeHelper.GetDpi(DrawVisualImage).PixelsPerDip);
-            FormattedText formattedTex5 = new(text2, System.Globalization.CultureInfo.CurrentCulture, FlowDirection.LeftToRight, new Typeface(fontFamily, FontStyles.Normal, FontWeights.Normal, FontStretches.Normal), fontSize, brush, VisualTreeHelper.GetDpi(DrawVisualImage).PixelsPerDip);
-            double width = Math.Max(Math.Max(formattedText.Width, formattedTex1.Width), Math.Max(formattedTex4.Width, formattedTex5.Width)) + 10;
-
-            dc.DrawRectangle(new SolidColorBrush((Color)ColorConverter.ConvertFromString("#AA000000")), new Pen(Brushes.White, 0), new Rect(x1 - 1, y1 + height + 1, width + 2, 60));
-
-            dc.DrawText(formattedText, new Point(x1 + 5, y1 + height + 5));
-            dc.DrawText(formattedTex1, new Point(x1 + 5, y1 + height + 18));
-            dc.DrawText(formattedTex4, new Point(x1 + 5, y1 + height + 31));
-            dc.DrawText(formattedTex5, new Point(x1 + 5, y1 + height + 44));
-
+            var value = Label(pixelSample.ValueText);
+            var coordinates = Label(pixelSample.CoordinateText);
+            var primary = Label(channels == 1 ? $"Y:{measurement.Y:F4}" : $"X:{measurement.X:F1},Y:{measurement.Y:F1},Z:{measurement.Z:F1}");
+            var chroma = channels == 1 ? null : Label($"x:{measurement.ChromaX:F4},y:{measurement.ChromaY:F4},u:{measurement.U:F2},v:{measurement.V:F2}");
+            double width = Math.Max(Math.Max(value.Width, coordinates.Width), Math.Max(primary.Width, chroma?.Width ?? 0));
+            dc.DrawRectangle(_background, null, new Rect(center.X, center.Y + 27, width + 12, 60));
+            dc.DrawText(value, new Point(center.X + 6, center.Y + 31));
+            dc.DrawText(coordinates, new Point(center.X + 6, center.Y + 44));
+            dc.DrawText(primary, new Point(center.X + 6, center.Y + 57));
+            if (chroma != null) dc.DrawText(chroma, new Point(center.X + 6, center.Y + 70));
             dc.Pop();
-            if (DrawVisualImage.Effect is not DropShadowEffect)
+
+            void DrawOutline(Pen pen)
             {
-                DrawVisualImage.Effect = new DropShadowEffect() { Opacity = 0.5 };
+                double halfWidth = point.Width / 2.0, halfHeight = point.Height / 2.0;
+                if (point.Shape is PoiMeasurementShape.Circle or PoiMeasurementShape.Ellipse)
+                    dc.DrawEllipse(Brushes.Transparent, pen, center, halfWidth, point.Shape == PoiMeasurementShape.Circle ? halfWidth : halfHeight);
+                else if (point.Shape == PoiMeasurementShape.Rect)
+                    dc.DrawRectangle(Brushes.Transparent, pen, new Rect(center.X - halfWidth, center.Y - halfHeight, point.Width, point.Height));
             }
         }
 
-        private void DrawVisualImageControl(bool control)
+        private void DrawVisualImageControl(bool visible)
         {
-            if (control)
-            {
-                if (!Image.ContainsVisual(DrawVisualImage))
-                {
-                    Image.AddOverlayVisual(DrawVisualImage);
-                }
-            }
-            else
-            {
-                if (Image.ContainsVisual(DrawVisualImage))
-                {
-                    Image.RemoveOverlayVisual(DrawVisualImage);
-                }
-            }
-        }
-
-        private string BuildPrimaryText(ImagePixelSample pixelSample, float dXVal, float dYVal, float dZVal)
-        {
-            string text = $"X:{dXVal:F1},Y:{dYVal:F1},Z:{dZVal:F1}";
-            if (!_showDateFilePath())
-            {
-                return text;
-            }
-
-            (int pointIndex, int listIndex) = _findNearbyPoints(pixelSample.PixelX, pixelSample.PixelY);
-            if (pointIndex < 0 || listIndex < 0)
-            {
-                return text;
-            }
-
-            return $"{text},({pointIndex + 1},{listIndex + 1})";
+            if (Image.ContainsVisual(_overlay) == visible) return;
+            if (visible) Image.AddOverlayVisual(_overlay);
+            else Image.RemoveOverlayVisual(_overlay);
         }
 
         public void Dispose()

@@ -6,7 +6,6 @@ using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.PreProcess;
 using ColorVision.Engine;
-using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.RC;
 using ColorVision.Engine.Templates;
@@ -28,6 +27,7 @@ using ProjectKB.Modbus;
 using SqlSugar;
 using ST.Library.UI.NodeEditor;
 using System.Collections.ObjectModel;
+using System.ComponentModel;
 using System.Diagnostics;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
@@ -70,9 +70,8 @@ namespace ProjectKB
         private readonly CancellationTokenSource _lifetimeCancellation = new();
         private readonly Dictionary<KBItem, DVRectangle> _keyVisuals = new();
         private readonly ResultImagePlaceholderCache _resultImagePlaceholderCache = new();
-        private bool _isDisposed;
-        private bool _isFlowStartPending;
-        private bool _isFlowLifecycleActive;
+        private volatile bool _isDisposed;
+        private volatile bool _isFlowLifecycleActive;
         private bool _modbusStatusSubscribed;
         private int _resultImageRequestId;
         private KBItemMaster? _displayedKeyResult;
@@ -379,10 +378,7 @@ namespace ProjectKB
 
         public void InitFlow()
         {
-            flowEngine = new FlowEngineControl(false);
-            STNodeEditorMain = new STNodeEditor();
-            STNodeEditorMain.LoadAssembly("FlowEngineLib.dll");
-            flowEngine.AttachNodeEditor(STNodeEditorMain);
+            CreateFlowEngine();
             ProjectKBConfig.Instance.SNChanged += Instance_SNChanged;
 
             FlowTemplate.SelectionChanged += (s, e) =>
@@ -395,16 +391,44 @@ namespace ProjectKB
                 }
                 _ = Refresh();
             };
-            timer = new Timer(TimeRun, null, 0, 500);
-            timer.Change(Timeout.Infinite, 500); // 停止定时器
-
-            this.Closed += (s, e) =>
-            {
-                timer.Change(Timeout.Infinite, 500); // 停止定时器
-                timer?.Dispose();
-            };
+            timer = new Timer(TimeRun, null, Timeout.Infinite, 500);
         }
 
+        private void CreateFlowEngine()
+        {
+            STNodeEditorMain = new STNodeEditor();
+            STNodeEditorMain.LoadAssembly("FlowEngineLib.dll");
+            flowEngine = new FlowEngineControl(STNodeEditorMain, false)
+            {
+                CanStartFromCommand = CanStartFromCommand,
+                ServiceTokensProvider = static () => MqttRCService.GetInstance().ServiceTokens
+            };
+            flowEngine.PropertyChanged += FlowEngine_PropertyChanged;
+        }
+
+        // An external command has no RunTemplateAsync continuation to apply deferred selection changes.
+        private void FlowEngine_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (e.PropertyName == nameof(FlowEngineControl.IsRunning) && CanStartFromCommand()
+                && sender is FlowEngineControl { IsRunning: false })
+                _ = Dispatcher.InvokeAsync(() =>
+                {
+                    if (ReferenceEquals(sender, flowEngine)) ApplyPendingFlowRefresh();
+                });
+        }
+
+        // Called from a command thread under the engine lock. Do not read controls or query the engine here.
+        internal bool CanStartFromCommand() => !_isDisposed && !_isFlowLifecycleActive;
+
+        internal bool TryReserveFlowStart()
+        {
+            if (!CanStartFromCommand()) return false;
+            _isFlowLifecycleActive = true;
+            if (flowEngine?.IsRunning != true) return true;
+
+            _isFlowLifecycleActive = false;
+            return false;
+        }
 
         public Task Refresh()
         {
@@ -414,7 +438,7 @@ namespace ProjectKB
             return _isDisposed ? Task.CompletedTask : _flowGraphRefresh.RequestAsync(IsFlowBusy, LoadSelectedFlowGraph);
         }
 
-        private bool IsFlowBusy => _isFlowStartPending || _isFlowLifecycleActive || flowControl?.IsFlowRun == true;
+        private bool IsFlowBusy => _isFlowLifecycleActive || flowEngine?.IsRunning == true;
 
         private void ApplyPendingFlowRefresh()
         {
@@ -495,17 +519,15 @@ namespace ProjectKB
         private bool RebuildFlowEngine()
         {
             if (_isDisposed) return false;
-            if (flowControl?.IsFlowRun == true)
+            if (flowEngine?.IsRunning == true)
             {
                 log.Warn("流程正在运行，跳过流程编辑器重建");
                 return false;
             }
 
-            if (flowControl != null)
-                flowControl.FlowCompleted -= FlowControl_FlowCompleted;
-            flowControl = null;
             try
             {
+                if (flowEngine != null) flowEngine.PropertyChanged -= FlowEngine_PropertyChanged;
                 flowEngine?.Dispose();
             }
             catch (Exception ex)
@@ -521,10 +543,7 @@ namespace ProjectKB
                 log.Warn("释放旧流程编辑器失败", ex);
             }
 
-            flowEngine = new FlowEngineControl(false);
-            STNodeEditorMain = new STNodeEditor();
-            STNodeEditorMain.LoadAssembly("FlowEngineLib.dll");
-            flowEngine.AttachNodeEditor(STNodeEditorMain);
+            CreateFlowEngine();
             return true;
         }
 
@@ -557,7 +576,7 @@ namespace ProjectKB
         string FlowName;
         private void UpdateMsg(object? sender)
         {
-            if (flowControl == null || !flowControl.IsFlowRun)
+            if (flowEngine?.IsRunning != true)
                 return;
 
             if (Interlocked.CompareExchange(ref _pendingUiUpdate, 1, 0) != 0)
@@ -574,7 +593,7 @@ namespace ProjectKB
             {
                 try
                 {
-                    if (!_isDisposed && flowControl?.IsFlowRun == true && stopwatch.IsRunning)
+                    if (!_isDisposed && flowEngine?.IsRunning == true && stopwatch.IsRunning)
                         ExecutionStatus.Status = FlowExecutionStatusInfo.Running(FlowName, Msg1, stopwatch.ElapsedMilliseconds, LastFlowTime);
                 }
                 catch (Exception ex)
@@ -613,20 +632,18 @@ namespace ProjectKB
 
             if (!Dispatcher.CheckAccess())
             {
-                Task dispatchedTask = await Dispatcher.InvokeAsync(() => RunTemplateAsync(triggerStation));
-                await dispatchedTask;
+                await Dispatcher.InvokeAsync(() => RunTemplateAsync(triggerStation)).Task.Unwrap();
                 return;
             }
 
-            if (IsFlowBusy)
+            if (FlowTemplate.SelectedItem is not TemplateModel<FlowParam> template)
+                return;
+            if (!TryReserveFlowStart())
             {
                 log.Info("当前存在流程执行或正在处理流程结果");
                 return;
             }
-            if (FlowTemplate.SelectedItem is not TemplateModel<FlowParam> template)
-                return;
 
-            _isFlowStartPending = true;
             try
             {
                 ModbusStation station = triggerStation ?? ModbusControl.GetInstance().CaptureStation();
@@ -673,91 +690,65 @@ namespace ProjectKB
                     return;
                 }
 
-                FlowControl control = flowControl ??= new FlowControl(MQTTControl.GetInstance(), flowEngine);
-                control.FlowCompleted -= FlowControl_FlowCompleted;
-                control.FlowCompleted += FlowControl_FlowCompleted;
                 Interlocked.Exchange(ref _pendingUiUpdate, 0);
-                stopwatch.Reset();
-                stopwatch.Start();
+                stopwatch.Restart();
                 _hasExecutionTiming = true;
                 KBFlowBatchReceipt receipt = CreateCurrentFlowBatch(station);
-                _isFlowLifecycleActive = true;
-
                 CancellationToken lifetime = _lifetimeCancellation.Token;
-                bool started = await StartCapturedFlowAsync(receipt, () => receipt.StartAsync(control, lifetime),
-                    data => HandleOwnedFlowCompletedAsync(control, data), lifetime);
-                if (_isDisposed)
+                FlowRunResult result = await RunCapturedFlowAsync(receipt, () =>
                 {
-                    control.FlowCompleted -= FlowControl_FlowCompleted;
-                    if (started && control.IsFlowRun)
-                        control.Stop();
+                    _flowNodeExecutionRecorder.StartRun(receipt.BatchId, receipt.Code);
+                    return receipt.StartAsync(flowEngine, lifetime);
+                }, () => timer.Change(0, 500), lifetime);
+                if (_isDisposed || !ReferenceEquals(_currentFlowBatch, receipt) || !receipt.TryClaimCompletion(result.SerialNumber))
                     return;
-                }
-                if (!started)
-                    return;
-                if (ReferenceEquals(_currentFlowBatch, receipt))
-                    timer.Change(0, 500); // 启动定时器
+
+                await HandleFlowCompletedAsync(result, receipt);
             }
             catch (Exception ex)
             {
                 if (_isDisposed)
                 {
-                    log.Debug("窗口已关闭，忽略迟到的流程启动结果", ex);
+                    log.Debug("窗口已关闭，忽略迟到的流程结果", ex);
                     return;
                 }
                 log.Error("运行流程失败", ex);
-                flowControl?.FlowCompleted -= FlowControl_FlowCompleted;
                 stopwatch.Stop();
                 timer.Change(Timeout.Infinite, 500);
-                if (_currentFlowBatch is { } receipt && CurrentFlowResult != null)
-                {
-                    await FinalizeCurrentFlowRunAsync(new FlowControlData
-                    {
-                        EventName = "Failed",
-                        Status = StatusTypeEnum.Failed,
-                        SerialNumber = CurrentFlowResult.Code,
-                        Message = ex.Message,
-                        Params = ex.Message,
-                    }, receipt);
-                }
                 ShowExecutionResult("Failed", $"流程启动失败：{ex.Message}");
-                _isFlowLifecycleActive = false;
             }
             finally
             {
-                _isFlowStartPending = false;
-                if (!_isFlowLifecycleActive)
-                    _mesWip.EndRun();
+                _mesWip.EndRun();
+                _isFlowLifecycleActive = false;
                 ApplyPendingFlowRefresh();
             }
         }
 
-        internal static async Task<bool> StartCapturedFlowAsync(KBFlowBatchReceipt receipt, Func<Task<bool>> start,
-            Func<FlowControlData, Task> completeFailure, CancellationToken lifetime)
+        internal static async Task<FlowRunResult> RunCapturedFlowAsync(KBFlowBatchReceipt receipt, Func<Task<FlowEngineRun>> start,
+            Action onRunning, CancellationToken lifetime)
         {
-            string reason;
             try
             {
-                if (await start()) return true;
-                reason = "FlowStartRejected";
+                lifetime.ThrowIfCancellationRequested();
+                FlowEngineRun run = await start();
+                lifetime.ThrowIfCancellationRequested();
+                if (run.Started && !run.Completion.IsCompleted)
+                {
+                    try { onRunning(); }
+                    catch (Exception ex) { log.Warn("刷新流程计时器失败", ex); }
+                }
+
+                // 启动被拒绝和同步完成也从本次运行读取终态，避免共享事件串到下一批。
+                FlowRunResult result = await run.Completion.WaitAsync(lifetime);
+                lifetime.ThrowIfCancellationRequested();
+                return result;
             }
             catch (Exception ex) when (!lifetime.IsCancellationRequested)
             {
                 log.Error("运行流程失败", ex);
-                reason = ex.Message;
+                return new FlowRunResult(string.Empty, receipt.Code, FlowStatus.Failed, 0, ex.Message);
             }
-
-            if (!lifetime.IsCancellationRequested)
-            {
-                await completeFailure(new FlowControlData
-                {
-                    EventName = "Failed",
-                    Status = StatusTypeEnum.Failed,
-                    SerialNumber = receipt.Code,
-                    Params = reason,
-                });
-            }
-            return false;
         }
 
         private KBFlowBatchReceipt? _currentFlowBatch;
@@ -773,7 +764,6 @@ namespace ProjectKB
             KBFlowBatchReceipt receipt = KBFlowBatchReceipt.Insert(batch, station);
             _currentFlowBatch = receipt;
             CurrentFlowResult.BatchId = receipt.BatchId;
-            _flowNodeExecutionRecorder.StartRun(receipt.BatchId, receipt.Code);
             return receipt;
         }
 
@@ -784,58 +774,19 @@ namespace ProjectKB
         }
 
 
-        private FlowControl? flowControl;
-        private async void FlowControl_FlowCompleted(object? sender, FlowControlData flowControlData)
+        private async Task FinalizeCurrentFlowRunAsync(FlowRunResult flowResult, KBFlowBatchReceipt receipt)
         {
-            // FlowControl 会在派发到 UI 前快照订阅者；窗口关闭时的 -= 无法取消已经排队的回调。
-            if (_isDisposed)
-                return;
-
-            try
-            {
-                if (!Dispatcher.CheckAccess())
-                {
-                    Task dispatchedTask = await Dispatcher.InvokeAsync(() => HandleOwnedFlowCompletedAsync(sender, flowControlData));
-                    await dispatchedTask;
-                    return;
-                }
-
-                await HandleOwnedFlowCompletedAsync(sender, flowControlData);
-            }
-            catch (Exception ex)
-            {
-                _isFlowLifecycleActive = false;
-                log.Error("处理流程完成事件失败", ex);
-            }
-        }
-
-        private Task HandleOwnedFlowCompletedAsync(object? sender, FlowControlData flowControlData)
-        {
-            if (_isDisposed || flowControl == null || !ReferenceEquals(sender, flowControl) || _currentFlowBatch is not { } receipt ||
-                !receipt.TryClaimCompletion(flowControlData.SerialNumber))
-                return Task.CompletedTask;
-
-            flowControl.FlowCompleted -= FlowControl_FlowCompleted;
-            return HandleFlowCompletedAsync(flowControlData, receipt);
-        }
-
-        private async Task FinalizeCurrentFlowRunAsync(FlowControlData flowControlData, KBFlowBatchReceipt? receipt)
-        {
-            if (receipt == null || !ReferenceEquals(_currentFlowBatch, receipt))
+            if (!ReferenceEquals(_currentFlowBatch, receipt))
                 return;
 
             string serialNumber = receipt.Code;
-            flowControlData.SerialNumber = serialNumber;
-            long elapsedMilliseconds = Math.Max(0, stopwatch.ElapsedMilliseconds);
-            CurrentFlowResult.RunTime = elapsedMilliseconds;
-            CurrentFlowResult.FlowStatus = flowControlData.FlowStatus;
+            long elapsedMilliseconds = CurrentFlowResult.RunTime;
 
             try
             {
                 try
                 {
-                    receipt.WriteOutcome(flowControlData.FlowStatus, elapsedMilliseconds,
-                        flowControlData.Params ?? flowControlData.Message ?? flowControlData.EventName);
+                    receipt.WriteOutcome(flowResult.Status, elapsedMilliseconds, flowResult.Message);
                 }
                 catch (Exception ex)
                 {
@@ -845,7 +796,7 @@ namespace ProjectKB
                 try
                 {
                     FlowNodeRecordDataBaseHelper.RecordFlowRun(_currentFlowTemplateId, FlowName, serialNumber,
-                        flowControlData.FlowStatus, elapsedMilliseconds);
+                        flowResult.Status, elapsedMilliseconds);
                 }
                 catch (Exception ex)
                 {
@@ -896,94 +847,83 @@ namespace ProjectKB
             }
         }
 
-        private async Task HandleFlowCompletedAsync(FlowControlData flowControlData, KBFlowBatchReceipt receipt)
+        private async Task HandleFlowCompletedAsync(FlowRunResult flowResult, KBFlowBatchReceipt receipt)
         {
-            var source = receipt.Source;
-            IReadOnlyList<MeasureResultImgModel> ReadImages(int batchId) => source.GetImages(batchId);
-            bool isCompleted = flowControlData.EventName == "Completed";
-            bool isOverTime = flowControlData.EventName == "OverTime";
+            KBItemMaster result = CurrentFlowResult;
+            string statusName = flowResult.Status.ToString();
             try
             {
                 stopwatch.Stop();
-                timer.Change(Timeout.Infinite, 500); // 停止定时器
+                result.RunTime = stopwatch.ElapsedMilliseconds;
+                result.FlowStatus = flowResult.Status;
+                result.Msg = flowResult.Succeeded ? statusName : flowResult.Message;
+                timer.Change(Timeout.Infinite, 500);
                 Interlocked.Exchange(ref _pendingUiUpdate, 0);
 
                 log.Info($"流程执行Elapsed Time: {stopwatch.ElapsedMilliseconds} ms");
-                ShowExecutionResult(flowControlData.EventName, flowControlData.Params ?? flowControlData.Message);
-                CurrentFlowResult.Msg = flowControlData.EventName;
+                ShowExecutionResult(statusName, flowResult.Message);
 
-                if (string.Equals(SNtextBox.Text, CurrentFlowResult.SN, StringComparison.Ordinal))
+                if (string.Equals(SNtextBox.Text, result.SN, StringComparison.Ordinal))
                     ProjectKBConfig.Instance.SNlocked = false;
                 SNtextBox.Focus();
 
-                if (!isCompleted)
+                if (flowResult.Succeeded)
                 {
-                    string failureMessage = flowControlData.Params ?? flowControlData.Message ?? flowControlData.EventName;
-                    CurrentFlowResult.Msg = failureMessage;
-                    CurrentFlowResult.FlowStatus = flowControlData.FlowStatus;
-                    if (isOverTime)
-                    {
-                        log.Info("流程运行超时，正在重新尝试");
-                    }
-                    else
-                    {
-                        log.Error("流程运行失败" + flowControlData.EventName + Environment.NewLine + failureMessage);
-
-                        if (failureMessage.Contains("SDK return failed", StringComparison.Ordinal))
-                        {
-                            try
-                            {
-                                int batchId = CurrentFlowResult.BatchId;
-                                var image = await Task.Run(() => source.GetImages(batchId).FirstOrDefault());
-                                if (image != null)
-                                    CurrentFlowResult.ResultImagFile = image.FileUrl;
-                            }
-                            catch (Exception ex)
-                            {
-                                log.Warn($"读取失败批次的预览图失败，batchId={CurrentFlowResult.BatchId}", ex);
-                            }
-                        }
-                    }
-
-                    CurrentFlowResult.RunTime = Math.Max(0, stopwatch.ElapsedMilliseconds);
-                    ShowExecutionResult(flowControlData.EventName, failureMessage);
-
-                    KBItemMaster result = CurrentFlowResult;
-                    Exception? historyError = await SaveFailedFlowHistoryAndFinalizeAsync(
-                        () => ViewResultManager.Save(result, readMeasureResults: ReadImages),
-                        async () =>
-                        {
-                            // 先让失败状态完成一次 UI 渲染，再等待节点统计写入和批次落库。
-                            await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
-                            await FinalizeCurrentFlowRunAsync(flowControlData, receipt);
-                        });
-                    if (historyError != null && !_isDisposed)
-                        ExecutionStatus.Status = ExecutionStatus.Status.WithAdditionalMessage(LocalizedText.Get("本地检测历史写入失败"), historyError.Message);
-                }
-
-                if (isCompleted)
-                {
-                    await FinalizeCurrentFlowRunAsync(flowControlData, receipt);
+                    await FinalizeCurrentFlowRunAsync(flowResult, receipt);
+                    if (_isDisposed) return;
                     try
                     {
-                        await Dispatcher.InvokeAsync(() => ProcessResultAsync(receipt)).Task.Unwrap();
+                        await ProcessResultAsync(receipt);
                     }
                     catch (Exception ex)
                     {
                         MessageBox.Show(Application.Current.GetActiveWindow(), ex.Message);
                     }
+                    return;
                 }
-                else if (isOverTime)
+
+                var source = receipt.Source;
+                bool timedOut = flowResult.Status == FlowStatus.OverTime;
+                if (timedOut)
+                    log.Info("流程运行超时，正在重新尝试");
+                else
+                    log.Error("流程运行失败" + statusName + Environment.NewLine + flowResult.Message);
+
+                if (flowResult.Status == FlowStatus.Failed && flowResult.Message.Contains("SDK return failed", StringComparison.Ordinal))
+                {
+                    try
+                    {
+                        var image = await Task.Run(() => source.GetImages(receipt.BatchId).FirstOrDefault());
+                        if (image != null)
+                            result.ResultImagFile = image.FileUrl;
+                    }
+                    catch (Exception ex)
+                    {
+                        log.Warn($"读取失败批次的预览图失败，batchId={receipt.BatchId}", ex);
+                    }
+                }
+
+                Exception? historyError = await SaveFailedFlowHistoryAndFinalizeAsync(
+                    () => ViewResultManager.Save(result, readMeasureResults: source.GetImages),
+                    async () =>
+                    {
+                        // 先让失败状态完成一次 UI 渲染，再等待节点统计写入和批次落库。
+                        await System.Windows.Threading.Dispatcher.Yield(System.Windows.Threading.DispatcherPriority.Background);
+                        await FinalizeCurrentFlowRunAsync(flowResult, receipt);
+                    });
+                if (_isDisposed) return;
+                if (historyError != null)
+                    ExecutionStatus.Status = ExecutionStatus.Status.WithAdditionalMessage(LocalizedText.Get("本地检测历史写入失败"), historyError.Message);
+                if (timedOut)
                 {
                     ClearFlowSafely();
                     _ = Refresh();
                 }
             }
-            finally
+            catch (Exception ex)
             {
-                _mesWip.EndRun();
-                _isFlowLifecycleActive = false;
-                ApplyPendingFlowRefresh();
+                log.Error("处理流程结果失败", ex);
+                await FinalizeCurrentFlowRunAsync(flowResult, receipt);
             }
         }
 
@@ -2267,12 +2207,8 @@ namespace ProjectKB
             DebounceTimer.Cancel("KBUploadSN");
             UnsubscribeModbusStatus();
             ImageView.Dispose();
-            if (flowControl != null)
-            {
-                flowControl.FlowCompleted -= FlowControl_FlowCompleted;
-                flowControl.Stop();
-            }
             _flowNodeExecutionRecorder.Dispose();
+            if (flowEngine != null) flowEngine.PropertyChanged -= FlowEngine_PropertyChanged;
             flowEngine?.Dispose();
             STNodeEditorMain?.Dispose();
             timer?.Dispose();

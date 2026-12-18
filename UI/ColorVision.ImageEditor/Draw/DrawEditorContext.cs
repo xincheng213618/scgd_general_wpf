@@ -1,7 +1,9 @@
+using ColorVision.Common.MVVM;
 using ColorVision.ImageEditor.Draw.Special;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Windows.Input;
 
 namespace ColorVision.ImageEditor.Draw
 {
@@ -15,6 +17,9 @@ namespace ColorVision.ImageEditor.Draw
             Id = id ?? Guid.NewGuid();
             DrawCanvas = drawCanvas;
             Zoombox = zoombox;
+            ZoomInCommand = new RelayCommand(_ => Zoombox.Zoom(1.25));
+            ZoomOutCommand = new RelayCommand(_ => Zoombox.Zoom(0.8));
+            ZoomUniformCommand = new RelayCommand(_ => Zoombox.ZoomUniform());
             MouseInfoProvider = new ImageMouseInfoProvider(this);
         }
 
@@ -39,6 +44,10 @@ namespace ColorVision.ImageEditor.Draw
         public DrawCanvas DrawCanvas { get; }
 
         public Zoombox Zoombox { get; }
+
+        internal ICommand ZoomInCommand { get; }
+        internal ICommand ZoomOutCommand { get; }
+        internal ICommand ZoomUniformCommand { get; }
 
         internal ImageProcessingContext? ProcessingContext { get; set; }
 

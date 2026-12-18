@@ -17,12 +17,25 @@ internal static class CameraFocusCurve
     }
 
     internal static string BestReadout(LocalAutoFocusResult result) => result.VidPosition is double vid
-        ? string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("CameraFocusChart_BestWithVid"), result.MotorPosition, result.Score, vid)
-        : string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("CameraFocusChart_Best"), result.MotorPosition, result.Score);
+        ? string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("CameraFocusChart_BestWithVid"), result.ResultPosition, result.Score, vid)
+        : string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("CameraFocusChart_Best"), result.ResultPosition, result.Score);
 
-    internal static string CurveReadout(LocalAutoFocusResult result)
+    internal static IReadOnlyCollection<KeyValuePair<int, double>> ResultSamples(
+        IReadOnlyCollection<KeyValuePair<int, double>> samples, LocalAutoFocusResult? result)
     {
-        string best = BestReadout(result);
+        if (result?.VidPointOverride is not int position || position == result.Position) return samples;
+        // The winning fine sample can precede a rejected verification. Do not shift other visits to that coordinate.
+        var output = samples.ToArray();
+        int winner = Array.FindLastIndex(output, sample => sample.Key == result.Position && sample.Value == result.Score);
+        if (winner >= 0) output[winner] = new(position, result.Score);
+        return output;
+    }
+
+    internal static string CurveReadout(LocalAutoFocusResult result, bool showReadback = false)
+    {
+        string best = showReadback && result.VidPointOverride == null && result.ActualPosition is int actual && result.VidPosition is double vid
+            ? string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("CameraFocusChart_ReadbackWithVid"), actual, result.Score, vid)
+            : BestReadout(result);
         if (result.Verification is not { } fit) return best;
         return best + "\n" + string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("CameraFocusChart_FitCheck"),
             fit.Position, fit.PredictedScore, fit.MeasuredScore);
@@ -50,7 +63,8 @@ internal static class CameraFocusCurve
         if (bestFocus?.Verification is { } fit)
             chart.Add.Marker(fit.Position, fit.MeasuredScore, MarkerShape.OpenCircle, 14, Color.FromHex("#008F83"));
         if (bestFocus != null)
-            chart.Add.Marker(bestFocus.Position, bestFocus.Score, MarkerShape.FilledCircle, 9, Colors.Orange);
+            chart.Add.Marker(bestFocus.VidPointOverride ?? bestFocus.Position, bestFocus.Score, MarkerShape.FilledCircle, 9,
+                bestFocus.Boundary == FocusBoundary.None ? Colors.Orange : Colors.Red);
 
         chart.Axes.AutoScale();
     }

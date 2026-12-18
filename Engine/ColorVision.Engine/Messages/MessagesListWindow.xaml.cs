@@ -1,12 +1,14 @@
 ﻿#pragma warning disable CS8604
+using ColorVision.Common.ThirdPartyApps;
 using ColorVision.Engine.MQTT;
 using ColorVision.Themes;
 using ColorVision.UI;
-using ColorVision.UI.Menus;
+using ColorVision.UI.Authorizations;
 using Newtonsoft.Json;
 using System;
-using System.Linq;
+using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Linq;
 using System.Text;
 using System.Threading.Tasks;
 using System.Windows;
@@ -15,16 +17,34 @@ using System.Windows.Input;
 
 namespace ColorVision.Engine.Messages
 {
-    public class ExportMsgList : MenuItemBase
+    public sealed class MessagesListAppProvider : IThirdPartyAppProvider
     {
-        public override string OwnerGuid => MenuItemConstants.View;
-        public override string GuidId => "MsgList";
-        public override string Header => ColorVision.Engine.Properties.Resources.MsgLogWin;
-        public override int Order => 20;
-
-        public override void Execute()
+        public IEnumerable<ThirdPartyAppInfo> GetThirdPartyApps()
         {
-            new MessagesListWindow() { Owner = Application.Current.GetActiveWindow() }.Show();
+            yield return new ThirdPartyAppInfo
+            {
+                Name = ColorVision.Engine.Properties.Resources.MsgLogWindow,
+                SearchAliases = [ColorVision.Engine.Properties.Resources.MsgLogWin, "MsgList"],
+                Group = "ColorVision",
+                Category = ThirdPartyAppCategory.Internal,
+                RequiredPermission = PermissionMode.Guest,
+                Order = 20,
+                IconGlyph = ThirdPartyAppIconGlyphs.DataFile,
+                LaunchAction = OpenWindow,
+            };
+        }
+
+        private static void OpenWindow()
+        {
+            var existing = Application.Current.Windows.OfType<MessagesListWindow>().FirstOrDefault();
+            if (existing != null)
+            {
+                if (existing.WindowState == WindowState.Minimized) existing.WindowState = WindowState.Normal;
+                existing.Activate();
+                return;
+            }
+
+            new MessagesListWindow { Owner = Application.Current.MainWindow }.Show();
         }
     }
 
@@ -74,34 +94,6 @@ namespace ColorVision.Engine.Messages
             e.Handled = true;
         }
 
-        private void StackPanel_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-        {
-            if (sender is StackPanel stackPanel  )
-            {
-                if (stackPanel.Tag is MsgReturn msgReturn)
-                {
-                    JsonSerializerSettings settings = new()
-                    {
-                        Formatting = Formatting.Indented
-                    }; 
-                    string text = JsonConvert.SerializeObject(msgReturn, settings);
-                    Common.Clipboard.SetText(text);
-                    MessageBox.Show(Application.Current.GetActiveWindow(), text, "ColorVision");
-                }
-                else if (stackPanel.Tag is MsgSend msgSend)
-                {
-                    JsonSerializerSettings settings = new()
-                    {
-                        Formatting = Formatting.Indented
-                    };
-                    string text = JsonConvert.SerializeObject(msgSend, settings);
-                    Common.Clipboard.SetText(text);
-                    MessageBox.Show(Application.Current.GetActiveWindow(), text, "ColorVision");
-
-                }
-            }
-        }
-
         private void MenuItem_Click(object sender, RoutedEventArgs e)
         {
             if (sender is MenuItem menuItem && menuItem.Tag is MsgRecord msgRecord)
@@ -122,31 +114,21 @@ namespace ColorVision.Engine.Messages
 
         private void MenuItem_Click2(object sender, RoutedEventArgs e)
         {
-            if (sender is MenuItem menuItem && menuItem.Tag is MsgRecord msgRecord)
-            {
-                JsonSerializerSettings settings = new()
-                {
-                    Formatting = Formatting.Indented
-                };
-                string text = JsonConvert.SerializeObject(msgRecord.MsgSend, settings);
-                Common.Clipboard.SetText(text);
-                MessageBox.Show(Application.Current.GetActiveWindow(), text, "ColorVision");
-            }
-
+            if (sender is MenuItem { Tag: MsgRecord record })
+                ShowMessage(record.MsgSend);
         }
 
         private void MenuItem_Click3(object sender, RoutedEventArgs e)
         {
-            if (sender is MenuItem menuItem && menuItem.Tag is MsgRecord msgRecord)
-            {
-                JsonSerializerSettings settings = new()
-                {
-                    Formatting = Formatting.Indented
-                };
-                string text = JsonConvert.SerializeObject(msgRecord.MsgReturn, settings);
-                Common.Clipboard.SetText(text);
-                MessageBox.Show(Application.Current.GetActiveWindow(), text, "ColorVision");
-            }
+            if (sender is MenuItem { Tag: MsgRecord record })
+                ShowMessage(record.MsgReturn);
+        }
+
+        private static void ShowMessage(IMsg? message)
+        {
+            string text = JsonConvert.SerializeObject(message, Formatting.Indented);
+            Common.Clipboard.SetText(text);
+            MessageBox.Show(Application.Current.GetActiveWindow(), text, "ColorVision");
         }
 
         private void MenuItem_Click4(object sender, RoutedEventArgs e)
@@ -171,37 +153,17 @@ namespace ColorVision.Engine.Messages
             }
         }
 
-        private void Button_Click_1(object sender, RoutedEventArgs e)
-        {
-            JsonSerializerSettings settings = new()
-            {
-                Formatting = Formatting.Indented
-            };
-            string text = JsonConvert.SerializeObject(MsgRecords[ListView1.SelectedIndex].MsgSend, settings);
-            Common.Clipboard.SetText(text);
-        }
+        private void Button_Click_1(object sender, RoutedEventArgs e) =>
+            Common.Clipboard.SetText(JsonConvert.SerializeObject(MsgRecords[ListView1.SelectedIndex].MsgSend, Formatting.Indented));
 
-        private void Button_Click_2(object sender, RoutedEventArgs e)
-        {
-            string text = JsonConvert.SerializeObject(MsgRecords[ListView1.SelectedIndex].MsgSend);
-            Common.Clipboard.SetText(text);
-        }
+        private void Button_Click_2(object sender, RoutedEventArgs e) =>
+            Common.Clipboard.SetText(JsonConvert.SerializeObject(MsgRecords[ListView1.SelectedIndex].MsgSend));
 
-        private void Button_Click_4(object sender, RoutedEventArgs e)
-        {
-            JsonSerializerSettings settings = new()
-            {
-                Formatting = Formatting.Indented
-            };
-            string text = JsonConvert.SerializeObject(MsgRecords[ListView1.SelectedIndex].MsgReturn, settings);
-            Common.Clipboard.SetText(text);
-        }
+        private void Button_Click_4(object sender, RoutedEventArgs e) =>
+            Common.Clipboard.SetText(JsonConvert.SerializeObject(MsgRecords[ListView1.SelectedIndex].MsgReturn, Formatting.Indented));
 
-        private void Button_Click_3(object sender, RoutedEventArgs e)
-        {
-            string text = JsonConvert.SerializeObject(MsgRecords[ListView1.SelectedIndex].MsgReturn);
-            Common.Clipboard.SetText(text);
-        }
+        private void Button_Click_3(object sender, RoutedEventArgs e) =>
+            Common.Clipboard.SetText(JsonConvert.SerializeObject(MsgRecords[ListView1.SelectedIndex].MsgReturn));
 
         private void StateFilterComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {

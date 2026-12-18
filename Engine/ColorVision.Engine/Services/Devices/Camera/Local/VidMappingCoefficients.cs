@@ -20,12 +20,22 @@ internal readonly record struct VidMappingCoefficients(double A, double B, doubl
 
     private double EvaluateUnchecked(double position) => (position + A) / (B * position + C) + D;
 
+    private static int ReadBoundary(JObject split) =>
+        split.Value<int?>("positionValue") ?? throw new FormatException("缺少 positionValue。");
+
+    internal static (int Minimum, int Maximum) SegmentRange(JObject mapping, int position)
+    {
+        if (mapping["VidNewVision"] is not JObject split) return (int.MinValue, int.MaxValue);
+        int boundary = ReadBoundary(split);
+        return position > boundary ? (boundary + 1, int.MaxValue) : (int.MinValue, boundary);
+    }
+
     internal static double Evaluate(JObject mapping, int position)
     {
         JToken coefficients = mapping;
         if (mapping["VidNewVision"] is JObject split)
         {
-            int boundary = split.Value<int?>("positionValue") ?? throw new FormatException("缺少 positionValue。");
+            int boundary = ReadBoundary(split);
             coefficients = split[position > boundary ? "longSighted" : "shortSighted"] ?? throw new FormatException("缺少 VID 分段系数。");
         }
         return Read(coefficients).Evaluate(position);
@@ -34,7 +44,7 @@ internal readonly record struct VidMappingCoefficients(double A, double B, doubl
     internal static int? FindFirstPosition(JObject mapping, double vid, int minimum, int maximum)
     {
         if (mapping["VidNewVision"] is not JObject split) return Read(mapping).FindClosestPosition(vid, minimum, maximum);
-        int boundary = split.Value<int?>("positionValue") ?? throw new FormatException("缺少 positionValue。");
+        int boundary = ReadBoundary(split);
         if (boundary >= minimum && FindOnBranch("shortSighted", minimum, Math.Min(boundary, maximum)) is int first)
             return first;
         return boundary < maximum ? FindOnBranch("longSighted", Math.Max(boundary + 1, minimum), maximum) : null;

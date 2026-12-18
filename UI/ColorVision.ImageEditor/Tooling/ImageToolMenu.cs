@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
 
@@ -7,6 +8,22 @@ namespace ColorVision.ImageEditor.Tooling;
 
 internal static class ImageToolMenu
 {
+    internal static void Attach(FrameworkElement owner, Func<object[]> createItems)
+    {
+        var menu = new ContextMenu();
+        owner.ContextMenu = menu;
+        // Populate before placement on mouse/keyboard open. Programmatic IsOpen skips that event.
+        owner.ContextMenuOpening += Populate;
+        menu.Opened += Populate;
+
+        void Populate(object sender, RoutedEventArgs e)
+        {
+            owner.ContextMenuOpening -= Populate;
+            menu.Opened -= Populate;
+            foreach (object item in createItems()) menu.Items.Add(item);
+        }
+    }
+
     internal static MenuItem CreateToggle(string header, object state, string property)
     {
         var item = new MenuItem { Header = header, IsCheckable = true };

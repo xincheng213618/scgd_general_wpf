@@ -38,14 +38,8 @@ namespace ColorVision.ImageEditor.EditorTools.Filters
         public event EventHandler? StateChanged;
         public bool HasExternalPersistence => _persistenceState != null;
 
-        public void RestoreDefaults() => State.CopyFrom(DisplayShaderFilterDefaultConfig.Current.State);
-
-        public void SaveAsDefault()
-        {
-            DisplayShaderFilterDefaultConfig defaults = DisplayShaderFilterDefaultConfig.Current;
-            defaults.UpdateFrom(State);
-            Settings.ImageSettingsPersistence.Save(defaults);
-        }
+        public void RestoreDefaults() => _context.ProcessingContext.DisplayEffects.Shader.RestoreDefaults();
+        public void SaveAsDefault() => _context.ProcessingContext.DisplayEffects.Shader.SaveAsDefault();
 
         public ToolBarLocal ToolBarLocal => ToolBarLocal.Right;
         public string? GuidId => nameof(DisplayShaderFilterEditorTool);
@@ -61,18 +55,15 @@ namespace ColorVision.ImageEditor.EditorTools.Filters
             {
                 DataContext = this
             };
-            _toolControl.EffectToggle.ContextMenu = new ContextMenu
-            {
-                Items =
-                {
-                    ImageToolMenu.CreateModeMenu(SettingsText.ChannelMode, () => State.ChannelMode, mode => State.ChannelMode = mode, SettingsText.FilterMode),
-                    ImageToolMenu.CreateToggle(SettingsText.Invert, State, nameof(DisplayShaderFilterState.Invert)),
-                    ImageToolMenu.CreateModeMenu(SettingsText.ThresholdMode, () => State.ThresholdMode, mode => State.ThresholdMode = mode, SettingsText.FilterMode),
-                    ImageToolMenu.CreateModeMenu(SettingsText.PseudoColorMode, () => State.PseudoColorMode, mode => State.PseudoColorMode = mode, SettingsText.FilterMode),
-                    new Separator(),
-                    new MenuItem { Header = Resources.ImageView_ContextSettings, Command = OpenSettingsCommand }
-                }
-            };
+            ImageToolMenu.Attach(_toolControl.EffectToggle, () =>
+            [
+                ImageToolMenu.CreateModeMenu(SettingsText.ChannelMode, () => State.ChannelMode, mode => State.ChannelMode = mode, SettingsText.FilterMode),
+                ImageToolMenu.CreateToggle(SettingsText.Invert, State, nameof(DisplayShaderFilterState.Invert)),
+                ImageToolMenu.CreateModeMenu(SettingsText.ThresholdMode, () => State.ThresholdMode, mode => State.ThresholdMode = mode, SettingsText.FilterMode),
+                ImageToolMenu.CreateModeMenu(SettingsText.PseudoColorMode, () => State.PseudoColorMode, mode => State.PseudoColorMode = mode, SettingsText.FilterMode),
+                new Separator(),
+                new MenuItem { Header = Resources.ImageView_ContextSettings, Command = OpenSettingsCommand }
+            ]);
             return _toolControl;
         }
 
@@ -138,7 +129,9 @@ namespace ColorVision.ImageEditor.EditorTools.Filters
             ObjectDisposedException.ThrowIf(_disposed, this);
             DebounceTimer.Cancel(_saveDebounceKey);
             _persistenceGeneration++;
-            _persistenceState = state ?? DisplayShaderFilterDefaultConfig.Current.State;
+            var target = state ?? DisplayShaderFilterDefaultConfig.Current.State;
+            if (_persistenceState == null) _context.ProcessingContext.DisplayEffects.Shader.AttachPersistenceOwner();
+            _persistenceState = target;
             _saveAction = saveAction ?? DisplayShaderFilterDefaultConfig.SaveCurrent;
             _isApplyingPersistenceState = true;
             try
@@ -164,7 +157,12 @@ namespace ColorVision.ImageEditor.EditorTools.Filters
 
         public void Save()
         {
-            if (_persistenceState == null || _disposed) return;
+            if (!_disposed) SavePersistence();
+        }
+
+        private void SavePersistence()
+        {
+            if (_persistenceState == null) return;
             DebounceTimer.Cancel(_saveDebounceKey);
             _persistenceState.CopyFrom(State);
             _saveAction?.Invoke();
@@ -190,14 +188,18 @@ namespace ColorVision.ImageEditor.EditorTools.Filters
         public void Dispose()
         {
             if (_disposed) return;
+            // A window close or a save callback can dispose its host again.
+            _disposed = true;
             try
             {
                 _window?.Close();
-                Save();
+                SavePersistence();
             }
             finally
             {
-                _disposed = true;
+                if (_persistenceState != null) _context.ProcessingContext.DisplayEffects.Shader.DetachPersistenceOwner();
+                _persistenceState = null;
+                _saveAction = null;
                 _persistenceGeneration++;
                 DebounceTimer.Cancel(_saveDebounceKey);
                 State.PropertyChanged -= State_PropertyChanged;

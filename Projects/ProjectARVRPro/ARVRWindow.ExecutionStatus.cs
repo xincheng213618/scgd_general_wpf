@@ -1,4 +1,4 @@
-using ColorVision.Engine.FlowProcessing;
+using FlowEngineLib;
 using ColorVision.UI.Controls;
 using System.ComponentModel;
 using System.Windows;
@@ -8,24 +8,32 @@ namespace ProjectARVRPro;
 
 public partial class ARVRWindow
 {
-    private void FlowControl_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    private void FlowEngine_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(flowControl.IsFlowRun))
-            UpdateTestButtonState();
+        if (!_isDisposed && e.PropertyName == nameof(flowEngine.IsRunning))
+            _ = Dispatcher.InvokeAsync(UpdateTestButtonState);
+    }
+
+    private Action? _testStop;
+
+    internal Action? CaptureTestStop()
+    {
+        if (_isDisposed || _isRunAllRunning || _isFlowStartPending || !flowEngine.IsRunning) return null;
+        return _currentFlowBatch is { } receipt ? receipt.RequestUserStop : flowEngine.CaptureStop();
     }
 
     private void UpdateTestButtonState()
     {
-        if (_isDisposed || _isRunAllRunning) return;
+        if (_isDisposed) return;
         Dispatcher.Invoke(() =>
         {
             bool deviceRunning = IsJsonVidRunning || _luxSession?.Request.SocketCode is "01" or "31";
             ExecutionToolbar.IsEnabled = !deviceRunning;
             ConfigurationActions.IsEnabled = !deviceRunning;
-            bool canStop = flowControl.IsFlowRun;
-            TestButton.Content = DisplayText.Get(canStop ? "停止" : "测试");
-            TestButton.IsEnabled = !IsJsonVidRunning && !_isFlowCompletionPending
-                && (canStop || _luxSession == null && !_isFlowStartPending && !_isFlowLifecycleActive && !IsResultExportPending);
+            _testStop = CaptureTestStop();
+            TestButton.Content = DisplayText.Get(_testStop != null ? "停止" : "测试");
+            TestButton.IsEnabled = !_isRunAllRunning && !IsJsonVidRunning && !_isFlowCompletionPending
+                && (_testStop != null || _luxSession == null && !_isFlowStartPending && !_isFlowLifecycleActive && !IsResultExportPending);
         });
     }
 

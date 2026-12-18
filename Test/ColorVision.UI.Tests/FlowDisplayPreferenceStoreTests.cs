@@ -1,6 +1,6 @@
 using ColorVision.Engine.FlowProcessing.Editor;
+using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Templates.Flow;
-using FlowEngineLib.Logical;
 using Microsoft.Data.Sqlite;
 using System.IO;
 using System.Windows;
@@ -70,7 +70,7 @@ public sealed class FlowDisplayPreferenceStoreTests
             WpfTestHost.Invoke(() =>
             {
                 using var canvas = new FlowEditorCanvas(new FlowEditorSettings()) { FlowViewPreferences = new(path) };
-                var step = new FlowRerouteNode();
+                var step = new LocalPoiNode();
                 step.Create();
                 canvas.NodeEditor.Nodes.Add(step);
                 Assert.True(FlowListProjection.Build(canvas.NodeEditor).PreferListByDefault);

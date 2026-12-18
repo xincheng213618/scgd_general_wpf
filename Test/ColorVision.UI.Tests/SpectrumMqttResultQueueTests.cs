@@ -38,6 +38,23 @@ public sealed class SpectrumMqttResultQueueTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ManualCurrentIsStoredInMilliampsRegardlessOfBackend(bool local)
+    {
+        var settings = JObject.Parse("""{"I":25}""").ToObject<DisplaySpectrumConfig>()!;
+        settings.UseLocalSpectrum = local;
+        Assert.Equal(25, settings.I);
+        settings.I = 1;
+        settings.UseLocalSpectrum = !local;
+        Assert.Equal(1, settings.ReadElectricalInputs().CurrentMilliamps);
+        var saved = JObject.FromObject(settings);
+        Assert.Equal(1, saved.Value<double>("I"));
+        Assert.Null(saved["ManualCurrentInput"]);
+        Assert.Equal(1, saved.ToObject<DisplaySpectrumConfig>()!.ManualCurrent);
+    }
+
     [Fact]
     public void SmuReadingsExpireWithoutReplacingThePersistedManualInputs()
     {
@@ -63,9 +80,11 @@ public sealed class SpectrumMqttResultQueueTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task EqeCommandUsesOneElectricalSnapshotAndTheDevicesDatabase(bool continuous)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task EqeCommandUsesOneElectricalSnapshotAndTheDevicesDatabase(bool continuous, bool useSmu)
     {
         IMqttClient transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
         var client = (SpectrumNdSelectionTests.CalibrationMqttClient)(object)transport;
@@ -81,7 +100,10 @@ public sealed class SpectrumMqttResultQueueTests
                 spectrum.Device.DisplayConfig.IsLuminousFluxMode = true;
                 spectrum.Device.DisplayConfig.IsWithND = true;
                 spectrum.Device.DisplayConfig.Divisor = 1.25;
-                spectrum.Device.ApplySmuReadings(stores.Original, 4.5, .75, () => true);
+                spectrum.Device.DisplayConfig.V = 5;
+                spectrum.Device.DisplayConfig.I = 1;
+                if (useSmu) spectrum.Device.ApplySmuReadings(stores.Original, 4.5, .75, () => true);
+                Assert.Equal(useSmu ? .00075 : .001, spectrum.Device.BuildLocalSpectrumParameters().Current);
             });
             stores.OnOpenOriginal = () =>
             {
@@ -94,7 +116,7 @@ public sealed class SpectrumMqttResultQueueTests
             JObject packet = JObject.Parse(await client.Commands.Reader.ReadAsync().AsTask().WaitAsync(Deadline));
             Assert.Equal(continuous ? "EQE.GetDataAuto" : "EQE.GetData", packet.Value<string>("EventName"));
             var parameters = Assert.IsType<JObject>(packet["params"]);
-            Assert.True(parameters.Value<bool>("IsWithND"));
+            Assert.Null(parameters["IsWithND"]);
             Assert.Equal(1.25, parameters.Value<double>("AFactor"));
             Assert.Equal("EQEData.json", parameters.Value<string>("OutputDataFilename"));
             var smuData = Assert.IsType<JObject>(parameters["SMUData"]);
@@ -102,10 +124,10 @@ public sealed class SpectrumMqttResultQueueTests
             Assert.Equal(row.Id, smuData.Value<int>("MasterId"));
             Assert.Equal(200, smuData.Value<int>("MasterResultType"));
             Assert.Equal(0, smuData.Value<int>("Channel"));
-            Assert.Equal(4.5f, row.VResult);
-            Assert.Equal(.75f, row.IResult);
-            Assert.Equal(4.5, smuData.Value<double>("V"));
-            Assert.Equal(.75, smuData.Value<double>("I"));
+            Assert.Equal(useSmu ? 4.5f : 5f, row.VResult);
+            Assert.Equal(useSmu ? .75f : 1f, row.IResult);
+            Assert.Equal(useSmu ? 4.5 : 5, smuData.Value<double>("V"));
+            Assert.Equal(useSmu ? .75 : 1, smuData.Value<double>("I"));
             var untouched = Assert.Single(stores.ReadReplacement());
             Assert.Equal(row.Id, untouched.Id);
             Assert.Equal(99f, untouched.VResult);
@@ -563,12 +585,11 @@ public sealed class SpectrumMqttResultQueueTests
                 using var engine = new FlowEngineControl(graph, false, new FlowNodeManager());
                 spectrum.Device.Config.SendTopic = node.GetSendTopic();
                 spectrum.Device.Config.SubscribeTopic = node.GetRecvTopic();
-                var completed = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-                engine.Finished += (_, args) => completed.TrySetResult(args);
                 MQActionEvent? sent = null;
                 start.OnPublish = action => sent = action;
 
-                Assert.True(engine.TryStartNode(start.NodeName, "spectrum-flow-test"));
+                var run = await engine.StartAsync(start.NodeName, "spectrum-flow-test");
+                Assert.True(run.Started);
                 CVMQTTRequest request = JsonConvert.DeserializeObject<CVMQTTRequest>(Assert.IsType<MQActionEvent>(sent).Message)!;
                 Assert.Equal("GetData", request.EventName);
                 string topic = Assert.Single(start.SubscribedTopics, candidate => candidate == node.GetRecvTopic());
@@ -579,7 +600,7 @@ public sealed class SpectrumMqttResultQueueTests
                 if (switchDatabase) stores.SwitchToReplacement(spectrum.Device);
 
                 Assert.True(node.DoServerStatusRecv(Response()));
-                Assert.Equal(StatusTypeEnum.Completed, (await completed.Task.WaitAsync(Deadline)).Status);
+                Assert.Equal(FlowStatus.Completed, (await run.Completion.WaitAsync(Deadline)).Status);
                 Assert.False(node.DoServerStatusRecv(Response()));
                 await ReplyContinuousInlineAsync(spectrum, client, .23f);
                 await marker.Task.WaitAsync(Deadline);

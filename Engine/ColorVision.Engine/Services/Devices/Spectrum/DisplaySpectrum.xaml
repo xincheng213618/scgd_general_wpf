@@ -86,7 +86,7 @@
                                     <CheckBox Margin="0,0,5,0" IsChecked="{Binding DisplayConfig.IsAutoIntTime}" />
                                     <TextBlock Text="{x:Static properties:Resources.AutoIntegra}" />
                                 </DockPanel>
-                                <DockPanel Margin="0,0,0,2">
+                                <DockPanel Margin="0,0,0,2" Visibility="{Binding IsLocalSpectrumBackend, Converter={StaticResource bool2VisibilityConverter}}">
                                     <CheckBox Margin="0,0,5,0" IsChecked="{Binding DisplayConfig.IsWithND}" />
                                     <TextBlock Text="ND" />
                                 </DockPanel>
@@ -100,21 +100,18 @@
                                 </DockPanel>
                             </UniformGrid>
                         </StackPanel>
-                        <DockPanel Visibility="{Binding DisplayConfig.IsLuminousFluxMode, Converter={StaticResource bool2VisibilityConverter}}">
-                            <StackPanel Orientation="Horizontal">
-                                <DockPanel>
-                                    <TextBlock Margin="0,0,5,0" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{x:Static properties:Resources.V}" />
-                                    <TextBlock Width="30" Block.TextAlignment="Center" DockPanel.Dock="Right" Text="V" />
-                                    <TextBox Width="50" BorderThickness="0,0,0,1" Text="{Binding DisplayConfig.V, StringFormat={}{0:F1}}" />
-                                </DockPanel>
-                                <DockPanel>
-                                    <TextBlock Margin="0,0,5,0" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{x:Static properties:Resources.I}" />
-                                    <TextBlock x:Name="SpectrumCurrentUnit" Width="30" Block.TextAlignment="Center" DockPanel.Dock="Right" Text="{Binding DisplayCurrentUnit}" />
-                                    <TextBox x:Name="SpectrumCurrentInput" Width="50" BorderThickness="0,0,0,1" Text="{Binding DisplayCurrent, StringFormat={}{0:G7}}" />
-
-                                </DockPanel>
+                        <UniformGrid Columns="2" Margin="0,2,0,4" Visibility="{Binding DisplayConfig.IsLuminousFluxMode, Converter={StaticResource bool2VisibilityConverter}}">
+                            <StackPanel Margin="0,0,5,0">
+                                <TextBlock x:Name="SpectrumVoltageUnit" Text="{display:EngineLang Key='电压 (V)'}" />
+                                <TextBox AutomationProperties.LabeledBy="{Binding ElementName=SpectrumVoltageUnit}" BorderThickness="0,0,0,1"
+                                         Text="{Binding DisplayConfig.V, StringFormat={}{0:G7}, ValidatesOnExceptions=True}" />
                             </StackPanel>
-                        </DockPanel>
+                            <StackPanel Margin="5,0,0,0">
+                                <TextBlock x:Name="SpectrumCurrentUnit" Text="{display:EngineLang Key='电流 (mA)'}" />
+                                <TextBox x:Name="SpectrumCurrentInput" AutomationProperties.LabeledBy="{Binding ElementName=SpectrumCurrentUnit}" BorderThickness="0,0,0,1"
+                                         Text="{Binding DisplayConfig.I, StringFormat={}{0:G7}, ValidatesOnExceptions=True}" />
+                            </StackPanel>
+                        </UniformGrid>
                         <StackPanel Margin="0,0,0,5">
                             <StackPanel Orientation="Horizontal">
                                 <Button x:Name="btn_oneTest" Margin="2" Click="Button_Click_OneTest" Content="{x:Static properties:Resources.SingleTest}" />
@@ -137,49 +134,8 @@
                                     <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}"/>
                                 </Button>
                                 <Button x:Name="btn_resetDark" Margin="2" HorizontalAlignment="Left" Click="Button_Click_Reset_Dark" Content="{display:EngineLang Key='重置'}"
-                                        ToolTip="{display:EngineLang Key='清除当前连接的暗数据，并关闭自动校零和自适应暗校正。'}"
+                                        ToolTip="{display:EngineLang Key='清除此光谱仪保存的暗谱和自适应暗表，并关闭自动校零和自适应暗校正。'}"
                                         Visibility="{Binding IsLocalSpectrumBackend, Converter={StaticResource bool2VisibilityConverter}}" />
-                            </DockPanel>
-
-                            <DockPanel Margin="0,2">
-                                <DockPanel.Style>
-                                    <Style TargetType="DockPanel">
-                                        <Setter Property="Visibility" Value="Collapsed" />
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding Config.NDConfig.HasConfiguredWheel}" Value="True">
-                                                <Setter Property="Visibility" Value="Visible" />
-                                            </DataTrigger>
-                                            <MultiDataTrigger>
-                                                <MultiDataTrigger.Conditions>
-                                                    <Condition Binding="{Binding IsLocalSpectrumBackend}" Value="False" />
-                                                    <Condition Binding="{Binding DisplayConfig.IsWithND}" Value="True" />
-                                                </MultiDataTrigger.Conditions>
-                                                <Setter Property="Visibility" Value="Visible" />
-                                            </MultiDataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </DockPanel.Style>
-                                <Button x:Name="ReadNDPortButton" Click="GetNDport_Click" Content="{x:Static properties:Resources.FilterWheelReadPosition}" DockPanel.Dock="Right" />
-                                <Button x:Name="ChangeNDPortButton" Click="NDport_Click" Content="{x:Static properties:Resources.ChangeNDPort}" DockPanel.Dock="Right">
-                                    <Button.Style>
-                                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                                            <Style.Triggers>
-                                                <DataTrigger Binding="{Binding SelectedItem, ElementName=ComboBoxNDPort}" Value="{x:Null}">
-                                                    <Setter Property="IsEnabled" Value="False" />
-                                                </DataTrigger>
-                                            </Style.Triggers>
-                                        </Style>
-                                    </Button.Style>
-                                </Button>
-                                <TextBlock Text="{x:Static properties:Resources.NDFilterPosition}" />
-                                <ComboBox x:Name="ComboBoxNDPort"
-                                          MinWidth="96"
-                                          Margin="5,0"
-                                          DisplayMemberPath="HoleName"
-                                          Style="{StaticResource ComboBox.Small}"
-                                          SelectedValue="{Binding DisplayConfig.PortNum, Mode=OneWay}"
-                                          SelectedValuePath="HoleIndex"
-                                          SelectionChanged="NdPort_SelectionChanged" />
                             </DockPanel>
                         </StackPanel>
                         <StackPanel Margin="0,0,0,5" Orientation="Horizontal" Visibility="{Binding Config.IsShutterEnable, Converter={StaticResource bool2VisibilityConverter}}">

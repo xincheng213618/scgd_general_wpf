@@ -181,6 +181,35 @@ namespace Conoscope.Core
         public string ContrastWhiteReferenceDisplayName { get => _ContrastWhiteReferenceDisplayName; set { _ContrastWhiteReferenceDisplayName = value ?? string.Empty; OnPropertyChanged(); } }
         private string _ContrastWhiteReferenceDisplayName = string.Empty;
 
+        // Publish the complete reference before an observer can read or save it.
+        internal void SetColorDifferenceFiles(string uPath, string vPath, string? displayName)
+        {
+            _ColorDifferenceReferenceUMatPath = uPath;
+            _ColorDifferenceReferenceVMatPath = vPath;
+            _ColorDifferenceReferenceDisplayName = displayName ?? string.Empty;
+            OnPropertyChanged(nameof(ColorDifferenceReferenceUMatPath));
+            OnPropertyChanged(nameof(ColorDifferenceReferenceVMatPath));
+            OnPropertyChanged(nameof(ColorDifferenceReferenceDisplayName));
+        }
+
+        internal void SetContrastFile(ContrastReferenceKind kind, string path, string? displayName)
+        {
+            if (kind == ContrastReferenceKind.Black)
+            {
+                _ContrastBlackReferenceYMatPath = path;
+                _ContrastBlackReferenceDisplayName = displayName ?? string.Empty;
+                OnPropertyChanged(nameof(ContrastBlackReferenceYMatPath));
+                OnPropertyChanged(nameof(ContrastBlackReferenceDisplayName));
+            }
+            else
+            {
+                _ContrastWhiteReferenceYMatPath = path;
+                _ContrastWhiteReferenceDisplayName = displayName ?? string.Empty;
+                OnPropertyChanged(nameof(ContrastWhiteReferenceYMatPath));
+                OnPropertyChanged(nameof(ContrastWhiteReferenceDisplayName));
+            }
+        }
+
         [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
         public ObservableCollection<ConoscopeNdCalibrationBinding> NdCalibrationBindings
         {
@@ -278,6 +307,13 @@ namespace Conoscope.Core
     /// </summary>
     public sealed class AdvancedExportSettings
     {
+        internal AdvancedExportSettings Copy()
+        {
+            var copy = (AdvancedExportSettings)MemberwiseClone();
+            copy.Channels = Channels == null ? [] : [.. Channels];
+            return copy;
+        }
+
         internal static double NormalizeStep(double value, double maximum)
             => double.IsFinite(value) ? Math.Clamp(value, ConoscopeExportService.MinimumStepDegrees, maximum) : 1;
 

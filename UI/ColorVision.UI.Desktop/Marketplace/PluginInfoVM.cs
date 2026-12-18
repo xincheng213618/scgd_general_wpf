@@ -8,6 +8,7 @@ using ColorVision.UI.Plugins;
 using log4net;
 using System.IO;
 using System.Globalization;
+using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -100,8 +101,8 @@ namespace ColorVision.UI.Desktop.Marketplace
             Name = Resources.ResourceManager.GetString($"MarketplacePluginName_{pluginInfo.Manifest.Id}", CultureInfo.CurrentUICulture) ?? pluginInfo.Name;
             Description = Resources.ResourceManager.GetString($"MarketplacePluginDescription_{pluginInfo.Manifest.Id}", CultureInfo.CurrentUICulture) ?? pluginInfo.Description;
             PackageName = pluginInfo.Manifest.Id;
-            AssemblyVersion = pluginInfo.AssemblyVersion;
-            AssemblyBuildDate = pluginInfo.AssemblyBuildDate;
+            AssemblyVersion = GetInstalledVersion(pluginInfo);
+            AssemblyBuildDate = pluginInfo.Assembly == null ? null : pluginInfo.AssemblyBuildDate;
 
             // Icon is now lazy-loaded from PluginInfo, with fallback to default
             Icon = pluginInfo.Icon ?? MarketplaceClient.GetDefaultPluginIcon();
@@ -125,6 +126,20 @@ namespace ColorVision.UI.Desktop.Marketplace
 
 
 
+        }
+
+        private static Version? GetInstalledVersion(PluginInfo plugin)
+        {
+            // Both packagers publish the entry DLL's FileVersion. Only trust the current load, not saved assembly metadata.
+            if (plugin.Assembly is { } assembly)
+            {
+                if (Version.TryParse(assembly.GetCustomAttribute<AssemblyFileVersionAttribute>()?.Version, out var fileVersion))
+                    return fileVersion;
+                if (assembly.GetName().Version is { } assemblyVersion)
+                    return assemblyVersion;
+            }
+
+            return Version.TryParse(plugin.Manifest.Version, out var declared) ? declared : null;
         }
 
         private void RaiseUpdateCommandCanExecuteChanged()
@@ -162,7 +177,7 @@ namespace ColorVision.UI.Desktop.Marketplace
 
         public void OpenLocalPath()
         {
-            string localPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Plugins", PackageName);
+            string localPath = PluginInfo.PluginDirectory;
             log.Info($"OpenLocalPath:{localPath}");
             PlatformHelper.OpenFolder(localPath);
         }

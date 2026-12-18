@@ -28,7 +28,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
 
         internal static MeasureResultImgModel SaveInteractiveModel(MySqlConnectedEndpoint endpoint, string serialNumber,
             LocalCameraCaptureResult capture, CameraRunParam? cameraParameters, CalibrationParam? calibration, bool isAutoExposure) =>
-            MeasureImgResultDao.ExecuteWithLegacyNdPortRepair(endpoint, db =>
+            MeasureImgResultDao.ExecuteWithLegacyColumnRepair(endpoint, db =>
             {
                 db.Ado.BeginTran();
                 try

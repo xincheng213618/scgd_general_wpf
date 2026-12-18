@@ -1,17 +1,22 @@
 using System;
 using System.IO;
 using System.Linq;
+using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
 
 namespace cvColorVision;
 
-/// <summary>Persists complete adaptive dark tables by spectrometer serial number.</summary>
+/// <summary>One measured dark spectrum containing only valid detector samples.</summary>
+public sealed record SpectrumMeasuredDark(int DeviceType, float IntegralTime, int NumberOfAverage, ReadOnlyMemory<float> Samples);
+
+/// <summary>Persists the measured zero and optional adaptive calibration in one file per spectrometer.</summary>
 public sealed class SpectrumAdaptiveDarkStore
 {
     private const string FolderName = "Spectrometer";
     private const ulong FileMagic = 0x00004B5241445643; // CVDARK followed by two zero bytes.
     private const int FileVersion = 1;
+    private const int MeasuredVersion = 2;
     private readonly string storageDirectory;
     private readonly string[] legacyDirectories;
 
@@ -31,20 +36,113 @@ public sealed class SpectrumAdaptiveDarkStore
             .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
     }
 
-    public SpectrumAdaptiveDarkTable? Load(string serialNumber)
+    private FileStream? Open(string fileName)
     {
-        string fileName = GetFileName(serialNumber);
-        using FileStream? stored = OpenIfPresent(Path.Combine(storageDirectory, fileName));
+        FileStream? stored = OpenIfPresent(Path.Combine(storageDirectory, fileName));
         if (stored != null)
-            return Read(stored);
+            return stored;
 
         foreach (string directory in legacyDirectories)
         {
-            using FileStream? legacy = OpenIfPresent(Path.Combine(directory, fileName));
+            FileStream? legacy = OpenIfPresent(Path.Combine(directory, fileName));
             if (legacy != null)
-                return Read(legacy);
+                return legacy;
         }
         return null;
+    }
+
+    public SpectrumAdaptiveDarkTable? Load(string serialNumber)
+    {
+        using var file = Open(GetFileName(serialNumber));
+        if (file == null) return null;
+        if (ReadMeasured(file, serialNumber) != null && file.Position == file.Length) return null;
+        return Read(file);
+    }
+
+    // V2 prefixes the unmodified V1 or legacy table with one measured zero. A measurement
+    // may exist without any table. Replacing either part must preserve the other verbatim.
+    private static byte[]? ReadMeasuredBlock(FileStream? file)
+    {
+        if (file == null || file.Length < sizeof(ulong)) return null;
+        using var reader = new BinaryReader(file, Encoding.UTF8, leaveOpen: true);
+        if (reader.ReadUInt64() != FileMagic)
+        {
+            file.Position = 0;
+            return null;
+        }
+        if (file.Length - file.Position < sizeof(int))
+            throw InvalidFile(file, "incomplete dark calibration header");
+        int version = reader.ReadInt32();
+        if (version == FileVersion)
+        {
+            file.Position = 0;
+            return null;
+        }
+        if (version != MeasuredVersion || file.Length - file.Position < sizeof(int))
+            throw InvalidFile(file, "invalid dark calibration header");
+        int size = reader.ReadInt32();
+        if (size is <= SHA256.HashSizeInBytes or > 16384 || file.Length - file.Position < size)
+            throw InvalidFile(file, "invalid measured dark length");
+        return reader.ReadBytes(size);
+    }
+
+    public SpectrumMeasuredDark? LoadMeasured(string serialNumber)
+    {
+        using var file = Open(GetFileName(serialNumber));
+        return file == null ? null : ReadMeasured(file, serialNumber);
+    }
+
+    private static SpectrumMeasuredDark? ReadMeasured(FileStream file, string serialNumber)
+    {
+        if (file.Length < sizeof(ulong)) throw InvalidFile(file, "incomplete data");
+        if (ReadMeasuredBlock(file) is not { } block) return null;
+        int length = block.Length - SHA256.HashSizeInBytes;
+        if (!SHA256.HashData(block.AsSpan(0, length)).AsSpan().SequenceEqual(block.AsSpan(length)))
+            throw InvalidFile(file, "measured dark checksum mismatch");
+        using var payload = new MemoryStream(block, 0, length, writable: false);
+        using var reader = new BinaryReader(payload, Encoding.UTF8);
+        if (!string.Equals(reader.ReadString(), serialNumber, StringComparison.OrdinalIgnoreCase))
+            throw InvalidFile(file, "measured dark serial number mismatch");
+        int type = reader.ReadInt32();
+        float time = reader.ReadSingle();
+        int average = reader.ReadInt32();
+        int count = reader.ReadInt32();
+        if (count is < 1 or > SpectrumAdaptiveDarkTable.MaximumSampleCount || payload.Length - payload.Position != count * sizeof(float))
+            throw InvalidFile(file, "invalid measured dark sample count");
+        float[] samples = new float[count];
+        for (int i = 0; i < count; i++) samples[i] = reader.ReadSingle();
+        var measured = new SpectrumMeasuredDark(type, time, average, samples);
+        Validate(measured);
+        return measured;
+    }
+
+    private static void Validate(SpectrumMeasuredDark measured)
+    {
+        if (!SpectrumAdaptiveDarkTable.IsNativeIntegrationTime(measured.IntegralTime) || measured.NumberOfAverage < 1 ||
+            measured.Samples.Length is < 1 or > SpectrumAdaptiveDarkTable.MaximumSampleCount)
+            throw new InvalidDataException("Invalid measured dark acquisition parameters.");
+        foreach (float sample in measured.Samples.Span)
+            if (!float.IsFinite(sample)) throw new InvalidDataException("Invalid measured dark sample.");
+    }
+
+    public void SaveMeasured(string serialNumber, SpectrumMeasuredDark measured, CancellationToken cancellationToken = default)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+        ArgumentNullException.ThrowIfNull(measured);
+        Validate(measured);
+        string fileName = GetFileName(serialNumber);
+        using var payload = new MemoryStream();
+        using (var writer = new BinaryWriter(payload, Encoding.UTF8, leaveOpen: true))
+        {
+            writer.Write(serialNumber);
+            writer.Write(measured.DeviceType);
+            writer.Write(measured.IntegralTime);
+            writer.Write(measured.NumberOfAverage);
+            writer.Write(measured.Samples.Length);
+            foreach (float sample in measured.Samples.Span) writer.Write(sample);
+        }
+        payload.Write(SHA256.HashData(payload.GetBuffer().AsSpan(0, (int)payload.Length)));
+        Write(fileName, null, payload.ToArray(), cancellationToken);
     }
 
     public void Save(string serialNumber, SpectrumAdaptiveDarkTable table, CancellationToken cancellationToken = default)
@@ -53,11 +151,11 @@ public sealed class SpectrumAdaptiveDarkStore
         if (!table.HasKnownSampleCount)
             throw new ArgumentException("A legacy adaptive dark table has no recorded sample count.", nameof(table));
 
-        Write(GetFileName(serialNumber), table, cancellationToken);
+        Write(GetFileName(serialNumber), table, null, cancellationToken);
     }
 
     /// <summary>Persists an empty state for this serial number, including when a legacy file exists.</summary>
-    public void Clear(string serialNumber) => Write(GetFileName(serialNumber), null, CancellationToken.None);
+    public void Clear(string serialNumber) => Write(GetFileName(serialNumber), null, null, CancellationToken.None);
 
     private static SpectrumAdaptiveDarkTable? Read(FileStream stream)
     {
@@ -119,7 +217,7 @@ public sealed class SpectrumAdaptiveDarkStore
         return new SpectrumAdaptiveDarkTable(times, samples, hasKnownSampleCount);
     }
 
-    private void Write(string fileName, SpectrumAdaptiveDarkTable? table, CancellationToken cancellationToken)
+    private void Write(string fileName, SpectrumAdaptiveDarkTable? table, byte[]? measured, CancellationToken cancellationToken)
     {
         cancellationToken.ThrowIfCancellationRequested();
         Directory.CreateDirectory(storageDirectory);
@@ -131,17 +229,33 @@ public sealed class SpectrumAdaptiveDarkStore
             using (temporary)
             {
                 using BinaryWriter writer = new(temporary, Encoding.UTF8, leaveOpen: true);
-                int rowCount = table?.RowCount ?? 0;
-                writer.Write(FileMagic);
-                writer.Write(FileVersion);
-                writer.Write(rowCount);
-                writer.Write(table?.StoredSampleCount ?? 0);
-                for (int row = 0; table != null && row < rowCount; row++)
+                using var previous = table != null || measured != null ? Open(fileName) : null;
+                var existing = ReadMeasuredBlock(previous);
+                if ((measured ?? existing) is { } block)
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    writer.Write(table.GetTime(row));
-                    foreach (float sample in table.GetSamples(row))
-                        writer.Write(sample);
+                    writer.Write(FileMagic);
+                    writer.Write(MeasuredVersion);
+                    writer.Write(block.Length);
+                    writer.Write(block);
+                }
+                if (measured != null)
+                {
+                    previous?.CopyTo(temporary);
+                }
+                else
+                {
+                    int rowCount = table?.RowCount ?? 0;
+                    writer.Write(FileMagic);
+                    writer.Write(FileVersion);
+                    writer.Write(rowCount);
+                    writer.Write(table?.StoredSampleCount ?? 0);
+                    for (int row = 0; table != null && row < rowCount; row++)
+                    {
+                        cancellationToken.ThrowIfCancellationRequested();
+                        writer.Write(table.GetTime(row));
+                        foreach (float sample in table.GetSamples(row))
+                            writer.Write(sample);
+                    }
                 }
                 writer.Flush();
                 temporary.Flush(flushToDisk: true);
@@ -247,5 +361,5 @@ public sealed class SpectrumAdaptiveDarkStore
     }
 
     private static InvalidDataException InvalidFile(FileStream stream, string reason, Exception? inner = null) =>
-        new($"Invalid adaptive dark table '{stream.Name}': {reason}.", inner);
+        new($"Invalid spectrum dark calibration '{stream.Name}': {reason}.", inner);
 }

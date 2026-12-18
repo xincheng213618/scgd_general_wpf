@@ -23,6 +23,25 @@ public sealed class AlgorithmReleaseGateTests
     ];
 
     [Fact]
+    public void DefaultRuntimeSharesFrozenStandardContractsWhileCustomCatalogsStayIndependent()
+    {
+        var id = StandardAlgorithmIds.Invert;
+        var standard = StandardAlgorithmCatalog.BuiltIn.Contracts[id];
+        Assert.True(ImageAlgorithmPlatform.Catalog.TryResolve(id, out var registered));
+        Assert.Same(standard, registered);
+
+        var custom = StandardAlgorithmCatalog.Create();
+        Assert.True(custom.TryResolve(id, out var copy));
+        Assert.NotSame(standard, copy);
+        Assert.True(StandardAlgorithmAdapterContract.IsCompatible(copy!));
+        Assert.False(StandardAlgorithmAdapterContract.IsCompatible(standard with { MaximumInputCount = 2 }));
+        var extra = standard with { Id = new AlgorithmId("test.extra"), Presentation = null };
+        custom.Register(extra);
+        Assert.False(ImageAlgorithmPlatform.Catalog.TryResolve(extra.Id, out _));
+        Assert.False(StandardAlgorithmAdapterContract.IsCompatible(extra));
+    }
+
+    [Fact]
     public void DefaultCatalogRetainsExperimentalDescriptorsButRuntimeCannotExecuteThem()
     {
         AlgorithmRuntime runtime = ImageAlgorithmPlatform.Runtime;

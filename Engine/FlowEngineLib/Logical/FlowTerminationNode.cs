@@ -1,7 +1,7 @@
 using FlowEngineLib.Base;
 using ST.Library.UI.NodeEditor;
 using System;
-using System.Drawing;
+using System.Collections.Generic;
 
 namespace FlowEngineLib.Logical;
 
@@ -47,15 +47,19 @@ public sealed class FlowTerminationNode : CVDeviceNode
 	{
 		terminationStatus = FlowTerminationStatus.Completed;
 		reason = "流程主动结束";
-		AutoSize = false;
-		Width = StandardNodeWidth;
-		Height = StandardNodeMinHeight;
+		UseEndCapStyle();
 	}
+
+	private static readonly STNodeEndCap ExitShape = new(StandardNodeWidth, roundRight: true);
+	protected override STNodeEndCap EndCap => ExitShape;
+
+	protected override string GetEndCapDetail(IReadOnlyDictionary<string, byte[]> savedProperties) =>
+		Enum.TryParse(ReadPreviewValue("结束状态", savedProperties), out FlowTerminationStatus saved)
+			? saved.ToString() : GetCompactSummaryValue();
 
 	protected override void OnCreate()
 	{
 		base.OnCreate();
-		TitleColor = Color.FromArgb(200, Color.Firebrick);
 		STNodeOption input = InputOptions.Add("IN", typeof(CVStartCFC), bSingle: true);
 		input.DataTransfer += Input_DataTransfer;
 	}
@@ -66,15 +70,13 @@ public sealed class FlowTerminationNode : CVDeviceNode
 
 	private void Input_DataTransfer(object sender, STNodeOptionEventArgs e)
 	{
-		if (e.Status != ConnectionStatus.Connected || e.Data is not CVStartCFC start)
+		if (e.Status != ConnectionStatus.Connected || e.Data is not CVStartCFC start
+			|| start.FlowStatus is FlowStatus.Paused or FlowStatus.Ready)
 		{
 			return;
 		}
 
-		if (start.TryDoFinishing(() => ApplyTermination(start)))
-		{
-			start.FireFinished();
-		}
+		start.TryFinish(() => ApplyTermination(start));
 	}
 
 	private void ApplyTermination(CVStartCFC start)
@@ -87,13 +89,13 @@ public sealed class FlowTerminationNode : CVDeviceNode
 		switch (TerminationStatus)
 		{
 		case FlowTerminationStatus.Completed:
-			start.SetStatusType(StatusTypeEnum.Completed);
+			start.FlowStatus = FlowStatus.Completed;
 			break;
 		case FlowTerminationStatus.Failed:
 			start.Failed(Reason, Title, terminationTime, NodeID);
 			break;
 		case FlowTerminationStatus.Canceled:
-			start.SetStatusType(StatusTypeEnum.Canceled);
+			start.FlowStatus = FlowStatus.Canceled;
 			break;
 		case FlowTerminationStatus.OverTime:
 			start.OverTime(Title, terminationTime, NodeID);

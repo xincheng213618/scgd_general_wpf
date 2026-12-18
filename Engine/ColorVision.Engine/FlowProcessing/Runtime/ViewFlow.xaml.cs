@@ -6,7 +6,6 @@ using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.Editor;
 using ColorVision.Engine.FlowProcessing.Integration;
 using ColorVision.Engine.FlowProcessing.PostProcess;
-using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services.RC;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
@@ -52,7 +51,6 @@ namespace ColorVision.Engine.FlowProcessing
         public RelayCommand ClearCommand { get; set; }
         public RelayCommand SaveCommand { get; set; }
         public RelayCommand VersionHistoryCommand { get; set; }
-        public RelayCommand IncidentManagementCommand { get; set; }
 
         public RelayCommand AutoAlignmentCommand { get; set; }
 
@@ -65,39 +63,16 @@ namespace ColorVision.Engine.FlowProcessing
 
 
         public STNodeEditor STNodeEditorMain => EditorCanvas.NodeEditor;
-        public FlowControl FlowControl => _isStandalone ? _standaloneFlowControl! : FlowEngineManager.FlowControl;
         public CVCommonNode? LastNode => _executionSession.LastNode;
         public bool IsStandalone => _isStandalone;
         public bool IsExecutionActive =>
-            FlowControl.IsFlowRun || _executionSession.IsRunActive;
-        public bool IsExecutionStopping => _executionSession.IsStopRequested;
-        public bool IsExecutionProgressIndeterminate => IsStandalone || !FlowControl.IsFlowRun || IsExecutionStopping;
+            FlowEngineControl.IsRunning || _executionSession.IsRunActive;
+        public bool IsExecutionStopping => _executionSession.IsStopRequested || FlowEngineControl.IsStopping;
+        public bool CanStopFlow => IsExecutionActive && !IsExecutionStopping;
+        public bool IsExecutionProgressIndeterminate => IsStandalone || !FlowEngineControl.IsRunning || IsExecutionStopping;
         private bool CanEditFlow => !IsExecutionActive && STNodeEditorMain.EnableEdit;
         public bool IsCurrentBatchActive =>
             _executionSession.IsCurrentBatchActive;
-
-        /// <summary>
-        /// The graph engine has stopped. Post-processing may still be running.
-        /// </summary>
-        public event EventHandler<FlowControlData>? EngineExecutionCompleted
-        {
-            add => _executionSession.EngineExecutionCompleted += value;
-            remove => _executionSession.EngineExecutionCompleted -= value;
-        }
-
-        /// <summary>
-        /// Compatibility alias for <see cref="EngineExecutionCompleted"/>.
-        /// This event does not represent the final business outcome.
-        /// </summary>
-        [Obsolete(
-            "FlowExecutionCompleted reports graph-engine completion only. "
-            + "Use EngineExecutionCompleted for that phase, or RunFinalized "
-            + "for the final business outcome.")]
-        public event EventHandler<FlowControlData>? FlowExecutionCompleted
-        {
-            add => _executionSession.EngineExecutionCompleted += value;
-            remove => _executionSession.EngineExecutionCompleted -= value;
-        }
 
         /// <summary>
         /// The graph engine and all post-processing have reached a final
@@ -117,7 +92,6 @@ namespace ColorVision.Engine.FlowProcessing
         }
 
         private readonly bool _isStandalone;
-        private readonly FlowControl? _standaloneFlowControl;
         private readonly FlowNodeManager? _standaloneNodeManager;
         private readonly FlowNodeContextMenuService _nodeContextMenuService;
         private readonly FlowExecutionNavigator _executionNavigator;
@@ -145,15 +119,17 @@ namespace ColorVision.Engine.FlowProcessing
             }
 
             // Read the current session when delivered; a queued engine notification may belong to an earlier phase.
+            EditorCanvas.SetExecutionReadOnly(IsExecutionActive);
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExecutionActive)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExecutionStopping)));
+            PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(CanStopFlow)));
             PropertyChanged?.Invoke(this, new PropertyChangedEventArgs(nameof(IsExecutionProgressIndeterminate)));
             CommandManager.InvalidateRequerySuggested();
         }
 
-        private void FlowControl_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+        private void FlowEngineControl_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(FlowControl.IsFlowRun))
+            if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName is nameof(FlowEngineControl.IsRunning) or nameof(FlowEngineControl.IsStopping))
                 NotifyExecutionStateChanged();
         }
 
@@ -196,7 +172,6 @@ namespace ColorVision.Engine.FlowProcessing
             {
                 _standaloneNodeManager = new FlowNodeManager();
                 FlowEngineControl = new FlowEngineControl(false, _standaloneNodeManager);
-                _standaloneFlowControl = new FlowControl(MQTTControl.GetInstance(), FlowEngineControl);
             }
             else
             {
@@ -217,15 +192,13 @@ namespace ColorVision.Engine.FlowProcessing
             AutoSizeCommand = new RelayCommand(a => _layoutService.FitToViewport(), _ => !EditorCanvas.IsListView);
             RefreshCommand = new RelayCommand(_ => RefreshDocument(confirmReplacement: false));
             RunFlowCommand = new RelayCommand(a => RunFlow(), _ => !IsExecutionActive);
-            StopFlowCommand = new RelayCommand(a => StopFlow(), _ => IsExecutionActive && !IsExecutionStopping);
+            StopFlowCommand = new RelayCommand(a => StopFlow(), _ => CanStopFlow);
             ClearCommand = new RelayCommand(a => Clear(), _ => CanEditFlow);
             SaveCommand = new RelayCommand(a => Save());
             VersionHistoryCommand = new RelayCommand(
                 _ => ShowVersionHistory(),
                 _ => GetActiveFlowParam()?.FlowKey != null
                     && !IsExecutionActive);
-            IncidentManagementCommand =
-                new RelayCommand(_ => ShowIncidentManagement());
             AutoAlignmentCommand = new RelayCommand(a => AutoAlignment(), _ => CanEditFlow && !EditorCanvas.IsListView);
             OpenFlowTemplateCommand = new RelayCommand(a => OpenFlowTemplate());
             NewFlowCommand =
@@ -281,7 +254,7 @@ namespace ColorVision.Engine.FlowProcessing
                     menuItem.ItemsSource = STNodeEditorMain.UndoHistory;
             }));
             DataContext = this;
-            FlowControl.PropertyChanged += FlowControl_PropertyChanged;
+            FlowEngineControl.PropertyChanged += FlowEngineControl_PropertyChanged;
             EditorCanvas.ResetCanvasInteractionMode();
         }
 
@@ -572,38 +545,20 @@ namespace ColorVision.Engine.FlowProcessing
                 throw new InvalidOperationException(result.FailureReason);
         }
 
-        private void ShowIncidentManagement()
+        private bool FocusIncidentNode(FlowIncidentDetail detail)
         {
-            bool FocusIncidentNode(FlowIncidentDetail detail)
-            {
-                FlowParam? activeFlow = GetActiveFlowParam();
-                FlowRunRecord? incidentRun = detail.Run;
-                if (activeFlow == null || incidentRun == null)
-                    return false;
+            FlowParam? activeFlow = GetActiveFlowParam();
+            FlowRunRecord? incidentRun = detail.Run;
+            if (activeFlow == null || incidentRun == null)
+                return false;
 
-                bool isSameFlow =
-                    !string.IsNullOrWhiteSpace(activeFlow.FlowKey)
-                    && string.Equals(
-                        activeFlow.FlowKey,
-                        incidentRun.FlowKey,
-                        StringComparison.Ordinal);
-                if (!isSameFlow
-                    && (activeFlow.Id <= 0
-                        || activeFlow.Id != incidentRun.TemplateId))
-                {
-                    return false;
-                }
+            bool isSameFlow = !string.IsNullOrWhiteSpace(activeFlow.FlowKey)
+                && string.Equals(activeFlow.FlowKey, incidentRun.FlowKey, StringComparison.Ordinal);
+            if (!isSameFlow && (activeFlow.Id <= 0 || activeFlow.Id != incidentRun.TemplateId))
+                return false;
 
-                DockViewManager.GetInstance().ActiveView(this);
-                return _executionNavigator.TryFocusExecutionNode(
-                    detail.Incident.NodeId);
-            }
-
-            new FlowIncidentManagementWindow(FocusIncidentNode)
-            {
-                Owner = Application.Current.GetActiveWindow(),
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            }.Show();
+            DockViewManager.GetInstance().ActiveView(this);
+            return _executionNavigator.TryFocusExecutionNode(detail.Incident.NodeId);
         }
 
         internal Task RefreshRuntimeAsync(FlowWorkspaceReplacementMode replacementMode = FlowWorkspaceReplacementMode.PreserveChanges)
@@ -624,21 +579,11 @@ namespace ColorVision.Engine.FlowProcessing
             return _executionSession.SelectFlowTemplateAsync(flowTemplate, allowEmptyFlow, replacementMode);
         }
 
-        internal Task<FlowControlData?> RunFlowAndWaitAsync(
-            TemplateModel<FlowParam>? flowTemplate = null)
-        {
-            return _executionSession.RunFlowAndWaitAsync(flowTemplate: flowTemplate);
-        }
-
-        internal Task<FlowRunFinalizedData?> RunFlowAndWaitForFinalizationAsync(
+        internal Task<FlowRunFinalizedData?> RunFlowAsync(
             TemplateModel<FlowParam>? flowTemplate = null,
-            bool reportStartupFailures = false,
             TimeSpan? executionTimeout = null,
-            CancellationToken cancellationToken = default)
-        {
-            return _executionSession.RunFlowAndWaitForFinalizationAsync(flowTemplate: flowTemplate,
-                reportStartupFailures: reportStartupFailures, executionTimeout: executionTimeout, cancellationToken: cancellationToken);
-        }
+            CancellationToken cancellationToken = default) =>
+            _executionSession.RunFlowAsync(flowTemplate: flowTemplate, executionTimeout: executionTimeout, cancellationToken: cancellationToken);
 
         public void Clear()
         {
@@ -1127,7 +1072,7 @@ namespace ColorVision.Engine.FlowProcessing
         {
             if (_disposed) return;
             _disposed = true;
-            FlowControl.PropertyChanged -= FlowControl_PropertyChanged;
+            FlowEngineControl.PropertyChanged -= FlowEngineControl_PropertyChanged;
             if (_isStandalone)
             {
                 StopStandaloneFlow();
@@ -1137,8 +1082,7 @@ namespace ColorVision.Engine.FlowProcessing
             }
             else
             {
-                if (FlowEngineManager.FlowControl?.IsFlowRun == true)
-                    FlowEngineManager.FlowControl.Stop();
+                FlowEngineControl.Stop();
                 FlowEngineControl.DetachNodeEditor(STNodeEditorMain);
             }
             _executionSession.Dispose();
@@ -1186,9 +1130,13 @@ namespace ColorVision.Engine.FlowProcessing
 
         private void ReportRunFlowFailure(Exception ex)
         {
-            string message = $"流程执行失败：{ex.Message}";
-            log.Error("流程命令执行失败。", ex);
-            ShowExecutionSummary(message);
+            string message = ex.Message;
+            if (ex is not FlowStartRejectedException)
+            {
+                message = $"流程执行失败：{ex.Message}";
+                log.Error("流程命令执行失败。", ex);
+                ShowExecutionSummary(message);
+            }
             MessageBox.Show(
                 Application.Current?.GetActiveWindow(),
                 message,
@@ -1199,7 +1147,7 @@ namespace ColorVision.Engine.FlowProcessing
 
         private void StopFlow()
         {
-            if (!IsExecutionActive || IsExecutionStopping) return;
+            if (!CanStopFlow) return;
             _executionSession.StopFlow();
         }
 
@@ -1212,9 +1160,9 @@ namespace ColorVision.Engine.FlowProcessing
             return _standaloneStartNodeName;
         }
 
-        private void StopStandaloneFlow(bool updateLog = false, CVCommonNode[]? previousNodes = null)
+        private void StopStandaloneFlow(CVCommonNode[]? previousNodes = null)
         {
-            _executionSession.StopFlow(updateLog);
+            _executionSession.StopFlow();
             _executionSession.DetachNodeEvents(previousNodes);
         }
 
@@ -1247,6 +1195,7 @@ namespace ColorVision.Engine.FlowProcessing
             else
                 window = new FlowExecutionAnalysisWindow(FocusFlowNode);
 
+            window.FocusIncidentNode = FocusIncidentNode;
             window.Owner = Application.Current.GetActiveWindow();
             window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
             window.Show();

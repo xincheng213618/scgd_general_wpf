@@ -272,10 +272,8 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
         internal async Task LoadRecentHistoryAsync()
         {
             var target = CaptureHistoryTarget();
-            int count = Config.Count;
             CancellationToken cancellation = BeginHistoryQuery();
-            bool CanApply() => !cancellation.IsCancellationRequested && OwnsHistoryTarget(target)
-                && Config.Count == count;
+            bool CanApply() => !cancellation.IsCancellationRequested && OwnsHistoryTarget(target);
 
             try
             {
@@ -286,7 +284,7 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
                     using var db = target.Endpoint.CreateDbClient();
                     RequireHistoryTarget(target);
                     var query = CalibrationResultHistory.Query(db, target.DeviceCode).OrderBy(row => row.Id, OrderByType.Desc);
-                    var rows = count > 0 ? query.Take(count).ToList() : query.ToList();
+                    var rows = query.Take(ViewConfigBase.RecentQueryCount).ToList();
                     return MaterializeHistoryRows(rows, target, cancellation).ToArray();
                 }, cancellation);
 
@@ -307,12 +305,13 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
                 using var db = query.Db;
                 try
                 {
-                    var window = new GenericQueryWindow(query)
+                    GenericQueryWindow.ShowFor(query, new()
                     {
-                        Owner = Application.Current.GetActiveWindow(),
-                        WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                    };
-                    window.ShowDialog();
+                        Title = $"{Properties.Resources.ServiceType_Calibration} · {Device.Code}",
+                        QuickFields = [nameof(MeasureResultImgModel.BatchId), nameof(MeasureResultImgModel.ZIndex)],
+                        PreviewFields = [nameof(MeasureResultImgModel.Id), nameof(MeasureResultImgModel.BatchId), nameof(MeasureResultImgModel.ZIndex),
+                            nameof(MeasureResultImgModel.DeviceCode), nameof(MeasureResultImgModel.ResultCode), nameof(MeasureResultImgModel.CreateDate)]
+                    });
                 }
                 finally { finishQuery(); }
             }

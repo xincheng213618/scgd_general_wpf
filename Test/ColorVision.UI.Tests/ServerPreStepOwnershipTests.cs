@@ -34,7 +34,8 @@ public sealed class ServerPreStepOwnershipTests
         var requests = Channel.CreateUnbounded<CVMQTTRequest>();
         start.OnPublish = request => requests.Writer.TryWrite(JsonConvert.DeserializeObject<CVMQTTRequest>(request.Message)!);
         const string serialNumber = "pre-step-same-serial";
-        Assert.True(control.TryStartNode(start.NodeName, serialNumber));
+        var run = await control.StartAsync(start.NodeName, serialNumber);
+        Assert.True(run.Started);
         CVMQTTRequest first = await ReadRequest("Finish");
         producer.HeldResponseId = first.MsgID;
         Task<bool> firstReply = Task.Run(() => producer.Receive(first, new JObject
@@ -45,8 +46,10 @@ public sealed class ServerPreStepOwnershipTests
         try
         {
             await producer.HeldResponseEntered.Task.WaitAsync(Deadline);
-            control.StopNode(start.NodeName, serialNumber);
-            Assert.True(control.TryStartNode(start.NodeName, serialNumber));
+            control.Stop();
+            Assert.Equal(FlowStatus.Canceled, (await run.Completion.WaitAsync(Deadline)).Status);
+            var retryRun = await control.StartAsync(start.NodeName, serialNumber);
+            Assert.True(retryRun.Started);
             CVMQTTRequest retry = await ReadRequest("Finish");
             Assert.NotEqual(first.MsgID, retry.MsgID);
             convert.RetryResources = Assert.IsType<CVStartCFC>(start.GetCFC(serialNumber)).RuntimeResources;
@@ -104,7 +107,8 @@ public sealed class ServerPreStepOwnershipTests
         var requests = Channel.CreateUnbounded<CVMQTTRequest>();
         start.OnPublish = request => requests.Writer.TryWrite(JsonConvert.DeserializeObject<CVMQTTRequest>(request.Message)!);
         const string serialNumber = "hub-empty-input-same-serial";
-        Assert.True(control.TryStartNode(start.NodeName, serialNumber));
+        var run = await control.StartAsync(start.NodeName, serialNumber);
+        Assert.True(run.Started);
         var (firstImage, _) = await ReadInputs();
         image.HeldResponseId = firstImage.MsgID;
         Task<bool> retiredReply = Task.Run(() => image.Receive(firstImage, new JObject
@@ -115,8 +119,10 @@ public sealed class ServerPreStepOwnershipTests
         try
         {
             await image.HeldResponseEntered.Task.WaitAsync(Deadline);
-            control.StopNode(start.NodeName, serialNumber);
-            Assert.True(control.TryStartNode(start.NodeName, serialNumber));
+            control.Stop();
+            Assert.Equal(FlowStatus.Canceled, (await run.Completion.WaitAsync(Deadline)).Status);
+            var retryRun = await control.StartAsync(start.NodeName, serialNumber);
+            Assert.True(retryRun.Started);
             (CVMQTTRequest retryImage, CVMQTTRequest retryRoi) = await ReadInputs();
             var imageDelivered = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             image.nodeEndEvent += (_, args) =>

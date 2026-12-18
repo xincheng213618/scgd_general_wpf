@@ -2,6 +2,7 @@ using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.PostProcess;
+using FlowEngineLib;
 using FlowEngineLib.Base;
 
 namespace ColorVision.UI.Tests;
@@ -22,7 +23,7 @@ public sealed class FlowRunFinalizerTests
             persistence);
 
         FlowRunFinalizedData result = await finalizer.FinalizeAsync(
-            Request(StatusTypeEnum.Completed, batch),
+            Request(FlowStatus.Completed, batch),
             journalScope: null);
 
         Assert.Equal(FlowFinalOutcome.Failed, result.FinalOutcome);
@@ -45,7 +46,7 @@ public sealed class FlowRunFinalizerTests
 
         FlowRunFinalizedData result = await finalizer.FinalizeAsync(
             Request(
-                StatusTypeEnum.Completed,
+                FlowStatus.Completed,
                 new MeasureBatchModel()),
             journalScope: null);
 
@@ -66,7 +67,7 @@ public sealed class FlowRunFinalizerTests
 
         FlowRunFinalizedData result = await finalizer.FinalizeAsync(
             Request(
-                StatusTypeEnum.Completed,
+                FlowStatus.Completed,
                 new MeasureBatchModel()),
             journalScope: null);
 
@@ -95,7 +96,7 @@ public sealed class FlowRunFinalizerTests
 
         await finalizer.FinalizeAsync(
             Request(
-                StatusTypeEnum.Completed,
+                FlowStatus.Completed,
                 new MeasureBatchModel()),
             journalScope: null);
 
@@ -113,9 +114,8 @@ public sealed class FlowRunFinalizerTests
         string firstFlowKey = $"older-flow-{Guid.NewGuid():N}";
         string secondFlowKey = $"newer-flow-{Guid.NewGuid():N}";
         var finalizer = new FlowRunFinalizer(new StubPostProcessExecutor(), new DefaultFlowRunFinalizationPersistence());
-        FlowRunFinalizationRequest request = Request(StatusTypeEnum.Completed, new MeasureBatchModel { Id = firstBatchId, TId = 17 })
+        FlowRunFinalizationRequest request = Request(FlowStatus.Completed, new MeasureBatchModel { Id = firstBatchId, TId = 17 }, serialNumber)
             with { FlowKey = firstFlowKey };
-        request.EngineResult.SerialNumber = serialNumber;
 
         await finalizer.FinalizeAsync(request, journalScope: null);
         await finalizer.FinalizeAsync(request with
@@ -179,16 +179,11 @@ public sealed class FlowRunFinalizerTests
     }
 
     private static FlowRunFinalizationRequest Request(
-        StatusTypeEnum status,
-        MeasureBatchModel? batch)
+        FlowStatus status,
+        MeasureBatchModel? batch, string serialNumber = "SN-1")
     {
         return new FlowRunFinalizationRequest(
-            new FlowControlData
-            {
-                Status = status,
-                SerialNumber = "SN-1",
-                Params = "engine-result",
-            },
+            new FlowRunResult("start", serialNumber, status, 123, "engine-result"),
             batch,
             "flow-a",
             123);

@@ -14,17 +14,78 @@ namespace ColorVision.Engine.Services.Devices.CfwPort;
 // Local serial commands have no MQTT timer. Calibration owns the port until the command completes.
 internal sealed class LocalCfwPortRecord(bool completeWithoutDispatcher) : MsgRecord(completeWithoutDispatcher) { }
 
+// The SDK can invoke callbacks on a different thread. Never wait for another callback or
+// release the physical port while the final callback is still reading its confirmation.
+internal sealed class LocalCameraWheelLease(Func<int?, int> execute, Action release) : IDisposable
+{
+    private const int Ready = 0, Running = 1, Disposed = 2;
+    private int state;
+
+    internal int Execute(int? target)
+    {
+        int previous = Interlocked.CompareExchange(ref state, Running, Ready);
+        ObjectDisposedException.ThrowIf(previous == Disposed, this);
+        if (previous != Ready) throw new InvalidOperationException("相机滤色轮正在执行其他命令。");
+        try { return execute(target); }
+        finally
+        {
+            if (Interlocked.CompareExchange(ref state, Ready, Running) == Disposed) release();
+        }
+    }
+
+    public void Dispose()
+    {
+        if (Interlocked.Exchange(ref state, Disposed) == Ready) release();
+    }
+}
+
 public partial class DeviceCfwPort
 {
     internal LocalCfwPortSession LocalSession { get; }
+    internal LocalCfwPortConnection LocalConnection => LocalCfwPortConnection.From(Config);
     internal CfwPortBackendState CfwBackend { get; private set; } = null!;
     private volatile bool localDisposed;
+
+    internal LocalCameraWheelLease ReserveLocalCameraCapture(Action? ensureBinding = null)
+    {
+        ObjectDisposedException.ThrowIf(localDisposed, this);
+        var service = DService;
+        var reservation = service.ReserveForCalibration(allowThreadCommands: false);
+        try
+        {
+            var connection = LocalConnection;
+            void EnsureDirectControl()
+            {
+                ensureBinding?.Invoke();
+                if (localDisposed || service.IsDisposed || !ReferenceEquals(service, DService) || LocalConnection != connection)
+                    throw new InvalidOperationException("本地滤色轮或连接配置已更改，请重新连接相机。");
+                if (!DisplayConfig.UseLocalCfwPort)
+                    throw new InvalidOperationException("相机直接控制滤色轮时，请在滤色轮配置中开启“使用本地滤色轮”。");
+            }
+
+            if (!CfwBackend.LocalOwned)
+            {
+                EnsureDirectControl();
+                // Keep the reservation, but never hold the shared backend lock during the serial probe.
+                ExecuteLocalCfwAsync("Open", connection, null, false, CancellationToken.None).GetAwaiter().GetResult();
+            }
+            lock (CfwPortBackendState.Sync)
+            {
+                CfwBackend.EnsureAvailable(true);
+                EnsureDirectControl();
+                if (!CfwBackend.LocalOwned || CfwBackend.Status != DeviceStatusType.Opened)
+                    throw new InvalidOperationException("本地滤色轮尚未就绪，请稍后重试。");
+                return LocalSession.ReserveCameraCapture(connection, reservation);
+            }
+        }
+        catch { reservation.Dispose(); throw; }
+    }
 
     internal Func<bool> CapturePortCommandOwnership(MQTTCfwPort service)
     {
         var target = CaptureConfigurationTarget();
         var config = Config;
-        var connection = LocalCfwPortConnection.From(config);
+        var connection = LocalConnection;
         var endpoint = ResultDatabaseEndpoint;
         string? serialNumber = config.SN;
         string sendTopic = service.SendTopic;
@@ -33,7 +94,7 @@ public partial class DeviceCfwPort
         bool managed = manager?.DeviceServices.Any(device => ReferenceEquals(device, this)) == true;
         return () => !localDisposed && !service.IsDisposed && ReferenceEquals(DService, service) && target.IsCurrent(this)
             && ReferenceEquals(ResultDatabaseEndpoint, endpoint)
-            && ReferenceEquals(Config, config) && LocalCfwPortConnection.From(config) == connection
+            && ReferenceEquals(Config, config) && LocalConnection == connection
             && string.Equals(config.SN, serialNumber, StringComparison.Ordinal)
             && string.Equals(service.SendTopic, sendTopic, StringComparison.Ordinal)
             && string.Equals(service.SubscribeTopic, subscribeTopic, StringComparison.Ordinal)
@@ -46,14 +107,31 @@ public partial class DeviceCfwPort
         CfwBackend = new(DisplayConfig.UseLocalCfwPort);
         CfwBackend.Changed += RefreshLocalCfwStatus;
         LocalSession.StatusChanged += CfwBackend.SetLocalStatus;
+        LocalSession.CameraPositionConfirmed += OnCameraPositionConfirmed;
         DisplayConfig.PropertyChanged += LocalCfwPreferenceChanged;
         LocalCfwPortFlowExecution.Register();
     }
 
+    private void OnCameraPositionConfirmed(int port)
+    {
+        // A transient RGB position must not overwrite the operator's ND selection or save settings on every frame.
+        void Update()
+        {
+            if (!localDisposed && CfwBackend.LocalOwned) RecordPosition(port);
+        }
+        if (Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess()) dispatcher.BeginInvoke(Update);
+        else Update();
+    }
+
     private void LocalCfwPreferenceChanged(object? sender, PropertyChangedEventArgs args)
     {
-        if (args.PropertyName != nameof(DisplayCfwPortConfig.UseLocalCfwPort)) return;
-        CfwBackend.SetPreference(DisplayConfig.UseLocalCfwPort);
+        if (args.PropertyName == nameof(DisplayCfwPortConfig.UseLocalCfwPort))
+            CfwBackend.SetPreference(DisplayConfig.UseLocalCfwPort);
+        if (args.PropertyName is nameof(DisplayCfwPortConfig.WheelCount) or nameof(DisplayCfwPortConfig.SecondWheelStart))
+        {
+            RecentPositions = default;
+            if (ConfirmedPort is int port) RememberWheelPosition(port);
+        }
     }
 
     private void RefreshLocalCfwStatus()
@@ -98,7 +176,7 @@ public partial class DeviceCfwPort
         {
             MsgID = message.MsgID, MsgSend = message, SendTime = DateTime.Now, MsgRecordState = MsgRecordState.Sended
         };
-        var config = LocalCfwPortConnection.From(Config);
+        var config = LocalConnection;
         async Task Run()
         {
             var elapsed = Stopwatch.StartNew();
@@ -136,12 +214,49 @@ public partial class DeviceCfwPort
     }
 
     internal int? ConfirmedPort { get; private set; }
+    // The shared controller reports one position at a time. These observations are for display only.
+    private (int? First, int? Second) recentPositions;
+    internal (int? First, int? Second) RecentPositions
+    {
+        get => recentPositions;
+        private set { if (recentPositions != value) SetProperty(ref recentPositions, value); }
+    }
+
+    private void RememberWheelPosition(int port)
+    {
+        if (!DisplayConfig.UsesTwoWheels(Config.Ports) || port < 0 || port >= Config.Ports) return;
+        if (!FilterWheelConfig.HoleMapping.Any(hole => hole.HoleIndex == port)) return;
+        RecentPositions = port < DisplayConfig.SecondWheelStart
+            ? (port, RecentPositions.Second)
+            : (RecentPositions.First, port);
+    }
+
+    // A dark capture may switch one wheel and restore the other. Do not persist intermediate positions.
+    internal void ObserveSpectrumPosition(int port, Func<bool> ownsPort)
+    {
+        void Update()
+        {
+            if (!localDisposed && HasOpenConnection(DService.DeviceStatus) && ownsPort()) RememberWheelPosition(port);
+        }
+        if (Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess()) dispatcher.BeginInvoke(Update);
+        else Update();
+    }
+
+    private void RecordPosition(int port)
+    {
+        if (!HasOpenConnection(DService.DeviceStatus)) return;
+        RememberWheelPosition(port);
+        if (ConfirmedPort == port) return;
+        ConfirmedPort = port;
+        OnPropertyChanged(nameof(ConfirmedPort));
+    }
 
     internal static bool HasOpenConnection(DeviceStatusType status) =>
         status is DeviceStatusType.Opened or DeviceStatusType.LiveOpened or DeviceStatusType.Free or DeviceStatusType.Busy;
 
     internal void ClearConfirmedPort()
     {
+        RecentPositions = default;
         if (!ConfirmedPort.HasValue) return;
         ConfirmedPort = null;
         OnPropertyChanged(nameof(ConfirmedPort));
@@ -153,9 +268,7 @@ public partial class DeviceCfwPort
         {
             if (localDisposed || ownsPort?.Invoke() == false) return;
             DisplayConfig.PortNum = port;
-            if (!HasOpenConnection(DService.DeviceStatus) || ConfirmedPort == port) return;
-            ConfirmedPort = port;
-            OnPropertyChanged(nameof(ConfirmedPort));
+            RecordPosition(port);
         }
         if (Application.Current?.Dispatcher is { } dispatcher && !dispatcher.CheckAccess()) dispatcher.BeginInvoke(Update);
         else Update();
@@ -163,6 +276,7 @@ public partial class DeviceCfwPort
 
     protected override void OnConfigChanged()
     {
+        RecentPositions = default;
         base.OnConfigChanged();
         DisplayConfigManager.Instance.Configs[Config.Code] = DisplayConfig;
     }
@@ -180,6 +294,7 @@ public partial class DeviceCfwPort
         DisplayConfig.PropertyChanged -= LocalCfwPreferenceChanged;
         CfwBackend.Changed -= RefreshLocalCfwStatus;
         LocalSession.StatusChanged -= CfwBackend.SetLocalStatus;
+        LocalSession.CameraPositionConfirmed -= OnCameraPositionConfirmed;
         _ = LocalSession.DisposeAsync().AsTask().ContinueWith(task => { if (task.Exception != null) MQTTServiceBase.log.Error(task.Exception); }, TaskScheduler.Default);
         DService.Dispose();
     }

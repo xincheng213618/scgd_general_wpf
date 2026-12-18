@@ -74,7 +74,7 @@ public sealed class LuminanceChromaticityUniformityCalculatorTests
         ]);
 
         Assert.False(result.Success);
-        Assert.Equal("修正后的POI均匀性计算结果无效。", result.ErrorMessage);
+        Assert.Equal("POI均匀性计算结果无效。", result.ErrorMessage);
     }
 
     [Fact]
@@ -258,7 +258,7 @@ public sealed class LuminanceChromaticityUniformityCalculatorTests
     }
 
     [Fact]
-    public void ExistingProcessJsonKeepsTemplateModeAndOriginalResultNames()
+    public void ExistingProcessJsonDefaultsToRawPoiAndOriginalDisplayFormats()
     {
         var w255 = JsonConvert.DeserializeObject<W255ProcessConfig>("{\"Key_Center\":\"P_5\",\"SaveCsv\":false}");
         var luminance = JsonConvert.DeserializeObject<LuminanceChromaticityProcessConfig>("{\"Key\":\"White\",\"CenterKey\":\"P_5\",\"SaveCsv\":false}");
@@ -267,50 +267,51 @@ public sealed class LuminanceChromaticityUniformityCalculatorTests
         Assert.False(w255.CalculateUniformityFromCorrectedPoi);
         Assert.Equal(UniformityDisplayFormat.Percentage, w255.LuminanceUniformityDisplayFormat);
         Assert.Equal(UniformityDisplayFormat.Decimal, w255.ColorUniformityDisplayFormat);
-        Assert.Equal("Luminance_uniformity", w255.GetLuminanceUniformityResultName());
-        Assert.Equal("Color_uniformity", w255.GetColorUniformityResultName());
         Assert.NotNull(luminance);
         Assert.False(luminance.CalculateUniformityFromCorrectedPoi);
         Assert.Equal(UniformityDisplayFormat.Percentage, luminance.LuminanceUniformityDisplayFormat);
         Assert.Equal(UniformityDisplayFormat.Decimal, luminance.ColorUniformityDisplayFormat);
-        Assert.Equal("Luminance_uniformity", luminance.GetLuminanceUniformityResultName());
-        Assert.Equal("Color_uniformity", luminance.GetColorUniformityResultName());
     }
 
     [Fact]
-    public void ResultNamesAreTrimmedAndBlankValuesUseOriginalDefaults()
+    public void OldAnalysisNamesAreIgnoredWithoutResettingCenterRecipeOrDisplaySettings()
     {
-        var luminanceConfig = new LuminanceChromaticityProcessConfig
-        {
-            LuminanceUniformityResultName = "  CustomLum  ",
-            ColorUniformityResultName = "   "
-        };
-        var w255Config = new W255ProcessConfig
-        {
-            LuminanceUniformityResultName = "  W255Lum  ",
-            ColorUniformityResultName = "  W255Color  "
-        };
+        const string json = """
+            {"Key":"Green","Key_Center":"P_42","CenterKey":"P_42","CalculateUniformityFromCorrectedPoi":true,
+             "LuminanceUniformityResultName":"CustomLum","ColorUniformityResultName":"CustomColor",
+             "LuminanceUniformityDisplayFormat":0,"ColorUniformityDisplayFormat":1,
+             "RecipeConfig":{"LuminanceUniformity":{"Fix":0.8,"B":0.05,"Min":0.7}}}
+            """;
+        var white = JsonConvert.DeserializeObject<W255ProcessConfig>(json)!;
+        var keyed = JsonConvert.DeserializeObject<LuminanceChromaticityProcessConfig>(json)!;
 
-        Assert.Equal("CustomLum", luminanceConfig.GetLuminanceUniformityResultName());
-        Assert.Equal("Color_uniformity", luminanceConfig.GetColorUniformityResultName());
-        Assert.True(LuminanceChromaticityUniformityCalculator.MatchesResultName("White_CustomLum_Result", luminanceConfig.GetLuminanceUniformityResultName()));
-        Assert.True(LuminanceChromaticityUniformityCalculator.MatchesResultName("WHITE_COLOR_UNIFORMITY_RESULT", luminanceConfig.GetColorUniformityResultName()));
-        Assert.False(LuminanceChromaticityUniformityCalculator.MatchesResultName("White_Other_Result", luminanceConfig.GetLuminanceUniformityResultName()));
-        Assert.Equal("W255Lum", w255Config.GetLuminanceUniformityResultName());
-        Assert.Equal("W255Color", w255Config.GetColorUniformityResultName());
-        Assert.True(LuminanceChromaticityUniformityCalculator.MatchesResultName("W255_W255Color_Result", w255Config.GetColorUniformityResultName()));
+        Assert.Equal("P_42", white.Key_Center);
+        Assert.Equal("P_42", keyed.CenterKey);
+        Assert.Equal("Green", keyed.GetOutputKey());
+        Assert.True(white.CalculateUniformityFromCorrectedPoi);
+        Assert.True(keyed.CalculateUniformityFromCorrectedPoi);
+        Assert.Equal(UniformityDisplayFormat.Decimal, white.LuminanceUniformityDisplayFormat);
+        Assert.Equal(UniformityDisplayFormat.Decimal, keyed.LuminanceUniformityDisplayFormat);
+        Assert.Equal(UniformityDisplayFormat.Percentage, white.ColorUniformityDisplayFormat);
+        Assert.Equal(UniformityDisplayFormat.Percentage, keyed.ColorUniformityDisplayFormat);
+        foreach (var recipe in new[] { white.RecipeConfig.LuminanceUniformity, keyed.RecipeConfig.LuminanceUniformity })
+        {
+            Assert.Equal(0.7, recipe.Min);
+            Assert.Equal(0.85, recipe.Apply(1), 10);
+        }
+        Assert.DoesNotContain("UniformityResultName", JsonConvert.SerializeObject(white));
+        Assert.DoesNotContain("UniformityResultName", JsonConvert.SerializeObject(keyed));
     }
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void MissingAnalysisUsesRawPoiAndAppliesUniformityRecipeAndLimits(bool w255)
+    public void RawPoiCalculationAppliesUniformityRecipeAndLimits(bool w255)
     {
         var points = CreateRawAndCorrectedPoints();
 
-        var result = PopulateUniformity(w255, false, false, false, points);
+        var result = PopulateUniformity(w255, false, points);
 
-        Assert.True(result.Success);
         Assert.Equal(0.8 * 0.5 + 0.1, result.Luminance.Value, 12);
         Assert.Equal(Math.Sqrt(2 * 0.0625 * 0.0625) * 2 + 0.001, result.Color.Value, 12);
         Assert.Equal(0.6, result.Luminance.LowLimit);
@@ -325,45 +326,15 @@ public sealed class LuminanceChromaticityUniformityCalculatorTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void MissingAnalysisOnlyFillsTheMissingMetric(bool w255, bool hasLuminance)
-    {
-        var result = PopulateUniformity(w255, false, hasLuminance, !hasLuminance, CreateRawAndCorrectedPoints());
-
-        Assert.True(result.Success);
-        Assert.Equal(hasLuminance ? 0.9 : 0.5, result.Luminance.Value, 12);
-        Assert.Equal(hasLuminance ? Math.Sqrt(2 * 0.0625 * 0.0625) * 2 + 0.001 : 0.001, result.Color.Value, 12);
-        Assert.False(result.Passed);
-    }
-
-    [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void CorrectedPoiSwitchReplacesBothTemplateMetrics(bool w255)
+    public void CorrectedPoiSwitchAppliesToBothMetrics(bool w255)
     {
-        var result = PopulateUniformity(w255, true, true, true, CreateRawAndCorrectedPoints());
+        var result = PopulateUniformity(w255, true, CreateRawAndCorrectedPoints());
 
-        Assert.True(result.Success);
         Assert.Equal(100d / 120d * 0.5 + 0.1, result.Luminance.Value, 12);
         Assert.Equal(Math.Sqrt(0.125 * 0.125 + 0.03125 * 0.03125) * 2 + 0.001, result.Color.Value, 12);
         Assert.False(result.Passed);
-    }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public void PoiIsRequiredOnlyWhenAnalysisNeedsLocalCalculation(bool w255, bool hasAnalysis)
-    {
-        var result = PopulateUniformity(w255, false, hasAnalysis, hasAnalysis, []);
-
-        Assert.Equal(hasAnalysis, result.Success);
-        Assert.Equal(0.9, result.Luminance.Value);
-        Assert.Equal(0.001, result.Color.Value);
     }
 
     [Theory]
@@ -371,9 +342,8 @@ public sealed class LuminanceChromaticityUniformityCalculatorTests
     [InlineData(true)]
     public void UniformityDisplayFormatsChangeTextAndUnitsWithoutChangingValuesOrLimits(bool w255)
     {
-        var result = PopulateUniformity(w255, false, false, false, CreateRawAndCorrectedPoints(), UniformityDisplayFormat.Decimal, UniformityDisplayFormat.Percentage);
+        var result = PopulateUniformity(w255, false, CreateRawAndCorrectedPoints(), UniformityDisplayFormat.Decimal, UniformityDisplayFormat.Percentage);
 
-        Assert.True(result.Success);
         Assert.Equal(0.5, result.Luminance.Value, 12);
         Assert.Equal("", result.Luminance.Unit);
         Assert.Equal(result.Luminance.Value.ToString("F4"), result.Luminance.TestValue);
@@ -411,13 +381,11 @@ public sealed class LuminanceChromaticityUniformityCalculatorTests
         return points;
     }
 
-    private static (bool Success, bool Passed, ObjectiveTestItem Luminance, ObjectiveTestItem Color) PopulateUniformity(
-        bool w255, bool corrected, bool hasLuminance, bool hasColor, List<PoiResultCIExyuvData> points,
+    private static (bool Passed, ObjectiveTestItem Luminance, ObjectiveTestItem Color) PopulateUniformity(
+        bool w255, bool corrected, List<PoiResultCIExyuvData> points,
         UniformityDisplayFormat luminanceFormat = UniformityDisplayFormat.Percentage, UniformityDisplayFormat colorFormat = UniformityDisplayFormat.Decimal)
     {
         var context = new IProcessExecutionContext { Result = new() { Result = true } };
-        var luminance = new ObjectiveTestItem { Value = 0.9 };
-        var color = new ObjectiveTestItem { Value = 0.001 };
         var luminanceRecipe = new RecipeBase(0.6, 0, 0.5, 0.1);
         var colorRecipe = new RecipeBase(0, 0.08, 2, 0.001);
         if (w255)
@@ -428,9 +396,9 @@ public sealed class LuminanceChromaticityUniformityCalculatorTests
             process.Config.ColorUniformityDisplayFormat = colorFormat;
             process.Config.RecipeConfig.LuminanceUniformity = luminanceRecipe;
             process.Config.RecipeConfig.ColorUniformity = colorRecipe;
-            var result = new W255ViewTestResult { ViewPoixyuvDatas = points, LuminanceUniformity = luminance, ColorUniformity = color };
-            bool success = process.TryPopulateUniformity(context, result, hasLuminance, hasColor);
-            return (success, context.Result.Result, result.LuminanceUniformity, result.ColorUniformity);
+            var result = new W255ViewTestResult { ViewPoixyuvDatas = points };
+            process.PopulateUniformity(context, result);
+            return (context.Result.Result, result.LuminanceUniformity, result.ColorUniformity);
         }
         else
         {
@@ -440,9 +408,9 @@ public sealed class LuminanceChromaticityUniformityCalculatorTests
             process.Config.ColorUniformityDisplayFormat = colorFormat;
             process.Config.RecipeConfig.LuminanceUniformity = luminanceRecipe;
             process.Config.RecipeConfig.ColorUniformity = colorRecipe;
-            var result = new LuminanceChromaticityViewTestResult { ViewPoixyuvDatas = points, LuminanceUniformity = luminance, ColorUniformity = color };
-            bool success = process.TryPopulateUniformity(context, result, hasLuminance, hasColor);
-            return (success, context.Result.Result, result.LuminanceUniformity, result.ColorUniformity);
+            var result = new LuminanceChromaticityViewTestResult { ViewPoixyuvDatas = points };
+            process.PopulateUniformity(context, result);
+            return (context.Result.Result, result.LuminanceUniformity, result.ColorUniformity);
         }
     }
 

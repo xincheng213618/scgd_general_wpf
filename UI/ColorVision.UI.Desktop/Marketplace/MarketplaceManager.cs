@@ -106,7 +106,7 @@ namespace ColorVision.UI.Desktop.Marketplace
 
             foreach (var item in UI.Plugins.PluginLoader.Config.Plugins)
             {
-                if (item.Value.Manifest != null)
+                if (item.Value.IsInstalled && item.Value.Manifest != null)
                 {
                     // Version state is populated by the batch update check.
                     PluginInfoVM info = new PluginInfoVM(item.Value, skipIndividualCheck: true);
@@ -283,13 +283,15 @@ namespace ColorVision.UI.Desktop.Marketplace
             using SemaphoreSlim detailConcurrency = new(4, 4);
             Task<PluginPlanCandidate>[] detailTasks = pluginsToCheck.Select(async plugin =>
             {
+                string pluginId = plugin.PackageName!;
+                Version installedVersion = plugin.AssemblyVersion!;
                 await detailConcurrency.WaitAsync(cancellationToken);
                 try
                 {
                     MarketplacePluginDetail? detail = await client.GetPluginUpdateMetadataAsync(
-                        plugin.PackageName!, cancellationToken: cancellationToken, sourceUrl: sourceUrl);
-                    MarketplacePluginVersionInfo? candidate = PluginUpdateCompatibility.SelectLatestCompatibleVersion(plugin.AssemblyVersion, detail, hostVersion);
-                    return new PluginPlanCandidate(plugin, candidate, detail != null);
+                        pluginId, cancellationToken: cancellationToken, sourceUrl: sourceUrl);
+                    MarketplacePluginVersionInfo? candidate = PluginUpdateCompatibility.SelectLatestCompatibleVersion(installedVersion, detail, hostVersion);
+                    return new PluginPlanCandidate(plugin, pluginId, installedVersion, candidate, detail != null);
                 }
                 catch (OperationCanceledException)
                 {
@@ -297,8 +299,8 @@ namespace ColorVision.UI.Desktop.Marketplace
                 }
                 catch (Exception ex)
                 {
-                    log.Warn($"Plugin detail check failed for {plugin.PackageName}: {ex.Message}");
-                    return new PluginPlanCandidate(plugin, null, false);
+                    log.Warn($"Plugin detail check failed for {pluginId}: {ex.Message}");
+                    return new PluginPlanCandidate(plugin, pluginId, installedVersion, null, false);
                 }
                 finally
                 {
@@ -309,7 +311,12 @@ namespace ColorVision.UI.Desktop.Marketplace
             PluginPlanCandidate[] candidates = await Task.WhenAll(detailTasks);
             foreach (PluginPlanCandidate result in candidates)
             {
-                if (result.Candidate != null)
+                // A refresh during the metadata request must never pair one id with another package's hash.
+                if (!result.IsCurrent)
+                {
+                    plan.UnresolvedPlugins.Add(result.PluginId);
+                }
+                else if (result.Candidate != null)
                 {
                     plan.Updates.Add(new CombinedPluginUpdateItem
                     {
@@ -340,7 +347,11 @@ namespace ColorVision.UI.Desktop.Marketplace
                 .ToList();
         }
 
-        private sealed record PluginPlanCandidate(PluginInfoVM Plugin, MarketplacePluginVersionInfo? Candidate, bool HasDetail);
+        private sealed record PluginPlanCandidate(PluginInfoVM Plugin, string PluginId, Version InstalledVersion,
+            MarketplacePluginVersionInfo? Candidate, bool HasDetail)
+        {
+            public bool IsCurrent => Plugin.PluginInfo.Enabled && Plugin.PackageName == PluginId && Plugin.AssemblyVersion == InstalledVersion;
+        }
 
         public bool StartCombinedUpdate(CombinedPluginUpdatePlan plan, string? restartArguments = null, Action? noRestartAction = null, CancellationToken cancellationToken = default)
         {
@@ -352,62 +363,77 @@ namespace ColorVision.UI.Desktop.Marketplace
                 return false;
             }
 
-            List<MarketplacePackageRequest> requests = CreateCombinedUpdateRequests(plan);
+            List<MarketplacePackageRequest> requests = plan.Freeze().CreatePackageRequests();
+            if (requests.Count == 0)
+            {
+                noRestartAction?.Invoke();
+                return false;
+            }
 
             _packageDownloadService.StartBackgroundBatchInstall(requests, restartArguments, noRestartAction, cancellationToken);
 
             return true;
         }
 
-        public async Task<bool> PrefetchCombinedUpdateAsync(CombinedPluginUpdatePlan plan, CancellationToken cancellationToken = default)
+        public Task<bool> InstallCombinedUpdateAsync(CombinedPluginUpdatePlan plan, Action? onDownloadFailed = null,
+            CancellationToken cancellationToken = default) => InstallPluginUpdatePlanAsync(plan.Freeze(), onDownloadFailed, cancellationToken);
+
+        public Task<bool> InstallPluginUpdatePlanAsync(PluginUpdatePlan plan, Action? onDownloadFailed = null,
+            CancellationToken cancellationToken = default)
         {
-            var prepared = await PrefetchCombinedUpdateWithProofAsync(plan, cancellationToken).ConfigureAwait(false);
-            return prepared.PackagePaths.Count == plan.Updates.Count;
+            var requests = plan.CreatePackageRequests();
+            if (requests.Count == 0)
+            {
+                onDownloadFailed?.Invoke();
+                return Task.FromResult(false);
+            }
+            return _packageDownloadService.InstallBatchAsync(requests, null, onDownloadFailed, cancellationToken);
         }
 
-        public async Task<(IReadOnlyList<string> PackagePaths, IReadOnlyList<OfflinePackageReceipt> OfflineReceipts)> PrefetchCombinedUpdateWithProofAsync(
-            CombinedPluginUpdatePlan plan, CancellationToken cancellationToken = default)
+        public async Task<bool> PrefetchCombinedUpdateAsync(CombinedPluginUpdatePlan plan, CancellationToken cancellationToken = default)
+        {
+            var frozen = plan.Freeze();
+            var prepared = await PrefetchPluginUpdatePlanAsync(frozen, cancellationToken).ConfigureAwait(false);
+            return frozen.IsComplete && frozen.HasUpdates && prepared.PackagePaths.Count == frozen.Updates.Count;
+        }
+
+        public Task<(IReadOnlyList<string> PackagePaths, IReadOnlyList<OfflinePackageReceipt> OfflineReceipts)> PrefetchCombinedUpdateWithProofAsync(
+            CombinedPluginUpdatePlan plan, CancellationToken cancellationToken = default) =>
+            PrefetchPluginUpdatePlanAsync(plan.Freeze(), cancellationToken);
+
+        public async Task<(IReadOnlyList<string> PackagePaths, IReadOnlyList<OfflinePackageReceipt> OfflineReceipts)> PrefetchPluginUpdatePlanAsync(
+            PluginUpdatePlan plan, CancellationToken cancellationToken = default)
         {
             IReadOnlyList<MarketplacePreparedPackage> packages = await PrepareCombinedUpdatePackagesAsync(plan, showDownloadWindow: false, cancellationToken).ConfigureAwait(false);
             return (packages.Select(package => package.Path).ToArray(), packages.Select(package => package.OfflineReceipt).OfType<OfflinePackageReceipt>().ToArray());
         }
 
-        public async Task<IReadOnlyList<string>> EnsureCombinedUpdatePackagesAsync(CombinedPluginUpdatePlan plan, bool showDownloadWindow, CancellationToken cancellationToken = default)
+        public Task<IReadOnlyList<string>> EnsureCombinedUpdatePackagesAsync(CombinedPluginUpdatePlan plan, bool showDownloadWindow, CancellationToken cancellationToken = default) =>
+            EnsurePluginUpdatePackagesAsync(plan.Freeze(), showDownloadWindow, cancellationToken);
+
+        public async Task<IReadOnlyList<string>> EnsurePluginUpdatePackagesAsync(PluginUpdatePlan plan, bool showDownloadWindow, CancellationToken cancellationToken = default)
         {
             IReadOnlyList<MarketplacePreparedPackage> packages = await PrepareCombinedUpdatePackagesAsync(plan, showDownloadWindow, cancellationToken).ConfigureAwait(false);
             return packages.Select(package => package.Path).ToArray();
         }
 
-        private async Task<IReadOnlyList<MarketplacePreparedPackage>> PrepareCombinedUpdatePackagesAsync(CombinedPluginUpdatePlan plan, bool showDownloadWindow,
+        private async Task<IReadOnlyList<MarketplacePreparedPackage>> PrepareCombinedUpdatePackagesAsync(PluginUpdatePlan plan, bool showDownloadWindow,
             CancellationToken cancellationToken)
         {
             if (!plan.IsComplete || !plan.HasUpdates)
                 return Array.Empty<MarketplacePreparedPackage>();
 
-            List<MarketplacePackageRequest> requests = CreateCombinedUpdateRequests(plan);
+            List<MarketplacePackageRequest> requests = plan.CreatePackageRequests();
             if (requests.Count != plan.Updates.Count)
                 return Array.Empty<MarketplacePreparedPackage>();
 
-            return await _packageDownloadService.PreparePackagesAsync(
+            var packages = await _packageDownloadService.PreparePackagesAsync(
                 requests,
                 showFailureDialog: false,
                 showDownloadWindow: showDownloadWindow,
                 cancellationToken: cancellationToken).ConfigureAwait(false);
-        }
-
-        private static List<MarketplacePackageRequest> CreateCombinedUpdateRequests(CombinedPluginUpdatePlan plan)
-        {
-            return plan.Updates
-                .Where(item => !string.IsNullOrWhiteSpace(item.Plugin.PackageName) && !string.IsNullOrWhiteSpace(item.VersionInfo.Version))
-                .Select(item => new MarketplacePackageRequest
-                {
-                    PluginId = item.Plugin.PackageName!,
-                    Version = item.VersionInfo.Version,
-                    InstalledVersion = item.Plugin.AssemblyVersion,
-                    ExpectedHash = item.VersionInfo.FileHash,
-                    SourceUrl = plan.SourceUrl,
-                })
-                .ToList();
+            return _packageDownloadService.ValidatePreparedPackages(packages, showError: showDownloadWindow)
+                ? packages : Array.Empty<MarketplacePreparedPackage>();
         }
 
         public async Task UpdateAllAsync(CancellationToken cancellationToken = default)
@@ -421,7 +447,7 @@ namespace ColorVision.UI.Desktop.Marketplace
                 return;
             }
 
-            CombinedPluginUpdatePlan plan = await BuildCombinedUpdatePlanAsync(hostVersion, cancellationToken);
+            PluginUpdatePlan plan = (await BuildCombinedUpdatePlanAsync(hostVersion, cancellationToken)).Freeze();
             if (!plan.IsComplete)
             {
                 MessageBox.Show(Application.Current.GetActiveWindow(), Resources.MarketplaceLoadFailed, Resources.PluginManagerWindow, MessageBoxButton.OK, MessageBoxImage.Warning);
@@ -443,8 +469,7 @@ namespace ColorVision.UI.Desktop.Marketplace
                 return;
             }
 
-            List<MarketplacePackageRequest> requests = CreateCombinedUpdateRequests(plan);
-            IReadOnlyList<string> packagePaths = await EnsureCombinedUpdatePackagesAsync(plan, showDownloadWindow: true, cancellationToken);
+            IReadOnlyList<string> packagePaths = await EnsurePluginUpdatePackagesAsync(plan, showDownloadWindow: true, cancellationToken);
             if (packagePaths.Count == 0)
             {
                 log.Warn("UpdateAllAsync: no plugin packages were downloaded successfully.");
@@ -452,17 +477,14 @@ namespace ColorVision.UI.Desktop.Marketplace
                 return;
             }
 
-            if (packagePaths.Count != requests.Count)
+            if (packagePaths.Count != plan.Updates.Count)
             {
-                log.Warn($"UpdateAllAsync aborted: expected {requests.Count} plugin packages, got {packagePaths.Count}.");
+                log.Warn($"UpdateAllAsync aborted: expected {plan.Updates.Count} plugin packages, got {packagePaths.Count}.");
                 MessageBox.Show(Application.Current.GetActiveWindow(), Resources.MarketplaceBulkUpdatePackageDownloadFailed, Resources.MarketplaceBulkUpdateTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
                 return;
             }
 
             cancellationToken.ThrowIfCancellationRequested();
-            if (!_packageDownloadService.TryValidateBatchInstall(packagePaths, requests))
-                return;
-
             await UpdateDownloadHistory.WaitForPackageDeliveriesAsync(packagePaths, cancellationToken);
             cancellationToken.ThrowIfCancellationRequested();
             Uri? endpoint = UpdateHistoryDeviceIdentity.TryGetConfiguredHistoryEndpoint(plan.SourceUrl);

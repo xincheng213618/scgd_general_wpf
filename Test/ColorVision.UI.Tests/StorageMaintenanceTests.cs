@@ -5,7 +5,6 @@ using ColorVision.UI.Maintenance;
 using ColorVision.Update;
 using System.Globalization;
 using System.IO;
-using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -143,7 +142,7 @@ public sealed class StorageMaintenanceTests
                     Assert.Equal(selected, model.IncludedItems);
                     Assert.Equal(item.RetentionDays, retention.SelectedItem);
                     Assert.Equal(1, sandbox.RuleFactoryCalls);
-                    if (item.Id == "thumbnails") CaptureStoragePreview(content, $"04-cache-{suffix}.png");
+                    if (item.Id == "cie-cache") CaptureStoragePreview(content, $"04-cache-{suffix}.png");
                 }
 
                 var confirm = new CleanupConfirmationWindow(selected);
@@ -175,8 +174,7 @@ public sealed class StorageMaintenanceTests
                 Assert.Equal((30, 7, 90), sandbox.LastRetention);
                 Assert.True(Item(model, "packages").IsScanned);
                 Assert.Same(previousLogs, logs.Snapshot);
-                Assert.Equal(1, sandbox.ThumbnailScanCalls);
-                Assert.Equal(0, sandbox.ThumbnailClearCalls);
+                Assert.Equal(2, sandbox.RuleFactoryCalls);
                 Assert.All(sandbox.Files.Values, path => Assert.True(File.Exists(path)));
             }
             finally { window.Close(); }
@@ -195,10 +193,9 @@ public sealed class StorageMaintenanceTests
                 using (var stream = File.OpenWrite(file)) stream.SetLength(107628);
                 File.SetLastWriteTimeUtc(file, new DateTime(2026, 9, 15, 10, 12, 16, DateTimeKind.Utc));
             }
-            StorageMaintenanceViewModel model = new(new StorageMaintenanceConfig(),
-                (_, _, _) => [new("cie-cache", cache, "*.png", RetentionDays: 0)],
-                () => new(748 * 1024, 41, sandbox.ThumbnailToken),
-                _ => throw new InvalidOperationException("Preview should not clear the thumbnail cache."));
+            StorageMaintenanceConfig config = new();
+            var provider = new BuiltInFileMaintenanceProvider(config, (_, _, _) => [new("cie-cache", cache, "*.png", RetentionDays: 0)]);
+            StorageMaintenanceViewModel model = new(config, [provider]);
             var window = new FileManagementWindow(model);
             try
             {
@@ -208,11 +205,11 @@ public sealed class StorageMaintenanceTests
                 RefreshLayout(content, 980, 640);
                 var page = Assert.IsType<FileManagementControl>(Element<ContentPresenter>(window, "FileContent").Content);
                 Assert.Same(Item(model, "cie-cache"), Element<ListBox>(page, "CategoriesList").SelectedItem);
-                Assert.Equal(["thumbnails", "cie-cache"], model.IncludedItems.Select(item => item.Id));
-                Assert.Equal("958.21 KB", model.Summary);
-                Assert.Equal(string.Format(MaintenanceText.Selection, 2, 43), model.SelectionText);
+                Assert.Equal("cie-cache", Assert.Single(model.IncludedItems).Id);
+                Assert.Equal("210.21 KB", model.Summary);
+                Assert.Equal(string.Format(MaintenanceText.Selection, 1, 2), model.SelectionText);
                 var boxes = Descendants(Element<ListBox>(page, "CategoriesList")).OfType<CheckBox>().ToArray();
-                Assert.Equal(5, boxes.Length);
+                Assert.Equal(4, boxes.Length);
                 foreach (var box in boxes)
                 {
                     var item = Assert.IsType<StorageCleanupItem>(box.DataContext);
@@ -226,7 +223,7 @@ public sealed class StorageMaintenanceTests
                 RefreshLayout(content, 980, 640);
                 Assert.False(Element<Button>(page, "CleanCategoryButton").IsEnabled);
                 Assert.True(Element<Button>(page, "CleanSelectedButton").IsEnabled);
-                Assert.Equal("958.21 KB", model.Summary);
+                Assert.Equal("210.21 KB", model.Summary);
                 CaptureStoragePreview(content, "07-empty.png");
             }
             finally { window.Close(); }
@@ -256,16 +253,19 @@ public sealed class StorageMaintenanceTests
     public async Task CancellingASecondScanCannotLeaveOldUnvisitedRowsExecutable()
     {
         using Sandbox sandbox = new();
-        StorageMaintenanceViewModel model = sandbox.CreateModel();
+        var fixture = sandbox.CreateFixture();
+        StorageMaintenanceViewModel model = sandbox.CreateModel(extra: fixture);
+        // Complete the log scan before cancellation, leaving the remaining categories unvisited.
+        model.Items.Move(model.Items.IndexOf(Item(model, fixture.Category.Id)), 1);
         await model.ScanAsync();
         Assert.True(Item(model, "cie-cache").CanClean);
-        sandbox.ScanThumbnailOverride = () => throw new OperationCanceledException();
+        fixture.Category.ScanOverride = () => throw new OperationCanceledException();
 
         await model.ScanAsync();
 
         Assert.Equal(MaintenanceText.ScanCancelled, model.Status);
         Assert.True(Item(model, "logs").CanClean);
-        Assert.False(Item(model, "thumbnails").CanClean);
+        Assert.False(Item(model, fixture.Category.Id).CanClean);
         Assert.False(Item(model, "cie-cache").CanClean);
         Assert.False(Item(model, "packages").CanClean);
         Assert.NotNull(Item(model, "cie-cache").PreviousSnapshot);
@@ -274,13 +274,14 @@ public sealed class StorageMaintenanceTests
     }
 
     [Fact]
-    public async Task EmptyCacheWithDatabaseBytesDoesNotInflateTheConfirmedTotal()
+    public async Task EmptyCategoryWithReportedBytesDoesNotInflateTheConfirmedTotal()
     {
         using Sandbox sandbox = new();
-        sandbox.ScanThumbnailOverride = () => new(8192, 0, new object());
-        StorageMaintenanceViewModel model = sandbox.CreateModel();
+        var fixture = sandbox.CreateFixture();
+        fixture.Category.ScanOverride = () => new(8192, 0, new object(), [], []);
+        StorageMaintenanceViewModel model = sandbox.CreateModel(extra: fixture);
         await model.ScanAsync();
-        Assert.False(Item(model, "thumbnails").IsIncluded);
+        Assert.False(Item(model, fixture.Category.Id).IsIncluded);
         Assert.Equal(StorageCleanupItem.FormatBytes(model.Items.Where(item => item.Id is "logs" or "temp" or "cie-cache").Sum(item => item.Bytes)), model.Summary);
         Assert.Equal(string.Format(MaintenanceText.Selection, 3, 3), model.SelectionText);
     }
@@ -306,8 +307,9 @@ public sealed class StorageMaintenanceTests
     private sealed class FixtureFileProvider(string root) : IFileMaintenanceProvider
     {
         public bool FailPrepare { get; set; }
+        public FixtureFileCategory Category { get; } = new(root);
         public void PrepareScan() { if (FailPrepare) throw new IOException("fixture-prepare-error"); }
-        public IEnumerable<FileMaintenanceCategory> GetCategories() => [new FixtureFileCategory(root)];
+        public IEnumerable<FileMaintenanceCategory> GetCategories() => [Category];
     }
 
     private sealed class FixtureFileCategory(string root) : FileMaintenanceCategory
@@ -318,10 +320,12 @@ public sealed class StorageMaintenanceTests
         public override int? DefaultRetentionDays => 7;
         public override bool DefaultSelected => true;
         public override IReadOnlyList<string> SourceDirectories => [root];
+        public Func<FileMaintenanceSnapshot>? ScanOverride { get; set; }
+        public Func<FileMaintenanceSnapshot, FileMaintenanceCleanupResult>? CleanupOverride { get; set; }
         public override FileMaintenanceSnapshot Scan(int retentionDays, FileMaintenanceSnapshot? previous, CancellationToken cancellationToken) =>
-            FileMaintenanceSnapshot.FromFiles(MaintenanceFileCleanup.Scan([new(Id, root, "*.dat", RetentionDays: retentionDays)], cancellationToken, previous?.Token as MaintenanceFileCleanupScanResult));
+            ScanOverride?.Invoke() ?? FileMaintenanceSnapshot.FromFiles(MaintenanceFileCleanup.Scan([new(Id, root, "*.dat", RetentionDays: retentionDays)], cancellationToken, previous?.Token as MaintenanceFileCleanupScanResult));
         public override FileMaintenanceCleanupResult Cleanup(FileMaintenanceSnapshot confirmed, CancellationToken cancellationToken) =>
-            FileMaintenanceCleanupResult.FromFiles(MaintenanceFileCleanup.Cleanup((MaintenanceFileCleanupScanResult)confirmed.Token, cancellationToken));
+            CleanupOverride?.Invoke(confirmed) ?? FileMaintenanceCleanupResult.FromFiles(MaintenanceFileCleanup.Cleanup((MaintenanceFileCleanupScanResult)confirmed.Token, cancellationToken));
     }
 
     [Fact]
@@ -330,7 +334,8 @@ public sealed class StorageMaintenanceTests
         using Sandbox sandbox = new();
         StorageMaintenanceViewModel model = sandbox.CreateModel();
 
-        Assert.Equal(["logs", "temp", "thumbnails", "cie-cache"], model.Items.Where(item => item.IsSelected).Select(item => item.Id));
+        Assert.Equal(["logs", "temp", "cie-cache"], model.Items.Where(item => item.IsSelected).Select(item => item.Id));
+        Assert.Equal(model.Items.Select(item => item.Id), new BuiltInStorageUsageProvider().GetStorageCategories().Select(category => category.ManagementCategoryId));
         Assert.False(Item(model, "packages").IsSelected);
         Assert.Equal(30, Item(model, "logs").RetentionDays);
         Assert.Equal(7, Item(model, "temp").RetentionDays);
@@ -338,12 +343,10 @@ public sealed class StorageMaintenanceTests
         Assert.All(model.Items, item => { Assert.False(item.IsScanned); Assert.False(item.CanClean); });
         Assert.False(model.CanCleanSelected);
         Assert.Equal(0, sandbox.RuleFactoryCalls);
-        Assert.Equal(0, sandbox.ThumbnailScanCalls);
 
-        await model.CleanupAsync([Item(model, "logs"), Item(model, "thumbnails")]);
+        await model.CleanupAsync([Item(model, "logs"), Item(model, "cie-cache")]);
 
         Assert.All(sandbox.Files.Values, path => Assert.True(File.Exists(path)));
-        Assert.Equal(0, sandbox.ThumbnailClearCalls);
         Assert.Equal(MaintenanceText.ScanFirst, model.Status);
     }
 
@@ -358,12 +361,9 @@ public sealed class StorageMaintenanceTests
 
         Assert.Equal((90, 14, 180), sandbox.LastRetention);
         Assert.Equal(1, sandbox.RuleFactoryCalls);
-        Assert.Equal(1, sandbox.ThumbnailScanCalls);
-        Assert.Equal(0, sandbox.ThumbnailClearCalls);
         Assert.All(model.Items, item => { Assert.True(item.IsScanned); Assert.True(item.CanClean); });
-        Assert.Equal(3, Item(model, "thumbnails").Count);
-        Assert.All(model.Items.Where(item => item.FileScan != null).SelectMany(item => item.FileScan!.Files),
-            file => Assert.True(file.FullPath.StartsWith(sandbox.Root + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase)));
+        Assert.All(model.Items.SelectMany(item => item.Files),
+            file => Assert.StartsWith(sandbox.Root + Path.DirectorySeparatorChar, file.FullPath, StringComparison.OrdinalIgnoreCase));
         Assert.Equal(MaintenanceText.ScanComplete, model.Status);
         Assert.False(model.IsBusy);
         Assert.Empty(model.Issues);
@@ -442,7 +442,6 @@ public sealed class StorageMaintenanceTests
 
         Assert.False(File.Exists(sandbox.Files["temp"]));
         Assert.All(sandbox.Files.Where(pair => pair.Key != "temp"), pair => Assert.True(File.Exists(pair.Value)));
-        Assert.Equal(0, sandbox.ThumbnailClearCalls);
         Assert.False(temporary.CanClean);
         Assert.Null(temporary.FileScan);
         Assert.True(Item(model, "logs").CanClean);
@@ -467,8 +466,6 @@ public sealed class StorageMaintenanceTests
         Assert.False(File.Exists(sandbox.Files["cie-cache"]));
         Assert.True(File.Exists(sandbox.Files["packages"]));
         Assert.True(File.Exists(laterFile));
-        Assert.Equal(1, sandbox.ThumbnailClearCalls);
-        Assert.Same(sandbox.ThumbnailToken, sandbox.LastClearedSnapshot!.Token);
         Assert.All(confirmed, item => Assert.False(item.IsScanned));
         Assert.True(Item(model, "packages").IsScanned);
         Assert.False(model.CanCleanSelected);
@@ -489,7 +486,6 @@ public sealed class StorageMaintenanceTests
         Item(model, "temp").RetentionDays = 14;
         await model.CleanupAsync([Item(model, "logs"), Item(model, "temp")]);
         Assert.All(sandbox.Files.Values, path => Assert.True(File.Exists(path)));
-        Assert.Equal(0, sandbox.ThumbnailClearCalls);
     }
 
     [Fact]
@@ -498,13 +494,14 @@ public sealed class StorageMaintenanceTests
         using Sandbox sandbox = new();
         using ManualResetEventSlim entered = new();
         using ManualResetEventSlim release = new();
-        sandbox.ScanThumbnailOverride = () =>
+        var fixture = sandbox.CreateFixture();
+        fixture.Category.ScanOverride = () =>
         {
             entered.Set();
-            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("The fake thumbnail scan was not released.");
-            return sandbox.ThumbnailSnapshot;
+            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("The fake scan was not released.");
+            return new(100, 1, new object(), [], []);
         };
-        StorageMaintenanceViewModel model = sandbox.CreateModel();
+        StorageMaintenanceViewModel model = sandbox.CreateModel(extra: fixture);
         Task scan = model.ScanAsync();
         try
         {
@@ -519,7 +516,7 @@ public sealed class StorageMaintenanceTests
         Assert.Equal(MaintenanceText.ScanCancelled, model.Status);
         Assert.False(model.IsBusy);
         Assert.All(sandbox.Files.Values, path => Assert.True(File.Exists(path)));
-        Assert.Equal(0, sandbox.ThumbnailClearCalls);
+        Assert.False(Item(model, fixture.Category.Id).CanClean);
     }
 
     [Fact]
@@ -528,15 +525,16 @@ public sealed class StorageMaintenanceTests
         using Sandbox sandbox = new();
         using ManualResetEventSlim entered = new();
         using ManualResetEventSlim release = new();
-        sandbox.ClearThumbnailOverride = snapshot =>
+        var fixture = sandbox.CreateFixture();
+        fixture.Category.CleanupOverride = snapshot =>
         {
             entered.Set();
-            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("The fake thumbnail cleanup was not released.");
-            return new(snapshot.Bytes, snapshot.Count, 0, null);
+            if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("The fake cleanup was not released.");
+            return new(snapshot.Bytes, snapshot.Count, 0, 0, []);
         };
-        StorageMaintenanceViewModel model = sandbox.CreateModel();
+        StorageMaintenanceViewModel model = sandbox.CreateModel(extra: fixture);
         await model.ScanAsync();
-        Task cleanup = model.CleanupAsync([Item(model, "thumbnails"), Item(model, "logs")]);
+        Task cleanup = model.CleanupAsync([Item(model, fixture.Category.Id), Item(model, "logs")]);
         try
         {
             Assert.True(await Task.Run(() => entered.Wait(TimeSpan.FromSeconds(5))));
@@ -549,17 +547,16 @@ public sealed class StorageMaintenanceTests
         Assert.False(model.IsBusy);
         Assert.True(Item(model, "logs").IsScanned);
         Assert.All(sandbox.Files.Values, path => Assert.True(File.Exists(path)));
-        Assert.Equal(1, sandbox.ThumbnailClearCalls);
+        Assert.False(Item(model, fixture.Category.Id).IsScanned);
     }
 
     [Fact]
     public async Task RuleFactoryFailureIsVisibleAndLeavesNoDeletableRows()
     {
         using Sandbox sandbox = new();
-        StorageMaintenanceViewModel model = new(new StorageMaintenanceConfig(),
-            (_, _, _) => throw new IOException("isolated-rule-error"),
-            () => throw new InvalidOperationException("Must not scan thumbnails after a rule factory failure."),
-            _ => throw new InvalidOperationException("Must not clear thumbnails without a scan."));
+        StorageMaintenanceConfig config = new();
+        var provider = new BuiltInFileMaintenanceProvider(config, (_, _, _) => throw new IOException("isolated-rule-error"));
+        StorageMaintenanceViewModel model = new(config, [provider]);
 
         await model.ScanAsync();
 
@@ -573,18 +570,19 @@ public sealed class StorageMaintenanceTests
     }
 
     [Fact]
-    public async Task ThumbnailScanFailureKeepsItsRowUnavailableAndExposesDetails()
+    public async Task CategoryScanFailureKeepsItsRowUnavailableAndExposesDetails()
     {
         using Sandbox sandbox = new();
-        sandbox.ScanThumbnailOverride = () => throw new IOException("isolated-thumbnail-scan-error");
-        StorageMaintenanceViewModel model = sandbox.CreateModel();
+        var fixture = sandbox.CreateFixture();
+        fixture.Category.ScanOverride = () => throw new IOException("isolated-scan-error");
+        StorageMaintenanceViewModel model = sandbox.CreateModel(extra: fixture);
 
         await model.ScanAsync();
 
-        Assert.False(Item(model, "thumbnails").CanClean);
+        Assert.False(Item(model, fixture.Category.Id).CanClean);
         Assert.True(Item(model, "logs").CanClean);
         Assert.True(model.HasIssues);
-        Assert.Contains(model.Issues, issue => issue.Contains("isolated-thumbnail-scan-error", StringComparison.Ordinal));
+        Assert.Contains(model.Issues, issue => issue.Contains("isolated-scan-error", StringComparison.Ordinal));
         Assert.Equal(MaintenanceText.ScanPartial, model.Status);
         Assert.False(model.IsBusy);
     }
@@ -592,21 +590,22 @@ public sealed class StorageMaintenanceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task ThumbnailCleanupFailuresAreReportedWithoutPretendingFilesWereDeleted(bool throwException)
+    public async Task CategoryCleanupFailuresAreReportedWithoutPretendingFilesWereDeleted(bool throwException)
     {
         using Sandbox sandbox = new();
-        sandbox.ClearThumbnailOverride = _ => throwException
-            ? throw new IOException("isolated-thumbnail-cleanup-error")
-            : new StorageCacheCleanupResult(0, 0, 0, "isolated-thumbnail-cleanup-error");
-        StorageMaintenanceViewModel model = sandbox.CreateModel();
+        var fixture = sandbox.CreateFixture();
+        fixture.Category.CleanupOverride = _ => throwException
+            ? throw new IOException("isolated-cleanup-error")
+            : new FileMaintenanceCleanupResult(0, 0, 0, 1, ["isolated-cleanup-error"]);
+        StorageMaintenanceViewModel model = sandbox.CreateModel(extra: fixture);
         await model.ScanAsync();
 
-        await model.CleanupAsync([Item(model, "thumbnails")]);
+        await model.CleanupAsync([Item(model, fixture.Category.Id)]);
 
         Assert.True(model.HasIssues);
-        Assert.Contains("isolated-thumbnail-cleanup-error", Assert.Single(model.Issues));
+        Assert.Contains("isolated-cleanup-error", Assert.Single(model.Issues));
         Assert.Equal(string.Format(MaintenanceText.Result, StorageCleanupItem.FormatBytes(0), 0, 0, 1), model.Status);
-        Assert.False(Item(model, "thumbnails").CanClean);
+        Assert.False(Item(model, fixture.Category.Id).CanClean);
         Assert.All(sandbox.Files.Values, path => Assert.True(File.Exists(path)));
     }
 
@@ -617,13 +616,14 @@ public sealed class StorageMaintenanceTests
         using Sandbox secondSandbox = new();
         using ManualResetEventSlim entered = new();
         using ManualResetEventSlim release = new();
-        sandbox.ScanThumbnailOverride = () =>
+        var fixture = sandbox.CreateFixture();
+        fixture.Category.ScanOverride = () =>
         {
             entered.Set();
             if (!release.Wait(TimeSpan.FromSeconds(10))) throw new TimeoutException("The fake scan was not released.");
-            return sandbox.ThumbnailSnapshot;
+            return new(100, 1, new object(), [], []);
         };
-        StorageMaintenanceViewModel first = sandbox.CreateModel();
+        StorageMaintenanceViewModel first = sandbox.CreateModel(extra: fixture);
         StorageMaintenanceViewModel second = secondSandbox.CreateModel();
         Task scan = first.ScanAsync();
         try
@@ -631,7 +631,6 @@ public sealed class StorageMaintenanceTests
             Assert.True(await Task.Run(() => entered.Wait(TimeSpan.FromSeconds(5))));
             await second.ScanAsync();
             Assert.Equal(0, secondSandbox.RuleFactoryCalls);
-            Assert.Equal(0, secondSandbox.ThumbnailScanCalls);
             Assert.False(second.IsBusy);
         }
         finally { release.Set(); }
@@ -646,7 +645,6 @@ public sealed class StorageMaintenanceTests
             Assert.Same(model, page.ViewModel);
             Assert.Same(page, page.DataContext);
             Assert.Equal(0, sandbox.RuleFactoryCalls);
-            Assert.Equal(0, sandbox.ThumbnailScanCalls);
             Assert.True(page.Overview.IsComplete);
             Assert.Equal(5, page.Overview.TotalCount);
             Assert.True(Element<Button>(page, "FileManagementButton").IsEnabled);
@@ -816,7 +814,6 @@ public sealed class StorageMaintenanceTests
         WithMaintenanceSettings(width, dark, 18, (window, host, page, model, sandbox) =>
         {
             Assert.Equal(0, sandbox.RuleFactoryCalls);
-            Assert.Equal(0, sandbox.ThumbnailScanCalls);
             Assert.Equal(MaintenanceText.Title, Element<TextBlock>(window, "CurrentGroupTitle").Text);
             Assert.Equal(MaintenanceText.Description, Element<TextBlock>(window, "CurrentGroupDescription").Text);
             CompleteWithDispatcher(model.ScanAsync());
@@ -876,8 +873,6 @@ public sealed class StorageMaintenanceTests
             Assert.True(Item(model, "packages").IsSelected);
             Assert.All(model.Items, item => Assert.True(item.IsScanned));
             Assert.Equal(1, sandbox.RuleFactoryCalls);
-            Assert.Equal(1, sandbox.ThumbnailScanCalls);
-            Assert.Equal(0, sandbox.ThumbnailClearCalls);
         });
     }
 
@@ -899,9 +894,7 @@ public sealed class StorageMaintenanceTests
                     new() { Name = MaintenanceText.Title, Description = MaintenanceText.Description, Type = ConfigSettingType.TabItem,
                         ViewType = typeof(PreviewMaintenancePage), Order = 850 }
                 ];
-                ConstructorInfo constructor = typeof(SettingWindow).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null,
-                    [typeof(IEnumerable<ConfigSettingMetadata>)], null) ?? throw new InvalidOperationException("The isolated settings constructor must remain available.");
-                SettingWindow window = (SettingWindow)constructor.Invoke([settings]);
+                SettingWindow window = new(settings);
                 StorageMaintenanceControl? page = null;
                 try
                 {
@@ -951,9 +944,7 @@ public sealed class StorageMaintenanceTests
             for (int index = 0; index < 6; index++)
                 settings.Add(new() { Name = $"诊断选项 {index + 1}", Description = "合成设置用于验证长页面的滚动与分区，不修改运行参数。",
                     Section = ConfigSettingConstants.SectionDiagnostics, BindingName = nameof(PreviewSettings.EnableDiagnostics), Source = values, Order = 610 + index });
-            ConstructorInfo constructor = typeof(SettingWindow).GetConstructor(BindingFlags.Instance | BindingFlags.NonPublic, null,
-                [typeof(IEnumerable<ConfigSettingMetadata>)], null) ?? throw new InvalidOperationException("The isolated settings constructor must remain available.");
-            SettingWindow window = (SettingWindow)constructor.Invoke([settings]);
+            SettingWindow window = new(settings);
             try
             {
                 Grid host = Assert.IsType<Grid>(window.Content);
@@ -1224,14 +1215,7 @@ public sealed class StorageMaintenanceTests
     {
         public string Root { get; } = Path.Combine(Path.GetTempPath(), $"ColorVisionStorageMaintenanceTests-{Guid.NewGuid():N}");
         public Dictionary<string, string> Files { get; } = [];
-        public object ThumbnailToken { get; } = new();
-        public StorageCacheSnapshot ThumbnailSnapshot => new(64 * 1024, 3, ThumbnailToken);
-        public Func<StorageCacheSnapshot>? ScanThumbnailOverride { get; set; }
-        public Func<StorageCacheSnapshot, StorageCacheCleanupResult>? ClearThumbnailOverride { get; set; }
         public int RuleFactoryCalls { get; private set; }
-        public int ThumbnailScanCalls { get; private set; }
-        public int ThumbnailClearCalls { get; private set; }
-        public StorageCacheSnapshot? LastClearedSnapshot { get; private set; }
         public (int, int, int) LastRetention { get; private set; }
 
         public Sandbox()
@@ -1250,8 +1234,16 @@ public sealed class StorageMaintenanceTests
             return path;
         }
 
-        public StorageMaintenanceViewModel CreateModel(StorageMaintenanceConfig? config = null) => new(config ?? new(),
-            (logs, temp, packages) =>
+        public FixtureFileProvider CreateFixture()
+        {
+            Files["fixture.files"] = CreateOldFile("fixture.files", "old.dat");
+            return new(Path.GetDirectoryName(Files["fixture.files"])!);
+        }
+
+        public StorageMaintenanceViewModel CreateModel(StorageMaintenanceConfig? config = null, IFileMaintenanceProvider? extra = null)
+        {
+            config ??= new();
+            var provider = new BuiltInFileMaintenanceProvider(config, (logs, temp, packages) =>
             {
                 RuleFactoryCalls++;
                 LastRetention = (logs, temp, packages);
@@ -1262,18 +1254,9 @@ public sealed class StorageMaintenanceTests
                     new("cie-cache", Path.Combine(Root, "cie-cache"), "*.dat", RetentionDays: 0),
                     new("packages", Path.Combine(Root, "packages"), "*.dat", RetentionDays: packages)
                 };
-            },
-            () =>
-            {
-                ThumbnailScanCalls++;
-                return ScanThumbnailOverride?.Invoke() ?? ThumbnailSnapshot;
-            },
-            snapshot =>
-            {
-                ThumbnailClearCalls++;
-                LastClearedSnapshot = snapshot;
-                return ClearThumbnailOverride?.Invoke(snapshot) ?? new(snapshot.Bytes, snapshot.Count, 0, null);
             });
+            return new StorageMaintenanceViewModel(config, extra == null ? [provider] : [extra, provider]);
+        }
 
         public void Dispose()
         {

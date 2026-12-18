@@ -1,5 +1,6 @@
 using System;
 using System.Threading;
+using System.Threading.Tasks;
 
 namespace ColorVision.Engine.FlowProcessing;
 
@@ -13,7 +14,7 @@ internal sealed class FlowRunLifecycleGate
     private readonly object _sync = new();
     private string? _serialNumber;
     private CancellationTokenSource? _cancellation;
-    private bool _cancelRequested;
+    private TaskCompletionSource? _stopping;
 
     public bool IsActive
     {
@@ -29,7 +30,7 @@ internal sealed class FlowRunLifecycleGate
         get
         {
             lock (_sync)
-                return _serialNumber != null && _cancelRequested;
+                return _stopping != null;
         }
     }
 
@@ -48,7 +49,6 @@ internal sealed class FlowRunLifecycleGate
 
             _serialNumber = serialNumber;
             _cancellation = cancellation;
-            _cancelRequested = false;
             return true;
         }
     }
@@ -73,21 +73,29 @@ internal sealed class FlowRunLifecycleGate
                     serialNumber,
                     _serialNumber,
                     StringComparison.Ordinal)
-                && !_cancelRequested
+                && _stopping == null
                 && _cancellation?.IsCancellationRequested != true;
         }
     }
 
-    public CancellationTokenSource? RequestCancellation()
+    public Task? RequestCancellation()
     {
+        CancellationTokenSource? cancellation;
+        Task settlement;
         lock (_sync)
         {
             if (_serialNumber == null)
                 return null;
+            if (_stopping != null)
+                return _stopping.Task;
 
-            _cancelRequested = true;
-            return _cancellation;
+            _stopping = new(TaskCreationOptions.RunContinuationsAsynchronously);
+            settlement = _stopping.Task;
+            cancellation = _cancellation;
         }
+        try { cancellation?.Cancel(); }
+        catch (ObjectDisposedException) { } // The captured session already exited.
+        return settlement;
     }
 
     public void DetachCancellationSource(
@@ -121,7 +129,8 @@ internal sealed class FlowRunLifecycleGate
 
             _serialNumber = null;
             _cancellation = null;
-            _cancelRequested = false;
+            _stopping?.TrySetResult();
+            _stopping = null;
         }
     }
 }

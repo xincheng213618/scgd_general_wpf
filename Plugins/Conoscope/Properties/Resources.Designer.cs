@@ -1789,6 +1789,33 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
+        ///   查找类似 当前配置服务无法确认写入结果。设置未保存。 的本地化字符串。
+        /// </summary>
+        public static string ConfigHostCannotPersist {
+            get {
+                return ResourceManager.GetString("ConfigHostCannotPersist", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 设置已写入文件，但当前会话未能完整应用。请重新打开程序核对。{0} 的本地化字符串。
+        /// </summary>
+        public static string ConfigPublishFailed {
+            get {
+                return ResourceManager.GetString("ConfigPublishFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 未能保存配置项 {0}。之前写入的配置项仍然有效。{1} 的本地化字符串。
+        /// </summary>
+        public static string ConfigSectionSaveFailed {
+            get {
+                return ResourceManager.GetString("ConfigSectionSaveFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 全部关注点 的本地化字符串。
         /// </summary>
         public static string Conoscope_AllFocusPoints {
@@ -2240,15 +2267,6 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 输入有效步长后显示导出规模。 的本地化字符串。
-        /// </summary>
-        public static string ExportEstimateInvalid {
-            get {
-                return ResourceManager.GetString("ExportEstimateInvalid", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 已完成 {0}/{1} 个文件。 的本地化字符串。
         /// </summary>
         public static string ExportFilesCompleted {
@@ -2329,6 +2347,51 @@ namespace Conoscope.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 原模板已变更或不适合覆盖。请重新选择模板核对点位，或另存为新模板。 的本地化字符串。
+        /// </summary>
+        public static string FocusTemplateChanged {
+            get {
+                return ResourceManager.GetString("FocusTemplateChanged", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 “{0}”包含非圆形点、动态配置或不同的画布尺寸。要将当前关注点另存为新的圆形模板吗？原模板将保留。 的本地化字符串。
+        /// </summary>
+        public static string FocusTemplateCopy {
+            get {
+                return ResourceManager.GetString("FocusTemplateCopy", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 无法读取 POI 模板。请检查工位的模板存储后重试。 的本地化字符串。
+        /// </summary>
+        public static string FocusTemplateReadFailed {
+            get {
+                return ResourceManager.GetString("FocusTemplateReadFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 “{0}”已保存，但模板列表未能刷新。请重新打开模板列表核对。 的本地化字符串。
+        /// </summary>
+        public static string FocusTemplateRefreshFailed {
+            get {
+                return ResourceManager.GetString("FocusTemplateRefreshFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 是否用当前关注点覆盖“{0}”？选择“是”更新原模板，选择“否”另存为新模板。 的本地化字符串。
+        /// </summary>
+        public static string FocusTemplateReplace {
+            get {
+                return ResourceManager.GetString("FocusTemplateReplace", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 半高交点：{0:F2}° / {1:F2}° 的本地化字符串。
         /// </summary>
@@ -2771,6 +2834,15 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
+        ///   查找类似 参考图须为非空单通道图像，U、V 的尺寸须相同。 的本地化字符串。
+        /// </summary>
+        public static string InvalidReferencePlane {
+            get {
+                return ResourceManager.GetString("InvalidReferencePlane", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 核大小 的本地化字符串。
         /// </summary>
         public static string KernelSize {
@@ -3122,6 +3194,15 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
+        ///   查找类似 测量图像、视场或参考数据已改变。本次操作已停止，请核对当前图像后重试。 的本地化字符串。
+        /// </summary>
+        public static string MeasurementSelectionChanged {
+            get {
+                return ResourceManager.GetString("MeasurementSelectionChanged", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 中值滤波 的本地化字符串。
         /// </summary>
         public static string MedianFilter {
@@ -3331,14 +3412,14 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 未找到关注点 {0} 的显示信息。 的本地化字符串。
+        ///   查找类似 椭圆关注点按横向半径取圆形均值 的本地化字符串。
         /// </summary>
-        public static string MsgFocusPointDisplayInfoNotFound {
+        public static string MsgFocusCircleSampling {
             get {
-                return ResourceManager.GetString("MsgFocusPointDisplayInfoNotFound", resourceCulture);
+                return ResourceManager.GetString("MsgFocusCircleSampling", resourceCulture);
             }
         }
-        
+
         /// <summary>
         ///   查找类似 {0} 没有可用像素。 的本地化字符串。
         /// </summary>
@@ -3367,15 +3448,6 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 创建 POI 模板失败。 的本地化字符串。
-        /// </summary>
-        public static string MsgFocusPoiTemplateCreateFailed {
-            get {
-                return ResourceManager.GetString("MsgFocusPoiTemplateCreateFailed", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 已保存关注点到 POI 模板: {0} 的本地化字符串。
         /// </summary>
         public static string MsgFocusPoiTemplateSaved {
@@ -3390,24 +3462,6 @@ namespace Conoscope.Properties {
         public static string MsgFocusPoiTemplateSaveFailedCheckLog {
             get {
                 return ResourceManager.GetString("MsgFocusPoiTemplateSaveFailedCheckLog", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 保存失败: {0} 的本地化字符串。
-        /// </summary>
-        public static string MsgFocusPoiTemplateSaveFailedDetail {
-            get {
-                return ResourceManager.GetString("MsgFocusPoiTemplateSaveFailedDetail", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 数据库未连接，无法保存 POI 模板。 的本地化字符串。
-        /// </summary>
-        public static string MsgFocusPoiTemplateSaveRequiresDatabase {
-            get {
-                return ResourceManager.GetString("MsgFocusPoiTemplateSaveRequiresDatabase", resourceCulture);
             }
         }
         
@@ -3502,7 +3556,7 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 极角截面角度必须是0-80之间的数值 的本地化字符串。
+        ///   查找类似 请输入 0° 到 {0}° 之间的极角截面角度。 的本地化字符串。
         /// </summary>
         public static string MsgInvalidPolarSection {
             get {
@@ -3556,15 +3610,41 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 {0} 数据中缺少关注点 {1}。
-        ///来源: {2} 的本地化字符串。
+        ///   查找类似 {0} 记录中有重名的关注点“{1}”。请为每个关注点设置不同的名称后重新记录。 的本地化字符串。
         /// </summary>
-        public static string MsgMeasurementCaptureMissingFocusPoint {
+        public static string MsgMeasurementDuplicateFocusPoint {
             get {
-                return ResourceManager.GetString("MsgMeasurementCaptureMissingFocusPoint", resourceCulture);
+                return ResourceManager.GetString("MsgMeasurementDuplicateFocusPoint", resourceCulture);
             }
         }
-        
+
+        /// <summary>
+        ///   查找类似 多点记录没有共同的关注点名称，已按记录顺序配对。请核对各点的位置。 的本地化字符串。
+        /// </summary>
+        public static string MsgMeasurementOrderMatch {
+            get {
+                return ResourceManager.GetString("MsgMeasurementOrderMatch", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 仅计算多点记录中共有的 {0} 个关注点，另有 {1} 个名称未匹配。 的本地化字符串。
+        /// </summary>
+        public static string MsgMeasurementPartialMatch {
+            get {
+                return ResourceManager.GetString("MsgMeasurementPartialMatch", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 单点记录（{0}）的测量值用于所有配对。 的本地化字符串。
+        /// </summary>
+        public static string MsgMeasurementSinglePoint {
+            get {
+                return ResourceManager.GetString("MsgMeasurementSinglePoint", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 请先记录或导入 R/G/B 三组数据。 的本地化字符串。
         /// </summary>
@@ -3589,15 +3669,6 @@ namespace Conoscope.Properties {
         public static string MsgNoActiveView {
             get {
                 return ResourceManager.GetString("MsgNoActiveView", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 当前色差基准不是固定光源 的本地化字符串。
-        /// </summary>
-        public static string MsgNoFixedLightSource {
-            get {
-                return ResourceManager.GetString("MsgNoFixedLightSource", resourceCulture);
             }
         }
         
@@ -3719,15 +3790,6 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 请先选择一个方位角 的本地化字符串。
-        /// </summary>
-        public static string MsgSelectAzimuthFirst {
-            get {
-                return ResourceManager.GetString("MsgSelectAzimuthFirst", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 请选择相机设备 的本地化字符串。
         /// </summary>
         public static string MsgSelectCamera {
@@ -3764,41 +3826,14 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 请至少选择一个通道 的本地化字符串。
+        ///   查找类似 {0} 未更新，计算仍使用上次记录（来源为 {1}）。 的本地化字符串。
         /// </summary>
-        public static string MsgSelectOneChannel {
+        public static string MsgSlotNotUpdated {
             get {
-                return ResourceManager.GetString("MsgSelectOneChannel", resourceCulture);
+                return ResourceManager.GetString("MsgSlotNotUpdated", resourceCulture);
             }
         }
-        
-        /// <summary>
-        ///   查找类似 请至少选择一种导出模式 的本地化字符串。
-        /// </summary>
-        public static string MsgSelectOneExportMode {
-            get {
-                return ResourceManager.GetString("MsgSelectOneExportMode", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 请先选择一个极角 的本地化字符串。
-        /// </summary>
-        public static string MsgSelectPolarFirst {
-            get {
-                return ResourceManager.GetString("MsgSelectPolarFirst", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 设置错误: {0} 的本地化字符串。
-        /// </summary>
-        public static string MsgSettingsError {
-            get {
-                return ResourceManager.GetString("MsgSettingsError", resourceCulture);
-            }
-        }
-        
+
         /// <summary>
         ///   查找类似 {0} 已记录
         ///来源: {1}
@@ -4378,47 +4413,11 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 清 的本地化字符串。
-        /// </summary>
-        public static string TbClearAll {
-            get {
-                return ResourceManager.GetString("TbClearAll", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 清空全部关注点 的本地化字符串。
-        /// </summary>
-        public static string TbClearAllTip {
-            get {
-                return ResourceManager.GetString("TbClearAllTip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 编辑 的本地化字符串。
-        /// </summary>
-        public static string TbEdit {
-            get {
-                return ResourceManager.GetString("TbEdit", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 编辑关注点；开启时按 Ctrl 拖动平移，关闭时直接拖动平移 的本地化字符串。
         /// </summary>
         public static string TbEditFocusPointTip {
             get {
                 return ResourceManager.GetString("TbEditFocusPointTip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 选中并拖拽已有关注点圆 的本地化字符串。
-        /// </summary>
-        public static string TbEditTip {
-            get {
-                return ResourceManager.GetString("TbEditTip", resourceCulture);
             }
         }
         
@@ -4666,15 +4665,6 @@ namespace Conoscope.Properties {
         }
         
         /// <summary>
-        ///   查找类似 管理 POI 模板 的本地化字符串。
-        /// </summary>
-        public static string TipManageFocusPoiTemplate {
-            get {
-                return ResourceManager.GetString("TipManageFocusPoiTemplate", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 启用后，观察相机列表只显示型号中包含 CS200 的设备。 的本地化字符串。
         /// </summary>
         public static string TipOnlyShowCs200Devices {
@@ -4860,15 +4850,6 @@ namespace Conoscope.Properties {
         public static string TipSaveWindowConfig {
             get {
                 return ResourceManager.GetString("TipSaveWindowConfig", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 当前选中关注点 的本地化字符串。
-        /// </summary>
-        public static string TipSelectedFocusPoint {
-            get {
-                return ResourceManager.GetString("TipSelectedFocusPoint", resourceCulture);
             }
         }
         

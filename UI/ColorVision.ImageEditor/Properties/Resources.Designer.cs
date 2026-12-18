@@ -2680,24 +2680,6 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 打印… 的本地化字符串。
-        /// </summary>
-        public static string Print {
-            get {
-                return ResourceManager.GetString("Print", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 属性(_R) 的本地化字符串。
-        /// </summary>
-        public static string Property {
-            get {
-                return ResourceManager.GetString("Property", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 伪彩色 的本地化字符串。
         /// </summary>
         public static string PseudoColor_Group {
@@ -4222,24 +4204,6 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 主像环区平均信号 的本地化字符串。
-        /// </summary>
-        public static string 主像环区平均信号 {
-            get {
-                return ResourceManager.GetString("主像环区平均信号", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 主像环半径 的本地化字符串。
-        /// </summary>
-        public static string 主像环半径 {
-            get {
-                return ResourceManager.GetString("主像环半径", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 主环半径 {0:0.#} px 的本地化字符串。
         /// </summary>
         public static string 主环半径__0_0____px {
@@ -4879,15 +4843,6 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 分析此光谱 的本地化字符串。
-        /// </summary>
-        public static string 分析此光谱 {
-            get {
-                return ResourceManager.GetString("分析此光谱", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 分析测量 的本地化字符串。
         /// </summary>
         public static string 分析测量 {
@@ -4896,15 +4851,6 @@ namespace ColorVision.ImageEditor.Properties {
             }
         }
 
-        /// <summary>
-        ///   查找类似 分析选中的光谱 的本地化字符串。
-        /// </summary>
-        public static string 分析选中的光谱 {
-            get {
-                return ResourceManager.GetString("分析选中的光谱", resourceCulture);
-            }
-        }
-        
         /// <summary>
         ///   查找类似 分析面板 的本地化字符串。
         /// </summary>
@@ -5473,15 +5419,6 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 可靠分离的环状候选数 的本地化字符串。
-        /// </summary>
-        public static string 可靠分离的环状候选数 {
-            get {
-                return ResourceManager.GetString("可靠分离的环状候选数", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 右上到右下 的本地化字符串。
         /// </summary>
         public static string 右上到右下 {
@@ -5784,24 +5721,6 @@ namespace ColorVision.ImageEditor.Properties {
         public static string 圆拟合结果 {
             get {
                 return ResourceManager.GetString("圆拟合结果", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 圆环鬼影测量 的本地化字符串。
-        /// </summary>
-        public static string 圆环鬼影测量 {
-            get {
-                return ResourceManager.GetString("圆环鬼影测量", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 在光谱图上移动鼠标读取采样值 的本地化字符串。
-        /// </summary>
-        public static string 在光谱图上移动鼠标读取采样值 {
-            get {
-                return ResourceManager.GetString("在光谱图上移动鼠标读取采样值", resourceCulture);
             }
         }
         
@@ -6256,56 +6175,11 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 导出完整原始光谱 CSV 的本地化字符串。
-        /// </summary>
-        public static string 导出完整原始光谱_CSV {
-            get {
-                return ResourceManager.GetString("导出完整原始光谱 CSV", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 导出此条完整原始光谱 CSV 的本地化字符串。
-        /// </summary>
-        public static string 导出此条完整原始光谱_CSV {
-            get {
-                return ResourceManager.GetString("导出此条完整原始光谱 CSV", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 导出此条测量结果 CSV 的本地化字符串。
-        /// </summary>
-        public static string 导出此条测量结果_CSV {
-            get {
-                return ResourceManager.GetString("导出此条测量结果 CSV", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 导出测量结果 CSV 的本地化字符串。
-        /// </summary>
-        public static string 导出测量结果_CSV {
-            get {
-                return ResourceManager.GetString("导出测量结果 CSV", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 尚未导出 的本地化字符串。
         /// </summary>
         public static string 尚未导出 {
             get {
                 return ResourceManager.GetString("尚未导出", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 尚未设置模板 的本地化字符串。
-        /// </summary>
-        public static string 尚未设置模板 {
-            get {
-                return ResourceManager.GetString("尚未设置模板", resourceCulture);
             }
         }
         
@@ -6333,15 +6207,6 @@ namespace ColorVision.ImageEditor.Properties {
         public static string 展开超_Nyquist_区域 {
             get {
                 return ResourceManager.GetString("展开超 Nyquist 区域", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 展开预览 的本地化字符串。
-        /// </summary>
-        public static string 展开预览 {
-            get {
-                return ResourceManager.GetString("展开预览", resourceCulture);
             }
         }
         
@@ -6688,15 +6553,6 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 径向亮度曲线数据 的本地化字符串。
-        /// </summary>
-        public static string 径向亮度曲线数据 {
-            get {
-                return ResourceManager.GetString("径向亮度曲线数据", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 径向偏差 (%) 的本地化字符串。
         /// </summary>
         public static string 径向偏差____ {
@@ -6832,15 +6688,6 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 打开原工具 的本地化字符串。
-        /// </summary>
-        public static string 打开原工具 {
-            get {
-                return ResourceManager.GetString("打开原工具", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 扣背景后主像峰值 的本地化字符串。
         /// </summary>
         public static string 扣背景后主像峰值 {
@@ -6855,15 +6702,6 @@ namespace ColorVision.ImageEditor.Properties {
         public static string 执行并提交 {
             get {
                 return ResourceManager.GetString("执行并提交", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 拍摄时间 的本地化字符串。
-        /// </summary>
-        public static string 拍摄时间 {
-            get {
-                return ResourceManager.GetString("拍摄时间", resourceCulture);
             }
         }
         
@@ -6963,24 +6801,6 @@ namespace ColorVision.ImageEditor.Properties {
         public static string 操作 {
             get {
                 return ResourceManager.GetString("操作", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 收起分析台 的本地化字符串。
-        /// </summary>
-        public static string 收起分析台 {
-            get {
-                return ResourceManager.GetString("收起分析台", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 收起预览 的本地化字符串。
-        /// </summary>
-        public static string 收起预览 {
-            get {
-                return ResourceManager.GetString("收起预览", resourceCulture);
             }
         }
         
@@ -7237,15 +7057,6 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
-        ///   查找类似 显示或隐藏测量列表 的本地化字符串。
-        /// </summary>
-        public static string 显示或隐藏测量列表 {
-            get {
-                return ResourceManager.GetString("显示或隐藏测量列表", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 显示文字 的本地化字符串。
         /// </summary>
         public static string 显示文字 {
@@ -7494,15 +7305,6 @@ namespace ColorVision.ImageEditor.Properties {
         public static string 有效性_mask {
             get {
                 return ResourceManager.GetString("有效性 mask", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 有效性与测量口径 的本地化字符串。
-        /// </summary>
-        public static string 有效性与测量口径 {
-            get {
-                return ResourceManager.GetString("有效性与测量口径", resourceCulture);
             }
         }
         
@@ -9780,15 +9582,6 @@ namespace ColorVision.ImageEditor.Properties {
         public static string 金字塔层数 {
             get {
                 return ResourceManager.GetString("金字塔层数", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 错误 的本地化字符串。
-        /// </summary>
-        public static string 错误 {
-            get {
-                return ResourceManager.GetString("错误", resourceCulture);
             }
         }
         

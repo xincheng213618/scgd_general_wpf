@@ -36,7 +36,7 @@ public class SpectrumLoopNode : CVBaseLoopServerNode<SpectrumNodeProperty>
 		{
 		case SPCommCmdType.检测:
 			operatorCode = "GetData";
-			result = property.Data;
+			result = property.Data?.AsRequest();
 			break;
 		case SPCommCmdType.校零:
 			operatorCode = "InitDark";

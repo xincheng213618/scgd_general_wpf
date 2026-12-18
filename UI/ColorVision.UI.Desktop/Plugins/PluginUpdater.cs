@@ -30,18 +30,19 @@ namespace ColorVision.UI.Plugins
 
             string? tempDirectory = null;
             ExitUpdateHandoffState? handoffState = null;
-            bool handoffStarted = false;
             try
             {
                 string programDirectory = AppDomain.CurrentDomain.BaseDirectory.TrimEnd(Path.DirectorySeparatorChar, Path.AltDirectorySeparatorChar);
                 string programPluginsDirectory = Path.Combine(programDirectory, "Plugins");
                 EnsureExistingDirectoryIsNotReparsePoint(programDirectory, "ColorVision installation directory", mustExist: true);
                 EnsureExistingDirectoryIsNotReparsePoint(programPluginsDirectory, "ColorVision Plugins directory");
+                var installed = new InstalledPluginTargets(programPluginsDirectory);
                 List<string> targetPluginDirectories = new();
                 foreach (string packageName in packageNames)
                 {
-                    if (TryGetPluginTargetDirectory(programPluginsDirectory, packageName, out string targetPluginDirectory))
+                    if (PluginInstallation.IsValidName(packageName))
                     {
+                        string targetPluginDirectory = installed.Resolve(packageName);
                         EnsureExistingDirectoryIsNotReparsePoint(targetPluginDirectory, "Plugin deletion target");
                         targetPluginDirectories.Add(targetPluginDirectory);
                     }
@@ -54,8 +55,8 @@ namespace ColorVision.UI.Plugins
                 targetPluginDirectories = targetPluginDirectories.Distinct(StringComparer.OrdinalIgnoreCase).ToList();
                 if (targetPluginDirectories.Count == 0) return;
 
-                ConfigService.Instance.SaveConfigs();
-                PluginLoaderConfig.Instance.Save();
+                using var operation = ApplicationUpdateOperation.Begin();
+                SavePluginSettings();
 
                 tempDirectory = Path.Combine(Path.GetTempPath(), $"ColorVisionPluginsUpdate-{Guid.NewGuid():N}");
                 Directory.CreateDirectory(tempDirectory);
@@ -64,7 +65,6 @@ namespace ColorVision.UI.Plugins
                 string executablePath = Path.Combine(programDirectory, executableName);
                 File.WriteAllText(batchFilePath, string.Empty);
                 handoffState = ExitUpdateHandoff.Prepare(programDirectory, tempDirectory);
-                ApplicationUpdateProcessCoordinator.CloseOtherApplicationProcesses();
                 GenerateDeleteBatchFile(batchFilePath, targetPluginDirectories, executablePath, Environment.ProcessId, handoffState);
 
                 ProcessStartInfo startInfo = new()
@@ -80,30 +80,15 @@ namespace ColorVision.UI.Plugins
                     startInfo.WindowStyle = ProcessWindowStyle.Normal;
                 }
 
-                using Process updateProcess = ExitUpdateHandoff.Start(handoffState, startInfo);
-                handoffStarted = true;
-                try
-                {
-                    ApplicationUpdateShutdown.Request();
-                }
-                catch (Exception ex)
-                {
-                    log.Error("Plugin deletion updater started, but application shutdown could not be requested. The handoff remains active.", ex);
-                }
+                operation.Start(startInfo, handoffState);
             }
             catch (Exception ex)
             {
-                if (!handoffStarted)
-                {
-                    ExitUpdateHandoff.Clear(handoffState);
-                    TryDeleteDirectory(tempDirectory);
-                    log.Error("Plugin deletion failed before updater batch started.", ex);
+                ExitUpdateHandoff.Clear(handoffState);
+                TryDeleteDirectory(tempDirectory);
+                log.Warn("Plugin deletion was not started.", ex);
+                if (ex is not OperationCanceledException)
                     MessageBox.Show($"Delete failed: {ex.Message}");
-                }
-                else
-                {
-                    log.Error("Plugin deletion handoff is active; updater staging and marker were preserved.", ex);
-                }
             }
         }
 
@@ -151,20 +136,18 @@ namespace ColorVision.UI.Plugins
         public static void UpdatePluginWithRestartArguments(string? restartArguments, params string[] downloadPaths) =>
             UpdatePluginFromSource(restartArguments, null, downloadPaths);
 
-        internal static void UpdatePluginFromSource(string? restartArguments, Uri? historyEndpoint, params string[] downloadPaths)
+        public static bool TryUpdatePlugin(params string[] downloadPaths) =>
+            UpdatePluginFromSource("-c MenuPluginManager", null, downloadPaths);
+
+        internal static bool UpdatePluginFromSource(string? restartArguments, Uri? historyEndpoint, params string[] downloadPaths)
         {
-            if (downloadPaths == null || downloadPaths.Length == 0) return;
+            if (downloadPaths == null || downloadPaths.Length == 0) return false;
 
             string? tempRoot = null;
             ExitUpdateHandoffState? handoffState = null;
-            bool handoffStarted = false;
             try
             {
-                // 1. 保存配置（原逻辑）
-                ConfigService.Instance.SaveConfigs();
-                PluginLoaderConfig.Instance.Save();
-
-                // 2. 定义临时与目标路径
+                // 定义临时与目标路径
                 tempRoot = Path.Combine(Path.GetTempPath(), $"ColorVisionPluginsUpdate-{Guid.NewGuid():N}");
                 string stageRoot = Path.Combine(tempRoot, "ColorVision");
                 string stagingRoot = Path.Combine(stageRoot, "Plugins");
@@ -179,30 +162,27 @@ namespace ColorVision.UI.Plugins
                 if (string.IsNullOrEmpty(exeName))
                     throw new InvalidOperationException("Cannot determine the current executable file name.");
 
-                // 3. 创建本次更新独立的临时目录
+                // 创建本次更新独立的临时目录
                 Directory.CreateDirectory(stagingRoot);
 
-                // 4. Manifest packages are complete plugin directories. Legacy packages keep
+                // Manifest packages are complete plugin directories. Legacy packages keep
                 // their historical overlay layout in an isolated compatibility stage.
                 PluginPackageStagingPlan stagingPlan = StagePluginPackagesForUpdate(
                     downloadPaths,
                     stagingRoot,
                     legacyStagingRoot,
                     Path.Combine(tempRoot, "Packages"));
+                ValidateStagedPlugins(stagingRoot, programPluginsDirectory, stagingPlan.ManifestPluginIds,
+                    System.Reflection.Assembly.GetEntryAssembly()?.GetName().Version);
 
-                // 5. Close other processes from this exact installation, then create and verify
-                // a persistent backup for every installed manifest target before any overwrite.
+                using var operation = ApplicationUpdateOperation.Begin();
+                SavePluginSettings();
+
+                // Create and verify a persistent backup for every installed manifest target before any overwrite.
                 string batchFilePath = Path.Combine(tempRoot, "update.bat");
                 File.WriteAllText(batchFilePath, string.Empty);
                 handoffState = ExitUpdateHandoff.Prepare(baseDir, tempRoot);
-                ApplicationUpdateProcessCoordinator.CloseOtherApplicationProcesses();
-                foreach (string pluginId in stagingPlan.ManifestPluginIds)
-                {
-                    if (!TryGetPluginTargetDirectory(programPluginsDirectory, pluginId, out string targetPluginDirectory))
-                        throw new InvalidDataException($"Plugin manifest id '{pluginId}' does not resolve inside the installation Plugins directory.");
-
-                    PluginRecoveryBackupService.Instance.EnsureCurrentVersionBackup(pluginId, targetPluginDirectory);
-                }
+                PrepareInstalledPluginBackups(programPluginsDirectory, stagingPlan.ManifestPluginIds);
 
                 InstalledUpdateHistory? installed = InstalledUpdateHistory.Prepare(handoffState, historyEndpoint,
                     programPluginsDirectory, stagingRoot, stagingPlan.ManifestPluginIds);
@@ -218,7 +198,7 @@ namespace ColorVision.UI.Plugins
                     installed: installed
                 );
 
-                // 6. 启动批处理（管理员权限：如果安装在 Program Files 下）
+                // 安装目录不可写时请求管理员权限。
                 var psi = new ProcessStartInfo
                 {
                     FileName = batchFilePath,
@@ -234,31 +214,34 @@ namespace ColorVision.UI.Plugins
 
                 // 主程序、插件和组合更新共用同一份完整程序快照策略。
                 ApplicationSnapshotService.Instance.CreateUpdateSnapshotIfEnabled();
-                using Process updateProcess = ExitUpdateHandoff.Start(handoffState, psi);
-                handoffStarted = true;
-                try
-                {
-                    ApplicationUpdateShutdown.Request();
-                }
-                catch (Exception ex)
-                {
-                    log.Error("Plugin updater started, but application shutdown could not be requested. The handoff remains active.", ex);
-                }
+                operation.Start(psi, handoffState);
+                return true;
             }
             catch (Exception ex)
             {
-                if (!handoffStarted)
-                {
-                    ExitUpdateHandoff.Clear(handoffState);
-                    TryDeleteDirectory(tempRoot);
-                    log.Error("Plugin update failed before updater batch started.", ex);
+                ExitUpdateHandoff.Clear(handoffState);
+                TryDeleteDirectory(tempRoot);
+                log.Warn("Plugin update was not started.", ex);
+                if (ex is not OperationCanceledException)
                     MessageBox.Show($"Update failed: {ex.Message}");
-                }
-                else
-                {
-                    log.Error("Plugin update handoff is active; updater staging and marker were preserved.", ex);
-                }
+                return false;
             }
+        }
+
+        public static void PrepareInstalledPluginBackups(string pluginsDirectory, IReadOnlyList<string> pluginIds)
+        {
+            if (pluginIds.Count == 0) return;
+            var installed = new InstalledPluginTargets(pluginsDirectory);
+            foreach (string id in pluginIds)
+                PluginRecoveryBackupService.Instance.EnsureCurrentVersionBackup(id, installed.Resolve(id));
+        }
+
+        internal static void SavePluginSettings()
+        {
+            // The main application saves on its dispatcher after document consent.
+            if (Application.Current is not IUpdateShutdownHost)
+                ConfigService.Instance.SaveConfigs();
+            PluginLoaderConfig.Instance.Save();
         }
 
         private static void TryDeleteDirectory(string? directory)
@@ -366,12 +349,13 @@ namespace ColorVision.UI.Plugins
                     .ToDictionary(path => Path.GetFileName(path) ?? throw new InvalidDataException("A staged plugin package directory has no name."), StringComparer.OrdinalIgnoreCase)
                 : new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
 
+            var installed = new InstalledPluginTargets(normalizedInstalledRoot);
             var manifestPluginIds = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach ((string directoryName, string sourceDirectory) in applicationDirectories)
             {
                 EnsureExistingDirectoryIsNotReparsePoint(sourceDirectory, "Application plugin delta directory", mustExist: true);
-                if (!TryGetPluginTargetDirectory(normalizedInstalledRoot, directoryName, out string installedDirectory))
-                    continue;
+                string installedDirectory = installed.Resolve(directoryName);
+                EnsureExistingDirectoryIsNotReparsePoint(installedDirectory, "Installed plugin directory");
 
                 string stagedManifestPath = Path.Combine(sourceDirectory, "manifest.json");
                 string installedManifestPath = Path.Combine(installedDirectory, "manifest.json");
@@ -379,14 +363,14 @@ namespace ColorVision.UI.Plugins
                     continue;
 
                 string manifestPath = File.Exists(stagedManifestPath) ? stagedManifestPath : installedManifestPath;
-                string pluginId = ReadValidatedManifestId(manifestPath, directoryName);
+                string pluginId = ReadPackageManifest(manifestPath, directoryName).Id;
                 manifestPluginIds.Add(pluginId);
             }
 
             foreach ((string directoryName, string sourceDirectory) in packageDirectories)
             {
                 EnsureExistingDirectoryIsNotReparsePoint(sourceDirectory, "Manifest plugin package directory", mustExist: true);
-                manifestPluginIds.Add(ReadValidatedManifestId(Path.Combine(sourceDirectory, "manifest.json"), directoryName));
+                manifestPluginIds.Add(ReadPackageManifest(Path.Combine(sourceDirectory, "manifest.json"), directoryName).Id);
             }
 
             if (manifestPluginIds.Count == 0)
@@ -397,12 +381,13 @@ namespace ColorVision.UI.Plugins
             {
                 if (!TryGetPluginTargetDirectory(normalizedApplicationRoot, pluginId, out string applicationDirectory)
                     || !TryGetPluginTargetDirectory(normalizedManifestPackageRoot, pluginId, out string packageDirectory)
-                    || !TryGetPluginTargetDirectory(normalizedInstalledRoot, pluginId, out string installedDirectory)
                     || !TryGetPluginTargetDirectory(normalizedTransactionRoot, pluginId, out string transactionDirectory))
                 {
                     throw new InvalidDataException($"Plugin manifest id '{pluginId}' is not a safe direct-child directory name.");
                 }
 
+                string installedDirectory = installed.Resolve(pluginId);
+                EnsureExistingDirectoryIsNotReparsePoint(installedDirectory, "Installed plugin directory");
                 bool hasApplicationDelta = Directory.Exists(applicationDirectory);
                 bool hasFullManifestPackage = Directory.Exists(packageDirectory);
                 if (hasFullManifestPackage)
@@ -423,7 +408,7 @@ namespace ColorVision.UI.Plugins
                     string installedManifestPath = Path.Combine(installedDirectory, "manifest.json");
                     if (!File.Exists(installedManifestPath))
                         throw new InvalidDataException($"Installed plugin '{pluginId}' has no manifest.json and cannot seed an incremental directory transaction.");
-                    ReadValidatedManifestId(installedManifestPath, pluginId);
+                    ReadPackageManifest(installedManifestPath, pluginId);
                     Directory.CreateDirectory(transactionDirectory);
                     OverlayDirectory(installedDirectory, transactionDirectory);
                     OverlayDirectory(applicationDirectory, transactionDirectory);
@@ -436,7 +421,7 @@ namespace ColorVision.UI.Plugins
                     Directory.Move(applicationDirectory, transactionDirectory);
                 }
 
-                ReadValidatedManifestId(Path.Combine(transactionDirectory, "manifest.json"), pluginId);
+                ReadPackageManifest(Path.Combine(transactionDirectory, "manifest.json"), pluginId);
             }
 
             return manifestPluginIds
@@ -470,6 +455,7 @@ namespace ColorVision.UI.Plugins
             EnsureExistingDirectoryIsNotReparsePoint(normalizedPreparedRoot, "Prepared plugin transaction root", mustExist: true);
             EnsureExistingDirectoryIsNotReparsePoint(normalizedTargetRoot, "Installed Plugins root");
 
+            var installed = new InstalledPluginTargets(normalizedTargetRoot);
             var replacements = new List<PluginDirectoryReplacement>();
             foreach (string sourceDirectory in Directory
                 .EnumerateDirectories(normalizedPreparedRoot, "*", SearchOption.TopDirectoryOnly)
@@ -477,13 +463,13 @@ namespace ColorVision.UI.Plugins
             {
                 string pluginId = Path.GetFileName(sourceDirectory);
                 if (!TryGetPluginTargetDirectory(normalizedPreparedRoot, pluginId, out string expectedSourceDirectory)
-                    || !string.Equals(expectedSourceDirectory, Path.GetFullPath(sourceDirectory), StringComparison.OrdinalIgnoreCase)
-                    || !TryGetPluginTargetDirectory(normalizedTargetRoot, pluginId, out string targetDirectory))
+                    || !string.Equals(expectedSourceDirectory, Path.GetFullPath(sourceDirectory), StringComparison.OrdinalIgnoreCase))
                 {
                     throw new InvalidDataException($"Prepared plugin directory '{sourceDirectory}' is outside a safe direct-child transaction path.");
                 }
 
-                replacements.Add(new PluginDirectoryReplacement(pluginId, sourceDirectory, targetDirectory));
+                string targetDirectory = installed.Resolve(pluginId);
+                replacements.Add(new PluginDirectoryReplacement(Path.GetFileName(targetDirectory), sourceDirectory, targetDirectory));
             }
 
             if (replacements.Count == 0)
@@ -548,7 +534,7 @@ namespace ColorVision.UI.Plugins
             }
         }
 
-        private static string ReadValidatedManifestId(string manifestPath, string directoryName)
+        private static PluginManifest ReadPackageManifest(string manifestPath, string? expectedId = null)
         {
             if (!File.Exists(manifestPath))
                 throw new InvalidDataException($"Plugin manifest is missing: {manifestPath}");
@@ -556,18 +542,42 @@ namespace ColorVision.UI.Plugins
             PluginManifest manifest;
             try
             {
-                manifest = JsonConvert.DeserializeObject<PluginManifest>(File.ReadAllText(manifestPath))
-                    ?? throw new InvalidDataException($"Plugin manifest is empty: {manifestPath}");
+                manifest = PluginInstallation.ReadManifest(manifestPath, out _);
             }
             catch (JsonException ex)
             {
                 throw new InvalidDataException($"Plugin manifest is invalid: {manifestPath}", ex);
             }
 
-            string pluginId = manifest.Id?.Trim() ?? string.Empty;
-            if (!string.Equals(pluginId, directoryName, StringComparison.OrdinalIgnoreCase))
-                throw new InvalidDataException($"Plugin manifest id '{pluginId}' does not match directory '{directoryName}'.");
-            return pluginId;
+            if (expectedId != null && !string.Equals(manifest.Id, expectedId, StringComparison.OrdinalIgnoreCase))
+                throw new InvalidDataException($"Plugin manifest id '{manifest.Id}' does not match directory '{expectedId}'.");
+            return manifest;
+        }
+
+        private static void CheckEntry(string sourceDirectory, string targetDirectoryName, PluginManifest manifest)
+        {
+            string relative = PluginInstallation.GetEntryRelativePath(targetDirectoryName, manifest);
+            var file = new FileInfo(Path.Combine(sourceDirectory, relative));
+            if (!file.Exists || file.Length == 0)
+                throw new InvalidDataException($"Plugin '{manifest.Id}' has a missing or empty entry '{relative}'.");
+        }
+
+        /// <summary>Validate the final merged payload against its actual installation folder and target host.</summary>
+        public static void ValidateStagedPlugins(string stagingRoot, string installedRoot, IReadOnlyList<string> pluginIds, Version? targetHost)
+        {
+            if (pluginIds.Count == 0)
+                return;
+
+            var installed = new InstalledPluginTargets(installedRoot);
+            foreach (string id in pluginIds)
+            {
+                string target = installed.Resolve(id);
+                string staged = Path.Combine(stagingRoot, id);
+                PluginManifest manifest = ReadPackageManifest(Path.Combine(staged, "manifest.json"), id);
+                CheckEntry(staged, Path.GetFileName(target), manifest);
+                if (!PluginInstallation.SupportsHost(manifest.Requires, targetHost))
+                    throw new InvalidDataException($"Plugin '{id}' requires host {manifest.Requires}, target host: {targetHost}.");
+            }
         }
 
         public static bool IsPluginPackageFileReady(string? packagePath)
@@ -641,23 +651,18 @@ namespace ColorVision.UI.Plugins
             if (manifestPaths.Count > 1)
                 throw new InvalidDataException("Plugin package contains more than one top-level manifest.json.");
 
-            PluginManifest? manifest;
-            try
-            {
-                manifest = JsonConvert.DeserializeObject<PluginManifest>(File.ReadAllText(manifestPaths[0]));
-            }
-            catch (JsonException ex)
-            {
-                throw new InvalidDataException("Plugin manifest.json is not valid JSON.", ex);
-            }
-
-            string pluginId = manifest?.Id?.Trim() ?? string.Empty;
+            PluginManifest manifest = ReadPackageManifest(manifestPaths[0]);
+            string pluginId = manifest.Id;
             if (!TryGetPluginTargetDirectory(stagingRoot, pluginId, out string targetPluginDirectory))
                 throw new InvalidDataException("Plugin manifest id must be a valid single directory name.");
             if (!stagedPluginIds.Add(pluginId))
                 throw new InvalidDataException($"Plugin package '{pluginId}' was supplied more than once.");
 
             string pluginSourceDirectory = Path.GetDirectoryName(manifestPaths[0])!;
+            // An explicit entry must come from this full package, never from an earlier overlay.
+            // The legacy implicit name depends on the installed directory and is checked after merging.
+            if (!string.IsNullOrWhiteSpace(manifest.DllName))
+                CheckEntry(pluginSourceDirectory, pluginId, manifest);
             if (Directory.Exists(targetPluginDirectory))
             {
                 OverlayDirectory(pluginSourceDirectory, targetPluginDirectory);
@@ -710,12 +715,6 @@ namespace ColorVision.UI.Plugins
             }
         }
 
-        internal static string EscapeForBatchValue(string path)
-        {
-            if (string.IsNullOrEmpty(path)) return string.Empty;
-            return path.Replace("%", "%%");
-        }
-
         internal static void GenerateBatchFile(
             string batchFilePath,
             string baseDir,
@@ -750,16 +749,17 @@ namespace ColorVision.UI.Plugins
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .OrderBy(id => id, StringComparer.OrdinalIgnoreCase)
                 .ToList();
+            var installedTargets = new InstalledPluginTargets(targetPluginsRoot);
             var replacements = new List<PluginDirectoryReplacement>(normalizedManifestPluginIds.Count);
             foreach (string pluginId in normalizedManifestPluginIds)
             {
-                if (!TryGetPluginTargetDirectory(manifestStagingRoot, pluginId, out string sourceDirectory)
-                    || !TryGetPluginTargetDirectory(targetPluginsRoot, pluginId, out string targetDirectory))
+                if (!TryGetPluginTargetDirectory(manifestStagingRoot, pluginId, out string sourceDirectory))
                 {
                     throw new InvalidDataException($"Plugin manifest id '{pluginId}' is not a safe direct child directory.");
                 }
 
-                replacements.Add(new PluginDirectoryReplacement(pluginId, sourceDirectory, targetDirectory));
+                string targetDirectory = installedTargets.Resolve(pluginId);
+                replacements.Add(new PluginDirectoryReplacement(Path.GetFileName(targetDirectory), sourceDirectory, targetDirectory));
             }
 
             if (!string.IsNullOrWhiteSpace(legacyStageDirectory))
@@ -768,26 +768,23 @@ namespace ColorVision.UI.Plugins
                 EnsureExistingDirectoryIsNotReparsePoint(legacyStageDirectory, "Legacy plugin staging directory");
             }
 
-            var escapedExePath = EscapeForBatchValue(Path.Combine(baseDir, exeName));
+            var escapedExePath = ExternalUpdateBatchScript.EscapeQuotedValue(Path.Combine(baseDir, exeName));
 
-            var sb = new StringBuilder();
-            sb.AppendLine("@echo off");
-            sb.AppendLine("setlocal DisableDelayedExpansion");
+            StringBuilder sb = ExternalUpdateBatchScript.Create();
             sb.AppendLine("title ColorVision Updater");
             sb.AppendLine($"set \"EXEPATH={escapedExePath}\"");
-            sb.AppendLine($"set \"UPDATE_ROOT={EscapeForBatchValue(Path.GetDirectoryName(batchFilePath)!)}\"");
+            sb.AppendLine($"set \"UPDATE_ROOT={ExternalUpdateBatchScript.EscapeQuotedValue(Path.GetDirectoryName(batchFilePath)!)}\"");
             ExternalUpdateBatchScript.AppendSessionVariables(sb, originalProcessId, handoffState);
             sb.AppendLine();
-            sb.AppendLine(string.Format(Properties.Resources.EchoTerminatingProcess, exeName));
-            sb.AppendLine("call :wait_for_original_process");
+            ExternalUpdateBatchScript.AppendWaitGate(sb);
             ExternalUpdateBatchScript.AppendLog(sb, "Plugin update started.");
             sb.AppendLine();
             if (!string.IsNullOrWhiteSpace(legacyStageDirectory))
             {
                 sb.AppendLine(Properties.Resources.EchoStartCopyingFiles);
                 sb.AppendLine(Properties.Resources.RemStagePointsToTemp);
-                sb.AppendLine($"set \"STAGE={EscapeForBatchValue(legacyStageDirectory)}\"");
-                sb.AppendLine($"set \"LEGACY_TARGET={EscapeForBatchValue(targetPluginsRoot)}\"");
+                sb.AppendLine($"set \"STAGE={ExternalUpdateBatchScript.EscapeQuotedValue(legacyStageDirectory)}\"");
+                sb.AppendLine($"set \"LEGACY_TARGET={ExternalUpdateBatchScript.EscapeQuotedValue(targetPluginsRoot)}\"");
                 ExternalUpdateBatchScript.AppendLog(sb, "Legacy plugin overlay started; reliable rollback is unavailable for packages without manifest.json.");
                 sb.AppendLine("where robocopy >nul 2>nul");
                 sb.AppendLine("if errorlevel 1 goto fallback_copy");
@@ -844,10 +841,7 @@ namespace ColorVision.UI.Plugins
             sb.AppendLine("exit /b 0");
             sb.AppendLine();
 
-            sb.AppendLine(":schedule_cleanup");
-            sb.AppendLine(Properties.Resources.EchoSchedulingCleanup);
-            sb.AppendLine("start \"\" /d \"%TEMP%\" /b cmd /d /c ping -n 4 127.0.0.1 ^>nul ^& rd /s /q \"%UPDATE_ROOT%\" 2^>nul");
-            sb.AppendLine("exit /b 0");
+            ExternalUpdateBatchScript.AppendScheduleCleanup(sb);
             sb.AppendLine();
 
             if (replacements.Count > 0)
@@ -855,7 +849,7 @@ namespace ColorVision.UI.Plugins
 
             ExternalUpdateBatchScript.AppendWaitForOriginalProcess(sb);
 
-            File.WriteAllText(batchFilePath, sb.ToString(), Encoding.GetEncoding(936));
+            ExternalUpdateBatchScript.Write(batchFilePath, sb.ToString());
         }
 
         internal static void GenerateDeleteBatchFile(
@@ -888,18 +882,16 @@ namespace ColorVision.UI.Plugins
                 EnsureExistingDirectoryIsNotReparsePoint(targetPluginDirectory, "Plugin deletion target");
             }
 
-            StringBuilder builder = new();
-            builder.AppendLine("@echo off");
-            builder.AppendLine("setlocal DisableDelayedExpansion");
-            builder.AppendLine($"set \"EXEPATH={EscapeForBatchValue(executablePath)}\"");
-            builder.AppendLine($"set \"UPDATE_ROOT={EscapeForBatchValue(Path.GetDirectoryName(batchFilePath)!)}\"");
+            StringBuilder builder = ExternalUpdateBatchScript.Create();
+            builder.AppendLine($"set \"EXEPATH={ExternalUpdateBatchScript.EscapeQuotedValue(executablePath)}\"");
+            builder.AppendLine($"set \"UPDATE_ROOT={ExternalUpdateBatchScript.EscapeQuotedValue(Path.GetDirectoryName(batchFilePath)!)}\"");
             ExternalUpdateBatchScript.AppendSessionVariables(builder, originalProcessId, handoffState);
-            builder.AppendLine("call :wait_for_original_process");
+            ExternalUpdateBatchScript.AppendWaitGate(builder);
             ExternalUpdateBatchScript.AppendLog(builder, "Plugin deletion started.");
 
             foreach (string targetPluginDirectory in targetPluginDirectories)
             {
-                builder.AppendLine($"set \"TARGET={EscapeForBatchValue(targetPluginDirectory)}\"");
+                builder.AppendLine($"set \"TARGET={ExternalUpdateBatchScript.EscapeQuotedValue(targetPluginDirectory)}\"");
                 builder.AppendLine("if exist \"%TARGET%\" rd /s /q \"%TARGET%\"");
                 builder.AppendLine("if exist \"%TARGET%\" goto fail");
             }
@@ -921,12 +913,10 @@ namespace ColorVision.UI.Plugins
             ExternalUpdateBatchScript.AppendRestartAndComplete(builder, "-c MenuPluginManager");
             builder.AppendLine("exit /b 0");
             builder.AppendLine();
-            builder.AppendLine(":schedule_cleanup");
-            builder.AppendLine("start \"\" /d \"%TEMP%\" /b cmd /d /c ping -n 4 127.0.0.1 ^>nul ^& rd /s /q \"%UPDATE_ROOT%\" 2^>nul");
-            builder.AppendLine("exit /b 0");
+            ExternalUpdateBatchScript.AppendScheduleCleanup(builder);
             builder.AppendLine();
             ExternalUpdateBatchScript.AppendWaitForOriginalProcess(builder);
-            File.WriteAllText(batchFilePath, builder.ToString(), Encoding.GetEncoding(936));
+            ExternalUpdateBatchScript.Write(batchFilePath, builder.ToString());
         }
     }
 }

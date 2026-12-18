@@ -16,13 +16,11 @@ related: ["ui.framework", "ui.discovery", "ui.common", "ui.solution", "ui.image-
 
 ## provider 与宿主的发现、复用
 
-`Init` 先清空传入 Grid，创建新的 StatusBarControl，以 targetName 写入 `_controls`，再装配并刷新。相同 targetName 再次 Init 会覆盖字典引用，不会自动注销或清理另一个旧宿主；这不是同目标多窗口的独立状态服务。
+每次 `Init` 清空传入的 Grid 并创建独立的 StatusBarControl。按控件实例弱登记，TargetName 仅用于筛选。相同目标的多个窗口可以并存。控件卸载、原位替换或所属窗口关闭时解除登记，重新加载时重新加入。
 
-`LoadFromAssemblies` 只有在 `_providers.Count == 0` 时才调用 `AssemblyHandler.LoadImplementations<IStatusBarProvider>()`。候选需为可构造的具体 class，具有公共无参构造；构造失败由 AssemblyHandler 逐类型记录后跳过。随后保留成功的 provider 实例，对 Updatable 实例订阅 StatusBarItemsChanged。
+`Init`、重新挂载和 `RefreshAll` 在发现目录版本变化后重新核对 `IStatusBarProvider`。复用原有实例和事件订阅，仅为新增且具备公共无参构造的具体类型创建实例。离开发现视图的实例退订事件并按需 Dispose。单个提供者初始化失败会记入日志，不阻止其他类型。
 
-缓存一旦非空，`RefreshAll` 只重新读取这些实例的 metadata，不重新发现后来加载的 provider。清上游程序集缓存和重建状态栏是不同动作；不能因为插件 DLL 已加载、点击过刷新，就承诺新状态项出现。GetStatusBarIconMetadata 的获取/枚举异常另行按 provider 记录，正常其它 provider 可以继续。
-
-元数据按 TargetName 精确匹配或 Global 进入已注册宿主；Global 不是自动给所有窗口添加状态栏。manager 的路由使用注册时的字典 key，直接改控件的 TargetName 属性不会自动重建这份路由。
+每个宿主分别调用提供者获取 metadata，并按控件当前 TargetName 精确匹配或接收 Global 项。Global 不会为窗口自动添加状态栏。修改 TargetName 后可调用 `RefreshAll` 重建显示。
 
 provider 构造不保证无副作用。例如 `SchedulerStatusBarProvider` 构造时取得 QuartzSchedulerManager；后者读取配置/统计并创建 InitializationTask，详见[调度契约](./ColorVision.Scheduler.md)。仅为核对文档而启动主窗口或枚举全部 provider，不能视为纯只读检查。
 
@@ -40,25 +38,21 @@ provider 构造不保证无副作用。例如 `SchedulerStatusBarProvider` 构�
 
 `SystemMonitorIStatusBarProvider` 用配置变化事件增删项目，数值从 monitor 绑定读取。`ImageView` 在发布新图像、清除图像或连续帧尺寸及格式变化时刷新图像信息，状态栏只读取已发布的元数据快照。
 
-公共 Init、AddItem、RemoveItem、RefreshAll、OnActiveDocumentChanged 不自动切到 UI 线程；两类项目变化事件内部才使用 `Application.Current?.Dispatcher.Invoke` 同步调度。没有统一节流、超时或取消协议，调用方要区分事件调度和直接方法调用；活动文档的 metadata 获取/添加也没有全局 provider 那样的异常隔离。
+公共 Init、AddItem、RemoveItem、RefreshAll、OnActiveDocumentChanged 由宿主在 UI 线程调用。两类项目变化事件在 UI 线程直接处理，来自后台线程时投递到应用 Dispatcher，执行前复核事件来源。
 
 ## 全量、增量和失败边界
 
-`RefreshAll` 清空 `_globalItems`，重取已缓存 provider 的 metadata，再让每个控件 LoadItems。LoadItems 清空各区域、容器映射和右键菜单，重新创建显示容器。因此“刷新复用 provider”不等于“刷新保留全部控件状态”。
+`RefreshAll` 清空手工全局项，按需同步提供者，重新读取各宿主的 metadata。LoadItems 会重建显示容器和右键菜单，提供者复用不保证保留控件状态。
 
-单个全局 provider 事件先按旧 ID 移除项目，再获取并添加新项。获取或控件创建失败可留下空缺/部分更新，没有恢复旧显示的事务；旧项删除发生在获取异常捕获之前。活动文档切换同样先去掉旧项，也没有失败后恢复旧文档显示的协议。
+单个全局提供者的事件先完整读取新项，枚举失败时保留该宿主的旧显示。读取成功再移除旧项并添加新项。单个控件创建失败只跳过该项，不整体回滚。活动文档切换先去掉旧项，读取失败记录该文档类型并清空文档区。
 
-`AddItem` 的手工全局项不是永久注册：下一次全量重新装配会清掉它。`RemoveItem` 只删当前集合/显示，不修改 provider 定义；随后刷新可重新出现。不要把这些方法当成持久禁用开关。
+`AddItem` 的手工全局项仅保留到下一次显式 `RefreshAll`。`RemoveItem` 只删当前集合和显示，不修改提供者定义，随后刷新可重新出现。
 
 ## 标识、顺序和显示字段
 
 左侧、中间和右侧分别按 Order 升序。全量装载对同 Order 保留输入顺序，增量插入放在当前同 Order 项之后。中间区域使用两侧状态项之间的剩余宽度，居中显示当前文档信息。任务计划程序入口属于右侧常驻图标组，排在该组前面。
 
-控件使用 `Id ?? Name ?? meta.GetHashCode().ToString()` 作为容器 key；manager 的删除只使用 `Id ?? Name`。贡献方应提供稳定、非空且跨来源不冲突的 ID，当前没有唯一性校验：
-
-- 重复 ID 会覆盖字典指向，但此前添加的可视容器可能仍留下；移除不是自动合并或完整去重。
-- manager 按 ID 删除可影响其它 provider 或活动文档的同 ID 项，不按 provider/TargetName 隔离身份。
-- Id、Name 都为 null 时，控件的 hash 兜底不能让 manager 的增量/文档切换删除走到同一个 key。
+容器使用 `Id ?? Name ?? meta.GetHashCode().ToString()` 定位。建议提供稳定且唯一的 ID。同一控件中遇到重复 ID 时保留已添加项并记录来源目标。提供者增量刷新和文档切换仅移除本次贡献的 metadata 实例，避免误删同 ID 的其他项。显式 `RemoveItem(id)` 仍按 ID 作用于所有已注册宿主。
 
 Name 用作右键菜单标题。`ContentFactory` 可为每个宿主创建独立的内容控件，自行处理点击和弹层；若提供 Source，则作为控件的 DataContext。普通显示容器取 Description 作为 Tooltip，Source 作为 DataContext，并按以下规则呈现。
 
@@ -70,7 +64,7 @@ Name 用作右键菜单标题。`ContentFactory` 可为每个宿主创建独立�
 
 文字默认使用 `GlobalTextBrush`，可通过 `TextForegroundResourceKey` 指定随主题切换的画刷。ColorVision 主窗口的版本号使用 `CV.Text.WorkspaceMuted`，与相邻的工作区名称区分。装配时若系统已开启高对比度，则沿用默认文字色。
 
-`StatusBarMeta` 的 BindingName 注释仍提到 Icon 的 IsChecked，但当前 Icon 呈现没有这种绑定。Source、IconContent 都沿用对象引用；IconContent 若为 UIElement，没有自动为多个匹配宿主克隆的机制。不要把给两个 ContentControl 传同一视觉对象描述成受支持的多宿主复用保证。
+`StatusBarMeta` 的 BindingName 注释仍提到 Icon 的 IsChecked，但当前 Icon 呈现没有这种绑定。Source 可以共享。IconContent 若为 UIElement，提供者每次枚举应返回新的可挂载实例。控件拒绝把已挂载的控件或图标重复添加到另一个宿主。
 
 ## 隐藏与关闭不是资源释放
 
@@ -80,7 +74,7 @@ Name 用作右键菜单标题。`ContentFactory` 可为每个宿主创建独立�
 
 这些显示操作不改 provider 配置，也不注销事件或停止采样。SystemMonitor 的“全部状态项关闭时不创建 monitor”特指其 IsShow* 配置全为 false，不能套用到右键隐藏或宿主 Grid 折叠；采样决策归[监控插件](../plugins/standard-plugins/system-monitor.md)。
 
-manager 没有统一的宿主 Unregister/Dispose，也没有在 Window.Closed/控件 Unloaded 时清空 `_controls` 或退订全部全局 provider。旧活动文档事件只在下一次 OnActiveDocumentChanged 时退订；关文档可能间接产生该通知，但关窗不是该层完成所有清理的证明。这里讨论进程仍存活时的所有权，不是说进程结束后还能运行回调。
+控件卸载或窗口关闭会解除宿主登记。主窗口关闭时还会清空活动文档并退订其事件。全局提供者仍可供其他窗口使用，关闭某个窗口不会停止共享服务或设备。
 
 ## 点击、弹层与定时器
 
@@ -88,11 +82,11 @@ manager 没有统一的宿主 Unregister/Dispose，也没有在 Window.Closed/�
 
 ActionType=Popup 且 factory 非空时走另一条分支：悬停两秒或点击可调用 PopupContentFactory，不检查 Command.CanExecute。factory 返回 null 则不显示，抛异常没有统一隔离。弹层可以带业务按钮，例如 Solution 的取消打开或打开 Explorer；不能把悬停工厂或点击视为纯状态读取。
 
-控件有悬停/离开定时器和弹层关闭处理，但没有在移除条目、全量清空或 Unloaded 时统一停止它们。悬停弹层的 anchor 与 popup 还各自持有关闭计时状态，不能仅凭“进入弹层取消计时”的注释承诺所有移动路径都不会提前关闭。
+弹层锚点 Unloaded 时停止锚点的悬停和离开计时器，关闭仍关联的弹层。悬停弹层自身还持有独立的延时关闭状态。
 
 ## 验证入口与缺口
 
 主要实现是 `StatusBarManager.cs`、`StatusBarControl.xaml.cs` / `.xaml`；接口、metadata 与实际 provider 路径列在元数据中。修改某个 provider 时，同时核对该业务模块，而不是仅验证图标出现。
 
 
-文档检索、路径和网站校验不能填补 WPF 运行时缺口。后续需用获授权的隔离宿主、合成 provider 与无害命令验证；不为文档验证连接 Socket、启动实际调度或运行设备操作。
+`StatusBarLifetimeTests` 使用隔离目录和合成提供者，覆盖同目标多窗口、关闭和重新挂载、后注册类型、重复项和异常。真实 Socket、调度服务与设备状态需按业务模块单独验证。

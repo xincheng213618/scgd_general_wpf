@@ -76,7 +76,9 @@ related: ["ui.image-editor", "ui.discovery", "ui.configuration", "algorithms.pla
 
 静态算法输入已归一为 BGR/BGRA，因此伪彩在 UI 捕获请求时，将 `Rgb24/Rgb48/Rgba64` 的源通道 0、2 交换为 canonical 通道索引；公开连续帧请求和自动范围仍使用源通道索引。 使用实际 native 输出核对配色数值。
 
-`ImageShaderPresentation` 拥有独立滤镜状态和 effect 附着，工具负责界面与显式持久化。显示白平衡提供范围为 `-1..1`、默认 `0` 的色温与色调控制，并与手动 RGB 增益组合；显示滤镜不重排颜色通道。以上变化都不提交或改写源像素。滤镜沿用完整画布的 `SceneEffect` 范围，包含图像和叠加内容；没有静默缩小成只处理底图。关闭时仅在当前 effect 仍是自身对象时恢复先前 effect。
+`ImageShaderPresentation` 在创建视图时复制默认状态，在支持着色器且滤镜已启用时才创建该视图的 effect。按当前模式加载着色器，使用伪彩映射时才读取色表。跨视图复用冻结后的 `PixelShader` 与色表画刷，各视图的参数独立。关闭期间的修改在再次启用时一起应用。滤镜与伪彩的右键菜单在第一次打开时填充，伪彩范围控件在第一次启用时创建。工具负责界面与显式持久化。
+
+显示白平衡提供范围为 `-1..1`、默认 `0` 的色温与色调控制，并与手动 RGB 增益组合；显示滤镜不重排颜色通道。以上变化都不提交或改写源像素。滤镜沿用完整画布的 `SceneEffect` 范围，包含图像和叠加内容；没有静默缩小成只处理底图。关闭时仅在当前 effect 仍是自身对象时恢复先前 effect。
 
 ### 连续帧显示
 
@@ -104,14 +106,14 @@ related: ["ui.image-editor", "ui.discovery", "ui.configuration", "algorithms.pla
 
 这些边界不要求每项功能新增一个接口，也不要求把 `ImageView` 变成通用服务容器。优先复用已有上下文，只有确实存在不同实现或需要隔离外部资源时才引入新的替换接缝。
 
-`EditorToolFactory.cs` 中的 `IEditorToolFactory` 实际是类。构造时各扩展点走不同发现入口，并非全部统一为无参反射：
+`EditorToolFactory.cs` 中的 `IEditorToolFactory` 是类。每个视图创建工厂时取一次 `IAssemblyService`，从同一发现范围装配各类扩展，沿用各自构造约束。
 
 | 扩展点 | 当前构造约束 |
 | --- | --- |
-| `IDVContextMenu` | `AssemblyHandler` 的程序集/类型集合；优先可解析上下文构造，无匹配时才尝试 public 无参构造 |
-| `IIEditorToolContextMenu`、全局 `IEditorTool` | `Application.Current.GetAssemblies()` 与 `AssemblyHandler.GetTypes`；要求可解析的 public 上下文构造，不提供无参回退 |
-| `IImageComponent` | `AssemblyService.LoadImplementations<IImageComponent>()`；不同于上述上下文注入通道 |
-| `IImageOpen` | `AssemblyService` 程序集内查 `FileExtensionAttribute`，对每个后缀用 `Activator.CreateInstance(type, context)` 创建实例；后缀转小写后 `Dictionary.Add`，重复后缀会冲突，不是后者自动覆盖 |
+| `IDVContextMenu` | 优先选择可解析的上下文构造。没有匹配项时才尝试 public 无参构造 |
+| `IIEditorToolContextMenu`、全局 `IEditorTool` | 必须有可解析的 public 上下文构造 |
+| `IImageComponent` | 由 `LoadImplementations<IImageComponent>()` 创建，视图完成基础装配后逐个调用 `Execute` |
+| `IImageOpen` | 按 `FileExtensionAttribute` 分组，用视图上下文为每种格式创建独立实例。相同扩展名优先内置打开器，构造失败时按[图片打开规则](./ColorVision.ImageEditor.md)尝试下一候选 |
 
 上下文构造只匹配 `EditorContext`、`DrawEditorContext`、`ImageProcessingContext`、`DrawCanvas`、`TextEditingContext`、`ImageViewConfig` 六种精确类型；选择参数最多且所有参数可解析的 public 构造。它不是通用 DI，不自动匹配基类、任意接口或新增服务。每个视图装配自己的扩展实例，程序集与类型的缓存规则见[UI 扩展发现](./ui-runtime-handoff.md)。
 
@@ -121,13 +123,29 @@ ImageView 画布的右键菜单通过 `MenuAppearance.ShowIcons` 隐藏各级菜
 
 图像处理提交像素或裁剪替换当前图像后，画布右键菜单显示 **清空**。源文件可重新打开时也显示 **还原原图**。左侧工具栏可直接清空已载入的图像。
 
-`RefreshToolBars` 委托 `EditorToolbarComposer` 移除自己生成的 UI 元素，并从现有工具集合重新装配；它不重扫程序集、重建打开器或发现新加载插件。composer 只拥有 UI 附着，工具实例仍由工厂管理。初始化时工厂早于 `Crosshair` 创建，随后才执行 `IImageComponent.Execute` 等步骤；扩展构造不能假定所有视图服务都已就绪。
+扩展构造、图像组件初始化、工具元数据或控件创建失败时分别记日志并继续装配其他项。右键菜单的提供者或单项命令状态检查失败也不会遮住其它可用项。不得复用已挂载在其它视图的控件。装配容错不撤销扩展已经执行的副作用，也不改变图像解码、测量或命令执行的失败处理。
 
-`IEditorTool.EmptyViewBehavior` 声明工具栏在空图时的行为。`Enabled` 由工具自身控制可用性，`Disabled` 置灰，`Hidden` 隐藏且不占位。未声明时沿用 `SupportsEmptyView` 和工具栏位置的原有规则。算法分析台、伪彩色均用 `public EmptyViewBehavior EmptyViewBehavior => EmptyViewBehavior.Hidden;`，继承 `IEditorToggleToolBase` 时加 `override`。`EditorToolbarComposer` 统一绑定 `DrawCanvas.HasImage`，刷新时仅解除自己安装的状态绑定。右键菜单仍由 `GetContextMenuItems(bool hasImage)` 控制。
+**工具身份与覆盖**
 
-打开器通过 `IImageOpenEditorToolProvider` 贡献当前工具。`GetEffectiveEditorTools` 先放打开器工具，再加入未被其非空 `GuidId` 覆盖的全局工具；比较区分大小写，空 ID 不参与覆盖，也不会自动去重打开器内部的重复 ID。`ApplyImageOpenTools` 为本次装配建立代次，先通知旧 lifecycle 停用，在本地枚举候选工具；仍属于当前代次才替换集合，将退出有效集合的 `IEditorToggleTool.IsChecked` 设为 `false`，再刷新工具栏并通知新 lifecycle 启用。提供者或 lifecycle 回调重入替换工具时，过期装配停止，不把旧工具追加到新集合；能力发布在工具装配后再次核对文档归属，失效的打开以取消结束。同一打开器重复调用仍执行刷新生命周期，装配代次不代表文件内容需要释放。被覆盖的鼠标读数等工具必须停止事件监听和 overlay，避免按钮消失后仍与 CIE 探针同时绘制；重新成为有效工具时保持关闭，用户可再次启用。单纯 `RefreshToolBars` 不停用仍有效的工具；停用不等于所有旧工具已 `Dispose`。
+旧 `IEditorTool` 保持原接口。`GetIEditorTool(string)` 按 `GuidId` 查找首项，`GetIEditorTool<T>()` 返回首个可赋值的实例，可能命中派生工具。要求精确类型时用 `GetExactTool<T>()`，例如区分直线与箭头。公开的 `IEditorTools` 集合增删后可以立即查询，手动修改注册项或元数据后调用 `RefreshToolBars()` 更新控件。
 
-工厂 `Dispose` 停用当前打开器 lifecycle，并对全局及当前打开器工具中的 `IDisposable` 去重释放，不承诺释放每个 opener/component。`ImageEditorSession.Dispose` 依次释放连续帧、显示能力、算法 overlay 和文档。`ImageView.Unloaded` 仅解绑窗口快捷键，不是 `Dispose`；宿主仍需负责真正释放。工具栏重建、控件卸载和文档资源释放不能混用。
+新工具可以实现 `IDescribedEditorTool`。`EditorToolDescriptor.ToolId` 标识实现，`SlotId` 标识可接管的位置，省略时取 `ToolId`。旧工具两者均取 `GuidId`。`Tooling/EditorToolSet.cs` 优先放入 `IImageOpenEditorToolProvider` 提供的工具，再加入没有被同位置覆盖的全局工具。比较区分大小写，旧空键不覆盖，同一提供者内部的重复键保留。`GetToolById`、`GetToolBySlot` 和精确类型查询遇到多个候选会记录冲突并返回 `null`。
+
+例如校准图用 `calibrated.magnifier` 和 `calibrated.cie1931` 接管 `EditorToolSlots.Magnifier` 与 `EditorToolSlots.CieDiagram`，保留旧插件识别的 `GuidId`。POI 编辑器按圆形、矩形位置查找 `IContinuousDrawingTool`。滤镜设置读当前视图的 `DisplayEffects.Shader`，替换工具栏入口不改变状态及外部保存归属。
+
+**布局与状态**
+
+`SetToolbarLayout` 按位置设置当前视图的 `EditorToolPlacement`，可调整区域、顺序及分组。`ToolBarLocal.None` 仅移除入口，传 `null` 恢复默认布局。布局随位置跨实现沿用，不自动保存。`LeftTop` 与 `Left`、`RightBottom` 与 `Right` 分别按实际工具栏排序，同序保留发现顺序。
+
+`EditorToolPresenter` 为工具栏与 `GenIEditorTool` 共用名称、图标模板和样式。模板自行创建视觉对象。自定义控件仍由工具创建，直接挂在工具栏上。`EmptyViewBehavior.Enabled` 保留工具与命令自己的条件，`Disabled` 在空图时置灰，`Hidden` 同时折叠。未声明时沿用 `SupportsEmptyView` 和工具位置规则。`EditorToolAvailability` 监听 `DrawCanvas.HasImage`，恢复有图或解除挂载时还原原有绑定，不回写插件的双向绑定源。右键继续由 `GetContextMenuItems(bool hasImage)` 控制。
+
+**切换与释放**
+
+`ApplyImageOpenTools` 停用原提供者并读取候选项。若元数据、工具开关、控件创建或挂载回调同步换图，旧批次停止，过期的文档发布按取消处理。离开有效集合的开关关闭，解除旧鼠标监听与叠加层。普通与校准放大镜的选中状态均双向同步。绘图工具仍由 `DrawEditorManager` 互斥管理，直接切换只通知一次最终选择。
+
+内容切换时，`EditorToolbarComposer` 复用实例、位置、命令、绑定和呈现均未变化的内置控件。外部工具须声明 `AllowControlReuse` 才会复用。显式 `RefreshToolBars()` 强制重新装配，保留有效工具本身，不重扫程序集。同一打开器再次激活仍执行停用和启用回调。工厂早于 `Crosshair` 创建，扩展构造时不能假定所有视图服务都已就绪。
+
+工厂 `Dispose` 停用当前提供者并去重释放全局及当前内容工具中的 `IDisposable`，之后刷新不会重新挂载。`ImageEditorSession.Dispose` 依次释放连续帧、显示能力、算法叠加层和文档。`ImageView.Unloaded` 仅解绑窗口快捷键，最终释放仍由宿主负责。
 
 相机、算法和校正设备通过 `DockViewRegistration` 注册轻量视图工厂。注册及后台采集不创建图像视图；主窗口显式显示全部视图或用户打开页签时才创建当前实例。`DockViewManagerHost` 在实际 `Closed` 后移除文档映射、清除注册表和设备对当前视图的引用，并 `Dispose` 源图、图层、快照缓冲及事件订阅；列偏好保存为不含 UI 对象和菜单回调的数据。再次打开会创建新实例，原页签中的临时图像与结果列表不保留，持久化结果仍可查询。取消关闭、普通页签切换及 WPF `Unloaded` 不释放视图。没有当前相机视图时不创建本地 RAW/CIE 预览快照；关闭实时相机页签仅断开预览显示，设备视频状态保持，重新打开后接入新视图。
 

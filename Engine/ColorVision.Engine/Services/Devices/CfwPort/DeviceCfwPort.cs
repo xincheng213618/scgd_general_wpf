@@ -50,7 +50,9 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
             {
                 if (!CanConfigure) return;
                 var window = new EditCfwPort(this) { Owner = Application.Current.GetActiveWindow() };
-                var audit = new DeviceConfigurationAudit(DisplayConfig, [nameof(DisplayCfwPortConfig.UseLocalCfwPort)]);
+                var audit = new DeviceConfigurationAudit(DisplayConfig,
+                    [nameof(DisplayCfwPortConfig.UseLocalCfwPort), nameof(DisplayCfwPortConfig.WheelCount), nameof(DisplayCfwPortConfig.SecondWheelStart),
+                     nameof(DisplayCfwPortConfig.FirstWheelName), nameof(DisplayCfwPortConfig.SecondWheelName)]);
                 if (window.ShowDialog() != true || !CanConfigure || !TryAdmitConfigurationEdit(window.OpeningTarget, window.Owner)) return;
                 var (serviceChanged, displayChanged) = window.Draft.Apply(Config, DisplayConfig);
                 if (displayChanged) audit.SaveDisplaySettings(Code, ConfigService.Instance);
@@ -60,7 +62,8 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
 
         private void DisplayConfig_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (e.PropertyName is nameof(DisplayCfwPortConfig.PortNum) or nameof(DisplayCfwPortConfig.TargetPortNum))
+            if (e.PropertyName is nameof(DisplayCfwPortConfig.PortNum) or nameof(DisplayCfwPortConfig.TargetPortNum)
+                or nameof(DisplayCfwPortConfig.FirstWheelTargetPortNum) or nameof(DisplayCfwPortConfig.SecondWheelTargetPortNum))
                 ConfigService.Instance.Save<DisplayConfigManager>();
         }
 

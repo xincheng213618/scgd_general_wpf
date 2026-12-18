@@ -150,9 +150,6 @@
   <data name="LaunchSuccess" xml:space="preserve">
     <value>Started successfully</value>
   </data>
-  <data name="ConfirmUpdate" xml:space="preserve">
-    <value>Update or not</value>
-  </data>
 
 
   <data name="ChangeLog" xml:space="preserve">
@@ -170,12 +167,6 @@
   <data name="ApplicationExit" xml:space="preserve">
     <value>Program closes</value>
   </data>
-  <data name="Rollback" xml:space="preserve">
-    <value>Rollback</value>
-  </data>
-  <data name="Initializer" xml:space="preserve">
-    <value>Initialization module</value>
-  </data>
 
 
   <data name="Version" xml:space="preserve">
@@ -184,12 +175,6 @@
 
   <data name="Search" xml:space="preserve">
     <value>Search</value>
-  </data>
-  <data name="Debugging" xml:space="preserve">
-    <value>Debugging</value>
-  </data>
-  <data name="Bit" xml:space="preserve">
-    <value>Bit</value>
   </data>
   <data name="Delete" xml:space="preserve">
     <value>Delete</value>
@@ -207,9 +192,6 @@
 
 
 
-  <data name="FullScreen" xml:space="preserve">
-    <value>Full Screen</value>
-  </data>
     <data name="UpdatePreviewCheckingHeading" xml:space="preserve">
     <value>Checking for updates</value>
   </data>
@@ -290,9 +272,6 @@
   </data>
   <data name="UpdatePreviewPluginDownloadFailed" xml:space="preserve">
     <value>The plugin download did not complete successfully. Please try again later.</value>
-  </data>
-  <data name="UpdatePreviewNoPluginUpdates" xml:space="preserve">
-    <value>No plugins can be updated.</value>
   </data>
   <data name="UpdatePreviewShowNoUpdatesLatestMessage" xml:space="preserve">
     <value>The application and plugins are already up to date.</value>
@@ -411,16 +390,7 @@
     <value>Rename</value>
   </data>
 
-  <data name="CopilotAddModel" xml:space="preserve">
-    <value>+ Add Model</value>
-  </data>
 
-  <data name="CopilotVendor" xml:space="preserve">
-    <value>Vendor</value>
-  </data>
-  <data name="CopilotModel" xml:space="preserve">
-    <value>Model</value>
-  </data>
 
   <data name="Cancel" xml:space="preserve">
     <value>Cancel</value>
@@ -549,9 +519,6 @@
   <data name="UpdateCompatibilityStability" xml:space="preserve">
     <value>Includes compatibility and stability updates.</value>
   </data>
-  <data name="UpdateUnnamedPlugin" xml:space="preserve">
-    <value>Unnamed Plugin</value>
-  </data>
 
 
 
@@ -605,12 +572,6 @@
 
 
 
-  <data name="CopilotSelectHistoryOrNew" xml:space="preserve">
-    <value>Select a history session from the right, or click + to create a new session.</value>
-  </data>
-  <data name="CopilotConfigureModelFirst" xml:space="preserve">
-    <value>Click the configuration in the upper right corner to add a model, then start chatting.</value>
-  </data>
   <data name="CopilotStopGeneration" xml:space="preserve">
     <value>Stop Generation</value>
   </data>
@@ -761,9 +722,6 @@
     <value>Double-click to open About ColorVision</value>
   </data>
 
-<data name="ForceUpdate" xml:space="preserve">
-    <value>Force Update</value>
-  </data>
 
 
 
@@ -823,9 +781,6 @@
   </data>
   <data name="DisableSystemProxyForUpdates" xml:space="preserve">
     <value>Do not use the system proxy</value>
-  </data>
-  <data name="DisableSystemProxyForUpdatesDescription" xml:space="preserve">
-    <value>When enabled, update checks and marketplace requests connect directly to the public service. When disabled, the Windows system proxy is used. Changes apply to the next request.</value>
   </data>
   <data name="UpdatePreviewSelectionCreatesSnapshot" xml:space="preserve">
     <value>Create a program snapshot before updating</value>
@@ -1002,9 +957,6 @@ Startup driver: {1}    USB driver: {2}</value>
   <data name="下一个匹配项 (Enter)" xml:space="preserve">
     <value>Next Match (Enter)</value>
   </data>
-  <data name="串口驱动" xml:space="preserve">
-    <value>Serial Port Driver</value>
-  </data>
   <data name="临时自动复核（仅下一任务/本任务）" xml:space="preserve">
     <value>Temporary Automatic Review (Next/Current Task Only)</value>
   </data>
@@ -1068,23 +1020,11 @@ Startup driver: {1}    USB driver: {2}</value>
   <data name="关闭查找 (Esc)" xml:space="preserve">
     <value>Close Find (Esc)</value>
   </data>
-  <data name="内部端口 A" xml:space="preserve">
-    <value>Internal Port A</value>
-  </data>
-  <data name="内部端口 B" xml:space="preserve">
-    <value>Internal Port B</value>
-  </data>
   <data name="分支" xml:space="preserve">
     <value>Branch</value>
   </data>
   <data name="切回计划模式，在输入框中补充反馈后生成修订计划" xml:space="preserve">
     <value>Return to plan mode, add feedback in the input box, then generate a revised plan</value>
-  </data>
-  <data name="创建串口对" xml:space="preserve">
-    <value>Create Port Pair</value>
-  </data>
-  <data name="删除所选" xml:space="preserve">
-    <value>Delete Selected</value>
   </data>
   <data name="删除这条后续消息" xml:space="preserve">
     <value>Delete This Follow-up</value>
@@ -1146,9 +1086,6 @@ Startup driver: {1}    USB driver: {2}</value>
   <data name="可在反馈窗口补充现场现象并检查待发送的诊断资料。" xml:space="preserve">
     <value>Describe the observed issue and review diagnostic data to be sent in the feedback window.</value>
   </data>
-  <data name="名称" xml:space="preserve">
-    <value>Name</value>
-  </data>
   <data name="后台更新服务" xml:space="preserve">
     <value>Update Service in Background</value>
   </data>
@@ -1166,9 +1103,6 @@ Startup driver: {1}    USB driver: {2}</value>
   </data>
   <data name="回到最新消息" xml:space="preserve">
     <value>Jump to Latest Message</value>
-  </data>
-  <data name="在反馈窗口补充现场现象并检查诊断资料；右侧目录仅供人工排障。" xml:space="preserve">
-    <value>Describe the observed issue and review diagnostic data in the feedback window. The folders on the right are for manual troubleshooting.</value>
   </data>
   <data name="备份" xml:space="preserve">
     <value>Backup</value>
@@ -1236,12 +1170,6 @@ Startup driver: {1}    USB driver: {2}</value>
   <data name="工作区" xml:space="preserve">
     <value>Workspace</value>
   </data>
-  <data name="已有串口对" xml:space="preserve">
-    <value>Existing Port Pairs</value>
-  </data>
-  <data name="序号" xml:space="preserve">
-    <value>Index</value>
-  </data>
   <data name="应用" xml:space="preserve">
     <value>Application</value>
   </data>
@@ -1274,9 +1202,6 @@ Startup driver: {1}    USB driver: {2}</value>
   </data>
   <data name="恢复暂存的 Copilot 草稿" xml:space="preserve">
     <value>Restore the saved Copilot draft</value>
-  </data>
-  <data name="恢复服务运行、文件关联和资源管理器集成功能。" xml:space="preserve">
-    <value>Restore service operation, file associations, and File Explorer integration.</value>
   </data>
   <data name="恢复模块会列出可用快照及其版本、创建时间和大小；确认还原后 ColorVision 将自动退出。" xml:space="preserve">
     <value>Recovery lists available snapshots with their versions, creation times, and sizes. ColorVision exits automatically after you confirm a restore.</value>
@@ -1346,9 +1271,6 @@ Startup driver: {1}    USB driver: {2}</value>
   </data>
   <data name="推理强度" xml:space="preserve">
     <value>Reasoning Effort</value>
-  </data>
-  <data name="提交启动问题" xml:space="preserve">
-    <value>Report a Startup Issue</value>
   </data>
   <data name="提交当前澄清问题的答案（Enter）" xml:space="preserve">
     <value>Submit the answers to the current clarification questions (Enter)</value>
@@ -1449,9 +1371,6 @@ Startup driver: {1}    USB driver: {2}</value>
   <data name="查看持续目标的有界迭代记录" xml:space="preserve">
     <value>View bounded iteration records for the ongoing goal</value>
   </data>
-  <data name="查看服务运行、安装和当前页面的操作记录。" xml:space="preserve">
-    <value>View service runtime logs, installation records, and actions performed on this page.</value>
-  </data>
   <data name="查看本轮 Review 实际使用的只读 Git Diff 与审查结论" xml:space="preserve">
     <value>View the read-only Git diff and findings actually used in this review</value>
   </data>
@@ -1463,9 +1382,6 @@ Startup driver: {1}    USB driver: {2}</value>
   </data>
   <data name="检测本机" xml:space="preserve">
     <value>Detect Local Installation</value>
-  </data>
-  <data name="检测本机 Codex" xml:space="preserve">
-    <value>Detect Local Codex</value>
   </data>
   <data name="检测连接" xml:space="preserve">
     <value>Test Connection</value>
@@ -1481,9 +1397,6 @@ Startup driver: {1}    USB driver: {2}</value>
   </data>
   <data name="正在核对运行时文件" xml:space="preserve">
     <value>Checking Runtime Files</value>
-  </data>
-  <data name="正在检查…" xml:space="preserve">
-    <value>Checking…</value>
   </data>
   <data name="正在检查服务" xml:space="preserve">
     <value>Checking Service</value>
@@ -1505,9 +1418,6 @@ Startup driver: {1}    USB driver: {2}</value>
   </data>
   <data name="注册缩略图" xml:space="preserve">
     <value>Register Thumbnails</value>
-  </data>
-  <data name="流式响应间隔" xml:space="preserve">
-    <value>Streaming Response Interval</value>
   </data>
   <data name="添加" xml:space="preserve">
     <value>Add</value>
@@ -1569,12 +1479,6 @@ Startup driver: {1}    USB driver: {2}</value>
   <data name="立即重新保存当前 Copilot 会话" xml:space="preserve">
     <value>Save the current Copilot conversation again now</value>
   </data>
-  <data name="端口 A" xml:space="preserve">
-    <value>Port A</value>
-  </data>
-  <data name="端口 B" xml:space="preserve">
-    <value>Port B</value>
-  </data>
   <data name="系统维护" xml:space="preserve">
     <value>System Maintenance</value>
   </data>
@@ -1611,9 +1515,6 @@ Startup driver: {1}    USB driver: {2}</value>
   <data name="范围" xml:space="preserve">
     <value>Scope</value>
   </data>
-  <data name="虚拟串口" xml:space="preserve">
-    <value>Virtual Serial Ports</value>
-  </data>
   <data name="设置" xml:space="preserve">
     <value>Settings</value>
   </data>
@@ -1638,9 +1539,6 @@ Startup driver: {1}    USB driver: {2}</value>
   <data name="读取服务状态" xml:space="preserve">
     <value>Read Service Status</value>
   </data>
-  <data name="负责更新、系统集成和需要管理员权限的本机维护操作" xml:space="preserve">
-    <value>Handles updates, system integration, and local maintenance that requires administrator privileges</value>
-  </data>
   <data name="路径" xml:space="preserve">
     <value>Path</value>
   </data>
@@ -1661,9 +1559,6 @@ Startup driver: {1}    USB driver: {2}</value>
   </data>
   <data name="连接选项" xml:space="preserve">
     <value>Connection Options</value>
-  </data>
-  <data name="连接配置" xml:space="preserve">
-    <value>Connection Settings</value>
   </data>
   <data name="选" xml:space="preserve">
     <value>Select</value>
@@ -1697,9 +1592,6 @@ Startup driver: {1}    USB driver: {2}</value>
   </data>
   <data name="附加当前窗口" xml:space="preserve">
     <value>Attach Current Window</value>
-  </data>
-  <data name="首段内容超时" xml:space="preserve">
-    <value>First Content Timeout</value>
   </data>
   <data name="验证写入权限" xml:space="preserve">
     <value>Verify Write Permissions</value>
@@ -2088,9 +1980,6 @@ Steps to Reproduce:
   <data name="低" xml:space="preserve">
     <value>Low</value>
   </data>
-  <data name="使用本机 Codex；发送前检查运行时与登录状态。" xml:space="preserve">
-    <value>Uses local Codex; checks runtime and sign-in status before sending.</value>
-  </data>
   <data name="使用本轮已保存的文件、图片和网页上下文重新生成回答。" xml:space="preserve">
     <value>Generate the response again using this turn's saved file, image, and web context.</value>
   </data>
@@ -2279,9 +2168,6 @@ Steps to Reproduce:
   </data>
   <data name="将下载并运行 ColorVision {0} 的完整安装程序，用于修复当前版本。确定继续？" xml:space="preserve">
     <value>The full ColorVision {0} installer will be downloaded and run to repair the current version. Continue?</value>
-  </data>
-  <data name="将先校验最近一次备份，再退出 ColorVision 并回退插件“{0}”。确定继续？" xml:space="preserve">
-    <value>The latest backup will be verified, then ColorVision will exit and revert plugin "{0}". Continue?</value>
   </data>
   <data name="展开" xml:space="preserve">
     <value>Expand</value>
@@ -3054,9 +2940,6 @@ Steps to Reproduce:
   <data name="菜单" xml:space="preserve">
     <value>Menu</value>
   </data>
-  <data name="要求后续变更 · @ 关联 · / 或 $ 命令" xml:space="preserve">
-    <value>Request Follow-up Changes · @: attach · / or $: commands</value>
-  </data>
   <data name="计划" xml:space="preserve">
     <value>Plan</value>
   </data>
@@ -3171,9 +3054,6 @@ Steps to Reproduce:
   <data name="阶段：{0}" xml:space="preserve">
     <value>Stage: {0}</value>
   </data>
-  <data name="随心输入 · @ 关联 · / 或 $ 命令" xml:space="preserve">
-    <value>Enter a Message · @: attach · / or $: commands</value>
-  </data>
   <data name="需要完整安装包" xml:space="preserve">
     <value>Full Installer Required</value>
   </data>
@@ -3237,38 +3117,17 @@ Steps to Reproduce:
   <data name="Metric 数值越小，网络优先级通常越高；修改网络配置时 Windows 会请求管理员授权。" xml:space="preserve">
     <value>Lower metric values usually mean higher network priority. Windows requests administrator authorization when network settings are changed.</value>
   </data>
-  <data name="下载并安装…" xml:space="preserve">
-    <value>Download and Install…</value>
-  </data>
-  <data name="下载源仅用于安装包，不修改 pip/npm 源；安装前会校验官网 SHA256 和发布者签名。" xml:space="preserve">
-    <value>The download source applies only to installers and does not change pip/npm registries. Official SHA256 checksums and publisher signatures are verified before installation.</value>
-  </data>
   <data name="创建快照" xml:space="preserve">
     <value>Create Snapshot</value>
   </data>
   <data name="创建快照，保存当前可用的程序版本。" xml:space="preserve">
     <value>Create a snapshot to preserve the current usable application version.</value>
   </data>
-  <data name="刷新检测" xml:space="preserve">
-    <value>Refresh Detection</value>
-  </data>
-  <data name="发现方式" xml:space="preserve">
-    <value>Discovery Method</value>
-  </data>
   <data name="取消启动" xml:space="preserve">
     <value>Cancel Startup</value>
   </data>
-  <data name="可选安装" xml:space="preserve">
-    <value>Optional Installations</value>
-  </data>
   <data name="合计" xml:space="preserve">
     <value>Total</value>
-  </data>
-  <data name="命令路径详情" xml:space="preserve">
-    <value>Command Path Details</value>
-  </data>
-  <data name="国内镜像 · npmmirror" xml:space="preserve">
-    <value>China Mirror · npmmirror</value>
   </data>
   <data name="备份记录" xml:space="preserve">
     <value>Backup Records</value>
@@ -3276,26 +3135,11 @@ Steps to Reproduce:
   <data name="大小" xml:space="preserve">
     <value>Size</value>
   </data>
-  <data name="安装包下载源" xml:space="preserve">
-    <value>Installer Download Source</value>
-  </data>
-  <data name="安装版本" xml:space="preserve">
-    <value>Installation Version</value>
-  </data>
-  <data name="官方网站" xml:space="preserve">
-    <value>Official Website</value>
-  </data>
   <data name="将所选网卡的 IPv4 DNS 设置为 114.114.114.114，并立即刷新 Windows DNS 缓存。" xml:space="preserve">
     <value>Set the selected adapter's IPv4 DNS to 114.114.114.114 and immediately flush the Windows DNS cache.</value>
   </data>
   <data name="就绪" xml:space="preserve">
     <value>Ready</value>
-  </data>
-  <data name="开发工具管理" xml:space="preserve">
-    <value>Developer Tool Manager</value>
-  </data>
-  <data name="当前应用" xml:space="preserve">
-    <value>Current App</value>
   </data>
   <data name="当前版本" xml:space="preserve">
     <value>Current Versions</value>
@@ -3318,9 +3162,6 @@ Steps to Reproduce:
   <data name="新版本正常启动后在后台保存，自动保留一份最新存档。" xml:space="preserve">
     <value>Save in the background after the new version starts successfully, keeping the latest archive automatically.</value>
   </data>
-  <data name="新终端参考" xml:space="preserve">
-    <value>New Terminal Reference</value>
-  </data>
   <data name="时间" xml:space="preserve">
     <value>Time</value>
   </data>
@@ -3332,9 +3173,6 @@ Steps to Reproduce:
   </data>
   <data name="查看" xml:space="preserve">
     <value>View</value>
-  </data>
-  <data name="检测并安装系统中的 Python 和 Node.js。" xml:space="preserve">
-    <value>Detect and install Python and Node.js on this system.</value>
   </data>
   <data name="正在关闭旧程序" xml:space="preserve">
     <value>Closing the Previous Application</value>
@@ -3348,20 +3186,11 @@ Steps to Reproduce:
   <data name="类型" xml:space="preserve">
     <value>Type</value>
   </data>
-  <data name="系统中发现的安装" xml:space="preserve">
-    <value>Installations Found on This System</value>
-  </data>
   <data name="网卡" xml:space="preserve">
     <value>Network Adapter</value>
   </data>
   <data name="自动 Metric" xml:space="preserve">
     <value>Automatic Metric</value>
-  </data>
-  <data name="获取可安装版本" xml:space="preserve">
-    <value>Get Available Versions</value>
-  </data>
-  <data name="解释器路径" xml:space="preserve">
-    <value>Interpreter Path</value>
   </data>
   <data name="设为首选（Metric 5）" xml:space="preserve">
     <value>Set as Preferred (Metric 5)</value>
@@ -3387,9 +3216,6 @@ Steps to Reproduce:
   <data name="重试结束" xml:space="preserve">
     <value>Retry Termination</value>
   </data>
-  <data name="随附包管理器" xml:space="preserve">
-    <value>Included Package Managers</value>
-  </data>
   <data name="需确认" xml:space="preserve">
     <value>Confirmation Required</value>
   </data>
@@ -3414,9 +3240,6 @@ Steps to Reproduce:
   <data name="{0} · 会话 {1}" xml:space="preserve">
     <value>{0} · Session {1}</value>
   </data>
-  <data name="下载服务不可用，未开始安装。" xml:space="preserve">
-    <value>Download service unavailable; installation has not started.</value>
-  </data>
   <data name="修改网卡失败" xml:space="preserve">
     <value>Failed to Modify Network Adapter</value>
   </data>
@@ -3425,15 +3248,6 @@ Steps to Reproduce:
   </data>
   <data name="另有 {0} 项，打开 Copilot 查看" xml:space="preserve">
     <value>{0} more items; open Copilot to view</value>
-  </data>
-  <data name="安装向导已退出（代码 {0}）。{1} 新终端或重启应用后再核对默认命令。" xml:space="preserve">
-    <value>Installer exited (code {0}). {1} Check the default command in a new terminal or after restarting the application.</value>
-  </data>
-  <data name="安装向导提示需要重启 Windows。请保存工作后自行重启，并重新检测。" xml:space="preserve">
-    <value>The installer requires a Windows restart. Save your work, restart Windows, and check again.</value>
-  </data>
-  <data name="安装未完成：" xml:space="preserve">
-    <value>Installation incomplete:</value>
   </data>
   <data name="将“{0}”的 IPv4 DNS 设置为 {1}，然后刷新 Windows DNS 缓存。&#10;&#10;此操作会替换该网卡现有的手动 DNS 列表，是否继续？" xml:space="preserve">
     <value>Set IPv4 DNS for “{0}” to {1}, then flush the Windows DNS cache.
@@ -3456,9 +3270,6 @@ Only the selected adapter will be changed. Continue?</value>
   </data>
   <data name="已恢复默认自动存档位置" xml:space="preserve">
     <value>Default automatic archive location restored</value>
-  </data>
-  <data name="已更新 {0} 可安装版本。尚未下载或安装。" xml:space="preserve">
-    <value>Updated available installable versions for {0}. Nothing has been downloaded or installed.</value>
   </data>
   <data name="已读取 {0} 个 IPv4 接口。Metric 数值越小，优先级通常越高。" xml:space="preserve">
     <value>Read {0} IPv4 interfaces. Lower Metric values generally mean higher priority.</value>
@@ -3491,9 +3302,6 @@ Undo: {1}</value>
 
 </value>
   </data>
-  <data name="最近检测：{0:HH:mm:ss} · 每 15 秒自动刷新" xml:space="preserve">
-    <value>Last Checked: {0:HH:mm:ss} · Refreshes Every 15 Seconds</value>
-  </data>
   <data name="来源 · {0}&#10;任务 · {1}&#10;工作区 · {2}" xml:space="preserve">
     <value>Source · {0}
 Task · {1}
@@ -3503,21 +3311,6 @@ Workspace · {2}</value>
     <value>Source: {0}
 Task: {1}
 Workspace: {2}</value>
-  </data>
-  <data name="校验通过，正在启动官方安装向导。安装位置和系统更改由向导确认。" xml:space="preserve">
-    <value>Verification passed; starting the official installer. Installation location and system changes are confirmed in the wizard.</value>
-  </data>
-  <data name="检测失败：" xml:space="preserve">
-    <value>Detection failed:</value>
-  </data>
-  <data name="正在下载 {0}，进度可在下载管理器查看。关闭本窗口会取消后续自动安装。" xml:space="preserve">
-    <value>Downloading {0}; view progress in the download manager. Closing this window cancels subsequent automatic installation.</value>
-  </data>
-  <data name="正在校验 SHA256 和发布者数字签名…" xml:space="preserve">
-    <value>Verifying SHA256 and publisher signature…</value>
-  </data>
-  <data name="正在获取 {0} 的官网 SHA256…" xml:space="preserve">
-    <value>Retrieving official SHA256 for {0}…</value>
   </data>
   <data name="自动存档位置已更新" xml:space="preserve">
     <value>Automatic archive location updated</value>
@@ -3585,26 +3378,11 @@ Workspace: {2}</value>
   <data name="脱敏参数摘要：{0}" xml:space="preserve">
     <value>Redacted Argument Summary: {0}</value>
   </data>
-  <data name="已检测到所选版本。" xml:space="preserve">
-    <value>The selected version was detected.</value>
-  </data>
-  <data name="尚未检测到所选版本，请检查向导结果并刷新。" xml:space="preserve">
-    <value>The selected version has not been detected; check the installer result and refresh.</value>
-  </data>
   <data name="未设置模型" xml:space="preserve">
     <value>Model Not Set</value>
   </data>
-  <data name="{0} 对端口" xml:space="preserve">
-    <value>{0} Port Pairs</value>
-  </data>
   <data name="不可用" xml:space="preserve">
     <value>Unavailable</value>
-  </data>
-  <data name="已安装，但读取端口对失败：{0}" xml:space="preserve">
-    <value>Installed, but pair listing failed: {0}</value>
-  </data>
-  <data name="是否删除 com0com 端口对 {0}？" xml:space="preserve">
-    <value>Delete com0com pair {0}?</value>
   </data>
   <data name="是否卸载 ColorVisionServiceHost？" xml:space="preserve">
     <value>Uninstall ColorVisionServiceHost?</value>
@@ -3614,15 +3392,6 @@ Workspace: {2}</value>
   </data>
   <data name="未找到服务主机安装包程序。" xml:space="preserve">
     <value>Service host package executable was not found.</value>
-  </data>
-  <data name="版本 {0} · 驱动 {1}" xml:space="preserve">
-    <value>Version {0} · Driver {1}</value>
-  </data>
-  <data name="端口对列表不可用" xml:space="preserve">
-    <value>Pair list unavailable</value>
-  </data>
-  <data name="请选择两个不同的可用端口号。" xml:space="preserve">
-    <value>Select two different available port numbers.</value>
   </data>
   <data name="{0} 执行服务维护脚本失败，退出码 {1}（{2}）。" xml:space="preserve">
     <value>{0} failed while running the service maintenance script. Exit code: {1} ({2}).</value>
@@ -3715,21 +3484,6 @@ Workspace: {2}</value>
   <data name="StartupCloseAccessDeniedAdvice" xml:space="preserve"><value>Access is still denied. Check the ColorVision Service Host. You can also end the process in Task Manager as an administrator and try again.</value></data>
   <data name="StartupCloseFailureAdvice" xml:space="preserve"><value>Check the ColorVision Service Host or look up the process ID on the Details tab in Task Manager. If an administrator still cannot close it, save your other work and restart Windows.</value></data>
   <data name="StartupInstanceLockBusy" xml:space="preserve"><value>The previous processes were checked, but the single-instance lock is still held. You can retry closing them or open another instance.</value></data>
-  <data name="DeveloperToolsPythonInstallHint" xml:space="preserve"><value>Use the official installer. Select Add Python to PATH if you want to run python from a terminal.</value></data>
-  <data name="DeveloperToolsNodeInstallHint" xml:space="preserve"><value>The official MSI includes npm. If you use nvm, fnm, or Volta, continue managing versions with that tool.</value></data>
-  <data name="等待检测" xml:space="preserve"><value>Waiting to check</value></data>
-  <data name="尚未获取可安装版本。" xml:space="preserve"><value>Available versions have not been loaded yet.</value></data>
-  <data name="未检测到解释器" xml:space="preserve"><value>No runtime detected</value></data>
-  <data name="检测到 {0} 处安装" xml:space="preserve"><value>Installations detected: {0}</value></data>
-  <data name="未在应用当前 PATH 中找到" xml:space="preserve"><value>Not found on the application's current PATH</value></data>
-  <data name="未在系统登记 PATH 中找到" xml:space="preserve"><value>Not found on the registered system PATH</value></data>
-  <data name="npm 命令路径：{0}" xml:space="preserve"><value>npm command path: {0}</value></data>
-  <data name="正在从官网获取稳定版本…" xml:space="preserve"><value>Fetching stable releases from the official website…</value></data>
-  <data name="官网没有返回稳定版本，请稍后重试。" xml:space="preserve"><value>The official website returned no stable releases. Try again later.</value></data>
-  <data name="已获取 Windows x64 稳定版本。" xml:space="preserve"><value>Stable releases for Windows x64 are available.</value></data>
-  <data name="获取版本失败：{0}。不会改用未经核验的版本目录。" xml:space="preserve"><value>Could not retrieve releases: {0}. No unverified release catalog will be used.</value></data>
-  <data name="DeveloperToolsDownloadIncomplete" xml:space="preserve"><value>The download did not finish. Check the Download Manager for errors or try again using the official website.</value></data>
-  <data name="DeveloperToolsUnexpectedDownloadPath" xml:space="preserve"><value>Installation was blocked because the download service returned an unexpected file path.</value></data>
   <data name="上网网卡选择" xml:space="preserve"><value>Choose Internet Adapter</value></data>
   <data name="已连接" xml:space="preserve"><value>Connected</value></data>
   <data name="是" xml:space="preserve"><value>Yes</value></data>
@@ -3832,7 +3586,6 @@ Workspace: {2}</value>
   <data name="已删除供应商，点击应用或保存后生效。" xml:space="preserve"><value>Provider removed. Click Apply or Save to apply the change.</value></data>
   <data name="已删除模型，点击应用或保存后生效。" xml:space="preserve"><value>Model removed. Click Apply or Save to apply the change.</value></data>
   <data name="{0}失败：{1}" xml:space="preserve"><value>{0} failed: {1}</value></data>
-  <data name="已于 {0:HH:mm:ss} 保存，所选模型已应用。" xml:space="preserve"><value>Saved at {0:HH:mm:ss}. The selected model is active.</value></data>
   <data name="检测 Codex" xml:space="preserve"><value>Detect Codex</value></data>
   <data name="测试 MCP 连接" xml:space="preserve"><value>Test MCP connection</value></data>
   <data name="刷新外部 MCP" xml:space="preserve"><value>Refresh external MCP</value></data>

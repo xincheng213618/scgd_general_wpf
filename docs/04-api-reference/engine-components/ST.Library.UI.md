@@ -4,7 +4,7 @@ knowledge_type: "reference"
 status: "current"
 summary: "说明 ST WPF 节点画布、端口、类型目录及 STN 兼容边界。"
 aliases: ["Flow画布加载后节点丢失","ST.Library.UI","STNodeEditor","STNodeTypeRegistry","CVNodeContainer","SerializationModel"]
-code_paths: ["Engine/ST.Library.UI/README.md","Engine/ST.Library.UI/ST.Library.UI.csproj","Engine/ST.Library.UI/NodeEditor/STNode.cs","Engine/ST.Library.UI/NodeEditor/STNodeAttribute.cs","Engine/ST.Library.UI/NodeEditor/STNodeSerializationModelAttribute.cs","Engine/ST.Library.UI/NodeEditor/STNodeTypeRegistry.cs","Engine/ST.Library.UI/NodeEditor/STNodeEditor.cs","Engine/ST.Library.UI/NodeEditor/STNodeCanvasSnapshot.cs","Engine/ST.Library.UI/NodeEditor/STNodeTreeView.cs","Engine/ST.Library.UI/NodeContainer/CVNodeContainer.cs"]
+code_paths: ["Engine/ST.Library.UI/README.md","Engine/ST.Library.UI/ST.Library.UI.csproj","Engine/ST.Library.UI/NodeEditor/STNode.cs","Engine/ST.Library.UI/NodeEditor/STNodeAttribute.cs","Engine/ST.Library.UI/NodeEditor/STNodeSerializationModelAttribute.cs","Engine/ST.Library.UI/NodeEditor/STNodeTypeRegistry.cs","Engine/ST.Library.UI/NodeEditor/STNodeEditor.cs","Engine/ST.Library.UI/NodeEditor/STNodeCanvasSnapshot.cs","Engine/ST.Library.UI/NodeEditor/STNodeTreeView.cs","Engine/ST.Library.UI/NodeContainer/CVNodeContainer.cs","Engine/ST.Library.UI/NodeEditor/STNodeEndCap.cs","Engine/ST.Library.UI/NodeEditor/STNode.Preview.cs","Engine/ST.Library.UI/NodeEditor/STNodeHubPorts.cs"]
 related: ["flow.architecture","flow.runtime","flow.workspace","operations.main-window"]
 ---
 
@@ -43,9 +43,9 @@ related: ["flow.architecture","flow.runtime","flow.workspace","operations.main-w
 
 `STNode.SetPropertyValueFromString` 只修改一个公开且可写的 `STNodeProperty`，使用其 `DescriptorType` 的字符串转换；隐藏、只读和索引属性被拒绝。它不调用完整节点的 `OnLoadNode`，因此不会因缺少其他保存字段而清空备注、分组或业务配置。`OnLoadNode` 继续用于完整持久化数据恢复，二进制属性编解码不被当作文本输入协议。调用方负责编辑资格、授权与失败回滚；Copilot 在离图副本上预览，并在正式应用失败时恢复目标属性。
 
-`STNodeOption.GetConnectedOption()` 在画布与无界面宿主中都返回连接的对端：输入返回上游输出，输出返回下游输入。成功断开的 `DisConnected` 事件携带 `ConnectionStatus.DisConnected`；被取消的断开不改连线与数据。连线检查按有向图遍历，已有环路也会结束查询，新连接仍拒绝形成回路。拖动连线期间切换为只读后，释放鼠标不会提交连接。
+`STNodeOption.GetConnectedOption()` 在 `STNodeEditor` 和 `CVNodeContainer` 中都返回连接的对端：输入返回上游输出，输出返回下游输入。成功断开的 `DisConnected` 事件携带 `ConnectionStatus.DisConnected`；被取消的断开不改连线与数据。连线检查按有向图遍历，已有环路也会结束查询，新连接仍拒绝形成回路。拖动连线期间切换为只读后，释放鼠标不会提交连接。
 
-锁定任一端口所属节点后，不能新增或手动断开连接。删除节点、移除端口和清空画布属于结构移除，仍会清理两端连线，不受端口锁或普通断开取消事件阻止；删除节点可连同锁定状态与连线一起撤销、重做。`NodeRemoved` 通知发生时，节点已经离开宿主集合且关联连线已清理，编辑器与无界面宿主遵循相同规则。
+锁定任一端口所属节点后，不能新增或手动断开连接。删除节点、移除端口和清空画布属于结构移除，仍会清理两端连线，不受端口锁或普通断开取消事件阻止；删除节点可连同锁定状态与连线一起撤销、重做。`NodeRemoved` 通知发生时，节点已经离开宿主集合且关联连线已清理，`STNodeEditor` 与 `CVNodeContainer` 遵循相同规则。
 
 ## WPF 呈现与兼容
 
@@ -61,7 +61,11 @@ related: ["flow.architecture","flow.runtime","flow.workspace","operations.main-w
 `STNodeOption.Text` 值及端口顺序保持不变，因此该规则只释放节点正文的显示空间，
 不改变连线、执行或保存兼容性。自动尺寸计算也只计入实际绘制的端口文字。
 
-`FlowEditorCanvas` 将当前黑白主题映射到 `STNodeEditor.VisualTheme`：画布保留原有方格，降低网格对比度；节点正文、端口、连线和边框随主题切换。标题保留实色背景，`TitleProgress` 继续在整块标题内填充。颜色映射只作用于绘制，不回写节点类别颜色、进度或端口数据类型，也不改变节点尺寸、排列及执行面板。
+`STNode.OptionRowsTop` 控制端口行相对节点顶部的偏移。Start、AND、OR 和 End 最小宽度为 96，高度为 80，长标题可横向扩展。Start 左侧为半圆，AND、OR 和 End 右侧为半圆。四者的主流程端口与普通节点第一行对齐。AND 和 OR 都只显示一个输入接线点。AND 动态增加输入，OR 的两个固定输入通过 `DisplayAnchor` 共用位置，拖线时优先选空闲端口。起止节点的循环端口保留旧流程的槽位索引和连线。手动确认保留动态备用端口。定时器的 `ISTNodeHub.KeepSparePair` 为 false。新建时只显示一对端口，旧图和封面仅收起末尾未接线的行。
+
+打开流程保留已保存的坐标。自动布局按可见端口的纵向位置计算交叉，同点端口权重相同。布局不改写端口集合，也不根据标题推断端口能否交换。新建预设和自动布局时，单条向右的主流程连线会尽量保持水平。Start 在列内靠右，AND 直接连接 End 时按汇合节点实际宽度调整末端间距。
+
+`FlowEditorCanvas` 将明暗主题映射到 `STNodeEditor.VisualTheme`。普通节点保留实色标题和进度条。Start、AND、OR、End、手动确认、手动分支、条件分支、定时器和流程终止共用 `STNodeEndCap` 的淡色填充、同色描边与 Segoe UI 常规字重。其中只有定时器启用 `STNodeEndCap.ShowProgress`，等待时从左向右填充圆角背景，标题和毫秒数保持可见。点选、选中框和流程封面沿用同一轮廓。主题切换不回写节点类别颜色、进度或端口数据类型，也不改变节点尺寸、排列及执行面板。
 
 当前由 `FlowProcessing/Editor/FlowEditorCanvas.xaml` 声明 `<st:STNodeEditor />`，
 `ViewFlow` 组合 Canvas，`FlowEngineToolWindow` 再承载 standalone `ViewFlow`。

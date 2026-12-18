@@ -29,6 +29,24 @@ namespace ColorVision.UI.Plugins
         public string? AssemblyCulture { get; set; }
         public string? AssemblyPublicKeyToken { get; set; }
 
+        // Only the leaf is persisted. A saved path is never used to choose a DLL for loading.
+        public string? DirectoryName { get; set; }
+        [JsonIgnore]
+        public bool IsInstalled => _installationDirectory != null;
+        private string? _installationDirectory;
+
+        internal void SetInstallation(string? directory)
+        {
+            _installationDirectory = directory;
+            if (directory != null)
+                DirectoryName = Path.GetFileName(directory);
+            Assembly = null!;
+            DepsJson = null!;
+            _README = _ChangeLog = null;
+            _Icon = null;
+            _READMELoaded = _ChangeLogLoaded = _IconLoaded = false;
+        }
+
         // These properties are loaded on-demand to reduce startup time and config size
         [JsonIgnore]
         public string README 
@@ -82,17 +100,17 @@ namespace ColorVision.UI.Plugins
         public Assembly Assembly { get; set; }
 
         /// <summary>
-        /// Gets the plugin directory path based on the plugin ID
+        /// Gets the scanned installation directory. Standalone entries fall back to a validated manifest ID.
         /// </summary>
         [JsonIgnore]
         public string PluginDirectory
         {
             get
             {
-                if (Manifest?.Id != null)
-                {
-                    return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Plugins", Manifest.Id);
-                }
+                if (_installationDirectory != null)
+                    return _installationDirectory;
+                if (PluginInstallation.IsValidName(Manifest?.Id))
+                    return Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "Plugins", Manifest!.Id);
                 return string.Empty;
             }
         }

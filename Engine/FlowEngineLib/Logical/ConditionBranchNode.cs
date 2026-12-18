@@ -30,7 +30,7 @@ public enum FlowConditionOperator
 public sealed class ConditionBranchNode : CVDeviceNode
 {
 	private FlowConditionSource conditionSource;
-	private StatusTypeEnum expectedStatus;
+	private FlowStatus expectedStatus;
 	private string dataKey = string.Empty;
 	private FlowConditionOperator conditionOperator;
 	private string compareValue = string.Empty;
@@ -50,7 +50,8 @@ public sealed class ConditionBranchNode : CVDeviceNode
 	}
 
 	[STNodeProperty("期望状态", "条件来源为 FlowStatus 时使用", true)]
-	public StatusTypeEnum ExpectedStatus
+	[Newtonsoft.Json.JsonConverter(typeof(Newtonsoft.Json.Converters.StringEnumConverter))]
+	public FlowStatus ExpectedStatus
 	{
 		get => expectedStatus;
 		set
@@ -97,17 +98,16 @@ public sealed class ConditionBranchNode : CVDeviceNode
 		: base("条件分支", "ConditionBranch", "CB1", "DEV01")
 	{
 		conditionSource = FlowConditionSource.FlowStatus;
-		expectedStatus = StatusTypeEnum.Runing;
+		expectedStatus = FlowStatus.Runing;
 		conditionOperator = FlowConditionOperator.Equal;
-		AutoSize = false;
-		Width = StandardNodeWidth;
-		Height = 100;
+		UseEndCapStyle();
 	}
+
+	protected override STNodeEndCap EndCap => ControlShape;
 
 	protected override void OnCreate()
 	{
 		base.OnCreate();
-		TitleColor = Color.FromArgb(200, Color.DarkCyan);
 		STNodeOption input = InputOptions.Add("IN", typeof(CVStartCFC), bSingle: true);
 		outputTrue = OutputOptions.Add("OUT_TRUE", typeof(CVStartCFC), bSingle: false);
 		outputFalse = OutputOptions.Add("OUT_FALSE", typeof(CVStartCFC), bSingle: false);

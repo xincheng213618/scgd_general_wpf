@@ -32,7 +32,14 @@ namespace Spectrum.Configs
         public bool IsConnected
         {
             get => _isConnected;
-            set { _isConnected = value; OnPropertyChanged(); OnPropertyChanged(nameof(StatusText)); }
+            set
+            {
+                if (_isConnected == value) return;
+                _isConnected = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(StatusText));
+                Device?.NotifyWheelStateChanged();
+            }
         }
 
         public string StatusText => IsConnected ? LocalizedText.Get("已连接 (Connected)") : LocalizedText.Get("未连接 (Disconnected)");
@@ -51,7 +58,14 @@ namespace Spectrum.Configs
         public int CurrentPosition
         {
             get => _currentPosition;
-            set { _currentPosition = value; OnPropertyChanged(); OnPropertyChanged(nameof(CurrentPositionName)); }
+            set
+            {
+                if (_currentPosition == value) return;
+                _currentPosition = value;
+                OnPropertyChanged();
+                OnPropertyChanged(nameof(CurrentPositionName));
+                Device?.NotifyWheelStateChanged();
+            }
         }
 
         /// <summary>
@@ -77,45 +91,37 @@ namespace Spectrum.Configs
         /// </summary>
         public event Action<int>? PositionChanged;
 
+        internal SpectrometerManager? Device { get; set; }
+        private Task<bool> RunManualAsync(Func<Task<bool>> operation) =>
+            Device?.TryRunOpticalControlAsync(operation) ?? operation();
+
         public FilterWheelController()
         {
             ConnectCommand = new TimedButtonCommand(
-                async _ => await ConnectAsync(),
-                _ => !IsConnected && !IsBusy,
+                _ => RunManualAsync(ConnectAsync),
+                _ => !IsConnected && !IsBusy && Device?.IsDeviceBusy != true,
                 SpectrumTimedButtonHost.GetOwner,
                 SpectrumTimedButtonHost.BuildOperationKey,
                 "filter-wheel-connect");
 
             DisconnectCommand = new TimedButtonCommand(
-                async _ => await DisconnectAsync(),
-                _ => IsConnected && !IsBusy && !SpectrometerManager.Instance.IsDeviceBusy,
+                _ => RunManualAsync(DisconnectAsync),
+                _ => IsConnected && !IsBusy && Device?.IsDeviceBusy != true,
                 SpectrumTimedButtonHost.GetOwner,
                 SpectrumTimedButtonHost.BuildOperationKey,
                 "filter-wheel-disconnect");
 
             QueryPositionCommand = new TimedButtonCommand(
-                async _ => await QueryPositionAsync() >= 0,
-                _ => IsConnected && !IsBusy && !SpectrometerManager.Instance.IsDeviceBusy,
+                _ => RunManualAsync(async () => await QueryPositionAsync() >= 0),
+                _ => IsConnected && !IsBusy && Device?.IsDeviceBusy != true,
                 SpectrumTimedButtonHost.GetOwner,
                 SpectrumTimedButtonHost.BuildOperationKey,
                 "filter-wheel-query");
 
             SetPositionCommand = new TimedButtonCommand(
-                async p =>
-                {
-                    if (p is int pos)
-                    {
-                        return await SetPositionAsync(pos);
-                    }
-
-                    if (p is string s && int.TryParse(s, out int parsed))
-                    {
-                        return await SetPositionAsync(parsed);
-                    }
-
-                    return false;
-                },
-                _ => IsConnected && !IsBusy && !SpectrometerManager.Instance.IsDeviceBusy,
+                p => RunManualAsync(() =>
+                    int.TryParse(p?.ToString(), out int position) ? SetPositionAsync(position) : Task.FromResult(false)),
+                _ => IsConnected && !IsBusy && Device?.IsDeviceBusy != true,
                 SpectrumTimedButtonHost.GetOwner,
                 SpectrumTimedButtonHost.BuildOperationKey,
                 "filter-wheel-set-position");
@@ -228,6 +234,7 @@ namespace Spectrum.Configs
                 if (positionChanged)
                     PositionChanged?.Invoke(pos);
             }
+            else CurrentPosition = -1;
             return pos;
         }
 
@@ -267,6 +274,7 @@ namespace Spectrum.Configs
                     PositionChanged?.Invoke(confirmedPos);
                 return true;
             }
+            CurrentPosition = -1;
             LastErrorMessage = $"滤色轮位置 {position} 切换失败";
             log.Warn($"FilterWheel: 设置位置 {position} 失败，响应: '{response}'");
             return false;

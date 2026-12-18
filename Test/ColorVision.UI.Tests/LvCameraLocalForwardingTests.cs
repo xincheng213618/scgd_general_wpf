@@ -81,9 +81,9 @@ public sealed class LvCameraLocalForwardingTests
             if (saveMode == CVFileSaveMode.Synchronous) Assert.True(File.Exists(path));
             if (saveMode == CVFileSaveMode.MemoryOnly) Assert.False(File.Exists(path));
         };
-        FlowEngineEventArgs finished = await graph.StartAsync();
+        FlowRunResult finished = await graph.StartAsync();
         await scope.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
-        Assert.Equal(StatusTypeEnum.Completed, finished.Status);
+        Assert.Equal(FlowStatus.Completed, finished.Status);
         Assert.Equal(0, graph.Start.PublishCount);
         Assert.Equal(2, scope.Services.Requests.Count);
         Assert.Equal(2, scope.Services.Saved.Count);
@@ -162,8 +162,8 @@ public sealed class LvCameraLocalForwardingTests
                 using (lease!) Assert.Equal(pixels, lease!.CopyRawToArray());
             };
 
-            FlowEngineEventArgs finished = await graph.StartAsync();
-            Assert.True(finished.Status == StatusTypeEnum.Completed, finished.Message);
+            FlowRunResult finished = await graph.StartAsync();
+            Assert.True(finished.Status == FlowStatus.Completed, finished.Message);
             await scope.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
             Assert.Equal(0, graph.Start.PublishCount);
             ResultMessage message = Assert.Single(notifications);
@@ -221,7 +221,7 @@ public sealed class LvCameraLocalForwardingTests
                 Respond(node, request);
             };
 
-            Assert.Equal(StatusTypeEnum.Completed, (await graph.StartAsync()).Status);
+            Assert.Equal(FlowStatus.Completed, (await graph.StartAsync()).Status);
             Assert.Equal(serviceOwned ? 1 : 0, graph.Start.PublishCount);
             if (serviceOwned)
             {
@@ -262,7 +262,7 @@ public sealed class LvCameraLocalForwardingTests
             if (cv) Assert.Equal((int)CV2LVChannelMode.GREEN, (int?)data["CV2LVChannel"]);
             Respond(graph.Nodes[0], request);
         };
-        Assert.Equal(StatusTypeEnum.Completed, (await graph.StartAsync()).Status);
+        Assert.Equal(FlowStatus.Completed, (await graph.StartAsync()).Status);
         Assert.Equal(1, graph.Start.PublishCount);
         Assert.Empty(scope.Services.Requests);
     });
@@ -277,7 +277,7 @@ public sealed class LvCameraLocalForwardingTests
         using var graph = new Graph(scope.CreateNode());
         graph.Start.OnPublish = message => Respond(graph.Nodes[0], JsonConvert.DeserializeObject<CVMQTTRequest>(message.Message)!);
 
-        Assert.Equal(StatusTypeEnum.Completed, (await graph.StartAsync()).Status);
+        Assert.Equal(FlowStatus.Completed, (await graph.StartAsync()).Status);
         if (preferLocal)
         {
             await scope.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -311,7 +311,7 @@ public sealed class LvCameraLocalForwardingTests
                 Assert.Equal(new byte[] { 11, 22, 11, 22, 11, 22 }, lease.CopyRawToArray());
             }
         };
-        Assert.Equal(StatusTypeEnum.Completed, (await graph.StartAsync()).Status);
+        Assert.Equal(FlowStatus.Completed, (await graph.StartAsync()).Status);
         await scope.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(0, graph.Start.PublishCount);
         LocalCameraCaptureRequest request = Assert.Single(scope.Services.Requests);
@@ -339,7 +339,7 @@ public sealed class LvCameraLocalForwardingTests
         var node = scope.CreateCvNode();
         node.CV2LVChannel = CV2LVChannelMode.GREEN;
         using var graph = new Graph(node);
-        Assert.Equal(StatusTypeEnum.Failed, (await graph.StartAsync()).Status);
+        Assert.Equal(FlowStatus.Failed, (await graph.StartAsync()).Status);
         Assert.Equal(0, graph.Start.PublishCount);
         Assert.Empty(scope.Services.Requests);
         scope.Backend.BeginLocalCommand();
@@ -367,6 +367,11 @@ public sealed class LvCameraLocalForwardingTests
             Assert.True(node.SaveFiles);
             node.SaveFiles = false;
             Assert.True(node.ShowLocalCameraSettings);
+            Assert.False(node.RequiresRemoteService);
+            var lv = new LVCameraNode { DeviceCode = scope.Camera.Code };
+            Assert.False(lv.RequiresRemoteService);
+            lv.DeviceCode = "missing-camera";
+            Assert.True(lv.RequiresRemoteService);
             Assert.Equal("FlowEngineLib.dll|FlowEngineLib.CVCameraNode", STNodeTypeRegistry.GetModelByType(typeof(CVCameraNode)));
             canvas.Nodes.Add(node);
             canvas.LoadCanvas(canvas.GetCanvasData());
@@ -413,7 +418,7 @@ public sealed class LvCameraLocalForwardingTests
             Assert.Equal(42, data["ExpTime"]![0]);
             Respond(graph.Nodes[0], request);
         };
-        Assert.Equal(StatusTypeEnum.Completed, (await graph.StartAsync()).Status);
+        Assert.Equal(FlowStatus.Completed, (await graph.StartAsync()).Status);
         Assert.Equal(1, graph.Start.PublishCount);
         Assert.Empty(scope.Services.Requests);
     });
@@ -429,7 +434,7 @@ public sealed class LvCameraLocalForwardingTests
         scope.Services.FailCapture = !failSave;
         scope.Services.FailSave = failSave;
         using var graph = new Graph(localOpen ? scope.CreateNode() : scope.CreateCvNode());
-        Assert.Equal(StatusTypeEnum.Failed, (await graph.StartAsync()).Status);
+        Assert.Equal(FlowStatus.Failed, (await graph.StartAsync()).Status);
         await scope.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.Equal(0, graph.Start.PublishCount);
         Assert.Single(graph.Ends);
@@ -452,7 +457,7 @@ public sealed class LvCameraLocalForwardingTests
         node.SaveFiles = saveFiles;
         using var graph = new Graph(node);
 
-        Assert.Equal(StatusTypeEnum.Failed, (await graph.StartAsync()).Status);
+        Assert.Equal(FlowStatus.Failed, (await graph.StartAsync()).Status);
         await scope.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
 
         Assert.Empty(scope.Services.Saved);
@@ -466,12 +471,12 @@ public sealed class LvCameraLocalForwardingTests
         using var scope = new CaptureScope(localOpen: true, preferLocal: true);
         scope.Services.BlockCapture = true;
         using var graph = new Graph(scope.CreateCvNode(immediateTimeout: true));
-        Task<FlowEngineEventArgs> completion = graph.StartAsync();
+        Task<FlowRunResult> completion = graph.StartAsync();
         await scope.Services.Started.Task.WaitAsync(TimeSpan.FromSeconds(10));
         // Changing the next-open preference does not change this in-flight request.
         scope.Backend.SetPreference(false);
-        graph.Control.StopNode(graph.Start.NodeName, Graph.Serial);
-        Assert.Equal(StatusTypeEnum.Canceled, (await completion).Status);
+        graph.Control.Stop();
+        Assert.Equal(FlowStatus.Canceled, (await completion).Status);
         scope.Services.Release.TrySetResult();
         await scope.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
         Assert.True(Assert.Single(scope.Services.Requests).Stop.IsCancellationRequested,
@@ -490,7 +495,7 @@ public sealed class LvCameraLocalForwardingTests
     {
         using var scope = new CaptureScope(localOpen: local, preferLocal: local);
         using var graph = new Graph(scope.CreateNode(immediateTimeout: true));
-        Assert.Equal(local ? StatusTypeEnum.Completed : StatusTypeEnum.OverTime, (await graph.StartAsync()).Status);
+        Assert.Equal(local ? FlowStatus.Completed : FlowStatus.OverTime, (await graph.StartAsync()).Status);
         if (local)
         {
             await scope.Disposed.Task.WaitAsync(TimeSpan.FromSeconds(10));
@@ -513,7 +518,7 @@ public sealed class LvCameraLocalForwardingTests
         scope.Camera.DisplayConfig.SaveLocalCaptureFiles = false;
         using var graph = new Graph(scope.CreateNode());
         ((LVCameraNode)graph.Nodes[0]).CaliTempName = "missing-calibration";
-        Assert.Equal(StatusTypeEnum.Failed, (await graph.StartAsync()).Status);
+        Assert.Equal(FlowStatus.Failed, (await graph.StartAsync()).Status);
         Assert.Equal(0, graph.Start.PublishCount);
         Assert.Empty(scope.Services.Requests);
         CameraData parameters = new(CVImageFlipMode.None, false, 0, 0, 1, 2, [10], "");
@@ -566,7 +571,6 @@ public sealed class LvCameraLocalForwardingTests
         public FlowEngineControl Control { get; }
         public ConcurrentQueue<FlowEngineNodeRunEventArgs> Runs { get; } = new();
         public ConcurrentQueue<FlowEngineNodeEndEventArgs> Ends { get; } = new();
-        private readonly TaskCompletionSource<FlowEngineEventArgs> completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public Graph(params CVBaseServerNode[] nodes)
         {
@@ -602,13 +606,13 @@ public sealed class LvCameraLocalForwardingTests
             container.Nodes.Add(End);
             Assert.Equal(ConnectionStatus.Connected, output.ConnectOption(End.m_in_start, false));
             Control = new FlowEngineControl(container, false, new FlowNodeManager());
-            Control.Finished += (_, args) => completed.TrySetResult(args);
         }
 
-        public Task<FlowEngineEventArgs> StartAsync()
+        public async Task<FlowRunResult> StartAsync()
         {
-            Assert.True(Control.TryStartNode(Start.NodeName, Serial));
-            return completed.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var run = await Control.StartAsync(Start.NodeName, Serial);
+            Assert.True(run.Started);
+            return await run.Completion.WaitAsync(TimeSpan.FromSeconds(10));
         }
 
         public void Dispose() { Control.Dispose(); container.Dispose(); }

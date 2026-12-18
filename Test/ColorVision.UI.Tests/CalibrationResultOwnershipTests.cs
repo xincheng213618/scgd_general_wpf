@@ -176,16 +176,15 @@ public sealed partial class CalibrationResultOwnershipTests
             var output = Assert.Single(node.GetAllOutputOptions(), option => option.DataType == typeof(CVStartCFC));
             Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(input, false));
             Assert.Equal(ConnectionStatus.Connected, output.ConnectOption(end.m_in_start, false));
-            var finished = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
             using var engine = new FlowEngineControl(graph, false, new FlowNodeManager()) { PersistResults = true };
             fixture.First.Config.SendTopic = node.GetSendTopic();
             fixture.First.Config.SubscribeTopic = node.GetRecvTopic();
-            engine.Finished += (_, result) => finished.TrySetResult(result);
             MQActionEvent? command = null;
             start.OnPublish = action => command = action;
             Task presented = ObserveNextResult(fixture.FirstView);
 
-            Assert.True(engine.TryStartNode(start.NodeName, "legacy-flow-calibration"));
+            var run = await engine.StartAsync(start.NodeName, "legacy-flow-calibration");
+            Assert.True(run.Started);
             CVMQTTRequest request = JsonConvert.DeserializeObject<CVMQTTRequest>(Assert.IsType<MQActionEvent>(command).Message)!;
             string subscribedTopic = Assert.Single(start.SubscribedTopics, topic => topic == node.GetRecvTopic());
             Assert.Equal("Calibration", request.EventName);
@@ -202,7 +201,7 @@ public sealed partial class CalibrationResultOwnershipTests
             if (reconnect) fixture.SwitchDatabase();
 
             Assert.True(node.DoServerStatusRecv(Response(request.MsgID)));
-            Assert.Equal(StatusTypeEnum.Completed, (await finished.Task.WaitAsync(Deadline)).Status);
+            Assert.Equal(FlowStatus.Completed, (await run.Completion.WaitAsync(Deadline)).Status);
             Assert.Equal(1, start.PublishCount);
             Assert.False(node.DoServerStatusRecv(Response(request.MsgID)));
             if (reconnect)

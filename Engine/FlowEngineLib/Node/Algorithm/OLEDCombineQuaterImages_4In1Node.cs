@@ -1,6 +1,5 @@
 using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
-using log4net;
 using ST.Library.UI.NodeEditor;
 
 namespace FlowEngineLib.Node.Algorithm;
@@ -8,8 +7,6 @@ namespace FlowEngineLib.Node.Algorithm;
 [STNode("Algorithm/OLED", CategoryOrder = 320)]
 public class OLEDCombineQuaterImages_4In1Node : CVBaseServerNodeHub
 {
-	private static readonly ILog logger = LogManager.GetLogger(typeof(OLEDCombineQuaterImages_4In1Node));
-
 	private CVOLED_COLOR _Color = CVOLED_COLOR.GREEN;
 
 	private string _ImgFileName1;

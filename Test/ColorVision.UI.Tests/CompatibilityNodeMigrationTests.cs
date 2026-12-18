@@ -112,7 +112,7 @@ public sealed class CompatibilityNodeMigrationTests
     }
 
     // These fixtures were saved by the compiled FlowEngineLib nodes before migration.
-    // Retired nodes are excluded; the remaining 24 node records retain their original bytes.
+    // Retired nodes are excluded; the remaining node records retain their original bytes.
     // The synthetic chain connections are reindexed and linked across excluded nodes.
     // They contain synthetic template names/ranges, never user data.
     private static byte[] ReadCanvas() => File.ReadAllBytes(Path.Combine(AppContext.BaseDirectory, "TestData", "Flow", "EditorNodes.before.stn"));
@@ -266,7 +266,8 @@ public sealed class CompatibilityNodeMigrationTests
         JArray contracts = ReadContracts();
         using var container = new CVNodeContainer();
         container.LoadCanvas(before);
-        Assert.Equal(24, container.Nodes.Count);
+        Assert.Equal(23, contracts.Count);
+        Assert.Equal(contracts.Count, container.Nodes.Count);
         var nodes = container.Nodes.Cast<STNode>().ToArray();
         for (int i = 0; i < nodes.Length; i++)
         {
@@ -306,8 +307,8 @@ public sealed class CompatibilityNodeMigrationTests
         editor.LoadCanvas(saved);
         AssertPropertiesAndConnections(saved, editor.GetCanvasData(), editorLayout: true);
         NeutralCanvas neutral = StnV1NeutralCodec.Decode(saved, new());
-        Assert.Equal(24, neutral.Nodes.Count);
-        Assert.Equal(23, neutral.Connections.Count);
+        Assert.Equal(contracts.Count, neutral.Nodes.Count);
+        Assert.Equal(contracts.Count - 1, neutral.Connections.Count);
         Assert.All(neutral.Nodes, node => Assert.Equal("FlowEngineLib.dll|" + node.Schema.NodeType.FullName, node.ModelKey));
         using var reloaded = new CVNodeContainer();
         reloaded.LoadCanvas(saved);

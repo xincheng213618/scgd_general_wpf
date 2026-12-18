@@ -4,7 +4,6 @@ using System.Collections.Concurrent;
 using System.ComponentModel;
 using System.Reflection;
 using System.Resources;
-using System.Runtime.CompilerServices;
 using System.Windows;
 using System.Windows.Data;
 using System.Windows.Media;
@@ -24,7 +23,7 @@ namespace ColorVision.UI
     public static partial class PropertyEditorHelper
     {
         private static readonly ILog Log = LogManager.GetLogger(typeof(PropertyEditorHelper));
-        private static readonly PropertyEditorRegistry EditorRegistry = new(Log);
+        private static readonly PropertyEditorRegistry EditorRegistry = new(Log, AssemblyHandler.Instance);
 
         // Constants
         public const double LabelMinWidth = 120;
@@ -37,30 +36,7 @@ namespace ColorVision.UI
         private static readonly AsyncLocal<IPropertyEditorMetadataProvider?> MetadataProviderContext = new();
         internal static bool HasActiveMetadataProvider => MetadataProviderContext.Value != null;
 
-        static PropertyEditorHelper()
-        {
-            PropertyEditorBuiltIns.Register(EditorRegistry);
-            try
-            {
-                var editorTypes = AssemblyHandler.Instance.GetImplementationTypes(typeof(IPropertyEditor))
-                    .Where(type => type.Assembly != typeof(PropertyEditorHelper).Assembly);
-                foreach (Type type in editorTypes)
-                {
-                    try
-                    {
-                        RuntimeHelpers.RunClassConstructor(type.TypeHandle);
-                    }
-                    catch (Exception ex)
-                    {
-                        Log.Error($"Failed to initialize property editor '{type.FullName}'.", ex);
-                    }
-                }
-            }
-            catch (Exception ex)
-            {
-                Log.Error("Failed to initialize property editors.", ex);
-            }
-        }
+        static PropertyEditorHelper() => PropertyEditorBuiltIns.Register(EditorRegistry);
 
         public static void RegisterEditor<TEditor>(Type targetType) where TEditor : IPropertyEditor, new()
         {

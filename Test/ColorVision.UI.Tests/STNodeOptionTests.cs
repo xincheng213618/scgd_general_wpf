@@ -1,5 +1,4 @@
 using FlowEngineLib.Base;
-using FlowEngineLib.Logical;
 using ST.Library.UI.NodeContainer;
 using ST.Library.UI.NodeEditor;
 
@@ -87,19 +86,16 @@ public sealed class STNodeOptionTests
     public void FanOutDeliversItsPacketWhenTheFirstTargetChangesTheSource(bool publishAgain) => StaTest.Run(() =>
     {
         using var container = new CVNodeContainer();
-        var source = new FlowRerouteNode();
-        var firstBranch = new FlowRerouteNode();
-        var secondBranch = new FlowRerouteNode();
-        var observer = new OptionNode(typeof(CVStartCFC));
-        foreach (STNode node in new STNode[] { source, firstBranch, secondBranch, observer }) { node.Create(); container.Nodes.Add(node); }
-        STNodeOption output = source.GetAllOutputOptions().Single();
-        STNodeOption sourceInput = source.GetAllInputOptions().Single();
-        Assert.Equal(ConnectionStatus.Connected, output.ConnectOption(firstBranch.GetAllInputOptions().Single(), false));
-        Assert.Equal(ConnectionStatus.Connected, output.ConnectOption(secondBranch.GetAllInputOptions().Single(), false));
+        var source = new OptionNode(typeof(CVStartCFC));
+        var firstBranch = new OptionNode(typeof(CVStartCFC));
+        var secondBranch = new OptionNode(typeof(CVStartCFC));
+        foreach (var node in new[] { source, firstBranch, secondBranch }) { node.Create(); container.Nodes.Add(node); }
+        STNodeOption output = source.Output;
+        Assert.Equal(ConnectionStatus.Connected, output.ConnectOption(firstBranch.Input, false));
+        Assert.Equal(ConnectionStatus.Connected, output.ConnectOption(secondBranch.Input, false));
         STNodeOption[] targets = output.ConnectedOption.ToArray();
-        Assert.Equal(ConnectionStatus.Connected, targets[1].Owner.GetAllOutputOptions().Single().ConnectOption(observer.Input, false));
         var seen = new List<CVStartCFC?>();
-        observer.Input.DataTransfer += (_, args) => seen.Add(args.Data as CVStartCFC);
+        targets[1].DataTransfer += (_, args) => seen.Add(args.Data as CVStartCFC);
         var original = new CVStartCFC("first-publication");
         var replacement = new CVStartCFC("nested-publication");
         using var originalResources = original.RuntimeResources;
@@ -108,12 +104,12 @@ public sealed class STNodeOptionTests
         {
             Assert.Same(output, args.TargetOption);
             if (!ReferenceEquals(args.Data, original)) return;
-            if (publishAgain) sourceInput.ReceiveData(replacement);
+            if (publishAgain) output.TransferData(replacement);
             else output.Data = null;
             Assert.Same(original, args.Data);
         };
 
-        sourceInput.ReceiveData(original);
+        output.TransferData(original);
 
         CVStartCFC?[] expected = publishAgain ? [replacement, original] : [original];
         Assert.Equal(expected, seen);

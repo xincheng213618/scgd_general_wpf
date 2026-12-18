@@ -23,6 +23,22 @@ namespace ColorVision.UI.Tests;
 // Protect old flow serialization/routing and the shared connection's framing, cancellation and ownership boundaries.
 public sealed class LocalPGTests
 {
+    [Fact]
+    public void BuiltInCommandMapsKeepDeviceSpecificTerminatorsAndIndependentOverrides()
+    {
+        using var scope = new DeviceScope(5555);
+        var commands = scope.Device.DService.PGCategoryLib;
+        Assert.Equal("reset\r", commands["GXCLCM"]["CM_ReSetPG"]);
+        Assert.Equal("pat {0}\r", commands["GXCLCM"]["CM_SwitchFramePG"]);
+
+        foreach (string category in new[] { "SkyCode", "COMM.GXCLCM", "COMM.SkyCode", "CH431.I2C", "GECS.V2.4" })
+        {
+            Assert.Equal("start\r", commands[category]["CM_StartPG"]);
+            Assert.Equal("frame {0}", commands[category]["CM_SwitchFramePG"]);
+            commands[category]["CM_StartPG"] = "custom";
+        }
+    }
+
     [Theory]
     [InlineData("CM_StartPG", "POWER,ON")]
     [InlineData("CM_StopPG", "POWER,OFF")]
@@ -180,13 +196,12 @@ public sealed class LocalPGTests
             // Keep the shared device connection alive until the test disposes it.
             Assert.Equal(0, await client.GetStream().ReadAsync(new byte[1]));
         });
-        var completion = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
         CVNodeContainer? container = null;
         FlowEngineControl? control = null;
         RuntimeTestStartNode? start = null;
         try
         {
-            WpfTestHost.Invoke(() =>
+            var run = await WpfTestHost.Invoke(() =>
             {
                 container = new CVNodeContainer();
                 start = new RuntimeTestStartNode();
@@ -211,11 +226,11 @@ public sealed class LocalPGTests
                 Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(node.GetAllInputOptions()[0], false));
                 Assert.Equal(ConnectionStatus.Connected, node.GetAllOutputOptions()[0].ConnectOption(end.m_in_start, false));
                 control = new FlowEngineControl(container, false, new FlowNodeManager()) { PersistResults = false };
-                control.Finished += (_, result) => completion.TrySetResult(result);
-                Assert.True(control.TryStartNode(start.NodeName, "local-pg"));
+                return control.StartAsync(start.NodeName, "local-pg");
             });
-            var result = await completion.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.Equal(StatusTypeEnum.Completed, result.Status);
+            Assert.True(run.Started);
+            var result = await run.Completion.WaitAsync(TimeSpan.FromSeconds(10));
+            Assert.Equal(FlowStatus.Completed, result.Status);
             Assert.Equal(0, start!.PublishCount);
         }
         finally

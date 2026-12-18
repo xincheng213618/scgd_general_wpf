@@ -16,6 +16,7 @@ using System.Threading;
 using Newtonsoft.Json.Linq;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -1074,8 +1075,11 @@ public sealed class EmbeddedCalibratedImageTests
         CVCIEShowConfig config = CVCIEShowConfig.Instance;
         bool previousClamp = config.ClampNonPositiveValues;
         var originalWindows = app.Windows.OfType<WindowCVCIE>().ToHashSet();
+        // A detached view would fall back to the shared test application's main window.
+        var owner = new Window { Content = view, ShowInTaskbar = false };
         try
         {
+            new WindowInteropHelper(owner).EnsureHandle();
             config.ClampNonPositiveValues = false;
             view.ImageShow.AddVisual(new DVRectangle(new RectangleProperties { Rect = new Rect(0, 0, 1, 1) }));
             view.ImageShow.AddVisual(new DVRectangle(new RectangleProperties { Rect = new Rect(0, 0, 2, 2) }));
@@ -1083,6 +1087,8 @@ public sealed class EmbeddedCalibratedImageTests
             await capability.ShowViewPoiAsync();
 
             var results = Assert.Single(app.Windows.OfType<WindowCVCIE>().Where(window => !originalWindows.Contains(window)));
+            Assert.Same(owner, results.Owner);
+            Assert.True(results.IsVisible);
             Assert.Equal(new[] { -2d, 2d }, results.PoiResultCIEYDatas.Select(result => result.Y));
         }
         finally
@@ -1090,6 +1096,8 @@ public sealed class EmbeddedCalibratedImageTests
             foreach (WindowCVCIE window in app.Windows.OfType<WindowCVCIE>().Where(window => !originalWindows.Contains(window)).ToArray())
                 window.Close();
 
+            owner.Content = null;
+            owner.Close();
             config.ClampNonPositiveValues = previousClamp;
             app.Resources.MergedDictionaries.Remove(resources);
         }

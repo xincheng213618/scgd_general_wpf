@@ -42,7 +42,6 @@ path = [
     "UI/ColorVision.Common/Interfaces/IInitializer/IInitializer.cs",
     "UI/ColorVision.Common/Interfaces/IInitializer/IInitializerDependencies.cs",
     "UI/ColorVision.Common/Interfaces/IInitializer/InitializerBase.cs",
-    "UI/ColorVision.Common/Interfaces/IPlugin.cs",
     "UI/ColorVision.Common/Interfaces/Menus/IMenuItem.cs",
     "UI/ColorVision.Common/Interfaces/Menus/IMenuItemProvider.cs",
     "UI/ColorVision.Common/Interfaces/Menus/MenuItemAttribute.cs",

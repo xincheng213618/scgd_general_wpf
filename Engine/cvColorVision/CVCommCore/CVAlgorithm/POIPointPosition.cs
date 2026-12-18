@@ -16,11 +16,6 @@ public class POIPointPosition
 	{
 	}
 
-	public POIPointPosition(POIPointPosition item)
-		: this(item.PixelX, item.PixelY)
-	{
-	}
-
 	public POIPointPosition(double pixelX, double pixelY)
 		: this(Convert.ToSingle(pixelX), Convert.ToSingle(pixelY))
 	{

@@ -16,9 +16,4 @@ public class CVBaseEventObj
 		EventName = eventName;
 		Data = data;
 	}
-
-	public CVBaseEventObj(string eventName)
-		: this(eventName, null)
-	{
-	}
 }

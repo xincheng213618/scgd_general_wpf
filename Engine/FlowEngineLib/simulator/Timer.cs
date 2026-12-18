@@ -1,6 +1,5 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Threading.Tasks;
 using FlowEngineLib.Base;
 using FlowEngineLib.Repeat;
@@ -15,6 +14,7 @@ namespace FlowEngineLib.simulator;
 internal class Timer : CVCommonNode, ISTNodeHub
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(Timer));
+    private static readonly STNodeEndCap TimerShape = new(StandardNodeWidth) { ShowProgress = true };
     private readonly STNodeHubPorts ports;
     private readonly object timerSync = new();
     private readonly Dictionary<(STNodeOption, FlowRuntimeResources), MyTimer> timers = new();
@@ -24,15 +24,20 @@ internal class Timer : CVCommonNode, ISTNodeHub
     public int Time
     {
         get => time;
-        set { time = value; OnPropertyChanged(); }
+        set { time = value; OnPropertyChanged(); Invalidate(); }
     }
 
     public Timer() : base("Timer", "Timer", "Timer")
     {
-        // Keep the saved hub port count and indices, including the unused spare pair.
         ports = new STNodeHubPorts(this, true, "IN", "OUT", InputDataTransfer);
-        TitleColor = Color.FromArgb(200, Color.DarkOrange);
+        UseEndCapStyle();
     }
+
+    bool ISTNodeHub.KeepSparePair => false;
+    protected override STNodeEndCap EndCap => TimerShape;
+
+    protected override string GetEndCapDetail(IReadOnlyDictionary<string, byte[]> savedProperties) =>
+        int.TryParse(ReadPreviewValue("Timer.Time", savedProperties), out int saved) ? $"{saved} ms" : GetCompactSummaryValue();
 
     protected override string GetCompactSummaryValue() => $"{Time} ms";
 
@@ -136,5 +141,12 @@ internal class Timer : CVCommonNode, ISTNodeHub
     {
         base.OnLoadNode(data);
         ports.RestoreCount(BitConverter.ToInt32(data["count"], 0));
+    }
+
+    protected override void OnEditorLoadCompleted()
+    {
+        // Legacy timers may have several wired channels followed by an empty spare.
+        ports.TrimUnusedTrailingPairs();
+        base.OnEditorLoadCompleted();
     }
 }

@@ -1,6 +1,6 @@
 # ColorVision.FileIO
 
-ColorVision 专有二进制图像格式的纯托管读写库。目标框架为 .NET Framework 4.6.1、.NET 6、.NET 8 和 .NET 10，平台 AnyCPU；以本目录 `ColorVision.FileIO.csproj` 为准。
+ColorVision 专有二进制图像格式的纯托管读写库。目标框架为 `net10.0`，平台 AnyCPU；以本目录 `ColorVision.FileIO.csproj` 为准。
 
 ## 源码入口
 

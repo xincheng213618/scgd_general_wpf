@@ -51,6 +51,16 @@ public sealed class SpectrumMagnitudeGenerationTests
         string engineOutput = engineCorrection.CorrectedFile.SaveNew(files.Output + ".engine.dat");
         Assert.Equal(negativeCoefficient * 2, EngineMagnitudeCalibrationFile.Load(engineOutput).Coefficients[signedIndex]);
         Assert.Null(DeviceSpectrum.ValidateCorrectionMagnitudeFile(engineOutput));
+        Assert.Equal(File.ReadAllBytes(pluginOutput), File.ReadAllBytes(engineOutput));
+
+        string copy = SpectrumMagnitudeFile.Load(engineOutput).SaveNew(files.Output + ".copy.dat", out string sha256);
+        byte[] bytes = File.ReadAllBytes(engineOutput);
+        Assert.Equal(bytes, File.ReadAllBytes(copy));
+        Assert.Equal(Convert.ToHexString(System.Security.Cryptography.SHA256.HashData(bytes)), sha256);
+        Assert.Throws<IOException>(() => pluginCorrected.SaveNew(copy));
+        Assert.Throws<IOException>(() => engineSource.SaveNew(copy));
+        Assert.Equal(bytes, File.ReadAllBytes(copy));
+        Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(copy)!, "*.tmp"));
 
         void AssertCoefficient(int index, double expected)
         {
@@ -105,6 +115,43 @@ public sealed class SpectrumMagnitudeGenerationTests
     }
 
     [Fact]
+    public async Task GenerateAmplitudeAsync_NormalZeroCannotChangeAPinnedPreview()
+    {
+        using var files = new CalibrationFiles();
+        files.WriteWavelengths([380, 780]);
+        File.WriteAllLines(files.Reference, ["NUM:2", "380\t10", "780\t10"]);
+        float sample = 5;
+        var manager = new SpectrometerManager
+        {
+            IntTime = 12.5f,
+            WavelengthFile = files.Wavelength,
+            CSFile = files.Reference,
+            CaptureRaw = (IntPtr _, float _, int _, float[] destination, out int count) =>
+            {
+                destination[0] = destination[1] = sample;
+                count = 2;
+                return 1;
+            }
+        };
+        typeof(SpectrometerManager).GetProperty(nameof(SpectrometerManager.Handle))!.SetValue(manager, new IntPtr(123));
+        typeof(SpectrometerManager).GetProperty(nameof(SpectrometerManager.IsConnected))!.SetValue(manager, true);
+
+        Assert.Equal(1, await manager.CaptureDarkDataAsync());
+        sample = 25;
+        Assert.Equal((1, 1), await manager.GenerateAmplitudeAsync(files.Output));
+        byte[] first = File.ReadAllBytes(files.Output);
+        Assert.All(MagnitudeCalibrationFile.Load(files.Output).Coefficients, x => Assert.Equal(.5, x));
+
+        sample = 13;
+        Assert.Equal(1, await manager.PerformDarkCalibrationAsync());
+        sample = 25;
+        Assert.Equal((1, 1), await manager.GenerateAmplitudeAsync(files.Output));
+        Assert.Equal(first, File.ReadAllBytes(files.Output));
+        Assert.Equal(13, manager.DarkSamples.Values[0]);
+        Assert.Equal(5, manager.Amplitude.Dark.Values[0]);
+    }
+
+    [Fact]
     public void Generate_RejectsInvalidInputAndPreservesExistingOutput()
     {
         using var files = new CalibrationFiles();
@@ -123,6 +170,58 @@ public sealed class SpectrumMagnitudeGenerationTests
 
         void Generate() => MagnitudeCalibrationGenerator.Generate(1, [], [10, 20],
             files.Reference, files.Wavelength, files.Output, default);
+    }
+
+    [Fact]
+    public void SharedWriter_InvalidOrCancelledGenerationCannotReplaceAnExistingFile()
+    {
+        using var files = new CalibrationFiles();
+        File.WriteAllText(files.Output, "keep");
+        Assert.Throws<InvalidDataException>(() => SpectrumMagnitudeFile.SaveGenerated(files.Output, 1, [381, 380], [1, 2], default));
+        Assert.Throws<InvalidDataException>(() => SpectrumMagnitudeFile.SaveGenerated(files.Output, 1, [380, 381], [1, double.NaN], default));
+        Assert.Throws<InvalidDataException>(() => SpectrumMagnitudeFile.SaveGenerated(files.Output, 1, [380, 381], [1], default));
+        Assert.Throws<InvalidDataException>(() => SpectrumMagnitudeFile.SaveGenerated(files.Output, 0, [380, 381], [1, 2], default));
+        Assert.Throws<OperationCanceledException>(() => SpectrumMagnitudeFile.SaveGenerated(files.Output, 1, [380, 381], [1, 2], new(true)));
+        Assert.Equal("keep", File.ReadAllText(files.Output));
+        Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(files.Output)!, "*.tmp"));
+    }
+
+    [Theory]
+    [InlineData("short-grid", "4001")]
+    [InlineData("shift", "380.0")]
+    [InlineData("exposure", "积分时间")]
+    [InlineData("coefficient", "幅值系数")]
+    [InlineData("header", "DataLength")]
+    public void BothClientsRejectInvalidCorrectionWithoutClosingVerifiedStream(string fault, string message)
+    {
+        using var files = new CalibrationFiles();
+        int count = fault == "short-grid" ? 2 : SpectrumCalibrationGrid.Count;
+        double start = fault == "shift" ? 381d : 380d;
+        using (var writer = new BinaryWriter(File.Create(files.Output)))
+        {
+            writer.Write(fault == "header" ? 0UL : (ulong)(24 + count * 16));
+            writer.Write(fault == "exposure" ? float.NaN : 4f);
+            writer.Write(683);
+            writer.Write((ulong)count);
+            for (int i = 0; i < count; i++) writer.Write(start + 0.1 * i);
+            for (int i = 0; i < count; i++) writer.Write(fault == "coefficient" && i == count - 1 ? double.NaN : -1d);
+        }
+
+        using var locked = File.OpenRead(files.Output);
+        Assert.Contains(message, SpectrumMagnitudeFile.ValidateCorrection(locked));
+        Assert.True(locked.CanRead);
+        Assert.Contains(message, DeviceSpectrum.ValidateCorrectionMagnitudeFile(files.Output));
+        Assert.Equal(fault != "header", SpectrumCalibrationFileValidator.ValidateMaguideFile(files.Output).IsValid);
+        if (fault is "short-grid" or "shift")
+        {
+            var file = MagnitudeCalibrationFile.Load(files.Output);
+            var error = Assert.Throws<InvalidOperationException>(() => SpectrumCorrectionCalculator.CorrectBrightness(file, 2, 1));
+            Assert.Contains(message, error.Message);
+        }
+        else
+        {
+            Assert.Throws<InvalidDataException>(() => MagnitudeCalibrationFile.Load(files.Output));
+        }
     }
 
     private sealed class CalibrationFiles : IDisposable

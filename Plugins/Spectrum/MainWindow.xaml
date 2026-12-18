@@ -235,7 +235,9 @@
                                                 <Separator Margin="0,2,0,6" />
 
                                                 <TextBlock Margin="0,0,0,4" FontWeight="SemiBold" Text="{x:Static properties:Resources.单次测试}" />
-                                                <Button x:Name="button5" Margin="0,0,0,8" Padding="10,6" HorizontalAlignment="Stretch" Background="{DynamicResource PrimaryBrush}" Click="Button5_Click" Content="{x:Static properties:Resources.单次测试}" FontWeight="SemiBold" Foreground="White" IsEnabled="{Binding IsCalibrationReady}" />
+                                                <Grid x:Name="SingleMeasurementHost">
+                                                    <Button x:Name="button5" Margin="0,0,0,8" Padding="10,6" HorizontalAlignment="Stretch" Background="{DynamicResource PrimaryBrush}" Click="Button5_Click" Content="{x:Static properties:Resources.单次测试}" FontWeight="SemiBold" Foreground="White" IsEnabled="{Binding IsCalibrationReady}" />
+                                                </Grid>
 
                                                 <TextBlock Margin="0,0,0,4" FontWeight="SemiBold" Text="{x:Static properties:Resources.连续测试}" />
                                                 <Grid Margin="0,0,0,6">
@@ -495,6 +497,7 @@
                                         <Grid Grid.Row="2">
                                             <Grid.RowDefinitions>
                                                 <RowDefinition Height="Auto" />
+                                                <RowDefinition Height="Auto" />
                                                 <RowDefinition Height="*" />
                                             </Grid.RowDefinitions>
                                             <Grid MinHeight="40" Background="{DynamicResource CV.Surface.Window}">
@@ -563,7 +566,9 @@
                                             </StackPanel>
                                             </Grid>
 
-                                            <ListView x:Name="ViewResultList" Grid.Row="1" Padding="2" BorderThickness="0" PreviewKeyDown="listView1_PreviewKeyDown" SelectedIndex="{Binding ViewResultManager.ViewReslutsSelectedIndex}" SelectionChanged="listView1_SelectionChanged" SelectionMode="Extended" Style="{StaticResource ListView.Small}">
+                                            <TextBlock Grid.Row="1" Margin="8,2,8,5" Style="{StaticResource DeviceErrorTextStyle}"
+                                                       Text="{Binding ViewResultManager.HistoryWarning}" />
+                                            <ListView x:Name="ViewResultList" Grid.Row="2" Padding="2" BorderThickness="0" PreviewKeyDown="listView1_PreviewKeyDown" SelectedIndex="{Binding ViewResultManager.ViewReslutsSelectedIndex}" SelectionChanged="listView1_SelectionChanged" SelectionMode="Extended" Style="{StaticResource ListView.Small}">
                                                 <ListView.ItemContainerStyle>
                                                     <Style TargetType="ListViewItem" BasedOn="{StaticResource ListViewItemBaseStyle.Small}">
                                                         <Setter Property="ContextMenu"><Setter.Value><ContextMenu/></Setter.Value></Setter>
@@ -614,7 +619,7 @@
                                                         <GridViewColumn x:Name="ColEqe" Width="0" Header="EQE(%)">
                                                             <GridViewColumn.CellTemplate>
                                                                 <DataTemplate DataType="{x:Type models:ViewResultSpectrum}">
-                                                                    <TextBlock Text="{Binding EqePercent, StringFormat={}{0:F4}}" />
+                                                                    <TextBlock Text="{Binding EqePercentOrNull, StringFormat={}{0:F4}}" />
                                                                 </DataTemplate>
                                                             </GridViewColumn.CellTemplate>
                                                         </GridViewColumn>
@@ -682,7 +687,7 @@
                                                         <GridViewColumn Header="{x:Static properties:Resources.蓝光}">
                                                             <GridViewColumn.CellTemplate>
                                                                 <DataTemplate DataType="{x:Type models:ViewResultSpectrum}">
-                                                                    <TextBlock Text="{Binding Blue}" />
+                                                                    <TextBlock Text="{Binding Blue}" ToolTip="{Binding BlueRatioDescription}" />
                                                                 </DataTemplate>
                                                             </GridViewColumn.CellTemplate>
                                                         </GridViewColumn>

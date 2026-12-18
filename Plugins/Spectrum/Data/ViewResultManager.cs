@@ -39,128 +39,58 @@ namespace Spectrum.Data
 
     }
 
-    [SugarTable("Sprectrum")]
-    public class SprectrumModel : ViewModelBase,IEntity
-    {
-        [SugarColumn(ColumnName = "id", IsPrimaryKey = true, IsIdentity = true)]
-        public int Id { get; set; }
-
-        [DisplayName("创建时间")]
-        public DateTime CreateTime { get; set; } = DateTime.Now;
-
-        [DisplayName("结果就绪耗时(ms)")]
-        [SugarColumn(IsNullable = true)]
-        public long? TotalDurationMs { get; set; }
-
-        [SugarColumn(IsIgnore =true)]
-        public COLOR_PARA ColorParam { get; set; }
-
-        public string ColorParamJson
-        {
-            get => JsonConvert.SerializeObject(ColorParam);
-            set
-            {
-                if (!string.IsNullOrEmpty(value))
-                    ColorParam = JsonConvert.DeserializeObject<COLOR_PARA>(value);
-            }
-        }
-
-        // EQE / 光通量模式 persisted fields
-        [SugarColumn(IsNullable = true)]
-        public float? EqeVoltage { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public float? EqeCurrentMA { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public double? Eqe { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public float? LuminousFlux { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public double? RadiantFlux { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public double? LuminousEfficacy { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public double? ExcitationPurity { get; set; }
-
-        /// <summary>
-        /// 是否为重新计算的数据 (true = 用户手动重新计算, false/null = 原始测量数据)
-        /// </summary>
-        [SugarColumn(IsNullable = true)]
-        public bool? IsRecalculated { get; set; }
-    }
-
-    [SugarTable("SpectrumMeasurementProfile")]
-    public class SpectrumMeasurementProfile
-    {
-        [SugarColumn(ColumnName = "id", IsPrimaryKey = true, IsIdentity = true)]
-        public int Id { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public int? SpectrumId { get; set; }
-
-        public DateTime CreateTime { get; set; } = DateTime.Now;
-
-        public bool IsSuccess { get; set; }
-
-        public long TotalDurationMs { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public long? AutoDarkDurationMs { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public long? AutoIntegrationDurationMs { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public long? AdaptiveAutoDarkDurationMs { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public long? AcquireDurationMs { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public long? RenderDurationMs { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public long? PersistDurationMs { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public int? ErrorCode { get; set; }
-
-        [SugarColumn(IsNullable = true, Length = 1024)]
-        public string? ErrorMessage { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public string? MeasurementMode { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public string? InputParametersJson { get; set; }
-
-        [SugarColumn(IsNullable = true)]
-        public string? StepDetailsJson { get; set; }
-    }
-
     public class ViewResultManager : ViewModelBase
     {
+        private static readonly log4net.ILog log = log4net.LogManager.GetLogger(typeof(ViewResultManager));
         private static ViewResultManager _instance;
         private static readonly object _locker = new();
         private static readonly object _dbInitLocker = new();
         private static readonly object _databaseGate = new();
         private static bool _dbInitialized;
         private static long _databaseGeneration;
+        internal static long DatabaseGeneration => Volatile.Read(ref _databaseGeneration);
         private static int _activeQuerySessions;
         private readonly ConcurrentDictionary<int, ViewResultSpectrum> _pendingResultsToPublish = new();
         public static ViewResultManager GetInstance() { lock (_locker) { _instance ??= new ViewResultManager(); return _instance; } }
         public static string DirectoryPath { get; set; } = Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData) + $"\\Spectromer\\Config\\";
 
-        public static string SqliteDbPath { get; set; } = DirectoryPath + "Spectrum.db";
+        private static string databasePath = DirectoryPath + "Spectrum.db";
+        public static string SqliteDbPath
+        {
+            get => databasePath;
+            set
+            {
+                lock (_databaseGate)
+                {
+                    if (string.Equals(value, databasePath, StringComparison.OrdinalIgnoreCase)) return;
+                    databasePath = value;
+                    _dbInitialized = false;
+                    Interlocked.Increment(ref _databaseGeneration);
+                }
+            }
+        }
+
+        private static void EnsureCurrent(SpectrumRecordKey? key, int id)
+        {
+            if (key is not { IsCurrent: true } || key.Value.Id != id)
+                throw new InvalidOperationException("光谱记录所属数据库已更换，请重新查询。");
+        }
 
         public ViewResultManagerConfig Config { get; set; }
 
-        public ObservableCollection<ViewResultSpectrum> ViewResluts { get; set; } = new ObservableCollection<ViewResultSpectrum>();
+        public ObservableCollection<ViewResultSpectrum> ViewResluts { get; set; } = new SpectrumHistoryCollection();
+        private int historyVersion;
+        private string historyWarning = string.Empty;
+        public string HistoryWarning
+        {
+            get => historyWarning;
+            private set
+            {
+                if (value == historyWarning) return;
+                historyWarning = value;
+                OnPropertyChanged();
+            }
+        }
 
         public int ViewReslutsSelectedIndex { get => _ViewReslutsSelectedIndex; set { _ViewReslutsSelectedIndex = value; OnPropertyChanged(); } }
         private int _ViewReslutsSelectedIndex = -1;
@@ -206,7 +136,16 @@ namespace Spectrum.Data
         {
             Config = ConfigService.Instance.GetRequiredService<ViewResultManagerConfig>();
             EditConfigCommand = new RelayCommand(a => EditConfig());
-            QueryCommand = new RelayCommand(a => Query());
+            QueryCommand = new RelayCommand(async _ =>
+            {
+                try { await QueryAsync(); }
+                catch (Exception ex)
+                {
+                    log.Error("查询光谱历史失败", ex);
+                    MessageBox.Show(LocalizedText.Get("光谱查询失败，当前列表已保留。详情请查看日志。"),
+                        LocalizedText.Get("查询失败"), MessageBoxButton.OK, MessageBoxImage.Warning);
+                }
+            });
             GenericQueryCommand = new RelayCommand(a => GenericQuery());
             DeleteAllCommand = new RelayCommand(a =>
             {
@@ -221,8 +160,15 @@ namespace Spectrum.Data
                         MessageBox.Show(LocalizedText.Get("通用查询窗口正在使用数据库，请先关闭查询窗口再重置。"), LocalizedText.Get("无法重置"), MessageBoxButton.OK, MessageBoxImage.Information);
                 }
             });
-            EnsureDatabaseInitialized();
-            LoadAll(Config.Count);
+            // Startup has no previous list to fall back to. A damaged payload must not block new saves.
+            List<int> unreadable = [];
+            int version = Interlocked.Increment(ref historyVersion);
+            if (PublishHistory(version, ReadHistory(version, Config.Count, unreadable)) && unreadable.Count != 0)
+            {
+                string ids = string.Join(", ", unreadable.Take(5)) + (unreadable.Count > 5 ? "…" : string.Empty);
+                HistoryWarning = LocalizedText.Format($"启动时跳过 {unreadable.Count} 条无法解析的光谱记录（ID {ids}），原数据已保留。");
+                log.Warn(HistoryWarning);
+            }
         }
 
 
@@ -233,6 +179,7 @@ namespace Spectrum.Data
         }
         public void ViewReslutsClear()
         {
+            CancelHistoryQuery();
             ViewReslutsSelectedIndex = -1;
             ViewResluts.Clear();
         }
@@ -240,39 +187,68 @@ namespace Spectrum.Data
         public Task<IReadOnlyList<SpectrumRawExportRecord>> CreateRawExportSnapshotAsync(IReadOnlyList<ViewResultSpectrum> results, bool fluxMode)
         {
             // Capture selected results on the caller before querying history on a worker.
-            var snapshot = results.Select(result => result.CreateRawExportRecord(fluxMode)).ToArray();
-            long generation = Volatile.Read(ref _databaseGeneration);
-            int[] ids = snapshot.Select(record => record.MeasurementId).Where(id => id > 0).Distinct().ToArray();
+            long generation = DatabaseGeneration;
+            var snapshot = results.Select(result =>
+            {
+                if (result.RecordKey.HasValue) EnsureCurrent(result.RecordKey, result.Id);
+                return result.CreateRawExportRecord(fluxMode);
+            }).ToArray();
+            var tracked = results.Select(result => result.RecordKey.HasValue).ToArray();
+            int[] ids = snapshot.Where((_, i) => tracked[i]).Select(r => r.MeasurementId).Distinct().ToArray();
             return Task.Run<IReadOnlyList<SpectrumRawExportRecord>>(() =>
             {
                 if (ids.Length == 0) return snapshot;
                 lock (_databaseGate)
                 {
-                    if (generation != Volatile.Read(ref _databaseGeneration)) return snapshot;
+                    if (generation != DatabaseGeneration) throw new InvalidOperationException("导出期间光谱数据库已更换，请重新查询。");
                     EnsureDatabaseInitialized();
                     using var db = CreateDb();
-                    var profiles = db.Queryable<SpectrumMeasurementProfile>()
-                        .Where(profile => profile.IsSuccess && profile.SpectrumId.HasValue && ids.Contains(profile.SpectrumId.Value))
-                        .ToList().GroupBy(profile => profile.SpectrumId!.Value)
-                        .ToDictionary(group => group.Key, group => group.OrderByDescending(profile => profile.Id).First());
-                    return snapshot.Select(record => profiles.TryGetValue(record.MeasurementId, out var profile)
+                    var profiles = ReadProfiles(db, ids);
+                    return snapshot.Select((record, index) => tracked[index] && profiles.TryGetValue(record.MeasurementId, out var profile)
                         ? WithMeasurementProfile(record, profile) : record).ToArray();
                 }
             });
         }
 
-        private static SpectrumRawExportRecord WithMeasurementProfile(SpectrumRawExportRecord record, SpectrumMeasurementProfile profile)
+        private static Dictionary<int, SpectrumMeasurementProfile> ReadProfiles(SqlSugarClient db, int[] ids)
         {
-            bool? flux = null;
+            var profiles = new Dictionary<int, SpectrumMeasurementProfile>();
+            foreach (var batch in ids.Chunk(500))
+            {
+                var rows = db.Queryable<SpectrumMeasurementProfile>()
+                    .Where(p => p.IsSuccess && p.SpectrumId.HasValue && batch.Contains(p.SpectrumId.Value))
+                    .OrderByDescending(p => p.Id).ToList();
+                foreach (var row in rows) profiles.TryAdd(row.SpectrumId!.Value, row);
+            }
+            return profiles;
+        }
+
+        private static bool? OriginalMode(SpectrumMeasurementProfile profile)
+        {
             try
             {
                 if (!string.IsNullOrWhiteSpace(profile.StepDetailsJson)
                     && JObject.Parse(profile.StepDetailsJson)["EqeMeasurement"] is { Type: JTokenType.Boolean } mode)
-                    flux = mode.Value<bool>();
+                    return mode.Value<bool>();
             }
-            catch (JsonException) { /* Preserve malformed historical JSON verbatim; do not invent metadata. */ }
+            catch (JsonException) { /* Keep malformed historical metadata unchanged. */ }
+            return null;
+        }
+
+        private static SpectrumRawExportRecord WithMeasurementProfile(SpectrumRawExportRecord record, SpectrumMeasurementProfile profile)
+        {
+            bool? flux = OriginalMode(profile);
+            string? device = record.DeviceCode;
+            try
+            {
+                if (device == null && !string.IsNullOrWhiteSpace(profile.InputParametersJson)
+                    && JObject.Parse(profile.InputParametersJson)["SerialNumber"] is { Type: JTokenType.String } serial)
+                    device = serial.Value<string>();
+            }
+            catch (JsonException) { /* The original JSON is still exported verbatim. */ }
             return record with
             {
+                DeviceCode = device,
                 Mode = flux.HasValue ? flux.Value ? "LuminousFlux" : "Luminance" : record.Mode,
                 AbsoluteUnit = flux.HasValue ? flux.Value ? "W/nm" : "W/(sr*m^2*nm)" : record.AbsoluteUnit,
                 ModeSource = flux.HasValue ? "MeasurementProfile" : record.ModeSource,
@@ -282,9 +258,16 @@ namespace Spectrum.Data
                 })
             };
         }
-        public void Query()
+        public void Query() => LoadAll(Config.Count);
+
+        internal void CancelHistoryQuery() => Interlocked.Increment(ref historyVersion);
+
+        internal async Task<bool> QueryAsync()
         {
-            LoadAll(Config.Count);
+            int version = Interlocked.Increment(ref historyVersion);
+            int count = Config.Count;
+            var rows = await Task.Run(() => ReadHistory(version, count));
+            return count == Config.Count && PublishHistory(version, rows);
         }
 
         public void Delete(int index)
@@ -302,9 +285,10 @@ namespace Spectrum.Data
             if (selectedItems.Count == 0)
                 return;
 
-            int[] ids = selectedItems.Select(item => item.Id).Distinct().ToArray();
             lock (_databaseGate)
             {
+                foreach (var item in selectedItems) EnsureCurrent(item.RecordKey, item.Id);
+                int[] ids = selectedItems.Select(item => item.Id).Distinct().ToArray();
                 EnsureDatabaseInitialized();
                 using var db = CreateDb();
                 ExecuteTransaction(db, () =>
@@ -318,6 +302,7 @@ namespace Spectrum.Data
                         db.Deleteable<SprectrumModel>().Where(x => batch.Contains(x.Id)).ExecuteCommand();
                     }
                 });
+                CancelHistoryQuery();
                 foreach (int id in ids)
                     _pendingResultsToPublish.TryRemove(id, out _);
             }
@@ -343,6 +328,7 @@ namespace Spectrum.Data
                 _pendingResultsToPublish.Clear();
                 Interlocked.Increment(ref _databaseGeneration);
             }
+            HistoryWarning = string.Empty;
             ViewReslutsClear();
         }
 
@@ -364,6 +350,7 @@ namespace Spectrum.Data
                 _pendingResultsToPublish.Clear();
                 Interlocked.Increment(ref _databaseGeneration);
             }
+            HistoryWarning = string.Empty;
             ViewReslutsClear();
             return true;
         }
@@ -377,31 +364,39 @@ namespace Spectrum.Data
             CancellationToken cancellationToken = default)
         {
             ArgumentNullException.ThrowIfNull(viewResults);
+            var changes = viewResults.Select(result => new
+            {
+                result.RecordKey, result.Id, result.V, result.I, result.Eqe, result.LuminousFlux,
+                result.RadiantFlux, result.LuminousEfficacy, result.Chromaticity.ExcitationPurity
+            }).ToArray();
             return Task.Run(() =>
             {
                 cancellationToken.ThrowIfCancellationRequested();
                 lock (_databaseGate)
                 {
+                    foreach (var change in changes) EnsureCurrent(change.RecordKey, change.Id);
                     EnsureDatabaseInitialized();
                     using var db = CreateDb();
                     ExecuteTransaction(db, () =>
                     {
-                        foreach (ViewResultSpectrum viewResult in viewResults)
+                        foreach (var viewResult in changes)
                         {
                             cancellationToken.ThrowIfCancellationRequested();
-                            db.Updateable<SprectrumModel>()
+                            int affected = db.Updateable<SprectrumModel>()
                                 .SetColumns(x => x.EqeVoltage == viewResult.V)
                                 .SetColumns(x => x.EqeCurrentMA == viewResult.I)
                                 .SetColumns(x => x.Eqe == viewResult.Eqe)
                                 .SetColumns(x => x.LuminousFlux == viewResult.LuminousFlux)
                                 .SetColumns(x => x.RadiantFlux == viewResult.RadiantFlux)
                                 .SetColumns(x => x.LuminousEfficacy == viewResult.LuminousEfficacy)
-                                .SetColumns(x => x.ExcitationPurity == viewResult.Chromaticity.ExcitationPurity)
+                                .SetColumns(x => x.ExcitationPurity == viewResult.ExcitationPurity)
                                 .SetColumns(x => x.IsRecalculated == isRecalculated)
                                 .Where(x => x.Id == viewResult.Id)
                                 .ExecuteCommand();
+                            if (affected != 1) throw new InvalidOperationException("光谱记录已删除，请重新查询。");
                         }
                     });
+                    CancelHistoryQuery();
                 }
             }, cancellationToken);
         }
@@ -411,6 +406,7 @@ namespace Spectrum.Data
             if (item == null) return;
             lock (_databaseGate)
             {
+                if (item.CaptureGeneration is long capture && capture != DatabaseGeneration) return;
                 EnsureDatabaseInitialized();
                 using var db = CreateDb();
                 db.Insertable(item).ExecuteCommand();
@@ -422,19 +418,58 @@ namespace Spectrum.Data
         /// </summary>
         public void LoadAll(int count = 100)
         {
+            int version = Interlocked.Increment(ref historyVersion);
+            PublishHistory(version, ReadHistory(version, count));
+        }
+
+        private List<ViewResultSpectrum>? ReadHistory(int version, int count, List<int>? unreadable = null)
+        {
             List<SprectrumModel> dbList;
+            Dictionary<int, SpectrumMeasurementProfile> profiles;
+            long generation;
             lock (_databaseGate)
             {
+                if (version != Volatile.Read(ref historyVersion)) return null;
+                generation = DatabaseGeneration;
                 EnsureDatabaseInitialized();
                 using var db = CreateDb();
                 var query = db.Queryable<SprectrumModel>().OrderBy(x => x.Id, OrderByType.Desc);
                 dbList = count > 0 ? query.Take(count).ToList() : query.ToList();
+                profiles = ReadProfiles(db, dbList.Where(row => row.IsRecalculated == true).Select(row => row.Id).ToArray());
             }
 
-            List<ViewResultSpectrum> results = dbList.Select(item => new ViewResultSpectrum(item)).ToList();
-            ViewResluts.Clear();
-            foreach (var result in results)
-                ViewResluts.Add(result);
+            List<ViewResultSpectrum> results = new(dbList.Count);
+            foreach (var item in dbList)
+            {
+                if (version != Volatile.Read(ref historyVersion) || generation != DatabaseGeneration) return null;
+                try
+                {
+                    ViewResultSpectrum row = new(item) { RecordKey = new(generation, item.Id) };
+                    if (profiles.TryGetValue(item.Id, out var profile)) row.OriginalFluxMode = OriginalMode(profile);
+                    results.Add(row);
+                }
+                catch (JsonException) when (unreadable != null)
+                {
+                    unreadable.Add(item.Id);
+                }
+            }
+            return results;
+        }
+
+        // Only the requesting UI thread may replace its visible collection. A later edit or measurement wins.
+        private bool PublishHistory(int version, List<ViewResultSpectrum>? rows)
+        {
+            if (rows == null || version != Volatile.Read(ref historyVersion)
+                || rows.Count != 0 && rows[0].RecordKey?.IsCurrent != true) return false;
+            HistoryWarning = string.Empty;
+            ViewReslutsSelectedIndex = -1;
+            if (ViewResluts is SpectrumHistoryCollection history) history.Replace(rows);
+            else
+            {
+                ViewResluts.Clear();
+                foreach (var row in rows) ViewResluts.Add(row);
+            }
+            return true;
         }
 
         public ViewResultSpectrum SaveMeasurement(
@@ -446,6 +481,7 @@ namespace Spectrum.Data
             ArgumentNullException.ThrowIfNull(item);
             ArgumentNullException.ThrowIfNull(profile);
             long preparationStarted = Stopwatch.GetTimestamp();
+            item.BlueRatioVersion = SpectrumBlueLight.FixedBandVersion;
             ViewResultSpectrum viewResultSpectrum = new(item) { AcquisitionFluxMode = eqeVoltage.HasValue && eqeCurrentMA.HasValue };
             viewResultSpectrum.AcquisitionParametersJson = JsonConvert.SerializeObject(new
             {
@@ -478,6 +514,8 @@ namespace Spectrum.Data
             long generation;
             lock (_databaseGate)
             {
+                if (profile.CaptureGeneration is long capture && capture != DatabaseGeneration)
+                    throw new InvalidOperationException("测量期间光谱数据库已更换，本次测量未写入新库。");
                 EnsureDatabaseInitialized();
                 using var db = CreateDb();
                 db.Ado.BeginTran();
@@ -500,7 +538,9 @@ namespace Spectrum.Data
                     profile.IsSuccess = false;
                     throw;
                 }
-                generation = Volatile.Read(ref _databaseGeneration);
+                generation = DatabaseGeneration;
+                CancelHistoryQuery();
+                viewResultSpectrum.RecordKey = new(generation, viewResultSpectrum.Id);
                 // A query can surface this row before the dispatcher publishes the captured result.
                 _pendingResultsToPublish[viewResultSpectrum.Id] = viewResultSpectrum;
             }
@@ -576,16 +616,19 @@ namespace Spectrum.Data
 
         public void GenericQuery()
         {
+            CancelHistoryQuery();
             SqlSugarClient db;
+            long generation;
             lock (_databaseGate)
             {
+                generation = DatabaseGeneration;
                 EnsureDatabaseInitialized();
                 db = CreateDb();
                 Interlocked.Increment(ref _activeQuerySessions);
             }
             try
             {
-                GenericQuery<SprectrumModel, ViewResultSpectrum> genericQuery = new GenericQuery<SprectrumModel, ViewResultSpectrum>(db, ViewResluts, a => new ViewResultSpectrum(a));
+                GenericQuery<SprectrumModel, ViewResultSpectrum> genericQuery = new GenericQuery<SprectrumModel, ViewResultSpectrum>(db, ViewResluts, a => new ViewResultSpectrum(a) { RecordKey = new(generation, a.Id) });
                 GenericQueryWindow genericQueryWindow = new GenericQueryWindow(genericQuery) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
                 genericQueryWindow.ShowDialog();
             }

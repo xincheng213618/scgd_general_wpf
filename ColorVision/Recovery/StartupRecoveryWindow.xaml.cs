@@ -16,6 +16,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Interop;
 using System.Windows.Threading;
 
 namespace ColorVision.Recovery
@@ -23,8 +24,10 @@ namespace ColorVision.Recovery
     public partial class StartupRecoveryWindow : Window, INotifyPropertyChanged, IDisposable
     {
         private readonly StartupFailureInfo? _previousFailure;
+        private readonly InterruptedApplicationUpdate? _interruptedUpdate;
         private readonly bool _manualRequest;
         private readonly bool _isRunningApplication;
+        private readonly StartupRenderingMode? _rendering;
         private readonly Action? _validateRuntimeOperation;
         private readonly Action<Window>? _prepareRuntimeOperation;
         private readonly CancellationTokenSource _windowCancellation = new();
@@ -49,7 +52,9 @@ namespace ColorVision.Recovery
 
         public string CurrentApplicationVersionText { get; }
 
-        public string RecoverySubtitle => _isRunningApplication
+        public string RecoverySubtitle => _interruptedUpdate != null
+            ? StartupMaintenanceText.Get("InterruptedUpdate")
+            : _isRunningApplication
             ? StartupMaintenanceText.Get("RuntimeRecoverySubtitle")
             : _manualRequest ? StartupMaintenanceText.Get("ManualRecoveryHeadline") : LocalizedText.Get("ColorVision 上次未能正常启动");
 
@@ -77,6 +82,14 @@ namespace ColorVision.Recovery
         {
             get
             {
+                if (_interruptedUpdate?.Intent is { } intent)
+                {
+                    if (intent.Plugins.Count == 0)
+                        return intent.IncludesApplication ? $"ColorVision {intent.FromVersion} → {intent.TargetVersion}" : StartupMaintenanceText.Get("PluginUpdateTitle");
+                    return intent.IncludesApplication
+                        ? string.Format(StartupMaintenanceText.Get("UpdateTargets"), intent.FromVersion, intent.TargetVersion, intent.Plugins.Count)
+                        : string.Format(StartupMaintenanceText.Get("UpdatePluginTargets"), intent.Plugins.Count);
+                }
                 if (_manualRequest && _previousFailure == null)
                     return StartupMaintenanceText.Get("ManualRecoveryHeadline");
                 string? component = RecordedComponent;
@@ -96,17 +109,34 @@ namespace ColorVision.Recovery
             }
         }
 
-        public string RecoveryExplanation => _isRunningApplication
-            ? StartupMaintenanceText.Get("RuntimeRecoveryExplanation")
-            : _manualRequest && _previousFailure == null
-            ? StartupMaintenanceText.Get("ManualRecoveryExplanation")
-            : IsDependencyFailure
-            ? LocalizedText.Get("建议使用完整安装包修复；现有配置和用户数据会保留。")
-            : IsPluginLoadingFailure
-                ? LocalizedText.Get("建议使用安全启动，本次不加载任何插件。")
-                : LocalizedText.Get("可先使用安全启动排除插件影响，或从右下角正常启动。");
+        public string RecoveryExplanation
+        {
+            get
+            {
+                if (_isRunningApplication) return StartupMaintenanceText.Get("RuntimeRecoveryExplanation");
+                if (IsDependencyFailure) return LocalizedText.Get("建议使用完整安装包修复；现有配置和用户数据会保留。");
+                if (_interruptedUpdate is { } update)
+                    return StartupMaintenanceText.Get(update.Phase switch
+                    {
+                        ApplicationUpdatePhase.CopyingFiles => update.Intent.IncludesApplication ? "InterruptedFileCopy" : "InterruptedPluginCopy",
+                        ApplicationUpdatePhase.PluginsReverted => "UpdatePluginsReverted",
+                        ApplicationUpdatePhase.PluginRollbackFailed => "UpdatePluginRollbackFailed",
+                        _ => "InterruptedPluginSwitch"
+                    });
+                if (_manualRequest && _previousFailure == null)
+                    return StartupMaintenanceText.Get("ManualRecoveryExplanation");
+                if (_previousFailure?.Stage is "PluginsLoaded" or "CoreInitialized" or "PluginsSkipped")
+                    return StartupMaintenanceText.Get("RenderingRecoveryAdvice");
+                return _previousFailure?.WasLoadingPlugins == true
+                    ? LocalizedText.Get("建议使用安全启动，本次不加载任何插件。")
+                    : LocalizedText.Get("可先使用安全启动排除插件影响，或从右下角正常启动。");
+            }
+        }
 
-        public string RecommendedRecoveryActionText => IsDependencyFailure
+        private bool RecommendFullRepair => IsDependencyFailure ||
+            _interruptedUpdate is { Phase: ApplicationUpdatePhase.CopyingFiles, Intent.IncludesApplication: true };
+
+        public string RecommendedRecoveryActionText => RecommendFullRepair
             ? LocalizedText.Get("完整安装包修复")
             : _isRunningApplication ? StartupMaintenanceText.Get("RuntimeSafeStartAction") : LocalizedText.Get("安全启动");
 
@@ -114,9 +144,6 @@ namespace ColorVision.Recovery
             !string.IsNullOrWhiteSpace(component)
             ? component.Trim()
             : null;
-
-        private bool IsPluginLoadingFailure =>
-            _previousFailure?.Stage?.Contains("plugin", StringComparison.OrdinalIgnoreCase) == true;
 
         private bool IsDependencyFailure =>
             string.Equals(_previousFailure?.Stage, "DependencyFailure", StringComparison.OrdinalIgnoreCase);
@@ -157,7 +184,7 @@ namespace ColorVision.Recovery
         public bool CanRunFullApplicationRepair =>
             !_isRecoveryBusy && AutoUpdater.CurrentVersion != null;
 
-        public bool CanRunRecommendedRecovery => IsDependencyFailure
+        public bool CanRunRecommendedRecovery => RecommendFullRepair
             ? CanRunFullApplicationRepair
             : CanContinueStartup;
 
@@ -203,11 +230,14 @@ namespace ColorVision.Recovery
 
         internal StartupRecoveryWindow(StartupFailureInfo? previousFailure, bool manualRequest,
             bool isRunningApplication = false, Action? validateRuntimeOperation = null,
-            Action<Window>? prepareRuntimeOperation = null)
+            Action<Window>? prepareRuntimeOperation = null, InterruptedApplicationUpdate? interruptedUpdate = null,
+            StartupRenderingMode? rendering = null)
         {
             _previousFailure = previousFailure;
+            _interruptedUpdate = interruptedUpdate;
             _manualRequest = manualRequest;
             _isRunningApplication = isRunningApplication;
+            _rendering = rendering ?? (Application.Current as App)?.Rendering;
             _validateRuntimeOperation = validateRuntimeOperation;
             _prepareRuntimeOperation = prepareRuntimeOperation;
             CurrentApplicationVersionText =
@@ -215,10 +245,46 @@ namespace ColorVision.Recovery
             DataContext = this;
             InitializeComponent();
             this.ApplyCaption();
+            SoftwareRenderingCheckBox.Content = StartupMaintenanceText.Get("SoftwareRendering");
+            SoftwareRenderingCheckBox.IsChecked = _rendering?.AlwaysUseSoftware == true;
+            if (_rendering == null)
+                SoftwareRenderingCheckBox.IsEnabled = false;
+            RenderingHint.Text = RenderingHintText;
 
             Loaded += StartupRecoveryWindow_Loaded;
             Closing += StartupRecoveryWindow_Closing;
             Closed += StartupRecoveryWindow_Closed;
+        }
+
+        protected override void OnSourceInitialized(EventArgs e)
+        {
+            // Recovery must be readable even if the normal GPU surface cannot be captured.
+            if (HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.CompositionTarget is { } target)
+                target.RenderMode = RenderMode.SoftwareOnly;
+            base.OnSourceInitialized(e);
+        }
+
+        private string RenderingHintText => StartupMaintenanceText.Get(_rendering?.RequestedByArgument == true
+            ? "SoftwareRenderingForced" : _isRunningApplication ? "SoftwareRenderingRuntime" : "SoftwareRenderingStartup");
+
+        private void SoftwareRendering_Click(object sender, RoutedEventArgs e)
+        {
+            if (_rendering == null || _isRecoveryBusy || !TryValidateRuntimeOperation())
+            {
+                SoftwareRenderingCheckBox.IsChecked = _rendering?.AlwaysUseSoftware == true;
+                return;
+            }
+
+            try
+            {
+                _rendering.SavePreference(SoftwareRenderingCheckBox.IsChecked == true);
+                RenderingHint.Text = RenderingHintText;
+            }
+            catch (Exception ex)
+            {
+                SoftwareRenderingCheckBox.IsChecked = _rendering.AlwaysUseSoftware;
+                RenderingHint.Text = string.Format(StartupMaintenanceText.Get("SoftwareRenderingSaveFailed"), ex.GetBaseException().Message);
+            }
         }
 
         private async void StartupRecoveryWindow_Loaded(object sender, RoutedEventArgs e)
@@ -323,33 +389,29 @@ namespace ColorVision.Recovery
             StartupRecoveryPluginItem[] plugins,
             CancellationToken cancellationToken)
         {
-            (StartupRecoveryPluginItem Item, PluginRecoveryBackupInfo? Backup)[] backups = await Task.Run(() =>
+            var backups = await Task.Run(() =>
             {
-                var results = new (StartupRecoveryPluginItem, PluginRecoveryBackupInfo?)[plugins.Length];
-                for (int index = 0; index < plugins.Length; index++)
+                var choices = new List<(StartupRecoveryPluginItem Item, IReadOnlyList<PluginRecoveryBackupInfo> Backups)>();
+                foreach (StartupRecoveryPluginItem item in plugins)
                 {
                     cancellationToken.ThrowIfCancellationRequested();
-                    StartupRecoveryPluginItem item = plugins[index];
-                    PluginRecoveryBackupInfo? backup = item.Backup;
                     try
                     {
-                        backup ??= PluginRecoveryBackupService.Instance.GetRecoveryBackupCandidate(
-                                item.PluginId ?? item.DirectoryName,
-                                item.DirectoryPath);
+                        var available = PluginRecoveryBackupService.Instance.GetRecoveryBackupChoices(
+                            item.PluginId ?? item.Backup?.PluginId ?? item.DirectoryName, item.DirectoryPath);
+                        choices.Add((item, available));
                     }
-                    catch
+                    catch (Exception ex)
                     {
                         // A damaged or inaccessible backup must not hide the plugin from recovery.
+                        System.Diagnostics.Trace.TraceWarning($"Cannot list backups for {item.PluginKey}: {ex.Message}");
                     }
-
-                    results[index] = (item, backup);
                 }
-
-                return results;
+                return choices;
             }, cancellationToken).ConfigureAwait(true);
 
-            foreach ((StartupRecoveryPluginItem item, PluginRecoveryBackupInfo? backup) in backups)
-                item.SetBackup(backup);
+            foreach (var (item, available) in backups)
+                item.SetBackups(available);
         }
 
         private async Task CheckForApplicationUpdateAsync(CancellationToken cancellationToken)
@@ -485,7 +547,7 @@ namespace ColorVision.Recovery
 
         private void RecommendedRecovery_Click(object sender, RoutedEventArgs e)
         {
-            if (IsDependencyFailure)
+            if (RecommendFullRepair)
             {
                 FullApplicationRepair_Click(sender, e);
                 return;
@@ -521,19 +583,37 @@ namespace ColorVision.Recovery
 
         private async void RestorePluginBackup_Click(object sender, RoutedEventArgs e)
         {
-            if (_isRecoveryBusy ||
-                _isRefreshingPlugins ||
-                sender is not Button { CommandParameter: StartupRecoveryPluginItem item } ||
-                item.Backup == null || !TryValidateRuntimeOperation())
-                return;
+            if (_isRecoveryBusy || _isRefreshingPlugins || sender is not Button { CommandParameter: StartupRecoveryPluginItem item } button
+                || item.Backup == null) return;
 
-            string message = LocalizedText.Format($"将先校验最近一次备份，再退出 ColorVision 并回退插件“{item.DisplayName}”。确定继续？");
-            if (MessageBox.Show(this, message, "ColorVision", MessageBoxButton.YesNo, MessageBoxImage.Warning) != MessageBoxResult.Yes)
+            if (item.Backups.Count == 1)
+            {
+                await RestorePluginBackupAsync(item, item.Backup);
+                return;
+            }
+
+            var menu = new ContextMenu { PlacementTarget = button, Placement = System.Windows.Controls.Primitives.PlacementMode.Bottom };
+            foreach (var backup in item.Backups)
+            {
+                var option = new MenuItem { Header = StartupRecoveryPluginItem.DescribeBackup(backup) };
+                option.Click += async (_, _) => await RestorePluginBackupAsync(item, backup);
+                menu.Items.Add(option);
+            }
+            menu.IsOpen = true;
+        }
+
+        private async Task RestorePluginBackupAsync(StartupRecoveryPluginItem item, PluginRecoveryBackupInfo backup)
+        {
+            if (_isRecoveryBusy || _isRefreshingPlugins || !Plugins.Contains(item)
+                || !item.Backups.Contains(backup) || !TryValidateRuntimeOperation()) return;
+            string message = LocalizedText.Format($"将先校验所选备份，再退出 ColorVision 并回退插件“{item.DisplayName}”。")
+                + Environment.NewLine + StartupRecoveryPluginItem.DescribeBackup(backup)
+                + Environment.NewLine + LocalizedText.Get("确定继续？");
+            if (MessageBox.Show(this, message, "ColorVision", MessageBoxButton.YesNo, MessageBoxImage.Warning, MessageBoxResult.No) != MessageBoxResult.Yes)
                 return;
             if (!TryPrepareRuntimeOperation())
                 return;
 
-            PluginRecoveryBackupInfo backup = item.Backup;
             SetRecoveryBusy(true);
             OperationStatusText = LocalizedText.Format($"正在准备回退 {item.DisplayName}...");
 
@@ -751,7 +831,7 @@ namespace ColorVision.Recovery
                 pluginInfo.Enabled = false;
             }
 
-            config.Save();
+            config.SaveOrThrow();
         }
 
         private void CloseWithResult(
@@ -817,6 +897,11 @@ namespace ColorVision.Recovery
         private string BuildFeedbackDraft()
         {
             List<string> details = new() { LocalizedText.Get("启动恢复反馈") };
+            if (_interruptedUpdate is { } update)
+            {
+                details.Add(RecoveryHeadline);
+                details.Add($"Update {update.Intent.OperationId:N} / {update.Phase}");
+            }
             if (!string.IsNullOrWhiteSpace(_previousFailure?.Stage))
                 details.Add(LocalizedText.Format($"阶段：{_previousFailure.Stage}"));
             if (!string.IsNullOrWhiteSpace(_previousFailure?.Component))

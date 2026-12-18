@@ -2,58 +2,23 @@ using System.Collections.Generic;
 
 namespace FlowEngineLib;
 
-public class FlowServiceManager
+/// <summary>One controller's service directory. Publish a complete snapshot before dispatch.</summary>
+internal sealed class FlowServiceManager
 {
-	protected static FlowServiceManager _Instance;
+	private volatile Dictionary<(string Type, string Code), MQTTServiceInfo> snapshot = new();
 
-	private Dictionary<string, ServiceNode> Services;
-
-	public static FlowServiceManager Instance
+	internal void Replace(List<MQTTServiceInfo> services)
 	{
-		get
+		var next = new Dictionary<(string, string), MQTTServiceInfo>(services.Count);
+		foreach (var service in services)
 		{
-			if (_Instance == null)
-			{
-				_Instance = new FlowServiceManager();
-			}
-			return _Instance;
+			if (!string.IsNullOrEmpty(service.ServiceCode))
+				next.TryAdd((service.ServiceType, service.ServiceCode), service);
 		}
+		snapshot = next;
 	}
 
-	public FlowServiceManager()
-	{
-		Services = new Dictionary<string, ServiceNode>();
-	}
+	internal MQTTServiceInfo GetService(string type, string code) => snapshot.GetValueOrDefault((type, code));
 
-	public void AddMQTTService(MQTTServiceInfo service)
-	{
-		if (!Services.ContainsKey(service.ServiceType))
-		{
-			Services[service.ServiceType] = new ServiceNode(service.ServiceType);
-		}
-		Services[service.ServiceType].AddMQTTService(service);
-	}
-
-	public void AddMQTTService(List<MQTTServiceInfo> services)
-	{
-		Services.Clear();
-		foreach (MQTTServiceInfo service in services)
-		{
-			AddMQTTService(service);
-		}
-	}
-
-	public MQTTServiceInfo GetService(string sType, string serviceCode)
-	{
-		if (Services.ContainsKey(sType))
-		{
-			return Services[sType].GetService(serviceCode);
-		}
-		return null;
-	}
-
-	public void Clear()
-	{
-		Services.Clear();
-	}
+	internal void Clear() => snapshot = new();
 }

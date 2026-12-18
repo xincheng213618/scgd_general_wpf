@@ -79,15 +79,6 @@ namespace ColorVision.Scheduler.Properties {
         }
         
         /// <summary>
-        ///   查找类似 创建 的本地化字符串。
-        /// </summary>
-        public static string Create {
-            get {
-                return ResourceManager.GetString("Create", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 创建任务 的本地化字符串。
         /// </summary>
         public static string CreateTask {
@@ -1186,15 +1177,6 @@ namespace ColorVision.Scheduler.Properties {
         public static string Shutdown {
             get {
                 return ResourceManager.GetString("Shutdown", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 开始 的本地化字符串。
-        /// </summary>
-        public static string Start {
-            get {
-                return ResourceManager.GetString("Start", resourceCulture);
             }
         }
         

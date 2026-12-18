@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "相机参数的编辑入口、同步覆盖与保存；CameraID统一以物理配置为准，搜索保存身份并同步逻辑镜像，路径移动失败或被拒绝不等于取消路径变更。"
 aliases: ["曝光","增益","相机参数","相机配置被覆盖","ROI","三通道曝光","ConfigCamera","ConfigPhyCamera","DisplayCameraConfig","CameraRunParam","ApplyTo","IsExpThree","LocalVideoRoi","includeCameraId","本地相机ID","逻辑相机绑定","相机数据路径","光心","畸变光心","十字寻引"]
-code_paths: ["Engine/ColorVision.Engine/Services/Devices/Camera/Configs/ConfigCamera.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DeviceCamera.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DisplayCamera.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Camera/EditCamera.xaml","Engine/ColorVision.Engine/Services/Devices/Camera/EditCamera.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Templates/CameraRunParam/CameraRunParam.cs","Engine/ColorVision.Engine/Services/PhyCameras/Configs/ConfigPhyCamera.cs","Engine/ColorVision.Engine/Services/PhyCameras/Configs/PhyCameraCfg.cs","Engine/ColorVision.Engine/Services/PhyCameras/EditConfigPhyCamera.xaml.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhyCameraConfigEditor.xaml.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhysicalCameraModelSelection.cs","Engine/ColorVision.Engine/Services/PhyCameras/InfoPhyCamera.xaml","Engine/ColorVision.Engine/Services/PhyCameras/PhyCamera.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalCameraNode.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowNodeContextMenuService.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/CameraNodeCreationDefaults.cs"]
+code_paths: ["Engine/ColorVision.Engine/Services/Devices/Camera/Configs/ConfigCamera.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DeviceCamera.cs","Engine/ColorVision.Engine/Services/Devices/Camera/DisplayCamera.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Camera/EditCamera.xaml","Engine/ColorVision.Engine/Services/Devices/Camera/EditCamera.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Templates/CameraRunParam/CameraRunParam.cs","Engine/ColorVision.Engine/Services/PhyCameras/Configs/ConfigPhyCamera.cs","Engine/ColorVision.Engine/Services/PhyCameras/Configs/CameraParameterLimit.cs","Engine/ColorVision.Engine/Services/PhyCameras/Configs/PhyCameraCfg.cs","Engine/ColorVision.Engine/Services/PhyCameras/EditConfigPhyCamera.xaml.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhyCameraConfigEditor.xaml.cs","Engine/ColorVision.Engine/Services/PhyCameras/PhysicalCameraModelSelection.cs","Engine/ColorVision.Engine/Services/PhyCameras/InfoPhyCamera.xaml","Engine/ColorVision.Engine/Services/PhyCameras/PhyCamera.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalCameraNode.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowNodeContextMenuService.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/CameraNodeCreationDefaults.cs"]
 related: ["operations.camera","operations.physical-camera","operations.device-configuration"]
 ---
 
@@ -27,22 +27,40 @@ related: ["operations.camera","operations.physical-camera","operations.device-co
 
 编辑物理参数时，在“物理相机管理”选择目标相机，再点击详情区的“修改配置”。编辑逻辑服务时使用该逻辑相机的 `EditCommand`，此入口要求管理员权限。逻辑配置窗口选择物理相机后，自动将其参数带入编辑副本。点击“提交”时核对逻辑 `Code` 与物理 `CameraCode`，提交后才保存绑定。
 
-逻辑相机的 **设备自动连接**（`ConfigCamera.IsAutoOpen`）在界面新建和读取缺少该字段的配置时默认关闭。配置中显式保存的值继续生效。服务按此字段决定是否自动打开物理相机，本地流程取图由节点按需连接。
+逻辑相机的 **设备自动连接**（`ConfigCamera.IsAutoOpen`）在新建或配置缺少该字段时默认关闭，保留显式保存的值。启用 **使用本地相机** 和 **设备自动连接** 后，程序启动时在设备目录首次就绪后尝试连接一次，跳过已打开、正在操作、视频或服务占用的相机。手动关闭后刷新目录不会重新打开。服务模式仍由服务判断是否自动打开，本地流程节点仍可按需连接。
+
+在 **修改配置 → 设备与连接** 开启 **使用本地相机**，可按逻辑相机设置以下两项。下次本地“最大差异”对焦生效，包括流程和拍照前对焦。微对焦和其他搜索方式不使用这两项。
+
+- **拟合方式**（`FocusFitMode`）默认 **全区间二次拟合**，旧配置保持原算法。**局部 5 点二次拟合** 只用细扫最高分及其左右各两个点，按实际采样坐标计算，减少远处波动对峰位的影响。任一侧不足两点、曲线未开口向下或峰位超出最近的左右邻点时，保留细扫最高点，不外推。日志 `[LocalAutoFocus] Begin` 的 `FitMode` 记录选项。
+- **拟合评分容差（%）** 允许 0–100 的小数，默认 1。复拍分可比细扫最高分低至多该百分比，设为 0 时须更高。未通过则保留细扫峰。最终分数须高于评价值下限。
+
+拍照模式下执行手动移动时，使用移动后预览帧的全幅原始数据计算清晰度。沿用本机对焦评价方法，未配置时用方差法。浮窗显示方法、评分和对应位置，启用 VID 后同时显示 VID。评分不改变移动结果，不另拍、不入库。视频点动和回零不触发此取图。
+
+应用日志中 `[LocalAutoFocus] Sample` 按采样顺序记录目标位置和实测分，包括重复位置和拟合复测。完成记录的 `Position` 是目标，`ActualPosition` 是启用回读时的实际位置，`VidMm` 和 `VidSource` 表示 VID 及换算来源。开启自动保存时，两张对焦图还标出最终位置、评分和已启用的 VID。
+
+### 对焦点去重（24 小时）
+
+在本地相机 **修改配置 → 设备与连接** 中按相机开启，默认关闭。仅用于返回 VID 的完整自动聚焦。微对焦、直接读位置、标定及拍照前不返回 VID 的聚焦不参与。
+
+1. 聚焦照常选点、移动和回读。**VID 使用电机到位读数** 开启时以回读位置为起点，关闭时以选中的目标位置为起点。
+2. 开启后只检查同一物理相机最近 24 小时的输出坐标。起点已用过时，在搜索范围与原标定分段的交集内依次尝试 `+1、−1、+2、−2…`，选最近的空位。没有空位时，按偏移量上次使用时间从早到晚，取首个可用的带符号偏移加到本次起点，此时坐标可以重复。
+3. 用本轮标定文件换算输出点。换算、偏移、修正和舍入结果均不参与选点，最终 VID 仍可能重复。面板、流程输出、对焦图片、曲线和 CSV 的选中点使用输出坐标。原始采样和评分保留在日志中。调整不驱动电机，也不复拍，手动读位置会显示实际坐标。输出坐标可能与拍摄位置不同，按 VID 判定的工位应核对限值附近的样品。
+
+开关关闭时仍记录历史。历史保存在本机 `%LOCALAPPDATA%\ColorVision\Camera\AutoFocusVid.db` 的 `AutoFocusVid` 表，重启保留，下次记录时清理过期行。通过相机 ID 和时间查 `[AutoFocusVid]` 日志。`ReadbackOffset` 是回读与目标之差，`OffsetPulses` 是输出与换算起点之差，`ReusedOldest` 表示复用偏移。表中 `OriginalVidMm` 与末列 `VidMm` 保存调整前后的相机 VID，尚未应用项目的单位和 K/B 修正。历史库不可用时，关闭去重仅记警告，开启去重则本次聚焦返回失败。
 
 新建或编辑物理相机时，仅 `QHY_USB` 显示 **温控** 开关（`CameraCfg.tempCtlChecked`）。新建配置或缺少该字段时默认关闭，开启后显示目标温度和温度查询时间间隔。切换到海康等其他型号时隐藏这三项，保留已填写的值。当前交付的相机后端仅为 QHY 接入目标温度调节，具体设备还需由 SDK 确认支持制冷。
 
 物理配置窗口将 ROI 和光心各放在一行。“相机参数”底部的“参数限制”分别提供增益和曝光时间的最小值、最大值和默认值。底层的 `ObL`、传输速率、偏移和增益字段从表单隐藏，原有值仍随配置读取和保存。
 
-`ConfigPhyCamera.ApplyTo(ConfigCamera)` 复制通道、CFW、电机、模式、型号、采集模式、位深以及手动取图的曝光、增益范围。绑定物理相机时也会应用这两组范围。`includeCameraId` 默认 `true`，逻辑相机的 `CameraID` 是物理配置的兼容镜像；`includeCameraType` 默认 `true`。
+最小曝光默认为 1 ms。旧配置或手动输入的最小曝光为 0 时，编辑器自动改为 1 ms，不弹窗。若默认曝光为正且小于 1 ms，则用该默认曝光作为下限。已有的正数下限和增益下限保持不变。确认保存后才写入配置。
+
+物理配置的“相机类型”选择型号 `CameraModel`。本地相机和当前相机服务使用型号与模式 `CameraMode` 打开相机。旧配置中的 `CameraType` 会被忽略，重新保存时省略该字段。服务 2.2.0.123 之前的实现曾按它选择模式，旧工位升级前需核对服务版本和已保存的型号、模式。只有 `CameraType` 的旧配置不能自动推导这两项。
+
+`ConfigPhyCamera.ApplyTo` 复制通道、CFW、电机、模式、型号、采集模式、位深以及手动取图的曝光、增益范围。默认同步 `CameraID`。传入 `includeCameraId: false` 时由调用方设置已核对的 ID。
 
 电机配置的“启用电机”排在最前面，关闭时隐藏电机的详细参数及 VID；开启后恢复原有参数，不清空串口、行程或映射文件。VID 同样先显示“启用 VID”，关闭时隐藏映射文件和拟合参数。显示条件使用共享属性编辑器的元数据，物理配置窗口和通用属性编辑入口保持一致；独立电机设备使用的基础配置仍直接显示其参数。相机联动 `IsCameraLinkage` 默认 `false`，不在可编辑界面显示，保留已有配置值的读取与保存兼容；它控制电机连接失败是否使相机打开失败，不是自动对焦开关。
 
-| 调用位置 | `CameraID` | `CameraType` |
-| --- | --- | --- |
-| 逻辑配置窗口选择物理相机 | 同步所选物理相机 ID，同时更新 `CameraCode` | 保留，显式传 `false` |
-| `DeviceCamera.Save()` | 同步所绑定物理相机的 ID，同一绑定也修复旧逻辑 ID | 从物理配置同步 |
-| 物理配置保存触发 `PhyCameraConfigChanged` | 从物理配置同步 | 从物理配置同步 |
-| 其它调用显式传 `includeCameraId: true` | 从物理配置同步 | 取决于 `includeCameraType` |
+在逻辑配置窗口选择物理相机只更新草稿的 `CameraCode`。确认保存时，`DeviceCamera.Save()` 按绑定的物理配置同步 ID。物理配置保存触发 `PhyCameraConfigChanged` 时也会同步。
 
 `CameraCode`/MD5 是不变的物理绑定，`CameraID` 由该物理相机持有。构造、重新关联、物理 ID 更新和设备保存均同步逻辑镜像；打开本地或服务相机时也重新读取物理 ID，避免使用旧调用参数或旧逻辑 ID。完整 `MD5(CameraID)` 必须与物理 Code 相符，不能以部分匹配或列表第一台替换绑定。已绑定设备在本地相机管理中不能独立修改 ID；未绑定的独立本地相机保留手动选择能力。
 

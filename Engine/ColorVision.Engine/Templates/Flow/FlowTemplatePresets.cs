@@ -1,3 +1,4 @@
+using ColorVision.Engine.FlowProcessing.Editor;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.MQTT;
 using FlowEngineLib;
@@ -81,6 +82,7 @@ public static class FlowTemplatePresets
                 node.Top = 30 + 150 * row;
             }
             var connections = ConnectPreset(preset, nodes, names);
+            SugiyamaLayout.AlignTerminalPorts(nodes, connections);
             using var stream = new MemoryStream();
             STNodeCanvasWriter.Write(stream, nodes, connections, 0, 0, 1);
             byte[] bytes = stream.ToArray();

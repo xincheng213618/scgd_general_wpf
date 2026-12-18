@@ -17,12 +17,9 @@ namespace ColorVision.UI.Tests;
 public sealed class LocalSensorFlowTests
 {
     [Theory]
-    [InlineData(0, false, false)]
-    [InlineData(0, false, true)]
-    [InlineData(1, false, false)]
-    [InlineData(2, false, false)]
-    [InlineData(1, true, false)]
-    public void LegacySensorNodesCompleteWithoutMqtt(int kind, bool fail, bool ignoreErrors)
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SensorTemplateNodeCompletesWithoutMqtt(bool fail)
     {
         StaTest.Run(() =>
         {
@@ -41,19 +38,17 @@ public sealed class LocalSensorFlowTests
                 };
                 using var container = new CVNodeContainer();
                 var start = new RuntimeTestStartNode();
-                CVBaseServerNode sensor = kind switch { 0 => new CommonSensorNode { IgnoreErrors = ignoreErrors }, 1 => new TempCommonSensorNode(), _ => new RealCommonSensorNode() };
+                var sensor = new TempCommonSensorNode();
                 var end = new CVEndNode();
                 foreach (var node in new STNode[] { start, sensor, end }) { node.Create(); container.Nodes.Add(node); }
                 Assert.True(LocalSensorFlowExecution.Supports(sensor));
                 Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(sensor.GetAllInputOptions()[0], false));
                 Assert.Equal(ConnectionStatus.Connected, sensor.GetAllOutputOptions()[0].ConnectOption(end.m_in_start, false));
                 using var control = new FlowEngineControl(container, false, new FlowNodeManager()) { PersistResults = false };
-                var completion = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-                control.Finished += (_, result) => completion.TrySetResult(result);
                 Assert.False(sensor.RequiresRemoteService);
-                Assert.True(control.TryStartNode(start.NodeName, "local-sensor"));
-                var result = completion.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
-                Assert.Equal(fail ? StatusTypeEnum.Failed : StatusTypeEnum.Completed, result.Status);
+                var run = control.StartReadyRun(start.NodeName, "local-sensor");
+                var result = run.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+                Assert.Equal(fail ? FlowStatus.Failed : FlowStatus.Completed, result.Status);
                 Assert.Equal(0, start.PublishCount);
                 Assert.Equal(1, Volatile.Read(ref created));
                 Assert.Equal(fail ? 0 : 1, completed);
@@ -80,12 +75,10 @@ public sealed class LocalSensorFlowTests
     }
 
     [Theory]
-    [InlineData(false, null)]
-    [InlineData(true, null)]
-    [InlineData(true, 0)]
-    [InlineData(true, 1)]
-    [InlineData(true, 2)]
-    public async Task TemplateExecutionConnectsOnlyWhenRequestedAndReusesConnection(bool autoConnect, int? legacyKind)
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task TemplateExecutionConnectsOnlyWhenRequestedAndReusesConnection(bool autoConnect, bool viaTemplateNode)
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -121,8 +114,8 @@ public sealed class LocalSensorFlowTests
             };
             using var execution = WpfTestHost.Invoke(() =>
             {
-                if (legacyKind == null) return new LocalSensorFlowExecution(device!, "ExecCmd", parameters, autoConnect);
-                CVBaseServerNode node = legacyKind switch { 0 => new CommonSensorNode(), 1 => new TempCommonSensorNode(), _ => new RealCommonSensorNode() };
+                if (!viaTemplateNode) return new LocalSensorFlowExecution(device!, "ExecCmd", parameters, autoConnect);
+                var node = new TempCommonSensorNode();
                 node.Create();
                 node.DeviceCode = device!.Code;
                 var request = new CVMQTTRequest("SVR.Sensor.Default", device.Code, "ExecCmd", "auto-connect", parameters, "", -1);
@@ -187,7 +180,7 @@ public sealed class LocalSensorFlowTests
         var copy = new CVStartCFC(action);
         bool canceled = false;
         using var registration = copy.RuntimeResources.StopToken.Register(() => canceled = true);
-        action.DoFinishing();
+        Assert.True(action.TryFinish());
         Assert.True(canceled);
         Assert.True(copy.RuntimeResources.StopToken.IsCancellationRequested);
     }

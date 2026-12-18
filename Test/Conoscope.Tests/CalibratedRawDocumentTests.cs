@@ -171,7 +171,7 @@ public sealed class CalibratedRawDocumentTests
                 Assert.Equal(expected[9 + pixel], document.Y!.At<float>(y, x));
                 Assert.Equal(expected[18 + pixel], document.Z!.At<float>(y, x));
             }
-            var published = Assert.Single(CVFileReadCache.GetSnapshot().Entries.Where(entry => entry.FilePath == path));
+            var published = Assert.Single(CVFileReadCache.GetSnapshot().Entries, entry => entry.FilePath == path);
             Assert.False(published.IsRetired);
             Assert.Equal(0, published.ActiveReaders);
             Assert.True(CVFileUtil.ReadCVRaw(path, out CVCIEFile newest));

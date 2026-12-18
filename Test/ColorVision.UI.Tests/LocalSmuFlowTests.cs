@@ -106,12 +106,10 @@ public sealed class LocalSmuFlowTests
                 Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(node.GetAllInputOptions()[0], false));
                 Assert.Equal(ConnectionStatus.Connected, node.GetAllOutputOptions()[0].ConnectOption(end.m_in_start, false));
                 using var control = new FlowEngineControl(container, false, new FlowNodeManager()) { PersistResults = false };
-                var completion = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-                control.Finished += (_, result) => completion.TrySetResult(result);
                 Assert.False(node.RequiresRemoteService);
-                Assert.True(control.TryStartNode(start.NodeName, "local-smu"));
-                var result = completion.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
-                Assert.Equal(StatusTypeEnum.Completed, result.Status);
+                var run = control.StartReadyRun(start.NodeName, "local-smu");
+                var result = run.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+                Assert.Equal(FlowStatus.Completed, result.Status);
                 Assert.Equal(0, start.PublishCount);
                 Assert.Equal(1, completed);
                 Assert.Equal(kind is 0 or 5 or 6 ? 1 : 0, closed);
@@ -168,7 +166,6 @@ public sealed class LocalSmuFlowTests
         FlowEngineControl? control = null;
         RuntimeTestStartNode? start = null;
         CVCommonNode? node = null;
-        var completion = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
         var managerField = typeof(ServiceManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
         var previousManager = ServiceManager.Current;
         ColorVision.UI.IConfigService? previousConfig = null;
@@ -177,7 +174,7 @@ public sealed class LocalSmuFlowTests
         RepeatParameterRuntimeTests.ParameterProbeNode? repeatedCompanion = null;
         try
         {
-            WpfTestHost.Invoke(() =>
+            var run = await WpfTestHost.Invoke(() =>
             {
                 previousConfig = ColorVision.UI.ConfigService.Instance;
                 TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
@@ -267,16 +264,16 @@ public sealed class LocalSmuFlowTests
                     Assert.Equal(ConnectionStatus.Connected, repeatedCompanion.Output.ConnectOption(end.m_in_start, false));
                 }
                 control = new FlowEngineControl(container, false, new FlowNodeManager()) { PersistResults = false };
-                control.Finished += (_, result) => completion.TrySetResult(result);
-                Assert.True(control.TryStartNode(start.NodeName, "configured-local-smu"));
+                return control.StartAsync(start.NodeName, "configured-local-smu");
             });
+            Assert.True(run.Started);
             if (scanScenario == RepeatScanScenario.CanceledList)
             {
                 await sdk.ScanStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
                 var stopObserved = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
                 CVStartCFC running = start!.GetCFC("configured-local-smu");
                 using var registration = running.RuntimeResources.StopToken.Register(() => stopObserved.TrySetResult());
-                Task stopping = Task.Run(() => control!.StopNode(start.NodeName, "configured-local-smu"));
+                Task stopping = Task.Run(control!.Stop);
                 try
                 {
                     await stopObserved.Task.WaitAsync(TimeSpan.FromSeconds(5));
@@ -285,10 +282,10 @@ public sealed class LocalSmuFlowTests
                 finally { sdk.ReleaseScan.TrySetResult(); }
                 await stopping.WaitAsync(TimeSpan.FromSeconds(10));
             }
-            var result = await completion.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            var result = await run.Completion.WaitAsync(TimeSpan.FromSeconds(10));
             if (scanScenario == RepeatScanScenario.InvalidLaterPoint)
             {
-                Assert.Equal(StatusTypeEnum.Failed, result.Status);
+                Assert.Equal(FlowStatus.Failed, result.Status);
                 Assert.Empty(sdk.Points);
                 Assert.Empty(sdk.OpenedConnections);
                 Assert.Equal(0, sdk.Sweeps + sdk.Lists);
@@ -297,7 +294,7 @@ public sealed class LocalSmuFlowTests
             }
             if (scanScenario is RepeatScanScenario.FailedLinear or RepeatScanScenario.CanceledList)
             {
-                Assert.Equal(scanScenario == RepeatScanScenario.FailedLinear ? StatusTypeEnum.Failed : StatusTypeEnum.Canceled, result.Status);
+                Assert.Equal(scanScenario == RepeatScanScenario.FailedLinear ? FlowStatus.Failed : FlowStatus.Canceled, result.Status);
                 Assert.Equal(1, sdk.Sweeps + sdk.Lists);
                 Assert.Empty(sdk.Points);
                 Assert.Equal(new[] { Channel.B }, sdk.ClosedOutputs);
@@ -307,7 +304,7 @@ public sealed class LocalSmuFlowTests
                 Assert.Equal(0, start!.PublishCount);
                 return;
             }
-            Assert.Equal(StatusTypeEnum.Completed, result.Status);
+            Assert.Equal(FlowStatus.Completed, result.Status);
             var connection = Assert.Single(sdk.OpenedConnections);
             Assert.Equal(configuredAsNetwork, connection.IsNet);
             Assert.Equal(address, connection.DeviceName);

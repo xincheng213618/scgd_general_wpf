@@ -4,7 +4,7 @@ ColorVision 的原生图像/视频互操作与 WPF 位图桥接层，不是高�
 
 ## 包与运行前提
 
-- 当前目标为 `net8.0-windows7.0;net10.0-windows7.0`，原生运行资产仅提供 Windows x64；准确输入及版本以 `ColorVision.Core.csproj` 为准。
+- 当前目标为 `net10.0-windows7.0`，原生运行资产仅提供 Windows x64；准确输入及版本以 `ColorVision.Core.csproj` 为准。
 - `opencv_helper.dll`、OpenCV runtime 与所调用的 CUDA 依赖须能被宿主加载；托管程序集可引用不等于原生入口可用。
 - 仓库构建会按条件复用 helper DLL，缺失时加入 C++ 项目引用，不能承诺只装 .NET SDK 就可首次构建。当前打包输入仍无条件包含 `opencv_cuda.dll`；运行时不选 CUDA 不代表构建时可缺少它。
 - 使用 `HImage` 时明确缓冲区所有权、分配/释放约定及 WPF 线程边界。`NativeLogBridge` 默认不启用日志捕获，订阅事件不等于原生来源已就绪。

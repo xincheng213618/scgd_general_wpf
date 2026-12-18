@@ -5,8 +5,8 @@ namespace ProjectARVRPro;
 /// <summary>Tracks the database write separately from the continuation on the window dispatcher.</summary>
 internal sealed class FlowBatchFinalization
 {
-    internal bool IsCompleting { get; private set; }
-    internal bool CloseRequested { get; private set; }
+    internal bool IsCompleting { get => Volatile.Read(ref field); private set => Volatile.Write(ref field, value); }
+    internal bool CloseRequested { get => Volatile.Read(ref field); private set => Volatile.Write(ref field, value); }
     internal Task? PendingWrite { get; private set; }
 
     internal void BeginCompletion() => IsCompleting = true;

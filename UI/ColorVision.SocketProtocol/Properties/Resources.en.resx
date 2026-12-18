@@ -256,9 +256,6 @@
   <data name="PrettyPrintView" xml:space="preserve">
     <value>Pretty print</value>
   </data>
-  <data name="ProtocolAndClients" xml:space="preserve">
-    <value>Protocol / Clients</value>
-  </data>
   <data name="Running" xml:space="preserve">
     <value>Open</value>
   </data>
@@ -330,12 +327,6 @@
   </data>
   <data name="NoMatchingMessagesHint" xml:space="preserve">
     <value>Change the search terms or message direction, or reset filters to see all records.</value>
-  </data>
-  <data name="SelectMessage" xml:space="preserve">
-    <value>Select a message to view details</value>
-  </data>
-  <data name="SelectMessageHint" xml:space="preserve">
-    <value>View the message body, client, and request details, with JSON formatting and copy options.</value>
   </data>
   <data name="NoMessageContent" xml:space="preserve">
     <value>No message body to display</value>

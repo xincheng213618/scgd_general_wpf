@@ -248,8 +248,6 @@
   <data name="Shutter" xml:space="preserve"><value>Shutter</value></data>
   <data name="Connect" xml:space="preserve"><value>Connect</value></data>
   <data name="Disconnect" xml:space="preserve"><value>Disconnect</value></data>
-  <data name="OpenShutter" xml:space="preserve"><value>Open Shutter</value></data>
-  <data name="CloseShutter" xml:space="preserve"><value>Close Shutter</value></data>
   <data name="FilterWheel" xml:space="preserve"><value>Filter Wheel</value></data>
   <data name="AutoDarkControlMode" xml:space="preserve"><value>Automatic Zero Control</value></data>
   <data name="FilterWheelDarkPosition" xml:space="preserve"><value>Filter Wheel Dark Position</value></data>
@@ -307,8 +305,6 @@
   <data name="AdaptiveAutoDarkSuccess" xml:space="preserve"><value>Adaptive zero calibration succeeded</value></data>
   <data name="AdaptiveAutoDarkFailed" xml:space="preserve"><value>Adaptive zero calibration failed: {0}</value></data>
   <data name="ContinuousTestCompletedWithFailureCount" xml:space="preserve"><value>Continuous test completed, {0} failures</value></data>
-  <data name="ConnectionFailedWithDeviceDetected" xml:space="preserve"><value>Connection failed: {0}&#xA;&#xA;Detected device: {1}&#xA;The connection failure may be caused by a license issue.&#xA;&#xA;Open the license manager?</value></data>
-  <data name="ConnectionFailedLicenseCheckTitle" xml:space="preserve"><value>Connection Failed - License Check</value></data>
   <data name="ConnectionFailedWithError" xml:space="preserve"><value>Connection failed: {0}</value></data>
   <data name="ConnectSourceMeter" xml:space="preserve"><value>Connect Source Meter</value></data>
   <data name="DisconnectSourceMeter" xml:space="preserve"><value>Disconnect Source Meter</value></data>
@@ -328,7 +324,6 @@
   <data name="CurrentSourceModeHint" xml:space="preserve"><value>Current source mode: measured value uses mA, limit uses V</value></data>
   <data name="LuminousFluxMode" xml:space="preserve"><value>Luminous Flux Mode</value></data>
   <data name="BrightnessChromaticityMode" xml:space="preserve"><value>Luminance and Chromaticity Mode</value></data>
-  <data name="DeviceNameRequired" xml:space="preserve"><value>Device name cannot be empty</value></data>
   <data name="ConnectingSourceMeter" xml:space="preserve"><value>Connecting source meter...</value></data>
   <data name="ConnectedStatus" xml:space="preserve"><value>Connected</value></data>
   <data name="DisconnectingSourceMeter" xml:space="preserve"><value>Disconnecting source meter...</value></data>
@@ -384,9 +379,6 @@
   <data name="CvCameraInitializationFailed" xml:space="preserve">
     <value>Software or device resource initialization failed: </value>
   </data>
-  <data name=" (切换滤色轮时自动加载)" xml:space="preserve">
-    <value> (Loaded Automatically When Switching Filter Wheel Positions)</value>
-  </data>
   <data name="DLL位置" xml:space="preserve">
     <value>DLL Location</value>
   </data>
@@ -395,9 +387,6 @@
   </data>
   <data name="从 CSV/TXT 导入" xml:space="preserve">
     <value>Import from CSV/TXT</value>
-  </data>
-  <data name="使用当前选中结果预览并导出 DAT；不会更改当前标定组。" xml:space="preserve">
-    <value>Preview and export DAT using the selected result. The current calibration group remains unchanged.</value>
   </data>
   <data name="保存" xml:space="preserve">
     <value>Save</value>
@@ -426,9 +415,6 @@
   <data name="分组名称" xml:space="preserve">
     <value>Group Name</value>
   </data>
-  <data name="分组详情" xml:space="preserve">
-    <value>Group details</value>
-  </data>
   <data name="删除" xml:space="preserve">
     <value>Delete</value>
   </data>
@@ -440,9 +426,6 @@
   </data>
   <data name="取消" xml:space="preserve">
     <value>Cancel</value>
-  </data>
-  <data name="同步许可证" xml:space="preserve">
-    <value>Sync License</value>
   </data>
   <data name="大小" xml:space="preserve">
     <value>Size</value>
@@ -462,9 +445,6 @@
   <data name="实际耗时 (ms)" xml:space="preserve">
     <value>Actual Duration (ms)</value>
   </data>
-  <data name="导入时间" xml:space="preserve">
-    <value>Import Time</value>
-  </data>
   <data name="导入覆盖 380–780 nm 的两列标准谱；可按 Ctrl+V 粘贴。" xml:space="preserve">
     <value>Import a two-column reference spectrum covering 380–780 nm, or paste with Ctrl+V.</value>
   </data>
@@ -480,9 +460,6 @@
   <data name="就绪" xml:space="preserve">
     <value>Ready</value>
   </data>
-  <data name="幅值文件状态: " xml:space="preserve">
-    <value>Amplitude File Status: </value>
-  </data>
   <data name="幅值标定文件" xml:space="preserve">
     <value>Amplitude Calibration File</value>
   </data>
@@ -494,9 +471,6 @@
   </data>
   <data name="当前 DAT" xml:space="preserve">
     <value>Current DAT</value>
-  </data>
-  <data name="当前分组: " xml:space="preserve">
-    <value>Current Group: </value>
   </data>
   <data name="当前校正后绝对光谱（只读）" xml:space="preserve">
     <value>Current Calibrated Absolute Spectrum (Read-only)</value>
@@ -513,9 +487,6 @@
   <data name="提交" xml:space="preserve">
     <value>Submit</value>
   </data>
-  <data name="提示: 配置滤色轮位置后，切换滤色轮时将自动加载对应分组的标定文件。也可使分组名称与滤色轮位置名称匹配(如 ND0, ND10, ND100, Empty)实现自动关联。" xml:space="preserve">
-    <value>Tip: after configuring filter wheel positions, switching positions loads the corresponding group's calibration files automatically. Matching group names to position names, such as ND0, ND10, ND100, or Empty, also enables automatic association.</value>
-  </data>
   <data name="文件名" xml:space="preserve">
     <value>File Name</value>
   </data>
@@ -528,9 +499,6 @@
   <data name="暂无孔位映射，点击“添加”创建。" xml:space="preserve">
     <value>No aperture mapping yet. Click Add to create one.</value>
   </data>
-  <data name="未验证" xml:space="preserve">
-    <value>Not Verified</value>
-  </data>
   <data name="标准值" xml:space="preserve">
     <value>Standard Value</value>
   </data>
@@ -539,12 +507,6 @@
   </data>
   <data name="标准绝对光谱（可编辑）" xml:space="preserve">
     <value>Standard Absolute Spectrum (Editable)</value>
-  </data>
-  <data name="标定文件信息" xml:space="preserve">
-    <value>Calibration File Information</value>
-  </data>
-  <data name="标定文件分组" xml:space="preserve">
-    <value>Calibration file groups</value>
   </data>
   <data name="标定文件分组管理" xml:space="preserve">
     <value>Calibration File Group Manager</value>
@@ -560,9 +522,6 @@
   </data>
   <data name="波长 (nm)" xml:space="preserve">
     <value>Wavelength (nm)</value>
-  </data>
-  <data name="波长文件状态: " xml:space="preserve">
-    <value>Wavelength File Status: </value>
   </data>
   <data name="波长标定文件" xml:space="preserve">
     <value>Wavelength Calibration File</value>
@@ -662,9 +621,6 @@
   </data>
   <data name="选择..." xml:space="preserve">
     <value>Select...</value>
-  </data>
-  <data name="配置保存路径: " xml:space="preserve">
-    <value>Configuration Save Path: </value>
   </data>
   <data name="间隔 (ms)" xml:space="preserve">
     <value>Interval (ms)</value>
@@ -779,9 +735,6 @@ They were not forcibly released to avoid interrupting device communication. Veri
   <data name="光通量模式 (EQE 模式)" xml:space="preserve">
     <value>Luminous Flux Mode (EQE Mode)</value>
   </data>
-  <data name="全屏" xml:space="preserve">
-    <value>Full Screen</value>
-  </data>
   <data name="共 {0} / {1} 条" xml:space="preserve">
     <value>{0} / {1} Records</value>
   </data>
@@ -808,9 +761,6 @@ They were not forcibly released to avoid interrupting device communication. Veri
   </data>
   <data name="取消下载" xml:space="preserve">
     <value>Cancel Download</value>
-  </data>
-  <data name="同步" xml:space="preserve">
-    <value>Sync</value>
   </data>
   <data name="同步频率测量" xml:space="preserve">
     <value>Frequency Measurement with Sync</value>
@@ -844,9 +794,6 @@ They were not forcibly released to avoid interrupting device communication. Veri
   </data>
   <data name="已粘贴 {0} 个标准谱点。" xml:space="preserve">
     <value>Pasted {0} standard spectrum points.</value>
-  </data>
-  <data name="已载入当前选中的校正后光谱：{0} 点。" xml:space="preserve">
-    <value>Loaded the selected corrected spectrum: {0} points.</value>
   </data>
   <data name="已连接 (Connected)" xml:space="preserve">
     <value>Connected</value>
@@ -1014,9 +961,6 @@ File: {0}</value>
   <data name="自动积分时间" xml:space="preserve">
     <value>Automatic Integration Time</value>
   </data>
-  <data name="至少保留一个分组" xml:space="preserve">
-    <value>Keep at least one group</value>
-  </data>
   <data name="色差 dC" xml:space="preserve">
     <value>Color Difference dC</value>
   </data>
@@ -1034,9 +978,6 @@ File: {0}</value>
   </data>
   <data name="蓝光比 (Blue Light Ratio)" xml:space="preserve">
     <value>Blue Light Ratio</value>
-  </data>
-  <data name="许可证同步完成" xml:space="preserve">
-    <value>License synchronization complete</value>
   </data>
   <data name="许可证目录: {0}" xml:space="preserve">
     <value>License directory: {0}</value>
@@ -1127,7 +1068,6 @@ File: {0}</value>
   <data name="色度状态" xml:space="preserve">
     <value>Chromaticity status</value>
   </data>
-  <data name="导出" xml:space="preserve"><value>Export</value></data>
   <data name="导出测量结果 CSV" xml:space="preserve"><value>Export measurement results CSV</value></data>
   <data name="每个波长一行，保留全部采样点和负值" xml:space="preserve"><value>One row per wavelength, preserving all samples and negative values</value></data>
   <data name="显示或隐藏测量列表" xml:space="preserve"><value>Show or hide measurement list</value></data>
@@ -1136,7 +1076,6 @@ File: {0}</value>
   <data name="分析此光谱" xml:space="preserve"><value>Analyze this spectrum</value></data>
   <data name="导出此条测量结果 CSV" xml:space="preserve"><value>Export this measurement as CSV</value></data>
   <data name="导出此条完整光谱 CSV" xml:space="preserve"><value>Export this full spectrum as CSV</value></data>
-  <data name="光谱分析" xml:space="preserve"><value>Spectrum analysis</value></data>
   <data name="多曲线比较" xml:space="preserve"><value>Compare multiple spectra</value></data>
   <data name="遮光" xml:space="preserve">
     <value>Block Light</value>

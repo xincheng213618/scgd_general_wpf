@@ -42,11 +42,24 @@ namespace ColorVision.UI.Desktop.Marketplace
                     return Invalid($"manifest.json exceeds the {MaximumManifestBytes:N0}-byte inspection limit.");
 
                 PluginManifest manifest = ReadManifest(manifestEntry);
+                manifest.Id = manifest.Id?.Trim() ?? string.Empty;
+                if (!PluginInstallation.IsValidName(manifest.Id))
+                    return Invalid("Manifest id is missing or invalid.");
                 if (request != null
-                    && !string.IsNullOrWhiteSpace(manifest.Id)
-                    && !string.Equals(manifest.Id.Trim(), request.PluginId.Trim(), StringComparison.OrdinalIgnoreCase))
+                    && !string.Equals(manifest.Id, request.PluginId.Trim(), StringComparison.OrdinalIgnoreCase))
                 {
-                    return Invalid($"Manifest id '{manifest.Id.Trim()}' does not match requested package '{request.PluginId.Trim()}'.");
+                    return Invalid($"Manifest id '{manifest.Id}' does not match requested package '{request.PluginId.Trim()}'.");
+                }
+
+                // PluginKit packages can retain the source manifest's version across DLL releases.
+                if (!string.IsNullOrWhiteSpace(manifest.DllName))
+                {
+                    string relative = PluginInstallation.GetEntryRelativePath(manifest.Id, manifest).Replace('\\', '/');
+                    string path = manifestEntry.FullName.Replace('\\', '/');
+                    string entryPath = path[..(path.LastIndexOf('/') + 1)] + relative;
+                    if (!archive.Entries.Any(entry => entry.Length > 0
+                        && string.Equals(entry.FullName.Replace('\\', '/'), entryPath, StringComparison.OrdinalIgnoreCase)))
+                        return Invalid($"The package has a missing or empty plugin entry '{relative}'.");
                 }
 
                 return Valid(manifest);

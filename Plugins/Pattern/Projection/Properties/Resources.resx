@@ -132,9 +132,6 @@
   <data name="SecondaryMonitor" xml:space="preserve">
     <value>副显示器</value>
   </data>
-  <data name="Browse" xml:space="preserve">
-    <value>浏览...</value>
-  </data>
   <data name="SupportedFormats" xml:space="preserve">
     <value>支持格式: TIF, PNG, JPG, BMP</value>
   </data>

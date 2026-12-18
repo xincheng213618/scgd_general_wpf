@@ -32,6 +32,8 @@ public static class StartupText
     public static IReadOnlyList<string> Headlines => Array.ConvertAll(HeadlineResourceNames, Get);
     public static string Capabilities => Get(nameof(Capabilities));
     public static string PreparingWorkspace => Get(nameof(PreparingWorkspace));
+    public static string PreparingServiceHost => Get(nameof(PreparingServiceHost));
+    public static string ServiceHostUnavailable => Get(nameof(ServiceHostUnavailable));
     public static string ConnectingServices => Get(nameof(ConnectingServices));
     public static string LoadingWorkspace => Get(nameof(LoadingWorkspace));
     public static string LoadingTemplates => Get(nameof(LoadingTemplates));

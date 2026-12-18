@@ -1,7 +1,6 @@
 #pragma warning disable CS8601,CS8602
 using ColorVision.Engine;
 using ColorVision.Engine.Media;
-using ColorVision.Engine.Templates.Jsons;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process.Uniformity;
@@ -30,11 +29,6 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
 
                 var testResult = new LuminanceChromaticityViewTestResult();
                 bool hasCenter = false;
-                bool hasLuminanceUniformity = false;
-                bool hasColorUniformity = false;
-                bool calculateUniformityFromCorrectedPoi = Config.CalculateUniformityFromCorrectedPoi;
-                string luminanceUniformityResultName = Config.GetLuminanceUniformityResultName();
-                string colorUniformityResultName = Config.GetColorUniformityResultName();
                 var images = ctx.GetMeasureResults();
                 if (images.Count > 0)
                     ctx.Result.FileName = images[0].FileUrl;
@@ -42,23 +36,7 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
                 foreach (var master in ctx.ReadMasterResults())
                 {
                     if (master.ImgFileType == ViewResultAlgType.POI_XYZ)
-                    {
                         hasCenter = ReadPoiResults(ctx, master, testResult);
-                    }
-                    else if (master.ImgFileType == ViewResultAlgType.PoiAnalysis && !calculateUniformityFromCorrectedPoi &&
-                        LuminanceChromaticityBatchResults.ReadUniformityRecord(ctx, master, luminanceUniformityResultName, colorUniformityResultName) is { } measurement)
-                    {
-                        if (measurement.IsLuminance)
-                        {
-                            SetLuminanceUniformity(ctx, testResult, measurement.Value);
-                            hasLuminanceUniformity = true;
-                        }
-                        else
-                        {
-                            SetColorUniformity(ctx, testResult, measurement.Value);
-                            hasColorUniformity = true;
-                        }
-                    }
                 }
 
                 LuminanceChromaticityBatchResults.RequireMeasuredCenter(hasCenter, Config.CenterKey);
@@ -68,8 +46,7 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
                 else
                     ctx.Result.Result &= testResult.ColorCenterRmsToD65.TestResult;
 
-                if (!TryPopulateUniformity(ctx, testResult, hasLuminanceUniformity, hasColorUniformity))
-                    throw new InvalidDataException("未能计算有效的亮度和色度均匀性。");
+                PopulateUniformity(ctx, testResult);
 
                 string snapshot = JsonConvert.SerializeObject(testResult);
                 var objectiveResult = JsonConvert.DeserializeObject<LuminanceChromaticityTestResult>(snapshot)
@@ -122,8 +99,7 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
             foreach (var item in points)
             {
                 bool isCenter = !string.IsNullOrWhiteSpace(Config.CenterKey) && string.Equals(item.PoiName, Config.CenterKey, StringComparison.OrdinalIgnoreCase);
-                if (isCenter)
-                    LuminanceChromaticityBatchResults.RequireCenterValue(item);
+                LuminanceChromaticityBatchResults.RequirePoiValues(item, isCenter);
 
                 var poi = new PoiResultCIExyuvData(item) { Id = id++ };
                 ApplyRecipe(poi, Config.RecipeConfig);
@@ -191,27 +167,13 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
             ctx.Result.Result &= testResult.AverageLuminance.TestResult && testResult.MaximumLuminance.TestResult && testResult.MinimumLuminance.TestResult;
         }
 
-        internal bool TryPopulateUniformity(IProcessExecutionContext ctx, LuminanceChromaticityViewTestResult testResult, bool hasLuminanceUniformity, bool hasColorUniformity)
+        internal void PopulateUniformity(IProcessExecutionContext ctx, LuminanceChromaticityViewTestResult testResult)
         {
             bool useCorrectedPoi = Config.CalculateUniformityFromCorrectedPoi;
-            if (!useCorrectedPoi && hasLuminanceUniformity && hasColorUniformity)
-                return true;
-
-            var points = useCorrectedPoi ? testResult.ViewPoixyuvDatas
-                : testResult.ViewPoixyuvDatas.Select(point => new PoiResultCIExyuvData(point.POIPointResultModel)).ToList();
-            var calculation = LuminanceChromaticityUniformityCalculator.Calculate(points);
-            if (!calculation.Success)
-            {
-                ctx.Log?.Error($"亮色度本地均匀性计算失败: key={Config.GetOutputKey()}, message={calculation.ErrorMessage}");
-                return false;
-            }
-
-            if (useCorrectedPoi || !hasLuminanceUniformity)
-                SetLuminanceUniformity(ctx, testResult, calculation.LuminanceUniformity);
-            if (useCorrectedPoi || !hasColorUniformity)
-                SetColorUniformity(ctx, testResult, calculation.ColorUniformity);
-            ctx.Log?.Info($"亮色度均匀性来源: {(useCorrectedPoi ? "corrected-poi" : "raw-poi-fallback")}, key={Config.GetOutputKey()}, pointCount={calculation.PointCount}, luminance={testResult.LuminanceUniformity.Value:R}, color={testResult.ColorUniformity.Value:R}");
-            return true;
+            var calculation = LuminanceChromaticityBatchResults.CalculateUniformity(testResult.ViewPoixyuvDatas, useCorrectedPoi);
+            SetLuminanceUniformity(ctx, testResult, calculation.LuminanceUniformity);
+            SetColorUniformity(ctx, testResult, calculation.ColorUniformity);
+            ctx.Log?.Info($"亮色度均匀性来源: {(useCorrectedPoi ? "corrected-poi" : "raw-poi")}, key={Config.GetOutputKey()}, pointCount={calculation.PointCount}, luminance={testResult.LuminanceUniformity.Value:R}, color={testResult.ColorUniformity.Value:R}");
         }
 
         private void SetLuminanceUniformity(IProcessExecutionContext ctx, LuminanceChromaticityTestResult testResult, double value)

@@ -16,6 +16,7 @@ using ColorVision.Engine.Templates.Jsons.MTF2;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using ColorVision.Themes;
 using ColorVision.UI;
+using FlowStatus = FlowEngineLib.FlowStatus;
 using Newtonsoft.Json;
 using ScottPlot.Plottables;
 using ScottPlot.WPF;

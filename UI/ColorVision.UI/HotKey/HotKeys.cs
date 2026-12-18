@@ -9,12 +9,6 @@ namespace ColorVision.UI.HotKey
     [Serializable]
     public class HotKeys : INotifyPropertyChanged
     {
-        [Obsolete("Use HotkeyService.GetInstance().SetDefault() instead.")]
-        public static void SetDefault()
-        {
-            HotkeyService.GetInstance().SetDefault();
-        }
-
         public HotKeys()
         {
         }

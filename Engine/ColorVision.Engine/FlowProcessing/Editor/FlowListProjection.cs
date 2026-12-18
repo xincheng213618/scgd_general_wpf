@@ -196,7 +196,7 @@ internal sealed record FlowListProjection(IReadOnlyList<FlowListRow> Rows, BaseS
             flowIndex = i;
         }
 
-        // A new Timer has one unused pair. A wired Timer has one flow pair and an unused spare.
+        // A new timer has one untyped pair. Older graphs may also contain unused pairs.
         input = inputs[Math.Max(0, flowIndex)];
         output = outputs[Math.Max(0, flowIndex)];
         return true;

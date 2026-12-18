@@ -14,7 +14,7 @@ related: ["plugins.index","plugins.model","delivery.scripts","delivery.update"]
 
 ## 安装入口与操作顺序
 
-安装前确认包来源、目标插件 ID、版本和宿主要求，并保存正在进行的工作。安装会写程序目录、保存配置、启动外部更新进程并请求退出；也可能强制结束同一安装位置的其他实例。程序目录权限不足时可能请求 Windows UAC。
+安装前确认包来源、目标插件 ID、版本和宿主要求，并保存正在进行的工作。安装会写程序目录、保存配置、启动外部更新进程并请求退出。同一安装位置还有其他实例时，先保存并关闭这些实例再重试。程序目录权限不足时可能请求 Windows UAC。
 
 | 任务 | 操作 | 预期结果 |
 | --- | --- | --- |
@@ -25,6 +25,8 @@ related: ["plugins.index","plugins.model","delivery.scripts","delivery.update"]
 | 回退插件 | 在[启动恢复窗口](../deployment/auto-update.md#启动恢复)选择插件备份操作并确认 | 校验候选备份、暂存后退出并交接恢复；运行中的入口另执行任务状态与文档保存检查 |
 
 安装或恢复后，重新打开应用并核对插件版本、实际加载位置与功能入口。应用重开和方法返回都不足以证明目录替换成功，具体判据见下文“安装与恢复完成判据”。
+
+已安装插件的详情页从当前主窗口菜单读取[可见动作](../../04-api-reference/ui-components/menus.md#隐藏、刷新与控件状态)，包括提供者和特性生成的动作。检查缺失入口时先确认插件已加载、目标窗口和上级菜单可见。快捷方式和配置独立列出，点击配置时读取当前服务里的对象。
 
 ## 创建项目与本地构建
 
@@ -58,7 +60,7 @@ dotnet build .\Plugins\SystemMonitor\SystemMonitor.csproj -c Debug -p:Platform=x
 | manifest `id` | 正式包根目录、`<id>-<FileVersion>.cvxp` 文件名、上传插件标识和安装目录 |
 | manifest `dllpath` | 相对插件根目录的主 DLL；可与项目名及 `id` 不同，打包器据此读取编译版本 |
 | manifest `version` | 正式打包时由主 DLL `FileVersion` 同步；只改 JSON 不会改变 DLL ABI 或编译版本 |
-| manifest `requires` | 应声明真实最低宿主要求；不能据此推断所有安装入口或启动加载器都会拦截不兼容包 |
+| manifest `requires` | 声明真实最低宿主要求。市场选择版本和安装前核对目标宿主。启动加载时比较当前入口程序集版本 |
 
 打包器要求 manifest 为不超过 1 MiB 的 UTF-8 JSON 对象，按大小写无关字段处理：`id` 必须为 1–64 字符、ASCII 字母开头，其后允许字母、数字、点、下划线和连字符；`dllpath` 若提供必须为目录内相对 DLL 路径，不能含父目录跳转、绝对路径或冒号。它不会强制三个名字相同。
 
@@ -80,7 +82,7 @@ python .\Scripts\package_cvxp.py --project-file .\Plugins\SystemMonitor\SystemMo
 
 ## 下载与安装预检
 
-市场下载链 `MarketplacePackageDownloadService` 先准备包，再由 `MarketplacePackagePreflightReader` 检查顶层 manifest 的路径、数量、大小/JSON，以及非空 manifest ID 与请求 ID 是否一致。预检接受无顶层 manifest 的历史包；它不是所有归档项的全面安全审计，也没有证明 DLL 来源可信。
+市场下载链 `MarketplacePackageDownloadService` 先准备包，再由 `MarketplacePackagePreflightReader` 检查顶层 manifest 的路径、数量、大小、JSON 格式和插件 ID。ID 必须有效且与请求一致，显式 `dllpath` 必须指向清单所在目录下的非空文件。PluginKit 可能沿用旧清单，`version` 与发布版本不同仍可安装。预检兼容无顶层 manifest 的历史包，不保证所有归档项安全或 DLL 来源可信。
 
 `MarketplaceClient.VerifyFileHash` 先要求文件可用；只有提供 `ExpectedHash` 才比较 SHA-256，缺少 hash 时跳过摘要验证。摘要匹配只能说明与给定摘要一致，不能单独证明发布者身份；本地直接交给 `PluginUpdater` 的包也不能默认拥有市场请求身份/hash 校验。
 
@@ -90,40 +92,46 @@ python .\Scripts\package_cvxp.py --project-file .\Plugins\SystemMonitor\SystemMo
 
 `UpdatePluginWithRestartArguments` 为本次安装创建独立临时目录，经 `StagePluginPackagesForUpdate` 分开准备 manifest 包与 legacy overlay。提取使用 `ZipFile.ExtractToDirectory`；manifest 位于包根或一层包装目录时都可识别：
 
-- manifest 包按 `id` 规范化到安装 `Plugins/<id>/`；多个顶层 manifest、重复 ID、不能解析成直接子目录的 ID 会拒绝。路径准备和目录事务还检查目标范围、目录重叠及相应 reparse point。
+- manifest 包按 `id` 放入暂存目录。首次安装使用 `Plugins/<id>/`，已有安装按清单定位目录别名。更新、删除和恢复前都要核对目录归属。多个顶层 manifest、重复 ID、不能解析成直接子目录的 ID 会拒绝。路径准备和目录事务还检查目标范围、目录重叠及相应 reparse point。
 - 无 manifest 包保持历史相对目录布局，以 overlay 方式覆盖。这个兼容分支没有可靠的完整目录回滚，不应作为新包规范。
-- 正常 manifest 更新为已有目标取得持久恢复备份，然后生成外部更新脚本。更新协调器按当前可执行文件完整路径定位其它实例；协调失败会记录日志并继续，不能保证所有占用一定已消失。
+- 安装交接前再次用最终目录检查入口文件和最低宿主版本。省略 `dllpath` 时按实际安装目录名加 `.dll` 查找。入口存在且非空只能证明包中有该文件，能否装载及运行仍由启动检查和功能验收确认。
+- 正常 manifest 更新为已有目标取得持久恢复备份，然后生成外部更新脚本。更新协调器按当前可执行文件完整路径检查其他实例，存在同目录的工作实例或无法确认时停止交接。
 
 `PluginDirectoryTransactionBatchScript` 先把所有新内容复制到安装 Plugins 目录下、同卷的 `.ColorVisionUpdate-<GUID>/incoming`，随后逐个把旧目录移入 `rollback`，再把新目录移到目标。它替换整个插件目录，旧包中有而新包中没有的文件会消失，其它插件目录不应受影响。
 
 检测到替换失败时，脚本逆序回退已切换目录；回退不完整会保留事务目录并记录日志，持久备份另行保留。这是带补偿回退的目录替换，不是多插件/断电场景下的全局原子事务；混入的 legacy overlay 也不在该目录事务保护范围内。
 
-外部脚本通过 `ExternalUpdateBatchScript` 先尝试等待原进程退出；超时（15 秒）或等待异常时调用强制终止，再短暂等待并继续，不再次确认进程确实退出。因此“进入替换阶段”不保证旧进程和文件占用已经消失。安装不是热重载；更新方法发起交接不代表新版本已在当前进程中加载。
+安装、删除和回退插件的外部脚本都通过 `ExternalUpdateBatchScript` 等待原进程退出，最长等待 15 秒。等待超时、无法确认退出或交接令牌不匹配时，脚本会中止，不强制终止原进程，也不改写插件目录。脚本和主程序用同一把锁核对令牌并清理交接标记。插件在下次启动时装载，安装方法返回只表示已发起交接。
 
 ## 插件备份与恢复
 
 `PluginRecoveryBackupService` 默认存放在 `Environments.DirLocalAppData/PluginRecovery`，按精确安装目录和插件身份隔离；不是主程序可选完整快照，也不是更新临时目录里的 rollback。
 
-主窗口首次呈现后，后台按软件版本和各插件 manifest 判断是否需要备份：软件版本变化时为各插件创建一次新备份，单个插件更新时只为该插件创建一次；首次安装、备份缺失或旧备份未记录软件版本时补建一次。后续版本不变的启动只读取清单和完成备份元数据，不扫描源文件或校验 payload，也不输出备份完成日志。备份失败不会记为完成，后续启动可重试。这里沿用主窗口的启动完成边界，不代表设备或插件业务逐项验收。
+主程序使用本次启动的 `PluginLoadReport`。仅在必要初始化成功、未临时跳过插件、装载没有失败时调度自动备份。只有本次登记成功且有清单的插件才参与。禁用、退役和未装载的目录不会被标记为启动通过。
 
-新建备份时，服务比较复制前后源目录和副本的内容目录，记录软件版本、逐文件 SHA-256、文件数/总字节数及 manifest 元数据，通过校验后才把 `.creating` 目录变为完成备份。备份按软件版本和 manifest 元数据复用，可能不包含两者未变时目录后续的文件改动。旧格式备份仍可验证和还原。完成新备份后尝试保留最近三个已验证备份；删除失败只记录警告，因此实际数量可能更多。损坏或 `.creating` 条目不会作为普通旧备份自动删除。
+新建启动备份时，后台核对入口路径、清单 SHA-256 和实际加载程序集的模块版本标识（MVID）。复制后复核副本，防止把后台任务开始前换入的另一份 DLL 记为本次加载的版本。启动通过只说明插件在该宿主完成装载，且必要启动步骤没有报告失败。功能、设备和测量结果仍需另行验收。
+
+新建备份时比较复制前后源目录和副本，记录软件版本、逐文件 SHA-256、文件数、总字节数和清单信息。临时目录以 `.creating` 结尾，改名后再次核验。旧版清单的 `Id` 与 `id` 使用相同解析规则。
+
+恢复页优先列出启动通过的版本，其次是更新前目录副本。可以选择插件版本并查看宿主版本和备份时间。新版本缺少入口时，仍允许更新前保存原始目录用于排查，文件目录中缺少入口的副本不列入回退选项。每个插件尽力保留三份已校验备份，保留新建副本并优先保留有入口且启动通过的版本。损坏、正在创建和清理失败的目录可能额外占用空间。
 
 ### 备份复用与校验时机
 
 | API / 阶段 | 实际校验 |
 | --- | --- |
-| 正常启动后台备份 | 只检查完成备份元数据中的软件版本和 manifest；匹配即跳过，不把候选放入已验证缓存；需新建时执行完整复制和校验 |
-| `EnsureCurrentVersionBackup` 命中本进程已准备备份 | 检查备份目录仍存在、软件版本和 manifest 元数据匹配；不重新扫描源目录或校验备份 payload |
-| `EnsureCurrentVersionBackup` 从磁盘查找备份 | 经 `GetAvailableBackup` 校验备份后，再按当前软件版本和 manifest 元数据决定复用；没有合适备份才新建 |
-| `GetRecoveryBackupCandidate` / `GetRecoveryBackupCandidates` | 只读取候选元数据；损坏或被占用的 payload 也可能出现在列表 |
+| 正常启动后台备份 | 已有相同宿主版本、清单和模块标识的启动备份时跳过，不打开其 payload。需要新建时执行完整复制和校验 |
+| 更新前 `EnsureCurrentVersionBackup` | 对安装目录逐文件计算摘要，核对同宿主版本副本的目录摘要并实读校验备份。即便本进程刚完成启动备份，也只复用内容一致的副本。文件新增、删除或内容变化会触发新备份，损坏副本不复用。读不到源文件或无法备份时停止更新 |
+| `GetRecoveryBackupCandidate` / `GetRecoveryBackupCandidates` / `GetRecoveryBackupChoices` | 只读元数据并检查入口文件记录。内容损坏或被占用的 payload 也可能出现在列表，恢复前仍须完整验证 |
 | `GetAvailableBackup` / `GetAvailableBackups`、`ReadBackupMetadata` / `TryReadBackupMetadata` | 读取元数据并验证 payload 的内容与 manifest；后两个方法也不是仅仅读元数据 |
 | `RestoreAsync` | 重新验证 payload、复制并复核暂存内容，只允许恢复到当前运行的同一安装位置，再交给外部目录替换脚本 |
+
+更新前保存的是检查时的文件内容。备份完成后其他进程仍可改动源目录。普通更新前副本不继承启动通过记录，恢复时仍优先推荐已验证启动的版本。
 
 ### 安装与恢复完成判据
 
 | 观察到的信号 | 可以确认什么，不能确认什么 |
 | --- | --- |
-| `InstallPackageAsync` 返回 `true` | 包准备/预检后调用过安装器；底层 void 更新方法会捕获错误，因此不证明交接已启动或目录替换成功 |
+| `InstallPackageAsync` 返回 `true` | 默认安装器已启动外部交接，目录替换结果仍需查看日志并核对重启后的版本。只实现旧接口的第三方安装器只能确认已调用 |
 | 已出现恢复候选 | 有可展示的备份元数据，不证明 payload 校验通过 |
 | `RestoreAsync` 正常返回 | 已完成校验、暂存和外部恢复交接，不是等待恢复进程执行完毕 |
 | 应用重开或交接标记消失 | 成功和失败分支都会尝试重开并清交接标记，不证明替换成功；须核对更新日志、目标版本/文件和新进程加载，加载失败处理属于[装载契约](./overview.md) |

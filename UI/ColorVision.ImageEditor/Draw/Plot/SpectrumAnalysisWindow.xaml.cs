@@ -44,7 +44,7 @@ public partial class SpectrumAnalysisWindow : Window
         cursor?.Dispose();
         SpectrumPlot.Plot.Clear();
         bool absolute = AbsoluteToggle.IsChecked == true;
-        string unit = fluxMode ? "W/nm" : "W/(sr·m²·nm)";
+        string unit = SpectrumPlotData.AbsoluteUnit(fluxMode);
         SpectrumPlot.Plot.XLabel(DisplayText.Get("波长") + " (nm)");
         SpectrumPlot.Plot.YLabel(absolute ? DisplayText.Get("绝对光谱") + $" ({unit})" : DisplayText.Get("相对光谱"));
         SpectrumPlot.Plot.Axes.Bottom.Label.FontName = Fonts.Detect("波长");

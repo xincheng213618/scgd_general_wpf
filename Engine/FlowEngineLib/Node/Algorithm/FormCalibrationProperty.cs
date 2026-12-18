@@ -1,5 +1,4 @@
 using System;
-using System.ComponentModel;
 using System.Windows.Forms;
 using FlowEngineLib.Base;
 
@@ -8,8 +7,6 @@ namespace FlowEngineLib.Node.Algorithm;
 public class FormCalibrationProperty : Form, ILoopFormProperty
 {
 	private DialogLoopProperty<CalibrationNodeProperty> dialog;
-
-	private IContainer components;
 
 	private DataGridView dataGridView1;
 
@@ -91,15 +88,6 @@ public class FormCalibrationProperty : Form, ILoopFormProperty
 			textBox_exp_name.Text = dataGridView1.SelectedRows[0].Cells[2].Value.ToString();
 			textBox_imag_file.Text = dataGridView1.SelectedRows[0].Cells[3].Value.ToString();
 		}
-	}
-
-	protected override void Dispose(bool disposing)
-	{
-		if (disposing && components != null)
-		{
-			components.Dispose();
-		}
-		base.Dispose(disposing);
 	}
 
 	private void InitializeComponent()

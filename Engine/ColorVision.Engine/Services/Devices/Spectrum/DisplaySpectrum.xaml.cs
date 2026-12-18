@@ -1,10 +1,8 @@
 ﻿using LocalizedText = global::ColorVision.Engine.EngineLocalization;
 using ColorVision.Engine.Messages;
-using ColorVision.Engine.Services.Devices.CfwPort;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.Devices.Spectrum.Local;
 using ColorVision.Engine.Services.Devices.Spectrum.Views;
-using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.UI;
 using log4net;
 using System;
@@ -32,7 +30,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         public string PersistenceKey => Device.Config.Code;
         private bool _isInitialized;
         private bool _disposed;
-        private bool _refreshingNdHoles;
 
         public DisplaySpectrum(DeviceSpectrum DeviceSpectrum)
         {
@@ -44,7 +41,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         {
             DataContext = Device;
             Device.Config.EnsureCalibrationGroups();
-            RefreshNDHoleMappings();
             EnsureTimedButtonOperations();
 
             Device.SelfAdaptionInitDarkStarted += () =>
@@ -72,24 +68,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             _isInitialized = true;
         }
 
-        public void RefreshNDHoleMappings()
-        {
-            _refreshingNdHoles = true;
-            try
-            {
-                ComboBoxNDPort.ItemsSource = Device.GetNDHoleMappings();
-                ComboBoxNDPort.GetBindingExpression(ComboBox.SelectedValueProperty)?.UpdateTarget();
-            }
-            finally { _refreshingNdHoles = false; }
-        }
-
-        private void NdPort_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            if (!_isInitialized || _disposed || _refreshingNdHoles || e.OriginalSource != ComboBoxNDPort) return;
-            if (ComboBoxNDPort.SelectedItem is HoleMap hole && Device.DisplayConfig.PortNum != hole.HoleIndex)
-                Device.DisplayConfig.PortNum = hole.HoleIndex;
-        }
-
         private void CalibrationGroup_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (!_isInitialized || _disposed)
@@ -106,16 +84,16 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             }
 
             int previousPort = owner.DisplayConfig.PortNum;
-            if (group.NDHoleIndex >= 0 && owner.Config.NDConfig.IsBingNDDevice && owner.GetBoundCfwPort() == null
-                && !(owner.Config.NDConfig.IsNDPort && owner.UsesLocalNd))
+            if (group.NDHoleIndex < 0 || !owner.Config.NDConfig.HasConfiguredWheel)
             {
-                CompleteCalibrationGroupSwitch(owner, target, group, previousPort, null, null);
+                CompleteCalibrationGroupSwitch(owner, target, group, previousPort, MsgRecordState.Success, null);
                 return;
             }
 
-            if (group.NDHoleIndex < 0 || (owner.SpectrumBackend.OpensLocally && !owner.Config.NDConfig.HasConfiguredWheel))
+            if (owner.Config.NDConfig.IsBingNDDevice && owner.GetBoundCfwPort() == null
+                && !(owner.Config.NDConfig.IsNDPort && owner.UsesLocalNd))
             {
-                CompleteCalibrationGroupSwitch(owner, target, group, previousPort, MsgRecordState.Success, null);
+                CompleteCalibrationGroupSwitch(owner, target, group, previousPort, null, null);
                 return;
             }
 
@@ -153,7 +131,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
                 msgRecord.MsgRecordStateChanged -= stateChanged;
                 string? failure = state == MsgRecordState.Success ? null : GetNDPortSwitchFailure(msgRecord, state);
-                CompleteCalibrationGroupSwitch(owner, target, group, previousPort, state, failure,
+                CompleteCalibrationGroupSwitch(owner, target, group, previousPort, state, failure, requestedHole,
                     () => optics.IsNdCurrent && group.NDHoleIndex == requestedHole && owner.Config.CalibrationGroups.Contains(group));
             };
 
@@ -165,7 +143,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             !_disposed && ReferenceEquals(Device, owner) && owner.IsConfigurationTargetCurrent(target);
 
         private void CompleteCalibrationGroupSwitch(DeviceSpectrum owner, DeviceConfigurationTarget target, SpectrumCalibrationGroup group,
-            int previousPort, MsgRecordState? state, string? failure, Func<bool>? ownsRequest = null)
+            int previousPort, MsgRecordState? state, string? failure, int? requestedHole = null, Func<bool>? ownsRequest = null)
         {
             bool CanApply() => IsCurrentNdCommand(owner, target) && (ownsRequest?.Invoke() ?? true);
             void Complete()
@@ -180,8 +158,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                             if (owner.ApplyCalibrationGroup(group, true, false, target))
                             {
                                 if (!CanApply()) return;
-                                if (group.NDHoleIndex >= 0) owner.DisplayConfig.PortNum = group.NDHoleIndex;
-                                RefreshNDHoleMappings();
+                                if (requestedHole is int confirmedHole) owner.DisplayConfig.PortNum = confirmedHole;
                                 return;
                             }
                             failure = DeviceSpectrum.NdConfigurationChangedMessage;
@@ -448,57 +425,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                     MessageBox.Show(Application.Current.GetActiveWindow(), LocalizedText.Get("通光指令已完成。"), "ColorVision");
                 }
             });
-        }
-
-        private void NDport_Click(object sender, RoutedEventArgs e)
-        {
-            if (ComboBoxNDPort.SelectedItem is not HoleMap hole) return;
-            if (Device.Config.NDConfig.IsBingNDDevice && Device.GetBoundCfwPort() == null) return;
-            RunManualNdCommand(sender, hole.HoleIndex);
-        }
-
-        private void GetNDport_Click(object sender, RoutedEventArgs e) => RunManualNdCommand(sender, null);
-
-        private void RunManualNdCommand(object sender, int? requestedPort)
-        {
-            DeviceSpectrum owner = Device;
-            LocalSpectrumOpticalScope optics;
-            try { optics = owner.SnapshotNdCommandOptics(); }
-            catch (InvalidOperationException ex)
-            {
-                MessageBox.Show(Application.Current.GetActiveWindow(), ex.Message, "ColorVision");
-                return;
-            }
-            DeviceConfigurationTarget target = optics.ConfigurationTarget;
-            bool localNd = owner.SpectrumBackend.OpensLocally || optics.NdDevice?.CfwBackend.OpensLocally == true;
-            bool CanApply() => IsCurrentNdCommand(owner, target) && optics.IsNdCurrent;
-            if (!CanApply()) return;
-            ExecuteSpectrumCommand(sender, () => owner.DService.SendNdCommand(requestedPort, optics), (record, state) => Dispatcher.Invoke(() =>
-            {
-                if (!CanApply()) return;
-                if (state != MsgRecordState.Success)
-                {
-                    if (state == MsgRecordState.Fail || !requestedPort.HasValue)
-                        MessageBox.Show(Application.Current.GetActiveWindow(), record.MsgReturn?.Message ?? "ND 指令超时。", "ColorVision");
-                    return;
-                }
-                try
-                {
-                    if (!localNd)
-                    {
-                        int actualPort = MQTTCfwPort.ReadPortReply(record, requestedPort)
-                            ?? throw new InvalidOperationException("ND 未返回确认孔位。");
-                        if (!owner.ApplyLocalNdState(actualPort, null, target, optics)) return;
-                        owner.ApplyCalibrationGroupForND(actualPort, requestedPort.HasValue, target, optics);
-                    }
-                    if (CanApply()) RefreshNDHoleMappings();
-                }
-                catch (Exception ex)
-                {
-                    logger.Error("Failed to apply spectrum calibration for the confirmed ND port.", ex);
-                    if (CanApply()) MessageBox.Show(Application.Current.GetActiveWindow(), ex.Message, "ColorVision");
-                }
-            }));
         }
 
         public void Dispose()

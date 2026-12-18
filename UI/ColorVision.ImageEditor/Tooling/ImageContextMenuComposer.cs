@@ -4,6 +4,7 @@ using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.Draw.Special;
 using ColorVision.ImageEditor.Properties;
 using ColorVision.UI.Menus;
+using log4net;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -17,6 +18,7 @@ namespace ColorVision.ImageEditor.Tooling
     /// <summary>Composes context menus from the active drawing and extension contributions.</summary>
     internal sealed class ImageContextMenuComposer(EditorContext context)
     {
+        private static readonly ILog Log = LogManager.GetLogger(typeof(ImageContextMenuComposer));
         private readonly EditorContext _context = context;
 
         internal void HandleOpening(object sender, ContextMenuEventArgs e)
@@ -39,7 +41,7 @@ namespace ColorVision.ImageEditor.Tooling
 
             if (_context.ContextMenu.HasItems)
             {
-                AddMetadataItems(ContentMenuProvider?.GetContextMenuItems() ?? []);
+                if (ContentMenuProvider is { } content) AddMetadataItems(ReadMetadata(content));
             }
             else
             {
@@ -67,7 +69,8 @@ namespace ColorVision.ImageEditor.Tooling
                     measurements.Items.Add(category);
                     destination = category.Items;
                 }
-                foreach (MenuItem item in items) destination.Add(item);
+                foreach (MenuItem item in items)
+                    if (item.Parent == null) destination.Add(item);
             }
 
             if (_context.ContextMenu.HasItems) _context.ContextMenu.Items.Add(new Separator());
@@ -75,26 +78,28 @@ namespace ColorVision.ImageEditor.Tooling
 
             void AddFor(object target)
             {
-                var providers = _context.IEditorToolFactory.ContextMenuProviders
-                    .Where(provider => provider.ContextType.IsInstanceOfType(target))
-                    .OrderBy(provider => provider is not DrawingVisualBaseDVContextMenu);
+                var providers = _context.IEditorToolFactory.ContextMenuProviders.OrderBy(provider => provider is not DrawingVisualBaseDVContextMenu);
                 foreach (var provider in providers)
                 {
-                    var group = provider.AnalysisGroup;
-                    foreach (MenuItem item in provider.GetContextMenuItems(target))
+                    try
                     {
-                        if (item.Visibility != Visibility.Visible) continue;
-                        if (group == null)
+                        if (!provider.ContextType.IsInstanceOfType(target)) continue;
+                        var group = provider.AnalysisGroup;
+                        foreach (MenuItem item in provider.GetContextMenuItems(target))
                         {
-                            _context.ContextMenu.Items.Add(item);
-                            continue;
+                            if (item == null || item.Visibility != Visibility.Visible || item.Parent != null) continue;
+                            if (group == null)
+                            {
+                                _context.ContextMenu.Items.Add(item);
+                                continue;
+                            }
+                            if (!analysis.TryGetValue(group, out var items)) analysis.Add(group, items = []);
+                            items.Add(item);
                         }
-                        if (!analysis.TryGetValue(group, out var items))
-                        {
-                            items = new List<MenuItem>();
-                            analysis.Add(group, items);
-                        }
-                        items.Add(item);
+                    }
+                    catch (Exception ex) when (ex is not OutOfMemoryException)
+                    {
+                        Log.Warn($"Skip drawing menu from {provider.GetType().FullName}.", ex);
                     }
                 }
             }
@@ -102,23 +107,23 @@ namespace ColorVision.ImageEditor.Tooling
 
         private bool TryCreateReferenceLineContextMenu()
         {
-            ToolReferenceLine? referenceTool = _context.IEditorToolFactory.GetIEditorTool<ToolReferenceLine>();
-            if (referenceTool?.IsChecked != true)
+            if (_context.IEditorToolFactory.GetToolBySlot(EditorToolSlots.ReferenceLine) is not ToolReferenceLine { IsChecked: true } referenceTool)
             {
                 return false;
             }
 
             ReferenceLine referenceLine = referenceTool.ReferenceLine;
-            foreach (var provider in _context.IEditorToolFactory.ContextMenuProviders)
+            foreach (var provider in _context.IEditorToolFactory.ContextMenuProviders.ToArray())
             {
-                if (!provider.ContextType.IsAssignableFrom(referenceLine.GetType()))
+                try
                 {
-                    continue;
+                    if (!provider.ContextType.IsInstanceOfType(referenceLine)) continue;
+                    foreach (var item in provider.GetContextMenuItems(referenceLine))
+                        if (item != null && item.Parent == null) _context.ContextMenu.Items.Add(item);
                 }
-
-                foreach (var item in provider.GetContextMenuItems(referenceLine))
+                catch (Exception ex) when (ex is not OutOfMemoryException)
                 {
-                    _context.ContextMenu.Items.Add(item);
+                    Log.Warn($"Skip reference-line menu from {provider.GetType().FullName}.", ex);
                 }
             }
 
@@ -128,16 +133,30 @@ namespace ColorVision.ImageEditor.Tooling
         private IIEditorToolContextMenu? ContentMenuProvider =>
             (_context.ImageView.ImageContentCapability ?? (object?)_context.IImageOpen) as IIEditorToolContextMenu;
 
+        private static List<MenuItemMetadata> ReadMetadata(IIEditorToolContextMenu provider, bool? hasImage = null)
+        {
+            try
+            {
+                var items = hasImage.HasValue ? provider.GetContextMenuItems(hasImage.Value) : provider.GetContextMenuItems();
+                return items?.Where(item => item != null).ToList() ?? [];
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Log.Warn($"Skip image menu from {provider.GetType().FullName}.", ex);
+                return [];
+            }
+        }
+
         private List<MenuItemMetadata> GetStandardItems(bool hasImage, Dictionary<MenuItemMetadata, IIEditorToolContextMenu>? providers = null)
         {
             List<MenuItemMetadata> metadata = [];
-            if (hasImage && ContentMenuProvider is { } content) Add(content, content.GetContextMenuItems());
-            foreach (var provider in _context.IEditorToolFactory.IIEditorToolContextMenus)
+            if (hasImage && ContentMenuProvider is { } content) Add(content, ReadMetadata(content));
+            foreach (var provider in _context.IEditorToolFactory.IIEditorToolContextMenus.ToArray())
             {
                 if (provider is IImageOpen) continue;
                 // This provider publishes a Copilot snapshot on right click. Listing tools must not publish one.
                 if (providers != null && provider is EditorTools.AppCommand.ZoomEditorToolContextMenu) continue;
-                Add(provider, provider.GetContextMenuItems(hasImage));
+                Add(provider, ReadMetadata(provider, hasImage));
             }
             return metadata;
 
@@ -210,7 +229,15 @@ namespace ColorVision.ImageEditor.Tooling
                 foreach (MenuItemMetadata item in children)
                 {
                     if (onlyId != null && item.GuidId != onlyId) continue;
-                    if (!CanExecute(item.Command, _context.ImageView)) continue;
+                    try
+                    {
+                        if (!CanExecute(item.Command, _context.ImageView)) continue;
+                    }
+                    catch (Exception ex) when (ex is not OutOfMemoryException)
+                    {
+                        Log.Warn($"Skip image command {item.GuidId} with invalid CanExecute.", ex);
+                        continue;
+                    }
                     MenuEntry[] nested = item.GuidId != null ? BuildChildren(item.GuidId) : [];
                     if (item.Command != null || nested.Length != 0) entries.Add(new(item, nested));
                 }
@@ -227,25 +254,32 @@ namespace ColorVision.ImageEditor.Tooling
                 int? previousOrder = null;
                 foreach (var (item, nested) in entries)
                 {
-                    MenuItem menuItem = new()
+                    try
                     {
-                        Header = item.Header,
-                        Icon = item.Icon,
-                        InputGestureText = item.InputGestureText,
-                        CommandTarget = item.Command is RoutedCommand ? _context.ImageView : null,
-                        Command = item.Command,
-                        Tag = item,
-                        IsChecked = item.IsChecked ?? false,
-                    };
+                        MenuItem menuItem = new()
+                        {
+                            Header = item.Header,
+                            Icon = item.Icon,
+                            InputGestureText = item.InputGestureText,
+                            CommandTarget = item.Command is RoutedCommand ? _context.ImageView : null,
+                            Command = item.Command,
+                            Tag = item,
+                            IsChecked = item.IsChecked ?? false,
+                        };
 
-                    if (nested.Length != 0) AddItems(menuItem.Items, nested);
-                    if ((previousOrder is int order && item.Order - order > 4)
-                        || (previousOrder == null && destination.Count > 0 && destination[destination.Count - 1] is not Separator))
-                    {
-                        destination.Add(new Separator());
+                        if (nested.Length != 0) AddItems(menuItem.Items, nested);
+                        if ((previousOrder is int order && item.Order - order > 4)
+                            || (previousOrder == null && destination.Count > 0 && destination[destination.Count - 1] is not Separator))
+                        {
+                            destination.Add(new Separator());
+                        }
+                        destination.Add(menuItem);
+                        previousOrder = item.Order;
                     }
-                    destination.Add(menuItem);
-                    previousOrder = item.Order;
+                    catch (Exception ex) when (ex is not OutOfMemoryException)
+                    {
+                        Log.Warn($"Cannot add image menu {item.GuidId}.", ex);
+                    }
                 }
             }
         }

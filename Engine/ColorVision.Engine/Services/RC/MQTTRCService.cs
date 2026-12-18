@@ -1,4 +1,4 @@
-﻿#pragma warning disable CS8602
+﻿using ColorVision.Common.MVVM;
 using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services.Devices;
 using ColorVision.Engine.Services.Terminal;
@@ -9,6 +9,7 @@ using MQTTMessageLib;
 using MQTTMessageLib.RC;
 using MQTTnet;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -19,49 +20,6 @@ using System.Windows;
 
 namespace ColorVision.Engine.Services.RC
 {
-    public class MQTTNodeServiceHeader
-    {
-        public string Version { get; set; }
-
-        public string MsgId { get; set; }
-
-        public string NodeName { get; set; }
-
-        public string ServiceType { get; set; }
-
-        public string EventName { get; set; }
-
-    }
-    public class MQTTNodeServiceStartupRequest : MQTTNodeServiceHeader
-    {
-        public MQTTServiceNode Data { get; set; }
-    }
-
-    public class MQTTNodeServiceRegistResponse : MQTTNodeServiceHeader
-    {
-        public int Code { get; set; }
-
-        public string Message { get; set; }
-
-        public NodeToken Token { get; set; }
-
-    }
-    public class MQTTNodeServiceResponseHeader
-    {
-        public string Version { get; set; }
-
-        public string MsgId { get; set; }
-
-        public string NodeName { get; set; }
-
-        public string EventName { get; set; }
-
-        public int Code { get; set; }
-
-        public string Message { get; set; }
-
-    }
-
     public enum CVServiceType
     {
         Client = 0,
@@ -84,21 +42,16 @@ namespace ColorVision.Engine.Services.RC
         LightingControl,
     }
 
-    public class MQTTRCServicesQueryResponse : MQTTNodeServiceResponseHeader
-    {
-        public Dictionary<CVServiceType, List<MQTTNodeService>> Data { get; set; }
-    }
-    public class MQTTRCServiceStatusQueryResponse : MQTTNodeServiceResponseHeader
-    {
-        public List<MQTTNodeServiceStatus> Data { get; set; }
-    }
-
     /// <summary>
     /// 注册服务
     /// </summary>
-    public class MqttRCService : MQTTServiceBase,IDisposable
+    public class MqttRCService : ViewModelBase, IDisposable
     {
-        private static MqttRCService _instance;
+        private sealed record RcMessage(string? EventName, JToken? Data);
+
+        private static readonly JsonSerializerSettings MessageSettings = new() { DateParseHandling = DateParseHandling.None };
+        private static readonly ILog log = LogManager.GetLogger(typeof(MqttRCService));
+        private static MqttRCService? _instance;
         private static readonly object _locker = new();
         public static MqttRCService GetInstance() { lock (_locker) { return _instance ??= new MqttRCService(); } }
 
@@ -113,10 +66,12 @@ namespace ColorVision.Engine.Services.RC
         private const string RCHeartbeatTopic = $"{RCTopicPrefix}/Heartbeat/{RCNodeName}";
         private const string RCPublicTopic = $"{RCTopicPrefix}/Public/{RCNodeName}";
         private const string RCAdminTopic = $"{RCTopicPrefix}/Admin/{RCNodeName}";
-        private readonly string NodeName;
-        
-        // 使用锁保护Token访问
-        private readonly object _tokenLock = new object();
+        private readonly string NodeName = $"{NodeType}.{Guid.NewGuid()}";
+        private readonly string ServiceName = Guid.NewGuid().ToString();
+        public MQTTControl MQTTControl { get; }
+        public string SubscribeTopic { get; }
+
+        private readonly object _tokenLock = new();
         private NodeToken? Token;
         private DateTime TokenReceivedTime = DateTime.MinValue;
         private readonly object _reconnectLock = new object();
@@ -133,7 +88,8 @@ namespace ColorVision.Engine.Services.RC
         private long _transportGeneration;
         private int _disposed;
 
-        public event EventHandler RCServiceConnectChanged;
+        public event EventHandler? RCServiceConnectChanged;
+        public event EventHandler? ServiceTokensUpdated;
 
         public bool IsConnect => Volatile.Read(ref _isConnect) != 0;
         private int _isConnect;
@@ -141,7 +97,7 @@ namespace ColorVision.Engine.Services.RC
         public List<MQTTServiceInfo> ServiceTokens
         {
             get => Volatile.Read(ref _serviceTokens);
-            set => Volatile.Write(ref _serviceTokens, value);
+            private set => Volatile.Write(ref _serviceTokens, value);
         }
         private List<MQTTServiceInfo> _serviceTokens = new();
 
@@ -153,16 +109,12 @@ namespace ColorVision.Engine.Services.RC
         }
 
         internal MqttRCService(MQTTControl mqttControl, Func<CancellationToken, Task> waitForReconnectRegistration, bool startKeepAlive)
-            : base(mqttControl)
         {
+            MQTTControl = mqttControl;
             _waitForReconnectRegistration = waitForReconnectRegistration;
-            NodeName = $"{NodeType}.{Guid.NewGuid()}";
-            DeviceCode = ClientDeviceCode;
             SubscribeTopic = $"{RCTopicPrefix}/Node/{NodeName}/{RCNodeName}";
             MQTTControl.SubscribeCache(SubscribeTopic);
             MQTTControl.SubscribeCache($"SysRes/config/Resp/{RCNodeName}");
-            ServiceName = Guid.NewGuid().ToString();
-            MQTTControl.ApplicationMessageReceivedAsync -= MqttClient_ApplicationMessageReceivedAsync;
             MQTTControl.ApplicationMessageReceivedAsync += MqttClient_ApplicationMessageReceivedAsync;
             MQTTControl.MQTTConnectChanged += MQTTControl_MQTTConnectChanged;
             if (startKeepAlive)
@@ -249,31 +201,25 @@ namespace ColorVision.Engine.Services.RC
             string payload = Encoding.UTF8.GetString(arg.ApplicationMessage.Payload);
             try
             {
-                MQTTNodeServiceHeader header = JsonConvert.DeserializeObject<MQTTNodeServiceHeader>(payload);
-                switch (header?.EventName)
+                var message = JsonConvert.DeserializeObject<RcMessage>(payload, MessageSettings);
+                switch (message?.EventName)
                 {
                     case MQTTNodeServiceEventEnum.Event_Regist:
                         QueryServices();
                         break;
                     case MQTTNodeServiceEventEnum.Event_Startup:
-                        var settings = new JsonSerializerSettings
-                        {
-                            NullValueHandling = NullValueHandling.Ignore,
-                            MissingMemberHandling = MissingMemberHandling.Ignore,
-                            Error = (sender, args) => args.ErrorContext.Handled = true
-                        };
-                        MQTTNodeServiceStartupRequest startup = JsonConvert.DeserializeObject<MQTTNodeServiceStartupRequest>(payload, settings);
-                        if (startup?.Data?.Token is { } token && AcceptStartup(transportGeneration, token))
+                        var serializer = JsonSerializer.CreateDefault();
+                        serializer.NullValueHandling = NullValueHandling.Ignore;
+                        serializer.Error += (_, args) => args.ErrorContext.Handled = true;
+                        if (message.Data?.ToObject<MQTTServiceNode>(serializer)?.Token is { } token && AcceptStartup(transportGeneration, token))
                             QueryServices();
                         break;
                     case MQTTNodeServiceEventEnum.Event_QueryServices:
-                        MQTTRCServicesQueryResponse directory = JsonConvert.DeserializeObject<MQTTRCServicesQueryResponse>(payload);
-                        if (directory?.Data is { } services)
+                        if (message.Data?.ToObject<Dictionary<CVServiceType, List<MQTTNodeService>>>() is { } services)
                             Application.Current?.Dispatcher.BeginInvoke(() => ApplyReceivedServices(transportGeneration, services));
                         break;
                     case MQTTNodeServiceEventEnum.Event_QueryServiceStatus:
-                        MQTTRCServiceStatusQueryResponse status = JsonConvert.DeserializeObject<MQTTRCServiceStatusQueryResponse>(payload);
-                        if (status?.Data is { } statuses)
+                        if (message.Data?.ToObject<List<MQTTNodeServiceStatus>>() is { } statuses)
                             Application.Current?.Dispatcher.BeginInvoke(() => ApplyReceivedServiceStatus(transportGeneration, statuses));
                         break;
                     case MQTTNodeServiceEventEnum.Event_NotRegist:
@@ -333,17 +279,6 @@ namespace ColorVision.Engine.Services.RC
 
             ApplyPendingServiceUpdates(ServiceManager.Current);
         }
-        public static void UpdateServiceStatus(List<MQTTNodeServiceStatus> services)
-        {
-            MqttRCService instance = GetInstance();
-            lock (instance._reconnectLock)
-            {
-                if (Volatile.Read(ref instance._disposed) != 0) return;
-                instance._pendingServiceUpdates.StoreStatuses(services);
-            }
-
-            instance.ApplyPendingServiceUpdates(ServiceManager.Current);
-        }
 
         internal static void ApplyServiceStatus(ServiceManager serviceManager, List<MQTTNodeServiceStatus> services)
         {
@@ -364,28 +299,7 @@ namespace ColorVision.Engine.Services.RC
                 }
             }
         }
-        public event EventHandler ServiceTokensUpdated;
-        public void UpdateServices(Dictionary<CVServiceType, List<MQTTNodeService>> services)
-        {
-            ServiceTokens = CreateServiceTokenSnapshot(services);
-            DoUpdateServices(services);
-            Application.Current.Dispatcher.Invoke(new Action(() =>
-            {
-                ServiceTokensUpdated?.Invoke(this, EventArgs.Empty);
-            }));
-        }
 
-        public static void DoUpdateServices(Dictionary<CVServiceType, List<MQTTNodeService>> services)
-        {
-            MqttRCService instance = GetInstance();
-            lock (instance._reconnectLock)
-            {
-                if (Volatile.Read(ref instance._disposed) != 0) return;
-                instance._pendingServiceUpdates.StoreServices(services);
-            }
-
-            instance.ApplyPendingServiceUpdates(ServiceManager.Current);
-        }
         internal static List<MQTTServiceInfo> CreateServiceTokenSnapshot(Dictionary<CVServiceType, List<MQTTNodeService>> services)
         {
             List<MQTTServiceInfo> tokens = new();
@@ -487,21 +401,15 @@ namespace ColorVision.Engine.Services.RC
             }
         }
 
-        private bool TryGetUsableToken(out NodeToken? token)
+        private NodeToken? GetUsableToken()
         {
-            token = GetToken(out DateTime tokenReceivedTime);
-            if (token == null)
-                return false;
+            NodeToken? token = GetToken(out DateTime receivedAt);
+            if (token == null || !IsTokenExpiredOrExpiring(token, receivedAt))
+                return token;
 
-            if (IsTokenExpiredOrExpiring(token, tokenReceivedTime))
-            {
-                SetDisconnectedState();
-                RequestRegist();
-                token = null;
-                return false;
-            }
-
-            return true;
+            SetDisconnectedState();
+            RegistCore(force: false);
+            return null;
         }
 
         private static bool IsTokenExpiredOrExpiring(NodeToken token, DateTime tokenReceivedTime)
@@ -514,15 +422,7 @@ namespace ColorVision.Engine.Services.RC
             return DateTime.Now >= refreshAt;
         }
 
-        private bool RequestRegist()
-        {
-            return RegistCore(false);
-        }
-
-        public bool Regist()
-        {
-            return RegistCore(true);
-        }
+        public bool Regist() => RegistCore(force: true);
 
         private bool RegistCore(bool force, long? transportGeneration = null)
         {
@@ -544,8 +444,7 @@ namespace ColorVision.Engine.Services.RC
             if (connectionChanged)
                 NotifyConnectionStateChanged();
 
-            MQTTNodeServiceRegist reg = new(NodeName, AppId, AppSecret, SubscribeTopic, NodeType);
-            PublishAsyncClient(RCRegTopic, JsonConvert.SerializeObject(reg));
+            Publish(RCRegTopic, new MQTTNodeServiceRegist(NodeName, AppId, AppSecret, SubscribeTopic, NodeType));
             return true;
         }
 
@@ -607,60 +506,50 @@ namespace ColorVision.Engine.Services.RC
             }
         }
 
+        private void Publish(string topic, MQTTNodeServiceHeader request) =>
+            _ = MQTTControl.PublishAsyncClient(topic, JsonConvert.SerializeObject(request), false);
+
         public void QueryServices()
         {
-            if (TryGetUsableToken(out NodeToken? token) && token != null)
-            {
-                MQTTRCServicesQueryRequest reg = new(NodeName, null, token.AccessToken);
-                PublishAsyncClient(RCPublicTopic, JsonConvert.SerializeObject(reg));
-            }
+            if (GetUsableToken() is { } token)
+                Publish(RCPublicTopic, new MQTTRCServicesQueryRequest(NodeName, null, token.AccessToken));
         }
 
         public void QueryServiceStatus()
         {
-            if (TryGetUsableToken(out NodeToken? token) && token != null)
-            {
-                MQTTRCServiceStatusQueryRequest reg = new(NodeName, null, token.AccessToken);
-                PublishAsyncClient(RCPublicTopic, JsonConvert.SerializeObject(reg));
-            }
+            if (GetUsableToken() is { } token)
+                Publish(RCPublicTopic, new MQTTRCServiceStatusQueryRequest(NodeName, null, token.AccessToken));
         }
+
         private DateTime LastAliveTime = DateTime.MinValue;
+
         public void KeepLive()
         {
             if (Volatile.Read(ref _disposed) != 0)
                 return;
 
-            TimeSpan sp = DateTime.Now - LastAliveTime;
-            if (sp > MaxServerSilence)
+            if (DateTime.Now - LastAliveTime > MaxServerSilence)
             {
-                RequestRegist();
+                RegistCore(force: false);
                 return;
             }
-            if (!IsConnect)
+
+            if (!IsConnect || GetUsableToken() is not { } token)
                 return;
 
-            if (!TryGetUsableToken(out NodeToken? token) || token == null)
-                return;
-
-            List<DeviceHeartbeat> deviceStatues = new();
-            deviceStatues.Add(new DeviceHeartbeat(ClientDeviceCode, DeviceStatusType.Opened.ToString()));
-            string serviceHeartbeat = JsonConvert.SerializeObject(new MQTTServiceHeartbeat(NodeName, "", "", NodeType, ServiceName, deviceStatues, token.AccessToken, KeepAlivePeriodMilliseconds * 3 / 2));
-            PublishAsyncClient(RCHeartbeatTopic, serviceHeartbeat);
+            Publish(RCHeartbeatTopic, new MQTTServiceHeartbeat(NodeName, "", "", NodeType, ServiceName,
+                [new DeviceHeartbeat(ClientDeviceCode, DeviceStatusType.Opened.ToString())],
+                token.AccessToken, KeepAlivePeriodMilliseconds * 3 / 2));
             QueryServiceStatus();
         }
 
-        public void RestartServices(string? nodeType = null, string? svrCode =null)
+        public void RestartServices(string? nodeType = null, string? svrCode = null)
         {
             log.Info($"RestartServices {nodeType} {svrCode}");
-
-            if (TryGetUsableToken(out NodeToken? token) && token != null)
-            {
-                nodeType ??= string.Empty;
-                MQTTRCServicesRestartRequest reg = svrCode == null ? new(AppId, NodeName, nodeType, token.AccessToken) : new(AppId, NodeName, nodeType, token.AccessToken, svrCode);
-                PublishAsyncClient(RCAdminTopic, JsonConvert.SerializeObject(reg));
-            }
+            if (GetUsableToken() is { } token)
+                Publish(RCAdminTopic, new MQTTRCServicesRestartRequest(AppId, NodeName, nodeType ?? "", token.AccessToken, svrCode ?? ""));
         }
-        
+
         public void RestartServices(string nodeType, string svrCode, string devCode)
         {
             _ = TryRestartServices(nodeType, svrCode, devCode);
@@ -683,17 +572,15 @@ namespace ColorVision.Engine.Services.RC
 
             log.Info($"ReloadServiceDevices {nodeType} {serviceCode} Count:{targets.Length}");
 
-            MQTTControl transport;
             MqttClientOptions? options;
             long generation;
             lock (_reconnectLock)
             {
-                transport = MQTTControl;
-                options = transport.MQTTClient.Options;
+                options = MQTTControl.MQTTClient.Options;
                 generation = _transportGeneration;
             }
 
-            if (options == null || !IsConnect || !TryGetUsableToken(out NodeToken? token) || token == null || !CanDispatch())
+            if (options == null || !IsConnect || GetUsableToken() is not { } token || !CanDispatch())
             {
                 log.Warn($"RC device reload rejected before dispatch. Service:{serviceCode}");
                 return false;
@@ -707,7 +594,7 @@ namespace ColorVision.Engine.Services.RC
                 if (ownsRequest?.Invoke() == false) return false;
                 lock (_reconnectLock)
                 {
-                    if (!ReferenceEquals(transport, MQTTControl) || !ReferenceEquals(options, transport.MQTTClient.Options)
+                    if (!ReferenceEquals(options, MQTTControl.MQTTClient.Options)
                         || !IsCurrentTransportLocked(generation) || !IsConnect) return false;
 
                     NodeToken? current = GetToken(out DateTime receivedAt);
@@ -724,7 +611,7 @@ namespace ColorVision.Engine.Services.RC
                     foreach (string deviceCode in targets)
                     {
                         MQTTRCServicesRestartRequest request = new(AppId, NodeName, nodeType, token.AccessToken, serviceCode, deviceCode);
-                        if (!await transport.TryPublishOnConnectionAsync(connectionOptions, RCAdminTopic,
+                        if (!await MQTTControl.TryPublishOnConnectionAsync(connectionOptions, RCAdminTopic,
                             JsonConvert.SerializeObject(request), CanDispatch).ConfigureAwait(false))
                         {
                             log.Warn($"RC device reload source changed before dispatch. Service:{serviceCode}, Device:{deviceCode}");
@@ -736,7 +623,7 @@ namespace ColorVision.Engine.Services.RC
                     if (!sent) return;
                     await Task.Delay(2000).ConfigureAwait(false);
                     MQTTRCServicesQueryRequest query = new(NodeName, null, token.AccessToken);
-                    await transport.TryPublishOnConnectionAsync(connectionOptions, RCPublicTopic,
+                    await MQTTControl.TryPublishOnConnectionAsync(connectionOptions, RCPublicTopic,
                         JsonConvert.SerializeObject(query), CanDispatch).ConfigureAwait(false);
                 }
                 catch (Exception ex)
@@ -746,9 +633,7 @@ namespace ColorVision.Engine.Services.RC
             }
         }
 
-        public Task PublishAsyncClient(string topic, string json) => MQTTControl.PublishAsyncClient(topic, json, false);
-
-        public override void Dispose()
+        public void Dispose()
         {
             if (Interlocked.Exchange(ref _disposed, 1) != 0)
                 return;
@@ -761,7 +646,6 @@ namespace ColorVision.Engine.Services.RC
             }
             MQTTControl.ApplicationMessageReceivedAsync -= MqttClient_ApplicationMessageReceivedAsync;
             MQTTControl.MQTTConnectChanged -= MQTTControl_MQTTConnectChanged;
-            base.Dispose();
             GC.SuppressFinalize(this);
         }
     }

@@ -18,6 +18,7 @@ namespace Spectrum.Calibration
         private readonly SpectrometerManager _manager;
         private readonly CalibrationGroupConfig _workingConfig;
         private readonly string _serialNumber;
+        private readonly Guid _connection;
         private bool _updatingSelection = true;
         private bool _hasUnsavedChanges;
         private bool _saveInProgress;
@@ -26,6 +27,7 @@ namespace Spectrum.Calibration
         {
             _manager = manager;
             _serialNumber = manager.SerialNumber;
+            _connection = manager.Session.Id;
             _workingConfig = manager.CalibrationGroupConfig.Clone();
 
             InitializeComponent();
@@ -332,31 +334,12 @@ namespace Spectrum.Calibration
         {
             if (string.IsNullOrEmpty(_serialNumber))
                 return new SpectrumCalibrationApplyResult(false, LocalizedText.Get("CalibrationGroup_UnknownDevice"));
-            if (!string.Equals(_serialNumber, _manager.SerialNumber, StringComparison.Ordinal))
+            if (_manager.Session.Id != _connection || !string.Equals(_serialNumber, _manager.SerialNumber, StringComparison.Ordinal))
                 return new SpectrumCalibrationApplyResult(false, LocalizedText.Get("CalibrationGroup_DeviceChanged"));
-
-            CalibrationGroupConfig candidate = _workingConfig.Clone();
-            CalibrationGroup? group = candidate.ActiveGroup;
-            if (group == null)
+            if (_workingConfig.ActiveGroup == null)
                 return new SpectrumCalibrationApplyResult(false, LocalizedText.Get("CalibrationGroup_SelectGroup"));
 
-            SpectrumCalibrationApplyResult result = _manager.IsConnected
-                ? await _manager.ApplyCalibrationAsync(group.GroupName, group.WavelengthFile, group.MaguideFile).ConfigureAwait(false)
-                : SpectrumCalibrationApplyResult.Success;
-            if (!result.IsSuccess) return result;
-            if (!string.Equals(_serialNumber, _manager.SerialNumber, StringComparison.Ordinal))
-                return new SpectrumCalibrationApplyResult(false, LocalizedText.Get("CalibrationGroup_DeviceChanged"));
-            if (_manager.CommitCalibrationConfiguration(candidate, result.RequestVersion)) return result;
-
-            string saveError = _manager.LastOperationError;
-            if (_manager.IsConnected && _manager.IsCalibrationRequestCurrent(result.RequestVersion))
-            {
-                SpectrumCalibrationApplyResult restore = await _manager.RestoreConfiguredCalibrationAsync(result.RequestVersion).ConfigureAwait(false);
-                if (!restore.IsSuccess)
-                    saveError = $"{saveError}；恢复原标定失败：{restore.ErrorMessage}";
-            }
-
-            return new SpectrumCalibrationApplyResult(false, saveError);
+            return await _manager.Calibration.ApplyAsync(_workingConfig, _connection).ConfigureAwait(false);
         }
 
         protected override void OnClosing(CancelEventArgs e)

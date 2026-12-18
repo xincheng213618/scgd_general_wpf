@@ -29,7 +29,7 @@ public sealed class SpectrumHoverReadout
         string intensity = fluxMode
             ? $"{DisplayText.Get("光通量")} {Number(summary?.LuminousFlux, "G6")} lm"
             : $"{DisplayText.Get("亮度")} {Number(summary?.Luminance, "G6")} cd/m²";
-        content.Text = $"{record}\n{sample.Format(fluxMode ? "W/nm" : "W/(sr·m²·nm)")}\n"
+        content.Text = $"{record}\n{sample.Format(SpectrumPlotData.AbsoluteUnit(fluxMode))}\n"
             + $"CCT {Number(summary?.ColorTemperature, "0.0")} K    Duv {Number(summary?.Duv, "+0.00000;-0.00000;0.00000")}\n"
             + $"Ra {Number(summary?.Ra, "0.0")}    R9 {Number(r9, "0.0")}    {intensity}\n"
             + $"{DisplayText.Get("峰值波长")} {Number(summary?.PeakWavelength, "0.00")} nm    FWHM {Number(summary?.Fwhm, "0.00")} nm\n"

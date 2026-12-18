@@ -23,7 +23,7 @@ ColorVision 没有一个覆盖软件设置、设备资源、流程模板、消�
 | 流程与关联模板 | `TemplateFlow` 按工位配置来源保存流程。导出包还可能包含流程引用的其他模板 | [Flow 模板与持久化](../../04-api-reference/engine-components/template-flow-chain.md) |
 | POI 模板 | 本地工位使用 `ColorVision.Local.db`；MySQL 工位使用其已选数据库 | [数据库基础契约](../../04-api-reference/ui-components/ColorVision.Database.md) |
 | Engine 算法历史结果 | MySQL `t_scgd_algorithm_result_master` 与所属明细 DAO；`ImgFile` / `ResultImagFile` 是路径字段 | [结果展示链路](../../04-api-reference/engine-components/result-handoff-chain.md) |
-| Engine MQTT 消息记录 | `MessagesListManager` / `MsgRecordDataBaseHelper`，路径取 `MsgRecordManagerConfig.SqliteDbPath` | [MQTT 消息契约](../../02-developer-guide/engine-development/mqtt.md) |
+| Engine MQTT 消息记录 | 在“应用与工具”双击“Msg记录窗口”查询。`MessagesListManager` / `MsgRecordDataBaseHelper` 使用 `MsgRecordManagerConfig.SqliteDbPath` | [MQTT 消息契约](../../02-developer-guide/engine-development/mqtt.md) |
 | Flow 运行与节点诊断 | 旧节点写队列与 `FlowExecutionJournal` 共用 `FlowNodeRecordConfig.SqliteDbPath`，不是业务 MySQL | [Flow 运行诊断与中断恢复](../../04-api-reference/engine-components/flow-diagnostics.md) |
 | Socket 收发记录 | `SocketMessageManager.SqliteDbPath`，与 Engine MQTT 消息库分开 | [Socket 协议模块](../../04-api-reference/ui-components/ColorVision.SocketProtocol.md) |
 | Spectrum 测量结果 | `Plugins/Spectrum/Data/ViewResultManager.cs` 管理自身 SQLite | [Spectrum](../../04-api-reference/plugins/standard-plugins/spectrum.md) |

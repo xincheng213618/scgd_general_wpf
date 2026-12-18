@@ -1,13 +1,10 @@
 using FlowEngineLib.Base;
-using log4net;
 using ST.Library.UI.NodeEditor;
 
 namespace FlowEngineLib.Node.Algorithm;
 
 public class OLEDFindPixelDefectsForQuardImgNode : CVBaseServerNode
 {
-	private static readonly ILog logger = LogManager.GetLogger(typeof(OLEDFindPixelDefectsForQuardImgNode));
-
 	private string _OutputFileName;
 
 	[STNodeProperty("参数模板", "参数模板", true)]

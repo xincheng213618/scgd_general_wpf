@@ -18,14 +18,15 @@ public sealed class LegacyLoopFeedbackTests
         using var graph = new LoopGraph();
         LoopNode loop = graph.AddLoop("first-loop");
         using var control = graph.CreateControl();
-        Assert.True(control.TryStartNode(graph.Start.NodeName, serialNumber));
+        var run = control.StartReadyRun(graph.Start.NodeName, serialNumber);
         HeldFeedback retired = Assert.Single(graph.Start.Feedback);
         CVStartCFC firstAction = Assert.IsType<CVStartCFC>(graph.Start.GetCFC(serialNumber));
         Assert.Equal(1, ReadStep(loop));
 
-        control.StopNode(graph.Start.NodeName, serialNumber);
+        control.Stop();
+        Assert.Equal(FlowStatus.Canceled, run.Completion.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult().Status);
         Assert.True(firstAction.RuntimeResources.IsDisposed);
-        Assert.True(control.TryStartNode(graph.Start.NodeName, serialNumber));
+        control.StartReadyRun(graph.Start.NodeName, serialNumber);
         HeldFeedback active = Assert.Single(graph.Start.Feedback, item => !ReferenceEquals(item, retired));
         Assert.Equal(1, ReadStep(loop));
         var duplicate = new CVLoopCFC(ReadOutput(loop), loop.NodeName);
@@ -48,7 +49,7 @@ public sealed class LegacyLoopFeedbackTests
         LoopNode first = graph.AddLoop("first-loop");
         LoopNode second = graph.AddLoop("second-loop");
         using var control = graph.CreateControl();
-        Assert.True(control.TryStartNode(graph.Start.NodeName, "shared-loop-output"));
+        control.StartReadyRun(graph.Start.NodeName, "shared-loop-output");
         HeldFeedback firstFeedback = Assert.Single(graph.Start.Feedback, item => item.Packet.NodeName == first.NodeName);
         HeldFeedback secondFeedback = Assert.Single(graph.Start.Feedback, item => item.Packet.NodeName == second.NodeName);
         Assert.Same(firstFeedback.Source, secondFeedback.Source);
@@ -62,32 +63,36 @@ public sealed class LegacyLoopFeedbackTests
     });
 
     [Fact]
-    public void FinalCleanupCannotRemoveARetryStartedByTheCompletedCallback() => StaTest.Run(() =>
+    public Task FinalCleanupCannotRemoveARetryStartedOnCompletion() => WpfTestHost.Invoke(async () =>
     {
         const string serialNumber = "loop-completion-retry";
         using var graph = new LoopGraph();
         LoopNode loop = graph.AddLoop("completion-loop");
         loop.EndVal = 2;
         using var control = graph.CreateControl();
-        int completed = 0;
-        bool restarted = false;
-        control.Finished += (_, args) =>
-        {
-            if (args.Status == StatusTypeEnum.Completed && ++completed == 1)
-                restarted = control.TryStartNode(graph.Start.NodeName, serialNumber);
-        };
-        Assert.True(control.TryStartNode(graph.Start.NodeName, serialNumber));
+        var firstRun = await control.StartAsync(graph.Start.NodeName, serialNumber);
+        Assert.True(firstRun.Started);
+        Task<FlowEngineRun> restarting = RestartOnCompletionAsync();
         HeldFeedback first = Assert.Single(graph.Start.Feedback);
 
         first.Deliver();
 
-        Assert.True(restarted);
-        Assert.Equal(1, completed);
+        var retryRun = await restarting.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.True(retryRun.Started);
+        Assert.False(retryRun.Completion.IsCompleted);
         HeldFeedback retry = Assert.Single(graph.Start.Feedback, item => !ReferenceEquals(item, first));
         Assert.Equal(1, ReadStep(loop));
         retry.Deliver();
-        Assert.Equal(2, completed);
+        var secondResult = await retryRun.Completion.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.Equal(FlowStatus.Completed, secondResult.Status);
+        Assert.NotEqual((await firstRun.Completion).ExecutionId, secondResult.ExecutionId);
         Assert.Null(graph.Start.GetCFC(serialNumber));
+
+        async Task<FlowEngineRun> RestartOnCompletionAsync()
+        {
+            Assert.Equal(FlowStatus.Completed, (await firstRun.Completion.WaitAsync(TimeSpan.FromSeconds(5))).Status);
+            return await control.StartAsync(graph.Start.NodeName, serialNumber);
+        }
     });
 
     [Fact]
@@ -97,11 +102,12 @@ public sealed class LegacyLoopFeedbackTests
         using var graph = new LoopGraph();
         LoopNode loop = graph.AddLoop("stopped-loop");
         using var control = graph.CreateControl();
-        Assert.True(control.TryStartNode(graph.Start.NodeName, serialNumber));
+        var run = control.StartReadyRun(graph.Start.NodeName, serialNumber);
         HeldFeedback retired = Assert.Single(graph.Start.Feedback);
-        graph.Start.BeforeTerminalTransfer = () => Assert.True(graph.Start.TryStart(serialNumber));
+        graph.Start.BeforeTerminalTransfer = () => Assert.NotNull(graph.Start.TryStartRun(serialNumber));
 
-        control.StopNode(graph.Start.NodeName, serialNumber);
+        control.Stop();
+        Assert.Equal(FlowStatus.Canceled, run.Completion.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult().Status);
 
         CVStartCFC active = Assert.IsType<CVStartCFC>(graph.Start.GetCFC(serialNumber));
         HeldFeedback retry = Assert.Single(graph.Start.Feedback, item => !ReferenceEquals(item, retired));
@@ -119,9 +125,7 @@ public sealed class LegacyLoopFeedbackTests
         using var graph = new LoopGraph();
         LoopNode loop = graph.AddLoop("constructor-loop", throughCopyingNode);
         using var control = graph.CreateControl();
-        StatusTypeEnum? outcome = null;
-        control.Finished += (_, args) => outcome = args.Status;
-        Assert.True(control.TryStartNode(graph.Start.NodeName, serialNumber));
+        var run = control.StartReadyRun(graph.Start.NodeName, serialNumber);
         CVStartCFC root = Assert.IsType<CVStartCFC>(graph.Start.GetCFC(serialNumber));
         Assert.Equal(!throughCopyingNode, root.Data.ContainsKey(loop.NodeName));
         var next = new CVLoopCFC(graph.Start, serialNumber, loop.NodeName);
@@ -131,9 +135,9 @@ public sealed class LegacyLoopFeedbackTests
         Assert.Equal(2, ReadStep(loop));
         Deliver(duplicate);
         Assert.Equal(2, ReadStep(loop));
-        Assert.Null(outcome);
+        Assert.False(run.Completion.IsCompleted);
         Deliver(new CVLoopCFC(graph.Start, serialNumber, loop.NodeName));
-        Assert.Equal(StatusTypeEnum.Completed, outcome);
+        Assert.Equal(FlowStatus.Completed, run.Completion.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult().Status);
 
         void Deliver(CVLoopCFC feedback)
         {

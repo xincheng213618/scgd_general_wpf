@@ -3,7 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:i18n="clr-namespace:ColorVision.Engine"
         xmlns:properties="clr-namespace:ColorVision.Engine.Properties"
-        Title="{i18n:EngineLang Key='滤色轮配置'}" Width="620" Height="500" MinWidth="500" MinHeight="390"
+        Title="{i18n:EngineLang Key='滤色轮配置'}" Width="620" Height="580" MinWidth="500" MinHeight="390"
         WindowStartupLocation="CenterOwner" Background="{DynamicResource GlobalBackground}"
         SnapsToDevicePixels="True" UseLayoutRounding="True">
     <Window.Resources>
@@ -15,6 +15,11 @@
                 <Setter Property="CornerRadius" Value="8"/>
                 <Setter Property="Padding" Value="16,10"/>
                 <Setter Property="Margin" Value="0,0,4,10"/>
+            </Style>
+            <Style x:Key="WheelFieldLabel" TargetType="TextBlock">
+                <Setter Property="MinWidth" Value="120"/>
+                <Setter Property="VerticalAlignment" Value="Center"/>
+                <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
             </Style>
         </ResourceDictionary>
     </Window.Resources>
@@ -29,8 +34,7 @@
                 <StackPanel>
                     <TextBlock Text="{x:Static properties:Resources.DeviceConnection}" Style="{StaticResource SectionTitleStyle}"/>
                     <DockPanel MinHeight="28" Margin="0,3,0,3">
-                        <TextBlock Text="{x:Static properties:Resources.FrameDisplayName}" MinWidth="120" VerticalAlignment="Center"
-                                   Foreground="{DynamicResource GlobalTextBrush}"/>
+                        <TextBlock Text="{x:Static properties:Resources.FrameDisplayName}" Style="{StaticResource WheelFieldLabel}"/>
                         <TextBox x:Name="DisplayNameTextBox" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
                                  Margin="5,0,0,0" Style="{StaticResource TextBox.Small}"
                                  AutomationProperties.Name="{x:Static properties:Resources.FrameDisplayName}"/>
@@ -39,6 +43,41 @@
                     <StackPanel x:Name="AutoConnectField" Visibility="{Binding UseLocalCfwPort, Converter={StaticResource bool2VisibilityConverter1}}"/>
                     <StackPanel x:Name="DeviceFields"/>
                     <StackPanel x:Name="LicenseFields" Visibility="{Binding UseLocalCfwPort, Converter={StaticResource bool2VisibilityConverter1}}"/>
+                    <DockPanel MinHeight="28" Margin="0,3">
+                        <TextBlock Text="{x:Static properties:Resources.LabelFilterWheelCount}" Style="{StaticResource WheelFieldLabel}"/>
+                        <ComboBox x:Name="WheelCountSelector" SelectedItem="{Binding WheelCount, Mode=TwoWay}" IsEditable="False"
+                                  Style="{StaticResource ComboBox.Small}" Margin="5,0,0,0"
+                                  AutomationProperties.Name="{x:Static properties:Resources.LabelFilterWheelCount}"/>
+                    </DockPanel>
+                    <StackPanel x:Name="DualWheelFields">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding WheelCount}" Value="2">
+                                        <Setter Property="Visibility" Value="Visible"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <DockPanel MinHeight="28" Margin="0,3">
+                            <TextBlock x:Name="FirstWheelLabel" Text="{i18n:EngineLang Key='第一轮名称'}" Style="{StaticResource WheelFieldLabel}"/>
+                            <TextBox x:Name="FirstWheelNameBox" Text="{Binding FirstWheelName, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource TextBox.Small}"
+                                     Margin="5,0,0,0" AutomationProperties.LabeledBy="{Binding ElementName=FirstWheelLabel}"/>
+                        </DockPanel>
+                        <DockPanel MinHeight="28" Margin="0,3">
+                            <TextBlock x:Name="SecondWheelLabel" Text="{i18n:EngineLang Key='第二轮名称'}" Style="{StaticResource WheelFieldLabel}"/>
+                            <TextBox x:Name="SecondWheelNameBox" Text="{Binding SecondWheelName, UpdateSourceTrigger=PropertyChanged}" Style="{StaticResource TextBox.Small}"
+                                     Margin="5,0,0,0" AutomationProperties.LabeledBy="{Binding ElementName=SecondWheelLabel}"/>
+                        </DockPanel>
+                        <DockPanel MinHeight="28" Margin="0,3">
+                            <TextBlock x:Name="SecondWheelStartLabel" Text="{i18n:EngineLang Key='第二轮起始孔位'}" Style="{StaticResource WheelFieldLabel}"/>
+                            <TextBox x:Name="SecondWheelStartBox" Text="{Binding SecondWheelStart, UpdateSourceTrigger=PropertyChanged, ValidatesOnExceptions=True}"
+                                     Style="{StaticResource TextBox.Small}" Margin="5,0,0,0" AutomationProperties.LabeledBy="{Binding ElementName=SecondWheelStartLabel}"/>
+                        </DockPanel>
+                        <TextBlock Margin="0,4,0,3" TextWrapping="Wrap" Foreground="{DynamicResource GlobalTextBrush}" Opacity="0.75"
+                                   Text="{i18n:EngineLang Key='孔位从 0 开始。第二轮从指定孔位起算，例如 5 表示第一轮为 0–4，第二轮从 5 开始。'}"/>
+                    </StackPanel>
                 </StackPanel>
             </Border>
         </ScrollViewer>

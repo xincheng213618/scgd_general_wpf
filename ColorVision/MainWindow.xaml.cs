@@ -279,11 +279,13 @@ namespace ColorVision
             }));
 
             InitRightMenuItemPanel();
+            Closed += (_, _) => StatusBarManager.GetInstance().OnActiveDocumentChanged(null);
 
             // 窗口关闭时自动保存布局
             this.Closing += (s, e) =>
             {
-                if (!EditorDocumentService.TryCloseAllDocuments())
+                if (ApplicationUpdateOperation.IsPreparing
+                    || (!ApplicationUpdateOperation.IsCommitted && !EditorDocumentService.TryCloseAllDocuments()))
                 {
                     e.Cancel = true;
                     return;
@@ -346,17 +348,38 @@ namespace ColorVision
             }
         }
 
-        private void InitRightMenuItemPanel()
+        private void InitRightMenuItemPanel() =>
+            PopulateRightMenu(RightMenuItemPanel, AssemblyService.Instance.LoadImplementations<IRightMenuItemProvider>());
+
+        internal static void PopulateRightMenu(Panel panel, IEnumerable<IRightMenuItemProvider> providers)
         {
-            var allSettings = new List<MenuItemMetadata>();
-            foreach (var item in AssemblyService.Instance.LoadImplementations<IRightMenuItemProvider>())
+            var items = new List<(Type Provider, MenuItemMetadata Item)>();
+            foreach (IRightMenuItemProvider provider in providers)
             {
-                allSettings.AddRange(item.GetMenuItems());
+                try
+                {
+                    // A deferred iterator can throw on MoveNext or Dispose. Publish only complete contributions.
+                    var supplied = provider.GetMenuItems()?.ToArray();
+                    if (supplied == null) continue;
+                    foreach (var item in supplied)
+                    {
+                        if (item != null && item.Visibility == Visibility.Visible)
+                            items.Add((provider.GetType(), item));
+                    }
+                }
+                catch (Exception ex)
+                {
+                    log.Warn($"Cannot enumerate right menu provider '{provider.GetType().FullName}'.", ex);
+                }
             }
-            allSettings.Sort((a, b) => a.Order.CompareTo(b.Order));
-            foreach (var item in allSettings)
+
+            foreach (var (provider, item) in items.OrderBy(entry => entry.Item.Order))
             {
-                RightMenuItemPanel.Children.Add(CreateRightMenuButton(item));
+                try { panel.Children.Add(CreateRightMenuButton(item)); }
+                catch (Exception ex)
+                {
+                    log.Warn($"Cannot create right menu button '{item.Header}' from '{provider.FullName}'.", ex);
+                }
             }
         }
 
@@ -390,6 +413,10 @@ namespace ColorVision
 
         private static object? NormalizeRightMenuIcon(object? icon)
         {
+            // ContentPresenter may not attach the icon until the first layout, outside the provider guard.
+            if (icon is UIElement element && (LogicalTreeHelper.GetParent(element) != null || VisualTreeHelper.GetParent(element) != null))
+                throw new InvalidOperationException("A right menu icon must not be attached to another control.");
+
             switch (icon)
             {
                 case TextBlock textBlock:
@@ -449,8 +476,9 @@ namespace ColorVision
         public static async Task LoadIMainWindowInitialized()
         {
             Stopwatch stopwatch = Stopwatch.StartNew();
-            List<IMainWindowInitialized> initializers = AssemblyHandler.GetInstance().LoadImplementations<IMainWindowInitialized>();
-            IReadOnlyList<StartupInitializerResult> results = await MainWindowInitializerRunner.RunRequiredAsync(initializers);
+            var results = new List<StartupInitializerResult>();
+            List<IMainWindowInitialized> initializers = StartupInitializerDiscovery.Load<IMainWindowInitialized>(results);
+            results.AddRange(await MainWindowInitializerRunner.RunRequiredAsync(initializers));
             if (Application.Current is App app)
             {
                 app.StartupSession.AddResults(results);
@@ -459,11 +487,12 @@ namespace ColorVision
                 {
                     StartupRegistryChecker.Clear();
                     ApplicationUpdateScanProtection.CompleteAfterUpdateRestart();
-                    if (app.StartupSession.Readiness == StartupReadiness.Ready)
+                    if (app.StartupSession.Readiness == StartupReadiness.Ready && app.InterruptedUpdate is { } interrupted)
+                        ApplicationUpdateJournal.Acknowledge(AppContext.BaseDirectory, interrupted.Intent.OperationId);
+                    if (app.StartupSession.Readiness == StartupReadiness.Ready && app.CanCreateAutomaticSnapshotAfterHealthyStartup)
                     {
-                        PluginRecoveryBackupService.Instance.ScheduleHealthyStartupBackups();
-                        if (app.CanCreateAutomaticSnapshotAfterHealthyStartup)
-                            ApplicationSnapshotService.Instance.ScheduleHealthyStartupAutomaticSnapshot();
+                        PluginRecoveryBackupService.Instance.ScheduleHealthyStartupBackups(app.StartupPluginReport);
+                        ApplicationSnapshotService.Instance.ScheduleHealthyStartupAutomaticSnapshot();
                     }
                     log.Info($"Startup readiness={app.StartupSession.Readiness}. Failures={app.StartupSession.Results.Count(item => !item.Succeeded)}.");
                 }

@@ -228,10 +228,10 @@ namespace ColorVision.Engine.Templates.POI
                 ListView1.SelectedItem = e;
                 ListView1.ScrollIntoView(e);
             };
-            if (ImageView.IEditorToolFactory.GetIEditorTool<CircleManager>() is CircleManager circleManager)
-                circleManager.Config.IsContinuous = true;
-            if (ImageView.IEditorToolFactory.GetIEditorTool<RectangleManager>() is RectangleManager rectangleManager)
-                rectangleManager.Config.IsContinuous = true;
+            if (ImageView.IEditorToolFactory.GetToolBySlot(EditorToolSlots.Circle) is IContinuousDrawingTool circle)
+                circle.IsContinuous = true;
+            if (ImageView.IEditorToolFactory.GetToolBySlot(EditorToolSlots.Rectangle) is IContinuousDrawingTool rectangle)
+                rectangle.IsContinuous = true;
 
             ListView1.ContextMenu = new ContextMenu();
             MoveUpCommand = new RelayCommand(a => MoveUp(), a => GetSelectedDrawingVisualIndex() > 0);

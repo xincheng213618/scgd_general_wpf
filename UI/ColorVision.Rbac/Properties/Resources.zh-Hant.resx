@@ -97,9 +97,6 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=2.0.3500.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
-  <data name="上传图像与文件，分享给任何一台电脑" xml:space="preserve">
-    <value>上傳圖像與文件，分享給任何一臺電腦</value>
-  </data>
   <data name="云盘" xml:space="preserve">
     <value>雲盤</value>
   </data>
@@ -121,35 +118,14 @@
   <data name="打开网页" xml:space="preserve">
     <value>打開網頁</value>
   </data>
-  <data name="持有链接或二维码的人均可下载。到期后需重新上传。" xml:space="preserve">
-    <value>持有鏈接或二維碼的人均可下載。到期後需重新上傳。</value>
-  </data>
-  <data name="无需账号，上传文件并通过链接或二维码分享" xml:space="preserve">
-    <value>無需賬號，上傳文件並通過鏈接或二維碼分享</value>
-  </data>
   <data name="暂停上传" xml:space="preserve">
     <value>暫停上傳</value>
-  </data>
-  <data name="本机上传记录 · 可拖入文件或文件夹" xml:space="preserve">
-    <value>本機上傳記錄 · 可拖入文件或文件夾</value>
   </data>
   <data name="移除本机记录" xml:space="preserve">
     <value>移除本機記錄</value>
   </data>
   <data name="继续 / 重试选中项" xml:space="preserve">
     <value>繼續 / 重試選中項</value>
-  </data>
-  <data name="选择已完成的文件，即可生成分享二维码。" xml:space="preserve">
-    <value>選擇已完成的文件，即可生成分享二維碼。</value>
-  </data>
-  <data name="选择文件" xml:space="preserve">
-    <value>選擇文件</value>
-  </data>
-  <data name="选择文件夹" xml:space="preserve">
-    <value>選擇文件夾</value>
-  </data>
-  <data name="隐藏窗口并继续上传，可从用户中心重新打开" xml:space="preserve">
-    <value>隱藏窗口並繼續上傳，可從用戶中心重新打開</value>
   </data>
   <data name="RBAC 数据库初始化失败: {0}&#10;&#10;数据库路径: {1}" xml:space="preserve">
     <value>RBAC 數據庫初始化失敗: {0}
@@ -158,9 +134,6 @@
   </data>
   <data name="{0:yyyy-MM-dd} · {1:N0} 次流程" xml:space="preserve">
     <value>{0:yyyy-MM-dd} · {1:N0} 次流程</value>
-  </data>
-  <data name="上传完成后会显示下载链接和二维码。" xml:space="preserve">
-    <value>上傳完成後會顯示下載鏈接和二維碼。</value>
   </data>
   <data name="不能删除当前登录的用户。" xml:space="preserve">
     <value>不能刪除當前登錄的用戶。</value>
@@ -191,9 +164,6 @@
   </data>
   <data name="保存用户详情时出现异常：" xml:space="preserve">
     <value>保存用戶詳情時出現異常：</value>
-  </data>
-  <data name="分享已过期，请重新添加文件并上传。" xml:space="preserve">
-    <value>分享已過期，請重新添加文件並上傳。</value>
   </data>
   <data name="分享链接已复制，可发送给其他人。" xml:space="preserve">
     <value>分享鏈接已複製，可發送給其他人。</value>
@@ -416,9 +386,6 @@
   </data>
   <data name="禁用用户失败: {0}" xml:space="preserve">
     <value>禁用用戶失敗: {0}</value>
-  </data>
-  <data name="移除后将不再保留这条本机续传记录和分享链接。已发送的分享在到期前仍然有效。" xml:space="preserve">
-    <value>移除後將不再保留這條本機續傳記錄和分享鏈接。已發送的分享在到期前仍然有效。</value>
   </data>
   <data name="编辑用户角色 - {0}" xml:space="preserve">
     <value>編輯用戶角色 - {0}</value>

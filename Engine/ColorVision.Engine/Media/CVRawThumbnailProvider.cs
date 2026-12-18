@@ -26,7 +26,7 @@ namespace ColorVision.Engine.Media
         // The band check follows OpenCV 5.0's CPU area weights. Its opt-in IPP approximation has different weights.
         private static readonly Lazy<bool> CanCheckFloatAreaBands = new(() => Cv2.GetVersionString() == "5.0.0"
             && !(Environment.GetEnvironmentVariable("OPENCV_IPP")?.StartsWith("ne", StringComparison.OrdinalIgnoreCase) ?? false));
-        // Bound mapped pages and native conversion buffers across every browser and direct caller.
+        // Bound mapped pages and native conversion buffers across all callers.
         private static readonly SemaphoreSlim DecodeSlots = new(2, 2);
 
         // Cache the supported extensions from the attribute for CanHandle consistency
@@ -150,8 +150,7 @@ namespace ColorVision.Engine.Media
             }
         }
 
-        // MultiImageViewer indexes thumbnails by disk metadata. A previously opened CVRAW cache
-        // entry may contain different pixels after an external rewrite of the file.
+        // Read disk pixels because a previously opened CVRAW may still be cached after an external rewrite.
         private static FileStream OpenThumbnailSource(string filePath)
             => new(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
 

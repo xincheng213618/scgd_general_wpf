@@ -7,7 +7,7 @@ using System.Threading.Tasks;
 
 namespace ColorVision.Engine.MQTT
 {
-    public class MqttInitializer : InitializerBase, IInitializerDependencies
+    public class MqttInitializer : ServiceRecoveryInitializer, IInitializerDependencies
     {
         private const string MosquittoServiceName = "mosquitto";
         private static readonly ILog log = LogManager.GetLogger(typeof(MqttInitializer));
@@ -27,6 +27,7 @@ namespace ColorVision.Engine.MQTT
                 log.Info($"Detected the mosquitto service with status {status}.");
                 if (status == ServiceControllerStatus.Stopped || status == ServiceControllerStatus.Paused)
                 {
+                    if (!ServiceHostAvailable) return;
                     ServiceHostResponse response = await ColorVisionServiceHostClient.Default.StartServiceAsync(
                         MosquittoServiceName,
                         timeoutSeconds: 45,

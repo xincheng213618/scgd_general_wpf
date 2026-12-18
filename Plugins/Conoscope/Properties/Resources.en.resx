@@ -332,17 +332,11 @@
   <data name="TipAdvancedExport" xml:space="preserve">
     <value>Open advanced export</value>
   </data>
-  <data name="TipSelectedFocusPoint" xml:space="preserve">
-    <value>Currently selected focus point</value>
-  </data>
   <data name="TipFocusPoiTemplate" xml:space="preserve">
     <value>Focus point POI template</value>
   </data>
   <data name="TipSaveFocusPoiTemplate" xml:space="preserve">
     <value>Save current focus points to a POI template</value>
-  </data>
-  <data name="TipManageFocusPoiTemplate" xml:space="preserve">
-    <value>Manage POI templates</value>
   </data>
   <data name="TbCircleFitTip" xml:space="preserve">
     <value>Fit to the effective circular area</value>
@@ -484,17 +478,11 @@
   <data name="MsgSelectExportFolder" xml:space="preserve">
     <value>Select export folder</value>
   </data>
+  <data name="MeasurementSelectionChanged" xml:space="preserve">
+    <value>The image, field of view, or reference data changed. The operation stopped. Check the current image and try again.</value>
+  </data>
   <data name="MsgExportFailed" xml:space="preserve">
     <value>Export failed: {0}</value>
-  </data>
-  <data name="MsgSelectAzimuthFirst" xml:space="preserve">
-    <value>Please select an azimuth first</value>
-  </data>
-  <data name="MsgSelectPolarFirst" xml:space="preserve">
-    <value>Please select a polar angle first</value>
-  </data>
-  <data name="MsgNoFixedLightSource" xml:space="preserve">
-    <value>Current color difference base is not a fixed light source</value>
   </data>
   <data name="MsgInvalidCustomUV" xml:space="preserve">
     <value>Please enter valid custom u/v base coordinates</value>
@@ -526,23 +514,11 @@
   <data name="TbCircleTip" xml:space="preserve">
     <value>Draw new focus point circles only</value>
   </data>
-  <data name="TbEdit" xml:space="preserve">
-    <value>Edit</value>
-  </data>
-  <data name="TbEditTip" xml:space="preserve">
-    <value>Select and drag existing focus point circles</value>
-  </data>
   <data name="TbEraserTip" xml:space="preserve">
     <value>Box-select to erase focus point circles</value>
   </data>
   <data name="TbCalcTip" xml:space="preserve">
     <value>Calculate all focus points</value>
-  </data>
-  <data name="TbClearAll" xml:space="preserve">
-    <value>Clear</value>
-  </data>
-  <data name="TbClearAllTip" xml:space="preserve">
-    <value>Clear all focus points</value>
   </data>
   <data name="PanelColorDiff" xml:space="preserve">
     <value>Color Diff</value>
@@ -697,15 +673,6 @@
   <data name="HintSectionExport" xml:space="preserve">
     <value>Tip: Section export only exports a single cross-section at the specified angle</value>
   </data>
-  <data name="MsgSelectOneChannel" xml:space="preserve">
-    <value>Please select at least one channel</value>
-  </data>
-  <data name="MsgSelectOneExportMode" xml:space="preserve">
-    <value>Please select at least one export mode</value>
-  </data>
-  <data name="MsgSettingsError" xml:space="preserve">
-    <value>Settings error: {0}</value>
-  </data>
   <data name="MsgInvalidAzimuthStep" xml:space="preserve">
     <value>Azimuth step must be between 0.1 and 180</value>
   </data>
@@ -722,7 +689,7 @@
     <value>Azimuth section angle must be between 0 and 180</value>
   </data>
   <data name="MsgInvalidPolarSection" xml:space="preserve">
-    <value>Polar section angle must be between 0 and 80</value>
+    <value>Enter a polar section angle between 0° and {0}°.</value>
   </data>
   <data name="GroupBoxSamplingSettings" xml:space="preserve">
     <value>Sampling Settings</value>
@@ -880,6 +847,9 @@
   <data name="SlotBlack" xml:space="preserve">
     <value>Black</value>
   </data>
+  <data name="MsgSlotNotUpdated" xml:space="preserve">
+    <value>{0} was not updated. Calculations still use the previous recording from {1}.</value>
+  </data>
   <data name="MsgSlotRecordedDetail" xml:space="preserve">
     <value>{0} recorded
 Source: {1}
@@ -1035,20 +1005,38 @@ Count: {2}</value>
   <data name="MsgPreprocessFailedDetail" xml:space="preserve">
     <value>Failed to apply preprocess: {0}</value>
   </data>
+  <data name="FocusTemplateChanged" xml:space="preserve">
+    <value>The template changed or cannot be replaced. Select it again to review its points, or save a new copy.</value>
+  </data>
+  <data name="FocusTemplateCopy" xml:space="preserve">
+    <value>“{0}” contains other shapes, uses dynamic points, or has a different canvas size. Save the current circles as a new template and keep the original?</value>
+  </data>
+  <data name="FocusTemplateReadFailed" xml:space="preserve">
+    <value>Cannot read POI templates. Check the workstation’s template storage and try again.</value>
+  </data>
+  <data name="FocusTemplateRefreshFailed" xml:space="preserve">
+    <value>“{0}” was saved, but the list could not be refreshed. Reopen the list to check the template.</value>
+  </data>
+  <data name="FocusTemplateReplace" xml:space="preserve">
+    <value>Replace the points in “{0}”? Choose Yes to update the original or No to save a new copy.</value>
+  </data>
+  <data name="ConfigHostCannotPersist" xml:space="preserve">
+    <value>The configuration service cannot confirm writes. The settings were not saved.</value>
+  </data>
+  <data name="ConfigPublishFailed" xml:space="preserve">
+    <value>Settings were saved, but some changes could not be applied to this session. Restart the application to check them. {0}</value>
+  </data>
+  <data name="ConfigSectionSaveFailed" xml:space="preserve">
+    <value>Could not save configuration section {0}. Previously written sections remain saved. {1}</value>
+  </data>
+  <data name="InvalidReferencePlane" xml:space="preserve">
+    <value>Reference planes must be non-empty single-channel images. U and V must have the same dimensions.</value>
+  </data>
   <data name="MsgFocusPoiTemplateSaved" xml:space="preserve">
     <value>Saved focus points to POI template: {0}</value>
   </data>
-  <data name="MsgFocusPoiTemplateSaveRequiresDatabase" xml:space="preserve">
-    <value>Database is not connected. Cannot save the POI template.</value>
-  </data>
-  <data name="MsgFocusPoiTemplateCreateFailed" xml:space="preserve">
-    <value>Failed to create the POI template.</value>
-  </data>
   <data name="MsgFocusPoiTemplateSaveFailedCheckLog" xml:space="preserve">
     <value>Save failed. Check the log for details.</value>
-  </data>
-  <data name="MsgFocusPoiTemplateSaveFailedDetail" xml:space="preserve">
-    <value>Failed to save: {0}</value>
   </data>
   <data name="TitleFocusPointPolarEditor" xml:space="preserve">
     <value>Focus Point Polar Editor</value>
@@ -1134,12 +1122,20 @@ Count: {2}</value>
   <data name="MsgContrastReferenceImageSizeMismatch" xml:space="preserve">
     <value>The {0} reference image size does not match the current image. Please save the reference again.</value>
   </data>
-  <data name="MsgFocusPointDisplayInfoNotFound" xml:space="preserve">
-    <value>Display info for focus point {0} was not found.</value>
+  <data name="MsgFocusCircleSampling" xml:space="preserve">
+    <value>Ellipses use a circular ROI with the horizontal radius</value>
   </data>
-  <data name="MsgMeasurementCaptureMissingFocusPoint" xml:space="preserve">
-    <value>Focus point {1} is missing in {0} data.
-Source: {2}</value>
+  <data name="MsgMeasurementDuplicateFocusPoint" xml:space="preserve">
+    <value>Focus point “{1}” occurs more than once in {0}. Give each point a unique name and record again.</value>
+  </data>
+  <data name="MsgMeasurementOrderMatch" xml:space="preserve">
+    <value>The multi-point records have no names in common. Points were paired in the order recorded. Check that their positions match.</value>
+  </data>
+  <data name="MsgMeasurementPartialMatch" xml:space="preserve">
+    <value>Only shared points were used for the calculation ({0} matched, {1} unmatched by name).</value>
+  </data>
+  <data name="MsgMeasurementSinglePoint" xml:space="preserve">
+    <value>The single-point measurements from {0} were used in every group.</value>
   </data>
 <data name="Conoscope_AllFocusPoints" xml:space="preserve"><value>All Focus Points</value></data><data name="Conoscope_AngleDegrees" xml:space="preserve"><value>Angle (°)</value></data><data name="Conoscope_CalculateAllFocusPoints" xml:space="preserve"><value>Calculate All Focus Points</value></data><data name="Conoscope_CalculateFocusPoint" xml:space="preserve"><value>Calculate Focus Point: {0}</value></data><data name="Conoscope_CircleAngleDegrees" xml:space="preserve"><value>Circle Angle (°)</value></data><data name="Conoscope_CircleDistributionTitle" xml:space="preserve"><value>Polar {0}° {1} Circle Distribution</value></data><data name="Conoscope_ClearAllFocusPoints" xml:space="preserve"><value>Clear All Focus Points</value></data><data name="Conoscope_ClearFocusPoint" xml:space="preserve"><value>Clear Focus Point</value></data><data name="Conoscope_ContrastChannel" xml:space="preserve"><value>Contrast</value></data><data name="Conoscope_ContrastNeedsReference" xml:space="preserve"><value>Contrast channel requires saving white or black field reference first</value></data><data name="Conoscope_ContrastReferenceImage" xml:space="preserve"><value>Contrast Reference Image</value></data><data name="Conoscope_CvcieFileFilter" xml:space="preserve"><value>CIE measurement files (*.cvcie;*.cvraw)|*.cvcie;*.cvraw</value></data><data name="Conoscope_EditByAngleLength" xml:space="preserve"><value>Edit by Angle/Length...</value></data><data name="Conoscope_FocusPointInfo" xml:space="preserve"><value>{0}  Azimuth {1:F2}°  Polar {2:F2}°  R {3:F1}px/{4:F2}°</value></data><data name="Conoscope_FocusPointTemplateName" xml:space="preserve"><value>ConoscopeFocusPoint_{0}</value></data><data name="Conoscope_PolarDistributionTitle" xml:space="preserve"><value>Azimuth {0}° {1} Distribution</value></data><data name="Conoscope_ScaleCoefficientNotConfigured" xml:space="preserve"><value>Observation camera scale coefficient not configured</value></data><data name="Conoscope_TestAreaNotDisplayed" xml:space="preserve"><value>Test area not displayed</value></data><data name="Conoscope_VReferenceImage" xml:space="preserve"><value>v Reference Image</value></data><data name="Conoscope_TestAreaSizeInvalid" xml:space="preserve"><value>Test area size is invalid</value></data><data name="Con_Category_FocusPoint" xml:space="preserve"><value>Focus Point</value></data><data name="Con_Category_Position" xml:space="preserve"><value>Position</value></data><data name="Con_Category_Size" xml:space="preserve"><value>Size</value></data><data name="Con_Category_CoordAxis" xml:space="preserve"><value>Coordinate Axis</value></data><data name="Con_Category_RefLine" xml:space="preserve"><value>Reference Line</value></data><data name="Con_Category_Mask" xml:space="preserve"><value>Mask</value></data><data name="Con_Category_Text" xml:space="preserve"><value>Text</value></data><data name="Con_Category_Export" xml:space="preserve"><value>Export</value></data><data name="Con_Category_Preprocess" xml:space="preserve"><value>Preprocessing</value></data><data name="Con_Category_Filter" xml:space="preserve"><value>Filter</value></data><data name="Con_Category_Dust" xml:space="preserve"><value>Dust Removal</value></data><data name="Con_Category_Model" xml:space="preserve"><value>Model</value></data><data name="Con_Category_ObserveCam" xml:space="preserve"><value>Observation Camera</value></data><data name="Con_FP_Name" xml:space="preserve"><value>Name</value></data><data name="Con_FP_Azimuth" xml:space="preserve"><value>Azimuth(°)</value></data><data name="Con_FP_Polar" xml:space="preserve"><value>Polar Angle(°)</value></data><data name="Con_FP_Distance" xml:space="preserve"><value>Distance(px)</value></data><data name="Con_FP_RadiusPx" xml:space="preserve"><value>Radius(px)</value></data><data name="Con_FP_RadiusDeg" xml:space="preserve"><value>Radius(°)</value></data><data name="Con_Axis_EnableInteract" xml:space="preserve"><value>Enable Interaction</value></data><data name="Con_Axis_MaxAngle" xml:space="preserve"><value>Max Angle</value></data><data name="Con_Axis_CenterX" xml:space="preserve"><value>Center X</value></data><data name="Con_Axis_CenterY" xml:space="preserve"><value>Center Y</value></data><data name="Con_Axis_Radius" xml:space="preserve"><value>Axis Radius</value></data><data name="Con_Axis_AzimuthStep" xml:space="preserve"><value>Azimuth Step</value></data><data name="Con_Axis_PolarStep" xml:space="preserve"><value>Polar Step</value></data><data name="Con_Axis_LineWidth" xml:space="preserve"><value>Line Width</value></data><data name="Con_Axis_Color" xml:space="preserve"><value>Axis Color</value></data><data name="Con_Axis_RefMode" xml:space="preserve"><value>Reference Mode</value></data><data name="Con_Axis_RefAzimuth" xml:space="preserve"><value>Reference Azimuth</value></data><data name="Con_Axis_RefPolar" xml:space="preserve"><value>Reference Polar</value></data><data name="Con_Axis_RefLineWidth" xml:space="preserve"><value>Reference Line Width</value></data><data name="Con_Axis_RefColor" xml:space="preserve"><value>Reference Line Color</value></data><data name="Con_Axis_ShowMask" xml:space="preserve"><value>Show Mask</value></data><data name="Con_Axis_MaskOpacity" xml:space="preserve"><value>Mask Opacity(0-255)</value></data><data name="Con_Axis_MaskColor" xml:space="preserve"><value>Mask Color</value></data><data name="Con_Axis_ShowText" xml:space="preserve"><value>Show Text</value></data><data name="Con_Axis_TextSize" xml:space="preserve"><value>Text Size</value></data><data name="Con_Axis_TextColor" xml:space="preserve"><value>Text Color</value></data><data name="Con_Axis_AzimuthLine" xml:space="preserve"><value>Azimuth Line</value></data><data name="Con_Axis_PolarCircle" xml:space="preserve"><value>Polar Circle</value></data><data name="Con_Cfg_DisplayChannel" xml:space="preserve"><value>Display Channel</value></data><data name="Con_Cfg_PseudoColor" xml:space="preserve"><value>Pseudo Color Map</value></data><data name="Con_Cfg_UsePseudoColor" xml:space="preserve"><value>Use Pseudo Color</value></data><data name="Con_Cfg_SampleInterval" xml:space="preserve"><value>Current Curve Sample Interval(deg)</value></data><data name="Con_Cfg_ExportMetadata" xml:space="preserve"><value>Current Curve Export Metadata</value></data><data name="Con_Cfg_Decimals" xml:space="preserve"><value>Export Data Decimal Places</value></data><data name="Con_Cfg_FixNonPositiveXYZ" xml:space="preserve"><value>Fix Non-positive XYZ on Load</value></data><data name="Con_Cfg_FilterType" xml:space="preserve"><value>Filter Type</value></data><data name="Con_Cfg_KernelSize" xml:space="preserve"><value>Kernel Size</value></data><data name="Con_Cfg_GaussianSigma" xml:space="preserve"><value>Gaussian Sigma</value></data><data name="Con_Cfg_BilateralD" xml:space="preserve"><value>Bilateral d</value></data><data name="Con_Cfg_BilateralSigmaColor" xml:space="preserve"><value>Bilateral SigmaColor</value></data><data name="Con_Cfg_BilateralSigmaSpace" xml:space="preserve"><value>Bilateral SigmaSpace</value></data><data name="Con_Cfg_EnableDust" xml:space="preserve"><value>Enable Dust Removal</value></data><data name="Con_Cfg_DustType" xml:space="preserve"><value>Dust Type</value></data><data name="Con_Cfg_DetectThreshold" xml:space="preserve"><value>Detection Threshold(%)</value></data><data name="Con_Cfg_MinArea" xml:space="preserve"><value>Min Area(px)</value></data><data name="Con_Cfg_MaxArea" xml:space="preserve"><value>Max Area(px)</value></data><data name="Con_Cfg_RepairRadius" xml:space="preserve"><value>Repair Radius(px)</value></data><data name="Con_Model_FOV" xml:space="preserve"><value>FOV Angle(deg)</value></data><data name="Con_Model_Pixels" xml:space="preserve"><value>Full Pixels(px)</value></data><data name="Con_Model_Coefficient" xml:space="preserve"><value>ConoscopeCoefficient(deg/px)</value></data><data name="Con_Model_EnableObsCam" xml:space="preserve"><value>Enable Observation Camera</value></data><data name="Con_Model_SizeCoeff" xml:space="preserve"><value>Size Coefficient(mm/px)</value></data><data name="Con_Model_CenterX" xml:space="preserve"><value>Center X(px)</value></data><data name="Con_Model_CenterY" xml:space="preserve"><value>Center Y(px)</value></data>
   <data name="RibbonCollapseCommands" xml:space="preserve"><value>Collapse ribbon</value></data>
@@ -1261,9 +1257,6 @@ Choose No to discard changes, or Cancel to return.</value>
   </data>
   <data name="ExportEstimateFormat" xml:space="preserve">
     <value>About {0:N0} samples, estimated CSV size {1:N1} MiB (depends on values).</value>
-  </data>
-  <data name="ExportEstimateInvalid" xml:space="preserve">
-    <value>Enter valid steps to estimate the export size.</value>
   </data>
   <data name="ExportInvalidPrefix" xml:space="preserve">
     <value>Enter a valid file-name prefix without paths or invalid file-name characters.</value>

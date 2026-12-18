@@ -4,6 +4,7 @@ using ColorVision.Engine.Services.Devices;
 using ColorVision.Engine.Services.Devices.Calibration;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Configs;
+using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.CfwPort;
 using ColorVision.Engine.Services.Devices.PG;
 using ColorVision.Engine.Services.Devices.Sensor;
@@ -66,6 +67,9 @@ public class LocalDeviceDisplayConfigTests
                 nameof(DisplayCameraConfig.UseLocalCamera),
                 nameof(DisplayCameraConfig.HikCaptureBayerMode),
                 nameof(DisplayCameraConfig.UseMotorReadbackForVid),
+                nameof(DisplayCameraConfig.UseUniqueAutoFocusPosition),
+                nameof(DisplayCameraConfig.FocusFitMode),
+                nameof(DisplayCameraConfig.FitScoreTolerancePercent),
                 nameof(DisplayCameraConfig.SaveLocalAutoFocusChart),
                 nameof(DisplayCameraConfig.LocalAutoFocusChartDirectory)
             ];
@@ -78,12 +82,22 @@ public class LocalDeviceDisplayConfigTests
             config.HikOutputBgr = false;
             config.SaveLocalCaptureFiles = false;
             var draft = new CameraAcquisitionSettingsDraft(config);
+            var legacy = JsonConvert.DeserializeObject<DisplayCameraConfig>("{}")!;
+            Assert.Equal(1, legacy.FitScoreTolerancePercent);
+            Assert.False(legacy.UseUniqueAutoFocusPosition);
+            Assert.False(draft.Settings.UseUniqueAutoFocusPosition);
+            Assert.Equal(FocusFitMode.FullRangeQuadratic, legacy.FocusFitMode);
+            Assert.Equal(FocusFitMode.FullRangeQuadratic, draft.Settings.FocusFitMode);
+            Assert.Equal(1, draft.Settings.FitScoreTolerancePercent);
             Assert.False(draft.Apply(config));
             Assert.Equal(config.LocalAutoFocusChartDirectory, draft.Settings.LocalAutoFocusChartDirectory);
             Assert.Equal(HikBayerQuality.AcceleratedQ2, draft.Settings.HikCaptureBayerMode);
 
             draft.Settings.UseLocalCamera = false;
             draft.Settings.HikCaptureBayerMode = HikBayerQuality.Fast;
+            draft.Settings.UseUniqueAutoFocusPosition = true;
+            draft.Settings.FocusFitMode = FocusFitMode.LocalFivePointQuadratic;
+            draft.Settings.FitScoreTolerancePercent = 0.5;
             draft.Settings.SaveLocalAutoFocusChart = true;
             draft.Settings.LocalAutoFocusChartDirectory = string.Empty;
             Assert.True(config.UseLocalCamera);
@@ -108,11 +122,31 @@ public class LocalDeviceDisplayConfigTests
             Assert.False(restored.HikOutputBgr);
             Assert.False(restored.SaveLocalCaptureFiles);
             Assert.False(restored.UseMotorReadbackForVid);
+            Assert.True(restored.UseUniqueAutoFocusPosition);
+            Assert.True(LocalCameraMotorTests.Settings().WithCameraPreferences(restored).UseUniqueAutoFocusPosition);
+            Assert.False(restoredManager.GetDisplayConfig<DisplayCameraConfig>("other-camera").UseUniqueAutoFocusPosition);
+            Assert.Equal(FocusFitMode.LocalFivePointQuadratic, restored.FocusFitMode);
+            Assert.Equal(FocusFitMode.LocalFivePointQuadratic, LocalCameraMotorTests.Settings().WithCameraPreferences(restored).FitMode);
+            Assert.Equal(FocusFitMode.FullRangeQuadratic, restoredManager.GetDisplayConfig<DisplayCameraConfig>("other-camera").FocusFitMode);
+            Assert.Equal(0.5, restored.FitScoreTolerancePercent);
+            Assert.Equal(0.5, LocalCameraMotorTests.Settings().WithCameraPreferences(restored).FitScoreTolerancePercent);
+            Assert.Equal(1, restoredManager.GetDisplayConfig<DisplayCameraConfig>("other-camera").FitScoreTolerancePercent);
             Assert.True(restored.SaveLocalAutoFocusChart);
             Assert.Empty(restored.LocalAutoFocusChartDirectory);
             Assert.Equal(75, restored.TakePictureDelay);
             Assert.Equal(HikBayerQuality.Fast, new CameraAcquisitionSettingsDraft(restored).Settings.HikCaptureBayerMode);
         });
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void LegacyHikIpToggleIsIgnoredWithoutChangingOtherCameraPreferences(bool oldValue)
+    {
+        var json = new JObject { ["AutoAdaptHikCameraIp"] = oldValue, ["UseHikMvs"] = false };
+        var config = json.ToObject<DisplayCameraConfig>()!;
+        Assert.False(config.UseHikMvs);
+        Assert.Null(JObject.FromObject(config)["AutoAdaptHikCameraIp"]);
     }
 
     [Theory]
@@ -149,6 +183,7 @@ public class LocalDeviceDisplayConfigTests
                     window.Show();
                     var section = Assert.IsType<StackPanel>(window.FindName("AcquisitionFields"));
                     var fields = section.Children.OfType<DockPanel>().ToDictionary(field => Assert.IsAssignableFrom<PropertyInfo>(field.Tag).Name);
+                    Assert.DoesNotContain("AutoAdaptHikCameraIp", fields.Keys);
                     var quality = Assert.Single(fields[nameof(DisplayCameraConfig.HikCaptureBayerMode)].Children.OfType<ComboBox>());
                     var choices = quality.Items.Cast<KeyValuePair<object?, string>>().ToArray();
                     Assert.Equal(6, choices.Length);
@@ -161,11 +196,36 @@ public class LocalDeviceDisplayConfigTests
                     DockPanel[] focusFields =
                     [
                         fields[nameof(DisplayCameraConfig.UseMotorReadbackForVid)],
+                        fields[nameof(DisplayCameraConfig.UseUniqueAutoFocusPosition)],
+                        fields[nameof(DisplayCameraConfig.FocusFitMode)],
+                        fields[nameof(DisplayCameraConfig.FitScoreTolerancePercent)],
                         fields[nameof(DisplayCameraConfig.SaveLocalAutoFocusChart)],
                         fields[nameof(DisplayCameraConfig.LocalAutoFocusChartDirectory)]
                     ];
                     var binding = toggle.GetBindingExpression(ToggleSwitch.IsCheckedProperty)!;
                     Assert.All(focusFields, field => Assert.Equal(Visibility.Visible, field.Visibility));
+                    var unique = Assert.Single(fields[nameof(DisplayCameraConfig.UseUniqueAutoFocusPosition)].Children.OfType<ToggleSwitch>());
+                    Assert.False(unique.IsChecked);
+                    unique.SetCurrentValue(ToggleSwitch.IsCheckedProperty, true);
+                    var uniqueBinding = unique.GetBindingExpression(ToggleSwitch.IsCheckedProperty)!;
+                    uniqueBinding.UpdateSource();
+                    Assert.True(Assert.IsType<DisplayCameraConfig>(uniqueBinding.DataItem).UseUniqueAutoFocusPosition);
+                    Assert.False(camera.DisplayConfig.UseUniqueAutoFocusPosition);
+                    var fit = Assert.Single(fields[nameof(DisplayCameraConfig.FocusFitMode)].Children.OfType<ComboBox>());
+                    Assert.Equal(2, fit.Items.Count);
+                    Assert.Equal(FocusFitMode.FullRangeQuadratic, fit.SelectedValue);
+                    fit.SetCurrentValue(ComboBox.SelectedValueProperty, FocusFitMode.LocalFivePointQuadratic);
+                    var fitBinding = fit.GetBindingExpression(ComboBox.SelectedValueProperty)!;
+                    fitBinding.UpdateSource();
+                    Assert.Equal(FocusFitMode.LocalFivePointQuadratic, Assert.IsType<DisplayCameraConfig>(fitBinding.DataItem).FocusFitMode);
+                    Assert.Equal(FocusFitMode.FullRangeQuadratic, camera.DisplayConfig.FocusFitMode);
+                    var tolerance = Assert.Single(fields[nameof(DisplayCameraConfig.FitScoreTolerancePercent)].Children.OfType<TextBox>());
+                    var toleranceBinding = tolerance.GetBindingExpression(TextBox.TextProperty)!;
+                    Assert.Equal(1, Assert.IsType<DisplayCameraConfig>(toleranceBinding.DataItem).FitScoreTolerancePercent);
+                    tolerance.SetCurrentValue(TextBox.TextProperty, "0");
+                    toleranceBinding.UpdateSource();
+                    Assert.Equal(0, Assert.IsType<DisplayCameraConfig>(toleranceBinding.DataItem).FitScoreTolerancePercent);
+                    Assert.Equal(1, camera.DisplayConfig.FitScoreTolerancePercent);
 
                     toggle.SetCurrentValue(ToggleSwitch.IsCheckedProperty, false);
                     binding.UpdateSource();

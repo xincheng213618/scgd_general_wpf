@@ -4,8 +4,8 @@ knowledge_type: "topic"
 status: "current"
 summary: "流程编辑器的打开与保存步骤、导出/删除范围、切换提示和工作区隔离；区分当前画布与已保存模板。"
 aliases: ["流程设计","拖节点","节点参数","保存流程","ViewFlow","FlowEditorCanvas","ActiveFlowParam","FlowTemplateWorkspaceController","流程编辑器","流程引擎模板管理","自动对齐","适应全部节点"]
-code_paths: ["Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowEngineManager.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowTemplateWorkspaceController.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorCanvas.xaml","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorCanvas.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEngineToolWindow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorOperations.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowNodeContextMenuService.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowRepeatRegionWindow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/IvRepeatCsv.cs"]
-related: ["flow.architecture","flow.editor","flow.templates","flow.session","flow.headless","ui.property-grid"]
+code_paths: ["Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowEngineManager.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowTemplateWorkspaceController.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorCanvas.xaml","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorCanvas.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEngineToolWindow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowEditorOperations.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowNodeContextMenuService.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowRepeatRegionWindow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/IvRepeatCsv.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/FlowNodePropertyMetadataProvider.cs","Engine/ColorVision.Engine/FlowProcessing/Editor/SugiyamaLayout.cs"]
+related: ["flow.architecture","flow.editor","flow.templates","flow.session","ui.property-grid"]
 ---
 
 # 流程编辑器：画布与工作区文档命令
@@ -22,7 +22,11 @@ related: ["flow.architecture","flow.editor","flow.templates","flow.session","flo
 
 需要查看或修改输入来源时，点击顶部清单图标切回节点图。缺少输入的步骤会标为「未连接」。切换视图会保留当前步骤和已编辑的参数。切回节点图后，点击节点即可打开浮动属性面板。
 
-「逻辑与」在节点图中显示和编辑，列表会跳过这一列，流程执行时仍按原连线汇合。「定时器（Timer）」用一对端口接入流程时可在列表里添加和修改等待时间，单位为毫秒。使用多对端口的定时器流程在节点图中编辑。
+AND 和 OR 都在节点图中编辑。两路分析都要完成时用 AND（逻辑与）。正常执行时，AND 等到同一轮所有已连接的分支都完成后才继续。列表会跳过 AND 这一列。
+
+手动分支或条件分支二选一后，用 OR（原「任一路汇合」）接回同一步。两路都接到左侧同一个圆点，每轮只转发先到的一路结果。OR 不会取消另一条分支上的工作。重复框内仍需等各路到齐后再输出。常规配置中可用 `Title` 改名。打开旧流程时保留原有连线和自定义标题。
+
+定时器只有一个输入和一个输出。在列表或节点图中设置等待毫秒数，等待时节点背景从左向右填充。多条分支需要一起出发时，从同一个输出拉多条线。各路需要独立计时时，每路放一个定时器。旧流程中已接多路的定时器仍按行独立计时，请在节点图中编辑。
 
 点击「添加步骤」可直接按节点名称或分类搜索，在列表中单击或按 Enter 添加。选择器会显示插入位置。选中位置可明确接续时，系统会在该步骤后接入，否则使用流程末尾的可接续位置。在空白画布添加第一步会生成起止节点；已有首尾时会直接接到这两个节点之间。选中行的「…」菜单提供「删除步骤」，也支持右键添加或删除、按 Delete 删除。删除可明确接续的单进单出步骤会尝试接回前后节点。删除分流步骤或通向动态汇合端口的普通步骤时会移除该步骤关联的连线。添加和删除均可一次撤销。
 
@@ -76,7 +80,7 @@ ARVRPro、KB 的流程编辑按钮在未选择模板时仍可打开空白独立�
 | 节点参数 | 单选活动节点时显示其属性面板；框选或 Ctrl+A 多选后隐藏单节点面板，恢复单选后按当前选集显示。属性标注接入统一 PropertyGrid；设备 Code、模板选择与输入字段须分别确认，连线成功不代表参数正确 |
 | 撤销/重做、复制/粘贴、删除 | Canvas 转发编辑命令到 ST 控件的历史栈；右键已选中的节点时复制、删除整个选集，右键未选中的节点时只处理该节点，整组选集一次撤销即可恢复。只读画布禁用右键编辑、创建与模块导入；菜单打开后进入只读也不能继续修改。撤销不等于撤销已经写入数据库或外部系统的动作 |
 | 重复框 | 框选一个节点或连续的一段，右键“重复执行…”设置总次数（包含第一次）。框内整段按原顺序执行完才进入下一轮，中间结果覆盖，只向框外传出最后一轮的结果；相机单独重复 10 次时，后面的算法仅运行一次 |
-| 自动布局 | `ViewFlow.AutoAlignment` 调用布局服务整理节点位置；画布局部快捷键仅精确匹配 Ctrl+L，不接受额外 Alt/Shift/Win，避免误接管日志的 Ctrl+Alt+L |
+| 自动布局 | 在画布上按 Ctrl+L，`ViewFlow.AutoAlignment` 会按可见端口的上下顺序排列并行节点，减少交叉。比如校正接上方的 `IN_CIE`，关注点布点接下方的 `IN_POI`。接入 AND 同一点的分支不按输入编号排序。布局保留原有接线和端口顺序，可撤销。快捷键不接受额外 Alt、Shift 或 Win，避免接管日志的 Ctrl+Alt+L |
 | 自动适配 | `AutoSizeCommand` 调用 `FitToViewport` 调整视口，不是保存操作 |
 
 重复框允许多个，每框独立设置次数，成员固定；移动节点不改变归属。双击框标题或右键“编辑重复框…”可修改次数及逐轮参数，拖动标题会一起移动框内节点，整次拖动可一次撤销；若框内有位置锁定的节点，整框不移动。右键框内节点或边框区域可“取消重复框”，取消保留节点和连线并清除逐轮参数。创建、修改、取消可撤销，框随画布保存；整框复制生成独立的新框及参数数组，部分复制只保留节点。框内允许分流后再汇合，例如相机同时连接 AI 的图像输入和关注点布点，布点结果连接 AI 的 ROI 输入；三节点共同重复时，每轮等待本轮图像与 ROI 到齐并完成 AI 后才进入下一轮。区域必须单入口、单出口、无环，内部节点的所有流程输入须来自框内，分流须在框内汇合，只有出口可向框外传递最终结果。当前不支持多入口、多出口、嵌套、重叠成员及包含开始、结束、旧循环节点的框。删除成员或改变连接后，须重新框选有效的一段；不会静默改成另一段继续执行。
@@ -101,7 +105,7 @@ ARVRPro、KB 的流程编辑按钮在未选择模板时仍可打开空白独立�
 
 普通设备/模板字段使用 属性上的 `PropertyEditorTypeAttribute`；多模板族、随算法类型变化的补充面板归 `Editor/NodeConfiguration/`。选择顺序、缓存和降级规则只在 [PropertyGrid 契约](../../04-api-reference/ui-components/property-grid.md)维护。
 
-可编辑的 `ZIndex`（z-索引）统一归入高级属性，点击节点配置面板右上角的高级属性按钮后显示；收起时保留原值，流程保存、加载和运行仍使用该值。
+「关注点分析」在常规配置中直接显示并允许修改 `ZIndex`（z-索引）。其他支持编辑该索引的节点仍在高级属性中显示它。「校正」的「图像文件」也在高级属性中。点击节点配置面板右上角的高级属性按钮可展开或收起这些字段，收起后保留已填的值，保存、加载和运行时仍然有效。
 
 ## 选择、加载与多窗口隔离
 
@@ -127,11 +131,11 @@ ARVRPro、KB 的流程编辑按钮在未选择模板时仍可打开空白独立�
 
 ## 当前画布与已保存版本
 
-UI 手动运行及未指定模板的运行接口读取当前画布，可执行尚未保存的编辑。指定模板的运行接口只使用本次成功选择返回的快照，选择失败或快照失效时停止启动。Quartz `FlowJob` 在主工作区运行并等待最终化，任务有模板绑定时选择该模板的已保存内容，旧任务无绑定时沿用当前画布。`HeadlessFlowJob` / `RunSavedFlowHeadlessAsync` 在独立运行时按 `FlowKey` 读取已保存模板。
+UI 手动运行及未指定模板的运行接口读取当前画布，可执行尚未保存的编辑。指定模板的运行接口只使用本次成功选择返回的快照，选择失败或快照失效时停止启动。Quartz `FlowJob` 在主工作区运行并等待最终化，任务有模板绑定时选择该模板的已保存内容，旧任务无绑定时沿用当前画布。
 
-定时任务和按已保存模板运行的无界面入口都要求 `FlowKey` 对应唯一模板。旧模板共享同一资源而产生重复标识时，任务编辑器不提供这些模板，已有绑定会报告重复标识并停止启动。
+任务绑定的 `FlowKey` 必须唯一。旧模板共享同一资源而产生重复标识时，任务编辑器不提供这些模板，已有绑定会报告重复标识并停止启动。
 
-因此启用读取已保存模板的入口前，应保存并确认 `FlowKey`、起始节点和实际版本；无界面请求创建后的字节副本不再随继续编辑变化。执行完成判据见[执行会话](./execution.md)，无界面边界见[隔离执行](../../04-api-reference/algorithms/templates/flow-engine.md)。
+启用定时任务前，先保存画布，确认绑定的模板、起始节点和实际版本。执行完成判据见[执行会话](./execution.md)。
 
 ## 故障定位与验证
 
@@ -142,7 +146,7 @@ UI 手动运行及未指定模板的运行接口读取当前画布，可执行�
 | 保存提示版本冲突 | 保留需要的画布修改，再刷新核对配置库中的已保存版本 |
 | 导出缺少刚编辑的节点 | 确认画布已保存，再核对模板管理器选中的导出对象和包内画布 |
 | 刷新或切换被取消 | 是否选择取消、保存校验或写入失败；程序化切换是否遇到未保存修改。此时应保留原画布与历史，先处理修改再重试 |
-| 改了画布但调度像没变 | 区分 `FlowJob` 与 `HeadlessFlowJob`，核对当前画布和已保存版本 |
+| 改了画布但调度像没变 | 核对任务绑定的 `FlowKey`、已保存的内容和主工作区是否有未保存修改 |
 | 快速切模板显示错对象 | generation、latest-wins 和失败恢复，不只看下拉框文字 |
 | 图能运行但参数不对 | 节点属性、设备/模板绑定及输入来源；再进入[执行诊断](./execution.md) |
 

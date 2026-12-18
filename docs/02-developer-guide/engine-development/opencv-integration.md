@@ -4,7 +4,7 @@ knowledge_type: "guide"
 status: "current"
 summary: "native ABI与HImage所有权、函数族返回值，以及helper构建和CUDA发布输入；路由校准Context与POI原生参考。"
 aliases: ["新克隆构建为什么需要C++","OpenCVMediaHelper","opencv_helper.dll","opencv_cuda.dll","HImage","isDispose","HImage.Dispose","M_FindLuminousAreaV2","M_CalArtculation","M_CalibrationExecuteToV1","M_CalibrationGetLastError","M_CalibrationCacheReleaseV1","M_CalculatePoiBatchV2","opencv_helper API"]
-code_paths: [".github/workflows/dotnet.yml","build.sln","Native/README.md","Native/opencv_helper/API_Documentation.md","UI/ColorVision.Core/ColorVision.Core.csproj","UI/ColorVision.Core/OpenCVMediaHelper.cs","UI/ColorVision.Core/OpenCVCuda.cs","UI/ColorVision.Core/HImage.cs","Native/opencv_helper/opencv_helper.vcxproj","Native/include/opencv_media_export.h","Native/include/custom_structs.h","Native/include/cuda_export.h","Native/opencv_helper/opencv_media_export.cpp","Native/opencv_helper/exports/calibration_export.cpp","Native/opencv_helper/exports/poi_export.cpp","Native/opencv_helper/exports/sfr_export.cpp","Native/opencv_cuda/opencv_cuda.vcxproj","Scripts/verify_native_contracts.py","Engine/ColorVision.Engine/Media/CVRawOpen.cs"]
+code_paths: [".github/workflows/dotnet.yml","build.sln","Native/README.md","Native/opencv_helper/API_Documentation.md","UI/ColorVision.Core/ColorVision.Core.csproj","UI/ColorVision.Core/OpenCVMediaHelper.cs","UI/ColorVision.Core/OpenCVCuda.cs","UI/ColorVision.Core/HImage.cs","Native/opencv_helper/opencv_helper.vcxproj","Native/include/opencv_media_export.h","Native/include/custom_structs.h","Native/include/cuda_export.h","Native/opencv_helper/opencv_media_export.cpp","Native/opencv_helper/exports/calibration_export.cpp","Native/opencv_helper/exports/poi_export.cpp","Native/opencv_helper/exports/sfr_export.cpp","Native/opencv_cuda/opencv_cuda.vcxproj","Scripts/verify_native_contracts.py","Engine/ColorVision.Engine/Media/CVRawOpen.cs","Engine/ColorVision.Engine/Media/CVRawThumbnailProvider.cs","UI/ColorVision.Common/Interfaces/ThumbnailProviderFactory.cs","UI/ColorVision.Common/Interfaces/IThumbnailProvider.cs"]
 related: ["engine.index","ui.core","ui.image-frames","engine.native-bindings","engine.file-io","algorithms.local-native-analysis","engine.opencv-helper-api","delivery.native-testing"]
 ---
 
@@ -34,7 +34,7 @@ CUDA 是另一条边界：Core 通过 `OpenCvCudaBinary` 无条件打包 DLL；�
 
 ### 托管与原生 OpenCV 版本边界
 
-托管图像处理使用同一版本的 `OpenCvSharp5`、`OpenCvSharp5.runtime.win` 和 `OpenCvSharp5.WpfExtensions`，最低要求 .NET 8。主程序、官方插件和客户项目须一起重新构建，不能混用 4.x 与 5.x 的托管程序集或 `OpenCvSharpExtern.dll`。本地 helper 和 CUDA DLL 使用 OpenCV / opencv_contrib 5.0.0；Release / Debug 的头文件、导入库和运行库以 `packages/OpenCV.*.x64.props` 为准，Core 也从 Release 属性表取得打包清单。
+托管图像处理使用同一版本的 `OpenCvSharp5`、`OpenCvSharp5.runtime.win` 和 `OpenCvSharp5.WpfExtensions`，共享组件面向 .NET 10。主程序、官方插件和客户项目须一起重新构建，不能混用 4.x 与 5.x 的托管程序集或 `OpenCvSharpExtern.dll`。本地 helper 和 CUDA DLL 使用 OpenCV / opencv_contrib 5.0.0；Release / Debug 的头文件、导入库和运行库以 `packages/OpenCV.*.x64.props` 为准，Core 也从 Release 属性表取得打包清单。
 
 共享 OpenCV 属性表默认使用 C++17；`opencv_helper` 和 `opencv_cuda` 项目使用 C++20。`opencv_cuda` 通过 `OpenCVCudaLanguageStandard=c++20` 让 Debug / Release x64 的 CUDA 编译显式传入 `--std=c++20`，与 MSVC 的语言标准保持一致。当前依赖使用 MSVC v145 构建，目录为 `packages/opencv/x64/vc18/`。OpenCV 5 将 `calib3d` 拆为 `calib`、`geometry`、`stereo` 等模块，将 `features2d` 政名为 `features`，圆点/棋盘格检测归入 `objdetect`；几何函数须显式包含 `opencv2/geometry.hpp`，不能依赖 `opencv.hpp` 间接引入。
 
@@ -125,6 +125,8 @@ CUDA 是另一条边界：Core 通过 `OpenCvCudaBinary` 无条件打包 DLL；�
 | `CVRawOpen` | 在图像编辑器中打开 `.cvraw`，提供 CIE 探针和图形工具 |
 | `CVRawThumbnailProvider` | 为 `.cvraw` / `.cvcie` 生成缩略图 |
 | `ColorVision.ShellExtension` | Windows Explorer 缩略图扩展，独立打包和注册 |
+
+应用内可通过 `ThumbnailProviderFactory` 查找 `IThumbnailProvider`。Engine 的 `CVRawThumbnailProvider` 从同一次磁盘读取返回冻结缩略图和原图尺寸，跨调用最多同时解码两张。排队可取消，已开始的同步调用退出并释放资源后才归还名额。只读映射不可用时从同一文件读取。三通道 CVCIE 校验完整 XYZ 后只使用内嵌 X。Float32 先按全图范围分块转成 8 位，再做面积缩放。大型 8 位和 16 位像素只在垂直倍率与行带边界可精确表示时并行缩放。[Explorer 缩略图](../../04-api-reference/engine-components/ColorVision.ShellExtension.md)由独立的 Shell 扩展提供。
 
 修改文件格式时，要同时验证主程序打开、缩略图、导出、ShellExtension 和旧文件兼容。
 

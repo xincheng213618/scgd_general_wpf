@@ -22,6 +22,7 @@ Per-endpoint scope requirements:
   - GET  /feedback/*          → feedback:read
   - PUT  /feedback/*/status   → feedback:manage
   - GET  /stats/overview      → stats:read
+  - PUT  /update-devices/*/display-name → updates:history:read + full feedback management
   - GET  /docs/status         → cache:read
   - GET  /publish/integrity   → stats:read
   - *    /api-keys            → api_keys:manage
@@ -112,6 +113,7 @@ ENDPOINT_SCOPES: dict[str, list[str]] = {
     "stats_update_history": ["updates:history:read"],
     "stats_update_requests": ["updates:history:read"],
     "stats_update_devices": ["updates:history:read"],
+    "save_device_display_name": ["updates:history:read", "feedback:manage"],
     "list_users": ["users:manage"],
     "user_details": ["users:manage"],
     "user_feedback_devices": ["users:manage", "updates:history:read"],
@@ -217,7 +219,9 @@ def _require_admin_auth(required_scopes: list[str] | None = None):
         "admin_api.feedback_handling", "admin_api.feedback_drawer",
     }:
         decision = ctx.auth_policy.authorize(request_context, ["feedback:manage"], allow_user_session=True)
-    if decision.allowed and request.endpoint in {"admin_api.feedback_drawer", "admin_api.user_feedback_devices"}:
+    if decision.allowed and request.endpoint in {
+        "admin_api.feedback_drawer", "admin_api.user_feedback_devices", "admin_api.save_device_display_name",
+    }:
         from services.feedback_admin import has_full_feedback_access
 
         if not has_full_feedback_access(decision.principal, session.get("user_id")):
@@ -1299,9 +1303,9 @@ def stats_update_requests():
 
 @admin_api.get("/stats/update-devices")
 def stats_update_devices():
-    """Return one row per identified update device."""
+    """Page device IDs, or explicitly requested legacy feedback name groups."""
     from db.repositories.update_devices import list_update_devices
-    from services.feedback_admin import has_full_feedback_access, summarize_feedback_by_device
+    from services.feedback_admin import FeedbackDeviceDirectory, has_full_feedback_access
 
     ctx = _get_ctx()
     try:
@@ -1309,25 +1313,67 @@ def stats_update_devices():
         machine_match = request.args.get("machineMatch", "")
         if machine_match not in ("", "exact"):
             raise ValueError("machineMatch must be exact when provided")
+        view = request.args.get("view", "")
+        if view not in ("", "legacy") or (view and (component_type or machine_match)):
+            raise ValueError("legacy view supports only a machine search and pagination")
     except ValueError as exc:
         return jsonify({"error": str(exc), "status": 400}), 400
-    result = list_update_devices(
-        ctx.cache.get_read_db, machine=machine, component_type=component_type, page=page, page_size=page_size,
-        exact_machine_name=machine_match == "exact",
-    )
+    directory = None
     if request.args.get("includeFeedback") == "true" and has_full_feedback_access(
         ctx.request_context_factory().actor, session.get("user_id"),
     ):
-        items = result["items"]
         try:
-            feedback = summarize_feedback_by_device(
-                ctx.storage_getter(), {item["deviceId"]: item["machineName"] for item in items}, ctx.feedback_inventory,
-            )
+            directory = FeedbackDeviceDirectory.read(ctx.storage_getter(), ctx.feedback_inventory)
         except OSError:
-            pass
-        else:
-            for item in items:
-                item["feedbackSummary"] = feedback[item["deviceId"]]
+            if view:
+                return jsonify({"error": "无法读取历史反馈"}), 503
+    if view == "legacy":
+        if directory is None:
+            return jsonify({"error": "查看历史反馈需要全量反馈读取权限"}), 403
+        return jsonify(directory.legacy_page(machine, page, page_size)), 200, {"Cache-Control": "no-store"}
+
+    result = list_update_devices(
+        ctx.cache.get_read_db, machine=machine, component_type=component_type, page=page, page_size=page_size,
+        exact_machine_name=machine_match == "exact",
+        include_update_source=request.args.get("includeUpdateSource") == "true",
+        feedback_devices=directory.inventory.devices if directory else None,
+        display_names=directory.display_names if directory else None,
+    )
+    if directory:
+        for item in result["items"]:
+            item["feedbackSummary"] = directory.summary(item["deviceId"], item["machineName"])
+    return jsonify(result), 200, {"Cache-Control": "no-store"}
+
+
+@admin_api.put("/update-devices/<device_id>/display-name")
+def save_device_display_name(device_id: str):
+    from db.repositories.update_devices import list_update_devices
+    from services.feedback_admin import MachineNameConflict, has_full_feedback_access, update_machine_display_name
+    from services.update_history import is_update_device_id
+
+    if not is_update_device_id(device_id):
+        return jsonify({"error": "设备标识无效"}), 400
+    ctx = _get_ctx()
+    page = list_update_devices(ctx.cache.get_read_db, machine=device_id, component_type="", page=1, page_size=1)
+    machine = page["items"][0]["machineName"] if page["items"] else None
+    try:
+        if not machine and has_full_feedback_access(ctx.request_context_factory().actor, session.get("user_id")):
+            inventory = ctx.feedback_inventory.snapshot(ctx.storage_getter(), require_available=True)
+            if device_id in inventory.devices:
+                machine = inventory.devices[device_id][0]
+        if not machine:
+            return jsonify({"error": "未找到该设备的机器名，请刷新页面"}), 404
+        result = update_machine_display_name(ctx.storage_getter(), machine, request.get_json(silent=True))
+    except MachineNameConflict as exc:
+        return jsonify({"error": str(exc)}), 409
+    except (OSError, UnicodeError):
+        return jsonify({"error": "无法读写机器备注文件，请核对文件和共享目录权限"}), 503
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    if result["changed"]:
+        ctx.cache.write_audit(actor_type=_actor_type(), actor_id=_actor_id(), action="device_display_name_update",
+                              target_type="update_device", target_id=device_id,
+                              ip=request.remote_addr or "", user_agent=request.headers.get("User-Agent", "")[:200])
     return jsonify(result), 200, {"Cache-Control": "no-store"}
 
 

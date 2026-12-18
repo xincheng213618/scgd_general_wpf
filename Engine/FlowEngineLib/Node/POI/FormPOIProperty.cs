@@ -1,5 +1,4 @@
 using System;
-using System.ComponentModel;
 using System.Windows.Forms;
 using FlowEngineLib.Base;
 
@@ -8,8 +7,6 @@ namespace FlowEngineLib.Node.POI;
 public class FormPOIProperty : Form, ILoopFormProperty
 {
 	private DialogLoopProperty<POINodeProperty> dialog;
-
-	private IContainer components;
 
 	private Button button_insert;
 
@@ -111,15 +108,6 @@ public class FormPOIProperty : Form, ILoopFormProperty
 			textBox_output.Text = dataGridView1.SelectedRows[0].Cells[4].Value.ToString();
 			textBox_imag_file.Text = dataGridView1.SelectedRows[0].Cells[5].Value.ToString();
 		}
-	}
-
-	protected override void Dispose(bool disposing)
-	{
-		if (disposing && components != null)
-		{
-			components.Dispose();
-		}
-		base.Dispose(disposing);
 	}
 
 	private void InitializeComponent()

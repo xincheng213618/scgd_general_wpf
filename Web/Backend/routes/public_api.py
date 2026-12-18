@@ -137,6 +137,59 @@ def api_feedback():
     return jsonify({"feedbackId": result.feedback_id, "message": "Feedback received"}), 201
 
 
+@public_api.route("/api/feedback/uploads", methods=["POST", "PUT"])
+@public_api.route("/api/feedback/uploads/complete", methods=["POST"])
+def api_feedback_upload():
+    from config_loader import MAX_FEEDBACK_FIELD_LENGTH
+    from download_stats import hash_ip
+    from feedback_service import FeedbackValidationError, prepare_feedback_metadata
+    from services.feedback_uploads import MAX_CHUNK, MAX_MANIFEST, UploadError, handle_upload
+
+    ctx = _get_ctx()
+    if ctx.request_context_factory().session_must_change_password:
+        return jsonify({"error": "Password change required", "code": "password_change_required"}), 403
+    owner_id, username = _verified_feedback_owner()
+    token = request.headers.get("X-Feedback-Upload", "")
+    try:
+        if request.method == "PUT":
+            if not request.content_length or request.content_length > MAX_CHUNK:
+                return jsonify({"error": "Invalid chunk size"}), 413
+            raw_offset = request.headers.get("Upload-Offset", "")
+            if not raw_offset.isascii() or not raw_offset.isdecimal() or len(raw_offset) > 20:
+                raise FeedbackValidationError("Invalid upload offset")
+            data = request.get_data(cache=False)
+            if len(data) != request.content_length:
+                raise FeedbackValidationError("Incomplete chunk")
+            result = handle_upload(ctx.storage, token, owner_id, offset=int(raw_offset), data=data)
+        elif request.path.endswith("/complete"):
+            result = handle_upload(ctx.storage, token, owner_id)
+        else:
+            if not request.content_length or request.content_length > MAX_MANIFEST:
+                return jsonify({"error": "Invalid manifest size"}), 413
+            manifest = request.get_json(silent=True)
+            if not isinstance(manifest, dict) or any(
+                not isinstance(value, str) for key, value in manifest.items() if key != "files"
+            ):
+                raise FeedbackValidationError("Invalid feedback manifest")
+            metadata = prepare_feedback_metadata(
+                form=manifest, remote_addr=request.remote_addr, max_feedback_field_length=MAX_FEEDBACK_FIELD_LENGTH,
+                hash_ip=hash_ip, owner_user_id=owner_id, owner_username=username,
+                header_update_device_id=request.headers.get("X-Update-Device-Id"),
+            )
+            result = handle_upload(ctx.storage, token, owner_id, manifest=manifest, metadata=metadata,
+                                   require_existing=request.headers.get("X-Feedback-Require-Existing") == "1",
+                                   sanitize_filename=ctx.sanitize_filename)
+    except FeedbackValidationError as exc:
+        return jsonify({"error": exc.message}), 400
+    except UploadError as exc:
+        return jsonify({"error": str(exc)}), exc.status
+    except OSError:
+        return jsonify({"error": "Feedback storage unavailable"}), 503
+    if result["complete"]:
+        ctx.feedback_inventory.invalidate()
+    return jsonify(result), 201 if result["complete"] else 200, {"Cache-Control": "no-store"}
+
+
 @public_api.route("/api/account/feedback-devices", methods=["GET"])
 def api_account_feedback_devices():
     from services.feedback_admin import query_account_feedback_devices

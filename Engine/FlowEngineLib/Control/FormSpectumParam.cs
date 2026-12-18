@@ -1,5 +1,4 @@
 using System;
-using System.ComponentModel;
 using System.Windows.Forms;
 using FlowEngineLib.Base;
 using FlowEngineLib.Node.Spectrum;
@@ -10,8 +9,6 @@ namespace FlowEngineLib.Control;
 public class FormSpectumParam : Form, ILoopFormProperty
 {
 	private DialogLoopProperty<SpectrumNodeProperty> dialog;
-
-	private IContainer components;
 
 	private ComboBox comboBox_cmd;
 
@@ -125,15 +122,6 @@ public class FormSpectumParam : Form, ILoopFormProperty
 			spectrumNodeProperty.Data.AutoInitDark = checkBox_AutoInitDark.Checked;
 		}
 		dialog.Insert(spectrumNodeProperty);
-	}
-
-	protected override void Dispose(bool disposing)
-	{
-		if (disposing && components != null)
-		{
-			components.Dispose();
-		}
-		base.Dispose(disposing);
 	}
 
 	private void InitializeComponent()

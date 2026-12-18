@@ -21,22 +21,6 @@ using System.Windows;
 
 namespace ColorVision.Engine.Services.Devices.Spectrum
 {
-    public class GetDataParam
-    {
-        [JsonProperty("IntegralTime")]
-        public float IntTime { get; set; }
-        [JsonProperty("NumberOfAverage")]
-        public int AveNum { get; set; }
-        [JsonProperty("AutoIntegration")]
-        public bool BUseAutoIntTime { get; set; }
-        [JsonProperty("SelfAdaptionInitDark")]
-        public bool SelfAdaptionInitDark { get; set; }
-
-        public bool AutoInitDark { get; set; }
-
-        public bool IsWithND { get; set; }
-    }
-
     public class MQTTSpectrum : MQTTDeviceService<ConfigSpectrum>
     {
         private static readonly Version LastInlineResultVersion = new(4, 0, 1, 104);
@@ -73,20 +57,14 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         }
 
         private MsgRecord PublishSpectrumCommand(DeviceSpectrum owner, MsgSend msg, double timeout, Func<string?>? getRejection = null,
-            LocalSpectrumOpticalScope? ndOptics = null, MySqlConnectedEndpoint? resultEndpoint = null, MeasurementResultCapture? resultCapture = null)
+            MySqlConnectedEndpoint? resultEndpoint = null, MeasurementResultCapture? resultCapture = null)
         {
-            string? GetRejection() => ndOptics != null && (!OwnsDevice(owner) || !ndOptics.IsNdCurrent)
-                ? DeviceSpectrum.NdConfigurationChangedMessage : getRejection?.Invoke();
+            // Older callers can still pass raw commands through the generic device service.
+            if (msg.EventName is "SetPort" or "GetPort")
+                return CreateRejectedMeasurementRecord(msg.EventName, DeviceSpectrum.UseFilterWheelForPosition);
             lock (owner.SpectrumBackend.Sync)
             {
-                if (GetRejection() is { } rejection) return CreateRejectedMeasurementRecord(msg.EventName, rejection);
-                if (msg.EventName is "SetPort" or "GetPort")
-                {
-                    bool localNd = ndOptics == null ? owner.UsesLocalNd
-                        : owner.SpectrumBackend.OpensLocally || ndOptics.NdDevice?.CfwBackend.OpensLocally == true;
-                    if (localNd) return owner.RunLocalNdCommand(msg.EventName,
-                        msg.EventName == "SetPort" ? JObject.FromObject(msg.Params).Value<int>("PortNum") : null, ndOptics);
-                }
+                if (getRejection?.Invoke() is { } rejection) return CreateRejectedMeasurementRecord(msg.EventName, rejection);
                 if (owner.SpectrumBackend.OpensLocally) return owner.RunLocalSpectrumCommand(msg.EventName);
                 if (Config.IsShutterEnable && Config.ShutterCfg.UseFilterWheel && msg.EventName is not ("Close" or "GetDataAutoStop"))
                     return CreateRejectedMeasurementRecord(msg.EventName, "滤色轮校零仅支持本地光谱模式，请启用使用本地光谱。");
@@ -95,7 +73,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             }
             try
             {
-                if (GetRejection() is { } rejection)
+                if (getRejection?.Invoke() is { } rejection)
                 {
                     MsgRecord rejected = CreateRejectedMeasurementRecord(msg.EventName, rejection);
                     owner.SpectrumBackend.EndServiceCommand();
@@ -103,10 +81,10 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 }
                 if (IsSingleMeasurement(msg.EventName))
                 {
-                    if (PublishOwnedSingleMeasurement(owner, msg, timeout, resultEndpoint, GetRejection, resultCapture) is { } measurement)
+                    if (PublishOwnedSingleMeasurement(owner, msg, timeout, resultEndpoint, getRejection, resultCapture) is { } measurement)
                         return measurement;
 
-                    MsgRecord rejected = CreateRejectedMeasurementRecord(msg.EventName, GetRejection()
+                    MsgRecord rejected = CreateRejectedMeasurementRecord(msg.EventName, getRejection?.Invoke()
                         ?? EngineLocalization.Get("原光谱仪或 MQTT 连接已失效，请重新选择设备后采集。"));
                     owner.SpectrumBackend.EndServiceCommand();
                     return rejected;
@@ -133,7 +111,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         private static bool IsSingleMeasurement(string? eventName) => eventName is "GetData" or "EQE.GetData";
 
         private MsgRecord? PublishOwnedSingleMeasurement(DeviceSpectrum owner, MsgSend msg, double timeout,
-            MySqlConnectedEndpoint? endpoint, Func<string?> getRejection, MeasurementResultCapture? resultCapture)
+            MySqlConnectedEndpoint? endpoint, Func<string?>? getRejection, MeasurementResultCapture? resultCapture)
         {
             var route = CaptureMqttRoute(pinConnection: true);
             var resource = owner.SysResourceModel;
@@ -152,7 +130,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                     && string.Equals(config.SN, physicalSerial, StringComparison.Ordinal)
                     && ReferenceEquals(owner.ResultDatabaseEndpoint, endpoint)
                     && (endpoint == null || (endpoint.IsCurrent && owner.IsConfigurationTargetCurrent(target!)))
-                    && route.HasSameDestination(currentRoute) && IsMqttRouteUsable(route) && getRejection() == null
+                    && route.HasSameDestination(currentRoute) && IsMqttRouteUsable(route) && getRejection?.Invoke() == null
                     && (!beforeDispatch || string.Equals(route.ServiceToken, currentRoute.ServiceToken, StringComparison.Ordinal));
             }
 
@@ -547,7 +525,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 Param.Add("AutoInitDark", settings.IsAutoDark);
                 Param.Add("SelfAdaptionInitDark", settings.IsShutter);
                 Param.Add("AutoIntegration", settings.IsAutoIntTime);
-                Param.Add("IsWithND", settings.IsWithND);
                 MsgRecord msgRecord = msg.EventName == "EQE.GetData"
                     ? PublishRemoteEqe(owner, endpoint, msg, Param, settings, timeoutMilliseconds, captureGuard, resultCapture)
                     : PublishSpectrumCommand(owner, msg, timeoutMilliseconds, captureGuard == null ? null
@@ -579,21 +556,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             };
             return PublishAsyncClient(msg);
         }
-
-        public MsgRecord SetPort() => SendNdCommand(Device.DisplayConfig.PortNum);
-        public MsgRecord GetPort() => SendNdCommand(null);
-
-        internal MsgRecord SendNdCommand(int? port, LocalSpectrumOpticalScope? optics = null)
-        {
-            DeviceSpectrum owner = Device;
-            MsgSend msg = new()
-            {
-                EventName = port.HasValue ? "SetPort" : "GetPort",
-            };
-            if (port.HasValue) msg.Params = new Dictionary<string, object> { ["PortNum"] = port.Value };
-            return optics == null ? PublishAsyncClient(msg) : PublishSpectrumCommand(owner, msg, 30000, ndOptics: optics);
-        }
-
 
         public MsgRecord InitDark()
         {
@@ -631,7 +593,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 Param.Add("AutoInitDark", settings.IsAutoDark);
                 Param.Add("SelfAdaptionInitDark", settings.IsShutter);
                 Param.Add("AutoIntegration", settings.IsAutoIntTime);
-                Param.Add("IsWithND", settings.IsWithND);
                 if (settings.IsLuminousFluxMode) msg.EventName = "EQE.GetDataAuto";
                 MsgRecord msgRecord = msg.EventName == "EQE.GetDataAuto"
                     ? PublishRemoteEqe(owner, endpoint, msg, Param, settings, 30000)
@@ -655,23 +616,21 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
             if (endpoint == null || !CanPublish()) return RejectEqeDatabase(message.EventName);
 
-            var electricalInputs = settings.ReadEffectiveElectricalInputs();
-            double voltage = electricalInputs.Voltage;
-            double current = electricalInputs.LegacyRemoteCurrent;
-            int? masterId = SaveEqeElectricalInputs(endpoint, voltage, current, CanPublish);
+            var (voltage, currentMilliamps) = settings.ReadElectricalInputs();
+            int? masterId = SaveEqeElectricalInputs(endpoint, voltage, currentMilliamps, CanPublish);
             if (masterId == null) return RejectEqeDatabase(message.EventName);
 
             parameters.Add("AFactor", settings.Divisor);
             parameters.Add("OutputDataFilename", "EQEData.json");
             parameters.Add("SMUData", new Dictionary<string, object>
             {
-                ["V"] = voltage, ["I"] = current, ["Channel"] = 0, ["MasterId"] = masterId.Value, ["MasterResultType"] = 200,
+                ["V"] = voltage, ["I"] = currentMilliamps, ["Channel"] = 0, ["MasterId"] = masterId.Value, ["MasterResultType"] = 200,
             });
             return PublishSpectrumCommand(owner, message, timeout, () => CanPublish() ? null : EqeDatabaseChangedMessage,
                 resultEndpoint: endpoint, resultCapture: resultCapture);
         }
 
-        private static int? SaveEqeElectricalInputs(MySqlConnectedEndpoint endpoint, double voltage, double current, Func<bool> canPublish)
+        private static int? SaveEqeElectricalInputs(MySqlConnectedEndpoint endpoint, double voltage, double currentMilliamps, Func<bool> canPublish)
         {
             using var db = endpoint.CreateDbClient();
             if (!canPublish()) return null;
@@ -680,7 +639,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             bool committed = false;
             try
             {
-                var result = new SMUResultModel { VResult = (float)voltage, IResult = (float)current, CreateDate = DateTime.Now };
+                var result = new SMUResultModel { VResult = (float)voltage, IResult = (float)currentMilliamps, CreateDate = DateTime.Now };
                 int id = db.Insertable(result).ExecuteReturnIdentity();
                 if (id <= 0) throw new InvalidOperationException("保存 EQE 的源表关联记录失败。");
                 if (!canPublish()) return null;

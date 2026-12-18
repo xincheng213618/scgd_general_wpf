@@ -420,7 +420,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             OpenRunAnalysisButton.IsEnabled =
                 !isBusy && selectedDetail != null;
             LocateFlowNodeButton.IsEnabled =
-                !isBusy && selectedDetail != null;
+                !isBusy && focusFlowNode != null && selectedDetail?.Incident.NodeId != null;
             DiagnoseIncidentButton.IsEnabled = !isClosed && !isBusy && copilotSelectionSnapshot?.IncidentId > 0;
         }
 

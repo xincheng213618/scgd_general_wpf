@@ -103,9 +103,6 @@
   <data name="x64ServiceLog" xml:space="preserve">
     <value>x64服务日志</value>
   </data>
-  <data name="ServiceLog" xml:space="preserve">
-    <value>服务日志</value>
-  </data>
   <data name="SpectrometerLog" xml:space="preserve">
     <value>光谱仪日志</value>
   </data>
@@ -223,9 +220,6 @@
   <data name="UpdateConfig" xml:space="preserve">
     <value>更新配置</value>
   </data>
-  <data name="Update" xml:space="preserve">
-    <value>更新</value>
-  </data>
   <data name="OpenInstallManagerToolTip" xml:space="preserve">
     <value>打开服务安装管理器，检查更新并安装</value>
   </data>
@@ -309,9 +303,6 @@
   </data>
   <data name="MqttServiceInfo" xml:space="preserve">
     <value>MQTT 服务信息</value>
-  </data>
-  <data name="LogOutput" xml:space="preserve">
-    <value>日志输出</value>
   </data>
   <data name="MqttServiceDisplayName" xml:space="preserve">
     <value>MQTT服务</value>
@@ -417,9 +408,6 @@
   </data>
   <data name="PackageNotSelected" xml:space="preserve">
     <value>尚未选择安装包</value>
-  </data>
-  <data name="ClearCurrentLogRecords" xml:space="preserve">
-    <value>清空当前记录</value>
   </data>
   <data name="ClearServiceLogs" xml:space="preserve">
     <value>清空该服务日志</value>

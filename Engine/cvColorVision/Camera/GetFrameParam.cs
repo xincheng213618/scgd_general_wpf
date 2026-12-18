@@ -3,6 +3,18 @@ using System.Collections.Generic;
 
 namespace cvColorVision
 {
+    public class ChannelParam
+    {
+        //曝光时间，单位毫秒
+        public float exp { set; get; }
+        //滤色轮端口
+        public int cfwport { set; get; }
+        //滤色片类型
+        public ImageChannelType channelType { set; get; }
+        //文件名
+        public string fileName;
+    }
+
     public class GetFrameParam
     {
         //滤色片数量
@@ -32,14 +44,6 @@ namespace cvColorVision
         public GetFrameParam()
         {
             channels = new List<ChannelParam>();
-        }
-
-        public void BuildChannelsFileName(string path, string ext)
-        {
-            foreach (ChannelParam item in channels)
-            {
-                item.fileName = path + "\\" + title + ext;
-            }
         }
     }
 }

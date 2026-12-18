@@ -12,6 +12,74 @@ namespace ColorVision.UI.Tests;
 
 public class LocalCameraOwnershipTests
 {
+    private static Task<bool> LoadCameraDirectory(ServiceManager manager, DeviceCamera camera) =>
+        WpfTestHost.Invoke(() => manager.ReloadServicesAsync(
+            () => new ServiceManager.ServiceHierarchySnapshot([], new ServiceManager.ServiceResourceSnapshot([], [], [], []), 0),
+            () => true, () => manager.DeviceServices.Add(camera)));
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task StartupOpensAnOptedInLocalCameraOnlyOnTheFirstDirectory(bool delayedDirectory)
+    {
+        var native = new FakeNative();
+        var backend = new CameraBackendState(true);
+        var config = new ConfigCamera { Code = "startup", CameraID = "cam", IsAutoOpen = true, TakeImageMode = TakeImageMode.Live };
+        using var session = new LocalCameraSession(native, backend, config);
+        var camera = CreateDevice(config, backend, session);
+        var finished = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        backend.Changed += (_, _) => { if (!backend.IsCommandRunning) finished.TrySetResult(); };
+        var manager = WpfTestHost.Invoke(() => new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher));
+        if (delayedDirectory) WpfTestHost.Invoke(() => ServiceInitializer.OpenLocalCamerasAtStartup(manager));
+        Assert.True(await LoadCameraDirectory(manager, camera));
+        if (!delayedDirectory) WpfTestHost.Invoke(() => ServiceInitializer.OpenLocalCamerasAtStartup(manager));
+        await finished.Task.WaitAsync(TimeSpan.FromSeconds(10));
+        Assert.True(session.IsOpen);
+        Assert.Equal(TakeImageMode.Measure_Normal, session.OpenedMode);
+        Assert.Equal(1, native.Opens);
+
+        session.Close(unregisterCallback: true);
+        WpfTestHost.Invoke(() => manager.DeviceServices.Clear());
+        Assert.True(await LoadCameraDirectory(manager, camera));
+        Assert.False(backend.IsCommandRunning);
+        Assert.Equal(1, native.Opens);
+    }
+
+    [Fact]
+    public async Task StartupHonorsDisabledAutoOpenServiceOwnershipAndActiveLocalOperations()
+    {
+        var native = new FakeNative();
+        var backend = new CameraBackendState(true);
+        var config = new ConfigCamera { Code = "startup", CameraID = "cam" };
+        using var session = new LocalCameraSession(native, backend, config);
+        var camera = CreateDevice(config, backend, session);
+        var manager = WpfTestHost.Invoke(() => new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher));
+        Assert.True(await LoadCameraDirectory(manager, camera));
+        WpfTestHost.Invoke(() =>
+        {
+            void VerifySkipped()
+            {
+                ServiceInitializer.OpenLocalCamerasAtStartup(manager);
+                Assert.False(backend.IsCommandRunning);
+            }
+            VerifySkipped();
+            config.IsAutoOpen = true;
+            backend.SetPreference(false);
+            VerifySkipped();
+            backend.SetPreference(true);
+            backend.ObserveService(DeviceStatusType.Opened);
+            VerifySkipped();
+            backend.ObserveService(DeviceStatusType.Closed);
+            backend.BeginLocalOpen(video: true);
+            VerifySkipped();
+            backend.EndVideo();
+            session.Open("cam", TakeImageMode.Live, 8);
+            VerifySkipped();
+            Assert.Equal(TakeImageMode.Live, session.OpenedMode);
+            Assert.Equal(1, native.Opens);
+        });
+    }
+
     [Theory]
     [InlineData(TakeImageMode.Measure_Normal)]
     [InlineData(TakeImageMode.Live)]
@@ -318,7 +386,7 @@ public class LocalCameraOwnershipTests
         public void PrepareMeasurement(IntPtr handle) { }
         public int SwitchMode(IntPtr handle, TakeImageMode mode, int bpp) => cvErrorDefine.CV_ERR_CAM_TYPE_NOT;
         public int Open(IntPtr handle, string cameraId, (CameraModel Model, CameraMode Mode) cameraType, TakeImageMode mode, int bpp,
-            bool useHikMvs, int hikBayerQuality, bool hikOutputBgr) { Opens++; opened = OpenResult == cvErrorDefine.CV_ERR_SUCCESS; return OpenResult; }
+            bool useHikMvs, int hikBayerQuality, bool hikOutputBgr, HikIpChange? approvedIp = null) { Opens++; opened = OpenResult == cvErrorDefine.CV_ERR_SUCCESS; return OpenResult; }
         public void Close(IntPtr handle) { if (!FailClose) opened = false; }
         public void DetachCallback(IntPtr handle) { }
         public void Release(IntPtr handle) { Releases++; }

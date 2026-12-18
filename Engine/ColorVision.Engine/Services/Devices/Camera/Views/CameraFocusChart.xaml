@@ -5,7 +5,7 @@
     <Grid>
         <Button x:Name="ShowChartButton" Visibility="Collapsed" Padding="8,3" Click="ShowChart_Click"
                 Content="{engine:EngineLang CameraFocusChart_Show}"/>
-        <Border x:Name="ChartPanel" Visibility="Collapsed" Padding="8" CornerRadius="6"
+        <Border x:Name="ChartPanel" Visibility="Collapsed" Padding="6,4" CornerRadius="6"
                 Background="{DynamicResource GlobalBackground}" BorderBrush="{DynamicResource GlobalBorderBrush}" BorderThickness="1">
             <Border.RenderTransform>
                 <TranslateTransform x:Name="ChartOffset"/>
@@ -16,8 +16,9 @@
                     <RowDefinition Height="*"/>
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <DockPanel Margin="0,0,0,4">
+                <DockPanel Margin="0,0,0,2">
                     <Button x:Name="HideChartButton" DockPanel.Dock="Right" Content="×" Width="24" Height="24" Padding="0" Click="CloseChart_Click"
                             ToolTip="{engine:EngineLang CameraFocusChart_Hide}"
                             AutomationProperties.Name="{engine:EngineLang CameraFocusChart_Hide}"/>
@@ -34,11 +35,17 @@
                     </Grid>
                 </DockPanel>
                 <ContentControl x:Name="PlotHost" Grid.Row="1" HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
-                <TextBlock x:Name="ChartReadout" Grid.Row="2" Margin="0,4,0,0" TextWrapping="Wrap"
+                <TextBlock x:Name="ChartReadout" Grid.Row="2" Margin="0,2,0,0" TextWrapping="Wrap"
+                           FontSize="12" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                            Foreground="{DynamicResource GlobalTextBrush}"/>
-                <TextBlock x:Name="ChartDetailReadout" Grid.Row="3" Margin="0,4,0,0" TextWrapping="Wrap"
+                <TextBlock x:Name="ChartDetailReadout" Grid.Row="3" Margin="0,2,0,0" TextWrapping="Wrap" FontSize="12"
                            Visibility="Collapsed" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                            Foreground="{DynamicResource GlobalTextBrush}"/>
+                <Border x:Name="BoundaryNotice" Grid.Row="4" Margin="0,3,0,0" Padding="5,0,0,0" Visibility="Collapsed"
+                        BorderBrush="{DynamicResource DangerBrush}" BorderThickness="3,0,0,0">
+                    <TextBlock x:Name="BoundaryReadout" FontSize="12" FontWeight="SemiBold" TextWrapping="Wrap"
+                               Foreground="{DynamicResource DangerBrush}" AutomationProperties.LiveSetting="Polite"/>
+                </Border>
             </Grid>
         </Border>
     </Grid>

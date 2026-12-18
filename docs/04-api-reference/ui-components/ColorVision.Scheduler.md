@@ -4,8 +4,8 @@ knowledge_type: "topic"
 status: "current"
 summary: "任务计划程序按类型执行循环或启用定时计划；重启先暂停，完成后可重新执行整轮，仅执行一次独立于计划次数。"
 aliases: ["任务计划程序","创建任务","间隔/重复","执行历史","定时任务为什么不执行","任务暂停后仍然执行","重启后一次性任务又执行","ColorVision.Scheduler","QuartzSchedulerManager","InitializationTask","scheduler_tasks.json","SchedulerHistory.db","SchedulerInfo","TaskExecutionListener","TimeoutSeconds","DisallowConcurrentExecution"]
-code_paths: ["UI/ColorVision.Scheduler","UI/ColorVision.UI/Environments.cs","Engine/ColorVision.Engine/Services/Devices/ScheduledDeviceJobHelper.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Job/CameraCaptureJob.cs","Engine/ColorVision.Engine/FlowProcessing/Scheduling/HeadlessFlowJob.cs"]
-related: ["ui.index","ui.status-bar","ui.configuration","flow.templates","flow.headless"]
+code_paths: ["UI/ColorVision.Scheduler","UI/ColorVision.UI/Environments.cs","Engine/ColorVision.Engine/Services/Devices/ScheduledDeviceJobHelper.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Job/CameraCaptureJob.cs","Engine/ColorVision.Engine/FlowProcessing/Scheduling/FlowJob.cs"]
+related: ["ui.index","ui.status-bar","ui.configuration","flow.templates","flow.session"]
 ---
 
 # 任务计划程序：创建、调度与执行历史
@@ -88,7 +88,7 @@ JSON 使用 `TypeNameHandling.All` 保留多态类型和 `IJobConfig`。加载�
 - `Calendar` 当前固定为一个日历日间隔，不能把界面“24 h”理解为跨夏令时始终固定秒数；Cron 直接交给 Quartz。scheduler 的全局 misfire 阈值为 60 秒，但各触发器没有额外指定时区或逐类 misfire 指令，具体时区/错过触发行为不能由任务标题推断。
 - `Priority` 传给触发器，不是抢占正在执行的 Job。主操作 `ExecuteJob` 在变更门内拒绝已经启用或仍在执行的任务，完成后复用编辑的校验、替换及保存失败回退路径，避免重复点击建立多轮计划。更多菜单的仅执行一次调用 `Scheduler.TriggerJob(JobKey)`，保留独立单次触发语义；返回只表示触发请求完成，不是业务完成，也不是暂停状态下绝对不可运行的保证。
 
-`_mutationGate` 串行化创建、更新、删除、暂停等管理操作，并不串行化 Job 执行。是否禁止同一任务并发由 Job 自身的 `[DisallowConcurrentExecution]` 等机制决定；该属性以 `JobKey` 为界，不能防止两个不同任务名同时操作同一设备。`CameraCaptureJob`、`SpectrumGetDataJob` 和 `HeadlessFlowJob` 声明了此属性，不能据此扩展成所有 Job 都受保护。
+`_mutationGate` 串行化创建、更新、删除、暂停等管理操作，并不串行化 Job 执行。是否禁止同一任务并发由 Job 自身的 `[DisallowConcurrentExecution]` 等机制决定；该属性以 `JobKey` 为界，不能防止两个不同任务名同时操作同一设备。`CameraCaptureJob` 和 `SpectrumGetDataJob` 声明了此属性。`FlowJob` 由主工作区的运行请求预约阻止重入。
 
 相机和光谱定时任务显示设备名称与 Code。更改所选设备或输入准确 Code 后，保存明确的 `DeviceCameraCode` 或 `DeviceSpectrumCode`。任务执行时按 Code 精确定位。仅缺少新字段的旧任务可使用 `DeviceCameraName` 或 `DeviceSpectrumName`，其值必须唯一对应一台设备的 Code 或名称。如果两个设备分别匹配旧值的 Code 和名称，或已保存的 Code 失效、清空，任务会提示重新选择设备。
 
@@ -104,7 +104,7 @@ JSON 使用 `TypeNameHandling.All` 保留多态类型和 `IJobConfig`。加载�
 
 同身份编辑会在替换前合并最新运行统计，防止编辑期间完成的执行被旧副本覆盖。改任务名或分组则被视为新统计身份，列表计数归零；旧 SQLite 历史仍保留在旧键下。删除任务不删除历史。直接修改 `SchedulerInfo` 属性、调用 `SaveTasks` 或 `LoadTasks` 不能替代 `CreateJob/UpdateJob` 的 Quartz 注册流程。
 
-`IConfigurableJob` 定义配置类型与默认配置工厂，创建表单通过 `PropertyEditorHelper` 生成编辑器，并在保存时检查实现 `IValidatableObject` 的配置。管理器把 `SchedulerInfo` 写入 JobDataMap，`FlowJob` 从其配置解析模板标识。要求额外键的 `HeadlessFlowJob` 不能仅因出现在类型列表就视为已配置可运行，见[无界面流程执行](../algorithms/templates/flow-engine.md)。
+`IConfigurableJob` 定义配置类型与默认配置工厂，创建表单通过 `PropertyEditorHelper` 生成编辑器，并在保存时检查实现 `IValidatableObject` 的配置。管理器把 `SchedulerInfo` 写入 JobDataMap，`FlowJob` 从其配置解析模板标识。首次创建或重新配置时应绑定唯一的已保存模板。触发时如何选择画布和判读结果见[流程执行](../../01-user-guide/workflow/execution.md)。
 
 ## 暂停、取消、超时和关闭
 

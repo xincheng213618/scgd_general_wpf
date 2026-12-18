@@ -103,23 +103,11 @@
   <data name="MysqlConnectionConfiguration" xml:space="preserve">
     <value>Mysql连接配置</value>
   </data>
-  <data name="Delete" xml:space="preserve">
-    <value>删除</value>
-  </data>
-  <data name="CreateNewConfigurationFile" xml:space="preserve">
-    <value>新建配置文件</value>
-  </data>
   <data name="Host" xml:space="preserve">
     <value>主机</value>
   </data>
   <data name="Port" xml:space="preserve">
     <value>端口</value>
-  </data>
-  <data name="CopyConfigurationFile" xml:space="preserve">
-    <value>复制配置文件</value>
-  </data>
-  <data name="ConnectionName" xml:space="preserve">
-    <value>连接名</value>
   </data>
   <data name="UserName" xml:space="preserve">
     <value>用户</value>
@@ -318,4 +306,51 @@
   <data name="DB_MatchAllConditions" xml:space="preserve"><value>满足以下所有条件</value></data>
   <data name="DB_SearchFilterField" xml:space="preserve"><value>输入字段名称或代码查找，再从列表选择</value></data>
   <data name="DB_MoreQueryActions" xml:space="preserve"><value>更多查询操作</value></data>
+  <data name="DB_Conditions" xml:space="preserve"><value>筛选条件</value></data>
+  <data name="DB_MatchAll" xml:space="preserve"><value>同时满足 {0} 项</value></data>
+  <data name="DB_RecentQueries" xml:space="preserve"><value>最近查询</value></data>
+  <data name="DB_RecentHelp" xml:space="preserve"><value>恢复本次运行中成功查询的条件、排序和数量，不会立即查询</value></data>
+  <data name="DB_ClearHistory" xml:space="preserve"><value>清空查询记录</value></data>
+  <data name="DB_AllTime" xml:space="preserve"><value>不限</value></data>
+  <data name="DB_Today" xml:space="preserve"><value>今天</value></data>
+  <data name="DB_Yesterday" xml:space="preserve"><value>昨天</value></data>
+  <data name="DB_LastSevenDays" xml:space="preserve"><value>近 7 天</value></data>
+  <data name="DB_CustomDates" xml:space="preserve"><value>自定义</value></data>
+  <data name="DB_StartDate" xml:space="preserve"><value>开始日期</value></data>
+  <data name="DB_EndDate" xml:space="preserve"><value>含结束当天</value></data>
+  <data name="DB_DateTo" xml:space="preserve"><value>至</value></data>
+  <data name="DB_InvalidDateRange" xml:space="preserve"><value>请填写起止日期，结束日期不能早于开始日期。</value></data>
+  <data name="DB_OperatorOnDay" xml:space="preserve"><value>当天</value></data>
+  <data name="DB_OperatorAtMidnight" xml:space="preserve"><value>等于零点</value></data>
+  <data name="DB_NoFilters" xml:space="preserve"><value>不限条件</value></data>
+  <data name="DB_IdDescending" xml:space="preserve"><value>ID 降序</value></data>
+  <data name="DB_IdAscending" xml:space="preserve"><value>ID 升序</value></data>
+  <data name="DB_RunHint" xml:space="preserve"><value>Enter 查询，Ctrl+Enter 查询并返回列表</value></data>
+  <data name="DB_BackToResults" xml:space="preserve"><value>返回列表</value></data>
+  <data name="DB_ResultSummary" xml:space="preserve"><value>已返回 {0} 条</value></data>
+  <data name="DB_PreviewLimit" xml:space="preserve"><value>预览前 {0} 条</value></data>
+  <data name="DB_LimitReached" xml:space="preserve"><value>已达上限</value></data>
+  <data name="DB_NoMatches" xml:space="preserve"><value>没有符合条件的记录，试试放宽日期或移除部分条件。</value></data>
+  <data name="DB_PreviousResults" xml:space="preserve"><value>条件已改，显示上次结果</value></data>
+  <data name="DB_ResultPreview" xml:space="preserve"><value>查询结果预览</value></data>
+  <data name="DB_SqlHint" xml:space="preserve"><value>查看上次查询的 SQL</value></data>
+  <data name="DB_Restored" xml:space="preserve"><value>已载入条件，按 Enter 查询</value></data>
+  <data name="DB_FieldDeviceCode" xml:space="preserve"><value>设备编码</value></data>
+  <data name="DB_FieldResultCode" xml:space="preserve"><value>结果码</value></data>
+  <data name="DB_FieldTemplateName" xml:space="preserve"><value>模板名称</value></data>
+  <data name="DB_FieldMessageId" xml:space="preserve"><value>消息 ID</value></data>
+  <data name="DB_FieldSendTime" xml:space="preserve"><value>发送时间</value></data>
+  <data name="DB_FieldReceiveTime" xml:space="preserve"><value>接收时间</value></data>
+  <data name="DB_FieldMessageTime" xml:space="preserve"><value>消息时间</value></data>
+  <data name="DB_FieldDirection" xml:space="preserve"><value>方向</value></data>
+  <data name="DB_FieldState" xml:space="preserve"><value>消息状态</value></data>
+  <data name="DB_FieldEventName" xml:space="preserve"><value>事件名称</value></data>
+  <data name="DB_FieldSendTopic" xml:space="preserve"><value>发送主题</value></data>
+  <data name="DB_FieldResponseCode" xml:space="preserve"><value>响应码</value></data>
+  <data name="DB_FieldContentPreview" xml:space="preserve"><value>消息预览</value></data>
+  <data name="DB_FieldLuminousFlux" xml:space="preserve"><value>光通量</value></data>
+  <data name="DB_FieldTotalTime" xml:space="preserve"><value>总用时</value></data>
+  <data name="DB_FieldNdPort" xml:space="preserve"><value>ND 滤轮</value></data>
+  <data name="DB_AnyValue" xml:space="preserve"><value>不限</value></data>
+  <data name="DB_InvalidDate" xml:space="preserve"><value>日期无效，请重新输入或从日历选择。</value></data>
 </root>

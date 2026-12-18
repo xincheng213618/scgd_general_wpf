@@ -13,6 +13,7 @@ export interface AuditDetailField {
 
 const actionDefinitions: Record<string, AuditActionMeta> = {
   feedback_handling_update: { label: '更新反馈处理记录', category: '反馈', color: 'blue', security: false },
+  device_display_name_update: { label: '修改设备显示名', category: '反馈', color: 'blue', security: false },
   auth_forbidden: { label: '权限不足', category: '安全', color: 'red', security: true },
   auth_unauthorized: { label: '未授权访问', category: '安全', color: 'red', security: true },
   login_failed: { label: '登录失败', category: '安全', color: 'volcano', security: true },
@@ -97,6 +98,7 @@ const targetLabels: Record<string, string> = {
   scheduled_job: '计划任务',
   transfer_file: '中转文件',
   feedback: '反馈',
+  update_device: '客户端设备',
   operations_host: '运维终端',
   operations_task: '运维任务',
 }

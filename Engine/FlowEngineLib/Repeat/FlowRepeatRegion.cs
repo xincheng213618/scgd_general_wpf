@@ -227,7 +227,7 @@ public sealed class FlowRepeatRegion
         }
         var run = new FlowRepeatRegionRun(region, action, parameters);
         if (!TryRegisterRun(action.RuntimeResources, region.Id, run)) return false;
-        var first = new CVStartCFC(action) { RepeatRun = run, RepeatRound = 1, WasDispatched = action.WasDispatched };
+        var first = new CVStartCFC(action) { RepeatRun = run, RepeatRound = 1 };
         run.Start();
         // Use the same delivery path as later rounds without stamping the source's shared action.
         input.ReceiveData(first);
@@ -275,8 +275,7 @@ public sealed class FlowRepeatRegion
 
     internal static void Fail(CVStartCFC action, CVCommonNode node, string message)
     {
-        action.Failed(message, node.NodeName, DateTime.Now, node.NodeID);
-        if (action.TryDoFinishing()) action.FireFinished();
+        action.TryFinish(() => action.Failed(message, node.NodeName, DateTime.Now, node.NodeID));
     }
 }
 
@@ -312,7 +311,7 @@ internal sealed class FlowRepeatRegionRun : IDisposable
     {
         Region = region;
         input = new CVStartCFC(action);
-        loopVisitId = input.Data.Values.OfType<LoopDataInfo>().Select(info => info.VisitId).DefaultIfEmpty().Max();
+        loopVisitId = input.GetLoopVisitId();
         count = region.Count;
         this.parameters = parameters;
         inputs = region.Nodes.ToDictionary(node => node, node => node.GetAllInputOptions().Where(port => port.DataType == typeof(CVStartCFC)).ToArray());
@@ -425,8 +424,7 @@ internal sealed class FlowRepeatRegionRun : IDisposable
     {
         batchCount = 0;
         values = null;
-        // Finishing holds the shared finish-state lock while disposing this run. Read that state before taking sync.
-        bool isRunning = action.IsRunning && !action.IsDel && !action.TryGetStopStatus(out _) && action.FinishedStatus == null;
+        bool isRunning = action.IsRunning && !action.ShouldStop;
         lock (sync)
         {
             if (!CanBatch(node, action, isRunning) || batchCompleted || batchOwner != null && !ReferenceEquals(batchOwner, action)) return false;
@@ -440,7 +438,7 @@ internal sealed class FlowRepeatRegionRun : IDisposable
 
     internal void CompleteBatch(CVCommonNode node, CVStartCFC action, int batchCount)
     {
-        bool isRunning = action.IsRunning && !action.IsDel && !action.TryGetStopStatus(out _) && action.FinishedStatus == null;
+        bool isRunning = action.IsRunning && !action.ShouldStop;
         lock (sync)
         {
             if (!CanBatch(node, action, isRunning) || !ReferenceEquals(batchOwner, action) || batchCompleted || batchCount != count)
@@ -497,12 +495,12 @@ internal sealed class FlowRepeatRegionRun : IDisposable
 
     internal void ObserveStop(CVStartCFC action)
     {
-        if (!action.TryGetStopStatus(out StatusTypeEnum status)) return;
+        if (!action.TryGetStopStatus(out FlowStatus status)) return;
         lock (sync)
         {
             if (finished || action.RepeatRound != round) return;
             finished = true;
-            ShowState(status == StatusTypeEnum.Canceled ? STNodeGroupState.Stopped : STNodeGroupState.Failed);
+            ShowState(status == FlowStatus.Canceled ? STNodeGroupState.Stopped : STNodeGroupState.Failed);
         }
     }
 
@@ -535,7 +533,6 @@ internal sealed class FlowRepeatRegionRun : IDisposable
             {
                 RepeatRun = input.RepeatRun,
                 RepeatRound = input.RepeatRound,
-                WasDispatched = action.WasDispatched,
             } : action;
             if (!RememberPort(Region.Output, output)) return false;
             outputs.Add(Region.Output);
@@ -582,12 +579,12 @@ internal sealed class FlowRepeatRegionRun : IDisposable
     {
         // Completion may happen on another action copy before its output is forwarded.
         // Read the shared terminal status before taking the run lock to avoid lock inversion.
-        StatusTypeEnum? status = input.FinishedStatus;
+        FlowStatus? status = input.FinishedStatus;
         lock (sync)
         {
             if (finished) return;
             finished = true;
-            ShowState(status is StatusTypeEnum.Failed or StatusTypeEnum.OverTime ? STNodeGroupState.Failed : STNodeGroupState.Stopped);
+            ShowState(status is FlowStatus.Failed or FlowStatus.OverTime ? STNodeGroupState.Failed : STNodeGroupState.Stopped);
         }
     }
 }

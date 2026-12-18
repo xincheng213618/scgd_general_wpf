@@ -11,7 +11,8 @@ namespace ColorVision.ImageEditor.EditorTools.Filters
     internal sealed class DisplayShaderFilterEffect : ShaderEffect
     {
         private const string ShaderResourcePrefix = "pack://application:,,,/ColorVision.ImageEditor;component/EditorTools/Filters/Shaders/";
-        private static readonly IReadOnlyDictionary<DisplayShaderFilterVariant, PixelShader> Shaders = new Dictionary<DisplayShaderFilterVariant, PixelShader>
+        private static readonly Lazy<ImageBrush> SharedLut = new(CreateLutBrush);
+        private static readonly IReadOnlyDictionary<DisplayShaderFilterVariant, Lazy<PixelShader>> Shaders = new Dictionary<DisplayShaderFilterVariant, Lazy<PixelShader>>
         {
             [DisplayShaderFilterVariant.Basic] = CreateShader("DisplayShaderFilter.ps"),
             [DisplayShaderFilterVariant.Pseudo] = CreateShader("DisplayShaderFilterPseudo.ps"),
@@ -28,7 +29,7 @@ namespace ColorVision.ImageEditor.EditorTools.Filters
             [DisplayShaderFilterVariant.PseudoHighlightUnderAndOver] = CreateShader("DisplayShaderFilterPseudoHighlightUnderAndOver.ps"),
         };
 
-        private DisplayShaderFilterVariant _currentVariant = DisplayShaderFilterVariant.Basic;
+        private DisplayShaderFilterVariant? _currentVariant;
 
         public static readonly DependencyProperty InputProperty =
             RegisterPixelShaderSamplerProperty(nameof(Input), typeof(DisplayShaderFilterEffect), 0);
@@ -58,14 +59,6 @@ namespace ColorVision.ImageEditor.EditorTools.Filters
         public static readonly DependencyProperty PseudoColorModeProperty = RegisterShaderDouble(nameof(PseudoColorMode), 19, 0);
         public static readonly DependencyProperty PseudoMinProperty = RegisterShaderDouble(nameof(PseudoMin), 20, 0);
         public static readonly DependencyProperty PseudoMaxProperty = RegisterShaderDouble(nameof(PseudoMax), 21, 1);
-
-        public DisplayShaderFilterEffect()
-        {
-            PixelShader = Shaders[_currentVariant];
-            Lut = CreateLutBrush();
-
-            UpdateAllShaderValues();
-        }
 
         public Brush? Input
         {
@@ -239,13 +232,16 @@ namespace ColorVision.ImageEditor.EditorTools.Filters
             PseudoMax = state.PseudoMax;
         }
 
-        private static PixelShader CreateShader(string fileName)
+        // Only load bytecode for variants in use. Frozen resources can be shared across views.
+        private static Lazy<PixelShader> CreateShader(string fileName) => new(() =>
         {
-            return new PixelShader
+            var shader = new PixelShader
             {
                 UriSource = new Uri(ShaderResourcePrefix + fileName, UriKind.Absolute)
             };
-        }
+            shader.Freeze();
+            return shader;
+        });
 
         private void ApplyShaderVariant(DisplayShaderFilterState state)
         {
@@ -255,8 +251,11 @@ namespace ColorVision.ImageEditor.EditorTools.Filters
                 return;
             }
 
+            PixelShader = Shaders[variant].Value;
+            // The binary variant does not sample the colormap even when pseudo color is selected.
+            if (state.PseudoColorMode != DisplayShaderPseudoColorMode.Off && variant != DisplayShaderFilterVariant.Binary)
+                Lut = SharedLut.Value;
             _currentVariant = variant;
-            PixelShader = Shaders[variant];
             UpdateAllShaderValues();
         }
 

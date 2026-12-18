@@ -17,6 +17,28 @@ namespace ColorVision.UI.Tests
         }
 
         [Fact]
+        public void UpdateRefusesAnyOtherInstanceWithoutTerminatingItOrBlockingAnotherInstallation()
+        {
+            string probe = $"UpdateProbe{Guid.NewGuid():N}.exe";
+            string executable = Path.Combine(_rootDirectory, probe);
+            string otherCopy = Path.Combine(Directory.CreateDirectory(Path.Combine(_rootDirectory, "other")).FullName, probe);
+            File.Copy(Path.Combine(Environment.SystemDirectory, "ping.exe"), executable);
+            File.Copy(executable, otherCopy);
+            Process first = StartProbe(executable);
+            Process other = StartProbe(otherCopy);
+            ApplicationUpdateProcessCoordinator.EnsureNoOtherApplicationProcesses(executable, first.Id);
+            Process second = StartProbe(executable);
+            foreach (var (current, peer) in new[] { (first, second), (second, first) })
+            {
+                var error = Assert.Throws<InvalidOperationException>(() =>
+                    ApplicationUpdateProcessCoordinator.EnsureNoOtherApplicationProcesses(executable, current.Id));
+                Assert.Contains($"（PID {peer.Id}）", error.Message);
+                Assert.False(peer.HasExited);
+            }
+            Assert.False(other.HasExited);
+        }
+
+        [Fact]
         public void ClosesAllProcessesFromCurrentInstallationWithoutTouchingAnotherCopy()
         {
             string installationA = Path.Combine(_rootDirectory, "InstallationA");

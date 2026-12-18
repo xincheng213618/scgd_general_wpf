@@ -11,29 +11,26 @@ using System.Windows.Input;
 
 namespace ColorVision.Engine.Media
 {
-    internal sealed class CvcieDiagramEditorTool : IEditorTool, IDisposable
+    internal sealed class CvcieDiagramEditorTool : IDescribedEditorTool, IDisposable
     {
         private readonly EditorContext _context;
         private readonly CvcieProbeUpdates _updates;
-        private readonly Func<CvcieMouseProbeOptions> _getProbeSettings;
         private WindowCIE? _windowCie;
-        private EventHandler<ImagePixelSample>? _pixelSampleChangedHandler;
 
         public CvcieDiagramEditorTool(
             EditorContext context,
-            Func<PoiMeasurementPoint, CancellationToken, ValueTask<CvcieProbeResult?>> calculatePoi,
-            Func<CvcieMouseProbeOptions> getProbeSettings)
+            Func<PoiMeasurementPoint, CancellationToken, ValueTask<CvcieProbeResult?>> calculatePoi)
         {
             _context = context;
             _updates = new CvcieProbeUpdates(context.ImageView, calculatePoi, RenderSample);
-            _getProbeSettings = getProbeSettings;
             Command = new RelayCommand(_ => OpenCieDiagram());
         }
 
         public ToolBarLocal ToolBarLocal => ToolBarLocal.Right;
         public bool SupportsEmptyView => true;
 
-        public string? GuidId => "CIE1931";
+        public string? GuidId => EditorToolSlots.CieDiagram;
+        public EditorToolDescriptor Descriptor { get; } = new("calibrated.cie1931", EditorToolSlots.CieDiagram) { AllowControlReuse = true };
 
         public int Order => 0;
 
@@ -47,19 +44,11 @@ namespace ColorVision.Engine.Media
             {
                 _windowCie = new WindowCIE { Owner = Application.Current.GetActiveWindow() };
 
-                _pixelSampleChangedHandler = (_, pixelSample) => _updates.Update(pixelSample,
-                    _getProbeSettings().CreateMeasurementPoint(pixelSample.PixelX, pixelSample.PixelY));
-
-                _context.MouseInfoProvider.PixelSampleChanged += _pixelSampleChangedHandler;
-
+                _context.MouseInfoProvider.PixelSampleChanged += _updates.OnPixelSampleChanged;
                 _windowCie.Closed += (_, _) =>
                 {
+                    _context.MouseInfoProvider.PixelSampleChanged -= _updates.OnPixelSampleChanged;
                     _updates.Reset();
-                    if (_pixelSampleChangedHandler != null)
-                    {
-                        _context.MouseInfoProvider.PixelSampleChanged -= _pixelSampleChangedHandler;
-                    }
-                    _pixelSampleChangedHandler = null;
                     _windowCie = null;
                 };
             }

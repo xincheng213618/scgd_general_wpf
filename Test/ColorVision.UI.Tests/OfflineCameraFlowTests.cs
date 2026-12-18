@@ -31,11 +31,9 @@ public sealed class OfflineCameraFlowTests
                 foreach (var node in new STNode[] { start, image, end }) { node.Create(); editor.Nodes.Add(node); }
                 Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(image.GetAllInputOptions().First()));
                 Assert.Equal(ConnectionStatus.Connected, image.GetAllOutputOptions().First().ConnectOption(end.m_in_start));
-                var completion = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-                control.Finished += (_, result) => completion.TrySetResult(result);
-                Assert.True(control.TryStartNode("offline", "image-no-result-database"));
-                var result = completion.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
-                Assert.True(result.Status == StatusTypeEnum.Completed, result.Message);
+                var run = control.StartReadyRun("offline", "image-no-result-database");
+                var result = run.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
+                Assert.True(result.Status == FlowStatus.Completed, result.Message);
             }
             finally
             {
@@ -62,10 +60,8 @@ public sealed class OfflineCameraFlowTests
             Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(end.m_in_start));
             Assert.False(start.IsExecutionReady);
             Assert.True(control.EnsureStartNodeReadyAsync("offline", TimeSpan.FromSeconds(1)).GetAwaiter().GetResult());
-            FlowEngineEventArgs? completed = null;
-            control.Finished += (_, result) => completed = result;
-            Assert.True(control.TryStartNode("offline", "offline-test"));
-            Assert.Equal(StatusTypeEnum.Completed, completed!.Status);
+            var run = control.StartReadyRun("offline", "offline-test");
+            Assert.Equal(FlowStatus.Completed, run.Completion.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult().Status);
             Assert.False(start.PersistResults);
 
             var remote = new RemoteNode();
@@ -81,7 +77,7 @@ public sealed class OfflineCameraFlowTests
             Assert.Equal(ConnectionStatus.Connected, errorBranch.ConnectOption(remoteInput));
             Assert.False(control.CanStartNode("offline"));
             Assert.False(control.EnsureStartNodeReadyAsync("offline", TimeSpan.FromSeconds(1)).GetAwaiter().GetResult());
-            Assert.False(control.TryStartNode("offline", "remote-test"));
+            control.AssertStartRejected("offline", "remote-test");
             Assert.Equal(ConnectionStatus.DisConnected, errorBranch.DisConnectOption(remoteInput));
             Assert.True(control.CanStartNode("offline"));
         });
@@ -105,8 +101,9 @@ public sealed class OfflineCameraFlowTests
 
         Assert.Null(control.FindRemoteServiceNode(local.NodeName));
         Assert.Same(remote, control.FindRemoteServiceNode(other.NodeName));
-        Assert.True(control.TryStartNode(local.NodeName, "local-through-hub"));
-        Assert.False(control.TryStartNode(other.NodeName, "remote-through-hub"));
+        var run = control.StartReadyRun(local.NodeName, "local-through-hub");
+        Assert.Equal(FlowStatus.Completed, run.Completion.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult().Status);
+        control.AssertStartRejected(other.NodeName, "remote-through-hub");
     });
 
     [Fact]

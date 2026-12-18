@@ -93,15 +93,15 @@ internal static class FovSeedMedian
         IncludeCut(ref lower, ref upper, c9, c10, c18);
         IncludeCut(ref lower, ref upper, c10, c11, c17);
         IncludeCut(ref lower, ref upper, c11, c12, c16);
-        return Max(lower, Min(c24, upper));
+        return Vector.MaxNative(lower, Vector.MinNative(c24, upper));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void IncludeCut(ref Vector<double> lower, ref Vector<double> upper,
         Vector<double> a0, Vector<double> a1, Vector<double> b)
     {
-        lower = Max(lower, Min(a0, b));
-        upper = Max(upper, Min(a1, b));
+        lower = Vector.MaxNative(lower, Vector.MinNative(a0, b));
+        upper = Vector.MaxNative(upper, Vector.MinNative(a1, b));
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
@@ -141,26 +141,10 @@ internal static class FovSeedMedian
     }
 
     [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector<double> Min(Vector<double> a, Vector<double> b)
-#if NET9_0_OR_GREATER
-        => Vector.MinNative(a, b);
-#else
-        => Vector.Min(a, b);
-#endif
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
-    private static Vector<double> Max(Vector<double> a, Vector<double> b)
-#if NET9_0_OR_GREATER
-        => Vector.MaxNative(a, b);
-#else
-        => Vector.Max(a, b);
-#endif
-
-    [MethodImpl(MethodImplOptions.AggressiveInlining)]
     private static void Exchange(ref Vector<double> a, ref Vector<double> b)
     {
-        Vector<double> lower = Min(a, b);
-        b = Max(a, b);
+        Vector<double> lower = Vector.MinNative(a, b);
+        b = Vector.MaxNative(a, b);
         a = lower;
     }
 }

@@ -35,7 +35,7 @@ related: ["ui.image-editor", "ui.image-editor-context", "ui.configuration", "ui.
 
 `ImageViewConfig.Configs` 是每个视图的类型字典；`Properties` 是随图像清除的附加字典。它们的生命周期及字符串键限制见[编辑器上下文](../../04-api-reference/ui-components/image-editor-context.md)。不要把 scope 标签当成独立存储空间。
 
-**参考线档案。** 宿主以 `ImageView.ConfigurationCode` 提供稳定、区分大小写的档案键。相机宿主只提供 `Camera:<设备 Code>`。ImageView 在应用配置的 `ImageEditor.ViewProfiles` 下保存工具选项，读取顺序为指定档案、全局默认、内置默认。参考线开关属于当前窗口。参考线工具自行注册设置页，用同一编辑入口处理确认和取消。拖动及归中即时显示，打开编辑并确认后保存。
+**参考线档案。** 宿主以 `ImageView.ConfigurationCode` 提供稳定、区分大小写的档案键。相机宿主只提供 `Camera:<设备 Code>`。ImageView 在应用配置的 `ImageEditor.ViewProfiles` 下保存工具选项，读取顺序为指定档案、全局默认、内置默认。参考线开关属于当前窗口。首次显示参考线或读取其设置时才创建绘图对象并读取当前档案。已创建的参考线在切换档案时原位更新并结束拖动。参考线工具自行注册设置页，用同一编辑入口处理确认和取消。拖动及归中即时显示，打开编辑并确认后保存。
 
 ### 显示滤镜
 

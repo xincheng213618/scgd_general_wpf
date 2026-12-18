@@ -31,8 +31,11 @@ public class ManualConfirmNode : CVCommonNodeHub
 	public ManualConfirmNode()
 		: base(bSingle: true, "手动确认")
 	{
+		UseEndCapStyle();
 		_MessageText = "Next Step!";
 	}
+
+	protected override STNodeEndCap EndCap => CVCommonNode.ControlShape;
 
 	private void ShowConfirmation()
 	{
@@ -64,7 +67,7 @@ public class ManualConfirmNode : CVCommonNodeHub
 			{
 				if (e.Data is CVStartCFC start)
 				{
-					if (start.FlowStatus == StatusTypeEnum.Runing)
+					if (start.FlowStatus == FlowStatus.Runing)
 					{
 						ShowConfirmation();
 						if (logger.IsInfoEnabled)

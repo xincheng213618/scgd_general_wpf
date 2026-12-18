@@ -36,4 +36,19 @@
   <data name="MainWindowStartupFailed" xml:space="preserve"><value>ColorVision 主視窗無法開啟。是否重新啟動並進入故障復原？你可以在載入外掛程式前檢查並安裝主程式更新，或選擇安全啟動。
 
 {0}</value></data>
+  <data name="InterruptedUpdate" xml:space="preserve"><value>上次更新沒有完成</value></data>
+  <data name="UpdateTargets" xml:space="preserve"><value>主程式 {0} → {1}，涉及 {2} 個資訊清單外掛程式</value></data>
+  <data name="UpdatePluginTargets" xml:space="preserve"><value>涉及 {0} 個資訊清單外掛程式</value></data>
+  <data name="InterruptedFileCopy" xml:space="preserve"><value>主程式檔案可能只替換了一部分。建議用完整安裝包修復目前版本，再檢查外掛程式。</value></data>
+  <data name="InterruptedPluginCopy" xml:space="preserve"><value>外掛程式檔案可能只替換了一部分。建議先安全啟動，再檢查外掛程式或從備份還原。</value></data>
+  <data name="InterruptedPluginSwitch" xml:space="preserve"><value>無法確認外掛程式目錄已全部切換。請先安全啟動，核對主程式和外掛程式版本，必要時從備份還原。</value></data>
+  <data name="UpdatePluginsReverted" xml:space="preserve"><value>已撤銷資訊清單外掛程式的目錄切換。先前複製的檔案沒有回復。請先安全啟動，核對版本後再更新。</value></data>
+  <data name="UpdatePluginRollbackFailed" xml:space="preserve"><value>部分外掛程式目錄未能還原。請先安全啟動並保留現有檔案，再從已驗證的備份還原受影響的外掛程式。</value></data>
+  <data name="PluginUpdateTitle" xml:space="preserve"><value>外掛程式更新</value></data>
+  <data name="SoftwareRendering" xml:space="preserve"><value>一律使用軟體轉譯（白畫面或黑畫面時開啟）</value></data>
+  <data name="SoftwareRenderingStartup" xml:space="preserve"><value>僅對目前使用者和此安裝目錄生效。繼續啟動時套用，取消勾選可恢復預設轉譯。大圖縮放和 3D 顯示可能變慢。</value></data>
+  <data name="SoftwareRenderingRuntime" xml:space="preserve"><value>下次啟動時生效，僅影響目前使用者和此安裝目錄。大圖縮放和 3D 顯示可能變慢。</value></data>
+  <data name="SoftwareRenderingForced" xml:space="preserve"><value>本次由 --software-rendering 強制使用軟體轉譯。此選項只影響日後不帶該參數的啟動。</value></data>
+  <data name="SoftwareRenderingSaveFailed" xml:space="preserve"><value>無法儲存轉譯設定。{0}</value></data>
+  <data name="RenderingRecoveryAdvice" xml:space="preserve"><value>如果上次視窗全白或全黑，可在「診斷與反饋」中勾選軟體轉譯，再按「正常啟動」。</value></data>
 </root>

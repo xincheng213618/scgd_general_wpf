@@ -75,7 +75,7 @@ internal sealed class LocalSmuFlowExecution : FlowLocalExecution, ISmuFlowOutput
     }
     public override object Complete(CVStartCFC action)
     {
-        if (action.RuntimeResources.IsDisposed || action.IsDel || action.TryGetStopStatus(out _))
+        if (action.ShouldStop)
             throw new OperationCanceledException("流程已停止，丢弃本地源表结果。");
         if (capture == null) { completed = true; return new { Message = "ok" }; }
         int id = LocalSmuResultService.SaveFlow(capture, device.Code, action, zIndex, resultDatabase);

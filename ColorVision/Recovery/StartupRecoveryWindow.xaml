@@ -172,6 +172,7 @@
                             <Button Grid.Column="1"
                                     Click="SendFeedback_Click"
                                     Content="{display:DisplayText Key='发送反馈'}"
+                                    ToolTip="{display:DisplayText Key='可在反馈窗口补充现场现象并检查待发送的诊断资料。'}"
                                     IsEnabled="{Binding CanOpenOtherRecovery}"
                                     Style="{StaticResource RecoveryPrimaryActionButtonStyle}" />
                         </Grid>
@@ -189,26 +190,28 @@
                                     Style="{StaticResource RecoverySecondaryActionButtonStyle}" />
                         </UniformGrid>
 
-                        <Border Grid.Row="2"
-                                Margin="0,24,0,0"
-                                Padding="16,14"
-                                VerticalAlignment="Top"
-                                Background="{DynamicResource UpdateDialog.SurfaceAlt}"
-                                BorderBrush="{DynamicResource UpdateDialog.WeakBorder}"
-                                BorderThickness="1"
-                                CornerRadius="10">
-                            <StackPanel>
-                                <TextBlock FontSize="14"
-                                           FontWeight="SemiBold"
-                                           Foreground="{DynamicResource UpdateDialog.TextPrimary}"
-                                           Text="{display:DisplayText Key='提交启动问题'}" />
-                                <TextBlock Margin="0,5,0,0"
-                                           FontSize="12"
-                                           Foreground="{DynamicResource UpdateDialog.TextSecondary}"
-                                           Text="{display:DisplayText Key='可在反馈窗口补充现场现象并检查待发送的诊断资料。'}"
-                                           TextWrapping="Wrap" />
-                            </StackPanel>
-                        </Border>
+                        <ScrollViewer Grid.Row="2" Margin="0,16,0,0" VerticalScrollBarVisibility="Auto">
+                            <Border Padding="16,10"
+                                    VerticalAlignment="Top"
+                                    Background="{DynamicResource UpdateDialog.SurfaceAlt}"
+                                    BorderBrush="{DynamicResource UpdateDialog.WeakBorder}"
+                                    BorderThickness="1"
+                                    CornerRadius="10">
+                                <StackPanel>
+                                    <CheckBox x:Name="SoftwareRenderingCheckBox"
+                                              Click="SoftwareRendering_Click"
+                                              FontSize="14"
+                                              FontWeight="SemiBold"
+                                              IsEnabled="{Binding CanOpenOtherRecovery}"
+                                              Foreground="{DynamicResource UpdateDialog.TextPrimary}" />
+                                    <TextBlock x:Name="RenderingHint"
+                                               Margin="0,6,0,0"
+                                               FontSize="12"
+                                               Foreground="{DynamicResource UpdateDialog.TextSecondary}"
+                                               TextWrapping="Wrap" />
+                                </StackPanel>
+                            </Border>
+                        </ScrollViewer>
                     </Grid>
                 </TabItem>
 
@@ -430,6 +433,7 @@
                                         <DataTemplate>
                                             <Button Click="RestorePluginBackup_Click"
                                                     CommandParameter="{Binding}"
+                                                    ToolTip="{Binding BackupHint}"
                                                     Content="{Binding BackupText}">
                                                 <Button.Style>
                                                     <Style BasedOn="{StaticResource RecoveryCompactButtonStyle}"

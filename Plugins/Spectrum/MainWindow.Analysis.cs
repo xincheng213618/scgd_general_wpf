@@ -25,7 +25,7 @@ public partial class MainWindow
     {
         var result = ViewResultList.SelectedItem as ViewResultSpectrum;
         spectrumReadout.Show(IsShowingAbsoluteSpectrum ? wpfplot2 : wpfplot1, reading, result?.AnalysisSummary,
-            result?.AcquisitionFluxMode ?? Config.EqeEnabled, $"#{result?.Id}  {result?.CreateTime:yyyy-MM-dd HH:mm:ss}");
+            result?.DisplayFluxMode ?? Config.EqeEnabled, $"#{result?.Id}  {result?.CreateTime:yyyy-MM-dd HH:mm:ss}");
     }
 
     private void SpectrumResult_ContextMenuOpening(object sender, ContextMenuEventArgs e)
@@ -59,7 +59,7 @@ public partial class MainWindow
         var result = sender is MenuItem { DataContext: ViewResultSpectrum row } ? row : ViewResultList.SelectedItem as ViewResultSpectrum;
         if (result == null) return;
         var window = new SpectrumAnalysisWindow(result.AnalysisSummary, result.fPL, result.fSpect1, result.fInterval, result.fPlambda,
-            result.AcquisitionFluxMode ?? Config.EqeEnabled, $"#{result.Id}  {result.CreateTime:yyyy-MM-dd HH:mm:ss}", static wavelength =>
+            result.DisplayFluxMode ?? Config.EqeEnabled, $"#{result.Id}  {result.CreateTime:yyyy-MM-dd HH:mm:ss}", static wavelength =>
             {
                 var rgb = SpectrumChromaticity.DisplayRgb(wavelength);
                 return new ScottPlot.Color(rgb.red, rgb.green, rgb.blue);

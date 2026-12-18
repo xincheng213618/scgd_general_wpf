@@ -8,7 +8,9 @@ using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
 using ColorVision.Engine.FlowProcessing;
+using ColorVision.Engine.FlowProcessing.PostProcess;
 using ColorVision.Engine.Templates.Jsons;
+using FlowEngineLib;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -18,10 +20,8 @@ using System.Threading.Tasks;
 
 namespace Conoscope.ApplicationServices.Capture
 {
-    internal sealed record ConoscopeFlowCaptureResult(FlowControlData? FlowResult, string? FilePath)
+    internal sealed record ConoscopeFlowCaptureResult(FlowRunFinalizedData? FlowResult, string? FilePath)
     {
-        public bool Started => FlowResult != null;
-        public bool Completed => FlowResult?.FlowStatus == FlowStatus.Completed;
         public bool HasFile => !string.IsNullOrWhiteSpace(FilePath);
     }
 
@@ -43,17 +43,12 @@ namespace Conoscope.ApplicationServices.Capture
 
         public static async Task<ConoscopeFlowCaptureResult> RunFlowAsync(TemplateModel<FlowParam> flowTemplate)
         {
-            FlowControlData? result = await FlowEngineManager.GetInstance().RunFlowAsync(flowTemplate);
-            if (result == null)
-            {
-                return new ConoscopeFlowCaptureResult(null, null);
-            }
-
-            string? filePath = result.FlowStatus == FlowStatus.Completed
-                ? await WaitForFlowCvcieAsync(result)
-                : null;
-            return new ConoscopeFlowCaptureResult(result, filePath);
+            var result = await FlowEngineManager.GetInstance().RunFlowAsync(flowTemplate);
+            return new(result, await ResolveFlowFileAsync(result, WaitForFlowCvcieAsync));
         }
+
+        internal static Task<string?> ResolveFlowFileAsync(FlowRunFinalizedData? result, Func<FlowRunResult, Task<string?>> findFile) =>
+            result is { Succeeded: true } ? findFile(result.EngineResult) : Task.FromResult<string?>(null);
 
         public static async Task<ConoscopeCameraCaptureResult> CaptureCameraAsync(DeviceCamera camera, CalibrationParam calibrationParam)
         {
@@ -132,7 +127,7 @@ namespace Conoscope.ApplicationServices.Capture
             }
         }
 
-        private static async Task<string?> WaitForFlowCvcieAsync(FlowControlData flowResult)
+        private static async Task<string?> WaitForFlowCvcieAsync(FlowRunResult flowResult)
         {
             MeasureBatchModel? batch = null;
             if (!string.IsNullOrWhiteSpace(flowResult.SerialNumber))

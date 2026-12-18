@@ -8,6 +8,7 @@ using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.KeyedResults;
 using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
+using ProjectARVRPro.Process.Uniformity;
 using ProjectARVRPro.Process.W255;
 using System.Globalization;
 using SqlSugar;
@@ -22,6 +23,60 @@ public sealed class LuminanceChromaticityProcessTests
     private const string PassingFovJson = """{"result":{"clolorVisionH_Fov":24,"clolorVisionV_Fov":18,"D_Fov":30}}""";
 
     [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public async Task UniformityIgnoresOverwrittenAnalysisAndPreservesDisplayUnits(bool keyed, bool luminancePercent)
+    {
+        using var data = new BatchData();
+        data.Points.AddRange([CreatePoint("P_5", 100), CreatePoint("corner", 80)]);
+        data.Points[1].Value = """{"X":90,"Y":80,"Z":110,"u":0.22,"v":0.47}""";
+        data.AddUniformityRecord(2, "Luminance_uniformity", 0, """{"result":{"Content":"Average"}}""");
+        data.AddUniformityRecord(3, "Color_uniformity", 0, """{"result":{"Value":0.9}}""");
+        var luminanceFormat = luminancePercent ? UniformityDisplayFormat.Percentage : UniformityDisplayFormat.Decimal;
+        var colorFormat = luminancePercent ? UniformityDisplayFormat.Decimal : UniformityDisplayFormat.Percentage;
+        var ctx = CreateContext(data.OpenDatabase());
+        IProcess process;
+        if (keyed)
+        {
+            var configured = new LuminanceChromaticityProcess();
+            configured.Config.LuminanceUniformityDisplayFormat = luminanceFormat;
+            configured.Config.ColorUniformityDisplayFormat = colorFormat;
+            process = configured;
+        }
+        else
+        {
+            var configured = new White255Process();
+            configured.Config.LuminanceUniformityDisplayFormat = luminanceFormat;
+            configured.Config.ColorUniformityDisplayFormat = colorFormat;
+            process = configured;
+        }
+
+        Assert.True(await process.Execute(ctx), ctx.Result.Msg);
+        Assert.True(ctx.Result.Result);
+        Assert.Empty(data.DetailReads);
+        var white = ctx.ObjectiveTestResult.W255TestResult;
+        var rows = process.GetObjectiveCsvRows(ctx.Result);
+        CheckMetric(white.LuminanceUniformity, 0.8, luminancePercent, "F4");
+        CheckMetric(white.ColorUniformity, 0.01, !luminancePercent, "F5");
+
+        void CheckMetric(ObjectiveTestItem item, double expected, bool percent, string format)
+        {
+            double scale = percent ? 100 : 1;
+            Assert.Equal(expected, item.Value, 6);
+            Assert.Equal(percent ? "%" : "", item.Unit);
+            Assert.Equal((expected * scale).ToString(format), item.TestValue);
+            Assert.True(item.TestResult);
+            var row = Assert.Single(rows, r => r.TestItem == item.Name);
+            Assert.Equal(item.Unit, row.Unit);
+            Assert.Equal(item.Value * scale, double.Parse(row.TestValue, CultureInfo.InvariantCulture), 10);
+            Assert.Equal(item.LowLimit * scale, double.Parse(row.LowerLimit, CultureInfo.InvariantCulture));
+            Assert.Equal(item.UpLimit * scale, double.Parse(row.UpperLimit, CultureInfo.InvariantCulture));
+        }
+    }
+
+    [Theory]
     [InlineData(false, 320, 330, 467, 98, null)]
     [InlineData(true, 300, 320, 467, 98, null)]
     [InlineData(true, 321, 330, 467, 98, "AverageLuminance")]
@@ -29,11 +84,11 @@ public sealed class LuminanceChromaticityProcessTests
     [InlineData(true, 320, 330, 466, 98, "MaximumLuminance")]
     [InlineData(false, 320, 330, 467, 99, "MinimumLuminance")]
     public async Task KeyedLuminanceStatisticsApplyEachRecipeToCorrectedPointsAndGateTheStep(
-        bool useTemplate, int averageMin, int averageMax, int maximumMax, int minimumMin, string? failingItem)
+        bool includeAnalysis, int averageMin, int averageMax, int maximumMax, int minimumMin, string? failingItem)
     {
         using var data = new BatchData();
         data.Points.AddRange([CreatePoint("P_5", 100), CreatePoint("P_1", 90), CreatePoint("P_2", 110)]);
-        if (useTemplate)
+        if (includeAnalysis)
             data.AddUniformityFiles();
 
         var process = new LuminanceChromaticityProcess();
@@ -99,11 +154,11 @@ public sealed class LuminanceChromaticityProcessTests
     }
 
     [Fact]
-    public async Task KeyedLuminanceStatisticsRetainARealZeroWithTemplateUniformity()
+    public async Task KeyedLuminanceStatisticsRetainZeroAfterCorrection()
     {
         using var data = new BatchData();
-        var center = CreatePoint("P_5", 0);
-        data.Points.Add(center);
+        var center = CreatePoint("P_5", 100);
+        data.Points.AddRange([center, CreatePoint("corner", 100)]);
         data.AddUniformityFiles();
         var process = new LuminanceChromaticityProcess();
         process.Config.RecipeConfig.CenterLuminance.B = -new PoiResultCIExyuvData(center).Y;
@@ -180,16 +235,16 @@ public sealed class LuminanceChromaticityProcessTests
     }
 
     [Theory]
-    [InlineData(false, 0, true)]
-    [InlineData(true, 0, true)]
-    [InlineData(false, 100, false)]
-    [InlineData(true, 100, false)]
-    public async Task ActualCenterAndEitherUniformitySourcePreserveExistingOutput(bool keyed, double centerLuminance, bool useTemplate)
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    public async Task CenterAndUniformityAlwaysUseCurrentPoi(bool keyed, bool includeAnalysis)
     {
         using var data = new BatchData();
-        if (useTemplate)
+        if (includeAnalysis)
             data.AddUniformityFiles();
-        var center = CreatePoint(keyed ? "CENTER" : "center", centerLuminance);
+        var center = CreatePoint(keyed ? "CENTER" : "center", 100);
         data.Points.AddRange([center, CreatePoint("corner", 95)]);
         var normalizedCenter = new PoiResultCIExyuvData(center);
 
@@ -218,7 +273,8 @@ public sealed class LuminanceChromaticityProcessTests
         Assert.Equal(normalizedCenter.x + 0.01, white.CenterCIE1931ChromaticCoordinatesx.Value, 5);
         Assert.Equal(normalizedCenter.y, white.CenterCIE1931ChromaticCoordinatesy.Value, 5);
         Assert.Equal(normalizedCenter.CCT, white.CenterCorrelatedColorTemperature.Value);
-        Assert.Equal(useTemplate ? 0.9 : 0.95, white.LuminanceUniformity.Value, 6);
+        Assert.Equal(0.95, white.LuminanceUniformity.Value, 6);
+        Assert.Empty(data.DetailReads);
         var rows = process.GetObjectiveCsvRows(ctx.Result);
         Assert.NotEmpty(rows);
         Assert.DoesNotContain(rows, row => row.TestItem is "Horizontal_Field_Of_View_Angle"
@@ -226,24 +282,28 @@ public sealed class LuminanceChromaticityProcessTests
     }
 
     [Theory]
-    [InlineData(false, "failed", "执行码 -1")]
-    [InlineData(true, "failed", "执行码 -1")]
-    [InlineData(false, "missing-value", "字段 Value")]
-    [InlineData(true, "nonfinite", "字段 Value")]
-    [InlineData(false, "missing-detail", "实际 0 条")]
-    [InlineData(true, "missing-detail", "实际 0 条")]
-    public async Task UnusableMatchingUniformityCannotUseEarlierValuesOrLocalFallback(bool keyed, string failure, string reason)
+    [InlineData(false, "single", "至少需要两个POI")]
+    [InlineData(true, "single", "至少需要两个POI")]
+    [InlineData(false, "missing-u", "实测字段 u")]
+    [InlineData(true, "missing-v", "实测字段 v")]
+    [InlineData(false, "nonfinite", "实测字段 Y")]
+    [InlineData(true, "nonfinite", "实测字段 Y")]
+    public async Task ValidAnalysisCannotMaskInvalidPoi(bool keyed, string failure, string reason)
     {
         using var data = new BatchData();
-        data.Points.AddRange([CreatePoint("P_5", 100), CreatePoint("corner", 100)]);
+        data.Points.Add(CreatePoint("P_5", 100));
+        if (failure != "single")
+            data.Points.Add(new PoiPointResultModel
+            {
+                PoiName = "corner",
+                Value = failure switch
+                {
+                    "missing-u" => """{"Y":80,"v":0.47}""",
+                    "missing-v" => """{"Y":80,"u":0.21}""",
+                    _ => """{"Y":"NaN","u":0.21,"v":0.47}""",
+                }
+            });
         data.AddUniformityFiles();
-        data.AddUniformityRecord(4, "Luminance_uniformity", failure == "failed" ? -1 : 0, failure switch
-        {
-            "failed" => """{"result":{"Value":0.9}}""",
-            "missing-value" => """{"result":{"Content":"Luminance_uniformity"}}""",
-            "nonfinite" => """{"result":{"Value":"NaN"}}""",
-            _ => null,
-        });
         IProcess process = keyed ? new LuminanceChromaticityProcess() : new White255Process();
         var ctx = CreateContext(data.OpenDatabase());
         ctx.Result.ViewResultJson = "old snapshot";
@@ -257,9 +317,8 @@ public sealed class LuminanceChromaticityProcessTests
         Assert.False(await process.Execute(ctx));
         Assert.False(ctx.Result.Result);
         Assert.False(ctx.ObjectiveTestResult.TotalResult);
-        Assert.Contains("亮度均匀性记录 4", ctx.Result.Msg);
         Assert.Contains(reason, ctx.Result.Msg);
-        Assert.Equal(failure != "failed", data.DetailReads.Contains(4));
+        Assert.Empty(data.DetailReads);
         Assert.Empty(ctx.Result.ViewResultJson!);
         Assert.Empty(process.GetObjectiveCsvRows(ctx.Result));
         Assert.Null(ctx.ObjectiveTestResult.W255TestResult);
@@ -293,12 +352,12 @@ public sealed class LuminanceChromaticityProcessTests
     [InlineData(true, false)]
     [InlineData(false, true)]
     [InlineData(true, true)]
-    public async Task UniformityKeepsZeroAndRespectsExplicitPoiRecalculation(bool keyed, bool recalculate)
+    public async Task UniformityIgnoresFailedOrZeroAnalysisInBothPoiModes(bool keyed, bool recalculate)
     {
         using var data = new BatchData();
         data.Points.AddRange([CreatePoint("P_5", 100), CreatePoint("corner", 100)]);
         data.AddUniformityRecord(2, "Color_uniformity", null, """{"Result":{"value":"0"}}""");
-        data.AddUniformityRecord(3, "Luminance_uniformity", recalculate ? -1 : 0, """{"result":{"Value":0}}""");
+        data.AddUniformityRecord(3, "Luminance_uniformity", -1, """{"result":{"Value":0}}""");
         data.AddUniformityRecord(4, "Chessboard_Contrast", -1, null);
 
         IProcess process;
@@ -321,9 +380,9 @@ public sealed class LuminanceChromaticityProcessTests
         Assert.True(await process.Execute(ctx));
         Assert.True(ctx.Result.Result);
         var measured = Assert.IsType<W255TestResult>(ctx.ObjectiveTestResult.W255TestResult);
-        Assert.Equal(recalculate ? 1d : 0d, measured.LuminanceUniformity.Value);
+        Assert.Equal(1d, measured.LuminanceUniformity.Value);
         Assert.Equal(0d, measured.ColorUniformity.Value);
-        Assert.Equal(recalculate ? Array.Empty<int>() : new[] { 2, 3 }, data.DetailReads);
+        Assert.Empty(data.DetailReads);
     }
 
     [Theory]
@@ -337,7 +396,7 @@ public sealed class LuminanceChromaticityProcessTests
         using var data = new BatchData();
         data.AddUniformityFiles();
         const int cctOffset = 50;
-        data.Points.Add(CreatePoint("P_5", 100, correctedCct - cctOffset));
+        data.Points.AddRange([CreatePoint("P_5", 100, correctedCct - cctOffset), CreatePoint("corner", 95)]);
 
         var process = new White255Process();
         var recipe = process.Config.RecipeConfig.CenterCorrelatedColorTemperature;
@@ -396,11 +455,11 @@ public sealed class LuminanceChromaticityProcessTests
     [InlineData(true, 320, 330, 466, 98, "MaximumLuminance")]
     [InlineData(false, 320, 330, 467, 99, "MinimumLuminance")]
     public async Task FixedWhite255LuminanceStatisticsApplyEachRecipeToCorrectedPointsAndGateTheStep(
-        bool useTemplate, int averageMin, int averageMax, int maximumMax, int minimumMin, string? failingItem)
+        bool includeAnalysis, int averageMin, int averageMax, int maximumMax, int minimumMin, string? failingItem)
     {
         using var data = new BatchData();
         data.Points.AddRange([CreatePoint("P_5", 100), CreatePoint("P_1", 90), CreatePoint("P_2", 110)]);
-        if (useTemplate)
+        if (includeAnalysis)
             data.AddUniformityFiles();
         data.AddFov(4, 0, PassingFovJson);
 
@@ -482,8 +541,7 @@ public sealed class LuminanceChromaticityProcessTests
     public async Task FixedWhite255RejectsFailedFovDespitePassingColor(bool hasEarlierSuccess, bool failedRecordHasMeasurement)
     {
         using var data = new BatchData();
-        data.AddUniformityFiles();
-        data.Points.Add(CreatePoint("P_5", 100));
+        data.Points.AddRange([CreatePoint("P_5", 100), CreatePoint("corner", 95)]);
         if (hasEarlierSuccess)
             data.AddFov(4, 0, PassingFovJson);
         data.AddFov(5, -1, failedRecordHasMeasurement ? [PassingFovJson] : []);
@@ -508,8 +566,7 @@ public sealed class LuminanceChromaticityProcessTests
     public async Task FixedWhite255RequiresOneDetailForEachFovRecord(int detailCount)
     {
         using var data = new BatchData();
-        data.AddUniformityFiles();
-        data.Points.Add(CreatePoint("P_5", 100));
+        data.Points.AddRange([CreatePoint("P_5", 100), CreatePoint("corner", 95)]);
         data.AddFov(4, 0, PassingFovJson);
         data.AddFov(5, 0, Enumerable.Repeat(PassingFovJson, detailCount).ToArray());
         var process = new White255Process();
@@ -527,8 +584,7 @@ public sealed class LuminanceChromaticityProcessTests
     public async Task FixedWhite255RequiresFiniteMeasurementsEvenWithoutFovLimits(string resultJson, string field)
     {
         using var data = new BatchData();
-        data.AddUniformityFiles();
-        data.Points.Add(CreatePoint("P_5", 100));
+        data.Points.AddRange([CreatePoint("P_5", 100), CreatePoint("corner", 95)]);
         data.AddFov(4, null, resultJson);
         var process = new White255Process();
         var recipes = process.Config.RecipeConfig;
@@ -551,8 +607,7 @@ public sealed class LuminanceChromaticityProcessTests
     public async Task FixedWhite255AppliesFovRecipeToExplicitMeasurements(int? resultCode, double measuredHorizontal, double lowerLimit, double expected)
     {
         using var data = new BatchData();
-        data.AddUniformityFiles();
-        data.Points.Add(CreatePoint("P_5", 100));
+        data.Points.AddRange([CreatePoint("P_5", 100), CreatePoint("corner", 95)]);
         string payload = FormattableString.Invariant($$$"""{"result":{"CLOLORVISIONH_FOV":"{{{measuredHorizontal}}}","clolorVisionV_Fov":18,"D_Fov":30}}""");
         data.AddFov(4, resultCode, payload);
         var process = new White255Process();
@@ -579,8 +634,7 @@ public sealed class LuminanceChromaticityProcessTests
     public async Task FixedWhite255ChecksLimitsAcrossFovRecordsInBatchOrder()
     {
         using var data = new BatchData();
-        data.AddUniformityFiles();
-        data.Points.Add(CreatePoint("P_5", 100));
+        data.Points.AddRange([CreatePoint("P_5", 100), CreatePoint("corner", 95)]);
         data.AddFov(4, 0, """{"result":{"clolorVisionH_Fov":22,"clolorVisionV_Fov":18,"D_Fov":30}}""");
         data.AddFov(5, 0, PassingFovJson);
         var process = new White255Process();

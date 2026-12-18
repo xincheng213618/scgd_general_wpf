@@ -80,13 +80,15 @@ public interface IPropertyEditor
 
 算法、相机、校正、源表、光谱、POI、传感器模板和旧模板管理的列显示偏好，以及 Spectrum 插件的同类配置，使用 `Browsable(false)` 从属性面板隐藏。表格右键菜单控制列显示，表头用于临时排序，视图继续保存列偏好。“编辑列表”的列表与内容容器使用动态主题文字色，普通值及对象摘要在深浅色主题下保持可读。
 
-相机、算法、校正、光谱和源表的结果视图齿轮打开共用的设置窗口。五个模块都可设自动刷新，相机和算法还可设实时结果保留上限。各模块在主界面切换结果列表的显隐，算法也在工具栏切换数据列。
+相机、算法、校正、光谱和源表的结果视图共用设置窗口，点击齿轮可设自动刷新。前四个模块的普通查询固定取最近 50 条，更多记录可在高级查询中指定数量。各模块在主界面切换结果列表的显隐，算法也在工具栏切换数据列。
 
 路径语义由属性所属业务声明，不根据字符串内容或属性名猜测：文件融合与四图合成的输入文件集合使用文件项编辑器；图片投影列表项、光谱插件校准组的文件字段以及 POI 的 CAD/二次修正文件使用文件属性编辑器；文件服务根目录、自动快照目录使用目录属性编辑器。Everything 可执行文件也是文件。输出文件名、扩展名、URL、普通标定分组名称保持文本；解决方案项目引用同时接受文件、目录和相对路径，保留其原有项目管理入口与文本语义，不能直接替换成仅选择本机文件或目录的控件。
 
 Engine 模板和量程编辑器可直接构造，不需要代理注册。公共 Flow 基类的 `FlowDeviceNameEditor` 由 Engine 注册到设备选择器；`FlowEditorCanvas` 会自动注册，其他宿主直接使用这个设备代理时需先调用 `FlowNodePropertyEditorRegistration.EnsureRegistered()`。未注册设备代理会退回普通文本框。
 
 类型级注册通过 `PropertyEditorHelper.RegisterEditor<TEditor>(typeof(TargetType))` 或匹配谓词完成。注册不是给每个对象存一份编辑器实例；通用注册表按编辑器类型缓存实例，编辑器必须可构造并实现 `IPropertyEditor`。
+
+内置映射在 `PropertyEditorHelper` 初始化时注册。首次查询类型映射或发现目录变化后的下一次查询，会检查外部编辑器的静态构造函数，兼容插件自行注册。此路径不在程序集变化回调里创建控件。精确映射先于谓词匹配，精确映射被其他编辑器覆盖时记录前后类型，谓词按注册顺序选择。已有面板不会自动换控件。
 
 ## 选择顺序与失败行为
 
@@ -146,7 +148,9 @@ Engine 模板和量程编辑器可直接构造，不需要代理注册。公共 
 | 重置 | `Reset()` 将打开时的初始快照复制到当前编辑对象；`Immediate` 下同样会修改原对象 |
 | 恢复默认 | `ResetToDefaults()` 用可构造的默认对象覆盖当前编辑对象；不是从配置备份文件恢复 |
 
-宿主可在 `Submitting` 中设置 `PropertyEditorSubmittingEventArgs.Cancel=true`，并通过 `ErrorMessage` 在窗口内显示拒绝原因。取消时保留窗口和工作副本，不调用 `Commit()`、`Submitted` 或宿主保存动作；没有订阅时保留原有提交流程。既有构造函数、`Submitted` 和兼容别名 `Submited` 的调用形状不变。该边界可用于提交前重新验证操作授权；`Immediate` 模式已经直接写入的值仍不因此回滚。
+宿主可在 `Submitting` 中设置 `PropertyEditorSubmittingEventArgs.Cancel=true`，并通过 `ErrorMessage` 显示拒绝原因。取消时保留窗口和工作副本，不调用 `Commit()`、`Submitted` 或宿主保存动作。`Immediate` 模式已经直接写入的值仍不回滚。
+
+插件应订阅 `Submitted` 接收提交通知。原布尔构造参数 `true` 对应 `PropertyEditorEditMode.Immediate`，`false` 对应 `PropertyEditorEditMode.Transactional`。升级时请显式传入对应的枚举值并重新编译。
 
 编辑器只负责把控件值写入传入的 `obj`。判断“配置保存失败”需分别核对字段绑定、会话提交和宿主持久化，不能把界面值变化或确定按钮当成文件／数据库已保存的证据。[软件配置](./configuration.md)与[设备资源配置](../../01-user-guide/devices/configuration.md)有不同的保存/发布边界。只读诊断不要用改值、重置或恢复默认来探测设备配置；实际验证应使用隔离对象，并经授权检查保存后重开与宿主副作用。
 

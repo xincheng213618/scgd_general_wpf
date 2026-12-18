@@ -96,20 +96,23 @@ namespace ColorVision.Update
         private static readonly TimeSpan InteractiveRetryDelay = TimeSpan.FromMilliseconds(250);
         private static readonly TimeSpan PrefetchDelay = TimeSpan.FromSeconds(30);
         private static SharedUpdateCheck? _sharedUpdateCheck;
-        private static AutoUpdatePlan? _pendingStartupApplicationPlan;
-        private static CombinedPluginUpdatePlan? _pendingStartupPluginPlan;
+        private sealed record PendingUpdate(AutoUpdatePlan? Application, PluginUpdatePlan? Plugins)
+        {
+            public bool MayInstallOnExit { get; init; } = true;
+        }
+        private static volatile PendingUpdate? _pendingUpdate;
         private static CancellationTokenSource? _prefetchCancellation;
         private static Task? _prefetchTask;
         private static string? _prefetchPlanKey;
         private static bool _prefetchStarted;
         private static AutoUpdatePlan? _prefetchApplicationPlan;
-        private static CombinedPluginUpdatePlan? _prefetchPluginPlan;
+        private static PluginUpdatePlan? _prefetchPluginPlan;
         private static IReadOnlyList<OfflinePackageReceipt> _prefetchedApplicationReceipts = Array.Empty<OfflinePackageReceipt>();
         private static IReadOnlyList<OfflinePackageReceipt> _prefetchedPluginReceipts = Array.Empty<OfflinePackageReceipt>();
 
         public static event EventHandler? PendingStartupUpdateChanged;
 
-        public static bool HasPendingStartupUpdate => HasUpdates(_pendingStartupApplicationPlan, _pendingStartupPluginPlan);
+        public static bool HasPendingStartupUpdate => _pendingUpdate != null;
 
         /// <summary>Read-only guard for cleanup; even completed prefetch packages may still be needed on exit.</summary>
         public static bool HasPackageMaintenanceProtection
@@ -126,10 +129,11 @@ namespace ColorVision.Update
         public static async Task StartInteractiveAsync(CancellationToken cancellationToken = default)
         {
             bool lockTaken = false;
+            bool checkSucceeded = false;
             try
             {
                 AutoUpdatePlan? applicationPlan = null;
-                CombinedPluginUpdatePlan? pluginPlan = null;
+                PluginUpdatePlan? pluginPlan = null;
                 UpdatePreviewDialogContext context = UpdatePreviewContextFactory.CreateCheckingContext();
                 using CancellationTokenSource previewCancellation = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
 
@@ -159,8 +163,10 @@ namespace ColorVision.Update
                         if (currentWindow.IsClosed)
                             return;
 
-                        if (plansResult.ServerCheckStatus != UpdateServerCheckStatus.Success)
+                        checkSucceeded = plansResult.ServerCheckStatus == UpdateServerCheckStatus.Success;
+                        if (!checkSucceeded)
                         {
+                            DeferPendingUpdate();
                             applicationPlan = null;
                             pluginPlan = null;
                             context.CopyFrom(UpdatePreviewContextFactory.CreateServerUnavailableContext(plansResult.ServerCheckStatus));
@@ -193,6 +199,8 @@ namespace ColorVision.Update
                             return;
 
                         log.Warn($"Interactive update check could not reach the update service: {ex.GetBaseException().Message}");
+                        checkSucceeded = false;
+                        DeferPendingUpdate();
                         applicationPlan = null;
                         pluginPlan = null;
                         context.CopyFrom(UpdatePreviewContextFactory.CreateServerUnavailableContext(UpdateServerCheckStatus.ServerUnavailable));
@@ -219,10 +227,11 @@ namespace ColorVision.Update
                     }
                     // Reinstallation must not wait for or apply a pending incremental update.
                     ClearPendingStartupUpdate();
-                    await StartWorkflowAsync(window.ReinstallPlan, pluginPlan: null, showNoUpdatesMessage: false);
+                    await StartWorkflowAsync(window.ReinstallPlan, pluginPlan: null);
                     return;
                 }
 
+                if (!checkSucceeded) return;
                 if (!HasUpdates(applicationPlan, pluginPlan))
                 {
                     ClearPendingStartupUpdate();
@@ -238,9 +247,9 @@ namespace ColorVision.Update
                 ApplySelectedApplicationChoices(
                     ref applicationPlan,
                     GetSelectedApplicationUpdateMode(context));
-                ApplySelectedPluginUpdates(pluginPlan, context);
+                pluginPlan = SelectPluginUpdates(pluginPlan, context);
                 ClearPendingStartupUpdate();
-                await StartWorkflowAsync(applicationPlan, pluginPlan, showNoUpdatesMessage: false);
+                await StartWorkflowAsync(applicationPlan, pluginPlan);
             }
             catch (OperationCanceledException)
             {
@@ -280,8 +289,13 @@ namespace ColorVision.Update
                     requestKind: UpdateCheckRequestKind.Startup,
                     cancellationToken: cancellationToken);
                 AutoUpdatePlan? applicationPlan = plansResult.ApplicationPlan;
-                CombinedPluginUpdatePlan? pluginPlan = plansResult.PluginPlan;
+                PluginUpdatePlan? pluginPlan = plansResult.PluginPlan;
 
+                if (plansResult.ServerCheckStatus != UpdateServerCheckStatus.Success)
+                {
+                    DeferPendingUpdate();
+                    return;
+                }
                 if (!config.IsAutoUpdate || !HasUpdates(applicationPlan, pluginPlan))
                 {
                     ClearPendingStartupUpdate();
@@ -323,10 +337,17 @@ namespace ColorVision.Update
                     requestKind: UpdateCheckRequestKind.Refresh,
                     cancellationToken: cancellationToken);
                 AutoUpdatePlan? applicationPlan = result.ApplicationPlan;
-                CombinedPluginUpdatePlan? pluginPlan = result.PluginPlan;
+                PluginUpdatePlan? pluginPlan = result.PluginPlan;
 
                 if (!AutoUpdateConfig.Instance.IsAutoUpdate)
                     return;
+
+                if (GetRefreshFailureMessage(result.ServerCheckStatus) is string error)
+                {
+                    DeferPendingUpdate();
+                    MessageBox.Show(Application.Current.GetActiveWindow(), error, "ColorVision", MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
 
                 if (!HasUpdates(applicationPlan, pluginPlan))
                 {
@@ -343,9 +364,9 @@ namespace ColorVision.Update
                 ApplySelectedApplicationChoices(
                     ref applicationPlan,
                     GetSelectedApplicationUpdateMode(defaultContext));
-                ApplySelectedPluginUpdates(pluginPlan, defaultContext);
+                pluginPlan = SelectPluginUpdates(pluginPlan, defaultContext);
                 ClearPendingStartupUpdate();
-                await StartWorkflowAsync(applicationPlan, pluginPlan, showNoUpdatesMessage: false);
+                await StartWorkflowAsync(applicationPlan, pluginPlan);
             }
             catch (OperationCanceledException)
             {
@@ -361,47 +382,55 @@ namespace ColorVision.Update
             }
         }
 
-        private static void SetPendingStartupUpdate(AutoUpdatePlan? applicationPlan, CombinedPluginUpdatePlan? pluginPlan)
+        internal static string? GetRefreshFailureMessage(UpdateServerCheckStatus status) => status switch
         {
-            bool hadUpdates = HasPendingStartupUpdate;
-            _pendingStartupApplicationPlan = applicationPlan;
-            _pendingStartupPluginPlan = pluginPlan;
-            SchedulePrefetch(applicationPlan, pluginPlan);
-            if (hadUpdates != HasPendingStartupUpdate || HasPendingStartupUpdate)
-                PendingStartupUpdateChanged?.Invoke(null, EventArgs.Empty);
+            UpdateServerCheckStatus.Success => null,
+            UpdateServerCheckStatus.NoInternetConnection => Resources.UpdatePreviewNoInternetConnectionMessage,
+            _ => Resources.UpdatePreviewServerUnavailableMessage
+        };
+
+        private static void DeferPendingUpdate()
+        {
+            // Keep the retry entry visible without handing an unconfirmed plan to the installer.
+            lock (_prefetchLock)
+                if (_pendingUpdate != null)
+                    _pendingUpdate = _pendingUpdate with { MayInstallOnExit = false };
         }
 
-        private static void ClearPendingStartupUpdate()
-        {
-            bool hadUpdates = HasPendingStartupUpdate;
-            _pendingStartupApplicationPlan = null;
-            _pendingStartupPluginPlan = null;
-            CancelPendingPrefetch();
-            if (hadUpdates)
-                PendingStartupUpdateChanged?.Invoke(null, EventArgs.Empty);
-        }
-
-        private static void SchedulePrefetch(AutoUpdatePlan? applicationPlan, CombinedPluginUpdatePlan? pluginPlan)
+        private static void SetPendingStartupUpdate(AutoUpdatePlan? applicationPlan, PluginUpdatePlan? pluginPlan)
         {
             string planKey = CreatePrefetchPlanKey(applicationPlan, pluginPlan);
             lock (_prefetchLock)
             {
-                if (string.Equals(_prefetchPlanKey, planKey, StringComparison.Ordinal) && _prefetchTask != null
+                _pendingUpdate = new PendingUpdate(applicationPlan, pluginPlan);
+                bool reuse = string.Equals(_prefetchPlanKey, planKey, StringComparison.Ordinal) && _prefetchTask != null
                     && (!IsOfflineSource(applicationPlan?.SourceUrl) || ReferenceEquals(_prefetchApplicationPlan, applicationPlan))
-                    && (!IsOfflineSource(pluginPlan?.SourceUrl) || ReferenceEquals(_prefetchPluginPlan, pluginPlan)))
-                    return;
-
-                CancelPendingPrefetchNoLock();
-                _prefetchPlanKey = planKey;
-                _prefetchCancellation = new CancellationTokenSource();
-                _prefetchStarted = false;
-                _prefetchApplicationPlan = applicationPlan;
-                _prefetchPluginPlan = pluginPlan;
-                _prefetchTask = RunDelayedPrefetchAsync(applicationPlan, pluginPlan, _prefetchCancellation.Token);
+                    && (!IsOfflineSource(pluginPlan?.SourceUrl) || ReferenceEquals(_prefetchPluginPlan, pluginPlan));
+                if (!reuse)
+                {
+                    CancelPendingPrefetchNoLock();
+                    _prefetchPlanKey = planKey;
+                    _prefetchCancellation = new CancellationTokenSource();
+                    _prefetchApplicationPlan = applicationPlan;
+                    _prefetchPluginPlan = pluginPlan;
+                    _prefetchTask = RunDelayedPrefetchAsync(applicationPlan, pluginPlan, _prefetchCancellation.Token);
+                }
             }
+            PendingStartupUpdateChanged?.Invoke(null, EventArgs.Empty);
         }
 
-        private static async Task RunDelayedPrefetchAsync(AutoUpdatePlan? applicationPlan, CombinedPluginUpdatePlan? pluginPlan, CancellationToken cancellationToken)
+        private static void ClearPendingStartupUpdate()
+        {
+            lock (_prefetchLock)
+            {
+                if (_pendingUpdate == null) return;
+                _pendingUpdate = null;
+                CancelPendingPrefetchNoLock();
+            }
+            PendingStartupUpdateChanged?.Invoke(null, EventArgs.Empty);
+        }
+
+        private static async Task RunDelayedPrefetchAsync(AutoUpdatePlan? applicationPlan, PluginUpdatePlan? pluginPlan, CancellationToken cancellationToken)
         {
             try
             {
@@ -451,9 +480,9 @@ namespace ColorVision.Update
             return result.IsReady;
         }
 
-        private static async Task<bool> PrefetchPluginsAsync(CombinedPluginUpdatePlan plan, CancellationToken cancellationToken)
+        private static async Task<bool> PrefetchPluginsAsync(PluginUpdatePlan plan, CancellationToken cancellationToken)
         {
-            var result = await MarketplaceManager.GetInstance().PrefetchCombinedUpdateWithProofAsync(plan, cancellationToken).ConfigureAwait(false);
+            var result = await MarketplaceManager.GetInstance().PrefetchPluginUpdatePlanAsync(plan, cancellationToken).ConfigureAwait(false);
             lock (_prefetchLock)
             {
                 if (CanPublishPrefetchNoLock(cancellationToken))
@@ -492,12 +521,6 @@ namespace ColorVision.Update
             }
         }
 
-        private static void CancelPendingPrefetch()
-        {
-            lock (_prefetchLock)
-                CancelPendingPrefetchNoLock();
-        }
-
         private static void CancelPendingPrefetchNoLock()
         {
             _prefetchCancellation?.Cancel();
@@ -517,23 +540,30 @@ namespace ColorVision.Update
             _prefetchedPluginReceipts = Array.Empty<OfflinePackageReceipt>();
         }
 
-        private static string CreatePrefetchPlanKey(AutoUpdatePlan? applicationPlan, CombinedPluginUpdatePlan? pluginPlan)
+        internal static string CreatePrefetchPlanKey(AutoUpdatePlan? applicationPlan, PluginUpdatePlan? pluginPlan)
         {
             string applicationKey = applicationPlan == null
                 ? string.Empty
                 : $"{applicationPlan.SourceUrl}|{applicationPlan.LatestVersion}|{applicationPlan.IsIncremental}|{string.Join(",", applicationPlan.VersionsToApply)}";
             string pluginKey = pluginPlan?.HasUpdates == true
-                ? pluginPlan.SourceUrl + "|" + string.Join(",", pluginPlan.Updates.Select(item => $"{item.Plugin.PackageName}:{item.VersionInfo.Version}"))
+                ? pluginPlan.SourceUrl + "|" + string.Join(",", pluginPlan.Updates.Select(item => $"{item.PluginId}:{item.TargetVersion}:{item.ExpectedHash}"))
                 : string.Empty;
             return applicationKey + "#" + pluginKey;
         }
 
         public static bool TryApplyPrefetchedUpdateOnExit()
         {
-            AutoUpdatePlan? applicationPlan = _pendingStartupApplicationPlan;
-            CombinedPluginUpdatePlan? pluginPlan = _pendingStartupPluginPlan;
-            if (!HasUpdates(applicationPlan, pluginPlan) || !AutoUpdateConfig.Instance.IsAutoUpdate)
-                return false;
+            PendingUpdate? pending;
+            IReadOnlyList<OfflinePackageReceipt> applicationReceipts, pluginReceipts;
+            lock (_prefetchLock)
+            {
+                pending = _pendingUpdate;
+                if (pending is not { MayInstallOnExit: true }) return false;
+                applicationReceipts = ReferenceEquals(pending.Application, _prefetchApplicationPlan) ? _prefetchedApplicationReceipts : [];
+                pluginReceipts = ReferenceEquals(pending.Plugins, _prefetchPluginPlan) ? _prefetchedPluginReceipts : [];
+            }
+            if (!AutoUpdateConfig.Instance.IsAutoUpdate) return false;
+            var (applicationPlan, pluginPlan) = pending;
 
             bool applicationPackagesReady = false;
             IReadOnlyList<string> applicationPackagePaths = Array.Empty<string>();
@@ -549,10 +579,7 @@ namespace ColorVision.Update
                     {
                         var urls = applicationPlan.VersionsToApply.Distinct()
                             .Select(version => AutoUpdater.GetPackageDownloadUrl(version, isIncremental: true, applicationPlan.SourceUrl));
-                        IReadOnlyList<OfflinePackageReceipt> receipts;
-                        lock (_prefetchLock)
-                            receipts = ReferenceEquals(applicationPlan, _prefetchApplicationPlan) ? _prefetchedApplicationReceipts : Array.Empty<OfflinePackageReceipt>();
-                        applicationPackagesReady = TryGetVerifiedOfflinePaths(urls, receipts, out applicationPackagePaths);
+                        applicationPackagesReady = TryGetVerifiedOfflinePaths(urls, applicationReceipts, out applicationPackagePaths);
                     }
                 }
                 else if (applicationPlan.SourceUrl != null || !MarketplaceConfig.HasFolderSource)
@@ -564,12 +591,9 @@ namespace ColorVision.Update
             Version pluginHostVersion = applicationPackagesReady && applicationPlan != null
                 ? applicationPlan.LatestVersion
                 : applicationPlan?.CurrentVersion ?? AutoUpdater.CurrentVersion ?? pluginPlan?.HostVersion ?? new Version();
-            CombinedPluginUpdatePlan? exitPluginPlan = pluginPlan?.CreateCompatibleSubset(pluginHostVersion);
+            PluginUpdatePlan? exitPluginPlan = pluginPlan?.CreateCompatibleSubset(pluginHostVersion);
             IReadOnlyList<string> pluginPackagePaths = Array.Empty<string>();
             bool hasPluginUpdates = exitPluginPlan?.HasUpdates == true;
-            IReadOnlyList<OfflinePackageReceipt> pluginReceipts;
-            lock (_prefetchLock)
-                pluginReceipts = ReferenceEquals(pluginPlan, _prefetchPluginPlan) ? _prefetchedPluginReceipts : Array.Empty<OfflinePackageReceipt>();
             bool pluginPackagesReady = hasPluginUpdates && TryGetCachedPluginPackagePaths(exitPluginPlan!, pluginReceipts, out pluginPackagePaths);
             if (hasPluginUpdates && !pluginPackagesReady)
                 log.Info("Skipped exit-time plugin update because one or more plugin packages are incomplete.");
@@ -587,7 +611,9 @@ namespace ColorVision.Update
             if (!content.HasFlag(ExitUpdateContent.Plugins))
                 pluginPackagePaths = Array.Empty<string>();
 
-            if (applicationPackagePaths.Count == 0 && pluginPackagePaths.Count == 0)
+            // Verification may have overlapped with an interactive update or an opt-out.
+            if (!ReferenceEquals(pending, _pendingUpdate) || !AutoUpdateConfig.Instance.IsAutoUpdate
+                || (applicationPackagePaths.Count == 0 && pluginPackagePaths.Count == 0))
                 return false;
 
             return AutoUpdater.TryStartIncrementalApplicationUpdate(
@@ -636,11 +662,11 @@ namespace ColorVision.Update
             return paths.Count > 0;
         }
 
-        private static bool TryGetCachedPluginPackagePaths(CombinedPluginUpdatePlan plan, IReadOnlyList<OfflinePackageReceipt> offlineReceipts,
+        private static bool TryGetCachedPluginPackagePaths(PluginUpdatePlan plan, IReadOnlyList<OfflinePackageReceipt> offlineReceipts,
             out IReadOnlyList<string> packagePaths)
         {
             bool isOffline = IsOfflineSource(plan.SourceUrl);
-            if ((isOffline && !IsConfiguredSource(plan.SourceUrl!)) || (plan.SourceUrl == null && MarketplaceConfig.HasFolderSource))
+            if (!plan.IsComplete || (isOffline && !IsConfiguredSource(plan.SourceUrl!)) || (plan.SourceUrl == null && MarketplaceConfig.HasFolderSource))
             {
                 packagePaths = Array.Empty<string>();
                 return false;
@@ -649,10 +675,10 @@ namespace ColorVision.Update
             List<string> paths = new();
             List<string> offlineUrls = new();
             string downloadDirectory = Environments.DirPluginPackageCache;
-            foreach (CombinedPluginUpdateItem item in plan.Updates)
+            foreach (PluginUpdateTarget item in plan.Updates)
             {
-                string? packageName = item.Plugin.PackageName;
-                if (string.IsNullOrWhiteSpace(packageName) || string.IsNullOrWhiteSpace(item.VersionInfo.Version))
+                string packageName = item.PluginId;
+                if (string.IsNullOrWhiteSpace(packageName) || string.IsNullOrWhiteSpace(item.TargetVersion))
                 {
                     packagePaths = Array.Empty<string>();
                     return false;
@@ -660,15 +686,15 @@ namespace ColorVision.Update
 
                 if (isOffline)
                 {
-                    offlineUrls.Add(MarketplaceClient.BuildDownloadUrl(plan.SourceUrl!, packageName, item.VersionInfo.Version));
+                    offlineUrls.Add(MarketplaceClient.BuildDownloadUrl(plan.SourceUrl!, packageName, item.TargetVersion));
                     continue;
                 }
 
-                string? existingFile = MarketplaceClient.GetExistingFileIfValid(
+                string? existingFile = MarketplaceClient.GetVerifiedExitPackage(
                     downloadDirectory,
                     packageName,
-                    item.VersionInfo.Version,
-                    item.VersionInfo.FileHash);
+                    item.TargetVersion,
+                    item.ExpectedHash);
                 if (existingFile == null)
                 {
                     packagePaths = Array.Empty<string>();
@@ -794,23 +820,8 @@ namespace ColorVision.Update
                 : null;
             bool canUsePluginPlan = result.PluginPlan != null
                 && (applicationPlan?.IsIncremental != false || includeCurrentHostPluginUpdatesWhenFullApplicationUpdate);
-            CombinedPluginUpdatePlan? pluginPlan = canUsePluginPlan
-                ? ClonePluginPlan(result.PluginPlan!)
-                : null;
+            PluginUpdatePlan? pluginPlan = canUsePluginPlan ? result.PluginPlan : null;
             return new UpdatePlansResult(applicationPlan, pluginPlan, result.ServerCheckStatus);
-        }
-
-        private static CombinedPluginUpdatePlan ClonePluginPlan(CombinedPluginUpdatePlan source)
-        {
-            CombinedPluginUpdatePlan clone = new() { HostVersion = source.HostVersion, SourceUrl = source.SourceUrl };
-            clone.Updates.AddRange(source.Updates.Select(item => new CombinedPluginUpdateItem
-            {
-                Plugin = item.Plugin,
-                VersionInfo = item.VersionInfo,
-            }));
-            clone.SkippedIncompatiblePlugins.AddRange(source.SkippedIncompatiblePlugins);
-            clone.UnresolvedPlugins.AddRange(source.UnresolvedPlugins);
-            return clone;
         }
 
         private static async Task<UpdatePlansResult> BuildUpdatePlansAsync(
@@ -849,7 +860,7 @@ namespace ColorVision.Update
             AutoUpdatePlanCheckResult applicationResult = await applicationTask;
             AutoUpdatePlan? applicationPlan = applicationResult.Plan;
 
-            CombinedPluginUpdatePlan? pluginPlan = null;
+            PluginUpdatePlan? pluginPlan = null;
             if (pluginVersions != null)
             {
                 Version? hostVersion = ResolvePluginPlanHostVersion(
@@ -858,11 +869,11 @@ namespace ColorVision.Update
                     includeCurrentHostPluginUpdatesWhenFullApplicationUpdate);
                 if (hostVersion != null)
                 {
-                    pluginPlan = await marketplaceManager.BuildCombinedUpdatePlanFromCurrentVersionsAsync(
+                    pluginPlan = (await marketplaceManager.BuildCombinedUpdatePlanFromCurrentVersionsAsync(
                         hostVersion,
                         cancellationToken,
                         source.Url,
-                        pluginVersions);
+                        pluginVersions)).Freeze();
                     if (!pluginPlan.IsComplete)
                     {
                         pluginVersionsAvailable = false;
@@ -886,12 +897,12 @@ namespace ColorVision.Update
 
         private sealed record UpdatePlansResult(
             AutoUpdatePlan? ApplicationPlan,
-            CombinedPluginUpdatePlan? PluginPlan,
+            PluginUpdatePlan? PluginPlan,
             UpdateServerCheckStatus ServerCheckStatus);
 
         private sealed record UpdatePlanCheckResult(
             AutoUpdatePlan? ApplicationPlan,
-            CombinedPluginUpdatePlan? PluginPlan,
+            PluginUpdatePlan? PluginPlan,
             UpdateServerCheckStatus ServerCheckStatus);
 
         private sealed record SharedUpdateCheck(
@@ -922,17 +933,8 @@ namespace ColorVision.Update
             return includeCurrentHostPluginUpdatesWhenFullApplicationUpdate ? currentVersion : null;
         }
 
-        private static async Task StartWorkflowAsync(AutoUpdatePlan? applicationPlan, CombinedPluginUpdatePlan? pluginPlan, bool showNoUpdatesMessage)
+        private static async Task StartWorkflowAsync(AutoUpdatePlan? applicationPlan, PluginUpdatePlan? pluginPlan)
         {
-            if (!HasUpdates(applicationPlan, pluginPlan))
-            {
-                if (showNoUpdatesMessage)
-                {
-                    ShowNoUpdatesMessage(pluginPlan);
-                }
-                return;
-            }
-
             if (applicationPlan?.IsIncremental == true && pluginPlan?.HasUpdates == true)
             {
                 await StartIncrementalCombinedUpdateAsync(applicationPlan, pluginPlan);
@@ -941,14 +943,20 @@ namespace ColorVision.Update
 
             if (applicationPlan != null)
             {
-                AutoUpdater.StartUpdatePlan(applicationPlan, ShowUpdateDownloadFailedMessage);
+                if (await AutoUpdater.StartUpdatePlanAsync(applicationPlan) == UpdateStartResult.DownloadFailed)
+                    ShowUpdateDownloadFailedMessage();
                 return;
             }
 
-            StartPluginUpdate(pluginPlan!, showNoUpdatesMessage);
+            if (pluginPlan?.HasUpdates == true)
+            {
+                await MarketplaceManager.GetInstance().InstallPluginUpdatePlanAsync(pluginPlan, () =>
+                    MessageBox.Show(Application.Current.GetActiveWindow(), Resources.UpdatePreviewPluginDownloadFailed,
+                        "ColorVision", MessageBoxButton.OK, MessageBoxImage.Warning));
+            }
         }
 
-        private static bool HasUpdates(AutoUpdatePlan? applicationPlan, CombinedPluginUpdatePlan? pluginPlan)
+        private static bool HasUpdates(AutoUpdatePlan? applicationPlan, PluginUpdatePlan? pluginPlan)
         {
             return applicationPlan != null || pluginPlan?.HasUpdates == true;
         }
@@ -982,38 +990,13 @@ namespace ColorVision.Update
             }
         }
 
-        private static void StartPluginUpdate(CombinedPluginUpdatePlan pluginPlan, bool showNoUpdatesMessage)
-        {
-            if (!pluginPlan.HasUpdates)
-            {
-                if (showNoUpdatesMessage)
-                {
-                    ShowNoUpdatesMessage(pluginPlan);
-                }
-                return;
-            }
-
-            bool started = MarketplaceManager.GetInstance().StartCombinedUpdate(
-                pluginPlan,
-                restartArguments: null,
-                noRestartAction: () =>
-                {
-                    MessageBox.Show(Application.Current.GetActiveWindow(), Resources.UpdatePreviewPluginDownloadFailed, "ColorVision", MessageBoxButton.OK, MessageBoxImage.Warning);
-                });
-
-            if (!started && showNoUpdatesMessage)
-            {
-                MessageBox.Show(Application.Current.GetActiveWindow(), Resources.UpdatePreviewNoPluginUpdates, "ColorVision", MessageBoxButton.OK, MessageBoxImage.Information);
-            }
-        }
-
-        private static async Task StartIncrementalCombinedUpdateAsync(AutoUpdatePlan applicationPlan, CombinedPluginUpdatePlan pluginPlan)
+        private static async Task StartIncrementalCombinedUpdateAsync(AutoUpdatePlan applicationPlan, PluginUpdatePlan pluginPlan)
         {
             Task<IReadOnlyList<string>> applicationPackagesTask = AutoUpdater.EnsureUpdatePlanPackagesAsync(
                 applicationPlan,
                 showDownloadWindow: true,
                 CancellationToken.None);
-            Task<IReadOnlyList<string>> pluginPackagesTask = MarketplaceManager.GetInstance().EnsureCombinedUpdatePackagesAsync(
+            Task<IReadOnlyList<string>> pluginPackagesTask = MarketplaceManager.GetInstance().EnsurePluginUpdatePackagesAsync(
                 pluginPlan,
                 showDownloadWindow: true,
                 CancellationToken.None);
@@ -1030,8 +1013,9 @@ namespace ColorVision.Update
             if (action == CombinedIncrementalCompletionAction.DownloadFullInstaller)
             {
                 log.Warn($"Combined incremental application packages are incomplete; falling back to the full installer for {applicationPlan.LatestVersion}.");
-                AutoUpdater.StartFullUpdate(applicationPlan.LatestVersion, ShowUpdateDownloadFailedMessage, applicationPlan.SourceUrl,
-                    alreadyDownloadedPackages: pluginPackagePaths);
+                if (await AutoUpdater.StartFullUpdateAsync(applicationPlan.LatestVersion, applicationPlan.SourceUrl, pluginPackagePaths)
+                    == UpdateStartResult.DownloadFailed)
+                    ShowUpdateDownloadFailedMessage();
                 return;
             }
 
@@ -1060,17 +1044,16 @@ namespace ColorVision.Update
                 : CombinedIncrementalCompletionAction.ApplyApplicationOnly;
         }
 
-        private static void ApplySelectedPluginUpdates(CombinedPluginUpdatePlan? pluginPlan, UpdatePreviewDialogContext context)
+        internal static PluginUpdatePlan? SelectPluginUpdates(PluginUpdatePlan? pluginPlan, UpdatePreviewDialogContext context)
         {
-            if (pluginPlan == null || !pluginPlan.HasUpdates)
-                return;
+            if (pluginPlan?.HasUpdates != true)
+                return pluginPlan;
 
-            HashSet<string> selectedPluginIds = context.Items
-                .Where(item => item.IsSelectable && item.IsSelected && !string.IsNullOrWhiteSpace(item.ItemId))
+            var selectedPluginIds = context.Items
+                .Where(item => item.Kind == UpdatePreviewItemKind.Plugin && item.IsSelectable && item.IsSelected && !string.IsNullOrWhiteSpace(item.ItemId))
                 .Select(item => item.ItemId)
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
-
-            pluginPlan.Updates.RemoveAll(item => !selectedPluginIds.Contains(UpdatePreviewContextFactory.GetPluginItemId(item)));
+            return pluginPlan.SelectPlugins(selectedPluginIds);
         }
 
         private static void ApplySelectedApplicationChoices(ref AutoUpdatePlan? applicationPlan, ApplicationUpdateMode selectedMode)
@@ -1097,7 +1080,7 @@ namespace ColorVision.Update
                 ?? ApplicationUpdateMode.Incremental;
         }
 
-        private static void ShowNoUpdatesMessage(CombinedPluginUpdatePlan? pluginPlan)
+        private static void ShowNoUpdatesMessage(PluginUpdatePlan? pluginPlan)
         {
             if (pluginPlan?.SkippedIncompatiblePlugins.Count > 0)
             {

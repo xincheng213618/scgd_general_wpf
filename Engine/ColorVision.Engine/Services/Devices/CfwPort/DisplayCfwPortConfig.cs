@@ -8,6 +8,26 @@ public sealed class DisplayCfwPortConfig : IDisplayConfigBase
     public bool UseLocalCfwPort { get => useLocalCfwPort; set => SetProperty(ref useLocalCfwPort, value); }
     private bool useLocalCfwPort;
 
+    public int WheelCount { get => wheelCount; set { if (wheelCount != value) SetProperty(ref wheelCount, value); } }
+    private int wheelCount = 1;
+
+    public int SecondWheelStart { get => secondWheelStart; set { if (secondWheelStart != value) SetProperty(ref secondWheelStart, value); } }
+    private int secondWheelStart = 5;
+
+    public string FirstWheelName { get => firstWheelName; set => SetProperty(ref firstWheelName, value ?? string.Empty); }
+    private string firstWheelName = "ND 1";
+
+    public string SecondWheelName { get => secondWheelName; set => SetProperty(ref secondWheelName, value ?? string.Empty); }
+    private string secondWheelName = "ND 2";
+
+    public int? FirstWheelTargetPortNum { get => firstWheelTargetPortNum; set => SetProperty(ref firstWheelTargetPortNum, value); }
+    private int? firstWheelTargetPortNum;
+
+    public int? SecondWheelTargetPortNum { get => secondWheelTargetPortNum; set => SetProperty(ref secondWheelTargetPortNum, value); }
+    private int? secondWheelTargetPortNum;
+
+    internal bool UsesTwoWheels(int ports) => WheelCount == 2 && SecondWheelStart > 0 && SecondWheelStart < ports;
+
     public int? PortNum { get => portNum; set { if (portNum == value) return; portNum = value; OnPropertyChanged(); } }
     private int? portNum;
 

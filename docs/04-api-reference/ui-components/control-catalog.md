@@ -29,7 +29,7 @@ related: ["ui.index","ui.property-grid","ui.settings","ui.wizards","ui.menus","u
 | 工作区与项目树 | `UI/ColorVision.Solution/` | [资源打开与切换](./ColorVision.Solution.md) |
 | 编辑器、文档与布局 | `UI/ColorVision.Solution/Editor/`、`Workspace/` | [文档生命周期](./editor-document-lifecycle.md) |
 | 终端与脚本 | `UI/ColorVision.Solution/Terminal/` | [终端契约](../../01-user-guide/interface/terminal.md) |
-| 多图查看、缩略图、景深融合 | `UI/ColorVision.ImageTools/` | [ColorVision.ImageTools](./ColorVision.ImageTools.md) |
+| 景深融合与文件夹菜单 | `UI/ColorVision.ImageTools/` | [ColorVision.ImageTools](./ColorVision.ImageTools.md) |
 | 登录、用户、角色、权限、会话 | `UI/ColorVision.Rbac/` | [RBAC 模块](../../03-architecture/security/rbac.md) |
 
 ## 扩展点
@@ -48,7 +48,7 @@ related: ["ui.index","ui.property-grid","ui.settings","ui.wizards","ui.menus","u
 | 设置页与设置搜索 | `IConfigSettingProvider`、`[ConfigSetting]`、`SettingSearchProvider`、`SettingWindow.NavigateToSetting` | [发现缓存、共享条目目录、定位与活对象编辑](./settings.md)；索引不实例化页面 |
 | 属性编辑器 | `PropertyEditorTypeAttribute`、`IPropertyEditor.GenProperties`、`PropertyEditorRegistry` | [选择、复用与失败契约](./property-grid.md)，不要在缓存编辑器实例里持有目标对象 |
 | 图像打开器 | `IImageOpen`、`FileExtensionAttribute` | 新格式优先走打开器 |
-| 图像工具 | `IEditorTool`、`IEditorToggleTool`、`IEditorCustomControlTool` | 工具由 ImageEditor 工厂装配 |
+| 图像工具 | `IEditorTool`、`IDescribedEditorTool`、`IEditorToggleTool`、`IEditorTextTool`、`IEditorCustomControlTool` | 工具工厂按当前内容解析工具，按视图装配按钮、输入框或自定义控件 |
 | 图像右键菜单 | `IDVContextMenu`、`IIEditorToolContextMenu` | 前者按 `ContextType` 为匹配图元提供 MenuItem，后者为标准菜单提供元数据；两者均可注入上下文，构造规则见[图像编辑器上下文](./image-editor-context.md) |
 | Solution 编辑器 | `IEditor`、`EditorForExtensionAttribute` | 新文件类型不要硬写在文件树里 |
 | 向导步骤 | `IWizardStep`、`IWizardInitializer` | [步骤应用、初始化时序和完成标记](./wizards.md) |
@@ -85,6 +85,6 @@ related: ["ui.index","ui.property-grid","ui.settings","ui.wizards","ui.menus","u
 | Socket 管理基础设施 | `ColorVision.SocketProtocol` | 写具体项目测试流程 |
 | 调度窗口和 Job 管理 | `ColorVision.Scheduler` | 把长耗时算法写进窗口 |
 | 工作区、编辑器、终端 | `ColorVision.Solution` | 写设备控制主链路 |
-| 多图查看和融合工具 | `ColorVision.ImageTools` | 把工具实现放回工作区壳层 |
+| 景深融合工具 | `ColorVision.ImageTools` | 把工具实现放回工作区壳层 |
 | 用户、角色和权限管理 | `ColorVision.Rbac` | 把账户数据或细权限实现放进 Common |
 | 市场、下载、向导、诊断 | `ColorVision.UI.Desktop` | 当作主程序入口 |

@@ -17,7 +17,6 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Linq;
-using System.Text;
 using System.Windows;
 
 namespace ColorVision.Engine.FlowProcessing.Nodes;
@@ -79,24 +78,8 @@ internal static class LocalMtfResultPersistence
     internal static LocalMtfPersistenceResult SaveCore(AlgResultMasterModel master, JObject result, string directory,
         Func<ILocalFlowResultTransaction<DetailCommonModel>> transactionFactory)
     {
-        Directory.CreateDirectory(directory);
-        string path = Path.Combine(directory, $"MTF_{DateTime.Now:yyyyMMdd_HHmmss_fff}_{Guid.NewGuid():N}.json");
-        string temporary = path + ".tmp";
-        try
-        {
-            using (FileStream stream = new(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None))
-            using (StreamWriter writer = new(stream, new UTF8Encoding(false))) writer.Write(result.ToString(Formatting.Indented));
-            File.Move(temporary, path);
-            int masterId = LocalFlowResultPersistence.SaveAlgorithmResultWithDetailsCore(master, ViewResultAlgType.MTF,
-                id => new[] { new DetailCommonModel { PId = id, ResultJson = JsonConvert.SerializeObject(new { ResultFileName = path }) } }, transactionFactory);
-            return new(masterId, path);
-        }
-        catch (Exception saveException)
-        {
-            try { File.Delete(temporary); File.Delete(path); }
-            catch (Exception cleanupException) { throw new AggregateException("保存 MTF 结果失败，且清理结果文件失败。", saveException, cleanupException); }
-            throw;
-        }
+        var saved = LocalAlgorithmJsonFile.Save(master, result.ToString(Formatting.Indented), directory, transactionFactory);
+        return new(saved.MasterId, saved.ResultFilePath);
     }
 }
 

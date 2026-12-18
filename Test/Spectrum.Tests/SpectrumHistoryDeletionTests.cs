@@ -1,11 +1,8 @@
-using ColorVision.UI;
 using ColorVision.UI.Tests;
 using cvColorVision;
 using Spectrum.Data;
 using Spectrum.Models;
 using SqlSugar;
-using System.IO;
-using System.Reflection;
 using System.Windows.Controls;
 using System.Windows.Threading;
 
@@ -15,9 +12,104 @@ namespace Spectrum.Tests;
 public sealed class SpectrumHistoryDeletionTests
 {
     [Fact]
+    public Task HistoryQueryPublishesOnceOnTheRequestingDispatcherAndDropsStaleResults() => WpfTestHost.Invoke(async () =>
+    {
+        using var fixture = new SpectrumHistoryFixture();
+        using var db = fixture.OpenDatabase();
+        var manager = fixture.Manager;
+        var dispatcher = Dispatcher.CurrentDispatcher;
+        db.Insertable(Enumerable.Range(0, 12).Select(_ => NewMeasurement()).ToArray()).ExecuteCommand();
+        manager.Config.Count = 10;
+        int resets = 0;
+        manager.ViewResluts.CollectionChanged += (_, args) =>
+        {
+            Assert.True(dispatcher.CheckAccess());
+            if (args.Action == System.Collections.Specialized.NotifyCollectionChangedAction.Reset) resets++;
+        };
+
+        Assert.True(await manager.QueryAsync());
+        Assert.Equal(1, resets);
+        Assert.Equal(10, manager.ViewResluts.Count);
+        var previous = manager.ViewResluts[0];
+        var older = manager.QueryAsync();
+        manager.Config.Count = 4;
+        var newest = manager.QueryAsync();
+        Assert.False(await older);
+        Assert.True(await newest);
+        Assert.Equal(4, manager.ViewResluts.Count);
+        Assert.Equal(2, resets);
+
+        var stale = manager.QueryAsync();
+        var latest = manager.SaveMeasurement(NewMeasurement(), null, null, new SpectrumMeasurementProfile());
+        Assert.False(await stale);
+        Assert.Same(latest, manager.ViewResluts[0]);
+        Assert.NotSame(previous, manager.ViewResluts[0]);
+        var queued = manager.QueryAsync();
+        manager.ViewReslutsClear();
+        Assert.False(await queued);
+        Assert.Empty(manager.ViewResluts);
+    });
+
+    [Fact]
+    public Task MalformedHistoryDoesNotClearLastSuccessfulQuery() => WpfTestHost.Invoke(async () =>
+    {
+        using var fixture = new SpectrumHistoryFixture();
+        using var db = fixture.OpenDatabase();
+        var manager = fixture.Manager;
+        db.Insertable(NewMeasurement()).ExecuteCommand();
+        Assert.True(await manager.QueryAsync());
+        var visible = Assert.Single(manager.ViewResluts);
+        db.Ado.ExecuteCommand("UPDATE Sprectrum SET ColorParamJson = 'invalid-json'");
+        await Assert.ThrowsAnyAsync<Newtonsoft.Json.JsonException>(() => manager.QueryAsync());
+        Assert.Same(visible, Assert.Single(manager.ViewResluts));
+    });
+
+    [Fact]
+    public void InvalidHistoricalJsonCannotDisableStartupAndSavingNewMeasurements() => WpfTestHost.Invoke(() =>
+    {
+        using var fixture = new SpectrumHistoryFixture();
+        using var db = fixture.OpenDatabase();
+        var corrupt = new SprectrumModel { ColorParamJson = "invalid-json" };
+        int invalidId = db.Insertable(corrupt).ExecuteReturnIdentity();
+        int goodId = db.Insertable(NewMeasurement()).ExecuteReturnIdentity();
+
+        var restarted = new ViewResultManager();
+        Assert.Equal(goodId, Assert.Single(restarted.ViewResluts).Id);
+        Assert.Contains($"ID {invalidId}", restarted.HistoryWarning);
+        var result = restarted.SaveMeasurement(NewMeasurement(), null, null, new SpectrumMeasurementProfile());
+        Assert.True(result.Id > goodId);
+        Assert.Equal("invalid-json", db.Queryable<SprectrumModel>().Single(x => x.Id == invalidId).ColorParamJson);
+        Assert.Equal(3, db.Queryable<SprectrumModel>().Count());
+        restarted.LoadAll(1);
+        Assert.Empty(restarted.HistoryWarning);
+        Assert.Equal(result.Id, Assert.Single(restarted.ViewResluts).Id);
+    });
+
+    [Fact]
+    public void HistoryDecoderMatchesStoredSinglesAndSupportsLegacyNumbers()
+    {
+        var data = new COLOR_PARA
+        {
+            fPL = Enumerable.Range(0, 4001).Select(i => (float)Math.Sin(i * .001)).Concat(
+                new[] { -0f, float.Epsilon, float.MaxValue, float.MinValue, float.NaN, float.PositiveInfinity, float.NegativeInfinity }).ToArray(),
+            fRi = [-10.5f, 90, float.NaN], fSpect1 = 380, fSpect2 = 780, fInterval = 0.1f
+        };
+        string json = new SprectrumModel { ColorParam = data }.ColorParamJson;
+        var expected = Newtonsoft.Json.JsonConvert.DeserializeObject<COLOR_PARA>(json);
+        var model = new SprectrumModel { ColorParamJson = json };
+        Assert.Equal(expected.fPL.Select(BitConverter.SingleToInt32Bits), model.ColorParam.fPL.Select(BitConverter.SingleToInt32Bits));
+        Assert.Equal(expected.fRi, model.ColorParam.fRi);
+        Assert.Equal(expected.fInterval, model.ColorParam.fInterval);
+        model.ColorParamJson = """{'fPL': [NaN, 2.5], 'fSpect1': 381}""";
+        Assert.Equal(381, model.ColorParam.fSpect1);
+        Assert.True(float.IsNaN(model.ColorParam.fPL[0]));
+        Assert.Equal(2.5f, model.ColorParam.fPL[1]);
+    }
+
+    [Fact]
     public void RecentQueryAndLiveRetentionShowNewestFirstWithoutDeletingHistory() => WpfTestHost.Invoke(() =>
     {
-        using var fixture = new HistoryFixture();
+        using var fixture = new SpectrumHistoryFixture();
         using SqlSugarClient db = fixture.OpenDatabase();
         int[] ids = Enumerable.Range(0, 3).Select(_ => db.Insertable(NewMeasurement()).ExecuteReturnIdentity()).ToArray();
         var manager = fixture.Manager;
@@ -40,7 +132,7 @@ public sealed class SpectrumHistoryDeletionTests
     [InlineData(false, true)]
     public void DeletingEveryVisibleRowPreservesHiddenHistory(bool filtered, bool rejectDelete) => WpfTestHost.Invoke(() =>
     {
-        using var fixture = new HistoryFixture();
+        using var fixture = new SpectrumHistoryFixture();
         using SqlSugarClient db = fixture.OpenDatabase();
         int[] ids = Enumerable.Range(0, 3).Select(_ => db.Insertable(NewMeasurement()).ExecuteReturnIdentity()).ToArray();
         foreach (int id in ids)
@@ -86,7 +178,7 @@ public sealed class SpectrumHistoryDeletionTests
     [InlineData(true)]
     public void DeletingAcrossBatchesKeepsHiddenRecordsAndRollsBackEarlierBatchesOnFailure(bool rejectLastBatch) => WpfTestHost.Invoke(() =>
     {
-        using var fixture = new HistoryFixture();
+        using var fixture = new SpectrumHistoryFixture();
         using SqlSugarClient db = fixture.OpenDatabase();
         db.Insertable(Enumerable.Range(0, 504).Select(_ => NewMeasurement()).ToArray()).ExecuteCommand();
         int[] ids = db.Queryable<SprectrumModel>().OrderBy(item => item.Id).Select(item => item.Id).ToArray();
@@ -125,7 +217,7 @@ public sealed class SpectrumHistoryDeletionTests
     [Fact]
     public void SelectedDeletionSuppressesOnlyItsOwnPendingResultPublication() => WpfTestHost.Invoke(() =>
     {
-        using var fixture = new HistoryFixture();
+        using var fixture = new SpectrumHistoryFixture();
         int retainedId;
         using (Dispatcher.CurrentDispatcher.DisableProcessing())
         {
@@ -160,54 +252,4 @@ public sealed class SpectrumHistoryDeletionTests
 
     private static IEnumerable<int?> ReadProfileIds(SqlSugarClient db) =>
         db.Queryable<SpectrumMeasurementProfile>().OrderBy(item => item.Id).ToList().Select(item => item.SpectrumId);
-
-    private sealed class HistoryFixture : IDisposable
-    {
-        private static readonly FieldInfo InitializedField = typeof(ViewResultManager).GetField("_dbInitialized", BindingFlags.Static | BindingFlags.NonPublic)!;
-        private readonly object? _previousInitialized = InitializedField.GetValue(null);
-        private readonly IConfigService _previousConfig = ConfigService.Instance;
-        private readonly string _previousDirectory = ViewResultManager.DirectoryPath;
-        private readonly string _previousDatabase = ViewResultManager.SqliteDbPath;
-        private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("cv-spectrum-history-delete-");
-        private readonly string _databasePath;
-
-        public HistoryFixture()
-        {
-            _databasePath = Path.Combine(_directory.FullName, "History.db");
-            try
-            {
-                ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false, ConfigFilePath = Path.Combine(_directory.FullName, "config.json") });
-                ViewResultManager.DirectoryPath = _directory.FullName;
-                ViewResultManager.SqliteDbPath = _databasePath;
-                InitializedField.SetValue(null, false);
-                Manager = new ViewResultManager();
-            }
-            catch
-            {
-                Dispose();
-                throw;
-            }
-        }
-
-        public ViewResultManager Manager { get; }
-
-        public SqlSugarClient OpenDatabase() => new(new ConnectionConfig
-        {
-            ConnectionString = $"Data Source={_databasePath};Pooling=False",
-            DbType = DbType.Sqlite,
-            IsAutoCloseConnection = true,
-        });
-
-        public void Dispose()
-        {
-            ViewResultManager.DirectoryPath = _previousDirectory;
-            ViewResultManager.SqliteDbPath = _previousDatabase;
-            InitializedField.SetValue(null, _previousInitialized);
-            ConfigService.SetInstance(_previousConfig);
-            Microsoft.Data.Sqlite.SqliteConnection.ClearAllPools();
-            foreach (FileInfo file in _directory.EnumerateFiles())
-                file.Delete();
-            _directory.Delete();
-        }
-    }
 }

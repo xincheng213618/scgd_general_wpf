@@ -369,6 +369,8 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
                 row.Resource?.Edit();
         }
 
+        internal event System.Action<int>? TemplateUpdated;
+
         private void RefreshCalibrationGroups_Click(object sender, System.Windows.RoutedEventArgs e) => RefreshCalibrationGroups();
 
         private void RefreshCalibrationGroups()
@@ -376,22 +378,29 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
             foreach (var group in groupResources)
                 group.SetCalibrationResource();
 
-            var selectedGroup = ComboBoxList.SelectedItem as GroupResource;
-            if (selectedGroup != null)
+            for (int i = 0; i < PhyCamera.CalibrationParams.Count; i++)
             {
+                var param = PhyCamera.CalibrationParams[i].Value;
+                var group = groupResources.FirstOrDefault(g => g.Name == param.CalibrationMode);
+                if (group == null) continue;
+
+                bool changed = false;
                 foreach (var slot in CalibrationSlotDefinitions.AllSlots)
                 {
-                    var calibration = slot.ParamGetter(CalibrationParam);
-                    var resource = slot.GroupGetter(selectedGroup);
+                    var calibration = slot.ParamGetter(param);
+                    var resource = slot.GroupGetter(group);
                     if (!string.IsNullOrWhiteSpace(calibration.FilePath) || string.IsNullOrWhiteSpace(resource?.Name))
                         continue;
 
-                    calibration.IsSelected = false;
                     SetCalibrationFile(calibration, resource);
+                    if (!CalibrationSlotDefinitions.ColorSlots.Contains(slot) || param.Color.CalibrationType == cvColorVision.CalibrationType.Empty_Num)
+                        calibration.IsSelected = true;
+                    changed = true;
                 }
+                if (changed) TemplateUpdated?.Invoke(i);
             }
 
-            RefreshRows(selectedGroup);
+            RefreshRows(ComboBoxList.SelectedItem as GroupResource);
         }
 
         private void OpenCalibrationManager_Click(object sender, System.Windows.RoutedEventArgs e)

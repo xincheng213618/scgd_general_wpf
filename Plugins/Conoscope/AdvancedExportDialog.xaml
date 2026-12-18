@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:core="clr-namespace:Conoscope.Core"
         xmlns:properties="clr-namespace:Conoscope.Properties"
         xmlns:automation="clr-namespace:System.Windows.Automation;assembly=PresentationCore"
         mc:Ignorable="d"
@@ -76,16 +77,16 @@
                                 <Button x:Name="btnPresetAll" MinWidth="58" Click="btnPresetAll_Click"/>
                             </DockPanel>
 
-                            <UniformGrid Columns="3">
-                                <CheckBox x:Name="chkChannelX" Content="{x:Static properties:Resources.ChannelX}" Margin="2,5" Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
-                                <CheckBox x:Name="chkChannelY" Content="{x:Static properties:Resources.ChannelY}" Margin="2,5" Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
-                                <CheckBox x:Name="chkChannelZ" Content="{x:Static properties:Resources.ChannelZ}" Margin="2,5" Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
-                                <CheckBox x:Name="chkChannelCieX" Content="{x:Static properties:Resources.ChannelCieX}" Margin="2,5" Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
-                                <CheckBox x:Name="chkChannelCieY" Content="{x:Static properties:Resources.ChannelCieY}" Margin="2,5" Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
-                                <CheckBox x:Name="chkChannelCieU" Content="{x:Static properties:Resources.ChannelCieU}" Margin="2,5" Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
-                                <CheckBox x:Name="chkChannelCieV" Content="{x:Static properties:Resources.ChannelCieV}" Margin="2,5" Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
-                                <CheckBox x:Name="chkChannelColorDifference" Content="{x:Static properties:Resources.ChannelDeltaUV}" Margin="2,5" Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
-                                <CheckBox x:Name="chkChannelContrast" Content="{x:Static properties:Resources.ChannelContrast}" Margin="2,5" Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
+                            <UniformGrid x:Name="channelOptions" Columns="3">
+                                <CheckBox x:Name="chkChannelX" Tag="{x:Static core:ExportChannel.X}" Content="{x:Static properties:Resources.ChannelX}" Margin="2,5" Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
+                                <CheckBox x:Name="chkChannelY" Tag="{x:Static core:ExportChannel.Y}" Content="{x:Static properties:Resources.ChannelY}" Margin="2,5" Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
+                                <CheckBox x:Name="chkChannelZ" Tag="{x:Static core:ExportChannel.Z}" Content="{x:Static properties:Resources.ChannelZ}" Margin="2,5" Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
+                                <CheckBox x:Name="chkChannelCieX" Tag="{x:Static core:ExportChannel.CieX}" Content="{x:Static properties:Resources.ChannelCieX}" Margin="2,5" Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
+                                <CheckBox x:Name="chkChannelCieY" Tag="{x:Static core:ExportChannel.CieY}" Content="{x:Static properties:Resources.ChannelCieY}" Margin="2,5" Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
+                                <CheckBox x:Name="chkChannelCieU" Tag="{x:Static core:ExportChannel.CieU}" Content="{x:Static properties:Resources.ChannelCieU}" Margin="2,5" Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
+                                <CheckBox x:Name="chkChannelCieV" Tag="{x:Static core:ExportChannel.CieV}" Content="{x:Static properties:Resources.ChannelCieV}" Margin="2,5" Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
+                                <CheckBox x:Name="chkChannelColorDifference" Tag="{x:Static core:ExportChannel.ColorDifference}" Content="{x:Static properties:Resources.ChannelDeltaUV}" Margin="2,5" Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
+                                <CheckBox x:Name="chkChannelContrast" Tag="{x:Static core:ExportChannel.Contrast}" Content="{x:Static properties:Resources.ChannelContrast}" Margin="2,5" Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
                             </UniformGrid>
                             <TextBlock Text="{x:Static properties:Resources.HintChannelPerFile}" Margin="0,8,0,0" FontSize="11" Foreground="Gray" TextWrapping="Wrap"/>
                         </StackPanel>
@@ -177,7 +178,7 @@
                                              Checked="ExportOption_Changed"/>
                                 <TextBox x:Name="txtCrossSectionPolarAngle" Grid.Row="1" Grid.Column="1" MinHeight="27"
                                          automation:AutomationProperties.Name="{x:Static properties:Resources.LabelPolarDegLabel}"/>
-                                <TextBlock Grid.Row="1" Grid.Column="2" Text="0–80°" Foreground="Gray" VerticalAlignment="Center" Margin="7,0,0,0"/>
+                                <TextBlock x:Name="tbPolarSectionRange" Grid.Row="1" Grid.Column="2" Foreground="Gray" VerticalAlignment="Center" Margin="7,0,0,0"/>
                             </Grid>
                             <TextBlock Text="{x:Static properties:Resources.HintSectionExport}" Margin="0,8,0,0" FontSize="11" Foreground="Gray" TextWrapping="Wrap"/>
                         </StackPanel>

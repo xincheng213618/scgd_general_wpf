@@ -217,7 +217,7 @@ public sealed class LocalSmuNode : LocalDeviceFlowNodeBase, IRepeatParameterNode
         string key = "LocalSmuFlow:" + run.DeviceCode;
         if (!owner.TryGet<LocalSmuFlowLease>(key, out var lease))
         {
-            lease = run.Device.LocalSession.AcquireFlowLeaseAsync(owner, () => action.FinishedStatus != StatusTypeEnum.Completed, owner.StopToken).GetAwaiter().GetResult();
+            lease = run.Device.LocalSession.AcquireFlowLeaseAsync(owner, () => action.FinishedStatus != FlowStatus.Completed, owner.StopToken).GetAwaiter().GetResult();
             owner.Set(key, lease);
         }
         lease.ConfigureChannel(run.Parameters.Channel, run.CloseOutputOnFinish);

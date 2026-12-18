@@ -107,9 +107,9 @@ internal sealed class EditorFlowGraphHost : IFlowGraphHost
     }
 }
 
-internal sealed class HeadlessFlowGraphHost : IFlowGraphHost
+internal sealed class ContainerFlowGraphHost : IFlowGraphHost
 {
-    public HeadlessFlowGraphHost(CVNodeContainer container)
+    public ContainerFlowGraphHost(CVNodeContainer container)
     {
         Container = container ?? throw new ArgumentNullException(nameof(container));
     }

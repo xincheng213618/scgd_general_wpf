@@ -92,7 +92,7 @@ public sealed class LocalCleanupNode : LocalFlowNodeBase
         FolderCleanupResult result = FolderCleanupService.Execute(folders, FileExtensions, IncludeSubfolders, trigger, target,
             protectedFiles, () =>
             {
-                if (action.RuntimeResources.IsDisposed || action.IsDel || action.TryGetStopStatus(out _))
+                if (action.ShouldStop)
                     throw new OperationCanceledException(EngineLocalization.Get("LocalCleanup_Stopped"));
             });
         action.Data["CleanupDeletedFiles"] = result.DeletedFiles;

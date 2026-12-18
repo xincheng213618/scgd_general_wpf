@@ -17,76 +17,44 @@
         <flow:FlowEditorCanvas x:Name="EditorCanvas"
                                PropertyPanelMargin="0,54,10,108">
             <flow:FlowEditorCanvas.ToolbarContent>
-                <StackPanel Orientation="Horizontal">
-                <Button Command="{Binding NewFlowCommand}" Width="34" Height="32"
-                        Margin="2,0" Padding="3"
-                        ToolTip="{x:Static properties:Resources.New}">
-                    <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets"
-                               Foreground="{DynamicResource GlobalTextBrush}" FontSize="16"/>
-                </Button>
-                <Button Command="{Binding SaveCommand}" Width="34" Height="32"
-                        Margin="2,0" Padding="3"
-                        ToolTip="{x:Static properties:Resources.Save}">
-                    <Image Source="{DynamicResource DrawingImageSave}" Height="20"/>
-                </Button>
-                <Button Command="{Binding RefreshCommand}" Width="34" Height="32"
-                        Margin="2,0" Padding="3"
-                        ToolTip="{x:Static properties:Resources.Refresh}">
-                    <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets"
-                               Foreground="{DynamicResource GlobalTextBrush}" FontSize="16"/>
-                </Button>
-                <Button Command="{Binding VersionHistoryCommand}" Width="34" Height="32"
-                        Margin="2,0" Padding="3"
-                        ToolTip="{engine:EngineLang 流程版本历史}">
-                    <TextBlock Text="&#xE81C;" FontFamily="Segoe MDL2 Assets"
-                               Foreground="{DynamicResource GlobalTextBrush}" FontSize="16"/>
-                </Button>
-                <Button Command="{Binding IncidentManagementCommand}" Width="34" Height="32"
-                        Margin="2,0" Padding="3"
-                        ToolTip="{engine:EngineLang Key='流程 Incident 管理'}">
-                    <TextBlock Text="&#xEA39;" FontFamily="Segoe MDL2 Assets"
-                               Foreground="{DynamicResource GlobalTextBrush}" FontSize="16"/>
-                </Button>
-                <StackPanel Orientation="Horizontal">
-                    <StackPanel.Style>
-                        <Style TargetType="StackPanel">
-                            <Style.Triggers>
-                                <DataTrigger Binding="{Binding STNodeEditorMain.Visibility}" Value="{x:Static Visibility.Hidden}">
-                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                </DataTrigger>
-                            </Style.Triggers>
-                        </Style>
-                    </StackPanel.Style>
-                    <Button Command="{Binding AutoAlignmentCommand}" Width="34" Height="32"
-                            Margin="2,0" Padding="3"
-                            ToolTip="{x:Static properties:Resources.AutoAlign}">
-                        <Image Source="{DynamicResource DrawingImageFlow}"/>
-                    </Button>
-                    <Button Command="{Binding AutoSizeCommand}" Width="34" Height="32"
-                            Margin="2,0" Padding="3" ToolTip="{engine:EngineLang 适应全部节点}">
-                        <TextBlock Text="&#xE9A6;" FontFamily="Segoe MDL2 Assets"
-                                   Foreground="{DynamicResource GlobalTextBrush}" FontSize="16"/>
-                    </Button>
-                </StackPanel>
-                <Button Command="{Binding ClearCommand}" Width="34" Height="32"
-                        Margin="2,0" Padding="3"
-                        ToolTip="{x:Static properties:Resources.Clear}">
-                    <Image Source="{DynamicResource DrawingImageClear}"/>
-                </Button>
-                <Button Command="{Binding ExportFlowCommand}" Width="34" Height="32"
-                        Margin="2,0" Padding="3"
-                        Visibility="{Binding IsStandalone, Converter={StaticResource bool2VisibilityConverter}}"
-                        ToolTip="{x:Static properties:Resources.Flow_ExportFlow}">
-                    <TextBlock Text="&#xEDE1;" FontFamily="Segoe MDL2 Assets"
-                               Foreground="{DynamicResource GlobalTextBrush}" FontSize="16"/>
-                </Button>
-                <Button Command="{Binding ImportFlowCommand}" Width="34" Height="32"
-                        Margin="2,0" Padding="3"
-                        Visibility="{Binding IsStandalone, Converter={StaticResource bool2VisibilityConverter}}"
-                        ToolTip="{x:Static properties:Resources.Flow_ImportFlow}">
-                    <TextBlock Text="&#xE8B5;" FontFamily="Segoe MDL2 Assets"
-                               Foreground="{DynamicResource GlobalTextBrush}" FontSize="16"/>
-                </Button>
+                <StackPanel Orientation="Horizontal" TextElement.FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" TextElement.FontSize="16">
+                    <Button Command="{Binding NewFlowCommand}" Style="{DynamicResource CV.Button.ToolbarIcon}" Margin="1,0" Content="&#xE710;"
+                            ToolTip="{x:Static properties:Resources.New}" AutomationProperties.Name="{x:Static properties:Resources.New}"/>
+                    <Button Command="{Binding SaveCommand}" Style="{DynamicResource CV.Button.ToolbarIcon}" Margin="1,0" Content="&#xE74E;"
+                            ToolTip="{x:Static properties:Resources.Save}" AutomationProperties.Name="{x:Static properties:Resources.Save}"/>
+                    <Button Command="{Binding RefreshCommand}" Style="{DynamicResource CV.Button.ToolbarIcon}" Margin="1,0" Content="&#xE72C;"
+                            ToolTip="{x:Static properties:Resources.Refresh}" AutomationProperties.Name="{x:Static properties:Resources.Refresh}"/>
+                    <Button Command="{Binding VersionHistoryCommand}" Style="{DynamicResource CV.Button.ToolbarIcon}" Margin="1,0" Content="&#xE81C;"
+                            ToolTip="{engine:EngineLang 流程版本历史}" AutomationProperties.Name="{engine:EngineLang 流程版本历史}"/>
+                    <StackPanel Orientation="Horizontal" Visibility="{Binding IsStandalone, Converter={StaticResource bool2VisibilityConverter}}">
+                        <Button Command="{Binding ExportFlowCommand}" Style="{DynamicResource CV.Button.ToolbarIcon}" Margin="1,0" Content="&#xEDE1;"
+                                ToolTip="{x:Static properties:Resources.Flow_ExportFlow}" AutomationProperties.Name="{x:Static properties:Resources.Flow_ExportFlow}"/>
+                        <Button Command="{Binding ImportFlowCommand}" Style="{DynamicResource CV.Button.ToolbarIcon}" Margin="1,0" Content="&#xE8B5;"
+                                ToolTip="{x:Static properties:Resources.Flow_ImportFlow}" AutomationProperties.Name="{x:Static properties:Resources.Flow_ImportFlow}"/>
+                    </StackPanel>
+                    <StackPanel Orientation="Horizontal">
+                        <StackPanel.Style>
+                            <Style TargetType="StackPanel">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding STNodeEditorMain.Visibility}" Value="{x:Static Visibility.Hidden}">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </StackPanel.Style>
+                        <Border Width="1" Height="16" Margin="5,0" Background="{DynamicResource CV.Border.Control}"/>
+                        <Button Command="{Binding AutoAlignmentCommand}" Style="{DynamicResource CV.Button.ToolbarIcon}" Margin="1,0"
+                                ToolTip="{x:Static properties:Resources.AutoAlign}" AutomationProperties.Name="{x:Static properties:Resources.AutoAlign}">
+                            <Path Width="16" Height="16" Stroke="{Binding Foreground, RelativeSource={RelativeSource AncestorType=Button}}"
+                                  StrokeThickness="1.2" StrokeLineJoin="Round"
+                                  Data="M1,6 H5 V10 H1 Z M11,1 H15 V5 H11 Z M11,11 H15 V15 H11 Z M5,8 H8 M11,3 H8 V13 H11"/>
+                        </Button>
+                        <Button Command="{Binding AutoSizeCommand}" Style="{DynamicResource CV.Button.ToolbarIcon}" Margin="1,0" Content="&#xE9A6;"
+                                ToolTip="{engine:EngineLang 适应全部节点}" AutomationProperties.Name="{engine:EngineLang 适应全部节点}"/>
+                    </StackPanel>
+                    <Border Width="1" Height="16" Margin="5,0" Background="{DynamicResource CV.Border.Control}"/>
+                    <Button Command="{Binding ClearCommand}" Style="{DynamicResource CV.Button.ToolbarIcon}" Margin="1,0" Content="&#xE74D;"
+                            ToolTip="{x:Static properties:Resources.Clear}" AutomationProperties.Name="{x:Static properties:Resources.Clear}"/>
                 </StackPanel>
             </flow:FlowEditorCanvas.ToolbarContent>
             <flow:FlowEditorCanvas.RightToolbarContent>
@@ -161,9 +129,11 @@
                         </Grid.ColumnDefinitions>
 
                         <Grid Margin="0,0,6,0" VerticalAlignment="Center">
+                            <!-- A parameter change refreshes CanExecute before render. The global command requery runs later. -->
                             <Button x:Name="RunButton" Width="50" Height="50"
                                     Padding="3"
                                     ToolTip="{x:Static properties:Resources.ExecutionProcess}" Margin="6,0,0,0"
+                                    CommandParameter="{Binding IsExecutionActive}"
                                     Visibility="{Binding IsExecutionActive, Converter={StaticResource bool2VisibilityConverter1}}"
                                     Command="{Binding RunFlowCommand}">
                                 <TextBlock Text="&#xE768;"
@@ -174,6 +144,7 @@
                             <Button x:Name="StopButton" Width="50" Height="50"
                                     Padding="3"
                                     ToolTip="{x:Static properties:Resources.StopProcess}" Margin="6,0,0,0"
+                                    CommandParameter="{Binding CanStopFlow}"
                                     Visibility="{Binding IsExecutionActive, Converter={StaticResource bool2VisibilityConverter}}"
                                     Command="{Binding StopFlowCommand}">
                                 <TextBlock Text="&#xE71A;"

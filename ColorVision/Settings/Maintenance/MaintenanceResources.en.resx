@@ -26,8 +26,6 @@
   <data name="PackagesDescription" xml:space="preserve"><value>Old application and plugin packages; pending updates and resumable downloads are kept.</value></data>
   <data name="Cie" xml:space="preserve"><value>Drawing cache</value></data>
   <data name="CieDescription" xml:space="preserve"><value>Rebuildable CIE backgrounds, not calibration files or business images.</value></data>
-  <data name="Thumbnails" xml:space="preserve"><value>Thumbnail cache</value></data>
-  <data name="ThumbnailsDescription" xml:space="preserve"><value>Clears thumbnail previews and their index. Rebuilt when images are browsed again.</value></data>
   <data name="Scanning" xml:space="preserve"><value>Scanning…</value></data>
   <data name="Cleaning" xml:space="preserve"><value>Cleaning…</value></data>
   <data name="ScanComplete" xml:space="preserve"><value>Scan complete</value></data>
@@ -50,7 +48,6 @@
   <data name="Window" xml:space="preserve"><value>Main window preferences</value></data>
   <data name="Hotkeys" xml:space="preserve"><value>Keyboard shortcuts</value></data>
   <data name="Search" xml:space="preserve"><value>Search preferences</value></data>
-  <data name="Viewer" xml:space="preserve"><value>Image viewer preferences</value></data>
   <data name="ScheduleReset" xml:space="preserve"><value>Schedule reset</value></data>
   <data name="CancelReset" xml:space="preserve"><value>Cancel pending reset</value></data>
   <data name="ResetConfirm" xml:space="preserve"><value>Reset: {0}. You can cancel before closing. Save your work and restart normally. Schedule this reset?</value></data>
@@ -71,7 +68,6 @@
   <data name="Pending" xml:space="preserve"><value>Pending reset at next startup: {0}</value></data>
   <data name="CacheUnavailable" xml:space="preserve"><value>The cache does not exist or has no removable entries.</value></data>
   <data name="Failed" xml:space="preserve"><value>Operation did not complete: {0}</value></data>
-  <data name="ThumbnailList" xml:space="preserve"><value>Thumbnails are cleared through the cache manager. Original images are never deleted.</value></data>
   <data name="StoppedForSafety" xml:space="preserve"><value>This category is protected while related tasks are active.</value></data>
   <data name="FlowBusy" xml:space="preserve"><value>Stop inspection or acquisition and confirm no other writers are using the database before maintenance.</value></data>
   <data name="ResetApplied" xml:space="preserve"><value>Settings reset applied. Full configuration backup: {0}</value></data>

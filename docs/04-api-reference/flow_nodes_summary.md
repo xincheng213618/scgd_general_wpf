@@ -5,7 +5,7 @@ status: "current"
 summary: "按节点用途与执行归属定位 FlowEngineLib、Engine 本地节点和属性编辑器。"
 aliases: ["Flow有哪些节点在哪里定义","NodeType","STNode","PropertyEditorTypeAttribute"]
 code_paths: ["Engine/FlowEngineLib/Node","Engine/FlowEngineLib/Base","Engine/ColorVision.Engine/FlowProcessing/Nodes","Engine/ColorVision.Engine/PropertyEditor/FlowNodePropertyEditorRegistration.cs"]
-related: ["flow.runtime","flow.editor","flow.node-extension","flow.templates","flow.workspace","flow.headless","flow.conversion-calibration","algorithms.find-cross","algorithms.grid-distortion"]
+related: ["flow.runtime","flow.editor","flow.node-extension","flow.templates","flow.workspace","flow.measurement","flow.conversion-calibration","algorithms.find-cross","algorithms.grid-distortion"]
 ---
 
 # Flow 节点检索入口
@@ -24,7 +24,7 @@ related: ["flow.runtime","flow.editor","flow.node-extension","flow.templates","f
 | 复杂多模板或流程专用配置面板 | `Engine/ColorVision.Engine/FlowProcessing/Editor/NodeConfiguration/` | [模板与 Flow 链](./engine-components/template-flow-chain.md) |
 | 模板存储、关联模板与导入导出 | `Templates/Flow/` | [模板与 Flow 链](./engine-components/template-flow-chain.md) |
 | 当前画布、保存命令与工作区隔离 | `FlowProcessing/Editor/`、`FlowProcessing/Runtime/` | [Flow 编辑工作区](../01-user-guide/workflow/design.md) |
-| 无界面运行与调度请求 | `FlowProcessing/Runtime/` | [Flow 隔离执行](./algorithms/templates/flow-engine.md) |
+| 测量批次、调度与项目结果 | `FlowProcessing/Runtime/`、`FlowProcessing/Scheduling/` | [Flow 测量接入](./algorithms/templates/flow-engine.md) |
 
 ## 常见检索词
 

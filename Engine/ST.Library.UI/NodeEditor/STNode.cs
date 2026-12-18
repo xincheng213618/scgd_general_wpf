@@ -13,8 +13,8 @@ namespace ST.Library.UI.NodeEditor;
 
 public abstract partial class STNode : INotifyPropertyChanged
 {
-	private const int DefaultTitleHeight = 26;
-	private const int TitleHorizontalPadding = 40;
+	protected const int DefaultTitleHeight = 26;
+	internal const int TitleHorizontalPadding = 40;
 	private const int TitleVerticalOffset = 2;
 	private static readonly ConditionalWeakTable<Type, PropertyInfo[]> s_persistentProperties = new();
 
@@ -186,7 +186,7 @@ public abstract partial class STNode : INotifyPropertyChanged
 		set
 		{
 			_TitleProgressColor = value;
-			Invalidate(new Rectangle(0, 0, _Width, _TitleHeight));
+			InvalidateTitleProgress();
 		}
 	}
 
@@ -205,8 +205,14 @@ public abstract partial class STNode : INotifyPropertyChanged
 				return;
 			}
 			_TitleProgress = progress;
-			Invalidate(new Rectangle(0, 0, _Width, _TitleHeight));
+			InvalidateTitleProgress();
 		}
+	}
+
+	private void InvalidateTitleProgress()
+	{
+		if (EndCap == null) Invalidate(new Rectangle(0, 0, _Width, _TitleHeight));
+		else if (EndCap.ShowProgress) Invalidate();
 	}
 
 	public Color MarkColor
@@ -450,6 +456,32 @@ public abstract partial class STNode : INotifyPropertyChanged
 	public Rectangle Rectangle => new Rectangle(_Left, _Top, _Width, _Height);
 
 	public Rectangle TitleRectangle => new Rectangle(_Left, _Top, _Width, _TitleHeight);
+
+	protected virtual int OptionRowsTop => EndCap == null ? TitleHeight : DefaultTitleHeight;
+
+	protected internal virtual STNodeEndCap EndCap => null;
+
+	protected internal virtual IReadOnlyList<string> PreviousTitles => Array.Empty<string>();
+
+	// The editor passes null. A detached preview supplies only the saved bytes, never a live node.
+	protected virtual string GetEndCapDetail(IReadOnlyDictionary<string, byte[]> savedProperties) => null;
+
+	protected void UseEndCapStyle()
+	{
+		TitleHeight = STNodeEndCap.MinimumHeight;
+		TitleColor = Color.FromArgb(200, Color.DodgerBlue);
+		Font = STNodeEndCap.CreateTitleFont();
+	}
+
+	internal void RefreshEndCapSize()
+	{
+		// There is no graphics context when constructing a draft without an editor.
+		if (_Owner == null)
+			SetFixedSize(EndCap.MinWidth, EndCap.MeasureHeight(Math.Max(InputOptionsCount, OutputOptionsCount), ItemHeight));
+		SetAutoSize(true);
+		// A new spare port can fit without a resize, so it still needs its coordinates.
+		SetOptionsLocation();
+	}
 
 	public Rectangle MarkRectangle => _MarkRectangle;
 
@@ -800,13 +832,14 @@ public abstract partial class STNode : INotifyPropertyChanged
 
 	protected virtual void OnCreated()
 	{
+		if (EndCap != null) RefreshEndCapSize();
 	}
 
 	protected internal virtual void OnDrawNode(DrawingTools dt)
 	{
 		Graphics graphics = dt.Graphics;
 		int cornerRadius = _Owner?.NodeCornerRadius ?? 0;
-		if (_BackColor.A != 0)
+		if (EndCap == null && _BackColor.A != 0 && Height > _TitleHeight)
 		{
 			dt.SolidBrush.Color = BackColor;
 			if (cornerRadius > 0)
@@ -839,7 +872,13 @@ public abstract partial class STNode : INotifyPropertyChanged
 		m_sf.LineAlignment = StringAlignment.Center;
 		Graphics graphics = dt.Graphics;
 		SolidBrush solidBrush = dt.SolidBrush;
-		if (_TitleColor.A != 0)
+		Color titleText = _ForeColor;
+		if (EndCap != null)
+		{
+			titleText = EndCap.DrawSurface(graphics, Rectangle, _Owner?.NodeCornerRadius ?? 0, _Owner?.VisualTheme,
+				_TitleColor, _TitleProgress, _TitleProgressColor);
+		}
+		else if (_TitleColor.A != 0)
 		{
 			solidBrush.Color = _Owner?.VisualTheme?.TitleSurface(_TitleColor) ?? _TitleColor;
 			int cornerRadius = _Owner?.NodeCornerRadius ?? 0;
@@ -857,7 +896,7 @@ public abstract partial class STNode : INotifyPropertyChanged
 				graphics.FillRectangle(solidBrush, TitleRectangle);
 			}
 		}
-		if (_TitleProgress > 0f && _TitleProgressColor.A != 0)
+		if (EndCap == null && _TitleProgress > 0f && _TitleProgressColor.A != 0)
 		{
 			Rectangle progressRectangle = TitleRectangle;
 			progressRectangle.Width = (int)Math.Round(progressRectangle.Width * _TitleProgress);
@@ -882,27 +921,32 @@ public abstract partial class STNode : INotifyPropertyChanged
 		}
 		if (_LockOption)
 		{
-			solidBrush.Color = _ForeColor;
-			int num = _Top + _TitleHeight / 2 - 5;
-			graphics.FillRectangle(dt.SolidBrush, _Left + 4, num, 2, 4);
-			graphics.FillRectangle(dt.SolidBrush, _Left + 6, num, 2, 2);
-			graphics.FillRectangle(dt.SolidBrush, _Left + 8, num, 2, 4);
-			graphics.FillRectangle(dt.SolidBrush, _Left + 3, num + 4, 8, 6);
+			solidBrush.Color = titleText;
+			int left = _Left + (EndCap != null && EndCap != STNodeEndCap.Left ? 9 : 3);
+			int top = _Top + _TitleHeight / 2 - 5;
+			graphics.FillRectangle(solidBrush, left + 1, top, 2, 4);
+			graphics.FillRectangle(solidBrush, left + 3, top, 2, 2);
+			graphics.FillRectangle(solidBrush, left + 5, top, 2, 4);
+			graphics.FillRectangle(solidBrush, left, top + 4, 8, 6);
 		}
 		if (_LockLocation)
 		{
-			solidBrush.Color = _ForeColor;
-			int num2 = _Top + _TitleHeight / 2 - 5;
-			graphics.FillRectangle(solidBrush, Right - 9, num2, 4, 4);
-			graphics.FillRectangle(solidBrush, Right - 11, num2 + 4, 8, 2);
-			graphics.FillRectangle(solidBrush, Right - 8, num2 + 6, 2, 4);
+			solidBrush.Color = titleText;
+			int left = Right - (EndCap != null && EndCap != STNodeEndCap.Right ? 17 : 11);
+			int top = _Top + _TitleHeight / 2 - 5;
+			graphics.FillRectangle(solidBrush, left + 2, top, 4, 4);
+			graphics.FillRectangle(solidBrush, left, top + 4, 8, 2);
+			graphics.FillRectangle(solidBrush, left + 3, top + 6, 2, 4);
 		}
 		string text = OnGetDrawTitle();
-		if (!string.IsNullOrEmpty(text) && _ForeColor.A != 0)
+		if (titleText.A != 0 && (EndCap != null || !string.IsNullOrEmpty(text)))
 		{
-			solidBrush.Color = _ForeColor;
+			solidBrush.Color = titleText;
 			graphics.SmoothingMode = SmoothingMode.HighQuality;
-			graphics.DrawString(text, _Font, solidBrush, GetTitleTextRectangle(), m_sf);
+			if (EndCap != null)
+				EndCap.DrawLabel(graphics, Rectangle, _Font, solidBrush, m_sf, text, GetEndCapDetail(null), _Owner?.VisualTheme);
+			else
+				graphics.DrawString(text, _Font, solidBrush, GetTitleTextRectangle(), m_sf);
 		}
 	}
 
@@ -1071,7 +1115,7 @@ public abstract partial class STNode : INotifyPropertyChanged
 
 	protected virtual bool ShouldDrawOptionText(STNodeOption op)
 	{
-		if (op == null || !op.IsInput)
+		if (EndCap != null || op == null || !op.IsInput)
 		{
 			return false;
 		}
@@ -1099,6 +1143,10 @@ public abstract partial class STNode : INotifyPropertyChanged
 
 	protected virtual Size GetDefaultNodeSize(Graphics g)
 	{
+		// Full-height labels keep their port rows inside the title, including dynamic hub inputs.
+		if (EndCap != null)
+			return new Size(EndCap.MeasureWidth(g, Title, Font), EndCap.MeasureHeight(Math.Max(InputOptionsCount, OutputOptionsCount), ItemHeight));
+
 		int num = 0;
 		int num2 = 0;
 		foreach (STNodeOption inputOption in _InputOptions)
@@ -1109,7 +1157,7 @@ public abstract partial class STNode : INotifyPropertyChanged
 		{
 			if (outputOption.DisplayAnchor == null) num2 += _ItemHeight;
 		}
-		int height = _TitleHeight + ((num > num2) ? num : num2);
+		int height = Math.Max(_TitleHeight, OptionRowsTop + Math.Max(num, num2));
 		SizeF sizeF = SizeF.Empty;
 		SizeF sizeF2 = SizeF.Empty;
 		foreach (STNodeOption inputOption2 in _InputOptions)
@@ -1189,6 +1237,7 @@ public abstract partial class STNode : INotifyPropertyChanged
 
 	public virtual void OnLoadNode(Dictionary<string, byte[]> dic)
 	{
+		string defaultTitle = Title;
 		if (dic.ContainsKey("AutoSize"))
 		{
 			_AutoSize = dic["AutoSize"][0] == 1;
@@ -1256,7 +1305,9 @@ public abstract partial class STNode : INotifyPropertyChanged
 				}
 			}
 		}
-		SetOptionsLocation();
+		if (PreviousTitles.Contains(Title)) Title = defaultTitle;
+		if (EndCap != null) RefreshEndCapSize();
+		else SetOptionsLocation();
 	}
 
 	protected internal virtual void OnEditorLoadCompleted()
@@ -1511,7 +1562,8 @@ public abstract partial class STNode : INotifyPropertyChanged
 	protected virtual void SetOptionsLocation()
 	{
 		int num = 0;
-		Rectangle rect = new Rectangle(Left + 10, _Top + _TitleHeight, _Width - 20, _ItemHeight);
+		int rowsTop = _Top + OptionRowsTop;
+		Rectangle rect = new Rectangle(Left + 10, rowsTop, _Width - 20, _ItemHeight);
 		foreach (STNodeOption inputOption in _InputOptions)
 		{
 			if (inputOption.DisplayAnchor != null)
@@ -1529,7 +1581,7 @@ public abstract partial class STNode : INotifyPropertyChanged
 			rect.Y += _ItemHeight;
 			num++;
 		}
-		rect.Y = _Top + _TitleHeight;
+		rect.Y = rowsTop;
 		m_sf.Alignment = StringAlignment.Far;
 		foreach (STNodeOption outputOption in _OutputOptions)
 		{

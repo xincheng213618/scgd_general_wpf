@@ -24,6 +24,67 @@ namespace ColorVision.UI.Tests;
 public class LocalCameraResultTests
 {
     [Theory]
+    [InlineData(1054, "nd_port", true)]
+    [InlineData(1054, "smu_data_id", true)]
+    [InlineData(1054, "img.I_RESULT", true)]
+    [InlineData(1054, "t_scgd_measure_result_img.v_result", true)]
+    [InlineData(1054, "other_smu_data_id", false)]
+    [InlineData(1054, "file_url", false)]
+    [InlineData(1060, "smu_data_id", false)]
+    public void LegacyCameraRepairOnlyHandlesKnownMissingColumns(int number, string column, bool expected)
+    {
+        Assert.Equal(expected, MeasureImgResultDao.IsLegacyColumnError(number, $"Unknown column '{column}' in 'field list'"));
+    }
+
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    [InlineData(true, false, true)]
+    [InlineData(true, true, false)]
+    public void LegacyCameraRepairConfirmsOnceAndOnlyAddsMissingColumns(bool hasNd, bool approve, bool stayConnected)
+    {
+        bool current = true;
+        List<string> commands = [];
+        var endpoint = new MySqlConnectedEndpoint(_ => current, () =>
+        {
+            var db = new SqlSugarClient(new ConnectionConfig { DbType = DbType.Sqlite, ConnectionString = "Data Source=:memory:" });
+            db.Aop.OnExecutingChangeSql = (sql, parameters) =>
+            {
+                commands.Add(sql);
+                // Supply SHOW COLUMNS rows and capture the MySQL ALTER without running it on SQLite.
+                string query = sql.StartsWith("SHOW", StringComparison.Ordinal)
+                    ? "SELECT 'id' AS Field" + (hasNd ? " UNION ALL SELECT 'ND_PORT'" : "")
+                    : "SELECT 1";
+                return new(query, parameters);
+            };
+            return db;
+        });
+
+        List<string> prompts = [];
+        bool repaired = MeasureImgResultDao.RepairLegacyColumns(endpoint, columns =>
+        {
+            prompts.Add(columns);
+            current = stayConnected;
+            return approve;
+        });
+
+        Assert.Equal((hasNd ? "" : "nd_port、") + "smu_data_id、i_result、v_result", Assert.Single(prompts));
+        Assert.Equal(approve && stayConnected, repaired);
+        Assert.Equal("SHOW COLUMNS FROM `t_scgd_measure_result_img`", commands[0]);
+        if (!repaired)
+        {
+            Assert.Single(commands);
+            return;
+        }
+        string alter = Assert.Single(commands.Skip(1));
+        Assert.StartsWith("ALTER TABLE `t_scgd_measure_result_img` ", alter);
+        Assert.Equal(!hasNd, alter.Contains("ADD COLUMN `nd_port` TINYINT(2) NULL", StringComparison.Ordinal));
+        Assert.Contains("ADD COLUMN `smu_data_id` INT NULL", alter);
+        Assert.Contains("ADD COLUMN `i_result` FLOAT NULL", alter);
+        Assert.Contains("ADD COLUMN `v_result` FLOAT NULL", alter);
+    }
+
+    [Theory]
     [InlineData(false, true)]
     [InlineData(true, true)]
     [InlineData(true, false)]

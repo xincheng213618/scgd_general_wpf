@@ -132,17 +132,11 @@
   <data name="Finish" xml:space="preserve">
     <value>完成</value>
   </data>
-  <data name="Wizard" xml:space="preserve">
-    <value>嚮導</value>
-  </data>
   <data name="SkipIncompleteConfigPrompt" xml:space="preserve">
     <value>還有未完成的配置，是否跳過</value>
   </data>
   <data name="InstallPackage" xml:space="preserve">
     <value>安裝包</value>
-  </data>
-  <data name="Restart" xml:space="preserve">
-    <value>重啟</value>
   </data>
   <data name="PluginManagerWindow" xml:space="preserve">
     <value>插件管理器視窗</value>
@@ -170,8 +164,6 @@
     <value>版本</value>
   </data>  <data name="Update" xml:space="preserve">
     <value>更新</value>
-  </data>  <data name="Reset" xml:space="preserve">
-    <value>重置</value>
   </data>  <data name="Options" xml:space="preserve">
     <value>選項</value>
   </data>  <data name="NoLocalLog4Output" xml:space="preserve">
@@ -187,26 +179,12 @@
   </data>
   <data name="ConfirmDeletePlugin" xml:space="preserve">
     <value>是否確認刪除插件{0}</value>
-  </data>  <data name="CheckPluginUpdates" xml:space="preserve">
-    <value>檢測插件更新</value>
-  </data>
-  <data name="CheckPluginUpdatesDescription" xml:space="preserve">
-    <value>啟動時自動檢查外掛市場是否有可用更新。</value>
   </data>
   <data name="Loading" xml:space="preserve">
     <value>載入</value>
   </data>
   <data name="ThirdPartyApps" xml:space="preserve">
     <value>應用與工具</value>
-  </data>
-  <data name="ThirdPartyAppsCategoryInternal" xml:space="preserve">
-    <value>內部工具</value>
-  </data>
-  <data name="ThirdPartyAppsCategoryExternal" xml:space="preserve">
-    <value>外部應用</value>
-  </data>
-  <data name="ThirdPartyAppsCategoryCustom" xml:space="preserve">
-    <value>自訂</value>
   </data>
   <data name="Open" xml:space="preserve">
     <value>打開</value>
@@ -255,15 +233,6 @@
   </data>
   <data name="DeleteRecord" xml:space="preserve">
     <value>刪除記錄</value>
-  </data>
-  <data name="TotalRecords" xml:space="preserve">
-    <value>總記錄數:</value>
-  </data>
-  <data name="PageSize" xml:space="preserve">
-    <value>每頁:</value>
-  </data>
-  <data name="Page" xml:space="preserve">
-    <value>頁</value>
   </data>
   <data name="DownloadUrl" xml:space="preserve">
     <value>下載連結</value>
@@ -342,12 +311,7 @@
   <data name="ConfirmDeleteFile" xml:space="preserve">
     <value>檔案已存在於磁碟，是否同時刪除檔案？</value>
   </data>
-  <data name="ThirdPartyAppsAll" xml:space="preserve">
-    <value>全部</value>
-  </data>
-  <data name="ThirdPartyAppsCountFormat" xml:space="preserve">
-    <value>{0} 個應用</value>
-  </data>  <data name="ThirdPartyAppsAddQuickScript" xml:space="preserve">
+  <data name="ThirdPartyAppsAddQuickScript" xml:space="preserve">
     <value>新增快捷腳本</value>
   </data>  <data name="Edit" xml:space="preserve">
     <value>編輯</value>
@@ -500,14 +464,56 @@
   <data name="CollectingLogs" xml:space="preserve">
     <value>正在收集: {0}...</value>
   </data>
-  <data name="Uploading" xml:space="preserve">
-    <value>上傳中 {0}%</value>
-  </data>
   <data name="UploadEstimatedRemaining" xml:space="preserve">
     <value>預計剩餘 {0}</value>
   </data>
-  <data name="UploadWaitingForConfirmation" xml:space="preserve">
-    <value>上傳完成，等待伺服器確認...</value>
+  <data name="FeedbackReceiptExpired" xml:space="preserve">
+    <value>無法確認上次是否已收件，請先核對回饋記錄。</value>
+  </data>
+  <data name="FeedbackPreparing" xml:space="preserve">
+    <value>正在校驗附件…</value>
+  </data>
+  <data name="FeedbackFileChanged" xml:space="preserve">
+    <value>附件內容已改變，請放棄續傳後重新傳送。</value>
+  </data>
+  <data name="FeedbackInvalidReceipt" xml:space="preserve">
+    <value>伺服器回執與上傳內容不符。</value>
+  </data>
+  <data name="FeedbackConfirmed" xml:space="preserve">
+    <value>伺服器已確認 {0}</value>
+  </data>
+  <data name="FeedbackRetrying" xml:space="preserve">
+    <value>連線中斷，正在重試並核對斷點（{0}）…</value>
+  </data>
+  <data name="FeedbackLegacy" xml:space="preserve">
+    <value>舊版服務正在接收附件，無法顯示確認進度或續傳。</value>
+  </data>
+  <data name="FeedbackPause" xml:space="preserve">
+    <value>暫停上傳</value>
+  </data>
+  <data name="FeedbackResume" xml:space="preserve">
+    <value>繼續上傳</value>
+  </data>
+  <data name="FeedbackRestore" xml:space="preserve">
+    <value>還原未完成的回饋</value>
+  </data>
+  <data name="FeedbackForget" xml:space="preserve">
+    <value>放棄續傳</value>
+  </data>
+  <data name="FeedbackForgetConfirm" xml:space="preserve">
+    <value>移除本機續傳記錄並恢復編輯？附件將保留。</value>
+  </data>
+  <data name="FeedbackUploadPaused" xml:space="preserve">
+    <value>已暫停。繼續上傳時將核對伺服器斷點。</value>
+  </data>
+  <data name="FeedbackTooManyFiles" xml:space="preserve">
+    <value>每則回饋最多新增 10 個附件。</value>
+  </data>
+  <data name="FeedbackSaving" xml:space="preserve">
+    <value>附件已收齊，正在儲存回饋…</value>
+  </data>
+  <data name="FeedbackDraftReadFailed" xml:space="preserve">
+    <value>無法讀取已儲存的續傳記錄。</value>
   </data>
   <data name="SendFailed" xml:space="preserve">
     <value>發送失敗: {0}</value>
@@ -683,6 +689,7 @@
   <data name="Treemap_Error" xml:space="preserve"><value>Error</value></data>
   <data name="Treemap_Prompt" xml:space="preserve"><value>Prompt</value></data>
   <data name="Treemap_SelectValidDir" xml:space="preserve"><value>Please select a valid directory first.</value></data>
+  <data name="Wizard_SetupInterrupted" xml:space="preserve"><value>設定未完成。請關閉精靈，檢查下列元件或記錄後再試。</value></data>
   <data name="Wizard_Intro" xml:space="preserve"><value>完成必要的環境檢查和服務設定後即可使用 ColorVision。</value></data>
   <data name="Wizard_StepProgressFormat" xml:space="preserve"><value>步驟 {0} / {1}</value></data>
   <data name="Wizard_Required" xml:space="preserve"><value>必需</value></data>

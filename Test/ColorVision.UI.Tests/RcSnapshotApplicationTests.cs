@@ -10,6 +10,7 @@ using MQTTMessageLib;
 using MQTTnet;
 using MQTTnet.Packets;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System.Buffers;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -169,16 +170,43 @@ public sealed class RcSnapshotApplicationTests
     }
 
     [Fact]
+    public async Task OnlyStartupActivatesQueriesAndHeartbeatWithTheIssuedToken()
+    {
+        var (control, client) = CreateTransport();
+        using var rc = new MqttRCService(control, token => Task.Delay(Timeout.Infinite, token), startKeepAlive: false);
+        Assert.True(await control.Connect());
+        var requests = new List<JObject>();
+        client.BeforePublish = message =>
+        {
+            requests.Add(JObject.Parse(System.Text.Encoding.UTF8.GetString(message.Payload.ToArray())));
+            return Task.CompletedTask;
+        };
+
+        await client.ReceiveAsync(rc.SubscribeTopic, new { EventName = "Regist", Code = 0, Token = new { AccessToken = "regist-only" } });
+        await client.ReceiveAsync(rc.SubscribeTopic, new { EventName = "Startup", Data = new { } });
+        Assert.False(rc.IsConnect);
+        Assert.Empty(requests);
+
+        await ReceiveStartup(rc, client);
+        Assert.True(rc.IsConnect);
+        rc.KeepLive();
+
+        Assert.Equal(new[] { "QueryServices", "ServiceHeartbeat", "QueryServiceStatus" }, requests.Select(r => (string?)r["EventName"]));
+        Assert.All(requests, request => Assert.Equal("offline-rc-token", (string?)request["Token"]));
+        Assert.Equal("Opened", (string?)requests[1]["Devices"]?[0]?["DeviceStatus"]);
+        await control.DisconnectAsyncClient();
+        Assert.False(rc.IsConnect);
+        rc.QueryServices();
+        Assert.Equal(3, requests.Count);
+    }
+
+    [Fact]
     public async Task QueuedDeviceRestartChecksItsOwnerAtPublishAndKeepsTheExactCommandTarget()
     {
         var (control, client) = CreateTransport();
         using var rc = new MqttRCService(control, token => Task.Delay(Timeout.Infinite, token), startKeepAlive: false);
         Assert.True(await control.Connect());
-        await client.ReceiveAsync(rc.SubscribeTopic, new MQTTNodeServiceStartupRequest
-        {
-            EventName = "Startup",
-            Data = new() { Token = new() { AccessToken = "offline-rc-token" } },
-        });
+        await ReceiveStartup(rc, client);
         Assert.True(rc.IsConnect);
 
         const string blockedTopic = "rc-test/publish-gate";
@@ -211,7 +239,7 @@ public sealed class RcSnapshotApplicationTests
             };
             Assert.True(rc.TryRestartServices("Camera", "current-service", "current-device"));
             MqttApplicationMessage admin = await adminPublished.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            var body = Newtonsoft.Json.Linq.JObject.Parse(System.Text.Encoding.UTF8.GetString(admin.Payload.ToArray()));
+            var body = JObject.Parse(System.Text.Encoding.UTF8.GetString(admin.Payload.ToArray()));
             Assert.Equal("ResetAppNodes", (string?)body["EventName"]);
             Assert.Equal("current-service", (string?)body["ServiceCode"]);
             Assert.Equal("current-device", (string?)body["DeviceCode"]);
@@ -232,11 +260,7 @@ public sealed class RcSnapshotApplicationTests
         var (control, client) = CreateTransport();
         using var rc = new MqttRCService(control, token => Task.Delay(Timeout.Infinite, token), startKeepAlive: false);
         Assert.True(await control.Connect());
-        await client.ReceiveAsync(rc.SubscribeTopic, new MQTTNodeServiceStartupRequest
-        {
-            EventName = "Startup",
-            Data = new() { Token = new() { AccessToken = "offline-rc-token" } },
-        });
+        await ReceiveStartup(rc, client);
         Assert.True(rc.IsConnect);
 
         const string adminTopic = "MQTTRCService/Admin/RC_local";
@@ -249,7 +273,7 @@ public sealed class RcSnapshotApplicationTests
         {
             if (message.Topic == adminTopic)
             {
-                var body = Newtonsoft.Json.Linq.JObject.Parse(System.Text.Encoding.UTF8.GetString(message.Payload.ToArray()));
+                var body = JObject.Parse(System.Text.Encoding.UTF8.GetString(message.Payload.ToArray()));
                 commands.Add(((string?)body["EventName"], (string?)body["ServiceType"], (string?)body["ServiceCode"], (string?)body["DeviceCode"]));
                 if (retireAfterFirst) Volatile.Write(ref owning, 0);
             }
@@ -382,17 +406,22 @@ public sealed class RcSnapshotApplicationTests
         await Dispatcher.Yield(DispatcherPriority.Background);
     });
 
+    private static Task ReceiveStartup(MqttRCService rc, TransportClient client) =>
+        client.ReceiveAsync(rc.SubscribeTopic, new { EventName = "Startup", Data = new { Token = new { AccessToken = "offline-rc-token" } } });
+
     private static async Task ReceiveSnapshots(MqttRCService rc, TransportClient client, string sendTopic, DeviceStatusType status)
     {
-        await client.ReceiveAsync(rc.SubscribeTopic, new MQTTRCServicesQueryResponse
+        const string service = "camera-service";
+        var device = new { Code = "Device.Camera", Status = status.ToString() };
+        await client.ReceiveAsync(rc.SubscribeTopic, new
         {
             EventName = "QueryServices",
-            Data = new() { [CVServiceType.Camera] = [new() { ServiceCode = "camera-service", UpChannel = sendTopic }] },
+            Data = new { Camera = new[] { new { ServiceCode = service, UpChannel = sendTopic } } },
         });
-        await client.ReceiveAsync(rc.SubscribeTopic, new MQTTRCServiceStatusQueryResponse
+        await client.ReceiveAsync(rc.SubscribeTopic, new
         {
             EventName = "QueryServiceStatus",
-            Data = [new() { ServiceCode = "camera-service", DeviceList = [new() { Code = "Device.Camera", Status = status.ToString() }] }],
+            Data = new[] { new { ServiceCode = service, DeviceList = new[] { device } } },
         });
     }
 

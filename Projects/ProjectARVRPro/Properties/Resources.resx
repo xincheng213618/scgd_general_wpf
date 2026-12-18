@@ -126,9 +126,6 @@
   <data name="关闭" xml:space="preserve">
     <value>关闭</value>
   </data>
-  <data name="内容" xml:space="preserve">
-    <value>内容</value>
-  </data>
   <data name="切图" xml:space="preserve">
     <value>切图</value>
   </data>
@@ -209,9 +206,6 @@
   </data>
   <data name="状态" xml:space="preserve">
     <value>状态</value>
-  </data>
-  <data name="端口" xml:space="preserve">
-    <value>端口</value>
   </data>
   <data name="结果" xml:space="preserve">
     <value>结果</value>
@@ -341,9 +335,6 @@
   </data>
   <data name="今天" xml:space="preserve">
     <value>今天</value>
-  </data>
-  <data name="今日" xml:space="preserve">
-    <value>今日</value>
   </data>
   <data name="侧别 SN" xml:space="preserve">
     <value>侧别 SN</value>
@@ -564,9 +555,6 @@
   <data name="末页" xml:space="preserve">
     <value>末页</value>
   </data>
-  <data name="本小时" xml:space="preserve">
-    <value>本小时</value>
-  </data>
   <data name="本机运行数据" xml:space="preserve">
     <value>本机运行数据</value>
   </data>
@@ -687,9 +675,6 @@
   <data name="编辑映射" xml:space="preserve">
     <value>编辑映射</value>
   </data>
-  <data name="自动启动" xml:space="preserve">
-    <value>自动启动</value>
-  </data>
   <data name="覆盖相机参数" xml:space="preserve">
     <value>覆盖相机参数</value>
   </data>
@@ -737,9 +722,6 @@
   </data>
   <data name="配置流程执行前的预处理动作" xml:space="preserve">
     <value>配置流程执行前的预处理动作</value>
-  </data>
-  <data name="释放截图缓存" xml:space="preserve">
-    <value>释放截图缓存</value>
   </data>
   <data name="连接与切屏" xml:space="preserve">
     <value>连接与切屏</value>
@@ -869,9 +851,6 @@
   <data name="命令已复制。" xml:space="preserve">
     <value>命令已复制。</value>
   </data>
-  <data name="图像保存在“结果保存”指定的目录。" xml:space="preserve">
-    <value>图像保存在“结果保存”指定的目录。</value>
-  </data>
   <data name="处理 Demo 下载文件失败：" xml:space="preserve">
     <value>处理 Demo 下载文件失败：</value>
   </data>
@@ -968,17 +947,11 @@
   <data name="断开" xml:space="preserve">
     <value>断开</value>
   </data>
-  <data name="是否删除 {0} 测试结果？" xml:space="preserve">
-    <value>是否删除 {0} 测试结果？</value>
-  </data>
   <data name="暂不可用" xml:space="preserve">
     <value>暂不可用</value>
   </data>
   <data name="未加载" xml:space="preserve">
     <value>未加载</value>
-  </data>
-  <data name="未找到流程模板 &quot;{0}&quot;。" xml:space="preserve">
-    <value>未找到流程模板 "{0}"。</value>
   </data>
   <data name="未注明" xml:space="preserve">
     <value>未注明</value>
@@ -1038,9 +1011,6 @@
   </data>
   <data name="流程分析" xml:space="preserve">
     <value>流程分析</value>
-  </data>
-  <data name="流程执行分析" xml:space="preserve">
-    <value>流程执行分析</value>
   </data>
   <data name="流程结果查询" xml:space="preserve">
     <value>流程结果查询</value>

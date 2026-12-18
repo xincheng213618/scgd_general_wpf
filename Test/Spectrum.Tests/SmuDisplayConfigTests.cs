@@ -4,6 +4,58 @@ namespace Spectrum.Tests;
 
 public sealed class SmuDisplayConfigTests
 {
+    [Fact]
+    public void ReadingBelongsToTheCapturedChannelAndDoesNotReplaceEditedInputs()
+    {
+        var display = new SmuDisplayConfig { IsChannelA = true, MeasureVal = 2.5, LimitVal = 30 };
+        var point = display.GetMeasurementPoint();
+        display.IsChannelA = false;
+        Assert.NotEqual(point, display.GetMeasurementPoint());
+        display.ApplyReading(point.IsChannelA, new(3.4f, 12));
+        Assert.Equal(12, display.AI);
+        Assert.Null(display.BV);
+        Assert.Null(display.I);
+
+        var config = new MainWindowConfig { EqeEnabled = true };
+        config.ApplySmuReading(config.Electrical, 3.4f, 12);
+        Assert.Equal(12, config.EqeCurrentMA);
+        var requested = config.Electrical;
+        config.EqeCurrentMA = 28;
+        config.ApplySmuReading(requested, 6, 20);
+        Assert.Equal(28, config.EqeCurrentMA);
+        Assert.Equal(3.4f, config.EqeVoltage);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ManualReadingPublishesOnePairWithoutChangingModeOrOverwritingUserEdits(bool enabled)
+    {
+        var controller = new SmuController();
+        var config = new MainWindowConfig { EqeEnabled = enabled };
+        var requested = config.Electrical;
+        var point = controller.DisplayConfig.GetMeasurementPoint();
+        controller.DisplayConfig.IsChannelA = !point.IsChannelA;
+        controller.DisplayConfig.V = 9;
+        controller.DisplayConfig.I = 99;
+        var reading = controller.PublishManualReading(point, new(2.5f, 17));
+        Assert.NotNull(reading);
+        Assert.Equal((9f, 99f), controller.GetVI());
+        var observed = new List<(float V, float I)>();
+        config.PropertyChanged += (_, _) => observed.Add((config.EqeVoltage, config.EqeCurrentMA));
+        config.ApplySmuReading(requested, reading.Value.Voltage, reading.Value.CurrentMA);
+        Assert.Equal(enabled, config.EqeEnabled);
+        Assert.Equal(2, observed.Count);
+        Assert.All(observed, pair => Assert.Equal((2.5f, 17f), pair));
+
+        requested = config.Electrical;
+        config.EqeVoltage = 6;
+        config.EqeVoltage = 2.5f;
+        config.ApplySmuReading(requested, 3f, 20);
+        Assert.Equal(17f, config.EqeCurrentMA);
+        Assert.Null(controller.PublishManualReading(point, null));
+    }
+
     [Theory]
     [InlineData(true)]
     [InlineData(false)]

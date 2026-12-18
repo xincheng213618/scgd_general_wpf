@@ -1,4 +1,3 @@
-using ColorVision.Solution.MultiImageViewer;
 using ColorVision.ImageEditor.Cie;
 using ColorVision.UI;
 using ColorVision.UI.Maintenance;
@@ -49,7 +48,6 @@ public sealed class BuiltInStorageUsageProvider : IStorageUsageProvider
             Add("logs", new(directory, IncludeFile: path => string.Equals(path, active, StringComparison.OrdinalIgnoreCase)
                 || StorageMaintenanceCatalog.IsRollingArchiveName(Path.GetFileName(path), activeName, appender.DatePattern, appender.StaticLogFileName, appender.PreserveLogFileNameExtension)));
         }
-        Add("thumbnails", new(ThumbnailCacheManager.DirectoryPath, Recursive: true));
 
         void AddPackages(string child, string[] patterns)
         {
@@ -67,7 +65,6 @@ public sealed class BuiltInStorageUsageProvider : IStorageUsageProvider
     [
         new Category(this, "logs", MaintenanceText.Logs, MaintenanceText.LogsDescription),
         new Category(this, "temp", MaintenanceText.Temporary, MaintenanceText.TemporaryDescription),
-        new Category(this, "thumbnails", MaintenanceText.Thumbnails, MaintenanceText.ThumbnailsDescription),
         new Category(this, "cie-cache", MaintenanceText.Cie, MaintenanceText.CieDescription),
         new Category(this, "packages", MaintenanceText.Packages, MaintenanceText.PackagesDescription),
     ];

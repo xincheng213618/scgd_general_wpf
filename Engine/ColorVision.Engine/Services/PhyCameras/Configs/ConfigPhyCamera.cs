@@ -21,9 +21,6 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
         public string Code { get => _Code; set { _Code = value; OnPropertyChanged(); } }
         private string _Code;
 
-        public CameraType CameraType { get => _CameraType; set { if (_CameraType == value) return; _CameraType = value; OnPropertyChanged(); } }
-        private CameraType _CameraType = CameraType.BV_Q;
-
         public CameraMode CameraMode { get => _CameraMode; set { if (_CameraMode == value) return; _CameraMode = value; OnPropertyChanged(); OnPropertyChanged(nameof(Channel)); } }
         private CameraMode _CameraMode = CameraMode.BV_MODE;
 
@@ -107,7 +104,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
         /// Applies shared physical-camera parameters to a device configuration.
         /// The physical camera owns CameraID; logical configurations keep a compatibility mirror.
         /// </summary>
-        public void ApplyTo(ConfigCamera target, bool includeCameraId = true, bool includeCameraType = true)
+        public void ApplyTo(ConfigCamera target, bool includeCameraId = true)
         {
             ArgumentNullException.ThrowIfNull(target);
 
@@ -121,11 +118,6 @@ namespace ColorVision.Engine.Services.PhyCameras.Configs
             if (includeCameraId)
             {
                 target.CameraID = CameraID;
-            }
-
-            if (includeCameraType)
-            {
-                target.CameraType = CameraType;
             }
 
             target.CameraMode = CameraMode;

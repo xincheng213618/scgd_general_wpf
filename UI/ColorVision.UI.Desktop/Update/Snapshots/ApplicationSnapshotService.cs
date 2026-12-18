@@ -541,44 +541,44 @@ namespace ColorVision.Update
             string restoreRoot = Path.Combine(Path.GetTempPath(), "ColorVisionSnapshotRestore");
             Directory.CreateDirectory(restoreRoot);
             string stageDirectory = Path.Combine(restoreRoot, Guid.NewGuid().ToString("N"));
-            Directory.CreateDirectory(stageDirectory);
-
-            ZipFile.ExtractToDirectory(snapshot.FilePath, stageDirectory, true);
-            cancellationToken.ThrowIfCancellationRequested();
-
-            string manifestPath = Path.Combine(stageDirectory, ManifestFileName);
-            if (File.Exists(manifestPath))
-                File.Delete(manifestPath);
-
-            string programDirectory = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
-            string executableName = Path.GetFileName(Environment.ProcessPath) ?? "ColorVision.exe";
-            RemoveShellExtensionFilesFromRestoreStage(stageDirectory);
-
-            string batchPath = Path.Combine(stageDirectory, "update.bat");
-            File.WriteAllText(batchPath, string.Empty);
-            ExitUpdateHandoffState handoffState = ExitUpdateHandoff.Prepare(programDirectory, stageDirectory);
-            File.WriteAllText(
-                batchPath,
-                CreateRestoreBatch(stageDirectory, programDirectory, executableName, Environment.ProcessId, handoffState),
-                Encoding.UTF8);
-
-            ProcessStartInfo startInfo = new()
-            {
-                FileName = batchPath,
-                UseShellExecute = true,
-                WindowStyle = ProcessWindowStyle.Hidden,
-            };
-
-            if (!ApplicationUpdatePrivilegeBroker.TryPrepareApplicationDirectory())
-            {
-                startInfo.Verb = "runas";
-                startInfo.WindowStyle = ProcessWindowStyle.Normal;
-            }
-
+            ExitUpdateHandoffState? handoffState = null;
             try
             {
-                using Process restoreProcess = ExitUpdateHandoff.Start(handoffState, startInfo);
-                ApplicationUpdateShutdown.Request();
+                Directory.CreateDirectory(stageDirectory);
+
+                ZipFile.ExtractToDirectory(snapshot.FilePath, stageDirectory, true);
+                cancellationToken.ThrowIfCancellationRequested();
+
+                string manifestPath = Path.Combine(stageDirectory, ManifestFileName);
+                if (File.Exists(manifestPath))
+                    File.Delete(manifestPath);
+
+                string programDirectory = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
+                string executableName = Path.GetFileName(Environment.ProcessPath) ?? "ColorVision.exe";
+                RemoveShellExtensionFilesFromRestoreStage(stageDirectory);
+
+                string batchPath = Path.Combine(stageDirectory, "update.bat");
+                File.WriteAllText(batchPath, string.Empty);
+                using var operation = ApplicationUpdateOperation.Begin(restoringSnapshot: true);
+                handoffState = ExitUpdateHandoff.Prepare(programDirectory, stageDirectory);
+                ExternalUpdateBatchScript.Write(batchPath, CreateRestoreBatch(stageDirectory, programDirectory, executableName, Environment.ProcessId, handoffState));
+
+                ProcessStartInfo startInfo = new()
+                {
+                    FileName = batchPath,
+                    UseShellExecute = true,
+                    WindowStyle = ProcessWindowStyle.Hidden,
+                    WorkingDirectory = stageDirectory,
+                };
+
+                if (!ApplicationUpdatePrivilegeBroker.TryPrepareApplicationDirectory())
+                {
+                    startInfo.Verb = "runas";
+                    startInfo.WindowStyle = ProcessWindowStyle.Normal;
+                }
+
+                cancellationToken.ThrowIfCancellationRequested();
+                operation.Start(startInfo, handoffState);
             }
             catch
             {
@@ -596,27 +596,27 @@ namespace ColorVision.Update
             ExitUpdateHandoffState handoffState)
         {
             string executablePath = Path.Combine(programDirectory, executableName);
-            StringBuilder sb = new();
-            sb.AppendLine("@echo off");
-            sb.AppendLine("setlocal DisableDelayedExpansion");
+            StringBuilder sb = ExternalUpdateBatchScript.Create();
             sb.AppendLine("title ColorVision Snapshot Restore");
-            sb.AppendLine($"set \"STAGE={EscapeForBatchValue(stageDirectory)}\"");
-            sb.AppendLine($"set \"TARGET={EscapeForBatchValue(programDirectory)}\"");
-            sb.AppendLine($"set \"EXE={EscapeForBatchValue(executableName)}\"");
-            sb.AppendLine($"set \"EXEPATH={EscapeForBatchValue(executablePath)}\"");
+            sb.AppendLine($"set \"STAGE={ExternalUpdateBatchScript.EscapeQuotedValue(stageDirectory)}\"");
+            sb.AppendLine($"set \"TARGET={ExternalUpdateBatchScript.EscapeQuotedValue(programDirectory)}\"");
+            sb.AppendLine($"set \"EXE={ExternalUpdateBatchScript.EscapeQuotedValue(executableName)}\"");
+            sb.AppendLine($"set \"EXEPATH={ExternalUpdateBatchScript.EscapeQuotedValue(executablePath)}\"");
+            sb.AppendLine("set \"UPDATE_ROOT=%STAGE%\"");
             ExternalUpdateBatchScript.AppendSessionVariables(sb, originalProcessId, handoffState);
-            sb.AppendLine("call :wait_for_original_process");
+            ExternalUpdateBatchScript.AppendWaitGate(sb);
             ExternalUpdateBatchScript.AppendLog(sb, "Snapshot restore started.");
             sb.AppendLine("robocopy \"%STAGE%\" \"%TARGET%\" *.* /E /XF update.bat snapshot-manifest.json /NFL /NDL /NP /NJH /NJS /R:2 /W:1");
             sb.AppendLine("if %ERRORLEVEL% GEQ 8 goto fail");
             ExternalUpdateBatchScript.AppendLog(sb, "Snapshot restore completed.");
             ExternalUpdateBatchScript.AppendRestartAndComplete(sb, restartArguments: null);
-            sb.AppendLine("start \"\" /d \"%TEMP%\" /b cmd /d /c ping -n 4 127.0.0.1 ^>nul ^& rd /s /q \"%STAGE%\" 2^>nul");
+            sb.AppendLine("call :schedule_cleanup");
             sb.AppendLine("exit /b 0");
             sb.AppendLine(":fail");
             ExternalUpdateBatchScript.AppendLog(sb, "Snapshot restore failed.");
             ExternalUpdateBatchScript.AppendRestartAndComplete(sb, restartArguments: null);
             sb.AppendLine("exit /b 1");
+            ExternalUpdateBatchScript.AppendScheduleCleanup(sb);
             ExternalUpdateBatchScript.AppendWaitForOriginalProcess(sb);
             return sb.ToString();
         }
@@ -664,16 +664,6 @@ namespace ColorVision.Update
         {
             string sanitized = Regex.Replace(value, @"[\\/:*?""<>|]+", "_");
             return string.IsNullOrWhiteSpace(sanitized) ? "unknown" : sanitized;
-        }
-
-        private static string EscapeForBatchValue(string value)
-        {
-            return value
-                .Replace("^", "^^")
-                .Replace("&", "^&")
-                .Replace("|", "^|")
-                .Replace("<", "^<")
-                .Replace(">", "^>");
         }
 
         private void CreateHealthyStartupAutomaticSnapshot()

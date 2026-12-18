@@ -106,9 +106,6 @@
   <data name="景深融合(_F)" xml:space="preserve">
     <value>景深融合(_F)</value>
   </data>
-  <data name="正在打开 {0}…" xml:space="preserve"><value>正在開啟 {0}…</value></data>
-  <data name="无法打开 {0}。可刷新重试。" xml:space="preserve"><value>無法開啟 {0}。可重新整理後再試。</value></data>
-  <data name="画面仍为上一张图。" xml:space="preserve"><value>畫面仍為上一張影像。</value></data>
   <data name="融合参数…" xml:space="preserve"><value>融合參數…</value></data>
   <data name="按焦点顺序输入图片。先保持默认；需要调节时，优先修改清晰度窗口和选焦可信度阈值。" xml:space="preserve"><value>按焦點順序加入影像。請先使用預設值，需要調整時優先修改清晰度視窗與對焦可信度閾值。</value></data>
   <data name="参数" xml:space="preserve"><value>參數</value></data>

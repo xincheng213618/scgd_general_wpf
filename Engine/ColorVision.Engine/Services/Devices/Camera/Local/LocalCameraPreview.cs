@@ -2,6 +2,7 @@ using ColorVision.Engine.Media;
 using ColorVision.Engine.Services.POI;
 using ColorVision.FileIO;
 using ColorVision.ImageEditor;
+using cvColorVision;
 using FlowEngineLib.Algorithm;
 using OpenCvSharp;
 using System;
@@ -13,6 +14,20 @@ using ColorVision.ImageEditor.Tif;
 
 namespace ColorVision.Engine.Services.Devices.Camera.Local
 {
+    internal readonly record struct MotorPreviewScore(int Position, EvaFunc Evaluation, double Score)
+    {
+        internal static MotorPreviewScore Measure(LocalFlowFrame frame, int position, EvaFunc evaluation, bool sourceIsRgb)
+        {
+            using var lease = frame.Acquire();
+            var m = lease.Metadata;
+            if (!lease.HasRaw || checked(m.Width * m.Height * m.Channels * (m.SourceBpp / 8)) != lease.RawLength)
+                throw new InvalidOperationException(EngineLocalization.Get("FocusAnalysis_InvalidFrame"));
+
+            var image = new LocalAutoFocusFrame(lease.RawPointer, m.Width, m.Height, m.SourceBpp, m.Channels, sourceIsRgb);
+            return new(position, evaluation, image.Score(evaluation));
+        }
+    }
+
     // Copy before a flow hands its mutable buffers downstream. The view retains only the latest snapshot.
     internal sealed class LocalCameraPreview
     {
@@ -23,9 +38,12 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         internal required ColorVisionTiffParameters Parameters { get; init; }
         internal string RawFilePath { get; init; } = string.Empty;
         internal ColorCalibrationSnapshot? RawCalibration { get; init; }
+        internal MotorPreviewScore? MotorScore { get; init; }
         private CVImageFlipMode ExportFlip { get; init; }
 
-        public static LocalCameraPreview Create(LocalFlowFrame frame)
+        public static LocalCameraPreview Create(LocalFlowFrame frame) => Create(frame, null);
+
+        internal static LocalCameraPreview Create(LocalFlowFrame frame, MotorPreviewScore? motorScore)
         {
             using LocalFlowFrameLease lease = frame.Acquire();
             LocalFrameMetadata metadata = lease.Metadata;
@@ -40,6 +58,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 Parameters = CameraFileMetadata.CreateParameters(metadata, lease.ColorCalibration, lease.CalibrationProvenance),
                 RawFilePath = frame.CvRawFilePath,
                 RawCalibration = rawCalibration,
+                MotorScore = motorScore,
                 ExportFlip = storedFlip ? CVImageFlipMode.None : metadata.FlipMode,
             };
         }

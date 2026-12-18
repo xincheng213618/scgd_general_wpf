@@ -23,7 +23,7 @@
         </Grid.ColumnDefinitions>
         <ScrollViewer Background="{DynamicResource SecondaryRegionBrush}" BorderBrush="{DynamicResource BorderBrush}"
                       BorderThickness="0,0,1,0" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel Margin="16">
+            <StackPanel Margin="16" Grid.IsSharedSizeScope="True">
                 <StackPanel.Resources>
                     <Style TargetType="{x:Type Button}" BasedOn="{StaticResource ButtonDefault}">
                         <Setter Property="MinHeight" Value="32"/>
@@ -43,7 +43,7 @@
                 <TextBlock Text="{display:EngineLang Key='采集参数'}" FontWeight="SemiBold" Margin="0,20,0,10"/>
                 <Grid>
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="Auto" SharedSizeGroup="ParameterLabel"/>
                         <ColumnDefinition Width="*"/>
                     </Grid.ColumnDefinitions>
                     <Grid.RowDefinitions>
@@ -56,6 +56,24 @@
                     <TextBlock Grid.Row="1" Text="{display:EngineLang Key='平均次数'}" Margin="0,0,12,8"/>
                     <TextBox x:Name="AverageCountBox" Grid.Row="1" Grid.Column="1" MinHeight="30" Margin="0,0,0,8" VerticalContentAlignment="Center"
                              Text="{Binding DisplayConfig.AveNum, UpdateSourceTrigger=PropertyChanged, ValidatesOnExceptions=True}"/>
+                </Grid>
+                <Grid Visibility="{Binding DisplayConfig.IsLuminousFluxMode, Converter={StaticResource bool2VisibilityConverter}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto" SharedSizeGroup="ParameterLabel"/>
+                        <ColumnDefinition Width="*"/>
+                    </Grid.ColumnDefinitions>
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto"/>
+                        <RowDefinition Height="Auto"/>
+                    </Grid.RowDefinitions>
+                    <TextBlock x:Name="SpectrumVoltageUnit" Text="{display:EngineLang Key='电压 (V)'}" Margin="0,0,12,8"/>
+                    <TextBox Grid.Column="1" MinHeight="30" Margin="0,0,0,8" VerticalContentAlignment="Center"
+                             AutomationProperties.LabeledBy="{Binding ElementName=SpectrumVoltageUnit}"
+                             Text="{Binding DisplayConfig.V, StringFormat={}{0:G7}, ValidatesOnExceptions=True}"/>
+                    <TextBlock x:Name="SpectrumCurrentUnit" Grid.Row="1" Text="{display:EngineLang Key='电流 (mA)'}" Margin="0,0,12,8"/>
+                    <TextBox x:Name="SpectrumCurrentInput" Grid.Row="1" Grid.Column="1" MinHeight="30" Margin="0,0,0,8" VerticalContentAlignment="Center"
+                             AutomationProperties.LabeledBy="{Binding ElementName=SpectrumCurrentUnit}"
+                             Text="{Binding DisplayConfig.I, StringFormat={}{0:G7}, ValidatesOnExceptions=True}"/>
                 </Grid>
                 <CheckBox Content="{display:EngineLang Key='自动积分'}" IsChecked="{Binding DisplayConfig.IsAutoIntTime}"/>
                 <CheckBox Content="{display:EngineLang Key='使用 ND'}" IsChecked="{Binding DisplayConfig.IsWithND}"/>
@@ -83,7 +101,7 @@
                     <Button Content="{display:EngineLang Key='自适应校零'}" Tag="InitAutoDark" Click="Command_Click" Margin="4,0,0,0"/>
                 </UniformGrid>
                 <Button Content="{display:EngineLang Key='重置'}" Tag="ResetDark" Click="Command_Click" Margin="0,0,0,8"
-                        ToolTip="{display:EngineLang Key='清除当前连接的暗数据，并关闭自动校零和自适应暗校正。'}"/>
+                        ToolTip="{display:EngineLang Key='清除此光谱仪保存的暗谱和自适应暗表，并关闭自动校零和自适应暗校正。'}"/>
                 <UniformGrid Columns="2" Margin="0,0,0,8" Visibility="{Binding Config.IsShutterEnable, Converter={StaticResource bool2VisibilityConverter}}">
                     <Button Content="{display:EngineLang Key='遮光'}" Tag="ShutterDoClose" Click="Command_Click" Margin="0,0,4,0" ToolTip="{display:EngineLang Key='按光闸配置遮光。此按钮只切换光路，不执行校零。'}"/>
                     <Button Content="{display:EngineLang Key='通光'}" Tag="ShutterDoOpen" Click="Command_Click" Margin="4,0,0,0" ToolTip="{display:EngineLang Key='按光闸配置通光，用于正常测量。'}"/>

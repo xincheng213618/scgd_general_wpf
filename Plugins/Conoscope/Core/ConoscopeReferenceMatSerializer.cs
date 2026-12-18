@@ -10,17 +10,23 @@ namespace Conoscope.Core
 
         public static void Save(string filePath, Mat source)
         {
-            Directory.CreateDirectory(Path.GetDirectoryName(filePath)!);
+            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(filePath))!);
+            ConoscopeAtomicFile.WriteStream(filePath, stream => Write(stream, source));
+        }
 
+        internal static void Write(Stream stream, Mat source)
+        {
+            if (source.Channels() != 1 || source.Dims != 2)
+                throw new ArgumentException(Properties.Resources.InvalidReferencePlane, nameof(source));
             if (source.Type() != MatType.CV_32FC1)
             {
                 using Mat converted = new();
                 source.ConvertTo(converted, MatType.CV_32FC1);
-                WriteMat(filePath, converted);
+                WriteMat(stream, converted);
                 return;
             }
 
-            WriteMat(filePath, source);
+            WriteMat(stream, source);
         }
 
         public static unsafe Mat Load(string filePath)
@@ -40,17 +46,20 @@ namespace Conoscope.Core
             int length = reader.ReadInt32();
             ArgumentOutOfRangeException.ThrowIfNegative(length, "count");
 
+            if (rows <= 0 || cols <= 0 || matType != MatType.CV_32FC1)
+                throw new InvalidDataException("Expected a single-channel float reference plane.");
+
+            // Validate before allocating native memory. A v1 reader accepts a larger
+            // declared length if EOF follows the complete matrix.
+            long pixels = (long)rows * cols;
+            long availableLength = Math.Min(length, stream.Length - stream.Position);
+            if (pixels > int.MaxValue / sizeof(float) || pixels * sizeof(float) != availableLength)
+                throw new InvalidDataException("Reference mat payload length mismatch.");
+
+            int expectedLength = (int)availableLength;
             Mat mat = new(rows, cols, matType);
             try
             {
-                int expectedLength = checked((int)(mat.Total() * mat.ElemSize()));
-                // A v1 reader accepts a larger declared length if EOF follows the complete matrix.
-                long availableLength = Math.Min(length, stream.Length - stream.Position);
-                if (availableLength != expectedLength)
-                {
-                    throw new InvalidDataException($"Reference mat payload length mismatch. Expected {expectedLength}, actual {availableLength}.");
-                }
-
                 void* destination = (void*)mat.Data;
                 ArgumentNullException.ThrowIfNull(destination);
 
@@ -64,14 +73,13 @@ namespace Conoscope.Core
             }
         }
 
-        private static unsafe void WriteMat(string filePath, Mat source)
+        private static unsafe void WriteMat(Stream stream, Mat source)
         {
             int length = checked((int)(source.Total() * source.ElemSize()));
             if (length == 0)
                 throw new ArgumentNullException(nameof(source));
 
-            using FileStream stream = File.Create(filePath);
-            using BinaryWriter writer = new(stream);
+            using BinaryWriter writer = new(stream, System.Text.Encoding.UTF8, leaveOpen: true);
             writer.Write(CurrentVersion);
             int rows = source.Rows;
             int cols = source.Cols;

@@ -30,11 +30,40 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
     }
     private readonly SemaphoreSlim gate = new(1, 1);
     private readonly ILocalCfwPortTransport transport = transport ?? new LocalCfwPortTransport();
+    private volatile bool cameraCaptureActive;
+    // Publish physical readbacks synchronously. A camera operation may need them before the UI processes its events.
+    private readonly object historySync = new();
+    private long[] confirmedOrder = [];
+    private long sequence;
+    internal event Action<int>? CameraPositionConfirmed;
     private LocalCfwPortConnection? connection;
     private volatile bool disposed;
     private bool quarantined;
     internal event Action<DeviceStatusType>? StatusChanged;
     internal string? Endpoint => connection?.PortName;
+
+    internal int? LastConfirmedInRange(int startInclusive, int endExclusive)
+    {
+        lock (historySync)
+        {
+            if (disposed) return null;
+            int? last = null;
+            long newest = 0;
+            int end = Math.Min(endExclusive, confirmedOrder.Length);
+            for (int port = Math.Max(startInclusive, 0); port < end; port++)
+            {
+                if (confirmedOrder[port] <= newest) continue;
+                newest = confirmedOrder[port];
+                last = port;
+            }
+            return last;
+        }
+    }
+
+    private void RecordConfirmation(int port)
+    {
+        lock (historySync) confirmedOrder[port] = ++sequence;
+    }
 
     private void SetStatus(DeviceStatusType value)
     {
@@ -48,6 +77,7 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
     internal async Task<int?> ExecuteAsync(string operation, LocalCfwPortConnection config, int? port = null, bool autoConnect = false, CancellationToken token = default)
     {
         ObjectDisposedException.ThrowIf(disposed, this);
+        if (cameraCaptureActive) throw new InvalidOperationException("相机正在使用本地滤色轮，请等待采集完成。");
         await gate.WaitAsync(token).ConfigureAwait(false);
         try
         {
@@ -96,7 +126,11 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
                 catch (Exception error) when (error is TimeoutException or IOException) { failure = error; }
 
                 token.ThrowIfCancellationRequested();
-                if (actual >= 0 && actual < config.Ports && (operation != "SetPort" || actual == port)) return actual;
+                if (actual >= 0 && actual < config.Ports && (operation != "SetPort" || actual == port))
+                {
+                    RecordConfirmation(actual);
+                    return actual;
+                }
                 if (attempt >= config.RetryCount) break;
             }
 
@@ -127,6 +161,11 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
             token.ThrowIfCancellationRequested();
             transport.Open(config);
             int port = ConfirmOpenPosition(config, token);
+            lock (historySync)
+            {
+                confirmedOrder = new long[config.Ports];
+                confirmedOrder[port] = sequence = 1;
+            }
             SetStatus(DeviceStatusType.Opened);
             return port;
         }
@@ -136,6 +175,45 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
             token.ThrowIfCancellationRequested();
             throw new InvalidOperationException($"无法连接本地滤色轮 {config.PortName}（{config.BaudRate} baud）。{error.Message}", error);
         }
+    }
+
+    // Hold the same gate across exposure, all channels and restoration. The service reservation
+    // prevents new commands from entering; the gate also protects against closing the serial handle.
+    internal LocalCameraWheelLease ReserveCameraCapture(LocalCfwPortConnection config, IDisposable reservation)
+    {
+        if (!gate.Wait(0)) throw new InvalidOperationException("本地滤色轮正在执行其他命令。");
+        try
+        {
+            ObjectDisposedException.ThrowIf(disposed, this);
+            if (quarantined || connection == null || connection != config)
+                throw new InvalidOperationException("请核对本地滤色轮配置并重新连接滤色轮。");
+            var lease = new LocalCameraWheelLease(ExecuteCameraCommand, () =>
+            {
+                cameraCaptureActive = false;
+                gate.Release();
+                reservation.Dispose();
+            });
+            cameraCaptureActive = true;
+            return lease;
+        }
+        catch { gate.Release(); throw; }
+    }
+
+    private int ExecuteCameraCommand(int? target)
+    {
+        if (disposed || quarantined || connection == null) throw new InvalidOperationException("本地滤色轮已关闭。");
+        if (target is < 0 || target >= connection.Ports) throw new ArgumentOutOfRangeException(nameof(target), "滤色轮孔位超出配置范围。");
+        if (target.HasValue)
+        {
+            transport.SetCameraPort(target.Value, connection.Timeout);
+            if (connection.Delay > 0) Thread.Sleep(connection.Delay);
+        }
+        int position = transport.ReadPort(connection.Timeout);
+        if (position < 0 || position >= connection.Ports || (target.HasValue && position != target))
+            throw new InvalidOperationException($"相机请求孔位 {target}，滤轮实际返回 {position}。");
+        RecordConfirmation(position);
+        CameraPositionConfirmed?.Invoke(position);
+        return position;
     }
 
     private int ConfirmOpenPosition(LocalCfwPortConnection config, CancellationToken token)
@@ -163,6 +241,7 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
     {
         if (connection != null)
         {
+            lock (historySync) confirmedOrder = [];
             SetStatus(DeviceStatusType.Closing);
             try { transport.Close(); }
             catch (Exception error)

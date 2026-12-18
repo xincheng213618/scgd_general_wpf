@@ -505,7 +505,7 @@ public class ViewFlowDocumentBehaviorTests
             Assert.True(lifecycle.TryBegin(serialNumber, cancellation, engineIsRunning: false));
             try
             {
-                Assert.False(view.FlowControl.IsFlowRun);
+                Assert.False(view.FlowEngineControl.IsRunning);
                 Assert.True(view.IsExecutionActive);
                 window.Close();
                 Assert.True(window.IsVisible);

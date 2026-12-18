@@ -1,14 +1,11 @@
 ﻿<Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <UseWPF>true</UseWPF>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
-    <XunitRunnerVisualStudioVersion>4.0.1</XunitRunnerVisualStudioVersion>
-    <VSTestTestAdapterPath>$(NuGetPackageRoot)xunit.runner.visualstudio\$(XunitRunnerVisualStudioVersion)\build\net8.0</VSTestTestAdapterPath>
   </PropertyGroup>
 
   <ItemGroup>
@@ -26,7 +23,6 @@
     <EmbeddedResource Include="ReferenceData\chromaticity.json" LogicalName="Spectrum.Tests.chromaticity.json" />
     <EmbeddedResource Include="ReferenceData\spectrum-display-rgb.json" LogicalName="Spectrum.Tests.spectrum-display-rgb.json" />
     <EmbeddedResource Include="ReferenceData\color-rendering.json" LogicalName="Spectrum.Tests.color-rendering.json" />
-    <None Include="$(VSTestTestAdapterPath)\*.dll" CopyToOutputDirectory="PreserveNewest" Visible="False" />
   </ItemGroup>
 
   <ItemGroup>

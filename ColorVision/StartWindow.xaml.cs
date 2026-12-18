@@ -3,6 +3,7 @@ using ColorVision.UI;
 using ColorVision.Startup;
 using ColorVision.Recovery;
 using ColorVision.ServiceHost;
+using ColorVision.UI.ServiceHost;
 using ColorVision.UI.Shell;
 using ColorVision.UI.Desktop.Operations;
 using Dm.util;
@@ -121,9 +122,9 @@ namespace ColorVision
             _IComponentInitializers = CreateSortedInitializers();
             _startupTotalSteps = _IComponentInitializers.Count;
             LoadStartupProgressProfile();
-            UpdateStartupProgress(0);
+            StartupRegistryChecker.MarkStage("PreparingServiceHost", ServiceHostProtocol.ServiceName);
+            UpdateStartupProgress(0, stage: StartupText.PreparingServiceHost);
             await YieldToUiAsync();
-            await ServiceHostStartupUpdateChecker.CheckBeforeServiceRecoveryAsync();
             await InitializedOver();
         }
 
@@ -136,8 +137,8 @@ namespace ColorVision
                 .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                 .ToHashSet(StringComparer.Ordinal);
 
-            return AssemblyHandler.GetInstance()
-                .LoadImplementations<IInitializer>()
+            _initializerResults.Clear();
+            return StartupInitializerDiscovery.Load<IInitializer>(_initializerResults)
                 .Where(initializer => !skipNames.Contains(initializer.Name))
                 .OrderBy(initializer => initializer.Order)
                 .ThenBy(initializer => initializer.Name, StringComparer.Ordinal)
@@ -223,14 +224,21 @@ namespace ColorVision
 
         private static string GetStartupStage(IInitializer initializer) => StartupText.GetStage(initializer.GetType().Name);
 
-        private IReadOnlyList<StartupInitializerResult> _initializerResults = [];
+        private readonly List<StartupInitializerResult> _initializerResults = [];
         private readonly object _startupStateLock = new();
 
         private async Task InitializedOver()
         {
             Stopwatch stopwatch = Stopwatch.StartNew();
             double completedWeight = 0;
-            _initializerResults = await StartupInitializerRunner.RunAsync(_IComponentInitializers,
+            StartupInitializerResult host = await ServiceHostStartupUpdateChecker.CheckBeforeServiceRecoveryAsync(
+                _IComponentInitializers, ColorVisionServiceHostManager.EnsureReadyAsync, _startupCancellation.Token);
+            _initializerResults.Add(host);
+            log.Info($"Service host readiness check completed in {host.Duration.TotalMilliseconds:0} ms. Success={host.Succeeded}.");
+            if (!host.Succeeded)
+                _ = Dispatcher.InvokeAsync(() => HandyControl.Controls.Growl.WarningGlobal(StartupText.ServiceHostUnavailable));
+
+            _initializerResults.AddRange(await StartupInitializerRunner.RunAsync(_IComponentInitializers,
                 starting: initializer =>
                 {
                     lock (_startupStateLock)
@@ -254,7 +262,7 @@ namespace ColorVision
                         UpdateStartupProgress(completedWeight);
                     }
                     await YieldToUiIfDueAsync();
-                }, cancellationToken: _startupCancellation.Token).ConfigureAwait(false);
+                }, cancellationToken: _startupCancellation.Token).ConfigureAwait(false));
             log.Info($"Startup initializers completed in {stopwatch.ElapsedMilliseconds} ms. " +
                 $"Summed={_initializerResults.Sum(result => result.Duration.TotalMilliseconds):0} ms, " +
                 $"Failures={_initializerResults.Count(result => !result.Succeeded)}.");
@@ -333,7 +341,6 @@ namespace ColorVision
                     CreateAndShowMainWindow();
                 }
                 _ = StartFailureWatchdogAsync();
-                ScheduleServiceHostStartupUpdate();
                 Close();
             }
             catch (Exception ex)
@@ -409,12 +416,6 @@ namespace ColorVision
                     log.Warn("Local ColorVision failure watchdog is unavailable; Windows application restart registration remains as fallback.");
             }
             catch (Exception ex) { log.Warn("Unable to start the local failure watchdog.", ex); }
-        }
-
-        private static void ScheduleServiceHostStartupUpdate()
-        {
-            Dispatcher dispatcher = Application.Current.Dispatcher;
-            _ = dispatcher.BeginInvoke(async () => await ServiceHostStartupUpdateChecker.CheckAndUpdateAsync().ConfigureAwait(true), DispatcherPriority.ApplicationIdle);
         }
 
     }

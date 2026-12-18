@@ -15,60 +15,53 @@ namespace Conoscope.Core
         private readonly List<Mat> retained = new();
         public ConoscopeExportContext Context { get; }
 
-        public ConoscopeExportSource(string model, System.Windows.Point center, double maxAngle, double pixelsPerDegree,
-            Mat? x, Mat y, Mat? z, ColorDifferenceReferenceMode differenceMode, ConoscopeUvReference? pointReference,
-            Mat? referenceU, Mat? referenceV, ContrastReferenceKind contrastKind, Mat? referenceY)
+        public ConoscopeExportSource(ConoscopeSourceGeometry geometry, ConoscopeChannels channels)
         {
             try
             {
-                Mat? heldX = Retain(x);
-                Mat heldY = Retain(y)!;
-                Mat? heldZ = Retain(z);
-                Mat? heldU = differenceMode == ColorDifferenceReferenceMode.ReferenceImage ? Retain(referenceU) : null;
-                Mat? heldV = differenceMode == ColorDifferenceReferenceMode.ReferenceImage ? Retain(referenceV) : null;
-                Mat? heldReferenceY = Retain(referenceY);
-                int width = heldY.Width;
-                int height = heldY.Height;
-                var readX = CreatePlaneReader(heldX);
-                var readY = CreatePlaneReader(heldY);
-                var readZ = CreatePlaneReader(heldZ);
-                var readU = CreatePlaneReader(heldU);
-                var readV = CreatePlaneReader(heldV);
-                var readReferenceY = CreatePlaneReader(heldReferenceY);
-                int referenceWidth = heldU?.Width ?? 0;
-                int referenceHeight = heldU?.Height ?? 0;
-                bool hasContrastReference = heldReferenceY != null
-                    && heldReferenceY.Width == width && heldReferenceY.Height == height;
-                Context = new()
+                var retainedChannels = channels with
                 {
-                    ModelName = model, Center = center, MaxAngle = maxAngle, PixelsPerDegree = pixelsPerDegree,
-                    ImageWidth = width, ImageHeight = height,
-                    ReadXyz = ReadXyz,
-                    ReadX = readX, ReadY = readY, ReadZ = readZ,
-                    ReadColorDifference = (ix, iy) =>
-                    {
-                        ConoscopeXyzValue xyz = ReadXyz(ix, iy);
-                        if (differenceMode == ColorDifferenceReferenceMode.ReferenceImage)
-                        {
-                            if (heldU == null || heldV == null) return 0;
-                            int sx = Math.Clamp(ix, 0, referenceWidth - 1);
-                            int sy = Math.Clamp(iy, 0, referenceHeight - 1);
-                            return ConoscopeColorimetry.CalculateColorDifference(xyz.X, xyz.Y, xyz.Z, readU(sx, sy), readV(sx, sy));
-                        }
-                        return pointReference is { } reference
-                            ? ConoscopeColorimetry.CalculateColorDifference(xyz.X, xyz.Y, xyz.Z, reference.U, reference.V) : 0;
-                    },
-                    ReadContrast = (ix, iy) => !hasContrastReference
-                        ? double.NaN : ConoscopeColorimetry.CalculateContrast(readY(ix, iy), readReferenceY(ix, iy), contrastKind)
+                    X = Retain(channels.X), Y = Retain(channels.Y), Z = Retain(channels.Z),
+                    ReferenceU = Retain(channels.ReferenceU), ReferenceV = Retain(channels.ReferenceV),
+                    ReferenceY = Retain(channels.ReferenceY)
                 };
-
-                ConoscopeXyzValue ReadXyz(int ix, int iy) => new(readX(ix, iy), readY(ix, iy), readZ(ix, iy));
+                Context = CreateBorrowedContext(geometry, retainedChannels);
             }
             catch
             {
                 Dispose();
                 throw;
             }
+        }
+
+        internal static ConoscopeExportContext CreateBorrowedContext(ConoscopeSourceGeometry geometry, ConoscopeChannels channels)
+        {
+            Mat y = channels.Y ?? throw new InvalidOperationException(Properties.Resources.XYZDataNotLoaded);
+            var readX = CreatePlaneReader(channels.X);
+            var readY = CreatePlaneReader(y);
+            var readZ = CreatePlaneReader(channels.Z);
+            var readU = CreatePlaneReader(channels.ReferenceU);
+            var readV = CreatePlaneReader(channels.ReferenceV);
+            var readReferenceY = CreatePlaneReader(channels.ReferenceY);
+            ConoscopeXyzValue ReadXyz(int ix, int iy) => new(readX(ix, iy), readY(ix, iy), readZ(ix, iy));
+
+            return new()
+            {
+                ModelName = geometry.ModelName, Center = geometry.Center,
+                MaxAngle = geometry.MaxAngle, PixelsPerDegree = geometry.PixelsPerDegree,
+                ImageWidth = y.Width, ImageHeight = y.Height, Channels = channels,
+                ReadXyz = ReadXyz, ReadX = readX, ReadY = readY, ReadZ = readZ,
+                // Scalar readers remain callable for legacy consumers. The UI checks readiness before export.
+                ReadColorDifference = !channels.HasColorDifferenceReference ? static (_, _) => double.NaN : (ix, iy) =>
+                {
+                    ConoscopeXyzValue xyz = ReadXyz(ix, iy);
+                    var reference = channels.DifferenceMode == ColorDifferenceReferenceMode.ReferenceImage
+                        ? new ConoscopeUvReference(readU(ix, iy), readV(ix, iy)) : channels.PointReference!.Value;
+                    return ConoscopeColorimetry.CalculateColorDifference(xyz.X, xyz.Y, xyz.Z, reference.U, reference.V);
+                },
+                ReadContrast = !channels.MatchesSize(channels.ReferenceY) ? static (_, _) => double.NaN :
+                    (ix, iy) => ConoscopeColorimetry.CalculateContrast(readY(ix, iy), readReferenceY(ix, iy), channels.ContrastKind)
+            };
         }
 
         private static Func<int, int, double> CreatePlaneReader(Mat? mat)

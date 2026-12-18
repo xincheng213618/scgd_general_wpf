@@ -2,9 +2,11 @@ from __future__ import annotations
 
 import base64
 import copy
+import hashlib
 import importlib
 import io
 import json
+import os
 import shutil
 import tempfile
 import unittest
@@ -128,6 +130,98 @@ class FeedbackRouteTests(unittest.TestCase):
             content_type="multipart/form-data",
             headers=headers,
         )
+
+    def test_feedback_upload_resume_offsets_hashes_and_idempotent_receipt(self):
+        client = self.app.test_client()
+        url = "/api/feedback/uploads"
+        headers = {"X-Feedback-Upload": "a" * 64, "X-Update-Device-Id": "b" * 64}
+        files = [{"name": "trace.zip", "size": len(data), "sha256": hashlib.sha256(data).hexdigest()}
+                 for data in (b"abcdef", b"", b"xyz")]
+        body = {"message": "trace", "machineName": "AR-TEST", "ownerUserId": "1234", "files": files}
+        def put(offset, data):
+            return client.put(url, data=data, headers={**headers, "Upload-Offset": str(offset)})
+
+        self.assertEqual(client.post(url, json=body, headers=headers).json["offset"], 0)
+        self.assertEqual(put(0, b"abc").json["offset"], 3)
+        self.assertEqual(put(0, b"abc").status_code, 409)
+        self.assertEqual(put(4, b"ef").status_code, 409)
+        self.assertEqual(put(3, b"defx").status_code, 400)
+        self.assertEqual(client.post(url + "/complete", headers=headers).status_code, 409)
+        self.assertFalse((self.storage / "Feedback").exists())
+        self.assertEqual(client.post(url, json={**body, "message": "other"}, headers=headers).status_code, 409)
+        resumed = self.app.test_client().post(url, json=body, headers=headers)
+        self.assertEqual(resumed.json["offset"], 3)
+        self.assertEqual(put(3, b"def").json["offset"], 6)
+        self.assertFalse(put(6, b"xyz").json["complete"])
+        dev = self.app.test_client()
+        self._login(dev, "sdk-developer", "developer password 789")
+        self.assertEqual(dev.get("/api/feedback").json["total"], 0)
+        result = client.post(url + "/complete", headers=headers)
+        self.assertEqual(result.status_code, 201)
+        self.assertTrue(result.json["complete"])
+        self.assertEqual(dev.get("/api/feedback").json["total"], 1)
+        self.assertEqual(client.post(url + "/complete", headers=headers).json, result.json)
+        self.assertEqual(client.post(url, json=body, headers=headers).json, result.json)
+        folder = self.storage / "Feedback" / "AR-TEST" / result.json["feedbackId"]
+        self.assertEqual(len(list(folder.parent.iterdir())), 1)
+        metadata = json.loads((folder / "feedback.json").read_text("utf-8"))
+        self.assertEqual(metadata["updateDeviceId"], "b" * 64)
+        self.assertIsNone(metadata["ownerUserId"])
+        self.assertEqual([(folder / name).read_bytes() for name in metadata["files"]], [b"abcdef", b"", b"xyz"])
+        self.assertIn(result.json["feedbackId"], (self.storage / "Feedback" / "index.html").read_text("utf-8"))
+
+    def test_feedback_upload_rejects_invalid_or_unowned_sessions_and_corruption(self):
+        url = "/api/feedback/uploads"
+        key = {"X-Feedback-Upload": "d" * 64}
+        headers = {**key, "Upload-Offset": "0"}
+        client = self.app.test_client()
+        self._login(client, "alice-user", "alice password phrase 123")
+        item = {"name": "test.txt", "size": 3, "sha256": hashlib.sha256(b"abc").hexdigest()}
+        body = {"files": [item]}
+        self.assertEqual(client.post(url, json=body).status_code, 400)
+        self.assertEqual(client.post(url, json=body, headers={**key, "X-Feedback-Require-Existing": "1"}).status_code, 410)
+        for invalid in ({"size": -1}, {"sha256": "bad"}, {"name": ".admin.json"}, {"name": "Feedback.JSON."}):
+            self.assertEqual(client.post(url, headers=key, json={"files": [{**item, **invalid}]}).status_code, 400)
+        self.assertEqual(client.post(url, json={"files": [item] * 11}, headers=key).status_code, 400)
+        self.assertEqual(client.post(url, headers={**key, "Origin": "https://other.example"}, json=body).status_code, 403)
+        self.assertEqual(client.post(url, json=body, headers=key).status_code, 200)
+        other = self.app.test_client()
+        self.assertEqual(other.post(url, json=body, headers=key).status_code, 404)
+        self.assertEqual(other.put(url, data=b"abc", headers=headers).status_code, 404)
+        self.assertEqual(client.put(url, data=b"abc", headers=key).status_code, 400)
+        self.assertEqual(client.put(url, data=b"x" * (4 * 1024 * 1024 + 1), headers=headers).status_code, 413)
+        self.assertEqual(client.put(url, data=b"bad", headers=headers).json["offset"], 3)
+        self.assertEqual(client.post(url + "/complete", headers=key).status_code, 422)
+        self.assertFalse((self.storage / "Feedback").exists())
+        self.assertEqual(client.post(url, json=body, headers=key).json["offset"], 0)
+        with mock.patch("services.feedback_uploads.write_feedback_json", side_effect=OSError("disk full")):
+            self.assertEqual(client.put(url, data=b"ab", headers=headers).status_code, 503)
+        self.assertEqual(client.post(url, json=body, headers=key).json["offset"], 0)
+        self.assertEqual(client.put(url, data=b"abc", headers=headers).json["offset"], 3)
+        with mock.patch("services.feedback_uploads.refresh_feedback_index", side_effect=OSError("lost response")):
+            self.assertEqual(client.post(url + "/complete", headers=key).status_code, 503)
+        result = client.post(url, json=body, headers=key)
+        self.assertTrue(result.json["complete"])
+        self.assertEqual(client.get("/api/feedback").json["total"], 1)
+
+    def test_upload_session_expiration_does_not_remove_a_published_record_or_active_upload(self):
+        client = self.app.test_client()
+        url = "/api/feedback/uploads"
+        old = {"X-Feedback-Upload": "1" * 64}
+        active = {"X-Feedback-Upload": "2" * 64}
+        body = {"files": [{"name": "empty", "size": 0, "sha256": hashlib.sha256(b"").hexdigest()}]}
+        self.assertEqual(client.post(url, json=body, headers=old).status_code, 200)
+        result = client.post(url + "/complete", headers=old)
+        folder = self.storage / "Feedback" / "UNKNOWN" / result.json["feedbackId"]
+        self.assertTrue((folder / "empty").is_file())
+        expired = next((self.storage / ".feedback-uploads").iterdir())
+        os.utime(expired, (1_600_000_000, 1_600_000_000))
+        with mock.patch("services.feedback_uploads._next_sweep", 0):
+            self.assertEqual(client.post(url, json=body, headers=active).status_code, 200)
+        self.assertFalse(expired.exists())
+        self.assertTrue((folder / "empty").is_file())
+        self.assertEqual(client.post(url, json=body, headers={**old, "X-Feedback-Require-Existing": "1"}).status_code, 410)
+        self.assertEqual(client.post(url + "/complete", headers=active).status_code, 201)
 
     def test_feedback_is_not_restricted_by_package_upload_cap(self):
         self.app.config["MAX_CONTENT_LENGTH"] = 64

@@ -291,10 +291,8 @@ public sealed class CompatibilityLocalCalibrationFlowTests
         layout.GetAllOutputOptions()[0].ConnectOption(poi.GetAllInputOptions()[1], false);
         poi.GetAllOutputOptions()[0].ConnectOption(end.m_in_start, false);
         using var control = new FlowEngineControl(canvas, false, new FlowNodeManager()) { PersistResults = false };
-        var completed = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-        control.Finished += (_, result) => completed.TrySetResult(result);
-        Assert.True(control.TryStartNode(start.NodeName, "local-contract"));
-        Assert.Equal(StatusTypeEnum.Completed, completed.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult().Status);
+        var run = control.StartReadyRun(start.NodeName, "local-contract");
+        Assert.Equal(FlowStatus.Completed, run.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult().Status);
         Assert.Equal(0, start.PublishCount);
         Assert.Equal(7, probe.Y);
     });
@@ -334,10 +332,8 @@ public sealed class CompatibilityLocalCalibrationFlowTests
         foreach (STNodeOption input in node.GetAllInputOptions()) start.m_op_start.ConnectOption(input, false);
         node.GetAllOutputOptions()[0].ConnectOption(end.m_in_start, false);
         using var control = new FlowEngineControl(canvas, false, new FlowNodeManager()) { PersistResults = false };
-        var completed = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-        control.Finished += (_, result) => completed.TrySetResult(result);
-        Assert.True(control.TryStartNode(start.NodeName, "local-failure"));
-        Assert.Equal(StatusTypeEnum.Failed, completed.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult().Status);
+        var run = control.StartReadyRun(start.NodeName, "local-failure");
+        Assert.Equal(FlowStatus.Failed, run.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult().Status);
         Assert.Equal(0, start.PublishCount);
     });
 

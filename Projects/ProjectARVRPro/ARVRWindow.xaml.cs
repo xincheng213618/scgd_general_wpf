@@ -5,7 +5,6 @@ using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.PreProcess;
-using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services.RC;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
@@ -59,6 +58,7 @@ namespace ProjectARVRPro
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(ARVRWindow));
         private const string FlowStartRejectedMessage = "FlowStartRejected";
+        private const int RunAllTimeoutMinutes = 10;
         private const int ExecutionStatusRefreshIntervalMs = 100;
 
         public static ProjectARVRProConfig ProjectConfig => ProjectARVRProConfig.Instance;
@@ -120,11 +120,6 @@ namespace ProjectARVRPro
         internal FlowBatchFinalization BatchFinalization { get; } = new();
         private readonly FlowNodeExecutionRecorder _flowNodeExecutionRecorder = new FlowNodeExecutionRecorder();
         private readonly FlowDiagnosticsWriteQueue _flowDiagnosticsWrites = new();
-        // Older supported hosts expose only the synchronous write API.
-        private static readonly Func<int, string?, string?, FlowStatus, long, Task<int>>? QueueDiagnosticRun =
-            typeof(FlowNodeRecordDataBaseHelper).GetMethod(nameof(FlowNodeRecordDataBaseHelper.QueueFlowRunAsync),
-                [typeof(int), typeof(string), typeof(string), typeof(FlowStatus), typeof(long)])
-                ?.CreateDelegate<Func<int, string?, string?, FlowStatus, long, Task<int>>>();
         private readonly FlowRunningNodeTracker _runningFlowNodes = new();
         private readonly SwitchPgAcknowledgement _switchPgAcknowledgement = new();
         private NetworkStream? _socketSwitchSessionStream;
@@ -151,29 +146,38 @@ namespace ProjectARVRPro
         private double _currentRefreshLoadGraphMs;
         private double _currentRefreshAttachNodesMs;
         private double _currentRefreshTotalMs;
-        private bool _isFlowStartPending;
-        private bool _isFlowLifecycleActive;
-        private bool _isFlowCompletionPending;
-        private bool _runAllSessionPrepared;
-        private LegacySocketFlowStart? _pendingLegacySocketFlowStart;
+        private volatile bool _isFlowStartPending;
+        private volatile bool _isFlowLifecycleActive;
+        private volatile bool _isFlowCompletionPending;
+        private volatile bool _runAllSessionPrepared;
+        private volatile LegacySocketFlowStart? _pendingLegacySocketFlowStart;
         private (TemplateModel<FlowParam> Template, bool LegacySocketFlow)? _retryFlow;
-        internal bool IsResultExportPending { get; private set; }
+        internal bool IsResultExportPending { get => Volatile.Read(ref field); private set => Volatile.Write(ref field, value); }
         internal bool IsCompletingFlowBatch => BatchFinalization.IsCompleting || BatchFinalization.CloseRequested;
         internal int? CurrentFlowResultBatchId => CurrentFlowResult is { BatchId: > 0 } result ? result.BatchId : null;
 
-        internal bool IsTestExecutionBusy => _isDisposed
-            || IsSwitchRun
-            || _luxSession != null
-            || IsJsonVidRunning
-            || _isFlowCompletionPending
-            || IsCompletingFlowBatch
-            || _isFlowStartPending
-            || flowControl?.IsFlowRun == true
-            || _isFlowLifecycleActive
-            || _isRunAllRunning
-            || IsResultExportPending
-            || _runAllSessionPrepared
-            || _pendingLegacySocketFlowStart != null;
+        // Called under the engine lock, including from MQTT. Only read the station's own state here.
+        internal bool CanStartFromCommand() => !_isDisposed && !IsSwitchRun && _luxSession == null && !IsJsonVidRunning
+            && !_runAllSessionPrepared && _pendingLegacySocketFlowStart == null
+            && !_isRunAllRunning && !_isFlowStartPending && !_isFlowLifecycleActive && !_isFlowCompletionPending
+            && !IsResultExportPending && !IsCompletingFlowBatch;
+
+        internal bool IsTestExecutionBusy => !CanStartFromCommand() || flowEngine?.IsRunning == true;
+
+        // Reserve on the dispatcher before checking the engine. A command already admitted wins.
+        internal bool TryReserveFlowStart(bool runAll)
+        {
+            if (_isDisposed || _pendingLegacySocketFlowStart != null || _isFlowStartPending || _isFlowLifecycleActive || _isRunAllRunning || IsResultExportPending)
+                return false;
+
+            if (runAll) _isRunAllRunning = true;
+            else _isFlowStartPending = true;
+            if (flowEngine?.IsRunning != true) return true;
+
+            if (runAll) _isRunAllRunning = false;
+            else _isFlowStartPending = false;
+            return false;
+        }
 
         internal bool IsTestConfigurationBusy => IsTestExecutionBusy
             || (SocketControl.Current.Stream is { CanWrite: true } stream && _switchPgAcknowledgement.HasPendingForStream(stream));
@@ -191,18 +195,30 @@ namespace ProjectARVRPro
 
         public bool TryPrepareRunAllSession(string? serialNumber, out string resolvedSerialNumber)
         {
-            if (IsTestExecutionBusy)
+            if (CanStartFromCommand())
             {
-                resolvedSerialNumber = string.IsNullOrWhiteSpace(_objectiveSessionSerialNumber)
-                    ? ProjectARVRProConfig.Instance.SN
-                    : _objectiveSessionSerialNumber;
-                log.Warn($"当前测试正在执行，拒绝启动 RunAll：{serialNumber}");
-                return false;
+                _runAllSessionPrepared = true;
+                try
+                {
+                    if (flowEngine?.IsRunning != true)
+                    {
+                        resolvedSerialNumber = InitializeTestSession(serialNumber);
+                        return true;
+                    }
+                }
+                catch
+                {
+                    _runAllSessionPrepared = false;
+                    throw;
+                }
+                _runAllSessionPrepared = false;
             }
 
-            resolvedSerialNumber = InitializeTestSession(serialNumber);
-            _runAllSessionPrepared = true;
-            return true;
+            resolvedSerialNumber = string.IsNullOrWhiteSpace(_objectiveSessionSerialNumber)
+                ? ProjectARVRProConfig.Instance.SN
+                : _objectiveSessionSerialNumber;
+            log.Warn($"当前测试正在执行，拒绝启动 RunAll：{serialNumber}");
+            return false;
         }
 
         private void EnsureTestSession(string serialNumber)
@@ -270,14 +286,17 @@ namespace ProjectARVRPro
         internal bool TryQueueLegacySocketFlow(NetworkStream stream, TemplateModel<FlowParam> template)
         {
             VerifyAccess();
-            if (IsTestExecutionBusy)
+            if (!CanStartFromCommand())
                 return false;
 
             var start = new LegacySocketFlowStart(stream, template);
             _pendingLegacySocketFlowStart = start;
-            var dispatch = Application.Current.Dispatcher.BeginInvoke(() => DispatchLegacySocketFlow(start));
-            if (dispatch.Status != DispatcherOperationStatus.Aborted)
-                return true;
+            if (flowEngine?.IsRunning != true)
+            {
+                var dispatch = Application.Current.Dispatcher.BeginInvoke(() => DispatchLegacySocketFlow(start));
+                if (dispatch.Status != DispatcherOperationStatus.Aborted)
+                    return true;
+            }
 
             _pendingLegacySocketFlowStart = null;
             return false;
@@ -430,7 +449,7 @@ namespace ProjectARVRPro
             log.Info($"ARVR阶段耗时: {JsonConvert.SerializeObject(timing)}");
         }
 
-        bool IsSwitchRun;
+        private volatile bool IsSwitchRun;
         internal bool TryAcknowledgeSocketSwitch(NetworkStream stream)
         {
             Dispatcher.VerifyAccess();
@@ -465,7 +484,7 @@ namespace ProjectARVRPro
 
         public async Task<bool> TryStartNextTemplateAsync(CancellationToken cancellationToken = default)
         {
-            if (_pendingLegacySocketFlowStart != null || _luxSession != null || IsJsonVidRunning || IsCompletingFlowBatch) return false;
+            if (_isDisposed || _pendingLegacySocketFlowStart != null || _luxSession != null || IsJsonVidRunning || IsCompletingFlowBatch) return false;
             if (IsSwitchRun)
             {
                 log.Warn("重复触发PG，忽略本次请求");
@@ -476,7 +495,7 @@ namespace ProjectARVRPro
             try
             {
                 cancellationToken.ThrowIfCancellationRequested();
-                if (_isFlowStartPending || flowControl.IsFlowRun || _isFlowLifecycleActive || _isRunAllRunning || IsResultExportPending)
+                if (_isFlowStartPending || flowEngine.IsRunning || _isFlowLifecycleActive || _isRunAllRunning || IsResultExportPending)
                 {
                     log.Warn("PG切换错误，正在执行流程或处理流程结果");
                     return false;
@@ -564,7 +583,7 @@ namespace ProjectARVRPro
         Stopwatch stopwatch = new Stopwatch();
 
         private LogOutput? logOutput;
-        private bool _isDisposed;
+        private volatile bool _isDisposed;
         private EventHandler? _activeGroupChangedHandler;
         private EventHandler? _activeProcessMetasChangedHandler;
         private void Window_Initialized(object sender, EventArgs e)
@@ -583,13 +602,14 @@ namespace ProjectARVRPro
             this.DataContext = ProjectARVRProConfig.Instance;
             ProjectConfig.PropertyChanged += ProjectConfig_PropertyChanged;
             ApplyResultOverlayConfig();
-            flowEngine = new FlowEngineControl(false);
             STNodeEditorMain = new STNodeEditor();
             STNodeEditorMain.LoadAssembly("FlowEngineLib.dll");
-            flowEngine.AttachNodeEditor(STNodeEditorMain);
-
-            flowControl = new FlowControl(MQTTControl.GetInstance(), flowEngine);
-            flowControl.PropertyChanged += FlowControl_PropertyChanged;
+            flowEngine = new FlowEngineControl(STNodeEditorMain, false)
+            {
+                CanStartFromCommand = CanStartFromCommand,
+                ServiceTokensProvider = static () => MqttRCService.GetInstance().ServiceTokens
+            };
+            flowEngine.PropertyChanged += FlowEngine_PropertyChanged;
 
             timer = new Timer(TimeRun, null, Timeout.Infinite, Timeout.Infinite);
 
@@ -944,22 +964,9 @@ namespace ProjectARVRPro
 
         private async void TestClick(object sender, RoutedEventArgs e)
         {
-            if (!_isRunAllRunning && flowControl.IsFlowRun && CurrentFlowResult != null)
-            {
-                flowControl.Stop();
-                await CompleteSingleFlowAsync(new FlowControlData
-                {
-                    EventName = "Failed",
-                    Status = StatusTypeEnum.Failed,
-                    SerialNumber = CurrentFlowResult.Code,
-                    Message = "用户停止测试",
-                    Params = "用户停止测试",
-                    TotalTime = stopwatch.ElapsedMilliseconds,
-                });
-                return;
-            }
-
-            await RunTemplate();
+            // A late click on the displayed Stop action must never start the next test.
+            if (_testStop is { } stop) stop();
+            else await RunTemplate();
         }
 
 
@@ -993,20 +1000,20 @@ namespace ProjectARVRPro
             CancellationToken cancellationToken = default,
             bool legacySocketFlow = false)
         {
-            if (_pendingLegacySocketFlowStart != null || _isFlowStartPending || flowControl.IsFlowRun || _isFlowLifecycleActive || _isRunAllRunning || IsResultExportPending)
+            if (!TryReserveFlowStart(runAll: false))
             {
-                log.Info("当前flowControl存在流程执行或正在处理流程结果");
+                log.Info("当前存在流程执行或正在处理流程结果");
                 return false;
             }
 
-            _isFlowStartPending = true;
-            _switchPgAcknowledgement.Clear();
-            UpdateTestButtonState();
-            CurrentFlowResult = null!;
             bool flowStarted = false;
             Stopwatch startupTiming = Stopwatch.StartNew();
             try
             {
+                CurrentFlowResult = null!;
+                _currentFlowProcess = null;
+                _switchPgAcknowledgement.Clear();
+                UpdateTestButtonState();
                 cancellationToken.ThrowIfCancellationRequested();
                 string currentSerialNumber = ProjectARVRProConfig.Instance.SN;
                 EnsureTestSession(currentSerialNumber);
@@ -1036,7 +1043,7 @@ namespace ProjectARVRPro
                 PrepareExecutionStatus();
 
                 CurrentFlowResult.Code = ViewResultManager.Config.CreateFlowCode(ProjectARVRProConfig.Instance.SN, DateTime.Now);
-                _currentFlowProcess = runProcessMeta?.GetProcessForExecution() ?? ProcessManager.CreateBlankProcess();
+                _currentFlowProcess = runProcessMeta?.GetProcessForExecution(ProcessMetas) ?? ProcessManager.CreateBlankProcess();
                 ResultProcessResolver.Capture(CurrentFlowResult, _currentFlowProcess);
 
                 ProcessMeta? cameraOverrideMeta = applyCameraParameterOverride ? runProcessMeta : null;
@@ -1054,13 +1061,14 @@ namespace ProjectARVRPro
                     CurrentFlowResult.PictureSwitchStartedAt);
                 Stopwatch pictureSwitchStopwatch = Stopwatch.StartNew();
                 bool pictureSwitchSucceeded = await _pictureSwitchService.ExecuteAsync(runProcessMeta);
+                if (_isDisposed) return false;
                 pictureSwitchStopwatch.Stop();
                 _currentPictureSwitchMilliseconds = Math.Max(0, pictureSwitchStopwatch.ElapsedMilliseconds);
                 if (!pictureSwitchSucceeded)
                 {
                     CurrentFlowResult.FlowStatus = FlowStatus.Failed;
                     CurrentFlowResult.Msg = "PictureSwitchFailed";
-                    await ExecuteProcessFailureAsync(runProcessMeta?.Process);
+                    await ExecuteProcessFailureAsync(_currentFlowProcess);
                     RecordFlowFailure(CurrentFlowResult.Msg);
                     SaveFlowResult(CurrentFlowResult);
                     SaveObjectiveTestResultRecord(CurrentFlowResult);
@@ -1073,13 +1081,14 @@ namespace ProjectARVRPro
 
                 Stopwatch preProcessingStopwatch = Stopwatch.StartNew();
                 bool preProcessingSucceeded = await PreProcessing(FlowName, CurrentFlowResult.SN);
+                if (_isDisposed) return false;
                 preProcessingStopwatch.Stop();
                 _currentPreProcessingMilliseconds = Math.Max(0, preProcessingStopwatch.ElapsedMilliseconds);
                 if (!preProcessingSucceeded)
                 {
                     CurrentFlowResult.FlowStatus = FlowStatus.Failed;
                     CurrentFlowResult.Msg = "PreProcessFailed";
-                    await ExecuteProcessFailureAsync(runProcessMeta?.Process);
+                    await ExecuteProcessFailureAsync(_currentFlowProcess);
                     RecordFlowFailure(CurrentFlowResult.Msg);
                     SaveFlowResult(CurrentFlowResult);
                     SaveObjectiveTestResultRecord(CurrentFlowResult);
@@ -1092,8 +1101,6 @@ namespace ProjectARVRPro
 
                 CurrentFlowResult.FlowStatus = FlowStatus.Ready;
 
-                flowControl.FlowCompleted -= FlowControl_FlowCompleted;
-                flowControl.FlowCompleted += FlowControl_FlowCompleted;
                 stopwatch.Reset();
                 CurrentFlowResult.FlowStartedAt = DateTime.Now;
                 stopwatch.Start();
@@ -1101,38 +1108,36 @@ namespace ProjectARVRPro
                 ArvrFlowBatchReceipt receipt = await CreateCurrentFlowBatchAsync();
 
                 _isFlowLifecycleActive = true;
-                if (!await receipt.StartAsync(flowControl, cancellationToken))
+                FlowEngineRun run = await receipt.StartAsync(flowEngine, cancellationToken: cancellationToken);
+                if (_isDisposed) return false;
+                if (!run.Started)
                 {
-                    await HandleFlowStartFailureAsync(FlowStartRejectedMessage, runProcessMeta?.Process, receipt, persistResult: true);
+                    FlowRunResult rejected = await receipt.AwaitCompletionAsync(run);
+                    if (_isDisposed) return false;
+                    await HandleFlowStartFailureAsync(rejected, receipt);
                     return false;
                 }
 
+                SetStepProgress(CurrentFlowResult.TestType);
+                timer.Change(0, ExecutionStatusRefreshIntervalMs);
                 flowStarted = true;
-                if (ReferenceEquals(_currentFlowBatch, receipt))
-                {
-                    SetStepProgress(CurrentFlowResult.TestType);
-                    timer.Change(0, ExecutionStatusRefreshIntervalMs); // 启动定时器
-                }
+                _ = ObserveSingleFlowAsync(run, receipt);
                 return true;
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
             {
+                if (_isDisposed) return false;
                 if (CurrentFlowResult != null)
                 {
+                    CurrentFlowResult.FlowStatus = FlowStatus.Canceled;
                     var receipt = _currentFlowBatch;
                     if (receipt != null)
                     {
-                        await FinalizeCurrentFlowRunAsync(new FlowControlData
-                        {
-                            EventName = "Canceled",
-                            Status = StatusTypeEnum.Canceled,
-                            SerialNumber = CurrentFlowResult.Code,
-                            Message = "测试已取消",
-                            Params = "测试已取消",
-                            TotalTime = stopwatch.ElapsedMilliseconds,
-                        }, receipt);
+                        var terminal = await receipt.StopAsync()
+                            ?? new FlowRunResult(string.Empty, receipt.Code, FlowStatus.Canceled, stopwatch.ElapsedMilliseconds, "测试已取消");
+                        if (_isDisposed) return false;
+                        await FinalizeCurrentFlowRunAsync(terminal, receipt);
                     }
-                    CurrentFlowResult.FlowStatus = FlowStatus.Failed;
                     RecordFlowFailure("测试已取消");
                     SaveFlowResult(CurrentFlowResult, receipt);
                     SaveObjectiveTestResultRecord(CurrentFlowResult);
@@ -1146,6 +1151,7 @@ namespace ProjectARVRPro
             }
             catch (Exception ex)
             {
+                if (_isDisposed) return false;
                 if (CurrentFlowResult != null)
                 {
                     CurrentFlowResult.FlowStatus = FlowStatus.Failed;
@@ -1153,17 +1159,12 @@ namespace ProjectARVRPro
                     var receipt = _currentFlowBatch;
                     if (receipt != null)
                     {
-                        await FinalizeCurrentFlowRunAsync(new FlowControlData
-                        {
-                            EventName = "Failed",
-                            Status = StatusTypeEnum.Failed,
-                            SerialNumber = CurrentFlowResult.Code,
-                            Message = CurrentFlowResult.Msg,
-                            Params = CurrentFlowResult.Msg,
-                            TotalTime = stopwatch.ElapsedMilliseconds,
-                        }, receipt);
+                        var terminal = await receipt.StopAsync()
+                            ?? new FlowRunResult(string.Empty, receipt.Code, FlowStatus.Failed, stopwatch.ElapsedMilliseconds, CurrentFlowResult.Msg);
+                        if (_isDisposed) return false;
+                        await FinalizeCurrentFlowRunAsync(terminal, receipt);
                     }
-                    await ExecuteProcessFailureAsync(runProcessMeta?.Process, receipt);
+                    await ExecuteProcessFailureAsync(_currentFlowProcess, receipt);
                     RecordFlowFailure(CurrentFlowResult.Msg);
                     TryAttachCapturedImage(CurrentFlowResult, receipt);
                     SaveFlowResult(CurrentFlowResult, receipt);
@@ -1181,8 +1182,9 @@ namespace ProjectARVRPro
             }
             finally
             {
-                if (!flowStarted && !flowControl.IsFlowRun)
+                if (!flowStarted && !_isDisposed)
                 {
+                    stopwatch.Stop();
                     await CompleteFlowNodeRecordingAsync();
                     _isFlowLifecycleActive = false;
                 }
@@ -1205,6 +1207,7 @@ namespace ProjectARVRPro
                 await CompleteFlowNodeRecordingAsync();
             }
 
+            ObjectDisposedException.ThrowIf(_isDisposed, this);
             long batchInsertStartedAt = Stopwatch.GetTimestamp();
             var batch = new MeasureBatchModel
             {
@@ -1212,7 +1215,7 @@ namespace ProjectARVRPro
                 Name = CurrentFlowResult.SN,
                 Code = CurrentFlowResult.Code,
             };
-            ArvrFlowBatchReceipt receipt = ArvrFlowBatchReceipt.Insert(batch, batchInsertStartedAt);
+            ArvrFlowBatchReceipt receipt = ArvrFlowBatchReceipt.Insert(batch);
             _currentFlowBatch = receipt;
             CurrentFlowResult.BatchId = receipt.BatchId;
             CurrentFlowResult.BatchDatabaseKey = ArvrBatchHistory.GetDatabaseKey(receipt.OpenDatabase);
@@ -1224,28 +1227,24 @@ namespace ProjectARVRPro
             return receipt;
         }
 
-        private async Task FinalizeCurrentFlowRunAsync(FlowControlData flowResult, ArvrFlowBatchReceipt? receipt)
+        private async Task FinalizeCurrentFlowRunAsync(FlowRunResult flowResult, ArvrFlowBatchReceipt receipt)
         {
-            string serialNumber = string.IsNullOrWhiteSpace(flowResult.SerialNumber)
-                ? CurrentFlowResult.Code
-                : flowResult.SerialNumber;
-            if (receipt != null && (!ReferenceEquals(_currentFlowBatch, receipt)
-                || !string.Equals(receipt.Code, serialNumber, StringComparison.Ordinal)))
+            if (!ReferenceEquals(_currentFlowBatch, receipt) || !string.Equals(receipt.Code, flowResult.SerialNumber, StringComparison.Ordinal))
                 return;
-            flowResult.SerialNumber = serialNumber;
 
+            string serialNumber = receipt.Code;
             long elapsedMilliseconds = Math.Max(0, stopwatch.ElapsedMilliseconds);
             CurrentFlowResult.RunTime = elapsedMilliseconds;
-            CurrentFlowResult.FlowStatus = flowResult.FlowStatus;
+            CurrentFlowResult.FlowStatus = flowResult.Status;
 
             long runRecordStarted = Stopwatch.GetTimestamp();
-            bool deferDiagnostics = QueueDiagnosticRun != null && !_isDisposed && flowResult.EventName == "Completed";
+            bool deferDiagnostics = !_isDisposed && flowResult.Succeeded;
             _currentFlowDiagnosticsDeferred = deferDiagnostics;
             Task diagnosticsBackpressure = Task.CompletedTask;
             if (deferDiagnostics)
             {
-                Task<int> runWrite = QueueDiagnosticRun!(
-                    _currentFlowTemplateId, FlowName, serialNumber, flowResult.FlowStatus, elapsedMilliseconds);
+                Task<int> runWrite = FlowNodeRecordDataBaseHelper.QueueFlowRunAsync(
+                    _currentFlowTemplateId, FlowName, serialNumber, flowResult.Status, elapsedMilliseconds);
                 _currentFlowRunRecordMs = Stopwatch.GetElapsedTime(runRecordStarted).TotalMilliseconds;
                 long recorderStarted = Stopwatch.GetTimestamp();
                 // CompleteRunAsync seals this recorder before its first await so the next run can start independently.
@@ -1253,40 +1252,30 @@ namespace ProjectARVRPro
                     ? _flowNodeExecutionRecorder.CompleteRunAsync(flushTimeout: TimeSpan.FromSeconds(5))
                     : null;
                 _currentNodeRecorderFlushMs = Stopwatch.GetElapsedTime(recorderStarted).TotalMilliseconds;
-                Task completion = ObserveFlowDiagnosticsAsync(serialNumber, CurrentFlowResult.BatchId,
+                Task completion = ObserveFlowDiagnosticsAsync(serialNumber, receipt.BatchId,
                     runRecordStarted, runWrite, recorderWrite);
                 diagnosticsBackpressure = _flowDiagnosticsWrites.Track(serialNumber, completion);
             }
             else
             {
                 FlowNodeRecordDataBaseHelper.RecordFlowRun(
-                    _currentFlowTemplateId, FlowName, serialNumber, flowResult.FlowStatus, elapsedMilliseconds);
+                    _currentFlowTemplateId, FlowName, serialNumber, flowResult.Status, elapsedMilliseconds);
                 _currentFlowRunRecordMs = Stopwatch.GetElapsedTime(runRecordStarted).TotalMilliseconds;
             }
 
             // Once a terminal write owns the batch, closing the window must drain it
             // rather than write a second, canceled state for that same run.
-            int batchId = receipt?.BatchId ?? CurrentFlowResult.BatchId;
+            int batchId = receipt.BatchId;
             _currentFlowBatch = null;
 
             long batchFinalizeStarted = Stopwatch.GetTimestamp();
             try
             {
-                if (receipt != null)
-                {
-                    MeasureBatchModel batch = receipt.Batch;
-                    batch.TotalTime = elapsedMilliseconds > int.MaxValue
-                        ? int.MaxValue
-                        : (int)elapsedMilliseconds;
-                    batch.FlowStatus = flowResult.FlowStatus;
-                    batch.Result = flowResult.Params ?? flowResult.Message ?? flowResult.EventName;
-                    if (!_isDisposed && flowResult.EventName == "Completed")
-                        await BatchFinalization.RunAsync(receipt.WriteOutcome);
-                    else
-                        receipt.WriteOutcome();
-                }
-                else if (batchId > 0)
-                    log.Warn($"回写流程批次缺少原数据库连接 => batchId={batchId}, serialNumber={serialNumber}");
+                receipt.SetOutcome(flowResult, elapsedMilliseconds);
+                if (deferDiagnostics)
+                    await BatchFinalization.RunAsync(receipt.WriteOutcome);
+                else
+                    receipt.WriteOutcome();
             }
             catch (Exception ex)
             {
@@ -1308,6 +1297,7 @@ namespace ProjectARVRPro
                     log.Warn($"等待流程诊断写入队列超时 => serialNumber={serialNumber}");
                 _currentFlowDiagnosticsBackpressureMs = Stopwatch.GetElapsedTime(backpressureStarted).TotalMilliseconds;
             }
+            _currentFlowFinalizeMilliseconds = (long)Stopwatch.GetElapsedTime(runRecordStarted).TotalMilliseconds;
         }
 
         private static async Task ObserveFlowDiagnosticsAsync(string serialNumber, int batchId, long queuedAt,
@@ -1367,53 +1357,24 @@ namespace ProjectARVRPro
             stepBar.Start(normalizedStepIndex);
         }
 
-        private async Task HandleFlowStartFailureAsync(string message, IProcess? process, ArvrFlowBatchReceipt receipt, bool persistResult)
+        private async Task HandleFlowStartFailureAsync(FlowRunResult failure, ArvrFlowBatchReceipt receipt)
         {
-            flowControl.FlowCompleted -= FlowControl_FlowCompleted;
             stopwatch.Stop();
             timer.Change(Timeout.Infinite, 500);
-            _isFlowLifecycleActive = false;
-
-            CurrentFlowResult.FlowStatus = FlowStatus.Failed;
+            CurrentFlowResult.FlowCompletedAt = DateTime.Now;
+            string message = failure.Status == FlowStatus.Canceled ? "测试已取消" : FlowStartRejectedMessage;
             CurrentFlowResult.Msg = message;
-            await FinalizeCurrentFlowRunAsync(new FlowControlData
-            {
-                EventName = "Failed",
-                Status = StatusTypeEnum.Failed,
-                SerialNumber = CurrentFlowResult.Code,
-                Message = message,
-                Params = message,
-                TotalTime = stopwatch.ElapsedMilliseconds,
-            }, receipt);
-            await ExecuteProcessFailureAsync(process ?? _currentFlowProcess, receipt);
+            await FinalizeCurrentFlowRunAsync(failure, receipt);
+            if (_isDisposed) return;
+            await ExecuteProcessFailureAsync(_currentFlowProcess, receipt);
             RecordFlowFailure(message);
+            SaveFlowResult(CurrentFlowResult, receipt);
+            SaveObjectiveTestResultRecord(CurrentFlowResult);
 
-            if (persistResult)
-            {
-                SaveFlowResult(CurrentFlowResult, receipt);
-                SaveObjectiveTestResultRecord(CurrentFlowResult);
-            }
-
-            log.ErrorFormat("流程启动失败 => flow={0}, code={1}, reason={2}", FlowName, CurrentFlowResult.Code, message);
-            if (persistResult)
-            {
-                await TestCompletedAsync();
-            }
-            else
-            {
-                SendProjectResultResponse(
-                    _firstFlowFailure?.Code ?? -1,
-                    _firstFlowFailure?.Message ?? message,
-                    ViewResultManager.Config.UseLegacyARVROutput
-                        ? LegacyARVRConverter.ToLegacy(ObjectiveTestResult)
-                        : ObjectiveTestResult);
-            }
+            log.ErrorFormat("流程启动失败 => flow={0}, code={1}, reason={2}", FlowName, receipt.Code, failure.Message);
+            await TestCompletedAsync();
             TryCount = 0;
         }
-
-
-
-        private FlowControl flowControl;
 
         private async Task ExecuteProcessFailureAsync(IProcess? process, ArvrFlowBatchReceipt? receipt = null)
         {
@@ -1455,8 +1416,7 @@ namespace ProjectARVRPro
 
         private void RecordFlowFailure(string? message, int code = -1)
         {
-            string normalizedMessage = string.IsNullOrWhiteSpace(message) ? "ARVR Test Fail" : message.Trim();
-            string failureMessage = normalizedMessage;
+            string failureMessage = string.IsNullOrWhiteSpace(message) ? "ARVR Test Fail" : message.Trim();
 
             _lastFlowFailureMessage = failureMessage;
             _firstFlowFailure ??= (code, failureMessage);
@@ -1467,7 +1427,8 @@ namespace ProjectARVRPro
             }
             ObjectiveTestResult.TotalResult = false;
             ObjectiveTestResult.Msg = _firstFlowFailure?.Message ?? failureMessage;
-            ShowExecutionResult(code == -2 ? "OverTime" : failureMessage == "测试已取消" ? "Canceled" : "Failed", failureMessage);
+            ShowExecutionResult(CurrentFlowResult?.FlowStatus == FlowStatus.Canceled || failureMessage == "测试已取消"
+                ? "Canceled" : code == -2 ? "OverTime" : "Failed", failureMessage);
         }
 
         private static IReadOnlyList<MeasureResultImgModel> ReadFlowImages(ArvrFlowBatchReceipt? receipt, int batchId) =>
@@ -1507,113 +1468,70 @@ namespace ProjectARVRPro
             }
         }
 
-        private void SendProjectResultResponse(int code, string message, object responseData)
+        private async Task ObserveSingleFlowAsync(FlowEngineRun run, ArvrFlowBatchReceipt receipt)
         {
-            if (code != 0)
-            {
-                ObjectiveTestResult.TotalResult = false;
-                ObjectiveTestResult.Msg = message;
-                if (CurrentFlowResult != null)
-                {
-                    CurrentFlowResult.Result = false;
-                    CurrentFlowResult.Msg = message;
-                }
-            }
-
-            if (SocketManager.GetInstance().TcpClients.Count <= 0 || SocketControl.Current.Stream == null)
-            {
-                log.Info("找不到连接的Socket");
-                return;
-            }
-
-            var response = new SocketResponse
-            {
-                Version = "1.0",
-                MsgID = string.Empty,
-                EventName = "ProjectARVRResult",
-                Code = code,
-                SerialNumber = SNtextBox.Text,
-                Msg = message,
-                Data = responseData
-            };
-            string respString = JsonConvert.SerializeObject(response);
-            log.Info(respString);
-            SocketMessageManager.GetInstance().AddMessage(new SocketMessage
-            {
-                Direction = SocketMessageDirection.Sent,
-                Content = respString,
-                MessageTime = DateTime.Now,
-                EventName = response.EventName,
-                MsgID = response.MsgID,
-                ResponseCode = response.Code
-            });
-            SocketControl.Current.Stream.Write(Encoding.UTF8.GetBytes(respString));
-        }
-
-        private async void FlowControl_FlowCompleted(object? sender, FlowControlData FlowControlData)
-        {
-            if (ReferenceEquals(sender, flowControl))
-                await CompleteSingleFlowAsync(FlowControlData);
-        }
-
-        private async Task CompleteSingleFlowAsync(FlowControlData FlowControlData)
-        {
-            if (_isDisposed || _isFlowCompletionPending || !_isFlowLifecycleActive
-                || CurrentFlowResult == null
-                || !string.Equals(CurrentFlowResult.Code, FlowControlData.SerialNumber, StringComparison.Ordinal))
-                return;
-
-            _isFlowCompletionPending = true;
-            bool completed = FlowControlData.EventName == "Completed";
-            if (completed)
-                BatchFinalization.BeginCompletion();
-            (bool switchNext, SocketResponse? response) handoff;
+            var observedResult = CurrentFlowResult;
             try
             {
-                UpdateTestButtonState();
-                handoff = await ProcessSingleFlowCompletionAsync(FlowControlData);
-            }
-            finally
-            {
-                _isFlowCompletionPending = false;
-                if (completed)
-                    EndFlowBatchCompletion();
-                UpdateTestButtonState();
-            }
+                FlowRunResult flowResult = await receipt.AwaitCompletionAsync(run);
+                if (_isDisposed || !ReferenceEquals(_currentFlowBatch, receipt) || !_isFlowLifecycleActive)
+                    return;
 
-            // The station can reply as soon as it sees the notification. Release
-            // the completion guard before advertising that it may advance.
-            if (!_isDisposed && handoff.response != null)
-                SendCompletedTestResponse(handoff.response);
-            else if (!_isDisposed && handoff.switchNext && !BatchFinalization.CloseRequested)
-                SwitchPG();
+                _isFlowCompletionPending = true;
+                if (flowResult.Succeeded)
+                    BatchFinalization.BeginCompletion();
+                (bool switchNext, SocketResponse? response) handoff;
+                try
+                {
+                    UpdateTestButtonState();
+                    handoff = await ProcessSingleFlowCompletionAsync(flowResult, receipt);
+                }
+                finally
+                {
+                    _isFlowCompletionPending = false;
+                    if (flowResult.Succeeded)
+                        EndFlowBatchCompletion();
+                    UpdateTestButtonState();
+                }
+
+                // The station can reply as soon as it sees the notification. Release
+                // the completion guard before advertising that it may advance.
+                if (!_isDisposed && handoff.response != null)
+                    SendCompletedTestResponse(handoff.response);
+                else if (!_isDisposed && handoff.switchNext && !BatchFinalization.CloseRequested)
+                    SwitchPG();
+            }
+            catch (Exception ex)
+            {
+                log.Error($"流程结果处理异常 => code={receipt.Code}", ex);
+                if (_isDisposed || !ReferenceEquals(CurrentFlowResult, observedResult))
+                    return;
+
+                _isFlowLifecycleActive = false;
+                UpdateTestButtonState();
+            }
         }
 
-        private async Task<(bool SwitchNext, SocketResponse? Response)> ProcessSingleFlowCompletionAsync(FlowControlData FlowControlData)
+        private async Task<(bool SwitchNext, SocketResponse? Response)> ProcessSingleFlowCompletionAsync(FlowRunResult flowResult, ArvrFlowBatchReceipt receipt)
         {
-            flowControl.FlowCompleted -= FlowControl_FlowCompleted;
             stopwatch.Stop();
             CurrentFlowResult.FlowCompletedAt = DateTime.Now;
             timer.Change(Timeout.Infinite, 500); // 停止定时器
 
             log.Debug($"流程执行Elapsed Time: {stopwatch.ElapsedMilliseconds} ms");
-            Stopwatch flowFinalizeStopwatch = Stopwatch.StartNew();
-            var receipt = _currentFlowBatch;
-            await FinalizeCurrentFlowRunAsync(FlowControlData, receipt);
+            await FinalizeCurrentFlowRunAsync(flowResult, receipt);
             if (_isDisposed)
                 return default;
-            flowFinalizeStopwatch.Stop();
-            _currentFlowFinalizeMilliseconds = Math.Max(0, flowFinalizeStopwatch.ElapsedMilliseconds);
-            ShowExecutionResult(FlowControlData.EventName, FlowControlData.Params);
+            string statusName = flowResult.Status.ToString();
+            string message = flowResult.Message;
 
-            if (FlowControlData.EventName == "Completed")
+            if (flowResult.Succeeded)
             {
-                _flowRuntimeEstimates.RecordCompleted(_currentRuntimeEstimateKey, stopwatch.ElapsedMilliseconds);
-                CurrentFlowResult.Msg = "Completed";
+                ShowExecutionResult(statusName, message);
                 bool processingSucceeded;
                 try
                 {
-                    processingSucceeded = await Processing(FlowControlData.SerialNumber, receipt);
+                    processingSucceeded = await ProcessCompletedFlowAsync(receipt);
                 }
                 catch (Exception ex)
                 {
@@ -1642,10 +1560,10 @@ namespace ProjectARVRPro
                 TryCount = 0;
                 return (switchNext, response);
             }
-            else if (FlowControlData.EventName == "OverTime")
+            else if (flowResult.Status == FlowStatus.OverTime)
             {
                 log.Warn("流程运行超时，正在重新尝试");
-                CurrentFlowResult.MarkTimedOutAttempt(FlowControlData.Params);
+                CurrentFlowResult.MarkTimedOutAttempt(message);
                 TryAttachCapturedImage(CurrentFlowResult, receipt);
                 SaveFlowResult(CurrentFlowResult, receipt);
                 SaveObjectiveTestResultRecord(CurrentFlowResult);
@@ -1657,8 +1575,11 @@ namespace ProjectARVRPro
 
                 if (TryCount < ProjectARVRProConfig.Instance.TryCountMax && (_luxSession != null || retryFlow.HasValue))
                 {
-                    _isFlowLifecycleActive = false;
+                    ShowExecutionResult(statusName, message);
                     await Task.Delay(200);
+                    if (_isDisposed || BatchFinalization.CloseRequested)
+                        return default;
+                    _isFlowLifecycleActive = false;
                     log.Info("重新尝试运行流程");
                     if (_luxSession != null) _ = RunLuxTemplateAsync();
                     else if (retryFlow is { } retry) _ = RunSingleTemplateAsync(retry.Template, retry.LegacySocketFlow);
@@ -1673,50 +1594,49 @@ namespace ProjectARVRPro
                     _isFlowLifecycleActive = false;
                     if (_luxSession != null)
                     {
-                        await CompleteLuxFlowAsync(FlowControlData.EventName, FlowControlData.Params);
+                        await CompleteLuxFlowAsync(statusName, message);
                         TryCount = 0;
                         return default;
                     }
-                    await TestCompletedAsync();
+                    TryCount = 0;
+                    return (false, await TestCompletedAsync(deferSocketResponse: true));
                 }
-                TryCount = 0;
             }
             else
             {
-                log.Error("流程运行失败" + FlowControlData.EventName + FlowControlData.Params);
-                CurrentFlowResult.FlowStatus = FlowStatus.Failed;
-                CurrentFlowResult.Msg = FlowControlData.Params;
+                log.Error("流程运行失败" + statusName + message);
+                CurrentFlowResult.Msg = message;
                 await ExecuteProcessFailureAsync(_currentFlowProcess, receipt);
-                RecordFlowFailure(CurrentFlowResult.Msg, _firstFlowFailure?.Code ?? -1);
+                RecordFlowFailure(CurrentFlowResult.Msg);
                 TryAttachCapturedImage(CurrentFlowResult, receipt);
 
                 SaveFlowResult(CurrentFlowResult, receipt);
                 SaveObjectiveTestResultRecord(CurrentFlowResult);
-                ShowExecutionResult(FlowControlData.EventName, CurrentFlowResult.Msg);
 
                 TryCount = 0;
 
                 if (_luxSession != null)
                 {
                     _isFlowLifecycleActive = false;
-                    await CompleteLuxFlowAsync(FlowControlData.EventName, FlowControlData.Params);
+                    await CompleteLuxFlowAsync(statusName, message);
                     return default;
                 }
                 _isFlowLifecycleActive = false;
-                if (ProjectARVRProConfig.Instance.AllowTestFailures && !IsTestTypeCompleted())
+                if (flowResult.Status != FlowStatus.Canceled && ProjectARVRProConfig.Instance.AllowTestFailures && !IsTestTypeCompleted())
                     return (true, null);
 
-                await TestCompletedAsync();
+                return (false, await TestCompletedAsync(deferSocketResponse: true));
             }
-
-            return default;
         }
 
-        private async Task<bool> Processing(string serialNumber, ArvrFlowBatchReceipt? receipt)
+        private async Task<bool> ProcessCompletedFlowAsync(ArvrFlowBatchReceipt receipt)
         {
+            _flowRuntimeEstimates.RecordCompleted(_currentRuntimeEstimateKey, stopwatch.ElapsedMilliseconds);
+            ProjectARVRReuslt result = CurrentFlowResult;
+            result.Msg = "Completed";
             Stopwatch batchLookupStopwatch = Stopwatch.StartNew();
-            bool ownsBatch = receipt != null && receipt.BatchId == CurrentFlowResult.BatchId
-                && string.Equals(receipt.Code, serialNumber, StringComparison.Ordinal)
+            bool ownsBatch = receipt.BatchId == result.BatchId
+                && string.Equals(receipt.Code, result.Code, StringComparison.Ordinal)
                 && ArvrBatchHistory.ContainsBatch(receipt.Batch, receipt.OpenDatabase);
             batchLookupStopwatch.Stop();
 
@@ -1730,10 +1650,6 @@ namespace ProjectARVRPro
                 return false;
             }
 
-            ProjectARVRReuslt result = CurrentFlowResult ?? new ProjectARVRReuslt { ObjectiveSessionKey = ObjectiveTestResult.ObjectiveSessionKey };
-
-            result.BatchId = receipt!.BatchId;
-            result.FlowStatus = FlowStatus.Completed;
             result.CreateTime = DateTime.Now;
             result.Result = true;
 
@@ -1858,6 +1774,8 @@ namespace ProjectARVRPro
                     else
                     {
                         string failureMessage = $"自定义 IProcess 执行失败: {result.Model} -> {processTypeName}";
+                        if (process is Process.MTF.MTFProcess && result.Msg?.StartsWith("MTF 解析失败 [", StringComparison.Ordinal) == true)
+                            failureMessage = result.Msg;
                         log.Error($"{failureMessage}，当前结果按失败处理");
                         result.FlowStatus = FlowStatus.Failed;
                         RecordFlowFailure(failureMessage);
@@ -3134,7 +3052,7 @@ namespace ProjectARVRPro
             RefreshStepBar();
         }
 
-        private bool _isRunAllRunning;
+        private volatile bool _isRunAllRunning;
 
         private async void RunAllClick(object sender, RoutedEventArgs e)
         {
@@ -3146,35 +3064,38 @@ namespace ProjectARVRPro
                 ? ProcessManager.ActiveGroup?.GetDuplicateMtfOutputKeyError()
                 : null;
 
+        internal static string GetRunAllMessage(FlowRunResult result, bool started, string name, string template) =>
+            result.Status switch
+            {
+                FlowStatus.Failed when !started => $"{name}({template}) {FlowStartRejectedMessage}",
+                FlowStatus.OverTime when result.IsExecutionTimeout => $"{name}({template}) OverTime {RunAllTimeoutMinutes}min",
+                _ => result.Message
+            };
+
         /// <summary>
         /// 一键执行当前组的所有启用的 ProcessMeta
         /// </summary>
         public async Task RunAllAsync()
         {
-            if (_pendingLegacySocketFlowStart != null || _luxSession != null || IsJsonVidRunning || IsCompletingFlowBatch) return;
-            if (_isRunAllRunning)
-            {
-                log.Info("一键执行已在运行中，忽略重复调用");
-                return;
-            }
-            if (_isFlowStartPending || flowControl.IsFlowRun || _isFlowLifecycleActive || IsResultExportPending)
+            if (_isDisposed || _pendingLegacySocketFlowStart != null || _luxSession != null || IsJsonVidRunning || IsCompletingFlowBatch) return;
+            if (!TryReserveFlowStart(runAll: true))
             {
                 log.Info("当前存在流程执行或正在处理流程结果，无法一键执行");
                 return;
             }
-            if (GetRunAllConfigurationError() is string configurationError)
-            {
-                ShowExecutionResult("Failed", configurationError);
-                log.Warn(configurationError);
-                return;
-            }
-            _isRunAllRunning = true;
-            CurrentFlowResult = null!;
             ProjectARVRReuslt? lastPersistedRunAllResult = null;
             ArvrFlowBatchReceipt? resultReceipt = null;
             SocketResponse? completionResponse = null;
             try
             {
+                if (GetRunAllConfigurationError() is string configurationError)
+                {
+                    ShowExecutionResult("Failed", configurationError);
+                    log.Warn(configurationError);
+                    return;
+                }
+                CurrentFlowResult = null!;
+                UpdateTestButtonState();
                 bool usePreparedSession = _runAllSessionPrepared;
                 _runAllSessionPrepared = false;
                 if (!usePreparedSession)
@@ -3213,24 +3134,13 @@ namespace ProjectARVRPro
 
                     log.Info($"一键执行 [{i + 1}/{enabledMetas.Count}]: {meta.Name} ({meta.FlowTemplate})");
 
-                    _currentFlowProcess = meta.GetProcessForExecution();
+                    _currentFlowProcess = meta.GetProcessForExecution(ProcessMetas);
                     TemplateModel<FlowParam> templateParam = SelectFlowTemplate(meta);
                     _currentFlowTemplateId = templateParam.Id;
                     CurrentFlowResult.Model = templateParam.Key;
                     FlowName = CurrentFlowResult.Model;
                     ResultProcessResolver.Capture(CurrentFlowResult, _currentFlowProcess);
                     CaptureRuntimeEstimate(templateParam, meta);
-
-                    // 执行流程并等待完成
-                    var tcs = new TaskCompletionSource<FlowControlData>(TaskCreationOptions.RunContinuationsAsynchronously);
-                    string flowCode = CurrentFlowResult.Code;
-                    void completedHandler(object? s, FlowControlData data)
-                    {
-                        if (!ReferenceEquals(s, flowControl) || !string.Equals(flowCode, data.SerialNumber, StringComparison.Ordinal))
-                            return;
-                        flowControl.FlowCompleted -= completedHandler;
-                        tcs.TrySetResult(data);
-                    }
 
                     // Reset state for this template run
                     TryCount = 0;
@@ -3243,13 +3153,14 @@ namespace ProjectARVRPro
                     _currentStartupWorkMs = startupTiming.Elapsed.TotalMilliseconds;
                     Stopwatch pictureSwitchStopwatch = Stopwatch.StartNew();
                     bool pictureSwitchSucceeded = await _pictureSwitchService.ExecuteAsync(meta);
+                    if (_isDisposed) return;
                     pictureSwitchStopwatch.Stop();
                     _currentPictureSwitchMilliseconds = Math.Max(0, pictureSwitchStopwatch.ElapsedMilliseconds);
                     if (!pictureSwitchSucceeded)
                     {
                         CurrentFlowResult.FlowStatus = FlowStatus.Failed;
                         CurrentFlowResult.Msg = "PictureSwitchFailed";
-                        await ExecuteProcessFailureAsync(meta.Process);
+                        await ExecuteProcessFailureAsync(_currentFlowProcess);
                         RecordFlowFailure(CurrentFlowResult.Msg);
                         SaveFlowResult(CurrentFlowResult);
                         SaveObjectiveTestResultRecord(CurrentFlowResult);
@@ -3267,13 +3178,14 @@ namespace ProjectARVRPro
 
                     Stopwatch preProcessingStopwatch = Stopwatch.StartNew();
                     bool preProcessingSucceeded = await PreProcessing(FlowName, CurrentFlowResult.SN);
+                    if (_isDisposed) return;
                     preProcessingStopwatch.Stop();
                     _currentPreProcessingMilliseconds = Math.Max(0, preProcessingStopwatch.ElapsedMilliseconds);
                     if (!preProcessingSucceeded)
                     {
                         CurrentFlowResult.FlowStatus = FlowStatus.Failed;
                         CurrentFlowResult.Msg = "PreProcessFailed";
-                        await ExecuteProcessFailureAsync(meta.Process);
+                        await ExecuteProcessFailureAsync(_currentFlowProcess);
                         RecordFlowFailure(CurrentFlowResult.Msg);
                         SaveFlowResult(CurrentFlowResult);
                         SaveObjectiveTestResultRecord(CurrentFlowResult);
@@ -3294,78 +3206,36 @@ namespace ProjectARVRPro
                     ArvrFlowBatchReceipt receipt = await CreateCurrentFlowBatchAsync();
                     resultReceipt = receipt;
 
-                    flowControl.FlowCompleted += completedHandler;
-                    stopwatch.Reset();
+                    stopwatch.Restart();
                     CurrentFlowResult.FlowStartedAt = DateTime.Now;
-                    stopwatch.Start();
-                    FlowControlData flowResult;
-                    try
+                    FlowEngineRun run = await receipt.StartAsync(flowEngine, TimeSpan.FromMinutes(RunAllTimeoutMinutes));
+                    if (_isDisposed) return;
+                    if (run.Started)
                     {
-                        if (!await receipt.StartAsync(flowControl))
-                        {
-                            log.Error($"流程 {meta.Name} 启动被拒绝");
-                            flowResult = new FlowControlData
-                            {
-                                EventName = "Failed",
-                                Status = StatusTypeEnum.Failed,
-                                SerialNumber = CurrentFlowResult.Code,
-                                ErrorNodeName = meta.Name,
-                                Message = $"{meta.Name}({meta.FlowTemplate}) {FlowStartRejectedMessage}",
-                                Params = $"{meta.Name}({meta.FlowTemplate}) {FlowStartRejectedMessage}",
-                            };
-                        }
-                        else
-                        {
-                            SetStepProgress(CurrentTestType);
-                            timer.Change(0, ExecutionStatusRefreshIntervalMs);
+                        SetStepProgress(CurrentTestType);
+                        timer.Change(0, ExecutionStatusRefreshIntervalMs);
+                    }
 
-                            // 等待流程完成，默认超时 10 分钟。
-                            try
-                            {
-                                flowResult = await tcs.Task.WaitAsync(TimeSpan.FromMinutes(10));
-                            }
-                            catch (TimeoutException)
-                            {
-                                flowControl.Stop();
-                                log.Error($"流程 {meta.Name} 执行超时(10min)");
-                                flowResult = new FlowControlData
-                                {
-                                    EventName = "OverTime",
-                                    Status = StatusTypeEnum.OverTime,
-                                    SerialNumber = CurrentFlowResult.Code,
-                                    ErrorNodeName = meta.Name,
-                                    Message = $"{meta.Name}({meta.FlowTemplate}) OverTime 10min",
-                                    Params = $"{meta.Name}({meta.FlowTemplate}) OverTime 10min",
-                                };
-                            }
-                        }
-                    }
-                    finally
-                    {
-                        flowControl.FlowCompleted -= completedHandler;
-                    }
+                    FlowRunResult flowResult = await receipt.AwaitCompletionAsync(run);
+                    if (_isDisposed || !ReferenceEquals(_currentFlowBatch, receipt)) return;
 
                     stopwatch.Stop();
                     CurrentFlowResult.FlowCompletedAt = DateTime.Now;
                     timer.Change(Timeout.Infinite, 500);
-                    log.Info($"流程 {meta.Name} 完成: {flowResult.EventName}, 耗时 {stopwatch.ElapsedMilliseconds}ms");
+                    string statusName = flowResult.Status.ToString();
+                    string flowMessage = GetRunAllMessage(flowResult, run.Started, meta.Name, meta.FlowTemplate);
+                    log.Info($"流程 {meta.Name} 完成: {statusName}, 耗时 {stopwatch.ElapsedMilliseconds}ms");
 
-                    Stopwatch flowFinalizeStopwatch = Stopwatch.StartNew();
-                    bool completed = flowResult.EventName == "Completed";
-                    if (completed)
+                    if (flowResult.Succeeded)
                         BatchFinalization.BeginCompletion();
                     await FinalizeCurrentFlowRunAsync(flowResult, receipt);
                     if (_isDisposed)
                         return;
-                    flowFinalizeStopwatch.Stop();
-                    _currentFlowFinalizeMilliseconds = Math.Max(0, flowFinalizeStopwatch.ElapsedMilliseconds);
-                    ShowExecutionResult(flowResult.EventName, flowResult.Params);
 
-                    if (completed)
+                    if (flowResult.Succeeded)
                     {
-                        _flowRuntimeEstimates.RecordCompleted(_currentRuntimeEstimateKey, stopwatch.ElapsedMilliseconds);
-                        CurrentFlowResult.Msg = "Completed";
-                        bool processingSucceeded = await Processing(flowResult.SerialNumber, receipt);
+                        ShowExecutionResult(statusName, flowMessage);
+                        bool processingSucceeded = await ProcessCompletedFlowAsync(receipt);
                         if (_isDisposed)
                             return;
                         lastPersistedRunAllResult = CurrentFlowResult;
@@ -3383,15 +3253,16 @@ namespace ProjectARVRPro
                     }
                     else
                     {
-                        CurrentFlowResult.FlowStatus = flowResult.EventName == "OverTime" ? FlowStatus.OverTime : FlowStatus.Failed;
-                        CurrentFlowResult.Msg = flowResult.Params;
-                        await ExecuteProcessFailureAsync(meta.Process, receipt);
-                        RecordFlowFailure(CurrentFlowResult.Msg, flowResult.EventName == "OverTime" ? -2 : -1);
+                        bool timedOut = flowResult.Status == FlowStatus.OverTime;
+                        CurrentFlowResult.Msg = flowMessage;
+                        await ExecuteProcessFailureAsync(_currentFlowProcess, receipt);
+                        RecordFlowFailure(CurrentFlowResult.Msg, timedOut ? -2 : -1);
                         TryAttachCapturedImage(CurrentFlowResult, receipt);
-                        ShowExecutionResult(flowResult.EventName, CurrentFlowResult.Msg);
                         SaveFlowResult(CurrentFlowResult, receipt);
                         SaveObjectiveTestResultRecord(CurrentFlowResult);
                         lastPersistedRunAllResult = CurrentFlowResult;
+                        if (flowResult.Status == FlowStatus.Canceled)
+                            break;
 
                         if (!ProjectARVRProConfig.Instance.AllowTestFailures)
                         {
@@ -3402,7 +3273,7 @@ namespace ProjectARVRPro
                 }
 
                 log.Info($"一键执行完成, TotalResult={ObjectiveTestResult.TotalResult}");
-                completionResponse = await TestCompletedAsync(deferSocketResponse: BatchFinalization.IsCompleting);
+                completionResponse = await TestCompletedAsync(deferSocketResponse: true);
             }
             catch (Exception ex)
             {
@@ -3410,7 +3281,6 @@ namespace ProjectARVRPro
                     return;
                 string message = $"一键执行异常: {ex.Message}";
                 RecordFlowFailure(message);
-                flowControl.Stop();
                 stopwatch.Stop();
                 timer.Change(Timeout.Infinite, 500);
                 if (CurrentFlowResult != null)
@@ -3420,15 +3290,10 @@ namespace ProjectARVRPro
                     var receipt = _currentFlowBatch;
                     if (receipt != null)
                     {
-                        await FinalizeCurrentFlowRunAsync(new FlowControlData
-                        {
-                            EventName = "Failed",
-                            Status = StatusTypeEnum.Failed,
-                            SerialNumber = CurrentFlowResult.Code,
-                            Message = message,
-                            Params = message,
-                            TotalTime = stopwatch.ElapsedMilliseconds,
-                        }, receipt);
+                        var terminal = await receipt.StopAsync()
+                            ?? new FlowRunResult(string.Empty, receipt.Code, FlowStatus.Failed, stopwatch.ElapsedMilliseconds, message);
+                        if (_isDisposed) return;
+                        await FinalizeCurrentFlowRunAsync(terminal, receipt);
                     }
                     SaveFlowResult(CurrentFlowResult, receipt ?? resultReceipt);
                     SaveObjectiveTestResultRecord(CurrentFlowResult);
@@ -3439,7 +3304,7 @@ namespace ProjectARVRPro
                     // summary; the previous flow row has already completed successfully.
                     SaveObjectiveTestResultRecord(lastPersistedRunAllResult);
                 }
-                completionResponse = await TestCompletedAsync(deferSocketResponse: BatchFinalization.IsCompleting);
+                completionResponse = await TestCompletedAsync(deferSocketResponse: true);
                 log.Error("一键执行异常", ex);
             }
             finally
@@ -3449,6 +3314,7 @@ namespace ProjectARVRPro
                 await CompleteFlowNodeRecordingAsync();
                 _runAllSessionPrepared = false;
                 _isRunAllRunning = false;
+                UpdateTestButtonState();
                 if (BatchFinalization.IsCompleting)
                     EndFlowBatchCompletion();
                 if (!_isDisposed && completionResponse != null)
@@ -3488,6 +3354,24 @@ namespace ProjectARVRPro
         {
             if (BatchFinalization.EndCompletion() && !_isDisposed)
                 _ = Dispatcher.BeginInvoke(() => { if (!_isDisposed) Close(); });
+        }
+
+        private static async Task FinalizeClosingFlowAsync(ArvrFlowBatchReceipt receipt,
+            int templateId, string flowName, long elapsedMilliseconds)
+        {
+            try
+            {
+                // A late completion owns only its captured batch. Never block or revisit the closed dispatcher.
+                var terminal = await receipt.StopAsync().ConfigureAwait(false)
+                    ?? new FlowRunResult(string.Empty, receipt.Code, FlowStatus.Canceled, elapsedMilliseconds, "ARVRWindow closed");
+                receipt.SetOutcome(terminal, elapsedMilliseconds);
+                receipt.WriteOutcome();
+                FlowNodeRecordDataBaseHelper.RecordFlowRun(templateId, flowName, receipt.Code, terminal.Status, elapsedMilliseconds);
+            }
+            catch (Exception ex)
+            {
+                log.Warn($"关闭窗口时更新流程批次状态失败 => code={receipt.Code}", ex);
+            }
         }
 
         public void Dispose()
@@ -3530,32 +3414,17 @@ namespace ProjectARVRPro
             listView1.CommandBindings.Clear();
 
             ImageView.Dispose();
-            flowControl.PropertyChanged -= FlowControl_PropertyChanged;
-            flowControl.Stop();
+            flowEngine.PropertyChanged -= FlowEngine_PropertyChanged;
             stopwatch.Stop();
             if (BatchFinalization.PendingWrite is Task pendingBatchWrite)
             {
                 try { pendingBatchWrite.GetAwaiter().GetResult(); }
                 catch (Exception ex) { log.Warn("关闭窗口时等待流程批次回写失败。", ex); }
             }
-            else if (_currentFlowBatch is { } receipt && CurrentFlowResult != null)
+            else if (_currentFlowBatch is { } receipt)
             {
-                try
-                {
-                    FinalizeCurrentFlowRunAsync(new FlowControlData
-                    {
-                        EventName = "Canceled",
-                        Status = StatusTypeEnum.Canceled,
-                        SerialNumber = CurrentFlowResult.Code,
-                        Message = "ARVRWindow closed",
-                        Params = "ARVRWindow closed",
-                        TotalTime = stopwatch.ElapsedMilliseconds,
-                    }, receipt).GetAwaiter().GetResult();
-                }
-                catch (Exception ex)
-                {
-                    log.Warn("关闭窗口时更新流程批次状态失败。", ex);
-                }
+                _currentFlowBatch = null;
+                _ = FinalizeClosingFlowAsync(receipt, _currentFlowTemplateId, FlowName, stopwatch.ElapsedMilliseconds);
             }
             _flowNodeExecutionRecorder.Dispose();
             if (!FlowDiagnosticsWriteQueue.WaitAsync(_flowDiagnosticsWrites.DrainAsync(),

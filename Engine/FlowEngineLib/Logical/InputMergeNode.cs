@@ -76,7 +76,7 @@ public class InputMergeNode : STNodeInHub
 				}
 				else if (ShouldEndFlowImmediately(cVStartCFC))
 				{
-					FinishFlow(cVStartCFC);
+					cVStartCFC.TryFinish();
 					joinInputs.ClearRun(InputOptions, cVStartCFC);
 					DoResultOutTransferData(cVStartCFC);
 				}
@@ -85,7 +85,7 @@ public class InputMergeNode : STNodeInHub
 					CVStartCFC[] inputs = joinInputs.Collect(InputOptions, sender, cVStartCFC);
 					if (inputs != null && !cVStartCFC.HasFinished)
 					{
-						var combined = new CVStartCFC(cVStartCFC) { WasDispatched = cVStartCFC.WasDispatched };
+						var combined = new CVStartCFC(cVStartCFC);
 						CompleteJoin(combined, inputs);
 						DoResultOutTransferData(combined);
 					}
@@ -101,7 +101,7 @@ public class InputMergeNode : STNodeInHub
 
 	private void CompleteJoin(CVStartCFC action, CVStartCFC[] inputs)
 	{
-		StatusTypeEnum status = StatusTypeEnum.Runing;
+		FlowStatus status = FlowStatus.Runing;
 		var values = new List<MergeAlgorithmPreStepParam>();
 		for (int index = 0; index < inputs.Length; index++)
 		{
@@ -113,26 +113,18 @@ public class InputMergeNode : STNodeInHub
 			getPreStepParam(input, value);
 			values.Add(value);
 		}
-		if (status == StatusTypeEnum.Runing)
+		if (status == FlowStatus.Runing)
 			setNextStepParam(action, values);
 		else
 		{
-			action.SetStatusType(status);
-			FinishFlow(action);
+			action.FlowStatus = status;
+			action.TryFinish();
 		}
 	}
 
 	private static bool ShouldEndFlowImmediately(CVStartCFC start)
 	{
 		return start.TryGetStopStatus(out _);
-	}
-
-	private static void FinishFlow(CVStartCFC start)
-	{
-		if (start.TryDoFinishing())
-		{
-			start.FireFinished();
-		}
 	}
 
 	private void setNextStepParam(CVStartCFC start, List<MergeAlgorithmPreStepParam> master)
@@ -237,7 +229,7 @@ public class InputMergeNode : STNodeInHub
 					continue;
 				}
 
-				SetOptionText(sTNodeOption, cVStartCFC.GetActionType().ToString());
+				SetOptionText(sTNodeOption, cVStartCFC.ActionType.ToString());
 			}
 		}
 		catch (Exception ex)

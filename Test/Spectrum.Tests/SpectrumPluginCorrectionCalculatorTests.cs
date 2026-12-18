@@ -119,7 +119,7 @@ public class SpectrumPluginCorrectionCalculatorTests
         string path = Path.Combine(Path.GetTempPath(), $"spectrum-plugin-correction-{Guid.NewGuid():N}.dat");
         try
         {
-            MagnitudeCalibrationFile.SaveGenerated(path, 4f, wavelengths, coefficients, CancellationToken.None);
+            SpectrumMagnitudeFile.SaveGenerated(path, 4f, wavelengths, coefficients, CancellationToken.None);
             return MagnitudeCalibrationFile.Load(path);
         }
         finally

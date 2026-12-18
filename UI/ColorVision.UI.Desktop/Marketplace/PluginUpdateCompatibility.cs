@@ -55,11 +55,7 @@ namespace ColorVision.UI.Desktop.Marketplace
 
         public static bool IsCompatibleWithHostVersion(string? requiresVersion, Version hostVersion)
         {
-            if (string.IsNullOrWhiteSpace(requiresVersion))
-                return true;
-
-            return Version.TryParse(requiresVersion.Trim(), out Version? requiredVersion)
-                && hostVersion >= requiredVersion;
+            return ColorVision.UI.Plugins.PluginInstallation.SupportsHost(requiresVersion, hostVersion);
         }
 
         private static MarketplacePluginVersionInfo CopyWithEffectiveHostRequirement(

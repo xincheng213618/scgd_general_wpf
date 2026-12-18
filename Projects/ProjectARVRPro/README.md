@@ -7,9 +7,11 @@ ColorVision 的 AR/VR 光学检测项目包，运行时加载 `ProjectARVRPro.dl
 - Windows x64 / .NET 10 WPF；项目依赖 `ColorVision.Engine` 及其 Flow、通信、图像和数据库运行组件，不能只复制项目 DLL 单独运行。
 - 宿主版本要求读取随包 `manifest.json` 的 `requires`。项目版本独立于主程序；手工修改 `ProjectARVRPro.csproj` 的 `VersionPrefix`，打包器从主 DLL 同步 manifest 版本。
 - 运行检测需要现场的 Flow 模板、设备服务、Engine MySQL 数据和匹配的 Recipe；本地结果保存在 SQLite。
+- W255 和按 Key 亮色度直接从至少两个有效 POI 计算亮度均匀性（最小 Y / 最大 Y）和色度均匀性（最大 Δu′v′）。旧模板的关注点分析结果名称不再生效。曾用自定义公式的工位请复核配方和限值。两项可分别显示为百分比或小数，配方仍使用原始比例。
 - “算法实证”支持发光区、十字 RGB 和点阵畸变，打开和换图只加载原图，点击“开始验证”才计算；需项目包与宿主算法组件配套更新。服务端 AA / 旧版畸变调用可选的 `CV_algorithm.dll`，需配套 `opencv_world401.dll` 和 VC++ 运行库，可从主服务发现或手选。参考参数不等于历史参数，可选模板或导入 JSON；不回写检测结果。
 - 流程配置默认位于 `%APPDATA%\ColorVision\Config\ProjectARVRProProcessGroups.json`，结果库为同目录 `ProjectARVRPro.db`。首次升级仅在能确认旧共享 `ProcessGroups.json` 属于 ARVRPro 时复制迁移，原文件保留；Recipe 随流程或解析实例保存。
-- 使用 LUX TCP 协议时，宿主 Socket 解析模式选 `Text`，在“流程处理配置 → 其他配置”填写 LUX 设备号和 VID 设置，并在活动流程组填写 `SocketCode`。使用 ARVRPro JSON 协议时选 `Json`。两种协议的 VID 测量默认使用第一台相机，也可在“其他配置”指定相机。VID 测量使用本地相机，自动聚焦和微聚焦使用该相机的对焦模板。VID/光通量指令不自动显示检测窗口。
+- 使用 LUX TCP 协议时，宿主 Socket 解析模式选 `Text`，在“流程处理配置 → 其他配置”填写 LUX 设备号和 VID 设置，并在活动流程组填写 `SocketCode`。使用 ARVRPro JSON 协议时选 `Json`。两种协议的 VID 测量默认使用第一台相机，也可在“其他配置”指定相机。VID/光通量指令不自动显示检测窗口。
+- VID 使用本地相机。自动聚焦和微聚焦使用相机面板的本机参数。相机尚无本机参数时，首次 VID 聚焦前自动复制原来选中的共享模板，保留原模板。直接获取位置不触发转换。请同步更新 ColorVision 和插件，旧宿主仅支持共享模板。
 - VID 修正在屈光度上执行 `C = (1000 / 原始毫米值) × K + B`。输出单位默认 `mm`，也可选 `m` 或 `D`，切换后按新单位核对上下限。曾按毫米直接拟合的非默认 K/B 升级后需用标准点复核。
 - “图像保存”默认跟随“结果输出目录”。关闭“跟随结果输出目录”后可单独设置图像目录，标记图、原图和原图快捷方式仍按原来的日期及 SN 规则组织。
 - 自动化本地 VID 聚焦的采样 CSV 需要 ColorVision 1.4.17.127 或更高版本。在“图像保存”启用“保存 VID 对焦图像”，CSV 与两张对焦图归档到所选图像目录下的同一测量文件夹。
@@ -22,6 +24,12 @@ ColorVision 的 AR/VR 光学检测项目包，运行时加载 `ProjectARVRPro.dl
 旧 AOI 模板升级时，将仅用于中转的通用传感器切图节点替换为「ProjectARVRPro → 外部切图」，核对等待超时及完成后延时，并保留外部客户端的主 Socket 连接。旧服务端 Flow 需改为宿主进程内执行。模板不会自动迁移；确认无其它指令引用后再清理专用传感器配置。协议事件名保持 `AoiSwitchPG` / `AOITestSwitchImageComplete`。
 
 JSON 联机测试忙碌时，宿主拒绝新的初始化和流程启动，保留当前 SN 和控制连接。仅等待普通外部切图确认时，客户端断线重连后可以重新初始化并开始新会话。
+
+## 通用 MTF 单位与回包
+
+1.1.8.142 起，通用 MTF 独立设置算法原值和配方单位。旧服务比率模板省略 `PercentageDisplay` 时按百分数读取。自动配方的任一限值大于 1 时按百分数，否则按比例。升级后请核对 B 与上下限的单位，特别是低于或等于 1% 的百分数限值。原值单位不明且超出 0～1 时会报错，请先核对算法输出。
+
+显示单位为 `%` 的新结果仅在显示和标准 CSV 中使用百分数。上位机读取 `Value`、`LowLimit`、`UpLimit` 时仍使用比例，`DisplayAsPercentage=true` 表示 `TestValue` 已为百分数。多个启用的通用 MTF 步骤同名时，最后一步保留原 Key，较早的步骤按组内位置追加 `_StepN`，从 1 开始。建议按方向和频率配置各自的输出 Key。历史结果不会自动重判。
 
 ## W255 平均亮度对接示例
 

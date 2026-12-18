@@ -1,4 +1,4 @@
-using ColorVision.Engine.FlowProcessing;
+using FlowEngineLib;
 using ColorVision.Engine.Templates.Jsons.KB;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Draw;
@@ -7,6 +7,8 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
+using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -22,6 +24,24 @@ namespace ProjectKB.Tests;
 
 public sealed class ProjectKBWindowLifecycleTests
 {
+    [Fact]
+    public async Task CommandThreadRespectsStationPreparationProcessingAndClose()
+    {
+        const BindingFlags fields = BindingFlags.NonPublic | BindingFlags.Instance;
+        var window = (ProjectKBWindow)RuntimeHelpers.GetUninitializedObject(typeof(ProjectKBWindow));
+        Assert.True(await Task.Run(window.CanStartFromCommand));
+        Assert.True(window.TryReserveFlowStart());
+        Assert.False(await Task.Run(window.CanStartFromCommand));
+        Assert.False(window.TryReserveFlowStart()); // another button or Modbus trigger cannot take over
+        Assert.False(await Task.Run(window.CanStartFromCommand));
+
+        typeof(ProjectKBWindow).GetField("_isFlowLifecycleActive", fields)!.SetValue(window, false);
+        Assert.True(await Task.Run(window.CanStartFromCommand));
+        typeof(ProjectKBWindow).GetField("_isDisposed", fields)!.SetValue(window, true);
+        Assert.False(await Task.Run(window.CanStartFromCommand));
+        Assert.False(window.TryReserveFlowStart());
+    }
+
     [Fact]
     public async Task SelectionRefreshWaitsForTheCapturedRunAndAppliesOnlyTheLatestGraph()
     {

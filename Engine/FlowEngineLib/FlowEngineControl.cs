@@ -14,7 +14,7 @@ using ST.Library.UI.NodeEditor;
 
 namespace FlowEngineLib;
 
-public class FlowEngineControl : FlowEngineAPI, IDisposable
+public partial class FlowEngineControl : IDisposable, INotifyPropertyChanged
 {
 	private static readonly ILog logger = LogManager.GetLogger(typeof(FlowEngineControl));
 
@@ -30,8 +30,6 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 
 	protected bool IsAutoStartName;
 
-	protected bool _IsRunning;
-
 	protected readonly FlowNodeManager NodeManager;
 
 	private readonly List<BaseStartNode> attachedStartNodes;
@@ -42,8 +40,6 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 
 	// FLOW_EXECUTION_POLICY_RESTORE_POINT: optional retry and ERROR-route
 	// policies were removed; recover the feature from commit 3ca350bcd.
-
-	private readonly IFlowServiceResolver runtimeServiceResolver;
 
 	private readonly object lifecycleLock = new object();
 
@@ -110,12 +106,12 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 		{
 			lock (stateLock)
 			{
-				return _IsRunning;
+				return activeExecution != null || IsGraphBusyLocked;
 			}
 		}
 	}
 
-	public event FlowEngineEventHandler Finished;
+	private bool IsGraphBusyLocked => attachedStartNodes.Any(node => node.Running);
 
 	private bool GetFlowReady()
 	{
@@ -129,21 +125,11 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 		}
 	}
 
-	public bool IsStartNodeReady(string name)
-	{
-		lock (stateLock)
-		{
-			return name != null
-				&& startNodeNames.TryGetValue(name, out BaseStartNode startNode)
-				&& IsStartReady(startNode);
-		}
-	}
-
 	public bool CanStartNode(string name)
 	{
 		lock (stateLock)
 		{
-			return !_IsRunning
+			return activeExecution == null && !IsGraphBusyLocked
 				&& name != null
 				&& startNodeNames.TryGetValue(name, out BaseStartNode startNode)
 				&& IsStartReady(startNode)
@@ -172,7 +158,7 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 		timeoutSource.CancelAfter(timeout);
 		try
 		{
-			bool ready = await startNode.EnsureReadyAsync(timeoutSource.Token).ConfigureAwait(false);
+			bool ready = await startNode.EnsureReadyAsync(timeoutSource.Token).WaitAsync(timeoutSource.Token).ConfigureAwait(false);
 			timeoutSource.Token.ThrowIfCancellationRequested();
 			if (!ready)
 			{
@@ -205,26 +191,8 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 		AttachNodeEditor(nodeEditor);
 	}
 
-	public FlowEngineControl(CVNodeContainer nodeContainer, bool isAutoStartName)
-		: this(nodeContainer, isAutoStartName, FlowNodeManager.Instance)
-	{
-	}
-
-	public FlowEngineControl(CVNodeContainer nodeContainer, bool isAutoStartName, FlowNodeManager nodeManager)
+	internal FlowEngineControl(CVNodeContainer nodeContainer, bool isAutoStartName, FlowNodeManager nodeManager)
 		: this(isAutoStartName, nodeManager)
-	{
-		AttachNodeContainer(nodeContainer);
-	}
-
-	internal FlowEngineControl(
-		CVNodeContainer nodeContainer,
-		bool isAutoStartName,
-		FlowNodeManager nodeManager,
-		IFlowServiceResolver runtimeServiceResolver)
-		: this(
-			isAutoStartName,
-			nodeManager,
-			runtimeServiceResolver)
 	{
 		AttachNodeContainer(nodeContainer);
 	}
@@ -235,20 +203,8 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 	}
 
 	public FlowEngineControl(bool isAutoStartName, FlowNodeManager nodeManager)
-		: this(
-			isAutoStartName,
-			nodeManager,
-			runtimeServiceResolver: null)
-	{
-	}
-
-	private FlowEngineControl(
-		bool isAutoStartName,
-		FlowNodeManager nodeManager,
-		IFlowServiceResolver runtimeServiceResolver)
 	{
 		NodeManager = nodeManager ?? throw new ArgumentNullException(nameof(nodeManager));
-		this.runtimeServiceResolver = runtimeServiceResolver;
 		startNodeNames = new Dictionary<string, BaseStartNode>();
 		IsAutoStartName = isAutoStartName;
 		services = new Dictionary<string, ServiceNode>();
@@ -256,7 +212,6 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 		attachedStartNodes = new List<BaseStartNode>();
 		attachedDeviceNodes = new Dictionary<CVBaseServerNode, DeviceNode>();
 		attachedNodes = new HashSet<STNode>();
-		_IsRunning = false;
 	}
 
 	public FlowEngineControl AttachNodeEditor(STNodeEditor nodeEditor)
@@ -281,7 +236,7 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 		return this;
 	}
 
-	public FlowEngineControl AttachNodeContainer(CVNodeContainer nodeContainer)
+	internal FlowEngineControl AttachNodeContainer(CVNodeContainer nodeContainer)
 	{
 		if (nodeContainer == null)
 		{
@@ -292,14 +247,14 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 			lock (stateLock)
 			{
 				ThrowIfDisposedLocked();
-				if (graphHost is HeadlessFlowGraphHost current
+				if (graphHost is ContainerFlowGraphHost current
 					&& ReferenceEquals(current.Container, nodeContainer))
 				{
 					return this;
 				}
 			}
 			DetachNodeEditorCore();
-			AttachGraphHostCore(new HeadlessFlowGraphHost(nodeContainer), null);
+			AttachGraphHostCore(new ContainerFlowGraphHost(nodeContainer), null);
 		}
 		return this;
 	}
@@ -455,8 +410,7 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 					return;
 				}
 				attachedStartNodes.Add(baseStartNode);
-				baseStartNode.ExecutionBlockReasonProvider = () => ExecutionBlockReason;
-				baseStartNode.Finished += Start_Finished;
+				baseStartNode.Controller = this;
 				RebuildStartNodeRegistryLocked();
 			}
 		}
@@ -469,9 +423,8 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 				{
 					return;
 				}
+				serverNode.RuntimeServices = RuntimeServices;
 				device = new DeviceNode(serverNode);
-				serverNode.RuntimeServiceResolver =
-					runtimeServiceResolver;
 				attachedDeviceNodes.Add(serverNode, device);
 				RebuildServicesLocked();
 			}
@@ -499,14 +452,13 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 			}
 			if (node is BaseStartNode baseStartNode && attachedStartNodes.Remove(baseStartNode))
 			{
-				baseStartNode.Finished -= Start_Finished;
-				baseStartNode.ExecutionBlockReasonProvider = null;
+				baseStartNode.Controller = null;
 				RebuildStartNodeRegistryLocked();
 				startToStop = baseStartNode;
 			}
 			else if (node is CVBaseServerNode serverNode && attachedDeviceNodes.Remove(serverNode, out DeviceNode device))
 			{
-				serverNode.RuntimeServiceResolver = null;
+				serverNode.RuntimeServices = null;
 				RebuildServicesLocked();
 				deviceToRemove = device;
 			}
@@ -593,7 +545,7 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 	{
 		try
 		{
-			startNode.StopAll();
+			startNode.StopForTeardown();
 		}
 		catch (Exception ex)
 		{
@@ -615,7 +567,6 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 				startNodeNames.Add(startNode.NodeName, startNode);
 			}
 		}
-		_IsRunning = attachedStartNodes.Any(startNode => startNode.Running);
 	}
 
 	private void RebuildServicesLocked()
@@ -628,48 +579,6 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 				services[serverNode.NodeType] = new ServiceNode(serverNode.NodeType);
 			}
 			services[serverNode.NodeType].AddMQTTService(serverNode);
-		}
-	}
-
-	private void Start_Finished(object sender, FlowStartEventArgs e)
-	{
-		if (sender is not BaseStartNode baseStartNode)
-		{
-			return;
-		}
-		FlowEngineEventHandler finished;
-		FlowEngineEventArgs args;
-		lock (stateLock)
-		{
-			if (!attachedStartNodes.Contains(baseStartNode))
-			{
-				return;
-			}
-			_IsRunning = attachedStartNodes.Any(startNode => startNode.Running);
-			finished = Finished;
-			args = new FlowEngineEventArgs(
-				baseStartNode.NodeName,
-				e.SerialNumber,
-				e.Status,
-				e.TotalTime,
-				e.Message,
-				e.ErrorNodeName,
-				e.ErrorNodeId)
-			{
-				ExecutionId = e.ExecutionId
-			};
-		}
-		Delegate[] handlers = finished?.GetInvocationList() ?? Array.Empty<Delegate>();
-		foreach (FlowEngineEventHandler handler in handlers.Cast<FlowEngineEventHandler>())
-		{
-			try
-			{
-				handler(sender, args);
-			}
-			catch (Exception ex)
-			{
-				logger.Error("Flow completion subscriber failed.", ex);
-			}
 		}
 	}
 
@@ -705,23 +614,20 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 			foreach (STNode node in attachedNodes)
 			{
 				node.PropertyChanged -= AttachedNode_PropertyChanged;
-				if (node is CVBaseServerNode serverNode)
-				{
-					serverNode.RuntimeServiceResolver = null;
-				}
 			}
 			foreach (BaseStartNode startNode in startNodes)
 			{
-				startNode.Finished -= Start_Finished;
-				startNode.ExecutionBlockReasonProvider = null;
+				startNode.Controller = null;
 			}
+			foreach (var server in attachedDeviceNodes.Keys)
+				server.RuntimeServices = null;
+			RuntimeServices.Clear();
 			attachedNodes.Clear();
 			attachedStartNodes.Clear();
 			attachedDeviceNodes.Clear();
 			startNodeNames.Clear();
 			services.Clear();
 			loadedCanvas.Clear();
-			_IsRunning = false;
 		}
 		foreach (BaseStartNode startNode in startNodes)
 		{
@@ -733,7 +639,7 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 	public void LoadFromFile(string strFileName, List<MQTTServiceInfo> services)
 	{
 		LoadFromFile(strFileName);
-		NodeManager.UpdateDevice(services);
+		UpdateServices(services);
 	}
 
 	public void LoadFromBase64(string base64Data, bool waitReady = false)
@@ -749,13 +655,14 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 	public void LoadFromBase64(string base64Data, List<MQTTServiceInfo> services, bool waitReady = false)
 	{
 		LoadFromBase64(base64Data, waitReady);
-		NodeManager.UpdateDevice(services);
+		UpdateServices(services);
 	}
 
-	public void LoadFromBase64AndStart(string base64Data, string serialNumber, List<MQTTServiceInfo> services)
+	private void UpdateServices(List<MQTTServiceInfo> services)
 	{
-		LoadFromBase64(base64Data, services, waitReady: true);
-		StartNode(serialNumber, services);
+		if (services == null) return;
+		RuntimeServices.Replace(services);
+		NodeManager.UpdateDevice(services);
 	}
 
 	public void FlowClear()
@@ -798,11 +705,6 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 
 	public void Load(byte[] rawData, bool waitReady)
 	{
-		Load(rawData, waitReady, reuseLoadedCanvas: true);
-	}
-
-	internal void Load(byte[] rawData, bool waitReady, bool reuseLoadedCanvas)
-	{
 		IFlowGraphHost host = GetGraphHost();
 		if (rawData != null)
 		{
@@ -811,7 +713,7 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 			bool alreadyLoaded;
 			lock (stateLock)
 			{
-				alreadyLoaded = reuseLoadedCanvas && loadedCanvas.ContainsKey(text);
+				alreadyLoaded = loadedCanvas.ContainsKey(text);
 			}
 			if (alreadyLoaded)
 			{
@@ -890,120 +792,33 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 		}
 	}
 
-	public void StartNode(string serialNumber, List<MQTTServiceInfo> services)
+	private CVStartCFC TryStartRun(string name, Execution execution, Action<FlowRuntimeResources> initializeRuntimeResources)
 	{
-		FlowServiceManager.Instance.AddMQTTService(services);
-		StartNode(serialNumber);
-	}
-
-	public void StartNode(string name, string serialNumber, List<MQTTServiceInfo> services)
-	{
-		FlowServiceManager.Instance.AddMQTTService(services);
-		StartNode(name, serialNumber);
-	}
-
-	public void StartNode(string serialNumber)
-	{
-		StartNode(GetStartNodeName(), serialNumber);
-	}
-
-	public bool TryStartNode(string serialNumber, List<MQTTServiceInfo> services)
-	{
-		FlowServiceManager.Instance.AddMQTTService(services);
-		return TryStartNode(GetStartNodeName(), serialNumber);
-	}
-
-	public bool TryStartNode(string name, string serialNumber, List<MQTTServiceInfo> services)
-		=> TryStartNode(name, serialNumber, services, initializeRuntimeResources: null);
-
-	/// <summary>Initializes process-local resources on the new run before dispatching its first node.</summary>
-	public bool TryStartNode(string name, string serialNumber, List<MQTTServiceInfo> services, Action<FlowRuntimeResources> initializeRuntimeResources)
-	{
-		if (services != null) FlowServiceManager.Instance.AddMQTTService(services);
-		return TryStartRun(name, serialNumber, trackCompletion: false, initializeRuntimeResources) != null;
-	}
-
-	protected void StartNode(string name, string serialNumber)
-	{
-		TryStartNode(name, serialNumber);
-	}
-
-	public bool TryStartNode(string name, string serialNumber) => TryStartRun(name, serialNumber, trackCompletion: false) != null;
-
-	internal CVStartCFC TryStartRun(string name, string serialNumber, bool trackCompletion, Action<FlowRuntimeResources> initializeRuntimeResources = null)
-	{
-		string blockReason = ExecutionBlockReason;
-		if (blockReason != null) { logger.Warn(blockReason); return null; }
-		serialNumber = ColorVision.Common.Utilities.Tool.SanitizeFileName(serialNumber);
-		BaseStartNode startNode = null;
+		BaseStartNode startNode = execution.Start;
 		lock (stateLock)
 		{
-			if (!_IsRunning
-				&& name != null
-				&& startNodeNames.TryGetValue(name, out startNode)
-				&& IsStartReady(startNode)
-				&& startNode.CanAcceptStart)
+			// StartAsync already owns this controller. Recheck the graph after readiness and token loading.
+			if (IsGraphBusyLocked || !startNodeNames.TryGetValue(name, out var current) || !ReferenceEquals(current, startNode)
+				|| !IsStartReady(startNode) || !startNode.CanAcceptStart)
 			{
-				_IsRunning = true;
+				logger.WarnFormat("Flow start rejected because the start node is missing, busy, or not ready => {0}", name);
+				return null;
 			}
-			else
-			{
-				startNode = null;
-			}
-		}
-		if (startNode == null)
-		{
-			logger.WarnFormat("Flow start rejected because the start node is missing, busy, or not ready => {0}", name);
-			return null;
 		}
 		try
 		{
-			logger.DebugFormat("Starting flow serialNumber={0}", serialNumber);
+			logger.DebugFormat("Starting flow serialNumber={0}", execution.SerialNumber);
 			startNode.PersistResults = PersistResults;
-			return startNode.TryStartRun(serialNumber, trackCompletion, initializeRuntimeResources);
+			return startNode.TryStartRun(execution.SerialNumber, initializeRuntimeResources, execution.Cancellation.Token);
 		}
 		finally
 		{
 			bool detached;
 			lock (stateLock)
-			{
 				detached = !attachedStartNodes.Contains(startNode);
-				_IsRunning = attachedStartNodes.Any(node => node.Running);
-			}
 			if (detached)
-			{
 				StopStartNode(startNode);
-			}
 		}
-	}
-
-	internal bool TryStopRun(CVStartCFC action) => action.GetStartNode()?.TryStopRun(action) == true;
-
-	internal void RefreshRunningState()
-	{
-		lock (stateLock)
-			_IsRunning = attachedStartNodes.Any(node => node.Running);
-	}
-
-	public void StopNode(string serialNumber)
-	{
-		StopNode(GetStartNodeName(), serialNumber);
-	}
-
-	public void StopNode(string name, string serialNumber)
-	{
-		serialNumber = ColorVision.Common.Utilities.Tool.SanitizeFileName(serialNumber);
-		BaseStartNode startNode;
-		lock (stateLock)
-		{
-			startNodeNames.TryGetValue(name ?? string.Empty, out startNode);
-		}
-		if (startNode == null)
-		{
-			return;
-		}
-		startNode.Stop(serialNumber);
-		RefreshRunningState();
 	}
 
 	public void LoadFromFile(string strFileName)
@@ -1026,6 +841,7 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 			}
 			DetachNodeEditorCore();
 		}
+		Stop();
 		GC.SuppressFinalize(this);
 	}
 
@@ -1035,7 +851,7 @@ public class FlowEngineControl : FlowEngineAPI, IDisposable
 		{
 			ThrowIfDisposedLocked();
 			return graphHost ?? throw new InvalidOperationException(
-				"Attach an STNodeEditor or CVNodeContainer before loading a flow.");
+				"Attach an STNodeEditor before loading a flow.");
 		}
 	}
 

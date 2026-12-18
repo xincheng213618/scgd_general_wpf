@@ -15,6 +15,11 @@ namespace Conoscope.Analysis
             this.result = result;
             ResultGrid.ItemsSource = result.Points.Select(item => new ContrastRowViewModel(item)).ToList();
             tbSummary.Text = Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.FocusPointCountAndAverageContrast, result.Points.Count, result.AverageRatio.ToString("F3"), result.MinimumRatio.ToString("F3"), result.MaximumRatio.ToString("F3"));
+            if (!string.IsNullOrWhiteSpace(result.AlignmentNotice))
+            {
+                tbAlignmentNotice.Text = result.AlignmentNotice;
+                AlignmentNoticePanel.Visibility = Visibility.Visible;
+            }
         }
 
         private void btnExportCsv_Click(object sender, RoutedEventArgs e)

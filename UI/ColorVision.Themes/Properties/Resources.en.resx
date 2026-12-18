@@ -141,9 +141,6 @@
   <data name="Theme" xml:space="preserve">
     <value>Theme</value>
   </data>
-  <data name="MenuTheme" xml:space="preserve">
-    <value>T_heme</value>
-  </data>
   <data name="ThemeUseSystem" xml:space="preserve">
     <value>UseSystem</value>
   </data>

@@ -110,23 +110,30 @@ public sealed class LocalCameraRepeatParameterTests
     }
 
     [Theory]
-    [InlineData(LocalCameraFocusMode.FocusDisabled)]
-    [InlineData(LocalCameraFocusMode.FineFocus)]
-    [InlineData(LocalCameraFocusMode.FullFocus)]
-    public void CaptureUsesTheSavedFocusModeAndAnImmutableTemplateSnapshot(LocalCameraFocusMode mode)
+    [InlineData(LocalCameraFocusMode.FocusDisabled, false, false)]
+    [InlineData(LocalCameraFocusMode.FineFocus, false, false)]
+    [InlineData(LocalCameraFocusMode.FullFocus, false, false)]
+    [InlineData(LocalCameraFocusMode.FullFocus, false, true)]
+    [InlineData(LocalCameraFocusMode.FineFocus, true, true)]
+    [InlineData(LocalCameraFocusMode.FullFocus, true, false)]
+    public void CaptureUsesTheSavedFocusModeAndAnImmutableTemplateSnapshot(LocalCameraFocusMode mode, bool useLocal, bool blankTemplate)
     {
         StaTest.Run(() =>
         {
             using var scope = new CameraScope();
             bool enabled = mode != LocalCameraFocusMode.FocusDisabled;
             var template = new TemplateModel<AutoFocusParam>("capture-focus-" + Guid.NewGuid(), new AutoFocusParam());
+            scope.Device.Config.Code = template.Key;
+            var display = scope.Device.DisplayConfig;
+            display.UseLocalAutoFocus = true;
+            display.LocalAutoFocusJson = (LocalAutoFocusParameters.FromTemplate(template.Value) with { Maximum = 190000, MaxDiffStepOverride = 732 }).ToJson();
             var previousTemplates = TemplateAutoFocus.Params;
             // A camera view on the shared WPF dispatcher can still be bound to this collection.
             TemplateAutoFocus.Params = [template];
             try
             {
                 var requestReady = new TaskCompletionSource<LocalCameraCaptureRequest>(TaskCreationOptions.RunContinuationsAsynchronously);
-                var saved = new LocalCameraNode { FocusMode = mode, AutoFocusTemplateName = template.Key };
+                var saved = new LocalCameraNode { FocusMode = mode, AutoFocusTemplateName = blankTemplate ? "" : template.Key, UseLocalAutoFocus = useLocal };
                 saved.Create();
                 var node = new LocalCameraNode((request, _) =>
                 {
@@ -136,11 +143,23 @@ public sealed class LocalCameraRepeatParameterTests
                 node.Create();
                 Assert.False(node.ShowFocusMode);
                 scope.Device.Config.MotorConfig.IsUseMotor = enabled;
-                node.OnLoadNode(STNodeSavedState.Parse(saved.GetSaveData()).Properties);
+                var properties = STNodeSavedState.Parse(saved.GetSaveData()).Properties;
+                properties.Remove(nameof(LocalCameraNode.AutoFocusJson));
+                if (!useLocal) properties.Remove(nameof(LocalCameraNode.UseLocalAutoFocus));
+                node.OnLoadNode(properties);
                 Assert.Equal(mode, node.FocusMode);
-                Assert.Equal(template.Key, node.AutoFocusTemplateName);
+                Assert.Equal(enabled || useLocal ? "" : saved.AutoFocusTemplateName, node.AutoFocusTemplateName);
+                if (enabled && !useLocal)
+                {
+                    Assert.Equal(LocalAutoFocusParameters.FromTemplate(template.Value), LocalAutoFocusParameters.FromJson(node.AutoFocusJson));
+                    Assert.Equal(node.AutoFocusJson, System.Text.Encoding.UTF8.GetString(
+                        STNodeSavedState.Parse(node.GetSaveData()).Properties[nameof(LocalCameraNode.AutoFocusJson)]));
+                    TemplateAutoFocus.Params = [];
+                }
+                else Assert.Empty(node.AutoFocusJson);
+                Assert.Equal(useLocal, node.UseLocalAutoFocus);
                 Assert.Equal(enabled, node.ShowFocusMode);
-                Assert.Equal(enabled, node.ShowAutoFocusTemplate);
+                Assert.Equal(enabled, node.ShowFocusSource);
 
                 var action = new CVStartCFC("camera-focus-mode") { PersistResults = false };
                 using var resources = action.RuntimeResources;
@@ -150,23 +169,29 @@ public sealed class LocalCameraRepeatParameterTests
                     payload = JObject.Parse(args.SendPayload);
                     node.FocusMode = LocalCameraFocusMode.FocusDisabled;
                     template.Value.MaxPosition += 1000;
+                    display.LocalAutoFocusJson = "";
                 };
                 int maximum = template.Value.MaxPosition;
                 node.GetAllInputOptions().Single().ReceiveData(action);
                 var request = requestReady.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
                 Assert.NotNull(payload);
                 Assert.Equal((int)mode, payload.Value<int>(nameof(LocalCameraNode.FocusMode)));
-                Assert.Equal(enabled ? template.Key : null, payload.Value<string>(nameof(LocalCameraNode.AutoFocusTemplateName)));
+                Assert.Null(payload.Value<string>(nameof(LocalCameraNode.AutoFocusTemplateName)));
                 Assert.Equal(resources.StopToken, request.Stop);
                 if (enabled)
                 {
                     Assert.NotNull(request.AutoFocus);
-                    Assert.Equal(maximum, request.AutoFocus.Maximum);
+                    Assert.Equal(useLocal ? 190000 : maximum, request.AutoFocus.Maximum);
+                    Assert.Equal(useLocal ? 732 : (int?)null, request.AutoFocus.MaxDiffStepOverride);
                     Assert.Equal(mode == LocalCameraFocusMode.FineFocus, request.AutoFocus.FineOnly);
                 }
                 else Assert.Null(request.AutoFocus);
             }
-            finally { TemplateAutoFocus.Params = previousTemplates; }
+            finally
+            {
+                TemplateAutoFocus.Params = previousTemplates;
+                DisplayConfigManager.Instance.Configs.TryRemove(template.Key, out _);
+            }
         });
     }
 
@@ -208,8 +233,6 @@ public sealed class LocalCameraRepeatParameterTests
             }
             Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(node.GetAllInputOptions().Single()));
             Assert.Equal(ConnectionStatus.Connected, node.GetAllOutputOptions().Single().ConnectOption(end.m_in_start));
-            var finished = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-            control.Finished += (_, result) => finished.TrySetResult(result);
             int published = 0;
             using var subscription = ResultMessageBus.Default.Subscribe(message =>
             {
@@ -220,10 +243,10 @@ public sealed class LocalCameraRepeatParameterTests
             CVFileReadCache.IsEnabled = true;
             try
             {
-                Assert.True(control.TryStartNode(start.NodeName, serialNumber));
+                var run = control.StartReadyRun(start.NodeName, serialNumber);
                 Assert.True(enteredCapture.Wait(TimeSpan.FromSeconds(10)));
-                control.StopNode(start.NodeName, serialNumber);
-                Assert.Equal(StatusTypeEnum.Canceled, finished.Task.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult().Status);
+                control.Stop();
+                Assert.Equal(FlowStatus.Canceled, run.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult().Status);
                 Assert.True(captureStop.IsCancellationRequested);
                 releaseCapture.Set();
                 Assert.True(SpinWait.SpinUntil(() =>
@@ -258,6 +281,8 @@ public sealed class LocalCameraRepeatParameterTests
         {
             Device = (DeviceCamera)RuntimeHelpers.GetUninitializedObject(typeof(DeviceCamera));
             Device.Config = new ConfigCamera();
+            typeof(DeviceCamera).GetField("<CameraBackend>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
+                .SetValue(Device, new CameraBackendState(true));
             Device.SysResourceModel = new SysResourceModel { Code = "LOCAL.CAMERA.REPEAT.TEST" };
             var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
             manager.DeviceServices = [Device];

@@ -1,4 +1,5 @@
 using ColorVision.Engine;
+using ColorVision.Engine.FlowProcessing.Editor;
 using ColorVision.Engine.FlowProcessing.Editor.NodeConfiguration;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.PropertyEditor;
@@ -7,7 +8,6 @@ using ColorVision.Engine.Services.Devices.Camera.Templates.AutoExpTimeParam;
 using ColorVision.Engine.Services.Devices.Camera.Templates.CameraRunParam;
 using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.PhyCameras.Configs;
-using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Jsons.AAFindPoints;
 using ColorVision.Engine.Templates.POI;
@@ -21,6 +21,7 @@ using Newtonsoft.Json.Linq;
 using ST.Library.UI.NodeEditor;
 using System.Collections;
 using System.ComponentModel;
+using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
@@ -33,6 +34,34 @@ namespace ColorVision.UI.Tests;
 
 public sealed class CompatibilityCameraPropertyEditorTests
 {
+    [Fact]
+    public void PoiIndexIsEditableInTheInspector() => WpfTestHost.Invoke(() =>
+    {
+        using var resources = new EditorResources();
+#pragma warning disable CS0618 // POI analysis is still editable in saved flows.
+        var analysis = new POIAnalysisNode { ZIndex = 2 };
+#pragma warning restore CS0618
+        analysis.Create();
+
+        var indexRow = Assert.Single(Rows(analysis, false), row => IsRow(row, nameof(analysis.ZIndex)));
+        var index = Assert.Single(indexRow.Children.OfType<TextBox>());
+        Assert.Equal("2", index.Text);
+        index.SetCurrentValue(TextBox.TextProperty, "3");
+        index.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+        Assert.Equal(3, analysis.ZIndex);
+
+        static bool IsRow(DockPanel row, string name) => row.Tag is PropertyInfo property && property.Name == name;
+
+        static DockPanel[] Rows(STNode node, bool advanced)
+        {
+            var options = FlowNodePropertyMetadataProvider.GetInspectorOptions(useCompactLabels: true);
+            options.ShowAdvancedProperties = advanced;
+            var form = PropertyEditorHelper.GenPropertyEditorControl(node, PropertyEditorHelper.GetResourceManager(node),
+                metadataProvider: FlowNodePropertyMetadataProvider.Instance, advancedOptions: options);
+            return form.Children.OfType<StackPanel>().SelectMany(group => group.Children.OfType<DockPanel>()).ToArray();
+        }
+    });
+
     [Fact]
     public void DeviceCommandPanelExcludesPhysicalSpectrumManagerOnlyInTheConfiguredHost() => WpfTestHost.Invoke(() =>
     {
@@ -181,52 +210,75 @@ public sealed class CompatibilityCameraPropertyEditorTests
         finally { TemplateCameraRunParam.Params = originalTemplates; }
     });
 
-    [Fact]
-    public void DirectCalibrationEditorDisplaysAndCanClearUnavailableTemplateWithoutADevice() => WpfTestHost.Invoke(() =>
+    [Theory]
+    [InlineData("zh-CN", "电机位", "相对位移")]
+    [InlineData("zh-Hant", "馬達位置", "相對位移")]
+    [InlineData("en-US", "Motor position", "Offset")]
+    public void CameraMotorCommandsKeepLegacyValuesAndShowOnlyActiveSettings(string culture, string motorLabel, string offsetLabel) => WpfTestHost.Invoke(() =>
     {
         using var resources = new EditorResources();
-        var node = new LVCameraNode { DeviceCode = string.Empty, CaliTempName = "unavailable-calibration" };
-        DockPanel panel = new CalibrationTemplatePropertiesEditor().GenProperties(typeof(LVCameraNode).GetProperty(nameof(LVCameraNode.CaliTempName))!, node);
+        CultureInfo previous = CultureInfo.CurrentUICulture;
         try
         {
-            var grid = Assert.IsType<Grid>(Assert.Single(panel.Children));
-            var combo = Assert.Single(grid.Children.OfType<HandyControl.Controls.ComboBox>());
-            var missing = Assert.IsType<TemplateSelectionDisplay.MissingTemplate>(combo.SelectedItem);
-            Assert.Equal(EngineLocalization.Format($"找不到模板：{node.CaliTempName}"), combo.Text);
-            Assert.Equal(missing.Key, combo.ToolTip);
-            Assert.Equal("unavailable-calibration", node.CaliTempName);
-            Assert.False(Assert.Single(grid.Children.OfType<Button>()).IsEnabled);
-            combo.SelectedItem = null;
-            Assert.Equal(string.Empty, node.CaliTempName);
+            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
+            var node = new CamMotorNode();
+            node.Create();
+            node.OnLoadNode(new Dictionary<string, byte[]>
+            {
+                ["RunType"] = Encoding.UTF8.GetBytes("焦距"),
+                ["IsAbs"] = Encoding.UTF8.GetBytes("True"),
+                ["Position"] = Encoding.UTF8.GetBytes("150000"),
+                ["Aperture"] = Encoding.UTF8.GetBytes("4")
+            });
+            DockPanel Row(string name) => PropertyEditorHelper.GenProperties(typeof(CamMotorNode).GetProperty(name)!, node);
+            var command = Assert.Single(Row(nameof(node.RunType)).Children.OfType<ComboBox>());
+            var absolute = Row(nameof(node.IsAbs));
+            var position = Row(nameof(node.Position));
+            var aperture = Row(nameof(node.Aperture));
+            var focus = Row(nameof(node.AutoFocusJson));
+            var action = new FlowEngineLib.Base.CVStartCFC("SYNTHETIC-MOTOR-COMMAND");
+            using var runtime = action.RuntimeResources;
+            var getRequest = typeof(CamMotorNode).GetMethod("getBaseEventData", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            object Request() => getRequest.Invoke(node, [action])!;
+            void CheckRows(Visibility move, Visibility iris, Visibility autoFocus)
+            {
+                Assert.Equal(move, absolute.Visibility);
+                Assert.Equal(move, position.Visibility);
+                Assert.Equal(iris, aperture.Visibility);
+                Assert.Equal(autoFocus, focus.Visibility);
+            }
+
+            Assert.Equal(motorLabel, FlowNodePropertyMetadataProvider.Instance.GetDisplayName(typeof(CamMotorNode).GetProperty(nameof(node.Position))!));
+            Assert.Equal(motorLabel, Assert.IsType<KeyValuePair<CamMotorRunType, string>>(command.SelectedItem).Value);
+            Assert.Equal($"{motorLabel} 150000", node.GetCompactSummary());
+            CheckRows(Visibility.Visible, Visibility.Collapsed, Visibility.Collapsed);
+            var absoluteMove = Assert.IsType<FocusPosData>(Request());
+            Assert.Equal((150000, true), (absoluteMove.nPosition, absoluteMove.bAbs));
+
+            command.SetCurrentValue(Selector.SelectedValueProperty, CamMotorRunType.自动对焦);
+            CheckRows(Visibility.Collapsed, Visibility.Collapsed, Visibility.Visible);
+            Assert.IsType<AutoFocusData>(Request());
+            Assert.DoesNotContain("150000", node.GetCompactSummary());
+            command.SetCurrentValue(Selector.SelectedValueProperty, CamMotorRunType.光圈);
+            CheckRows(Visibility.Collapsed, Visibility.Visible, Visibility.Collapsed);
+            Assert.Equal(4f, Assert.IsType<FocusApertureData>(Request()).dPosition);
+
+            node.RunType = CamMotorRunType.焦距;
+            CheckRows(Visibility.Visible, Visibility.Collapsed, Visibility.Collapsed);
+            Assert.Equal(CamMotorRunType.焦距, command.SelectedValue);
+            Assert.Equal(150000, node.Position);
+            node.IsAbs = false;
+            node.Position = -100;
+            Assert.Equal($"{offsetLabel} -100", node.GetCompactSummary());
+            var relative = Assert.IsType<FocusPosData>(Request());
+            Assert.Equal((-100, false), (relative.nPosition, relative.bAbs));
+            var saved = STNodeSavedState.Parse(node.GetSaveData()).Properties;
+            Assert.Equal("焦距", Encoding.UTF8.GetString(saved["RunType"]));
+            Assert.Equal("-100", Encoding.UTF8.GetString(saved["Position"]));
+            Assert.Equal("False", Encoding.UTF8.GetString(saved["IsAbs"]));
+            Assert.DoesNotContain(nameof(CamMotorNode.AutoFocusJson), saved.Keys);
         }
-        finally { panel.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent)); }
-    });
-
-    [Fact]
-    public void CalibrationManagerButtonOpensAtTheSelectedTemplate() => WpfTestHost.Invoke(() =>
-    {
-        using var resources = new EditorResources();
-        var template = new CalibrationWithManagerEditor();
-        template.TemplateParams.Add(new TemplateModel<CalibrationParam>("calibration0", new CalibrationParam()));
-        var selectedTemplate = new TemplateModel<CalibrationParam>("calibration1", new CalibrationParam());
-        template.TemplateParams.Add(selectedTemplate);
-        var node = new LocalCameraNode { CalibTempName = selectedTemplate.Key };
-        PropertyInfo property = typeof(LocalCameraNode).GetProperty(nameof(LocalCameraNode.CalibTempName))!;
-        DockPanel panel = FlowNodePropertyEditorRegistration.CreateTemplateEditor(
-            property, node, () => template, refreshPropertyName: null, hasDirectTemplateEditor: false);
-        var grid = Assert.IsType<Grid>(Assert.Single(panel.Children));
-        var combo = Assert.Single(grid.Children.OfType<HandyControl.Controls.ComboBox>());
-        var manager = Assert.Single(grid.Children.OfType<Button>());
-
-        Assert.Same(selectedTemplate, combo.SelectedItem);
-        Assert.True(manager.IsEnabled);
-        manager.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Assert.Equal(1, template.OpenedIndex);
-        Assert.Same(selectedTemplate, combo.SelectedItem);
-        Assert.Equal(selectedTemplate.Key, node.CalibTempName);
-
-        combo.SelectedItem = null;
-        Assert.True(manager.IsEnabled);
+        finally { CultureInfo.CurrentUICulture = previous; }
     });
 
     [Fact]
@@ -405,19 +457,6 @@ public sealed class CompatibilityCameraPropertyEditorTests
         [PropertyEditorType] public int Attempts { get; set; } = 3;
     }
 
-    private sealed class CalibrationWithManagerEditor : ITemplate<CalibrationParam>
-    {
-        public int? OpenedIndex { get; private set; }
-
-        public override Window CreateManagerWindow(int selectedIndex = 0)
-        {
-            OpenedIndex = selectedIndex;
-            var window = new Window { Width = 1, Height = 1, Opacity = 0, ShowInTaskbar = false };
-            window.Loaded += (_, _) => window.Close();
-            return window;
-        }
-    }
-
     private sealed class EditorResources : IDisposable
     {
         private readonly Dictionary<string, object> replacements = new()
@@ -429,6 +468,7 @@ public sealed class CompatibilityCameraPropertyEditorTests
             ["ComboBox.Small"] = new Style(typeof(ComboBox)),
             ["TextBox.Small"] = new Style(typeof(TextBox)),
             ["bool2VisibilityConverter"] = new BooleanToVisibilityConverter(),
+            ["enum2VisibilityConverter"] = new ColorVision.Themes.Converter.EnumToVisibilityConverter(),
             ["ComboBoxPlus.Small"] = new Style(typeof(HandyControl.Controls.ComboBox)),
             ["DrawingImageEdit"] = new DrawingImage()
         };

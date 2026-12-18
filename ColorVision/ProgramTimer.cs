@@ -22,13 +22,18 @@ namespace ColorVision
         string? Stage,
         string? Component,
         DateTimeOffset? StartedAt,
-        int? ProcessId);
+        int? ProcessId)
+    {
+        internal bool WasLoadingPlugins =>
+            string.Equals(Stage, "LoadingPlugins", StringComparison.OrdinalIgnoreCase) ||
+            string.Equals(Stage, "LoadingPlugin", StringComparison.OrdinalIgnoreCase);
+    }
 
     public class StartupRegistryChecker
     {
         public static StartupRegistryChecker Instance => new StartupRegistryChecker();
 
-        private const string RegistryPath = @"Software\ColorVision\ColorVision";
+        internal const string RegistryPath = @"Software\ColorVision\ColorVision";
         private const string StartupAttemptsSubKey = "StartupAttempts";
         private const string LegacyStartupFlagKey = "Running";
         private static readonly string InstallationKey = ColorVision.Update.ExitUpdateHandoff.GetInstallationKey(AppDomain.CurrentDomain.BaseDirectory);

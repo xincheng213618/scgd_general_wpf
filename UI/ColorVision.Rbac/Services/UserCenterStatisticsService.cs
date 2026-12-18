@@ -30,7 +30,7 @@ namespace ColorVision.Rbac.Services
     /// </summary>
     public static class UserCenterStatisticsService
     {
-        // 与 Engine.Templates.Flow.FlowStatus.Completed 的持久化值保持一致，避免 UI 模块反向依赖 Engine。
+        // 与 FlowEngineLib.FlowStatus.Completed 的持久化值保持一致，避免 UI 模块反向依赖 Engine。
         private const int CompletedResultCode = 6;
 
         private const string DailyQuerySql = """

@@ -36,6 +36,13 @@
                 </DataTrigger>
             </Style.Triggers>
         </Style>
+        <Style x:Key="FlowToolbarModeIcon" TargetType="TextBlock">
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding IsChecked, RelativeSource={RelativeSource AncestorType=ToggleButton}}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource CV.Accent.Primary}"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
         <DataTemplate x:Key="FlowListTemplate">
             <Grid x:Name="FlowListLayout" Margin="20,63,20,16" HorizontalAlignment="Center">
                 <Grid.Resources>
@@ -570,79 +577,27 @@
                   VerticalAlignment="Top"
                   Panel.ZIndex="20">
                 <Border Style="{StaticResource FlowFloatingToolbarSurfaceStyle}"/>
-                <StackPanel Orientation="Horizontal" Margin="5">
-                    <ToggleButton x:Name="FlowViewSelector" Width="38" Height="32" Margin="2,0,6,0"
+                <StackPanel Orientation="Horizontal" Margin="5" TextElement.FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" TextElement.FontSize="16">
+                    <ToggleButton x:Name="FlowViewSelector" Style="{DynamicResource CV.Button.ToolbarToggle}"
                                   AutomationProperties.Name="{engine:EngineLang Flow_ViewSelector_List}"
                                   AutomationProperties.HelpText="{engine:EngineLang Flow_ViewSelector_ShowList}"
                                   ToolTip="{engine:EngineLang Flow_ViewSelector_ShowList}"
-                                  Visibility="Collapsed" FocusVisualStyle="{x:Null}" Click="FlowViewSelector_Click">
-                        <ToggleButton.Template>
-                            <ControlTemplate TargetType="ToggleButton">
-                                <Border x:Name="ModeSurface" Background="{DynamicResource CV.Surface.Control}"
-                                        BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="1"
-                                        CornerRadius="6" SnapsToDevicePixels="True">
-                                    <Grid IsHitTestVisible="False">
-                                        <Border x:Name="ModeFeedback" Background="{DynamicResource CV.Text.Primary}"
-                                                CornerRadius="5" Opacity="0"/>
-                                        <Grid Width="20" Height="20" HorizontalAlignment="Center" VerticalAlignment="Center">
-                                            <Path x:Name="ModeListLines" Data="M 8,5 H 17.5 M 8,10 H 17.5 M 8,15 H 17.5"
-                                                  Stroke="{DynamicResource CV.Text.Primary}" StrokeThickness="1.6"
-                                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
-                                            <Path x:Name="ModeListBullets" Stroke="{DynamicResource CV.Text.Primary}"
-                                                  StrokeThickness="1.4" Fill="Transparent">
-                                                <Path.Data>
-                                                    <GeometryGroup>
-                                                        <EllipseGeometry Center="3.5,5" RadiusX="1.25" RadiusY="1.25"/>
-                                                        <EllipseGeometry Center="3.5,10" RadiusX="1.25" RadiusY="1.25"/>
-                                                        <EllipseGeometry Center="3.5,15" RadiusX="1.25" RadiusY="1.25"/>
-                                                    </GeometryGroup>
-                                                </Path.Data>
-                                            </Path>
-                                        </Grid>
-                                    </Grid>
-                                </Border>
-                                <ControlTemplate.Triggers>
-                                    <Trigger Property="IsChecked" Value="True">
-                                        <Setter TargetName="ModeSurface" Property="Background" Value="{DynamicResource CV.Tag.Background}"/>
-                                        <Setter TargetName="ModeSurface" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
-                                        <Setter TargetName="ModeFeedback" Property="Background" Value="{DynamicResource CV.Accent.Primary}"/>
-                                        <Setter TargetName="ModeListLines" Property="Stroke" Value="{DynamicResource CV.Accent.Primary}"/>
-                                        <Setter TargetName="ModeListBullets" Property="Stroke" Value="{DynamicResource CV.Accent.Primary}"/>
-                                        <Setter TargetName="ModeListBullets" Property="Fill" Value="{DynamicResource CV.Accent.Primary}"/>
-                                    </Trigger>
-                                    <Trigger Property="IsMouseOver" Value="True">
-                                        <Setter TargetName="ModeFeedback" Property="Opacity" Value="0.07"/>
-                                    </Trigger>
-                                    <Trigger Property="IsPressed" Value="True">
-                                        <Setter TargetName="ModeFeedback" Property="Opacity" Value="0.14"/>
-                                    </Trigger>
-                                    <Trigger Property="IsKeyboardFocused" Value="True">
-                                        <Setter TargetName="ModeSurface" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
-                                        <Setter TargetName="ModeSurface" Property="BorderThickness" Value="2"/>
-                                    </Trigger>
-                                    <Trigger Property="IsEnabled" Value="False">
-                                        <Setter TargetName="ModeSurface" Property="Opacity" Value="0.45"/>
-                                    </Trigger>
-                                </ControlTemplate.Triggers>
-                            </ControlTemplate>
-                        </ToggleButton.Template>
+                                  Visibility="Collapsed" Click="FlowViewSelector_Click">
+                        <TextBlock Text="&#xE8FD;" Style="{StaticResource FlowToolbarModeIcon}"/>
                     </ToggleButton>
+                    <Border Width="1" Height="16" Margin="5,0" Background="{DynamicResource CV.Border.Control}"
+                            Visibility="{Binding Visibility, ElementName=FlowViewSelector}"/>
                     <ContentPresenter Content="{Binding ToolbarContent, RelativeSource={RelativeSource AncestorType={x:Type local:FlowEditorCanvas}}}"
                                       VerticalAlignment="Center"/>
-                    <ToggleButton x:Name="CanvasDragLockButton"
-                                  Width="34"
-                                  Height="32"
-                                  Margin="2,0"
-                                  Padding="3"
-                                  IsChecked="True"
-                                  ToolTip="{engine:EngineLang Key='切换画布拖动/框选'}"
-                                  Checked="CanvasDragLockButton_Checked"
-                                  Unchecked="CanvasDragLockButton_Unchecked">
-                        <TextBlock FontFamily="Segoe MDL2 Assets"
-                                   FontSize="16"
-                                   Foreground="{DynamicResource GlobalTextBrush}">
+                    <Border Width="1" Height="16" Margin="5,0" Background="{DynamicResource CV.Border.Control}"
+                            Visibility="{Binding Visibility, ElementName=CanvasDragLockButton}"/>
+                    <ToggleButton x:Name="CanvasDragLockButton" Style="{DynamicResource CV.Button.ToolbarToggle}"
+                                  IsChecked="True" ToolTip="{engine:EngineLang Key='切换画布拖动/框选'}"
+                                  AutomationProperties.Name="{engine:EngineLang Key='切换画布拖动/框选'}"
+                                  Checked="CanvasDragLockButton_Checked" Unchecked="CanvasDragLockButton_Unchecked">
+                        <TextBlock>
                             <TextBlock.Style>
-                                <Style TargetType="TextBlock">
+                                <Style TargetType="TextBlock" BasedOn="{StaticResource FlowToolbarModeIcon}">
                                     <Setter Property="Text" Value="&#xE785;"/>
                                     <Style.Triggers>
                                         <DataTrigger Binding="{Binding IsChecked, ElementName=CanvasDragLockButton}" Value="True">

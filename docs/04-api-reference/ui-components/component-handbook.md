@@ -29,7 +29,7 @@ related: ["ui.index","ui.publishing","algorithms.platform","delivery.index"]
 | `ColorVision.ImageEditor.dll` | `ImageView`、绘图图元、工具发现、结果 overlay、伪彩、CIE、3D、实时图像 | 工具初始化副作用、overlay 坐标和图像缩放不一致 | [ColorVision.ImageEditor](./ColorVision.ImageEditor.md) |
 | `ColorVision.UI.Desktop` | 设置、向导、插件市场、下载器、第三方应用、反馈和诊断窗口 | 被误认为主程序入口；实际主程序仍在 `ColorVision/` | [ColorVision.UI.Desktop](./ColorVision.UI.Desktop.md) |
 | `ColorVision.Solution.dll` | 工作区、文件树、编辑器、AvalonDock 公共主题、终端 | 把 Engine 流程或客户业务塞进工作区壳层 | [ColorVision.Solution](./ColorVision.Solution.md) |
-| `ColorVision.ImageTools.dll` | 多图查看、缩略图缓存、景深融合和 Solution 菜单贡献 | 把通用图像工具重新耦合进 Solution | [ColorVision.ImageTools](./ColorVision.ImageTools.md) |
+| `ColorVision.ImageTools.dll` | 景深融合窗口和 Solution 文件夹菜单贡献 | 把通用图像工具重新耦合进 Solution | [ColorVision.ImageTools](./ColorVision.ImageTools.md) |
 | `ColorVision.Rbac.dll` | 本地账户、角色、权限、会话和审计窗口 | 把细权限误写成全产品统一网关 | [RBAC 模块](../../03-architecture/security/rbac.md) |
 
 ## 依赖方向
@@ -44,7 +44,7 @@ related: ["ui.index","ui.publishing","algorithms.platform","delivery.index"]
 
 | 检查项 | 判断依据 |
 | --- | --- |
-| 目标框架 | 验证消费方与包内资产兼容，不要求所有 `TargetFramework(s)` 字符串等于主程序。部分 UI 库同时面向 .NET 8/10 Windows，`Algorithms` 面向 `net8.0;net10.0`，`ImageEditor` 等窗口库使用自己的 Windows TFM |
+| 目标框架 | `Algorithms` 仅面向 `net10.0`。WPF 共享库使用 .NET 10 的 Windows TFM，具体后缀以各项目文件为准。使用新包的项目需升级到兼容目标框架 |
 | 平台 | 中立 TFM 不解除仓库的宿主 x64 策略；FileIO 的独立 AnyCPU 例外见[构建平台与制品边界](../../02-developer-guide/README.md) |
 | 版本与签名 | 按根 props、`UI/Directory.Build.props` 和项目覆写后的最终值判断，`Themes` 有自己的版本；不要求 UI 包与主程序版本号相同。保留存在签名密钥时的强名称规则，公开签名变更另核对实际消费者 |
 | 资源与依赖 | 核对 NuGet 资产和宿主输出中需要的 XAML、图标、shader、CIE 数据及 native runtime；项目引用存在不证明依赖和资源已交付。插件共享文件去重由插件打包规则负责 |

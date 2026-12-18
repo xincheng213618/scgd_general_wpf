@@ -338,7 +338,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         private static bool IsStopped(CVTransAction trans)
         {
             CVStartCFC action = trans.trans_action;
-            return trans.IsCanceled || action.RuntimeResources.IsDisposed || action.IsDel || action.TryGetStopStatus(out _);
+            return trans.IsCanceled || action.ShouldStop;
         }
 
         private bool TryBuildProcessStartInfo(CVStartCFC start, out ProcessStartInfo startInfo, out string displayCommand, out string errorMessage)

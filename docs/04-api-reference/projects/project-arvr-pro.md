@@ -4,7 +4,7 @@ knowledge_type: "reference"
 status: "current"
 summary: "ARVRPro 项目入口、Socket 自动化、输出与历史结果查询；流程组、实例 Recipe 和 Demura 各有对应操作主题。"
 aliases: ["现场数据库离线查看", "打开现场数据", "打开资料文件夹", "ArvrOfflineDataSource", "ARVR 历史原图删了还能看结果吗", "保存结果图会不会重复画标记", "ProjectARVRPro", "ResultImageFileCandidates", "SavedSourceImageFileName", "SavedResultImageFileName", "结果统计", "平均单侧运行时间", "平均全批次运行时间", "统计日期记忆", "CycleTimeStatisticsWindow", "ARVR 项目", "算法实证", "同图算法比对"]
-code_paths: ["Projects/ProjectARVRPro/Offline/", "Projects/ProjectARVRPro/ARVRWindow.xaml", "Projects/ProjectARVRPro/TestResultViewWindow.xaml", "Projects/ProjectARVRPro/ThunderbirdSerialDebugWindow.xaml", "Projects/ProjectARVRPro/ARVRWindow.xaml.cs", "Projects/ProjectARVRPro/FlowRuntimeEstimateCache.cs", "Projects/ProjectARVRPro/FlowRunningNodeTracker.cs", "Projects/ProjectARVRPro/ResultImagePresentation.cs", "Projects/ProjectARVRPro/ProjectARVRReuslt.cs", "Projects/ProjectARVRPro/ViewResultManager.cs", "Projects/ProjectARVRPro/Services/SocketControl.cs", "Projects/ProjectARVRPro/Services/SwitchGroupSocket.cs", "Projects/ProjectARVRPro/Services/RunAllSocket.cs", "Projects/ProjectARVRPro/Flow/ExternalImageSwitchNode.cs", "Projects/ProjectARVRPro/CycleTimeStatisticsWindow.xaml", "Projects/ProjectARVRPro/CycleTimeStatisticsWindow.xaml.cs", "Projects/ProjectARVRPro/ResultStatisticsTheme.xaml", "Projects/ProjectARVRPro/ResultStatistics.cs", "Projects/ProjectARVRPro/ResultTimeline.cs", "Projects/ProjectARVRPro/ProjectARVRProConfig.cs", "Projects/ProjectARVRPro/AlgorithmEvidence", "UI/ColorVision.ImageEditor/Algorithms/Evidence"]
+code_paths: ["Projects/ProjectARVRPro/Offline/", "Projects/ProjectARVRPro/ARVRWindow.xaml", "Projects/ProjectARVRPro/TestResultViewWindow.xaml", "Projects/ProjectARVRPro/ThunderbirdSerialDebugWindow.xaml", "Projects/ProjectARVRPro/ARVRWindow.xaml.cs", "Projects/ProjectARVRPro/ArvrFlowBatchReceipt.cs", "Projects/ProjectARVRPro/FlowRuntimeEstimateCache.cs", "Projects/ProjectARVRPro/FlowRunningNodeTracker.cs", "Projects/ProjectARVRPro/ResultImagePresentation.cs", "Projects/ProjectARVRPro/ProjectARVRReuslt.cs", "Projects/ProjectARVRPro/ViewResultManager.cs", "Projects/ProjectARVRPro/Services/SocketControl.cs", "Projects/ProjectARVRPro/Services/SwitchGroupSocket.cs", "Projects/ProjectARVRPro/Services/RunAllSocket.cs", "Projects/ProjectARVRPro/Flow/ExternalImageSwitchNode.cs", "Projects/ProjectARVRPro/CycleTimeStatisticsWindow.xaml", "Projects/ProjectARVRPro/CycleTimeStatisticsWindow.xaml.cs", "Projects/ProjectARVRPro/ResultStatisticsTheme.xaml", "Projects/ProjectARVRPro/ResultStatistics.cs", "Projects/ProjectARVRPro/ResultTimeline.cs", "Projects/ProjectARVRPro/ProjectARVRProConfig.cs", "Projects/ProjectARVRPro/AlgorithmEvidence", "UI/ColorVision.ImageEditor/Algorithms/Evidence"]
 related: ["projects.index","projects.arvr-pro-demo","projects.arvr-pro-protocol","projects.arvr-pro-processes","projects.arvr-pro-demura","projects.capabilities"]
 ---
 
@@ -50,13 +50,13 @@ related: ["projects.index","projects.arvr-pro-demo","projects.arvr-pro-protocol"
 
 外部系统发送 `ProjectARVRInit`，或用户在窗口输入 SN 后，`ARVRWindow` 选择当前 `ProcessGroup` 并找到下一个启用的 `ProcessMeta`。步骤启用 `PictureSwitchConfig` 时先切图，再运行绑定的 FlowEngine 模板。该次启动选定的处理实例通过 `IProcess.Execute(ctx)` 读取 Engine 结果并应用自身 Recipe，最后写入 `ObjectiveTestResult`，按配置保存 SQLite、CSV、Legacy CSV、客户 XLSX，并通过 Socket 返回下一步或最终结果。
 
-上方“测试”按钮在单流程实际运行时显示“停止”；启动准备和结果收尾期间暂不可点击。点击“停止”调用现有流程停止接口，再以 `Failed`、原因“用户停止测试”进入同一单流程失败处理，执行解析器失败处理、保存失败结果和整组汇总，并按 `AllowTestFailures` 决定发送下一项 `SwitchPG` 或结束测试。停止与自然结束重叠时只收尾一次，迟到的旧流程结束事件不能影响下一轮。“一键执行”仍使用原有执行路径，上方按钮在该路径中不提供停止操作。
+上方“测试”按钮在单流程实际运行时显示“停止”，启动准备和结果收尾期间暂不可点击。手动停止只取消本批次的令牌，仍等待该批次的 `FlowEngineRun.Completion`。停止生效时，本次运行按 `Canceled` 收尾，即使启用 `AllowTestFailures` 也不再发送下一项 `SwitchPG`。若引擎已提交结果，延迟送达的通知保留原终态，同一次运行只收尾一次。实际执行失败仍按 `AllowTestFailures` 决定是否继续。“一键执行”期间上方按钮不提供停止操作。工站准备、执行及收尾期间拒绝起点直接启动。空闲时由起点命令启动的图也可用此按钮停止，停止操作只绑定当时的运行。
 
 节点诊断由 `FlowNodeExecutionRecorder` 按运行编号收尾，旧流程的迟到事件不能关闭新一轮。新批次启动前会收尾停止流程的残留记录。诊断落库超时或失败记日志，操作员可继续启动下一轮。
 
 单步和一键执行共用 `ViewResultManagerConfig.CreateFlowCode`。按 `CodeUseSN` 拼接 SN 与 `CodeDateFormat` 时间部分，规范为 Windows 文件名片段，再加 16 位随机十六进制后缀。设置页拒绝保存空白时间格式，旧空配置加载时使用 `yyyyMMdd'T'HHmmss.fffffff`。预处理、Flow、算法、解析、回调和诊断与 MySQL 批次共用 `Code`，MySQL 保留 `idx_code` 唯一索引。
 
-创建批次时捕获 MySQL 连接。支持批次绑定的宿主用该批次启动。终态按批次 ID 和 `Code` 匹配，只更新状态、耗时与结果。后处理的主记录、明细、采集图和尺寸回填沿用原库，即使运行中切库。原库不可读或原批次缺失时报告失败。旧宿主沿用已有启动接口，若启动前已发现切库则拒绝启动。
+`BatchResultMasterDao.InsertForFlow` 创建批次并捕获 MySQL 连接，`StartMeasurementAsync` 在派发节点前绑定该批次。终态按批次 ID 和 `Code` 匹配，只更新状态、耗时与结果。后处理的主记录、明细、采集图和尺寸回填沿用原库，即使运行中切库。原库不可读或原批次缺失时报告失败。
 
 “ARVR结果查看”后处理沿用 Engine 批次的原库。SQLite 已存结果只有数据库来源、批次 ID、Code 和流程名都匹配时才可直接复用。来源由服务器、端口和库名生成，不含凭据。新重放的步骤、压缩正文和摘要在同一事务写入。同一原始流程重复打开时复用已存结果，重放不计入完成批次统计。旧记录缺少来源时从能够确认的原库重新解析。主窗口和结果统计的“流程结果查询”继续核对 MySQL 批次的来源与身份。“流程分析”按本地 `BatchId + Code` 读取 `FlowNodeRecords.db`。清空 MySQL 后仍可查看留存的诊断。旧结果缺少 Code 时，以同一批次 ID 下唯一匹配产品 SN 或 `SN_` 前缀的运行编号打开，缺失或歧义会提示。
 

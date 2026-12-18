@@ -3,9 +3,6 @@
 using ColorVision.Common.MVVM;
 using cvColorVision;
 using Newtonsoft.Json;
-using ScottPlot;
-using ScottPlot.DataSources;
-using ScottPlot.Plottables;
 using Spectrum.Data;
 using Spectrum.View;
 using System.ComponentModel;
@@ -16,6 +13,9 @@ namespace Spectrum.Models
 
     public class ViewResultSpectrum : ViewModelBase
     {
+        internal SpectrumRecordKey? RecordKey { get; set; }
+        internal SpectrumMeasurementIdentity? Measurement { get; set; }
+
         [DisplayName("序号")]
         public int Id { get; set; }
         [DisplayName("测量时间")]
@@ -26,29 +26,8 @@ namespace Spectrum.Models
         public string Batch { get; set; }
         public int? BatchID { get; set; }
 
-        private Scatter? _scatterPlot;
-        private Scatter? _absoluteScatterPlot;
+        internal int SpectrumRevision { get; private set; }
         private IReadOnlyList<SpectralData>? _spectralDatas;
-
-        [JsonIgnore]
-        public Scatter ScatterPlot
-        {
-            get
-            {
-                EnsurePlotsCreated();
-                return _scatterPlot!;
-            }
-        }
-
-        [JsonIgnore]
-        public Scatter AbsoluteScatterPlot
-        {
-            get
-            {
-                EnsurePlotsCreated();
-                return _absoluteScatterPlot!;
-            }
-        }
 
         [JsonIgnore]
         public IReadOnlyList<SpectralData> SpectralDatas => _spectralDatas ??= CreateSpectralDatas();
@@ -60,7 +39,15 @@ namespace Spectrum.Models
         [Browsable(false), JsonIgnore]
         public string? AcquisitionDeviceCode { get; set; }
         [Browsable(false), JsonIgnore]
-        public bool? AcquisitionFluxMode { get; set; }
+        public bool? AcquisitionFluxMode
+        {
+            // Preserve the existing public display flag for plug-in consumers.
+            get => DisplayFluxMode;
+            set => OriginalFluxMode = DisplayFluxMode = value;
+        }
+
+        internal bool? OriginalFluxMode { get; set; }
+        internal bool? DisplayFluxMode { get; private set; }
 
         private void CaptureStoredSpectrum()
         {
@@ -92,12 +79,13 @@ namespace Spectrum.Models
 
         public SpectrumRawExportRecord CreateRawExportRecord(bool fluxMode)
         {
-            bool capturedFlux = AcquisitionFluxMode ?? fluxMode;
+            bool? original = OriginalFluxMode;
+            bool capturedFlux = original ?? fluxMode;
             return rawSpectrum with
             {
                 Samples = (float[])rawSpectrum.Samples.Clone(),
                 MeasurementId = Id, MeasuredAt = CreateTime, DeviceCode = AcquisitionDeviceCode,
-                Mode = capturedFlux ? "LuminousFlux" : "Luminance", ModeSource = AcquisitionFluxMode.HasValue ? "SavedEqeContext" : "ExportContext",
+                Mode = capturedFlux ? "LuminousFlux" : "Luminance", ModeSource = original.HasValue ? "SavedEqeContext" : "ExportContext",
                 AbsoluteUnit = capturedFlux ? "W/nm" : "W/(sr*m^2*nm)",
                 AcquisitionParametersJson = AcquisitionParametersJson,
                 ColorTemperature = Chromaticity.ColorTemperature, Duv = Chromaticity.Duv,
@@ -111,21 +99,14 @@ namespace Spectrum.Models
             NormalizeSpectrumData();
             generatedSpectrum = fPL;
             _spectralDatas = null;
-            _scatterPlot = null;
-            _absoluteScatterPlot = null;
+            SpectrumRevision++;
 
             IP = Math.Round(fIp / 65535 * 100, 2).ToString() + "%";
 
             float safeLuminance = GetSafeLuminanceValue(fPh);
             Lv = safeLuminance.ToString();
 
-            double sum1 = 0, sum2 = 0;
-            for (int i = 35; i <= 75; i++)
-                sum1 += GetSpectrumValue(fSpect1 + i);
-            for (int i = 20; i <= 120; i++)
-                sum2 += GetSpectrumValue(fSpect1 + i);
-            Blue = sum2 == 0 ? "0" : Math.Round(sum1 / sum2 * 100, 2).ToString();
-
+            Blue = (UsesLegacyBlueRatio ? LegacyBluePercent() : SpectrumBlueLight.CalculatePercent(fPL, fSpect1, fInterval)).ToString();
             UpdateRenderingMetrics();
         }
 
@@ -247,6 +228,17 @@ namespace Spectrum.Models
             return spectralDatas;
         }
 
+        // Preserve old plugin history, including start-relative bands and signed values.
+        private double LegacyBluePercent()
+        {
+            double sum1 = 0, sum2 = 0;
+            for (int i = 35; i <= 75; i++)
+                sum1 += GetSpectrumValue(fSpect1 + i);
+            for (int i = 20; i <= 120; i++)
+                sum2 += GetSpectrumValue(fSpect1 + i);
+            return sum2 == 0 ? 0 : Math.Round(sum1 / sum2 * 100, 2);
+        }
+
         private double GetSpectrumValue(double wavelength)
         {
             if (fPL.Length == 0 || fInterval <= 0)
@@ -256,36 +248,6 @@ namespace Spectrum.Models
             return index >= 0 && index < fPL.Length ? fPL[index] : 0;
         }
 
-        private void EnsurePlotsCreated()
-        {
-            if (_scatterPlot != null && _absoluteScatterPlot != null)
-                return;
-
-            double[] xs = new double[fPL.Length];
-            double[] ys = new double[fPL.Length];
-            double[] ysAbsolute = new double[fPL.Length];
-            for (int i = 0; i < fPL.Length; i++)
-            {
-                xs[i] = fSpect1 + fInterval * i;
-                ys[i] = fPL[i];
-                ysAbsolute[i] = fPL[i] * fPlambda;
-            }
-
-            _scatterPlot = CreateScatter(xs, ys);
-            _absoluteScatterPlot = CreateScatter(xs, ysAbsolute);
-        }
-
-        private static Scatter CreateScatter(double[] xs, double[] ys)
-        {
-            return new Scatter(new ScatterSourceDoubleArray(xs, ys))
-            {
-                Color = Color.FromColor(System.Drawing.Color.DarkGoldenrod),
-                LineWidth = 1,
-                MarkerSize = 1,
-                LegendText = string.Empty,
-                MarkerShape = MarkerShape.None,
-            };
-        }
         public ViewResultSpectrum()
         {
 
@@ -293,8 +255,10 @@ namespace Spectrum.Models
 
         public ViewResultSpectrum(SprectrumModel sprectrumModel)
         {
-            AcquisitionFluxMode = sprectrumModel.Eqe.HasValue || sprectrumModel.EqeVoltage.HasValue || sprectrumModel.EqeCurrentMA.HasValue;
+            DisplayFluxMode = sprectrumModel.Eqe.HasValue || sprectrumModel.EqeVoltage.HasValue || sprectrumModel.EqeCurrentMA.HasValue;
+            OriginalFluxMode = sprectrumModel.IsRecalculated == true ? null : DisplayFluxMode;
             Id = sprectrumModel.Id;
+            UsesLegacyBlueRatio = Id > 0 && sprectrumModel.BlueRatioVersion == null;
             CreateTime = sprectrumModel.CreateTime;
             TotalDurationMs = sprectrumModel.TotalDurationMs;
             ApplyColorParam(sprectrumModel.ColorParam);
@@ -358,7 +322,10 @@ namespace Spectrum.Models
         /// </summary>
         [JsonIgnore]
         [DisplayName("EQE(%)")]
-        public double EqePercent => (Eqe ?? 0) * 100;
+        public double EqePercent => EqePercentOrNull ?? 0;
+
+        [Browsable(false), Newtonsoft.Json.JsonIgnore]
+        public double? EqePercentOrNull => Eqe * 100;
 
         [DisplayName("光通量(lm)")]
         public float? LuminousFlux { get; set; }
@@ -376,6 +343,7 @@ namespace Spectrum.Models
                 Eqe = 0;
                 OnPropertyChanged(nameof(Eqe));
                 OnPropertyChanged(nameof(EqePercent));
+                OnPropertyChanged(nameof(EqePercentOrNull));
                 return;
             }
 
@@ -401,11 +369,12 @@ namespace Spectrum.Models
             Eqe = (total_photons_per_sec / total_electrons_per_sec);
             OnPropertyChanged(nameof(Eqe));
             OnPropertyChanged(nameof(EqePercent));
+            OnPropertyChanged(nameof(EqePercentOrNull));
         }
 
         public void CalculateEqeParams(float voltage, float currentMA)
         {
-            AcquisitionFluxMode = true;
+            DisplayFluxMode = true;
             V = voltage;
             I = currentMA;
             RadiantFlux = 0;
@@ -446,6 +415,7 @@ namespace Spectrum.Models
 
             OnPropertyChanged(nameof(Eqe));
             OnPropertyChanged(nameof(EqePercent));
+            OnPropertyChanged(nameof(EqePercentOrNull));
             OnPropertyChanged(nameof(LuminousFlux));
             OnPropertyChanged(nameof(AnalysisSummary));
             OnPropertyChanged(nameof(RadiantFlux));
@@ -462,7 +432,7 @@ namespace Spectrum.Models
             RadiantFlux,
             LuminousEfficacy,
             IsRecalculated,
-            AcquisitionFluxMode);
+            DisplayFluxMode);
 
         internal void RestoreEqeState(EqeState state)
         {
@@ -473,9 +443,10 @@ namespace Spectrum.Models
             RadiantFlux = state.RadiantFlux;
             LuminousEfficacy = state.LuminousEfficacy;
             IsRecalculated = state.IsRecalculated;
-            AcquisitionFluxMode = state.AcquisitionFluxMode;
+            DisplayFluxMode = state.DisplayFluxMode;
             OnPropertyChanged(nameof(Eqe));
             OnPropertyChanged(nameof(EqePercent));
+            OnPropertyChanged(nameof(EqePercentOrNull));
             OnPropertyChanged(nameof(LuminousFlux));
             OnPropertyChanged(nameof(AnalysisSummary));
             OnPropertyChanged(nameof(RadiantFlux));
@@ -492,7 +463,7 @@ namespace Spectrum.Models
             double? RadiantFlux,
             double? LuminousEfficacy,
             bool IsRecalculated,
-            bool? AcquisitionFluxMode);
+            bool? DisplayFluxMode);
 
         private static float GetSafeLuminanceValue(float rawLuminance)
         {
@@ -559,6 +530,12 @@ namespace Spectrum.Models
         /// </summary>
         [DisplayName("蓝光")]
         public string Blue { get; set; }
+        [Browsable(false), JsonIgnore]
+        public bool UsesLegacyBlueRatio { get; }
+        [Browsable(false), JsonIgnore]
+        public string BlueRatioDescription => DisplayText.Get(UsesLegacyBlueRatio
+            ? "旧记录蓝光比（%），按起始波长偏移 35–75 / 20–120 nm 计算。"
+            : "蓝光比（%），按 415–455 / 400–500 nm 的有效非负样本计算。");
         [DisplayName("色度x")]
         public float fx { get; set; }
         [DisplayName("色度y")]

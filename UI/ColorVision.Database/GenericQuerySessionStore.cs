@@ -3,83 +3,76 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 
-namespace ColorVision.Database
+namespace ColorVision.Database;
+
+internal readonly record struct QuerySessionKey(Type EntityType, bool IsReadOnly);
+
+internal sealed record GenericQueryConditionState(string PropertyName, QueryOperator Operator, string? InputText, object? Value);
+
+internal sealed record GenericQuerySessionState(int Count, OrderByType OrderByType, IReadOnlyList<GenericQueryConditionState> Conditions)
 {
-    internal sealed class GenericQueryConditionState
+    internal static GenericQuerySessionState Capture(GenericQueryBase query) =>
+        new(query.QueryConfig.Count, query.QueryConfig.OrderByType,
+            query.QueryConditions.Where(GenericQueryConditionSupport.HasConditionValue)
+                .Select(c => new GenericQueryConditionState(c.Property!.Name, c.Operator, c.InputText?.Trim(), c.Value)).ToArray());
+
+    internal bool Matches(GenericQuerySessionState other) =>
+        Count == other.Count && OrderByType == other.OrderByType && Conditions.SequenceEqual(other.Conditions);
+}
+
+/// <summary>Successful searches only. Never store a window, SQL, database connection or result objects.</summary>
+internal static class GenericQuerySessionStore
+{
+    private sealed class Session
     {
-        public string PropertyName { get; init; } = string.Empty;
-        public QueryOperator Operator { get; init; }
-        public string? InputText { get; init; }
-        public object? Value { get; init; }
+        internal GenericQuerySessionState? Current { get; set; }
+        internal List<GenericQuerySessionState> Recent { get; } = [];
     }
 
-    internal sealed class GenericQuerySessionState
+    private const int RecentLimit = 8;
+    private static readonly Dictionary<QuerySessionKey, Session> Sessions = [];
+
+    internal static GenericQuerySessionState? Load(QuerySessionKey key)
     {
-        public int Count { get; init; }
-        public OrderByType OrderByType { get; init; }
-        public IReadOnlyList<GenericQueryConditionState> Conditions { get; init; } = [];
+        lock (Sessions)
+            return Sessions.GetValueOrDefault(key)?.Current;
     }
 
-    internal static class GenericQuerySessionStore
+    internal static IReadOnlyList<GenericQuerySessionState> Recent(QuerySessionKey key)
     {
-        private static readonly object SyncRoot = new();
-        private static readonly Dictionary<Type, GenericQuerySessionState> States = [];
+        lock (Sessions)
+            return Sessions.GetValueOrDefault(key)?.Recent.ToArray() ?? [];
+    }
 
-        public static GenericQuerySessionState? Load(Type entityType)
+    internal static bool HasRecent(QuerySessionKey key)
+    {
+        lock (Sessions)
+            return Sessions.ContainsKey(key);
+    }
+
+    internal static void Remember(QuerySessionKey key, GenericQuerySessionState state)
+    {
+        lock (Sessions)
         {
-            lock (SyncRoot)
-            {
-                return States.TryGetValue(entityType, out GenericQuerySessionState? state)
-                    ? Clone(state)
-                    : null;
-            }
+            if (!Sessions.TryGetValue(key, out var session))
+                Sessions[key] = session = new Session();
+            session.Current = state;
+            session.Recent.RemoveAll(state.Matches);
+            session.Recent.Insert(0, state);
+            if (session.Recent.Count > RecentLimit)
+                session.Recent.RemoveAt(RecentLimit);
         }
+    }
 
-        public static void Save(Type entityType, IEnumerable<QueryCondition> conditions, GenericQueryBaseConfig config)
-        {
-            var state = new GenericQuerySessionState
-            {
-                Count = config.Count,
-                OrderByType = config.OrderByType,
-                Conditions = conditions.Where(condition => condition.Property != null).Select(condition => new GenericQueryConditionState
-                {
-                    PropertyName = condition.Property!.Name,
-                    Operator = condition.Operator,
-                    InputText = condition.InputText,
-                    Value = condition.Value
-                }).ToArray()
-            };
+    internal static void ClearCurrent(QuerySessionKey key)
+    {
+        lock (Sessions)
+            if (Sessions.TryGetValue(key, out var session)) session.Current = null;
+    }
 
-            lock (SyncRoot)
-                States[entityType] = state;
-        }
-
-        public static void Clear(Type entityType)
-        {
-            lock (SyncRoot)
-                States.Remove(entityType);
-        }
-
-        internal static void ClearAll()
-        {
-            lock (SyncRoot)
-                States.Clear();
-        }
-
-        private static GenericQuerySessionState Clone(GenericQuerySessionState state)
-        {
-            return new GenericQuerySessionState
-            {
-                Count = state.Count,
-                OrderByType = state.OrderByType,
-                Conditions = state.Conditions.Select(condition => new GenericQueryConditionState
-                {
-                    PropertyName = condition.PropertyName,
-                    Operator = condition.Operator,
-                    InputText = condition.InputText,
-                    Value = condition.Value
-                }).ToArray()
-            };
-        }
+    internal static void Clear(QuerySessionKey key)
+    {
+        lock (Sessions)
+            Sessions.Remove(key);
     }
 }

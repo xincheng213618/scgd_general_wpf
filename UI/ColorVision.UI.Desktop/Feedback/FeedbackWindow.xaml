@@ -113,6 +113,12 @@
                       HorizontalScrollBarVisibility="Disabled"
                       Padding="0,0,4,0">
             <StackPanel>
+                <DockPanel x:Name="PendingPanel" Margin="0,0,0,10" Visibility="Collapsed">
+                    <Button x:Name="RestoreButton" DockPanel.Dock="Right" Content="{x:Static properties:Resources.FeedbackRestore}"
+                            Click="Restore_Click" Padding="12,5" Margin="8,0,0,0"/>
+                    <ComboBox x:Name="PendingDrafts" DisplayMemberPath="Label"
+                              AutomationProperties.Name="{x:Static properties:Resources.FeedbackRestore}"/>
+                </DockPanel>
                 <TextBlock x:Name="MessageLabel"
                            Text="{x:Static properties:Resources.FeedbackMessageLabel}"
                            Style="{StaticResource FeedbackSectionTitleStyle}"/>
@@ -265,7 +271,9 @@
                            AutomationProperties.LiveSetting="Polite"
                            Style="{StaticResource FeedbackSecondaryTextBlockStyle}"/>
                 <StackPanel Grid.Row="1" Grid.Column="1" Orientation="Horizontal">
-                    <Button Content="{x:Static properties:Resources.Cancel}" Click="Cancel_Click"
+                    <Button x:Name="ForgetButton" Content="{x:Static properties:Resources.FeedbackForget}"
+                            Click="Forget_Click" Padding="12,6" Margin="0,0,10,0" Visibility="Collapsed"/>
+                    <Button x:Name="CancelButton" Content="{x:Static properties:Resources.Cancel}" Click="Cancel_Click"
                             Padding="18,6" Margin="0,0,10,0" IsCancel="True"/>
                     <Button x:Name="SendButton" Content="{x:Static properties:Resources.SendFeedback}"
                             Click="Send_Click" Padding="18,6" IsDefault="True"

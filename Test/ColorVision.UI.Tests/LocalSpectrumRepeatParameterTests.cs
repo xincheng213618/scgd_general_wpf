@@ -45,7 +45,7 @@ public sealed class LocalSpectrumRepeatParameterTests
         StaTest.Run(() =>
         {
             using var scope = new SpectrumScope();
-            var node = new LocalSpectrumNode { Eqe = true, Voltage = 5, Current = .1f };
+            var node = new LocalSpectrumNode { Eqe = true, Voltage = 5, Current = 100 };
             if (upstream.HasValue) node.UseUpstreamVI = upstream.Value;
             bool usesUpstream = upstream ?? true;
             node.Create();
@@ -58,11 +58,11 @@ public sealed class LocalSpectrumRepeatParameterTests
             Assert.NotNull(payload);
             Assert.Null(payload.Value<string>("Error"));
             Assert.Equal(usesUpstream ? 4.5f : 5, payload["Voltage"]!.Value<float>());
-            Assert.Equal(usesUpstream ? .025f : .1f, payload["Current"]!.Value<float>());
+            Assert.Equal(usesUpstream ? .025 : .1, payload["Current"]!.Value<double>());
             if (usesUpstream) Assert.Equal(123, payload["SMUData"]!["MasterId"]!.Value<int>());
             else Assert.Equal(JTokenType.Null, payload["SMUData"]!.Type);
             Assert.Equal(5, node.Voltage);
-            Assert.Equal(.1f, node.Current);
+            Assert.Equal(100f, node.Current);
         });
     }
 

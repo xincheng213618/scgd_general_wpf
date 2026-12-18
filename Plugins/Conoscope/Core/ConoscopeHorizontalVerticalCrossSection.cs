@@ -23,7 +23,7 @@ namespace Conoscope.Core
 
     /// <summary>
     /// Samples fixed H/V lines from original polar XYZ pixels, independently of preview resolution.
-    /// Invalid geometry is retained as a gap. Channel validity and derived quantities belong to the caller.
+    /// Invalid geometry is retained as a gap. Curves, snapshots and CSV derive quantities after interpolation.
     /// </summary>
     internal static class ConoscopeHorizontalVerticalCrossSection
     {
@@ -37,6 +37,7 @@ namespace Conoscope.Core
             double stepDegrees)
         {
             ArgumentNullException.ThrowIfNull(context);
+            context.CancellationToken.ThrowIfCancellationRequested();
             ArgumentNullException.ThrowIfNull(context.ReadXyz);
             if (context.ImageWidth <= 0 || context.ImageHeight <= 0)
             {
@@ -45,7 +46,7 @@ namespace Conoscope.Core
 
             if (!double.IsFinite(context.Center.X) || !double.IsFinite(context.Center.Y)
                 || !double.IsFinite(context.PixelsPerDegree) || context.PixelsPerDegree <= 0
-                || !double.IsFinite(context.MaxAngle) || context.MaxAngle <= 0 || context.MaxAngle >= 90)
+                || !ConoscopeHorizontalVerticalProjection.SupportsMaxAngle(context.MaxAngle))
             {
                 throw new ArgumentException("Source geometry must be finite, with a positive scale and a polar limit below 90 degrees.", nameof(context));
             }
@@ -83,6 +84,7 @@ namespace Conoscope.Core
             ConoscopeXyzValue invalidXyz = new(double.NaN, double.NaN, double.NaN);
             for (int index = 0; index <= intervals; index++)
             {
+                context.CancellationToken.ThrowIfCancellationRequested();
                 double position = index == intervals ? context.MaxAngle : -context.MaxAngle + index * stepDegrees;
                 double horizontal = fixedAxis == ConoscopeFixedAxis.Horizontal ? fixedAngle : position;
                 double vertical = fixedAxis == ConoscopeFixedAxis.Vertical ? fixedAngle : position;
@@ -96,6 +98,49 @@ namespace Conoscope.Core
             }
 
             return samples;
+        }
+
+        internal static double GetValue(ConoscopeHorizontalVerticalSample sample, ExportChannel channel, in ConoscopeChannels channels)
+        {
+            if (!sample.IsValid) return double.NaN;
+            var xyz = sample.Xyz;
+            if (channel is not (ExportChannel.X or ExportChannel.Y or ExportChannel.Z or ExportChannel.Contrast)
+                && (!double.IsFinite(xyz.X) || !double.IsFinite(xyz.Y) || !double.IsFinite(xyz.Z))) return double.NaN;
+
+            if (channel == ExportChannel.ColorDifference)
+            {
+                if (channels.DifferenceMode == ColorDifferenceReferenceMode.ReferenceImage)
+                {
+                    double u = ReadReference(channels, channels.ReferenceU, sample);
+                    double v = ReadReference(channels, channels.ReferenceV, sample);
+                    return double.IsFinite(u) && double.IsFinite(v)
+                        ? ConoscopeColorimetry.CalculateColorDifference(xyz.X, xyz.Y, xyz.Z, u, v) : double.NaN;
+                }
+                return channels.PointReference is { } uv
+                    ? ConoscopeColorimetry.CalculateColorDifference(xyz.X, xyz.Y, xyz.Z, uv.U, uv.V) : double.NaN;
+            }
+            if (channel == ExportChannel.Contrast)
+            {
+                double referenceY = ReadReference(channels, channels.ReferenceY, sample);
+                return double.IsFinite(xyz.Y) && double.IsFinite(referenceY)
+                    ? ConoscopeColorimetry.CalculateContrast(xyz.Y, referenceY, channels.ContrastKind) : double.NaN;
+            }
+            double value = ConoscopeColorimetry.GetChannelValue(xyz.X, xyz.Y, xyz.Z, channel);
+            return double.IsFinite(value) ? value : double.NaN;
+        }
+
+        private static double ReadReference(in ConoscopeChannels channels, OpenCvSharp.Mat? reference, ConoscopeHorizontalVerticalSample sample)
+        {
+            if (reference == null || !channels.MatchesSize(reference)) return double.NaN;
+            int left = (int)Math.Floor(sample.SourceX), top = (int)Math.Floor(sample.SourceY);
+            int right = Math.Min(left + 1, reference.Width - 1), bottom = Math.Min(top + 1, reference.Height - 1);
+            double fx = sample.SourceX - left, fy = sample.SourceY - top;
+            double upper = reference.At<float>(top, left);
+            if (fx > 0) upper = upper * (1 - fx) + reference.At<float>(top, right) * fx;
+            if (fy == 0) return upper;
+            double lower = reference.At<float>(bottom, left);
+            if (fx > 0) lower = lower * (1 - fx) + reference.At<float>(bottom, right) * fx;
+            return upper * (1 - fy) + lower * fy;
         }
 
         private static ConoscopeXyzValue ReadBilinear(ConoscopeExportContext context, Point source)

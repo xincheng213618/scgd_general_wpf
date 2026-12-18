@@ -1,5 +1,6 @@
 using System.ComponentModel;
 using ColorVision.Engine.FlowProcessing.Editor;
+using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Messages;
@@ -84,71 +85,55 @@ public sealed class SpectrumNdSelectionTests
                 node.Create();
                 node.ModelType = FWModelType.Spectrum_FilterWheel;
                 node.DeviceCode = spectrum.Code;
-                Assert.Equal(!localSpectrum, node.RequiresRemoteService);
+                Assert.False(node.RequiresRemoteService);
                 wheel.DisplayConfig.UseLocalCfwPort = true;
                 Assert.False(node.RequiresRemoteService);
             });
 
-            var action = new CVStartCFC("spectrum-nd-forward");
-            using var resources = action.RuntimeResources;
-            FlowLocalExecution? execution = null;
-            WpfTestHost.Invoke(() =>
+            async Task MoveAsync(int port)
             {
-                var node = new FWNode(); node.Create(); node.ModelType = FWModelType.Spectrum_FilterWheel; node.DeviceCode = spectrum!.Code;
-                execution = FlowLocalExecution.CreateForNode(node, new CVMQTTRequest { DeviceCode = spectrum.Code, EventName = "SetPort", Data = new FWData(1) });
-                Assert.IsType<LocalSpectrumNdFlowExecution>(execution);
-            });
-            using (execution)
-            {
-                execution!.Bind(action);
-                await Task.Run(execution.Execute);
-                WpfTestHost.Invoke(() =>
+                var action = new CVStartCFC("spectrum-nd-forward");
+                using var resources = action.RuntimeResources;
+                using var execution = WpfTestHost.Invoke(() =>
                 {
-                    Assert.Equal(1, ((JObject)execution.Complete(action)).Value<int>("Port"));
-                    Assert.Equal("ND1", spectrum!.Config.ActiveCalibrationGroupName);
-                    Assert.Equal(second, spectrum.Config.MaguideFile);
-                    Assert.Equal(wave, spectrum.Config.WavelengthFile);
-                    Assert.Equal(1, spectrum.DisplayConfig.PortNum);
+                    var node = new FWNode();
+                    node.Create();
+                    node.ModelType = FWModelType.Spectrum_FilterWheel;
+                    node.DeviceCode = spectrum!.Code;
+                    return Assert.IsType<LocalSpectrumNdFlowExecution>(FlowLocalExecution.CreateForNode(node,
+                        new CVMQTTRequest { DeviceCode = spectrum.Code, EventName = "SetPort", Data = new FWData(port) }));
                 });
+                execution.Bind(action);
+                await Task.Run(execution.Execute);
+                WpfTestHost.Invoke(() => Assert.Equal(port, ((JObject)execution.Complete(action)).Value<int>("Port")));
             }
+
+            void AssertSelection(int port, string group, string magnitude) => WpfTestHost.Invoke(() =>
+            {
+                Assert.Equal(port, spectrum!.DisplayConfig.PortNum);
+                Assert.Equal(group, spectrum.Config.ActiveCalibrationGroupName);
+                Assert.Equal(magnitude, spectrum.Config.MaguideFile);
+                Assert.Equal(wave, spectrum.Config.WavelengthFile);
+            });
+
+            await MoveAsync(1);
             Assert.Equal(1, native.Opens);
             Assert.Equal(1, native.Port);
-            // No spectrum connection was needed; SetPort/GetPort still use the actual ND hardware backend.
-            MsgRecord read = await NdCommand(() => spectrum!.DService.GetPort());
-            Assert.Equal(MsgRecordState.Success, read.MsgRecordState);
-            Assert.Equal(1, JObject.FromObject((object)read.MsgReturn.Data).Value<int>("Port"));
-            native.WrongRead = true;
-            WpfTestHost.Invoke(() => spectrum!.DisplayConfig.PortNum = 0);
-            MsgRecord failed = await NdCommand(() => spectrum!.DService.SetPort());
-            Assert.Equal(MsgRecordState.Fail, failed.MsgRecordState);
-            WpfTestHost.Invoke(() => Assert.Equal("ND1", spectrum!.Config.ActiveCalibrationGroupName));
-            Assert.Equal(second, spectrum!.Config.MaguideFile);
+            AssertSelection(1, "ND1", second);
 
+            native.WrongRead = true;
+            await Assert.ThrowsAsync<InvalidOperationException>(() => MoveAsync(0));
+            AssertSelection(1, "ND1", second);
+
+            native.WrongRead = false;
             if (!autoSwitchEnabled)
             {
-                DeviceSpectrum owner = spectrum!;
-                native.WrongRead = false;
-                WpfTestHost.Invoke(() => owner.DisplayConfig.PortNum = 2);
-                MsgRecord unassociated = await NdCommand(() => owner.DService.SetPort());
-                Assert.Equal(MsgRecordState.Success, unassociated.MsgRecordState);
+                await MoveAsync(2);
                 Assert.Equal(2, native.Port);
-                WpfTestHost.Invoke(() =>
-                {
-                    Assert.Equal(2, owner.DisplayConfig.PortNum);
-                    Assert.Equal("ND1", owner.Config.ActiveCalibrationGroupName);
-                    Assert.Equal(second, owner.Config.MaguideFile);
-                });
-
-                native.Port = 0;
-                MsgRecord readChangedPort = await NdCommand(() => owner.DService.GetPort());
-                Assert.Equal(MsgRecordState.Success, readChangedPort.MsgRecordState);
-                WpfTestHost.Invoke(() =>
-                {
-                    Assert.Equal(0, owner.DisplayConfig.PortNum);
-                    Assert.Equal("ND0", owner.Config.ActiveCalibrationGroupName);
-                    Assert.Equal(first, owner.Config.MaguideFile);
-                });
+                AssertSelection(2, "ND1", second);
             }
+            await MoveAsync(0);
+            AssertSelection(0, "ND0", first);
         }
         finally
         {
@@ -164,23 +149,6 @@ public sealed class SpectrumNdSelectionTests
         }
     }
 
-    private static async Task<MsgRecord> NdCommand(Func<MsgRecord> send)
-    {
-        var completion = new TaskCompletionSource<MsgRecord>(TaskCreationOptions.RunContinuationsAsynchronously);
-        WpfTestHost.Invoke(() =>
-        {
-            MsgRecord record = send();
-            void Complete(object? sender, MsgRecordState state)
-            {
-                if (state is not (MsgRecordState.Success or MsgRecordState.Fail or MsgRecordState.Timeout)) return;
-                record.MsgRecordStateChanged -= Complete;
-                completion.TrySetResult(record);
-            }
-            record.MsgRecordStateChanged += Complete;
-            Complete(record, record.MsgRecordState);
-        });
-        return await completion.Task.WaitAsync(TimeSpan.FromSeconds(10));
-    }
 
     private sealed class NdTransport : ILocalCfwPortTransport
     {
@@ -209,6 +177,8 @@ public sealed class SpectrumNdSelectionTests
         {
             using var scope = new TestScope();
             using var device = CreateSpectrum();
+            using var wheel = new DeviceCfwPort(new SysResourceModel { Id = 42, Code = "ND.Group.Wheel", Value = "{}" });
+            var devices = ServiceManager.GetInstance().DeviceServices;
             MySqlConnectedEndpoint? current = null;
             int databaseOpens = 0;
             MySqlConnectedEndpoint Endpoint() => new(candidate => ReferenceEquals(candidate, current), () =>
@@ -220,19 +190,40 @@ public sealed class SpectrumNdSelectionTests
             {
                 device.SysResourceModel.Id = 41;
                 device.ResultDatabaseEndpoint = current = Endpoint();
+                wheel.ResultDatabaseEndpoint = current;
+                wheel.DService.Dispose();
+                wheel.Config.SzComName = "COM9054";
+                wheel.Config.SendTopic = "test/nd-group/cmd";
+                wheel.Config.SubscribeTopic = "test/nd-group/status";
+                wheel.DisplayConfig.UseLocalCfwPort = false;
+                wheel.DService = new MQTTCfwPort(wheel.Config, control) { Device = wheel };
+                wheel.DService.DeviceStatus = DeviceStatusType.Opened;
+                device.Config.NDConfig.NDBindDeviceCode = wheel.Code;
             }
-            device.Config.NDConfig.IsBingNDDevice = false;
+            device.Config.NDConfig.IsBingNDDevice = retireBeforeReply;
             device.SpectrumBackend.SetPreference(local);
             device.DService.Dispose();
             device.Config.SendTopic = "test/spectrum-nd/command";
             device.Config.SubscribeTopic = "test/spectrum-nd/reply";
             using var mqtt = new MQTTSpectrum(device, control, (_, _) => null, () => new Version(), _ => null);
             device.DService = mqtt;
+            foreach (string operation in new[] { "SetPort", "GetPort" })
+            {
+                MsgRecord rejected = mqtt.PublishAsyncClient(new MsgSend
+                {
+                    DeviceCode = device.Code, EventName = operation, Params = new FWData(1)
+                });
+                Pump();
+                Assert.Equal(MsgRecordState.Fail, rejected.MsgRecordState);
+                Assert.Contains("独立滤色轮", rejected.MsgReturn.Message);
+                Assert.Equal(0, client.Commands.Reader.Count);
+            }
             using var card = new DisplaySpectrum(device);
             var window = new Window { Content = card, Width = 350, Height = 600,
                 Left = -10000, Top = -10000, ShowActivated = false, ShowInTaskbar = false };
             try
             {
+                if (retireBeforeReply) devices.Add(wheel);
                 window.Show();
                 Pump();
                 var selector = Assert.IsType<ComboBox>(card.FindName("ComboBoxCalibrationGroups"));
@@ -248,21 +239,22 @@ public sealed class SpectrumNdSelectionTests
                 device.DisplayConfig.PortNum = 2;
                 selector.SelectedIndex = 0;
                 Pump();
-                Assert.Equal(local ? 0 : 1, client.Commands.Reader.Count);
-                Assert.Equal(local, selector.IsEnabled);
+                Assert.Equal(retireBeforeReply ? 1 : 0, client.Commands.Reader.Count);
+                Assert.Equal(!retireBeforeReply, selector.IsEnabled);
                 if (retireBeforeReply)
                 {
                     Assert.Equal(2, device.DisplayConfig.PortNum);
                     Assert.True(client.Commands.Reader.TryRead(out string? payload));
                     var command = JObject.Parse(payload!);
                     Assert.Equal("SetPort", command.Value<string>("EventName"));
+                    Assert.Equal(wheel.Code, command.Value<string>("DeviceCode"));
                     Assert.Equal(1, Assert.IsType<JObject>(command["params"]).Value<int>("PortNum"));
 
                     // Keep the same device and resource ID while replacing its verified configuration source.
                     device.ResultDatabaseEndpoint = current = Endpoint();
-                    await client.ReplyAsync(mqtt.SubscribeTopic, new MsgReturn
+                    await client.ReplyAsync(wheel.DService.SubscribeTopic, new MsgReturn
                     {
-                        MsgID = command.Value<string>("MsgID")!, EventName = "SetPort", DeviceCode = device.Code,
+                        MsgID = command.Value<string>("MsgID")!, EventName = "SetPort", DeviceCode = wheel.Code,
                         Code = 0, Data = new JObject { ["Port"] = 1 }
                     });
                     Pump();
@@ -274,26 +266,12 @@ public sealed class SpectrumNdSelectionTests
                     device.CalibrationGroupChangeGuard.CompleteUserSwitch();
                     return;
                 }
-                if (local)
-                {
-                    Assert.Equal("ND1", device.Config.ActiveCalibrationGroupName);
-                    Assert.Equal("nd1-wave.dat", device.Config.WavelengthFile);
-                    Assert.Equal("nd1-magnitude.dat", device.Config.MaguideFile);
-                    Assert.Equal(1, device.DisplayConfig.PortNum);
-
-                    device.DisplayConfig.PortNum = 2;
-                    MsgRecord set = device.RunLocalSpectrumCommand("SetPort");
-                    Pump();
-                    Assert.Equal(MsgRecordState.Fail, set.MsgRecordState);
-                    Assert.Contains("绑定 ND 滤光轮", (string)set.MsgReturn.Message);
-                    Assert.Equal("ND1", device.Config.ActiveCalibrationGroupName);
-                    Assert.Equal("nd1-magnitude.dat", device.Config.MaguideFile);
-                    MsgRecord read = device.RunLocalSpectrumCommand("GetPort");
-                    Pump();
-                    Assert.Equal(MsgRecordState.Fail, read.MsgRecordState);
-                    Assert.Contains("绑定 ND 滤光轮", (string)read.MsgReturn.Message);
-                    Assert.Equal(0, client.Commands.Reader.Count);
-                }
+                // Without a wheel only the files change. Group selection is not a confirmed movement.
+                Assert.Equal("ND1", device.Config.ActiveCalibrationGroupName);
+                Assert.Equal("nd1-wave.dat", device.Config.WavelengthFile);
+                Assert.Equal("nd1-magnitude.dat", device.Config.MaguideFile);
+                Assert.Equal(2, device.DisplayConfig.PortNum);
+                Assert.Equal(0, client.Commands.Reader.Count);
 
                 // A missing external wheel is a passive no-op, including after a delayed binding update.
                 selector.SetCurrentValue(ComboBox.SelectedValueProperty, device.Config.ActiveCalibrationGroupName);
@@ -313,6 +291,7 @@ public sealed class SpectrumNdSelectionTests
             }
             finally
             {
+                if (retireBeforeReply) devices.Remove(wheel);
                 window.Content = null;
                 window.Close();
                 DockViewManager.GetInstance().RemoveView(device.ViewShell);
@@ -320,9 +299,90 @@ public sealed class SpectrumNdSelectionTests
         }
     }
 
-    [Fact]
-    public void SpectrumNdPositionSurvivesMissingMappingsWithoutBindingErrorsOrMoves()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void FluxInputsShowMilliampsAndApplyTheDisplayedValueToTheNode(bool local)
     {
+        static TextBox CheckInputs(FrameworkElement view)
+        {
+            var voltage = Assert.IsType<TextBlock>(view.FindName("SpectrumVoltageUnit"));
+            var current = Assert.IsType<TextBlock>(view.FindName("SpectrumCurrentUnit"));
+            var input = Assert.IsType<TextBox>(view.FindName("SpectrumCurrentInput"));
+            Assert.EndsWith("(V)", voltage.Text);
+            Assert.EndsWith("(mA)", current.Text);
+            Assert.True(current.IsVisible && input.IsVisible);
+            Assert.True(current.ActualWidth > 0 && input.ActualWidth > 0);
+            Assert.Same(current, System.Windows.Automation.AutomationProperties.GetLabeledBy(input));
+            return input;
+        }
+
+        WpfTestHost.Invoke(() =>
+        {
+            using var scope = new TestScope();
+            using var device = CreateSpectrum();
+            device.SpectrumBackend.SetPreference(local);
+            if (local) device.SpectrumBackend.SetLocalStatus(DeviceStatusType.Opened);
+            else device.DService.DeviceStatus = DeviceStatusType.Opened;
+            device.DisplayConfig.IsLuminousFluxMode = true;
+            device.DisplayConfig.I = 1;
+            using var card = new DisplaySpectrum(device);
+            var host = ShowCard(card);
+            LocalSpectrumWindow? manager = null;
+            try
+            {
+                host.Width = 300;
+                host.Height = 580;
+                Pump();
+                var input = CheckInputs(card);
+                Assert.Equal("1", input.Text);
+                input.SetCurrentValue(TextBox.TextProperty, "25");
+                input.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+                Assert.Equal(25, device.DisplayConfig.I);
+                Assert.Equal(.025, device.BuildLocalSpectrumParameters().Current);
+                if (!local) return;
+                var node = new LocalSpectrumNode { Eqe = true, UseUpstreamVI = false };
+                manager = new LocalSpectrumWindow(device)
+                {
+                    WindowStartupLocation = WindowStartupLocation.Manual, Left = -10000, Top = -10000,
+                    ShowActivated = false, ShowInTaskbar = false
+                };
+                manager.AttachNode(node);
+                manager.Show();
+                Pump();
+                var localInput = CheckInputs(manager);
+                Assert.Equal("25", localInput.Text);
+                localInput.SetCurrentValue(TextBox.TextProperty, "50");
+                localInput.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
+                Assert.IsType<Button>(manager.FindName("ApplyNodeButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(50f, node.Current);
+                Assert.Equal(.05, device.BuildLocalSpectrumParameters().Current);
+                Assert.Equal("50", input.Text);
+            }
+            finally
+            {
+                manager?.Close();
+                host.Content = null;
+                host.Close();
+                DockViewManager.GetInstance().RemoveView(device.ViewShell);
+            }
+        });
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void SpectrumCardLeavesManualPositionControlsToTheWheelAndOnlyShowsLocalAutoNd(bool local)
+    {
+        static IEnumerable<DependencyObject> Descendants(DependencyObject root)
+        {
+            foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
+            {
+                yield return child;
+                foreach (var nested in Descendants(child)) yield return nested;
+            }
+        }
+
         WpfTestHost.Invoke(() =>
         {
             using var scope = new TestScope();
@@ -337,8 +397,10 @@ public sealed class SpectrumNdSelectionTests
             device.SysResourceModel.Id = -3;
             device.Config.NDConfig.IsBingNDDevice = true;
             device.Config.NDConfig.NDBindDeviceCode = wheel.Code;
-            device.SpectrumBackend.SetPreference(true);
-            device.SpectrumBackend.SetLocalStatus(DeviceStatusType.Opened);
+            device.SpectrumBackend.SetPreference(local);
+            if (local) device.SpectrumBackend.SetLocalStatus(DeviceStatusType.Opened);
+            else device.DService.DeviceStatus = DeviceStatusType.Opened;
+            device.DisplayConfig.IsWithND = true;
             device.DisplayConfig.PortNum = 0;
 
             var devices = ServiceManager.GetInstance().DeviceServices;
@@ -348,44 +410,21 @@ public sealed class SpectrumNdSelectionTests
             {
                 using var card = new DisplaySpectrum(device);
                 window = ShowCard(card);
-                var choice = Assert.IsType<ComboBox>(card.FindName("ComboBoxNDPort"));
-                var change = Assert.IsType<Button>(card.FindName("ChangeNDPortButton"));
-                var read = Assert.IsType<Button>(card.FindName("ReadNDPortButton"));
-                var mappings = wheel.FilterWheelConfig;
+                Assert.Null(card.FindName("ComboBoxNDPort"));
+                Assert.Null(card.FindName("ChangeNDPortButton"));
+                Assert.Null(card.FindName("ReadNDPortButton"));
+                Assert.True(Assert.IsType<Button>(card.FindName("btn_oneInitDark")).IsVisible);
+                Assert.True(Assert.IsType<ComboBox>(card.FindName("ComboBoxCalibrationGroups")).IsVisible);
+                var nd = Assert.Single(Descendants((StackPanel)card.FindName("StackPanelOpen")).OfType<CheckBox>(),
+                    item => item.GetBindingExpression(CheckBox.IsCheckedProperty)?.ParentBinding.Path.Path == "DisplayConfig.IsWithND");
+                Assert.Equal(local, nd.IsVisible);
 
-                Assert.Equal(0, Assert.IsType<int>(choice.SelectedValue));
-                Assert.False(Validation.GetHasError(choice));
-                Assert.True(change.IsEnabled);
-
-                mappings.HoleMapping = [new HoleMap { HoleIndex = 1, HoleName = "ND1" }];
-                card.RefreshNDHoleMappings();
+                wheel.FilterWheelConfig.HoleMapping = [];
                 Pump();
-                Assert.Null(choice.SelectedItem);
                 Assert.Equal(0, device.DisplayConfig.PortNum);
-                Assert.False(Validation.GetHasError(choice));
-
-                mappings.HoleMapping = [];
-                card.RefreshNDHoleMappings();
-                Pump();
-                Assert.Empty(choice.Items);
-                Assert.Equal(0, device.DisplayConfig.PortNum);
-                Assert.False(Validation.GetHasError(choice));
-                Assert.False(change.IsEnabled);
-                Assert.True(read.IsEnabled);
-
-                mappings.HoleMapping = [new HoleMap { HoleIndex = 0, HoleName = "Restored ND0" }, new HoleMap { HoleIndex = 1, HoleName = "ND1" }];
-                card.RefreshNDHoleMappings();
-                Pump();
-                Assert.Equal("Restored ND0", Assert.IsType<HoleMap>(choice.SelectedItem).HoleName);
-                Assert.False(Validation.GetHasError(choice));
-                Assert.True(change.IsEnabled);
-
-                choice.SetCurrentValue(ComboBox.SelectedIndexProperty, 1);
+                Assert.True(device.ApplyLocalNdState(1, null, device.CaptureConfigurationTarget()));
                 Pump();
                 Assert.Equal(1, device.DisplayConfig.PortNum);
-                Assert.True(device.ApplyLocalNdState(0, null, device.CaptureConfigurationTarget()));
-                Pump();
-                Assert.Equal(0, Assert.IsType<int>(choice.SelectedValue));
                 Assert.Equal(0, transport.Opens);
             }
             finally
@@ -905,6 +944,8 @@ public sealed class SpectrumNdSelectionTests
                     new LocalCfwPortSession(serial));
                 wheel.DService.Dispose();
                 wheel.Config.SzComName = "COM9053";
+                wheel.Config.Ports = 12;
+                wheel.DisplayConfig.WheelCount = 2;
                 wheel.Config.SendTopic = "test/nd/cmd";
                 wheel.Config.SubscribeTopic = "test/nd/status";
                 wheel.DisplayConfig.UseLocalCfwPort = false;
@@ -934,6 +975,8 @@ public sealed class SpectrumNdSelectionTests
                 using var nd = new LocalSpectrumNd().Acquire(optics.Configuration.NDConfig, optics);
                 Assert.Equal(3, nd.GetPort());
                 Assert.Equal(4, nd.SetPort(4));
+                Assert.Equal(8, nd.SetPort(8));
+                Assert.Equal(4, nd.RestorePort(4));
                 if (serviceOwnsWheel)
                 {
                     Assert.Throws<InvalidOperationException>(() => nd.GetPort());
@@ -943,6 +986,13 @@ public sealed class SpectrumNdSelectionTests
             await Task.WhenAll(replies, operation).WaitAsync(cancellation.Token);
             Assert.Equal(serviceOwnsWheel ? 0 : 1, serial.Opens);
             Assert.Equal(serviceOwnsWheel ? 3 : 4, serial.Port);
+            WpfTestHost.Invoke(() =>
+            {
+                Pump();
+                Assert.Equal(4, wheel!.RecentPositions.First);
+                Assert.Equal(8, wheel.RecentPositions.Second);
+                Assert.Null(wheel.DisplayConfig.PortNum);
+            });
             Assert.False(client.Commands.Reader.TryRead(out _));
         }
         finally
@@ -963,6 +1013,10 @@ public sealed class SpectrumNdSelectionTests
             [
                 ("GetPort", null, 3),
                 ("SetPort", 4, 2),
+                ("GetPort", null, 4),
+                ("SetPort", 8, 8),
+                ("GetPort", null, 8),
+                ("SetPort", 4, 4),
                 ("GetPort", null, 4),
                 ("GetPort", null, null),
                 ("SetPort", 5, 5),

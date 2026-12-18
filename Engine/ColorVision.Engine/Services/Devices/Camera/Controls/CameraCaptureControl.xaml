@@ -140,9 +140,9 @@
                                 Content="{engine:EngineLang CameraPanel_FineFocus}" ToolTip="{engine:EngineLang CameraPanel_FineFocusHint}"/>
                         <Grid Width="20" Margin="5,0" HorizontalAlignment="Left" DockPanel.Dock="Right">
                             <TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource GlobalTextBrush}" Text=""/>
-                            <Button Width="20" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" x:Name="EditFocusButton"/>
+                            <Button Width="20" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" x:Name="EditFocusButton" ToolTip="{engine:EngineLang Focus_Edit_Title}"/>
                         </Grid>
-                        <ComboBox d:DataContext="{d:DesignInstance local:DisplayCameraConfig}" x:Name="ComboxAutoFocus" DisplayMemberPath="Key" SelectedIndex="{Binding AutoFocusTemplateIndex}" SelectedValuePath="Value" Style="{StaticResource ComboBox.Small}"/>
+                        <ComboBox x:Name="ComboxAutoFocus" DisplayMemberPath="Key" Style="{StaticResource ComboBox.Small}"/>
                     </DockPanel>
                     <StackPanel x:Name="MotorMovementPanel">
                         <DockPanel Margin="0,1,0,0">
@@ -159,7 +159,7 @@
                                     <ComboBox x:Name="AbsolutePositionBox" Style="{StaticResource ComboBox.Small}"
                                               IsEditable="True" IsTextSearchEnabled="False" Text="0" HorizontalContentAlignment="Stretch"
                                               TextBoxBase.TextChanged="AbsolutePosition_TextChanged"
-                                              ItemsSource="{Binding DisplayConfig.SavedMotorPositions}"
+                                              ToolTip="{engine:EngineLang CameraPanel_PositionTemplateHint}"
                                               AutomationProperties.Name="{x:Static properties:Resources.AbsolutePosition}">
                                         <ComboBox.ItemTemplate>
                                             <DataTemplate>
@@ -168,7 +168,8 @@
                                                             Focusable="False" Click="DeletePosition_Click"
                                                             ToolTip="{engine:EngineLang CameraPanel_DeletePosition}"
                                                             AutomationProperties.Name="{engine:EngineLang CameraPanel_DeletePosition}"/>
-                                                    <TextBlock Text="{Binding}" VerticalAlignment="Center"/>
+                                                    <TextBlock Text="{Binding}" VerticalAlignment="Center" MaxWidth="260"
+                                                               TextTrimming="CharacterEllipsis" ToolTip="{Binding}"/>
                                                 </DockPanel>
                                             </DataTemplate>
                                         </ComboBox.ItemTemplate>
@@ -203,7 +204,7 @@
                                     ToolTip="{engine:EngineLang CameraPanel_MotorJogRight}"
                                     AutomationProperties.Name="{engine:EngineLang CameraPanel_MotorJogRight}"/>
                             <DockPanel Grid.Column="3" Margin="6,0,0,0">
-                                <Button x:Name="ApertureButton" Width="30" Padding="2,1" DockPanel.Dock="Right"
+                                <Button x:Name="ApertureButton" MinWidth="36" Padding="2,1" DockPanel.Dock="Right"
                                         Content="{engine:EngineLang CameraPanel_MotorSetAperture}"
                                         ToolTip="{x:Static properties:Resources.AdjustAperture}"
                                         AutomationProperties.Name="{x:Static properties:Resources.AdjustAperture}"/>
@@ -222,21 +223,29 @@
                                     Content="{engine:EngineLang CameraPanel_MotorReadPosition}"
                                     ToolTip="{x:Static properties:Resources.AcquirePosition}"
                                     AutomationProperties.Name="{x:Static properties:Resources.AcquirePosition}"/>
-                            <Button x:Name="MotorSpeedSettingsButton" DockPanel.Dock="Right" Padding="5,1" Margin="0,0,3,0" Visibility="Collapsed"
-                                    Content="{x:Static properties:Resources.Settings}"
+                            <Button x:Name="MotorSpeedSettingsButton" DockPanel.Dock="Right" Padding="0" Width="22" Margin="0,0,3,0" Visibility="Collapsed"
+                                    FontFamily="Segoe MDL2 Assets" Content="&#xE713;"
                                     ToolTip="{engine:EngineLang CameraMotor_SpeedSettings}"
                                     AutomationProperties.Name="{engine:EngineLang CameraMotor_SpeedSettings}"/>
                             <TextBlock Text="{engine:EngineLang CameraPanel_MotorPosition}"/>
-                            <TextBox Margin="4,0" Background="Transparent" BorderThickness="0" IsReadOnly="True"
-                                     Text="{Binding Config.MotorConfig.Position, Mode=OneWay}"
+                            <TextBox x:Name="CurrentPositionBox" Margin="3,0" Padding="0" Background="Transparent" BorderThickness="0" IsReadOnly="True"
+                                     Text="{Binding Config.MotorConfig.Readout.Position, Mode=OneWay, TargetNullValue=—}"
+                                     ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"
                                      AutomationProperties.Name="{x:Static properties:Resources.CurrentPosition}"/>
+                            <Button x:Name="SaveCurrentPositionButton" HorizontalAlignment="Left" Width="22" Padding="0" Margin="0,0,3,0"
+                                    FontFamily="Segoe MDL2 Assets" Content="&#xE74E;" Click="SavePosition_Click" IsEnabled="False"
+                                    ToolTip="{engine:EngineLang CameraPanel_SaveFocusPosition}"
+                                    AutomationProperties.Name="{engine:EngineLang CameraPanel_SaveFocusPosition}"/>
                         </DockPanel>
+                        <TextBlock x:Name="PositionError" Visibility="Collapsed" TextWrapping="Wrap" Margin="0,2,0,0"
+                                   Foreground="{DynamicResource EditorSyntaxErrorBrush}" AutomationProperties.LiveSetting="Polite"/>
                     </StackPanel>
-                    <Button x:Name="MotorPowerButton" Visibility="Collapsed" Margin="0,3,0,0"
-                            Padding="5,1" HorizontalAlignment="Right"/>
-                    <CheckBox x:Name="HardwareFocusRoiTestCheckBox" Visibility="Collapsed" Margin="0,5,0,0"
-                              Content="{engine:EngineLang CameraPanel_HardwareFocusRoiTest}"
-                              ToolTip="{engine:EngineLang CameraPanel_HardwareFocusRoiTestHint}"/>
+                    <WrapPanel>
+                        <CheckBox x:Name="HardwareFocusRoiTestCheckBox" Visibility="Collapsed" Margin="0,3,4,0" VerticalAlignment="Center"
+                                  Content="{engine:EngineLang CameraPanel_HardwareFocusRoiTest}"
+                                  ToolTip="{engine:EngineLang CameraPanel_HardwareFocusRoiTestHint}"/>
+                        <Button x:Name="MotorPowerButton" Visibility="Collapsed" Margin="0,3,0,0" Padding="3,1"/>
+                    </WrapPanel>
                 </StackPanel>
             </StackPanel>
         </StackPanel>

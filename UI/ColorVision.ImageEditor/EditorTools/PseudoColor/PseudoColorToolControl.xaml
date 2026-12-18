@@ -7,13 +7,7 @@
              mc:Ignorable="d">
     <UserControl.Resources>
         <BooleanToVisibilityConverter x:Key="BooleanToVisibilityConverter" />
-    </UserControl.Resources>
-
-    <StackPanel>
-        <ToggleButton x:Name="EffectToggle" Margin="0,0,0,2" IsChecked="{Binding IsEnabled, Mode=TwoWay}">
-            <Image Margin="-5" Source="/ColorVision.ImageEditor;component/Assets/png/PowerToy.png" Style="{StaticResource ToolBarImage}" />
-        </ToggleButton>
-        <Grid Height="120" Visibility="{Binding IsEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">
+        <Grid x:Key="RangeEditor" Height="120" Visibility="{Binding IsEnabled, Converter={StaticResource BooleanToVisibilityConverter}}">
             <Grid.RowDefinitions>
                 <RowDefinition Height="Auto" />
                 <RowDefinition Height="*" />
@@ -49,5 +43,12 @@
                             ValueEnd="{Binding SliderValueEnd, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
                             ValueStart="{Binding SliderValueStart, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}" />
         </Grid>
+    </UserControl.Resources>
+
+    <StackPanel x:Name="ToolPanel">
+        <ToggleButton x:Name="EffectToggle" Checked="EffectToggle_Checked" Width="28" Height="28" Style="{DynamicResource ImageToolbarToggle}"
+                      ContentTemplate="{DynamicResource ImageToolbar.Icon.PseudoColor}"
+                      AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}"
+                      IsChecked="{Binding IsEnabled, Mode=TwoWay}" />
     </StackPanel>
 </UserControl>

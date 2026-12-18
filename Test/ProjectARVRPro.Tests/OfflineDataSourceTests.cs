@@ -29,13 +29,23 @@ public sealed class OfflineDataSourceTests
     private static readonly DateTime Day = new(2026, 9, 16);
     private static ResultStatisticsQuery All => new() { From = Day, ToExclusive = Day.AddDays(1) };
 
+    private static void RunWithStatisticsTheme(Action action) =>
+        ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
+        {
+            var resources = Application.Current.Resources.MergedDictionaries;
+            var theme = new ThemeResourceDictionary();
+            resources.Add(theme);
+            try { action(); }
+            finally { resources.Remove(theme); }
+        });
+
     [Fact]
     public void StatisticsFirstShowLoadsOnlyTheSelectedTabAndSkipsTheEmptyPlot()
     {
         using var fixture = new Files();
         fixture.CreateProject("{}");
         var source = ArvrOfflineDataSource.Open(fixture.Root, fixture.Cache);
-        ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
+        RunWithStatisticsTheme(() =>
         {
             var window = new CycleTimeStatisticsWindow(source)
             {
@@ -163,7 +173,7 @@ public sealed class OfflineDataSourceTests
         using var fixture = new Files();
         fixture.CreateProject("{}");
         var source = ArvrOfflineDataSource.Open(fixture.Root, fixture.Cache);
-        ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
+        RunWithStatisticsTheme(() =>
         {
             var window = new CycleTimeStatisticsWindow(source);
             try

@@ -27,9 +27,10 @@ namespace ColorVision.ImageEditor.Draw
         private double _DefalutHeight = 30;
     }
 
-    public class RectangleManager : DragDrawingToolBase
+    public class RectangleManager : DragDrawingToolBase, IContinuousDrawingTool
     {
         public RectangleManagerConfig Config { get; set; } = new RectangleManagerConfig();
+        bool IContinuousDrawingTool.IsContinuous { get => Config.IsContinuous; set => Config.IsContinuous = value; }
         private DVRectangleText? DrawingRectangleCache;
 
         public RectangleManager(DrawEditorContext context) : base(context)

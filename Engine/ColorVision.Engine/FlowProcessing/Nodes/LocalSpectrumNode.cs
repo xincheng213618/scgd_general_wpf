@@ -43,17 +43,17 @@ public sealed class LocalSpectrumNode : LocalDeviceFlowNodeBase, IRepeatParamete
     public bool AutoConnect { get => autoConnect; set { autoConnect = value; OnPropertyChanged(); } }
     [STNodeProperty("光通量/EQE", "默认使用本次流程的上游源表电压、电流测量 EQE；也可关闭上游输入后手动填写。", true)]
     public bool Eqe { get => eqe; set { eqe = value; OnPropertyChanged(); OnPropertyChanged(nameof(ShowManualVI)); } }
-    [STNodeProperty("使用上游源表电压/流", "默认开启；EQE 必须取得本次流程上游 SMU 的实际测量结果，否则报错。关闭后手动填写 V/A。", true)]
+    [STNodeProperty("使用上游源表电压/流", "默认开启。EQE 需要本次流程上游源表的实测值。关闭后手动填写电压 (V) 和电流 (mA)。", true)]
     [PropertyVisibility(nameof(Eqe))]
     public bool UseUpstreamVI { get => useUpstreamVI; set { useUpstreamVI = value; OnPropertyChanged(); OnPropertyChanged(nameof(ShowManualVI)); } }
     [Browsable(false), JsonIgnore]
     public bool ShowManualVI => Eqe && !UseUpstreamVI;
     [STNodeProperty("修正系数", "EQE 修正系数，必须大于 0", true)]
     public double AFactor { get => factor; set { factor = value; OnPropertyChanged(); } }
-    [STNodeProperty("电压(V)", "EQE 的电压输入", true)]
+    [STNodeProperty("电压 (V)", "EQE 的电压输入", true)]
     [PropertyVisibility(nameof(ShowManualVI))]
     public float Voltage { get => voltage; set { voltage = value; OnPropertyChanged(); } }
-    [STNodeProperty("电流(A)", "EQE 的电流输入，必须大于 0", true)]
+    [STNodeProperty("电流 (mA)", "EQE 的电流输入，必须大于 0", true)]
     [PropertyVisibility(nameof(ShowManualVI))]
     public float Current { get => current; set { current = value; OnPropertyChanged(); } }
     [JsonIgnore, CommandDisplay("本地光谱仪管理", Order = -100), Description("打开当前光谱仪的本地窗口，使用此节点的采集参数")]
@@ -73,7 +73,7 @@ public sealed class LocalSpectrumNode : LocalDeviceFlowNodeBase, IRepeatParamete
             device.DisplayConfig.IsLuminousFluxMode = Eqe;
             device.DisplayConfig.Divisor = AFactor;
             device.DisplayConfig.V = Voltage;
-            device.DisplayConfig.SetManualCurrent(Current, inAmperes: true);
+            device.DisplayConfig.ManualCurrent = Current;
             device.DisplayConfig.IsWithND = IsWithND;
             device.OpenLocalSpectrumWindow(this);
         });
@@ -112,12 +112,17 @@ public sealed class LocalSpectrumNode : LocalDeviceFlowNodeBase, IRepeatParamete
             NumberOfAverage = double.IsNaN(roundAverage) ? NumberOfAverage : checked((int)roundAverage), AutoIntegration = AutoIntegration,
             AutoInitDark = AutoInitDark, SelfAdaptionInitDark = SelfAdaptionInitDark,
             IsWithND = IsWithND,
-            Eqe = Eqe, AFactor = AFactor, Voltage = Voltage, Current = Current
+            Eqe = Eqe, AFactor = AFactor
         };
         if (parameters.Eqe && UseUpstreamVI)
         {
             action.Data.TryGetValue("SMUResult", out object? smu);
             parameters.ApplySmuData(smu);
+        }
+        else
+        {
+            parameters.Voltage = Voltage;
+            parameters.Current = LocalSpectrumParameters.ToAmperes(Current);
         }
         parameters.Validate();
         DeviceSpectrum device = FindDevice();

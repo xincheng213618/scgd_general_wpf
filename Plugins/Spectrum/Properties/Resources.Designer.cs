@@ -277,15 +277,6 @@ namespace Spectrum.Properties {
         }
         
         /// <summary>
-        ///   查找类似 关闭快门 的本地化字符串。
-        /// </summary>
-        public static string CloseShutter {
-            get {
-                return ResourceManager.GetString("CloseShutter", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 连接 的本地化字符串。
         /// </summary>
         public static string Connect {
@@ -313,34 +304,11 @@ namespace Spectrum.Properties {
         }
         
         /// <summary>
-        ///   查找类似 连接失败 - 许可证检查 的本地化字符串。
-        /// </summary>
-        public static string ConnectionFailedLicenseCheckTitle {
-            get {
-                return ResourceManager.GetString("ConnectionFailedLicenseCheckTitle", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 连接失败 的本地化字符串。
         /// </summary>
         public static string ConnectionFailedTitle {
             get {
                 return ResourceManager.GetString("ConnectionFailedTitle", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 连接失败: {0}
-        ///
-        ///检测到设备: {1}
-        ///连接失败可能是许可证问题。
-        ///
-        ///是否打开许可证管理器? 的本地化字符串。
-        /// </summary>
-        public static string ConnectionFailedWithDeviceDetected {
-            get {
-                return ResourceManager.GetString("ConnectionFailedWithDeviceDetected", resourceCulture);
             }
         }
         
@@ -458,15 +426,6 @@ namespace Spectrum.Properties {
         public static string DeleteAllRecordsTooltip {
             get {
                 return ResourceManager.GetString("DeleteAllRecordsTooltip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 设备名称不能为空 的本地化字符串。
-        /// </summary>
-        public static string DeviceNameRequired {
-            get {
-                return ResourceManager.GetString("DeviceNameRequired", resourceCulture);
             }
         }
         
@@ -809,15 +768,6 @@ namespace Spectrum.Properties {
         public static string OpenCalibrationGroupTooltip {
             get {
                 return ResourceManager.GetString("OpenCalibrationGroupTooltip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 打开快门 的本地化字符串。
-        /// </summary>
-        public static string OpenShutter {
-            get {
-                return ResourceManager.GetString("OpenShutter", resourceCulture);
             }
         }
         

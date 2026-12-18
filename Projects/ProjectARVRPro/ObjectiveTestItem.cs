@@ -26,6 +26,11 @@
 
         public string Unit { get; set; }         // 单位
 
+        // Only new ratio-based items that opt in use percent display in both CSV paths.
+        [Newtonsoft.Json.JsonProperty(DefaultValueHandling = Newtonsoft.Json.DefaultValueHandling.Ignore)]
+        [System.Text.Json.Serialization.JsonIgnore(Condition = System.Text.Json.Serialization.JsonIgnoreCondition.WhenWritingDefault)]
+        public bool DisplayAsPercentage { get; set; }
+
         public bool TestResult {
             get
             {

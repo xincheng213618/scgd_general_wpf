@@ -1,3 +1,7 @@
 <Project>
 	<Import Project="$(MSBuildThisFileDirectory)ColorVision.PlatformPolicy.targets" />
+	<!-- Use the SDK host for testhost.dll when Windows restricts executables in the build directory. -->
+	<PropertyGroup Condition="'$(IsTestProject)' == 'true' and '$(TargetFramework)' == 'net10.0-windows' and '$(DOTNET_HOST_PATH)' != ''">
+		<VSTestCLIRunSettings Condition="'$(VSTestCLIRunSettings)' == ''">RunConfiguration.DotNetHostPath=$(DOTNET_HOST_PATH)</VSTestCLIRunSettings>
+	</PropertyGroup>
 </Project>

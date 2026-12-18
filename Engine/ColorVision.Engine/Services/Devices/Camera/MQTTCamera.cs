@@ -187,6 +187,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 record.MsgRecordStateChanged -= Complete;
                 if (state == MsgRecordState.Success)
                     return;
+                // The local IP prompt already explained the failed connection. Declining needs no second dialog.
+                if (!serviceOnly && record.MsgReturn is { EventName: "Open", Code: DeviceCamera.LocalIpChangeDeclinedCode })
+                    return;
 
                 string? reason = record.MsgReturn?.Message;
                 QueuePanelFeedback(serviceOnly, () => present(state, reason));

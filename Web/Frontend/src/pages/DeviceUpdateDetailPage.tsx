@@ -3,6 +3,7 @@ import { Card, Empty, Flex, List, Pagination, Segmented, Select, Spin, Tabs, Tag
 import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
+import { DeviceDisplayNameEditor } from '../components/DeviceDisplayNameEditor'
 import { HistoryResults, RequestResults } from '../components/DeviceUpdateResults'
 import { DeviceUpdateTimeline } from '../components/DeviceUpdateTimeline'
 import { FeedbackSubmitter } from '../components/FeedbackSubmitter'
@@ -14,8 +15,8 @@ import { ApiRequestError, AuthRequiredError } from '../services/request'
 import type { DeviceUpdateHistoryQuery, FeedbackItem } from '../types/admin'
 import type { AuthSession } from '../types/site'
 import { deviceFeedbackPath, feedbackBeijingTime, feedbackDetailPath, feedbackStatusColors, feedbackStatusLabels } from '../utils/feedback'
-import { canLinkFeedbackAndUpdates } from '../utils/permissions'
-import { devicesOverviewPath, normalizeUpdateDeviceId } from '../utils/updateDevices'
+import { canLinkFeedbackAndUpdates, hasPermission } from '../utils/permissions'
+import { devicesOverviewPath, normalizeUpdateDeviceId, updateDeviceIdentity } from '../utils/updateDevices'
 
 const wrapText = { overflowWrap: 'anywhere' } as const
 const tabs = {
@@ -103,6 +104,7 @@ function DeviceDetails({ deviceId, session }: { deviceId: string; session: AuthS
   const details = useDeviceDetails(deviceId, canViewFeedback)
   const records = useDeviceRecords(view, { machine: deviceId, componentType, page, pageSize: paging.pageSize })
   const device = details.data
+  const identity = device && updateDeviceIdentity(device)
   const feedbackCount = device?.feedbackSummary?.count ?? (records.data?.view === 'feedback' ? records.data.total : undefined)
   const feedbackMachine = device?.machineName || (records.data?.view === 'feedback' ? records.data.items[0]?.machine_name : undefined)
   const legacyPath = canViewFeedback && feedbackMachine ? deviceFeedbackPath({ legacyMachine: feedbackMachine }) : undefined
@@ -185,9 +187,14 @@ function DeviceDetails({ deviceId, session }: { deviceId: string; session: AuthS
           </Flex>
           <Flex vertical gap={2} style={wrapText}>
             <Flex align="baseline" gap={12} wrap>
-              <Typography.Title level={4} style={{ margin: 0 }}>{device?.machineName || '设备详情'}</Typography.Title>
+              <Typography.Title level={4} style={{ margin: 0 }}>{identity?.title || '设备详情'}</Typography.Title>
+              {device && canViewFeedback && hasPermission(session, 'feedback:manage') && (
+                <DeviceDisplayNameEditor key={device.machineName} device={device} reload={details.reload} />
+              )}
               {device?.lastReportedAppVersion && <Tag color="blue">最近运行版本 {device.lastReportedAppVersion}</Tag>}
+              {device?.feedbackOnly && <Tag>仅有反馈 · 运行版本暂无上报</Tag>}
             </Flex>
+            {identity?.secondaryMachine && <Typography.Text type="secondary">机器名 {identity.secondaryMachine}</Typography.Text>}
             <Typography.Text type="secondary" copyable={{ text: deviceId }}>更新设备标识 {deviceId}</Typography.Text>
           </Flex>
           {details.initialLoading && <div role="status"><Spin size="small" /> 正在读取设备概况…</div>}

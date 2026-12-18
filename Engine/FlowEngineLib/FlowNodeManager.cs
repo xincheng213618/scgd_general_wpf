@@ -135,37 +135,6 @@ public class FlowNodeManager
 		return removed;
 	}
 
-	public void UpdateDevice(Dictionary<string, Dictionary<string, DeviceNode>> devices)
-	{
-		DeviceRegistrations snapshot = GetDeviceRegistrations();
-		foreach (KeyValuePair<string, DeviceNode[]> anonymousNodeDevice in snapshot.Anonymous)
-		{
-			if (!devices.ContainsKey(anonymousNodeDevice.Key) || devices[anonymousNodeDevice.Key].Count != 1)
-			{
-				continue;
-			}
-			DeviceNode value = devices[anonymousNodeDevice.Key].First().Value;
-			foreach (DeviceNode item in anonymousNodeDevice.Value)
-			{
-				item.Update(value);
-			}
-		}
-		foreach (KeyValuePair<string, Dictionary<string, DeviceNode>> device in devices)
-		{
-			foreach (KeyValuePair<string, DeviceNode> item2 in device.Value)
-			{
-				if (!snapshot.Named.TryGetValue(item2.Key, out DeviceNode[] registered))
-				{
-					continue;
-				}
-				foreach (DeviceNode item3 in registered)
-				{
-					item3.Update(item2.Value);
-				}
-			}
-		}
-	}
-
 	public void UpdateDevice(List<MQTTServiceInfo> services)
 	{
 		if (services == null)

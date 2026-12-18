@@ -46,6 +46,44 @@ namespace ColorVision.ImageEditor
         EmptyViewBehavior EmptyViewBehavior => this.DefaultEmptyViewBehavior();
     }
 
+    /// <summary>Optional metadata for tools with an identity independent of their toolbar slot.
+    /// Existing tools continue to use GuidId for both.</summary>
+    public interface IDescribedEditorTool : IEditorTool
+    {
+        EditorToolDescriptor Descriptor { get; }
+
+        // No placeholder image or command is needed for a template, a value editor or a custom control.
+        object? IEditorTool.Icon => null;
+        ICommand? IEditorTool.Command => null;
+    }
+
+    /// <param name="ToolId">Stable implementation ID, independent of the current UI language.</param>
+    /// <param name="SlotId">Content tools can replace a global tool in this slot. Defaults to ToolId.</param>
+    public sealed record EditorToolDescriptor(string ToolId, string? SlotId = null)
+    {
+        public string? Label { get; init; }
+        public string? IconTemplateKey { get; init; }
+        public string? ControlStyleKey { get; init; }
+        public bool StartsGroup { get; init; }
+
+        /// <summary>Opt in only if the same instance can keep its control across image changes.
+        /// An explicit RefreshToolBars still asks the tool to create its control again.</summary>
+        public bool AllowControlReuse { get; init; }
+    }
+
+    /// <summary>A per-view override keyed by slot. None omits the control without unregistering the tool.</summary>
+    public readonly record struct EditorToolPlacement(ToolBarLocal Location, int Order, bool? StartsGroup = null);
+
+    /// <summary>Shared replacement slots. Keep their original values for legacy image openers.</summary>
+    public static class EditorToolSlots
+    {
+        public const string Magnifier = "MouseMagnifierManager";
+        public const string CieDiagram = "CIE1931";
+        public const string Circle = "CircleManager";
+        public const string Rectangle = "RectangleManager";
+        public const string ReferenceLine = "ToolReferenceLine";
+    }
+
     /// <summary>
     /// 可切换编辑器工具接口 - 支持选中/未选中状态
     /// </summary>
@@ -76,7 +114,8 @@ namespace ColorVision.ImageEditor
         public virtual int Order { get; set; } = 1;
         public virtual object Icon { get; set; }
         public virtual ICommand? Command { get; set; }
-        public virtual bool IsChecked { get; set; }
+        private bool _isChecked;
+        public virtual bool IsChecked { get => _isChecked; set => SetProperty(ref _isChecked, value); }
         public virtual EmptyViewBehavior EmptyViewBehavior => this.DefaultEmptyViewBehavior();
     }
 

@@ -6,7 +6,6 @@ using ColorVision.Scheduler;
 using log4net;
 using Quartz;
 using System;
-using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -29,15 +28,7 @@ namespace ColorVision.Engine.FlowProcessing.Scheduling
 
         public override string ToString()
         {
-            string statusText = Status switch
-            {
-                nameof(FlowFinalOutcome.Succeeded) => EngineLocalization.Get("成功"),
-                nameof(FlowFinalOutcome.SucceededWithWarnings) => EngineLocalization.Get("完成（有警告）"),
-                nameof(FlowFinalOutcome.Failed) => Resources.ExecutionFailed,
-                nameof(FlowFinalOutcome.Canceled) => EngineLocalization.Get("已取消"),
-                nameof(FlowFinalOutcome.TimedOut) => Resources.Timeout,
-                _ => Status
-            };
+            string statusText = FlowFinalOutcomeResolver.GetDisplayName(Status);
             string text = $"{statusText} | {Resources.Flow_Elapsed}{TotalTimeMs}ms";
             if (!string.IsNullOrWhiteSpace(SerialNumber))
                 text = $"{text} | {Resources.BatchNumber} {SerialNumber}";
@@ -85,7 +76,7 @@ namespace ColorVision.Engine.FlowProcessing.Scheduling
                 context.Result = new FlowJobResult
                 {
                     Success = false,
-                    Status = Resources.Flow_StartupException,
+                    Status = ex is FlowStartRejectedException ? Resources.Flow_NotStarted : Resources.Flow_StartupException,
                     Message = ex.Message
                 };
                 return;
@@ -123,8 +114,7 @@ namespace ColorVision.Engine.FlowProcessing.Scheduling
                         ?? throw new InvalidOperationException(ambiguous ? SavedFlowTemplateBinding.AmbiguousMessage(config.FlowKey)
                             : EngineLocalization.Get("任务绑定的流程模板不可用，请编辑任务并重新选择。"))
                     : null;
-                return FlowEngineManager.GetInstance().View.RunFlowAndWaitForFinalizationAsync(
-                    template, reportStartupFailures: true, executionTimeout: executionTimeout, cancellationToken: cancellationToken);
+                return FlowEngineManager.GetInstance().RunFlowAsync(template, executionTimeout, cancellationToken);
             }, DispatcherPriority.Normal, cancellationToken).Task.Unwrap();
         }
 
@@ -132,33 +122,11 @@ namespace ColorVision.Engine.FlowProcessing.Scheduling
         {
             ArgumentNullException.ThrowIfNull(result);
 
-            bool success = result.FinalOutcome is
-                FlowFinalOutcome.Succeeded or
-                FlowFinalOutcome.SucceededWithWarnings;
-            string message = string.IsNullOrWhiteSpace(result.EngineResult.Params)
-                ? result.EngineResult.Message ?? string.Empty
-                : result.EngineResult.Params;
-            string postProcessFailures = string.Join(
-                "; ",
-                result.PostProcessResults
-                    .Where(postProcessResult => !postProcessResult.Succeeded)
-                    .Select(postProcessResult =>
-                        string.IsNullOrWhiteSpace(postProcessResult.Message)
-                            ? postProcessResult.Name
-                            : $"{postProcessResult.Name}: {postProcessResult.Message}"));
-            if (!string.IsNullOrWhiteSpace(postProcessFailures))
-            {
-                string postProcessMessage = $"后处理: {postProcessFailures}";
-                message = string.IsNullOrWhiteSpace(message)
-                    ? postProcessMessage
-                    : $"{message} | {postProcessMessage}";
-            }
-
             return new FlowJobResult
             {
-                Success = success,
+                Success = result.Succeeded,
                 Status = result.FinalOutcome.ToString(),
-                Message = message,
+                Message = result.Message,
                 TotalTimeMs = result.EngineResult.TotalTime,
                 FlowName = result.FlowName,
                 SerialNumber = result.EngineResult.SerialNumber ?? string.Empty

@@ -102,9 +102,6 @@
   <data name="AutoAdjustColumnWidth" xml:space="preserve">
     <value>Auto Adjust Column Width</value>
   </data>
-  <data name="MenuLanguage" xml:space="preserve">
-    <value>_Language</value>
-  </data>
   <data name="Language" xml:space="preserve">
     <value>Language</value>
   </data>
@@ -284,12 +281,6 @@
   <data name="DependencyVersionInsufficient" xml:space="preserve">
     <value>Dependency {0} version insufficient, required: {1}, actual: {2}</value>
   </data>
-  <data name="DependencyCheckException" xml:space="preserve">
-    <value>Exception checking dependency {0} version: {1}</value>
-  </data>
-  <data name="LoadingPlugin" xml:space="preserve">
-    <value>Loading plugin: {0}</value>
-  </data>
   <data name="PluginLoadError" xml:space="preserve">
     <value>Plugin or manifest load error: {0}</value>
   </data>
@@ -302,9 +293,6 @@
   <data name="ExeNameCannotBeEmpty" xml:space="preserve">
     <value>exeName cannot be empty</value>
   </data>
-  <data name="EchoTerminatingProcess" xml:space="preserve">
-    <value>echo Terminating process: {0}</value>
-  </data>
   <data name="EchoStartCopyingFiles" xml:space="preserve">
     <value>echo Starting to copy new version files...</value>
   </data>
@@ -316,9 +304,6 @@
   </data>
   <data name="EchoCopyComplete" xml:space="preserve">
     <value>echo Copy complete.</value>
-  </data>
-  <data name="EchoSchedulingCleanup" xml:space="preserve">
-    <value>echo Scheduling delayed cleanup of temporary directory and script...</value>
   </data>
   <data name="EchoUpdateComplete" xml:space="preserve">
     <value>echo Update complete. (Cleanup running in background)</value>

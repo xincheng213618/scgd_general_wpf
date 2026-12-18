@@ -13,7 +13,8 @@ namespace FlowEngineLib.Base;
 public partial class CVCommonNode : STNode
 {
 	public const int StandardNodeWidth = 160;
-	public const int StandardNodeMinHeight = 80;
+	public const int StandardNodeMinHeight = STNodeEndCap.MinimumHeight;
+	internal static STNodeEndCap ControlShape { get; } = new(StandardNodeWidth);
 	protected const int StandardNodeContentPadding = 5;
 	protected const int StandardNodeContentWidth = StandardNodeWidth - StandardNodeContentPadding * 2;
 	protected const int CompactSummaryTop = 30;
@@ -104,8 +105,6 @@ public partial class CVCommonNode : STNode
 
 	public FlowEngineNodeEndEvent nodeEndEvent { get; set; }
 
-	protected string NodeKey => $"{NodeID}:{m_zIndex}";
-
 	protected virtual void OnNodeNameChanged(string oldValue, string newValue)
 	{
 	}
@@ -147,7 +146,7 @@ public partial class CVCommonNode : STNode
 	protected override void OnDrawBody(DrawingTools dt)
 	{
 		base.OnDrawBody(dt);
-		if (!ShouldDrawCompactSummary())
+		if (EndCap != null || !ShouldDrawCompactSummary())
 		{
 			return;
 		}
@@ -172,6 +171,7 @@ public partial class CVCommonNode : STNode
 	}
 
 	protected virtual int MinimumNodeWidth => StandardNodeWidth;
+	protected virtual int MinimumNodeHeight => StandardNodeMinHeight;
 
 	protected bool ShouldDrawCompactSummary()
 	{
@@ -220,7 +220,7 @@ public partial class CVCommonNode : STNode
 	protected override Size GetDefaultNodeSize(Graphics g)
 	{
 		Size size = base.GetDefaultNodeSize(g);
-		return new Size(Math.Max(MinimumNodeWidth, size.Width), Math.Max(StandardNodeMinHeight, size.Height));
+		return new Size(Math.Max(MinimumNodeWidth, size.Width), Math.Max(MinimumNodeHeight, size.Height));
 	}
 
 	protected STNodeEditText<T> CreateControl<T>(Type clsType, Rectangle rect, string text, T value)
@@ -250,15 +250,6 @@ public partial class CVCommonNode : STNode
 	protected STNodeEditText<string> CreateStringControl(Rectangle rect, string text, string value)
 	{
 		return CreateControl(typeof(STNodeEditText<string>), rect, text, value);
-	}
-
-	protected STNodeDevText CreateTextControl(Rectangle rect, string value)
-	{
-		STNodeDevText sTNodeDevText = new STNodeDevText();
-		sTNodeDevText.Text = value;
-		sTNodeDevText.DisplayRectangle = rect;
-		base.Controls.Add(sTNodeDevText);
-		return sTNodeDevText;
 	}
 
 	protected override void OnOwnerChanged()

@@ -1,5 +1,6 @@
 ﻿#pragma warning disable CA1720,CA1822,CA1854,CS8619
 using System.Reflection;
+using System.Windows.Input;
 
 namespace ColorVision.UI.Menus
 {
@@ -16,9 +17,9 @@ namespace ColorVision.UI.Menus
                 var itemTypes = new List<Type>();
                 var providerTypes = new List<Type>();
                 var attributeTypes = new List<Type>();
-                foreach (var assembly in AssemblyHandler.GetInstance().GetAssemblies())
+                foreach (var assembly in _assemblies.GetAssemblies())
                 {
-                    foreach (var t in AssemblyHandler.GetInstance().GetTypes(assembly))
+                    foreach (var t in _assemblies.GetTypes(assembly))
                     {
                         // Member metadata can reference a missing dependency even when the type itself loaded;
                         // skip that type so it cannot abort the main window's whole menu.
@@ -84,96 +85,108 @@ namespace ColorVision.UI.Menus
                 log.Debug($"Skip {discoveryKind} discovery for {type.FullName}: no public parameterless constructor.");
         }
 
-        /// <summary>
-        /// 提供一个公共方法，获取系统当前所有过滤后的 IMenuItem（包含所有窗口）
-        /// 用于之前的全局搜索或快捷键绑定功能
-        /// </summary>
-        public List<IMenuItem> GetAllMenuItemsFiltered()
+        // Read hierarchy metadata inside the contribution's failure boundary, once per build.
+        // The original object remains available to settings, search, hotkeys and MenuItem.Tag.
+        private sealed record MenuContribution(Type SourceType, IMenuItem Item, ICommand Command, string TargetName,
+            string? GuidId, string? OwnerGuid, int Order)
         {
-            return GetIMenuItemsFiltered(null);
+            internal MenuItemScopeKey Key => new(TargetName, GuidId!);
         }
 
-        private List<IMenuItem> GetWindowSpecificItems(string targetName, Func<Type, bool>? typeFilter)
+        public List<IMenuItem> GetAllMenuItemsFiltered() =>
+            GetFilteredContributions(null).Select(entry => entry.Item).ToList();
+
+        private List<MenuContribution> GetWindowSpecificItems(string targetName, Func<Type, bool>? typeFilter) =>
+            GetFilteredContributions(typeFilter).Where(entry =>
+                entry.TargetName == targetName || entry.TargetName == MenuItemConstants.GlobalTarget).ToList();
+
+        private IEnumerable<MenuContribution> GetFilteredContributions(Func<Type, bool>? typeFilter)
         {
-            var allItems = GetIMenuItemsFiltered(typeFilter);
-            return allItems.Where(mi =>
-                mi.TargetName == targetName ||
-                mi.TargetName == MenuItemConstants.GlobalTarget).ToList();
+            var all = CreateAllMenuItems(typeFilter);
+            var filtered = GetAllFilteredItems(all);
+            return all.Where(entry => entry.GuidId == null || !filtered.Contains(entry.Key));
         }
 
-        private List<IMenuItem> GetIMenuItemsFiltered(Func<Type, bool>? typeFilter)
-        {
-            var allMenuItems = CreateAllMenuItems(typeFilter);
-            var allFilteredItems = GetAllFilteredItems(allMenuItems);
-            return allMenuItems.Where(mi => mi.GuidId == null || !allFilteredItems.Contains(CreateScopeKey(mi))).ToList();
-        }
-
-        private List<IMenuItem> CreateAllMenuItems(Func<Type, bool>? typeFilter)
+        private List<MenuContribution> CreateAllMenuItems(Func<Type, bool>? typeFilter)
         {
             var types = EnsureTypeCaches();
-            var allMenuItems = new List<IMenuItem>(types.ItemTypes.Length + types.ProviderTypes.Length + types.AttributeTypes.Length + 16);
+            var result = new List<MenuContribution>(types.ItemTypes.Length + types.ProviderTypes.Length + types.AttributeTypes.Length + 16);
 
-            foreach (var t in types.ItemTypes)
+            void Add(Type source, IMenuItem item)
             {
-                if (typeFilter != null && !typeFilter(t))
-                    continue;
-
                 try
                 {
-                    if (Activator.CreateInstance(t) is IMenuItem item && item.Command != null)
-                        allMenuItems.Add(item);
+                    if (item.Command is not { } command) return;
+                    result.Add(new MenuContribution(source, item, command, item.TargetName, item.GuidId,
+                        GetEffectiveOwnerGuid(item), GetEffectiveOrder(item)));
                 }
                 catch (Exception ex)
                 {
-                    log.Warn($"Create IMenuItem failed: {t.FullName}: {ex.Message}");
+                    log.Warn($"Skip menu metadata from {source.FullName}.", ex);
                 }
             }
 
-            foreach (var t in types.ProviderTypes)
+            foreach (var type in types.ItemTypes)
             {
-                if (typeFilter != null && !typeFilter(t))
-                    continue;
-
+                if (typeFilter != null && !typeFilter(type)) continue;
                 try
                 {
-                    if (Activator.CreateInstance(t) is IMenuItemProvider provider)
+                    if (Activator.CreateInstance(type) is IMenuItem item)
+                        Add(type, item);
+                }
+                catch (Exception ex)
+                {
+                    log.Warn($"Create IMenuItem failed: {type.FullName}.", ex);
+                }
+            }
+
+            foreach (var type in types.ProviderTypes)
+            {
+                if (typeFilter != null && !typeFilter(type)) continue;
+                try
+                {
+                    if (Activator.CreateInstance(type) is not IMenuItemProvider provider || provider.GetMenuItems() is not { } items)
+                        continue;
+                    int index = 0;
+                    foreach (var item in items)
                     {
-                        var provided = provider.GetMenuItems();
-                        if (provided != null)
-                        {
-                            foreach (var p in provided)
-                            {
-                                if (p != null && p.Command != null && p.Header != null)
-                                    allMenuItems.Add(p);
-                            }
-                        }
+                        int position = index++;
+                        if (item?.Header == null) continue;
+                        // Stable for a fixed provider order. Dynamic providers should supply their own IDs.
+                        if (string.IsNullOrWhiteSpace(item.GuidId))
+                            item.GuidId = $"{type.Assembly.GetName().Name}:{type.FullName}:{position}";
+                        Add(type, item);
                     }
                 }
                 catch (Exception ex)
                 {
-                    log.Warn($"Create IMenuItemProvider failed: {t.FullName}: {ex.Message}");
+                    log.Warn($"Create or enumerate IMenuItemProvider failed: {type.FullName}.", ex);
                 }
             }
 
-            foreach (var t in types.AttributeTypes)
+            foreach (var type in types.AttributeTypes)
             {
-                if (typeFilter != null && !typeFilter(t))
-                    continue;
-
-                var attr = t.GetCustomAttribute<MenuItemAttribute>(false);
-                if (attr?.Header != null)
-                    allMenuItems.Add(new LazyMenuItemAdapter(attr, t));
+                if (typeFilter != null && !typeFilter(type)) continue;
+                try
+                {
+                    if (type.GetCustomAttribute<MenuItemAttribute>(false) is { Header: not null } attribute)
+                        Add(type, new LazyMenuItemAdapter(attribute, type));
+                }
+                catch (Exception ex)
+                {
+                    log.Warn($"Read MenuItemAttribute failed: {type.FullName}.", ex);
+                }
             }
 
-            return allMenuItems;
+            return result;
         }
 
-        private HashSet<MenuItemScopeKey> GetAllFilteredItems(IReadOnlyCollection<IMenuItem> allMenuItems)
+        private HashSet<MenuItemScopeKey> GetAllFilteredItems(IReadOnlyCollection<MenuContribution> allMenuItems)
         {
             var result = allMenuItems
                 .Where(item => item.GuidId != null
-                    && (FilteredGuids.Contains(item.GuidId) || ScopedFilteredItems.Contains(CreateScopeKey(item))))
-                .Select(CreateScopeKey)
+                    && (FilteredGuids.Contains(item.GuidId) || ScopedFilteredItems.Contains(item.Key)))
+                .Select(item => item.Key)
                 .ToHashSet();
 
             bool added;
@@ -185,8 +198,8 @@ namespace ColorVision.UI.Menus
                     if (item.GuidId == null)
                         continue;
 
-                    var effectiveOwner = GetEffectiveOwnerGuid(item);
-                    if (effectiveOwner != null && IsFilteredOwner(item.TargetName, effectiveOwner, result) && result.Add(CreateScopeKey(item)))
+                    var effectiveOwner = item.OwnerGuid;
+                    if (effectiveOwner != null && IsFilteredOwner(item.TargetName, effectiveOwner, result) && result.Add(item.Key))
                         added = true;
                 }
             } while (added);
@@ -211,7 +224,7 @@ namespace ColorVision.UI.Menus
         /// </summary>
         public List<IMenuItem> GetAllMenuItems()
         {
-            return CreateAllMenuItems(null);
+            return CreateAllMenuItems(null).Select(entry => entry.Item).ToList();
         }
     }
 }

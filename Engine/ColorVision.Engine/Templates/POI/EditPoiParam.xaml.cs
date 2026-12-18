@@ -96,10 +96,10 @@ namespace ColorVision.Engine.Templates.POI
                 ListView1.SelectedItem = e;
                 ListView1.ScrollIntoView(e);
             };
-            if (ImageView.IEditorToolFactory.GetIEditorTool<CircleManager>() is CircleManager circleManager)
-                circleManager.Config.IsContinuous = true;
-            if (ImageView.IEditorToolFactory.GetIEditorTool<RectangleManager>() is RectangleManager rectangleManager)
-                rectangleManager.Config.IsContinuous = true;
+            if (ImageView.IEditorToolFactory.GetToolBySlot(EditorToolSlots.Circle) is IContinuousDrawingTool circle)
+                circle.IsContinuous = true;
+            if (ImageView.IEditorToolFactory.GetToolBySlot(EditorToolSlots.Rectangle) is IContinuousDrawingTool rectangle)
+                rectangle.IsContinuous = true;
 
 
             MoveUpCommand = new RelayCommand(a => MoveUp(), a => ListView1?.SelectedIndex > 0); // 假设ListView1是ViewModel中的属性或可以通过绑定访问

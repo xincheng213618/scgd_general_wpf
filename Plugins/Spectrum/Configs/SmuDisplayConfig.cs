@@ -95,6 +95,19 @@ namespace Spectrum.Configs
         public double? BV { get => _channelB.Voltage; set => SetChannelValue(ref _channelB.Voltage, value, !IsChannelA, nameof(V)); }
         public double? BI { get => _channelB.Current; set => SetChannelValue(ref _channelB.Current, value, !IsChannelA, nameof(I)); }
 
+        internal SmuMeasurementPoint GetMeasurementPoint()
+        {
+            bool channelA = IsChannelA, sourceV = IsSourceV;
+            var source = (channelA ? _channelA : _channelB).GetSourceSettings(sourceV);
+            return new(channelA, sourceV, source.MeasureValue, source.LimitValue);
+        }
+
+        internal void ApplyReading(bool channelA, SmuMeasurementSnapshot reading)
+        {
+            if (channelA) { AV = reading.Voltage; AI = reading.CurrentMA; }
+            else { BV = reading.Voltage; BI = reading.CurrentMA; }
+        }
+
         public void ClearOutput()
         {
             V = null;

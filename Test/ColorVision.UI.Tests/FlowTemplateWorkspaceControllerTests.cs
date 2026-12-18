@@ -170,15 +170,21 @@ public sealed class FlowTemplateWorkspaceControllerTests
         Assert.True(lifecycle.CanContinue("SN-1"));
         Assert.False(lifecycle.CanContinue("SN-2"));
 
-        Assert.Same(first, lifecycle.RequestCancellation());
+        Task? settlement = lifecycle.RequestCancellation();
+        Assert.NotNull(settlement);
+        Assert.True(first.IsCancellationRequested);
+        Assert.Same(settlement, lifecycle.RequestCancellation());
         Assert.False(lifecycle.CanContinue("SN-1"));
-        first.Cancel();
         lifecycle.DetachCancellationSource("SN-1", first);
         lifecycle.Complete("SN-2");
         Assert.True(lifecycle.IsActive);
+        Assert.False(settlement.IsCompleted);
 
         lifecycle.Complete("SN-1");
+        Assert.True(settlement.IsCompletedSuccessfully);
+        Assert.Null(lifecycle.RequestCancellation());
         Assert.False(lifecycle.IsActive);
         Assert.True(lifecycle.TryBegin("SN-2", second, engineIsRunning: false));
+        Assert.False(second.IsCancellationRequested);
     }
 }

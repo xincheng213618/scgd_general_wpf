@@ -141,7 +141,7 @@ public sealed class MissingFlowNodeTests
     [Fact]
     public void MissingNodeBlocksBothEngineAndDirectStartUntilRemoved() => StaTest.Run(() =>
     {
-        var start = new HeadlessTestStartNode();
+        var start = new FlowGraphTestStartNode();
         var end = new CVEndNode();
         var fixture = new MissingNodeFixtureNode();
         fixture.Create();
@@ -157,19 +157,19 @@ public sealed class MissingFlowNodeTests
         STNodeCanvasWriter.WriteRaw(data, payloads, raw.Connections, 10, 10, 1);
         container.LoadCanvas(data.ToArray());
         using var control = new FlowEngineControl(container, false, new FlowNodeManager());
-        int finished = 0;
-        control.Finished += (_, _) => finished++;
         Assert.Contains(MissingModel, control.ExecutionBlockReason);
-        Assert.False(control.CanStartNode("HeadlessStart"));
-        Assert.False(control.TryStartNode("HeadlessStart", "SYNTHETIC-MISSING"));
-        var loadedStart = Assert.Single(container.Nodes.OfType<HeadlessTestStartNode>());
-        Assert.False(loadedStart.TryStart("SYNTHETIC-DIRECT"));
+        Assert.False(control.CanStartNode("FixtureStart"));
+        var failure = control.AssertStartRejected("FixtureStart", "SYNTHETIC-MISSING");
+        Assert.Contains(MissingModel, failure.Message);
+        var loadedStart = Assert.Single(container.Nodes.OfType<FlowGraphTestStartNode>());
+        Assert.Null(loadedStart.GetCFC("SYNTHETIC-MISSING"));
+        Assert.Null(loadedStart.TryStartRun("SYNTHETIC-DIRECT"));
         Assert.False(control.IsRunning);
-        Assert.Equal(0, finished);
         container.Nodes.Remove(Assert.Single(container.Nodes.OfType<STMissingNode>()));
         Assert.Null(control.ExecutionBlockReason);
-        Assert.True(control.TryStartNode("HeadlessStart", "SYNTHETIC-REPAIRED"));
-        Assert.Equal(1, finished);
+        var run = control.StartReadyRun("FixtureStart", "SYNTHETIC-REPAIRED");
+        var completed = run.Completion.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+        Assert.Equal(("SYNTHETIC-REPAIRED", FlowStatus.Completed), (completed.SerialNumber, completed.Status));
     });
 
     [Fact]

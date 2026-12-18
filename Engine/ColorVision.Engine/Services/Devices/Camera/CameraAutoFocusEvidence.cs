@@ -26,20 +26,20 @@ public sealed class CameraAutoFocusEvidence
     {
         Frame = frame;
         this.result = result;
-        this.samples = samples;
+        this.samples = CameraFocusCurve.ResultSamples(samples, result);
         this.deviceCode = deviceCode;
         this.evaluation = evaluation;
     }
 
     [JsonIgnore]
     public BitmapSource Frame { get; }
-    public int Position => result.MotorPosition;
+    public int Position => result.ResultPosition;
     public double? VidPosition => result.VidPosition;
 
     public void SaveCurvePng(string path, double vid) =>
         CameraFocusCurve.RenderPng(path, deviceCode, evaluation, samples, result with { VidPosition = vid });
 
-    /// <summary>Writes the motor positions and sharpness values in capture order.</summary>
+    /// <summary>Writes the reported curve coordinates and original scores in capture order.</summary>
     public void SaveSamplesCsv(string path, CancellationToken stop)
     {
         stop.ThrowIfCancellationRequested();

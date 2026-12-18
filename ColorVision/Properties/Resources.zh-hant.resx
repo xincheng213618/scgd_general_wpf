@@ -150,9 +150,6 @@
   <data name="LaunchSuccess" xml:space="preserve">
     <value>啟動成功</value>
   </data>
-  <data name="ConfirmUpdate" xml:space="preserve">
-    <value>是否更新</value>
-  </data>
 
 
   <data name="ChangeLog" xml:space="preserve">
@@ -170,12 +167,6 @@
   <data name="ApplicationExit" xml:space="preserve">
     <value>程式關閉</value>
   </data>
-  <data name="Rollback" xml:space="preserve">
-    <value>回退</value>
-  </data>
-  <data name="Initializer" xml:space="preserve">
-    <value>初始化模組</value>
-  </data>
 
 
   <data name="Version" xml:space="preserve">
@@ -184,12 +175,6 @@
 
   <data name="Search" xml:space="preserve">
     <value>搜尋</value>
-  </data>
-  <data name="Debugging" xml:space="preserve">
-    <value>偵錯中</value>
-  </data>
-  <data name="Bit" xml:space="preserve">
-    <value>位元</value>
   </data>
   <data name="Delete" xml:space="preserve">
     <value>刪除</value>
@@ -207,9 +192,6 @@
 
 
 
-  <data name="FullScreen" xml:space="preserve">
-    <value>全螢幕</value>
-  </data>
     <data name="UpdatePreviewCheckingHeading" xml:space="preserve">
     <value>正在檢查更新</value>
   </data>
@@ -278,9 +260,6 @@
   </data>
   <data name="UpdatePreviewPluginDownloadFailed" xml:space="preserve">
     <value>外掛下載未成功完成，請稍後再試。</value>
-  </data>
-  <data name="UpdatePreviewNoPluginUpdates" xml:space="preserve">
-    <value>沒有可更新的外掛。</value>
   </data>
   <data name="UpdatePreviewShowNoUpdatesLatestMessage" xml:space="preserve">
     <value>目前主程式與外掛都已是最新版本。</value>
@@ -390,16 +369,7 @@
     <value>重新命名</value>
   </data>
 
-  <data name="CopilotAddModel" xml:space="preserve">
-    <value>+ 新增模型</value>
-  </data>
 
-  <data name="CopilotVendor" xml:space="preserve">
-    <value>廠商</value>
-  </data>
-  <data name="CopilotModel" xml:space="preserve">
-    <value>模型</value>
-  </data>
 
   <data name="Cancel" xml:space="preserve">
     <value>取消</value>
@@ -528,9 +498,6 @@
   <data name="UpdateCompatibilityStability" xml:space="preserve">
     <value>包含兼容性與穩定性更新。</value>
   </data>
-  <data name="UpdateUnnamedPlugin" xml:space="preserve">
-    <value>未命名插件</value>
-  </data>
 
 
 
@@ -584,12 +551,6 @@
 
 
 
-  <data name="CopilotSelectHistoryOrNew" xml:space="preserve">
-    <value>從右側選擇歷史會話，或點擊 + 新建會話。</value>
-  </data>
-  <data name="CopilotConfigureModelFirst" xml:space="preserve">
-    <value>先點右上角配置添加模型，再開始對話。</value>
-  </data>
   <data name="CopilotStopGeneration" xml:space="preserve">
     <value>停止生成</value>
   </data>
@@ -740,9 +701,6 @@
     <value>按兩下開啟「關於 ColorVision」</value>
   </data>
 
-<data name="ForceUpdate" xml:space="preserve">
-    <value>強制更新</value>
-  </data>
 
 
 
@@ -772,9 +730,6 @@
   </data>
   <data name="DisableSystemProxyForUpdates" xml:space="preserve">
     <value>不使用系統代理伺服器</value>
-  </data>
-  <data name="DisableSystemProxyForUpdatesDescription" xml:space="preserve">
-    <value>啟用後，更新檢查與外掛市集請求會直接連線到公網服務；停用時使用 Windows 系統代理。變更會從下一次請求生效。</value>
   </data>
   <data name="UpdatePreviewSelectionCreatesSnapshot" xml:space="preserve">
     <value>更新前建立程式快照</value>
@@ -972,9 +927,6 @@
   <data name="下一个匹配项 (Enter)" xml:space="preserve">
     <value>下一個匹配項 (Enter)</value>
   </data>
-  <data name="串口驱动" xml:space="preserve">
-    <value>串口驅動</value>
-  </data>
   <data name="临时自动复核（仅下一任务/本任务）" xml:space="preserve">
     <value>臨時自動複核（僅下一任務/本任務）</value>
   </data>
@@ -1038,23 +990,11 @@
   <data name="关闭查找 (Esc)" xml:space="preserve">
     <value>關閉查找 (Esc)</value>
   </data>
-  <data name="内部端口 A" xml:space="preserve">
-    <value>內部端口 A</value>
-  </data>
-  <data name="内部端口 B" xml:space="preserve">
-    <value>內部端口 B</value>
-  </data>
   <data name="分支" xml:space="preserve">
     <value>分支</value>
   </data>
   <data name="切回计划模式，在输入框中补充反馈后生成修订计划" xml:space="preserve">
     <value>切回計劃模式，在輸入框中補充反饋後生成修訂計劃</value>
-  </data>
-  <data name="创建串口对" xml:space="preserve">
-    <value>創建串口對</value>
-  </data>
-  <data name="删除所选" xml:space="preserve">
-    <value>刪除所選</value>
   </data>
   <data name="删除这条后续消息" xml:space="preserve">
     <value>刪除這條後續消息</value>
@@ -1116,9 +1056,6 @@
   <data name="可在反馈窗口补充现场现象并检查待发送的诊断资料。" xml:space="preserve">
     <value>可在反饋窗口補充現場現象並檢查待發送的診斷資料。</value>
   </data>
-  <data name="名称" xml:space="preserve">
-    <value>名稱</value>
-  </data>
   <data name="后台更新服务" xml:space="preserve">
     <value>後臺更新服務</value>
   </data>
@@ -1136,9 +1073,6 @@
   </data>
   <data name="回到最新消息" xml:space="preserve">
     <value>回到最新消息</value>
-  </data>
-  <data name="在反馈窗口补充现场现象并检查诊断资料；右侧目录仅供人工排障。" xml:space="preserve">
-    <value>在反饋窗口補充現場現象並檢查診斷資料；右側目錄僅供人工排障。</value>
   </data>
   <data name="备份" xml:space="preserve">
     <value>備份</value>
@@ -1206,12 +1140,6 @@
   <data name="工作区" xml:space="preserve">
     <value>工作區</value>
   </data>
-  <data name="已有串口对" xml:space="preserve">
-    <value>已有串口對</value>
-  </data>
-  <data name="序号" xml:space="preserve">
-    <value>序號</value>
-  </data>
   <data name="应用" xml:space="preserve">
     <value>應用</value>
   </data>
@@ -1244,9 +1172,6 @@
   </data>
   <data name="恢复暂存的 Copilot 草稿" xml:space="preserve">
     <value>恢復暫存的 Copilot 草稿</value>
-  </data>
-  <data name="恢复服务运行、文件关联和资源管理器集成功能。" xml:space="preserve">
-    <value>恢復服務運行、文件關聯和資源管理器集成功能。</value>
   </data>
   <data name="恢复模块会列出可用快照及其版本、创建时间和大小；确认还原后 ColorVision 将自动退出。" xml:space="preserve">
     <value>恢復模塊會列出可用快照及其版本、創建時間和大小；確認還原後 ColorVision 將自動退出。</value>
@@ -1316,9 +1241,6 @@
   </data>
   <data name="推理强度" xml:space="preserve">
     <value>推理強度</value>
-  </data>
-  <data name="提交启动问题" xml:space="preserve">
-    <value>提交啟動問題</value>
   </data>
   <data name="提交当前澄清问题的答案（Enter）" xml:space="preserve">
     <value>提交當前澄清問題的答案（Enter）</value>
@@ -1419,9 +1341,6 @@
   <data name="查看持续目标的有界迭代记录" xml:space="preserve">
     <value>查看持續目標的有界迭代記錄</value>
   </data>
-  <data name="查看服务运行、安装和当前页面的操作记录。" xml:space="preserve">
-    <value>查看服務運行、安裝和當前頁面的操作記錄。</value>
-  </data>
   <data name="查看本轮 Review 实际使用的只读 Git Diff 与审查结论" xml:space="preserve">
     <value>查看本輪 Review 實際使用的只讀 Git Diff 與審查結論</value>
   </data>
@@ -1433,9 +1352,6 @@
   </data>
   <data name="检测本机" xml:space="preserve">
     <value>檢測本機</value>
-  </data>
-  <data name="检测本机 Codex" xml:space="preserve">
-    <value>檢測本機 Codex</value>
   </data>
   <data name="检测连接" xml:space="preserve">
     <value>檢測連接</value>
@@ -1451,9 +1367,6 @@
   </data>
   <data name="正在核对运行时文件" xml:space="preserve">
     <value>正在核對運行時文件</value>
-  </data>
-  <data name="正在检查…" xml:space="preserve">
-    <value>正在檢查…</value>
   </data>
   <data name="正在检查服务" xml:space="preserve">
     <value>正在檢查服務</value>
@@ -1475,9 +1388,6 @@
   </data>
   <data name="注册缩略图" xml:space="preserve">
     <value>註冊縮略圖</value>
-  </data>
-  <data name="流式响应间隔" xml:space="preserve">
-    <value>流式響應間隔</value>
   </data>
   <data name="添加" xml:space="preserve">
     <value>添加</value>
@@ -1539,12 +1449,6 @@
   <data name="立即重新保存当前 Copilot 会话" xml:space="preserve">
     <value>立即重新保存當前 Copilot 會話</value>
   </data>
-  <data name="端口 A" xml:space="preserve">
-    <value>端口 A</value>
-  </data>
-  <data name="端口 B" xml:space="preserve">
-    <value>端口 B</value>
-  </data>
   <data name="系统维护" xml:space="preserve">
     <value>系統維護</value>
   </data>
@@ -1581,9 +1485,6 @@
   <data name="范围" xml:space="preserve">
     <value>範圍</value>
   </data>
-  <data name="虚拟串口" xml:space="preserve">
-    <value>虛擬串口</value>
-  </data>
   <data name="设置" xml:space="preserve">
     <value>設置</value>
   </data>
@@ -1608,9 +1509,6 @@
   <data name="读取服务状态" xml:space="preserve">
     <value>讀取服務狀態</value>
   </data>
-  <data name="负责更新、系统集成和需要管理员权限的本机维护操作" xml:space="preserve">
-    <value>負責更新、系統集成和需要管理員權限的本機維護操作</value>
-  </data>
   <data name="路径" xml:space="preserve">
     <value>路徑</value>
   </data>
@@ -1631,9 +1529,6 @@
   </data>
   <data name="连接选项" xml:space="preserve">
     <value>連接選項</value>
-  </data>
-  <data name="连接配置" xml:space="preserve">
-    <value>連接配置</value>
   </data>
   <data name="选" xml:space="preserve">
     <value>選</value>
@@ -1667,9 +1562,6 @@
   </data>
   <data name="附加当前窗口" xml:space="preserve">
     <value>附加當前窗口</value>
-  </data>
-  <data name="首段内容超时" xml:space="preserve">
-    <value>首段內容超時</value>
   </data>
   <data name="验证写入权限" xml:space="preserve">
     <value>驗證寫入權限</value>
@@ -2058,9 +1950,6 @@
   <data name="低" xml:space="preserve">
     <value>低</value>
   </data>
-  <data name="使用本机 Codex；发送前检查运行时与登录状态。" xml:space="preserve">
-    <value>使用本機 Codex；發送前檢查運行時與登錄狀態。</value>
-  </data>
   <data name="使用本轮已保存的文件、图片和网页上下文重新生成回答。" xml:space="preserve">
     <value>使用本輪已保存的文件、圖片和網頁上下文重新生成回答。</value>
   </data>
@@ -2249,9 +2138,6 @@
   </data>
   <data name="将下载并运行 ColorVision {0} 的完整安装程序，用于修复当前版本。确定继续？" xml:space="preserve">
     <value>將下載並運行 ColorVision {0} 的完整安裝程序，用於修復當前版本。確定繼續？</value>
-  </data>
-  <data name="将先校验最近一次备份，再退出 ColorVision 并回退插件“{0}”。确定继续？" xml:space="preserve">
-    <value>將先校驗最近一次備份，再退出 ColorVision 並回退插件“{0}”。確定繼續？</value>
   </data>
   <data name="展开" xml:space="preserve">
     <value>展開</value>
@@ -3024,9 +2910,6 @@
   <data name="菜单" xml:space="preserve">
     <value>菜單</value>
   </data>
-  <data name="要求后续变更 · @ 关联 · / 或 $ 命令" xml:space="preserve">
-    <value>要求後續變更 · @ 關聯 · / 或 $ 命令</value>
-  </data>
   <data name="计划" xml:space="preserve">
     <value>計劃</value>
   </data>
@@ -3141,9 +3024,6 @@
   <data name="阶段：{0}" xml:space="preserve">
     <value>階段：{0}</value>
   </data>
-  <data name="随心输入 · @ 关联 · / 或 $ 命令" xml:space="preserve">
-    <value>隨心輸入 · @ 關聯 · / 或 $ 命令</value>
-  </data>
   <data name="需要完整安装包" xml:space="preserve">
     <value>需要完整安裝包</value>
   </data>
@@ -3207,38 +3087,17 @@
   <data name="Metric 数值越小，网络优先级通常越高；修改网络配置时 Windows 会请求管理员授权。" xml:space="preserve">
     <value>Metric 數值越小，網絡優先級通常越高；修改網絡配置時 Windows 會請求管理員授權。</value>
   </data>
-  <data name="下载并安装…" xml:space="preserve">
-    <value>下載並安裝…</value>
-  </data>
-  <data name="下载源仅用于安装包，不修改 pip/npm 源；安装前会校验官网 SHA256 和发布者签名。" xml:space="preserve">
-    <value>下載源僅用於安裝包，不修改 pip/npm 源；安裝前會校驗官網 SHA256 和發佈者簽名。</value>
-  </data>
   <data name="创建快照" xml:space="preserve">
     <value>創建快照</value>
   </data>
   <data name="创建快照，保存当前可用的程序版本。" xml:space="preserve">
     <value>創建快照，保存當前可用的程序版本。</value>
   </data>
-  <data name="刷新检测" xml:space="preserve">
-    <value>刷新檢測</value>
-  </data>
-  <data name="发现方式" xml:space="preserve">
-    <value>發現方式</value>
-  </data>
   <data name="取消启动" xml:space="preserve">
     <value>取消啓動</value>
   </data>
-  <data name="可选安装" xml:space="preserve">
-    <value>可選安裝</value>
-  </data>
   <data name="合计" xml:space="preserve">
     <value>合計</value>
-  </data>
-  <data name="命令路径详情" xml:space="preserve">
-    <value>命令路徑詳情</value>
-  </data>
-  <data name="国内镜像 · npmmirror" xml:space="preserve">
-    <value>國內鏡像 · npmmirror</value>
   </data>
   <data name="备份记录" xml:space="preserve">
     <value>備份記錄</value>
@@ -3246,26 +3105,11 @@
   <data name="大小" xml:space="preserve">
     <value>大小</value>
   </data>
-  <data name="安装包下载源" xml:space="preserve">
-    <value>安裝包下載源</value>
-  </data>
-  <data name="安装版本" xml:space="preserve">
-    <value>安裝版本</value>
-  </data>
-  <data name="官方网站" xml:space="preserve">
-    <value>官方網站</value>
-  </data>
   <data name="将所选网卡的 IPv4 DNS 设置为 114.114.114.114，并立即刷新 Windows DNS 缓存。" xml:space="preserve">
     <value>將所選網卡的 IPv4 DNS 設置爲 114.114.114.114，並立即刷新 Windows DNS 緩存。</value>
   </data>
   <data name="就绪" xml:space="preserve">
     <value>就緒</value>
-  </data>
-  <data name="开发工具管理" xml:space="preserve">
-    <value>開發工具管理</value>
-  </data>
-  <data name="当前应用" xml:space="preserve">
-    <value>當前應用</value>
   </data>
   <data name="当前版本" xml:space="preserve">
     <value>當前版本</value>
@@ -3288,9 +3132,6 @@
   <data name="新版本正常启动后在后台保存，自动保留一份最新存档。" xml:space="preserve">
     <value>新版本正常啓動後在後臺保存，自動保留一份最新存檔。</value>
   </data>
-  <data name="新终端参考" xml:space="preserve">
-    <value>新終端參考</value>
-  </data>
   <data name="时间" xml:space="preserve">
     <value>時間</value>
   </data>
@@ -3302,9 +3143,6 @@
   </data>
   <data name="查看" xml:space="preserve">
     <value>查看</value>
-  </data>
-  <data name="检测并安装系统中的 Python 和 Node.js。" xml:space="preserve">
-    <value>檢測並安裝系統中的 Python 和 Node.js。</value>
   </data>
   <data name="正在关闭旧程序" xml:space="preserve">
     <value>正在關閉舊程序</value>
@@ -3318,20 +3156,11 @@
   <data name="类型" xml:space="preserve">
     <value>類型</value>
   </data>
-  <data name="系统中发现的安装" xml:space="preserve">
-    <value>系統中發現的安裝</value>
-  </data>
   <data name="网卡" xml:space="preserve">
     <value>網卡</value>
   </data>
   <data name="自动 Metric" xml:space="preserve">
     <value>自動 Metric</value>
-  </data>
-  <data name="获取可安装版本" xml:space="preserve">
-    <value>獲取可安裝版本</value>
-  </data>
-  <data name="解释器路径" xml:space="preserve">
-    <value>解釋器路徑</value>
   </data>
   <data name="设为首选（Metric 5）" xml:space="preserve">
     <value>設爲首選（Metric 5）</value>
@@ -3357,9 +3186,6 @@
   <data name="重试结束" xml:space="preserve">
     <value>重試結束</value>
   </data>
-  <data name="随附包管理器" xml:space="preserve">
-    <value>隨附包管理器</value>
-  </data>
   <data name="需确认" xml:space="preserve">
     <value>需確認</value>
   </data>
@@ -3384,9 +3210,6 @@
   <data name="{0} · 会话 {1}" xml:space="preserve">
     <value>{0} · 會話 {1}</value>
   </data>
-  <data name="下载服务不可用，未开始安装。" xml:space="preserve">
-    <value>下載服務不可用，未開始安裝。</value>
-  </data>
   <data name="修改网卡失败" xml:space="preserve">
     <value>修改網卡失敗</value>
   </data>
@@ -3395,15 +3218,6 @@
   </data>
   <data name="另有 {0} 项，打开 Copilot 查看" xml:space="preserve">
     <value>另有 {0} 項，打開 Copilot 查看</value>
-  </data>
-  <data name="安装向导已退出（代码 {0}）。{1} 新终端或重启应用后再核对默认命令。" xml:space="preserve">
-    <value>安裝嚮導已退出（代碼 {0}）。{1} 新終端或重啓應用後再覈對默認命令。</value>
-  </data>
-  <data name="安装向导提示需要重启 Windows。请保存工作后自行重启，并重新检测。" xml:space="preserve">
-    <value>安裝嚮導提示需要重啓 Windows。請保存工作後自行重啓，並重新檢測。</value>
-  </data>
-  <data name="安装未完成：" xml:space="preserve">
-    <value>安裝未完成：</value>
   </data>
   <data name="将“{0}”的 IPv4 DNS 设置为 {1}，然后刷新 Windows DNS 缓存。&#10;&#10;此操作会替换该网卡现有的手动 DNS 列表，是否继续？" xml:space="preserve">
     <value>將“{0}”的 IPv4 DNS 設置爲 {1}，然後刷新 Windows DNS 緩存。
@@ -3426,9 +3240,6 @@
   </data>
   <data name="已恢复默认自动存档位置" xml:space="preserve">
     <value>已恢復默認自動存檔位置</value>
-  </data>
-  <data name="已更新 {0} 可安装版本。尚未下载或安装。" xml:space="preserve">
-    <value>已更新 {0} 可安裝版本。尚未下載或安裝。</value>
   </data>
   <data name="已读取 {0} 个 IPv4 接口。Metric 数值越小，优先级通常越高。" xml:space="preserve">
     <value>已讀取 {0} 個 IPv4 接口。Metric 數值越小，優先級通常越高。</value>
@@ -3461,9 +3272,6 @@
 
 </value>
   </data>
-  <data name="最近检测：{0:HH:mm:ss} · 每 15 秒自动刷新" xml:space="preserve">
-    <value>最近檢測：{0:HH:mm:ss} · 每 15 秒自動刷新</value>
-  </data>
   <data name="来源 · {0}&#10;任务 · {1}&#10;工作区 · {2}" xml:space="preserve">
     <value>來源 · {0}
 任務 · {1}
@@ -3473,21 +3281,6 @@
     <value>來源：{0}
 任務：{1}
 工作區：{2}</value>
-  </data>
-  <data name="校验通过，正在启动官方安装向导。安装位置和系统更改由向导确认。" xml:space="preserve">
-    <value>校驗通過，正在啓動官方安裝嚮導。安裝位置和系統更改由嚮導確認。</value>
-  </data>
-  <data name="检测失败：" xml:space="preserve">
-    <value>檢測失敗：</value>
-  </data>
-  <data name="正在下载 {0}，进度可在下载管理器查看。关闭本窗口会取消后续自动安装。" xml:space="preserve">
-    <value>正在下載 {0}，進度可在下載管理器查看。關閉本窗口會取消後續自動安裝。</value>
-  </data>
-  <data name="正在校验 SHA256 和发布者数字签名…" xml:space="preserve">
-    <value>正在校驗 SHA256 和發佈者數字簽名…</value>
-  </data>
-  <data name="正在获取 {0} 的官网 SHA256…" xml:space="preserve">
-    <value>正在獲取 {0} 的官網 SHA256…</value>
   </data>
   <data name="自动存档位置已更新" xml:space="preserve">
     <value>自動存檔位置已更新</value>
@@ -3555,26 +3348,11 @@
   <data name="脱敏参数摘要：{0}" xml:space="preserve">
     <value>脫敏參數摘要：{0}</value>
   </data>
-  <data name="已检测到所选版本。" xml:space="preserve">
-    <value>已檢測到所選版本。</value>
-  </data>
-  <data name="尚未检测到所选版本，请检查向导结果并刷新。" xml:space="preserve">
-    <value>尚未檢測到所選版本，請檢查嚮導結果並刷新。</value>
-  </data>
   <data name="未设置模型" xml:space="preserve">
     <value>未設置模型</value>
   </data>
-  <data name="{0} 对端口" xml:space="preserve">
-    <value>{0} 對端口</value>
-  </data>
   <data name="不可用" xml:space="preserve">
     <value>不可用</value>
-  </data>
-  <data name="已安装，但读取端口对失败：{0}" xml:space="preserve">
-    <value>已安裝，但讀取端口對失敗：{0}</value>
-  </data>
-  <data name="是否删除 com0com 端口对 {0}？" xml:space="preserve">
-    <value>是否刪除 com0com 端口對 {0}？</value>
   </data>
   <data name="是否卸载 ColorVisionServiceHost？" xml:space="preserve">
     <value>是否卸載 ColorVisionServiceHost？</value>
@@ -3584,15 +3362,6 @@
   </data>
   <data name="未找到服务主机安装包程序。" xml:space="preserve">
     <value>未找到服務主機安裝包程序。</value>
-  </data>
-  <data name="版本 {0} · 驱动 {1}" xml:space="preserve">
-    <value>版本 {0} · 驅動 {1}</value>
-  </data>
-  <data name="端口对列表不可用" xml:space="preserve">
-    <value>端口對列表不可用</value>
-  </data>
-  <data name="请选择两个不同的可用端口号。" xml:space="preserve">
-    <value>請選擇兩個不同的可用端口號。</value>
   </data>
   <data name="{0} 执行服务维护脚本失败，退出码 {1}（{2}）。" xml:space="preserve">
     <value>{0} 執行服務維護指令碼失敗，結束代碼 {1}（{2}）。</value>
@@ -3685,21 +3454,6 @@
   <data name="StartupCloseAccessDeniedAdvice" xml:space="preserve"><value>系統仍拒絕存取。請檢查 ColorVision 服務主機，或以系統管理員身分在工作管理員結束對應程序後重試。</value></data>
   <data name="StartupCloseFailureAdvice" xml:space="preserve"><value>請檢查 ColorVision 服務主機，或在工作管理員的「詳細資料」中依程序識別碼查找。若以系統管理員身分仍無法結束，請儲存其他工作後重新啟動 Windows。</value></data>
   <data name="StartupInstanceLockBusy" xml:space="preserve"><value>已檢查舊程序，但單一執行個體鎖仍被佔用。可重試結束或直接開啟。</value></data>
-  <data name="DeveloperToolsPythonInstallHint" xml:space="preserve"><value>請使用官方安裝精靈。若要在終端機執行 python，請勾選「新增至 PATH」。</value></data>
-  <data name="DeveloperToolsNodeInstallHint" xml:space="preserve"><value>官方 MSI 包含 npm。若使用 nvm、fnm 或 Volta，請繼續使用原本的版本管理工具。</value></data>
-  <data name="等待检测" xml:space="preserve"><value>等待偵測</value></data>
-  <data name="尚未获取可安装版本。" xml:space="preserve"><value>尚未取得可安裝版本。</value></data>
-  <data name="未检测到解释器" xml:space="preserve"><value>未偵測到直譯器</value></data>
-  <data name="检测到 {0} 处安装" xml:space="preserve"><value>偵測到 {0} 處安裝</value></data>
-  <data name="未在应用当前 PATH 中找到" xml:space="preserve"><value>在應用程式目前的 PATH 中找不到</value></data>
-  <data name="未在系统登记 PATH 中找到" xml:space="preserve"><value>在系統登錄的 PATH 中找不到</value></data>
-  <data name="npm 命令路径：{0}" xml:space="preserve"><value>npm 命令路徑：{0}</value></data>
-  <data name="正在从官网获取稳定版本…" xml:space="preserve"><value>正在從官方網站取得穩定版本…</value></data>
-  <data name="官网没有返回稳定版本，请稍后重试。" xml:space="preserve"><value>官方網站未傳回穩定版本，請稍後再試。</value></data>
-  <data name="已获取 Windows x64 稳定版本。" xml:space="preserve"><value>已取得 Windows x64 穩定版本。</value></data>
-  <data name="获取版本失败：{0}。不会改用未经核验的版本目录。" xml:space="preserve"><value>取得版本失敗：{0}。系統不會改用未經驗證的版本目錄。</value></data>
-  <data name="DeveloperToolsDownloadIncomplete" xml:space="preserve"><value>下載未完成。請在下載管理員檢查錯誤，或切換至官方網站重試。</value></data>
-  <data name="DeveloperToolsUnexpectedDownloadPath" xml:space="preserve"><value>下載服務傳回非預期的檔案路徑，已阻止安裝。</value></data>
   <data name="上网网卡选择" xml:space="preserve"><value>選擇上網網路介面卡</value></data>
   <data name="已连接" xml:space="preserve"><value>已連線</value></data>
   <data name="是" xml:space="preserve"><value>是</value></data>
@@ -3802,7 +3556,6 @@
   <data name="已删除供应商，点击应用或保存后生效。" xml:space="preserve"><value>已刪除供應商。請按一下「套用」或「儲存」以生效。</value></data>
   <data name="已删除模型，点击应用或保存后生效。" xml:space="preserve"><value>已刪除模型。請按一下「套用」或「儲存」以生效。</value></data>
   <data name="{0}失败：{1}" xml:space="preserve"><value>{0}失敗：{1}</value></data>
-  <data name="已于 {0:HH:mm:ss} 保存，所选模型已应用。" xml:space="preserve"><value>已於 {0:HH:mm:ss} 儲存並套用所選模型。</value></data>
   <data name="检测 Codex" xml:space="preserve"><value>偵測 Codex</value></data>
   <data name="测试 MCP 连接" xml:space="preserve"><value>測試 MCP 連線</value></data>
   <data name="刷新外部 MCP" xml:space="preserve"><value>重新整理外部 MCP</value></data>

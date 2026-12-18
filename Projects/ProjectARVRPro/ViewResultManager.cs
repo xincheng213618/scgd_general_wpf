@@ -145,15 +145,6 @@ namespace ProjectARVRPro
         [Browsable(false), Newtonsoft.Json.JsonIgnore]
         public bool ShowResultImageFileNameTemplate => IsSaveImageReuslt && UseFlowNameForResultImage;
 
-        [Browsable(false), EditorBrowsable(EditorBrowsableState.Never)]
-        [Newtonsoft.Json.JsonIgnore]
-        [Obsolete("结果快照已改为立即异步保存，不再使用保存延时。")]
-        public int SaveImageReusltDelay
-        {
-            get => 0;
-            set { }
-        }
-
         [DisplayName("标记图格式"), Category("标记图")]
         [Description("PNG无损并兼容原有result.png；JPEG固定质量100、编码更快但属于有损格式")]
         [PropertyVisibility(nameof(IsSaveImageReuslt))]
@@ -200,15 +191,6 @@ namespace ProjectARVRPro
         [PropertyVisibility(nameof(IsSaveImageReuslt))]
         public bool ResultSnapshotSaveHeatmap { get => _ResultSnapshotSaveHeatmap; set { _ResultSnapshotSaveHeatmap = value; OnPropertyChanged(); } }
         private bool _ResultSnapshotSaveHeatmap;
-
-        [Browsable(false), EditorBrowsable(EditorBrowsableState.Never)]
-        [Newtonsoft.Json.JsonIgnore]
-        [Obsolete("JPEG质量固定为100，不再向用户开放压缩参数。")]
-        public int ResultSnapshotJpegQuality
-        {
-            get => 100;
-            set { }
-        }
 
         [DisplayName("保存原图（保留位深）"), Category("原图")]
         [Description("直接保存ImageEditor当前已加载的原始像素，不混合标记、不改变尺寸；可与8位标记图同时保存")]

@@ -34,7 +34,7 @@ namespace ColorVision.ImageEditor.Draw.Special
             Icon = IEditorToolFactory.TryFindResource("DrawingImageMouse");
         }
 
-        public override string? GuidId => nameof(MouseMagnifierManager);
+        public override string? GuidId => EditorToolSlots.Magnifier;
 
         private Zoombox ZoomboxSub => EditorContext.Zoombox;
         private DrawCanvas Image => EditorContext.DrawCanvas;
@@ -60,6 +60,7 @@ namespace ColorVision.ImageEditor.Draw.Special
                     Image.MouseEnter -= MouseEnter;
                     Image.MouseLeave -= MouseLeave;
                 }
+                OnPropertyChanged();
             }
         }
         private bool _IsChecked;

@@ -55,7 +55,7 @@ public static class SpectrumCsvExporter
     [
         new("No", result => result.Id),
         new("IP", result => result.IP),
-        new("EQE(%)", result => result.EqePercent),
+        new("EQE(%)", result => result.EqePercentOrNull),
         new("LuminousFlux(lm)", result => result.LuminousFlux),
         new("RadiantFlux(W)", result => result.RadiantFlux),
         new("LuminousEfficacy(lm/W)", result => result.LuminousEfficacy),
@@ -64,8 +64,8 @@ public static class SpectrumCsvExporter
         new("Correlated Color Temperature(CCT)(K)", result => result.Chromaticity.ColorTemperature),
         new("Peak Wavelength(Lp)(nm)", result => result.fLp),
         new("Excitation Purity(%)", result => result.PurityPercent),
-        new("Voltage(V)", result => result.AcquisitionFluxMode == false ? null : result.V),
-        new("Current(mA)", result => result.AcquisitionFluxMode == false ? null : result.I),
+        new("Voltage(V)", result => result.DisplayFluxMode == false ? null : result.V),
+        new("Current(mA)", result => result.DisplayFluxMode == false ? null : result.I),
         new("CIE2015X", result => result.fCIEx2015),
         new("CIE2015Y", result => result.fCIEy2015),
         new("CIE2015Z", result => result.fCIEz2015),
@@ -73,6 +73,20 @@ public static class SpectrumCsvExporter
         new("CIE2015y", result => result.fy2015),
         new("CIE2015u", result => result.fu2015),
         new("CIE2015v", result => result.fv2015)
+    ];
+
+    private static readonly CsvColumn[] MixedColumns =
+    [
+        new("Result Mode", result => result.DisplayFluxMode == false ? "Luminance" : "LuminousFlux"),
+        new("Absolute Spectrum Unit", result => result.DisplayFluxMode == false ? "W/(sr*m^2*nm)" : "W/nm"),
+        new("Luminance(Lv)(cd/m2)", result => result.DisplayFluxMode == false ? result.Lv : null),
+        new("Blue Light Intensity", result => result.Blue),
+        new("CIEx", result => result.fCIEx),
+        new("CIEy", result => result.fCIEy),
+        new("CIEz", result => result.fCIEz),
+        new("u'", result => result.fu),
+        new("v'", result => result.fv),
+        new("FWHM", result => result.fHW)
     ];
 
     public static async Task WriteAsync(
@@ -96,9 +110,10 @@ public static class SpectrumCsvExporter
         bool isEqeMode,
         CancellationToken cancellationToken)
     {
+        bool mixed = isEqeMode && results.Any(r => r.DisplayFluxMode == false) && results.Any(r => r.DisplayFluxMode != false);
         CsvColumn[] resultColumns = (isEqeMode
             ? EqeColumns.Concat([new CsvColumn("Color Rendering(Ra)", result => result.ColorRendering.Ra), new CsvColumn("DW(Ld)(nm)", result => result.Chromaticity.DominantWavelength), new CsvColumn("Color Purity(%)", result => result.PurityPercent)])
-            : NormalColumns).Concat(RenderingColumns).ToArray();
+            : NormalColumns).Concat(RenderingColumns).Concat(mixed ? MixedColumns : []).ToArray();
         CsvResultSnapshot[] resultSnapshots = new CsvResultSnapshot[results.Count];
         Dictionary<double, int> wavelengthIds = [];
 

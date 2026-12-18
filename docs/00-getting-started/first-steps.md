@@ -53,15 +53,19 @@ related: ["delivery.prerequisites","platform.runtime","ui.configuration","ui.wiz
 
 ## 远程白屏时使用软件渲染兼容模式
 
-当 ColorVision 在本地显示器上正常，但通过 ToDesk 等远程控制软件查看时只有 WPF 客户区白屏，窗口仍能响应点击、系统标题栏或右键菜单仍可见，可使用一次性启动参数 `--software-rendering`。该参数在创建 `App` 和任何 WPF 窗口之前把当前 ColorVision 进程切换为 CPU 软件渲染；它不写注册表、不保存为应用设置，也不影响其它 WPF 程序。大图缩放、动画、3D 和显示滤镜可能比普通 GPU 模式慢。
+如果标题栏正常，但窗口内部在本地或 ToDesk 中一片白色或黑色，可以试用 CPU 软件渲染。先确认没有运行中的任务并正常退出已有实例，避免单实例接替中断工作。
 
-兼容模式仍使用同一个 `ColorVision.exe`，不是另一套程序，安装时也不会额外创建兼容版入口。需要时手动打开现有 ColorVision 快捷方式的“属性”，在“目标”中已带引号的可执行文件路径后追加参数；如果希望同时保留普通入口，也可以先复制快捷方式并命名为“ColorVision（兼容模式）”：
+1. 按住 **Shift** 启动不带参数的 ColorVision，直到出现 **启动恢复**。若已自动进入恢复窗口，可直接进行下一步。恢复窗口自身固定使用软件渲染。
+2. 在 **诊断与反馈** 页勾选 **始终使用软件渲染**，点右下角 **正常启动**。此操作保留插件加载策略。选择会立即保存到当前 Windows 用户的此安装目录对应的设置中，之后可直接双击启动。
+3. 如需恢复默认渲染，取消勾选并移除快捷方式中可能存在的 `--software-rendering`。在主程序运行期间也可通过应用搜索打开 **故障恢复** 修改此项，需有相应维护权限，改动从下次启动生效。
 
-```text
-"C:\Program Files\ColorVision\ColorVision.exe" --software-rendering
+只需试一次时，可在 PowerShell 中使用实际安装路径启动。也可以在快捷方式的“目标”末尾追加空格和 `--software-rendering`，这样每次从该快捷方式打开都会带上参数。
+
+```powershell
+& "C:\Program Files\ColorVision Inc\ColorVision\ColorVision.exe" --software-rendering
 ```
 
-实际安装目录不同时保留快捷方式原有路径，只追加空格和 `--software-rendering`。完全退出已有 ColorVision 进程后再启动；日志出现 `WPF software rendering was enabled by --software-rendering.` 表示参数已生效。需要恢复普通 GPU 渲染时，从快捷方式目标中删除该参数并重新启动即可。该模式用于绕过远程捕获、虚拟显示器或显卡驱动兼容问题，不表示数据库、插件或设备已经恢复；若普通本地窗口也白屏，仍需按日志和显卡环境继续定位。
+该参数只强制本次进程使用软件渲染，不改保存的选项。日志出现 `WPF software rendering was enabled by --software-rendering.` 表示参数已生效。软件渲染可能降低大图缩放、动画和 3D 显示的性能。确认主界面显示后，还应分别核对设备和业务功能。若仍然白屏，记录本地与远程显示的差异、版本、渲染模式和启动日志。
 
 ## 最小本地图像检查
 

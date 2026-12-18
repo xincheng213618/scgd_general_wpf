@@ -102,9 +102,6 @@
   <data name="AutoAdjustColumnWidth" xml:space="preserve">
     <value>自動調整列寬</value>
   </data>
-  <data name="MenuLanguage" xml:space="preserve">
-    <value>語言(_L）</value>
-  </data>
   <data name="Language" xml:space="preserve">
     <value>語言</value>
   </data>
@@ -284,12 +281,6 @@
   <data name="DependencyVersionInsufficient" xml:space="preserve">
     <value>依賴 {0} 版本不足，要求: {1}，實際: {2}</value>
   </data>
-  <data name="DependencyCheckException" xml:space="preserve">
-    <value>檢查依賴 {0} 版本時發生異常: {1}</value>
-  </data>
-  <data name="LoadingPlugin" xml:space="preserve">
-    <value>加載插件: {0}</value>
-  </data>
   <data name="PluginLoadError" xml:space="preserve">
     <value>加載插件或manifest錯誤：{0}</value>
   </data>
@@ -302,9 +293,6 @@
   <data name="ExeNameCannotBeEmpty" xml:space="preserve">
     <value>exeName 不能為空</value>
   </data>
-  <data name="EchoTerminatingProcess" xml:space="preserve">
-    <value>echo 正在結束進程: {0}</value>
-  </data>
   <data name="EchoStartCopyingFiles" xml:space="preserve">
     <value>echo 開始複製新版本文件...</value>
   </data>
@@ -316,9 +304,6 @@
   </data>
   <data name="EchoCopyComplete" xml:space="preserve">
     <value>echo 複製完成。</value>
-  </data>
-  <data name="EchoSchedulingCleanup" xml:space="preserve">
-    <value>echo 安排延遲清理臨時目錄與腳本...</value>
   </data>
   <data name="EchoUpdateComplete" xml:space="preserve">
     <value>echo 更新完成。（清理在後台進行）</value>

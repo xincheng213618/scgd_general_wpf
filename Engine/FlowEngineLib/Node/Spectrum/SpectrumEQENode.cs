@@ -1,7 +1,6 @@
 using System.Drawing;
 using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
-using log4net;
 using ST.Library.UI.NodeEditor;
 
 namespace FlowEngineLib.Node.Spectrum;
@@ -9,8 +8,6 @@ namespace FlowEngineLib.Node.Spectrum;
 [STNode("光谱仪", CategoryOrder = 500)]
 public class SpectrumEQENode : CVBaseServerNode
 {
-	private static readonly ILog logger = LogManager.GetLogger(typeof(SpectrumNode));
-
 	private float _AFactor;
 
 	private bool _IsCustomVI;
@@ -69,7 +66,7 @@ public class SpectrumEQENode : CVBaseServerNode
 		}
 	}
 
-	[STNodeProperty("电压", "自定义电压，单位 V", true)]
+	[STNodeProperty("电压 (V)", "自定义电压，单位 V", true)]
 	public float Voltage
 	{
 		get
@@ -83,7 +80,7 @@ public class SpectrumEQENode : CVBaseServerNode
 		}
 	}
 
-	[STNodeProperty("电流", "自定义电流，单位 mA，与服务请求保持一致", true)]
+	[STNodeProperty("电流 (mA)", "自定义电流，单位 mA，与服务请求保持一致", true)]
 	public float Current
 	{
 		get
@@ -219,24 +216,6 @@ public class SpectrumEQENode : CVBaseServerNode
 	private void setDarkDis()
 	{
 		m_ctrl_Dark.Value = GetDarkDis();
-	}
-
-	private void setValue(SPCommCmdType _Cmd)
-	{
-		if (_Cmd == SPCommCmdType.校零)
-		{
-			m_ctrl_editText.Visable = false;
-			m_ctrl_AveNum.Visable = false;
-			m_ctrl_Dark.Visable = false;
-			operatorCode = "InitDark";
-		}
-		else
-		{
-			m_ctrl_editText.Visable = true;
-			m_ctrl_AveNum.Visable = true;
-			m_ctrl_Dark.Visable = true;
-			operatorCode = "EQE.GetData";
-		}
 	}
 
 	protected override void OnCreate()

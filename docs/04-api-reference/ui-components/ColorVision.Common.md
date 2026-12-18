@@ -42,8 +42,8 @@ Common 中的 `AssemblyService`、`ConfigService`、`MenuService` 是可由宿�
 | 配置 | `IConfig` 标记、`IConfigService` 与 `IConfigReloadNotifier`；静态服务入口不实现落盘 | [配置持久化与对象所有权](./configuration.md) |
 | 菜单、搜索、状态栏、视图 | 元数据、接口及部分基类；具体宿主负责发现、筛选、实例寿命和 UI 更新 | [UI 壳层责任](./ColorVision.UI.md)、[扩展入口](../../02-developer-guide/core-concepts/extensibility.md) |
 | 初始化 | `IInitializer` 只有 Name、Order、InitializeAsync；`InitializerBase` 给出默认名称和顺序，没有依赖图字段 | [UI 壳层责任](./ColorVision.UI.md) |
-| 插件 | `IPlugin` 只有 Header、Description、Execute；`IPluginBase` 是基础实现，不是通用加载/卸载状态机 | [插件装载与发现](../../02-developer-guide/plugin-development/overview.md) |
-| 模块登记 | `ModuleCatalog` 记录主动贡献功能的程序集，并转交 `IAssemblyService.RegisterAssembly` | [插件装载与发现](../../02-developer-guide/plugin-development/overview.md) |
+| 插件 | 按菜单、初始化、设置等职责分别实现 `IMenuItem`、`IInitializer`、`IConfig` | [插件装载与发现](../../02-developer-guide/plugin-development/overview.md) |
+| 模块登记 | `ModuleCatalog` 记录主动贡献功能的程序集。主程序通过专用登记入口同步发现结果，独立宿主可使用 `IAssemblyService.RegisterAssembly` | [插件装载与发现](../../02-developer-guide/plugin-development/overview.md) |
 
 `ModuleCatalog` 按不区分大小写的 `Kind:Id` 去重：同一键、同一程序集重复登记不再转发；同一键换成另一个程序集会抛异常。`Seal()` 后拒绝继续登记，不能据此宣称支持运行时热插拔或卸载。登记本身也没有构造或初始化所有 provider。
 

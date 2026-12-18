@@ -4,7 +4,7 @@ knowledge_type: "reference"
 status: "current"
 summary: "ARVRPro TCP/JSON 对接：初始化与 RunAll、流程启用设置、切图确认、AOI 切图节点、状态码和最终结果关联；说明分帧与并发会话限制。"
 aliases: ["ARVR TCP 协议","ARVRPRO TCP 通讯协议手册","ProjectARVRInit","SwitchPG","SwitchPGCompleted","SwitchGroup","RunAll","GetProcessEnable","SetProcessEnable","ARVRTestType","Partial applied","No enabled ARVR flow","ARVR test is busy","ProjectARVRResult","AoiSwitchPG","AOITestSwitchImageComplete","外部切图","ExternalImageSwitchNode","UseLegacyARVROutput","SNlocked"]
-code_paths: ["Projects/ProjectARVRPro/Services/SocketControl.cs","Projects/ProjectARVRPro/Services/RunAllSocket.cs","Projects/ProjectARVRPro/Services/SwitchGroupSocket.cs","Projects/ProjectARVRPro/Services/ProcessEnableSocket.cs","Projects/ProjectARVRPro/Flow/ExternalImageSwitchNode.cs","Projects/ProjectARVRPro/Services/ExternalImageSwitchService.cs","Projects/ProjectARVRPro/Services/AOITestSwitchImageCompleteHandler.cs","Projects/ProjectARVRPro/ARVRWindow.xaml.cs","Projects/ProjectARVRPro/ProjectARVRProConfig.cs","Projects/ProjectARVRPro/ObjectiveTestResult.cs","Projects/ProjectARVRPro/LegacyARVR/","UI/ColorVision.SocketProtocol/SocketManager.cs","UI/ColorVision.SocketProtocol/SocketJsonDispatcher.cs","UI/ColorVision.SocketProtocol/SocketConfig.cs"]
+code_paths: ["Projects/ProjectARVRPro/Services/SocketControl.cs","Projects/ProjectARVRPro/Services/LuxDeviceMeasurements.cs","Projects/ProjectARVRPro/Services/LocalVidFocus.cs","Projects/ProjectARVRPro/Services/RunAllSocket.cs","Projects/ProjectARVRPro/Services/SwitchGroupSocket.cs","Projects/ProjectARVRPro/Services/ProcessEnableSocket.cs","Projects/ProjectARVRPro/Flow/ExternalImageSwitchNode.cs","Projects/ProjectARVRPro/Services/ExternalImageSwitchService.cs","Projects/ProjectARVRPro/Services/AOITestSwitchImageCompleteHandler.cs","Projects/ProjectARVRPro/ARVRWindow.xaml.cs","Projects/ProjectARVRPro/ProjectARVRProConfig.cs","Projects/ProjectARVRPro/ObjectiveTestResult.cs","Projects/ProjectARVRPro/LegacyARVR/","UI/ColorVision.SocketProtocol/SocketManager.cs","UI/ColorVision.SocketProtocol/SocketJsonDispatcher.cs","UI/ColorVision.SocketProtocol/SocketConfig.cs"]
 related: ["projects.arvr-pro","projects.arvr-pro-processes","projects.arvr-pro-demo","ui.socket-protocol"]
 ---
 
@@ -136,13 +136,19 @@ RunAll 启动时取当前启用步骤列表，依次运行。`AllowTestFailures`
 {"Version":"1.0","MsgID":"vid-001","EventName":"MeasureVID","SerialNumber":"SN001","Code":0,"Msg":"OK","Data":{"VID":123.45,"Pass":true}}
 ```
 
-在 **流程处理配置 → 其他配置** 设置 **VID 相机**、测量方式、K/B 和限值，与 LUX VID 文本命令共用配置。默认使用设备列表中的首台相机。VID 测量需要本地相机。手选相机找不到或设备代码重复时，测量失败并提示检查配置。自动聚焦和微聚焦使用该相机面板的对焦模板。直接获取位置无需模板。JSON 命令独立执行本次 VID 测量。
+在 **流程处理配置 → 其他配置** 设置 **VID 相机**、测量方式、K/B 和限值，与 LUX `T0001` 共用配置。默认使用设备列表中的首台相机。VID 测量需要本地相机。手选相机找不到或设备代码重复时，测量失败并提示检查配置。JSON 命令独立执行本次 VID 测量。
+
+**自动聚焦** 和 **微聚焦** 使用相机面板的**本机参数**。相机尚无本机参数时，首次 VID 聚焦前自动复制原来选中的共享模板，保留原步进计算、清晰度阈值和超时。此后修改共享模板不会影响本机副本。缺少有效参数或转换保存失败时，本次测量失败。**直接获取位置** 不读取或转换聚焦参数。
+
+自动转换需要同时支持此功能的 ARVRPro 和 ColorVision。旧版插件仍读共享模板。新版插件在缺少 `PrepareSelectedAutoFocus` 的宿主上仍可使用共享模板，若已选本机参数则提示更新宿主。
 
 原始 VID 为有符号毫米值。修正后的屈光度为 `C = (1000 / 原始 VID) × K + B`，其中 K 无单位、B 的单位为 D。**VID 输出单位**默认 `mm`，三个选项分别输出 `1000 / C`（mm）、`1 / C`（m）和 `C`（D）。JSON 和 LUX 文本回包沿用原数值字段，LUX `B_<SN>.csv` 记录所选单位。上下限也使用该单位，填 `0` 表示关闭对应限值。原始 VID 为 `0` 或非有限值时测量失败。修正到 `0 D` 时可直接输出 `0 D`，输出为距离时按测量失败处理。
 
 本地聚焦的原始 VID 默认按最终移动成功后的实际电机位置换算。对应相机启用 **使用本地相机** 时，可在 **修改配置 → 设备与连接** 关闭 **VID 使用电机到位读数**，改用对焦选中的目标位置换算。此选项自 ColorVision 1.4.17.129 起可用。
 
-在 **模组检测设置 → 图像保存** 开启 **保存 VID 对焦图像** 后，`MeasureVID` 和 LUX `T0001` 将本地聚焦的 `VID.png`、`FocusCurve.png` 和 `FocusSamples.csv` 一起归档到图像保存目录下的 SN 和测量时间文件夹。图像保存目录默认跟随结果输出目录。两图标注回包使用的 VID 及其对应的电机位置。CSV 按采样顺序记录目标位置 `MotorPosition` 和评价值 `Sharpness`，需要 ProjectARVRPro 1.1.8.110 和 ColorVision 1.4.17.127 或更高版本。支持双图的旧宿主仍可保存双图。保存失败记录日志，保留测量回包。
+若宿主开启[对焦点去重（24 小时）](../../01-user-guide/devices/camera-configuration.md#对焦点去重-24-小时)，完整自动聚焦按输出坐标换算 VID，再沿用上述单位、修正和限值。输出坐标可能与电机实际位置不同。微聚焦和直接获取位置不受影响。
+
+在 **模组检测设置 → 图像保存** 开启 **保存 VID 对焦图像** 后，`MeasureVID` 和 LUX `T0001` 将本地聚焦的 `VID.png`、`FocusCurve.png` 和 `FocusSamples.csv` 一起归档到图像保存目录下的 SN 和测量时间文件夹。图像保存目录默认跟随结果输出目录。两图标注回包使用的 VID 及对应位置。CSV 按采样顺序记录位置 `MotorPosition` 和评价值 `Sharpness`，去重仅替换选中点的坐标，保留原评分。CSV 需要 ProjectARVRPro 1.1.8.110 和 ColorVision 1.4.17.127 或更高版本。支持双图的旧宿主仍可保存双图。保存失败记录日志，保留测量回包。
 
 | `Code` | 结果 |
 | --- | --- |

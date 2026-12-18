@@ -1,6 +1,7 @@
 using ColorVision.Engine.FlowProcessing.Integration;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.UI;
+using FlowEngineLib;
 using FlowEngineLib.Base;
 using FlowEngineLib.Logical;
 using ST.Library.UI.NodeEditor;
@@ -39,7 +40,7 @@ public sealed class CopilotFlowNodePropertyCatalogTests
                 "LessThan", "LessThanOrEqual", "Contains", "NotContains",
             }, comparison.DeclaredEnumNames);
             var status = Assert.Single(type.Properties, item => item.PropertyName == nameof(ConditionBranchNode.ExpectedStatus));
-            Assert.Equal(Enum.GetNames<StatusTypeEnum>(), status.DeclaredEnumNames);
+            Assert.Equal(Enum.GetNames<FlowStatus>(), status.DeclaredEnumNames);
             Assert.Contains("Runing", status.DeclaredEnumNames);
             Assert.DoesNotContain("Running", status.DeclaredEnumNames);
 

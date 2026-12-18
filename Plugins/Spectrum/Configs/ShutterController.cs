@@ -51,32 +51,36 @@ namespace Spectrum.Configs
         public ICommand OpenShutterCommand => BlockLightCommand;
         public ICommand CloseShutterCommand => TransmitLightCommand;
 
+        internal SpectrometerManager? Device { get; set; }
+        private Task<bool> RunManualAsync(Func<Task<bool>> operation) =>
+            Device?.TryRunOpticalControlAsync(operation) ?? operation();
+
         public ShutterController()
         {
             ConnectCommand = new TimedButtonCommand(
-                async _ => await ConnectAsync(),
-                _ => !IsConnected && !IsBusy,
+                _ => RunManualAsync(ConnectAsync),
+                _ => !IsConnected && !IsBusy && Device?.IsDeviceBusy != true,
                 SpectrumTimedButtonHost.GetOwner,
                 SpectrumTimedButtonHost.BuildOperationKey,
                 "shutter-connect");
 
             DisconnectCommand = new TimedButtonCommand(
-                async _ => await DisconnectAsync(),
-                _ => IsConnected && !IsBusy && !SpectrometerManager.Instance.IsDeviceBusy,
+                _ => RunManualAsync(DisconnectAsync),
+                _ => IsConnected && !IsBusy && Device?.IsDeviceBusy != true,
                 SpectrumTimedButtonHost.GetOwner,
                 SpectrumTimedButtonHost.BuildOperationKey,
                 "shutter-disconnect");
 
             BlockLightCommand = new TimedButtonCommand(
-                _ => SetTransmitting(false),
-                _ => IsConnected && !IsBusy && !SpectrometerManager.Instance.IsDeviceBusy,
+                _ => RunManualAsync(() => SetTransmitting(false)),
+                _ => IsConnected && !IsBusy && Device?.IsDeviceBusy != true,
                 SpectrumTimedButtonHost.GetOwner,
                 SpectrumTimedButtonHost.BuildOperationKey,
                 "shutter-open");
 
             TransmitLightCommand = new TimedButtonCommand(
-                _ => SetTransmitting(true),
-                _ => IsConnected && !IsBusy && !SpectrometerManager.Instance.IsDeviceBusy,
+                _ => RunManualAsync(() => SetTransmitting(true)),
+                _ => IsConnected && !IsBusy && Device?.IsDeviceBusy != true,
                 SpectrumTimedButtonHost.GetOwner,
                 SpectrumTimedButtonHost.BuildOperationKey,
                 "shutter-close");

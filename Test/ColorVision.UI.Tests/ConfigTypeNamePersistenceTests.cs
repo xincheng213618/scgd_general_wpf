@@ -20,7 +20,7 @@ public sealed class ConfigTypeNamePersistenceTests : IDisposable
         WpfTestHost.Invoke(() =>
         {
             var host = new MainWindowConfig { HasShownNewUserGuide = true, Width = 1234 };
-            var spectrum = new Spectrum.MainWindowConfig { EqeEnabled = true, EqeVoltage = 7, Width = 987 };
+            var spectrum = new Spectrum.MainWindowConfig { EqeEnabled = true, EqeVoltage = 7, EqeCurrentMA = 23, Width = 987 };
             var handler = new ConfigHandler
             {
                 ConfigFilePath = Path.Combine(_root, "config.json"),
@@ -53,6 +53,7 @@ public sealed class ConfigTypeNamePersistenceTests : IDisposable
             Spectrum.MainWindowConfig restoredSpectrum = reloaded.GetRequiredService<Spectrum.MainWindowConfig>();
             Assert.True(restoredSpectrum.EqeEnabled);
             Assert.Equal(7, restoredSpectrum.EqeVoltage);
+            Assert.Equal(23, restoredSpectrum.EqeCurrentMA);
             Assert.Equal(987, restoredSpectrum.Width);
         });
     }
@@ -144,7 +145,11 @@ public sealed class ConfigTypeNamePersistenceTests : IDisposable
         JObject json = JObject.Parse(File.ReadAllText(path));
         Assert.Null(json[nameof(MainWindowConfig)]);
         Assert.True(json["ColorVision.MainWindowConfig"]!.Value<bool>("HasShownNewUserGuide"));
-        Assert.True(json["Spectrum.MainWindowConfig"]!.Value<bool>("EqeEnabled"));
+        var spectrum = json["Spectrum.MainWindowConfig"]!;
+        Assert.True(spectrum.Value<bool>("EqeEnabled"));
+        Assert.Equal(7, spectrum.Value<float>("EqeVoltage"));
+        Assert.Equal(23, spectrum.Value<float>("EqeCurrentMA"));
+        Assert.Null(spectrum["Electrical"]);
     }
 
     public void Dispose() => Directory.Delete(_root, recursive: true);

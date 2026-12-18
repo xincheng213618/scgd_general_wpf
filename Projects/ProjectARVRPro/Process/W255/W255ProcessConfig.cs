@@ -34,25 +34,8 @@ namespace ProjectARVRPro.Process.W255
 
         [Category("解析配置")]
         [DisplayName("从修正后POI重算均匀性")]
-        [Description("关闭时优先按配置的TName读取模板均匀性结果，缺失项从原始POI补算；开启时使用应用Recipe修正后的POI重新计算亮度和色度均匀性。")]
+        [Description("关闭时使用原始 POI，开启时使用经过 Recipe 修正的 POI。亮度和色度均匀性均在本地计算。")]
         public bool CalculateUniformityFromCorrectedPoi { get => _CalculateUniformityFromCorrectedPoi; set { _CalculateUniformityFromCorrectedPoi = value; OnPropertyChanged(); } }
         private bool _CalculateUniformityFromCorrectedPoi;
-
-        [Category("解析配置")]
-        [DisplayName("亮度均匀性结果名称")]
-        [Description("模板结果模式下用于匹配TName的文本，默认Luminance_uniformity。")]
-        public string LuminanceUniformityResultName { get => _LuminanceUniformityResultName; set { _LuminanceUniformityResultName = value; OnPropertyChanged(); } }
-        private string _LuminanceUniformityResultName = LuminanceChromaticityUniformityCalculator.DefaultLuminanceResultName;
-
-        [Category("解析配置")]
-        [DisplayName("色度均匀性结果名称")]
-        [Description("模板结果模式下用于匹配TName的文本，默认Color_uniformity。")]
-        public string ColorUniformityResultName { get => _ColorUniformityResultName; set { _ColorUniformityResultName = value; OnPropertyChanged(); } }
-        private string _ColorUniformityResultName = LuminanceChromaticityUniformityCalculator.DefaultColorResultName;
-
-        public string GetLuminanceUniformityResultName() => LuminanceChromaticityUniformityCalculator.NormalizeResultName(LuminanceUniformityResultName, LuminanceChromaticityUniformityCalculator.DefaultLuminanceResultName);
-
-        public string GetColorUniformityResultName() => LuminanceChromaticityUniformityCalculator.NormalizeResultName(ColorUniformityResultName, LuminanceChromaticityUniformityCalculator.DefaultColorResultName);
-
     }
 }

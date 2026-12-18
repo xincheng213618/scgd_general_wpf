@@ -3,7 +3,6 @@ using ColorVision.Engine.Services;
 using System.ComponentModel;
 using System.Windows;
 using ColorVision.Engine.Utilities;
-using ColorVision.Engine.Properties;
 
 namespace ColorVision.Engine
 {
@@ -12,9 +11,8 @@ namespace ColorVision.Engine
     /// </summary>
     public abstract class ViewConfigBase : ViewModelBase
     {
-        /// <summary>
-         /// 获取用于编辑属性的命令
-         /// </summary>
+        internal const int RecentQueryCount = 50;
+
         [Browsable(false)]
         public RelayCommand EditCommand { get; set; }
 
@@ -34,9 +32,5 @@ namespace ColorVision.Engine
         public bool AutoRefreshView { get => _AutoRefreshView; set { _AutoRefreshView = value; OnPropertyChanged(); } }
         private bool _AutoRefreshView = true;
 
-        [LocalizedDisplayName(nameof(Resources.QueryCount)), Category("View")]
-        [LocalizedDescription("ResultView_QueryCountHelp")]
-        public int Count { get => _Count; set { _Count = value; OnPropertyChanged(); } }
-        private int _Count = 50;
     }
 }

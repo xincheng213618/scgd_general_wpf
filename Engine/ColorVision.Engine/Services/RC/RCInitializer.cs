@@ -89,7 +89,7 @@ namespace ColorVision.Engine.Services.RC
 
 
 
-    public class RCInitializer : InitializerBase, IInitializerDependencies
+    public class RCInitializer : ServiceRecoveryInitializer, IInitializerDependencies
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(RCInitializer));
 
@@ -109,13 +109,14 @@ namespace ColorVision.Engine.Services.RC
         {
             const string registrationCenter = nameof(ServiceConfig.RegistrationCenterService);
             ServiceConfig configuration = ServiceConfig.Instance;
-            ServiceHostResponse registration = await StartupManagedService.CheckAsync(
-                registrationCenter, !string.IsNullOrWhiteSpace(configuration.RegistrationCenterService));
+            ServiceHostResponse registration = ServiceHostAvailable
+                ? await StartupManagedService.CheckAsync(registrationCenter, !string.IsNullOrWhiteSpace(configuration.RegistrationCenterService))
+                : null;
 
             try
             {
                 MqttRCService service = MqttRCService.GetInstance();
-                if (!await service.Connect() && registration.Success)
+                if (!await service.Connect() && registration?.Success == true)
                 {
                     if ((bool?)registration.Data?["running"] != true)
                     {
@@ -137,9 +138,12 @@ namespace ColorVision.Engine.Services.RC
                 log.Warn("启动阶段连接或启动注册中心失败。", ex);
             }
 
-            await Task.WhenAll(
-                StartupManagedService.CheckAsync(nameof(ServiceConfig.CVMainService_x64), !string.IsNullOrWhiteSpace(configuration.CVMainService_x64)),
-                StartupManagedService.CheckAsync(nameof(ServiceConfig.CVMainService_dev), !string.IsNullOrWhiteSpace(configuration.CVMainService_dev)));
+            if (ServiceHostAvailable)
+            {
+                await Task.WhenAll(
+                    StartupManagedService.CheckAsync(nameof(ServiceConfig.CVMainService_x64), !string.IsNullOrWhiteSpace(configuration.CVMainService_x64)),
+                    StartupManagedService.CheckAsync(nameof(ServiceConfig.CVMainService_dev), !string.IsNullOrWhiteSpace(configuration.CVMainService_dev)));
+            }
             _ = Task.Run(SetServiceConfig);
         }
     }

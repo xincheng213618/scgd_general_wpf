@@ -65,40 +65,41 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
         }
 
         private readonly object commandGate = new();
-        private int calibrationOwner;
+        private CalibrationReservation? reservation;
         private int pendingCommands;
 
         internal async Task<int?> ExecuteLocalAsync(string operation, LocalCfwPortConnection config, int? port, CancellationToken token, bool autoConnect = true)
         {
             lock (commandGate)
             {
-                if (calibrationOwner != 0 && calibrationOwner != Environment.CurrentManagedThreadId)
-                    throw new InvalidOperationException("滤色轮正在用于光谱采集或校零，请等待完成。");
+                if (reservation is { AllowsCommand: false })
+                    throw new InvalidOperationException("滤色轮正在用于相机切位、光谱采集或校零，请等待完成。");
                 pendingCommands++;
             }
             try { return await Device!.ExecuteLocalCfwAsync(operation, config, port, autoConnect, token).ConfigureAwait(false); }
             finally { lock (commandGate) pendingCommands--; }
         }
 
-        internal IDisposable ReserveForCalibration()
+        internal IDisposable ReserveForCalibration(bool allowThreadCommands = true)
         {
             lock (commandGate)
             {
-                if (calibrationOwner != 0 || pendingCommands != 0)
-                    throw new InvalidOperationException("滤色轮正在执行其他操作，请稍后再校零。");
-                calibrationOwner = Environment.CurrentManagedThreadId;
-                return new CalibrationReservation(this);
+                if (reservation != null || pendingCommands != 0)
+                    throw new InvalidOperationException("滤色轮正在执行其他操作，请稍后重试。");
+                // Spectrum sends commands on its owning thread. A camera lease performs I/O directly
+                // from SDK callbacks, so even the reserving thread must not submit ordinary commands.
+                return reservation = new CalibrationReservation(this, allowThreadCommands ? Environment.CurrentManagedThreadId : null);
             }
         }
 
-        private sealed class CalibrationReservation(MQTTCfwPort owner) : IDisposable
+        private sealed class CalibrationReservation(MQTTCfwPort owner, int? commandThread) : IDisposable
         {
-            private MQTTCfwPort? owner = owner;
+            internal bool AllowsCommand => commandThread == Environment.CurrentManagedThreadId;
+
             public void Dispose()
             {
-                var current = Interlocked.Exchange(ref owner, null);
-                if (current == null) return;
-                lock (current.commandGate) current.calibrationOwner = 0;
+                lock (owner.commandGate)
+                    if (ReferenceEquals(owner.reservation, this)) owner.reservation = null;
             }
         }
 
@@ -107,11 +108,11 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
             bool available;
             lock (commandGate)
             {
-                available = calibrationOwner == Environment.CurrentManagedThreadId || (calibrationOwner == 0 && route == null);
+                available = reservation?.AllowsCommand ?? (route == null);
                 if (available) pendingCommands++;
             }
             if (!available)
-                return new MsgRecord(msg.CompleteWithoutDispatcher) { MsgSend = msg, MsgReturn = new MsgReturn { Code = -1, Message = "滤色轮正在用于光谱采集或校零，请等待完成。" }, MsgRecordState = MsgRecordState.Fail };
+                return new MsgRecord(msg.CompleteWithoutDispatcher) { MsgSend = msg, MsgReturn = new MsgReturn { Code = -1, Message = "滤色轮正在用于相机切位、光谱采集或校零，请等待完成。" }, MsgRecordState = MsgRecordState.Fail };
             MsgRecord record;
             try { record = route == null ? PublishAsyncClient(msg) : PublishCalibrationCommand(msg, route, ownsConnection); }
             catch { lock (commandGate) pendingCommands--; throw; }

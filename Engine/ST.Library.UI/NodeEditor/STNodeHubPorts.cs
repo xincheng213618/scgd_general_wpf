@@ -15,6 +15,8 @@ public sealed class STNodeHubPorts
     private readonly STNodeOptionEventHandler outputConnected;
     private readonly STNodeOptionEventHandler outputDisconnected;
 
+    private bool KeepSparePair => node is not ISTNodeHub { KeepSparePair: false };
+
     public STNodeHubPorts(STNode node, bool single, string inputText, string outputText,
         STNodeOptionEventHandler inputTransfer, STNodeOptionEventHandler inputConnected = null,
         STNodeOptionEventHandler inputDisconnected = null, STNodeOptionEventHandler outputConnected = null,
@@ -43,12 +45,23 @@ public sealed class STNodeHubPorts
         input.DataTransfer += inputTransfer;
         output.Connected += outputConnected;
         output.DisConnected += outputDisconnected;
-        node.SetFixedSize(node.Width, node.TitleHeight + node.InputOptionsCount * 20);
+        if (node.EndCap != null) node.RefreshEndCapSize();
+        else node.SetFixedSize(node.Width, node.TitleHeight + node.InputOptionsCount * 20);
     }
 
     public void RestoreCount(int count)
     {
         while (node.InputOptionsCount < count) Add();
+    }
+
+    // Saved connections use the original port indices. Trim only after all edges have been restored.
+    public void TrimUnusedTrailingPairs()
+    {
+        for (int i = node.InputOptionsCount - 1; i > 0; i--)
+        {
+            if (node.InputOptions[i].ConnectionCount != 0 || node.OutputOptions[i].ConnectionCount != 0) break;
+            Remove(i);
+        }
     }
 
     public void InputConnected(object sender, STNodeOptionEventArgs e)
@@ -78,6 +91,7 @@ public sealed class STNodeHubPorts
 
     private void EnsureSpare()
     {
+        if (!KeepSparePair) return;
         foreach (STNodeOption input in node.InputOptions)
             if (input.DataType == typeof(object)) return;
         Add();
@@ -87,14 +101,30 @@ public sealed class STNodeHubPorts
     {
         var input = (STNodeOption)sender;
         int index = node.InputOptions.IndexOf(input);
-        if (input.ConnectionCount == 0 && node.OutputOptions[index].ConnectionCount == 0) Remove(index);
+        ReleaseIfUnused(index);
     }
 
     public void OutputDisconnected(object sender, STNodeOptionEventArgs e)
     {
         var output = (STNodeOption)sender;
         int index = node.OutputOptions.IndexOf(output);
-        if (output.ConnectionCount == 0 && node.InputOptions[index].ConnectionCount == 0) Remove(index);
+        ReleaseIfUnused(index);
+    }
+
+    private void ReleaseIfUnused(int index)
+    {
+        var input = node.InputOptions[index];
+        var output = node.OutputOptions[index];
+        if (input.ConnectionCount != 0 || output.ConnectionCount != 0) return;
+        if (KeepSparePair)
+        {
+            Remove(index);
+            return;
+        }
+
+        // Keep fixed ports in place for rewiring and undo, including channels in older graphs.
+        input.Data = output.Data = null;
+        input.DataType = output.DataType = typeof(object);
     }
 
     private void Remove(int index)
@@ -102,7 +132,8 @@ public sealed class STNodeHubPorts
         node.InputOptions.RemoveAt(index);
         node.OutputOptions.RemoveAt(index);
         node.Owner?.BuildLinePath();
-        node.SetFixedSize(node.Width, node.Height - 20);
+        if (node.EndCap != null) node.RefreshEndCapSize();
+        else node.SetFixedSize(node.Width, node.Height - 20);
     }
 
     public void TransferData(object sender, STNodeOptionEventArgs e)

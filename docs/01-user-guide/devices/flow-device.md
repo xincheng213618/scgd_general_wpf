@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "旧 Flow 与第三方算法资源的协议值、装配过滤和流程节点读取兼容；资源记录与远端服务状态分别核对。"
 aliases: ["流程设备", "ServiceTypes.Flow", "流程设备为什么不显示", "远端流程服务", "ThirdPartyAlgorithms", "第三方算法设备", "旧流程第三方算法", "TPAlgorithmNode", "TPAlgorithm2Node"]
-code_paths: ["Engine/ColorVision.Engine/Services/Devices/DeviceServiceFactory.cs", "Engine/ColorVision.Engine/Services/ServiceManager.cs", "Engine/ColorVision.Engine/Services/Type/TypeService.cs", "Engine/ColorVision.Engine/Services/RC/MQTTRCService.cs", "Engine/ColorVision.Engine/PropertyEditor/DeviceNameEditor.cs", "Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowControl.cs"]
+code_paths: ["Engine/ColorVision.Engine/Services/Devices/DeviceServiceFactory.cs", "Engine/ColorVision.Engine/Services/ServiceManager.cs", "Engine/ColorVision.Engine/Services/Type/TypeService.cs", "Engine/ColorVision.Engine/Services/RC/MQTTRCService.cs", "Engine/ColorVision.Engine/PropertyEditor/DeviceNameEditor.cs"]
 related: ["engine.devices", "operations.device-configuration", "engine.mqtt", "flow.session", "flow.runtime"]
 ---
 

@@ -18,7 +18,7 @@ public sealed class StnV1NodeTypeDiscoveryTests
     [Fact]
     public void RegisteredGuidKeepsPriorityOverAnotherValidModelName()
     {
-        Type node = typeof(FlowEngineLib.Logical.FlowRerouteNode);
+        Type node = typeof(FlowEngineLib.Logical.ManualBranchNode);
         string otherModel = STNodeTypeRegistry.GetModelByType(typeof(FlowEngineLib.End.CVEndNode));
 
         Assert.Same(node, Resolve(node.GUID.ToString("D").ToUpperInvariant(), otherModel));

@@ -160,15 +160,6 @@ namespace FlowEngineLib.Properties {
         }
         
         /// <summary>
-        ///   查找类似 ARVR.Ghost算法 的本地化字符串。
-        /// </summary>
-        internal static string ARVR_Ghost算法 {
-            get {
-                return ResourceManager.GetString("ARVR.Ghost算法", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 ARVR算法 的本地化字符串。
         /// </summary>
         internal static string ARVR算法 {
@@ -228,15 +219,6 @@ namespace FlowEngineLib.Properties {
         internal static string Black {
             get {
                 return ResourceManager.GetString("Black", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 BlackMura算法 的本地化字符串。
-        /// </summary>
-        internal static string BlackMura算法 {
-            get {
-                return ResourceManager.GetString("BlackMura算法", resourceCulture);
             }
         }
         
@@ -309,15 +291,6 @@ namespace FlowEngineLib.Properties {
         internal static string CIE {
             get {
                 return ResourceManager.GetString("CIE", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 CIE_BUZ 的本地化字符串。
-        /// </summary>
-        internal static string CIE_BUZ {
-            get {
-                return ResourceManager.GetString("CIE_BUZ", resourceCulture);
             }
         }
         
@@ -529,15 +502,6 @@ namespace FlowEngineLib.Properties {
         }
         
         /// <summary>
-        ///   查找类似 HDR 的本地化字符串。
-        /// </summary>
-        internal static string HDR {
-            get {
-                return ResourceManager.GetString("HDR", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 Hex 的本地化字符串。
         /// </summary>
         internal static string Hex {
@@ -681,42 +645,6 @@ namespace FlowEngineLib.Properties {
             }
         }
 
-        /// <summary>
-        ///   查找类似 发布HUB 的本地化字符串。
-        /// </summary>
-        internal static string MQTT发布HUB {
-            get {
-                return ResourceManager.GetString("MQTT发布HUB", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 自定义发布 的本地化字符串。
-        /// </summary>
-        internal static string MQTT自定义发布 {
-            get {
-                return ResourceManager.GetString("MQTT自定义发布", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 自定义订阅 的本地化字符串。
-        /// </summary>
-        internal static string MQTT自定义订阅 {
-            get {
-                return ResourceManager.GetString("MQTT自定义订阅", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 订阅HUB 的本地化字符串。
-        /// </summary>
-        internal static string MQTT订阅HUB {
-            get {
-                return ResourceManager.GetString("MQTT订阅HUB", resourceCulture);
-            }
-        }
-        
         /// <summary>
         ///   查找类似 MTF 的本地化字符串。
         /// </summary>
@@ -1483,24 +1411,6 @@ namespace FlowEngineLib.Properties {
         }
 
         /// <summary>
-        ///   查找类似 合规算法 的本地化字符串。
-        /// </summary>
-        internal static string 合规算法 {
-            get {
-                return ResourceManager.GetString("合规算法", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 合规验证 的本地化字符串。
-        /// </summary>
-        internal static string 合规验证 {
-            get {
-                return ResourceManager.GetString("合规验证", resourceCulture);
-            }
-        }
-
-        /// <summary>
         ///   查找类似 名称前缀 的本地化字符串。
         /// </summary>
         internal static string 名称前缀 {
@@ -1542,15 +1452,6 @@ namespace FlowEngineLib.Properties {
         internal static string 图像名称 {
             get {
                 return ResourceManager.GetString("图像名称", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 图像拼接 的本地化字符串。
-        /// </summary>
-        internal static string 图像拼接 {
-            get {
-                return ResourceManager.GetString("图像拼接", resourceCulture);
             }
         }
         
@@ -1846,56 +1747,11 @@ namespace FlowEngineLib.Properties {
         }
         
         /// <summary>
-        ///   查找类似 指令延时 的本地化字符串。
-        /// </summary>
-        internal static string 指令延时 {
-            get {
-                return ResourceManager.GetString("指令延时", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 指令类型 的本地化字符串。
-        /// </summary>
-        internal static string 指令类型 {
-            get {
-                return ResourceManager.GetString("指令类型", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 指令超时 的本地化字符串。
-        /// </summary>
-        internal static string 指令超时 {
-            get {
-                return ResourceManager.GetString("指令超时", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 指令重试 的本地化字符串。
-        /// </summary>
-        internal static string 指令重试 {
-            get {
-                return ResourceManager.GetString("指令重试", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 指定画面 的本地化字符串。
         /// </summary>
         internal static string 指定画面 {
             get {
                 return ResourceManager.GetString("指定画面", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 接收指令 的本地化字符串。
-        /// </summary>
-        internal static string 接收指令 {
-            get {
-                return ResourceManager.GetString("接收指令", resourceCulture);
             }
         }
         
@@ -1986,15 +1842,6 @@ namespace FlowEngineLib.Properties {
         internal static string 校正 {
             get {
                 return ResourceManager.GetString("校正", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 校正ROI 的本地化字符串。
-        /// </summary>
-        internal static string 校正ROI {
-            get {
-                return ResourceManager.GetString("校正ROI", resourceCulture);
             }
         }
         
@@ -2260,15 +2107,6 @@ namespace FlowEngineLib.Properties {
         }
         
         /// <summary>
-        ///   查找类似 相机ROI 的本地化字符串。
-        /// </summary>
-        internal static string 相机ROI {
-            get {
-                return ResourceManager.GetString("相机ROI", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 相机参数模板 的本地化字符串。
         /// </summary>
         internal static string 相机参数模板 {
@@ -2304,24 +2142,6 @@ namespace FlowEngineLib.Properties {
             }
         }
 
-        /// <summary>
-        ///   查找类似 第三方算法 的本地化字符串。
-        /// </summary>
-        internal static string 第三方算法 {
-            get {
-                return ResourceManager.GetString("第三方算法", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 第三方算法2 的本地化字符串。
-        /// </summary>
-        internal static string 第三方算法2 {
-            get {
-                return ResourceManager.GetString("第三方算法2", resourceCulture);
-            }
-        }
-        
         /// <summary>
         ///   查找类似 等待时间 的本地化字符串。
         /// </summary>
@@ -2494,15 +2314,6 @@ namespace FlowEngineLib.Properties {
         }
         
         /// <summary>
-        ///   查找类似 色差校正 的本地化字符串。
-        /// </summary>
-        internal static string 色差校正 {
-            get {
-                return ResourceManager.GetString("色差校正", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 色温/波长 的本地化字符串。
         /// </summary>
         internal static string 色温_波长 {
@@ -2544,15 +2355,6 @@ namespace FlowEngineLib.Properties {
         internal static string 设备代码 {
             get {
                 return ResourceManager.GetString("设备代码", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 设备类型 的本地化字符串。
-        /// </summary>
-        internal static string 设备类型 {
-            get {
-                return ResourceManager.GetString("设备类型", resourceCulture);
             }
         }
         
@@ -2643,24 +2445,6 @@ namespace FlowEngineLib.Properties {
         internal static string 通用AOI相机2 {
             get {
                 return ResourceManager.GetString("通用AOI相机2", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 通用传感器 的本地化字符串。
-        /// </summary>
-        internal static string 通用传感器 {
-            get {
-                return ResourceManager.GetString("通用传感器", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 通用传感器-指令 的本地化字符串。
-        /// </summary>
-        internal static string 通用传感器_指令 {
-            get {
-                return ResourceManager.GetString("通用传感器-指令", resourceCulture);
             }
         }
         

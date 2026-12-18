@@ -4,6 +4,7 @@ using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.PostProcess;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
+using FlowEngineLib;
 using FlowEngineLib.Base;
 using Newtonsoft.Json;
 using System.IO;
@@ -14,6 +15,63 @@ namespace ColorVision.UI.Tests;
 
 public sealed class PostProcessManagerPersistenceTests
 {
+    [Fact]
+    public async Task ALoadedButUnregisteredPostProcessorIsKeptAsDataUntilItsModuleReturns()
+    {
+        await WpfTestHost.Invoke(async () =>
+        {
+            DirectoryInfo directory = Directory.CreateTempSubdirectory("ColorVision-PostProcessCatalog-");
+            string path = Path.Combine(directory.FullName, "PostProcessConfig.json");
+            string typeName = typeof(TrackingPostProcessor).FullName!;
+            const string config = """{"Value":19,"Destination":"retain"}""";
+            try
+            {
+                File.WriteAllText(path, JsonConvert.SerializeObject(new[]
+                {
+                    new PostProcessPersist
+                    {
+                        Name = "Report", TemplateName = "Flow", FlowKey = "flow:fixture", ProcessTypeFullName = typeName,
+                        ConfigJson = config, Tag = "Keep", FailurePolicy = PostProcessFailurePolicy.Required
+                    }
+                }));
+                // This test assembly is already loaded. It deliberately contributes nothing to the first host.
+                var empty = new AssemblyHandler(registeredAssembliesOnly: true);
+                empty.CreateHostCatalog(_ => { }).Seal();
+                var unavailable = new PostProcessManager(path, empty);
+                var original = Assert.Single(unavailable.ProcessMetas);
+                Assert.Null(original.PostProcessor);
+                Assert.Empty(unavailable.Processes);
+                Assert.False(original.HasUnreadableConfiguration);
+                var result = Assert.Single(await PostProcessExecutionRunner.ExecuteAsync(
+                    unavailable.ProcessMetas, new PostProcessContext(new PostProcessConfig()) { FlowName = "Flow" }));
+                Assert.Equal(PostProcessExecutionStatus.Unavailable, result.Status);
+                Assert.Equal(PostProcessFailurePolicy.Required, result.FailurePolicy);
+
+                unavailable.ProcessMetas.Add(new PostProcessMeta { Name = "Later", TemplateName = "Other" });
+                var persisted = JsonConvert.DeserializeObject<PostProcessPersist[]>(File.ReadAllText(path))!;
+                Assert.Equal(["Report", "Later"], persisted.Select(entry => entry.Name));
+                Assert.Equal(typeName, persisted[0].ProcessTypeFullName);
+                Assert.Equal("flow:fixture", persisted[0].FlowKey);
+                Assert.Equal(config, persisted[0].ConfigJson);
+                Assert.Equal("Keep", persisted[0].Tag);
+                Assert.Equal(PostProcessFailurePolicy.Required, persisted[0].FailurePolicy);
+
+                var restored = new AssemblyHandler(registeredAssembliesOnly: true);
+                restored.CreateHostCatalog(catalog => catalog.AddPlugin("fixture", typeof(TrackingPostProcessor).Assembly)).Seal();
+                var manager = new PostProcessManager(path, restored);
+                var loaded = Assert.IsType<TrackingPostProcessor>(manager.ProcessMetas[0].PostProcessor);
+                Assert.Equal(19, loaded.Config.Value);
+                Assert.Equal("retain", loaded.Config.Destination);
+                Assert.NotSame(loaded, Assert.Single(manager.Processes.OfType<TrackingPostProcessor>()));
+            }
+            finally
+            {
+                File.Delete(path);
+                directory.Delete();
+            }
+        });
+    }
+
     [Fact]
     public async Task RequiredPostProcessFollowsTheSavedTemplateAfterRename()
     {
@@ -86,7 +144,7 @@ public sealed class PostProcessManagerPersistenceTests
 
         static Task<FlowRunFinalizedData> Finalize(TemplateModel<FlowParam> flow)
             => new FlowRunFinalizer(new DefaultFlowPostProcessExecutor(), new NoPersistence()).FinalizeAsync(new FlowRunFinalizationRequest(
-                new FlowControlData { Status = StatusTypeEnum.Completed }, new MeasureBatchModel(), flow.Key, 0) { FlowKey = flow.Value.FlowKey },
+                new FlowRunResult("start", "SN-1", FlowStatus.Completed, 0, string.Empty), new MeasureBatchModel(), flow.Key, 0) { FlowKey = flow.Value.FlowKey },
                 journalScope: null);
     }
 
@@ -131,7 +189,7 @@ public sealed class PostProcessManagerPersistenceTests
 
             var finalizer = new FlowRunFinalizer(new DefaultFlowPostProcessExecutor(), new NoPersistence());
             Task<FlowRunFinalizedData> finalization = finalizer.FinalizeAsync(new FlowRunFinalizationRequest(
-                new FlowControlData { Status = StatusTypeEnum.Completed }, new MeasureBatchModel(), "Inspection", 0) { FlowKey = flowKey },
+                new FlowRunResult("start", "SN-1", FlowStatus.Completed, 0, string.Empty), new MeasureBatchModel(), "Inspection", 0) { FlowKey = flowKey },
                 journalScope: null);
             Assert.Same(started.Task, await Task.WhenAny(started.Task, finalization).WaitAsync(TimeSpan.FromSeconds(5)));
             WpfTestHost.Invoke(() =>
@@ -246,7 +304,7 @@ public sealed class PostProcessManagerPersistenceTests
                     });
                 Assert.Equal(1, later.Executions);
                 Assert.Equal(expectedOutcome, FlowFinalOutcomeResolver.Resolve(
-                    new FlowControlData { Status = StatusTypeEnum.Completed }, results));
+                    new FlowRunResult("start", "SN-1", FlowStatus.Completed, 0, string.Empty), results));
 
                 manager.ProcessMetas.Add(new PostProcessMeta { Name = "New step", TemplateName = "Flow" });
                 List<PostProcessPersist> saved = JsonConvert.DeserializeObject<List<PostProcessPersist>>(File.ReadAllText(path))!;

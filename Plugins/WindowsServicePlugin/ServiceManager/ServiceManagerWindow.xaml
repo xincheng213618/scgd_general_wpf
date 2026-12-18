@@ -6,13 +6,13 @@
         xmlns:local="clr-namespace:WindowsServicePlugin.ServiceManager"
         xmlns:res="clr-namespace:WindowsServicePlugin.Properties"
         mc:Ignorable="d" d:DataContext="{d:DesignInstance local:ServiceManagerViewModel}"
-        Title="{x:Static res:Resources.ServiceManager}" Width="960" Height="640" MinWidth="820" MinHeight="560"
+        Title="{x:Static res:Resources.ServiceManager}" Width="840" Height="560" MinWidth="760" MinHeight="480"
         Background="{DynamicResource CV.Surface.Window}" Foreground="{DynamicResource CV.Text.Primary}"
         FontSize="13" UseLayoutRounding="True" SnapsToDevicePixels="True" WindowStartupLocation="CenterScreen">
     <Window.Resources>
         <ResourceDictionary Source="ServiceManagerStyles.xaml" />
     </Window.Resources>
-    <Grid Margin="30,28,30,20">
+    <Grid Margin="24,18,24,16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
@@ -39,8 +39,10 @@
                             <ContextMenu DataContext="{Binding PlacementTarget.DataContext, RelativeSource={RelativeSource Self}}">
                                 <MenuItem Header="{x:Static res:Resources.SetDirectory}" Command="{Binding SetBasePathCommand}" />
                                 <MenuItem Header="{x:Static res:Resources.UpdateConfig}" Command="{Binding UpdateConfigCommand}" />
-                                <Separator />
                                 <MenuItem Header="{x:Static res:Resources.RefreshStatus}" Command="{Binding RefreshCommand}" />
+                                <Separator />
+                                <MenuItem Header="{x:Static res:Resources.ClearAllServiceLogs}" Command="{Binding ClearAllServiceLogsCommand}"
+                                          ToolTip="{x:Static res:Resources.ClearAllServiceLogsToolTip}" />
                             </ContextMenu>
                         </Button.ContextMenu>
                     </Button>
@@ -52,10 +54,10 @@
             <TabItem Header="{x:Static res:Resources.CVWindowsService}">
                 <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                     <StackPanel>
-                        <ItemsControl ItemsSource="{Binding Services}" Margin="0,8,0,12">
+                        <ItemsControl ItemsSource="{Binding Services}" Margin="0,4,0,0">
                             <ItemsControl.ItemTemplate>
                                 <DataTemplate>
-                                    <Border BorderBrush="{DynamicResource CV.Border.Weak}" BorderThickness="0,0,0,1" Padding="0,20">
+                                    <Border BorderBrush="{DynamicResource CV.Border.Weak}" BorderThickness="0,0,0,1" Padding="0,11">
                                         <Grid>
                                             <Grid.ColumnDefinitions>
                                                 <ColumnDefinition Width="*" />
@@ -69,7 +71,7 @@
                                                 <TextBlock Text="{Binding ServiceName}" Style="{StaticResource ServiceSubtitle}" Margin="0,7,0,0" TextTrimming="CharacterEllipsis" />
                                             </StackPanel>
                                             <StackPanel Grid.Column="1" VerticalAlignment="Center">
-                                                <TextBlock Text="{Binding StatusText}" Style="{StaticResource ServiceStatus}" HorizontalAlignment="Right" Margin="0,0,0,10" />
+                                                <TextBlock Text="{Binding StatusText}" Style="{StaticResource ServiceStatus}" HorizontalAlignment="Right" Margin="0,0,0,8" />
                                                 <StackPanel Orientation="Horizontal">
                                                     <Button Content="{x:Static res:Resources.Start}" Style="{StaticResource ServiceStartAction}"
                                                             Command="{Binding DataContext.ServiceStartCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding}" />
@@ -250,20 +252,6 @@
                     </StackPanel>
                 </ScrollViewer>
             </TabItem>
-            <TabItem Header="{x:Static res:Resources.ServiceLog}">
-                <Grid Margin="0,18,0,0">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto" />
-                        <RowDefinition Height="*" />
-                    </Grid.RowDefinitions>
-                    <StackPanel Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,0,0,10">
-                        <Button Content="{x:Static res:Resources.ClearCurrentLogRecords}" Click="ClearCurrentLogRecords_Click" />
-                        <Button Content="{x:Static res:Resources.ClearAllServiceLogs}" Click="ClearAllServiceLogs_Click"
-                                Margin="8,0,0,0" ToolTip="{x:Static res:Resources.ClearAllServiceLogsToolTip}" />
-                    </StackPanel>
-                    <local:ServiceOperationLog x:Name="OperationLog" Grid.Row="1" />
-                </Grid>
-            </TabItem>
         </TabControl>
 
         <StackPanel Grid.Row="2" Margin="0,8,0,6" Visibility="{Binding IsBusy, Converter={StaticResource BoolToVis}}">
@@ -271,7 +259,7 @@
             <ProgressBar Value="{Binding Progress}" Style="{StaticResource ServiceProgress}" />
         </StackPanel>
 
-        <Border Grid.Row="3" BorderBrush="{DynamicResource CV.Border.Weak}" BorderThickness="0,1,0,0" Padding="0,18,0,0" Margin="0,8,0,0">
+        <Border Grid.Row="3" BorderBrush="{DynamicResource CV.Border.Weak}" BorderThickness="0,1,0,0" Padding="0,12,0,0" Margin="0,8,0,0">
             <Grid>
                 <Grid.ColumnDefinitions>
                     <ColumnDefinition Width="*" />

@@ -73,7 +73,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         // Own the returned frame until the caller has copied/published its preview.
         internal static LocalFlowFrame MeasureFrame(DeviceCamera device, IntPtr handle, CameraRunParam parameters, string? configuration = null)
         {
-            Prepare(device, handle, parameters, configuration);
+            var captureChannels = device.Config.IsExpThree ? LocalCameraCaptureService.GetChannelConfigs(device, 3) : null;
+            Prepare(device, handle, parameters, configuration, captureChannels);
             uint width = 0, height = 0, bpp = 0, channels = 0;
             int infoResult = unchecked((int)cvCameraCSLib.CM_GetSrcFrameInfo(handle, ref width, ref height, ref bpp, ref channels));
             if (infoResult != cvErrorDefine.CV_ERR_SUCCESS)
@@ -92,10 +93,13 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 float[] exposure = new float[3], saturation = new float[3];
                 using (LocalFlowFrameLease lease = frame.Acquire())
                 {
-                    int result = cvCameraCSLib.CM_GetAutoExpFrame(handle, ref width, ref height, ref bpp, ref channels,
-                        lease.RawPointer, checked((ulong)lease.RawLength), exposure, saturation);
-                    if (result != cvErrorDefine.CV_ERR_SUCCESS)
-                        throw LocalCameraCaptureService.CreateNativeException("本地自动曝光取图失败", result);
+                    LocalCameraWheelRestore.Run(device, handle, captureChannels, () =>
+                    {
+                        int result = cvCameraCSLib.CM_GetAutoExpFrame(handle, ref width, ref height, ref bpp, ref channels,
+                            lease.RawPointer, checked((ulong)lease.RawLength), exposure, saturation);
+                        if (result != cvErrorDefine.CV_ERR_SUCCESS)
+                            throw LocalCameraCaptureService.CreateNativeException("本地自动曝光取图失败", result);
+                    });
                 }
                 if (width != frame.Metadata.Width || height != frame.Metadata.Height
                     || bpp != frame.Metadata.SourceBpp || channels != frame.Metadata.Channels)

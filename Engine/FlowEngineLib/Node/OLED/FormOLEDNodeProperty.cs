@@ -1,5 +1,4 @@
 using System;
-using System.ComponentModel;
 using System.Globalization;
 using System.Windows.Forms;
 using FlowEngineLib.Node.Algorithm;
@@ -9,8 +8,6 @@ namespace FlowEngineLib.Node.OLED;
 
 public class FormOLEDNodeProperty : Form
 {
-	private IContainer components;
-
 	private Label label1;
 
 	private Label label2;
@@ -106,15 +103,6 @@ public class FormOLEDNodeProperty : Form
 	private void button_close_Click(object sender, EventArgs e)
 	{
 		base.DialogResult = DialogResult.Cancel;
-	}
-
-	protected override void Dispose(bool disposing)
-	{
-		if (disposing && components != null)
-		{
-			components.Dispose();
-		}
-		base.Dispose(disposing);
 	}
 
 	private void InitializeComponent()

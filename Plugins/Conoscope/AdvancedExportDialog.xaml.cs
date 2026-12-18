@@ -4,6 +4,8 @@ using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Automation;
+using System.Windows.Controls;
+using Conoscope.ApplicationServices.Export;
 using Conoscope.Core;
 
 namespace Conoscope
@@ -14,6 +16,17 @@ namespace Conoscope
     public partial class AdvancedExportDialog : Window
     {
         public AdvancedExportSettings Settings { get; private set; }
+        private bool ready;
+        private AdvancedExportSettings? draft;
+        private string modelName = string.Empty;
+        internal ConoscopeExportPlan? Plan { get; private set; }
+
+        internal void SetSource(ConoscopeSourceGeometry geometry)
+        {
+            modelName = geometry.ModelName;
+            ExportMaxAngle = geometry.MaxAngle;
+        }
+
         private double exportMaxAngle = 80;
         public double ExportMaxAngle
         {
@@ -33,8 +46,10 @@ namespace Conoscope
             InitializeLocalizedText();
             Settings = NormalizeSettings(initialSettings, defaultDecimalPlaces);
             ApplySettings(Settings);
-            foreach (System.Windows.Controls.TextBox field in new[] { txtAzimuthStep, txtRadialStep, txtPolarStep, txtCircumferentialStep, txtDecimalPlaces })
-                field.TextChanged += (_, _) => UpdateExportUiState();
+            foreach (System.Windows.Controls.TextBox field in new[] { txtAzimuthStep, txtRadialStep, txtPolarStep, txtCircumferentialStep,
+                txtDecimalPlaces, txtCrossSectionAzimuthAngle, txtCrossSectionPolarAngle })
+                field.TextChanged += ExportText_Changed;
+            ready = true;
             UpdateExportUiState();
         }
 
@@ -56,234 +71,120 @@ namespace Conoscope
             UpdateExportUiState();
         }
 
-        private void btnPresetXyz_Click(object sender, RoutedEventArgs e)
-        {
-            ApplyChannelPreset(Core.ExportChannel.X, Core.ExportChannel.Y, Core.ExportChannel.Z);
-        }
+        private void btnPresetXyz_Click(object sender, RoutedEventArgs e) =>
+            ApplyChannelPreset([ExportChannel.X, ExportChannel.Y, ExportChannel.Z]);
 
-        private void btnPresetChromaticity_Click(object sender, RoutedEventArgs e)
-        {
-            ApplyChannelPreset(Core.ExportChannel.CieX, Core.ExportChannel.CieY, Core.ExportChannel.CieU, Core.ExportChannel.CieV);
-        }
+        private void btnPresetChromaticity_Click(object sender, RoutedEventArgs e) =>
+            ApplyChannelPreset([ExportChannel.CieX, ExportChannel.CieY, ExportChannel.CieU, ExportChannel.CieV]);
 
-        private void btnPresetAll_Click(object sender, RoutedEventArgs e)
-        {
-            ApplyChannelPreset(
-                Core.ExportChannel.X,
-                Core.ExportChannel.Y,
-                Core.ExportChannel.Z,
-                Core.ExportChannel.CieX,
-                Core.ExportChannel.CieY,
-                Core.ExportChannel.CieU,
-                Core.ExportChannel.CieV,
-                Core.ExportChannel.ColorDifference,
-                Core.ExportChannel.Contrast);
-        }
+        private void btnPresetAll_Click(object sender, RoutedEventArgs e) =>
+            ApplyChannelPreset(Enum.GetValues<ExportChannel>());
 
-        private void ApplyChannelPreset(params Core.ExportChannel[] channels)
+        private void ApplyChannelPreset(ICollection<ExportChannel> channels)
         {
-            HashSet<Core.ExportChannel> selected = new HashSet<Core.ExportChannel>(channels);
-            chkChannelX.IsChecked = selected.Contains(Core.ExportChannel.X);
-            chkChannelY.IsChecked = selected.Contains(Core.ExportChannel.Y);
-            chkChannelZ.IsChecked = selected.Contains(Core.ExportChannel.Z);
-            chkChannelCieX.IsChecked = selected.Contains(Core.ExportChannel.CieX);
-            chkChannelCieY.IsChecked = selected.Contains(Core.ExportChannel.CieY);
-            chkChannelCieU.IsChecked = selected.Contains(Core.ExportChannel.CieU);
-            chkChannelCieV.IsChecked = selected.Contains(Core.ExportChannel.CieV);
-            chkChannelColorDifference.IsChecked = selected.Contains(Core.ExportChannel.ColorDifference);
-            chkChannelContrast.IsChecked = selected.Contains(Core.ExportChannel.Contrast);
+            foreach (CheckBox option in channelOptions.Children)
+                option.IsChecked = channels.Contains((ExportChannel)option.Tag);
             UpdateExportUiState();
         }
 
         private void UpdateExportUiState()
         {
-            if (panelAzimuthSettings == null || panelPolarSettings == null || panelCrossSection == null || btnExport == null)
+            if (!ready) return;
+
+            bool section = chkEnableCrossSection.IsChecked == true;
+            bool diameter = rbCrossSectionAzimuth.IsChecked == true;
+            panelAzimuthSettings.IsEnabled = chkExportAzimuth.IsChecked == true || (section && diameter);
+            panelPolarSettings.IsEnabled = chkExportPolar.IsChecked == true || (section && !diameter);
+            txtAzimuthStep.IsEnabled = chkExportAzimuth.IsChecked == true;
+            txtPolarStep.IsEnabled = chkExportPolar.IsChecked == true;
+            panelCrossSection.IsEnabled = section;
+            txtCrossSectionAzimuthAngle.IsEnabled = section && diameter;
+            txtCrossSectionPolarAngle.IsEnabled = section && !diameter;
+            tbPolarSectionRange.Text = FormattableString.Invariant($"0–{ExportMaxAngle}°");
+
+            draft = ReadSettings(out string? error);
+            btnExport.IsEnabled = draft != null;
+            if (draft == null)
             {
+                Plan = null;
+                tbExportSummary.Text = error;
+                tbFooterHint.Text = UiText("Ui_ExportFooterHint", "仅会导出上方勾选的通道和模式。");
                 return;
             }
 
-            bool exportAzimuth = chkExportAzimuth.IsChecked == true;
-            bool exportPolar = chkExportPolar.IsChecked == true;
-            bool crossSectionEnabled = chkEnableCrossSection.IsChecked == true;
-            bool azimuthCrossSection = rbCrossSectionAzimuth.IsChecked == true;
-
-            panelAzimuthSettings.IsEnabled = exportAzimuth || (crossSectionEnabled && azimuthCrossSection);
-            panelPolarSettings.IsEnabled = exportPolar || (crossSectionEnabled && !azimuthCrossSection);
-            panelCrossSection.IsEnabled = crossSectionEnabled;
-            txtCrossSectionAzimuthAngle.IsEnabled = crossSectionEnabled && azimuthCrossSection;
-            txtCrossSectionPolarAngle.IsEnabled = crossSectionEnabled && !azimuthCrossSection;
-
-            List<Core.ExportChannel> channels = CollectSelectedChannels();
-            int modeCount = (exportAzimuth ? 1 : 0) + (exportPolar ? 1 : 0);
-            btnExport.IsEnabled = channels.Count > 0 && (modeCount > 0 || crossSectionEnabled);
-
-            if (!btnExport.IsEnabled)
-            {
-                tbExportSummary.Text = UiText("Ui_ExportNoSelectionSummary", "请选择至少一个通道和一种导出模式。");
-                return;
-            }
-
-            int fileCount = channels.Count * (modeCount + (crossSectionEnabled ? 1 : 0));
-            string prefix = string.IsNullOrWhiteSpace(txtFilePrefix?.Text) ? "Conoscope_Export" : txtFilePrefix.Text.Trim();
-            string modeName = exportAzimuth ? "Azimuth" : exportPolar ? "Polar" : azimuthCrossSection ? "CrossSection_Azimuth" : "CrossSection_Polar";
-            string channelName = channels[0].ToString();
-            string example = $"{prefix}_{modeName}_{channelName}_{DateTime.Now:yyyyMMdd_HHmmss}.csv";
-            tbExportSummary.Text = Core.CompositeFormatCache.Format(
-                UiText("Ui_ExportSummaryFormat", "预计生成 {0} 个 CSV 文件；示例：{1}"),
-                fileCount,
-                example);
-            try
-            {
-                double azimuthStep = ParseDoubleOrDefault(txtAzimuthStep.Text, double.NaN);
-                double radialStep = ParseDoubleOrDefault(txtRadialStep.Text, double.NaN);
-                double polarStep = ParseDoubleOrDefault(txtPolarStep.Text, double.NaN);
-                double circumStep = ParseDoubleOrDefault(txtCircumferentialStep.Text, double.NaN);
-                bool needsAzimuth = exportAzimuth || (crossSectionEnabled && azimuthCrossSection);
-                bool needsPolar = exportPolar || (crossSectionEnabled && !azimuthCrossSection);
-                if ((needsAzimuth && (!double.IsFinite(azimuthStep) || azimuthStep < .1 || !double.IsFinite(radialStep) || radialStep < .1))
-                    || (needsPolar && (!double.IsFinite(polarStep) || polarStep < .1 || !double.IsFinite(circumStep) || circumStep < .1)))
-                    throw new ArgumentException();
-                long samples = (exportAzimuth ? ConoscopeExportService.EstimateMatrixSamples(ExportMaxAngle, azimuthStep, radialStep, false) : 0)
-                    + (exportPolar ? ConoscopeExportService.EstimateMatrixSamples(ExportMaxAngle, polarStep, circumStep, true) : 0);
-                if (crossSectionEnabled) samples += (long)Math.Ceiling((azimuthCrossSection ? 2 * ExportMaxAngle / radialStep : 360 / circumStep)) + 1;
-                samples *= channels.Count;
-                int digits = int.TryParse(txtDecimalPlaces.Text, out int parsed) ? Math.Clamp(parsed, 0, 8) : 4;
-                // Values have variable integer widths; this is a size estimate, never an allocation or a hard limit.
-                double approximateMiB = samples * (digits + 10.0) / (1024 * 1024);
-                tbFooterHint.Text = CompositeFormatCache.Format(Properties.Resources.ExportEstimateFormat, samples, approximateMiB);
-            }
-            catch (ArgumentException)
-            {
-                tbFooterHint.Text = Properties.Resources.ExportEstimateInvalid;
-            }
+            Plan = new ConoscopeExportPlan(draft, modelName, ExportMaxAngle);
+            tbExportSummary.Text = CompositeFormatCache.Format(
+                UiText("Ui_ExportSummaryFormat", "预计生成 {0} 个 CSV 文件。示例为 {1}"),
+                Plan.FileCount, Plan.ExampleName(DateTime.Now));
+            double approximateMiB = Plan.SampleCount * (draft.DecimalPlaces + 10.0) / (1024 * 1024);
+            tbFooterHint.Text = CompositeFormatCache.Format(Properties.Resources.ExportEstimateFormat, Plan.SampleCount, approximateMiB);
         }
 
         private void btnExport_Click(object sender, RoutedEventArgs e)
         {
-            try
-            {
-                if (!ValidateInputs())
-                {
-                    return;
-                }
-
-                List<Core.ExportChannel> channels = CollectSelectedChannels();
-
-                if (channels.Count == 0)
-                {
-                    MessageBox.Show(Properties.Resources.MsgSelectOneChannel, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-
-                bool exportAzimuth = chkExportAzimuth.IsChecked == true;
-                bool exportPolar = chkExportPolar.IsChecked == true;
-
-                if (!exportAzimuth && !exportPolar && chkEnableCrossSection.IsChecked != true)
-                {
-                    MessageBox.Show(Properties.Resources.MsgSelectOneExportMode, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-
-                bool enableCrossSection = chkEnableCrossSection.IsChecked == true;
-                CrossSectionType crossSectionType = rbCrossSectionAzimuth.IsChecked == true
-                    ? CrossSectionType.Azimuth
-                    : CrossSectionType.Polar;
-                double azimuthCrossSectionAngle = ParseDoubleOrDefault(txtCrossSectionAzimuthAngle.Text, Settings.CrossSectionAzimuthAngle);
-                double polarCrossSectionAngle = ParseDoubleOrDefault(txtCrossSectionPolarAngle.Text, Settings.CrossSectionPolarAngle);
-
-                Settings = new AdvancedExportSettings
-                {
-                    FilePrefix = txtFilePrefix.Text.Trim(),
-                    Channels = channels,
-                    ExportAzimuth = exportAzimuth,
-                    ExportPolar = exportPolar,
-                    AzimuthStep = ParseDoubleOrDefault(txtAzimuthStep.Text, Settings.AzimuthStep),
-                    RadialStep = ParseDoubleOrDefault(txtRadialStep.Text, Settings.RadialStep),
-                    PolarStep = ParseDoubleOrDefault(txtPolarStep.Text, Settings.PolarStep),
-                    CircumferentialStep = ParseDoubleOrDefault(txtCircumferentialStep.Text, Settings.CircumferentialStep),
-                    DecimalPlaces = int.Parse(txtDecimalPlaces.Text, CultureInfo.InvariantCulture),
-                    EnableCrossSection = enableCrossSection,
-                    CrossSectionType = crossSectionType,
-                    CrossSectionAzimuthAngle = azimuthCrossSectionAngle,
-                    CrossSectionPolarAngle = polarCrossSectionAngle
-                };
-
-                DialogResult = true;
-                Close();
-            }
-            catch (Exception ex)
-            {
-                MessageBox.Show(Conoscope.Core.CompositeFormatCache.Format(Properties.Resources.MsgSettingsError, ex.Message), Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
-            }
+            UpdateExportUiState();
+            if (draft == null) return;
+            Settings = draft;
+            DialogResult = true;
         }
 
-        private bool ValidateInputs()
+        private AdvancedExportSettings? ReadSettings(out string? error)
         {
-            if (string.IsNullOrWhiteSpace(txtFilePrefix.Text) || txtFilePrefix.Text.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+            error = null;
+            var channels = CollectSelectedChannels();
+            bool exportAzimuth = chkExportAzimuth.IsChecked == true;
+            bool exportPolar = chkExportPolar.IsChecked == true;
+            bool section = chkEnableCrossSection.IsChecked == true;
+            bool diameter = rbCrossSectionAzimuth.IsChecked == true;
+
+            double azimuth = ParseDoubleOrDefault(txtAzimuthStep.Text, double.NaN);
+            double radial = ParseDoubleOrDefault(txtRadialStep.Text, double.NaN);
+            double polar = ParseDoubleOrDefault(txtPolarStep.Text, double.NaN);
+            double circular = ParseDoubleOrDefault(txtCircumferentialStep.Text, double.NaN);
+            double azimuthAngle = ParseDoubleOrDefault(txtCrossSectionAzimuthAngle.Text, double.NaN);
+            double polarAngle = ParseDoubleOrDefault(txtCrossSectionPolarAngle.Text, double.NaN);
+            bool hasDigits = int.TryParse(txtDecimalPlaces.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int digits);
+
+            if (channels.Count == 0 || (!exportAzimuth && !exportPolar && !section))
+                error = UiText("Ui_ExportNoSelectionSummary", "请选择至少一个通道和一种导出模式。");
+            else if (string.IsNullOrWhiteSpace(txtFilePrefix.Text) || txtFilePrefix.Text.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
+                error = Properties.Resources.ExportInvalidPrefix;
+            else if (exportAzimuth && !ValidStep(azimuth, 180))
+                error = Properties.Resources.MsgInvalidAzimuthStep;
+            else if ((exportAzimuth || (section && diameter)) && !ValidStep(radial, 80))
+                error = Properties.Resources.MsgInvalidRadialStep;
+            else if (exportPolar && !ValidStep(polar, 80))
+                error = Properties.Resources.MsgInvalidRingStep;
+            else if ((exportPolar || (section && !diameter)) && !ValidStep(circular, 360))
+                error = Properties.Resources.MsgInvalidCircularStep;
+            else if (!hasDigits || digits is < 0 or > 8)
+                error = Properties.Resources.MsgInvalidDecimalPlaces;
+            else if (section && diameter && !(azimuthAngle >= 0 && azimuthAngle <= 180))
+                error = Properties.Resources.MsgInvalidAzimuthSection;
+            else if (section && !diameter && !(polarAngle >= 0 && polarAngle <= ExportMaxAngle))
+                error = CompositeFormatCache.Format(Properties.Resources.MsgInvalidPolarSection, ExportMaxAngle);
+            if (error != null) return null;
+
+            return new AdvancedExportSettings
             {
-                MessageBox.Show(Properties.Resources.ExportInvalidPrefix, Properties.Resources.TitleHint, MessageBoxButton.OK, MessageBoxImage.Warning);
-                return false;
-            }
-
-            bool crossSectionEnabled = chkEnableCrossSection.IsChecked == true;
-            bool azimuthCrossSection = rbCrossSectionAzimuth.IsChecked == true;
-            bool needsAzimuthSettings = chkExportAzimuth.IsChecked == true || (crossSectionEnabled && azimuthCrossSection);
-            bool needsPolarSettings = chkExportPolar.IsChecked == true || (crossSectionEnabled && !azimuthCrossSection);
-
-            if (needsAzimuthSettings && (!TryParseDouble(txtAzimuthStep.Text, out double azimuthStep) || azimuthStep < 0.1 || azimuthStep > 180))
-            {
-                MessageBox.Show(Properties.Resources.MsgInvalidAzimuthStep, Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
-                return false;
-            }
-
-            if (needsAzimuthSettings && (!TryParseDouble(txtRadialStep.Text, out double radialStep) || radialStep < 0.1 || radialStep > 80))
-            {
-                MessageBox.Show(Properties.Resources.MsgInvalidRadialStep, Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
-                return false;
-            }
-
-            if (needsPolarSettings && (!TryParseDouble(txtPolarStep.Text, out double polarStep) || polarStep < 0.1 || polarStep > 80))
-            {
-                MessageBox.Show(Properties.Resources.MsgInvalidRingStep, Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
-                return false;
-            }
-
-            if (needsPolarSettings && (!TryParseDouble(txtCircumferentialStep.Text, out double circumStep) || circumStep < 0.1 || circumStep > 360))
-            {
-                MessageBox.Show(Properties.Resources.MsgInvalidCircularStep, Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
-                return false;
-            }
-
-            if (!int.TryParse(txtDecimalPlaces.Text, NumberStyles.Integer, CultureInfo.InvariantCulture, out int decimalPlaces)
-                || decimalPlaces < 0
-                || decimalPlaces > 8)
-            {
-                MessageBox.Show(Properties.Resources.MsgInvalidDecimalPlaces, Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
-                return false;
-            }
-
-            if (chkEnableCrossSection.IsChecked == true)
-            {
-                if (rbCrossSectionAzimuth.IsChecked == true)
-                {
-                    if (!TryParseDouble(txtCrossSectionAzimuthAngle.Text, out double angle) || angle < 0 || angle > 180)
-                    {
-                        MessageBox.Show(Properties.Resources.MsgInvalidAzimuthSection, Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
-                        return false;
-                    }
-                }
-                else
-                {
-                    if (!TryParseDouble(txtCrossSectionPolarAngle.Text, out double angle) || angle < 0 || angle > 80)
-                    {
-                        MessageBox.Show(Properties.Resources.MsgInvalidPolarSection, Properties.Resources.TitleError, MessageBoxButton.OK, MessageBoxImage.Error);
-                        return false;
-                    }
-                }
-            }
-
-            return true;
+                FilePrefix = txtFilePrefix.Text.Trim(),
+                Channels = channels,
+                ExportAzimuth = exportAzimuth,
+                ExportPolar = exportPolar,
+                AzimuthStep = ValidStep(azimuth, 180) ? azimuth : Settings.AzimuthStep,
+                RadialStep = ValidStep(radial, 80) ? radial : Settings.RadialStep,
+                PolarStep = ValidStep(polar, 80) ? polar : Settings.PolarStep,
+                CircumferentialStep = ValidStep(circular, 360) ? circular : Settings.CircumferentialStep,
+                DecimalPlaces = digits,
+                EnableCrossSection = section,
+                CrossSectionType = diameter ? CrossSectionType.Azimuth : CrossSectionType.Polar,
+                CrossSectionAzimuthAngle = azimuthAngle is >= 0 and <= 180 ? azimuthAngle : Settings.CrossSectionAzimuthAngle,
+                CrossSectionPolarAngle = polarAngle is >= 0 and <= 90 ? polarAngle : Settings.CrossSectionPolarAngle
+            };
         }
+
+        private static bool ValidStep(double value, double maximum) =>
+            value >= ConoscopeExportService.MinimumStepDegrees && value <= maximum;
 
         private void ApplySettings(AdvancedExportSettings settings)
         {
@@ -296,15 +197,7 @@ namespace Conoscope
             txtCrossSectionAzimuthAngle.Text = settings.CrossSectionAzimuthAngle.ToString(CultureInfo.InvariantCulture);
             txtCrossSectionPolarAngle.Text = settings.CrossSectionPolarAngle.ToString(CultureInfo.InvariantCulture);
 
-            chkChannelX.IsChecked = settings.Channels.Contains(Core.ExportChannel.X);
-            chkChannelY.IsChecked = settings.Channels.Contains(Core.ExportChannel.Y);
-            chkChannelZ.IsChecked = settings.Channels.Contains(Core.ExportChannel.Z);
-            chkChannelCieX.IsChecked = settings.Channels.Contains(Core.ExportChannel.CieX);
-            chkChannelCieY.IsChecked = settings.Channels.Contains(Core.ExportChannel.CieY);
-            chkChannelCieU.IsChecked = settings.Channels.Contains(Core.ExportChannel.CieU);
-            chkChannelCieV.IsChecked = settings.Channels.Contains(Core.ExportChannel.CieV);
-            chkChannelColorDifference.IsChecked = settings.Channels.Contains(Core.ExportChannel.ColorDifference);
-            chkChannelContrast.IsChecked = settings.Channels.Contains(Core.ExportChannel.Contrast);
+            ApplyChannelPreset(settings.Channels);
 
             chkExportAzimuth.IsChecked = settings.ExportAzimuth;
             chkExportPolar.IsChecked = settings.ExportPolar;
@@ -324,7 +217,7 @@ namespace Conoscope
             bool exportPolar = settings?.ExportPolar ?? false;
             CrossSectionType crossSectionType = settings?.CrossSectionType ?? CrossSectionType.Azimuth;
             double azimuthCrossSectionAngle = NormalizeValue(settings?.CrossSectionAzimuthAngle ?? 0, 0, 180, 0);
-            double polarCrossSectionAngle = NormalizeValue(settings?.CrossSectionPolarAngle ?? 45, 0, 80, 45);
+            double polarCrossSectionAngle = NormalizeValue(settings?.CrossSectionPolarAngle ?? 45, 0, 90, 45);
 
             return new AdvancedExportSettings
             {
@@ -344,18 +237,11 @@ namespace Conoscope
             };
         }
 
-        private List<Core.ExportChannel> CollectSelectedChannels()
+        private List<ExportChannel> CollectSelectedChannels()
         {
-            List<Core.ExportChannel> channels = new List<Core.ExportChannel>();
-            if (chkChannelX.IsChecked == true) channels.Add(Core.ExportChannel.X);
-            if (chkChannelY.IsChecked == true) channels.Add(Core.ExportChannel.Y);
-            if (chkChannelZ.IsChecked == true) channels.Add(Core.ExportChannel.Z);
-            if (chkChannelCieX.IsChecked == true) channels.Add(Core.ExportChannel.CieX);
-            if (chkChannelCieY.IsChecked == true) channels.Add(Core.ExportChannel.CieY);
-            if (chkChannelCieU.IsChecked == true) channels.Add(Core.ExportChannel.CieU);
-            if (chkChannelCieV.IsChecked == true) channels.Add(Core.ExportChannel.CieV);
-            if (chkChannelColorDifference.IsChecked == true) channels.Add(Core.ExportChannel.ColorDifference);
-            if (chkChannelContrast.IsChecked == true) channels.Add(Core.ExportChannel.Contrast);
+            List<ExportChannel> channels = new();
+            foreach (CheckBox option in channelOptions.Children)
+                if (option.IsChecked == true) channels.Add((ExportChannel)option.Tag);
             return channels;
         }
 

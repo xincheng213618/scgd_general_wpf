@@ -29,7 +29,8 @@
         <TextBlock Grid.Row="0" x:Name="HistoryImageError" Panel.ZIndex="1" Margin="16" HorizontalAlignment="Center"
                    VerticalAlignment="Center" TextAlignment="Center" TextWrapping="Wrap" Visibility="Collapsed"
                    IsHitTestVisible="False" AutomationProperties.LiveSetting="Polite"/>
-        <Grid Grid.Row="0" x:Name="FocusChartLayer" Panel.ZIndex="1" Margin="8" ClipToBounds="True">
+        <Grid Grid.Row="0" x:Name="FocusChartLayer" Panel.ZIndex="1" ClipToBounds="True"
+              Margin="{Binding OverlayInsets, ElementName=ImageView}">
             <local:CameraFocusChart x:Name="FocusChart" HorizontalAlignment="Right" VerticalAlignment="Top"
                                     MaxWidth="{Binding ActualWidth, ElementName=FocusChartLayer}"
                                     MaxHeight="{Binding ActualHeight, ElementName=FocusChartLayer}">
@@ -40,10 +41,16 @@
                                 <MultiDataTrigger.Conditions>
                                     <Condition Binding="{Binding Device.MotorReadoutAvailable, RelativeSource={RelativeSource AncestorType={x:Type local:ViewCamera}}}" Value="True"/>
                                     <Condition Binding="{Binding Device.Config.MotorConfig.IsUseMotor, RelativeSource={RelativeSource AncestorType={x:Type local:ViewCamera}}}" Value="True"/>
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="MotorPosition" Value="{Binding Device.Config.MotorConfig.Readout.Position, RelativeSource={RelativeSource AncestorType={x:Type local:ViewCamera}}}"/>
+                            </MultiDataTrigger>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding Device.MotorReadoutAvailable, RelativeSource={RelativeSource AncestorType={x:Type local:ViewCamera}}}" Value="True"/>
+                                    <Condition Binding="{Binding Device.Config.MotorConfig.IsUseMotor, RelativeSource={RelativeSource AncestorType={x:Type local:ViewCamera}}}" Value="True"/>
                                     <Condition Binding="{Binding Device.Config.MotorConfig.VID.IsUseVID, RelativeSource={RelativeSource AncestorType={x:Type local:ViewCamera}}}" Value="True"/>
                                 </MultiDataTrigger.Conditions>
-                                <Setter Property="MotorVid" Value="{Binding Device.Config.MotorConfig.VIDPosition, RelativeSource={RelativeSource AncestorType={x:Type local:ViewCamera}}}"/>
-                                <Setter Property="MotorPosition" Value="{Binding Device.Config.MotorConfig.Position, RelativeSource={RelativeSource AncestorType={x:Type local:ViewCamera}}}"/>
+                                <Setter Property="MotorVid" Value="{Binding Device.Config.MotorConfig.Readout.VidPosition, RelativeSource={RelativeSource AncestorType={x:Type local:ViewCamera}}}"/>
                             </MultiDataTrigger>
                         </Style.Triggers>
                     </Style>

@@ -233,8 +233,7 @@ public sealed class FlowCameraParameterOverrideServiceTests
             string canvasBase64 = Convert.ToBase64String(source.GetCanvasData());
 
             using var editor = new STNodeEditor();
-            using var engine = new FlowEngineControl(false);
-            engine.AttachNodeEditor(editor);
+            using var engine = new FlowEngineControl(editor, false);
             engine.LoadFromBase64(canvasBase64);
             LVCameraNode runtimeCamera = Assert.Single(editor.Nodes.OfType<LVCameraNode>());
 

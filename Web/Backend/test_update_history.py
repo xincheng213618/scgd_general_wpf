@@ -225,6 +225,49 @@ class UpdateHistoryTests(unittest.TestCase):
         summary = self.query(DEVICES_PATH, machine=device_id)["items"][0]
         self.assertNotIn("reportIp", summary)
         self.assertNotIn("reportLocation", summary)
+        self.assertNotIn("latestUpdateSource", summary)
+        [device] = self.query(DEVICES_PATH, includeUpdateSource="true")["items"]
+        self.assertEqual(device["latestUpdateSource"], {
+            "kind": "installed", "updatedAt": row["completedAt"], "reportIp": "198.51.100.42",
+            "reportLocation": "中国 · 北京市 · 中国联通",
+        })
+        lookup.assert_called_once()
+
+    def test_device_source_matches_latest_change_even_after_other_checks_or_downloads(self):
+        device_id = hashlib.sha256(DEVICE_KEY.encode()).hexdigest()
+
+        def source():
+            [device] = self.query(DEVICES_PATH, machine=device_id, includeUpdateSource="true")["items"]
+            return device["latestUpdateSource"]
+
+        self.assertEqual(self.submit(self.event(updatedAt="2026-12-11T00:00:00Z")).status_code, 200)
+        self.assertIsNone(source())
+        self.record_request(device_id, "2026-12-10T03:00:00+00:00", client_version="1.4.18.79", report_ip="192.0.2.1")
+        self.assertEqual(source(), {
+            "kind": "baseline", "updatedAt": "2026-12-10T03:00:00.0000000Z",
+            "reportIp": "192.0.2.1", "reportLocation": None,
+        })
+        self.assertEqual(self.submit_install(str(uuid4()), self.event(), address="192.0.2.2").status_code, 200)
+        self.record_request(device_id, "2026-12-10T04:10:00+00:00", client_version="1.4.18.80", report_ip="192.0.2.3")
+        self.assertEqual(source()["reportIp"], "192.0.2.2")
+        self.record_request(device_id, "2026-12-10T05:00:00+00:00", client_version="1.4.18.81", report_ip="2001:db8::4")
+        self.record_request(device_id, "2026-12-10T05:02:00+00:00", client_version="1.4.18.81", report_ip="192.0.2.5")
+        self.record_request(device_id, "2026-12-10T06:00:00+00:00", client_version="1.4.18.82", status=503)
+        self.assertEqual(source(), {
+            "kind": "observed", "updatedAt": "2026-12-10T05:00:00.0000000Z",
+            "reportIp": "2001:db8::4", "reportLocation": None,
+        })
+        self.record_request(device_id, "2026-12-10T07:00:00+00:00", client_version="1.4.18.80")
+        self.assertIsNone(source()["reportIp"])
+
+    def test_device_source_does_not_mistake_initial_observation_for_a_later_update(self):
+        device_id = hashlib.sha256(DEVICE_KEY.encode()).hexdigest()
+        self.assertEqual(self.submit_install(str(uuid4()), self.event(), address="192.0.2.2").status_code, 200)
+        self.record_request(device_id, "2026-12-10T06:00:00+00:00", client_version="1.4.18.80", report_ip="192.0.2.3")
+        self.record_request("b" * 64, "2026-12-10T07:00:00+00:00", client_version="1.4.18.80", report_ip="192.0.2.4")
+        first, second = self.query(DEVICES_PATH, includeUpdateSource="true")["items"]
+        self.assertEqual(first["latestUpdateSource"]["reportIp"], "192.0.2.4")
+        self.assertEqual(second["latestUpdateSource"]["reportIp"], "192.0.2.2")
 
     def test_installed_report_validation_and_history_permissions(self):
         operation = str(uuid4())
@@ -609,6 +652,203 @@ class UpdateHistoryTests(unittest.TestCase):
         self.assertEqual(no_name.status_code, 200)
         self.assertIsNone(no_name.json["items"][0]["machineName"])
         self.assertEqual(no_name.json["items"][0]["feedbackSummary"], {"count": 0, "legacyCount": 0})
+
+    def test_device_display_name_is_an_opt_in_feedback_field_for_the_current_machine(self):
+        device_id = "a" * 64
+        self.record_request(device_id, "2026-12-10T04:00:00+00:00", machine="ORIGINAL")
+        self.record_request(device_id, "2026-12-10T04:00:01+00:00", machine="CURRENT")
+        root = self.storage / "Feedback"
+        root.mkdir(exist_ok=True)
+        notes = root / "机器备注.md"
+        notes.write_text(
+            "| 机器名 | 客户 | 远程软件 | 远程设备代码 | 备注 | 信息记录日期 | 设备显示名 |\n"
+            "| --- | --- | --- | --- | --- | --- | --- |\n"
+            "| ORIGINAL | internal | internal | internal | internal | internal | 旧名 |\n"
+            "| current | internal | internal | internal | internal | internal | 合成工位 |\n",
+            encoding="utf-8-sig",
+        )
+        auth = self.bearer(HISTORY_SCOPE + ",feedback:read")
+        query = {"machine": "ORIGINAL", "includeFeedback": "true"}
+        response = self.client.get(DEVICES_PATH, query_string=query, headers=auth)
+        self.assertEqual(response.json["items"][0]["feedbackSummary"], {
+            "count": 0, "legacyCount": 0, "machineDisplayName": "合成工位",
+        })
+        self.assertNotIn("internal", response.get_data(as_text=True))
+        self.assertNotIn("feedbackSummary", self.query(DEVICES_PATH, **query)["items"][0])
+        self.assertNotIn("feedbackSummary", self.client.get(DEVICES_PATH, headers=auth).json["items"][0])
+        notes.write_bytes(b"\xff")
+        self.assertEqual(self.client.get(DEVICES_PATH, query_string=query, headers=auth).json["items"][0]["feedbackSummary"],
+                         {"count": 0, "legacyCount": 0})
+
+    def test_display_name_write_round_trips_markdown_without_touching_other_cells(self):
+        device_id = "a" * 64
+        self.record_request(device_id, "2026-12-10T04:00:00+00:00", machine="UNIT-PC")
+        root = self.storage / "Feedback"
+        root.mkdir(exist_ok=True)
+        notes = root / "机器备注.md"
+        text = ("\ufeff# 机器备注\r\n\r\n| 机器名 | 客户 | 远程软件 | 远程设备代码 | 备注 | 信息记录日期 | 设备显示名 |\r\n"
+                "| --- | --- | --- | --- | --- | --- | --- |\r\n"
+                "| unit-pc | client | private | private | memo | 2026-01-01 | 旧名称 |\r\n\r\n## Other notes\n")
+        notes.write_bytes(text.encode())
+        path = f"/api/admin/update-devices/{device_id}/display-name"
+        payload = {"machineName": "UNIT-PC", "previousDisplayName": "旧名称", "displayName": "新名称"}
+        auth = self.bearer(HISTORY_SCOPE + ",feedback:manage")
+        self.assertEqual(self.client.put(path, json=payload).status_code, 401)
+        for scope in (HISTORY_SCOPE, "feedback:manage", HISTORY_SCOPE + ",feedback:read"):
+            self.assertEqual(self.client.put(path, json=payload, headers=self.bearer(scope)).status_code, 403)
+        with self.client.session_transaction() as session:
+            session.update(authenticated=True, username="operator", role="admin")
+        self.assertEqual(self.client.put(path, json=payload, headers={"Origin": "http://localhost"}).status_code, 403)
+        with self.client.session_transaction() as session:
+            session.clear()
+        for invalid in ("", "  ", "a|b", "x\ny", "x" * 81, "<img>", "[link]", None):
+            response = self.client.put(path, json={**payload, "displayName": invalid}, headers=auth)
+            self.assertEqual(response.status_code, 400)
+        self.assertEqual(self.client.put(path, json={**payload, "machineName": "SOMEONE-ELSE"}, headers=auth).status_code, 409)
+        self.assertEqual(self.client.put(path.replace(device_id, "b" * 64), json=payload, headers=auth).status_code, 404)
+        self.assertEqual(notes.read_bytes(), text.encode())
+        response = self.client.put(path, json=payload, headers=auth)
+        self.assertEqual(response.status_code, 200)
+        self.assertEqual(response.json, {"changed": True, "machineDisplayName": "新名称"})
+        self.assertEqual(notes.read_bytes(), text.replace("旧名称", "新名称").encode())
+        payload["previousDisplayName"] = "新名称"
+        self.assertFalse(self.client.put(path, json=payload, headers=auth).json["changed"])
+        with closing(self.ctx.get_db()) as db:
+            [audit] = db.execute("SELECT target_id, detail FROM audit_log WHERE action = 'device_display_name_update'")
+            self.assertEqual(audit["target_id"], device_id)
+            self.assertNotIn("新名称", str(audit["detail"]))
+        external = text.replace("旧名称", "手动名称").encode()
+        notes.write_bytes(external)
+        self.assertEqual(self.client.put(path, json=payload, headers=auth).status_code, 409)
+        self.assertEqual(notes.read_bytes(), external)
+        result = self.client.get(DEVICES_PATH, query_string={"includeFeedback": "true"}, headers=auth)
+        self.assertEqual(result.json["items"][0]["feedbackSummary"]["machineDisplayName"], "手动名称")
+
+    def test_display_name_insert_is_atomic_and_requires_an_unambiguous_table(self):
+        from services.feedback_admin import MachineNameConflict, update_machine_display_name
+        root = self.storage / "Feedback"
+        root.mkdir(exist_ok=True)
+        notes = root / "机器备注.md"
+        header = ("| 机器名 | 客户 | 远程软件 | 远程设备代码 | 备注 | 信息记录日期 | 设备显示名 |\n"
+                  "| --- | --- | --- | --- | --- | --- | --- |\n")
+        suffix = "\n## Other\n| A | B |\n"
+        original = (header + suffix).encode()
+        notes.write_bytes(original)
+        payload = {"machineName": "NEW-PC", "previousDisplayName": None, "displayName": "新增工位"}
+        with patch("services.feedback_admin.os.replace", side_effect=OSError("fixture")):
+            with self.assertRaises(OSError):
+                update_machine_display_name(self.storage, "NEW-PC", payload)
+        self.assertEqual(notes.read_bytes(), original)
+        self.assertFalse(list(root.glob(".machine-names.*")))
+        update_machine_display_name(self.storage, "NEW-PC", payload)
+        row = "| NEW-PC |  |  |  |  |  | 新增工位 |\n"
+        self.assertEqual(notes.read_bytes(), (header + row + suffix).encode())
+        for text in (header + row * 2, header + "| NEW-PC | private |\n", "## broken"):
+            notes.write_bytes(text.encode())
+            with self.assertRaises(MachineNameConflict):
+                update_machine_display_name(self.storage, "NEW-PC", payload)
+            self.assertEqual(notes.read_bytes(), text.encode())
+
+    def test_feedback_only_devices_join_before_paging_without_manufacturing_update_activity(self):
+        shared, only, peer, unknown = ("a" * 64, "b" * 64, "c" * 64, "d" * 64)
+        self.record_request(shared, "2026-12-10T03:00:00+00:00", machine="CURRENT", client_version="1.2.3")
+        # Pre-existing files must work on the first query, without a new upload or an update check.
+        root = self.storage / "Feedback"
+        for number, (device, machine, received) in enumerate((
+            (shared, "OLDER", "2026-12-10T03:01:00Z"),
+            (only, "LINE-5", "2026-12-10T11:02:00+08:00"),
+            (only, "", "2026-12-10T03:03:00.000001Z"),
+            (peer, "LINE-5", "2026-12-10T03:03:00Z"),
+            (unknown, "", ""),
+            ("invalid", "ARCHIVE", "2026-12-10T03:04:00Z"),
+        )):
+            folder = root / "group" / f"sample-{number}"
+            folder.mkdir(parents=True)
+            (folder / "feedback.json").write_text(json.dumps({
+                "feedbackId": folder.name, "machineName": machine, "updateDeviceId": device,
+                "serverReceivedAt": received, "appVersion": "9.9.9.9", "message": "private text",
+            }), encoding="utf-8")
+        auth = self.bearer(HISTORY_SCOPE + ",feedback:read")
+
+        def devices(**filters):
+            response = self.client.get(DEVICES_PATH, query_string={"includeFeedback": "true", **filters}, headers=auth)
+            self.assertEqual(response.status_code, 200)
+            self.assertNotIn("private text", response.get_data(as_text=True))
+            return response.json
+
+        first = devices(pageSize=2, includeUpdateSource="true")
+        self.assertEqual(first["total"], 4)
+        self.assertEqual([item["deviceId"] for item in first["items"]], [only, peer])
+        row = first["items"][0]
+        self.assertTrue(row["feedbackOnly"])
+        self.assertEqual(row["machineName"], "LINE-5")
+        self.assertEqual(row["lastFeedbackAt"], "2026-12-10T03:03:00.0000010Z")
+        self.assertEqual(row["feedbackSummary"]["count"], 2)
+        for field in ("lastReportedAppVersion", "latestUpdateSource", "lastDownloadAt", "lastRequestAt", "latestDownload"):
+            self.assertIsNone(row[field])
+        self.assertEqual((row["requestCount"], row["downloadCount"]), (0, 0))
+        second = devices(page=2, pageSize=2)
+        self.assertEqual([item["deviceId"] for item in second["items"]], [shared, unknown])
+        self.assertEqual(second["items"][0]["machineName"], "CURRENT")
+        self.assertEqual(second["items"][0]["lastReportedAppVersion"], "1.2.3")
+        self.assertNotIn("feedbackOnly", second["items"][0])
+        self.assertIsNone(second["items"][1]["machineName"])
+        self.assertEqual(devices(machine=only.upper())["items"][0]["deviceId"], only)
+        self.assertEqual(devices(machine="line-5", machineMatch="exact")["total"], 2)
+        self.assertEqual(devices(machine="line", machineMatch="exact")["total"], 0)
+        self.assertEqual(devices(machine="line")["total"], 2)
+        self.assertEqual(devices(componentType="app")["total"], 1)
+        self.assertEqual(devices(componentType="plugin")["total"], 0)
+        self.assertEqual(self.query(DEVICES_PATH, includeFeedback="true")["total"], 1)
+        self.assertEqual(self.client.get(DEVICES_PATH, headers=auth).json["total"], 1)
+        self.assertEqual(self.query(REQUESTS_PATH, machine=only)["total"], 0)
+        self.assertEqual(self.query(machine=only)["total"], 0)
+        self.record_request(peer, "2026-12-10T02:00:00+00:00", component="plugin")
+        plugin = devices(componentType="plugin")["items"][0]
+        self.assertEqual(plugin["machineName"], "LINE-5")
+        self.assertEqual(plugin["lastFeedbackAt"], "2026-12-10T03:03:00.0000000Z")
+        self.assertNotIn("feedbackOnly", plugin)
+        self.record_request(only, "2026-12-10T04:00:00+00:00", machine="NEW-NAME", client_version="2.0")
+        merged = devices()
+        self.assertEqual(merged["total"], 4)
+        self.assertEqual(merged["items"][0]["machineName"], "NEW-NAME")
+        self.assertEqual(merged["items"][0]["feedbackSummary"]["count"], 2)
+        self.assertNotIn("feedbackOnly", merged["items"][0])
+
+    def test_feedback_only_name_edit_and_legacy_groups_are_permission_scoped(self):
+        device = "e" * 64
+        for name, device_id in (("LINE-5", device), ("LINE-5", None), ("line-5", None), ("OLD", None), ("", None)):
+            data = {"message": "example", "machineName": name}
+            if device_id:
+                data["updateDeviceId"] = device_id
+            self.assertEqual(self.client.post("/api/feedback", data=data, content_type="multipart/form-data").status_code, 201)
+        notes = self.storage / "Feedback" / "机器备注.md"
+        notes.write_text("| 机器名 | 客户 | 远程软件 | 远程设备代码 | 备注 | 信息记录日期 | 设备显示名 |\n"
+                         "| --- | --- | --- | --- | --- | --- | --- |\n", encoding="utf-8")
+        auth = self.bearer(HISTORY_SCOPE + ",feedback:manage")
+        path = f"/api/admin/update-devices/{device}/display-name"
+        payload = {"machineName": "LINE-5", "previousDisplayName": None, "displayName": "五号工位"}
+        self.assertEqual(self.client.put(path, json={**payload, "machineName": "OLD"}, headers=auth).status_code, 409)
+        self.assertEqual(self.client.put(path, json=payload, headers=auth).status_code, 200)
+        filters = {"includeFeedback": "true", "machine": "五号"}
+        result = self.client.get(DEVICES_PATH, query_string=filters, headers=auth).json
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["items"][0]["feedbackSummary"], {
+            "count": 1, "legacyCount": 2, "machineDisplayName": "五号工位",
+        })
+        self.assertEqual(self.query(DEVICES_PATH, **filters)["total"], 0)
+        legacy = {"includeFeedback": "true", "view": "legacy"}
+        self.assertEqual(self.client.get(DEVICES_PATH, query_string=legacy, headers=self.history_headers).status_code, 403)
+        self.assertEqual(self.client.get(DEVICES_PATH, query_string={"view": "legacy"}, headers=auth).status_code, 403)
+        names = self.client.get(DEVICES_PATH, query_string={**legacy, "pageSize": 1}, headers=auth).json
+        self.assertEqual((names["total"], len(names["items"])), (2, 1))
+        group = self.client.get(DEVICES_PATH, query_string={**legacy, "machine": "五号"}, headers=auth).json
+        self.assertEqual(group["total"], 1)
+        self.assertEqual(group["items"][0]["count"], 2)
+        self.assertNotIn("deviceId", group["items"][0])
+        self.assertEqual(group["items"][0]["machineName"].casefold(), "line-5")
+        with patch.object(self.ctx.feedback_inventory, "snapshot", side_effect=PermissionError()):
+            self.assertEqual(self.client.get(DEVICES_PATH, query_string=legacy, headers=auth).status_code, 503)
 
     def test_unavailable_feedback_does_not_turn_into_a_zero_count_or_fail_the_device_list(self):
         self.assertEqual(self.submit(self.event()).status_code, 200)

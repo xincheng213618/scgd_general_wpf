@@ -237,6 +237,32 @@ namespace ColorVision.UI.Tests
             Assert.Equal(0, client.VerifyFileHashCalls);
         }
 
+        [Theory]
+        [InlineData("PluginA/bin/entry.dll", "ok", true)]
+        [InlineData("plugina/BIN/ENTRY.DLL", "ok", true)]
+        [InlineData("PluginA/bin/entry.dll", "", false)]
+        [InlineData("Other/bin/entry.dll", "ok", false)]
+        [InlineData("PluginA/entry.dll", "ok", false)]
+        public void PreflightChecksTheDeclaredEntryInTheManifestDirectory(string entry, string payload, bool accepted)
+        {
+            string path = CreatePackage("PluginA", "1.0.0", """{"Id":"PluginA","dllpath":"bin\\entry.dll"}""");
+            using (var archive = ZipFile.Open(path, ZipArchiveMode.Update))
+            using (var output = archive.CreateEntry(entry).Open())
+                output.Write(Encoding.UTF8.GetBytes(payload));
+
+            Assert.Equal(accepted, MarketplacePackagePreflightReader.Read(path).IsValid);
+        }
+
+        [Theory]
+        [InlineData("{}")]
+        [InlineData("""{"id":".."}""")]
+        [InlineData("""{"id":"PluginA","dllpath":"../other.dll"}""")]
+        public void PreflightRejectsInvalidIdOrEntry(string json)
+        {
+            string path = CreatePackage("PluginA", "1.0.0", json);
+            Assert.False(MarketplacePackagePreflightReader.Read(path).IsValid);
+        }
+
         [Fact]
         public async Task InstallPackageAsync_InstallsPackageThatPassesManifestPreflight()
         {
@@ -258,6 +284,69 @@ namespace ColorVision.UI.Tests
             Assert.True(installed);
             Assert.Single(installer.InstallCalls);
             Assert.Empty(ui.Errors);
+        }
+
+        [Theory]
+        [InlineData(true)]
+        [InlineData(false)]
+        public async Task BatchReportsTheHandoffResultAfterAllPackagesAreChecked(bool accepted)
+        {
+            string path = CreatePackage("PluginA", "1.0.0", """{"id":"PluginA","version":"1.0.0"}""");
+            var client = new FakeMarketplacePackageClient { ExistingFileResolver = (_, _, _, _) => path };
+            var installer = new FakeMarketplacePackageInstaller { Accept = accepted };
+            var service = CreateService(client, new FakeMarketplacePackageDownloader(), installer, new FakeMarketplacePackageUi(_downloadDirectory));
+            bool downloadError = false;
+            bool started = await service.InstallBatchAsync([CreateRequest("PluginA", "1.0.0")], null,
+                () => downloadError = true, CancellationToken.None);
+            Assert.Equal(accepted, started);
+            Assert.False(downloadError);
+            Assert.Single(installer.InstallCalls);
+        }
+
+        [Fact]
+        public async Task ValidPackageIsNotReportedAsInstalledWhenHandoffIsDeclined()
+        {
+            string path = CreatePackage("PluginA", "1.0.0", """{"id":"PluginA","version":"1.0.0"}""");
+            var client = new FakeMarketplacePackageClient { ExistingFileResolver = (_, _, _, _) => path };
+            var installer = new FakeMarketplacePackageInstaller { Accept = false };
+            var service = CreateService(client, new FakeMarketplacePackageDownloader(), installer, new FakeMarketplacePackageUi(_downloadDirectory));
+
+            Assert.False(await service.InstallPackageAsync(CreateRequest("PluginA", "1.0.0")));
+            Assert.Single(installer.InstallCalls);
+        }
+
+        [Theory]
+        [InlineData("1.0.4.0", "1.0")]
+        [InlineData("0.3.0.0", "0.1.0")]
+        [InlineData("1.0.0", "1.0.0-preview")]
+        public async Task StaleManifestVersionDoesNotBlockSingleOrBatchInstallation(string release, string declared)
+        {
+            string path = CreatePackage("PluginA", release, $$"""{"id":"PluginA","version":"{{declared}}","dllpath":"PluginA.dll"}""");
+            using (var archive = ZipFile.Open(path, ZipArchiveMode.Update))
+            using (var output = archive.CreateEntry("PluginA/PluginA.dll").Open())
+                output.WriteByte(1);
+            var client = new FakeMarketplacePackageClient { ExistingFileResolver = (_, _, _, _) => path };
+            var installer = new FakeMarketplacePackageInstaller();
+            var service = CreateService(client, new FakeMarketplacePackageDownloader(), installer, new FakeMarketplacePackageUi(_downloadDirectory));
+            var request = CreateRequest("PluginA", release);
+
+            Assert.True(await service.InstallPackageAsync(request));
+            Assert.Single(installer.InstallCalls);
+            Assert.True(service.TryValidateBatchInstall([path], [request]));
+            Assert.True(service.ValidatePreparedPackages([new MarketplacePreparedPackage(path, request)], showError: false));
+        }
+
+        [Fact]
+        public void UnattendedOnlineInstallRequiresMatchingHashAndPluginIdEvenWithStaleVersion()
+        {
+            string path = CreatePackage("PluginA", "1.0.0", """{"id":"PluginA","version":"0.9"}""");
+            string? Find(string? hash) => MarketplaceClient.GetVerifiedExitPackage(_downloadDirectory, "PluginA", "1.0.0", hash);
+
+            Assert.Null(Find(null));
+            Assert.Null(Find(new string('0', 64)));
+            Assert.Equal(path, Find(MarketplaceClient.ComputeFileHash(path)));
+            string wrong = CreatePackage("PluginA", "2.0.0", """{"id":"PluginB","version":"2.0.0"}""");
+            Assert.Null(MarketplaceClient.GetVerifiedExitPackage(_downloadDirectory, "PluginA", "2.0.0", MarketplaceClient.ComputeFileHash(wrong)));
         }
 
         [Fact]
@@ -597,6 +686,13 @@ namespace ColorVision.UI.Tests
         private sealed class FakeMarketplacePackageInstaller : IMarketplacePackageInstaller
         {
             public List<InstallInvocation> InstallCalls { get; } = new();
+            public bool Accept { get; init; } = true;
+
+            public bool TryInstallFromSource(string? restartArguments, Uri? historyEndpoint, params string[] packagePaths)
+            {
+                Install(restartArguments, packagePaths);
+                return Accept;
+            }
 
             public void Install(string? restartArguments, params string[] packagePaths)
             {

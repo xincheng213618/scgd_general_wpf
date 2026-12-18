@@ -120,12 +120,6 @@ namespace ColorVision.Engine.Messages
             ConfigService.Instance.SaveConfigs();
         }
 
-        private void RefreshTotalCount()
-        {
-            using var db = CreateDb();
-            TotalCount = db.Queryable<MsgRecord>().Count();
-        }
-
         /// <summary>
         /// 初始化，从数据库读取数据，count=-1为全部，否则仅取最新count条
         /// </summary>
@@ -214,17 +208,15 @@ namespace ColorVision.Engine.Messages
 
         public void GenericQuery()
         {
-            var db = CreateDb();
-            GenericQuery<MsgRecord> genericQuery = new GenericQuery<MsgRecord>(db, MsgRecords);
-            GenericQueryWindow genericQueryWindow = new GenericQueryWindow(genericQuery) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
-            try
+            using var db = CreateDb();
+            GenericQueryWindow.ShowFor(new GenericQuery<MsgRecord>(db, MsgRecords), new()
             {
-                genericQueryWindow.ShowDialog();
-            }
-            finally
-            {
-                db.Dispose();
-            }
+                Title = Properties.Resources.MsgList,
+                DateField = nameof(MsgRecord.SendTime),
+                QuickFields = [nameof(MsgRecord.MsgID), nameof(MsgRecord.MsgRecordState)],
+                PreviewFields = [nameof(MsgRecord.Id), nameof(MsgRecord.MsgID), nameof(MsgRecord.MsgRecordState),
+                    nameof(MsgRecord.SendTopic), nameof(MsgRecord.SendTime)]
+            });
         }
 
         public void Dispose()

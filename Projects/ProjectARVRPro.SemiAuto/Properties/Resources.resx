@@ -307,9 +307,6 @@
   <data name="解析失败" xml:space="preserve">
     <value>解析失败</value>
   </data>
-  <data name="解析或导出失败" xml:space="preserve">
-    <value>解析或导出失败</value>
-  </data>
   <data name="请先加载或接收 ProjectARVRResult。" xml:space="preserve">
     <value>请先加载或接收 ProjectARVRResult。</value>
   </data>

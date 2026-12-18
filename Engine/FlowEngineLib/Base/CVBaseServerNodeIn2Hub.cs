@@ -62,11 +62,6 @@ public class CVBaseServerNodeIn2Hub : CVBaseServerNode
 		return base.getPreStepParam(idx, param);
 	}
 
-    private static void FinishFlow(CVStartCFC start)
-    {
-        if (start.TryDoFinishing()) start.FireFinished();
-    }
-
     private void DoInputDataTransfer(STNodeOption sender, STNodeOptionEventArgs e)
     {
         if (e.Status != ConnectionStatus.Connected) return;
@@ -84,14 +79,14 @@ public class CVBaseServerNodeIn2Hub : CVBaseServerNode
         action.NormalizeStopStatus();
         if (action.IsPaused)
         {
-            if (!action.HasFinished && !action.RuntimeResources.IsDisposed) DoTransferToServer(action, e);
+            if (!action.IsRetired) DoTransferToServer(action, e);
             return;
         }
         if (action.TryGetStopStatus(out _))
         {
             // A delayed terminal notification must not erase inputs of a newer run/round.
             lock (inputSync) ClearInputs(action);
-            FinishFlow(action);
+            action.TryFinish();
             m_op_end.TransferData(action);
             return;
         }
@@ -100,7 +95,7 @@ public class CVBaseServerNodeIn2Hub : CVBaseServerNode
         CVStartCFC execution;
         lock (inputSync)
         {
-            if (action.HasFinished || action.RuntimeResources.IsDisposed) return;
+            if (action.IsRetired) return;
             execution = new CVStartCFC(action);
             sender.Data = execution;
             int received = 0;
@@ -127,7 +122,7 @@ public class CVBaseServerNodeIn2Hub : CVBaseServerNode
             ClearInputs();
         }
 
-        if (execution.HasFinished || execution.RuntimeResources.IsDisposed) return;
+        if (execution.IsRetired) return;
         CVStartCFC[] previousInputs = requestInputs.Value;
         try
         {
@@ -136,8 +131,8 @@ public class CVBaseServerNodeIn2Hub : CVBaseServerNode
             if (stopped != null)
             {
                 var terminal = new CVStartCFC(execution);
-                terminal.SetStatusType(stopped.FlowStatus);
-                FinishFlow(terminal);
+                terminal.FlowStatus = stopped.FlowStatus;
+                terminal.TryFinish();
                 m_op_end.TransferData(terminal);
             }
             else DoTransferToServer(execution, e);

@@ -18,14 +18,15 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 
 | 阶段 | 行为与分支 |
 | --- | --- |
-| 进程入口 | 消费故障重启参数及 `--wait-for-process`，等待原进程退出后才读取一次性渲染参数；`--software-rendering` 在创建 App 和任何 WPF 窗口之前设置进程渲染模式，随后建立计时、其余参数和早期日志 |
+| 进程入口 | 消费故障重启参数及 `--wait-for-process`，等待原进程退出，建立计时、参数和早期日志。创建 App 和任何 WPF 窗口前，按 `--software-rendering` 和当前用户保存的偏好设置进程渲染模式 |
 | 更新交接 | App 先检查同安装目录的活动更新；已有交接可推迟本次启动。解析维护参数后，将当前工作目录设为应用基础目录，再处理 `input` 中的更新包 |
 | 本次启动记录 | `StartupRegistryChecker.CheckAndSet()` 收集未完成尝试并创建当前记录；此时还没有加载主配置和内置模块 |
 | 基础装配 | 配置维护重置规则，创建 `ModuleCatalog`，由 `BuiltInModules.Register` 显式登记内置模块；随后加载主配置、暂关自动保存，应用日志、主题和界面语言 |
 | 独立文件路径 | `export` 处理后结束常规启动路径；`input` 的 `.cvraw` / `.cvcie` 被独立打开路由接管时也提前返回。普通 PNG、JPEG、TIFF 继续常规启动，详见[文件启动与验证](../../00-getting-started/first-steps.md) |
 | 单实例与宿主入口 | 根据调试器和多实例配置决定是否替换较早实例；完成交接后处理配置重载/自动保存；此时尚未装配 MCP 与 LAN 运维入口 |
-| 恢复选择 | 上次尝试未完成，或显式请求 `recovery` 时，在外部插件装载前显示恢复窗口；退出则不继续，继续时采用用户选定的插件跳过和向导策略 |
+| 恢复选择 | 上次尝试未完成、更新中断、显式请求 `recovery` 或无参数启动时单独按住 Shift，均在外部插件装载前显示恢复窗口。继续时应用渲染选择、插件跳过和向导策略 |
 | 外部扩展与窗口 | 先显示 `StartWindow`，首帧后装配宿主与允许的插件，或记录 `PluginsSkipped`；宿主阶段之间和各插件之间让出 UI，封存模块目录后进入向导或初始化器。向导完成后再进入常规初始化器，不重复装载插件 |
+| 权限服务 | 运行常规初始化器前显示“正在准备 ColorVision 权限服务”。主程序先检查并按需安装、启动或更新 [ColorVisionServiceHost](../components/service-host.md#本机服务注册恢复)。失败时跳过本次依赖代理的服务恢复，保留连接尝试并记录启动降级 |
 
 正常启动且无需向导时，`AssemblyHandler.PreloadBuiltInTypesAsync` 与启动窗口显示并行，只预读已登记的内置程序集类型。进入宿主装配前等待预读结束。预读不实例化扩展，也不发布程序集发现结果。只有完整类型列表进入缓存，读取失败或只能加载部分类型时，由原发现流程在插件装载后重试。恢复、维护与向导路径跳过预读。
 
@@ -67,7 +68,7 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 | 功能启动器 | `--feature` 先按 Header、再按类型名匹配 `IFeatureLauncher`；匹配后执行并清理启动记录，未找到则交给主窗口工厂。Execute 返回不证明该功能后续的异步业务完成 |
 | 主窗口选择 | 未指定 `--feature` 或未匹配功能时，`MainWindowFactory.Create()` 按 Windows build 22000 门禁选择窗口：Windows 11 使用 `CompactMainWindow`，Windows 10 使用普通原生 `MainWindow` |
 | 主窗口初始化 | 主窗口首帧后执行必要的 `IMainWindowInitialized`，按 Order、Name 排序并返回 Task；文件打开只等待工作区。实现 `IBackgroundMainWindowInitializer` 的更新检查、启动问候在必要初始化后独立运行，不计入必要就绪条件 |
-| 启动健康标记 | 普通主窗口由 `StartupSession` 汇总首帧与必要初始化结果，两者完成后仅发布一次 Ready 或 Degraded 并清理本次尝试记录；有传播到宿主的初始化异常时为 Degraded，不安排健康启动备份。正常返回但离线的连接步骤仍不等于设备可用；功能启动器继续按 Execute 返回的独立边界处理 |
+| 启动健康标记 | 普通主窗口由 `StartupSession` 汇总首帧与必要初始化结果，两者完成后仅发布一次 Ready 或 Degraded 并清理本次尝试记录；必要初始化器缺少公共无参构造、构造失败、读取排序元数据失败或执行异常传播到宿主时均为 Degraded。失败类型和原因进入结果，其余可用步骤继续执行。后台主窗口初始化器失败只记日志。Degraded 不安排健康启动备份。正常返回但离线的连接步骤仍不等于设备可用；功能启动器继续按 Execute 返回的独立边界处理 |
 
 `IInitializer` 的实例构造发生在 `--skip` 过滤之前，跳过其 InitializeAsync 不保证没有构造副作用。程序集过滤、provider 构造及各消费者缓存见[扩展发现与排查](../../04-api-reference/ui-components/ui-runtime-handoff.md)；插件的清单、条件依赖预检和装载失败规则只在[插件装载](../../02-developer-guide/plugin-development/overview.md)中维护。
 
@@ -96,7 +97,7 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 | `Slow startup initializer … completed` | 只输出耗时至少 `100 ms` 的 `IInitializer`；短初始化器不再逐项写开始、线程、队列和完成日志，失败仍单独记录 Error |
 | `Device display controls generated` | `Creation` 是当前卡片构造时间，`PanelBuild` 是替换显示集合的时间，`Total` 是整个同步装配耗时；未在该调用内初始化的详情内容不计入这两个值 |
 | `Device view initialized. View=…, Duration=…ms.` | 一种详情实例首次成功创建 XAML 和初始化内容的时间；可能发生在首帧前，也可能由首次切换详情或收到结果触发，应同时核对它与 `StopAndReport` 的先后 |
-| `Startup initializers completed … Summed=…, Failures=…` | `completed` 是整个初始化器调度墙钟时间，`Summed` 是单项耗时之和，`Failures` 是宿主捕获的失败数；UI 检查点和调度间隙只进入墙钟时间，不能用两者之差宣称首帧节省量 |
+| `Startup initializers completed … Summed=…, Failures=…` | 从权限服务检查开始计时。该项单独记录 `Service host readiness check completed`，也计入耗时之和 `Summed` 和失败数 `Failures`。UI 检查点和调度间隙只进入总墙钟时间 |
 | `Main window XAML construction` / `Main window initialized event completed` | 前者包含 Initialized 事件；后者覆盖停靠面板、工作区、布局、主题、菜单、热键和右侧入口的共同装配。日常日志不再输出这些内部子步骤及各 provider 的成功耗时 |
 | `Main window creation and Show` / `Compact title bar attachment completed` | 前者覆盖工厂创建与 `Show` 返回，后者只覆盖紧凑标题栏附加；返回均不代表 `ContentRendered` 已发生 |
 | `Slow main-window initializer … completed` / `Main window required initializers completed` | 单项只记录至少 `100 ms` 的主窗口初始化器，名称使用类型名；总日志记录墙钟时间、数量和捕获失败数。0 次捕获失败不证明外部设备或服务业务健康 |
@@ -128,13 +129,15 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 
 主窗口创建失败时，错误提示可重启到故障恢复。也可在安装目录使用 `& .\ColorVision.exe --startup-maintenance recovery` 打开该窗口。启动阶段的恢复窗口先于插件装载，可直接在 **应用更新与修复** 中安装主程序更新。主程序已运行时，可以在[应用搜索](../../04-api-reference/ui-components/search.md)中查找 **故障恢复** 或 **初始化向导**。入口来自 `StartupMaintenanceSearchProvider`，无需菜单注册。
 
+恢复窗口在 `OnSourceInitialized` 中单独为自己的 `HwndTarget` 设置 `SoftwareOnly`。仅打开窗口不会更改进程渲染或保存偏好。用户切换 **始终使用软件渲染** 时立即写入 `HKCU\Software\ColorVision\ColorVision\Rendering\<安装目录键>` 的 `SoftwareRendering` 值，保留在启动记录之外。启动阶段继续时，在显示启动页前应用选择。运行期修改先检查维护权限和任务状态，仅对后续启动生效。白屏或一次未完成的启动均不会自动更改偏好或禁用插件。
+
 搜索目录只提供名称、说明、别名和命令。执行时要求当前主窗口已加载且可见，并通过 `MaintenanceAccess` 对 `application` 资源检查实际动作：故障恢复使用 `maintenance.recovery.open`，初始化向导使用 `maintenance.setup.open`，默认策略均要求应用管理员。执行前重新决策，不只使用搜索结果显示时的按钮状态；两种动作可由替换策略分别决定。随后以主窗口为 Owner 居中打开对话框。打开时不要求结束运行任务，也不先重启或关闭主窗口。运行期向导使用 `runInitializers: false`，不重复首次初始化器，但步骤本身的刷新、配置或安装行为仍然保留。
 
 ### 插件列表如何产生
 
 恢复页读取 `Plugins/` 顶层插件目录的清单、文件时间、持久禁用状态和当前安装的备份候选，不读取 `.deps.json` 或加载插件程序集。无清单和清单损坏的目录仍可显示；目录已经缺失但有备份时，显示“仅备份可恢复”，这种条目不能选来跳过或禁用。
 
-“疑似”优先匹配上次记录中的组件键；没有匹配项、且故障阶段含 plugin 时，回退到最近修改的已启用项。它是排查线索，不是插件故障鉴定。列表中的 **验证并回退** 表示已找到备份元数据；完整 payload 校验在执行还原时进行，按钮可用不表示文件已验证或回退一定成功。
+“疑似”优先匹配上次记录中的组件键。没有匹配项时，只有 `LoadingPlugins` 和 `LoadingPlugin` 阶段会提示最近修改的已启用项。插件已加载完成或已跳过时，窗口提供白屏、黑屏的处理提示，不据此推断最近更新的插件有故障。列表中的 **验证并回退** 表示已找到备份元数据，执行还原时才会校验完整内容。
 
 ### 根据动作选择结果
 
@@ -173,7 +176,7 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 
 | 参数值 | 行为 |
 | --- | --- |
-| `--software-rendering` | 在 `App` 构造和资源初始化前将当前进程的 `RenderOptions.ProcessRenderMode` 设为 `SoftwareOnly`；不写注册表或配置，普通启动仍使用 WPF 默认的硬件优先模式。用户入口与远程白屏判断见[主程序启动](../../00-getting-started/first-steps.md#远程白屏时使用软件渲染兼容模式) |
+| `--software-rendering` | 强制本次进程使用 `SoftwareOnly`，即使取消勾选也不覆盖本次参数。参数本身不写配置。无此参数时按保存的偏好选择，默认使用 WPF 的 `Default`。用户入口与远程白屏判断见[主程序启动](../../00-getting-started/first-steps.md#远程白屏时使用软件渲染兼容模式) |
 | `--startup-maintenance safe-start` | 本次跳过全部外部插件 |
 | `--startup-maintenance skip-plugins` 与 `--startup-skip-plugins` | 后者为一个 JSON 字符串数组参数，保留精确插件键；解析失败或空列表改走恢复页，不静默加载全部插件 |
 | `--startup-maintenance setup` / `recovery` | 兼容的显式向导 / 恢复启动分支 |
@@ -189,7 +192,7 @@ related: ["platform.architecture", "platform.startup-integrity", "delivery.updat
 | 服务树或设备控件为空 | `ServiceManager` 在数据库连接可用时加载 TypeServices、TerminalServices、DeviceServices 和 GroupResources；按[设备服务链](../../04-api-reference/engine-components/device-service-chain.md)核对数据库与对象装配 |
 | 数据库模板不可见 | `TemplateControl` 连接可用时发现 IITemplateLoad 并调用 Load；程序集发现、数据库和具体加载器均需核对，见[模板注册与持久化](../components/templates/design.md) |
 | 设备在线但不能执行 | 按[RC 注册与就绪](../../04-api-reference/engine-components/rc-registration.md)区分连接、令牌、服务快照和设备状态 |
-| 图已结束但业务未完成 | 先识别[Flow 执行路径](../components/engine/flow-engine.md)：共享会话还有前后处理与最终化；无界面裸请求及直接持有 FlowControl 的项目有各自完成契约 |
+| 图已结束但业务未完成 | 从[Flow 执行路径](../components/engine/flow-engine.md)确认调用方。共享会话查看 `RunFinalized`，项目窗口核对本次运行后的判定、保存及协议回写 |
 
 ## 验证入口与缺口
 

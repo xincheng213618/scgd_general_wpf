@@ -1,5 +1,6 @@
 using ColorVision.Engine.FlowProcessing.Editor;
 using ColorVision.Engine.FlowProcessing.Integration;
+using ColorVision.Engine.FlowProcessing.Nodes;
 using FlowEngineLib;
 using FlowEngineLib.Base;
 using FlowEngineLib.End;
@@ -43,7 +44,7 @@ public sealed class FlowValidatorTests
             graph.Add(new CVEndNode());
             var end = graph.Add(new CVEndNode());
             var branch = graph.Add(new ConditionBranchNode());
-            var unfinished = graph.Add(new FlowRerouteNode());
+            var unfinished = graph.Add(new LocalPoiNode());
             Connect(start, branch);
             branch.GetAllOutputOptions()[0].ConnectOption(end.m_in_start);
             branch.GetAllOutputOptions()[1].ConnectOption(unfinished.GetAllInputOptions().Single());
@@ -108,7 +109,7 @@ public sealed class FlowValidatorTests
             using var otherEditor = new STNodeEditor();
             var start = graph.Add(new ValidationStartNode());
             var end = graph.Add(new CVEndNode());
-            var external = new FlowRerouteNode();
+            var external = new LocalPoiNode();
             external.Create();
             otherEditor.Nodes.Add(external);
             try
@@ -156,7 +157,7 @@ public sealed class FlowValidatorTests
         WithGraph(graph =>
         {
             var start = graph.Add(new ValidationStartNode());
-            var body = graph.Add(new FlowRerouteNode());
+            var body = graph.Add(new LocalPoiNode());
             var end = graph.Add(new CVEndNode());
             Connect(start, body);
             Connect(body, end);

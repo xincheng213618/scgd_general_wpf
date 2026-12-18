@@ -5,6 +5,7 @@ using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.PostProcess;
 using ColorVision.Themes;
 using ColorVision.UI;
+using FlowEngineLib;
 using Microsoft.Data.Sqlite;
 using SqlSugar;
 using System.IO;
@@ -42,6 +43,10 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
             window.Show();
             PumpUntil(() => currentLoaded && !Field<bool>(window, "_isNavigationLoading"));
             Assert.Equal(Visibility.Collapsed, Assert.IsType<Button>(window.FindName("DatabaseCleanupButton")).Visibility);
+            var incidents = Assert.IsType<Button>(window.FindName("IncidentRecordsButton"));
+            Assert.Equal(Visibility.Collapsed, incidents.Visibility);
+            incidents.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Empty(window.OwnedWindows.OfType<FlowIncidentManagementWindow>());
             Assert.True(navigationPending);
             Assert.True(chartPending);
             Assert.Equal("second", Field<FlowExecutionAnalysisSession>(window, "_session").SerialNumber);
@@ -59,6 +64,26 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
             Assert.True(((Button)window.FindName("NextSameFlowRunButton")).IsEnabled);
         });
         Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void LocalAnalysisReusesTheIncidentListEvenWhenTheSelectedFlowHasNoRuns()
+    {
+        string path = ConfigService.Instance.GetRequiredService<FlowNodeRecordConfig>().SqliteDbPath;
+        Assert.StartsWith(Path.GetFullPath(Path.GetTempPath()), Path.GetFullPath(path), StringComparison.OrdinalIgnoreCase);
+        WithWindow(path, window =>
+        {
+            window.Show();
+            PumpUntil(() => !Field<bool>(window, "_isLoading"));
+            var incidents = Assert.IsType<Button>(window.FindName("IncidentRecordsButton"));
+            Assert.True(incidents.IsVisible);
+            incidents.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var list = Assert.Single(window.OwnedWindows.OfType<FlowIncidentManagementWindow>());
+            PumpUntil(() => !Field<bool>(list, "isBusy"));
+            Assert.NotNull(Assert.IsType<DataGrid>(list.FindName("IncidentDataGrid")).ItemsSource);
+            incidents.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Same(list, Assert.Single(window.OwnedWindows.OfType<FlowIncidentManagementWindow>()));
+        }, () => new FlowExecutionAnalysisWindow(new FlowIdentity(0, Guid.NewGuid().ToString("N"), "No runs"), _ => false));
     }
 
     [Fact]

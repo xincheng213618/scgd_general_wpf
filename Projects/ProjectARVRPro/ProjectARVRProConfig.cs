@@ -130,7 +130,7 @@ namespace ProjectARVRPro
         private string _LuxVidCameraCode = string.Empty;
 
         [DisplayName("VID 测量方式"), Category("LUX协议")]
-        [Description("自动聚焦和微聚焦使用所选相机的对焦模板；微聚焦仅适用于本地相机，从当前电机位置附近找焦。直接获取位置无需模板。")]
+        [Description("自动聚焦和微聚焦使用所选相机的本机参数。首次使用时自动复制原模板。微聚焦从当前电机位置附近找焦。直接获取位置无需聚焦参数。")]
         public LuxVidMeasurementMode LuxVidMode { get => _LuxVidMode; set { _LuxVidMode = value; OnPropertyChanged(); } }
         private LuxVidMeasurementMode _LuxVidMode;
 

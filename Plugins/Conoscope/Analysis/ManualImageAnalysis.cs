@@ -13,7 +13,8 @@ namespace Conoscope.Analysis
         double Z,
         ConoscopeChromaticity Chromaticity)
     {
-        public string FileName => Path.GetFileName(FilePath);
+        internal string? DisplayName { get; init; }
+        public string FileName => DisplayName ?? Path.GetFileName(FilePath);
         public double Luminance => Y;
     }
 

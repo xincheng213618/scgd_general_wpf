@@ -25,6 +25,39 @@ public sealed class ConoscopeDocumentTests
         new DustRemovalOptions(DustRemovalMode.DarkSpot, 12, 1, 500, 3),
         new ImageFilterOptions(ImageFilterType.None, 1, 1, 1, 1, 1));
 
+    [Fact]
+    public async Task SelectionAcceptsDeferredChannelsButRejectsReloadAndSameNameReplacement()
+    {
+        string path = Path.Combine(Path.GetTempPath(), $"conoscope-selection-{Guid.NewGuid():N}.cvcie");
+        try
+        {
+            WriteSample(path, 0);
+            using var document = new ConoscopeDocument(LogManager.GetLogger(typeof(ConoscopeDocumentTests)));
+            ConoscopeMeasurementSelection Capture() =>
+                new(new("VA60", new(1, 1), 60, 1), new(document.X, document.Y, document.Z));
+            ConoscopeMeasurementSelection? firstDisplay = null;
+            document.Changed += (_, e) =>
+            {
+                if (e.Kind == ConoscopeDocumentChangeKind.InitialDisplayReady) firstDisplay ??= Capture();
+            };
+            await document.OpenAsync(path, null, NoPreprocess, false);
+            Assert.True(document.HasXyzData);
+            Assert.True(firstDisplay!.Value.Matches(Capture(), ExportChannel.Y));
+            var previous = document.Y!;
+            Assert.True(document.Reload(NoPreprocess));
+            Assert.True(previous.IsDisposed);
+            Assert.False(firstDisplay.Value.Matches(Capture(), ExportChannel.Y));
+
+            var reloaded = Capture();
+            WriteSample(path, 1000);
+            await document.OpenAsync(path, null, NoPreprocess, false);
+            Assert.Equal(1200, document.Y!.At<float>(0, 0));
+            Assert.False(reloaded.Matches(Capture(), ExportChannel.Y));
+            Assert.False(reloaded.Matches(Capture(), ExportChannel.X));
+        }
+        finally { File.Delete(path); }
+    }
+
     [Theory]
     [InlineData(1u, 3)]
     [InlineData(2u, 3)]
@@ -70,6 +103,36 @@ public sealed class ConoscopeDocumentTests
         {
             Directory.Delete(directory, recursive: true);
         }
+    }
+
+    [Fact]
+    public async Task CenterReferenceFollowsPublishedXyzAndIsAbsentWhileOnlyYIsAvailable()
+    {
+        string directory = CreateSampleDirectory();
+        try
+        {
+            using ConoscopeDocument document = new(LogManager.GetLogger(typeof(ConoscopeDocumentTests)));
+            List<ConoscopeUvReference?> initial = [];
+            document.Changed += (_, args) =>
+            {
+                if (args.Kind == ConoscopeDocumentChangeKind.InitialDisplayReady) initial.Add(document.GetCenterReference());
+            };
+            foreach (int offset in new[] { 0, 1000 })
+            {
+                string path = Path.Combine(directory, $"center-{offset}.cvcie");
+                WriteSample(path, offset);
+                await document.OpenAsync(path, null, NoPreprocess, applyPreprocess: false);
+
+                // The whole 2x2 fixture is in the disc. Average each pixel's u′v′, not the XYZ means.
+                var pixels = Enumerable.Range(offset, 4);
+                double u = pixels.Average(i => 4d * (100 + i) / (4000 + 19 * i));
+                double v = pixels.Average(i => 9d * (200 + i) / (4000 + 19 * i));
+                Assert.Equal(new ConoscopeUvReference(u, v), document.GetCenterReference());
+            }
+            Assert.Equal(2, initial.Count);
+            Assert.All(initial, value => Assert.Null(value));
+        }
+        finally { Directory.Delete(directory, recursive: true); }
     }
 
     [Fact]

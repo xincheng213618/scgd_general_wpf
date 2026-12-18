@@ -709,7 +709,8 @@ public class STNodeTreeView : UserControl, IDisposable
 		try
 		{
 			return Activator.CreateInstance(type) is STNode node
-				&& node.Title.IndexOf(m_search_text, StringComparison.CurrentCultureIgnoreCase) >= 0;
+				&& (node.Title.IndexOf(m_search_text, StringComparison.CurrentCultureIgnoreCase) >= 0
+					|| node.PreviousTitles.Any(title => title.Contains(m_search_text, StringComparison.CurrentCultureIgnoreCase)));
 		}
 		catch
 		{

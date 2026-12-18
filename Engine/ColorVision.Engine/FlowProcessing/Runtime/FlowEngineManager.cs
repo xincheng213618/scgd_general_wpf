@@ -2,7 +2,6 @@
 using ColorVision.Common.MVVM;
 using ColorVision.Engine.FlowProcessing.Integration;
 using ColorVision.Engine.FlowProcessing.PostProcess;
-using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services.Logging;
 using ColorVision.Engine.Services.RC;
 using ColorVision.Engine.Templates;
@@ -14,11 +13,15 @@ using System;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Text;
+using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 
 namespace ColorVision.Engine.FlowProcessing;
+
+/// <summary>Workspace validation or preparation rejected a run before graph execution.</summary>
+public sealed class FlowStartRejectedException(string message) : InvalidOperationException(message);
 
 public sealed class FlowEngineManager : ViewModelBase
 {
@@ -45,7 +48,6 @@ public sealed class FlowEngineManager : ViewModelBase
 
     public static FlowEngineConfig Config => FlowEngineConfig.Instance;
 
-    public FlowControl FlowControl { get; }
     public ObservableCollection<TemplateModel<FlowParam>> FlowParams { get; } = TemplateFlow.Params;
     public ContextMenu ContextMenu { get; }
     public RelayCommand EditTemplateFlowCommand { get; }
@@ -111,16 +113,11 @@ public sealed class FlowEngineManager : ViewModelBase
             ? version
             : new Version();
 
-    public Task<FlowControlData?> RunFlowAsync(TemplateModel<FlowParam>? flowTemplate = null)
-    {
-        return View.RunFlowAndWaitAsync(flowTemplate);
-    }
-
-    public Task<FlowRunFinalizedData?> RunFlowAndWaitForFinalizationAsync(
-        TemplateModel<FlowParam>? flowTemplate = null)
-    {
-        return View.RunFlowAndWaitForFinalizationAsync(flowTemplate);
-    }
+    /// <summary>Returns the finalized run, or null for a busy workspace or cancellation before dispatch.</summary>
+    /// <exception cref="FlowStartRejectedException">Validation or preparation failed. No dialog is opened.</exception>
+    public Task<FlowRunFinalizedData?> RunFlowAsync(TemplateModel<FlowParam>? flowTemplate = null,
+        TimeSpan? executionTimeout = null, CancellationToken cancellationToken = default) =>
+        View.RunFlowAsync(flowTemplate, executionTimeout, cancellationToken);
 
     public Task RefreshFlowAsync()
     {
@@ -131,7 +128,6 @@ public sealed class FlowEngineManager : ViewModelBase
     {
         CreateFlowTemplate = createFlowTemplate ?? (() => new TemplateFlow());
         FlowEngineControl = new FlowEngineControl(false);
-        FlowControl = new FlowControl(MQTTControl.GetInstance(), FlowEngineControl);
         View = new ViewFlow(this);
         Copilot = new FlowCopilotService(this);
 

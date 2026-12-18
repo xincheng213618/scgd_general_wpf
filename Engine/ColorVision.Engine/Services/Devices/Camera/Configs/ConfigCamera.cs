@@ -23,8 +23,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Configs
         [ReadOnly(true)]
         public string CameraID { get => _CameraID; set { _CameraID = value; OnPropertyChanged();} }
         private string _CameraID;
-        public CameraType CameraType { get => _CameraType; set { if (_CameraType == value) return; _CameraType = value; OnPropertyChanged();} }
-        private CameraType _CameraType;
+
         public CameraMode CameraMode { get => _CameraMode; set { if (_CameraMode == value) return; _CameraMode = value; OnPropertyChanged(); OnPropertyChanged(nameof(Channel)); OnPropertyChanged(nameof(IsChannelThree)); OnPropertyChanged(nameof(IsExpThree)); } }
         private CameraMode _CameraMode = CameraMode.BV_MODE;
 

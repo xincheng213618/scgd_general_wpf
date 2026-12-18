@@ -19,12 +19,289 @@ public sealed class SpectrumCalibrationStateTests
 {
     private const string TestSerialNumber = "SPECTRUM-TEST";
 
+    private static SpectrometerManager Calibrated(CalibrationFiles files)
+    {
+        var manager = new SpectrometerManager { WavelengthFile = files.WavelengthPath, MaguideFile = files.MagnitudePath };
+        ConnectTestManager(manager);
+        LoadTestCalibration(manager, files);
+        manager.Calibration.SaveGroups = (_, _) => SpectrumCalibrationApplyResult.Success;
+        return manager;
+    }
+
+    private static CalibrationGroupConfig Candidate(CalibrationFiles files, string name) => new()
+    {
+        ActiveGroupName = name,
+        Groups = { new CalibrationGroup { GroupName = name, WavelengthFile = files.WavelengthPath, MaguideFile = files.MagnitudePath } }
+    };
+
+    [Theory]
+    [InlineData("load")]
+    [InlineData("save")]
+    [InlineData("throw")]
+    [InlineData("restore")]
+    [InlineData("replace")]
+    public async Task SwitchRestoresOnlyTheExactPreviousCalibration(string failure)
+    {
+        using var first = CalibrationFiles.Create();
+        using var second = CalibrationFiles.Create();
+        var manager = Calibrated(first);
+        var original = manager.Calibration.Loaded;
+        List<string> loads = [];
+        manager.Calibration.LoadFiles = (_, candidate) =>
+        {
+            loads.Add(candidate.GroupName);
+            if (candidate.GroupName == "Default") return failure == "restore" ? new(false, "restore") : SpectrumCalibrationApplyResult.Success;
+            if (failure == "replace") WriteWavelengthFile(first.WavelengthPath, [381, 780], FileMode.Create);
+            if (failure == "throw") throw new InvalidOperationException("native");
+            return failure == "save" ? SpectrumCalibrationApplyResult.Success : new(false, "load");
+        };
+        manager.Calibration.SaveGroups = (_, _) => new(false, "save");
+
+        var result = await manager.Calibration.ApplyAsync(Candidate(second, "ND1"), manager.Session.Id);
+        Assert.False(result.IsSuccess);
+        Assert.Equal("Default", manager.ActiveCalibrationGroupName);
+        Assert.Equal(first.MagnitudePath, manager.MaguideFile);
+        Assert.False(manager.IsCalibrationConfigurationPending);
+        Assert.Equal(failure == "replace" ? ["ND1"] : new[] { "ND1", "Default" }, loads);
+        bool restored = failure is not ("restore" or "replace");
+        Assert.Equal(restored, manager.IsCalibrationReady);
+        Assert.Equal(restored ? original : null, manager.Calibration.Loaded);
+        Assert.Contains(restored ? "已恢复" : "恢复原标定失败", result.ErrorMessage);
+    }
+
+    [Fact]
+    public async Task FilterWheelFailedSwitchCannotMeasureWithRestoredFilesForAnotherPosition()
+    {
+        using var files = CalibrationFiles.Create();
+        using var next = CalibrationFiles.Create();
+        var manager = Calibrated(files);
+        using var wheel = new FakeFilterWheelController(currentPosition: 1, setResults: []);
+        manager.FilterWheelController = wheel;
+        var nd = Candidate(next, "ND1").ActiveGroup!;
+        nd.FilterWheelPosition = 2;
+        manager.CalibrationGroupConfig.Groups.Add(nd);
+        var candidate = manager.CalibrationGroupConfig.Clone();
+        candidate.ActiveGroupName = nd.GroupName;
+        var previous = manager.Calibration.Loaded;
+        manager.Calibration.LoadFiles = (_, group) => group.GroupName == nd.GroupName
+            ? new(false, "bad ND file") : SpectrumCalibrationApplyResult.Success;
+        Assert.True(manager.IsCalibrationReady);
+        wheel.CurrentPosition = 2;
+        var result = await manager.Calibration.ApplyAsync(candidate, manager.Session.Id);
+        Assert.False(result.IsSuccess);
+        Assert.Same(previous, manager.Calibration.Loaded);
+        Assert.False(manager.IsCalibrationReady);
+        Assert.False(manager.Calibration.CheckReady(previous, out var error));
+        Assert.Contains("孔位 2", error);
+        Assert.Contains(nd.GroupName, error);
+        Assert.DoesNotContain("继续使用", manager.CalibrationStatus);
+
+        wheel.CurrentPosition = 1;
+        Assert.True(manager.Calibration.CheckReady(previous, out _));
+        wheel.CurrentPosition = 2;
+        manager.Calibration.LoadFiles = (_, _) => SpectrumCalibrationApplyResult.Success;
+        Assert.True((await manager.Calibration.ApplyAsync(candidate, manager.Session.Id)).IsSuccess);
+        Assert.True(manager.IsCalibrationReady);
+        Assert.Equal(nd.GroupName, manager.Calibration.Loaded!.GroupName);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task FilterWheelFailedRestoreBlocksLightUntilPositionConfirmed(bool throws)
+    {
+        using var files = CalibrationFiles.Create();
+        var manager = Calibrated(files);
+        using var wheel = new FakeFilterWheelController(currentPosition: 1, setResults: [true, false]) { ThrowOnFailure = throws };
+        manager.FilterWheelController = wheel;
+        manager.AutodarkParam.FilterWheelDarkPosition = 3;
+        var result = await manager.ExecuteDarkOperationWithFilterWheelCoreAsync(true, CancellationToken.None, () => 1);
+        Assert.Equal(SpectrometerManager.FilterWheelOperationFailed, result.Result);
+        Assert.Equal(-1, wheel.CurrentPosition);
+        Assert.False(manager.Calibration.CheckReady(manager.Calibration.Loaded, out string error));
+        Assert.Contains("孔位", error);
+        manager.CalibrationGroupConfig.Groups.Add(new CalibrationGroup { GroupName = "ND1", FilterWheelPosition = 2 });
+        wheel.CurrentPosition = 2;
+        Assert.False(manager.IsCalibrationReady);
+        wheel.CurrentPosition = 1;
+        Assert.True(manager.IsCalibrationReady);
+    }
+
+    [Theory]
+    [InlineData("before-light", 0)]
+    [InlineData("timeout", 1)]
+    [InlineData("during-light", 1)]
+    public async Task FilterWheelMappingIsRecheckedAroundEachLightCapture(string change, int expectedCalls)
+    {
+        using var history = new SpectrumHistoryFixture();
+        using var files = CalibrationFiles.Create();
+        using var wheel = new FakeFilterWheelController(currentPosition: 1, setResults: []);
+        int calls = 0;
+        var manager = new SpectrometerManager
+        {
+            FilterWheelController = wheel,
+            WavelengthFile = files.WavelengthPath,
+            MaguideFile = files.MagnitudePath,
+            EnableAutoIntegration = false,
+            EnableAutodark = false,
+            ConfigureMeasurementSmoothing = (_, _, _) =>
+            {
+                if (change == "before-light") wheel.CurrentPosition = 2;
+                return 1;
+            },
+            CaptureLight = (_, _, _, _, _, _, _) =>
+            {
+                ++calls;
+                wheel.CurrentPosition = 2;
+                return (change == "timeout" ? -13007 : 1, new COLOR_PARA());
+            }
+        };
+        // A mapped position takes precedence over its ND name. Unmapped holes use case-insensitive ND names.
+        manager.CalibrationGroupConfig.ActiveGroup!.FilterWheelPosition = 1;
+        manager.CalibrationGroupConfig.Groups.Add(new CalibrationGroup { GroupName = "ND10" });
+        manager.CalibrationGroupConfig.Groups.Add(new CalibrationGroup { GroupName = "nd100" });
+        ConnectTestManager(manager);
+        LoadTestCalibration(manager, files);
+        var result = await manager.CaptureMeasurementCoreAsync(new(manager), new SpectrumMeasurementProfile(), CancellationToken.None);
+        Assert.Equal(SpectrometerManager.CalibrationUnavailable, result.ErrorCode);
+        Assert.Contains("nd100", result.ErrorMessage);
+        Assert.Equal(expectedCalls, calls);
+    }
+
+    [Fact]
+    public async Task LaterSelectionSupersedesInFlightLoadWithoutPublishingOrSavingIt()
+    {
+        using var files = CalibrationFiles.Create();
+        using var next = CalibrationFiles.Create();
+        var manager = Calibrated(files);
+        using var release = new ManualResetEventSlim();
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        List<string> loads = [], saved = [];
+        manager.Calibration.LoadFiles = (_, snapshot) =>
+        {
+            loads.Add(snapshot.GroupName);
+            if (snapshot.GroupName == "ND1")
+            {
+                started.SetResult();
+                if (!release.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException();
+            }
+            return SpectrumCalibrationApplyResult.Success;
+        };
+        manager.Calibration.SaveGroups = (config, _) =>
+        {
+            saved.Add(config.ActiveGroupName);
+            return SpectrumCalibrationApplyResult.Success;
+        };
+        var a = manager.Calibration.ApplyAsync(Candidate(next, "ND1"), manager.Session.Id);
+        await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(manager.IsCalibrationReady);
+        Assert.True(manager.IsCalibrationConfigurationPending);
+        Assert.False((await manager.ApplyConfiguredCalibrationAsync()).IsSuccess);
+        var candidate = Candidate(next, "ND2");
+        var b = manager.Calibration.ApplyAsync(candidate, manager.Session.Id);
+        candidate.ActiveGroup!.MaguideFile = "changed-by-editor.dat";
+        release.Set();
+
+        Assert.False((await a).IsSuccess);
+        Assert.True((await b).IsSuccess);
+        Assert.Equal(new[] { "ND1", "Default", "ND2" }, loads);
+        Assert.Equal(new[] { "ND2" }, saved);
+        Assert.True(manager.IsCalibrationReady);
+        Assert.False(manager.IsCalibrationConfigurationPending);
+        Assert.Equal("ND2", manager.ActiveCalibrationGroupName);
+        Assert.Equal(next.MagnitudePath, manager.MaguideFile);
+        Assert.Equal(next.MagnitudePath, manager.Calibration.Loaded!.MagnitudePath);
+    }
+
+    [Fact]
+    public async Task CancelledOrStaleConnectionCannotLeavePendingOrTouchHardware()
+    {
+        using var files = CalibrationFiles.Create();
+        var manager = Calibrated(files);
+        var previous = manager.Calibration.Loaded;
+        manager.Calibration.LoadFiles = (_, _) => throw new InvalidOperationException("unexpected load");
+        var candidate = Candidate(files, "ND1");
+        Assert.False((await manager.Calibration.ApplyAsync(candidate, Guid.NewGuid())).IsSuccess);
+        await manager.RunExclusiveAsync(async _ =>
+        {
+            using var stop = new CancellationTokenSource();
+            var queued = manager.Calibration.ApplyAsync(candidate, manager.Session.Id, stop.Token);
+            Assert.True(manager.IsCalibrationConfigurationPending);
+            stop.Cancel();
+            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => queued);
+            return 0;
+        });
+        Assert.True(manager.IsCalibrationReady);
+        Assert.False(manager.IsCalibrationConfigurationPending);
+        Assert.Equal(previous, manager.Calibration.Loaded);
+    }
+
+    [Fact]
+    public async Task CorrectionAndHistoryWritesCannotFollowTheSameIdIntoANewDatabase()
+    {
+        using var files = CalibrationFiles.Create();
+        using var history = new SpectrumHistoryFixture();
+        var db = history.Manager;
+        var device = Calibrated(files);
+        static SprectrumModel New(float luminance) => new()
+        {
+            ColorParam = new COLOR_PARA { fPh = luminance, fPL = [1, .5f, .1f], fSpect1 = 500, fSpect2 = 502, fInterval = 1 }
+        };
+
+        var original = db.SaveMeasurement(New(42), null, null, new SpectrumMeasurementProfile());
+        var source = new SpectrumMeasurementIdentity(original.RecordKey!.Value, device.Session.Id, device.SerialNumber, device.Calibration.Loaded!);
+        db.SaveMeasurement(New(84), null, null, new SpectrumMeasurementProfile());
+        db.LoadAll();
+        Assert.True(source.TryResolve(device, db.ViewResluts, out var reloaded, out var error), error);
+        Assert.NotSame(original, reloaded);
+        Assert.Equal(42, reloaded!.fPh);
+        Assert.False((source with { ConnectionId = Guid.NewGuid() }).TryResolve(device, db.ViewResluts, out _, out _));
+        Assert.False((source with { SerialNumber = "other" }).TryResolve(device, db.ViewResluts, out _, out _));
+
+        original.CalculateEqeParams(3.4f, 12);
+        await db.UpdateEqeFieldsAsync([original], true);
+        db.LoadAll();
+        Assert.True(db.ViewResluts.Single(row => row.Id == original.Id).IsRecalculated);
+        var pending = new SpectrumMeasurementProfile { CaptureGeneration = ViewResultManager.DatabaseGeneration };
+        Assert.True(db.ResetDatabase());
+        Assert.Throws<InvalidOperationException>(() => db.SaveMeasurement(New(51), null, null, pending));
+        db.SaveMeasurementProfile(pending);
+        using (var sql = history.OpenDatabase()) Assert.Empty(sql.Queryable<SpectrumMeasurementProfile>().ToList());
+        var other = db.SaveMeasurement(New(91), null, null, new SpectrumMeasurementProfile());
+        db.LoadAll();
+        Assert.Equal(original.Id, other.Id);
+        Assert.NotEqual(original.RecordKey, other.RecordKey);
+        Assert.False(source.TryResolve(device, db.ViewResluts, out _, out error));
+        Assert.Contains("数据库", error);
+        await Assert.ThrowsAsync<InvalidOperationException>(() => db.UpdateEqeFieldsAsync([original], true));
+        await Assert.ThrowsAsync<InvalidOperationException>(async () => await db.CreateRawExportSnapshotAsync([original], false));
+        Assert.Throws<InvalidOperationException>(() => db.DeleteSelected([original]));
+        db.LoadAll();
+        var retained = Assert.Single(db.ViewResluts);
+        Assert.Equal(91, retained.fPh);
+        Assert.False(retained.IsRecalculated);
+        Assert.Null(retained.Eqe);
+    }
+
+    [Fact]
+    public void ChangedWavelengthInvalidatesAnOtherwiseMatchingMagnitude()
+    {
+        using var files = CalibrationFiles.Create();
+        var manager = Calibrated(files);
+        var previous = manager.Calibration.Loaded;
+        WriteWavelengthFile(files.WavelengthPath, [381, 780], FileMode.Create);
+        Assert.False(manager.Calibration.CheckReady(previous, out var error));
+        Assert.Contains("发生变化", error);
+        Assert.False(manager.IsCalibrationReady);
+        Assert.Null(manager.Calibration.Loaded);
+    }
+
     [Fact]
     public void TryCreateCalibrationSnapshot_ValidFilesCapturesNormalizedPathsAndHashes()
     {
         using var files = CalibrationFiles.Create();
 
-        bool success = SpectrometerManager.TryCreateCalibrationSnapshot(
+        bool success = SpectrumCalibrationSnapshot.TryCreate(
             "default",
             files.WavelengthPath,
             files.MagnitudePath,
@@ -47,7 +324,7 @@ public sealed class SpectrumCalibrationStateTests
     public void TryCreateCalibrationSnapshot_ChangedValidContentProducesDifferentHash()
     {
         using var files = CalibrationFiles.Create();
-        Assert.True(SpectrometerManager.TryCreateCalibrationSnapshot(
+        Assert.True(SpectrumCalibrationSnapshot.TryCreate(
             "default",
             files.WavelengthPath,
             files.MagnitudePath,
@@ -56,7 +333,7 @@ public sealed class SpectrumCalibrationStateTests
 
         WriteWavelengthFile(files.WavelengthPath, [381d, 780d], FileMode.Create);
 
-        Assert.True(SpectrometerManager.TryCreateCalibrationSnapshot(
+        Assert.True(SpectrumCalibrationSnapshot.TryCreate(
             "default",
             files.WavelengthPath,
             files.MagnitudePath,
@@ -75,7 +352,7 @@ public sealed class SpectrumCalibrationStateTests
         using var files = CalibrationFiles.Create();
         File.WriteAllBytes(files.MagnitudePath, [0x01, 0x02, 0x03]);
 
-        bool success = SpectrometerManager.TryCreateCalibrationSnapshot(
+        bool success = SpectrumCalibrationSnapshot.TryCreate(
             "default",
             files.WavelengthPath,
             files.MagnitudePath,
@@ -318,7 +595,7 @@ public sealed class SpectrumCalibrationStateTests
         LoadTestCalibration(manager, files);
         Assert.Equal(1, await manager.PerformAdaptiveDarkCalibrationAsync());
 
-        var result = await manager.CaptureMeasurementCoreAsync(new(), CancellationToken.None);
+        var result = await manager.CaptureMeasurementCoreAsync(new(manager), new(), CancellationToken.None);
 
         Assert.False(result.ColorParam.HasValue);
         Assert.Equal(string.Format(CultureInfo.CurrentCulture, Properties.Resources.AdaptiveAutoDarkTimeOutOfRange, 200), result.ErrorMessage);
@@ -397,7 +674,7 @@ public sealed class SpectrumCalibrationStateTests
         ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false });
         try
         {
-            Assert.True((await manager.CaptureMeasurementCoreAsync(new(), CancellationToken.None)).ColorParam.HasValue);
+            Assert.True((await manager.CaptureMeasurementCoreAsync(new(manager), new(), CancellationToken.None)).ColorParam.HasValue);
             Assert.Equal(2, manager.DarkSamples.SampleCount);
             Assert.Equal(new[] { 100f, 120f }, manager.DarkSamples.Values[..2]);
 
@@ -405,7 +682,7 @@ public sealed class SpectrumCalibrationStateTests
             controller.OnTransmit = null;
             controller.RestoreConfirmed = true;
             Assert.Equal(1, await manager.PerformAdaptiveDarkCalibrationAsync());
-            Assert.True((await manager.CaptureMeasurementCoreAsync(new(), CancellationToken.None)).ColorParam.HasValue);
+            Assert.True((await manager.CaptureMeasurementCoreAsync(new(manager), new(), CancellationToken.None)).ColorParam.HasValue);
             Assert.Equal(new[] { 1_100f, 1_120f }, manager.DarkSamples.Values[..2]);
 
             // Model a lost native handle so disconnect can reset the manager without calling hardware.
@@ -414,12 +691,12 @@ public sealed class SpectrumCalibrationStateTests
             Assert.Equal(0, manager.DarkSamples.SampleCount);
             ConnectTestManager(manager, "SPECTRUM-OTHER", restoreAdaptiveDark: true);
             LoadTestCalibration(manager, files);
-            var result = await manager.CaptureMeasurementCoreAsync(new(), CancellationToken.None);
+            var result = await manager.CaptureMeasurementCoreAsync(new(manager), new(), CancellationToken.None);
             Assert.False(result.ColorParam.HasValue);
             Assert.Equal(Properties.Resources.PleaseRunAdaptiveAutoDarkFirst, result.ErrorMessage);
 
             ConnectTestManager(manager, restoreAdaptiveDark: true);
-            result = await manager.CaptureMeasurementCoreAsync(new(), CancellationToken.None);
+            result = await manager.CaptureMeasurementCoreAsync(new(manager), new(), CancellationToken.None);
             Assert.True(result.ColorParam.HasValue, result.ErrorMessage);
             Assert.Equal(new[] { 1_100f, 1_120f }, manager.DarkSamples.Values[..2]);
         }
@@ -475,7 +752,7 @@ public sealed class SpectrumCalibrationStateTests
         ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false });
         try
         {
-            var result = await manager.CaptureMeasurementCoreAsync(new(), CancellationToken.None);
+            var result = await manager.CaptureMeasurementCoreAsync(new(manager), new(), CancellationToken.None);
             Assert.True(result.ColorParam.HasValue, result.ErrorMessage);
         }
         finally
@@ -566,7 +843,7 @@ public sealed class SpectrumCalibrationStateTests
         SpectrometerManager.MeasurementCapture result;
         try
         {
-            result = await manager.CaptureMeasurementCoreAsync(profile, CancellationToken.None);
+            result = await manager.CaptureMeasurementCoreAsync(new(manager), profile, CancellationToken.None);
         }
         finally
         {
@@ -625,7 +902,7 @@ public sealed class SpectrumCalibrationStateTests
                 Assert.Equal(mode == AutoDarkControlMode.FilterWheel ? 4 : 2, wheel.CurrentPosition);
                 shutter.Commands.Add("dark");
                 samples[0] = time;
-                count = 1;
+                count = 2;
                 return 1;
             },
             CaptureLight = (_, time, _, _, dark, _, _) =>
@@ -650,7 +927,7 @@ public sealed class SpectrumCalibrationStateTests
         ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false });
         try
         {
-            var result = await manager.CaptureMeasurementCoreAsync(new SpectrumMeasurementProfile(), CancellationToken.None);
+            var result = await manager.CaptureMeasurementCoreAsync(new(manager), new SpectrumMeasurementProfile(), CancellationToken.None);
             Assert.True(result.ColorParam.HasValue, result.ErrorMessage);
             Assert.Equal(expectedOrder, string.Join(" ", shutter.Commands));
             Assert.Equal(autoTime ? 240f : 100f, manager.IntTime);
@@ -689,7 +966,7 @@ public sealed class SpectrumCalibrationStateTests
             {
                 controller.Commands.Add("dark");
                 values[0] = 123;
-                count = 1;
+                count = 2;
                 return failure == "dark" ? -1 : 1;
             },
             CaptureLight = (_, _, _, _, _, _, _) =>
@@ -702,7 +979,7 @@ public sealed class SpectrumCalibrationStateTests
         LoadTestCalibration(manager, files);
         var dark = manager.DarkSamples;
         if (failure == "switch-mode") controller.OnTransmit = () => manager.AutodarkParam.ControlMode = AutoDarkControlMode.FilterWheel;
-        var result = await manager.CaptureMeasurementCoreAsync(new SpectrumMeasurementProfile(), CancellationToken.None);
+        var result = await manager.CaptureMeasurementCoreAsync(new(manager), new SpectrumMeasurementProfile(), CancellationToken.None);
         Assert.False(result.ColorParam.HasValue);
         Assert.Equal(100f, manager.IntTime);
         Assert.Same(dark.Values, manager.DarkSamples.Values);
@@ -715,6 +992,144 @@ public sealed class SpectrumCalibrationStateTests
             _ => ["a", "dark", "b", "auto-time", "light"]
         };
         Assert.Equal(expected, controller.Commands);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Measurement_UsesElectricalAndAutoIntegrationSettingsFromStart(bool eqe)
+    {
+        using var files = CalibrationFiles.Create();
+        var previous = ConfigService.Instance;
+        ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false });
+        try
+        {
+            var config = MainWindowConfig.Instance;
+            config.EqeEnabled = eqe;
+            config.EqeVoltage = 5;
+            config.EqeCurrentMA = 20;
+            var integration = new IntTimeConfig { MaxPercent = 60, Max = 39100, IntLimitTime = 700, AutoIntTimeB = 3 };
+            (double Threshold, int Max, int Limit, float Start, bool Legacy) actual = default;
+            var manager = new SpectrometerManager
+            {
+                WavelengthFile = files.WavelengthPath,
+                MaguideFile = files.MagnitudePath,
+                EnableAutoIntegration = true,
+                EnableAutodark = false,
+                EnableAdaptiveAutoDark = false,
+                ConfigureMeasurementSmoothing = (_, _, _) =>
+                {
+                    integration.MaxPercent = 80;
+                    integration.IntLimitTime = 1100;
+                    integration.AutoIntTimeB = 6;
+                    integration.IsOldVersion = true;
+                    return 1;
+                },
+                ReadAutoIntegrationTime = (_, input) =>
+                {
+                    actual = (input.MaxPercent, input.Max, input.IntLimitTime, input.AutoIntTimeB, input.IsOldVersion);
+                    return (1, 50);
+                },
+                CaptureLight = (_, _, _, _, _, _, _) =>
+                {
+                    config.EqeEnabled = !eqe;
+                    config.EqeVoltage = 9;
+                    config.EqeCurrentMA = 40;
+                    return (1, new COLOR_PARA { fPh = 35 });
+                }
+            };
+            manager.MeasurementDataConfig.IntTimeConfig = integration;
+            ConnectTestManager(manager);
+            LoadTestCalibration(manager, files);
+            var profile = new SpectrumMeasurementProfile();
+            var result = await manager.CaptureMeasurementCoreAsync(new(manager, config.Electrical), profile, CancellationToken.None);
+            Assert.True(result.ColorParam.HasValue, result.ErrorMessage);
+            Assert.Equal(eqe ? 20f : (float?)null, result.EqeCurrent);
+            Assert.Equal(eqe ? 5f : (float?)null, result.EqeVoltage);
+            Assert.Equal((60d, 39100, 700, 3f, false), actual);
+            Assert.Equal(40, config.EqeCurrentMA);
+            var details = JObject.Parse(profile.StepDetailsJson!);
+            Assert.Equal(eqe ? "Manual" : "None", details.Value<string>("EqeSource"));
+            Assert.Equal(eqe, details.Value<bool>("EqeMeasurement"));
+        }
+        finally { ConfigService.SetInstance(previous); }
+    }
+
+    [Theory]
+    [InlineData("manual")]
+    [InlineData("automatic")]
+    [InlineData("range")]
+    [InlineData("sp100")]
+    public async Task Measurement_RejectsInvalidInputsBeforeLightAndPreservesPreviousDark(string failure)
+    {
+        using var files = CalibrationFiles.Create();
+        using var shutter = new FakeShutterController();
+        var manager = new SpectrometerManager
+        {
+            ShutterController = shutter,
+            WavelengthFile = files.WavelengthPath,
+            MaguideFile = files.MagnitudePath,
+            EnableAutoIntegration = false,
+            EnableAutodark = false,
+            ConfigureMeasurementSmoothing = (_, _, _) => 1,
+            CaptureRaw = (IntPtr _, float _, int _, float[] data, out int count) =>
+            {
+                data[0] = 17;
+                count = 1;
+                return 1;
+            },
+            CaptureLight = (_, _, _, _, _, _, _) => throw new InvalidOperationException("unexpected light")
+        };
+        ConnectTestManager(manager);
+        LoadTestCalibration(manager, files);
+        if (failure == "manual") Assert.Equal(1, await manager.PerformDarkCalibrationAsync());
+        if (failure == "automatic") manager.EnableAutodark = true;
+        if (failure == "range") manager.GetDataConfig.SetWL1 = 395.05f;
+        if (failure == "sp100") manager.Session.Sp100ConfigurationCode = -13000;
+        var previous = manager.DarkSamples;
+        var result = await manager.CaptureMeasurementCoreAsync(new(manager), new(), CancellationToken.None);
+        Assert.Null(result.ColorParam);
+        Assert.Contains(failure switch { "range" => "0.1 nm", "sp100" => "SP100", _ => "波长标定点数" }, result.ErrorMessage);
+        Assert.Same(previous, manager.DarkSamples);
+    }
+
+    [Fact]
+    public async Task AmplitudeCalibration_PreviewCannotReplaceMeasurementDark()
+    {
+        using var files = CalibrationFiles.Create();
+        int seed = 7;
+        float actual = 0;
+        var manager = new SpectrometerManager
+        {
+            WavelengthFile = files.WavelengthPath,
+            MaguideFile = files.MagnitudePath,
+            EnableAutodark = false,
+            EnableAutoIntegration = false,
+            EnableAdaptiveAutoDark = false,
+            ConfigureMeasurementSmoothing = (_, _, _) => 1,
+            CaptureRaw = (IntPtr _, float _, int _, float[] destination, out int sampleCount) =>
+            {
+                sampleCount = 2;
+                destination[0] = seed;
+                return 1;
+            },
+            CaptureLight = (_, _, _, _, dark, _, _) =>
+            {
+                actual = dark[0];
+                return (1, new COLOR_PARA { fPh = 35 });
+            }
+        };
+        ConnectTestManager(manager);
+        LoadTestCalibration(manager, files);
+        Assert.Equal(1, await manager.PerformDarkCalibrationAsync());
+        seed = 93;
+        manager.IntTime = 12;
+        Assert.Equal(1, await manager.CaptureDarkDataAsync());
+        manager.IntTime = 100;
+        var profile = new SpectrumMeasurementProfile();
+        var result = await manager.CaptureMeasurementCoreAsync(new(manager), profile, CancellationToken.None);
+        Assert.True(result.ColorParam.HasValue, result.ErrorMessage);
+        Assert.Equal(7, actual);
     }
 
     [Fact]
@@ -738,7 +1153,8 @@ public sealed class SpectrumCalibrationStateTests
 
         Assert.Equal(1, await manager.CaptureDarkDataAsync());
         Assert.Equal(1, await manager.CaptureLightDataAsync());
-        Assert.Equal(1, manager.DarkSamples.SampleCount);
+        Assert.Equal(1, manager.Amplitude.Dark.SampleCount);
+        Assert.Equal(0, manager.DarkSamples.SampleCount);
         Assert.Equal(2, manager.LightSamples.SampleCount);
 
         var result = await manager.GenerateAmplitudeAsync(outputPath);
@@ -789,11 +1205,11 @@ public sealed class SpectrumCalibrationStateTests
 
     private static void LoadTestCalibration(SpectrometerManager manager, CalibrationFiles files)
     {
-        Assert.True(SpectrometerManager.TryCreateCalibrationSnapshot(
-            manager.ActiveCalibrationGroupName, files.WavelengthPath, files.MagnitudePath,
-            out SpectrumCalibrationSnapshot? calibration, out string error), error);
-        typeof(SpectrometerManager).GetField("loadedCalibration", BindingFlags.NonPublic | BindingFlags.Instance)!
-            .SetValue(manager, calibration);
+        Assert.Equal(files.WavelengthPath, manager.WavelengthFile);
+        Assert.Equal(files.MagnitudePath, manager.MaguideFile);
+        manager.Calibration.LoadFiles = (_, _) => SpectrumCalibrationApplyResult.Success;
+        manager.Calibration.LoadOnConnect();
+        Assert.True(manager.IsCalibrationReady, manager.CalibrationStatus);
     }
 
     [Theory]
@@ -1059,6 +1475,7 @@ public sealed class SpectrumCalibrationStateTests
             this.setResults = new Queue<bool>(setResults);
         }
 
+        public bool ThrowOnFailure { get; init; }
         public List<int> SetPositions { get; } = [];
 
         public override Task<int> QueryPositionAsync() => Task.FromResult(CurrentPosition);
@@ -1067,6 +1484,7 @@ public sealed class SpectrumCalibrationStateTests
         {
             SetPositions.Add(position);
             bool success = setResults.Count == 0 || setResults.Dequeue();
+            if (!success && ThrowOnFailure) throw new IOException("restore failed");
             if (success)
                 CurrentPosition = position;
             return Task.FromResult(success);

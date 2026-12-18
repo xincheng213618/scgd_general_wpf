@@ -29,7 +29,7 @@ namespace ColorVision.Update
             };
         }
 
-        public static UpdatePreviewDialogContext CreateNoUpdatesContext(CombinedPluginUpdatePlan? pluginPlan)
+        public static UpdatePreviewDialogContext CreateNoUpdatesContext(PluginUpdatePlan? pluginPlan)
         {
             string listSeparator = CultureInfo.CurrentUICulture.TwoLetterISOLanguageName is "zh" or "ja" ? "、" : ", ";
             string emptyMessage = pluginPlan?.SkippedIncompatiblePlugins.Count > 0
@@ -78,7 +78,7 @@ namespace ColorVision.Update
             };
         }
 
-        public static UpdatePreviewDialogContext Build(AutoUpdatePlan? applicationPlan, CombinedPluginUpdatePlan? pluginPlan, bool isStartupCheck)
+        public static UpdatePreviewDialogContext Build(AutoUpdatePlan? applicationPlan, PluginUpdatePlan? pluginPlan, bool isStartupCheck)
         {
             UpdatePreviewDialogContext context = new()
             {
@@ -124,32 +124,32 @@ namespace ColorVision.Update
             context.Items.Add(previewItem);
         }
 
-        private static void AddPluginItems(UpdatePreviewDialogContext context, CombinedPluginUpdatePlan? pluginPlan)
+        private static void AddPluginItems(UpdatePreviewDialogContext context, PluginUpdatePlan? pluginPlan)
         {
             if (pluginPlan?.HasUpdates != true)
                 return;
 
-            foreach (CombinedPluginUpdateItem item in pluginPlan.Updates)
+            foreach (PluginUpdateTarget item in pluginPlan.Updates)
             {
-                string pluginName = GetPluginDisplayName(item);
+                string pluginName = string.IsNullOrWhiteSpace(item.DisplayName) ? item.PluginId : item.DisplayName;
                 context.Items.Add(new UpdatePreviewItem
                 {
-                    ItemId = GetPluginItemId(item),
+                    ItemId = item.PluginId,
                     Kind = UpdatePreviewItemKind.Plugin,
                     Category = Resources.UpdatePreviewPluginUpdateCategory,
                     Name = pluginName,
                     SecondaryLabel = BuildPluginSecondaryLabel(item, pluginName),
-                    CurrentVersion = item.Plugin.AssemblyVersion?.ToString() ?? Resources.UpdatePreviewUnknownVersion,
-                    TargetVersion = item.VersionInfo.Version,
-                    HostRequirement = item.VersionInfo.RequiresVersion ?? string.Empty,
-                    Summary = BuildPluginCardSummary(item),
+                    CurrentVersion = item.InstalledVersion?.ToString() ?? Resources.UpdatePreviewUnknownVersion,
+                    TargetVersion = item.TargetVersion,
+                    HostRequirement = item.RequiresVersion ?? string.Empty,
+                    Summary = NormalizeUpdateSummary(item.Summary),
                     IsSelectable = true,
                     IsSelected = true,
                 });
             }
         }
 
-        private static string BuildDialogSummary(AutoUpdatePlan? applicationPlan, CombinedPluginUpdatePlan? pluginPlan)
+        private static string BuildDialogSummary(AutoUpdatePlan? applicationPlan, PluginUpdatePlan? pluginPlan)
         {
             int updateCount = (applicationPlan != null ? 1 : 0) + (pluginPlan?.Updates.Count ?? 0);
             if (updateCount == 0)
@@ -169,23 +169,14 @@ namespace ColorVision.Update
             return builder.ToString();
         }
 
-        private static string BuildPluginCardSummary(CombinedPluginUpdateItem item)
-        {
-            string? note = !string.IsNullOrWhiteSpace(item.VersionInfo.ChangeLog)
-                ? item.VersionInfo.ChangeLog
-                : item.Plugin.PluginInfo?.ChangeLog;
-            note = string.IsNullOrWhiteSpace(note) ? item.Plugin.Description : note;
-            return NormalizeUpdateSummary(note);
-        }
-
-        private static string BuildPreviewHeading(AutoUpdatePlan? applicationPlan, CombinedPluginUpdatePlan? pluginPlan)
+        private static string BuildPreviewHeading(AutoUpdatePlan? applicationPlan, PluginUpdatePlan? pluginPlan)
         {
             return applicationPlan != null || pluginPlan?.HasUpdates == true
                 ? Resources.UpdatePreviewFoundUpdatesHeading
                 : Resources.CheckForUpdates;
         }
 
-        private static List<string> BuildUpdateKinds(AutoUpdatePlan? applicationPlan, CombinedPluginUpdatePlan? pluginPlan)
+        private static List<string> BuildUpdateKinds(AutoUpdatePlan? applicationPlan, PluginUpdatePlan? pluginPlan)
         {
             List<string> kinds = new();
             if (applicationPlan != null)
@@ -195,9 +186,9 @@ namespace ColorVision.Update
             return kinds;
         }
 
-        private static string BuildPluginSecondaryLabel(CombinedPluginUpdateItem item, string pluginName)
+        private static string BuildPluginSecondaryLabel(PluginUpdateTarget item, string pluginName)
         {
-            string[] candidates = [item.Plugin.PackageName ?? string.Empty, item.Plugin.AssemblyName ?? string.Empty];
+            string[] candidates = [item.PluginId, item.AssemblyName ?? string.Empty];
             return candidates
                 .Select(candidate => candidate.Trim())
                 .FirstOrDefault(candidate => !string.IsNullOrWhiteSpace(candidate)
@@ -247,22 +238,6 @@ namespace ColorVision.Update
                 || line.StartsWith("* ", StringComparison.Ordinal)
                 || line.StartsWith("##", StringComparison.Ordinal)
                 || line.StartsWith("###", StringComparison.Ordinal);
-        }
-
-        private static string GetPluginDisplayName(CombinedPluginUpdateItem item)
-        {
-            return item.Plugin.Name
-                ?? item.Plugin.PluginInfo?.Name
-                ?? item.Plugin.PackageName
-                ?? item.Plugin.AssemblyName
-                ?? Resources.UpdateUnnamedPlugin;
-        }
-
-        public static string GetPluginItemId(CombinedPluginUpdateItem item)
-        {
-            return item.Plugin.PackageName
-                ?? item.Plugin.AssemblyName
-                ?? GetPluginDisplayName(item);
         }
     }
 }

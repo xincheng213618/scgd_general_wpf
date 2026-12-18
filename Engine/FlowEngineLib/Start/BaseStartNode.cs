@@ -1,8 +1,6 @@
 using System;
 using System.Collections.Generic;
-using System.Drawing;
 using System.Linq;
-using System.Runtime.ExceptionServices;
 using System.Threading;
 using System.Threading.Tasks;
 using FlowEngineLib.Base;
@@ -12,23 +10,21 @@ using ST.Library.UI.NodeEditor;
 
 namespace FlowEngineLib.Start;
 
-public abstract class BaseStartNode : CVDeviceNode, IDisposable
+public abstract class BaseStartNode : CVTerminalNode, IDisposable
 {
+	protected override STNodeEndCap EndCap => STNodeEndCap.Left;
+
 	private static readonly ILog logger = LogManager.GetLogger(typeof(BaseStartNode));
 
 	public STNodeOption m_op_start;
 
 	protected STNodeOption[] m_op_loop;
 
-	protected Dictionary<string, CVStartCFC> startActions;
-
-	private readonly object startActionsLock = new object();
-
-	private int stopAllDepth;
+	private readonly object actionLock = new();
+	private volatile CVStartCFC activeAction;
+	private int teardownDepth;
 
 	protected Dictionary<string, List<CVBaseServerNode>> topicServer;
-
-	protected Dictionary<string, List<CVServiceProxy>> topicServerProxy;
 
 	private readonly object topicSubscriptionsLock = new object();
 
@@ -51,39 +47,26 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 
 	public virtual bool IsExecutionReady => !RequiresConnectionReady || Ready;
 
-	internal Func<string> ExecutionBlockReasonProvider { get; set; }
+	internal volatile FlowEngineControl Controller;
+	internal CVStartCFC ActiveAction => activeAction;
 
 	public bool CanAcceptStart => m_op_start != null && m_op_start.ConnectionCount > 0
-		&& ExecutionBlockReasonProvider?.Invoke() == null;
+		&& Controller?.ExecutionBlockReason == null;
 
 	protected int TopicSubscriptionVersion => Volatile.Read(ref topicSubscriptionVersion);
 
-	public bool Running
-	{
-		get => running;
-		set => running = value;
-	}
-
-	private volatile bool running;
-
-	public event FlowStartEventHandler Finished;
+	public bool Running => activeAction != null;
 
 	protected BaseStartNode(string title, int loopNum = 2)
-		: base(title, "StartNode", "S1", "DEV01")
+		: base(title, "StartNode", "S1")
 	{
 		LoopNum = loopNum;
 		topicServer = new Dictionary<string, List<CVBaseServerNode>>();
-		topicServerProxy = new Dictionary<string, List<CVServiceProxy>>();
-		startActions = new Dictionary<string, CVStartCFC>();
-		SetFixedSize(StandardNodeWidth, StandardNodeMinHeight);
-		Ready = false;
-		Running = false;
 	}
 
 	protected override void OnCreate()
 	{
 		base.OnCreate();
-		base.TitleColor = Color.FromArgb(200, Color.Goldenrod);
 		m_op_start = new STNodeOption("OUT_START", typeof(CVStartCFC), bSingle: false);
 		base.OutputOptions.Add(m_op_start);
 		m_op_loop = new STNodeOption[LoopNum];
@@ -166,15 +149,11 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 	{
 	}
 
-	protected virtual void DoStatusTransferData(CVStartCFC action)
-	{
-	}
-
 	private void m_op_start_DisConnected(object sender, STNodeOptionEventArgs e)
 	{
-		STNodeOption sTNodeOption = sender as STNodeOption;
-		SetOptionText(sTNodeOption, "OUT_START");
-		DoStartDisConnected(sTNodeOption, e);
+		var output = (STNodeOption)sender;
+		SetOptionText(output, "OUT_START");
+		DoStartDisConnected(output, e);
 	}
 
 	private void m_op_start_Connected(object sender, STNodeOptionEventArgs e)
@@ -207,19 +186,18 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 	{
 	}
 
-	private bool TryStartup(CVStartCFC action)
+	internal bool TryDispatch(CVStartCFC action, CancellationToken cancellationToken)
 	{
-		string blockReason = ExecutionBlockReasonProvider?.Invoke();
+		string blockReason = Controller?.ExecutionBlockReason;
 		if (blockReason != null) { logger.Warn(blockReason); return false; }
-		lock (startActionsLock)
+		lock (actionLock)
 		{
-			if (stopAllDepth > 0 || startActions.Count != 0)
-			{
+			// A stop before registration sees no action. Check again while admitting this run.
+			cancellationToken.ThrowIfCancellationRequested();
+			if (teardownDepth > 0 || activeAction != null || m_op_start.ConnectionCount == 0)
 				return false;
-			}
-			startActions.Add(action.SerialNumber, action);
-			action.WasDispatched = true;
-			Running = true;
+			action.SetStartNode(this);
+			activeAction = action;
 		}
 		try
 		{
@@ -233,7 +211,7 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 		{
 			try
 			{
-				action.TryDoFinishing(() => action.SetActionType(ActionTypeEnum.Fail));
+				action.TryFinish(() => action.SetActionType(ActionTypeEnum.Fail));
 			}
 			catch (Exception error)
 			{
@@ -243,105 +221,61 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 		}
 	}
 
-	protected virtual void DoStartTransferData(CVStartCFC action)
+	// Only a new Start allocates resources. Pause, resume, Stop and Fail target the current SN.
+	internal void DispatchCommand(ActionTypeEnum command, string serialNumber)
 	{
-		if (action != null)
-			action.SerialNumber = ColorVision.Common.Utilities.Tool.SanitizeFileName(action.SerialNumber);
-		if (m_op_start.ConnectionCount <= 0 && (action == null || !action.IsStop))
+		FlowEngineControl controller = Controller;
+		if (command == ActionTypeEnum.Stop && controller != null)
 		{
+			controller.StopFromCommand(this, serialNumber);
 			return;
 		}
-		if (action != null)
+		CVStartCFC current = GetCFC(serialNumber);
+		if (current == null)
 		{
-			string serialNumber = action.SerialNumber;
-			CVStartCFC cVStartCFC = string.IsNullOrEmpty(serialNumber) ? null : GetCFC(serialNumber);
-			if (cVStartCFC == null)
-			{
-				if (action.IsRunning)
-				{
-					if (!TryStartup(action))
-					{
-						action.SetStatusType(StatusTypeEnum.Failed);
-					}
-				}
-				else
-				{
-					action.SetStatusType(StatusTypeEnum.Failed);
-				}
-				DoStatusTransferData(action);
-				return;
-			}
-			if (action.IsStop)
-			{
-				TryFinishStoppedAction(cVStartCFC, action.GetActionType());
-			}
-			else if (cVStartCFC.GetActionType() != action.GetActionType())
-			{
-				cVStartCFC.SetActionType(action.GetActionType());
-				SetOptionText(m_op_start, cVStartCFC.SerialNumber);
-				m_op_start.TransferData(cVStartCFC);
-			}
-			DoStatusTransferData(cVStartCFC);
+			// Detached nodes can still receive queued MQTT or property callbacks.
+			if (command == ActionTypeEnum.Start && !Running && controller != null)
+				_ = controller.StartFromCommandAsync(this, serialNumber);
+			return;
 		}
-		else
+
+		if (command == ActionTypeEnum.Stop)
+			TryStopRun(current);
+		else if (command == ActionTypeEnum.Fail)
+			current.TryFinish(() => current.SetActionType(ActionTypeEnum.Fail));
+		else if (current.ActionType != command && m_op_start.ConnectionCount > 0 && !current.IsRetired)
 		{
-			SetOptionText(m_op_start, "--");
-			m_op_start.TransferData(action);
+			current.SetActionType(command);
+			SetOptionText(m_op_start, current.SerialNumber);
+			m_op_start.TransferData(current);
 		}
 	}
 
-	private bool TryRemoveStartAction(CVStartCFC action)
+	internal void DoFinishing(CVStartCFC action)
 	{
-		string serialNumber = action.SerialNumber;
-		bool removed;
-		lock (startActionsLock)
+		lock (actionLock)
 		{
-			removed = startActions.TryGetValue(serialNumber, out CVStartCFC current)
-				&& ReferenceEquals(current.RuntimeResources, action.RuntimeResources)
-				&& startActions.Remove(serialNumber);
-			if (removed) Running = startActions.Count > 0;
-		}
-		if (!removed)
-		{
-			logger.WarnFormat("Ignoring completion for a flow that does not own the start mapping => {0}", action.ToShortString());
-			return false;
+			// Branch copies share resources. A retry with the same SN has different resources.
+			if (!ReferenceEquals(activeAction?.RuntimeResources, action.RuntimeResources))
+				return;
+			activeAction = null;
 		}
 
-		TimeSpan totalTime = action.GetTotalTime();
-		SetOptionText(m_op_start, $"{totalTime.TotalSeconds:F4}s" + "/--");
-		for (int i = 0; i < 2; i++)
+		SetOptionText(m_op_start, $"{action.GetTotalTime().TotalSeconds:F4}s/--");
+		foreach (var output in m_op_loop)
 		{
-			if (m_op_loop[i].ConnectionCount > 0)
-			{
-				SetOptionText(m_op_loop[i], "--");
-			}
-		}
-		if (logger.IsInfoEnabled)
-		{
-			logger.InfoFormat("Remove Flow Mapping => {0}", serialNumber);
+			if (output.ConnectionCount > 0)
+				SetOptionText(output, "--");
 		}
 		m_op_start.TransferData(action);
-		return true;
-	}
-
-	public virtual void DoFinishing(CVStartCFC startAction)
-	{
-		if (!TryRemoveStartAction(startAction)) return;
-		string msg = startAction.BuildStatusMsg(m_nodeName, m_deviceCode, -1);
-		DoPublishStatus(msg);
+		DoPublishStatus(action.BuildStatusMsg(m_nodeName, m_deviceCode, -1));
 	}
 
 	public CVStartCFC GetCFC(string serialNumber)
 	{
-		serialNumber = ColorVision.Common.Utilities.Tool.SanitizeFileName(serialNumber);
-		lock (startActionsLock)
-		{
-			if (startActions.TryGetValue(serialNumber, out CVStartCFC action))
-			{
-				return action;
-			}
-		}
-		return null;
+		var current = activeAction;
+		return current != null && string.Equals(current.SerialNumber,
+			ColorVision.Common.Utilities.Tool.SanitizeFileName(serialNumber), StringComparison.Ordinal) ? current : null;
 	}
 
 	public virtual void DoPublishStatus(string msg)
@@ -389,37 +323,11 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 		}
 	}
 
-	public virtual void DoSubscribe(string topic, CVServiceProxy serverNodeProxy)
-	{
-		if (string.IsNullOrWhiteSpace(topic) || serverNodeProxy == null)
-		{
-			return;
-		}
-		lock (topicSubscriptionsLock)
-		{
-			if (topicServerProxy.ContainsKey(topic))
-			{
-				List<CVServiceProxy> list = topicServerProxy[topic];
-				if (!list.Contains(serverNodeProxy))
-				{
-					list.Add(serverNodeProxy);
-				}
-				return;
-			}
-			List<CVServiceProxy> list2 = new List<CVServiceProxy>();
-			list2.Add(serverNodeProxy);
-			topicServerProxy.Add(topic, list2);
-			Interlocked.Increment(ref topicSubscriptionVersion);
-		}
-	}
-
 	protected (int Version, string[] Topics) GetTopicSubscriptionsSnapshot()
 	{
 		lock (topicSubscriptionsLock)
 		{
-			return (
-				topicSubscriptionVersion,
-				topicServer.Keys.Concat(topicServerProxy.Keys).Distinct(StringComparer.Ordinal).ToArray());
+			return (topicSubscriptionVersion, topicServer.Keys.ToArray());
 		}
 	}
 
@@ -433,29 +341,13 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 		}
 	}
 
-	protected List<CVServiceProxy> GetServiceProxySubscribersSnapshot(string topic)
-	{
-		lock (topicSubscriptionsLock)
-		{
-			return topicServerProxy.TryGetValue(topic, out List<CVServiceProxy> subscribers)
-				? new List<CVServiceProxy>(subscribers)
-				: null;
-		}
-	}
-
 	public virtual Task<bool> EnsureReadyAsync(CancellationToken cancellationToken = default)
 	{
 		return Task.FromResult(IsExecutionReady);
 	}
 
-	public void Start(string serialNumber)
-	{
-		TryStart(serialNumber);
-	}
-
-	public bool TryStart(string serialNumber) => TryStartRun(serialNumber, trackCompletion: false) != null;
-
-	internal CVStartCFC TryStartRun(string serialNumber, bool trackCompletion, Action<FlowRuntimeResources> initializeRuntimeResources = null)
+	internal CVStartCFC TryStartRun(string serialNumber, Action<FlowRuntimeResources> initializeRuntimeResources = null,
+		CancellationToken cancellationToken = default)
 	{
 		serialNumber = ColorVision.Common.Utilities.Tool.SanitizeFileName(serialNumber);
 		if (!CanAcceptStart)
@@ -463,19 +355,19 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 			logger.WarnFormat("Flow start rejected because the start node has no connected output => {0}", m_nodeName);
 			return null;
 		}
-		CVStartCFC start = new CVStartCFC(serialNumber) { PersistResults = PersistResults };
+		var start = new CVStartCFC(serialNumber) { PersistResults = PersistResults };
+		bool dispatched = false;
 		try
 		{
 			initializeRuntimeResources?.Invoke(start.RuntimeResources);
-			if (trackCompletion)
-				start.TrackCompletion();
-			DoDispatch(start);
-			// A downstream node can finish synchronously before dispatch returns.
-			return start.WasDispatched ? start : null;
+			// The first node can block or finish synchronously, before the engine can await completion.
+			using var stopDuringDispatch = cancellationToken.Register(() => TryStopRun(start));
+			dispatched = TryDispatch(start, cancellationToken);
+			return dispatched ? start : null;
 		}
 		finally
 		{
-			if (!start.WasDispatched)
+			if (!dispatched && !start.HasFinished)
 			{
 				try { start.RuntimeResources.Dispose(); }
 				catch (Exception error) { logger.Error($"Failed to release resources for rejected flow {serialNumber}.", error); }
@@ -483,149 +375,46 @@ public abstract class BaseStartNode : CVDeviceNode, IDisposable
 		}
 	}
 
-	protected void DoDispatch(CVStartCFC start)
+	internal void TryStopRun(CVStartCFC action, bool timedOut = false, bool teardown = false)
 	{
-		if (start.GetActionType() == ActionTypeEnum.Start)
+		lock (actionLock)
 		{
-			start.SetStartNode(this);
+			if (!ReferenceEquals(activeAction, action))
+				return;
 		}
-		DoStartTransferData(start);
+		// Device cleanup still sees Stop when the caller's execution deadline expires.
+		action.TryFinish(() => action.SetActionType(ActionTypeEnum.Stop), timedOut, teardown);
 	}
 
-	public void Stop(string serialNumber)
+	internal void StopForTeardown()
 	{
-		CVStartCFC action = new CVStartCFC(ActionTypeEnum.Stop, serialNumber);
-		DoStartTransferData(action);
-	}
-
-	internal bool TryStopRun(CVStartCFC action)
-	{
-		if (!ReferenceEquals(GetCFC(action.SerialNumber), action))
-			return false;
-		bool stopped = TryFinishStoppedAction(action, ActionTypeEnum.Stop);
-		DoStatusTransferData(action);
-		return stopped;
-	}
-
-	private static bool TryFinishStoppedAction(CVStartCFC action, ActionTypeEnum actionType)
-	{
-		if (!action.TryDoFinishing(() => action.SetActionType(actionType)))
-			return false;
-		action.FireFinished();
-		return true;
-	}
-
-	public void StopAll()
-	{
-		CVStartCFC[] actions;
-		ExceptionDispatchInfo firstFailure = null;
-		lock (startActionsLock)
+		CVStartCFC action;
+		lock (actionLock)
 		{
-			stopAllDepth++;
-			actions = startActions.Values.ToArray();
+			teardownDepth++;
+			action = activeAction;
 		}
 		try
 		{
-			foreach (CVStartCFC action in actions)
-			{
-				try
-				{
-					// Bulk teardown settles run waiters without publishing a Finished event.
-					action.TryDoFinishing(() => action.SetActionType(ActionTypeEnum.Stop), completeTrackedRun: true);
-				}
-				catch (Exception ex)
-				{
-					firstFailure ??= ExceptionDispatchInfo.Capture(ex);
-				}
-			}
+			if (action != null)
+				TryStopRun(action, teardown: true);
 		}
 		finally
 		{
-			lock (startActionsLock)
-			{
-				stopAllDepth--;
-				Running = startActions.Count > 0;
-			}
+			lock (actionLock)
+				teardownDepth--;
 		}
-		firstFailure?.Throw();
 	}
 
 	public virtual void Dispose()
 	{
-		ExecutionBlockReasonProvider = null;
+		Controller = null;
 		lock (topicSubscriptionsLock)
 		{
 			topicServer.Clear();
-			topicServerProxy.Clear();
 			Interlocked.Increment(ref topicSubscriptionVersion);
 		}
 		Ready = false;
 		GC.SuppressFinalize(this);
-	}
-
-	public void FireFinished(CVStartCFC startAction)
-	{
-		if (startAction == null)
-		{
-			logger.WarnFormat("Fire Flow Finished ignored because start action is null");
-			return;
-		}
-		FlowStartEventHandler finished = Finished;
-		if (finished == null && startAction.TrackedCompletion == null)
-			return;
-
-		FlowStartEventArgs result = startAction.TrackedTerminalResult ?? CreateFinishedEventArgs(startAction);
-		foreach (FlowStartEventHandler handler in finished?.GetInvocationList() ?? Array.Empty<Delegate>())
-		{
-			try
-			{
-				handler(this, new FlowStartEventArgs(result.SerialNumber, result.Status, result.TotalTime, result.Message, result.ErrorNodeName, result.ErrorNodeId)
-				{
-					ExecutionId = result.ExecutionId
-				});
-			}
-			catch (Exception error)
-			{
-				logger.Error($"Start node completion subscriber failed for flow {result.SerialNumber}.", error);
-			}
-		}
-		startAction.TrackedCompletion?.TrySetResult(result);
-	}
-
-	internal static FlowStartEventArgs CreateFinishedEventArgs(CVStartCFC startAction)
-	{
-		StatusTypeEnum flowStatus = startAction.FlowStatus;
-		string message = string.Empty;
-		string errorNodeName = string.Empty;
-		string errorNodeId = string.Empty;
-		if (flowStatus == StatusTypeEnum.Failed || flowStatus == StatusTypeEnum.OverTime)
-		{
-			Dictionary<string, object> data = startAction.Data;
-			errorNodeName = GetDataString(data, "ErrorNodeName");
-			errorNodeId = GetDataString(data, "ErrorNodeId");
-			message = GetDataString(data, "Msg");
-			if (string.IsNullOrWhiteSpace(message) && !string.IsNullOrWhiteSpace(errorNodeName) && data != null && data.TryGetValue(errorNodeName, out object nodeStatusObj))
-			{
-				message = Convert.ToString(nodeStatusObj) ?? string.Empty;
-			}
-			if (string.IsNullOrWhiteSpace(message))
-			{
-				message = flowStatus.ToString();
-			}
-		}
-		long totalTime = (long)startAction.GetTotalTime().TotalMilliseconds;
-		return new FlowStartEventArgs(startAction.SerialNumber, flowStatus, totalTime, message, errorNodeName, errorNodeId)
-		{
-			ExecutionId = startAction.RuntimeResources.ExecutionId
-		};
-	}
-
-	private static string GetDataString(Dictionary<string, object> data, string key)
-	{
-		if (data != null && data.TryGetValue(key, out object value))
-		{
-			return Convert.ToString(value) ?? string.Empty;
-		}
-		return string.Empty;
 	}
 }

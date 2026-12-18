@@ -22,12 +22,4 @@ public class POICADMappingData : AlgorithmPreStepParam
 		CAD_MasterId = -1;
 		base.MasterId = -1;
 	}
-
-	public POICADMappingData(string prefix, POIBuildType _MappingType)
-	{
-		CAD_MasterId = -1;
-		PrefixName = prefix;
-		base.MasterId = -1;
-		BuildType = _MappingType;
-	}
 }

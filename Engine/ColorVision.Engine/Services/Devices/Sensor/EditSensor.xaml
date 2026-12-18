@@ -5,7 +5,7 @@
         xmlns:properties="clr-namespace:ColorVision.Engine.Properties"
         xmlns:hc="https://handyorg.github.io/handycontrol"
         xmlns:controls="clr-namespace:ColorVision.Themes.Controls;assembly=ColorVision.Themes"
-        Title="{i18n:EngineLang Key='传感器配置'}" Width="650" Height="650" MinWidth="580" MinHeight="520"
+        Title="{i18n:EngineLang Key='传感器配置'}" Width="560" MinWidth="540" MinHeight="320" MaxHeight="600" SizeToContent="Height"
         WindowStartupLocation="CenterOwner" Background="{DynamicResource GlobalBackground}"
         SnapsToDevicePixels="True" UseLayoutRounding="True">
     <Window.Resources>
@@ -19,12 +19,12 @@
                 <Setter Property="BorderBrush" Value="{DynamicResource GlobalBorderBrush1}"/>
                 <Setter Property="BorderThickness" Value="1"/>
                 <Setter Property="CornerRadius" Value="8"/>
-                <Setter Property="Padding" Value="16,10"/>
-                <Setter Property="Margin" Value="0,0,4,10"/>
+                <Setter Property="Padding" Value="12,8"/>
+                <Setter Property="Margin" Value="0,0,0,8"/>
             </Style>
         </ResourceDictionary>
     </Window.Resources>
-    <Grid Margin="16,14,16,0">
+    <Grid Margin="14,12,14,0">
         <Grid.RowDefinitions>
             <RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
@@ -41,22 +41,9 @@
                                 <hc:ComboBox x:Name="CameraPhyID" IsEditable="True" Text="{Binding SN}" DisplayMemberPath="Code" Style="{StaticResource ComboBox.Small}" hc:InfoElement.ShowClearButton="True"/>
                             </DockPanel>
                         </StackPanel>
-                        <DockPanel Margin="0,3">
-                            <TextBlock Text="{i18n:EngineLang Key='传感器类型'}" Width="125" Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center"/>
-                            <hc:ComboBox x:Name="ComboBoxSensor" SelectedValuePath="Code" Style="{StaticResource ComboBox.Small}">
-                                <hc:ComboBox.ItemTemplate>
-                                    <DataTemplate>
-                                        <StackPanel Orientation="Horizontal">
-                                            <TextBlock Text="{Binding Code}"/>
-                                            <TextBlock Text="{Binding Name}" Margin="10,0,0,0" Opacity="0.7"/>
-                                        </StackPanel>
-                                    </DataTemplate>
-                                </hc:ComboBox.ItemTemplate>
-                            </hc:ComboBox>
-                        </DockPanel>
                         <StackPanel x:Name="LocalFields"/>
                         <DockPanel Margin="0,6,0,10">
-                            <TextBlock Text="{i18n:EngineLang Key='连接方式（IsNet）'}" Width="125" Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center"/>
+                            <TextBlock Text="{i18n:EngineLang Key='连接方式'}" Width="125" Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center"/>
                             <WrapPanel>
                                 <RadioButton Content="{i18n:EngineLang Key='串口'}" GroupName="ConnectionMode" IsChecked="{Binding IsNet, Converter={StaticResource Boolean2BooleanReConverter}}" Margin="0,0,24,0"/>
                                 <RadioButton Content="{i18n:EngineLang Key='网口'}" GroupName="ConnectionMode" IsChecked="{Binding IsNet}"/>
@@ -89,7 +76,7 @@
                         <TextBlock Text="{i18n:EngineLang Key='本地连接'}" Style="{StaticResource SectionTitleStyle}"/>
                         <StackPanel x:Name="LocalConnectionFields"/>
                         <Grid Visibility="{Binding Draft.Config.IsNet, Converter={StaticResource bool2VisibilityConverter1}}">
-                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition/></Grid.ColumnDefinitions>
+                            <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="Auto"/></Grid.ColumnDefinitions>
                             <StackPanel x:Name="SerialOptionsFields" Margin="0,0,16,0"/>
                             <StackPanel x:Name="SerialSignalFields" Grid.Column="1"/>
                         </Grid>
@@ -97,14 +84,14 @@
                 </Border>
             </StackPanel>
         </ScrollViewer>
-        <TextBlock Grid.Row="1" x:Name="StatusText" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" Margin="0,0,4,8"/>
-        <Border Grid.Row="2" BorderBrush="{DynamicResource GlobalBorderBrush1}" BorderThickness="0,1,0,0" Padding="0,12">
+        <TextBlock Grid.Row="1" x:Name="StatusText" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" Margin="0,0,0,6"/>
+        <Border Grid.Row="2" BorderBrush="{DynamicResource GlobalBorderBrush1}" BorderThickness="0,1,0,0" Padding="0,10">
             <DockPanel>
-                <TextBlock Text="{i18n:EngineLang Key='修改连接参数后请重新连接。'}" Foreground="{DynamicResource GlobalTextBrush}" Opacity="0.65" FontSize="12" VerticalAlignment="Center"/>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button Content="{x:Static properties:Resources.OK}" Style="{StaticResource PrimaryToolbarButtonStyle}" MinWidth="90" Height="34" IsDefault="True" Click="Ok_Click"/>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                    <Button Content="{x:Static properties:Resources.OK}" Style="{StaticResource PrimaryToolbarButtonStyle}" Margin="0" MinWidth="90" Height="34" IsDefault="True" Click="Ok_Click"/>
                     <Button Content="{x:Static properties:Resources.Cancel}" Style="{StaticResource ToolbarButtonStyle}" MinWidth="90" Height="34" IsCancel="True" Margin="6,0,0,0"/>
                 </StackPanel>
+                <TextBlock Text="{i18n:EngineLang Key='修改连接参数后请重新连接。'}" Foreground="{DynamicResource GlobalTextBrush}" Opacity="0.65" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
             </DockPanel>
         </Border>
     </Grid>

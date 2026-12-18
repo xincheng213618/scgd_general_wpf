@@ -63,7 +63,6 @@
   <data name="KB" xml:space="preserve"><value>KB</value></data>
   <data name="OLED" xml:space="preserve"><value>OLED</value></data>
   <data name="传感器" xml:space="preserve"><value>Sensor</value></data>
-  <data name="合规验证" xml:space="preserve"><value>Compliance Verification</value></data>
   <data name="MQTT" xml:space="preserve"><value>MQTT</value></data>
   <data name="ROI" xml:space="preserve"><value>ROI</value></data>
   <data name="FlowEngineLib" xml:space="preserve">
@@ -135,9 +134,6 @@
   <data name="Camera_FilterWheel" xml:space="preserve">
     <value>Camera+ND</value>
   </data>
-  <data name="相机ROI" xml:space="preserve">
-    <value>ROI-Camera</value>
-  </data>
   <data name="相机参数模板" xml:space="preserve">
     <value>Camera Parameters Template</value>
   </data>
@@ -164,9 +160,6 @@
   </data>
   <data name="图像文件4" xml:space="preserve">
     <value>Image file 4</value>
-  </data>
-  <data name="图像拼接" xml:space="preserve">
-    <value>Image Stitching</value>
   </data>
   <data name="图像翻转" xml:space="preserve">
     <value>ImageFlip</value>
@@ -270,18 +263,6 @@
   <data name="AA布点" xml:space="preserve">
     <value>AA-Layout</value>
   </data>
-  <data name="MQTT订阅HUB" xml:space="preserve">
-    <value>SubscriptionHUB</value>
-  </data>
-  <data name="MQTT发布HUB" xml:space="preserve">
-    <value>PublishHUB</value>
-  </data>
-  <data name="MQTT自定义订阅" xml:space="preserve">
-    <value>CustomSubscription</value>
-  </data>
-  <data name="MQTT自定义发布" xml:space="preserve">
-    <value>CustomPublish</value>
-  </data>
   <data name="Topic" xml:space="preserve">
     <value>Topic</value>
   </data>
@@ -375,21 +356,6 @@
   <data name="ARVR算法" xml:space="preserve">
     <value>ARVR</value>
   </data>
-  <data name="ARVR.Ghost算法" xml:space="preserve">
-    <value>ARVR-Ghost</value>
-  </data>
-  <data name="BlackMura算法" xml:space="preserve">
-    <value>BlackMura</value>
-  </data>
-  <data name="第三方算法" xml:space="preserve">
-    <value>Third-Party-Algorithm</value>
-  </data>
-  <data name="第三方算法2" xml:space="preserve">
-    <value>Third-Party-Algorithm2</value>
-  </data>
-  <data name="合规算法" xml:space="preserve">
-    <value>Compliance</value>
-  </data>
   <data name="十字计算" xml:space="preserve">
     <value>Cross-Calc</value>
   </data>
@@ -435,9 +401,6 @@
   <data name="CIE" xml:space="preserve">
     <value>CIE</value>
   </data>
-  <data name="CIE_BUZ" xml:space="preserve">
-    <value>CIE_BUZ</value>
-  </data>
   <data name="色温/波长" xml:space="preserve">
     <value>CCT/Wave</value>
   </data>
@@ -461,12 +424,6 @@
   </data>
   <data name="校零" xml:space="preserve">
     <value>Init-Dark</value>
-  </data>
-  <data name="通用传感器" xml:space="preserve">
-    <value>General Sensor</value>
-  </data>
-  <data name="通用传感器-指令" xml:space="preserve">
-    <value>General Sensor - Command</value>
   </data>
   <data name="通用传感器-模板" xml:space="preserve">
     <value>General Sensor - Template</value>
@@ -495,9 +452,6 @@
   <data name="校正" xml:space="preserve">
     <value>Calibration</value>
   </data>
-  <data name="校正ROI" xml:space="preserve">
-    <value>ROI-Calibration</value>
-  </data>
   <data name="校正模板" xml:space="preserve">
     <value>Cali-Temp</value>
   </data>
@@ -509,9 +463,6 @@
   </data>
   <data name="修正输出" xml:space="preserve">
     <value>PatchOut</value>
-  </data>
-  <data name="色差校正" xml:space="preserve">
-    <value>ColorDiff-Correction</value>
   </data>
   <data name="二次修正文件" xml:space="preserve">
     <value>SecondRevisionFile</value>
@@ -566,9 +517,6 @@
   </data>
   <data name="Bit16" xml:space="preserve">
     <value>Bit16</value>
-  </data>
-  <data name="HDR" xml:space="preserve">
-    <value>HDR</value>
   </data>
   <data name="TIF" xml:space="preserve">
     <value>TIF</value>
@@ -771,6 +719,9 @@
   <data name="逻辑与" xml:space="preserve">
     <value>LogicalAND</value>
   </data>
+  <data name="逻辑与：同一轮所有已连接的分支到齐后继续。" xml:space="preserve">
+    <value>AND waits for all connected branches in the same iteration before continuing.</value>
+  </data>
   <data name="类型" xml:space="preserve">
     <value>Type</value>
   </data>
@@ -780,32 +731,14 @@
   <data name="节点类型" xml:space="preserve">
     <value>DeviceType</value>
   </data>
-  <data name="设备类型" xml:space="preserve">
-    <value>DeviceType</value>
-  </data>
   <data name="设备代码" xml:space="preserve">
     <value>DeviceCode</value>
   </data>
   <data name="节点ID" xml:space="preserve">
     <value>NodeID</value>
   </data>
-  <data name="指令类型" xml:space="preserve">
-    <value>CmdTypes</value>
-  </data>
-  <data name="指令延时" xml:space="preserve">
-    <value>CmdDelay</value>
-  </data>
-  <data name="指令超时" xml:space="preserve">
-    <value>CmdTimeout</value>
-  </data>
-  <data name="指令重试" xml:space="preserve">
-    <value>CmdRetry</value>
-  </data>
   <data name="发送指令" xml:space="preserve">
     <value>SendCmd</value>
-  </data>
-  <data name="接收指令" xml:space="preserve">
-    <value>RecvCmd</value>
   </data>
   <data name="命令" xml:space="preserve">
     <value>Command</value>
@@ -965,7 +898,6 @@
   <data name="G 通道曝光时间(ms)" xml:space="preserve"><value>Green channel exposure time (ms)</value></data>
   <data name="B 曝光(ms)" xml:space="preserve"><value>B exposure (ms)</value></data>
   <data name="B 通道曝光时间(ms)" xml:space="preserve"><value>Blue channel exposure time (ms)</value></data>
-  <data name="手动开始" xml:space="preserve"><value>Manual start</value></data>
   <data name="在 A/B 两条执行路径之间手动切换" xml:space="preserve"><value>Manually switch between execution paths A and B.</value></data>
   <data name="当前路径" xml:space="preserve"><value>Current path</value></data>
   <data name="选择本次流程只执行 A 路径或 B 路径，也可直接点击节点上的 A/B 按钮" xml:space="preserve"><value>Choose path A or B for this flow run, or click the A/B button on the node.</value></data>
@@ -976,7 +908,6 @@
   <data name="Completed、Failed、Canceled 或 OverTime" xml:space="preserve"><value>Completed, Failed, Canceled, or OverTime</value></data>
   <data name="原因" xml:space="preserve"><value>Reason</value></data>
   <data name="写入流程结果的结束原因" xml:space="preserve"><value>The termination reason saved in the flow result.</value></data>
-  <data name="整理长连线或交叉连线，不改变流程信号" xml:space="preserve"><value>Route long or crossing connections without changing the flow signal.</value></data>
   <data name="根据流程状态或 Data 字段自动选择 TRUE/FALSE 路径" xml:space="preserve"><value>Choose the TRUE or FALSE path based on the flow status or a Data field.</value></data>
   <data name="条件来源" xml:space="preserve"><value>Condition source</value></data>
   <data name="按流程状态或 Data 字段进行判断" xml:space="preserve"><value>Evaluate the flow status or a Data field.</value></data>
@@ -988,7 +919,6 @@
   <data name="Data 字段的比较方式" xml:space="preserve"><value>The comparison operator for the Data field.</value></data>
   <data name="比较值" xml:space="preserve"><value>Comparison value</value></data>
   <data name="Equal、大小比较和 Contains 使用的目标值" xml:space="preserve"><value>The target value for equality, ordering, and Contains comparisons.</value></data>
-  <data name="接收 A/B 任意一条路径的有效结果并继续执行" xml:space="preserve"><value>Continue with the valid result from either path A or B.</value></data>
   <data name="自定义电压，单位 V" xml:space="preserve"><value>Custom voltage, in V.</value></data>
   <data name="自定义电流，单位 mA，与服务请求保持一致" xml:space="preserve"><value>Custom current, in mA, matching the service request unit.</value></data>
   <data name="模板名称" xml:space="preserve"><value>Template name</value></data>
@@ -999,6 +929,4 @@
   <data name="线缺陷启用/AOI总成" xml:space="preserve"><value>Enable line defects / AOI assembly</value></data>
   <data name="点缺陷启用/AOI总成" xml:space="preserve"><value>Enable point defects / AOI assembly</value></data>
   <data name="Mura启用/AOI总成" xml:space="preserve"><value>Enable mura / AOI assembly</value></data>
-  <data name="合规类别" xml:space="preserve"><value>Compliance category</value></data>
-  <data name="是否中断" xml:space="preserve"><value>Stop on failure</value></data>
 </root>

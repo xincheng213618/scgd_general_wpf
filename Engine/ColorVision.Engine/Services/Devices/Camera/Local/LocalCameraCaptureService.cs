@@ -134,7 +134,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             long prepareTimeMs = calibrationPlan == null ? 0 : stopwatch.ElapsedMilliseconds;
             int captureTimeMs = 0;
             int saveTimeMs = 0;
-            try
+            void AcquireFrame()
             {
                 if (request.IsAutoExposure)
                 {
@@ -154,6 +154,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 if (request.AutoFocus is { } focus)
                 {
                     float focusExposure = device.Config.IsExpThree ? cameraParameters.ExpTimeR : cameraParameters.ExpTime;
+                    focus = focus.WithCameraPreferences(device.DisplayConfig);
                     FlowNodeTiming.Run("AutoFocus", () => device.LocalCameraSession.AutoFocus(focus, focusExposure, cameraParameters.Gain, request.Stop, includeVid: false));
                     request.Stop.ThrowIfCancellationRequested();
                 }
@@ -221,7 +222,12 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                     captureTimeMs = ToMilliseconds(captureStopwatch.ElapsedMilliseconds);
                     captureStage?.Complete();
                 }
+            }
 
+            try
+            {
+                LocalCameraWheelRestore.Run(device, cameraHandle, captureChannels, AcquireFrame);
+                if (frame == null) throw new InvalidOperationException("本地相机未返回图像。");
                 int calibrationTimeMs = ToMilliseconds(prepareTimeMs + ApplyCaptureCalibration(frame, calibrationPlan, request.ColorOutput));
 
                 request.Stop.ThrowIfCancellationRequested();

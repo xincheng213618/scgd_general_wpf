@@ -63,11 +63,19 @@ namespace ColorVision.UI.Tests
                     window.UpdateHealthView(status, failure);
 
                     var description = (System.Windows.Controls.TextBlock)window.FindName("HealthDescriptionText");
+                    var hint = (System.Windows.Controls.TextBlock)window.FindName("ActionHintText");
+                    Assert.Equal(System.Windows.Visibility.Visible, hint.Visibility);
                     Assert.Contains("0xC0000005", description.Text, StringComparison.Ordinal);
                     Assert.Contains("Windows PowerShell", description.Text, StringComparison.Ordinal);
 
                     window.UpdateHealthView(status, string.Empty);
                     Assert.DoesNotContain("0xC0000005", description.Text, StringComparison.Ordinal);
+                    Assert.Equal(System.Windows.Visibility.Visible, hint.Visibility);
+
+                    window.UpdateHealthView(CreateStatus(new Version(1, 4, 10, 7)), string.Empty);
+                    Assert.Equal(System.Windows.Visibility.Collapsed, hint.Visibility);
+                    window.UpdateHealthView(status, failure);
+                    Assert.Equal(System.Windows.Visibility.Visible, hint.Visibility);
                 }
                 finally
                 {

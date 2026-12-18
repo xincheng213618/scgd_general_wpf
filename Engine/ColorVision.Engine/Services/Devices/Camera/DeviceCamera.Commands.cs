@@ -19,6 +19,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
     public partial class DeviceCamera
     {
         internal const int LocalAutoFocusCanceledCode = -2;
+        internal const int LocalIpChangeDeclinedCode = -3;
         internal const string VidMotorJogEvent = "JogVidMotor";
         internal readonly record struct LocalMotorTravelLimit(int Minimum, int Maximum);
         private object? motorMovePreviewSync;
@@ -75,7 +76,13 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     record.MsgReturn = new MsgReturn
                     {
                         MsgID = record.MsgID, EventName = eventName, DeviceCode = Code,
-                        Code = failure == null ? 0 : canceled ? LocalAutoFocusCanceledCode : -1,
+                        Code = failure switch
+                        {
+                            null => 0,
+                            HikIpDeclinedException => LocalIpChangeDeclinedCode,
+                            _ when canceled => LocalAutoFocusCanceledCode,
+                            _ => -1
+                        },
                         Message = canceled ? EngineLocalization.Get(eventName == "FocusAnalysis" ? "FocusAnalysis_Stopped" : "CameraPanel_AutoFocusStopped") : failure?.Message ?? "ok",
                         Data = failure is LocalMotorTravelLimitException limit ? new LocalMotorTravelLimit(limit.Minimum, limit.Maximum) : data!
                     };
@@ -188,8 +195,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     FlipMode = DisplayConfig.FlipMode, Stop = stop, RequireMeasurementSession = true
                 });
                 using LocalFlowFrame frame = capture.Frame;
-                stop.ThrowIfCancellationRequested();
-                PublishLocalPreview(frame, null, forceDisplay: true, isCurrent: IsCurrent);
+                PublishMotorMovePreview(frame, position, stop, IsCurrent);
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
@@ -213,6 +219,28 @@ namespace ColorVision.Engine.Services.Devices.Camera
             }
         }
 
+        internal void PublishMotorMovePreview(LocalFlowFrame frame, int position, CancellationToken stop, Func<bool> isCurrent)
+        {
+            if (stop.IsCancellationRequested || !isCurrent()) return;
+            MotorPreviewScore? score = null;
+            try
+            {
+                var evaluation = LocalAutoFocusParameters.ReadDevice(DisplayConfig)?.Evaluation ?? EvaFunc.Variance;
+                score = MotorPreviewScore.Measure(frame, position, evaluation,
+                    LocalCameraSession.OpenedPreviewColorOrder == Video.CameraPreviewColorOrder.Rgb);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                MQTTServiceBase.log.Warn($"[LocalMotor] Camera={Code} Position={position} focus scoring failed. Keeping the captured image.", ex);
+            }
+            if (stop.IsCancellationRequested || !isCurrent()) return;
+            if (score is { } measured)
+                MQTTServiceBase.log.Info(FormattableString.Invariant($"[LocalMotor] Camera={Code} Position={position} Evaluation={measured.Evaluation} Score={measured.Score:R} ScoreModel=FocusV1"));
+            // A queued image can be superseded before the dispatcher runs. Keep its score in the same snapshot.
+            PublishLocalPreview(frame, source => LocalCameraPreview.Create(source, score),
+                null, forceDisplay: true, focusFrame: false, isCurrent: isCurrent);
+        }
+
         internal object? ExecuteLocalMotor(Func<LocalCameraMotorSession, int?> operation, bool allowLive = false)
             => LocalCameraSession.UseMotor(motor =>
             {
@@ -231,43 +259,65 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 }
             }, allowLive);
 
-        private void PublishLocalMotorPosition(int position, double? vidPosition)
+        internal void PublishLocalMotorPosition(int? position, double? vidPosition)
         {
-            Application.Current.Dispatcher.BeginInvoke(() =>
+            var target = Config.MotorConfig;
+            int version = LocalCameraSession.ConnectionVersion;
+            Application.Current?.Dispatcher.BeginInvoke(() =>
             {
-                if (IsDisposed) return;
-                Config.MotorConfig.Position = position;
-                Config.MotorConfig.VIDPosition = vidPosition ?? 0;
+                if (IsDisposed || version != LocalCameraSession.ConnectionVersion || !ReferenceEquals(Config.MotorConfig, target)) return;
+                target.SetReadout(position, vidPosition);
             });
         }
 
         internal MsgRecord AutoFocusLocally(AutoFocusParam template, CancellationToken stop = default, bool fineOnly = false) =>
             RunLocalAutoFocus(template, stop, fineOnly, captureEvidence: false);
 
-        internal MsgRecord TestAutoFocusWithHardwareRoi(AutoFocusParam template, CancellationToken stop, bool fineOnly) =>
-            RunLocalAutoFocus(template, stop, fineOnly, captureEvidence: false, useHardwareFocusRoiTest: true);
+        internal MsgRecord RunPanelAutoFocus(CancellationToken stop, bool fineOnly, bool hardwareRoi)
+        {
+            LocalAutoFocusSettings settings;
+            string source;
+            try
+            {
+                settings = ResolveDeviceFocus(fineOnly, out source) with { UseHardwareFocusRoiTest = hardwareRoi };
+            }
+            catch (Exception ex) { return RunLocalCommand("AutoFocus", () => throw ex); }
+            return StartLocalAutoFocus(settings, stop, captureEvidence: false, source, panelResult: true);
+        }
 
         /// <summary>Runs local autofocus and returns a detached <see cref="CameraAutoFocusEvidence"/> in the completed command.</summary>
         public MsgRecord AutoFocusLocallyWithEvidence(AutoFocusParam template, CancellationToken stop, bool fineOnly) =>
             RunLocalAutoFocus(template, stop, fineOnly, captureEvidence: true);
 
-        private MsgRecord RunLocalAutoFocus(AutoFocusParam template, CancellationToken stop, bool fineOnly, bool captureEvidence, bool useHardwareFocusRoiTest = false)
+        /// <summary>Snapshot the panel selection before opening the camera, copying a legacy selection to this device once.</summary>
+        public Func<CancellationToken, MsgRecord> PrepareSelectedAutoFocus(bool fineOnly, bool captureEvidence)
+        {
+            var settings = ResolveDeviceFocus(fineOnly, out string source);
+            return stop => StartLocalAutoFocus(settings, stop, captureEvidence, source);
+        }
+
+        internal LocalAutoFocusSettings ResolveDeviceFocus(bool fineOnly, out string source) =>
+            LocalAutoFocusParameters.ResolveSelection(DisplayConfig, PhyCamera?.Config.MotorConfig ?? Config.MotorConfig,
+                LocalAutoFocusParameters.SaveDisplaySettings, out source) with { FineOnly = fineOnly };
+
+        private MsgRecord RunLocalAutoFocus(AutoFocusParam template, CancellationToken stop, bool fineOnly, bool captureEvidence)
         {
             LocalAutoFocusSettings settings;
             try
             {
-                settings = LocalAutoFocusSettings.FromTemplate(template, PhyCamera?.Config.MotorConfig ?? Config.MotorConfig) with
-                {
-                    FineOnly = fineOnly,
-                    UseHardwareFocusRoiTest = useHardwareFocusRoiTest
-                };
+                settings = LocalAutoFocusSettings.FromTemplate(template, PhyCamera?.Config.MotorConfig ?? Config.MotorConfig) with { FineOnly = fineOnly };
             }
             catch (Exception ex) { return RunLocalCommand("AutoFocus", () => throw ex); }
+            return StartLocalAutoFocus(settings, stop, captureEvidence, $"Template Name={template.Name} Id={template.Id}");
+        }
+
+        private MsgRecord StartLocalAutoFocus(LocalAutoFocusSettings settings, CancellationToken stop, bool captureEvidence, string source, bool panelResult = false)
+        {
             float exposure = (float)(Config.CameraMode == CameraMode.CV_MODE ? DisplayConfig.ExpTimeR : DisplayConfig.ExpTime);
             float gain = DisplayConfig.Gain;
             bool saveResult = !captureEvidence && DisplayConfig.SaveLocalAutoFocusChart;
             string saveDirectory = DisplayConfig.LocalAutoFocusChartDirectory;
-            MQTTServiceBase.log.Info($"[LocalAutoFocus] Template Name={template.Name} Id={template.Id}");
+            MQTTServiceBase.log.Info($"[LocalAutoFocus] {source}");
             return RunLocalCommand("AutoFocus", () =>
             {
                 List<KeyValuePair<int, double>>? curve = captureEvidence || saveResult ? new() : null;
@@ -281,7 +331,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 using (capture.Frame)
                 {
                     stop.ThrowIfCancellationRequested();
-                    if (useHardwareFocusRoiTest)
+                    if (settings.UseHardwareFocusRoiTest)
                     {
                         var metadata = capture.Frame.Metadata;
                         MQTTServiceBase.log.Info(FormattableString.Invariant($"[LocalAutoFocusRoi] RestoredCapture Camera={Code} Width={metadata.Width} Height={metadata.Height} Bits={metadata.SourceBpp} Channels={metadata.Channels} CaptureMs={capture.CaptureTimeMs} TotalMs={capture.TotalTimeMs}"));
@@ -313,7 +363,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
                         MQTTServiceBase.log.Warn($"[LocalAutoFocus] Camera={Code} result could not be saved.", ex);
                     }
                 }
-                return new { Position = result.MotorPosition, result.Score, result.Samples, result.TotalTime, result.VidPosition };
+                // Only the camera card needs to distinguish the selected target from a drive readback.
+                if (panelResult) return result;
+                return new { Position = result.ResultPosition, result.Score, result.Samples, result.TotalTime, result.VidPosition };
             });
         }
 
@@ -323,7 +375,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             CancellationToken stop = default, bool showProgress = false, List<KeyValuePair<int, double>>? evidenceSamples = null,
             bool previewBestPosition = false)
         {
-            settings = settings with { UseMotorReadbackForVid = DisplayConfig.UseMotorReadbackForVid };
+            settings = settings.WithCameraPreferences(DisplayConfig);
             // Preview delivery coalesces frames. Tag the whole ROI run, not just its first callback.
             Guid? focusRoiSession = settings.UseHardwareFocusRoiTest ? Guid.NewGuid() : null;
             Action<LocalAutoFocusFrame>? preview = showProgress ? source =>

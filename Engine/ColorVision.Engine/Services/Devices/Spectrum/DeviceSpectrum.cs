@@ -37,7 +37,6 @@ using System.IO;
 using System.IO.Compression;
 using System.Linq;
 using System.Runtime.InteropServices;
-using System.Runtime.Serialization;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -48,27 +47,11 @@ using System.Windows.Controls;
 
 namespace ColorVision.Engine.Services.Devices.Spectrum
 {
-    internal readonly record struct SpectrumElectricalInputs(double Voltage, double CurrentValue, bool? CurrentInAmperes)
-    {
-        // An untagged legacy value keeps the original interpretation at each consumer.
-        internal double NativeCurrentAmps => CurrentInAmperes == false ? CurrentValue / 1000.0 : CurrentValue;
-        internal double LegacyRemoteCurrent => CurrentInAmperes == true ? CurrentValue * 1000.0 : CurrentValue;
-    }
-
     public class DisplaySpectrumConfig : IDisplayConfigBase
     {
         [DisplayName("启用本地光谱仪")]
         [Description("默认开启；下次打开时直接连接本机光谱仪；已打开的连接在关闭前保持当前模式。")]
-        public bool UseLocalSpectrum
-        {
-            get => _useLocalSpectrum;
-            set
-            {
-                _useLocalSpectrum = value;
-                OnPropertyChanged();
-                OnPropertyChanged(nameof(ManualCurrent));
-            }
-        }
+        public bool UseLocalSpectrum { get => _useLocalSpectrum; set { _useLocalSpectrum = value; OnPropertyChanged(); } }
         private bool _useLocalSpectrum = true;
 
         [DisplayName("SpectrumReverseLocalShutter")]
@@ -95,7 +78,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         public bool IsAutoIntTime { get => _IsAutoIntTime; set { _IsAutoIntTime = value; OnPropertyChanged(); } }
         private bool _IsAutoIntTime;
 
-        [DisplayName("IsEnableNd")]
+        [DisplayName("IsEnableNd"), PropertyVisibility(nameof(UseLocalSpectrum))]
         public bool IsWithND { get => _IsWithND; set { _IsWithND = value; OnPropertyChanged(); } }
         private bool _IsWithND;
 
@@ -123,17 +106,12 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         public int MaxAveNum { get => _MaxAveNum; set { _MaxAveNum = value; OnPropertyChanged(); } }
         private int _MaxAveNum = 10;
 
-        [DisplayName("SpectrumNdPosition")]
-        public int PortNum { get => _PortNum; set { _PortNum = value; OnPropertyChanged(); } }
-        private int _PortNum = 1;
-
-
-
+        // Confirmed position only. A saved drop-down selection is not a hardware reading.
+        internal int PortNum { get; set; } = -1;
 
         private readonly object _electricalInputsLock = new();
         private double _manualVoltage = 5;
-        private double _manualCurrent = 1;
-        private ManualCurrentInput? _manualCurrentInput;
+        private double _manualCurrentMilliamps = 1;
         private SmuReading? _smuReading;
 
         [JsonIgnore]
@@ -148,8 +126,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         [Browsable(false)]
         public double I
         {
-            get => ReadElectricalInputs().Current;
-            set => SetManualCurrent(value, inAmperes: null);
+            get => ReadElectricalInputs().CurrentMilliamps;
+            set => ManualCurrent = value;
         }
 
         [JsonProperty("V")]
@@ -165,86 +143,30 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             }
         }
 
-        [JsonIgnore]
+        [JsonProperty("I")]
         [DisplayName("SpectrumCurrent")]
         public double ManualCurrent
         {
-            get
+            get { lock (_electricalInputsLock) return _manualCurrentMilliamps; }
+            set
             {
-                lock (_electricalInputsLock)
-                {
-                    var inputs = ReadManualElectricalInputs();
-                    return UseLocalSpectrum ? inputs.NativeCurrentAmps : inputs.LegacyRemoteCurrent;
-                }
-            }
-            set => SetManualCurrent(value, UseLocalSpectrum);
-        }
-
-        internal void SetManualCurrent(double value, bool? inAmperes)
-        {
-            lock (_electricalInputsLock)
-            {
-                _manualCurrent = value;
-                _manualCurrentInput = inAmperes is bool amps ? new(value, amps) : null;
-                _smuReading = null;
-            }
-            OnPropertyChanged(nameof(ManualCurrent));
-            NotifyElectricalInputsChanged();
-        }
-
-        [JsonProperty("I")]
-        private double SerializedManualCurrent
-        {
-            get { lock (_electricalInputsLock) return _manualCurrentInput?.Value ?? _manualCurrent; }
-            set { lock (_electricalInputsLock) _manualCurrent = value; }
-        }
-
-        [JsonProperty("ManualCurrentInput", NullValueHandling = NullValueHandling.Ignore)]
-        private ManualCurrentInput? SerializedManualCurrentInput
-        {
-            get { lock (_electricalInputsLock) return _manualCurrentInput; }
-            set { lock (_electricalInputsLock) _manualCurrentInput = value; }
-        }
-
-        [OnDeserializing]
-        private void ResetManualCurrentInput(StreamingContext context)
-        {
-            lock (_electricalInputsLock)
-            {
-                // Populate can load a legacy configuration over a tagged value. I and ManualCurrentInput may arrive in either order.
-                _manualCurrent = _manualCurrentInput?.Value ?? _manualCurrent;
-                _manualCurrentInput = null;
-                _smuReading = null;
+                lock (_electricalInputsLock) { _manualCurrentMilliamps = value; _smuReading = null; }
+                OnPropertyChanged();
+                NotifyElectricalInputsChanged();
             }
         }
 
-        [OnDeserialized]
-        private void NotifyDeserializedManualCurrent(StreamingContext context)
-        {
-            OnPropertyChanged(nameof(ManualCurrent));
-            NotifyElectricalInputsChanged();
-        }
-
-        internal (double Voltage, double Current) ReadElectricalInputs()
-        {
-            var inputs = ReadEffectiveElectricalInputs();
-            return (inputs.Voltage, inputs.CurrentValue);
-        }
-
-        internal SpectrumElectricalInputs ReadEffectiveElectricalInputs()
+        internal (double Voltage, double CurrentMilliamps) ReadElectricalInputs()
         {
             SmuReading? reading;
-            SpectrumElectricalInputs manual;
+            (double Voltage, double CurrentMilliamps) manual;
             lock (_electricalInputsLock)
             {
                 reading = _smuReading;
-                manual = ReadManualElectricalInputs();
+                manual = (_manualVoltage, _manualCurrentMilliamps);
             }
             return reading?.IsCurrent() == true ? reading.Inputs : manual;
         }
-
-        private SpectrumElectricalInputs ReadManualElectricalInputs() =>
-            new(_manualVoltage, _manualCurrentInput?.Value ?? _manualCurrent, _manualCurrentInput?.InAmperes);
 
         internal void ApplySmuReadings(double? voltage, double? currentMilliamps, Func<bool> isCurrent,
             DeviceSMU? sourceDevice = null, SMUChannelType? sourceChannel = null)
@@ -253,7 +175,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             lock (_electricalInputsLock)
             {
                 if (voltage is double v && currentMilliamps is double i && double.IsFinite(v) && double.IsFinite(i))
-                    _smuReading = new(new(v, i, CurrentInAmperes: false), isCurrent,
+                    _smuReading = new((v, i), isCurrent,
                         sourceDevice == null ? null : new WeakReference<DeviceSMU>(sourceDevice), sourceChannel);
                 else if (_smuReading?.IsFrom(sourceDevice, sourceChannel) == true)
                     _smuReading = null;
@@ -268,27 +190,18 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             OnPropertyChanged(nameof(I));
         }
 
-        private sealed record SmuReading(SpectrumElectricalInputs Inputs, Func<bool> IsCurrent,
+        private sealed record SmuReading((double Voltage, double CurrentMilliamps) Inputs, Func<bool> IsCurrent,
             WeakReference<DeviceSMU>? SourceDevice, SMUChannelType? SourceChannel)
         {
             internal bool IsFrom(DeviceSMU? device, SMUChannelType? channel) => device != null && channel.HasValue
                 && SourceChannel == channel && SourceDevice?.TryGetTarget(out var target) == true && ReferenceEquals(target, device);
         }
 
-        private sealed record ManualCurrentInput(
-            [property: JsonProperty(Required = Required.Always)] double Value,
-            [property: JsonProperty(Required = Required.Always)] bool InAmperes);
-
-
     }
 
     public partial class DeviceSpectrum : DeviceService<ConfigSpectrum>
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(DeviceSpectrum));
-        private const double CorrectionSpectrumStart = 380d;
-        private const double CorrectionSpectrumEnd = 780d;
-        private const double CorrectionSpectrumInterval = 0.1d;
-        private const int CorrectionSpectrumPointCount = 4001;
         private const double CorrectionWavelengthTolerance = 1e-6;
         private const int CalibrationRestartDebounceMilliseconds = 1000;
         private const int CalibrationRestartCooldownMilliseconds = 4000;
@@ -1115,48 +1028,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             return ValidateCorrectionMagnitudeFile(stream);
         }
 
-        private static string? ValidateCorrectionMagnitudeFile(Stream stream)
-        {
-            const long headerSize = sizeof(ulong) + sizeof(float) + sizeof(int) + sizeof(ulong);
-            if (stream.Length < headerSize)
-                return $"新幅值标定文件格式错误：文件长度只有 {stream.Length} 字节。";
-
-            using var reader = new BinaryReader(stream, Encoding.UTF8, leaveOpen: true);
-            ulong declaredLength = reader.ReadUInt64();
-            float exposureTime = reader.ReadSingle();
-            _ = reader.ReadInt32();
-            ulong pointCount = reader.ReadUInt64();
-
-            if (declaredLength != (ulong)stream.Length)
-                return $"新幅值标定文件格式错误：文件头长度 {declaredLength} 与实际长度 {stream.Length} 不一致。";
-            if (!float.IsFinite(exposureTime) || exposureTime <= 0)
-                return $"新幅值标定文件格式错误：积分时间 {exposureTime} 无效。";
-            if (pointCount != CorrectionSpectrumPointCount)
-                return $"新幅值标定文件格式错误：运行时幅值标定要求 {CorrectionSpectrumPointCount} 点，实际为 {pointCount} 点。";
-
-            ulong expectedLength = checked((ulong)headerSize + pointCount * 2UL * sizeof(double));
-            if (expectedLength != (ulong)stream.Length)
-                return $"新幅值标定文件格式错误：{pointCount} 点应为 {expectedLength} 字节，实际为 {stream.Length} 字节。";
-
-            for (ulong index = 0; index < pointCount; index++)
-            {
-                double wavelength = reader.ReadDouble();
-                double expectedWavelength = CorrectionSpectrumStart + CorrectionSpectrumInterval * index;
-                if (!double.IsFinite(wavelength) || Math.Abs(wavelength - expectedWavelength) > CorrectionWavelengthTolerance)
-                {
-                    return $"新幅值标定文件格式错误：第 {index + 1} 个波长应为 {expectedWavelength:F1} nm，实际为 {wavelength:G17} nm。";
-                }
-            }
-
-            for (ulong index = 0; index < pointCount; index++)
-            {
-                double coefficient = reader.ReadDouble();
-                if (!double.IsFinite(coefficient))
-                    return $"新幅值标定文件格式错误：第 {index + 1} 个幅值系数无效。";
-            }
-
-            return null;
-        }
+        private static string? ValidateCorrectionMagnitudeFile(Stream stream) =>
+            SpectrumMagnitudeFile.ValidateCorrection(stream) is string error ? $"新幅值标定文件格式错误：{error}" : null;
 
         private static (double Start, double End, double Interval, int PointCount) ResolveCorrectionWavelengthMetadata(
             SpectumResultEntity entity,
@@ -1181,18 +1054,18 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                     $"数据库光谱波长元数据无效（Start={startValue}, End={endValue}, Interval={intervalValue}），拒绝猜测默认波长轴。");
             }
 
-            if (Math.Abs(start - CorrectionSpectrumStart) > CorrectionWavelengthTolerance ||
-                Math.Abs(end - CorrectionSpectrumEnd) > CorrectionWavelengthTolerance ||
-                Math.Abs(interval - CorrectionSpectrumInterval) > CorrectionWavelengthTolerance)
+            if (Math.Abs(start - SpectrumCalibrationGrid.Start) > CorrectionWavelengthTolerance ||
+                Math.Abs(end - SpectrumCalibrationGrid.End) > CorrectionWavelengthTolerance ||
+                Math.Abs(interval - SpectrumCalibrationGrid.Interval) > CorrectionWavelengthTolerance)
             {
                 throw new InvalidOperationException(
-                    $"幅值校正仅接受 {CorrectionSpectrumStart:F0}–{CorrectionSpectrumEnd:F0} nm、{CorrectionSpectrumInterval:F1} nm 间隔的服务结果；实际为 Start={start:G17}, End={end:G17}, Interval={interval:G17}。");
+                    $"幅值校正仅接受 {SpectrumCalibrationGrid.Start:F0}–{SpectrumCalibrationGrid.End:F0} nm、{SpectrumCalibrationGrid.Interval:F1} nm 间隔的服务结果；实际为 Start={start:G17}, End={end:G17}, Interval={interval:G17}。");
             }
 
-            if (availablePointCount < CorrectionSpectrumPointCount)
-                throw new InvalidOperationException($"相对光谱数据点数不足：需要 {CorrectionSpectrumPointCount} 点，实际 {availablePointCount} 点。");
+            if (availablePointCount < SpectrumCalibrationGrid.Count)
+                throw new InvalidOperationException($"相对光谱数据点数不足：需要 {SpectrumCalibrationGrid.Count} 点，实际 {availablePointCount} 点。");
 
-            return (CorrectionSpectrumStart, CorrectionSpectrumEnd, CorrectionSpectrumInterval, CorrectionSpectrumPointCount);
+            return (SpectrumCalibrationGrid.Start, SpectrumCalibrationGrid.End, SpectrumCalibrationGrid.Interval, SpectrumCalibrationGrid.Count);
         }
 
         internal bool TryValidateMeasurementCalibrationFiles(out string rejectionReason)
@@ -1229,10 +1102,14 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             }
         }
 
-        internal static string? ValidateMeasurementCalibrationFiles(string wavelengthPath, string magnitudePath)
+        internal static string? ValidateMeasurementCalibrationFiles(string wavelengthPath, string magnitudePath) =>
+            ValidateMeasurementCalibrationFiles(wavelengthPath, magnitudePath, out _);
+
+        internal static string? ValidateMeasurementCalibrationFiles(string wavelengthPath, string magnitudePath, out int wavelengthCount)
         {
             var errors = new List<string>();
             SpectrumCalibrationFileValidationResult wavelengthResult = SpectrumCalibrationFileValidator.ValidateWavelengthFile(wavelengthPath);
+            wavelengthCount = wavelengthResult.DataCount;
             if (!wavelengthResult.IsValid)
                 errors.Add(FormatCalibrationFileError(wavelengthResult, wavelengthPath));
 
@@ -1366,7 +1243,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             var cfwPort = optics.NdDevice;
             if (nd.HasConfiguredWheel && (SpectrumBackend.OpensLocally || cfwPort?.CfwBackend.OpensLocally == true))
             {
-                msgRecord = RunLocalNdCommand("SetPort", holeIndex, optics);
+                msgRecord = SwitchLocalCalibrationHole(holeIndex, optics);
                 return true;
             }
             if (nd.IsBingNDDevice)
@@ -1390,8 +1267,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 return true;
             }
 
-            msgRecord = DService.SendNdCommand(holeIndex, optics);
-            return true;
+            error = UseFilterWheelForPosition;
+            return false;
         }
 
         public void OpenCalibrationGroupWindow()
@@ -1399,8 +1276,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             var owner = Application.Current.GetActiveWindow();
             if (!TryAdmitConfigurationEdit(CaptureConfigurationTarget(), owner)) return;
             new SpectrumCalibrationGroupWindow(this) { Owner = owner, WindowStartupLocation = WindowStartupLocation.CenterOwner }.ShowDialog();
-            if (DisplayLazy.IsValueCreated)
-                DisplayLazy.Value.RefreshNDHoleMappings();
         }
 
         public bool ApplyActiveCalibrationGroup(bool restartService)

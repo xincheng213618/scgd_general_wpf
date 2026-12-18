@@ -39,6 +39,7 @@ namespace ColorVision.UI.Desktop.Marketplace
         private CancellationTokenSource? _refreshCancellation;
         private CancellationTokenSource? _detailRefreshCancellation;
         private PluginInfoVM? _installedDetailPlugin;
+        private long _installedMenuRevision;
         private Rect _compactBounds = Rect.Empty;
         private double _catalogColumnWidth;
         private double _catalogWindowChrome = 48;
@@ -411,10 +412,13 @@ namespace ColorVision.UI.Desktop.Marketplace
                 await RenderMarkdownAsync(webViewMarkdown, pluginInfoVM.PluginInfo?.ChangeLog, DesktopResources.MarketplaceChangelogEmpty, cancellationToken);
             }
 
-            if (TabControl1.SelectedIndex == 2 && !ReferenceEquals(_installedDetailPlugin, pluginInfoVM))
+            if (TabControl1.SelectedIndex == 2)
             {
+                long revision = MenuManager.GetInstance().Revision;
+                if (ReferenceEquals(_installedDetailPlugin, pluginInfoVM) && _installedMenuRevision == revision) return;
                 InitDetailInfo(pluginInfoVM);
                 _installedDetailPlugin = pluginInfoVM;
+                _installedMenuRevision = revision;
             }
 
         }
@@ -494,28 +498,27 @@ namespace ColorVision.UI.Desktop.Marketplace
 
             if (pluginInfoVM.PluginInfo.Assembly is Assembly assembly)
             {
-                Type[] types = assembly.GetTypes();
                 var features = new StackPanel();
-                foreach (Type type in types.Where(t => typeof(IMenuItem).IsAssignableFrom(t) && !t.IsAbstract && t.GetConstructor(Type.EmptyTypes) != null))
+                foreach (var action in MenuManager.GetInstance().GetVisibleActions(assembly, MenuItemConstants.MainWindowTarget, Application.Current?.MainWindow))
                 {
                     try
                     {
-                        if (Activator.CreateInstance(type) is IMenuItem menuItem)
-                        {
-                            string title = string.IsNullOrWhiteSpace(menuItem.Header) ? type.Name : menuItem.Header;
-                            string? description = type.GetCustomAttribute<DescriptionAttribute>()?.Description ?? menuItem.InputGestureText;
-                            features.Children.Add(CreateActionButton("\uE8A5", title, description, menuItem.Command));
-                        }
+                        string? description = action.SourceType.GetCustomAttribute<DescriptionAttribute>()?.Description ?? action.InputGestureText;
+                        var button = CreateActionButton("\uE8A5", action.Title, description, action.Command);
+                        button.CommandParameter = action.CommandParameter;
+                        button.CommandTarget = action.CommandTarget;
+                        features.Children.Add(button);
                     }
                     catch (Exception ex)
                     {
-                        log.Warn($"Create plugin IMenuItem failed: {type.FullName}: {ex.Message}");
+                        log.Warn($"Build plugin action from {action.SourceType.FullName} failed.", ex);
                     }
                 }
                 AddSection(DesktopResources.MarketplaceFeatureActions, features);
 
+                var types = AssemblyService.Instance.GetTypes(assembly);
                 var shortcuts = new StackPanel();
-                foreach (Type type in types.Where(t => typeof(IFeatureLauncher).IsAssignableFrom(t) && !t.IsAbstract))
+                foreach (Type type in types.Where(t => t.IsClass && !t.IsAbstract && !t.ContainsGenericParameters && typeof(IFeatureLauncher).IsAssignableFrom(t)))
                 {
                     try
                     {
@@ -542,12 +545,23 @@ namespace ColorVision.UI.Desktop.Marketplace
                 AddSection(DesktopResources.MarketplaceShortcuts, shortcuts);
 
                 var settings = new StackPanel();
-                foreach (Type type in types.Where(t => typeof(IConfig).IsAssignableFrom(t) && !t.IsAbstract))
+                foreach (Type type in types.Where(t => t.IsClass && !t.IsAbstract && !t.ContainsGenericParameters && typeof(IConfig).IsAssignableFrom(t)))
                 {
                     try
                     {
-                        IConfig config = ConfigHandler.GetInstance().GetRequiredService(type);
-                        var command = new RelayCommand(_ => new PropertyEditorWindow(config).Show());
+                        var command = new RelayCommand(_ =>
+                        {
+                            try
+                            {
+                                var config = (ConfigService.Instance ?? ConfigHandler.GetInstance()).GetRequiredService(type);
+                                new PropertyEditorWindow(config).Show();
+                            }
+                            catch (Exception ex)
+                            {
+                                log.Warn($"Open plugin configuration {type.FullName} failed.", ex);
+                                MessageBox.Show(this, ex.GetBaseException().Message, Title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                            }
+                        });
                         string? displayName = type.GetCustomAttribute<DisplayNameAttribute>()?.DisplayName;
                         string title = string.IsNullOrWhiteSpace(displayName) ? type.Name : displayName;
                         string? description = title != type.Name ? type.Name : type.GetCustomAttribute<DescriptionAttribute>()?.Description;

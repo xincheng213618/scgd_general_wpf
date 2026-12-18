@@ -22,9 +22,10 @@ namespace ColorVision.ImageEditor.Draw
         private double _DefalutRadius = 30;
     }
 
-    public class CircleManager : DragDrawingToolBase
+    public class CircleManager : DragDrawingToolBase, IContinuousDrawingTool
     {
         public CircleManagerConfig Config { get; set; } = new CircleManagerConfig();
+        bool IContinuousDrawingTool.IsContinuous { get => Config.IsContinuous; set => Config.IsContinuous = value; }
 
         public CircleManager(DrawEditorContext context) : base(context)
         {

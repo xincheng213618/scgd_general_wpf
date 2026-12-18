@@ -1,5 +1,4 @@
 using System;
-using System.ComponentModel;
 using System.Windows.Forms;
 using FlowEngineLib.Base;
 
@@ -8,8 +7,6 @@ namespace FlowEngineLib.Node.Camera;
 public class FormCommCameraProperty : Form, ILoopFormProperty
 {
 	private DialogLoopProperty<CommCameraNodeProperty> dialog;
-
-	private IContainer components;
 
 	private TextBox textBox_poi_filter;
 
@@ -125,15 +122,6 @@ public class FormCommCameraProperty : Form, ILoopFormProperty
 			textBox_poi_filter.Text = dataGridView1.SelectedRows[0].Cells[6].Value.ToString();
 			textBox_poi_revise.Text = dataGridView1.SelectedRows[0].Cells[7].Value.ToString();
 		}
-	}
-
-	protected override void Dispose(bool disposing)
-	{
-		if (disposing && components != null)
-		{
-			components.Dispose();
-		}
-		base.Dispose(disposing);
 	}
 
 	private void InitializeComponent()

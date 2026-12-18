@@ -1,10 +1,6 @@
-using ColorVision.UI;
 using Conoscope.Core;
 using OpenCvSharp;
 using System.Globalization;
-using System.Reflection;
-using System.Runtime.ExceptionServices;
-using Point = System.Windows.Point;
 
 namespace Conoscope.Tests;
 
@@ -12,14 +8,13 @@ namespace Conoscope.Tests;
 public sealed class ConoscopeCrossSectionWorkflowTests
 {
     [Fact]
-    public void FixedCoordinatesFreezeValuesAndKeepProjectionAndAxisMeaningDistinct()
+    public Task FixedCoordinatesFreezeValuesAndKeepProjectionAndAxisMeaningDistinct()
     {
-        WithView(view =>
+        return WithView(view =>
         {
-            view.State.CoordinateSystem = ConoscopeCoordinateSystem.HorizontalVertical;
+            view.cbImageCoordinateSystem.SelectedIndex = 1;
             view.SetReferenceMode(ConoscopeCoordinateReferenceMode.FixedHorizontal);
             view.SetReferenceValue(20);
-            Invoke(view, "UpdateHorizontalVerticalReference");
             ConoscopeCurveSnapshot first = Assert.IsType<ConoscopeCurveSnapshot>(view.CreateCurrentCurveSnapshot());
             Assert.Equal("HorizontalVertical:V-degrees", first.AxisKey);
             Assert.Contains("SourceXYZ=Bilinear", first.Metadata);
@@ -32,7 +27,6 @@ public sealed class ConoscopeCrossSectionWorkflowTests
             Assert.Equal(1260, original, 6); // H=20,V=0 -> source (160,120), Y=x+2y+860.
 
             view.SetReferenceValue(-20);
-            Invoke(view, "UpdateHorizontalVerticalReference");
             ConoscopeCurveSnapshot moved = view.CreateCurrentCurveSnapshot()!;
             Assert.True(first.IsCompatibleWith(moved));
             Assert.Equal(1180, moved.Values[600], 6);
@@ -40,32 +34,30 @@ public sealed class ConoscopeCrossSectionWorkflowTests
             Assert.Equal(original, first.Values[600]);
 
             view.SetReferenceMode(ConoscopeCoordinateReferenceMode.FixedVertical);
-            Invoke(view, "UpdateHorizontalVerticalReference");
             Assert.False(first.IsCompatibleWith(view.CreateCurrentCurveSnapshot()!));
             view.SetReferenceMode(ConoscopeCoordinateReferenceMode.FixedHorizontal);
-            view.State.CoordinateSystem = ConoscopeCoordinateSystem.NorthPolar;
-            Invoke(view, "UpdateHorizontalVerticalReference");
+            view.cbImageCoordinateSystem.SelectedIndex = 2;
             Assert.False(first.IsCompatibleWith(view.CreateCurrentCurveSnapshot()!));
         });
     }
 
     [Fact]
-    public void CurrentHvExportMatchesLiveSamplingAndPreservesGapsInCommaDecimalCulture()
+    public Task CurrentHvExportMatchesLiveSamplingAndPreservesGapsInCommaDecimalCulture()
     {
-        WithView(view =>
+        return WithView(view =>
         {
-            view.State.CoordinateSystem = ConoscopeCoordinateSystem.EastPolar;
+            view.cbImageCoordinateSystem.SelectedIndex = 3;
             view.SetReferenceMode(ConoscopeCoordinateReferenceMode.FixedVertical);
             view.SetReferenceValue(-23.45);
-            Invoke(view, "UpdateHorizontalVerticalReference");
             ConoscopeCurveSnapshot snapshot = view.CreateCurrentCurveSnapshot()!;
-            var context = (ConoscopeExportContext)Invoke(view, "CreateExportContext")!;
+            var context = view.CreateExportContext();
             string file = System.IO.Path.GetTempFileName();
             try
             {
                 CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo("de-DE");
-                Invoke(view, "WriteHorizontalVerticalCsv", file, ExportChannel.Y, context, -23.45,
-                    new ConoscopeCrossSectionExportOptions { StepDegrees = 0.1, DecimalPlaces = 8, IncludeMetadata = true });
+                ConoscopeExportService.ExportHorizontalVerticalCrossSection(file, ExportChannel.Y, context,
+                    ConoscopeCoordinateSystem.EastPolar, ConoscopeFixedAxis.Vertical, -23.45,
+                    new() { StepDegrees = 0.1, DecimalPlaces = 8, IncludeMetadata = true }, "input.cvraw", "metadata");
                 string[] lines = System.IO.File.ReadAllLines(file);
                 Assert.Contains(lines, line => line.Contains("EastPolar", StringComparison.Ordinal));
                 Assert.Contains(lines, line => line.Contains("V=-23.45", StringComparison.Ordinal));
@@ -87,13 +79,13 @@ public sealed class ConoscopeCrossSectionWorkflowTests
     }
 
     [Fact]
-    public void InvalidInputsCannotChangeFixedAngleOrEnableHvInPolar()
+    public Task InvalidInputsCannotChangeFixedAngleOrEnableHvInPolar()
     {
-        WithView(view =>
+        return WithView(view =>
         {
             view.SetReferenceMode(ConoscopeCoordinateReferenceMode.FixedHorizontal);
             Assert.Equal(ConoscopeCoordinateReferenceMode.AzimuthLine, view.State.CoordinateAxis.ReferenceMode);
-            view.State.CoordinateSystem = ConoscopeCoordinateSystem.HorizontalVertical;
+            view.cbImageCoordinateSystem.SelectedIndex = 1;
             view.SetReferenceMode(ConoscopeCoordinateReferenceMode.FixedHorizontal);
             view.SetReferenceValue(12.5);
             view.SetReferenceValue(double.NaN);
@@ -107,56 +99,22 @@ public sealed class ConoscopeCrossSectionWorkflowTests
     [Fact]
     public void MissingSourceNumbersRemainGapsForDerivedChannels()
     {
-        WithView(view =>
-        {
-            var sample = new ConoscopeHorizontalVerticalSample(0, 0, 0, 120, 120,
-                new ConoscopeXyzValue(double.NaN, 20, 10), true);
-            foreach (ExportChannel channel in new[] { ExportChannel.CieX, ExportChannel.CieY, ExportChannel.CieU, ExportChannel.CieV, ExportChannel.ColorDifference })
-                Assert.True(double.IsNaN((double)Invoke(view, "GetHorizontalVerticalValue", sample, channel)!));
-            Assert.Equal(20d, Invoke(view, "GetHorizontalVerticalValue", sample, ExportChannel.Y));
-            var infinite = sample with { Xyz = new ConoscopeXyzValue(10, double.PositiveInfinity, 10) };
-            Assert.True(double.IsNaN((double)Invoke(view, "GetHorizontalVerticalValue", infinite, ExportChannel.Y)!));
-        });
+        var sample = new ConoscopeHorizontalVerticalSample(0, 0, 0, 120, 120, new(double.NaN, 20, 10), true);
+        foreach (ExportChannel channel in new[] { ExportChannel.CieX, ExportChannel.CieY, ExportChannel.CieU, ExportChannel.CieV, ExportChannel.ColorDifference })
+            Assert.True(double.IsNaN(ConoscopeHorizontalVerticalCrossSection.GetValue(sample, channel, default)));
+        Assert.Equal(20d, ConoscopeHorizontalVerticalCrossSection.GetValue(sample, ExportChannel.Y, default));
+        var infinite = sample with { Xyz = new ConoscopeXyzValue(10, double.PositiveInfinity, 10) };
+        Assert.True(double.IsNaN(ConoscopeHorizontalVerticalCrossSection.GetValue(infinite, ExportChannel.Y, default)));
     }
 
-    private static object? Invoke(ConoscopeView view, string name, params object[] args)
-        => typeof(ConoscopeView).GetMethod(name, BindingFlags.NonPublic | BindingFlags.Instance)!.Invoke(view, args);
-
-    private static void WithView(Action<ConoscopeView> action)
+    private static Task WithView(Action<ConoscopeView> action) => ConoscopeTestWorkspace.Run(() =>
     {
-        Exception? failure = null;
-        Thread thread = new(() =>
-        {
-            IConfigService previous = ConfigService.Instance;
-            try
-            {
-                ConfigService.SetInstance(new MemoryConfig());
-                using ConoscopeView view = new();
-                var document = (ConoscopeDocument)typeof(ConoscopeView).GetField("document", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(view)!;
-                Mat y = new(241, 241, MatType.CV_32FC1);
-                for (int row = 0; row < 241; row++)
-                    for (int col = 0; col < 241; col++) y.Set(row, col, (float)(col + 2 * row + 860));
-                typeof(ConoscopeDocument).GetProperty(nameof(ConoscopeDocument.Y))!.SetValue(document, y);
-                typeof(ConoscopeView).GetField("sourceImageCenter", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(view, new Point(120, 120));
-                typeof(ConoscopeView).GetField("sourcePixelsPerDegree", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(view, 2d);
-                action(view);
-            }
-            catch (Exception ex) { failure = ex; }
-            finally { ConfigService.SetInstance(previous); }
-        });
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-        Assert.True(thread.Join(TimeSpan.FromSeconds(30)), "Cross-section workflow did not finish.");
-        if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
-    }
-
-    private sealed class MemoryConfig : IConfigService
-    {
-        private readonly Dictionary<Type, IConfig> values = new();
-        public IConfig GetRequiredService(Type type) => values.TryGetValue(type, out IConfig? value) ? value : values[type] = (IConfig)Activator.CreateInstance(type)!;
-        public T GetRequiredService<T>() where T : IConfig => (T)GetRequiredService(typeof(T));
-        public void SaveConfigs() { }
-        public void LoadConfigs() { }
-        public void Save<T>() where T : IConfig { }
-    }
+        using ConoscopeView view = new();
+        const int size = 240;
+        Mat y = new(size, size, MatType.CV_32FC1);
+        for (int row = 0; row < size; row++)
+            for (int col = 0; col < size; col++) y.Set(row, col, (float)(col + 2 * row + 860));
+        ConoscopeTestWorkspace.SetDocumentProperty(view, nameof(ConoscopeDocument.Y), y);
+        action(view);
+    });
 }

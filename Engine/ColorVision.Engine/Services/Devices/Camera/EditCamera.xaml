@@ -6,7 +6,7 @@
         xmlns:controls="clr-namespace:ColorVision.Themes.Controls;assembly=ColorVision.Themes"
         xmlns:hc="https://handyorg.github.io/handycontrol"
         Title="{x:Static properties:Resources.TitleEditCameraConfig}"
-        Width="650" Height="460" MinWidth="580" MinHeight="320" WindowStartupLocation="CenterOwner"
+        Width="650" Height="500" MinWidth="580" MinHeight="320" WindowStartupLocation="CenterOwner"
         Background="{DynamicResource GlobalBackground}" SnapsToDevicePixels="True" UseLayoutRounding="True"
         Initialized="Window_Initialized">
     <Window.Resources>

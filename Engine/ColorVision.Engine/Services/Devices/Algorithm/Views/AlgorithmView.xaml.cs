@@ -4,7 +4,6 @@ using ColorVision.Common.Utilities;
 using ColorVision.Database;
 using ColorVision.Engine.Services.Results;
 using ColorVision.ImageEditor;
-using ColorVision.ImageEditor.Algorithms;
 using ColorVision.UI;
 using ColorVision.UI.Sorts;
 using log4net;
@@ -12,7 +11,6 @@ using SqlSugar;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -31,15 +29,13 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
     public partial class AlgorithmView : UserControl, IDisposable, IActiveDocumentStatusProvider
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(AlgorithmView));
-        private static readonly Lazy<Task> RuntimePreparation = new(() => Task.Run(PrepareDefaultRuntime));
         private bool _isInitialized;
         private bool _isInitializing;
         private volatile bool _isDisposed;
         private readonly AlgorithmResultPresenter _resultPresenter = new(clearImageOnSelection: false);
         private readonly IDisposable? _resultSubscription;
         private readonly ResultImagePlaceholderCache _resultImagePlaceholderCache = new();
-        private readonly ViewAlgorithmConfig _historyConfig;
-        private readonly ResultHistoryCollection<ViewResultAlg> _viewResults;
+        private readonly ResultHistoryCollection<ViewResultAlg> _viewResults = new(result => result.Id);
 
         private DeviceAlgorithm? Device { get; }
 
@@ -66,35 +62,19 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
 
         internal AlgorithmView(DeviceAlgorithm? device, bool deferInitialization)
         {
-            _historyConfig = Config;
-            _viewResults = new ResultHistoryCollection<ViewResultAlg>(result => result.Id, _historyConfig.MaxHistoryCount);
-            _historyConfig.PropertyChanged += HistoryConfig_PropertyChanged;
             Device = device;
             if (Device != null)
                 _resultSubscription = ResultMessageBus.Default.Subscribe(message => _ = ProcessResultAsync(message));
 
             if (deferInitialization)
             {
-                // Overlap the shared algorithm catalog with dock restoration. Only the UI thread creates the editor.
-                _ = RuntimePreparation.Value;
+                // A standalone host can create a shell without generating device cards.
+                _ = DeviceImageRuntime.Preparation.Value;
                 Loaded += View_Loaded;
                 IsVisibleChanged += View_IsVisibleChanged;
             }
             else
                 EnsureInitialized();
-        }
-
-        private static void PrepareDefaultRuntime()
-        {
-            try
-            {
-                _ = ImageAlgorithmPlatform.Runtime;
-            }
-            catch (Exception ex)
-            {
-                // ImageView reads the same Lazy and will still surface its original failure on first use.
-                log.Warn("Could not prepare the default image algorithm runtime.", ex);
-            }
         }
 
         private void View_Loaded(object sender, RoutedEventArgs e)
@@ -201,17 +181,6 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
         }
 
         public ObservableCollection<ViewResultAlg> ViewResults => _viewResults;
-
-        private void HistoryConfig_PropertyChanged(object? sender, PropertyChangedEventArgs e)
-        {
-            if (_isDisposed || e.PropertyName != nameof(ResultViewConfig.MaxHistoryCount)) return;
-            void ApplyLimit()
-            {
-                if (!_isDisposed) _viewResults.MaxCount = _historyConfig.MaxHistoryCount;
-            }
-            if (Dispatcher.CheckAccess()) ApplyLimit();
-            else Dispatcher.BeginInvoke(ApplyLimit);
-        }
 
         private void Button_Click(object sender, RoutedEventArgs e)
         {
@@ -488,7 +457,6 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
 
             _isDisposed = true;
             _resultPresenter.Invalidate();
-            _historyConfig.PropertyChanged -= HistoryConfig_PropertyChanged;
             Loaded -= View_Loaded;
             IsVisibleChanged -= View_IsVisibleChanged;
 
@@ -523,7 +491,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
             if (GetHistoryEndpoint() is not { } endpoint) return;
             using var db = endpoint.CreateDbClient();
             var query = db.Queryable<AlgResultMasterModel>().OrderBy(x => x.Id, OrderByType.Desc);
-            var dbList = Config.Count > 0 ? query.Take(Config.Count).ToList() : query.ToList();
+            var dbList = query.Take(ViewConfigBase.RecentQueryCount).ToList();
             var results = AlgorithmResultHistory.CreateViews(dbList, db, endpoint);
             ViewResults.Clear();
             _viewResults.QueryResults.AddRange(results);
@@ -537,8 +505,13 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
             {
                 BatchConverter = rows => AlgorithmResultHistory.CreateViews(rows, db, endpoint)
             };
-            GenericQueryWindow genericQueryWindow = new(genericQuery) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
-            genericQueryWindow.ShowDialog();
+            GenericQueryWindow.ShowFor(genericQuery, new()
+            {
+                Title = Properties.Resources.CreateDeviceTypeAlgorithm,
+                QuickFields = [nameof(AlgResultMasterModel.BatchId), nameof(AlgResultMasterModel.TName)],
+                PreviewFields = [nameof(AlgResultMasterModel.Id), nameof(AlgResultMasterModel.BatchId), nameof(AlgResultMasterModel.TName),
+                    nameof(AlgResultMasterModel.DeviceCode), nameof(AlgResultMasterModel.ResultCode), nameof(AlgResultMasterModel.CreateDate)]
+            });
         }
 
         private static MySqlConnectedEndpoint? GetHistoryEndpoint()

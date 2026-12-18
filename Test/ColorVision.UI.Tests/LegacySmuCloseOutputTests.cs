@@ -270,35 +270,26 @@ public sealed class LegacySmuCloseOutputTests
         internal RecordingStartNode Start { get; }
         internal IEnumerable<MQActionEvent> Closures => Start.Published.Where(message => message.EventName == "CloseOutput");
 
-        internal (CVStartCFC Action, CVMQTTRequest Request) StartRun(string serialNumber)
+        internal (CVStartCFC Action, CVMQTTRequest Request, Task<FlowRunResult> Completion) StartRun(string serialNumber)
         {
-            Assert.True(control.TryStartNode(Start.NodeName, serialNumber));
+            var run = control.StartReadyRun(Start.NodeName, serialNumber);
             CVStartCFC action = Assert.IsType<CVStartCFC>(Start.GetCFC(serialNumber));
             CVMQTTRequest request = Assert.Single(Start.Published.Where(message => message.EventName != "CloseOutput")
                 .Select(ReadRequest), message => message.SerialNumber == serialNumber);
-            return (action, request);
+            return (action, request, run.Completion);
         }
 
-        internal void Complete((CVStartCFC Action, CVMQTTRequest Request) run, JObject result)
+        internal void Complete((CVStartCFC Action, CVMQTTRequest Request, Task<FlowRunResult> Completion) run, JObject result)
         {
             CVMQTTRequest request = run.Request;
-            var finished = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
-            FlowEngineEventHandler handler = (_, args) =>
+            Assert.True(node.DoServerStatusRecv(new CVBaseDataFlowResp
             {
-                if (args.SerialNumber == request.SerialNumber) finished.TrySetResult(args);
-            };
-            control.Finished += handler;
-            try
-            {
-                Assert.True(node.DoServerStatusRecv(new CVBaseDataFlowResp
-                {
-                    Code = 0, Message = "ok", Version = request.Version, ServiceName = request.ServiceCode,
-                    DeviceNodeCode = node.NodeID, EventName = request.EventName, SerialNumber = request.SerialNumber,
-                    MsgID = request.MsgID, Data = result, SendTime = DateTime.Now, ZIndex = request.ZIndex,
-                }));
-                Assert.Equal(StatusTypeEnum.Completed, finished.Task.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult().Status);
-            }
-            finally { control.Finished -= handler; }
+                Code = 0, Message = "ok", Version = request.Version, ServiceName = request.ServiceCode,
+                DeviceNodeCode = node.NodeID, EventName = request.EventName, SerialNumber = request.SerialNumber,
+                MsgID = request.MsgID, Data = result, SendTime = DateTime.Now, ZIndex = request.ZIndex,
+            }));
+            var outcome = run.Completion.WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
+            Assert.Equal((request.SerialNumber, FlowStatus.Completed), (outcome.SerialNumber, outcome.Status));
         }
 
         public void Dispose()

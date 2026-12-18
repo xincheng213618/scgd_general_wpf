@@ -1,7 +1,9 @@
 using ColorVision.Engine.Services.Devices.CfwPort.Local;
+using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Themes;
 using ColorVision.UI;
 using System;
+using System.Linq;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
@@ -21,10 +23,11 @@ public partial class EditCfwPort : Window
         Draft = CfwPortConfigurationDraft.From(device.Config, device.DisplayConfig);
         InitializeComponent();
         this.ApplyCaption();
+        WheelCountSelector.ItemsSource = new[] { 1, 2 };
         DataContext = Draft;
         AddFields(LocalModeField, nameof(Draft.UseLocalCfwPort));
         AddFields(AutoConnectField, nameof(Draft.IsAutoOpen));
-        AddFields(DeviceFields, nameof(Draft.SzComName), nameof(Draft.BaudRate), nameof(Draft.Timeout), nameof(Draft.Ports), nameof(Draft.RetryCount), nameof(Draft.Delay));
+        AddFields(DeviceFields, nameof(Draft.SzComName), nameof(Draft.BaudRate), nameof(Draft.Timeout), nameof(Draft.Ports), nameof(Draft.RetryCount));
         AddFields(LicenseFields, nameof(Draft.SN));
     }
 
@@ -48,6 +51,19 @@ public partial class EditCfwPort : Window
             return;
         }
         if (!device.TryAdmitConfigurationEdit(OpeningTarget, this)) return;
+        if (Draft.WheelCount == 2 && Validation.GetHasError(SecondWheelStartBox))
+        {
+            StatusText.Text = EngineLocalization.Get("第二轮起始孔位必须大于 0 且小于总孔位数。");
+            return;
+        }
+        var camera = Draft.WheelCount == 2 && !string.IsNullOrWhiteSpace(Draft.SN)
+            ? PhyCameraManager.Current?.PhyCameras.FirstOrDefault(item => item.Code == Draft.SN)
+            : null;
+        if (Draft.ValidateWheelLayout(camera?.Config.FilterWheelConfig?.HoleMapping?.Select(hole => hole.HoleIndex)) is string layoutError)
+        {
+            StatusText.Text = layoutError;
+            return;
+        }
         if (Draft.UseLocalCfwPort)
         {
             try { LocalCfwPortConnection.From(Draft).Validate(); }

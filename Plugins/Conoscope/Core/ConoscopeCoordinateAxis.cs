@@ -360,11 +360,7 @@ namespace Conoscope.Core
         }
 
         public static (Point Start, Point End) GetAzimuthLineEndpoints(Point center, double radius, double angle)
-        {
-            Point positive = GetPointOnAxis(center, radius, angle);
-            Point negative = new Point(center.X - (positive.X - center.X), center.Y - (positive.Y - center.Y));
-            return (positive, negative);
-        }
+            => ConoscopeSourceGeometry.Diameter(center, radius, angle);
 
         private void DrawMask(DrawingContext dc, Geometry innerGeometry)
         {
@@ -572,7 +568,7 @@ namespace Conoscope.Core
             double azimuthStep = Math.Max(1, Attribute.AzimuthStep);
             for (double angle = 0; angle < 360; angle += azimuthStep)
             {
-                grid.Children.Add(new LineGeometry(center, GetPointOnAxis(center, AxisRadius, angle)));
+                grid.Children.Add(new LineGeometry(center, ConoscopeSourceGeometry.PointOnCircle(center, AxisRadius, angle)));
             }
 
             grid.Freeze();
@@ -665,7 +661,7 @@ namespace Conoscope.Core
         {
             double ratio = Ratio <= double.Epsilon ? 1 : Ratio;
             double radians = angle * Math.PI / 180;
-            Point labelPoint = GetPointOnAxis(center, Math.Max(0, AxisRadius - 8 / ratio), angle);
+            Point labelPoint = ConoscopeSourceGeometry.PointOnCircle(center, Math.Max(0, AxisRadius - 8 / ratio), angle);
             string text = $"{angle:F0}°";
             FormattedText formattedText = CreateFormattedText(text, Attribute.TextBrush);
             // Anchor the label toward the circle interior so a fitted image keeps cardinal labels visible.
@@ -719,12 +715,6 @@ namespace Conoscope.Core
             }
 
             return AxisRadius * radiusAngle / Attribute.MaxAngle;
-        }
-
-        private static Point GetPointOnAxis(Point center, double radius, double angle)
-        {
-            double radians = angle * Math.PI / 180.0;
-            return new Point(center.X + radius * Math.Cos(radians), center.Y - radius * Math.Sin(radians));
         }
 
         private static double GetAzimuthAngle(Point center, Point point)

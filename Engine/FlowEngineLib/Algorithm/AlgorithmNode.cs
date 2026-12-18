@@ -1,5 +1,4 @@
 using FlowEngineLib.Base;
-using log4net;
 using ST.Library.UI.NodeEditor;
 
 namespace FlowEngineLib.Algorithm;
@@ -7,8 +6,6 @@ namespace FlowEngineLib.Algorithm;
 [STNode("Algorithm", CategoryOrder = 320)]
 public class AlgorithmNode : CVBaseServerNode
 {
-	private static readonly ILog logger = LogManager.GetLogger(typeof(AlgorithmNode));
-
 	private AlgorithmType _Algorithm;
 
 	private string _POITempName;

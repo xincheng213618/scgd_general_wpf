@@ -99,16 +99,15 @@ public sealed partial class PostProcessDatabaseAffinityTests
             Assert.Single(node.GetAllInputOptions(), option => option.DataType == typeof(CVStartCFC)), false));
         Assert.Equal(ConnectionStatus.Connected, Assert.Single(node.GetAllOutputOptions(), option => option.DataType == typeof(CVStartCFC))
             .ConnectOption(end.m_in_start, false));
-        var completed = new TaskCompletionSource<FlowEngineEventArgs>(TaskCreationOptions.RunContinuationsAsynchronously);
         using var engine = new FlowEngineControl(graph, false, new FlowNodeManager());
-        engine.Finished += (_, args) => completed.TrySetResult(args);
         fixture.Device.Config.SendTopic = node.GetSendTopic();
         fixture.Device.Config.SubscribeTopic = node.GetRecvTopic();
         MQActionEvent? sent = null;
         start.OnPublish = message => sent = message;
         Task presented = fixture.ObserveNextResult();
 
-        Assert.True(engine.TryStartNode(start.NodeName, "flow-request-serial"));
+        var run = await engine.StartAsync(start.NodeName, "flow-request-serial");
+        Assert.True(run.Started);
         CVMQTTRequest request = JsonConvert.DeserializeObject<CVMQTTRequest>(Assert.IsType<MQActionEvent>(sent).Message)!;
         Assert.Equal("MTF", request.EventName);
         string replyTopic = Assert.Single(start.SubscribedTopics, topic => topic == node.GetRecvTopic());
@@ -119,7 +118,7 @@ public sealed partial class PostProcessDatabaseAffinityTests
         else fixture.Device.DService.ServiceToken = "rotated-after-flow-dispatch";
 
         Assert.True(node.DoServerStatusRecv(Response()));
-        Assert.Equal(StatusTypeEnum.Completed, (await completed.Task.WaitAsync(LiveResultDeadline)).Status);
+        Assert.Equal(FlowStatus.Completed, (await run.Completion.WaitAsync(LiveResultDeadline)).Status);
         Assert.False(node.DoServerStatusRecv(Response()));
         if (reconnect)
         {

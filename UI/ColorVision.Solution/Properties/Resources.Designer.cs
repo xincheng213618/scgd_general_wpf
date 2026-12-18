@@ -205,15 +205,6 @@ namespace ColorVision.Solution.Properties {
         }
         
         /// <summary>
-        ///   查找类似 编辑信息 的本地化字符串。
-        /// </summary>
-        public static string EditInfo {
-            get {
-                return ResourceManager.GetString("EditInfo", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 编辑解决方案 的本地化字符串。
         /// </summary>
         public static string EditSolution {
@@ -268,29 +259,11 @@ namespace ColorVision.Solution.Properties {
         }
         
         /// <summary>
-        ///   查找类似 登录/切换 的本地化字符串。
-        /// </summary>
-        public static string LoginOrSwitch {
-            get {
-                return ResourceManager.GetString("LoginOrSwitch", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 添加(_D) 的本地化字符串。
         /// </summary>
         public static string MenuAdd {
             get {
                 return ResourceManager.GetString("MenuAdd", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 应用窗口布局 的本地化字符串。
-        /// </summary>
-        public static string MenuApplyLayout {
-            get {
-                return ResourceManager.GetString("MenuApplyLayout", resourceCulture);
             }
         }
         
@@ -336,24 +309,6 @@ namespace ColorVision.Solution.Properties {
         public static string MenuResetLayout {
             get {
                 return ResourceManager.GetString("MenuResetLayout", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 保存窗口布局 的本地化字符串。
-        /// </summary>
-        public static string MenuSaveLayout {
-            get {
-                return ResourceManager.GetString("MenuSaveLayout", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 多图浏览器 的本地化字符串。
-        /// </summary>
-        public static string MultiImageViewer {
-            get {
-                return ResourceManager.GetString("MultiImageViewer", resourceCulture);
             }
         }
         
@@ -561,15 +516,6 @@ namespace ColorVision.Solution.Properties {
         public static string Sign_in {
             get {
                 return ResourceManager.GetString("Sign_in", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 退出 的本地化字符串。
-        /// </summary>
-        public static string Sign_out {
-            get {
-                return ResourceManager.GetString("Sign_out", resourceCulture);
             }
         }
         
@@ -1213,159 +1159,6 @@ namespace ColorVision.Solution.Properties {
         }
         
         /// <summary>
-        ///   查找类似 目录 的本地化字符串。
-        /// </summary>
-        public static string Sol_FileInfo_Dir {
-            get {
-                return ResourceManager.GetString("Sol_FileInfo_Dir", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 存在 的本地化字符串。
-        /// </summary>
-        public static string Sol_FileInfo_Exists {
-            get {
-                return ResourceManager.GetString("Sol_FileInfo_Exists", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 扩展名 的本地化字符串。
-        /// </summary>
-        public static string Sol_FileInfo_Ext {
-            get {
-                return ResourceManager.GetString("Sol_FileInfo_Ext", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 文件名: 的本地化字符串。
-        /// </summary>
-        public static string Sol_FileInfo_FileNameLabel {
-            get {
-                return ResourceManager.GetString("Sol_FileInfo_FileNameLabel", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 文件大小 的本地化字符串。
-        /// </summary>
-        public static string Sol_FileInfo_FileSize {
-            get {
-                return ResourceManager.GetString("Sol_FileInfo_FileSize", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 高度 的本地化字符串。
-        /// </summary>
-        public static string Sol_FileInfo_Height {
-            get {
-                return ResourceManager.GetString("Sol_FileInfo_Height", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 修改时间 的本地化字符串。
-        /// </summary>
-        public static string Sol_FileInfo_Modified {
-            get {
-                return ResourceManager.GetString("Sol_FileInfo_Modified", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 修改时间: 的本地化字符串。
-        /// </summary>
-        public static string Sol_FileInfo_ModLabel {
-            get {
-                return ResourceManager.GetString("Sol_FileInfo_ModLabel", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 文件名 的本地化字符串。
-        /// </summary>
-        public static string Sol_FileInfo_Name {
-            get {
-                return ResourceManager.GetString("Sol_FileInfo_Name", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 文件路径 的本地化字符串。
-        /// </summary>
-        public static string Sol_FileInfo_Path {
-            get {
-                return ResourceManager.GetString("Sol_FileInfo_Path", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 路径: 的本地化字符串。
-        /// </summary>
-        public static string Sol_FileInfo_PathLabel {
-            get {
-                return ResourceManager.GetString("Sol_FileInfo_PathLabel", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 分辨率: 的本地化字符串。
-        /// </summary>
-        public static string Sol_FileInfo_ResLabel {
-            get {
-                return ResourceManager.GetString("Sol_FileInfo_ResLabel", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 分辨率 的本地化字符串。
-        /// </summary>
-        public static string Sol_FileInfo_Resolution {
-            get {
-                return ResourceManager.GetString("Sol_FileInfo_Resolution", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 大小 的本地化字符串。
-        /// </summary>
-        public static string Sol_FileInfo_Size {
-            get {
-                return ResourceManager.GetString("Sol_FileInfo_Size", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 大小: 的本地化字符串。
-        /// </summary>
-        public static string Sol_FileInfo_SizeLabel {
-            get {
-                return ResourceManager.GetString("Sol_FileInfo_SizeLabel", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 未知 的本地化字符串。
-        /// </summary>
-        public static string Sol_FileInfo_Unknown {
-            get {
-                return ResourceManager.GetString("Sol_FileInfo_Unknown", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 宽度 的本地化字符串。
-        /// </summary>
-        public static string Sol_FileInfo_Width {
-            get {
-                return ResourceManager.GetString("Sol_FileInfo_Width", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 添加文件 的本地化字符串。
         /// </summary>
         public static string Sol_Fusion_AddFile {
@@ -1663,168 +1456,6 @@ namespace ColorVision.Solution.Properties {
         }
         
         /// <summary>
-        ///   查找类似 复制文件路径 的本地化字符串。
-        /// </summary>
-        public static string Sol_Miv_CopyPath {
-            get {
-                return ResourceManager.GetString("Sol_Miv_CopyPath", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 文件不存在 的本地化字符串。
-        /// </summary>
-        public static string Sol_Miv_FileNotExist {
-            get {
-                return ResourceManager.GetString("Sol_Miv_FileNotExist", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 加载中... 的本地化字符串。
-        /// </summary>
-        public static string Sol_Miv_Loading {
-            get {
-                return ResourceManager.GetString("Sol_Miv_Loading", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 在资源管理器中打开 的本地化字符串。
-        /// </summary>
-        public static string Sol_Miv_OpenInExplorer {
-            get {
-                return ResourceManager.GetString("Sol_Miv_OpenInExplorer", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 刷新 的本地化字符串。
-        /// </summary>
-        public static string Sol_Miv_Refresh {
-            get {
-                return ResourceManager.GetString("Sol_Miv_Refresh", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 请从左侧列表选择图片 的本地化字符串。
-        /// </summary>
-        public static string Sol_Miv_SelectImage {
-            get {
-                return ResourceManager.GetString("Sol_Miv_SelectImage", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 设置 的本地化字符串。
-        /// </summary>
-        public static string Sol_Miv_Settings {
-            get {
-                return ResourceManager.GetString("Sol_Miv_Settings", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 缓存 的本地化字符串。
-        /// </summary>
-        public static string Sol_MivCfg_Cache {
-            get {
-                return ResourceManager.GetString("Sol_MivCfg_Cache", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 缓存数量 的本地化字符串。
-        /// </summary>
-        public static string Sol_MivCfg_CacheCount {
-            get {
-                return ResourceManager.GetString("Sol_MivCfg_CacheCount", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 缓存大小 的本地化字符串。
-        /// </summary>
-        public static string Sol_MivCfg_CacheSize {
-            get {
-                return ResourceManager.GetString("Sol_MivCfg_CacheSize", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 启用缩略图缓存 的本地化字符串。
-        /// </summary>
-        public static string Sol_MivCfg_EnableCache {
-            get {
-                return ResourceManager.GetString("Sol_MivCfg_EnableCache", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 最大显示数量 的本地化字符串。
-        /// </summary>
-        public static string Sol_MivCfg_MaxDisplay {
-            get {
-                return ResourceManager.GetString("Sol_MivCfg_MaxDisplay", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 图像读取延迟(ms) 的本地化字符串。
-        /// </summary>
-        public static string Sol_MivCfg_ReadDelay {
-            get {
-                return ResourceManager.GetString("Sol_MivCfg_ReadDelay", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 显示文件列表 的本地化字符串。
-        /// </summary>
-        public static string Sol_MivCfg_ShowFileList {
-            get {
-                return ResourceManager.GetString("Sol_MivCfg_ShowFileList", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 显示缩略图 的本地化字符串。
-        /// </summary>
-        public static string Sol_MivCfg_ShowThumb {
-            get {
-                return ResourceManager.GetString("Sol_MivCfg_ShowThumb", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 缩略图 的本地化字符串。
-        /// </summary>
-        public static string Sol_MivCfg_Thumbnail {
-            get {
-                return ResourceManager.GetString("Sol_MivCfg_Thumbnail", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 缩略图大小 的本地化字符串。
-        /// </summary>
-        public static string Sol_MivCfg_ThumbSize {
-            get {
-                return ResourceManager.GetString("Sol_MivCfg_ThumbSize", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 视图 的本地化字符串。
-        /// </summary>
-        public static string Sol_MivCfg_View {
-            get {
-                return ResourceManager.GetString("Sol_MivCfg_View", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 确定 的本地化字符串。
         /// </summary>
         public static string Sol_OK {
@@ -2001,15 +1632,6 @@ namespace ColorVision.Solution.Properties {
         public static string Sol_RbacMgr_EditUserTooltip {
             get {
                 return ResourceManager.GetString("Sol_RbacMgr_EditUserTooltip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 点击登录或切换账户 的本地化字符串。
-        /// </summary>
-        public static string Sol_RbacMgr_LoginTooltip {
-            get {
-                return ResourceManager.GetString("Sol_RbacMgr_LoginTooltip", resourceCulture);
             }
         }
         
@@ -2662,6 +2284,15 @@ namespace ColorVision.Solution.Properties {
         }
         
         /// <summary>
+        ///   查找类似 设置 的本地化字符串。
+        /// </summary>
+        public static string Terminal_Settings {
+            get {
+                return ResourceManager.GetString("Terminal_Settings", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 用户中心 的本地化字符串。
         /// </summary>
         public static string UserCenter {
@@ -2676,15 +2307,6 @@ namespace ColorVision.Solution.Properties {
         public static string UserId {
             get {
                 return ResourceManager.GetString("UserId", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 用户管理 的本地化字符串。
-        /// </summary>
-        public static string UserManagement {
-            get {
-                return ResourceManager.GetString("UserManagement", resourceCulture);
             }
         }
         
@@ -3072,15 +2694,6 @@ namespace ColorVision.Solution.Properties {
         public static string 当前文档不在此资源管理器视图中 {
             get {
                 return ResourceManager.GetString("当前文档不在此资源管理器视图中", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 当前没有正在打开的工作区 的本地化字符串。
-        /// </summary>
-        public static string 当前没有正在打开的工作区 {
-            get {
-                return ResourceManager.GetString("当前没有正在打开的工作区", resourceCulture);
             }
         }
         

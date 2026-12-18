@@ -36,6 +36,8 @@ namespace ColorVision.Update
             : LatestVersion;
     }
 
+    internal enum UpdateStartResult { DownloadFailed, NotStarted, HandedOff }
+
     internal enum UpdateServerCheckStatus
     {
         Success,
@@ -397,74 +399,64 @@ namespace ColorVision.Update
             };
         }
 
-        public static void StartUpdatePlan(AutoUpdatePlan plan, Action? downloadFailedAction = null)
-        {
-            _ = StartUpdatePlanAsync(plan, downloadFailedAction);
-        }
+        public static void StartUpdatePlan(AutoUpdatePlan plan, Action? downloadFailedAction = null) =>
+            _ = NotifyOnFailureAsync(StartUpdatePlanAsync(plan), downloadFailedAction);
 
-        public static void StartFullUpdate(Version version, Action? downloadFailedAction = null)
-        {
+        public static void StartFullUpdate(Version version, Action? downloadFailedAction = null) =>
             StartFullUpdate(version, downloadFailedAction, sourceUrl: null);
+
+        internal static void StartFullUpdate(Version version, Action? downloadFailedAction, string? sourceUrl) =>
+            _ = NotifyOnFailureAsync(StartFullUpdateAsync(version, sourceUrl), downloadFailedAction);
+
+        private static async Task NotifyOnFailureAsync(Task<UpdateStartResult> update, Action? failed)
+        {
+            if (await update.ConfigureAwait(false) != UpdateStartResult.HandedOff && failed != null)
+                PostToUiThread(failed);
         }
 
-        internal static void StartFullUpdate(Version version, Action? downloadFailedAction, string? sourceUrl,
-            IReadOnlyList<string>? alreadyDownloadedPackages = null)
-        {
-            AutoUpdatePlan plan = new()
+        internal static Task<UpdateStartResult> StartFullUpdateAsync(Version version, string? sourceUrl,
+            IReadOnlyList<string>? alreadyDownloadedPackages = null) =>
+            StartUpdatePlanAsync(new AutoUpdatePlan
             {
                 CurrentVersion = CurrentVersion ?? version,
                 LatestVersion = version,
-                VersionsToApply = new[] { version },
+                VersionsToApply = [version],
                 IsIncremental = false,
                 SourceUrl = sourceUrl,
-            };
-            _ = StartUpdatePlanAsync(plan, downloadFailedAction, alreadyDownloadedPackages);
-        }
+            }, alreadyDownloadedPackages);
 
-        private static async Task StartUpdatePlanAsync(AutoUpdatePlan plan, Action? downloadFailedAction,
+        internal static async Task<UpdateStartResult> StartUpdatePlanAsync(AutoUpdatePlan plan,
             IReadOnlyList<string>? alreadyDownloadedPackages = null)
         {
             try
             {
                 PreparedApplicationPackages prepared = await PrepareUpdatePlanPackagesAsync(
-                    plan,
-                    showDownloadWindow: true,
-                    CancellationToken.None).ConfigureAwait(false);
+                    plan, showDownloadWindow: true, CancellationToken.None).ConfigureAwait(false);
                 IReadOnlyList<string> packagePaths = prepared.Paths;
+                if (plan.IsIncremental && RequiresFullInstallerFallback(plan.VersionsToApply.Distinct().Count(), packagePaths.Count))
+                {
+                    log.Warn($"Incremental update chain is incomplete; falling back to the full installer for {plan.LatestVersion}.");
+                    return await StartFullUpdateAsync(plan.LatestVersion, prepared.SourceUrl, alreadyDownloadedPackages).ConfigureAwait(false);
+                }
+                if (!plan.IsIncremental && packagePaths.Count != 1)
+                {
+                    log.Error($"Full installer download failed for {plan.TargetVersion}.");
+                    return UpdateStartResult.DownloadFailed;
+                }
+
                 IEnumerable<string> receiptPackagePaths = alreadyDownloadedPackages == null
                     ? packagePaths : packagePaths.Concat(alreadyDownloadedPackages);
-
-                if (plan.IsIncremental)
-                {
-                    int expectedCount = plan.VersionsToApply.Distinct().Count();
-                    if (RequiresFullInstallerFallback(expectedCount, packagePaths.Count))
-                    {
-                        log.Warn($"Incremental update chain is incomplete; falling back to the full installer for {plan.LatestVersion}.");
-                        PostToUiThread(() => StartFullUpdate(plan.LatestVersion, downloadFailedAction, prepared.SourceUrl, alreadyDownloadedPackages));
-                        return;
-                    }
-
-                    await UpdateDownloadHistory.WaitForPackageDeliveriesAsync(receiptPackagePaths).ConfigureAwait(false);
-                    if (!UpdateIncrementalApplications(packagePaths, prepared.SourceUrl))
-                        PostToUiThread(() => downloadFailedAction?.Invoke());
-                    return;
-                }
-
-                if (packagePaths.Count == 1)
-                {
-                    await UpdateDownloadHistory.WaitForPackageDeliveriesAsync(receiptPackagePaths).ConfigureAwait(false);
-                    if (!StartDownloadedFullInstaller(packagePaths[0]))
-                        PostToUiThread(() => downloadFailedAction?.Invoke());
-                    return;
-                }
-
-                log.Error($"Full installer download failed for {plan.TargetVersion}.");
-                PostToUiThread(() => downloadFailedAction?.Invoke());
+                await UpdateDownloadHistory.WaitForPackageDeliveriesAsync(receiptPackagePaths).ConfigureAwait(false);
+                bool started = plan.IsIncremental
+                    ? UpdateIncrementalApplications(packagePaths, prepared.SourceUrl)
+                    : TryRestartApplication(packagePaths[0], showError: true);
+                return started ? UpdateStartResult.HandedOff : UpdateStartResult.NotStarted;
             }
+            catch (OperationCanceledException) { return UpdateStartResult.NotStarted; }
             catch (Exception ex)
             {
                 log.Error("Application update download failed.", ex);
-                PostToUiThread(() => downloadFailedAction?.Invoke());
+                return UpdateStartResult.DownloadFailed;
             }
         }
 
@@ -749,7 +741,6 @@ namespace ColorVision.Update
 
         private static bool UpdateIncrementalApplications(IReadOnlyList<string> downloadPaths, string sourceUrl)
         {
-            ConfigHandler.GetInstance().SaveConfigs();
             return TryStartIncrementalApplicationUpdate(
                 downloadPaths,
                 pluginDownloadPaths: null,
@@ -946,21 +937,6 @@ namespace ColorVision.Update
             }
         }
 
-        private static bool StartDownloadedFullInstaller(string downloadPath)
-        {
-            try
-            {
-                ConfigHandler.GetInstance().SaveConfigs();
-                return TryRestartApplication(downloadPath, showError: true);
-            }
-            catch (Exception ex)
-            {
-                log.Error("Failed to prepare the downloaded full installer.", ex);
-                MessageBox.Show(ex.Message);
-                return false;
-            }
-        }
-
         public static void RestartIsIncrementApplication(IEnumerable<string> downloadPaths, IEnumerable<string>? pluginDownloadPaths)
         {
             TryStartIncrementalApplicationUpdate(
@@ -982,7 +958,6 @@ namespace ColorVision.Update
             string? tempRoot = null;
             ExitUpdateHandoffState? handoffState = null;
             string? scanProtectionId = null;
-            bool handoffStarted = false;
             try
             {
                 List<string> applicationPackagePaths = downloadPaths?
@@ -997,30 +972,24 @@ namespace ColorVision.Update
                 if (applicationPackagePaths.Any(path => !IsIncrementalPackageFileReady(path)))
                     throw new InvalidDataException("One or more incremental application packages are incomplete or invalid.");
 
+                if (applicationPackagePaths.Count == 0 && pluginPackagePaths.Count == 0)
+                    return false;
+
                 // 更新脚本、解包中间文件和最终待复制文件相互隔离。
                 tempRoot = Path.Combine(Path.GetTempPath(), $"ColorVisionUpdate-{Guid.NewGuid():N}");
                 Directory.CreateDirectory(tempRoot);
                 string batchFilePath = Path.Combine(tempRoot, "update.bat");
                 string programDirectory = AppDomain.CurrentDomain.BaseDirectory.TrimEnd('\\', '/');
                 string executableName = Path.GetFileName(Environment.ProcessPath) ?? "ColorVision.exe";
-                File.WriteAllText(batchFilePath, string.Empty);
-                handoffState = ExitUpdateHandoff.Prepare(programDirectory, tempRoot);
-                Task downloadManagerStopTask = Aria2cDownloadManager.StopExistingDaemonForUpdateHandoffAsync();
-                Task<string?> scanProtectionTask = Task.Run(() => ApplicationUpdateScanProtection.TryBegin(tempRoot));
-                ApplicationUpdateProcessCoordinator.CloseOtherApplicationProcesses();
-                scanProtectionId = scanProtectionTask.GetAwaiter().GetResult();
+                scanProtectionId = ApplicationUpdateScanProtection.TryBegin(tempRoot);
 
                 string stageDirectory = Path.Combine(tempRoot, "ColorVision");
                 Directory.CreateDirectory(stageDirectory);
                 string manifestPluginStageDirectory = Path.Combine(tempRoot, "ManifestPlugins");
                 string manifestPluginPackageStageDirectory = Path.Combine(tempRoot, "ManifestPluginPackages");
 
-                bool hasAnyPackage = false;
                 foreach (string downloadPath in applicationPackagePaths)
-                {
                     ZipFile.ExtractToDirectory(downloadPath, stageDirectory, true);
-                    hasAnyPackage = true;
-                }
 
                 if (pluginPackagePaths.Count > 0)
                 {
@@ -1030,11 +999,7 @@ namespace ColorVision.Update
                         manifestPluginPackageStageDirectory,
                         pluginsDirectory,
                         Path.Combine(tempRoot, "Packages"));
-                    hasAnyPackage = true;
                 }
-
-                if (!hasAnyPackage)
-                    throw new InvalidOperationException("Unable to locate incremental update package.");
 
                 // Application incremental packages contain only changed files. Build complete
                 // manifest-plugin directories in an isolated transaction stage, using the installed
@@ -1046,12 +1011,6 @@ namespace ColorVision.Update
                     manifestPluginPackageStageDirectory,
                     installedPluginsDirectory,
                     manifestPluginStageDirectory);
-                foreach (string pluginId in manifestPluginIds)
-                {
-                    if (!PluginUpdater.TryGetPluginTargetDirectory(installedPluginsDirectory, pluginId, out string targetPluginDirectory))
-                        throw new InvalidDataException($"Plugin manifest id '{pluginId}' does not resolve inside the installation Plugins directory.");
-                    PluginRecoveryBackupService.Instance.EnsureCurrentVersionBackup(pluginId, targetPluginDirectory);
-                }
 
                 int skippedShellExtensionFiles = RemoveShellExtensionFilesFromUpdateStage(stageDirectory)
                     + RemoveShellExtensionFilesFromUpdateStage(manifestPluginStageDirectory);
@@ -1059,6 +1018,18 @@ namespace ColorVision.Update
                 {
                     log.Info($"Skipped {skippedShellExtensionFiles} shell extension file(s) during incremental update.");
                 }
+
+                string hostAssembly = Path.Combine(stageDirectory, Path.GetFileName(typeof(AutoUpdater).Assembly.Location));
+                Version? targetHost = File.Exists(hostAssembly) ? AssemblyName.GetAssemblyName(hostAssembly).Version : CurrentVersion;
+                PluginUpdater.ValidateStagedPlugins(manifestPluginStageDirectory, installedPluginsDirectory, manifestPluginIds, targetHost);
+
+                using var operation = ApplicationUpdateOperation.Begin(onExit: !restartApplication);
+                File.WriteAllText(batchFilePath, string.Empty);
+                handoffState = ExitUpdateHandoff.Prepare(programDirectory, tempRoot);
+                ApplicationUpdateJournal.Prepare(handoffState, CurrentVersion, targetHost, applicationPackagePaths.Count > 0,
+                    manifestPluginStageDirectory, manifestPluginIds);
+                Task downloadManagerStopTask = Aria2cDownloadManager.StopExistingDaemonForUpdateHandoffAsync();
+                PluginUpdater.PrepareInstalledPluginBackups(installedPluginsDirectory, manifestPluginIds);
 
                 TimeSpan? privilegeTimeout = allowElevationFallback ? null : TimeSpan.FromSeconds(3);
                 string serviceHostPackageDirectory = Path.Combine(stageDirectory, "ServiceHost");
@@ -1083,7 +1054,7 @@ namespace ColorVision.Update
                 InstalledUpdateHistory? installed = InstalledUpdateHistory.Prepare(handoffState,
                     UpdateHistoryDeviceIdentity.TryGetConfiguredHistoryEndpoint(historySource), installedPluginsDirectory,
                     manifestPluginStageDirectory, manifestPluginIds,
-                    applicationPackagePaths.Count == 0 ? null : Path.Combine(stageDirectory, Path.GetFileName(typeof(AutoUpdater).Assembly.Location)),
+                    applicationPackagePaths.Count == 0 ? null : hostAssembly,
                     CurrentVersion);
                 string batchContent = CreateIncrementalUpdateBatch(
                     stageDirectory,
@@ -1096,7 +1067,7 @@ namespace ColorVision.Update
                     restartApplication: restartApplication,
                     scanProtectionId: scanProtectionId,
                     installed: installed);
-                File.WriteAllText(batchFilePath, batchContent);
+                ExternalUpdateBatchScript.Write(batchFilePath, batchContent);
 
                 // 设置批处理文件的启动信息
                 ProcessStartInfo startInfo = new()
@@ -1111,55 +1082,18 @@ namespace ColorVision.Update
                 {
                     startInfo.Verb = "runas"; // 请求管理员权限
                 }
-                try
-                {
-                    using Process updateProcess = ExitUpdateHandoff.Start(handoffState, startInfo);
-                    handoffStarted = true;
-                    if (restartApplication)
-                    {
-                        try
-                        {
-                            ApplicationUpdateShutdown.Request();
-                        }
-                        catch (Exception ex)
-                        {
-                            log.Error("Incremental updater started, but application shutdown could not be requested. The handoff remains active.", ex);
-                        }
-                    }
-                    return true;
-                }
-                catch (Exception ex)
-                {
-                    if (!handoffStarted)
-                    {
-                        log.Error("Failed to start incremental update batch.", ex);
-                        if (showErrors)
-                            MessageBox.Show(ex.Message);
-                        ApplicationUpdateScanProtection.TryComplete(scanProtectionId);
-                        ExitUpdateHandoff.Clear(handoffState);
-                        TryDeleteUpdateStage(tempRoot);
-                        return false;
-                    }
-
-                    log.Error("Incremental update handoff is active; updater staging and marker were preserved.", ex);
-                    return true;
-                }
+                operation.Start(startInfo, handoffState);
+                return true;
             }
             catch (Exception ex)
             {
-                if (!handoffStarted)
-                {
-                    log.Error("Failed to prepare incremental update.", ex);
-                    if (showErrors)
-                        MessageBox.Show(ColorVision.Properties.Resources.UpdateFailed+$": {ex.Message}");
-                    ApplicationUpdateScanProtection.TryComplete(scanProtectionId);
-                    ExitUpdateHandoff.Clear(handoffState);
-                    TryDeleteUpdateStage(tempRoot);
-                    return false;
-                }
-
-                log.Error("Incremental update handoff is active; updater staging and marker were preserved.", ex);
-                return true;
+                ApplicationUpdateScanProtection.TryComplete(scanProtectionId);
+                ExitUpdateHandoff.Clear(handoffState);
+                TryDeleteUpdateStage(tempRoot);
+                log.Warn("Incremental application update was not started.", ex);
+                if (showErrors && ex is not OperationCanceledException)
+                    MessageBox.Show(ColorVision.Properties.Resources.UpdateFailed + $": {ex.Message}");
+                return false;
             }
         }
 
@@ -1212,17 +1146,15 @@ namespace ColorVision.Update
             InstalledUpdateHistory? installed = null)
         {
             string executablePath = Path.Combine(programDirectory, executableName);
-            StringBuilder sb = new();
-            sb.AppendLine("@echo off");
-            sb.AppendLine("setlocal DisableDelayedExpansion");
+            StringBuilder sb = ExternalUpdateBatchScript.Create();
             sb.AppendLine("title ColorVision Incremental Updater");
-            sb.AppendLine($"set \"STAGE={EscapeForBatchValue(stageDirectory)}\"");
-            sb.AppendLine($"set \"UPDATE_ROOT={EscapeForBatchValue(cleanupDirectory)}\"");
-            sb.AppendLine($"set \"TARGET={EscapeForBatchValue(programDirectory)}\"");
-            sb.AppendLine($"set \"EXE={EscapeForBatchValue(executableName)}\"");
-            sb.AppendLine($"set \"EXEPATH={EscapeForBatchValue(executablePath)}\"");
+            sb.AppendLine($"set \"STAGE={ExternalUpdateBatchScript.EscapeQuotedValue(stageDirectory)}\"");
+            sb.AppendLine($"set \"UPDATE_ROOT={ExternalUpdateBatchScript.EscapeQuotedValue(cleanupDirectory)}\"");
+            sb.AppendLine($"set \"TARGET={ExternalUpdateBatchScript.EscapeQuotedValue(programDirectory)}\"");
+            sb.AppendLine($"set \"EXE={ExternalUpdateBatchScript.EscapeQuotedValue(executableName)}\"");
+            sb.AppendLine($"set \"EXEPATH={ExternalUpdateBatchScript.EscapeQuotedValue(executablePath)}\"");
             ExternalUpdateBatchScript.AppendSessionVariables(sb, originalProcessId, handoffState);
-            sb.AppendLine($"set \"{ApplicationUpdateScanProtection.ProtectionIdEnvironmentVariable}={EscapeForBatchValue(scanProtectionId ?? string.Empty)}\"");
+            sb.AppendLine($"set \"{ApplicationUpdateScanProtection.ProtectionIdEnvironmentVariable}={ExternalUpdateBatchScript.EscapeQuotedValue(scanProtectionId ?? string.Empty)}\"");
             sb.AppendLine($"set \"REPAIR_SERVICE_HOST={(repairServiceHost ? "1" : "0")}\"");
             sb.AppendLine($"set \"RESTART_APPLICATION={(restartApplication ? "1" : "0")}\"");
             sb.AppendLine($"set \"SERVICE_NAME={ServiceHostProtocol.ServiceName}\"");
@@ -1233,19 +1165,27 @@ namespace ColorVision.Update
             sb.AppendLine("set \"SERVICE_EXE=%SERVICE_DEST%\\%SERVICE_EXE_NAME%\"");
             sb.AppendLine("set \"SERVICE_LOG=%SERVICE_DEST%\\install.log\"");
             sb.AppendLine();
-            sb.AppendLine("call :wait_for_original_process");
+            ExternalUpdateBatchScript.AppendWaitGate(sb);
             ExternalUpdateBatchScript.AppendLog(sb, "Application update started.");
+            sb.AppendLine("set \"PLUGIN_ROLLBACK_FAILED=\"");
             sb.AppendLine("call :skip_shell_extension_files");
             sb.AppendLine("if errorlevel 1 goto fail");
             sb.AppendLine();
+            ApplicationUpdateJournal.AppendBegin(sb, handoffState);
             ApplicationUpdateFilePreparation.AppendToBatch(sb);
             sb.AppendLine("call :copy_application_files");
             sb.AppendLine("if errorlevel 1 goto fail");
+            var pluginTransaction = new StringBuilder();
             PluginUpdater.AppendPreparedManifestDirectoryTransaction(
-                sb,
+                pluginTransaction,
                 Path.Combine(cleanupDirectory, "ManifestPlugins"),
                 Path.Combine(programDirectory, "Plugins"),
                 failureLabel: "fail");
+            if (pluginTransaction.Length > 0)
+            {
+                ApplicationUpdateJournal.AppendPluginSwitch(sb);
+                sb.Append(pluginTransaction);
+            }
             sb.AppendLine("call :repair_service_host");
             sb.AppendLine("goto success");
             sb.AppendLine();
@@ -1276,9 +1216,11 @@ namespace ColorVision.Update
             sb.AppendLine("if errorlevel 1 exit /b 1");
             sb.AppendLine("exit /b 0");
             sb.AppendLine();
+            ApplicationUpdateJournal.AppendPhaseFunction(sb);
             AppendServiceHostRepairBatch(sb);
             sb.AppendLine();
             sb.AppendLine(":success");
+            ApplicationUpdateJournal.AppendSuccess(sb);
             ExternalUpdateBatchScript.AppendLog(sb, "Application update completed.");
             installed?.AppendSuccess(sb);
             sb.AppendLine("call :complete_handoff");
@@ -1286,6 +1228,7 @@ namespace ColorVision.Update
             sb.AppendLine("exit /b 0");
             sb.AppendLine();
             sb.AppendLine(":fail");
+            ApplicationUpdateJournal.AppendFailure(sb);
             ExternalUpdateBatchScript.AppendLog(sb, "Application update failed.");
             sb.AppendLine("call :complete_handoff");
             sb.AppendLine("call :schedule_cleanup");
@@ -1293,22 +1236,15 @@ namespace ColorVision.Update
             sb.AppendLine();
             sb.AppendLine(":complete_handoff");
             sb.AppendLine("if \"%RESTART_APPLICATION%\"==\"1\" goto launch_after_update");
-            sb.AppendLine("del /f /q \"%UPDATE_MARKER%\" >nul 2>nul");
-            sb.AppendLine("ping -n 2 127.0.0.1 >nul");
-            sb.AppendLine("if exist \"%REOPEN_REQUEST%\" start \"\" /b \"%EXEPATH%\"");
-            sb.AppendLine("del /f /q \"%REOPEN_REQUEST%\" >nul 2>nul");
+            sb.AppendLine("call :release_handoff");
+            // A reopen request is consumed atomically with the marker, even for an exit-time update.
+            sb.AppendLine("if \"%ERRORLEVEL%\"==\"10\" start \"\" /b \"%EXEPATH%\"");
             sb.AppendLine("exit /b 0");
             sb.AppendLine(":launch_after_update");
-            sb.AppendLine($"set \"{ExitUpdateHandoff.LaunchTokenEnvironmentVariable}=%UPDATE_TOKEN%\"");
-            sb.AppendLine("start \"\" /b \"%EXEPATH%\"");
-            sb.AppendLine("ping -n 4 127.0.0.1 >nul");
-            sb.AppendLine("del /f /q \"%UPDATE_MARKER%\" >nul 2>nul");
-            sb.AppendLine("del /f /q \"%REOPEN_REQUEST%\" >nul 2>nul");
+            ExternalUpdateBatchScript.AppendRestartAndComplete(sb, restartArguments: null);
             sb.AppendLine("exit /b 0");
             sb.AppendLine();
-            sb.AppendLine(":schedule_cleanup");
-            sb.AppendLine("start \"\" /d \"%TEMP%\" /b cmd /d /c ping -n 4 127.0.0.1 ^>nul ^& rd /s /q \"%UPDATE_ROOT%\" 2^>nul");
-            sb.AppendLine("exit /b 0");
+            ExternalUpdateBatchScript.AppendScheduleCleanup(sb);
             return sb.ToString();
         }
 
@@ -1358,11 +1294,6 @@ namespace ColorVision.Update
             sb.AppendLine("exit /b 0");
         }
 
-        private static string EscapeForBatchValue(string value)
-        {
-            return value.Replace("%", "%%");
-        }
-
         public static void RestartApplication(string downloadPath)
         {
             _ = TryRestartApplication(downloadPath, showError: true);
@@ -1379,33 +1310,15 @@ namespace ColorVision.Update
 
             try
             {
+                using var operation = ApplicationUpdateOperation.Begin();
                 ApplicationSnapshotService.Instance.CreateUpdateSnapshotIfEnabled();
-                Process.Start(startInfo);
-                try
-                {
-                    StartupRegistryChecker.CompleteForRecoveryRestart();
-                }
-                catch (Exception ex)
-                {
-                    // A registry cleanup failure must not strand a successfully launched installer.
-                    log.Warn("Unable to clear the startup recovery marker before launching the full installer.", ex);
-                }
-                try
-                {
-                    ApplicationUpdateShutdown.Request();
-                }
-                catch (Exception ex)
-                {
-                    // The installer is already running. Keep the operation in progress and let the
-                    // user or installer finish closing the application instead of reporting failure.
-                    log.Error("The full installer started, but application shutdown could not be requested.", ex);
-                }
+                operation.Start(startInfo, afterLaunch: () => StartupRegistryChecker.CompleteForRecoveryRestart());
                 return true;
             }
             catch (Exception ex)
             {
-                log.Error("Failed to start the full installer.", ex);
-                if (showError)
+                log.Warn("Full application installer was not started.", ex);
+                if (showError && ex is not OperationCanceledException)
                     MessageBox.Show(ex.Message);
                 return false;
             }

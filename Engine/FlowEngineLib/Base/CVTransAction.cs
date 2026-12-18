@@ -33,17 +33,9 @@ public class CVTransAction
 		trans_action.AddTTL(startTime);
 	}
 
-	public void DoPublishStatus(string serverName, string deviceCode, string nodeName, CVServerResponse status, int zIdx)
-	{
-		trans_action.AddResult(nodeName, status, startTime);
-		trans_action.BuildStatusMsg(serverName, deviceCode, zIdx);
-		trans_action.GetStartNode().DoPublishStatus(serverName);
-	}
-
 	public void NodeOverTime(string nodeName, string nodeId = "")
 	{
-		trans_action.OverTime(nodeName, startTime, nodeId);
-		FinishFlow();
+		trans_action.TryFinish(() => trans_action.OverTime(nodeName, startTime, nodeId));
 	}
 
 	public void NodeFinished(string masterValue, int masterId, int masterResultType)
@@ -63,16 +55,7 @@ public class CVTransAction
 
 	public void NodeFailed(string msg, string nodeName, string nodeId = "")
 	{
-		trans_action.Failed(msg, nodeName, startTime, nodeId);
-		FinishFlow();
-	}
-
-	private void FinishFlow()
-	{
-		if (trans_action.TryDoFinishing())
-		{
-			trans_action.FireFinished();
-		}
+		trans_action.TryFinish(() => trans_action.Failed(msg, nodeName, startTime, nodeId));
 	}
 
 	public void Cancel()
@@ -92,26 +75,6 @@ public class CVTransAction
 	public void ResetStartTime()
 	{
 		startTime = DateTime.Now;
-	}
-
-	internal CVBaseEventCmd GetOrAddActionCommand(
-		CVMQTTRequest request)
-	{
-		lock (actionEventsLock)
-		{
-			if (m_sever_actionEvent.TryGetValue(
-					request.MsgID,
-					out CVBaseEventCmd existing))
-			{
-				return existing;
-			}
-
-			var command = new CVBaseEventCmd(
-				request,
-				null);
-			m_sever_actionEvent.Add(request.MsgID, command);
-			return command;
-		}
 	}
 
 	internal bool TryStartActionCommand(
@@ -205,22 +168,6 @@ public class CVTransAction
 		lock (actionEventsLock)
 		{
 			return m_sever_actionEvent.ToArray();
-		}
-	}
-
-	internal bool TryGetFirstActionCommandKey(
-		out string messageId)
-	{
-		lock (actionEventsLock)
-		{
-			if (m_sever_actionEvent.Count == 0)
-			{
-				messageId = string.Empty;
-				return false;
-			}
-
-			messageId = m_sever_actionEvent.First().Key;
-			return true;
 		}
 	}
 }

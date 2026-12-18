@@ -1,6 +1,6 @@
 using ColorVision.Engine.FlowProcessing.Editor;
+using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Themes;
-using FlowEngineLib.Logical;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -78,7 +78,7 @@ public sealed class FlowEditorStartupTests
             };
             var surface = Assert.IsType<Grid>(canvas.FindName("FlowListSurface"));
             var selector = Assert.IsType<ToggleButton>(canvas.FindName("FlowViewSelector"));
-            var step = new FlowRerouteNode();
+            var step = new LocalPoiNode();
             step.Create();
             canvas.NodeEditor.Nodes.Add(step);
             canvas.ResetCanvasInteractionMode();
@@ -133,7 +133,7 @@ public sealed class FlowEditorStartupTests
 
                 for (int i = 0; i < 2; i++)
                 {
-                    var node = new FlowRerouteNode();
+                    var node = new LocalPoiNode();
                     node.Create();
                     canvas.NodeEditor.Nodes.Add(node);
                 }

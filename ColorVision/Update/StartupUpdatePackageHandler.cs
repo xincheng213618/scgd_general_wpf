@@ -10,6 +10,8 @@ namespace ColorVision.Update
         Plugin,
     }
 
+    internal enum StartupUpdateOutcome { NotHandled, Failed, HandedOff }
+
     /// <summary>
     /// Handles update packages before application modules, configuration, plugins, or windows are initialized.
     /// </summary>
@@ -28,24 +30,20 @@ namespace ColorVision.Update
             return StartupUpdatePackageKind.None;
         }
 
-        /// <summary>
-        /// Returns true when the input was claimed as an update-package request. A successful handoff exits
-        /// the process; when preparation fails, the caller must stop startup instead of opening the main window.
-        /// </summary>
-        internal static bool HandleIfUpdatePackage(string? inputPath)
+        internal static StartupUpdateOutcome HandleIfUpdatePackage(string? inputPath,
+            Func<string[], string[]?, bool>? start = null)
         {
             StartupUpdatePackageKind kind = Classify(inputPath);
             if (kind == StartupUpdatePackageKind.None)
-                return false;
+                return StartupUpdateOutcome.NotHandled;
 
             string packagePath = Path.GetFullPath(inputPath!);
-            AutoUpdater.TryStartIncrementalApplicationUpdate(
-                kind == StartupUpdatePackageKind.Application ? new[] { packagePath } : Array.Empty<string>(),
-                kind == StartupUpdatePackageKind.Plugin ? new[] { packagePath } : null,
-                restartApplication: true,
-                allowElevationFallback: true,
-                showErrors: true);
-            return true;
+            start ??= (applications, plugins) => AutoUpdater.TryStartIncrementalApplicationUpdate(
+                applications, plugins, restartApplication: true, allowElevationFallback: true, showErrors: true);
+            bool started = kind == StartupUpdatePackageKind.Application
+                ? start([packagePath], null)
+                : start([], [packagePath]);
+            return started ? StartupUpdateOutcome.HandedOff : StartupUpdateOutcome.Failed;
         }
     }
 }

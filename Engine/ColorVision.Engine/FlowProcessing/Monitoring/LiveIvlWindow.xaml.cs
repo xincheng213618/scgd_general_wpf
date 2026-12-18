@@ -6,6 +6,7 @@ using ColorVision.ImageEditor.Draw;
 using ColorVision.Themes;
 using ColorVision.UI;
 using ColorVision.UI.Menus;
+using FlowEngineLib;
 using Microsoft.Win32;
 using ScottPlot;
 using System;
@@ -138,7 +139,7 @@ public partial class LiveIvlWindow : Window
         foreach (string name in snapshot.Points.Select(p => p.Series).Distinct())
             if (!series.Any(s => s.Name == name)) series.Add(new() { Name = name, Color = palette.GetColor(series.Count) });
         FlowStatus batchStatus = snapshot.Status;
-        if (batchStatus == FlowStatus.Ready && manager.FlowControl.IsFlowRun)
+        if (batchStatus == FlowStatus.Ready && manager.FlowEngineControl.IsRunning)
             batchStatus = FlowStatus.Runing;
         string state = batchStatus switch
         {

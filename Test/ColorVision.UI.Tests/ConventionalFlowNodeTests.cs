@@ -1,7 +1,9 @@
+using FlowEngineLib;
 using FlowEngineLib.Base;
 using FlowEngineLib.End;
 using FlowEngineLib.Logical;
 using FlowEngineLib.Start;
+using Newtonsoft.Json.Linq;
 using ST.Library.UI.NodeEditor;
 using System.Text;
 
@@ -11,15 +13,13 @@ public class ConventionalFlowNodeTests
 {
     private static readonly string[] SingleInputPort = ["IN"];
     private static readonly string[] ConditionOutputPorts = ["OUT_TRUE", "OUT_FALSE", "OUT_ERROR"];
-    private static readonly string[] RerouteOutputPort = ["OUT"];
 
     [Fact]
     public void NodesExposeFixedFlowPorts()
     {
         ConditionBranchNode condition = new();
         FlowTerminationNode termination = new();
-        FlowRerouteNode reroute = new();
-        Create(condition, termination, reroute);
+        Create(condition, termination);
 
         Assert.Equal("ConditionBranch", condition.NodeType);
         Assert.Equal(SingleInputPort, condition.GetAllInputOptions().Select(option => option.Text));
@@ -27,16 +27,13 @@ public class ConventionalFlowNodeTests
         Assert.Equal("FlowTermination", termination.NodeType);
         Assert.Equal(SingleInputPort, termination.GetAllInputOptions().Select(option => option.Text));
         Assert.Empty(termination.GetAllOutputOptions());
-        Assert.Equal("FlowReroute", reroute.NodeType);
-        Assert.Equal(SingleInputPort, reroute.GetAllInputOptions().Select(option => option.Text));
-        Assert.Equal(RerouteOutputPort, reroute.GetAllOutputOptions().Select(option => option.Text));
     }
 
     [Fact]
     public void StatusConditionTriggersOnlySelectedOutput()
     {
         FlowSourceNode source = new();
-        ConditionBranchNode condition = new() { ExpectedStatus = StatusTypeEnum.Failed };
+        ConditionBranchNode condition = new() { ExpectedStatus = FlowStatus.Failed };
         FlowSinkNode trueSink = new();
         FlowSinkNode falseSink = new();
         FlowSinkNode errorSink = new();
@@ -50,7 +47,7 @@ public class ConventionalFlowNodeTests
         int errorBaseline = errorSink.TransferCount;
 
         CVStartCFC failed = new("failed");
-        failed.SetStatusType(StatusTypeEnum.Failed);
+        failed.FlowStatus = FlowStatus.Failed;
         source.Send(failed);
 
         Assert.Equal(trueBaseline + 1, trueSink.TransferCount);
@@ -110,6 +107,41 @@ public class ConventionalFlowNodeTests
         Assert.Contains("不是有效数字", Assert.IsType<string>(invalidComparison.Data["ConditionError"]));
     }
 
+    [Theory]
+    [InlineData(FlowStatus.Runing, "Runing")]
+    [InlineData(FlowStatus.Paused, "Paused")]
+    [InlineData(FlowStatus.Failed, "Failed")]
+    [InlineData(FlowStatus.Canceled, "Canceled")]
+    [InlineData(FlowStatus.OverTime, "OverTime")]
+    [InlineData(FlowStatus.Completed, "Completed")]
+    public void StatusNamesRemainStableInTemplatesAndServiceMessages(FlowStatus status, string wireName)
+    {
+        var node = new ConditionBranchNode();
+        node.Create();
+        Assert.Equal(FlowStatus.Runing, node.ExpectedStatus);
+        var state = ParseState(node.GetSaveData());
+        state[nameof(node.ExpectedStatus)] = Encoding.UTF8.GetBytes(wireName);
+        node.OnLoadNode(state);
+        Assert.Equal(status, node.ExpectedStatus);
+        Assert.Equal(wireName, Encoding.UTF8.GetString(ParseState(node.GetSaveData())[nameof(node.ExpectedStatus)]));
+
+        var action = new CVStartCFC("SN-wire") { FlowStatus = status };
+        using var resources = action.RuntimeResources;
+        var serialized = JObject.FromObject(action);
+        Assert.Equal(wireName, serialized.Value<string>("FlowStatus"));
+        Assert.Equal(false, serialized.Value<bool?>("IsDel"));
+        Assert.Null(serialized["ShouldStop"]);
+        Assert.Null(serialized["IsRetired"]);
+        var result = JObject.FromObject(new FlowRunResult("start", "SN-wire", status, 25, string.Empty));
+        Assert.Equal(wireName, result.Value<string>("Status"));
+        Assert.Null(result["ExecutionId"]);
+        Assert.Null(result["IsExecutionTimeout"]);
+        Assert.Null(result["Succeeded"]);
+        var message = JObject.Parse(action.BuildStatusMsg("Service", "Device", 1));
+        Assert.Equal(wireName, message.Value<string>("EventName"));
+        Assert.Equal("SN-wire", message.Value<string>("SerialNumber"));
+    }
+
     [Fact]
     public void ConditionConfigurationRoundTripsThroughNodeState()
     {
@@ -119,7 +151,7 @@ public class ConventionalFlowNodeTests
         original.DataKey = "MasterResultType";
         original.ConditionOperator = FlowConditionOperator.NotEqual;
         original.CompareValue = "7";
-        original.ExpectedStatus = StatusTypeEnum.OverTime;
+        original.ExpectedStatus = FlowStatus.OverTime;
         Dictionary<string, byte[]> state = ParseState(original.GetSaveData());
 
         ConditionBranchNode restored = new();
@@ -130,15 +162,15 @@ public class ConventionalFlowNodeTests
         Assert.Equal("MasterResultType", restored.DataKey);
         Assert.Equal(FlowConditionOperator.NotEqual, restored.ConditionOperator);
         Assert.Equal("7", restored.CompareValue);
-        Assert.Equal(StatusTypeEnum.OverTime, restored.ExpectedStatus);
+        Assert.Equal(FlowStatus.OverTime, restored.ExpectedStatus);
     }
 
     [Theory]
-    [InlineData(FlowTerminationStatus.Completed, StatusTypeEnum.Completed)]
-    [InlineData(FlowTerminationStatus.Failed, StatusTypeEnum.Failed)]
-    [InlineData(FlowTerminationStatus.Canceled, StatusTypeEnum.Canceled)]
-    [InlineData(FlowTerminationStatus.OverTime, StatusTypeEnum.OverTime)]
-    public void TerminationMapsStatusAndFinishesExactlyOnce(FlowTerminationStatus terminationStatus, StatusTypeEnum expectedStatus)
+    [InlineData(FlowTerminationStatus.Completed, FlowStatus.Completed)]
+    [InlineData(FlowTerminationStatus.Failed, FlowStatus.Failed)]
+    [InlineData(FlowTerminationStatus.Canceled, FlowStatus.Canceled)]
+    [InlineData(FlowTerminationStatus.OverTime, FlowStatus.OverTime)]
+    public void TerminationMapsStatusAndFinishesExactlyOnce(FlowTerminationStatus terminationStatus, FlowStatus expectedStatus)
     {
         FlowSourceNode source = new();
         FlowTerminationNode termination = new()
@@ -153,7 +185,15 @@ public class ConventionalFlowNodeTests
         source.Send(start);
 
         Assert.Equal(expectedStatus, start.FlowStatus);
-        Assert.True(start.IsDel);
+        Assert.True(start.Completion.IsCompletedSuccessfully);
+        var result = start.Completion.GetAwaiter().GetResult();
+        Assert.Equal(expectedStatus, result.Status);
+        Assert.Equal("test reason", result.Message);
+        Assert.False(result.IsExecutionTimeout);
+        bool error = expectedStatus is FlowStatus.Failed or FlowStatus.OverTime;
+        Assert.Equal(error ? termination.Title : string.Empty, result.ErrorNodeName);
+        Assert.Equal(error ? termination.NodeID : string.Empty, result.ErrorNodeId);
+        Assert.True(start.HasFinished);
         Assert.Equal("test reason", start.Data["TerminationReason"]);
         Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<string>(start.Data["TerminationNodeId"])));
         DateTime firstEndTime = start.EndTime;
@@ -165,29 +205,46 @@ public class ConventionalFlowNodeTests
         Assert.Equal(expectedStatus, start.FlowStatus);
         Assert.Equal("test reason", start.Data["TerminationReason"]);
         Assert.Equal(firstEndTime, start.EndTime);
+        Assert.Same(result, start.TerminalResult);
     }
 
-    [Fact]
-    public void RerouteTransparentlyForwardsSignalAndDisconnectState()
+    [Theory]
+    [InlineData(FlowTerminationStatus.Completed, null, "流程主动结束")]
+    [InlineData(FlowTerminationStatus.Completed, "", "")]
+    [InlineData(FlowTerminationStatus.Canceled, "  ", "Flow execution was canceled.")]
+    public void TerminationUsesTheConfiguredDefaultOrFallsBackForBlankReasons(
+        FlowTerminationStatus status, string? reason, string expectedMessage)
     {
         FlowSourceNode source = new();
-        FlowRerouteNode reroute = new();
-        FlowSinkNode sink = new();
-        Create(source, reroute, sink);
-        Connect(source.Output, reroute.GetAllInputOptions()[0]);
-        Connect(reroute.GetAllOutputOptions()[0], sink.Input);
-        int baseline = sink.TransferCount;
-        CVStartCFC start = new("reroute");
+        FlowTerminationNode termination = new() { TerminationStatus = status };
+        if (reason != null) termination.Reason = reason;
+        Create(source, termination);
+        Connect(source.Output, termination.GetAllInputOptions()[0]);
+        CVStartCFC start = new("termination-default");
 
         source.Send(start);
 
-        Assert.Equal(baseline + 1, sink.TransferCount);
-        Assert.Same(start, sink.Received[^1]);
+        Assert.True(start.Completion.IsCompletedSuccessfully);
+        Assert.Equal(expectedMessage, start.TerminalResult.Message);
+        Assert.Equal(termination.Reason, start.Data["TerminationReason"]);
+        Assert.False(start.Data.ContainsKey("Msg"));
+    }
 
-        source.Send(null);
+    [Theory]
+    [InlineData(FlowStatus.Runing, false, FlowStatus.Completed, "")]
+    [InlineData(FlowStatus.Canceled, false, FlowStatus.Canceled, "Flow execution was canceled.")]
+    [InlineData(FlowStatus.Canceled, true, FlowStatus.OverTime, "Flow execution timed out.")]
+    public void OrdinaryCompletionIgnoresUnrelatedReasonData(
+        FlowStatus status, bool timedOut, FlowStatus expectedStatus, string expectedMessage)
+    {
+        CVStartCFC start = new("ordinary-end") { FlowStatus = status };
+        start.Data["TerminationReason"] = "unrelated node output";
 
-        Assert.Equal(baseline + 2, sink.TransferCount);
-        Assert.Null(sink.Received[^1]);
+        Assert.True(start.TryFinish(timedOut: timedOut));
+
+        Assert.Equal(expectedStatus, start.TerminalResult.Status);
+        Assert.Equal(expectedMessage, start.TerminalResult.Message);
+        Assert.Equal(timedOut, start.TerminalResult.IsExecutionTimeout);
     }
 
     private static void Create(params STNode[] nodes)

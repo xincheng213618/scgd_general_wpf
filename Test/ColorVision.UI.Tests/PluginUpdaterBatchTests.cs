@@ -42,15 +42,15 @@ namespace ColorVision.UI.Tests
                 ExitUpdateHandoff.Clear(handoffState);
             }
 
-            string batch = File.ReadAllText(batchFilePath, Encoding.GetEncoding(936));
+            string batch = File.ReadAllText(batchFilePath);
 
             Assert.Contains("robocopy \"%STAGE%\" \"%LEGACY_TARGET%\" *.* /E ", batch, StringComparison.Ordinal);
             Assert.Contains("setlocal DisableDelayedExpansion", batch, StringComparison.Ordinal);
-            Assert.Contains(PluginUpdater.EscapeForBatchValue(baseDirectory), batch, StringComparison.Ordinal);
-            Assert.Contains("^>nul ^& rd /s /q \"%UPDATE_ROOT%\" 2^>nul", batch, StringComparison.Ordinal);
-            Assert.Equal(2, batch.Split("call :schedule_cleanup", StringSplitOptions.None).Length - 1);
-            Assert.Contains("taskkill /f /pid \"%ORIGINAL_PID%\"", batch, StringComparison.Ordinal);
-            Assert.DoesNotContain("taskkill /f /im", batch, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(ExternalUpdateBatchScript.EscapeQuotedValue(baseDirectory), batch, StringComparison.Ordinal);
+            Assert.Contains("^>nul ^& rd /s /q \"%%UPDATE_ROOT%%\" 2^>nul", batch, StringComparison.Ordinal);
+            Assert.Equal(3, batch.Split("call :schedule_cleanup", StringSplitOptions.None).Length - 1);
+            Assert.Contains("call :wait_for_original_process" + Environment.NewLine + "if not \"%ERRORLEVEL%\"==\"0\" exit /b 1", batch, StringComparison.Ordinal);
+            Assert.DoesNotContain("taskkill", batch, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("UPDATE_STATE", batch, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain(":rollback", batch, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("enabledelayedexpansion", batch, StringComparison.OrdinalIgnoreCase);
@@ -88,13 +88,13 @@ namespace ColorVision.UI.Tests
                 ExitUpdateHandoff.Clear(handoffState);
             }
 
-            string batch = File.ReadAllText(batchFilePath, Encoding.GetEncoding(936));
+            string batch = File.ReadAllText(batchFilePath);
             Assert.Contains("Preparing 1 manifest plugin directory replacement(s).", batch, StringComparison.Ordinal);
             Assert.Contains("\\Plugins\\.ColorVisionUpdate-", batch, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("move /y \"%PLUGIN_TARGET_0%\" \"%PLUGIN_ROLLBACK_0%\"", batch, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("Plugin directory transaction failed; rolling back switched plugins.", batch, StringComparison.Ordinal);
             Assert.Contains("persistent recovery backup was preserved", batch, StringComparison.OrdinalIgnoreCase);
-            Assert.Contains(PluginUpdater.EscapeForBatchValue(stagedPluginDirectory), batch, StringComparison.Ordinal);
+            Assert.Contains(ExternalUpdateBatchScript.EscapeQuotedValue(stagedPluginDirectory), batch, StringComparison.Ordinal);
             Assert.DoesNotContain("robocopy \"%STAGE%\" \"%TARGET%\"", batch, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("/MIR", batch, StringComparison.OrdinalIgnoreCase);
             Assert.DoesNotContain("taskkill /f /im", batch, StringComparison.OrdinalIgnoreCase);
@@ -122,9 +122,9 @@ namespace ColorVision.UI.Tests
                 ExitUpdateHandoff.Clear(handoffState);
             }
 
-            string batch = File.ReadAllText(batchFilePath, Encoding.GetEncoding(936));
-            Assert.Contains("taskkill /f /pid \"%ORIGINAL_PID%\"", batch, StringComparison.Ordinal);
-            Assert.DoesNotContain("taskkill /f /im", batch, StringComparison.OrdinalIgnoreCase);
+            string batch = File.ReadAllText(batchFilePath);
+            Assert.Contains("call :wait_for_original_process" + Environment.NewLine + "if not \"%ERRORLEVEL%\"==\"0\" exit /b 1", batch, StringComparison.Ordinal);
+            Assert.DoesNotContain("taskkill", batch, StringComparison.OrdinalIgnoreCase);
             Assert.Contains(ExitUpdateHandoff.LaunchTokenEnvironmentVariable, batch, StringComparison.Ordinal);
             Assert.Contains("if exist \"%TARGET%\" goto fail", batch, StringComparison.OrdinalIgnoreCase);
             Assert.Contains("Plugin deletion failed.", batch, StringComparison.Ordinal);
@@ -138,7 +138,7 @@ namespace ColorVision.UI.Tests
             string probeBatchPath = Path.Combine(_tempDirectory, "probe.bat");
             File.WriteAllText(
                 probeBatchPath,
-                $"@echo off{Environment.NewLine}setlocal DisableDelayedExpansion{Environment.NewLine}set \"VALUE={PluginUpdater.EscapeForBatchValue(value)}\"{Environment.NewLine}set VALUE");
+                $"@echo off{Environment.NewLine}setlocal DisableDelayedExpansion{Environment.NewLine}set \"VALUE={ExternalUpdateBatchScript.EscapeQuotedValue(value)}\"{Environment.NewLine}set VALUE");
 
             ProcessStartInfo startInfo = new("cmd.exe")
             {
@@ -295,6 +295,36 @@ namespace ColorVision.UI.Tests
         }
 
         [Fact]
+        public void DeltaSeedsFromAnAliasWithoutRenamingOrDuplicatingIt()
+        {
+            string plugins = Path.Combine(_tempDirectory, "Install", "Plugins");
+            string alias = Directory.CreateDirectory(Path.Combine(plugins, "OldFolder")).FullName;
+            string delta = Path.Combine(_tempDirectory, "delta");
+            string partial = Directory.CreateDirectory(Path.Combine(delta, "third.party")).FullName;
+            string transaction = Path.Combine(_tempDirectory, "transactions");
+            File.WriteAllText(Path.Combine(alias, "manifest.json"), """{"id":"third.party","dllpath":"ThirdParty.dll"}""");
+            File.WriteAllText(Path.Combine(alias, "ThirdParty.dll"), "old");
+            File.WriteAllText(Path.Combine(alias, "stays.txt"), "unchanged");
+            File.WriteAllText(Path.Combine(partial, "ThirdParty.dll"), "new");
+
+            var ids = PluginUpdater.PrepareCombinedManifestPluginDirectoriesForTransaction(
+                delta, Path.Combine(_tempDirectory, "packages"), plugins, transaction);
+            Assert.Equal("third.party", Assert.Single(ids));
+            Assert.Equal("unchanged", File.ReadAllText(Path.Combine(transaction, "third.party", "stays.txt")));
+            Assert.Equal("new", File.ReadAllText(Path.Combine(transaction, "third.party", "ThirdParty.dll")));
+            var script = new StringBuilder();
+            PluginUpdater.AppendPreparedManifestDirectoryTransaction(script, transaction, plugins, "fail");
+            Assert.Contains(alias, script.ToString());
+            Assert.False(Directory.Exists(Path.Combine(plugins, "third.party")));
+            Assert.Equal("old", File.ReadAllText(Path.Combine(alias, "ThirdParty.dll")));
+
+            string conflict = Directory.CreateDirectory(Path.Combine(plugins, "AnotherFolder")).FullName;
+            File.WriteAllText(Path.Combine(conflict, "manifest.json"), """{"id":"THIRD.PARTY"}""");
+            Assert.Throws<InvalidDataException>(() => new InstalledPluginTargets(plugins).Resolve("third.party"));
+            Assert.Throws<InvalidDataException>(() => new InstalledPluginTargets(plugins).CheckRestore("third.party", alias));
+        }
+
+        [Fact]
         public void CombinedIncrementalPluginDirectoryIsSeededFromInstalledContent()
         {
             string applicationPluginsStage = Path.Combine(_tempDirectory, "Delta", "ColorVision", "Plugins");
@@ -305,7 +335,7 @@ namespace ColorVision.UI.Tests
             string transactionStage = Path.Combine(_tempDirectory, "Delta", "ManifestPlugins");
             Directory.CreateDirectory(deltaDirectory);
             Directory.CreateDirectory(installedDirectory);
-            File.WriteAllText(Path.Combine(installedDirectory, "manifest.json"), "{\"id\":\"third.party\",\"version\":\"1.0\"}");
+            File.WriteAllText(Path.Combine(installedDirectory, "manifest.json"), """{"id":"third.party","version":"1.0","dllpath":"unchanged.dll"}""");
             File.WriteAllText(Path.Combine(installedDirectory, "unchanged.dll"), "unchanged");
             File.WriteAllText(Path.Combine(installedDirectory, "changed.dll"), "old");
             // The main application delta need not contain manifest.json when it did not change.
@@ -317,6 +347,7 @@ namespace ColorVision.UI.Tests
                 installedPluginsRoot,
                 transactionStage);
 
+            PluginUpdater.ValidateStagedPlugins(transactionStage, installedPluginsRoot, pluginIds, new Version(1, 0));
             Assert.Equal(["third.party"], pluginIds);
             Assert.False(Directory.Exists(deltaDirectory));
             Assert.Equal("new", File.ReadAllText(Path.Combine(transactionStage, "third.party", "changed.dll")));
@@ -340,7 +371,7 @@ namespace ColorVision.UI.Tests
             File.WriteAllText(Path.Combine(installedDirectory, "manifest.json"), "{\"id\":\"third.party\",\"version\":\"1.0\"}");
             File.WriteAllText(Path.Combine(installedDirectory, "obsolete.dll"), "obsolete");
             File.WriteAllText(Path.Combine(deltaDirectory, "application-only.dll"), "application delta");
-            File.WriteAllText(Path.Combine(packageDirectory, "manifest.json"), "{\"id\":\"third.party\",\"version\":\"2.0\"}");
+            File.WriteAllText(Path.Combine(packageDirectory, "manifest.json"), """{"id":"third.party","version":"2.0","dllpath":"package.dll"}""");
             File.WriteAllText(Path.Combine(packageDirectory, "package.dll"), "complete package");
 
             IReadOnlyList<string> pluginIds = PluginUpdater.PrepareCombinedManifestPluginDirectoriesForTransaction(
@@ -349,6 +380,7 @@ namespace ColorVision.UI.Tests
                 installedPluginsRoot,
                 transactionStage);
 
+            PluginUpdater.ValidateStagedPlugins(transactionStage, installedPluginsRoot, pluginIds, new Version(1, 0));
             string preparedDirectory = Path.Combine(transactionStage, "third.party");
             Assert.Equal(["third.party"], pluginIds);
             Assert.True(File.Exists(Path.Combine(preparedDirectory, "package.dll")));
@@ -356,6 +388,63 @@ namespace ColorVision.UI.Tests
             Assert.False(File.Exists(Path.Combine(preparedDirectory, "application-only.dll")));
             Assert.False(Directory.Exists(deltaDirectory));
             Assert.False(Directory.Exists(packageDirectory));
+        }
+
+        [Theory]
+        [InlineData(null)]
+        [InlineData("")]
+        public void FullPackageCannotBorrowMissingOrEmptyEntryFromAnotherStage(string? contents)
+        {
+            string stage = Path.Combine(_tempDirectory, "Stage");
+            string existing = Directory.CreateDirectory(Path.Combine(stage, "third.party")).FullName;
+            File.WriteAllText(Path.Combine(existing, "ThirdParty.dll"), "older");
+            string package = CreatePluginPackage("MissingEntry", "third.party", wrapped: true);
+            using (var archive = ZipFile.Open(package, ZipArchiveMode.Update))
+            {
+                const string entry = "MissingEntry/ThirdParty.dll";
+                archive.GetEntry(entry)!.Delete();
+                if (contents != null) archive.CreateEntry(entry);
+            }
+
+            Assert.Throws<InvalidDataException>(() => StagePackages([package], stage));
+            Assert.Equal("older", File.ReadAllText(Path.Combine(existing, "ThirdParty.dll")));
+        }
+
+        [Fact]
+        public void FinalStageChecksImplicitEntryAgainstPhysicalFolderAndRequiresAgainstTargetHost()
+        {
+            string installed = Path.Combine(_tempDirectory, "Installed", "Plugins");
+            string alias = Directory.CreateDirectory(Path.Combine(installed, "old-folder")).FullName;
+            string stage = Path.Combine(_tempDirectory, "Stage");
+            string plugin = Directory.CreateDirectory(Path.Combine(stage, "third.party")).FullName;
+            File.WriteAllText(Path.Combine(alias, "manifest.json"), """{"Id":"third.party"}""");
+            File.WriteAllText(Path.Combine(plugin, "manifest.json"), """{"Id":"third.party","requires":"2.0"}""");
+            File.WriteAllText(Path.Combine(plugin, "third.party.dll"), "not the entry of an alias");
+
+            void Check(Version version) => PluginUpdater.ValidateStagedPlugins(stage, installed, ["third.party"], version);
+            Assert.Contains("old-folder.dll", Assert.Throws<InvalidDataException>(() => Check(new Version(2, 0))).Message);
+            File.WriteAllText(Path.Combine(plugin, "old-folder.dll"), "entry");
+            Assert.Contains("requires host", Assert.Throws<InvalidDataException>(() => Check(new Version(1, 0))).Message);
+            Check(new Version(2, 0));
+        }
+
+        [Fact]
+        public void IncrementalManifestPointingAtMissingEntryIsRejectedAfterMerge()
+        {
+            string installed = Path.Combine(_tempDirectory, "Installed", "Plugins");
+            string baseline = Directory.CreateDirectory(Path.Combine(installed, "third.party")).FullName;
+            File.WriteAllText(Path.Combine(baseline, "manifest.json"), """{"id":"third.party","dllpath":"old.dll"}""");
+            File.WriteAllText(Path.Combine(baseline, "old.dll"), "valid baseline");
+            string delta = Path.Combine(_tempDirectory, "Delta");
+            string update = Directory.CreateDirectory(Path.Combine(delta, "third.party")).FullName;
+            File.WriteAllText(Path.Combine(update, "manifest.json"), """{"id":"third.party","dllpath":"new.dll"}""");
+            string merged = Path.Combine(_tempDirectory, "Merged");
+
+            var ids = PluginUpdater.PrepareCombinedManifestPluginDirectoriesForTransaction(
+                delta, Path.Combine(_tempDirectory, "Packages"), installed, merged);
+            Assert.Contains("new.dll", Assert.Throws<InvalidDataException>(() =>
+                PluginUpdater.ValidateStagedPlugins(merged, installed, ids, new Version(1, 0))).Message);
+            Assert.Equal("valid baseline", File.ReadAllText(Path.Combine(baseline, "old.dll")));
         }
 
         [Fact]

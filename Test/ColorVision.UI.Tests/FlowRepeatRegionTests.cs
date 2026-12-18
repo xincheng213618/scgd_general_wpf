@@ -34,8 +34,6 @@ public sealed class FlowRepeatRegionTests
         Assert.True(FlowRepeatRegion.TryCreate(new[] { sensor }, out _, out _));
         sensor.SetRepeatRegion(Guid.NewGuid().ToString(), 4, 1);
         using var control = new FlowEngineControl(container, false, new FlowNodeManager());
-        var finished = new TaskCompletionSource<StatusTypeEnum>(TaskCreationOptions.RunContinuationsAsynchronously);
-        control.Finished += (_, args) => finished.TrySetResult(args.Status);
         start.OnPublish = command =>
         {
             CVMQTTRequest request = JsonConvert.DeserializeObject<CVMQTTRequest>(command.Message)!;
@@ -46,8 +44,9 @@ public sealed class FlowRepeatRegionTests
                 MsgID = request.MsgID, SendTime = DateTime.Now, ZIndex = request.ZIndex
             }));
         };
-        Assert.True(control.TryStartNode(start.NodeName, "repeat-service"));
-        Assert.Equal(StatusTypeEnum.Completed, await finished.Task.WaitAsync(TimeSpan.FromSeconds(10)));
+        FlowEngineRun run = await control.StartAsync(start.NodeName, "repeat-service");
+        Assert.True(run.Started);
+        Assert.Equal(FlowStatus.Completed, (await run.Completion.WaitAsync(TimeSpan.FromSeconds(10))).Status);
         Assert.Equal(4, start.PublishCount);
         Assert.Equal(1, end.RunningCount);
         Assert.Equal(STNodeGroupState.Completed, ((ISTNodeGroupMember)sensor).GroupState);
@@ -125,11 +124,11 @@ public sealed class FlowRepeatRegionTests
                 using var stopped = new RunAction();
                 nodes[0].Input.ReceiveData(stopped.Value);
                 for (int round = 1; round < 4; round++) nodes[0].Output.TransferData(nodes[0].Pending.Dequeue());
-                stopped.Value.FlowStatus = StatusTypeEnum.Canceled;
-                stopped.Value.DoFinishing();
+                stopped.Value.FlowStatus = FlowStatus.Canceled;
+                stopped.Value.TryFinish();
                 using var completed = new RunAction();
                 nodes[1].Input.ReceiveData(completed.Value);
-                completed.Value.DoFinishing();
+                completed.Value.TryFinish();
                 Assert.Equal(STNodeGroupState.Stopped, ((ISTNodeGroupMember)nodes[0]).GroupState);
                 Assert.Equal(STNodeGroupState.Completed, ((ISTNodeGroupMember)nodes[1]).GroupState);
                 SaveImage(window, "repeat-region-states.png");
@@ -213,10 +212,10 @@ public sealed class FlowRepeatRegionTests
     }
 
     [Theory]
-    [InlineData(StatusTypeEnum.Canceled)]
-    [InlineData(StatusTypeEnum.Failed)]
-    [InlineData(StatusTypeEnum.OverTime)]
-    public void TerminalStatusDoesNotRestartOrRunDownstreamWork(StatusTypeEnum status)
+    [InlineData(FlowStatus.Canceled)]
+    [InlineData(FlowStatus.Failed)]
+    [InlineData(FlowStatus.OverTime)]
+    public void TerminalStatusDoesNotRestartOrRunDownstreamWork(FlowStatus status)
     {
         using var graph = new Graph(2);
         Repeat(graph.Nodes.Take(1), 10);
@@ -226,14 +225,14 @@ public sealed class FlowRepeatRegionTests
         Assert.Equal(1, graph.Nodes[0].Count);
         Assert.Equal(0, graph.Nodes[1].Count);
         Assert.Equal(status, graph.Nodes[1].LastReceived!.FlowStatus);
-        Assert.Equal(status == StatusTypeEnum.Canceled ? STNodeGroupState.Stopped : STNodeGroupState.Failed, ((ISTNodeGroupMember)graph.Nodes[0]).GroupState);
+        Assert.Equal(status == FlowStatus.Canceled ? STNodeGroupState.Stopped : STNodeGroupState.Failed, ((ISTNodeGroupMember)graph.Nodes[0]).GroupState);
     }
 
     [Theory]
-    [InlineData(StatusTypeEnum.Canceled)]
-    [InlineData(StatusTypeEnum.Failed)]
-    [InlineData(StatusTypeEnum.OverTime)]
-    public void FinishingActionCopyRetainsCurrentRoundAndDoesNotChangeCompletedRegions(StatusTypeEnum status)
+    [InlineData(FlowStatus.Canceled)]
+    [InlineData(FlowStatus.Failed)]
+    [InlineData(FlowStatus.OverTime)]
+    public void FinishingActionCopyRetainsCurrentRoundAndDoesNotChangeCompletedRegions(FlowStatus status)
     {
         using var graph = new Graph(4);
         Repeat(graph.Nodes.Take(1), 2);
@@ -249,8 +248,8 @@ public sealed class FlowRepeatRegionTests
 
         // Server timeout and failure paths finish their action copy before forwarding any output.
         var terminal = new CVStartCFC(secondRound) { FlowStatus = status };
-        Assert.True(terminal.TryDoFinishing());
-        string expected = string.Format(FlowRepeatRegion.Text(status == StatusTypeEnum.Canceled ? "已停止 · 第 {0} / {1} 次" : "失败 · 第 {0} / {1} 次"), 2, 3);
+        Assert.True(terminal.TryFinish());
+        string expected = string.Format(FlowRepeatRegion.Text(status == FlowStatus.Canceled ? "已停止 · 第 {0} / {1} 次" : "失败 · 第 {0} / {1} 次"), 2, 3);
         Assert.Equal(expected, ((ISTNodeGroupMember)body).GroupTitle);
         Assert.Equal(expected, ((ISTNodeGroupMember)graph.Nodes[2]).GroupTitle);
         Assert.Equal(STNodeGroupState.Completed, ((ISTNodeGroupMember)graph.Nodes[0]).GroupState);
@@ -323,7 +322,7 @@ public sealed class FlowRepeatRegionTests
             Assert.Equal(expectedState, ((ISTNodeGroupMember)node).GroupState);
             Assert.Equal(expectedTitle, ((ISTNodeGroupMember)node).GroupTitle);
         });
-        start.StopAll();
+        start.StopForTeardown();
     }
 
     [Fact]
@@ -388,7 +387,7 @@ public sealed class FlowRepeatRegionTests
         using var action = new RunAction();
         graph.Nodes[0].Input.ReceiveData(action.Value);
         Assert.Equal(0, graph.Nodes[0].Count);
-        Assert.Equal(StatusTypeEnum.Failed, action.Value.FlowStatus);
+        Assert.Equal(FlowStatus.Failed, action.Value.FlowStatus);
     }
 
     [Fact]
@@ -453,7 +452,7 @@ public sealed class FlowRepeatRegionTests
         public RunAction(int input = 0)
         {
             Value = new CVStartCFC("repeat-test");
-            Value.FlowStatus = StatusTypeEnum.Runing;
+            Value.FlowStatus = FlowStatus.Runing;
             Value.Data["value"] = input;
         }
         public void Dispose() => Value.RuntimeResources.Dispose();
@@ -462,7 +461,7 @@ public sealed class FlowRepeatRegionTests
     private sealed class RepeatTestStartNode : BaseStartNode
     {
         public RepeatTestStartNode() : base("Repeat test start") { }
-        public void Begin(CVStartCFC action) => DoDispatch(action);
+        public void Begin(CVStartCFC action) => Assert.True(TryDispatch(action, CancellationToken.None));
     }
 
     private sealed class Graph : IDisposable

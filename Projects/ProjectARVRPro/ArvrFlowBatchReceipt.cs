@@ -1,31 +1,18 @@
 using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing;
+using FlowEngineLib;
 using SqlSugar;
-using System.Diagnostics;
 
 namespace ProjectARVRPro;
 
 internal sealed class ArvrFlowBatchReceipt
 {
-    // The supported older host can start by code but does not expose the owned-batch API.
-    private static readonly Func<BatchResultMasterDao, MeasureBatchModel, Func<SqlSugarClient>>? InsertOwnedBatch =
-        typeof(BatchResultMasterDao).GetMethod(nameof(BatchResultMasterDao.InsertForFlow), [typeof(MeasureBatchModel)])
-            ?.CreateDelegate<Func<BatchResultMasterDao, MeasureBatchModel, Func<SqlSugarClient>>>();
-    private static readonly Func<FlowControl, string, MeasureBatchModel, CancellationToken, Task<bool>>? StartOwnedBatch =
-        typeof(FlowControl).GetMethod(nameof(FlowControl.TryStartWithBatchAsync),
-                [typeof(string), typeof(MeasureBatchModel), typeof(CancellationToken)])
-            ?.CreateDelegate<Func<FlowControl, string, MeasureBatchModel, CancellationToken, Task<bool>>>();
-    private static readonly Func<FlowControl, string, int, string, long, CancellationToken, Task<bool>>? StartLegacyBatch =
-        typeof(FlowControl).GetMethod(nameof(FlowControl.TryStartWithBatchAsync),
-                [typeof(string), typeof(int), typeof(string), typeof(long), typeof(CancellationToken)])
-            ?.CreateDelegate<Func<FlowControl, string, int, string, long, CancellationToken, Task<bool>>>();
+    private Task<FlowEngineRun>? _start;
+    private CancellationTokenSource? _stop;
+    private bool _userStopRequested;
 
-    private readonly string? _legacyConnectionString;
-    private readonly long _insertStartedAt;
-
-    internal ArvrFlowBatchReceipt(MeasureBatchModel batch, Func<SqlSugarClient> openDatabase, string? legacyConnectionString = null,
-        long insertStartedAt = 0)
+    internal ArvrFlowBatchReceipt(MeasureBatchModel batch, Func<SqlSugarClient> openDatabase)
     {
         if (batch.Id <= 0 || string.IsNullOrWhiteSpace(batch.Code))
             throw new InvalidOperationException("创建 ARVR 流程批次未返回有效的批次 ID 和批次号。");
@@ -34,8 +21,6 @@ internal sealed class ArvrFlowBatchReceipt
         BatchId = batch.Id;
         Code = batch.Code;
         OpenDatabase = openDatabase;
-        _legacyConnectionString = legacyConnectionString;
-        _insertStartedAt = insertStartedAt;
     }
 
     internal MeasureBatchModel Batch { get; }
@@ -43,36 +28,59 @@ internal sealed class ArvrFlowBatchReceipt
     internal string Code { get; }
     internal Func<SqlSugarClient> OpenDatabase { get; }
 
-    internal static ArvrFlowBatchReceipt Insert(MeasureBatchModel batch, long insertStartedAt)
+    internal static ArvrFlowBatchReceipt Insert(MeasureBatchModel batch) =>
+        new(batch, BatchResultMasterDao.Instance.InsertForFlow(batch));
+
+    internal Task<FlowEngineRun> StartAsync(FlowEngineControl engine, TimeSpan? executionTimeout = null, CancellationToken cancellationToken = default)
     {
-        if (InsertOwnedBatch != null && StartOwnedBatch != null)
-            return new(batch, InsertOwnedBatch(BatchResultMasterDao.Instance, batch));
-
-        string connectionString = MySqlControl.GetConnectionString();
-        SqlSugarClient OpenLegacyDatabase() => new(new ConnectionConfig
-        {
-            ConnectionString = connectionString,
-            DbType = DbType.MySql,
-            IsAutoCloseConnection = true,
-        });
-
-        using var db = OpenLegacyDatabase();
-        batch.Id = DatabaseCommandTiming.Execute(db, "ARVR.CreateBatch",
-            () => db.Insertable(batch).ExecuteReturnIdentity(), batch.Code);
-        return new(batch, OpenLegacyDatabase, connectionString, insertStartedAt);
+        if (_start != null)
+            throw new InvalidOperationException("该 ARVR 流程批次已经启动。");
+        // Only this batch can be stopped, even after the engine accepts another run with the same code.
+        _stop = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        return _start = engine.StartMeasurementAsync(engine.GetStartNodeName(), Code, Batch, executionTimeout, _stop.Token);
     }
 
-    internal Task<bool> StartAsync(FlowControl control, CancellationToken cancellationToken = default)
+    internal async Task<FlowRunResult> AwaitCompletionAsync(FlowEngineRun run)
     {
-        if (_legacyConnectionString == null)
-            return StartOwnedBatch!(control, Code, Batch, cancellationToken);
+        // Even an immediately completed flow must let the dispatcher leave the start guard first.
+        var terminal = await run.Completion.ConfigureAwait(ConfigureAwaitOptions.ContinueOnCapturedContext | ConfigureAwaitOptions.ForceYielding);
+        return StationResult(terminal);
+    }
 
-        if (!string.Equals(_legacyConnectionString, MySqlControl.GetConnectionString(), StringComparison.Ordinal))
-            throw new InvalidOperationException("流程批次创建后数据库连接已更改，请重新启动 ARVR 检测。");
+    internal void RequestUserStop()
+    {
+        if (_stop is not { IsCancellationRequested: false }) return;
+        _userStopRequested = true;
+        _stop.Cancel();
+    }
 
-        return StartLegacyBatch != null
-            ? StartLegacyBatch(control, Code, BatchId, _legacyConnectionString, _insertStartedAt, cancellationToken)
-            : control.TryStartAsync(Code, cancellationToken);
+    internal async Task<FlowRunResult?> StopAsync()
+    {
+        _stop?.Cancel();
+        if (_start == null || _start.IsFaulted || _start.IsCanceled)
+            return null;
+
+        // Closing the window must not wait for the UI dispatcher.
+        FlowEngineRun run = await _start.ConfigureAwait(false);
+        return StationResult(await run.Completion.ConfigureAwait(false));
+    }
+
+    private FlowRunResult StationResult(FlowRunResult result)
+    {
+        if (!string.Equals(result.SerialNumber, Code, StringComparison.Ordinal))
+            throw new InvalidOperationException("流程终态与当前 ARVR 批次号不匹配。");
+        return result.Status == FlowStatus.Canceled
+            ? result with { Message = _userStopRequested ? "用户停止测试" : "测试已取消" }
+            : result;
+    }
+
+    internal void SetOutcome(FlowRunResult outcome, long elapsedMilliseconds)
+    {
+        _stop?.Dispose();
+        _stop = null;
+        Batch.TotalTime = (int)Math.Clamp(elapsedMilliseconds, 0L, int.MaxValue);
+        Batch.FlowStatus = outcome.Status;
+        Batch.Result = outcome.Message;
     }
 
     internal void WriteOutcome()

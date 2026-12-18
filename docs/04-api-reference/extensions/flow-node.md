@@ -104,7 +104,7 @@ Engine 内的模板与量程属性直接通过 `PropertyEditorType` 引用具体
 
 清理统计写入本次节点结果，并向流程 `Data` 添加 `CleanupDeletedFiles`、`CleanupDeletedBytes`、`CleanupRemainingBytes` 和 `CleanupFailedFiles`；不覆盖 `MasterId`、`MasterValue` 或当前帧。预处理继续沿用原有后台执行、同实例串行和目标容量归一化规则；清理节点对无效容量直接报错。
 
-工作流右键菜单把仍可新建的待退役节点归入“其他”，列表视图只提供可插入为单步骤的节点。手动开始、订阅 HUB、发布 HUB、第三方算法、第三方算法2、合规算法、色差校正、图像拼接、值显示 HUB、自定义订阅、自定义发布、相机 ROI、校正 ROI、ARVR.Ghost 算法和 BlackMura 算法已移除。包含这些类型的旧流程打开时显示缺失节点，原节点数据仍可查看和保存。
+工作流右键菜单把仍可新建的待退役节点归入“其他”，列表视图只提供可插入为单步骤的节点。手动开始、订阅 HUB、发布 HUB、第三方算法、第三方算法2、合规算法、旧合规对比度、合规判定、通用传感器、通用传感器-指令、色差校正、图像拼接、值显示 HUB、自定义订阅、自定义发布、相机 ROI、校正 ROI、ARVR.Ghost 算法和 BlackMura 算法已移除。包含这些类型的旧流程打开时显示缺失节点，原节点数据仍可查看和保存。
 
 Engine 本地节点由 `LocalFlowNodeBase` 在输入到达时捕获 `CVStartCFC` 快照，再把快照副本交给异步执行；`CVBaseServerNode` 也在运行请求前复制动作，服务响应和宿主本地执行共用此副本。Start 的同一个动作可以扇出到多条并行分支，但各节点不得直接修改这份共享输入；单输入和多输入节点都通过各自的快照传递 `MasterId`、`MasterResultType` 与 `MasterValue`。运行资源仍由同一次流程共享并按其资源生命周期管理，分支结果字段则保存在独立的 `Data` 字典中。执行返回或抛出异常时，如果本次 `RuntimeResources` 已释放，本地基类丢弃迟到的完成，不再发布节点结束事件或继续传递输出；节点仍需自行取消在途计算并在文件、数据库等写入前检查有效性。
 
@@ -116,7 +116,7 @@ Engine 本地节点由 `LocalFlowNodeBase` 在输入到达时捕获 `CVStartCFC`
 
 `FlowRepeatRegion` 接受单入口、单出口的无环子图，内部可分流至多输入节点，所有分支须在框内汇合，内部输入只从框内接入。首次进入时，首轮使用独立动作副本，同一上游输出的旁路保留原来的执行范围。外层旧 `LoopNode` 和旧版逐点源表循环的下一步可在前一次成功退出后重新进入同一个框，同一步重复投递和旧步晚到仍被忽略。每轮各流程输入与各节点输出仅接受一次，全部必需输入到达且内部节点完成后才推进。中间轮资源在换轮时回收，最终轮成功结果带着进框前的执行范围离开，可与同次运行的框外分支汇合。停止和失败信号仍沿连线传播。多输入节点使用 `CVStartCFC.IsSameExecutionIteration` 匹配，同次运行必须共享运行资源和 SN，框内还须匹配轮次。服务 Hub 收齐并消费一组输入快照后再发送请求，避免同步响应重入下一轮时清掉新输入。
 
-`Timer` 是延时透传节点，可单独重复，也可与源表、光谱仪等节点一起放入重复框，每轮均执行配置的毫秒延时。它保留原动态端口数量、端口索引和保存身份；未连接的备用端口不参与重复区域判定，实际接入的非流程通道或多个独立流程通道仍不能纳入同一重复框。每次延时捕获自己的动作快照，运行结束释放资源或收到停止动作后不再放行该次延迟输出。
+`Timer` 是延时透传节点，可单独重复，也可与源表、光谱仪等节点一起放入重复框，每轮均执行配置的毫秒延时。新节点只有一对端口，输出可分接多条线。加载旧图时按 `count` 还原端口，连线恢复后去掉末尾空行，各路仍按原索引独立计时。接入非流程通道或多个独立流程通道的定时器不能纳入重复框。每次延时捕获自己的动作快照，运行结束释放资源或收到停止动作后不再放行该次延迟输出。
 
 支持逐轮参数的节点实现 `IRepeatParameterNode`，通过 `RepeatParameterDefinition` 显式声明稳定参数标识、类型、默认值、单位、数值范围和不可用原因。只有声明过的参数可被重复框数组覆盖；数组存于节点的 `RepeatParameterValues`，随画布保存，整次运行开始时深复制并校验整个框。`ResolveRepeatParameter` 根据当前轮次解析值，框外或未配置数组时回退节点默认值。不可通过临时改写节点属性再恢复来实现覆盖。
 
@@ -126,7 +126,7 @@ Engine 本地节点由 `LocalFlowNodeBase` 在输入到达时捕获 `CVStartCFC`
 
 ### 宿主接管服务节点的本地执行
 
-`CVBaseServerNode.CreateLocalExecution(CVMQTTRequest)` 默认调用可选的宿主工厂 `FlowLocalExecution.CreateForNode`；未注册或返回 `null` 时保留 MQTT 路径。对应的 `CanExecuteLocally` 判断用于 `RequiresRemoteService`，使编辑器、无界面执行与断线 MQTT 开始节点按实际后端检查服务依赖。Engine 注册普通光谱/EQE 节点的本地转发，节点类型和序列化身份仍保留在 FlowEngineLib。指定节点也可重写方法返回宿主实现的 `FlowLocalExecution`；选择阶段抛异常时按本次命令失败处理，不回退到 MQTT。普通 `FlowEngineLib.LVCameraNode` 的实现在 Engine 内，直接调用本地相机执行器，返回 `null` 时继续原服务请求。它通过 `STNodeSerializationModelAttribute` 保留旧端可识别的保存标识；FlowEngineLib 只提供执行基类和宿主钩子，不引用 Engine。
+`CVBaseServerNode.CreateLocalExecution(CVMQTTRequest)` 默认调用可选的宿主工厂 `FlowLocalExecution.CreateForNode`；未注册或返回 `null` 时保留 MQTT 路径。对应的 `CanExecuteLocally` 判断用于 `RequiresRemoteService`，使流程启动检查与断线 MQTT 开始节点按实际后端检查服务依赖。Engine 注册普通光谱/EQE 节点的本地转发，节点类型和序列化身份仍保留在 FlowEngineLib。指定节点也可重写方法返回宿主实现的 `FlowLocalExecution`；选择阶段抛异常时按本次命令失败处理，不回退到 MQTT。普通 `FlowEngineLib.LVCameraNode` 的实现在 Engine 内，直接调用本地相机执行器，返回 `null` 时继续原服务请求。它通过 `STNodeSerializationModelAttribute` 保留旧端可识别的保存标识；FlowEngineLib 只提供执行基类和宿主钩子，不引用 Engine。
 
 - `Execute()` 在后台准备结果；此阶段不交接流程帧或写流程结果记录。
 - `Complete(CVStartCFC)` 仅在响应成功领取原命令完成权后调用，负责落库、资源交接和生成普通响应数据。原消息 ID、超时、暂停响应缓存、失败策略和节点完成事件继续由基类管理。
@@ -138,9 +138,9 @@ Engine 本地节点由 `LocalFlowNodeBase` 在输入到达时捕获 `CVStartCFC`
 
 ## 流程完成与节点完成
 
-`BaseStartNode` 创建并保存 `CVStartCFC`，通过 `m_op_start` 和 `m_op_loop` 分发启动动作，管理 `Ready`、`Running` 及 `startActions`。`CVEndNode` 接收开始或循环动作；其 `DoNodeEnded(...)` 仅在 `TryDoFinishing()` 成功时调用 `FireFinished()`，避免重复发布流程完成。
+`BaseStartNode` 一次只持有一个 `CVStartCFC`，按当前动作判断 `Running`。开始端口 `m_op_start` 和循环端口 `m_op_loop` 负责传递动作。分支复制动作时共享同一次执行的资源和完成任务。
 
-`nodeEndEvent` 只表示单个节点结束。整条流程的完成需要到达结束节点并发布 `FireFinished()`；服务主题或操作码不匹配通常表现为超时或没有响应。运行会话的状态与失败语义见[FlowEngineLib](../engine-components/FlowEngineLib.md)。
+`nodeEndEvent` 只表示单个节点结束。`CVEndNode`、主动终止节点、失败和停止都通过 `CVStartCFC.TryFinish()` 提交结果，首次提交生效。调用方等待本次 `FlowEngineRun.Completion`。服务主题或操作码不匹配通常表现为超时或没有响应。运行会话的状态与失败语义见[FlowEngineLib](../engine-components/FlowEngineLib.md)。
 
 开始节点只注销与登记项共享运行资源的动作。End 在延迟前后均核对该归属，同 SN 重试期间收到其他运行的动作会忽略。分支副本共享原运行的完成状态。
 

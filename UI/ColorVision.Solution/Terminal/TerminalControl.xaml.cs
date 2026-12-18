@@ -78,7 +78,7 @@ namespace ColorVision.Solution.Terminal
                 {
                     if (anchor != null)
                         OpenActionsMenu(anchor);
-                }, anchor => anchor != null && !_disposed), "\uE713", Properties.Resources.Sol_Miv_Settings) { PassButtonAsParameter = true }
+                }, anchor => anchor != null && !_disposed), "\uE713", Properties.Resources.Terminal_Settings) { PassButtonAsParameter = true }
             ];
             InitializeComponent();
 

@@ -1,4 +1,6 @@
 using Conoscope.Core;
+using OpenCvSharp;
+using System.IO;
 using Point = System.Windows.Point;
 
 namespace Conoscope.Tests;
@@ -236,6 +238,59 @@ public sealed class ConoscopeHorizontalVerticalCrossSectionTests
     {
         Assert.Throws<ArgumentException>(() => ConoscopeHorizontalVerticalCrossSection.Sample(
             Context(maxAngle: maxAngle), ConoscopeCoordinateSystem.HorizontalVertical, ConoscopeFixedAxis.Vertical, 0, 1));
+    }
+
+    [Fact]
+    public void InterpolatesEachReferenceBeforeTakingRatiosAndColorDifferences()
+    {
+        using Mat y = new(2, 2, MatType.CV_32FC1, Scalar.All(20));
+        using Mat black = new(2, 2, MatType.CV_32FC1, Scalar.All(2));
+        using Mat u = new(2, 2, MatType.CV_32FC1, Scalar.All(.125));
+        using Mat v = new(2, 2, MatType.CV_32FC1, Scalar.All(.25));
+        black.Set(1, 1, 14f);
+        u.Set(1, 0, .625f);
+        v.Set(0, 1, .75f);
+        var channels = new ConoscopeChannels(y, y, y)
+        {
+            ContrastKind = ContrastReferenceKind.Black, ReferenceY = black,
+            DifferenceMode = ColorDifferenceReferenceMode.ReferenceImage, ReferenceU = u, ReferenceV = v
+        };
+        using var source = new ConoscopeExportSource(new("test", new(.5, .5), 60, 1), channels);
+        var context = source.Context.ForExecution(default, new Progress<ConoscopeExportProgress>());
+        var sample = ConoscopeHorizontalVerticalCrossSection.Sample(context,
+            ConoscopeCoordinateSystem.HorizontalVertical, ConoscopeFixedAxis.Vertical, 0, 60)[1];
+        Assert.Equal(4, ConoscopeHorizontalVerticalCrossSection.GetValue(sample, ExportChannel.Contrast, context.Channels), 10);
+        Assert.Equal(ConoscopeColorimetry.CalculateColorDifference(20, 20, 20, .25, .375),
+            ConoscopeHorizontalVerticalCrossSection.GetValue(sample, ExportChannel.ColorDifference, context.Channels), 10);
+        Assert.Equal(10, context.ReadContrast!(0, 0));
+        Assert.Equal(channels.GetPixelValue(0, 0, sample.Xyz, ExportChannel.ColorDifference), context.ReadColorDifference!(0, 0));
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void CancellationStopsSamplingAndPreservesAnExistingCsv(bool cancelBeforeSampling)
+    {
+        using var cancellation = new CancellationTokenSource();
+        if (cancelBeforeSampling) cancellation.Cancel();
+        int reads = 0;
+        var context = Context(read: (x, y) =>
+        {
+            reads++;
+            cancellation.Cancel();
+            return new(x, y, 1);
+        }).ForExecution(cancellation.Token, new Progress<ConoscopeExportProgress>());
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, "previous");
+            Assert.Throws<OperationCanceledException>(() => ConoscopeExportService.ExportHorizontalVerticalCrossSection(
+                path, ExportChannel.Y, context, ConoscopeCoordinateSystem.HorizontalVertical,
+                ConoscopeFixedAxis.Vertical, 0, new(), "source", "metadata"));
+            Assert.InRange(reads, cancelBeforeSampling ? 0 : 1, cancelBeforeSampling ? 0 : 4);
+            Assert.Equal("previous", File.ReadAllText(path));
+        }
+        finally { File.Delete(path); }
     }
 
     [Fact]

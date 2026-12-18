@@ -1,3 +1,4 @@
+using log4net;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -7,167 +8,254 @@ using System.Windows.Controls.Primitives;
 using System.Windows.Data;
 using System.Windows.Media;
 
-namespace ColorVision.ImageEditor.Tooling
-{
-    /// <summary>Owns toolbar attachments and generated controls, while tool instances remain owned by the extension host.</summary>
-    internal sealed class EditorToolbarComposer
-    {
-        private readonly Func<ToolBarLocal, ToolBar?> _resolveToolbar;
-        private readonly Binding _enabledWithImage;
-        private readonly Binding _visibleWithImage;
-        private readonly List<FrameworkElement> _generatedToolElements = new();
-        private readonly HashSet<ButtonBase> _generatedIconHosts = new();
+namespace ColorVision.ImageEditor.Tooling;
 
-        internal EditorToolbarComposer(Func<ToolBarLocal, ToolBar?> resolveToolbar, DrawCanvas canvas)
+/// <summary>Owns only this view's toolbar attachments. Tool instances belong to the factory or content provider.</summary>
+internal sealed class EditorToolbarComposer(Func<ToolBarLocal, ToolBar?> resolveToolbar, DrawCanvas canvas)
+{
+    private static readonly ILog Log = LogManager.GetLogger(typeof(EditorToolbarComposer));
+    private readonly Binding _hasImage = new(nameof(DrawCanvas.HasImage)) { Source = canvas, Mode = BindingMode.OneWay };
+    private readonly List<Attachment> _attached = [];
+    private bool _changingItems;
+    private Action? _pending;
+    private Dictionary<string, EditorToolPlacement> _layout = new(StringComparer.Ordinal);
+
+    internal bool SetLayout(IReadOnlyDictionary<string, EditorToolPlacement>? layout)
+    {
+        if (_layout.Count == (layout?.Count ?? 0) &&
+            (layout == null || layout.All(pair => _layout.TryGetValue(pair.Key, out var old) && old == pair.Value)))
+            return false;
+
+        _layout = layout == null ? new(StringComparer.Ordinal) : new(layout, StringComparer.Ordinal);
+        return true;
+    }
+
+    private sealed class Placement(EditorToolEntry entry, ToolBar host, ToolBarLocal location, int order,
+        EmptyViewBehavior behavior, EditorToolPresenter presenter)
+    {
+        internal EditorToolEntry Entry { get; } = entry;
+        internal ToolBar Host { get; } = host;
+        internal ToolBarLocal Location { get; } = location;
+        internal int Order { get; } = order;
+        internal EmptyViewBehavior Behavior { get; } = behavior;
+        internal EditorToolPresenter Presenter { get; } = presenter;
+        internal Attachment? Keep { get; set; }
+
+        internal bool Matches(Placement other) =>
+            ReferenceEquals(Entry.Tool, other.Entry.Tool) && Entry.SlotId == other.Entry.SlotId &&
+            Entry.Descriptor == other.Entry.Descriptor && Host == other.Host && Location == other.Location &&
+            Order == other.Order && Behavior == other.Behavior && Presenter.Matches(other.Presenter);
+    }
+
+    private sealed class Attachment(Placement placement, FrameworkElement control)
+    {
+        internal Placement Placement { get; } = placement;
+        internal FrameworkElement Control { get; } = control;
+        internal Separator? Separator { get; set; }
+        internal Thickness? InstalledMargin { get; set; }
+        internal EditorToolAvailability? Availability { get; set; }
+        internal int StartIndex => Placement.Host.Items.IndexOf(Separator ?? Control);
+    }
+
+    internal void Refresh(IReadOnlyList<EditorToolEntry> tools, bool allowReuse, Func<bool> isCurrent)
+    {
+        if (_changingItems)
         {
-            ArgumentNullException.ThrowIfNull(resolveToolbar);
-            _resolveToolbar = resolveToolbar;
-            _enabledWithImage = new Binding(nameof(DrawCanvas.HasImage)) { Source = canvas };
-            _visibleWithImage = new Binding(nameof(DrawCanvas.HasImage)) { Source = canvas, Converter = new BooleanToVisibilityConverter() };
+            // An Items collection notification cannot safely mutate the same collection on its stack.
+            _pending = () => Refresh(tools, allowReuse, isCurrent);
+            return;
         }
 
-        internal void Refresh(IEnumerable<IEditorTool> tools)
+        List<Placement> plan = new(tools.Count);
+        foreach (var entry in tools)
         {
-            Clear();
-
-            foreach (var group in tools.GroupBy(t => t.ToolBarLocal))
+            if (!isCurrent()) return;
+            try
             {
-                ToolBar? toolBar = _resolveToolbar(group.Key);
-                if (toolBar == null)
+                EditorToolPlacement? placement = entry.SlotId != null && _layout.TryGetValue(entry.SlotId, out var value) ? value : null;
+                var location = placement?.Location ?? entry.Tool.ToolBarLocal;
+                if (!isCurrent()) return;
+                if (resolveToolbar(location) is not { } host) continue;
+                int order = placement?.Order ?? entry.Tool.Order;
+                if (!isCurrent()) return;
+                var behavior = entry.Tool.EmptyViewBehavior;
+                if (!isCurrent()) return;
+                var presenter = EditorToolPresenter.Describe(entry);
+                if (placement?.StartsGroup is bool startsGroup) presenter = presenter with { StartsGroup = startsGroup };
+                plan.Add(new(entry, host, location, order, behavior, presenter));
+            }
+            catch (Exception ex) when (ex is not OutOfMemoryException)
+            {
+                Log.Warn($"Skip toolbar placement from {entry.Tool.GetType().FullName}.", ex);
+            }
+        }
+        if (!isCurrent()) return;
+
+        // LeftTop/Left and RightBottom/Right share real WPF hosts. Order ties keep discovery order.
+        var groups = plan.GroupBy(p => p.Host).Select(g => g.OrderBy(p => p.Order).ToArray()).ToArray();
+        var keep = new HashSet<Attachment>();
+        if (allowReuse)
+        {
+            foreach (var group in groups) FindReusable(group, keep);
+        }
+
+        foreach (var old in _attached.ToArray())
+        {
+            if (!isCurrent()) return;
+            if (!keep.Contains(old)) ChangeItems(() => Detach(old));
+        }
+
+        foreach (var group in groups)
+        {
+            if (!isCurrent()) return;
+            var host = group[0].Host;
+            int index = group.FirstOrDefault(p => p.Keep != null)?.Keep?.StartIndex ?? host.Items.Count;
+            foreach (var item in group)
+            {
+                if (!isCurrent()) return;
+                if (item.Keep != null)
                 {
+                    index = host.Items.IndexOf(item.Keep.Control) + 1;
                     continue;
                 }
 
-                Thickness margin = GetSpacingFor(group.Key);
-                bool hasExistingItems = toolBar.Items.Count > 0;
-                int index = 0;
-                foreach (IEditorTool tool in group.OrderBy(t => t.Order))
+                try
                 {
-                    FrameworkElement btn = CreateToolControl(tool);
-                    var behavior = tool.EmptyViewBehavior;
-                    if (behavior != EmptyViewBehavior.Enabled)
-                        btn.SetBinding(UIElement.IsEnabledProperty, _enabledWithImage);
-                    if (behavior == EmptyViewBehavior.Hidden)
+                    var control = item.Presenter.Create(item.Entry.Tool);
+                    if (!isCurrent())
                     {
-                        btn.SetBinding(UIElement.VisibilityProperty, _visibleWithImage);
-                        btn.Loaded += RemeasureVisibleItem;
+                        if (control != null && item.Entry.Tool is not IEditorCustomControlTool)
+                            EditorToolPresenter.Release(control);
+                        return;
                     }
-                    if (hasExistingItems || index++ > 0)
+                    if (control == null || control.Parent != null || VisualTreeHelper.GetParent(control) != null)
                     {
-                        btn.Margin = margin;
+                        Log.Warn($"Skip missing or already attached toolbar control from {item.Entry.Tool.GetType().FullName}.");
+                        continue;
                     }
-
-                    toolBar.Items.Add(btn);
-                    _generatedToolElements.Add(btn);
-                    if (tool is not IEditorCustomControlTool && btn is ButtonBase iconHost)
-                    {
-                        _generatedIconHosts.Add(iconHost);
-                    }
-                    hasExistingItems = true;
+                    var next = new Attachment(item, control);
+                    ChangeItems(() => Attach(next, index, isCurrent));
+                    if (!isCurrent()) return;
+                    index = host.Items.IndexOf(control) + 1;
+                }
+                catch (Exception ex) when (ex is not OutOfMemoryException)
+                {
+                    Log.Warn($"Skip toolbar control from {item.Entry.Tool.GetType().FullName}.", ex);
                 }
             }
         }
+    }
 
-        private static void RemeasureVisibleItem(object sender, RoutedEventArgs e)
+    private void FindReusable(Placement[] group, HashSet<Attachment> keep)
+    {
+        int last = -1;
+        for (int i = 0; i < group.Length; i++)
         {
-            // A reused, collapsed item can become visible while detached during the first camera frame.
-            // WPF may then cache a zero-length toolbar slot until its panel measures the item again.
-            if (sender is FrameworkElement { Visibility: Visibility.Visible } item &&
-                !ToolBar.GetIsOverflowItem(item) && VisualTreeHelper.GetParent(item) is ToolBarPanel panel &&
-                (panel.Orientation == Orientation.Vertical ? item.DesiredSize.Height : item.DesiredSize.Width) == 0)
-                panel.InvalidateMeasure();
-        }
+            var item = group[i];
+            string? slot = item.Entry.SlotId;
+            if (string.IsNullOrWhiteSpace(slot) || group.Count(p => p.Entry.SlotId == slot) != 1) continue;
+            if (item.Entry.Tool.GetType().Assembly != typeof(ImageView).Assembly && item.Entry.Descriptor?.AllowControlReuse != true)
+                continue;
 
-        internal void Clear()
+            var old = _attached.Find(a => a.Placement.Matches(item));
+            if (old == null || old.Control.Parent != item.Host || old.StartIndex <= last) continue;
+            if ((old.Separator != null) != (i > 0 && item.Presenter.StartsGroup)) continue;
+            if ((i == 0) != (old.StartIndex == 0)) continue;
+            item.Keep = old;
+            keep.Add(old);
+            last = old.StartIndex;
+        }
+    }
+
+    private void Attach(Attachment item, int index, Func<bool> isCurrent)
+    {
+        var placement = item.Placement;
+        var control = item.Control;
+        _attached.Add(item);
+        try
         {
-            foreach (FrameworkElement element in _generatedToolElements)
+            if (placement.Behavior != EmptyViewBehavior.Enabled)
             {
-                element.Loaded -= RemeasureVisibleItem;
-                if (BindingOperations.GetBinding(element, UIElement.IsEnabledProperty) == _enabledWithImage)
-                    BindingOperations.ClearBinding(element, UIElement.IsEnabledProperty);
-                if (BindingOperations.GetBinding(element, UIElement.VisibilityProperty) == _visibleWithImage)
-                    BindingOperations.ClearBinding(element, UIElement.VisibilityProperty);
-                if (element is ButtonBase buttonBase && _generatedIconHosts.Remove(buttonBase))
-                {
-                    buttonBase.Content = null;
-                }
-
-                if (element.Parent is ToolBar parentToolBar)
-                {
-                    parentToolBar.Items.Remove(element);
-                }
+                item.Availability = new EditorToolAvailability(control, placement.Behavior);
+                item.Availability.Attach(_hasImage);
+                if (placement.Behavior == EmptyViewBehavior.Hidden) control.Loaded += RemeasureVisibleItem;
             }
-
-            _generatedToolElements.Clear();
-            _generatedIconHosts.Clear();
+            if (!isCurrent()) return;
+            if (index > 0 && placement.Presenter.StartsGroup)
+            {
+                item.Separator = new Separator();
+                item.Separator.SetResourceReference(FrameworkElement.StyleProperty, "ImageToolbarSeparator");
+                placement.Host.Items.Insert(index++, item.Separator);
+            }
+            else if (index > 0 && control.ReadLocalValue(FrameworkElement.MarginProperty) == DependencyProperty.UnsetValue)
+            {
+                item.InstalledMargin = placement.Host.Orientation == Orientation.Vertical
+                    ? new Thickness(0, 2, 0, 0) : new Thickness(2, 0, 0, 0);
+                control.Margin = item.InstalledMargin.Value;
+            }
+            if (isCurrent()) placement.Host.Items.Insert(index, control);
         }
-
-        internal static FrameworkElement CreateToolControl(IEditorTool editorTool)
+        catch
         {
-            if (editorTool is IEditorCustomControlTool customControlTool)
-            {
-                return customControlTool.CreateToolControl();
-            }
-            else if (editorTool is IEditorToggleTool toggleTool)
-            {
-                var tbtn = new ToggleButton
-                {
-                    Height = 27,
-                    Width = 27,
-                    Padding = new Thickness(3),
-                    Content = editorTool.Icon,
-                    Command = editorTool.Command,
-                    DataContext = toggleTool
-                };
-
-                // Bind IsChecked to the tool's IsChecked property (two-way)
-                var binding = new Binding(nameof(IEditorToggleTool.IsChecked))
-                {
-                    Source = toggleTool,
-                    Mode = BindingMode.TwoWay,
-                    UpdateSourceTrigger = UpdateSourceTrigger.PropertyChanged
-                };
-                tbtn.SetBinding(ToggleButton.IsCheckedProperty, binding);
-                return tbtn;
-            }
-            else if (editorTool is IEditorTextTool editorTextTool)
-            {
-                TextBox textBox = new TextBox()
-                {
-                    Background = Brushes.Transparent,
-                    BorderThickness = new Thickness(1),
-                    HorizontalContentAlignment = HorizontalAlignment.Center,
-                    DataContext = editorTextTool
-                };
-                textBox.SetBinding(TextBox.TextProperty, editorTextTool.Binding);
-                return textBox;
-            }
-            else
-            {
-                var button = new Button() { Height = 27, Width = 27, Padding = new Thickness(3) };
-                button.Content = editorTool.Icon;
-                button.Command = editorTool.Command;
-                return button;
-            }
+            Detach(item);
+            throw;
         }
+    }
 
-        private static Thickness GetSpacingFor(ToolBarLocal loc)
+    private void ChangeItems(Action change)
+    {
+        _changingItems = true;
+        try { change(); }
+        finally
         {
-            return loc switch
-            {
-                ToolBarLocal.Top => new Thickness(5, 0, 0, 0),
-                ToolBarLocal.Left => new Thickness(0, 5, 0, 0),
-                ToolBarLocal.Right => new Thickness(0, 5, 0, 0),
-                _ => new Thickness(5, 0, 0, 0)
-            };
+            _changingItems = false;
+            var pending = _pending;
+            _pending = null;
+            pending?.Invoke();
         }
+    }
 
-        internal static Image CreateResourceImage(string resourcePath)
+    internal void Clear()
+    {
+        if (_changingItems) { _pending = Clear; return; }
+        foreach (var item in _attached.ToArray()) ChangeItems(() => Detach(item));
+    }
+
+    private void Detach(Attachment item)
+    {
+        _attached.Remove(item);
+        var control = item.Control;
+        var host = item.Placement.Host;
+        try
         {
-            var image = new Image();
-            // 动态资源引用，资源变更时自动更新
-            image.SetResourceReference(Image.SourceProperty, resourcePath);
-            return image;
+            if (control.Parent == host) host.Items.Remove(control);
+            if (item.Separator != null && item.Separator.Parent == host) host.Items.Remove(item.Separator);
+            control.Loaded -= RemeasureVisibleItem;
+            item.Availability?.Detach();
+            if (item.InstalledMargin is { } margin && control.ReadLocalValue(FrameworkElement.MarginProperty) is Thickness current && current == margin)
+                control.ClearValue(FrameworkElement.MarginProperty);
+            if (item.Placement.Entry.Tool is not IEditorCustomControlTool)
+                EditorToolPresenter.Release(control);
         }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            Log.Warn($"Failed to detach toolbar control {control.GetType().FullName}.", ex);
+        }
+    }
+
+    private static void RemeasureVisibleItem(object sender, RoutedEventArgs e)
+    {
+        // A previously collapsed item can become visible before the first camera frame is laid out.
+        if (sender is FrameworkElement { Visibility: Visibility.Visible } item &&
+            !ToolBar.GetIsOverflowItem(item) && VisualTreeHelper.GetParent(item) is ToolBarPanel panel &&
+            (panel.Orientation == Orientation.Vertical ? item.DesiredSize.Height : item.DesiredSize.Width) == 0)
+            panel.InvalidateMeasure();
+    }
+
+    internal static Image CreateResourceImage(string resourcePath)
+    {
+        var image = new Image();
+        image.SetResourceReference(Image.SourceProperty, resourcePath);
+        return image;
     }
 }

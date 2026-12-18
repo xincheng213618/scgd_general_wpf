@@ -158,6 +158,29 @@ public sealed class CameraAutoExposureReplyTests
         }
     }
 
+    [Theory]
+    [InlineData(false, DeviceCamera.LocalIpChangeDeclinedCode, 0)]
+    [InlineData(false, -1, 1)]
+    [InlineData(true, DeviceCamera.LocalIpChangeDeclinedCode, 1)]
+    public async Task OnlyDecliningLocalCameraIpSuppressesAnotherOpenDialog(bool serviceOnly, int code, int expected)
+    {
+        await WpfTestHost.Invoke(async () =>
+        {
+            var transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
+            using var camera = new CameraScope(new MQTTControl(transport), (_, _) => { }, currentShape: true);
+            int presentations = 0;
+            var record = new MsgRecord { MsgReturn = new MsgReturn { EventName = "Open", Code = code } };
+            camera.Service.TrackPanelFailure(record, serviceOnly, (_, _) =>
+            {
+                presentations++;
+                return Task.CompletedTask;
+            });
+            record.MsgRecordState = MsgRecordState.Fail;
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            Assert.Equal(expected, presentations);
+        });
+    }
+
     private sealed class CameraScope : IDisposable
     {
         public CurrentCameraDefaultsScope Scope { get; } = new();

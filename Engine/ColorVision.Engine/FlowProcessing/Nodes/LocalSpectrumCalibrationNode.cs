@@ -54,7 +54,7 @@ public sealed class LocalSpectrumCalibrationNode : LocalFlowNodeBase
         Stopwatch watch = Stopwatch.StartNew();
         lock (frame.RawFileUpdateLock)
         {
-            if (action.RuntimeResources.IsDisposed || action.IsDel || action.TryGetStopStatus(out _))
+            if (action.ShouldStop)
                 throw new OperationCanceledException("流程已停止，取消光谱参考校正。");
             // Downstream POI prefers CIE, so the mono result must drop the old CIE buffer and path.
             bool dropCie = frame.Metadata.Channels == 1 && frame.HasCie;
@@ -89,7 +89,7 @@ public sealed class LocalSpectrumCalibrationNode : LocalFlowNodeBase
                 };
                 masterId = SpectrumRawCalibrationService.Save(outputFrame, corrected, () =>
                 {
-                    if (action.RuntimeResources.IsDisposed || action.IsDel || action.TryGetStopStatus(out _))
+                    if (action.ShouldStop)
                         throw new OperationCanceledException("流程已停止，取消保存光谱参考校正结果。");
                     model.TotalTime = checked((int)Math.Min(watch.ElapsedMilliseconds, int.MaxValue));
                     model.CreateDate = DateTime.Now;

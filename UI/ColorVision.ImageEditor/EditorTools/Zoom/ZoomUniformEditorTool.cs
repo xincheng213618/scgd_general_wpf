@@ -1,4 +1,3 @@
-using ColorVision.Common.MVVM;
 using ColorVision.ImageEditor.Draw;
 using System.Windows.Input;
 
@@ -13,6 +12,6 @@ namespace ColorVision.ImageEditor.EditorTools.Zoom
 
         public object Icon { get; set; } = IEditorToolFactory.TryFindResource("DrawingImageexpend");
 
-        public ICommand? Command { get; set; } = new RelayCommand(_ => EditorContext.Zoombox.ZoomUniform());
+        public ICommand? Command { get; set; } = EditorContext.ZoomUniformCommand;
     }
 }

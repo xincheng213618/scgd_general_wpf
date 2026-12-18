@@ -218,6 +218,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             cb_bpp.IsEnabled = canConfigure;
 
             bool canCapture = isConnected && !busy && !awaitingClose;
+            MotorReadout.Visibility = Device.LocalCameraSession.MotorStatus.CanRead ? Visibility.Visible : Visibility.Collapsed;
             string? calibrationError = GetMissingCalibrationMessage();
             CalibrationAvailabilityText.Text = calibrationError ?? string.Empty;
             CalibrationAvailabilityText.Visibility = calibrationError == null ? Visibility.Collapsed : Visibility.Visible;
@@ -234,7 +235,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 MessageBox1.Show(this, EngineLocalization.Get("FocusAnalysis_Connect"), EngineLocalization.Get("FocusAnalysis_Title"));
                 return;
             }
-            new Diagnostics.FocusAnalysisWindow(Device) { Owner = this }.ShowDialog();
+            try { new Diagnostics.FocusAnalysisWindow(Device) { Owner = this }.ShowDialog(); }
+            catch (InvalidOperationException ex) { MessageBox1.Show(this, ex.Message, EngineLocalization.Get("FocusAnalysis_Title")); }
         }
 
         private void HikCaptureTest_Click(object sender, RoutedEventArgs e)
@@ -642,6 +644,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     return;
                 }
 
+                int previousVersion = Device.LocalCameraSession.ConnectionVersion;
                 int nErr = await Task.Run(() => Device.LocalCameraSession.Open(cameraId, m_etakeImageMode, m_nBppIndex == 0 ? 8 : 16));
                 if (nErr != cvErrorDefine.CV_ERR_SUCCESS)
                 {
@@ -671,7 +674,10 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     AttachLiveCallback();
                     UpdateConnectionState(true);
                 }
+                if (!_disposed && Controls.CameraPanelState.GetMotorOpenWarning(Device.LocalCameraSession, previousVersion) is { } warning)
+                    MessageBox1.Show(this, warning, "ColorVision");
             }
+            catch (HikIpDeclinedException) { }
             catch (Exception ex)
             {
                 log.Error("Local camera connection failed.", ex);
