@@ -25,7 +25,8 @@ public sealed class LocalSpectrumFlowTests
     public void CanceledDarkCalibrationDoesNotStartOrReplaceThePreviousDarkData()
     {
         var native = new CancelableDarkNative();
-        using var session = new LocalSpectrumSession(native);
+        string darkDirectory = Path.Combine(Path.GetTempPath(), $"spectrum-flow-{Guid.NewGuid():N}");
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: new(darkDirectory));
         var config = new ConfigSpectrum { SN = "Synthetic", IsShutterEnable = false };
         var parameters = new LocalSpectrumParameters();
         session.Open(config);
@@ -64,11 +65,17 @@ public sealed class LocalSpectrumFlowTests
             session.Capture(parameters, config);
             Assert.Equal(1, native.AppliedDark);
             Assert.Equal(2, native.DarkCalls);
+            session.Close();
+            session.Open(config);
+            session.Capture(parameters, config);
+            Assert.Equal(1, native.AppliedDark);
         }
         finally
         {
             File.Delete(config.WavelengthFile);
             File.Delete(config.MaguideFile);
+            foreach (string file in Directory.EnumerateFiles(darkDirectory)) File.Delete(file);
+            Directory.Delete(darkDirectory);
         }
     }
 

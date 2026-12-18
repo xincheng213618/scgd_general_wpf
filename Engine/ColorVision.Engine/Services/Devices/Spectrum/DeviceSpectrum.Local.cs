@@ -275,7 +275,7 @@ public partial class DeviceSpectrum
         {
             EnsureLocalSpectrumConnected(optics, licenseSource);
             if (eventName == "Open") return null;
-            if (eventName == "InitDark") LocalSession.Dark(parameters, config, opticalScope: optics);
+            if (eventName == "InitDark") LocalSession.Dark(parameters, config, optics, SpectrumBackend.LocalCancellationToken);
             else if (eventName == "ResetDark") LocalSession.ResetDark(config);
             else if (eventName == "InitAutoDark") LocalSession.InitAutoDark(config, optics, SpectrumBackend.LocalCancellationToken);
             else if (eventName is "ShutterConnect" or "ShutterDisconnect" or "ShutterDoOpen" or "ShutterDoClose") LocalSession.ControlShutter(eventName, config, opticalScope: optics);

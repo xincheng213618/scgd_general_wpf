@@ -7,6 +7,67 @@ namespace Spectrum.Tests;
 public sealed class SpectrumAdaptiveDarkStoreTests
 {
     [Fact]
+    public void MeasuredAndAdaptiveUpdates_PreserveTheOtherCalibrationForTheSameSerial()
+    {
+        using var files = new StoreFiles();
+        const string serial = "光谱仪-α01";
+        var store = files.Open();
+        store.Save(serial, CaptureTable(1f));
+        string path = files.StoredPath(serial);
+        byte[] originalTable = File.ReadAllBytes(path);
+        Assert.Null(store.LoadMeasured(serial));
+        var samples = Enumerable.Range(0, 2048).Select(i => i + 0.5f).ToArray();
+        var measured = new SpectrumMeasuredDark(0, 19, 10, samples);
+        store.SaveMeasured(serial, measured);
+        Assert.True(File.ReadAllBytes(path).AsSpan().EndsWith(originalTable));
+        Assert.Equal(samples, files.Open().LoadMeasured(serial)!.Samples.ToArray());
+
+        // The standalone plugin only knows about the table API.
+        files.Open().Save(serial, CaptureTable(5f));
+        Assert.Equal(samples, files.Open().LoadMeasured(serial)!.Samples.ToArray());
+        files.Open().SaveMeasured(serial, measured with { IntegralTime = 25 });
+        Assert.Equal(25, store.LoadMeasured(serial)!.IntegralTime);
+        float[] values = new float[2];
+        Assert.Equal(1, store.Load(serial)!.Read(15, values, out _));
+        Assert.Equal([20, -20], values);
+        Assert.Equal(path, Assert.Single(Directory.GetFiles(Path.GetDirectoryName(path)!)));
+        store.Clear(serial);
+        Assert.Null(files.Open().LoadMeasured(serial));
+        Assert.Null(files.Open().Load(serial));
+    }
+
+    [Fact]
+    public void MeasuredUpdate_KeepsLegacySourceAndDoesNotInventASampleCountForItsTable()
+    {
+        using var files = new StoreFiles();
+        string path = files.WriteLegacy("old", [10, 20]);
+        byte[] original = File.ReadAllBytes(path);
+        files.Open().SaveMeasured("old", new(0, 19, 10, new float[] { 50, 51 }));
+        Assert.Equal(original, File.ReadAllBytes(path));
+        Assert.False(files.Open().Load("old")!.HasKnownSampleCount);
+        Assert.Equal([50f, 51f], files.Open().LoadMeasured("old")!.Samples.ToArray());
+        files.Open().Clear("old");
+        Assert.Null(files.Open().LoadMeasured("old"));
+        Assert.Null(files.Open().Load("old"));
+    }
+
+    [Fact]
+    public void InvalidOrCanceledMeasuredUpdate_PreservesBothCalibrations()
+    {
+        using var files = new StoreFiles();
+        var store = files.Open();
+        var measured = new SpectrumMeasuredDark(0, 19, 10, new float[] { 10, 20 });
+        store.SaveMeasured("device", measured);
+        store.Save("device", CaptureTable(1));
+        byte[] initial = File.ReadAllBytes(files.StoredPath("device"));
+        foreach (var invalid in new[] { measured with { Samples = new float[2049] }, measured with { Samples = ReadOnlyMemory<float>.Empty },
+            measured with { Samples = new float[] { float.NaN } }, measured with { IntegralTime = 0 }, measured with { NumberOfAverage = 0 } })
+            Assert.Throws<InvalidDataException>(() => store.SaveMeasured("device", invalid));
+        Assert.Throws<OperationCanceledException>(() => store.SaveMeasured("device", measured, new CancellationToken(true)));
+        Assert.Equal(initial, File.ReadAllBytes(files.StoredPath("device")));
+    }
+
+    [Fact]
     public void NewStore_ReloadsActualSampleCountByUnicodeSerialNumber()
     {
         using var files = new StoreFiles();
