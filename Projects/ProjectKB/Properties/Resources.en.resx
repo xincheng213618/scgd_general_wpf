@@ -461,9 +461,6 @@
   <data name="复制" xml:space="preserve">
     <value>Copy</value>
   </data>
-  <data name="失败" xml:space="preserve">
-    <value>Failed</value>
-  </data>
   <data name="已查询 {0:N0} 条记录，有效产量 {1:N0}" xml:space="preserve">
     <value>Queried {0:N0} records, valid output {1:N0}</value>
   </data>
@@ -481,9 +478,6 @@
   </data>
   <data name="当前模板未配置任何Recipe判定或背光自动修正项" xml:space="preserve">
     <value>The current template has no Recipe judgments or automatic backlight corrections</value>
-  </data>
-  <data name="成功" xml:space="preserve">
-    <value>Success</value>
   </data>
   <data name="找不到对映的按键，请检查流程配置是否计算KB模板" xml:space="preserve">
     <value>Matching key not found; check whether the flow calculates the KB template</value>
@@ -518,9 +512,6 @@
   <data name="流程分析" xml:space="preserve">
     <value>Flow Analysis</value>
   </data>
-  <data name="流程执行分析" xml:space="preserve">
-    <value>Flow Execution Analysis</value>
-  </data>
   <data name="确定将当前初始值应用到全部 {0} 个模板吗？&#10;此操作会覆盖各模板当前的Recipe参数。" xml:space="preserve">
     <value>Apply the current initial values to all {0} templates?
 This overwrites their current Recipe parameters.</value>
@@ -546,9 +537,6 @@ Sign in again to edit configuration.</value>
   </data>
   <data name="读取生产统计失败：{0}" xml:space="preserve">
     <value>Failed to read production statistics: {0}</value>
-  </data>
-  <data name="连接{0}" xml:space="preserve">
-    <value>Connect {0}</value>
   </data>
   <data name="重启服务失败" xml:space="preserve">
     <value>Failed to Restart Service</value>

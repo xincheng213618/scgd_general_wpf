@@ -214,15 +214,6 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 检查依赖 {0} 版本时发生异常: {1} 的本地化字符串。
-        /// </summary>
-        public static string DependencyCheckException {
-            get {
-                return ResourceManager.GetString("DependencyCheckException", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 依赖 {0} 版本不足，要求: {1}，实际: {2} 的本地化字符串。
         /// </summary>
         public static string DependencyVersionInsufficient {
@@ -448,29 +439,11 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 echo 安排延迟清理临时目录与脚本... 的本地化字符串。
-        /// </summary>
-        public static string EchoSchedulingCleanup {
-            get {
-                return ResourceManager.GetString("EchoSchedulingCleanup", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 echo 开始复制新版本文件... 的本地化字符串。
         /// </summary>
         public static string EchoStartCopyingFiles {
             get {
                 return ResourceManager.GetString("EchoStartCopyingFiles", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 echo 正在结束进程: {0} 的本地化字符串。
-        /// </summary>
-        public static string EchoTerminatingProcess {
-            get {
-                return ResourceManager.GetString("EchoTerminatingProcess", resourceCulture);
             }
         }
         
@@ -844,15 +817,6 @@ namespace ColorVision.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 加载插件: {0} 的本地化字符串。
-        /// </summary>
-        public static string LoadingPlugin {
-            get {
-                return ResourceManager.GetString("LoadingPlugin", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 日志 的本地化字符串。
         /// </summary>
         public static string Log {
@@ -966,15 +930,6 @@ namespace ColorVision.UI.Properties {
         public static string MenuHelp {
             get {
                 return ResourceManager.GetString("MenuHelp", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 语言(_L) 的本地化字符串。
-        /// </summary>
-        public static string MenuLanguage {
-            get {
-                return ResourceManager.GetString("MenuLanguage", resourceCulture);
             }
         }
         

@@ -123,23 +123,11 @@
   <data name="MysqlConnectionConfiguration" xml:space="preserve">
     <value>Mysql Connection Configuration</value>
   </data>
-  <data name="Delete" xml:space="preserve">
-    <value>Delete</value>
-  </data>
-  <data name="CreateNewConfigurationFile" xml:space="preserve">
-    <value>Create new configuration file</value>
-  </data>
   <data name="Host" xml:space="preserve">
     <value>Host</value>
   </data>
   <data name="Port" xml:space="preserve">
     <value>Port</value>
-  </data>
-  <data name="CopyConfigurationFile" xml:space="preserve">
-    <value>Copy configuration file</value>
-  </data>
-  <data name="ConnectionName" xml:space="preserve">
-    <value>Connection Name</value>
   </data>
   <data name="UserName" xml:space="preserve">
     <value>Username</value>

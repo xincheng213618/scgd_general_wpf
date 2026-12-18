@@ -205,15 +205,6 @@ namespace ColorVision.Solution.Properties {
         }
         
         /// <summary>
-        ///   查找类似 编辑信息 的本地化字符串。
-        /// </summary>
-        public static string EditInfo {
-            get {
-                return ResourceManager.GetString("EditInfo", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 编辑解决方案 的本地化字符串。
         /// </summary>
         public static string EditSolution {
@@ -268,29 +259,11 @@ namespace ColorVision.Solution.Properties {
         }
         
         /// <summary>
-        ///   查找类似 登录/切换 的本地化字符串。
-        /// </summary>
-        public static string LoginOrSwitch {
-            get {
-                return ResourceManager.GetString("LoginOrSwitch", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 添加(_D) 的本地化字符串。
         /// </summary>
         public static string MenuAdd {
             get {
                 return ResourceManager.GetString("MenuAdd", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 应用窗口布局 的本地化字符串。
-        /// </summary>
-        public static string MenuApplyLayout {
-            get {
-                return ResourceManager.GetString("MenuApplyLayout", resourceCulture);
             }
         }
         
@@ -336,15 +309,6 @@ namespace ColorVision.Solution.Properties {
         public static string MenuResetLayout {
             get {
                 return ResourceManager.GetString("MenuResetLayout", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 保存窗口布局 的本地化字符串。
-        /// </summary>
-        public static string MenuSaveLayout {
-            get {
-                return ResourceManager.GetString("MenuSaveLayout", resourceCulture);
             }
         }
         
@@ -561,15 +525,6 @@ namespace ColorVision.Solution.Properties {
         public static string Sign_in {
             get {
                 return ResourceManager.GetString("Sign_in", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 退出 的本地化字符串。
-        /// </summary>
-        public static string Sign_out {
-            get {
-                return ResourceManager.GetString("Sign_out", resourceCulture);
             }
         }
         
@@ -2005,15 +1960,6 @@ namespace ColorVision.Solution.Properties {
         }
         
         /// <summary>
-        ///   查找类似 点击登录或切换账户 的本地化字符串。
-        /// </summary>
-        public static string Sol_RbacMgr_LoginTooltip {
-            get {
-                return ResourceManager.GetString("Sol_RbacMgr_LoginTooltip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 退出登录 的本地化字符串。
         /// </summary>
         public static string Sol_RbacMgr_LogoutTooltip {
@@ -2680,15 +2626,6 @@ namespace ColorVision.Solution.Properties {
         }
         
         /// <summary>
-        ///   查找类似 用户管理 的本地化字符串。
-        /// </summary>
-        public static string UserManagement {
-            get {
-                return ResourceManager.GetString("UserManagement", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 用户名: 的本地化字符串。
         /// </summary>
         public static string UserName {
@@ -3072,15 +3009,6 @@ namespace ColorVision.Solution.Properties {
         public static string 当前文档不在此资源管理器视图中 {
             get {
                 return ResourceManager.GetString("当前文档不在此资源管理器视图中", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 当前没有正在打开的工作区 的本地化字符串。
-        /// </summary>
-        public static string 当前没有正在打开的工作区 {
-            get {
-                return ResourceManager.GetString("当前没有正在打开的工作区", resourceCulture);
             }
         }
         

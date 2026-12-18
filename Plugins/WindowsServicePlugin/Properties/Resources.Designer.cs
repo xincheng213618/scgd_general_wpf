@@ -317,15 +317,6 @@ namespace WindowsServicePlugin.Properties {
         
         
         /// <summary>
-        ///   查找类似 日志输出 的本地化字符串。
-        /// </summary>
-        public static string LogOutput {
-            get {
-                return ResourceManager.GetString("LogOutput", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 管理设置 的本地化字符串。
         /// </summary>
         public static string ManagementSettings {
@@ -1327,15 +1318,6 @@ namespace WindowsServicePlugin.Properties {
         public static string Uninstall {
             get {
                 return ResourceManager.GetString("Uninstall", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 更新 的本地化字符串。
-        /// </summary>
-        public static string Update {
-            get {
-                return ResourceManager.GetString("Update", resourceCulture);
             }
         }
         

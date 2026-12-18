@@ -123,23 +123,11 @@
   <data name="MysqlConnectionConfiguration" xml:space="preserve">
     <value>Mysql連線配置</value>
   </data>
-  <data name="Delete" xml:space="preserve">
-    <value>刪除</value>
-  </data>
-  <data name="CreateNewConfigurationFile" xml:space="preserve">
-    <value>新建設定檔</value>
-  </data>
   <data name="Host" xml:space="preserve">
     <value>主機</value>
   </data>
   <data name="Port" xml:space="preserve">
     <value>端口</value>
-  </data>
-  <data name="CopyConfigurationFile" xml:space="preserve">
-    <value>複製設定檔</value>
-  </data>
-  <data name="ConnectionName" xml:space="preserve">
-    <value>連接名</value>
   </data>
   <data name="UserName" xml:space="preserve">
     <value>用戶</value>

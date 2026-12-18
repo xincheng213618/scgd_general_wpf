@@ -82,9 +82,6 @@
   <data name="ZoomUniform" xml:space="preserve">
     <value>符合視窗</value>
   </data>
-  <data name="Property" xml:space="preserve">
-    <value>屬性(_R)</value>
-  </data>
   <data name="Open" xml:space="preserve">
     <value>開啟…</value>
   </data>
@@ -111,9 +108,6 @@
   </data>
   <data name="FullScreen" xml:space="preserve">
     <value>全螢幕</value>
-  </data>
-  <data name="Print" xml:space="preserve">
-    <value>列印…</value>
   </data>
   <data name="SaveAsImage" xml:space="preserve">
     <value>另存快照…</value>
@@ -3026,9 +3020,6 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   <data name="将鼠标移到曲面上读取显示亮度（0–255）；透明区域没有曲面。" xml:space="preserve">
     <value>將鼠標移到曲面上讀取顯示亮度（0–255）；透明區域沒有曲面。</value>
   </data>
-  <data name="尚未设置模板" xml:space="preserve">
-    <value>尚未設置模板</value>
-  </data>
   <data name="左右眼分区明细" xml:space="preserve">
     <value>左右眼分區明細</value>
   </data>
@@ -3294,10 +3285,6 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   <data name="满足阈值的采样点" xml:space="preserve">
     <value>滿足閾值的採樣點</value>
   </data>
-  <data name="灯珠检测失败，错误代码: {0}&#10;请检查图像格式和参数设置。" xml:space="preserve">
-    <value>燈珠檢測失敗，錯誤代碼: {0}
-請檢查圖像格式和參數設置。</value>
-  </data>
   <data name="灰度与颜色剖面 — {0}" xml:space="preserve">
     <value>灰度與顏色剖面 — {0}</value>
   </data>
@@ -3409,9 +3396,6 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   <data name="请先加载实际图像" xml:space="preserve">
     <value>請先加載實際圖像</value>
   </data>
-  <data name="请先在图像上绘制矩形，右键该矩形并选择“设为旋转匹配模板”。" xml:space="preserve">
-    <value>請先在圖像上繪製矩形，右鍵該矩形並選擇“設爲旋轉匹配模板”。</value>
-  </data>
   <data name="请先在图像上绘制矩形，每框包含一个完整 BMW 靶标或一个居中的棋盘格交叉点。" xml:space="preserve">
     <value>請先在圖像上繪製矩形，每框包含一個完整 BMW 靶標或一個居中的棋盤格交叉點。</value>
   </data>
@@ -3477,9 +3461,6 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   </data>
   <data name="采样点：{0:N0}；界面预览：{1:N0}；路径：{2:G8} px / {3:G8} mm。统计按完整数据计算并排除非有限值；标准差为总体标准差。" xml:space="preserve">
     <value>採樣點：{0:N0}；界面預覽：{1:N0}；路徑：{2:G8} px / {3:G8} mm。統計按完整數據計算並排除非有限值；標準差爲總體標準差。</value>
-  </data>
-  <data name="错误" xml:space="preserve">
-    <value>錯誤</value>
   </data>
   <data name="镜头畸变校正参数" xml:space="preserve">
     <value>鏡頭畸變校正參數</value>
@@ -3550,18 +3531,8 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   <data name="亮度" xml:space="preserve"><value>亮度</value></data>
   <data name="峰值波长" xml:space="preserve"><value>峰值波長</value></data>
   <data name="平均波长" xml:space="preserve"><value>平均波長</value></data>
-  <data name="在光谱图上移动鼠标读取采样值" xml:space="preserve"><value>在光譜圖上移動滑鼠讀取取樣值</value></data>
-  <data name="导出测量结果 CSV" xml:space="preserve"><value>匯出測量結果 CSV</value></data>
-  <data name="导出完整原始光谱 CSV" xml:space="preserve"><value>匯出完整原始光譜 CSV</value></data>
-  <data name="保留全部采样点和负值，可能包含采集时的平滑处理" xml:space="preserve"><value>保留全部取樣點和負值，可能包含採集時的平滑處理</value></data>
-  <data name="请先选择要导出的数据。" xml:space="preserve"><value>請先選擇要匯出的資料。</value></data>
   <data name="导出失败：{0}" xml:space="preserve"><value>匯出失敗：{0}</value></data>
-  <data name="显示或隐藏测量列表" xml:space="preserve"><value>顯示或隱藏測量列表</value></data>
   <data name="分析" xml:space="preserve"><value>分析</value></data>
-  <data name="分析选中的光谱" xml:space="preserve"><value>分析選取的光譜</value></data>
-  <data name="分析此光谱" xml:space="preserve"><value>分析此光譜</value></data>
-  <data name="导出此条测量结果 CSV" xml:space="preserve"><value>匯出此筆測量結果 CSV</value></data>
-  <data name="导出此条完整原始光谱 CSV" xml:space="preserve"><value>匯出此筆完整原始光譜 CSV</value></data>
   <data name="光谱分析" xml:space="preserve"><value>光譜分析</value></data>
   <data name="波长" xml:space="preserve"><value>波長</value></data>
   <data name="相对光谱" xml:space="preserve"><value>相對光譜</value></data>
@@ -3644,7 +3615,6 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   <data name="文件类型" xml:space="preserve"><value>檔案類型</value></data>
   <data name="文件创建时间" xml:space="preserve"><value>檔案建立時間</value></data>
   <data name="文件修改时间" xml:space="preserve"><value>檔案修改時間</value></data>
-  <data name="拍摄时间" xml:space="preserve"><value>拍攝時間</value></data>
   <data name="相机型号" xml:space="preserve"><value>相機型號</value></data>
   <data name="相机厂商" xml:space="preserve"><value>相機廠商</value></data>
   <data name="采集增益" xml:space="preserve"><value>擷取增益</value></data>
@@ -3680,17 +3650,6 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   <data name="最大灯珠尺寸 (像素)，0 表示不限。" xml:space="preserve"><value>最大燈珠尺寸（像素），0 表示不限。</value></data>
   <data name="预期灯珠行数，0 表示自动识别；输入正数时校验识别结果。" xml:space="preserve"><value>預期燈珠行數。輸入 0 為自動辨識，輸入正數可驗證辨識結果。</value></data>
   <data name="预期灯珠列数，0 表示自动识别；输入正数时校验识别结果。" xml:space="preserve"><value>預期燈珠列數。輸入 0 為自動辨識，輸入正數可驗證辨識結果。</value></data>
-  <data name="圆环鬼影测量" xml:space="preserve"><value>圓環鬼影量測</value></data>
-  <data name="有效性与测量口径" xml:space="preserve"><value>有效性與量測定義</value></data>
-  <data name="径向亮度曲线数据" xml:space="preserve"><value>徑向亮度曲線資料</value></data>
-  <data name="可靠分离的环状候选数" xml:space="preserve"><value>可靠分離的環狀候選數</value></data>
-  <data name="主像环半径" xml:space="preserve"><value>主像環半徑</value></data>
-  <data name="主像环区平均信号" xml:space="preserve"><value>主像環區平均訊號</value></data>
-  <data name="本图弱环检测对比门槛（非合格阈值）" xml:space="preserve"><value>此影像弱環檢測對比門檻（非合格閾值）</value></data>
-  <data name="候选 A / 主像（平均信号比）" xml:space="preserve"><value>候選 A / 主像（平均訊號比）</value></data>
-  <data name="候选 B / 主像（平均信号比）" xml:space="preserve"><value>候選 B / 主像（平均訊號比）</value></data>
-  <data name="一阶 / 主像（按所选阶次对应）" xml:space="preserve"><value>一階 / 主像（依所選階次對應）</value></data>
-  <data name="二阶 / 主像（按所选阶次对应）" xml:space="preserve"><value>二階 / 主像（依所選階次對應）</value></data>
   <data name="测量口径" xml:space="preserve"><value>量測定義</value></data>
   <data name="鬼影阶次对应" xml:space="preserve"><value>鬼影階次對應</value></data>
   <data name="半径顺序不能确定物理反射阶次。仅在客户已确认两个环的对应关系后选择；仅检出一个环时仍不自动赋阶。默认无需设置即可查看候选亮度比。" xml:space="preserve"><value>半徑順序無法判定物理反射階次。確認兩個環的對應關係後再指定階次。僅檢出單一環時仍不自動指定階次。可直接查看候選亮度比。</value></data>
@@ -3759,7 +3718,6 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   <data name="检出 {0} 个内侧鬼影环" xml:space="preserve"><value>檢出 {0} 個內側鬼影環</value></data>
   <data name="内侧鬼影环测量结果" xml:space="preserve"><value>內側鬼影環量測結果</value></data>
   <data name="主环半径 {0:0.#} px" xml:space="preserve"><value>主環半徑 {0:0.#} px</value></data>
-  <data name="百分比为鬼影环与主环的区域平均信号比，适用于经校正的线性亮度测量。" xml:space="preserve"><value>百分比為鬼影環與主環的區域平均訊號比，適用於經校正的線性亮度量測。</value></data>
   <data name="径向曲线不可用" xml:space="preserve"><value>無法顯示徑向曲線</value></data>
   <data name="一阶鬼影环 · GMR1" xml:space="preserve"><value>一階鬼影環 · GMR1</value></data>
   <data name="二阶鬼影环 · GMR2" xml:space="preserve"><value>二階鬼影環 · GMR2</value></data>
@@ -3791,12 +3749,9 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   <data name="算法分析台" xml:space="preserve"><value>演算法分析台</value></data>
   <data name="搜索算法或分类" xml:space="preserve"><value>搜尋演算法或分類</value></data>
   <data name="清空搜索" xml:space="preserve"><value>清空搜尋</value></data>
-  <data name="收起预览" xml:space="preserve"><value>收起預覽</value></data>
-  <data name="展开预览" xml:space="preserve"><value>展開預覽</value></data>
   <data name="恢复默认参数" xml:space="preserve"><value>還原預設參數</value></data>
   <data name="选区并运行" xml:space="preserve"><value>選區並執行</value></data>
   <data name="分析中…" xml:space="preserve"><value>分析中…</value></data>
-  <data name="请切回打开分析台的图像页。" xml:space="preserve"><value>請切回開啟分析台的影像頁。</value></data>
   <data name="请选择算法" xml:space="preserve"><value>請選擇演算法</value></data>
   <data name="测量全部矩形，无矩形时使用全图。" xml:space="preserve"><value>測量全部矩形，無矩形時使用全圖。</value></data>
   <data name="点击运行后在原图上选区，Esc 取消。" xml:space="preserve"><value>按一下執行後在原圖上選區，Esc 取消。</value></data>
@@ -3807,14 +3762,12 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   <data name="未找到匹配的算法" xml:space="preserve"><value>找不到相符的演算法</value></data>
   <data name="移出常用" xml:space="preserve"><value>移出常用</value></data>
   <data name="加入常用" xml:space="preserve"><value>加入常用</value></data>
-  <data name="打开原工具" xml:space="preserve"><value>開啟原工具</value></data>
   <data name="请检查标红的参数。" xml:space="preserve"><value>請檢查標紅的參數。</value></data>
   <data name="运行结果 · 需复核" xml:space="preserve"><value>執行結果 · 需複核</value></data>
   <data name="运行结果" xml:space="preserve"><value>執行結果</value></data>
   <data name="请重新选择算法。" xml:space="preserve"><value>請重新選擇演算法。</value></data>
   <data name="复制结果文本" xml:space="preserve"><value>複製結果文字</value></data>
   <data name="算法列表" xml:space="preserve"><value>演算法清單</value></data>
-  <data name="收起分析台" xml:space="preserve"><value>收起分析台</value></data>
   <data name="保存并运行" xml:space="preserve"><value>儲存並執行</value></data>
   <data name="恢复到全局" xml:space="preserve"><value>還原為全域</value></data>
   <data name="查看详情" xml:space="preserve"><value>查看詳情</value></data>

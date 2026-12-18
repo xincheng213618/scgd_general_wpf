@@ -240,9 +240,6 @@
   <data name="UpdateConfig" xml:space="preserve">
     <value>Update Config</value>
   </data>
-  <data name="Update" xml:space="preserve">
-    <value>Update</value>
-  </data>
   <data name="OpenInstallManagerToolTip" xml:space="preserve">
     <value>Open the service installation manager to check updates and install.</value>
   </data>
@@ -326,9 +323,6 @@
   </data>
   <data name="MqttServiceInfo" xml:space="preserve">
     <value>MQTT Service Info</value>
-  </data>
-  <data name="LogOutput" xml:space="preserve">
-    <value>Log Output</value>
   </data>
   <data name="MqttServiceDisplayName" xml:space="preserve">
     <value>MQTT Service</value>

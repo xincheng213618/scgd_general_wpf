@@ -150,9 +150,6 @@
   <data name="LaunchSuccess" xml:space="preserve">
     <value>啟動成功</value>
   </data>
-  <data name="ConfirmUpdate" xml:space="preserve">
-    <value>是否更新</value>
-  </data>
 
 
   <data name="ChangeLog" xml:space="preserve">
@@ -170,12 +167,6 @@
   <data name="ApplicationExit" xml:space="preserve">
     <value>程式關閉</value>
   </data>
-  <data name="Rollback" xml:space="preserve">
-    <value>回退</value>
-  </data>
-  <data name="Initializer" xml:space="preserve">
-    <value>初始化模組</value>
-  </data>
 
 
   <data name="Version" xml:space="preserve">
@@ -184,12 +175,6 @@
 
   <data name="Search" xml:space="preserve">
     <value>搜尋</value>
-  </data>
-  <data name="Debugging" xml:space="preserve">
-    <value>偵錯中</value>
-  </data>
-  <data name="Bit" xml:space="preserve">
-    <value>位元</value>
   </data>
   <data name="Delete" xml:space="preserve">
     <value>刪除</value>
@@ -207,9 +192,6 @@
 
 
 
-  <data name="FullScreen" xml:space="preserve">
-    <value>全螢幕</value>
-  </data>
     <data name="UpdatePreviewCheckingHeading" xml:space="preserve">
     <value>正在檢查更新</value>
   </data>
@@ -278,9 +260,6 @@
   </data>
   <data name="UpdatePreviewPluginDownloadFailed" xml:space="preserve">
     <value>外掛下載未成功完成，請稍後再試。</value>
-  </data>
-  <data name="UpdatePreviewNoPluginUpdates" xml:space="preserve">
-    <value>沒有可更新的外掛。</value>
   </data>
   <data name="UpdatePreviewShowNoUpdatesLatestMessage" xml:space="preserve">
     <value>目前主程式與外掛都已是最新版本。</value>
@@ -390,16 +369,7 @@
     <value>重新命名</value>
   </data>
 
-  <data name="CopilotAddModel" xml:space="preserve">
-    <value>+ 新增模型</value>
-  </data>
 
-  <data name="CopilotVendor" xml:space="preserve">
-    <value>廠商</value>
-  </data>
-  <data name="CopilotModel" xml:space="preserve">
-    <value>模型</value>
-  </data>
 
   <data name="Cancel" xml:space="preserve">
     <value>取消</value>
@@ -528,9 +498,6 @@
   <data name="UpdateCompatibilityStability" xml:space="preserve">
     <value>包含兼容性與穩定性更新。</value>
   </data>
-  <data name="UpdateUnnamedPlugin" xml:space="preserve">
-    <value>未命名插件</value>
-  </data>
 
 
 
@@ -584,12 +551,6 @@
 
 
 
-  <data name="CopilotSelectHistoryOrNew" xml:space="preserve">
-    <value>從右側選擇歷史會話，或點擊 + 新建會話。</value>
-  </data>
-  <data name="CopilotConfigureModelFirst" xml:space="preserve">
-    <value>先點右上角配置添加模型，再開始對話。</value>
-  </data>
   <data name="CopilotStopGeneration" xml:space="preserve">
     <value>停止生成</value>
   </data>
@@ -740,9 +701,6 @@
     <value>按兩下開啟「關於 ColorVision」</value>
   </data>
 
-<data name="ForceUpdate" xml:space="preserve">
-    <value>強制更新</value>
-  </data>
 
 
 
@@ -772,9 +730,6 @@
   </data>
   <data name="DisableSystemProxyForUpdates" xml:space="preserve">
     <value>不使用系統代理伺服器</value>
-  </data>
-  <data name="DisableSystemProxyForUpdatesDescription" xml:space="preserve">
-    <value>啟用後，更新檢查與外掛市集請求會直接連線到公網服務；停用時使用 Windows 系統代理。變更會從下一次請求生效。</value>
   </data>
   <data name="UpdatePreviewSelectionCreatesSnapshot" xml:space="preserve">
     <value>更新前建立程式快照</value>
@@ -1101,9 +1056,6 @@
   <data name="可在反馈窗口补充现场现象并检查待发送的诊断资料。" xml:space="preserve">
     <value>可在反饋窗口補充現場現象並檢查待發送的診斷資料。</value>
   </data>
-  <data name="名称" xml:space="preserve">
-    <value>名稱</value>
-  </data>
   <data name="后台更新服务" xml:space="preserve">
     <value>後臺更新服務</value>
   </data>
@@ -1121,9 +1073,6 @@
   </data>
   <data name="回到最新消息" xml:space="preserve">
     <value>回到最新消息</value>
-  </data>
-  <data name="在反馈窗口补充现场现象并检查诊断资料；右侧目录仅供人工排障。" xml:space="preserve">
-    <value>在反饋窗口補充現場現象並檢查診斷資料；右側目錄僅供人工排障。</value>
   </data>
   <data name="备份" xml:space="preserve">
     <value>備份</value>
@@ -1191,9 +1140,6 @@
   <data name="工作区" xml:space="preserve">
     <value>工作區</value>
   </data>
-  <data name="序号" xml:space="preserve">
-    <value>序號</value>
-  </data>
   <data name="应用" xml:space="preserve">
     <value>應用</value>
   </data>
@@ -1226,9 +1172,6 @@
   </data>
   <data name="恢复暂存的 Copilot 草稿" xml:space="preserve">
     <value>恢復暫存的 Copilot 草稿</value>
-  </data>
-  <data name="恢复服务运行、文件关联和资源管理器集成功能。" xml:space="preserve">
-    <value>恢復服務運行、文件關聯和資源管理器集成功能。</value>
   </data>
   <data name="恢复模块会列出可用快照及其版本、创建时间和大小；确认还原后 ColorVision 将自动退出。" xml:space="preserve">
     <value>恢復模塊會列出可用快照及其版本、創建時間和大小；確認還原後 ColorVision 將自動退出。</value>
@@ -1298,9 +1241,6 @@
   </data>
   <data name="推理强度" xml:space="preserve">
     <value>推理強度</value>
-  </data>
-  <data name="提交启动问题" xml:space="preserve">
-    <value>提交啟動問題</value>
   </data>
   <data name="提交当前澄清问题的答案（Enter）" xml:space="preserve">
     <value>提交當前澄清問題的答案（Enter）</value>
@@ -1401,9 +1341,6 @@
   <data name="查看持续目标的有界迭代记录" xml:space="preserve">
     <value>查看持續目標的有界迭代記錄</value>
   </data>
-  <data name="查看服务运行、安装和当前页面的操作记录。" xml:space="preserve">
-    <value>查看服務運行、安裝和當前頁面的操作記錄。</value>
-  </data>
   <data name="查看本轮 Review 实际使用的只读 Git Diff 与审查结论" xml:space="preserve">
     <value>查看本輪 Review 實際使用的只讀 Git Diff 與審查結論</value>
   </data>
@@ -1415,9 +1352,6 @@
   </data>
   <data name="检测本机" xml:space="preserve">
     <value>檢測本機</value>
-  </data>
-  <data name="检测本机 Codex" xml:space="preserve">
-    <value>檢測本機 Codex</value>
   </data>
   <data name="检测连接" xml:space="preserve">
     <value>檢測連接</value>
@@ -1433,9 +1367,6 @@
   </data>
   <data name="正在核对运行时文件" xml:space="preserve">
     <value>正在核對運行時文件</value>
-  </data>
-  <data name="正在检查…" xml:space="preserve">
-    <value>正在檢查…</value>
   </data>
   <data name="正在检查服务" xml:space="preserve">
     <value>正在檢查服務</value>
@@ -1457,9 +1388,6 @@
   </data>
   <data name="注册缩略图" xml:space="preserve">
     <value>註冊縮略圖</value>
-  </data>
-  <data name="流式响应间隔" xml:space="preserve">
-    <value>流式響應間隔</value>
   </data>
   <data name="添加" xml:space="preserve">
     <value>添加</value>
@@ -1581,9 +1509,6 @@
   <data name="读取服务状态" xml:space="preserve">
     <value>讀取服務狀態</value>
   </data>
-  <data name="负责更新、系统集成和需要管理员权限的本机维护操作" xml:space="preserve">
-    <value>負責更新、系統集成和需要管理員權限的本機維護操作</value>
-  </data>
   <data name="路径" xml:space="preserve">
     <value>路徑</value>
   </data>
@@ -1604,9 +1529,6 @@
   </data>
   <data name="连接选项" xml:space="preserve">
     <value>連接選項</value>
-  </data>
-  <data name="连接配置" xml:space="preserve">
-    <value>連接配置</value>
   </data>
   <data name="选" xml:space="preserve">
     <value>選</value>
@@ -1640,9 +1562,6 @@
   </data>
   <data name="附加当前窗口" xml:space="preserve">
     <value>附加當前窗口</value>
-  </data>
-  <data name="首段内容超时" xml:space="preserve">
-    <value>首段內容超時</value>
   </data>
   <data name="验证写入权限" xml:space="preserve">
     <value>驗證寫入權限</value>
@@ -2031,9 +1950,6 @@
   <data name="低" xml:space="preserve">
     <value>低</value>
   </data>
-  <data name="使用本机 Codex；发送前检查运行时与登录状态。" xml:space="preserve">
-    <value>使用本機 Codex；發送前檢查運行時與登錄狀態。</value>
-  </data>
   <data name="使用本轮已保存的文件、图片和网页上下文重新生成回答。" xml:space="preserve">
     <value>使用本輪已保存的文件、圖片和網頁上下文重新生成回答。</value>
   </data>
@@ -2222,9 +2138,6 @@
   </data>
   <data name="将下载并运行 ColorVision {0} 的完整安装程序，用于修复当前版本。确定继续？" xml:space="preserve">
     <value>將下載並運行 ColorVision {0} 的完整安裝程序，用於修復當前版本。確定繼續？</value>
-  </data>
-  <data name="将先校验最近一次备份，再退出 ColorVision 并回退插件“{0}”。确定继续？" xml:space="preserve">
-    <value>將先校驗最近一次備份，再退出 ColorVision 並回退插件“{0}”。確定繼續？</value>
   </data>
   <data name="展开" xml:space="preserve">
     <value>展開</value>
@@ -2997,9 +2910,6 @@
   <data name="菜单" xml:space="preserve">
     <value>菜單</value>
   </data>
-  <data name="要求后续变更 · @ 关联 · / 或 $ 命令" xml:space="preserve">
-    <value>要求後續變更 · @ 關聯 · / 或 $ 命令</value>
-  </data>
   <data name="计划" xml:space="preserve">
     <value>計劃</value>
   </data>
@@ -3113,9 +3023,6 @@
   </data>
   <data name="阶段：{0}" xml:space="preserve">
     <value>階段：{0}</value>
-  </data>
-  <data name="随心输入 · @ 关联 · / 或 $ 命令" xml:space="preserve">
-    <value>隨心輸入 · @ 關聯 · / 或 $ 命令</value>
   </data>
   <data name="需要完整安装包" xml:space="preserve">
     <value>需要完整安裝包</value>
@@ -3649,7 +3556,6 @@
   <data name="已删除供应商，点击应用或保存后生效。" xml:space="preserve"><value>已刪除供應商。請按一下「套用」或「儲存」以生效。</value></data>
   <data name="已删除模型，点击应用或保存后生效。" xml:space="preserve"><value>已刪除模型。請按一下「套用」或「儲存」以生效。</value></data>
   <data name="{0}失败：{1}" xml:space="preserve"><value>{0}失敗：{1}</value></data>
-  <data name="已于 {0:HH:mm:ss} 保存，所选模型已应用。" xml:space="preserve"><value>已於 {0:HH:mm:ss} 儲存並套用所選模型。</value></data>
   <data name="检测 Codex" xml:space="preserve"><value>偵測 Codex</value></data>
   <data name="测试 MCP 连接" xml:space="preserve"><value>測試 MCP 連線</value></data>
   <data name="刷新外部 MCP" xml:space="preserve"><value>重新整理外部 MCP</value></data>

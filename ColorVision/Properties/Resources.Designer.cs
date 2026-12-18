@@ -97,15 +97,6 @@ namespace ColorVision.Properties {
         }
         
         /// <summary>
-        ///   查找类似 位 的本地化字符串。
-        /// </summary>
-        public static string Bit {
-            get {
-                return ResourceManager.GetString("Bit", resourceCulture);
-            }
-        }
-
-        /// <summary>
         ///   查找类似 已取消管理员授权，驱动安装未启动。 的本地化字符串。
         /// </summary>
         public static string CameraDriverWizardCancelled {
@@ -521,15 +512,6 @@ namespace ColorVision.Properties {
         }
         
         /// <summary>
-        ///   查找类似 是否更新 的本地化字符串。
-        /// </summary>
-        public static string ConfirmUpdate {
-            get {
-                return ResourceManager.GetString("ConfirmUpdate", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 添加上下文 的本地化字符串。
         /// </summary>
         public static string CopilotAddContext {
@@ -547,15 +529,6 @@ namespace ColorVision.Properties {
             }
         }
         
-        /// <summary>
-        ///   查找类似 + 添加模型 的本地化字符串。
-        /// </summary>
-        public static string CopilotAddModel {
-            get {
-                return ResourceManager.GetString("CopilotAddModel", resourceCulture);
-            }
-        }
-        
         
         /// <summary>
         ///   查找类似 收起会话列表 的本地化字符串。
@@ -563,15 +536,6 @@ namespace ColorVision.Properties {
         public static string CopilotCollapseConversationList {
             get {
                 return ResourceManager.GetString("CopilotCollapseConversationList", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 先点右上角配置添加模型，再开始对话。 的本地化字符串。
-        /// </summary>
-        public static string CopilotConfigureModelFirst {
-            get {
-                return ResourceManager.GetString("CopilotConfigureModelFirst", resourceCulture);
             }
         }
         
@@ -603,15 +567,6 @@ namespace ColorVision.Properties {
         }
         
         
-        /// <summary>
-        ///   查找类似 模型 的本地化字符串。
-        /// </summary>
-        public static string CopilotModel {
-            get {
-                return ResourceManager.GetString("CopilotModel", resourceCulture);
-            }
-        }
-        
         
         /// <summary>
         ///   查找类似 新会话 的本地化字符串。
@@ -638,15 +593,6 @@ namespace ColorVision.Properties {
         public static string CopilotRetry {
             get {
                 return ResourceManager.GetString("CopilotRetry", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 从右侧选择历史会话，或点击 + 新建会话。 的本地化字符串。
-        /// </summary>
-        public static string CopilotSelectHistoryOrNew {
-            get {
-                return ResourceManager.GetString("CopilotSelectHistoryOrNew", resourceCulture);
             }
         }
         
@@ -678,15 +624,6 @@ namespace ColorVision.Properties {
         }
         
         /// <summary>
-        ///   查找类似 厂商 的本地化字符串。
-        /// </summary>
-        public static string CopilotVendor {
-            get {
-                return ResourceManager.GetString("CopilotVendor", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 复制 的本地化字符串。
         /// </summary>
         public static string Copy {
@@ -710,15 +647,6 @@ namespace ColorVision.Properties {
         public static string CreateSnapshotBeforeUpdateDescription {
             get {
                 return ResourceManager.GetString("CreateSnapshotBeforeUpdateDescription", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 调试中 的本地化字符串。
-        /// </summary>
-        public static string Debugging {
-            get {
-                return ResourceManager.GetString("Debugging", resourceCulture);
             }
         }
         
@@ -884,42 +812,6 @@ namespace ColorVision.Properties {
             }
         }
         
-        /// <summary>
-        ///   查找类似 开启后，更新检查和插件市场请求将直接连接公网服务；关闭时使用 Windows 系统代理。修改后从下一次请求生效。 的本地化字符串。
-        /// </summary>
-        public static string DisableSystemProxyForUpdatesDescription {
-            get {
-                return ResourceManager.GetString("DisableSystemProxyForUpdatesDescription", resourceCulture);
-            }
-        }
-        
-        
-        /// <summary>
-        ///   查找类似 强制更新 的本地化字符串。
-        /// </summary>
-        public static string ForceUpdate {
-            get {
-                return ResourceManager.GetString("ForceUpdate", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 全屏 的本地化字符串。
-        /// </summary>
-        public static string FullScreen {
-            get {
-                return ResourceManager.GetString("FullScreen", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 初始化模块 的本地化字符串。
-        /// </summary>
-        public static string Initializer {
-            get {
-                return ResourceManager.GetString("Initializer", resourceCulture);
-            }
-        }
         
         /// <summary>
         ///   查找类似 输入 的本地化字符串。
@@ -1155,15 +1047,6 @@ namespace ColorVision.Properties {
         public static string Rename {
             get {
                 return ResourceManager.GetString("Rename", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 回退 的本地化字符串。
-        /// </summary>
-        public static string Rollback {
-            get {
-                return ResourceManager.GetString("Rollback", resourceCulture);
             }
         }
         
@@ -1678,15 +1561,6 @@ namespace ColorVision.Properties {
         }
         
         /// <summary>
-        ///   查找类似 没有可更新的插件。 的本地化字符串。
-        /// </summary>
-        public static string UpdatePreviewNoPluginUpdates {
-            get {
-                return ResourceManager.GetString("UpdatePreviewNoPluginUpdates", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 当前主程序、插件和主题均无需更新。 的本地化字符串。
         /// </summary>
         public static string UpdatePreviewNoUpdatesMessage {
@@ -1935,15 +1809,6 @@ namespace ColorVision.Properties {
         public static string UpdatePreviewUpdatingButtonText {
             get {
                 return ResourceManager.GetString("UpdatePreviewUpdatingButtonText", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 未命名插件 的本地化字符串。
-        /// </summary>
-        public static string UpdateUnnamedPlugin {
-            get {
-                return ResourceManager.GetString("UpdateUnnamedPlugin", resourceCulture);
             }
         }
         

@@ -448,15 +448,6 @@ namespace ProjectKB.Properties {
         }
         
         /// <summary>
-        ///   查找类似 失败 的本地化字符串。
-        /// </summary>
-        public static string 失败 {
-            get {
-                return ResourceManager.GetString("失败", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 寄存器地址 的本地化字符串。
         /// </summary>
         public static string 寄存器地址 {
@@ -597,15 +588,6 @@ namespace ProjectKB.Properties {
         public static string 恢复初始值 {
             get {
                 return ResourceManager.GetString("恢复初始值", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 成功 的本地化字符串。
-        /// </summary>
-        public static string 成功 {
-            get {
-                return ResourceManager.GetString("成功", resourceCulture);
             }
         }
         
@@ -862,15 +844,6 @@ namespace ProjectKB.Properties {
         }
         
         /// <summary>
-        ///   查找类似 流程执行分析 的本地化字符串。
-        /// </summary>
-        public static string 流程执行分析 {
-            get {
-                return ResourceManager.GetString("流程执行分析", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 流程状态 的本地化字符串。
         /// </summary>
         public static string 流程状态 {
@@ -1110,15 +1083,6 @@ namespace ProjectKB.Properties {
         public static string 达成率 {
             get {
                 return ResourceManager.GetString("达成率", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 连接{0} 的本地化字符串。
-        /// </summary>
-        public static string 连接_0_ {
-            get {
-                return ResourceManager.GetString("连接{0}", resourceCulture);
             }
         }
         

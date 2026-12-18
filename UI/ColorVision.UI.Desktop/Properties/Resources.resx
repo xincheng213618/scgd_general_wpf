@@ -112,17 +112,11 @@
   <data name="Finish" xml:space="preserve">
     <value>完成</value>
   </data>
-  <data name="Wizard" xml:space="preserve">
-    <value>向导</value>
-  </data>
   <data name="SkipIncompleteConfigPrompt" xml:space="preserve">
     <value>还有未完成的配置，是否跳过</value>
   </data>
   <data name="InstallPackage" xml:space="preserve">
     <value>安装包</value>
-  </data>
-  <data name="Restart" xml:space="preserve">
-    <value>重启</value>
   </data>
   <data name="PluginManagerWindow" xml:space="preserve">
     <value>插件管理器窗口</value>
@@ -150,8 +144,6 @@
     <value>版本</value>
   </data>  <data name="Update" xml:space="preserve">
     <value>更新</value>
-  </data>  <data name="Reset" xml:space="preserve">
-    <value>重置</value>
   </data>  <data name="Options" xml:space="preserve">
     <value>选项</value>
   </data>  <data name="OpenFolder" xml:space="preserve">
@@ -172,11 +164,6 @@
   </data>
   <data name="ConfirmDeletePlugin" xml:space="preserve">
     <value>是否确认删除插件{0}</value>
-  </data>  <data name="CheckPluginUpdates" xml:space="preserve">
-    <value>检测插件更新</value>
-  </data>
-  <data name="CheckPluginUpdatesDescription" xml:space="preserve">
-    <value>启动时自动检查插件市场是否有可用更新。</value>
   </data>
   <data name="Cancel" xml:space="preserve">
     <value>取消</value>
@@ -185,15 +172,6 @@
   </data>
   <data name="ThirdPartyApps" xml:space="preserve">
     <value>应用与工具</value>
-  </data>
-  <data name="ThirdPartyAppsCategoryInternal" xml:space="preserve">
-    <value>内部工具</value>
-  </data>
-  <data name="ThirdPartyAppsCategoryExternal" xml:space="preserve">
-    <value>外部应用</value>
-  </data>
-  <data name="ThirdPartyAppsCategoryCustom" xml:space="preserve">
-    <value>自定义</value>
   </data>
   <data name="Open" xml:space="preserve">
     <value>打开</value>
@@ -227,15 +205,6 @@
   </data>
   <data name="DeleteRecord" xml:space="preserve">
     <value>删除记录</value>
-  </data>
-  <data name="TotalRecords" xml:space="preserve">
-    <value>总记录数:</value>
-  </data>
-  <data name="PageSize" xml:space="preserve">
-    <value>每页:</value>
-  </data>
-  <data name="Page" xml:space="preserve">
-    <value>页</value>
   </data>
   <data name="DownloadUrl" xml:space="preserve">
     <value>下载链接</value>
@@ -422,9 +391,6 @@
   <data name="CollectingLogs" xml:space="preserve">
     <value>正在收集: {0}...</value>
   </data>
-  <data name="Uploading" xml:space="preserve">
-    <value>上传中 {0}%</value>
-  </data>
   <data name="UploadEstimatedRemaining" xml:space="preserve">
     <value>预计剩余 {0}</value>
   </data>
@@ -478,12 +444,8 @@
   </data>
   <data name="SendFailed" xml:space="preserve">
     <value>发送失败: {0}</value>
-  </data>  <data name="ThirdPartyAppsAll" xml:space="preserve">
-    <value>全部</value>
   </data>
-  <data name="ThirdPartyAppsCountFormat" xml:space="preserve">
-    <value>{0} 个应用</value>
-  </data>  <data name="ThirdPartyAppsAddQuickScript" xml:space="preserve">
+  <data name="ThirdPartyAppsAddQuickScript" xml:space="preserve">
     <value>添加快捷脚本</value>
   </data>  <data name="Edit" xml:space="preserve">
     <value>编辑</value>

@@ -146,9 +146,6 @@
   <data name="关闭" xml:space="preserve">
     <value>Close</value>
   </data>
-  <data name="内容" xml:space="preserve">
-    <value>Content</value>
-  </data>
   <data name="切图" xml:space="preserve">
     <value>Switch Image</value>
   </data>
@@ -229,9 +226,6 @@
   </data>
   <data name="状态" xml:space="preserve">
     <value>Status</value>
-  </data>
-  <data name="端口" xml:space="preserve">
-    <value>Port</value>
   </data>
   <data name="结果" xml:space="preserve">
     <value>Result</value>
@@ -360,9 +354,6 @@
     <value>Save parameters without connecting devices or switching patterns</value>
   </data>
   <data name="今天" xml:space="preserve">
-    <value>Today</value>
-  </data>
-  <data name="今日" xml:space="preserve">
     <value>Today</value>
   </data>
   <data name="侧别 SN" xml:space="preserve">
@@ -584,9 +575,6 @@
   <data name="末页" xml:space="preserve">
     <value>Last Page</value>
   </data>
-  <data name="本小时" xml:space="preserve">
-    <value>This Hour</value>
-  </data>
   <data name="本机运行数据" xml:space="preserve">
     <value>Local Runtime Data</value>
   </data>
@@ -707,9 +695,6 @@
   <data name="编辑映射" xml:space="preserve">
     <value>Edit Mapping</value>
   </data>
-  <data name="自动启动" xml:space="preserve">
-    <value>Start Automatically</value>
-  </data>
   <data name="覆盖相机参数" xml:space="preserve">
     <value>Override Camera Parameters</value>
   </data>
@@ -757,9 +742,6 @@
   </data>
   <data name="配置流程执行前的预处理动作" xml:space="preserve">
     <value>Configure preprocessing actions before flow execution</value>
-  </data>
-  <data name="释放截图缓存" xml:space="preserve">
-    <value>Release Image Cache</value>
   </data>
   <data name="连接与切屏" xml:space="preserve">
     <value>Connection and Screen Switching</value>
@@ -889,9 +871,6 @@ Candidate messages within one second before and after this run; verify associati
   <data name="命令已复制。" xml:space="preserve">
     <value>Command copied.</value>
   </data>
-  <data name="图像保存在“结果保存”指定的目录。" xml:space="preserve">
-    <value>Images are saved to the directory specified in Result Saving.</value>
-  </data>
   <data name="处理 Demo 下载文件失败：" xml:space="preserve">
     <value>Failed to process downloaded Demo file:</value>
   </data>
@@ -988,17 +967,11 @@ Candidate messages within one second before and after this run; verify associati
   <data name="断开" xml:space="preserve">
     <value>Disconnect</value>
   </data>
-  <data name="是否删除 {0} 测试结果？" xml:space="preserve">
-    <value>Delete test results for {0}?</value>
-  </data>
   <data name="暂不可用" xml:space="preserve">
     <value>Currently Unavailable</value>
   </data>
   <data name="未加载" xml:space="preserve">
     <value>Not Loaded</value>
-  </data>
-  <data name="未找到流程模板 &quot;{0}&quot;。" xml:space="preserve">
-    <value>Flow template "{0}" not found.</value>
   </data>
   <data name="未注明" xml:space="preserve">
     <value>Unspecified</value>
@@ -1058,9 +1031,6 @@ Each database is an independent snapshot; images are not automatically imported 
   </data>
   <data name="流程分析" xml:space="preserve">
     <value>Flow Analysis</value>
-  </data>
-  <data name="流程执行分析" xml:space="preserve">
-    <value>Flow Execution Analysis</value>
   </data>
   <data name="流程结果查询" xml:space="preserve">
     <value>Flow Result Query</value>

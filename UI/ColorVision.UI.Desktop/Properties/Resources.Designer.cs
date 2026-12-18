@@ -295,24 +295,6 @@ namespace ColorVision.UI.Desktop.Properties {
         }
         
         /// <summary>
-        ///   查找类似 检测插件更新 的本地化字符串。
-        /// </summary>
-        public static string CheckPluginUpdates {
-            get {
-                return ResourceManager.GetString("CheckPluginUpdates", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 启动时自动检查插件市场是否有可用更新。 的本地化字符串。
-        /// </summary>
-        public static string CheckPluginUpdatesDescription {
-            get {
-                return ResourceManager.GetString("CheckPluginUpdatesDescription", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 清理历史文件 的本地化字符串。
         /// </summary>
         public static string ClearDiagnostics {
@@ -1699,24 +1681,6 @@ namespace ColorVision.UI.Desktop.Properties {
         }
         
         /// <summary>
-        ///   查找类似 页 的本地化字符串。
-        /// </summary>
-        public static string Page {
-            get {
-                return ResourceManager.GetString("Page", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 每页: 的本地化字符串。
-        /// </summary>
-        public static string PageSize {
-            get {
-                return ResourceManager.GetString("PageSize", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 密码 的本地化字符串。
         /// </summary>
         public static string Password {
@@ -1785,24 +1749,6 @@ namespace ColorVision.UI.Desktop.Properties {
         public static string Refresh {
             get {
                 return ResourceManager.GetString("Refresh", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 重置 的本地化字符串。
-        /// </summary>
-        public static string Reset {
-            get {
-                return ResourceManager.GetString("Reset", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 重启 的本地化字符串。
-        /// </summary>
-        public static string Restart {
-            get {
-                return ResourceManager.GetString("Restart", resourceCulture);
             }
         }
         
@@ -1938,60 +1884,6 @@ namespace ColorVision.UI.Desktop.Properties {
         public static string ThirdPartyAppsAddQuickScript {
             get {
                 return ResourceManager.GetString("ThirdPartyAppsAddQuickScript", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 全部 的本地化字符串。
-        /// </summary>
-        public static string ThirdPartyAppsAll {
-            get {
-                return ResourceManager.GetString("ThirdPartyAppsAll", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 自定义 的本地化字符串。
-        /// </summary>
-        public static string ThirdPartyAppsCategoryCustom {
-            get {
-                return ResourceManager.GetString("ThirdPartyAppsCategoryCustom", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 外部应用 的本地化字符串。
-        /// </summary>
-        public static string ThirdPartyAppsCategoryExternal {
-            get {
-                return ResourceManager.GetString("ThirdPartyAppsCategoryExternal", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 内部工具 的本地化字符串。
-        /// </summary>
-        public static string ThirdPartyAppsCategoryInternal {
-            get {
-                return ResourceManager.GetString("ThirdPartyAppsCategoryInternal", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 {0} 个应用 的本地化字符串。
-        /// </summary>
-        public static string ThirdPartyAppsCountFormat {
-            get {
-                return ResourceManager.GetString("ThirdPartyAppsCountFormat", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 总记录数: 的本地化字符串。
-        /// </summary>
-        public static string TotalRecords {
-            get {
-                return ResourceManager.GetString("TotalRecords", resourceCulture);
             }
         }
         
@@ -2410,15 +2302,6 @@ namespace ColorVision.UI.Desktop.Properties {
         }
         
         /// <summary>
-        ///   查找类似 上传中 {0}% 的本地化字符串。
-        /// </summary>
-        public static string Uploading {
-            get {
-                return ResourceManager.GetString("Uploading", resourceCulture);
-            }
-        }
-
-        /// <summary>
         ///   查找类似 预计剩余 {0} 的本地化字符串。
         /// </summary>
         public static string UploadEstimatedRemaining {
@@ -2486,15 +2369,6 @@ namespace ColorVision.UI.Desktop.Properties {
         public static string Waiting {
             get {
                 return ResourceManager.GetString("Waiting", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 向导 的本地化字符串。
-        /// </summary>
-        public static string Wizard {
-            get {
-                return ResourceManager.GetString("Wizard", resourceCulture);
             }
         }
         

@@ -82,9 +82,6 @@
   <data name="ZoomUniform" xml:space="preserve">
     <value>Fit to Window</value>
   </data>
-  <data name="Property" xml:space="preserve">
-    <value>P_roperty</value>
-  </data>
   <data name="Open" xml:space="preserve">
     <value>_Open…</value>
   </data>
@@ -111,9 +108,6 @@
   </data>
   <data name="FullScreen" xml:space="preserve">
     <value>Full Screen</value>
-  </data>
-  <data name="Print" xml:space="preserve">
-    <value>Print…</value>
   </data>
   <data name="SaveAsImage" xml:space="preserve">
     <value>Save Snapshot As…</value>
@@ -3026,9 +3020,6 @@ Maximum output: {17:N0} pixels</value>
   <data name="将鼠标移到曲面上读取显示亮度（0–255）；透明区域没有曲面。" xml:space="preserve">
     <value>Move the pointer over the surface to read display luminance (0–255); transparent regions have no surface.</value>
   </data>
-  <data name="尚未设置模板" xml:space="preserve">
-    <value>No template configured</value>
-  </data>
   <data name="左右眼分区明细" xml:space="preserve">
     <value>Left / Right Eye Region Details</value>
   </data>
@@ -3294,10 +3285,6 @@ Input encoding: {3}; measured pixels are not automatically smoothed or resampled
   <data name="满足阈值的采样点" xml:space="preserve">
     <value>Sample Points Meeting Threshold</value>
   </data>
-  <data name="灯珠检测失败，错误代码: {0}&#10;请检查图像格式和参数设置。" xml:space="preserve">
-    <value>LED detection failed, code: {0}
-Check image format and parameter settings.</value>
-  </data>
   <data name="灰度与颜色剖面 — {0}" xml:space="preserve">
     <value>Gray and Color Profiles — {0}</value>
   </data>
@@ -3409,9 +3396,6 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="请先加载实际图像" xml:space="preserve">
     <value>Load an actual image first</value>
   </data>
-  <data name="请先在图像上绘制矩形，右键该矩形并选择“设为旋转匹配模板”。" xml:space="preserve">
-    <value>Draw a rectangle on the image, right-click it, and select Set as Rotation Matching Template.</value>
-  </data>
   <data name="请先在图像上绘制矩形，每框包含一个完整 BMW 靶标或一个居中的棋盘格交叉点。" xml:space="preserve">
     <value>Draw rectangles on the image, each containing one complete BMW target or a centered checkerboard intersection.</value>
   </data>
@@ -3477,9 +3461,6 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   </data>
   <data name="采样点：{0:N0}；界面预览：{1:N0}；路径：{2:G8} px / {3:G8} mm。统计按完整数据计算并排除非有限值；标准差为总体标准差。" xml:space="preserve">
     <value>Sample points: {0:N0}; UI preview: {1:N0}; Path: {2:G8} px / {3:G8} mm. Statistics use complete data and exclude nonfinite values; standard deviation is population standard deviation.</value>
-  </data>
-  <data name="错误" xml:space="preserve">
-    <value>Error</value>
   </data>
   <data name="镜头畸变校正参数" xml:space="preserve">
     <value>Lens Distortion Correction Parameters</value>
@@ -3550,18 +3531,8 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="亮度" xml:space="preserve"><value>Luminance</value></data>
   <data name="峰值波长" xml:space="preserve"><value>Peak wavelength</value></data>
   <data name="平均波长" xml:space="preserve"><value>Mean wavelength</value></data>
-  <data name="在光谱图上移动鼠标读取采样值" xml:space="preserve"><value>Move over the spectrum to read measured samples</value></data>
-  <data name="导出测量结果 CSV" xml:space="preserve"><value>Export measurement results CSV</value></data>
-  <data name="导出完整原始光谱 CSV" xml:space="preserve"><value>Export full spectrum CSV</value></data>
-  <data name="保留全部采样点和负值，可能包含采集时的平滑处理" xml:space="preserve"><value>Preserves all stored samples and negative values, including any acquisition smoothing</value></data>
-  <data name="请先选择要导出的数据。" xml:space="preserve"><value>Select measurements to export first.</value></data>
   <data name="导出失败：{0}" xml:space="preserve"><value>Export failed: {0}</value></data>
-  <data name="显示或隐藏测量列表" xml:space="preserve"><value>Show or hide measurement list</value></data>
   <data name="分析" xml:space="preserve"><value>Analyze</value></data>
-  <data name="分析选中的光谱" xml:space="preserve"><value>Analyze selected spectrum</value></data>
-  <data name="分析此光谱" xml:space="preserve"><value>Analyze this spectrum</value></data>
-  <data name="导出此条测量结果 CSV" xml:space="preserve"><value>Export this measurement as CSV</value></data>
-  <data name="导出此条完整原始光谱 CSV" xml:space="preserve"><value>Export this full stored spectrum as CSV</value></data>
   <data name="光谱分析" xml:space="preserve"><value>Spectrum analysis</value></data>
   <data name="波长" xml:space="preserve"><value>Wavelength</value></data>
   <data name="相对光谱" xml:space="preserve"><value>Relative spectrum</value></data>
@@ -3644,7 +3615,6 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="文件类型" xml:space="preserve"><value>File type</value></data>
   <data name="文件创建时间" xml:space="preserve"><value>Created</value></data>
   <data name="文件修改时间" xml:space="preserve"><value>Modified</value></data>
-  <data name="拍摄时间" xml:space="preserve"><value>Capture time</value></data>
   <data name="相机型号" xml:space="preserve"><value>Camera model</value></data>
   <data name="相机厂商" xml:space="preserve"><value>Camera manufacturer</value></data>
   <data name="采集增益" xml:space="preserve"><value>Capture gain</value></data>
@@ -3680,17 +3650,6 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="最大灯珠尺寸 (像素)，0 表示不限。" xml:space="preserve"><value>Maximum LED size in pixels. Enter 0 for no limit.</value></data>
   <data name="预期灯珠行数，0 表示自动识别；输入正数时校验识别结果。" xml:space="preserve"><value>Expected number of LED rows. Enter 0 for automatic detection or a positive count to verify the result.</value></data>
   <data name="预期灯珠列数，0 表示自动识别；输入正数时校验识别结果。" xml:space="preserve"><value>Expected number of LED columns. Enter 0 for automatic detection or a positive count to verify the result.</value></data>
-  <data name="圆环鬼影测量" xml:space="preserve"><value>Ring ghost measurement</value></data>
-  <data name="有效性与测量口径" xml:space="preserve"><value>Validity and measurement criteria</value></data>
-  <data name="径向亮度曲线数据" xml:space="preserve"><value>Radial brightness profile data</value></data>
-  <data name="可靠分离的环状候选数" xml:space="preserve"><value>Reliably separated ring candidates</value></data>
-  <data name="主像环半径" xml:space="preserve"><value>Primary ring radius</value></data>
-  <data name="主像环区平均信号" xml:space="preserve"><value>Mean signal in the primary ring</value></data>
-  <data name="本图弱环检测对比门槛（非合格阈值）" xml:space="preserve"><value>Weak-ring contrast required for detection in this image</value></data>
-  <data name="候选 A / 主像（平均信号比）" xml:space="preserve"><value>Candidate A / primary ring (mean signal ratio)</value></data>
-  <data name="候选 B / 主像（平均信号比）" xml:space="preserve"><value>Candidate B / primary ring (mean signal ratio)</value></data>
-  <data name="一阶 / 主像（按所选阶次对应）" xml:space="preserve"><value>First order / primary ring (using selected mapping)</value></data>
-  <data name="二阶 / 主像（按所选阶次对应）" xml:space="preserve"><value>Second order / primary ring (using selected mapping)</value></data>
   <data name="测量口径" xml:space="preserve"><value>Measurement criteria</value></data>
   <data name="鬼影阶次对应" xml:space="preserve"><value>Ghost order mapping</value></data>
   <data name="半径顺序不能确定物理反射阶次。仅在客户已确认两个环的对应关系后选择；仅检出一个环时仍不自动赋阶。默认无需设置即可查看候选亮度比。" xml:space="preserve"><value>Radius alone does not identify the physical reflection order. Assign orders after the mapping of both rings is confirmed. A single detected ring has no automatic order. Candidate brightness ratios are available without assigning orders.</value></data>
@@ -3759,7 +3718,6 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="检出 {0} 个内侧鬼影环" xml:space="preserve"><value>Inner ghost rings detected: {0}</value></data>
   <data name="内侧鬼影环测量结果" xml:space="preserve"><value>Inner ghost ring measurements</value></data>
   <data name="主环半径 {0:0.#} px" xml:space="preserve"><value>Primary ring radius {0:0.#} px</value></data>
-  <data name="百分比为鬼影环与主环的区域平均信号比，适用于经校正的线性亮度测量。" xml:space="preserve"><value>Percentages compare the mean signal in each ghost ring with the mean in the primary ring. Luminance measurements require a calibrated linear signal.</value></data>
   <data name="径向曲线不可用" xml:space="preserve"><value>Radial profile unavailable</value></data>
   <data name="一阶鬼影环 · GMR1" xml:space="preserve"><value>First-order ghost ring · GMR1</value></data>
   <data name="二阶鬼影环 · GMR2" xml:space="preserve"><value>Second-order ghost ring · GMR2</value></data>
@@ -3791,12 +3749,9 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="算法分析台" xml:space="preserve"><value>Analysis workbench</value></data>
   <data name="搜索算法或分类" xml:space="preserve"><value>Search tools or categories</value></data>
   <data name="清空搜索" xml:space="preserve"><value>Clear search</value></data>
-  <data name="收起预览" xml:space="preserve"><value>Hide preview</value></data>
-  <data name="展开预览" xml:space="preserve"><value>Show preview</value></data>
   <data name="恢复默认参数" xml:space="preserve"><value>Reset parameters</value></data>
   <data name="选区并运行" xml:space="preserve"><value>Select ROI and run</value></data>
   <data name="分析中…" xml:space="preserve"><value>Analyzing…</value></data>
-  <data name="请切回打开分析台的图像页。" xml:space="preserve"><value>Switch back to the image tab that opened this window.</value></data>
   <data name="请选择算法" xml:space="preserve"><value>Select an algorithm</value></data>
   <data name="测量全部矩形，无矩形时使用全图。" xml:space="preserve"><value>Uses all rectangles, or the full image if none are drawn.</value></data>
   <data name="点击运行后在原图上选区，Esc 取消。" xml:space="preserve"><value>Select an area on the image after starting. Esc cancels.</value></data>
@@ -3807,14 +3762,12 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="未找到匹配的算法" xml:space="preserve"><value>No matching algorithms</value></data>
   <data name="移出常用" xml:space="preserve"><value>Remove from favorites</value></data>
   <data name="加入常用" xml:space="preserve"><value>Add to favorites</value></data>
-  <data name="打开原工具" xml:space="preserve"><value>Open original tool</value></data>
   <data name="请检查标红的参数。" xml:space="preserve"><value>Check the highlighted parameters.</value></data>
   <data name="运行结果 · 需复核" xml:space="preserve"><value>Last result · Review required</value></data>
   <data name="运行结果" xml:space="preserve"><value>Last result</value></data>
   <data name="请重新选择算法。" xml:space="preserve"><value>Select the algorithm again.</value></data>
   <data name="复制结果文本" xml:space="preserve"><value>Copy result text</value></data>
   <data name="算法列表" xml:space="preserve"><value>Algorithms</value></data>
-  <data name="收起分析台" xml:space="preserve"><value>Hide workbench</value></data>
   <data name="保存并运行" xml:space="preserve"><value>Save and run</value></data>
   <data name="恢复到全局" xml:space="preserve"><value>Use global</value></data>
   <data name="查看详情" xml:space="preserve"><value>Details</value></data>

@@ -117,17 +117,11 @@
   <resheader name="writer">
     <value>System.Resources.ResXResourceWriter, System.Windows.Forms, Version=4.0.0.0, Culture=neutral, PublicKeyToken=b77a5c561934e089</value>
   </resheader>
-  <data name="Create" xml:space="preserve">
-    <value>Create</value>
-  </data>
   <data name="TaskViewerWindow" xml:space="preserve">
     <value>Task Scheduler</value>
   </data>
   <data name="CreateTask" xml:space="preserve">
     <value>Create Task</value>
-  </data>
-  <data name="Start" xml:space="preserve">
-    <value>Start</value>
   </data>
   <data name="PauseAll" xml:space="preserve">
     <value>Pause All</value>

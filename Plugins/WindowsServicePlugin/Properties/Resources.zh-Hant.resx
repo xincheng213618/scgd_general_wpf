@@ -240,9 +240,6 @@
   <data name="UpdateConfig" xml:space="preserve">
     <value>更新設定</value>
   </data>
-  <data name="Update" xml:space="preserve">
-    <value>更新</value>
-  </data>
   <data name="OpenInstallManagerToolTip" xml:space="preserve">
     <value>開啟服務安裝管理器，檢查更新並安裝</value>
   </data>
@@ -326,9 +323,6 @@
   </data>
   <data name="MqttServiceInfo" xml:space="preserve">
     <value>MQTT 服務資訊</value>
-  </data>
-  <data name="LogOutput" xml:space="preserve">
-    <value>日誌輸出</value>
   </data>
   <data name="MqttServiceDisplayName" xml:space="preserve">
     <value>MQTT服務</value>

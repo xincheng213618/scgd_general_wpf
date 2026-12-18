@@ -103,23 +103,11 @@
   <data name="MysqlConnectionConfiguration" xml:space="preserve">
     <value>Mysql连接配置</value>
   </data>
-  <data name="Delete" xml:space="preserve">
-    <value>删除</value>
-  </data>
-  <data name="CreateNewConfigurationFile" xml:space="preserve">
-    <value>新建配置文件</value>
-  </data>
   <data name="Host" xml:space="preserve">
     <value>主机</value>
   </data>
   <data name="Port" xml:space="preserve">
     <value>端口</value>
-  </data>
-  <data name="CopyConfigurationFile" xml:space="preserve">
-    <value>复制配置文件</value>
-  </data>
-  <data name="ConnectionName" xml:space="preserve">
-    <value>连接名</value>
   </data>
   <data name="UserName" xml:space="preserve">
     <value>用户</value>

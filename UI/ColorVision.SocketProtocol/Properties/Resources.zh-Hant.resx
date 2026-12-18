@@ -256,9 +256,6 @@
   <data name="PrettyPrintView" xml:space="preserve">
     <value>格式化檢視</value>
   </data>
-  <data name="ProtocolAndClients" xml:space="preserve">
-    <value>通訊協定 / 用戶端</value>
-  </data>
   <data name="Running" xml:space="preserve">
     <value>已開啟</value>
   </data>
@@ -330,12 +327,6 @@
   </data>
   <data name="NoMatchingMessagesHint" xml:space="preserve">
     <value>請調整關鍵字或收發方向，或重設篩選以查看全部記錄。</value>
-  </data>
-  <data name="SelectMessage" xml:space="preserve">
-    <value>選擇一則訊息以查看詳情</value>
-  </data>
-  <data name="SelectMessageHint" xml:space="preserve">
-    <value>查看訊息本文、用戶端與請求資訊，支援 JSON 格式化與複製。</value>
   </data>
   <data name="NoMessageContent" xml:space="preserve">
     <value>沒有可顯示的訊息本文</value>

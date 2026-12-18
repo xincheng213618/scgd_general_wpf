@@ -132,17 +132,11 @@
   <data name="Finish" xml:space="preserve">
     <value>Finish</value>
   </data>
-  <data name="Wizard" xml:space="preserve">
-    <value>Wizard</value>
-  </data>
   <data name="SkipIncompleteConfigPrompt" xml:space="preserve">
     <value>There are still some incomplete configurations. Do you want to skip them?</value>
   </data>
   <data name="InstallPackage" xml:space="preserve">
     <value>Install Package</value>
-  </data>
-  <data name="Restart" xml:space="preserve">
-    <value>Restart</value>
   </data>
   <data name="PluginManagerWindow" xml:space="preserve">
     <value>Plugin Manager Window</value>
@@ -170,8 +164,6 @@
     <value>Version</value>
   </data>  <data name="Update" xml:space="preserve">
     <value>Update</value>
-  </data>  <data name="Reset" xml:space="preserve">
-    <value>Reset</value>
   </data>  <data name="Options" xml:space="preserve">
     <value>Options</value>
   </data>  <data name="OpenFolder" xml:space="preserve">
@@ -192,11 +184,6 @@
   </data>
   <data name="ConfirmDeletePlugin" xml:space="preserve">
     <value>Confirm delete plugin {0}?</value>
-  </data>  <data name="CheckPluginUpdates" xml:space="preserve">
-    <value>Check for plugin updates</value>
-  </data>
-  <data name="CheckPluginUpdatesDescription" xml:space="preserve">
-    <value>Automatically check the plugin marketplace for available updates at startup.</value>
   </data>
   <data name="Cancel" xml:space="preserve">
     <value>Cancel</value>
@@ -205,15 +192,6 @@
   </data>
   <data name="ThirdPartyApps" xml:space="preserve">
     <value>Apps &amp; Tools</value>
-  </data>
-  <data name="ThirdPartyAppsCategoryInternal" xml:space="preserve">
-    <value>Internal Tools</value>
-  </data>
-  <data name="ThirdPartyAppsCategoryExternal" xml:space="preserve">
-    <value>External Apps</value>
-  </data>
-  <data name="ThirdPartyAppsCategoryCustom" xml:space="preserve">
-    <value>Custom</value>
   </data>
   <data name="Open" xml:space="preserve">
     <value>Open</value>
@@ -247,15 +225,6 @@
   </data>
   <data name="DeleteRecord" xml:space="preserve">
     <value>Delete Record</value>
-  </data>
-  <data name="TotalRecords" xml:space="preserve">
-    <value>Total Records:</value>
-  </data>
-  <data name="PageSize" xml:space="preserve">
-    <value>Per Page:</value>
-  </data>
-  <data name="Page" xml:space="preserve">
-    <value>Page</value>
   </data>
   <data name="DownloadUrl" xml:space="preserve">
     <value>Download URL</value>
@@ -442,9 +411,6 @@
   <data name="CollectingLogs" xml:space="preserve">
     <value>Collecting: {0}...</value>
   </data>
-  <data name="Uploading" xml:space="preserve">
-    <value>Uploading {0}%</value>
-  </data>
   <data name="UploadEstimatedRemaining" xml:space="preserve">
     <value>About {0} remaining</value>
   </data>
@@ -498,12 +464,8 @@
   </data>
   <data name="SendFailed" xml:space="preserve">
     <value>Send failed: {0}</value>
-  </data>  <data name="ThirdPartyAppsAll" xml:space="preserve">
-    <value>All</value>
   </data>
-  <data name="ThirdPartyAppsCountFormat" xml:space="preserve">
-    <value>{0} apps</value>
-  </data>  <data name="ThirdPartyAppsAddQuickScript" xml:space="preserve">
+  <data name="ThirdPartyAppsAddQuickScript" xml:space="preserve">
     <value>Add quick script</value>
   </data>  <data name="Edit" xml:space="preserve">
     <value>Edit</value>

@@ -142,15 +142,6 @@ namespace ST.Library.UI.Properties {
         }
         
         /// <summary>
-        ///   查找类似 值显示HUB 的本地化字符串。
-        /// </summary>
-        public static string 值显示HUB {
-            get {
-                return ResourceManager.GetString("值显示HUB", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 停止 的本地化字符串。
         /// </summary>
         public static string 停止 {

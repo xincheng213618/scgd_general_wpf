@@ -461,9 +461,6 @@
   <data name="复制" xml:space="preserve">
     <value>複製</value>
   </data>
-  <data name="失败" xml:space="preserve">
-    <value>失敗</value>
-  </data>
   <data name="已查询 {0:N0} 条记录，有效产量 {1:N0}" xml:space="preserve">
     <value>已查詢 {0:N0} 條記錄，有效產量 {1:N0}</value>
   </data>
@@ -481,9 +478,6 @@
   </data>
   <data name="当前模板未配置任何Recipe判定或背光自动修正项" xml:space="preserve">
     <value>當前模板未配置任何Recipe判定或背光自動修正項</value>
-  </data>
-  <data name="成功" xml:space="preserve">
-    <value>成功</value>
   </data>
   <data name="找不到对映的按键，请检查流程配置是否计算KB模板" xml:space="preserve">
     <value>找不到對映的按鍵，請檢查流程配置是否計算KB模板</value>
@@ -518,9 +512,6 @@
   <data name="流程分析" xml:space="preserve">
     <value>流程分析</value>
   </data>
-  <data name="流程执行分析" xml:space="preserve">
-    <value>流程執行分析</value>
-  </data>
   <data name="确定将当前初始值应用到全部 {0} 个模板吗？&#10;此操作会覆盖各模板当前的Recipe参数。" xml:space="preserve">
     <value>確定將當前初始值應用到全部 {0} 個模板嗎？
 此操作會覆蓋各模板當前的Recipe參數。</value>
@@ -546,9 +537,6 @@
   </data>
   <data name="读取生产统计失败：{0}" xml:space="preserve">
     <value>讀取生產統計失敗：{0}</value>
-  </data>
-  <data name="连接{0}" xml:space="preserve">
-    <value>連接{0}</value>
   </data>
   <data name="重启服务失败" xml:space="preserve">
     <value>重啓服務失敗</value>

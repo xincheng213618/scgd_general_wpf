@@ -547,15 +547,6 @@ namespace ColorVision.SocketProtocol.Properties {
         }
         
         /// <summary>
-        ///   查找类似 协议 / 客户端 的本地化字符串。
-        /// </summary>
-        public static string ProtocolAndClients {
-            get {
-                return ResourceManager.GetString("ProtocolAndClients", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 查询 的本地化字符串。
         /// </summary>
         public static string Query {
@@ -642,24 +633,6 @@ namespace ColorVision.SocketProtocol.Properties {
         public static string SearchTooltip {
             get {
                 return ResourceManager.GetString("SearchTooltip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 选择一条消息查看详情 的本地化字符串。
-        /// </summary>
-        public static string SelectMessage {
-            get {
-                return ResourceManager.GetString("SelectMessage", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 查看消息正文、客户端与请求信息，支持 JSON 格式化和复制。 的本地化字符串。
-        /// </summary>
-        public static string SelectMessageHint {
-            get {
-                return ResourceManager.GetString("SelectMessageHint", resourceCulture);
             }
         }
         

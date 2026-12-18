@@ -132,17 +132,11 @@
   <data name="Finish" xml:space="preserve">
     <value>完成</value>
   </data>
-  <data name="Wizard" xml:space="preserve">
-    <value>嚮導</value>
-  </data>
   <data name="SkipIncompleteConfigPrompt" xml:space="preserve">
     <value>還有未完成的配置，是否跳過</value>
   </data>
   <data name="InstallPackage" xml:space="preserve">
     <value>安裝包</value>
-  </data>
-  <data name="Restart" xml:space="preserve">
-    <value>重啟</value>
   </data>
   <data name="PluginManagerWindow" xml:space="preserve">
     <value>插件管理器視窗</value>
@@ -170,8 +164,6 @@
     <value>版本</value>
   </data>  <data name="Update" xml:space="preserve">
     <value>更新</value>
-  </data>  <data name="Reset" xml:space="preserve">
-    <value>重置</value>
   </data>  <data name="Options" xml:space="preserve">
     <value>選項</value>
   </data>  <data name="NoLocalLog4Output" xml:space="preserve">
@@ -187,26 +179,12 @@
   </data>
   <data name="ConfirmDeletePlugin" xml:space="preserve">
     <value>是否確認刪除插件{0}</value>
-  </data>  <data name="CheckPluginUpdates" xml:space="preserve">
-    <value>檢測插件更新</value>
-  </data>
-  <data name="CheckPluginUpdatesDescription" xml:space="preserve">
-    <value>啟動時自動檢查外掛市場是否有可用更新。</value>
   </data>
   <data name="Loading" xml:space="preserve">
     <value>載入</value>
   </data>
   <data name="ThirdPartyApps" xml:space="preserve">
     <value>應用與工具</value>
-  </data>
-  <data name="ThirdPartyAppsCategoryInternal" xml:space="preserve">
-    <value>內部工具</value>
-  </data>
-  <data name="ThirdPartyAppsCategoryExternal" xml:space="preserve">
-    <value>外部應用</value>
-  </data>
-  <data name="ThirdPartyAppsCategoryCustom" xml:space="preserve">
-    <value>自訂</value>
   </data>
   <data name="Open" xml:space="preserve">
     <value>打開</value>
@@ -255,15 +233,6 @@
   </data>
   <data name="DeleteRecord" xml:space="preserve">
     <value>刪除記錄</value>
-  </data>
-  <data name="TotalRecords" xml:space="preserve">
-    <value>總記錄數:</value>
-  </data>
-  <data name="PageSize" xml:space="preserve">
-    <value>每頁:</value>
-  </data>
-  <data name="Page" xml:space="preserve">
-    <value>頁</value>
   </data>
   <data name="DownloadUrl" xml:space="preserve">
     <value>下載連結</value>
@@ -342,12 +311,7 @@
   <data name="ConfirmDeleteFile" xml:space="preserve">
     <value>檔案已存在於磁碟，是否同時刪除檔案？</value>
   </data>
-  <data name="ThirdPartyAppsAll" xml:space="preserve">
-    <value>全部</value>
-  </data>
-  <data name="ThirdPartyAppsCountFormat" xml:space="preserve">
-    <value>{0} 個應用</value>
-  </data>  <data name="ThirdPartyAppsAddQuickScript" xml:space="preserve">
+  <data name="ThirdPartyAppsAddQuickScript" xml:space="preserve">
     <value>新增快捷腳本</value>
   </data>  <data name="Edit" xml:space="preserve">
     <value>編輯</value>
@@ -499,9 +463,6 @@
   </data>
   <data name="CollectingLogs" xml:space="preserve">
     <value>正在收集: {0}...</value>
-  </data>
-  <data name="Uploading" xml:space="preserve">
-    <value>上傳中 {0}%</value>
   </data>
   <data name="UploadEstimatedRemaining" xml:space="preserve">
     <value>預計剩餘 {0}</value>

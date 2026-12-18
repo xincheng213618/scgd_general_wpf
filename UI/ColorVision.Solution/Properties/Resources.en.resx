@@ -138,9 +138,6 @@
   <data name="Account" xml:space="preserve">
     <value>Account</value>
   </data>
-  <data name="Sign_out" xml:space="preserve">
-    <value>Sign out</value>
-  </data>
   <data name="Sign_in" xml:space="preserve">
     <value>Sign in</value>
   </data>
@@ -182,14 +179,6 @@
   <data name="PermissionMode" xml:space="preserve">
     <value>Permission mode</value>
   </data>
-  <data name="EditInfo" xml:space="preserve">
-    <value>Editing</value>
-  </data>
-  <data name="UserManagement" xml:space="preserve">
-    <value>User Management</value>
-  </data>  <data name="LoginOrSwitch" xml:space="preserve">
-    <value>Login/Switch</value>
-  </data>
   <data name="RememberLoginStatus7Days" xml:space="preserve">
     <value>Remember login status (automatic login within 7 days)</value>
   </data>
@@ -207,12 +196,6 @@
   </data>
   <data name="UserName" xml:space="preserve">
     <value>Username:</value>
-  </data>
-  <data name="MenuSaveLayout" xml:space="preserve">
-    <value>Save Window Layout</value>
-  </data>
-  <data name="MenuApplyLayout" xml:space="preserve">
-    <value>Apply Window Layout</value>
   </data>
   <data name="MenuResetLayout" xml:space="preserve">
     <value>Reset Window Layout</value>
@@ -718,9 +701,6 @@
   <data name="Sol_PermMgr_Ready" xml:space="preserve">
     <value>Ready</value>
   </data>
-  <data name="Sol_RbacMgr_LoginTooltip" xml:space="preserve">
-    <value>Click to login or switch account</value>
-  </data>
   <data name="Sol_RbacMgr_EditUserTooltip" xml:space="preserve">
     <value>Edit current user details</value>
   </data>
@@ -1104,9 +1084,6 @@
   </data>
   <data name="当前文档不在此资源管理器视图中" xml:space="preserve">
     <value>The current document is outside this explorer view</value>
-  </data>
-  <data name="当前没有正在打开的工作区" xml:space="preserve">
-    <value>No workspace is currently open</value>
   </data>
   <data name="找到 {0} 项" xml:space="preserve">
     <value>{0} results</value>
