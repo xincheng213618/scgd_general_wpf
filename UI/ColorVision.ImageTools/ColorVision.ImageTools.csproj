@@ -9,13 +9,8 @@
     <PackageProjectUrl>https://github.com/xincheng213618/scgd_general_wpf</PackageProjectUrl>
     <IncludeSymbols>True</IncludeSymbols>
     <PackageReadmeFile>README.md</PackageReadmeFile>
-    <Description>ColorVision multi-image viewing and image fusion tools for WPF applications.</Description>
+    <Description>ColorVision focus stacking and folder menu integration for WPF applications.</Description>
   </PropertyGroup>
-
-  <ItemGroup>
-    <PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
-    <PackageReference Include="SqlSugarCore" Version="5.1.4.221" />
-  </ItemGroup>
 
   <ItemGroup>
     <ProjectReference Include="..\ColorVision.Common\ColorVision.Common.csproj" />

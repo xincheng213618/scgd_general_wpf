@@ -29,7 +29,7 @@ related: ["ui.index","ui.property-grid","ui.settings","ui.wizards","ui.menus","u
 | 工作区与项目树 | `UI/ColorVision.Solution/` | [资源打开与切换](./ColorVision.Solution.md) |
 | 编辑器、文档与布局 | `UI/ColorVision.Solution/Editor/`、`Workspace/` | [文档生命周期](./editor-document-lifecycle.md) |
 | 终端与脚本 | `UI/ColorVision.Solution/Terminal/` | [终端契约](../../01-user-guide/interface/terminal.md) |
-| 多图查看、缩略图、景深融合 | `UI/ColorVision.ImageTools/` | [ColorVision.ImageTools](./ColorVision.ImageTools.md) |
+| 景深融合与文件夹菜单 | `UI/ColorVision.ImageTools/` | [ColorVision.ImageTools](./ColorVision.ImageTools.md) |
 | 登录、用户、角色、权限、会话 | `UI/ColorVision.Rbac/` | [RBAC 模块](../../03-architecture/security/rbac.md) |
 
 ## 扩展点
@@ -85,6 +85,6 @@ related: ["ui.index","ui.property-grid","ui.settings","ui.wizards","ui.menus","u
 | Socket 管理基础设施 | `ColorVision.SocketProtocol` | 写具体项目测试流程 |
 | 调度窗口和 Job 管理 | `ColorVision.Scheduler` | 把长耗时算法写进窗口 |
 | 工作区、编辑器、终端 | `ColorVision.Solution` | 写设备控制主链路 |
-| 多图查看和融合工具 | `ColorVision.ImageTools` | 把工具实现放回工作区壳层 |
+| 景深融合工具 | `ColorVision.ImageTools` | 把工具实现放回工作区壳层 |
 | 用户、角色和权限管理 | `ColorVision.Rbac` | 把账户数据或细权限实现放进 Common |
 | 市场、下载、向导、诊断 | `ColorVision.UI.Desktop` | 当作主程序入口 |

@@ -41,8 +41,6 @@ public static class MaintenanceText
     public static string PackagesDescription => Get("PackagesDescription");
     public static string Cie => Get("Cie");
     public static string CieDescription => Get("CieDescription");
-    public static string Thumbnails => Get("Thumbnails");
-    public static string ThumbnailsDescription => Get("ThumbnailsDescription");
     public static string Scanning => Get("Scanning");
     public static string Cleaning => Get("Cleaning");
     public static string ScanComplete => Get("ScanComplete");
@@ -91,7 +89,6 @@ public static class MaintenanceText
     public static string Window => Get("Window");
     public static string Hotkeys => Get("Hotkeys");
     public static string Search => Get("Search");
-    public static string Viewer => Get("Viewer");
     public static string ScheduleReset => Get("ScheduleReset");
     public static string CancelReset => Get("CancelReset");
     public static string ResetConfirm => Get("ResetConfirm");
@@ -112,6 +109,5 @@ public static class MaintenanceText
     public static string Pending => Get("Pending");
     public static string CacheUnavailable => Get("CacheUnavailable");
     public static string Failed => Get("Failed");
-    public static string ThumbnailList => Get("ThumbnailList");
     public static string StoppedForSafety => Get("StoppedForSafety");
 }

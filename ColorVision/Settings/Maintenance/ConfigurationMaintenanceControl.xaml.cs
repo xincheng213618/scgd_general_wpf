@@ -1,5 +1,4 @@
 using ColorVision.Common.MVVM;
-using ColorVision.Solution.MultiImageViewer;
 using ColorVision.Themes;
 using ColorVision.UI;
 using ColorVision.UI.Authorizations;
@@ -30,7 +29,7 @@ public partial class ConfigurationMaintenanceControl : UserControl
 {
     public static IReadOnlyList<string> ResetSectionNames { get; } = Array.AsReadOnly(new[]
     {
-        typeof(ThemeConfig), typeof(LanguageConfig), typeof(MainWindowConfig), typeof(HotKeyConfig), typeof(SearchConfig), typeof(MultiImageViewerConfig)
+        typeof(ThemeConfig), typeof(LanguageConfig), typeof(MainWindowConfig), typeof(HotKeyConfig), typeof(SearchConfig)
     }.SelectMany(ConfigSectionNames.GetReadCandidates).Distinct(StringComparer.Ordinal).ToArray());
     public ConfigurationMaintenanceViewModel ViewModel { get; } = new();
     private readonly ConfigHandler? configHandler;

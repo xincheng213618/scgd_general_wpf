@@ -106,9 +106,6 @@
   <data name="景深融合(_F)" xml:space="preserve">
     <value>Depth of Field Fusion (_F)</value>
   </data>
-  <data name="正在打开 {0}…" xml:space="preserve"><value>Opening {0}…</value></data>
-  <data name="无法打开 {0}。可刷新重试。" xml:space="preserve"><value>Could not open {0}. Refresh to retry.</value></data>
-  <data name="画面仍为上一张图。" xml:space="preserve"><value>The previous image is still displayed.</value></data>
   <data name="融合参数…" xml:space="preserve"><value>Fusion parameters…</value></data>
   <data name="按焦点顺序输入图片。先保持默认；需要调节时，优先修改清晰度窗口和选焦可信度阈值。" xml:space="preserve"><value>Add images in focus order. Start with the defaults. If adjustment is needed, change the sharpness window and focus confidence threshold first.</value></data>
   <data name="参数" xml:space="preserve"><value>Parameters</value></data>

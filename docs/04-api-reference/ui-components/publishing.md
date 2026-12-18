@@ -88,7 +88,7 @@ python Scripts\verify_nuget_package_versions.py "UI/ColorVision.Algorithms/bin/x
 | Common、Themes、UI | 公共签名、主题/控件资源及对应包说明；资源字典可嵌入程序集，不必是输出散文件 |
 | Database、SocketProtocol、Scheduler | SqlSugar/SQLite/Quartz 等实际包依赖与数据格式兼容；编译不证明连接或任务可用 |
 | UI.Desktop、Solution | 工程声明的 CSS/工具文件，以及 WebView2、编辑器、工作区依赖；资产存在和对应运行链可用分别判断 |
-| ImageTools、Rbac | 多图/融合及权限窗口依赖；使用对应模块的验证，不把一次启动当作所有功能通过 |
+| ImageTools、Rbac | 景深融合及权限窗口依赖；使用对应模块的验证，不把一次启动当作所有功能通过 |
 
 源码 checkout 中存在 UI 工程时，Engine 优先使用项目引用；因此在同一仓库重新构建主程序，不能证明刚上传的 NuGet 包可消费。`UIProjectPackageVersion` 只控制 Engine 中部分源码缺失后的包回退，默认 `*` 也不是版本锁。仍有无条件项目引用，不能删除整个 `UI/` 来模拟独立包环境，具体规则见 [Engine 条件引用](../engine-components/ColorVision.Engine.md#条件引用不等于独立构建保证)。
 

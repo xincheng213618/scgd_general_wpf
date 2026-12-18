@@ -5071,7 +5071,10 @@
         "Native/opencv_helper/exports/sfr_export.cpp",
         "Native/opencv_cuda/opencv_cuda.vcxproj",
         "Scripts/verify_native_contracts.py",
-        "Engine/ColorVision.Engine/Media/CVRawOpen.cs"
+        "Engine/ColorVision.Engine/Media/CVRawOpen.cs",
+        "Engine/ColorVision.Engine/Media/CVRawThumbnailProvider.cs",
+        "UI/ColorVision.Common/Interfaces/ThumbnailProviderFactory.cs",
+        "UI/ColorVision.Common/Interfaces/IThumbnailProvider.cs"
       ],
       "related": [
         "engine.index",
@@ -5092,6 +5095,7 @@
         "Native/opencv_cuda",
         "Native/opencv_helper",
         "Scripts",
+        "UI/ColorVision.Common",
         "UI/ColorVision.Core"
       ],
       "domain": "engine",
@@ -10452,46 +10456,35 @@
       "knowledge_id": "ui.image-tools",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "ImageTools内置注册、多图列表中的单张预览、刷新与SQLite缩略图缓存；重选不保证重载，关窗不清缓存，缓存关闭也不等于零数据库访问。",
+      "summary": "ImageTools 的内置模块注册、景深融合文件夹菜单与运行依赖。",
       "aliases": [
-        "多图查看",
-        "缩略图缓存",
         "ColorVision.ImageTools",
         "ImageToolsModule",
-        "MultiImageViewer",
-        "MultiImageViewerEditor",
-        "MultiImageViewerConfig",
-        "ImageFileInfo",
-        "ThumbnailCacheManager",
-        "ThumbnailCache.db"
+        "FusionFolderMenuContribution",
+        "colorvision.image-tools.fusion"
       ],
       "code_paths": [
         "UI/ColorVision.ImageTools/README.md",
         "UI/ColorVision.ImageTools/ImageToolsModule.cs",
         "UI/ColorVision.ImageTools/ColorVision.ImageTools.csproj",
-        "UI/ColorVision.ImageTools/MultiImageViewer",
+        "UI/ColorVision.ImageTools/Fusion/FusionFolderMenuContribution.cs",
         "UI/ColorVision.Common/Interfaces/Assembly/ModuleCatalog.cs",
-        "UI/ColorVision.Common/Interfaces/ThumbnailProviderFactory.cs",
-        "Engine/ColorVision.Engine/Media/CVRawThumbnailProvider.cs",
         "ColorVision/BuiltInModules.cs"
       ],
       "related": [
         "ui.index",
         "ui.solution",
         "ui.image-editor",
-        "ui.documents",
         "ui.image-fusion",
-        "ui.storage-maintenance",
         "plugins.model"
       ],
       "code_scopes": [
         "ColorVision",
-        "Engine/ColorVision.Engine",
         "UI/ColorVision.Common",
         "UI/ColorVision.ImageTools"
       ],
       "domain": "ui",
-      "title": "多图查看、刷新与缩略图缓存",
+      "title": "ColorVision.ImageTools 模块与景深融合入口",
       "source": "docs/04-api-reference/ui-components/ColorVision.ImageTools.md",
       "url": "/04-api-reference/ui-components/ColorVision.ImageTools",
       "searchable": true
@@ -11342,7 +11335,6 @@
         "StorageMaintenanceViewModel",
         "MaintenanceFileCleanup",
         "ConfigMaintenanceResetService",
-        "ThumbnailCacheMaintenanceSnapshot",
         "HasPackageMaintenanceProtection",
         "HasActiveUpdateForCleanup",
         "文件缓存管理",
@@ -11362,8 +11354,6 @@
         "UI/ColorVision.UI.Desktop/Update/ExitUpdateHandoff.cs",
         "UI/ColorVision.UI.Desktop/Download/Aria2cDownloadManager.cs",
         "UI/ColorVision.UI.Desktop/Download/Infrastructure/DownloadTaskStore.cs",
-        "UI/ColorVision.ImageTools/MultiImageViewer/ThumbnailCacheManager.cs",
-        "UI/ColorVision.ImageTools/MultiImageViewer/ThumbnailCacheManager.Maintenance.cs",
         "Engine/ColorVision.Engine/Services/Storage",
         "Engine/ColorVision.Engine/FlowProcessing/PreProcess"
       ],
@@ -11379,7 +11369,6 @@
         "ColorVision/Settings",
         "ColorVision/Update",
         "Engine/ColorVision.Engine",
-        "UI/ColorVision.ImageTools",
         "UI/ColorVision.UI",
         "UI/ColorVision.UI.Desktop"
       ],

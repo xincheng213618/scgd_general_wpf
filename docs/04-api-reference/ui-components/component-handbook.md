@@ -29,7 +29,7 @@ related: ["ui.index","ui.publishing","algorithms.platform","delivery.index"]
 | `ColorVision.ImageEditor.dll` | `ImageView`、绘图图元、工具发现、结果 overlay、伪彩、CIE、3D、实时图像 | 工具初始化副作用、overlay 坐标和图像缩放不一致 | [ColorVision.ImageEditor](./ColorVision.ImageEditor.md) |
 | `ColorVision.UI.Desktop` | 设置、向导、插件市场、下载器、第三方应用、反馈和诊断窗口 | 被误认为主程序入口；实际主程序仍在 `ColorVision/` | [ColorVision.UI.Desktop](./ColorVision.UI.Desktop.md) |
 | `ColorVision.Solution.dll` | 工作区、文件树、编辑器、AvalonDock 公共主题、终端 | 把 Engine 流程或客户业务塞进工作区壳层 | [ColorVision.Solution](./ColorVision.Solution.md) |
-| `ColorVision.ImageTools.dll` | 多图查看、缩略图缓存、景深融合和 Solution 菜单贡献 | 把通用图像工具重新耦合进 Solution | [ColorVision.ImageTools](./ColorVision.ImageTools.md) |
+| `ColorVision.ImageTools.dll` | 景深融合窗口和 Solution 文件夹菜单贡献 | 把通用图像工具重新耦合进 Solution | [ColorVision.ImageTools](./ColorVision.ImageTools.md) |
 | `ColorVision.Rbac.dll` | 本地账户、角色、权限、会话和审计窗口 | 把细权限误写成全产品统一网关 | [RBAC 模块](../../03-architecture/security/rbac.md) |
 
 ## 依赖方向

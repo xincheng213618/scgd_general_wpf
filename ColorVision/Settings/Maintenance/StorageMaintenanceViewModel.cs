@@ -10,9 +10,6 @@ using System.Threading.Tasks;
 
 namespace ColorVision.Settings.Maintenance;
 
-public sealed record StorageCacheSnapshot(long Bytes, int Count, object? Token);
-public sealed record StorageCacheCleanupResult(long DeletedBytes, int DeletedCount, int SkippedCount, string? Error, string? Notice = null);
-
 public sealed class StorageCleanupItem : ViewModelBase
 {
     public string Id { get; }
@@ -73,7 +70,6 @@ public sealed class StorageCleanupItem : ViewModelBase
     public string EmptyMessage => LastResult != null ? LastResult + Environment.NewLine + MaintenanceText.ScanFirst
         : ScanError != null ? MaintenanceText.ScanFailed
         : !IsScanned ? MaintenanceText.ScanFirst
-        : CacheScan != null && CanClean ? MaintenanceText.ThumbnailList
         : HasReadErrors ? MaintenanceText.ScanPartial
         : Snapshot?.Issues.Count > 0 ? MaintenanceText.CheckNotes
         : CanClean ? MaintenanceText.NoManifest : MaintenanceText.NoFiles;
@@ -82,7 +78,6 @@ public sealed class StorageCleanupItem : ViewModelBase
     internal bool HasReadErrors { get; private set; }
     internal static string RetentionLabel(int days) => days == 0 ? MaintenanceText.ClearAll : string.Format(MaintenanceText.Keep, days);
     internal MaintenanceFileCleanupScanResult? FileScan { get; private set; }
-    internal StorageCacheSnapshot? CacheScan { get; private set; }
     internal FileMaintenanceSnapshot? Snapshot { get; private set; }
     internal FileMaintenanceSnapshot? PreviousSnapshot { get; private set; }
     public IReadOnlyList<FileMaintenanceEntry> Files => Snapshot?.Files ?? Array.Empty<FileMaintenanceEntry>();
@@ -108,7 +103,6 @@ public sealed class StorageCleanupItem : ViewModelBase
         Snapshot = PreviousSnapshot = snapshot;
         ScanError = null;
         FileScan = snapshot.Token as MaintenanceFileCleanupScanResult;
-        CacheScan = snapshot.Token as StorageCacheSnapshot;
         HasReadErrors = FileScan?.Issues.Any(issue => issue.Kind == MaintenanceFileCleanupIssueKind.Failed) == true;
         SetStatistics(snapshot.Bytes, snapshot.Count, true);
     }
@@ -128,7 +122,7 @@ public sealed class StorageCleanupItem : ViewModelBase
         ScanError = error;
         HasReadErrors = error != null;
         Snapshot = null;
-        FileScan = null; CacheScan = null;
+        FileScan = null;
         Notice = string.Empty;
         SetStatistics(0, 0, false);
     }
@@ -174,13 +168,6 @@ public sealed class StorageMaintenanceViewModel : ViewModelBase
     public string AvailableText => string.Format(MaintenanceText.Available, Items.Count(item => item.CanClean));
     public string DetailsText => string.Format(MaintenanceText.ViewWarnings, Issues.Count);
     public string Status { get => _status; set { _status = value; OnPropertyChanged(); } }
-
-    public StorageMaintenanceViewModel(StorageMaintenanceConfig config,
-        Func<int, int, int, IEnumerable<MaintenanceFileCleanupRule>> rulesFactory,
-        Func<StorageCacheSnapshot> scanThumbnails,
-        Func<StorageCacheSnapshot, StorageCacheCleanupResult> clearThumbnails,
-        Func<string, string>? protectionNotice = null)
-        : this(config, [new BuiltInFileMaintenanceProvider(config, rulesFactory, scanThumbnails, clearThumbnails, protectionNotice)]) { }
 
     public StorageMaintenanceViewModel(StorageMaintenanceConfig config, IEnumerable<IFileMaintenanceProvider> providers)
     {

@@ -200,35 +200,6 @@
   <data name="MenuResetLayout" xml:space="preserve">
     <value>重設視窗配置</value>
   </data>
-  <data name="MultiImageViewer" xml:space="preserve"><value>Multi-Image Viewer</value></data>
-  <data name="Sol_MivCfg_ShowFileList" xml:space="preserve"><value>顯示檔案列表</value></data>
-  <data name="Sol_MivCfg_View" xml:space="preserve"><value>檢視</value></data>
-  <data name="Sol_MivCfg_ThumbSize" xml:space="preserve"><value>縮圖大小</value></data>
-  <data name="Sol_MivCfg_Thumbnail" xml:space="preserve"><value>縮圖</value></data>
-  <data name="Sol_MivCfg_MaxDisplay" xml:space="preserve"><value>最大顯示數量</value></data>
-  <data name="Sol_MivCfg_EnableCache" xml:space="preserve"><value>啟用縮圖快取</value></data>
-  <data name="Sol_MivCfg_ShowThumb" xml:space="preserve"><value>顯示縮圖</value></data>
-  <data name="Sol_MivCfg_ReadDelay" xml:space="preserve"><value>影像讀取延遲(ms)</value></data>
-  <data name="Sol_MivCfg_CacheSize" xml:space="preserve"><value>快取大小</value></data>
-  <data name="Sol_MivCfg_Cache" xml:space="preserve"><value>快取</value></data>
-  <data name="Sol_MivCfg_CacheCount" xml:space="preserve"><value>快取數量</value></data>
-  <data name="Sol_FileInfo_Path" xml:space="preserve"><value>檔案路徑</value></data>
-  <data name="Sol_FileInfo_Name" xml:space="preserve"><value>檔案名稱</value></data>
-  <data name="Sol_FileInfo_Dir" xml:space="preserve"><value>目錄</value></data>
-  <data name="Sol_FileInfo_Ext" xml:space="preserve"><value>副檔名</value></data>
-  <data name="Sol_FileInfo_FileSize" xml:space="preserve"><value>檔案大小</value></data>
-  <data name="Sol_FileInfo_Size" xml:space="preserve"><value>大小</value></data>
-  <data name="Sol_FileInfo_Modified" xml:space="preserve"><value>修改時間</value></data>
-  <data name="Sol_FileInfo_Width" xml:space="preserve"><value>寬度</value></data>
-  <data name="Sol_FileInfo_Height" xml:space="preserve"><value>高度</value></data>
-  <data name="Sol_FileInfo_Resolution" xml:space="preserve"><value>解析度</value></data>
-  <data name="Sol_FileInfo_Exists" xml:space="preserve"><value>存在</value></data>
-  <data name="Sol_FileInfo_FileNameLabel" xml:space="preserve"><value>檔案名稱:</value></data>
-  <data name="Sol_FileInfo_PathLabel" xml:space="preserve"><value>路徑:</value></data>
-  <data name="Sol_FileInfo_SizeLabel" xml:space="preserve"><value>大小:</value></data>
-  <data name="Sol_FileInfo_ResLabel" xml:space="preserve"><value>解析度:</value></data>
-  <data name="Sol_FileInfo_ModLabel" xml:space="preserve"><value>修改時間:</value></data>
-  <data name="Sol_FileInfo_Unknown" xml:space="preserve"><value>未知</value></data>
   <data name="Sol_Editor_WebView2" xml:space="preserve"><value>WebView2編輯器</value></data>
   <data name="Sol_Editor_Image" xml:space="preserve"><value>圖片編輯器</value></data>
   <data name="Sol_Editor_Text" xml:space="preserve"><value>文字編輯器</value></data>
@@ -305,28 +276,8 @@
   <data name="Sol_Fusion_Execute" xml:space="preserve">
     <value>執行融合</value>
   </data>
-  <data name="Sol_Miv_Loading" xml:space="preserve">
-    <value>載入中...</value>
-  </data>
-  <data name="Sol_Miv_FileNotExist" xml:space="preserve">
-    <value>檔案不存在</value>
-  </data>
-  <data name="Sol_Miv_Refresh" xml:space="preserve">
-    <value>重新整理</value>
-  </data>
-  <data name="Sol_Miv_Settings" xml:space="preserve">
+  <data name="Terminal_Settings" xml:space="preserve">
     <value>設定</value>
-  </data>
-  <data name="Sol_Miv_OpenInExplorer" xml:space="preserve">
-    <value>在檔案總管中開啟</value>
-  </data>
-  <data name="Sol_Miv_CopyPath" xml:space="preserve">
-    <value>複製檔案路徑</value>
-  </data>
-  <data name="Sol_Miv_SelectImage" xml:space="preserve">
-    <value>請從左側列表選擇圖片</value>
-  </data>  <data name="Sol_AddProject_Title" xml:space="preserve">
-    <value>新增專案</value>
   </data>
   <data name="Sol_AddProject_Category" xml:space="preserve">
     <value>類別：</value>

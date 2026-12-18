@@ -3,8 +3,8 @@ knowledge_id: "ui.storage-maintenance"
 knowledge_type: "topic"
 status: "current"
 summary: "存储分类占用与模块扩展接口、独立文件确认清理，以及配置页的恢复点和选择性下次启动重置。"
-aliases: ["存储", "配置", "存储空间", "分类占用", "扫描空间", "清理选中项", "配置恢复点", "安排重置", "取消重置", "清理日志", "运行垃圾", "工作垃圾", "清理缓存", "重置设置", "StorageMaintenanceCatalog", "StorageMaintenanceControl", "StorageMaintenanceViewModel", "MaintenanceFileCleanup", "ConfigMaintenanceResetService", "ThumbnailCacheMaintenanceSnapshot", "HasPackageMaintenanceProtection", "HasActiveUpdateForCleanup", "文件缓存管理", "内存缓存管理", "FileManagementWindow", "IFileMaintenanceProvider", "IStorageUsageProvider", "增量扫描"]
-code_paths: ["ColorVision/Settings/Maintenance", "ColorVision/App.xaml.cs", "ColorVision/Update/CombinedUpdateCoordinator.cs", "UI/ColorVision.UI/Maintenance", "UI/ColorVision.UI/ConfigMaintenanceResetService.cs", "UI/ColorVision.UI/ConfigHandler.cs", "UI/ColorVision.UI.Desktop/Update/ExitUpdateHandoff.cs", "UI/ColorVision.UI.Desktop/Download/Aria2cDownloadManager.cs", "UI/ColorVision.UI.Desktop/Download/Infrastructure/DownloadTaskStore.cs", "UI/ColorVision.ImageTools/MultiImageViewer/ThumbnailCacheManager.cs", "UI/ColorVision.ImageTools/MultiImageViewer/ThumbnailCacheManager.Maintenance.cs", "Engine/ColorVision.Engine/Services/Storage", "Engine/ColorVision.Engine/FlowProcessing/PreProcess"]
+aliases: ["存储", "配置", "存储空间", "分类占用", "扫描空间", "清理选中项", "配置恢复点", "安排重置", "取消重置", "清理日志", "运行垃圾", "工作垃圾", "清理缓存", "重置设置", "StorageMaintenanceCatalog", "StorageMaintenanceControl", "StorageMaintenanceViewModel", "MaintenanceFileCleanup", "ConfigMaintenanceResetService", "HasPackageMaintenanceProtection", "HasActiveUpdateForCleanup", "文件缓存管理", "内存缓存管理", "FileManagementWindow", "IFileMaintenanceProvider", "IStorageUsageProvider", "增量扫描"]
+code_paths: ["ColorVision/Settings/Maintenance", "ColorVision/App.xaml.cs", "ColorVision/Update/CombinedUpdateCoordinator.cs", "UI/ColorVision.UI/Maintenance", "UI/ColorVision.UI/ConfigMaintenanceResetService.cs", "UI/ColorVision.UI/ConfigHandler.cs", "UI/ColorVision.UI.Desktop/Update/ExitUpdateHandoff.cs", "UI/ColorVision.UI.Desktop/Download/Aria2cDownloadManager.cs", "UI/ColorVision.UI.Desktop/Download/Infrastructure/DownloadTaskStore.cs", "Engine/ColorVision.Engine/Services/Storage", "Engine/ColorVision.Engine/FlowProcessing/PreProcess"]
 related: ["ui.settings", "ui.configuration", "operations.logs", "delivery.update", "engine.database-maintenance"]
 ---
 
@@ -14,7 +14,7 @@ related: ["ui.settings", "ui.configuration", "operations.logs", "delivery.update
 
 `ColorVision/Settings/Maintenance/` 提供独立的“文件管理”窗口，通过主窗口底部的文件夹图标或“存储”的同名入口打开。内存释放仍由原有独立窗口处理，不参与文件清理。普通清理仅处理明确归属本软件、可删除或可重建的文件。重置需要管理员确认，下次启动生效。
 
-页面通过 `StorageMaintenanceSettingsProvider` 的 `IConfigSettingProvider` 元数据发现，展示与通用设置窗口的关系见[设置窗口契约](./settings.md)。文件类别通过 `IFileMaintenanceProvider` 的程序集发现注册。主程序 `BuiltInFileMaintenanceProvider` 接入现有五类，`StorageMaintenanceCatalog` 保持文件白名单；客户包可以提供独立类别，主程序不依赖客户包。每个类别负责扫描快照、保留期、保护提示和确认清理，准备或扫描失败仅使所属类别不可清理；重复类别标识不覆盖已有 owner。Windows 文件执行器归 `UI/ColorVision.UI/Maintenance/`；缩略图数据库仍由自己的 owner 管理，不能交给通用文件删除器处理。
+页面通过 `StorageMaintenanceSettingsProvider` 的 `IConfigSettingProvider` 元数据发现，展示与通用设置窗口的关系见[设置窗口契约](./settings.md)。文件类别通过 `IFileMaintenanceProvider` 的程序集发现注册。主程序 `BuiltInFileMaintenanceProvider` 提供日志、临时文件、色度图缓存和安装包缓存四类，`StorageMaintenanceCatalog` 保持文件白名单；客户包可以提供独立类别，主程序不依赖客户包。每个类别负责扫描快照、保留期、保护提示和确认清理，准备或扫描失败仅使所属类别不可清理；重复类别标识不覆盖已有 owner。Windows 文件执行器归 `UI/ColorVision.UI/Maintenance/`。
 
 分类占用由独立的 `IStorageUsageProvider` 提供：`PrepareStorageScan` 只捕获模块当前路径和配置，`GetStorageCategories` 提供类别，后台 `StorageUsageCategory.Scan` 返回文件大小、数量、文件清单和扫描问题。`StorageUsageRule` 是只读统计白名单，不赋予删除权限；统计不创建不存在的目录，也不为了发现来源而连接设备或初始化业务数据库。重复来源按规范化文件路径去重，访问失败与取消不能当成完整的零占用结果。
 
@@ -26,7 +26,6 @@ related: ["ui.settings", "ui.configuration", "operations.logs", "delivery.update
 | --- | --- | --- |
 | 历史日志 `logs` | 当前 log4net 仓库中所有 `FileAppender` 的实际落点；只有 `RollingFileAppender` 对应的日期/序号归档名进入清理规则 | 保留最近 30 天，默认勾选；当前活动日志始终保留，不把同目录所有文本文件当日志 |
 | 运行临时文件 `temp` | `%TEMP%` 顶层 `ColorVision_Diagnostics_*.zip`、`ColorVision_Screenshot_*.png`；`ColorVisionUpdate-<N格式GUID>`、`ColorVisionPluginsUpdate-<N格式GUID>`、`ColorVisionPackageVersion-<N格式GUID>` 目录内文件 | 保留最近 7 天，默认勾选；反馈窗口打开时保留反馈附件；进行中或待执行的更新保护更新暂存文件 |
-| 缩略图 `thumbnails` | `ThumbnailCacheManager.SqliteDbPath` 指向的既有缩略图数据库 | 默认勾选；只经 owner 清缓存记录和整理空间，不直接删除数据库、WAL 或 SHM 文件 |
 | CIE 背景 `cie-cache` | `%LocalAppData%\ColorVision\ImageEditor\CieCache` 中三个 `CieDiagramKind` 对应、版本号有效的背景 PNG | 默认勾选；可按需重新生成，不含用户图像 |
 | 安装包缓存 `packages` | `Environments.DirPackageCache` 下 `Application/Full`、`Application/Incremental`、`Plugins`、`Tools` 的顶层已知包扩展 | 保留最近 30 天，默认不勾选；保护待安装更新、下载任务和续传状态，不递归进入 `Recovery` |
 | 相机资源 `Engine.CameraResources` | 已加载物理相机的 `FileBasePath/<Code>/cfg` | 只读占用和文件清单；不注册清理类别，模块管理入口仍检查 `physical-camera.manage` |
@@ -65,7 +64,7 @@ related: ["ui.settings", "ui.configuration", "operations.logs", "delivery.update
 
 文件删除是永久删除，不进入回收站。执行器只删文件，保留根目录及清空后的目录，不承诺清理所有空目录。成功返回的统计按已完成删除累计；跳过和失败不计为释放空间。
 
-点击“取消”会请求停止后续工作，已经完成的删除不会撤销。设置窗口在当前维护页忙碌时阻止直接关闭并提示先取消或等待；独立文件窗口忙碌时同样阻止关闭，并允许请求取消。取消不能强制中断每个正在执行的同步操作，特别是缩略图 owner 的一次数据库事务/空间整理；界面取消不是事务回滚。
+点击“取消”会请求停止后续工作，已经完成的删除不会撤销。设置窗口在当前维护页忙碌时阻止直接关闭并提示先取消或等待；独立文件窗口忙碌时同样阻止关闭，并允许请求取消。已开始的同步操作可能在请求取消后才结束。
 
 ## 更新、下载与反馈保护
 
@@ -77,14 +76,6 @@ related: ["ui.settings", "ui.configuration", "operations.logs", "delivery.update
 
 反馈附件保护查看当前 WPF 反馈窗口是否仍打开。窗口打开期间保留其类别的诊断包、临时进程转储与截图，不因上传尚未开始、上传已经读取部分附件或用户尚未点击发送而删除。这项保护检查不触发上传或日志收集。
 
-## 缩略图必须经 owner 清理
-
-维护页将缩略图操作委托给 `ThumbnailCacheManager.ScanCacheForMaintenance` 和 `ClearCacheForMaintenance`。扫描不调用单例初始化，不建立不存在的目录、数据库或 schema，只读取既有缓存；返回记录数、数据库/侧文件大小、缓存写版本和内容元数据签名。
-
-确认后清理会在 owner 锁与 SQLite 事务下复核写版本、记录数、签名以及数据库/侧文件状态；若扫描后缓存变化，保留现有数据并要求重扫。成功清空缓存表后推进维护 generation，使较早启动、较晚完成的缩略图生成不能回填已清掉的扫描批次。原始图片不修改。
-
-清空记录与 `VACUUM` 整理空间是不同阶段：删除事务提交后，空间整理失败不会恢复缓存行。释放字节数是操作前后的实际缓存文件大小差，不能用数据库扫描大小当作必定可释放值。忙碌、损坏或变化中的数据库不得通过直接删除 `.db/-wal/-shm` 文件“修复”。
-
 ## 选择性启动重置与独立备份
 
 “配置”页只允许重置下列已注册非关键配置节：
@@ -95,7 +86,6 @@ related: ["ui.settings", "ui.configuration", "operations.logs", "delivery.update
 | 主窗口偏好 | `ColorVision.MainWindowConfig`、旧 `MainWindowConfig` | 勾选 |
 | 快捷键 | `HotKeyConfig` | 未勾选 |
 | 搜索 | `SearchConfig` | 未勾选 |
-| 图像浏览 | `MultiImageViewerConfig` | 未勾选 |
 
 主程序在创建 `ConfigHandler` 之前通过 `ConfigureMaintenanceResetSections(sectionNames, startupAdmission)` 注册白名单和启动准入回调，启动后冻结策略。以上每种配置都同时选择完整类型名和对应旧短类名，避免删除新键后又回退读到旧值。完整键支持命名空间分隔符 `.` 和嵌套类型分隔符 `+`，每一段仍须是非空标识符；重置不能接受路径、通配符或任意插件配置节。设备、数据库连接、授权及未选配置保持原值；这不是凭文件名全量清空配置。主窗口选项不清除 `Spectrum.MainWindowConfig`，也不清空完整停靠布局。
 
@@ -111,4 +101,4 @@ related: ["ui.settings", "ui.configuration", "operations.logs", "delivery.update
 
 ## 验证入口与缺口
 
-根据变更核对日志滚动、多个实例、活跃更新和反馈、缩略图并发、设置窗口关闭及重启重置。
+根据变更核对日志滚动、多个实例、活跃更新和反馈、设置窗口关闭及重启重置。

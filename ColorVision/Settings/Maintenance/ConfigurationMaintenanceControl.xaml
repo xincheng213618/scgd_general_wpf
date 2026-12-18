@@ -53,7 +53,6 @@
                     <CheckBox Content="{x:Static local:MaintenanceText.Window}" Tag="ColorVision.MainWindowConfig,MainWindowConfig" IsChecked="True" Margin="0,0,20,10"/>
                     <CheckBox Content="{x:Static local:MaintenanceText.Hotkeys}" Tag="ColorVision.UI.HotKey.HotKeyConfig,HotKeyConfig" Margin="0,0,20,10"/>
                     <CheckBox Content="{x:Static local:MaintenanceText.Search}" Tag="ColorVision.UI.Search.SearchConfig,ColorVision.UI.Serach.SearchConfig,SearchConfig" Margin="0,0,20,10"/>
-                    <CheckBox Content="{x:Static local:MaintenanceText.Viewer}" Tag="ColorVision.Solution.MultiImageViewer.MultiImageViewerConfig,MultiImageViewerConfig" Margin="0,0,20,10"/>
                 </WrapPanel>
                 <TextBlock x:Name="ResetStatus" TextWrapping="Wrap" FontSize="12" Margin="0,0,0,12"/>
                 <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">

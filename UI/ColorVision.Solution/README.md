@@ -17,7 +17,7 @@ ColorVision 的单工作区、资源打开、项目树和文档停靠模块；�
 - `Workspace/`：文档生命周期、AvalonDock 布局、私有工作区身份。
 - `Mru/`：最近路径与固定项；`Terminal/`：终端会话和控件。
 
-Markdown 预览在 `ColorVision.UI.Desktop`，多图/融合工具在 `ColorVision.ImageTools`，账户权限在 `ColorVision.Rbac`。内置 MSBuild Provider 只读解析部分 .NET 项目信息，不评估完整 MSBuild；生成/运行/调试 UI 当前由关闭的 `ShowBuildAndDebugUI` 隐藏，不代表底层命令不存在。
+Markdown 预览在 `ColorVision.UI.Desktop`，景深融合工具在 `ColorVision.ImageTools`，账户权限在 `ColorVision.Rbac`。内置 MSBuild Provider 只读解析部分 .NET 项目信息，不评估完整 MSBuild；生成/运行/调试 UI 当前由关闭的 `ShowBuildAndDebugUI` 隐藏，不代表底层命令不存在。
 
 从仓库根目录在 Windows 上执行以下本地构建；会还原依赖和写入产物，启用了 `GeneratePackageOnBuild`，不发布包或验证工作区运行：
 

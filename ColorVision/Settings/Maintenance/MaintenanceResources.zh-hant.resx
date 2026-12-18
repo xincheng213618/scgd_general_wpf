@@ -26,8 +26,6 @@
   <data name="PackagesDescription" xml:space="preserve"><value>僅舊安裝包和插件包；保留待安裝更新及可繼續下載的任務。</value></data>
   <data name="Cie" xml:space="preserve"><value>繪圖緩存</value></data>
   <data name="CieDescription" xml:space="preserve"><value>可重新生成的 CIE 背景，不包括校準文件或業務圖像。</value></data>
-  <data name="Thumbnails" xml:space="preserve"><value>縮略圖緩存</value></data>
-  <data name="ThumbnailsDescription" xml:space="preserve"><value>僅清空縮略圖索引和預覽，下次瀏覽時按需重建。</value></data>
   <data name="Scanning" xml:space="preserve"><value>正在掃描…</value></data>
   <data name="Cleaning" xml:space="preserve"><value>正在清理…</value></data>
   <data name="ScanComplete" xml:space="preserve"><value>掃描完成</value></data>
@@ -50,7 +48,6 @@
   <data name="Window" xml:space="preserve"><value>主窗口偏好</value></data>
   <data name="Hotkeys" xml:space="preserve"><value>快捷鍵</value></data>
   <data name="Search" xml:space="preserve"><value>搜索偏好</value></data>
-  <data name="Viewer" xml:space="preserve"><value>多圖瀏覽偏好</value></data>
   <data name="ScheduleReset" xml:space="preserve"><value>安排重置</value></data>
   <data name="CancelReset" xml:space="preserve"><value>取消待重置</value></data>
   <data name="ResetConfirm" xml:space="preserve"><value>將重置：{0}。關閉軟件前仍可取消；請保存當前工作後正常重啟。繼續安排？</value></data>
@@ -71,7 +68,6 @@
   <data name="Pending" xml:space="preserve"><value>待下次啟動重置：{0}</value></data>
   <data name="CacheUnavailable" xml:space="preserve"><value>緩存不存在或暫無可清理項。</value></data>
   <data name="Failed" xml:space="preserve"><value>操作未完成：{0}</value></data>
-  <data name="ThumbnailList" xml:space="preserve"><value>縮略圖由緩存管理器清理，不會刪除原圖文件。</value></data>
   <data name="StoppedForSafety" xml:space="preserve"><value>為保護活躍任務，本類別暫不清理。</value></data>
   <data name="FlowBusy" xml:space="preserve"><value>請先停止檢測或採集，並確認數據庫沒有其他寫入方，再進行歷史數據維護。</value></data>
   <data name="ResetApplied" xml:space="preserve"><value>設置重置已完成。完整配置備份：{0}</value></data>
