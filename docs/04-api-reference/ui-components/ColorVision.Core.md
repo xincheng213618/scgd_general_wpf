@@ -79,7 +79,7 @@ CUDA 包装准备日志时隔离诊断异常，但实际算法调用仍有自己
 
 ## 构建与运行依赖
 
-Core 当前目标框架为 `net8.0-windows7.0;net10.0-windows7.0`，native 资产面向 Windows x64。`ColorVision.Core.csproj` 将 helper、CUDA 与列出的 OpenCV runtime 放入 `runtimes/win-x64/native` 并复制到输出；实际加载还取决于宿主输出和 DLL 依赖是否完整。
+Core 当前目标框架为 `net10.0-windows7.0`，native 资产面向 Windows x64。`ColorVision.Core.csproj` 将 helper、CUDA 与列出的 OpenCV runtime 放入 `runtimes/win-x64/native` 并复制到输出；实际加载还取决于宿主输出和 DLL 依赖是否完整。
 
 仓库构建优先复用符合路径选择条件的 `opencv_helper.dll`，缺失时可加入 C++ 项目引用，因此首次构建不能只假定需要 .NET SDK。当前 csproj 无条件声明 `opencv_cuda.dll` 打包输入：运行时不用 CUDA，不等于构建时可以缺少该文件。DLL 选择和工具链前提见 [native 集成](../../02-developer-guide/engine-development/opencv-integration.md)，NuGet 检查见[包构建与发布](./publishing.md)。
 

@@ -44,7 +44,7 @@ related: ["ui.index","ui.package-boundaries","algorithms.platform","delivery.ind
 dotnet build .\UI\ColorVision.Algorithms\ColorVision.Algorithms.csproj -c Release -p:Platform=x64
 ```
 
-多数 UI 项目启用 `GeneratePackageOnBuild`，可生成 `.nupkg` / `.snupkg`；实际路径和文件由项目最终属性决定。默认 CI 路径为各 UI 项目的 `bin/x64/Release/`，FileIO 使用 `bin/Release/`。项目多目标框架是兼容资产选择，不能要求每个 TFM 字符串等于主程序，见[平台与制品边界](../../02-developer-guide/README.md)。
+多数 UI 项目启用 `GeneratePackageOnBuild`，可生成 `.nupkg` / `.snupkg`；实际路径和文件由项目最终属性决定。默认 CI 路径为各 UI 项目的 `bin/x64/Release/`，FileIO 使用 `bin/Release/`。各包使用 .NET 10，Windows 目标后缀以项目文件为准，见[平台与制品边界](../../02-developer-guide/README.md)。
 
 ## 版本占用预检
 
@@ -82,7 +82,7 @@ python Scripts\verify_nuget_package_versions.py "UI/ColorVision.Algorithms/bin/x
 
 | 范围 | 核对内容 |
 | --- | --- |
-| Algorithms | `lib/net8.0`、`lib/net10.0`、README 和中立契约；不引入 WPF/OpenCvSharp/native/Flow 依赖 |
+| Algorithms | `lib/net10.0`、README 和中立契约。包中不引入 WPF/OpenCvSharp/native/Flow 依赖 |
 | Core | `opencv_helper.dll`、CUDA/OpenCV runtime 等工程声明的 native 资产及其依赖；不能仅看托管 DLL |
 | ImageEditor | 对 Algorithms/Core 等包的依赖、OpenCvSharp runtime、shader、CIE 数据与图标；helper 由 Core 负责，不要求 ImageEditor 自己重复打包 |
 | Common、Themes、UI | 公共签名、主题/控件资源及对应包说明；资源字典可嵌入程序集，不必是输出散文件 |
@@ -96,4 +96,4 @@ python Scripts\verify_nuget_package_versions.py "UI/ColorVision.Algorithms/bin/x
 
 ## 自动化覆盖与缺口
 
-用 .NET 8 和 .NET 10 的隔离消费者核对包依赖、签名和序列化。native 构建需要 Visual Studio MSBuild、C++ 工作负载及项目声明的 SDK 与签名输入。
+用独立的 .NET 10 项目验证 Algorithms 包的签名和序列化，并检查 ImageEditor 对它的依赖。native 构建需要 Visual Studio MSBuild、C++ 工作负载及项目声明的 SDK 与签名输入。

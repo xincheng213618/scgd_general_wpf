@@ -65,4 +65,4 @@ POI 本地 ID 使用小于 -1 的值，-1 保留为空模板；MySQL ID 保持�
 - 使用配套插件验证宿主启动、结果管理器初始化及历史查询，检查插件加载日志中有无缺失类型或方法。
 - 现场验收须核对账号权限、连接生命周期、恢复和数据完整性。 [维护窗口契约](../engine-components/database-maintenance.md)
 
-目标框架和依赖以 `ColorVision.Database.csproj` 为准：当前 WPF 多目标 `net8.0-windows7.0;net10.0-windows7.0`，依赖 SqlSugar、SQLite runtime、Newtonsoft.Json、log4net 和 ColorVision.UI。缺 DLL、连接失败、真实库结构不符以及业务结果未完成应分别定位；该模块本身不安装数据库服务。
+当前 WPF 目标为 `net10.0-windows7.0`，依赖 SqlSugar、SQLite runtime、Newtonsoft.Json、log4net 和 ColorVision.UI。`ColorVision.Database.csproj` 显式引用 `Microsoft.Data.SqlClient` 和 `System.DirectoryServices.Protocols`，让宿主和插件使用一致的运行时文件。升级依赖后，按 Release x64 宿主输出核对两份 `shared_files.json`。该模块不安装数据库服务。缺 DLL、连接失败、真实库结构不符和业务结果未完成应分别定位。

@@ -44,7 +44,7 @@ related: ["ui.index","ui.publishing","algorithms.platform","delivery.index"]
 
 | 检查项 | 判断依据 |
 | --- | --- |
-| 目标框架 | 验证消费方与包内资产兼容，不要求所有 `TargetFramework(s)` 字符串等于主程序。部分 UI 库同时面向 .NET 8/10 Windows，`Algorithms` 面向 `net8.0;net10.0`，`ImageEditor` 等窗口库使用自己的 Windows TFM |
+| 目标框架 | `Algorithms` 仅面向 `net10.0`。WPF 共享库使用 .NET 10 的 Windows TFM，具体后缀以各项目文件为准。使用新包的项目需升级到兼容目标框架 |
 | 平台 | 中立 TFM 不解除仓库的宿主 x64 策略；FileIO 的独立 AnyCPU 例外见[构建平台与制品边界](../../02-developer-guide/README.md) |
 | 版本与签名 | 按根 props、`UI/Directory.Build.props` 和项目覆写后的最终值判断，`Themes` 有自己的版本；不要求 UI 包与主程序版本号相同。保留存在签名密钥时的强名称规则，公开签名变更另核对实际消费者 |
 | 资源与依赖 | 核对 NuGet 资产和宿主输出中需要的 XAML、图标、shader、CIE 数据及 native runtime；项目引用存在不证明依赖和资源已交付。插件共享文件去重由插件打包规则负责 |

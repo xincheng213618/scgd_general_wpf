@@ -2,7 +2,7 @@
 
 数据库基础模块，提供实体驱动的通用查询、MySQL/DAO 基础，以及 SQLite 压缩正文和文件维护工具。它不拥有所有业务数据库，也不统一管理 Socket 服务、Flow 执行或连接生命周期。
 
-目标框架为 `net8.0-windows7.0;net10.0-windows7.0`，使用 WPF；依赖和版本以 `ColorVision.Database.csproj` 为准。本 README 是源码入口，完整契约只维护在仓库知识主题中。
+目标框架为 `net10.0-windows7.0`，使用 WPF；依赖和版本以 `ColorVision.Database.csproj` 为准。本 README 是源码入口，完整契约只维护在仓库知识主题中。
 
 ## 按代码责任定位
 

@@ -20,14 +20,14 @@ ColorVision 桌面宿主使用 Windows WPF、.NET 10 和 x64。运行已交付�
 | 本地知识查询、生成与校验 | Node.js 20+；独立 CLI 不需要安装站点依赖 |
 | 构建文档网页 | Node.js 22+，在仓库根目录执行 `npm ci` 安装依赖；安装会联网，本地构建不会发布 |
 | 运行桌面程序 | 与交付包一致的 Windows x64、.NET 桌面运行时、native DLL、配置和所用设备/服务依赖 |
-| 构建托管项目 | .NET 10 SDK、PowerShell，以及项目需要的现有 native 制品；部分共享库还多目标构建 .NET 8，以各 `.csproj` 为准 |
+| 构建托管项目 | 主程序和共享库使用 .NET 10 SDK、PowerShell 以及项目所需的 native 制品。对外交付的 FlowPoi 客户端和 ARVRPro 接入示例仍使用 `net48` |
 | 构建 C++ 项目或完整解决方案 | 支持 .NET 10 的 Visual Studio/MSBuild、C++ 工作负载、Windows SDK、对应工具集与项目导入的依赖 |
 
 ## Windows 与 .NET 运行时
 
 部署时核对 Microsoft 的 [.NET 与 Windows 支持表](https://learn.microsoft.com/en-us/dotnet/core/install/windows#supported-versions)及本次交付的驱动支持范围。Windows 10 的支持取决于具体版本/版本类型和生命周期，不能概括为所有 Windows 10 都受支持；.NET 10 不支持 Windows 7/8.1。Microsoft 对某一系统的 .NET 支持也不等于 ColorVision 已完成该系统的设备验收。
 
-部分共享项目使用 `net8.0-windows7.0` / `net10.0-windows7.0`。其中 Windows 后缀用于编译期 API/资产选择，不能据此推断运行时支持 Windows 7；参见 [Windows 目标框架说明](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps)。宿主、官方插件及客户包的 x64 限制以 `Directory.Build.props` 为准，独立 FileIO 包的例外见[构建平台边界](../02-developer-guide/README.md)。
+部分共享项目使用 `net10.0-windows7.0`。其中 Windows 后缀用于编译期 API/资产选择，不能据此推断运行时支持 Windows 7；参见 [Windows 目标框架说明](https://learn.microsoft.com/en-us/windows/apps/desktop/modernize/winrt-apis-desktop-apps)。宿主、官方插件及客户包的 x64 限制以 `Directory.Build.props` 为准，独立 FileIO 包的例外见[构建平台边界](../02-developer-guide/README.md)。
 
 运行依赖框架的 WPF 输出需要匹配的 **.NET Desktop Runtime**（`Microsoft.WindowsDesktop.App`）；仅有基础 `.NET Runtime` 或 ASP.NET Core Runtime 不包含 WPF 运行时。SDK 包含桌面运行时并用于开发，单纯运行程序不要求安装整个 SDK。选择 Windows x64，版本以实际 `ColorVision.runtimeconfig.json` 和交付包为准；不要把安装器一定补齐所有依赖当成前提。[Microsoft 的运行时选择说明](https://learn.microsoft.com/en-us/dotnet/core/install/windows#choose-the-correct-runtime)
 

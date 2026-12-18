@@ -1,14 +1,11 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFramework>net10.0-windows</TargetFramework>
     <ImplicitUsings>enable</ImplicitUsings>
     <Nullable>enable</Nullable>
     <UseWPF>true</UseWPF>
     <IsPackable>false</IsPackable>
     <IsTestProject>true</IsTestProject>
-    <XunitRunnerVisualStudioVersion>4.0.1</XunitRunnerVisualStudioVersion>
-    <VSTestTestAdapterPath>$(NuGetPackageRoot)xunit.runner.visualstudio\$(XunitRunnerVisualStudioVersion)\build\net8.0</VSTestTestAdapterPath>
   </PropertyGroup>
 
   <ItemGroup Condition="'$(EnableArtGallery)' == 'false' or !Exists('..\..\ColorVision\Archive\ArtGallery.xaml')">
@@ -22,7 +19,7 @@
     </PackageReference>
     <PackageReference Include="Microsoft.NET.Test.Sdk" Version="18.12.0" />
     <PackageReference Include="xunit" Version="2.9.3" />
-    <PackageReference Include="xunit.runner.visualstudio" Version="$(XunitRunnerVisualStudioVersion)">
+    <PackageReference Include="xunit.runner.visualstudio" Version="4.0.1">
       <PrivateAssets>all</PrivateAssets>
       <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
     </PackageReference>
@@ -41,7 +38,6 @@
   </ItemGroup>
 
   <ItemGroup>
-    <None Include="$(VSTestTestAdapterPath)\*.dll" CopyToOutputDirectory="PreserveNewest" Visible="False" />
     <None Update="TestData\Scheduler\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Update="TestData\Flow\**\*" CopyToOutputDirectory="PreserveNewest" />
     <None Update="TestData\Cie\**\*" CopyToOutputDirectory="PreserveNewest" />

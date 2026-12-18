@@ -185,9 +185,9 @@ class AlgorithmPackageContractTests(unittest.TestCase):
         self.assertIn(f"{project_id}.Release|x64.ActiveCfg = Release|x64", solution)
         self.assertIn(f"{project_id}.Release|x64.Build.0 = Release|x64", solution)
 
-    def test_algorithms_package_has_stable_identity_dual_targets_and_readme(self) -> None:
+    def test_algorithms_package_has_stable_identity_net10_target_and_readme(self) -> None:
         self.assertEqual(["ColorVision.Algorithms"], _values(ALGORITHMS_PROJECT, "PackageId"))
-        self.assertEqual(["net8.0;net10.0"], _values(ALGORITHMS_PROJECT, "TargetFrameworks"))
+        self.assertEqual(["net10.0"], _values(ALGORITHMS_PROJECT, "TargetFrameworks"))
         self.assertEqual(["true"], [value.casefold() for value in _values(ALGORITHMS_PROJECT, "GeneratePackageOnBuild")])
         self.assertEqual(["README.md"], _values(ALGORITHMS_PROJECT, "PackageReadmeFile"))
 
@@ -332,7 +332,7 @@ class AlgorithmPackageContractTests(unittest.TestCase):
         self.assertEqual([], _values(ALGORITHMS_PROJECT, "PackageVersion"))
         self.assertEqual([], _values(IMAGE_EDITOR_PROJECT, "PackageVersion"))
 
-    def test_clean_build_packages_are_dual_target_signed_and_consumable(self) -> None:
+    def test_clean_build_packages_are_signed_and_consumable_on_net10(self) -> None:
         with tempfile.TemporaryDirectory(prefix="colorvision-algorithm-package-") as directory:
             root = Path(directory)
             algorithms_packages = root / "algorithms-packages"
@@ -380,8 +380,10 @@ class AlgorithmPackageContractTests(unittest.TestCase):
             algorithms_metadata, algorithm_entries = _package_metadata(algorithm_nupkgs[0])
             self.assertEqual("ColorVision.Algorithms", _metadata_value(algorithms_metadata, "id"))
             algorithm_version = _metadata_value(algorithms_metadata, "version")
-            self.assertIn("lib/net8.0/ColorVision.Algorithms.dll", algorithm_entries)
-            self.assertIn("lib/net10.0/ColorVision.Algorithms.dll", algorithm_entries)
+            self.assertEqual(
+                {"lib/net10.0/ColorVision.Algorithms.dll"},
+                {entry for entry in algorithm_entries if entry.startswith("lib/") and entry.endswith(".dll")},
+            )
             self.assertIn("README.md", algorithm_entries)
 
             editor_metadata, editor_entries = _package_metadata(editor_nupkgs[0])
@@ -402,7 +404,7 @@ class AlgorithmPackageContractTests(unittest.TestCase):
                 f"""<Project Sdk=\"Microsoft.NET.Sdk\">
   <PropertyGroup>
     <OutputType>Exe</OutputType>
-    <TargetFrameworks>net8.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <PlatformTarget>x64</PlatformTarget>
     <RestoreSources>{package_source}</RestoreSources>
@@ -497,23 +499,8 @@ sealed record PackageParameters : IAlgorithmParameters
                 "minimal",
                 cwd=consumer,
             )
-            tokens = []
-            for framework in ("net8.0", "net10.0"):
-                token = _run(
-                    "dotnet",
-                    "run",
-                    "--project",
-                    "Consumer.csproj",
-                    "-c",
-                    "Release",
-                    "-f",
-                    framework,
-                    "--no-build",
-                    cwd=consumer,
-                ).strip()
-                self.assertEqual(16, len(token), f"Unexpected strong-name token for {framework}: {token}")
-                tokens.append(token)
-            self.assertEqual(tokens[0], tokens[1])
+            token = _run("dotnet", "run", "--project", "Consumer.csproj", "-c", "Release", "--no-build", cwd=consumer).strip()
+            self.assertRegex(token, r"^[0-9a-f]{16}$")
 
 
 if __name__ == "__main__":

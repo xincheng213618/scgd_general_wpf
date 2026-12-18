@@ -34,7 +34,7 @@ CUDA 是另一条边界：Core 通过 `OpenCvCudaBinary` 无条件打包 DLL；�
 
 ### 托管与原生 OpenCV 版本边界
 
-托管图像处理使用同一版本的 `OpenCvSharp5`、`OpenCvSharp5.runtime.win` 和 `OpenCvSharp5.WpfExtensions`，最低要求 .NET 8。主程序、官方插件和客户项目须一起重新构建，不能混用 4.x 与 5.x 的托管程序集或 `OpenCvSharpExtern.dll`。本地 helper 和 CUDA DLL 使用 OpenCV / opencv_contrib 5.0.0；Release / Debug 的头文件、导入库和运行库以 `packages/OpenCV.*.x64.props` 为准，Core 也从 Release 属性表取得打包清单。
+托管图像处理使用同一版本的 `OpenCvSharp5`、`OpenCvSharp5.runtime.win` 和 `OpenCvSharp5.WpfExtensions`，共享组件面向 .NET 10。主程序、官方插件和客户项目须一起重新构建，不能混用 4.x 与 5.x 的托管程序集或 `OpenCvSharpExtern.dll`。本地 helper 和 CUDA DLL 使用 OpenCV / opencv_contrib 5.0.0；Release / Debug 的头文件、导入库和运行库以 `packages/OpenCV.*.x64.props` 为准，Core 也从 Release 属性表取得打包清单。
 
 共享 OpenCV 属性表默认使用 C++17；`opencv_helper` 和 `opencv_cuda` 项目使用 C++20。`opencv_cuda` 通过 `OpenCVCudaLanguageStandard=c++20` 让 Debug / Release x64 的 CUDA 编译显式传入 `--std=c++20`，与 MSVC 的语言标准保持一致。当前依赖使用 MSVC v145 构建，目录为 `packages/opencv/x64/vc18/`。OpenCV 5 将 `calib3d` 拆为 `calib`、`geometry`、`stereo` 等模块，将 `features2d` 政名为 `features`，圆点/棋盘格检测归入 `objdetect`；几何函数须显式包含 `opencv2/geometry.hpp`，不能依赖 `opencv.hpp` 间接引入。
 

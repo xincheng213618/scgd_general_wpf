@@ -61,7 +61,6 @@ namespace ColorVision.UI.Desktop.ThirdPartyApps.Treemap
 
         private void BtnBrowse_Click(object sender, RoutedEventArgs e)
         {
-            // OpenFolderDialog is available in .NET 8+ WPF
             var dlg = new OpenFolderDialog
             {
                 Title = TreemapResources.Treemap_BrowseDirectoryTooltip,

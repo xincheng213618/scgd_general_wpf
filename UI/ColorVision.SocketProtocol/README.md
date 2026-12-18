@@ -1,6 +1,6 @@
 # ColorVision.SocketProtocol
 
-ColorVision 桌面端 TCP 服务模块，负责监听、JSON/Text 分发、SQLite 消息记录和调试窗口。目标框架为 Windows WPF `net8.0-windows7.0` / `net10.0-windows7.0`；依赖以 `ColorVision.SocketProtocol.csproj` 为准。
+ColorVision 桌面端 TCP 服务模块，负责监听、JSON/Text 分发、SQLite 消息记录和调试窗口。目标框架为 Windows WPF `net10.0-windows7.0`；依赖以 `ColorVision.SocketProtocol.csproj` 为准。
 
 ## 使用前提
 

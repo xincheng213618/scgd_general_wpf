@@ -663,7 +663,7 @@ Use an owned input and a fresh output slot. Keep the input valid through the nat
   - OpenCV 4.x
   - Visual C++ Redistributable
 - **Build/output selection:** Follow `Native/opencv_helper/opencv_helper.vcxproj`
-  and `UI/ColorVision.Core/ColorVision.Core.csproj`, not a fixed net8 application
+  and `UI/ColorVision.Core/ColorVision.Core.csproj` to determine the application
   output path. Core uses `OpenCvHelperBinary` to select the solution-level or
   project-level Release/x64 helper, copies it to output and packages it under
   `runtimes/win-x64/native`; the consuming project's target framework/output

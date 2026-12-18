@@ -207,7 +207,7 @@ UI 仍可能因其它绘图或用户发起的数据库查询延迟业务 handler
 
 ## 实现与验证
 
-模块工程 `UI/ColorVision.SocketProtocol/ColorVision.SocketProtocol.csproj` 同时面向 `net8.0-windows7.0` 和 `net10.0-windows7.0`，依赖 `ColorVision.UI`、`ColorVision.Database`、`log4net`、`Newtonsoft.Json`。交付时应匹配宿主目标框架与依赖；项目可编译不替代真实监听、协议处理和业务响应验证。
+模块工程 `UI/ColorVision.SocketProtocol/ColorVision.SocketProtocol.csproj` 面向 `net10.0-windows7.0`，依赖 `ColorVision.UI`、`ColorVision.Database`、`log4net`、`Newtonsoft.Json`。交付时应匹配宿主目标框架与依赖；项目可编译不替代真实监听、协议处理和业务响应验证。
 
 真实防火墙 COM 写入和现场连通性应在获授权环境核对。
 
