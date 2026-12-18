@@ -146,22 +146,20 @@ public sealed class ResultHistoryTests
     [InlineData(true)]
     public void StreamingHistoryStaysBoundedAndSortedDisplayDoesNotChangeRetention(bool prepend)
     {
-        var history = new ResultHistoryCollection<Row>(row => row.Id, 3);
-        history.CollectionChanged += (_, _) => Assert.InRange(history.Count, 0, 3);
-        for (int id = 1; id <= 20; id++)
+        var history = new ResultHistoryCollection<Row>(row => row.Id);
+        history.CollectionChanged += (_, _) => Assert.InRange(history.Count, 0, 500);
+        for (int id = 1; id <= 520; id++)
         {
             if (prepend) history.Insert(0, new Row { Id = id });
             else history.Add(new Row { Id = id });
             if (history.Count > 1) history.Move(0, history.Count - 1);
         }
-        Assert.Equal(new[] { 18, 19, 20 }, history.Select(row => row.Id).Order());
-        history.Add(new Row { Id = 20 });
+        Assert.Equal(Enumerable.Range(21, 500), history.Select(row => row.Id).Order());
+        history.Add(new Row { Id = 520 });
         history.Add(new Row { Id = 2 });
-        Assert.Equal(new[] { 18, 19, 20 }, history.Select(row => row.Id).Order());
-        history.MaxCount = 1;
-        Assert.Equal(20, Assert.Single(history).Id);
+        Assert.Equal(Enumerable.Range(21, 500), history.Select(row => row.Id).Order());
         history.Clear();
-        Assert.False(history.ContainsId(20));
+        Assert.False(history.ContainsId(520));
         history.Add(new Row { Id = 2 });
         Assert.Equal(2, Assert.Single(history).Id);
     }
@@ -169,7 +167,7 @@ public sealed class ResultHistoryTests
     [Fact]
     public void DeletingAndReplacingRowsKeepTheDeduplicationIndexConsistent()
     {
-        var history = new ResultHistoryCollection<Row>(row => row.Id, 3) { new() { Id = 1 }, new() { Id = 2 } };
+        var history = new ResultHistoryCollection<Row>(row => row.Id) { new() { Id = 1 }, new() { Id = 2 } };
         history.RemoveAt(0);
         history.Add(new Row { Id = 1 });
         history[0] = new Row { Id = 3 };
@@ -184,12 +182,13 @@ public sealed class ResultHistoryTests
     {
         WpfTestHost.Invoke(() =>
         {
-            var history = new ResultHistoryCollection<Row>(row => row.Id, 1) { new() { Id = 1 } };
+            var history = new ResultHistoryCollection<Row>(row => row.Id);
+            history.QueryResults.AddRange(Enumerable.Range(1, 500).Select(id => new Row { Id = id }));
             ListView list = new() { ItemsSource = history, SelectedItem = history[0] };
-            history.Add(new Row { Id = 2 });
+            history.Add(new Row { Id = 501 });
             Assert.Null(list.SelectedItem);
             Assert.Equal(-1, list.SelectedIndex);
-            Assert.Equal(2, Assert.IsType<Row>(Assert.Single(list.Items.Cast<object>())).Id);
+            Assert.Equal(Enumerable.Range(2, 500), list.Items.Cast<Row>().Select(row => row.Id));
             list.ItemsSource = null;
         });
     }
@@ -201,7 +200,7 @@ public sealed class ResultHistoryTests
     {
         WpfTestHost.Invoke(() =>
         {
-            var history = new ResultHistoryCollection<ViewResultImage>(row => row.Id, count);
+            var history = new ResultHistoryCollection<ViewResultImage>(row => row.Id);
             DateTime date = new(2026, 1, 20);
             ViewResultImage[] rows = Enumerable.Range(1, count)
                 .Select(id => new ViewResultImage { Id = id, CreateTime = date.AddDays(id % 3) })
@@ -242,10 +241,12 @@ public sealed class ResultHistoryTests
     [Fact]
     public void EvictionAndClearReleaseResultsFromTheIndex()
     {
-        var history = new ResultHistoryCollection<Row>(row => row.Id, 1);
+        var history = new ResultHistoryCollection<Row>(row => row.Id);
         WeakReference evicted = AddTrackedRow(history, 1);
-        WeakReference cleared = AddTrackedRow(history, 2);
-        WeakReference queried = AddTrackedRow(history, 3, queried: true);
+        history.QueryResults.AddRange(Enumerable.Range(2, 499).Select(id => new Row { Id = id }));
+        WeakReference cleared = AddTrackedRow(history, 501);
+        Assert.False(history.ContainsId(1));
+        WeakReference queried = AddTrackedRow(history, 502, queried: true);
         history.Clear();
         GC.Collect();
         GC.WaitForPendingFinalizers();
@@ -266,26 +267,29 @@ public sealed class ResultHistoryTests
     }
 
     [Fact]
-    public void LegacyConfigurationGetsAFiniteLimitAndNonpositiveValuesCannotDisableIt()
+    public void LegacyViewSettingsIgnoreObsoleteQueryAndRetentionOptions()
     {
-        ViewCameraConfig camera = JsonConvert.DeserializeObject<ViewCameraConfig>("{\"Count\":0}")!;
-        ViewAlgorithmConfig algorithm = JsonConvert.DeserializeObject<ViewAlgorithmConfig>("{}")!;
-        Assert.Equal(500, camera.MaxHistoryCount);
-        Assert.Equal(500, algorithm.MaxHistoryCount);
-        Assert.Equal(0, camera.Count);
-        camera.MaxHistoryCount = 0;
-        Assert.Equal(1, camera.MaxHistoryCount);
-        algorithm.Count = 10000;
-        Assert.Equal(10000, algorithm.Count);
+        ViewCameraConfig camera = JsonConvert.DeserializeObject<ViewCameraConfig>("""{"Count":0,"MaxHistoryCount":1}""")!;
+        ViewAlgorithmConfig algorithm = JsonConvert.DeserializeObject<ViewAlgorithmConfig>(
+            """{"Count":10000,"MaxHistoryCount":10000,"ShowDateFilePath":"old-points.csv","AutoSaveSideData":true,"SaveSideDataDirPath":"results"}""")!;
+        Assert.True(algorithm.AutoSaveSideData);
+        Assert.Equal("results", algorithm.SaveSideDataDirPath);
+        Assert.DoesNotContain("ShowDateFilePath", JsonConvert.SerializeObject(algorithm));
+        foreach (var config in new ViewConfigBase[] { camera, algorithm })
+        {
+            string json = JsonConvert.SerializeObject(config);
+            Assert.DoesNotContain("\"Count\"", json);
+            Assert.DoesNotContain("MaxHistoryCount", json);
+        }
     }
 
     [Theory]
-    [InlineData(0, 0, 10)]
-    [InlineData(1, 0, 10)]
-    [InlineData(2, 0, 10)]
-    [InlineData(0, 8, 8)]
-    [InlineData(1, 8, 8)]
-    [InlineData(2, 8, 8)]
+    [InlineData(0, 0, 505)]
+    [InlineData(1, 0, 505)]
+    [InlineData(2, 0, 505)]
+    [InlineData(0, 501, 501)]
+    [InlineData(1, 501, 501)]
+    [InlineData(2, 501, 501)]
     [InlineData(1, 2, 2)]
     [InlineData(2, 2, 2)]
     public void HistoryQueryLoadsFullyAndTheNextLiveResultsRestoreTheLimit(int conversionMode, int requested, int expected)
@@ -294,8 +298,8 @@ public sealed class ResultHistoryTests
         {
             using var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = "Data Source=:memory:", DbType = DbType.Sqlite, IsAutoCloseConnection = false });
             db.CodeFirst.InitTables<Row>();
-            db.Insertable(Enumerable.Range(1, 10).Select(id => new Row { Id = id }).ToArray()).ExecuteCommand();
-            var rows = new ResultHistoryCollection<Row>(row => row.Id, 3) { new() { Id = 100 } };
+            db.Insertable(Enumerable.Range(1, 505).Select(id => new Row { Id = id }).ToArray()).ExecuteCommand();
+            var rows = new ResultHistoryCollection<Row>(row => row.Id) { new() { Id = 999 } };
             ListView list = new() { ItemsSource = rows, SelectedItem = rows[0] };
             int conversions = 0;
             var batchInputs = new List<int[]>();
@@ -331,30 +335,29 @@ public sealed class ResultHistoryTests
             Assert.Null(list.SelectedItem);
             Assert.Equal(expected, list.Items.Count);
             Assert.Equal(expected, rows.Count);
-            Assert.Equal(Enumerable.Range(11 - expected, expected).Reverse(), rows.Select(row => row.Id));
+            var expectedIds = Enumerable.Range(506 - expected, expected).Reverse();
+            Assert.Equal(expectedIds, rows.Select(row => row.Id));
             Assert.Equal(conversionMode == 1 ? expected : 0, conversions);
             if (conversionMode == 2)
             {
-                Assert.Equal(Enumerable.Range(11 - expected, expected).Reverse(), Assert.Single(batchInputs));
+                Assert.Equal(expectedIds, Assert.Single(batchInputs));
                 Assert.Equal(Assert.Single(batchOutputs), rows.ToArray());
             }
-            Assert.Equal(10, db.Queryable<Row>().Count());
-            for (int id = 11; id <= 14; id++) rows.Add(new Row { Id = id });
-            Assert.Equal(new[] { 12, 13, 14 }, rows.Select(row => row.Id));
-            rows.MaxCount = 1;
-            Assert.Equal(14, Assert.Single(rows).Id);
+            rows.Add(new Row { Id = 506 });
+            Assert.Equal(expectedIds.Take(499).Append(506), rows.Select(row => row.Id));
+            Assert.Equal(505, db.Queryable<Row>().Count());
             query.QueryConfig.Count = 2;
             query.QueryDB();
-            Assert.Equal(new[] { 10, 9 }, rows.Select(row => row.Id));
+            Assert.Equal(new[] { 505, 504 }, rows.Select(row => row.Id));
             Assert.Equal(conversionMode == 1 ? expected + 2 : 0, conversions);
             if (conversionMode == 2)
             {
                 Assert.Equal(2, batchInputs.Count);
-                Assert.Equal(new[] { 10, 9 }, batchInputs[1]);
+                Assert.Equal(new[] { 505, 504 }, batchInputs[1]);
                 Assert.Equal(batchOutputs[1], rows.ToArray());
             }
-            rows.Add(new Row { Id = 14 });
-            Assert.Equal(14, Assert.Single(rows).Id);
+            rows.Add(new Row { Id = 506 });
+            Assert.Equal(new[] { 505, 504, 506 }, rows.Select(row => row.Id));
             list.ItemsSource = null;
         });
     }
@@ -364,7 +367,7 @@ public sealed class ResultHistoryTests
     {
         WpfTestHost.Invoke(() =>
         {
-            var rows = new ResultHistoryCollection<Row>(row => row.Id, 1);
+            var rows = new ResultHistoryCollection<Row>(row => row.Id);
             ListView list = new() { ItemsSource = rows };
             var first = new Row { Id = 3 };
 
@@ -379,7 +382,7 @@ public sealed class ResultHistoryTests
             Assert.Same(first, Assert.Single(list.Items.Cast<Row>()));
             Assert.True(rows.ContainsId(first.Id));
             rows.Add(new Row { Id = 4 });
-            Assert.Equal(4, Assert.Single(list.Items.Cast<Row>()).Id);
+            Assert.Equal(new[] { 3, 4 }, list.Items.Cast<Row>().Select(row => row.Id));
             list.ItemsSource = null;
         });
     }
@@ -391,7 +394,7 @@ public sealed class ResultHistoryTests
     {
         WpfTestHost.Invoke(() =>
         {
-            var rows = new ResultHistoryCollection<Row>(row => row.Id, 500);
+            var rows = new ResultHistoryCollection<Row>(row => row.Id);
             rows.QueryResults.AddRange(Enumerable.Range(1, 2000).Select(id => new Row { Id = id }));
             Row selected = selectRetained ? rows[^1] : rows[0];
             ListView list = new() { ItemsSource = rows, SelectedItem = selected };
@@ -407,8 +410,6 @@ public sealed class ResultHistoryTests
             Assert.Equal(500, rows.Count);
             Assert.Equal(Enumerable.Range(2101, 500), rows.Select(row => row.Id).Order());
             Assert.Null(list.SelectedItem);
-            rows.MaxCount = 1;
-            Assert.Equal(2600, Assert.Single(rows).Id);
             rows.Clear();
             Assert.Null(list.SelectedItem);
             Assert.False(rows.ContainsId(1));
@@ -441,7 +442,7 @@ public sealed class ResultHistoryTests
     }
 
     [Fact]
-    public void DeviceViewsApplyChangedLimitsAndReleaseHistoryWhenDisposed()
+    public void DeviceViewsKeepTheNewestFiveHundredLiveResultsAndReleaseHistoryWhenDisposed()
     {
         WpfTestHost.Invoke(() =>
         {
@@ -452,27 +453,15 @@ public sealed class ResultHistoryTests
                 using var device = new DeviceCamera(new SysResourceModel { Id = -2, Code = "history-offline", Value = "{}" });
                 using var camera = new ViewCamera(device, true);
                 using var algorithm = new AlgorithmView(null, true);
-                for (int id = 1; id <= 4; id++)
+                for (int id = 1; id <= 501; id++)
                 {
                     camera.ViewResults.Add(new ViewResultImage { Id = id });
                     algorithm.ViewResults.Add(new ViewResultAlg { Id = id });
                 }
-                ViewCamera.Config.MaxHistoryCount = 2;
-                algorithm.Config.MaxHistoryCount = 2;
-                Assert.Equal(new[] { 3, 4 }, camera.ViewResults.Select(row => row.Id));
-                Assert.Equal(new[] { 3, 4 }, algorithm.ViewResults.Select(row => row.Id));
-                Assert.IsType<ResultHistoryCollection<ViewResultImage>>(camera.ViewResults).QueryResults.Add(new ViewResultImage { Id = 1 });
-                Assert.IsType<ResultHistoryCollection<ViewResultAlg>>(algorithm.ViewResults).QueryResults.Add(new ViewResultAlg { Id = 1 });
-                ViewCamera.Config.MaxHistoryCount = 1;
-                algorithm.Config.MaxHistoryCount = 1;
-                Assert.Equal(4, Assert.Single(camera.ViewResults).Id);
-                Assert.Equal(4, Assert.Single(algorithm.ViewResults).Id);
+                Assert.Equal(Enumerable.Range(2, 500), camera.ViewResults.Select(row => row.Id));
+                Assert.Equal(Enumerable.Range(2, 500), algorithm.ViewResults.Select(row => row.Id));
                 camera.Dispose();
                 algorithm.Dispose();
-                Assert.Empty(camera.ViewResults);
-                Assert.Empty(algorithm.ViewResults);
-                ViewCamera.Config.MaxHistoryCount = 1;
-                algorithm.Config.MaxHistoryCount = 1;
                 Assert.Empty(camera.ViewResults);
                 Assert.Empty(algorithm.ViewResults);
             }

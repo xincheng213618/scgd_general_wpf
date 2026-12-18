@@ -506,12 +506,11 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             Dispatcher.VerifyAccess();
             var target = CaptureHistoryTarget();
             bool fluxMode = target.Owner.DisplayConfig.IsLuminousFluxMode;
-            int count = Config.Count;
             double? minimumLuminance = ViewResultSpectrum.GetMinimumLuminance();
             CancellationToken cancellation = BeginHistoryQuery();
 
             bool CanApply() => !cancellation.IsCancellationRequested && OwnsHistoryTarget(target)
-                && fluxMode == target.Owner.DisplayConfig.IsLuminousFluxMode && count == Config.Count;
+                && fluxMode == target.Owner.DisplayConfig.IsLuminousFluxMode;
 
             try
             {
@@ -521,7 +520,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
                     if (!target.Endpoint.IsCurrent) return Array.Empty<ViewResultSpectrum>();
                     using var db = target.Endpoint.CreateDbClient();
                     var query = db.Queryable<SpectumResultEntity>().Where(row => row.DataType == fluxMode).OrderBy(row => row.Id, OrderByType.Desc);
-                    var rows = count > 0 ? query.Take(count).ToList() : query.ToList();
+                    var rows = query.Take(ViewConfigBase.RecentQueryCount).ToList();
                     return MaterializeHistoryRows(rows, target, minimumLuminance, cancellation).ToArray();
                 }, cancellation);
                 if (CanApply()) ReplaceHistoryResults(results);

@@ -9,37 +9,26 @@ using ColorVision.Engine.Properties;
 namespace ColorVision.Engine.Services.Devices.Algorithm.Views
 {
     [LocalizedDisplayName(nameof(Resources.AlgorithmViewConfig))]
-    public class ViewAlgorithmConfig : ResultViewConfig, IConfig
+    public class ViewAlgorithmConfig : ViewConfigBase, IConfig
     {
         public static ViewAlgorithmConfig Instance => ConfigService.Instance.GetRequiredService<ViewAlgorithmConfig>();
 
         [Browsable(false)]
-        public ObservableCollection<GridViewColumnVisibility> GridViewColumnVisibilitys { get; set; } = new ObservableCollection<GridViewColumnVisibility>();
+        public ObservableCollection<GridViewColumnVisibility> GridViewColumnVisibilitys { get; set; } = [];
 
         [Browsable(false)]
-        public bool IsShowListView { get => _IsShowListView; set { _IsShowListView = value; OnPropertyChanged(); } }
-        private bool _IsShowListView = true;
+        public bool IsShowListView { get; set => SetProperty(ref field, value); } = true;
 
         [Browsable(false)]
-        public double Height { get => _Height; set { _Height = value; OnPropertyChanged(); } }
-        private double _Height = 200;
+        public double Height { get; set => SetProperty(ref field, value); } = 200;
 
         [Browsable(false)]
-        public bool IsShowSideListView { get => _IsShowSideListView; set { _IsShowSideListView = value; OnPropertyChanged(); } }
-        private bool _IsShowSideListView;
+        public bool IsShowSideListView { get; set => SetProperty(ref field, value); }
 
         [LocalizedDisplayName(nameof(Resources.DataColumSavePath)), PropertyEditorType(typeof(TextSelectFolderPropertiesEditor))]
-        public string SaveSideDataDirPath { get => _SaveSideDataDirPath; set { _SaveSideDataDirPath = value; OnPropertyChanged(); } }
-        private string _SaveSideDataDirPath = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
+        public string SaveSideDataDirPath { get; set => SetProperty(ref field, value); } = Environment.GetFolderPath(Environment.SpecialFolder.Desktop);
 
         [LocalizedDisplayName(nameof(Resources.AutoSaveDataColum))]
-        public bool AutoSaveSideData { get => _AutoSaveSideData; set { _AutoSaveSideData = value; OnPropertyChanged(); } }
-        private bool _AutoSaveSideData;
-
-        [LocalizedDisplayName(nameof(Resources.ShowSiteInfo))]
-        [PropertyEditorType(typeof(TextSelectFilePropertiesEditor))]
-        public string ShowDateFilePath { get => _ShowDateFilePath; set { _ShowDateFilePath = value; OnPropertyChanged(); } }
-        private string _ShowDateFilePath;
-
+        public bool AutoSaveSideData { get; set => SetProperty(ref field, value); }
     }
 }

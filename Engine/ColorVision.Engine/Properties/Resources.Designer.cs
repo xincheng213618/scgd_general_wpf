@@ -13111,15 +13111,6 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 普通历史查询加载的条数。填 0 时查询全部。 的本地化字符串。
-        /// </summary>
-        public static string ResultView_QueryCountHelp {
-            get {
-                return ResourceManager.GetString("ResultView_QueryCountHelp", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 源表视图配置 的本地化字符串。
         /// </summary>
         public static string ResultView_SmuTitle {
@@ -14518,15 +14509,6 @@ namespace ColorVision.Engine.Properties {
         public static string ShowSidebar {
             get {
                 return ResourceManager.GetString("ShowSidebar", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 显示位点信息 的本地化字符串。
-        /// </summary>
-        public static string ShowSiteInfo {
-            get {
-                return ResourceManager.GetString("ShowSiteInfo", resourceCulture);
             }
         }
         
@@ -20806,15 +20788,6 @@ namespace ColorVision.Engine.Properties {
         public static string 实时_POI {
             get {
                 return ResourceManager.GetString("实时 POI", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 实时结果保留上限 的本地化字符串。
-        /// </summary>
-        public static string 实时结果保留上限 {
-            get {
-                return ResourceManager.GetString("实时结果保留上限", resourceCulture);
             }
         }
         

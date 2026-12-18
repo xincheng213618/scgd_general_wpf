@@ -11,7 +11,6 @@ using SqlSugar;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
@@ -36,8 +35,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
         private readonly AlgorithmResultPresenter _resultPresenter = new(clearImageOnSelection: false);
         private readonly IDisposable? _resultSubscription;
         private readonly ResultImagePlaceholderCache _resultImagePlaceholderCache = new();
-        private readonly ViewAlgorithmConfig _historyConfig;
-        private readonly ResultHistoryCollection<ViewResultAlg> _viewResults;
+        private readonly ResultHistoryCollection<ViewResultAlg> _viewResults = new(result => result.Id);
 
         private DeviceAlgorithm? Device { get; }
 
@@ -64,9 +62,6 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
 
         internal AlgorithmView(DeviceAlgorithm? device, bool deferInitialization)
         {
-            _historyConfig = Config;
-            _viewResults = new ResultHistoryCollection<ViewResultAlg>(result => result.Id, _historyConfig.MaxHistoryCount);
-            _historyConfig.PropertyChanged += HistoryConfig_PropertyChanged;
             Device = device;
             if (Device != null)
                 _resultSubscription = ResultMessageBus.Default.Subscribe(message => _ = ProcessResultAsync(message));
@@ -186,17 +181,6 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
         }
 
         public ObservableCollection<ViewResultAlg> ViewResults => _viewResults;
-
-        private void HistoryConfig_PropertyChanged(object? sender, PropertyChangedEventArgs e)
-        {
-            if (_isDisposed || e.PropertyName != nameof(ResultViewConfig.MaxHistoryCount)) return;
-            void ApplyLimit()
-            {
-                if (!_isDisposed) _viewResults.MaxCount = _historyConfig.MaxHistoryCount;
-            }
-            if (Dispatcher.CheckAccess()) ApplyLimit();
-            else Dispatcher.BeginInvoke(ApplyLimit);
-        }
 
         private void Button_Click(object sender, RoutedEventArgs e)
         {
@@ -473,7 +457,6 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
 
             _isDisposed = true;
             _resultPresenter.Invalidate();
-            _historyConfig.PropertyChanged -= HistoryConfig_PropertyChanged;
             Loaded -= View_Loaded;
             IsVisibleChanged -= View_IsVisibleChanged;
 
@@ -508,7 +491,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
             if (GetHistoryEndpoint() is not { } endpoint) return;
             using var db = endpoint.CreateDbClient();
             var query = db.Queryable<AlgResultMasterModel>().OrderBy(x => x.Id, OrderByType.Desc);
-            var dbList = Config.Count > 0 ? query.Take(Config.Count).ToList() : query.ToList();
+            var dbList = query.Take(ViewConfigBase.RecentQueryCount).ToList();
             var results = AlgorithmResultHistory.CreateViews(dbList, db, endpoint);
             ViewResults.Clear();
             _viewResults.QueryResults.AddRange(results);

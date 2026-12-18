@@ -4,7 +4,6 @@ using LocalizedText = global::ColorVision.Engine.EngineLocalization;
 using ColorVision.Common.MVVM;
 using ColorVision.Algorithms;
 using ColorVision.Engine.FlowProcessing.Algorithms;
-using ColorVision.Engine.Services.Devices.Algorithm.Views;
 using ColorVision.Engine.Services.POI;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Templates.POI;
@@ -50,7 +49,6 @@ namespace ColorVision.Engine.Media
         private long _latestOpenRequest;
         private CvcieMouseMagnifierManager? _cvcieMouseMagnifierManager;
         private CvcieDiagramEditorTool? _cvcieDiagramEditorTool;
-        private CvcieMouseProbeOptions? _probeOptions;
         private PoiMeasurementBuffer? _measurementBuffer;
         private EmbeddedProfileLifetime? _embeddedProfileLifetime;
         private long _activationVersion = -1;
@@ -62,31 +60,6 @@ namespace ColorVision.Engine.Media
         private Task<PoiMeasurementBuffer>? _fileMeasurementTask;
         private CancellationTokenSource? _fileMeasurementCancellation;
         private CancellationTokenSource? _viewPoiRequest;
-        public List<List<Point>> Points { get; set; } = new List<List<Point>>();
-
-        public (int pointIndex, int listIndex) FindNearbyPoints(int mousex, int mousey)
-        {
-            for (int listIndex = 0; listIndex < Points.Count; listIndex++)
-            {
-                List<Point> pointList = Points[listIndex];
-                for (int pointIndex = 0; pointIndex < pointList.Count; pointIndex++)
-                {
-                    Point point = pointList[pointIndex];
-                    double deltaX = point.X - (double)mousex;
-                    double deltaY = point.Y - (double)mousey;
-                    if (!(Math.Abs(deltaX) > 5.0) && !(Math.Abs(deltaY) > 5.0))
-                    {
-                        double distance = Math.Sqrt(deltaX * deltaX + deltaY * deltaY);
-                        if (distance < 5.0)
-                        {
-                            return (pointIndex: pointIndex, listIndex: listIndex);
-                        }
-                    }
-                }
-            }
-            return (pointIndex: -1, listIndex: -1);
-        }
-        bool ShowDateFilePath;
 
         private string? GetCurrentFilePath()
         {
@@ -223,7 +196,7 @@ namespace ColorVision.Engine.Media
                     try
                     {
                         var result = CVRawManualCieCalculator.CalculateAndSave(filePath, rawFile, config);
-                        return (Result: result, Raw: rawFile, Metadata: ReadCvFileViewMetadata(filePath, null));
+                        return (Result: result, Raw: rawFile, Metadata: ReadCvFileViewMetadata(filePath));
                     }
                     catch { rawFile.Dispose(); throw; }
                 });
@@ -269,7 +242,7 @@ namespace ColorVision.Engine.Media
                             EditorContext.Config.SetOpenerRuntime("IsCVCIE", false, nameof(CVRawOpen), "校正失败，继续显示原始 CVRAW");
                             EditorContext.ImageView.OpenImage(mat.CreateDisplayBitmap());
                             InitializeCvFileView(EditorContext.ImageView, filePath, "composite", raw.Channels >= 3,
-                                ReadCvFileViewMetadata(filePath, null));
+                                ReadCvFileViewMetadata(filePath));
                             EditorContext.ImageView.AttachImageContentCapability(this);
                         }
                     }
@@ -474,7 +447,6 @@ namespace ColorVision.Engine.Media
                     _bufferOwner.Config.Cleared -= _bufferCleanup;
                 }
                 ReplaceMeasurementBuffer(null);
-                _probeOptions = null;
                 _bufferOwner = null;
                 _bufferCleanup = null;
             };
@@ -483,9 +455,9 @@ namespace ColorVision.Engine.Media
         }
 
         private sealed record CvFileViewMetadata(CVCIEFile Header, int HeaderEnd, ColorVisionTiffParameters Parameters, ColorCalibrationSnapshot? Calibration,
-            CvcieAssociatedSource? AssociatedSource, List<List<Point>>? PointRows, IReadOnlyList<ImageProfileSourceOption>? ProfileSources);
+            CvcieAssociatedSource? AssociatedSource = null, IReadOnlyList<ImageProfileSourceOption>? ProfileSources = null);
 
-        private static CvFileViewMetadata? ReadCvFileViewMetadata(string filePath, string? pointsPath, Stream? verifiedFile = null)
+        private static CvFileViewMetadata? ReadCvFileViewMetadata(string filePath, Stream? verifiedFile = null)
         {
             int index = verifiedFile == null
                 ? CVFileUtil.ReadCIEFileHeader(filePath, out CVCIEFile meta)
@@ -510,55 +482,13 @@ namespace ColorVision.Engine.Media
                 }
             }
             ColorVisionTiffParameters parameters = VExportCIE.CreateTiffParameters(meta, "Src", properties);
+            ColorCalibrationSnapshot? calibration = null;
             if (!isCie)
             {
-                ColorCalibrationSnapshot? calibration = null;
                 try { calibration = properties == null ? ColorCalibrationSnapshot.Read(filePath, meta) : ColorCalibrationSnapshot.Read(properties, meta); }
                 catch (Exception ex) { log.Warn($"RAW 色度参数不可用，保留原图：{filePath}", ex); }
-                return new(meta, index, parameters, calibration, null, null, null);
             }
-
-            List<List<Point>>? pointRows = null;
-            if (File.Exists(pointsPath))
-            {
-                log.Info("ShowDateFilePath:" + pointsPath);
-                pointRows = ReadOverlayPointRows(pointsPath);
-            }
-
-            return new(meta, index, parameters, null, null, pointRows, null);
-        }
-
-        internal static List<List<Point>> ReadOverlayPointRows(string path)
-        {
-            using var reader = new StreamReader(path);
-            string[] dimensions = (reader.ReadLine() ?? throw new IndexOutOfRangeException()).Split(',');
-            _ = int.Parse(dimensions[0]);
-            _ = int.Parse(dimensions[1]);
-            _ = reader.ReadLine(); // The legacy format has a second, descriptive header.
-
-            var rows = new List<List<Point>>();
-            while (reader.ReadLine() is string line)
-            {
-                var points = new List<Point>();
-                ReadOnlySpan<char> row = line.AsSpan();
-                var coordinates = row.Split(',');
-                while (coordinates.MoveNext())
-                {
-                    bool hasX = double.TryParse(row[coordinates.Current], out double x);
-                    if (!coordinates.MoveNext())
-                    {
-                        if (hasX) throw new IndexOutOfRangeException();
-                        break;
-                    }
-                    if (hasX && double.TryParse(row[coordinates.Current], out double y))
-                        points.Add(new Point(x, y));
-
-                    // The other two fields in each group are not used for the overlay.
-                    if (!coordinates.MoveNext() || !coordinates.MoveNext()) break;
-                }
-                rows.Add(points);
-            }
-            return rows;
+            return new(meta, index, parameters, calibration);
         }
 
         private CvRawLayerController? InitializeCvFileView(ImageView imageView, string filePath, string displayedLayerId, bool hasRgbLayers,
@@ -594,9 +524,6 @@ namespace ColorVision.Engine.Media
                     finally { if (loadedRaw == null) raw.Dispose(); }
                     ReplaceMeasurementBuffer(buffer);
                     InstallProfileSources(buffer, snapshot);
-                    _probeOptions = CvcieMouseProbeOptions.GetOrCreate(imageView);
-                    ShowDateFilePath = false;
-                    Points.Clear();
                     RegisterBufferLifecycle(imageView);
                     imageView.Config.SetOpenerRuntime("HasCieMeasurements", true, nameof(CVRawOpen), "RAW 与当前色度参数可按需测量");
                     imageView.Config.SetOpenerRuntime("meta", meta, nameof(CVRawOpen), "RAW 原始文件头");
@@ -620,18 +547,7 @@ namespace ColorVision.Engine.Media
                     meta.Rows, meta.Bpp, meta.Channels);
             }
 
-            ShowDateFilePath = false;
-            if (metadata.PointRows != null)
-            {
-                Points.Clear();
-                Points.AddRange(metadata.PointRows);
-                ShowDateFilePath = true;
-            }
-
             RegisterBufferLifecycle(imageView);
-
-            CvcieMouseProbeOptions probeOptions = CvcieMouseProbeOptions.GetOrCreate(imageView);
-            _probeOptions = probeOptions;
             log.Debug(JsonConvert.SerializeObject(meta));
             imageView.Config.SetOpenerRuntime("IsCVCIE", true, nameof(CVRawOpen), "当前视图是否由 CVCIE 打开器接管");
             imageView.Config.SetOpenerRuntime("HasCieMeasurements", true, nameof(CVRawOpen), "CVCIE 内嵌测量数据");
@@ -642,7 +558,6 @@ namespace ColorVision.Engine.Media
                 imageView.EditorContext.IEditorToolFactory.ApplyImageOpenTools(this);
             }
 
-            imageView.Config.SetOpenerRuntime("meta", meta, nameof(CVRawOpen), "CVCIE 文件头和原始缓冲元信息");
             imageView.Config.SetOpenerRuntime("index", index, nameof(CVRawOpen), "CVCIE 数据块索引");
             imageView.Config.SetOpenerRuntime("Exp", meta.Exp, nameof(CVRawOpen), "当前 CVCIE 曝光数组");
 
@@ -672,10 +587,7 @@ namespace ColorVision.Engine.Media
                 checked((int)channels));
             ReplaceMeasurementBuffer(measurementBuffer);
 
-            ShowDateFilePath = false;
-            Points.Clear();
             RegisterBufferLifecycle(imageView);
-            _probeOptions = CvcieMouseProbeOptions.GetOrCreate(imageView);
 
             imageView.Config.SetImageMetadata("FileExtType", CVType.CIE, nameof(CVRawOpen), "当前视图以本地内存 CVCIE 结果接入");
             imageView.Config.SetOpenerRuntime("IsCVCIE", true, nameof(CVRawOpen), "当前视图是否由 CVCIE 打开器接管");
@@ -733,12 +645,9 @@ namespace ColorVision.Engine.Media
                 : capture.CreateReplayMeasurement();
             ReplaceMeasurementBuffer(measurementBuffer);
 
-            ShowDateFilePath = false;
-            Points.Clear();
             if (measurementBuffer != null)
             {
                 RegisterBufferLifecycle(imageView);
-                _probeOptions = CvcieMouseProbeOptions.GetOrCreate(imageView);
                 InstallProfileSources(measurementBuffer, capture.RawCalibration);
             }
 
@@ -781,20 +690,8 @@ namespace ColorVision.Engine.Media
                 yield break;
             }
 
-            _cvcieMouseMagnifierManager ??= new CvcieMouseMagnifierManager(
-                EditorContext,
-                CalculateProbeAsync,
-                () => ShowDateFilePath,
-                FindNearbyPoints,
-                () => _probeOptions ?? CvcieMouseProbeOptions.GetOrCreate(EditorContext.ImageView));
-
-            _cvcieDiagramEditorTool ??= new CvcieDiagramEditorTool(
-                EditorContext,
-                CalculateProbeAsync,
-                () => _probeOptions ?? CvcieMouseProbeOptions.GetOrCreate(EditorContext.ImageView));
-
-            yield return _cvcieMouseMagnifierManager;
-            yield return _cvcieDiagramEditorTool;
+            yield return _cvcieMouseMagnifierManager ??= new CvcieMouseMagnifierManager(EditorContext, CalculateProbeAsync);
+            yield return _cvcieDiagramEditorTool ??= new CvcieDiagramEditorTool(EditorContext, CalculateProbeAsync);
         }
 
         public void OnEditorToolsActivated(EditorContext context)
@@ -1203,7 +1100,6 @@ namespace ColorVision.Engine.Media
             _capturedRaw = null;
             Interlocked.Increment(ref _latestOpenRequest);
             ReplaceMeasurementBuffer(null);
-            _probeOptions = null;
             if (_bufferOwner != null && _bufferCleanup != null)
                 _bufferOwner.Config.Cleared -= _bufferCleanup;
             _bufferOwner = null;
@@ -1247,7 +1143,6 @@ namespace ColorVision.Engine.Media
             long requestId = Interlocked.Increment(ref _latestOpenRequest);
             bool isRaw = string.Equals(Path.GetExtension(filePath), ".cvraw", StringComparison.OrdinalIgnoreCase);
             bool isCie = string.Equals(Path.GetExtension(filePath), ".cvcie", StringComparison.OrdinalIgnoreCase);
-            string? pointsPath = isCie ? ViewAlgorithmConfig.Instance.ShowDateFilePath : null;
             CvRawPixelBuffer rawPixels = _rawPixels;
             // Config.ClearProperties normally does this first. Also protect callers that invoke the opener directly.
             ReplaceMeasurementBuffer(null);
@@ -1314,7 +1209,7 @@ namespace ColorVision.Engine.Media
                     WriteableBitmap? displayBitmap = srgb;
                     // Keep the verified selected file stable through publication, even if the display uses an associated source.
                     using FileStream? publicationRead = fileRevision?.OpenRead(requestedFilePath);
-                    CvFileViewMetadata? viewMetadata = isCie ? ReadCvFileViewMetadata(requestedFilePath, pointsPath, publicationRead) : null;
+                    CvFileViewMetadata? viewMetadata = isCie ? ReadCvFileViewMetadata(requestedFilePath, publicationRead) : null;
                     CvcieDisplaySource? associatedImage = null;
                     CvcieAssociatedSource? associatedSource = null;
 
@@ -1368,7 +1263,7 @@ namespace ColorVision.Engine.Media
                         Stream? source = CVFileReadCache.OpenRead(requestedFilePath);
                         try
                         {
-                            viewMetadata = ReadCvFileViewMetadata(requestedFilePath, null, source);
+                            viewMetadata = ReadCvFileViewMetadata(requestedFilePath, source);
                             if (viewMetadata is { } metadata && metadata.Calibration?.CanReplay != true
                                 && CvRawLayerController.TryGetStreamedRawFormat(metadata.Header, out PixelFormat format))
                             {
@@ -1445,7 +1340,7 @@ namespace ColorVision.Engine.Media
                         : !isCie || viewMetadata == null ? CvRawLayerController.LoadSourceForDisplay(requestedFilePath, out usesLuminance, out displayBitmap, cancellationToken)
                         : associatedImage ?? new(await LoadLuminanceAsync());
                     cancellationToken.ThrowIfCancellationRequested();
-                    if (!isCie && !isRaw) viewMetadata = ReadCvFileViewMetadata(requestedFilePath, pointsPath);
+                    if (!isCie && !isRaw) viewMetadata = ReadCvFileViewMetadata(requestedFilePath);
                     else if (isCie && viewMetadata != null)
                     {
                         viewMetadata = viewMetadata with
@@ -1666,9 +1561,6 @@ namespace ColorVision.Engine.Media
         internal void InitializeEmbedded(PoiMeasurementBuffer buffer, ColorCalibrationSnapshot? snapshot, string path, BitmapSource? sourcePixels)
         {
             ReplaceMeasurementBuffer(buffer);
-            _probeOptions = CvcieMouseProbeOptions.GetOrCreate(EditorContext.ImageView);
-            ShowDateFilePath = false;
-            Points.Clear();
             EditorContext.Config.SetOpenerRuntime("IsCVCIE", false, nameof(CalibratedImageCapability), "保留实际图像文件格式");
             EditorContext.Config.SetOpenerRuntime("HasCieMeasurements", true, nameof(CalibratedImageCapability), "当前内容提供校正测量数据");
             EditorContext.Config.SetImageMetadata(RawCalibrationInformationProvider.MetadataKey, snapshot, nameof(CalibratedImageCapability), "图像内嵌的实际校正参数");
@@ -1708,7 +1600,6 @@ namespace ColorVision.Engine.Media
                 _embeddedProfileLifetime?.Retire();
                 _embeddedProfileLifetime = null;
                 RetireFileMeasurementLocked();
-                _probeOptions = null;
                 owner = _bufferOwner;
                 cleanup = _bufferCleanup;
                 _bufferOwner = null;

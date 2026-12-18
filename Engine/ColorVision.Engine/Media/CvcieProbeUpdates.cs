@@ -14,12 +14,13 @@ internal sealed class CvcieProbeUpdates(ImageView view,
     Action<ImagePixelSample, PoiMeasurementPoint, CvcieProbeResult> render)
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(CvcieProbeUpdates));
+    private readonly CvcieMouseProbeOptions _options = CvcieMouseProbeOptions.GetOrCreate(view);
     private (ImagePixelSample Sample, PoiMeasurementPoint Point, long ContentVersion)? _latest;
     private CancellationTokenSource? _running;
 
-    public async void Update(ImagePixelSample sample, PoiMeasurementPoint point)
+    public async void OnPixelSampleChanged(object? sender, ImagePixelSample sample)
     {
-        _latest = (sample, point, view.ContentVersion);
+        _latest = (sample, _options.CreateMeasurementPoint(sample.PixelX, sample.PixelY), view.ContentVersion);
         if (_running != null) return;
 
         while (_latest is { } next)

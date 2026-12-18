@@ -1069,9 +1069,6 @@
   </data>
   
   
-  <data name="ShowSiteInfo" xml:space="preserve">
-    <value>顯示站點資訊</value>
-  </data>
   <data name="CameraViewConfig" xml:space="preserve">
     <value>相機視圖配置</value>
   </data>
@@ -7725,8 +7722,6 @@
   <data name="外部下降沿" xml:space="preserve"><value>外部下降沿</value></data>
   <data name="外部触发：2400 Trigger Link 逐点触发；2600 直流逐点触发，脉冲为整组起始触发。等待受整次超时限制。" xml:space="preserve"><value>外部觸發：2400 Trigger Link 逐點觸發；2600 直流逐點觸發，脈衝爲整組起始觸發。等待受整次超時限制。</value></data>
   <data name="完成后关闭输出" xml:space="preserve"><value>完成後關閉輸出</value></data>
-  <data name="实时新增结果时，列表最多保留的条数，默认 500，至少 1 条。搜索按查询设置完整加载；之后有新实时结果时，旧搜索记录也可被淘汰。不删除数据库记录。" xml:space="preserve"><value>實時新增結果時，列表最多保留的條數，默認 500，至少 1 條。搜索按查詢設置完整加載；之後有新實時結果時，舊搜索記錄也可被淘汰。不刪除數據庫記錄。</value></data>
-  <data name="实时结果保留上限" xml:space="preserve"><value>實時結果保留上限</value></data>
   <data name="对数扫描" xml:space="preserve"><value>對數掃描</value></data>
   <data name="工作方式" xml:space="preserve"><value>工作方式</value></data>
   <data name="工作流程设置" xml:space="preserve"><value>工作流程設置</value></data>
@@ -8823,7 +8818,6 @@
   <data name="FocusAnalysis_None" xml:space="preserve"><value>暫無可靠推薦。請依表中原因核對行程、步長、ROI、光照和圖案。</value></data>
   <data name="ResultView_AutoRefresh" xml:space="preserve"><value>自動重新整理</value></data>
   <data name="ResultView_AutoRefreshHelp" xml:space="preserve"><value>收到新結果時自動切換至該結果。</value></data>
-  <data name="ResultView_QueryCountHelp" xml:space="preserve"><value>一般歷史查詢載入的筆數。填寫 0 時查詢全部。</value></data>
   <data name="ResultView_SpectrumTitle" xml:space="preserve"><value>光譜儀檢視設定</value></data>
   <data name="ResultView_SmuTitle" xml:space="preserve"><value>源表檢視設定</value></data>
   <data name="ResultView_InvalidField" xml:space="preserve"><value>請檢查標示的輸入欄位。</value></data>

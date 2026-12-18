@@ -1193,9 +1193,6 @@
   </data>
   
   
-  <data name="ShowSiteInfo" xml:space="preserve">
-    <value>Display site information</value>
-  </data>
   <data name="CameraViewConfig" xml:space="preserve">
     <value>Camera view configuration</value>
   </data>
@@ -6755,8 +6752,6 @@ Continue investigating with the original error below.</value></data>
   <data name="外部下降沿" xml:space="preserve"><value>External Falling Edge</value></data>
   <data name="外部触发：2400 Trigger Link 逐点触发；2600 直流逐点触发，脉冲为整组起始触发。等待受整次超时限制。" xml:space="preserve"><value>External trigger: 2400 Trigger Link triggers each point. The 2600 triggers DC per point and pulse groups at the start. Waiting is bounded by the total operation timeout.</value></data>
   <data name="完成后关闭输出" xml:space="preserve"><value>Turn Output Off When Finished</value></data>
-  <data name="实时新增结果时，列表最多保留的条数，默认 500，至少 1 条。搜索按查询设置完整加载；之后有新实时结果时，旧搜索记录也可被淘汰。不删除数据库记录。" xml:space="preserve"><value>Maximum records retained when live results arrive; default 500, minimum 1. Searches load according to query settings. Later live results may evict old search records from the list. Database records are preserved.</value></data>
-  <data name="实时结果保留上限" xml:space="preserve"><value>Live Result Limit</value></data>
   <data name="对数扫描" xml:space="preserve"><value>Logarithmic Sweep</value></data>
   <data name="工作方式" xml:space="preserve"><value>Operation Mode</value></data>
   <data name="工作流程设置" xml:space="preserve"><value>Flow Editor Settings</value></data>
@@ -7853,7 +7848,6 @@ Continue investigating with the original error below.</value></data>
   <data name="FocusAnalysis_None" xml:space="preserve"><value>No reliable choice. See the table and check travel, step, ROI, lighting and pattern.</value></data>
   <data name="ResultView_AutoRefresh" xml:space="preserve"><value>Auto refresh</value></data>
   <data name="ResultView_AutoRefreshHelp" xml:space="preserve"><value>Switch to the newest result when it arrives.</value></data>
-  <data name="ResultView_QueryCountHelp" xml:space="preserve"><value>Number of records to load in a history query. Enter 0 to load all records.</value></data>
   <data name="ResultView_SpectrumTitle" xml:space="preserve"><value>Spectrometer View Settings</value></data>
   <data name="ResultView_SmuTitle" xml:space="preserve"><value>SMU View Settings</value></data>
   <data name="ResultView_InvalidField" xml:space="preserve"><value>Check the highlighted field.</value></data>

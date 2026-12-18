@@ -272,10 +272,8 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
         internal async Task LoadRecentHistoryAsync()
         {
             var target = CaptureHistoryTarget();
-            int count = Config.Count;
             CancellationToken cancellation = BeginHistoryQuery();
-            bool CanApply() => !cancellation.IsCancellationRequested && OwnsHistoryTarget(target)
-                && Config.Count == count;
+            bool CanApply() => !cancellation.IsCancellationRequested && OwnsHistoryTarget(target);
 
             try
             {
@@ -286,7 +284,7 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
                     using var db = target.Endpoint.CreateDbClient();
                     RequireHistoryTarget(target);
                     var query = CalibrationResultHistory.Query(db, target.DeviceCode).OrderBy(row => row.Id, OrderByType.Desc);
-                    var rows = count > 0 ? query.Take(count).ToList() : query.ToList();
+                    var rows = query.Take(ViewConfigBase.RecentQueryCount).ToList();
                     return MaterializeHistoryRows(rows, target, cancellation).ToArray();
                 }, cancellation);
 

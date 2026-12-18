@@ -1,5 +1,4 @@
 using ColorVision.Engine.Services.Devices.Algorithm.Views;
-using ColorVision.Engine.Services.Devices.SMU.Views;
 using ColorVision.Engine.Services.Devices.Spectrum.Views;
 using ColorVision.Themes;
 using ColorVision.UI;
@@ -32,14 +31,9 @@ public partial class ResultViewSettingsWindow : Window
         this.ApplyCaption();
 
         AddRows(nameof(ViewConfigBase.AutoRefreshView));
-        if (config is not ViewSMUConfig)
-            AddRows(nameof(ViewConfigBase.Count));
-        if (config is ResultViewConfig)
-            AddRows(nameof(ResultViewConfig.MaxHistoryCount));
 
         if (config is ViewAlgorithmConfig)
-            AddRows(nameof(ViewAlgorithmConfig.AutoSaveSideData),
-                nameof(ViewAlgorithmConfig.SaveSideDataDirPath), nameof(ViewAlgorithmConfig.ShowDateFilePath));
+            AddRows(nameof(ViewAlgorithmConfig.AutoSaveSideData), nameof(ViewAlgorithmConfig.SaveSideDataDirPath));
 
         if (config is ViewSpectrumConfig)
             AddRows(nameof(ViewSpectrumConfig.IsShowSpectrumFill), nameof(ViewSpectrumConfig.IsShowColorRendering),

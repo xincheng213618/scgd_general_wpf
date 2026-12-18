@@ -1,7 +1,6 @@
 using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Services;
-using ColorVision.Engine.Services.Devices.Calibration.Views;
 using SqlSugar;
 
 namespace ColorVision.UI.Tests;
@@ -14,7 +13,6 @@ public sealed partial class CalibrationResultOwnershipTests
         using var fixture = new Fixture();
         string cameraCode = fixture.SeedHistory();
         var view = fixture.FirstView;
-        ViewCalibration.Config.Count = 0;
 
         await view.LoadRecentHistoryAsync().WaitAsync(Deadline);
 
@@ -25,13 +23,14 @@ public sealed partial class CalibrationResultOwnershipTests
         int calibratedId = view.ViewResults[0].Id;
 
         fixture.SwitchDatabase();
-        ViewCalibration.Config.Count = 1;
         await view.LoadRecentHistoryAsync().WaitAsync(Deadline);
 
-        var replacement = Assert.Single(view.ViewResults);
+        Assert.Equal(new[] { "replacement-calibrated-camera", "replacement-with-legacy-parameters", "replacement-first" },
+            view.ViewResults.Select(row => row.ResultMsg));
+        var replacement = view.ViewResults[0];
         Assert.Equal(calibratedId, replacement.Id);
         Assert.Equal("replacement-calibrated-camera", replacement.ResultMsg);
-        Assert.Same(fixture.Replacement, replacement.DatabaseEndpoint);
+        Assert.All(view.ViewResults, row => Assert.Same(fixture.Replacement, row.DatabaseEndpoint));
         Assert.Equal(1, fixture.OriginalReads);
         Assert.Equal(1, fixture.ReplacementReads);
     });
@@ -88,15 +87,16 @@ public sealed partial class CalibrationResultOwnershipTests
             try
             {
                 await converted.Task.WaitAsync(Deadline);
-                ViewCalibration.Config.Count = 1;
                 await view.LoadRecentHistoryAsync().WaitAsync(Deadline);
-                latest = Assert.Single(view.ViewResults);
+                Assert.Equal(3, view.ViewResults.Count);
+                latest = view.ViewResults[0];
                 Assert.Equal("original-calibrated-camera", latest.ResultMsg);
             }
             finally { release.TrySetResult(); }
 
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => oldRequest.WaitAsync(Deadline));
-            Assert.Same(latest, Assert.Single(view.ViewResults));
+            Assert.Equal(3, view.ViewResults.Count);
+            Assert.Same(latest, view.ViewResults[0]);
             Assert.Equal(0, fixture.ReplacementReads);
         }
         finally { finishQuery(); }

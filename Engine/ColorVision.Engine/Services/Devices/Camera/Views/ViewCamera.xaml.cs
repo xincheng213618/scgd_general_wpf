@@ -15,7 +15,6 @@ using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
-using System.ComponentModel;
 using System.Globalization;
 using System.IO;
 using System.Linq;
@@ -58,11 +57,10 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         public DeviceCamera Device { get; set; }
 
         public static ViewCameraConfig Config => ViewCameraConfig.Instance;
-        private readonly ViewCameraConfig _historyConfig;
-        private readonly ResultHistoryCollection<ViewResultImage> _viewResults;
+        private readonly ResultHistoryCollection<ViewResultImage> _viewResults = new(result => result.Id);
         private readonly MQTTCamera _service;
         private readonly Func<MySqlConnectedEndpoint, int, MeasureResultImgModel?> _readResult;
-        private readonly Func<MySqlConnectedEndpoint, int, List<MeasureResultImgModel>> _readHistory;
+        private readonly Func<MySqlConnectedEndpoint, List<MeasureResultImgModel>> _readHistory;
         private readonly object _resultQueueLock = new();
         private readonly Queue<ResultNotice> _resultQueue = new();
         private bool _resultDrainScheduled;
@@ -84,12 +82,9 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
 
         internal ViewCamera(DeviceCamera device, bool deferInitialization,
             Func<MySqlConnectedEndpoint, int, MeasureResultImgModel?>? readResult = null,
-            Func<MySqlConnectedEndpoint, int, List<MeasureResultImgModel>>? readHistory = null)
+            Func<MySqlConnectedEndpoint, List<MeasureResultImgModel>>? readHistory = null)
         {
-            _historyConfig = Config;
-            _viewResults = new ResultHistoryCollection<ViewResultImage>(result => result.Id, _historyConfig.MaxHistoryCount);
             _viewResults.CollectionChanged += ViewResults_CollectionChanged;
-            _historyConfig.PropertyChanged += HistoryConfig_PropertyChanged;
             Device = device;
             _service = device.DService;
             _readResult = readResult ?? MeasureImgResultDao.ReadResult;
@@ -106,17 +101,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         private void View_Loaded(object sender, RoutedEventArgs e)
         {
             if (IsVisible) EnsureInitialized();
-        }
-
-        private void HistoryConfig_PropertyChanged(object? sender, PropertyChangedEventArgs e)
-        {
-            if (IsDisposed || e.PropertyName != nameof(ResultViewConfig.MaxHistoryCount)) return;
-            void ApplyLimit()
-            {
-                if (!IsDisposed) _viewResults.MaxCount = _historyConfig.MaxHistoryCount;
-            }
-            if (Dispatcher.CheckAccess()) ApplyLimit();
-            else Dispatcher.BeginInvoke(ApplyLimit);
         }
 
         private void Result_ContextMenuOpening(object sender, ContextMenuEventArgs e)
@@ -480,7 +464,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         public void SearchAll()
         {
             if (GetHistoryEndpoint() is not { } endpoint) return;
-            List<MeasureResultImgModel> rows = _readHistory(endpoint, Config.Count);
+            List<MeasureResultImgModel> rows = _readHistory(endpoint);
             ViewResults.Clear();
             _viewResults.QueryResults.AddRange(rows.Select(row => CreateResultRow(row, endpoint)));
         }
@@ -491,14 +475,12 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             DeviceCamera owner = Device;
             long resultsRevision = _historyRevision;
             long selectionRevision = _previewSelectionVersion;
-            int count = Config.Count;
             bool OwnsHistory() => canApply() && CanApplyResult(owner, serviceOnly: true) && owner.OwnsResultDatabase(endpoint)
-                && resultsRevision == _historyRevision && selectionRevision == _previewSelectionVersion
-                && count == Config.Count;
+                && resultsRevision == _historyRevision && selectionRevision == _previewSelectionVersion;
             return async () =>
             {
                 if (!OwnsHistory()) return;
-                List<MeasureResultImgModel> rows = await Task.Run<List<MeasureResultImgModel>>(() => endpoint.IsCurrent ? _readHistory(endpoint, count) : []);
+                List<MeasureResultImgModel> rows = await Task.Run<List<MeasureResultImgModel>>(() => endpoint.IsCurrent ? _readHistory(endpoint) : []);
                 if (!OwnsHistory()) return;
 
                 ViewResults.Clear();
@@ -506,12 +488,9 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             };
         }
 
-        private static List<MeasureResultImgModel> ReadConnectedHistory(MySqlConnectedEndpoint endpoint, int count) =>
-            MeasureImgResultDao.ExecuteWithLegacyColumnRepair(endpoint, db =>
-            {
-                var query = db.Queryable<MeasureResultImgModel>().OrderBy(row => row.Id, OrderByType.Desc);
-                return count > 0 ? query.Take(count).ToList() : query.ToList();
-            });
+        private static List<MeasureResultImgModel> ReadConnectedHistory(MySqlConnectedEndpoint endpoint) =>
+            MeasureImgResultDao.ExecuteWithLegacyColumnRepair(endpoint, db => db.Queryable<MeasureResultImgModel>()
+                .OrderBy(row => row.Id, OrderByType.Desc).Take(ViewConfigBase.RecentQueryCount).ToList());
 
 
         private void Search1_Click(object sender, RoutedEventArgs e)
@@ -563,7 +542,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         private void DisposeCore()
         {
             FocusChart?.Reset();
-            _historyConfig.PropertyChanged -= HistoryConfig_PropertyChanged;
             _viewResults.CollectionChanged -= ViewResults_CollectionChanged;
             Loaded -= View_Loaded;
             IsVisibleChanged -= View_IsVisibleChanged;
