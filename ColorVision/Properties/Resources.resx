@@ -3210,38 +3210,17 @@
   <data name="Metric 数值越小，网络优先级通常越高；修改网络配置时 Windows 会请求管理员授权。" xml:space="preserve">
     <value>Metric 数值越小，网络优先级通常越高；修改网络配置时 Windows 会请求管理员授权。</value>
   </data>
-  <data name="下载并安装…" xml:space="preserve">
-    <value>下载并安装…</value>
-  </data>
-  <data name="下载源仅用于安装包，不修改 pip/npm 源；安装前会校验官网 SHA256 和发布者签名。" xml:space="preserve">
-    <value>下载源仅用于安装包，不修改 pip/npm 源；安装前会校验官网 SHA256 和发布者签名。</value>
-  </data>
   <data name="创建快照" xml:space="preserve">
     <value>创建快照</value>
   </data>
   <data name="创建快照，保存当前可用的程序版本。" xml:space="preserve">
     <value>创建快照，保存当前可用的程序版本。</value>
   </data>
-  <data name="刷新检测" xml:space="preserve">
-    <value>刷新检测</value>
-  </data>
-  <data name="发现方式" xml:space="preserve">
-    <value>发现方式</value>
-  </data>
   <data name="取消启动" xml:space="preserve">
     <value>取消启动</value>
   </data>
-  <data name="可选安装" xml:space="preserve">
-    <value>可选安装</value>
-  </data>
   <data name="合计" xml:space="preserve">
     <value>合计</value>
-  </data>
-  <data name="命令路径详情" xml:space="preserve">
-    <value>命令路径详情</value>
-  </data>
-  <data name="国内镜像 · npmmirror" xml:space="preserve">
-    <value>国内镜像 · npmmirror</value>
   </data>
   <data name="备份记录" xml:space="preserve">
     <value>备份记录</value>
@@ -3249,26 +3228,11 @@
   <data name="大小" xml:space="preserve">
     <value>大小</value>
   </data>
-  <data name="安装包下载源" xml:space="preserve">
-    <value>安装包下载源</value>
-  </data>
-  <data name="安装版本" xml:space="preserve">
-    <value>安装版本</value>
-  </data>
-  <data name="官方网站" xml:space="preserve">
-    <value>官方网站</value>
-  </data>
   <data name="将所选网卡的 IPv4 DNS 设置为 114.114.114.114，并立即刷新 Windows DNS 缓存。" xml:space="preserve">
     <value>将所选网卡的 IPv4 DNS 设置为 114.114.114.114，并立即刷新 Windows DNS 缓存。</value>
   </data>
   <data name="就绪" xml:space="preserve">
     <value>就绪</value>
-  </data>
-  <data name="开发工具管理" xml:space="preserve">
-    <value>开发工具管理</value>
-  </data>
-  <data name="当前应用" xml:space="preserve">
-    <value>当前应用</value>
   </data>
   <data name="当前版本" xml:space="preserve">
     <value>当前版本</value>
@@ -3291,9 +3255,6 @@
   <data name="新版本正常启动后在后台保存，自动保留一份最新存档。" xml:space="preserve">
     <value>新版本正常启动后在后台保存，自动保留一份最新存档。</value>
   </data>
-  <data name="新终端参考" xml:space="preserve">
-    <value>新终端参考</value>
-  </data>
   <data name="时间" xml:space="preserve">
     <value>时间</value>
   </data>
@@ -3305,9 +3266,6 @@
   </data>
   <data name="查看" xml:space="preserve">
     <value>查看</value>
-  </data>
-  <data name="检测并安装系统中的 Python 和 Node.js。" xml:space="preserve">
-    <value>检测并安装系统中的 Python 和 Node.js。</value>
   </data>
   <data name="正在关闭旧程序" xml:space="preserve">
     <value>正在关闭旧程序</value>
@@ -3321,20 +3279,11 @@
   <data name="类型" xml:space="preserve">
     <value>类型</value>
   </data>
-  <data name="系统中发现的安装" xml:space="preserve">
-    <value>系统中发现的安装</value>
-  </data>
   <data name="网卡" xml:space="preserve">
     <value>网卡</value>
   </data>
   <data name="自动 Metric" xml:space="preserve">
     <value>自动 Metric</value>
-  </data>
-  <data name="获取可安装版本" xml:space="preserve">
-    <value>获取可安装版本</value>
-  </data>
-  <data name="解释器路径" xml:space="preserve">
-    <value>解释器路径</value>
   </data>
   <data name="设为首选（Metric 5）" xml:space="preserve">
     <value>设为首选（Metric 5）</value>
@@ -3360,9 +3309,6 @@
   <data name="重试结束" xml:space="preserve">
     <value>重试结束</value>
   </data>
-  <data name="随附包管理器" xml:space="preserve">
-    <value>随附包管理器</value>
-  </data>
   <data name="需确认" xml:space="preserve">
     <value>需确认</value>
   </data>
@@ -3387,9 +3333,6 @@
   <data name="{0} · 会话 {1}" xml:space="preserve">
     <value>{0} · 会话 {1}</value>
   </data>
-  <data name="下载服务不可用，未开始安装。" xml:space="preserve">
-    <value>下载服务不可用，未开始安装。</value>
-  </data>
   <data name="修改网卡失败" xml:space="preserve">
     <value>修改网卡失败</value>
   </data>
@@ -3398,15 +3341,6 @@
   </data>
   <data name="另有 {0} 项，打开 Copilot 查看" xml:space="preserve">
     <value>另有 {0} 项，打开 Copilot 查看</value>
-  </data>
-  <data name="安装向导已退出（代码 {0}）。{1} 新终端或重启应用后再核对默认命令。" xml:space="preserve">
-    <value>安装向导已退出（代码 {0}）。{1} 新终端或重启应用后再核对默认命令。</value>
-  </data>
-  <data name="安装向导提示需要重启 Windows。请保存工作后自行重启，并重新检测。" xml:space="preserve">
-    <value>安装向导提示需要重启 Windows。请保存工作后自行重启，并重新检测。</value>
-  </data>
-  <data name="安装未完成：" xml:space="preserve">
-    <value>安装未完成：</value>
   </data>
   <data name="将“{0}”的 IPv4 DNS 设置为 {1}，然后刷新 Windows DNS 缓存。&#10;&#10;此操作会替换该网卡现有的手动 DNS 列表，是否继续？" xml:space="preserve">
     <value>将“{0}”的 IPv4 DNS 设置为 {1}，然后刷新 Windows DNS 缓存。
@@ -3429,9 +3363,6 @@
   </data>
   <data name="已恢复默认自动存档位置" xml:space="preserve">
     <value>已恢复默认自动存档位置</value>
-  </data>
-  <data name="已更新 {0} 可安装版本。尚未下载或安装。" xml:space="preserve">
-    <value>已更新 {0} 可安装版本。尚未下载或安装。</value>
   </data>
   <data name="已读取 {0} 个 IPv4 接口。Metric 数值越小，优先级通常越高。" xml:space="preserve">
     <value>已读取 {0} 个 IPv4 接口。Metric 数值越小，优先级通常越高。</value>
@@ -3464,9 +3395,6 @@
 
 </value>
   </data>
-  <data name="最近检测：{0:HH:mm:ss} · 每 15 秒自动刷新" xml:space="preserve">
-    <value>最近检测：{0:HH:mm:ss} · 每 15 秒自动刷新</value>
-  </data>
   <data name="来源 · {0}&#10;任务 · {1}&#10;工作区 · {2}" xml:space="preserve">
     <value>来源 · {0}
 任务 · {1}
@@ -3476,21 +3404,6 @@
     <value>来源：{0}
 任务：{1}
 工作区：{2}</value>
-  </data>
-  <data name="校验通过，正在启动官方安装向导。安装位置和系统更改由向导确认。" xml:space="preserve">
-    <value>校验通过，正在启动官方安装向导。安装位置和系统更改由向导确认。</value>
-  </data>
-  <data name="检测失败：" xml:space="preserve">
-    <value>检测失败：</value>
-  </data>
-  <data name="正在下载 {0}，进度可在下载管理器查看。关闭本窗口会取消后续自动安装。" xml:space="preserve">
-    <value>正在下载 {0}，进度可在下载管理器查看。关闭本窗口会取消后续自动安装。</value>
-  </data>
-  <data name="正在校验 SHA256 和发布者数字签名…" xml:space="preserve">
-    <value>正在校验 SHA256 和发布者数字签名…</value>
-  </data>
-  <data name="正在获取 {0} 的官网 SHA256…" xml:space="preserve">
-    <value>正在获取 {0} 的官网 SHA256…</value>
   </data>
   <data name="自动存档位置已更新" xml:space="preserve">
     <value>自动存档位置已更新</value>
@@ -3557,12 +3470,6 @@
   </data>
   <data name="脱敏参数摘要：{0}" xml:space="preserve">
     <value>脱敏参数摘要：{0}</value>
-  </data>
-  <data name="已检测到所选版本。" xml:space="preserve">
-    <value>已检测到所选版本。</value>
-  </data>
-  <data name="尚未检测到所选版本，请检查向导结果并刷新。" xml:space="preserve">
-    <value>尚未检测到所选版本，请检查向导结果并刷新。</value>
   </data>
   <data name="未设置模型" xml:space="preserve">
     <value>未设置模型</value>
@@ -3670,21 +3577,6 @@
   <data name="StartupCloseAccessDeniedAdvice" xml:space="preserve"><value>系统仍拒绝访问。请检查 ColorVision 服务主机；也可用管理员任务管理器结束对应进程后重试。</value></data>
   <data name="StartupCloseFailureAdvice" xml:space="preserve"><value>请检查 ColorVision 服务主机，或在任务管理器的“详细信息”中按进程号检查。若以管理员身份仍无法结束，请保存其他工作后重启 Windows。</value></data>
   <data name="StartupInstanceLockBusy" xml:space="preserve"><value>旧进程已检查，但单实例锁仍被占用。可重试结束或直接打开。</value></data>
-  <data name="DeveloperToolsPythonInstallHint" xml:space="preserve"><value>使用官方安装向导；需要在终端输入 python 时，请勾选“添加到 PATH”。</value></data>
-  <data name="DeveloperToolsNodeInstallHint" xml:space="preserve"><value>官方 MSI 包含 npm；使用 nvm、fnm 或 Volta 时，请继续由原版本管理器维护。</value></data>
-  <data name="等待检测" xml:space="preserve"><value>等待检测</value></data>
-  <data name="尚未获取可安装版本。" xml:space="preserve"><value>尚未获取可安装版本。</value></data>
-  <data name="未检测到解释器" xml:space="preserve"><value>未检测到解释器</value></data>
-  <data name="检测到 {0} 处安装" xml:space="preserve"><value>检测到 {0} 处安装</value></data>
-  <data name="未在应用当前 PATH 中找到" xml:space="preserve"><value>未在应用当前 PATH 中找到</value></data>
-  <data name="未在系统登记 PATH 中找到" xml:space="preserve"><value>未在系统登记 PATH 中找到</value></data>
-  <data name="npm 命令路径：{0}" xml:space="preserve"><value>npm 命令路径：{0}</value></data>
-  <data name="正在从官网获取稳定版本…" xml:space="preserve"><value>正在从官网获取稳定版本…</value></data>
-  <data name="官网没有返回稳定版本，请稍后重试。" xml:space="preserve"><value>官网没有返回稳定版本，请稍后重试。</value></data>
-  <data name="已获取 Windows x64 稳定版本。" xml:space="preserve"><value>已获取 Windows x64 稳定版本。</value></data>
-  <data name="获取版本失败：{0}。不会改用未经核验的版本目录。" xml:space="preserve"><value>获取版本失败：{0}。不会改用未经核验的版本目录。</value></data>
-  <data name="DeveloperToolsDownloadIncomplete" xml:space="preserve"><value>下载未完成，请在下载管理器检查错误，或切换官方网站重试。</value></data>
-  <data name="DeveloperToolsUnexpectedDownloadPath" xml:space="preserve"><value>下载服务返回了意外的文件路径，已阻止安装。</value></data>
   <data name="上网网卡选择" xml:space="preserve"><value>上网网卡选择</value></data>
   <data name="已连接" xml:space="preserve"><value>已连接</value></data>
   <data name="是" xml:space="preserve"><value>是</value></data>

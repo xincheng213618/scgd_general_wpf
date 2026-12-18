@@ -7446,24 +7446,6 @@ Continue investigating with the original error below.</value></data>
   <data name="许可证来源已变更，请刷新列表后重试。" xml:space="preserve"><value>The license source has changed. Refresh the list and try again.</value></data>
   <data name="&#xA;字段：" xml:space="preserve"><value>&#xA;Field: </value></data>
   <data name="{0} · V{1} · {2} × {3} · {4} 通道 · 源位深 {5}&#xA;范围 {6:G8} 至 {7:G8}；映射仅查看，预览为采样热力图，V1 按像素交错通道。" xml:space="preserve"><value>{0} · V{1} · {2} × {3} · {4} channels · source bit depth {5}&#xA;Range {6:G8} to {7:G8}. The map is read-only and the preview is a sampled heatmap. V1 interleaves channels per pixel.</value></data>
-  <data name="无法启动官方安装向导。" xml:space="preserve"><value>Could not launch the official installer.</value></data>
-  <data name="下载文件名与所选版本不一致，已阻止安装。" xml:space="preserve"><value>Installation was blocked because the downloaded file name does not match the selected version.</value></data>
-  <data name="安装包 SHA256 与官网不一致，已阻止安装。请重新下载或切换官方源。" xml:space="preserve"><value>Installation was blocked because the package SHA256 does not match the official checksum. Download it again or switch to another official source.</value></data>
-  <data name="安装包发布者不是 {0}，已阻止安装。" xml:space="preserve"><value>Installation was blocked because the package publisher is not {0}.</value></data>
-  <data name="Windows 无法确认安装包数字签名可信（0x{0:X8}），已阻止安装。请检查网络、系统时间及证书状态。" xml:space="preserve"><value>Installation was blocked because Windows could not verify the package signature (0x{0:X8}). Check the network, system time, and certificate status.</value></data>
-  <data name="应用 PATH" xml:space="preserve"><value>Application PATH</value></data>
-  <data name="系统 / 用户 PATH" xml:space="preserve"><value>System / user PATH</value></data>
-  <data name="常见安装目录" xml:space="preserve"><value>Common install folder</value></data>
-  <data name="版本来自文件元数据；检测不会运行脚本，也不会修改 PATH。" xml:space="preserve"><value>Versions are read from file metadata. Detection leaves scripts and PATH untouched.</value></data>
-  <data name=" 检测到 Windows 应用执行别名，别名存在不代表解释器已安装。" xml:space="preserve"><value> A Windows app execution alias was found. The interpreter may still need to be installed.</value></data>
-  <data name=" 检测到 Node 版本管理器，请优先用原管理器升级，避免与 MSI 安装冲突。" xml:space="preserve"><value> A Node version manager was found. Use it to upgrade and avoid conflicts with the MSI installer.</value></data>
-  <data name=" 应用当前 PATH 与系统登记 PATH 不同；新开终端或重启应用后再核对。" xml:space="preserve"><value> The application's current PATH differs from the registered PATH. Open a new terminal or restart the application, then check again.</value></data>
-  <data name="注册表 · {0}/{1}" xml:space="preserve"><value>Registry · {0}/{1}</value></data>
-  <data name="注册表 · Node.js" xml:space="preserve"><value>Registry · Node.js</value></data>
-  <data name="未检测到 pip" xml:space="preserve"><value>pip not detected</value></data>
-  <data name="未检测到随附 npm" xml:space="preserve"><value>Bundled npm not detected</value></data>
-  <data name="官网未提供可识别的 SHA256 校验信息，已阻止安装。请使用官方安装页。" xml:space="preserve"><value>Installation was blocked because no recognizable SHA256 checksum was available. Use the official installation page.</value></data>
-  <data name="官网校验清单中没有所选安装包，已阻止安装。" xml:space="preserve"><value>Installation was blocked because the selected package is absent from the official checksum list.</value></data>
   <data name="本地校正组只能引用本地资源。" xml:space="preserve"><value>Local calibration groups can only reference local resources.</value></data>
   <data name="无法保存校正组 {0} 或其资源关联。" xml:space="preserve"><value>Could not save calibration group {0} or its resource links.</value></data>
   <data name="服务器校正组需要已连接的 MySQL 和服务器资源。" xml:space="preserve"><value>Server calibration groups require a MySQL connection and server resources.</value></data>

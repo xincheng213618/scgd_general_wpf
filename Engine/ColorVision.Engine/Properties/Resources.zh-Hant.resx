@@ -8416,24 +8416,6 @@
   <data name="许可证来源已变更，请刷新列表后重试。" xml:space="preserve"><value>授權來源已變更，請重新整理清單後再試。</value></data>
   <data name="&#xA;字段：" xml:space="preserve"><value>&#xA;欄位：</value></data>
   <data name="{0} · V{1} · {2} × {3} · {4} 通道 · 源位深 {5}&#xA;范围 {6:G8} 至 {7:G8}；映射仅查看，预览为采样热力图，V1 按像素交错通道。" xml:space="preserve"><value>{0} · V{1} · {2} × {3} · {4} 個通道 · 來源位元深度 {5}&#xA;範圍 {6:G8} 至 {7:G8}。對映僅供檢視，預覽為取樣熱圖。V1 以像素為單位交錯排列通道。</value></data>
-  <data name="无法启动官方安装向导。" xml:space="preserve"><value>無法啟動官方安裝精靈。</value></data>
-  <data name="下载文件名与所选版本不一致，已阻止安装。" xml:space="preserve"><value>下載檔案名稱與所選版本不符，已阻止安裝。</value></data>
-  <data name="安装包 SHA256 与官网不一致，已阻止安装。请重新下载或切换官方源。" xml:space="preserve"><value>安裝套件 SHA256 與官方網站不符，已阻止安裝。請重新下載或切換官方來源。</value></data>
-  <data name="安装包发布者不是 {0}，已阻止安装。" xml:space="preserve"><value>安裝套件的發行者不是 {0}，已阻止安裝。</value></data>
-  <data name="Windows 无法确认安装包数字签名可信（0x{0:X8}），已阻止安装。请检查网络、系统时间及证书状态。" xml:space="preserve"><value>Windows 無法確認安裝套件的數位簽章可信（0x{0:X8}），已阻止安裝。請檢查網路、系統時間及憑證狀態。</value></data>
-  <data name="应用 PATH" xml:space="preserve"><value>應用程式 PATH</value></data>
-  <data name="系统 / 用户 PATH" xml:space="preserve"><value>系統 / 使用者 PATH</value></data>
-  <data name="常见安装目录" xml:space="preserve"><value>常見安裝資料夾</value></data>
-  <data name="版本来自文件元数据；检测不会运行脚本，也不会修改 PATH。" xml:space="preserve"><value>版本取自檔案中繼資料。偵測不會執行指令碼或修改 PATH。</value></data>
-  <data name=" 检测到 Windows 应用执行别名，别名存在不代表解释器已安装。" xml:space="preserve"><value> 偵測到 Windows 應用程式執行別名。解譯器可能尚未安裝。</value></data>
-  <data name=" 检测到 Node 版本管理器，请优先用原管理器升级，避免与 MSI 安装冲突。" xml:space="preserve"><value> 偵測到 Node 版本管理員。請使用原有管理員升級，以避免與 MSI 安裝衝突。</value></data>
-  <data name=" 应用当前 PATH 与系统登记 PATH 不同；新开终端或重启应用后再核对。" xml:space="preserve"><value> 目前應用程式的 PATH 與系統登錄的 PATH 不同。請開啟新終端機或重新啟動應用程式後再核對。</value></data>
-  <data name="注册表 · {0}/{1}" xml:space="preserve"><value>登錄 · {0}/{1}</value></data>
-  <data name="注册表 · Node.js" xml:space="preserve"><value>登錄 · Node.js</value></data>
-  <data name="未检测到 pip" xml:space="preserve"><value>未偵測到 pip</value></data>
-  <data name="未检测到随附 npm" xml:space="preserve"><value>未偵測到隨附的 npm</value></data>
-  <data name="官网未提供可识别的 SHA256 校验信息，已阻止安装。请使用官方安装页。" xml:space="preserve"><value>官方網站未提供可辨識的 SHA256 校驗資訊，已阻止安裝。請使用官方安裝頁面。</value></data>
-  <data name="官网校验清单中没有所选安装包，已阻止安装。" xml:space="preserve"><value>官方校驗清單中沒有選取的安裝套件，已阻止安裝。</value></data>
   <data name="本地校正组只能引用本地资源。" xml:space="preserve"><value>本地校正組只能引用本地資源。</value></data>
   <data name="无法保存校正组 {0} 或其资源关联。" xml:space="preserve"><value>無法儲存校正組 {0} 或其資源關聯。</value></data>
   <data name="服务器校正组需要已连接的 MySQL 和服务器资源。" xml:space="preserve"><value>伺服器校正組需要已連線的 MySQL 和伺服器資源。</value></data>

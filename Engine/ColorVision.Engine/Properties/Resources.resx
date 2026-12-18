@@ -4858,24 +4858,6 @@
   <data name="许可证来源已变更，请刷新列表后重试。" xml:space="preserve"><value>许可证来源已变更，请刷新列表后重试。</value></data>
   <data name="&#xA;字段：" xml:space="preserve"><value>&#xA;字段：</value></data>
   <data name="{0} · V{1} · {2} × {3} · {4} 通道 · 源位深 {5}&#xA;范围 {6:G8} 至 {7:G8}；映射仅查看，预览为采样热力图，V1 按像素交错通道。" xml:space="preserve"><value>{0} · V{1} · {2} × {3} · {4} 通道 · 源位深 {5}&#xA;范围 {6:G8} 至 {7:G8}；映射仅查看，预览为采样热力图，V1 按像素交错通道。</value></data>
-  <data name="无法启动官方安装向导。" xml:space="preserve"><value>无法启动官方安装向导。</value></data>
-  <data name="下载文件名与所选版本不一致，已阻止安装。" xml:space="preserve"><value>下载文件名与所选版本不一致，已阻止安装。</value></data>
-  <data name="安装包 SHA256 与官网不一致，已阻止安装。请重新下载或切换官方源。" xml:space="preserve"><value>安装包 SHA256 与官网不一致，已阻止安装。请重新下载或切换官方源。</value></data>
-  <data name="安装包发布者不是 {0}，已阻止安装。" xml:space="preserve"><value>安装包发布者不是 {0}，已阻止安装。</value></data>
-  <data name="Windows 无法确认安装包数字签名可信（0x{0:X8}），已阻止安装。请检查网络、系统时间及证书状态。" xml:space="preserve"><value>Windows 无法确认安装包数字签名可信（0x{0:X8}），已阻止安装。请检查网络、系统时间及证书状态。</value></data>
-  <data name="应用 PATH" xml:space="preserve"><value>应用 PATH</value></data>
-  <data name="系统 / 用户 PATH" xml:space="preserve"><value>系统 / 用户 PATH</value></data>
-  <data name="常见安装目录" xml:space="preserve"><value>常见安装目录</value></data>
-  <data name="版本来自文件元数据；检测不会运行脚本，也不会修改 PATH。" xml:space="preserve"><value>版本来自文件元数据；检测不会运行脚本，也不会修改 PATH。</value></data>
-  <data name=" 检测到 Windows 应用执行别名，别名存在不代表解释器已安装。" xml:space="preserve"><value> 检测到 Windows 应用执行别名，别名存在不代表解释器已安装。</value></data>
-  <data name=" 检测到 Node 版本管理器，请优先用原管理器升级，避免与 MSI 安装冲突。" xml:space="preserve"><value> 检测到 Node 版本管理器，请优先用原管理器升级，避免与 MSI 安装冲突。</value></data>
-  <data name=" 应用当前 PATH 与系统登记 PATH 不同；新开终端或重启应用后再核对。" xml:space="preserve"><value> 应用当前 PATH 与系统登记 PATH 不同；新开终端或重启应用后再核对。</value></data>
-  <data name="注册表 · {0}/{1}" xml:space="preserve"><value>注册表 · {0}/{1}</value></data>
-  <data name="注册表 · Node.js" xml:space="preserve"><value>注册表 · Node.js</value></data>
-  <data name="未检测到 pip" xml:space="preserve"><value>未检测到 pip</value></data>
-  <data name="未检测到随附 npm" xml:space="preserve"><value>未检测到随附 npm</value></data>
-  <data name="官网未提供可识别的 SHA256 校验信息，已阻止安装。请使用官方安装页。" xml:space="preserve"><value>官网未提供可识别的 SHA256 校验信息，已阻止安装。请使用官方安装页。</value></data>
-  <data name="官网校验清单中没有所选安装包，已阻止安装。" xml:space="preserve"><value>官网校验清单中没有所选安装包，已阻止安装。</value></data>
   <data name="本地校正组只能引用本地资源。" xml:space="preserve"><value>本地校正组只能引用本地资源。</value></data>
   <data name="无法保存校正组 {0} 或其资源关联。" xml:space="preserve"><value>无法保存校正组 {0} 或其资源关联。</value></data>
   <data name="服务器校正组需要已连接的 MySQL 和服务器资源。" xml:space="preserve"><value>服务器校正组需要已连接的 MySQL 和服务器资源。</value></data>

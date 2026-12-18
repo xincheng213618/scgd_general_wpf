@@ -3210,38 +3210,17 @@ Steps to Reproduce:
   <data name="Metric 数值越小，网络优先级通常越高；修改网络配置时 Windows 会请求管理员授权。" xml:space="preserve">
     <value>Lower metric values usually mean higher network priority. Windows requests administrator authorization when network settings are changed.</value>
   </data>
-  <data name="下载并安装…" xml:space="preserve">
-    <value>Download and Install…</value>
-  </data>
-  <data name="下载源仅用于安装包，不修改 pip/npm 源；安装前会校验官网 SHA256 和发布者签名。" xml:space="preserve">
-    <value>The download source applies only to installers and does not change pip/npm registries. Official SHA256 checksums and publisher signatures are verified before installation.</value>
-  </data>
   <data name="创建快照" xml:space="preserve">
     <value>Create Snapshot</value>
   </data>
   <data name="创建快照，保存当前可用的程序版本。" xml:space="preserve">
     <value>Create a snapshot to preserve the current usable application version.</value>
   </data>
-  <data name="刷新检测" xml:space="preserve">
-    <value>Refresh Detection</value>
-  </data>
-  <data name="发现方式" xml:space="preserve">
-    <value>Discovery Method</value>
-  </data>
   <data name="取消启动" xml:space="preserve">
     <value>Cancel Startup</value>
   </data>
-  <data name="可选安装" xml:space="preserve">
-    <value>Optional Installations</value>
-  </data>
   <data name="合计" xml:space="preserve">
     <value>Total</value>
-  </data>
-  <data name="命令路径详情" xml:space="preserve">
-    <value>Command Path Details</value>
-  </data>
-  <data name="国内镜像 · npmmirror" xml:space="preserve">
-    <value>China Mirror · npmmirror</value>
   </data>
   <data name="备份记录" xml:space="preserve">
     <value>Backup Records</value>
@@ -3249,26 +3228,11 @@ Steps to Reproduce:
   <data name="大小" xml:space="preserve">
     <value>Size</value>
   </data>
-  <data name="安装包下载源" xml:space="preserve">
-    <value>Installer Download Source</value>
-  </data>
-  <data name="安装版本" xml:space="preserve">
-    <value>Installation Version</value>
-  </data>
-  <data name="官方网站" xml:space="preserve">
-    <value>Official Website</value>
-  </data>
   <data name="将所选网卡的 IPv4 DNS 设置为 114.114.114.114，并立即刷新 Windows DNS 缓存。" xml:space="preserve">
     <value>Set the selected adapter's IPv4 DNS to 114.114.114.114 and immediately flush the Windows DNS cache.</value>
   </data>
   <data name="就绪" xml:space="preserve">
     <value>Ready</value>
-  </data>
-  <data name="开发工具管理" xml:space="preserve">
-    <value>Developer Tool Manager</value>
-  </data>
-  <data name="当前应用" xml:space="preserve">
-    <value>Current App</value>
   </data>
   <data name="当前版本" xml:space="preserve">
     <value>Current Versions</value>
@@ -3291,9 +3255,6 @@ Steps to Reproduce:
   <data name="新版本正常启动后在后台保存，自动保留一份最新存档。" xml:space="preserve">
     <value>Save in the background after the new version starts successfully, keeping the latest archive automatically.</value>
   </data>
-  <data name="新终端参考" xml:space="preserve">
-    <value>New Terminal Reference</value>
-  </data>
   <data name="时间" xml:space="preserve">
     <value>Time</value>
   </data>
@@ -3305,9 +3266,6 @@ Steps to Reproduce:
   </data>
   <data name="查看" xml:space="preserve">
     <value>View</value>
-  </data>
-  <data name="检测并安装系统中的 Python 和 Node.js。" xml:space="preserve">
-    <value>Detect and install Python and Node.js on this system.</value>
   </data>
   <data name="正在关闭旧程序" xml:space="preserve">
     <value>Closing the Previous Application</value>
@@ -3321,20 +3279,11 @@ Steps to Reproduce:
   <data name="类型" xml:space="preserve">
     <value>Type</value>
   </data>
-  <data name="系统中发现的安装" xml:space="preserve">
-    <value>Installations Found on This System</value>
-  </data>
   <data name="网卡" xml:space="preserve">
     <value>Network Adapter</value>
   </data>
   <data name="自动 Metric" xml:space="preserve">
     <value>Automatic Metric</value>
-  </data>
-  <data name="获取可安装版本" xml:space="preserve">
-    <value>Get Available Versions</value>
-  </data>
-  <data name="解释器路径" xml:space="preserve">
-    <value>Interpreter Path</value>
   </data>
   <data name="设为首选（Metric 5）" xml:space="preserve">
     <value>Set as Preferred (Metric 5)</value>
@@ -3360,9 +3309,6 @@ Steps to Reproduce:
   <data name="重试结束" xml:space="preserve">
     <value>Retry Termination</value>
   </data>
-  <data name="随附包管理器" xml:space="preserve">
-    <value>Included Package Managers</value>
-  </data>
   <data name="需确认" xml:space="preserve">
     <value>Confirmation Required</value>
   </data>
@@ -3387,9 +3333,6 @@ Steps to Reproduce:
   <data name="{0} · 会话 {1}" xml:space="preserve">
     <value>{0} · Session {1}</value>
   </data>
-  <data name="下载服务不可用，未开始安装。" xml:space="preserve">
-    <value>Download service unavailable; installation has not started.</value>
-  </data>
   <data name="修改网卡失败" xml:space="preserve">
     <value>Failed to Modify Network Adapter</value>
   </data>
@@ -3398,15 +3341,6 @@ Steps to Reproduce:
   </data>
   <data name="另有 {0} 项，打开 Copilot 查看" xml:space="preserve">
     <value>{0} more items; open Copilot to view</value>
-  </data>
-  <data name="安装向导已退出（代码 {0}）。{1} 新终端或重启应用后再核对默认命令。" xml:space="preserve">
-    <value>Installer exited (code {0}). {1} Check the default command in a new terminal or after restarting the application.</value>
-  </data>
-  <data name="安装向导提示需要重启 Windows。请保存工作后自行重启，并重新检测。" xml:space="preserve">
-    <value>The installer requires a Windows restart. Save your work, restart Windows, and check again.</value>
-  </data>
-  <data name="安装未完成：" xml:space="preserve">
-    <value>Installation incomplete:</value>
   </data>
   <data name="将“{0}”的 IPv4 DNS 设置为 {1}，然后刷新 Windows DNS 缓存。&#10;&#10;此操作会替换该网卡现有的手动 DNS 列表，是否继续？" xml:space="preserve">
     <value>Set IPv4 DNS for “{0}” to {1}, then flush the Windows DNS cache.
@@ -3429,9 +3363,6 @@ Only the selected adapter will be changed. Continue?</value>
   </data>
   <data name="已恢复默认自动存档位置" xml:space="preserve">
     <value>Default automatic archive location restored</value>
-  </data>
-  <data name="已更新 {0} 可安装版本。尚未下载或安装。" xml:space="preserve">
-    <value>Updated available installable versions for {0}. Nothing has been downloaded or installed.</value>
   </data>
   <data name="已读取 {0} 个 IPv4 接口。Metric 数值越小，优先级通常越高。" xml:space="preserve">
     <value>Read {0} IPv4 interfaces. Lower Metric values generally mean higher priority.</value>
@@ -3464,9 +3395,6 @@ Undo: {1}</value>
 
 </value>
   </data>
-  <data name="最近检测：{0:HH:mm:ss} · 每 15 秒自动刷新" xml:space="preserve">
-    <value>Last Checked: {0:HH:mm:ss} · Refreshes Every 15 Seconds</value>
-  </data>
   <data name="来源 · {0}&#10;任务 · {1}&#10;工作区 · {2}" xml:space="preserve">
     <value>Source · {0}
 Task · {1}
@@ -3476,21 +3404,6 @@ Workspace · {2}</value>
     <value>Source: {0}
 Task: {1}
 Workspace: {2}</value>
-  </data>
-  <data name="校验通过，正在启动官方安装向导。安装位置和系统更改由向导确认。" xml:space="preserve">
-    <value>Verification passed; starting the official installer. Installation location and system changes are confirmed in the wizard.</value>
-  </data>
-  <data name="检测失败：" xml:space="preserve">
-    <value>Detection failed:</value>
-  </data>
-  <data name="正在下载 {0}，进度可在下载管理器查看。关闭本窗口会取消后续自动安装。" xml:space="preserve">
-    <value>Downloading {0}; view progress in the download manager. Closing this window cancels subsequent automatic installation.</value>
-  </data>
-  <data name="正在校验 SHA256 和发布者数字签名…" xml:space="preserve">
-    <value>Verifying SHA256 and publisher signature…</value>
-  </data>
-  <data name="正在获取 {0} 的官网 SHA256…" xml:space="preserve">
-    <value>Retrieving official SHA256 for {0}…</value>
   </data>
   <data name="自动存档位置已更新" xml:space="preserve">
     <value>Automatic archive location updated</value>
@@ -3557,12 +3470,6 @@ Workspace: {2}</value>
   </data>
   <data name="脱敏参数摘要：{0}" xml:space="preserve">
     <value>Redacted Argument Summary: {0}</value>
-  </data>
-  <data name="已检测到所选版本。" xml:space="preserve">
-    <value>The selected version was detected.</value>
-  </data>
-  <data name="尚未检测到所选版本，请检查向导结果并刷新。" xml:space="preserve">
-    <value>The selected version has not been detected; check the installer result and refresh.</value>
   </data>
   <data name="未设置模型" xml:space="preserve">
     <value>Model Not Set</value>
@@ -3670,21 +3577,6 @@ Workspace: {2}</value>
   <data name="StartupCloseAccessDeniedAdvice" xml:space="preserve"><value>Access is still denied. Check the ColorVision Service Host. You can also end the process in Task Manager as an administrator and try again.</value></data>
   <data name="StartupCloseFailureAdvice" xml:space="preserve"><value>Check the ColorVision Service Host or look up the process ID on the Details tab in Task Manager. If an administrator still cannot close it, save your other work and restart Windows.</value></data>
   <data name="StartupInstanceLockBusy" xml:space="preserve"><value>The previous processes were checked, but the single-instance lock is still held. You can retry closing them or open another instance.</value></data>
-  <data name="DeveloperToolsPythonInstallHint" xml:space="preserve"><value>Use the official installer. Select Add Python to PATH if you want to run python from a terminal.</value></data>
-  <data name="DeveloperToolsNodeInstallHint" xml:space="preserve"><value>The official MSI includes npm. If you use nvm, fnm, or Volta, continue managing versions with that tool.</value></data>
-  <data name="等待检测" xml:space="preserve"><value>Waiting to check</value></data>
-  <data name="尚未获取可安装版本。" xml:space="preserve"><value>Available versions have not been loaded yet.</value></data>
-  <data name="未检测到解释器" xml:space="preserve"><value>No runtime detected</value></data>
-  <data name="检测到 {0} 处安装" xml:space="preserve"><value>Installations detected: {0}</value></data>
-  <data name="未在应用当前 PATH 中找到" xml:space="preserve"><value>Not found on the application's current PATH</value></data>
-  <data name="未在系统登记 PATH 中找到" xml:space="preserve"><value>Not found on the registered system PATH</value></data>
-  <data name="npm 命令路径：{0}" xml:space="preserve"><value>npm command path: {0}</value></data>
-  <data name="正在从官网获取稳定版本…" xml:space="preserve"><value>Fetching stable releases from the official website…</value></data>
-  <data name="官网没有返回稳定版本，请稍后重试。" xml:space="preserve"><value>The official website returned no stable releases. Try again later.</value></data>
-  <data name="已获取 Windows x64 稳定版本。" xml:space="preserve"><value>Stable releases for Windows x64 are available.</value></data>
-  <data name="获取版本失败：{0}。不会改用未经核验的版本目录。" xml:space="preserve"><value>Could not retrieve releases: {0}. No unverified release catalog will be used.</value></data>
-  <data name="DeveloperToolsDownloadIncomplete" xml:space="preserve"><value>The download did not finish. Check the Download Manager for errors or try again using the official website.</value></data>
-  <data name="DeveloperToolsUnexpectedDownloadPath" xml:space="preserve"><value>Installation was blocked because the download service returned an unexpected file path.</value></data>
   <data name="上网网卡选择" xml:space="preserve"><value>Choose Internet Adapter</value></data>
   <data name="已连接" xml:space="preserve"><value>Connected</value></data>
   <data name="是" xml:space="preserve"><value>Yes</value></data>

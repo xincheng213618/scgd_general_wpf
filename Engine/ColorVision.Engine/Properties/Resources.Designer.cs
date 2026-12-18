@@ -21512,15 +21512,6 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 常见安装目录 的本地化字符串。
-        /// </summary>
-        public static string 常见安装目录 {
-            get {
-                return ResourceManager.GetString("常见安装目录", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 幅值标定文件 (*.dat)|*.dat 的本地化字符串。
         /// </summary>
         public static string 幅值标定文件____dat____dat {
@@ -21562,15 +21553,6 @@ namespace ColorVision.Engine.Properties {
         public static string 应用 {
             get {
                 return ResourceManager.GetString("应用", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 应用 PATH 的本地化字符串。
-        /// </summary>
-        public static string 应用_PATH {
-            get {
-                return ResourceManager.GetString("应用 PATH", resourceCulture);
             }
         }
         
@@ -23326,24 +23308,6 @@ namespace ColorVision.Engine.Properties {
         public static string 未找到 {
             get {
                 return ResourceManager.GetString("未找到", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 未检测到 pip 的本地化字符串。
-        /// </summary>
-        public static string 未检测到_pip {
-            get {
-                return ResourceManager.GetString("未检测到 pip", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 未检测到随附 npm 的本地化字符串。
-        /// </summary>
-        public static string 未检测到随附_npm {
-            get {
-                return ResourceManager.GetString("未检测到随附 npm", resourceCulture);
             }
         }
         
@@ -26503,15 +26467,6 @@ namespace ColorVision.Engine.Properties {
         public static string 系数曲线 {
             get {
                 return ResourceManager.GetString("系数曲线", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 系统 / 用户 PATH 的本地化字符串。
-        /// </summary>
-        public static string 系统___用户_PATH {
-            get {
-                return ResourceManager.GetString("系统 / 用户 PATH", resourceCulture);
             }
         }
         
