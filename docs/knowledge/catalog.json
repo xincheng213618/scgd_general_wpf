@@ -5409,7 +5409,7 @@
       "knowledge_id": "engine.sensor-device",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "本地 TCP/串口通用指令设备、回包分帧、模板持久化和旧传感器结点转发；明确打开、模板命令超时、关闭取消和服务占用边界。",
+      "summary": "本地 TCP/串口通用指令设备、回包分帧、模板持久化、流程模板执行、连接与取消。",
       "aliases": [
         "本地通用传感器",
         "通用传感器模板",
@@ -5419,7 +5419,8 @@
       ],
       "code_paths": [
         "Engine/ColorVision.Engine/Services/Devices/Sensor",
-        "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalSensorNode.cs"
+        "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalSensorNode.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Sensor/TempCommonSensorNode.cs"
       ],
       "related": [
         "engine.devices",
@@ -8468,7 +8469,7 @@
       "code_paths": [
         "ColorVision/App.xaml.cs",
         "ColorVision/MainWindow.xaml.cs",
-        "UI/ColorVision.Common/Interfaces/IPlugin.cs",
+        "UI/ColorVision.Common/Interfaces/Menus/IMenuItem.cs",
         "UI/ColorVision.Common/Interfaces/Assembly/ModuleCatalog.cs",
         "UI/ColorVision.UI/Plugins/PluginManifest.cs",
         "UI/ColorVision.UI/Plugins/PluginLoader.cs",
@@ -9662,7 +9663,7 @@
       "knowledge_id": "ui.database",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "MySQL 连接配置与业务 DAO、POI 模板的工位存储来源，以及旧插件注册的二进制兼容。",
+      "summary": "MySQL 连接配置与业务 DAO、POI 模板的工位存储来源，以及旧插件升级时的数据库注册检查。",
       "aliases": [
         "数据库操作",
         "数据库浏览器",
@@ -9682,7 +9683,6 @@
       ],
       "code_paths": [
         "UI/ColorVision.Database",
-        "UI/ColorVision.Database/Compatibility/LegacyDatabaseBrowserRegistration.cs",
         "Engine/ColorVision.Engine/Mysql/MySqlConnect.xaml",
         "Engine/ColorVision.Engine/Mysql/MySqlConnect.xaml.cs",
         "Engine/ColorVision.Engine/Dao/MeasureResultImgModel.cs",

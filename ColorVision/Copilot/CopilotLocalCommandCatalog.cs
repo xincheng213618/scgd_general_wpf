@@ -23,9 +23,7 @@ namespace ColorVision.Copilot
         Approve,
         Usage,
         Subagents,
-        [Obsolete("Use Usage. This value remains reserved to preserve enum numbering.")]
-        Statistics,
-        Context,
+        Context = 16,
         ProjectInstructions,
         Permissions,
         AdditionalDirectories,
@@ -63,9 +61,7 @@ namespace ColorVision.Copilot
         SelectModel,
         SelectReasoning,
         SelectPersonality,
-        [Obsolete("Use ClearConversation. This value remains reserved to preserve enum numbering.")]
-        NewConversation,
-        ClearConversation,
+        ClearConversation = 55,
         ForkConversation,
         Skill,
         Hooks,

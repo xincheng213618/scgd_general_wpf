@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "PluginLoader的manifest/依赖门禁、禁用缓存、程序集发现和失败边界；载入不等于provider可用，也不支持隔离卸载。"
 aliases: ["插件生命周期","插件菜单为什么没出现","插件能否卸载和热更新","插件禁用后仍运行","requires","deps.json","Loaded","IPlugin","PluginManifest","PluginLoader","PluginLoaderConfig","ModuleCatalog"]
-code_paths: ["ColorVision/App.xaml.cs","ColorVision/MainWindow.xaml.cs","UI/ColorVision.Common/Interfaces/IPlugin.cs","UI/ColorVision.Common/Interfaces/Assembly/ModuleCatalog.cs","UI/ColorVision.UI/Plugins/PluginManifest.cs","UI/ColorVision.UI/Plugins/PluginLoader.cs", "UI/ColorVision.UI/Plugins/PluginLoadReport.cs","UI/ColorVision.UI/Plugins/PluginLoaderConfig.cs","UI/ColorVision.UI/Plugins/PluginInfo.cs","UI/ColorVision.UI/AssemblyHandler.cs","UI/ColorVision.UI/Menus/MenuManager.cs","UI/ColorVision.UI/StatusBar/StatusBarManager.cs","UI/ColorVision.UI.Desktop/Marketplace/PluginUpdateCompatibility.cs"]
+code_paths: ["ColorVision/App.xaml.cs","ColorVision/MainWindow.xaml.cs","UI/ColorVision.Common/Interfaces/Menus/IMenuItem.cs","UI/ColorVision.Common/Interfaces/Assembly/ModuleCatalog.cs","UI/ColorVision.UI/Plugins/PluginManifest.cs","UI/ColorVision.UI/Plugins/PluginLoader.cs", "UI/ColorVision.UI/Plugins/PluginLoadReport.cs","UI/ColorVision.UI/Plugins/PluginLoaderConfig.cs","UI/ColorVision.UI/Plugins/PluginInfo.cs","UI/ColorVision.UI/AssemblyHandler.cs","UI/ColorVision.UI/Menus/MenuManager.cs","UI/ColorVision.UI/StatusBar/StatusBarManager.cs","UI/ColorVision.UI.Desktop/Marketplace/PluginUpdateCompatibility.cs"]
 related: ["plugins.index","plugins.getting-started","ui.discovery"]
 ---
 
@@ -30,7 +30,7 @@ related: ["plugins.index","plugins.getting-started","ui.discovery"]
 | `dllpath`（`DllName`） | 使用插件目录内的相对 DLL 路径，缺省为“目录名.dll”。禁止绝对路径和上级路径段。加载后核对程序集实际位置，完成模块登记才记录为成功 |
 | `requires` | 非空时与入口程序集的版本比较。无法解析、宿主版本未知或低于要求都拒绝加载。市场按所选目标宿主做相同的版本判断 |
 | `manifest_version` / `version` | 装载器不以它们选择协议。市场判断已安装版本时依次取本次加载的入口 DLL 文件版本、程序集版本、当前清单的 `version`。不复用上次启动保存的程序集版本 |
-| `entry_point` | 仅模型字段，装载器不据此构造入口或调用 `IPlugin.Execute()` |
+| `entry_point` | 仅模型字段，装载器不据此构造入口或调用方法 |
 
 插件代码与主程序同进程运行，路径和版本预检不能证明发布者身份，也没有隔离运行时权限。
 
@@ -59,7 +59,7 @@ related: ["plugins.index","plugins.getting-started","ui.discovery"]
 
 装载后的可见性继续经过程序集过滤、类型读取、provider 构造和宿主缓存，统一按[UI 扩展发现与排查](../../04-api-reference/ui-components/ui-runtime-handoff.md)核对。程序集登记不绕过目录/名称过滤，刷新程序集也不自动重建菜单或状态栏；不要将本页的装载成功当作入口已经显示。
 
-基础 `IPlugin` 只有 `Header`、`Description`、`Execute()`；实现它或填写 `entry_point` 本身不会注册菜单、设置或状态栏。主窗口另有 `IMainWindowInitialized` 扩展：在 dispatcher 回调中按 `Order` 逐个等待 `Initialize()`，该调用抛出的异常记录后继续；它不是插件通用的 Init/Start/Stop/Unload 状态机。
+旧插件若引用 `IPlugin` 或 `IPluginBase`，请按功能改用 `IMenuItem`、`IInitializer`、`IConfig` 等扩展接口，并针对当前宿主重新编译。填写 `entry_point` 不会注册菜单、设置或状态栏。主窗口在 dispatcher 回调中按 `Order` 逐个等待 `IMainWindowInitialized.Initialize()`，记录异常后继续。
 
 ## 异常、隔离与恢复边界
 

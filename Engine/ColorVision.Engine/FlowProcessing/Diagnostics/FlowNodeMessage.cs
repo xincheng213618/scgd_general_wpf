@@ -10,8 +10,6 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
     {
         Initial = 0,
         Sent = 1,
-        [Obsolete("Use Sent.")]
-        Sended = Sent,
         Success = 2,
         Fail = 3,
         Timeout = 4,
@@ -101,9 +99,5 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         [SugarColumn(IsIgnore = true)]
         public bool IsReceived => State == FlowMessageState.Success || State == FlowMessageState.Fail;
-
-        [Obsolete("Use IsReceived.")]
-        [SugarColumn(IsIgnore = true)]
-        public bool IsRecived => IsReceived;
     }
 }

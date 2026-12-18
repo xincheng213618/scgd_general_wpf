@@ -110,7 +110,7 @@ namespace ProjectKB
 
         private void EditDefault_Click(object sender, RoutedEventArgs e)
         {
-            PropertyEditorWindow propertyEditorWindow = new(_recipeManager.DefaultRecipeConfig, false)
+            PropertyEditorWindow propertyEditorWindow = new(_recipeManager.DefaultRecipeConfig, PropertyEditorEditMode.Transactional)
             {
                 Title = LocalizedText.Get("Recipe初始值"),
                 Owner = this,

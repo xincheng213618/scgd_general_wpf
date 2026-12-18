@@ -2,9 +2,9 @@
 knowledge_id: "ui.database"
 knowledge_type: "topic"
 status: "current"
-summary: "MySQL 连接配置与业务 DAO、POI 模板的工位存储来源，以及旧插件注册的二进制兼容。"
+summary: "MySQL 连接配置与业务 DAO、POI 模板的工位存储来源，以及旧插件升级时的数据库注册检查。"
 aliases: ["数据库操作", "数据库浏览器", "连接数据库", "SQL", "MySQL", "SQLite", "ColorVision.Database", "BaseTableDao", "MySqlControl", "BatchExecuteNonQuery", "数据库事务回滚", "LegacyDatabaseBrowserRegistration", "ColorVision.Local.db", "POI 本地模板", "PoiTemplateStorage"]
-code_paths: ["UI/ColorVision.Database", "UI/ColorVision.Database/Compatibility/LegacyDatabaseBrowserRegistration.cs", "Engine/ColorVision.Engine/Mysql/MySqlConnect.xaml", "Engine/ColorVision.Engine/Mysql/MySqlConnect.xaml.cs", "Engine/ColorVision.Engine/Dao/MeasureResultImgModel.cs", "Engine/ColorVision.Engine/Templates/POI/PoiTemplateStorage.cs", "Engine/ColorVision.Engine/Media/PoiImageViewComponent.cs"]
+code_paths: ["UI/ColorVision.Database", "Engine/ColorVision.Engine/Mysql/MySqlConnect.xaml", "Engine/ColorVision.Engine/Mysql/MySqlConnect.xaml.cs", "Engine/ColorVision.Engine/Dao/MeasureResultImgModel.cs", "Engine/ColorVision.Engine/Templates/POI/PoiTemplateStorage.cs", "Engine/ColorVision.Engine/Media/PoiImageViewComponent.cs"]
 related: ["ui.database-query", "ui.sqlite-storage", "engine.database-maintenance", "operations.data", "ui.configuration", "ui.desktop", "flow.session"]
 ---
 
@@ -26,9 +26,7 @@ POI 本地 ID 使用小于 -1 的值，-1 保留为空模板；MySQL ID 保持�
 
 ## 已发布插件的注册兼容
 
-旧版 ARVR、LUX、Spectrum 等插件会在结果管理器初始化时调用 `new SqliteDatabaseBrowserProvider(...)` 和 `DatabaseBrowserProviderRegistry.Register(IDatabaseBrowserProvider)`。直接删除这些公开类型，会让仍在运行的旧插件在启动时出现类型或方法缺失。
-
-`Compatibility/LegacyDatabaseBrowserRegistration.cs` 仅保留这组已发布签名：空的 `IDatabaseBrowserProvider` 接口、四参数 SQLite Provider 构造函数和静态 `Register`。它们均标记为过时；构造和注册不读取路径、不调用或持有 client factory、不保存 Provider、不连接数据库，也不贡献工具入口。这个兼容文件不提供原浏览器的查询、CRUD 或扩展能力，不能作为新增数据源接口使用。
+宿主已移除旧数据库浏览器的注册接口。升级前检查 ARVR、LUX、Spectrum 等已部署插件的结果管理器。仍引用 `IDatabaseBrowserProvider`、`SqliteDatabaseBrowserProvider` 或 `DatabaseBrowserProviderRegistry` 的旧程序集可能在启动时报告类型或方法缺失。应移除浏览器注册调用，保留插件自身的结果库初始化，并针对当前宿主重新编译。
 
 打开连接会访问数据库，业务写入、批 SQL、迁移和清理仍会改变真实数据。只读排障不授权执行这些操作；数据归属和备份范围见[数据责任地图](../../01-user-guide/data-management/README.md)。
 
@@ -64,7 +62,7 @@ POI 本地 ID 使用小于 -1 的值，-1 保留为空模板；MySQL ID 保持�
 
 - 用真实 MySQL 与设备确认现场权限及采集。
 - 单独核对目标数据库的 DDL 回滚能力。
-- 使用匹配版本的旧插件核对加载与数据库副作用。兼容层仅保留旧插件启动所需的接口。
+- 使用配套插件验证宿主启动、结果管理器初始化及历史查询，检查插件加载日志中有无缺失类型或方法。
 - 现场验收须核对账号权限、连接生命周期、恢复和数据完整性。 [维护窗口契约](../engine-components/database-maintenance.md)
 
 目标框架和依赖以 `ColorVision.Database.csproj` 为准：当前 WPF 多目标 `net8.0-windows7.0;net10.0-windows7.0`，依赖 SqlSugar、SQLite runtime、Newtonsoft.Json、log4net 和 ColorVision.UI。缺 DLL、连接失败、真实库结构不符以及业务结果未完成应分别定位；该模块本身不安装数据库服务。

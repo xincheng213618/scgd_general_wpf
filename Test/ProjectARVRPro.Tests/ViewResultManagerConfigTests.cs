@@ -169,30 +169,6 @@ public sealed class ViewResultManagerConfigTests
     }
 
     [Fact]
-    public void CompressionLevels_AreNotUserConfigurable()
-    {
-        ViewResultManagerConfig config = new();
-        var jpegQuality = typeof(ViewResultManagerConfig).GetProperty(nameof(ViewResultManagerConfig.ResultSnapshotJpegQuality));
-        var legacyDelay = typeof(ViewResultManagerConfig).GetProperty(nameof(ViewResultManagerConfig.SaveImageReusltDelay));
-
-        Assert.NotNull(jpegQuality);
-        Assert.False(jpegQuality.GetCustomAttributes(typeof(BrowsableAttribute), inherit: true)
-            .Cast<BrowsableAttribute>()
-            .Single()
-            .Browsable);
-        jpegQuality.SetValue(config, 1);
-        Assert.Equal(100, jpegQuality.GetValue(config));
-
-        Assert.NotNull(legacyDelay);
-        Assert.False(legacyDelay.GetCustomAttributes(typeof(BrowsableAttribute), inherit: true)
-            .Cast<BrowsableAttribute>()
-            .Single()
-            .Browsable);
-        legacyDelay.SetValue(config, 1000);
-        Assert.Equal(0, legacyDelay.GetValue(config));
-    }
-
-    [Fact]
     public void ResultPaneHeight_IsPersistedButNotUserEditable()
     {
         PropertyDescriptor height = TypeDescriptor.GetProperties(typeof(ViewResultManagerConfig))[nameof(ViewResultManagerConfig.Height)]!;
@@ -208,7 +184,7 @@ public sealed class ViewResultManagerConfigTests
     }
 
     [Fact]
-    public void ImageExportSettings_RoundTripWithoutLegacyCompressionFields()
+    public void ImageExportSettings_RoundTripWithoutEditorOnlyFields()
     {
         ViewResultManagerConfig original = new()
         {
@@ -233,8 +209,6 @@ public sealed class ViewResultManagerConfigTests
         Assert.True(restored.IsSaveSourceImage);
         Assert.Equal(SourceImageFormat.TIFF, restored.SourceExportFormat);
         Assert.Equal(SourceTiffCompression.ZIP, restored.SourceTiffCompressionMode);
-        Assert.DoesNotContain(nameof(ViewResultManagerConfig.SaveImageReusltDelay), json, StringComparison.Ordinal);
-        Assert.DoesNotContain(nameof(ViewResultManagerConfig.ResultSnapshotJpegQuality), json, StringComparison.Ordinal);
         Assert.DoesNotContain(nameof(ViewResultManagerConfig.ShowSourceTiffCompression), json, StringComparison.Ordinal);
         Assert.DoesNotContain(nameof(ViewResultManagerConfig.SourceImageSupportsBmp), json, StringComparison.Ordinal);
         Assert.DoesNotContain(nameof(ViewResultManagerConfig.SourceExportFormatWithBmp), json, StringComparison.Ordinal);

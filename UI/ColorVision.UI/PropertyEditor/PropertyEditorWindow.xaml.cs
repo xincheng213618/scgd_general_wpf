@@ -66,22 +66,8 @@ namespace ColorVision.UI
 
     public partial class PropertyEditorWindow : Window
     {
-        private event EventHandler? SubmittedCore;
         public event EventHandler<PropertyEditorSubmittingEventArgs>? Submitting;
-
-        public event EventHandler Submitted
-        {
-            add => SubmittedCore += value;
-            remove => SubmittedCore -= value;
-        }
-
-        [EditorBrowsable(EditorBrowsableState.Never)]
-        [Obsolete("Use Submitted instead. This compatibility alias will be removed in a future major version.")]
-        public event EventHandler Submited
-        {
-            add => SubmittedCore += value;
-            remove => SubmittedCore -= value;
-        }
+        public event EventHandler? Submitted;
 
         public object ConfigCopy { get; set; }
 
@@ -108,13 +94,6 @@ namespace ColorVision.UI
 
         public PropertyEditorWindow(object config)
             : this(config, PropertyEditorEditMode.Immediate)
-        {
-        }
-
-        [EditorBrowsable(EditorBrowsableState.Never)]
-        [Obsolete("Use PropertyEditorWindow(object, PropertyEditorEditMode) instead.")]
-        public PropertyEditorWindow(object config, bool isEdit)
-            : this(config, isEdit ? PropertyEditorEditMode.Immediate : PropertyEditorEditMode.Transactional)
         {
         }
 
@@ -156,7 +135,7 @@ namespace ColorVision.UI
             SubmissionError.Visibility = string.IsNullOrWhiteSpace(submitting.ErrorMessage) ? Visibility.Collapsed : Visibility.Visible;
             if (submitting.Cancel) return;
             _editSession?.Commit();
-            SubmittedCore?.Invoke(sender, EventArgs.Empty);
+            Submitted?.Invoke(sender, EventArgs.Empty);
             this.Close();
         }
 

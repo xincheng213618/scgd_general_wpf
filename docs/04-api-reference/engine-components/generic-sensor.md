@@ -2,9 +2,9 @@
 knowledge_id: "engine.sensor-device"
 knowledge_type: "topic"
 status: "current"
-summary: "本地 TCP/串口通用指令设备、回包分帧、模板持久化和旧传感器结点转发；明确打开、模板命令超时、关闭取消和服务占用边界。"
+summary: "本地 TCP/串口通用指令设备、回包分帧、模板持久化、流程模板执行、连接与取消。"
 aliases: ["本地通用传感器", "通用传感器模板", "通用传感器 PG 基础模板", "控制器TCP指令", "LocalSensorNode"]
-code_paths: ["Engine/ColorVision.Engine/Services/Devices/Sensor", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalSensorNode.cs"]
+code_paths: ["Engine/ColorVision.Engine/Services/Devices/Sensor", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalSensorNode.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Sensor/TempCommonSensorNode.cs"]
 related: ["engine.devices", "engine.pg-device", "engine.mqtt", "flow.runtime", "ui.database", "ui.property-grid"]
 ---
 
@@ -24,7 +24,7 @@ related: ["engine.devices", "engine.pg-device", "engine.mqtt", "flow.runtime", "
 
 传感器面板上的齿轮与属性页“修改配置”打开同一个单页窗口，无需管理员权限。窗口高度随连接模式调整。名称、连接方式、地址和端口由 `ConfigSensor` 保存，服务模式另显示 SN 和自动连接。网口可输入 IP、主机名或 IPv6 和端口，串口可选择串口号和波特率。“使用本地传感器”和连接超时由 `DisplaySensorConfig` 保存，数据位、校验位、停止位、DTR/RTS 仅在本地串口模式显示。
 
-窗口编辑两个对象的副本，取消不修改当前配置；本地参数校验通过后，确定才写回，保留原对象及订阅者。本地开关和本机连接参数通过 `DisplayConfigManager` 保存，设备参数沿原链路写入资源数据库。只改本机选项时，仅保存本机配置，服务继续运行。两类参数都有改动时先保存本机配置，再保存设备资源。“使用本地传感器”默认开启；新配置及缺少 `UseLocalSensor` 字段的旧配置使用本地，已明确保存的开启或关闭值继续保留，用户可手动关闭以使用服务通信。`DeviceSensor.Local.cs` 负责入口和状态，`LocalSensorSession` 持有单一连接并串行执行整组模板。切换开关只影响下一次打开，当前连接要先关闭。设备面板仍显式管理连接；流程中的 `LocalSensorNode` 及启用本地模式的旧传感器结点在执行指令前检查连接，未连接时尝试打开。连接超时取本机显示设置的 `ConnectTimeout`（默认 3000 ms），属于建立连接阶段；发送及回包共用模板 `Timeout`，结点不再另设本地操作超时。模板 `Delay` 是每条指令成功后的等待，排队与延时仍可被关闭或流程停止取消。地址、端口或波特率仍取原设备配置，本地打开时将它们与本机的数据位、校验位、停止位、DTR/RTS 设置合成连接快照。
+窗口编辑两个对象的副本，取消不修改当前配置；本地参数校验通过后，确定才写回，保留原对象及订阅者。本地开关和本机连接参数通过 `DisplayConfigManager` 保存，设备参数沿原链路写入资源数据库。只改本机选项时，仅保存本机配置，服务继续运行。两类参数都有改动时先保存本机配置，再保存设备资源。“使用本地传感器”默认开启；新配置及缺少 `UseLocalSensor` 字段的旧配置使用本地，已明确保存的开启或关闭值继续保留，用户可手动关闭以使用服务通信。`DeviceSensor.Local.cs` 负责入口和状态，`LocalSensorSession` 持有单一连接并串行执行整组模板。切换开关只影响下一次打开，当前连接要先关闭。设备面板仍显式管理连接；流程中的 `LocalSensorNode` 及启用本地模式的 `TempCommonSensorNode`在执行指令前检查连接，未连接时尝试打开。连接超时取本机显示设置的 `ConnectTimeout`（默认 3000 ms），属于建立连接阶段；发送及回包共用模板 `Timeout`，结点不再另设本地操作超时。模板 `Delay` 是每条指令成功后的等待，排队与延时仍可被关闭或流程停止取消。地址、端口或波特率仍取原设备配置，本地打开时将它们与本机的数据位、校验位、停止位、DTR/RTS 设置合成连接快照。
 
 创建设备时可指定传感器类型，默认值为 `Sensor.Default`。连接配置窗口不显示或更改 `ConfigSensor.Category`，打开时无需查询类型字典。历史设备仍按原类型通信，空白类型不能提交。
 
@@ -34,9 +34,13 @@ related: ["engine.devices", "engine.pg-device", "engine.mqtt", "flow.runtime", "
 
 ## 流程节点与旧流程兼容
 
-`LocalSensorNode` 只配置设备代码和参数模板，固定执行模板；结点摘要显示模板名称。自动连接失败会让当前结点失败，不发送指令；通信失败不会在当前执行中自动重连或重发，后续再次执行时可尝试连接。旧 `CommonSensorNode`、`TempCommonSensorNode`、`RealCommonSensorNode` 在设备启用本地模式时转到同一会话；模板结点沿用模板，旧指令结点沿用其指令参数。旧结点转发时跳过原结点的等待超时，远程模式保留原 MQTT 路径。`FlowLocalExecution` 按后端注册，传感器与光谱仪可以同时使用；流程结束时共享的 `FlowRuntimeResources.StopToken` 取消正在进行的传感器操作，包括自动连接。
+“本地通用传感器”（`LocalSensorNode`）按设备代码和参数模板执行。“通用传感器-模板”（`TempCommonSensorNode`）在设备启用本地模式时转到同一会话，跳过原节点的等待超时。远程模式通过 MQTT 执行模板。
 
-“通用传感器”（`CommonSensorNode`）与“通用传感器-指令”（`RealCommonSensorNode`）保留用于加载、编辑和运行已有流程。新建走“通用传感器-模板”（`TempCommonSensorNode`）或“本地通用传感器”。流程新建菜单中的 PG 控制组位于“传感器 → PG”，完整保留原 PG 子菜单和命令节点。PG 资源开启“使用本地 PG”后仍可以使用这些节点，连接和端点互斥见 [PG 设备](./pg-device.md#本地运行和连接归属)。
+本地自动连接失败时节点失败，不发送指令。通信失败后本次执行不自动重连或重发，下次执行可重新连接。传感器与光谱仪可以同时使用。流程结束时共享的 `FlowRuntimeResources.StopToken` 取消正在进行的传感器操作，包括自动连接。
+
+旧流程中的“通用传感器”和“通用传感器-指令”显示为缺失节点。运行前请将指令、编码、预期回包、超时、重试和延时转入传感器模板，换用上述节点并核对连线。设备 API 仍支持单独发送指令。
+
+PG 控制组位于“传感器 → PG”。PG 资源开启“使用本地 PG”后仍可使用这些节点，连接和端点互斥见 [PG 设备](./pg-device.md#本地运行和连接归属)。
 
 ## 回包分帧、超时与重发
 
@@ -50,7 +54,7 @@ related: ["engine.devices", "engine.pg-device", "engine.mqtt", "flow.runtime", "
 
 底部预览可折叠并记住开关。“转换内容”按目标编码同时转换发送和返回，支持 ASCII、UTF8、GBK、旧 UTF7 与 Hex，保持字节及超时、延时、重试次数不变；无法无损转换时保留原内容。旧服务的五段模板按逗号分隔，含有逗号或会被重新解释的转义文本时使用 Hex。`None` 是请求调用模板的标记。
 
-`SensorTemplateRepository` 按设备类别和模板 ID 或名称读取原指令，`LocalSensorCommand` 解析既有的发送、返回、编码、超时/延时、重试次数字段；旧的一至四字段格式使用原服务默认值。执行模板需要连接 MySQL，旧指令结点的直接指令参数不依赖模板库。
+`SensorTemplateRepository` 按设备类别和模板 ID 或名称从 MySQL 读取指令。`LocalSensorCommand` 解析发送、返回、编码、超时、延时和重试次数字段，旧的一至四字段格式使用原服务默认值。
 
 ## 通信调试与日志
 
