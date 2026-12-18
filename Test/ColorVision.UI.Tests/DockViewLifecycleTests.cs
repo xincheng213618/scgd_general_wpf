@@ -21,6 +21,7 @@ using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Engine.Services.POI;
 using ColorVision.Engine.Services.Results;
+using ColorVision.Engine.Templates.Jsons.FindCross;
 using ColorVision.Engine.Templates.Jsons.FOV2;
 using ColorVision.Engine.Templates.Jsons.Ghost2;
 using ColorVision.Engine.Templates.Jsons.KB;
@@ -205,6 +206,27 @@ public sealed class DockViewLifecycleTests
             Assert.Equal(0, creations);
             Assert.Null(registration.Current);
             Assert.Empty(docking.Layout.Descendents().OfType<LayoutDocument>());
+        });
+    }
+
+    [Fact]
+    public void AlgorithmCardFallsBackFromFindCrossWithoutUnregisteringServiceAlgorithms()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            using var scope = new Scope();
+            using var device = new DeviceAlgorithm(Resource("algorithm"));
+            device.DisplayConfig.LastSelectTemplate = "FindCross";
+            var card = Assert.IsType<DisplayAlgorithm>(device.GetDisplayControl());
+            var selector = Assert.IsType<ComboBox>(card.FindName("CB_Algorithms"));
+            var registered = DisplayAlgorithmManager.GetInstance().AlgorithmMetas.Select(meta => meta.Type);
+            var visible = selector.Items.Cast<DisplayAlgorithmMeta>().Select(meta => meta.Type);
+
+            Assert.Equal(0, selector.SelectedIndex);
+            Assert.Equal(Assert.IsType<DisplayAlgorithmMeta>(selector.SelectedItem).Name, device.DisplayConfig.LastSelectTemplate);
+            Assert.Equal(
+                new[] { typeof(AlgorithmFOV2), typeof(AlgorithmMTF2), typeof(AlgorithmGhost2), typeof(AlgorithmKB), typeof(AlgorithmFindCross) }.OrderBy(type => type.Name),
+                registered.Except(visible).OrderBy(type => type.Name));
         });
     }
 
