@@ -5,11 +5,11 @@ using ColorVision.Engine.Templates.POI;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Abstractions;
 using System;
-using System.Collections.ObjectModel;
 using System.Linq;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Data;
 using System.Windows.Media;
 
 namespace ColorVision.Engine.Media
@@ -47,7 +47,7 @@ namespace ColorVision.Engine.Media
 
             imageView.Dispatcher.BeginInvoke(() =>
             {
-                if (!GetIsTemplateSelectorEnabled(imageView))
+                if (!GetIsTemplateSelectorEnabled(imageView) || imageView.EditorContext.ProcessingContext.IsDisposed)
                 {
                     return;
                 }
@@ -76,13 +76,14 @@ namespace ColorVision.Engine.Media
                     HorizontalAlignment = HorizontalAlignment.Left,
                     DisplayMemberPath = "Key",
                     SelectedValuePath = "Value",
+                    IsSynchronizedWithCurrentItem = false,
                     Style = Application.Current.TryFindResource("ComboBox.Small") as Style
                 };
 
                 poiTemplateComboBox.SelectionChanged += (_, _) =>
                 {
-                    if (populating) return;
-                    try { ApplySelectedTemplate(imageView, poiTemplateComboBox, ClearDrawingVisuals); }
+                    if (populating || imageView.EditorContext.ProcessingContext.IsDisposed) return;
+                    try { UpdateSelection(redraw: true); }
                     catch (Exception ex) { MessageBox.Show(Window.GetWindow(imageView), ex.Message, LocalizedText.Get("POI 模板"), MessageBoxButton.OK, MessageBoxImage.Warning); }
                 };
                 imageView.ToolBarAl.Items.Add(poiTemplateComboBox);
@@ -178,25 +179,23 @@ namespace ColorVision.Engine.Media
 
             void LoadTemplates(int version, int? selectId = null, bool applySelection = true)
             {
-                if (version != loadVersion || poiTemplateComboBox == null) return;
+                if (version != loadVersion || poiTemplateComboBox == null || imageView.EditorContext.ProcessingContext.IsDisposed) return;
                 int selectedId = selectId ?? (poiTemplateComboBox.SelectedValue as PoiParam)?.Id ?? -1;
                 try
                 {
+                    populating = true;
                     var template = new TemplatePoi(storage);
                     template.Load();
-                    populating = true;
-                    // A snapshot avoids retaining each closed ImageView through the shared collection's event handlers.
-                    var items = new ObservableCollection<TemplateModel<PoiParam>>(TemplatePoi.Params);
-                    items.Insert(0, new TemplateModel<PoiParam>("Empty", new PoiParam { Id = -1 }));
-                    poiTemplateComboBox.ItemsSource = items;
+                    // Keep Empty per view. CollectionContainer follows the shared list via WPF weak events.
+                    poiTemplateComboBox.ItemsSource ??= new CompositeCollection
+                    {
+                        new TemplateModel<PoiParam>("Empty", new PoiParam { Id = -1 }),
+                        new CollectionContainer { Collection = TemplatePoi.Params }
+                    };
                     poiTemplateComboBox.SelectedValue = TemplatePoi.Params.FirstOrDefault(x => x.Id == selectedId)?.Value;
-                    if (poiTemplateComboBox.SelectedIndex < 0) poiTemplateComboBox.SelectedIndex = 0;
                     poiTemplateComboBox.ToolTip = storage.IsLocal ? LocalizedText.Format($"本地模板 · {storage.Location}") : LocalizedText.Get("MySQL 模板");
                     populating = false;
-                    // Do not clear manually drawn ROIs when initially loading an empty selector.
-                    if (applySelection && selectedId != -1) ApplySelectedTemplate(imageView, poiTemplateComboBox, ClearDrawingVisuals);
-                    else if (poiTemplateComboBox.SelectedValue is PoiParam current)
-                        imageView.Config.SetViewState(SelectedTemplateRuntimeKey, current, nameof(PoiImageViewComponent), "当前选择的 POI 模板");
+                    UpdateSelection(redraw: applySelection && selectedId != -1);
                 }
                 catch (Exception ex)
                 {
@@ -204,6 +203,22 @@ namespace ColorVision.Engine.Media
                     System.Diagnostics.Trace.TraceError(poiTemplateComboBox.ToolTip.ToString());
                 }
                 finally { populating = false; }
+            }
+
+            void UpdateSelection(bool redraw)
+            {
+                if (poiTemplateComboBox == null) return;
+                // Loading an empty list or removing the active template must not discard unsaved drawings.
+                if (poiTemplateComboBox.SelectedIndex < 0)
+                {
+                    populating = true;
+                    try { poiTemplateComboBox.SelectedIndex = 0; }
+                    finally { populating = false; }
+                    redraw = false;
+                }
+                if (redraw) ApplySelectedTemplate(imageView, poiTemplateComboBox, ClearDrawingVisuals);
+                else if (poiTemplateComboBox.SelectedValue is PoiParam current)
+                    imageView.Config.SetViewState(SelectedTemplateRuntimeKey, current, nameof(PoiImageViewComponent), "当前选择的 POI 模板");
             }
         }
 
