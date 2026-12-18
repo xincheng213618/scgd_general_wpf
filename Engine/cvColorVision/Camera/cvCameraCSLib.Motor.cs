@@ -28,9 +28,6 @@ public partial class cvCameraCSLib
         out int homeAcceleration, out int homeHighSpeed, out int homeLowSpeed, uint timeout);
 
     [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]
-    public static extern int CM_PrepareVidMotorForExplicitSpeedControl(IntPtr handle);
-
-    [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]
     public static extern int CM_PrepareVidMotorForReconnect(IntPtr handle, int minimum, int maximum,
         [MarshalAs(UnmanagedType.Bool)] bool requireHalt);
 
@@ -39,9 +36,6 @@ public partial class cvCameraCSLib
 
     [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]
     public static extern int CM_MoveAbsPostion(IntPtr handle, int position, uint timeout);
-
-    [DllImport(LIBRARY_CVCAMERA, EntryPoint = "vidMoveFocusPosition", ExactSpelling = true, CallingConvention = CallingConvention.StdCall)]
-    public static extern int CM_MoveVidFocusPosition(IntPtr handle, int position, uint timeout);
 
     [UnmanagedFunctionPointer(CallingConvention.StdCall)]
     public delegate int VidMoveShouldStop();

@@ -143,4 +143,19 @@ namespace cvColorVision
         bpp16 = 16,
     }
 
+    public enum EvaFunc
+    {
+        Variance = 0,
+        Tenengrad = 1,
+        Laplace,
+        CalResol,
+    }
+
+    public enum ConfigType : int
+    {
+        Cfg_Camera = 0,
+        Cfg_ExpTime = 1,
+        Cfg_Channels = 3,
+        Cfg_SYSTEM = 4,
+    }
 }

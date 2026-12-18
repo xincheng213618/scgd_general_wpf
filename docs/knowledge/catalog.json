@@ -4999,7 +4999,7 @@
       "knowledge_id": "engine.native-bindings",
       "knowledge_type": "reference",
       "status": "current",
-      "summary": "定位供应商 native DLL 的相机、光谱、PG 与源表绑定契约，以及内部版的交付边界。",
+      "summary": "定位相机、光谱与源表的原生绑定契约、图卡通信路径和内部版交付边界。",
       "aliases": [
         "设备SDK入口在哪里",
         "cvColorVision",

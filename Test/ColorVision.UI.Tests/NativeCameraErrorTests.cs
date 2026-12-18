@@ -136,7 +136,7 @@ public class NativeCameraErrorTests
     {
         // An unsupported controller returns before serial-port creation; no hardware is accessed.
         IntPtr handle = new(123);
-        int result = cvCameraCSLib.InitCom(ref handle, (FOCUS_COMMUN)(-1), "COM1", 9600);
+        int result = cvCameraCSLib.CM_InitComEx(ref handle, (FOCUS_COMMUN)(-1), "COM1", 9600);
         Assert.Equal(-10061, result);
         Assert.Equal(IntPtr.Zero, handle);
     }
@@ -175,13 +175,17 @@ public class NativeCameraErrorTests
     }
 
     [Fact]
-    public void CameraStructuresMatchReleaseX64NativeHeaderLayout()
+    public void FrameRequestPreservesNativeChannelFieldsAndEmptyCalibrationList()
     {
-        // sizeof/offsetof from a Release/x64 C++ probe including the actual CMStruct.h.
-        Assert.Equal(8, IntPtr.Size);
-        AssertLayout<CVImage>(24, [nameof(CVImage.nWidth), nameof(CVImage.nHeight), nameof(CVImage.nChannels), nameof(CVImage.nBpp), nameof(CVImage.pData)], [0, 4, 8, 12, 16]);
-        AssertLayout<CRECT>(16, [nameof(CRECT.x), nameof(CRECT.y), nameof(CRECT.cx), nameof(CRECT.cy)], [0, 4, 8, 12]);
-        AssertLayout<IRECT>(16, [nameof(IRECT.x), nameof(IRECT.y), nameof(IRECT.cx), nameof(IRECT.cy)], [0, 4, 8, 12]);
+        var request = new GetFrameParam { channelCount = 1, calibrationlist = [] };
+        request.channels.Add(new ChannelParam { exp = 12.5f, cfwport = 2, channelType = ImageChannelType.Gray_Y });
+
+        var json = JObject.Parse(JsonConvert.SerializeObject(request));
+        var channel = Assert.Single(json["channels"]!);
+        Assert.Equal(12.5f, channel.Value<float>("exp"));
+        Assert.Equal(2, channel.Value<int>("cfwport"));
+        Assert.Equal(1, channel.Value<int>("channelType"));
+        Assert.Empty(Assert.IsType<JArray>(json["calibrationlist"]));
     }
 
     [Fact]
@@ -200,12 +204,6 @@ public class NativeCameraErrorTests
     {
         Assert.Contains("-10000", Assert.Throws<InvalidOperationException>(() => cvCameraCSLib.CM_GetSN(IntPtr.Zero)).Message);
         Assert.Contains("-10000", Assert.Throws<InvalidOperationException>(() => cvCameraCSLib.CM_GetDeviceMode(IntPtr.Zero)).Message);
-    }
-
-    private static void AssertLayout<T>(int size, string[] fields, int[] offsets) where T : struct
-    {
-        Assert.Equal(size, Marshal.SizeOf<T>());
-        for (int index = 0; index < fields.Length; index++) Assert.Equal(offsets[index], Marshal.OffsetOf<T>(fields[index]).ToInt32());
     }
 
     [Theory]
@@ -266,7 +264,7 @@ public class NativeCameraErrorTests
         Assert.Equal(invalidHandle, cvCameraCSLib.CM_UnregisterCallBack(IntPtr.Zero));
         uint channels = 0;
         Assert.Equal(invalidHandle, cvCameraCSLib.CM_GetChannels(IntPtr.Zero, ref channels));
-        Assert.Equal(invalidHandle, cvCameraCSLib.IsOpen(IntPtr.Zero));
+        Assert.Equal(invalidHandle, cvCameraCSLib.CM_ShutDown(IntPtr.Zero));
     }
 
     [Fact]

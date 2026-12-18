@@ -19,9 +19,6 @@ namespace cvColorVision
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_SetPortComParam", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public static extern int CM_SetPortComParam(IntPtr handle, [MarshalAs(UnmanagedType.Bool)] bool enabled, string port, uint baudRate);
 
-        [DllImport(LIBRARY_CVCAMERA, CharSet = CharSet.Auto, EntryPoint = "CM_SetFlip", CallingConvention = CallingConvention.StdCall)]
-        public static extern int CM_SetFlip(IntPtr handle, int flipCode);
-
         //新的修改参数
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_UpdateCfgJson", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public unsafe static extern int UpdateCfgJson(IntPtr handle, ConfigType eType, string jsonCfg);
@@ -29,8 +26,6 @@ namespace cvColorVision
         // CV results are ordered by X/Y/Z, independently of filter-wheel traversal order.
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_GetAutoExpTimeEx", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public static extern int CM_GetAutoExpTimeEx(IntPtr handle, float[] exp, float[] saturation);
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_GetSrcAutoExpTime", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public unsafe static extern int CM_GetSrcAutoExpTime(IntPtr handle, float[] exp, float[] Saturat);
 
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Close", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public unsafe static extern int CM_Close(IntPtr handle);

@@ -19,47 +19,11 @@ namespace cvColorVision
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_GetSrcFrameInfo", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public unsafe static extern uint CM_GetSrcFrameInfo(IntPtr handle, ref uint w, ref uint h, ref uint bpp, ref uint channels);
 
-        [DllImport(LIBRARY_CVCAMERA, CharSet = CharSet.Auto, EntryPoint = "CM_SetCfwport",CallingConvention = CallingConvention.StdCall)]
-        public static extern int CM_SetCfwport(IntPtr handle, int nIndex, int nPort, ImageChannelType eImgChlType);
-
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "SkipTake",CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        private unsafe static extern int SkipTake(byte[] psrcdata, byte[] pdstdata, int nPos, int nCount);
-
-        public static int SkipTake(byte[] psrcdata, ref byte[] pdstdata, int nPos, int nCount)
-        {
-            ArgumentNullException.ThrowIfNull(psrcdata);
-            if (nPos < 0 || nCount < 0 || nPos > psrcdata.Length - nCount) throw new ArgumentOutOfRangeException(nameof(nPos));
-            pdstdata = new byte[nCount];
-            return SkipTake(psrcdata, pdstdata, nPos, nCount);
-        }
-
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CalDistanceEx",  CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public unsafe static extern int CalDistanceEx(int nPos, ref double dDis);
-
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_SetCameraROI", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public unsafe static extern int CM_SetCameraROI(IntPtr handle, UInt32 ex, UInt32 ey, UInt32 ew, UInt32 eh);
 
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_GetCameraROI",
            CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public unsafe static extern int CM_GetCameraROI(IntPtr handle, ref UInt32 ex, ref UInt32 ey, ref UInt32 ew, ref UInt32 eh);
-
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "cvDisplayImage",   CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public unsafe static extern int cvDisplayImage(IntPtr hWnd, CRECT rt, CVImage iImg);
-
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "MoveRelPostion",    CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public unsafe static extern int MovePostion(IntPtr handle, int nPosition, uint dwTimeOut);
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "GetPosition",  CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public unsafe static extern int GetPosition(IntPtr handle, ref int nPosition, uint dwTimeOut);
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "GoHome",  CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public unsafe static extern int GoHome(IntPtr handle);
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "ShutDown", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public unsafe static extern int ShutDown(IntPtr handle);
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "InitCom",  CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public unsafe static extern int InitCom(ref IntPtr handle, FOCUS_COMMUN eFOCUS_COMMUN, string ComName, uint BaudRate);
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "IsOpen",  CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public unsafe static extern int IsOpen(IntPtr handle);
-        [DllImport(LIBRARY_CVCAMERA, EntryPoint = "MoveDiaphragm",  CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
-        public unsafe static extern int MoveDiaphragm(IntPtr handle, float dPosition, uint dwTimeOut);
-
     }
 }

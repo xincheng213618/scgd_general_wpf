@@ -2,7 +2,7 @@
 knowledge_id: "engine.native-bindings"
 knowledge_type: "reference"
 status: "current"
-summary: "定位供应商 native DLL 的相机、光谱、PG 与源表绑定契约，以及内部版的交付边界。"
+summary: "定位相机、光谱与源表的原生绑定契约、图卡通信路径和内部版交付边界。"
 aliases: ["设备SDK入口在哪里","cvColorVision","cvCameraCSLib","CVCommCore","MQTTMessageLib","CVCommCore.dll","MQTTMessageLib.dll"]
 code_paths: ["Engine/cvColorVision/README.md","Engine/cvColorVision/Camera","Engine/cvColorVision/CVCommCore","Engine/cvColorVision/MQTTMessageLib","Engine/cvColorVision/Devices/Spectrometer","Engine/cvColorVision/cvColorVision.csproj"]
 related: ["engine.index","engine.native-integration","ui.core"]
@@ -10,7 +10,7 @@ related: ["engine.index","engine.native-integration","ui.core"]
 
 # cvColorVision
 
-`Engine/cvColorVision/` 是原生能力绑定层，通过 `DllImport` 暴露 `cvCamera.dll` 等底层接口给 C#。它不是纯托管视觉算法库，也不负责 WPF 界面、模板或工作流编排。
+`Engine/cvColorVision/` 通过 `DllImport` 向 C# 提供 `cvCamera.dll` 等原生接口。创建相机时，`CM_CreatCameraManagerV1` 接收 `CameraModel` 和 `CameraMode`。使用旧枚举 `cvColorVision.CameraType` 或三参数 `ConfigPhyCamera.ApplyTo` 的插件需按[相机配置](../../01-user-guide/devices/camera-configuration.md)迁移并重新编译。`ColorVision.Engine.dll` 和 `cvColorVision.dll` 应配套更新。
 
 本地相机取图由 `CM_GetFrame` 提供 RAW，校正由 `LocalFrameCalibrationService` 调用本地 `opencv_helper.dll`；POI 的 XYZ、xy/uv、CCT 和主波长测量由 `PoiMeasurementService` 通过 `OpenCVCalibration.M_CalculatePoiBatchV2` 或 RAW 测量入口计算，缓冲寿命由当前帧或 `PoiMeasurementBuffer` 管理。旧句柄式 XYZ 和 `CM_CalculatePoiBatchV1` 已从相机 DLL 退役，旧插件须迁移到本地测量接口并重新编译。
 
@@ -38,9 +38,9 @@ FOV、SFR、畸变、鬼影与清晰度测量使用本地算法。依赖 `FovImg
 
 `CameraNativeLibrary` 依次查找托管程序集和宿主旁的 `runtimes/win-x64/native/`，兼容 RID 发布时的平铺输出。`SetDllDirectoryW` 将实际目录设为进程 DLL 搜索目录，供 SCGDCamLayer 等 SDK 后续按名称加载依赖。宿主在设备运行时须保留该搜索目录，系统和用户 `PATH` 独立。
 
-传感器使用 Engine 的 `LocalSensorSession`（TCP／串口）或 MQTT 服务模式。引用旧 `cvColorVision.SensorComm`、传感器／TCP 服务导出或 `CalGamut`、`GetMAKETYPE`、`XYZ2xyuv`、`CheckLedJudge` 的外部插件须迁移并重编译。PG 通过 `Communicate_Type` 保持枚举及类型兼容，相机继电器的串口函数仅供原生内部调用。
+传感器和图卡通过 Engine 的 `LocalSensorSession`（TCP／串口）或 MQTT 服务通信。图卡的 `CM_StartPG` 等名称是协议命令，由 `LocalPGProtocol` 解析。旧插件若依赖 `cvColorVision.PG`、`PG_Type`、`Communicate_Type`、`SensorComm`、传感器／TCP 服务导出或 `CalGamut`、`GetMAKETYPE`、`XYZ2xyuv`、`CheckLedJudge`，须迁移并重编译。相机继电器的串口函数仅供原生内部调用。
 
-电机控制器 `FOCUS_COMMUN` 与原生及已有配置的数值保持一致：`VID_SERIAL=0`、`CANON_SERIAL=1`、`NED_SERIAL=2`、`LONGFOOT_SERIAL=3`、`TSM_SERIAL=4`、`SV6100=5`。`InitCom` / `CM_InitComEx` 的首参对应原生 `HANDLE&`，C# 必须传 `ref IntPtr` 接收独立电机句柄，不能传相机管理器句柄，也不能把整数状态码当句柄。旧调用方需要按此签名重新编译；新增类型需要配套 DLL，选择项存在不证明串口通信已验收。本地相机会话通过 `CM_InitComEx` 创建电机、下发配置，通过 `CM_ShutDown` 释放；托管适配器串行进入原生电机注册表，避免不同相机对未加锁的原生句柄表并发访问。
+电机控制器 `FOCUS_COMMUN` 与原生及持久化配置共用编号（`VID_SERIAL=0`、`CANON_SERIAL=1`、`NED_SERIAL=2`、`LONGFOOT_SERIAL=3`、`TSM_SERIAL=4`、`SV6100=5`）。本地相机会话用 `CM_InitComEx` 创建电机，首参以 `ref IntPtr` 接收独立电机句柄，返回值为状态码。释放使用 `CM_ShutDown`。托管适配器串行访问原生电机注册表。
 
 `CM_EvaluateFocus(HANDLE, EvaFunc, double&)` 是本地对焦使用的同步单帧评价入口，成功为 1，失败保留采集错误码或返回对应的平台错误；失败不写输出。它只采集 RAW 并调用既有原生清晰度算法，不移动电机、不创建异步线程或保存图像。已通过现有 `CM_AutoFocusCallBackEx` 注册过程预览时，评价成功后同步借出同一 RAW 帧，回调返回后原生帧即释放，不额外取图；失败不发预览。Engine 在回调期间复制为独立显示快照，并在每次评价结束的 finally 中注销回调，委托保活至注销完成；显示错误不跨越原生边界，也不改变有效的清晰度结果。回调为 `int32/StdCall`，像素指针仅在调用期间有效。Live 模式、未打开的相机和未知评价类型会失败。移动、搜索范围、超时和句柄生命周期由 Engine 的本地相机会话管理。`CM_CalcAutoFocus`、`CM_GetAutoFocus` 等后台搜索入口已从桌面 SDK 退役，旧服务通过自带 DLL 使用原有异步对焦。
 
@@ -98,9 +98,9 @@ MVS 开始采集前自动配置触发参数，无需用户先在海康客户端�
 
 `cvCameraCSLib` 的原生操作返回值统一保留 `int`，包括曝光/增益、配置更新、回调、取源图、滤轮、自动对焦及图像处理操作；原先只有 `0/1` 的操作也预留整数错误码，不再按非零 `bool` 判断成功。当前这些操作成功值为 `CV_ERR_SUCCESS=1`，失败保留原始 `0`、平台错误码或 SDK 错误码。`CM_GetErrorMessage` 和 `GetAllCameraIDV1` 的字符串便捷入口同样返回原始整数结果；取源图便捷入口先检查尺寸查询的失败码，失败时不分配图像缓冲。由旧 `bool` 或 `void` 声明编译的调用方需要重新编译，原生导出名称与 32 位返回 ABI 保持不变。
 
-当前相机托管层已清理无调用且交付 DLL 不提供的 38 个旧导入及其便捷包装，并移除未使用的 `AoiParam.cs`、`C_AoiParam`、`PartiCle` 和旧角点/布点类型；这不改变服务端 AOI 流程。`CM_Reset` 必须传入原生的 `delayTimeMs`。C++ `bool` 参数显式使用一字节封送，Windows `BOOL` 状态返回仍使用四字节封送。
+取图使用 `GetFrameParam` 和 `ChannelParam` 序列化请求，空 `calibrationlist` 选择打包 RAW。旧 `ProjectSysCfg`、图像显示与拆合、测距和电机别名接口已移除。`CM_Reset` 必须传入原生的 `delayTimeMs`。C++ `bool` 参数使用一字节封送，Windows `BOOL` 返回值使用四字节封送。
 
-跨 DLL 的 `CVImage`（对应原生 `HImage`）和 `CRECT`/`IRECT` 使用按声明顺序的字段及 `Pack=8`。Release/x64 大小分别为 24、16 字节。修改字段类型、顺序或对齐时须同步原生定义。连续帧和对焦回调的返回值为 32 位 `int`，调用约定为 `StdCall`。SN 和设备模式字符串便捷入口检查原生返回码后才返回字符串；原生文本复制在容量不足时返回平台错误，避免 CRT 的无效参数处理及错误成功。
+连续帧和对焦回调返回 32 位 `int`，调用约定为 `StdCall`。SN 和设备模式字符串便捷入口先检查原生返回码，原生文本复制在容量不足时返回平台错误。
 
 纯状态查询 `CM_IsOpen`、`CM_GetDeviceOnline`、`CM_IsFeatureAvailable`、`CM_IsBurstmodeAvailable` 仍返回 `bool`；无效句柄返回 `false`，不能被负数平台错误码误判为可用。`CM_GetSrcFrameInfo` 成功返回 `1`，尺寸、位深和通道数经引用参数输出。调用方按输出布局计算缓冲区容量。
 
@@ -139,17 +139,15 @@ MVS 视频回调丢弃坏帧、归还 SDK 缓冲并继续取帧，超时仍无�
 | `BadImageFormatException` | x86/x64 位数混用、AnyCPU 配置 |
 | `AccessViolationException` | `DllImport` 参数、数组长度、指针生命周期、释放顺序 |
 | XYZ/CCT/xy/uv 数值异常 | `PoiMeasurementService` 的平面 CIE 布局、RAW 校正快照与采样区域 |
-| PG/源表无响应 | 连接方式、端口/IP、Start/Stop 顺序、原生返回码日志 |
+| 源表无响应 | 连接方式、端口/IP、输出状态、原生返回码日志 |
 
 ## 当前能力
 
 | 能力 | 当前入口 | 说明 |
 | --- | --- | --- |
-| 相机/通用视觉 | `Camera/cvCameraCSLib.*.cs` | 相机打开关闭、预览、取帧、配置 JSON、自动曝光、ROI、采样、TIFF、对焦和多类检测函数 |
+| 相机 | `Camera/cvCameraCSLib.*.cs` | 打开关闭、预览、取帧、配置 JSON、自动曝光、ROI、滤轮和对焦 |
 | 光谱仪 | `Devices/Spectrometer/` | 光谱设备绑定 |
-| 图卡 | `Devices/PatternGenerator/PG.cs` | PG 初始化、TCP/串口连接、Start/Stop/Reset、帧切换 |
 | 源表/电源 | `Devices/PassSx/PassSx.cs` | 打开关闭、源模式、2/4 线、前后端口、电压电流、步进/扫描 |
-| 极薄入口 | `Algorithms.cs` 等 | 直接暴露少量底层函数 |
 | MQTT/设备 DTO | `MQTTMessageLib/`、`CVCommCore/` | 原生/设备链路相关消息和数据结构 |
 
 ## 检查
@@ -159,16 +157,15 @@ MVS 视频回调丢弃坏帧、归还 SDK 缓冲并继续取帧，超时仍无�
 | native DLL 就位 | `cvCamera.dll` 及其实际依赖能在 Release/x64 输出目录加载；隔离加载不需要 OLED/CUDA，实际导出覆盖当前 C# 声明 |
 | 位数一致 | 主程序、插件、native DLL 都是 x64 |
 | 相机链路 | 初始化、枚举/打开、取帧、关闭和释放能按真实设备流程跑通 |
-| PG 链路 | 初始化、连接、Start/Stop/Reset、上下切换或指定帧切换可被设备服务调用 |
 | 源表链路 | 打开、设置源模式、读电压电流、步进/扫描、关闭有明确调用顺序 |
 | 错误码 | 原生返回码能进入日志或上层异常，不被吞掉 |
 
 ## cvCamera.dll 原生构建约定
 
-外部 `scgd_internal_dll` 的维护分支已移除停用的相机与光谱仪本地许可校验、专用导出及静态库。该变更随新 DLL 交付生效。以 Release/x64 隔离构建并核对导出后，按交付要求更新随包 DLL。
+外部 `scgd_internal_dll` 维护分支已移除停用的相机与光谱仪本地许可校验、专用导出及静态库。以 Release/x64 隔离构建，用上一版随包 DLL 校验具名导出和退役清单后更新打包输入。导出序号可能变化，原生调用方须按名称绑定。
 
 海康相机的 `CM_GetDeviceMode` 返回 MVS SDK 提供的型号文本。
 
 ## 验证入口与缺口
 
-验证缺口：未登记能替代真实供应商 DLL 与硬件的完整自动化测试；交付需核对实际 DLL 和设备路径。
+`NativeCameraErrorTests` 校验随包 DLL 导出、回调签名、取图 JSON 和错误码。设备通信与实际采集仍需现场验证。
