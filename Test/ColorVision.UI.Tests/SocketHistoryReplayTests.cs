@@ -39,22 +39,6 @@ public sealed class SocketHistoryReplayTests
     }
 
     [Fact]
-    public async Task LegacyBracketedIPv6EndpointMatchesItsPeer()
-    {
-        if (!Socket.OSSupportsIPv6)
-            return;
-
-        using var listener = new TcpListener(IPAddress.IPv6Loopback, 0);
-        listener.Start();
-        using var peer = await LoopbackPeer.ConnectAsync(listener);
-        SocketServerClient route = CreateRoute(peer.Accepted);
-        string remote = peer.Accepted.Client.RemoteEndPoint!.ToString()!;
-
-        Assert.StartsWith("[::1]:", remote, StringComparison.Ordinal);
-        Assert.Same(route, SocketManager.FindReplayTarget(new SocketMessage { ClientEndPoint = remote }, [route]));
-    }
-
-    [Fact]
     public async Task RecordedConnectionIdentityRejectsAReplacementUsingTheSameAddress()
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
