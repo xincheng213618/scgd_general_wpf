@@ -1,6 +1,5 @@
 using FlowEngineLib.Base;
 using FlowEngineLib.MQTT;
-using log4net;
 using ST.Library.UI.NodeEditor;
 
 namespace FlowEngineLib.Node.SMU;
@@ -8,8 +7,6 @@ namespace FlowEngineLib.Node.SMU;
 [STNode("源表", CategoryOrder = 400)]
 public class SMUSweepNode : CVBaseServerNode
 {
-	private static readonly ILog logger = LogManager.GetLogger(typeof(SMUSweepNode));
-
 	protected SMUChannelType _channel;
 
 	protected SourceType _source;
@@ -35,8 +32,6 @@ public class SMUSweepNode : CVBaseServerNode
 	protected STNodeEditText<string> m_ctrl_value;
 
 	protected STNodeEditText<float> m_ctrl_limit;
-
-	protected STNodeEditText<bool> m_ctrl_closeOut;
 
 	[STNodeProperty("电(压/流)源", "电(压/流)源", true)]
 	public SourceType Source
@@ -212,7 +207,7 @@ public class SMUSweepNode : CVBaseServerNode
 		m_custom_item.Y += 25;
 		m_ctrl_limit = CreateControl(typeof(STNodeEditText<float>), m_custom_item, "限值:", _limitVal);
 		m_custom_item.Y += 25;
-		m_ctrl_closeOut = CreateControl(typeof(STNodeEditText<bool>), m_custom_item, "关闭输出:", _IsCloseOutput);
+		CreateControl(typeof(STNodeEditText<bool>), m_custom_item, "关闭输出:", _IsCloseOutput);
 	}
 
 	private void updateUI()

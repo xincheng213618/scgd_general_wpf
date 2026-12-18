@@ -1,6 +1,5 @@
 using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
-using log4net;
 using ST.Library.UI.NodeEditor;
 
 namespace FlowEngineLib.Node.OLED;
@@ -10,8 +9,6 @@ namespace FlowEngineLib.Node.OLED;
 	Notes = "本地执行沿用原算法模板及结果格式。没有可用的本地输入或算法库时使用原服务，SFR 继续由服务执行。")]
 public class Algorithm2InNode : CVBaseServerNodeHub
 {
-	private static readonly ILog logger = LogManager.GetLogger(typeof(Algorithm2InNode));
-
 	private int _OrderIndex;
 
 	private Algorithm2Type _Algorithm;

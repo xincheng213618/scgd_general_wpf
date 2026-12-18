@@ -517,16 +517,6 @@ public class MQTTStartNode : BaseStartNode
 				}
 				return;
 			}
-			List<CVServiceProxy> proxySubscribers = GetServiceProxySubscribersSnapshot(text);
-			if (proxySubscribers != null)
-			{
-				CVBaseDataFlowResp statusEvent = JsonConvert.DeserializeObject<CVBaseDataFlowResp>(value);
-				foreach (CVServiceProxy proxy in proxySubscribers)
-				{
-					proxy.DoServerStatusDataTransfer(statusEvent);
-				}
-				return;
-			}
 			if (text.Equals(GetStartTopic()) && ParseCommand(cVMQTTRequest.EventName) is { } command)
 				DispatchCommand(command, cVMQTTRequest.SerialNumber);
 		}
@@ -575,12 +565,6 @@ public class MQTTStartNode : BaseStartNode
 	public override void DoSubscribe(string topic, CVBaseServerNode serverNode)
 	{
 		base.DoSubscribe(topic, serverNode);
-		QueueSubscriptionRestore();
-	}
-
-	public override void DoSubscribe(string topic, CVServiceProxy serverNodeProxy)
-	{
-		base.DoSubscribe(topic, serverNodeProxy);
 		QueueSubscriptionRestore();
 	}
 

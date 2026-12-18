@@ -105,8 +105,6 @@ public partial class CVCommonNode : STNode
 
 	public FlowEngineNodeEndEvent nodeEndEvent { get; set; }
 
-	protected string NodeKey => $"{NodeID}:{m_zIndex}";
-
 	protected virtual void OnNodeNameChanged(string oldValue, string newValue)
 	{
 	}
@@ -252,15 +250,6 @@ public partial class CVCommonNode : STNode
 	protected STNodeEditText<string> CreateStringControl(Rectangle rect, string text, string value)
 	{
 		return CreateControl(typeof(STNodeEditText<string>), rect, text, value);
-	}
-
-	protected STNodeDevText CreateTextControl(Rectangle rect, string value)
-	{
-		STNodeDevText sTNodeDevText = new STNodeDevText();
-		sTNodeDevText.Text = value;
-		sTNodeDevText.DisplayRectangle = rect;
-		base.Controls.Add(sTNodeDevText);
-		return sTNodeDevText;
 	}
 
 	protected override void OnOwnerChanged()

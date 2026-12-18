@@ -1,7 +1,6 @@
 using System.ComponentModel;
 using System.Drawing;
 using FlowEngineLib.Base;
-using log4net;
 using ST.Library.UI;
 using ST.Library.UI.NodeEditor;
 
@@ -10,8 +9,6 @@ namespace FlowEngineLib.Node.Spectrum;
 [STNode("光谱仪", CategoryOrder = 500)]
 public class SpectrumNode : CVBaseServerNode
 {
-	private static readonly ILog logger = LogManager.GetLogger(typeof(SpectrumNode));
-
 	private SPCommCmdType _Cmd;
 
 	private float _Temp;

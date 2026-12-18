@@ -48,15 +48,6 @@ public class DeviceNode
 		OwnerNode = node;
 	}
 
-	public void SetCode(string deviceCode, string serviceCode)
-	{
-		_DeviceCode = deviceCode;
-		if (Service != null)
-		{
-			Service.SetCode(serviceCode);
-		}
-	}
-
 	public virtual string GetKey() => GetKey(Service?.GetKey(), DeviceCode);
 
 	internal static string GetKey(string serviceKey, string deviceCode)
@@ -66,12 +57,6 @@ public class DeviceNode
 			return $"{serviceKey}.{deviceCode}";
 		}
 		return string.Empty;
-	}
-
-	public void Update(DeviceNode deviceNode)
-	{
-		_DeviceCode = deviceNode.DeviceCode;
-		Service.Update(deviceNode.Service);
 	}
 
 	public void Update(MQTTDeviceInfo deviceNode)

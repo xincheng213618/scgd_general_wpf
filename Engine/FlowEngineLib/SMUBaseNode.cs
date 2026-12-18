@@ -45,8 +45,6 @@ public class SMUBaseNode : CVBaseServerNode, ICVLoopNextNode
 
 	protected STNodeEditText<string> m_ctrl_channel;
 
-	protected STNodeEditText<bool> m_ctrl_closeOut;
-
 	protected string loopName;
 
 	protected SMUChannelType _channel;
@@ -149,7 +147,7 @@ public class SMUBaseNode : CVBaseServerNode, ICVLoopNextNode
 		custom_item.Y += 25;
 		m_ctrl_lpName = CreateStringControl(custom_item, "LoopName:", loopName);
 		custom_item.Y += 25;
-		m_ctrl_closeOut = CreateControl(typeof(STNodeEditText<bool>), custom_item, "关闭输出:", _IsCloseOutput);
+		CreateControl(typeof(STNodeEditText<bool>), custom_item, "关闭输出:", _IsCloseOutput);
 	}
 
 	protected virtual void updateUI()

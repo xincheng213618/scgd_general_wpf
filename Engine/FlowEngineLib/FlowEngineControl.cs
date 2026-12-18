@@ -125,16 +125,6 @@ public partial class FlowEngineControl : IDisposable, INotifyPropertyChanged
 		}
 	}
 
-	public bool IsStartNodeReady(string name)
-	{
-		lock (stateLock)
-		{
-			return name != null
-				&& startNodeNames.TryGetValue(name, out BaseStartNode startNode)
-				&& IsStartReady(startNode);
-		}
-	}
-
 	public bool CanStartNode(string name)
 	{
 		lock (stateLock)

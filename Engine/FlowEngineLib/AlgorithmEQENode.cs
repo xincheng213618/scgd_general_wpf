@@ -1,6 +1,5 @@
 using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
-using log4net;
 using ST.Library.UI.NodeEditor;
 
 namespace FlowEngineLib;
@@ -9,8 +8,6 @@ namespace FlowEngineLib;
 [System.Obsolete("Hidden from the node catalog; retained for loading existing flows.")]
 public class AlgorithmEQENode : CVBaseServerNodeHub
 {
-	private static readonly ILog logger = LogManager.GetLogger(typeof(AlgorithmEQENode));
-
 	[STNodeProperty("参数模板", "参数模板", true)]
 	public string TempName
 	{

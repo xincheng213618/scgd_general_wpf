@@ -1,5 +1,4 @@
 using System;
-using System.ComponentModel;
 using System.Windows.Forms;
 using FlowEngineLib.Base;
 
@@ -8,8 +7,6 @@ namespace FlowEngineLib.Node.Camera;
 public class FormLVCameraProperty : Form, ILoopFormProperty
 {
 	private DialogLoopProperty<CameraNodeProperty> dialog;
-
-	private IContainer components;
 
 	private Button button_del;
 
@@ -127,15 +124,6 @@ public class FormLVCameraProperty : Form, ILoopFormProperty
 	{
 		CameraNodeProperty pm = BuildProperty();
 		dialog.Insert(pm);
-	}
-
-	protected override void Dispose(bool disposing)
-	{
-		if (disposing && components != null)
-		{
-			components.Dispose();
-		}
-		base.Dispose(disposing);
 	}
 
 	private void InitializeComponent()

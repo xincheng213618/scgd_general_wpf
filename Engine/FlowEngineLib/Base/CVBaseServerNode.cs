@@ -136,11 +136,6 @@ public class CVBaseServerNode : CVDeviceNode
 		Init();
 	}
 
-	protected CVBaseServerNode(string title, string nodeType)
-		: this(title, nodeType, "S01", "DEV01")
-	{
-	}
-
 	private void Init()
 	{
 		m_in_text = "IN";
@@ -608,7 +603,7 @@ public class CVBaseServerNode : CVDeviceNode
 				|| !cVTransByEvent.TryGetActionCommand(statusEvent.MsgID, out CVBaseEventCmd pendingCommand)
 				|| pendingCommand.RemoteResult?.CanAccept(statusEvent) == false)
 				return false;
-			CVServerResponse cVServerResponse = BuildServerResponse(cVTransByEvent, statusEvent);
+			CVServerResponse cVServerResponse = BuildServerResponse(statusEvent);
 			cVServerResponse.HasExplicitCode = statusEvent.HasExplicitCode;
 			if (cVServerResponse.Status != ActionStatusEnum.Pending
 				&& cVTransByEvent.TryTakeActionCommand(
@@ -725,9 +720,8 @@ public class CVBaseServerNode : CVDeviceNode
 		return null;
 	}
 
-	private CVServerResponse BuildServerResponse(CVTransAction trans, CVBaseDataFlowResp statusEvent)
+	private static CVServerResponse BuildServerResponse(CVBaseDataFlowResp statusEvent)
 	{
-		CVServerResponse cVServerResponse = null;
 		if (statusEvent.Code == 0)
 		{
 			return new CVServerResponse(statusEvent.MsgID, ActionStatusEnum.Finish, statusEvent.Message, statusEvent.EventName, statusEvent.Data);

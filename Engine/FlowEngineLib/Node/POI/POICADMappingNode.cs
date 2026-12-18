@@ -1,13 +1,10 @@
 using FlowEngineLib.Base;
-using log4net;
 using ST.Library.UI.NodeEditor;
 
 namespace FlowEngineLib.Node.POI;
 
 public class POICADMappingNode : CVBaseServerNode
 {
-	private static readonly ILog logger = LogManager.GetLogger(typeof(POICADMappingNode));
-
 	private string _TemplateName;
 
 	private POIBuildType _MappingType;

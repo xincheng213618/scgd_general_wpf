@@ -1,5 +1,4 @@
 using System;
-using System.ComponentModel;
 using System.Windows.Forms;
 using FlowEngineLib.Base;
 
@@ -8,8 +7,6 @@ namespace FlowEngineLib.Node.Algorithm;
 public class FormAlgorithmProperty : Form, ILoopFormProperty
 {
 	private DialogLoopProperty<AlgorithmNodeProperty> dialog;
-
-	private IContainer components;
 
 	private DataGridView dataGridView1;
 
@@ -128,15 +125,6 @@ public class FormAlgorithmProperty : Form, ILoopFormProperty
 		label_poi.Visible = enable;
 		label5.Visible = enable;
 		textBox_poi.Visible = enable;
-	}
-
-	protected override void Dispose(bool disposing)
-	{
-		if (disposing && components != null)
-		{
-			components.Dispose();
-		}
-		base.Dispose(disposing);
 	}
 
 	private void InitializeComponent()

@@ -15,7 +15,6 @@
 		<PackageReference Include="log4net" Version="3.6.0" />
 		<PackageReference Include="MQTTnet" Version="5.2.0.1603" />
 		<PackageReference Include="Newtonsoft.Json" Version="13.0.4" />
-		<PackageReference Include="CsvHelper" Version="33.1.0" />
 	</ItemGroup>
 	<ItemGroup>
 	  <ProjectReference Include="..\ST.Library.UI\ST.Library.UI.csproj" />

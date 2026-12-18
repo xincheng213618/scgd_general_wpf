@@ -15,24 +15,6 @@ public class ServiceNode
 		MQTTServices = new Dictionary<string, MQTTServiceInfo>();
 	}
 
-	public void AddMQTTService(MQTTServiceInfo service)
-	{
-		string serviceCode = service.ServiceCode;
-		if (!string.IsNullOrEmpty(serviceCode) && !MQTTServices.ContainsKey(serviceCode))
-		{
-			MQTTServices.Add(serviceCode, service);
-		}
-	}
-
-	public MQTTServiceInfo GetService(string serviceCode)
-	{
-		if (MQTTServices.ContainsKey(serviceCode))
-		{
-			return MQTTServices[serviceCode];
-		}
-		return null;
-	}
-
 	public void AddMQTTService(CVBaseServerNode service)
 	{
 		string code = service.NodeName;

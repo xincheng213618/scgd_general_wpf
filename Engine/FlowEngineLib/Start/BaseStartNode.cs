@@ -26,8 +26,6 @@ public abstract class BaseStartNode : CVTerminalNode, IDisposable
 
 	protected Dictionary<string, List<CVBaseServerNode>> topicServer;
 
-	protected Dictionary<string, List<CVServiceProxy>> topicServerProxy;
-
 	private readonly object topicSubscriptionsLock = new object();
 
 	private int topicSubscriptionVersion;
@@ -64,7 +62,6 @@ public abstract class BaseStartNode : CVTerminalNode, IDisposable
 	{
 		LoopNum = loopNum;
 		topicServer = new Dictionary<string, List<CVBaseServerNode>>();
-		topicServerProxy = new Dictionary<string, List<CVServiceProxy>>();
 	}
 
 	protected override void OnCreate()
@@ -326,37 +323,11 @@ public abstract class BaseStartNode : CVTerminalNode, IDisposable
 		}
 	}
 
-	public virtual void DoSubscribe(string topic, CVServiceProxy serverNodeProxy)
-	{
-		if (string.IsNullOrWhiteSpace(topic) || serverNodeProxy == null)
-		{
-			return;
-		}
-		lock (topicSubscriptionsLock)
-		{
-			if (topicServerProxy.ContainsKey(topic))
-			{
-				List<CVServiceProxy> list = topicServerProxy[topic];
-				if (!list.Contains(serverNodeProxy))
-				{
-					list.Add(serverNodeProxy);
-				}
-				return;
-			}
-			List<CVServiceProxy> list2 = new List<CVServiceProxy>();
-			list2.Add(serverNodeProxy);
-			topicServerProxy.Add(topic, list2);
-			Interlocked.Increment(ref topicSubscriptionVersion);
-		}
-	}
-
 	protected (int Version, string[] Topics) GetTopicSubscriptionsSnapshot()
 	{
 		lock (topicSubscriptionsLock)
 		{
-			return (
-				topicSubscriptionVersion,
-				topicServer.Keys.Concat(topicServerProxy.Keys).Distinct(StringComparer.Ordinal).ToArray());
+			return (topicSubscriptionVersion, topicServer.Keys.ToArray());
 		}
 	}
 
@@ -366,16 +337,6 @@ public abstract class BaseStartNode : CVTerminalNode, IDisposable
 		{
 			return topicServer.TryGetValue(topic, out List<CVBaseServerNode> subscribers)
 				? new List<CVBaseServerNode>(subscribers)
-				: null;
-		}
-	}
-
-	protected List<CVServiceProxy> GetServiceProxySubscribersSnapshot(string topic)
-	{
-		lock (topicSubscriptionsLock)
-		{
-			return topicServerProxy.TryGetValue(topic, out List<CVServiceProxy> subscribers)
-				? new List<CVServiceProxy>(subscribers)
 				: null;
 		}
 	}
@@ -451,7 +412,6 @@ public abstract class BaseStartNode : CVTerminalNode, IDisposable
 		lock (topicSubscriptionsLock)
 		{
 			topicServer.Clear();
-			topicServerProxy.Clear();
 			Interlocked.Increment(ref topicSubscriptionVersion);
 		}
 		Ready = false;

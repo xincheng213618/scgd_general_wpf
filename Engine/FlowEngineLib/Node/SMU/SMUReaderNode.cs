@@ -1,5 +1,4 @@
 using FlowEngineLib.Base;
-using log4net;
 using ST.Library.UI.NodeEditor;
 
 namespace FlowEngineLib.Node.SMU;
@@ -7,8 +6,6 @@ namespace FlowEngineLib.Node.SMU;
 [STNode("源表", CategoryOrder = 400)]
 public class SMUReaderNode : CVBaseServerNode
 {
-	private static readonly ILog logger = LogManager.GetLogger(typeof(SMUReaderNode));
-
 	private int _WaitTime;
 
 	private STNodeEditText<int> m_ctrl_time;

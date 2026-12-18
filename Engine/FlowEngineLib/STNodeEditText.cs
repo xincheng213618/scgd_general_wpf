@@ -1,4 +1,3 @@
-using System;
 using System.Collections.Generic;
 using System.Drawing;
 using System.Drawing.Drawing2D;
@@ -30,22 +29,12 @@ public class STNodeEditText<T> : STNodeControl
 		}
 	}
 
-	public event EventHandler ValueChanged;
-
 	public STNodeEditText()
 	{
 		_Value = default(T);
 		if (typeof(T).IsEnum)
 		{
 			_IsLang = true;
-		}
-	}
-
-	protected virtual void OnValueChanged(EventArgs e)
-	{
-		if (this.ValueChanged != null)
-		{
-			this.ValueChanged(this, e);
 		}
 	}
 

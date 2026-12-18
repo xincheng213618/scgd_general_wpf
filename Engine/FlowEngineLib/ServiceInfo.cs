@@ -21,11 +21,6 @@ public class ServiceInfo
 		_ServiceCode = serviceCode;
 	}
 
-	public void SetCode(string serviceCode)
-	{
-		_ServiceCode = serviceCode;
-	}
-
 	public virtual string GetKey() => GetKey(ServiceType, _ServiceCode);
 
 	internal static string GetKey(string serviceType, string serviceCode)
@@ -35,11 +30,6 @@ public class ServiceInfo
 			return $"{serviceType}.{serviceCode}";
 		}
 		return string.Empty;
-	}
-
-	public virtual void Update(ServiceInfo service)
-	{
-		_ServiceCode = service.ServiceCode;
 	}
 
 	public void Update(string serviceCode, string token)
