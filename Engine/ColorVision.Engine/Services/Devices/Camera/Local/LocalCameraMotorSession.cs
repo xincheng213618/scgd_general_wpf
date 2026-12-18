@@ -661,7 +661,7 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
         Check(native.Aperture(handle, (float)aperture, settings.Timeout), "设置本地镜头光圈");
     }
 
-    internal LocalAutoFocusResult AutoFocus(IntPtr cameraHandle, LocalAutoFocusSettings focus, float exposure, float gain, CancellationToken token,
+    internal LocalAutoFocusResult AutoFocus(IntPtr cameraHandle, LocalAutoFocusSettings focus, float exposure, float gain, CancellationToken token, out JObject? mappingSnapshot,
         Action<LocalAutoFocusFrame>? preview = null, Action<int, double?, double?>? progress = null, bool includeVid = true,
         bool previewBestPosition = false)
     {
@@ -672,6 +672,8 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
         token.ThrowIfCancellationRequested();
         var watch = Stopwatch.StartNew();
         var vidMapping = includeVid ? ReadVidMapping(settings) : null;
+        // Only full autofocus with VID defers the final result until the camera ROI has been restored.
+        mappingSnapshot = focus.FineOnly ? null : vidMapping;
         focus.Remaining(watch.ElapsedMilliseconds, token, "准备自动对焦");
         native.PrepareFocus(cameraHandle, exposure, gain);
         // Record the start position and let searches that depend on it plan their first move.
@@ -775,8 +777,11 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
 
         if (vidMapping != null && focus.UseMotorReadbackForVid)
             result = result with { ActualPosition = ReadFocusPosition("读取对焦完成后的电机实际位置") };
-        result = result with { VidPosition = ConvertVid(vidMapping, result.MotorPosition) };
-        progress?.Invoke(result.MotorPosition, result.VidPosition, null);
+        if (mappingSnapshot == null)
+        {
+            result = result with { VidPosition = ConvertVid(vidMapping, result.MotorPosition) };
+            progress?.Invoke(result.MotorPosition, result.VidPosition, null);
+        }
         long totalMs = watch.ElapsedMilliseconds;
         MQTTServiceBase.log.Info(FormattableString.Invariant($"[LocalAutoFocusTiming] Port={settings.Port} HardwareRoiTest={focus.UseHardwareFocusRoiTest} StartPosition={initialPosition} Samples={result.Samples} MovementMs={movementMs:F3} EvaluationWithPreviewMs={evaluationMs:F3} TotalMs={totalMs}"));
         if (previewBestPosition && preview != null)
@@ -808,7 +813,7 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
         catch (Exception error) { throw new InvalidOperationException(VidMappingError, error); }
     }
 
-    private static double? ConvertVid(JObject? mapping, int position)
+    internal static double? ConvertVid(JObject? mapping, int position)
     {
         if (mapping == null) return null;
         try { return VidMappingCoefficients.Evaluate(mapping, position); }

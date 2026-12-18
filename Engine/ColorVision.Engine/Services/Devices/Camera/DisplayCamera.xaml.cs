@@ -95,6 +95,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
         [PropertyVisibility(nameof(UseLocalCamera))]
         public bool UseMotorReadbackForVid { get; set; } = true;
 
+        [Category("AcquisitionDisplay"), LocalizedDisplayName("CameraFocus_UniquePosition")]
+        [LocalizedDescription("CameraFocus_UniquePositionHint")]
+        [PropertyVisibility(nameof(UseLocalCamera))]
+        public bool UseUniqueAutoFocusPosition { get; set; }
+
         [Category("AcquisitionDisplay"), LocalizedDisplayName("Focus_Edit_FitMode")]
         [LocalizedDescription("Focus_Edit_FitModeHint")]
         [PropertyVisibility(nameof(UseLocalCamera))]

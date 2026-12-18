@@ -15,6 +15,7 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
 {
     internal bool FineOnly { get; init; }
     internal bool UseMotorReadbackForVid { get; init; } = true;
+    internal bool UseUniqueAutoFocusPosition { get; init; }
     internal FocusFitMode FitMode { get; init; } = FocusFitMode.FullRangeQuadratic;
     internal const double DefaultFitScoreTolerancePercent = 1;
     internal double FitScoreTolerancePercent { get; init; } = DefaultFitScoreTolerancePercent;
@@ -34,6 +35,7 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
     internal LocalAutoFocusSettings WithCameraPreferences(DisplayCameraConfig display) => this with
     {
         UseMotorReadbackForVid = display.UseMotorReadbackForVid,
+        UseUniqueAutoFocusPosition = display.UseUniqueAutoFocusPosition,
         FitMode = display.FocusFitMode,
         FitScoreTolerancePercent = display.FitScoreTolerancePercent
     };
@@ -85,6 +87,9 @@ internal sealed record LocalAutoFocusResult(int Position, double Score, int Samp
     internal LocalFocusVerification? Verification { get; init; }
     internal int? ActualPosition { get; init; }
     internal int MotorPosition => ActualPosition ?? Position;
+    // Keep the measured curve, selected target and drive readback independent of the VID output.
+    internal int? VidPointOverride { get; init; }
+    internal int ResultPosition => VidPointOverride ?? MotorPosition;
     internal double? VidPosition { get; init; }
 }
 

@@ -2872,6 +2872,8 @@
   <data name="CameraFocusChart_Position" xml:space="preserve"><value>电机位置</value></data>
   <data name="CameraFocusChart_Score" xml:space="preserve"><value>评价值</value></data>
   <data name="CameraFocus_UseMotorReadbackForVid" xml:space="preserve"><value>VID 使用电机到位读数</value></data>
+  <data name="CameraFocus_UniquePosition" xml:space="preserve"><value>对焦点去重（24 小时）</value></data>
+  <data name="CameraFocus_UniquePositionHint" xml:space="preserve"><value>默认关闭。开启后，若本相机最近 24 小时已用过最终对焦点，则选用范围内最近的空闲坐标换算 VID。不会移动电机。关闭时仍记录历史。</value></data>
   <data name="CameraFocus_UseMotorReadbackForVidHint" xml:space="preserve"><value>默认开启。开启时，本地对焦结束后读取电机实际坐标来换算 VID。关闭时，使用对焦选中的目标坐标。下次对焦生效。</value></data>
   <data name="CameraFocusChart_AutoSave" xml:space="preserve"><value>自动保存对焦结果</value></data>
   <data name="CameraFocusChart_AutoSaveHint" xml:space="preserve"><value>本地自动聚焦或微对焦成功后，保存最佳位置的标记图、对焦曲线和采样 CSV。</value></data>

@@ -81,6 +81,9 @@ internal sealed class LocalCameraMotorExecution : FlowLocalExecution
             throw new OperationCanceledException("流程已停止，本地电机结果不再交接。");
         if (!string.Equals(action.SerialNumber, serialNumber, StringComparison.Ordinal))
             throw new InvalidOperationException("本地电机结果与当前流程批次不匹配。");
+        // The flow serializer reads Position. Keep the search result used by logging and the chart intact.
+        if (result is LocalAutoFocusResult { VidPointOverride: int position } focus)
+            return focus with { Position = position };
         return result ?? throw new InvalidOperationException("本地相机电机操作尚未完成。");
     }
 

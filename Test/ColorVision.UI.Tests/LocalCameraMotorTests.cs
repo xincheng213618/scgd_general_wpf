@@ -1097,6 +1097,55 @@ public class LocalCameraMotorTests
     }
 
     [Fact]
+    public void DuplicateVidChangesOnlyTheFinalReportedPointAfterReadback()
+    {
+        string path = Path.GetTempFileName();
+        var config = Configuration();
+        config.MotorConfig.VID.IsUseVID = true;
+        config.MotorConfig.VID.MappingFileName = path;
+        var moves = new List<int>();
+        var native = new FakeMotor { MoveResponse = position => { moves.Add(position); return 1; } };
+        native.PositionResponse = () => (native.Position + 7, 1);
+        try
+        {
+            File.WriteAllText(path, """{"a":0,"b":0,"c":1,"d":10}""");
+            using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), config,
+                motorNative: native, vidHistory: new AutoFocusVidHistory(path + ".db"));
+            session.Open("history-camera", TakeImageMode.Measure_Normal, 16);
+            var original = session.AutoFocus(Settings(), 10, 1);
+            var originalMoves = moves.ToArray();
+            moves.Clear();
+            int reads = native.PositionReads;
+            var updates = new List<(int Position, double? Vid, double? Score)>();
+            var options = Settings() with { UseUniqueAutoFocusPosition = true };
+            var adjusted = session.AutoFocus(options, 10, 1, progress: (p, v, s) =>
+            {
+                if (updates.Count == 0) File.WriteAllText(path, """{"a":0,"b":0,"c":1,"d":1000}""");
+                updates.Add((p, v, s));
+            });
+            Assert.Equal(originalMoves, moves);
+            Assert.Equal(2, native.PositionReads - reads);
+            Assert.Equal(original.Samples, adjusted.Samples);
+            Assert.Equal(original.Score, adjusted.Score);
+            Assert.Equal(original.Verification, adjusted.Verification);
+            Assert.Equal(original.Position, native.Position);
+            Assert.Equal(original.Position + 7, adjusted.ActualPosition);
+            Assert.Equal(original.MotorPosition + 1, adjusted.ResultPosition);
+            Assert.Equal(adjusted.ResultPosition + 10, adjusted.VidPosition);
+            Assert.Equal((adjusted.ResultPosition, adjusted.VidPosition, (double?)null), updates[^1]);
+            Assert.Equal(original.Samples, updates.Count(update => update.Score.HasValue));
+            var micro = session.AutoFocus(options with { FineOnly = true }, 10, 1);
+            Assert.Null(micro.VidPointOverride);
+            Assert.Equal(micro.MotorPosition + 1000, micro.VidPosition);
+            var calibration = session.AutoFocus(options, 10, 1, includeVid: false);
+            Assert.Null(calibration.VidPosition);
+            Assert.Null(calibration.VidPointOverride);
+            Assert.Equal(original.MotorPosition - 1, session.AutoFocus(options, 10, 1).ResultPosition);
+        }
+        finally { File.Delete(path); File.Delete(path + ".db"); }
+    }
+
+    [Fact]
     public void AutoFocusUsesOneVidMappingWhenTheCalibrationFileIsReplaced()
     {
         string path = Path.GetTempFileName();
@@ -1106,7 +1155,8 @@ public class LocalCameraMotorTests
         try
         {
             File.WriteAllText(path, """{"a":0,"b":0,"c":1,"d":10}""");
-            using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), config, motorNative: new FakeMotor());
+            using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), config,
+                motorNative: new FakeMotor(), vidHistory: new AutoFocusVidHistory(path + ".db"));
             session.Open("camera", TakeImageMode.Measure_Normal, 16);
 
             var updates = new List<(int Position, double? Vid)>();
@@ -1123,7 +1173,7 @@ public class LocalCameraMotorTests
             var nextRun = session.AutoFocus(Settings(), 10, 1);
             Assert.Equal(nextRun.Position + 1000, nextRun.VidPosition);
         }
-        finally { File.Delete(path); }
+        finally { File.Delete(path); File.Delete(path + ".db"); }
     }
 
     [Theory]
@@ -1150,7 +1200,8 @@ public class LocalCameraMotorTests
                 operations.Add("read");
                 return initial ? (native.Position, 1) : (native.Position + 7, readbackCode);
             };
-            using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), config, motorNative: native);
+            using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), config,
+                motorNative: native, vidHistory: new AutoFocusVidHistory(path + ".db"));
             session.Open("camera", TakeImageMode.Measure_Normal, 16);
             Assert.Equal("read", Assert.Single(operations));
             Assert.Equal(425, config.MotorConfig.Readout.Position);
@@ -1188,7 +1239,7 @@ public class LocalCameraMotorTests
             Assert.Equal($"move:{native.Position}", operations[lastAction]);
             if (useReadback) Assert.Equal("read", operations[^1]);
         }
-        finally { File.Delete(path); }
+        finally { File.Delete(path); File.Delete(path + ".db"); }
     }
 
     [Fact]

@@ -365,7 +365,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 }
                 // Only the camera card needs to distinguish the selected target from a drive readback.
                 if (panelResult) return result;
-                return new { Position = result.MotorPosition, result.Score, result.Samples, result.TotalTime, result.VidPosition };
+                return new { Position = result.ResultPosition, result.Score, result.Samples, result.TotalTime, result.VidPosition };
             });
         }
 

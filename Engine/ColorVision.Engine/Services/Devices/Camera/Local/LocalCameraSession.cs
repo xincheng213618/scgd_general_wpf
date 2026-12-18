@@ -5,6 +5,7 @@ using ColorVision.Engine.Services.Devices.Camera.Video;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using log4net;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
@@ -71,6 +72,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         private bool nativeClosePending;
         private readonly Func<MotorConfig> getMotorConfig;
         private readonly LocalCameraMotorSession motor;
+        private readonly AutoFocusVidHistory vidHistory;
         private readonly Action<int?, double?> publishMotorPosition;
         private volatile string? motorOpenFailure;
         private readonly object focusSync = new();
@@ -80,6 +82,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
 
         public LocalCameraSession(DeviceCamera device)
         {
+            vidHistory = AutoFocusVidHistory.Local;
             native = new LocalCameraNative(device);
             backend = device.CameraBackend;
             ensureAvailable = device.EnsureLocalCameraAvailable;
@@ -100,9 +103,10 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             motor = new LocalCameraMotorSession(new LocalCameraMotorNative(() => OpenedPreviewColorOrder == CameraPreviewColorOrder.Rgb));
         }
 
-        internal LocalCameraSession(ILocalCameraNative native, CameraBackendState backend, ConfigCamera? config = null, Action? saveConfig = null, Action<string?>? ensureAvailable = null, Func<bool>? getUseHikMvs = null, Func<int>? getHikBayerQuality = null, Func<bool>? getHikOutputBgr = null, Action? ensureLicenseAvailable = null, Func<string, string>? resolveCameraId = null, ILocalCameraMotorNative? motorNative = null, Action<bool>? measurementAvailabilityChanged = null)
+        internal LocalCameraSession(ILocalCameraNative native, CameraBackendState backend, ConfigCamera? config = null, Action? saveConfig = null, Action<string?>? ensureAvailable = null, Func<bool>? getUseHikMvs = null, Func<int>? getHikBayerQuality = null, Func<bool>? getHikOutputBgr = null, Action? ensureLicenseAvailable = null, Func<string, string>? resolveCameraId = null, ILocalCameraMotorNative? motorNative = null, Action<bool>? measurementAvailabilityChanged = null, AutoFocusVidHistory? vidHistory = null)
         {
             this.native = native;
+            this.vidHistory = vidHistory ?? AutoFocusVidHistory.Local;
             this.backend = backend;
             this.ensureAvailable = ensureAvailable ?? (_ => backend.EnsureLocalAvailable());
             this.ensureLicenseAvailable = ensureLicenseAvailable ?? (() => { });
@@ -784,16 +788,23 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 string stepDetails = !settings.FineOnly && settings.Method == FindFuncModel.FindMaxDiff
                     ? FormattableString.Invariant($" MaxDiffStep={settings.MaxDiffStep:R} FitScoreTolerancePercent={settings.FitScoreTolerancePercent:R} FitMode={settings.FitMode}") : string.Empty;
                 log.Info(FormattableString.Invariant($"[LocalAutoFocus] Begin Camera={OpenedCameraId} Method={settings.Method} FineOnly={settings.FineOnly} Evaluation={settings.Evaluation} Range=[{settings.Minimum},{settings.Maximum}] InitialStep={settings.InitialStep} FineStep={settings.FineStep} Reduction={settings.Reduction} StopStep={settings.StopStep} MinimumScore={settings.MinimumScore} TimeoutMs={settings.Timeout} ExposureMs={exposure} Gain={gain} Preview={preview != null}{roiDetails}{stepDetails} ScoreModel=FocusV1"));
+                JObject? mapping = null;
                 var result = settings.UseHardwareFocusRoiTest ? RunHardwareFocusRoiTest(manager, RunFocus, cancellation.Token) : RunFocus();
-                string vidDetails = result.ActualPosition is int actualPosition
-                    ? FormattableString.Invariant($" ActualPosition={actualPosition} VidMm={result.VidPosition:R} VidSource=ActualPosition")
-                    : result.VidPosition is double vid ? FormattableString.Invariant($" VidMm={vid:R} VidSource=TargetPosition") : string.Empty;
+                if (mapping != null)
+                {
+                    result = vidHistory.ResolveAndRecord(OpenedCameraId!, settings, result, mapping, cancellation.Token);
+                    progress?.Invoke(result.ResultPosition, result.VidPosition, null);
+                }
+                string vidSource = result.VidPointOverride.HasValue ? "ResultPosition" : result.ActualPosition.HasValue ? "ActualPosition" : "TargetPosition";
+                string vidDetails = result.ActualPosition is int actualPosition ? $" ActualPosition={actualPosition}" : string.Empty;
+                if (result.VidPosition is double vid)
+                    vidDetails += FormattableString.Invariant($" VidMm={vid:R} VidSource={vidSource}");
                 if (result.Boundary != FocusBoundary.None)
                     log.Warn(FormattableString.Invariant($"[LocalAutoFocus] SearchBoundary Camera={OpenedCameraId} Boundary={result.Boundary} Position={result.Position} TemplateRange=[{settings.Minimum},{settings.Maximum}] FineOnly={settings.FineOnly} Score={result.Score}{vidDetails}"));
                 log.Info(FormattableString.Invariant($"[LocalAutoFocus] Completed Camera={OpenedCameraId} Position={result.Position} Score={result.Score} Samples={result.Samples} TotalMs={result.TotalTime}{vidDetails}{roiDetails}"));
                 return result;
 
-                LocalAutoFocusResult RunFocus() => motor.AutoFocus(manager, settings, exposure, gain, cancellation.Token, preview, progress,
+                LocalAutoFocusResult RunFocus() => motor.AutoFocus(manager, settings, exposure, gain, cancellation.Token, out mapping, preview, progress,
                     includeVid, previewBestPosition);
             }
             catch (OperationCanceledException) { log.Info($"[LocalAutoFocus] Stopped Camera={OpenedCameraId}"); throw; }

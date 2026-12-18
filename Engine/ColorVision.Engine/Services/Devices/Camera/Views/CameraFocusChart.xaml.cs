@@ -41,7 +41,7 @@ public partial class CameraFocusChart : UserControl
 
     private const double VideoWindowSeconds = 30;
     private const double VideoSampleInterval = 0.2;
-    private readonly List<Coordinates> focusSamples = new();
+    private readonly List<KeyValuePair<int, double>> focusSamples = new();
     private readonly Queue<Coordinates> videoSamples = new();
     private readonly Stopwatch videoClock = new();
     private readonly DispatcherTimer redrawTimer;
@@ -174,7 +174,7 @@ public partial class CameraFocusChart : UserControl
         if (mode == ChartMode.AutoFocus)
         {
             SetDetailReadout(bestFocus?.VidPosition is double bestVid && bestVid == MotorVid
-                && (MotorPosition == null || bestFocus.MotorPosition == MotorPosition) ? null : currentVid);
+                && (MotorPosition == null || bestFocus.ResultPosition == MotorPosition) ? null : currentVid);
             return;
         }
 
@@ -363,7 +363,8 @@ public partial class CameraFocusChart : UserControl
         chart.Clear();
         Coordinates[] samples = mode == ChartMode.Video
             ? videoSamples.ToArray()
-            : focusSamples.OrderBy(sample => sample.X).ToArray();
+            : CameraFocusCurve.ResultSamples(focusSamples, bestFocus).OrderBy(sample => sample.Key)
+                .Select(sample => new Coordinates(sample.Key, sample.Value)).ToArray();
         CameraFocusCurve.AddSamples(chart, samples, showMarkers: mode == ChartMode.AutoFocus, bestFocus);
         if (mode == ChartMode.Video && samples.Length != 0)
         {

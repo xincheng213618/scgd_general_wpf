@@ -7084,6 +7084,8 @@
   <data name="CameraFocusChart_Position" xml:space="preserve"><value>馬達位置</value></data>
   <data name="CameraFocusChart_Score" xml:space="preserve"><value>評價值</value></data>
   <data name="CameraFocus_UseMotorReadbackForVid" xml:space="preserve"><value>VID 使用馬達到位讀數</value></data>
+  <data name="CameraFocus_UniquePosition" xml:space="preserve"><value>對焦點去重（24 小時）</value></data>
+  <data name="CameraFocus_UniquePositionHint" xml:space="preserve"><value>預設關閉。開啟後，若本相機最近 24 小時已用過最終對焦點，則選用範圍內最近的可用座標換算 VID。不會移動馬達。關閉時仍記錄歷程。</value></data>
   <data name="CameraFocus_UseMotorReadbackForVidHint" xml:space="preserve"><value>預設開啟。開啟時，本機對焦結束後讀取馬達實際座標來換算 VID。關閉時，使用對焦選中的目標座標。下次對焦生效。</value></data>
   <data name="CameraFocusChart_AutoSave" xml:space="preserve"><value>自動儲存對焦結果</value></data>
   <data name="CameraFocusChart_AutoSaveHint" xml:space="preserve"><value>本機自動對焦或微對焦成功後，儲存最佳位置的標記圖、對焦曲線和取樣 CSV。</value></data>

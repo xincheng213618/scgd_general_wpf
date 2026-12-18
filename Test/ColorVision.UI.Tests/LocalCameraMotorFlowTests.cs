@@ -9,6 +9,7 @@ using FlowEngineLib;
 using FlowEngineLib.Base;
 using FlowEngineLib.End;
 using Newtonsoft.Json.Linq;
+using System.IO;
 using ST.Library.UI.NodeContainer;
 using ST.Library.UI.NodeEditor;
 using System.Reflection;
@@ -121,6 +122,28 @@ public class LocalCameraMotorFlowTests
         }
     }
 
+    [Fact]
+    public async Task FlowReturnsTheReportedPositionWithoutMovingToIt()
+    {
+        string path = Path.GetTempFileName();
+        try
+        {
+            File.WriteAllText(path, """{"a":0,"b":0,"c":1,"d":10}""");
+            using var scope = new Scope(new AutoFocusVidHistory(path + ".db"));
+            scope.Device.Config.MotorConfig.VID.IsUseVID = true;
+            scope.Device.Config.MotorConfig.VID.MappingFileName = path;
+            scope.Device.DisplayConfig.UseUniqueAutoFocusPosition = true;
+            scope.Session.Open("camera", TakeImageMode.Measure_Normal, 16);
+            var settings = LocalFlowFocus.Resolve(scope.Device, null, scope.Template.Key, false);
+            var first = scope.Session.AutoFocus(settings, 10, 1);
+            var run = await scope.Run(CamMotorRunType.自动对焦);
+            Assert.Equal(FlowStatus.Completed, run.Status);
+            Assert.Equal(first.Position, scope.Native.Position);
+            Assert.Equal(first.Position + 1, scope.Response!.Value<int>("Position"));
+        }
+        finally { File.Delete(path); File.Delete(path + ".db"); }
+    }
+
     [Theory]
     [InlineData(CamMotorRunType.焦距)]
     [InlineData(CamMotorRunType.自动对焦)]
@@ -204,7 +227,7 @@ public class LocalCameraMotorFlowTests
         internal RuntimeTestStartNode? Start { get; private set; }
         internal JObject? Response;
 
-        internal Scope()
+        internal Scope(AutoFocusVidHistory? vidHistory = null)
         {
             WpfTestHost.Invoke(() => TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false }));
             var config = LocalCameraMotorTests.Configuration();
@@ -215,7 +238,7 @@ public class LocalCameraMotorFlowTests
             Device = (DeviceCamera)RuntimeHelpers.GetUninitializedObject(typeof(DeviceCamera));
             Device.Config = config;
             Device.SysResourceModel = new SysResourceModel { Code = config.Code };
-            Session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), Backend, config, motorNative: Native);
+            Session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), Backend, config, motorNative: Native, vidHistory: vidHistory);
             typeof(DeviceCamera).GetField("<CameraBackend>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(Device, Backend);
             typeof(DeviceCamera).GetField("<LocalCameraSession>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(Device, Session);
             Template = WpfTestHost.Invoke(() =>

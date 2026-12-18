@@ -146,7 +146,9 @@ RunAll 启动时取当前启用步骤列表，依次运行。`AllowTestFailures`
 
 本地聚焦的原始 VID 默认按最终移动成功后的实际电机位置换算。对应相机启用 **使用本地相机** 时，可在 **修改配置 → 设备与连接** 关闭 **VID 使用电机到位读数**，改用对焦选中的目标位置换算。此选项自 ColorVision 1.4.17.129 起可用。
 
-在 **模组检测设置 → 图像保存** 开启 **保存 VID 对焦图像** 后，`MeasureVID` 和 LUX `T0001` 将本地聚焦的 `VID.png`、`FocusCurve.png` 和 `FocusSamples.csv` 一起归档到图像保存目录下的 SN 和测量时间文件夹。图像保存目录默认跟随结果输出目录。两图标注回包使用的 VID 及其对应的电机位置。CSV 按采样顺序记录目标位置 `MotorPosition` 和评价值 `Sharpness`，需要 ProjectARVRPro 1.1.8.110 和 ColorVision 1.4.17.127 或更高版本。支持双图的旧宿主仍可保存双图。保存失败记录日志，保留测量回包。
+若宿主开启[对焦点去重（24 小时）](../../01-user-guide/devices/camera-configuration.md#对焦点去重-24-小时)，完整自动聚焦按输出坐标换算 VID，再沿用上述单位、修正和限值。输出坐标可能与电机实际位置不同。微聚焦和直接获取位置不受影响。
+
+在 **模组检测设置 → 图像保存** 开启 **保存 VID 对焦图像** 后，`MeasureVID` 和 LUX `T0001` 将本地聚焦的 `VID.png`、`FocusCurve.png` 和 `FocusSamples.csv` 一起归档到图像保存目录下的 SN 和测量时间文件夹。图像保存目录默认跟随结果输出目录。两图标注回包使用的 VID 及对应位置。CSV 按采样顺序记录位置 `MotorPosition` 和评价值 `Sharpness`，去重仅替换选中点的坐标，保留原评分。CSV 需要 ProjectARVRPro 1.1.8.110 和 ColorVision 1.4.17.127 或更高版本。支持双图的旧宿主仍可保存双图。保存失败记录日志，保留测量回包。
 
 | `Code` | 结果 |
 | --- | --- |
