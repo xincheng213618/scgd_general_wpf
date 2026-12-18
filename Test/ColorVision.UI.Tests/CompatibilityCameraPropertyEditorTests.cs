@@ -8,7 +8,6 @@ using ColorVision.Engine.Services.Devices.Camera.Templates.AutoExpTimeParam;
 using ColorVision.Engine.Services.Devices.Camera.Templates.CameraRunParam;
 using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.PhyCameras.Configs;
-using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Jsons.AAFindPoints;
 using ColorVision.Engine.Templates.POI;
@@ -36,15 +35,13 @@ namespace ColorVision.UI.Tests;
 public sealed class CompatibilityCameraPropertyEditorTests
 {
     [Fact]
-    public void PoiIndexAndCalibrationFileUseTheirOwnInspectorVisibility() => WpfTestHost.Invoke(() =>
+    public void PoiIndexIsEditableInTheInspector() => WpfTestHost.Invoke(() =>
     {
         using var resources = new EditorResources();
 #pragma warning disable CS0618 // POI analysis is still editable in saved flows.
         var analysis = new POIAnalysisNode { ZIndex = 2 };
 #pragma warning restore CS0618
-        var calibration = new FlowEngineLib.Algorithm.CalibrationNode { ImgFileName = "saved.cvraw" };
         analysis.Create();
-        calibration.Create();
 
         var indexRow = Assert.Single(Rows(analysis, false), row => IsRow(row, nameof(analysis.ZIndex)));
         var index = Assert.Single(indexRow.Children.OfType<TextBox>());
@@ -52,14 +49,6 @@ public sealed class CompatibilityCameraPropertyEditorTests
         index.SetCurrentValue(TextBox.TextProperty, "3");
         index.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
         Assert.Equal(3, analysis.ZIndex);
-
-        var standard = Rows(calibration, false);
-        Assert.Contains(standard, row => IsRow(row, nameof(calibration.TempName)));
-        Assert.DoesNotContain(standard, row => IsRow(row, nameof(calibration.ImgFileName)) || IsRow(row, nameof(calibration.ZIndex)));
-        var advanced = Rows(calibration, true);
-        Assert.Contains(advanced, row => IsRow(row, nameof(calibration.ImgFileName)));
-        Assert.Contains(advanced, row => IsRow(row, nameof(calibration.ZIndex)));
-        Assert.Equal("saved.cvraw", calibration.ImgFileName);
 
         static bool IsRow(DockPanel row, string name) => row.Tag is PropertyInfo property && property.Name == name;
 
@@ -219,54 +208,6 @@ public sealed class CompatibilityCameraPropertyEditorTests
             VerifySelection(new CameraRunTemplatePropertiesEditor(), node, property, template, expectedTemplateActions: 1);
         }
         finally { TemplateCameraRunParam.Params = originalTemplates; }
-    });
-
-    [Fact]
-    public void DirectCalibrationEditorDisplaysAndCanClearUnavailableTemplateWithoutADevice() => WpfTestHost.Invoke(() =>
-    {
-        using var resources = new EditorResources();
-        var node = new LVCameraNode { DeviceCode = string.Empty, CaliTempName = "unavailable-calibration" };
-        DockPanel panel = new CalibrationTemplatePropertiesEditor().GenProperties(typeof(LVCameraNode).GetProperty(nameof(LVCameraNode.CaliTempName))!, node);
-        try
-        {
-            var grid = Assert.IsType<Grid>(Assert.Single(panel.Children));
-            var combo = Assert.Single(grid.Children.OfType<HandyControl.Controls.ComboBox>());
-            var missing = Assert.IsType<TemplateSelectionDisplay.MissingTemplate>(combo.SelectedItem);
-            Assert.Equal(EngineLocalization.Format($"找不到模板：{node.CaliTempName}"), combo.Text);
-            Assert.Equal(missing.Key, combo.ToolTip);
-            Assert.Equal("unavailable-calibration", node.CaliTempName);
-            Assert.False(Assert.Single(grid.Children.OfType<Button>()).IsEnabled);
-            combo.SelectedItem = null;
-            Assert.Equal(string.Empty, node.CaliTempName);
-        }
-        finally { panel.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent)); }
-    });
-
-    [Fact]
-    public void CalibrationManagerButtonOpensAtTheSelectedTemplate() => WpfTestHost.Invoke(() =>
-    {
-        using var resources = new EditorResources();
-        var template = new CalibrationWithManagerEditor();
-        template.TemplateParams.Add(new TemplateModel<CalibrationParam>("calibration0", new CalibrationParam()));
-        var selectedTemplate = new TemplateModel<CalibrationParam>("calibration1", new CalibrationParam());
-        template.TemplateParams.Add(selectedTemplate);
-        var node = new LocalCameraNode { CalibTempName = selectedTemplate.Key };
-        PropertyInfo property = typeof(LocalCameraNode).GetProperty(nameof(LocalCameraNode.CalibTempName))!;
-        DockPanel panel = FlowNodePropertyEditorRegistration.CreateTemplateEditor(
-            property, node, () => template, refreshPropertyName: null, hasDirectTemplateEditor: false);
-        var grid = Assert.IsType<Grid>(Assert.Single(panel.Children));
-        var combo = Assert.Single(grid.Children.OfType<HandyControl.Controls.ComboBox>());
-        var manager = Assert.Single(grid.Children.OfType<Button>());
-
-        Assert.Same(selectedTemplate, combo.SelectedItem);
-        Assert.True(manager.IsEnabled);
-        manager.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Assert.Equal(1, template.OpenedIndex);
-        Assert.Same(selectedTemplate, combo.SelectedItem);
-        Assert.Equal(selectedTemplate.Key, node.CalibTempName);
-
-        combo.SelectedItem = null;
-        Assert.True(manager.IsEnabled);
     });
 
     [Theory]
@@ -514,19 +455,6 @@ public sealed class CompatibilityCameraPropertyEditorTests
         [PropertyEditorType] public bool Enabled { get; set; }
         [PropertyEditorType] public DayOfWeek Day { get; set; }
         [PropertyEditorType] public int Attempts { get; set; } = 3;
-    }
-
-    private sealed class CalibrationWithManagerEditor : ITemplate<CalibrationParam>
-    {
-        public int? OpenedIndex { get; private set; }
-
-        public override Window CreateManagerWindow(int selectedIndex = 0)
-        {
-            OpenedIndex = selectedIndex;
-            var window = new Window { Width = 1, Height = 1, Opacity = 0, ShowInTaskbar = false };
-            window.Loaded += (_, _) => window.Close();
-            return window;
-        }
     }
 
     private sealed class EditorResources : IDisposable

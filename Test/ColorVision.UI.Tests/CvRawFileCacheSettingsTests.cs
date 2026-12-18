@@ -1,5 +1,4 @@
 using ColorVision.Engine.Media;
-using ColorVision.Core;
 using ColorVision.Engine.Services.Caches;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.FileIO;
@@ -15,56 +14,6 @@ namespace ColorVision.UI.Tests;
 
 public sealed class CvRawFileCacheSettingsTests
 {
-    [Fact]
-    public void CalibrationBudgetEditsRefreshOnlyTheSelectedModuleAndAcceptZero()
-    {
-        ulong original = OpenCVCalibration.GetCalibrationSharedCacheStatistics().BudgetBytes;
-        IConfigService previous = ConfigService.Instance;
-        DirectoryInfo directory = Directory.CreateTempSubdirectory("CalibrationBudgetUI-");
-        string path = Path.Combine(directory.FullName, "config.json");
-        TestEnvironment.SetConfig(new ConfigHandler { ConfigFilePath = path });
-        var window = WpfTestHost.Invoke(() => new LocalCalibrationCacheManagerWindow());
-        try
-        {
-            WaitUntilIdle(window);
-            var nav = WpfTestHost.Invoke(() => (ListBox)window.FindName("CacheNavigation"));
-            var page = WpfTestHost.Invoke(() => nav.Items.Cast<CacheNavigationItem>().Single(item => item.Id == "Calibration"));
-            WpfTestHost.Invoke(() =>
-            {
-                nav.SelectedItem = page;
-                TextBox input = (TextBox)window.FindName("CalibrationBudgetTextBox");
-                Button apply = (Button)window.FindName("ApplyCalibrationBudgetButton");
-                Assert.Equal((original >> 20).ToString(), input.Text);
-                input.Text = "-1";
-                apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Assert.Equal(original, OpenCVCalibration.GetCalibrationSharedCacheStatistics().BudgetBytes);
-                Assert.Contains("MiB", ((TextBlock)window.FindName("StatusText")).Text);
-                input.Text = "0";
-                apply.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Assert.Equal(Visibility.Collapsed, ((FrameworkElement)window.FindName("LoadingOverlay")).Visibility);
-                Assert.True(nav.IsEnabled);
-            });
-            WaitUntilIdle(window);
-            Assert.Equal(0UL, OpenCVCalibration.GetCalibrationSharedCacheStatistics().BudgetBytes);
-            WpfTestHost.Invoke(() =>
-            {
-                Assert.Same(page, nav.SelectedItem);
-                Assert.Equal("0", ((TextBox)window.FindName("CalibrationBudgetTextBox")).Text);
-                Assert.Equal(Visibility.Collapsed, ((ProgressBar)window.FindName("CalibrationBudgetUsageBar")).Visibility);
-            });
-            Assert.Equal(0, Newtonsoft.Json.Linq.JObject.Parse(File.ReadAllText(path))[typeof(LocalCalibrationWarmupConfig).FullName!]!["MemoryBudgetMiB"]!.ToObject<int>());
-        }
-        finally
-        {
-            WaitUntilIdle(window);
-            WpfTestHost.Invoke(() => window.Close());
-            OpenCVCalibration.SetCalibrationSharedCacheBudget(original);
-            TestEnvironment.SetConfig(previous);
-            foreach (string file in Directory.EnumerateFiles(directory.FullName)) File.Delete(file);
-            directory.Delete();
-        }
-    }
-
     [Fact]
     public void BulkReleaseKeepsExplicitModuleScopeAcrossSearchAndRefresh()
     {

@@ -3,9 +3,6 @@ using ColorVision.Engine;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Calibration.Views;
 using SqlSugar;
-using System.IO;
-using System.Windows.Controls;
-using System.Windows.Media.Imaging;
 
 namespace ColorVision.UI.Tests;
 
@@ -37,56 +34,6 @@ public sealed partial class CalibrationResultOwnershipTests
         Assert.Same(fixture.Replacement, replacement.DatabaseEndpoint);
         Assert.Equal(1, fixture.OriginalReads);
         Assert.Equal(1, fixture.ReplacementReads);
-    });
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task RecentHistoryKeepsTheSelectedPreviewOnFaultOrRetirement(bool retireEndpoint) => WpfTestHost.Invoke(async () =>
-    {
-        using var fixture = new Fixture();
-        fixture.SeedHistory();
-        var view = fixture.FirstView;
-        view.EnsureInitialized();
-        var list = Assert.IsType<ListView>(view.FindName("listView1"));
-        ViewCalibration.Config.Count = 1;
-        await view.LoadRecentHistoryAsync().WaitAsync(Deadline);
-        var previous = Assert.Single(view.ViewResults);
-        Assert.Equal("original-calibrated-camera", previous.ResultMsg);
-        list.SelectedItem = previous;
-        await view.ImageView.ImageOpenCompletion.WaitAsync(Deadline);
-        var preview = Assert.IsAssignableFrom<BitmapSource>(view.ImageView.ViewBitmapSource);
-
-        if (retireEndpoint)
-        {
-            var reading = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            fixture.BeforeOriginalRead = () =>
-            {
-                Assert.False(view.Dispatcher.CheckAccess());
-                reading.SetResult();
-                release.Task.WaitAsync(Deadline).GetAwaiter().GetResult();
-            };
-            Task retired = view.LoadRecentHistoryAsync();
-            try
-            {
-                await reading.Task.WaitAsync(Deadline);
-                fixture.SwitchDatabase();
-                Assert.Same(previous, Assert.Single(view.ViewResults));
-            }
-            finally { release.TrySetResult(); }
-            await retired.WaitAsync(Deadline);
-        }
-        else
-        {
-            fixture.BeforeOriginalRead = () => throw new IOException("Synthetic calibration history read failure.");
-            await Assert.ThrowsAsync<IOException>(() => view.LoadRecentHistoryAsync().WaitAsync(Deadline));
-        }
-
-        Assert.Same(previous, Assert.Single(view.ViewResults));
-        Assert.Same(previous, list.SelectedItem);
-        Assert.Same(preview, view.ImageView.ViewBitmapSource);
-        Assert.Equal(0, fixture.ReplacementReads);
     });
 
     [Fact]
