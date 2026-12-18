@@ -21,20 +21,6 @@ using System.Windows;
 
 namespace ColorVision.Engine.Services.Devices.Spectrum
 {
-    public class GetDataParam
-    {
-        [JsonProperty("IntegralTime")]
-        public float IntTime { get; set; }
-        [JsonProperty("NumberOfAverage")]
-        public int AveNum { get; set; }
-        [JsonProperty("AutoIntegration")]
-        public bool BUseAutoIntTime { get; set; }
-        [JsonProperty("SelfAdaptionInitDark")]
-        public bool SelfAdaptionInitDark { get; set; }
-
-        public bool AutoInitDark { get; set; }
-    }
-
     public class MQTTSpectrum : MQTTDeviceService<ConfigSpectrum>
     {
         private static readonly Version LastInlineResultVersion = new(4, 0, 1, 104);

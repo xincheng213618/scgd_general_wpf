@@ -23,6 +23,22 @@ namespace ColorVision.UI.Tests;
 // Protect old flow serialization/routing and the shared connection's framing, cancellation and ownership boundaries.
 public sealed class LocalPGTests
 {
+    [Fact]
+    public void BuiltInCommandMapsKeepDeviceSpecificTerminatorsAndIndependentOverrides()
+    {
+        using var scope = new DeviceScope(5555);
+        var commands = scope.Device.DService.PGCategoryLib;
+        Assert.Equal("reset\r", commands["GXCLCM"]["CM_ReSetPG"]);
+        Assert.Equal("pat {0}\r", commands["GXCLCM"]["CM_SwitchFramePG"]);
+
+        foreach (string category in new[] { "SkyCode", "COMM.GXCLCM", "COMM.SkyCode", "CH431.I2C", "GECS.V2.4" })
+        {
+            Assert.Equal("start\r", commands[category]["CM_StartPG"]);
+            Assert.Equal("frame {0}", commands[category]["CM_SwitchFramePG"]);
+            commands[category]["CM_StartPG"] = "custom";
+        }
+    }
+
     [Theory]
     [InlineData("CM_StartPG", "POWER,ON")]
     [InlineData("CM_StopPG", "POWER,OFF")]

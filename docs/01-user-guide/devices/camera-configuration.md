@@ -54,16 +54,13 @@ related: ["operations.camera","operations.physical-camera","operations.device-co
 
 最小曝光默认为 1 ms。旧配置或手动输入的最小曝光为 0 时，编辑器自动改为 1 ms，不弹窗。若默认曝光为正且小于 1 ms，则用该默认曝光作为下限。已有的正数下限和增益下限保持不变。确认保存后才写入配置。
 
-`ConfigPhyCamera.ApplyTo(ConfigCamera)` 复制通道、CFW、电机、模式、型号、采集模式、位深以及手动取图的曝光、增益范围。绑定物理相机时也会应用这两组范围。`includeCameraId` 默认 `true`，逻辑相机的 `CameraID` 是物理配置的兼容镜像；`includeCameraType` 默认 `true`。
+物理配置的“相机类型”选择型号 `CameraModel`。本地相机和当前相机服务使用型号与模式 `CameraMode` 打开相机。旧配置中的 `CameraType` 会被忽略，重新保存时省略该字段。服务 2.2.0.123 之前的实现曾按它选择模式，旧工位升级前需核对服务版本和已保存的型号、模式。只有 `CameraType` 的旧配置不能自动推导这两项。
+
+`ConfigPhyCamera.ApplyTo` 复制通道、CFW、电机、模式、型号、采集模式、位深以及手动取图的曝光、增益范围。默认同步 `CameraID`。传入 `includeCameraId: false` 时由调用方设置已核对的 ID。
 
 电机配置的“启用电机”排在最前面，关闭时隐藏电机的详细参数及 VID；开启后恢复原有参数，不清空串口、行程或映射文件。VID 同样先显示“启用 VID”，关闭时隐藏映射文件和拟合参数。显示条件使用共享属性编辑器的元数据，物理配置窗口和通用属性编辑入口保持一致；独立电机设备使用的基础配置仍直接显示其参数。相机联动 `IsCameraLinkage` 默认 `false`，不在可编辑界面显示，保留已有配置值的读取与保存兼容；它控制电机连接失败是否使相机打开失败，不是自动对焦开关。
 
-| 调用位置 | `CameraID` | `CameraType` |
-| --- | --- | --- |
-| 逻辑配置窗口选择物理相机 | 同步所选物理相机 ID，同时更新 `CameraCode` | 保留，显式传 `false` |
-| `DeviceCamera.Save()` | 同步所绑定物理相机的 ID，同一绑定也修复旧逻辑 ID | 从物理配置同步 |
-| 物理配置保存触发 `PhyCameraConfigChanged` | 从物理配置同步 | 从物理配置同步 |
-| 其它调用显式传 `includeCameraId: true` | 从物理配置同步 | 取决于 `includeCameraType` |
+在逻辑配置窗口选择物理相机只更新草稿的 `CameraCode`。确认保存时，`DeviceCamera.Save()` 按绑定的物理配置同步 ID。物理配置保存触发 `PhyCameraConfigChanged` 时也会同步。
 
 `CameraCode`/MD5 是不变的物理绑定，`CameraID` 由该物理相机持有。构造、重新关联、物理 ID 更新和设备保存均同步逻辑镜像；打开本地或服务相机时也重新读取物理 ID，避免使用旧调用参数或旧逻辑 ID。完整 `MD5(CameraID)` 必须与物理 Code 相符，不能以部分匹配或列表第一台替换绑定。已绑定设备在本地相机管理中不能独立修改 ID；未绑定的独立本地相机保留手动选择能力。
 

@@ -94,34 +94,6 @@ namespace ColorVision.Engine.Messages
             e.Handled = true;
         }
 
-        private void StackPanel_PreviewMouseLeftButtonUp(object sender, MouseButtonEventArgs e)
-        {
-            if (sender is StackPanel stackPanel  )
-            {
-                if (stackPanel.Tag is MsgReturn msgReturn)
-                {
-                    JsonSerializerSettings settings = new()
-                    {
-                        Formatting = Formatting.Indented
-                    }; 
-                    string text = JsonConvert.SerializeObject(msgReturn, settings);
-                    Common.Clipboard.SetText(text);
-                    MessageBox.Show(Application.Current.GetActiveWindow(), text, "ColorVision");
-                }
-                else if (stackPanel.Tag is MsgSend msgSend)
-                {
-                    JsonSerializerSettings settings = new()
-                    {
-                        Formatting = Formatting.Indented
-                    };
-                    string text = JsonConvert.SerializeObject(msgSend, settings);
-                    Common.Clipboard.SetText(text);
-                    MessageBox.Show(Application.Current.GetActiveWindow(), text, "ColorVision");
-
-                }
-            }
-        }
-
         private void MenuItem_Click(object sender, RoutedEventArgs e)
         {
             if (sender is MenuItem menuItem && menuItem.Tag is MsgRecord msgRecord)
@@ -142,31 +114,21 @@ namespace ColorVision.Engine.Messages
 
         private void MenuItem_Click2(object sender, RoutedEventArgs e)
         {
-            if (sender is MenuItem menuItem && menuItem.Tag is MsgRecord msgRecord)
-            {
-                JsonSerializerSettings settings = new()
-                {
-                    Formatting = Formatting.Indented
-                };
-                string text = JsonConvert.SerializeObject(msgRecord.MsgSend, settings);
-                Common.Clipboard.SetText(text);
-                MessageBox.Show(Application.Current.GetActiveWindow(), text, "ColorVision");
-            }
-
+            if (sender is MenuItem { Tag: MsgRecord record })
+                ShowMessage(record.MsgSend);
         }
 
         private void MenuItem_Click3(object sender, RoutedEventArgs e)
         {
-            if (sender is MenuItem menuItem && menuItem.Tag is MsgRecord msgRecord)
-            {
-                JsonSerializerSettings settings = new()
-                {
-                    Formatting = Formatting.Indented
-                };
-                string text = JsonConvert.SerializeObject(msgRecord.MsgReturn, settings);
-                Common.Clipboard.SetText(text);
-                MessageBox.Show(Application.Current.GetActiveWindow(), text, "ColorVision");
-            }
+            if (sender is MenuItem { Tag: MsgRecord record })
+                ShowMessage(record.MsgReturn);
+        }
+
+        private static void ShowMessage(IMsg? message)
+        {
+            string text = JsonConvert.SerializeObject(message, Formatting.Indented);
+            Common.Clipboard.SetText(text);
+            MessageBox.Show(Application.Current.GetActiveWindow(), text, "ColorVision");
         }
 
         private void MenuItem_Click4(object sender, RoutedEventArgs e)
@@ -191,37 +153,17 @@ namespace ColorVision.Engine.Messages
             }
         }
 
-        private void Button_Click_1(object sender, RoutedEventArgs e)
-        {
-            JsonSerializerSettings settings = new()
-            {
-                Formatting = Formatting.Indented
-            };
-            string text = JsonConvert.SerializeObject(MsgRecords[ListView1.SelectedIndex].MsgSend, settings);
-            Common.Clipboard.SetText(text);
-        }
+        private void Button_Click_1(object sender, RoutedEventArgs e) =>
+            Common.Clipboard.SetText(JsonConvert.SerializeObject(MsgRecords[ListView1.SelectedIndex].MsgSend, Formatting.Indented));
 
-        private void Button_Click_2(object sender, RoutedEventArgs e)
-        {
-            string text = JsonConvert.SerializeObject(MsgRecords[ListView1.SelectedIndex].MsgSend);
-            Common.Clipboard.SetText(text);
-        }
+        private void Button_Click_2(object sender, RoutedEventArgs e) =>
+            Common.Clipboard.SetText(JsonConvert.SerializeObject(MsgRecords[ListView1.SelectedIndex].MsgSend));
 
-        private void Button_Click_4(object sender, RoutedEventArgs e)
-        {
-            JsonSerializerSettings settings = new()
-            {
-                Formatting = Formatting.Indented
-            };
-            string text = JsonConvert.SerializeObject(MsgRecords[ListView1.SelectedIndex].MsgReturn, settings);
-            Common.Clipboard.SetText(text);
-        }
+        private void Button_Click_4(object sender, RoutedEventArgs e) =>
+            Common.Clipboard.SetText(JsonConvert.SerializeObject(MsgRecords[ListView1.SelectedIndex].MsgReturn, Formatting.Indented));
 
-        private void Button_Click_3(object sender, RoutedEventArgs e)
-        {
-            string text = JsonConvert.SerializeObject(MsgRecords[ListView1.SelectedIndex].MsgReturn);
-            Common.Clipboard.SetText(text);
-        }
+        private void Button_Click_3(object sender, RoutedEventArgs e) =>
+            Common.Clipboard.SetText(JsonConvert.SerializeObject(MsgRecords[ListView1.SelectedIndex].MsgReturn));
 
         private void StateFilterComboBox_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {

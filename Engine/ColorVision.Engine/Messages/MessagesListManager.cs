@@ -120,12 +120,6 @@ namespace ColorVision.Engine.Messages
             ConfigService.Instance.SaveConfigs();
         }
 
-        private void RefreshTotalCount()
-        {
-            using var db = CreateDb();
-            TotalCount = db.Queryable<MsgRecord>().Count();
-        }
-
         /// <summary>
         /// 初始化，从数据库读取数据，count=-1为全部，否则仅取最新count条
         /// </summary>

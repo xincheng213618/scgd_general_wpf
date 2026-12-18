@@ -40,11 +40,4 @@ public partial class MQTTPG
         }
         catch { Device.PGBackend.EndServiceCommand(); throw; }
     }
-
-    public override void Dispose()
-    {
-        MQTTControl.ApplicationMessageReceivedAsync -= MqttClient_ApplicationMessageReceivedAsync;
-        base.Dispose();
-        System.GC.SuppressFinalize(this);
-    }
 }

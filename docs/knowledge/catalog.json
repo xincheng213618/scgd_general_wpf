@@ -5266,7 +5266,7 @@
         "注册令牌",
         "MqttRCService",
         "PendingServiceUpdateBuffer",
-        "TryGetUsableToken",
+        "GetUsableToken",
         "ServiceTokensUpdated",
         "LiveTime",
         "LastAliveTime"
