@@ -217,10 +217,11 @@ namespace ColorVision.ImageEditor
             _imageGroup.SelectedImageChanged += (_, change) => SelectedImageChanged?.Invoke(this, change);
             InitializeComponent();
             ZoomGrid.SizeChanged += ToolbarLayoutChanged;
-            DrawToolbarHost.SizeChanged += ToolbarLayoutChanged;
-            DrawToolbarHost.IsVisibleChanged += (_, _) => UpdateSideToolbarSpace();
-            ToolBarLeft.SizeChanged += ToolbarLayoutChanged;
-            ToolBarRight.SizeChanged += ToolbarLayoutChanged;
+            foreach (FrameworkElement bar in new FrameworkElement[] { ToolBarTop, ToolBarLeft, ToolBarRight, DrawToolbarHost })
+            {
+                bar.SizeChanged += ToolbarLayoutChanged;
+                bar.IsVisibleChanged += (_, _) => UpdateToolbarSpace();
+            }
         }
 
         private EditorContext CreateEditorContext()
@@ -441,7 +442,23 @@ namespace ColorVision.ImageEditor
             if (!e.IsRepeat) ToggleFullScreen();
         }
 
-        private void ToolbarLayoutChanged(object sender, SizeChangedEventArgs e) => UpdateSideToolbarSpace();
+        public Thickness OverlayInsets { get; private set; } = new(6);
+
+        private void ToolbarLayoutChanged(object sender, SizeChangedEventArgs e) => UpdateToolbarSpace();
+
+        private void UpdateToolbarSpace()
+        {
+            UpdateSideToolbarSpace();
+            const double gap = 6;
+            var insets = new Thickness(
+                gap + (ToolBarLeft.IsVisible ? ToolBarLeft.Margin.Left + ToolBarLeft.ActualWidth : 0),
+                gap + (ToolBarTop.IsVisible ? ToolBarTop.Margin.Top + ToolBarTop.ActualHeight : 0),
+                gap + (ToolBarRight.IsVisible ? ToolBarRight.Margin.Right + ToolBarRight.ActualWidth : 0),
+                gap + (DrawToolbarHost.IsVisible ? DrawToolbarHost.Margin.Bottom + DrawToolbarHost.ActualHeight : 0));
+            if (OverlayInsets == insets) return;
+            OverlayInsets = insets;
+            OnPropertyChanged(nameof(OverlayInsets));
+        }
 
         private void UpdateSideToolbarSpace()
         {

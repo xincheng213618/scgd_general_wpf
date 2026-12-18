@@ -28,6 +28,9 @@
         <DockPanel Margin="0,0,0,10">
             <TextBlock DockPanel.Dock="Right" x:Name="DeviceText" Foreground="{DynamicResource SecondaryTextBrush}"/>
             <TextBlock FontSize="19" FontWeight="SemiBold" Text="{engine:EngineLang FocusAnalysis_Title}"/>
+            <CheckBox x:Name="AutoFineBox" Content="{engine:EngineLang FocusAnalysis_AutoFine}" IsChecked="True"
+                      Margin="18,0,8,0" VerticalAlignment="Center" HorizontalAlignment="Left"
+                      IsEnabled="{Binding IsEnabled, ElementName=Settings}" ToolTip="{engine:EngineLang FocusAnalysis_AutoFineHint}"/>
         </DockPanel>
         <Border Grid.Row="1" Padding="12,9" Background="{DynamicResource SecondaryRegionBrush}" CornerRadius="6">
             <StackPanel>
@@ -44,7 +47,7 @@
                             <TextBox x:Name="EndBox"/>
                         </StackPanel>
                         <StackPanel Style="{StaticResource Field}" Width="90">
-                            <TextBlock Text="{engine:EngineLang FocusAnalysis_Step}" Margin="0,0,0,4"/>
+                            <TextBlock x:Name="StepLabel" Text="{engine:EngineLang FocusAnalysis_CoarseStep}" Margin="0,0,0,4"/>
                             <TextBox x:Name="StepBox"/>
                         </StackPanel>
                         <StackPanel Style="{StaticResource Field}" Width="80">
@@ -93,19 +96,23 @@
             <DockPanel Margin="0,0,0,8">
                 <Button x:Name="CsvButton" DockPanel.Dock="Right" Padding="12,4" Margin="8,0,0,0" Content="{engine:EngineLang ExportCSV}" IsEnabled="False" Click="Export_Click"/>
                 <Button x:Name="PngButton" DockPanel.Dock="Right" Padding="12,4" Content="{engine:EngineLang FocusAnalysis_SavePlot}" IsEnabled="False" Click="Export_Click"/>
+                <StackPanel x:Name="Stages" Orientation="Horizontal" VerticalAlignment="Center" Visibility="Collapsed" Margin="0,0,12,0">
+                    <RadioButton x:Name="CoarseButton" Content="{engine:EngineLang FocusAnalysis_Coarse}" Checked="Stage_Checked" Margin="0,0,10,0"/>
+                    <RadioButton x:Name="FineButton" Content="{engine:EngineLang FocusAnalysis_Fine}" Checked="Stage_Checked"/>
+                </StackPanel>
                 <TextBlock x:Name="Status" Margin="0,0,8,0" TextWrapping="Wrap" Text="{engine:EngineLang FocusAnalysis_Ready}"/>
             </DockPanel>
         </StackPanel>
         <DataGrid Grid.Row="4" x:Name="Results" IsReadOnly="True" AutoGenerateColumns="False" CanUserAddRows="False" CanUserSortColumns="False"
                   HeadersVisibility="Column" RowHeight="27" ColumnHeaderHeight="30" Height="170" CanUserResizeRows="False" GridLinesVisibility="Horizontal">
             <DataGrid.Columns>
-                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Method}" Binding="{Binding Method}" Width="102"/>
-                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Peak}" Binding="{Binding Peak}" Width="86"/>
-                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Readback}" Binding="{Binding Readback}" Width="110"/>
-                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Raw}" Binding="{Binding PeakScore, StringFormat=G6}" Width="98"/>
-                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Spread}" Binding="{Binding Spread}" Width="90"/>
-                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Contrast}" Binding="{Binding ContrastText}" Width="98"/>
-                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_RelativeDrop}" Binding="{Binding RelativeDropText}" Width="98"/>
+                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Method}" Binding="{Binding Method}" Width="112"/>
+                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Peak}" Binding="{Binding Peak}" Width="80"/>
+                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Readback}" Binding="{Binding Readback}" Width="94"/>
+                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Raw}" Binding="{Binding PeakScore, StringFormat=G6}" Width="116"/>
+                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Spread}" Binding="{Binding Spread}" Width="82"/>
+                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_RelativeDrop}" Binding="{Binding RelativeDropText}" Width="96"/>
+                <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Contrast}" Binding="{Binding ContrastText}" Width="96"/>
                 <DataGridTextColumn Header="{engine:EngineLang FocusAnalysis_Result}" Binding="{Binding Verdict}" Width="*" MinWidth="210"/>
             </DataGrid.Columns>
         </DataGrid>

@@ -899,24 +899,17 @@ public sealed class DockViewLifecycleTests
     }
 
     [Fact]
-    public void CompletedFocusCanBeNamedRecalledAndDeletedWithoutMovingTheMotor() => WpfTestHost.Invoke(() =>
+    public void CurrentPositionSavesOneNumberToTheAbsoluteListWithoutChangingTheTargetOrMoving() => WpfTestHost.Invoke(() =>
     {
         using var scope = new Scope();
         string path = Assert.IsType<ConfigHandler>(ConfigService.Instance).ConfigFilePath;
-        using var camera = new DeviceCamera(Resource("named-motor-positions"));
+        using var camera = new DeviceCamera(Resource("saved-motor-positions"));
         camera.Config.MotorConfig.IsUseMotor = true;
-        camera.Config.MotorConfig.MaxPosition = 250000;
-        camera.DisplayConfig.SavedMotorPositions.Add(20000);
         var display = Assert.IsType<DisplayCamera>(camera.GetDisplayControl());
-        var capture = Assert.IsType<CameraCaptureControl>(display.FindName("Capture"));
+        var capture = display.Capture;
         var box = capture.AbsolutePositionBox;
+        var save = capture.SaveCurrentPositionButton;
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        void SaveAs(string name)
-        {
-            Click(capture.NamePositionButton);
-            capture.PositionNameBox.Text = name;
-            Click(capture.SaveTemplateButton);
-        }
         try
         {
             camera.CameraBackend.SetLocalStatus(DeviceStatusType.Opened);
@@ -924,59 +917,78 @@ public sealed class DockViewLifecycleTests
             box.ApplyTemplate();
             capture.TextPos.Text = "-100";
             box.Text = "123";
-            Assert.Equal(Visibility.Collapsed, capture.FocusPositionPanel.Visibility);
-            capture.SetFocusPosition(new LocalAutoFocusResult(130000, 20, 3, 15));
-            Assert.Contains("130000", capture.FocusPositionText.Text);
+            Assert.Same(capture.CurrentPositionBox.Parent, save.Parent);
+            Assert.Equal("—", capture.CurrentPositionBox.Text);
+            Assert.False(save.IsEnabled);
+            Click(save);
+            Assert.Empty(box.Items);
+
+            camera.Config.MotorConfig.SetReadout(0, null);
+            Pump();
+            Assert.True(save.IsEnabled);
+            Click(save);
+            Click(save);
+            Assert.False(save.IsEnabled);
+            Assert.Equal(0, Assert.Single(camera.DisplayConfig.SavedMotorPositions));
+            Assert.False(capture.CheckBoxIsAbs.IsChecked);
             Assert.Equal("123", box.Text);
-            Assert.Empty(camera.DisplayConfig.MotorPositionTemplates);
-            SaveAs("  ");
-            Assert.Equal(Visibility.Visible, capture.PositionError.Visibility);
-            SaveAs("  White  ");
-            var white = Assert.Single(camera.DisplayConfig.MotorPositionTemplates);
-            Assert.Equal(new MotorPositionTemplate("White", 130000), white);
-            Assert.True(capture.CheckBoxIsAbs.IsChecked);
-            Assert.Equal("130000 · White", box.Text);
-            Assert.Equal(Visibility.Collapsed, capture.SavePositionButton.Visibility);
-            Assert.Equal(white.ToString(), box.ToolTip);
-            capture.SetFocusPosition(new LocalAutoFocusResult(140000, 23, 4, 18) { ActualPosition = 139997 });
-            Assert.Contains("139997", capture.FocusPositionText.Text);
-            SaveAs("white");
-            Assert.Equal(white, Assert.Single(camera.DisplayConfig.MotorPositionTemplates));
-            SaveAs("Black");
-            Assert.Equal("139997 · Black", box.Text);
             Assert.True(capture.TryGetMoveTarget(out int target));
-            Assert.Equal(139997, target);
-            box.SelectedItem = 20000;
-            Assert.Equal(Visibility.Visible, capture.SavePositionButton.Visibility);
-            Assert.True(capture.TryGetMoveTarget(out target));
-            Assert.Equal(20000, target);
-            box.SelectedItem = white;
-            Assert.True(capture.TryGetMoveTarget(out target));
-            Assert.Equal(130000, target);
-            Assert.False(camera.CameraBackend.IsCommandRunning);
-            Assert.Equal(0, camera.Config.MotorConfig.Position);
-            var row = (DockPanel)box.ItemTemplate.LoadContent();
-            row.DataContext = white;
-            Click(Assert.Single(row.Children.OfType<Button>()));
-            Assert.Equal("130000", box.Text);
-            Assert.True(capture.TryGetMoveTarget(out target));
-            Assert.Equal(130000, target);
-            capture.CheckBoxIsAbs.IsChecked = false;
-            Assert.True(capture.TryGetMoveTarget(out target));
             Assert.Equal(-100, target);
-            capture.SetFocusPosition(null);
-            SaveAs("stale");
-            Assert.Equal(Visibility.Collapsed, capture.FocusPositionPanel.Visibility);
+
+            capture.CheckBoxIsAbs.IsChecked = true;
+            box.SelectedItem = 0;
+            camera.Config.MotorConfig.SetReadout(139997, null);
+            Pump();
+            Assert.True(save.IsEnabled);
+            Click(save);
+            Assert.Equal(new[] { 139997, 0 }, box.Items.Cast<int>());
+            Assert.Equal(0, box.SelectedItem);
+            Assert.Equal("0", box.Text);
+            box.SelectedItem = 139997;
+            Assert.Equal("139997", box.Text);
+            Assert.True(capture.TryGetMoveTarget(out target));
+            Assert.Equal(139997, target);
+            Assert.False(capture.SavePositionButton.IsEnabled);
+
+            var row = (DockPanel)box.ItemTemplate.LoadContent();
+            row.DataContext = box.SelectedItem;
+            Click(Assert.Single(row.Children.OfType<Button>()));
+            Assert.True(save.IsEnabled);
+            Assert.True(capture.SavePositionButton.IsEnabled);
+            Assert.Equal(0, Assert.Single(box.Items.Cast<int>()));
+            Assert.Equal("139997", box.Text);
+            camera.Config.MotorConfig.SetReadout(141000, null);
+            Pump();
+            Click(save);
+            Assert.Equal("139997", box.Text);
+            Assert.Equal(141000, camera.Config.MotorConfig.Position);
+            Assert.False(camera.CameraBackend.IsCommandRunning);
+
             var reloaded = new ConfigHandler { ConfigFilePath = path };
             reloaded.LoadConfigs();
             var manager = reloaded.GetRequiredService<DisplayConfigManager>();
             var restored = manager.GetDisplayConfig<DisplayCameraConfig>(camera.Config.Code);
-            Assert.Equal(new MotorPositionTemplate("Black", 139997), Assert.Single(restored.MotorPositionTemplates));
-            Assert.Equal(20000, Assert.Single(restored.SavedMotorPositions));
-            Assert.Empty(manager.GetDisplayConfig<DisplayCameraConfig>("other-camera").MotorPositionTemplates);
+            Assert.Equal(new[] { 141000, 0 }, restored.SavedMotorPositions);
+            Assert.Empty(manager.GetDisplayConfig<DisplayCameraConfig>("other-camera").SavedMotorPositions);
         }
         finally { File.Delete(path); }
     });
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void OldMotorPositionNamesImportAsDistinctNumbersAndDeletedEntriesStayDeleted(bool namesFirst)
+    {
+        const string names = """ "MotorPositionTemplates":[{"Name":"Grid","Position":4000},{"Name":"White","Position":317},{"Name":"Other","Position":317},{"Name":"Missing"}] """;
+        const string values = """ "SavedMotorPositions":[4000,-461] """;
+        var json = "{" + (namesFirst ? names + "," + values : values + "," + names) + "}";
+        var config = Newtonsoft.Json.JsonConvert.DeserializeObject<DisplayCameraConfig>(json)!;
+        Assert.Equal(new[] { 4000, -461, 317 }, config.SavedMotorPositions);
+        config.SavedMotorPositions.Remove(317);
+        var saved = Newtonsoft.Json.Linq.JObject.FromObject(config);
+        Assert.Null(saved["MotorPositionTemplates"]);
+        Assert.Equal(new[] { 4000, -461 }, saved.ToObject<DisplayCameraConfig>()!.SavedMotorPositions);
+    }
 
     private static LocalCameraMotorTests.FakeMotor AttachTestMotor(DeviceCamera camera)
     {
@@ -1042,16 +1054,15 @@ public sealed class DockViewLifecycleTests
         motor.PositionResponse = () => (-461, cvColorVision.cvErrorDefine.CV_ERR_SUCCESS);
         Assert.Null(Open());
         CheckStatus(LocalMotorState.Connected, "-461", true, true);
-        capture.SetFocusPosition(new LocalAutoFocusResult(4000, 20, 3, 15));
-        camera.DisplayConfig.MotorPositionTemplates.Add(new MotorPositionTemplate("Grid", 4000));
+        camera.DisplayConfig.SavedMotorPositions.Add(4000);
         camera.PublishLocalMotorPosition(221, null);
         // Allow no dispatcher turn between close and reopen. Both notifications will see an open camera.
         camera.LocalCameraSession.Close(true);
         motor.PositionResponse = () => (317, cvColorVision.cvErrorDefine.CV_ERR_SUCCESS);
         Assert.Null(Open());
         CheckStatus(LocalMotorState.Connected, "317", true, true);
-        Assert.Equal(Visibility.Collapsed, capture.FocusPositionPanel.Visibility);
-        Assert.Equal(4000, Assert.Single(camera.DisplayConfig.MotorPositionTemplates).Position);
+        Assert.True(capture.SaveCurrentPositionButton.IsEnabled);
+        Assert.Equal(4000, Assert.Single(camera.DisplayConfig.SavedMotorPositions));
         Assert.Equal(0, motor.Moves);
         Assert.Equal(0, motor.Homes);
         motor.MoveResult = 0;
@@ -1065,7 +1076,7 @@ public sealed class DockViewLifecycleTests
     });
 
     [Fact]
-    public void MotorPositionSaveFailurePreservesTheSelectionAndBothLists() => WpfTestHost.Invoke(() =>
+    public void MotorPositionSaveFailurePreservesTheSelectionAndNumericList() => WpfTestHost.Invoke(() =>
     {
         using var scope = new Scope();
         var handler = Assert.IsType<ConfigHandler>(ConfigService.Instance);
@@ -1075,8 +1086,8 @@ public sealed class DockViewLifecycleTests
         var motor = AttachTestMotor(camera);
         var display = Assert.IsType<DisplayCamera>(camera.GetDisplayControl());
         var capture = Assert.IsType<CameraCaptureControl>(display.FindName("Capture"));
-        var saved = new MotorPositionTemplate("Grid", 11000);
-        camera.DisplayConfig.MotorPositionTemplates.Add(saved);
+        const int saved = 11000;
+        camera.DisplayConfig.SavedMotorPositions.Add(saved);
         camera.DisplayConfig.SavedMotorPositions.Add(3000);
         static void Click(Button button) => button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         try
@@ -1095,23 +1106,22 @@ public sealed class DockViewLifecycleTests
             // A regular file in place of the directory makes all writes fail in the test sandbox.
             File.WriteAllText(path, "{}");
             handler.ConfigFilePath = Path.Combine(path, "unwritable.json");
-            capture.SetFocusPosition(new LocalAutoFocusResult(4000, 20, 3, 15));
-            Click(capture.NamePositionButton);
-            capture.PositionNameBox.Text = "White";
-            Click(capture.SaveTemplateButton);
+            camera.Config.MotorConfig.SetReadout(4000, null);
+            Pump();
+            Click(capture.SaveCurrentPositionButton);
             Assert.Equal(Visibility.Visible, capture.PositionError.Visibility);
-            Assert.Equal(Visibility.Visible, capture.PositionNaming.Visibility);
-            Assert.Equal(saved, Assert.Single(camera.DisplayConfig.MotorPositionTemplates));
+            Assert.DoesNotContain("11000", capture.PositionError.Text);
+            Assert.Equal(new[] { saved, 3000 }, camera.DisplayConfig.SavedMotorPositions);
             Assert.Equal(saved, box.SelectedItem);
             var row = (DockPanel)box.ItemTemplate.LoadContent();
             row.DataContext = saved;
             Click(Assert.Single(row.Children.OfType<Button>()));
-            Assert.Equal(saved, Assert.Single(camera.DisplayConfig.MotorPositionTemplates));
+            Assert.Equal(new[] { saved, 3000 }, camera.DisplayConfig.SavedMotorPositions);
             Assert.Equal(saved, box.SelectedItem);
             Assert.Equal(saved.ToString(), box.Text);
             box.Text = "4000";
             Click(capture.SavePositionButton);
-            Assert.Equal(3000, Assert.Single(camera.DisplayConfig.SavedMotorPositions));
+            Assert.Equal(new[] { saved, 3000 }, camera.DisplayConfig.SavedMotorPositions);
             Assert.Equal("4000", box.Text);
         }
         finally
@@ -1119,6 +1129,54 @@ public sealed class DockViewLifecycleTests
             handler.ConfigFilePath = path;
             File.Delete(path);
         }
+    });
+
+    [Fact]
+    public void FocusAnalysisRunsBothStagesByDefaultAndSwitchesResultsWithoutMovingOrChangingSettings() => WpfTestHost.Invoke(() =>
+    {
+        using var scope = new Scope();
+        using var camera = new DeviceCamera(Resource("focus-analysis-stages"));
+        camera.Config.MotorConfig.IsUseMotor = true;
+        camera.Config.MotorConfig.MaxPosition = 1000;
+        var motor = AttachTestMotor(camera);
+        motor.Position = 700;
+        motor.OnPreview = frame => FocusAnalysisMotorTests.CaptureEdge(motor, frame!);
+        camera.CameraBackend.SetPreference(true);
+        camera.LocalCameraSession.Open("camera", cvColorVision.TakeImageMode.Measure_Normal, 8);
+        camera.DisplayConfig.ExpTimeR = camera.DisplayConfig.ExpTime = 150;
+        camera.DisplayConfig.Gain = 1;
+        string original = new LocalAutoFocusParameters(cvColorVision.EvaFunc.Variance,
+            100, 500, 100, 50, 0.5, 1, 0, 300000).ToJson();
+        camera.DisplayConfig.LocalAutoFocusJson = original;
+        var window = new FocusAnalysisWindow(camera);
+        try
+        {
+            Assert.True(window.AutoFineBox.IsChecked);
+            Assert.True(window.RunButton.IsEnabled, window.PlanText.Text);
+            window.RunButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.False(window.Settings.IsEnabled);
+            var timer = System.Diagnostics.Stopwatch.StartNew();
+            while (!window.Settings.IsEnabled && timer.Elapsed < TimeSpan.FromSeconds(10)) Pump();
+            Assert.True(window.CsvButton.IsEnabled, window.Status.Text);
+            Assert.True(window.PngButton.IsEnabled);
+            Assert.Equal(Visibility.Visible, window.Stages.Visibility);
+            Assert.True(window.FineButton.IsChecked);
+            Assert.Equal(4, window.Results.Items.Count);
+            Assert.Contains("63", window.Status.Text);
+            string fine = window.Summary.Text;
+            Assert.Contains(nameof(cvColorVision.EvaFunc.Variance), fine);
+            window.CoarseButton.IsChecked = true;
+            Assert.Contains("15", window.Status.Text);
+            Assert.Contains(EngineLocalization.Get("FocusAnalysis_Candidate"), window.Summary.Text);
+            window.FineButton.IsChecked = true;
+            Assert.Equal(fine, window.Summary.Text);
+            Assert.Equal(79, motor.Moves);
+            Assert.Equal(700, motor.Position);
+            Assert.Equal(original, camera.DisplayConfig.LocalAutoFocusJson);
+            Assert.Equal("100", window.StepBox.Text);
+            Assert.False(camera.CameraBackend.IsCommandRunning);
+        }
+        finally { window.Close(); }
     });
 
     [Fact]
@@ -1206,7 +1264,57 @@ public sealed class DockViewLifecycleTests
     }
 
     [Fact]
-    public void CameraViewBindsTheCurrentMotorVidWhenMappingIsEnabled()
+    public void FocusOverlayFollowsTheVisibleImageToolbarsAndStaysInsideThePreview() => WpfTestHost.Invoke(() =>
+    {
+        using var scope = new Scope();
+        using var camera = new DeviceCamera(Resource("focus-layout"));
+        DockViewManager.GetInstance().OpenView(camera.ViewRegistration);
+        var view = camera.View;
+        view.EnsureInitialized();
+        view.ImageView.Config.IsToolBarTopVisible = true;
+        var top = (ToolBarTray)view.ImageView.FindName("ToolBarTop");
+        var chart = view.FocusChart;
+        var window = new Window { Width = 800, Height = 600, Content = view, ShowActivated = false, ShowInTaskbar = false, Opacity = 0 };
+        view.Margin = new Thickness(260, 76, 0, 16);
+        try
+        {
+            window.Show();
+            chart.BeginAutoFocus("Laplace");
+            chart.AddAutoFocusSample(370000, 2080.14);
+            chart.AddAutoFocusSample(380000, 1700);
+            chart.CompleteAutoFocus(new LocalAutoFocusResult(370000, 2080.14, 2, 100)
+                { Boundary = FocusBoundary.Lower, ActualPosition = 370027, VidPosition = -28563.347 });
+            Pump();
+            window.UpdateLayout();
+            Assert.True(top.IsVisible && top.ActualHeight > 0);
+            double topEdge = top.TranslatePoint(new Point(0, top.ActualHeight), view).Y;
+            Assert.True(chart.ChartPanel.TranslatePoint(new Point(), view).Y >= topEdge);
+            Assert.True(chart.BoundaryReadout.TranslatePoint(new Point(0, chart.BoundaryReadout.ActualHeight), view).Y <= view.ImageView.ActualHeight);
+            double compactWidth = chart.ActualWidth;
+            chart.HideChartButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.UpdateLayout();
+            Assert.True(chart.ShowChartButton.TranslatePoint(new Point(), view).Y >= topEdge);
+            chart.ShowChartButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            window.Width = 1350;
+            Pump();
+            window.UpdateLayout();
+            Assert.True(chart.ActualWidth > compactWidth);
+            chart.ChartDragHandle.RaiseEvent(new DragDeltaEventArgs(-2000, -2000) { RoutedEvent = Thumb.DragDeltaEvent });
+            Assert.True(chart.ChartPanel.TranslatePoint(new Point(), view).Y >= topEdge);
+            window.Width = 800;
+            Pump();
+            window.UpdateLayout();
+            Assert.True(chart.ChartPanel.TranslatePoint(new Point(), view).X >= 0);
+            view.ImageView.Config.IsToolBarTopVisible = false;
+            Pump();
+            window.UpdateLayout();
+            Assert.True(chart.ChartPanel.TranslatePoint(new Point(), view).Y < topEdge);
+        }
+        finally { window.Close(); }
+    });
+
+    [Fact]
+    public void MotorPreviewKeepsPositionWithoutVidAndPublishesOnlyTheDisplayedFrameScore()
     {
         WpfTestHost.Invoke(() =>
         {
@@ -1232,7 +1340,61 @@ public sealed class DockViewLifecycleTests
             camera.Config.MotorConfig.VID.IsUseVID = false;
             Pump();
             Assert.Null(view.FocusChart.MotorVid);
-            Assert.Null(view.FocusChart.MotorPosition);
+            Assert.Equal(107921, view.FocusChart.MotorPosition);
+            Assert.Equal(Visibility.Collapsed, view.FocusChart.ChartPanel.Visibility);
+
+            using var frame = LocalFlowFrame.Allocate(new LocalFrameMetadata { Width = 20, Height = 10, SourceBpp = 8, Channels = 1 }, 200, 0);
+            using var lease = frame.Acquire();
+            var pixels = Enumerable.Range(0, 200).Select(i => (byte)(i % 20 < 10 ? 0 : 220)).ToArray();
+            Marshal.Copy(pixels, 0, lease.RawPointer, pixels.Length);
+            var source = new LocalAutoFocusFrame(lease.RawPointer, 20, 10, 8, 1);
+            camera.DisplayConfig.LocalAutoFocusJson = new LocalAutoFocusParameters(cvColorVision.EvaFunc.Laplace, 0, 200000, 1000, 100, 0.5, 10, 0, 10000).ToJson();
+            camera.PublishMotorMovePreview(frame, 107921, default, () => true);
+            Pump();
+            Assert.Contains("Laplace", view.FocusChart.ChartTitle.Text);
+            Assert.Contains(source.Score(cvColorVision.EvaFunc.Laplace).ToString("G6"), view.FocusChart.ChartTitle.Text);
+            Assert.Contains("107921", view.FocusChart.ChartReadout.Text);
+            Assert.DoesNotContain("VID", view.FocusChart.ChartReadout.Text);
+            Assert.Equal(pixels, lease.CopyRawToArray());
+            Assert.Equal(Visibility.Visible, view.FocusChart.ChartPanel.Visibility);
+            var previous = view.ImageView.ViewBitmapSource;
+            Assert.NotNull(previous);
+
+            bool current = true;
+            camera.PublishMotorMovePreview(frame, 107921, default, () => current);
+            current = false;
+            camera.Config.MotorConfig.Position = 107922;
+            Pump();
+            Assert.Same(previous, view.ImageView.ViewBitmapSource);
+            Assert.Equal(Visibility.Collapsed, view.FocusChart.ChartPanel.Visibility);
+            camera.DisplayConfig.LocalAutoFocusJson = "invalid";
+            camera.PublishMotorMovePreview(frame, 107922, default, () => true);
+            Pump();
+            Assert.NotSame(previous, view.ImageView.ViewBitmapSource);
+            Assert.Equal(Visibility.Collapsed, view.FocusChart.ChartPanel.Visibility);
+
+            camera.DisplayConfig.LocalAutoFocusJson = string.Empty;
+            camera.DisplayConfig.UseLocalAutoFocus = false;
+            camera.DisplayConfig.AutoFocusTemplateIndex = -1;
+            camera.Config.MotorConfig.VID.IsUseVID = true;
+            camera.Config.MotorConfig.VIDPosition = 42.75;
+            Pump();
+            camera.PublishMotorMovePreview(frame, 107922, default, () => true);
+            Pump();
+            Assert.Contains("Variance", view.FocusChart.ChartTitle.Text);
+            Assert.Contains(source.Score(cvColorVision.EvaFunc.Variance).ToString("G6"), view.FocusChart.ChartTitle.Text);
+            Assert.Contains("107922", view.FocusChart.ChartReadout.Text);
+            Assert.Contains("VID", view.FocusChart.ChartReadout.Text);
+            Assert.Contains(42.75.ToString(), view.FocusChart.ChartReadout.Text);
+
+            view.FocusChart.HideChartButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(EngineLocalization.Get("CameraFocusChart_Score"), view.FocusChart.ShowChartButton.Content);
+            camera.PublishLocalPreview(frame, null, forceDisplay: true);
+            Pump();
+            Assert.Equal("VID", view.FocusChart.ShowChartButton.Content);
+            Assert.Equal(Visibility.Visible, view.FocusChart.ShowChartButton.Visibility);
+            Assert.DoesNotContain("Variance", view.FocusChart.ChartTitle.Text);
+            Assert.Contains("VID", view.FocusChart.ChartReadout.Text);
         });
     }
 

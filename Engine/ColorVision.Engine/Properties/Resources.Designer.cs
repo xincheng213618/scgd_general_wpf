@@ -7943,6 +7943,33 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 粗扫后自动细扫 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_AutoFine {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_AutoFine", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 先粗扫定位，再按峰顶分差与波动推算细扫步长。两段使用相同轮数、曝光和 ROI，完成后只回程一次。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_AutoFineHint {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_AutoFineHint", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 粗扫 {0} → {1}，{2} 点 × {3} 轮，共 {4} 帧。找到可靠峰后在区间内自动细扫。全部完成后回原位，停止或异常时不再移动。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_AutoPlan {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_AutoPlan", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 推荐 的本地化字符串。
         /// </summary>
         public static string FocusAnalysis_Best {
@@ -7961,7 +7988,52 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 已完成 {0} 轮 × {1} 点，共 {2} 帧。采样范围 {3} ~ {4}。 的本地化字符串。
+        ///   查找类似 粗扫候选 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Candidate {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Candidate", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 粗扫描 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Coarse {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Coarse", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 粗扫未通过，见粗扫描 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_CoarseRejected {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_CoarseRejected", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 粗扫步长 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_CoarseStep {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_CoarseStep", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 粗扫候选 {0}。自动细扫范围 {1}～{2}，步长 {3}。请在「细扫描」中查看推荐。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_CoarseSummary {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_CoarseSummary", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 {0} 轮 × {1} 点，共 {2} 帧。{3}～{4}，步长 {5}。 的本地化字符串。
         /// </summary>
         public static string FocusAnalysis_Completed {
             get {
@@ -7988,7 +8060,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 分差 / 波动 的本地化字符串。
+        ///   查找类似 分差/波动 的本地化字符串。
         /// </summary>
         public static string FocusAnalysis_Contrast {
             get {
@@ -8060,6 +8132,24 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
+        ///   查找类似 细扫描 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Fine {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Fine", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 细扫 {0} → {1}，步长 {2}，{3} 点 × {4} 轮，共 {5} 帧。完成后回原位，停止或异常时不再移动。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_FinePlan {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_FinePlan", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 评分不变，无法区分焦点 的本地化字符串。
         /// </summary>
         public static string FocusAnalysis_Flat {
@@ -8077,6 +8167,15 @@ namespace ColorVision.Engine.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 两段合计将超过 10000 帧，未进行细扫。请减少粗扫点数或轮数。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_FrameBudget {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_FrameBudget", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 采样不完整，本次不推荐。 的本地化字符串。
         /// </summary>
@@ -8132,7 +8231,16 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 曲线分别归一化。推荐仅适用于本次图案、ROI 和步长，不能证明绝对焦点准确。分析不修改自动聚焦参数。 的本地化字符串。
+        ///   查找类似 峰在左端，请核对下限 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_LeftBoundary {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_LeftBoundary", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 分差取峰顶与较高邻点的差。细扫全幅取同一方法粗细两段的最高均分减最低均分。仅供本次比较，不验证绝对焦点，不修改自动聚焦参数。 的本地化字符串。
         /// </summary>
         public static string FocusAnalysis_Limit {
             get {
@@ -8158,6 +8266,15 @@ namespace ColorVision.Engine.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 粗扫步长已为 1，无法继续细分。可关闭自动细扫，单独分析当前步长。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_MinimumStep {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_MinimumStep", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 电机上限 的本地化字符串。
         /// </summary>
@@ -8194,6 +8311,15 @@ namespace ColorVision.Engine.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 粗扫未找到可靠的内部峰，未进行细扫。请按表中原因核对扫描范围、步长和图案。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_NoCandidate {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_NoCandidate", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 未设置自动聚焦范围，请核对扫描上下限。 的本地化字符串。
         /// </summary>
@@ -8240,7 +8366,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 峰值目标 的本地化字符串。
+        ///   查找类似 峰位 的本地化字符串。
         /// </summary>
         public static string FocusAnalysis_Peak {
             get {
@@ -8248,6 +8374,15 @@ namespace ColorVision.Engine.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 细扫峰偏离粗峰超过粗扫步长 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_PeakMoved {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_PeakMoved", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 物理相机 的本地化字符串。
         /// </summary>
@@ -8267,7 +8402,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 先选峰位极差最小的，再依次比较分差 / 波动、分差 / 全幅，均取较大值。分差为峰顶减去较高侧邻点的分数，全幅为最高分减最低分。 的本地化字符串。
+        ///   查找类似 先排除边界、多峰和分差不足两倍波动等情况。峰位极差越小越好，相同时优先分差/全幅较大的方法，再比较分差/波动。 的本地化字符串。
         /// </summary>
         public static string FocusAnalysis_Principle {
             get {
@@ -8303,7 +8438,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 该点平均回读 的本地化字符串。
+        ///   查找类似 平均回读 的本地化字符串。
         /// </summary>
         public static string FocusAnalysis_Readback {
             get {
@@ -8321,7 +8456,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 {0} {1}。峰位极差 {2}，分差 / 波动 {3}，分差 / 全幅 {4}。 的本地化字符串。
+        ///   查找类似 {0} {1}。峰位极差 {2}，分差/全幅 {4}，分差/波动 {3}。 的本地化字符串。
         /// </summary>
         public static string FocusAnalysis_Recommendation {
             get {
@@ -8339,7 +8474,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 分差 / 全幅 的本地化字符串。
+        ///   查找类似 分差/全幅 的本地化字符串。
         /// </summary>
         public static string FocusAnalysis_RelativeDrop {
             get {
@@ -8356,6 +8491,15 @@ namespace ColorVision.Engine.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 峰在右端，请核对上限 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_RightBoundary {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_RightBoundary", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 ROI  X,Y,宽,高（留空为全图） 的本地化字符串。
         /// </summary>
@@ -8428,6 +8572,15 @@ namespace ColorVision.Engine.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 粗扫候选峰相差超过一步，未进行细扫。请用参考样品确认目标峰。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_SeparatePeaks {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_SeparatePeaks", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 峰位极差 的本地化字符串。
         /// </summary>
@@ -8519,7 +8672,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 峰顶附近回读未递增，请核对步长 的本地化字符串。
+        ///   查找类似 回读未递增，请核对步长和电机 的本地化字符串。
         /// </summary>
         public static string FocusAnalysis_Travel {
             get {
@@ -8536,6 +8689,15 @@ namespace ColorVision.Engine.Properties {
             }
         }
         
+        /// <summary>
+        ///   查找类似 粗扫回读未严格递增，未进行细扫。请核对电机和步长。 的本地化字符串。
+        /// </summary>
+        public static string FocusAnalysis_Unordered {
+            get {
+                return ResourceManager.GetString("FocusAnalysis_Unordered", resourceCulture);
+            }
+        }
+
         /// <summary>
         ///   查找类似 各轮峰位相差超过一步 的本地化字符串。
         /// </summary>

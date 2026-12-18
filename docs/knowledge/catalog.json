@@ -6479,7 +6479,7 @@
       "knowledge_id": "operations.camera",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "本地与服务相机控制、电机连接与位置回读、电机位模板、曝光与对焦、预览和采集结果。说明会话占用、超时及帧寿命。",
+      "summary": "本地与服务相机控制、电机连接与位置回读、绝对位置收藏、曝光与对焦、预览和采集结果。说明会话占用、超时及帧寿命。",
       "aliases": [
         "CamMotorNode",
         "本地电机",

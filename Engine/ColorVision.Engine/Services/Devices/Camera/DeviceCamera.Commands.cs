@@ -195,8 +195,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     FlipMode = DisplayConfig.FlipMode, Stop = stop, RequireMeasurementSession = true
                 });
                 using LocalFlowFrame frame = capture.Frame;
-                stop.ThrowIfCancellationRequested();
-                PublishLocalPreview(frame, null, forceDisplay: true, isCurrent: IsCurrent);
+                PublishMotorMovePreview(frame, position, stop, IsCurrent);
             }
             catch (OperationCanceledException) { }
             catch (Exception ex)
@@ -218,6 +217,28 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     preview.Dispose();
                 }
             }
+        }
+
+        internal void PublishMotorMovePreview(LocalFlowFrame frame, int position, CancellationToken stop, Func<bool> isCurrent)
+        {
+            if (stop.IsCancellationRequested || !isCurrent()) return;
+            MotorPreviewScore? score = null;
+            try
+            {
+                var evaluation = LocalAutoFocusParameters.ReadDevice(DisplayConfig)?.Evaluation ?? EvaFunc.Variance;
+                score = MotorPreviewScore.Measure(frame, position, evaluation,
+                    LocalCameraSession.OpenedPreviewColorOrder == Video.CameraPreviewColorOrder.Rgb);
+            }
+            catch (Exception ex) when (ex is not OperationCanceledException)
+            {
+                MQTTServiceBase.log.Warn($"[LocalMotor] Camera={Code} Position={position} focus scoring failed. Keeping the captured image.", ex);
+            }
+            if (stop.IsCancellationRequested || !isCurrent()) return;
+            if (score is { } measured)
+                MQTTServiceBase.log.Info(FormattableString.Invariant($"[LocalMotor] Camera={Code} Position={position} Evaluation={measured.Evaluation} Score={measured.Score:R} ScoreModel=FocusV1"));
+            // A queued image can be superseded before the dispatcher runs. Keep its score in the same snapshot.
+            PublishLocalPreview(frame, source => LocalCameraPreview.Create(source, score),
+                null, forceDisplay: true, focusFrame: false, isCurrent: isCurrent);
         }
 
         internal object? ExecuteLocalMotor(Func<LocalCameraMotorSession, int?> operation, bool allowLive = false)

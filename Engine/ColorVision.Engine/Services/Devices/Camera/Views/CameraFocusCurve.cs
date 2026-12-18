@@ -52,7 +52,8 @@ internal static class CameraFocusCurve
         if (bestFocus?.Verification is { } fit)
             chart.Add.Marker(fit.Position, fit.MeasuredScore, MarkerShape.OpenCircle, 14, Color.FromHex("#008F83"));
         if (bestFocus != null)
-            chart.Add.Marker(bestFocus.Position, bestFocus.Score, MarkerShape.FilledCircle, 9, Colors.Orange);
+            chart.Add.Marker(bestFocus.Position, bestFocus.Score, MarkerShape.FilledCircle, 9,
+                bestFocus.Boundary == FocusBoundary.None ? Colors.Orange : Colors.Red);
 
         chart.Axes.AutoScale();
     }

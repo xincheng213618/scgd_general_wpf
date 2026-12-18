@@ -9,6 +9,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Diagnostics;
 
 internal sealed record FocusScan(int Start, int End, int Step, int Rounds, float Exposure, float Gain, RoiRect Roi)
 {
+    internal const int MaxFrames = 10000;
+    internal bool AutoRefine { get; init; }
     internal int Points => checked((int)(((long)End - Start) / Step + 1));
     internal int Frames => checked(Points * Rounds);
     internal int LastTarget => checked((int)(Start + (Points - 1L) * Step));
@@ -18,7 +20,7 @@ internal sealed record FocusScan(int Start, int End, int Step, int Rounds, float
         if (Start < minimum || End > maximum)
             throw new ArgumentException(string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("FocusAnalysis_ScanOutside"), Start, End, minimum, maximum));
         if (Start >= End || Step < 1 || (long)End - Start < 4L * Step
-            || Rounds is < 2 or > 20 || (((long)End - Start) / Step + 1) * Rounds > 10000)
+            || Rounds is < 2 or > 20 || (((long)End - Start) / Step + 1) * Rounds > MaxFrames)
             throw new ArgumentException(string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("FocusAnalysis_InvalidRange"), minimum, maximum));
         if (!float.IsFinite(Exposure) || Exposure <= 0 || !float.IsFinite(Gain) || Gain < 0)
             throw new ArgumentException(EngineLocalization.Get("FocusAnalysis_InvalidExposure"));
@@ -40,8 +42,8 @@ internal readonly record struct FocusSample(int Round, int Position, int Readbac
     };
 }
 
-internal sealed record FocusComparison(EvaFunc Method, double[] Normalized, int Peak, double PeakScore,
-    double Readback, int Spread, double Drop, double Noise, double RelativeDrop, string? Warning)
+internal sealed record FocusComparison(EvaFunc Method, double[] Normalized, int Peak, double PeakScore, double Floor,
+    double Readback, long Spread, double Drop, double Noise, double RelativeDrop, string? Warning)
 {
     internal double Contrast => Drop <= 0 ? 0 : Noise > 0 ? Drop / Noise : double.PositiveInfinity;
     internal string ContrastText => Warning is "Flat" or "Boundary" ? "—"
@@ -54,11 +56,24 @@ internal sealed record FocusComparison(EvaFunc Method, double[] Normalized, int 
 internal sealed record FocusAnalysis(FocusScan Scan, IReadOnlyList<FocusSample> Samples,
     FocusComparison[] Curves, FocusComparison[] Recommendations)
 {
+    // An automatic run returns the fine result with its original coarse measurements attached.
+    // A coarse result alone has candidates, never a final recommendation.
+    internal FocusAnalysis? Coarse { get; private init; }
+    internal FocusScan? FineScan { get; private init; }
+    internal string? RefinementIssue { get; private init; }
     internal string RecommendedMethods => string.Join(" / ", Recommendations.Select(c => c.Method));
 
     internal string GetVerdict(FocusComparison curve)
     {
-        string key = curve.Warning ?? (!Recommendations.Contains(curve) ? "Eligible" : Recommendations.Length > 1 ? "Tied" : "Best");
+        string key = curve.Warning switch
+        {
+            "Boundary" when curve.Peak == Scan.Start => "LeftBoundary",
+            "Boundary" when curve.Peak == Scan.LastTarget => "RightBoundary",
+            string issue => issue,
+            null when Scan.AutoRefine => "Candidate",
+            null when !Recommendations.Contains(curve) => "Eligible",
+            _ => Recommendations.Length > 1 ? "Tied" : "Best"
+        };
         return EngineLocalization.Get("FocusAnalysis_" + key);
     }
 
@@ -66,6 +81,10 @@ internal sealed record FocusAnalysis(FocusScan Scan, IReadOnlyList<FocusSample> 
     {
         get
         {
+            if (RefinementIssue != null) return EngineLocalization.Get("FocusAnalysis_" + RefinementIssue);
+            if (FineScan is { } fine)
+                return string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("FocusAnalysis_CoarseSummary"),
+                    string.Join(" / ", Curves.Where(c => c.Warning == null).Select(c => c.Method)), fine.Start, fine.LastTarget, fine.Step);
             if (Recommendations.FirstOrDefault() is not { } best) return EngineLocalization.Get("FocusAnalysis_None");
             string summary = string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("FocusAnalysis_Recommendation"),
                 GetVerdict(best), RecommendedMethods, best.Spread, best.ContrastText, best.RelativeDropText);
@@ -80,17 +99,37 @@ internal sealed record FocusAnalysis(FocusScan Scan, IReadOnlyList<FocusSample> 
     }
 
     // Screening criteria, not an optical accuracy specification. Never compare raw units across metrics.
-    internal static FocusAnalysis Calculate(FocusScan scan, IReadOnlyList<FocusSample> samples)
+    internal static FocusAnalysis Calculate(FocusScan scan, IReadOnlyList<FocusSample> samples, FocusAnalysis? coarse = null)
     {
-        if (samples.Count != scan.Frames) throw new ArgumentException(EngineLocalization.Get("FocusAnalysis_Incomplete"));
+        if (samples.Count != scan.Frames || (coarse != null && coarse.FineScan != scan))
+            throw new ArgumentException(EngineLocalization.Get("FocusAnalysis_Incomplete"));
+        bool ordered = true;
+        if (scan.AutoRefine || coarse != null)
+            for (int i = 1; i < samples.Count && ordered; i++)
+                if (i % scan.Points != 0) ordered = samples[i].Readback > samples[i - 1].Readback;
+
         var curves = Enum.GetValues<EvaFunc>().Select(Compare).ToArray();
-        var ranked = curves.Where(c => c.Warning == null)
-            .OrderBy(c => c.Spread).ThenByDescending(c => c.Contrast).ThenByDescending(c => c.RelativeDrop).ToArray();
-        // Proportional scores with the same evidence must not win by enum order.
-        var best = ranked.FirstOrDefault();
-        var winners = best == null ? [] : ranked.Where(c => c.Spread == best.Spread
-            && Equivalent(c.Contrast, best.Contrast) && Equivalent(c.RelativeDrop, best.RelativeDrop)).ToArray();
-        return new(scan, samples, curves, winners);
+        var eligible = curves.Where(c => c.Warning == null).ToArray();
+        // Once the noise gate passes, prefer a repeatable, distinct peak over a flat but quiet curve.
+        // Compare before rounding for display; a proportional copy of a metric must not win by enum order.
+        var winners = eligible;
+        if (eligible.Length > 1)
+        {
+            long spread = eligible.Min(c => c.Spread);
+            var stable = eligible.Where(c => c.Spread == spread).ToArray();
+            double drop = stable.Max(c => c.RelativeDrop);
+            var sharp = stable.Where(c => Equivalent(c.RelativeDrop, drop)).ToArray();
+            double contrast = sharp.Max(c => c.Contrast);
+            winners = sharp.Where(c => Equivalent(c.Contrast, contrast)).ToArray();
+        }
+        if (scan.AutoRefine)
+        {
+            if (!ordered) return new(scan, samples, curves, []) { RefinementIssue = "Unordered" };
+            if (winners.Length == 0) return new(scan, samples, curves, []) { RefinementIssue = "NoCandidate" };
+            var (fine, issue) = PlanFineScan(scan, eligible, winners[0]);
+            return new(scan, samples, curves, []) { FineScan = fine, RefinementIssue = issue };
+        }
+        return new(scan, samples, curves, winners) { Coarse = coarse };
 
         static bool Equivalent(double a, double b) => a == b
             || (double.IsFinite(a) && double.IsFinite(b) && Math.Abs(a - b) <= Math.Max(a, b) * 1e-10);
@@ -123,7 +162,7 @@ internal sealed record FocusAnalysis(FocusScan Scan, IReadOnlyList<FocusSample> 
 
             double top = means.Max(), floor = means.Min(), span = top - floor;
             int peak = Array.IndexOf(means, top);
-            int spread = (maxPeak - minPeak) * scan.Step;
+            long spread = (long)(maxPeak - minPeak) * scan.Step;
             double readback = Enumerable.Range(0, scan.Rounds).Average(r => samples[r * count + peak].Readback);
             var normalized = means.Select(v => span > 0 ? (v - floor) / span : 0).ToArray();
             double noise = 0, drop = 0;
@@ -138,9 +177,22 @@ internal sealed record FocusAnalysis(FocusScan Scan, IReadOnlyList<FocusSample> 
                 if (HasCompetingPeak(normalized, peak)) warning = "Multiple";
                 else if (spread > scan.Step) warning = "Unstable";
                 else if (drop <= 0 || drop < 2 * noise) warning = "Weak";
-                else if (!HasOrderedReadbacks(peak)) warning = "Travel";
+                else if (!ordered || !HasOrderedReadbacks(peak)) warning = "Travel";
             }
-            return new(method, normalized, samples[peak].Position, top, readback, spread, drop, noise,
+            // Zooming in can hide a boundary or second peak that was visible in the wider scan.
+            if (coarse != null)
+            {
+                var previous = coarse.Curves.Single(c => c.Method == method);
+                if (previous.Warning != null) warning ??= "CoarseRejected";
+                else if (Math.Abs((long)samples[peak].Position - previous.Peak) > coarse.Scan.Step) warning ??= "PeakMoved";
+                // A flat patch must not become a sharp peak just because the scan narrowed.
+                // Use this metric's entire observed range for the displayed curve and the ranking.
+                floor = Math.Min(previous.Floor, floor);
+                span = Math.Max(previous.PeakScore, top) - floor;
+                if (span > 0)
+                    for (int i = 0; i < count; i++) normalized[i] = (means[i] - floor) / span;
+            }
+            return new(method, normalized, samples[peak].Position, top, floor, readback, spread, drop, noise,
                 span > 0 ? drop / span : 0, warning);
         }
 
@@ -151,6 +203,32 @@ internal sealed record FocusAnalysis(FocusScan Scan, IReadOnlyList<FocusSample> 
                     return false;
             return true;
         }
+    }
+
+    private static (FocusScan? Plan, string? Issue) PlanFineScan(FocusScan scan, FocusComparison[] eligible, FocusComparison guide)
+    {
+        // Use the brackets around the candidates. Disjoint peaks have no common local region.
+        int left = eligible.Min(c => c.Peak), right = eligible.Max(c => c.Peak);
+        if ((long)right - left > scan.Step) return (null, "SeparatePeaks");
+        if (scan.Step < 2) return (null, "MinimumStep");
+        int intervals = left == right ? 2 : 3;
+        int remaining = (FocusScan.MaxFrames - scan.Frames) / scan.Rounds;
+        int maxDivisions = Math.Min(Math.Min(10, scan.Step), (remaining - 1) / intervals);
+        if (maxDivisions < 2) return (null, "FrameBudget");
+
+        // Near a quadratic peak, the drop at 1/n of the pitch is about drop/n². Use the
+        // sharpest stable curve to estimate n at 2× noise, then verify with fresh frames.
+        // Two subdivisions ensure an actual refinement; ten bound the work even at zero noise.
+        int divisions = (int)Math.Clamp(Math.Sqrt(guide.Contrast / 2), 2, maxDivisions);
+        int step = scan.Step / divisions;
+        long span = (long)intervals * divisions * step;
+        // Center the integer grid, discarding the remainder equally on both sides. Only
+        // positions bracketed by measured coarse points are eligible, including for signed VID.
+        int start = checked((int)(((long)left + right - span) / 2));
+        int end = checked((int)(start + span));
+        var plan = scan with { Start = start, End = end, Step = step, AutoRefine = false };
+        plan.Validate(scan.Start, scan.LastTarget);
+        return (plan, null);
     }
 
     private static bool HasCompetingPeak(double[] values, int peak)

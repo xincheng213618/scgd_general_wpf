@@ -95,6 +95,9 @@ internal interface ILocalCameraMotorNative
     int Close(IntPtr handle);
     int SetPowerEnabled(IntPtr handle, bool enabled);
     int Move(IntPtr handle, int position, int timeout);
+    int PrepareVidFocusScan(IntPtr handle, int timeout, CancellationToken stop, out ulong scanId);
+    int MoveVidFocusStep(IntPtr handle, ulong scanId, int position, int timeout);
+    void ReleaseVidFocusScan(IntPtr handle, ulong scanId);
     int JogVid(IntPtr handle, LocalMotorSettings settings, bool towardMaximum, int speed, CancellationToken stop, Action<int?> reportSpeed);
     int? TryReadVidActualVelocity(IntPtr handle);
     int GetPosition(IntPtr handle, out int position, int timeout);
@@ -175,6 +178,13 @@ internal sealed class LocalCameraMotorNative(Func<bool> sourceIsRgb) : ILocalCam
     public int Close(IntPtr handle) { lock (nativeSync) return cvCameraCSLib.CM_ShutDown(handle); }
     public int SetPowerEnabled(IntPtr handle, bool enabled) { lock (nativeSync) return cvCameraCSLib.CM_EnablePower(handle, enabled); }
     public int Move(IntPtr handle, int position, int timeout) { lock (nativeSync) return cvCameraCSLib.CM_MoveAbsPostion(handle, position, (uint)timeout); }
+    public int PrepareVidFocusScan(IntPtr handle, int timeout, CancellationToken stop, out ulong scanId)
+    {
+        lock (nativeSync)
+            return cvCameraCSLib.CM_PrepareVidFocusScan(handle, (uint)timeout, () => stop.IsCancellationRequested ? 1 : 0, out scanId);
+    }
+    public int MoveVidFocusStep(IntPtr handle, ulong scanId, int position, int timeout) { lock (nativeSync) return cvCameraCSLib.CM_MoveVidFocusStep(handle, scanId, position, (uint)timeout); }
+    public void ReleaseVidFocusScan(IntPtr handle, ulong scanId) { lock (nativeSync) cvCameraCSLib.CM_ReleaseVidFocusScan(handle, scanId); }
 
     public int JogVid(IntPtr handle, LocalMotorSettings settings, bool towardMaximum, int speed, CancellationToken stop, Action<int?> reportSpeed)
     {
@@ -673,24 +683,27 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
         int initialPosition = ReadFocusPosition("读取本地电机位置");
         int sampleIndex = 0;
         double movementMs = 0, evaluationMs = 0;
+        bool vidMotor = settings.Controller == FOCUS_COMMUN.VID_SERIAL;
+        ulong scanId = 0;
 
         void MoveForFocus(int position, string operation)
         {
             long started = Stopwatch.GetTimestamp();
             int remaining = focus.Remaining(watch.ElapsedMilliseconds, token, operation);
-            int code = native.Move(handle, position, Math.Min(settings.Timeout, remaining));
-            if (code == 0 && settings.Controller == FOCUS_COMMUN.VID_SERIAL)
+            int timeout = Math.Min(settings.Timeout, remaining);
+            int code = vidMotor ? native.MoveVidFocusStep(handle, scanId, position, timeout) : native.Move(handle, position, timeout);
+            if (code == 0 && vidMotor)
             {
                 int retryTimeout = Math.Min(settings.Timeout, focus.Remaining(watch.ElapsedMilliseconds, token, operation));
                 MQTTServiceBase.log.Warn($"[LocalAutoFocus] {operation}失败，端口 {settings.Port}，驱动返回 {code}，重试一次（超时 {retryTimeout} ms）。");
-                code = native.Move(handle, position, retryTimeout);
+                code = native.MoveVidFocusStep(handle, scanId, position, retryTimeout);
             }
             focus.Remaining(watch.ElapsedMilliseconds, token, operation);
             CheckMove(code, operation, settings, position);
             movementMs += Stopwatch.GetElapsedTime(started).TotalMilliseconds;
         }
 
-        LocalAutoFocusResult Search() => LocalAutoFocusSearch.Run(focus, (position, _) =>
+        LocalAutoFocusResult RunSearch() => LocalAutoFocusSearch.Run(focus, (position, _) =>
         {
             if (!focus.FineOnly || position != initialPosition)
                 MoveForFocus(position, $"自动对焦移动电机至 {position}");
@@ -704,6 +717,27 @@ internal sealed partial class LocalCameraMotorSession(ILocalCameraMotorNative na
             progress?.Invoke(position, vid, value);
             return value;
         }, (position, _) => MoveForFocus(position, $"移动至最佳对焦位置 {position}"), token, () => watch.ElapsedMilliseconds, initialPosition);
+
+        LocalAutoFocusResult Search()
+        {
+            if (!vidMotor) return RunSearch();
+            const string operation = "准备 VID 自动对焦";
+            long started = Stopwatch.GetTimestamp();
+            int timeout = Math.Min(settings.Timeout, focus.Remaining(watch.ElapsedMilliseconds, token, operation));
+            int code = native.PrepareVidFocusScan(handle, timeout, token, out scanId);
+            try
+            {
+                focus.Remaining(watch.ElapsedMilliseconds, token, operation);
+                Check(code, operation);
+                if (scanId == 0) throw new InvalidOperationException("VID 自动对焦准备失败。");
+                movementMs += Stopwatch.GetElapsedTime(started).TotalMilliseconds;
+                return RunSearch();
+            }
+            finally
+            {
+                if (scanId != 0) native.ReleaseVidFocusScan(handle, scanId);
+            }
+        }
 
         LocalAutoFocusResult SearchWithTemplateScope()
         {

@@ -67,6 +67,7 @@ public class LocalDeviceDisplayConfigTests
                 nameof(DisplayCameraConfig.UseLocalCamera),
                 nameof(DisplayCameraConfig.HikCaptureBayerMode),
                 nameof(DisplayCameraConfig.UseMotorReadbackForVid),
+                nameof(DisplayCameraConfig.FocusFitMode),
                 nameof(DisplayCameraConfig.FitScoreTolerancePercent),
                 nameof(DisplayCameraConfig.SaveLocalAutoFocusChart),
                 nameof(DisplayCameraConfig.LocalAutoFocusChartDirectory)
@@ -80,7 +81,10 @@ public class LocalDeviceDisplayConfigTests
             config.HikOutputBgr = false;
             config.SaveLocalCaptureFiles = false;
             var draft = new CameraAcquisitionSettingsDraft(config);
-            Assert.Equal(1, JsonConvert.DeserializeObject<DisplayCameraConfig>("{}")!.FitScoreTolerancePercent);
+            var legacy = JsonConvert.DeserializeObject<DisplayCameraConfig>("{}")!;
+            Assert.Equal(1, legacy.FitScoreTolerancePercent);
+            Assert.Equal(FocusFitMode.FullRangeQuadratic, legacy.FocusFitMode);
+            Assert.Equal(FocusFitMode.FullRangeQuadratic, draft.Settings.FocusFitMode);
             Assert.Equal(1, draft.Settings.FitScoreTolerancePercent);
             Assert.False(draft.Apply(config));
             Assert.Equal(config.LocalAutoFocusChartDirectory, draft.Settings.LocalAutoFocusChartDirectory);
@@ -88,6 +92,7 @@ public class LocalDeviceDisplayConfigTests
 
             draft.Settings.UseLocalCamera = false;
             draft.Settings.HikCaptureBayerMode = HikBayerQuality.Fast;
+            draft.Settings.FocusFitMode = FocusFitMode.LocalFivePointQuadratic;
             draft.Settings.FitScoreTolerancePercent = 0.5;
             draft.Settings.SaveLocalAutoFocusChart = true;
             draft.Settings.LocalAutoFocusChartDirectory = string.Empty;
@@ -113,6 +118,9 @@ public class LocalDeviceDisplayConfigTests
             Assert.False(restored.HikOutputBgr);
             Assert.False(restored.SaveLocalCaptureFiles);
             Assert.False(restored.UseMotorReadbackForVid);
+            Assert.Equal(FocusFitMode.LocalFivePointQuadratic, restored.FocusFitMode);
+            Assert.Equal(FocusFitMode.LocalFivePointQuadratic, LocalCameraMotorTests.Settings().WithCameraPreferences(restored).FitMode);
+            Assert.Equal(FocusFitMode.FullRangeQuadratic, restoredManager.GetDisplayConfig<DisplayCameraConfig>("other-camera").FocusFitMode);
             Assert.Equal(0.5, restored.FitScoreTolerancePercent);
             Assert.Equal(0.5, LocalCameraMotorTests.Settings().WithCameraPreferences(restored).FitScoreTolerancePercent);
             Assert.Equal(1, restoredManager.GetDisplayConfig<DisplayCameraConfig>("other-camera").FitScoreTolerancePercent);
@@ -181,12 +189,21 @@ public class LocalDeviceDisplayConfigTests
                     DockPanel[] focusFields =
                     [
                         fields[nameof(DisplayCameraConfig.UseMotorReadbackForVid)],
+                        fields[nameof(DisplayCameraConfig.FocusFitMode)],
                         fields[nameof(DisplayCameraConfig.FitScoreTolerancePercent)],
                         fields[nameof(DisplayCameraConfig.SaveLocalAutoFocusChart)],
                         fields[nameof(DisplayCameraConfig.LocalAutoFocusChartDirectory)]
                     ];
                     var binding = toggle.GetBindingExpression(ToggleSwitch.IsCheckedProperty)!;
                     Assert.All(focusFields, field => Assert.Equal(Visibility.Visible, field.Visibility));
+                    var fit = Assert.Single(fields[nameof(DisplayCameraConfig.FocusFitMode)].Children.OfType<ComboBox>());
+                    Assert.Equal(2, fit.Items.Count);
+                    Assert.Equal(FocusFitMode.FullRangeQuadratic, fit.SelectedValue);
+                    fit.SetCurrentValue(ComboBox.SelectedValueProperty, FocusFitMode.LocalFivePointQuadratic);
+                    var fitBinding = fit.GetBindingExpression(ComboBox.SelectedValueProperty)!;
+                    fitBinding.UpdateSource();
+                    Assert.Equal(FocusFitMode.LocalFivePointQuadratic, Assert.IsType<DisplayCameraConfig>(fitBinding.DataItem).FocusFitMode);
+                    Assert.Equal(FocusFitMode.FullRangeQuadratic, camera.DisplayConfig.FocusFitMode);
                     var tolerance = Assert.Single(fields[nameof(DisplayCameraConfig.FitScoreTolerancePercent)].Children.OfType<TextBox>());
                     var toleranceBinding = tolerance.GetBindingExpression(TextBox.TextProperty)!;
                     Assert.Equal(1, Assert.IsType<DisplayCameraConfig>(toleranceBinding.DataItem).FitScoreTolerancePercent);

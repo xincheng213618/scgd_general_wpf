@@ -15,6 +15,7 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
 {
     internal bool FineOnly { get; init; }
     internal bool UseMotorReadbackForVid { get; init; } = true;
+    internal FocusFitMode FitMode { get; init; } = FocusFitMode.FullRangeQuadratic;
     internal const double DefaultFitScoreTolerancePercent = 1;
     internal double FitScoreTolerancePercent { get; init; } = DefaultFitScoreTolerancePercent;
     internal bool UseHardwareFocusRoiTest { get; init; }
@@ -33,6 +34,7 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
     internal LocalAutoFocusSettings WithCameraPreferences(DisplayCameraConfig display) => this with
     {
         UseMotorReadbackForVid = display.UseMotorReadbackForVid,
+        FitMode = display.FocusFitMode,
         FitScoreTolerancePercent = display.FitScoreTolerancePercent
     };
 
@@ -52,8 +54,12 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
             throw new ArgumentException("自动对焦最低评价值必须为非负有限值，超时必须大于 0。");
         if (Method == FindFuncModel.FindMaxDiff && MaxDiffStepOverride is int step && (step < 1 || step > (long)Maximum - Minimum))
             throw new ArgumentException(EngineLocalization.Get("Focus_Edit_InvalidFine"));
-        if (Method == FindFuncModel.FindMaxDiff && !FineOnly && !IsValidFitTolerance(FitScoreTolerancePercent))
-            throw new ArgumentException(EngineLocalization.Get("Focus_Edit_InvalidFitTolerance"));
+        if (Method == FindFuncModel.FindMaxDiff && !FineOnly)
+        {
+            if (!Enum.IsDefined(FitMode)) throw new ArgumentException(EngineLocalization.Get("Focus_Edit_InvalidFitMode"));
+            if (!IsValidFitTolerance(FitScoreTolerancePercent))
+                throw new ArgumentException(EngineLocalization.Get("Focus_Edit_InvalidFitTolerance"));
+        }
         if (!double.IsFinite(EarlyStopRatio) || EarlyStopRatio < 0 || EarlyStopRatio >= 1 || EarlyStopCount < 1)
             throw new ArgumentException("粗扫提前停止比例须在 0（关闭）到 1 之间，连续低点数至少为 1。");
     }
@@ -227,9 +233,10 @@ internal static class LocalAutoFocusSearch
             int minimum = (int)Math.Max(settings.Minimum, (long)center - settings.InitialStep);
             int maximum = (int)Math.Min(settings.Maximum, (long)center + settings.InitialStep);
             var fine = ScanLegacy(minimum, maximum, settings.MaxDiffStep, center);
-            (bestPosition, bestScore) = fine.MaxBy(point => point.Score);
+            var scanBest = fine.MaxBy(point => point.Score);
+            (bestPosition, bestScore) = scanBest;
 
-            if (FitFinePeak(fine, minimum, maximum, settings) is { } fitted)
+            if (FitFinePeak(fine, scanBest, minimum, maximum, settings) is { } fitted)
             {
                 // Always capture a new frame, even when a scan already visited the fitted position.
                 double score = AcquireSample(fitted.Position, Remaining());
@@ -282,9 +289,23 @@ internal static class LocalAutoFocusSearch
     }
 
     private static (int Position, double Score)? FitFinePeak(List<(int Position, double Score)> points,
-        int fineMinimum, int fineMaximum, LocalAutoFocusSettings settings)
+        (int Position, double Score) scanBest, int fineMinimum, int fineMaximum, LocalAutoFocusSettings settings)
     {
         if (points.Count < 3) return null;
+
+        // The original fit may extrapolate within the full search range. A local fit must
+        // have two samples on either side and keep the vertex between the nearest neighbors.
+        int lower = settings.Minimum, upper = settings.Maximum;
+        if (settings.FitMode == FocusFitMode.LocalFivePointQuadratic)
+        {
+            int peakIndex = points.IndexOf(scanBest);
+            if (peakIndex < 2 || peakIndex + 2 >= points.Count) return null;
+            points = points.GetRange(peakIndex - 2, 5);
+            fineMinimum = points[0].Position;
+            fineMaximum = points[4].Position;
+            lower = points[1].Position;
+            upper = points[3].Position;
+        }
 
         // Center and scale the coordinate before solving the same quadratic least-squares fit as the native code.
         double scale = ((long)fineMaximum - fineMinimum) / 2d;
@@ -310,9 +331,8 @@ internal static class LocalAutoFocusSearch
         double quadratic = coefficients.At<double>(2, 0);
         if (!(quadratic < 0)) return null;
 
-        // A peak may lie outside the fine scan. Check the full allowed range before truncating.
         double peak = center - linear / (2 * quadratic) * scale;
-        if (!(peak >= settings.Minimum && peak <= settings.Maximum)) return null;
+        if (!(peak >= lower && peak <= upper)) return null;
 
         int target = (int)peak;
         double offset = (target - center) / scale;

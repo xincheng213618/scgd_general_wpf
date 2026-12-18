@@ -28,6 +28,7 @@ public partial class FocusAnalysisWindow : Window
     private readonly int minimum, maximum;
     private readonly float exposure, gain;
     private FocusAnalysis? result;
+    private FocusAnalysis? Displayed => CoarseButton.IsChecked == true && result?.Coarse != null ? result.Coarse : result;
     private CancellationTokenSource? cancellation;
     private bool closeRequested;
 
@@ -64,6 +65,8 @@ public partial class FocusAnalysisWindow : Window
         RangeText.Text = Format("Range", source, minimum, maximum, template == null
             ? TextFor("NoFocusRange") : Format("FocusRange", template.Minimum, template.Maximum));
         Settings.AddHandler(TextBox.TextChangedEvent, new TextChangedEventHandler((_, _) => UpdatePlan()));
+        AutoFineBox.Checked += (_, _) => UpdatePlan();
+        AutoFineBox.Unchecked += (_, _) => UpdatePlan();
         UpdatePlan();
         SpectrumPlotStyle.ApplyTheme(Chart.Plot, ThemeManager.Current.CurrentUITheme == Theme.Dark);
         Chart.Plot.XLabel(TextFor("Target"));
@@ -83,6 +86,7 @@ public partial class FocusAnalysisWindow : Window
     private FocusScan? UpdatePlan()
     {
         if (cancellation != null || TravelEditor.Visibility == Visibility.Visible) return null;
+        StepLabel.Text = TextFor(AutoFineBox.IsChecked == true ? "CoarseStep" : "Step");
         var status = device.LocalCameraSession.MotorStatus;
         bool reconnect = TravelChanged || status.State == LocalMotorState.Reconnect;
         TravelButton.IsEnabled = travelTarget?.IsCurrent(device) == true && !reconnect;
@@ -96,7 +100,7 @@ public partial class FocusAnalysisWindow : Window
         try
         {
             var scan = ReadSettings();
-            PlanText.Text = Format("Plan", scan.Start, scan.LastTarget, scan.Points, scan.Rounds, scan.Frames);
+            PlanText.Text = Format(scan.AutoRefine ? "AutoPlan" : "Plan", scan.Start, scan.LastTarget, scan.Points, scan.Rounds, scan.Frames);
             PlanText.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryTextBrush");
             RunButton.IsEnabled = true;
             return scan;
@@ -159,7 +163,7 @@ public partial class FocusAnalysisWindow : Window
                 || !int.TryParse(parts[2], out roi.Width) || !int.TryParse(parts[3], out roi.Height) || roi.Width < 3 || roi.Height < 3)
                 throw new ArgumentException(TextFor("InvalidRoi"));
         }
-        var scan = new FocusScan(start, end, step, rounds, exposure, gain, roi);
+        var scan = new FocusScan(start, end, step, rounds, exposure, gain, roi) { AutoRefine = AutoFineBox.IsChecked == true };
         scan.Validate(minimum, maximum);
         return scan;
     }
@@ -177,10 +181,11 @@ public partial class FocusAnalysisWindow : Window
         using var source = new CancellationTokenSource();
         cancellation = source;
         Settings.IsEnabled = TravelButton.IsEnabled = CsvButton.IsEnabled = PngButton.IsEnabled = false;
-        MQTTServiceBase.log.Info($"[FocusAnalysis] Requested Camera={device.Code} Controller={motor.eFOCUSCOMMUN} Port={motor.SzComName} MotorRange=[{minimum},{maximum}] Range=[{scan.Start},{scan.End}] LastTarget={scan.LastTarget} Step={scan.Step} Rounds={scan.Rounds}");
+        MQTTServiceBase.log.Info($"[FocusAnalysis] Requested Camera={device.Code} Controller={motor.eFOCUSCOMMUN} Port={motor.SzComName} MotorRange=[{minimum},{maximum}] Range=[{scan.Start},{scan.End}] LastTarget={scan.LastTarget} Step={scan.Step} Rounds={scan.Rounds} AutoRefine={scan.AutoRefine}");
         RunButton.Content = TextFor("Stop");
-        Status.Text = Format("Starting", scan.Points, scan.Frames);
-        Summary.Visibility = Visibility.Collapsed;
+        string phase = scan.AutoRefine ? TextFor("Coarse") + " · " : string.Empty;
+        Status.Text = phase + Format("Starting", scan.Points, scan.Frames);
+        Summary.Visibility = Stages.Visibility = Visibility.Collapsed;
         result = null;
         Results.ItemsSource = null;
         Chart.Plot.Clear();
@@ -192,21 +197,33 @@ public partial class FocusAnalysisWindow : Window
         Progress.Value = 0;
         try
         {
+            void FineStarting(FocusScan fine) => Dispatcher.BeginInvoke(() =>
+            {
+                if (source != cancellation || source.IsCancellationRequested) return;
+                phase = TextFor("Fine") + " · ";
+                PlanText.Text = Format("FinePlan", fine.Start, fine.LastTarget, fine.Step, fine.Points, fine.Rounds, fine.Frames);
+                Progress.Value = 0;
+                Progress.Maximum = fine.Frames;
+                EmptyText.Text = Status.Text = phase + Format("Starting", fine.Points, fine.Frames);
+            });
+
             void Report(int count, FocusSample sample) => Dispatcher.BeginInvoke(() =>
             {
                 if (source != cancellation || source.IsCancellationRequested) return;
                 Progress.Value = count;
-                Status.Text = Format("Progress", sample.Round, scan.Rounds, count, scan.Frames, sample.Position, sample.Readback);
+                Status.Text = phase + Format("Progress", sample.Round, scan.Rounds, count, Progress.Maximum, sample.Position, sample.Readback);
                 EmptyText.Text = Status.Text;
             });
 
             var record = device.RunLocalCommand("FocusAnalysis", () =>
-                device.LocalCameraSession.AnalyzeFocus(scan, source.Token, Report));
+                device.LocalCameraSession.AnalyzeFocus(scan, source.Token, Report, FineStarting));
             var state = await record.LegacyNotificationCompletion;
             if (state == MsgRecordState.Success && record.MsgReturn.Data is FocusAnalysis analysis)
             {
+                FineButton.IsChecked = true;
                 ShowResults(analysis);
                 result = analysis;
+                if (analysis.Coarse != null) Stages.Visibility = Visibility.Visible;
                 CsvButton.IsEnabled = PngButton.IsEnabled = true;
             }
             else
@@ -234,10 +251,16 @@ public partial class FocusAnalysisWindow : Window
         }
     }
 
+    private void Stage_Checked(object sender, RoutedEventArgs e)
+    {
+        if (result?.Coarse != null && Displayed is { } selected) ShowResults(selected);
+    }
+
     private void ShowResults(FocusAnalysis analysis)
     {
         var scan = analysis.Scan;
         var chart = Chart.Plot;
+        chart.Clear();
         string[] colors = ["#258AD8", "#E17D18", "#119B83", "#A364D7"];
         double[] x = analysis.Samples.Take(scan.Points).Select(s => (double)s.Position).ToArray();
         foreach (var curve in analysis.Curves)
@@ -264,19 +287,20 @@ public partial class FocusAnalysisWindow : Window
             c.RelativeDropText,
             Verdict = analysis.GetVerdict(c)
         }).ToArray();
-        Status.Text = Format("Completed", scan.Rounds, scan.Points, scan.Frames, x[0], x[^1]);
+        Status.Text = Format("Completed", scan.Rounds, scan.Points, scan.Frames, x[0], x[^1], scan.Step);
         Summary.Text = analysis.RecommendationText;
         Summary.Visibility = Visibility.Visible;
     }
 
     private void Export_Click(object sender, RoutedEventArgs e)
     {
-        if (result == null) return;
+        if (Displayed is not { } selected) return;
         bool csv = sender == CsvButton;
+        string phase = selected.Scan.AutoRefine ? "Coarse_" : selected.Coarse != null ? "Fine_" : string.Empty;
         var dialog = new SaveFileDialog
         {
             Filter = csv ? "CSV (*.csv)|*.csv" : "PNG (*.png)|*.png",
-            FileName = $"FocusAnalysis_{DateTime.Now:yyyyMMdd_HHmmss}"
+            FileName = $"FocusAnalysis_{phase}{DateTime.Now:yyyyMMdd_HHmmss}"
         };
         if (dialog.ShowDialog(this) != true) return;
         try
@@ -285,9 +309,9 @@ public partial class FocusAnalysisWindow : Window
             {
                 using var writer = new StreamWriter(dialog.FileName, false, new UTF8Encoding(true));
                 writer.WriteLine("Round,MotorTarget,MotorReadback,Variance,Tenengrad,Laplace,CalResol,ExposureMs,Gain,RoiX,RoiY,RoiWidth,RoiHeight");
-                var scan = result.Scan;
+                var scan = selected.Scan;
                 var roi = scan.Roi;
-                foreach (var p in result.Samples)
+                foreach (var p in selected.Samples)
                     writer.WriteLine(FormattableString.Invariant($"{p.Round},{p.Position},{p.Readback},{p.Variance:R},{p.Tenengrad:R},{p.Laplace:R},{p.CalResol:R},{scan.Exposure:R},{scan.Gain:R},{roi.X},{roi.Y},{roi.Width},{roi.Height}"));
             }
             else Chart.Plot.SavePng(dialog.FileName, 1400, 760);

@@ -743,7 +743,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             }
         }
 
-        internal FocusAnalysis AnalyzeFocus(FocusScan scan, CancellationToken stop, Action<int, FocusSample> progress) => UseMotor(session =>
+        internal FocusAnalysis AnalyzeFocus(FocusScan scan, CancellationToken stop, Action<int, FocusSample> progress,
+            Action<FocusScan>? fineStarting = null) => UseMotor(session =>
         {
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(stop);
             lock (focusSync)
@@ -751,7 +752,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 if (closingRequested) throw new OperationCanceledException();
                 focusCancellation = cancellation;
             }
-            try { return session.AnalyzeFocus(handle, scan, cancellation.Token, progress, PublishReadback); }
+            try { return session.AnalyzeFocus(handle, scan, cancellation.Token, progress, PublishReadback, fineStarting); }
             finally { lock (focusSync) focusCancellation = null; }
         });
 
@@ -781,7 +782,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 cancellation.Token.ThrowIfCancellationRequested();
                 string roiDetails = settings.UseHardwareFocusRoiTest ? $" HardwareRoi={HardwareFocusTestRegion}" : string.Empty;
                 string stepDetails = !settings.FineOnly && settings.Method == FindFuncModel.FindMaxDiff
-                    ? FormattableString.Invariant($" MaxDiffStep={settings.MaxDiffStep:R} FitScoreTolerancePercent={settings.FitScoreTolerancePercent:R}") : string.Empty;
+                    ? FormattableString.Invariant($" MaxDiffStep={settings.MaxDiffStep:R} FitScoreTolerancePercent={settings.FitScoreTolerancePercent:R} FitMode={settings.FitMode}") : string.Empty;
                 log.Info(FormattableString.Invariant($"[LocalAutoFocus] Begin Camera={OpenedCameraId} Method={settings.Method} FineOnly={settings.FineOnly} Evaluation={settings.Evaluation} Range=[{settings.Minimum},{settings.Maximum}] InitialStep={settings.InitialStep} FineStep={settings.FineStep} Reduction={settings.Reduction} StopStep={settings.StopStep} MinimumScore={settings.MinimumScore} TimeoutMs={settings.Timeout} ExposureMs={exposure} Gain={gain} Preview={preview != null}{roiDetails}{stepDetails} ScoreModel=FocusV1"));
                 var result = settings.UseHardwareFocusRoiTest ? RunHardwareFocusRoiTest(manager, RunFocus, cancellation.Token) : RunFocus();
                 string vidDetails = result.ActualPosition is int actualPosition

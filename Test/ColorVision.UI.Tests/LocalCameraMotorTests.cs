@@ -804,8 +804,50 @@ public class LocalCameraMotorTests
         var result = motor.AutoFocus(Settings(), 10, 1);
 
         Assert.Equal(new[] { "move:0", "move:0", "sample" }, operations.Take(3));
+        Assert.Equal(native.Moves, native.VidFocusMoves);
+        Assert.Equal((1, 1), (native.ScanStarts, native.ScanEnds));
         Assert.True(result.Samples > 0);
         Assert.Equal(LocalMotorState.Connected, motor.MotorStatus.State);
+    }
+
+    [Theory]
+    [InlineData(FOCUS_COMMUN.VID_SERIAL)]
+    [InlineData(FOCUS_COMMUN.CANON_SERIAL)]
+    public void OnlyVidAutofocusUsesDriveArrivalForCapture(FOCUS_COMMUN controller)
+    {
+        var config = Configuration();
+        config.MotorConfig.eFOCUSCOMMUN = controller;
+        var native = new FakeMotor();
+        using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), config, motorNative: native);
+        session.Open("camera", TakeImageMode.Measure_Normal, 16);
+
+        var result = session.AutoFocus(Settings(), 10, 1);
+        Assert.Equal(463, result.Position);
+        int scanMoves = native.Moves;
+        Assert.True(scanMoves > 0);
+        session.UseMotor(motor => motor.Move(100, true));
+        Assert.Equal(scanMoves + 1, native.Moves);
+        Assert.Equal(controller == FOCUS_COMMUN.VID_SERIAL ? scanMoves : 0, native.VidFocusMoves);
+        Assert.Equal(controller == FOCUS_COMMUN.VID_SERIAL ? (1, 1) : (0, 0), (native.ScanStarts, native.ScanEnds));
+    }
+
+    [Fact]
+    public void VidScanPreparationIsScopedToEachSearchAndRespectsReleasedPower()
+    {
+        var native = new FakeMotor();
+        using var session = new LocalCameraSession(new LocalCameraSessionTests.FakeNative(), new CameraBackendState(true), Configuration(), motorNative: native);
+        session.Open("camera", TakeImageMode.Measure_Normal, 16);
+        session.SetMotorPowerEnabled(false);
+        Assert.Throws<InvalidOperationException>(() => session.AutoFocus(Settings(), 10, 1));
+        Assert.Equal(0, native.ScanStarts);
+        session.SetMotorPowerEnabled(true);
+        native.ScanResult = -10066;
+        Assert.Throws<InvalidOperationException>(() => session.AutoFocus(Settings(), 10, 1));
+        Assert.Equal((1, 0, 0), (native.ScanStarts, native.ScanEnds, native.Moves));
+        native.ScanResult = cvErrorDefine.CV_ERR_SUCCESS;
+        session.AutoFocus(Settings(), 10, 1);
+        session.AutoFocus(Settings(), 10, 1);
+        Assert.Equal((3, 2), (native.ScanStarts, native.ScanEnds));
     }
 
     [Theory]
@@ -842,6 +884,7 @@ public class LocalCameraMotorTests
         }
         Assert.Equal(expectedMoves, native.Moves);
         Assert.Equal(0, samples);
+        Assert.Equal(controller == FOCUS_COMMUN.VID_SERIAL ? (1, 1) : (0, 0), (native.ScanStarts, native.ScanEnds));
     }
 
     [Fact]
@@ -1367,6 +1410,9 @@ public class LocalCameraMotorTests
         internal readonly List<(int Minimum, int Maximum)> ScopeChanges = [];
         internal int Moves, Closes, Homes, ApertureChanges, Position, PositionReads, MoveResult = 1, CloseResult = 1, PowerResult = 1;
         internal int FocusPosition = 463;
+        internal int VidFocusMoves;
+        internal int ScanStarts, ScanEnds, ScanResult = cvErrorDefine.CV_ERR_SUCCESS;
+        private ulong activeScan;
         internal int HomeResult = cvErrorDefine.CV_ERR_SUCCESS;
         internal ushort HomeStatusWord;
         internal int HomeDriveErrorCode = -1;
@@ -1415,6 +1461,27 @@ public class LocalCameraMotorTests
         public int Close(IntPtr handle) { Closes++; Events.Add("close"); return CloseResult; }
         public int SetPowerEnabled(IntPtr handle, bool enabled) { PowerCommands.Add(enabled); return PowerResult; }
         public int Move(IntPtr handle, int position, int timeout) { Moves++; Position = position; return MoveResponse?.Invoke(position) ?? MoveResult; }
+        public int PrepareVidFocusScan(IntPtr handle, int timeout, CancellationToken stop, out ulong scanId)
+        {
+            Assert.Equal(0UL, activeScan);
+            stop.ThrowIfCancellationRequested();
+            ScanStarts++;
+            scanId = activeScan = ScanResult == cvErrorDefine.CV_ERR_SUCCESS ? (ulong)ScanStarts : 0;
+            return ScanResult;
+        }
+        public int MoveVidFocusStep(IntPtr handle, ulong scanId, int position, int timeout)
+        {
+            Assert.NotEqual(0UL, scanId);
+            Assert.Equal(activeScan, scanId);
+            VidFocusMoves++;
+            return Move(handle, position, timeout);
+        }
+        public void ReleaseVidFocusScan(IntPtr handle, ulong scanId)
+        {
+            Assert.Equal(activeScan, scanId);
+            activeScan = 0;
+            ScanEnds++;
+        }
         public int JogVid(IntPtr handle, LocalMotorSettings settings, bool towardMaximum, int speed, CancellationToken stop, Action<int?> reportSpeed)
             => JogResponse!(settings, towardMaximum, speed, stop, reportSpeed);
         public int? TryReadVidActualVelocity(IntPtr handle) => VidActualVelocity;

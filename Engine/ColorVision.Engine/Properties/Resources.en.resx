@@ -6149,11 +6149,11 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="CameraPanel_MotorReadPosition" xml:space="preserve"><value>Read</value></data>
   <data name="CameraPanel_MotorPosition" xml:space="preserve"><value>Position</value></data>
   <data name="CameraPanel_SavePosition" xml:space="preserve"><value>Save the entered absolute position</value></data>
-  <data name="CameraPanel_SaveFocusPosition" xml:space="preserve"><value>Save preset…</value></data>
+  <data name="CameraPanel_SaveFocusPosition" xml:space="preserve"><value>Save the current position to the absolute position list</value></data>
   <data name="CameraPanel_FocusTarget" xml:space="preserve"><value>Focus target {0}</value></data>
   <data name="CameraPanel_FocusReadback" xml:space="preserve"><value>Focus readback {0}</value></data>
-  <data name="CameraPanel_PositionTemplateHint" xml:space="preserve"><value>Select a motor position preset or enter a coordinate. Click Move to move the motor.</value></data>
-  <data name="CameraPanel_TemplateOutside" xml:space="preserve"><value>Preset position {0} is outside the available travel [{1}, {2}]. The motor did not move.</value></data>
+  <data name="CameraPanel_PositionTemplateHint" xml:space="preserve"><value>Select a saved position or enter a coordinate. Click × to remove an entry. Only Move starts the motor.</value></data>
+  <data name="CameraPanel_TemplateOutside" xml:space="preserve"><value>Position {0} is outside the available travel [{1}, {2}]. The motor did not move.</value></data>
   <data name="CameraPanel_MotorDisconnected" xml:space="preserve"><value>Motor disconnected</value></data>
   <data name="CameraPanel_MotorConnecting" xml:space="preserve"><value>Connecting motor…</value></data>
   <data name="CameraPanel_MotorConnected" xml:space="preserve"><value>Motor connected</value></data>
@@ -7764,6 +7764,24 @@ Continue investigating with the original error below.</value></data>
   <data name="CameraMotor_SpeedPermissionDenied" xml:space="preserve"><value>You do not have permission to change motor speed settings.</value></data>
   <data name="CameraMotor_SpeedReconnect" xml:space="preserve"><value>Close and reconnect the camera, then read the drive speed settings again.</value></data>
   <data name="FocusAnalysis_Title" xml:space="preserve"><value>Focus metric comparison</value></data>
+  <data name="FocusAnalysis_LeftBoundary" xml:space="preserve"><value>Left edge · check minimum</value></data>
+  <data name="FocusAnalysis_RightBoundary" xml:space="preserve"><value>Right edge · check maximum</value></data>
+  <data name="FocusAnalysis_AutoFine" xml:space="preserve"><value>Auto fine scan</value></data>
+  <data name="FocusAnalysis_AutoFineHint" xml:space="preserve"><value>Locate peaks first, then estimate a finer step from score gaps and noise. Both scans use the same passes, exposure and ROI, with one return at the end.</value></data>
+  <data name="FocusAnalysis_CoarseStep" xml:space="preserve"><value>Coarse step</value></data>
+  <data name="FocusAnalysis_Coarse" xml:space="preserve"><value>Coarse</value></data>
+  <data name="FocusAnalysis_Fine" xml:space="preserve"><value>Fine</value></data>
+  <data name="FocusAnalysis_Candidate" xml:space="preserve"><value>Coarse candidate</value></data>
+  <data name="FocusAnalysis_AutoPlan" xml:space="preserve"><value>Coarse {0}–{1}, {2} points × {3} passes, {4} frames. Reliable peaks trigger a fine scan within this range. Returns only after completion.</value></data>
+  <data name="FocusAnalysis_FinePlan" xml:space="preserve"><value>Fine {0}–{1}, step {2}, {3} points × {4} passes, {5} frames. Returns only after completion.</value></data>
+  <data name="FocusAnalysis_CoarseSummary" xml:space="preserve"><value>Coarse candidates {0}. Fine scan {1}–{2}, step {3}. See Fine for the recommendation.</value></data>
+  <data name="FocusAnalysis_NoCandidate" xml:space="preserve"><value>No reliable interior peak. Fine scan skipped. Check the verdicts, range, step and pattern.</value></data>
+  <data name="FocusAnalysis_Unordered" xml:space="preserve"><value>Fine scan skipped because readbacks did not increase at every point. Check the motor and step.</value></data>
+  <data name="FocusAnalysis_SeparatePeaks" xml:space="preserve"><value>Candidates differ by more than one coarse step. Fine scan skipped. Verify the target peak with a reference sample.</value></data>
+  <data name="FocusAnalysis_MinimumStep" xml:space="preserve"><value>The step is already 1. Turn off auto fine scan to evaluate this step alone.</value></data>
+  <data name="FocusAnalysis_FrameBudget" xml:space="preserve"><value>Both scans would exceed 10,000 frames. Fine scan skipped. Reduce coarse points or passes.</value></data>
+  <data name="FocusAnalysis_CoarseRejected" xml:space="preserve"><value>Failed coarse checks</value></data>
+  <data name="FocusAnalysis_PeakMoved" xml:space="preserve"><value>Shift over one coarse step</value></data>
   <data name="FocusAnalysis_Connect" xml:space="preserve"><value>Enable the motor and connect the local camera in single-frame mode.</value></data>
   <data name="FocusAnalysis_Run" xml:space="preserve"><value>Start scan</value></data>
   <data name="FocusAnalysis_Stop" xml:space="preserve"><value>Stop scan</value></data>
@@ -7776,15 +7794,15 @@ Continue investigating with the original error below.</value></data>
   <data name="FocusAnalysis_Ready" xml:space="preserve"><value>Each pass captures one frame at each position for all four metrics.</value></data>
   <data name="FocusAnalysis_SavePlot" xml:space="preserve"><value>Save plot</value></data>
   <data name="FocusAnalysis_Method" xml:space="preserve"><value>Metric</value></data>
-  <data name="FocusAnalysis_Peak" xml:space="preserve"><value>Peak target</value></data>
-  <data name="FocusAnalysis_Readback" xml:space="preserve"><value>Mean readback</value></data>
+  <data name="FocusAnalysis_Peak" xml:space="preserve"><value>Peak</value></data>
+  <data name="FocusAnalysis_Readback" xml:space="preserve"><value>Readback</value></data>
   <data name="FocusAnalysis_Raw" xml:space="preserve"><value>Mean score</value></data>
-  <data name="FocusAnalysis_Spread" xml:space="preserve"><value>Peak range</value></data>
-  <data name="FocusAnalysis_Contrast" xml:space="preserve"><value>Gap / noise</value></data>
-  <data name="FocusAnalysis_RelativeDrop" xml:space="preserve"><value>Gap / span</value></data>
+  <data name="FocusAnalysis_Spread" xml:space="preserve"><value>Spread</value></data>
+  <data name="FocusAnalysis_Contrast" xml:space="preserve"><value>Gap/noise</value></data>
+  <data name="FocusAnalysis_RelativeDrop" xml:space="preserve"><value>Gap/span</value></data>
   <data name="FocusAnalysis_Result" xml:space="preserve"><value>Assessment</value></data>
-  <data name="FocusAnalysis_Principle" xml:space="preserve"><value>Prefer the smallest peak range, then the largest gap / noise, then the largest gap / span. Gap is the drop to the higher neighbor. Span is the maximum minus the minimum score.</value></data>
-  <data name="FocusAnalysis_Limit" xml:space="preserve"><value>Curves are scaled separately. Results apply only to this pattern, ROI and step. Absolute accuracy is unverified. Autofocus settings are unchanged.</value></data>
+  <data name="FocusAnalysis_Principle" xml:space="preserve"><value>Exclude boundary peaks, competing peaks and gaps below twice the noise. Prefer smaller peak spread, then larger gap/span, then larger gap/noise.</value></data>
+  <data name="FocusAnalysis_Limit" xml:space="preserve"><value>Gap is the drop to the higher neighbor. Fine scan uses each metric’s full range of means across both scans. Absolute accuracy is unverified. Autofocus settings are unchanged.</value></data>
   <data name="FocusAnalysis_Device" xml:space="preserve"><value>{0}    Exposure {1:G6} ms    Gain {2:G5}</value></data>
   <data name="FocusAnalysis_Range" xml:space="preserve"><value>{0} motor travel [{1}, {2}]  ·  {3}</value></data>
   <data name="FocusAnalysis_Logical" xml:space="preserve"><value>Logical camera</value></data>
@@ -7813,7 +7831,7 @@ Continue investigating with the original error below.</value></data>
   <data name="FocusAnalysis_Outside" xml:space="preserve"><value>Motor readback {0} is outside the configured travel [{1}, {2}]. Scanning stopped. Verify the actual position.</value></data>
   <data name="FocusAnalysis_Starting" xml:space="preserve"><value>Preparing {0} points per pass, {1} frames total.</value></data>
   <data name="FocusAnalysis_Progress" xml:space="preserve"><value>Pass {0}/{1}    Frame {2}/{3}    Target {4}    Readback {5}</value></data>
-  <data name="FocusAnalysis_Completed" xml:space="preserve"><value>Completed {0} passes × {1} points, {2} frames. Sampled {3}–{4}.</value></data>
+  <data name="FocusAnalysis_Completed" xml:space="preserve"><value>{0} passes × {1} points, {2} frames. {3}–{4}, step {5}.</value></data>
   <data name="FocusAnalysis_Stopping" xml:space="preserve"><value>Waiting for the current move or capture to finish…</value></data>
   <data name="FocusAnalysis_Stopped" xml:space="preserve"><value>Stopped. Check the current motor position.</value></data>
   <data name="FocusAnalysis_Incomplete" xml:space="preserve"><value>Incomplete scan. No recommendation.</value></data>
@@ -7826,8 +7844,8 @@ Continue investigating with the original error below.</value></data>
   <data name="FocusAnalysis_Tied" xml:space="preserve"><value>Joint recommendation</value></data>
   <data name="FocusAnalysis_Eligible" xml:space="preserve"><value>Usable peak</value></data>
   <data name="FocusAnalysis_NoScatter" xml:space="preserve"><value>No scatter</value></data>
-  <data name="FocusAnalysis_Travel" xml:space="preserve"><value>Readback did not increase near peak</value></data>
-  <data name="FocusAnalysis_Recommendation" xml:space="preserve"><value>{0} — {1}. Peak range {2}, gap / noise {3}, gap / span {4}.</value></data>
+  <data name="FocusAnalysis_Travel" xml:space="preserve"><value>Check readbacks and step</value></data>
+  <data name="FocusAnalysis_Recommendation" xml:space="preserve"><value>{0} — {1}. Peak spread {2}, gap/span {4}, gap/noise {3}.</value></data>
   <data name="FocusAnalysis_SamePeak" xml:space="preserve"><value>All {0} eligible metrics reach their highest mean score at motor target {1}.</value></data>
   <data name="FocusAnalysis_DifferentPeaks" xml:space="preserve"><value>Eligible metrics peak at different targets. Verify with a reference sample.</value></data>
   <data name="FocusAnalysis_None" xml:space="preserve"><value>No reliable choice. See the table and check travel, step, ROI, lighting and pattern.</value></data>
@@ -7852,6 +7870,11 @@ Continue investigating with the original error below.</value></data>
   <data name="Focus_Edit_Link" xml:space="preserve"><value>Relink</value></data>
   <data name="Focus_Edit_Evaluation" xml:space="preserve"><value>Sharpness metric</value></data>
   <data name="Focus_Edit_Score" xml:space="preserve"><value>Score threshold</value></data>
+  <data name="Focus_Edit_FitMode" xml:space="preserve"><value>Peak fit</value></data>
+  <data name="Focus_Edit_FitModeHint" xml:space="preserve"><value>Local Maximum Difference autofocus uses all fine samples by default. The five-point fit uses two samples on each side of the best sample. If either side has too few samples or the vertex lies outside the nearest neighbors, the measured best is kept.</value></data>
+  <data name="Focus_Edit_FitFullRange" xml:space="preserve"><value>Full-range quadratic</value></data>
+  <data name="Focus_Edit_FitLocalFive" xml:space="preserve"><value>Local 5-point quadratic</value></data>
+  <data name="Focus_Edit_InvalidFitMode" xml:space="preserve"><value>Select a valid focus fit mode.</value></data>
   <data name="Focus_Edit_FitTolerance" xml:space="preserve"><value>Fit score tolerance (%)</value></data>
   <data name="Focus_Edit_FitToleranceHint" xml:space="preserve"><value>How far the measured score at the fitted position may fall below the best fine scan score, as a percentage. Set to 0 to accept only higher scores.</value></data>
   <data name="Focus_Edit_Timeout" xml:space="preserve"><value>Total timeout (s)</value></data>

@@ -12,20 +12,144 @@ public sealed class FocusAnalysisTests
 {
     private static readonly FocusScan Scan = new(100, 500, 100, 3, 10, 1, default);
 
+    private static FocusSample[] Measure(FocusScan scan, Func<int, int, (double V, double T, double L, double C)> scores) =>
+        (from round in Enumerable.Range(1, scan.Rounds)
+         from index in Enumerable.Range(0, scan.Points)
+         let position = checked((int)(scan.Start + (long)index * scan.Step))
+         let score = scores(index, round - 2)
+         select new FocusSample(round, position, position, score.V, score.T, score.L, score.C)).ToArray();
+
     [Fact]
-    public async Task SameFrameHasSameScoreInVideoAndFocusForEachPersistedMethod()
+    public void SteepRepeatablePeakBeatsQuieterFlatCurveAndGuidesAnIndependentFineScan()
+    {
+        var scan = new FocusScan(350000, 400000, 10000, 3, 150, 1, default) { AutoRefine = true };
+        // Synthetic curves with known peak gaps and pooled noise. Each pass adds -σ, 0, +σ.
+        var samples = Measure(scan, (i, offset) =>
+        {
+            double Score(double gap, double contrast) =>
+                (i switch { 0 => 1.5, 1 => 2, 2 => 2 - gap, 3 => 1.4, 4 => 1.2, _ => 1 }) + offset * gap / contrast;
+            return (Score(.1413, 475.85), Score(.3025, 485.62), Score(.3682, 266.67), Score(.031, 579.44));
+        });
+        var single = FocusAnalysis.Calculate(scan with { AutoRefine = false }, samples);
+        Assert.Equal(EvaFunc.Laplace, Assert.Single(single.Recommendations).Method);
+        var coarse = FocusAnalysis.Calculate(scan, samples);
+        Assert.Empty(coarse.Recommendations);
+        Assert.All(coarse.Curves, c => Assert.Equal(EngineLocalization.Get("FocusAnalysis_Candidate"), coarse.GetVerdict(c)));
+        var fine = Assert.IsType<FocusScan>(coarse.FineScan);
+        Assert.Equal((350000, 370000, 1000, 21, 63), (fine.Start, fine.LastTarget, fine.Step, fine.Points, fine.Frames));
+        Assert.False(fine.AutoRefine);
+
+        var fresh = Measure(fine, (i, _) =>
+        {
+            double distance = Math.Abs(i - 10) / 10d;
+            // CalResol has the sharpest *local* shape, but only a tiny change on the full scale.
+            return (2 - .5 * distance, 2 - distance, 2 - .7 * distance, i == 10 ? 2 : 1.99);
+        });
+        var final = FocusAnalysis.Calculate(fine, fresh, coarse);
+        Assert.Same(coarse, final.Coarse);
+        Assert.Same(fresh, final.Samples);
+        Assert.Null(final.FineScan);
+        Assert.Equal(EvaFunc.Tenengrad, Assert.Single(final.Recommendations).Method);
+        var quiet = final.Curves.Single(c => c.Method == EvaFunc.CalResol);
+        Assert.Equal(.01, quiet.RelativeDrop, 10);
+        Assert.Equal(.99, quiet.Normalized[9], 10);
+        Assert.Throws<ArgumentException>(() => FocusAnalysis.Calculate(fine with { Gain = 2 }, fresh, coarse));
+    }
+
+    [Fact]
+    public void FineStepAdaptsToNoiseAndKeepsBothAdjacentCandidatesInsideTheMeasuredRange()
+    {
+        var scan = Scan with { AutoRefine = true, Start = -265, End = 199, Roi = new RoiRect(1, 2, 5, 7) };
+        var data = Measure(scan, (i, z) => (i == 1 ? 60 + z : 10 + z, i == 2 ? 60 + z : 10 + z, 0, 0));
+        var coarse = FocusAnalysis.Calculate(scan, data);
+        var fine = Assert.IsType<FocusScan>(coarse.FineScan);
+        Assert.Equal((-265, 35, 20), (fine.Start, fine.LastTarget, fine.Step));
+        Assert.Equal(scan.Roi, fine.Roi);
+        Assert.Equal((scan.Exposure, scan.Gain, scan.Rounds), (fine.Exposure, fine.Gain, fine.Rounds));
+        // The coarse peaks are adjacent. The first method shifts past its own bracket. The last
+        // two were flat in the coarse scan, so a convincing local shape cannot qualify them.
+        var final = FocusAnalysis.Calculate(fine, Measure(fine, (i, _) =>
+            (i == 12 ? 60 : 10, i == 10 ? 60 : 10, i == 5 ? 8 : 1, i == 0 ? 9 : 1)), coarse);
+        Assert.Equal(new string?[] { "PeakMoved", null, "CoarseRejected", "Boundary" }, final.Curves.Select(c => c.Warning));
+        Assert.Equal(EvaFunc.Tenengrad, Assert.Single(final.Recommendations).Method);
+    }
+
+    [Fact]
+    public void NoRefinementWhenTheCoarseScanDoesNotBracketOneReliableRegion()
+    {
+        var scan = Scan with { AutoRefine = true };
+        void Skip(FocusScan plan, FocusSample[] samples, string reason)
+        {
+            var result = FocusAnalysis.Calculate(plan, samples);
+            Assert.Null(result.FineScan);
+            Assert.Empty(result.Recommendations);
+            Assert.Equal(reason, result.RefinementIssue);
+            Assert.Equal(EngineLocalization.Get("FocusAnalysis_" + reason), result.RecommendationText);
+        }
+        Skip(scan, Measure(scan, (i, _) => (i, 5 - i, 1, 1)), "NoCandidate");
+        Skip(scan, Measure(scan, (i, _) => (i == 1 ? 2 : 1, i == 3 ? 2 : 1, 1, 1)), "SeparatePeaks");
+        var unordered = Measure(scan, (i, _) => (i == 2 ? 2 : 1, 0, 0, 0));
+        unordered[0] = unordered[0] with { Readback = unordered[1].Readback };
+        Skip(scan, unordered, "Unordered");
+        var unit = scan with { Start = 0, End = 4, Step = 1 };
+        Skip(unit, Measure(unit, (i, _) => (i == 2 ? 2 : 1, 0, 0, 0)), "MinimumStep");
+        var full = scan with { Start = 0, End = 49900, Rounds = 20 };
+        Skip(full, Measure(full, (i, _) => (i == 2 ? 2 : 1, 0, 0, 0)), "FrameBudget");
+    }
+
+    [Fact]
+    public void BothActualEndpointsAreNamedAndAStalledFineScanCannotRecommendTheCoarseWinner()
+    {
+        var scan = new FocusScan(365237, 382525, 1100, 3, 150, 1, default) { AutoRefine = true };
+        var coarse = FocusAnalysis.Calculate(scan, Measure(scan, (i, _) => (i, 20 - i, i == 9 ? 2 : 1, 0)));
+        Assert.Equal(381737, coarse.Scan.LastTarget);
+        Assert.Equal(EngineLocalization.Get("FocusAnalysis_RightBoundary"), coarse.GetVerdict(coarse.Curves[0]));
+        Assert.Equal(EngineLocalization.Get("FocusAnalysis_LeftBoundary"), coarse.GetVerdict(coarse.Curves[1]));
+        var fine = Assert.IsType<FocusScan>(coarse.FineScan);
+        var data = Measure(fine, (i, _) => (i, 30 - i, i == 10 ? 2 : 1, 0));
+        data[1] = data[1] with { Readback = data[0].Readback };
+        var final = FocusAnalysis.Calculate(fine, data, coarse);
+        Assert.Equal("Travel", final.Curves[2].Warning);
+        Assert.Empty(final.Recommendations);
+        Assert.Empty(coarse.Recommendations);
+    }
+
+    [Theory]
+    [InlineData(0, 159, 37, 3)]
+    [InlineData(-250000, 250000, 1011, 20)]
+    [InlineData(int.MinValue, int.MaxValue, 1000000000, 3)]
+    public void AutomaticGridIsIntegralBoundedAndWithinTheCombinedFrameBudget(int start, int end, int step, int rounds)
+    {
+        var scan = new FocusScan(start, end, step, rounds, 100, 1, default) { AutoRefine = true };
+        scan.Validate(start, end);
+        var data = Measure(scan, (i, _) => (i == 2 ? 2 : 1, 1, 1, 1));
+        var coarse = FocusAnalysis.Calculate(scan, data);
+        var fine = Assert.IsType<FocusScan>(coarse.FineScan);
+        Assert.InRange(fine.Step, 1, step - 1);
+        Assert.InRange(fine.Start, scan.Start, coarse.Curves[0].Peak - 1);
+        Assert.InRange(fine.LastTarget, coarse.Curves[0].Peak + 1, scan.LastTarget);
+        Assert.Equal(fine.LastTarget, fine.End);
+        Assert.InRange(fine.Frames + scan.Frames, 1, 10000);
+    }
+
+    [Fact]
+    public async Task SameFrameHasSameScoreInVideoMotorPreviewAndFocusForEachPersistedMethod()
     {
         const int width = 49, height = 21, stride = width * 6;
         using var image = OpenCVMediaHelper.AllocateHImage(width, height, 3, 16);
         var bytes = new byte[height * stride];
         new Random(142).NextBytes(bytes);
         Marshal.Copy(bytes, 0, image.pData, bytes.Length);
+        using var preview = LocalFlowFrame.Allocate(new LocalFrameMetadata { Width = width, Height = height, SourceBpp = 16, Channels = 3 }, bytes.Length, 0);
+        using var raw = preview.Acquire();
+        Marshal.Copy(bytes, 0, raw.RawPointer, bytes.Length);
         var frame = new LocalAutoFocusFrame(image.pData, width, height, 16, 3, true);
         var roi = new RoiRect(3, 4, 41, 16);
         foreach (var (method, algorithm) in new[] { (EvaFunc.Variance, FocusAlgorithm.Variance),
             (EvaFunc.Tenengrad, FocusAlgorithm.Tenengrad), (EvaFunc.Laplace, FocusAlgorithm.Laplacian),
             (EvaFunc.CalResol, FocusAlgorithm.CalResol) })
         {
+            Assert.Equal(frame.Score(method), MotorPreviewScore.Measure(preview, 123, method, sourceIsRgb: true).Score);
             var result = new TaskCompletionSource<double>(TaskCreationOptions.RunContinuationsAsynchronously);
             using var video = new CameraFocusFrameProcessor(value => result.TrySetResult(value.Articulation));
             video.SubmitFrame(image.pData, bytes.Length, width, height, 3, 16, stride,
@@ -37,6 +161,7 @@ public sealed class FocusAnalysisTests
         var after = new byte[bytes.Length];
         Marshal.Copy(image.pData, after, 0, after.Length);
         Assert.Equal(bytes, after);
+        Assert.Equal(bytes, raw.CopyRawToArray());
     }
 
     [Fact]

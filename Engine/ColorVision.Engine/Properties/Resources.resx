@@ -2907,11 +2907,11 @@
   <data name="CameraPanel_MotorReadPosition" xml:space="preserve"><value>读取</value></data>
   <data name="CameraPanel_MotorPosition" xml:space="preserve"><value>位置</value></data>
   <data name="CameraPanel_SavePosition" xml:space="preserve"><value>保存输入的绝对位置</value></data>
-  <data name="CameraPanel_SaveFocusPosition" xml:space="preserve"><value>存为模板…</value></data>
+  <data name="CameraPanel_SaveFocusPosition" xml:space="preserve"><value>保存当前位置到绝对位置下拉列表</value></data>
   <data name="CameraPanel_FocusTarget" xml:space="preserve"><value>对焦目标 {0}</value></data>
   <data name="CameraPanel_FocusReadback" xml:space="preserve"><value>对焦回读 {0}</value></data>
-  <data name="CameraPanel_PositionTemplateHint" xml:space="preserve"><value>选择电机位模板或输入绝对位置。点击“移动”才会执行。</value></data>
-  <data name="CameraPanel_TemplateOutside" xml:space="preserve"><value>模板电机位 {0} 超出可用行程 [{1}, {2}]，未移动。</value></data>
+  <data name="CameraPanel_PositionTemplateHint" xml:space="preserve"><value>选择已保存的位置或输入绝对位置。点 × 删除，点“移动”才会执行。</value></data>
+  <data name="CameraPanel_TemplateOutside" xml:space="preserve"><value>位置 {0} 超出可用行程 [{1}, {2}]，未移动。</value></data>
   <data name="CameraPanel_MotorDisconnected" xml:space="preserve"><value>电机未连接</value></data>
   <data name="CameraPanel_MotorConnecting" xml:space="preserve"><value>正在连接电机</value></data>
   <data name="CameraPanel_MotorConnected" xml:space="preserve"><value>电机已连接</value></data>
@@ -5173,6 +5173,24 @@
   <data name="CameraMotor_SpeedPermissionDenied" xml:space="preserve"><value>当前权限不足，无法设置电机速度。</value></data>
   <data name="CameraMotor_SpeedReconnect" xml:space="preserve"><value>请关闭并重新连接相机，再读取驱动器速度。</value></data>
   <data name="FocusAnalysis_Title" xml:space="preserve"><value>对焦评价分析</value></data>
+  <data name="FocusAnalysis_LeftBoundary" xml:space="preserve"><value>峰在左端，请核对下限</value></data>
+  <data name="FocusAnalysis_RightBoundary" xml:space="preserve"><value>峰在右端，请核对上限</value></data>
+  <data name="FocusAnalysis_AutoFine" xml:space="preserve"><value>粗扫后自动细扫</value></data>
+  <data name="FocusAnalysis_AutoFineHint" xml:space="preserve"><value>先粗扫定位，再按峰顶分差与波动推算细扫步长。两段使用相同轮数、曝光和 ROI，完成后只回程一次。</value></data>
+  <data name="FocusAnalysis_CoarseStep" xml:space="preserve"><value>粗扫步长</value></data>
+  <data name="FocusAnalysis_Coarse" xml:space="preserve"><value>粗扫描</value></data>
+  <data name="FocusAnalysis_Fine" xml:space="preserve"><value>细扫描</value></data>
+  <data name="FocusAnalysis_Candidate" xml:space="preserve"><value>粗扫候选</value></data>
+  <data name="FocusAnalysis_AutoPlan" xml:space="preserve"><value>粗扫 {0} → {1}，{2} 点 × {3} 轮，共 {4} 帧。找到可靠峰后在区间内自动细扫。全部完成后回原位，停止或异常时不再移动。</value></data>
+  <data name="FocusAnalysis_FinePlan" xml:space="preserve"><value>细扫 {0} → {1}，步长 {2}，{3} 点 × {4} 轮，共 {5} 帧。完成后回原位，停止或异常时不再移动。</value></data>
+  <data name="FocusAnalysis_CoarseSummary" xml:space="preserve"><value>粗扫候选 {0}。自动细扫范围 {1}～{2}，步长 {3}。请在「细扫描」中查看推荐。</value></data>
+  <data name="FocusAnalysis_NoCandidate" xml:space="preserve"><value>粗扫未找到可靠的内部峰，未进行细扫。请按表中原因核对扫描范围、步长和图案。</value></data>
+  <data name="FocusAnalysis_Unordered" xml:space="preserve"><value>粗扫回读未严格递增，未进行细扫。请核对电机和步长。</value></data>
+  <data name="FocusAnalysis_SeparatePeaks" xml:space="preserve"><value>粗扫候选峰相差超过一步，未进行细扫。请用参考样品确认目标峰。</value></data>
+  <data name="FocusAnalysis_MinimumStep" xml:space="preserve"><value>粗扫步长已为 1，无法继续细分。可关闭自动细扫，单独分析当前步长。</value></data>
+  <data name="FocusAnalysis_FrameBudget" xml:space="preserve"><value>两段合计将超过 10000 帧，未进行细扫。请减少粗扫点数或轮数。</value></data>
+  <data name="FocusAnalysis_CoarseRejected" xml:space="preserve"><value>粗扫未通过，见粗扫描</value></data>
+  <data name="FocusAnalysis_PeakMoved" xml:space="preserve"><value>细扫峰偏离粗峰超过粗扫步长</value></data>
   <data name="FocusAnalysis_Connect" xml:space="preserve"><value>请启用电机，并以拍照模式连接本地相机。</value></data>
   <data name="FocusAnalysis_Run" xml:space="preserve"><value>开始扫描</value></data>
   <data name="FocusAnalysis_Stop" xml:space="preserve"><value>停止扫描</value></data>
@@ -5185,15 +5203,15 @@
   <data name="FocusAnalysis_Ready" xml:space="preserve"><value>每个位置每轮取一帧，同一帧计算四项分数。</value></data>
   <data name="FocusAnalysis_SavePlot" xml:space="preserve"><value>保存曲线</value></data>
   <data name="FocusAnalysis_Method" xml:space="preserve"><value>评价方法</value></data>
-  <data name="FocusAnalysis_Peak" xml:space="preserve"><value>峰值目标</value></data>
-  <data name="FocusAnalysis_Readback" xml:space="preserve"><value>该点平均回读</value></data>
+  <data name="FocusAnalysis_Peak" xml:space="preserve"><value>峰位</value></data>
+  <data name="FocusAnalysis_Readback" xml:space="preserve"><value>平均回读</value></data>
   <data name="FocusAnalysis_Raw" xml:space="preserve"><value>峰值均分</value></data>
   <data name="FocusAnalysis_Spread" xml:space="preserve"><value>峰位极差</value></data>
-  <data name="FocusAnalysis_Contrast" xml:space="preserve"><value>分差 / 波动</value></data>
-  <data name="FocusAnalysis_RelativeDrop" xml:space="preserve"><value>分差 / 全幅</value></data>
+  <data name="FocusAnalysis_Contrast" xml:space="preserve"><value>分差/波动</value></data>
+  <data name="FocusAnalysis_RelativeDrop" xml:space="preserve"><value>分差/全幅</value></data>
   <data name="FocusAnalysis_Result" xml:space="preserve"><value>判断依据</value></data>
-  <data name="FocusAnalysis_Principle" xml:space="preserve"><value>先选峰位极差最小的，再依次比较分差 / 波动、分差 / 全幅，均取较大值。分差为峰顶减去较高侧邻点的分数，全幅为最高分减最低分。</value></data>
-  <data name="FocusAnalysis_Limit" xml:space="preserve"><value>曲线分别归一化。推荐仅适用于本次图案、ROI 和步长，不能证明绝对焦点准确。分析不修改自动聚焦参数。</value></data>
+  <data name="FocusAnalysis_Principle" xml:space="preserve"><value>先排除边界、多峰和分差不足两倍波动等情况。峰位极差越小越好，相同时优先分差/全幅较大的方法，再比较分差/波动。</value></data>
+  <data name="FocusAnalysis_Limit" xml:space="preserve"><value>分差取峰顶与较高邻点的差。细扫全幅取同一方法粗细两段的最高均分减最低均分。仅供本次比较，不验证绝对焦点，不修改自动聚焦参数。</value></data>
   <data name="FocusAnalysis_Device" xml:space="preserve"><value>{0}    曝光 {1:G6} ms    增益 {2:G5}</value></data>
   <data name="FocusAnalysis_Range" xml:space="preserve"><value>{0}电机行程 [{1}, {2}]　·　{3}</value></data>
   <data name="FocusAnalysis_Logical" xml:space="preserve"><value>逻辑相机</value></data>
@@ -5222,7 +5240,7 @@
   <data name="FocusAnalysis_Outside" xml:space="preserve"><value>电机回读 {0} 超出配置行程 [{1}, {2}]，已停止扫描，请核对实际位置。</value></data>
   <data name="FocusAnalysis_Starting" xml:space="preserve"><value>准备扫描，每轮 {0} 点，共 {1} 帧。</value></data>
   <data name="FocusAnalysis_Progress" xml:space="preserve"><value>第 {0}/{1} 轮    已采集 {2}/{3} 帧    目标 {4}    回读 {5}</value></data>
-  <data name="FocusAnalysis_Completed" xml:space="preserve"><value>已完成 {0} 轮 × {1} 点，共 {2} 帧。采样范围 {3} ~ {4}。</value></data>
+  <data name="FocusAnalysis_Completed" xml:space="preserve"><value>{0} 轮 × {1} 点，共 {2} 帧。{3}～{4}，步长 {5}。</value></data>
   <data name="FocusAnalysis_Stopping" xml:space="preserve"><value>正在停止，等待本次移动或取图结束…</value></data>
   <data name="FocusAnalysis_Stopped" xml:space="preserve"><value>扫描已停止，请核对当前电机位置。</value></data>
   <data name="FocusAnalysis_Incomplete" xml:space="preserve"><value>采样不完整，本次不推荐。</value></data>
@@ -5235,8 +5253,8 @@
   <data name="FocusAnalysis_Tied" xml:space="preserve"><value>并列推荐</value></data>
   <data name="FocusAnalysis_Eligible" xml:space="preserve"><value>可用 · 峰值可区分</value></data>
   <data name="FocusAnalysis_NoScatter" xml:space="preserve"><value>未见波动</value></data>
-  <data name="FocusAnalysis_Travel" xml:space="preserve"><value>峰顶附近回读未递增，请核对步长</value></data>
-  <data name="FocusAnalysis_Recommendation" xml:space="preserve"><value>{0} {1}。峰位极差 {2}，分差 / 波动 {3}，分差 / 全幅 {4}。</value></data>
+  <data name="FocusAnalysis_Travel" xml:space="preserve"><value>回读未递增，请核对步长和电机</value></data>
+  <data name="FocusAnalysis_Recommendation" xml:space="preserve"><value>{0} {1}。峰位极差 {2}，分差/全幅 {4}，分差/波动 {3}。</value></data>
   <data name="FocusAnalysis_SamePeak" xml:space="preserve"><value>通过筛选的 {0} 种方法，平均分都在电机目标位置 {1} 最高。</value></data>
   <data name="FocusAnalysis_DifferentPeaks" xml:space="preserve"><value>通过筛选的方法峰位不一致，请用参考样品复核。</value></data>
   <data name="FocusAnalysis_None" xml:space="preserve"><value>暂无可靠推荐。请按表中原因核对行程、步长、ROI、光照和图案。</value></data>
@@ -5261,6 +5279,11 @@
   <data name="Focus_Edit_Link" xml:space="preserve"><value>恢复联动</value></data>
   <data name="Focus_Edit_Evaluation" xml:space="preserve"><value>清晰度评价方式</value></data>
   <data name="Focus_Edit_Score" xml:space="preserve"><value>评价值下限</value></data>
+  <data name="Focus_Edit_FitMode" xml:space="preserve"><value>拟合方式</value></data>
+  <data name="Focus_Edit_FitModeHint" xml:space="preserve"><value>本地“最大差异”对焦默认用全部细扫点。局部模式用最高点及其左右各两点，邻点不足或峰位超出相邻两点时保留实测最高点。</value></data>
+  <data name="Focus_Edit_FitFullRange" xml:space="preserve"><value>全区间二次拟合</value></data>
+  <data name="Focus_Edit_FitLocalFive" xml:space="preserve"><value>局部 5 点二次拟合</value></data>
+  <data name="Focus_Edit_InvalidFitMode" xml:space="preserve"><value>请选择有效的对焦拟合方式。</value></data>
   <data name="Focus_Edit_FitTolerance" xml:space="preserve"><value>拟合评分容差（%）</value></data>
   <data name="Focus_Edit_FitToleranceHint" xml:space="preserve"><value>允许拟合点实拍分低于细扫最高分的百分比。设为 0 时只接受更高分。</value></data>
   <data name="Focus_Edit_Timeout" xml:space="preserve"><value>总超时（秒）</value></data>

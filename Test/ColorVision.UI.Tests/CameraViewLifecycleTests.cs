@@ -157,6 +157,14 @@ public sealed class CameraViewLifecycleTests
         var panel = (Border)chart.FindName("ChartPanel");
         var notice = (Border)chart.FindName("BoundaryNotice");
         var text = (TextBlock)chart.FindName("BoundaryReadout");
+        chart.Resources["DangerBrush"] = Brushes.Crimson;
+        void CheckMarker(ScottPlot.Color expected)
+        {
+            ((Button)chart.FindName("HideChartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            ((Button)chart.FindName("ShowChartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            var plot = Assert.IsType<WpfPlot>(((ContentControl)chart.FindName("PlotHost")).Content).Plot;
+            Assert.Equal(expected, Assert.Single(plot.PlottableList.OfType<Marker>()).MarkerFillColor);
+        }
         chart.BeginAutoFocus();
         chart.MotorPosition = 360004;
         chart.MotorVid = 6159.9;
@@ -166,6 +174,9 @@ public sealed class CameraViewLifecycleTests
         });
         Assert.Equal(Visibility.Visible, notice.Visibility);
         Assert.Contains("360000", text.Text);
+        Assert.Same(Brushes.Crimson, notice.BorderBrush);
+        Assert.Same(Brushes.Crimson, text.Foreground);
+        CheckMarker(ScottPlot.Colors.Red);
         Assert.Contains("360004", ((TextBlock)chart.FindName("ChartReadout")).Text);
         Assert.Equal(Visibility.Collapsed, ((TextBlock)chart.FindName("ChartDetailReadout")).Visibility);
         chart.MotorPosition = 360005;
@@ -183,11 +194,13 @@ public sealed class CameraViewLifecycleTests
         Assert.Equal(Visibility.Collapsed, notice.Visibility);
         chart.CompleteAutoFocus(new LocalAutoFocusResult(400000, 70, 20, 110) { Boundary = FocusBoundary.Upper });
         Assert.Contains("400000", text.Text);
+        CheckMarker(ScottPlot.Colors.Red);
         chart.BeginVideo(calculateFocus: false);
         Assert.Equal(Visibility.Collapsed, notice.Visibility);
         chart.BeginAutoFocus();
         chart.CompleteAutoFocus(new LocalAutoFocusResult(356000, 72, 20, 100));
         Assert.Empty(text.Text);
+        CheckMarker(ScottPlot.Colors.Orange);
         Assert.Equal(Visibility.Collapsed, notice.Visibility);
     });
 

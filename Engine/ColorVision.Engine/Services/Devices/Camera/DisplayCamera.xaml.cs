@@ -35,6 +35,7 @@ using System.Collections.ObjectModel;
 using System.Collections.Specialized;
 using System.ComponentModel;
 using System.Linq;
+using System.Runtime.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -94,6 +95,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
         [PropertyVisibility(nameof(UseLocalCamera))]
         public bool UseMotorReadbackForVid { get; set; } = true;
 
+        [Category("AcquisitionDisplay"), LocalizedDisplayName("Focus_Edit_FitMode")]
+        [LocalizedDescription("Focus_Edit_FitModeHint")]
+        [PropertyVisibility(nameof(UseLocalCamera))]
+        public FocusFitMode FocusFitMode { get; set; } = FocusFitMode.FullRangeQuadratic;
+
         [Category("AcquisitionDisplay"), LocalizedDisplayName("Focus_Edit_FitTolerance")]
         [LocalizedDescription("Focus_Edit_FitToleranceHint")]
         [PropertyVisibility(nameof(UseLocalCamera))]
@@ -143,8 +149,21 @@ namespace ColorVision.Engine.Services.Devices.Camera
         [Browsable(false)]
         public ObservableCollection<int> SavedMotorPositions { get; } = [];
 
-        [JsonProperty]
-        internal ObservableCollection<MotorPositionTemplate> MotorPositionTemplates { get; } = [];
+        // Read the old named entries after both lists have loaded, regardless of JSON field order.
+        private sealed record LegacyMotorPosition(int? Position);
+
+        [JsonProperty("MotorPositionTemplates", NullValueHandling = NullValueHandling.Ignore)]
+        private LegacyMotorPosition?[]? LegacyPositions { get; set; }
+
+        [OnDeserialized]
+        private void ImportMotorPositions(StreamingContext context)
+        {
+            if (LegacyPositions == null) return;
+            foreach (var item in LegacyPositions)
+                if (item?.Position is int position && !SavedMotorPositions.Contains(position))
+                    SavedMotorPositions.Add(position);
+            LegacyPositions = null;
+        }
 
         [LocalizedDisplayName(nameof(Properties.Resources.Camera_RoiRegion))]
         public Rect LocalVideoRoi
@@ -351,7 +370,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
         private MsgRecord? _panelOperation;
         private CancellationTokenSource? _panelAutoFocusCancellation;
         private Button? _panelAutoFocusButton;
-        private int _panelFocusConnection;
         private bool _resumeLocalVideoAfterAutoFocus;
         private Configs.ConfigCamera? _panelConfig;
         private DVRectangleText? _localVideoRoiVisual;
@@ -1067,11 +1085,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Capture.AutoExposureButton.ToolTip = Device.RoutesLocally ? null : EngineLocalization.Get("独立自曝沿用相机当前增益；拍前自曝使用本次取图增益");
             Capture.CaptureOnlyPanel.Visibility = Visible(!previewing && !Device.CameraBackend.VideoOwned);
             Capture.MotorControls.Visibility = Visible(Device.CameraBackend.LocalOwned);
-            if (!Device.CameraBackend.LocalOwned || _panelFocusConnection != Device.LocalCameraSession.ConnectionVersion)
-            {
-                Capture.SetFocusPosition(null);
-                if (_panelAutoFocusButton == null) _panelFocusConnection = Device.LocalCameraSession.ConnectionVersion;
-            }
             Capture.MotorSpeedSettingsButton.Visibility = Visible(Device.CameraBackend.LocalOwned && motor.IsUseMotor && motor.eFOCUSCOMMUN == FOCUS_COMMUN.VID_SERIAL);
             Capture.MotorSpeedSettingsButton.IsEnabled = motorStatus.CanRead && !state.Busy && Device.CanConfigure && Device.LocalCameraSession.CanEditVidMotorSpeedParameters;
             Capture.VidTargetPanel.Visibility = Visible(Device.CameraBackend.LocalOwned
@@ -1115,14 +1128,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     && sender is MsgRecord canceled && canceled.MsgReturn.Code == DeviceCamera.LocalAutoFocusCanceledCode;
                 bool resumePreview = _resumeLocalVideoAfterAutoFocus && !_sharedVideoActive && Device.CameraBackend.LocalOwned;
                 if (_panelAutoFocusButton is { } focusButton)
-                {
                     Capture.ResetFocusButton(focusButton);
-                    if (!IsDisposed && state == MsgRecordState.Success && Device.CameraBackend.LocalOwned
-                        && _panelFocusConnection == Device.LocalCameraSession.ConnectionVersion
-                        && _panelAutoFocusCancellation?.IsCancellationRequested == false
-                        && sender is MsgRecord focus && focus.MsgReturn.Data is LocalAutoFocusResult result)
-                        Capture.SetFocusPosition(result);
-                }
                 _panelAutoFocusButton = null;
                 _panelAutoFocusCancellation = null;
                 _resumeLocalVideoAfterAutoFocus = false;
@@ -1464,8 +1470,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 EditAutoFocus();
                 return;
             }
-            Capture.SetFocusPosition(null);
-            _panelFocusConnection = Device.LocalCameraSession.ConnectionVersion;
             MsgRecord msgRecord;
             var cancellation = new CancellationTokenSource();
             bool resumePreview = _sharedVideoActive && DisplayCameraConfig.IsLocalVideoOpen;
@@ -1565,7 +1569,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 || _isOpeningLocalVideo || !Device.CameraBackend.LocalOwned) return;
             bool absolute = Capture.CheckBoxIsAbs.IsChecked == true;
             if (!Capture.TryGetMoveTarget(out int pos)) return;
-            if (absolute && Capture.AbsolutePositionBox.SelectedItem is MotorPositionTemplate)
+            if (absolute && Capture.AbsolutePositionBox.SelectedItem is int)
             {
                 var motor = Device.PhyCamera?.Config.MotorConfig ?? Device.Config.MotorConfig;
                 int maximum = motor.eFOCUSCOMMUN == FOCUS_COMMUN.NED_SERIAL ? Math.Min(motor.MaxPosition, short.MaxValue) : motor.MaxPosition;

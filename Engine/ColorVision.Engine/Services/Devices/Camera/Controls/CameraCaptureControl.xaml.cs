@@ -1,83 +1,34 @@
-using ColorVision.Engine.Services.Devices.Camera.Local;
 using System;
-using System.Collections;
-using System.Globalization;
-using System.Linq;
+using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Data;
 
 namespace ColorVision.Engine.Services.Devices.Camera.Controls
 {
-    internal sealed record MotorPositionTemplate(string Name, int Position)
-    {
-        public override string ToString() => $"{Position} · {Name}";
-    }
-
     // Input and presentation only. The owning camera card coordinates operations.
     public partial class CameraCaptureControl : UserControl
     {
-        public CameraCaptureControl() => InitializeComponent();
+        public CameraCaptureControl()
+        {
+            InitializeComponent();
+            CurrentPositionBox.TextChanged += (_, _) => UpdateSaveButtons();
+        }
 
         internal event Action? SavedMotorPositionsChanged;
-        private DisplayCameraConfig? positions;
-        private int? focusPosition;
+        private ObservableCollection<int>? savedPositions;
 
         internal void BindMotorPositions(DisplayCameraConfig display)
         {
-            SetFocusPosition(null);
-            if (ReferenceEquals(positions, display)) return;
-            if (positions != null)
+            PositionError.Visibility = Visibility.Collapsed;
+            if (ReferenceEquals(savedPositions, display.SavedMotorPositions)) return;
+            if (savedPositions != null)
             {
                 AbsolutePositionBox.SelectedIndex = -1;
                 AbsolutePositionBox.Text = "0";
             }
-            positions = display;
-            // Numeric bookmarks from earlier versions remain editable and keep their on-disk format.
-            AbsolutePositionBox.ItemsSource = new CompositeCollection
-            {
-                new CollectionContainer { Collection = display.MotorPositionTemplates },
-                new CollectionContainer { Collection = display.SavedMotorPositions }
-            };
-        }
-
-        internal void SetFocusPosition(LocalAutoFocusResult? result)
-        {
-            focusPosition = result?.MotorPosition;
-            FocusPositionPanel.Visibility = result == null ? Visibility.Collapsed : Visibility.Visible;
-            PositionNaming.Visibility = PositionError.Visibility = Visibility.Collapsed;
-            FocusPositionText.Text = result == null ? string.Empty : string.Format(CultureInfo.CurrentCulture,
-                EngineLocalization.Get(result.ActualPosition.HasValue ? "CameraPanel_FocusReadback" : "CameraPanel_FocusTarget"), result.MotorPosition);
-        }
-
-        private void NamePosition_Click(object sender, RoutedEventArgs e)
-        {
-            if (focusPosition == null) return;
-            PositionNameBox.Clear();
-            PositionNaming.Visibility = Visibility.Visible;
-            PositionError.Visibility = Visibility.Collapsed;
-            PositionNameBox.Focus();
-        }
-
-        private void CancelPositionName_Click(object sender, RoutedEventArgs e) =>
-            PositionNaming.Visibility = PositionError.Visibility = Visibility.Collapsed;
-
-        private void SaveTemplate_Click(object sender, RoutedEventArgs e)
-        {
-            if (positions == null || focusPosition is not int value || PositionNaming.Visibility != Visibility.Visible) return;
-            string name = PositionNameBox.Text.Trim();
-            if (name.Length == 0 || positions.MotorPositionTemplates.Any(t => string.Equals(t.Name, name, StringComparison.OrdinalIgnoreCase)))
-            {
-                ShowPositionError(EngineLocalization.Get(name.Length == 0 ? "Focus_Edit_EnterName" : "Focus_Edit_Duplicate"));
-                PositionNameBox.Focus();
-                return;
-            }
-            var template = new MotorPositionTemplate(name, value);
-            positions.MotorPositionTemplates.Insert(0, template);
-            if (!TrySavePositions(() => positions.MotorPositionTemplates.Remove(template))) return;
-            PositionNaming.Visibility = Visibility.Collapsed;
-            CheckBoxIsAbs.IsChecked = true;
-            AbsolutePositionBox.SelectedItem = template;
+            savedPositions = display.SavedMotorPositions;
+            AbsolutePositionBox.ItemsSource = savedPositions;
+            UpdateSaveButtons();
         }
 
         private bool TrySavePositions(Action rollback)
@@ -102,32 +53,15 @@ namespace ColorVision.Engine.Services.Devices.Camera.Controls
             PositionError.Visibility = Visibility.Visible;
         }
 
-        internal bool TryGetMoveTarget(out int target)
-        {
-            if (CheckBoxIsAbs.IsChecked != true) return int.TryParse(TextPos.Text, out target);
-            if (AbsolutePositionBox.SelectedItem is MotorPositionTemplate selected && AbsolutePositionBox.Text == selected.ToString())
-            {
-                target = selected.Position;
-                return true;
-            }
-            return int.TryParse(AbsolutePositionBox.Text, out target);
-        }
+        internal bool TryGetMoveTarget(out int target) =>
+            int.TryParse(CheckBoxIsAbs.IsChecked == true ? AbsolutePositionBox.Text : TextPos.Text, out target);
 
         private void PositionModeChanged(object sender, RoutedEventArgs e)
         {
             bool absolute = CheckBoxIsAbs.IsChecked == true;
             TextPos.Visibility = absolute ? Visibility.Collapsed : Visibility.Visible;
             AbsolutePositionPanel.Visibility = absolute ? Visibility.Visible : Visibility.Collapsed;
-            if (absolute) UpdateSaveButton(AbsolutePositionBox.Text);
-        }
-
-        private void AbsolutePosition_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            // Leave the editable coordinate as much room as possible on narrow camera cards.
-            var template = AbsolutePositionBox.SelectedItem as MotorPositionTemplate;
-            SavePositionButton.Visibility = template == null ? Visibility.Visible : Visibility.Collapsed;
-            AbsolutePositionBox.ToolTip = template?.ToString() ?? EngineLocalization.Get("CameraPanel_PositionTemplateHint");
-            if (PositionNaming.Visibility != Visibility.Visible) PositionError.Visibility = Visibility.Collapsed;
+            if (absolute) UpdateSaveButtons();
         }
 
         private void AbsolutePosition_TextChanged(object sender, TextChangedEventArgs e)
@@ -135,57 +69,57 @@ namespace ColorVision.Engine.Services.Devices.Camera.Controls
             if (e.OriginalSource is not TextBox editor) return;
             string text = editor.Text;
             // With autocomplete off, WPF keeps the old selection after typing and ignores a second click on it.
-            if (AbsolutePositionBox.SelectedItem is { } selected && text != selected.ToString())
+            if (AbsolutePositionBox.SelectedItem is int selected && text != selected.ToString())
             {
                 int caret = editor.CaretIndex;
                 AbsolutePositionBox.SelectedIndex = -1;
                 AbsolutePositionBox.Text = text;
                 editor.CaretIndex = caret;
             }
-            UpdateSaveButton(text);
+            PositionError.Visibility = Visibility.Collapsed;
+            UpdateSaveButtons(text);
         }
 
-        private void UpdateSaveButton(string text) =>
-            SavePositionButton.IsEnabled = int.TryParse(text, out int position) && !AbsolutePositionBox.Items.Contains(position);
+        private bool CanSavePosition(string text, out int position) =>
+            int.TryParse(text, out position) && savedPositions != null && !savedPositions.Contains(position);
+
+        private void UpdateSaveButtons(string? input = null)
+        {
+            SavePositionButton.IsEnabled = CanSavePosition(input ?? AbsolutePositionBox.Text, out _);
+            SaveCurrentPositionButton.IsEnabled = CanSavePosition(CurrentPositionBox.Text, out _);
+        }
 
         private void SavePosition_Click(object sender, RoutedEventArgs e)
         {
-            if (positions == null || !int.TryParse(AbsolutePositionBox.Text, out int position) || positions.SavedMotorPositions.Contains(position)) return;
+            bool current = ReferenceEquals(sender, SaveCurrentPositionButton);
+            string text = current ? CurrentPositionBox.Text : AbsolutePositionBox.Text;
+            if (savedPositions == null || !CanSavePosition(text, out int position)) return;
 
-            positions.SavedMotorPositions.Insert(0, position);
-            if (!TrySavePositions(() => positions.SavedMotorPositions.Remove(position))) return;
-            AbsolutePositionBox.SelectedItem = position;
-            UpdateSaveButton(AbsolutePositionBox.Text);
+            savedPositions.Insert(0, position);
+            if (!TrySavePositions(() => savedPositions.Remove(position))) return;
+            // Bookmarking the readout must not replace a pending target or change relative mode.
+            if (!current) AbsolutePositionBox.SelectedItem = position;
+            UpdateSaveButtons();
         }
 
         private void DeletePosition_Click(object sender, RoutedEventArgs e)
         {
             e.Handled = true;
-            if (sender is not Button { DataContext: { } item } || positions == null) return;
-
-            // Removing the selected item must not clear or replace the pending move target.
-            IList? list = item switch
-            {
-                MotorPositionTemplate => positions.MotorPositionTemplates,
-                int => positions.SavedMotorPositions,
-                _ => null
-            };
-            if (list == null) return;
-            int index = list.IndexOf(item);
+            if (savedPositions == null || sender is not Button { DataContext: int position }) return;
+            int index = savedPositions.IndexOf(position);
             if (index < 0) return;
             object? selected = AbsolutePositionBox.SelectedItem;
             string previous = AbsolutePositionBox.Text;
-            string target = item is MotorPositionTemplate template && Equals(item, selected)
-                ? template.Position.ToString(CultureInfo.CurrentCulture) : previous;
-            list.RemoveAt(index);
+            savedPositions.RemoveAt(index);
             if (!TrySavePositions(() =>
             {
-                list.Insert(index, item);
+                savedPositions.Insert(index, position);
                 AbsolutePositionBox.SelectedItem = selected;
                 AbsolutePositionBox.Text = previous;
             })) return;
-            AbsolutePositionBox.Text = target;
-            UpdateSaveButton(target);
+            // Removing the selected item must not clear the pending move target.
+            AbsolutePositionBox.Text = previous;
+            UpdateSaveButtons();
         }
 
         internal bool IsHardwareFocusRoiTestSelected => HardwareFocusRoiTestCheckBox.IsEnabled && HardwareFocusRoiTestCheckBox.IsChecked == true;

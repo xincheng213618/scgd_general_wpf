@@ -41,6 +41,79 @@ public sealed class FocusAnalysisMotorTests : IDisposable
         session.Open("camera", TakeImageMode.Measure_Normal, 8);
     }
 
+    internal static void CaptureEdge(LocalCameraMotorTests.FakeMotor motor, Action<LocalAutoFocusFrame> consume)
+    {
+        using var image = OpenCVMediaHelper.AllocateHImage(20, 10, 1, 8);
+        byte bright = checked((byte)(220 - Math.Abs(motor.Position - 300) / 2));
+        var bytes = Enumerable.Range(0, 200).Select(i => i % 20 < 10 ? (byte)0 : bright).ToArray();
+        Marshal.Copy(bytes, 0, image.pData, bytes.Length);
+        consume(new(image.pData, 20, 10, 8, 1));
+    }
+
+    [Fact]
+    public void AutomaticScanUsesOneSessionAndReturnsOnlyAfterBothIndependentSetsOfFrames()
+    {
+        Open();
+        var scan = Scan with { AutoRefine = true };
+        var targets = new List<int>();
+        motor.MoveResponse = p => { targets.Add(p); return cvErrorDefine.CV_ERR_SUCCESS; };
+        motor.OnPreview = consume => CaptureEdge(motor, consume!);
+        var progress = new List<int>();
+        FocusScan? plan = null;
+        var result = session.AnalyzeFocus(scan, default, (n, _) => progress.Add(n), fine =>
+        {
+            Assert.Equal(scan.Frames, captures);
+            Assert.Equal(scan.LastTarget, motor.Position);
+            plan = fine;
+        });
+
+        var coarse = Assert.IsType<FocusAnalysis>(result.Coarse);
+        Assert.Empty(coarse.Recommendations);
+        Assert.Equal(plan, result.Scan);
+        Assert.Equal((200, 400, 10, 42), (result.Scan.Start, result.Scan.LastTarget, result.Scan.Step, result.Scan.Frames));
+        Assert.Equal(scan.Frames, coarse.Samples.Count);
+        Assert.Equal(result.Scan.Frames, result.Samples.Count);
+        Assert.Equal(scan.Frames + result.Scan.Frames, captures);
+        Assert.Equal(Enumerable.Range(1, scan.Frames).Concat(Enumerable.Range(1, result.Scan.Frames)), progress);
+        Assert.Equal(coarse.Samples.Concat(result.Samples).Select(p => p.Position).Append(700), targets);
+        Assert.Equal(700, config.MotorConfig.Readout.Position);
+        Assert.NotEmpty(result.Recommendations);
+        Assert.All(result.Recommendations, c => Assert.Equal(300, c.Peak));
+        Assert.Empty(motor.ScopeChanges);
+    }
+
+    [Theory]
+    [InlineData(0)]
+    [InlineData(1)]
+    [InlineData(42)]
+    public void CanceledFineScanDoesNotScheduleAnotherMoveOrReturn(int fineCaptures)
+    {
+        Open();
+        using var stop = new CancellationTokenSource();
+        motor.OnPreview = consume => CaptureEdge(motor, consume!);
+        Assert.ThrowsAny<OperationCanceledException>(() =>
+            session.AnalyzeFocus(Scan with { AutoRefine = true }, stop.Token, (_, _) =>
+            {
+                if (fineCaptures > 0 && captures == Scan.Frames + fineCaptures) stop.Cancel();
+            }, _ => { if (fineCaptures == 0) stop.Cancel(); }));
+        Assert.Equal(Scan.Frames + fineCaptures, captures);
+        Assert.Equal(captures, motor.Moves);
+        Assert.Equal(motor.Position, config.MotorConfig.Readout.Position);
+    }
+
+    [Fact]
+    public void FlatCoarseScanFinishesWithoutAdditionalSamplesOrAFallbackRecommendation()
+    {
+        Open();
+        var result = session.AnalyzeFocus(Scan with { AutoRefine = true }, default, (_, _) => { },
+            _ => Assert.Fail("An all-black frame must not trigger a fine scan."));
+        Assert.Equal("NoCandidate", result.RefinementIssue);
+        Assert.Empty(result.Recommendations);
+        Assert.Equal(Scan.Frames, captures);
+        Assert.Equal(Scan.Frames + 1, motor.Moves);
+        Assert.Equal(700, motor.Position);
+    }
+
     [Fact]
     public void ChangedTravelRequiresReconnectEvenWhenTheScanWouldFitBothRanges()
     {

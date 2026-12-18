@@ -230,7 +230,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             if (IsDisposed || updatingLocalSelection || !ReferenceEquals(e.Source, listView1)) return;
             displayedFocusRoiSession = null;
             long version = BeginPreviewSelection();
-            FocusChart.ClearCompletedAutoFocus();
+            FocusChart.ClearFrameFocus();
 
             if (listView1.SelectedItem is not ViewResultImage result)
             {
@@ -398,14 +398,17 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             if (showPreview)
             {
                 BeginPreviewSelection();
-                if (!focusFrame) FocusChart.ClearCompletedAutoFocus();
+                if (!focusFrame) FocusChart.ClearFrameFocus();
                 // A resumed video may already have displayed and fitted the restored full frame.
                 bool fitToView = focusRoiSession.HasValue
                     ? focusRoiSession != displayedFocusRoiSession
                     : displayedFocusRoiSession.HasValue && ImageView.ViewBitmapSource is BitmapSource previous
                         && (previous.PixelWidth != preview.Bitmap.PixelWidth || previous.PixelHeight != preview.Bitmap.PixelHeight);
                 if (preview.Show(ImageView, fitToView: fitToView))
+                {
                     displayedFocusRoiSession = focusRoiSession;
+                    if (preview.MotorScore is { } score) FocusChart.ShowMotorScore(score);
+                }
             }
         }
 
