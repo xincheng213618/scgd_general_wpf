@@ -414,12 +414,13 @@ namespace ColorVision.SocketProtocol
         /// </summary>
         public void GenericQuery()
         {
-            GenericQueryWindow genericQueryWindow = new GenericQueryWindow(CreateGenericQuery())
-            { 
-                Owner = Application.Current.GetActiveWindow(), 
-                WindowStartupLocation = WindowStartupLocation.CenterOwner 
-            };
-            genericQueryWindow.ShowDialog();
+            GenericQueryWindow.ShowFor(CreateGenericQuery(), new()
+            {
+                Title = Properties.Resources.MessageLog,
+                QuickFields = [nameof(SocketMessage.EventName), nameof(SocketMessage.MsgID)],
+                PreviewFields = [nameof(SocketMessage.Id), nameof(SocketMessage.Direction), nameof(SocketMessage.EventName),
+                    nameof(SocketMessage.MsgID), nameof(SocketMessage.ResponseCode), nameof(SocketMessage.MessageTime)]
+            });
         }
 
         internal GenericQuery<SocketMessage> CreateGenericQuery() => new SocketMessageGenericQuery(_db, Messages, RunAfterPendingMessages);
@@ -464,7 +465,7 @@ namespace ColorVision.SocketProtocol
                 _runAfterPendingMessages(() =>
                 {
                     base.DeleteAll();
-                    ViewResluts.Clear();
+                    Results.Clear();
                 });
             }
 

@@ -567,8 +567,13 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
                     RequireTarget();
                     ReplaceHistoryResults(queryResults);
                 };
-                var window = new GenericQueryWindow(query) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
-                window.ShowDialog();
+                GenericQueryWindow.ShowFor(query, new()
+                {
+                    Title = Properties.Resources.Spectrometer,
+                    QuickFields = [nameof(SpectumResultEntity.BatchId), nameof(SpectumResultEntity.DeviceCode)],
+                    PreviewFields = [nameof(SpectumResultEntity.Id), nameof(SpectumResultEntity.BatchId), nameof(SpectumResultEntity.DeviceCode),
+                        nameof(SpectumResultEntity.LuminousFlux), nameof(SpectumResultEntity.ResultCode), nameof(SpectumResultEntity.CreateDate)]
+                });
             }
             catch (Exception error) { ReportHistoryFailure(error); }
             finally { FinishHistoryQuery(cancellation); }

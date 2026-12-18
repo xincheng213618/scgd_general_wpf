@@ -505,8 +505,13 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
             {
                 BatchConverter = rows => AlgorithmResultHistory.CreateViews(rows, db, endpoint)
             };
-            GenericQueryWindow genericQueryWindow = new(genericQuery) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
-            genericQueryWindow.ShowDialog();
+            GenericQueryWindow.ShowFor(genericQuery, new()
+            {
+                Title = Properties.Resources.CreateDeviceTypeAlgorithm,
+                QuickFields = [nameof(AlgResultMasterModel.BatchId), nameof(AlgResultMasterModel.TName)],
+                PreviewFields = [nameof(AlgResultMasterModel.Id), nameof(AlgResultMasterModel.BatchId), nameof(AlgResultMasterModel.TName),
+                    nameof(AlgResultMasterModel.DeviceCode), nameof(AlgResultMasterModel.ResultCode), nameof(AlgResultMasterModel.CreateDate)]
+            });
         }
 
         private static MySqlConnectedEndpoint? GetHistoryEndpoint()

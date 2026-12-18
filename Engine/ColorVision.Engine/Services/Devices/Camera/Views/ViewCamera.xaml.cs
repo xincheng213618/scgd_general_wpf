@@ -498,8 +498,13 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             if (GetHistoryEndpoint() is not { } endpoint) return;
             using var db = endpoint.CreateDbClient();
             GenericQuery<MeasureResultImgModel, ViewResultImage> genericQuery = new(db, _viewResults.QueryResults, row => CreateResultRow(row, endpoint));
-            GenericQueryWindow genericQueryWindow = new(genericQuery) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
-            genericQueryWindow.ShowDialog();
+            GenericQueryWindow.ShowFor(genericQuery, new()
+            {
+                Title = Properties.Resources.Camera,
+                QuickFields = [nameof(MeasureResultImgModel.BatchId), nameof(MeasureResultImgModel.DeviceCode)],
+                PreviewFields = [nameof(MeasureResultImgModel.Id), nameof(MeasureResultImgModel.BatchId), nameof(MeasureResultImgModel.DeviceCode),
+                    nameof(MeasureResultImgModel.ZIndex), nameof(MeasureResultImgModel.ResultCode), nameof(MeasureResultImgModel.CreateDate)]
+            });
         }
 
         private MySqlConnectedEndpoint? GetHistoryEndpoint()

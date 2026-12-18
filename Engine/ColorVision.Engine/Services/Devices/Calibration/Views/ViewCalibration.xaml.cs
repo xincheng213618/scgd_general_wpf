@@ -305,12 +305,13 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
                 using var db = query.Db;
                 try
                 {
-                    var window = new GenericQueryWindow(query)
+                    GenericQueryWindow.ShowFor(query, new()
                     {
-                        Owner = Application.Current.GetActiveWindow(),
-                        WindowStartupLocation = WindowStartupLocation.CenterOwner,
-                    };
-                    window.ShowDialog();
+                        Title = $"{Properties.Resources.ServiceType_Calibration} · {Device.Code}",
+                        QuickFields = [nameof(MeasureResultImgModel.BatchId), nameof(MeasureResultImgModel.ZIndex)],
+                        PreviewFields = [nameof(MeasureResultImgModel.Id), nameof(MeasureResultImgModel.BatchId), nameof(MeasureResultImgModel.ZIndex),
+                            nameof(MeasureResultImgModel.DeviceCode), nameof(MeasureResultImgModel.ResultCode), nameof(MeasureResultImgModel.CreateDate)]
+                    });
                 }
                 finally { finishQuery(); }
             }

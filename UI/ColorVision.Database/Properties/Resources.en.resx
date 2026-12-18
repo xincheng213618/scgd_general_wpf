@@ -279,19 +279,19 @@
     <value>Equals</value>
   </data>
   <data name="DB_OperatorNotEqual" xml:space="preserve">
-    <value>Does not equal</value>
+    <value>Not equal</value>
   </data>
   <data name="DB_OperatorGreater" xml:space="preserve">
     <value>Greater than</value>
   </data>
   <data name="DB_OperatorGreaterOrEqual" xml:space="preserve">
-    <value>Greater than or equal to</value>
+    <value>At least</value>
   </data>
   <data name="DB_OperatorLess" xml:space="preserve">
     <value>Less than</value>
   </data>
   <data name="DB_OperatorLessOrEqual" xml:space="preserve">
-    <value>Less than or equal to</value>
+    <value>At most</value>
   </data>
   <data name="DB_FieldId" xml:space="preserve"><value>ID</value></data>
   <data name="DB_FieldName" xml:space="preserve"><value>Name</value></data>
@@ -326,4 +326,51 @@
   <data name="DB_MatchAllConditions" xml:space="preserve"><value>Match all of these conditions</value></data>
   <data name="DB_SearchFilterField" xml:space="preserve"><value>Type a field name or code, then select it from the list</value></data>
   <data name="DB_MoreQueryActions" xml:space="preserve"><value>More query actions</value></data>
+  <data name="DB_Conditions" xml:space="preserve"><value>Filter conditions</value></data>
+  <data name="DB_MatchAll" xml:space="preserve"><value>Match all {0}</value></data>
+  <data name="DB_RecentQueries" xml:space="preserve"><value>Recent searches</value></data>
+  <data name="DB_RecentHelp" xml:space="preserve"><value>Restore filters, order and limit from this session without running a query</value></data>
+  <data name="DB_ClearHistory" xml:space="preserve"><value>Clear search history</value></data>
+  <data name="DB_AllTime" xml:space="preserve"><value>Any time</value></data>
+  <data name="DB_Today" xml:space="preserve"><value>Today</value></data>
+  <data name="DB_Yesterday" xml:space="preserve"><value>Yesterday</value></data>
+  <data name="DB_LastSevenDays" xml:space="preserve"><value>Last 7 days</value></data>
+  <data name="DB_CustomDates" xml:space="preserve"><value>Custom</value></data>
+  <data name="DB_StartDate" xml:space="preserve"><value>Start date</value></data>
+  <data name="DB_EndDate" xml:space="preserve"><value>End date included</value></data>
+  <data name="DB_DateTo" xml:space="preserve"><value>to</value></data>
+  <data name="DB_InvalidDateRange" xml:space="preserve"><value>Enter both dates. The end date must be on or after the start date.</value></data>
+  <data name="DB_OperatorOnDay" xml:space="preserve"><value>On date</value></data>
+  <data name="DB_OperatorAtMidnight" xml:space="preserve"><value>At midnight</value></data>
+  <data name="DB_NoFilters" xml:space="preserve"><value>No filters</value></data>
+  <data name="DB_IdDescending" xml:space="preserve"><value>ID descending</value></data>
+  <data name="DB_IdAscending" xml:space="preserve"><value>ID ascending</value></data>
+  <data name="DB_RunHint" xml:space="preserve"><value>Enter to search, Ctrl+Enter to search and return to the list</value></data>
+  <data name="DB_BackToResults" xml:space="preserve"><value>Back to list</value></data>
+  <data name="DB_ResultSummary" xml:space="preserve"><value>{0} rows returned</value></data>
+  <data name="DB_PreviewLimit" xml:space="preserve"><value>First {0} shown</value></data>
+  <data name="DB_LimitReached" xml:space="preserve"><value>Limit reached</value></data>
+  <data name="DB_NoMatches" xml:space="preserve"><value>No matches. Try a wider date range or remove a filter.</value></data>
+  <data name="DB_PreviousResults" xml:space="preserve"><value>Filters changed · previous results</value></data>
+  <data name="DB_ResultPreview" xml:space="preserve"><value>Result preview</value></data>
+  <data name="DB_SqlHint" xml:space="preserve"><value>Show the SQL for the last query</value></data>
+  <data name="DB_Restored" xml:space="preserve"><value>Filters loaded. Press Enter to search.</value></data>
+  <data name="DB_FieldDeviceCode" xml:space="preserve"><value>Device code</value></data>
+  <data name="DB_FieldResultCode" xml:space="preserve"><value>Result code</value></data>
+  <data name="DB_FieldTemplateName" xml:space="preserve"><value>Template name</value></data>
+  <data name="DB_FieldMessageId" xml:space="preserve"><value>Message ID</value></data>
+  <data name="DB_FieldSendTime" xml:space="preserve"><value>Sent at</value></data>
+  <data name="DB_FieldReceiveTime" xml:space="preserve"><value>Received at</value></data>
+  <data name="DB_FieldMessageTime" xml:space="preserve"><value>Message time</value></data>
+  <data name="DB_FieldDirection" xml:space="preserve"><value>Direction</value></data>
+  <data name="DB_FieldState" xml:space="preserve"><value>Message status</value></data>
+  <data name="DB_FieldEventName" xml:space="preserve"><value>Event name</value></data>
+  <data name="DB_FieldSendTopic" xml:space="preserve"><value>Send topic</value></data>
+  <data name="DB_FieldResponseCode" xml:space="preserve"><value>Response code</value></data>
+  <data name="DB_FieldContentPreview" xml:space="preserve"><value>Message preview</value></data>
+  <data name="DB_FieldLuminousFlux" xml:space="preserve"><value>Luminous flux</value></data>
+  <data name="DB_FieldTotalTime" xml:space="preserve"><value>Total time</value></data>
+  <data name="DB_FieldNdPort" xml:space="preserve"><value>ND filter</value></data>
+  <data name="DB_AnyValue" xml:space="preserve"><value>Any</value></data>
+  <data name="DB_InvalidDate" xml:space="preserve"><value>Enter a valid date or select one from the calendar.</value></data>
 </root>

@@ -1,0 +1,47 @@
+<UserControl x:Class="ColorVision.Database.GenericQueryConditionEditor"
+             x:ClassModifier="internal"
+             xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+             xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+             xmlns:properties="clr-namespace:ColorVision.Database.Properties"
+             IsTabStop="False" Focusable="False" Foreground="{DynamicResource CV.Text.Primary}">
+    <Grid>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="Auto"/>
+            <ColumnDefinition Width="*"/>
+            <ColumnDefinition Width="Auto"/>
+        </Grid.ColumnDefinitions>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <TextBlock x:Name="QuickLabel" Grid.ColumnSpan="4" Margin="0,0,0,6" FontWeight="SemiBold"
+                   TextTrimming="CharacterEllipsis" Visibility="Collapsed"/>
+        <Grid x:Name="FieldHost" Grid.Row="1" Width="206" Margin="0,0,8,0">
+            <ComboBox x:Name="FieldEditor" IsEditable="True" StaysOpenOnEdit="True"
+                      IsTextSearchEnabled="False" IsSynchronizedWithCurrentItem="False"
+                      MinHeight="32" MaxDropDownHeight="300" DisplayMemberPath="Key" SelectedValuePath="Value"
+                      ToolTip="{x:Static properties:Resources.DB_SearchFilterField}"
+                      AutomationProperties.Name="{x:Static properties:Resources.DB_SelectFilterField}"
+                      AutomationProperties.HelpText="{x:Static properties:Resources.DB_SearchFilterField}"/>
+            <TextBlock x:Name="FieldHint" Text="{x:Static properties:Resources.DB_SelectFilterField}"
+                       Foreground="{DynamicResource CV.Text.Secondary}" Margin="9,0,30,0"
+                       IsHitTestVisible="False" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+        </Grid>
+        <ComboBox x:Name="OperatorBox" Grid.Column="1" Grid.Row="1" Margin="0,0,6,0" Width="114" MinHeight="32"
+                  DisplayMemberPath="DisplayName" SelectedValuePath="Value"/>
+        <Grid Grid.Row="1" Grid.Column="2">
+            <ContentControl x:Name="ValueHost" HorizontalContentAlignment="Stretch" IsTabStop="False" Focusable="False"/>
+            <TextBlock x:Name="ValueHint" Visibility="Collapsed" IsHitTestVisible="False" VerticalAlignment="Center"
+                       Margin="9,0,6,0" Foreground="{DynamicResource CV.Text.Secondary}" Text="{x:Static properties:Resources.DB_AnyValue}"/>
+        </Grid>
+        <Button x:Name="RemoveButton" Grid.Row="1" Grid.Column="3" Style="{DynamicResource CV.Results.Action}"
+                Margin="6,0,0,0" Width="32" Height="32" ToolTip="{x:Static properties:Resources.DB_RemoveCondition}">
+            <TextBlock Text="&#xE711;" Style="{DynamicResource CV.Text.WorkspaceIcon}"/>
+        </Button>
+        <TextBlock x:Name="ErrorText" Grid.Row="2" Grid.ColumnSpan="4" Margin="0,5,0,0"
+                   Foreground="{DynamicResource CV.Status.Error}" TextWrapping="Wrap"
+                   AutomationProperties.LiveSetting="Assertive" Visibility="Collapsed"/>
+    </Grid>
+</UserControl>

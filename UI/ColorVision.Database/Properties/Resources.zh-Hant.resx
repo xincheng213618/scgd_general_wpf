@@ -326,4 +326,51 @@
   <data name="DB_MatchAllConditions" xml:space="preserve"><value>符合以下所有條件</value></data>
   <data name="DB_SearchFilterField" xml:space="preserve"><value>輸入欄位名稱或代碼查找，再從清單選擇</value></data>
   <data name="DB_MoreQueryActions" xml:space="preserve"><value>更多查詢操作</value></data>
+  <data name="DB_Conditions" xml:space="preserve"><value>篩選條件</value></data>
+  <data name="DB_MatchAll" xml:space="preserve"><value>同時滿足 {0} 項</value></data>
+  <data name="DB_RecentQueries" xml:space="preserve"><value>最近查詢</value></data>
+  <data name="DB_RecentHelp" xml:space="preserve"><value>還原本次執行中成功查詢的條件、排序與數量，不會立即查詢</value></data>
+  <data name="DB_ClearHistory" xml:space="preserve"><value>清空查詢記錄</value></data>
+  <data name="DB_AllTime" xml:space="preserve"><value>不限</value></data>
+  <data name="DB_Today" xml:space="preserve"><value>今天</value></data>
+  <data name="DB_Yesterday" xml:space="preserve"><value>昨天</value></data>
+  <data name="DB_LastSevenDays" xml:space="preserve"><value>近 7 天</value></data>
+  <data name="DB_CustomDates" xml:space="preserve"><value>自訂</value></data>
+  <data name="DB_StartDate" xml:space="preserve"><value>開始日期</value></data>
+  <data name="DB_EndDate" xml:space="preserve"><value>含結束當天</value></data>
+  <data name="DB_DateTo" xml:space="preserve"><value>至</value></data>
+  <data name="DB_InvalidDateRange" xml:space="preserve"><value>請填寫起訖日期，結束日期不得早於開始日期。</value></data>
+  <data name="DB_OperatorOnDay" xml:space="preserve"><value>當天</value></data>
+  <data name="DB_OperatorAtMidnight" xml:space="preserve"><value>等於零點</value></data>
+  <data name="DB_NoFilters" xml:space="preserve"><value>不限條件</value></data>
+  <data name="DB_IdDescending" xml:space="preserve"><value>ID 遞減</value></data>
+  <data name="DB_IdAscending" xml:space="preserve"><value>ID 遞增</value></data>
+  <data name="DB_RunHint" xml:space="preserve"><value>Enter 查詢，Ctrl+Enter 查詢並返回清單</value></data>
+  <data name="DB_BackToResults" xml:space="preserve"><value>返回清單</value></data>
+  <data name="DB_ResultSummary" xml:space="preserve"><value>已傳回 {0} 筆</value></data>
+  <data name="DB_PreviewLimit" xml:space="preserve"><value>預覽前 {0} 筆</value></data>
+  <data name="DB_LimitReached" xml:space="preserve"><value>已達上限</value></data>
+  <data name="DB_NoMatches" xml:space="preserve"><value>沒有符合條件的記錄，請放寬日期或移除部分條件。</value></data>
+  <data name="DB_PreviousResults" xml:space="preserve"><value>條件已改，顯示上次結果</value></data>
+  <data name="DB_ResultPreview" xml:space="preserve"><value>查詢結果預覽</value></data>
+  <data name="DB_SqlHint" xml:space="preserve"><value>檢視上次查詢的 SQL</value></data>
+  <data name="DB_Restored" xml:space="preserve"><value>已載入條件，按 Enter 查詢</value></data>
+  <data name="DB_FieldDeviceCode" xml:space="preserve"><value>裝置編碼</value></data>
+  <data name="DB_FieldResultCode" xml:space="preserve"><value>結果碼</value></data>
+  <data name="DB_FieldTemplateName" xml:space="preserve"><value>範本名稱</value></data>
+  <data name="DB_FieldMessageId" xml:space="preserve"><value>訊息 ID</value></data>
+  <data name="DB_FieldSendTime" xml:space="preserve"><value>傳送時間</value></data>
+  <data name="DB_FieldReceiveTime" xml:space="preserve"><value>接收時間</value></data>
+  <data name="DB_FieldMessageTime" xml:space="preserve"><value>訊息時間</value></data>
+  <data name="DB_FieldDirection" xml:space="preserve"><value>方向</value></data>
+  <data name="DB_FieldState" xml:space="preserve"><value>訊息狀態</value></data>
+  <data name="DB_FieldEventName" xml:space="preserve"><value>事件名稱</value></data>
+  <data name="DB_FieldSendTopic" xml:space="preserve"><value>傳送主題</value></data>
+  <data name="DB_FieldResponseCode" xml:space="preserve"><value>回應碼</value></data>
+  <data name="DB_FieldContentPreview" xml:space="preserve"><value>訊息預覽</value></data>
+  <data name="DB_FieldLuminousFlux" xml:space="preserve"><value>光通量</value></data>
+  <data name="DB_FieldTotalTime" xml:space="preserve"><value>總用時</value></data>
+  <data name="DB_FieldNdPort" xml:space="preserve"><value>ND 濾輪</value></data>
+  <data name="DB_AnyValue" xml:space="preserve"><value>不限</value></data>
+  <data name="DB_InvalidDate" xml:space="preserve"><value>日期無效，請重新輸入或從日曆選取。</value></data>
 </root>

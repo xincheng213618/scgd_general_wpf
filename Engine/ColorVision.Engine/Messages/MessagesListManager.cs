@@ -208,17 +208,15 @@ namespace ColorVision.Engine.Messages
 
         public void GenericQuery()
         {
-            var db = CreateDb();
-            GenericQuery<MsgRecord> genericQuery = new GenericQuery<MsgRecord>(db, MsgRecords);
-            GenericQueryWindow genericQueryWindow = new GenericQueryWindow(genericQuery) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
-            try
+            using var db = CreateDb();
+            GenericQueryWindow.ShowFor(new GenericQuery<MsgRecord>(db, MsgRecords), new()
             {
-                genericQueryWindow.ShowDialog();
-            }
-            finally
-            {
-                db.Dispose();
-            }
+                Title = Properties.Resources.MsgList,
+                DateField = nameof(MsgRecord.SendTime),
+                QuickFields = [nameof(MsgRecord.MsgID), nameof(MsgRecord.MsgRecordState)],
+                PreviewFields = [nameof(MsgRecord.Id), nameof(MsgRecord.MsgID), nameof(MsgRecord.MsgRecordState),
+                    nameof(MsgRecord.SendTopic), nameof(MsgRecord.SendTime)]
+            });
         }
 
         public void Dispose()

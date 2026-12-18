@@ -9652,7 +9652,7 @@
       "knowledge_id": "ui.database-query",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "实体驱动的通用查询窗口，支持参数化筛选、调用方固定范围、前后台查询和只读模式。可写模式的表维护作用于整表。",
+      "summary": "通用查询支持常用字段、日期范围、同批结果预览与最近查询。保留调用方范围、后台读取和只读模式，表维护作用于整表。",
       "aliases": [
         "通用查询",
         "高级查询",
@@ -9670,11 +9670,19 @@
         "QueryOperator",
         "GenericQueryConditionSupport",
         "GenericQuerySessionStore",
-        "GenericQueryBaseConfig"
+        "GenericQueryBaseConfig",
+        "GenericQueryViewOptions",
+        "最近查询",
+        "查询结果预览",
+        "整天查询"
       ],
       "code_paths": [
         "UI/ColorVision.Database/GenericQueryWindow.xaml",
         "UI/ColorVision.Database/GenericQueryWindow.xaml.cs",
+        "UI/ColorVision.Database/GenericQuery.cs",
+        "UI/ColorVision.Database/GenericQueryConditionEditor.xaml",
+        "UI/ColorVision.Database/GenericQueryConditionEditor.xaml.cs",
+        "UI/ColorVision.Database/GenericQueryViewOptions.cs",
         "UI/ColorVision.Database/GenericQueryConditionSupport.cs",
         "UI/ColorVision.Database/GenericQuerySessionStore.cs",
         "UI/ColorVision.Database/IEntity.cs",
