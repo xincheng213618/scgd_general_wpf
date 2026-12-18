@@ -184,6 +184,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
             {
                 CalibrationControl = new CalibrationControl(device);
             }
+            CalibrationControl.TemplateUpdated += SetSaveIndex;
             Name = $"camera,calibration,{device.Code}";
             TemplateDicId = CalibrationParam.TemplateDictionaryId;
             Title = ColorVision.Engine.Properties.Resources.CaliberationParamSet;
