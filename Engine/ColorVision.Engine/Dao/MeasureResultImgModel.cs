@@ -3,6 +3,9 @@ using MySqlConnector;
 using SqlSugar;
 using log4net;
 using System;
+using System.Collections.Generic;
+using System.Data;
+using System.Linq;
 using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Windows;
@@ -70,9 +73,16 @@ namespace ColorVision.Engine
     public class MeasureImgResultDao : BaseTableDao<MeasureResultImgModel>
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(MeasureImgResultDao));
-        private static readonly ConditionalWeakTable<MySqlConnectedEndpoint, NdPortRepairState> NdPortRepairs = new();
+        private static readonly ConditionalWeakTable<MySqlConnectedEndpoint, ColumnRepairState> ColumnRepairs = new();
+        private static readonly (string Name, string Definition)[] LegacyColumns =
+        [
+            ("nd_port", "TINYINT(2) NULL COMMENT 'ND滤轮'"),
+            ("smu_data_id", "INT NULL COMMENT 'SMU result ID'"),
+            ("i_result", "FLOAT NULL COMMENT '源表电流'"),
+            ("v_result", "FLOAT NULL COMMENT '源表电压'")
+        ];
 
-        private sealed class NdPortRepairState
+        private sealed class ColumnRepairState
         {
             public readonly SemaphoreSlim Gate = new(1);
             public int Attempt;
@@ -117,13 +127,13 @@ namespace ColorVision.Engine
         }
 
         internal static MeasureResultImgModel? ReadResult(MySqlConnectedEndpoint endpoint, int id) =>
-            ExecuteWithLegacyNdPortRepair(endpoint, db => db.Queryable<MeasureResultImgModel>().First(result => result.Id == id));
+            ExecuteWithLegacyColumnRepair(endpoint, db => db.Queryable<MeasureResultImgModel>().First(result => result.Id == id));
 
         internal static int InsertResult(MySqlConnectedEndpoint endpoint, MeasureResultImgModel result) =>
-            ExecuteWithLegacyNdPortRepair(endpoint, db => db.Insertable(result).ExecuteReturnIdentity());
+            ExecuteWithLegacyColumnRepair(endpoint, db => db.Insertable(result).ExecuteReturnIdentity());
 
         private static MeasureResultImgModel? ReadLatestResult(MySqlConnectedEndpoint endpoint, string? deviceCode, int? lowerBound) =>
-            ExecuteWithLegacyNdPortRepair(endpoint, db =>
+            ExecuteWithLegacyColumnRepair(endpoint, db =>
             {
                 var query = db.Queryable<MeasureResultImgModel>();
                 if (!string.IsNullOrWhiteSpace(deviceCode)) query = query.Where(result => result.DeviceCode == deviceCode);
@@ -133,25 +143,28 @@ namespace ColorVision.Engine
 
         // Revisit in the second half of 2027, after the remaining early databases have been migrated.
         // Callers using a transaction must roll it back before the exception reaches this retry.
-        internal static T ExecuteWithLegacyNdPortRepair<T>(MySqlConnectedEndpoint endpoint, Func<SqlSugarClient, T> operation)
+        internal static T ExecuteWithLegacyColumnRepair<T>(MySqlConnectedEndpoint endpoint, Func<SqlSugarClient, T> operation)
         {
-            NdPortRepairState repair = NdPortRepairs.GetOrCreateValue(endpoint);
+            ColumnRepairState repair = ColumnRepairs.GetOrCreateValue(endpoint);
             int attempt = Volatile.Read(ref repair.Attempt);
             using var db = endpoint.CreateDbClient();
             try
             {
                 return operation(db);
             }
-            catch (MySqlException error) when (error.Number == 1054 &&
-                (error.Message.Contains("'nd_port'", StringComparison.OrdinalIgnoreCase) ||
-                 error.Message.Contains(".nd_port'", StringComparison.OrdinalIgnoreCase)))
+            catch (MySqlException error) when (IsLegacyColumnError(error.Number, error.Message))
             {
-                if (!TryRepairNdPort(endpoint, repair, attempt) || !endpoint.IsCurrent) throw;
+                if (!TryRepairColumns(endpoint, repair, attempt) || !endpoint.IsCurrent) throw;
                 return operation(db);
             }
         }
 
-        private static bool TryRepairNdPort(MySqlConnectedEndpoint endpoint, NdPortRepairState repair, int attempt)
+        internal static bool IsLegacyColumnError(int number, string message) =>
+            number == 1054 && LegacyColumns.Any(column =>
+                message.Contains($"'{column.Name}'", StringComparison.OrdinalIgnoreCase) ||
+                message.Contains($".{column.Name}'", StringComparison.OrdinalIgnoreCase));
+
+        private static bool TryRepairColumns(MySqlConnectedEndpoint endpoint, ColumnRepairState repair, int attempt)
         {
             Application? app = Application.Current;
             if (app == null || !endpoint.IsCurrent) return false;
@@ -174,22 +187,12 @@ namespace ColorVision.Engine
                 repair.Succeeded = false;
                 try
                 {
-                    if (!app.Dispatcher.Invoke(() => endpoint.IsCurrent && ConfirmNdPortRepair(app, endpoint)) || !endpoint.IsCurrent)
-                        return false;
-
-                    using var db = endpoint.CreateDbClient();
-                    db.Ado.ExecuteCommand("ALTER TABLE `t_scgd_measure_result_img` ADD COLUMN `nd_port` TINYINT(2) NULL COMMENT 'ND滤轮'");
-                    log.Info("Added missing nd_port to t_scgd_measure_result_img for a legacy database.");
-                    repair.Succeeded = true;
-                }
-                catch (MySqlException error) when (error.Number == 1060)
-                {
-                    // Another client has already added the column.
-                    repair.Succeeded = true;
+                    repair.Succeeded = RepairLegacyColumns(endpoint, columns =>
+                        app.Dispatcher.Invoke(() => endpoint.IsCurrent && ConfirmColumnRepair(app, endpoint, columns)));
                 }
                 catch (Exception error)
                 {
-                    log.Warn("Unable to add nd_port to the legacy camera result table.", error);
+                    log.Warn("Unable to repair missing ND/SMU columns in the legacy camera result table.", error);
                 }
                 finally
                 {
@@ -203,10 +206,47 @@ namespace ColorVision.Engine
             }
         }
 
-        private static bool ConfirmNdPortRepair(Application app, MySqlConnectedEndpoint endpoint)
+        internal static bool RepairLegacyColumns(MySqlConnectedEndpoint endpoint, Func<string, bool> confirm)
+        {
+            if (!endpoint.IsCurrent) return false;
+            using var db = endpoint.CreateDbClient();
+            HashSet<string> ReadColumns()
+            {
+                using var table = db.Ado.GetDataTable("SHOW COLUMNS FROM `t_scgd_measure_result_img`");
+                return table.AsEnumerable().Select(row => (string)row["Field"]).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            }
+
+            var existing = ReadColumns();
+            var missing = LegacyColumns.Where(column => !existing.Contains(column.Name)).ToArray();
+            if (missing.Length == 0) return true;
+            if (!confirm(string.Join("、", missing.Select(column => column.Name)))) return false;
+
+            while (missing.Length > 0)
+            {
+                if (!endpoint.IsCurrent) return false;
+                string additions = string.Join(", ", missing.Select(column => $"ADD COLUMN `{column.Name}` {column.Definition}"));
+                try
+                {
+                    db.Ado.ExecuteCommand($"ALTER TABLE `t_scgd_measure_result_img` {additions}");
+                    log.Info($"Repaired t_scgd_measure_result_img: {additions}");
+                    return true;
+                }
+                catch (MySqlException error) when (error.Number == 1060)
+                {
+                    // Another client may have added only some of the approved columns.
+                    existing = ReadColumns();
+                    var remaining = missing.Where(column => !existing.Contains(column.Name)).ToArray();
+                    if (remaining.Length == missing.Length) throw;
+                    missing = remaining;
+                }
+            }
+            return true;
+        }
+
+        private static bool ConfirmColumnRepair(Application app, MySqlConnectedEndpoint endpoint, string columns)
         {
             string database = endpoint.DatabaseTarget?.Database ?? string.Empty;
-            string message = EngineLocalization.Format($"读取或保存图像结果时出现 nd_port 错误。是否修复数据库 {database} 中的图像结果表并重试？");
+            string message = EngineLocalization.Format($"数据库 {database} 的图像结果表缺少以下 ND 或 SMU 字段：{columns}。是否一次补齐并重试？");
             string title = EngineLocalization.Get("修复图像结果表");
             Window? owner = app.GetActiveWindow();
             MessageBoxResult result = owner == null

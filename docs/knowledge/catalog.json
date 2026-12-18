@@ -9685,6 +9685,7 @@
         "UI/ColorVision.Database/Compatibility/LegacyDatabaseBrowserRegistration.cs",
         "Engine/ColorVision.Engine/Mysql/MySqlConnect.xaml",
         "Engine/ColorVision.Engine/Mysql/MySqlConnect.xaml.cs",
+        "Engine/ColorVision.Engine/Dao/MeasureResultImgModel.cs",
         "Engine/ColorVision.Engine/Templates/POI/PoiTemplateStorage.cs",
         "Engine/ColorVision.Engine/Media/PoiImageViewComponent.cs"
       ],

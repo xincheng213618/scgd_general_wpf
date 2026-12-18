@@ -507,7 +507,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         }
 
         private static List<MeasureResultImgModel> ReadConnectedHistory(MySqlConnectedEndpoint endpoint, int count) =>
-            MeasureImgResultDao.ExecuteWithLegacyNdPortRepair(endpoint, db =>
+            MeasureImgResultDao.ExecuteWithLegacyColumnRepair(endpoint, db =>
             {
                 var query = db.Queryable<MeasureResultImgModel>().OrderBy(row => row.Id, OrderByType.Desc);
                 return count > 0 ? query.Take(count).ToList() : query.ToList();
