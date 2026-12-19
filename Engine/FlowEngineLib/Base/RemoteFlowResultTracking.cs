@@ -17,6 +17,9 @@ public static class RemoteFlowResultTracking
 
 	public static RemoteFlowResultBinder BindRegisteredResult { private get; set; }
 
+	// A null binder result means the command is unregistered. This value requests validation without publication.
+	public static Action<CVServerResponse> ValidateOnly { get; } = static _ => { };
+
 	internal static void TrackRegistered(CVStartCFC flow, BaseStartNode start, MQActionEvent action, CVBaseEventCmd command,
 		RemoteFlowResultBinder binder)
 	{
@@ -29,7 +32,9 @@ public static class RemoteFlowResultTracking
 				options => Volatile.Read(ref matchesConnection)?.Invoke(options) == true);
 			if (publish == null) return;
 
-			Track(command, publish);
+			bool validateOnly = ReferenceEquals(publish, ValidateOnly);
+			Track(command, validateOnly ? null : publish);
+			if (validateOnly) return;
 			if (start is MQTTStartNode)
 				action.ObservePublishConnection = connection => Volatile.Write(ref matchesConnection, connection);
 			else
@@ -42,38 +47,24 @@ public static class RemoteFlowResultTracking
 	}
 
 	internal static void Track(CVBaseEventCmd command, Action<CVServerResponse> publish) =>
-		command.RemoteResult = new PendingRemoteFlowResult(command.cmd, command.ReplyTopic, publish);
+		command.RemoteResult = new PendingRemoteFlowResult(command.cmd.EventName, command.cmd.DeviceCode, command.ReplyTopic, publish);
 
 	internal static void Complete(CVStartCFC flow, CVBaseEventCmd command, CVServerResponse response)
 	{
-		var pending = command.RemoteResult;
+		var publish = command.RemoteResult?.Publish;
 		command.RemoteResult = null;
-		if (pending == null || flow.RuntimeResources.StopToken.IsCancellationRequested
+		if (publish == null || flow.RuntimeResources.StopToken.IsCancellationRequested
 			|| response.Status != ActionStatusEnum.Finish || !response.HasExplicitCode) return;
 
-		try { pending.Publish?.Invoke(response); }
+		try { publish(response); }
 		catch (Exception error) { log.Warn("无法发布远程流程结果。", error); }
 	}
 }
 
-internal sealed class PendingRemoteFlowResult
+internal sealed record PendingRemoteFlowResult(string EventName, string DeviceCode, string ReplyTopic, Action<CVServerResponse> Publish)
 {
-	private readonly string eventName;
-	private readonly string deviceCode;
-	private readonly string replyTopic;
-
-	internal Action<CVServerResponse> Publish { get; }
-
-	internal PendingRemoteFlowResult(CVMQTTRequest request, string replyTopic, Action<CVServerResponse> publish)
-	{
-		eventName = request.EventName;
-		deviceCode = request.DeviceCode;
-		this.replyTopic = replyTopic;
-		Publish = publish;
-	}
-
 	internal bool CanAccept(CVBaseDataFlowResp response) =>
-		string.Equals(eventName, response.EventName, StringComparison.Ordinal)
-		&& (string.IsNullOrEmpty(response.DeviceCode) || string.Equals(deviceCode, response.DeviceCode, StringComparison.Ordinal))
-		&& (response.ReceivedTopic == null || string.Equals(replyTopic, response.ReceivedTopic, StringComparison.Ordinal));
+		string.Equals(EventName, response.EventName, StringComparison.Ordinal)
+		&& (string.IsNullOrEmpty(response.DeviceCode) || string.Equals(DeviceCode, response.DeviceCode, StringComparison.Ordinal))
+		&& (response.ReceivedTopic == null || string.Equals(ReplyTopic, response.ReceivedTopic, StringComparison.Ordinal));
 }

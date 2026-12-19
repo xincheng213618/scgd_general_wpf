@@ -1,5 +1,4 @@
 ﻿using ColorVision.Engine.Messages;
-using ColorVision.Engine.MQTT;
 using ColorVision.Database;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Services.Results;
@@ -18,10 +17,9 @@ namespace ColorVision.Engine.Services.Devices.Calibration
         private volatile bool _isDisposed;
         internal bool IsDisposed => _isDisposed;
 
-        public MQTTCalibration(ConfigCalibration config) : this(config, MQTTControl.GetInstance()) { }
+        public MQTTCalibration(ConfigCalibration config) : base(config) => DeviceStatus = DeviceStatusType.Unknown;
 
-        internal MQTTCalibration(DeviceCalibration owner, MQTTControl? control = null)
-            : this(owner.Config, control ?? MQTTControl.GetInstance())
+        internal MQTTCalibration(DeviceCalibration owner) : this(owner.Config)
         {
             this.owner = owner;
             MsgReturnReceived += reply =>
@@ -30,11 +28,6 @@ namespace ColorVision.Engine.Services.Devices.Calibration
                     && owner.ResultDatabaseEndpoint is { IsCurrent: true } endpoint)
                     PublishResult(reply, endpoint, reply.SerialNumber);
             };
-        }
-
-        private MQTTCalibration(ConfigCalibration config, MQTTControl control) : base(config, control)
-        {
-            DeviceStatus = DeviceStatusType.Unknown;
         }
 
         public MsgRecord Calibration(CalibrationParam item, string fileName, FileExtType fileExtType, int pid, string tempName, string serialNumber, float R, float G, float B)

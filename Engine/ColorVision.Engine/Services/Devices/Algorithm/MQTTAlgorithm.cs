@@ -1,5 +1,4 @@
 using ColorVision.Engine.Messages;
-using ColorVision.Engine.MQTT;
 using ColorVision.Database;
 using ColorVision.Engine.Services.Results;
 using Newtonsoft.Json.Linq;
@@ -12,10 +11,9 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
     {
         private readonly DeviceAlgorithm? owner;
 
-        public MQTTAlgorithm(ConfigAlgorithm config) : this(config, MQTTControl.GetInstance()) { }
+        public MQTTAlgorithm(ConfigAlgorithm config) : base(config) => DeviceStatus = DeviceStatusType.Unknown;
 
-        internal MQTTAlgorithm(DeviceAlgorithm owner, MQTTControl? control = null)
-            : this(owner.Config, control ?? MQTTControl.GetInstance())
+        internal MQTTAlgorithm(DeviceAlgorithm owner) : this(owner.Config)
         {
             this.owner = owner;
             MsgReturnReceived += reply =>
@@ -24,11 +22,6 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
                     && owner.ResultDatabaseEndpoint is { IsCurrent: true } endpoint)
                     PublishResult(reply, endpoint, reply.EventName, reply.SerialNumber);
             };
-        }
-
-        private MQTTAlgorithm(ConfigAlgorithm config, MQTTControl control) : base(config, control)
-        {
-            DeviceStatus = DeviceStatusType.Unknown;
         }
 
         internal override MsgRecord PublishAsyncClient(MsgSend message, double timeout = 30000)

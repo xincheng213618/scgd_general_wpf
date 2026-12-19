@@ -131,14 +131,12 @@ namespace ColorVision.Engine.Services.Devices.SMU
             var route = CaptureMqttRoute(pinConnection: true);
             var connection = Local.LocalSmuConnection.From(Config);
             int masterId = 0;
-            JObject? inline = null;
-            if (eventName == "Scan" && !persistedScan)
+            JObject? inline = eventName == "Scan" && !persistedScan ? data : null;
+            if (inline != null)
             {
-                if (scanParameters == null || data["VList"] is not JArray || data["IList"] is not JArray) return;
-                inline = data;
+                if (scanParameters == null || inline["VList"] is not JArray || inline["IList"] is not JArray) return;
             }
-            else if (!OwnsRemoteResult(owner, endpoint) || !MsgReturn.TryReadInteger(data["MasterId"], out masterId) || masterId <= 0)
-                return;
+            else if (!MsgReturn.TryReadInteger(data["MasterId"], out masterId) || masterId <= 0) return;
 
             var notice = new ResultNotice(owner, eventName, endpoint, masterId, inline, scanParameters, channel, ownsSource,
                 readoutResets ?? owner.SmuBackend.CaptureReadoutResets(), route, connection);
@@ -184,8 +182,9 @@ namespace ColorVision.Engine.Services.Devices.SMU
             }
         }
 
-        private bool CanPresent(ResultNotice notice) => OwnsRemoteDevice(notice.Owner)
-            && (notice.Inline != null || OwnsRemoteResult(notice.Owner, notice.Endpoint)) && notice.OwnsSource?.Invoke() != false;
+        private bool CanPresent(ResultNotice notice) =>
+            (notice.Inline != null ? OwnsRemoteDevice(notice.Owner) : OwnsRemoteResult(notice.Owner, notice.Endpoint))
+            && notice.OwnsSource?.Invoke() != false;
 
         private Task ReadPointResultAsync(ResultNotice notice, Action<ViewResultSMU>? present)
         {

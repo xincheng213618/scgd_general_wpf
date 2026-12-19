@@ -75,7 +75,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 bool completed = false;
                 void Complete(object? sender, MsgRecordState state)
                 {
-                    if (completed || state is not (MsgRecordState.Success or MsgRecordState.Fail or MsgRecordState.Timeout)) return;
+                    if (completed || !MsgRecord.IsTerminal(state)) return;
                     completed = true;
                     record.MsgRecordStateChanged -= Complete;
                     owner.CameraBackend.EndServiceCommand();
@@ -336,8 +336,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void MQTTCamera_MsgReturnChanged(MsgReturn msg)
         {
-            if (msg.Code != 0 || (Config.Code != null && msg.DeviceCode != Config.Code) || Device.RoutesLocally) return;
-            if (msg.EventName == "GetAutoExpTime") QueueAutoExposureResult((object?)msg.Data);
+            if (msg.Code != 0 || (Config.Code != null && msg.DeviceCode != Config.Code)) return;
+            if (msg.EventName == "GetAutoExpTime" && !Device.RoutesLocally) QueueAutoExposureResult((object?)msg.Data);
             else if (msg.EventName == CaptureEvent && CanPresentFeedback(Device, serviceOnly: true)
                 && Device.ResultDatabaseEndpoint is { IsCurrent: true } endpoint)
                 PublishCaptureResult(msg, endpoint);

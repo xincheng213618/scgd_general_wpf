@@ -35,9 +35,9 @@ internal static class RemoteDeviceFlowResult
             if (string.IsNullOrWhiteSpace(deviceCode) || string.IsNullOrWhiteSpace(sendTopic) || string.IsNullOrWhiteSpace(replyTopic)
                 || FindSource() is not { } owner || owner.GetMQTTService() is not { } service) return null!;
 
-            // Keep FlowEngineLib's reply validation. The device subscription handles all persisted results.
+            // The device subscription handles persisted results.
             if (owner is not DeviceSMU smu || service is not MQTTSMU mqttSmu || eventName != "Scan" || mqttSmu.UsesPersistedScanResults)
-                return static _ => { };
+                return RemoteFlowResultTracking.ValidateOnly;
 
             // Legacy scans carry only V/I arrays. Channel, source and end value come from the command.
             if (request.Data is not SMUSweepParam { DeviceParam: { } sweep }) return null!;

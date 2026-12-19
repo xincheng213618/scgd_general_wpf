@@ -27,7 +27,6 @@ using cvColorVision;
 using log4net;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using SqlSugar;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -575,7 +574,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 if (!IsCorrectionCaptureReadyStatus(service.DeviceStatus))
                     throw new InvalidOperationException("光谱仪状态已发生变化，请等待当前操作完成后重试。");
 
-                msgRecord = service.GetDataForCorrection(this, endpoint, captureTimeout.TotalMilliseconds, OwnsCapture);
+                var capture = new MQTTSpectrum.MeasurementResultCapture(OwnsCapture);
+                msgRecord = service.GetSingleMeasurement(this, endpoint, captureTimeout.TotalMilliseconds, capture, acquireLease: false);
                 MsgRecordState state;
                 try { state = await ScheduledDeviceJobHelper.WaitForTerminalStateAsync(msgRecord, captureTimeout, cancellationToken); }
                 catch (TimeoutException) { throw new InvalidOperationException($"光谱测量超时（{captureTimeout.TotalSeconds:0} 秒）。"); }
@@ -596,12 +596,12 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 else
                 {
                     if (endpoint == null) throw new InvalidOperationException("本地光谱仪未返回本次采集结果。");
-                    int masterId = GetCorrectionMasterId(msgRecord.MsgReturn);
-                    using var db = endpoint.CreateDbClient();
-                    EnsureCurrent();
-                    entity = await db.Queryable<SpectumResultEntity>().Where(item => item.Id == masterId).FirstAsync()
-                        ?? throw new InvalidOperationException($"未找到光谱测量结果（MasterId={masterId}）。");
-                    EnsureCurrent();
+                    if (msgRecord.MsgReturn?.Data == null) throw new InvalidOperationException("光谱服务未返回测量结果编号。");
+                    if (capture.RemoteLookup is not { } lookup) throw new InvalidOperationException("光谱服务返回的测量结果编号无效。");
+                    var stored = await lookup.Value.WaitAsync(cancellationToken);
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (capture.OwnsRemoteSource?.Invoke() != true) throw new InvalidOperationException(CorrectionCaptureSourceChangedMessage);
+                    entity = stored ?? throw new InvalidOperationException($"未找到光谱测量结果（MasterId={MQTTSpectrum.ReadServiceResultId(msgRecord.MsgReturn.Data as JObject)}）。");
                 }
 
                 if (!string.Equals(entity.DeviceCode, deviceCode, StringComparison.OrdinalIgnoreCase))
@@ -982,19 +982,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             {
                 ReleaseSpectrumContinuousMeasurementLease();
             }
-        }
-
-        private static int GetCorrectionMasterId(MsgReturn? msgReturn)
-        {
-            if (msgReturn?.Data == null)
-                throw new InvalidOperationException("光谱服务未返回测量结果编号。");
-
-            JToken data = msgReturn.Data as JToken ?? JToken.FromObject(msgReturn.Data);
-            int? masterId = data["MasterId"]?.Value<int?>() ?? data["masterId"]?.Value<int?>();
-            if (masterId is null or <= 0)
-                throw new InvalidOperationException("光谱服务返回的测量结果编号无效。");
-
-            return masterId.Value;
         }
 
         internal SpectrumMeasurementFileRoots CaptureSpectrumMeasurementFileRoots() =>
