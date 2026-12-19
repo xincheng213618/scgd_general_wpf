@@ -8,7 +8,7 @@
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance local:PhyCameraManager}"
         Title="{x:Static properties:Resources.PhysicalCameraManager}"
-        Height="680" Width="970" MinHeight="600" MinWidth="900"
+        Height="600" Width="900" MinHeight="600" MinWidth="900" WindowStartupLocation="CenterOwner"
         Background="{DynamicResource GlobalBorderBrush}"
         Initialized="Window_Initialized"
         SnapsToDevicePixels="True" UseLayoutRounding="True">

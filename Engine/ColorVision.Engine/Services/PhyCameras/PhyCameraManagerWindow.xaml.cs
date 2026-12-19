@@ -4,6 +4,7 @@ using ColorVision.UI;
 using log4net;
 using System;
 using System.Collections;
+using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
 using System.Threading;
@@ -91,7 +92,7 @@ namespace ColorVision.Engine.Services.PhyCameras
     }
 
     /// <summary>
-    /// PhySpectrumManagerWindow.xaml 的交互逻辑
+    /// Physical camera selection and status.
     /// </summary>
     public partial class PhyCameraManagerWindow : Window
     {
@@ -101,44 +102,66 @@ namespace ColorVision.Engine.Services.PhyCameras
 
         private readonly CancellationTokenSource _statusScanCancellation = new();
         private readonly DispatcherTimer _deviceChangeTimer;
+        private readonly string? _initialCameraCode;
         private HwndSource? _windowSource;
         private Task _pendingStatusScan = Task.CompletedTask;
 
         public static PhyCameraManagerWindowConfig Config  => ConfigService.Instance.GetRequiredService<PhyCameraManagerWindowConfig>();
-        public PhyCameraManagerWindow() : this(restoreWindowPlacement: true)
+        internal bool AutoRefreshCameraStatus { get; init; } = true;
+
+        public PhyCameraManagerWindow() : this(initialCameraCode: null)
         {
         }
 
-        internal PhyCameraManagerWindow(bool restoreWindowPlacement)
+        internal PhyCameraManagerWindow(string? initialCameraCode)
         {
+            _initialCameraCode = initialCameraCode;
             _deviceChangeTimer = new DispatcherTimer(DispatcherPriority.Background, Dispatcher) { Interval = TimeSpan.FromSeconds(1) };
             _deviceChangeTimer.Tick += DeviceChangeTimer_Tick;
             InitializeComponent();
             this.ApplyCaption();
-            if (restoreWindowPlacement)
-                Config.SetWindow(this);
         }
-
 
         private void Window_Initialized(object sender, EventArgs e)
         {
-            PhyCameraManager.GetInstance().LoadPhyCamera();
-            this.DataContext = PhyCameraManager.GetInstance();
-            PhyCameraManager.GetInstance().RefreshEmptyCamera();
+            var manager = PhyCameraManager.GetInstance();
+            manager.LoadPhyCamera();
+            DataContext = manager;
+            manager.RefreshEmptyCamera();
             if (MvsDiagnosticsPaths.FindLogViewer(MvsDiagnosticsPaths.GetInstallationDirectories()) != null)
                 MvsLogButton.Visibility = Visibility.Visible;
             ApplyOnlineSorting();
-            PhyCameraManager.GetInstance().PhyCameras.CollectionChanged += OnPhyCamerasCollectionChanged;
-            this.Closed += (s, args) => PhyCameraManager.GetInstance().PhyCameras.CollectionChanged -= OnPhyCamerasCollectionChanged;
+            manager.PhyCameras.CollectionChanged += OnPhyCamerasCollectionChanged;
+            Closed += (s, args) => manager.PhyCameras.CollectionChanged -= OnPhyCamerasCollectionChanged;
+            SelectRequestedCamera();
+        }
 
-            CameraList.SelectedItem = PhyCameraManager.GetInstance().PhyCameras.FirstOrDefault(camera => camera.IsSelected)
-                ?? PhyCameraManager.GetInstance().PhyCameras.FirstOrDefault();
-            ShowSelectedCameraDetails();
+        internal void SelectRequestedCamera()
+        {
+            var selected = SelectInitialCamera(PhyCameraManager.GetInstance().PhyCameras, _initialCameraCode);
+            CameraList.SelectedItem = selected;
+            if (selected != null) CameraList.ScrollIntoView(selected);
+            else ShowSelectedCameraDetails();
+        }
+
+        internal static PhyCamera? SelectInitialCamera(IReadOnlyList<PhyCamera> cameras, string? cameraCode)
+        {
+            if (cameraCode == null)
+                return cameras.FirstOrDefault(camera => camera.IsSelected) ?? cameras.FirstOrDefault();
+
+            // Resolve against the refreshed directory. Never default to a different camera for a specific SN.
+            PhyCamera[] matches = string.IsNullOrWhiteSpace(cameraCode) ? [] : cameras
+                .Where(camera => string.Equals(camera.LicenseCameraCode, cameraCode, StringComparison.OrdinalIgnoreCase))
+                .Take(2).ToArray();
+            var selected = matches.Length == 1 ? matches[0] : null;
+            foreach (var camera in cameras) camera.IsSelected = ReferenceEquals(camera, selected);
+            return selected;
         }
 
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
+            if (!AutoRefreshCameraStatus) return;
             _windowSource = PresentationSource.FromVisual(this) as HwndSource;
             _windowSource?.AddHook(OnWindowMessage);
         }
@@ -146,7 +169,8 @@ namespace ColorVision.Engine.Services.PhyCameras
         protected override void OnContentRendered(EventArgs e)
         {
             base.OnContentRendered(e);
-            _pendingStatusScan = RefreshConfiguredCameraStatusAsync(usbOnly: false);
+            if (AutoRefreshCameraStatus)
+                _pendingStatusScan = RefreshConfiguredCameraStatusAsync(usbOnly: false);
         }
 
         private IntPtr OnWindowMessage(IntPtr hwnd, int message, IntPtr wParam, IntPtr lParam, ref bool handled)
@@ -191,11 +215,8 @@ namespace ColorVision.Engine.Services.PhyCameras
 
         private void OnPhyCamerasCollectionChanged(object? sender, System.Collections.Specialized.NotifyCollectionChangedEventArgs e)
         {
-            if (CameraList.SelectedItem == null)
-            {
-                CameraList.SelectedItem = PhyCameraManager.GetInstance().PhyCameras.FirstOrDefault();
-            }
-            ShowSelectedCameraDetails();
+            if (CameraList.SelectedItem == null) SelectRequestedCamera();
+            else ShowSelectedCameraDetails();
         }
 
         private static void ApplyOnlineSorting()

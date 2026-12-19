@@ -110,6 +110,8 @@ namespace ColorVision.Engine.Services.PhyCameras
 
         public string Code => SysResourceModel.Code ?? string.Empty;
 
+        internal string? LicenseCameraCode => (string.IsNullOrWhiteSpace(Code) ? CameraLicenseModel?.MacAddress : Code)?.Trim();
+
         private PhysicalCameraStatus _connectionStatus;
         public PhysicalCameraStatus ConnectionStatus
         {

@@ -28,6 +28,7 @@
 		<PackageReference Include="OpenCvSharp5" Version="5.0.0.20261011" />
 		<PackageReference Include="OpenCvSharp5.runtime.win" Version="5.0.0.20261011" />
 		<PackageReference Include="OpenCvSharp5.WpfExtensions" Version="5.0.0.20261011" />
+		<PackageReference Include="QRCoder.Xaml" Version="1.9.0" />
 		<PackageReference Include="SharpSevenZip.StrongName" Version="2.0.130" GeneratePathProperty="true" />
 		<PackageReference Include="SqlSugarCore" Version="5.1.4.221" />
 		<PackageReference Include="System.IO.Ports" Version="10.0.15" />

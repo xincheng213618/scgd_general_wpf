@@ -7685,4 +7685,13 @@ Continue investigating with the original error below.</value></data>
   <data name="Camera_HikIpFailed" xml:space="preserve"><value>Automatic IP adjustment for camera {0} did not complete. Check the address in Hikrobot MVS. {1}</value></data>
   <data name="Camera_HikIpUnverified" xml:space="preserve"><value>Could not verify the new camera address {0}.</value></data>
   <data name="Camera_HikIpConflict" xml:space="preserve"><value>Address availability could not be verified or the camera or adapter changed. No address was assigned.</value></data>
+  <data name="Camera_LicenseExpiredTitle" xml:space="preserve"><value>Camera license expired</value></data>
+  <data name="Camera_LicenseRenewalHint" xml:space="preserve"><value>To renew, send support the SN or a photo of this window.</value></data>
+  <data name="Camera_LicenseExpiryTime" xml:space="preserve"><value>Expired on</value></data>
+  <data name="Camera_LicenseValidity" xml:space="preserve"><value>Validity period</value></data>
+  <data name="Camera_LicenseCameraSn" xml:space="preserve"><value>Camera SN</value></data>
+  <data name="Camera_LicenseScanSn" xml:space="preserve"><value>Scan for SN</value></data>
+  <data name="Camera_LicenseCopySn" xml:space="preserve"><value>Copy SN</value></data>
+  <data name="Camera_LicenseSnCopied" xml:space="preserve"><value>Copied</value></data>
+  <data name="Camera_LicenseMissingSn" xml:space="preserve"><value>Camera SN unavailable. Check the camera code in Physical Camera Management and contact support to renew the license.</value></data>
 </root>

@@ -38,7 +38,7 @@ related: ["engine.devices", "operations.device-configuration", "operations.physi
 
 本地实际打开后，`DService.DeviceStatus` 显示本地状态，服务心跳不能把本地会话覆盖成离线；关闭后恢复逻辑服务状态。通过 Local 窗口或节点显式打开的会话即使开关关闭也归当前设备所有，主面板可取图、自动曝光并关闭它。
 
-本地打开时比较关联物理相机许可证的 `ExpiryDate` 与本机时间（不解码载荷、不新增签名校验）；缺失或已到期则提示许可证问题并关闭本地相机。“实验功能”（`ExperimentalFeaturesConfig.IsEnabled`，默认关闭）开启时跳过这项应用侧检查，原生 SDK 自身的许可校验不受影响。只在新打开本地相机时判断，复用会话和模式切换不检查；服务端打开路径不变。
+仅新开本地相机时按本机时间检查许可证 `ExpiryDate`，不解码载荷。缺失或到期则关闭相机。自动连接遇到过期立即返回失败，流程无需等人关窗。同一 SN 再次报错只闪烁已有窗口。拍照、扫码或按 `Ctrl+C` 可获取完整 SN。“实验功能”（`ExperimentalFeaturesConfig.IsEnabled`，默认关闭）可跳过此检查，不影响 SDK 校验或服务端路径。
 
 ### 相机身份
 

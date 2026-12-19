@@ -395,7 +395,9 @@ public class LocalCameraSessionTests
         }
         else
         {
-            Assert.Throws<LocalCameraLicenseException>(() => session.Open("camera-1", TakeImageMode.Measure_Normal, 16));
+            var error = Assert.Throws<LocalCameraLicenseException>(() => session.Open("camera-1", TakeImageMode.Measure_Normal, 16));
+            Assert.Equal(license.ExpiryDate, error.Expiry?.ExpiryDate);
+            Assert.Null(error.Expiry?.CameraCode);
             Assert.False(session.IsOpen);
             Assert.False(backend.LocalOwned);
             Assert.Equal(1, native.Closes);
@@ -403,6 +405,68 @@ public class LocalCameraSessionTests
             Assert.Equal(0, saves);
         }
         Assert.Equal(1, native.Opens);
+    }
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void PhysicalCameraManagementSelectsTheExpiredSnAfterReload(bool fallbackToLicenseCode)
+    {
+        var previous = (PhyCamera)RuntimeHelpers.GetUninitializedObject(typeof(PhyCamera));
+        previous.SysResourceModel = new SysResourceModel { Code = "previous" };
+        previous.IsSelected = true;
+        var target = (PhyCamera)RuntimeHelpers.GetUninitializedObject(typeof(PhyCamera));
+        target.SysResourceModel = new SysResourceModel { Code = fallbackToLicenseCode ? "" : "CAM-001" };
+        target.CameraLicenseModel = new LicenseModel { MacAddress = fallbackToLicenseCode ? "CAM-001" : "other" };
+        PhyCamera[] cameras = [previous, target];
+
+        Assert.Same(previous, PhyCameraManagerWindow.SelectInitialCamera(cameras, null));
+        Assert.Same(target, PhyCameraManagerWindow.SelectInitialCamera(cameras, "cam-001"));
+        Assert.True(target.IsSelected);
+        Assert.False(previous.IsSelected);
+        Assert.Null(PhyCameraManagerWindow.SelectInitialCamera(cameras, string.Empty));
+        Assert.Null(PhyCameraManagerWindow.SelectInitialCamera(cameras, "missing"));
+        Assert.DoesNotContain(cameras, camera => camera.IsSelected);
+        previous.SysResourceModel.Code = "CAM-001";
+        Assert.Null(PhyCameraManagerWindow.SelectInitialCamera(cameras, "CAM-001"));
+        Assert.DoesNotContain(cameras, camera => camera.IsSelected);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void RepeatedAutoConnectCapturesTheExpiredCameraWithoutChangingTheFlowMessage(bool hasPhysicalCode)
+    {
+        const string cameraCode = "00112233445566778899aabbccddeeff";
+        var physical = (PhyCamera)RuntimeHelpers.GetUninitializedObject(typeof(PhyCamera));
+        physical.SysResourceModel = new SysResourceModel { Code = hasPhysicalCode ? cameraCode : string.Empty };
+        physical.Config = new ConfigPhyCamera { CameraID = "camera-1" };
+        physical.CameraLicenseModel = new LicenseModel
+        {
+            ExpiryDate = DateTime.UnixEpoch, MacAddress = hasPhysicalCode ? null : cameraCode,
+            Model = hasPhysicalCode ? "SV6100" : null, LicenseValue = "not a payload"
+        };
+        var device = (DeviceCamera)RuntimeHelpers.GetUninitializedObject(typeof(DeviceCamera));
+        device.Config = new ConfigCamera { Name = hasPhysicalCode ? "Left camera" : "", Code = "logical-camera", CameraCode = physical.Code };
+        device.PhyCamera = physical;
+        var native = new FakeNative();
+        using var session = new LocalCameraSession(native, new CameraBackendState(true), device.Config,
+            ensureLicenseAvailable: device.EnsureLocalCameraLicense);
+
+        for (int attempt = 1; attempt <= 2; attempt++)
+        {
+            var error = Assert.Throws<LocalCameraLicenseException>(() => session.EnsureMeasurement(autoConnect: true));
+            Assert.Equal(Engine.Properties.Resources.LicenseListTagExpired, error.Message);
+            var expiry = Assert.IsType<CameraLicenseExpiry>(error.Expiry);
+            Assert.Equal(cameraCode, expiry.CameraCode);
+            Assert.Equal(hasPhysicalCode ? "Left camera" : "logical-camera", expiry.DeviceName);
+            Assert.Equal(hasPhysicalCode ? "SV6100" : physical.Config.CameraModel.ToString(), expiry.CameraModel);
+            Assert.Equal(physical.CameraLicenseModel.CreateDate, expiry.CreateDate);
+            Assert.Equal(DateTime.UnixEpoch, expiry.ExpiryDate);
+            Assert.False(session.IsOpen);
+            Assert.Equal(attempt, native.Opens);
+            Assert.Equal(attempt, native.Closes);
+        }
     }
 
     [Theory]

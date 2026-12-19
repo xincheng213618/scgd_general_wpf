@@ -10,6 +10,7 @@ using System.ComponentModel;
 using System.Linq;
 using System.Threading;
 using System.Windows;
+using System.Windows.Threading;
 
 namespace ColorVision.Engine.Services.Devices.Camera
 {
@@ -184,13 +185,24 @@ namespace ColorVision.Engine.Services.Devices.Camera
             try { LocalCameraSession.EnsureMeasurement(autoConnect); }
             catch (LocalCameraLicenseException ex) when (autoConnect)
             {
-                Application.Current?.Dispatcher.BeginInvoke(() => MessageBox.Show(WindowHelpers.GetActiveWindow(), ex.Message, "ColorVision"));
+                if (ex.Expiry is { } expiry)
+                {
+                    Application.Current?.Dispatcher.BeginInvoke(DispatcherPriority.Background, () =>
+                        CameraLicenseExpiredWindowCoordinator.Show(this, expiry));
+                }
+                else
+                    Application.Current?.Dispatcher.BeginInvoke(() => MessageBox.Show(WindowHelpers.GetActiveWindow(), ex.Message, "ColorVision"));
                 throw;
             }
         }
 
-        internal void EnsureLocalCameraLicense() => LocalCameraLicense.EnsureAvailable(
-            PhyCamera?.CameraLicenseModel?.ExpiryDate, ExperimentalFeaturesConfig.Instance.IsEnabled, DateTime.Now);
+        internal void EnsureLocalCameraLicense()
+        {
+            var camera = PhyCamera;
+            string? name = Config?.Name;
+            LocalCameraLicense.EnsureAvailable(camera?.CameraLicenseModel?.ExpiryDate, ExperimentalFeaturesConfig.Instance.IsEnabled,
+                DateTime.Now, camera, string.IsNullOrWhiteSpace(name) ? Config?.Code : name);
+        }
 
         internal CameraRunParam BuildLocalCameraParameters(double[]? exposure = null, CalibrationParam? calibration = null)
         {

@@ -5185,4 +5185,13 @@
   <data name="Camera_HikIpFailed" xml:space="preserve"><value>相机 {0} 自动适配 IP 未完成，请在海康 MVS 中检查地址。{1}</value></data>
   <data name="Camera_HikIpUnverified" xml:space="preserve"><value>未能确认相机已使用新地址 {0}。</value></data>
   <data name="Camera_HikIpConflict" xml:space="preserve"><value>无法确认候选地址可用，或相机、网卡信息已变化。未执行改址。</value></data>
+  <data name="Camera_LicenseExpiredTitle" xml:space="preserve"><value>相机许可证已过期</value></data>
+  <data name="Camera_LicenseRenewalHint" xml:space="preserve"><value>请将相机 SN 或此窗口的照片发给技术支持，申请续期。</value></data>
+  <data name="Camera_LicenseExpiryTime" xml:space="preserve"><value>到期时间</value></data>
+  <data name="Camera_LicenseValidity" xml:space="preserve"><value>有效期</value></data>
+  <data name="Camera_LicenseCameraSn" xml:space="preserve"><value>相机 SN</value></data>
+  <data name="Camera_LicenseScanSn" xml:space="preserve"><value>扫码获取 SN</value></data>
+  <data name="Camera_LicenseCopySn" xml:space="preserve"><value>复制 SN</value></data>
+  <data name="Camera_LicenseSnCopied" xml:space="preserve"><value>已复制</value></data>
+  <data name="Camera_LicenseMissingSn" xml:space="preserve"><value>未获取到相机 SN。请在物理相机管理中核对相机代码，联系技术支持续期。</value></data>
 </root>
