@@ -44,12 +44,13 @@ public sealed class EditorToolbarEmptyViewTests
 
         var overlay = Assert.IsType<Border>(view.FindName("CompactInspectorOverlay"));
         Assert.Equal(Visibility.Visible, overlay.Visibility);
-        Assert.Equal(0.9, overlay.Background.Opacity);
+        Assert.Equal(0.1, Assert.IsType<Grid>(view.FindName("ZoomGrid")).Background.Opacity);
+        Assert.Equal(0.85, overlay.Background.Opacity);
         Assert.Equal(1, overlay.Opacity);
         foreach (var region in new[] { ToolBarLocal.Top, ToolBarLocal.Left, ToolBarLocal.Right, ToolBarLocal.Draw })
         {
             var toolbar = view.GetRegionToolBar(region)!;
-            Assert.Equal(0.9, toolbar.Background.Opacity);
+            Assert.Equal(0.85, toolbar.Background.Opacity);
             Assert.Equal(1, toolbar.Opacity);
         }
 

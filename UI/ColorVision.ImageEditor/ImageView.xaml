@@ -20,7 +20,7 @@
         <Style BasedOn="{StaticResource TextBox.Small}" TargetType="TextBox">
             <EventSetter Event="PreviewKeyDown" Handler="TextBox_PreviewKeyDown" />
         </Style>
-        <SolidColorBrush x:Key="ImageToolbarSurface" Color="{DynamicResource GlobalBackgroundColor}" Opacity="0.9" />
+        <SolidColorBrush x:Key="ImageToolbarSurface" Color="{DynamicResource GlobalBackgroundColor}" Opacity="0.85" />
         <Style x:Key="ImageToolbar" TargetType="ToolBar" BasedOn="{StaticResource ToolBarBaseStyle}">
             <Style.Resources>
                 <ResourceDictionary Source="Tooling/ImageToolbarIcons.xaml" />
