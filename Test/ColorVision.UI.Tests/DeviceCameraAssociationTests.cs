@@ -101,39 +101,28 @@ public sealed class DeviceCameraAssociationTests
         return camera;
     }
 
-    private static readonly MethodInfo AttachPhyCamera = typeof(DeviceCamera).GetMethod(
-        "AttachPhyCamera",
-        BindingFlags.Instance | BindingFlags.NonPublic) ?? throw new InvalidOperationException("DeviceCamera.AttachPhyCamera was not found.");
-
-    private static readonly FieldInfo CameraLicenseModelField = typeof(PhyCamera).GetField(
-        "_CameraLicenseModel",
-        BindingFlags.Instance | BindingFlags.NonPublic) ?? throw new InvalidOperationException("PhyCamera license backing field was not found.");
-
     [Fact]
     public void AttachPhyCameraBindsWithoutPersistingLicenseAssociation()
     {
-        DeviceCamera deviceCamera = (DeviceCamera)RuntimeHelpers.GetUninitializedObject(typeof(DeviceCamera));
-        deviceCamera.Config = new ConfigCamera();
+        DeviceCamera deviceCamera = CreateDevice(new ConfigCamera());
         deviceCamera.SysResourceModel = new SysResourceModel { Id = 901 };
 
-        PhyCamera phyCamera = (PhyCamera)RuntimeHelpers.GetUninitializedObject(typeof(PhyCamera));
-        phyCamera.Config = new ConfigPhyCamera();
-        phyCamera.SysResourceModel = new SysResourceModel();
+        PhyCamera phyCamera = CreatePhysicalCamera("physical-1", "camera-1");
         LicenseModel license = new()
         {
             DevCameraId = 701,
             DevCaliId = 702,
         };
-        CameraLicenseModelField.SetValue(phyCamera, license);
+        phyCamera.CameraLicenseModel = license;
 
-        AttachPhyCamera.Invoke(deviceCamera, [phyCamera]);
+        deviceCamera.PhyCamera = phyCamera;
 
         Assert.Same(phyCamera, deviceCamera.PhyCamera);
         Assert.Same(deviceCamera, phyCamera.DeviceCamera);
         Assert.Equal(701, license.DevCameraId);
         Assert.Equal(702, license.DevCaliId);
 
-        AttachPhyCamera.Invoke(deviceCamera, [null]);
+        deviceCamera.PhyCamera = null;
 
         Assert.Null(deviceCamera.PhyCamera);
         Assert.Null(phyCamera.DeviceCamera);

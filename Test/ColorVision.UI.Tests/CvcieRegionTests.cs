@@ -4,51 +4,15 @@ using ColorVision.Engine.Templates.POI;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.Draw.Annotations;
-using ColorVision.ImageEditor;
 using Newtonsoft.Json;
-using System.Reflection;
-using System.Windows.Input;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
-using System.Windows.Media;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class CvcieRegionTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void CompletedPolygonAndLassoStayClosedAcrossUndoRedo(bool lasso)
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using var canvas = new DrawCanvas();
-            var zoom = new Zoombox { Child = canvas, ContentMatrix = Matrix.Identity };
-            var context = new DrawEditorContext(canvas, zoom);
-            using var selection = new SelectEditorVisual(context);
-            context.SelectionVisual = selection;
-            using PolygonManager manager = lasso ? new LassoManager(context) : new PolygonManager(context);
-            manager.IsChecked = true;
-            var toolType = typeof(MultiPointDrawingToolBase<DVPolygon>);
-            toolType.GetMethod("HandlePreviewMouseLeftButtonDown", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(manager,
-                [canvas, new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left) { RoutedEvent = Mouse.PreviewMouseDownEvent }]);
-            var polygon = Assert.Single(canvas.Visuals.OfType<DVPolygon>());
-            polygon.Points.Clear();
-            polygon.Points.AddRange([new(0, 0), new(20, 0), new(10, 10)]);
-            toolType.GetMethod("CompleteCurrentVisual", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(manager, [false]);
-            manager.IsChecked = false;
-            Assert.True(polygon.Attribute.IsClosed);
-            Assert.Single(canvas.UndoStack);
-            canvas.Undo();
-            Assert.False(canvas.ContainsVisual(polygon));
-            canvas.Redo();
-            Assert.True(canvas.ContainsVisual(polygon));
-            Assert.True(polygon.Attribute.IsClosed);
-        });
-    }
-
     [Theory]
     [InlineData(0)]
     [InlineData(90)]

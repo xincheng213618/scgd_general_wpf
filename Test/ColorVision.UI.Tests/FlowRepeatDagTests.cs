@@ -1,4 +1,3 @@
-using System.Reflection;
 using FlowEngineLib;
 using FlowEngineLib.Base;
 using FlowEngineLib.Repeat;
@@ -243,12 +242,6 @@ public sealed class FlowRepeatDagTests
         return action;
     }
 
-    private static int Round(CVStartCFC action) => (int)typeof(CVStartCFC)
-        .GetProperty("RepeatRound", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(action)!;
-
-    private static object? Run(CVStartCFC action) => typeof(CVStartCFC)
-        .GetProperty("RepeatRun", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(action);
-
     private static int Value(STNodeOption option) => (int)((CVStartCFC)option.Data).Data["value"];
     private static void Connect(STNodeOption output, STNodeOption input) => Assert.Equal(ConnectionStatus.Connected, output.ConnectOption(input, false));
     private static Probe Node(string name, int inputs = 1) { var node = new Probe(name, inputs); node.Create(); return node; }
@@ -308,7 +301,7 @@ public sealed class FlowRepeatDagTests
                     if (args.TargetOption.Data is not CVStartCFC received || !received.IsRunning) return;
                     input.Data = new CVStartCFC(received);
                     ArrivalCount++;
-                    if (Inputs.Any(port => port.Data is not CVStartCFC value || Round(value) != Round(received) || !ReferenceEquals(Run(value), Run(received)))) return;
+                    if (Inputs.Any(port => port.Data is not CVStartCFC value || !value.IsSameExecutionIteration(received))) return;
                     InputValues.Add(Inputs.Select(Value).ToArray());
                     Count++;
                     var action = new CVStartCFC(received);

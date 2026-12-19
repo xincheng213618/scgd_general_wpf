@@ -14,7 +14,6 @@ using SqlSugar;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 
 namespace ColorVision.UI.Tests;
 
@@ -116,12 +115,13 @@ public sealed partial class CameraResultSelectionTests
         var fixture = WpfTestHost.Invoke(() => new ResultViewFixture(control, databases.Read, endpoint: databases.First));
         try
         {
-            var retiredOwner = (DeviceCamera)RuntimeHelpers.GetUninitializedObject(typeof(DeviceCamera));
-            retiredOwner.SysResourceModel = fixture.Device.SysResourceModel;
-            retiredOwner.Config = fixture.Device.Config;
             using var retiredService = WpfTestHost.Invoke(() => new MQTTCamera(fixture.Device, control, (_, _) => { }));
 
-            Publish(retiredOwner, fixture.Device.DService);
+            WpfTestHost.Invoke(() =>
+            {
+                using var previous = new DeviceCamera(fixture.Device.SysResourceModel);
+                Publish(previous, fixture.Device.DService);
+            });
             Publish(fixture.Device, retiredService);
             await PublishAndWaitForMarkerAsync(fixture, 91);
 

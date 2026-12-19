@@ -2148,9 +2148,8 @@ public sealed class LocalSpectrumTests
             try
             {
                 ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false });
-                var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
+                var manager = new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher);
                 managerField.SetValue(null, manager);
-                manager.DeviceServices = [];
                 var transport = new FakeDirectNdTransport { Port = initial };
                 var settings = new ConfigCfwPort { SzComName = "COM7649", IsAutoOpen = false, Ports = 12, Delay = 0, RetryCount = 0 };
                 var resource = new SysResourceModel { Id = -2, Code = $"dual-{Guid.NewGuid():N}", Type = (int)ServiceTypes.FilterWheel, Value = JsonConvert.SerializeObject(settings) };
@@ -2202,7 +2201,7 @@ public sealed class LocalSpectrumTests
         {
             var managerField = typeof(ServiceManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
             object? previousManager = managerField.GetValue(null);
-            var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
+            var manager = new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher);
             var previousConfig = ConfigService.Instance;
             ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false });
             managerField.SetValue(null, manager);

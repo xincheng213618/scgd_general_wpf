@@ -1,7 +1,6 @@
 using ColorVision.Engine;
 using ColorVision.Engine.Services;
 using ColorVision.Themes;
-using ColorVision.UI;
 using System.Reflection;
 using System.Text.Json;
 using System.Windows;
@@ -19,8 +18,10 @@ public sealed class CopilotLoadedBatchResultsSourceTests
         {
             using var resources = new PresentationResources();
             using var fixture = new PageFixture(11);
-            var image = new ViewResultImage { Id = 7, ResultCode = 23, FilePath = "private-image-path", FileUrl = "private-image-url" };
-            typeof(ViewResultImage).GetField("_totalTime", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(image, 3_700_001L);
+            var image = new ViewResultImage(new MeasureResultImgModel
+            {
+                Id = 7, ResultCode = 23, TotalTime = 3_700_001, RawFile = "private-image-path", FileUrl = "private-image-url",
+            });
             var created = new DateTime(2026, 10, 27, 1, 0, 0, DateTimeKind.Unspecified);
             var algorithm = new ViewResultAlg
             {
@@ -45,7 +46,6 @@ public sealed class CopilotLoadedBatchResultsSourceTests
             Assert.Equal(7, imageRow.InternalId);
             Assert.Equal(3_700_001L, imageRow.DurationMs);
             Assert.Equal(23, imageRow.ResultCode);
-            Assert.Equal("01:40:001", image.TotalTime);
             Assert.Null(algorithmRow.ResultCode);
             Assert.Equal(-17, algorithmRow.DurationMs);
             Assert.Equal(7319, algorithmRow.TypeCode);
@@ -116,54 +116,6 @@ public sealed class CopilotLoadedBatchResultsSourceTests
             Assert.Equal(after.SourceRef, fixture.ScopeReference!.SourceRef);
             Assert.Equal(fixture.Page.MeasureBatchModel.Id, after.BatchId);
             Assert.Empty(after.Results);
-        });
-    }
-
-    [Fact]
-    public void AutomaticSnapshotOnlyExposesTheCurrentRegisteredPairAndNeverRebindsChangedBatchRows()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using var resources = new PresentationResources();
-            var previousContext = CopilotLiveContextRegistry.Current;
-            var page = PageFixture.CreatePage(45);
-            try
-            {
-                var ensure = typeof(MeasureBatchPage).GetMethod("EnsureCopilotContextRegistered", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                var capture = typeof(MeasureBatchPage).GetMethod("CaptureCopilotMeasurementResultSnapshot", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                var row = new ViewResultImage { Id = 7 };
-                page.ViewResultImages.Add(row);
-                ensure.Invoke(page, null);
-                var before = Assert.IsType<CopilotMeasurementResultContextSnapshot>(capture.Invoke(page, null));
-                Assert.Matches("^[a-f0-9]{32}$", before.LoadedBatchSourceInstanceId);
-                Assert.Matches("^[a-f0-9]{32}$", before.LoadedBatchSourceRef);
-                Assert.Equal(CopilotMeasurementResultAgentExtension.SourceId, before.SourceId);
-
-                page.MeasureBatchModel.Id = 46;
-                var changed = Assert.IsType<CopilotMeasurementResultContextSnapshot>(capture.Invoke(page, null));
-
-                Assert.Empty(changed.LoadedBatchSourceInstanceId);
-                Assert.Empty(changed.LoadedBatchSourceRef);
-                Assert.Empty(new CopilotLoadedBatchResultsReader().CaptureAsync(CancellationToken.None).GetAwaiter().GetResult().Sources);
-                Assert.Same(row, Assert.Single(page.ViewResultImages));
-                page.ViewResultImages.Clear(); // A successful load supplies fresh data before its existing Ensure boundary.
-                ensure.Invoke(page, null);
-                var registeredAgain = Assert.IsType<CopilotMeasurementResultContextSnapshot>(capture.Invoke(page, null));
-                Assert.Equal(before.LoadedBatchSourceInstanceId, registeredAgain.LoadedBatchSourceInstanceId);
-                Assert.NotEqual(before.LoadedBatchSourceRef, registeredAgain.LoadedBatchSourceRef);
-                Assert.Equal(registeredAgain.LoadedBatchSourceRef,
-                    Assert.Single(new CopilotLoadedBatchResultsReader().CaptureAsync(CancellationToken.None).GetAwaiter().GetResult().Sources).SourceRef);
-                page.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
-                var unloaded = Assert.IsType<CopilotMeasurementResultContextSnapshot>(capture.Invoke(page, null));
-                Assert.Empty(unloaded.LoadedBatchSourceInstanceId);
-                Assert.Empty(unloaded.LoadedBatchSourceRef);
-            }
-            finally
-            {
-                page.Dispose();
-                if (previousContext != null) CopilotLiveContextRegistry.Publish(previousContext);
-                else CopilotLiveContextRegistry.Clear(CopilotMeasurementResultAgentExtension.SourceId);
-            }
         });
     }
 

@@ -10,7 +10,6 @@ using Newtonsoft.Json.Linq;
 using ST.Library.UI.NodeEditor;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Windows;
 using Channel = ColorVision.Engine.Services.Devices.SMU.Dao.SMUChannelType;
@@ -260,7 +259,8 @@ public sealed class LocalSmuAdvancedTests
                 TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave=false });
                 foreach(string uri in ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase))
                 { var d=new ResourceDictionary { Source=new Uri(uri,UriKind.RelativeOrAbsolute) };dictionaries.Add(d);Application.Current.Resources.MergedDictionaries.Add(d); }
-                var manager=(ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));manager.DeviceServices=[];managerField.SetValue(null,manager);
+                var manager = new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher);
+                managerField.SetValue(null, manager);
                 device=new DeviceSMU(new(){Id=1,Code="advanced-smu-flow-"+Guid.NewGuid(),Value=JsonConvert.SerializeObject(new ConfigSMU{DevName="synthetic-"+Guid.NewGuid(),DevType=Pss_Type.Keithley_2600})},session);
                 manager.DeviceServices.Add(device);
                 var node=new LocalSmuNode { DeviceCode=device.Code,CloseOutputOnFinish=true,LocalSettings=new()

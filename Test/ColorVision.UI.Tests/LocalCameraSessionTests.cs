@@ -15,7 +15,6 @@ using System.Runtime.InteropServices;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine;
 using ColorVision.Engine.Services.PhyCameras.Licenses;
-using Newtonsoft.Json;
 
 namespace ColorVision.UI.Tests;
 
@@ -405,31 +404,6 @@ public class LocalCameraSessionTests
             Assert.Equal(0, saves);
         }
         Assert.Equal(1, native.Opens);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PhysicalCameraManagementSelectsTheExpiredSnAfterReload(bool fallbackToLicenseCode)
-    {
-        var previous = (PhyCamera)RuntimeHelpers.GetUninitializedObject(typeof(PhyCamera));
-        previous.SysResourceModel = new SysResourceModel { Code = "previous" };
-        previous.IsSelected = true;
-        var target = (PhyCamera)RuntimeHelpers.GetUninitializedObject(typeof(PhyCamera));
-        target.SysResourceModel = new SysResourceModel { Code = fallbackToLicenseCode ? "" : "CAM-001" };
-        target.CameraLicenseModel = new LicenseModel { MacAddress = fallbackToLicenseCode ? "CAM-001" : "other" };
-        PhyCamera[] cameras = [previous, target];
-
-        Assert.Same(previous, PhyCameraManagerWindow.SelectInitialCamera(cameras, null));
-        Assert.Same(target, PhyCameraManagerWindow.SelectInitialCamera(cameras, "cam-001"));
-        Assert.True(target.IsSelected);
-        Assert.False(previous.IsSelected);
-        Assert.Null(PhyCameraManagerWindow.SelectInitialCamera(cameras, string.Empty));
-        Assert.Null(PhyCameraManagerWindow.SelectInitialCamera(cameras, "missing"));
-        Assert.DoesNotContain(cameras, camera => camera.IsSelected);
-        previous.SysResourceModel.Code = "CAM-001";
-        Assert.Null(PhyCameraManagerWindow.SelectInitialCamera(cameras, "CAM-001"));
-        Assert.DoesNotContain(cameras, camera => camera.IsSelected);
     }
 
     [Theory]

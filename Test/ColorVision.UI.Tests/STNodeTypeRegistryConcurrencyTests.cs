@@ -8,9 +8,7 @@ public class STNodeTypeRegistryConcurrencyTests
     [Fact]
     public void AssemblyLoadCallbackDoesNotWaitForRegistryLock()
     {
-        Type registryType = typeof(STNode).Assembly.GetType(
-            "ST.Library.UI.NodeEditor.STNodeTypeRegistry",
-            throwOnError: true)!;
+        Type registryType = typeof(STNodeTypeRegistry);
         object syncRoot = registryType
             .GetField("SyncRoot", BindingFlags.NonPublic | BindingFlags.Static)!
             .GetValue(null)!;

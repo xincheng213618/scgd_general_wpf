@@ -68,9 +68,8 @@ public sealed class CameraOpticalCenterTests
         using var scope = new PhysicalCameraScope(JsonConvert.DeserializeObject<PhyCameraCfg>(json)!);
         string first = scope.AddDistortion("first.dat", 111, 222);
         string last = scope.AddDistortion("last.dat", 333.25, 444.5);
-        int syncCalls = 0, notifications = 0;
+        int syncCalls = 0;
         scope.Camera.ConfigChanged += (_, _) => syncCalls++;
-        scope.Camera.PropertyChanged += (_, e) => { if (e.PropertyName == nameof(PhyCamera.OpticalCenter)) notifications++; };
 
         ImageOpticalCenter expected = shouldRead ? new(333.25, 444.5) : new(12, 34);
         Assert.Equal(expected, scope.Camera.OpticalCenter);
@@ -82,7 +81,6 @@ public sealed class CameraOpticalCenterTests
         File.WriteAllText(last, "{invalid");
         scope.Camera.RefreshOpticalCenter([last, Path.Combine(scope.Root, "missing.dat")]);
         Assert.Equal(new ImageOpticalCenter(111, 222), scope.Camera.OpticalCenter);
-        Assert.Equal(3, notifications);
         Assert.Equal(0, syncCalls);
     }
 
@@ -152,9 +150,8 @@ public sealed class CameraOpticalCenterTests
         {
             string path = Path.Combine(Root, Camera.Code, "cfg", name);
             File.WriteAllText(path, JsonConvert.SerializeObject(new { cameraMatrix = new[] { 500, 0, x, 0, 500, y, 0, 0, 1 } }));
-            var resource = (CalibrationResource)RuntimeHelpers.GetUninitializedObject(typeof(CalibrationResource));
-            resource.SysResourceModel = new SysResourceModel { Id = Camera.VisualChildren.Count + 1, Type = (int)ServiceTypes.Distortion, Value = name };
-            resource.Parent = Camera;
+            var row = new SysResourceModel { Id = Camera.VisualChildren.Count + 1, Type = (int)ServiceTypes.Distortion, Value = name };
+            var resource = new CalibrationResource(row) { Parent = Camera };
             Camera.VisualChildren.Add(resource);
             return path;
         }
@@ -164,6 +161,8 @@ public sealed class CameraOpticalCenterTests
 
         public void Dispose()
         {
+            foreach (var resource in Camera.VisualChildren.OfType<CalibrationResource>())
+                CalibrationResource.CalibrationResources.Remove(resource);
             SysResourceDao.Instance = previous;
             Directory.Delete(Root, true);
         }

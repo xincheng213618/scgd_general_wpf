@@ -183,7 +183,7 @@ public sealed class LocalSpectrumRepeatParameterTests
             // SnapshotLocalOptics looks up the local shutter direction by configuration code.
             device.Config = new ConfigSpectrum { Code = device.Code };
             device.Config.GetDataConfig.IsSyncFrequencyEnabled = synchronous;
-            var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
+            var manager = new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher);
             manager.DeviceServices = [device];
             ManagerField.SetValue(null, manager);
         }

@@ -6,7 +6,6 @@ using ColorVision.Engine.Services.Devices.CfwPort.Local;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.Devices.Spectrum.Local;
 using ColorVision.Engine.Services.PhyCameras;
-using ColorVision.UI;
 using FlowEngineLib;
 using FlowEngineLib.Base;
 using Newtonsoft.Json;
@@ -705,8 +704,7 @@ public sealed class LocalCfwPortTests
             {
                 previousConfig = ConfigService.Instance;
                 TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false, ConfigFilePath = Path.Combine(directory, "config.json") });
-                var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
-                manager.DeviceServices = [];
+                var manager = new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher);
                 managerField.SetValue(null, manager);
                 var physicalManager = (PhyCameraManager)RuntimeHelpers.GetUninitializedObject(typeof(PhyCameraManager));
                 physicalManager.PhyCameras = [];

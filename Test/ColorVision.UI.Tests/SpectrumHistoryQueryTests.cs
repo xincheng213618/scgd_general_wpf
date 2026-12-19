@@ -2,15 +2,12 @@ using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Spectrum;
-using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.Devices.Spectrum.Dao;
 using ColorVision.Engine.Services.Devices.Spectrum.Views;
 using ColorVision.Themes;
-using ColorVision.UI;
 using SqlSugar;
 using System.IO;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Windows;
 
 namespace ColorVision.UI.Tests;
@@ -45,10 +42,8 @@ public sealed class SpectrumHistoryQueryTests
                 Application.Current.Resources.MergedDictionaries.Add(dictionary);
             }
 
-            var device = (DeviceSpectrum)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSpectrum));
             string code = $"spectrum-history-{Guid.NewGuid():N}";
-            device.SysResourceModel = new SysResourceModel { Id = 1, Code = code };
-            device.Config = new ConfigSpectrum { Code = code };
+            using var device = new DeviceSpectrum(new SysResourceModel { Id = -2, Code = code, Value = "{}" });
             device.Config.FileServerCfg.DataBasePath = Path.GetDirectoryName(samples)!;
             string otherCode = code + ".OTHER";
             string rowCode = rowSource switch { "owner" => code, "other" => otherCode, _ => code + ".UNKNOWN" };
@@ -71,13 +66,10 @@ public sealed class SpectrumHistoryQueryTests
                 return OpenHistory(Path.GetFileName(samples), rowCode);
             });
 
-            var otherDevice = (DeviceSpectrum)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSpectrum));
-            otherDevice.SysResourceModel = new SysResourceModel { Id = 2, Code = otherCode };
-            otherDevice.Config = new ConfigSpectrum { Code = otherCode };
+            using var otherDevice = new DeviceSpectrum(new SysResourceModel { Id = -3, Code = otherCode, Value = "{}" });
             otherDevice.Config.FileServerCfg.DataBasePath = otherRoot.FullName;
             otherDevice.ResultDatabaseEndpoint = device.ResultDatabaseEndpoint;
-            var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
-            manager.DeviceServices = [device, otherDevice];
+            var manager = new ServiceManager(view.Dispatcher) { DeviceServices = [device, otherDevice] };
             managerField.SetValue(null, manager);
 
             var previousResult = new ViewResultSpectrum { Id = 99 };
@@ -290,9 +282,7 @@ public sealed class SpectrumHistoryQueryTests
                 dictionaries.Add(dictionary);
                 Application.Current.Resources.MergedDictionaries.Add(dictionary);
             }
-            var device = (DeviceSpectrum)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSpectrum));
-            device.SysResourceModel = new SysResourceModel { Id = 1, Code = "spec_unit" };
-            device.Config = new ConfigSpectrum { Code = "spec_unit" };
+            using var device = new DeviceSpectrum(new SysResourceModel { Id = -2, Code = "spec_unit", Value = "{}" });
             using var view = new ViewSpectrum(device);
             await test(view);
         }

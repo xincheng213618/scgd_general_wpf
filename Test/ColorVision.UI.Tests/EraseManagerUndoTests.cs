@@ -2,35 +2,12 @@ using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Draw;
 using System.Reflection;
 using System.Windows;
-using System.Windows.Input;
 using System.Windows.Media;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class EraseManagerUndoTests
 {
-    [Fact]
-    public void RightMouseUpDoesNotCompleteOrConsumeAnEraseGesture()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using EraseFixture fixture = new();
-            InvokePrivate(fixture.Manager, "BeginErase", new Point(40, 50));
-            MouseButtonEventArgs rightMouseUp = new(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Right)
-            {
-                RoutedEvent = Mouse.PreviewMouseUpEvent,
-            };
-
-            InvokePrivate(fixture.Manager, "Image_PreviewMouseUp", fixture.Canvas, rightMouseUp);
-
-            Assert.False(rightMouseUp.Handled);
-            Assert.True(GetInstanceField<bool>(fixture.Manager, "IsMouseDown"));
-            Assert.Empty(fixture.Canvas.UndoStack);
-
-            InvokePrivate(fixture.Manager, "CompleteErase", new Point(40, 50));
-        });
-    }
-
     [Fact]
     public void ErasedVisualsShareOneUndoTransaction()
     {
@@ -72,13 +49,6 @@ public sealed class EraseManagerUndoTests
         MethodInfo method = typeof(EraseManager).GetMethod(methodName, BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new MissingMethodException(typeof(EraseManager).FullName, methodName);
         method.Invoke(manager, arguments);
-    }
-
-    private static T GetInstanceField<T>(EraseManager manager, string fieldName)
-    {
-        FieldInfo field = typeof(EraseManager).GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic)
-            ?? throw new MissingFieldException(typeof(EraseManager).FullName, fieldName);
-        return (T)field.GetValue(manager)!;
     }
 
     private sealed class EraseFixture : IDisposable

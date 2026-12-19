@@ -16,7 +16,6 @@ using System.Globalization;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 
 namespace ColorVision.UI.Tests;
 
@@ -409,8 +408,7 @@ public sealed class LocalPGTests
             Device = WpfTestHost.Invoke(() =>
             {
                 TestEnvironment.SetConfig(new ColorVision.UI.ConfigHandler { IsAutoSave = false });
-                var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
-                manager.DeviceServices = [];
+                var manager = new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher);
                 managerField.SetValue(null, manager);
                 var device = new DevicePG(new() { Id = -2, Code = "local-pg-" + Guid.NewGuid(), Value = JsonConvert.SerializeObject(new ConfigPG { Category = "GECS.V2.4", RegisterAddress = 1, IsNet = true, Addr = "127.0.0.1", Port = port }) });
                 device.DisplayConfig.UseLocalPG = true;

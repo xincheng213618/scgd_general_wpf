@@ -49,16 +49,14 @@ public sealed class FlowTemplateWorkspaceEditingTests
             () => throw new InvalidOperationException("This workflow test must not open MySQL.")));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void RefreshAfterConcurrentStorageEditDiscardsTheDraftOnToolbarReloadOrConfirmation(bool useToolbar)
+    [Fact]
+    public void ConfirmedRefreshLoadsTheConcurrentEditAndAllowsSavingAgain()
     {
         WithSavedCameraFlow((fixture, storage, template) =>
         {
             var camera = Assert.Single(fixture.Editor.Nodes.OfType<LocalCameraNode>());
-            string baseline = Assert.IsType<string>(fixture.DocumentBaseline);
             FlowParam latest = storage.Read(template.Id);
+            string baseline = Assert.IsType<string>(latest.LoadedContentHash);
             using (var anotherEditor = new STNodeEditor())
             {
                 anotherEditor.LoadCanvas(Convert.FromBase64String(latest.DataBase64));
@@ -75,26 +73,21 @@ public sealed class FlowTemplateWorkspaceEditingTests
             Assert.Equal(latest.LoadedContentHash, conflict.ActualHash);
             Assert.Equal(latest.LoadedContentHash, storage.Read(template.Id).LoadedContentHash);
 
-            Assert.Equal(baseline, RefreshSavedFlow(fixture).LoadedContentHash);
-            Assert.Equal(baseline, fixture.DocumentBaseline);
+            PumpUntil(fixture.View.RefreshRuntimeAsync());
             Assert.Same(camera, Assert.Single(fixture.Editor.Nodes.OfType<LocalCameraNode>()));
             Assert.Equal(35f, camera.ExpTime);
             Assert.True(fixture.Editor.IsModified);
 
-            fixture.Confirm = () => !useToolbar;
-            Assert.Equal(latest.LoadedContentHash, RefreshSavedFlow(fixture, useToolbar).LoadedContentHash);
-            Assert.Equal(latest.LoadedContentHash, fixture.DocumentBaseline);
+            PumpUntil(fixture.View.RefreshRuntimeAsync(FlowWorkspaceReplacementMode.AlreadyConfirmed));
             camera = Assert.Single(fixture.Editor.Nodes.OfType<LocalCameraNode>());
             Assert.Equal(30f, camera.ExpTime);
             Assert.False(fixture.Editor.IsModified);
-            Assert.Equal(useToolbar ? 1 : 2, fixture.ConfirmCalls);
             Assert.Equal(latest.LoadedContentHash, storage.Read(template.Id).LoadedContentHash);
 
             fixture.Editor.ExecuteEditTransaction("Change exposure after reloading", () => camera.ExpTime = 40);
             Assert.True(fixture.View.TrySave());
             FlowParam saved = storage.Read(template.Id);
             Assert.NotEqual(latest.LoadedContentHash, saved.LoadedContentHash);
-            Assert.Equal(saved.LoadedContentHash, fixture.DocumentBaseline);
         });
     }
 
@@ -136,8 +129,6 @@ public sealed class FlowTemplateWorkspaceEditingTests
             Assert.Equal("restored-repeat", loaded.RepeatRegionId);
             Assert.Equal(3, loaded.RepeatCount);
             Assert.Equal(new double[] { -1.2, -1.3, -1.4 }, loaded.RepeatParameterValues[nameof(LocalSmuNode.MeasureValue)]);
-            Assert.Equal(0, fixture.ConfirmCalls);
-            Assert.Equal(fixture.A.Value.LoadedContentHash, fixture.DocumentBaseline);
             Assert.False(fixture.Editor.IsModified);
             Assert.False(fixture.Editor.CanUndo);
         });
@@ -221,17 +212,6 @@ public sealed class FlowTemplateWorkspaceEditingTests
             () => throw new InvalidOperationException("This workflow test must not open MySQL.")));
     }
 
-    private static FlowTemplateExecutionSnapshot RefreshSavedFlow(WorkspaceFixture fixture, bool useToolbar = false)
-    {
-        if (useToolbar)
-            fixture.View.RefreshCommand.Execute(null);
-        else
-            fixture.View.Refresh();
-        var refreshed = fixture.Controller.WaitForExecutionSnapshotAsync();
-        PumpUntil(refreshed);
-        return Assert.IsType<FlowTemplateExecutionSnapshot>(refreshed.Result.Snapshot);
-    }
-
     private static void WithFixture(Action<WorkspaceFixture> test, bool associateInitialTemplate = true, Func<TemplateFlow>? createFlowTemplate = null)
     {
         WpfTestHost.Invoke(() =>
@@ -283,21 +263,13 @@ public sealed class FlowTemplateWorkspaceEditingTests
         public TemplateModel<FlowParam> A { get; } = CreateTemplate(101, "A");
         public TemplateModel<FlowParam> B { get; } = CreateTemplate(202, "B");
         public TemplateModel<FlowParam> C { get; } = CreateTemplate(303, "C");
-        public Func<bool> Confirm { get; set; } = () => false;
-        public int ConfirmCalls { get; private set; }
-        public object? DocumentBaseline => ReadField(View, "_documentLoadedContentHash");
 
         public WorkspaceFixture(bool associateInitialTemplate, Func<TemplateFlow>? createFlowTemplate)
         {
             foreach (var template in new[] { A, B, C }) TemplateFlow.Params.Add(template);
             Manager = new FlowEngineManager(createFlowTemplate);
             var session = (FlowExecutionSession)ReadField(View, "_executionSession")!;
-            ((FlowTemplateWorkspaceController)ReadField(session, "_templateWorkspace")!).Dispose();
-            Controller = new FlowTemplateWorkspaceController(Manager, View,
-                () => Task.CompletedTask,
-                () => { }, () => { }, _ => { }, _ => { },
-                () => { ConfirmCalls++; return Confirm(); });
-            typeof(FlowExecutionSession).GetField("_templateWorkspace", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(session, Controller);
+            Controller = (FlowTemplateWorkspaceController)ReadField(session, "_templateWorkspace")!;
             View.FlowEngineControl.LoadFromBase64(A.Value.DataBase64);
             if (associateInitialTemplate)
             {

@@ -439,7 +439,7 @@ public sealed class CompatibilityLocalCalibrationFlowTests
         public DeviceScope()
         {
             previous = managerField.GetValue(null);
-            Manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
+            Manager = new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher);
             Manager.DeviceServices = [First, Second];
             managerField.SetValue(null, Manager);
         }

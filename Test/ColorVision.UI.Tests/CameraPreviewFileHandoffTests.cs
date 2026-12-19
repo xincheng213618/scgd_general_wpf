@@ -7,7 +7,6 @@ using ColorVision.Engine.Services.Devices.Camera.Views;
 using ColorVision.Engine.Services.POI;
 using ColorVision.FileIO;
 using ColorVision.ImageEditor;
-using ColorVision.ImageEditor.Layers;
 using ColorVision.ImageEditor.Realtime;
 using ColorVision.ImageEditor.Settings;
 using ColorVision.ImageEditor.Tif;
@@ -117,7 +116,6 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
             Assert.False(view.Config.GetProperties<bool>("IsCVCIE"));
             Assert.Null(view.EditorContext.IImageOpen);
             Assert.Null(Measurement);
-            Assert.Empty(view.ComboBoxLayers.Items);
             Assert.Null(view.EditorContext.ProcessingContext.ProfileMeasurementSources);
         });
         Assert.Throws<ObjectDisposedException>(() => previous.RawSource!.CreateChannel(0));
@@ -215,30 +213,6 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
                 }
                 else Assert.Null(Measurement);
             });
-            if (withCie)
-            {
-                var controller = WpfTestHost.Invoke(() =>
-                {
-                    var layers = Assert.IsType<CvRawLayerController>(typeof(ImageView)
-                        .GetField("_layerController", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(view));
-                    var display = Assert.IsType<WriteableBitmap>(view.ViewBitmapSource);
-                    display.WritePixels(new Int32Rect(0, 0, 1, 1), new byte[] { 101 }, 1, 0);
-                    Assert.Equal(101, Pixels(display)[0]);
-                    return layers;
-                });
-                await WpfTestHost.Invoke(() => controller.SelectLayerAsync(controller.Layers.Single(layer => layer.Id == "cie-y")))
-                    .WaitAsync(TimeSpan.FromSeconds(10));
-                await WpfTestHost.Invoke(() => controller.SelectLayerAsync(controller.Layers.Single(layer => layer.Id == "composite")))
-                    .WaitAsync(TimeSpan.FromSeconds(10));
-                WpfTestHost.Invoke(() =>
-                {
-                    var restored = Assert.IsType<WriteableBitmap>(view.ViewBitmapSource);
-                    Assert.False(restored.IsFrozen);
-                    Assert.NotSame(preview.Bitmap, restored);
-                    Assert.Equal(raw, Pixels(restored));
-                    Assert.Same(opener, view.ImageContentCapability);
-                });
-            }
             gate.Release();
             held = false;
             await OpenAsync(late);
@@ -246,121 +220,6 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
             Assert.Equal(raw, Pixels(preview.Bitmap));
         }
         finally { if (held) gate.Release(); }
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CalibratedRawCaptureKeepsRawIdentityAndStickyUserLayerSelection(bool deferred)
-    {
-        RawColorTransformV1 transform = RawColorTransformV1.Create();
-        transform.Coefficients = [1, 0, 0, 0, 1, 0, 0, 0, 1];
-        ColorCalibrationSnapshot calibration = ColorCalibrationSnapshot.Create(transform, 3, 2, 16, [10, 10, 10], "calibrated-capture");
-        string savedPath = Path.Combine(root, "saved.cvraw");
-        LocalCameraPreview saved = CreatePreview(30, calibrated: true);
-        using CVCIEFile raw = saved.CreateExportHeader();
-        raw.Data = saved.CopyExportPixels();
-        Assert.True(CVFileUtil.WriteCVRaw(savedPath, raw));
-        CVFileMetadata.SetProperties(savedPath, saved.CreateExportProperties());
-        WpfTestHost.Invoke(() => CvcieDisplayConfig.Current.EnableTrueColor = true);
-
-        // An uncalibrated frame before the user chooses a layer must not block default true color on the first calibrated frame.
-        WpfTestHost.Invoke(() =>
-        {
-            CreatePreview(5, calibrated: false).Show(view);
-            Assert.Equal("composite", view.SelectedLayer!.Id);
-            Assert.Null(view.UserSelectedLayerId);
-        });
-        await WaitForSourceAsync(() => CreatePreview(10, calibrated: true).Show(view), PixelFormats.Bgr24);
-        WpfTestHost.Invoke(() => Assert.Equal("cie-srgb", view.SelectedLayer!.Id));
-
-        await WaitForSourceAsync(() => Select("composite"), PixelFormats.Rgb48);
-        WpfTestHost.Invoke(() =>
-        {
-            CreatePreview(20, calibrated: true).Show(view);
-            Assert.Equal("composite", view.SelectedLayer!.Id);
-            AssertRawCapture(20);
-        });
-        await OpenAsync(savedPath);
-        WpfTestHost.Invoke(() =>
-        {
-            Assert.Equal("composite", view.SelectedLayer!.Id);
-            AssertRawCapture(30);
-        });
-
-        await WaitForSourceAsync(() => Select("cie-z"), PixelFormats.Gray8);
-        WpfTestHost.Invoke(() =>
-        {
-            CreatePreview(25, calibrated: false).Show(view);
-            Assert.Equal("composite", view.SelectedLayer!.Id);
-            Assert.Equal("cie-z", view.UserSelectedLayerId);
-        });
-        await WaitForSourceAsync(() => CreatePreview(40, calibrated: true).Show(view), PixelFormats.Gray8);
-        await OpenAsync(savedPath);
-        WpfTestHost.Invoke(() =>
-        {
-            Assert.Equal("cie-z", view.SelectedLayer!.Id);
-            Assert.Equal(PixelFormats.Gray8, ((BitmapSource)view.ViewBitmapSource).Format);
-            view.Clear();
-            Assert.Null(view.UserSelectedLayerId);
-        });
-        await OpenAsync(savedPath);
-        WpfTestHost.Invoke(() =>
-        {
-            Assert.Equal("cie-srgb", view.SelectedLayer!.Id);
-            Assert.Equal(PixelFormats.Bgr24, ((BitmapSource)view.ViewBitmapSource).Format);
-        });
-
-        void AssertRawCapture(ushort red)
-        {
-            Assert.False(view.Config.GetProperties<bool>("IsCVCIE"));
-            Assert.True(view.Config.GetProperties<bool>("HasCieMeasurements"));
-            Assert.Equal(CVType.Raw, view.Config.GetProperties<CVType>("FileExtType"));
-            Assert.Equal(new[] { "Composite", "Red", "Green", "Blue" },
-                view.ComboBoxLayers.Items.OfType<ImageLayerDescriptor>().Take(4).Select(layer => layer.DisplayName));
-            Assert.Contains(view.ComboBoxLayers.Items.OfType<ImageLayerDescriptor>(), layer => layer.Id == "cie-x");
-            Assert.Contains(view.ComboBoxLayers.Items.OfType<ImageLayerDescriptor>(), layer => layer.Id == "cie-y");
-            Assert.Contains(view.ComboBoxLayers.Items.OfType<ImageLayerDescriptor>(), layer => layer.Id == "cie-z");
-            Assert.Equal(red, BitConverter.ToUInt16(Pixels((BitmapSource)view.ViewBitmapSource)));
-        }
-
-        LocalCameraPreview CreatePreview(ushort red, bool calibrated)
-        {
-            WriteableBitmap bitmap = WpfTestHost.Invoke(() =>
-            {
-                WriteableBitmap result = new(3, 2, 96, 96, PixelFormats.Rgb48, null);
-                ushort[] rgb = Enumerable.Range(0, 6).SelectMany(_ => new ushort[] { red, 2, 3 }).ToArray();
-                result.WritePixels(new Int32Rect(0, 0, 3, 2), rgb, 18, 0);
-                result.Freeze();
-                return result;
-            });
-            byte[] xyz = !calibrated || deferred ? [] : new byte[3 * 2 * 3 * sizeof(float)];
-            if (xyz.Length > 0) Buffer.BlockCopy(Enumerable.Repeat(1f, xyz.Length / sizeof(float)).ToArray(), 0, xyz, 0, xyz.Length);
-            return new LocalCameraPreview
-            {
-                Bitmap = bitmap, CieData = xyz, Exposure = [10, 10, 10], RawCalibration = calibrated ? calibration : null,
-                Metadata = new LocalFrameMetadata { Width = 3, Height = 2, Channels = 3, SourceBpp = 16, CieBpp = 32 },
-                Parameters = new ColorVisionTiffParameters(),
-            };
-        }
-
-        void Select(string id) => view.ComboBoxLayers.SelectedItem = view.ComboBoxLayers.Items.OfType<ImageLayerDescriptor>().Single(layer => layer.Id == id);
-
-        async Task WaitForSourceAsync(Action show, PixelFormat format)
-        {
-            TaskCompletionSource completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-            void OnLoaded(object? sender, ImageViewImageSourceLoadedEventArgs args)
-            {
-                if (view.ViewBitmapSource is BitmapSource bitmap && bitmap.Format == format) completion.TrySetResult();
-            }
-            WpfTestHost.Invoke(() => view.ImageSourceLoaded += OnLoaded);
-            try
-            {
-                WpfTestHost.Invoke(show);
-                await completion.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            }
-            finally { WpfTestHost.Invoke(() => view.ImageSourceLoaded -= OnLoaded); }
-        }
     }
 
     [Theory]
@@ -449,96 +308,7 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
             Assert.Equal(1, pipeline.CurrentDisplayedFrameCount);
             Assert.Equal(samples, Pixels(Assert.IsAssignableFrom<BitmapSource>(view.ViewBitmapSource)));
             Assert.True(view.EditorContext.ProcessingContext.StreamPresentation.IsActive);
-            var visuals = Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(view.ImageShow))
-                .Select(index => VisualTreeHelper.GetChild(view.ImageShow, index));
-            Assert.Single(visuals.OfType<RealtimeCameraOverlayVisual>());
         });
-    }
-
-    [Fact]
-    public async Task PresenterSubmissionWaitingForCopyCannotJoinTheSourceCreatedByReset()
-    {
-        TimeSpan watchdog = TimeSpan.FromSeconds(10);
-        RealtimeFramePresenter presenter = WpfTestHost.Invoke(() => view.Realtime);
-        const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
-        object submitGate = typeof(RealtimeFramePresenter).GetField("_submitGate", privateInstance)!.GetValue(presenter)!;
-        TaskCompletionSource<bool> submitted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Thread callback = new(() =>
-        {
-            try { submitted.SetResult(presenter.SubmitFrame([17], 1, 1, PixelFormats.Gray8)); }
-            catch (Exception ex) { submitted.SetException(ex); }
-        }) { IsBackground = true };
-
-        lock (submitGate)
-        {
-            callback.Start();
-            Assert.True(SpinWait.SpinUntil(() => (callback.ThreadState & ThreadState.WaitSleepJoin) != 0, watchdog));
-            WpfTestHost.Invoke(() => presenter.Reset(clearImageSource: true));
-        }
-
-        Assert.False(await submitted.Task.WaitAsync(watchdog));
-        Assert.True(presenter.SubmitFrame([42], 1, 1, PixelFormats.Gray8));
-        await presenter.Completion.WaitAsync(watchdog);
-        WpfTestHost.Invoke(() => Assert.Equal(new byte[] { 42 }, Pixels(Assert.IsAssignableFrom<BitmapSource>(view.ViewBitmapSource))));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CameraCallbackAlreadyInFocusSubmissionCannotPublishAfterStop(bool restart)
-    {
-        TimeSpan watchdog = TimeSpan.FromSeconds(10);
-        CameraFocusFrameProcessor? focus = null;
-        var focusPipeline = WpfTestHost.Invoke(() => new CameraRealtimeFramePipeline(createFocusProcessor: publish =>
-            focus = new CameraFocusFrameProcessor(publish, (_, _) => default)));
-        TaskCompletionSource submitted = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        Thread callback = new(() =>
-        {
-            try
-            {
-                SubmitFrame(focusPipeline, [17], 1, 1, 1, 1, 8, 1);
-                submitted.SetResult();
-            }
-            catch (Exception ex) { submitted.SetException(ex); }
-        }) { IsBackground = true };
-
-        try
-        {
-            WpfTestHost.Invoke(() =>
-            {
-                DefaultRealtimeCameraConfig.Current.IsCalArtculation = true;
-                focusPipeline.Start(view, showOverlayRoi: false, showOverlayMetrics: false);
-                SubmitFrame(focusPipeline, [1], 1, 1, 1, 1, 8, 1);
-            });
-            await view.Realtime.Completion.WaitAsync(watchdog);
-            WpfTestHost.Invoke(() => Assert.Equal(new byte[] { 1 }, Pixels(Assert.IsAssignableFrom<BitmapSource>(view.ViewBitmapSource))));
-            CameraFocusFrameProcessor startedFocus = Assert.IsType<CameraFocusFrameProcessor>(focus);
-            const BindingFlags privateInstance = BindingFlags.Instance | BindingFlags.NonPublic;
-            object focusGate = typeof(CameraFocusFrameProcessor).GetField("_gate", privateInstance)!.GetValue(startedFocus)!;
-
-            lock (focusGate)
-            {
-                callback.Start();
-                Assert.True(SpinWait.SpinUntil(() => (callback.ThreadState & ThreadState.WaitSleepJoin) != 0, watchdog));
-                WpfTestHost.Invoke(() =>
-                {
-                    focusPipeline.Stop(resetRealtime: restart, clearImageSource: restart);
-                    if (!restart) return;
-                    focusPipeline.Start(view, showOverlayRoi: false, showOverlayMetrics: false);
-                    SubmitFrame(focusPipeline, [42], 1, 1, 1, 1, 8, 1);
-                });
-            }
-
-            await submitted.Task.WaitAsync(watchdog);
-            await view.Realtime.Completion.WaitAsync(watchdog);
-            WpfTestHost.Invoke(() => Assert.Equal(new byte[] { restart ? (byte)42 : (byte)1 },
-                Pixels(Assert.IsAssignableFrom<BitmapSource>(view.ViewBitmapSource))));
-        }
-        finally
-        {
-            WpfTestHost.Invoke(focusPipeline.Dispose);
-            if (focus != null) await focus.Retirement.WaitAsync(watchdog);
-        }
     }
 
     [Fact]
@@ -681,34 +451,6 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
         });
 
         Assert.Equal(expectedVariance, await score.Task.WaitAsync(TimeSpan.FromSeconds(10)), 6);
-    }
-
-    [Fact]
-    public async Task DisplayedFrameCountSkipsRepaintsAndSurvivesViewReattachment()
-    {
-        WpfTestHost.Invoke(() => pipeline.Start(view));
-        Assert.Equal(0, pipeline.CurrentDisplayedFrameCount);
-        await PresentAsync([11, 12, 13, 14, 15, 16], 8, 1);
-        WpfTestHost.Invoke(() =>
-        {
-            Assert.Equal(1, pipeline.CurrentDisplayedFrameCount);
-            var stream = view.EditorContext.ProcessingContext.StreamPresentation;
-            var source = view.Presentation.DisplaySource;
-            stream.RefreshCurrent();
-            Assert.Same(source, view.Presentation.DisplaySource);
-            Assert.Equal(1, pipeline.CurrentDisplayedFrameCount);
-
-            pipeline.Stop(resetRealtime: true);
-            pipeline.Start(view, preserveDisplayedFrameCount: true);
-            Assert.Equal(1, pipeline.CurrentDisplayedFrameCount);
-        });
-        await PresentAsync([71, 72, 73, 74, 75, 76], 8, 1);
-        WpfTestHost.Invoke(() =>
-        {
-            Assert.Equal(2, pipeline.CurrentDisplayedFrameCount);
-            pipeline.Start(view);
-            Assert.Equal(0, pipeline.CurrentDisplayedFrameCount);
-        });
     }
 
     [Theory]

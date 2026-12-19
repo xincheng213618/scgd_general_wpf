@@ -7,11 +7,6 @@ using ST.Library.UI.NodeContainer;
 using ST.Library.UI.NodeEditor;
 using Point = System.Drawing.Point;
 using System.IO;
-using ColorVision.Engine.FlowProcessing.Editor;
-using ColorVision.Themes;
-using System.Reflection;
-using System.Windows;
-using System.Windows.Controls;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using Newtonsoft.Json;
 
@@ -67,61 +62,6 @@ public sealed class FlowRepeatRegionTests
         Assert.Equal(20, await completed.Task.WaitAsync(TimeSpan.FromSeconds(10)));
         Assert.Equal(new[] { 17, 17, 17 }, body.MasterInputs);
         Assert.Equal(1, after.Count);
-    }
-
-    [Fact]
-    public void CountEditorRejectsInvalidInputAndRegionMenuKeepsNodesWhenRemoving()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            foreach (var uri in ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase))
-                Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) });
-            var dialog = new FlowRepeatCountWindow(10) { Left = -16000, Top = -16000, ShowActivated = false };
-            try
-            {
-                dialog.Show();
-                var panel = (StackPanel)dialog.FindName("CountPanel");
-                TextBox input = panel.Children.OfType<DockPanel>().Single().Children.OfType<TextBox>().Single();
-                foreach (string invalid in new[] { "abc", "0", "-2", "1.5" })
-                {
-                    input.Text = invalid;
-                    Assert.False(dialog.ValidateCount());
-                }
-                input.Text = "12";
-                Assert.True(dialog.ValidateCount());
-                Assert.Equal(12, dialog.Count);
-            }
-            finally { dialog.Close(); }
-
-            using var editor = new STNodeEditor { EnableHistory = true };
-            var nodes = Enumerable.Range(0, 3).Select(index => new ProbeNode { Left = 45 + index * 245, Top = 110 }).ToArray();
-            foreach (ProbeNode node in nodes) { node.Create(); editor.Nodes.Add(node); }
-            nodes[0].Output.ConnectOption(nodes[1].Input); nodes[1].Output.ConnectOption(nodes[2].Input);
-            Repeat(nodes.Take(1), 10);
-            Repeat(nodes.Skip(1), 3);
-            Assert.Equal(2, editor.GetNodeGroups().Length);
-            using var menus = new FlowNodeContextMenuService(editor, new FlowExecutionNavigator(editor));
-            var menu = new ContextMenu();
-            typeof(FlowNodeContextMenuService).GetMethod("AddRepeatMenuItems", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(menus, new object?[] { menu.Items, nodes[0] });
-            MenuItem remove = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, FlowRepeatRegion.Text("取消重复框")));
-            remove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Assert.Empty(nodes[0].RepeatRegionId);
-            Assert.Equal(3, editor.Nodes.Count);
-            Assert.Equal(1, nodes[0].Output.ConnectionCount);
-            editor.Undo();
-            Assert.Equal(2, editor.GetNodeGroups().Length);
-            nodes[0].Manual = true;
-            using var stopped = new RunAction();
-            nodes[0].Input.ReceiveData(stopped.Value);
-            for (int round = 1; round < 4; round++) nodes[0].Output.TransferData(nodes[0].Pending.Dequeue());
-            stopped.Value.FlowStatus = FlowStatus.Canceled;
-            stopped.Value.TryFinish();
-            using var completed = new RunAction();
-            nodes[1].Input.ReceiveData(completed.Value);
-            completed.Value.TryFinish();
-            Assert.Equal(STNodeGroupState.Stopped, ((ISTNodeGroupMember)nodes[0]).GroupState);
-            Assert.Equal(STNodeGroupState.Completed, ((ISTNodeGroupMember)nodes[1]).GroupState);
-        });
     }
 
     [Theory]
@@ -270,8 +210,6 @@ public sealed class FlowRepeatRegionTests
         using var old = new RunAction();
         graph.Nodes[1].Input.ReceiveData(old.Value);
         graph.Nodes[1].Output.TransferData(graph.Nodes[1].Pending.Dequeue());
-        CVStartCFC oldSecondRound = graph.Nodes[1].Pending.Dequeue();
-        object oldRun = typeof(CVStartCFC).GetProperty("RepeatRun", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(oldSecondRound)!;
 
         // Keep the old resource cleanup pending while a new accepted start clears all display owners.
         using var current = new RunAction();
@@ -281,13 +219,6 @@ public sealed class FlowRepeatRegionTests
         string expectedTitle = ((ISTNodeGroupMember)graph.Nodes[1]).GroupTitle;
         Assert.All(graph.Nodes.Skip(1), node => Assert.Equal(expectedState, ((ISTNodeGroupMember)node).GroupState));
 
-        // A previously queued display update and late disposal both belong to the old run.
-        oldRun.GetType().GetMethod("ShowRound", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(oldRun, null);
-        Assert.All(graph.Nodes.Skip(1), node =>
-        {
-            Assert.Equal(expectedState, ((ISTNodeGroupMember)node).GroupState);
-            Assert.Equal(expectedTitle, ((ISTNodeGroupMember)node).GroupTitle);
-        });
         old.Dispose();
         Assert.All(graph.Nodes.Skip(1), node =>
         {

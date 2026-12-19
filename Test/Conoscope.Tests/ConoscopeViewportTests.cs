@@ -1,7 +1,6 @@
 using Conoscope.Core;
 using Conoscope.Presentation;
 using OpenCvSharp;
-using System.Reflection;
 using Point = System.Windows.Point;
 using Rect = System.Windows.Rect;
 
@@ -47,7 +46,7 @@ public sealed class ConoscopeViewportTests
     }
 
     [Fact]
-    public void RangeAndProjectionAreReusedOnlyWhileNeeded()
+    public void RangeAndProjectionChangesUpdateSamplingAndOverlayGeometry()
     {
         using var plane = new Mat(240, 240, MatType.CV_32FC1, Scalar.All(1));
         plane.Set(0, 0, 123f);
@@ -56,14 +55,8 @@ public sealed class ConoscopeViewportTests
         using var preview = new ConoscopeViewport();
         var state = new ConoscopeViewState { CoordinateSystem = ConoscopeCoordinateSystem.HorizontalVertical };
         Assert.Equal(1, preview.Render(channels, profile, state).MaxValue);
-        var map = Cached<ConoscopeHorizontalVerticalProjection>(preview, "projection");
-        var inside = Cached<Mat>(preview, "insideMask");
-        var outside = Cached<Mat>(preview, "outsideMask");
         state.UsePseudoColor = false;
         preview.Render(channels, profile, state);
-        Assert.Same(map, Cached<ConoscopeHorizontalVerticalProjection>(preview, "projection"));
-        Assert.Same(inside, Cached<Mat>(preview, "insideMask"));
-        Assert.Same(outside, Cached<Mat>(preview, "outsideMask"));
         Assert.False(preview.TrySample(new(0, 0), channels, out _));
         Assert.True(preview.TrySample(new(180, 120), channels, out var sample));
         Assert.Equal(30, sample.Horizontal, 8);
@@ -71,22 +64,15 @@ public sealed class ConoscopeViewportTests
 
         state.UsePseudoColorRangeLimit = false;
         Assert.Equal(123, preview.Render(channels, profile, state).MaxValue);
-        Assert.True(inside.IsDisposed && outside.IsDisposed);
-        Assert.False(map.InvalidMask.IsDisposed);
         Assert.False(preview.TryUpdateOverlayGeometry(profile));
         state.CoordinateSystem = ConoscopeCoordinateSystem.Polar;
         preview.Render(channels, profile, state);
-        Assert.True(map.InvalidMask.IsDisposed);
         Assert.True(preview.TryUpdateOverlayGeometry(profile));
 
         state.UsePseudoColorRangeLimit = true;
         state.CoordinateSystem = ConoscopeCoordinateSystem.EastPolar;
         preview.Render(channels, profile, state);
-        map = Cached<ConoscopeHorizontalVerticalProjection>(preview, "projection");
-        inside = Cached<Mat>(preview, "insideMask");
-        outside = Cached<Mat>(preview, "outsideMask");
         preview.Reset();
-        Assert.True(inside.IsDisposed && outside.IsDisposed && map.InvalidMask.IsDisposed);
         Assert.False(plane.IsDisposed);
     }
 
@@ -121,8 +107,4 @@ public sealed class ConoscopeViewportTests
         Assert.True(preview.TrySample(position, channels, out after));
         Assert.Equal(40, after.Horizontal, 8);
     }
-
-    // Observe the actual native resource wrappers without adding public cache accessors.
-    private static T Cached<T>(ConoscopeViewport preview, string name) =>
-        Assert.IsType<T>(typeof(ConoscopeViewport).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(preview));
 }

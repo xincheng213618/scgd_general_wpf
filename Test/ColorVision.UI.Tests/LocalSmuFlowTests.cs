@@ -12,7 +12,6 @@ using FlowEngineLib.Node.SMU;
 using ST.Library.UI.NodeContainer;
 using ST.Library.UI.NodeEditor;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Windows;
 using Newtonsoft.Json.Linq;
@@ -146,8 +145,7 @@ public sealed class LocalSmuFlowTests
                     dictionaries.Add(dictionary);
                     Application.Current.Resources.MergedDictionaries.Add(dictionary);
                 }
-                var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
-                manager.DeviceServices = [];
+                var manager = new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher);
                 managerField.SetValue(null, manager);
                 device = new DeviceSMU(new() { Id = 1, Code = "synthetic-flow-smu-" + Guid.NewGuid(),
                     Value = Newtonsoft.Json.JsonConvert.SerializeObject(new ConfigSMU

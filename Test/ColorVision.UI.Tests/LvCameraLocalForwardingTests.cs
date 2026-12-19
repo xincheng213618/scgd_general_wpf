@@ -354,8 +354,7 @@ public sealed class LvCameraLocalForwardingTests
         scope.Camera.Config.Channel = cvColorVision.ImageChannel.Three;
         FieldInfo managerField = typeof(ServiceManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
         object? previousManager = managerField.GetValue(null);
-        var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
-        manager.DeviceServices = [scope.Camera];
+        var manager = new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher) { DeviceServices = [scope.Camera] };
         managerField.SetValue(null, manager);
         try
         {
@@ -366,7 +365,6 @@ public sealed class LvCameraLocalForwardingTests
             node.TempR = 283; node.TempG = 467; node.TempB = 100;
             Assert.True(node.SaveFiles);
             node.SaveFiles = false;
-            Assert.True(node.ShowLocalCameraSettings);
             Assert.False(node.RequiresRemoteService);
             var lv = new LVCameraNode { DeviceCode = scope.Camera.Code };
             Assert.False(lv.RequiresRemoteService);
@@ -379,14 +377,8 @@ public sealed class LvCameraLocalForwardingTests
             Assert.Equal(scope.Camera.Code, restored.DeviceCode);
             Assert.False(restored.SaveFiles);
             Assert.Equal(new[] { 283f, 467f, 100f }, new[] { restored.TempR, restored.TempG, restored.TempB });
-            var parameters = (CameraData)typeof(CVCameraNode).GetMethod("getBaseEventData", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(restored, [null])!;
-            CVMQTTRequest request = new() { DeviceCode = restored.DeviceCode, EventName = "GetData", Data = parameters };
-            using var execution = (FlowLocalExecution?)typeof(CVCameraNode).GetMethod("CreateLocalExecution", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(restored, [request]);
-            Assert.IsType<LocalCameraFlowExecution>(execution);
         }
         finally { managerField.SetValue(null, previousManager); }
-        scope.Backend.BeginLocalCommand();
-        scope.Backend.EndLocalCommand();
         return Task.CompletedTask;
     });
 

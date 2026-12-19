@@ -5,7 +5,6 @@ using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services.RC;
 using ColorVision.Engine.Services.Terminal;
 using ColorVision.Engine.Services.Types;
-using ColorVision.UI;
 using MQTTMessageLib;
 using MQTTnet;
 using MQTTnet.Packets;
@@ -392,7 +391,7 @@ public sealed class RcSnapshotApplicationTests
     }
 
     // Use inert service objects so no registration, broker connection, or database query is started.
-    private static ServiceManager OfflineManager() => (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
+    private static ServiceManager OfflineManager() => new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher);
 
     private static (MQTTControl Control, TransportClient Client) CreateTransport()
     {

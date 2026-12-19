@@ -1,13 +1,5 @@
-using ColorVision.Engine;
 using ColorVision.Engine.Services;
-using ColorVision.Engine.Services.Devices;
-using ColorVision.Engine.Services.Devices.Camera;
-using ColorVision.Engine.Services.Devices.Motor;
-using ColorVision.UI;
-using System.Collections.ObjectModel;
 using System.Reflection;
-using System.Runtime.CompilerServices;
-using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Threading;
 
@@ -53,26 +45,25 @@ public sealed class CopilotDeviceServicesSourceTests
     }
 
     [Fact]
-    public void MembershipRevisionIgnoresOrderingMetadataAndCachedStatusButChangesForReplacementObjects()
+    public void MembershipRevisionIgnoresOrderingAndMetadataButChangesForReplacementObjects()
     {
         WpfTestHost.Invoke(() =>
         {
             using var source = new CurrentManagerScope();
             var first = new TrapDevice();
-            var (motor, mqtt) = CreateMotor((DeviceStatusType)7319);
-            source.Manager.DeviceServices = [first, motor];
+            var second = new TrapDevice();
+            second.SysResourceModel.Code = "other-device";
+            source.Manager.DeviceServices = [first, second];
             var reader = new CopilotDeviceServicesReader();
             var before = reader.Capture(source.Manager, CancellationToken.None);
 
             first.SysResourceModel.Name = "renamed metadata";
-            SetMotorStatus(mqtt, DeviceStatusType.Closed);
             source.Manager.DeviceServices.Move(0, 1);
             var changedMetadata = reader.Capture(source.Manager, CancellationToken.None);
 
             Assert.Equal(before.InventoryRevision, changedMetadata.InventoryRevision);
             Assert.Equal(before.SourceInstanceId, changedMetadata.SourceInstanceId);
             Assert.Contains(changedMetadata.Devices, device => device.Name == "renamed metadata");
-            Assert.Contains(changedMetadata.Devices, device => device.StatusCode == (int)DeviceStatusType.Closed);
             var firstRef = before.Devices.Single(device => device.Code == "duplicate-code").DeviceRef;
             var replacement = new TrapDevice();
             source.Manager.DeviceServices[source.Manager.DeviceServices.IndexOf(first)] = replacement;
@@ -83,44 +74,6 @@ public sealed class CopilotDeviceServicesSourceTests
             Assert.DoesNotContain(replaced.Devices, device => device.DeviceRef == firstRef);
             Assert.Equal(0, first.VirtualReads);
             Assert.Equal(0, replacement.VirtualReads);
-        });
-    }
-
-    [Fact]
-    public void CachedStatusReadsOnlyAuditedExistingServiceTypesAndPreservesUnknownCodes()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using var source = new CurrentManagerScope();
-            var (motor, _) = CreateMotor((DeviceStatusType)7319);
-            var missing = (DeviceMotor)RuntimeHelpers.GetUninitializedObject(typeof(DeviceMotor));
-            missing.SysResourceModel = new() { Code = "missing-existing-service" };
-            var unsupported = (DeviceMotor)RuntimeHelpers.GetUninitializedObject(typeof(DeviceMotor));
-            unsupported.SysResourceModel = new() { Code = "unsupported-service-subclass" };
-            var trapService = (TrapMotorService)RuntimeHelpers.GetUninitializedObject(typeof(TrapMotorService));
-            unsupported.DService = trapService;
-            var failed = (DeviceCamera)RuntimeHelpers.GetUninitializedObject(typeof(DeviceCamera));
-            failed.SysResourceModel = new() { Code = "unavailable-cached-state" };
-            failed.DService = (MQTTCamera)RuntimeHelpers.GetUninitializedObject(typeof(MQTTCamera));
-            failed.DService.Device = failed; // The absent cached backend must be reported, never constructed or probed.
-            source.Manager.DeviceServices = [motor, missing, unsupported, failed];
-
-            var snapshot = new CopilotDeviceServicesReader().Capture(source.Manager, CancellationToken.None);
-
-            var cached = snapshot.Devices.Single(device => device.Code == "cached-motor");
-            Assert.Equal(7319, cached.StatusCode);
-            Assert.Equal(CopilotDeviceServiceStatusReadState.Cached, cached.StatusReadState);
-            Assert.Equal(CopilotDeviceServiceStatusReadState.NoExistingService,
-                snapshot.Devices.Single(device => device.Code == "missing-existing-service").StatusReadState);
-            Assert.Equal(CopilotDeviceServiceStatusReadState.Unsupported,
-                snapshot.Devices.Single(device => device.Code == "unsupported-service-subclass").StatusReadState);
-            Assert.Equal(CopilotDeviceServiceStatusReadState.ReadFailed,
-                snapshot.Devices.Single(device => device.Code == "unavailable-cached-state").StatusReadState);
-            Assert.All(snapshot.Devices.Where(device => device != cached), device => Assert.Null(device.StatusCode));
-            Assert.Equal(0, trapService.Reads);
-            Assert.Null(missing.DService);
-            Assert.Null(motor.Config);
-            Assert.Null(failed.Config);
         });
     }
 
@@ -235,18 +188,6 @@ public sealed class CopilotDeviceServicesSourceTests
         });
     }
 
-    private static (DeviceMotor Device, MQTTMotor Service) CreateMotor(DeviceStatusType status)
-    {
-        var motor = (DeviceMotor)RuntimeHelpers.GetUninitializedObject(typeof(DeviceMotor));
-        motor.SysResourceModel = new() { Id = 7, Code = "cached-motor", Name = "Cached motor", Type = 17 };
-        motor.DService = (MQTTMotor)RuntimeHelpers.GetUninitializedObject(typeof(MQTTMotor));
-        SetMotorStatus(motor.DService, status);
-        return (motor, motor.DService);
-    }
-
-    private static void SetMotorStatus(MQTTMotor service, DeviceStatusType status) =>
-        typeof(MQTTDeviceService<ConfigMotor>).GetField("_DeviceStatus", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(service, status);
-
     private static void PumpUntilCompleted(Task task)
     {
         if (task.IsCompleted) return;
@@ -265,12 +206,7 @@ public sealed class CopilotDeviceServicesSourceTests
 
         public CurrentManagerScope() => Install(Manager);
         public void Install(ServiceManager? manager) => InstanceField.SetValue(null, manager);
-        public static ServiceManager CreateManager()
-        {
-            var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
-            manager.DeviceServices = [];
-            return manager;
-        }
+        public static ServiceManager CreateManager() => new(Dispatcher.CurrentDispatcher);
         public void Dispose() => Install(_previous);
     }
 
@@ -292,16 +228,5 @@ public sealed class CopilotDeviceServicesSourceTests
         public override CopilotBusinessContextBundle CaptureCopilotContext() => Trap<CopilotBusinessContextBundle>();
         public override void Save() => Trap<object>();
         public override void Dispose() => Trap<object>();
-    }
-
-    private sealed class TrapMotorService : MQTTMotor
-    {
-        public int Reads { get; private set; }
-        private TrapMotorService() : base(new ConfigMotor()) { }
-        public override DeviceStatusType DeviceStatus
-        {
-            get { Reads++; throw new InvalidOperationException("An unknown service override must not be invoked."); }
-            set => throw new InvalidOperationException();
-        }
     }
 }

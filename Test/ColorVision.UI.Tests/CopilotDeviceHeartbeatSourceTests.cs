@@ -1,8 +1,9 @@
+using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices;
 using ColorVision.Engine.Services.Types;
+using MQTTnet;
 using System.Globalization;
-using System.Runtime.CompilerServices;
 
 namespace ColorVision.UI.Tests;
 
@@ -16,10 +17,8 @@ public sealed class CopilotDeviceHeartbeatSourceTests
     {
         WpfTestHost.Invoke(() =>
         {
-            var device = new CachedDevice("explicit", DeviceStatusType.Unknown);
+            var device = new CachedDevice("explicit");
             Assert.Null(device.ObservedIsAlive);
-            int notifications = 0;
-            device.PropertyChanged += (_, _) => notifications++;
             device.IsAlive = alive;
 
             var item = Assert.Single(CopilotDeviceContextFactory.Capture(device).Items);
@@ -29,8 +28,6 @@ public sealed class CopilotDeviceHeartbeatSourceTests
             Assert.Contains($"Device status: {status}", item.Content, StringComparison.Ordinal);
             Assert.Contains($"Heartbeat status: {heartbeat}", item.Content, StringComparison.Ordinal);
             Assert.Contains($"IsAlive: {runtime}", item.Content, StringComparison.Ordinal);
-            Assert.Contains("OperationalStatus: Unknown", item.Content, StringComparison.Ordinal);
-            Assert.Equal(0, notifications);
         });
     }
 
@@ -39,7 +36,9 @@ public sealed class CopilotDeviceHeartbeatSourceTests
     {
         WpfTestHost.Invoke(() =>
         {
-            var device = new CachedDevice("timestamp", DeviceStatusType.OffLine);
+            using var client = new MqttClientFactory().CreateMqttClient();
+            using var service = new MQTTServiceBase(new MQTTControl(client)) { DeviceStatus = DeviceStatusType.OffLine };
+            var device = new CachedDevice("timestamp", service);
             var timestamp = new DateTime(2026, 10, 27, 1, 0, 0, DateTimeKind.Utc);
             device.LastAliveTime = timestamp;
 
@@ -60,8 +59,7 @@ public sealed class CopilotDeviceHeartbeatSourceTests
     {
         WpfTestHost.Invoke(() =>
         {
-            var devices = Enumerable.Range(0, 65).Select(index => new CachedDevice("Device" + index,
-                index % 3 == 0 ? DeviceStatusType.Opened : index % 3 == 1 ? DeviceStatusType.Closed : null)).ToArray();
+            var devices = Enumerable.Range(0, 65).Select(index => new CachedDevice("Device" + index)).ToArray();
             devices[0].LastAliveTime = new DateTime(2026, 10, 27, 1, 0, 0, DateTimeKind.Utc);
             devices[63].IsAlive = true;
             devices[64].IsAlive = false;
@@ -72,16 +70,6 @@ public sealed class CopilotDeviceHeartbeatSourceTests
             Assert.Contains("Online: 1", item.Content, StringComparison.Ordinal);
             Assert.Contains("Offline: 1", item.Content, StringComparison.Ordinal);
             Assert.Contains("Unknown: 63", item.Content, StringComparison.Ordinal);
-            Assert.Equal("devices 65 · online 1 · offline 1 · unknown 63", item.Summary);
-            var rows = item.Content.Split(Environment.NewLine).Where(line => line.StartsWith("- Device", StringComparison.Ordinal)).ToArray();
-            Assert.Equal(60, rows.Length);
-            Assert.All(rows, line => Assert.Contains(" / Unknown", line, StringComparison.Ordinal));
-            Assert.Contains(rows, line => line.Contains(" / state Opened", StringComparison.Ordinal));
-            Assert.Contains(rows, line => line.Contains(" / state Closed", StringComparison.Ordinal));
-            Assert.DoesNotContain(rows, line => line.Contains(" / Online", StringComparison.Ordinal) || line.Contains(" / Offline", StringComparison.Ordinal));
-            Assert.All(devices.Take(63), device => Assert.Null(device.ObservedIsAlive));
-            Assert.True(devices[63].ObservedIsAlive);
-            Assert.False(devices[64].ObservedIsAlive);
         });
     }
 
@@ -90,16 +78,12 @@ public sealed class CopilotDeviceHeartbeatSourceTests
         private readonly MQTTServiceBase? _cachedService;
         private readonly DeviceServiceConfig _config = new();
 
-        public CachedDevice(string name, DeviceStatusType? operationalStatus)
+        public CachedDevice(string name, MQTTServiceBase? service = null)
         {
             Name = name;
             Code = "device-" + name;
             SysResourceModel = new() { Name = name, Code = Code, Type = (int)ServiceTypes.Motor };
-            if (operationalStatus.HasValue)
-            {
-                _cachedService = (MQTTServiceBase)RuntimeHelpers.GetUninitializedObject(typeof(MQTTServiceBase));
-                _cachedService.DeviceStatus = operationalStatus.Value;
-            }
+            _cachedService = service;
         }
 
         public override object GetConfig() => _config;

@@ -56,8 +56,7 @@ public sealed class SpectrumNdSelectionTests
             {
                 scope = new TestScope();
                 previousManager = managerField.GetValue(null);
-                var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
-                manager.DeviceServices = [];
+                var manager = new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher);
                 managerField.SetValue(null, manager);
                 wheel = new DeviceCfwPort(new SysResourceModel { Id = -2, Code = "ND.Local." + Guid.NewGuid(),
                     Value = JsonConvert.SerializeObject(new ConfigCfwPort { SzComName = "COM7800" }) }, new LocalCfwPortSession(native));
@@ -194,8 +193,7 @@ public sealed class SpectrumNdSelectionTests
             scope.AddZeroBasedPhysicalWheel();
             var managerField = typeof(ServiceManager).GetField("_instance", BindingFlags.NonPublic | BindingFlags.Static)!;
             object? previousManager = managerField.GetValue(null);
-            var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
-            manager.DeviceServices = [];
+            var manager = new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher);
             using var wheel = new DeviceCfwPort(new SysResourceModel { Id = -2, Code = "ND.LateReply", Value = "{\"SN\":\"PHY.CFW.TEST\"}" });
             using var original = CreateSpectrum();
             using var unchanged = CreateSpectrum();
@@ -330,8 +328,7 @@ public sealed class SpectrumNdSelectionTests
             {
                 scope = new TestScope();
                 scope.AddZeroBasedPhysicalWheel();
-                var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
-                manager.DeviceServices = [];
+                var manager = new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher);
                 managerField.SetValue(null, manager);
                 device = new DeviceCfwPort(new SysResourceModel { Id = -2, Code = "ND.ServiceCalibration", Value = "{}" });
                 device.DService.Dispose();
@@ -428,7 +425,7 @@ public sealed class SpectrumNdSelectionTests
             var optics = WpfTestHost.Invoke(() =>
             {
                 scope = new TestScope();
-                var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
+                var manager = new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher);
                 managerField.SetValue(null, manager);
                 wheel = new DeviceCfwPort(new SysResourceModel { Id = -2, Code = "ND.BoundServiceWheel", Value = "{}" },
                     new LocalCfwPortSession(serial));

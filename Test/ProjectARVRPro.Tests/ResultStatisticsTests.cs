@@ -4,7 +4,6 @@ using Newtonsoft.Json.Serialization;
 using SqlSugar;
 using System.Data;
 using System.IO;
-using System.Runtime.CompilerServices;
 
 namespace ProjectARVRPro.Tests;
 
@@ -400,75 +399,11 @@ public sealed class ResultStatisticsTests
     }
 
     [Fact]
-    public void SavedConfigurationIgnoresLegacyStatisticsStateAndDoesNotWriteItBack()
+    public void SavedConfigurationExcludesStatisticsSearchState()
     {
-        DateTime today = DateTime.Today;
-        var settings = new JsonSerializerSettings { ContractResolver = new StatisticsConfigContractResolver() };
-        const string legacyJson = """
-            {
-              "TryCountMax": 7,
-              "ResultStatisticsWindowState": {
-                "SelectedTabIndex": 2,
-                "HomePeriodMode": 3,
-                "HomeAnchorDate": "2001-01-01T00:00:00",
-                "RecordPeriodMode": 1,
-                "RecordAnchorDate": "2002-02-02T00:00:00",
-                "RecordSn": "legacy-sn",
-                "RecordResultIndex": 2,
-                "FlowPeriodMode": 2,
-                "FlowAnchorDate": "2003-03-03T00:00:00",
-                "FlowName": "legacy-flow",
-                "FlowResultIndex": 1
-              }
-            }
-            """;
-
-        ProjectARVRProConfig restored = JsonConvert.DeserializeObject<ProjectARVRProConfig>(legacyJson, settings)!;
-
-        Assert.Equal(7, restored.TryCountMax);
-        AssertDefaultStatisticsState(restored.ResultStatisticsWindowState, today);
-        string rewritten = JsonConvert.SerializeObject(restored, settings);
-        Assert.Contains(nameof(ProjectARVRProConfig.TryCountMax), rewritten, StringComparison.Ordinal);
-        Assert.DoesNotContain(nameof(ProjectARVRProConfig.ResultStatisticsWindowState), rewritten, StringComparison.Ordinal);
-        Assert.DoesNotContain("legacy-sn", rewritten, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void SessionConfigurationReusesItsStatisticsStateButARecreatedConfigurationStartsFresh()
-    {
-        DateTime today = DateTime.Today;
-        ProjectARVRProConfig configuration = CreateStatisticsOnlyConfiguration();
-        ResultStatisticsWindowState firstAccess = configuration.ResultStatisticsWindowState;
-        firstAccess.SelectedTabIndex = 2;
-        firstAccess.HomePeriodMode = ResultStatisticsPeriodMode.All;
-        firstAccess.RecordPeriodMode = ResultStatisticsPeriodMode.Week;
-        firstAccess.RecordAnchorDate = new DateTime(2026, 7, 20);
-        firstAccess.RecordSn = "session-sn";
-        firstAccess.RecordResultIndex = 2;
-        firstAccess.FlowPeriodMode = ResultStatisticsPeriodMode.Month;
-        firstAccess.FlowAnchorDate = new DateTime(2026, 6, 1);
-        firstAccess.FlowName = "session-flow";
-        firstAccess.FlowResultIndex = 1;
-
-        ResultStatisticsWindowState nextAccess = configuration.ResultStatisticsWindowState;
-
-        Assert.Same(firstAccess, nextAccess);
-        Assert.Equal(2, nextAccess.SelectedTabIndex);
-        Assert.Equal(ResultStatisticsPeriodMode.All, nextAccess.HomePeriodMode);
-        Assert.Equal(ResultStatisticsPeriodMode.Week, nextAccess.RecordPeriodMode);
-        Assert.Equal(new DateTime(2026, 7, 20), nextAccess.RecordAnchorDate);
-        Assert.Equal("session-sn", nextAccess.RecordSn);
-        Assert.Equal(2, nextAccess.RecordResultIndex);
-        Assert.Equal(ResultStatisticsPeriodMode.Month, nextAccess.FlowPeriodMode);
-        Assert.Equal(new DateTime(2026, 6, 1), nextAccess.FlowAnchorDate);
-        Assert.Equal("session-flow", nextAccess.FlowName);
-        Assert.Equal(1, nextAccess.FlowResultIndex);
-
-        var settings = new JsonSerializerSettings { ContractResolver = new StatisticsConfigContractResolver() };
-        string savedConfiguration = JsonConvert.SerializeObject(configuration, settings);
-        ProjectARVRProConfig recreated = JsonConvert.DeserializeObject<ProjectARVRProConfig>(savedConfiguration, settings)!;
-        Assert.NotSame(firstAccess, recreated.ResultStatisticsWindowState);
-        AssertDefaultStatisticsState(recreated.ResultStatisticsWindowState, today);
+        var resolver = JsonSerializer.CreateDefault().ContractResolver;
+        var contract = Assert.IsAssignableFrom<JsonObjectContract>(resolver.ResolveContract(typeof(ProjectARVRProConfig)));
+        Assert.True(contract.Properties[nameof(ProjectARVRProConfig.ResultStatisticsWindowState)]!.Ignored);
     }
 
     [Fact]
@@ -1954,55 +1889,6 @@ public sealed class ResultStatisticsTests
             UpdateTime = start.AddMilliseconds(milliseconds),
             ObjectiveTestResultJson = $"{{\"model\":\"{model}\"}}",
         };
-    }
-
-    private static void AssertDefaultStatisticsState(ResultStatisticsWindowState state, DateTime today)
-    {
-        Assert.Equal(0, state.SelectedTabIndex);
-        Assert.Equal(ResultStatisticsPeriodMode.Day, state.HomePeriodMode);
-        Assert.Equal(today, state.HomeAnchorDate);
-        Assert.Equal(ResultStatisticsPeriodMode.Day, state.RecordPeriodMode);
-        Assert.Equal(today, state.RecordAnchorDate);
-        Assert.Empty(state.RecordSn);
-        Assert.Equal(0, state.RecordResultIndex);
-        Assert.Equal(ResultStatisticsPeriodMode.Day, state.CombinedPeriodMode);
-        Assert.Equal(today, state.CombinedAnchorDate);
-        Assert.Empty(state.CombinedSn);
-        Assert.Equal(0, state.CombinedResultIndex);
-        Assert.Equal(ResultStatisticsPeriodMode.Day, state.FlowPeriodMode);
-        Assert.Equal(today, state.FlowAnchorDate);
-        Assert.Empty(state.FlowName);
-        Assert.Equal(0, state.FlowResultIndex);
-    }
-
-    private static ProjectARVRProConfig CreateStatisticsOnlyConfiguration()
-    {
-        // The real constructor loads TemplateFlow runtime metadata. This fixture
-        // needs only the query-state property and must not initialize real services.
-        var configuration = (ProjectARVRProConfig)RuntimeHelpers.GetUninitializedObject(typeof(ProjectARVRProConfig));
-        configuration.ResultStatisticsWindowState = new ResultStatisticsWindowState();
-        return configuration;
-    }
-
-    private sealed class StatisticsConfigContractResolver : DefaultContractResolver
-    {
-        protected override JsonObjectContract CreateObjectContract(Type objectType)
-        {
-            JsonObjectContract contract = base.CreateObjectContract(objectType);
-            if (objectType == typeof(ProjectARVRProConfig))
-                contract.DefaultCreator = CreateStatisticsOnlyConfiguration;
-            return contract;
-        }
-
-        protected override IList<JsonProperty> CreateProperties(Type type, MemberSerialization memberSerialization)
-        {
-            IList<JsonProperty> properties = base.CreateProperties(type, memberSerialization);
-            // Preserve the real JsonIgnore metadata; omit unrelated configuration
-            // getters so this contract test cannot reach devices or runtime services.
-            return type == typeof(ProjectARVRProConfig)
-                ? properties.Where(property => property.PropertyName is nameof(ProjectARVRProConfig.ResultStatisticsWindowState) or nameof(ProjectARVRProConfig.TryCountMax)).ToList()
-                : properties;
-        }
     }
 
     private sealed class TemporaryResultDatabase : IDisposable

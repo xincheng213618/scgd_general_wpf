@@ -2,6 +2,7 @@ using ColorVision.Common.Utilities;
 using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Messages;
+using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Configs;
 using ColorVision.Engine.Services.Devices.Camera.Local;
@@ -9,6 +10,7 @@ using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Engine.Services.Types;
 using cvColorVision;
+using MQTTnet;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.IO;
@@ -38,7 +40,7 @@ public sealed class CameraIdentityOpenPersistenceTests : IDisposable
     public void ServiceOpenMigratesAnMd5VerifiedLegacyIdWithoutOpeningTheLocalManager(string? physicalId)
     {
         DeviceCamera device = CreateDevice(CameraId, physicalId, CameraCode.ToLowerInvariant());
-        var mqtt = CreateMqtt(device);
+        using var mqtt = new CapturingMqttCamera(device);
         Assert.Equal(CameraId, device.PhyCamera!.Config.CameraID);
         Assert.Equal(physicalId, ReadId(device.PhyCamera.Id)); // Association has no database side effects.
 
@@ -59,7 +61,7 @@ public sealed class CameraIdentityOpenPersistenceTests : IDisposable
     {
         string code = partialCode ? CameraCode[..8] : CameraCode;
         DeviceCamera device = CreateDevice(legacyId, "", code);
-        var mqtt = CreateMqtt(device);
+        using var mqtt = new CapturingMqttCamera(device);
 
         Assert.Throws<InvalidOperationException>(() => mqtt.Open(legacyId, TakeImageMode.Measure_Normal, 16));
 
@@ -145,17 +147,10 @@ public sealed class CameraIdentityOpenPersistenceTests : IDisposable
         Assert.Equal(device.Config.CameraCode, physical.Code);
     }
 
-    private static CapturingMqttCamera CreateMqtt(DeviceCamera device)
-    {
-        var mqtt = (CapturingMqttCamera)RuntimeHelpers.GetUninitializedObject(typeof(CapturingMqttCamera));
-        mqtt.Device = device;
-        mqtt.Config = device.Config;
-        return mqtt;
-    }
-
     private sealed class CapturingMqttCamera : MQTTCamera
     {
-        private CapturingMqttCamera() : base(null!) { }
+        public CapturingMqttCamera(DeviceCamera device)
+            : base(device, new MQTTControl(DispatchProxy.Create<IMqttClient, MQTTControlTests.ClientProxy>()), (_, _) => { }) { }
         public MsgSend? Sent { get; private set; }
         internal override MsgRecord PublishAsyncClient(MsgSend msg, double timeout = 30000)
         {

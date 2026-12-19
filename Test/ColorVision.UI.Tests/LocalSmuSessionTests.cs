@@ -8,7 +8,6 @@ using cvColorVision;
 using Newtonsoft.Json.Linq;
 using System.ComponentModel;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Text;
 using Channel = ColorVision.Engine.Services.Devices.SMU.Dao.SMUChannelType;
 
@@ -94,8 +93,7 @@ public sealed class LocalSmuSessionTests
             WpfTestHost.Invoke(() =>
             {
                 TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
-                var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
-                manager.DeviceServices = [];
+                var manager = new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher);
                 managerField.SetValue(null, manager);
                 device = new DeviceSMU(new() { Id = -2, Code = "delayed-smu-" + Guid.NewGuid(), Value = "{}" }, session);
                 spectrum = new DeviceSpectrum(new() { Id = -3, Code = "delayed-spectrum-" + Guid.NewGuid(), Value = "{}" });
@@ -162,8 +160,7 @@ public sealed class LocalSmuSessionTests
                 previousConfig = ColorVision.UI.ConfigService.Instance;
                 TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
                 previousManager = managerField.GetValue(null);
-                var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
-                manager.DeviceServices = [];
+                var manager = new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher);
                 managerField.SetValue(null, manager);
                 device = new DeviceSMU(new() { Id = -2, Code = "synthetic-smu-" + Guid.NewGuid(),
                     Value = Newtonsoft.Json.JsonConvert.SerializeObject(new ConfigSMU { DevName = "synthetic", DevType = Pss_Type.Keithley_2600, IsNet = configuredAsNetwork }) }, session);

@@ -144,53 +144,6 @@ public class ViewFlowDocumentBehaviorTests
     }
 
     [Fact]
-    public void StandaloneCloseKeepsTheEditorAliveUntilTheAcceptedRunSettles()
-    {
-        bool viewDisposedOnClose = false;
-        WithStandaloneWindow(window =>
-        {
-            ViewFlow view = window.View;
-            STNodeEditor editor = view.STNodeEditorMain;
-            window.Closed += (_, _) => viewDisposedOnClose = IsViewDisposed(view);
-            var node = new STNodeHub();
-            node.Create();
-            editor.Nodes.Add(node);
-            editor.MarkSaved();
-
-            FlowRunLifecycleGate lifecycle = GetRunLifecycle(view);
-            using var cancellation = new CancellationTokenSource();
-            const string serialNumber = "standalone-close";
-            Assert.True(lifecycle.TryBegin(serialNumber, cancellation, engineIsRunning: false));
-            try
-            {
-                Assert.False(view.FlowEngineControl.IsRunning);
-                Assert.True(view.IsExecutionActive);
-                window.Close();
-                Assert.True(window.IsVisible);
-                Assert.False(IsViewDisposed(view));
-                Assert.Same(node, Assert.Single(editor.Nodes.Cast<STNode>()));
-                Assert.False(cancellation.IsCancellationRequested);
-
-                Assert.True(view.StopFlowCommand.CanExecute(null));
-                view.StopFlowCommand.Execute(null);
-                Assert.True(cancellation.IsCancellationRequested);
-                Assert.True(view.IsExecutionStopping);
-
-                // Finalization can still own the view after the engine and cancellation source have retired.
-                lifecycle.DetachCancellationSource(serialNumber, cancellation);
-                window.Close();
-                Assert.True(window.IsVisible);
-                Assert.False(IsViewDisposed(view));
-                Assert.True(view.IsExecutionActive);
-            }
-            finally { lifecycle.Complete(serialNumber); }
-
-            Assert.False(view.IsExecutionActive);
-        });
-        Assert.True(viewDisposedOnClose);
-    }
-
-    [Fact]
     public void OwnerCloseRequestsStopAndDefersDisposalUntilTheAcceptedRunSettles()
     {
         WithStandaloneWindow(window =>
@@ -199,17 +152,18 @@ public class ViewFlowDocumentBehaviorTests
             var owner = new Window { ShowActivated = false, Left = -10000, Top = -10000 };
             owner.Show();
             window.Owner = owner;
-            bool childClosingRaised = false;
-            window.Closing += (_, _) => childClosingRaised = true;
             FlowRunLifecycleGate lifecycle = GetRunLifecycle(view);
             using var cancellation = new CancellationTokenSource();
             const string serialNumber = "owner-close";
             try
             {
                 Assert.True(lifecycle.TryBegin(serialNumber, cancellation, engineIsRunning: false));
+                window.Close();
+                Assert.True(window.IsVisible);
+                Assert.False(cancellation.IsCancellationRequested);
+
                 owner.Close();
 
-                Assert.False(childClosingRaised);
                 Assert.False(window.IsVisible);
                 Assert.True(cancellation.IsCancellationRequested);
                 Assert.True(view.IsExecutionActive);

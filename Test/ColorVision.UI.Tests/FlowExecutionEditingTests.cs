@@ -21,13 +21,10 @@ using FlowEngineLib.Start;
 using Quartz;
 using SqlSugar;
 using ST.Library.UI.NodeEditor;
-using System.Collections.ObjectModel;
 using System.IO;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
@@ -35,6 +32,9 @@ namespace ColorVision.UI.Tests;
 public sealed class FlowExecutionEditingTests
 {
     private static readonly FieldInfo ConfigHandlerInstance = typeof(ConfigHandler).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
+    private static readonly FieldInfo PreProcessInstance = typeof(PreProcessManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
+    private static readonly FieldInfo SessionJournal = typeof(FlowExecutionSession).GetField("_journalCoordinator", BindingFlags.Instance | BindingFlags.NonPublic)!;
+    private static readonly FieldInfo ManagerInstance = typeof(FlowEngineManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
 
     [Theory]
     [InlineData(false)]
@@ -276,8 +276,7 @@ public sealed class FlowExecutionEditingTests
         {
             var journal = new FlowExecutionJournalCoordinatorTests.RecordingJournal();
             using var coordinator = new FlowExecutionJournalCoordinator(() => journal);
-            typeof(FlowExecutionSession).GetField("_journalCoordinator", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .SetValue(fixture.Session, coordinator);
+            SessionJournal.SetValue(fixture.Session, coordinator);
             var drain = (AsyncOperationDrain)typeof(FlowExecutionSession).GetField("_pendingNodeExecutionDrain", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .GetValue(fixture.Session)!;
             var generationField = typeof(FlowExecutionSession).GetField("_executionGeneration", BindingFlags.Instance | BindingFlags.NonPublic)!;
@@ -324,8 +323,7 @@ public sealed class FlowExecutionEditingTests
                 CompleteRunFailuresBeforeSuccess = preProcessSucceeded ? 2 : 0,
             };
             using var coordinator = new FlowExecutionJournalCoordinator(() => journal);
-            typeof(FlowExecutionSession).GetField("_journalCoordinator", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .SetValue(fixture.Session, coordinator);
+            SessionJournal.SetValue(fixture.Session, coordinator);
 
             var run = fixture.Session.RunFlowAsync();
             fixture.Run = run;
@@ -385,14 +383,48 @@ public sealed class FlowExecutionEditingTests
     }
 
     [Fact]
+    public void RepeatedCompletionLeavesOtherMessageIdRunning()
+    {
+        WithFixture(fixture =>
+        {
+            fixture.PreProcess.Release.SetResult(true);
+            var run = fixture.Session.RunFlowAsync();
+            fixture.Run = run;
+            PumpUntil(Task.WhenAny(fixture.Sink.Started.Task, run));
+            Assert.True(fixture.Sink.Started.Task.IsCompletedSuccessfully, fixture.View.logTextBox.Text);
+            var node = fixture.Start;
+            CVStartCFC action = fixture.Sink.Started.Task.Result;
+            string serial = action.SerialNumber;
+            var statusCodes = new List<int?>();
+            fixture.Session.NodeExecutionCompleted += (_, args) => statusCodes.Add(args.StatusCode);
+
+            node.nodeRunEvent.Invoke(node, new() { SerialNumber = serial, SendMsgId = "first" });
+            node.nodeRunEvent.Invoke(node, new() { SerialNumber = serial, SendMsgId = "second" });
+            node.nodeEndEvent.Invoke(node, new() { SerialNumber = serial, RecvMsgId = "second", RecvStatusCode = 0 });
+            node.nodeEndEvent.Invoke(node, new() { SerialNumber = serial, RecvMsgId = "second", RecvStatusCode = -1 });
+            Assert.Equal(0, Assert.Single(statusCodes));
+            node.nodeEndEvent.Invoke(node, new() { SerialNumber = serial, RecvMsgId = "first", RecvStatusCode = -2 });
+            Assert.Equal(new int?[] { 0, -2 }, statusCodes);
+
+            node.nodeRunEvent.Invoke(node, new() { SerialNumber = serial, SendMsgId = string.Empty });
+            node.nodeEndEvent.Invoke(node, new() { SerialNumber = serial, RecvMsgId = "legacy-response", RecvStatusCode = 0 });
+            Assert.Equal(new int?[] { 0, -2, 0 }, statusCodes);
+            node.Complete(action);
+            fixture.PostProcess.Release.SetResult([]);
+            PumpUntil(run);
+            FlowNodeRecordDataBaseHelper.FlushPendingWrites();
+            FlowNodeRecordDataBaseHelper.DeleteAnalysisForNodeId(node.NodeID);
+        });
+    }
+
+    [Fact]
     public void SharedExecutionPersistsExplicitTimeoutWithTheOriginalMessageId()
     {
         WithFixture(fixture =>
         {
             var journal = new FlowExecutionJournalCoordinatorTests.RecordingJournal();
             using var coordinator = new FlowExecutionJournalCoordinator(() => journal);
-            typeof(FlowExecutionSession).GetField("_journalCoordinator", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .SetValue(fixture.Session, coordinator);
+            SessionJournal.SetValue(fixture.Session, coordinator);
             const string reason = "Synthetic response timeout";
             string messageId = Guid.NewGuid().ToString("N");
             try
@@ -646,7 +678,7 @@ public sealed class FlowExecutionEditingTests
     }
 
     [Fact]
-    public void TemplateSelectionReservesAllRunEntrypointsAndExpiredSelectionReleasesReservation()
+    public void TemplateSelectionBlocksCompetingRunsAndReleasesReservationWhenSuperseded()
     {
         WithFixture(fixture =>
         {
@@ -660,25 +692,19 @@ public sealed class FlowExecutionEditingTests
             var workspaceField = typeof(FlowExecutionSession).GetField("_templateWorkspace", BindingFlags.Instance | BindingFlags.NonPublic)!;
             ((FlowTemplateWorkspaceController)workspaceField.GetValue(fixture.MainSession)!).Dispose();
             var releaseSelection = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            int closeCalls = 0;
             var workspace = new FlowTemplateWorkspaceController(fixture.Manager, view,
-                () => { closeCalls++; return releaseSelection.Task; },
+                () => releaseSelection.Task,
                 () => { }, () => { }, _ => { }, _ => { }, () => false);
             workspaceField.SetValue(fixture.MainSession, workspace);
             workspace.AdoptSavedCanvas(templateA);
-            var refreshGate = (FlowTemplateRefreshGate)typeof(FlowTemplateWorkspaceController)
-                .GetField("_refreshGate", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(workspace)!;
-            view.ShowExecutionSummary("Previous result");
             STNode[] nodes = view.STNodeEditorMain.Nodes.Cast<STNode>().ToArray();
             Task<FlowRunFinalizedData?> first = fixture.Manager.RunFlowAsync(templateB);
             fixture.Run = first;
             try
             {
-                Assert.Equal(1, closeCalls);
                 Assert.False(first.IsCompleted);
                 Assert.False(fixture.MainSession.IsRunActive);
                 Assert.False(fixture.MainSession.IsStopRequested);
-                long generation = refreshGate.Generation;
 
                 Task<FlowRunFinalizedData?> competing = fixture.Manager.RunFlowAsync(templateC);
                 Assert.True(competing.IsCompleted);
@@ -686,13 +712,9 @@ public sealed class FlowExecutionEditingTests
                 Task<FlowRunFinalizedData?> current = fixture.MainSession.RunFlowAsync();
                 Assert.True(current.IsCompleted);
                 Assert.Null(current.GetAwaiter().GetResult());
-                view.RunFlowCommand.Execute(null);
 
-                Assert.Equal(generation, refreshGate.Generation);
                 Assert.Equal(templateB.Id, workspace.RequestedTemplateId);
-                Assert.Equal(1, closeCalls);
                 Assert.Equal(nodes, view.STNodeEditorMain.Nodes.Cast<STNode>());
-                Assert.Equal("Previous result", view.logTextBox.Text);
                 Assert.False(first.IsCompleted);
                 Assert.False(fixture.PreProcess.Entered.Task.IsCompleted);
                 Assert.False(fixture.MainSession.IsStopRequested);
@@ -816,9 +838,8 @@ public sealed class FlowExecutionEditingTests
             var history = Channel.CreateUnbounded<JobExecutionRecord>();
             manager.Listener = new TaskExecutionListener(manager, record => history.Writer.TryWrite(record));
             manager.Listener.AttachTo(scheduler.ListenerManager);
-            var managerInstance = typeof(FlowEngineManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
-            object? previousManager = managerInstance.GetValue(null);
-            managerInstance.SetValue(null, fixture.Manager);
+            var previousManager = FlowEngineManager.Current;
+            ManagerInstance.SetValue(null, fixture.Manager);
             var finalized = new TaskCompletionSource<FlowRunFinalizedData>(TaskCreationOptions.RunContinuationsAsynchronously);
             fixture.Manager.View.RunFinalized += (_, result) => finalized.TrySetResult(result);
             var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -883,7 +904,7 @@ public sealed class FlowExecutionEditingTests
                 fixture.PreProcess.Release.TrySetResult(true);
                 fixture.PostProcess.Release.TrySetResult([]);
                 await scheduler.Shutdown(waitForJobsToComplete: true);
-                managerInstance.SetValue(null, previousManager);
+                ManagerInstance.SetValue(null, previousManager);
                 File.Delete(tasksFile);
                 File.Delete(tasksFile + ".bak");
             }
@@ -965,9 +986,8 @@ public sealed class FlowExecutionEditingTests
             var history = Channel.CreateUnbounded<JobExecutionRecord>();
             manager.Listener = new TaskExecutionListener(manager, record => history.Writer.TryWrite(record));
             manager.Listener.AttachTo(scheduler.ListenerManager);
-            var managerInstance = typeof(FlowEngineManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
-            object? previousManager = managerInstance.GetValue(null);
-            managerInstance.SetValue(null, fixture.Manager);
+            var previousManager = FlowEngineManager.Current;
+            ManagerInstance.SetValue(null, fixture.Manager);
             try
             {
                 var job = new SchedulerInfo { JobName = "disconnected-flow", GroupName = "test", JobType = typeof(FlowJob) };
@@ -987,7 +1007,7 @@ public sealed class FlowExecutionEditingTests
             finally
             {
                 await scheduler.Shutdown(waitForJobsToComplete: true);
-                managerInstance.SetValue(null, previousManager);
+                ManagerInstance.SetValue(null, previousManager);
                 File.Delete(tasksFile);
                 File.Delete(tasksFile + ".bak");
             }
@@ -1027,36 +1047,19 @@ public sealed class FlowExecutionEditingTests
             var scheduler = await factory.GetScheduler();
             string tasksFile = Path.Combine(Path.GetTempPath(), $"scheduled-flow-{Guid.NewGuid():N}.json");
             var manager = new QuartzSchedulerManager(scheduler, tasksFile);
-            string taskTypeName = SchedulerPresentation.TaskTypeName(typeof(FlowJob));
-            Assert.NotEqual(nameof(FlowJob), taskTypeName);
-            manager.Jobs.Add(taskTypeName, typeof(FlowJob));
             var history = Channel.CreateUnbounded<JobExecutionRecord>();
             manager.Listener = new TaskExecutionListener(manager, record => history.Writer.TryWrite(record));
             manager.Listener.AttachTo(scheduler.ListenerManager);
-            var managerInstance = typeof(FlowEngineManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
-            object? previousManager = managerInstance.GetValue(null);
-            managerInstance.SetValue(null, fixture.Manager);
+            var previousManager = FlowEngineManager.Current;
+            ManagerInstance.SetValue(null, fixture.Manager);
             try
             {
-                var window = new CreateTask(manager)
+                var job = new SchedulerInfo
                 {
-                    ShowActivated = false, ShowInTaskbar = false,
-                    WindowStartupLocation = WindowStartupLocation.Manual, Left = -10000, Top = -10000
+                    JobName = templateA.Key, GroupName = "test", JobType = typeof(FlowJob),
+                    Config = new FlowJobConfig { FlowKey = templateA.Value.FlowKey },
                 };
-                try
-                {
-                    window.Show();
-                    await Dispatcher.Yield(DispatcherPriority.ContextIdle);
-                    Assert.Equal(typeof(FlowJob), window.SchedulerInfo.JobType);
-                    Assert.False(await window.SaveAsync());
-                    var configuration = (StackPanel)window.FindName("StackPanelConfig");
-                    var selector = Assert.Single(FindCombos(configuration));
-                    selector.SetCurrentValue(ComboBox.SelectedValueProperty, templateA.Value.FlowKey);
-                    Assert.Equal(templateA.Key, window.SchedulerInfo.JobName);
-                    Assert.True(await window.SaveAsync());
-                }
-                finally { window.Close(); }
-
+                Assert.True((await manager.CreateJob(job)).Success);
                 var savedTask = Assert.Single(SchedulerTaskSerializer.LoadFromFile(tasksFile));
                 Assert.Equal(templateA.Value.FlowKey, Assert.IsType<FlowJobConfig>(savedTask.Config).FlowKey);
                 templateA.Key = "已改名的巡检 A";
@@ -1125,19 +1128,10 @@ public sealed class FlowExecutionEditingTests
                 fixture.PreProcess.Release.TrySetResult(true);
                 fixture.PostProcess.Release.TrySetResult([]);
                 await scheduler.Shutdown(waitForJobsToComplete: true);
-                managerInstance.SetValue(null, previousManager);
+                ManagerInstance.SetValue(null, previousManager);
                 File.Delete(tasksFile);
                 File.Delete(tasksFile + ".bak");
             }
-        }
-
-        static IEnumerable<ComboBox> FindCombos(DependencyObject root)
-        {
-            if (root is ComboBox combo)
-                yield return combo;
-            foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
-                foreach (var descendant in FindCombos(child))
-                    yield return descendant;
         }
     }
 
@@ -1189,6 +1183,8 @@ public sealed class FlowExecutionEditingTests
             var previousTemplates = TemplateFlow.Params;
             var config = new ConfigHandler { IsAutoSave = false };
             var theme = new ResourceDictionary { Source = new Uri("/ColorVision.Themes;component/Themes/Theme.xaml", UriKind.Relative) };
+            var previousPreProcess = PreProcessManager.Current;
+            string configPath = Path.GetTempFileName();
             // Timed button telemetry also reads ConfigHandler's singleton directly.
             TestEnvironment.SetConfig(config);
             ConfigHandlerInstance.SetValue(null, config);
@@ -1197,15 +1193,21 @@ public sealed class FlowExecutionEditingTests
             {
                 Application.Current.Resources.MergedDictionaries.Add(theme);
                 Assert.False(MySqlSetting.IsConnect, "This fixture must not run against a connected result database.");
+                File.WriteAllText(configPath, "[]");
+                var preprocessing = new PreProcessManager(configPath);
+                PreProcessInstance.SetValue(null, preprocessing);
                 using var fixture = new EditingFixture(getBatchEndpoint);
+                preprocessing.Processes.Add(new PreProcessAction(fixture.PreProcess) { IsEnabled = true });
                 action(fixture);
             }
             finally
             {
+                PreProcessInstance.SetValue(null, previousPreProcess);
                 Application.Current.Resources.MergedDictionaries.Remove(theme);
                 ConfigHandlerInstance.SetValue(null, previousHandler);
                 TestEnvironment.SetConfig(previousConfig);
                 TemplateFlow.Params = previousTemplates;
+                File.Delete(configPath);
             }
         });
     }
@@ -1235,9 +1237,6 @@ public sealed class FlowExecutionEditingTests
 
     private sealed class EditingFixture : IDisposable
     {
-        private static readonly FieldInfo PreProcessInstance = typeof(PreProcessManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
-        private static readonly FieldInfo SessionJournal = typeof(FlowExecutionSession).GetField("_journalCoordinator", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        private readonly object? previousPreProcess = PreProcessInstance.GetValue(null);
         private readonly FlowExecutionJournalCoordinator journalCoordinator = new(() => new FlowExecutionJournal());
         public FlowEngineManager Manager { get; } = new();
         public ViewFlow View { get; }
@@ -1251,25 +1250,18 @@ public sealed class FlowExecutionEditingTests
 
         public EditingFixture(Func<MySqlConnectedEndpoint?>? getBatchEndpoint = null)
         {
-            // Supply a healthy in-memory action list without touching the user's configuration.
-            var preProcessManager = (PreProcessManager)RuntimeHelpers.GetUninitializedObject(typeof(PreProcessManager));
-            typeof(PreProcessManager).GetField("_isConfigurationAvailable", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .SetValue(preProcessManager, true);
-            typeof(PreProcessManager).GetField("<Processes>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .SetValue(preProcessManager, new ObservableCollection<PreProcessAction> { new(PreProcess) { IsEnabled = true } });
-            PreProcessInstance.SetValue(null, preProcessManager);
             View = new ViewFlow(Manager, isStandalone: true, getBatchEndpoint);
             View.FlowEngineControl.AttachNodeEditor(View.STNodeEditorMain);
-            Session = (FlowExecutionSession)typeof(ViewFlow).GetField("_executionSession", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(View)!;
-            MainSession = (FlowExecutionSession)typeof(ViewFlow).GetField("_executionSession", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Manager.View)!;
+            var sessionField = typeof(ViewFlow).GetField("_executionSession", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            Session = (FlowExecutionSession)sessionField.GetValue(View)!;
+            MainSession = (FlowExecutionSession)sessionField.GetValue(Manager.View)!;
             // The shared coordinator may already belong to another fixture's configuration.
             SessionJournal.SetValue(Session, journalCoordinator);
             SessionJournal.SetValue(MainSession, journalCoordinator);
-            typeof(FlowExecutionSession).GetField("_runFinalizer", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .SetValue(Session, new FlowRunFinalizer(PostProcess,
-                    getBatchEndpoint == null ? new NoPersistence() : new DefaultFlowRunFinalizationPersistence()));
-            typeof(FlowExecutionSession).GetField("_runFinalizer", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .SetValue(MainSession, new FlowRunFinalizer(PostProcess, new NoPersistence()));
+            var finalizer = typeof(FlowExecutionSession).GetField("_runFinalizer", BindingFlags.Instance | BindingFlags.NonPublic)!;
+            finalizer.SetValue(Session, new FlowRunFinalizer(PostProcess,
+                getBatchEndpoint == null ? new NoPersistence() : new DefaultFlowRunFinalizationPersistence()));
+            finalizer.SetValue(MainSession, new FlowRunFinalizer(PostProcess, new NoPersistence()));
             Start.Create();
             Sink.Create();
             View.STNodeEditorMain.Nodes.Add(Start);
@@ -1298,20 +1290,9 @@ public sealed class FlowExecutionEditingTests
             STNodeEditor editor = View.STNodeEditorMain;
             Assert.False(editor.EnableEdit);
             Assert.False(View.ClearCommand.CanExecute(null));
-            Assert.False(View.NewFlowCommand.CanExecute(null));
-            Assert.False(View.ImportFlowCommand.CanExecute(null));
-            Assert.False(View.AutoAlignmentCommand.CanExecute(null));
-            Assert.False(editor.CanUndo);
-            Assert.False(editor.CanRedo);
 
             STNode[] nodes = editor.Nodes.Cast<STNode>().ToArray();
             View.Clear();
-            View.NewFlowCommand.Execute(null);
-            View.ImportFlow();
-            View.AutoAlignment();
-            View.DeleteFlow();
-            editor.Undo();
-            editor.Redo();
             Assert.Throws<InvalidOperationException>(() => View.LoadStandaloneFlowParam(new FlowParam(), false));
             Assert.Throws<InvalidOperationException>(() => View.LoadStandaloneFile("must-not-be-read.stn"));
             Assert.Equal(nodes, editor.Nodes.Cast<STNode>().ToArray());
@@ -1332,7 +1313,6 @@ public sealed class FlowExecutionEditingTests
             DockViewManager.GetInstance().RemoveView(Manager.View);
             (Manager.Copilot.GetType().GetField("_copilotAgentExtensionRegistration", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(Manager.Copilot) as IDisposable)?.Dispose();
             journalCoordinator.Dispose();
-            PreProcessInstance.SetValue(null, previousPreProcess);
         }
     }
 

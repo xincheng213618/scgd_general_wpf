@@ -243,8 +243,7 @@ public class LocalCameraMotorFlowTests
             typeof(DeviceCamera).GetField("<LocalCameraSession>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(Device, Session);
             Template = WpfTestHost.Invoke(() =>
             {
-                var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
-                manager.DeviceServices = [Device];
+                var manager = new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher) { DeviceServices = [Device] };
                 ManagerField.SetValue(null, manager);
                 var template = new TemplateModel<AutoFocusParam>("synthetic-focus-" + Guid.NewGuid(), new AutoFocusParam
                 {

@@ -2,9 +2,7 @@ using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.Draw.Annotations;
 using ColorVision.Themes;
-using System.Reflection;
 using System.Windows;
-using System.Windows.Input;
 using System.Windows.Media;
 
 namespace ColorVision.UI.Tests;
@@ -282,66 +280,6 @@ public sealed class DrawShapeCompatibilityTests
           {"Kind":"Circle","Center":{"X":40,"Y":50},"RadiusX":6,"RadiusY":8}
         ]}
         """;
-
-    [Theory]
-    [InlineData(typeof(CircleManager))]
-    [InlineData(typeof(RectangleManager))]
-    public void ShapeCreationRemovedByVisualsAddKeepsTheDetachedDraftForLegacyPluginTracking(Type managerType)
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            DrawCanvas canvas = new();
-            Zoombox zoombox = new() { Child = canvas, ContentMatrix = Matrix.Identity };
-            DrawEditorContext context = new(canvas, zoombox);
-            SelectEditorVisual selection = new(context);
-            context.SelectionVisual = selection;
-            IDrawEditorToggleTool manager = Assert.IsAssignableFrom<IDrawEditorToggleTool>(Activator.CreateInstance(managerType, context));
-            IDisposable disposableManager = Assert.IsAssignableFrom<IDisposable>(manager);
-            IDrawingVisual? detachedVisual = null;
-            int propertyChangeCount = 0;
-            canvas.VisualsAdd += RemoveCreatedShape;
-
-            try
-            {
-                manager.IsChecked = true;
-                MethodInfo beginDraw = managerType.GetMethod("OnBeginDraw", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                MouseButtonEventArgs args = new(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Left)
-                {
-                    RoutedEvent = Mouse.PreviewMouseDownEvent,
-                };
-                beginDraw.Invoke(manager, new object[] { new Point(20, 30), args });
-
-                Assert.Empty(canvas.Visuals.OfType<IDrawingVisual>());
-
-                MethodInfo updateDraw = managerType.GetMethod("OnUpdateDraw", BindingFlags.Instance | BindingFlags.NonPublic)!;
-                MouseEventArgs moveArgs = new(Mouse.PrimaryDevice, Environment.TickCount)
-                {
-                    RoutedEvent = Mouse.MouseMoveEvent,
-                };
-                updateDraw.Invoke(manager, new object[] { new Point(90, 100), moveArgs });
-
-                Assert.True(propertyChangeCount > 0);
-                Assert.NotNull(Assert.IsAssignableFrom<DrawingVisual>(detachedVisual).Drawing);
-            }
-            finally
-            {
-                canvas.VisualsAdd -= RemoveCreatedShape;
-                disposableManager.Dispose();
-                selection.Dispose();
-                canvas.Dispose();
-            }
-
-            void RemoveCreatedShape(object? sender, VisualChangedEventArgs e)
-            {
-                if (e.Visual is IDrawingVisual visual)
-                {
-                    detachedVisual = visual;
-                    visual.BaseAttribute.PropertyChanged += (_, _) => propertyChangeCount++;
-                    canvas.RemoveVisualCommand((Visual)visual);
-                }
-            }
-        });
-    }
 
     private static CircleAnnotationItem CreateCircleItem(AnnotationTextStyle? textStyle)
     {

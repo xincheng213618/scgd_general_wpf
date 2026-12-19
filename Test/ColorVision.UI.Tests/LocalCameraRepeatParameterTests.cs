@@ -262,8 +262,7 @@ public sealed class LocalCameraRepeatParameterTests
             typeof(DeviceCamera).GetField("<CameraBackend>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(Device, new CameraBackendState(true));
             Device.SysResourceModel = new SysResourceModel { Code = "LOCAL.CAMERA.REPEAT.TEST" };
-            var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
-            manager.DeviceServices = [Device];
+            var manager = new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher) { DeviceServices = [Device] };
             // Request preparation resolves this manager through GetInstance; avoid registering a test manager globally.
             typeof(ServiceManager).GetField("_copilotAgentExtensionRegistration", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(manager, this);
             ManagerField.SetValue(null, manager);

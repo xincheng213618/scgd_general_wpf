@@ -1,6 +1,5 @@
 using ColorVision.UI.Desktop.Settings;
 using Newtonsoft.Json.Linq;
-using System.Reflection;
 using System.Windows.Controls;
 
 namespace ColorVision.UI.Tests;
@@ -18,7 +17,7 @@ public sealed class SettingSearchProviderTests
             new() { Name = "Logging", Description = "Record diagnostic details", BindingName = nameof(UnreadSettings.Enabled), Source = values },
             new() { Name = "Advanced tools", Type = ConfigSettingType.TabItem, ViewType = typeof(UnconstructedPage) }
         ];
-        IReadOnlyList<ISearch> results = Build(metadata, _ => throw new InvalidOperationException("Indexing must not navigate."));
+        IReadOnlyList<ISearch> results = SettingSearchProvider.CreateItems(metadata, _ => throw new InvalidOperationException("Indexing must not navigate."));
 
         Assert.Equal(2, results.Count);
         Assert.Equal(0, values.Reads);
@@ -61,12 +60,6 @@ public sealed class SettingSearchProviderTests
                 Assert.Equal("[REDACTED]", token.Value<string>("PreviousValue"));
                 Assert.Equal("[REDACTED]", token.Value<string>("Value"));
             });
-    }
-
-    private static IReadOnlyList<ISearch> Build(IEnumerable<ConfigSettingMetadata> metadata, Action<string> navigate)
-    {
-        MethodInfo method = typeof(SettingSearchProvider).GetMethod("CreateItems", BindingFlags.Static | BindingFlags.NonPublic)!;
-        return (IReadOnlyList<ISearch>)method.Invoke(null, [metadata, navigate])!;
     }
 
     private sealed class UnreadSettings

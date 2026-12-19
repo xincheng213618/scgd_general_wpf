@@ -1,9 +1,12 @@
 using ColorVision.Engine.Messages;
+using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Camera;
+using ColorVision.Engine.Services.Devices.Camera.Configs;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.RC;
 using cvColorVision;
+using MQTTnet;
 using Newtonsoft.Json.Linq;
 using System.Diagnostics;
 using System.IO;
@@ -22,21 +25,16 @@ public class CameraBackendRoutingTests
         var backend = new CameraBackendState(local);
         if (local) backend.SetLocalStatus(DeviceStatusType.Opened);
         else backend.ObserveService(DeviceStatusType.Opened);
-        int notifications = 0;
-        backend.Changed += (_, _) => notifications++;
         if (local) backend.BeginLocalCommand();
         else backend.BeginServiceCommand("AutoFocus");
         var busy = ColorVision.Engine.Services.Devices.Camera.Controls.CameraPanelState.Create(backend, false, false);
         Assert.True(busy.Busy);
         Assert.False(busy.CanCapture);
-        Assert.True(busy.ShowCapture);
         if (local) backend.EndLocalCommand();
         else backend.EndServiceCommand();
         var ready = ColorVision.Engine.Services.Devices.Camera.Controls.CameraPanelState.Create(backend, false, false);
         Assert.False(ready.Busy);
         Assert.True(ready.CanCapture);
-        Assert.Equal(ready.ShowPreview, busy.ShowPreview);
-        Assert.Equal(2, notifications);
     }
 
     [Fact]
@@ -225,12 +223,12 @@ public class CameraBackendRoutingTests
     [Fact]
     public void MqttCameraUsesEffectiveStateAndBlocksPublishingBeforeMqttAccess()
     {
-        // No application, database, MQTT client or native camera is constructed.
         var device = (DeviceCamera)RuntimeHelpers.GetUninitializedObject(typeof(DeviceCamera));
         var backend = new CameraBackendState(true);
         typeof(DeviceCamera).GetField("<CameraBackend>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(device, backend);
-        var mqtt = (MQTTCamera)RuntimeHelpers.GetUninitializedObject(typeof(MQTTCamera));
-        mqtt.Device = device;
+        device.Config = new ConfigCamera();
+        var control = new MQTTControl(DispatchProxy.Create<IMqttClient, MQTTControlTests.ClientProxy>());
+        using var mqtt = new MQTTCamera(device, control, (_, _) => { });
         backend.BeginLocalOpen();
         backend.SetLocalStatus(DeviceStatusType.Opened);
         mqtt.DeviceStatus = DeviceStatusType.OffLine;

@@ -9,7 +9,6 @@ using ST.Library.UI.NodeEditor;
 using System.Net;
 using System.Net.Sockets;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 
 namespace ColorVision.UI.Tests;
 
@@ -129,8 +128,7 @@ public sealed class LocalSensorFlowTests
             {
                 previousConfig = ColorVision.UI.ConfigService.Instance;
                 TestEnvironment.SetConfig(new ColorVision.UI.ConfigHandler { IsAutoSave = false });
-                var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
-                manager.DeviceServices = [];
+                var manager = new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher);
                 managerField.SetValue(null, manager);
                 device = new DeviceSensor(new()
                 {

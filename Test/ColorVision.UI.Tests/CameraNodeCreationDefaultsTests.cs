@@ -5,6 +5,7 @@ using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Configs;
 using ColorVision.Engine.Services.PhyCameras;
+using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Templates;
 using FlowEngineLib;
@@ -84,13 +85,11 @@ public sealed class CameraNodeCreationDefaultsTests
             node.Create();
 
             Assert.True(CameraNodeCreationDefaults.InitializeFromCurrentCamera(node));
-            Assert.Equal(800f, Get<float>(node, "ExpTime"));
-            Assert.Equal(7f, Get<float>(node, "Gain"));
-            Assert.Equal(4, Get<int>(node, "AvgCount"));
-            Assert.Equal(CVImageFlipMode.XY, Get<CVImageFlipMode>(node, "FlipMode"));
-            string calibrationProperty = node is LocalCameraNode ? "CalibTempName" : "CaliTempName";
-            Assert.Equal("calibration-template", Get<string>(node, calibrationProperty));
             var effective = CameraNodeCreationDefaults.CaptureEffectiveDefaults(node);
+            Assert.Equal(7f, effective.Gain);
+            Assert.Equal(4, effective.AverageCount);
+            Assert.Equal(nameof(CVImageFlipMode.XY), effective.FlipMode);
+            Assert.Equal("calibration-template", effective.CalibrationTemplateName);
             Assert.Equal(camera.Camera.Code, effective.DeviceCode);
             Assert.Equal(new[] { 800f }, effective.ExposureMilliseconds);
         });
@@ -138,8 +137,6 @@ public sealed class CameraNodeCreationDefaultsTests
     }
 
     private static CameraAcquisitionDefaults NewDefaults() => new(800, 10, 20, 30, true, 7, 4, CVImageFlipMode.XY, "calibration-template");
-
-    private static T Get<T>(object node, string name) => (T)node.GetType().GetProperty(name)!.GetValue(node)!;
 }
 
 internal sealed class CurrentCameraDefaultsScope : IDisposable
@@ -167,12 +164,13 @@ internal sealed class CurrentCameraDefaultsScope : IDisposable
         Camera.Config = new ConfigCamera { Code = code, CameraMode = cvColorVision.CameraMode.CV_MODE, TakeImageMode = cvColorVision.TakeImageMode.Measure_Normal };
         Camera.SysResourceModel = new SysResourceModel { Code = code };
         var physical = (PhyCamera)RuntimeHelpers.GetUninitializedObject(typeof(PhyCamera));
+        physical.SysResourceModel = new SysResourceModel();
+        physical.Config = new ConfigPhyCamera();
         physical.CalibrationParams = [new("calibration-template", new CalibrationParam { Id = 42, Name = "calibration-template", CalibrationMode = "group1" })];
         physical.VisualChildren = [new GroupResource(new SysResourceModel { Name = "group1", Value = "{\"Gain\":7}" })];
-        typeof(DeviceCamera).GetField("_PhyCamera", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(Camera, physical);
+        Camera.PhyCamera = physical;
         DisplayConfigManager.Instance.Configs[code] = Display;
-        Manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
-        Manager.DeviceServices = [Camera];
+        Manager = new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher) { DeviceServices = [Camera] };
         ManagerField.SetValue(null, Manager);
     }
 

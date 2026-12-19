@@ -7,7 +7,6 @@ using ColorVision.Engine.Services.Devices.CfwPort;
 using ColorVision.Engine.Services.Devices.CfwPort.Local;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Configs;
-using ColorVision.UI;
 using cvColorVision;
 using Newtonsoft.Json;
 using System.Reflection;
@@ -57,8 +56,7 @@ public sealed class LocalCameraWheelBindingTests
             WpfTestHost.Invoke(() =>
             {
                 TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
-                var manager = (ServiceManager)RuntimeHelpers.GetUninitializedObject(typeof(ServiceManager));
-                manager.DeviceServices = [camera];
+                var manager = new ServiceManager(System.Windows.Threading.Dispatcher.CurrentDispatcher) { DeviceServices = [camera] };
                 services.SetValue(null, manager);
                 var cameras = (PhyCameraManager)RuntimeHelpers.GetUninitializedObject(typeof(PhyCameraManager));
                 cameras.PhyCameras = [];

@@ -1,8 +1,10 @@
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using cvColorVision;
+using MQTTnet;
 using ColorVision.Engine;
 using ColorVision.Engine.Messages;
+using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Configs;
 using System.Reflection;
@@ -90,9 +92,8 @@ public class LocalCameraOwnershipTests
         var config = new ConfigCamera { Code = "local-test", TakeImageMode = initialMode };
         using var session = new LocalCameraSession(native, backend, config);
         var device = CreateDevice(config, backend, session);
-        var mqtt = (MQTTCamera)RuntimeHelpers.GetUninitializedObject(typeof(MQTTCamera));
-        mqtt.Device = device;
-        // A publish would dereference its absent MQTT client. Only the local facade can succeed.
+        var control = new MQTTControl(DispatchProxy.Create<IMqttClient, MQTTControlTests.ClientProxy>());
+        using var mqtt = new MQTTCamera(device, control, (_, _) => { });
         async Task<MsgRecordState> Execute(Func<MsgRecord> start)
         {
             TaskCompletionSource<MsgRecordState> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);

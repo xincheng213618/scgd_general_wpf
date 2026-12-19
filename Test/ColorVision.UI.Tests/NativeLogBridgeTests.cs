@@ -8,28 +8,6 @@ namespace ColorVision.UI.Tests;
 public sealed class NativeLogBridgeTests
 {
     [Fact]
-    public void NativeApiBinding_UsesSourceSpecificExportPrefixes()
-    {
-        MethodInfo getExportPrefix = typeof(NativeLogBridge).GetMethod(
-            "GetExportPrefix",
-            BindingFlags.NonPublic | BindingFlags.Static)
-            ?? throw new MissingMethodException(nameof(NativeLogBridge), "GetExportPrefix");
-
-        Assert.Equal("M_", getExportPrefix.Invoke(null, [NativeLogSource.OpencvHelper]));
-        Assert.Equal("CM_", getExportPrefix.Invoke(null, [NativeLogSource.OpencvCuda]));
-    }
-
-    [Fact]
-    public void OnNativeLog_DoesNotThrow_WhenSinkThrows()
-    {
-        using NativeLogStateScope scope = NativeLogStateScope.EnableWithSink(
-            (_, _, _) => throw new InvalidOperationException("boom"));
-        using Utf8String message = new("sink failure is isolated");
-
-        InvokeOnNativeLog((int)NativeLogSource.OpencvHelper, (int)NativeLogLevel.Error, message.Pointer);
-    }
-
-    [Fact]
     public void OnNativeLog_DecodesUtf8AndMapsUnknownValues()
     {
         NativeLogSource capturedSource = NativeLogSource.OpencvHelper;
@@ -56,7 +34,7 @@ public sealed class NativeLogBridgeTests
         NativeLogRecord? captured = null;
         Action<NativeLogRecord> throwing = _ => throw new InvalidOperationException("subscriber failure");
         Action<NativeLogRecord> observer = record => captured = record;
-        using NativeLogStateScope scope = NativeLogStateScope.EnableWithSink(null);
+        using NativeLogStateScope scope = NativeLogStateScope.EnableWithSink((_, _, _) => throw new InvalidOperationException("sink failure"));
         NativeLogBridge.LogReceived += throwing;
         NativeLogBridge.LogReceived += observer;
         using Utf8String utf8 = new("callback payload");

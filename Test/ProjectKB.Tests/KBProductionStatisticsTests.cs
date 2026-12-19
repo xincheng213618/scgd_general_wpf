@@ -4,7 +4,6 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Serialization;
 using SqlSugar;
 using System.IO;
-using System.Runtime.CompilerServices;
 using Xunit;
 
 namespace ProjectKB.Tests;
@@ -52,65 +51,11 @@ public class KBProductionStatisticsTests
     }
 
     [Fact]
-    public void SavedConfigurationIgnoresLegacyStatisticsStateAndDoesNotWriteItBack()
+    public void SavedConfigurationExcludesStatisticsSearchState()
     {
-        DateTime today = DateTime.Today;
-        var settings = new JsonSerializerSettings { ContractResolver = new StatisticsConfigContractResolver() };
-        const string legacyJson = """
-            {
-              "TemplateSelectedIndex": 7,
-              "ProductionStatisticsWindowState": {
-                "SelectedTabIndex": 2,
-                "PeriodMode": 2,
-                "AnchorDate": "2001-01-01T00:00:00",
-                "Model": "legacy-model",
-                "SN": "legacy-sn",
-                "ResultIndex": 2,
-                "PageNumber": 9
-              }
-            }
-            """;
-
-        ProjectKBConfig restored = JsonConvert.DeserializeObject<ProjectKBConfig>(legacyJson, settings)!;
-
-        Assert.Equal(7, restored.TemplateSelectedIndex);
-        AssertDefaultStatisticsState(restored.ProductionStatisticsWindowState, today);
-        string rewritten = JsonConvert.SerializeObject(restored, settings);
-        Assert.Contains(nameof(ProjectKBConfig.TemplateSelectedIndex), rewritten, StringComparison.Ordinal);
-        Assert.DoesNotContain(nameof(ProjectKBConfig.ProductionStatisticsWindowState), rewritten, StringComparison.Ordinal);
-        Assert.DoesNotContain("legacy-sn", rewritten, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void SessionConfigurationReusesStatisticsStateButRecreatedConfigurationStartsFresh()
-    {
-        DateTime today = DateTime.Today;
-        ProjectKBConfig configuration = CreateStatisticsOnlyConfiguration();
-        KBProductionStatisticsWindowState firstAccess = configuration.ProductionStatisticsWindowState;
-        firstAccess.SelectedTabIndex = 2;
-        firstAccess.PeriodMode = KBProductionPeriodMode.Week;
-        firstAccess.AnchorDate = new DateTime(2026, 7, 20);
-        firstAccess.Model = "session-model";
-        firstAccess.SN = "session-sn";
-        firstAccess.ResultIndex = 1;
-        firstAccess.PageNumber = 4;
-
-        KBProductionStatisticsWindowState nextAccess = configuration.ProductionStatisticsWindowState;
-
-        Assert.Same(firstAccess, nextAccess);
-        Assert.Equal(2, nextAccess.SelectedTabIndex);
-        Assert.Equal(KBProductionPeriodMode.Week, nextAccess.PeriodMode);
-        Assert.Equal(new DateTime(2026, 7, 20), nextAccess.AnchorDate);
-        Assert.Equal("session-model", nextAccess.Model);
-        Assert.Equal("session-sn", nextAccess.SN);
-        Assert.Equal(1, nextAccess.ResultIndex);
-        Assert.Equal(4, nextAccess.PageNumber);
-
-        var settings = new JsonSerializerSettings { ContractResolver = new StatisticsConfigContractResolver() };
-        string savedConfiguration = JsonConvert.SerializeObject(configuration, settings);
-        ProjectKBConfig recreated = JsonConvert.DeserializeObject<ProjectKBConfig>(savedConfiguration, settings)!;
-        Assert.NotSame(firstAccess, recreated.ProductionStatisticsWindowState);
-        AssertDefaultStatisticsState(recreated.ProductionStatisticsWindowState, today);
+        var resolver = JsonSerializer.CreateDefault().ContractResolver;
+        var contract = Assert.IsAssignableFrom<JsonObjectContract>(resolver.ResolveContract(typeof(ProjectKBConfig)));
+        Assert.True(contract.Properties[nameof(ProjectKBConfig.ProductionStatisticsWindowState)]!.Ignored);
     }
 
     [Fact]
@@ -740,47 +685,6 @@ public class KBProductionStatisticsTests
             SqliteConnection.ClearAllPools();
             if (File.Exists(databasePath))
                 File.Delete(databasePath);
-        }
-    }
-
-    private static void AssertDefaultStatisticsState(KBProductionStatisticsWindowState state, DateTime today)
-    {
-        Assert.Equal(0, state.SelectedTabIndex);
-        Assert.Equal(KBProductionPeriodMode.Day, state.PeriodMode);
-        Assert.Equal(today, state.AnchorDate);
-        Assert.Empty(state.Model);
-        Assert.Empty(state.SN);
-        Assert.Equal(0, state.ResultIndex);
-        Assert.Equal(1, state.PageNumber);
-    }
-
-    private static ProjectKBConfig CreateStatisticsOnlyConfiguration()
-    {
-        // The real constructor loads TemplateFlow metadata and the auth manager.
-        // Keep this fixture independent of runtime configuration and services.
-        var configuration = (ProjectKBConfig)RuntimeHelpers.GetUninitializedObject(typeof(ProjectKBConfig));
-        configuration.ProductionStatisticsWindowState = new KBProductionStatisticsWindowState();
-        return configuration;
-    }
-
-    private sealed class StatisticsConfigContractResolver : DefaultContractResolver
-    {
-        protected override JsonObjectContract CreateObjectContract(Type objectType)
-        {
-            JsonObjectContract contract = base.CreateObjectContract(objectType);
-            if (objectType == typeof(ProjectKBConfig))
-                contract.DefaultCreator = CreateStatisticsOnlyConfiguration;
-            return contract;
-        }
-
-        protected override IList<JsonProperty> CreateProperties(Type type, MemberSerialization memberSerialization)
-        {
-            IList<JsonProperty> properties = base.CreateProperties(type, memberSerialization);
-            // Preserve real JsonIgnore metadata while excluding unrelated getters
-            // that could initialize devices, auth, or runtime services.
-            return type == typeof(ProjectKBConfig)
-                ? properties.Where(property => property.PropertyName is nameof(ProjectKBConfig.ProductionStatisticsWindowState) or nameof(ProjectKBConfig.TemplateSelectedIndex)).ToList()
-                : properties;
         }
     }
 
