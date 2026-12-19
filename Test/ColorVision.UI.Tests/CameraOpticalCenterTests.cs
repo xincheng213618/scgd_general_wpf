@@ -1,5 +1,4 @@
 using ColorVision.Core;
-using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Video;
@@ -11,7 +10,6 @@ using ColorVision.ImageEditor.Realtime;
 using ColorVision.ImageEditor.Tif;
 using Newtonsoft.Json;
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
 
@@ -127,20 +125,17 @@ public sealed class CameraOpticalCenterTests
 
     private sealed class PhysicalCameraScope : IDisposable
     {
-        private readonly SysResourceDao previous = SysResourceDao.Instance;
-        public string Root { get; } = Directory.CreateTempSubdirectory("cv-optical-").FullName;
+        private readonly CalibrationTestWorkspace workspace = new();
+        public string Root => workspace.Root;
         public PhyCamera Camera { get; }
 
         public PhysicalCameraScope(PhyCameraCfg config)
         {
-            SysResourceDao.Instance = new SysResourceDao(new LocalTemplateStore(Path.Combine(Root, "config.db")), () => false);
             var physical = new ConfigPhyCamera { CameraID = "test-camera", Code = "CAM-OPTICAL", CameraCfg = config };
             physical.FileServerCfg.FileBasePath = Root;
             var row = new SysResourceModel { Code = physical.Code, Type = (int)ServiceTypes.PhyCamera, Value = JsonConvert.SerializeObject(physical) };
             Assert.Equal(1, SysResourceDao.Instance.Save(row));
-            // Refresh requires only the physical model and storage, with no UI, services, SDK or View initialization.
-            Camera = (PhyCamera)RuntimeHelpers.GetUninitializedObject(typeof(PhyCamera));
-            Camera.SysResourceModel = row;
+            Camera = WpfTestHost.Invoke(() => new PhyCamera(row));
             Camera.Config = physical;
             Camera.VisualChildren = [];
             Directory.CreateDirectory(Path.Combine(Root, Camera.Code, "cfg"));
@@ -159,12 +154,6 @@ public sealed class CameraOpticalCenterTests
         public ImageOpticalCenter? ReadSavedCenter()
             => JsonConvert.DeserializeObject<ConfigPhyCamera>(SysResourceDao.Instance.GetById(Camera.Id)!.Value!)!.CameraCfg.GetOpticalCenter();
 
-        public void Dispose()
-        {
-            foreach (var resource in Camera.VisualChildren.OfType<CalibrationResource>())
-                CalibrationResource.CalibrationResources.Remove(resource);
-            SysResourceDao.Instance = previous;
-            Directory.Delete(Root, true);
-        }
+        public void Dispose() => workspace.Dispose();
     }
 }

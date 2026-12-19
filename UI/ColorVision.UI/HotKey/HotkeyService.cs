@@ -14,10 +14,6 @@ namespace ColorVision.UI.HotKey
         private static HotkeyService? _instance;
         private readonly Dictionary<string, HotKeys> _hotkeysById = new(StringComparer.OrdinalIgnoreCase);
         private readonly ObservableCollection<HotKeys> _hotKeys = new();
-        private readonly Func<Control, HotKeys, HotkeyRegistrationAttempt> _register;
-        private readonly Func<HotKeyConfig, Action, HotkeyPersistenceAttempt> _persist;
-        private readonly Func<HotKeyConfig> _getConfig;
-        private readonly Func<IEnumerable<Type>> _getProviderTypes;
         private readonly object _operationLock = new();
         private bool _isApplying;
         private int _captureDepth;
@@ -25,20 +21,7 @@ namespace ColorVision.UI.HotKey
 
         private Window? _hostWindow;
 
-        private HotkeyService()
-            : this(RegisterWithBackend, PersistConfiguration, () => HotKeyConfig.Instance)
-        {
-        }
-
-        internal HotkeyService(Func<Control, HotKeys, HotkeyRegistrationAttempt> register,
-            Func<HotKeyConfig, Action, HotkeyPersistenceAttempt> persist, Func<HotKeyConfig> getConfig,
-            Func<IEnumerable<Type>>? getProviderTypes = null)
-        {
-            _register = register ?? throw new ArgumentNullException(nameof(register));
-            _persist = persist ?? throw new ArgumentNullException(nameof(persist));
-            _getConfig = getConfig ?? throw new ArgumentNullException(nameof(getConfig));
-            _getProviderTypes = getProviderTypes ?? DiscoverProviderTypes;
-        }
+        private HotkeyService() { }
 
         public HotkeyApplyResult? LastCaptureRestoreResult { get; private set; }
         public HotkeyApplyResult? LastApplyResult { get; private set; }
@@ -64,7 +47,7 @@ namespace ColorVision.UI.HotKey
                     // Discover and read overrides before releasing a working set. A failed provider
                     // is isolated by TryCreateDefinitions; a failure of discovery itself leaves it intact.
                     List<HotkeyDefinition> definitions = DiscoverDefinitions().ToList();
-                    List<HotkeySetting> settings = _getConfig().Hotkeys.Select(CloneSetting).ToList();
+                    List<HotkeySetting> settings = HotKeyConfig.Instance.Hotkeys.Select(CloneSetting).ToList();
                     UnregisterAll();
                     _hostWindow = hostWindow;
                     ClearDefinitions();
@@ -124,7 +107,7 @@ namespace ColorVision.UI.HotKey
 
         public void ReloadSettings()
         {
-            ApplySettings(_getConfig().Hotkeys);
+            ApplySettings(HotKeyConfig.Instance.Hotkeys);
         }
 
         public List<HotKeys> CreateEditableHotKeys(bool useSavedSettings = false)
@@ -132,7 +115,7 @@ namespace ColorVision.UI.HotKey
             var editableHotKeys = HotKeys.Select(CreateEditableCopy).ToList();
             if (useSavedSettings)
             {
-                ApplySettings(editableHotKeys, CreateIdMap(editableHotKeys), _getConfig().Hotkeys);
+                ApplySettings(editableHotKeys, CreateIdMap(editableHotKeys), HotKeyConfig.Instance.Hotkeys);
             }
 
             return editableHotKeys;
@@ -348,7 +331,7 @@ namespace ColorVision.UI.HotKey
                 return new(null, "正在录入快捷键，请结束录入后重试。");
             try
             {
-                var attempt = _register(owner, hotKeys);
+                var attempt = RegisterWithBackend(owner, hotKeys);
                 hotKeys.Control = owner;
                 hotKeys.Registration = attempt.Registration;
                 hotKeys.IsRegistered = attempt.Registration?.IsRegistered == true;

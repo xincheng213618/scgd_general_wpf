@@ -15,8 +15,6 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private static readonly log4net.ILog Log = log4net.LogManager.GetLogger(typeof(FlowIncidentManagementWindow));
         private readonly HashSet<Task> serviceOperations = new();
         private readonly Func<FlowIncidentDetail, bool>? focusFlowNode;
-        private readonly bool autoLoad;
-        private readonly Func<long, Task<FlowIncidentDetail>>? detailLoader;
         private FlowIncidentService? service;
         private FlowIncidentQuery? appliedQuery;
         private FlowIncidentPage? currentPage;
@@ -28,14 +26,9 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private CopilotDynamicContextSession? copilotContextSession;
         private CopilotFlowIncidentContextSnapshot? copilotSelectionSnapshot;
 
-        internal FlowIncidentManagementWindow(
-            Func<FlowIncidentDetail, bool>? focusFlowNode = null,
-            bool autoLoad = true,
-            Func<long, Task<FlowIncidentDetail>>? detailLoader = null)
+        internal FlowIncidentManagementWindow(Func<FlowIncidentDetail, bool>? focusFlowNode = null)
         {
             this.focusFlowNode = focusFlowNode;
-            this.autoLoad = autoLoad;
-            this.detailLoader = detailLoader;
             InitializeComponent();
             Loaded += Window_Loaded;
             this.ApplyCaption();
@@ -45,8 +38,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         private async void Window_Initialized(object sender, EventArgs e)
         {
-            if (autoLoad)
-                await RefreshAsync();
+            await RefreshAsync();
         }
 
         private async Task RefreshAsync(
@@ -137,7 +129,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             var version = selectionVersion;
             if (IncidentDataGrid.SelectedItem
                 is not FlowIncidentListItem selected
-                || isClosed || service == null && detailLoader == null)
+                || isClosed || service == null)
             {
                 return;
             }
@@ -150,9 +142,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             try
             {
                 var capturedService = service;
-                FlowIncidentDetail detail =
-                    detailLoader != null ? await detailLoader(selected.IncidentId)
-                        : await RunServiceOperationAsync(() => capturedService!.GetDetail(selected.IncidentId));
+                FlowIncidentDetail detail = await RunServiceOperationAsync(() => capturedService.GetDetail(selected.IncidentId));
                 if (!IsCurrentSelection(version, selected.IncidentId)
                     || detail.Incident.Id != selected.IncidentId)
                     return;

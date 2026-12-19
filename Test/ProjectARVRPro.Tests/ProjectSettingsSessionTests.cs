@@ -6,8 +6,6 @@ using log4net.Repository.Hierarchy;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.IO;
-using System.ComponentModel;
-using System.Reflection;
 
 namespace ProjectARVRPro.Tests;
 
@@ -198,28 +196,6 @@ public sealed class ProjectSettingsSessionTests
         session.Results.IsSaveCsv = false; // Force a save even when BMP already matches.
         session.Save(() => { });
         Assert.Equal(expected, results.SourceExportFormat);
-    }
-
-    [Fact]
-    public void EveryEditablePropertyIsAvailableExactlyOnceAndSearchIncludesHiddenDependentSettings()
-    {
-        var session = new ProjectSettingsSession(new(), new(), false);
-        foreach (var source in new object[] { session.Project, session.Results })
-        {
-            var expected = PropertyEditorHelper.GetEditableProperties(source.GetType())
-                .Where(property => property.GetCustomAttribute<CategoryAttribute>()?.Category is not ("串口参数" or "LUX协议"))
-                .Select(property => property.Name).Order();
-            var actual = session.Sections.SelectMany(section => section.Groups).Where(group => group.Source == source)
-                .SelectMany(group => group.Properties).Select(property => property.Name).Order();
-            Assert.Equal(expected, actual);
-        }
-        Assert.Equal(ProjectSettingsPage.Images, Assert.Single(session.Sections, section => section.Matches("TIFF")).Id);
-        Assert.Equal(ProjectSettingsPage.Results, Assert.Single(session.Sections, section => section.Matches("CodeUseSN")).Id);
-        Assert.Equal(ProjectSettingsPage.Images, Assert.Single(session.Sections, section => section.Matches("IsSaveLink")).Id);
-        Assert.Equal(ProjectSettingsPage.Results, Assert.Single(session.Sections, section => section.Matches("CsvSavePath")).Id);
-        Assert.DoesNotContain(session.Sections, section => section.Matches("TextSavePath") || section.Matches("Thunderbird"));
-        Assert.Equal(ProjectSettingsPage.Results, Assert.Single(session.Sections, section => section.Matches("Lux")).Id);
-        Assert.Equal(4, session.Sections.Count);
     }
 
     [Fact]

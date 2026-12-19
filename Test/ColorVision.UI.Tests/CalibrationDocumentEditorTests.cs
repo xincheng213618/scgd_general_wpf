@@ -12,7 +12,6 @@ using System.Windows;
 
 namespace ColorVision.UI.Tests;
 
-[Collection(AuthorizationStateTestGroup.CollectionName)]
 public sealed class CalibrationDocumentEditorTests : IDisposable
 {
     private readonly Authorization previousAuthorization = Authorization.Instance;

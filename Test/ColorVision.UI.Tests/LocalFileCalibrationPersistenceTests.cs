@@ -9,7 +9,6 @@ using ColorVision.ImageEditor.Tif;
 using cvColorVision;
 using SqlSugar;
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
@@ -433,8 +432,7 @@ public sealed class LocalFileCalibrationPersistenceTests
 
     private static DeviceCalibration CreateOwner(int id, MySqlConnectedEndpoint? endpoint)
     {
-        var device = (DeviceCalibration)RuntimeHelpers.GetUninitializedObject(typeof(DeviceCalibration));
-        device.SysResourceModel = new SysResourceModel { Id = id, Code = "offline-calibration" };
+        var device = WpfTestHost.Invoke(() => new DeviceCalibration(new SysResourceModel { Id = id, Code = "offline-calibration" }));
         device.ResultDatabaseEndpoint = endpoint;
         return device;
     }

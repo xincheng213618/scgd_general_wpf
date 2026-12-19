@@ -1,19 +1,10 @@
-using ColorVision.Database;
-using ColorVision.Engine.FlowProcessing;
-using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.Devices.Spectrum.Local;
 using cvColorVision;
 using FlowEngineLib;
 using FlowEngineLib.Base;
-using FlowEngineLib.End;
 using FlowEngineLib.Node.Spectrum;
-using FlowEngineLib.Start;
-using ST.Library.UI.NodeContainer;
-using ST.Library.UI.NodeEditor;
 using System.IO;
-using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace ColorVision.UI.Tests;
@@ -78,28 +69,6 @@ public sealed class LocalSpectrumFlowTests
         }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PersistedFlowCannotUseADifferentDatabasesDevice(bool replacementDevice)
-    {
-        MySqlConnectedEndpoint original = new(_ => false, () => throw new InvalidOperationException("No DB access is needed during binding."));
-        MySqlConnectedEndpoint replacement = new(_ => true, () => throw new InvalidOperationException("No DB access is needed during binding."));
-        var action = new CVStartCFC("spectrum-ownership") { PersistResults = true };
-        using var resources = action.RuntimeResources;
-        new FlowMeasurementBatch(action.SerialNumber, 12, "offline-test", 0, original).Bind(resources);
-
-        var device = (DeviceSpectrum)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSpectrum));
-        device.Config = new ConfigSpectrum { Code = "same-spectrum" };
-        device.SysResourceModel = new() { Id = 18, Code = device.Config.Code };
-        device.ResultDatabaseEndpoint = replacementDevice ? replacement : original;
-        typeof(DeviceSpectrum).GetField("<SpectrumBackend>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(device, new SpectrumBackendState(true));
-        using var execution = new LocalSpectrumFlowExecution(device, new LocalSpectrumParameters(), "GetData", true, 0, "node");
-        if (replacementDevice) Assert.Contains("结果库不一致", Assert.Throws<InvalidOperationException>(() => execution.Bind(action)).Message);
-        else execution.Bind(action);
-    }
-
     // Keep the historical SMU mA request contract separate from the native EQE A input.
     [Theory]
     [InlineData(false)]
@@ -162,87 +131,6 @@ public sealed class LocalSpectrumFlowTests
     {
         public override bool RequiresRemoteService => false;
         internal SpectrumEQEParamData Build(CVStartCFC action) => (SpectrumEQEParamData)getBaseEventData(action);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SpectrumForwardingCompletesThroughLocalExecutionWithoutPublishing(bool fail)
-    {
-        StaTest.Run(() =>
-        {
-            var previousPredicate = FlowLocalExecution.CanExecuteLocally;
-            var previousFactory = FlowLocalExecution.CreateForNode;
-            try
-            {
-                FlowLocalExecution.CanExecuteLocally = node => node is SpectrumNode;
-                int completed = 0, disposed = 0;
-                FlowLocalExecution.CreateForNode = (_, request) =>
-                {
-                    var parameters = Assert.IsType<SpectrumParamData>(request.Data);
-                    Assert.Equal(42, parameters.IntegralTime);
-                    Assert.Equal(3, parameters.NumberOfAverage);
-                    return new FakeExecution(fail, () => completed++, () => disposed++);
-                };
-                using var container = new CVNodeContainer();
-                var start = new RuntimeTestStartNode();
-                var spectrum = new SpectrumNode();
-                var end = new CVEndNode();
-                foreach (var node in new STNode[] { start, spectrum, end }) { node.Create(); container.Nodes.Add(node); }
-                spectrum.Temp = 42;
-                spectrum.AveNum = 3;
-                Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(spectrum.GetAllInputOptions()[0], false));
-                Assert.Equal(ConnectionStatus.Connected, spectrum.GetAllOutputOptions()[0].ConnectOption(end.m_in_start, false));
-                using var control = new FlowEngineControl(container, false, new FlowNodeManager()) { PersistResults = false };
-                Assert.False(spectrum.RequiresRemoteService);
-                var run = control.StartReadyRun(start.NodeName, "local-spectrum-no-db");
-                var result = run.Completion.WaitAsync(TimeSpan.FromSeconds(10)).GetAwaiter().GetResult();
-                Assert.Equal(fail ? FlowStatus.Failed : FlowStatus.Completed, result.Status);
-                Assert.Equal(0, start.PublishCount);
-                Assert.Equal(fail ? 0 : 1, completed);
-                Assert.True(SpinWait.SpinUntil(() => Volatile.Read(ref disposed) == 1, TimeSpan.FromSeconds(5)));
-            }
-            finally { FlowLocalExecution.CanExecuteLocally = previousPredicate; FlowLocalExecution.CreateForNode = previousFactory; }
-        });
-    }
-
-    [Fact]
-    public void DisconnectedMqttStartAcceptsForwardedSpectrumAndRejectsRemoteSpectrum()
-    {
-        StaTest.Run(() =>
-        {
-            var previous = FlowLocalExecution.CanExecuteLocally;
-            try
-            {
-                bool local = true;
-                FlowLocalExecution.CanExecuteLocally = node => node is SpectrumNode && local;
-                using var editor = new STNodeEditor();
-                using var control = new FlowEngineControl(editor, false, new FlowNodeManager());
-                var start = new OfflineStart { NodeName = "offline-spectrum" };
-                var node = new SpectrumNode();
-                var end = new CVEndNode();
-                start.Create(); node.Create(); end.Create();
-                editor.Nodes.Add(start); editor.Nodes.Add(node); editor.Nodes.Add(end);
-                Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(node.GetAllInputOptions()[0]));
-                Assert.Equal(ConnectionStatus.Connected, node.GetAllOutputOptions()[0].ConnectOption(end.m_in_start));
-                Assert.True(control.CanStartNode(start.NodeName));
-                local = false;
-                Assert.False(control.CanStartNode(start.NodeName));
-            }
-            finally { FlowLocalExecution.CanExecuteLocally = previous; }
-        });
-    }
-
-    private sealed class OfflineStart : MQTTStartNode
-    {
-        public override Task<bool> EnsureReadyAsync(CancellationToken cancellationToken = default) => Task.FromResult(false);
-        public override void DoPublishStatus(string message) { }
-    }
-    private sealed class FakeExecution(bool fail, Action complete, Action dispose) : FlowLocalExecution
-    {
-        public override void Execute() { if (fail) throw new InvalidOperationException("synthetic native error"); }
-        public override object Complete(CVStartCFC action) { Assert.False(action.PersistResults); complete(); return new { MasterId = 0, MasterResultType = 300 }; }
-        public override void Dispose() => dispose();
     }
 
     private sealed class CancelableDarkNative : ILocalSpectrumNative

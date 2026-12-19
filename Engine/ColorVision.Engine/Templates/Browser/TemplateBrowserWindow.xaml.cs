@@ -54,16 +54,14 @@ public partial class TemplateBrowserWindow : Window
     internal Task OrderSaveTask { get; private set; } = Task.CompletedTask;
     private Point dragStart;
     private TemplateBase? dragItem;
-    internal FlowTemplateCoverService CoverService { get; }
 
-    internal TemplateBrowserWindow(ITemplate template, int selectedIndex, TemplateBrowserOptions options, FlowTemplateCoverService coverService, TemplateSetting? settings = null)
+    internal TemplateBrowserWindow(ITemplate template, int selectedIndex, TemplateBrowserOptions options)
     {
         this.options = options;
         this.template = template;
-        this.settings = settings ?? TemplateSetting.Instance;
+        settings = TemplateSetting.Instance;
         themeManager = ThemeManager.Current;
         editorSettings = ConfigService.Instance?.GetRequiredService<FlowEditorSettings>();
-        CoverService = coverService;
         string? loadFailure = null;
         try { template.Load(); }
         catch (Exception ex)
@@ -446,7 +444,7 @@ public partial class TemplateBrowserWindow : Window
     private void RefreshPreview()
     {
         if (isClosed || !previewVisible) { PreviewContent.Cancel(); return; }
-        _ = PreviewContent.ShowAsync(Selected, CoverService);
+        _ = PreviewContent.ShowAsync(Selected);
     }
 
     private async void Window_Closing(object? sender, CancelEventArgs e)
@@ -596,7 +594,7 @@ public partial class TemplateBrowserWindow : Window
             {
                 // Template reloads replace TemplateModel.Value without notifying its binding.
                 cover.GetBindingExpression(FlowTemplateCover.FlowProperty)?.UpdateTarget();
-                cover.Refresh(viewport, CoverService);
+                cover.Refresh(viewport);
             }
         });
     }

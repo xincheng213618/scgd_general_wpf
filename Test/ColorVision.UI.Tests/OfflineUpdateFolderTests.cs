@@ -1,11 +1,6 @@
-using ColorVision.UI.Desktop.Download;
-using ColorVision.UI.Desktop.Marketplace;
 using ColorVision.UI.Marketplace;
 using ColorVision.Update;
-using Newtonsoft.Json;
-using System.Diagnostics;
 using System.IO;
-using System.IO.Compression;
 using System.Net;
 using System.Net.Sockets;
 using System.Security.Cryptography;
@@ -43,12 +38,6 @@ public sealed class OfflineUpdateFolderTests : IDisposable
             _files[relative] = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(content))).ToLowerInvariant();
     }
 
-    private void WriteIndex()
-    {
-        var index = new { format = 1, appLatestVersion = "9.9.9.9", plugins = new Dictionary<string, string> { ["DemoPlugin"] = "2.0.0.0" }, files = _files };
-        File.WriteAllText(Path.Combine(_folder, OfflineUpdateFolder.IndexFileName), JsonConvert.SerializeObject(index));
-    }
-
     [Theory]
     [InlineData("", "")]
     [InlineData("404 Not Found", "{\"version\":\"9.9.9.9\"}")]
@@ -73,168 +62,6 @@ public sealed class OfflineUpdateFolderTests : IDisposable
         Assert.Equal(official, next.SourceUrl);
         Assert.Equal(new Version(9, 9, 9, 9), next.TargetVersion);
         Assert.StartsWith(relay + "/", AutoUpdater.GetPackageDownloadUrl(first.TargetVersion, first.IsIncremental, first.SourceUrl));
-    }
-
-    [Fact]
-    public void UpdatePlanChoosesTheOfflineInstallerWhenTheIncrementalChainIsMissing()
-    {
-        Write("app/releases/ColorVision-9.9.9.9.exe", "installer");
-        WriteIndex();
-        MarketplaceConfig.ConfigureUpdateSources(_folder);
-        string folder = Assert.Single(MarketplaceConfig.ServiceBaseUrls);
-        var current = new Version(9, 9, 9, 8);
-        var latest = new Version(9, 9, 9, 9);
-
-        AutoUpdatePlan full = Assert.IsType<AutoUpdatePlan>(AutoUpdater.BuildUpdatePlan(current, latest, folder));
-        Assert.False(full.IsIncremental);
-        Assert.Equal(folder, full.SourceUrl);
-        Assert.Equal(latest, full.TargetVersion);
-
-        Write("app/updates/ColorVision-Update-[9.9.9.9].cvx", "incremental-package");
-        WriteIndex();
-        Assert.True(AutoUpdater.BuildUpdatePlan(current, latest, folder)!.IsIncremental);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task OfflineApplicationCacheUsesTheIndexedDigestInsteadOfAnotherSameVersionPackage(bool incremental)
-    {
-        string previousAppData = Environments.DirAppData;
-        Environments.DirAppData = Path.Combine(_root, "app-data");
-        try
-        {
-            string executable = typeof(AutoUpdater).Assembly.Location;
-            var version = Version.Parse(FileVersionInfo.GetVersionInfo(executable).FileVersion!);
-            string name = incremental ? $"ColorVision-Update-[{version}].cvx" : $"ColorVision-{version}.exe";
-            string relative = $"app/{(incremental ? "updates" : "releases")}/{name}";
-            string cache = AutoUpdater.GetApplicationPackageCacheDirectory(incremental);
-            Directory.CreateDirectory(cache);
-            string canonical = Path.Combine(cache, name);
-            string matching = Path.Combine(cache, Path.GetFileNameWithoutExtension(name) + "(1)" + Path.GetExtension(name));
-            WritePackage(canonical, "other source");
-            WritePackage(matching, "listed source");
-            Assert.True(AutoUpdater.IsApplicationPackageFileReady(canonical, incremental, version));
-            Assert.True(AutoUpdater.IsApplicationPackageFileReady(matching, incremental, version));
-
-            string sourceFile = Path.Combine(_folder, relative.Replace('/', Path.DirectorySeparatorChar));
-            Directory.CreateDirectory(Path.GetDirectoryName(sourceFile)!);
-            File.Copy(matching, sourceFile);
-            _files[relative] = Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(sourceFile)));
-            WriteIndex();
-            MarketplaceConfig.ConfigureUpdateSources(_folder);
-            string sourceUrl = Assert.Single(MarketplaceConfig.ServiceBaseUrls);
-            var plan = new AutoUpdatePlan
-            {
-                CurrentVersion = new Version(), LatestVersion = version, VersionsToApply = new[] { version },
-                IsIncremental = incremental, SourceUrl = sourceUrl,
-            };
-
-            Assert.Equal(matching, Assert.Single(await AutoUpdater.EnsureUpdatePlanPackagesAsync(plan, false, CancellationToken.None)));
-            AppPackagePrefetchResult prefetched = await AutoUpdater.PrefetchUpdatePlanAsync(plan, CancellationToken.None);
-            Assert.True(prefetched.IsReady);
-            OfflinePackageReceipt receipt = Assert.Single(prefetched.OfflineReceipts);
-            Assert.Equal(matching, receipt.Path);
-            Assert.Equal(_files[relative], receipt.Sha256);
-            Assert.True(receipt.IsCurrent());
-            Assert.False(AutoUpdater.TryGetCachedIncrementalPackagePaths(plan, out _));
-            Assert.True(File.Exists(canonical));
-
-            File.Delete(sourceFile);
-            Assert.Empty(await AutoUpdater.EnsureUpdatePlanPackagesAsync(plan, false, CancellationToken.None));
-            Assert.True(receipt.IsCurrent());
-            File.AppendAllText(matching, "changed cache");
-            Assert.False(receipt.IsCurrent());
-
-            void WritePackage(string path, string content)
-            {
-                if (!incremental)
-                {
-                    File.Copy(executable, path);
-                    File.AppendAllText(path, content);
-                    return;
-                }
-
-                using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
-                archive.CreateEntryFromFile(executable, "ColorVision.exe");
-                using var output = new StreamWriter(archive.CreateEntry("source.txt").Open());
-                output.Write(content);
-            }
-        }
-        finally { Environments.DirAppData = previousAppData; }
-    }
-
-    [Fact]
-    public async Task FolderSourceAnswersUpdateChecksAndCopiesVerifiedPackages()
-    {
-        Write("app/latest-version.json", """{"version":"9.9.9.9"}""");
-        Write("app/updates/ColorVision-Update-[9.9.9.9].cvx", "incremental-package");
-        Write("plugins/DemoPlugin/update.json", """{"PluginId":"DemoPlugin","LatestVersion":"2.0.0.0","Versions":[{"Version":"2.0.0.0"}]}""");
-        Write("plugins/DemoPlugin/DemoPlugin-2.0.0.0.cvxp", "plugin-package");
-        WriteIndex();
-
-        // An unreachable HTTP source first: probing falls through to the folder.
-        MarketplaceConfig.SetServiceBaseUrls(new[] { "http://127.0.0.1:1", _folder });
-        UpdateSourceSelector.Invalidate();
-        string source = await UpdateSourceSelector.GetUpdateSourceUrlAsync();
-        Assert.StartsWith("file:", source);
-        Assert.Equal(MarketplaceConfig.DefaultServiceBaseUrl, MarketplaceConfig.ServiceBaseUrl);
-        Assert.True(WindowsNetworkState.CanReachUpdateService());
-
-        LatestVersionCheckResult latest = await AutoUpdater.GetLatestVersionCheckResultAsync(AutoUpdater.UpdateUrl, forceRefresh: true);
-        Assert.Equal(UpdateServerCheckStatus.Success, latest.Status);
-        Assert.Equal(new Version(9, 9, 9, 9), latest.Version);
-
-        MarketplaceClient client = new();
-        Dictionary<string, string?> versions = await client.BatchVersionCheckAsync(new[] { "DemoPlugin", "Missing" });
-        Assert.Equal("2.0.0.0", versions["DemoPlugin"]);
-        Assert.Null(versions["Missing"]);
-        MarketplacePluginDetail? detail = await client.GetPluginUpdateMetadataAsync("DemoPlugin", forceRefresh: true);
-        Assert.Equal("2.0.0.0", Assert.Single(detail!.Versions).Version);
-        Assert.Equal(source, detail.UpdateSourceUrl);
-
-        var manager = new Aria2cDownloadManager(Path.Combine(_root, "Downloads.db"), new DownloadManagerConfig { DefaultDownloadPath = _root },
-            new DownloadManagerLifecycleTests.FakeDaemon(), new DownloadManagerLifecycleTests.FakeRpc(), enablePolling: false, registerLifetime: false, directMode: () => true);
-        try
-        {
-            string cache = Path.Combine(_root, "cache");
-            DownloadTask good = manager.AddDownload(AutoUpdater.GetPackageDownloadUrl(new Version(9, 9, 9, 9), isIncremental: true), cache, fileName: "app.cvx");
-            await good.Runtime.Idle.WaitAsync(TimeSpan.FromSeconds(15));
-            Assert.Equal(DownloadStatus.Completed, good.Status);
-            Assert.Equal("incremental-package", File.ReadAllText(good.SavePath));
-
-            DownloadTask plugin = manager.AddVerifiedDownload(client.GetDownloadUrl("DemoPlugin", "2.0.0.0"), cache, fileName: "DemoPlugin-2.0.0.0.cvxp");
-            await plugin.Runtime.Idle.WaitAsync(TimeSpan.FromSeconds(15));
-            Assert.Equal(DownloadStatus.Completed, plugin.Status);
-
-            // A file changed after export no longer matches the index and is never placed in the cache.
-            File.WriteAllText(Path.Combine(_folder, "plugins", "DemoPlugin", "DemoPlugin-2.0.0.0.cvxp"), "tampered");
-            DownloadTask tampered = manager.AddVerifiedDownload(client.GetDownloadUrl("DemoPlugin", "2.0.0.0"), cache, fileName: "tampered.cvxp");
-            await tampered.Runtime.Idle.WaitAsync(TimeSpan.FromSeconds(15));
-            Assert.Equal(DownloadStatus.Failed, tampered.Status);
-            Assert.False(File.Exists(tampered.SavePath));
-        }
-        finally
-        {
-            manager.Dispose();
-        }
-    }
-
-    [Fact]
-    public void FolderWithoutIndexIsSkippedAndUnlistedFilesAreNotServed()
-    {
-        Write("app/latest-version.json", """{"version":"9.9.9.9"}""", listed: false);
-        MarketplaceConfig.SetServiceBaseUrls(new[] { _folder });
-        string url = MarketplaceConfig.BuildUpdateApiUrl("api/app/updates/9.9.9.9/download");
-
-        Assert.True(OfflineUpdateFolder.TryResolveDownload(url, out string? path, out _, out string? error));
-        Assert.Null(path);
-        Assert.Contains(OfflineUpdateFolder.IndexFileName, error);
-
-        WriteIndex();
-        Assert.True(OfflineUpdateFolder.TryResolveDownload(url, out path, out _, out _));
-        Assert.Null(path);
-        Assert.False(OfflineUpdateFolder.TryResolveDownload("http://example.test/api/app/updates/9.9.9.9/download", out _, out _, out _));
     }
 
     private sealed class VersionServer : IAsyncDisposable

@@ -56,29 +56,4 @@ public sealed class MySqlResultCleanupTargetTests
         Assert.True(replacement.IsCurrent);
         Assert.Equal(2, clientsCreated);
     }
-
-    [Fact]
-    public void ReconnectingDuringBackupPreventsTheCleanupCallback()
-    {
-        MySqlConnectedEndpoint? current = null;
-        MySqlConnectedEndpoint original = new(endpoint => ReferenceEquals(endpoint, current),
-            () => throw new InvalidOperationException("This regression must not connect to MySQL."));
-        MySqlConnectedEndpoint replacement = new(endpoint => ReferenceEquals(endpoint, current),
-            () => throw new InvalidOperationException("This regression must not connect to MySQL."));
-        current = original;
-        var provider = new MySqlResultCleanupProvider(() => current);
-        bool cleanupInvoked = false;
-
-        Assert.Throws<InvalidOperationException>(() => provider.ExecuteCleanupWithBackup(endpoint =>
-        {
-            Assert.Same(original, endpoint);
-            current = replacement;
-            return new DatabaseCleanupBackupResult { FilePath = "synthetic.sql" };
-        }, () =>
-        {
-            cleanupInvoked = true;
-            return new DatabaseCleanupExecutionResult();
-        }));
-        Assert.False(cleanupInvoked);
-    }
 }

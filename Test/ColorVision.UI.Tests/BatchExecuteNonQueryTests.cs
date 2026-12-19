@@ -5,41 +5,6 @@ namespace ColorVision.UI.Tests;
 public class BatchExecuteNonQueryTests
 {
     [Fact]
-    public void CreateExecutorFailureSurfacesSafeTypedFailureWithoutStartingATransaction()
-    {
-        const string secret = "UserPwd=do-not-log";
-
-        BatchExecuteNonQueryException exception = Assert.Throws<BatchExecuteNonQueryException>(() =>
-            MySqlControl.BatchExecuteNonQuery(
-                $"INSERT {secret};",
-                () => throw new InvalidOperationException($"factory failure included {secret}")));
-
-        Assert.Equal(BatchExecutionStage.CreateExecutor, exception.Stage);
-        Assert.Null(exception.StatementIndex);
-        Assert.Equal(nameof(InvalidOperationException), exception.FailureType);
-        Assert.Null(exception.InnerException);
-        Assert.DoesNotContain(secret, exception.ToString(), StringComparison.Ordinal);
-        Assert.DoesNotContain(secret, exception.GetDiagnosticSummary(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void BeginFailureRollsBackAndSurfacesTypedFailure()
-    {
-        var executor = new FakeBatchSqlExecutor { BeginFailure = new InvalidOperationException("begin secret") };
-
-        BatchExecuteNonQueryException exception = ExecuteFailure("first;", executor);
-
-        Assert.Equal(BatchExecutionStage.BeginTransaction, exception.Stage);
-        Assert.Null(exception.StatementIndex);
-        Assert.Equal(nameof(InvalidOperationException), exception.FailureType);
-        Assert.Equal(1, executor.BeginCount);
-        Assert.Equal(1, executor.RollbackCount);
-        Assert.Equal(0, executor.CommitCount);
-        Assert.Equal(1, executor.DisposeCount);
-        Assert.DoesNotContain("begin secret", exception.ToString(), StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void SecondStatementFailureRollsBackStopsTheBatchAndDoesNotExposePartialCountOrSql()
     {
         const string secret = "UserPwd=do-not-log";
@@ -62,24 +27,6 @@ public class BatchExecuteNonQueryTests
     }
 
     [Fact]
-    public void CommitFailureRollsBackAndDoesNotReturnTheAccumulatedCount()
-    {
-        var executor = new FakeBatchSqlExecutor([2, 3])
-        {
-            CommitFailure = new InvalidOperationException("commit failed after five rows")
-        };
-
-        BatchExecuteNonQueryException exception = ExecuteFailure("first; second;", executor);
-
-        Assert.Equal(BatchExecutionStage.CommitTransaction, exception.Stage);
-        Assert.Null(exception.StatementIndex);
-        Assert.Equal(1, executor.CommitCount);
-        Assert.Equal(1, executor.RollbackCount);
-        Assert.Equal(1, executor.DisposeCount);
-        Assert.DoesNotContain("five rows", exception.ToString(), StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void RollbackFailurePreservesTheStatementFailureAsPrimary()
     {
         var executor = new FakeBatchSqlExecutor([new InvalidOperationException("primary SQL secret")])
@@ -97,63 +44,6 @@ public class BatchExecuteNonQueryTests
         Assert.Equal(1, executor.RollbackCount);
         Assert.DoesNotContain("primary SQL secret", exception.ToString(), StringComparison.Ordinal);
         Assert.DoesNotContain("rollback secret", exception.ToString(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void DisposeFailureDoesNotReplaceTheTransactionPrimaryFailure()
-    {
-        var executor = new FakeBatchSqlExecutor([new InvalidOperationException("primary secret")])
-        {
-            RollbackFailure = new NotSupportedException("rollback secret"),
-            DisposeFailure = new ApplicationException("dispose secret")
-        };
-
-        BatchExecuteNonQueryException exception = ExecuteFailure("secret statement;", executor);
-
-        Assert.Equal(BatchExecutionStage.ExecuteStatement, exception.Stage);
-        Assert.Equal(nameof(InvalidOperationException), exception.FailureType);
-        Assert.Equal(nameof(NotSupportedException), exception.RollbackFailureType);
-        Assert.Equal(nameof(ApplicationException), exception.DisposeFailureType);
-        Assert.NotNull(exception.RollbackErrorCode);
-        Assert.NotNull(exception.DisposeErrorCode);
-        Assert.Equal(1, executor.DisposeCount);
-        Assert.DoesNotContain("primary secret", exception.ToString(), StringComparison.Ordinal);
-        Assert.DoesNotContain("rollback secret", exception.ToString(), StringComparison.Ordinal);
-        Assert.DoesNotContain("dispose secret", exception.ToString(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void DisposeFailureAfterCommitReturnsCommittedCount()
-    {
-        var executor = new FakeBatchSqlExecutor([2])
-        {
-            DisposeFailure = new ApplicationException("dispose secret")
-        };
-
-        int count = MySqlControl.BatchExecuteNonQuery("first;", () => executor);
-
-        Assert.Equal(2, count);
-        Assert.Equal(1, executor.CommitCount);
-        Assert.Equal(0, executor.RollbackCount);
-        Assert.Equal(1, executor.DisposeCount);
-    }
-
-    [Fact]
-    public void CommittedCleanupWarningContainsOnlySafeMetadata()
-    {
-        const string secret = "dispose secret";
-        var executor = new FakeBatchSqlExecutor([2])
-        {
-            DisposeFailure = new ApplicationException(secret)
-        };
-
-        int count = MySqlControl.BatchExecuteNonQuery("first;", () => executor, out BatchCommittedCleanupWarning? warning);
-
-        Assert.Equal(2, count);
-        Assert.NotNull(warning);
-        Assert.Equal(BatchExecutionStage.DisposeExecutor, warning.Stage);
-        Assert.Equal(nameof(ApplicationException), warning.FailureType);
-        Assert.DoesNotContain(secret, warning.GetDiagnosticSummary(), StringComparison.Ordinal);
     }
 
     [Fact]

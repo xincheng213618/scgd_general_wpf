@@ -1,10 +1,7 @@
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.OpticCenter;
-using System.Collections.ObjectModel;
 using System.IO;
-using System.Reflection;
-using System.Runtime.CompilerServices;
 
 namespace ProjectARVRPro.Tests;
 
@@ -18,34 +15,17 @@ public sealed class SavedResultCsvIdentityTests
         var current = new OpticCenterProcess { Config = new() { Key = "Today" } };
         ProjectARVRReuslt step = CreateStep("OptionalVendor.SavedOpticProcessor");
         var mapping = new ProcessMeta { FlowTemplate = step.Model, Process = current };
-        const BindingFlags fields = BindingFlags.Instance | BindingFlags.NonPublic;
-        var manager = (ProcessManager)RuntimeHelpers.GetUninitializedObject(typeof(ProcessManager));
-        typeof(ProcessManager).GetField("<ProcessGroups>k__BackingField", fields)!
-            .SetValue(manager, new ObservableCollection<ProcessGroup>());
-        typeof(ProcessManager).GetField("<ResultParserMetas>k__BackingField", fields)!
-            .SetValue(manager, new ObservableCollection<ProcessMeta> { mapping });
-        FieldInfo singleton = typeof(ProcessManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
-        object? previous = singleton.GetValue(null);
+        // The compatible viewer can read this payload with the current mapping. Its CSV key would be wrong.
+        IProcess? compatibility = ResultProcessResolver.Resolve(step, [template], [mapping]);
+        Assert.Same(current, compatibility);
+        Assert.Equal("Today", Assert.Single(compatibility!.GetObjectiveCsvRows(step)).TestScreen);
 
-        try
-        {
-            singleton.SetValue(null, manager);
-            // The compatible viewer can read this payload with the current mapping. Its CSV key would be wrong.
-            IProcess? compatibility = ResultProcessResolver.Resolve(step, [template], manager.GetResultProcessMappings());
-            Assert.Same(current, compatibility);
-            Assert.Equal("Today", Assert.Single(compatibility!.GetObjectiveCsvRows(step)).TestScreen);
+        var reader = new ProjectARVRResultCsvExporter.FlowCsvReader([template]);
 
-            var reader = new ProjectARVRResultCsvExporter.FlowCsvReader([template]);
-
-            Assert.Empty(reader.CollectRows([step]));
-            Assert.Empty(reader.CollectMetrics([step], out _));
-            Assert.Equal("SN-ARCHIVE", step.SN);
-            Assert.Equal("OptionalVendor.SavedOpticProcessor", step.ProcessTypeFullName);
-        }
-        finally
-        {
-            singleton.SetValue(null, previous);
-        }
+        Assert.Empty(reader.CollectRows([step]));
+        Assert.Empty(reader.CollectMetrics([step], out _));
+        Assert.Equal("SN-ARCHIVE", step.SN);
+        Assert.Equal("OptionalVendor.SavedOpticProcessor", step.ProcessTypeFullName);
     }
 
     [Fact]

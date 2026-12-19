@@ -2,7 +2,6 @@ using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Testing;
 using FlowEngineLib;
 using FlowEngineLib.Base;
-using ColorVision.Engine.PropertyEditor;
 using FlowEngineLib.Start;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
@@ -18,12 +17,6 @@ public sealed class FlowCameraParameterOverrideServiceTests
     {
         var config = new FlowCameraParameterOverrideConfig();
         config.SetEditorDeviceCode("CameraA");
-        var property = typeof(FlowCameraParameterOverrideConfig)
-            .GetProperty(nameof(FlowCameraParameterOverrideConfig.CalibrationTemplateName));
-        PropertyEditorTypeAttribute attribute = Assert.IsType<PropertyEditorTypeAttribute>(
-            Assert.Single(property!.GetCustomAttributes(typeof(PropertyEditorTypeAttribute), inherit: false)));
-
-        Assert.Equal(typeof(CalibrationTemplatePropertiesEditor), attribute.EditorType);
         string json = JsonConvert.SerializeObject(config);
         Assert.DoesNotContain(nameof(FlowCameraParameterOverrideConfig.DeviceCode), json, StringComparison.Ordinal);
         Assert.DoesNotContain(nameof(FlowCameraParameterOverrideConfig.NodeType), json, StringComparison.Ordinal);

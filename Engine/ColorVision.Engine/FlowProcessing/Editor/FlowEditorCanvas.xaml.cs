@@ -100,13 +100,9 @@ namespace ColorVision.Engine.FlowProcessing.Editor
             CommandManager.InvalidateRequerySuggested();
         }
 
-        public FlowEditorCanvas() : this(ConfigService.Instance?.GetRequiredService<FlowEditorSettings>() ?? new FlowEditorSettings())
+        public FlowEditorCanvas()
         {
-        }
-
-        internal FlowEditorCanvas(FlowEditorSettings settings)
-        {
-            _settings = settings;
+            _settings = ConfigService.Instance?.GetRequiredService<FlowEditorSettings>() ?? new FlowEditorSettings();
             _themeManager = ThemeManager.Current;
             InitializeComponent();
             ConfigurationViewButton.Content = GetInspectorText("Flow_NodeInspector_Configuration");

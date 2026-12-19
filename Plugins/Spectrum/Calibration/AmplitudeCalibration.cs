@@ -1,3 +1,4 @@
+using cvColorVision;
 using Spectrum.Calibration.Correction;
 using System.IO;
 
@@ -31,7 +32,7 @@ internal sealed class AmplitudeCalibration
         token.ThrowIfCancellationRequested();
         if (!CanCapture()) return SpectrometerManager.CalibrationUnavailable;
         float[] values = new float[SpectrumMeasurementSession.Capacity];
-        int result = device.CaptureRaw(device.Handle, time, average, values, out int count);
+        int result = Spectrometer.CaptureRawSamples(device.Handle, time, average, values, out int count);
         if (result != 1) return result;
         token.ThrowIfCancellationRequested();
         if (count <= 0 || count > values.Length)

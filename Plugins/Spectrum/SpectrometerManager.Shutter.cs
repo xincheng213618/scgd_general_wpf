@@ -1,4 +1,5 @@
 using ColorVision.Engine.Services.Devices.Spectrum;
+using cvColorVision;
 
 namespace Spectrum;
 
@@ -58,7 +59,7 @@ public partial class SpectrometerManager
                 throw new InvalidOperationException(DisplayText.Format($"快门指令 {command} 未确认。{shutter.LastErrorMessage}"));
             restoreRequired = command != light;
             EnsureCurrent();
-            int status = CaptureRaw(handle, time, average, samples, out int count);
+            int status = Spectrometer.CaptureRawSamples(handle, time, average, samples, out int count);
             EnsureCurrent();
             if (status != 1)
                 throw new InvalidOperationException(DisplayText.Format($"快门检测采样失败，错误码 {status}。"));

@@ -11,7 +11,7 @@ public sealed class FlowTemplateManagerWindow : TemplateBrowserWindow
     public FlowTemplateManagerWindow(TemplateFlow template, int selectedIndex = 0)
         : base(template, selectedIndex, new TemplateBrowserOptions(Properties.Resources.Flow, true,
             item => template.Save((TemplateModel<FlowParam>)item),
-            item => PostProcessManager.BindLegacyTemplatesBeforeRename((TemplateModel<FlowParam>)item)), FlowTemplateCoverService.Shared)
+            item => PostProcessManager.BindLegacyTemplatesBeforeRename((TemplateModel<FlowParam>)item)))
     {
         var unavailable = TemplateFlow.UnavailableLocalTemplates;
         if (unavailable.Count == 0)

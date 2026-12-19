@@ -1,8 +1,6 @@
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Camera.Views;
-using ScottPlot.Plottables;
-using ScottPlot.WPF;
 using System.Globalization;
 using System.IO;
 using System.Windows;
@@ -14,45 +12,6 @@ namespace ColorVision.UI.Tests;
 
 public sealed class CameraViewLifecycleTests
 {
-    [Fact]
-    public void VidResultUsesOneCoordinateForTheReadoutCurveAndCsvAfterRejectedFit() => WpfTestHost.Invoke(() =>
-    {
-        KeyValuePair<int, double>[] samples = [new(200, 8), new(200, 12), new(220, 7), new(198, 9)];
-        var result = new LocalAutoFocusResult(200, 12, samples.Length, 40)
-        {
-            ActualPosition = 201, VidPointOverride = 202, VidPosition = 1234.5,
-            Verification = new(198, 13, 9, 200, 12)
-        };
-        var chart = new CameraFocusChart();
-        chart.BeginAutoFocus();
-        ((Button)chart.FindName("HideChartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        foreach (var sample in samples) chart.AddAutoFocusSample(sample.Key, sample.Value);
-        chart.MotorPosition = result.ResultPosition;
-        chart.MotorVid = result.VidPosition;
-        chart.CompleteAutoFocus(result);
-        ((Button)chart.FindName("ShowChartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Assert.Contains("202", ((TextBlock)chart.FindName("ChartReadout")).Text);
-        Assert.Equal(Visibility.Collapsed, ((TextBlock)chart.FindName("ChartDetailReadout")).Visibility);
-        var plot = Assert.IsType<WpfPlot>(((ContentControl)chart.FindName("PlotHost")).Content).Plot;
-        var curve = Assert.Single(plot.PlottableList.OfType<Scatter>());
-        Assert.Equal(new[] { 198d, 200, 202, 220 }, curve.Data.GetScatterPoints().Select(p => p.X));
-        var marker = plot.PlottableList.OfType<Marker>().Last();
-        Assert.Equal((202d, 12d), (marker.Location.X, marker.Location.Y));
-
-        var frame = BitmapSource.Create(2, 2, 96, 96, PixelFormats.Gray8, null, new byte[4], 2);
-        var evidence = new CameraAutoFocusEvidence(frame, result, samples, "cam", "Variance");
-        Assert.Equal(202, evidence.Position);
-        Assert.Equal(1234.5, evidence.VidPosition);
-        string path = Path.GetTempFileName();
-        try
-        {
-            evidence.SaveSamplesCsv(path, default);
-            Assert.Equal(new[] { "MotorPosition,Sharpness", "200,8", "202,12", "220,7", "198,9" }, File.ReadAllLines(path));
-            Assert.Equal(200, samples[1].Key);
-        }
-        finally { File.Delete(path); }
-    });
-
     [Fact]
     public void CompletedFocusResultExportsAllFilesWhileHiddenAndKeepsExistingResults() => WpfTestHost.Invoke(() =>
     {

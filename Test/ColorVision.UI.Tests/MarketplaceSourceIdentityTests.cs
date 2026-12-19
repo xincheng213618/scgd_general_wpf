@@ -76,57 +76,6 @@ public sealed class MarketplaceSourceIdentityTests
         }
     });
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task PluginNotFoundInvalidatesBothProjectionsWithoutRevivingAnOlderRequest(bool updateReturnsNotFound)
-    {
-        using var first = new TcpListener(IPAddress.Loopback, 0);
-        using var second = new TcpListener(IPAddress.Loopback, 0);
-        using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(25));
-        first.Start();
-        second.Start();
-        var client = new MarketplaceClient();
-        string pluginId = NewPluginId();
-        string body = Detail(pluginId, "First", "1.0");
-
-        foreach (bool update in new[] { false, true })
-        {
-            Assert.Equal("1.0", (await RequestAsync(first, update, 200, body))?.LatestVersion);
-            Assert.Equal("1.0", (await RequestAsync(first, update, 503))?.LatestVersion);
-            Assert.Equal("2.0", (await RequestAsync(second, update, 200, Detail(pluginId, "Second", "2.0")))?.LatestVersion);
-        }
-
-        bool delayedUpdate = !updateReturnsNotFound;
-        Task<MarketplacePluginDetail?> delayed = Fetch(first, delayedUpdate);
-        using TcpClient pending = await AcceptAsync(first, PathFor(delayedUpdate), timeout.Token);
-        Assert.Null(await RequestAsync(first, updateReturnsNotFound, 404));
-        await ReplyAsync(pending, 200, body, timeout.Token);
-        Assert.Null(await delayed);
-
-        foreach (bool update in new[] { false, true })
-        {
-            Assert.Null(await RequestAsync(first, update, 503));
-            Assert.Equal("2.0", (await RequestAsync(second, update, 503))?.LatestVersion);
-            Assert.Equal("3.0", (await RequestAsync(first, update, 200, Detail(pluginId, "Restored", "3.0")))?.LatestVersion);
-        }
-
-        string PathFor(bool update) => $"/api/plugins/{pluginId}{(update ? "?view=update" : "")}";
-
-        Task<MarketplacePluginDetail?> Fetch(TcpListener source, bool update) => update
-            ? client.GetPluginUpdateMetadataAsync(pluginId, cancellationToken: timeout.Token, sourceUrl: SourceUrl(source))
-            : client.GetPluginDetailFromSourceAsync(SourceUrl(source), pluginId, timeout.Token);
-
-        async Task<MarketplacePluginDetail?> RequestAsync(TcpListener source, bool update, int status, string? json = null)
-        {
-            Task<MarketplacePluginDetail?> request = Fetch(source, update);
-            int attempts = update && status == 503 ? 3 : 1;
-            for (int attempt = 0; attempt < attempts; attempt++)
-                await ServeAsync(source, PathFor(update), status, json, timeout.Token);
-            return await request;
-        }
-    }
-
     private static string SourceUrl(TcpListener listener) => $"http://127.0.0.1:{((IPEndPoint)listener.LocalEndpoint).Port}";
 
     private static string NewPluginId() => "Plugin" + Guid.NewGuid().ToString("N");

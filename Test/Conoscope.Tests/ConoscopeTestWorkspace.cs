@@ -1,9 +1,6 @@
-using System.Windows.Threading;
 using ColorVision.UI;
 using Conoscope.Core;
-using OpenCvSharp;
 using System.Globalization;
-using System.Reflection;
 
 namespace Conoscope.Tests;
 
@@ -40,52 +37,6 @@ internal static class ConoscopeTestWorkspace
         }
         finally { ConfigService.SetInstance(previous); }
     }, timeoutSeconds: 90);
-
-    internal static Task WithImage(Action<ConoscopeView> check) => Run(() =>
-    {
-        using ConoscopeView view = new();
-        foreach (string channel in new[] { nameof(ConoscopeDocument.X), nameof(ConoscopeDocument.Y), nameof(ConoscopeDocument.Z) })
-            SetDocumentProperty(view, channel, new Mat(240, 240, MatType.CV_32FC1, Scalar.All(1)));
-        view.XMat!.Set(120, 180, 2f);
-        check(view);
-    });
-
-    internal static void WaitForLoad(ConoscopeView view, Action start, Action? completed = null)
-    {
-        var document = Document(view);
-        DispatcherFrame frame = new();
-        DispatcherTimer timeout = new() { Interval = TimeSpan.FromSeconds(10) };
-        timeout.Tick += (_, _) => frame.Continue = false;
-        EventHandler observe = (_, _) =>
-        {
-            if (document.IsLoading) return;
-            completed?.Invoke();
-            frame.Continue = false;
-        };
-        document.LoadStateChanged += observe;
-        try
-        {
-            SynchronizationContext? previous = SynchronizationContext.Current;
-            SynchronizationContext.SetSynchronizationContext(null);
-            try { start(); }
-            finally { SynchronizationContext.SetSynchronizationContext(previous); }
-            if (!document.IsLoading) return;
-            timeout.Start();
-            Dispatcher.PushFrame(frame);
-            Assert.False(document.IsLoading, "Conoscope view did not finish loading.");
-        }
-        finally
-        {
-            timeout.Stop();
-            document.LoadStateChanged -= observe;
-        }
-    }
-
-    internal static ConoscopeDocument Document(ConoscopeView view) =>
-        (ConoscopeDocument)typeof(ConoscopeView).GetField("document", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(view)!;
-
-    internal static void SetDocumentProperty(ConoscopeView view, string name, object value) =>
-        typeof(ConoscopeDocument).GetProperty(name)!.SetValue(Document(view), value);
 
     private sealed class MemoryConfig : IConfigService
     {

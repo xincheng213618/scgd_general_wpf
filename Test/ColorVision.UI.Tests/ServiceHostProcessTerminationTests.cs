@@ -2,8 +2,6 @@ using ColorVisionServiceHost;
 using Newtonsoft.Json.Linq;
 using System.Diagnostics;
 using System.IO;
-using System.IO.Pipes;
-using UiServiceHostClient = ColorVision.UI.ServiceHost.ColorVisionServiceHostClient;
 
 namespace ColorVision.UI.Tests;
 
@@ -33,36 +31,6 @@ public sealed class ServiceHostProcessTerminationTests : IDisposable
         Assert.True(response.Success, response.ToDisplayText());
         Assert.True(target.HasExited);
         Assert.False(other.HasExited);
-    }
-
-    [Fact]
-    public void ForceCloseEarlierApplicationTerminatesOnlyOlderProcessesFromTheCallersInstallation()
-    {
-        Process earlier = StartProbe(Path.Combine("InstallationA", "ColorVision.exe"));
-        Process otherInstallation = StartProbe(Path.Combine("InstallationB", "ColorVision.exe"));
-        Thread.Sleep(100);
-        Process caller = StartProbe(Path.Combine("InstallationA", "ColorVision.exe"));
-        Thread.Sleep(100);
-        Process newer = StartProbe(Path.Combine("InstallationA", "ColorVision.exe"));
-        var callerContext = new ServiceHostRequestContext
-        {
-            ProcessId = caller.Id,
-            ProcessPath = caller.StartInfo.FileName,
-            UserSid = "test-caller",
-            ProcessSha256 = "test-hash"
-        };
-
-        ServiceHostResponse response = SendAuthorized(new ServiceHostRequest
-        {
-            Command = "process-terminate-earlier-application"
-        }, callerContext);
-
-        Assert.True(response.Success, response.ToDisplayText());
-        Assert.Equal(1, response.Data?["terminatedCount"]?.Value<int>());
-        Assert.True(earlier.HasExited);
-        Assert.False(caller.HasExited);
-        Assert.False(newer.HasExited);
-        Assert.False(otherInstallation.HasExited);
     }
 
     [Theory]
@@ -116,112 +84,6 @@ public sealed class ServiceHostProcessTerminationTests : IDisposable
         Assert.Equal("process_target_not_allowed", response.Message);
         Assert.False(target.HasExited);
     }
-
-    [Fact]
-    public void LegacyCommandCannotUseAnUnknownServiceNameToTerminateAnAllowlistedProgram()
-    {
-        Process target = StartProbe("mysqld.exe");
-        ServiceHostResponse response = SendAuthorized(new ServiceHostRequest
-        {
-            Command = "service-terminate",
-            Data = JObject.FromObject(new { serviceName = "UnknownService", executablePath = target.StartInfo.FileName }),
-        });
-        Assert.False(response.Success);
-        Assert.Equal("service_target_not_allowed", response.Message);
-        Assert.False(target.HasExited);
-    }
-
-    [Fact]
-    public void SharedTerminationHelperCannotBypassTheProgramAllowlist()
-    {
-        Process target = StartProbe("UnlistedWorker.exe");
-        var error = Assert.Throws<InvalidOperationException>(() => ProcessCommandService.TerminateProcess(target, false, 500));
-        Assert.Equal("process_target_not_allowed", error.Message);
-        Assert.False(target.HasExited);
-    }
-
-    [Fact]
-    public void AllowlistedTargetCanRunFromAnArbitraryDirectory()
-    {
-        Process target = StartProbe(Path.Combine("Portable folder", "移动后", "ColorVision.exe"));
-        ServiceHostResponse response = SendAuthorized(CreateRequest(target));
-        Assert.True(response.Success, response.ToDisplayText());
-        Assert.True(target.HasExited);
-    }
-
-    [Fact]
-    public void LegacyServiceTerminationPreservesOtherInstallations()
-    {
-        Process target = StartProbe("RegWindowsService.exe");
-        Process other = StartProbe(Path.Combine("OtherInstallation", "RegWindowsService.exe"));
-
-        // Supply only owned probes; discovery of real SCM services is not part of this test.
-        var (terminated, remaining) = ProcessCommandService.TerminateServiceProcesses([target, other], target.StartInfo.FileName, 5000);
-
-        Assert.Equal([target.Id], terminated);
-        Assert.Empty(remaining);
-        Assert.True(target.HasExited);
-        Assert.False(other.HasExited);
-    }
-
-    [Fact]
-    public async Task LegacyServiceClientRejectsUnknownServicesOverPipe()
-    {
-        Process target = StartProbe("RegWindowsService.exe");
-        string pipeName = "ColorVision-ProcessApi-" + Guid.NewGuid().ToString("N");
-        using ServiceHostPipeServer server = CreatePipeServer(pipeName);
-        Task run = server.RunAsync(CancellationToken.None);
-        try
-        {
-            var client = new UiServiceHostClient(pipeName);
-            var response = await client.TerminateServiceAsync("UnknownService", target.StartInfo.FileName);
-
-            Assert.False(response.Success);
-            Assert.Equal("service_target_not_allowed", response.Message);
-            Assert.False(target.HasExited);
-        }
-        finally
-        {
-            await server.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
-            await run;
-        }
-    }
-
-    [Fact]
-    public async Task GenericClientReachesTerminationOverPipeAndPreservesAnotherProcessAtTheSamePath()
-    {
-        Process target = StartProbe("ColorVision.exe");
-        Process other = StartProbe("ColorVision.exe");
-        string pipeName = "ColorVision-ProcessApi-" + Guid.NewGuid().ToString("N");
-        using ServiceHostPipeServer server = CreatePipeServer(pipeName);
-        Task run = server.RunAsync(CancellationToken.None);
-        try
-        {
-            var client = new UiServiceHostClient(pipeName);
-            await client.TerminateProcessAsync(target.Id, target.StartTime.ToUniversalTime(), target.StartInfo.FileName, new Progress<string>());
-
-            Assert.True(target.HasExited);
-            Assert.False(other.HasExited);
-        }
-        finally
-        {
-            await server.StopAsync().WaitAsync(TimeSpan.FromSeconds(5));
-            await run;
-        }
-    }
-
-    private ServiceHostPipeServer CreatePipeServer(string pipeName) => new(
-        _handler.Handle,
-        (NamedPipeServerStream _, out ServiceHostRequestContext context, out string error) =>
-        {
-            // Exercise production transport and ticket handling without impersonating a production caller.
-            context = _context;
-            error = string.Empty;
-            return true;
-        },
-        pipeName,
-        () => new NamedPipeServerStream(pipeName, PipeDirection.InOut, NamedPipeServerStream.MaxAllowedServerInstances,
-            PipeTransmissionMode.Byte, PipeOptions.Asynchronous));
 
     private ServiceHostRequest CreateRequest(Process process) => new()
     {

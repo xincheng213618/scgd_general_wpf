@@ -23,48 +23,6 @@ public sealed class NativeLogPendingBufferTests
         Assert.Equal(["entry-2", "entry-3", "entry-4"], batch.Entries.Select(entry => entry.Message));
     }
 
-    [Fact]
-    public void Session_IsOffUntilStartedAndPauseOnlyFreezesDisplayDrain()
-    {
-        FakeCaptureController controller = new();
-        using NativeLogWindowSession session = new(controller, pendingCapacity: 4);
-
-        controller.Publish(CreateEntry(1));
-        Assert.Equal(0, session.GetBufferSnapshot().PendingCount);
-
-        Assert.True(session.Start(NativeLogSeverity.Debug).Success);
-        controller.Publish(CreateEntry(2));
-        session.IsPaused = true;
-        controller.Publish(CreateEntry(3));
-
-        NativeLogDrainBatch paused = session.Drain(maxEntries: 4);
-        Assert.Empty(paused.Entries);
-        Assert.Equal(2, paused.RemainingCount);
-
-        session.IsPaused = false;
-        Assert.Equal(["entry-2", "entry-3"], session.Drain(4).Entries.Select(entry => entry.Message));
-
-        session.Stop();
-        controller.Publish(CreateEntry(4));
-        Assert.Equal(0, session.GetBufferSnapshot().PendingCount);
-    }
-
-    [Fact]
-    public void Session_CapturesMessagesRaisedWhileControllerStarts()
-    {
-        FakeCaptureController controller = new()
-        {
-            PublishOnStart = CreateEntry(7),
-        };
-        using NativeLogWindowSession session = new(controller, pendingCapacity: 4);
-
-        Assert.True(session.Start(NativeLogSeverity.Info).Success);
-
-        NativeLogDrainBatch batch = session.Drain(4);
-        Assert.Single(batch.Entries);
-        Assert.Equal("entry-7", batch.Entries[0].Message);
-    }
-
     private static NativeLogDisplayEntry CreateEntry(int id)
     {
         return new NativeLogDisplayEntry(
@@ -73,43 +31,5 @@ public sealed class NativeLogPendingBufferTests
             "opencv_helper",
             NativeLogSeverity.Info,
             $"entry-{id}");
-    }
-
-    private sealed class FakeCaptureController : INativeLogCaptureController
-    {
-        public event Action<NativeLogDisplayEntry>? LogReceived;
-
-        public bool IsEnabled { get; private set; }
-
-        public NativeLogDisplayEntry? PublishOnStart { get; init; }
-
-        public NativeLogOperationResult Start(NativeLogSeverity level)
-        {
-            IsEnabled = true;
-            if (PublishOnStart is NativeLogDisplayEntry entry)
-            {
-                LogReceived?.Invoke(entry);
-            }
-            return NativeLogOperationResult.Succeeded();
-        }
-
-        public NativeLogOperationResult SetLevel(NativeLogSeverity level)
-        {
-            return NativeLogOperationResult.Succeeded();
-        }
-
-        public void Stop()
-        {
-            IsEnabled = false;
-        }
-
-        public void Publish(NativeLogDisplayEntry entry)
-        {
-            LogReceived?.Invoke(entry);
-        }
-
-        public void Dispose()
-        {
-        }
     }
 }

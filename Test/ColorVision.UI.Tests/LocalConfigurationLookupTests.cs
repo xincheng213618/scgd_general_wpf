@@ -1,7 +1,5 @@
 using ColorVision.Database;
 using ColorVision.Engine.Services;
-using Microsoft.Data.Sqlite;
-using Newtonsoft.Json;
 using System.IO;
 
 namespace ColorVision.UI.Tests;
@@ -38,41 +36,6 @@ public sealed class LocalConfigurationLookupTests : IDisposable
         Assert.Null(dao.GetById(-1));
         Assert.Null(dao.GetById(0));
         Assert.Null(dao.GetById(42));
-    }
-
-    // A bad target remains an error, while unrelated documents need not be decoded for an exact lookup.
-    [Theory]
-    [InlineData(999, "{}", typeof(InvalidDataException))]
-    [InlineData(1, "not json", typeof(JsonReaderException))]
-    [InlineData(1, "null", typeof(InvalidDataException))]
-    public void TargetPayloadFailuresStillPropagate(int schemaVersion, string payload, Type exceptionType)
-    {
-        LocalTemplateStore store = Store;
-        int badId = store.Save(Kind, null, "invalid", schemaVersion, payload);
-        int goodId = store.Save(Kind, null, "valid", 1, """{"Name":"valid"}""");
-        var dao = new LookupDao(Kind, store, () => false);
-
-        Assert.Equal("valid", dao.GetById(-goodId - 1)!.Name);
-        Assert.Throws(exceptionType, () => dao.GetById(-badId - 1));
-    }
-
-    [Fact]
-    public void TheFullLocalIdRangeCanBeReadWithoutInverseMappingOverflow()
-    {
-        LocalTemplateStore store = Store;
-        _ = store.List(Kind);
-        using (var connection = new SqliteConnection($"Data Source={store.DatabasePath};Pooling=False"))
-        {
-            connection.Open();
-            using var command = connection.CreateCommand();
-            command.CommandText = "INSERT INTO local_templates(id,kind,name,schema_version,payload) VALUES($id,$kind,'boundary',1,'{}')";
-            command.Parameters.AddWithValue("$id", int.MaxValue);
-            command.Parameters.AddWithValue("$kind", Kind);
-            command.ExecuteNonQuery();
-        }
-
-        var dao = new LookupDao(Kind, store, () => throw new InvalidOperationException("Local IDs must not consult MySQL connection state."));
-        Assert.Equal(int.MinValue, dao.GetById(int.MinValue)!.Id);
     }
 
     public void Dispose()

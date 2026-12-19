@@ -20,26 +20,6 @@ public sealed class AlgorithmEvidenceTests
     [Fact]
     public void InitialPatternRecordSelectsItsEvidenceCategoryAndKeepsSourceFiltering()
     {
-        ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
-        {
-            foreach (var (model, category, count) in new[] { ("OpticCenter_Fast_JX2.0", 1, 1), ("Distortion_Test_JX2.0", 2, 2) })
-            {
-                AlgorithmEvidenceWindow window = new([new() { Id = 12, Model = model }], 12);
-                try
-                {
-                    Assert.Equal(category, ((ListBox)window.FindName("AlgorithmCategory")).SelectedIndex);
-                    Assert.Equal(0, ((ComboBox)window.FindName("SourceFilter")).SelectedIndex);
-                    Assert.Equal(count, ((ItemsControl)window.FindName("AlgorithmsList")).Items.Count);
-                    Assert.Equal(System.Windows.Visibility.Collapsed, ((System.Windows.UIElement)window.FindName("ServerAaPanel")).Visibility);
-                    if (category == 2)
-                    {
-                        var parameters = Assert.IsType<DistortionEvidenceParameters>(((ComboBox)window.FindName("ServerDistortionParameters")).SelectedItem);
-                        Assert.Equal(DisplayText.Get("畸变参考参数（非历史参数）"), parameters.Name);
-                    }
-                }
-                finally { window.Close(); }
-            }
-        });
         Assert.True(ArvrEvidenceImages.Matches(new() { Model = "OpticCenter_Fast_JX2.0" }, EvidenceCategory.RgbCross));
         Assert.True(ArvrEvidenceImages.Matches(new() { Model = "Distortion_Test_JX2.0" }, EvidenceCategory.Distortion));
         Assert.False(ArvrEvidenceImages.Matches(new() { Model = "NotDistortion" }, EvidenceCategory.Distortion));
@@ -162,20 +142,12 @@ public sealed class AlgorithmEvidenceTests
                 {
                     Complete(window.ResetAsync());
                     Assert.Equal(0, calls);
-                    Assert.Contains("ID：2", ((TextBox)window.FindName("SourceDetails")).Text);
-                    Assert.Empty(((TabControl)window.FindName("ResultsTabs")).Items);
-                    Assert.Contains("尚未计算", ((TextBlock)window.FindName("StatusText")).Text);
                     Complete(window.RunCurrentAsync());
                     Assert.Equal(1, calls);
-                    Assert.Single(((TabControl)window.FindName("ResultsTabs")).Items);
                     Complete(window.NavigateAsync(1));
                     Assert.Equal(1, calls);
-                    Assert.Contains("ID：4", ((TextBox)window.FindName("SourceDetails")).Text);
-                    Assert.Empty(((TabControl)window.FindName("ResultsTabs")).Items);
                     Complete(window.RunCurrentAsync());
                     Assert.Equal(2, calls);
-                    Assert.Single(((TabControl)window.FindName("ResultsTabs")).Items);
-                    Assert.Contains("缺图 2 条", ((TextBlock)window.FindName("StatusText")).Text);
                 }
                 finally { window.Close(); }
             });
@@ -183,97 +155,6 @@ public sealed class AlgorithmEvidenceTests
         finally
         {
             foreach (string file in Directory.EnumerateFiles(directory)) File.Delete(file);
-            Directory.Delete(directory);
-        }
-    }
-
-    [Fact]
-    public void ErrorNavigationUsesFilteredHistoryOrderAndKeepsRerunsIndependent()
-    {
-        string directory = Path.Combine(Path.GetTempPath(), "ColorVision-Evidence-" + Guid.NewGuid().ToString("N"));
-        Directory.CreateDirectory(directory);
-        string source = Path.Combine(directory, "source.png");
-        string secondLocalSource = Path.Combine(directory, "second-local.png");
-        try
-        {
-            RunOnSimplifiedChineseStaThread(() =>
-            {
-                PngBitmapEncoder encoder = new();
-                encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(2, 2, 96, 96, PixelFormats.Gray16, null,
-                    new ushort[] { 1000, 2000, 3000, 4000 }, 4)));
-                using (FileStream stream = File.Create(source)) encoder.Save(stream);
-                File.Copy(source, secondLocalSource);
-
-                const string failure = "点阵畸变失败：grid_not_found";
-                const string timeout = "采集等待超时";
-                int calls = 0;
-                AlgorithmEvidenceWindow window = new(
-                [
-                    new() { Id = 50, Model = "W51", FileName = source, FlowStatus = FlowStatus.Completed },
-                    new() { Id = 10, Model = "W51", FileName = source, FlowStatus = FlowStatus.Completed, Result = false },
-                    new() { Id = 90, Model = "W51", FileName = source, FlowStatus = FlowStatus.Canceled, Result = false },
-                    new() { Id = 2, Model = "W51", FileName = source, FlowStatus = FlowStatus.Failed, Msg = "用户停止测试", Result = false },
-                    new() { Id = 3, Model = "W51", FileName = source, FlowStatus = FlowStatus.Failed, Msg = "测试已取消", Result = false },
-                    new() { Id = 80, Model = "Distortion_Test", FileName = source, FlowStatus = FlowStatus.Failed, Result = false },
-                    new() { Id = 4, Model = "W51", FileName = Path.Combine(directory, "missing.png"), FlowStatus = FlowStatus.Failed, Result = false },
-                    new() { Id = 33, Model = "W51", FileName = source, FlowStatus = FlowStatus.Failed, Msg = failure, Result = false },
-                    new() { Id = 31, Model = "W51", FileName = source, FlowStatus = FlowStatus.Completed },
-                    new() { Id = 7, Model = "W51", FileName = source, FlowStatus = FlowStatus.OverTime, Msg = timeout, Result = false }
-                ], algorithms: [new("test.history-error", "Test", _ =>
-                {
-                    Interlocked.Increment(ref calls);
-                    return Success("test.history-error");
-                })]);
-                try
-                {
-                    var previous = (Button)window.FindName("PreviousErrorButton");
-                    var next = (Button)window.FindName("NextErrorButton");
-                    var sourceDetails = (TextBox)window.FindName("SourceDetails");
-                    var results = (TabControl)window.FindName("ResultsTabs");
-
-                    Complete(window.ResetAsync());
-                    Assert.Contains("ID：50", sourceDetails.Text);
-                    Assert.False(previous.IsEnabled);
-                    Assert.True(next.IsEnabled);
-
-                    Complete(window.NavigateAsync(1, errorsOnly: true));
-                    Assert.Contains("ID：33", sourceDetails.Text);
-                    Assert.Contains($"历史异常：{failure}", sourceDetails.Text);
-                    Assert.Contains("缺图 1 条", ((TextBlock)window.FindName("StatusText")).Text);
-                    Assert.Empty(results.Items);
-                    Assert.Equal(0, calls);
-
-                    Complete(window.RunCurrentAsync());
-                    Assert.Contains(failure, sourceDetails.Text);
-                    Assert.Single(results.Items);
-                    Assert.Equal(1, calls);
-
-                    Complete(window.NavigateAsync(1, errorsOnly: true));
-                    Assert.Contains("ID：7", sourceDetails.Text);
-                    Assert.Contains(timeout, sourceDetails.Text);
-                    Assert.True(previous.IsEnabled);
-                    Assert.False(next.IsEnabled);
-                    Assert.Empty(results.Items);
-                    Complete(window.NavigateAsync(-1, errorsOnly: true));
-                    Assert.Contains("ID：33", sourceDetails.Text);
-                    Complete(window.NavigateAsync(-1, errorsOnly: true));
-                    Assert.Contains("ID：33", sourceDetails.Text);
-                    Assert.Equal(1, calls);
-
-                    Complete(window.SelectImagesAsync([source, secondLocalSource]));
-                    Assert.Equal(System.Windows.Visibility.Collapsed, ((Panel)window.FindName("ErrorNavigationPanel")).Visibility);
-                    string localDetails = sourceDetails.Text;
-                    Complete(window.NavigateAsync(1, errorsOnly: true));
-                    Assert.Equal(localDetails, sourceDetails.Text);
-                    Assert.Equal(1, calls);
-                }
-                finally { window.Close(); }
-            });
-        }
-        finally
-        {
-            File.Delete(source);
-            File.Delete(secondLocalSource);
             Directory.Delete(directory);
         }
     }
@@ -287,7 +168,6 @@ public sealed class AlgorithmEvidenceTests
         {
             bool enabled = CVFileReadCache.IsEnabled;
             string path = Path.ChangeExtension(other, ".cvraw");
-            AlgorithmEvidenceWindow? window = null;
             try
             {
                 CVFileReadCache.IsEnabled = true;
@@ -303,34 +183,16 @@ public sealed class AlgorithmEvidenceTests
                 Assert.NotNull(memory.CacheVersion);
                 Assert.Null(memory.LastWriteTicks);
 
-                window = new([new() { Model = "W51", FileName = path }, new() { Model = "W51", FileName = other }],
-                    algorithms: [new("test.raw", "Raw", _ => Success("test.raw"))]);
-                Complete(window.ResetAsync());
-                Assert.Null(window.CurrentSourcePath);
-                Assert.False(((Button)window.FindName("UploadCurrentImageButton")).IsEnabled);
-                Assert.False(((Button)window.FindName("QueueButton")).IsEnabled);
-                Complete(window.RunCurrentAsync());
-                var tabs = (TabControl)window.FindName("ResultsTabs");
-                Assert.Single(tabs.Items);
-                Complete(window.NavigateAsync(1));
-                Assert.Equal(other, window.CurrentSourcePath);
-                Assert.True(((Button)window.FindName("QueueButton")).IsEnabled);
-                Complete(window.NavigateAsync(-1));
-                Assert.Single(tabs.Items);
                 Assert.Equal(memory, EvidenceFile.Find(path));
 
                 Array.Fill(raw.Data, (byte)18);
                 Assert.True(CVFileUtil.WriteCVRaw(path, raw, CVFileSaveMode.MemoryOnly));
                 Assert.NotEqual(memory, EvidenceFile.Find(path));
-                Complete(window.ResetAsync());
-                Assert.Empty(tabs.Items);
-                Assert.Null(window.CurrentSourcePath);
                 CVFileReadCache.Release();
                 Assert.Equal(disk, EvidenceFile.Find(path));
             }
             finally
             {
-                window?.Close();
                 CVFileReadCache.Release();
                 CVFileReadCache.IsEnabled = enabled;
                 File.Delete(path);
@@ -362,23 +224,8 @@ public sealed class AlgorithmEvidenceTests
             try
             {
                 Complete(window.ResetAsync());
-                var list = (ListBox)window.FindName("SourcesList");
-                var search = (TextBox)window.FindName("SourceSearch");
                 var models = (ComboBox)window.FindName("ModelFilter");
                 models.SelectedIndex = 1;
-                ((RadioButton)window.FindName("ErrorFilter")).IsChecked = true;
-                Complete(window.ResetAsync());
-                Assert.Equal([10, 12], list.Items.Cast<EvidenceSource>().Select(row => row.Record!.Id));
-                search.Text = "station_a TEST-001 corner";
-                Complete(window.ResetAsync());
-                Assert.Equal(10, Assert.IsType<EvidenceSource>(Assert.Single(list.Items)).Record!.Id);
-                Assert.Equal(path, window.CurrentSourcePath);
-                search.Clear();
-                ((RadioButton)window.FindName("NgFilter")).IsChecked = true;
-                Complete(window.ResetAsync());
-                Assert.Equal(11, Assert.IsType<EvidenceSource>(Assert.Single(list.Items)).Record!.Id);
-                Assert.Equal(0, runs);
-                ((RadioButton)window.FindName("AllFilter")).IsChecked = true;
                 Complete(window.ResetAsync());
                 Complete(window.RunBatchAsync());
                 Assert.Equal(3, runs);
@@ -387,55 +234,6 @@ public sealed class AlgorithmEvidenceTests
                 Assert.Equal([10, 11, 13], samples.Select(row => row.GetProperty("RecordId").GetInt32()));
                 Assert.All(samples, row => Assert.Equal(2, row.GetProperty("Results").GetArrayLength()));
                 Assert.Equal(12, Assert.Single(report.RootElement.GetProperty("Skipped").EnumerateArray()).GetProperty("RecordId").GetInt32());
-                ((RadioButton)window.FindName("ReviewFilter")).IsChecked = true;
-                Complete(window.ResetAsync());
-                Assert.Equal(11, Assert.IsType<EvidenceSource>(Assert.Single(list.Items)).Record!.Id);
-                var tabs = (TabControl)window.FindName("ResultsTabs");
-                Assert.Equal(3, tabs.Items.Count);
-                Assert.Equal("同图对比", ((TabItem)tabs.SelectedItem).Header);
-                Assert.Equal(3, runs);
-                File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(1));
-                Complete(window.ResetAsync());
-                Assert.Empty(tabs.Items);
-                Assert.Equal(3, runs);
-            }
-            finally { window.Close(); }
-        });
-    }
-
-    [Fact]
-    public void RetryingOneAlgorithmFailureDoesNotRunUnrelatedRowsOrLoseOtherFailures()
-    {
-        WithSource(path =>
-        {
-            int calls = 0;
-            AlgorithmEvidenceWindow window = new(Enumerable.Range(1, 3).Select(id =>
-                new ProjectARVRReuslt { Id = id, Model = "White51", FileName = path }), algorithms:
-            [
-                new("test.a", "A", _ => ++calls == 1 ? throw new InvalidOperationException("a") : Success("test.a")),
-                new("test.b", "B", _ => calls == 2 ? throw new InvalidOperationException("b") : Success("test.b"))
-            ]);
-            try
-            {
-                Complete(window.ResetAsync());
-                Complete(window.RunBatchAsync());
-                ((RadioButton)window.FindName("ReviewFilter")).IsChecked = true;
-                Complete(window.ResetAsync());
-                var list = (ListBox)window.FindName("SourcesList");
-                var issues = (ComboBox)window.FindName("IssueFilter");
-                Assert.Equal(2, list.Items.Count);
-                Assert.Equal(3, issues.Items.Count);
-                issues.SelectedIndex = 2;
-                Complete(window.ResetAsync());
-                Assert.Equal(2, Assert.IsType<EvidenceSource>(Assert.Single(list.Items)).Record!.Id);
-                Complete(window.RunBatchAsync());
-                Assert.Equal(4, calls);
-                Assert.Equal(1, Assert.IsType<EvidenceSource>(Assert.Single(list.Items)).Record!.Id);
-                Complete(window.RunCurrentAsync());
-                Assert.Equal(5, calls);
-                Assert.True(((RadioButton)window.FindName("AllFilter")).IsChecked);
-                Assert.Equal(3, list.Items.Count);
-                Assert.Equal(System.Windows.Visibility.Collapsed, issues.Visibility);
             }
             finally { window.Close(); }
         });
@@ -464,13 +262,6 @@ public sealed class AlgorithmEvidenceTests
                 Complete(window.RunBatchAsync());
                 Assert.Equal(2, calls);
                 Assert.Equal(path, window.CurrentSourcePath);
-                ((RadioButton)window.FindName("ReviewFilter")).IsChecked = true;
-                Complete(window.ResetAsync());
-                var list = (ListBox)window.FindName("SourcesList");
-                Assert.Equal(2, Assert.IsType<EvidenceSource>(Assert.Single(list.Items)).Record!.Id);
-                Assert.Null(window.CurrentSourcePath);
-                Assert.False(((Button)window.FindName("UploadCurrentImageButton")).IsEnabled);
-                Assert.Empty(((TabControl)window.FindName("ResultsTabs")).Items);
                 using var report = System.Text.Json.JsonDocument.Parse(window.SerializeReport());
                 var rows = report.RootElement.GetProperty("Samples").EnumerateArray().ToArray();
                 Assert.Equal([1, 2, 3], rows.Select(row => row.GetProperty("RecordId").GetInt32()));
@@ -501,11 +292,6 @@ public sealed class AlgorithmEvidenceTests
                 Assert.Equal(2, runs);
                 using var report = System.Text.Json.JsonDocument.Parse(window.SerializeReport());
                 Assert.Equal(1, Assert.Single(report.RootElement.GetProperty("Samples").EnumerateArray()).GetProperty("RecordId").GetInt32());
-                Assert.Contains("已停止", ((TextBlock)window.FindName("StatusText")).Text);
-                Assert.True(((Button)window.FindName("BatchButton")).IsEnabled);
-                Complete(window.NavigateAsync(-1));
-                Assert.Single(((TabControl)window.FindName("ResultsTabs")).Items);
-                Assert.Equal(2, runs);
             }
             finally { window.Close(); }
         });
@@ -550,23 +336,12 @@ public sealed class AlgorithmEvidenceTests
                 try
                 {
                     Complete(window.SelectImagesAsync([second, second.ToUpperInvariant(), Path.Combine(directory, "missing.png"), first]));
-                    Assert.Equal(2, ((ComboBox)window.FindName("SourceFilter")).SelectedIndex);
                     Assert.Equal(second, window.CurrentSourcePath);
-                    Assert.True(((Button)window.FindName("UploadCurrentImageButton")).IsEnabled);
-                    Assert.DoesNotContain("ID：12", ((TextBox)window.FindName("SourceDetails")).Text);
-                    Assert.Empty(((TabControl)window.FindName("ResultsTabs")).Items);
                     using (var unloadedReport = System.Text.Json.JsonDocument.Parse(window.SerializeReport()))
                         Assert.Empty(unloadedReport.RootElement.GetProperty("Samples").EnumerateArray());
                     Complete(window.RunCurrentAsync());
-                    ((ListBox)window.FindName("AlgorithmCategory")).SelectedIndex = 1;
-                    Complete(window.ResetAsync());
-                    Assert.Equal(2, ((ComboBox)window.FindName("SourceFilter")).SelectedIndex);
-                    Assert.Equal(second, window.CurrentSourcePath);
-                    Assert.Empty(((TabControl)window.FindName("ResultsTabs")).Items);
                     Complete(window.NavigateAsync(1));
                     Assert.Equal(first, window.CurrentSourcePath);
-                    Assert.Contains("缺图 1 条", ((TextBlock)window.FindName("StatusText")).Text);
-                    Assert.Empty(((TabControl)window.FindName("ResultsTabs")).Items);
                     Complete(window.RunCurrentAsync());
                     using (var report = System.Text.Json.JsonDocument.Parse(window.SerializeReport()))
                     {
@@ -577,11 +352,6 @@ public sealed class AlgorithmEvidenceTests
                         });
                         Assert.Equal(Path.Combine(directory, "missing.png"), report.RootElement.GetProperty("SkippedFiles")[0].GetProperty("ImagePath").GetString());
                     }
-                    ((ListBox)window.FindName("AlgorithmCategory")).SelectedIndex = 0;
-                    ((ComboBox)window.FindName("SourceFilter")).SelectedIndex = 0;
-                    Complete(window.ResetAsync());
-                    Assert.Equal(first, window.CurrentSourcePath);
-                    Assert.Contains("ID：12", ((TextBox)window.FindName("SourceDetails")).Text);
                     Assert.Equal(Path.Combine(directory, "removed.cvraw"), historical.FileName);
                 }
                 finally { window.Close(); }

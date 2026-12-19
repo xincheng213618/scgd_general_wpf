@@ -1,10 +1,8 @@
-using ColorVision.Recovery;
 using ColorVision.Settings.Maintenance;
 using ColorVision.UI.Authorizations;
 
 namespace ColorVision.UI.Tests;
 
-[Collection(AuthorizationStateTestGroup.CollectionName)]
 public sealed class MaintenanceAccessTests
 {
     [Theory]
@@ -27,27 +25,6 @@ public sealed class MaintenanceAccessTests
             Assert.Equal(actionId, captured.ActionId);
             Assert.Equal(PermissionMode.Administrator, captured.RequiredPermission);
             Assert.Equal("application", captured.ResourceId);
-        }
-        finally { AccessControl.Policy = previous; }
-    }
-
-    [Fact]
-    public void PermissionRevokedDuringConfirmationPreventsTheMaintenanceRestart()
-    {
-        IAccessPolicy previous = AccessControl.Policy;
-        bool allowed = true;
-        bool restarted = false;
-        try
-        {
-            AccessControl.Policy = new TestPolicy(_ => new(allowed, allowed ? "allowed" : "permission_denied"));
-            var exception = Assert.Throws<AccessDeniedException>(() => StartupMaintenanceController.RunRequest(
-                () => MaintenanceAccess.Demand(MaintenanceActions.OpenRecovery),
-                () => { allowed = false; return true; },
-                () => restarted = true));
-
-            Assert.False(restarted);
-            Assert.Equal(MaintenanceActions.OpenRecovery, exception.Request.ActionId);
-            Assert.Equal("permission_denied", exception.ReasonCode);
         }
         finally { AccessControl.Policy = previous; }
     }

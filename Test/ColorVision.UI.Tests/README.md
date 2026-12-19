@@ -1,6 +1,6 @@
 # ColorVision.UI.Tests
 
-`ColorVision.UI.Tests` 是普通 UI 与主程序基础设施的 .NET/xUnit 测试项目。项目以 `net10.0-windows` 和 WPF 运行，覆盖 UI 基础设施、日志、Marketplace、PropertyGrid、终端缓冲、STNode、排序和编辑器辅助逻辑；Copilot、Agent 与 MCP 回归位于 `ColorVision.Copilot.Tests`。
+`ColorVision.UI.Tests` 是普通 UI 与主程序基础设施的 .NET/xUnit 测试项目。项目在 Windows 上使用 .NET 10 和 WPF，覆盖计算结果、配置持久化、设备消息归属、权限边界和失败回滚等行为。Copilot 的独立测试入口见下文。
 
 测试需在 Windows 上运行，仓库默认使用 x64；项目仍引用宿主与共享模块，首次构建前提见[环境与 native 依赖](../../docs/00-getting-started/prerequisites.md)。请从仓库根目录执行以下 PowerShell 命令。
 
@@ -10,7 +10,7 @@
 dotnet test .\Test\ColorVision.UI.Tests\ColorVision.UI.Tests.csproj -p:Platform=x64
 ```
 
-这是未筛选的本地入口；GitHub Actions 不运行 managed/UI 测试，开发和评审按改动范围在本地选择普通回归或 `PerformanceProbe`。筛选与结果解释见[测试与验证](../../docs/02-developer-guide/testing.md)，不能由整体通过推断现场交互、真实设备或性能目标已验收。
+此命令会运行整个项目。测试在本地执行，筛选方法见[测试与验证](../../docs/02-developer-guide/testing.md)。实际设备、现场交互和性能目标需单独验证。
 
 Copilot 回归：
 
@@ -26,7 +26,7 @@ dotnet test .\Test\ColorVision.UI.Tests\ColorVision.UI.Tests.csproj -p:Platform=
 
 ## 当前排序覆盖
 
-[UniversalSortTests.cs](./UniversalSortTests.cs) 是当前排序测试入口，验证 `SortByProperty` 的逻辑字符串顺序、可空值排序和嵌套属性路径降序。不要在说明中维护会随测试增删而漂移的完整文件清单；仓库级测试选择与其他验证链见 [测试与验证](../../docs/02-developer-guide/testing.md)。
+[UniversalSortTests.cs](./UniversalSortTests.cs) 验证排序后对象引用的对应关系和重复引用的稳定性。仓库级测试选择与其他验证链见 [测试与验证](../../docs/02-developer-guide/testing.md)。
 
 ## 维护边界
 

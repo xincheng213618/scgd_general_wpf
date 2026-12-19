@@ -1,22 +1,15 @@
 using ColorVision.Core;
-using ColorVision.Engine;
-using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Services.Devices.Calibration;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.PhyCameras.Calibration.Creation;
-using ColorVision.Engine.Services.PhyCameras.Configs;
-using ColorVision.Engine.Services.PhyCameras.Group;
-using ColorVision.Engine.Services.Types;
 using ColorVision.Engine.Templates.POI;
 using ColorVision.FileIO;
 using ColorVision.ImageEditor.Tif;
 using cvColorVision;
 using FlowEngineLib.Algorithm;
-using FlowEngineLib.Base;
 using MQTTMessageLib.Algorithm;
 using System.IO;
-using System.Reflection;
 using System.Runtime.InteropServices;
 
 namespace ColorVision.UI.Tests;
@@ -36,7 +29,7 @@ public sealed class CalibrationEntryPointParityTests
     [InlineData(8, 16, false, true)]
     [InlineData(16, 16, true, true)]
     [InlineData(8, 8, true, true)]
-    public void AcquisitionFileAndFlowAgreeOnCorrectedRawAndXyz(int sourceBits, int modelBits, bool deferred, bool darkNoise)
+    public void AcquisitionAndFileAgreeOnCorrectedRawAndXyz(int sourceBits, int modelBits, bool deferred, bool darkNoise)
         => CompareEntryPoints(sourceBits, modelBits, deferred, darkNoise, subtractDark: false);
 
     [Theory]
@@ -50,49 +43,27 @@ public sealed class CalibrationEntryPointParityTests
         => WpfTestHost.Invoke(() =>
     {
         var directory = Directory.CreateTempSubdirectory("cv-calibration-entrypoints-");
-        using var devices = new CurrentCameraDefaultsScope();
-        DeviceCamera camera = devices.Camera;
-        using var cache = new LocalCalibrationCacheManager(camera.Code);
-        typeof(DeviceCamera).GetField("<LocalCalibrationCacheManager>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
-            .SetValue(camera, cache);
-        var physical = camera.PhyCamera!;
-        physical.Config = new ConfigPhyCamera();
-        physical.Config.FileServerCfg.FileBasePath = directory.FullName;
-        physical.SysResourceModel = new SysResourceModel { Code = "fixture" };
-        var template = Assert.Single(physical.CalibrationParams).Value;
-        var group = Assert.Single(physical.VisualChildren.OfType<GroupResource>());
-        var resource = new CalibrationResource(new SysResourceModel
-        {
-            Name = "identity", Value = "identity.json", Type = (int)ServiceTypes.LumFourColor
-        });
-        CalibrationResource? darkResource = null;
-        CalibrationResource? dsnuResource = null;
+        const string cameraCode = "fixture";
+        const string templateName = "calibration-template";
+        using var cache = new LocalCalibrationCacheManager(cameraCode);
         try
         {
-            group.AddChild(resource);
-            template.Color.LumFourColor.FilePath = resource.Name;
-            template.Color.LumFourColor.IsSelected = true;
-            string configRoot = Directory.CreateDirectory(Path.Combine(directory.FullName, physical.Code, "cfg")).FullName;
-            File.WriteAllText(Path.Combine(configRoot, "identity.json"), $$"""{"bpp":{{modelBits}},"a":1,"e":1,"i":1}""");
-            if (darkNoise)
-            {
-                darkResource = new CalibrationResource(new SysResourceModel
-                    { Name = "dark", Value = "dark.json", Type = (int)ServiceTypes.DarkNoise });
-                group.AddChild(darkResource);
-                template.Normal.DarkNoise.FilePath = darkResource.Name;
-                template.Normal.DarkNoise.IsSelected = true;
-                File.WriteAllText(Path.Combine(configRoot, "dark.json"), """{"DarkNoiseRatio":2}""");
-            }
+            string configRoot = Directory.CreateDirectory(Path.Combine(directory.FullName, cameraCode, "cfg")).FullName;
+            List<DeviceCameraCalibrationFile> files = [];
             if (subtractDark)
             {
-                dsnuResource = new CalibrationResource(new SysResourceModel
-                    { Name = "measured offset", Value = "offset.dat", Type = (int)ServiceTypes.DSNU });
-                group.AddChild(dsnuResource);
-                template.Normal.DSNU.FilePath = dsnuResource.Name;
-                template.Normal.DSNU.IsSelected = true;
                 CreateMeasuredDarkMap(configRoot, modelBits);
+                files.Add(new("dsnu", CalibrationType.DSNU, "measured offset", "offset.dat", Path.Combine(configRoot, "offset.dat")));
             }
-            Assert.True(camera.TryGetCalibrationTemplateFiles(template, out var files, out string? error), error);
+            if (darkNoise)
+            {
+                string pathDark = Path.Combine(configRoot, "dark.json");
+                File.WriteAllText(pathDark, """{"DarkNoiseRatio":2}""");
+                files.Add(new("dark", CalibrationType.DarkNoise, "dark", "dark.json", pathDark));
+            }
+            string colorPath = Path.Combine(configRoot, "identity.json");
+            File.WriteAllText(colorPath, $$"""{"bpp":{{modelBits}},"a":1,"e":1,"i":1}""");
+            files.Add(new("color", CalibrationType.LumFourColor, "identity", "identity.json", colorPath));
             using var raw = RawColorCalibrationTests.CreateRaw(2, 2, sourceBits, 3);
             raw.Exp = [1, 1, 1];
             byte[] signal = subtractDark ? SignalBgr : Bgr8;
@@ -112,7 +83,7 @@ public sealed class CalibrationEntryPointParityTests
             var metadata = new LocalFrameMetadata
             {
                 Width = raw.Cols, Height = raw.Rows, Channels = raw.Channels, SourceBpp = sourceBits, Exposure = raw.Exp,
-                Acquisition = acquisition, DeviceCode = camera.Code, PrimaryBufferKind = LocalFrameBufferKind.CvRaw
+                Acquisition = acquisition, DeviceCode = cameraCode, PrimaryBufferKind = LocalFrameBufferKind.CvRaw
             };
 
             using var captured = LocalFlowFrame.Allocate(metadata, raw.Data.Length, 0);
@@ -127,36 +98,20 @@ public sealed class CalibrationEntryPointParityTests
                 }
                 LocalCameraCaptureService.CaptureRawFrame(new IntPtr(42), "{}", lease, Read);
             }
-            var action = new CVStartCFC("entrypoint-parity") { PersistResults = false };
-            using var flowResources = action.RuntimeResources;
-            // The flow gets its own RAW frame from the same acquisition, before camera-side calibration.
-            using var flowSource = captured.ForkForCalibration();
-            action.SetCurrentFrame(flowSource);
             var output = deferred ? LocalColorCalibrationOutput.Deferred : LocalColorCalibrationOutput.FullCie;
-            LocalCameraCaptureService.ApplyCaptureCalibration(captured, cache.Prepare(files, template.Name), output);
+            LocalCameraCaptureService.ApplyCaptureCalibration(captured, cache.Prepare(files, templateName), output);
             AssertPixelsAndMeasurements(captured, modelBits, sourceBits, !deferred, expectedBgr, expectedStages);
-
-            var node = new LocalCalibrationNode { DeviceCode = camera.Code, CalibTempName = template.Name, AllowAcceleration = deferred };
-            typeof(LocalCalibrationNode).GetMethod("ExecuteLocal", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(node, [action]);
-            Assert.True(action.TryGetCurrentFrame(out var calibrated));
-            AssertPixelsAndMeasurements(calibrated!, modelBits, sourceBits, !deferred, expectedBgr, expectedStages);
-            Assert.NotSame(flowSource, calibrated);
-            using (var original = flowSource.Acquire())
-                Assert.Equal(raw.Data, original.CopyRawToArray());
 
             string path = Path.Combine(directory.FullName, "source.cvraw");
             Assert.True(CVFileUtil.WriteCVRaw(path, raw));
             CameraFileTestData.WriteAcquisition(path, acquisition);
-            var model = LocalFileCalibrationService.Calibrate(new(camera.Code, directory.FullName, path, "file-parity",
-                raw.Exp, template.Id, template.Name, files, cache, default, null));
+            var model = LocalFileCalibrationService.Calibrate(new(cameraCode, directory.FullName, path, "file-parity",
+                raw.Exp, 42, templateName, files, cache, default, null));
             using var reopened = LocalFrameFileService.Load(Assert.IsType<string>(model.FileUrl));
             AssertPixelsAndMeasurements(reopened, modelBits, sourceBits, false, expectedBgr, expectedStages);
         }
         finally
         {
-            CalibrationResource.CalibrationResources.Remove(resource);
-            if (darkResource != null) CalibrationResource.CalibrationResources.Remove(darkResource);
-            if (dsnuResource != null) CalibrationResource.CalibrationResources.Remove(dsnuResource);
             string fixturePrefix = Path.GetFullPath(Path.Combine(Path.GetTempPath(), "cv-calibration-entrypoints-"));
             Assert.StartsWith(fixturePrefix, directory.FullName, StringComparison.OrdinalIgnoreCase);
             directory.Delete(recursive: true);

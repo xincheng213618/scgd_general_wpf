@@ -61,7 +61,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
         private readonly RealtimeCameraOverlayVisual _overlayVisual;
         private readonly Dictionary<ImageView, CameraPreviewSession> _viewSessions = new();
         private readonly object _processorGate = new();
-        private readonly Func<Action<CameraFocusFrameResult>, CameraFocusFrameProcessor> _createFocusProcessor;
 
         private CameraFocusFrameProcessor? _processor;
         private Task? _processorRetirement;
@@ -76,9 +75,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
         private bool _showOverlayRoi = true;
         private volatile CameraPreviewGeometry _previewGeometry = new(Rect.Empty, RealtimeFramePresenter.TransformNone);
 
-        public CameraRealtimeFramePipeline(Func<Action<CameraFocusFrameResult>, CameraFocusFrameProcessor>? createFocusProcessor = null)
+        public CameraRealtimeFramePipeline()
         {
-            _createFocusProcessor = createFocusProcessor ?? (resultHandler => new CameraFocusFrameProcessor(resultHandler));
             _overlayVisual = new RealtimeCameraOverlayVisual(_config);
         }
 
@@ -252,7 +250,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
                 if (_processorRetirement is { IsCompleted: false }) return null;
                 _processorRetirement = null;
                 long generation = Volatile.Read(ref _generation);
-                return _processor ??= _createFocusProcessor(result => HandleProcessedFrame(result, session, generation));
+                return _processor ??= new CameraFocusFrameProcessor(result => HandleProcessedFrame(result, session, generation));
             }
         }
 

@@ -16,7 +16,6 @@ using System.Windows.Media;
 
 namespace ColorVision.UI.Tests;
 
-[Collection(AssemblyDiscoveryCollection.CollectionName)]
 public sealed class LumFourColorWorkflowSafetyTests
 {
     [Theory]

@@ -1,5 +1,4 @@
 using ColorVision.Engine;
-using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.PhyCameras.Licenses;
 using ColorVision.Engine.Services.PhySpectrums;
@@ -8,37 +7,12 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
-using System.Runtime.CompilerServices;
 using System.Text;
 
 namespace Spectrum.Tests;
 
 public sealed class PhySpectrumManagerTests
 {
-    [Fact]
-    public void CorrectionTargetsFollowSerialWithoutFallingBackToAnotherDevice()
-    {
-        var first = StubSpectrum("SN-01");
-        var second = StubSpectrum("sn-01");
-        var other = StubSpectrum("SN-02");
-        var unbound = StubSpectrum(string.Empty);
-        var devices = new[] { first, second, other, unbound };
-        Assert.Equal(new[] { first, second }, PhySpectrumManager.MatchCorrectionDevices(devices, " SN-01 "));
-        Assert.Same(other, Assert.Single(PhySpectrumManager.MatchCorrectionDevices(devices, "SN-02")));
-        Assert.Empty(PhySpectrumManager.MatchCorrectionDevices(devices, "MISSING"));
-        Assert.Empty(PhySpectrumManager.MatchCorrectionDevices(devices, string.Empty));
-        first.Config.SN = "REBOUND";
-        Assert.Same(second, Assert.Single(PhySpectrumManager.MatchCorrectionDevices(devices, "SN-01")));
-    }
-
-    private static DeviceSpectrum StubSpectrum(string serial)
-    {
-        // Bypass runtime service construction: this test only exercises routing over existing configurations.
-        var device = (DeviceSpectrum)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSpectrum));
-        device.Config = new ConfigSpectrum { SN = serial };
-        return device;
-    }
-
     private static string LicenseValue(string expiry = "2000000000") => Convert.ToBase64String(Encoding.UTF8.GetBytes(
         $$"""{"device_mode":"SP-TEST","expiry_date":"{{expiry}}","licensee":"Test customer"}"""));
 

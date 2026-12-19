@@ -16,7 +16,6 @@ namespace ColorVision.UI.HotKey
 
         public Hotkey Hotkey => HotkeyBindingCollection.Copy(_bindings.FirstOrDefault());
         public bool IsRegistered => _complete && _registrations.Count == _bindings.Count && _registrations.All(item => item.IsRegistered);
-        internal IReadOnlyList<IHotkeyRegistration> Registrations => _registrations;
 
         internal static bool Matches(IHotkeyRegistration registration, IReadOnlyList<Hotkey> bindings,
             HotKeyCallBackHanlder callback, Func<IHotkeyRegistration, Hotkey, HotKeyCallBackHanlder, bool> matchesSingle)

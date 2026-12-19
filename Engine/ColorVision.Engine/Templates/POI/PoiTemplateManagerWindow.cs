@@ -1,5 +1,4 @@
 using ColorVision.Engine.Templates.Browser;
-using ColorVision.Engine.Templates.Flow;
 
 namespace ColorVision.Engine.Templates.POI;
 
@@ -8,5 +7,5 @@ public sealed class PoiTemplateManagerWindow : TemplateBrowserWindow
 {
     public PoiTemplateManagerWindow(TemplatePoi template, int selectedIndex = 0)
         : base(template, selectedIndex, new TemplateBrowserOptions("POI", false,
-            item => template.Save((TemplateModel<PoiParam>)item)), FlowTemplateCoverService.Shared) { }
+            item => template.Save((TemplateModel<PoiParam>)item))) { }
 }

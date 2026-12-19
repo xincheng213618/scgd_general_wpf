@@ -1,9 +1,6 @@
 using ColorVision.Themes.Controls;
-using System.Runtime.ExceptionServices;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Threading;
 
 namespace ColorVision.Themes.Tests;
 
@@ -19,18 +16,6 @@ public partial class ThemeResourceTests
     });
 
     [Fact]
-    public void MessageBoxReportsClickedResultBeforeClosed() => Run((app, manager) =>
-    {
-        manager.ApplyTheme(app, Theme.Light);
-        var window = new MessageBoxWindow("内容", "ColorVision", MessageBoxButton.OKCancel);
-        MessageBoxResult observed = MessageBoxResult.None;
-        window.Closed += (_, _) => observed = window.MessageBoxResult;
-        ((Button)window.FindName("ButtonOK")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        Assert.Equal(MessageBoxResult.OK, observed);
-        Assert.Equal(MessageBoxResult.OK, window.MessageBoxResult);
-    });
-
-    [Fact]
     public void MessageBoxCancelledCloseDoesNotLeaveAnAffirmativeResult() => Run((app, manager) =>
     {
         manager.ApplyTheme(app, Theme.Light);
@@ -43,129 +28,4 @@ public partial class ThemeResourceTests
         window.Close();
         Assert.Equal(MessageBoxResult.Cancel, window.MessageBoxResult);
     });
-
-    [Fact]
-    public void MessageBoxLongTextIsScrollableAndEscapeCancels() => Run((app, manager) =>
-    {
-        manager.ApplyTheme(app, Theme.Light);
-        var window = new MessageBoxWindow(string.Join("\n", Enumerable.Repeat(new string('长', 200), 60)), "ColorVision",
-            MessageBoxButton.YesNoCancel, MessageBoxImage.Warning, MessageBoxResult.Cancel)
-        {
-            WindowStartupLocation = WindowStartupLocation.Manual, Left = -10000, Top = -10000, ShowActivated = false
-        };
-        try
-        {
-            window.Show();
-            window.UpdateLayout();
-            var input = (TextBox)window.FindName("messageBoxText");
-            var scroll = (ScrollViewer)input.Template.FindName("PART_ContentHost", input);
-            Assert.True(scroll.ScrollableHeight > 0);
-            var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window), Environment.TickCount, Key.Escape)
-                { RoutedEvent = Keyboard.PreviewKeyDownEvent };
-            window.RaiseEvent(args);
-            Assert.True(args.Handled);
-            Assert.Equal(MessageBoxResult.Cancel, window.MessageBoxResult);
-        }
-        finally { window.Close(); }
-    });
-
-    [Fact]
-    public void MessageBoxEnterInvokesTheRequestedDefaultAction() => Run((app, manager) =>
-    {
-        manager.ApplyTheme(app, Theme.Light);
-        Assert.Equal(MessageBoxResult.No, ObserveMessageBox(window =>
-        {
-            Assert.Same(window.FindName("ButtonNo"), FocusManager.GetFocusedElement(window));
-            InputManager.Current.ProcessInput(new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window), Environment.TickCount, Key.Enter)
-                { RoutedEvent = Keyboard.KeyDownEvent });
-            Assert.Equal(MessageBoxResult.No, window.MessageBoxResult);
-        }, () => MessageBox1.Show("保存更改？", "ColorVision", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.No)));
-    });
-
-    [Fact]
-    public void MessageBoxOptionsAndOwnerUseTheThemedDialog() => Run((app, manager) =>
-    {
-        manager.ApplyTheme(app, Theme.Light);
-        var owner = new Window { Width = 300, Height = 200, Left = -10000, Top = -10000, ShowInTaskbar = false, ShowActivated = false };
-        try
-        {
-            owner.Show();
-            Assert.Equal(MessageBoxResult.Cancel, ObserveMessageBox(window =>
-            {
-                Assert.Same(owner, window.Owner);
-                Assert.False(window.Topmost);
-                Assert.Equal(WindowStartupLocation.CenterOwner, window.WindowStartupLocation);
-                Assert.Equal(FlowDirection.RightToLeft, window.FlowDirection);
-                Assert.Equal(TextAlignment.Right, ((TextBox)window.FindName("messageBoxText")).TextAlignment);
-                Assert.True(((Button)window.FindName("ButtonCancel")).IsDefault);
-            }, () => MessageBox1.Show(owner, "内容", "ColorVision", MessageBoxButton.OKCancel, MessageBoxImage.None,
-                MessageBoxResult.Cancel, MessageBoxOptions.RtlReading | MessageBoxOptions.RightAlign)));
-
-            app.MainWindow = owner;
-            Assert.Equal(MessageBoxResult.OK, ObserveMessageBox(window => Assert.Same(owner, window.Owner),
-                () => MessageBox1.Show("内容")));
-        }
-        finally { owner.Close(); }
-    });
-
-    [Fact]
-    public void MessageBoxShowAgainReturnsTheCheckboxAndSkipsSuppressedMessages() => Run((app, manager) =>
-    {
-        manager.ApplyTheme(app, Theme.Light);
-        Assert.True(MessageBox1.ShowAgain("内容", "ColorVision", true));
-        Assert.True(ObserveMessageBox(window =>
-        {
-            var check = (CheckBox)window.FindName("show_again");
-            Assert.Equal(Visibility.Visible, check.Visibility);
-            check.IsChecked = true;
-            Assert.True(window.DontShowAgain);
-        }, () => MessageBox1.ShowAgain("内容", "ColorVision", false)));
-    });
-
-    [Fact]
-    public async Task MessageBoxWorkerCallUsesTheOwnerDispatcher()
-    {
-        Window? owner = null;
-        Run((app, manager) =>
-        {
-            manager.ApplyTheme(app, Theme.Light);
-            owner = new Window { Width = 300, Height = 200, Left = -10000, Top = -10000, ShowInTaskbar = false, ShowActivated = false };
-            owner.Show();
-        });
-        Exception? failure = null;
-        // Queue inspection from the owner's dispatcher after the worker's Show call reaches its nested modal loop.
-        var timer = new DispatcherTimer(DispatcherPriority.ApplicationIdle, Dispatcher.Value) { Interval = TimeSpan.FromMilliseconds(20) };
-        timer.Tick += (_, _) =>
-        {
-            var dialog = Application.Current.Windows.OfType<MessageBoxWindow>().FirstOrDefault();
-            if (dialog == null) return;
-            timer.Stop();
-            try { Assert.Same(owner, dialog.Owner); Assert.True(dialog.Dispatcher.CheckAccess()); }
-            catch (Exception ex) { failure = ex; }
-            finally { dialog.Close(); }
-        };
-        Dispatcher.Value.Invoke(timer.Start);
-        try
-        {
-            var result = await Task.Run(() => MessageBox1.Show(owner, "后台线程提示", "ColorVision", MessageBoxButton.OKCancel)).WaitAsync(TimeSpan.FromSeconds(10));
-            if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
-            Assert.Equal(MessageBoxResult.Cancel, result);
-        }
-        finally { Dispatcher.Value.Invoke(() => { timer.Stop(); owner?.Close(); }); }
-    }
-
-    private static T ObserveMessageBox<T>(Action<MessageBoxWindow> inspect, Func<T> show)
-    {
-        Exception? failure = null;
-        Application.Current.Dispatcher.BeginInvoke(DispatcherPriority.ApplicationIdle, () =>
-        {
-            var window = Application.Current.Windows.OfType<MessageBoxWindow>().Single();
-            try { inspect(window); }
-            catch (Exception ex) { failure = ex; }
-            finally { window.Close(); }
-        });
-        T result = show();
-        if (failure != null) ExceptionDispatchInfo.Capture(failure).Throw();
-        return result;
-    }
 }

@@ -26,9 +26,8 @@ internal sealed class FlowTemplateCoverService
     private readonly object memoryLock = new();
     private readonly Dictionary<(string Data, string Style), LinkedListNode<((string Data, string Style) Key, BitmapSource Image)>> memoryCovers = new();
     private readonly LinkedList<((string Data, string Style) Key, BitmapSource Image)> memoryOrder = new();
-    internal string DatabasePath => databasePath;
 
-    internal FlowTemplateCoverService(string databasePath) => this.databasePath = Path.GetFullPath(databasePath);
+    private FlowTemplateCoverService(string databasePath) => this.databasePath = Path.GetFullPath(databasePath);
 
     internal bool TryGetCached(string dataBase64, out BitmapSource? image, FlowTemplateCoverStyle? style = null)
     {

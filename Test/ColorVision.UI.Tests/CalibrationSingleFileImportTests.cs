@@ -1,7 +1,6 @@
 using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Services.PhyCameras;
-using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Services.Types;
 using ColorVision.Themes.Controls.Uploads;
@@ -9,11 +8,9 @@ using ColorVision.UI.Authorizations;
 using Newtonsoft.Json;
 using System.IO;
 using System.IO.Compression;
-using System.Runtime.CompilerServices;
 
 namespace ColorVision.UI.Tests;
 
-[Collection(AuthorizationStateTestGroup.CollectionName)]
 public sealed class CalibrationSingleFileImportTests
 {
     [Theory]
@@ -222,29 +219,22 @@ public sealed class CalibrationSingleFileImportTests
     private sealed class ImportScope : IDisposable
     {
         private readonly Authorization previousAuthorization = Authorization.Instance;
-        private readonly SysResourceDao previousDao = SysResourceDao.Instance;
-        private readonly List<CalibrationResource> previousResources = CalibrationResource.CalibrationResources;
-        public string Root { get; } = Directory.CreateTempSubdirectory("cv-calibration-import-").FullName;
+        private readonly CalibrationTestWorkspace workspace = new();
+        public string Root => workspace.Root;
         public PhyCamera Camera { get; }
 
         public ImportScope()
         {
             Authorization.Instance = new Authorization { PermissionMode = PermissionMode.Administrator };
-            SysResourceDao.Instance = new SysResourceDao(new LocalTemplateStore(Path.Combine(Root, "resources.db")), () => false);
-            CalibrationResource.CalibrationResources = [];
-            Camera = CreateCamera("SIM-CAM");
+            try { Camera = CreateCamera("SIM-CAM"); }
+            catch
+            {
+                Dispose();
+                throw;
+            }
         }
 
-        public PhyCamera CreateCamera(string name)
-        {
-            var camera = (PhyCamera)RuntimeHelpers.GetUninitializedObject(typeof(PhyCamera));
-            camera.SysResourceModel = SaveResource(name, ServiceTypes.PhyCamera);
-            camera.Config = new ConfigPhyCamera();
-            camera.Config.FileServerCfg.FileBasePath = Root;
-            camera.VisualChildren = [];
-            camera.UploadList = [];
-            return camera;
-        }
+        public PhyCamera CreateCamera(string name) => workspace.CreateCamera(name);
 
         public GroupResource CreateGroup(string name)
         {
@@ -270,9 +260,7 @@ public sealed class CalibrationSingleFileImportTests
         public void Dispose()
         {
             Authorization.Instance = previousAuthorization;
-            SysResourceDao.Instance = previousDao;
-            CalibrationResource.CalibrationResources = previousResources;
-            Directory.Delete(Root, recursive: true);
+            workspace.Dispose();
         }
     }
 }

@@ -703,11 +703,7 @@ namespace Spectrum
         private static bool IsKnownSerialNumber(string serialNumber) =>
             !string.IsNullOrWhiteSpace(serialNumber) && !string.Equals(serialNumber, "Unknown", StringComparison.OrdinalIgnoreCase);
 
-        internal SpectrumAdaptiveDarkStore AdaptiveDarkStore
-        {
-            get => adaptiveDarkStore ??= new();
-            init => adaptiveDarkStore = value;
-        }
+        private SpectrumAdaptiveDarkStore AdaptiveDarkStore => adaptiveDarkStore ??= new();
 
         private void RestoreDarkForSerialNumber()
         {
@@ -812,7 +808,7 @@ namespace Spectrum
                     (int result, string error) = await ExecuteDarkOperationWithConfiguredControlCoreAsync(
                         requireAutomaticControl,
                         token,
-                        () => CaptureRaw(Handle, integralTime, average, dark, out sampleCount)).ConfigureAwait(false);
+                        () => Spectrometer.CaptureRawSamples(Handle, integralTime, average, dark, out sampleCount)).ConfigureAwait(false);
                     if (result == 1)
                     {
                         token.ThrowIfCancellationRequested();
@@ -1179,7 +1175,7 @@ namespace Spectrum
                         requireAutomaticControl: false,
                         token,
                         () => SpectrumAdaptiveDarkTable.Capture(start, step, count, average,
-                            (float time, int averages, float[] samples, out int sampleCount) => CaptureRaw(handle, time, averages, samples, out sampleCount),
+                            (float time, int averages, float[] samples, out int sampleCount) => Spectrometer.CaptureRawSamples(handle, time, averages, samples, out sampleCount),
                             out replacement, token,
                             time => log.Debug($"自适应校零采样，积分时间 {time:F3} ms"))).ConfigureAwait(false);
                     token.ThrowIfCancellationRequested();
@@ -1221,12 +1217,6 @@ namespace Spectrum
         public Task<SpectrumMeasurementResult> MeasureAsync(CancellationToken cancellationToken = default) =>
             measurements.RunAsync(() => SpectrumMeasurement.RunAsync(this, cancellationToken));
 
-        internal Func<IntPtr, SpectrumSmoothingMethod, int, int> ConfigureMeasurementSmoothing { get; init; } = SpectrumSmoothing.Configure;
-        internal Func<IntPtr, AutoIntegrationSettings, (int Code, float IntegralTime)> ReadAutoIntegrationTime { get; init; } = ReadAutoIntegrationTimeCore;
-        internal delegate int CaptureRawSamples(IntPtr handle, float integrationTime, int average, float[] samples, out int sampleCount);
-        internal CaptureRawSamples CaptureRaw { get; init; } = Spectrometer.CaptureRawSamples;
-        internal Func<IntPtr, float, int, int, float[], float, float, (int Code, COLOR_PARA Data)> CaptureLight { get; init; } = CaptureLightCore;
-
         internal async Task<MeasurementCapture> CaptureMeasurementCoreAsync(
             SpectrumMeasurementRequest input, SpectrumMeasurementProfile profile, CancellationToken cancellationToken)
         {
@@ -1264,7 +1254,7 @@ namespace Spectrum
                     return Failure(CalibrationUnavailable, SpectrumResources.AdaptiveAutoDarkLoadFailed);
             }
 
-            int smoothingResult = ConfigureMeasurementSmoothing(Handle, input.SmoothingMethod, input.FilterBW);
+            int smoothingResult = SpectrumSmoothing.Configure(Handle, input.SmoothingMethod, input.FilterBW);
             if (smoothingResult != 1)
                 return Failure(smoothingResult, $"设置光谱平滑算法失败: {Spectrometer.GetErrorMessage(smoothingResult)}");
 
@@ -1290,7 +1280,7 @@ namespace Spectrum
                 (int darkResult, string darkError) = await ExecuteDarkOperationWithConfiguredControlCoreAsync(
                     requireAutomaticControl: true,
                     cancellationToken,
-                    () => CaptureRaw(Handle, time, average, samples, out count)).ConfigureAwait(false);
+                    () => Spectrometer.CaptureRawSamples(Handle, time, average, samples, out count)).ConfigureAwait(false);
                 profile.AutoDarkDurationMs = stepStopwatch.ElapsedMilliseconds;
                 if (darkResult != 1)
                     return Failure(darkResult, darkError);
@@ -1426,7 +1416,7 @@ namespace Spectrum
             internal (float IntegralTime, int Average) Timing { get; init; }
         }
 
-        private static (int Code, float IntegralTime) ReadAutoIntegrationTimeCore(IntPtr handle, AutoIntegrationSettings config)
+        private static (int Code, float IntegralTime) ReadAutoIntegrationTime(IntPtr handle, AutoIntegrationSettings config)
         {
             float integrationTime = 0;
             int result = config.IsOldVersion
@@ -1435,7 +1425,7 @@ namespace Spectrum
             return (result, integrationTime);
         }
 
-        private static (int Code, COLOR_PARA Data) CaptureLightCore(
+        private static (int Code, COLOR_PARA Data) CaptureLight(
             IntPtr handle, float integrationTime, int average, int filterWidth, float[] dark, float startWavelength, float endWavelength)
         {
             COLOR_PARA data = new();

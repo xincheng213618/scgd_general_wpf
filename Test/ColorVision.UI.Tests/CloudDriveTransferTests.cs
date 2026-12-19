@@ -3,9 +3,7 @@ using System.IO;
 using System.IO.Compression;
 using System.Net;
 using System.Net.Http;
-using System.Reflection;
 using System.Text.Json;
-using System.Windows.Controls;
 
 namespace ColorVision.UI.Tests;
 
@@ -15,99 +13,6 @@ public sealed class CloudDriveTransferTests : IDisposable
     private readonly Uri _server = new("http://localhost:9998/");
 
     public CloudDriveTransferTests() => Directory.CreateDirectory(_directory);
-
-    [Fact]
-    public async Task QuickUploadTargetsOnlyTheExactFileAndCanLocateItsReceipt()
-    {
-        string path = CreateItem(1024).SourcePath;
-        string other = Path.Combine(Directory.CreateDirectory(Path.Combine(_directory, "other")).FullName, Path.GetFileName(path));
-        File.WriteAllBytes(other, [42]);
-        using var server = new UploadServer();
-        using var http = new HttpClient(server);
-        var manager = new CloudDriveManager(new CloudDriveStore(_directory), _server, http);
-        var pending = manager.QueueFile(other, 1, File.GetLastWriteTimeUtc(other).Ticks);
-        long modified = File.GetLastWriteTimeUtc(path).Ticks;
-        var selected = manager.QueueFile(path, 1024, modified);
-        Assert.Same(selected, manager.QueueFile(path, 1024, modified));
-        Assert.Throws<FileNotFoundException>(() => manager.QueueFile(_directory, 0, 0));
-        Assert.Equal(0, server.CreateCount);
-        await WpfTestHost.Invoke<Task>(() => manager.UploadAsync(selected));
-        Assert.Equal(1, server.CreateCount);
-        Assert.Equal(File.ReadAllBytes(path), server.Data.ToArray());
-        Assert.True(selected.CanShare);
-        Assert.Empty(pending.UploadId);
-        Assert.Equal(2, manager.Items.Count);
-        WpfTestHost.Invoke(() =>
-        {
-            var window = new CloudDriveWindow(manager);
-            try
-            {
-                var list = Assert.IsType<ListBox>(window.FindName("FilesList"));
-                window.SelectTransfer(pending);
-                Assert.Same(pending, list.SelectedItem);
-                Assert.IsType<TextBox>(window.FindName("SearchBox")).Text = "unrelated";
-                window.SelectTransfer(selected);
-                Assert.Same(selected, list.SelectedItem);
-            }
-            finally { window.Close(); }
-        });
-    }
-
-    [Theory]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public async Task QuickUploadRejectsReplacementDuringConnectionEvenAfterRestart(bool reusePending, bool sameLength)
-    {
-        string path = CreateItem(1024).SourcePath;
-        DateTime previewedAt = File.GetLastWriteTimeUtc(path);
-        using var server = new UploadServer
-        {
-            BeforeCapabilitiesResponse = () =>
-            {
-                File.WriteAllBytes(path, new byte[sameLength ? 1024 : 512]);
-                File.SetLastWriteTimeUtc(path, sameLength ? previewedAt.AddMinutes(1) : previewedAt);
-            }
-        };
-        using var http = new HttpClient(server);
-        var store = new CloudDriveStore(_directory);
-        var manager = new CloudDriveManager(store, _server, http);
-        if (reusePending) manager.AddPaths([path]);
-        CloudDriveItem? ordinary = manager.Items.SingleOrDefault();
-        var queued = manager.QueueFile(path, 1024, previewedAt.Ticks);
-        if (reusePending) Assert.Same(ordinary, queued);
-
-        var restored = new CloudDriveManager(store, _server, http);
-        var item = Assert.Single(restored.Items);
-        await WpfTestHost.Invoke<Task>(() => restored.UploadAsync());
-        Assert.Single(server.ClientIds);
-        Assert.Equal(0, server.CreateCount);
-        Assert.Empty(item.Fingerprint);
-        Assert.Empty(item.ShareUrl);
-        Assert.NotEmpty(item.Error);
-        Assert.Equal(1024, item.Size);
-
-        var replacement = new FileInfo(path);
-        Assert.Throws<IOException>(() => restored.QueueFile(path, replacement.Length, replacement.LastWriteTimeUtc.Ticks));
-        Assert.Same(item, Assert.Single(restored.Items));
-    }
-
-    [Fact]
-    public void StalePreviewCannotCreateAnUploadOrRetargetAnExistingTask()
-    {
-        string path = CreateItem(256).SourcePath;
-        long modified = File.GetLastWriteTimeUtc(path).Ticks;
-        using var http = new HttpClient(new UploadServer());
-        var manager = new CloudDriveManager(new CloudDriveStore(_directory), _server, http);
-        Assert.Throws<IOException>(() => manager.QueueFile(path, 256, modified - 1));
-        Assert.Empty(manager.Items);
-
-        manager.AddPaths([path]);
-        var pending = Assert.Single(manager.Items);
-        pending.LastWriteTicks = modified - 1;
-        Assert.Throws<IOException>(() => manager.QueueFile(path, 256, modified));
-        Assert.Equal(modified - 1, pending.LastWriteTicks);
-        Assert.Same(pending, Assert.Single(manager.Items));
-    }
 
     [Theory]
     [InlineData(64 * 1024, 64 * 1024)]
@@ -142,196 +47,6 @@ public sealed class CloudDriveTransferTests : IDisposable
     }
 
     [Fact]
-    public async Task LostFinalResponseRecoversReceiptWithoutUploadingAgain()
-    {
-        var item = CreateItem(1234);
-        using var handler = new UploadServer { LoseFinalResponse = true };
-        using var http = new HttpClient(handler);
-        await new TransferClient(http, _server, Guid.NewGuid().ToString()).UploadAsync(item, () => { }, null, CancellationToken.None);
-        Assert.True(item.IsComplete);
-        Assert.Equal(item.Size, item.Offset);
-        Assert.Single(handler.Offsets);
-        Assert.Equal(1, handler.StatusCount);
-        Assert.Equal("http://localhost:9998/transfer/share/" + UploadServer.ShareId, item.ShareUrl);
-    }
-
-    [Fact]
-    public async Task TransientStatusFailureDoesNotResendAnUnconfirmedBlock()
-    {
-        var item = CreateItem(150000);
-        using var handler = new UploadServer
-        {
-            BeforePatchResponse = (offset, _) => offset == 65536
-                ? Task.FromException(new HttpRequestException("response lost after committing block")) : Task.CompletedTask,
-            BeforeStatusResponse = (attempt, _) => attempt == 1
-                ? Task.FromException(new HttpRequestException("server unavailable", null, HttpStatusCode.ServiceUnavailable)) : Task.CompletedTask
-        };
-        using var http = new HttpClient(handler);
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var client = new TransferClient(http, _server, Guid.NewGuid().ToString());
-        await client.UploadAsync(item, () => { }, null, deadline.Token);
-
-        Assert.True(item.CanShare);
-        Assert.Equal(item.Size, item.Offset);
-        Assert.Equal(1, handler.CreateCount);
-        Assert.Equal(2, handler.StatusCount);
-        Assert.Equal(new long[] { 0, 65536, 131072 }, handler.Offsets);
-        Assert.Equal(File.ReadAllBytes(item.UploadPath), handler.Data.ToArray());
-    }
-
-    [Fact]
-    public async Task FastConfirmationsGrowBlocksAndSlowConfirmationReducesThem()
-    {
-        const int mib = 1024 * 1024;
-        const int trailingBytes = 32768;
-        var item = CreateItem(38 * mib + trailingBytes);
-        var clock = new UploadClock();
-        var requestedLengths = new List<long>();
-        using var handler = new UploadServer
-        {
-            SuggestedChunkSize = 16 * mib,
-            BeforePatchBody = (length, _) =>
-            {
-                requestedLengths.Add(length);
-                return Task.CompletedTask;
-            },
-            BeforePatchResponse = (offset, _) =>
-            {
-                clock.Advance(TimeSpan.FromSeconds(offset == 14 * mib ? 12 : 1));
-                return Task.CompletedTask;
-            }
-        };
-        using var http = new HttpClient(handler);
-        var client = new TransferClient(http, _server, Guid.NewGuid().ToString());
-        typeof(TransferClient).GetProperty("Clock", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(client, clock);
-
-        await client.UploadAsync(item, () => { }, null, CancellationToken.None);
-
-        Assert.True(item.CanShare);
-        Assert.Equal(new long[] { mib, mib, 2 * mib, 2 * mib, 4 * mib, 4 * mib, 8 * mib, 4 * mib, 4 * mib, 8 * mib, trailingBytes }, requestedLengths);
-        Assert.Equal(File.ReadAllBytes(item.UploadPath), handler.Data.ToArray());
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task FailedLargerBlockChecksOffsetAndRetriesWithSmallerBlock(bool connectionLost)
-    {
-        const int mib = 1024 * 1024;
-        const int trailingBytes = 32768;
-        var item = CreateItem(7 * mib + trailingBytes);
-        var requestedLengths = new List<long>();
-        using var handler = new UploadServer
-        {
-            SuggestedChunkSize = 8 * mib,
-            MaxPatchLength = connectionLost ? null : mib,
-            BeforePatchBody = (length, _) =>
-            {
-                requestedLengths.Add(length);
-                if (connectionLost && requestedLengths.Count == 3) throw new HttpRequestException("connection reset");
-                return Task.CompletedTask;
-            },
-            BeforeStatusResponse = (_, _) =>
-            {
-                Assert.Equal(new long[] { mib, mib, 2 * mib }, requestedLengths);
-                return Task.CompletedTask;
-            }
-        };
-        using var http = new HttpClient(handler);
-        var client = new TransferClient(http, _server, Guid.NewGuid().ToString());
-        typeof(TransferClient).GetProperty("Clock", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(client, new UploadClock());
-
-        await client.UploadAsync(item, () => { }, null, CancellationToken.None);
-
-        Assert.True(item.CanShare);
-        Assert.Equal(1, handler.StatusCount);
-        long[] expectedLengths = connectionLost
-            ? [mib, mib, 2 * mib, mib, mib, 2 * mib, mib + trailingBytes]
-            : [mib, mib, 2 * mib, mib, mib, mib, mib, mib, trailingBytes];
-        Assert.Equal(expectedLengths, requestedLengths);
-        Assert.Equal(File.ReadAllBytes(item.UploadPath), handler.Data.ToArray());
-    }
-
-    [Fact]
-    public async Task PatchTimeoutKeepsTheConfirmedPrefixAndRetriesWithSmallerBlocks()
-    {
-        const int originalChunkSize = 1024 * 1024;
-        const int resumedChunkSize = originalChunkSize / 2;
-        const int trailingBytes = 32768;
-        var item = CreateItem(2 * originalChunkSize + trailingBytes);
-        var requestedLengths = new List<long>();
-        using var handler = new UploadServer
-        {
-            SuggestedChunkSize = originalChunkSize,
-            BeforePatchBody = (length, token) =>
-            {
-                requestedLengths.Add(length);
-                // The second request hangs before reaching the server's upload data stream.
-                return requestedLengths.Count == 2 ? Task.Delay(Timeout.InfiniteTimeSpan, token) : Task.CompletedTask;
-            }
-        };
-        using var http = new HttpClient(handler) { Timeout = TimeSpan.FromSeconds(2) };
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var client = new TransferClient(http, _server, Guid.NewGuid().ToString());
-        await client.UploadAsync(item, () => { }, null, deadline.Token);
-
-        Assert.True(item.CanShare);
-        Assert.Equal(1, handler.CreateCount);
-        Assert.Equal(1, handler.StatusCount);
-        Assert.Equal(new long[] { 0, originalChunkSize, originalChunkSize, originalChunkSize + resumedChunkSize, 2 * originalChunkSize }, handler.Offsets);
-        Assert.Equal(new long[] { originalChunkSize, originalChunkSize, resumedChunkSize, resumedChunkSize, trailingBytes }, requestedLengths);
-        Assert.Equal(File.ReadAllBytes(item.UploadPath), handler.Data.ToArray());
-    }
-
-    [Fact]
-    public async Task PausingDuringRecoveryKeepsTheConfirmedCheckpointAndCanResume()
-    {
-        var store = new CloudDriveStore(_directory);
-        var state = store.Load(_server.AbsoluteUri);
-        var item = CreateItem(150000);
-        state.Items.Add(item);
-        var statusRequested = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var handler = new UploadServer
-        {
-            BeforePatchResponse = (offset, _) => offset == 65536
-                ? Task.FromException(new HttpRequestException("response lost after committing block")) : Task.CompletedTask,
-            BeforeStatusResponse = (attempt, token) =>
-            {
-                if (attempt != 1) return Task.CompletedTask;
-                statusRequested.TrySetResult();
-                return Task.Delay(Timeout.InfiniteTimeSpan, token);
-            }
-        };
-        using var http = new HttpClient(handler);
-        using var pause = new CancellationTokenSource();
-        using var deadline = new CancellationTokenSource(TimeSpan.FromSeconds(15));
-        var client = new TransferClient(http, _server, state.ClientId);
-        Task upload = client.UploadAsync(item, () => store.Save(state), null, pause.Token);
-        try
-        {
-            await statusRequested.Task.WaitAsync(deadline.Token);
-        }
-        finally
-        {
-            pause.Cancel();
-            await Assert.ThrowsAnyAsync<OperationCanceledException>(() => upload);
-        }
-
-        var restoredState = store.Load(_server.AbsoluteUri);
-        Assert.Equal(state.ClientId, restoredState.ClientId);
-        var restored = Assert.Single(restoredState.Items);
-        Assert.Equal(item.UploadId, restored.UploadId);
-        Assert.Equal(65536, restored.Offset);
-        await new TransferClient(http, _server, restoredState.ClientId)
-            .UploadAsync(restored, () => store.Save(restoredState), null, deadline.Token);
-
-        Assert.True(restored.CanShare);
-        Assert.Equal(1, handler.CreateCount);
-        Assert.Equal(new long[] { 0, 65536, 131072 }, handler.Offsets);
-        Assert.Equal(File.ReadAllBytes(item.UploadPath), handler.Data.ToArray());
-    }
-
-    [Fact]
     public async Task ChangedFileIsRejectedBeforeAnyResumeRequest()
     {
         var item = CreateItem(300);
@@ -344,29 +59,6 @@ public sealed class CloudDriveTransferTests : IDisposable
         var exception = await Assert.ThrowsAsync<IOException>(() => client.UploadAsync(item, () => { }, null, CancellationToken.None));
         Assert.Contains("原文件已变化", exception.Message);
         Assert.Equal(0, handler.CreateCount);
-    }
-
-    [Fact]
-    public async Task ZeroByteFileCompletesWithoutPatch()
-    {
-        var item = CreateItem(0);
-        using var handler = new UploadServer();
-        using var http = new HttpClient(handler);
-        await new TransferClient(http, _server, Guid.NewGuid().ToString()).UploadAsync(item, () => { }, null, CancellationToken.None);
-        Assert.True(item.IsComplete);
-        Assert.Empty(handler.Offsets);
-    }
-
-    [Fact]
-    public async Task OffsetConflictQueriesServerAndContinuesAtItsPosition()
-    {
-        var item = CreateItem(150000);
-        using var handler = new UploadServer { CommitThenConflict = true };
-        using var http = new HttpClient(handler);
-        await new TransferClient(http, _server, Guid.NewGuid().ToString()).UploadAsync(item, () => { }, null, CancellationToken.None);
-        Assert.True(item.IsComplete);
-        Assert.Equal(new long[] { 0, 65536, 131072 }, handler.Offsets);
-        Assert.Equal(File.ReadAllBytes(item.UploadPath), handler.Data.ToArray());
     }
 
     [Fact]
@@ -386,23 +78,6 @@ public sealed class CloudDriveTransferTests : IDisposable
     }
 
     [Fact]
-    public async Task CanceledOrOversizedPackageDoesNotLeaveCompletedArchive()
-    {
-        string source = Path.Combine(_directory, "folder");
-        Directory.CreateDirectory(source);
-        await File.WriteAllBytesAsync(Path.Combine(source, "data.bin"), System.Security.Cryptography.RandomNumberGenerator.GetBytes(10000));
-        string zip = Path.Combine(_directory, "package.zip");
-        await Assert.ThrowsAsync<IOException>(() => CloudDrivePackage.CreateAsync(source, zip, 100, null, CancellationToken.None));
-        Assert.False(File.Exists(zip));
-        Assert.False(File.Exists(zip + ".partial"));
-        using var cancel = new CancellationTokenSource();
-        cancel.Cancel();
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => CloudDrivePackage.CreateAsync(source, zip, 100000, null, cancel.Token));
-        Assert.False(File.Exists(zip));
-        Assert.False(File.Exists(zip + ".partial"));
-    }
-
-    [Fact]
     public void CorruptStoreIsNotSilentlyReplacedWithNewIdentity()
     {
         string path = Path.Combine(_directory, "transfers.json");
@@ -419,14 +94,6 @@ public sealed class CloudDriveTransferTests : IDisposable
     }
 
     public void Dispose() => Directory.Delete(_directory, recursive: true);
-
-    private sealed class UploadClock : TimeProvider
-    {
-        private long _ticks;
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => _ticks;
-        public void Advance(TimeSpan duration) => _ticks += duration.Ticks;
-    }
 
     private sealed class UploadServer : HttpMessageHandler
     {

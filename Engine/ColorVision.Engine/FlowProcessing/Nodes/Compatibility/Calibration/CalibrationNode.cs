@@ -5,7 +5,6 @@ using ColorVision.Engine.Services.Devices.Calibration;
 using FlowEngineLib.Base;
 using FlowEngineLib.MQTT;
 using ST.Library.UI.NodeEditor;
-using System;
 
 namespace FlowEngineLib.Algorithm;
 
@@ -15,13 +14,11 @@ namespace FlowEngineLib.Algorithm;
     Notes = "保留原参数、端口和结果类型。本地分支使用输入图像曝光及校正模板，等待内部调用完成；失败不补发服务请求。")]
 public class CalibrationNode : CVBaseServerNode
 {
-	private readonly Func<string, DeviceCalibration> findDevice;
-
-	public override bool RequiresRemoteService => findDevice(DeviceCode)?.DisplayConfig.UseLocalCalibration != true;
+	public override bool RequiresRemoteService => LocalCalibrationFlowRouting.Find(DeviceCode)?.DisplayConfig.UseLocalCalibration != true;
 
 	protected override FlowLocalExecution CreateLocalExecution(CVMQTTRequest request)
 	{
-		if (findDevice(request.DeviceCode)?.DisplayConfig.UseLocalCalibration != true) return null;
+		if (LocalCalibrationFlowRouting.Find(request.DeviceCode)?.DisplayConfig.UseLocalCalibration != true) return null;
 		CalibrationData data = (CalibrationData)request.Data;
 		return new LocalCalibrationNode { DeviceCode = request.DeviceCode, CalibTempName = data.TemplateParam?.Name ?? string.Empty }
 			.CreateCompatibilityExecution(request, data.ImgFileName);
@@ -64,14 +61,9 @@ public class CalibrationNode : CVBaseServerNode
 		}
 	}
 
-	public CalibrationNode() : this(LocalCalibrationFlowRouting.Find)
-	{
-	}
-
-	internal CalibrationNode(Func<string, DeviceCalibration> findDevice)
+	public CalibrationNode()
 		: base("校正", "Calibration", "SVR.Calibration.Default", "DEV.Calibration.Default")
 	{
-		this.findDevice = findDevice;
 		operatorCode = "Calibration";
 		_MaxTime = 10000;
 	}

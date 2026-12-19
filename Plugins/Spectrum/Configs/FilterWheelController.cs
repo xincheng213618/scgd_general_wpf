@@ -239,7 +239,7 @@ namespace Spectrum.Configs
         }
 
         // A diagnostic read must not change the selected calibration or consume a position change.
-        internal virtual async Task<int> ReadPositionAsync()
+        internal async Task<int> ReadPositionAsync()
         {
             string? response = await SendCommandAsync("NOW");
             if (response != null && int.TryParse(response.Trim(), out int pos) && pos >= 0 && pos <= 4)

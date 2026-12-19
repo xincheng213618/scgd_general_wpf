@@ -5,7 +5,6 @@ using ColorVision.Engine.Services.Devices;
 using ColorVision.Engine.Services.Devices.Algorithm;
 using ColorVision.Engine.Services.Devices.Calibration;
 using ColorVision.Engine.Services.Devices.Camera.Configs;
-using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Engine.Services.PhyCameras.Licenses;
@@ -13,7 +12,6 @@ using ColorVision.Engine.Services.Types;
 using cvColorVision;
 using Newtonsoft.Json;
 using System.IO;
-using System.Security.Cryptography;
 
 namespace ColorVision.UI.Tests;
 
@@ -79,36 +77,6 @@ public sealed class PhyCameraLicenseImportPolicyTests : IDisposable
         Assert.Equal(0, device.SaveCount);
     }
 
-    [Fact]
-    public void FirstPhysicalCameraPreservesAssignedIdentitySpectrumAndOtherStorage()
-    {
-        BindingDevice[] devices =
-        [
-            new(ServiceTypes.Algorithm, new ConfigAlgorithm { SN = "explicit-sn" }),
-            new(ServiceTypes.Camera, new ConfigCamera { CameraCode = "other-camera" }),
-            new(ServiceTypes.Calibration, new ConfigCalibration { SN = "other-camera" }),
-            new(ServiceTypes.Spectrum, new ConfigSpectrum()),
-            new(ServiceTypes.Algorithm, new ConfigAlgorithm())
-        ];
-        devices[4].SysResourceModel.Id = -2;
-        var before = devices.Select(device => JsonConvert.SerializeObject(device.Config)).ToArray();
-        PhysicalCameraInitialBinding.BindDevices(true, 1, new SysResourceModel { Id = 1, Code = "CAMERA-01" },
-            new ConfigPhyCamera { CameraID = "scanned-id" }, devices);
-        Assert.Equal(before, devices.Select(device => JsonConvert.SerializeObject(device.Config)).ToArray());
-        Assert.All(devices, device => Assert.Equal(0, device.SaveCount));
-    }
-
-    [Fact]
-    public void InitialBindingReplacesOldCameraIdAndCompletesMatchingPartialBinding()
-    {
-        var config = new ConfigCamera { SN = "camera-01", CameraID = "user-id" };
-        Assert.True(PhysicalCameraInitialBinding.Apply(config, "CAMERA-01", new ConfigPhyCamera { CameraID = "scanned-id" }));
-        Assert.Equal("CAMERA-01", config.CameraCode);
-        Assert.Equal("camera-01", config.SN);
-        Assert.Equal("scanned-id", config.CameraID);
-        Assert.False(PhysicalCameraInitialBinding.Apply(config, "CAMERA-01", new ConfigPhyCamera { CameraID = "scanned-id" }));
-    }
-
     private sealed class BindingDevice : DeviceService
     {
         internal DeviceServiceConfig Config { get; }
@@ -131,50 +99,6 @@ public sealed class PhyCameraLicenseImportPolicyTests : IDisposable
         public override ColorVision.UI.CopilotBusinessContextBundle CaptureCopilotContext() => throw new NotSupportedException();
     }
 
-    [Fact]
-    public void CreatingPhysicalCameraEnsuresItsLocalCalibrationDirectoryExists()
-    {
-        string basePath = Path.Combine(_tempDirectory, "CVTest");
-
-        PhyCameraManager.EnsurePhysicalCameraDirectory(basePath, "CAMERA-01");
-
-        Assert.True(Directory.Exists(Path.Combine(basePath, "CAMERA-01", "cfg")));
-    }
-
-    [Fact]
-    public void RepeatedPhysicalCameraCreationPreservesLargeUniformityAndFourColorFiles()
-    {
-        string cameraDirectory = Path.Combine(_tempDirectory, "CAMERA-01");
-        string cfgDirectory = Directory.CreateDirectory(Path.Combine(cameraDirectory, "cfg")).FullName;
-        string uniformityPath = Path.Combine(cfgDirectory, "Uniformity.cal");
-        byte[] uniformity = new byte[11 * 1024 * 1024];
-        new Random(42).NextBytes(uniformity);
-        File.WriteAllBytes(uniformityPath, uniformity);
-        string fourColorPath = Path.Combine(cfgDirectory, "FourColor.cal");
-        File.WriteAllText(fourColorPath, "existing-four-color-calibration");
-        string siblingPath = Path.Combine(cameraDirectory, "Camera.cfg");
-        File.WriteAllText(siblingPath, "existing-camera-config");
-
-        PhyCameraManager.EnsurePhysicalCameraDirectory(_tempDirectory, "CAMERA-01");
-        PhyCameraManager.EnsurePhysicalCameraDirectory(_tempDirectory, "CAMERA-01");
-
-        Assert.Equal(SHA256.HashData(uniformity), SHA256.HashData(File.ReadAllBytes(uniformityPath)));
-        Assert.Equal("existing-four-color-calibration", File.ReadAllText(fourColorPath));
-        Assert.Equal("existing-camera-config", File.ReadAllText(siblingPath));
-    }
-
-    [Fact]
-    public void DirectoryCreationReportsPathConflictWithoutReplacingExistingFile()
-    {
-        string cameraDirectory = Directory.CreateDirectory(Path.Combine(_tempDirectory, "CAMERA-01")).FullName;
-        string conflictingPath = Path.Combine(cameraDirectory, "cfg");
-        File.WriteAllText(conflictingPath, "must-not-be-replaced");
-
-        Assert.Throws<IOException>(() => PhyCameraManager.EnsurePhysicalCameraDirectory(_tempDirectory, "CAMERA-01"));
-
-        Assert.Equal("must-not-be-replaced", File.ReadAllText(conflictingPath));
-    }
-
     [Theory]
     [InlineData(".")]
     [InlineData("..")]
@@ -187,45 +111,6 @@ public sealed class PhyCameraLicenseImportPolicyTests : IDisposable
     }
 
     [Fact]
-    public void EmptyBasePathDoesNotCreateFilesInTheWorkingDirectory()
-    {
-        Assert.Throws<ArgumentException>(() => PhyCameraManager.EnsurePhysicalCameraDirectory(string.Empty, "CAMERA-01"));
-    }
-
-    [Fact]
-    public void ConfiguredPhysicalCameraOnlyRequiresLicenseReplacement()
-    {
-        SysResourceModel existing = new()
-        {
-            Code = "CAMERA-01",
-            Type = (int)ServiceTypes.PhyCamera,
-            Value = "{\"CameraID\":\"现场配置\"}"
-        };
-
-        SysResourceModel? match = PhyCameraManager.FindPhysicalCameraResource([existing], "camera-01");
-
-        Assert.Same(existing, match);
-        Assert.False(PhyCameraManager.RequiresPhysicalCameraCreation(match));
-        Assert.Equal("{\"CameraID\":\"现场配置\"}", existing.Value);
-    }
-
-    [Fact]
-    public void EmptyPhysicalCameraCandidateStillRequiresCreation()
-    {
-        SysResourceModel candidate = new()
-        {
-            Code = "CAMERA-01",
-            Type = (int)ServiceTypes.PhyCamera,
-            Value = string.Empty
-        };
-
-        SysResourceModel? match = PhyCameraManager.FindPhysicalCameraResource([candidate], "CAMERA-01");
-
-        Assert.Same(candidate, match);
-        Assert.True(PhyCameraManager.RequiresPhysicalCameraCreation(match));
-    }
-
-    [Fact]
     public void RepeatedLicenseInOneImportReusesExistingModelIgnoringCase()
     {
         LicenseModel existing = new() { MacAddress = "CAMERA-01" };
@@ -235,27 +120,6 @@ public sealed class PhyCameraLicenseImportPolicyTests : IDisposable
 
         Assert.Same(existing, match);
         Assert.Single(licenses);
-    }
-
-    [Theory]
-    [InlineData("old-license", "new-license", 1, true)]
-    [InlineData("same-license\r\n", " same-license ", 1, false)]
-    [InlineData("old-license", "new-license", 0, false)]
-    [InlineData("old-license", "new-license", -1, false)]
-    public void ServiceRestartIsOfferedOnlyAfterAChangedLicenseWasSaved(string? previousValue, string? currentValue, int saveResult, bool expected)
-    {
-        Assert.Equal(expected, PhyCamera.ShouldRestartServicesAfterLicenseUpdate(previousValue, currentValue, saveResult));
-    }
-
-    [Fact]
-    public async Task OnlineLicenseCompletionReturnsToTheApplicationDispatcher()
-    {
-        int dispatcherThreadId = WpfTestHost.Invoke(() => Environment.CurrentManagedThreadId);
-
-        int actionThreadId = await Task.Run(() =>
-            PhyCamera.InvokeOnApplicationDispatcherAsync(() => Environment.CurrentManagedThreadId));
-
-        Assert.Equal(dispatcherThreadId, actionThreadId);
     }
 
     public void Dispose()

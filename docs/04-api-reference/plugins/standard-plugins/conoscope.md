@@ -232,4 +232,4 @@ wrapper 会构建、校验、上传并清理本地 `.cvxp`；不把它当本地�
 
 ## 测试范围与验证缺口
 
-真实样本只读。`CONOSCOPE_RAW_SAMPLE` 指向带校正的 CVRAW，`CONOSCOPE_REAL_SAMPLE` 指向 CVCIE。角分布测试优先 RAW，分开运行两种格式。`CONOSCOPE_ANALYSIS_OUTPUT` 指定输出目录，`CONOSCOPE_BASELINE_SESSION` 指向同样本旧会话，两者同时设置才逐位比对位置和值。现场另验镜头标定、交互、Flow 批次回退、相机与文件时序、灰尘预处理及保存失败、驱动释放和峰值工作集。
+真实样本只读。`CONOSCOPE_RAW_SAMPLE` 指向带校正的 CVRAW，`CONOSCOPE_REAL_SAMPLE` 指向 CVCIE。未设置 `CONOSCOPE_RAW_SAMPLE` 时跳过真实 CVRAW 校验。设置 `CONOSCOPE_ANALYSIS_OUTPUT` 后，该校验会在指定目录写入 `raw-validation.json`。现场另验镜头标定、交互、Flow 批次回退、相机与文件时序、灰尘预处理及保存失败、驱动释放和峰值工作集。

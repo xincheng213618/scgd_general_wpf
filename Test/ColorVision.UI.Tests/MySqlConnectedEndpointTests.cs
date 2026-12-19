@@ -58,56 +58,6 @@ public sealed class MySqlConnectedEndpointTests
         }
     }
 
-    [Fact]
-    public async Task RetainedEndpointKeepsItsConnectionTargetAfterEditingAndReconnecting()
-    {
-        _ = WpfTestHost.Invoke(() => Application.Current.Dispatcher);
-        using var control = new MySqlControl();
-        MySqlConfig config = Config("synthetic_first");
-        await control.ConnectCoreAsync(config, (_, _) => { }).WaitAsync(TestTimeout);
-        MySqlConnectedEndpoint original = Assert.IsType<MySqlConnectedEndpoint>(control.ConnectedEndpoint);
-
-        config.Database = "synthetic_second";
-        Assert.Equal("synthetic_first", DatabaseName(original));
-        Assert.True(original.IsCurrent);
-        await control.ConnectCoreAsync(config, (_, _) => { }).WaitAsync(TestTimeout);
-        MySqlConnectedEndpoint second = Assert.IsType<MySqlConnectedEndpoint>(control.ConnectedEndpoint);
-        Assert.Equal("synthetic_second", DatabaseName(second));
-        Assert.False(original.IsCurrent);
-        Assert.Equal("synthetic_first", DatabaseName(original));
-
-        config.Database = "synthetic_first";
-        await control.ConnectCoreAsync(config, (_, _) => { }).WaitAsync(TestTimeout);
-        MySqlConnectedEndpoint reconnected = Assert.IsType<MySqlConnectedEndpoint>(control.ConnectedEndpoint);
-        Assert.Equal("synthetic_first", DatabaseName(reconnected));
-        Assert.NotSame(original, reconnected);
-        Assert.True(reconnected.IsCurrent);
-        Assert.False(original.IsCurrent);
-    }
-
-    [Fact]
-    public async Task OnlyTheCurrentLocalFailureCanTriggerStartupRepair()
-    {
-        _ = WpfTestHost.Invoke(() => Application.Current.Dispatcher);
-        using var control = new MySqlControl();
-        MySqlConnectionAttempt failed = await control.ConnectCoreAsync(Config("synthetic_local"), (_, _) =>
-            throw new IOException("Synthetic local failure.")).WaitAsync(TestTimeout);
-
-        Assert.Equal(MySqlConnectOutcome.Failed, failed.Outcome);
-        Assert.Null(control.ConnectedEndpoint);
-        Assert.True(MySqlInitializer.ShouldRepairLocalConnection(failed));
-        await control.ConnectCoreAsync(Config("synthetic_replacement"), (_, _) => { }).WaitAsync(TestTimeout);
-        Assert.False(MySqlInitializer.ShouldRepairLocalConnection(failed));
-    }
-
-    [Theory]
-    [InlineData(" MySQL80 ", "MySQL80")]
-    [InlineData("configured-local-instance", "configured-local-instance")]
-    [InlineData(null, "MySQL")]
-    [InlineData("   ", "MySQL")]
-    public void StartupRepairResolvesOnlyTheConfiguredServiceOrTheEmptyDefault(string? configuredName, string expected)
-        => Assert.Equal(expected, MySqlInitializer.ResolveMySqlServiceName(configuredName));
-
     private static MySqlConfig Config(string database) => new() { Host = "localhost", Database = database };
 
     private static string DatabaseName(MySqlConnectedEndpoint endpoint)

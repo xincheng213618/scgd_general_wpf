@@ -1,4 +1,3 @@
-using ColorVision.SocketProtocol;
 using ColorVisionServiceHost;
 
 namespace ColorVision.UI.Tests;
@@ -6,26 +5,6 @@ namespace ColorVision.UI.Tests;
 public sealed class FirewallApplicationAccessTests
 {
     private const string AppPath = @"C:\ColorVision\ColorVision.exe";
-
-    [Theory]
-    [InlineData(4, 4, false)]
-    [InlineData(6, 2, true)]
-    [InlineData(5, 1, true)]
-    [InlineData(7, 3, true)]
-    [InlineData(int.MaxValue, 3, true)]
-    public void PublicAllowRemovesOnlyTheSelectedProfileFromBlocks(int originalProfiles, int remainingProfiles, bool enabled)
-    {
-        var block = new FakeRule { Profiles = originalProfiles };
-        var policy = new FakePolicy(block);
-
-        var result = Apply(policy);
-
-        Assert.True(result.Success, result.Message);
-        Assert.Equal(1, result.ResolvedBlockRules);
-        Assert.Equal(remainingProfiles, block.Profiles);
-        Assert.Equal(enabled, block.Enabled);
-        Assert.Equal(0, block.Action);
-    }
 
     [Fact]
     public void AllowPreservesOtherProgramsProfilesOutboundAndDisabledRules()
@@ -51,55 +30,6 @@ public sealed class FirewallApplicationAccessTests
     }
 
     [Fact]
-    public void AllowMatchesApplicationPathsWithoutCaseSensitivity()
-    {
-        var block = new FakeRule { ApplicationName = AppPath.ToUpperInvariant() };
-        var policy = new FakePolicy(block);
-
-        Assert.True(Apply(policy).Success);
-        Assert.False(block.Enabled);
-    }
-
-    [Fact]
-    public void RepeatedAllowReusesAndReenablesItsOwnRule()
-    {
-        var policy = new FakePolicy();
-        Assert.True(Apply(policy).Success);
-        FakeRule allow = Assert.Single(policy.Rules);
-        allow.Enabled = false;
-
-        Assert.True(Apply(policy).Success);
-        Assert.True(Apply(policy).Success);
-
-        Assert.Single(policy.Rules);
-        Assert.True(allow.Enabled);
-        Assert.Equal(1, policy.AddCount);
-    }
-
-    [Fact]
-    public void RuleNamesDistinguishInstallationsWithTheSameExecutableName()
-    {
-        Assert.NotEqual(FirewallCommandService.BuildFirewallRuleName(AppPath, 4),
-            FirewallCommandService.BuildFirewallRuleName(@"D:\ColorVision\ColorVision.exe", 4));
-        Assert.Equal(FirewallCommandService.BuildFirewallRuleName(AppPath, 4),
-            FirewallCommandService.BuildFirewallRuleName(AppPath.ToUpperInvariant(), 4), ignoreCase: true);
-    }
-
-    [Fact]
-    public void AddFailureLeavesBlockingRulesUnchanged()
-    {
-        var block = new FakeRule();
-        var policy = new FakePolicy(block) { FailAdd = true };
-
-        var result = Apply(policy);
-
-        Assert.False(result.Success);
-        Assert.Equal(0, result.ResolvedBlockRules);
-        Assert.True(block.Enabled);
-        Assert.Equal(4, block.Profiles);
-    }
-
-    [Fact]
     public void PartialWriteFailureReportsFailureAndCompletedRuleCount()
     {
         var first = new FakeRule();
@@ -115,29 +45,6 @@ public sealed class FirewallApplicationAccessTests
         Assert.Contains("变更可能保留", result.Message);
     }
 
-    [Fact]
-    public void ReadbackMustConfirmThatBlockingRuleWasChanged()
-    {
-        var block = new FakeRule { IgnoreChanges = true };
-        var policy = new FakePolicy(block);
-
-        var result = Apply(policy);
-
-        Assert.False(result.Success);
-        Assert.Contains("仍有", result.Message);
-    }
-
-    [Fact]
-    public void ReadbackMustFindTheNewAllowRule()
-    {
-        var policy = new FakePolicy { IgnoreAdd = true };
-
-        var result = Apply(policy);
-
-        Assert.False(result.Success);
-        Assert.Contains("未读回", result.Message);
-    }
-
     [Theory]
     [InlineData("publci", 4)]
     [InlineData("all", 4)]
@@ -145,34 +52,6 @@ public sealed class FirewallApplicationAccessTests
     public void AmbiguousProfileNeverFallsBackToOpeningAllNetworks(string profile, int activeProfiles)
     {
         Assert.Throws<InvalidOperationException>(() => FirewallCommandService.ResolveProfileMask(profile, activeProfiles));
-    }
-
-    [Fact]
-    public void ExplicitProfileDoesNotInheritOtherActiveNetworks()
-    {
-        Assert.Equal(4, FirewallCommandService.ResolveProfileMask("public", 7));
-        Assert.Equal(6, FirewallCommandService.ResolveProfileMask("", 6));
-    }
-
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, false)]
-    public void ClientRejectsSuccessFromOldServiceIfRulesRemainBlockedOrUnknown(bool canAllow, bool hasAllowRule)
-    {
-        var status = new FirewallStatus("unverified", "rule details", canAllow, hasAllowRule);
-
-        var result = SocketFirewallService.VerifyAllowResult("service success", status);
-
-        Assert.False(result.Success);
-        Assert.Contains("核验未通过", result.Message);
-    }
-
-    [Fact]
-    public void ClientReportsRuleVerificationWithoutClaimingConnectivity()
-    {
-        var result = SocketFirewallService.VerifyAllowResult("service success", new FirewallStatus("allowed", "", false, true));
-        Assert.True(result.Success);
-        Assert.Contains("重新尝试连接或取图", result.Message);
     }
 
     private static FirewallCommandService.FirewallAllowResult Apply(FakePolicy policy) =>

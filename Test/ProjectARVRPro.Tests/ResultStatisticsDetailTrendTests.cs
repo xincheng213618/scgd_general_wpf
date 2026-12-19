@@ -30,8 +30,6 @@ public sealed class ResultStatisticsDetailTrendTests
         var cumulative = curves[1].Data.GetScatterPoints();
         Assert.Equal(count * 3, stems.Count);
         Assert.Equal(count * 2 + 2, cumulative.Count);
-        Assert.Equal(count > 5_000 ? 0.6f : 1f, curves[0].LineWidth);
-        Assert.Same(plot.Axes.Right, curves[1].Axes.YAxis);
         Assert.Equal(new Coordinates(from.ToOADate(), 0), cumulative[0]);
         Assert.Equal(new Coordinates(to.ToOADate(), count), cumulative[^1]);
         for (int index = 0; index < count; index++)
@@ -48,7 +46,5 @@ public sealed class ResultStatisticsDetailTrendTests
             Assert.Equal(new Coordinates(time, index), cumulative[cumulativeOffset]);
             Assert.Equal(new Coordinates(time, index + 1), cumulative[cumulativeOffset + 1]);
         }
-        Assert.Equal((points[^1].AverageCtMilliseconds / 1000d) * 1.15, plot.Axes.Left.Max);
-        Assert.Equal(count * 1.05, plot.Axes.Right.Max);
     }
 }

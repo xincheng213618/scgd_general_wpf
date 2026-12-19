@@ -1,7 +1,6 @@
 ﻿using LocalizedText = global::ColorVision.Engine.EngineLocalization;
 #pragma warning disable CA1720,CA1822,CA1863,CS4014,CS8602
 using ColorVision.Common.MVVM;
-using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.Editor;
 using ColorVision.Engine.FlowProcessing.Integration;
@@ -164,7 +163,7 @@ namespace ColorVision.Engine.FlowProcessing
         {
         }
 
-        internal ViewFlow(FlowEngineManager flowEngineManager, bool isStandalone, Func<MySqlConnectedEndpoint?>? getBatchEndpoint = null)
+        internal ViewFlow(FlowEngineManager flowEngineManager, bool isStandalone)
         {
             _isStandalone = isStandalone;
             FlowEngineManager = flowEngineManager;
@@ -187,7 +186,7 @@ namespace ColorVision.Engine.FlowProcessing
             _nodeContextMenuService = new FlowNodeContextMenuService(STNodeEditorMain, _executionNavigator);
             EditorCanvas.NodeContextMenus = _nodeContextMenuService;
             _layoutService = new FlowGraphLayoutService(STNodeEditorMain);
-            _executionSession = new FlowExecutionSession(flowEngineManager, this, getBatchEndpoint);
+            _executionSession = new FlowExecutionSession(flowEngineManager, this);
 
             AutoSizeCommand = new RelayCommand(a => _layoutService.FitToViewport(), _ => !EditorCanvas.IsListView);
             RefreshCommand = new RelayCommand(_ => RefreshDocument(confirmReplacement: false));
@@ -271,7 +270,7 @@ namespace ColorVision.Engine.FlowProcessing
                 if (!ConfirmDocumentReplacement() || !CanEditFlow)
                     return;
 
-                var templateFlow = FlowEngineManager.CreateFlowTemplate();
+                var templateFlow = new TemplateFlow();
                 templateFlow.Load();
                 int oldCount = templateFlow.Count;
                 templateFlow.OpenCreate();
@@ -315,7 +314,7 @@ namespace ColorVision.Engine.FlowProcessing
             if (!confirmDelete(flowParam.Name) || !CanEditFlow)
                 return Task.CompletedTask;
 
-            var templateFlow = FlowEngineManager.CreateFlowTemplate();
+            var templateFlow = new TemplateFlow();
             templateFlow.Load();
             var target = templateFlow.FindSavedTemplate(id, flowKey);
             if (target != null) templateFlow.DeleteTemplate(target);
@@ -334,7 +333,7 @@ namespace ColorVision.Engine.FlowProcessing
             int id = flowParam.Id;
             string? flowKey = flowParam.FlowKey;
 
-            var templateFlow = FlowEngineManager.CreateFlowTemplate();
+            var templateFlow = new TemplateFlow();
             templateFlow.Load();
             var target = templateFlow.FindSavedTemplate(id, flowKey);
             if (target != null) TemplateFlow.ExportTemplate(target);
@@ -343,7 +342,7 @@ namespace ColorVision.Engine.FlowProcessing
         public void ImportFlow()
         {
             if (!CanEditFlow) return;
-            var templateFlow = FlowEngineManager.CreateFlowTemplate();
+            var templateFlow = new TemplateFlow();
             templateFlow.Load();
             if (!templateFlow.Import() || !CanEditFlow)
                 return;
@@ -404,7 +403,7 @@ namespace ColorVision.Engine.FlowProcessing
                         MessageBox.Show(Application.Current.GetActiveWindow(), LocalizedText.Get("请等待当前流程加载或执行完成后再保存。"), "ColorVision");
                         return false;
                     }
-                    return SaveNewFlow(FlowEngineManager.CreateFlowTemplate());
+                    return SaveNewFlow(new TemplateFlow());
                 }
 
                 byte[] canvasData = STNodeEditorMain.GetCanvasData();

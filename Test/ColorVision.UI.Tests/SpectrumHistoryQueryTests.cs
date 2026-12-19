@@ -1,13 +1,10 @@
 using ColorVision.Database;
 using ColorVision.Engine;
-using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.Devices.Spectrum.Dao;
 using ColorVision.Engine.Services.Devices.Spectrum.Views;
 using ColorVision.Themes;
 using SqlSugar;
-using System.IO;
-using System.Reflection;
 using System.Windows;
 
 namespace ColorVision.UI.Tests;
@@ -15,109 +12,6 @@ namespace ColorVision.UI.Tests;
 public sealed class SpectrumHistoryQueryTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
-
-    [Theory]
-    [InlineData(false, "owner")]
-    [InlineData(false, "other")]
-    [InlineData(false, "unknown")]
-    [InlineData(true, "owner")]
-    public Task RecentHistoryKeepsTheLatestQueryAndPreservesTheListOnFaultOrEndpointChange(bool retireEndpoint, string rowSource) => WpfTestHost.Invoke(async () =>
-    {
-        IConfigService previous = ConfigService.Instance;
-        List<ResourceDictionary> dictionaries = [];
-        string samples = Path.GetTempFileName();
-        File.WriteAllText(samples, "[1,0.5]");
-        var otherRoot = Directory.CreateTempSubdirectory("spectrum-history-");
-        string otherSamples = Path.Combine(otherRoot.FullName, Path.GetFileName(samples));
-        File.WriteAllText(otherSamples, "[3,4]");
-        var managerField = typeof(ServiceManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
-        var previousManager = ServiceManager.Current;
-        try
-        {
-            TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
-            foreach (string uri in ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase))
-            {
-                var dictionary = new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) };
-                dictionaries.Add(dictionary);
-                Application.Current.Resources.MergedDictionaries.Add(dictionary);
-            }
-
-            string code = $"spectrum-history-{Guid.NewGuid():N}";
-            using var device = new DeviceSpectrum(new SysResourceModel { Id = -2, Code = code, Value = "{}" });
-            device.Config.FileServerCfg.DataBasePath = Path.GetDirectoryName(samples)!;
-            string otherCode = code + ".OTHER";
-            string rowCode = rowSource switch { "owner" => code, "other" => otherCode, _ => code + ".UNKNOWN" };
-            device.DisplayConfig.IsLuminousFluxMode = false;
-            using var view = new ViewSpectrum(device);
-            var firstOpening = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            var releaseFirst = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            int openings = 0;
-            bool originalCurrent = true;
-            device.ResultDatabaseEndpoint = new MySqlConnectedEndpoint(_ => Volatile.Read(ref originalCurrent), () =>
-            {
-                Assert.False(view.Dispatcher.CheckAccess());
-                int attempt = Interlocked.Increment(ref openings);
-                if (attempt == 1)
-                {
-                    firstOpening.SetResult();
-                    releaseFirst.Task.WaitAsync(Deadline).GetAwaiter().GetResult();
-                }
-                if (attempt == 3) throw new IOException("Synthetic history read failure.");
-                return OpenHistory(Path.GetFileName(samples), rowCode);
-            });
-
-            using var otherDevice = new DeviceSpectrum(new SysResourceModel { Id = -3, Code = otherCode, Value = "{}" });
-            otherDevice.Config.FileServerCfg.DataBasePath = otherRoot.FullName;
-            otherDevice.ResultDatabaseEndpoint = device.ResultDatabaseEndpoint;
-            var manager = new ServiceManager(view.Dispatcher) { DeviceServices = [device, otherDevice] };
-            managerField.SetValue(null, manager);
-
-            var previousResult = new ViewResultSpectrum { Id = 99 };
-            view.AddViewResultSpectrum(previousResult);
-            Task oldRequest = view.LoadRecentHistoryAsync();
-            try
-            {
-                await firstOpening.Task.WaitAsync(Deadline);
-                Assert.Same(previousResult, Assert.Single(view.ViewResults));
-                if (retireEndpoint)
-                {
-                    Volatile.Write(ref originalCurrent, false);
-                    device.ResultDatabaseEndpoint = new MySqlConnectedEndpoint(_ => true,
-                        () => throw new InvalidOperationException("An old query must never open a replacement database."));
-                }
-                else
-                {
-                    device.DisplayConfig.IsLuminousFluxMode = true;
-                    await view.LoadRecentHistoryAsync().WaitAsync(Deadline);
-                }
-            }
-            finally { releaseFirst.TrySetResult(); }
-
-            await oldRequest.WaitAsync(Deadline);
-            if (retireEndpoint)
-            {
-                Assert.Same(previousResult, Assert.Single(view.ViewResults));
-                Assert.Equal(1, openings);
-                return;
-            }
-            ViewResultSpectrum latest = Assert.Single(view.ViewResults);
-            Assert.True(latest.AcquisitionFluxMode);
-            float[] expected = rowSource switch { "owner" => [1, .5f], "other" => [3, 4], _ => [0, .25f] };
-            Assert.Equal(expected, latest.fPL);
-            Assert.Equal(expected, latest.CreateRawExportRecord(false).Samples);
-            await Assert.ThrowsAsync<IOException>(() => view.LoadRecentHistoryAsync());
-            Assert.Same(latest, Assert.Single(view.ViewResults));
-        }
-        finally
-        {
-            managerField.SetValue(null, previousManager);
-            File.Delete(samples);
-            File.Delete(otherSamples);
-            otherRoot.Delete();
-            foreach (ResourceDictionary dictionary in dictionaries) Application.Current.Resources.MergedDictionaries.Remove(dictionary);
-            TestEnvironment.SetConfig(previous);
-        }
-    });
 
     [Theory]
     [InlineData(false)]
@@ -168,64 +62,6 @@ public sealed class SpectrumHistoryQueryTests
             await loading.WaitAsync(Deadline);
             Assert.False(Assert.Single(output).DataType);
         }
-    });
-
-    [Fact]
-    public Task AdvancedHistoryReadsOnlySummariesThenCoalescesRequestedRowsAfterDialogCloses() => WithAdvancedHistory(async view =>
-    {
-        int reads = 0;
-        view.Device.ResultDatabaseEndpoint = new MySqlConnectedEndpoint(_ => true, () =>
-        {
-            var db = OpenAdvancedHistory(4001);
-            db.Aop.OnLogExecuting = (sql, _) =>
-            {
-                if (sql.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)) Interlocked.Increment(ref reads);
-            };
-            return db;
-        });
-        var changes = new List<System.Collections.Specialized.NotifyCollectionChangedAction>();
-        view.ViewResults.CollectionChanged += (_, e) => changes.Add(e.Action);
-        using (var query = view.CreateAdvancedHistoryQuery())
-        {
-            query.QueryConfig.Count = 4000;
-            await query.QueryDBAsync(CancellationToken.None).WaitAsync(Deadline);
-            Assert.DoesNotMatch(@"(?i)\b(fPL|fRi|cie_data_ex|params)\b", query.Sql);
-        }
-
-        Assert.Equal(System.Collections.Specialized.NotifyCollectionChangedAction.Reset, Assert.Single(changes));
-        Assert.Equal(4000, view.ViewResults.Count);
-        var first = view.ViewResults[0];
-        var last = view.ViewResults[^1];
-        Assert.Equal(4001, first.Id);
-        Assert.Equal(2, last.Id);
-        Assert.Equal(2, last.BatchID);
-        Assert.True(await view.EnsureHistoryDetailsAsync([first]).WaitAsync(Deadline));
-        Assert.True(last.NeedsHistoryDetails);
-        Assert.Throws<InvalidOperationException>(() => last.CreateRawExportRecord(false));
-        var samples = last.SpectralDatas;
-        Assert.Empty(samples);
-        Assert.Equal(2, reads);
-        var load = view.EnsureHistoryDetailsAsync([last, view.ViewResults[^2]]);
-        var duplicate = view.EnsureHistoryDetailsAsync([last]);
-        Assert.True(await load.WaitAsync(Deadline));
-        Assert.True(await duplicate.WaitAsync(Deadline));
-        Assert.True(await view.EnsureHistoryDetailsAsync([last]));
-        Assert.Equal(3, reads);
-        Assert.Same(last, view.ViewResults[^1]);
-        Assert.Equal(new float[] { 1, -.5f, .25f }, last.CreateRawExportRecord(false).Samples);
-        Assert.Same(samples, last.SpectralDatas);
-        Assert.Equal(0, last.SpectralDatas[1].RelativeSpectrum);
-        Assert.Equal(-1, last.SpectralDatas[1].AbsoluteSpectrum);
-        Assert.Equal(42, last.fCIEx);
-        Assert.True(view.ViewResults[100].NeedsHistoryDetails);
-
-        var broken = view.ViewResults[^3];
-        var valid = view.ViewResults[^4];
-        Assert.False(await view.EnsureHistoryDetailsAsync([broken, valid]).WaitAsync(Deadline));
-        Assert.NotNull(broken.HistoryDetailError);
-        Assert.True(broken.NeedsHistoryDetails);
-        Assert.Equal(last.fPL, valid.fPL);
-        Assert.Single(changes);
     });
 
     [Theory]

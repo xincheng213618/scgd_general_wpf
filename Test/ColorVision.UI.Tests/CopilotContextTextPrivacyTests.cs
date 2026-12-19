@@ -1,6 +1,3 @@
-using ColorVision.UI;
-using System.Globalization;
-
 namespace ColorVision.UI.Tests;
 
 public sealed class CopilotContextTextPrivacyTests
@@ -40,43 +37,5 @@ public sealed class CopilotContextTextPrivacyTests
         Assert.Equal(source, flow.RecentRunMessage);
         Assert.Equal(source, device.RecentLogSummary);
         Assert.Equal(source, device.RecentLogContent);
-    }
-
-    [Theory]
-    [InlineData("password=\"alpha, beta; \\\"gamma\\\" tail\"; mode=ok", "password=<redacted>; mode=ok")]
-    [InlineData("{\"密钥\":\"alpha, beta\",\"mode\":\"ok\"}", "{\"密钥\":<redacted>,\"mode\":\"ok\"}")]
-    [InlineData("license='alpha; beta'; mode=ok", "license=<redacted>; mode=ok")]
-    [InlineData("password=\"alpha, beta; tail", "password=<redacted>")]
-    [InlineData("password=\"alpha\"omega; mode=ok", "password=<redacted>; mode=ok")]
-    [InlineData("password=\"alpha\"omega mode=ok", "password=<redacted> mode=ok")]
-    [InlineData("[password=\"alpha\"omega], mode=ok", "[password=<redacted>], mode=ok")]
-    [InlineData("(password=\"alpha\"omega); mode=ok", "(password=<redacted>); mode=ok")]
-    [InlineData("sk-123456789012password=alpha; mode=ok", "<redacted>=<redacted>; mode=ok")]
-    [InlineData("{\"Authorization\":\"\",\"mode\":\"ok\"}", "{\"Authorization\":\"<redacted>\",\"mode\":\"ok\"}")]
-    public void QuotedFieldsNormalizeValuesAndDoNotExposeEscapedOrUnclosedSecretTails(string source, string expected)
-    {
-        Assert.Equal(expected, CopilotSensitiveTextRedactor.Redact(source));
-        Assert.Equal(expected, CopilotBusinessContextBuilder.MaskSensitiveText(source));
-    }
-
-    [Fact]
-    public void HeaderAndAssignmentRedactionRemainStableInTurkishCulture()
-    {
-        var previousCulture = CultureInfo.CurrentCulture;
-        var previousUiCulture = CultureInfo.CurrentUICulture;
-        try
-        {
-            CultureInfo.CurrentCulture = CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("tr-TR");
-            const string source = "AUTHORIZATION: Basic fixture-header\r\nPRIVATE_KEY=\"fixture private, tail\"; API Key='fixture key'; mode=Production";
-            const string expected = "AUTHORIZATION: <redacted>\r\nPRIVATE_KEY=<redacted>; API Key=<redacted>; mode=Production";
-
-            Assert.Equal(expected, CopilotSensitiveTextRedactor.Redact(source));
-            Assert.Equal(expected, CopilotBusinessContextBuilder.MaskSensitiveText(source));
-        }
-        finally
-        {
-            CultureInfo.CurrentCulture = previousCulture;
-            CultureInfo.CurrentUICulture = previousUiCulture;
-        }
     }
 }

@@ -4,7 +4,7 @@ namespace ColorVision.UI.HotKey
     {
         private IEnumerable<HotkeyDefinition> DiscoverDefinitions()
         {
-            foreach (Type type in _getProviderTypes())
+            foreach (Type type in DiscoverProviderTypes())
             {
                 if (type.IsAbstract || type.IsInterface) continue;
                 if (!typeof(IHotkeyProvider).IsAssignableFrom(type) && !typeof(IHotKey).IsAssignableFrom(type)) continue;

@@ -19,11 +19,6 @@ internal sealed class SpectrumCalibrationState(SpectrometerManager device)
     private SpectrumCalibrationSnapshot? loaded;
     private string status = "标定文件尚未加载";
 
-    internal Func<IntPtr, SpectrumCalibrationSnapshot, SpectrumCalibrationApplyResult> LoadFiles { get; set; } = LoadNative;
-    internal Func<CalibrationGroupConfig, string, SpectrumCalibrationApplyResult> SaveGroups { get; set; } =
-        (config, sn) => config.TrySave(sn, out string error)
-            ? SpectrumCalibrationApplyResult.Success : new(false, $"保存标定配置失败：{error}");
-
     internal SpectrumCalibrationSnapshot? Loaded { get { lock (sync) return loaded; } }
     internal bool IsPending { get { lock (sync) return pending != null; } }
     private string? WheelError => !loading && loaded != null ? device.WheelCalibrationError(loaded.GroupName) : null;
@@ -134,7 +129,8 @@ internal sealed class SpectrumCalibrationState(SpectrometerManager device)
     private SpectrumCalibrationApplyResult Save(CalibrationGroupConfig candidate)
     {
         if (string.IsNullOrEmpty(device.SerialNumber)) return new(false, "设备序列号未知，无法保存标定配置");
-        return SaveGroups(candidate, device.SerialNumber);
+        return candidate.TrySave(device.SerialNumber, out string error)
+            ? SpectrumCalibrationApplyResult.Success : new(false, $"保存标定配置失败：{error}");
     }
 
     internal void Select(string name, bool force = false)
@@ -273,7 +269,7 @@ internal sealed class SpectrumCalibrationState(SpectrometerManager device)
 
     private SpectrumCalibrationApplyResult Load(SpectrumCalibrationSnapshot snapshot)
     {
-        try { return snapshot.WithVerifiedFiles(() => LoadFiles(device.Handle, snapshot)); }
+        try { return snapshot.WithVerifiedFiles(() => LoadNative(device.Handle, snapshot)); }
         catch (Exception ex)
         {
             log.Warn($"无法加载标定组 {snapshot.GroupName}", ex);

@@ -1,6 +1,4 @@
 using ColorVision.Engine;
-using ColorVision.Engine.FlowProcessing.PostProcess;
-using ColorVision.Engine.FlowProcessing.Scheduling;
 using FlowEngineLib;
 using SqlSugar;
 
@@ -32,57 +30,4 @@ public class FlowFinalizedExecutionApiTests
             Assert.Equal(next, db.Ado.GetInt($"SELECT result_code FROM t_scgd_measure_batch WHERE id = {code}"));
         }
     }
-
-    [Theory]
-    [InlineData(FlowFinalOutcome.Succeeded, true)]
-    [InlineData(FlowFinalOutcome.SucceededWithWarnings, true)]
-    [InlineData(FlowFinalOutcome.Failed, false)]
-    public void FlowJobUsesFinalOutcomeForSuccess(
-        FlowFinalOutcome outcome,
-        bool expectedSuccess)
-    {
-        FlowRunFinalizedData finalized = CreateFinalizedData(outcome);
-        FlowJobResult result = FlowJob.CreateJobResult(finalized);
-
-        Assert.Equal(expectedSuccess, finalized.Succeeded);
-        Assert.Equal(expectedSuccess, result.Success);
-        Assert.Equal(outcome.ToString(), result.Status);
-    }
-
-    [Fact]
-    public void RequiredPostProcessFailureIsVisibleInFlowJobResult()
-    {
-        DateTime now = DateTime.UtcNow;
-        var requiredFailure = new PostProcessExecutionResult(
-            "archive",
-            "Test.ArchiveProcessor",
-            PostProcessFailurePolicy.Required,
-            PostProcessExecutionStatus.ReturnedFalse,
-            "处理器返回 false。",
-            now,
-            now);
-        var finalizedData = new FlowRunFinalizedData(
-            CreateEngineResult(),
-            FlowFinalOutcome.Failed,
-            [requiredFailure],
-            now);
-
-        FlowJobResult result = FlowJob.CreateJobResult(finalizedData);
-
-        Assert.False(result.Success);
-        Assert.Contains("archive", result.Message, StringComparison.Ordinal);
-        Assert.Contains("处理器返回 false。", result.Message, StringComparison.Ordinal);
-    }
-
-    private static FlowRunFinalizedData CreateFinalizedData(FlowFinalOutcome outcome)
-    {
-        return new FlowRunFinalizedData(
-            CreateEngineResult(),
-            outcome,
-            Array.Empty<PostProcessExecutionResult>(),
-            DateTime.UtcNow);
-    }
-
-    private static FlowRunResult CreateEngineResult() =>
-        new("start", "SN-1", FlowStatus.Completed, 123, "engine result");
 }

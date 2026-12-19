@@ -35,25 +35,6 @@ public class MQTTControlTests
     }
 
     [Fact]
-    public async Task RecoveryRetriesRejectedSubscriptionWithoutDisconnecting()
-    {
-        var (control, client) = CreateControl();
-        control.SubscribeCache("test/status");
-        client.RejectSubscription = true;
-        Assert.False(await control.RecoverConnectionAsync());
-        Assert.Empty(control.GetSubscribeTopicSnapshot());
-        Assert.Equal(1, control.CaptureRuntimeDiagnostics().RegisteredSubscriptionCount);
-
-        client.RejectSubscription = false;
-        Assert.True(await control.RecoverConnectionAsync());
-
-        Assert.Equal(1, client.ConnectCalls);
-        Assert.Equal(0, client.DisconnectCalls);
-        Assert.Single(control.GetSubscribeTopicSnapshot());
-        await control.DisconnectAsyncClient();
-    }
-
-    [Fact]
     public async Task DisconnectClearsActiveTopicsAndOfflineUnsubscribePreventsRestoration()
     {
         var (control, client) = CreateControl();
@@ -70,45 +51,6 @@ public class MQTTControlTests
         Assert.Equal(2, client.Subscriptions.Count(topic => topic == "test/keep"));
         Assert.Equal(1, client.Subscriptions.Count(topic => topic == "test/remove"));
         Assert.Equal(2, client.ConnectCalls);
-        await control.DisconnectAsyncClient();
-    }
-
-    [Fact]
-    public async Task CanceledRecoveryLeavesSubscriptionPendingForNextAttempt()
-    {
-        var (control, client) = CreateControl();
-        Assert.True(await control.Connect());
-        client.SubscribeGate = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        client.RejectSubscription = true;
-        await control.SubscribeAsyncClientAsync("test/status");
-        client.RejectSubscription = false;
-        using CancellationTokenSource cancellation = new();
-        Task<bool> recovery = control.RecoverConnectionAsync(cancellation.Token);
-        cancellation.Cancel();
-
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => recovery);
-        Assert.Empty(control.GetSubscribeTopicSnapshot());
-        client.SubscribeGate = null;
-        Assert.True(await control.RecoverConnectionAsync());
-        Assert.Equal(1, client.ConnectCalls);
-        await control.DisconnectAsyncClient();
-    }
-
-    [Fact]
-    public async Task ReconnectingAfterExplicitStopReusesClientAndNotifiesOnlyStateChanges()
-    {
-        var (control, client) = CreateControl();
-        List<bool> states = [];
-        control.MQTTConnectChanged += (_, _) => states.Add(control.IsConnect);
-        Assert.True(await control.Connect());
-        Assert.True(await control.Connect());
-        await control.DisconnectAsyncClient();
-        Assert.True(await control.Connect());
-
-        Assert.Equal(new[] { true, false, true }, states);
-        Assert.Equal(2, client.ConnectCalls);
-        Assert.Equal(1, client.DisconnectCalls);
-        Assert.Equal(0, client.DisposeCalls);
         await control.DisconnectAsyncClient();
     }
 

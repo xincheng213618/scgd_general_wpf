@@ -9,7 +9,6 @@ using ProjectARVRPro.Process.MTF.VRPartition;
 using SqlSugar;
 using System.Collections.ObjectModel;
 using System.IO;
-using System.Runtime.CompilerServices;
 using System.Windows.Media;
 
 namespace ProjectARVRPro.Tests;
@@ -145,8 +144,7 @@ public sealed class VRMtfPartitionTests
         var destination = new ObjectiveTestResult();
         destination.DynamicTestResults["vrmtfh"] = new ObservableCollection<ObjectiveTestItem> { new() { Name = "Region_A_Min", Value = 1 } };
         destination.DynamicTestResults["VRMTFV"] = new ObservableCollection<ObjectiveTestItem> { new() { Value = 2 } };
-        // Avoid live ProcessManager/DAO initialization: this failure must close before either is used.
-        var context = (IProcessExecutionContext)RuntimeHelpers.GetUninitializedObject(typeof(IProcessExecutionContext));
+        var context = new IProcessExecutionContext(() => throw new InvalidOperationException());
         context.ObjectiveTestResult = destination;
         context.Result = new ProjectARVRReuslt { ViewResultJson = "old", Result = true };
 

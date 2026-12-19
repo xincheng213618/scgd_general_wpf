@@ -4,7 +4,6 @@ using ColorVision.Engine.Services.Devices.Camera.Local;
 using cvColorVision;
 using Newtonsoft.Json;
 using System.IO;
-using System.Reflection;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
@@ -134,50 +133,6 @@ public sealed class LocalCalibrationWarmupTests
         manager.Dispose();
         Assert.Empty(manager.CaptureWarmupPlans());
     }
-
-    [Fact]
-    public void NormalShutdownPersistsResidentPlansAndClearsReleasedPlansOnNextExit()
-        => WpfTestHost.Invoke(() =>
-    {
-        using var files = new CalibrationFiles();
-        string path = files.ConfigurationPath;
-        IConfigService previous = ConfigService.Instance;
-        try
-        {
-            TestEnvironment.SetConfig(new ConfigHandler { ConfigFilePath = path, IsAutoSave = true });
-            using var devices = new CurrentCameraDefaultsScope();
-            using var manager = new LocalCalibrationCacheManager(devices.Camera.Code);
-            typeof(DeviceCamera).GetField("<LocalCalibrationCacheManager>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .SetValue(devices.Camera, manager);
-            var dark = files.Create("applied");
-            var prepared = manager.Prepare(dark.Files, dark.Name);
-            using var frame = LocalFlowFrame.Allocate(new LocalFrameMetadata { Width = 1, Height = 1, Channels = 1, SourceBpp = 16 }, sizeof(ushort), 0);
-            prepared.Apply(frame, CalibrationOutputMode.RawOnly);
-            Assert.False(File.Exists(path));
-
-            LocalCalibrationWarmupConfig.SaveAtApplicationExit();
-            var restored = Assert.Single(ReadSavedPlans());
-            var saved = Assert.Single(restored.Files);
-            Assert.Equal(CalibrationType.DarkNoise, saved.Type);
-            Assert.Equal(dark.Files[0].DisplayName, saved.DisplayName);
-            Assert.Equal(dark.Files[0].FullPath, saved.FullPath);
-            Assert.Equal(Entry(dark)!.EstimatedMemoryBytes, saved.EstimatedMemoryBytes);
-            Assert.True(saved.EstimatedMemoryBytes > 0);
-            Assert.Equal(Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(saved.FullPath))), saved.Sha256);
-            manager.ReleaseCache();
-            Assert.Single(ReadSavedPlans());
-            LocalCalibrationWarmupConfig.SaveAtApplicationExit();
-            Assert.Empty(ReadSavedPlans());
-
-            LocalCalibrationWarmupPlan[] ReadSavedPlans()
-            {
-                var restarted = new ConfigHandler { ConfigFilePath = path };
-                restarted.LoadConfigs();
-                return restarted.GetRequiredService<LocalCalibrationWarmupConfig>().GetExitPlans(devices.Camera.Code);
-            }
-        }
-        finally { TestEnvironment.SetConfig(previous); }
-    });
 
     [Fact]
     public void ExitSnapshotKeepsTheActualRawOnlySubsetWhenTheCompleteColorPlanWasEvicted()

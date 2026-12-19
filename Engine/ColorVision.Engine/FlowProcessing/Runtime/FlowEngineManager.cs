@@ -62,7 +62,6 @@ public sealed class FlowEngineManager : ViewModelBase
     public WindowsServiceBase WindowsServiceReg { get; }
     public FlowCopilotService Copilot { get; }
     public DisplayFlow DisplayFlow { get; }
-    internal Func<TemplateFlow> CreateFlowTemplate { get; }
 
     public int TemplateFlowParamsIndex
     {
@@ -124,9 +123,8 @@ public sealed class FlowEngineManager : ViewModelBase
         return View.RefreshRuntimeAsync();
     }
 
-    internal FlowEngineManager(Func<TemplateFlow>? createFlowTemplate = null)
+    private FlowEngineManager()
     {
-        CreateFlowTemplate = createFlowTemplate ?? (() => new TemplateFlow());
         FlowEngineControl = new FlowEngineControl(false);
         View = new ViewFlow(this);
         Copilot = new FlowCopilotService(this);
@@ -163,7 +161,7 @@ public sealed class FlowEngineManager : ViewModelBase
 
     private void EditSelectedFlowTemplate()
     {
-        new FlowTemplateManagerWindow(CreateFlowTemplate(), TemplateFlowParamsIndex)
+        new FlowTemplateManagerWindow(new TemplateFlow(), TemplateFlowParamsIndex)
         {
             Owner = Application.Current.GetActiveWindow(),
             WindowStartupLocation = WindowStartupLocation.CenterOwner,

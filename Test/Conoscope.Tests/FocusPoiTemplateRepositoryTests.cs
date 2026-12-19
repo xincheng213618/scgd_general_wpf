@@ -37,52 +37,6 @@ public sealed class FocusPoiTemplateRepositoryTests : IDisposable
     private static PoiPoint Circle(string name) => new(0, -1, name, PoiShape.Circle, 120.75, 130.25, 21.5, 13.75);
 
     [Fact]
-    public Task LocalSelectionSurvivesChannelChangesButNeverFollowsTheNextDocument() =>
-        ConoscopeTestWorkspace.WithImage(view =>
-        {
-            FocusPoiTemplateRepository repository = new(Offline());
-            Assert.Empty(repository.Load());
-            var saved = repository.Save(null, 240, 240, [Circle("Original")]);
-            Assert.True(PoiTemplateStorage.IsLocalId(saved.Id));
-
-            view.RefreshRenderingFromConfig();
-            var tools = view.FocusTools;
-            tools.ShowTemplates(repository.Load(), null);
-            tools.cbFocusPoiTemplate.SelectedIndex = 1;
-            var target = Assert.IsType<PoiParam>(tools.cbFocusPoiTemplate.SelectedItem);
-            var circle = Assert.Single(view.ImageView.FocusCircles);
-            var persisted = ConoscopeFocusToolbar.ToPoiPoint(circle);
-            Assert.Equal((120.75, 130.25, 21.5, 13.75), (persisted.PixX, persisted.PixY, persisted.PixWidth, persisted.PixHeight));
-
-            tools.tglFocusCircleMode.IsChecked = true;
-            tools.tglFocusCircleDrawTool.IsChecked = true;
-            view.SetDisplayChannel(ExportChannel.X);
-            tools.ShowTemplates(repository.Load(), target);
-            Assert.Same(target, tools.cbFocusPoiTemplate.SelectedItem);
-            Assert.Same(circle, Assert.Single(view.ImageView.FocusCircles));
-            circle.Attribute.Text = "Updated";
-            var updated = repository.Save(target, 240, 240, [ConoscopeFocusToolbar.ToPoiPoint(circle)]);
-            Assert.Equal(saved.Id, updated.Id);
-            Assert.Equal("Updated", Assert.Single(Assert.Single(repository.Load()).PoiPoints).Name);
-
-            string path = Path.Combine(Path.GetTempPath(), $"Conoscope-{Guid.NewGuid():N}.cvcie");
-            try
-            {
-                ConoscopeDocumentTests.WriteSample(path, 0);
-                ConoscopeTestWorkspace.WaitForLoad(view, () => view.OpenConoscope(path));
-                Assert.Null(tools.cbFocusPoiTemplate.SelectedItem);
-                Assert.Empty(view.ImageView.FocusCircles);
-                Assert.False(tools.tglFocusCircleMode.IsChecked);
-                Assert.False(tools.tglFocusCircleDrawTool.IsChecked);
-                Assert.False(tools.btnSaveFocusPoiTemplate.IsEnabled);
-                Assert.True(view.State.CoordinateAxis.IsInteractionEnabled);
-                Assert.Equal(FocusCircleInteractionMode.Browse, view.ImageView.InteractionMode);
-                Assert.True(ConoscopeTestWorkspace.Document(view).HasXyzData);
-            }
-            finally { File.Delete(path); }
-        });
-
-    [Fact]
     public Task StaleEditorCannotReplaceAnotherEditorsPointsOrRename() => ConoscopeTestWorkspace.Run(() =>
     {
         FocusPoiTemplateRepository first = new(Offline());

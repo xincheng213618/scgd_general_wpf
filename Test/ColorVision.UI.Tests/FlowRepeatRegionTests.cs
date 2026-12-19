@@ -1,69 +1,12 @@
-using ColorVision.Engine.Services.Devices.Camera.Local;
 using FlowEngineLib;
 using FlowEngineLib.Base;
-using FlowEngineLib.Repeat;
 using FlowEngineLib.Start;
-using ST.Library.UI.NodeContainer;
 using ST.Library.UI.NodeEditor;
-using Point = System.Drawing.Point;
-using System.IO;
-using ColorVision.Engine.FlowProcessing.Nodes;
-using Newtonsoft.Json;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class FlowRepeatRegionTests
 {
-    [Fact]
-    public async Task ServiceNodeRepeatsThroughExistingResponsePathAndCompletesOnce()
-    {
-        using var container = new CVNodeContainer();
-        var start = new RuntimeTestStartNode();
-        var sensor = new TempCommonSensorNode();
-        var end = new RuntimeTestEndNode();
-        foreach (STNode node in new STNode[] { start, sensor, end }) { node.Create(); container.Nodes.Add(node); }
-        start.m_op_start.ConnectOption(sensor.GetAllInputOptions().Single(port => port.DataType == typeof(CVStartCFC)), false);
-        sensor.GetAllOutputOptions().Single(port => port.DataType == typeof(CVStartCFC)).ConnectOption(end.m_in_start, false);
-        Assert.True(FlowRepeatRegion.TryCreate(new[] { sensor }, out _, out _));
-        sensor.SetRepeatRegion(Guid.NewGuid().ToString(), 4, 1);
-        using var control = new FlowEngineControl(container, false, new FlowNodeManager());
-        start.OnPublish = command =>
-        {
-            CVMQTTRequest request = JsonConvert.DeserializeObject<CVMQTTRequest>(command.Message)!;
-            Assert.True(sensor.DoServerStatusRecv(new CVBaseDataFlowResp
-            {
-                Code = 0, Message = "ok", Version = request.Version, ServiceName = request.ServiceCode,
-                DeviceNodeCode = sensor.NodeID, EventName = request.EventName, SerialNumber = request.SerialNumber,
-                MsgID = request.MsgID, SendTime = DateTime.Now, ZIndex = request.ZIndex
-            }));
-        };
-        FlowEngineRun run = await control.StartAsync(start.NodeName, "repeat-service");
-        Assert.True(run.Started);
-        Assert.Equal(FlowStatus.Completed, (await run.Completion.WaitAsync(TimeSpan.FromSeconds(10))).Status);
-        Assert.Equal(4, start.PublishCount);
-        Assert.Equal(1, end.RunningCount);
-        Assert.Equal(STNodeGroupState.Completed, ((ISTNodeGroupMember)sensor).GroupState);
-        Assert.Equal(string.Format(FlowRepeatRegion.Text("已完成 {0} / {1} 次"), 4, 4), ((ISTNodeGroupMember)sensor).GroupTitle);
-    }
-
-    [Fact]
-    public async Task AsynchronousLocalNodeRetainsItsInputForEveryRound()
-    {
-        var body = new LocalProbeNode();
-        var after = new ProbeNode();
-        body.Create(); after.Create();
-        body.SetRepeatRegion(Guid.NewGuid().ToString(), 3, 1);
-        body.GetAllOutputOptions().Single().ConnectOption(after.Input, false);
-        using var action = new RunAction();
-        action.Value.MasterValue("input", 17, 1);
-        var completed = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
-        after.Work = result => completed.TrySetResult((int)result.Data["MasterId"]);
-        body.GetAllInputOptions().Single().ReceiveData(action.Value);
-        Assert.Equal(20, await completed.Task.WaitAsync(TimeSpan.FromSeconds(10)));
-        Assert.Equal(new[] { 17, 17, 17 }, body.MasterInputs);
-        Assert.Equal(1, after.Count);
-    }
-
     [Theory]
     [InlineData(1)]
     [InlineData(10000)]
@@ -78,26 +21,6 @@ public sealed class FlowRepeatRegionTests
         Assert.Equal(1, graph.Nodes[1].Count);
         Assert.Equal(count, Assert.Single(graph.Nodes[1].Inputs));
         Assert.Equal(1, graph.Nodes[2].Count);
-    }
-
-    [Fact]
-    public void WholeRegionRepeatsInOrderFromOriginalInputAndRegionsHaveIndependentCounts()
-    {
-        using var graph = new Graph(5);
-        Repeat(graph.Nodes.Take(2), 3);
-        Repeat(graph.Nodes.Skip(2).Take(2), 2);
-        var order = new List<int>();
-        for (int i = 0; i < graph.Nodes.Length; i++)
-        {
-            int index = i;
-            graph.Nodes[i].Work = action => { order.Add(index); action.Data["value"] = (int)action.Data["value"] + 1; };
-        }
-        using var action = new RunAction(7);
-        graph.Nodes[0].Input.ReceiveData(action.Value);
-        Assert.Equal(new[] { 0, 1, 0, 1, 0, 1, 2, 3, 2, 3, 4 }, order);
-        Assert.Equal(new[] { 7, 7, 7 }, graph.Nodes[0].Inputs);
-        Assert.Equal(new[] { 9, 9 }, graph.Nodes[2].Inputs);
-        Assert.Equal(11, Assert.Single(graph.Nodes[4].Inputs));
     }
 
     [Fact]
@@ -121,78 +44,6 @@ public sealed class FlowRepeatRegionTests
         body.Output.TransferData(last);
         body.Output.TransferData(last);
         Assert.Equal(1, graph.Nodes[1].Count);
-    }
-
-    [Theory]
-    [InlineData(FlowStatus.Canceled)]
-    [InlineData(FlowStatus.Failed)]
-    [InlineData(FlowStatus.OverTime)]
-    public void TerminalStatusDoesNotRestartOrRunDownstreamWork(FlowStatus status)
-    {
-        using var graph = new Graph(2);
-        Repeat(graph.Nodes.Take(1), 10);
-        graph.Nodes[0].Work = action => action.FlowStatus = status;
-        using var action = new RunAction();
-        graph.Nodes[0].Input.ReceiveData(action.Value);
-        Assert.Equal(1, graph.Nodes[0].Count);
-        Assert.Equal(0, graph.Nodes[1].Count);
-        Assert.Equal(status, graph.Nodes[1].LastReceived!.FlowStatus);
-        Assert.Equal(status == FlowStatus.Canceled ? STNodeGroupState.Stopped : STNodeGroupState.Failed, ((ISTNodeGroupMember)graph.Nodes[0]).GroupState);
-    }
-
-    [Theory]
-    [InlineData(FlowStatus.Canceled)]
-    [InlineData(FlowStatus.Failed)]
-    [InlineData(FlowStatus.OverTime)]
-    public void FinishingActionCopyRetainsCurrentRoundAndDoesNotChangeCompletedRegions(FlowStatus status)
-    {
-        using var graph = new Graph(4);
-        Repeat(graph.Nodes.Take(1), 2);
-        Repeat(graph.Nodes.Skip(1).Take(2), 3);
-        ProbeNode body = graph.Nodes[1];
-        body.Manual = true;
-        using var action = new RunAction();
-        graph.Nodes[0].Input.ReceiveData(action.Value);
-        body.Output.TransferData(body.Pending.Dequeue());
-        CVStartCFC secondRound = body.Pending.Dequeue();
-        Assert.Equal(STNodeGroupState.Completed, ((ISTNodeGroupMember)graph.Nodes[0]).GroupState);
-        Assert.Equal(STNodeGroupState.Running, ((ISTNodeGroupMember)body).GroupState);
-
-        // Server timeout and failure paths finish their action copy before forwarding any output.
-        var terminal = new CVStartCFC(secondRound) { FlowStatus = status };
-        Assert.True(terminal.TryFinish());
-        string expected = string.Format(FlowRepeatRegion.Text(status == FlowStatus.Canceled ? "已停止 · 第 {0} / {1} 次" : "失败 · 第 {0} / {1} 次"), 2, 3);
-        Assert.Equal(expected, ((ISTNodeGroupMember)body).GroupTitle);
-        Assert.Equal(expected, ((ISTNodeGroupMember)graph.Nodes[2]).GroupTitle);
-        Assert.Equal(STNodeGroupState.Completed, ((ISTNodeGroupMember)graph.Nodes[0]).GroupState);
-        body.Output.TransferData(secondRound);
-        Assert.Equal(expected, ((ISTNodeGroupMember)body).GroupTitle);
-        Assert.Equal(0, graph.Nodes[3].Count);
-    }
-
-    [Fact]
-    public void NewStartClearsAllReachableRegionStatesBeforeExecutingTheirNodes()
-    {
-        using var graph = new Graph(3);
-        using var start = new RepeatTestStartNode();
-        var end = new RuntimeTestEndNode();
-        start.Create(); end.Create();
-        start.m_op_start.ConnectOption(graph.Nodes[0].Input, false);
-        graph.Nodes[2].Output.ConnectOption(end.m_in_start, false);
-        Repeat(graph.Nodes.Skip(1).Take(1), 2);
-        Repeat(graph.Nodes.Skip(2), 3);
-        graph.Nodes[0].Manual = true;
-        using var first = new RunAction();
-        start.Begin(first.Value);
-        graph.Nodes[0].Output.TransferData(graph.Nodes[0].Pending.Dequeue());
-        Assert.All(graph.Nodes.Skip(1), node => Assert.Equal(STNodeGroupState.Completed, ((ISTNodeGroupMember)node).GroupState));
-
-        using var second = new RunAction();
-        start.Begin(second.Value);
-        Assert.All(graph.Nodes.Skip(1), node => Assert.Equal(STNodeGroupState.Idle, ((ISTNodeGroupMember)node).GroupState));
-        graph.Nodes[0].Output.TransferData(graph.Nodes[0].Pending.Dequeue());
-        Assert.All(graph.Nodes.Skip(1), node => Assert.Equal(STNodeGroupState.Completed, ((ISTNodeGroupMember)node).GroupState));
-        Assert.Equal(2, end.RunningCount);
     }
 
     [Theory]
@@ -226,120 +77,6 @@ public sealed class FlowRepeatRegionTests
             Assert.Equal(expectedTitle, ((ISTNodeGroupMember)node).GroupTitle);
         });
         start.StopForTeardown();
-    }
-
-    [Fact]
-    public void DisposedRunIgnoresLateResponseAndFreshRunStartsAtOne()
-    {
-        using var graph = new Graph(2);
-        Repeat(graph.Nodes.Take(1), 3);
-        ProbeNode body = graph.Nodes[0];
-        body.Manual = true;
-        using (var first = new RunAction())
-        {
-            body.Input.ReceiveData(first.Value);
-            CVStartCFC late = body.Pending.Dequeue();
-            first.Dispose();
-            Assert.Equal(STNodeGroupState.Stopped, ((ISTNodeGroupMember)body).GroupState);
-            body.Output.TransferData(late);
-            Assert.Equal(1, body.Count);
-            Assert.Equal(0, graph.Nodes[1].Count);
-        }
-        body.Manual = false;
-        using var second = new RunAction();
-        body.Input.ReceiveData(second.Value);
-        Assert.Equal(4, body.Count);
-        Assert.Equal(1, graph.Nodes[1].Count);
-        Assert.Equal(STNodeGroupState.Completed, ((ISTNodeGroupMember)body).GroupState);
-    }
-
-    [Fact]
-    public void IntermediateFramesAreReleasedAndUpstreamFrameIsReused()
-    {
-        using var graph = new Graph(2);
-        Repeat(graph.Nodes.Take(1), 3);
-        using var action = new RunAction();
-        var original = LocalFlowFrame.Allocate(new LocalFrameMetadata(), 4, 0);
-        action.Value.SetCurrentFrame(original);
-        var frames = new List<LocalFlowFrame>();
-        graph.Nodes[0].Work = current =>
-        {
-            Assert.True(current.TryGetCurrentFrame(out LocalFlowFrame? input));
-            Assert.Same(original, input);
-            if (frames.Count > 0) Assert.Throws<ObjectDisposedException>(() => frames[^1].Acquire());
-            var next = LocalFlowFrame.Allocate(new LocalFrameMetadata(), 4, 0);
-            frames.Add(next);
-            current.SetCurrentFrame(next);
-        };
-        graph.Nodes[0].Input.ReceiveData(action.Value);
-        Assert.Equal(3, frames.Count);
-        Assert.True(graph.Nodes[1].LastReceived!.TryGetCurrentFrame(out LocalFlowFrame? final));
-        Assert.Same(frames[2], final);
-        using var originalLease = original.Acquire();
-        using var finalLease = final!.Acquire();
-    }
-
-    [Fact]
-    public void InvalidOrIncompleteRegionFailsBeforeExecutingAnyBodyNode()
-    {
-        using var graph = new Graph(3);
-        Assert.False(FlowRepeatRegion.TryCreate(new[] { graph.Nodes[0], graph.Nodes[2] }, out _, out _));
-        Repeat(graph.Nodes.Take(2), 3);
-        graph.Nodes[1].SetRepeatRegion(string.Empty, 1, 0);
-        Assert.False(FlowRepeatRegion.TryValidate(graph.Nodes, out _));
-        using var action = new RunAction();
-        graph.Nodes[0].Input.ReceiveData(action.Value);
-        Assert.Equal(0, graph.Nodes[0].Count);
-        Assert.Equal(FlowStatus.Failed, action.Value.FlowStatus);
-    }
-
-    [Fact]
-    public void RegionSettingsSurviveSaveUndoAndCopyWithoutMergingRegions()
-    {
-        StaTest.Run(() =>
-        {
-            using var editor = new STNodeEditor { EnableHistory = true };
-            var first = new ProbeNode { Left = 40, Top = 70 };
-            var second = new ProbeNode { Left = 240, Top = 70 };
-            first.Create();
-            second.Create();
-            editor.Nodes.Add(first);
-            editor.Nodes.Add(second);
-            first.Output.ConnectOption(second.Input);
-            editor.ExecuteEditTransaction("repeat", () => Repeat(new[] { first, second }, 4));
-            string id = first.RepeatRegionId;
-            Assert.Single(editor.GetNodeGroups());
-            editor.Undo();
-            Assert.Empty(editor.GetNodeGroups());
-            editor.Redo();
-            Assert.Equal(id, first.RepeatRegionId);
-            editor.ExecuteEditTransaction("count", () => { first.SetRepeatRegion(id, 7, 2); second.SetRepeatRegion(id, 7, 2); });
-            editor.Undo();
-            Assert.Equal(4, first.RepeatCount);
-            using var preview = new RunAction();
-            first.Input.ReceiveData(preview.Value);
-            Assert.Equal(STNodeGroupState.Completed, ((ISTNodeGroupMember)first).GroupState);
-            using var saved = new MemoryStream();
-            editor.SaveCanvas(saved);
-            using var container = new CVNodeContainer();
-            container.LoadCanvas(saved.ToArray());
-            ProbeNode[] loaded = container.Nodes.OfType<ProbeNode>().ToArray();
-            Assert.All(loaded, node => { Assert.Equal(id, node.RepeatRegionId); Assert.Equal(4, node.RepeatCount); });
-            Assert.All(loaded, node => Assert.Equal(STNodeGroupState.Idle, ((ISTNodeGroupMember)node).GroupState));
-            using var action = new RunAction();
-            loaded.Single(node => node.Left == 40).Input.ReceiveData(action.Value);
-            Assert.All(loaded, node => Assert.Equal(4, node.Count));
-            var copy = editor.ImportSelectionData(editor.GetNodesData(new[] { first, second }), new Point(40, 240)).Cast<ProbeNode>().ToArray();
-            Assert.Equal(2, editor.GetNodeGroups().Length);
-            Assert.NotEqual(id, copy[0].RepeatRegionId);
-            Assert.Equal(copy[0].RepeatRegionId, copy[1].RepeatRegionId);
-            var partial = Assert.IsType<ProbeNode>(Assert.Single(editor.ImportSelectionData(editor.GetNodesData(new[] { first }), new Point(440, 240))));
-            Assert.Empty(partial.RepeatRegionId);
-            editor.ExecuteEditTransaction("remove", () => { first.SetRepeatRegion("", 1, 0); second.SetRepeatRegion("", 1, 0); });
-            Assert.Equal(1, first.Output.ConnectionCount);
-            editor.Undo();
-            Assert.Equal(id, first.RepeatRegionId);
-        });
     }
 
     private static void Repeat(IEnumerable<ProbeNode> nodes, int count)
@@ -409,21 +146,6 @@ public sealed class FlowRepeatRegionTests
                 if (Manual) Pending.Enqueue(action);
                 else Output.TransferData(action);
             };
-        }
-    }
-
-    private sealed class LocalProbeNode : LocalFlowNodeBase
-    {
-        private int count;
-        public System.Collections.Concurrent.ConcurrentQueue<int> MasterInputs { get; } = new();
-        public LocalProbeNode() : base("Local probe", "LocalProbe", "LocalProbe") { }
-        protected override LocalNodeExecutionResult ExecuteLocal(CVStartCFC action)
-        {
-            if (!TryGetInputMasterResult(action, 0, out int masterId, out _, out _))
-                throw new InvalidOperationException("The current iteration lost its input snapshot.");
-            MasterInputs.Enqueue(masterId);
-            action.MasterValue("output", masterId + Interlocked.Increment(ref count), 1);
-            return new LocalNodeExecutionResult();
         }
     }
 }

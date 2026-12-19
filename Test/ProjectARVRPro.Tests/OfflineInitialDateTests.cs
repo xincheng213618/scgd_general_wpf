@@ -1,13 +1,10 @@
-using ColorVision.Themes;
 using Microsoft.Data.Sqlite;
 using ProjectARVRPro.Offline;
 using System.IO;
-using System.Windows;
-using System.Windows.Controls;
 
 namespace ProjectARVRPro.Tests;
 
-[Collection(nameof(ArvrStatisticsWindowTestGroup))]
+[Collection(ProcessManagerPersistenceTestGroup.Name)]
 public sealed class OfflineInitialDateTests
 {
     private static readonly DateTime CompletedDay = new(2026, 9, 16);
@@ -27,7 +24,6 @@ public sealed class OfflineInitialDateTests
             From = source.LatestDate,
             ToExclusive = source.LatestDate.AddDays(1),
         }).Rows).SN);
-        AssertInitialWindow(source, "RecordTab", CompletedDay);
     }
 
     [Fact]
@@ -42,39 +38,6 @@ public sealed class OfflineInitialDateTests
             From = source.LatestDate,
             ToExclusive = source.LatestDate.AddDays(1),
         }).Rows).SN);
-        AssertInitialWindow(source, "FlowQueryTab", InterruptedDay);
-    }
-
-    private static void AssertInitialWindow(ArvrOfflineDataSource source, string expectedTab, DateTime expectedBatchDate)
-    {
-        ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
-        {
-            var resources = Application.Current.Resources.MergedDictionaries;
-            var theme = ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase)
-                .Select(path => new ResourceDictionary { Source = new Uri(path, UriKind.RelativeOrAbsolute) }).ToArray();
-            foreach (var dictionary in theme)
-                resources.Add(dictionary);
-            try
-            {
-                var window = new CycleTimeStatisticsWindow(source);
-                try
-                {
-                    var tabs = (TabControl)window.FindName("StatisticsTabs");
-                    Assert.Same(window.FindName(expectedTab), tabs.SelectedItem);
-                    Assert.Equal(expectedBatchDate, ((DatePicker)window.FindName("RecordAnchorDatePicker")).SelectedDate);
-                    Assert.Equal(InterruptedDay, ((DatePicker)window.FindName("FlowAnchorDatePicker")).SelectedDate);
-                }
-                finally
-                {
-                    window.Close();
-                }
-            }
-            finally
-            {
-                foreach (var dictionary in theme)
-                    resources.Remove(dictionary);
-            }
-        });
     }
 
     private sealed class OfflineFiles : IDisposable

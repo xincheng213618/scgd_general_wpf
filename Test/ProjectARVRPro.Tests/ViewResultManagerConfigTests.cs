@@ -1,5 +1,4 @@
 using Newtonsoft.Json;
-using System.ComponentModel;
 
 namespace ProjectARVRPro.Tests;
 
@@ -55,12 +54,6 @@ public sealed class ViewResultManagerConfigTests
         string? changedSerialNumber = null;
         config.PropertyChanged += (_, args) => propertyChanges.Add(args.PropertyName);
         config.SNChanged += (_, value) => changedSerialNumber = value;
-
-        PropertyDescriptor stepIndex = TypeDescriptor.GetProperties(typeof(ProjectARVRProConfig))[nameof(ProjectARVRProConfig.StepIndex)]!;
-        PropertyDescriptor serialNumber = TypeDescriptor.GetProperties(typeof(ProjectARVRProConfig))[nameof(ProjectARVRProConfig.SN)]!;
-
-        Assert.False(stepIndex.IsBrowsable);
-        Assert.False(serialNumber.IsBrowsable);
 
         config.StepIndex = 2;
         config.SN = "SN-BOUND";

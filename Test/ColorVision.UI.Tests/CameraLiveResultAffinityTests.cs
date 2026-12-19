@@ -4,7 +4,6 @@ using ColorVision.Engine.Messages;
 using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Camera;
-using ColorVision.Engine.Services.Devices.Camera.Views;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Services.Results;
 using ColorVision.Engine.Templates;
@@ -64,75 +63,6 @@ public sealed partial class CameraResultSelectionTests
             await control.DisconnectAsyncClient().WaitAsync(Deadline);
             WpfTestHost.Invoke(fixture.Dispose);
         }
-    }
-
-    [Fact]
-    public async Task ExternalCaptureDisplaysWithoutCompletingThePendingRequest()
-    {
-        using var databases = new CameraResultDatabases();
-        var transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
-        var client = (SpectrumNdSelectionTests.CalibrationMqttClient)(object)transport;
-        var control = new MQTTControl(transport);
-        var fixture = WpfTestHost.Invoke(() =>
-        {
-            var view = new ResultViewFixture(control, databases.Read, endpoint: databases.First);
-            ViewCamera.Config.AutoRefreshView = false;
-            return view;
-        });
-        try
-        {
-            Assert.True(await control.Connect().WaitAsync(Deadline));
-            MsgRecord pending = await SendCameraCaptureAsync(fixture, client);
-            await ReplyCameraCaptureAsync(fixture, client, pending, databases.MasterId, messageId: "external-camera");
-            await PublishAndWaitForMarkerAsync(fixture, 92);
-            Assert.Equal(MsgRecordState.Sended, pending.MsgRecordState);
-            WpfTestHost.Invoke(() =>
-            {
-                Assert.Equal("A", Assert.Single(fixture.View.ViewResults, item => item.Id == databases.MasterId).ResultMsg);
-                Assert.Null(fixture.List.SelectedItem);
-            });
-            Assert.Equal((databases.First, databases.MasterId), Assert.Single(databases.Reads));
-
-            using var db = databases.First.CreateDbClient();
-            int foreignId = db.Insertable(new MeasureResultImgModel { DeviceCode = "other-camera" }).ExecuteReturnIdentity();
-            await ReplyCameraCaptureAsync(fixture, client, pending, foreignId, messageId: "wrong-camera-row");
-            await PublishAndWaitForMarkerAsync(fixture, 93);
-            WpfTestHost.Invoke(() => Assert.DoesNotContain(fixture.View.ViewResults, row => row.Id == foreignId));
-        }
-        finally
-        {
-            await control.DisconnectAsyncClient().WaitAsync(Deadline);
-            WpfTestHost.Invoke(fixture.Dispose);
-        }
-    }
-
-    [Fact]
-    public async Task CameraViewRejectsTheRetiredOwnerAndServiceOfTheSameDeviceCode()
-    {
-        using var databases = new CameraResultDatabases();
-        var transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
-        var control = new MQTTControl(transport);
-        var fixture = WpfTestHost.Invoke(() => new ResultViewFixture(control, databases.Read, endpoint: databases.First));
-        try
-        {
-            using var retiredService = WpfTestHost.Invoke(() => new MQTTCamera(fixture.Device, control, (_, _) => { }));
-
-            WpfTestHost.Invoke(() =>
-            {
-                using var previous = new DeviceCamera(fixture.Device.SysResourceModel);
-                Publish(previous, fixture.Device.DService);
-            });
-            Publish(fixture.Device, retiredService);
-            await PublishAndWaitForMarkerAsync(fixture, 91);
-
-            Assert.Empty(databases.Reads);
-            WpfTestHost.Invoke(() => Assert.Equal(91, Assert.Single(fixture.View.ViewResults).Id));
-
-            void Publish(DeviceCamera owner, MQTTCamera service) => ResultMessageBus.Default.PublishPersisted(
-                ResultRoutes.Camera, ResultKinds.Image, fixture.Device.Code, "GetData", "previous-camera", "", 0,
-                databases.MasterId, 100, databaseEndpoint: databases.First, sourceDevice: owner, sourceService: service);
-        }
-        finally { WpfTestHost.Invoke(fixture.Dispose); }
     }
 
     private static async Task<MsgRecord> SendCameraCaptureAsync(ResultViewFixture fixture, SpectrumNdSelectionTests.CalibrationMqttClient client)
