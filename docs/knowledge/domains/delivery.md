@@ -72,7 +72,7 @@ next: false
   插件市场列表、详情和版本探针从 SQLite 读取。制品发布和后台任务更新目录索引。
 
 - [检查更新、重新安装与程序备份](../../02-developer-guide/deployment/auto-update.md) — `delivery.update`
-  检查更新、重新安装与程序备份入口，以及主程序和插件的检查复用、下载安装、失败回退与启动恢复。
+  检查更新、已下载版本回退、程序快照与重新安装，以及更新包确认、静默安装、插件事务和故障恢复。
 
 - [更新扫描保护：临时排除项与清理所有权](../../02-developer-guide/deployment/update-scan-protection.md) — `delivery.update-scan-protection`
   ServiceHost提供的主程序增量更新临时Defender排除项、目录准入和清理所有权；启用失败不阻断更新，服务停止或保护超时不保证排除项立即恢复。

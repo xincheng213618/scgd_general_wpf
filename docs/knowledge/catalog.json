@@ -4014,11 +4014,19 @@
       "knowledge_id": "delivery.update",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "检查更新、重新安装与程序备份入口，以及主程序和插件的检查复用、下载安装、失败回退与启动恢复。",
+      "summary": "检查更新、已下载版本回退、程序快照与重新安装，以及更新包确认、静默安装、插件事务和故障恢复。",
       "aliases": [
         "检查更新",
         "变更日志",
+        "历史版本",
+        "已下载版本",
+        "版本回退",
+        "程序快照",
         "程序备份",
+        ".cvxp",
+        "--silent",
+        "StartupUpdatePackageHandler",
+        "ApplicationVersionHistory",
         "更新前创建程序快照",
         "正常启动后自动存档",
         "自动更新",
@@ -4064,6 +4072,9 @@
       "code_paths": [
         "ColorVision/Update",
         "ColorVision/Recovery",
+        "ColorVision/SingleInstanceCommandLineTransport.cs",
+        "ColorVision/MainWindow.Setting.cs",
+        "UI/ColorVision.UI.Desktop/Download/Infrastructure/DownloadTaskStore.cs",
         "UI/ColorVision.UI.Desktop/Update",
         "UI/ColorVision.UI/Marketplace/MarketplaceConfig.cs",
         "Scripts/export_offline_updates.py",
@@ -4083,6 +4094,7 @@
         "delivery.backend-observability"
       ],
       "code_scopes": [
+        "ColorVision",
         "ColorVision/Recovery",
         "ColorVision/Update",
         "Scripts",
@@ -4937,7 +4949,7 @@
       "knowledge_id": "engine.mysql-recovery",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "MySQL恢复后更新流程节点标识，再同步配置和重启注册中心；支持独立更新按钮。SQL导入不回滚，迁移备份不含结果。",
+      "summary": "MySQL 工具中的备份文件管理、SQL 导入后的配置同步和注册中心重启、重置时的资源保留与失败边界。",
       "aliases": [
         "MySQL数据库恢复",
         "加载SQL备份",
@@ -4945,9 +4957,10 @@
         "资源迁移备份",
         "恢复失败但数据已改变",
         "恢复后重启",
-        "更新流程节点",
-        "UpdateRestoredFlowNodes",
-        "FlowNodeIdentityNormalizer",
+        "MySQL工具",
+        "备份重命名",
+        "在文件夹中显示",
+        "MySqlToolWindow",
         "Sensor字典ID重映射",
         "MySqlDatabaseMaintenanceService",
         "RestoreAndRestartAsync",
@@ -4968,7 +4981,6 @@
         "Engine/ColorVision.Engine/Mysql/MySqlRestoreProgressWindow.xaml.cs",
         "Engine/ColorVision.Engine/Mysql/MySqlToolWindow.xaml",
         "Engine/ColorVision.Engine/Mysql/MySqlToolWindow.xaml.cs",
-        "Engine/ColorVision.Engine/Templates/Flow/FlowNodeIdentityNormalizer.cs",
         "Engine/ColorVision.Engine/Mysql/SensorTemplateMigrationSqlBuilder.cs",
         "Engine/ColorVision.Engine/Services/RC/RCInitializer.cs",
         "UI/ColorVision.Database/MySqlControl.cs",
@@ -4982,7 +4994,8 @@
         "plugins.windows-service",
         "platform.service-host",
         "operations.data",
-        "engine.template-design"
+        "engine.template-design",
+        "flow.runtime"
       ],
       "code_scopes": [
         "Engine/ColorVision.Engine",
@@ -5419,12 +5432,16 @@
         "通用传感器模板",
         "通用传感器 PG 基础模板",
         "控制器TCP指令",
-        "LocalSensorNode"
+        "LocalSensorNode",
+        "CommonSensorNode",
+        "TempCommonSensorNode"
       ],
       "code_paths": [
         "Engine/ColorVision.Engine/Services/Devices/Sensor",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalSensorNode.cs",
-        "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Sensor/TempCommonSensorNode.cs"
+        "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Sensor",
+        "Engine/FlowEngineLib/CommSensorData.cs",
+        "Engine/FlowEngineLib/TempCommSensorData.cs"
       ],
       "related": [
         "engine.devices",
@@ -5435,7 +5452,8 @@
         "ui.property-grid"
       ],
       "code_scopes": [
-        "Engine/ColorVision.Engine"
+        "Engine/ColorVision.Engine",
+        "Engine/FlowEngineLib"
       ],
       "domain": "engine",
       "title": "本地通用传感器与模板",
@@ -6049,6 +6067,12 @@
         "FlowStatus",
         "CVStartCFC",
         "弃用节点兼容",
+        "流程中存在重复的结点标识",
+        "缺失节点",
+        "旧流程连线",
+        "STMissingNode",
+        "LegacyNodePortLayouts",
+        "STNodeLegacyConnections",
         "合规验证旧流程",
         "AlgComplianceMathNode",
         "AlgComplianceContrastNode",
@@ -6061,7 +6085,15 @@
       "code_paths": [
         "Engine/FlowEngineLib",
         "Engine/ST.Library.UI/NodeEditor/STNodeTypeRegistry.cs",
-        "Engine/ST.Library.UI/NodeEditor/STNodeTreeView.cs"
+        "Engine/ST.Library.UI/NodeEditor/STNodeTreeView.cs",
+        "Engine/ST.Library.UI/NodeEditor/STNodeCanvasReader.cs",
+        "Engine/ST.Library.UI/NodeEditor/STNodeSavedState.cs",
+        "Engine/ST.Library.UI/NodeEditor/STNodeLegacyConnections.cs",
+        "Engine/ST.Library.UI/NodeEditor/STNodeConnectionRestorer.cs",
+        "Engine/ST.Library.UI/NodeEditor/STNodeHubPorts.cs",
+        "Engine/ST.Library.UI/NodeEditor/STNodeHubOption.cs",
+        "Engine/ST.Library.UI/NodeEditor/STMissingNode.cs",
+        "Engine/ColorVision.Engine/FlowProcessing/Compilation/StnV1NeutralCodec.cs"
       ],
       "related": [
         "flow.architecture",
@@ -6073,6 +6105,7 @@
         "flow.node-extension"
       ],
       "code_scopes": [
+        "Engine/ColorVision.Engine",
         "Engine/FlowEngineLib",
         "Engine/ST.Library.UI"
       ],
@@ -9652,7 +9685,7 @@
       "knowledge_id": "ui.database-query",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "通用查询支持常用字段、日期范围、同批结果预览与最近查询。保留调用方范围、后台读取和只读模式，表维护作用于整表。",
+      "summary": "高级查询按常用字段和日期范围筛选，结果回到原列表，窗口显示条数、耗时和 SQL。支持最近查询、后台读取和只读模式，表维护作用于整表。",
       "aliases": [
         "通用查询",
         "高级查询",
@@ -9673,7 +9706,7 @@
         "GenericQueryBaseConfig",
         "GenericQueryViewOptions",
         "最近查询",
-        "查询结果预览",
+        "查询结果摘要",
         "整天查询"
       ],
       "code_paths": [

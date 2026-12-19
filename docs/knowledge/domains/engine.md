@@ -39,7 +39,7 @@ next: false
   MySQL 结果表的手动关联索引优化、历史删除、整表截断和SQL备份；在线DDL、并发、部分成功、备份与恢复边界分别说明。
 
 - [MySQL SQL 恢复、重置与资源保留](../../04-api-reference/engine-components/mysql-recovery.md) — `engine.mysql-recovery`
-  MySQL恢复后更新流程节点标识，再同步配置和重启注册中心；支持独立更新按钮。SQL导入不回滚，迁移备份不含结果。
+  MySQL 工具中的备份文件管理、SQL 导入后的配置同步和注册中心重启、重置时的资源保留与失败边界。
 
 - [PG 配置、本地连接与 GECS 协议](../../04-api-reference/engine-components/pg-device.md) — `engine.pg-device`
   说明 PG 配置、本地 TCP/串口与旧节点兼容，以及 GECS.V2.4 回包、超时和电压电流结果。
