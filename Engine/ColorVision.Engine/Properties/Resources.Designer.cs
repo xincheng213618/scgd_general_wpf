@@ -17633,7 +17633,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 使用已初始化的自适应暗数据 的本地化字符串。
+        ///   查找类似 勾选后只能使用自适应暗表。未建表或积分时间超出范围时，测量停止并提示原因。未勾选时优先查表，无法使用时回退到实采暗谱。 的本地化字符串。
         /// </summary>
         public static string 使用已初始化的自适应暗数据 {
             get {

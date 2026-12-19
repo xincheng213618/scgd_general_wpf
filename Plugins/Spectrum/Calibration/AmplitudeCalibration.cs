@@ -77,7 +77,7 @@ internal sealed class AmplitudeCalibration
             if (capture != 1) return (Capture: capture, Generate: -1);
 
             int count = Light.SampleCount;
-            int darkCount = dark.HasKnownSampleCount ? dark.SampleCount : count;
+            int darkCount = dark.SampleCount;
             if (darkCount > 0 && darkCount != count)
             {
                 device.LastOperationError = $"暗数据有效点数 {darkCount} 与亮数据有效点数 {count} 不一致";

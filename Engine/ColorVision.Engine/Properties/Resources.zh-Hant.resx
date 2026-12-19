@@ -8171,7 +8171,7 @@
   <data name="保存标定配置失败：{0}" xml:space="preserve"><value>無法儲存標定設定：{0}</value></data>
   <data name="设备标定配置已变更，请重新打开后编辑。" xml:space="preserve"><value>裝置標定設定已變更，請重新開啟後再編輯。</value></data>
   <data name="使用 ND" xml:space="preserve"><value>使用 ND</value></data>
-  <data name="清除此光谱仪保存的暗谱和自适应暗表，并关闭自动校零和自适应暗校正。" xml:space="preserve"><value>清除此光譜儀儲存的暗光譜和自適應暗表，並關閉自動校零和自適應暗校正。</value></data>
+  <data name="清除此光谱仪保存的实采暗谱和自适应暗表，保留勾选状态。" xml:space="preserve"><value>清除此光譜儀儲存的實測暗光譜和自適應暗表，保留勾選狀態。</value></data>
   <data name="遮光" xml:space="preserve"><value>遮光</value></data>
   <data name="按光闸配置遮光。此按钮只切换光路，不执行校零。" xml:space="preserve"><value>依照光閘設定遮光。此按鈕只切換光路，不執行校零。</value></data>
   <data name="通光" xml:space="preserve"><value>通光</value></data>
@@ -8226,7 +8226,11 @@
   <data name="自动选择积分时间" xml:space="preserve"><value>自動選擇積分時間</value></data>
   <data name="按实际 ND 孔位选择标定；自动积分时联动 ND" xml:space="preserve"><value>按實際 ND 孔位選擇標定；自動積分時聯動 ND</value></data>
   <data name="测量前进行暗采集，请确保光路已遮光" xml:space="preserve"><value>測量前進行暗採集，請確保光路已遮光</value></data>
-  <data name="使用已初始化的自适应暗数据" xml:space="preserve"><value>使用已初始化的自適應暗資料</value></data>
+  <data name="使用已初始化的自适应暗数据" xml:space="preserve"><value>勾選後只能使用自適應暗表。未建表或積分時間超出範圍時，測量停止並提示原因。未勾選時優先查表，無法使用時改用實測暗光譜。</value></data>
+  <data name="尚未建立自适应暗表。请先执行“自适应校零”。" xml:space="preserve"><value>尚未建立自適應暗表。請先執行「自適應校零」。</value></data>
+  <data name="自适应暗表加载失败。请重新执行“自适应校零”。" xml:space="preserve"><value>自適應暗表載入失敗。請重新執行「自適應校零」。</value></data>
+  <data name="本次积分时间 {0} ms 超出自适应暗表范围 {1}–{2} ms。请调整积分时间，或扩大范围后重新执行“自适应校零”。" xml:space="preserve"><value>本次積分時間 {0} ms 超出自適應暗表範圍 {1}–{2} ms。請調整積分時間，或擴大範圍後重新執行「自適應校零」。</value></data>
+  <data name="自适应暗表有 {0} 个采样点，当前波长标定有 {1} 个点。请核对标定后重新执行“自适应校零”。" xml:space="preserve"><value>自適應暗表有 {0} 個取樣點，目前波長標定有 {1} 個點。請核對標定後重新執行「自適應校零」。</value></data>
   <data name="未打开时按当前设备配置连接本机光谱仪" xml:space="preserve"><value>未開啟時按當前裝置配置連線本機光譜儀</value></data>
   <data name="光通量/EQE" xml:space="preserve"><value>光通量/EQE</value></data>
   <data name="默认使用本次流程的上游源表电压、电流测量 EQE；也可关闭上游输入后手动填写。" xml:space="preserve"><value>預設使用本次流程的上游源表電壓、電流測量 EQE；也可關閉上游輸入後手動填寫。</value></data>

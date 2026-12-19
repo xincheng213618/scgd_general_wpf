@@ -18,6 +18,28 @@ namespace Spectrum.Tests;
 [Collection("LocalSpectrumDriver")]
 public sealed class LocalSpectrumLicenseOwnershipTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void MissingBoundWheelAllowsSpectrumOpenButBlocksAcquisition(bool autoSwitch)
+    {
+        using var fixture = new LicenseFixture();
+        var owner = fixture.CreateDevice(1);
+        fixture.Bind(owner, fixture.SeedRemote("a.db", "valid-license"));
+        owner.Config.NDConfig.IsBingNDDevice = true;
+        owner.Config.NDConfig.IsNDPort = autoSwitch;
+        owner.Config.NDConfig.NDBindDeviceCode = "MISSING-ND";
+
+        var optics = owner.SnapshotLocalOptics("Open");
+        var source = LocalSpectrumLicense.Capture(owner, () => optics.IsDeviceCurrent, directory: fixture.LicenseDirectory);
+        using var session = new LocalSpectrumSession(new OpenOnlyNative());
+        session.Open(optics.Configuration, optics, source);
+
+        var error = Assert.Throws<InvalidOperationException>(() => owner.SnapshotLocalOptics("GetData"));
+        Assert.Contains("MISSING-ND", error.Message);
+        Assert.True(session.IsOpen);
+    }
+
     [Fact]
     public void RenewalDuringNativeInitDoesNotChangeThePreparedPayloadOrExpiry()
     {

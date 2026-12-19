@@ -26,7 +26,7 @@ FOV、SFR、畸变、鬼影与清晰度测量使用本地算法。依赖 `FovImg
 
 桌面 DLL 已退役独立 `NdCFWPort`、旧光谱 ND 联动、窄字符标定加载、暗表及幅值生成导出。加载原有标定 DAT 使用 `CM_Emission_LoadWavaLengthFileW` 和 `CM_Emission_LoadMagiudeFileW`，亮场和暗场原始样本使用 `CM_Emission_CaptureRaw` 并返回有效点数。光谱滤轮光路、暗校正持久化和幅值生成由 C# 管理。Windows 服务继续使用各自随包交付的原生库。
 
-`SpectrumAdaptiveDarkStore` 按光谱仪 SN 保存[本地校零数据](./spectrum-device.md#快门与校零)。`Load` 和 `Save` 仍访问自适应暗表，`LoadMeasured` 和 `SaveMeasured` 访问主程序的实采暗谱。首次保存实采暗谱时写入 `CVDARK` 第 2 版，包含带校验的实采数据及原有可选暗表。重建暗表保留实采数据，`Clear` 清除两项并阻止从旧目录恢复。支持读取第 1 版和旧原生暗表。旧客户端不识别第 2 版，需回退时应在升级前备份原表。
+`SpectrumAdaptiveDarkStore` 按光谱仪 SN 在主程序本地模式和独立 Spectrum 之间共享[校零数据](./spectrum-device.md#快门与校零)。`Load` 和 `Save` 访问自适应暗表，`LoadMeasured` 和 `SaveMeasured` 访问实采暗谱。单独的暗表使用 `CVDARK` 第 1 版。保存实采暗谱时写入第 2 版，包含带校验的实采数据及可选的第 1 版暗表。重建暗表保留实采数据，`Clear` 清除两项。暗表的 `MinimumIntegrationTimeMs` 和 `MaximumIntegrationTimeMs` 是实际采集的首末积分时间，两个端点均可用。
 
 本地 CV 相机直接绑定滤轮时，先关闭相机串口控制，再用 `CM_SetFilterWheelCallbackV1` 按句柄注册同步回调。目标 -1 表示读位，非负值是从 0 开始的目标孔位，切换后须回读确认。回调通过输出参数返回实际孔位，返回 1 表示成功。回调不得重入相机或同步等待 UI。测量初始化只读位，切换视频保留注册，关闭时用空回调和空上下文注销。旧 SDK 缺少入口时明确提示更新或选择串口兼容模式。
 

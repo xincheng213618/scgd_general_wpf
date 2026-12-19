@@ -7228,7 +7228,7 @@ Continue investigating with the original error below.</value></data>
   <data name="保存标定配置失败：{0}" xml:space="preserve"><value>Could not save the calibration settings: {0}</value></data>
   <data name="设备标定配置已变更，请重新打开后编辑。" xml:space="preserve"><value>The device calibration settings have changed. Reopen the settings before editing.</value></data>
   <data name="使用 ND" xml:space="preserve"><value>Use ND</value></data>
-  <data name="清除此光谱仪保存的暗谱和自适应暗表，并关闭自动校零和自适应暗校正。" xml:space="preserve"><value>Clear the saved dark spectrum and adaptive dark table for this spectrometer and turn off automatic zeroing and adaptive dark correction.</value></data>
+  <data name="清除此光谱仪保存的实采暗谱和自适应暗表，保留勾选状态。" xml:space="preserve"><value>Clear the saved measured dark spectrum and adaptive dark table for this spectrometer. Keep the current checkbox settings.</value></data>
   <data name="遮光" xml:space="preserve"><value>Block light</value></data>
   <data name="按光闸配置遮光。此按钮只切换光路，不执行校零。" xml:space="preserve"><value>Block light using the configured shutter. This switches the optical path without zeroing.</value></data>
   <data name="通光" xml:space="preserve"><value>Pass light</value></data>
@@ -7283,7 +7283,11 @@ Continue investigating with the original error below.</value></data>
   <data name="自动选择积分时间" xml:space="preserve"><value>Select the integration time automatically.</value></data>
   <data name="按实际 ND 孔位选择标定；自动积分时联动 ND" xml:space="preserve"><value>Use the calibration for the actual ND position. Auto integration can also switch the ND filter.</value></data>
   <data name="测量前进行暗采集，请确保光路已遮光" xml:space="preserve"><value>Acquire dark data before measurement. Block the optical path before acquisition.</value></data>
-  <data name="使用已初始化的自适应暗数据" xml:space="preserve"><value>Use the initialized adaptive dark data.</value></data>
+  <data name="使用已初始化的自适应暗数据" xml:space="preserve"><value>When checked, an adaptive dark table is required. Measurement stops with a message if the table is missing or the integration time is outside its range. When unchecked, the table is preferred and the measured dark spectrum is the fallback.</value></data>
+  <data name="尚未建立自适应暗表。请先执行“自适应校零”。" xml:space="preserve"><value>No adaptive dark table is available. Run adaptive zero calibration first.</value></data>
+  <data name="自适应暗表加载失败。请重新执行“自适应校零”。" xml:space="preserve"><value>The adaptive dark table could not be loaded. Run adaptive zero calibration again.</value></data>
+  <data name="本次积分时间 {0} ms 超出自适应暗表范围 {1}–{2} ms。请调整积分时间，或扩大范围后重新执行“自适应校零”。" xml:space="preserve"><value>The integration time of {0} ms is outside the adaptive dark table range of {1}–{2} ms. Adjust the integration time or extend the range and repeat adaptive zero calibration.</value></data>
+  <data name="自适应暗表有 {0} 个采样点，当前波长标定有 {1} 个点。请核对标定后重新执行“自适应校零”。" xml:space="preserve"><value>The adaptive dark table contains {0} samples, but the wavelength calibration has {1} points. Check the calibration and repeat adaptive zero calibration.</value></data>
   <data name="未打开时按当前设备配置连接本机光谱仪" xml:space="preserve"><value>Connect to the local spectrometer using the current device settings if it is not already open.</value></data>
   <data name="光通量/EQE" xml:space="preserve"><value>Luminous flux / EQE</value></data>
   <data name="默认使用本次流程的上游源表电压、电流测量 EQE；也可关闭上游输入后手动填写。" xml:space="preserve"><value>EQE uses voltage and current measured by the upstream source meter during this flow run by default. Disable upstream input to enter values manually.</value></data>

@@ -1,3 +1,4 @@
+using cvColorVision;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
@@ -7,24 +8,29 @@ namespace Spectrum;
 internal sealed class SpectrumMeasurementSession
 {
     internal const int Capacity = 2048;
+    internal SpectrumMeasurementSession() => Dark = MeasuredDark;
     internal Guid Id { get; } = Guid.NewGuid();
     // Accessed only while the device operation gate is held.
     internal bool KeepForHost { get; set; }
-    internal bool SupportsSp100 { get; set; }
+    internal SpectrometerType DeviceType { get; set; }
     internal int Sp100ConfigurationCode { get; set; } = 1;
-    internal volatile SpectrumSamples Dark = new(new float[Capacity], 0);
+    internal SpectrumAdaptiveDarkTable? AdaptiveDarkTable { get; set; }
+    internal bool AdaptiveDarkLoadFailed { get; set; }
+    internal bool MeasuredDarkLoadFailed { get; set; }
+    internal SpectrumSamples MeasuredDark { get; set; } = new(new float[Capacity], 0);
+    // Amplitude calibration pins the last applied dark, which can be interpolated.
+    internal volatile SpectrumSamples Dark;
 }
 
-internal sealed record SpectrumSamples(float[] Values, int SampleCount, bool HasKnownSampleCount = true,
+internal sealed record SpectrumSamples(float[] Values, int SampleCount,
     string Source = "None", float? IntegralTime = null, int? Average = null)
 {
-    internal int? KnownDarkCount => HasKnownSampleCount && Source != "None" ? SampleCount : null;
+    internal int? KnownDarkCount => Source != "None" ? SampleCount : null;
 
-    // Legacy adaptive tables have no valid-count marker. Keep the whole buffer in that case.
     internal object Describe() => new
     {
-        Source, IntegralTime, Average, SampleCount, HasKnownSampleCount,
+        Source, IntegralTime, Average, SampleCount, HasKnownSampleCount = true,
         Sha256 = Source == "None" ? null : Convert.ToHexString(SHA256.HashData(
-            MemoryMarshal.AsBytes(Values.AsSpan(0, HasKnownSampleCount ? SampleCount : Values.Length))))
+            MemoryMarshal.AsBytes(Values.AsSpan(0, SampleCount))))
     };
 }

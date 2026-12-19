@@ -85,7 +85,8 @@ public partial class LocalSpectrumWindow : Window
                 ? "正在停止，等待当前采集返回…" : LocalizedText.Get("正在执行…");
             MsgRecord record = device.RunLocalSpectrumCommand(command);
             MsgRecordState state = await ScheduledDeviceJobHelper.WaitForTerminalStateAsync(record, TimeSpan.FromMinutes(20), cancellation);
-            if (!CanUseWindow) return;
+            // Continuous startup only acknowledges the request. The first result or error owns the status.
+            if (!CanUseWindow || (command == "GetDataAuto" && state == MsgRecordState.Success)) return;
             Message.Text = state == MsgRecordState.Success
                 ? LocalizedText.Get(command switch
                 {

@@ -115,7 +115,7 @@ namespace Spectrum.Properties {
         }
 
         /// <summary>
-        ///   查找类似 当前积分时间 {0} ms 超出自适应暗表范围。请调整积分时间，或按所需范围重新校零。 的本地化字符串。
+        ///   查找类似 本次积分时间 {0} ms 超出自适应暗表范围 {1}–{2} ms。请调整积分时间，或扩大范围后重新执行“自适应校零”。 的本地化字符串。
         /// </summary>
         public static string AdaptiveAutoDarkTimeOutOfRange {
             get {
@@ -790,7 +790,52 @@ namespace Spectrum.Properties {
         }
         
         /// <summary>
-        ///   查找类似 请先做一次自适应校零 的本地化字符串。
+        ///   查找类似 自适应暗表加载失败。请重新执行“自适应校零”。 的本地化字符串。
+        /// </summary>
+        public static string AdaptiveAutoDarkLoadFailed {
+            get {
+                return ResourceManager.GetString("AdaptiveAutoDarkLoadFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 自适应暗表有 {0} 个采样点，当前波长标定有 {1} 个点。请核对标定后重新执行“自适应校零”。 的本地化字符串。
+        /// </summary>
+        public static string AdaptiveAutoDarkSampleCountMismatch {
+            get {
+                return ResourceManager.GetString("AdaptiveAutoDarkSampleCountMismatch", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 保存实采暗谱失败，已保留上一次校零数据。{0} 的本地化字符串。
+        /// </summary>
+        public static string MeasuredDarkSaveFailed {
+            get {
+                return ResourceManager.GetString("MeasuredDarkSaveFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 无法读取实采暗谱。请遮光后重新校零。 的本地化字符串。
+        /// </summary>
+        public static string MeasuredDarkLoadFailed {
+            get {
+                return ResourceManager.GetString("MeasuredDarkLoadFailed", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 勾选后只能使用自适应暗表。未建表或积分时间超出范围时，测量停止并提示原因。未勾选时优先查表，无法使用时回退到实采暗谱。 的本地化字符串。
+        /// </summary>
+        public static string AdaptiveAutoDarkToolTip {
+            get {
+                return ResourceManager.GetString("AdaptiveAutoDarkToolTip", resourceCulture);
+            }
+        }
+
+        /// <summary>
+        ///   查找类似 尚未建立自适应暗表。请先执行“自适应校零”。 的本地化字符串。
         /// </summary>
         public static string PleaseRunAdaptiveAutoDarkFirst {
             get {

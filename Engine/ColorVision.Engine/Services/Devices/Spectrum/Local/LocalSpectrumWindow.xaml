@@ -78,7 +78,8 @@
                 <CheckBox Content="{display:EngineLang Key='自动积分'}" IsChecked="{Binding DisplayConfig.IsAutoIntTime}"/>
                 <CheckBox Content="{display:EngineLang Key='使用 ND'}" IsChecked="{Binding DisplayConfig.IsWithND}"/>
                 <CheckBox Content="{display:EngineLang Key='自动校零（需遮光）'}" IsChecked="{Binding DisplayConfig.IsAutoDark}"/>
-                <CheckBox Content="{display:EngineLang Key='自适应暗校正'}" IsChecked="{Binding DisplayConfig.IsShutter}"/>
+                <CheckBox Content="{display:EngineLang Key='自适应暗校正'}" IsChecked="{Binding DisplayConfig.IsShutter}"
+                          ToolTip="{display:EngineLang Key='使用已初始化的自适应暗数据'}"/>
                 <UniformGrid Columns="2" Margin="0,12,0,8">
                     <Button Content="{display:EngineLang Key='单次采集'}" Tag="GetData" Click="Command_Click" Margin="0,0,4,0"/>
                     <Button Content="{display:EngineLang Key='连续采集'}" Tag="GetDataAuto" Click="Command_Click" Margin="4,0,0,0"/>
@@ -101,7 +102,7 @@
                     <Button Content="{display:EngineLang Key='自适应校零'}" Tag="InitAutoDark" Click="Command_Click" Margin="4,0,0,0"/>
                 </UniformGrid>
                 <Button Content="{display:EngineLang Key='重置'}" Tag="ResetDark" Click="Command_Click" Margin="0,0,0,8"
-                        ToolTip="{display:EngineLang Key='清除此光谱仪保存的暗谱和自适应暗表，并关闭自动校零和自适应暗校正。'}"/>
+                        ToolTip="{display:EngineLang Key='清除此光谱仪保存的实采暗谱和自适应暗表，保留勾选状态。'}"/>
                 <UniformGrid Columns="2" Margin="0,0,0,8" Visibility="{Binding Config.IsShutterEnable, Converter={StaticResource bool2VisibilityConverter}}">
                     <Button Content="{display:EngineLang Key='遮光'}" Tag="ShutterDoClose" Click="Command_Click" Margin="0,0,4,0" ToolTip="{display:EngineLang Key='按光闸配置遮光。此按钮只切换光路，不执行校零。'}"/>
                     <Button Content="{display:EngineLang Key='通光'}" Tag="ShutterDoOpen" Click="Command_Click" Margin="4,0,0,0" ToolTip="{display:EngineLang Key='按光闸配置通光，用于正常测量。'}"/>

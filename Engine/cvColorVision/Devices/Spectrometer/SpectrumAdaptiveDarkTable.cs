@@ -13,15 +13,16 @@ public sealed class SpectrumAdaptiveDarkTable
 
     public delegate int CaptureSamples(float integrationTimeMs, int numberOfAverage, float[] destination, out int sampleCount);
 
-    internal SpectrumAdaptiveDarkTable(float[] times, float[][] samples, bool hasKnownSampleCount)
+    internal SpectrumAdaptiveDarkTable(float[] times, float[][] samples)
     {
         this.times = times;
         this.samples = samples;
-        HasKnownSampleCount = hasKnownSampleCount;
     }
 
-    /// <summary>Legacy files contain padded rows and do not record how many points were sampled.</summary>
-    public bool HasKnownSampleCount { get; }
+    /// <summary>Retained for plugin callers. Stored rows contain only valid detector samples.</summary>
+    public bool HasKnownSampleCount => StoredSampleCount > 0;
+    public float MinimumIntegrationTimeMs => times[0];
+    public float MaximumIntegrationTimeMs => times[^1];
 
     internal int RowCount => times.Length;
     internal int StoredSampleCount => samples[0].Length;
@@ -64,7 +65,7 @@ public sealed class SpectrumAdaptiveDarkTable
             samples[step] = row.ToArray();
         }
 
-        table = new SpectrumAdaptiveDarkTable(times, samples, hasKnownSampleCount: true);
+        table = new SpectrumAdaptiveDarkTable(times, samples);
         return 1;
     }
 
@@ -72,7 +73,7 @@ public sealed class SpectrumAdaptiveDarkTable
     {
         ArgumentNullException.ThrowIfNull(destination);
         sampleCount = 0;
-        if (!float.IsFinite(integrationTimeMs) || integrationTimeMs < times[0] || integrationTimeMs > times[^1])
+        if (!float.IsFinite(integrationTimeMs) || integrationTimeMs < MinimumIntegrationTimeMs || integrationTimeMs > MaximumIntegrationTimeMs)
             return 0;
         if (destination.Length < samples[0].Length)
             return Spectrometer.RawCaptureBufferTooSmallErrorCode;

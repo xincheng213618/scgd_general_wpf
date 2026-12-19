@@ -301,10 +301,15 @@
   <data name="ZeroCalibrationException" xml:space="preserve"><value>校零异常: {0}</value></data>
   <data name="PromptTitle" xml:space="preserve"><value>提示</value></data>
   <data name="NoShutterAutoZero" xml:space="preserve"><value>未配备shutter，无法自动校零</value></data>
-  <data name="PleaseRunAdaptiveAutoDarkFirst" xml:space="preserve"><value>请先做一次自适应校零</value></data>
+  <data name="PleaseRunAdaptiveAutoDarkFirst" xml:space="preserve"><value>尚未建立自适应暗表。请先执行“自适应校零”。</value></data>
+  <data name="AdaptiveAutoDarkLoadFailed" xml:space="preserve"><value>自适应暗表加载失败。请重新执行“自适应校零”。</value></data>
+  <data name="AdaptiveAutoDarkSampleCountMismatch" xml:space="preserve"><value>自适应暗表有 {0} 个采样点，当前波长标定有 {1} 个点。请核对标定后重新执行“自适应校零”。</value></data>
+  <data name="MeasuredDarkSaveFailed" xml:space="preserve"><value>保存实采暗谱失败，已保留上一次校零数据。{0}</value></data>
+  <data name="MeasuredDarkLoadFailed" xml:space="preserve"><value>无法读取实采暗谱。请遮光后重新校零。</value></data>
+  <data name="AdaptiveAutoDarkToolTip" xml:space="preserve"><value>勾选后只能使用自适应暗表。未建表或积分时间超出范围时，测量停止并提示原因。未勾选时优先查表，无法使用时回退到实采暗谱。</value></data>
   <data name="AdaptiveAutoDarkSaveFailed" xml:space="preserve"><value>无法保存自适应暗表。{0}</value></data>
   <data name="AdaptiveAutoDarkSerialNumberRequired" xml:space="preserve"><value>设备序列号未知，无法保存自适应暗表。</value></data>
-  <data name="AdaptiveAutoDarkTimeOutOfRange" xml:space="preserve"><value>当前积分时间 {0} ms 超出自适应暗表范围。请调整积分时间，或按所需范围重新校零。</value></data>
+  <data name="AdaptiveAutoDarkTimeOutOfRange" xml:space="preserve"><value>本次积分时间 {0} ms 超出自适应暗表范围 {1}–{2} ms。请调整积分时间，或扩大范围后重新执行“自适应校零”。</value></data>
   <data name="AdaptiveAutoDarkSuccess" xml:space="preserve"><value>自适应校零成功</value></data>
   <data name="AdaptiveAutoDarkFailed" xml:space="preserve"><value>自适应校零失败: {0}</value></data>
   <data name="ContinuousTestCompletedWithFailureCount" xml:space="preserve"><value>连续测试执行完毕，执行失败 {0} 次</value></data>

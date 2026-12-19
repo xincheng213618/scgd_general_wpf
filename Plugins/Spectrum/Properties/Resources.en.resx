@@ -298,10 +298,15 @@
   <data name="ZeroCalibrationException" xml:space="preserve"><value>Zero calibration error: {0}</value></data>
   <data name="PromptTitle" xml:space="preserve"><value>Prompt</value></data>
   <data name="NoShutterAutoZero" xml:space="preserve"><value>No shutter is available, automatic zero calibration cannot be performed</value></data>
-  <data name="PleaseRunAdaptiveAutoDarkFirst" xml:space="preserve"><value>Please run adaptive zero calibration once first</value></data>
+  <data name="PleaseRunAdaptiveAutoDarkFirst" xml:space="preserve"><value>No adaptive dark table is available. Run adaptive zero calibration first.</value></data>
+  <data name="AdaptiveAutoDarkLoadFailed" xml:space="preserve"><value>The adaptive dark table could not be loaded. Run adaptive zero calibration again.</value></data>
+  <data name="AdaptiveAutoDarkSampleCountMismatch" xml:space="preserve"><value>The adaptive dark table contains {0} samples, but the wavelength calibration has {1} points. Check the calibration and repeat adaptive zero calibration.</value></data>
+  <data name="MeasuredDarkSaveFailed" xml:space="preserve"><value>The measured dark spectrum could not be saved. The previous calibration was kept. {0}</value></data>
+  <data name="MeasuredDarkLoadFailed" xml:space="preserve"><value>The measured dark spectrum could not be loaded. Block the light and repeat zero calibration.</value></data>
+  <data name="AdaptiveAutoDarkToolTip" xml:space="preserve"><value>When checked, an adaptive dark table is required. Measurement stops with a message if the table is missing or the integration time is outside its range. When unchecked, the table is preferred and the measured dark spectrum is the fallback.</value></data>
   <data name="AdaptiveAutoDarkSaveFailed" xml:space="preserve"><value>The adaptive dark table could not be saved. {0}</value></data>
   <data name="AdaptiveAutoDarkSerialNumberRequired" xml:space="preserve"><value>The device serial number is unknown. The adaptive dark table cannot be saved.</value></data>
-  <data name="AdaptiveAutoDarkTimeOutOfRange" xml:space="preserve"><value>The current integration time of {0} ms is outside the adaptive dark table range. Adjust the integration time or recalibrate over the required range.</value></data>
+  <data name="AdaptiveAutoDarkTimeOutOfRange" xml:space="preserve"><value>The integration time of {0} ms is outside the adaptive dark table range of {1}–{2} ms. Adjust the integration time or extend the range and repeat adaptive zero calibration.</value></data>
   <data name="AdaptiveAutoDarkSuccess" xml:space="preserve"><value>Adaptive zero calibration succeeded</value></data>
   <data name="AdaptiveAutoDarkFailed" xml:space="preserve"><value>Adaptive zero calibration failed: {0}</value></data>
   <data name="ContinuousTestCompletedWithFailureCount" xml:space="preserve"><value>Continuous test completed, {0} failures</value></data>

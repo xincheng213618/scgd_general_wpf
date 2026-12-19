@@ -94,9 +94,10 @@
                                     <CheckBox Margin="0,0,5,0" IsChecked="{Binding DisplayConfig.IsAutoDark}" />
                                     <TextBlock Text="{x:Static properties:Resources.AutoZeroCalibration}" />
                                 </DockPanel>
-                                <DockPanel Margin="0,0,0,2">
+                                <DockPanel Margin="0,0,0,2" ToolTipService.IsEnabled="{Binding IsLocalSpectrumBackend}"
+                                           ToolTip="{display:EngineLang Key='使用已初始化的自适应暗数据'}">
                                     <CheckBox Margin="0,0,5,0" IsChecked="{Binding DisplayConfig.IsShutter}" />
-                                    <TextBlock Text="{x:Static properties:Resources.AdaptiveZeroCalibration}" />
+                                    <TextBlock Text="{x:Static properties:Resources.AdaptiveZeroCalibration}" IsHitTestVisible="False" />
                                 </DockPanel>
                             </UniformGrid>
                         </StackPanel>
@@ -118,6 +119,21 @@
                                 <Button x:Name="btn_autoTest" Margin="2" Click="Button_Click_AutoTest" Content="{x:Static properties:Resources.ContinuousMeasurement}" />
                             </StackPanel>
                             <Button x:Name="btn_stopTest" Margin="2" HorizontalAlignment="Left" Click="Button_Click_StopTest" Content="{display:EngineLang Key='停止采集'}" Visibility="Collapsed" />
+                            <TextBlock Margin="2,2,2,4" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" TextTrimming="None"
+                                       Text="{Binding LocalContinuousError}">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding LocalContinuousError}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding IsLocalSpectrumBackend}" Value="False">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                             <DockPanel>
                                 <Button x:Name="btn_oneInitDark" Margin="2" Click="Button_Click_Init_Dark" Content="{x:Static properties:Resources.SingleZeroCalibration}" />
                                 <!--  半透明遮罩层  -->
@@ -134,7 +150,7 @@
                                     <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}"/>
                                 </Button>
                                 <Button x:Name="btn_resetDark" Margin="2" HorizontalAlignment="Left" Click="Button_Click_Reset_Dark" Content="{display:EngineLang Key='重置'}"
-                                        ToolTip="{display:EngineLang Key='清除此光谱仪保存的暗谱和自适应暗表，并关闭自动校零和自适应暗校正。'}"
+                                        ToolTip="{display:EngineLang Key='清除此光谱仪保存的实采暗谱和自适应暗表，保留勾选状态。'}"
                                         Visibility="{Binding IsLocalSpectrumBackend, Converter={StaticResource bool2VisibilityConverter}}" />
                             </DockPanel>
                         </StackPanel>

@@ -1,6 +1,5 @@
 using System;
 using System.IO;
-using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Threading;
@@ -18,38 +17,18 @@ public sealed class SpectrumAdaptiveDarkStore
     private const int FileVersion = 1;
     private const int MeasuredVersion = 2;
     private readonly string storageDirectory;
-    private readonly string[] legacyDirectories;
 
-    public SpectrumAdaptiveDarkStore()
-        : this(GetDefaultStorageDirectory(),
-            Path.Combine(Environment.CurrentDirectory, FolderName),
-            Path.Combine(AppContext.BaseDirectory, FolderName))
+    public SpectrumAdaptiveDarkStore() : this(GetDefaultStorageDirectory())
     {
     }
 
-    public SpectrumAdaptiveDarkStore(string storageDirectory, params string[] legacyDirectories)
+    public SpectrumAdaptiveDarkStore(string storageDirectory)
     {
-        ArgumentNullException.ThrowIfNull(legacyDirectories);
-        this.storageDirectory = GetDirectoryPath(storageDirectory);
-        this.legacyDirectories = legacyDirectories.Select(GetDirectoryPath)
-            .Where(directory => !StringComparer.OrdinalIgnoreCase.Equals(directory, this.storageDirectory))
-            .Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+        ArgumentException.ThrowIfNullOrWhiteSpace(storageDirectory);
+        this.storageDirectory = Path.GetFullPath(storageDirectory);
     }
 
-    private FileStream? Open(string fileName)
-    {
-        FileStream? stored = OpenIfPresent(Path.Combine(storageDirectory, fileName));
-        if (stored != null)
-            return stored;
-
-        foreach (string directory in legacyDirectories)
-        {
-            FileStream? legacy = OpenIfPresent(Path.Combine(directory, fileName));
-            if (legacy != null)
-                return legacy;
-        }
-        return null;
-    }
+    private FileStream? Open(string fileName) => OpenIfPresent(Path.Combine(storageDirectory, fileName));
 
     public SpectrumAdaptiveDarkTable? Load(string serialNumber)
     {
@@ -59,15 +38,17 @@ public sealed class SpectrumAdaptiveDarkStore
         return Read(file);
     }
 
-    // V2 prefixes the unmodified V1 or legacy table with one measured zero. A measurement
+    // V2 prefixes the unmodified V1 table with one measured zero. A measurement
     // may exist without any table. Replacing either part must preserve the other verbatim.
-    private static byte[]? ReadMeasuredBlock(FileStream? file)
+    private static byte[]? ReadMeasuredBlock(FileStream? file, bool replacing = false)
     {
-        if (file == null || file.Length < sizeof(ulong)) return null;
+        if (file == null) return null;
         using var reader = new BinaryReader(file, Encoding.UTF8, leaveOpen: true);
-        if (reader.ReadUInt64() != FileMagic)
+        if (file.Length < sizeof(ulong) || reader.ReadUInt64() != FileMagic)
         {
-            file.Position = 0;
+            if (!replacing) throw InvalidFile(file, "invalid dark calibration signature");
+            // A fresh calibration can replace an unrecognized file. Never append it as a table.
+            file.Position = file.Length;
             return null;
         }
         if (file.Length - file.Position < sizeof(int))
@@ -94,7 +75,6 @@ public sealed class SpectrumAdaptiveDarkStore
 
     private static SpectrumMeasuredDark? ReadMeasured(FileStream file, string serialNumber)
     {
-        if (file.Length < sizeof(ulong)) throw InvalidFile(file, "incomplete data");
         if (ReadMeasuredBlock(file) is not { } block) return null;
         int length = block.Length - SHA256.HashSizeInBytes;
         if (!SHA256.HashData(block.AsSpan(0, length)).AsSpan().SequenceEqual(block.AsSpan(length)))
@@ -148,13 +128,10 @@ public sealed class SpectrumAdaptiveDarkStore
     public void Save(string serialNumber, SpectrumAdaptiveDarkTable table, CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(table);
-        if (!table.HasKnownSampleCount)
-            throw new ArgumentException("A legacy adaptive dark table has no recorded sample count.", nameof(table));
-
         Write(GetFileName(serialNumber), table, null, cancellationToken);
     }
 
-    /// <summary>Persists an empty state for this serial number, including when a legacy file exists.</summary>
+    /// <summary>Persists an empty state for this serial number.</summary>
     public void Clear(string serialNumber) => Write(GetFileName(serialNumber), null, null, CancellationToken.None);
 
     private static SpectrumAdaptiveDarkTable? Read(FileStream stream)
@@ -162,11 +139,7 @@ public sealed class SpectrumAdaptiveDarkStore
         using BinaryReader reader = new(stream, Encoding.UTF8, leaveOpen: true);
         try
         {
-            ulong signature = reader.ReadUInt64();
-            if (signature != FileMagic)
-                return ReadRows(reader, signature, SpectrumAdaptiveDarkTable.MaximumSampleCount, hasKnownSampleCount: false);
-
-            if (reader.ReadInt32() != FileVersion)
+            if (reader.ReadUInt64() != FileMagic || reader.ReadInt32() != FileVersion)
                 throw InvalidFile(stream, "unsupported format version");
             int rowCount = reader.ReadInt32();
             int sampleCount = reader.ReadInt32();
@@ -175,7 +148,7 @@ public sealed class SpectrumAdaptiveDarkStore
             if (rowCount <= 0 || sampleCount <= 0 || sampleCount > SpectrumAdaptiveDarkTable.MaximumSampleCount)
                 throw InvalidFile(stream, "invalid row or sample count");
 
-            return ReadRows(reader, (ulong)rowCount, sampleCount, hasKnownSampleCount: true);
+            return ReadRows(reader, rowCount, sampleCount);
         }
         catch (EndOfStreamException ex)
         {
@@ -183,19 +156,17 @@ public sealed class SpectrumAdaptiveDarkStore
         }
     }
 
-    private static SpectrumAdaptiveDarkTable? ReadRows(BinaryReader reader, ulong rowCount, int sampleCount, bool hasKnownSampleCount)
+    private static SpectrumAdaptiveDarkTable ReadRows(BinaryReader reader, int rowCount, int sampleCount)
     {
         var stream = (FileStream)reader.BaseStream;
         long rowSize = sizeof(float) * (1 + sampleCount);
         long payloadLength = stream.Length - stream.Position;
-        if (rowCount > (ulong)Array.MaxLength || payloadLength % rowSize != 0 || (ulong)(payloadLength / rowSize) != rowCount)
+        if (rowCount > Array.MaxLength || payloadLength != rowSize * rowCount)
             throw InvalidFile(stream, "file length does not match the row and sample counts");
-        if (rowCount == 0)
-            return null;
         if (rowCount < 2)
             throw InvalidFile(stream, "at least two integration times are required");
 
-        var times = new float[(int)rowCount];
+        var times = new float[rowCount];
         var samples = new float[times.Length][];
         for (int row = 0; row < times.Length; row++)
         {
@@ -214,7 +185,7 @@ public sealed class SpectrumAdaptiveDarkStore
             }
             samples[row] = values;
         }
-        return new SpectrumAdaptiveDarkTable(times, samples, hasKnownSampleCount);
+        return new SpectrumAdaptiveDarkTable(times, samples);
     }
 
     private void Write(string fileName, SpectrumAdaptiveDarkTable? table, byte[]? measured, CancellationToken cancellationToken)
@@ -222,6 +193,26 @@ public sealed class SpectrumAdaptiveDarkStore
         cancellationToken.ThrowIfCancellationRequested();
         Directory.CreateDirectory(storageDirectory);
         string destination = Path.Combine(storageDirectory, fileName);
+        // Both applications merge one calibration into the previous file. Serialize the full
+        // read-modify-replace operation so a simultaneous update to the other part survives.
+        string key = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(destination.ToUpperInvariant())));
+        using var gate = new Mutex(false, @"Local\ColorVision.SpectrumDark." + key);
+        try
+        {
+            if (!gate.WaitOne(TimeSpan.FromSeconds(5)))
+                throw new IOException($"Timed out waiting to save spectrum dark calibration '{fileName}'.");
+        }
+        catch (AbandonedMutexException)
+        {
+            // Ownership transferred to us. Read the last committed file below.
+        }
+        try { WriteLocked(destination, table, measured, cancellationToken); }
+        finally { gate.ReleaseMutex(); }
+    }
+
+    private void WriteLocked(string destination, SpectrumAdaptiveDarkTable? table, byte[]? measured, CancellationToken cancellationToken)
+    {
+        cancellationToken.ThrowIfCancellationRequested();
         string temporaryPath = Path.Combine(storageDirectory, $".{Guid.NewGuid():N}.tmp");
         FileStream temporary = new(temporaryPath, FileMode.CreateNew, FileAccess.Write, FileShare.None);
         try
@@ -229,8 +220,8 @@ public sealed class SpectrumAdaptiveDarkStore
             using (temporary)
             {
                 using BinaryWriter writer = new(temporary, Encoding.UTF8, leaveOpen: true);
-                using var previous = table != null || measured != null ? Open(fileName) : null;
-                var existing = ReadMeasuredBlock(previous);
+                using var previous = table != null || measured != null ? OpenIfPresent(destination) : null;
+                var existing = ReadMeasuredBlock(previous, replacing: true);
                 if ((measured ?? existing) is { } block)
                 {
                     writer.Write(FileMagic);
@@ -327,12 +318,6 @@ public sealed class SpectrumAdaptiveDarkStore
         {
             return null;
         }
-    }
-
-    private static string GetDirectoryPath(string path)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(path);
-        return Path.TrimEndingDirectorySeparator(Path.GetFullPath(path));
     }
 
     private static string GetDefaultStorageDirectory()

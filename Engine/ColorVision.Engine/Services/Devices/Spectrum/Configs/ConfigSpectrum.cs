@@ -412,6 +412,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Configs
         private bool _IsNDPort;
 
         internal bool HasBoundWheel => IsBingNDDevice && !string.IsNullOrWhiteSpace(NDBindDeviceCode);
+        internal bool HasDirectWheel => !IsBingNDDevice && HasConfiguredWheel;
 
         [Browsable(false), JsonIgnore]
         public bool HasConfiguredWheel => IsNDPort || HasBoundWheel || (!IsBingNDDevice && LocalNDPortCount.HasValue);
