@@ -80,12 +80,21 @@ internal sealed class CvcieFileMeasurements(string path, CvcieFileRevision revis
             throw new ArgumentOutOfRangeException(nameof(point));
         Int32Rect crop = GetPointCrop(point);
         long cropBytes = GetCropByteCount(crop);
-        if (cropBytes > PackedByteBudget) return null;
+        if (cropBytes > PackedByteBudget && requiredBytes <= Array.MaxLength) return null;
 
         using FileStream stream = OpenRead(out CVCIEFile header);
         using (header)
         {
             CvcieDiskPixels pixels = CvcieDiskPixels.Locate(stream, header, headerEnd, requiredBytes, requireExactLength: false);
+            if (cropBytes > PackedByteBudget)
+            {
+                // An oversized XYZ payload cannot fall back to a single managed snapshot.
+                using var mapping = pixels.TryMapFixedVolume(requiredBytes);
+                if (mapping != null)
+                    return new CvcieProbeResult(channels, PoiMeasurementService.Calculate(mapping.Pointer, requiredBytes,
+                        width, height, bitsPerChannel, channels, [point])[0]);
+                if (cropBytes > Array.MaxLength) return null;
+            }
             int length = (int)cropBytes;
             byte[] buffer = ArrayPool<byte>.Shared.Rent(length);
             try
@@ -166,7 +175,7 @@ internal sealed class CvcieFileMeasurements(string path, CvcieFileRevision revis
         token.ThrowIfCancellationRequested();
         var (_, requiredBytes) = GetLayout();
         if (requiredBytes < PackedByteBudget || requests.Count == 0) return null;
-        // Near-full reads are faster when streamed into a reusable snapshot.
+        // Prefer a snapshot for dense batches only when the full layout fits in a byte array.
         long remainingPixels = (long)width * height / 4;
         int largeRegions = 0;
         foreach (CvcieFilePoiRequest request in requests)
@@ -178,7 +187,7 @@ internal sealed class CvcieFileMeasurements(string path, CvcieFileRevision revis
             long cropPixels = (long)crop.Width * crop.Height;
             remainingPixels -= cropPixels;
             if (request.Region != null && cropPixels >= 65_536) largeRegions++;
-            if (remainingPixels < 0) return null;
+            if (remainingPixels < 0 && requiredBytes <= Array.MaxLength) return null;
         }
 
         using FileStream stream = OpenRead(out CVCIEFile header);
