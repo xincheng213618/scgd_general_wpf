@@ -40,8 +40,8 @@
                         <DockPanel Margin="0,6,0,10">
                             <TextBlock Text="{i18n:EngineLang Key='连接方式（IsNet）'}" Width="125" Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center"/>
                             <WrapPanel>
-                                <RadioButton x:Name="SerialMode" Content="{i18n:EngineLang Key='串口'}" GroupName="ConnectionMode" IsChecked="{Binding Draft.IsSerialConnection, Mode=TwoWay}" Margin="0,0,24,0"/>
-                                <RadioButton x:Name="NetworkMode" Content="{i18n:EngineLang Key='网口'}" GroupName="ConnectionMode" IsChecked="{Binding Draft.IsNet, Mode=TwoWay}"/>
+                                <RadioButton x:Name="SerialMode" Content="{i18n:EngineLang Key='串口'}" IsChecked="{Binding Draft.IsSerialConnection, Mode=TwoWay}" Margin="0,0,24,0"/>
+                                <RadioButton x:Name="NetworkMode" Content="{i18n:EngineLang Key='网口'}" IsChecked="{Binding Draft.IsNet, Mode=TwoWay}"/>
                             </WrapPanel>
                         </DockPanel>
                         <StackPanel x:Name="SerialSection" Visibility="{Binding Draft.IsSerialConnection, Converter={StaticResource VisibleWhen}}">

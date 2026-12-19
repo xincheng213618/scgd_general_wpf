@@ -44,7 +44,7 @@
                             <DockPanel Margin="0,3">
                                 <TextBlock Text="SN" Style="{StaticResource FieldLabel}"/>
                                 <Button DockPanel.Dock="Right" Content="{x:Static properties:Resources.Edit}" Style="{StaticResource ToolbarButtonStyle}" Margin="6,0,0,0" MinWidth="60" Click="EditSn_Click"/>
-                                <hc:ComboBox x:Name="CameraPhyID" IsEditable="True" Text="{Binding Config.SN, UpdateSourceTrigger=PropertyChanged}" DisplayMemberPath="Code" Style="{StaticResource ComboBox.Small}" hc:InfoElement.ShowClearButton="True"/>
+                                <hc:ComboBox x:Name="CameraPhyID" IsEditable="True" Text="{Binding Config.SN, UpdateSourceTrigger=PropertyChanged}" TextSearch.TextPath="Code" Style="{StaticResource ComboBox.Small}" hc:InfoElement.ShowClearButton="True"/>
                             </DockPanel>
                         </StackPanel>
                         <DockPanel Margin="0,3">
@@ -60,8 +60,8 @@
                         <DockPanel x:Name="ConnectionMode" Margin="0,6,0,10" Visibility="{Binding IsStandardConnection, Converter={StaticResource VisibleWhen}}">
                             <TextBlock Text="{i18n:EngineLang Key='连接方式'}" Style="{StaticResource FieldLabel}"/>
                             <WrapPanel>
-                                <RadioButton x:Name="SerialMode" Content="{i18n:EngineLang Key='串口'}" GroupName="ConnectionMode" IsChecked="{Binding Config.IsNet, Mode=TwoWay, Converter={StaticResource Boolean2BooleanReConverter}}" Margin="0,0,24,0"/>
-                                <RadioButton x:Name="NetworkMode" Content="{i18n:EngineLang Key='网口'}" GroupName="ConnectionMode" IsChecked="{Binding Config.IsNet, Mode=TwoWay}"/>
+                                <RadioButton x:Name="SerialMode" Content="{i18n:EngineLang Key='串口'}" IsChecked="{Binding Config.IsNet, Mode=TwoWay, Converter={StaticResource Boolean2BooleanReConverter}}" Margin="0,0,24,0"/>
+                                <RadioButton x:Name="NetworkMode" Content="{i18n:EngineLang Key='网口'}" IsChecked="{Binding Config.IsNet, Mode=TwoWay}"/>
                             </WrapPanel>
                         </DockPanel>
                         <StackPanel x:Name="NetworkSection" Visibility="{Binding IsNetworkConnection, Converter={StaticResource VisibleWhen}}">
