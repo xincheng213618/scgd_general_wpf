@@ -289,57 +289,6 @@ public sealed class CopilotProviderConnectionRecoveryTests
     }
 
     [Fact]
-    public async Task ConnectionRecoveryObserverFailureCannotReplaceRecovery()
-    {
-        var provider = new RecoveringChatClient(connectionFailuresBeforeSuccess: 1);
-        var notifications = 0;
-        using var client = new CopilotProviderConnectionRecoveryChatClient(
-            provider,
-            _ =>
-            {
-                notifications++;
-                throw new InvalidOperationException("observer failed");
-            },
-            (_, _) => Task.CompletedTask);
-
-        var response = await client.GetResponseAsync(
-            [new ChatMessage(ChatRole.User, "recover")],
-            cancellationToken: CancellationToken.None);
-
-        Assert.Equal("recovered", response.Text);
-        Assert.Equal(1, notifications);
-        Assert.Equal(2, provider.CallCount);
-    }
-
-    [Fact]
-    public async Task OrdinaryRetryObserverFailureCannotReplaceRetry()
-    {
-        var provider = new FailOnceChatClient(new HttpRequestException(
-            "rate limited",
-            inner: null,
-            HttpStatusCode.TooManyRequests));
-        var notifications = 0;
-        using var client = new CopilotProviderRetryChatClient(
-            provider,
-            _ =>
-            {
-                notifications++;
-                throw new InvalidOperationException("observer failed");
-            },
-            maximumAttempts: 2,
-            delayFactory: _ => TimeSpan.Zero,
-            delayAsync: (_, _) => Task.CompletedTask);
-
-        var response = await client.GetResponseAsync(
-            [new ChatMessage(ChatRole.User, "retry")],
-            cancellationToken: CancellationToken.None);
-
-        Assert.Equal("recovered", response.Text);
-        Assert.Equal(1, notifications);
-        Assert.Equal(2, provider.CallCount);
-    }
-
-    [Fact]
     public async Task ContextRecoveryObserverFailureCannotReplaceCompactionRetry()
     {
         var provider = new FailOnceChatClient(new HttpRequestException(

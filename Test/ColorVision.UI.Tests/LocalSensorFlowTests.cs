@@ -1,4 +1,3 @@
-using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Sensor;
 using ColorVision.Engine.Services.Devices.Sensor.Local;
@@ -110,23 +109,6 @@ public sealed class LocalSensorFlowTests
         Assert.Equal(2, request.Cmd.RetryCount);
         Assert.Equal(0, request.Cmd.Delay);
     });
-
-    [Fact]
-    public void LocalNodeStoresParametersAndHasNoTimeoutProperty()
-    {
-        StaTest.Run(() =>
-        {
-            var node = new LocalSensorNode { DeviceCode = "PG.1", TemplateName = "power-on" };
-            node.Create();
-            Assert.Single(node.GetAllInputOptions());
-            Assert.Single(node.GetAllOutputOptions());
-            string saved = System.Text.Encoding.UTF8.GetString(node.GetSaveData());
-            Assert.Contains("PG.1", saved);
-            Assert.Contains("power-on", saved);
-            Assert.DoesNotContain("Timeout", saved);
-            Assert.DoesNotContain(node.GetType().GetProperties(), property => property.Name.Contains("Timeout", StringComparison.OrdinalIgnoreCase));
-        });
-    }
 
     [Theory]
     [InlineData(false, null)]

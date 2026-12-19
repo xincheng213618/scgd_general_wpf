@@ -1,6 +1,5 @@
 using ColorVision.Copilot.Mcp;
 using System;
-using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.Diagnostics;
 using System.Linq;
@@ -29,32 +28,6 @@ namespace ColorVision.Copilot
                 taskId,
                 WorkspacePath ?? string.Empty);
         }
-    }
-
-    internal readonly record struct CopilotApprovalPendingProjection(
-        int VisibleCount,
-        int TotalPendingCount);
-
-    internal enum CopilotApprovalDecisionOutcome
-    {
-        Invalid,
-        Approved,
-        ApprovedAndExecuted,
-        Rejected,
-        ExecutionFailed,
-    }
-
-    internal readonly record struct CopilotApprovalDecisionResult(
-        CopilotApprovalDecisionOutcome Outcome,
-        bool Success,
-        bool ExecutedImmediately,
-        string Message)
-    {
-        public static CopilotApprovalDecisionResult Invalid(string message) => new(
-            CopilotApprovalDecisionOutcome.Invalid,
-            Success: false,
-            ExecutedImmediately: false,
-            message ?? string.Empty);
     }
 
     internal sealed record CopilotApprovalActionTransition(
@@ -98,14 +71,6 @@ namespace ColorVision.Copilot
         public CopilotApprovalActionTransition Transition { get; }
     }
 
-    internal readonly record struct CopilotApprovalTraceUpdateResult(
-        int UpdatedConversationCount,
-        int UpdatedMessageCount,
-        int UpdatedTraceCount)
-    {
-        public bool StateChanged => UpdatedTraceCount > 0;
-    }
-
     internal sealed class CopilotApprovalCoordinator : IDisposable
     {
         private readonly ICopilotApprovalStore _store;
@@ -130,16 +95,12 @@ namespace ColorVision.Copilot
 
         public int TotalPendingCount => _store.PendingCount;
 
-        public CopilotApprovalPendingProjection RefreshPendingActions(string? conversationId)
+        public void RefreshPendingActions(string? conversationId)
         {
             var actions = _store.GetPendingActionsForConversation(conversationId);
             PendingActions.Clear();
             foreach (var action in actions)
                 PendingActions.Add(action);
-
-            return new CopilotApprovalPendingProjection(
-                PendingActions.Count,
-                _store.PendingCount);
         }
 
         public bool HasPendingActionsForConversation(string? conversationId) =>
@@ -159,61 +120,43 @@ namespace ColorVision.Copilot
             return _store.ValidateForReview(action.ActionId, scope.ToReviewContext());
         }
 
-        public async Task<CopilotApprovalDecisionResult> ApproveAsync(
+        public async Task<string> ApproveAsync(
             ConfirmableAction? action,
             CopilotApprovalScope scope,
             CancellationToken cancellationToken)
         {
             var eligibility = Evaluate(action, scope);
             if (!eligibility.CanReview || action == null)
-                return CopilotApprovalDecisionResult.Invalid(eligibility.Message);
+                return eligibility.Message ?? string.Empty;
 
             var result = await CopilotMcpConfirmationDecision.ApproveAsync(
                 _store,
                 action,
                 scope.ToReviewContext(),
                 cancellationToken).ConfigureAwait(false);
-            var outcome = result.Success
-                ? result.ExecutedImmediately
-                    ? CopilotApprovalDecisionOutcome.ApprovedAndExecuted
-                    : CopilotApprovalDecisionOutcome.Approved
-                : result.ExecutedImmediately
-                    ? CopilotApprovalDecisionOutcome.ExecutionFailed
-                    : CopilotApprovalDecisionOutcome.Invalid;
-            return new CopilotApprovalDecisionResult(
-                outcome,
-                result.Success,
-                result.ExecutedImmediately,
-                result.Message);
+            return result.Message;
         }
 
-        public CopilotApprovalDecisionResult Reject(
+        public string Reject(
             ConfirmableAction? action,
             CopilotApprovalScope scope)
         {
             var eligibility = Evaluate(action, scope);
             if (!eligibility.CanReview || action == null)
-                return CopilotApprovalDecisionResult.Invalid(eligibility.Message);
+                return eligibility.Message ?? string.Empty;
 
-            var rejected = _store.Reject(
+            _store.Reject(
                 action.ActionId,
                 scope.ToReviewContext(),
                 out var message);
-            return new CopilotApprovalDecisionResult(
-                rejected
-                    ? CopilotApprovalDecisionOutcome.Rejected
-                    : CopilotApprovalDecisionOutcome.Invalid,
-                rejected,
-                ExecutedImmediately: false,
-                message);
+            return message;
         }
 
-        public CopilotApprovalTraceUpdateResult ApplyTransition(
-            CopilotApprovalActionTransition transition)
+        public bool ApplyTransition(CopilotApprovalActionTransition transition)
         {
             ArgumentNullException.ThrowIfNull(transition);
             if (string.IsNullOrWhiteSpace(transition.AgentCallId))
-                return default;
+                return false;
 
             var conversations = transition.SourceKind == CopilotApprovalSourceKind.InAppAgent
                     && !string.IsNullOrWhiteSpace(transition.ConversationId)
@@ -223,9 +166,7 @@ namespace ColorVision.Copilot
                         transition.ConversationId,
                         StringComparison.Ordinal))
                 : _state.Conversations ?? new ObservableCollection<CopilotConversationRecord>();
-            var updatedConversationIds = new HashSet<string>(StringComparer.Ordinal);
-            var updatedMessages = 0;
-            var updatedTraces = 0;
+            var stateChanged = false;
             foreach (var conversation in conversations)
             {
                 foreach (var message in conversation.Messages ?? new ObservableCollection<CopilotChatMessage>())
@@ -246,16 +187,11 @@ namespace ColorVision.Copilot
                         continue;
 
                     ApplyTransition(message, trace, transition);
-                    updatedConversationIds.Add(conversation.Id);
-                    updatedMessages++;
-                    updatedTraces++;
+                    stateChanged = true;
                 }
             }
 
-            return new CopilotApprovalTraceUpdateResult(
-                updatedConversationIds.Count,
-                updatedMessages,
-                updatedTraces);
+            return stateChanged;
         }
 
         public void Dispose()

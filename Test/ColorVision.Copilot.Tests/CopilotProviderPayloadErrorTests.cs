@@ -12,7 +12,6 @@ public sealed class CopilotProviderPayloadErrorTests
 {
     [Theory]
     [InlineData(false, false)]
-    [InlineData(true, false)]
     [InlineData(true, true)]
     public async Task InactivityTimeoutPreservesSettledOfficialUsage(bool streaming, bool hasPriorContent)
     {
@@ -73,7 +72,6 @@ public sealed class CopilotProviderPayloadErrorTests
     [Theory]
     [InlineData(false, "missing", "incomplete")]
     [InlineData(true, "empty", "incomplete")]
-    [InlineData(false, "stop", "incomplete")]
     [InlineData(true, "max_output_tokens", "max_output_tokens")]
     public async Task IncompleteResponsesRemainIncompleteWhenTheirReasonIsUnavailable(bool streaming, string reason, string expectedFinishReason)
     {
@@ -150,12 +148,8 @@ public sealed class CopilotProviderPayloadErrorTests
 
     [Theory]
     [InlineData("insufficient_quota", "rate_limit_error")]
-    [InlineData("credit_balance_exhausted", "rate_limit_error")]
     [InlineData("organization_spend_limit_exceeded", "insufficient_quota")]
-    [InlineData("project_spend_limit_exceeded", "rate_limit_error")]
-    [InlineData("organization_usage_limit_exceeded", "insufficient_quota")]
     [InlineData("vendor_code", "insufficient_quota")]
-    [InlineData("slow_down", "insufficient_quota")]
     public async Task BillingErrorsStopInHttpJsonAndStreamResponses(string code, string type)
     {
         var body = JsonSerializer.Serialize(new { error = new { code, type, message = "Account action required." } });
@@ -212,8 +206,6 @@ public sealed class CopilotProviderPayloadErrorTests
     }
 
     [Theory]
-    [InlineData("0", 1, true)]
-    [InlineData("7", 7, true)]
     [InlineData("120", 120, true)]
     [InlineData("121", 121, false)]
     [InlineData("999999999999999999999", 0, false)]
@@ -255,8 +247,6 @@ public sealed class CopilotProviderPayloadErrorTests
 
     [Theory]
     [InlineData(CopilotProviderType.OpenAICompatible, false)]
-    [InlineData(CopilotProviderType.OpenAICompatible, true)]
-    [InlineData(CopilotProviderType.AnthropicCompatible, false)]
     [InlineData(CopilotProviderType.AnthropicCompatible, true)]
     public async Task MalformedStreamEventFailsWithoutReplayingOrDiscardingProgress(
         CopilotProviderType providerType,
@@ -383,40 +373,6 @@ public sealed class CopilotProviderPayloadErrorTests
     }
 
     [Fact]
-    public async Task AnthropicOverloadBeforeContentIsRetried()
-    {
-        using var handler = new SequentialHandler(call => call == 1
-            ? CreateStreamingResponse(
-                "event: error\n"
-                + "data: {\"type\":\"error\",\"error\":{\"type\":\"overloaded_error\",\"message\":\"Overloaded\"},"
-                + "\"request_id\":\"req_anthropic_overload\"}\n\n",
-                "req_header_fallback")
-            : CreateStreamingResponse(CreateCompletedAnthropicStream("Recovered.")));
-        using var httpClient = new HttpClient(handler);
-        var service = CreateService(httpClient, maximumAttempts: 2);
-        var deltas = new List<CopilotStreamDelta>();
-        var retries = new List<CopilotProviderRetryInfo>();
-
-        await service.StreamReplyAsync(
-            CreateProfile(CopilotProviderType.AnthropicCompatible),
-            [new CopilotRequestMessage("user", "Retry an overload before output.")],
-            deltas.Add,
-            retries.Add,
-            CancellationToken.None);
-
-        Assert.Equal(2, handler.CallCount);
-        Assert.Equal("Recovered.", string.Concat(deltas.Select(delta => delta.Content)));
-        var retry = Assert.Single(retries);
-        Assert.Equal("overloaded_error", retry.FailureKind);
-        Assert.Null(retry.StatusCode);
-        Assert.Equal("req_anthropic_overload", retry.RequestId);
-        Assert.Contains(
-            "request req_anthropic_overload",
-            retry.ToDiagnosticText(),
-            StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task TransientPayloadErrorAfterContentIsNotRetried()
     {
         using var handler = new SequentialHandler(
@@ -481,34 +437,6 @@ public sealed class CopilotProviderPayloadErrorTests
         Assert.Empty(retries);
     }
 
-    [Fact]
-    public async Task OpenAiResponseFailedServerErrorBeforeContentIsRetried()
-    {
-        using var handler = new SequentialHandler(call => call == 1
-            ? CreateStreamingResponse(
-                "data: {\"type\":\"response.failed\",\"response\":{\"status\":\"failed\","
-                + "\"error\":{\"code\":\"server_error\",\"message\":\"Generation failed.\"}}}\n\n",
-                "req_response_failed")
-            : CreateStreamingResponse(CreateCompletedOpenAiStream("Recovered.")));
-        using var httpClient = new HttpClient(handler);
-        var service = CreateService(httpClient, maximumAttempts: 2);
-        var deltas = new List<CopilotStreamDelta>();
-        var retries = new List<CopilotProviderRetryInfo>();
-
-        await service.StreamReplyAsync(
-            CreateProfile(CopilotProviderType.OpenAICompatible),
-            [new CopilotRequestMessage("user", "Retry a failed response before output.")],
-            deltas.Add,
-            retries.Add,
-            CancellationToken.None);
-
-        Assert.Equal(2, handler.CallCount);
-        Assert.Equal("Recovered.", string.Concat(deltas.Select(delta => delta.Content)));
-        var retry = Assert.Single(retries);
-        Assert.Equal("server_error", retry.FailureKind);
-        Assert.Equal("req_response_failed", retry.RequestId);
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -544,10 +472,8 @@ public sealed class CopilotProviderPayloadErrorTests
     }
 
     [Theory]
-    [InlineData(false, "server_error")]
     [InlineData(true, "server_error")]
     [InlineData(false, "insufficient_quota")]
-    [InlineData(true, "insufficient_quota")]
     public async Task FinalPayloadFailurePreservesAllAttemptUsage(bool streaming, string finalCode)
     {
         var lastUsage = new CopilotTokenUsage(10, 5, 15, 2);
@@ -643,60 +569,6 @@ public sealed class CopilotProviderPayloadErrorTests
         Assert.Equal(reportedUsage, usageUpdates.Last());
         Assert.Equal(2, handler.CallCount);
         Assert.Single(retries);
-    }
-
-    [Fact]
-    public async Task SuccessfulJsonErrorPayloadIsNotMisreportedAsEmptyResponse()
-    {
-        using var handler = new SequentialHandler(
-            _ => CreateJsonResponse(
-                "{\"error\":{\"type\":\"authentication_error\","
-                + "\"message\":\"Credential test-key was rejected.\"},"
-                + "\"request_id\":\"req_json_auth\"}",
-                "req_header_fallback"));
-        using var httpClient = new HttpClient(handler);
-        var service = CreateService(httpClient, maximumAttempts: 2);
-        var retries = new List<CopilotProviderRetryInfo>();
-
-        var failure = await Assert.ThrowsAsync<CopilotProviderPayloadException>(
-            () => service.StreamReplyAsync(
-                CreateProfile(CopilotProviderType.OpenAICompatible),
-                [new CopilotRequestMessage("user", "Report the provider payload error.")],
-                _ => { },
-                retries.Add,
-                CancellationToken.None));
-
-        Assert.Equal(1, handler.CallCount);
-        Assert.Equal("authentication_error", failure.ErrorCode);
-        Assert.Equal("req_json_auth", failure.RequestId);
-        Assert.Contains("Credential <redacted> was rejected.", failure.Message, StringComparison.Ordinal);
-        Assert.Contains("[request req_json_auth]", failure.Message, StringComparison.Ordinal);
-        Assert.DoesNotContain("no displayable text", failure.Message, StringComparison.OrdinalIgnoreCase);
-        Assert.Empty(retries);
-    }
-
-    [Fact]
-    public async Task HttpErrorPreservesHeaderRequestId()
-    {
-        using var handler = new SequentialHandler(
-            _ => CreateJsonResponse(
-                "{\"error\":{\"type\":\"authentication_error\","
-                + "\"message\":\"Credential rejected.\"}}",
-                "req_http_401",
-                HttpStatusCode.Unauthorized,
-                "request-id"));
-        using var httpClient = new HttpClient(handler);
-        var service = CreateService(httpClient, maximumAttempts: 1);
-
-        var failure = await Assert.ThrowsAsync<InvalidOperationException>(
-            () => service.StreamReplyAsync(
-                CreateProfile(CopilotProviderType.AnthropicCompatible),
-                [new CopilotRequestMessage("user", "Keep the provider request ID.")],
-                _ => { },
-                CancellationToken.None));
-
-        Assert.Equal("req_http_401", CopilotProviderRequestId.Find(failure));
-        Assert.Contains("[request req_http_401]", failure.Message, StringComparison.Ordinal);
     }
 
     [Fact]

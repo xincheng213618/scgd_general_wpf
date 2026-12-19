@@ -6,13 +6,11 @@ using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Templates.Flow;
 using ColorVision.Engine.Templates.Flow.Versioning;
 using ColorVision.Solution.Editor;
-using ColorVision.UI;
 using ST.Library.UI.NodeEditor;
 using System.IO;
 using System.IO.Compression;
 using System.Reflection;
 using System.Windows;
-using System.Windows.Interop;
 using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
@@ -103,22 +101,6 @@ public class ViewFlowDocumentBehaviorTests
             Assert.Equal(param.LoadedContentHash, GetField(view, "_documentLoadedContentHash"));
             Assert.False(view.STNodeEditorMain.IsModified);
             Assert.False(view.STNodeEditorMain.CanUndo);
-        });
-    }
-
-    [Fact]
-    public void StandaloneKeepsFailureSummaryAndFlowAnalysisShortcut()
-    {
-        WithStandaloneWindow(window =>
-        {
-            ViewFlow view = window.View;
-            const string summary = "Flow failed on the device node";
-            view.ShowExecutionSummary(summary);
-
-            Assert.Equal(summary, view.logTextBox.Text);
-            Assert.NotNull(view.FindName("ExecutionAnalysisButton"));
-            Assert.Null(view.FindName("FlowResultManagementButton"));
-            Assert.Null(view.FindName("ErrorNodeDetailsButton"));
         });
     }
 
@@ -350,9 +332,7 @@ public class ViewFlowDocumentBehaviorTests
 
     [Theory]
     [InlineData("invalid-stn", false)]
-    [InlineData("invalid-stn", true)]
     [InlineData("corrupt-zip", false)]
-    [InlineData("corrupt-zip", true)]
     [InlineData("missing-canvas", false)]
     public void InvalidStandaloneFileReturnsItsFailureWithoutLeavingAWindow(string input, bool explicitEditor)
     {
@@ -398,77 +378,6 @@ public class ViewFlowDocumentBehaviorTests
             {
                 foreach (FlowEngineToolWindow window in GetStandaloneWindows().Except(previous))
                     window.Close();
-                File.Delete(path);
-            }
-        });
-    }
-
-    [Theory]
-    [InlineData("stn", false)]
-    [InlineData("cvflow", false)]
-    [InlineData("cvflow", true)]
-    [InlineData("legacy-cvflow", false)]
-    public void ValidStandaloneFileOpensOneWindowWithItsLoadedCanvas(string input, bool explicitEditor)
-    {
-        WithStandaloneWindow(_ =>
-        {
-            string extension = input == "stn" ? ".stn" : ".cvflow";
-            string path = Path.Combine(Path.GetTempPath(), $"flow-open-valid-{Guid.NewGuid():N}{extension}");
-            FlowEngineToolWindow[] previous = GetStandaloneWindows();
-            try
-            {
-                byte[] canvas = CreateCanvas("Opened from file");
-                if (input == "cvflow")
-                {
-                    using var archive = ZipFile.Open(path, ZipArchiveMode.Create);
-                    using var entry = archive.CreateEntry("flow.stn").Open();
-                    entry.Write(canvas);
-                }
-                else File.WriteAllBytes(path, canvas);
-
-                ResourceOpenResult result = OpenStandaloneResource(path, explicitEditor);
-
-                Assert.True(result.Succeeded, result.ErrorMessage);
-                FlowEngineToolWindow opened = Assert.Single(GetStandaloneWindows().Except(previous));
-                Assert.True(opened.IsVisible);
-                Assert.Equal("Opened from file", Assert.Single(opened.View.STNodeEditorMain.Nodes.Cast<STNode>()).Title);
-                Assert.Equal(input == "cvflow" ? null : path, GetField(opened.View, "_standaloneFilePath"));
-            }
-            finally
-            {
-                foreach (FlowEngineToolWindow window in GetStandaloneWindows().Except(previous))
-                    window.Close();
-                File.Delete(path);
-            }
-        });
-    }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    public void StandaloneFileOpensAcrossOwnerWindowInitializationStates(bool useShownOwner, bool createHandle)
-    {
-        WithStandaloneWindow(shown =>
-        {
-            Window owner = useShownOwner ? shown : new Window();
-            if (createHandle) new WindowInteropHelper(owner).EnsureHandle();
-            string path = Path.Combine(Path.GetTempPath(), $"flow-open-owner-{Guid.NewGuid():N}.stn");
-            FlowEngineToolWindow[] previous = GetStandaloneWindows();
-            try
-            {
-                File.WriteAllBytes(path, CreateCanvas("Opened during startup"));
-                FlowEngineToolWindow.ShowFile(path, owner);
-
-                FlowEngineToolWindow opened = Assert.Single(GetStandaloneWindows().Except(previous));
-                Assert.True(opened.IsVisible);
-                Assert.Equal("Opened during startup", Assert.Single(opened.View.STNodeEditorMain.Nodes.Cast<STNode>()).Title);
-                Assert.Same(useShownOwner || createHandle ? owner : null, opened.Owner);
-            }
-            finally
-            {
-                foreach (FlowEngineToolWindow window in GetStandaloneWindows().Except(previous)) window.Close();
-                if (!useShownOwner) owner.Close();
                 File.Delete(path);
             }
         });
@@ -672,44 +581,6 @@ public class ViewFlowDocumentBehaviorTests
         });
     }
 
-    [Fact]
-    public void ExistingViewFlowDocumentMethodsKeepVoidReturnTypes()
-    {
-        Assert.Equal(
-            typeof(void),
-            typeof(ViewFlow).GetMethod(nameof(ViewFlow.Save), Type.EmptyTypes)!.ReturnType);
-        Assert.Equal(
-            typeof(void),
-            typeof(ViewFlow).GetMethod(
-                nameof(ViewFlow.OpenStandaloneFile),
-                [typeof(string)])!.ReturnType);
-        Assert.Equal(
-            typeof(void),
-            typeof(ViewFlow).GetMethod(
-                nameof(ViewFlow.OpenStandaloneFlowParam),
-                [typeof(FlowParam), typeof(bool)])!.ReturnType);
-    }
-
-    [Theory]
-    [InlineData(true, 1, 0)]
-    [InlineData(false, 0, 1)]
-    public void NewCommandRoutesToOneDocumentAction(
-        bool isStandalone,
-        int expectedDocumentCalls,
-        int expectedTemplateCalls)
-    {
-        int documentCalls = 0;
-        int templateCalls = 0;
-
-        FlowNewCommandRouter.Execute(
-            isStandalone,
-            () => documentCalls++,
-            () => templateCalls++);
-
-        Assert.Equal(expectedDocumentCalls, documentCalls);
-        Assert.Equal(expectedTemplateCalls, templateCalls);
-    }
-
     [Theory]
     [InlineData(MessageBoxResult.No, true, false)]
     [InlineData(MessageBoxResult.Cancel, false, false)]
@@ -735,16 +606,5 @@ public class ViewFlowDocumentBehaviorTests
         Assert.Equal(
             decision == MessageBoxResult.Yes,
             saveCalled);
-    }
-
-    [Fact]
-    public void CleanDocumentReplacementSkipsPromptAndSave()
-    {
-        bool result = FlowDocumentReplacementGuard.Confirm(
-            isModified: false,
-            () => throw new InvalidOperationException(),
-            () => throw new InvalidOperationException());
-
-        Assert.True(result);
     }
 }

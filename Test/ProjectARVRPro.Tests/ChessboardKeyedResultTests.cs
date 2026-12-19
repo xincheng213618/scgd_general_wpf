@@ -1,5 +1,4 @@
 using Newtonsoft.Json;
-using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Process.Chessboard;
 using ProjectARVRPro.Process.KeyedResults;
 
@@ -45,17 +44,6 @@ public class ChessboardKeyedResultTests
         Assert.Equal("ChessboardNear", legacyConfig!.GetOutputKey());
         Assert.Contains("\"Key\":\" ChessboardNear \"", JsonConvert.SerializeObject(legacyConfig));
         Assert.DoesNotContain("\"Name\":", JsonConvert.SerializeObject(legacyConfig));
-    }
-
-    [Fact]
-    public void ObjectiveResultJson_ExposesTypedKeyedShape()
-    {
-        var destination = new ObjectiveTestResult();
-        KeyedTestResultWriter.Write(destination, "ChessboardFar", CreateResult(20));
-
-        var json = JObject.Parse(JsonConvert.SerializeObject(destination));
-
-        Assert.Equal(20, json["ChessboardTestResults"]?["ChessboardFar"]?["ChessboardContrast"]?["Value"]?.Value<double>());
     }
 
     private static ChessboardTestResult CreateResult(double value) => new()

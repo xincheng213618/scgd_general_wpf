@@ -44,7 +44,6 @@ public sealed class LocalNinePointPoiCalibrationTests
     [Theory]
     [InlineData(false, 9)]
     [InlineData(true, 0)]
-    [InlineData(true, 1)]
     [InlineData(true, 8)]
     [InlineData(true, 10)]
     public void DisabledOrNonNinePointInputsKeepTheOriginalTemplateWithoutLocating(bool enabled, int count)

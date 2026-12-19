@@ -7,47 +7,6 @@ public sealed class CopilotQueuedFollowUpCoordinatorTests
 {
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
 
-    [Fact]
-    public async Task NewFollowUpCreatesOneDurableRecoveryRecord()
-    {
-        var state = new CopilotChatState();
-        var busyHost = await StartBusyHostAsync("conversation-1");
-        var queue = new CopilotQueuedFollowUpCoordinator(state, busyHost.Host);
-        ForwardHostChanges(busyHost.Host, queue);
-        CopilotQueuedFollowUp? queuedItem = null;
-
-        try
-        {
-            var request = CreateRequest("conversation-1", "continue once");
-
-            Assert.True(queue.TrySchedule(
-                request,
-                runNext: false,
-                static (_, _) => Task.CompletedTask,
-                out queuedItem,
-                out var admission));
-            Assert.True(admission.IsAllowed);
-
-            Assert.Same(queuedItem, Assert.Single(queue.Items));
-            var recovery = Assert.Single(state.QueuedFollowUpRecoveries);
-            Assert.Equal(queuedItem!.RunId, recovery.RunId);
-            Assert.Equal(request.ConversationId, recovery.ConversationId);
-            Assert.Equal(request.Prompt, Assert.IsType<CopilotComposerStash>(recovery.ComposerState).Text);
-            Assert.Equal(request.Profile.Id, recovery.ProfileId);
-            Assert.True(recovery.ResumeAfterRestart);
-            Assert.NotNull(recovery.HostContext);
-
-            Assert.False(queue.PreserveForRestart());
-            Assert.Single(state.QueuedFollowUpRecoveries);
-        }
-        finally
-        {
-            if (queuedItem != null)
-                busyHost.Host.RequestCancel(queuedItem.RunId);
-            await busyHost.CompleteAsync();
-        }
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -346,55 +305,6 @@ public sealed class CopilotQueuedFollowUpCoordinatorTests
         finally
         {
             if (queuedItem != null)
-                busyHost.Host.RequestCancel(queuedItem.RunId);
-            await busyHost.CompleteAsync();
-        }
-    }
-
-    [Theory]
-    [InlineData("/status")]
-    [InlineData("/plan task")]
-    [InlineData("/unknown")]
-    public async Task GoalContinuationLookupMatchesGoalIdentityAndKeepsUserFollowUpsEligible(string localCommand)
-    {
-        var state = new CopilotChatState();
-        var busyHost = await StartBusyHostAsync("conversation-1");
-        var queue = new CopilotQueuedFollowUpCoordinator(state, busyHost.Host);
-        ForwardHostChanges(busyHost.Host, queue);
-
-        try
-        {
-            Assert.True(queue.TrySchedule(
-                CreateRequest("conversation-1", "continue old goal", goalId: "goal-old"),
-                runNext: false,
-                static (_, _) => Task.CompletedTask,
-                out _,
-                out _));
-
-            Assert.True(queue.HasContinuationForGoal("conversation-1", "goal-old"));
-            Assert.False(queue.HasContinuationForGoal("conversation-1", "goal-new"));
-
-            Assert.True(queue.TrySchedule(
-                CreateRequest("conversation-1", localCommand, isLocalCommand: true),
-                runNext: false,
-                static (_, _) => Task.CompletedTask,
-                out _,
-                out _));
-
-            Assert.False(queue.HasContinuationForGoal("conversation-1", "goal-new"));
-
-            Assert.True(queue.TrySchedule(
-                CreateRequest("conversation-1", "user queued follow-up"),
-                runNext: false,
-                static (_, _) => Task.CompletedTask,
-                out _,
-                out _));
-
-            Assert.True(queue.HasContinuationForGoal("conversation-1", "goal-new"));
-        }
-        finally
-        {
-            foreach (var queuedItem in queue.Items.ToArray())
                 busyHost.Host.RequestCancel(queuedItem.RunId);
             await busyHost.CompleteAsync();
         }

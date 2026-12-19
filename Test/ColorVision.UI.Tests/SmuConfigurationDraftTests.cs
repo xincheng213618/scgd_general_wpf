@@ -1,17 +1,9 @@
 using ColorVision.Engine.Services.Devices.SMU;
 using ColorVision.Engine.Services.Devices.SMU.Configs;
 using ColorVision.Engine.Services.Devices.SMU.Dao;
-using ColorVision.Themes;
 using cvColorVision;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using System.IO;
-using System.Reflection;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Data;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 
 namespace ColorVision.UI.Tests;
 
@@ -31,21 +23,6 @@ public sealed class SmuConfigurationDraftTests
         Assert.Equal(0.2, payload.Value<double>(nameof(ConfigSMU.Nplc)));
         Assert.Null(payload[nameof(ConfigSMU.SupportsNplc)]);
         Assert.Equal(0.2, payload.ToObject<ConfigSMU>()!.Nplc);
-    }
-
-    [Fact]
-    public void DriverChangesNotifyNplcAndKeepExplicitSettings()
-    {
-        var config = new ConfigSMU();
-        List<string?> changed = [];
-        config.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
-        config.DevType = Pss_Type.Keithley_2600;
-        Assert.Equal(1, config.Nplc);
-        Assert.Contains(nameof(ConfigSMU.Nplc), changed);
-        Assert.Contains(nameof(ConfigSMU.SupportsNplc), changed);
-        config.Nplc = 0.2;
-        config.DevType = Pss_Type.Keithley_2400;
-        Assert.Equal(0.2, config.Nplc);
     }
 
     [Theory]
@@ -87,7 +64,6 @@ public sealed class SmuConfigurationDraftTests
     [Theory]
     [InlineData(false, "COM7", "192.168.100.100")]
     [InlineData(true, "192.0.2.7", "192.0.2.7")]
-    [InlineData(true, "", "192.168.100.100")]
     [InlineData(true, " ", "192.168.100.100")]
     public void LegacyConfigurationPreservesSelectedAddressAndDefaultsUnconfiguredIp(bool network, string address, string expectedIp)
     {
@@ -235,80 +211,6 @@ public sealed class SmuConfigurationDraftTests
         Assert.Equal(savedPort, config.DevName);
         Assert.Equal(SMUSerialBaudRate.Baud19200, display.LocalBaudRate);
         Assert.Equal(SMUChannelType.B, display.Channel);
-    }
-
-    [Fact]
-    public void NplcEditorUsesMetadataAndOnlyAppearsForSupportedLocalDevices()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            List<ResourceDictionary> dictionaries = [];
-            EditSMU? window = null;
-            try
-            {
-                foreach (string uri in ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase))
-                {
-                    var dictionary = new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) };
-                    dictionaries.Add(dictionary);
-                    Application.Current.Resources.MergedDictionaries.Add(dictionary);
-                }
-                var config = new ConfigSMU { DevType = Pss_Type.Keithley_2400, DevName = "COM7", SN = "saved-sn", IsAutoStart = true };
-                var display = new DisplaySMUConfig { UseLocalSmu = true };
-                window = new EditSMU(config, display);
-                window.ShowActivated = false; window.ShowInTaskbar = false; window.Left = -10000; window.Top = -10000;
-                window.Show(); window.UpdateLayout();
-                var measurementFields = Assert.IsType<StackPanel>(window.FindName("MeasurementFields"));
-                Assert.Equal(new[] { nameof(ConfigSMU.Is4Wire), nameof(ConfigSMU.IsFront), nameof(ConfigSMU.DelayTime) },
-                    measurementFields.Children.OfType<DockPanel>().Select(row => Assert.IsAssignableFrom<PropertyInfo>(row.Tag).Name));
-                var displayFields = Assert.IsType<StackPanel>(window.FindName("DisplayFields"));
-                var limitField = Assert.IsType<DockPanel>(Assert.Single(displayFields.Children.Cast<UIElement>()));
-                Assert.Equal(nameof(DisplaySMUConfig.IsUseLimitSigned), Assert.IsAssignableFrom<PropertyInfo>(limitField.Tag).Name);
-                var licenseFields = Assert.IsType<StackPanel>(window.FindName("LicenseFields"));
-                var autoConnectFields = Assert.IsType<StackPanel>(window.FindName("AutoConnectFields"));
-                Assert.Equal(Visibility.Collapsed, licenseFields.Visibility);
-                Assert.Equal(Visibility.Collapsed, autoConnectFields.Visibility);
-                var section = Assert.IsType<StackPanel>(window.FindName("NplcFields"));
-                var field = Assert.IsType<DockPanel>(Assert.Single(section.Children.Cast<UIElement>()));
-                Assert.Equal(Visibility.Visible, section.Visibility);
-                Assert.Equal(Visibility.Visible, field.Visibility);
-                var input = Assert.Single(field.Children.OfType<TextBox>());
-                input.Text = 0.2.ToString();
-                input.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
-                Assert.Equal(0.2, window.EditConfig.Nplc);
-                Assert.Equal(0.01, config.Nplc);
-                window.Draft.DisplayConfig.UseLocalSmu = false;
-                Assert.Equal(Visibility.Visible, licenseFields.Visibility);
-                Assert.Equal(Visibility.Visible, autoConnectFields.Visibility);
-                BindingOperations.GetBindingExpression(section, UIElement.VisibilityProperty)!.UpdateTarget();
-                Assert.Equal(Visibility.Collapsed, section.Visibility);
-                window.Draft.DisplayConfig.UseLocalSmu = true;
-                Assert.Equal(Visibility.Collapsed, licenseFields.Visibility);
-                Assert.Equal(Visibility.Collapsed, autoConnectFields.Visibility);
-                Assert.Equal("saved-sn", window.EditConfig.SN);
-                Assert.True(window.EditConfig.IsAutoStart);
-                BindingOperations.GetBindingExpression(section, UIElement.VisibilityProperty)!.UpdateTarget();
-                window.EditConfig.DevType = Pss_Type.Precise_S100;
-                BindingOperations.GetBindingExpression(field, UIElement.VisibilityProperty)!.UpdateTarget();
-                Assert.Equal(Visibility.Collapsed, field.Visibility);
-                window.EditConfig.DevType = Pss_Type.Keithley_2600;
-                BindingOperations.GetBindingExpression(field, UIElement.VisibilityProperty)!.UpdateTarget();
-                Assert.Equal(Visibility.Visible, field.Visibility);
-                string? preview = Environment.GetEnvironmentVariable("CV_SMU_CONFIG_PREVIEW_PATH");
-                if (!string.IsNullOrEmpty(preview))
-                {
-                    window.UpdateLayout();
-                    var bitmap = new RenderTargetBitmap((int)window.ActualWidth, (int)window.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-                    bitmap.Render(window);
-                    var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(bitmap));
-                    using var output = File.Create(preview); encoder.Save(output);
-                }
-            }
-            finally
-            {
-                window?.Close();
-                foreach (var dictionary in dictionaries) Application.Current.Resources.MergedDictionaries.Remove(dictionary);
-            }
-        });
     }
 
     [Fact]

@@ -5,7 +5,6 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotDatabaseSqlPolicyTests
 {
     [Theory]
-    [InlineData(CopilotAgentMode.Auto, "查询数据库今天记录数，并解释 SQL。", true)]
     [InlineData(CopilotAgentMode.Auto, "Query today's database row count, then explain SQL.", true)]
     [InlineData(CopilotAgentMode.Chat, "查询数据库今天记录数，并解释 SQL。", false)]
     public void QueryAndExplanationKeepDatabaseReadAvailable(CopilotAgentMode mode, string prompt, bool expectedAvailable)

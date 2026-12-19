@@ -254,25 +254,6 @@ public sealed class MissingFlowNodeTests
         Assert.Equal(original, second.Properties[key]);
     }
 
-    [Fact]
-    public void MissingNodeUsesCompactWidthWithoutChangingOriginalSizeOrTitle() => StaTest.Run(() =>
-    {
-        var raw = ReadCanvas(CreateGraph(false));
-        var state = STNodeSavedState.Parse(raw.Payloads[1]);
-        state.Properties["Title"] = Encoding.UTF8.GetBytes("缺失的旧插件 · VeryLongOriginalNodeTitle");
-        state.Properties["AutoSize"] = [0];
-        state.Properties["Width"] = BitConverter.GetBytes(420);
-        raw.Payloads[1] = STNodeSavedState.Write(state.ModelKey, state.TypeKey, state.Properties);
-        using var editor = new STNodeEditor();
-        editor.LoadCanvas(Canvas(raw.Payloads, raw.Connections));
-        var missing = Assert.Single(editor.Nodes.OfType<STMissingNode>());
-        Assert.Equal(CVCommonNode.StandardNodeWidth, missing.Width);
-        Assert.Equal(3, editor.GetConnections().Length);
-        var saved = STNodeSavedState.Parse(missing.GetSaveData()).Properties;
-        foreach (string key in new[] { "Width", "AutoSize", "Title" })
-            Assert.Equal(state.Properties[key], saved[key]);
-    });
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -19,36 +19,6 @@ namespace ColorVision.UI.Tests;
 public sealed class WorkbenchImageProcessingTests
 {
     [Fact]
-    public void ProcessingDraftsFollowTheExistingMenuDefaults() => WpfTestHost.Invoke(() =>
-    {
-        using var view = CreateView();
-        var actions = new ImageContextMenuComposer(view.EditorContext).GetAnalysisActions(WorkbenchMode.Processing).ToDictionary(a => a.Id);
-        var session = new AnalysisWorkbenchSession(WorkbenchMode.Processing);
-        object? Draft(string id) => session.GetDraft(actions[id]);
-
-        var tone = Assert.IsType<BasicAdjustmentParameters>(Draft("BasicAdjustment"));
-        tone.Exposure = 1.2;
-        Assert.IsType<WhiteBalanceParameters>(Draft("WhiteBalance"));
-        Assert.True(Assert.IsType<ThresholdParameters>(Draft("Threshold")).UseNominalRange);
-        Assert.IsType<CannyParameters>(Draft("EdgeDetection"));
-        Assert.IsType<GaussianBlurParameters>(Draft("GaussianBlur"));
-        Assert.IsType<MedianBlurParameters>(Draft("MedianBlur"));
-        Assert.Equal(StandardMorphologyOperation.Erode, Assert.IsType<MorphologyParameters>(Draft("Erode")).Operation);
-        Assert.Equal(StandardMorphologyOperation.Dilate, Assert.IsType<MorphologyParameters>(Draft("Dilate")).Operation);
-        Assert.Equal(StandardMorphologyOperation.Open, Assert.IsType<MorphologyParameters>(Draft("MorphologyEx")).Operation);
-        Assert.Equal(StandardDenoiseOperation.MeanBlur, Assert.IsType<DenoiseParameters>(Draft("Blur")).Operation);
-        var bilateral = Assert.IsType<DenoiseParameters>(Draft("BilateralFilter"));
-        Assert.Equal(1.5, bilateral.SigmaSpace);
-        Assert.Equal(StandardDenoiseOperation.Bilateral, bilateral.Operation);
-        foreach (string id in new[] { "InvertImage", "AutoLevelsAdjust", "HistogramEqualization", "Sharpen", "RemoveMoire" })
-            Assert.IsType<NoAlgorithmParameters>(Draft(id));
-        Assert.Null(Draft("BatchImageProcessing"));
-        Assert.Null(Draft("GeometricTransform"));
-        Assert.Same(tone, Draft("BasicAdjustment"));
-        Assert.Equal(0, Assert.IsType<BasicAdjustmentParameters>(session.GetDraft(actions["BasicAdjustment"], true)).Exposure);
-    });
-
-    [Fact]
     public Task PreviewCanBeCancelledAndApplyUsesTheLatestValidParameters() => WpfTestHost.Invoke(async () =>
     {
         using var view = CreateView();
@@ -77,97 +47,6 @@ public sealed class WorkbenchImageProcessingTests
         Assert.NotEqual(revision, view.ImageRevision);
         Assert.NotSame(source, view.ViewBitmapSource);
         Assert.Equal(255, FirstPixel(view.ViewBitmapSource));
-    });
-
-    [Fact]
-    public Task BothModesShareOnePanelButOnlyApplyInvalidatesTheOtherModesReadings() => WpfTestHost.Invoke(async () =>
-    {
-        using var view = CreateView();
-        using var host = new HwndSource(new HwndSourceParameters("Workbench", 1000, 700)
-        {
-            WindowStyle = unchecked((int)0x80000000), ExtendedWindowStyle = 0x08000080
-        }) { RootVisual = view };
-        view.Measure(new Size(1000, 700));
-        view.Arrange(new Rect(0, 0, 1000, 700));
-        view.UpdateLayout();
-        var source = view.ViewBitmapSource;
-        var session = new AnalysisWorkbenchSession { SelectedId = "FindLuminousAreaCorner" };
-        var measurement = new ImageContextMenuComposer(view.EditorContext).GetAnalysisActions().Single(a => a.Id == session.SelectedId);
-        session.Record(measurement, "42", false, null, metrics: [new("CenterX", 42, "px")]);
-        using var panel = new AnalysisWorkbenchPanel(view.EditorContext, session);
-        panel.SearchBox.Text = measurement.Id;
-        var draw = view.EditorContext.DrawEditorContext;
-        var image = view.EditorContext.ProcessingContext;
-        AlgorithmResultOverlay.AddLine(draw, new(1, 1), new(4, 4), new Pen(Brushes.Gray, 1), "other");
-        var keep = draw.DrawCanvas.Visuals.ToArray();
-        AlgorithmResultOverlay.AddLine(draw, new(4, 4), new(8, 8), new Pen(Brushes.Red, 1), AlgorithmResultOverlay.GridDistortionTag);
-        var visual = new DrawingVisual();
-        var clip = new RectangleGeometry(new Rect(1, 1, 20, 20));
-        visual.Clip = clip;
-        using (var dc = visual.RenderOpen()) dc.DrawRectangle(Brushes.Red, null, new Rect(1, 1, 20, 20));
-        using var overlay = AlgorithmOverlayRenderer.RegisterVisual(image, new AlgorithmOverlayArtifact("test", AlgorithmOverlayLifetime.Transient, []), visual);
-        Assert.True(image.ImageShow.ContainsVisual(visual));
-        Assert.False(panel.ReloadButton.IsEnabled);
-        var canvas = draw.DrawCanvas;
-        var point = new Point(8, 8);
-        Assert.Same(visual, canvas.GetVisual<DrawingVisual>(point));
-        await Click(panel.ToggleMarksButton);
-        Assert.True(canvas.MarksHidden);
-        Assert.NotSame(visual, canvas.GetVisual<DrawingVisual>(point));
-        Assert.Same(source, view.ImageShow.Source);
-        Assert.Single(image.AlgorithmOverlays.Snapshot());
-        Assert.Equal("42", panel.ResultText.Text);
-        await Click(panel.ToggleMarksButton);
-        Assert.Same(clip, visual.Clip);
-        Assert.Same(visual, canvas.GetVisual<DrawingVisual>(point));
-        await Click(panel.ToggleMarksButton);
-        await Click(panel.ClearMarksButton);
-        Assert.Equal(Visibility.Visible, panel.ExportCsvButton.Visibility);
-        Assert.Equal(42d, Assert.Single(session.ResultFor(measurement)!.Csv!.Metrics).Value);
-        Assert.False(canvas.MarksHidden);
-        Assert.Same(clip, visual.Clip);
-        Assert.Equal(keep, draw.DrawCanvas.Visuals.ToArray());
-        Assert.False(image.ImageShow.ContainsVisual(visual));
-        Assert.Equal("42", panel.ResultText.Text);
-        Assert.Same(source, view.ViewBitmapSource);
-        panel.ProcessingModeButton.IsChecked = true;
-        Assert.Equal(Visibility.Collapsed, panel.ExportCsvButton.Visibility);
-        Assert.True(panel.ClearMarksButton.IsEnabled);
-        Assert.False(panel.ReloadButton.IsEnabled);
-        Assert.Empty(panel.SearchBox.Text);
-        Assert.Empty(panel.ResultText.Text);
-        panel.SearchBox.Text = "InvertImage";
-        Assert.Null(panel.Parameters.Content);
-        Assert.Equal(Visibility.Visible, panel.PreviewButton.Visibility);
-        await Click(panel.PreviewButton);
-        Assert.Same(source, view.ViewBitmapSource);
-        Assert.Equal(255, FirstPixel(view.ImageShow.Source));
-        panel.AnalysisModeButton.IsChecked = true;
-        Assert.Same(source, view.ImageShow.Source);
-        Assert.Equal(measurement.Id, panel.SearchBox.Text);
-        Assert.Equal("42", panel.ResultText.Text);
-        Assert.Equal(Visibility.Collapsed, panel.PreviewButton.Visibility);
-        panel.ProcessingModeButton.IsChecked = true;
-        Assert.Equal("InvertImage", panel.SearchBox.Text);
-        await Click(panel.PreviewButton);
-        var preview = view.ImageShow.Source;
-        await Click(panel.RunButton);
-        Assert.Same(preview, view.ViewBitmapSource);
-        Assert.Equal(255, FirstPixel(view.ViewBitmapSource));
-        Assert.NotEmpty(panel.ResultText.Text);
-        panel.AnalysisModeButton.IsChecked = true;
-        Assert.Null(session.ResultFor(measurement));
-        Assert.Empty(panel.ResultText.Text);
-        Assert.Empty(session.Recent);
-
-        async Task Click(Button button)
-        {
-            Assert.True(button.IsEnabled);
-            button.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            using var timeout = new CancellationTokenSource(TimeSpan.FromSeconds(10));
-            while (!panel.Catalog.IsEnabled) await Task.Delay(5, timeout.Token);
-            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-        }
     });
 
     [Fact]

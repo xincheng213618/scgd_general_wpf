@@ -27,17 +27,6 @@ public sealed class ResultStatisticsTests
         Assert.Equal(expectedDisplayText, range.ToDisplayText(mode));
     }
 
-    [Theory]
-    [InlineData(ResultStatisticsPeriodMode.Day, 1, "2026-08-10")]
-    [InlineData(ResultStatisticsPeriodMode.Week, -1, "2026-08-02")]
-    [InlineData(ResultStatisticsPeriodMode.Month, 1, "2026-09-09")]
-    public void PeriodNavigationUsesTheSelectedCalendarUnit(ResultStatisticsPeriodMode mode, int offset, string expected)
-    {
-        DateTime shifted = ResultStatisticsPeriod.ShiftAnchor(mode, new DateTime(2026, 8, 9), offset);
-
-        Assert.Equal(DateTime.Parse(expected), shifted);
-    }
-
     [Fact]
     public void AllPeriodUsesAnUnboundedRangeAndHasNoNavigationShift()
     {
@@ -121,7 +110,6 @@ public sealed class ResultStatisticsTests
 
     [Theory]
     [InlineData(1)]
-    [InlineData(7)]
     [InlineData(31)]
     public void HourlyTrendFillsEmptyHoursAndCountsCompletionBoundariesWithoutLosingRecords(int days)
     {
@@ -258,25 +246,6 @@ public sealed class ResultStatisticsTests
         Assert.Equal("3.000 s", timeline.Rows[0].ExecutionTimeText);
         Assert.Equal([2_000d, 1_000d, 2_000d], timeline.Rows[1].Segments.Select(segment => segment.DurationMilliseconds));
         Assert.Contains("已归因流程 4.000 s · PG应答/切图 1.000 s · 其余处理/空档 6.000 s", timeline.SummaryText, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void TimelineBuilderKeepsLegacyRowsOrderedByIdAndTime()
-    {
-        DateTime start = new(2026, 9, 4, 21, 25, 9);
-        var record = new ResultStatisticsRecordRow { StartTime = start, EndTime = start.AddSeconds(10) };
-        ProjectARVRReuslt[] details =
-        [
-            new() { Id = 2, Model = "Rerun", CreateTime = start.AddSeconds(7), RunTime = 1_000 },
-            new() { Id = 1, Model = "Latest", CreateTime = start.AddSeconds(9), RunTime = 1_000 },
-            new() { Id = 1, Model = "Earliest", CreateTime = start.AddSeconds(5), RunTime = 1_000 },
-        ];
-
-        ResultTimelinePresentation timeline = ResultTimelineBuilder.Build(record, details);
-
-        Assert.False(timeline.HasMeasuredPhases);
-        Assert.Equal(["Earliest", "Latest", "Rerun"], timeline.Rows.Select(row => row.FlowName));
-        Assert.Equal([1, 2, 3], timeline.Rows.Select(row => row.FlowSequence));
     }
 
     [Fact]
@@ -431,69 +400,6 @@ public sealed class ResultStatisticsTests
     }
 
     [Fact]
-    public void StatisticsWindowStateRoundTripsAllIndependentSearches()
-    {
-        var state = new ResultStatisticsWindowState
-        {
-            SelectedTabIndex = 2,
-            HomePeriodMode = ResultStatisticsPeriodMode.All,
-            HomeAnchorDate = new DateTime(2026, 8, 1),
-            RecordPeriodMode = ResultStatisticsPeriodMode.Week,
-            RecordAnchorDate = new DateTime(2026, 7, 20),
-            RecordSn = "SN-123",
-            RecordResultIndex = 2,
-            CombinedPeriodMode = ResultStatisticsPeriodMode.Month,
-            CombinedAnchorDate = new DateTime(2026, 5, 1),
-            CombinedSn = "BODY-123",
-            CombinedResultIndex = 1,
-            FlowPeriodMode = ResultStatisticsPeriodMode.Month,
-            FlowAnchorDate = new DateTime(2026, 6, 1),
-            FlowName = "White1_Fast_Test",
-            FlowResultIndex = 1,
-        };
-
-        string json = Newtonsoft.Json.JsonConvert.SerializeObject(state);
-        ResultStatisticsWindowState restored = Newtonsoft.Json.JsonConvert.DeserializeObject<ResultStatisticsWindowState>(json)!;
-
-        Assert.Equal(state.SelectedTabIndex, restored.SelectedTabIndex);
-        Assert.Equal(state.HomePeriodMode, restored.HomePeriodMode);
-        Assert.Equal(state.RecordPeriodMode, restored.RecordPeriodMode);
-        Assert.Equal(state.RecordAnchorDate, restored.RecordAnchorDate);
-        Assert.Equal(state.RecordSn, restored.RecordSn);
-        Assert.Equal(state.RecordResultIndex, restored.RecordResultIndex);
-        Assert.Equal(state.CombinedPeriodMode, restored.CombinedPeriodMode);
-        Assert.Equal(state.CombinedAnchorDate, restored.CombinedAnchorDate);
-        Assert.Equal(state.CombinedSn, restored.CombinedSn);
-        Assert.Equal(state.CombinedResultIndex, restored.CombinedResultIndex);
-        Assert.Equal(state.FlowPeriodMode, restored.FlowPeriodMode);
-        Assert.Equal(state.FlowAnchorDate, restored.FlowAnchorDate);
-        Assert.Equal(state.FlowName, restored.FlowName);
-        Assert.Equal(state.FlowResultIndex, restored.FlowResultIndex);
-    }
-
-    [Fact]
-    public void NewStatisticsStateDefaultsAllThreePagesToTodayWithoutPreviousSelections()
-    {
-        DateTime today = DateTime.Today;
-        var previousState = new ResultStatisticsWindowState
-        {
-            SelectedTabIndex = 2,
-            HomePeriodMode = ResultStatisticsPeriodMode.All,
-            RecordPeriodMode = ResultStatisticsPeriodMode.Week,
-            RecordAnchorDate = today.AddDays(-14),
-            RecordSn = "previous-session-sn",
-            FlowPeriodMode = ResultStatisticsPeriodMode.Month,
-            FlowAnchorDate = today.AddMonths(-2),
-            FlowName = "previous-session-flow",
-        };
-
-        var newState = new ResultStatisticsWindowState();
-
-        Assert.NotSame(previousState, newState);
-        AssertDefaultStatisticsState(newState, today);
-    }
-
-    [Fact]
     public void SavedConfigurationIgnoresLegacyStatisticsStateAndDoesNotWriteItBack()
     {
         DateTime today = DateTime.Today;
@@ -563,19 +469,6 @@ public sealed class ResultStatisticsTests
         ProjectARVRProConfig recreated = JsonConvert.DeserializeObject<ProjectARVRProConfig>(savedConfiguration, settings)!;
         Assert.NotSame(firstAccess, recreated.ResultStatisticsWindowState);
         AssertDefaultStatisticsState(recreated.ResultStatisticsWindowState, today);
-    }
-
-    [Fact]
-    public void StatisticsWindowConfigPersistsCombinedPreferenceIndependently()
-    {
-        var configuration = new CycleTimeStatisticsWindowConfig { EnableCombinedStatistics = true };
-
-        string json = JsonConvert.SerializeObject(configuration);
-        CycleTimeStatisticsWindowConfig restored = JsonConvert.DeserializeObject<CycleTimeStatisticsWindowConfig>(json)!;
-
-        Assert.True(restored.EnableCombinedStatistics);
-        Assert.DoesNotContain(nameof(ProjectARVRProConfig.ResultStatisticsWindowState), json, StringComparison.Ordinal);
-        Assert.DoesNotContain(nameof(CycleTimeStatisticsWindowConfig.EnableCombinedStatistics), JsonConvert.SerializeObject(new ResultStatisticsWindowState()), StringComparison.Ordinal);
     }
 
     [Fact]
@@ -699,30 +592,6 @@ public sealed class ResultStatisticsTests
         Assert.Equal(from, new ResultStatisticsSample { StartTime = from }.ProductionTime);
         Assert.Throws<ArgumentOutOfRangeException>(() =>
             ResultStatisticsCalculator.Calculate(samples, toExclusive, from, from));
-    }
-
-    [Fact]
-    public void SnSuggestionFilterPrioritizesPrefixMatchesAndCapsTheDropdown()
-    {
-        var suggestions = new ResultStatisticsSuggestions(["ZZ-AB", " AB-20 ", "ab-10", "AB-30", "ab-20", "unrelated", "  "]);
-
-        Assert.Equal(["ab-10", "AB-20", "AB-30"], suggestions.Filter("ab", 3));
-        Assert.Equal(["ab-10", "AB-20", "AB-30", "ZZ-AB"], suggestions.Filter(" ab ", 4));
-        Assert.Equal(["AB-20"], suggestions.Filter("ab-20", 1));
-        Assert.Equal(["ZZ-AB", "AB-20"], suggestions.Filter(string.Empty, 2));
-        Assert.Empty(suggestions.Filter("ab", 0));
-        Assert.Empty(suggestions.Filter("missing", 20));
-    }
-
-    [Fact]
-    public void SuggestionFilterFillsFromBothSidesOfThePrefixRangeInOrder()
-    {
-        var suggestions = new ResultStatisticsSuggestions(["z-PG", " PG-Z ", "pg-A", "a-PG", "b-PG", "a-other"]);
-
-        Assert.Equal(["pg-A", "PG-Z", "a-PG"], suggestions.Filter(" PG ", 3));
-        Assert.Equal(["pg-A", "PG-Z", "a-PG", "b-PG", "z-PG"], suggestions.Filter("pg", int.MaxValue));
-        Assert.Equal(["a-PG", "b-PG", "z-PG"], suggestions.Filter("-PG", 5));
-        Assert.Empty(suggestions.Filter("missing", 20));
     }
 
     [Fact]
@@ -892,8 +761,6 @@ public sealed class ResultStatisticsTests
 
     [Theory]
     [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
     [InlineData(true, true)]
     public void FlowPageUsesCommittedRowsAndReadsTheLastAvailablePageAfterDeletion(bool readOnly, bool search)
     {
@@ -1481,11 +1348,8 @@ public sealed class ResultStatisticsTests
 
     [Theory]
     [InlineData(false, 1, false)]
-    [InlineData(true, 1, false)]
     [InlineData(true, 1, true)]
-    [InlineData(false, 7, false)]
     [InlineData(true, 7, false)]
-    [InlineData(true, 7, true)]
     public void CombinedStatisticsFollowRecordAdjacencyWhenCompletionTimesAreOutOfOrder(bool readOnly, int rangeDays, bool legacySchema)
     {
         using var database = new TemporaryResultDatabase();

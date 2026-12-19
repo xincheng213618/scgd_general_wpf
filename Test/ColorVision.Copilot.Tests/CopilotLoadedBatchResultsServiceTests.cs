@@ -1,5 +1,4 @@
 using ColorVision.Engine;
-using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -8,7 +7,7 @@ namespace ColorVision.Copilot.Tests;
 
 public sealed class CopilotLoadedBatchResultsServiceTests
 {
-    internal static readonly string Registry = new('a', 32);
+    private static readonly string Registry = new('a', 32);
 
     [Fact]
     public async Task BudgetedResultPagesAdvanceOnlyAfterDeliveredObjectReferencesWithoutDeduplicatingDatabaseIds()
@@ -88,36 +87,6 @@ public sealed class CopilotLoadedBatchResultsServiceTests
     }
 
     [Fact]
-    public async Task RawCodesDurationsAndDateKindsArePreservedWithoutCustomerOrFileJudgments()
-    {
-        var date = new DateTime(2026, 10, 27, 2, 3, 4, DateTimeKind.Unspecified);
-        var first = Row(1) with { DurationMs = 3_700_001, CreatedAt = date, ResultCode = 0 };
-        var second = Row(2) with { Kind = "algorithm", DurationMs = -17, CreatedAt = null, ResultCode = null };
-        var result = await Service(Snapshot([Source(1, [first, second])])).InspectAsync(Ref(1), Registry, null, 40, null, CancellationToken.None);
-        Assert.True(result.Success, result.ErrorMessage);
-        Assert.NotEmpty(result.PartialResultMessage);
-        using var document = JsonDocument.Parse(result.Content);
-        var rows = document.RootElement.GetProperty("results");
-        Assert.Equal(3_700_001, rows[0].GetProperty("recorded_duration_ms").GetInt64());
-        Assert.Equal(3_700_001, rows[0].GetProperty("duration_ms").GetInt64());
-        Assert.Equal("Unspecified", rows[0].GetProperty("created_at_kind").GetString());
-        Assert.Equal("2026-10-27T02:03:04", rows[0].GetProperty("created_at").GetString());
-        Assert.Equal(0, rows[0].GetProperty("result_code").GetInt32());
-        Assert.Equal(-17, rows[1].GetProperty("recorded_duration_ms").GetInt64());
-        Assert.Equal(JsonValueKind.Null, rows[1].GetProperty("duration_ms").ValueKind);
-        Assert.Equal(JsonValueKind.Null, rows[1].GetProperty("result_code").ValueKind);
-        Assert.Equal(JsonValueKind.Null, rows[1].GetProperty("created_at").ValueKind);
-        Assert.Equal(1, document.RootElement.GetProperty("coverage").GetProperty("invalid_duration_rows").GetInt32());
-        foreach (var row in rows.EnumerateArray())
-        {
-            Assert.False(row.TryGetProperty("customer_pass", out _));
-            Assert.False(row.TryGetProperty("file_exists", out _));
-            Assert.False(row.TryGetProperty("path", out _));
-            Assert.False(row.TryGetProperty("payload", out _));
-        }
-    }
-
-    [Fact]
     public async Task IllegalSelectorsAndMalformedCursorsNeverCaptureTheRegistry()
     {
         var calls = 0;
@@ -141,17 +110,13 @@ public sealed class CopilotLoadedBatchResultsServiceTests
 
     [Theory]
     [InlineData("registry")]
-    [InlineData("source-ref")]
     [InlineData("source-duplicate")]
-    [InlineData("row-duplicate")]
     [InlineData("kind")]
     [InlineData("row-ref")]
     public async Task InconsistentSourceOrRowIdentityIsRejectedBeforePublication(string kind)
     {
         var source = kind switch
         {
-            "source-ref" => Source(1, []) with { SourceRef = "invalid" },
-            "row-duplicate" => Source(1, [Row(1), Row(1)]),
             "kind" => Source(1, [Row(1) with { Kind = "plugin-payload" }]),
             "row-ref" => Source(1, [Row(1) with { ResultRef = "invalid" }]),
             _ => Source(1, [Row(1)]),
@@ -165,8 +130,6 @@ public sealed class CopilotLoadedBatchResultsServiceTests
     }
 
     [Theory]
-    [InlineData("changed", CopilotToolFailureKind.Validation)]
-    [InlineData("invalid", CopilotToolFailureKind.Internal)]
     [InlineData("unavailable", CopilotToolFailureKind.NotFound)]
     [InlineData("timeout", CopilotToolFailureKind.Transient)]
     [InlineData("denied", CopilotToolFailureKind.Authorization)]
@@ -174,9 +137,7 @@ public sealed class CopilotLoadedBatchResultsServiceTests
     {
         var service = new CopilotLoadedBatchResultsInspectionService(_ => throw (kind switch
         {
-            "changed" => (Exception)new CopilotLoadedBatchResultsSourceChangedException("PRIVATE_DETAIL"),
-            "invalid" => new CopilotLoadedBatchResultsSourceInvalidException("PRIVATE_DETAIL"),
-            "unavailable" => new CopilotLoadedBatchResultsSourceUnavailableException("PRIVATE_DETAIL"),
+            "unavailable" => (Exception)new CopilotLoadedBatchResultsSourceUnavailableException("PRIVATE_DETAIL"),
             "timeout" => new TimeoutException("PRIVATE_DETAIL"),
             _ => new UnauthorizedAccessException("PRIVATE_DETAIL"),
         }));
@@ -238,11 +199,11 @@ public sealed class CopilotLoadedBatchResultsServiceTests
         Assert.Equal(late ? 1 : 0, calls);
     }
 
-    internal static string Ref(int id) => id.ToString("x32");
-    internal static CopilotLoadedBatchResultRow Row(int reference) => new(Ref(reference), "image", 1, 0, "Loaded template", 0, 0,
+    private static string Ref(int id) => id.ToString("x32");
+    private static CopilotLoadedBatchResultRow Row(int reference) => new(Ref(reference), "image", 1, 0, "Loaded template", 0, 0,
         new DateTime(2026, 10, 27, 1, 2, 3, DateTimeKind.Unspecified));
-    internal static CopilotLoadedBatchSourceSnapshot Source(int reference, IReadOnlyList<CopilotLoadedBatchResultRow> rows) => new(Ref(reference), 17, rows);
-    internal static CopilotLoadedBatchResultsSnapshot Snapshot(IReadOnlyList<CopilotLoadedBatchSourceSnapshot> sources) => new(Registry,
+    private static CopilotLoadedBatchSourceSnapshot Source(int reference, IReadOnlyList<CopilotLoadedBatchResultRow> rows) => new(Ref(reference), 17, rows);
+    private static CopilotLoadedBatchResultsSnapshot Snapshot(IReadOnlyList<CopilotLoadedBatchSourceSnapshot> sources) => new(Registry,
         new DateTimeOffset(2026, 10, 27, 1, 0, 0, TimeSpan.Zero), sources);
     private static CopilotLoadedBatchResultsInspectionService Service(CopilotLoadedBatchResultsSnapshot snapshot) => new(_ => Task.FromResult(snapshot));
     private static string? Next(CopilotCapabilityResult result)

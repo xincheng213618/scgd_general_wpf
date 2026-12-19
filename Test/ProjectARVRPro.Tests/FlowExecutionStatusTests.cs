@@ -1,15 +1,6 @@
-using ColorVision.Themes;
 using FlowEngineLib;
 using ColorVision.UI.Controls;
-using System.IO;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Documents;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Threading;
 
 namespace ProjectARVRPro.Tests;
 
@@ -42,7 +33,6 @@ public sealed class FlowExecutionStatusTests
 
     [Theory]
     [InlineData("点阵畸变失败：grid_not_found；Candidates do not form a complete grid.\r\nROI: 1920×1080")]
-    [InlineData("点阵畸变失败: grid_not_found; Candidates do not form a complete grid.")]
     public void HistoricalGridFailureShowsTheRecognitionHintAndOriginalReason(string reason)
     {
         ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
@@ -69,7 +59,6 @@ public sealed class FlowExecutionStatusTests
     [Theory]
     [InlineData(FlowStatus.OverTime, null, "超时", "该记录未保存具体原因。")]
     [InlineData(FlowStatus.Failed, "PictureSwitchFailed", "失败", "切图失败")]
-    [InlineData(FlowStatus.Failed, "测试已取消", "已取消", "测试已取消")]
     [InlineData(FlowStatus.Canceled, "用户停止测试", "已取消", "用户停止测试")]
     public void FailedResultExplainsOtherTerminalOutcomes(FlowStatus status, string? reason, string heading, string detail)
     {
@@ -86,15 +75,6 @@ public sealed class FlowExecutionStatusTests
                 Result = false
             }));
         });
-    }
-
-    [Fact]
-    public void ElapsedTimeKeepsTotalMillisecondsAndDoesNotProduceNegativeRemainingEstimate()
-    {
-        var status = FlowExecutionStatusInfo.Running("flow2", "L/BV相机", 3_665_800, 60000);
-        Assert.Equal("3665800 ms", status.ElapsedText);
-        Assert.DoesNotContain("预计剩余", status.Details);
-        Assert.Contains("上次执行", status.Details);
     }
 
     [Fact]

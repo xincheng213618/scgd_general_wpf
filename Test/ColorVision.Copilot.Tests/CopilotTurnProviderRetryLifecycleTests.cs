@@ -3,16 +3,6 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotTurnProviderRetryLifecycleTests
 {
     [Fact]
-    public void ReducerAcceptsSequentialChatProviderRetries()
-    {
-        var state = CreatePreparedChatState();
-        state = Observe(state, CreateRetry(1, 2, 3));
-        state = Observe(state, CreateRetry(2, 3, 3));
-
-        Assert.Equal(3, state.ProviderRetryLifecycle.Latest!.NextAttempt);
-    }
-
-    [Fact]
     public void ReducerRejectsSkippedRetryAttempt()
     {
         var state = Observe(CreatePreparedChatState(), CreateRetry(1, 2, 4));

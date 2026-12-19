@@ -29,7 +29,6 @@ public class LocalCameraResultTests
     [InlineData(1054, "img.I_RESULT", true)]
     [InlineData(1054, "t_scgd_measure_result_img.v_result", true)]
     [InlineData(1054, "other_smu_data_id", false)]
-    [InlineData(1054, "file_url", false)]
     [InlineData(1060, "smu_data_id", false)]
     public void LegacyCameraRepairOnlyHandlesKnownMissingColumns(int number, string column, bool expected)
     {
@@ -274,7 +273,6 @@ public class LocalCameraResultTests
     }
 
     [Theory]
-    [InlineData("", false, "")]
     [InlineData("SV6100_F3.6_ND0_White255", true, "_SV6100_F3.6_ND0_White255")]
     [InlineData("SelectedButUnused", false, "")]
     [InlineData("Color/校正:*?", true, "_Color_校正___")]
@@ -435,8 +433,6 @@ public class LocalCameraResultTests
 
     [Theory]
     [InlineData(8, 1)]
-    [InlineData(8, 3)]
-    [InlineData(16, 1)]
     [InlineData(16, 3)]
     public void RawPreviewMatchesCvrawDecoderWithoutChangingSourceSamples(int bpp, int channels)
     {

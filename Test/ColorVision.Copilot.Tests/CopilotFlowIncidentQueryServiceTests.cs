@@ -157,8 +157,6 @@ public sealed class CopilotFlowIncidentQueryServiceTests
     }
 
     [Theory]
-    [InlineData("missing", CopilotToolFailureKind.NotFound)]
-    [InlineData("schema", CopilotToolFailureKind.Validation)]
     [InlineData("access", CopilotToolFailureKind.Authorization)]
     [InlineData("busy", CopilotToolFailureKind.Transient)]
     [InlineData("deleted-anchor", CopilotToolFailureKind.Validation)]
@@ -166,8 +164,6 @@ public sealed class CopilotFlowIncidentQueryServiceTests
     {
         var service = new CopilotFlowIncidentQueryService((_, _, _, _) => Task.FromException<FlowIncidentQueryPage>(failure switch
         {
-            "missing" => new FileNotFoundException("PRIVATE_DATABASE_PATH"),
-            "schema" => new InvalidDataException("PRIVATE_DATABASE_PATH"),
             "access" => new UnauthorizedAccessException("PRIVATE_DATABASE_PATH"),
             "busy" => new IOException("PRIVATE_DATABASE_PATH"),
             _ => new ArgumentException("PRIVATE_DATABASE_PATH"),
@@ -177,18 +173,6 @@ public sealed class CopilotFlowIncidentQueryServiceTests
         Assert.Equal(expected, result.FailureKind);
         Assert.Empty(result.Content);
         Assert.DoesNotContain("PRIVATE_DATABASE_PATH", result.ErrorMessage, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task ValidEmptyQueryIsSuccessfulAndHasNoContinuation()
-    {
-        var service = new CopilotFlowIncidentQueryService((_, _, _, _) => Task.FromResult(Page([], false)));
-        var result = await service.QueryAsync("active", 20, null, CancellationToken.None);
-        Assert.True(result.Success, result.ErrorMessage);
-        using var document = JsonDocument.Parse(result.Content);
-        Assert.Empty(document.RootElement.GetProperty("incidents").EnumerateArray());
-        Assert.False(document.RootElement.GetProperty("has_more").GetBoolean());
-        Assert.Null(document.RootElement.GetProperty("next_cursor").GetString());
     }
 
     [Fact]

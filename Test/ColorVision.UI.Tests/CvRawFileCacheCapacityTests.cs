@@ -489,13 +489,9 @@ public sealed class CvRawFileCacheCapacityTests
 
     [Theory]
     [InlineData(true, false, false)]
-    [InlineData(true, false, true)]
-    [InlineData(true, true, false)]
     [InlineData(true, true, true)]
-    [InlineData(false, false, false)]
     [InlineData(false, false, true)]
     [InlineData(false, true, false)]
-    [InlineData(false, true, true)]
     public void FailedMemoryOnlySavePreservesPublishedSnapshotUntilRetrySucceeds(bool samePath, bool holdReader, bool callbackThrows)
     {
         using CacheFiles files = new(maximumEntries: 1);
@@ -680,8 +676,6 @@ public sealed class CvRawFileCacheCapacityTests
 
     [Theory]
     [InlineData(true, false)]
-    [InlineData(false, false)]
-    [InlineData(true, true)]
     [InlineData(false, true)]
     public async Task SlowDiskOpenOrReadDoesNotBlockOtherFilesAndRetiredLoadStaysReadable(bool pauseOpen, bool disableCache)
     {

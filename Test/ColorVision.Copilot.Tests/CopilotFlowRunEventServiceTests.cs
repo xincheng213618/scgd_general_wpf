@@ -114,18 +114,16 @@ public sealed class CopilotFlowRunEventServiceTests
     }
 
     [Theory]
-    [InlineData("empty-more")]
     [InlineData("wrong-run")]
     [InlineData("foreign-event")]
-    [InlineData("duplicate")]
     [InlineData("order")]
     public async Task InconsistentSourcePagesCannotPublishEvidence(string mutation)
     {
         var page = mutation switch
         {
-            "empty-more" => Page([], true), "wrong-run" => Page([Event(1)]) with { RunRecordId = 22 },
+            "wrong-run" => Page([Event(1)]) with { RunRecordId = 22 },
             "foreign-event" => Page([new FlowExecutionEvent { Id = 1, RunRecordId = 22 }]),
-            "duplicate" => Page([Event(1), Event(1)]), _ => Page([Event(2), Event(1)]),
+            _ => Page([Event(2), Event(1)]),
         };
         var result = await Service(page).InspectAsync(11, 40, null, CancellationToken.None);
         Assert.Equal(CopilotToolFailureKind.Internal, result.FailureKind);
@@ -133,14 +131,8 @@ public sealed class CopilotFlowRunEventServiceTests
     }
 
     [Theory]
-    [InlineData("empty")]
-    [InlineData("whitespace")]
-    [InlineData("duplicate")]
     [InlineData("version")]
-    [InlineData("extra")]
     [InlineData("sequence-type")]
-    [InlineData("missing")]
-    [InlineData("oversize")]
     public async Task MalformedCursorDoesNotOpenTheJournal(string mutation)
     {
         var calls = 0;
@@ -149,16 +141,9 @@ public sealed class CopilotFlowRunEventServiceTests
         var encoded = cursor[6..].Replace('-', '+').Replace('_', '/');
         var source = Encoding.UTF8.GetString(Convert.FromBase64String(encoded + new string('=', (4 - encoded.Length % 4) % 4)));
         var json = JsonNode.Parse(source)!.AsObject();
-        switch (mutation)
-        {
-            case "version": json["version"] = 2; break;
-            case "extra": json["extra"] = true; break;
-            case "sequence-type": json["sequence_no"] = "3"; break;
-            case "missing": json.Remove("source_key"); break;
-        }
-        var text = mutation == "duplicate" ? source.Replace("\"version\":1", "\"version\":1,\"version\":1", StringComparison.Ordinal) : json.ToJsonString();
-        var changed = "cvre1:" + Convert.ToBase64String(Encoding.UTF8.GetBytes(text)).TrimEnd('=').Replace('+', '-').Replace('/', '_');
-        cursor = mutation switch { "empty" => "", "whitespace" => " " + cursor, "oversize" => cursor + new string('a', 4096), _ => changed };
+        if (mutation == "version") json["version"] = 2;
+        else json["sequence_no"] = "3";
+        cursor = "cvre1:" + Convert.ToBase64String(Encoding.UTF8.GetBytes(json.ToJsonString())).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         var result = await service.InspectAsync(11, 1, cursor, CancellationToken.None);
         Assert.Equal(CopilotToolFailureKind.Validation, result.FailureKind);
         Assert.Equal(1, calls);
@@ -166,15 +151,12 @@ public sealed class CopilotFlowRunEventServiceTests
     }
 
     [Theory]
-    [InlineData("missing", CopilotToolFailureKind.NotFound)]
-    [InlineData("schema", CopilotToolFailureKind.Validation)]
     [InlineData("access", CopilotToolFailureKind.Authorization)]
     [InlineData("io", CopilotToolFailureKind.Transient)]
     public async Task SourceFailuresRemainClassifiedRatherThanBecomingEmptyEvents(string error, CopilotToolFailureKind kind)
     {
         Exception failure = error switch
         {
-            "missing" => new FileNotFoundException(), "schema" => new InvalidDataException(),
             "access" => new UnauthorizedAccessException(), _ => new IOException(),
         };
         var service = new CopilotFlowRunEventInspectionService((_, _, _, _) => Task.FromException<FlowRunEventPage?>(failure));

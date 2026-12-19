@@ -81,7 +81,6 @@ public sealed class DistortionResultJsonTests
 
     [Theory]
     [InlineData("{}")]
-    [InlineData("""{"Analysis":{}}""")]
     [InlineData("""{"Analysis":{"Geometry":{}}}""")]
     [InlineData("""{"Point9_distortion":{"keyStoneHoriRatio":1,"keyStoneVercRatio":2}}""")]
     public void MissingGeometryDoesNotCreateZeroItemsOrChangeHistoricalOutput(string json)

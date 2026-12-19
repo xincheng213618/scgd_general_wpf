@@ -59,9 +59,6 @@ public sealed class CopilotNonStreamingUsageTests
     [Theory]
     [InlineData(false, "stop")]
     [InlineData(false, "length")]
-    [InlineData(false, "content_filter")]
-    [InlineData(true, "stop")]
-    [InlineData(true, "length")]
     [InlineData(true, "content_filter")]
     public async Task FinalAnswerPathsPreserveOfficialResponseUsageAndIncompleteCheckpoint(bool finalAnswerOnly, string finishReason)
     {

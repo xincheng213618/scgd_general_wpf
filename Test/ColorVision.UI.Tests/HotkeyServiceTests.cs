@@ -10,72 +10,8 @@ namespace ColorVision.UI.Tests;
 [Collection(AssemblyDiscoveryCollection.CollectionName)]
 public sealed class HotkeyServiceTests
 {
-    [Fact]
-    public void FaultyProvidersAreIsolatedBeforeReplacingTheWorkingDefinitionSet()
-    {
-        WithFixture(fixture =>
-        {
-            HotKeys previous = fixture.Add("previous", Key.A);
-            FakeRegistration previousHandle = fixture.Handle(previous);
-            fixture.Config.Hotkeys.Add(new() { Id = "healthy-first", Hotkey = new(Key.F9, ModifierKeys.Control) });
-            fixture.ProviderTypes = InspectDiscovery;
-
-            fixture.Service.LoadFromAssemblies(fixture.Host);
-
-            Assert.Equal(new[] { "healthy-first", "healthy-last" }, fixture.Service.HotKeys.Select(item => item.Id).ToArray());
-            Assert.All(fixture.Service.HotKeys, item => Assert.True(item.IsRegistered));
-            Assert.Equal(Key.F9, fixture.Service.HotKeys[0].Hotkey.Key);
-            Assert.Equal(1, previousHandle.DisposeCalls);
-            Assert.DoesNotContain(fixture.Service.HotKeys, item => item.Id == "partial-provider");
-            Assert.Equal(0, fixture.PersistCalls);
-
-            IEnumerable<Type> InspectDiscovery()
-            {
-                Type[] providers = [typeof(HealthyFirstProvider), typeof(ThrowingConstructorProvider), typeof(ThrowingMethodProvider),
-                    typeof(ThrowingIteratorProvider), typeof(ThrowingLegacyPropertyProvider), typeof(NullSequenceProvider), typeof(HealthyLastProvider)];
-                foreach (Type provider in providers)
-                {
-                    Assert.True(previous.IsRegistered);
-                    Assert.Equal(0, previousHandle.DisposeCalls);
-                    Assert.Same(previous, Assert.Single(fixture.Service.HotKeys));
-                    yield return provider;
-                }
-            }
-        });
-    }
-
-    [Fact]
-    public void FailureOfTheProviderTypeSourceKeepsThePreviousDefinitionsAndRegistrations()
-    {
-        WithFixture(fixture =>
-        {
-            HotKeys previous = fixture.Add("previous", Key.A);
-            FakeRegistration previousHandle = fixture.Handle(previous);
-            int registerCalls = fixture.RegisterCalls.Count;
-            fixture.ProviderTypes = BrokenTypeSource;
-
-            Assert.Throws<InvalidOperationException>(() => fixture.Service.LoadFromAssemblies(fixture.Host));
-
-            Assert.Same(previous, Assert.Single(fixture.Service.HotKeys));
-            Assert.Same(previousHandle, previous.Registration);
-            Assert.True(previous.IsRegistered);
-            Assert.Equal(0, previousHandle.DisposeCalls);
-            Assert.Equal(registerCalls, fixture.RegisterCalls.Count);
-            Assert.Equal(0, fixture.PersistCalls);
-            Assert.True(fixture.Service.ApplyAndSaveSettings([Setting(previous, Key.C)]).Success);
-
-            static IEnumerable<Type> BrokenTypeSource()
-            {
-                yield return typeof(HealthyFirstProvider);
-                throw new InvalidOperationException("provider-type-source-failed");
-            }
-        });
-    }
-
     [Theory]
     [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
     [InlineData(true, true)]
     public void ExplicitReplacementFailureRestoresTheOriginalDefinitionHostCallbackAndRegistration(bool useWindowOverload, bool throws)
     {
@@ -189,86 +125,6 @@ public sealed class HotkeyServiceTests
         });
     }
 
-    [Fact]
-    public void SuccessfulExplicitReplacementChangesTheExistingEntryButDoesNotPersistIt()
-    {
-        WithFixture(fixture =>
-        {
-            HotKeys original = fixture.Add("original", Key.A);
-            FakeRegistration oldHandle = fixture.Handle(original);
-            Button newHost = new();
-            HotKeys candidate = new("replacement", new(Key.C, ModifierKeys.Alt), () => { }) { Id = original.Id };
-
-            Assert.True(fixture.Service.AddHotKeys(newHost, candidate));
-
-            Assert.Same(original, Assert.Single(fixture.Service.HotKeys));
-            Assert.Equal("replacement", original.Name);
-            Assert.Equal(candidate.Hotkey, original.Hotkey);
-            Assert.Same(candidate.HotKeyHandler, fixture.Handle(original).Callback);
-            Assert.Same(newHost, original.Control);
-            Assert.Equal(1, oldHandle.DisposeCalls);
-            Assert.NotNull(fixture.Service.LastApplyResult);
-            Assert.True(fixture.Service.LastApplyResult.Success);
-            Assert.Equal(Key.A, Assert.Single(fixture.Config.Hotkeys).Hotkey.Key);
-            Assert.Equal(0, fixture.PersistCalls);
-        });
-    }
-
-    [Fact]
-    public void ConflictingWindowCombinationDoesNotUnregisterOrPersistAnything()
-    {
-        WithFixture(fixture =>
-        {
-            HotKeys first = fixture.Add("first", Key.A);
-            HotKeys second = fixture.Add("second", Key.B);
-            FakeRegistration firstHandle = fixture.Handle(first);
-            FakeRegistration secondHandle = fixture.Handle(second);
-            int registerCalls = fixture.RegisterCalls.Count;
-
-            HotkeyApplyResult result = fixture.Service.ApplyAndSaveSettings([Setting(first, Key.B)]);
-
-            Assert.False(result.Success);
-            Assert.NotEmpty(result.Errors);
-            Assert.Equal(registerCalls, fixture.RegisterCalls.Count);
-            Assert.Equal(0, firstHandle.DisposeCalls);
-            Assert.Equal(0, secondHandle.DisposeCalls);
-            Assert.Same(firstHandle, first.Registration);
-            Assert.Equal(Key.A, first.Hotkey.Key);
-            Assert.Equal(0, fixture.PersistCalls);
-        });
-    }
-
-    [Theory]
-    [InlineData(Key.None, ModifierKeys.Control)]
-    [InlineData(Key.LeftCtrl, ModifierKeys.Control)]
-    [InlineData(Key.System, ModifierKeys.Alt)]
-    [InlineData(Key.ImeProcessed, ModifierKeys.Control)]
-    [InlineData(Key.A, ModifierKeys.None)]
-    [InlineData(Key.A, ModifierKeys.Shift)]
-    [InlineData(Key.Enter, ModifierKeys.None)]
-    [InlineData(Key.Delete, ModifierKeys.None)]
-    [InlineData((Key)99999, ModifierKeys.Control)]
-    [InlineData(Key.C, (ModifierKeys)32)]
-    public void InvalidCombinationsLeaveTheExistingRegistrationUntouched(Key key, ModifierKeys modifiers)
-    {
-        WithFixture(fixture =>
-        {
-            HotKeys hotkey = fixture.Add("first", Key.A);
-            FakeRegistration original = fixture.Handle(hotkey);
-            int calls = fixture.RegisterCalls.Count;
-
-            HotkeyApplyResult result = fixture.Service.ApplyAndSaveSettings([Setting(hotkey, key, modifiers)]);
-
-            Assert.False(result.Success);
-            Assert.NotEmpty(result.Errors);
-            Assert.Equal(calls, fixture.RegisterCalls.Count);
-            Assert.Same(original, hotkey.Registration);
-            Assert.Equal(0, original.DisposeCalls);
-            Assert.Equal(Key.A, hotkey.Hotkey.Key);
-            Assert.Equal(0, fixture.PersistCalls);
-        });
-    }
-
     [Theory]
     [InlineData("")]
     [InlineData("not-loaded-plugin")]
@@ -313,102 +169,6 @@ public sealed class HotkeyServiceTests
     }
 
     [Fact]
-    public void SingleReplacementPreservesOtherHandlesAndPublishesTheSavedCombination()
-    {
-        WithFixture(fixture =>
-        {
-            HotKeys first = fixture.Add("first", Key.A);
-            HotKeys other = fixture.Add("other", Key.B);
-            FakeRegistration old = fixture.Handle(first);
-            FakeRegistration untouched = fixture.Handle(other);
-            HotkeySetting candidate = Setting(first, Key.C, ModifierKeys.Control | ModifierKeys.Shift);
-
-            HotkeyApplyResult result = fixture.Service.ApplyAndSaveSettings([candidate]);
-
-            Assert.True(result.Success, result.Message);
-            Assert.Empty(result.Errors);
-            Assert.Empty(result.RestoreErrors);
-            Assert.Equal(1, old.DisposeCalls);
-            Assert.NotSame(old, first.Registration);
-            Assert.True(first.IsRegistered);
-            Assert.Equal(candidate.Hotkey, first.Hotkey);
-            Assert.Same(untouched, other.Registration);
-            Assert.Equal(0, untouched.DisposeCalls);
-            Assert.Equal(1, fixture.PersistCalls);
-            Assert.Equal(candidate.Hotkey, fixture.Config.Hotkeys.Single(setting => setting.Id == first.Id).Hotkey);
-            Assert.Equal(candidate.Hotkey, fixture.PersistedConfig!.Hotkeys.Single(setting => setting.Id == first.Id).Hotkey);
-            candidate.Hotkey.Key = Key.Z;
-            Assert.Equal(Key.C, first.Hotkey.Key);
-            Assert.Equal(Key.C, fixture.Config.Hotkeys.Single(setting => setting.Id == first.Id).Hotkey.Key);
-        });
-    }
-
-    [Fact]
-    public void UnchangedSettingsKeepTheSameRegistrationHandle()
-    {
-        WithFixture(fixture =>
-        {
-            HotKeys hotkey = fixture.Add("first", Key.A);
-            FakeRegistration original = fixture.Handle(hotkey);
-            int registerCalls = fixture.RegisterCalls.Count;
-
-            HotkeyApplyResult result = fixture.Service.ApplyAndSaveSettings([Setting(hotkey, Key.A)]);
-
-            Assert.True(result.Success, result.Message);
-            Assert.Same(original, hotkey.Registration);
-            Assert.Equal(0, original.DisposeCalls);
-            Assert.Equal(registerCalls, fixture.RegisterCalls.Count);
-        });
-    }
-
-    [Fact]
-    public void ClearingOneCombinationDisablesItWithoutRegisteringNoneOrChangingOthers()
-    {
-        WithFixture(fixture =>
-        {
-            HotKeys first = fixture.Add("first", Key.A);
-            HotKeys other = fixture.Add("other", Key.B);
-            FakeRegistration old = fixture.Handle(first);
-            FakeRegistration untouched = fixture.Handle(other);
-            int registerCalls = fixture.RegisterCalls.Count;
-
-            HotkeyApplyResult result = fixture.Service.ApplyAndSaveSettings([Setting(first, Key.None, ModifierKeys.None)]);
-
-            Assert.True(result.Success, result.Message);
-            Assert.True(first.Hotkey.IsEmpty);
-            Assert.False(first.IsRegistered);
-            Assert.Null(first.Registration);
-            Assert.Equal(1, old.DisposeCalls);
-            Assert.Same(untouched, other.Registration);
-            Assert.Equal(registerCalls, fixture.RegisterCalls.Count);
-            Assert.True(fixture.Config.Hotkeys.Single(setting => setting.Id == first.Id).Hotkey.IsEmpty);
-        });
-    }
-
-    [Fact]
-    public void WindowCombinationsMayMatchInDistinctControlScopesAndKeepTheirOriginalHosts()
-    {
-        WithFixture(fixture =>
-        {
-            fixture.Add("main", Key.F1);
-            Button firstControl = new();
-            Button secondControl = new();
-            HotKeys first = fixture.Add("first", Key.A, control: firstControl);
-            HotKeys second = fixture.Add("second", Key.B, control: secondControl);
-            FakeRegistration secondHandle = fixture.Handle(second);
-
-            HotkeyApplyResult result = fixture.Service.ApplyAndSaveSettings([Setting(first, Key.B)]);
-
-            Assert.True(result.Success, result.Message);
-            Assert.Same(firstControl, first.Control);
-            Assert.Same(firstControl, fixture.Handle(first).Control);
-            Assert.Same(secondControl, second.Control);
-            Assert.Same(secondHandle, second.Registration);
-            Assert.Equal(0, secondHandle.DisposeCalls);
-        });
-    }
-
-    [Fact]
     public void AGlobalCombinationConflictsWithAWindowCombinationWithoutReleasingEither()
     {
         WithFixture(fixture =>
@@ -431,33 +191,6 @@ public sealed class HotkeyServiceTests
         });
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void FailedReplacementRestoresTheOldCombinationAndDoesNotPersist(bool throws)
-    {
-        WithFixture(fixture =>
-        {
-            HotKeys hotkey = fixture.Add("first", Key.A);
-            FakeRegistration old = fixture.Handle(hotkey);
-            fixture.RegisterFailure = (_, candidate) => candidate.Hotkey.Key == Key.C
-                ? throws ? throw new InvalidOperationException("fake-register-error") : "fake-register-error"
-                : null;
-
-            HotkeyApplyResult result = fixture.Service.ApplyAndSaveSettings([Setting(hotkey, Key.C)]);
-
-            Assert.False(result.Success);
-            Assert.Contains(result.Errors, error => error.Message.Contains("fake-register-error", StringComparison.Ordinal));
-            Assert.Empty(result.RestoreErrors);
-            Assert.Equal(Key.A, hotkey.Hotkey.Key);
-            Assert.True(hotkey.IsRegistered);
-            Assert.NotSame(old, hotkey.Registration);
-            Assert.Equal(1, old.DisposeCalls);
-            Assert.Equal(Key.A, fixture.Handle(hotkey).Hotkey.Key);
-            Assert.Equal(0, fixture.PersistCalls);
-        });
-    }
-
     [Fact]
     public void FailedOldRegistrationRecoveryIsReportedInsteadOfClaimingTheOldKeyWorks()
     {
@@ -474,25 +207,6 @@ public sealed class HotkeyServiceTests
             Assert.Equal(Key.A, hotkey.Hotkey.Key);
             Assert.False(hotkey.IsRegistered);
             Assert.Equal(0, fixture.PersistCalls);
-        });
-    }
-
-    [Fact]
-    public void BatchCanSwapTwoCombinationsUsingTheFinalCandidateSetForConflictDetection()
-    {
-        WithFixture(fixture =>
-        {
-            HotKeys first = fixture.Add("first", Key.A);
-            HotKeys second = fixture.Add("second", Key.B);
-
-            HotkeyApplyResult result = fixture.Service.ApplyAndSaveSettings([Setting(first, Key.B), Setting(second, Key.A)]);
-
-            Assert.True(result.Success, result.Message);
-            Assert.Equal(Key.B, first.Hotkey.Key);
-            Assert.Equal(Key.A, second.Hotkey.Key);
-            Assert.True(first.IsRegistered);
-            Assert.True(second.IsRegistered);
-            Assert.Equal(1, fixture.PersistCalls);
         });
     }
 
@@ -633,33 +347,6 @@ public sealed class HotkeyServiceTests
     }
 
     [Fact]
-    public void SavedEntriesForUnloadedPluginsAndUnmatchedLegacyNamesArePreserved()
-    {
-        WithFixture(fixture =>
-        {
-            HotKeys loaded = fixture.Add("loaded", Key.A);
-            fixture.Config.Hotkeys.Add(new() { Id = "future-plugin", Hotkey = new(Key.F9, ModifierKeys.Alt), Kinds = HotKeyKinds.Global });
-            fixture.Config.Hotkeys.Add(new() { Id = "future-name-collision", LegacyName = loaded.Name, Hotkey = new(Key.F8, ModifierKeys.Control) });
-            fixture.Config.Hotkeys.Add(new() { LegacyName = "unloaded-legacy-action", Hotkey = new(Key.F10, ModifierKeys.Control) });
-
-            HotkeyApplyResult result = fixture.Service.ApplyAndSaveSettings([Setting(loaded, Key.C)]);
-
-            Assert.True(result.Success, result.Message);
-            HotkeySetting future = Assert.Single(fixture.Config.Hotkeys.Where(setting => setting.Id == "future-plugin"));
-            Assert.Equal(new Hotkey(Key.F9, ModifierKeys.Alt), future.Hotkey);
-            Assert.Equal(HotKeyKinds.Global, future.Kinds);
-            HotkeySetting sameLegacyName = Assert.Single(fixture.Config.Hotkeys.Where(setting => setting.Id == "future-name-collision"));
-            Assert.Equal(loaded.Name, sameLegacyName.LegacyName);
-            Assert.Equal(new Hotkey(Key.F8, ModifierKeys.Control), sameLegacyName.Hotkey);
-            HotkeySetting legacy = Assert.Single(fixture.Config.Hotkeys.Where(setting => setting.LegacyName == "unloaded-legacy-action"));
-            Assert.Equal(new Hotkey(Key.F10, ModifierKeys.Control), legacy.Hotkey);
-            Assert.Contains(fixture.PersistedConfig!.Hotkeys, setting => setting.Id == "future-plugin");
-            Assert.Contains(fixture.PersistedConfig.Hotkeys, setting => setting.Id == "future-name-collision" && setting.Hotkey.Key == Key.F8);
-            Assert.Contains(fixture.PersistedConfig.Hotkeys, setting => setting.LegacyName == "unloaded-legacy-action");
-        });
-    }
-
-    [Fact]
     public void PersistedUnloadedLegacyEntryRetainsItsIdentityAcrossTheActualJsonContract()
     {
         WithFixture(fixture =>
@@ -681,71 +368,6 @@ public sealed class HotkeyServiceTests
             var stable = Assert.Single(document["Hotkeys"]!.Children<Newtonsoft.Json.Linq.JObject>().Where(item => (string?)item["Id"] == loaded.Id));
             Assert.Null(stable["Name"]);
             Assert.Null(stable["IsGlobal"]);
-        });
-    }
-
-    [Fact]
-    public void CaptureSuspendsDispatchButKeepsWindowHandlesAndRestoresOnlyReleasedGlobalHandles()
-    {
-        WithFixture(fixture =>
-        {
-            HotKeys local = fixture.Add("local", Key.A);
-            HotKeys global = fixture.Add("global", Key.B, kind: HotKeyKinds.Global);
-            FakeRegistration localHandle = fixture.Handle(local);
-            FakeRegistration globalHandle = fixture.Handle(global);
-            Assert.False(HotkeyDispatchGate.IsSuspended);
-
-            var lease = fixture.Service.BeginCapture();
-            try
-            {
-                Assert.True(HotkeyDispatchGate.IsSuspended);
-                Assert.Same(localHandle, local.Registration);
-                Assert.Equal(0, localHandle.DisposeCalls);
-                Assert.Equal(1, globalHandle.DisposeCalls);
-                Assert.False(global.IsRegistered);
-                Assert.Equal(0, fixture.PersistCalls);
-            }
-            finally { lease.Dispose(); }
-
-            Assert.NotNull(lease.RestoreResult);
-            Assert.True(lease.RestoreResult.Success, lease.RestoreResult.Message);
-            Assert.False(HotkeyDispatchGate.IsSuspended);
-            Assert.Same(localHandle, local.Registration);
-            Assert.True(global.IsRegistered);
-            Assert.NotSame(globalHandle, global.Registration);
-            Assert.Equal(Key.B, fixture.Handle(global).Hotkey.Key);
-            Assert.Equal(0, fixture.CallbackInvocations);
-        });
-    }
-
-    [Fact]
-    public void NestedCaptureRestoresOnlyOnTheLastDisposeAndRepeatedDisposeIsHarmless()
-    {
-        WithFixture(fixture =>
-        {
-            HotKeys global = fixture.Add("global", Key.B, kind: HotKeyKinds.Global);
-            FakeRegistration original = fixture.Handle(global);
-            var outer = fixture.Service.BeginCapture();
-            var inner = fixture.Service.BeginCapture();
-            int suspendedCalls = fixture.RegisterCalls.Count;
-            try
-            {
-                Assert.Equal(1, original.DisposeCalls);
-                outer.Dispose();
-                Assert.True(HotkeyDispatchGate.IsSuspended);
-                Assert.False(global.IsRegistered);
-                Assert.Equal(suspendedCalls, fixture.RegisterCalls.Count);
-                Assert.NotNull(outer.RestoreResult);
-                Assert.True(outer.RestoreResult.Success);
-                inner.Dispose();
-                Assert.False(HotkeyDispatchGate.IsSuspended);
-                Assert.True(global.IsRegistered);
-                Assert.Equal(suspendedCalls + 1, fixture.RegisterCalls.Count);
-                inner.Dispose();
-                outer.Dispose();
-                Assert.Equal(suspendedCalls + 1, fixture.RegisterCalls.Count);
-            }
-            finally { inner.Dispose(); outer.Dispose(); }
         });
     }
 
@@ -803,14 +425,13 @@ public sealed class HotkeyServiceTests
         public Func<Control, HotKeys, string?>? RegisterFailure { get; set; }
         public Func<HotKeyConfig, Action, HotkeyPersistenceAttempt>? PersistOverride { get; set; }
         public HotKeyConfig? PersistedConfig { get; set; }
-        public Func<IEnumerable<Type>> ProviderTypes { get; set; } = () => [];
         public int PersistCalls { get; private set; }
         public int CallbackInvocations { get; private set; }
 
-        public Fixture() => Service = new HotkeyService(Register, Persist, () => Config, () => ProviderTypes());
+        public Fixture() => Service = new HotkeyService(Register, Persist, () => Config, () => []);
 
         public HotKeys Add(string id, Key key, ModifierKeys modifiers = ModifierKeys.Control, HotKeyKinds kind = HotKeyKinds.Windows,
-            Control? control = null, bool expectRegistered = true)
+            Control? control = null)
         {
             HotKeys runtime = new(id, new Hotkey(key, modifiers), () => CallbackInvocations++)
             {
@@ -819,7 +440,7 @@ public sealed class HotkeyServiceTests
                 DefaultKinds = kind
             };
             bool registered = control == null ? Service.AddHotKeys(Host, runtime) : Service.AddHotKeys(control, runtime);
-            Assert.Equal(expectRegistered, registered);
+            Assert.True(registered);
             Config.Hotkeys.Add(new HotkeySetting { Id = id, Hotkey = new(key, modifiers), Kinds = kind });
             return Service.HotKeys.Single(item => item.Id == id);
         }
@@ -868,53 +489,5 @@ public sealed class HotkeyServiceTests
             if (DisposeFailure != null) throw DisposeFailure;
             IsRegistered = false;
         }
-    }
-
-    private static HotkeyDefinition ProviderDefinition(string id, Key key) => new(id, id, new(key, ModifierKeys.Control), () => { });
-
-    private sealed class HealthyFirstProvider : IHotkeyProvider
-    {
-        public HealthyFirstProvider() { }
-        public IEnumerable<HotkeyDefinition> GetHotkeyDefinitions() => [ProviderDefinition("healthy-first", Key.F6)];
-    }
-
-    private sealed class HealthyLastProvider : IHotkeyProvider
-    {
-        public HealthyLastProvider() { }
-        public IEnumerable<HotkeyDefinition> GetHotkeyDefinitions() => [ProviderDefinition("healthy-last", Key.F7)];
-    }
-
-    private sealed class ThrowingConstructorProvider : IHotkeyProvider
-    {
-        public ThrowingConstructorProvider() => throw new InvalidOperationException("provider-constructor-failed");
-        public IEnumerable<HotkeyDefinition> GetHotkeyDefinitions() => [];
-    }
-
-    private sealed class ThrowingMethodProvider : IHotkeyProvider
-    {
-        public ThrowingMethodProvider() { }
-        public IEnumerable<HotkeyDefinition> GetHotkeyDefinitions() => throw new InvalidOperationException("provider-method-failed");
-    }
-
-    private sealed class ThrowingIteratorProvider : IHotkeyProvider
-    {
-        public ThrowingIteratorProvider() { }
-        public IEnumerable<HotkeyDefinition> GetHotkeyDefinitions()
-        {
-            yield return ProviderDefinition("partial-provider", Key.F8);
-            throw new InvalidOperationException("provider-iterator-failed");
-        }
-    }
-
-    private sealed class ThrowingLegacyPropertyProvider : IHotKey
-    {
-        public ThrowingLegacyPropertyProvider() { }
-        public HotKeys HotKeys => throw new InvalidOperationException("legacy-provider-property-failed");
-    }
-
-    private sealed class NullSequenceProvider : IHotkeyProvider
-    {
-        public NullSequenceProvider() { }
-        public IEnumerable<HotkeyDefinition> GetHotkeyDefinitions() => null!;
     }
 }

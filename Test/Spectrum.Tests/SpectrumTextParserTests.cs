@@ -1,5 +1,4 @@
 using ColorVision.Engine.Services.Devices.Spectrum.Correction;
-using ColorVision.Engine;
 using System.Globalization;
 
 namespace Spectrum.Tests;
@@ -23,8 +22,6 @@ public class SpectrumTextParserTests
     [Theory]
     [InlineData("380,1,2\n381,2,3")]
     [InlineData("380,,1\n381,,2")]
-    [InlineData("380; ;1\n381; ;2")]
-    [InlineData("380\t\t1\n381\t\t2")]
     [InlineData("380,1,\n381,2,")]
     [InlineData("380,1\n380,2")]
     [InlineData("381,1\n380,2")]

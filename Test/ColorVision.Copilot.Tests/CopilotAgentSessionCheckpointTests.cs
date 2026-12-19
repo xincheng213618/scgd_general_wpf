@@ -120,29 +120,6 @@ public sealed class CopilotAgentSessionCheckpointTests
     }
 
     [Fact]
-    public void MatchingProjectInstructionsCanResume()
-    {
-        var profile = CreateOpenAiProfile(
-            CopilotVendorType.OpenAI,
-            "https://example.test/v1");
-        var capabilitySnapshot = CopilotCapabilityCatalog.Shared.GetSnapshot();
-        var projectInstructions = CreateProjectInstructions("Keep the runtime contract stable.");
-        var checkpoint = CopilotAgentSessionCheckpoint.Create(
-            profile,
-            "{}",
-            capabilitySnapshot,
-            projectInstructions: projectInstructions);
-
-        var compatibility = checkpoint!.EvaluateFor(
-            profile,
-            capabilitySnapshot,
-            projectInstructions: projectInstructions);
-
-        Assert.Equal(CopilotAgentCheckpointCompatibilityKind.Compatible, compatibility.Kind);
-        Assert.True(compatibility.CanResume);
-    }
-
-    [Fact]
     public void ProjectInstructionDriftRequiresAReplan()
     {
         var profile = CreateOpenAiProfile(
@@ -579,27 +556,6 @@ public sealed class CopilotAgentSessionCheckpointTests
     }
 
     [Fact]
-    public void StandaloneJournalCommitDetachesMutableSourceEvents()
-    {
-        var runId = CopilotAgentTaskEventIds.CreateRunId();
-        var sourceEvents = new List<CopilotAgentTaskEvent>
-        {
-            CreateEvent(1, runId, DateTimeOffset.UtcNow),
-        };
-        var sourceJournal = new CopilotAgentTaskEventJournalSnapshot
-        {
-            Events = sourceEvents,
-        };
-        var conversation = CopilotConversationRecord.CreateEmpty("profile", "Profile");
-
-        Assert.True(conversation.CommitAgentRunState(sourceJournal, checkpoint: null));
-
-        sourceEvents.Clear();
-        Assert.NotSame(sourceJournal, conversation.LatestAgentTaskEventJournal);
-        Assert.Equal(runId, Assert.Single(conversation.CurrentAgentTaskEventJournal!.Events).RunId);
-    }
-
-    [Fact]
     public void CheckpointWithRewrittenEventPayloadCannotReplaceCurrentEvidence()
     {
         var runId = CopilotAgentTaskEventIds.CreateRunId();
@@ -720,28 +676,6 @@ public sealed class CopilotAgentSessionCheckpointTests
         Assert.Same(finalJournal, conversation.CurrentAgentTaskEventJournal);
         Assert.Null(conversation.LatestAgentTaskEventJournal);
         Assert.False(conversation.ShouldSerializeLatestAgentTaskEventJournal());
-    }
-
-    [Fact]
-    public void ContinuationCheckpointUsesPersistedSingleJournalOwner()
-    {
-        var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted([]);
-        var checkpointJournal = journal.Snapshot();
-        journal.RecordStop(CopilotAgentStopReason.Completed);
-        var terminalJournal = journal.Snapshot();
-        var persistedCheckpoint = CreateCheckpoint(checkpointJournal);
-        var conversation = CopilotConversationRecord.CreateEmpty("profile", "Profile");
-        conversation.CommitAgentRunState(terminalJournal, persistedCheckpoint);
-
-        var continuationCheckpoint = conversation.CreateAgentContinuationCheckpoint();
-
-        Assert.NotNull(continuationCheckpoint);
-        Assert.NotSame(persistedCheckpoint, continuationCheckpoint);
-        Assert.Same(conversation.AgentSessionCheckpoint, continuationCheckpoint);
-        Assert.Same(terminalJournal, continuationCheckpoint.TaskEventJournal);
-        Assert.Same(checkpointJournal, persistedCheckpoint.TaskEventJournal);
-        Assert.Null(conversation.LatestAgentTaskEventJournal);
     }
 
     [Fact]
@@ -872,23 +806,6 @@ public sealed class CopilotAgentSessionCheckpointTests
         Assert.True(CopilotAgentTaskEventJournal.AreEquivalent(
             terminalJournal,
             conversation.CurrentAgentTaskEventJournal));
-    }
-
-    [Fact]
-    public void SettingOlderCheckpointDoesNotRegressResumeState()
-    {
-        var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted([]);
-        var olderCheckpoint = CreateCheckpoint(journal.Snapshot());
-        journal.RecordStop(CopilotAgentStopReason.Paused);
-        var newerCheckpoint = CreateCheckpoint(journal.Snapshot());
-        var conversation = CopilotConversationRecord.CreateEmpty("profile", "Profile");
-        conversation.SetAgentSessionCheckpoint(newerCheckpoint);
-
-        Assert.False(conversation.SetAgentSessionCheckpoint(olderCheckpoint));
-
-        Assert.Same(newerCheckpoint, conversation.AgentSessionCheckpoint);
-        Assert.Same(newerCheckpoint.TaskEventJournal, conversation.CurrentAgentTaskEventJournal);
     }
 
     [Fact]

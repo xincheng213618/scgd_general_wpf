@@ -249,13 +249,7 @@ public sealed class AlgorithmOverlayStore
         return applied;
     }
 
-    public void ClearTransient()
-        => ClearTransient(originId: null);
-
     public void ClearTransient(Guid originId)
-        => ClearTransient((Guid?)originId);
-
-    private void ClearTransient(Guid? originId)
     {
         AlgorithmOverlayStoreChange[] changes;
         lock (_sync)
@@ -266,13 +260,7 @@ public sealed class AlgorithmOverlayStore
         RaiseCleared(changes, originId);
     }
 
-    public void ClearPersistent()
-        => ClearPersistent(originId: null);
-
     public void ClearPersistent(Guid originId)
-        => ClearPersistent((Guid?)originId);
-
-    private void ClearPersistent(Guid? originId)
     {
         AlgorithmOverlayStoreChange[] changes;
         lock (_sync)

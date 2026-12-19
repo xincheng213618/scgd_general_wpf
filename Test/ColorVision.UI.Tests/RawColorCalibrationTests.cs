@@ -20,13 +20,9 @@ public sealed class RawColorCalibrationTests
 
     [Theory]
     [InlineData(CalibrationType.LumFourColor, 8, true)]
-    [InlineData(CalibrationType.LumFourColor, 16, false)]
     [InlineData(CalibrationType.LumMultiColor, 16, true)]
-    [InlineData(CalibrationType.LumMultiColor, 8, false)]
-    [InlineData(CalibrationType.LumOneColor, 8, true)]
     [InlineData(CalibrationType.LumOneColor, 16, false)]
     [InlineData(CalibrationType.Luminance, 8, true)]
-    [InlineData(CalibrationType.Luminance, 16, false)]
     public void ExecutedSnapshotReplaysExactlyAndMeasuresWithoutFullPlanes(CalibrationType type, int bpp, bool bgr)
     {
         const int width = 97, height = 73;

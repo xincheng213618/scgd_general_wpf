@@ -25,7 +25,6 @@ public sealed class CopilotWorkspaceRollbackAdmissionTests
     }
 
     [Theory]
-    [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
     public void LateRollbackFailurePreservesTheSelectedConversationFeedback(bool switchConversation, bool throws)

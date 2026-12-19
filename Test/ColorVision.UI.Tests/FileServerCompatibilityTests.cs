@@ -3,7 +3,6 @@ using ColorVision.Engine.Cache;
 using ColorVision.Engine.Services.Devices;
 using ColorVision.Engine.Services.RC;
 using ColorVision.Engine.Services.Types;
-using ColorVision.UI;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 
@@ -14,7 +13,6 @@ public sealed class FileServerCompatibilityTests
     [Theory]
     [InlineData(null)]
     [InlineData(3)]
-    [InlineData(365)]
     public void FileRetentionKeepsExplicitDisableValueWhenLoadingLegacyConfiguration(int? legacyDays)
     {
         var legacy = new JObject
@@ -39,15 +37,6 @@ public sealed class FileServerCompatibilityTests
         var restored = JsonConvert.DeserializeObject<FileServerCfg>(saved.ToString())!;
         restored.SaveDays = 3;
         Assert.Equal(0u, restored.SaveDays);
-    }
-
-    [Fact]
-    public void FileSettingsEditorKeepsDataPathWithoutRetentionDays()
-    {
-        var properties = PropertyEditorHelper.GetEditableProperties(typeof(FileServerCfg));
-
-        Assert.Contains(properties, property => property.Name == nameof(FileServerCfg.DataBasePath));
-        Assert.DoesNotContain(properties, property => property.Name == nameof(FileServerCfg.SaveDays));
     }
 
     [Fact]

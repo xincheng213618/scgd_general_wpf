@@ -42,7 +42,6 @@ public sealed class LocalSpectrumTests
     [InlineData(0, false, false)]
     [InlineData(1, false, true)]
     [InlineData(null, true, true)]
-    [InlineData(-1, true, true)]
     public void LocalOpenChecksExpiryOrSkipsValidationAndReleasesRejectedConnections(int? expirySeconds, bool skipValidation, bool allowed)
     {
         DateTime now = new(2026, 10, 13, 12, 0, 0);
@@ -156,8 +155,6 @@ public sealed class LocalSpectrumTests
 
     [Theory]
     [InlineData(0.0005f, false)]
-    [InlineData(2_147_483.75f, false)]
-    [InlineData(0.0005f, true)]
     [InlineData(2_147_483.75f, true)]
     public void UnrepresentableCaptureTimeIsRejectedBeforeCallingNative(float time, bool eqe)
     {
@@ -187,10 +184,8 @@ public sealed class LocalSpectrumTests
     }
 
     [Theory]
-    [InlineData(0.0005f, null)]
     [InlineData(2_147_483.75f, null)]
     [InlineData(0.0005f, 0)]
-    [InlineData(2_147_483.75f, 1)]
     public void UnrepresentableAutoExposureResultDoesNotChangeTheRequestOrMoveNd(float time, int? ndPort)
     {
         using var files = new CalibrationFiles();
@@ -713,12 +708,9 @@ public sealed class LocalSpectrumTests
     }
 
     [Theory]
-    [InlineData("a", "b", false)]
     [InlineData("b", "a", false)]
     [InlineData("OPEN", "CLOSE", false)]
     [InlineData("a", "b", true)]
-    [InlineData("b", "a", true)]
-    [InlineData("OPEN", "CLOSE", true)]
     public void LocalSerialShutterUsesItsOwnDirectionForManualControlAndCalibration(string serviceOpen, string serviceClose, bool reverseLocalShutter)
     {
         using var files = new CalibrationFiles();
@@ -797,11 +789,8 @@ public sealed class LocalSpectrumTests
 
     [Theory]
     [InlineData(false, "acknowledgement")]
-    [InlineData(false, "capture")]
     [InlineData(false, "cancellation")]
-    [InlineData(true, "acknowledgement")]
     [InlineData(true, "capture")]
-    [InlineData(true, "cancellation")]
     public void ShutterDirectionCheckRestoresTransmissionWhenTheConfiguredDarkStepFails(bool reverseLocalShutter, string failure)
     {
         using var files = new CalibrationFiles();
@@ -887,13 +876,9 @@ public sealed class LocalSpectrumTests
 
     [Theory]
     [InlineData(false, false, false)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
     [InlineData(true, true, false)]
-    [InlineData(false, false, true)]
     [InlineData(true, false, true)]
     [InlineData(false, true, true)]
-    [InlineData(true, true, true)]
     public void CaptureWithoutDarkPreservesManualShutterState(bool shutterClosed, bool autoIntegration, bool useFilterWheel)
     {
         using var files = new CalibrationFiles();

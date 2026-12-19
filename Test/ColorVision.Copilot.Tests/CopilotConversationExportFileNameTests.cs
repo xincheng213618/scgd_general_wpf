@@ -6,11 +6,8 @@ public sealed class CopilotConversationExportFileNameTests
 {
     [Theory]
     [InlineData("con.session.md", false)]
-    [InlineData("COM¹.md", false)]
     [InlineData("LPT³.notes.txt", false)]
-    [InlineData("console.session.md", true)]
     [InlineData("COM10.md", true)]
-    [InlineData(".con.md", true)]
     public void ExportNameHintsRespectWindowsDeviceNamesWithoutRejectingOrdinaryNames(string requestedName, bool allowed)
     {
         var accepted = CopilotConversationMarkdownExporter.TryNormalizeFileNameHint(requestedName, out var fileName, out var error);

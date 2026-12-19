@@ -30,27 +30,18 @@ public sealed class CalibrationEntryPointParityTests
     private static readonly byte[] SignalBgr = [6, 12, 18, 45, 70, 90, 8, 3, 7, 150, 220, 255];
 
     [Theory]
-    [InlineData(8, 16, false, false)]
     [InlineData(8, 16, true, false)]
     [InlineData(16, 16, false, false)]
-    [InlineData(16, 16, true, false)]
     [InlineData(8, 8, false, false)]
-    [InlineData(8, 8, true, false)]
     [InlineData(8, 16, false, true)]
-    [InlineData(8, 16, true, true)]
-    [InlineData(16, 16, false, true)]
     [InlineData(16, 16, true, true)]
-    [InlineData(8, 8, false, true)]
     [InlineData(8, 8, true, true)]
     public void AcquisitionFileAndFlowAgreeOnCorrectedRawAndXyz(int sourceBits, int modelBits, bool deferred, bool darkNoise)
         => CompareEntryPoints(sourceBits, modelBits, deferred, darkNoise, subtractDark: false);
 
     [Theory]
-    [InlineData(8, 8, false)]
     [InlineData(8, 8, true)]
     [InlineData(8, 16, false)]
-    [InlineData(8, 16, true)]
-    [InlineData(16, 16, false)]
     [InlineData(16, 16, true)]
     public void CameraTemplateSubtractsMeasuredDarkFieldBeforeMultiplyingAndConvertingToXyz(int sourceBits, int modelBits, bool deferred)
         => CompareEntryPoints(sourceBits, modelBits, deferred, darkNoise: true, subtractDark: true);

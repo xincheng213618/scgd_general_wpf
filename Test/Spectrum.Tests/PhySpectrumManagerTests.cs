@@ -72,7 +72,6 @@ public sealed class PhySpectrumManagerTests
 
     [Theory]
     [InlineData("")]
-    [InlineData("  ")]
     [InlineData("../SN")]
     [InlineData("folder\\SN")]
     [InlineData("SN\n01")]

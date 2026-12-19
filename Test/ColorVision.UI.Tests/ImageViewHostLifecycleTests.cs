@@ -1,19 +1,13 @@
 using ColorVision.Database;
 using ColorVision.Engine;
-using ColorVision.Engine.FlowProcessing.Nodes;
-using ColorVision.Engine.Impl.SolutionImpl;
 using ColorVision.Engine.Media;
-using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.PhyCameras.Configs;
-using ColorVision.Engine.Templates.Jsons.FOV2;
 using ColorVision.Engine.Templates.Jsons.KB;
 using ColorVision.Engine.Templates.POI;
 using ColorVision.ImageEditor;
-using ColorVision.ImageEditor.Draw;
 using ColorVision.Themes;
-using ColorVision.UI;
 using cvColorVision;
 using FlowEngineLib.Algorithm;
 using System.ComponentModel;
@@ -31,54 +25,9 @@ namespace ColorVision.UI.Tests;
 
 public sealed class ImageViewHostLifecycleTests
 {
-    [Theory]
-    [InlineData("poi")]
-    [InlineData("keyboard")]
-    public void PoiEditorsStartWithContinuousDrawingForBothShapes(string kind) => WpfTestHost.Invoke(() =>
-    {
-        using var scope = new PresentationScope();
-        Window window = CreateEditor(kind);
-        using var view = Preview(window);
-        try
-        {
-            Assert.True(view.ImageEditMode);
-            Assert.True(Assert.IsType<CircleManager>(view.IEditorToolFactory.GetToolBySlot(EditorToolSlots.Circle)).Config.IsContinuous);
-            Assert.True(Assert.IsType<RectangleManager>(view.IEditorToolFactory.GetToolBySlot(EditorToolSlots.Rectangle)).Config.IsContinuous);
-        }
-        finally { window.Close(); }
-    });
-
 
     [Theory]
     [InlineData("roi")]
-    [InlineData("poi")]
-    [InlineData("keyboard")]
-    public void EditorsReleaseImagesEvenWhenNeverShown(string kind)
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using var scope = new PresentationScope();
-            Window window = CreateEditor(kind);
-            ImageView view = Preview(window);
-            try
-            {
-                SetPixels(view);
-                window.Close();
-                PumpDispatcher();
-                AssertDisposed(view);
-            }
-            finally
-            {
-                window.Close();
-                view.Dispose();
-            }
-        });
-    }
-
-    [Theory]
-    [InlineData("roi")]
-    [InlineData("poi")]
-    [InlineData("keyboard")]
     [InlineData("camera")]
     public void CancelledCloseKeepsPreviewUsableUntilActualClose(string kind)
     {

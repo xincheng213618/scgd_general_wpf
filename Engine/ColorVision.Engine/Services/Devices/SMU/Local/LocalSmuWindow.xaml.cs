@@ -52,7 +52,6 @@ public partial class LocalSmuWindow : Window
     private LocalSmuNode? node;
     private LocalSmuCapture? latest;
     private CancellationTokenSource? operation;
-    internal LocalSmuSettings Settings => settings;
 
     private sealed record ReadingRow(int Index, double Source, double? RelativeTimeMs, double Voltage, double Current,
         double? Resistance, int? Status)

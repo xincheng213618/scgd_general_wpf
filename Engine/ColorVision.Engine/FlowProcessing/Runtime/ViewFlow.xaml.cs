@@ -291,10 +291,10 @@ namespace ColorVision.Engine.FlowProcessing
         private void ExecuteNewFlowCommand()
         {
             if (!CanEditFlow) return;
-            FlowNewCommandRouter.Execute(
-                _isStandalone,
-                NewDocument,
-                NewFlow);
+            if (_isStandalone)
+                NewDocument();
+            else
+                NewFlow();
         }
 
         public void DeleteFlow()
@@ -1201,22 +1201,6 @@ namespace ColorVision.Engine.FlowProcessing
             window.Show();
         }
 
-    }
-
-    internal static class FlowNewCommandRouter
-    {
-        public static void Execute(
-            bool isStandalone,
-            Action newDocument,
-            Action newFlow)
-        {
-            ArgumentNullException.ThrowIfNull(newDocument);
-            ArgumentNullException.ThrowIfNull(newFlow);
-            if (isStandalone)
-                newDocument();
-            else
-                newFlow();
-        }
     }
 
     internal static class FlowDocumentReplacementGuard

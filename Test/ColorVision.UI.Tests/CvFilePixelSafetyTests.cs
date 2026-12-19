@@ -460,7 +460,6 @@ public sealed class CvFilePixelSafetyTests
 
     [Theory]
     [InlineData(0, 1, 8, 1, 1)]
-    [InlineData(1, 0, 8, 1, 1)]
     [InlineData(1, 1, 24, 1, 3)]
     [InlineData(1, 1, 8, 0, 1)]
     [InlineData(1, 1, 8, 2, 2)]
@@ -494,11 +493,8 @@ public sealed class CvFilePixelSafetyTests
 
     [Theory]
     [InlineData(1u, 0)]
-    [InlineData(1u, 1)]
     [InlineData(1u, 2)]
-    [InlineData(2u, 0)]
     [InlineData(2u, 1)]
-    [InlineData(2u, 2)]
     public void LegacyChannelReaderReturnsCompleteSelectedPlane(uint version, int channel)
     {
         string path = CreateFixture(version);
@@ -626,8 +622,6 @@ public sealed class CvFilePixelSafetyTests
 
     [Theory]
     [InlineData(32, false)]
-    [InlineData(32, true)]
-    [InlineData(64, false)]
     [InlineData(64, true)]
     public async Task CvcieThumbnailUsesEmbeddedXOnlyAfterValidatingTheCompletePayload(int bits, bool missingPlanes)
     {

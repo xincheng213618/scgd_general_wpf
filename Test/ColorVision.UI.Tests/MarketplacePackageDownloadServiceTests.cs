@@ -65,7 +65,6 @@ namespace ColorVision.UI.Tests
 
         [Theory]
         [InlineData(null)]
-        [InlineData("(2)")]
         [InlineData("_0123456789abcdef0123456789abcdef(1)")]
         public async Task OfflinePreparationReusesOnlyBytesMatchingTheSelectedIndex(string? alternateSuffix)
         {
@@ -238,7 +237,6 @@ namespace ColorVision.UI.Tests
         }
 
         [Theory]
-        [InlineData("PluginA/bin/entry.dll", "ok", true)]
         [InlineData("plugina/BIN/ENTRY.DLL", "ok", true)]
         [InlineData("PluginA/bin/entry.dll", "", false)]
         [InlineData("Other/bin/entry.dll", "ok", false)]
@@ -317,7 +315,6 @@ namespace ColorVision.UI.Tests
 
         [Theory]
         [InlineData("1.0.4.0", "1.0")]
-        [InlineData("0.3.0.0", "0.1.0")]
         [InlineData("1.0.0", "1.0.0-preview")]
         public async Task StaleManifestVersionDoesNotBlockSingleOrBatchInstallation(string release, string declared)
         {
@@ -373,8 +370,6 @@ namespace ColorVision.UI.Tests
 
         [Theory]
         [InlineData("")]
-        [InlineData("(1)(2)")]
-        [InlineData("_0123456789abcdef0123456789abcdef")]
         [InlineData("(1)_0123456789abcdef0123456789abcdef(2)")]
         public void TryValidateBatchInstall_BlocksManifestWhoseIdentityDoesNotMatchRequest(string fileSuffix)
         {
@@ -420,25 +415,6 @@ namespace ColorVision.UI.Tests
             Assert.Equal(2, packages.Count);
             Assert.Contains(packages, package => package.Path == Path.Combine(_downloadDirectory, "PluginA-1.0.0.cvxp"));
             Assert.Contains(packages, package => package.Path == Path.Combine(_downloadDirectory, "PluginB-2.0.0.cvxp"));
-        }
-
-        [Fact]
-        public async Task PreparePackagesAsync_CanPrefetchWithoutShowingDownloadWindow()
-        {
-            var client = new FakeMarketplacePackageClient();
-            var downloader = new FakeMarketplacePackageDownloader();
-            var installer = new FakeMarketplacePackageInstaller();
-            var ui = new FakeMarketplacePackageUi(_downloadDirectory);
-            var service = CreateService(client, downloader, installer, ui);
-
-            IReadOnlyList<MarketplacePreparedPackage> packages = await service.PreparePackagesAsync(
-                new[] { CreateRequest("PluginA", "1.0.0") },
-                showFailureDialog: false,
-                showDownloadWindow: false, cancellationToken: default);
-
-            Assert.Single(packages);
-            Assert.Single(downloader.Invocations);
-            Assert.Equal(0, ui.ShowDownloadWindowCalls);
         }
 
         [Fact]

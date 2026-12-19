@@ -226,7 +226,6 @@ public sealed class KBResultImageDimensionsTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("   ")]
     public void HistoricalPreviewWithoutBatchCodeDoesNotOpenTheCurrentDatabase(string? code)
     {

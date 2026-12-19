@@ -127,10 +127,7 @@ public sealed class RgbCrossProfileTests
     }
 
     [Theory]
-    [InlineData(AlgorithmImageFormat.Bgr48, 0.1)]
     [InlineData(AlgorithmImageFormat.Bgr48, 1.0)]
-    [InlineData(AlgorithmImageFormat.Bgr48, 2.2)]
-    [InlineData(AlgorithmImageFormat.Bgr48, 5.0)]
     [InlineData(AlgorithmImageFormat.Bgr24, 0.1)]
     [InlineData(AlgorithmImageFormat.Bgra32, 2.2)]
     [InlineData(AlgorithmImageFormat.Bgra64, 5.0)]

@@ -40,7 +40,6 @@ public partial class SearchControl : UserControl
     }
 
     public event EventHandler? Closed;
-    internal SearchPaletteViewModel Model => _model;
 
     public void Open(IInputElement? commandTarget, Window? commandOwner = null, Func<bool>? isCommandContextCurrent = null)
     {

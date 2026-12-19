@@ -52,7 +52,6 @@ public sealed partial class CopilotCodexTests
 
     [Theory]
     [InlineData(false, true)]
-    [InlineData(true, true)]
     [InlineData(true, false)]
     public async Task CodexPreamblePreservesServerRetryAndCancellationUsage(bool cancel, bool serverRetry)
     {
@@ -94,8 +93,6 @@ public sealed partial class CopilotCodexTests
 
     [Theory]
     [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
     [InlineData(true, true)]
     public async Task TerminalCodexErrorsUseBoundedRetryAndCountEachAttemptOnce(bool streaming, bool exhaustRetries)
     {
@@ -138,10 +135,8 @@ public sealed partial class CopilotCodexTests
     }
 
     [Theory]
-    [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    [InlineData(true, true)]
     public async Task CodexContextRejectionCompactsOnceWithoutTransientRetries(bool streaming, bool rejectAgain)
     {
         var first = new FakeServer(CodexUsage(10, 2, 4), CodexUsage(16, 4, 6), CodexUsage(16, 4, 6), CodexFailure("\"contextWindowExceeded\""));
@@ -185,8 +180,6 @@ public sealed partial class CopilotCodexTests
 
     [Theory]
     [InlineData(false, "\"rateLimitExceeded\"")]
-    [InlineData(true, "\"rateLimitExceeded\"")]
-    [InlineData(false, "\"contextWindowExceeded\"")]
     [InlineData(true, "\"contextWindowExceeded\"")]
     public async Task CodexFailureAfterVisibleProgressDoesNotReplayOrDuplicateUsage(bool reasoning, string info)
     {

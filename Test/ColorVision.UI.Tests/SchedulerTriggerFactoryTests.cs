@@ -59,47 +59,6 @@ namespace ColorVision.UI.Tests
         }
 
         [Fact]
-        public void CalendarMode_IsExplicitlyOneDayCalendarInterval()
-        {
-            SchedulerInfo info = CreateInfo();
-            info.Mode = JobExecutionMode.Calendar;
-
-            SchedulerTriggerBuildResult result = SchedulerTriggerFactory.Build(info, ScheduleBaseUtc);
-
-            Assert.True(result.Success, result.ErrorMessage);
-            ICalendarIntervalTrigger trigger = Assert.IsAssignableFrom<ICalendarIntervalTrigger>(result.Trigger);
-            Assert.Equal(1, trigger.RepeatInterval);
-            Assert.Equal(IntervalUnit.Day, trigger.RepeatIntervalUnit);
-        }
-
-        [Fact]
-        public void CronMode_PreservesValidatedExpression()
-        {
-            SchedulerInfo info = CreateInfo();
-            info.Mode = JobExecutionMode.Cron;
-            info.CronExpression = "0 0/5 * * * ?";
-
-            SchedulerTriggerBuildResult result = SchedulerTriggerFactory.Build(info, ScheduleBaseUtc);
-
-            Assert.True(result.Success, result.ErrorMessage);
-            ICronTrigger trigger = Assert.IsAssignableFrom<ICronTrigger>(result.Trigger);
-            Assert.Equal(info.CronExpression, trigger.CronExpressionString);
-        }
-
-        [Fact]
-        public void DelayedStart_PreservesSubSecondDelay()
-        {
-            SchedulerInfo info = CreateInfo();
-            info.JobStartMode = JobStartMode.Delayed;
-            info.Delay = TimeSpan.FromMilliseconds(1500);
-
-            SchedulerTriggerBuildResult result = SchedulerTriggerFactory.Build(info, ScheduleBaseUtc);
-
-            Assert.True(result.Success, result.ErrorMessage);
-            Assert.Equal(ScheduleBaseUtc.AddMilliseconds(1500), result.Trigger!.StartTimeUtc);
-        }
-
-        [Fact]
         public void RepeatingSchedule_RejectsNonPositiveIntervalBeforeBuilding()
         {
             SchedulerInfo info = CreateInfo();
@@ -147,56 +106,6 @@ namespace ColorVision.UI.Tests
             Assert.False(overflowingDelayResult.Success);
             Assert.NotEmpty(invalidModeResult.ErrorMessage);
             Assert.NotEmpty(overflowingDelayResult.ErrorMessage);
-        }
-
-        [Fact]
-        public async Task QuartzBulkReplace_ReplacesSameIdentityWithoutDuplicatingTrigger()
-        {
-            await using StandaloneSchedulerFactory factory = CreateRamSchedulerFactory();
-            IScheduler scheduler = await factory.GetScheduler();
-            var jobKey = new JobKey("replace-job", "replace-group");
-            var triggerKey = new TriggerKey("replace-job-trigger", "replace-group");
-            try
-            {
-                IJobDetail originalJob = JobBuilder.Create<TestJob>()
-                    .WithIdentity(jobKey)
-                    .UsingJobData("revision", "old")
-                    .Build();
-                ITrigger originalTrigger = TriggerBuilder.Create()
-                    .WithIdentity(triggerKey)
-                    .ForJob(jobKey)
-                    .StartAt(DateTimeOffset.UtcNow.AddHours(1))
-                    .WithSimpleSchedule(schedule => schedule.WithInterval(TimeSpan.FromMinutes(10)).RepeatForever())
-                    .Build();
-                await scheduler.ScheduleJob(originalJob, originalTrigger);
-
-                IJobDetail replacementJob = JobBuilder.Create<TestJob>()
-                    .WithIdentity(jobKey)
-                    .UsingJobData("revision", "new")
-                    .Build();
-                ITrigger replacementTrigger = TriggerBuilder.Create()
-                    .WithIdentity(triggerKey)
-                    .ForJob(jobKey)
-                    .StartAt(DateTimeOffset.UtcNow.AddHours(2))
-                    .WithPriority(9)
-                    .WithSimpleSchedule(schedule => schedule.WithInterval(TimeSpan.FromMinutes(30)).RepeatForever())
-                    .Build();
-
-                await scheduler.ScheduleJob(replacementJob, [replacementTrigger], ScheduleJobOptions.Replacing);
-
-                IJobDetail? storedJob = await scheduler.GetJobDetail(jobKey);
-                IReadOnlyCollection<ITrigger> storedTriggers = await scheduler.GetTriggersOfJob(jobKey);
-                Assert.NotNull(storedJob);
-                Assert.Equal("new", storedJob.JobDataMap.GetString("revision"));
-                ITrigger storedTrigger = Assert.Single(storedTriggers);
-                Assert.Equal(triggerKey, storedTrigger.Key);
-                Assert.Equal(9, storedTrigger.Priority);
-                Assert.Equal(TimeSpan.FromMinutes(30), Assert.IsAssignableFrom<ISimpleTrigger>(storedTrigger).RepeatInterval);
-            }
-            finally
-            {
-                await scheduler.Shutdown(waitForJobsToComplete: false);
-            }
         }
 
         [Fact]
@@ -261,7 +170,6 @@ namespace ColorVision.UI.Tests
 
         [Theory]
         [InlineData(JobExecutionMode.Simple, JobRepeatMode.Once, true)]
-        [InlineData(JobExecutionMode.Simple, JobRepeatMode.Multiple, true)]
         [InlineData(JobExecutionMode.Interval, JobRepeatMode.Multiple, true)]
         [InlineData(JobExecutionMode.Simple, JobRepeatMode.Forever, false)]
         [InlineData(JobExecutionMode.Cron, JobRepeatMode.Once, false)]

@@ -29,26 +29,6 @@ namespace ColorVision.UI.Plugins
             return !string.IsNullOrWhiteSpace(pluginId) && RetiredPluginIds.Contains(pluginId);
         }
 
-        internal static bool ShouldSkipPlugin(IEnumerable<string>? skipOncePluginIds, string? manifestId, string? directoryName)
-        {
-            if (skipOncePluginIds == null)
-                return false;
-
-            foreach (string pluginId in skipOncePluginIds)
-            {
-                if (string.IsNullOrWhiteSpace(pluginId))
-                    continue;
-
-                if (string.Equals(pluginId, manifestId, StringComparison.OrdinalIgnoreCase) ||
-                    string.Equals(pluginId, directoryName, StringComparison.OrdinalIgnoreCase))
-                {
-                    return true;
-                }
-            }
-
-            return false;
-        }
-
         internal static bool IsPluginAssemblyAvailable([NotNullWhen(true)] string? dllPath)
         {
             return !string.IsNullOrWhiteSpace(dllPath) && File.Exists(dllPath);

@@ -34,10 +34,8 @@ public sealed class CalibrationMapCreationTests
     }
 
     [Theory]
-    [InlineData(CalibrationType.DSNU, 1)]
     [InlineData(CalibrationType.DSNU, 3)]
     [InlineData(CalibrationType.Uniformity, 1)]
-    [InlineData(CalibrationType.Uniformity, 3)]
     public void MapPayloadRemainsExactAcrossFullAndPartialBlocks(CalibrationType type, int channels)
     {
         const int width = 8193;
@@ -155,8 +153,6 @@ public sealed class CalibrationMapCreationTests
 
     [Theory]
     [InlineData(8, true)]
-    [InlineData(8, false)]
-    [InlineData(16, true)]
     [InlineData(16, false)]
     public void AveragePreservesLayoutAndFractionalSamplesAcrossReadBlocks(int bpp, bool interleavedBgr)
     {

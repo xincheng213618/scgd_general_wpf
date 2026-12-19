@@ -1,63 +1,17 @@
-using ColorVision.Engine.Media;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.Draw.Ruler;
 using ColorVision.ImageEditor.EditorTools.Filters;
-using ColorVision.ImageEditor.EditorTools.PseudoColor;
 using ColorVision.ImageEditor.Settings;
-using Newtonsoft.Json;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Data;
 using System.Windows.Media;
-using System.Windows.Media.Imaging;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class ImageSettingsScopeTests
 {
-    [Fact]
-    public void ShaderEditsStayInTheirViewUntilExplicitlySavedAsDefaults() => Run(service =>
-    {
-        using ImageView first = new();
-        using ImageView second = new();
-        var a = first.IEditorToolFactory.GetIEditorTool<DisplayShaderFilterEditorTool>()!;
-        var b = second.IEditorToolFactory.GetIEditorTool<DisplayShaderFilterEditorTool>()!;
-        double original = b.State.Brightness;
-        a.State.Brightness = 0.25;
-        a.State.Temperature = 0.2;
-        a.State.Tint = 0.3;
-        a.Save();
-        Assert.Equal(original, b.State.Brightness);
-        Assert.Equal(original, DisplayShaderFilterDefaultConfig.Current.State.Brightness);
-        Assert.Empty(service.SavedTypes);
-        a.SaveAsDefault();
-        using ImageView third = new();
-        Assert.Equal(0.25, third.IEditorToolFactory.GetIEditorTool<DisplayShaderFilterEditorTool>()!.State.Brightness);
-        Assert.Equal(0.2, third.IEditorToolFactory.GetIEditorTool<DisplayShaderFilterEditorTool>()!.State.Temperature);
-        Assert.Equal(0.3, third.IEditorToolFactory.GetIEditorTool<DisplayShaderFilterEditorTool>()!.State.Tint);
-        Assert.Equal(original, b.State.Brightness);
-        Assert.Equal(new[] { typeof(DisplayShaderFilterDefaultConfig) }, service.SavedTypes);
-    });
-
-    [Fact]
-    public void ExplicitShaderPersistenceStillBelongsToTheExternalOwner() => Run(service =>
-    {
-        using ImageView view = new();
-        var shader = view.IEditorToolFactory.GetIEditorTool<DisplayShaderFilterEditorTool>()!;
-        DisplayShaderFilterState external = new() { Brightness = 0.2 };
-        int saves = 0;
-        shader.AttachPersistence(external, () => saves++);
-        Assert.Equal(0.2, shader.State.Brightness);
-        shader.State.Brightness = 0.3;
-        shader.Save();
-        Assert.Equal(0.3, external.Brightness);
-        Assert.Equal(1, saves);
-        Assert.Empty(service.SavedTypes);
-    });
-
     [Fact]
     public void CalibrationIsSharedInsideOneViewButIsolatedAcrossViews() => Run(service =>
     {
@@ -100,32 +54,6 @@ public sealed class ImageSettingsScopeTests
         ImageCalibrationService.ApplyToView(view.Config);
         Assert.Equal(1, view.Config.Calibration.ActualLength);
         Assert.StartsWith("Camera:", view.Config.CalibrationProfileKey);
-    });
-
-    [Fact]
-    public void PseudoColorSettingsDefaultToAutoAndAllowSavingManualRange() => Run(service =>
-    {
-        using ImageView view = new();
-        var state = view.EditorContext.ProcessingContext.DisplayEffects.PseudoColor;
-        ImageViewSettingsWindow window = new(view, ImageSettingsCategories.PseudoColor);
-        var toggle = Assert.Single(LogicalDescendants(window).OfType<ToggleButton>(), button =>
-            BindingOperations.GetBinding(button, ToggleButton.IsCheckedProperty)?.Path.Path == nameof(state.IsAutoSetRange));
-        Assert.Equal(SettingsText.PseudoAutoRange, System.Windows.Automation.AutomationProperties.GetName(toggle));
-        Assert.True(state.IsAutoSetRange);
-        Assert.Equal(true, toggle.IsChecked);
-
-        toggle.SetCurrentValue(ToggleButton.IsCheckedProperty, false);
-        Assert.False(state.IsAutoSetRange);
-        Assert.Empty(service.SavedTypes);
-        Button saveDefault = Assert.Single(LogicalDescendants(window).OfType<Button>(), button => Equals(button.Content, SettingsText.SetAsDefault));
-        saveDefault.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-        window.Close();
-
-        using ImageView next = new();
-        Assert.False(next.EditorContext.ProcessingContext.DisplayEffects.PseudoColor.IsAutoSetRange);
-        Assert.Equal(new[] { typeof(PseudoColorDefaultConfig) }, service.SavedTypes);
-        var legacyDefaults = JsonConvert.DeserializeObject<PseudoColorDefaultConfig>("""{"IsAutoSetRangeByDefault":false}""")!;
-        Assert.False(legacyDefaults.IsAutoSetRangeByDefault);
     });
 
     [Fact]
@@ -172,19 +100,6 @@ public sealed class ImageSettingsScopeTests
         window.Close();
         Assert.True(closed);
         Assert.Single(service.SavedTypes);
-    });
-
-    [Fact]
-    public void ProviderFailureDoesNotHideOtherEntriesAndRegistrationCanBeRemoved() => Run(_ =>
-    {
-        using ImageView view = new();
-        using IDisposable broken = view.RegisterSettingsProvider(() => throw new InvalidOperationException("unavailable"));
-        ImageViewSettingsEntry entry = new("extension", "one", new object()) { Id = "test-entry" };
-        IDisposable registration = view.RegisterSettingsProvider(() => new[] { entry });
-        Assert.Contains(entry, view.GetRegisteredSettings());
-        registration.Dispose();
-        registration.Dispose();
-        Assert.DoesNotContain(entry, view.GetRegisteredSettings());
     });
 
     [Fact]

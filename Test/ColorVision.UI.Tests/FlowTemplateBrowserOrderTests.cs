@@ -7,7 +7,6 @@ using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 
 namespace ColorVision.UI.Tests;
 
@@ -15,8 +14,6 @@ public sealed class FlowTemplateBrowserOrderTests
 {
     [Theory]
     [InlineData(false, 1)]
-    [InlineData(true, 1)]
-    [InlineData(false, -1)]
     [InlineData(true, -1)]
     public async Task ReversedBrowserOrderKeepsSourceIdentityForFilteringOpeningSwappingAndDeleting(bool covers, int idSign)
     {

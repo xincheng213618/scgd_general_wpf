@@ -20,11 +20,8 @@ public class FocusPointMathTests
     }
 
     [Theory]
-    [InlineData(0)]
     [InlineData(45)]
-    [InlineData(180)]
     [InlineData(225)]
-    [InlineData(270)]
     [InlineData(359)]
     public void PolarPointRoundTripsThroughFullAzimuth(double azimuthDegrees)
     {

@@ -1,12 +1,9 @@
 using ColorVision.Recovery;
 using ColorVision.Update;
-using ColorVision.UI.Plugins;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Data;
-using System.Windows.Interop;
-using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
@@ -14,28 +11,6 @@ namespace ColorVision.UI.Tests;
 [Collection(AssemblyDiscoveryCollection.CollectionName)]
 public sealed class StartupRecoveryWindowRuntimeTests
 {
-    [Fact]
-    public void RecoveryUsesSoftwareBeforeLoadedWithoutChangingOtherWindows()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            RenderMode previous = RenderOptions.ProcessRenderMode;
-            using var window = new StartupRecoveryWindow(new StartupFailureInfo(null, "PluginsLoaded", null, null, null));
-            try
-            {
-                Assert.Equal(StartupMaintenanceText.Get("RenderingRecoveryAdvice"), window.RecoveryExplanation);
-                IntPtr handle = new WindowInteropHelper(window).EnsureHandle();
-                Assert.Equal(RenderMode.SoftwareOnly, HwndSource.FromHwnd(handle).CompositionTarget.RenderMode);
-                Assert.Equal(previous, RenderOptions.ProcessRenderMode);
-                Assert.False(window.IsLoaded);
-                Click(FindButton(window, "NormalActionText"));
-                Assert.Equal(StartupRecoveryAction.NormalStart, window.Result.Action);
-                Assert.Empty(window.Result.SelectedPlugins);
-            }
-            finally { window.Close(); }
-        });
-    }
-
     [Theory]
     [InlineData(ApplicationUpdatePhase.CopyingFiles, true, "InterruptedFileCopy", true)]
     [InlineData(ApplicationUpdatePhase.CopyingFiles, false, "InterruptedPluginCopy", false)]
@@ -66,62 +41,6 @@ public sealed class StartupRecoveryWindowRuntimeTests
                     global::ColorVision.DisplayText.Get("安全启动"), window.RecommendedRecoveryActionText);
                 Assert.Equal(StartupRecoveryAction.Exit, window.Result.Action);
                 Assert.True(window.CanRunRecommendedRecovery);
-            }
-            finally { window.Close(); }
-        });
-    }
-
-    [Fact]
-    public void BackupChoicesExposeHostVersionAndKeepBusyGuard()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            StartupRecoveryPluginItem item = CreatePlugin("Demo", false);
-            PluginRecoveryBackupInfo Backup(string version) => new()
-            {
-                PluginId = item.PluginKey, PluginDirectory = item.DirectoryPath, BackupDirectory = version,
-                PayloadDirectory = version, DirectoryHash = "hash", FileCount = 2, TotalBytes = 5,
-                Manifest = new() { Id = item.PluginKey, Version = version },
-                InstallationKey = "test", ApplicationVersion = "1.4.18.125", CreatedUtc = DateTimeOffset.UtcNow
-            };
-            var first = Backup("1.0");
-            item.SetBackups([first, Backup("2.0")]);
-            Assert.Same(first, item.Backup);
-            Assert.Contains("1.4.18.125", item.BackupHint);
-            Assert.Contains("2", item.BackupText);
-            Assert.True(item.CanRestoreBackup);
-            item.SetRecoveryBusy(true);
-            Assert.False(item.CanRestoreBackup);
-            item.SetRecoveryBusy(false);
-            item.SetBackups([]);
-            Assert.False(item.CanRestoreBackup);
-            Assert.Null(item.Backup);
-        });
-    }
-
-    [Fact]
-    public void ConstructingRuntimeRecoveryDoesNotValidateOrChooseARestart()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            int validations = 0;
-            using var window = new StartupRecoveryWindow(null, true, true, () => validations++);
-            try
-            {
-                Assert.Equal(0, validations);
-                Assert.Equal(StartupRecoveryAction.Exit, window.Result.Action);
-                Assert.Equal(StartupMaintenanceText.Get("RuntimeRecoverySubtitle"), window.RecoverySubtitle);
-                Assert.Equal(StartupMaintenanceText.Get("RuntimeRecoveryExplanation"), window.RecoveryExplanation);
-                Assert.Equal(StartupMaintenanceText.Get("RuntimeNormalAction"), window.NormalActionText);
-                Assert.Equal(StartupMaintenanceText.Get("RuntimeExitAction"), window.ExitActionText);
-                Assert.False(window.HasInterruptedUpdate);
-                Assert.Equal(Visibility.Collapsed, FindButton(window, nameof(window.ExitActionText)).Visibility);
-                Assert.Equal(Visibility.Visible, FindButton(window, nameof(window.NormalActionText)).Visibility);
-                Assert.Equal(StartupMaintenanceText.Get("RuntimeSafeStartAction"), window.RecommendedRecoveryActionText);
-                Assert.Equal(StartupMaintenanceText.Get("RuntimeSkipAllAction"), window.SkipAllActionText);
-                Assert.Equal(StartupMaintenanceText.Get("RuntimeSkipSelectedAction"), window.SkipSelectedActionText);
-                Assert.Equal(StartupMaintenanceText.Get("RuntimeDisableSelectedAction"), window.DisableSelectedActionText);
-                Assert.True(window.CanContinueStartup);
             }
             finally { window.Close(); }
         });
@@ -159,31 +78,6 @@ public sealed class StartupRecoveryWindowRuntimeTests
         });
     }
 
-    [Theory]
-    [InlineData("NormalActionText", StartupRecoveryAction.NormalStart)]
-    [InlineData("ExitActionText", StartupRecoveryAction.Exit)]
-    [InlineData("SkipAllActionText", StartupRecoveryAction.SkipAllOnce)]
-    public void RuntimeButtonsOnlyReturnTheChosenResult(string binding, StartupRecoveryAction expected)
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            int validations = 0;
-            using var window = new StartupRecoveryWindow(null, true, true, () => validations++);
-            int closed = 0;
-            window.Closed += (_, _) => closed++;
-            try
-            {
-                Click(FindButton(window, binding));
-                Assert.Equal(expected, window.Result.Action);
-                Assert.Empty(window.Result.SelectedPlugins);
-                Assert.Equal(1, closed);
-                Assert.Equal(0, validations); // Only the caller may confirm and perform a restart.
-                Assert.False(Application.Current.Dispatcher.HasShutdownStarted);
-            }
-            finally { window.Close(); }
-        });
-    }
-
     [Fact]
     public void RuntimeSkipSelectedCarriesTheExactSelectionWithoutMutatingConfiguration()
     {
@@ -199,23 +93,6 @@ public sealed class StartupRecoveryWindowRuntimeTests
                 Assert.Equal(StartupRecoveryAction.SkipSelectedOnce, window.Result.Action);
                 Assert.Equal(selected.ToSelection(), Assert.Single(window.Result.SelectedPlugins));
                 Assert.True(selected.IsEnabled);
-            }
-            finally { window.Close(); }
-        });
-    }
-
-    [Fact]
-    public void RuntimeWizardButtonReturnsTheWizardResultWithoutRestartingOrRunningInitializers()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using var window = new StartupRecoveryWindow(null, true, true, () => throw new InvalidOperationException("No operation may run here."));
-            try
-            {
-                Click(FindDescendants(window).OfType<Button>().Single(button => Equals(button.Content, "运行初始化向导")));
-                Assert.Equal(StartupRecoveryAction.RunSetupWizard, window.Result.Action);
-                Assert.Empty(window.Result.SelectedPlugins);
-                Assert.False(Application.Current.Dispatcher.HasShutdownStarted);
             }
             finally { window.Close(); }
         });

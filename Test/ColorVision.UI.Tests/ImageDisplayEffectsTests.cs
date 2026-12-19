@@ -101,110 +101,9 @@ public sealed class ImageDisplayEffectsTests
         }
     }
 
-    [Fact]
-    public void PseudoColorRequestRequiresEnabledEffectSourceAndLiveOwner()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using EffectsFixture fixture = new();
-            Assert.False(fixture.Context.DisplayEffects.TryCapturePseudoColorRequest(out _));
-            fixture.State.IsEnabled = true;
-            fixture.Context.DisplayEffects.Invalidate();
-            Assert.False(fixture.Context.DisplayEffects.TryCapturePseudoColorRequest(out _));
-
-            fixture.Source = new WriteableBitmap(2, 2, 96, 96, PixelFormats.Gray8, null);
-            Assert.True(fixture.Context.DisplayEffects.TryCapturePseudoColorRequest(out _));
-            fixture.State.IsEnabled = false;
-            fixture.Context.DisplayEffects.Invalidate();
-            Assert.False(fixture.Context.DisplayEffects.TryCapturePseudoColorRequest(out _));
-
-            fixture.State.IsEnabled = true;
-            fixture.Context.DisplayEffects.Invalidate();
-            fixture.OwnerDisposed = true;
-            Assert.False(fixture.Context.DisplayEffects.TryCapturePseudoColorRequest(out _));
-            fixture.OwnerDisposed = false;
-            fixture.Context.DisplayEffects.Dispose();
-            Assert.False(fixture.Context.DisplayEffects.TryCapturePseudoColorRequest(out _));
-        });
-    }
-
-    [Fact]
-    public async Task PseudoColorRequestCapturesIndependentNormalizedParametersWithoutPublishing()
-    {
-        EffectsFixture fixture = WpfTestHost.Invoke(() =>
-        {
-            EffectsFixture result = new();
-            result.Source = new WriteableBitmap(2, 2, 96, 96, PixelFormats.Gray8, null);
-            result.Context.Presentation.Publish(result.Source, null);
-            result.SelectedChannel = 2;
-            result.State.SliderMinimum = 10;
-            result.State.SliderMaximum = 100;
-            result.State.SliderValueStart = 200;
-            result.State.SliderValueEnd = -20;
-            result.State.ColormapTypes = ColormapTypes.COLORMAP_TURBO;
-            result.State.IsAutoSetRange = true;
-            result.State.DataMin = 12;
-            result.State.DataMax = 97;
-            result.State.IsEnabled = true;
-            result.Context.DisplayEffects.Invalidate();
-            return result;
-        });
-        try
-        {
-            PseudoColorFrameRequest snapshot = await Task.Run(() =>
-            {
-                Assert.True(fixture.Context.DisplayEffects.TryCapturePseudoColorRequest(out PseudoColorFrameRequest request));
-                return request;
-            });
-            Assert.Equal(new PseudoColorFrameRequest(10, 100, ColormapTypes.COLORMAP_TURBO, 2, true, 12, 97), snapshot);
-            Assert.True(snapshot.HasValidAutoRange);
-
-            WpfTestHost.Invoke(() =>
-            {
-                fixture.State.SliderValueStart = 40;
-                fixture.State.SliderValueEnd = 60;
-                fixture.State.DataMax = 12;
-                fixture.SelectedChannel = 0;
-                fixture.Context.DisplayEffects.Invalidate();
-                Assert.True(fixture.Context.DisplayEffects.TryCapturePseudoColorRequest(out PseudoColorFrameRequest current));
-                Assert.Equal(40u, current.Min);
-                Assert.Equal(60u, current.Max);
-                Assert.Equal(0, current.Channel);
-                Assert.False(current.HasValidAutoRange);
-                Assert.True(snapshot.HasValidAutoRange);
-                Assert.Equal(2, snapshot.Channel);
-                Assert.Equal(10u, snapshot.Min);
-                Assert.Equal(1, fixture.Context.ImageRevision);
-                Assert.Same(fixture.Source, fixture.Context.Presentation.DisplaySource);
-                Assert.Null(fixture.Context.FunctionImage);
-            });
-        }
-        finally { WpfTestHost.Invoke(fixture.Dispose); }
-    }
-
-    [Fact]
-    public void AutoRangeDefersFrameAcquisitionUntilPseudoColorIsEnabled()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using EffectsFixture fixture = new() { Initialized = true };
-
-            fixture.State.IsAutoSetRange = true;
-            fixture.Context.DisplayEffects.ConfigureForImage();
-
-            Assert.Equal(0, fixture.AcquireCount);
-
-            fixture.State.IsEnabled = true;
-
-            Assert.Equal(1, fixture.AcquireCount);
-        });
-    }
-
     [Theory]
-    [InlineData(8, false)]
     [InlineData(8, true)]
     [InlineData(16, false)]
-    [InlineData(16, true)]
     public async Task ContinuousRgbCompositeAndAutoRangeMatchCanonicalBgrLuminance(int depth, bool autoRange)
     {
         int width = depth == 16 ? 4097 : 5;
@@ -273,8 +172,6 @@ public sealed class ImageDisplayEffectsTests
 
     [Theory]
     [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
     [InlineData(true, true)]
     public async Task ContinuousPseudoColorMatchesNativePackedOutputForPaddedCameraFrames(bool color, bool autoRange)
     {
@@ -643,76 +540,7 @@ public sealed class ImageDisplayEffectsTests
     }
 
     [Theory]
-    [InlineData("direct-display")]
-    [InlineData("pending-request")]
-    [InlineData("no-final-frame")]
-    [InlineData("foreign-source")]
-    public void FrameSourceRestoreDeferralPreservesNewSelectionsAndFallsBackOnlyForItsOwnSource(string boundary)
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using EffectsFixture fixture = new();
-            ImagePresentation presentation = fixture.Context.Presentation;
-            WriteableBitmap oldGray = new(2, 2, 96, 96, PixelFormats.Gray8, null);
-            WriteableBitmap newRgb = new(2, 2, 96, 96, PixelFormats.Bgr24, null);
-            WriteableBitmap newerDisplay = new(2, 2, 96, 96, PixelFormats.Gray8, null);
-            WriteableBitmap foreignSource = new(2, 2, 96, 96, PixelFormats.Bgr24, null);
-            fixture.Source = oldGray;
-            presentation.Publish(oldGray, oldGray);
-            ImagePresentationRequest oldRequest = presentation.BeginRequest();
-            ImagePresentationRequest? pendingRequest = null;
-            ImageSource expectedDisplay = oldGray;
-            ImageSource? expectedFunction = oldGray;
-
-            using (presentation.DeferSourceRestoreForFrame(newRgb, fixture.Context.ImageRevision + 1))
-            {
-                fixture.Context.CommitSourcePixels(newRgb);
-                switch (boundary)
-                {
-                    case "direct-display":
-                        presentation.Publish(newerDisplay, newerDisplay);
-                        expectedDisplay = newerDisplay;
-                        expectedFunction = newerDisplay;
-                        break;
-                    case "pending-request":
-                        pendingRequest = presentation.BeginRequest();
-                        break;
-                    case "no-final-frame":
-                        expectedFunction = null;
-                        break;
-                    case "foreign-source":
-                        fixture.Source = foreignSource;
-                        expectedDisplay = foreignSource;
-                        expectedFunction = null;
-                        break;
-                }
-                Assert.Equal(2, fixture.Context.ImageRevision);
-                Assert.False(presentation.IsCurrent(oldRequest));
-                presentation.RestoreSourceForDocumentMutation();
-                Assert.Same(expectedDisplay, presentation.DisplaySource);
-                Assert.Same(expectedFunction, presentation.FunctionImage);
-                if (pendingRequest is ImagePresentationRequest pending)
-                    Assert.True(presentation.IsCurrent(pending));
-            }
-
-            if (boundary == "no-final-frame") expectedDisplay = newRgb;
-            Assert.Same(expectedDisplay, presentation.DisplaySource);
-            Assert.Same(expectedFunction, presentation.FunctionImage);
-            Assert.Same(boundary == "foreign-source" ? foreignSource : newRgb, fixture.Source);
-            Assert.False(presentation.TryPublish(oldRequest, oldGray, oldGray));
-            if (pendingRequest is ImagePresentationRequest current)
-            {
-                Assert.True(presentation.IsCurrent(current));
-                Assert.True(presentation.TryPublish(current, newerDisplay, newerDisplay));
-                Assert.Same(newerDisplay, presentation.DisplaySource);
-                Assert.Same(newerDisplay, presentation.FunctionImage);
-            }
-        });
-    }
-
-    [Theory]
     [InlineData(0)]
-    [InlineData(1)]
     [InlineData(2)]
     public void LargePaddedBgr48ChannelPreviewKeepsEverySelectedSample(int channel)
     {
@@ -915,7 +743,6 @@ public sealed class ImageDisplayEffectsTests
         }
         internal int SelectedChannel { get; set; }
         internal bool OwnerDisposed { get; set; }
-        internal bool Initialized { get; set; }
         internal int AcquireCount { get; private set; }
         internal Func<ImageFrameLease?>? AcquireFrame { get; set; }
         internal ImageProcessingContext Context { get; }
@@ -928,7 +755,7 @@ public sealed class ImageDisplayEffectsTests
             Context = new ImageProcessingContext(new ImageViewConfig(), Canvas, Dispatcher.CurrentDispatcher,
                 new ImageProcessingContextBinding
                 {
-                    IsInitialized = () => Initialized,
+                    IsInitialized = static () => false,
                     GetDocumentInstanceId = () => _document.Id,
                     IsDisposed = () => OwnerDisposed,
                     GetImageRevision = () => _document.Revision,

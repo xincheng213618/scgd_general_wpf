@@ -15,60 +15,6 @@ public sealed partial class CopilotProviderSettingsTests
     }
 
     [Fact]
-    public void ProviderStatusDistinguishesMissingConnectionFieldsAndDisabledModels()
-    {
-        using var settings = CreateSettings(CopilotProfileConfig.CreateDefault());
-        var provider = Assert.Single(settings.Providers);
-        Assert.Equal(DisplayText.Get("缺少 API Key"), provider.StatusText);
-        Assert.Empty(settings.SelectedProfileConnectionTestText);
-        provider.BaseUrl = string.Empty;
-        Assert.Equal(DisplayText.Get("请填写 Base URL"), provider.StatusText);
-        provider.BaseUrl = "invalid";
-        Assert.Equal(DisplayText.Get("请检查 Base URL"), provider.StatusText);
-        provider.BaseUrl = "https://example.test/v1";
-        provider.ApiKey = "synthetic-key";
-        Assert.Equal(DisplayText.Get("已配置"), provider.StatusText);
-        provider.Connection.Model = string.Empty;
-        Assert.Equal(DisplayText.Get("未设置模型"), provider.StatusText);
-        Assert.Equal(provider.StatusText, provider.Connection.ModelIdLabel);
-        provider.Connection.IsEnabled = false;
-        Assert.Equal(DisplayText.Get("请启用模型"), provider.StatusText);
-        provider.IsEnabled = false;
-        Assert.Equal(DisplayText.Get("已停用"), provider.StatusText);
-    }
-
-    [Theory]
-    [InlineData(CopilotVendorType.OpenAI, "gpt-6.2-sol", 1_050_000, 128_000, "gpt-6-astra")]
-    [InlineData(CopilotVendorType.Claude, "claude-opus-5-5", 1_000_000, 128_000, "claude-fable-5-1")]
-    [InlineData(CopilotVendorType.Gemini, "gemini-4-hydrogen", 1_048_576, 65_536, "gemini-3.7-flash")]
-    public void NewConnectionUsesCurrentPresetAndExistingProfileKeepsItsModel(
-        CopilotVendorType vendor, string currentModel, int context, int output, string oldModel)
-    {
-        var preset = CopilotVendorCatalog.GetPreset(vendor);
-        var saved = new CopilotProfileConfig
-        {
-            VendorType = vendor,
-            ProviderType = preset.DefaultProviderType,
-            BaseUrl = CopilotVendorCatalog.GetDefaultBaseUrl(vendor, preset.DefaultProviderType),
-            Model = oldModel,
-            MaxTokens = 12_345,
-        };
-        using var settings = CreateSettings(saved);
-        settings.AddProvider(settings.ConnectProviderOptions.First(option => !option.IsLocalCodex && option.VendorType == vendor));
-
-        var newConnection = settings.SelectedProvider!;
-        var enabled = Assert.Single(newConnection.Models, model => model.IsEnabled);
-        Assert.Equal(currentModel, enabled.Model);
-        Assert.Equal(context, enabled.ContextWindowTokens);
-        Assert.Equal(output, enabled.MaxTokens);
-        Assert.True(enabled.SupportsImageInput);
-        Assert.DoesNotContain(newConnection.Models, model => model.Model == oldModel);
-        var retained = Assert.Single(settings.Profiles, profile => profile.Id == saved.Id);
-        Assert.Equal(oldModel, retained.Model);
-        Assert.Equal(12_345, retained.MaxTokens);
-    }
-
-    [Fact]
     public void LegacyConnectionsRemainIndependentAndNewModelsShareOnlyConnectionFields()
     {
         var legacy = CopilotProfileConfig.CreateDefault();

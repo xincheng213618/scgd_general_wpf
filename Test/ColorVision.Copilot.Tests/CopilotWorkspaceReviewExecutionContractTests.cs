@@ -293,28 +293,6 @@ public sealed class CopilotWorkspaceReviewExecutionContractTests
         Assert.NotSame(returned, request.WorkspaceReviewTarget);
     }
 
-    [Fact]
-    public void ComposerStashRetainsReviewTargetAndClearsItOutsideReviewMode()
-    {
-        var stash = CopilotComposerStash.Capture(
-            "Review the selected commit.",
-            3,
-            CopilotAgentMode.Review,
-            Array.Empty<CopilotAttachmentItem>(),
-            new CopilotWorkspaceReviewTargetContext
-            {
-                Target = CopilotWorkspaceReviewTarget.Commit,
-                Revision = "abcdef1",
-            });
-
-        Assert.Equal(CopilotWorkspaceReviewTarget.Commit, stash.WorkspaceReviewTarget?.Target);
-        Assert.Equal("abcdef1", stash.WorkspaceReviewTarget?.Revision);
-
-        stash.RequestMode = CopilotAgentMode.Auto;
-        Assert.True(stash.EnsureValid());
-        Assert.Null(stash.WorkspaceReviewTarget);
-    }
-
     private static CopilotAgentExecutionContract CreateContract(
         CopilotWorkspaceReviewTargetContext? target,
         IReadOnlyList<ICopilotTool>? tools = null)

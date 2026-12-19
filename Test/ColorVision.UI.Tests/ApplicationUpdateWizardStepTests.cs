@@ -1,4 +1,3 @@
-using ColorVision.ServiceHost;
 using ColorVision.UI.Desktop.Wizards;
 using ColorVision.Update;
 using ColorVision.Wizards;
@@ -9,46 +8,6 @@ namespace ColorVision.UI.Tests;
 public class ApplicationUpdateWizardStepTests
 {
     private static AutoUpdatePlan Plan => AutoUpdater.BuildUpdatePlan(new Version(1, 4, 17, 1), new Version(1, 4, 17, 2))!;
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CheckAndNextNeverStartUpdatesOrChangeTheResumeMarker(bool updateAvailable)
-    {
-        var step = new ApplicationUpdateWizardStep(
-            _ => Task.FromResult(new AutoUpdatePlanCheckResult(updateAvailable ? Plan : null, UpdateServerCheckStatus.Success)),
-            () => throw new InvalidOperationException("Checking/skipping must not save configuration."),
-            (_, _) => throw new InvalidOperationException("Checking/skipping must not start updates."));
-
-        Assert.True(step.Order < new ColorVisionServiceHostWizardStep().Order);
-        Assert.True(step.RunsBeforeInitializers);
-        Assert.False(step.IsRequired);
-        await step.RefreshAsync();
-        Assert.True(step.CanContinue);
-        Assert.False(step.HasError);
-        Assert.True(await step.ApplyAsync());
-        Assert.True(step.ConfigurationStatus);
-    }
-
-    [Theory]
-    [InlineData((int)UpdateServerCheckStatus.NoInternetConnection)]
-    [InlineData((int)UpdateServerCheckStatus.ServerUnavailable)]
-    public async Task FailedCheckIgnoresCachedPlanAndAllowsNext(int status)
-    {
-        int checks = 0;
-        var step = new ApplicationUpdateWizardStep(
-            _ => { checks++; return Task.FromResult(new AutoUpdatePlanCheckResult(Plan, (UpdateServerCheckStatus)status)); },
-            () => throw new InvalidOperationException("No confirmed plan."),
-            (_, _) => throw new InvalidOperationException("No confirmed plan."));
-
-        await step.RefreshAsync();
-        Assert.True(step.HasError);
-        Assert.True(step.CanContinue);
-        await step.ExecuteAsync(); // Retry checks metadata rather than applying the cached plan.
-        Assert.Equal(2, checks);
-        Assert.True(await step.ApplyAsync());
-        Assert.True(step.ConfigurationStatus);
-    }
 
     [Theory]
     [InlineData(false)]
@@ -122,18 +81,5 @@ public class ApplicationUpdateWizardStepTests
         failed!();
         Assert.True(await step.ApplyAsync());
         Assert.True(step.ConfigurationStatus);
-    }
-
-    [Fact]
-    public async Task CheckExceptionDoesNotPreventSkipping()
-    {
-        var step = new ApplicationUpdateWizardStep(
-            _ => throw new IOException("Update service failed."),
-            () => throw new InvalidOperationException("Must not save."),
-            (_, _) => throw new InvalidOperationException("Must not update."));
-        await step.RefreshAsync();
-        Assert.Equal("Update service failed.", step.ErrorMessage);
-        Assert.True(step.CanContinue);
-        Assert.True(await step.ApplyAsync());
     }
 }

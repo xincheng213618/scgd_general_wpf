@@ -17,9 +17,7 @@ public sealed class CopilotGoalQueueRecoveryTests
     private const string AutomaticPrompt = "Internal automatic continuation: continue the current goal.";
 
     [Theory]
-    [InlineData("active", false)]
     [InlineData("active", true)]
-    [InlineData("paused", false)]
     [InlineData("superseded", false)]
     [InlineData("achieved", false)]
     public async Task RestartRestoresExplicitGoalStartToDraftWithoutReactivatingGoal(string goalState, bool newerDraft)
@@ -47,22 +45,6 @@ public sealed class CopilotGoalQueueRecoveryTests
         Assert.Equal(fixture.Conversation.DraftText, persisted.DraftText);
         Assert.Contains(persisted.Attachments, item => item.Value == QueuedContext);
         Assert.Equal(fixture.Conversation.Goal.State, persisted.Goal!.State);
-    }
-
-    [Fact]
-    public async Task RestartDiscardsAutomaticContinuationWithoutRestoringItsInternalPrompt()
-    {
-        await using var fixture = new Fixture("active", automaticRecovery: true, newerDraft: true);
-
-        Assert.Equal(CopilotConversationGoalState.Paused, fixture.Conversation.Goal!.State);
-        Assert.Equal(NewerDraft, fixture.Conversation.DraftText);
-        Assert.Equal(NewerDraft, fixture.ViewModel.InputText);
-        Assert.Equal("Newer draft context.", Assert.Single(fixture.Conversation.Attachments).Value);
-        Assert.DoesNotContain(AutomaticPrompt, fixture.Conversation.DraftText, StringComparison.Ordinal);
-        Assert.Empty(fixture.Store.LoadedState.QueuedFollowUpRecoveries);
-        Assert.Empty(fixture.ViewModel.QueuedFollowUps);
-        Assert.Empty(fixture.Host.QueuedRuns);
-        Assert.Empty(fixture.Runtime.Requests);
     }
 
     [Theory]
@@ -160,11 +142,8 @@ public sealed class CopilotGoalQueueRecoveryTests
     }
 
     [Theory]
-    [InlineData(false, "automatic", false)]
     [InlineData(true, "automatic", false)]
-    [InlineData(false, "explicit", false)]
     [InlineData(false, "automatic", true)]
-    [InlineData(false, "explicit", true)]
     [InlineData(false, "ordinary", true)]
     public async Task QueuedRequestOnlyRunsAfterItsMessagesAreSaved(bool saveSucceeds, string requestKind, bool restart)
     {

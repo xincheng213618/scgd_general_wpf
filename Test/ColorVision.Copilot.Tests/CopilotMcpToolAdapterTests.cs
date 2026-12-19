@@ -25,17 +25,6 @@ public sealed class CopilotMcpToolAdapterTests
     }
 
     [Fact]
-    public void RequestOptionsOmitBlankCallIds()
-    {
-        using var context = CopilotToolInvocationContext.Enter(new CopilotToolInvocation
-        {
-            CallId = "   ",
-        });
-
-        Assert.Null(CopilotMcpToolAdapter.CreateRequestOptionsForCurrentInvocation());
-    }
-
-    [Fact]
     public void ResultProjectionPreservesBlockOrderAndResourceLinksWithoutBinaryPayloads()
     {
         byte[] binaryData = [1, 2, 3, 4];

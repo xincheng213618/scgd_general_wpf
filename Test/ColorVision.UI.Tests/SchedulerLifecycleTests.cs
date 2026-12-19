@@ -2,12 +2,8 @@ using ColorVision.Scheduler;
 using ColorVision.Scheduler.Data;
 using ColorVision.Scheduler.Properties;
 using Quartz;
-using System.Globalization;
 using System.IO;
 using System.Threading.Channels;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Threading;
 using SchedulerStatus = ColorVision.Scheduler.SchedulerStatus;
 
 namespace ColorVision.UI.Tests;
@@ -517,69 +513,6 @@ public sealed class SchedulerLifecycleTests : IAsyncLifetime
         // callbacks and trigger state rather than sleeps or timing tolerances.
         JobExecutionRecord record = await _executions.Reader.ReadAsync().AsTask().WaitAsync(TimeSpan.FromSeconds(15));
         Assert.True(record.Success, record.Message);
-    }
-
-    [Fact]
-    public async Task StatusBar_TracksInFlightRoundAfterPauseAndNextTimeAfterResume()
-    {
-        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var finish = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        _scheduler.Context[nameof(StatusProbeJob)] = (started, finish);
-        SchedulerInfo info = CreateInfo();
-        info.JobType = typeof(StatusProbeJob);
-        info.RepeatMode = JobRepeatMode.Multiple;
-        info.RepeatCount = 1;
-        info.Interval = TimeSpan.FromDays(2);
-        Assert.True((await _manager.CreateJob(info)).Success);
-
-        // Exercise the real status bar binding with no task window open.
-        TextBlock status = WpfTestHost.Invoke(() =>
-        {
-            var provider = new SchedulerStatusBarProvider(_manager);
-            var statusBar = new StatusBarControl();
-            statusBar.LoadItems(provider.GetStatusBarIconMetadata());
-            statusBar.AddStatusBarItem(new StatusBarMeta
-            {
-                Id = "Test.ActiveDocument",
-                Alignment = StatusBarAlignment.Center,
-                ContentFactory = () => new Border { Width = 160, Height = 24 }
-            });
-            var center = Assert.IsType<DockPanel>(statusBar.FindName("CenterItemsPanel"));
-            var right = Assert.IsType<StackPanel>(statusBar.FindName("RightItemsPanel"));
-            statusBar.Measure(new Size(800, 30));
-            statusBar.Arrange(new Rect(0, 0, 800, 30));
-            double groupRight = right.TranslatePoint(new Point(right.ActualWidth, 0), statusBar).X;
-            Assert.Equal(statusBar.ActualWidth, groupRight, precision: 3);
-            double centerMidpoint = center.TranslatePoint(new Point(center.ActualWidth / 2, 0), statusBar).X;
-            Assert.Equal((statusBar.ActualWidth - right.ActualWidth) / 2, centerMidpoint, precision: 3);
-            var item = Assert.IsType<Border>(Assert.Single(right.Children));
-            var host = Assert.IsType<ContentControl>(item.Child);
-            var content = Assert.IsType<StackPanel>(host.Content);
-            return Assert.IsType<TextBlock>(content.Children[0]);
-        });
-        Task<string> ReadStatusAsync() => status.Dispatcher.InvokeAsync(() => status.Text, DispatcherPriority.Background).Task;
-
-        try
-        {
-            await _scheduler.Start();
-            await started.Task.WaitAsync(TimeSpan.FromSeconds(15));
-            Assert.Equal(Resources.Sched_StatusBarRunning, await ReadStatusAsync());
-
-            await WpfTestHost.Invoke(() => _manager.StopJob(info.JobName, info.GroupName));
-            Assert.Equal(Resources.Sched_StatusBarPausedRunning, await ReadStatusAsync());
-        }
-        finally
-        {
-            finish.TrySetResult();
-        }
-
-        await NextExecution();
-        Assert.Empty(await ReadStatusAsync());
-
-        await WpfTestHost.Invoke(() => _manager.ResumeJob(info.JobName, info.GroupName));
-        DateTimeOffset next = Assert.IsType<DateTimeOffset>(info.NextScheduledFireTimeUtc);
-        string time = next.LocalDateTime.ToString("yyyy/MM/dd HH:mm:ss", CultureInfo.CurrentCulture);
-        Assert.Equal(string.Format(CultureInfo.CurrentCulture, Resources.Sched_StatusBarNextRun, time), await ReadStatusAsync());
     }
 
     [Fact]

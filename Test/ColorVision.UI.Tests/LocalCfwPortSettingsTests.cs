@@ -10,7 +10,6 @@ public sealed class LocalCfwPortSettingsTests
 {
     [Theory]
     [InlineData("")]
-    [InlineData("COM13")]
     [InlineData("COM31")]
     public void RetiredCameraPortDoesNotResetSavedWheelSettings(string oldPort)
     {

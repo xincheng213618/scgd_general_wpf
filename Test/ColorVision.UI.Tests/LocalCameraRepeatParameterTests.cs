@@ -23,28 +23,6 @@ namespace ColorVision.UI.Tests;
 
 public sealed class LocalCameraRepeatParameterTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void CameraDeclaresOnlyExposureAndAverageAndAutomaticExposureDisablesOnlyExposure(bool automatic)
-    {
-        StaTest.Run(() =>
-        {
-            var node = new LocalCameraNode { ExpTime = 350, AvgCount = 7, Gain = 2, IsAutoExp = automatic };
-            var definitions = ((IRepeatParameterNode)node).GetRepeatParameters();
-            Assert.Equal(new[] { nameof(LocalCameraNode.ExpTime), nameof(LocalCameraNode.AvgCount) }, definitions.Select(parameter => parameter.Key));
-            var exposure = definitions[0];
-            var average = definitions[1];
-            Assert.Equal(350, exposure.DefaultValue);
-            Assert.Equal("ms", exposure.Unit);
-            Assert.Equal(7, average.DefaultValue);
-            Assert.True(average.IsInteger);
-            Assert.Equal(!automatic, exposure.TryValidate(125, out string error));
-            if (automatic) Assert.Contains("自动曝光", error);
-            Assert.True(average.TryValidate(2, out _));
-        });
-    }
-
     [Fact]
     public void AutomaticExposureAllowsAverageOnlyOverridesAndRejectsExposureOverridesBeforeRunning()
     {

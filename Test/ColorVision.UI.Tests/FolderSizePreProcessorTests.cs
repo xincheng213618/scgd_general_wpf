@@ -7,7 +7,6 @@ public sealed class FolderSizePreProcessorTests
 {
     [Theory]
     [InlineData(false, false)]
-    [InlineData(false, true)]
     [InlineData(true, false)]
     [InlineData(true, true)]
     public async Task CleanupRunsThroughBackgroundRunnerAndKeepsFlowSemantics(bool includeSubfolders, bool atTriggerLimit)

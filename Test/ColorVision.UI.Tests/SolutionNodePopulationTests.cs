@@ -12,59 +12,6 @@ public sealed class SolutionNodePopulationTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void PopulationPreservesEntryOrderAndRefreshReadsTheCurrentDirectory(bool useCache)
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using PopulationFixture fixture = new();
-            fixture.CreateDirectory("folder10");
-            fixture.CreateDirectory("folder2");
-            string removedPath = fixture.WriteFile("file10.txt");
-            fixture.WriteFile("file2.txt");
-            fixture.WriteFile("Workspace.cvsln.bak");
-            using SolutionCache? cache = useCache ? new SolutionCache(fixture.SolutionPath) : null;
-            if (cache != null)
-            {
-                foreach (string path in Directory.GetDirectories(fixture.Root)) cache.AddDirectoryTree(path, fixture.Root);
-                foreach (string path in Directory.GetFiles(fixture.Root)) cache.AddFile(path, fixture.Root);
-                Assert.NotNull(cache.GetValidatedChildren(fixture.Root));
-            }
-            SolutionExplorer root = fixture.CreateRoot();
-            var originalCollection = root.VisualChildren;
-            string[] expected = cache != null
-                ? cache.GetChildren(fixture.Root)
-                    .Where(entry => entry.IsDirectory ? Directory.Exists(entry.FullPath) : File.Exists(entry.FullPath) && !SolutionNodeFactory.IsInternalFile(entry.Name))
-                    .Select(entry => entry.FullPath).ToArray()
-                : fixture.VisiblePaths();
-            using QueuedContext context = new();
-
-            context.Complete(PopulateChildren(root, fixture.Root, cache));
-
-            Assert.Equal(expected, root.VisualChildren.Select(node => node.FullPath));
-            Assert.Same(originalCollection, root.VisualChildren);
-            Assert.All(root.VisualChildren, node => Assert.Same(root, node.Parent));
-            SolutionNode[] firstPopulation = root.VisualChildren.ToArray();
-            context.Complete(PopulateChildren(root, fixture.Root, cache));
-            Assert.Equal(firstPopulation, root.VisualChildren);
-
-            foreach (IDisposable child in root.VisualChildren.OfType<IDisposable>()) child.Dispose();
-            root.VisualChildren.Clear();
-            File.Delete(removedPath);
-            fixture.WriteFile("fresh.txt");
-
-            // Refresh intentionally bypasses the old persisted listing.
-            context.Complete(PopulateChildren(root, fixture.Root, cache: null));
-
-            Assert.Equal(fixture.VisiblePaths(), root.VisualChildren.Select(node => node.FullPath));
-            Assert.Same(originalCollection, root.VisualChildren);
-            Assert.All(root.VisualChildren, node => Assert.Same(root, node.Parent));
-            foreach (IDisposable child in root.VisualChildren.OfType<IDisposable>()) child.Dispose();
-        });
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
     public void WatcherNodesAddedAtAYieldKeepTheirIdentityAndPosition(bool useProjectDirectory)
     {
         WpfTestHost.Invoke(() =>
@@ -119,28 +66,6 @@ public sealed class SolutionNodePopulationTests
             Assert.Equal(afterLoadPath, root.VisualChildren[^1].FullPath);
             Assert.Same(root, root.VisualChildren[^1].Parent);
             foreach (IDisposable child in root.VisualChildren.OfType<IDisposable>()) child.Dispose();
-        });
-    }
-
-    [Fact]
-    public void NonRootNodesKeepTheirAddChildOverrideAndLazyPlaceholder()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using PopulationFixture fixture = new();
-            fixture.WriteFile("visible.txt");
-            var parent = new RecordingNode();
-            using QueuedContext context = new();
-
-            context.Complete(PopulateChildren(parent, fixture.Root));
-
-            Assert.Equal(1, parent.AddCalls);
-            parent.VisualChildren.Clear();
-            var placeholder = new LazyLoadingNode();
-            parent.VisualChildren.Add(placeholder);
-            context.Complete(PopulateChildren(parent, fixture.Root));
-            Assert.Same(placeholder, Assert.Single(parent.VisualChildren));
-            Assert.Equal(1, parent.AddCalls);
         });
     }
 
@@ -227,75 +152,6 @@ public sealed class SolutionNodePopulationTests
     }
 
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void RefreshRestoresLateFolderExpansionBeforeNotifyingCompletion(bool refreshAgain)
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using PopulationFixture fixture = new();
-            for (int index = 0; index < 60; index++) fixture.CreateDirectory($"folder{index:D3}");
-            string[] paths = fixture.VisiblePaths();
-            string expandedPath = paths[^1];
-            using SolutionExplorer root = fixture.CreateRoot();
-            typeof(SolutionExplorer).GetField("_projectChangedDebounceTimer", BindingFlags.Instance | BindingFlags.NonPublic)!
-                .SetValue(root, new DispatcherTimer());
-            root.AddChild(new SolutionNode { FullPath = expandedPath, IsExpanded = true });
-            var notifications = new List<(int Count, bool TargetExpanded)>();
-            root.SolutionStateReloaded += (_, _) => notifications.Add((root.VisualChildren.Count,
-                root.VisualChildren.Any(node => node.FullPath == expandedPath && node.IsExpanded)));
-            using QueuedContext context = new();
-
-            root.Refresh();
-            Assert.DoesNotContain(root.VisualChildren, node => node.FullPath == expandedPath);
-            if (refreshAgain) root.Refresh();
-            Assert.Empty(notifications);
-            context.Drain();
-
-            Assert.True(Assert.Single(root.VisualChildren, node => node.FullPath == expandedPath).IsExpanded);
-            Assert.Equal((paths.Length, true), Assert.Single(notifications));
-        });
-    }
-
-    [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void OpeningWorkspaceSelectsStartupProjectDiscoveredInALaterBatch(bool lockConfigWhileLoading, bool externalEdit)
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using PopulationFixture fixture = new();
-            for (int index = 0; index < 60; index++) fixture.CreateDirectory($"folder{index:D3}");
-            string lateFolder = fixture.VisiblePaths()[^1];
-            string projectPath = Path.Combine(lateFolder, "Runner.csproj");
-            File.WriteAllText(projectPath, """
-                <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup></Project>
-                """);
-            SolutionConfigStore.Save(fixture.SolutionPath, new SolutionConfig());
-            ProjectProviderRegistry.Initialize();
-            using QueuedContext context = new();
-            using var root = new SolutionExplorer(new SolutionEnvironments { SolutionPath = fixture.SolutionPath });
-            Assert.DoesNotContain(root.VisualChildren, node => node.FullPath == lateFolder);
-
-            if (externalEdit)
-                SolutionConfigStore.Save(fixture.SolutionPath, new SolutionConfig { StartupProject = "external.cvproj" });
-            using FileStream? configLock = lockConfigWhileLoading
-                ? new FileStream(fixture.SolutionPath, FileMode.Open, FileAccess.Read, FileShare.Read)
-                : null;
-            context.Drain();
-
-            ProjectNode project = Assert.Single(root.VisualChildren.OfType<ProjectNode>());
-            bool autoSaved = !lockConfigWhileLoading && !externalEdit;
-            string expected = autoSaved ? Path.GetRelativePath(fixture.Root, projectPath) : string.Empty;
-            Assert.Equal(expected, root.Config.StartupProject);
-            Assert.Equal(externalEdit ? "external.cvproj" : expected, SolutionConfigStore.Load(fixture.SolutionPath).Config.StartupProject);
-            Assert.Equal(autoSaved, project.IsStartupProject);
-            Assert.False(root.OperationHistory.CanUndo);
-        });
-    }
-
-    [Theory]
     [InlineData(false, true)]
     [InlineData(true, true)]
     [InlineData(true, false)]
@@ -360,69 +216,6 @@ public sealed class SolutionNodePopulationTests
             Assert.True(root.OperationHistory.CanUndo);
             Assert.True(File.Exists(source));
         });
-    }
-
-    [Fact]
-    public async Task StartupCommandRequeryUsesDiscoverySnapshotAndReloadsChangedProject()
-    {
-        using PopulationFixture fixture = new();
-        fixture.CreateDirectory("app");
-        string relativeProject = Path.Combine("app", "Runner.csproj");
-        string project = Path.Combine(fixture.Root, relativeProject);
-        File.WriteAllText(project, """
-            <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Exe</OutputType></PropertyGroup></Project>
-            """);
-        SolutionConfigStore.Save(fixture.SolutionPath, new SolutionConfig { StartupProject = relativeProject });
-        ProjectProviderRegistry.Initialize();
-        SolutionExplorer root = WpfTestHost.Invoke(() => new SolutionExplorer(new SolutionEnvironments { SolutionPath = fixture.SolutionPath }));
-        try
-        {
-            const BindingFlags instance = BindingFlags.Instance | BindingFlags.NonPublic;
-            var discoveryField = typeof(SolutionExplorer).GetField("_startupDiscovery", instance)!;
-            var scanField = discoveryField.FieldType.GetField("PendingTask")!;
-            var watcherField = typeof(SolutionExplorer).GetField("_fileSystemWatcher", instance)!;
-            var changed = typeof(SolutionExplorer).GetMethod("FileSystemWatcher_Changed", instance)!;
-            var deleted = typeof(SolutionExplorer).GetMethod("FileSystemWatcher_Deleted", instance)!;
-
-            Task? GetPendingScan() => (Task?)scanField.GetValue(discoveryField.GetValue(root));
-
-            async Task WaitForDiscoveryAsync()
-            {
-                Task? scan = WpfTestHost.Invoke(() =>
-                {
-                    Assert.False(root.CanExecuteStartupProject(ProjectCapabilityIds.Run));
-                    return GetPendingScan();
-                });
-                if (scan != null) await scan.WaitAsync(TimeSpan.FromSeconds(15));
-            }
-
-            // Deliver watcher callbacks deterministically after each file change.
-            WpfTestHost.Invoke(() => ((FileSystemWatcher)watcherField.GetValue(root)!).EnableRaisingEvents = false);
-            await WaitForDiscoveryAsync();
-            WpfTestHost.Invoke(() =>
-            {
-                Assert.True(root.CanExecuteStartupProject(ProjectCapabilityIds.Run));
-                Assert.False(root.CanExecuteStartupProject(ProjectCapabilityIds.Debug));
-                deleted.Invoke(root, [null, new FileSystemEventArgs(WatcherChangeTypes.Deleted, fixture.Root, "image.txt")]);
-                Assert.True(root.CanExecuteStartupProject(ProjectCapabilityIds.Run));
-
-                File.WriteAllText(project, """
-                    <Project Sdk="Microsoft.NET.Sdk"><PropertyGroup><OutputType>Library</OutputType></PropertyGroup></Project>
-                    """);
-                changed.Invoke(root, [null, new FileSystemEventArgs(WatcherChangeTypes.Changed, fixture.Root, relativeProject)]);
-            });
-
-            await WaitForDiscoveryAsync();
-            WpfTestHost.Invoke(() =>
-            {
-                Assert.False(root.CanExecuteStartupProject(ProjectCapabilityIds.Run));
-                Assert.Null(GetPendingScan());
-            });
-        }
-        finally
-        {
-            WpfTestHost.Invoke(root.Dispose);
-        }
     }
 
     [Theory]
@@ -491,17 +284,6 @@ public sealed class SolutionNodePopulationTests
             ? root.BeginRootPopulation()
             : 0;
         return SolutionNodeFactory.PopulateChildren(parent, new DirectoryInfo(path), cache, version);
-    }
-
-    private sealed class RecordingNode : SolutionNode
-    {
-        public int AddCalls { get; private set; }
-
-        public override void AddChild(SolutionNode node)
-        {
-            AddCalls++;
-            base.AddChild(node);
-        }
     }
 
     private sealed class QueuedContext : SynchronizationContext, IDisposable

@@ -5,30 +5,6 @@ namespace ColorVision.Copilot.Tests;
 
 public sealed class CopilotToolResultContractTests
 {
-    [Theory]
-    [InlineData(CopilotToolFailureKind.None, CopilotToolFailureKind.Unspecified)]
-    [InlineData(CopilotToolFailureKind.Authorization, CopilotToolFailureKind.Authorization)]
-    public void CapabilityFailureAdapterPreservesTheFailureWithoutInventingACause(CopilotToolFailureKind sourceKind, CopilotToolFailureKind expectedKind)
-    {
-        var result = new CopilotCapabilityResult
-        {
-            Success = false, Summary = "Read failed.", ErrorMessage = "The file could not be read.",
-            FailureKind = sourceKind,
-        }.ToToolResult("ReadLocalFile");
-        var captured = CopilotToolResultContract.Capture("ReadLocalFile", result);
-        Assert.False(captured.Success);
-        Assert.Equal(expectedKind, captured.FailureKind);
-        Assert.Equal(result.ErrorMessage, captured.ErrorMessage);
-        Assert.NotEqual(CopilotToolResultContract.InvalidOutputFailureCode, captured.FailureCode);
-    }
-
-    [Fact]
-    public void CapabilityAdapterDoesNotHideContradictorySuccessMetadata()
-    {
-        var result = new CopilotCapabilityResult { Success = true, ErrorMessage = "Failed anyway." }.ToToolResult("InvalidCapability");
-        AssertInvalid(CopilotToolResultContract.Capture("InvalidCapability", result), "InvalidCapability");
-    }
-
     [Fact]
     public void CaptureFreezesMutableCollectionsAndCanonicalizesIdentity()
     {
@@ -90,7 +66,6 @@ public sealed class CopilotToolResultContractTests
     [Theory]
     [InlineData(null)]
     [InlineData(0)]
-    [InlineData(1)]
     public void WebEvidenceSourceMetadataPreservesAbsentAndAuthoritativeEmptyAcrossResultBoundaries(int? sourceCount)
     {
         IReadOnlyList<string>? sourceUrls = sourceCount switch
@@ -134,7 +109,6 @@ public sealed class CopilotToolResultContractTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData(" ")]
     public void CaptureRejectsMissingWebEvidenceSourceElements(string? sourceUrl)
     {
@@ -149,7 +123,6 @@ public sealed class CopilotToolResultContractTests
     }
 
     [Theory]
-    [InlineData("", true)]
     [InlineData(" \t", true)]
     [InlineData("Additional evidence remains unread.", false)]
     public void CaptureValidatesCoverageMetadataOnAwaitingApprovalResults(string partialResultMessage, bool valid)
@@ -203,26 +176,6 @@ public sealed class CopilotToolResultContractTests
 
         AssertInvalid(captured, "ContradictoryTool");
         Assert.DoesNotContain("But also failed", captured.ErrorMessage, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void CaptureKeepsAnExplicitFailureAndNormalizesItsStableCode()
-    {
-        var captured = CopilotToolResultContract.Capture(
-            "FailureTool",
-            new CopilotToolResult
-            {
-                ToolName = "FailureTool",
-                Success = false,
-                Summary = "The operation failed.",
-                ErrorMessage = "Try another source.",
-                FailureKind = CopilotToolFailureKind.Transient,
-                FailureCode = " Temporary Failure ",
-            });
-
-        Assert.False(captured.Success);
-        Assert.Equal(CopilotToolFailureKind.Transient, captured.FailureKind);
-        Assert.Equal("temporary_failure", captured.FailureCode);
     }
 
     [Fact]

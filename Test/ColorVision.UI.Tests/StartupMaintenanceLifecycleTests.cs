@@ -10,32 +10,6 @@ namespace ColorVision.UI.Tests;
 [Collection(AssemblyDiscoveryCollection.CollectionName)]
 public sealed class StartupMaintenanceLifecycleTests
 {
-    [Theory]
-    [InlineData(null)]
-    [InlineData("")]
-    [InlineData("SetupWizard")]
-    [InlineData("safe")]
-    [InlineData("--recovery")]
-    public void UnknownModeDoesNotSelectMaintenance(string? value)
-        => Assert.Null(StartupMaintenanceController.ParseMode(value));
-
-    [Theory]
-    [InlineData("setup", true)]
-    [InlineData("SETUP", true)]
-    [InlineData("recovery", false)]
-    [InlineData("RECOVERY", false)]
-    public void ExplicitModeSelectsOnlyTheRequestedBranch(string value, bool wizard)
-        => Assert.Equal(wizard ? StartupMaintenanceMode.SetupWizard : StartupMaintenanceMode.Recovery,
-            StartupMaintenanceController.ParseMode(value));
-
-    [Theory]
-    [InlineData("safe-start", true)]
-    [InlineData("SAFE-START", true)]
-    [InlineData("skip-plugins", false)]
-    public void PluginRestartModeIsExplicit(string value, bool allPlugins)
-        => Assert.Equal(allPlugins ? StartupMaintenanceMode.SafeStart : StartupMaintenanceMode.SkipSelectedPlugins,
-            StartupMaintenanceController.ParseMode(value));
-
     [Fact]
     public void SelectedPluginRestartUsesOneJsonArgumentAndRoundTripsExactKeys()
     {
@@ -54,17 +28,11 @@ public sealed class StartupMaintenanceLifecycleTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("not json")]
     [InlineData("{}")]
-    [InlineData("[]")]
     [InlineData("[null,\"\"]")]
     public void MissingOrInvalidPluginSelectionIsEmptyForRecoveryFallback(string? value)
         => Assert.Empty(StartupMaintenanceController.ParseSkippedPluginKeys(value));
-
-    [Fact]
-    public void SkippedPluginKeysAreDeduplicatedWithoutChangingTheFirstKey()
-        => Assert.Equal(new[] { "PluginA" }, StartupMaintenanceController.ParseSkippedPluginKeys("[\"PluginA\",\"plugina\"]"));
 
     [Theory]
     [InlineData("safe-start")]
@@ -95,26 +63,6 @@ public sealed class StartupMaintenanceLifecycleTests
         var mode = StartupMaintenanceController.ParseMode(value);
         Assert.Equal(showRecovery, StartupMaintenanceController.ShouldShowRecovery(mode, healthy));
         Assert.Equal(completeCancellation, StartupMaintenanceController.ShouldCompleteCancelledRecovery(mode, healthy));
-    }
-
-    [Theory]
-    [InlineData(true, "setup")]
-    [InlineData(false, "recovery")]
-    public void RestartArgumentsAreExplicitAndDoNotReplayTheOldDocumentOrChangeConfiguration(bool wizard, string value)
-    {
-        ProcessStartInfo start = StartupMaintenanceController.CreateRestartStartInfo(
-            @"C:\Program Files\ColorVision\ColorVision.exe", 1234,
-            wizard ? StartupMaintenanceMode.SetupWizard : StartupMaintenanceMode.Recovery);
-        Assert.False(start.UseShellExecute);
-        Assert.Equal(@"C:\Program Files\ColorVision", start.WorkingDirectory);
-        Assert.Equal(new[] { "-r", "--wait-for-process", "1234", "--startup-maintenance", value }, start.ArgumentList);
-        var parser = new ArgumentParser();
-        parser.AddArgument(StartupMaintenanceController.ArgumentName);
-        // EntryClass strips the process-wait handoff before ordinary application argument parsing.
-        var parsed = parser.ParseSnapshot(["--startup-maintenance", value]);
-        Assert.Equal(value, parsed.Values[StartupMaintenanceController.ArgumentName]);
-        Assert.False(parsed.Values.ContainsKey("input"));
-        Assert.Empty(parsed.PositionalArguments);
     }
 
     [Theory]

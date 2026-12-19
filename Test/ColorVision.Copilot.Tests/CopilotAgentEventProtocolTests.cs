@@ -3,25 +3,6 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotAgentEventProtocolTests
 {
     [Fact]
-    public void ProtocolAcceptsCanonicalScalarEventsAndWhitespaceDeltas()
-    {
-        CopilotAgentEvent[] events =
-        [
-            CopilotAgentEvent.Status("Working."),
-            CopilotAgentEvent.RuntimeDiagnostic("Runtime ready."),
-            CopilotAgentEvent.ReasoningDelta(" "),
-            CopilotAgentEvent.AnswerDelta(" "),
-            CopilotAgentEvent.AnswerReset(),
-            new CopilotAgentEvent { Type = CopilotAgentEventType.Error, Text = "Provider failed." },
-            CopilotAgentEvent.Completed(),
-            CopilotAgentEvent.CheckpointReady(),
-        ];
-
-        foreach (var agentEvent in events)
-            CopilotAgentEventProtocol.Validate(agentEvent);
-    }
-
-    [Fact]
     public void RuntimeEmitterRejectsInvalidEventBeforeItsObserverRuns()
     {
         var observed = 0;

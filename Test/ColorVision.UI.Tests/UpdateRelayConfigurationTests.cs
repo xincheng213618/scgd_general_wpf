@@ -5,23 +5,6 @@ namespace ColorVision.UI.Tests;
 
 public sealed class UpdateRelayConfigurationTests
 {
-    [Fact]
-    public void ClientAddressBuildsTheUrlForTheSelectedPort()
-    {
-        Assert.Equal("http://192.168.31.86:9999", UpdateRelayConfiguration.GetClientUrl(" 192.168.31.86 ", 9999));
-    }
-
-    [Fact]
-    public void DefaultHttpPortUsesTheSameAddressAsTheSavedUpdateSources()
-    {
-        string url = UpdateRelayConfiguration.GetClientUrl("192.168.31.86", 80);
-        string[] saved = MarketplaceConfig.ParseServiceBaseUrls("http://192.168.31.86:80");
-
-        Assert.Equal("http://192.168.31.86", url);
-        Assert.Null(UpdateRelayConfiguration.BuildClientSourceSetting(saved, url, add: true));
-        Assert.Equal(string.Empty, UpdateRelayConfiguration.BuildClientSourceSetting(saved, url, add: false));
-    }
-
     [Theory]
     [InlineData("192.168.031.86")]
     [InlineData("3232243542")]

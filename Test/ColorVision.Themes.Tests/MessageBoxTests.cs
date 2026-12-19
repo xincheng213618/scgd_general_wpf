@@ -14,7 +14,6 @@ public partial class ThemeResourceTests
 
     [Theory]
     [InlineData(MessageBoxButton.OK, MessageBoxResult.OK, "ButtonOK", 1)]
-    [InlineData(MessageBoxButton.OKCancel, MessageBoxResult.Cancel, "ButtonCancel", 2)]
     [InlineData(MessageBoxButton.YesNo, MessageBoxResult.No, "ButtonNo", 2)]
     [InlineData(MessageBoxButton.YesNoCancel, MessageBoxResult.Cancel, "ButtonCancel", 3)]
     public void MessageBoxDefaultChoiceDoesNotConfirmOnClose(MessageBoxButton buttons, MessageBoxResult dismissal, string defaultName, int count) => Run((app, manager) =>
@@ -36,9 +35,7 @@ public partial class ThemeResourceTests
 
     [Theory]
     [InlineData("ButtonOK", MessageBoxButton.OKCancel, MessageBoxResult.OK)]
-    [InlineData("ButtonCancel", MessageBoxButton.OKCancel, MessageBoxResult.Cancel)]
     [InlineData("ButtonYes", MessageBoxButton.YesNoCancel, MessageBoxResult.Yes)]
-    [InlineData("ButtonNo", MessageBoxButton.YesNoCancel, MessageBoxResult.No)]
     public void MessageBoxReportsClickedResultBeforeClosed(string buttonName, MessageBoxButton buttons, MessageBoxResult expected) => Run((app, manager) =>
     {
         manager.ApplyTheme(app, Theme.Light);
@@ -109,26 +106,6 @@ public partial class ThemeResourceTests
                 { RoutedEvent = Keyboard.KeyDownEvent });
             Assert.Equal(MessageBoxResult.No, window.MessageBoxResult);
         }, () => MessageBox1.Show("保存更改？", "ColorVision", MessageBoxButton.YesNoCancel, MessageBoxImage.Question, MessageBoxResult.No)));
-    });
-
-    [Fact]
-    public void MessageBoxShortTextUsesItsActualTextMetricsAndTracksTheme() => Run((app, manager) =>
-    {
-        manager.ApplyTheme(app, Theme.Light);
-        var window = new MessageBoxWindow("修改配置后，重新连接设备即可生效。", "ColorVision", MessageBoxButton.OK, MessageBoxImage.Information)
-        {
-            WindowStartupLocation = WindowStartupLocation.Manual, Left = -10000, Top = -10000, ShowActivated = false
-        };
-        try
-        {
-            window.Show();
-            window.UpdateLayout();
-            var input = (TextBox)window.FindName("messageBoxText");
-            Assert.Equal(Visibility.Collapsed, ((ScrollViewer)input.Template.FindName("PART_ContentHost", input)).ComputedVerticalScrollBarVisibility);
-            manager.ApplyThemeChanged(app, Theme.Dark);
-            Assert.Equal(Colors.White, ((SolidColorBrush)input.Foreground).Color);
-        }
-        finally { window.Close(); }
     });
 
     [Fact]

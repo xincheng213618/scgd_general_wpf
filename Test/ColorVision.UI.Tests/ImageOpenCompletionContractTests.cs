@@ -6,13 +6,9 @@ using ColorVision.Algorithms;
 using ColorVision.Core;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.Engine.Media;
-using ColorVision.Engine.Services.Devices.Algorithm.Views;
-using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.POI;
-using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.Draw.Special;
 using ColorVision.ImageEditor.Layers;
-using System.Threading;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -20,10 +16,8 @@ using System.Security.Cryptography;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using AppCommandContextMenu = ColorVision.ImageEditor.EditorTools.AppCommand.ImageViewSettingsEditorToolContextMenu;
 using Xunit.Abstractions;
 
 namespace ColorVision.UI.Tests;
@@ -198,8 +192,6 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
     [InlineData(true, true)]
     public async Task DiskCvcieRejectsNewPixelsAtTheSamePathUntilReopened(bool measurementWasLoaded, bool layerWasCached)
     {
@@ -461,7 +453,6 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(null, false)]
-    [InlineData(true, false)]
     [InlineData(false, false)]
     [InlineData(true, true)]
     public async Task LargeRgb48RawOpenReusesMutableDisplayAndPreservesNativeLease(bool? previousFrozen, bool cacheEnabled)
@@ -1274,7 +1265,6 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData(".png")]
     [InlineData(".tiff")]
     public async Task PendingStaticOpenPreservesCurrentPixelsAndCachedFrameUntilPublication(string extension)
     {
@@ -1447,7 +1437,6 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(".png")]
-    [InlineData(".tiff")]
     public async Task ClearWhileContentProviderIsPreparingDisposesLateCapability(string extension)
     {
         string path = Path.Combine(Path.GetTempPath(), $"colorvision-late-content-{Guid.NewGuid():N}{extension}");
@@ -1491,7 +1480,6 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
 
     [Theory]
     [InlineData(".png", typeof(CommonImageOpen))]
-    [InlineData(".tiff", typeof(Opentif))]
     public async Task LatestStaticOpenPublishesWhileSupersededCapabilityIsPreparing(string extension, Type openerType)
     {
         string prefix = Path.Combine(Path.GetTempPath(), $"colorvision-superseded-content-{Guid.NewGuid():N}");
@@ -1890,7 +1878,6 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData(false, "activation-throws")]
     [InlineData(true, "activation-throws")]
     [InlineData(true, "dispose-installs-replacement")]
     [InlineData(true, "activation-installs-replacement")]

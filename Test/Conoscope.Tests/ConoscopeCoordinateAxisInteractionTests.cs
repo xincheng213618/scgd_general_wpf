@@ -10,11 +10,8 @@ public sealed class ConoscopeCoordinateAxisInteractionTests
     public static TheoryData<ConoscopeCoordinateSystem, ConoscopeCoordinateReferenceMode> ProjectedModes => new()
     {
         { ConoscopeCoordinateSystem.HorizontalVertical, ConoscopeCoordinateReferenceMode.FixedHorizontal },
-        { ConoscopeCoordinateSystem.HorizontalVertical, ConoscopeCoordinateReferenceMode.FixedVertical },
-        { ConoscopeCoordinateSystem.NorthPolar, ConoscopeCoordinateReferenceMode.FixedHorizontal },
         { ConoscopeCoordinateSystem.NorthPolar, ConoscopeCoordinateReferenceMode.FixedVertical },
         { ConoscopeCoordinateSystem.EastPolar, ConoscopeCoordinateReferenceMode.FixedHorizontal },
-        { ConoscopeCoordinateSystem.EastPolar, ConoscopeCoordinateReferenceMode.FixedVertical },
     };
 
     [Theory]

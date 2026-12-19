@@ -60,30 +60,6 @@ public sealed class CopilotAgentConversationRecoveryTests
     }
 
     [Theory]
-    [InlineData("中", 3_000)]
-    [InlineData("😀", 4_500)]
-    public void SelectUnseenVisibleTailReturnsOnlyCompleteNewUnicodeTail(string fragment, int repetitions)
-    {
-        var longContent = string.Concat(Enumerable.Repeat(fragment, repetitions));
-        var seenHistory = new[]
-        {
-            Message("user", "initial goal"),
-            Message("assistant", longContent),
-        };
-        var checkpointMemory = CopilotAgentConversationMemory.Merge(
-            [], seenHistory, string.Empty, string.Empty);
-        var newMessage = new CopilotRequestMessage("user", longContent + " preserve this new instruction")
-        {
-            IsSteering = true,
-        };
-
-        var unseen = CopilotAgentConversationMemory.SelectUnseenVisibleTail(
-            checkpointMemory, seenHistory.Append(newMessage));
-
-        Assert.Equal(newMessage, Assert.Single(unseen));
-    }
-
-    [Theory]
     [InlineData("😀", 4_500)]
     public void RebuildingPreparedPromptPreservesCurrentHistoryBeyondCheckpointContentLimits(string fragment, int repetitions)
     {
@@ -163,37 +139,6 @@ public sealed class CopilotAgentConversationRecoveryTests
         Assert.Equal(CopilotAgentConversationMemory.Merge(
             [], checkpointMemory.Append(revisedMessage), string.Empty, string.Empty), merged);
         Assert.Equal(prefix + " previous conclusion", checkpointMemory[^1].Content);
-    }
-
-    [Fact]
-    public void SelectUnseenVisibleTailAlignsBoundedCheckpointWithLongerHistory()
-    {
-        var checkpointMemory = new[]
-        {
-            Message("user", "initial goal"),
-            Message("assistant", "third answer"),
-            Message("user", "fourth request"),
-            Message("assistant", "fourth answer"),
-        };
-        var visibleHistory = new[]
-        {
-            Message("user", "initial goal"),
-            Message("assistant", "first answer"),
-            Message("user", "second request"),
-            Message("assistant", "second answer"),
-            Message("assistant", "third answer"),
-            Message("user", "fourth request"),
-            Message("assistant", "fourth answer"),
-            Message("user", "fifth request"),
-        };
-
-        var unseen = CopilotAgentConversationMemory.SelectUnseenVisibleTail(
-            checkpointMemory,
-            visibleHistory);
-
-        Assert.Collection(
-            unseen,
-            message => AssertMessage(message, "user", "fifth request"));
     }
 
     [Fact]

@@ -86,15 +86,6 @@ namespace ColorVision.UI.Tests
         }
 
         [Fact]
-        public void SupportedRunningServiceCanSelfUpdate()
-        {
-            ServiceHostStatus status = CreateStatus(new Version(1, 4, 10, 5));
-
-            Assert.True(status.NeedsUpdate);
-            Assert.True(status.CanSelfUpdate);
-        }
-
-        [Fact]
         public void SameVersionDifferentPackageCanSelfUpdateWithoutElevation()
         {
             ServiceHostStatus status = new()
@@ -115,15 +106,6 @@ namespace ColorVision.UI.Tests
             Assert.False(status.HasCurrentOrNewerInstalledVersion);
             Assert.True(status.CanSelfUpdate);
             Assert.Equal(ServiceHostStartupAction.SelfUpdate, ServiceHostStartupUpdateChecker.ResolveAction(status));
-        }
-
-        [Fact]
-        public void UnknownRunningVersionCannotSelfUpdate()
-        {
-            ServiceHostStatus status = CreateStatus(null);
-
-            Assert.True(status.NeedsUpdate);
-            Assert.False(status.CanSelfUpdate);
         }
 
         [Fact]

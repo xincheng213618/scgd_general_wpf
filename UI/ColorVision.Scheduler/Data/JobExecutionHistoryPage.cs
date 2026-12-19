@@ -35,9 +35,5 @@ namespace ColorVision.Scheduler.Data
         public int FailureCount { get; init; }
 
         public long AverageExecutionTimeMs { get; init; }
-
-        public bool HasPreviousPage => QuerySucceeded && PageIndex > 1;
-
-        public bool HasNextPage => QuerySucceeded && PageIndex < PageCount;
     }
 }

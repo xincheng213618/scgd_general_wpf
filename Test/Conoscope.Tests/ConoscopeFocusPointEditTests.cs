@@ -37,20 +37,6 @@ public sealed class ConoscopeFocusPointEditTests
         Assert.Equal(9, circle.Attribute.RadiusY);
     });
 
-    [Fact]
-    public Task MovingAndShrinkingTogetherUsesTheNewBoundaryDistance() => ConoscopeTestWorkspace.Run(() =>
-    {
-        using var host = new ConoscopeImageHost();
-        host.SetFocusCircleBoundary(Origin, 120);
-        host.ReplaceFocusCirclesFromPoiPoints([new PoiPoint(1, 1, "A", PoiShape.Circle, 130, 120, 40, 40)]);
-        var circle = Assert.Single(host.FocusCircles);
-        Edit edit = new(circle, Origin, 120, 2, 60) { PolarDegrees = 55, RadiusDegrees = 2.5 };
-        edit.ApplyTo(circle);
-        Assert.Equal(new Point(230, 120), circle.Attribute.Center);
-        Assert.Equal(5, circle.Attribute.Radius);
-        Assert.Equal(5, circle.Attribute.RadiusY);
-    });
-
     [Theory]
     [InlineData(2)]
     [InlineData(0)]

@@ -6,7 +6,6 @@ using cvColorVision;
 using log4net;
 using Newtonsoft.Json;
 using SpectrumResources = Spectrum.Properties.Resources;
-using Spectrum.Calibration;
 using Spectrum.Configs;
 using Spectrum.Data;
 using Spectrum.License;
@@ -999,16 +998,7 @@ namespace Spectrum
         private const int CalibrationSampleCapacity = SpectrumMeasurementSession.Capacity;
         private volatile SpectrumMeasurementSession session = new();
         internal SpectrumMeasurementSession Session => session;
-        internal SpectrumSamples DarkSamples => Session.Dark;
         internal void NotifyCalibrationPreview() => DataAcquired?.Invoke(this, EventArgs.Empty);
-
-        // Programmatic callers share a preview for the connection. Each dialog has its own.
-        internal AmplitudeCalibration Amplitude => Session.GetAmplitude(this);
-        internal SpectrumSamples LightSamples => Amplitude.Light;
-        public Task<int> CaptureLightDataAsync(CancellationToken cancellationToken = default) => Amplitude.CaptureAsync(false, cancellationToken);
-        public Task<int> CaptureDarkDataAsync(CancellationToken cancellationToken = default) => Amplitude.CaptureAsync(true, cancellationToken);
-        public Task<(int CaptureResult, int GenerateResult)> GenerateAmplitudeAsync(string outputPath, CancellationToken cancellationToken = default)
-            => Amplitude.GenerateAsync(outputPath, cancellationToken);
 
         public float IntTime { get => _IntTime; set { _IntTime = value; OnPropertyChanged(); } }
         private float _IntTime = 100;

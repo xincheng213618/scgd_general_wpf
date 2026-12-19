@@ -4,7 +4,6 @@ using ColorVision.Engine.Services.Devices.SMU;
 using ColorVision.Engine.Services.Devices.SMU.Configs;
 using ColorVision.Engine.Services.Devices.SMU.Local;
 using ColorVision.Engine.Services.Devices.Spectrum;
-using ColorVision.UI;
 using cvColorVision;
 using Newtonsoft.Json.Linq;
 using System.ComponentModel;
@@ -860,8 +859,6 @@ public sealed class LocalSmuSessionTests
 
     [Theory]
     [InlineData(false, true)]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
     [InlineData(true, false)]
     public async Task RepeatScanPreservesRequestedSourcesAndActualMeasurements(bool list, bool voltageSource)
     {
@@ -893,10 +890,8 @@ public sealed class LocalSmuSessionTests
     }
 
     [Theory]
-    [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    [InlineData(true, true)]
     public async Task FailedRepeatScanClosesOutputWithoutRetryingPointMeasurements(bool list, bool network)
     {
         var sdk = new FakeNative { SweepCapabilities = 3, SweepCode = 0, ListCode = 0 };

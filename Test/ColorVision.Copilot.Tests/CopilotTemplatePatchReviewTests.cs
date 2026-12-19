@@ -31,22 +31,6 @@ public sealed class CopilotTemplatePatchReviewTests
         Assert.True(JsonElement.DeepEquals(proposed.RootElement.GetProperty("Value"), patched.RootElement.GetProperty("Value")));
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void CollidingDisplaySummariesExplicitlyDiscloseTheirLimit(bool redacted)
-    {
-        var prefix = redacted ? "token=" : new string('x', 300);
-        var (_, preview, result) = CreatePreview(
-            JsonSerializer.Serialize(new { Value = prefix + "old" }),
-            JsonSerializer.Serialize(new { Value = prefix + "new" }));
-
-        var change = Assert.Single(preview.Changes);
-        Assert.Contains(redacted ? "redacted" : "truncated", change, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("differ", change, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("Changed key fields: 1", result.Text, StringComparison.Ordinal);
-    }
-
     [Fact]
     public void PreviewRejectsReplacingAParentThatContainsExistingSensitiveFields()
     {

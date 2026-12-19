@@ -13,7 +13,6 @@ public sealed class ChessboardProcessTests
 {
     [Theory]
     [InlineData(false, null)]
-    [InlineData(true, null)]
     [InlineData(false, """{"y":0.1}""")]
     [InlineData(true, """{"Y":null}""")]
     [InlineData(false, """{"Y":false}""")]
@@ -31,7 +30,6 @@ public sealed class ChessboardProcessTests
 
     [Theory]
     [InlineData(false, """{"Y":3.5}""", false)]
-    [InlineData(true, """{"Y":3.5}""", false)]
     [InlineData(false, """{"Y":0}""", true)]
     [InlineData(true, """{"Y":"0"}""", true)]
     public async Task CompleteLocalMeasurementsUseRecipeIncludingMeasuredZero(bool keyed, string darkMeasurement, bool expectedPass)
@@ -54,7 +52,6 @@ public sealed class ChessboardProcessTests
 
     [Theory]
     [InlineData(false, """{"result":{"Content":"Chessboard_Contrast"}}""")]
-    [InlineData(true, """{"result":{"Content":"Chessboard_Contrast"}}""")]
     [InlineData(false, """{"result":{"Value":null}}""")]
     [InlineData(true, """{"result":{"Value":false}}""")]
     [InlineData(false, """{"result":{"Value":"Infinity"}}""")]

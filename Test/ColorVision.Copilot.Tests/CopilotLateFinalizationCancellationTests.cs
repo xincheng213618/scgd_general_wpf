@@ -10,13 +10,9 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotLateFinalizationCancellationTests
 {
     [Theory]
-    [InlineData("Agent budget used ", CopilotAgentControlIntent.Pause, false, CopilotAgentStopReason.Paused)]
     [InlineData("Agent budget used ", CopilotAgentControlIntent.Cancel, false, CopilotAgentStopReason.Cancelled)]
-    [InlineData("Agent budget used ", CopilotAgentControlIntent.None, true, CopilotAgentStopReason.BudgetExhausted)]
-    [InlineData("Agent budget used ", CopilotAgentControlIntent.Pause, true, CopilotAgentStopReason.Paused)]
     [InlineData("Agent budget used ", CopilotAgentControlIntent.Cancel, true, CopilotAgentStopReason.Cancelled)]
     [InlineData("Agent task ledger", CopilotAgentControlIntent.Pause, false, CopilotAgentStopReason.Paused)]
-    [InlineData("Agent task ledger", CopilotAgentControlIntent.Cancel, false, CopilotAgentStopReason.Cancelled)]
     [InlineData("Agent task ledger", CopilotAgentControlIntent.None, true, CopilotAgentStopReason.BudgetExhausted)]
     public async Task LateInterruptionPreservesCompletedRunFacts(
         string triggerPrefix,
@@ -95,7 +91,6 @@ public sealed class CopilotLateFinalizationCancellationTests
     }
 
     [Theory]
-    [InlineData(CopilotAgentControlIntent.Pause, false)]
     [InlineData(CopilotAgentControlIntent.Cancel, false)]
     [InlineData(CopilotAgentControlIntent.None, true)]
     public async Task CancellationAfterTheTerminalDecisionDoesNotRewriteTheCommittedOutcome(

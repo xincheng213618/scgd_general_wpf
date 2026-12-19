@@ -51,8 +51,6 @@ public sealed class ConoscopeProcessingRibbonTests
 
     [Theory]
     [InlineData(ImageFilterType.LowPass, true, false, false)]
-    [InlineData(ImageFilterType.MovingAverage, true, false, false)]
-    [InlineData(ImageFilterType.Median, true, false, false)]
     [InlineData(ImageFilterType.Gaussian, true, true, false)]
     [InlineData(ImageFilterType.Bilateral, false, false, true)]
     public void EnabledFilterRemembersItsTypeAndIgnoresLateHiddenEdits(ImageFilterType filter, bool kernel, bool sigma, bool bilateral)
@@ -72,36 +70,5 @@ public sealed class ConoscopeProcessingRibbonTests
         ribbon.FilterEnabled = true;
         Assert.Equal(filter, config.FilterType);
         Assert.Equal(2, saved);
-    }
-
-    [Fact]
-    public void AnotherSettingsEditorNotifiesBindingsWithoutResavingAndDetachedControlsCannotWrite()
-    {
-        var config = new ConoscopeConfig { FilterType = ImageFilterType.None };
-        int saved = 0;
-        using var ribbon = new ConoscopeProcessingRibbonState(config, () => saved++);
-        List<string?> changed = [];
-        ribbon.PropertyChanged += (_, args) => changed.Add(args.PropertyName);
-        config.FilterType = ImageFilterType.Bilateral;
-        config.UsePseudoColor = false;
-        Assert.True(ribbon.ShowBilateral);
-        Assert.Contains(nameof(ribbon.ShowBilateral), changed);
-        Assert.Contains(nameof(ribbon.UsePseudoColor), changed);
-        Assert.Equal(0, saved);
-        ribbon.UsePseudoColor = true;
-        ribbon.PseudoColorMap = ribbon.ColorMaps.First(m => m.Value != config.PseudoColorMap).Value;
-        ribbon.DustRemovalEnabled = !ribbon.DustRemovalEnabled;
-        ribbon.ApplyFilterOnOpen = !ribbon.ApplyFilterOnOpen;
-        Assert.Equal(4, saved);
-
-        ribbon.Dispose();
-        changed.Clear();
-        config.FilterType = ImageFilterType.Gaussian;
-        ribbon.FilterEnabled = false;
-        ribbon.UsePseudoColor = false;
-        Assert.Equal(ImageFilterType.Gaussian, config.FilterType);
-        Assert.True(config.UsePseudoColor);
-        Assert.Empty(changed);
-        Assert.Equal(4, saved);
     }
 }

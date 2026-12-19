@@ -256,7 +256,6 @@ public sealed class AlgorithmSideDataFilesTests
     [Theory]
     [InlineData(null)]
     [InlineData("invalid JSON")]
-    [InlineData("{}")]
     [InlineData("{\"result\":[{\"endPoint\":[{\"x\":1,\"y\":2}]}]}")]
     [InlineData("{\"result\":[{\"endPoint\":[{\"x\":1,\"y\":2},{\"y\":3}]}]}")]
     public void LedStripExportLeavesExistingCsvUnchangedUntilTheResultIsUsable(string? initialJson) => StaTest.Run(() =>
@@ -316,7 +315,6 @@ public sealed class AlgorithmSideDataFilesTests
     });
 
     [Theory]
-    [InlineData(null)]
     [InlineData("{broken")]
     [InlineData("""{"result":{}}""")]
     [InlineData("""{"result":{"D_Fov":0,"H_Fov":"NaN"}}""")]

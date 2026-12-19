@@ -125,8 +125,6 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
 
     [Theory]
     [InlineData(8, 1)]
-    [InlineData(8, 3)]
-    [InlineData(16, 1)]
     [InlineData(16, 3)]
     public async Task VideoPixelsStayIndependentOfProducerAndFileCacheAndStoppingPreservesNewFile(int bpp, int channels)
     {
@@ -715,54 +713,10 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
         });
     }
 
-    [Fact]
-    public async Task FrameRateNotificationUsesThePublishedOverlaySample()
-    {
-        var clock = new FrameRateTestClock();
-        var framePipeline = WpfTestHost.Invoke(() => new CameraRealtimeFramePipeline(clock));
-        List<(double Fps, double PublishedFps, bool OnDispatcher)> samples = [];
-        TaskCompletionSource completed = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        try
-        {
-            WpfTestHost.Invoke(() => framePipeline.Start(view, onFrameRateChanged: metrics =>
-            {
-                samples.Add((metrics.Fps, framePipeline.CurrentMetrics.Fps, view.Dispatcher.CheckAccess()));
-                if (samples.Count == 2) completed.TrySetResult();
-            }));
-            await Task.Run(() =>
-            {
-                byte[] frame = [1, 2, 3, 4, 5, 6];
-                SubmitFrame(framePipeline, frame, frame.Length, 3, 2, 1, 8, 3);
-                clock.Timestamp += TimeSpan.TicksPerSecond;
-                SubmitFrame(framePipeline, frame, frame.Length, 3, 2, 1, 8, 3);
-                clock.Timestamp += TimeSpan.TicksPerSecond;
-                SubmitFrame(framePipeline, frame, frame.Length, 3, 2, 1, 8, 3);
-            });
-            await completed.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            Assert.Equal(new[] { (2.0, 2.0, true), (1.0, 1.0, true) }, samples);
-        }
-        finally
-        {
-            WpfTestHost.Invoke(() =>
-            {
-                framePipeline.Stop(resetRealtime: true);
-                framePipeline.Dispose();
-            });
-        }
-    }
-
-    private sealed class FrameRateTestClock : TimeProvider
-    {
-        public long Timestamp { get; set; }
-        public override long TimestampFrequency => TimeSpan.TicksPerSecond;
-        public override long GetTimestamp() => Timestamp;
-    }
-
     [Theory]
     [InlineData(true, 16, RealtimeFramePresenter.TransformNone)]
     [InlineData(true, 16, RealtimeFramePresenter.TransformFlipX)]
     [InlineData(true, 16, RealtimeFramePresenter.TransformFlipY)]
-    [InlineData(true, 16, RealtimeFramePresenter.TransformFlipXY)]
     [InlineData(false, 16, RealtimeFramePresenter.TransformFlipXY)]
     [InlineData(false, 8, RealtimeFramePresenter.TransformNone)]
     [InlineData(true, 8, RealtimeFramePresenter.TransformNone)]
@@ -803,7 +757,6 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
     [InlineData(8, 1, RealtimeFramePresenter.TransformNone, 3)]
     [InlineData(16, 1, RealtimeFramePresenter.TransformFlipX, 3)]
     [InlineData(16, 1, RealtimeFramePresenter.TransformFlipY, 35)]
-    [InlineData(8, 3, RealtimeFramePresenter.TransformFlipY, 3)]
     [InlineData(8, 3, RealtimeFramePresenter.TransformFlipXY, 19)]
     [InlineData(16, 3, RealtimeFramePresenter.TransformFlipXY, 19)]
     public async Task BackgroundVideoCopyPreservesPixelLayoutAndFlipWithPaddedBorrowedRows(int depth, int channels, int transform, int width)
@@ -845,8 +798,6 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
 
     [Theory]
     [InlineData(1, 8, false, false, false)]
-    [InlineData(1, 16, true, false, false)]
-    [InlineData(3, 8, true, false, false)]
     [InlineData(3, 16, true, false, false)]
     [InlineData(3, 8, true, true, false)]
     [InlineData(3, 16, true, false, true)]

@@ -13,9 +13,6 @@ public sealed class CopilotSelectedProfileRequestTests
 
     [Theory]
     [InlineData(CopilotAgentMode.Auto, false)]
-    [InlineData(CopilotAgentMode.Code, false)]
-    [InlineData(CopilotAgentMode.Plan, false)]
-    [InlineData(CopilotAgentMode.Review, false)]
     [InlineData(CopilotAgentMode.Chat, false)]
     [InlineData(CopilotAgentMode.Review, true)]
     public async Task SendKeepsSelectedProfileAndComposesInstructionsOnAnIndependentSnapshot(

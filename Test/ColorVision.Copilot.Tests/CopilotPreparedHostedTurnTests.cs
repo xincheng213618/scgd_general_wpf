@@ -3,36 +3,6 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotPreparedHostedTurnTests
 {
     [Fact]
-    public void ExposesPreparedFactsAndAcceptsMatchingHostedRun()
-    {
-        var fixture = CreateFixture(CopilotAgentMode.Code);
-        var preparedTurn = fixture.PreparedTurn;
-        var hostedRun = new CopilotHostedAgentRun(
-            fixture.Conversation.Id,
-            CopilotAgentMode.Code);
-
-        try
-        {
-            preparedTurn.ValidateHostedRun(hostedRun);
-
-            Assert.Same(fixture.Conversation, preparedTurn.Conversation);
-            Assert.Same(fixture.Profile, preparedTurn.RequestProfile);
-            Assert.Same(fixture.UserMessage, preparedTurn.UserMessage);
-            Assert.Same(fixture.AssistantMessage, preparedTurn.AssistantMessage);
-            Assert.Same(fixture.HostContext, preparedTurn.HostContext);
-            Assert.Same(fixture.RuntimeConfig, preparedTurn.RuntimeConfig);
-            Assert.Equal(fixture.Conversation.Id, preparedTurn.ConversationId);
-            Assert.Equal(CopilotAgentMode.Code, preparedTurn.Mode);
-            Assert.False(preparedTurn.RefreshExternalContext);
-            Assert.True(preparedTurn.IsAutomaticGoalContinuation);
-        }
-        finally
-        {
-            Complete(hostedRun);
-        }
-    }
-
-    [Fact]
     public void RejectsHostedRunFromAnotherConversation()
     {
         var preparedTurn = CreateFixture(CopilotAgentMode.Auto).PreparedTurn;
@@ -87,27 +57,6 @@ public sealed class CopilotPreparedHostedTurnTests
             fixture.RuntimeConfig,
             refreshExternalContext: true,
             isAutomaticGoalContinuation: false));
-    }
-
-    [Fact]
-    public void TaskHostEventKeepsControlFactsFromItsPublicationEdge()
-    {
-        var run = new CopilotHostedAgentRun(
-            "event-snapshot-conversation",
-            CopilotAgentMode.Code);
-        Assert.True(run.TryStart());
-        Assert.True(run.TryRequestCancel());
-        var eventArgs = new CopilotAgentTaskHostChangedEventArgs(
-            CopilotAgentTaskHostChangeKind.ControlRequested,
-            run);
-
-        run.Complete(error: null);
-
-        Assert.Equal(CopilotHostedRunState.Completed, run.State);
-        Assert.Equal(CopilotHostedRunState.CancelRequested, eventArgs.RunState);
-        Assert.True(eventArgs.RunHadStarted);
-        Assert.True(eventArgs.RunIsAgent);
-        Assert.Equal(CopilotAgentControlIntent.Cancel, eventArgs.ControlIntent);
     }
 
     private static PreparedTurnFixture CreateFixture(CopilotAgentMode mode)

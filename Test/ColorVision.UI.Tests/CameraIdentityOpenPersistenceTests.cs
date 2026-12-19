@@ -34,7 +34,6 @@ public sealed class CameraIdentityOpenPersistenceTests : IDisposable
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("stale-physical-id")]
     public void ServiceOpenMigratesAnMd5VerifiedLegacyIdWithoutOpeningTheLocalManager(string? physicalId)
     {

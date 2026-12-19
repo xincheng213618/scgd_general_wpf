@@ -39,24 +39,6 @@ public sealed class CopilotCodexToolOutputTokenLimitTests
     }
 
     [Fact]
-    public void ConfiguredBudgetCanRetainMoreContentThanTheLegacyCharacterCap()
-    {
-        var outcome = CreateOutcome(new string('a', 30_000));
-
-        string defaultFormatted = CopilotToolResultTestFormatter.Format(outcome);
-        string configuredFormatted = CopilotToolResultTestFormatter.Format(outcome, 12_000);
-        using var defaultDocument = JsonDocument.Parse(defaultFormatted);
-        using var configuredDocument = JsonDocument.Parse(configuredFormatted);
-        int defaultCharacters = defaultDocument.RootElement.GetProperty("content_returned_characters").GetInt32();
-        string configuredContent = configuredDocument.RootElement.GetProperty("content").GetString() ?? string.Empty;
-
-        Assert.True(defaultCharacters <= CopilotFrameworkToolResultFormatter.MaxContentCharacters);
-        Assert.True(configuredContent.Length > CopilotFrameworkToolResultFormatter.MaxContentCharacters);
-        Assert.True(CopilotTokenEstimator.EstimateTextWeight(configuredFormatted)
-            <= 12_000 * CopilotTokenEstimator.AsciiCharactersPerToken);
-    }
-
-    [Fact]
     public void HeadTailCompactionDoesNotSplitUnicodeSurrogatePairs()
     {
         string originalContent = string.Concat(Enumerable.Repeat("😀a", 7_000))

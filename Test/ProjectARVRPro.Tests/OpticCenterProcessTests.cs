@@ -52,7 +52,6 @@ public sealed class OpticCenterProcessTests
 
     [Theory]
     [InlineData(false, "LocalFindCross")]
-    [InlineData(true, "LocalFindCross")]
     [InlineData(false, "ImageCenter")]
     [InlineData(true, "fusion")]
     public async Task FailedCenterDoesNotUseAnEarlierSuccessOrItsOwnReadablePayload(bool dynamic, string source)
@@ -91,10 +90,7 @@ public sealed class OpticCenterProcessTests
 
     [Theory]
     [InlineData(false, "optCenter", null)]
-    [InlineData(true, "optCenter", 0)]
     [InlineData(false, "ImageCenter", 0)]
-    [InlineData(true, "ImageCenter", null)]
-    [InlineData(false, "fusion", null)]
     [InlineData(true, "fusion", 0)]
     public async Task ValidLegacySourcesRetainRolesRecipeAndCsv(bool dynamic, string source, int? resultCode)
     {

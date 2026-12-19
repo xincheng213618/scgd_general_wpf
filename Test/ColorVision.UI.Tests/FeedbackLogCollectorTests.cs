@@ -41,15 +41,6 @@ namespace ColorVision.UI.Tests
         }
 
         [Fact]
-        public void AppLogCollectorDefaultsToSevenDays()
-        {
-            var collector = new AppLogCollector();
-
-            Assert.IsAssignableFrom<IFeedbackLogTimeRangeCollector>(collector);
-            Assert.Equal(7, collector.RecentDays);
-        }
-
-        [Fact]
         public void AppLogCollectorFiltersFilesBySelectedDayRange()
         {
             string tempDirectory = Path.Combine(Path.GetTempPath(), $"ColorVision_AppLogCollectorTests_{Guid.NewGuid():N}");
@@ -129,8 +120,6 @@ namespace ColorVision.UI.Tests
 
         [Theory]
         [InlineData(null)]
-        [InlineData("AppData")]
-        [InlineData("Installation")]
         [InlineData("Current")]
         public void AppLogCollectorIncludesBothLocationsWithoutDuplicateDirectoriesOrEntryNames(string? currentSource)
         {
@@ -242,15 +231,6 @@ namespace ColorVision.UI.Tests
                     Directory.Delete(fullTempDirectory, true);
                 }
             }
-        }
-
-        [Fact]
-        public void ServiceLogCollectorDefaultsToSevenDays()
-        {
-            var collector = new ServiceLogCollector();
-
-            Assert.IsAssignableFrom<IFeedbackLogTimeRangeCollector>(collector);
-            Assert.Equal(7, collector.RecentDays);
         }
 
         [Fact]

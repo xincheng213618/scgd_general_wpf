@@ -102,11 +102,7 @@ public sealed class CopilotReviewProjectInstructionContextTests : IDisposable
         File.WriteAllText(Path.Combine(configuredDirectory, "Changed.cs"), "namespace Configured;");
         var fullInstruction = "# Configured fallback\n" + new string('x', 400);
         File.WriteAllText(Path.Combine(configuredDirectory, "REVIEW.md"), fullInstruction);
-        var options = new CopilotProjectInstructionDiscoveryOptions(
-            96,
-            ["REVIEW.md"],
-            HasMaximumBytesOverride: true,
-            HasFallbackFileNamesOverride: true);
+        var options = new CopilotProjectInstructionDiscoveryOptions(96, ["REVIEW.md"]);
         var initialInstructions = CopilotAgentProjectInstructions.DiscoverWithGlobal(
             [_root],
             activeDocumentPath: null,

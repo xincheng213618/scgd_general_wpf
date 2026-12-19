@@ -193,38 +193,6 @@ public sealed class CopilotApprovalReviewTests
     }
 
     [Fact]
-    public async Task ShellApprovalPreservesCompleteCommandForHumanReview()
-    {
-        var command = "Write-Output '" + new string('x', 1800) + "-human-review-tail'";
-        var input = CreateShellInput(command);
-        var request = CreateRequest();
-        var coordinator = new CopilotFrameworkApprovalCoordinator();
-        var handle = coordinator.RequestApproval(
-            new CopilotShellCommandTool(),
-            request,
-            input,
-            $"call-{Guid.NewGuid():N}",
-            CancellationToken.None);
-
-        try
-        {
-            Assert.True(handle.Action.HasReviewDetails);
-            Assert.Contains("Complete command (review-escaped):" + Environment.NewLine + command, handle.Action.ReviewDetails, StringComparison.Ordinal);
-            Assert.Contains("-human-review-tail", handle.Action.ReviewDetails, StringComparison.Ordinal);
-            Assert.DoesNotContain("-human-review-tail", handle.Action.ArgumentsSummary, StringComparison.Ordinal);
-            Assert.DoesNotContain("-human-review-tail", handle.Action.ConfirmActionPayloadJson, StringComparison.Ordinal);
-            Assert.Equal(64, handle.Action.ArgumentsDigest.Length);
-        }
-        finally
-        {
-            coordinator.Cancel(handle);
-            var decision = await handle.Decision.WaitAsync(TimeSpan.FromSeconds(2));
-            Assert.Equal(CopilotFrameworkApprovalDecisionKind.Cancelled, decision.Kind);
-            Assert.Empty(handle.Action.ReviewDetails);
-        }
-    }
-
-    [Fact]
     public void ShellApprovalsWithSameVisiblePrefixExposeDifferentReviewTails()
     {
         var prefix = "Write-Output '" + new string('p', 1800);

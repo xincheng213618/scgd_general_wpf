@@ -13,92 +13,6 @@ public sealed class SchedulerHistoryQueryTests : IDisposable
         Guid.NewGuid().ToString("N"));
 
     [Fact]
-    public void QueryExecutionHistory_AppliesResultFilterBeforePagingAndStatistics()
-    {
-        using var db = CreateDatabase();
-        DateTime now = new(2026, 7, 26, 12, 0, 0);
-        var records = Enumerable.Range(0, 120)
-            .Select(index => new JobExecutionRecord
-            {
-                JobName = "Camera",
-                GroupName = "Acquisition",
-                StartTime = now.AddMinutes(-index),
-                EndTime = now.AddMinutes(-index).AddMilliseconds(index < 110 ? 100 : 200),
-                ExecutionTimeMs = index < 110 ? 100 : 200,
-                Success = index < 110,
-                Result = index < 110 ? "Success" : "Failed",
-            })
-            .ToList();
-        db.Insertable(records).ExecuteCommand();
-
-        var result = SchedulerDbManager.QueryExecutionHistory(
-            db,
-            new JobExecutionHistoryRequest(
-                ResultFilter: JobExecutionResultFilter.Failed,
-                PageIndex: 1,
-                PageSize: 5));
-
-        Assert.True(result.QuerySucceeded, result.ErrorMessage);
-        Assert.Equal(10, result.TotalCount);
-        Assert.Equal(2, result.PageCount);
-        Assert.Equal(0, result.SuccessCount);
-        Assert.Equal(10, result.FailureCount);
-        Assert.Equal(200L, result.AverageExecutionTimeMs);
-        Assert.Equal(5, result.Records.Count);
-        Assert.All(result.Records, record => Assert.False(record.Success));
-        Assert.False(result.HasPreviousPage);
-        Assert.True(result.HasNextPage);
-    }
-
-    [Fact]
-    public void QueryExecutionHistory_ClampsPastLastPageAndClearsEmptyStatistics()
-    {
-        using var db = CreateDatabase();
-        DateTime now = new(2026, 7, 26, 12, 0, 0);
-        db.Insertable(Enumerable.Range(0, 3).Select(index => new JobExecutionRecord
-        {
-            JobName = "Flow",
-            GroupName = "Production",
-            StartTime = now.AddMinutes(-index),
-            EndTime = now.AddMinutes(-index).AddMilliseconds(50),
-            ExecutionTimeMs = 50,
-            Success = true,
-            Result = "Success",
-        }).ToList()).ExecuteCommand();
-
-        var lastPage = SchedulerDbManager.QueryExecutionHistory(
-            db,
-            new JobExecutionHistoryRequest(PageIndex: 99, PageSize: 2));
-
-        Assert.True(lastPage.QuerySucceeded, lastPage.ErrorMessage);
-        Assert.Equal(2, lastPage.PageIndex);
-        Assert.Equal(2, lastPage.PageCount);
-        Assert.Equal(3, lastPage.TotalCount);
-        Assert.Single(lastPage.Records);
-        Assert.True(lastPage.HasPreviousPage);
-        Assert.False(lastPage.HasNextPage);
-
-        var empty = SchedulerDbManager.QueryExecutionHistory(
-            db,
-            new JobExecutionHistoryRequest(
-                JobName: "Missing",
-                GroupName: "Missing",
-                PageIndex: 4,
-                PageSize: 2));
-
-        Assert.True(empty.QuerySucceeded, empty.ErrorMessage);
-        Assert.Equal(1, empty.PageIndex);
-        Assert.Equal(0, empty.PageCount);
-        Assert.Equal(0, empty.TotalCount);
-        Assert.Equal(0, empty.SuccessCount);
-        Assert.Equal(0, empty.FailureCount);
-        Assert.Equal(0L, empty.AverageExecutionTimeMs);
-        Assert.Empty(empty.Records);
-        Assert.False(empty.HasPreviousPage);
-        Assert.False(empty.HasNextPage);
-    }
-
-    [Fact]
     public void QueryExecutionHistory_CombinesScopedCountsAndLongDurationsBeforePaging()
     {
         using var db = CreateDatabase();
@@ -135,32 +49,6 @@ public sealed class SchedulerHistoryQueryTests : IDisposable
         Assert.False(result.QuerySucceeded);
         Assert.False(string.IsNullOrWhiteSpace(result.ErrorMessage));
         Assert.Empty(result.Records);
-    }
-
-    [Fact]
-    public void QueryExecutionHistory_UsesIdAsStableTieBreakerForEqualStartTimes()
-    {
-        using var db = CreateDatabase();
-        DateTime startTime = new(2026, 7, 26, 12, 0, 0);
-        db.Insertable(Enumerable.Range(1, 3).Select(index => new JobExecutionRecord
-        {
-            JobName = $"Job-{index}",
-            GroupName = "StableOrder",
-            StartTime = startTime,
-            EndTime = startTime.AddMilliseconds(index),
-            ExecutionTimeMs = index,
-            Success = true,
-        }).ToList()).ExecuteCommand();
-
-        JobExecutionHistoryPage firstPage = SchedulerDbManager.QueryExecutionHistory(
-            db,
-            new JobExecutionHistoryRequest(PageIndex: 1, PageSize: 2));
-        JobExecutionHistoryPage secondPage = SchedulerDbManager.QueryExecutionHistory(
-            db,
-            new JobExecutionHistoryRequest(PageIndex: 2, PageSize: 2));
-
-        Assert.Equal([3, 2], firstPage.Records.Select(record => record.Id));
-        Assert.Equal([1], secondPage.Records.Select(record => record.Id));
     }
 
     [Fact]

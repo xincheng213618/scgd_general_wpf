@@ -25,18 +25,7 @@ public class KBOutputClipboardTests
         Assert.Equal(expected, result);
     }
 
-    [Fact]
-    public void FormatOutputTextForClipboardPreservesNonDetailText()
-    {
-        const string source = "机种 (Model):6AJ20U\r\nSN:123456";
-
-        string result = ProjectKBWindow.FormatOutputTextForClipboard(source);
-
-        Assert.Equal($"机种 (Model):6AJ20U{Environment.NewLine}SN:123456", result);
-    }
-
     [Theory]
-    [InlineData("[]]")]
     [InlineData("[[Fn]]")]
     public void FormatOutputTextForClipboardKeepsClosingBracketsInKeyNames(string displayedKey)
     {

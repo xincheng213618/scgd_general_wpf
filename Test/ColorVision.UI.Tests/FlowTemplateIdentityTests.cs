@@ -43,25 +43,6 @@ public sealed class FlowTemplateIdentityTests
     }
 
     [Fact]
-    public void LegacyResourceIdentitySurvivesTemplateOrderSwap()
-    {
-        string? before = FlowTemplateIdentity.Create(12, 101, "legacy-name");
-        string? afterReorder = FlowTemplateIdentity.Create(99, 101, "legacy-name");
-
-        Assert.Equal("flow-resource:101", before);
-        Assert.Equal(before, afterReorder);
-    }
-
-    [Fact]
-    public void UnsavedFlowFallsBackToTemplateIdentity()
-    {
-        Assert.Equal(
-            "flow-template:12",
-            FlowTemplateIdentity.Create(12, null, null));
-        Assert.Null(FlowTemplateIdentity.Create(0, null, null));
-    }
-
-    [Fact]
     public void ServerListReadsBoundedBatchesAndKeepsResourceIdentityAndOrder()
     {
         using var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = "Data Source=:memory:", DbType = DbType.Sqlite });

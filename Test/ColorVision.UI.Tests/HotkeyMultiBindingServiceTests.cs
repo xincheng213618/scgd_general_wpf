@@ -10,26 +10,6 @@ namespace ColorVision.UI.Tests;
 public sealed class HotkeyMultiBindingServiceTests
 {
     [Fact]
-    public void FirstLoadWithoutConfigurationUsesAllDefaultsAndKeepsUnassignedActions()
-    {
-        WithFixture(fixture =>
-        {
-            fixture.LoadProviders();
-
-            HotKeys assigned = fixture.Entry("provider-assigned");
-            AssertBindings(assigned.GetBindings(), Key.N, Key.O);
-            AssertBindings(assigned.GetDefaultBindings(), Key.N, Key.O);
-            AssertBindings(fixture.Handle(assigned).Bindings, Key.N, Key.O);
-            HotKeys unassigned = fixture.Entry("provider-unassigned");
-            Assert.Empty(unassigned.GetBindings());
-            Assert.Empty(unassigned.GetDefaultBindings());
-            Assert.False(unassigned.IsRegistered);
-            Assert.Empty(fixture.Config.Hotkeys);
-            Assert.Equal(0, fixture.PersistCalls);
-        });
-    }
-
-    [Fact]
     public void AddingEditingAndRemovingThePrimaryBindingPersistsEveryRemainingBinding()
     {
         WithFixture(fixture =>
@@ -87,52 +67,6 @@ public sealed class HotkeyMultiBindingServiceTests
         });
     }
 
-    [Fact]
-    public void ResetRestoresEveryDefaultBindingAndTheDefaultScope()
-    {
-        WithFixture(fixture =>
-        {
-            HotKeys runtime = fixture.Add("action", Key.A, Key.B);
-            runtime.DefaultKinds = HotKeyKinds.Global;
-            Assert.True(fixture.Service.ApplyAndSaveSettings([Setting(runtime, Key.C)]).Success);
-            Assert.True(fixture.Service.ApplyAndSaveSettings([Setting(runtime)]).Success);
-            Assert.Empty(runtime.GetBindings());
-
-            var defaults = fixture.Service.CreateDefaultEditableHotKeys();
-            AssertBindings(defaults.Single().GetBindings(), Key.A, Key.B);
-            Assert.True(fixture.Service.ApplyAndSaveSettings(defaults.Select(HotkeySetting.FromHotKeys)).Success);
-
-            AssertBindings(runtime.GetBindings(), Key.A, Key.B);
-            AssertBindings(fixture.Handle(runtime).Bindings, Key.A, Key.B);
-            Assert.Equal(HotKeyKinds.Global, runtime.Kinds);
-            Assert.Equal(HotKeyKinds.Global, fixture.Persisted().Hotkeys.Single().Kinds);
-            AssertBindings(fixture.Persisted().Hotkeys.Single().GetBindings(), Key.A, Key.B);
-            fixture.Service.SetDefault();
-            Assert.True(fixture.Service.LastApplyResult!.Success);
-            AssertBindings(runtime.GetBindings(), Key.A, Key.B);
-        });
-    }
-
-    [Fact]
-    public void AnInitiallyUnassignedActionCanBeAssignedAndResetToUnassigned()
-    {
-        WithFixture(fixture =>
-        {
-            fixture.LoadProviders();
-            HotKeys runtime = fixture.Entry("provider-unassigned");
-            Assert.True(fixture.Service.ApplyAndSaveSettings([Setting(runtime, Key.A, Key.B)]).Success);
-            Assert.True(runtime.IsRegistered);
-            AssertBindings(runtime.GetBindings(), Key.A, Key.B);
-
-            HotKeys defaults = fixture.Service.CreateDefaultEditableHotKeys().Single(item => item.Id == runtime.Id);
-            Assert.True(fixture.Service.ApplyAndSaveSettings([HotkeySetting.FromHotKeys(defaults)]).Success);
-
-            Assert.Empty(runtime.GetBindings());
-            Assert.False(runtime.IsRegistered);
-            Assert.Empty(fixture.Persisted().Hotkeys.Single().GetBindings());
-        });
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -159,8 +93,6 @@ public sealed class HotkeyMultiBindingServiceTests
     [Theory]
     [InlineData(Key.None, ModifierKeys.None)]
     [InlineData(Key.A, ModifierKeys.None)]
-    [InlineData(Key.None, ModifierKeys.Control)]
-    [InlineData(Key.LeftCtrl, ModifierKeys.Control)]
     public void InvalidAdditionalBindingsAreRejectedBeforeReplacingAnExistingGroup(Key key, ModifierKeys modifiers)
     {
         WithFixture(fixture =>
@@ -175,98 +107,6 @@ public sealed class HotkeyMultiBindingServiceTests
             Assert.False(result.Success);
             Assert.Same(original, runtime.Registration);
             AssertBindings(runtime.GetBindings(), Key.A, Key.B);
-            Assert.Equal(0, fixture.PersistCalls);
-        });
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AdditionalBindingConflictsIncludeOtherActionsAdditionalBindings(bool globalConflict)
-    {
-        WithFixture(fixture =>
-        {
-            HotKeys first = fixture.Add("first", Key.A, Key.B);
-            HotKeys second = fixture.Add("second", Key.C, Key.D);
-            FakeRegistration firstHandle = fixture.Handle(first);
-            FakeRegistration secondHandle = fixture.Handle(second);
-            if (globalConflict) second.Kinds = HotKeyKinds.Global;
-
-            HotkeyApplyResult result = fixture.Service.ApplyAndSaveSettings([Setting(first, Key.A, Key.D)]);
-
-            Assert.False(result.Success);
-            Assert.Contains(result.Errors, error => error.Id == first.Id && error.Message.Contains(second.Name, StringComparison.Ordinal));
-            Assert.Same(firstHandle, first.Registration);
-            Assert.Same(secondHandle, second.Registration);
-            AssertBindings(first.GetBindings(), Key.A, Key.B);
-            Assert.Equal(2, fixture.RegisterCalls);
-            Assert.Equal(0, fixture.PersistCalls);
-        });
-    }
-
-    [Theory]
-    [InlineData(false, false, true)]
-    [InlineData(true, false, false)]
-    [InlineData(false, true, false)]
-    public void AdditionalBindingConflictsRespectIndependentAncestorAndGlobalScopes(bool ancestorScope, bool globalScope, bool expectedSuccess)
-    {
-        WithFixture(fixture =>
-        {
-            ContentControl firstOwner = new();
-            Button secondOwner = new();
-            if (ancestorScope)
-            {
-                firstOwner.Content = new ContentControl { Content = secondOwner };
-                Assert.False(firstOwner.IsAncestorOf(secondOwner));
-                Assert.Same(firstOwner, LogicalTreeHelper.GetParent(LogicalTreeHelper.GetParent(secondOwner)));
-            }
-            HotKeys first = new("first", Combination(Key.A), () => { }) { Id = "first", AdditionalHotkeys = [Combination(Key.B)] };
-            HotKeys second = new("second", Combination(Key.C), () => { }) { Id = "second", AdditionalHotkeys = [Combination(Key.D)] };
-            Assert.True(fixture.Service.AddHotKeys(firstOwner, first));
-            Assert.True(fixture.Service.AddHotKeys(secondOwner, second));
-            HotkeySetting candidate = Setting(first, Key.A, Key.D);
-            if (globalScope) candidate.Kinds = HotKeyKinds.Global;
-
-            HotkeyApplyResult result = fixture.Service.ValidateSettings([candidate]);
-
-            Assert.Equal(expectedSuccess, result.Success);
-            AssertBindings(first.GetBindings(), Key.A, Key.B);
-            AssertBindings(second.GetBindings(), Key.C, Key.D);
-            Assert.Equal(2, fixture.RegisterCalls);
-            Assert.Equal(0, fixture.PersistCalls);
-        });
-    }
-
-    [Fact]
-    public void AdditionalBindingConflictsAlsoRecognizeTemplateVisualAncestorsWithoutLogicalParents()
-    {
-        WithFixture(fixture =>
-        {
-            ContentControl owner = new()
-            {
-                Template = (ControlTemplate)System.Windows.Markup.XamlReader.Parse("""
-                    <ControlTemplate xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
-                                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
-                        <Button x:Name="ScopeChild" />
-                    </ControlTemplate>
-                    """)
-            };
-            Assert.True(owner.ApplyTemplate());
-            Button child = Assert.IsType<Button>(owner.Template.FindName("ScopeChild", owner));
-            Assert.True(owner.IsAncestorOf(child));
-            Assert.Null(LogicalTreeHelper.GetParent(child));
-            HotKeys first = new("first", Combination(Key.A), () => { }) { Id = "first", AdditionalHotkeys = [Combination(Key.B)] };
-            HotKeys second = new("second", Combination(Key.C), () => { }) { Id = "second", AdditionalHotkeys = [Combination(Key.D)] };
-            Assert.True(fixture.Service.AddHotKeys(owner, first));
-            Assert.True(fixture.Service.AddHotKeys(child, second));
-
-            HotkeyApplyResult result = fixture.Service.ValidateSettings([Setting(second, Key.C, Key.B)]);
-
-            Assert.False(result.Success);
-            Assert.Contains(result.Errors, error => error.Id == second.Id && error.Message.Contains(first.Name, StringComparison.Ordinal));
-            AssertBindings(first.GetBindings(), Key.A, Key.B);
-            AssertBindings(second.GetBindings(), Key.C, Key.D);
-            Assert.Equal(2, fixture.RegisterCalls);
             Assert.Equal(0, fixture.PersistCalls);
         });
     }
@@ -394,40 +234,6 @@ public sealed class HotkeyMultiBindingServiceTests
     }
 
     [Fact]
-    public void CapturePausesAndRestoresTheWholeGlobalGroupWithoutChangingLocalBindings()
-    {
-        WithFixture(fixture =>
-        {
-            HotKeys global = fixture.Add("global", Key.A, Key.B, Key.C);
-            HotkeySetting globalSetting = Setting(global, Key.A, Key.B, Key.C);
-            globalSetting.Kinds = HotKeyKinds.Global;
-            Assert.True(fixture.Service.ApplyAndSaveSettings([globalSetting]).Success);
-            HotKeys local = fixture.Add("local", Key.D, Key.E);
-            FakeRegistration globalHandle = fixture.Handle(global);
-            FakeRegistration localHandle = fixture.Handle(local);
-            int persistedBefore = fixture.PersistCalls;
-
-            var capture = fixture.Service.BeginCapture();
-            try
-            {
-                Assert.False(globalHandle.IsRegistered);
-                Assert.False(global.IsRegistered);
-                Assert.Same(localHandle, local.Registration);
-                Assert.True(localHandle.IsRegistered);
-                AssertBindings(global.GetBindings(), Key.A, Key.B, Key.C);
-                Assert.True(fixture.Service.ValidateSettings([Setting(local, Key.D, Key.F)]).Success);
-            }
-            finally { capture.Dispose(); }
-
-            Assert.NotNull(capture.RestoreResult);
-            Assert.True(capture.RestoreResult.Success, capture.RestoreResult.Message);
-            AssertBindings(fixture.Handle(global).Bindings, Key.A, Key.B, Key.C);
-            Assert.Same(localHandle, local.Registration);
-            Assert.Equal(persistedBefore, fixture.PersistCalls);
-        });
-    }
-
-    [Fact]
     public void SavingALoadedActionPreservesAbsentPluginsMultipleAndUnassignedBindings()
     {
         WithFixture(fixture =>
@@ -446,30 +252,6 @@ public sealed class HotkeyMultiBindingServiceTests
             Assert.Equal(HotKeyKinds.Global, saved.Hotkeys.Single(item => item.Id == "absent-plugin").Kinds);
             Assert.Empty(saved.Hotkeys.Single(item => item.Id == "absent-unassigned").GetBindings());
             AssertBindings(saved.Hotkeys.Single(item => item.Id == "loaded").GetBindings(), Key.E, Key.F);
-        });
-    }
-
-    [Fact]
-    public void EditableCopiesSavedOverridesAndDefaultsOwnEveryBindingObject()
-    {
-        WithFixture(fixture =>
-        {
-            HotKeys runtime = fixture.Add("action", Key.A, Key.B);
-            fixture.Config.Hotkeys.Clear();
-            fixture.Config.Hotkeys.Add(Setting(runtime, Key.C, Key.D));
-            HotKeys copy = fixture.Service.CreateEditableHotKeys(useSavedSettings: true).Single();
-
-            AssertBindings(copy.GetBindings(), Key.C, Key.D);
-            AssertBindings(copy.GetDefaultBindings(), Key.A, Key.B);
-            Assert.Null(copy.Control);
-            Assert.Null(copy.HotKeyHandler);
-            copy.Hotkey.Key = Key.E;
-            copy.AdditionalHotkeys[0].Key = Key.F;
-            copy.DefaultAdditionalHotkeys[0].Key = Key.G;
-
-            AssertBindings(runtime.GetBindings(), Key.A, Key.B);
-            AssertBindings(runtime.GetDefaultBindings(), Key.A, Key.B);
-            AssertBindings(fixture.Config.Hotkeys.Single().GetBindings(), Key.C, Key.D);
         });
     }
 

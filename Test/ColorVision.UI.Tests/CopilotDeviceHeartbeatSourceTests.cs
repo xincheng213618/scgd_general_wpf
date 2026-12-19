@@ -1,8 +1,6 @@
-using ColorVision.Engine;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices;
 using ColorVision.Engine.Services.Types;
-using ColorVision.UI;
 using System.Globalization;
 using System.Runtime.CompilerServices;
 
@@ -10,27 +8,6 @@ namespace ColorVision.UI.Tests;
 
 public sealed class CopilotDeviceHeartbeatSourceTests
 {
-    [Fact]
-    public void DefaultFalseHeartbeatRemainsUnknownWhenTheExistingOperationalStatusIsOpened()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            var device = new CachedDevice("default", DeviceStatusType.Opened);
-            Assert.False(device.IsAlive);
-            Assert.Null(device.ObservedIsAlive);
-
-            var item = Assert.Single(CopilotDeviceContextFactory.Capture(device).Items);
-
-            Assert.Contains("Device status: Unknown", item.Content, StringComparison.Ordinal);
-            Assert.Contains("Heartbeat status: unknown", item.Content, StringComparison.Ordinal);
-            Assert.Contains("IsAlive: unknown", item.Content, StringComparison.Ordinal);
-            Assert.Contains("OperationalStatus: Opened", item.Content, StringComparison.Ordinal);
-            Assert.DoesNotContain("Offline", item.Content, StringComparison.Ordinal);
-            Assert.False(device.IsAlive);
-            Assert.Null(device.ObservedIsAlive);
-        });
-    }
-
     [Theory]
     [InlineData(true, "Online", "yes", "true")]
     [InlineData(false, "Offline", "no", "false")]

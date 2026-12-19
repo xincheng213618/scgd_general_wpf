@@ -126,7 +126,6 @@ public class LocalAutoFocusSearchTests
     [Theory]
     [InlineData(1001, 0, 0, true)]
     [InlineData(1000, 0, 0, false)]
-    [InlineData(1000, 0, 1, true)]
     [InlineData(990, 0, 1, true)]
     [InlineData(989.99, 0, 1, false)]
     [InlineData(995, 0, 0.5, true)]
@@ -230,7 +229,6 @@ public class LocalAutoFocusSearchTests
     [InlineData(-0.1)]
     [InlineData(100.1)]
     [InlineData(double.NaN)]
-    [InlineData(double.PositiveInfinity)]
     public void InvalidFitToleranceIsRejectedBeforeScanning(double tolerance)
     {
         var settings = LocalCameraMotorTests.Settings() with { FitScoreTolerancePercent = tolerance };

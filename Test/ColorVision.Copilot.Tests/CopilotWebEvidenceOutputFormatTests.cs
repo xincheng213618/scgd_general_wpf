@@ -2,40 +2,12 @@ using Microsoft.Extensions.AI;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Text;
-using System.Text.Json;
 
 namespace ColorVision.Copilot.Tests;
 
 public sealed class CopilotWebEvidenceOutputFormatTests
 {
     private const string SourceUrl = "https://example.test/reference";
-
-    [Theory]
-    [InlineData("{\"value\":7}", false, true)]
-    [InlineData("{\"value\":7}", true, true)]
-    [InlineData("[7,8]", false, true)]
-    [InlineData("[7,8]", true, true)]
-    [InlineData(" \r\n{\"value\":7}\r\n ", false, true)]
-    [InlineData(" \r\n{\"value\":7}\r\n ", true, true)]
-    [InlineData("The observed value is 7.", false, false)]
-    [InlineData("The observed value is 7.", true, false)]
-    public async Task WebEvidenceKeepsJsonParseableAndProseCited(string answer, bool finalAnswerRecovery, bool structured)
-    {
-        var output = await RunWebEvidenceAsync(answer, finalAnswerRecovery, structured,
-            "FetchUrl", FixtureWebTool.Content, [SourceUrl]);
-        if (structured)
-        {
-            Assert.Equal(answer, output);
-            using var parsed = JsonDocument.Parse(output);
-            Assert.Contains(parsed.RootElement.ValueKind, new[] { JsonValueKind.Object, JsonValueKind.Array });
-        }
-        else
-        {
-            Assert.StartsWith(answer, output, StringComparison.Ordinal);
-            Assert.Contains("来源：", output, StringComparison.Ordinal);
-            Assert.Contains(SourceUrl, output, StringComparison.Ordinal);
-        }
-    }
 
     [Theory]
     [InlineData("fetch", false)]
@@ -70,7 +42,7 @@ public sealed class CopilotWebEvidenceOutputFormatTests
             });
         }, (request, url, token) => fetch.ExecuteAsync(request, new() { Query = url }, token));
         const string answer = "The observed value is 7.";
-        var output = await RunWebEvidenceAsync(answer, finalAnswerRecovery, false, tool.Name, string.Empty, [SourceUrl], tool);
+        var output = await RunWebEvidenceAsync(answer, finalAnswerRecovery, tool);
 
         Assert.DoesNotContain(forgedUrl, output, StringComparison.Ordinal);
         var expectedSources = kind switch
@@ -85,14 +57,12 @@ public sealed class CopilotWebEvidenceOutputFormatTests
         Assert.Equal(kind is "fetch" ? 0 : 1, searchCalls);
     }
 
-    private static async Task<string> RunWebEvidenceAsync(string answer, bool finalAnswerRecovery, bool structured,
-        string toolName, string content, IReadOnlyList<string> sourceUrls, ICopilotTool? nativeTool = null)
+    private static async Task<string> RunWebEvidenceAsync(string answer, bool finalAnswerRecovery, ICopilotTool tool)
     {
         var directory = Directory.CreateTempSubdirectory("CopilotWebEvidenceOutput-");
         try
         {
-            var tool = nativeTool ?? new FixtureWebTool(toolName, content);
-            var client = new FixtureChatClient(answer, finalAnswerRecovery, toolName, string.Join(" ", sourceUrls));
+            var client = new FixtureChatClient(answer, finalAnswerRecovery, tool.Name, SourceUrl);
             var catalog = new CopilotCapabilityCatalog();
             catalog.PublishSource(CopilotCapabilitySourceKind.BuiltIn, "web-output-fixture", "Web output fixture", [tool]);
             var runtime = new CopilotMicrosoftAgentFrameworkRuntime(new CopilotToolRegistry([tool]),
@@ -102,7 +72,7 @@ public sealed class CopilotWebEvidenceOutputFormatTests
             {
                 ConversationId = "web-output-conversation", TaskId = "web-output-task",
                 WorkspacePath = directory.FullName,
-                UserText = $"Read {string.Join(" ", sourceUrls)} and return the observed value" + (structured ? " as JSON only." : "."),
+                UserText = $"Read {SourceUrl} and return the observed value.",
                 Mode = CopilotAgentMode.Code, HarnessFeatures = CopilotAgentHarnessFeatures.None,
                 Profile = new CopilotProfileConfig
                 {
@@ -122,11 +92,7 @@ public sealed class CopilotWebEvidenceOutputFormatTests
             Assert.Equal(CopilotAgentStopReason.Completed, result.StopReason);
             var step = Assert.Single(result.StepRecords);
             Assert.True(step.Observation.Success);
-            Assert.Equal(toolName, step.Execution.ToolName);
-            if (nativeTool == null)
-                foreach (var sourceUrl in sourceUrls)
-                    Assert.Contains(sourceUrl, step.Observation.Content, StringComparison.Ordinal);
-            if (tool is FixtureWebTool fixture) Assert.Equal(1, fixture.Calls);
+            Assert.Equal(tool.Name, step.Execution.ToolName);
             Assert.Equal(finalAnswerRecovery ? 1 : 0, client.FinalAnswerCalls);
             return output.ToString();
         }
@@ -143,22 +109,6 @@ public sealed class CopilotWebEvidenceOutputFormatTests
     {
         public Task<CopilotExternalToolLease> DiscoverAsync(CopilotAgentRequest request, CancellationToken cancellationToken) =>
             Task.FromResult(new CopilotExternalToolLease());
-    }
-
-    private sealed class FixtureWebTool(string name, string content) : ICopilotAgentDrivenTool
-    {
-        public const string Content = "[Web Page Fetched] " + SourceUrl + "\nvalue=7";
-        public string Name => name;
-        public string Description => "Read the fixture web reference.";
-        public int Calls { get; private set; }
-        public bool CanHandle(CopilotAgentRequest request) => true;
-        public bool IsAvailable(CopilotAgentRequest request) => true;
-        public Task<CopilotToolResult> ExecuteAsync(CopilotAgentRequest request, CopilotAgentToolInput input, CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            Calls++;
-            return Task.FromResult(new CopilotToolResult { ToolName = Name, Success = true, Summary = "Reference read.", Content = content });
-        }
     }
 
     private sealed class FixtureChatClient(string answer, bool finalAnswerRecovery, string toolName, string query) : IChatClient

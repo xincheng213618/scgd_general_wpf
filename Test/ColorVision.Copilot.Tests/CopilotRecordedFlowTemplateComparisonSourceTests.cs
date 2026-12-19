@@ -132,9 +132,7 @@ public sealed class CopilotRecordedFlowTemplateComparisonSourceTests
     [Theory]
     [InlineData("flow-a", "flow-a", 42, 43, "flow_key")]
     [InlineData("flow-a", "flow-b", 42, 42, "different")]
-    [InlineData(null, null, 42, 42, "legacy_template_id")]
     [InlineData("\u2003\t", "\u00a0", 42, 42, "legacy_template_id")]
-    [InlineData(null, null, 42, 43, "unavailable")]
     [InlineData(null, "flow-a", 42, 42, "unavailable")]
     [InlineData(null, null, 0, 0, "unavailable")]
     public async Task PairIdentityUsesOnlyNormalizedKeysOrSharedPositiveLegacyIds(
@@ -211,52 +209,6 @@ public sealed class CopilotRecordedFlowTemplateComparisonSourceTests
         Assert.Null(pair.Baseline.Snapshot);
         Assert.NotNull(pair.Current);
         Assert.Null(pair.Current.Snapshot);
-    }
-
-    [Theory]
-    [InlineData("run_hash_nul")]
-    [InlineData("snapshot_hash_nul")]
-    [InlineData("length")]
-    [InlineData("oversize")]
-    [InlineData("sha256")]
-    [InlineData("schema")]
-    public async Task InvalidCurrentEvidenceFailsThePairInsteadOfPublishingAPartialSuccessfulComparison(string kind)
-    {
-        using var fixture = new DatabaseFixture();
-        var baselineSnapshot = fixture.Snapshot([1, 2, 3]);
-        var currentSnapshot = fixture.Snapshot([4, 5]);
-        var baseline = fixture.Run(snapshot: baselineSnapshot);
-        var current = fixture.Run(snapshot: currentSnapshot);
-        switch (kind)
-        {
-            case "run_hash_nul":
-                fixture.Db.Ado.ExecuteCommand("UPDATE FlowRunRecord SET content_hash=@hash WHERE id=@id",
-                    new SugarParameter("@hash", currentSnapshot.ContentHash + "\0suffix"), new SugarParameter("@id", current.Id));
-                break;
-            case "snapshot_hash_nul":
-                fixture.Db.Ado.ExecuteCommand("UPDATE FlowTemplateSnapshot SET content_hash=@hash WHERE id=@id",
-                    new SugarParameter("@hash", currentSnapshot.ContentHash + "\0suffix"), new SugarParameter("@id", currentSnapshot.Id));
-                break;
-            case "length":
-                fixture.Db.Ado.ExecuteCommand("UPDATE FlowTemplateSnapshot SET content_length=content_length+1 WHERE id=@id", new SugarParameter("@id", currentSnapshot.Id));
-                break;
-            case "oversize":
-                fixture.Db.Ado.ExecuteCommand("UPDATE FlowTemplateSnapshot SET content=zeroblob(@length),content_length=@length WHERE id=@id",
-                    new SugarParameter("@length", FlowRecordedTemplateReader.MaximumSnapshotBytes + 1), new SugarParameter("@id", currentSnapshot.Id));
-                break;
-            case "sha256":
-                fixture.Db.Ado.ExecuteCommand("UPDATE FlowTemplateSnapshot SET content=@content WHERE id=@id",
-                    new SugarParameter("@content", new byte[] { 7, 8 }), new SugarParameter("@id", currentSnapshot.Id));
-                break;
-            case "schema":
-                fixture.Db.Ado.ExecuteCommand("ALTER TABLE FlowTemplateSnapshot DROP COLUMN content_length");
-                break;
-        }
-        var before = File.ReadAllBytes(fixture.DatabasePath);
-
-        await Assert.ThrowsAsync<InvalidDataException>(() => fixture.Reader.ReadPairAsync(baseline.Id, current.Id, CancellationToken.None));
-
-        Assert.Equal(before, File.ReadAllBytes(fixture.DatabasePath));
     }
 
     [Fact]

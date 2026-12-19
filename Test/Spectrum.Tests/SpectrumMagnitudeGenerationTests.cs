@@ -2,6 +2,7 @@
 using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.Devices.Spectrum.Correction;
 using cvColorVision;
+using Spectrum.Calibration;
 using Spectrum.Calibration.Correction;
 using System.IO;
 using EngineMagnitudeCalibrationFile = ColorVision.Engine.Services.Devices.Spectrum.Correction.MagnitudeCalibrationFile;
@@ -105,11 +106,12 @@ public sealed class SpectrumMagnitudeGenerationTests
         typeof(SpectrometerManager).GetProperty(nameof(SpectrometerManager.Handle))!.SetValue(manager, new IntPtr(123));
         typeof(SpectrometerManager).GetProperty(nameof(SpectrometerManager.IsConnected))!.SetValue(manager, true);
 
-        Assert.Equal((1, 1), await manager.GenerateAmplitudeAsync(files.Output));
+        var preview = new AmplitudeCalibration(manager, manager.Session);
+        Assert.Equal((1, 1), await preview.GenerateAsync(files.Output));
 
         MagnitudeCalibrationFile output = MagnitudeCalibrationFile.Load(files.Output);
         Assert.Equal(12.5f, output.ExposureTime);
-        Assert.Equal(2, manager.LightSamples.SampleCount);
+        Assert.Equal(2, preview.Light.SampleCount);
         Assert.All(output.Coefficients, coefficient => Assert.Equal(.5, coefficient));
         Assert.Empty(Directory.EnumerateFiles(Path.GetDirectoryName(files.Output)!, "*.tmp"));
     }
@@ -136,19 +138,20 @@ public sealed class SpectrumMagnitudeGenerationTests
         typeof(SpectrometerManager).GetProperty(nameof(SpectrometerManager.Handle))!.SetValue(manager, new IntPtr(123));
         typeof(SpectrometerManager).GetProperty(nameof(SpectrometerManager.IsConnected))!.SetValue(manager, true);
 
-        Assert.Equal(1, await manager.CaptureDarkDataAsync());
+        var preview = new AmplitudeCalibration(manager, manager.Session);
+        Assert.Equal(1, await preview.CaptureAsync(dark: true));
         sample = 25;
-        Assert.Equal((1, 1), await manager.GenerateAmplitudeAsync(files.Output));
+        Assert.Equal((1, 1), await preview.GenerateAsync(files.Output));
         byte[] first = File.ReadAllBytes(files.Output);
         Assert.All(MagnitudeCalibrationFile.Load(files.Output).Coefficients, x => Assert.Equal(.5, x));
 
         sample = 13;
         Assert.Equal(1, await manager.PerformDarkCalibrationAsync());
         sample = 25;
-        Assert.Equal((1, 1), await manager.GenerateAmplitudeAsync(files.Output));
+        Assert.Equal((1, 1), await preview.GenerateAsync(files.Output));
         Assert.Equal(first, File.ReadAllBytes(files.Output));
-        Assert.Equal(13, manager.DarkSamples.Values[0]);
-        Assert.Equal(5, manager.Amplitude.Dark.Values[0]);
+        Assert.Equal(13, manager.Session.Dark.Values[0]);
+        Assert.Equal(5, preview.Dark.Values[0]);
     }
 
     [Fact]

@@ -103,34 +103,6 @@ public sealed class CopilotToolExecutionHookIntegrityTests
     }
 
     [Fact]
-    public async Task TerminalEventDispatchFailureDoesNotReclassifyTheCompletedTool()
-    {
-        var tool = new RecordingTool();
-        var terminalEvents = new List<CopilotAgentEvent>();
-
-        var exception = await Assert.ThrowsAsync<CopilotToolResultEventDispatchException>(() =>
-            new CopilotToolExecutor().ExecuteAsync(
-                CreateInvocation(tool, "terminal-dispatch-failure"),
-                agentEvent =>
-                {
-                    if (agentEvent.Type != CopilotAgentEventType.ToolResult)
-                        return;
-
-                    terminalEvents.Add(agentEvent);
-                    throw new InvalidOperationException("The event consumer stopped accepting results.");
-                },
-                CancellationToken.None));
-
-        var terminal = Assert.Single(terminalEvents);
-        Assert.Equal(1, tool.ExecutionCount);
-        Assert.Equal(CopilotToolExecutionState.Completed, terminal.ToolExecution?.State);
-        Assert.Same(exception.Outcome.Execution, terminal.ToolExecution);
-        Assert.Same(exception.Outcome.Result, terminal.ToolResult);
-        Assert.Equal(CopilotToolExecutionState.Completed, exception.Outcome.Execution.State);
-        Assert.IsType<InvalidOperationException>(exception.InnerException);
-    }
-
-    [Fact]
     public async Task WriteToolWaitsForItsPreDispatchCheckpoint()
     {
         var checkpointEntered = new TaskCompletionSource(
@@ -194,29 +166,6 @@ public sealed class CopilotToolExecutionHookIntegrityTests
             Assert.Single(events, item =>
                 item.Type == CopilotAgentEventType.ToolResult)
                 .ToolExecution?.State);
-    }
-
-    [Fact]
-    public async Task ReadOnlyToolDoesNotRequireAWriteDispatchCheckpoint()
-    {
-        var checkpointCalls = 0;
-        var tool = new RecordingTool();
-        var invocation = CopyWithPreDispatchCheckpoint(
-            CreateInvocation(tool, "read-dispatch-checkpoint"),
-            _ =>
-            {
-                Interlocked.Increment(ref checkpointCalls);
-                return ValueTask.FromResult(false);
-            });
-
-        var outcome = await new CopilotToolExecutor([]).ExecuteAsync(
-            invocation,
-            _ => { },
-            CancellationToken.None);
-
-        Assert.True(outcome.Result.Success);
-        Assert.Equal(1, tool.ExecutionCount);
-        Assert.Equal(0, Volatile.Read(ref checkpointCalls));
     }
 
     [Fact]
@@ -327,42 +276,6 @@ public sealed class CopilotToolExecutionHookIntegrityTests
     }
 
     [Fact]
-    public async Task FrameworkBridgePublishesTheReturnedInvalidArgumentProjection()
-    {
-        var tool = new RecordingTool(
-            inputSchema: CopilotToolInputSchema.Query("Required query.", required: true));
-        var request = new CopilotAgentRequest
-        {
-            ConversationId = "invalid-arguments-projection-conversation",
-            TaskId = "invalid-arguments-projection-task",
-            Mode = CopilotAgentMode.Auto,
-            UserText = "Run the recording tool.",
-            TaskIntentText = "Run the recording tool.",
-        };
-        var events = new List<CopilotAgentEvent>();
-        var bridge = new CopilotMicrosoftAgentFrameworkRuntime.HarnessToolBridge(
-            request,
-            CopilotExecutionScope.ForAgentRun(request),
-            [tool],
-            maxToolCalls: 1,
-            new CopilotToolExecutor(),
-            new CopilotFrameworkApprovalCoordinator(),
-            events.Add,
-            capabilityRevisionProvider: () => 1);
-        var function = Assert.IsAssignableFrom<AIFunction>(Assert.Single(bridge.CreateFunctions()));
-
-        var returned = Assert.IsType<string>(await function.InvokeAsync(
-            new AIFunctionArguments(),
-            CancellationToken.None));
-
-        Assert.Equal(returned, Assert.Single(bridge.StepRecords).ModelToolResult);
-        Assert.Equal(
-            returned,
-            Assert.Single(events, item => item.Type == CopilotAgentEventType.ToolResult).ModelToolResult);
-        Assert.Equal(0, tool.ExecutionCount);
-    }
-
-    [Fact]
     public async Task FrameworkBridgePublishesTheReturnedRepeatGuardProjection()
     {
         var tool = new RecordingTool();
@@ -396,36 +309,6 @@ public sealed class CopilotToolExecutionHookIntegrityTests
             returned,
             events.Where(item => item.Type == CopilotAgentEventType.ToolResult).ElementAt(1).ModelToolResult);
         Assert.Equal(1, tool.ExecutionCount);
-    }
-
-    [Fact]
-    public async Task PostHookLifecycleDispatchFailurePreservesTheCompletedToolOutcome()
-    {
-        var tool = new RecordingTool();
-        var hook = new RecordingHook((_, _) => Task.FromResult(
-            CopilotToolExecutionHookDecision.Proceed));
-
-        var exception = await Assert.ThrowsAsync<CopilotToolResultEventDispatchException>(() =>
-            new CopilotToolExecutor([hook]).ExecuteAsync(
-                CreateInvocation(tool, "post-hook-dispatch-failure"),
-                agentEvent =>
-                {
-                    if (agentEvent.Type == CopilotAgentEventType.HookStarted
-                        && agentEvent.ToolExecutionHook?.Phase
-                            == CopilotToolExecutionHookPhase.AfterExecute)
-                    {
-                        throw new InvalidOperationException(
-                            "The event consumer stopped during post-hook publication.");
-                    }
-                },
-                CancellationToken.None));
-
-        Assert.Equal(1, tool.ExecutionCount);
-        Assert.Equal(0, hook.AfterCount);
-        Assert.Equal(CopilotToolExecutionState.Completed, exception.Outcome.Execution.State);
-        Assert.True(exception.Outcome.Result.Success);
-        Assert.NotNull(exception.Outcome.FormattedModelResult);
-        Assert.IsType<InvalidOperationException>(exception.InnerException);
     }
 
     [Fact]

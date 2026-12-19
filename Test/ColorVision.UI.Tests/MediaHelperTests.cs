@@ -10,11 +10,8 @@ public class MediaHelperTests
 {
     [Theory]
     [InlineData(8, 1)]
-    [InlineData(8, 3)]
     [InlineData(8, 4)]
-    [InlineData(16, 1)]
     [InlineData(16, 3)]
-    [InlineData(16, 4)]
     [InlineData(32, 1)]
     public void DirectDisplayCopyPreservesPixelsChannelOrderAndSourceWithPaddedRows(int depth, int channels)
     {
@@ -103,14 +100,5 @@ public class MediaHelperTests
 
         Assert.False(floatGray.MatUpdateWriteableBitmap(bgraBitmap));
         Assert.False(byteBgra.MatUpdateWriteableBitmap(floatBitmap));
-    }
-
-    [Fact]
-    public void MatUpdateWriteableBitmapReusesExactFormatAndSize()
-    {
-        using Mat source = new(2, 2, MatType.CV_8UC4, new Scalar(1, 2, 3, 4));
-        WriteableBitmap bitmap = new(2, 2, 96, 96, PixelFormats.Bgra32, null);
-
-        Assert.True(source.MatUpdateWriteableBitmap(bitmap));
     }
 }

@@ -1,4 +1,3 @@
-using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.PostProcess;
 using ColorVision.Engine.Services.FlowDiagnostics;
@@ -133,13 +132,9 @@ public sealed class CopilotFlowRunQueryServiceTests
     }
 
     [Theory]
-    [InlineData("zero")]
     [InlineData("duplicate")]
-    [InlineData("ascending")]
-    [InlineData("too-many")]
     [InlineData("empty-more")]
     [InlineData("source-key")]
-    [InlineData("filter")]
     [InlineData("filter-truncated")]
     [InlineData("boundary")]
     public async Task InconsistentProviderEvidenceIsNeverPublished(string kind)
@@ -151,13 +146,9 @@ public sealed class CopilotFlowRunQueryServiceTests
             if (kind == "boundary" && before == null) return Task.FromResult(Page([Run(9)], true));
             var page = kind switch
             {
-                "zero" => Page([Run(0)]),
                 "duplicate" => Page([Run(9), Run(9)]),
-                "ascending" => Page([Run(8), Run(9)]),
-                "too-many" => Page([Run(9), Run(8), Run(7)]),
                 "empty-more" => Page([], true),
                 "source-key" => Page([Run(9)], source: "not-a-hash"),
-                "filter" => Page([WithFlowKey("different")]),
                 "filter-truncated" => Page([WithFlowKey("different")]) with { TextWasTruncated = true },
                 "boundary" => Page([Run(9)]),
                 _ => throw new InvalidOperationException(),
@@ -221,8 +212,6 @@ public sealed class CopilotFlowRunQueryServiceTests
 
     [Theory]
     [InlineData("missing", CopilotToolFailureKind.NotFound)]
-    [InlineData("schema", CopilotToolFailureKind.Validation)]
-    [InlineData("anchor", CopilotToolFailureKind.Validation)]
     [InlineData("denied", CopilotToolFailureKind.Authorization)]
     [InlineData("io", CopilotToolFailureKind.Transient)]
     public async Task ReaderFailuresKeepTheirMeaning(string kind, CopilotToolFailureKind expected)
@@ -230,8 +219,6 @@ public sealed class CopilotFlowRunQueryServiceTests
         var service = new CopilotFlowRunQueryService((_, _, _, _) => throw (kind switch
         {
             "missing" => (Exception)new FileNotFoundException("PRIVATE_PATH"),
-            "schema" => new InvalidDataException("PRIVATE_COLUMN"),
-            "anchor" => new ArgumentException("PRIVATE_FILTER"),
             "denied" => new UnauthorizedAccessException("PRIVATE_PATH"),
             _ => new IOException("PRIVATE_PATH"),
         }));

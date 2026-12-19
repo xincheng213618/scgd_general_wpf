@@ -1,6 +1,5 @@
 using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing;
-using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.Devices.Spectrum.Local;
@@ -231,22 +230,6 @@ public sealed class LocalSpectrumFlowTests
                 Assert.False(control.CanStartNode(start.NodeName));
             }
             finally { FlowLocalExecution.CanExecuteLocally = previous; }
-        });
-    }
-
-    [Fact]
-    public void LocalSpectrumNodeHasFlowPortsAndStoresDeviceAndParameters()
-    {
-        StaTest.Run(() =>
-        {
-            var node = new LocalSpectrumNode { DeviceCode = "LOCAL.SP", IntegralTime = 250, NumberOfAverage = 5, AutoConnect = false };
-            node.Create();
-            Assert.Single(node.GetAllInputOptions());
-            Assert.Single(node.GetAllOutputOptions());
-            string saved = System.Text.Encoding.UTF8.GetString(node.GetSaveData());
-            Assert.Contains("LOCAL.SP", saved);
-            Assert.Contains(nameof(LocalSpectrumNode.IntegralTime), saved);
-            Assert.Contains(nameof(LocalSpectrumNode.AutoConnect), saved);
         });
     }
 

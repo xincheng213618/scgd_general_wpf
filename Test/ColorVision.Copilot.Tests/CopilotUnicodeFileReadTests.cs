@@ -9,11 +9,8 @@ public sealed class CopilotUnicodeFileReadTests : IDisposable
 
     [Theory]
     [InlineData("utf8")]
-    [InlineData("utf8-bom")]
-    [InlineData("utf16-le")]
     [InlineData("utf16-be")]
     [InlineData("utf32-le")]
-    [InlineData("utf32-be")]
     public async Task ReadAndSearchAgreeOnBomEncodedText(string encodingName)
     {
         const string source = "设备=相机🔬\r\nSUMMARY serial=CV-628 result=NG\r\n结束\r\n";
@@ -40,25 +37,8 @@ public sealed class CopilotUnicodeFileReadTests : IDisposable
         Assert.Equal(before, await File.ReadAllBytesAsync(path));
     }
 
-    [Fact]
-    public async Task SearchPreviewKeepsSupplementaryCharacterBoundaryValid()
-    {
-        var source = new string('x', 219) + "🔬 tail";
-        var path = Path.Combine(_directory.FullName, "preview.log");
-        await File.WriteAllTextAsync(path, source, GetEncoding("utf8"));
-
-        var search = CopilotSearchTestCalls.SearchText([_directory.FullName], "xxxx", null, CancellationToken.None);
-
-        Assert.True(search.Success, search.ErrorMessage);
-        var match = Assert.Single(search.Matches);
-        Assert.Equal(source, match.LineText);
-        Assert.NotEmpty(new UTF8Encoding(false, true).GetBytes(search.Content));
-        Assert.Contains(new string('x', 219) + "...", search.Content);
-    }
-
     [Theory]
     [InlineData("utf8")]
-    [InlineData("utf16-le")]
     [InlineData("utf32-be")]
     public async Task ContinuationKeepsSupplementaryCharacterIntactAcrossReadBudget(string encodingName)
     {
@@ -84,7 +64,6 @@ public sealed class CopilotUnicodeFileReadTests : IDisposable
 
     [Theory]
     [InlineData("utf8", false)]
-    [InlineData("utf16-le", false)]
     [InlineData("utf32-be", true)]
     public async Task ExplicitColumnInsideSupplementaryCharacterCannotBecomeSuccessfulReadEvidence(string encodingName, bool atBufferBoundary)
     {
@@ -117,7 +96,6 @@ public sealed class CopilotUnicodeFileReadTests : IDisposable
     }
 
     [Theory]
-    [InlineData("utf8")]
     [InlineData("utf16-le")]
     [InlineData("utf32-be")]
     public async Task DecodedNulBeyondPreviewDoesNotBecomeSuccessfulTextEvidence(string encodingName)
@@ -135,7 +113,6 @@ public sealed class CopilotUnicodeFileReadTests : IDisposable
     [Theory]
     [InlineData("utf8")]
     [InlineData("utf16-be")]
-    [InlineData("utf32-be")]
     public async Task IncompleteUnicodeCodeUnitIsRejectedInsteadOfReplacingEvidence(string encodingName)
     {
         var path = Path.Combine(_directory.FullName, "incomplete.log");

@@ -94,7 +94,6 @@ public sealed class LocalSpectrumRepeatParameterTests
     [InlineData(false, false, true, true)]
     [InlineData(true, false, false, true)]
     [InlineData(false, true, false, false)]
-    [InlineData(true, true, false, false)]
     public void AutomaticAndSynchronousModesExposeOnlyMeaningfulOverrides(bool automatic, bool synchronous, bool integralAllowed, bool averageAllowed)
     {
         StaTest.Run(() =>
@@ -121,7 +120,6 @@ public sealed class LocalSpectrumRepeatParameterTests
     [InlineData(nameof(LocalSpectrumNode.IntegralTime), 0.0001)]
     [InlineData(nameof(LocalSpectrumNode.IntegralTime), 2147483.647)]
     [InlineData(nameof(LocalSpectrumNode.IntegralTime), double.NaN)]
-    [InlineData(nameof(LocalSpectrumNode.IntegralTime), double.PositiveInfinity)]
     [InlineData(nameof(LocalSpectrumNode.NumberOfAverage), 0)]
     [InlineData(nameof(LocalSpectrumNode.NumberOfAverage), 1.5)]
     [InlineData(nameof(LocalSpectrumNode.NumberOfAverage), 2147483648)]

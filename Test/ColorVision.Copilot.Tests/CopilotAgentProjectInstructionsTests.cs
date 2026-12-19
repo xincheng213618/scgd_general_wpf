@@ -47,27 +47,6 @@ public sealed class CopilotAgentProjectInstructionsTests
     }
 
     [Fact]
-    public void DiscoversClaudeInstructionsWhenAgentsInstructionsAreMissing()
-    {
-        string root = CreateTemporaryDirectory();
-        try
-        {
-            string claudePath = Path.Combine(root, "CLAUDE.md");
-            File.WriteAllText(claudePath, "# Claude project instructions");
-
-            var documents = CopilotInstructionTestDiscovery.Discover([root], activeDocumentPath: null);
-
-            CopilotProjectInstructionDocument document = Assert.Single(documents);
-            Assert.Equal(claudePath, document.Path, ignoreCase: true);
-            Assert.Contains("Claude project instructions", document.Content, StringComparison.Ordinal);
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
-    [Fact]
     public void DiscoversClaudeInstructionsFromTheClaudeProjectDirectory()
     {
         string root = CreateTemporaryDirectory();
@@ -202,7 +181,6 @@ public sealed class CopilotAgentProjectInstructionsTests
                 CopilotAgentMode.Auto,
                 hostContext);
 
-            Assert.False(hostContext.ProjectInstructionDiscoveryOptions.UsesCodexConfig);
             Assert.Equal([projectRoot], plan.TrustedProjectRootPaths, StringComparer.OrdinalIgnoreCase);
             Assert.DoesNotContain(plan.ProjectInstructions, document =>
                 document.Path.StartsWith(additionalRoot, StringComparison.OrdinalIgnoreCase));
@@ -234,7 +212,6 @@ public sealed class CopilotAgentProjectInstructionsTests
                 projectRoot,
                 attachments: null);
 
-            Assert.False(hostContext.ProjectInstructionDiscoveryOptions.UsesCodexConfig);
             Assert.Empty(hostContext.ProjectInstructionDiscoveryOptions.FallbackFileNames);
         }
         finally
@@ -382,10 +359,6 @@ public sealed class CopilotAgentProjectInstructionsTests
 
             Assert.Equal(projectRoot, hostContext.PrimaryTrustedProjectRootPath, ignoreCase: true);
             Assert.Equal([".git"], hostContext.ProjectInstructionDiscoveryOptions.ProjectRootMarkers);
-            Assert.False(hostContext.ProjectInstructionDiscoveryOptions.HasProjectRootMarkersOverride);
-            Assert.Equal(
-                CopilotProjectInstructionConfigSources.None,
-                hostContext.ProjectInstructionDiscoveryOptions.ConfigSources);
         }
         finally
         {
@@ -421,8 +394,6 @@ public sealed class CopilotAgentProjectInstructionsTests
 
             Assert.Equal(projectRoot, hostContext.PrimaryTrustedProjectRootPath, ignoreCase: true);
             Assert.Equal([".git"], hostContext.ProjectInstructionDiscoveryOptions.ProjectRootMarkers);
-            Assert.False(hostContext.ProjectInstructionDiscoveryOptions.HasProjectRootMarkersOverride);
-            Assert.False(hostContext.ProjectInstructionDiscoveryOptions.UsesCodexConfig);
         }
         finally
         {
@@ -974,7 +945,6 @@ public sealed class CopilotAgentProjectInstructionsTests
         {
             ConfiguredModelContextWindowTokens = 65_536,
             HasModelContextWindowOverride = true,
-            ModelContextWindowSource = CopilotProjectInstructionConfigSources.CodexHome,
         };
         int effectiveContextWindow = options.ResolveContextWindowTokens(524_288);
         var configuredLimits = CopilotConversationRequestBuilder.ResolveHistoryLimits(

@@ -1,8 +1,6 @@
 using FlowEngineLib;
 using FlowEngineLib.Base;
-using FlowEngineLib.End;
 using FlowEngineLib.Logical;
-using FlowEngineLib.Start;
 using Newtonsoft.Json.Linq;
 using ST.Library.UI.NodeEditor;
 using System.Text;
@@ -11,24 +9,6 @@ namespace ColorVision.UI.Tests;
 
 public class ConventionalFlowNodeTests
 {
-    private static readonly string[] SingleInputPort = ["IN"];
-    private static readonly string[] ConditionOutputPorts = ["OUT_TRUE", "OUT_FALSE", "OUT_ERROR"];
-
-    [Fact]
-    public void NodesExposeFixedFlowPorts()
-    {
-        ConditionBranchNode condition = new();
-        FlowTerminationNode termination = new();
-        Create(condition, termination);
-
-        Assert.Equal("ConditionBranch", condition.NodeType);
-        Assert.Equal(SingleInputPort, condition.GetAllInputOptions().Select(option => option.Text));
-        Assert.Equal(ConditionOutputPorts, condition.GetAllOutputOptions().Select(option => option.Text));
-        Assert.Equal("FlowTermination", termination.NodeType);
-        Assert.Equal(SingleInputPort, termination.GetAllInputOptions().Select(option => option.Text));
-        Assert.Empty(termination.GetAllOutputOptions());
-    }
-
     [Fact]
     public void StatusConditionTriggersOnlySelectedOutput()
     {

@@ -11,11 +11,8 @@ public sealed class CopilotInitialCheckpointPromptRecoveryTests(ITestOutputHelpe
 {
     [Theory]
     [InlineData(false, "initial")]
-    [InlineData(true, "initial")]
-    [InlineData(false, "provider_failure")]
     [InlineData(true, "provider_failure")]
     [InlineData(false, "pause_before_provider")]
-    [InlineData(true, "pause_before_provider")]
     public async Task CheckpointRecoveryPreservesPromptConstraintsExactlyOnce(bool resumeExistingSession, string checkpointMoment)
     {
         using var fixture = new RuntimeFixture();

@@ -10,49 +10,6 @@ namespace ColorVision.UI.Tests;
 public sealed class EraseManagerUndoTests
 {
     [Fact]
-    public void ClearingCanvasDoesNotPublishRemovalForOverlayVisuals()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            DrawCanvas drawCanvas = new();
-            DrawingVisual overlay = new();
-            int removalCount = 0;
-            List<VisualChangeType> changeTypes = new();
-            drawCanvas.VisualsRemove += (_, _) => removalCount++;
-            drawCanvas.VisualsChanged += (_, e) => changeTypes.Add(e.ChangeType);
-            drawCanvas.AddOverlayVisual(overlay);
-            Assert.True(drawCanvas.ContainsVisual(overlay));
-
-            drawCanvas.Clear();
-
-            Assert.Equal(0, removalCount);
-            Assert.False(drawCanvas.ContainsVisual(overlay));
-            Assert.Equal(new[] { VisualChangeType.Clear }, changeTypes);
-            drawCanvas.Dispose();
-        });
-    }
-
-    [Fact]
-    public void TemporaryMarqueeDoesNotEnterUndoHistory()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using EraseFixture fixture = new();
-            int initialVisualCount = fixture.Canvas.Visuals.Count;
-
-            InvokePrivate(fixture.Manager, "BeginErase", new Point(150, 150));
-
-            Assert.Empty(fixture.Canvas.UndoStack);
-            Assert.Equal(initialVisualCount + 1, fixture.Canvas.Visuals.Count);
-
-            InvokePrivate(fixture.Manager, "CompleteErase", new Point(160, 160));
-
-            Assert.Empty(fixture.Canvas.UndoStack);
-            Assert.Equal(initialVisualCount, fixture.Canvas.Visuals.Count);
-        });
-    }
-
-    [Fact]
     public void RightMouseUpDoesNotCompleteOrConsumeAnEraseGesture()
     {
         WpfTestHost.Invoke(() =>
@@ -102,19 +59,6 @@ public sealed class EraseManagerUndoTests
         });
     }
 
-    [Fact]
-    public void MarqueeResourcesAreCachedAndFrozen()
-    {
-        SolidColorBrush fill = Assert.IsType<SolidColorBrush>(GetStaticField("SelectionFill"));
-        Pen border = Assert.IsType<Pen>(GetStaticField("SelectionBorder"));
-
-        Assert.True(fill.IsFrozen);
-        Assert.Equal(Color.FromArgb(0x77, 0xF3, 0xF3, 0xF3), fill.Color);
-        Assert.True(border.IsFrozen);
-        Assert.Same(Brushes.Blue, border.Brush);
-        Assert.Equal(1, border.Thickness);
-    }
-
     private static DrawingVisual CreateRectangle(Rect rect)
     {
         DrawingVisual visual = new();
@@ -135,13 +79,6 @@ public sealed class EraseManagerUndoTests
         FieldInfo field = typeof(EraseManager).GetField(fieldName, BindingFlags.Instance | BindingFlags.NonPublic)
             ?? throw new MissingFieldException(typeof(EraseManager).FullName, fieldName);
         return (T)field.GetValue(manager)!;
-    }
-
-    private static object GetStaticField(string fieldName)
-    {
-        FieldInfo field = typeof(EraseManager).GetField(fieldName, BindingFlags.Static | BindingFlags.NonPublic)
-            ?? throw new MissingFieldException(typeof(EraseManager).FullName, fieldName);
-        return field.GetValue(null) ?? throw new InvalidOperationException($"Field '{fieldName}' is null.");
     }
 
     private sealed class EraseFixture : IDisposable

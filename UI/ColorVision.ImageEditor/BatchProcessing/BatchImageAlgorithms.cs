@@ -315,37 +315,6 @@ namespace ColorVision.ImageEditor.BatchProcessing
         public static BatchImageAlgorithmDefinition CreateFormatOnly()
             => new(Properties.Resources.BatchFormatOnly);
 
-        public static IReadOnlyList<BatchImageAlgorithmDefinition> CreateAll()
-            => CreateAll(ImageAlgorithmPlatform.Runtime);
-
-        public static IReadOnlyList<BatchImageAlgorithmDefinition> CreateAll(IAlgorithmCatalog catalog)
-        {
-            ArgumentNullException.ThrowIfNull(catalog);
-            AlgorithmRuntime defaultRuntime = ImageAlgorithmPlatform.Runtime;
-            // Enumerate an arbitrary catalog exactly once, then deep-freeze it through the
-            // transactional catalog boundary. Validation and runtime construction consume only
-            // this immutable generation, preventing a second-enumeration descriptor injection.
-            AlgorithmDescriptor[] source = catalog.Descriptors
-                .Select(descriptor => descriptor ?? throw new ArgumentException("Catalog descriptor collections cannot contain null values.", nameof(catalog)))
-                .ToArray();
-            AlgorithmCatalog snapshot = new();
-            foreach (AlgorithmDescriptor descriptor in source) snapshot.Register(descriptor);
-
-            foreach (AlgorithmDescriptor descriptor in snapshot.Descriptors)
-            {
-                if (!defaultRuntime.Catalog.TryResolve(descriptor.Id, out AlgorithmDescriptor? registered)
-                    || registered == null
-                    || !AlgorithmDescriptorContract.Equals(descriptor, registered))
-                {
-                    throw new ArgumentException(
-                        $"Algorithm '{descriptor.Id}' is not part of the default execution runtime. "
-                        + "Pass an AlgorithmRuntime containing the catalog, providers and migrators instead.",
-                        nameof(catalog));
-                }
-            }
-            return CreateAll(defaultRuntime.WithCatalog(snapshot));
-        }
-
         public static IReadOnlyList<BatchImageAlgorithmDefinition> CreateAll(AlgorithmRuntime runtime)
         {
             ArgumentNullException.ThrowIfNull(runtime);
@@ -364,13 +333,6 @@ namespace ColorVision.ImageEditor.BatchProcessing
             }
             return algorithms;
         }
-
-        public static bool TryCreateForCopilot(
-            string idOrAlias,
-            JsonElement? parameters,
-            out BatchImageAlgorithmDefinition? algorithm,
-            out string error)
-            => TryCreateForCopilot(ImageAlgorithmPlatform.Runtime, idOrAlias, parameters, out algorithm, out error);
 
         public static bool TryCreateForCopilot(
             AlgorithmRuntime runtime,

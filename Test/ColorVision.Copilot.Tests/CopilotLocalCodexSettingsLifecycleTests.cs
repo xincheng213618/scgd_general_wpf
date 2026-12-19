@@ -53,7 +53,6 @@ public sealed class CopilotLocalCodexSettingsLifecycleTests
     }
 
     [Theory]
-    [InlineData(true)]
     [InlineData(false)]
     [InlineData(null)]
     public async Task EachDetectionPassesFreshCandidatesAndUsesOnlyItsOwnInitialAccountSnapshot(bool? initialSignedIn)

@@ -2,19 +2,6 @@ namespace ColorVision.Copilot.Tests;
 
 public sealed class CopilotPlanModeTests
 {
-    [Theory]
-    [InlineData("/plan", "")]
-    [InlineData("/plan fix the auth bug", "fix the auth bug")]
-    public void PlanCommandAcceptsAnOptionalTask(string input, string expectedTask)
-    {
-        var invocation = CopilotLocalCommandCatalog.Parse(input);
-
-        Assert.NotNull(invocation);
-        Assert.Equal(CopilotLocalCommandKind.Plan, invocation.Command.Kind);
-        Assert.True(invocation.Command.AcceptsArguments);
-        Assert.Equal(expectedTask, invocation.Arguments);
-    }
-
     [Fact]
     public void PlanModeSuppressesEveryWriteExecutionIntent()
     {

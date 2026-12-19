@@ -49,11 +49,9 @@ namespace ColorVision.UI.Menus
         private readonly IAssemblyService _assemblies;
         public long Revision { get; private set; }
 
-        private MenuManager() : this(AssemblyHandler.GetInstance()) => MenuService.SetInstance(this);
-
-        internal MenuManager(IAssemblyService assemblies)
+        private MenuManager()
         {
-            _assemblies = assemblies;
+            _assemblies = AssemblyHandler.GetInstance();
             _assemblies.AssembliesChanged += (_, _) =>
             {
                 lock (_typeSnapshotPublicationLock)
@@ -62,6 +60,7 @@ namespace ColorVision.UI.Menus
                     _typeSnapshot = null;
                 }
             };
+            MenuService.SetInstance(this);
         }
 
         public int GetEffectiveOrder(IMenuItem mi)

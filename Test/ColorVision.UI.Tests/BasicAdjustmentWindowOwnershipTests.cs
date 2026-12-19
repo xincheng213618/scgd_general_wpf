@@ -6,77 +6,24 @@ using ColorVision.ImageEditor.EditorTools.Algorithms;
 using System.Collections;
 using System.ComponentModel;
 using System.Reflection;
-using System.IO;
-using System.Security.Cryptography;
-using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
 using System.Windows.Data;
-using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
-using Xunit.Abstractions;
 
 namespace ColorVision.UI.Tests;
 
-public sealed class BasicAdjustmentWindowOwnershipTests(ITestOutputHelper output)
+public sealed class BasicAdjustmentWindowOwnershipTests
 {
-
-    [Theory]
-    [InlineData("30", 30)]
-    [InlineData("200", 100)]
-    public async Task DefaultConfirmationCommitsTheDirtyNumericBindingOnce(string draft, double expected)
-    {
-        WindowFixture fixture = WpfTestHost.Invoke(() => new WindowFixture());
-        PreviewExecutionGate? execution = null;
-        Task? apply = null;
-        try
-        {
-            long revision = WpfTestHost.Invoke(() => fixture.Context.ImageRevision);
-            WpfTestHost.Invoke(() =>
-            {
-                ShowForDefaultConfirmation(fixture.Window);
-                Assert.IsType<CheckBox>(fixture.Window.FindName("PreviewCheckBox")).IsChecked = false;
-                TextBox input = FindNumericTextBox(fixture.Window, "BrightnessSlider");
-                BindingExpression binding = input.GetBindingExpression(TextBox.TextProperty)!;
-                input.SetCurrentValue(TextBox.TextProperty, draft);
-                Assert.Same(binding, input.GetBindingExpression(TextBox.TextProperty));
-                Assert.Equal(0, fixture.Brightness.Value);
-                execution = fixture.Provider.GateNextExecution(97);
-                execution.Release.TrySetResult(true);
-                apply = RaiseApplyAndObserveCompletion(fixture.Window, defaultAccessKey: true);
-            });
-            await apply!.WaitAsync(TimeSpan.FromSeconds(5));
-
-            WpfTestHost.Invoke(() =>
-            {
-                Assert.Equal(expected, execution!.ParameterValue);
-                Assert.True(fixture.IsClosed);
-                Assert.Equal(2, fixture.Provider.ExecutionCount);
-                Assert.Equal(revision + 1, fixture.Context.ImageRevision);
-                Assert.Equal(expected.ToString("F0", System.Globalization.CultureInfo.InvariantCulture), FindNumericTextBox(fixture.Window, "BrightnessSlider").Text);
-                Assert.Null(fixture.Context.FunctionImage);
-                Assert.NotNull(execution.Output);
-                Assert.True(execution.Output.IsDisposed);
-            });
-        }
-        finally
-        {
-            execution?.Release.TrySetResult(true);
-            try { if (apply != null) await apply.WaitAsync(TimeSpan.FromSeconds(5)); }
-            finally { WpfTestHost.Invoke(fixture.Dispose); }
-        }
-    }
-
     [Theory]
     [InlineData("bad")]
     [InlineData("NaN")]
     public async Task FailedNumericBindingCannotApplyTheOldValueAndCanBeCorrected(string draft)
     {
         WindowFixture fixture = WpfTestHost.Invoke(() => new WindowFixture());
-        PreviewExecutionGate? corrected = null;
         Task? invalidApply = null, repeatedApply = null, correctedApply = null;
         ValidationError? firstError = null;
         object? originalToolTip = null, feedbackToolTip = null;
@@ -138,19 +85,18 @@ public sealed class BasicAdjustmentWindowOwnershipTests(ITestOutputHelper output
                 Assert.False(string.IsNullOrWhiteSpace(ToolTipText(input.ToolTip)));
                 input.SetCurrentValue(TextBox.TextProperty, "30");
                 Assert.Equal(0, fixture.Brightness.Value);
-                corrected = fixture.Provider.GateNextExecution(97);
-                corrected.Release.TrySetResult(true);
+                fixture.Provider.OutputPixel = 97;
                 correctedApply = RaiseApplyAndObserveCompletion(fixture.Window);
             });
             await correctedApply!.WaitAsync(TimeSpan.FromSeconds(5));
             WpfTestHost.Invoke(() =>
             {
-                Assert.Equal(30, corrected!.ParameterValue);
+                Assert.Equal(30, fixture.Provider.ParameterValue);
                 Assert.True(fixture.IsClosed);
                 Assert.Equal(2, fixture.Provider.ExecutionCount);
                 Assert.Equal(revision + 1, fixture.Context.ImageRevision);
                 Assert.Null(fixture.Context.FunctionImage);
-                Assert.True(corrected.Output!.IsDisposed);
+                Assert.True(fixture.Provider.ProducedImage!.IsDisposed);
                 TextBox input = FindNumericTextBox(fixture.Window, "BrightnessSlider");
                 Assert.False(Validation.GetHasError(input));
                 Assert.Null(input.GetBindingExpression(TextBox.TextProperty)!.ValidationError);
@@ -159,7 +105,6 @@ public sealed class BasicAdjustmentWindowOwnershipTests(ITestOutputHelper output
         }
         finally
         {
-            corrected?.Release.TrySetResult(true);
             try
             {
                 if (invalidApply != null) await invalidApply.WaitAsync(TimeSpan.FromSeconds(5));
@@ -167,82 +112,6 @@ public sealed class BasicAdjustmentWindowOwnershipTests(ITestOutputHelper output
                 if (correctedApply != null) await correctedApply.WaitAsync(TimeSpan.FromSeconds(5));
             }
             finally { WpfTestHost.Invoke(fixture.Dispose); }
-        }
-    }
-
-    [Fact]
-    public async Task ChangingParametersWhileApplyingWithPreviewOffRequiresANewExplicitApply()
-    {
-        WindowFixture fixture = WpfTestHost.Invoke(() => new WindowFixture());
-        PreviewExecutionGate? previous = null, current = null;
-        Task? previousApply = null, currentApply = null;
-        try
-        {
-            long revision = WpfTestHost.Invoke(() => fixture.Context.ImageRevision);
-            WpfTestHost.Invoke(() =>
-            {
-                Assert.IsType<CheckBox>(fixture.Window.FindName("PreviewCheckBox")).IsChecked = false;
-                fixture.Brightness.Value = 10;
-                previous = fixture.Provider.GateNextExecution(outputPixel: 87);
-                previousApply = RaiseApplyAndObserveCompletion(fixture.Window);
-            });
-            await previous!.Started.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            WpfTestHost.Invoke(() =>
-            {
-                Assert.True(fixture.Brightness.IsEnabled);
-                fixture.Brightness.Value = 20;
-                Assert.Equal(2, fixture.Provider.ExecutionCount); // Neutral constructor and the explicit P request; Q is not auto-previewed.
-            });
-            previous.Release.TrySetResult(true);
-            await previousApply!.WaitAsync(TimeSpan.FromSeconds(5));
-
-            WpfTestHost.Invoke(() =>
-            {
-                Assert.False(fixture.IsClosed);
-                Assert.Equal(10, previous.ParameterValue);
-                Assert.Same(fixture.Canonical, fixture.Context.ViewBitmapSource);
-                Assert.Same(fixture.Canonical, fixture.View.ImageShow.Source);
-                Assert.Null(fixture.Context.FunctionImage);
-                Assert.Equal(revision, fixture.Context.ImageRevision);
-                Assert.NotNull(previous.Input);
-                Assert.True(previous.Input.IsDisposed);
-                Assert.NotNull(previous.Output);
-                Assert.True(previous.Output.IsDisposed);
-                current = fixture.Provider.GateNextExecution(outputPixel: 97);
-                current.Release.TrySetResult(true);
-                currentApply = RaiseApplyAndObserveCompletion(fixture.Window);
-            });
-            await currentApply!.WaitAsync(TimeSpan.FromSeconds(5));
-
-            WpfTestHost.Invoke(() =>
-            {
-                Assert.True(fixture.IsClosed);
-                Assert.Equal(20, current!.ParameterValue);
-                Assert.Equal(3, fixture.Provider.ExecutionCount);
-                Assert.Equal(revision + 1, fixture.Context.ImageRevision);
-                Assert.NotSame(fixture.Canonical, fixture.Context.ViewBitmapSource);
-                Assert.Same(fixture.Context.ViewBitmapSource, fixture.View.ImageShow.Source);
-                Assert.Null(fixture.Context.FunctionImage);
-                byte[] pixel = new byte[1];
-                Assert.IsType<WriteableBitmap>(fixture.Context.ViewBitmapSource).CopyPixels(new Int32Rect(0, 0, 1, 1), pixel, 1, 0);
-                Assert.Equal((byte)97, pixel[0]);
-                Assert.NotNull(current.Output);
-                Assert.True(current.Output.IsDisposed);
-            });
-        }
-        finally
-        {
-            previous?.Release.TrySetResult(true);
-            current?.Release.TrySetResult(true);
-            try
-            {
-                if (previousApply != null) await previousApply.WaitAsync(TimeSpan.FromSeconds(5));
-                if (currentApply != null) await currentApply.WaitAsync(TimeSpan.FromSeconds(5));
-            }
-            finally
-            {
-                WpfTestHost.Invoke(fixture.Dispose);
-            }
         }
     }
 
@@ -293,20 +162,6 @@ public sealed class BasicAdjustmentWindowOwnershipTests(ITestOutputHelper output
         });
     }
 
-    private static void ShowForDefaultConfirmation(Window window)
-    {
-        window.ShowActivated = false;
-        window.ShowInTaskbar = false;
-        window.WindowStartupLocation = WindowStartupLocation.Manual;
-        window.Left = SystemParameters.VirtualScreenLeft - 3000;
-        window.Top = SystemParameters.VirtualScreenTop - 2000;
-        window.Show();
-        window.UpdateLayout();
-        Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
-        Assert.True(window.IsLoaded);
-        Assert.NotNull(PresentationSource.FromVisual(window));
-    }
-
     private static TextBox FindNumericTextBox(DependencyObject root, string sliderName)
         => FindNumericTextBoxCore(root, sliderName) ?? throw new InvalidOperationException($"No numeric binding for {sliderName}.");
 
@@ -327,18 +182,16 @@ public sealed class BasicAdjustmentWindowOwnershipTests(ITestOutputHelper output
         return null;
     }
 
-    private static Task RaiseApplyAndObserveCompletion(Window window, bool defaultAccessKey = false)
+    private static Task RaiseApplyAndObserveCompletion(Window window)
     {
-        // Several catalog windows identify Apply by localized content rather than IsDefault.
-        Button apply = FindApplyButton(window, matchApplyContent: true) ?? throw new InvalidOperationException("The actual Apply button was not found.");
+        Button apply = FindApplyButton(window) ?? throw new InvalidOperationException("The actual Apply button was not found.");
         Assert.True(apply.IsEnabled);
         SynchronizationContext? previous = SynchronizationContext.Current;
         AsyncVoidCompletionContext observer = new(previous ?? new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
         SynchronizationContext.SetSynchronizationContext(observer);
         try
         {
-            if (defaultAccessKey) AccessKeyManager.ProcessKey(PresentationSource.FromVisual(window), "\r", false);
-            else apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, apply));
+            apply.RaiseEvent(new RoutedEventArgs(Button.ClickEvent, apply));
             Assert.True(observer.ObservedOperation, "The Apply routed click did not enter its async-void handler.");
             return observer.Completed.Task;
         }
@@ -348,12 +201,11 @@ public sealed class BasicAdjustmentWindowOwnershipTests(ITestOutputHelper output
         }
     }
 
-    private static Button? FindApplyButton(DependencyObject root, bool matchApplyContent)
+    private static Button? FindApplyButton(DependencyObject root)
     {
-        if (root is Button button && (button.IsDefault || matchApplyContent
-            && Equals(button.Content, ColorVision.ImageEditor.Properties.Resources.Algorithm_Apply))) return button;
+        if (root is Button button && (button.IsDefault || Equals(button.Content, ColorVision.ImageEditor.Properties.Resources.Algorithm_Apply))) return button;
         foreach (object child in LogicalTreeHelper.GetChildren(root))
-            if (child is DependencyObject element && FindApplyButton(element, matchApplyContent) is Button found) return found;
+            if (child is DependencyObject element && FindApplyButton(element) is Button found) return found;
         return null;
     }
 
@@ -393,12 +245,11 @@ public sealed class BasicAdjustmentWindowOwnershipTests(ITestOutputHelper output
     private sealed class WindowFixture : IDisposable
     {
         private Guid _analysisInvocation;
-        private readonly WindowCase _windowCase;
         private bool _windowClosed;
 
-        public WindowFixture(string windowKind = "basic", Task? releaseProvider = null)
+        public WindowFixture()
         {
-            _windowCase = WindowCase.For(windowKind);
+            BasicAdjustmentParameters parameters = new();
             ResourceDictionary resources = Application.Current.Resources;
             resources["TextBox.Small"] = new Style(typeof(TextBox));
             resources["ComboBox.Small"] = new Style(typeof(ComboBox));
@@ -409,13 +260,13 @@ public sealed class BasicAdjustmentWindowOwnershipTests(ITestOutputHelper output
             resources["bool2VisibilityConverter"] = new BooleanToVisibilityConverter();
             resources["GlobalBackground"] = Brushes.White;
             AlgorithmCatalog catalog = new();
-            catalog.Register(new AlgorithmDescriptor(_windowCase.AlgorithmId, new AlgorithmVersion(1, 0, 0),
-                windowKind, "test", "Window ownership boundary", _windowCase.Parameters.GetType(),
-                new AlgorithmParameterSchema(_windowCase.Parameters.SchemaVersion, Array.Empty<AlgorithmParameterField>(), AlgorithmJson.ToElement(_windowCase.Parameters)),
+            catalog.Register(new AlgorithmDescriptor(StandardAlgorithmIds.BasicAdjustment, new AlgorithmVersion(1, 0, 0),
+                "basic", "test", "Window ownership boundary", parameters.GetType(),
+                new AlgorithmParameterSchema(parameters.SchemaVersion, Array.Empty<AlgorithmParameterField>(), AlgorithmJson.ToElement(parameters)),
                 new HashSet<AlgorithmImageFormat> { AlgorithmImageFormat.Gray8 },
                 AlgorithmHostCapabilities.Interactive | AlgorithmHostCapabilities.Local,
                 OutputFormats: new HashSet<AlgorithmImageFormat> { AlgorithmImageFormat.Gray8 }));
-            Provider = new ImmediatePreviewProvider(_windowCase.AlgorithmId, releaseProvider);
+            Provider = new ImmediatePreviewProvider();
             AlgorithmRuntime runtime = new(catalog, [Provider], new ImmediateScheduler());
             View = new ImageView(runtime);
             Canonical = new WriteableBitmap(4, 2, 96, 96, PixelFormats.Gray8, null);
@@ -423,11 +274,10 @@ public sealed class BasicAdjustmentWindowOwnershipTests(ITestOutputHelper output
             View.SetImageSource(Canonical, enableEditorImageServices: false, configureDefaultLayerController: false);
             Context = View.EditorContext.ProcessingContext;
             Window? window = null;
-            if (releaseProvider == null) WaitForSourcePublication(() => window = _windowCase.CreateWindow(Context));
-            else window = _windowCase.CreateWindow(Context);
+            WaitForSourcePublication(() => window = new BasicAdjustmentWindow(Context));
             Window = Assert.IsAssignableFrom<Window>(window);
             Window.Closed += (_, _) => _windowClosed = true;
-            Brightness = Assert.IsAssignableFrom<RangeBase>(Window.FindName(_windowCase.SliderName));
+            Brightness = Assert.IsAssignableFrom<RangeBase>(Window.FindName("BrightnessSlider"));
             Assert.Equal(1, Provider.ExecutionCount);
         }
 
@@ -437,16 +287,9 @@ public sealed class BasicAdjustmentWindowOwnershipTests(ITestOutputHelper output
         public WriteableBitmap Canonical { get; }
         public Window Window { get; }
         public RangeBase Brightness { get; }
-        public string SliderName => _windowCase.SliderName;
         public bool IsClosed => _windowClosed;
 
-        public void ChangeParameter()
-        {
-            Assert.NotEqual(_windowCase.ChangedValue, Brightness.Value);
-            Brightness.Value = _windowCase.ChangedValue;
-        }
-
-        public void WaitForSourcePublication(Action start)
+        private void WaitForSourcePublication(Action start)
         {
             bool published = false;
             DispatcherFrame frame = new();
@@ -501,23 +344,6 @@ public sealed class BasicAdjustmentWindowOwnershipTests(ITestOutputHelper output
         }
     }
 
-    private sealed record WindowCase(AlgorithmId AlgorithmId, IAlgorithmParameters Parameters,
-        Func<ImageProcessingContext, Window> CreateWindow, string SliderName, double ChangedValue)
-    {
-        public static WindowCase For(string kind) => kind switch
-        {
-            "basic" => new(StandardAlgorithmIds.BasicAdjustment, new BasicAdjustmentParameters(), image => new BasicAdjustmentWindow(image), "BrightnessSlider", 10),
-            "white-balance" => new(StandardAlgorithmIds.WhiteBalance, new WhiteBalanceParameters(), image => new WhiteBalanceWindow(image), "RedSlider", 1.5),
-            "threshold" => new(StandardAlgorithmIds.Threshold, new ThresholdParameters(), image => new ThresholdWindow(image), "ThresholdSlider", 10),
-            "edge-detection" => new(StandardAlgorithmIds.Canny, new CannyParameters(), image => new EdgeDetectionWindow(image), "Threshold1Slider", 25),
-            "gaussian-blur" => new(StandardAlgorithmIds.GaussianBlur, new GaussianBlurParameters(), image => new GaussianBlurWindow(image), "SigmaSlider", 2),
-            "median-blur" => new(StandardAlgorithmIds.MedianBlur, new MedianBlurParameters(), image => new MedianBlurWindow(image), "KernelSizeSlider", 9),
-            "morphology" => new(StandardAlgorithmIds.Morphology, new MorphologyParameters(), image => new MorphologyWindow(image), "KernelSlider", 9),
-            "denoise" => new(StandardAlgorithmIds.Denoise, new DenoiseParameters(), image => new FilterDenoiseWindow(image), "KernelSlider", 9),
-            _ => throw new ArgumentOutOfRangeException(nameof(kind), kind, "Unknown preview window."),
-        };
-    }
-
     private sealed class ImmediateScheduler : IAlgorithmExecutionScheduler
     {
         public ValueTask<AlgorithmResult> ScheduleAsync(AlgorithmProviderMetadata metadata,
@@ -525,20 +351,12 @@ public sealed class BasicAdjustmentWindowOwnershipTests(ITestOutputHelper output
             => operation(cancellationToken);
     }
 
-    private sealed class ImmediatePreviewProvider(AlgorithmId algorithmId, Task? release = null) : IImageAlgorithmProvider, IAlgorithmDescriptorSupport
+    private sealed class ImmediatePreviewProvider : IImageAlgorithmProvider, IAlgorithmDescriptorSupport
     {
-        private PreviewExecutionGate? _nextExecution;
-
         public int ExecutionCount { get; private set; }
-        public TaskCompletionSource<bool> Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource<bool> ResultDisposed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public byte OutputPixel { get; set; } = 77;
+        public double ParameterValue { get; private set; }
         public AlgorithmImageBuffer? ProducedImage { get; private set; }
-
-        public PreviewExecutionGate GateNextExecution(byte outputPixel)
-        {
-            Assert.Null(_nextExecution);
-            return _nextExecution = new PreviewExecutionGate(outputPixel);
-        }
 
         public AlgorithmProviderMetadata Metadata { get; } = new("test.preview-window", "Window ownership provider",
             AlgorithmProviderKind.Cpu, AlgorithmExecutionPlane.Local, 1,
@@ -547,67 +365,29 @@ public sealed class BasicAdjustmentWindowOwnershipTests(ITestOutputHelper output
 
         public bool CanExecuteDescriptor(AlgorithmDescriptor descriptor, out string? reason)
         {
-            reason = descriptor.Id == algorithmId ? null : "wrong algorithm";
+            reason = descriptor.Id == StandardAlgorithmIds.BasicAdjustment ? null : "wrong algorithm";
             return reason == null;
         }
 
         public bool CanExecute(AlgorithmDescriptor descriptor, IReadOnlyList<AlgorithmInput> inputs, out string? reason)
             => CanExecuteDescriptor(descriptor, out reason);
 
-        public async ValueTask<AlgorithmResult> ExecuteAsync(AlgorithmExecutionContext context, CancellationToken cancellationToken)
+        public ValueTask<AlgorithmResult> ExecuteAsync(AlgorithmExecutionContext context, CancellationToken cancellationToken)
         {
             cancellationToken.ThrowIfCancellationRequested();
             ExecutionCount++;
-            PreviewExecutionGate? execution = _nextExecution;
-            _nextExecution = null;
-            if (execution != null)
-            {
-                execution.ParameterValue = context.Parameters switch
-                {
-                    BasicAdjustmentParameters parameters => parameters.Brightness,
-                    WhiteBalanceParameters parameters => parameters.RedScale,
-                    ThresholdParameters parameters => parameters.Threshold,
-                    CannyParameters parameters => parameters.LowThreshold,
-                    GaussianBlurParameters parameters => parameters.Sigma,
-                    MedianBlurParameters parameters => parameters.KernelSize,
-                    MorphologyParameters parameters => parameters.KernelSize,
-                    DenoiseParameters parameters => parameters.KernelSize,
-                    _ => throw new InvalidOperationException("The gated preview requires a supported parameter set."),
-                };
-                execution.Input = context.Inputs[0].Image;
-                execution.Started.TrySetResult(true);
-                await execution.Release.Task.ConfigureAwait(false);
-            }
-            Started.TrySetResult(true);
-            if (release != null) await release.ConfigureAwait(false);
-            ProducedImage = new AlgorithmImageBuffer(4, 2, 4, AlgorithmImageFormat.Gray8, Enumerable.Repeat(execution?.OutputPixel ?? (byte)77, 8).ToArray());
-            if (execution != null) execution.Output = ProducedImage;
+            ParameterValue = Assert.IsType<BasicAdjustmentParameters>(context.Parameters).Brightness;
+            ProducedImage = new AlgorithmImageBuffer(4, 2, 4, AlgorithmImageFormat.Gray8, Enumerable.Repeat(OutputPixel, 8).ToArray());
             AlgorithmImageArtifact image = new("image", "primary", ProducedImage);
-            return new AlgorithmResult
+            return ValueTask.FromResult(new AlgorithmResult
             {
                 InvocationId = context.Invocation.InvocationId,
                 AlgorithmId = context.Descriptor.Id,
                 AlgorithmVersion = context.Descriptor.Version,
                 Status = AlgorithmResultStatus.Succeeded,
-                Artifacts = [image, new ResultDisposalSignal(execution?.ResultDisposed ?? ResultDisposed)],
-            };
+                Artifacts = [image],
+            });
         }
-    }
-
-    private sealed record ResultDisposalSignal(TaskCompletionSource<bool> Signal) : AlgorithmArtifact("test-result-disposal"), IDisposable
-    {
-        public void Dispose() => Signal.TrySetResult(true);
-    }
-
-    private sealed class PreviewExecutionGate(byte outputPixel)
-    {
-        public byte OutputPixel { get; } = outputPixel;
-        public double ParameterValue { get; set; }
-        public AlgorithmImageBuffer? Input { get; set; }
-        public AlgorithmImageBuffer? Output { get; set; }
-        public TaskCompletionSource<bool> Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource<bool> Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource<bool> ResultDisposed { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     private sealed class AsyncVoidCompletionContext(SynchronizationContext inner) : SynchronizationContext

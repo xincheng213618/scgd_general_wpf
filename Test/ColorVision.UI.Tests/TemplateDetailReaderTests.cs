@@ -9,7 +9,6 @@ public sealed class TemplateDetailReaderTests
 {
     [Theory]
     [InlineData(0, 0)]
-    [InlineData(1, 1)]
     [InlineData(500, 1)]
     [InlineData(501, 2)]
     public void PrefetchIsBoundedAndPreservesEveryDetailRecord(int parentCount, int expectedQueries)

@@ -9,27 +9,6 @@ namespace ColorVision.UI.Tests;
 public class ManualBranchNodeTests
 {
     [Fact]
-    public void NodesExposeFixedABPortsAndActivePath()
-    {
-        ManualBranchNode branch = new();
-        AnyPathMergeNode merge = new();
-
-        branch.Create();
-        merge.Create();
-
-        Assert.Equal("ManualBranch", branch.NodeType);
-        Assert.Equal(ManualBranchPath.A, branch.SelectedPath);
-        Assert.Equal(new[] { "IN" }, branch.GetAllInputOptions().Select(option => option.Text));
-        Assert.Equal(new[] { "OUT_A [ON]", "OUT_B" }, branch.GetAllOutputOptions().Select(option => option.Text));
-        Assert.Equal(new[] { "IN_A", "IN_B" }, merge.GetAllInputOptions().Select(option => option.Text));
-        Assert.Equal(new[] { "OUT" }, merge.GetAllOutputOptions().Select(option => option.Text));
-
-        branch.SelectedPath = ManualBranchPath.B;
-
-        Assert.Equal(new[] { "OUT_A", "OUT_B [ON]" }, branch.GetAllOutputOptions().Select(option => option.Text));
-    }
-
-    [Fact]
     public void SelectedPathAloneReachesMergeOutput()
     {
         FlowSourceNode source = new();
@@ -131,25 +110,6 @@ public class ManualBranchNodeTests
 
         Assert.Equal(ManualBranchPath.B, restored.SelectedPath);
         Assert.Equal(new[] { "OUT_A", "OUT_B [ON]" }, restored.GetAllOutputOptions().Select(option => option.Text));
-    }
-
-    [Fact]
-    public void LoadingNodeStateRepositionsPortsWithRestoredNode()
-    {
-        ManualBranchNode original = new();
-        original.Create();
-        original.Location = new System.Drawing.Point(420, 260);
-        Dictionary<string, byte[]> state = ParseState(original.GetSaveData());
-
-        ManualBranchNode restored = new();
-        restored.Create();
-        restored.OnLoadNode(state);
-
-        STNodeOption input = restored.GetAllInputOptions()[0];
-        STNodeOption outputA = restored.GetAllOutputOptions()[0];
-        Assert.Equal(original.Location, restored.Location);
-        Assert.Equal(restored.Left - input.DotSize / 2, input.DotLeft);
-        Assert.Equal(restored.Right - outputA.DotSize / 2, outputA.DotLeft);
     }
 
     private static void Create(params STNode[] nodes)

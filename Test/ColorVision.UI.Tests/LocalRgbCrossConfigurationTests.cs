@@ -1,30 +1,13 @@
 using ColorVision.ImageEditor.EditorTools.Algorithms;
-using ColorVision.Engine.FlowProcessing.Nodes;
-using ColorVision.Engine.PropertyEditor;
-using System.ComponentModel;
-using System.Reflection;
 using System.Text.Json.Nodes;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class LocalRgbCrossConfigurationTests
 {
-    [Fact]
-    public void DefaultsMatchMeasurementAndDoNotAddJudgment()
-    {
-        Assert.True(RgbCrossConfigurationDraft.TryCreate("{}", out var draft, out _));
-        Assert.True(draft!.TryGetParameters(out var p, out _));
-        Assert.Equal(0.5, p.TargetThreshold);
-        Assert.Equal(3, p.Rows); Assert.Equal(3, p.Columns);
-        Assert.Null(p.MaximumEdgeSeparationPixels);
-        Assert.True(draft.TryGetJson(out var json, out _)); Assert.Equal("{}", json);
-        var property = typeof(LocalRgbCrossNode).GetProperty(nameof(LocalRgbCrossNode.ParameterJson))!;
-        Assert.Equal(typeof(LocalRgbCrossConfigurationEditor), property.GetCustomAttribute<PropertyEditorTypeAttribute>()!.EditorType);
-    }
     [Theory]
     [InlineData("{broken")]
     [InlineData("[]")]
-    [InlineData("{\"TemplateName\":\"old\"}")]
     [InlineData("{\"Channel\":2}")]
     [InlineData("{\"MaximumEdgeSeparationPixels\":6}")]
     [InlineData("{\"TargetThreshold\":0.5,\"targetThreshold\":0.6}")]

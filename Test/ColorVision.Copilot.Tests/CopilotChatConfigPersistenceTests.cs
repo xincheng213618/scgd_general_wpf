@@ -94,32 +94,6 @@ public sealed class CopilotChatConfigPersistenceTests : IDisposable
     }
 
     [Fact]
-    public void ReasoningCommandSuccessReportsAppliedModeAndUnchangedSelection()
-    {
-        string configFilePath = CreateExistingConfigFile();
-        var config = CreateConfig(CreateProfile());
-        var configHandler = new ConfigHandler { ConfigFilePath = configFilePath, IsAutoSave = false };
-        using var solutionManagerScope = new IsolatedSolutionManagerScope();
-        using var viewModel = CreateViewModel(config, configHandler);
-
-        viewModel.InputText = "/reasoning high";
-        viewModel.SendCommand.Execute(null);
-
-        Assert.Contains("已设置", viewModel.LocalCommandResultText, StringComparison.Ordinal);
-        Assert.Equal(CopilotReasoningMode.High, viewModel.SelectedProfile?.ReasoningMode);
-        byte[] savedBytes = File.ReadAllBytes(configFilePath);
-        using (new FileStream(configFilePath, FileMode.Open, FileAccess.Read, FileShare.Read))
-        {
-            viewModel.InputText = "/effort high";
-            viewModel.SendCommand.Execute(null);
-        }
-
-        Assert.Contains("保持", viewModel.LocalCommandResultText, StringComparison.Ordinal);
-        Assert.Equal(savedBytes, File.ReadAllBytes(configFilePath));
-        AssertNoTemporaryFiles();
-    }
-
-    [Fact]
     public void SkillPathOverrideSaveFailureLeavesLiveConfigAndDiskUnchanged()
     {
         string configFilePath = CreateExistingConfigFile();
@@ -225,25 +199,6 @@ public sealed class CopilotChatConfigPersistenceTests : IDisposable
         AssertNoTemporaryFiles();
     }
 
-    [Fact]
-    public void FiveParameterConstructorKeepsConfigChangesInMemory()
-    {
-        var config = CreateConfig(CreateProfile());
-        using var solutionManagerScope = new IsolatedSolutionManagerScope();
-        using var viewModel = CreateInMemoryViewModel(config);
-
-        var configHandlerField = typeof(CopilotChatViewModel).GetField(
-            "_configHandler",
-            BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.NotNull(configHandlerField);
-        Assert.Null(configHandlerField.GetValue(viewModel));
-
-        viewModel.SetSelectedProfileReasoningMode(CopilotReasoningMode.High);
-
-        Assert.Equal(CopilotReasoningMode.High, Assert.Single(config.Profiles).ReasoningMode);
-        Assert.Equal(CopilotReasoningMode.High, viewModel.SelectedProfile?.ReasoningMode);
-    }
-
     public void Dispose()
     {
         if (Directory.Exists(_rootDirectory))
@@ -293,13 +248,6 @@ public sealed class CopilotChatConfigPersistenceTests : IDisposable
             new CopilotAgentTaskHost(),
             configHandler);
     }
-
-    private static CopilotChatViewModel CreateInMemoryViewModel(CopilotConfig config) => new(
-        new CopilotChatService(),
-        new InMemoryStateStore(CreateState(config)),
-        config,
-        new NoOpTurnRuntime(),
-        new CopilotAgentTaskHost());
 
     private static CopilotChatState CreateState(CopilotConfig config)
     {

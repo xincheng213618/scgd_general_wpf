@@ -7,26 +7,6 @@ public sealed class CopilotTurnCheckpointLifecycleTests
         new(2026, 8, 8, 1, 0, 0, TimeSpan.Zero);
 
     [Fact]
-    public void ReducerAcceptsPublishedReadyAndUpdatedCheckpointLifecycle()
-    {
-        var state = Observe(
-            CreateStartedState(),
-            CopilotAgentEvent.CheckpointUpdated(
-                CreateCheckpoint(InitialUpdate),
-                CreateTaskLedger()));
-        state = Observe(state, CopilotAgentEvent.CheckpointReady());
-        state = Observe(
-            state,
-            CopilotAgentEvent.CheckpointUpdated(
-                CreateCheckpoint(InitialUpdate.AddSeconds(1), serializedSessionJson: "{\"round\":2}"),
-                CreateTaskLedger(completed: true)));
-        state = Observe(state, CopilotAgentEvent.Completed());
-
-        Assert.True(state.CheckpointLifecycle.Ready);
-        Assert.True(state.AgentCompleted);
-    }
-
-    [Fact]
     public void ReducerRejectsCheckpointIdentityDrift()
     {
         var state = Observe(

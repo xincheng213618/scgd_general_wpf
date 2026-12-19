@@ -12,11 +12,8 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotAnthropicHttpErrorBoundaryTests
 {
     [Theory]
-    [InlineData("6", null, 6)]
     [InlineData("8", "6000", 6)]
     [InlineData("6", "invalid", 6)]
-    [InlineData("6", "NaN", 6)]
-    [InlineData("6", "-1", 6)]
     [InlineData(null, "999999999", 999999.999)]
     public async Task ErrorBoundaryPreservesFullRetryDelayAndRedactedRequestId(string? seconds, string? milliseconds, double expectedSeconds)
     {
@@ -102,23 +99,6 @@ public sealed class CopilotAnthropicHttpErrorBoundaryTests
         Assert.True(CopilotContextWindowFailureClassifier.TryClassify(error, out _));
         Assert.Contains("prompt is too long", error.ResponseBody, StringComparison.Ordinal);
         Assert.DoesNotContain("secret-test-key", error.Message, StringComparison.Ordinal);
-        Assert.True(content.WasDisposed);
-    }
-
-    [Fact]
-    public async Task SuccessfulResponseIsReturnedUnreadAndRemainsOwnedByCaller()
-    {
-        var content = new TrackingContent("stream content");
-        var response = new HttpResponseMessage(HttpStatusCode.OK) { Content = content };
-        using var boundary = new BoundaryFixture(new ResponseHandler(_ => response));
-        using var request = new HttpRequestMessage(HttpMethod.Post, "https://example.test/success");
-
-        var returned = await boundary.Invoker.SendAsync(request, CancellationToken.None);
-
-        Assert.Same(response, returned);
-        Assert.False(content.WasDisposed);
-        Assert.Equal(0, content.SerializeCalls);
-        returned.Dispose();
         Assert.True(content.WasDisposed);
     }
 

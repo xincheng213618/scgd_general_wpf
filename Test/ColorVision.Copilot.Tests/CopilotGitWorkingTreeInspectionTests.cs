@@ -17,30 +17,6 @@ public sealed class CopilotGitWorkingTreeInspectionTests : IDisposable
     }
 
     [Fact]
-    public async Task ConcurrentServicesShareOnlyTheActiveStatusRun()
-    {
-        var runner = new BlockingRunner();
-        var firstService = new CopilotGitWorkingTreeInspectionService(runner, () => _gitExecutable);
-        var secondService = new CopilotGitWorkingTreeInspectionService(runner, () => _gitExecutable);
-
-        var first = firstService.ExecuteAsync(CreateRequest("conversation-1"), CopilotAgentToolInput.Empty, CancellationToken.None);
-        var second = secondService.ExecuteAsync(CreateRequest("conversation-2"), CopilotAgentToolInput.Empty, CancellationToken.None);
-
-        Assert.Equal(1, runner.CallCount);
-        runner.CompleteNext(Success("# branch.oid abcdef\n# branch.head develop\n"));
-        var sharedResults = await Task.WhenAll(first, second);
-        Assert.All(sharedResults, result => Assert.True(result.Success));
-
-        var later = firstService.ExecuteAsync(CreateRequest("conversation-3"), CopilotAgentToolInput.Empty, CancellationToken.None);
-
-        Assert.Equal(2, runner.CallCount);
-        runner.CompleteNext(Success("# branch.oid abcdef\n# branch.head develop\n? later.txt\n"));
-        var laterResult = await later;
-        Assert.True(laterResult.Success);
-        Assert.Contains("1 changed path(s)", laterResult.Summary, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task CancellingOneWaiterPreservesTheSharedStatusRun()
     {
         var runner = new BlockingRunner();

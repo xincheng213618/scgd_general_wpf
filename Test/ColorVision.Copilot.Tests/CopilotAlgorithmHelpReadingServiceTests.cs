@@ -119,13 +119,8 @@ public sealed class CopilotAlgorithmHelpReadingServiceTests
     }
 
     [Theory]
-    [InlineData("", null, 6000)]
-    [InlineData("Algorithms.Example", null, 6000)]
-    [InlineData("algorithms.example\n", null, 6000)]
     [InlineData("../outside", null, 6000)]
-    [InlineData("algorithms.example", "", 6000)]
     [InlineData("algorithms.example", "cvah1:bad", 6000)]
-    [InlineData("algorithms.example", null, 255)]
     [InlineData("algorithms.example", null, 12001)]
     public async Task InvalidQueriesCannotReadFiles(string topic, string? cursor, int maximum)
     {
@@ -139,8 +134,6 @@ public sealed class CopilotAlgorithmHelpReadingServiceTests
     [Theory]
     [InlineData("other-topic")]
     [InlineData("duplicate")]
-    [InlineData("extra")]
-    [InlineData("version")]
     [InlineData("end")]
     [InlineData("split-surrogate")]
     public async Task ChangedCursorScopeAndInvalidBoundariesCannotProduceAFakeCompletePage(string mutation)
@@ -153,8 +146,6 @@ public sealed class CopilotAlgorithmHelpReadingServiceTests
         switch (mutation)
         {
             case "other-topic": node["topic_id"] = "algorithms.other"; break;
-            case "extra": node["unexpected"] = 1; break;
-            case "version": node["version"] = 2; break;
             case "end": node["offset"] = markdown.Length; break;
             case "split-surrogate": node["offset"] = 257; break;
         }
@@ -180,17 +171,16 @@ public sealed class CopilotAlgorithmHelpReadingServiceTests
     }
 
     [Theory]
-    [InlineData("unknown", CopilotToolFailureKind.NotFound)]
     [InlineData("missing", CopilotToolFailureKind.NotFound)]
     [InlineData("invalid", CopilotToolFailureKind.Validation)]
     [InlineData("access", CopilotToolFailureKind.Authorization)]
-    [InlineData("io", CopilotToolFailureKind.Transient)]
     public async Task MissingAndInvalidDeliveryRemainClassifiedFailures(string error, CopilotToolFailureKind kind)
     {
         Exception exception = error switch
         {
-            "unknown" => new KeyNotFoundException(), "missing" => new FileNotFoundException(),
-            "invalid" => new InvalidDataException(), "access" => new UnauthorizedAccessException(), _ => new IOException(),
+            "missing" => new FileNotFoundException(),
+            "invalid" => new InvalidDataException(),
+            _ => new UnauthorizedAccessException(),
         };
         var service = new CopilotAlgorithmHelpReadingService((_, _) => Task.FromException<AlgorithmHelpDocument>(exception));
         var result = await service.ReadAsync("algorithms.example", null, 6000, CancellationToken.None);

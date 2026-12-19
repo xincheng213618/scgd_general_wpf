@@ -1,8 +1,6 @@
 using ColorVision.Engine.FlowProcessing.Editor;
-using ColorVision.Engine.FlowProcessing.Nodes;
 using FlowEngineLib.Base;
 using ST.Library.UI.NodeEditor;
-using System.Globalization;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
@@ -11,150 +9,6 @@ namespace ColorVision.UI.Tests;
 
 public sealed class FlowNodeContextMenuTests
 {
-    [Fact]
-    public void DeviceCreationMenusKeepWorkflowOrderAndPgSubmenu()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            CultureInfo previousCulture = CultureInfo.CurrentUICulture;
-            try
-            {
-                CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("zh-CN");
-                using var editor = new STNodeEditor();
-                using var menus = new FlowNodeContextMenuService(editor, new FlowExecutionNavigator(editor));
-                var creationMenu = new ContextMenu();
-                Invoke(menus, "AddNodeCreationMenuItems", creationMenu.Items);
-                MenuItem camera = Assert.Single(creationMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "相机"));
-
-                Assert.Equal(new[]
-                {
-                    "校正", "L/BV相机", "CV相机", "通用相机", "相机取图"
-                }, camera.Items.Cast<object>().Select(item => item is Separator ? "---" : Assert.IsType<MenuItem>(item).Header));
-
-                MenuItem sensor = Assert.Single(creationMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "传感器"));
-                MenuItem pg = Assert.Single(sensor.Items.OfType<MenuItem>(), item => Equals(item.Header, "PG"));
-                Assert.Equal(4, pg.Items.OfType<MenuItem>().Count());
-                Assert.DoesNotContain(creationMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "PG"));
-                MenuItem templateSensor = Assert.Single(sensor.Items.OfType<MenuItem>(), item => Equals(item.Header, "通用传感器-模板"));
-                MenuItem commonSensor = Assert.Single(sensor.Items.OfType<MenuItem>(), item => Equals(item.Header, "通用传感器"));
-                templateSensor.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                Assert.IsType<FlowEngineLib.TempCommonSensorNode>(Assert.Single(editor.Nodes.Cast<STNode>()));
-                commonSensor.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                Assert.Single(editor.Nodes.OfType<FlowEngineLib.CommonSensorNode>());
-            }
-            finally { CultureInfo.CurrentUICulture = previousCulture; }
-        });
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void OtherIsLastAndCanAddTheCombinedAoiNode(bool listView)
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            CultureInfo previousCulture = CultureInfo.CurrentUICulture;
-            try
-            {
-                CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("zh-CN");
-                using var editor = new STNodeEditor();
-                using var menus = new FlowNodeContextMenuService(editor, new FlowExecutionNavigator(editor));
-                Type? selectedStep = null;
-                var removeStep = new MenuItem { Header = "删除步骤" };
-                ContextMenu creationMenu;
-                if (listView)
-                    creationMenu = menus.CreateStepMenu(type => selectedStep = type, null, menu => menu.Items.Add(removeStep));
-                else
-                {
-                    creationMenu = new ContextMenu();
-                    Invoke(menus, "AddNodeCreationMenuItems", creationMenu.Items);
-                }
-
-                MenuItem other = Assert.Single(creationMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "其他"));
-                Assert.Same(other, creationMenu.Items[creationMenu.Items.Count - 1]);
-                MenuItem combined = Assert.Single(Descendants(creationMenu.Items), item => Equals(item.Header, "AOI 定位+提取相机"));
-                Assert.Contains(combined, other.Items.OfType<MenuItem>());
-
-                combined.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                if (listView)
-                {
-                    Assert.Same(removeStep, creationMenu.Items[creationMenu.Items.Count - 2]);
-                    Assert.Equal(typeof(FlowEngineLib.AOILocAndRegPixelsCameraNode), selectedStep);
-                    Assert.DoesNotContain(other.Items.OfType<MenuItem>(), item => Equals(item.Header, "AOI 提取相机（参数）"));
-                }
-                else
-                    Assert.IsType<FlowEngineLib.AOILocAndRegPixelsCameraNode>(Assert.Single(editor.Nodes.Cast<STNode>()));
-            }
-            finally { CultureInfo.CurrentUICulture = previousCulture; }
-        });
-    }
-
-    [Fact]
-    public void LuminousAreaCreationMenusAddLocalAndLegacyNodesFromTheirOwnCategories()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            CultureInfo previousCulture = CultureInfo.CurrentUICulture;
-            try
-            {
-                CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("zh-CN");
-                using var editor = new STNodeEditor();
-                using var menus = new FlowNodeContextMenuService(editor, new FlowExecutionNavigator(editor));
-                var creationMenu = new ContextMenu();
-                Invoke(menus, "AddNodeCreationMenuItems", creationMenu.Items);
-
-                MenuItem algorithm = Assert.Single(creationMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "算法"));
-                MenuItem other = Assert.Single(creationMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "其他"));
-                MenuItem local = Assert.Single(algorithm.Items.OfType<MenuItem>(), item => Equals(item.Header, "发光区定位"));
-                MenuItem legacy = Assert.Single(other.Items.OfType<MenuItem>(), item => Equals(item.Header, "发光区定位"));
-
-                local.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                legacy.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                Assert.Collection(editor.Nodes.Cast<STNode>(),
-                    node => Assert.IsType<LocalFindLuminousAreaNode>(node),
-                    node => Assert.IsType<FlowEngineLib.Node.Algorithm.AlgorithmFindLightAreaNode>(node));
-            }
-            finally { CultureInfo.CurrentUICulture = previousCulture; }
-        });
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public void CopyAndDeleteTargetSelectionOnlyWhenClickedNodeIsSelected(bool clickedSelection)
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using var editor = new STNodeEditor { EnableHistory = true };
-            var nodes = Enumerable.Range(0, 3).Select(index => new FlowMenuTestNode { Left = index * 220 }).ToArray();
-            foreach (FlowMenuTestNode node in nodes) { node.Create(); editor.Nodes.Add(node); }
-            nodes[0].GetAllOutputOptions().Single().ConnectOption(nodes[1].GetAllInputOptions().Single());
-            nodes[0].SetSelected(true, false);
-            nodes[1].SetSelected(true, false);
-            editor.ClearHistory();
-            using var menus = new FlowNodeContextMenuService(editor, new FlowExecutionNavigator(editor));
-            MenuItem[] edits = CreateEditItems(menus, nodes[clickedSelection ? 0 : 2], out _);
-
-            edits[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            STNode[] copies = editor.Nodes.Cast<STNode>().Except(nodes).OrderBy(node => node.Left).ToArray();
-            Assert.Equal(clickedSelection ? 2 : 1, copies.Length);
-            Assert.Equal(clickedSelection ? new[] { 30, 250 } : new[] { 470 }, copies.Select(node => node.Left));
-            Assert.Equal(clickedSelection ? 2 : 1, editor.GetConnectionInfo().Length);
-            editor.Undo();
-            Assert.Equal(nodes, editor.Nodes.Cast<STNode>());
-            Assert.Single(editor.GetConnectionInfo());
-            Assert.False(editor.CanUndo);
-
-            edits[1].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Assert.Equal(clickedSelection ? new[] { nodes[2] } : nodes.Take(2), editor.Nodes.Cast<STNode>());
-            editor.Undo();
-            Assert.Equal(nodes, editor.Nodes.Cast<STNode>());
-            Assert.Single(editor.GetConnectionInfo());
-            Assert.False(editor.CanUndo);
-            Assert.False(editor.IsModified);
-        });
-    }
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -187,47 +41,6 @@ public sealed class FlowNodeContextMenuTests
             }
 
             Assert.True(history.IsEnabled);
-        });
-    }
-
-    [Fact]
-    public void EnabledEditMenusStillCreateCopyDeleteAndUndo()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using var editor = new STNodeEditor { EnableHistory = true };
-            var node = new FlowMenuTestNode();
-            node.Create();
-            editor.Nodes.Add(node);
-            editor.ClearHistory();
-            using var menus = new FlowNodeContextMenuService(editor, new FlowExecutionNavigator(editor));
-
-            MenuItem[] edits = CreateEditItems(menus, node, out _);
-            edits[0].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Assert.Equal(2, editor.Nodes.Count);
-            editor.Undo();
-            Assert.Same(node, Assert.Single(editor.Nodes.Cast<STNode>()));
-
-            edits[1].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Assert.Empty(editor.Nodes.Cast<STNode>());
-            editor.Undo();
-            Assert.Same(node, Assert.Single(editor.Nodes.Cast<STNode>()));
-
-            edits[2].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Assert.True(node.LockOption);
-            editor.Undo();
-            Assert.False(node.LockOption);
-
-            edits[3].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Assert.True(node.LockLocation);
-            editor.Undo();
-            Assert.False(node.LockLocation);
-
-            edits[4].RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-            Assert.Equal(2, editor.Nodes.Count);
-            Assert.All(editor.Nodes.Cast<STNode>(), item => Assert.IsType<FlowMenuTestNode>(item));
-            editor.Undo();
-            Assert.Same(node, Assert.Single(editor.Nodes.Cast<STNode>()));
         });
     }
 

@@ -159,18 +159,6 @@ public sealed class SearchManagerTests
     }
 
     [Fact]
-    public async Task SessionHistoryOnlyPromotesExistingStaticEntries()
-    {
-        var provider = new StaticProvider { Items = [Entry("first"), Entry("second")] };
-        SearchManager manager = Create([provider]);
-        var initial = await manager.QueryAsync("", CancellationToken.None);
-        manager.RecordUsed(initial.Items[1].StableId);
-        manager.RecordUsed("not-present");
-        Assert.Equal("second", (await manager.QueryAsync("", CancellationToken.None)).Items[0].Title);
-        Assert.Empty((await manager.QueryAsync("missing", CancellationToken.None)).Items);
-    }
-
-    [Fact]
     public async Task HomeRanksBeforeProviderLimitAndSeparatesAvailableRecentActionsFromShortcuts()
     {
         var provider = new StaticProvider { Items = Enumerable.Range(0, 25).Select(i => Entry("command" + i)).ToList() };
@@ -201,7 +189,7 @@ public sealed class SearchManagerTests
             var control = new SearchControl((query, category, _) => Task.FromResult(new SearchQueryResult(
                 query.Length > 0 && category is null or "External" ? [external] : [], [], false)));
             control.Open(null);
-            var model = control.Model;
+            var model = Assert.IsType<SearchPaletteViewModel>(Assert.IsAssignableFrom<FrameworkElement>(control.Content).DataContext);
             model.SearchText = "missing";
             await model.PendingSearch;
             Assert.Single(model.Results);
@@ -246,21 +234,6 @@ public sealed class SearchManagerTests
         var startInfo = SearchManager.CreateEverythingStartInfo(@"C:\Tools\Everything.exe", query);
         Assert.Equal(["-s", query], startInfo.ArgumentList);
         Assert.Empty(startInfo.Arguments);
-    }
-
-    [Fact]
-    public void MenuMetadataSharesHotkeyIdentityAndKeepsRoutedCommandIntact()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            var menu = new SafeMenu();
-            SearchMeta result = Assert.IsType<SearchMeta>(MenuSearchProvider.CreateSearchItem(menu));
-            Assert.Equal("sample.action", result.ActionId);
-            Assert.Equal("Save current document", result.Description);
-            Assert.Equal("Commands", result.CategoryKey);
-            Assert.Same(ApplicationCommands.Save, result.Command);
-            Assert.Equal(0, menu.Executions);
-        });
     }
 
     [Fact]
@@ -338,17 +311,14 @@ public sealed class SearchManagerTests
             return [];
         }
     }
-    private sealed class SafeMenu : MenuItemBase, IHotKey
+    private sealed class SafeMenu : MenuItemBase
     {
         public string Target { get; set; } = MenuItemConstants.MainWindowTarget;
         public Visibility Visible { get; set; } = Visibility.Visible;
-        public int Executions { get; private set; }
         public override string Header => "Save(_S)";
         public override string OwnerGuid => MenuItemConstants.File;
         public override string TargetName => Target;
         public override Visibility Visibility => Visible;
         public override ICommand Command => ApplicationCommands.Save;
-        public HotKeys HotKeys => new("Save", new Hotkey(Key.S, ModifierKeys.Control), Execute) { Id = "sample.action", Description = "Save current document" };
-        public override void Execute() => Executions++;
     }
 }

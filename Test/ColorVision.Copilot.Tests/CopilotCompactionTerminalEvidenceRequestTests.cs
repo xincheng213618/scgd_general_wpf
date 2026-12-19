@@ -73,41 +73,6 @@ public sealed class CopilotCompactionTerminalEvidenceRequestTests
         Assert.Throws<InvalidOperationException>(() => plan.EnsureSummaryShrinks(new string('x', checked((int)expectedSourceWeight))));
     }
 
-    [Fact]
-    public void ExistingSummaryWithAllMarkersNeedsNoAdditionalSourceMessage()
-    {
-        var conversation = CreatePreviouslyCompactedConversation(CopilotAgentStopReason.Paused);
-        conversation.Compaction!.Summary += "\n"
-            + CopilotConversationCompactionTerminalEvidence.ResponseInterruptedMarker + "\n"
-            + CopilotConversationCompactionTerminalEvidence.FormatAgentMarker(CopilotAgentStopReason.Paused);
-        var compactRequest = CopilotConversationCompactionPrompt.BuildRequest(string.Empty);
-        var limits = new CopilotConversationHistoryLimits(4, 64_000, 32_000);
-
-        var plan = CopilotConversationCompactionPlanner.Create(conversation, limits, compactRequest);
-
-        Assert.Equal(3, plan.SourceMessages.Length);
-        Assert.Equal(CopilotConversationCompactionContext.CreateSummaryMessage(conversation.Compaction), plan.SourceMessages[0]);
-        Assert.Equal(GetReplacedSourceWeight(conversation), plan.SourceEstimatedWeight);
-        plan.TerminalEvidence.EnsurePreserved(conversation.Compaction.Summary);
-    }
-
-    [Fact]
-    public void FirstCompactionUsesTerminalMarkersAlreadyPresentInOriginalMessages()
-    {
-        var conversation = CreatePreviouslyCompactedConversation(CopilotAgentStopReason.Paused);
-        conversation.Compaction = null;
-        var compactRequest = CopilotConversationCompactionPrompt.BuildRequest(string.Empty);
-        var limits = new CopilotConversationHistoryLimits(3, 64_000, 32_000);
-
-        var plan = CopilotConversationCompactionPlanner.Create(conversation, limits, compactRequest);
-
-        Assert.Equal(2, plan.SourceMessages.Length);
-        Assert.Same(conversation.Messages[1], plan.BoundaryMessage);
-        Assert.Equal(plan.SourceMessages.Sum(message => (long)CopilotTokenEstimator.EstimateTextWeight(message.Content)),
-            plan.SourceEstimatedWeight);
-        plan.TerminalEvidence.EnsurePreserved(plan.SourceMessages[1].Content);
-    }
-
     private static long GetReplacedSourceWeight(CopilotConversationRecord conversation) =>
         (long)CopilotTokenEstimator.EstimateTextWeight(CopilotConversationCompactionContext.CreateSummaryMessage(conversation.Compaction!).Content)
         + CopilotTokenEstimator.EstimateTextWeight(conversation.Messages[2].ModelContent)

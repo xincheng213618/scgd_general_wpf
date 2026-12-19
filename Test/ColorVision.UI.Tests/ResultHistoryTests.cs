@@ -1,4 +1,3 @@
-using ColorVision.Core;
 using ColorVision.Engine;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Algorithm.Views;
@@ -7,14 +6,12 @@ using ColorVision.Engine.Services.Devices.Camera.Views;
 using ColorVision.Engine.Services.Results;
 using ColorVision.Engine.Templates.Jsons.RingGhost;
 using ColorVision.Database;
-using ColorVision.UI.Sorts;
 using Microsoft.VisualBasic.FileIO;
 using Newtonsoft.Json;
 using SqlSugar;
 using System.Collections.Specialized;
 using System.Globalization;
 using System.IO;
-using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Windows.Controls;
 
@@ -175,67 +172,6 @@ public sealed class ResultHistoryTests
         Assert.True(history.ContainsId(3));
         Assert.Throws<InvalidOperationException>(() => history[0] = new Row { Id = 1 });
         Assert.Equal(new[] { 3, 1 }, history.Select(row => row.Id));
-    }
-
-    [Fact]
-    public void EvictingASelectedResultClearsTheListSelection()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            var history = new ResultHistoryCollection<Row>(row => row.Id);
-            history.QueryResults.AddRange(Enumerable.Range(1, 500).Select(id => new Row { Id = id }));
-            ListView list = new() { ItemsSource = history, SelectedItem = history[0] };
-            history.Add(new Row { Id = 501 });
-            Assert.Null(list.SelectedItem);
-            Assert.Equal(-1, list.SelectedIndex);
-            Assert.Equal(Enumerable.Range(2, 500), list.Items.Cast<Row>().Select(row => row.Id));
-            list.ItemsSource = null;
-        });
-    }
-
-    [Theory]
-    [InlineData(999, false)]
-    [InlineData(1000, true)]
-    public void SortingKeepsStableOrderAndTheSelectedHistoryRows(int count, bool batchSort)
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            var history = new ResultHistoryCollection<ViewResultImage>(row => row.Id);
-            DateTime date = new(2026, 1, 20);
-            ViewResultImage[] rows = Enumerable.Range(1, count)
-                .Select(id => new ViewResultImage { Id = id, CreateTime = date.AddDays(id % 3) })
-                .ToArray();
-            history.QueryResults.AddRange(rows);
-            ListView list = new() { ItemsSource = history, SelectionMode = SelectionMode.Extended };
-            ViewResultImage firstSelected = rows[count / 2];
-            ViewResultImage secondSelected = rows[count / 3];
-            list.SelectedItems.Add(firstSelected);
-            list.SelectedItems.Add(secondSelected);
-
-            List<NotifyCollectionChangedAction> changes = [];
-            history.CollectionChanged += (_, args) => changes.Add(args.Action);
-            history.SortByProperty(nameof(ViewResultImage.CreateTime));
-
-            Assert.Equal(rows.OrderBy(row => row.CreateTime), history);
-            Assert.Same(firstSelected, list.SelectedItem);
-            Assert.Contains(secondSelected, list.SelectedItems.Cast<ViewResultImage>());
-            Assert.Equal(2, list.SelectedItems.Count);
-            if (batchSort)
-                Assert.Equal(NotifyCollectionChangedAction.Reset, Assert.Single(changes));
-            else
-            {
-                Assert.NotEmpty(changes);
-                Assert.All(changes, change => Assert.Equal(NotifyCollectionChangedAction.Move, change));
-            }
-
-            changes.Clear();
-            history.SortByProperty(nameof(ViewResultImage.CreateTime));
-            Assert.Empty(changes);
-            history.Add(new ViewResultImage { Id = count + 1 });
-            Assert.False(history.ContainsId(1));
-            Assert.True(history.ContainsId(count + 1));
-            list.ItemsSource = null;
-        });
     }
 
     [Fact]
@@ -416,28 +352,6 @@ public sealed class ResultHistoryTests
             rows.Add(new Row { Id = 2 });
             Assert.Equal(2, Assert.Single(rows).Id);
             list.ItemsSource = null;
-        });
-    }
-
-    [Fact]
-    public void ResultMenusAndCommandsAreCreatedOnlyOnDemandAndSaveEntryIsNotDuplicated()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            ViewResultAlg algorithm = new();
-            ViewResultImage camera = new();
-            Assert.Null(typeof(ViewResultAlg).GetField("_contextMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(algorithm));
-            Assert.Null(typeof(ViewResultImage).GetField("_contextMenu", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(camera));
-            Assert.Null(typeof(ViewResultAlg).GetField("_exportCVCIECommand", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(algorithm));
-            Assert.Null(typeof(ViewResultImage).GetField("_exportCVCIECommand", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(camera));
-            ContextMenu cameraMenu = camera.ContextMenu;
-            Assert.Same(cameraMenu, camera.ContextMenu);
-            Assert.Single(cameraMenu.Items.OfType<MenuItem>(), item => ReferenceEquals(item.Command, camera.OpenCVCIECommand));
-            Assert.Single(cameraMenu.Items.OfType<MenuItem>(), item => ReferenceEquals(item.Command, camera.ExportCVCIECommand));
-            AlgorithmResultDataSaver.EnsureContextMenu(algorithm);
-            AlgorithmResultDataSaver.EnsureContextMenu(algorithm);
-            MenuItem saveEntry = Assert.Single(algorithm.ContextMenu.Items.OfType<MenuItem>(), item => ReferenceEquals(item.Command, AlgorithmResultDataSaver.SaveCommand));
-            Assert.Same(algorithm, saveEntry.CommandParameter);
         });
     }
 

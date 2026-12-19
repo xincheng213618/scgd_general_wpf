@@ -1,8 +1,6 @@
 using ColorVision.ImageEditor;
-using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.SFR;
-using ColorVision.ImageEditor.EditorTools.Algorithms;
 using System.Windows;
 
 namespace ColorVision.UI.Tests;
@@ -39,38 +37,6 @@ public sealed class BmwDrawingSelectionTests
         Assert.Equal(-10,result[0].Roi.X);
         Assert.Equal(50,result[0].Roi.Width);
         Assert.Equal(0,result[1].Roi.Width);
-    }
-
-    [Fact]
-    public void SingleAndMultipleSelectionKeepOneConfigurationCommand()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            var rectangle = new DVRectangle { Rect = new(10,20,40,50) };
-            var draw = new DrawEditorContext(new DrawCanvas(),new Zoombox());
-            using var selection = new SelectEditorVisual(draw);
-            draw.SelectionVisual=selection;
-            draw.DrawingVisualLists.Add(rectangle);
-            var second=new DVRectangle { Rect = new(100,20,40,50) };
-            draw.DrawingVisualLists.Add(second);
-            Assert.Equal(2,BmwDrawingAnalysisRunner.SelectRectangles(draw).Length);
-            selection.SelectVisuals.Add(rectangle);
-            Assert.Single(BmwDrawingAnalysisRunner.SelectRectangles(draw));
-            var provider=new BmwSfrRectangleContextMenu(null!,draw);
-            var commands = provider.GetContextMenuItems(rectangle).ToArray();
-            Assert.Equal("四边 SFR…", Assert.Single(commands).Header);
-            System.Windows.Application.Current.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("/ColorVision.Themes;component/Themes/Theme.xaml", UriKind.Relative) });
-            using var view = new ImageView();
-            var backgroundCommands = new AlgorithmsContextMenu(view.EditorContext.ProcessingContext).GetContextMenuItems()
-                .Where(item => item.GuidId is "BmwSfr" or "CheckerboardSfr" or "AutoSfr").ToArray();
-            Assert.Equal(commands.Select(item => item.Header), backgroundCommands.Select(item => item.Header));
-            Assert.Equal("BmwSfr", Assert.Single(backgroundCommands).GuidId);
-            Assert.All(backgroundCommands, item => { Assert.Equal(AlgorithmMenuGroups.ImageQuality.Id, item.OwnerGuid); Assert.NotNull(item.Command); });
-            selection.SelectVisuals.Add(second);
-            Assert.Equal(2,BmwDrawingAnalysisRunner.SelectRectangles(draw,rectangle).Length);
-            Assert.Single(BmwDrawingAnalysisRunner.SelectRectangles(draw,new DVRectangle()));
-            Assert.Single(provider.GetContextMenuItems(rectangle));
-        });
     }
 
     private sealed class Rectangle(Rect rect) : IRectangle

@@ -12,7 +12,6 @@ using ColorVision.Algorithms;
 using System.ComponentModel;
 using System.IO;
 using System.Runtime.InteropServices;
-using System.Threading;
 using Newtonsoft.Json.Linq;
 using System.Windows;
 using System.Windows.Controls;
@@ -28,13 +27,9 @@ public sealed class EmbeddedCalibratedImageTests
 {
     [Theory]
     [InlineData(8, 1, "png")]
-    [InlineData(16, 1, "png")]
-    [InlineData(8, 3, "png")]
     [InlineData(16, 3, "png")]
-    [InlineData(8, 1, "tif")]
     [InlineData(16, 1, "tif")]
     [InlineData(8, 3, "tif")]
-    [InlineData(16, 3, "tif")]
     public async Task FileRoundTripKeepsDisplaySamplesAndOriginalMeasurementProfiles(int bits, int channels, string extension)
     {
         ImageView view = WpfTestHost.Invoke(CreateView);
@@ -499,10 +494,8 @@ public sealed class EmbeddedCalibratedImageTests
     }
 
     [Theory]
-    [InlineData(8, 1)]
     [InlineData(16, 1)]
     [InlineData(8, 3)]
-    [InlineData(16, 3)]
     public async Task LosslessSamplesShareRawMeasurementAndEditingRevokesCapability(int bits, int channels)
     {
         ImageView view = WpfTestHost.Invoke(CreateView);

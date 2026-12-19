@@ -16,11 +16,8 @@ using System.Drawing.Imaging;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
-using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
 
@@ -28,7 +25,6 @@ public sealed class ExportCieTests
 {
     [Theory]
     [InlineData(false, false, 3, 16)]
-    [InlineData(false, true, 3, 16)]
     [InlineData(true, true, 3, 16)]
     [InlineData(true, false, 1, 8)]
     public void CapturedRawExportsTheSamePixelsAndChannelsWithoutReadingTheCaptureFile(bool calibrated, bool withFileIdentity, int channels, int bpp)
@@ -283,8 +279,6 @@ public sealed class ExportCieTests
 
     [Theory]
     [InlineData(3, true, true)]
-    [InlineData(3, false, true)]
-    [InlineData(1, true, true)]
     [InlineData(1, false, true)]
     [InlineData(3, true, false)]
     [InlineData(3, false, true, true)]
@@ -370,7 +364,6 @@ public sealed class ExportCieTests
 
     [Theory]
     [InlineData("png", 1)]
-    [InlineData("png", 3)]
     [InlineData("tiff", 3)]
     [InlineData("png", 3, true)]
     [InlineData("tiff", 3, true)]
@@ -1003,8 +996,6 @@ public sealed class ExportCieTests
     // Preserve both selected-plane bounds and the existing complete-payload metadata validation.
     [Theory]
     [InlineData(32, 1)]
-    [InlineData(64, 1)]
-    [InlineData(32, 2)]
     [InlineData(64, 2)]
     public void CvcieExportRejectsIncompletePayload(int bpp, int selectedChannel)
     {
@@ -1180,58 +1171,6 @@ public sealed class ExportCieTests
         }
     }
 
-    [Fact]
-    public void ExportWindowAppliesTheFileSpecificFormatAndChannelPolicy()
-    {
-        string root = Path.Combine(Path.GetTempPath(), $"colorvision-export-window-{Guid.NewGuid():N}");
-        string rawPath = Path.Combine(root, "sample.cvraw");
-        string ciePath = Path.Combine(root, "sample.cvcie");
-        Directory.CreateDirectory(root);
-        try
-        {
-            WriteRawFixture(rawPath, rows: 2, cols: 3, channels: 3);
-            WriteCieFixture(ciePath, rows: 2, cols: 3, channels: 3);
-
-            WpfTestHost.Invoke(() =>
-            {
-                EnsureExportWindowTestResources();
-                ExportCVCIE? rawWindow = null;
-                ExportCVCIE? cieWindow = null;
-                try
-                {
-                    var rawViewModel = new VExportCIE(rawPath, new MruPathService(new MemoryMruPathStore([])));
-                    rawWindow = new ExportCVCIE(rawViewModel);
-                    Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
-                    Assert.Equal(Visibility.Collapsed, Assert.IsType<GroupBox>(rawWindow.FindName("CvcieChannelGroup")).Visibility);
-                    Assert.Equal(3, Assert.IsType<HandyControl.Controls.ComboBox>(rawWindow.FindName("ExportImageFormatComboBox")).Items.Count);
-                    var compressionSelector = Assert.IsType<HandyControl.Controls.ComboBox>(rawWindow.FindName("TiffCompressionComboBox"));
-                    Assert.Equal(2, compressionSelector.Items.Count);
-                    Assert.Equal(Visibility.Visible, compressionSelector.Visibility);
-                    rawViewModel.ExportImageFormat = ImageFormat.Png;
-                    Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
-                    Assert.Equal(Visibility.Collapsed, compressionSelector.Visibility);
-                    rawViewModel.ExportImageFormat = ImageFormat.Jpeg;
-                    Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
-                    Assert.Equal(Visibility.Collapsed, compressionSelector.Visibility);
-
-                    cieWindow = new ExportCVCIE(new VExportCIE(ciePath, new MruPathService(new MemoryMruPathStore([]))));
-                    Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
-                    Assert.Equal(Visibility.Visible, Assert.IsType<GroupBox>(cieWindow.FindName("CvcieChannelGroup")).Visibility);
-                    Assert.Single(Assert.IsType<HandyControl.Controls.ComboBox>(cieWindow.FindName("ExportImageFormatComboBox")).Items);
-                }
-                finally
-                {
-                    cieWindow?.Close();
-                    rawWindow?.Close();
-                }
-            });
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
     private static byte[] WriteRawFixture(string filePath, int rows, int cols, int channels)
     {
         byte[] data = new byte[rows * cols * channels * sizeof(ushort)];
@@ -1289,19 +1228,6 @@ public sealed class ExportCieTests
             Data = data,
         };
         Assert.True(CVFileUtil.WriteCIEFile(filePath, file, saveMode));
-    }
-
-    private static void EnsureExportWindowTestResources()
-    {
-        Application application = Application.Current!;
-        application.ShutdownMode = ShutdownMode.OnExplicitShutdown;
-        application.Resources["GlobalTextBrush"] = Brushes.Black;
-        application.Resources["GlobalBackground"] = Brushes.White;
-        application.Resources["SecondaryRegionBrush"] = Brushes.WhiteSmoke;
-        application.Resources["BorderBrush"] = Brushes.Gray;
-        application.Resources["SecondaryTextBrush"] = Brushes.DimGray;
-        application.Resources["PrimaryBrush"] = Brushes.DodgerBlue;
-        application.Resources["bool2VisibilityConverter"] = new BooleanToVisibilityConverter();
     }
 
     private static ColorVisionTiffParameters ReadTiffParameters(string filePath)

@@ -77,7 +77,6 @@ namespace ColorVision.Engine.FlowProcessing.Editor
         }
 
         public STNodeEditor NodeEditor => STNodeEditorMain;
-        public Grid NodePropertyPanelContainer => PropertyEditorPanel;
         public StackPanel NodePropertyPanel => NodePropertyPanelContent;
 
         internal void SetExecutionReadOnly(bool value)

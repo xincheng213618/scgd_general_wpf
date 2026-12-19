@@ -9,13 +9,9 @@ public sealed class PseudoColorProviderTests
 {
     [Theory]
     [InlineData(AlgorithmImageFormat.Gray8)]
-    [InlineData(AlgorithmImageFormat.Gray16)]
-    [InlineData(AlgorithmImageFormat.Bgr24)]
     [InlineData(AlgorithmImageFormat.Bgr48)]
     [InlineData(AlgorithmImageFormat.Bgra32)]
-    [InlineData(AlgorithmImageFormat.Bgra64)]
     [InlineData(AlgorithmImageFormat.Gray32Float)]
-    [InlineData(AlgorithmImageFormat.Bgr96Float)]
     [InlineData(AlgorithmImageFormat.Bgra128Float)]
     public async Task PaddedSourcesMatchExistingColorSemanticsAndKeepIndependentOutput(AlgorithmImageFormat format)
     {

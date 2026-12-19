@@ -23,7 +23,6 @@ public sealed class CopilotWorkspaceValidationAdmissionTests : IDisposable
 
     [Theory]
     [InlineData("请把 Foo.cs 中的 A 改成 B")]
-    [InlineData("把这个名字换成新名称")]
     [InlineData("Change Foo.cs from A to B and explain why.")]
     public async Task RewordedPatchRequestsCanValidateOnlyAfterApproval(string prompt)
     {

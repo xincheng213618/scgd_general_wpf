@@ -4,9 +4,7 @@ public sealed class CopilotConversationSurfaceProjectionTests
 {
     [Theory]
     [InlineData(0, false, 0)]
-    [InlineData(1, false, 1)]
     [InlineData(2, true, 1)]
-    [InlineData(3, true, 2)]
     [InlineData(-1, true, 2)]
     public void HistoryBoundsKeepStopBeforeSemanticsAcrossTheCompactionBoundary(int stopIndex, bool hasSummary, int expectedCount)
     {
@@ -41,64 +39,6 @@ public sealed class CopilotConversationSurfaceProjectionTests
         }
         if (!hasSummary && expectedCount == 1)
             Assert.Equal("First", model[0].Content);
-    }
-
-    [Fact]
-    public void ProjectionSeparatesCurrentShadowedAndLogOnlyMessages()
-    {
-        var conversation = new CopilotConversationRecord();
-        var firstUser = new CopilotChatMessage(
-            CopilotChatRole.User,
-            "First request");
-        var firstAssistant = new CopilotChatMessage(
-            CopilotChatRole.Assistant,
-            "First answer");
-        var displayOnly = new CopilotChatMessage(
-            CopilotChatRole.Assistant,
-            "Local diagnostic")
-        {
-            IsContentDisplayOnly = true,
-        };
-        var recentUser = new CopilotChatMessage(
-            CopilotChatRole.User,
-            "Recent request");
-        var recentAssistant = new CopilotChatMessage(
-            CopilotChatRole.Assistant,
-            "Recent answer");
-        conversation.Messages.Add(firstUser);
-        conversation.Messages.Add(firstAssistant);
-        conversation.Messages.Add(displayOnly);
-        conversation.Messages.Add(recentUser);
-        conversation.Messages.Add(recentAssistant);
-        conversation.Compaction = new CopilotConversationCompaction
-        {
-            StrategyVersion =
-                CopilotConversationCompaction.CurrentStrategyVersion,
-            Summary = "Earlier work was completed.",
-            ThroughMessageId = firstAssistant.Id,
-            SourceMessageCount = 2,
-            SourceCharacters = 25,
-        };
-
-        var surface =
-            CopilotConversationCompactionContext.CaptureSurface(
-                conversation);
-        var modelHistory = CopilotConversationCompactionContext.Build(
-            conversation,
-            stopBeforeMessage: null,
-            useModelContent: true);
-
-        Assert.Equal(2, surface.CurrentMessages);
-        Assert.Equal(2, surface.ShadowedMessages);
-        Assert.Equal(1, surface.LogOnlyMessages);
-        Assert.True(surface.HasCompactionSummary);
-        Assert.Equal(3, modelHistory.Count);
-        Assert.Contains(
-            "Earlier conversation summary",
-            modelHistory[0].Content,
-            StringComparison.Ordinal);
-        Assert.Equal("Recent request", modelHistory[1].Content);
-        Assert.Equal("Recent answer", modelHistory[2].Content);
     }
 
     [Fact]

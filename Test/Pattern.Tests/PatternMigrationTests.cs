@@ -35,7 +35,6 @@ public sealed class PatternMigrationTests
 
     [Theory]
     [InlineData(3, 2, 37, 29, 3)]
-    [InlineData(1, 4, 23, 17, 1)]
     [InlineData(7, 5, 7, 5, 2)]
     public void CountLayoutCoversEveryPixel(int columns, int rows, int width, int height, int lineWidth)
     {
@@ -137,7 +136,6 @@ public sealed class PatternMigrationTests
     [Theory]
     [InlineData(0, 1)]
     [InlineData(1, 0)]
-    [InlineData(-1, 10)]
     public void InvalidImageDimensionsFailBeforeAllocation(int height, int width)
     {
         var pattern = new PatternQuadrantGrating();

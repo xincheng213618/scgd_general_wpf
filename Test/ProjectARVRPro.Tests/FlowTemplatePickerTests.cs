@@ -10,40 +10,6 @@ namespace ProjectARVRPro.Tests;
 public sealed class FlowTemplatePickerTests
 {
     [Fact]
-    public void FilterShowsReferencedTemplatesOnceAndIncludesDisabledSteps()
-    {
-        StaTest.Run(() =>
-        {
-            var white = Template("White");
-            var whiteAuxiliary = Template("White_Auxiliary");
-            var dark = Template("Dark");
-            var unused = Template("Unused");
-            var all = new ObservableCollection<TemplateModel<FlowParam>> { white, whiteAuxiliary, dark, unused };
-            var darkStep = new ProcessMeta { Name = "Manual dark check", FlowTemplate = "dArk", IsEnabled = false, ConfigJson = "{}" };
-            var group = new[] { darkStep, Step("WHITE"), Step("white"), Step("Deleted"), Step("White_Aux"), new ProcessMeta() };
-            var selector = new ComboBox();
-            var selections = new List<int>();
-            using var picker = new FlowTemplatePicker(selector, selections.Add);
-
-            picker.ShowTemplates(all, group, onlyActiveGroup: true, selectedFullIndex: 0);
-
-            Assert.Equal(new[] { white, dark }, selector.Items.Cast<TemplateModel<FlowParam>>());
-            Assert.Same(white, selector.SelectedItem);
-            Assert.Empty(selections);
-            Assert.Equal(new[] { white, whiteAuxiliary, dark, unused }, all);
-            Assert.False(darkStep.IsEnabled);
-            Assert.Equal("dArk", darkStep.FlowTemplate);
-            Assert.Equal("{}", darkStep.ConfigJson);
-
-            picker.ShowTemplates(all, group, onlyActiveGroup: false, selectedFullIndex: 0);
-
-            Assert.Equal(all, selector.Items.Cast<TemplateModel<FlowParam>>());
-            Assert.Same(white, selector.SelectedItem);
-            Assert.Empty(selections);
-        });
-    }
-
-    [Fact]
     public void GroupSwitchCanHideTheSelectionWithoutChangingCanonicalIndex()
     {
         StaTest.Run(() =>

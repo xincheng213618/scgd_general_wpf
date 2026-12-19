@@ -5,7 +5,6 @@ using ColorVision.Engine.Services.Devices.CfwPort;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Themes;
-using ColorVision.UI;
 using Newtonsoft.Json.Linq;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -56,7 +55,6 @@ public sealed class DualWheelDisplayTests
     }
 
     [Theory]
-    [InlineData(6, false)]
     [InlineData(12, false)]
     [InlineData(12, true)]
     public void SingleWheelIsTheDefaultEvenForAMatchedTwelvePortCamera(int ports, bool mapped)

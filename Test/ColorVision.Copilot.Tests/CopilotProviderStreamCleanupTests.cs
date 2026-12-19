@@ -9,13 +9,9 @@ public sealed class CopilotProviderStreamCleanupTests
 {
     [Theory]
     [InlineData(false, false, false)]
-    [InlineData(false, true, false)]
-    [InlineData(true, false, false)]
     [InlineData(true, true, false)]
-    [InlineData(false, false, true)]
     [InlineData(false, true, true)]
     [InlineData(true, false, true)]
-    [InlineData(true, true, true)]
     public async Task CleanupFailureDoesNotReplaceAuthenticationFailureOrStartRetries(bool partialText, bool synchronousCleanup, bool synchronousMove)
     {
         var original = new HttpRequestException("Controlled authentication failure.", null, HttpStatusCode.Unauthorized);

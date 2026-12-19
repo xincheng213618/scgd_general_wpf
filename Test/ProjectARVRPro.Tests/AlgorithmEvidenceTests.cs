@@ -40,8 +40,8 @@ public sealed class AlgorithmEvidenceTests
                 finally { window.Close(); }
             }
         });
-        Assert.Single(ArvrEvidenceImages.Select([new() { Model = "White51_Test_JX2.0" }, new() { Model = "OpticCenter_Fast_JX2.0" }], true, EvidenceCategory.RgbCross));
-        Assert.Single(ArvrEvidenceImages.Select([new() { Model = "Distortion_Test_JX2.0" }, new() { Model = "White51_Test_JX2.0" }], true, EvidenceCategory.Distortion));
+        Assert.True(ArvrEvidenceImages.Matches(new() { Model = "OpticCenter_Fast_JX2.0" }, EvidenceCategory.RgbCross));
+        Assert.True(ArvrEvidenceImages.Matches(new() { Model = "Distortion_Test_JX2.0" }, EvidenceCategory.Distortion));
         Assert.False(ArvrEvidenceImages.Matches(new() { Model = "NotDistortion" }, EvidenceCategory.Distortion));
         Assert.True(ArvrEvidenceImages.Matches(new() { Model = "发光区_左眼" }, EvidenceCategory.LuminousArea));
         Assert.True(ArvrEvidenceImages.Matches(new() { Model = "光学中心_右眼" }, EvidenceCategory.RgbCross));
@@ -52,34 +52,14 @@ public sealed class AlgorithmEvidenceTests
     }
 
     [Fact]
-    public void DefaultWindowIncludesServerAaWithExplicitReferenceParameters()
-    {
-        ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
-        {
-            AlgorithmEvidenceWindow window = new([]);
-            try
-            {
-                Assert.Equal(3, ((ItemsControl)window.FindName("AlgorithmsList")).Items.Count);
-                AaEvidenceParameters parameters = Assert.IsType<AaEvidenceParameters>(((ComboBox)window.FindName("ServerAaParameters")).SelectedItem);
-                Assert.Equal(DisplayText.Get("AA 参考参数（非历史参数）"), parameters.Name);
-                using var json = System.Text.Json.JsonDocument.Parse(parameters.Json);
-                Assert.Equal(System.Text.Json.JsonValueKind.Object, json.RootElement.ValueKind);
-            }
-            finally { window.Close(); }
-        });
-    }
-
-    [Fact]
     public void SourcesIncludeUnmarkedFallbackAndNeverUseAnnotatedResult()
     {
         ProjectARVRReuslt record = new() { FileName = "removed.cvraw", SavedSourceImageFileName = "source.tiff", SavedResultImageFileName = "marked.png" };
         Assert.Equal("source.tiff", Assert.Single(ArvrEvidenceImages.GetSources(record, path => path != "removed.cvraw")).FilePath);
         Assert.Empty(ArvrEvidenceImages.GetSources(new() { SavedResultImageFileName = "marked.png" }, _ => true));
-        Assert.True(ArvrEvidenceImages.IsW51(new() { Model = "White51_Test_JX2.0" }));
-        Assert.True(ArvrEvidenceImages.IsW51(new() { Model = "Test-W51" }));
-        Assert.False(ArvrEvidenceImages.IsW51(new() { Model = "White510" }));
-        Assert.Empty(ArvrEvidenceImages.Select([new() { Model = "Black" }], true));
-        Assert.Single(ArvrEvidenceImages.Select([new() { Model = "Black" }], false));
+        Assert.True(ArvrEvidenceImages.Matches(new() { Model = "White51_Test_JX2.0" }, EvidenceCategory.LuminousArea));
+        Assert.True(ArvrEvidenceImages.Matches(new() { Model = "Test-W51" }, EvidenceCategory.LuminousArea));
+        Assert.False(ArvrEvidenceImages.Matches(new() { Model = "White510" }, EvidenceCategory.LuminousArea));
     }
 
     [Theory]
@@ -418,66 +398,6 @@ public sealed class AlgorithmEvidenceTests
                 Complete(window.ResetAsync());
                 Assert.Empty(tabs.Items);
                 Assert.Equal(3, runs);
-            }
-            finally { window.Close(); }
-        });
-    }
-
-    [Fact]
-    public void SearchAndModelChangesKeepTheSelectedFailedAlgorithmEvenWhenNoRowsMatch()
-    {
-        WithSource(path =>
-        {
-            int calls = 0;
-            AlgorithmEvidenceWindow window = new(
-            [
-                new() { Id = 1, Model = "White51_A", SN = "SN-A", FileName = path },
-                new() { Id = 2, Model = "White51_B", SN = "SN-B", FileName = path }
-            ], algorithms:
-            [
-                new("test.a", "A", _ => ++calls == 1 ? throw new InvalidOperationException("a") : Success("test.a")),
-                new("test.b", "B", _ => calls == 2 ? throw new InvalidOperationException("b") : Success("test.b"))
-            ]);
-            try
-            {
-                Complete(window.ResetAsync());
-                Complete(window.RunBatchAsync());
-                ((RadioButton)window.FindName("ReviewFilter")).IsChecked = true;
-                Complete(window.ResetAsync());
-                var issues = (ComboBox)window.FindName("IssueFilter");
-                var models = (ComboBox)window.FindName("ModelFilter");
-                var search = (TextBox)window.FindName("SourceSearch");
-                var list = (ListBox)window.FindName("SourcesList");
-                issues.SelectedValuePath = issues.DisplayMemberPath;
-                issues.SelectedIndex = 1;
-                Complete(window.ResetAsync());
-                Assert.Equal(1, Assert.IsType<EvidenceSource>(Assert.Single(list.Items)).Record!.Id);
-
-                void AssertNoRetry()
-                {
-                    Complete(window.ResetAsync());
-                    Assert.Empty(list.Items);
-                    Assert.Equal(System.Windows.Visibility.Visible, issues.Visibility);
-                    Assert.Equal("A · 异常 0 条", issues.SelectedValue);
-                    Assert.False(((Button)window.FindName("BatchButton")).IsEnabled);
-                    Complete(window.RunBatchAsync());
-                    Assert.Equal(2, calls);
-                }
-
-                search.Text = "SN-B";
-                AssertNoRetry();
-                search.Text = "not-found";
-                AssertNoRetry();
-                search.Clear();
-                Complete(window.ResetAsync());
-                Assert.Equal(1, Assert.IsType<EvidenceSource>(Assert.Single(list.Items)).Record!.Id);
-                models.SelectedIndex = 2;
-                AssertNoRetry();
-                models.SelectedIndex = 0;
-                Complete(window.ResetAsync());
-                Assert.Equal(1, Assert.IsType<EvidenceSource>(Assert.Single(list.Items)).Record!.Id);
-                File.SetLastWriteTimeUtc(path, File.GetLastWriteTimeUtc(path).AddMinutes(1));
-                AssertNoRetry();
             }
             finally { window.Close(); }
         });

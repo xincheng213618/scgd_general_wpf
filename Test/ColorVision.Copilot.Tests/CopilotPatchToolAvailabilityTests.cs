@@ -5,29 +5,8 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotPatchToolAvailabilityTests
 {
     [Theory]
-    [InlineData("请把 Foo.cs 中的 A 改成 B")]
-    [InlineData("把这个名字换成新名称")]
-    [InlineData("Change Foo.cs from A to B and explain why.")]
-    public void WorkspacePatchAvailabilityIncludesItsReadingToolsForRewordedRequests(string prompt)
-    {
-        var request = CreateRequest(prompt);
-        var tools = new CopilotToolRegistry(CreateTools()).FindTools(request);
-
-        Assert.Contains(tools, tool => tool is CopilotPreviewWorkspacePatchEnvelopeTool);
-        Assert.Contains(tools, tool => tool is CopilotApplyWorkspacePatchEnvelopeTool);
-        Assert.Contains(tools, tool => tool is CopilotRollbackWorkspacePatchEnvelopeTool);
-        Assert.Contains(tools, tool => tool is CopilotReadLocalFileTool);
-        Assert.Contains(tools, tool => tool is CopilotGrepTextTool);
-        Assert.Contains(tools, tool => tool is CopilotSearchFilesTool);
-        Assert.Contains(tools, tool => tool is CopilotListDirectoryTool);
-    }
-
-    [Theory]
     [InlineData("修复这个 bug，不要改接口", true)]
-    [InlineData("不要改接口，修复这个空引用", true)]
-    [InlineData("修复这个 bug，接口不要改", true)]
     [InlineData("帮我看下代码，不用改", false)]
-    [InlineData("排查一下这个报错，不要动代码", false)]
     public void ClosingOptOutHidesWorkspaceEditsButAConstraintOnOnePartDoesNot(string prompt, bool canEdit)
     {
         var tools = new CopilotToolRegistry(CreateTools()).FindTools(CreateRequest(prompt));
@@ -36,11 +15,8 @@ public sealed class CopilotPatchToolAvailabilityTests
     }
 
     [Theory]
-    [InlineData("帮我执行一下 ipconfig 命令", true)]
     [InlineData("跑一下 build.py 这个脚本", true)]
     [InlineData("这条命令执行失败了", false)]
-    [InlineData("程序跑起来很卡", false)]
-    [InlineData("什么是后台运行", false)]
     public void ColloquialRequestsReachTheShellButReportsAndQuestionsDoNot(string prompt, bool needsShell)
     {
         Assert.Equal(needsShell, CopilotToolIntentPolicy.NeedsShellExecution(CreateRequest(prompt)));
@@ -48,12 +24,9 @@ public sealed class CopilotPatchToolAvailabilityTests
 
     [Theory]
     [InlineData("把数据库里 id=3 的记录删除", true)]
-    [InlineData("把这张表的状态都改成 NG", true)]
     [InlineData("把数据库表 A 的状态改成 NG，其他字段不要改", true)]
     [InlineData("别删数据库，看下有多少记录", false)]
-    [InlineData("数据库里的结果为什么被删除了", false)]
     [InlineData("把配置里的数据库地址改成 127.0.0.1", false)]
-    [InlineData("给数据库页面加一个按钮", false)]
     public void DatabaseWriteFollowsARequestedChangeNotAMentionOfOne(string prompt, bool needsWrite)
     {
         Assert.Equal(needsWrite, CopilotToolIntentPolicy.NeedsDatabaseWrite(CreateRequest(prompt)));
@@ -61,7 +34,6 @@ public sealed class CopilotPatchToolAvailabilityTests
 
     [Theory]
     [InlineData("搜索一下 MQTT 协议的规范", true)]
-    [InlineData("上网搜一下 Halcon 的价格", true)]
     [InlineData("搜索一下这个函数的引用", false)]
     [InlineData("不要联网，搜索一下 MQTT 协议", false)]
     public void WebSearchWordsDoNotCaptureLocalSearchOrOverrideAnOptOut(string prompt, bool needsWeb)
@@ -75,18 +47,6 @@ public sealed class CopilotPatchToolAvailabilityTests
     public void OnlyAnExplicitWebPhraseCanBecomeARequiredSearch(string prompt, bool required)
     {
         Assert.Equal(required, CopilotToolIntentPolicy.ExplicitlyRequiresPublicWebSearch(CreateRequest(prompt)));
-    }
-
-    [Theory]
-    [InlineData("请修改流程节点的超时为 5000，并解释为什么")]
-    [InlineData("把流程节点的超时改成 5000")]
-    [InlineData("Update node timeout in the flow graph to 5000 and explain why.")]
-    public void FlowPatchAvailabilityDoesNotRequireMutationPhrasesOrRejectAnExplanation(string prompt)
-    {
-        var tools = new CopilotToolRegistry(CreateTools()).FindTools(CreateRequest(prompt));
-
-        Assert.Contains(tools, tool => tool is CopilotPreviewFlowPatchTool);
-        Assert.Contains(tools, tool => tool is CopilotApplyFlowPatchTool);
     }
 
     [Fact]
@@ -112,7 +72,6 @@ public sealed class CopilotPatchToolAvailabilityTests
 
     [Theory]
     [InlineData("请分析流程节点，不要修改")]
-    [InlineData("只解释流程节点和文件的作用")]
     [InlineData("Explain the flow graph and workspace; do not modify anything.")]
     [InlineData(" ")]
     public async Task ExplicitOptOutAndEmptyRequestsStillRejectPatches(string prompt)

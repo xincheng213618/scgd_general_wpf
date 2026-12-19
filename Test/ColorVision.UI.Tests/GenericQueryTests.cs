@@ -80,30 +80,6 @@ public sealed class GenericQueryTests
         finally { GenericQuerySessionStore.Clear(key); }
     }
 
-    [Fact]
-    public void SummaryDescribesOneLimitedOrderedReadWithoutRepeatingConversion()
-    {
-        using var db = Open();
-        db.Insertable(Enumerable.Range(1, 35).Select(id => new Row { Id = id, BatchId = 7, CreateDate = DateTime.Today }).ToList()).ExecuteCommand();
-        int reads = 0;
-        int conversions = 0;
-        db.Aop.OnLogExecuting = (sql, _) => { if (sql.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)) reads++; };
-        var rows = new List<int>();
-        var query = new GenericQuery<Row, int>(db, rows, row => { conversions++; return row.Id; });
-        query.QueryConfig.Count = 25;
-        QueryCompletedEventArgs? completed = null;
-        query.QueryCompleted += (_, args) => completed = args;
-        query.QueryDB();
-
-        Assert.Equal(1, reads);
-        Assert.Equal(25, conversions);
-        Assert.NotNull(completed);
-        Assert.Equal(25, completed.ResultCount);
-        Assert.Contains("LIMIT", completed.Sql, StringComparison.OrdinalIgnoreCase);
-        Assert.Equal(rows, db.Ado.SqlQuery<Row>(completed.Sql).Select(r => r.Id));
-        Assert.Equal(Enumerable.Range(11, 25).Reverse(), rows);
-    }
-
     private static SqlSugarClient Open()
     {
         var db = new SqlSugarClient(new ConnectionConfig

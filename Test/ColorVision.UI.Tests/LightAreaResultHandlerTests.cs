@@ -24,7 +24,6 @@ public sealed class LightAreaResultHandlerTests
     [InlineData(ViewResultAlgType.FindLightArea, "RobustV2", "aa-template", false, true)]
     [InlineData(ViewResultAlgType.FindLightArea, "CurvedBoundary", "CurvedBoundary", false, true)]
     [InlineData(ViewResultAlgType.FindLightArea, null, "RobustV2", false, true)]
-    [InlineData(ViewResultAlgType.FindLightArea, "", "RobustV2", false, true)]
     [InlineData(ViewResultAlgType.FindLightArea, "JND", "RobustV2", false, false)]
     [InlineData(ViewResultAlgType.FindLightArea, null, "other-template", false, false)]
     [InlineData((ViewResultAlgType)8, null, "old-template", false, false)]

@@ -92,14 +92,6 @@ public class SchedulerTaskSerializationTests
     }
 
     [Fact]
-    public void NewTask_UsesCurrentScheduleDefinitionVersion()
-    {
-        var task = new SchedulerInfo();
-
-        Assert.Equal(SchedulerInfo.CurrentScheduleDefinitionVersion, task.ScheduleDefinitionVersion);
-    }
-
-    [Fact]
     public void SaveToFile_PreservesTheBackupWhenThePrimaryIsMissingOrCorrupt()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("ColorVision-SchedulerSaveGuard-");

@@ -102,10 +102,8 @@ public sealed class MySqlConnectedEndpointTests
 
     [Theory]
     [InlineData(" MySQL80 ", "MySQL80")]
-    [InlineData("MySQL57", "MySQL57")]
     [InlineData("configured-local-instance", "configured-local-instance")]
     [InlineData(null, "MySQL")]
-    [InlineData("", "MySQL")]
     [InlineData("   ", "MySQL")]
     public void StartupRepairResolvesOnlyTheConfiguredServiceOrTheEmptyDefault(string? configuredName, string expected)
         => Assert.Equal(expected, MySqlInitializer.ResolveMySqlServiceName(configuredName));

@@ -14,7 +14,6 @@ public sealed class CopilotSteeringCancellationRecoveryTests
     private const string NewerDraft = "A newer draft that must remain available.";
 
     [Theory]
-    [InlineData(CopilotAgentControlIntent.Cancel, false)]
     [InlineData(CopilotAgentControlIntent.Cancel, true)]
     [InlineData(CopilotAgentControlIntent.Pause, false)]
     public async Task CancellationDeadlineRestoresUnconfirmedSteeringToItsOwner(

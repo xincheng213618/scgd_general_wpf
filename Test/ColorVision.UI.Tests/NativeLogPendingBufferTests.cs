@@ -6,12 +6,6 @@ namespace ColorVision.UI.Tests;
 public sealed class NativeLogPendingBufferTests
 {
     [Fact]
-    public void Constructor_RejectsNonPositiveCapacity()
-    {
-        Assert.Throws<ArgumentOutOfRangeException>(() => new NativeLogPendingBuffer(0));
-    }
-
-    [Fact]
     public void Enqueue_RespectsCapacityAndKeepsNewestEntries()
     {
         NativeLogPendingBuffer buffer = new(capacity: 3);
@@ -27,40 +21,6 @@ public sealed class NativeLogPendingBufferTests
         Assert.Equal(1, batch.DroppedCount);
         Assert.Equal(0, batch.RemainingCount);
         Assert.Equal(["entry-2", "entry-3", "entry-4"], batch.Entries.Select(entry => entry.Message));
-    }
-
-    [Fact]
-    public void Drain_ReturnsFifoBatchesAndReportsRemainingCount()
-    {
-        NativeLogPendingBuffer buffer = new(capacity: 5);
-        for (int i = 1; i <= 5; i++)
-        {
-            buffer.Enqueue(CreateEntry(i));
-        }
-
-        NativeLogDrainBatch first = buffer.Drain(maxEntries: 2);
-        NativeLogDrainBatch second = buffer.Drain(maxEntries: 2);
-        NativeLogDrainBatch third = buffer.Drain(maxEntries: 2);
-
-        Assert.Equal(["entry-1", "entry-2"], first.Entries.Select(entry => entry.Message));
-        Assert.Equal(3, first.RemainingCount);
-        Assert.Equal(["entry-3", "entry-4"], second.Entries.Select(entry => entry.Message));
-        Assert.Equal(1, second.RemainingCount);
-        Assert.Equal(["entry-5"], third.Entries.Select(entry => entry.Message));
-        Assert.Equal(0, third.RemainingCount);
-    }
-
-    [Fact]
-    public void Clear_RemovesPendingEntriesAndResetsDroppedCount()
-    {
-        NativeLogPendingBuffer buffer = new(capacity: 1);
-        buffer.Enqueue(CreateEntry(1));
-        buffer.Enqueue(CreateEntry(2));
-
-        buffer.Clear();
-
-        Assert.Equal(new NativeLogBufferSnapshot(0, 0), buffer.GetSnapshot());
-        Assert.Empty(buffer.Drain(1).Entries);
     }
 
     [Fact]

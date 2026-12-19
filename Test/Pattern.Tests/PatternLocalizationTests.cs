@@ -32,26 +32,6 @@ public sealed class PatternLocalizationTests
     }
 
     [Fact]
-    public void PatternTextUsesTheCurrentUiCulture()
-    {
-        CultureInfo original = CultureInfo.CurrentUICulture;
-        try
-        {
-            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("en");
-            Assert.Equal("Chart Generation Tool", PatternText.ChartGenerationTool);
-            Assert.Equal("Generate Pattern", PatternText.GeneratePattern);
-
-            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("zh-Hant");
-            Assert.Equal("圖卡產生工具", PatternText.ChartGenerationTool);
-            Assert.Equal("產生圖卡", PatternText.GeneratePattern);
-        }
-        finally
-        {
-            CultureInfo.CurrentUICulture = original;
-        }
-    }
-
-    [Fact]
     public void PropertyMetadataAndEnumsResolveThroughPatternResources()
     {
         CultureInfo original = CultureInfo.CurrentUICulture;

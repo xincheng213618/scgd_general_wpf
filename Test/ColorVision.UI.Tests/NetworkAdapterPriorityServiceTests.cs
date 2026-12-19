@@ -1,32 +1,9 @@
 using ColorVision.ToolPlugins.ThirdPartyApps;
-using System.Globalization;
 
 namespace ColorVision.UI.Tests
 {
     public class NetworkAdapterPriorityServiceTests
     {
-        [Theory]
-        [InlineData("zh-CN", "上网网卡选择")]
-        [InlineData("en-US", "Choose Internet Adapter")]
-        [InlineData("zh-TW", "選擇上網網路介面卡")]
-        public void InternalAppProvider_RegistersNetworkAdapterPriorityTool(string culture, string expectedName)
-        {
-            CultureInfo previousCulture = CultureInfo.CurrentUICulture;
-            try
-            {
-                CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
-                var app = Assert.Single(new InternalAppProvider().GetThirdPartyApps());
-
-                Assert.Equal(expectedName, app.Name);
-                Assert.Equal("tools.network-adapter.open", app.ActionId);
-                Assert.NotNull(app.LaunchAction);
-            }
-            finally
-            {
-                CultureInfo.CurrentUICulture = previousCulture;
-            }
-        }
-
         [Fact]
         public void ParseAdapters_PreservesChineseAliasAndSortsPreferredRouteFirst()
         {

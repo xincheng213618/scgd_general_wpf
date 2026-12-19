@@ -122,11 +122,6 @@ namespace ColorVision.UI.HotKey
             }
         }
 
-        public void SetDefault()
-        {
-            ApplySettings(CreateDefaultEditableHotKeys().Select(HotkeySetting.FromHotKeys).ToList());
-        }
-
         public void ReloadSettings()
         {
             ApplySettings(_getConfig().Hotkeys);

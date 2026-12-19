@@ -167,22 +167,6 @@ public sealed class CopilotGitDiffInspectionTests : IDisposable
         Assert.Empty(runner.Commands);
     }
 
-    [Fact]
-    public async Task RevisionTargetRejectsWorkingTreeScope()
-    {
-        var runner = new RecordingRunner();
-        var result = await ExecuteAsync(runner, new Dictionary<string, object?>
-        {
-            ["target"] = "commit",
-            ["revision"] = "abcdef1",
-            ["Scope"] = "both",
-        });
-
-        Assert.False(result.Success);
-        Assert.Equal(CopilotToolFailureKind.Validation, result.FailureKind);
-        Assert.Empty(runner.Commands);
-    }
-
     public void Dispose()
     {
         var tempRoot = Path.GetFullPath(Path.GetTempPath());

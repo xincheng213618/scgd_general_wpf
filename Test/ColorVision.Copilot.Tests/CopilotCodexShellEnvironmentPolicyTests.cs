@@ -113,8 +113,6 @@ public sealed class CopilotCodexShellEnvironmentPolicyTests
                 Inherit = CopilotCodexShellEnvironmentInherit.Core,
                 Set = new Dictionary<string, string> { ["PRIVATE_VALUE"] = secretValue },
             },
-            HasShellEnvironmentPolicyOverride = true,
-            ShellEnvironmentPolicySources = CopilotProjectInstructionConfigSources.CodexHome,
         };
         string projectReport = CopilotProjectInstructionDiagnostics.Format(
             new CopilotProjectInstructionSnapshot(

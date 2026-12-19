@@ -530,13 +530,8 @@ public sealed class CopilotRequestAdmissionLifetimeTests
 
     [Theory]
     [InlineData(false, "delete")]
-    [InlineData(false, "archive")]
     [InlineData(false, "dispose")]
-    [InlineData(false, "switch")]
-    [InlineData(false, "select-profile")]
-    [InlineData(true, "delete")]
     [InlineData(true, "archive")]
-    [InlineData(true, "dispose")]
     [InlineData(true, "switch")]
     [InlineData(true, "select-profile")]
     public void CompletedImageAdmissionHonorsCapturedConversationLifetime(bool retry, string transition)

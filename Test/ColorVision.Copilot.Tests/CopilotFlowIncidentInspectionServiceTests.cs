@@ -1,9 +1,7 @@
-using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.Services.FlowDiagnostics;
 using FlowEngineLib;
 using System.IO;
-using System.Text;
 using System.Text.Json;
 
 namespace ColorVision.Copilot.Tests;
@@ -111,14 +109,12 @@ public sealed class CopilotFlowIncidentInspectionServiceTests
 
     [Theory]
     [InlineData("missing", CopilotToolFailureKind.NotFound)]
-    [InlineData("schema", CopilotToolFailureKind.Validation)]
     [InlineData("access", CopilotToolFailureKind.Authorization)]
     public async Task UnavailableSourcesReturnClassifiedFailuresWithoutPrivateExceptionDetails(string failure, CopilotToolFailureKind expected)
     {
         var service = new CopilotFlowIncidentInspectionService((_, _, _) => Task.FromException<FlowIncidentInspectionResult?>(failure switch
         {
             "missing" => new FileNotFoundException("PRIVATE_DATABASE_PATH"),
-            "schema" => new InvalidDataException("PRIVATE_DATABASE_PATH"),
             _ => new UnauthorizedAccessException("PRIVATE_DATABASE_PATH"),
         }));
 

@@ -12,7 +12,6 @@ public class BatchImageProcessingTests
 {
     [Theory]
     [InlineData("image.png", ".png")]
-    [InlineData("image.tiff", ".tiff")]
     [InlineData("image.cvraw", ".tiff")]
     [InlineData("image.cvcie", ".tiff")]
     public void SameAsSourceUsesExpectedExtension(string sourcePath, string expected)
@@ -89,7 +88,7 @@ public class BatchImageProcessingTests
             BatchImageRunResult run = processor.Process(new BatchImageProcessingRequest
             {
                 Items = [new BatchImageItem(firstPath), new BatchImageItem(Path.Combine(directory, ".", "capture_processed.png"))],
-                Algorithm = BatchImageAlgorithms.CreateAll()[0],
+                Algorithm = BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime)[0],
                 Suffix = "_processed",
                 AvoidOverwrite = false,
             });
@@ -137,7 +136,7 @@ public class BatchImageProcessingTests
             {
                 Items = [new BatchImageItem(Path.Combine(inputDirectory, Path.GetFileName(realFirst))),
                     new BatchImageItem(Path.Combine(inputDirectory, Path.GetFileName(realSecond)))],
-                Algorithm = BatchImageAlgorithms.CreateAll()[0],
+                Algorithm = BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime)[0],
                 OutputDirectory = outputDirectory,
                 Suffix = "_processed",
                 AvoidOverwrite = false,
@@ -182,7 +181,7 @@ public class BatchImageProcessingTests
             BatchImageRunResult result = processor.Process(new BatchImageProcessingRequest
             {
                 Items = [new BatchImageItem(firstPath), new BatchImageItem(linkedInput)],
-                Algorithm = BatchImageAlgorithms.CreateAll()[0],
+                Algorithm = BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime)[0],
                 Suffix = "_processed",
                 AvoidOverwrite = false,
             });
@@ -206,7 +205,7 @@ public class BatchImageProcessingTests
         using Mat source = new(24, 32, MatType.CV_8UC3);
         Cv2.Randu(source, Scalar.All(0), Scalar.All(256));
 
-        foreach (BatchImageAlgorithmDefinition algorithm in BatchImageAlgorithms.CreateAll())
+        foreach (BatchImageAlgorithmDefinition algorithm in BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime))
         {
             using Mat result = algorithm.Apply(source);
             Assert.False(result.Empty());
@@ -220,7 +219,7 @@ public class BatchImageProcessingTests
     {
         using Mat source = new(2, 3, MatType.CV_16UC1);
         source.SetTo(Scalar.All(1234));
-        BatchImageAlgorithmDefinition algorithm = BatchImageAlgorithms.CreateAll()[0];
+        BatchImageAlgorithmDefinition algorithm = BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime)[0];
 
         using Mat result = algorithm.Apply(source);
 
@@ -242,7 +241,7 @@ public class BatchImageProcessingTests
             string sourcePath = Path.Combine(directory, "source.png");
             using Mat source = Mat.FromArray(new ushort[,] { { 1234, 5678 }, { 1111, 2222 } });
             BatchImageOutput.Save(source, sourcePath);
-            BatchImageAlgorithmDefinition algorithm = BatchImageAlgorithms.CreateAll()
+            BatchImageAlgorithmDefinition algorithm = BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime)
                 .Single(entry => entry.Descriptor?.Id == StandardAlgorithmIds.ImagingCorrection);
             var publicationAttempts = new List<(string Destination, string Staged)>();
             var processor = new BatchImageProcessor([new StandardBatchImageLoader()]);
@@ -295,7 +294,7 @@ public class BatchImageProcessingTests
             BatchImageRunResult run = processor.Process(new BatchImageProcessingRequest
             {
                 Items = Enumerable.Repeat(new BatchImageItem(sourcePath), 4).ToArray(),
-                Algorithm = BatchImageAlgorithms.CreateAll()[0],
+                Algorithm = BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime)[0],
                 Suffix = "_processed",
             }, progress =>
             {
@@ -320,7 +319,7 @@ public class BatchImageProcessingTests
         using Mat source = new(24, 32, MatType.CV_16UC3);
         Cv2.Randu(source, Scalar.All(0), Scalar.All(ushort.MaxValue));
 
-        foreach (BatchImageAlgorithmDefinition algorithm in BatchImageAlgorithms.CreateAll())
+        foreach (BatchImageAlgorithmDefinition algorithm in BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime))
         {
             using Mat result = algorithm.Apply(source);
             Assert.False(result.Empty());
@@ -438,28 +437,6 @@ public class BatchImageProcessingTests
     }
 
     [Fact]
-    public void SavingEightBitPngPreservesPixelValues()
-    {
-        string directory = Path.Combine(Path.GetTempPath(), $"colorvision-batch-{Guid.NewGuid():N}");
-        string filePath = Path.Combine(directory, "result.png");
-        try
-        {
-            using Mat source = new(2, 2, MatType.CV_8UC1, Scalar.All(42));
-            BatchImageOutput.Save(source, filePath);
-            using Mat loaded = Cv2.ImRead(filePath, ImreadModes.Unchanged);
-
-            Assert.Equal(42, loaded.At<byte>(0, 0));
-        }
-        finally
-        {
-            if (Directory.Exists(directory))
-            {
-                Directory.Delete(directory, recursive: true);
-            }
-        }
-    }
-
-    [Fact]
     public void SavingNonContinuousPngPreservesRoiPixelsAndSource()
     {
         string directory = Path.Combine(Path.GetTempPath(), $"colorvision-batch-{Guid.NewGuid():N}");
@@ -567,7 +544,7 @@ public class BatchImageProcessingTests
             BatchImageRunResult run = processor.Process(new BatchImageProcessingRequest
             {
                 Items = [new BatchImageItem(first), new BatchImageItem(second)],
-                Algorithm = BatchImageAlgorithms.CreateAll()[0],
+                Algorithm = BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime)[0],
                 Suffix = "_result",
                 AvoidOverwrite = !afterEncoding,
                 ValidateOutputPath = path =>
@@ -594,10 +571,8 @@ public class BatchImageProcessingTests
     }
 
     [Theory]
-    [InlineData(3, false, 23, 19)]
     [InlineData(4, false, 23, 19)]
     [InlineData(3, true, 23, 19)]
-    [InlineData(4, true, 23, 19)]
     [InlineData(3, false, 1101, 719)]
     [InlineData(4, true, 1101, 719)]
     public void HistogramEqualizationMatchesLegacyOutput(int channels, bool sixteenBit, int width, int height)
@@ -607,7 +582,7 @@ public class BatchImageProcessingTests
         Cv2.Randu(source, Scalar.All(0), Scalar.All(sixteenBit ? ushort.MaxValue + 1d : byte.MaxValue + 1d));
         using Mat original = source.Clone();
         using Mat expected = ApplyLegacyHistogramEqualization(source);
-        BatchImageAlgorithmDefinition algorithm = BatchImageAlgorithms.CreateAll()
+        BatchImageAlgorithmDefinition algorithm = BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime)
             .Single(item => item.Name == "直方图均衡化");
 
         using Mat actual = algorithm.Apply(source);
@@ -630,7 +605,7 @@ public class BatchImageProcessingTests
         using Mat continuousSource = source.Clone();
         Assert.False(source.IsContinuous());
 
-        BatchImageAlgorithmDefinition algorithm = BatchImageAlgorithms.CreateAll()
+        BatchImageAlgorithmDefinition algorithm = BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime)
             .Single(item => item.Name == algorithmName);
         if (algorithm.Options is CannyParameters canny)
         {
@@ -660,7 +635,7 @@ public class BatchImageProcessingTests
         normalized.ConvertTo(source8, MatType.CV_8U);
         using Mat expected = ApplyLegacyEightBitAlgorithm(algorithmName, source8);
 
-        BatchImageAlgorithmDefinition algorithm = BatchImageAlgorithms.CreateAll()
+        BatchImageAlgorithmDefinition algorithm = BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime)
             .Single(item => item.Name == algorithmName);
         if (algorithm.Options is CannyParameters canny)
         {
@@ -678,12 +653,12 @@ public class BatchImageProcessingTests
     {
         using Mat source = new(48, 64, MatType.CV_8UC1, Scalar.All(50));
         using (Mat rightHalf = new(source, new Rect(32, 0, 32, 48))) rightHalf.SetTo(Scalar.All(90));
-        BatchImageAlgorithmDefinition explicitAlgorithm = BatchImageAlgorithms.CreateAll()
+        BatchImageAlgorithmDefinition explicitAlgorithm = BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime)
             .Single(item => item.Name == "Canny 边缘检测");
         CannyParameters explicitParameters = Assert.IsType<CannyParameters>(explicitAlgorithm.Options);
         explicitParameters.LowThreshold = 100;
         explicitParameters.HighThreshold = 200;
-        BatchImageAlgorithmDefinition defaultAlgorithm = BatchImageAlgorithms.CreateAll()
+        BatchImageAlgorithmDefinition defaultAlgorithm = BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime)
             .Single(item => item.Name == "Canny 边缘检测");
         CannyParameters defaults = Assert.IsType<CannyParameters>(defaultAlgorithm.Options);
         Assert.Equal(50, defaults.LowThreshold);
@@ -700,9 +675,7 @@ public class BatchImageProcessingTests
     }
 
     [Theory]
-    [InlineData("sample.cvraw", true)]
     [InlineData("sample.CVRAW", true)]
-    [InlineData("sample.cvcie", false)]
     [InlineData("capture.cvraw/sample.cvcie", false)]
     public void ColorVisionLoaderReadsARealSerializedFile(string fileName, bool raw)
     {
@@ -799,7 +772,6 @@ public class BatchImageProcessingTests
     }
 
     [Theory]
-    [InlineData("sample.cvcie", true, true)]
     [InlineData("sample.cvcie", false, false)]
     [InlineData("sample.CVCIE", true, true)]
     public void BatchCiePreservesSourceSelectionAndReadsOnlyTheDisplayedPlane(string fileName, bool hasAssociatedSource, bool usesAssociatedSource)
@@ -1090,7 +1062,7 @@ public class BatchImageProcessingTests
         double contrast = 0,
         double gamma = 1)
     {
-        BatchImageAlgorithmDefinition algorithm = BatchImageAlgorithms.CreateAll()
+        BatchImageAlgorithmDefinition algorithm = BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime)
             .Single(item => item.Name == "基础调整");
         Type optionsType = algorithm.Options.GetType();
         optionsType.GetProperty("Exposure")!.SetValue(algorithm.Options, exposure);

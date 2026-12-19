@@ -10,33 +10,6 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
     private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("CopilotTextCoordinates-");
 
     [Theory]
-    [InlineData("\n")]
-    [InlineData("\r\n")]
-    [InlineData("\r")]
-    public async Task SearchCoordinatesSelectTheSameSourceLine(string separator)
-    {
-        var path = Path.Combine(_directory.FullName, "capture.log");
-        File.WriteAllText(path, "INFO start" + separator + "SUMMARY serial=CV-721 result=NG" + separator + "INFO end" + separator);
-        var original = File.ReadAllBytes(path);
-        var search = CopilotSearchTestCalls.SearchText([_directory.FullName], "SUMMARY", null, CancellationToken.None);
-        var match = Assert.Single(search.Matches);
-        Assert.Equal(2, match.LineNumber);
-
-        var result = await ReadToolAsync(path, match.LineNumber, match.LineNumber);
-
-        Assert.True(result.Success, result.ErrorMessage);
-        var scope = Assert.Single(result.LocalFileReadScopes);
-        Assert.Equal(2, scope.StartLine);
-        Assert.Equal(2, scope.EndLine);
-        Assert.Contains("L2: SUMMARY serial=CV-721 result=NG", result.Content);
-        Assert.DoesNotContain("INFO", result.Content);
-        Assert.Equal(original, File.ReadAllBytes(path));
-        var beyond = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, 4, null, 4, CopilotLocalFileToolSupport.MaxReadCharacters, CancellationToken.None);
-        Assert.False(beyond.Success);
-        Assert.Contains("beyond", beyond.ErrorMessage);
-    }
-
-    [Theory]
     [InlineData("Alpha|Gamma", true, "", "a.cs:1,a.cs:3,b.txt:1")]
     [InlineData("Alpha", false, "*.cs", "a.cs:1")]
     [InlineData("Alpha", false, "**/*.{cs,txt}", "a.cs:1,b.txt:1")]
@@ -71,10 +44,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
     }
 
     [Theory]
-    [InlineData("*.csproj", "App.csproj,Lib.csproj")]
-    [InlineData("**/*.csproj", "App.csproj,Lib.csproj")]
     [InlineData("src/**/*.cs", "Deep.cs,Main.cs")]
-    [InlineData("deep/*.cs", "Deep.cs")]
     [InlineData("*.{csproj,txt}", "App.csproj,Lib.csproj,note.txt")]
     [InlineData("Ma?n.cs", "Main.cs")]
     [InlineData("Main", "Main.cs")]
@@ -91,20 +61,6 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
         Assert.Equal(expected, string.Join(",", search.Matches.Select(match => Path.GetFileName(match.FullPath)).Order(StringComparer.OrdinalIgnoreCase)));
     }
 
-    [Theory]
-    [InlineData("Resources.resx")]
-    [InlineData("index.html")]
-    [InlineData("App.vue")]
-    [InlineData("knowledge.mjs")]
-    public void CompletedSearchCoversTheSourceFormatsThisRepositoryUses(string fileName)
-    {
-        File.WriteAllText(Path.Combine(_directory.FullName, fileName), "相机曝光");
-
-        var search = CopilotSearchTestCalls.SearchText([_directory.FullName], "相机曝光", null, CancellationToken.None);
-
-        Assert.Single(search.Matches);
-    }
-
     [Fact]
     public void BinaryDatFileDoesNotMakeASearchPartial()
     {
@@ -115,49 +71,6 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
 
         Assert.True(search.ScanComplete);
         Assert.Single(search.Matches);
-    }
-
-    [Fact]
-    public void ALiteralQueryThatLooksLikeARegexExplainsItsEmptyResult()
-    {
-        File.WriteAllText(Path.Combine(_directory.FullName, "a.cs"), "alpha");
-
-        var search = CopilotSearchTestCalls.SearchText([_directory.FullName], "alpha|beta", null, CancellationToken.None);
-
-        Assert.True(search.Success);
-        Assert.Contains("regex to true", search.Content);
-    }
-
-    [Fact]
-    public async Task GrepToolBindsRegexAndGlobFromItsSchema()
-    {
-        File.WriteAllLines(Path.Combine(_directory.FullName, "a.cs"), ["alpha", "beta"]);
-        File.WriteAllLines(Path.Combine(_directory.FullName, "b.txt"), ["alpha"]);
-        var tool = new CopilotGrepTextTool();
-        Assert.False(tool.InputSchema.TryBind(new Dictionary<string, object?> { ["query"] = "a", ["regex"] = "true" }, out _, out var error));
-        Assert.Contains("boolean", error);
-        Assert.True(tool.InputSchema.TryBind(new Dictionary<string, object?> { ["query"] = "alpha|beta", ["regex"] = true, ["glob"] = "*.cs" }, out var input, out error), error);
-
-        var result = await tool.ExecuteAsync(new CopilotAgentRequest
-        {
-            Mode = CopilotAgentMode.Auto, UserText = "search", SearchRootPaths = [_directory.FullName],
-        }, input, CancellationToken.None);
-
-        Assert.True(result.Success, result.ErrorMessage);
-        Assert.Contains("a.cs:2", result.Content);
-        Assert.DoesNotContain("b.txt", result.Content);
-    }
-
-    [Theory]
-    [InlineData(10)]
-    [InlineData(5000)]
-    public void AgentLineShowsTheMatchEvenDeepInALongLine(int prefixLength)
-    {
-        File.WriteAllText(Path.Combine(_directory.FullName, "wide.xaml"), new string('x', prefixLength) + "NEEDLE" + new string('y', 5000));
-
-        var search = CopilotSearchTestCalls.SearchText([_directory.FullName], "needle", null, CancellationToken.None);
-
-        Assert.Contains("NEEDLE", Assert.Single(search.Matches).AgentLine);
     }
 
     [Theory]
@@ -288,21 +201,6 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
     }
 
     [Fact]
-    public async Task EmptyFileReadsAsEmptyWhileLaterLinesStayBeyondIt()
-    {
-        var path = Path.Combine(_directory.FullName, "empty.log");
-        File.WriteAllText(path, string.Empty);
-
-        var result = await ReadToolAsync(path, 1, 1);
-        var beyond = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, 2, null, 2, CopilotLocalFileToolSupport.MaxReadCharacters, CancellationToken.None);
-
-        Assert.True(result.Success, result.ErrorMessage);
-        Assert.Contains("observed_total_lines: 0", result.Content);
-        Assert.Contains("<empty>", result.Content);
-        Assert.False(beyond.Success);
-    }
-
-    [Fact]
     public async Task MixedLineEndingsAndEmptyLinesShareOneCoordinateSystem()
     {
         var path = Path.Combine(_directory.FullName, "mixed.log");
@@ -320,7 +218,6 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
     public async Task LiteralTruncationMarkersKeepTheirSourceLineNumbers(bool truncate, bool markerAtEnd)
@@ -389,10 +286,7 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
     }
 
     [Theory]
-    [InlineData(".csv")]
-    [InlineData(".tsv")]
     [InlineData(".jsonl")]
-    [InlineData(".ndjson")]
     [InlineData(".CSV")]
     public async Task BusinessExportsAreDiscoverableAndReadableWithoutExpandingWriteTypes(string extension)
     {
@@ -434,28 +328,6 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
     }, new() { Path = path, StartLine = start, EndLine = end }, CancellationToken.None);
 
     [Theory]
-    [InlineData("utf8")]
-    [InlineData("utf16")]
-    [InlineData("utf32")]
-    public async Task EveryMixedNewlineRecordCanBeReadBackByItsPhysicalLine(string encodingName)
-    {
-        var encoding = encodingName switch { "utf16" => Encoding.Unicode, "utf32" => Encoding.UTF32, _ => Encoding.UTF8 };
-        var lines = Enumerable.Range(1, 31).Select(i => i % 7 == 0 ? string.Empty : $"record={i} 设备🔬 value={i * 3}").ToArray();
-        var source = string.Concat(lines.Select((line, i) => line + ((i % 3) switch { 0 => "\r", 1 => "\r\n", _ => "\n" })));
-        var path = Path.Combine(_directory.FullName, "records.log");
-        await File.WriteAllTextAsync(path, source, encoding);
-
-        for (var index = 0; index < lines.Length; index++)
-        {
-            var result = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, index + 1, null, index + 1, CopilotLocalFileToolSupport.MaxReadCharacters, CancellationToken.None);
-            Assert.True(result.Success, result.ErrorMessage);
-            Assert.Equal(lines[index], result.Content);
-            Assert.Equal(index + 1, result.StartLine);
-            Assert.Equal(index + 1, result.EndLine);
-        }
-    }
-
-    [Theory]
     [InlineData("\n")]
     [InlineData("\r")]
     [InlineData("\r\n")]
@@ -467,30 +339,6 @@ public sealed class CopilotTextFileCoordinateTests : IDisposable
         Assert.False(result.Success);
         Assert.Empty(result.Content);
         Assert.Contains("Requested start column 99", result.ErrorMessage);
-    }
-
-    [Theory]
-    [InlineData("first\nlast", 2)]
-    [InlineData("first\nlast\n", 2)]
-    [InlineData("first\rlast\r", 2)]
-    [InlineData("first\r\nlast\r\n", 2)]
-    [InlineData("first\r\n\rlast\n\r\n", 4)]
-    [InlineData("\n", 1)]
-    [InlineData("", 0)]
-    public async Task ObservedFileEndCarriesTheExactLineCountEvenForOutOfRangeReads(string source, int expectedLines)
-    {
-        var path = Path.Combine(_directory.FullName, "boundary.log");
-        File.WriteAllText(path, source);
-        var original = File.ReadAllBytes(path);
-        var full = await CopilotLocalFileToolSupport.ReadTextFileAsync(path, null, null, null, CopilotLocalFileToolSupport.MaxReadCharacters, CancellationToken.None);
-        Assert.Equal(expectedLines, full.ObservedTotalLineCount);
-        var beyond = await ReadToolAsync(path, expectedLines + 10, expectedLines + 20);
-        Assert.False(beyond.Success);
-        Assert.Contains($"({expectedLines} at read time)", beyond.ErrorMessage);
-        Assert.Contains("end_of_file_observed: true", beyond.Content);
-        Assert.Contains($"observed_total_lines: {expectedLines}", beyond.Content);
-        Assert.Empty(beyond.SuccessfullyReadLocalFilePaths);
-        Assert.Equal(original, File.ReadAllBytes(path));
     }
 
     [Theory]

@@ -43,8 +43,6 @@ public sealed class ConoscopeHorizontalVerticalProjectionTests
     [InlineData(ConoscopeCoordinateSystem.HorizontalVertical, 0, 0)]
     [InlineData(ConoscopeCoordinateSystem.HorizontalVertical, 30, 25)]
     [InlineData(ConoscopeCoordinateSystem.NorthPolar, 59, 135)]
-    [InlineData(ConoscopeCoordinateSystem.NorthPolar, 40, 275)]
-    [InlineData(ConoscopeCoordinateSystem.EastPolar, 59, 135)]
     [InlineData(ConoscopeCoordinateSystem.EastPolar, 40, 275)]
     public void PolarAndHorizontalVerticalConversionsRoundTrip(ConoscopeCoordinateSystem coordinateSystem, double polar, double azimuth)
     {

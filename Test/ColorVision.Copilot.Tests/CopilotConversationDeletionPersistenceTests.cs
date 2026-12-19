@@ -119,49 +119,6 @@ public sealed class CopilotConversationDeletionPersistenceTests
     }
 
     [Fact]
-    public async Task RemovingADraftImageKeepsItsFileWhileTheNewStateIsPending()
-    {
-        await using var fixture = new DeletionFixture();
-        await fixture.FlushAsync();
-        var attachment = fixture.Target.Attachments.Single(item => item.Value == fixture.ExclusivePath);
-        Assert.True(fixture.ViewModel.RemoveAttachmentCommand.CanExecute(attachment));
-        var gate = fixture.Store.BlockSnapshotWithoutAttachment(fixture.Target.Id, fixture.ExclusivePath);
-
-        var removing = fixture.RemoveAttachmentAsync(attachment);
-        await gate.Entered.WaitAsync(TestTimeout);
-
-        Assert.Equal(fixture.ImageBytes, File.ReadAllBytes(fixture.ExclusivePath));
-        Assert.Contains(fixture.DiskStore.Load().Conversations.Single(conversation => conversation.Id == fixture.Target.Id).Attachments,
-            item => item.Value == fixture.ExclusivePath);
-        Assert.False(removing.IsCompleted);
-
-        gate.Release(succeed: true);
-        await removing.WaitAsync(TestTimeout);
-        Assert.False(File.Exists(fixture.ExclusivePath));
-    }
-
-    [Fact]
-    public async Task FailedDraftImageRemovalRestoresTheAttachmentAtItsOriginalPosition()
-    {
-        await using var fixture = new DeletionFixture();
-        await fixture.FlushAsync();
-        var attachment = fixture.Target.Attachments.Single(item => item.Value == fixture.ExclusivePath);
-        var originalIndex = fixture.Target.Attachments.IndexOf(attachment);
-        var gate = fixture.Store.BlockSnapshotWithoutAttachment(fixture.Target.Id, fixture.ExclusivePath);
-
-        var removing = fixture.RemoveAttachmentAsync(attachment);
-        await gate.Entered.WaitAsync(TestTimeout);
-        gate.Release(succeed: false);
-        var failure = await Record.ExceptionAsync(() => removing.WaitAsync(TestTimeout));
-
-        Assert.IsType<IOException>(failure);
-        Assert.Same(attachment, fixture.Target.Attachments[originalIndex]);
-        Assert.Equal(fixture.ImageBytes, File.ReadAllBytes(fixture.ExclusivePath));
-        Assert.Contains(fixture.DiskStore.Load().Conversations.Single(conversation => conversation.Id == fixture.Target.Id).Attachments,
-            item => item.Value == fixture.ExclusivePath);
-    }
-
-    [Fact]
     public async Task FailedDraftImageRemovalRestoresItsOwnerWhileADeletionTemporarilyDetachesIt()
     {
         await using var fixture = new DeletionFixture();

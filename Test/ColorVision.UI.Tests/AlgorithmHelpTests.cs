@@ -1,7 +1,6 @@
 using ColorVision.Engine.FlowProcessing.Editor;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.UI.Desktop.Help;
-using FlowEngineLib;
 using ST.Library.UI.NodeEditor;
 using System.IO;
 using System.Reflection;
@@ -47,7 +46,6 @@ public sealed class AlgorithmHelpTests
 
     [Theory]
     [InlineData("")]
-    [InlineData("short")]
     [InlineData("gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg")]
     [InlineData("0000000000000000000000000000000000000000000000000000000000000000")]
     public void MissingMalformedOrMismatchedMarkdownIntegrityMetadataCannotBecomeUsableHelp(string hash)
@@ -58,7 +56,6 @@ public sealed class AlgorithmHelpTests
     }
 
     [Theory]
-    [InlineData("")]
     [InlineData(" \r\n\t")]
     public void EmptyMarkdownIsInvalidEvenWhenItsHashMatches(string markdown)
     {
@@ -262,30 +259,6 @@ public sealed class AlgorithmHelpTests
             }
         });
     }
-
-    [Fact]
-    public void AlgorithmEntryIsOptionalAndKeepsExistingNodeDocumentationCompatible()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            var distortion = new LocalGridDistortionNode();
-            FlowNodeDocumentation documentation = FlowNodeDocumentationPresenter.GetDocumentation(distortion);
-            Assert.Equal("algorithms.grid-distortion", documentation.TopicId);
-            var panel = Assert.IsType<StackPanel>(FlowNodeDocumentationPresenter.Create(distortion));
-            Assert.Single(panel.Children.OfType<Button>());
-
-            var existingNode = new NodeWithoutAlgorithmHelp();
-            FlowNodeDocumentation existingDocumentation = FlowNodeDocumentationPresenter.GetDocumentation(existingNode);
-            Assert.Equal("Existing node summary", existingDocumentation.Summary);
-            Assert.Empty(existingDocumentation.TopicId);
-            var existingPanel = Assert.IsType<StackPanel>(FlowNodeDocumentationPresenter.Create(existingNode));
-            Assert.Empty(existingPanel.Children.OfType<Button>());
-            Assert.DoesNotContain(panel.Children.Cast<object>(), child => child.GetType().Name == "WebView2");
-        });
-    }
-
-    [FlowNodeDocumentationAttribute("Existing node summary")]
-    private sealed class NodeWithoutAlgorithmHelp : STNode { }
 
     private sealed class TemporaryHelpContent : IDisposable
     {

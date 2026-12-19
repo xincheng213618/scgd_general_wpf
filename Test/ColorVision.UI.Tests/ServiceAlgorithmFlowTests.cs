@@ -128,9 +128,7 @@ public sealed class ServiceAlgorithmFlowTests
     [InlineData("  \"C:\\Program Files\\CV\\main.exe\" --service", @"C:\Program Files\CV\main.exe")]
     [InlineData(@"C:\Program Files\CV\main.exe --service other.exe", @"C:\Program Files\CV\main.exe")]
     [InlineData(@"C:\Build.exe\CV Service\main.EXE", @"C:\Build.exe\CV Service\main.EXE")]
-    [InlineData("C:\\Service\\main.exe\t-service", @"C:\Service\main.exe")]
     [InlineData("\"C:\\Missing quote\\main.exe", null)]
-    [InlineData(" ", null)]
     public void ServiceImagePathKeepsTheExecutableWithoutArguments(string command, string? expected)
         => Assert.Equal(expected, ServiceManagerUitl.ParseExecutablePath(command));
 

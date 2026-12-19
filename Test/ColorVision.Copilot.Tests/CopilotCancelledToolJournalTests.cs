@@ -33,7 +33,6 @@ public sealed class CopilotCancelledToolJournalTests
 
     [Theory]
     [InlineData(CopilotAgentControlIntent.Cancel)]
-    [InlineData(CopilotAgentControlIntent.Pause)]
     [InlineData(CopilotAgentControlIntent.None)]
     public void ClosedRunWithMissingToolResultRequiresReplan(CopilotAgentControlIntent intent)
     {

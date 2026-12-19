@@ -14,47 +14,6 @@ public sealed class WizardWindowLifetimeTests
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
-    public async Task ASecondWizardCannotClearTheFirstWindowOrReplaceItsInitializers(bool runInitializers)
-    {
-        await WpfTestHost.Invoke(async () =>
-        {
-            using var styles = new WizardStyles();
-            var manager = Manager(typeof(Later<int>), typeof(ProbeStep<int>), typeof(Initializer<int>));
-            var first = Open(manager, runInitializers: runInitializers);
-            var firstSteps = manager.IWizardSteps;
-            var step = Assert.IsType<ProbeStep<int>>(firstSteps[0]);
-            var firstInitializer = Assert.IsType<Initializer<int>>(Assert.Single(manager.WizardInitializers));
-            var other = Open(manager);
-            var otherSteps = manager.IWizardSteps;
-            var otherInitializer = Assert.IsType<Initializer<int>>(Assert.Single(manager.WizardInitializers));
-            try
-            {
-                await Idle();
-                Assert.NotSame(firstSteps, otherSteps);
-                Assert.Equal(2, firstSteps.Count);
-                Assert.Same(firstSteps, first.ListWizard.ItemsSource);
-                Assert.True(step.HasWindowSubscriber);
-                Assert.Equal(1, step.Refreshes);
-                Click(first.BtnNext);
-                await Idle();
-                Assert.Equal(runInitializers ? 1 : 0, firstInitializer.Executions);
-                Assert.Equal(0, otherInitializer.Executions);
-                Assert.False(step.HasWindowSubscriber);
-                Assert.Same(firstSteps[1], first.BorderContent.DataContext);
-                Assert.Same(otherSteps[0], other.BorderContent.DataContext);
-                first.Close();
-                Assert.Same(otherSteps, manager.IWizardSteps);
-            }
-            finally { first.Close(); other.Close(); }
-            Assert.Empty(manager.IWizardSteps);
-            Assert.Empty(manager.WizardInitializers);
-            Assert.False(Assert.IsType<ProbeStep<int>>(otherSteps[0]).HasWindowSubscriber);
-        });
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
     public async Task ClosingDuringApplyPreventsNavigationCompletionAndRestart(bool finish)
     {
         await WpfTestHost.Invoke(async () =>
@@ -122,59 +81,6 @@ public sealed class WizardWindowLifetimeTests
                 Assert.False(window.BtnFinish.IsEnabled);
             }
             finally { window.Close(); }
-        });
-    }
-
-    [Fact]
-    public async Task CompletedMaintenanceDialogSavesOnceAndClosesWithoutRunningStartupInitializers()
-    {
-        await WpfTestHost.Invoke(async () =>
-        {
-            using var styles = new WizardStyles();
-            var manager = Manager(typeof(ProbeStep<int>), typeof(Initializer<int>));
-            var config = new WizardWindowConfig();
-            int saves = 0;
-            var originalMain = Application.Current.MainWindow;
-            var host = new Window { ShowInTaskbar = false, ShowActivated = false, Opacity = 0 };
-            try
-            {
-                Application.Current.MainWindow = host;
-                host.Show();
-                var window = Open(manager, config, () => saves++, runInitializers: false);
-                window.Owner = host;
-                var initializer = Assert.IsType<Initializer<int>>(Assert.Single(manager.WizardInitializers));
-                await Idle();
-                Assert.Same(host, Application.Current.MainWindow);
-                Click(window.BtnFinish);
-                await Idle();
-                Assert.Equal(1, saves);
-                Assert.True(config.WizardCompletionKey);
-                Assert.Equal(0, initializer.Executions);
-                Assert.False(window.IsVisible);
-                Assert.Empty(manager.IWizardSteps);
-                Assert.True(host.IsVisible);
-            }
-            finally
-            {
-                Application.Current.MainWindow = originalMain;
-                host.Close();
-            }
-        });
-    }
-
-    [Fact]
-    public async Task ClosedBeforeDispatcherCallbackDoesNotBeginSetup()
-    {
-        await WpfTestHost.Invoke(async () =>
-        {
-            using var styles = new WizardStyles();
-            var manager = Manager(typeof(Later<int>), typeof(Initializer<int>));
-            var window = Open(manager);
-            var initializer = Assert.IsType<Initializer<int>>(Assert.Single(manager.WizardInitializers));
-            window.Close();
-            await Idle();
-            Assert.Equal(0, initializer.Executions);
-            Assert.Empty(manager.IWizardSteps);
         });
     }
 

@@ -24,7 +24,6 @@ public sealed class StatusBarLifetimeTests
                 var right = manager.Init((Grid)second.Content, "same");
                 var unrelated = manager.Init((Grid)other.Content, "other");
                 Drain();
-                Assert.Equal(3, manager.HostCount);
                 var firstItem = Assert.Single(Items(left));
                 var secondItem = Assert.Single(Items(right));
                 Assert.NotSame(firstItem.IconContent, secondItem.IconContent);
@@ -36,7 +35,6 @@ public sealed class StatusBarLifetimeTests
                 Assert.Equal("after", Assert.Single(Items(left)).Name);
                 Assert.Equal("after", Assert.Single(Items(right)).Name);
                 first.Close();
-                Assert.Equal(2, manager.HostCount);
                 Assert.Empty(Items(left));
                 provider.Update("new");
                 Assert.Empty(Items(left));
@@ -44,12 +42,13 @@ public sealed class StatusBarLifetimeTests
 
                 var replacement = manager.Init((Grid)second.Content, "same");
                 Drain();
-                Assert.Equal(2, manager.HostCount);
                 Assert.Empty(Items(right));
                 Assert.Single(Items(replacement));
                 second.Close();
                 other.Close();
-                Assert.Equal(0, manager.HostCount);
+                manager.AddItem(new() { Id = "after-close" });
+                Assert.Empty(Items(replacement));
+                Assert.Empty(Items(unrelated));
             }
             finally { first.Close(); second.Close(); other.Close(); }
         });
@@ -108,11 +107,10 @@ public sealed class StatusBarLifetimeTests
                 Drain();
                 grid.Children.Remove(bar);
                 Drain();
-                Assert.Equal(0, manager.HostCount);
                 manager.AddItem(new() { Id = "added-while-detached" });
+                Assert.Empty(Items(bar));
                 grid.Children.Add(bar);
                 Drain();
-                Assert.Equal(1, manager.HostCount);
                 Assert.Equal(2, Items(bar).Count());
             }
             finally { owner.Close(); }

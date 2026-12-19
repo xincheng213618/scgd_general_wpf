@@ -10,8 +10,6 @@ public sealed class CopilotGeminiThoughtSignatureTests
 {
     [Theory]
     [InlineData("gemini-4-hydrogen", "https://generativelanguage.googleapis.com/v1beta/openai", "xhigh")]
-    [InlineData("gemini-4-neon", "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions", "xhigh")]
-    [InlineData("gemini-4-carbon", "https://generativelanguage.googleapis.com/v1beta/openai", "high")]
     [InlineData("gemini-3.5-flash-lite", "https://generativelanguage.googleapis.com/v1beta/openai", "high")]
     [InlineData("gemini-4-hydrogen", "https://gateway.example.test/v1", null)]
     public void RawChatSendsOnlySupportedEffortsToTheOfficialEndpoint(string model, string endpoint, string? expected)

@@ -4,7 +4,6 @@ using ColorVision.Common.MVVM;
 using cvColorVision;
 using Newtonsoft.Json;
 using Spectrum.Data;
-using Spectrum.View;
 using System.ComponentModel;
 using WpfBrush = System.Windows.Media.SolidColorBrush;
 
@@ -702,16 +701,6 @@ namespace Spectrum.Models
             SpectrumTemperatureStatus.FarFromPlanckianLocus => "色温不可用：距黑体轨迹过远（|Duv| > 0.05）",
             _ => "色温不可用：色度无效"
         });
-
-        /// <summary>
-        /// 验证从 C++ 计算传来的相关色温 CCT 和 主波长。
-        /// </summary>
-        public void VerifyCPlusPlusCalculations()
-        {
-            // 用色度坐标验证算出的 CCT
-            double csharpCalculatedCCT = ColorimetryHelper.CalculateCCT(fx, fy);
-            double csharpCalculatedWave = ColorimetryHelper.CalculateDominantWavelength(fx, fy);
-        }
     }
 
 }

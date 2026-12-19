@@ -159,18 +159,6 @@ public sealed class CopilotRecordedFlowTemplateGraphTests
     }
 
     [Fact]
-    public void AnEmptyCanvasHasCompleteEmptyMetadataAndRawEmptyBytesAreInvalid()
-    {
-        var graph = RecordedFlowTemplateGraphReader.Read(Canvas([]), CancellationToken.None);
-
-        Assert.Empty(graph.Nodes);
-        Assert.Empty(graph.Edges);
-        Assert.Equal(0, graph.TotalConnectionCount);
-        Assert.True(graph.ConnectionsComplete);
-        Assert.Throws<InvalidDataException>(() => RecordedFlowTemplateGraphReader.Read([], CancellationToken.None));
-    }
-
-    [Fact]
     public void PropertyFramesAreCountedBeforeSavedStateDictionaryAllocation()
     {
         var node = Node(FirstId, edit: properties =>

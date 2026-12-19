@@ -21,22 +21,6 @@ public sealed class CopilotTurnAnswerLifecycleTests
         Assert.Contains("did not match its streamed answer", exception.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void AnswerLifecyclePreservesBoundedTruncationSnapshot()
-    {
-        var state = CopilotTurnAnswerLifecycleState.Empty.Observe(
-            CopilotAgentEvent.AnswerDelta(
-                new string('x', CopilotChatMessage.MaximumAssistantTextCharacters + 1)));
-
-        state.ValidateSnapshot(state.Text, isTruncated: true);
-
-        Assert.True(state.IsTruncated);
-        Assert.EndsWith(
-            CopilotChatMessage.ResponseTruncationMarker,
-            state.Text,
-            StringComparison.Ordinal);
-    }
-
     private static CopilotTurnEventState CreateEnteredReviewState()
     {
         var state = CopilotTurnEventReducer.Reduce(

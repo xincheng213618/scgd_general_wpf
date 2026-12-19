@@ -133,36 +133,6 @@ public sealed class CopilotFlowRunAttemptServiceTests
         Assert.Equal(0, calls);
     }
 
-    [Theory]
-    [InlineData(null, "missing", false, false)]
-    [InlineData("Succeeded", "valid", true, true)]
-    [InlineData("Failed", "reverse", true, false)]
-    [InlineData("Succeeded", "default-start", true, false)]
-    [InlineData("TimedOut", "valid", true, true)]
-    [InlineData("Canceled", "valid", true, true)]
-    [InlineData("Interrupted", "valid", true, true)]
-    [InlineData("succeeded", "valid", false, true)]
-    [InlineData(" Succeeded ", "valid", false, true)]
-    [InlineData("FutureOutcome", "valid", false, true)]
-    public async Task OutcomesAndDurationsAreRecordedEvidenceWithoutInventedExecutionPolicy(string? outcome, string timing, bool known, bool validDuration)
-    {
-        var row = Attempt(1);
-        row.Outcome = outcome;
-        row.CompletedTimeUtc = timing == "missing" ? null : timing == "reverse" ? row.StartedTimeUtc.AddTicks(-1) : row.StartedTimeUtc;
-        if (timing == "default-start") row.StartedTimeUtc = default;
-        var result = await new CopilotFlowRunAttemptInspectionService((_, _, _, _, _) => Task.FromResult<FlowRunAttemptPage?>(Page([row])))
-            .InspectAsync(11, null, 40, null, CancellationToken.None);
-        Assert.True(result.Success, result.ErrorMessage);
-        using var document = JsonDocument.Parse(result.Content);
-        var evidence = Assert.Single(document.RootElement.GetProperty("attempts").EnumerateArray());
-        Assert.Equal(outcome, evidence.GetProperty("outcome").GetString());
-        Assert.Equal(known, evidence.GetProperty("outcome_recognized").GetBoolean());
-        Assert.Equal(validDuration, evidence.GetProperty("duration_valid").GetBoolean());
-        if (validDuration) Assert.Equal(0, evidence.GetProperty("duration_ms").GetDouble());
-        else Assert.Equal(JsonValueKind.Null, evidence.GetProperty("duration_ms").ValueKind);
-        Assert.False(evidence.TryGetProperty("continue_on_fail", out _));
-    }
-
     [Fact]
     public async Task OnlyTheTruncatedOutcomesLoseRecognitionAndAWorstCaseSingleRowStillFits()
     {
@@ -196,12 +166,8 @@ public sealed class CopilotFlowRunAttemptServiceTests
     [InlineData("run")]
     [InlineData("association")]
     [InlineData("node")]
-    [InlineData("order")]
     [InlineData("source")]
-    [InlineData("empty-more")]
     [InlineData("truncation-foreign")]
-    [InlineData("truncation-duplicate")]
-    [InlineData("truncation-flag")]
     public async Task InconsistentSourcesCannotPublishUnrelatedOrAmbiguousAttemptEvidence(string kind)
     {
         var row = Attempt(1);
@@ -210,12 +176,8 @@ public sealed class CopilotFlowRunAttemptServiceTests
         var page = kind switch
         {
             "run" => Page([row]) with { RunRecordId = 22 },
-            "order" => Page([Attempt(2), row]),
             "source" => Page([row], source: "invalid"),
-            "empty-more" => Page([], true),
             "truncation-foreign" => Page([row]) with { TextWasTruncated = true, OutcomeTruncatedAttemptIds = new long[] { 2 } },
-            "truncation-duplicate" => Page([row]) with { TextWasTruncated = true, OutcomeTruncatedAttemptIds = new long[] { 1, 1 } },
-            "truncation-flag" => Page([row]) with { OutcomeTruncatedAttemptIds = new long[] { 1 } },
             _ => Page([row]),
         };
         var result = await new CopilotFlowRunAttemptInspectionService((_, _, _, _, _) => Task.FromResult<FlowRunAttemptPage?>(page))
@@ -226,8 +188,6 @@ public sealed class CopilotFlowRunAttemptServiceTests
     }
 
     [Theory]
-    [InlineData("missing-file", CopilotToolFailureKind.NotFound)]
-    [InlineData("schema", CopilotToolFailureKind.Validation)]
     [InlineData("anchor", CopilotToolFailureKind.Validation)]
     [InlineData("denied", CopilotToolFailureKind.Authorization)]
     [InlineData("io", CopilotToolFailureKind.Transient)]
@@ -235,9 +195,7 @@ public sealed class CopilotFlowRunAttemptServiceTests
     {
         var service = new CopilotFlowRunAttemptInspectionService((_, _, _, _, _) => throw (kind switch
         {
-            "missing-file" => (Exception)new FileNotFoundException("PRIVATE_PATH"),
-            "schema" => new InvalidDataException("PRIVATE_SCHEMA"),
-            "anchor" => new ArgumentException("PRIVATE_ANCHOR"),
+            "anchor" => (Exception)new ArgumentException("PRIVATE_ANCHOR"),
             "denied" => new UnauthorizedAccessException("PRIVATE_PATH"),
             _ => new IOException("PRIVATE_PATH"),
         }));

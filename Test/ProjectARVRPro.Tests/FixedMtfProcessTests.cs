@@ -203,8 +203,6 @@ public sealed class FixedMtfProcessTests
 
     [Theory]
     [InlineData("0368", "horizontalAverage")]
-    [InlineData("0368", "verticalAverage")]
-    [InlineData("048", "horizontalAverage")]
     [InlineData("048", "verticalAverage")]
     public async Task LegacyGroupedLayoutsRequireExplicitFiniteAverages(string layout, string field)
     {

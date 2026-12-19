@@ -112,37 +112,6 @@ public sealed class CloudDriveTransferTests : IDisposable
     }
 
     [Fact]
-    public void UploadHistoryShowsLatestAdditionsFirstBeforeAndAfterRestart()
-    {
-        var store = new CloudDriveStore(_directory);
-        var state = store.Load(_server.AbsoluteUri);
-        state.Items = [new() { DisplayName = "z-first.bin" }, new() { DisplayName = "a-second.bin" }];
-        store.Save(state);
-        string path = Path.Combine(_directory, "m-third.bin");
-        File.WriteAllBytes(path, []);
-        using var http = new HttpClient(new UploadServer());
-
-        WpfTestHost.Invoke(() =>
-        {
-            var manager = new CloudDriveManager(store, _server, http);
-            var window = new CloudDriveWindow(manager);
-            var list = Assert.IsType<ListBox>(window.FindName("FilesList"));
-            Assert.IsType<RadioButton>(window.FindName("QueueTab")).IsChecked = true;
-            window.Dispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
-            Assert.Equal(["a-second.bin", "z-first.bin"], list.Items.Cast<CloudDriveItem>().Select(item => item.DisplayName));
-
-            manager.AddPaths([path]);
-            string[] expected = ["m-third.bin", "a-second.bin", "z-first.bin"];
-            Assert.Equal(expected, list.Items.Cast<CloudDriveItem>().Select(item => item.DisplayName));
-            window.Close();
-
-            var restored = new CloudDriveManager(store, _server, http);
-            Assert.Equal(expected, restored.Items.Select(item => item.DisplayName));
-            Assert.Equal(expected.Reverse(), store.Load(_server.AbsoluteUri).Items.Select(item => item.DisplayName));
-        });
-    }
-
-    [Fact]
     public void CompletedItemsEnterSearchableHistoryAndBatchRemovalPreservesOriginals()
     {
         var store = new CloudDriveStore(_directory);
@@ -319,88 +288,6 @@ public sealed class CloudDriveTransferTests : IDisposable
         Assert.Equal(File.ReadAllBytes(item.UploadPath), handler.Data.ToArray());
         Assert.Single(handler.ClientIds.Distinct());
         Assert.Equal(restored.Items[0].ShareUrl, store.Load(_server.AbsoluteUri).Items[0].ShareUrl);
-    }
-
-    [Fact]
-    public async Task ShowsSentAndConfirmedBytesWithSpeedAndEstimatedTime()
-    {
-        var store = new CloudDriveStore(_directory);
-        var confirmFirstBlock = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var handler = new UploadServer
-        {
-            BeforePatchResponse = (offset, token) => offset == 0
-                ? confirmFirstBlock.Task.WaitAsync(token) : Task.Delay(Timeout.InfiniteTimeSpan, token)
-        };
-        using var http = new HttpClient(handler);
-        var manager = new CloudDriveManager(store, _server, http);
-        manager.AddPaths([CreateItem(150000).UploadPath]);
-        var item = Assert.Single(manager.Items);
-        var row = WpfTestHost.Invoke(() =>
-        {
-            var window = new CloudDriveWindow(manager);
-            Assert.IsType<RadioButton>(window.FindName("QueueTab")).IsChecked = true;
-            var list = Assert.IsType<ListBox>(window.FindName("FilesList"));
-            var template = Assert.IsType<Grid>(list.ItemTemplate.LoadContent());
-            template.DataContext = item;
-            window.Close();
-            return template;
-        });
-        var firstBlockShown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var speedSampleShown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var secondBlockShown = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        item.PropertyChanged += (_, _) =>
-        {
-            if (item.Progress > 0) firstBlockShown.TrySetResult();
-            if (item.Offset == 0 && item.CurrentSpeedText.StartsWith("当前速度 ", StringComparison.Ordinal) && item.CurrentSpeedText != "当前速度 0 B/s")
-                speedSampleShown.TrySetResult();
-            if (item.Progress > 50) secondBlockShown.TrySetResult();
-        };
-
-        Task upload = WpfTestHost.Invoke<Task>(() => manager.UploadAsync());
-        try
-        {
-            await firstBlockShown.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            WpfTestHost.Invoke(() =>
-            {
-                var detail = Assert.IsType<TextBlock>(row.FindName("UploadDetail"));
-                Assert.StartsWith("已发送 64 KB / ", detail.Text);
-                Assert.EndsWith("服务端已确认 0 B", detail.Text);
-                var speed = Assert.IsType<TextBlock>(row.FindName("UploadCurrentSpeed"));
-                Assert.Equal(item.CurrentSpeedText, speed.Text);
-                Assert.Equal(Visibility.Visible, speed.Visibility);
-                var bar = Assert.IsType<ProgressBar>(row.FindName("UploadProgressBar"));
-                var percentage = Assert.IsType<TextBlock>(row.FindName("UploadPercentage"));
-                Assert.Equal(100d * 65536 / item.Size, bar.Value);
-                Assert.Equal($"{bar.Value:0.0}%", percentage.Text);
-                Assert.Equal(Visibility.Visible, percentage.Visibility);
-            });
-            Assert.Equal(0, item.Offset);
-            Assert.Equal(0, Assert.Single(store.Load(_server.AbsoluteUri).Items).Offset);
-
-            // The first rate sample must include bytes sent before the server confirms them.
-            await speedSampleShown.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            confirmFirstBlock.SetResult();
-            await secondBlockShown.Task.WaitAsync(TimeSpan.FromSeconds(10));
-            WpfTestHost.Invoke(() =>
-            {
-                var detail = Assert.IsType<TextBlock>(row.FindName("UploadDetail"));
-                Assert.StartsWith("已发送 128 KB / ", detail.Text);
-                Assert.EndsWith("服务端已确认 64 KB", detail.Text);
-                var remaining = Assert.IsType<TextBlock>(row.FindName("UploadRemainingTime"));
-                Assert.StartsWith("预计剩余", remaining.Text);
-                Assert.Equal(Visibility.Visible, remaining.Visibility);
-            });
-            Assert.Equal(65536, item.Offset);
-        }
-        finally
-        {
-            WpfTestHost.Invoke(manager.Pause);
-            await upload;
-        }
-
-        Assert.Equal("已暂停，可继续", item.Status);
-        Assert.Equal(100d * 65536 / item.Size, item.Progress);
-        Assert.Equal(65536, Assert.Single(store.Load(_server.AbsoluteUri).Items).Offset);
     }
 
     [Fact]

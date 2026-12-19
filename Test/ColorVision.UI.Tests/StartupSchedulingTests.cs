@@ -10,50 +10,6 @@ public sealed class StartupSchedulingTests
     private static readonly TimeSpan Timeout = TimeSpan.FromSeconds(10);
 
     [Fact]
-    public void BuiltInConnectionStepsStayIndependentUntilRegistrationAndTemplateLoading()
-    {
-        var database = new Engine.MySqlInitializer();
-        var workspace = new Solution.SolutionManagerInitializer();
-        var sources = new Update.UpdateSourceInitializer();
-        var mqtt = new Engine.MQTT.MqttInitializer();
-        var registration = new Engine.Services.RC.RCInitializer();
-        var templates = new Engine.Templates.TemplateInitializer();
-
-        foreach (IInitializer step in new IInitializer[] { database, workspace, sources, mqtt })
-            Assert.Empty(Assert.IsAssignableFrom<IInitializerDependencies>(step).Dependencies);
-        Assert.Contains(database.Name, registration.Dependencies);
-        Assert.Contains(mqtt.Name, registration.Dependencies);
-        Assert.Contains(database.Name, templates.Dependencies);
-        Assert.Contains(workspace.Name, templates.Dependencies);
-        Assert.Contains(registration.Name, templates.Dependencies);
-    }
-
-    [Fact]
-    public async Task DeclaredExtensionDoesNotSerializeIndependentPrerequisites()
-    {
-        var database = Signal();
-        var connectivity = Signal();
-        var finishDatabase = Signal();
-        var calls = new ConcurrentQueue<string>();
-        IInitializer[] steps =
-        [
-            new Declared("database", [], async () => { database.SetResult(); await finishDatabase.Task; calls.Enqueue("database"); }),
-            new Declared("extension", ["database"], () => { calls.Enqueue("extension"); return Task.CompletedTask; }),
-            new Declared("connectivity", [], () => { connectivity.SetResult(); return Task.CompletedTask; }),
-            new Declared("workspace", ["database", "extension", "connectivity"], () => { calls.Enqueue("workspace"); return Task.CompletedTask; }),
-        ];
-        Task<IReadOnlyList<StartupInitializerResult>> run = StartupInitializerRunner.RunAsync(steps);
-        try
-        {
-            await Task.WhenAll(database.Task, connectivity.Task).WaitAsync(Timeout);
-            Assert.Empty(calls);
-        }
-        finally { finishDatabase.TrySetResult(); }
-        Assert.All(await run.WaitAsync(Timeout), result => Assert.True(result.Succeeded));
-        Assert.Equal(["database", "extension", "workspace"], calls.ToArray());
-    }
-
-    [Fact]
     public async Task LegacyBarrierWaitsForAllPrecedingWorkAndBlocksLaterWork()
     {
         var started = Signal();

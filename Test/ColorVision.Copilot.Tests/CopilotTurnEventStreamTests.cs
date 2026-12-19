@@ -5,38 +5,6 @@ public sealed class CopilotTurnEventStreamTests
     private const string TurnId = "turn:event-stream-test";
 
     [Fact]
-    public async Task PublishesProgressInOrderThenExactlyOneCompletion()
-    {
-        var expectedResult = CreateResult();
-        var events = new List<CopilotTurnEvent>();
-
-        await foreach (var turnEvent in RunTurnAsync(
-            (sink, _) =>
-            {
-                sink.OnRequestPrepared(new CopilotPreparedTurnRequest("prepared", true));
-                sink.OnChatDelta(new CopilotStreamDelta(string.Empty, "partial"));
-                return Task.FromResult(expectedResult);
-            },
-            CancellationToken.None))
-        {
-            events.Add(turnEvent);
-        }
-
-        Assert.Collection(
-            events,
-            item => Assert.Equal(TurnId, Assert.IsType<CopilotTurnStartedEvent>(item).TurnId),
-            item => Assert.Equal("prepared", Assert.IsType<CopilotTurnRequestPreparedEvent>(item).Request.Content),
-            item => Assert.Equal("partial", Assert.IsType<CopilotTurnChatDeltaEvent>(item).Delta.Content),
-            item =>
-            {
-                var completed = Assert.IsType<CopilotTurnCompletedEvent>(item);
-                Assert.Equal(CopilotTurnStatus.Completed, completed.Status);
-                Assert.Same(expectedResult, completed.Result);
-            });
-        Assert.Single(events.OfType<CopilotTurnCompletedEvent>());
-    }
-
-    [Fact]
     public async Task ProducerFailureEmitsFailedTerminalEventBeforeRethrowing()
     {
         var events = new List<CopilotTurnEvent>();

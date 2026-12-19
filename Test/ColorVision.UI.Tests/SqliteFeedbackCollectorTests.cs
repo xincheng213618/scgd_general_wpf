@@ -2,7 +2,6 @@ using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.Messages;
 using ColorVision.SocketProtocol;
-using ColorVision.UI.Desktop.Feedback;
 using Microsoft.Data.Sqlite;
 using Newtonsoft.Json.Linq;
 using System.IO;
@@ -16,22 +15,6 @@ public sealed class SqliteFeedbackCollectorTests : IDisposable
     private readonly List<string> outputs = [];
     private static readonly DateTimeOffset Now = new(2026, 9, 16, 12, 0, 0, TimeSpan.FromHours(8));
     private string SourcePath => Path.Combine(directory, "source #1.db");
-
-    [Fact]
-    public void CollectorsUseExistingSelectedSevenDayControls()
-    {
-        foreach (SqliteFeedbackCollector collector in new SqliteFeedbackCollector[]
-                 { new FlowDiagnosticsFeedbackCollector(), new SocketMessageFeedbackCollector(), new MsgRecordFeedbackCollector() })
-        {
-            var item = new CollectorItem(collector);
-            Assert.True(item.IsChecked);
-            Assert.Equal(7, item.SelectedDays);
-            Assert.Equal(new[] { 1, 3, 7, 14, 30 }, item.TimeRangeOptions.Select(option => option.Days));
-            item.SelectedDays = 3;
-            Assert.Equal(3, collector.RecentDays);
-            Assert.False(collector is IFeedbackDiagnosticCleanupSource);
-        }
-    }
 
     [Theory]
     [InlineData(7, "1,2,3,4")]

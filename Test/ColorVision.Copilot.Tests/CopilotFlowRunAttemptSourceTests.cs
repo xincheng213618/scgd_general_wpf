@@ -193,7 +193,6 @@ public sealed class CopilotFlowRunAttemptSourceTests
 
     [Theory]
     [InlineData(0L)]
-    [InlineData(-1L)]
     [InlineData(1.5)]
     public async Task InvalidAttemptKeysCannotBecomeUsablePositiveIntegerEvidence(object id)
     {

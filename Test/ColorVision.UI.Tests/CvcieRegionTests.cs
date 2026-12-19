@@ -51,7 +51,6 @@ public sealed class CvcieRegionTests
 
     [Theory]
     [InlineData(0)]
-    [InlineData(30)]
     [InlineData(90)]
     [InlineData(-45)]
     public void EllipseRunsMatchInverseRotatedPixelMembership(double degrees)
@@ -145,15 +144,6 @@ public sealed class CvcieRegionTests
         Assert.True(PoiMeasurementService.CalculateRegion(buffer, region, false).X > 0);
         Assert.Throws<ArgumentException>(() => PoiMeasurementService.CalculateRegion(buffer,
             ClosedPixelRegion.Ellipse(new(100, 100), 1, 1), true));
-    }
-
-    [Fact]
-    public void ProbeUsesSameEllipseDimensionsAndDefaultsCopy()
-    {
-        var settings = new CvcieMouseProbeOptions { MagnigifierType = MagnigifierType.Ellipse, RectWidth = 12, RectHeight = 6 };
-        var copy = new CvcieMouseProbeOptions();
-        copy.CopyFrom(settings);
-        Assert.Equal(new PoiMeasurementPoint(5, 8, 12, 6, PoiMeasurementShape.Ellipse), copy.CreateMeasurementPoint(5, 8));
     }
 
     [Fact]

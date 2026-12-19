@@ -109,7 +109,7 @@ public sealed class ConoscopeReferencePersistenceTests : IDisposable
         {
             using var source = Plane(5f);
             string legacyPath = Path.Combine(directory, "custom.bin");
-            ConoscopeReferenceMatSerializer.Save(legacyPath, source);
+            ConoscopeAtomicFile.WriteStream(legacyPath, stream => ConoscopeReferenceMatSerializer.Write(stream, source));
             config.ContrastWhiteReferenceYMatPath = legacyPath;
             using var store = new ConoscopeGlobalReferenceStore(config, directory);
             var legacy = Assert.IsType<Mat>(store.GetContrastReferenceYMat(ContrastReferenceKind.White));
@@ -141,8 +141,8 @@ public sealed class ConoscopeReferencePersistenceTests : IDisposable
         string uPath = Path.Combine(directory, $"color-difference-u-{Guid.NewGuid():N}.bin");
         string vPath = Path.Combine(directory, $"color-difference-v-{Guid.NewGuid():N}.bin");
         using var source = Plane(1f);
-        ConoscopeReferenceMatSerializer.Save(uPath, source);
-        ConoscopeReferenceMatSerializer.Save(vPath, source);
+        ConoscopeAtomicFile.WriteStream(uPath, stream => ConoscopeReferenceMatSerializer.Write(stream, source));
+        ConoscopeAtomicFile.WriteStream(vPath, stream => ConoscopeReferenceMatSerializer.Write(stream, source));
         var config = new ConoscopeConfig();
         config.SetColorDifferenceFiles(uPath, vPath, "mixed");
         using var store = new ConoscopeGlobalReferenceStore(config, directory);

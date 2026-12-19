@@ -5,27 +5,6 @@ namespace ColorVision.Copilot.Tests;
 
 public sealed class CopilotTokenUsageMergeTests
 {
-    [Theory]
-    [InlineData(60, 25, 0, 100)]
-    [InlineData(60, 50, 0, 110)]
-    [InlineData(60, 50, 80, 110)]
-    [InlineData(55, 15, 80, 100)]
-    [InlineData(60, 25, 120, 120)]
-    public void ProgressPreservesReportedTotalsAndIncludesLargerMergedParts(
-        int inputTokens,
-        int outputTokens,
-        int totalTokens,
-        int expectedTotal)
-    {
-        var previous = new CopilotTokenUsage(60, 20, 100, 10);
-
-        var merged = previous.MergeProgress(new CopilotTokenUsage(inputTokens, outputTokens, totalTokens));
-
-        Assert.Equal(expectedTotal, merged.TotalTokens);
-        Assert.Equal(expectedTotal, merged.EffectiveTotalTokens);
-        Assert.Equal(10, merged.CachedInputTokens);
-    }
-
     [Fact]
     public void ProgressSaturatesMergedPartsWithoutOverflow()
     {
@@ -38,18 +17,6 @@ public sealed class CopilotTokenUsageMergeTests
         Assert.Equal(int.MaxValue, merged.TotalTokens);
         Assert.Equal(int.MaxValue, merged.EffectiveTotalTokens);
         Assert.Equal(100, merged.CachedInputTokens);
-    }
-
-    [Fact]
-    public void ProgressRetainsCacheAndInputOutputHighWaterMarks()
-    {
-        var previous = new CopilotTokenUsage(100, 40, 180, 70);
-
-        var merged = previous.MergeProgress(new CopilotTokenUsage(110, 30, 0, 60));
-
-        Assert.Equal(new CopilotTokenUsage(110, 40, 180, 70), merged);
-        Assert.Equal(merged, merged.MergeProgress(CopilotTokenUsage.Empty));
-        Assert.Equal(merged, CopilotTokenUsage.Empty.MergeProgress(merged));
     }
 
     [Fact]

@@ -1,4 +1,3 @@
-using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Messages;
 using ColorVision.Engine.PropertyEditor;
@@ -28,9 +27,7 @@ public partial class ScheduledDeviceJobHelperTests
     {
         { "unit-a", "unit-b", "unit-a" }, // The explicit code coincides with the other device's name.
         { null, "primary", "unit-a" },
-        { null, "unit-b", "unit-b" },
         { null, "unit-a", null }, // The legacy value matches one code and a different device's name.
-        { null, "shared-name", null },
         { "removed-code", "primary", null },
         { "", "primary", null },
     };

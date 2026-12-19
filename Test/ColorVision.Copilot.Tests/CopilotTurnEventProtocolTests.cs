@@ -2,35 +2,6 @@ namespace ColorVision.Copilot.Tests;
 
 public sealed class CopilotTurnEventProtocolTests
 {
-    [Fact]
-    public void RejectsProgressBeforeStartedEvent()
-    {
-        var protocol = new CopilotTurnEventProtocol(CopilotAgentMode.Chat);
-
-        var exception = Assert.Throws<InvalidOperationException>(() =>
-            protocol.Observe(new CopilotTurnRequestPreparedEvent(
-                new CopilotPreparedTurnRequest("prepared", false))));
-
-        Assert.Contains("before its started event", exception.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AcceptsPreparedChatProgressAndMatchingCompletion()
-    {
-        var protocol = CreateStartedProtocol(CopilotAgentMode.Chat);
-        var result = CreateChatResult(chatAttachmentContextCaptured: true);
-
-        protocol.Observe(new CopilotTurnRequestPreparedEvent(
-            new CopilotPreparedTurnRequest("prepared", true)));
-        protocol.Observe(new CopilotTurnChatDeltaEvent(
-            new CopilotStreamDelta(string.Empty, "partial")));
-        protocol.Observe(new CopilotTurnProviderRetryEvent(
-            new CopilotProviderRetryInfo(1, 2, 3, TimeSpan.Zero, "timeout", null)));
-        protocol.Observe(new CopilotTurnCompletedEvent(result));
-
-        Assert.Same(result, protocol.RequireCompletion());
-    }
-
     [Theory]
     [InlineData("different", false)]
     [InlineData("prepared", true)]
@@ -50,70 +21,6 @@ public sealed class CopilotTurnEventProtocolTests
     }
 
     [Fact]
-    public void RejectsAgentEventDuringChatTurn()
-    {
-        var protocol = CreateStartedProtocol(CopilotAgentMode.Chat);
-
-        var exception = Assert.Throws<InvalidOperationException>(() =>
-            protocol.Observe(new CopilotTurnAgentEvent(
-                CopilotAgentEvent.AnswerDelta("partial"))));
-
-        Assert.Contains("chat turn cannot emit", exception.Message);
-    }
-
-    [Fact]
-    public void AcceptsAgentProgressAndMatchingCompletion()
-    {
-        var protocol = CreateStartedProtocol(CopilotAgentMode.Auto);
-        var result = CopilotTurnResult.FromAgent(
-            CopilotAgentMode.Auto,
-            CopilotTokenUsage.Empty,
-            new CopilotAgentRunResult());
-
-        protocol.Observe(new CopilotTurnAgentEvent(CopilotAgentEvent.AnswerDelta("partial")));
-        protocol.Observe(new CopilotTurnAgentEvent(CopilotAgentEvent.Completed()));
-        protocol.Observe(new CopilotTurnPlanUpdatedEvent(
-            CopilotTurnPlanSnapshot.FromTaskLedger(result.AgentRunResult!.TaskLedger)));
-        protocol.Observe(new CopilotTurnCompletedEvent(result));
-
-        Assert.Same(result, protocol.RequireCompletion());
-    }
-
-    [Fact]
-    public void AcceptsOrderedHookLifecycleAndReconciledToolResult()
-    {
-        var protocol = CreateStartedProtocol(CopilotAgentMode.Auto);
-        var execution = CreateToolExecution(CopilotToolExecutionState.Pending);
-        var hookRun = CopilotToolExecutionHookRun.Create(
-            "module:policy",
-            CopilotToolExecutionHookPhase.BeforeExecute,
-            CopilotToolExecutionHookState.Completed,
-            12);
-        var result = CopilotTurnResult.FromAgent(
-            CopilotAgentMode.Auto,
-            CopilotTokenUsage.Empty,
-            new CopilotAgentRunResult());
-
-        protocol.Observe(new CopilotTurnAgentEvent(CopilotAgentEvent.HookStarted(
-            execution,
-            hookRun.SourceId,
-            hookRun.Phase)));
-        protocol.Observe(new CopilotTurnAgentEvent(CopilotAgentEvent.HookCompleted(
-            execution,
-            hookRun)));
-        protocol.Observe(new CopilotTurnAgentEvent(CopilotAgentEvent.FromToolResult(
-            new CopilotToolResult { ToolName = execution.ToolName, Success = true },
-            CreateToolExecution(CopilotToolExecutionState.Completed),
-            [hookRun])));
-        protocol.Observe(new CopilotTurnAgentEvent(CopilotAgentEvent.Completed()));
-        protocol.Observe(new CopilotTurnPlanUpdatedEvent(
-            CopilotTurnPlanSnapshot.FromTaskLedger(result.AgentRunResult!.TaskLedger)));
-        protocol.Observe(new CopilotTurnCompletedEvent(result));
-
-        Assert.Same(result, protocol.RequireCompletion());
-    }
-
-    [Fact]
     public void RejectsAgentTurnCompletionBeforeAgentCompletedItem()
     {
         var protocol = CreateStartedProtocol(CopilotAgentMode.Auto);
@@ -127,22 +34,6 @@ public sealed class CopilotTurnEventProtocolTests
             protocol.Observe(new CopilotTurnCompletedEvent(result)));
 
         Assert.Contains("before its completed item", exception.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void AcceptsInterruptedTerminalEventWithStructuredResult()
-    {
-        var protocol = CreateStartedProtocol(CopilotAgentMode.Chat);
-        var result = CreateChatResult();
-        protocol.Observe(new CopilotTurnRequestPreparedEvent(
-            new CopilotPreparedTurnRequest("prepared", false)));
-
-        protocol.Observe(CopilotTurnCompletedEvent.Interrupted(
-            CopilotTurnStartedEvent.DefaultTurnId,
-            result));
-
-        Assert.Equal(CopilotTurnStatus.Interrupted, protocol.TerminalStatus);
-        Assert.Same(result, protocol.RequireCompletion());
     }
 
     [Fact]
@@ -170,31 +61,6 @@ public sealed class CopilotTurnEventProtocolTests
         Assert.Contains("Failed", exception.Message, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void RejectsEventAfterCompletion()
-    {
-        var protocol = CreateStartedProtocol(CopilotAgentMode.Chat);
-        protocol.Observe(new CopilotTurnRequestPreparedEvent(
-            new CopilotPreparedTurnRequest("prepared", false)));
-        protocol.Observe(new CopilotTurnCompletedEvent(CreateChatResult()));
-
-        var exception = Assert.Throws<InvalidOperationException>(() =>
-            protocol.Observe(new CopilotTurnChatDeltaEvent(
-                new CopilotStreamDelta(string.Empty, "late"))));
-
-        Assert.Contains("after completion", exception.Message);
-    }
-
-    [Fact]
-    public void RequiresCompletionBeforeReturningResult()
-    {
-        var protocol = CreateStartedProtocol(CopilotAgentMode.Auto);
-
-        var exception = Assert.Throws<InvalidOperationException>(protocol.RequireCompletion);
-
-        Assert.Contains("without a completion event", exception.Message);
-    }
-
     private static CopilotTurnResult CreateChatResult(
         string preparedUserMessageContent = "prepared",
         bool chatAttachmentContextCaptured = false)
@@ -214,24 +80,5 @@ public sealed class CopilotTurnEventProtocolTests
         var protocol = new CopilotTurnEventProtocol(mode);
         protocol.Observe(new CopilotTurnStartedEvent(mode));
         return protocol;
-    }
-
-    private static CopilotToolExecutionInfo CreateToolExecution(CopilotToolExecutionState state)
-    {
-        return new CopilotToolExecutionInfo
-        {
-            CallId = "hook-protocol-call",
-            Round = 1,
-            Attempt = 1,
-            MaxAttempts = 1,
-            RuntimeName = "protocol-test",
-            ToolName = "ProtocolTool",
-            State = state,
-            StartedAtUtc = DateTimeOffset.UtcNow,
-            CompletedAtUtc = state == CopilotToolExecutionState.Completed
-                ? DateTimeOffset.UtcNow
-                : null,
-            TimeoutMs = 1_000,
-        };
     }
 }

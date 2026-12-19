@@ -364,8 +364,7 @@ public sealed class LocalSmuAdvancedTests
                 var pulse = Assert.IsType<TabItem>(tabs.SelectedItem);
                 Assert.Equal(EngineLocalization.Get("脉冲"), pulse.Header);
                 Assert.Single(tabs.Items);
-                var modeHost = Assert.IsType<ContentControl>(window.FindName("ParameterModeHost"));
-                var mode = Assert.Single(Assert.IsType<DockPanel>(modeHost.Content).Children.OfType<ComboBox>());
+                var mode = FindWaveformEditor(window);
                 string[] pulseProperties =
                 [
                     nameof(LocalSmuSettings.Channel), nameof(LocalSmuSettings.Operation),
@@ -384,7 +383,7 @@ public sealed class LocalSmuAdvancedTests
                 pulsePoints.SetCurrentValue(TextBox.TextProperty, "15");
                 pulsePoints.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
                 mode.SetCurrentValue(ComboBox.SelectedValueProperty, SmuWaveform.DC);
-                Assert.Equal(SmuWaveform.DC, window.Settings.Waveform);
+                Assert.Equal(SmuWaveform.DC, BoundDraft(window).Waveform);
                 Assert.DoesNotContain(tabs.Items.OfType<TabItem>(), tab => Equals(tab.Header, EngineLocalization.Get("脉冲")));
                 var scan = Assert.Single(tabs.Items.OfType<TabItem>(), tab => Equals(tab.Header, EngineLocalization.Get("扫描")));
                 tabs.SelectedItem = scan;
@@ -393,17 +392,20 @@ public sealed class LocalSmuAdvancedTests
                 Assert.Equal(Visibility.Collapsed, Assert.IsType<DockPanel>(scanPoints.Parent).Visibility);
                 mode.SetCurrentValue(ComboBox.SelectedValueProperty, SmuWaveform.Pulse);
                 Assert.Equal("15", FindPointsEditor(Assert.IsType<TabItem>(tabs.SelectedItem)).Text);
-                Assert.Equal(15, window.Settings.Points);
+                Assert.Equal(15, BoundDraft(window).Points);
 
                 window.AttachNode(node);
-                window.Settings.SourceValue=3;window.Settings.Measurement=SmuMeasurement.Resistance;
+                var nodeDraft = BoundDraft(window);
+                nodeDraft.SourceValue = 3;
+                nodeDraft.Measurement = SmuMeasurement.Resistance;
                 Assert.Null(node.LocalSettings);Assert.Equal(1,node.MeasureValue);
                 ((Button)window.FindName("ApplyNodeButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.Equal(3,node.MeasureValue);Assert.Equal(SmuMeasurement.Resistance,node.LocalSettings!.Measurement);
                 window.AttachNode(null);
-                Assert.Equal(SmuWaveform.Pulse, window.Settings.Waveform);
-                Assert.Equal(2, window.Settings.SourceValue);
-                Assert.Equal(12, window.Settings.Points);
+                var deviceDraft = BoundDraft(window);
+                Assert.Equal(SmuWaveform.Pulse, deviceDraft.Waveform);
+                Assert.Equal(2, deviceDraft.SourceValue);
+                Assert.Equal(12, deviceDraft.Points);
                 Assert.Equal(EngineLocalization.Get("脉冲"), Assert.IsType<TabItem>(tabs.SelectedItem).Header);
                 var method=typeof(STNode).GetMethod("OnSaveNode",BindingFlags.Instance|BindingFlags.NonPublic,null,Type.EmptyTypes,null)!;
                 var saved=(Dictionary<string,byte[]>)method.Invoke(node,null)!;
@@ -419,8 +421,8 @@ public sealed class LocalSmuAdvancedTests
                 Assert.True(legacy.UseDeviceDelay);Assert.False(legacy.ShowMeasureDelay);
                 Assert.Equal(0,native.Captures);Assert.Equal(0,native.Opens);
 
-                window.Settings.Points = 7;
-                window.Settings.Operation = SmuOperation.SourceOnly;
+                deviceDraft.Points = 7;
+                deviceDraft.Operation = SmuOperation.SourceOnly;
                 var execute = Assert.IsType<Button>(window.FindName("ExecuteButton"));
                 Assert.Equal(EngineLocalization.Get("执行脉冲"), execute.Content);
                 var completed = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -435,8 +437,9 @@ public sealed class LocalSmuAdvancedTests
                 Assert.Equal(7, pulseSettings?.Value<int>(nameof(LocalSmuSettings.Points)));
                 window.Close();
                 window = new LocalSmuWindow(device);
-                Assert.Equal(SmuWaveform.Pulse, window.Settings.Waveform);
-                Assert.Equal(7, window.Settings.Points);
+                var reopenedDraft = BoundDraft(window);
+                Assert.Equal(SmuWaveform.Pulse, reopenedDraft.Waveform);
+                Assert.Equal(7, reopenedDraft.Points);
 
                 var resultTabs = Assert.IsType<TabControl>(window.FindName("ResultTabs"));
                 device.LocalSession.RecordCommunication("TX smua.trigger.initiate()");
@@ -461,8 +464,8 @@ public sealed class LocalSmuAdvancedTests
                     var encoder=new PngBitmapEncoder();encoder.Frames.Add(BitmapFrame.Create(bitmap));using var output=System.IO.File.Create(preview);encoder.Save(output);
                 }
 
-                window.Settings.Operation = SmuOperation.SourceMeasure;
-                window.Settings.Points = 3;
+                reopenedDraft.Operation = SmuOperation.SourceMeasure;
+                reopenedDraft.Points = 3;
                 native.PreviewReadings = [new LocalSmuPulsePoint(0, 4.2, 10, 420, 0, 0)];
                 native.Timestamps = [0, 0.02, 0.04];
                 await VerifyReadbackAsync(window, native, fail: false);
@@ -514,6 +517,15 @@ public sealed class LocalSmuAdvancedTests
             if (fail) Assert.Same(previousReadings, readings.ItemsSource);
             else Assert.NotSame(previousReadings, readings.ItemsSource);
         }
+
+        static ComboBox FindWaveformEditor(LocalSmuWindow window)
+        {
+            var host = Assert.IsType<ContentControl>(window.FindName("ParameterModeHost"));
+            return Assert.Single(Assert.IsType<DockPanel>(host.Content).Children.OfType<ComboBox>());
+        }
+
+        static LocalSmuSettings BoundDraft(LocalSmuWindow window) =>
+            Assert.IsType<LocalSmuSettings>(FindWaveformEditor(window).GetBindingExpression(ComboBox.SelectedValueProperty)?.ParentBinding.Source);
 
         static TextBox FindPointsEditor(TabItem tab)
         {

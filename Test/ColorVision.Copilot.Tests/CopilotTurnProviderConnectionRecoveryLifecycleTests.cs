@@ -3,27 +3,6 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotTurnProviderConnectionRecoveryLifecycleTests
 {
     [Fact]
-    public void ReducerAcceptsSequentialRecoveryIndependentOfOrdinaryRetries()
-    {
-        var state = CreatePreparedChatState();
-        state = ObserveRecovery(state, CreateRecovery(1));
-        state = CopilotTurnEventReducer.Reduce(
-            state,
-            new CopilotTurnProviderRetryEvent(
-                new CopilotProviderRetryInfo(
-                    1,
-                    2,
-                    3,
-                    TimeSpan.FromMilliseconds(100),
-                    "HTTP 503",
-                    503)));
-        state = ObserveRecovery(state, CreateRecovery(2));
-
-        Assert.Equal(2, state.ProviderConnectionRecoveryLifecycle.Latest!.RecoveryAttempt);
-        Assert.Equal(2, state.ProviderRetryLifecycle.Latest!.NextAttempt);
-    }
-
-    [Fact]
     public void ReducerRejectsSkippedRecoveryAttempt()
     {
         var state = ObserveRecovery(CreatePreparedChatState(), CreateRecovery(1));

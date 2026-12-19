@@ -35,7 +35,7 @@ public sealed class ConoscopeReferenceMatSerializerTests
                 }
             }
 
-            ConoscopeReferenceMatSerializer.Save(file, region);
+            ConoscopeAtomicFile.WriteStream(file, stream => ConoscopeReferenceMatSerializer.Write(stream, region));
 
             using var expected = new MemoryStream();
             using (var writer = new BinaryWriter(expected))
@@ -106,9 +106,9 @@ public sealed class ConoscopeReferenceMatSerializerTests
         try
         {
             using var plane = new Mat(2, 2, MatType.CV_32FC1, Scalar.All(3.5));
-            ConoscopeReferenceMatSerializer.Save(path, plane);
+            ConoscopeAtomicFile.WriteStream(path, stream => ConoscopeReferenceMatSerializer.Write(stream, plane));
             using var rgb = new Mat(2, 2, MatType.CV_8UC3);
-            Assert.Throws<ArgumentException>(() => ConoscopeReferenceMatSerializer.Save(path, rgb));
+            Assert.Throws<ArgumentException>(() => ConoscopeAtomicFile.WriteStream(path, stream => ConoscopeReferenceMatSerializer.Write(stream, rgb)));
             using var restored = ConoscopeReferenceMatSerializer.Load(path);
             Assert.Equal(3.5f, restored.At<float>(0, 0));
         }
@@ -149,7 +149,7 @@ public sealed class ConoscopeReferenceMatSerializerTests
         try
         {
             using Mat source = Mat.FromArray(new float[,] { { 2.5f, -0f }, { 6.25f, 12.5f } });
-            ConoscopeReferenceMatSerializer.Save(file, source);
+            ConoscopeAtomicFile.WriteStream(file, stream => ConoscopeReferenceMatSerializer.Write(stream, source));
             File.WriteAllBytes(invalid, [2, 0, 0, 0]);
             var config = new ConoscopeConfig
             {

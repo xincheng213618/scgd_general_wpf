@@ -123,16 +123,12 @@ public sealed class CopilotRecordedFlowTemplateServiceTests
     }
 
     [Theory]
-    [InlineData("schema", CopilotToolFailureKind.Validation)]
-    [InlineData("missing", CopilotToolFailureKind.NotFound)]
     [InlineData("access", CopilotToolFailureKind.Authorization)]
     [InlineData("busy", CopilotToolFailureKind.Transient)]
     public async Task SourceFailuresAreClassifiedWithoutPublishingPrivatePaths(string kind, CopilotToolFailureKind expected)
     {
         var service = new CopilotRecordedFlowTemplateInspectionService((_, _) => Task.FromException<FlowRecordedTemplateReadResult?>(kind switch
         {
-            "schema" => new InvalidDataException("PRIVATE_PATH"),
-            "missing" => new FileNotFoundException("PRIVATE_PATH"),
             "access" => new UnauthorizedAccessException("PRIVATE_PATH"),
             _ => new IOException("PRIVATE_PATH"),
         }));

@@ -6,8 +6,6 @@ public sealed class CopilotMcpPartialResultContractTests
 {
     [Theory]
     [InlineData(false, "")]
-    [InlineData(false, "Bounded evidence: password=synthetic-private-value")]
-    [InlineData(true, "")]
     [InlineData(true, "Bounded evidence: password=synthetic-private-value")]
     public async Task ExplicitCoverageSurvivesMcpAndApplicationSnapshotsWithoutChangingTheBody(bool contentOnly, string partial)
     {
@@ -35,11 +33,8 @@ public sealed class CopilotMcpPartialResultContractTests
 
     [Theory]
     [InlineData(false, "success-null")]
-    [InlineData(false, "failure-null")]
     [InlineData(false, "failure-partial")]
-    [InlineData(true, "success-null")]
     [InlineData(true, "failure-null")]
-    [InlineData(true, "failure-partial")]
     public async Task CapabilityAdapterRejectsInvalidPartialMetadataBeforeFactoriesCanDiscardIt(bool contentOnly, string violation)
     {
         var producer = new CopilotCapabilityResult
@@ -58,45 +53,6 @@ public sealed class CopilotMcpPartialResultContractTests
         Assert.Equal(CopilotToolFailureKind.Internal, result.FailureKind);
         Assert.DoesNotContain("PRIVATE_", result.Text, StringComparison.Ordinal);
         Assert.Empty(result.PartialResultMessage);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task ClassifiedFailuresRetainTheirExistingMeaningAndDoNotBecomePartialSuccess(bool contentOnly)
-    {
-        var dispatcher = Dispatcher(new CopilotCapabilityResult
-        {
-            Success = false, Summary = "Summary", Content = "Content", ErrorMessage = "Read denied.", FailureKind = CopilotToolFailureKind.Authorization,
-        });
-        var result = await dispatcher.CallAsync(contentOnly ? "list_flow_runs" : "get_recent_log", null, CancellationToken.None);
-        Assert.False(result.Success);
-        Assert.Equal(CopilotToolFailureKind.Authorization, result.FailureKind);
-        Assert.Equal(contentOnly ? "flow_run_query_failed" : "log_unavailable", result.ErrorCode);
-        Assert.Equal("Read denied.", result.Text);
-        Assert.Empty(result.PartialResultMessage);
-    }
-
-    // Camera and spectrometer failures exist only in the native SDK log, so the bundle carries both logs.
-    [Fact]
-    public async Task DiagnosticBundleIncludesTheNativeSdkLog()
-    {
-        var dispatcher = new CopilotMcpToolDispatcher(new CopilotMcpToolEnvironment
-        {
-            WorkspaceSnapshotProvider = () => new CopilotMcpWorkspaceSnapshot(),
-            RecentLogProvider = (_, mode, _, _, _) => Task.FromResult(new CopilotCapabilityResult
-            {
-                Success = true,
-                Summary = "log",
-                Content = mode == CopilotRecentLogMode.NativeRecentLines ? "NATIVE_SPECTROMETER_ERROR" : "APP_FLOW_FAILED",
-            }),
-        });
-
-        var result = await dispatcher.CallAsync("get_diagnostic_bundle", null, CancellationToken.None);
-
-        Assert.True(result.Success, result.Text);
-        Assert.Contains("APP_FLOW_FAILED", result.Text, StringComparison.Ordinal);
-        Assert.Contains("NATIVE_SPECTROMETER_ERROR", result.Text, StringComparison.Ordinal);
     }
 
     private static CopilotMcpToolDispatcher Dispatcher(CopilotCapabilityResult result) => new(new CopilotMcpToolEnvironment

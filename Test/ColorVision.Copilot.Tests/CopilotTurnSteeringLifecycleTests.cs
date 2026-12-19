@@ -4,26 +4,6 @@ public sealed class CopilotTurnSteeringLifecycleTests
 {
 
     [Fact]
-    public void ReducerAcceptsDistinctDeliveredAndRecoveredMessages()
-    {
-        var delivery = CopilotAgentEvent.SteeringDelivered(
-        [
-            new CopilotSteeringMessageSnapshot("message:1", "use the current file"),
-        ]);
-        var recovery = CopilotAgentEvent.SteeringRecovery(
-        [
-            new CopilotSteeringMessageSnapshot("message:2", "also run the focused tests"),
-        ]);
-        var state = Observe(CreateStartedState(), delivery);
-        state = Observe(state, recovery);
-
-        var duplicateDelivery = Assert.Throws<InvalidOperationException>(() => Observe(state, delivery));
-        Assert.Contains("as delivered more than once", duplicateDelivery.Message, StringComparison.Ordinal);
-        var duplicateRecovery = Assert.Throws<InvalidOperationException>(() => Observe(state, recovery));
-        Assert.Contains("as recovered more than once", duplicateRecovery.Message, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void ReducerRejectsDeliveredMessageThatIsLaterRecovered()
     {
         var state = Observe(

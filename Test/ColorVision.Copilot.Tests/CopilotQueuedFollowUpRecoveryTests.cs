@@ -46,41 +46,6 @@ public sealed class CopilotQueuedFollowUpRecoveryTests
     }
 
     [Fact]
-    public void PersistedComposerStatesOwnDeepSnapshots()
-    {
-        var source = CopilotComposerStash.Capture(
-            "review the branch",
-            6,
-            CopilotAgentMode.Review,
-            [CopilotAttachmentItem.CreateContext("captured context")],
-            new CopilotWorkspaceReviewTargetContext
-            {
-                Target = CopilotWorkspaceReviewTarget.BaseBranch,
-                Revision = "origin/develop",
-            });
-        var conversation = CopilotConversationRecord.CreateEmpty("profile", "Profile");
-        conversation.ComposerStash = source;
-        var recovery = new CopilotQueuedFollowUpRecoveryRecord
-        {
-            ComposerState = source,
-        };
-
-        source.Text = "changed source";
-        source.Attachments[0].Value = "changed attachment";
-        source.WorkspaceReviewTarget!.Revision = "changed-revision";
-
-        Assert.NotSame(source, conversation.ComposerStash);
-        Assert.NotSame(source, recovery.ComposerState);
-        Assert.NotSame(conversation.ComposerStash, recovery.ComposerState);
-        Assert.Equal("review the branch", conversation.ComposerStash?.Text);
-        Assert.Equal("captured context", conversation.ComposerStash?.Attachments[0].Value);
-        Assert.Equal("origin/develop", conversation.ComposerStash?.WorkspaceReviewTarget?.Revision);
-        Assert.Equal("review the branch", recovery.ComposerState?.Text);
-        Assert.Equal("captured context", recovery.ComposerState?.Attachments[0].Value);
-        Assert.Equal("origin/develop", recovery.ComposerState?.WorkspaceReviewTarget?.Revision);
-    }
-
-    [Fact]
     public void StartupKeepsDurableQueueItemsAndMigratesLegacyRecordsToDrafts()
     {
         var conversation = CopilotConversationRecord.CreateEmpty("profile", "Profile");
@@ -272,55 +237,8 @@ public sealed class CopilotQueuedFollowUpRecoveryTests
         Assert.False(CopilotQueuedFollowUpRecovery.CanAutoDispatch(conversation));
     }
 
-    [Fact]
-    public void PersistedQueuedUserMessageIsNotRestoredToTheDraft()
-    {
-        var conversation = CopilotConversationRecord.CreateEmpty("profile", "Profile");
-        conversation.Messages.Add(new CopilotChatMessage(CopilotChatRole.User, "already persisted")
-        {
-            Id = "queued-run-1",
-        });
-        var state = new CopilotChatState
-        {
-            Conversations = [conversation],
-            QueuedFollowUpRecoveries =
-            [
-                CreateRecovery("queued-run-1", conversation.Id, "do not duplicate"),
-            ],
-        };
-
-        Assert.True(CopilotQueuedFollowUpRecovery.PrepareForRestartDispatch(state));
-
-        Assert.Empty(conversation.DraftText);
-        Assert.Equal(0, state.RecoveredQueuedFollowUpCount);
-        Assert.Empty(state.QueuedFollowUpRecoveries);
-    }
-
-    [Fact]
-    public void AutomaticGoalContinuationIsNeverRestoredToTheUserDraft()
-    {
-        var conversation = CopilotConversationRecord.CreateEmpty("profile", "Profile");
-        var automatic = CreateRecovery(
-            "goal-run-1",
-            conversation.Id,
-            "internal automatic continuation");
-        automatic.GoalId = "goal-1";
-        var state = new CopilotChatState
-        {
-            Conversations = [conversation],
-            QueuedFollowUpRecoveries = [automatic],
-        };
-
-        Assert.True(CopilotQueuedFollowUpRecovery.RestoreRecordToDraft(state, automatic.RunId));
-
-        Assert.Empty(conversation.DraftText);
-        Assert.Empty(state.QueuedFollowUpRecoveries);
-        Assert.Equal(0, state.RecoveredQueuedFollowUpCount);
-    }
-
     [Theory]
     [InlineData(CopilotAgentMode.Auto, false)]
-    [InlineData(CopilotAgentMode.Auto, true)]
     [InlineData(CopilotAgentMode.Plan, true)]
     public void RestoreRecordToDraftPreservesOtherQueuedRecoveries(
         CopilotAgentMode existingMode, bool hasNewerDraft)

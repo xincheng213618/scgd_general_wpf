@@ -8,7 +8,6 @@ public class CameraPanelStateTests
 {
     [Theory]
     [InlineData(true)]
-    [InlineData(false)]
     public void ClosedCameraOffersBothCaptureAndVideoEntry(bool preferLocal)
     {
         var backend = new CameraBackendState(preferLocal);

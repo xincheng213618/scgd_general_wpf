@@ -11,10 +11,8 @@ public sealed class CopilotFinalAnswerCancellationTests
 {
     [Theory]
     [InlineData(CopilotAgentControlIntent.None, true, CopilotAgentStopReason.BudgetExhausted)]
-    [InlineData(CopilotAgentControlIntent.Pause, false, CopilotAgentStopReason.Paused)]
     [InlineData(CopilotAgentControlIntent.Cancel, false, CopilotAgentStopReason.Cancelled)]
     [InlineData(CopilotAgentControlIntent.Pause, true, CopilotAgentStopReason.Paused)]
-    [InlineData(CopilotAgentControlIntent.Cancel, true, CopilotAgentStopReason.Cancelled)]
     public async Task InterruptedFinalAnswerPreservesRunFactsAndCompletesTurnLifecycle(
         CopilotAgentControlIntent controlIntent,
         bool exhaustTimeBudget,

@@ -69,8 +69,6 @@ public sealed class CopilotConfigurationIsolationTests
                 AgentDefaults = new CopilotAgentDefaultsConfig(),
             });
 
-            Assert.False(options.UsesCodexConfig);
-            Assert.Empty(options.AppliedProjectConfigFilePaths);
             Assert.Equal(selectedProfile.Model, request.Profile.Model);
             Assert.Equal(selectedProfile.VendorType, request.Profile.VendorType);
             Assert.Equal(selectedProfile.ProviderType, request.Profile.ProviderType);

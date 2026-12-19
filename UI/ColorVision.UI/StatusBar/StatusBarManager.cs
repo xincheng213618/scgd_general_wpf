@@ -28,7 +28,6 @@ public class StatusBarManager
     private IActiveDocumentStatusProvider? _currentDocumentProvider;
 
     internal StatusBarManager(AssemblyHandler assemblies) => _assemblies = assemblies;
-    internal int HostCount => _controls.Count();
 
     /// <summary>Attach a status bar to the given grid. Target names filter contributions, not window instances.</summary>
     public StatusBarControl Init(Grid container, string targetName)

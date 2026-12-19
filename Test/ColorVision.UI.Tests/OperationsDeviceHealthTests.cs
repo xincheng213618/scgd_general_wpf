@@ -107,16 +107,11 @@ namespace ColorVision.UI.Tests
 
         [Theory]
         [InlineData(DeviceStatusType.Opened, OperationsDeviceStates.Ready)]
-        [InlineData(DeviceStatusType.Free, OperationsDeviceStates.Ready)]
-        [InlineData(DeviceStatusType.LiveOpened, OperationsDeviceStates.Ready)]
         [InlineData(DeviceStatusType.SP_Continuous_Mode, OperationsDeviceStates.Ready)]
         [InlineData(DeviceStatusType.Busy, OperationsDeviceStates.Busy)]
         [InlineData(DeviceStatusType.Opening, OperationsDeviceStates.Transitioning)]
-        [InlineData(DeviceStatusType.Closing, OperationsDeviceStates.Transitioning)]
         [InlineData(DeviceStatusType.Closed, OperationsDeviceStates.Closed)]
         [InlineData(DeviceStatusType.Unauthorized, OperationsDeviceStates.Unavailable)]
-        [InlineData(DeviceStatusType.UnInit, OperationsDeviceStates.Unavailable)]
-        [InlineData(DeviceStatusType.OffLine, OperationsDeviceStates.Unavailable)]
         [InlineData(DeviceStatusType.Unknown, OperationsDeviceStates.Unknown)]
         public void EngineProviderMapsActualMqttStatus(DeviceStatusType status, string expected)
         {

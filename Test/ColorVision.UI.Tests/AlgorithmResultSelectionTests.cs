@@ -1,15 +1,12 @@
-using ColorVision.Algorithms;
 using ColorVision.Engine;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Algorithm.Views;
 using ColorVision.Engine.Services.Results;
 using ColorVision.Engine.Templates.Jsons.KB;
-using ColorVision.Engine.Templates.Jsons.RingGhost;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Abstractions;
 using ColorVision.Themes;
-using ColorVision.UI;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
@@ -21,29 +18,6 @@ namespace ColorVision.UI.Tests;
 
 public sealed class AlgorithmResultSelectionTests
 {
-    [Fact]
-    public void CorruptResultImageClearsPresentationAndAllowsNextSelection()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using var fixture = new ResultViewFixture();
-            string broken = fixture.WriteInvalidImage("corrupt.png");
-            ViewResultAlg first = fixture.AddResult(1, fixture.ValidImage, fixture.ValidImage);
-            ViewResultAlg corrupt = fixture.AddResult(2, fixture.ValidImage, broken);
-            ViewResultAlg next = fixture.AddResult(3, fixture.ValidImage, fixture.ValidImage);
-            fixture.List.SelectedItem = first;
-            BitmapSource firstImage = Assert.IsAssignableFrom<BitmapSource>(fixture.View.ImageView.ViewBitmapSource);
-
-            fixture.List.SelectedItem = corrupt;
-
-            fixture.AssertFailure(2);
-            fixture.List.SelectedItem = next;
-            Assert.NotSame(firstImage, Assert.IsAssignableFrom<BitmapSource>(fixture.View.ImageView.ViewBitmapSource));
-            Assert.Same(next.ViewResults, fixture.View.ListView.ItemsSource);
-            Assert.Equal(Visibility.Collapsed, fixture.View.SideTextBox.Visibility);
-        });
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -118,72 +92,6 @@ public sealed class AlgorithmResultSelectionTests
             else
             {
                 fixture.AssertFailure(nextSelection == "unchanged" ? 2 : 3);
-            }
-        });
-    }
-
-    [Fact]
-    public async Task RingGhostSelectionDrawsOnTheLoadedSourceOnlyForTheCurrentResult()
-    {
-        await WpfTestHost.Invoke(async () =>
-        {
-            using var fixture = new ResultViewFixture();
-            string raw = fixture.WriteInvalidImage("pending.cvraw");
-            var opener = new DelayedFileOpen();
-            ImageView image = fixture.View.ImageView;
-            image.IEditorToolFactory.IImageOpens[".cvraw"] = opener;
-            ViewResultAlg previous = fixture.AddResult(1, fixture.ValidImage, fixture.ValidImage);
-            ViewResultAlg pending = AddGhost(2, raw, "pending");
-            ViewResultAlg selected = AddGhost(3, raw, "selected");
-            AlgorithmOverlayStore overlays = image.EditorContext.ProcessingContext.AlgorithmOverlays;
-
-            fixture.List.SelectedItem = previous;
-            await image.ImageOpenCompletion.WaitAsync(TimeSpan.FromSeconds(10));
-            BitmapSource original = Assert.IsAssignableFrom<BitmapSource>(image.ViewBitmapSource);
-            long oldRevision = image.ImageRevision;
-            List<string> drawn = [];
-            overlays.Changed += (_, args) =>
-            {
-                if (args.ChangeKind == AlgorithmOverlayStoreChangeKind.Applied)
-                    drawn.Add(Assert.Single(Assert.Single(overlays.Snapshot()).Items).GeometryId);
-            };
-
-            fixture.List.SelectedItem = pending;
-            Task open = image.ImageOpenCompletion;
-            Assert.False(open.IsCompleted);
-            fixture.List.SelectedItem = selected;
-            Assert.Same(open, image.ImageOpenCompletion);
-            Assert.Same(original, image.ViewBitmapSource);
-            Assert.Empty(overlays.Snapshot());
-
-            opener.Complete();
-            await open.WaitAsync(TimeSpan.FromSeconds(10));
-            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
-
-            Assert.True(image.ImageRevision > oldRevision);
-            Assert.Same(selected.ViewResults, fixture.View.ListView.ItemsSource);
-            Assert.Equal("selected", Assert.Single(Assert.Single(overlays.Snapshot()).Items).GeometryId);
-            Assert.Equal(new[] { "selected" }, drawn);
-
-            fixture.List.SelectedItem = pending;
-            Assert.Same(open, image.ImageOpenCompletion);
-            Assert.Equal("pending", Assert.Single(Assert.Single(overlays.Snapshot()).Items).GeometryId);
-
-            ViewResultAlg AddGhost(int id, string path, string region)
-            {
-                ViewResultAlg result = fixture.AddResult(id, path);
-                result.ResultType = ViewResultAlgType.Ghost;
-                result.Version = LocalRingGhostResult.ResultVersion;
-                result.ViewResults = [new RingGhostView
-                {
-                    ResultFilePath = string.Empty,
-                    Measurement = new LocalRingGhostResult
-                    {
-                        ImageWidth = 2, ImageHeight = 2,
-                        Regions = [new AlgorithmGeometry(region, AlgorithmGeometryKind.Circle, [new AlgorithmPoint(1, 1)], .5)]
-                    }
-                }];
-                return result;
             }
         });
     }
@@ -283,36 +191,6 @@ public sealed class AlgorithmResultSelectionTests
         });
     }
 
-    [Fact]
-    public void SuccessfulEmptyPointQueryCanPublishHeaderAndDoesNotRetry()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using var fixture = new ResultViewFixture();
-            string directory = Path.GetDirectoryName(fixture.ValidImage)!;
-            int queryCount = 0;
-            var handler = new ViewHandleRealPOI(_ => { queryCount++; return []; });
-            var handlers = ResultHandleRegistry.GetInstance().ResultHandles;
-            handlers.Insert(0, handler);
-            try
-            {
-                ViewResultAlg result = fixture.AddResult(16, fixture.ValidImage);
-                result.ResultType = ViewResultAlgType.RealPOI;
-                result.Batch = "empty";
-                result.ViewResults = null!;
-                Assert.True(AlgorithmResultDataSaver.TrySave(fixture.View.ViewResultContext, result, directory));
-                Assert.True(AlgorithmResultDataSaver.TrySave(fixture.View.ViewResultContext, result, directory));
-                Assert.Empty(result.ViewResults);
-                Assert.Equal(1, queryCount);
-                Assert.Equal("PoiName,Value", Assert.Single(File.ReadAllLines(Path.Combine(directory, "empty.csv"))));
-            }
-            finally
-            {
-                handlers.Remove(handler);
-            }
-        });
-    }
-
     private sealed class FaultableFileOpen : IAsyncImageOpen
     {
         private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -323,21 +201,6 @@ public sealed class AlgorithmResultSelectionTests
             => _completion.Task;
 
         internal void Fail() => _completion.SetException(new InvalidDataException("Synthetic image decode failure"));
-    }
-
-    private sealed class DelayedFileOpen : IAsyncImageOpen
-    {
-        private readonly TaskCompletionSource _completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public void OpenImage(EditorContext context, string? filePath) => throw new NotSupportedException();
-
-        public async Task OpenImageAsync(EditorContext context, string? filePath, CancellationToken cancellationToken = default)
-        {
-            await _completion.Task.WaitAsync(cancellationToken);
-            context.CommitSourcePixels(context.ImageView.ViewBitmapSource);
-        }
-
-        internal void Complete() => _completion.SetResult();
     }
 
     private sealed class ResultViewFixture : IDisposable

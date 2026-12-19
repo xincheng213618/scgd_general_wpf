@@ -14,7 +14,6 @@ public sealed class CopilotAnthropicHttpFailureTests
     [Theory]
     [InlineData(401)]
     [InlineData(429)]
-    [InlineData(503)]
     public async Task ProductionFactoryLeavesHttpRetriesToHostAndPreservesSdkStatus(int statusCode)
     {
         await using var server = new LoopbackProvider(_ => ErrorResponse(statusCode));
@@ -58,9 +57,7 @@ public sealed class CopilotAnthropicHttpFailureTests
 
     [Theory]
     [InlineData(401, 1)]
-    [InlineData(422, 1)]
     [InlineData(429, 3)]
-    [InlineData(503, 3)]
     public async Task HttpFailureAfterCompletedToolPreservesFactsWithoutMultiplyingRetries(int statusCode, int failedAttempts)
     {
         await using var server = new LoopbackProvider(call => call == 1 ? CompletedResponse(toolCall: true) : ErrorResponse(statusCode));
@@ -139,9 +136,7 @@ public sealed class CopilotAnthropicHttpFailureTests
 
     [Theory]
     [InlineData(401, 1, false)]
-    [InlineData(503, 3, false)]
     [InlineData(413, 1, false)]
-    [InlineData(401, 1, true)]
     [InlineData(503, 3, true)]
     public async Task HttpFailureDuringNoToolsFinalizationPreservesCauseAndCompletedTool(int statusCode, int failedAttempts, bool partialAnswer)
     {

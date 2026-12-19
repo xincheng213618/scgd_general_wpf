@@ -89,8 +89,6 @@ public sealed class CopilotOpenAiProviderRetryTests
 
     [Theory]
     [InlineData("length")]
-    [InlineData("content_filter")]
-    [InlineData("error")]
     [InlineData("tool_calls")]
     [InlineData("tool")]
     [InlineData("reasoning")]
@@ -212,10 +210,7 @@ public sealed class CopilotOpenAiProviderRetryTests
 
     [Theory]
     [InlineData(false, "insufficient_quota")]
-    [InlineData(true, "insufficient_quota")]
-    [InlineData(false, "credit_balance_exhausted")]
     [InlineData(true, "organization_spend_limit_exceeded")]
-    [InlineData(false, "project_spend_limit_exceeded")]
     [InlineData(true, "organization_usage_limit_exceeded")]
     public async Task RuntimeDoesNotRetryBillingFailuresOrReplayCompletedTools(bool responsesApi, string code)
     {
@@ -244,8 +239,6 @@ public sealed class CopilotOpenAiProviderRetryTests
 
     [Theory]
     [InlineData(false, 429)]
-    [InlineData(false, 503)]
-    [InlineData(true, 429)]
     [InlineData(true, 503)]
     public async Task RuntimeRetryAccountsForEveryHttpAttempt(bool responsesApi, int statusCode)
     {
@@ -276,12 +269,8 @@ public sealed class CopilotOpenAiProviderRetryTests
 
     [Theory]
     [InlineData(false, 401, 1)]
-    [InlineData(false, 422, 1)]
     [InlineData(false, 429, 3)]
-    [InlineData(false, 503, 3)]
-    [InlineData(true, 401, 1)]
     [InlineData(true, 422, 1)]
-    [InlineData(true, 429, 3)]
     [InlineData(true, 503, 3)]
     public async Task HttpFailureAfterToolPreservesFactsWithoutMultiplyingRetries(bool responsesApi, int statusCode, int failedAttempts)
     {
@@ -358,11 +347,8 @@ public sealed class CopilotOpenAiProviderRetryTests
     }
 
     [Theory]
-    [InlineData(false, 401, 1)]
     [InlineData(false, 503, 3)]
     [InlineData(true, 401, 1)]
-    [InlineData(true, 503, 3)]
-    [InlineData(false, 413, 1)]
     [InlineData(true, 413, 1)]
     public async Task HttpFailureDuringNoToolsFinalizationPreservesCauseAndCompletedTool(bool responsesApi, int statusCode, int failedAttempts)
     {

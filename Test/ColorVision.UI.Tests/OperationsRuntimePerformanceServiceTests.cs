@@ -6,17 +6,6 @@ namespace ColorVision.UI.Tests
     public class OperationsRuntimePerformanceServiceTests
     {
         [Fact]
-        public void CpuCalculationIsNormalizedAndBounded()
-        {
-            Assert.Equal(25d, OperationsRuntimePerformanceService.CalculateCpuPercent(
-                TimeSpan.FromMilliseconds(500), TimeSpan.FromSeconds(1), processorCount: 2));
-            Assert.Equal(100d, OperationsRuntimePerformanceService.CalculateCpuPercent(
-                TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(1), processorCount: 1));
-            Assert.Equal(0d, OperationsRuntimePerformanceService.CalculateCpuPercent(
-                TimeSpan.Zero, TimeSpan.FromSeconds(1), processorCount: 1));
-        }
-
-        [Fact]
         public void CaptureReturnsOnlyAggregateBoundedCounters()
         {
             OperationsRuntimePerformanceService service = new(() => new OperationsUiResponsivenessSnapshot

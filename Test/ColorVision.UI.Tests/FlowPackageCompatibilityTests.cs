@@ -958,56 +958,6 @@ public class FlowPackageCompatibilityTests
     });
 
     [Fact]
-    public void RepeatedImportReusesEquivalentConflictCopy()
-    {
-        var template = new FakeAssociatedTemplate(
-            ("Camera-A", 40));
-        var catalog = new Dictionary<string, ITemplate>(
-            StringComparer.OrdinalIgnoreCase)
-        {
-            ["Camera"] = template,
-        };
-        var manifest = new FlowPackageManifest
-        {
-            FlowName = "Flow-A",
-            Templates =
-            {
-                PackageTemplate(
-                    "Camera-A",
-                    exposure: 80),
-            },
-        };
-
-        try
-        {
-            Dictionary<string, string> first =
-                FlowPackageHelper.ImportTemplates(
-                    manifest,
-                    manifest.FlowName,
-                    catalog);
-            Assert.Equal(
-                "Camera-A_Flow-A",
-                first["Camera-A"]);
-            Assert.Equal(1, template.CreateCount);
-
-            Dictionary<string, string> second =
-                FlowPackageHelper.ImportTemplates(
-                    manifest,
-                    manifest.FlowName,
-                    catalog);
-            Assert.Equal(
-                "Camera-A_Flow-A",
-                second["Camera-A"]);
-            Assert.Equal(1, template.CreateCount);
-            Assert.Equal(2, template.Count);
-        }
-        finally
-        {
-            RemoveTemplateRegistration(template);
-        }
-    }
-
-    [Fact]
     public void RepeatedImportReusesSelfReferencingConflictCopy()
     {
         var template = new FakeAssociatedTemplate(

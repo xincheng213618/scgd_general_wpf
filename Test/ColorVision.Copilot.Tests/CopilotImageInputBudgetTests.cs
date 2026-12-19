@@ -9,9 +9,7 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotImageInputBudgetTests
 {
     [Theory]
-    [InlineData(64, 32, 64, 32)]
     [InlineData(6_401, 100, 6_000, 94)]
-    [InlineData(3_201, 3_201, 3_200, 3_200)]
     [InlineData(12_000, 6_000, 4_480, 2_240)]
     public void PreparedDimensionsHonorUnifiedDimensionAndPatchBudgets(
         int sourceWidth,

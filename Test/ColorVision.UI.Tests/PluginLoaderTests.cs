@@ -7,36 +7,6 @@ namespace ColorVision.UI.Tests
     [Collection(AssemblyDiscoveryCollection.CollectionName)]
     public sealed class PluginLoaderTests
     {
-        [Fact]
-        public void SkipOnceMatchingIsCaseInsensitive()
-        {
-            Assert.True(PluginLoader.ShouldSkipPlugin(["sPeCtRuM"], "SPECTRUM", "DifferentDirectory"));
-        }
-
-        [Fact]
-        public void ManifestPluginCanBeSkippedByManifestId()
-        {
-            Assert.True(PluginLoader.ShouldSkipPlugin(["camera.plugin"], "camera.plugin", "CameraDirectory"));
-        }
-
-        [Fact]
-        public void ManifestPluginCanBeSkippedByDirectoryName()
-        {
-            Assert.True(PluginLoader.ShouldSkipPlugin(["CameraDirectory"], "camera.plugin", "CameraDirectory"));
-        }
-
-        [Fact]
-        public void LegacyPluginCanBeSkippedByDirectoryName()
-        {
-            Assert.True(PluginLoader.ShouldSkipPlugin(["LegacyCamera"], null, "LegacyCamera"));
-        }
-
-        [Fact]
-        public void EmptySkipOnceCollectionDoesNotSkipPlugin()
-        {
-            Assert.False(PluginLoader.ShouldSkipPlugin([], "camera.plugin", "CameraDirectory"));
-        }
-
         [Theory]
         [InlineData("camera.plugin", false)]
         [InlineData("CAMERADIRECTORY", false)]
@@ -70,7 +40,11 @@ namespace ColorVision.UI.Tests
 
                 config = PluginLoaderConfig.Load(configPath);
                 Assert.True(Assert.Single(StartupRecoveryPluginScanner.Scan(plugins, null, config)).IsEnabled);
-                report = await PluginLoader.LoadPluginsCoreAsync(plugins, null, null, started.Add, config, null);
+                report = await PluginLoader.LoadPluginsCoreAsync(plugins, null, [savedKey], started.Add, config, null);
+                Assert.Equal(PluginLoadStatus.Skipped, Assert.Single(report.Results).Status);
+                Assert.Empty(started);
+
+                report = await PluginLoader.LoadPluginsCoreAsync(plugins, null, [], started.Add, config, null);
 
                 Assert.Equal("Camera.Plugin", Assert.Single(started));
                 var attempt = Assert.Single(report.Results);
@@ -121,25 +95,6 @@ namespace ColorVision.UI.Tests
             finally
             {
                 Directory.Delete(root, recursive: true);
-            }
-        }
-
-        [Fact]
-        public void PluginAssemblyAvailabilityDetectsMissingDllWithoutThrowing()
-        {
-            string pluginDirectory = Path.Combine(Path.GetTempPath(), $"ColorVisionPluginLoaderTests-{Guid.NewGuid():N}");
-            Directory.CreateDirectory(pluginDirectory);
-            try
-            {
-                string pluginDll = Path.Combine(pluginDirectory, "Camera.Plugin.dll");
-                Assert.False(PluginLoader.IsPluginAssemblyAvailable(pluginDll));
-
-                File.WriteAllBytes(pluginDll, [0, 1, 2, 3]);
-                Assert.True(PluginLoader.IsPluginAssemblyAvailable(pluginDll));
-            }
-            finally
-            {
-                Directory.Delete(pluginDirectory, recursive: true);
             }
         }
     }

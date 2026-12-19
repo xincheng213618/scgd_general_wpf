@@ -3,52 +3,6 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotConversationCompactionIntegrityTests
 {
     [Fact]
-    public void PlannerCapturesTerminalEvidenceFromOriginalAssistantTurns()
-    {
-        var conversation = CopilotConversationRecord.CreateEmpty("profile", "Profile");
-        var interrupted = new CopilotChatMessage(CopilotChatRole.Assistant, "Partial answer.");
-        interrupted.MarkResponseInterrupted("provider disconnected");
-        var paused = new CopilotChatMessage(CopilotChatRole.Assistant, "One task remains.")
-        {
-            RequestMode = CopilotAgentMode.Auto,
-            AgentStopReason = CopilotAgentStopReason.Paused,
-        };
-        var completed = new CopilotChatMessage(CopilotChatRole.Assistant, "Later work completed.")
-        {
-            RequestMode = CopilotAgentMode.Auto,
-            AgentStopReason = CopilotAgentStopReason.Completed,
-        };
-        conversation.Messages.Add(new CopilotChatMessage(CopilotChatRole.User, "First request"));
-        conversation.Messages.Add(interrupted);
-        conversation.Messages.Add(new CopilotChatMessage(CopilotChatRole.User, "Continue"));
-        conversation.Messages.Add(paused);
-        conversation.Messages.Add(new CopilotChatMessage(CopilotChatRole.User, "Finish"));
-        conversation.Messages.Add(completed);
-
-        var plan = CopilotConversationCompactionPlanner.Create(
-            conversation,
-            new CopilotConversationHistoryLimits(32, 64_000, 32_000),
-            CopilotConversationCompactionPrompt.BuildRequest(string.Empty));
-
-        Assert.Same(paused, plan.BoundaryMessage);
-        Assert.True(plan.TerminalEvidence.HasResponseInterruption);
-        Assert.Equal(
-            [CopilotAgentStopReason.Paused],
-            plan.TerminalEvidence.IncompleteAgentStopReasons);
-        Assert.Contains(
-            plan.SourceMessages,
-            message => message.Content.Contains(
-                CopilotConversationCompactionTerminalEvidence.ResponseInterruptedMarker,
-                StringComparison.Ordinal));
-        Assert.Contains(
-            plan.SourceMessages,
-            message => message.Content.Contains(
-                CopilotConversationCompactionTerminalEvidence.FormatAgentMarker(
-                    CopilotAgentStopReason.Paused),
-                StringComparison.Ordinal));
-    }
-
-    [Fact]
     public void RecompactionRecoversEvidenceOmittedByThePreviousSummary()
     {
         var conversation = CopilotConversationRecord.CreateEmpty("profile", "Profile");

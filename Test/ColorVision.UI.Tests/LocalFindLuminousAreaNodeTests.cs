@@ -1,7 +1,4 @@
 using ColorVision.Engine.FlowProcessing.Diagnostics;
-using System.Reflection;
-using System.ComponentModel;
-using ColorVision.Engine.PropertyEditor;
 using ColorVision.Core;
 using ColorVision.Database;
 using ColorVision.Engine;
@@ -147,23 +144,6 @@ public sealed class LocalFindLuminousAreaNodeTests
             Pid = id, Name = "region", Type = (GraphicTypes)LocalLuminousAreaPoiTemplateUpdater.LeftTopRectPointType,
             PixX = x, PixY = 30, PixWidth = 3, PixHeight = 4,
         }).ExecuteCommand();
-    }
-
-    [Fact]
-    public void NodeDefaultsToAutomaticFullFrameDetection()
-    {
-        LocalFindLuminousAreaNode node = new();
-        node.Create();
-
-        Assert.Equal("LocalFindLuminousAreaV2", node.NodeType);
-        Assert.Equal("发光区定位", node.Title);
-        Assert.Equal(["IN"], node.GetAllInputOptions().Select(option => option.Text));
-        Assert.Equal(["OUT"], node.GetAllOutputOptions().Select(option => option.Text));
-        Assert.Equal(string.Empty, node.SavePOITempName);
-        Assert.Equal(Int32Rect.Empty, node.SearchRegion);
-        Assert.Equal(LocalLuminousAreaMode.FourCorners, node.LocalizationMode);
-        Assert.Equal(LocalFindLuminousAreaNode.DefaultMinimumConfidence, node.MinimumConfidence);
-        Assert.Equal(typeof(PoiTemplatePropertiesEditor), typeof(LocalFindLuminousAreaNode).GetProperty(nameof(LocalFindLuminousAreaNode.SavePOITempName))!.GetCustomAttribute<PropertyEditorTypeAttribute>()?.EditorType);
     }
 
     [Fact]

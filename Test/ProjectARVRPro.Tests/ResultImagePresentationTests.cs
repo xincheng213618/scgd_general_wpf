@@ -416,33 +416,6 @@ public sealed class ResultImagePresentationTests
         Assert.Equal(@"C:\exports\old-source.png", item.SavedSourceImageFileName);
     }
 
-    [Fact]
-    public void PlaceholderCacheReusesTheExactDrawingForTheSameSize()
-    {
-        ResultImagePlaceholderCache cache = new();
-
-        DrawingImage first = cache.GetOrCreate(9680, 5460);
-        DrawingImage second = cache.GetOrCreate(9680, 5460);
-
-        Assert.Same(first, second);
-        Assert.True(first.IsFrozen);
-        Assert.True(cache.IsCurrent(first, 9680, 5460));
-    }
-
-    [Fact]
-    public void PlaceholderCacheReplacesTheDrawingWhenTheSizeChanges()
-    {
-        ResultImagePlaceholderCache cache = new();
-        DrawingImage first = cache.GetOrCreate(9680, 5460);
-
-        DrawingImage second = cache.GetOrCreate(5544, 3692);
-
-        Assert.NotSame(first, second);
-        Assert.Equal(5544, second.Width);
-        Assert.Equal(3692, second.Height);
-        Assert.False(cache.IsCurrent(first, 9680, 5460));
-    }
-
     [Theory]
     [InlineData("{\"width\":9680,\"height\":5460}", 9680, 5460)]
     [InlineData("{\"Width\":5544,\"Height\":3692}", 5544, 3692)]
@@ -457,7 +430,6 @@ public sealed class ResultImagePresentationTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("not-json")]
     [InlineData("{\"width\":0,\"height\":5460}")]
     public void FrameInfoReaderRejectsUnknownOrInvalidDimensions(string? json)

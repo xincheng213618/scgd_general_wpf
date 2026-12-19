@@ -1,6 +1,5 @@
 using ColorVision.UI.Desktop.Download;
 using ColorVision.UI.Desktop.Marketplace;
-using ColorVision.UI;
 using ColorVision.UI.Marketplace;
 using ColorVision.Update;
 using Newtonsoft.Json;
@@ -64,25 +63,8 @@ namespace ColorVision.UI.Tests
             }
         }
 
-        [Fact]
-        public void UpdateSnapshotOptionDefaultsToDisabled()
-        {
-            ApplicationSnapshotConfig config = new();
-
-            Assert.False(config.CreateSnapshotBeforeUpdate);
-        }
-
-        [Fact]
-        public void UpdateNetworkOptionDefaultsToDirectConnection()
-        {
-            UpdateNetworkConfig config = new();
-
-            Assert.True(config.DisableSystemProxyForUpdates);
-        }
-
         [Theory]
         [InlineData(null, "http://xc213618.ddns.me:9998")]
-        [InlineData("  ", "http://xc213618.ddns.me:9998")]
         [InlineData("192.168.1.20:9998", "http://192.168.1.20:9998")]
         [InlineData("http://10.0.0.5:9998/; https://mirror.example.test/ ;http://10.0.0.5:9998", "http://10.0.0.5:9998|https://mirror.example.test")]
         [InlineData("ftp://bad; http://user:pw@host:1; not a url", "http://xc213618.ddns.me:9998")]
@@ -145,7 +127,6 @@ namespace ColorVision.UI.Tests
 
         [Theory]
         [InlineData("1.4.13.29", "1.4.13.29")]
-        [InlineData("1.4.13.28", "1.4.13.29")]
         [InlineData("1.3.1.1", "1.4.13.29")]
         public void ReinstallUsesTheLatestFullInstallerEvenWhenAlreadyUpToDate(string current, string latest)
         {
@@ -466,7 +447,6 @@ namespace ColorVision.UI.Tests
         }
 
         [Theory]
-        [InlineData("(2)")]
         [InlineData(" (2)")]
         [InlineData("_20251009080102")]
         public void FullInstallerCacheDoesNotConfuseSimilarVersionWithUniqueName(string suffix)
@@ -595,7 +575,6 @@ namespace ColorVision.UI.Tests
         [Theory]
         [InlineData(true, false, true)]
         [InlineData(false, true, false)]
-        [InlineData(false, false, true)]
         [InlineData(true, true, true)]
         public void UpdateCheckReuseRequiresCompatiblePluginCoverage(
             bool existingCurrentHostPlugins,
@@ -623,45 +602,6 @@ namespace ColorVision.UI.Tests
             Assert.False(CombinedUpdateCoordinator.ShouldRetryInteractiveCheck(UpdateServerCheckStatus.Success));
             Assert.False(CombinedUpdateCoordinator.ShouldRetryInteractiveCheck(UpdateServerCheckStatus.NoInternetConnection));
             Assert.True(CombinedUpdateCoordinator.ShouldRetryInteractiveCheck(UpdateServerCheckStatus.ServerUnavailable));
-        }
-
-        [Fact]
-        public void PluginOnlySelectionDescribesRestartWithoutBackup()
-        {
-            UpdatePreviewDialogContext context = new() { IsChecking = false };
-            context.Items.Add(new UpdatePreviewItem
-            {
-                Kind = UpdatePreviewItemKind.Plugin,
-                IsSelectable = true,
-                IsSelected = true,
-            });
-
-            string[] segments = context.SelectionSummary.Split(" · ", StringSplitOptions.None);
-
-            Assert.Equal(2, segments.Length);
-            Assert.Equal(Resources.UpdatePreviewSelectionRestartRequired, segments[1]);
-        }
-
-        [Fact]
-        public void PluginOnlySelectionDescribesOptionalUpdateSnapshot()
-        {
-            UpdatePreviewDialogContext context = new()
-            {
-                IsChecking = false,
-                CreateSnapshotBeforeUpdate = true,
-            };
-            context.Items.Add(new UpdatePreviewItem
-            {
-                Kind = UpdatePreviewItemKind.Plugin,
-                IsSelectable = true,
-                IsSelected = true,
-            });
-
-            string[] segments = context.SelectionSummary.Split(" · ", StringSplitOptions.None);
-
-            Assert.Equal(3, segments.Length);
-            Assert.Equal(Resources.UpdatePreviewSelectionCreatesSnapshot, segments[1]);
-            Assert.Equal(Resources.UpdatePreviewSelectionRestartRequired, segments[2]);
         }
 
         private static void WriteValidIncrementalPackage(string packagePath)

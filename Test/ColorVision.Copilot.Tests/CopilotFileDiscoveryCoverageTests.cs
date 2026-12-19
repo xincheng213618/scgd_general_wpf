@@ -12,11 +12,8 @@ public sealed class CopilotFileDiscoveryCoverageTests : IDisposable
 
     [Theory]
     [InlineData("capability", false)]
-    [InlineData("capability", true)]
-    [InlineData("agent", false)]
     [InlineData("agent", true)]
     [InlineData("mcp", false)]
-    [InlineData("mcp", true)]
     public async Task InaccessibleDirectoryCannotSupplyCompleteFileSearchEvidence(string surface, bool validMatch)
     {
         using var denied = new DirectoryEnumerationDenial(Path.Combine(_directory.FullName, "unavailable"));

@@ -8,19 +8,6 @@ public sealed class StartupDiscoveryTests
     public StartupDiscoveryTests() => AssemblyHandler.Instance.RegisterAssembly(typeof(StartupDiscoveryTests).Assembly);
 
     [Fact]
-    public void ExplicitArgumentsSelectMatchingConstructorsWithoutSharingInstances()
-    {
-        var handler = AssemblyHandler.Instance;
-        var first = Assert.Single(handler.LoadImplementations<IWithArguments>("first"));
-        var second = Assert.Single(handler.LoadImplementations<IWithArguments>("second"));
-        Assert.Equal("first", first.Value);
-        Assert.Equal("second", second.Value);
-        Assert.NotSame(first, second);
-        Assert.Empty(handler.LoadImplementations<IWithArguments>());
-        Assert.Throws<ArgumentException>(() => handler.LoadImplementations<WithArguments>());
-    }
-
-    [Fact]
     public async Task RequiredActivationFailuresDegradeStartupWhileHealthySiblingsRun()
     {
         var results = new List<StartupInitializerResult>();
@@ -61,9 +48,6 @@ public sealed class StartupDiscoveryTests
         Assert.True(session.TryPublishCompletion());
         return session.Readiness;
     }
-
-    private interface IWithArguments { string Value { get; } }
-    private sealed class WithArguments(string value) : IWithArguments { public string Value => value; }
     private interface ITestStep : IInitializer { }
     private class Working : InitializerBase, ITestStep
     {

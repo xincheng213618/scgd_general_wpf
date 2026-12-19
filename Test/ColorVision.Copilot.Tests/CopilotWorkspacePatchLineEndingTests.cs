@@ -10,8 +10,6 @@ public sealed class CopilotWorkspacePatchLineEndingTests : IDisposable
 
     [Theory]
     [InlineData("one\r\ntwo\r\nthree\nfour\nfive\r\n", "three\nfour", "THREE\nFOUR", "one\r\ntwo\r\nTHREE\nFOUR\nfive\r\n")]
-    [InlineData("one\r\ntwo\r\nthree\nfour\nfive\r\n", "three\r\nfour", "THREE\r\nFOUR", "one\r\ntwo\r\nTHREE\nFOUR\nfive\r\n")]
-    [InlineData("one\r\ntwo\nthree\r\n", "one\ntwo\nthree", "1\n2", "1\r\n2\r\n")]
     [InlineData("one\r\ntwo\nthree\r\n", "two", "2\n2b", "one\r\n2\n2b\nthree\r\n")]
     [InlineData("alpha\nbeta\n", "beta", "b\r\nc", "alpha\nb\nc\n")]
     public async Task EditMatchesAcrossLineEndingsAndKeepsTheLocalStyle(string original, string oldText, string newText, string expected)

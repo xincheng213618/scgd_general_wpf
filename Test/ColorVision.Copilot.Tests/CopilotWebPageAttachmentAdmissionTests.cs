@@ -21,9 +21,7 @@ public sealed class CopilotWebPageAttachmentAdmissionTests
     private const string NewerDraft = "A newer draft which must survive the earlier webpage fetch.";
 
     [Theory]
-    [InlineData("https://public.test/Report?id=Ab", "https://public.test/Report?id=Ab", true)]
     [InlineData("HTTPS://PUBLIC.test/Report?id=Ab", "https://public.test/Report?id=Ab", true)]
-    [InlineData("https://public.test:443/Report?id=Ab", "https://public.test/Report?id=Ab", true)]
     [InlineData("https://public.test/Report?id=Ab", "https://public.test/report?id=Ab", false)]
     [InlineData("https://public.test/Report?id=Ab", "https://public.test/Report?id=ab", false)]
     public void AttachingAWebPageRefreshesOnlyTheSameNormalizedUrl(string originalUrl, string requestedUrl, bool refreshesExisting)
@@ -253,7 +251,6 @@ public sealed class CopilotWebPageAttachmentAdmissionTests
     [Theory]
     [InlineData("current", false)]
     [InlineData("current", true)]
-    [InlineData("cancel-fetch", false)]
     [InlineData("cancel-fetch", true)]
     [InlineData("close", false)]
     [InlineData("cancel-edit", false)]

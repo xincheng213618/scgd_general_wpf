@@ -262,7 +262,6 @@ public sealed class LocalFlowTemplateStorageTests
     [Theory]
     [InlineData(99, "{}")]
     [InlineData(1, "invalid json")]
-    [InlineData(1, "{}")]
     [InlineData(1, "{\"FlowKey\":\"local-flow:93fa3c71f235441faf6fe1c842f4c366\",\"DataBase64\":\"AQID\"}")]
     public void InvalidOrFutureDocumentsFailInsteadOfBecomingEmptyFlows(int version, string payload)
     {

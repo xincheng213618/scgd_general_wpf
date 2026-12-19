@@ -8,73 +8,6 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotChatStatePersistenceCoordinatorTests
 {
     [Fact]
-    public async Task RequestAndFlushCaptureTheCurrentStateAndPersistTheSerializedSnapshot()
-    {
-        var store = new RecordingStateStore();
-        var initialState = new CopilotChatState();
-        var currentState = initialState;
-        var savedCount = 0;
-        using var coordinator = new CopilotChatStatePersistenceCoordinator(
-            store,
-            () => currentState,
-            () => null,
-            _ => { },
-            () => Interlocked.Increment(ref savedCount));
-
-        coordinator.RequestSave();
-        var latestState = new CopilotChatState();
-        currentState = latestState;
-        await coordinator.FlushAsync().WaitAsync(TimeSpan.FromSeconds(5));
-
-        Assert.Same(latestState, store.CapturedState);
-        Assert.NotSame(initialState, store.CapturedState);
-        Assert.Equal("serialized-snapshot", store.SavedSerializedState);
-        Assert.Equal(1, savedCount);
-    }
-
-    [Fact]
-    public async Task IncrementalSnapshotCaptureRunsOnDispatcherAndPersistsAfterCompletion()
-    {
-        var dispatcherReady = new TaskCompletionSource<Dispatcher>(TaskCreationOptions.RunContinuationsAsynchronously);
-        var thread = new Thread(() =>
-        {
-            dispatcherReady.TrySetResult(Dispatcher.CurrentDispatcher);
-            Dispatcher.Run();
-        })
-        {
-            IsBackground = true,
-        };
-        thread.SetApartmentState(ApartmentState.STA);
-        thread.Start();
-
-        var dispatcher = await dispatcherReady.Task.WaitAsync(TimeSpan.FromSeconds(1));
-        var store = new RecordingStateStore(dispatcher);
-        var state = new CopilotChatState();
-        state.Conversations.Add(CopilotConversationRecord.CreateEmpty("profile", "Profile"));
-        try
-        {
-            using var coordinator = new CopilotChatStatePersistenceCoordinator(
-                store,
-                () => state,
-                () => dispatcher,
-                _ => { },
-                () => { });
-
-            coordinator.RequestSave(immediate: true);
-            await coordinator.FlushAsync().WaitAsync(TimeSpan.FromSeconds(5));
-
-            Assert.True(store.BeginSnapshotHadDispatcherAccess);
-            Assert.Equal(0, store.DirectCaptureCount);
-            Assert.Equal("serialized-snapshot", store.SavedSerializedState);
-        }
-        finally
-        {
-            dispatcher.BeginInvokeShutdown(DispatcherPriority.Send);
-            Assert.True(thread.Join(TimeSpan.FromSeconds(2)));
-        }
-    }
-
-    [Fact]
     public async Task IncrementalSnapshotSkipsASupersededCutAndPersistsTheLatestBatch()
     {
         var dispatcherReady = new TaskCompletionSource<Dispatcher>(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -90,7 +23,7 @@ public sealed class CopilotChatStatePersistenceCoordinatorTests
         thread.Start();
 
         var dispatcher = await dispatcherReady.Task.WaitAsync(TimeSpan.FromSeconds(1));
-        var store = new RecordingStateStore(dispatcher)
+        var store = new RecordingStateStore
         {
             BlockFirstIncrementalSnapshot = true,
             SerializeActualSnapshots = true,
@@ -156,7 +89,7 @@ public sealed class CopilotChatStatePersistenceCoordinatorTests
             // Force this atomic test message to exhaust the 4 ms slice without a timing assertion.
             Thread.Sleep(10);
         });
-        var store = new RecordingStateStore(dispatcher)
+        var store = new RecordingStateStore
         {
             SerializeActualSnapshots = true,
             SnapshotSerializerSettings = new JsonSerializerSettings { Converters = [converter] },
@@ -412,7 +345,6 @@ public sealed class CopilotChatStatePersistenceCoordinatorTests
 
     private sealed class RecordingStateStore : IIncrementalCopilotChatStateStore
     {
-        private readonly Dispatcher? _dispatcher;
         private readonly TaskCompletionSource _continueIncrementalSnapshot =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
         private readonly TaskCompletionSource _firstIncrementalSnapshotStarted =
@@ -430,14 +362,7 @@ public sealed class CopilotChatStatePersistenceCoordinatorTests
         private readonly TaskCompletionSource _firstAsyncSaveStarted =
             new(TaskCreationOptions.RunContinuationsAsynchronously);
 
-        public RecordingStateStore(Dispatcher? dispatcher = null)
-        {
-            _dispatcher = dispatcher;
-        }
-
         public string AttachmentDirectoryPath => string.Empty;
-
-        public CopilotChatState? CapturedState { get; private set; }
 
         public CopilotChatState? SynchronouslySavedState { get; private set; }
 
@@ -450,8 +375,6 @@ public sealed class CopilotChatStatePersistenceCoordinatorTests
         public int AsyncSaveCount { get; private set; }
 
         public int DirectCaptureCount { get; private set; }
-
-        public bool BeginSnapshotHadDispatcherAccess { get; private set; }
 
         public CopilotChatStateSnapshotCapture? FirstIncrementalCapture { get; private set; }
 
@@ -494,7 +417,6 @@ public sealed class CopilotChatStatePersistenceCoordinatorTests
         public CopilotChatStateSnapshot CaptureSnapshot(CopilotChatState state)
         {
             DirectCaptureCount++;
-            CapturedState = state;
             if (SerializeActualSnapshots)
             {
                 var capture = new CopilotChatStateSnapshotCapture(state, SnapshotSerializerSettings);
@@ -508,8 +430,6 @@ public sealed class CopilotChatStatePersistenceCoordinatorTests
 
         public CopilotChatStateSnapshotCapture BeginSnapshot(CopilotChatState state)
         {
-            CapturedState = state;
-            BeginSnapshotHadDispatcherAccess = _dispatcher?.CheckAccess() == true;
             var capture = new CopilotChatStateSnapshotCapture(state, SnapshotSerializerSettings);
             BeginSnapshotCount++;
             FirstIncrementalCapture ??= capture;

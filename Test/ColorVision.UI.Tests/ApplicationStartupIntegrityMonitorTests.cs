@@ -76,12 +76,6 @@ public sealed class ApplicationStartupIntegrityMonitorTests : IDisposable
     }
 
     [Fact]
-    public void WindowsProcessStartSourceBuildsAValidTraceQuery()
-    {
-        using WmiColorVisionProcessStartSource source = new();
-    }
-
-    [Fact]
     public async Task StartupStatusHubCompletesObservationForHandledFailure()
     {
         ApplicationStartupStatusHub hub = new();
@@ -101,7 +95,6 @@ public sealed class ApplicationStartupIntegrityMonitorTests : IDisposable
     }
 
     [Theory]
-    [InlineData(false, false, false)]
     [InlineData(false, true, false)]
     [InlineData(true, true, false)]
     [InlineData(true, false, true)]

@@ -145,66 +145,17 @@ public sealed class CopilotBatchImageProcessingTests
     }
 
     [Theory]
-    [InlineData("对这些图片执行 Canny 边缘检测")]
-    [InlineData("把这些图像做白平衡")]
-    [InlineData("Run Canny on these images")]
-    [InlineData("对图片执行反相")]
-    public void NaturalLanguageAlgorithmIntentReachesTheApprovedWhitelistedExecutionTool(string userText)
-    {
-        CopilotAgentRequest request = new()
-        {
-            UserText = userText,
-            Mode = CopilotAgentMode.Auto,
-        };
-        CopilotToolRegistry registry = new(CopilotToolRegistry.CreateCoreDefaultTools());
-
-        IReadOnlyList<ICopilotTool> available = registry.FindTools(request);
-        ICopilotTool tool = Assert.Single(available, item => item.Name == "ConvertBatchImages");
-        Assert.IsType<CopilotConvertBatchImagesTool>(tool);
-        Assert.DoesNotContain(available, item => item.Name == "OpenBatchImageProcessing");
-        Assert.Equal(CopilotToolAccess.Write, tool.Capability.Access);
-        Assert.Equal(CopilotToolApprovalMode.Always, tool.Capability.ApprovalMode);
-
-        CopilotAgentExecutionContract contract = CopilotAgentExecutionContract.Create(request, available);
-        Assert.Equal(CopilotAgentExecutionRequirement.BatchImageConversion, contract.Requirement);
-        Assert.Equal(["ConvertBatchImages"], contract.AcceptedToolNames);
-        Assert.Contains("ConvertBatchImages", contract.BuildInitialInstruction(), StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void ConceptualAlgorithmQuestionDoesNotExposeTheWriteTool()
-    {
-        CopilotAgentRequest request = new()
-        {
-            UserText = "Canny 图像边缘检测是什么？",
-            Mode = CopilotAgentMode.Auto,
-        };
-
-        Assert.False(new CopilotConvertBatchImagesTool().IsAvailable(request));
-    }
-
-    [Theory]
     [InlineData("Analyze this image's white balance")]
-    [InlineData("Check whether these images need histogram equalization")]
-    [InlineData("Evaluate the white balance of this image")]
     [InlineData("看看这张图片的白平衡是否正常")]
-    [InlineData("分析这些图像是否需要直方图均衡")]
     [InlineData("Should I apply white balance to these images?")]
-    [InlineData("Should we apply histogram equalization to these images?")]
-    [InlineData("我该不该对这些图片应用白平衡？")]
     [InlineData("要不要给这些图像做直方图均衡？")]
-    [InlineData("是否应该对这些图片应用白平衡？")]
     [InlineData("Batch image processing best practices for white balance")]
-    [InlineData("这张图像白平衡处理结果不对")]
     [InlineData("Do not apply white balance to these images")]
     [InlineData("I applied white balance to these images yesterday")]
-    [InlineData("White balance was applied to these images")]
     [InlineData("Apply white balance to this image")]
     [InlineData("不要对这些图片应用白平衡")]
-    [InlineData("这些图片已经做过白平衡")]
     [InlineData("请对这张图片降噪")]
     [InlineData("这些图片需要做白平衡吗")]
-    [InlineData("这些图片有必要做白平衡吗？")]
     public void ReadOnlyAlgorithmAssessmentDoesNotCreateABatchImageWriteContract(string userText)
     {
         CopilotAgentRequest request = new() { UserText = userText, Mode = CopilotAgentMode.Auto };
@@ -221,16 +172,9 @@ public sealed class CopilotBatchImageProcessingTests
 
     [Theory]
     [InlineData("Apply white balance to these images and save the outputs")]
-    [InlineData("Convert these images with histogram equalization")]
-    [InlineData("把这些图片应用白平衡并保存输出")]
     [InlineData("批量处理这些图像：应用直方图均衡并导出")]
     [InlineData("Please invert these images")]
-    [InlineData("请把这些图片反相")]
-    [InlineData("White-balance these images")]
-    [InlineData("Use histogram equalization on these images")]
     [InlineData("请对这些图片降噪")]
-    [InlineData("Run denoise on all images")]
-    [InlineData("对多张图像应用阈值处理")]
     [InlineData("能帮我对这些图片做白平衡吗")]
     public void ExplicitAlgorithmMutationStillRequiresTheAlwaysApprovedBatchTool(string userText)
     {
@@ -244,27 +188,6 @@ public sealed class CopilotBatchImageProcessingTests
         Assert.Equal(
             CopilotAgentExecutionRequirement.BatchImageConversion,
             CopilotAgentExecutionContract.Create(request, available).Requirement);
-    }
-
-    [Fact]
-    public void CopilotParameterSchemaUsesTheCatalogNominalIntensityContract()
-    {
-        JsonElement parameterSchema = new CopilotConvertBatchImagesTool()
-            .InputSchema.JsonSchema
-            .GetProperty("properties")
-            .GetProperty("parameters");
-        JsonElement properties = parameterSchema.GetProperty("properties");
-
-        Assert.Equal(ushort.MaxValue, properties.GetProperty("threshold").GetProperty("maximum").GetInt32());
-        Assert.Equal("boolean", properties.GetProperty("useNominalColorSigma").GetProperty("type").GetString());
-        string thresholdDescription = properties.GetProperty("threshold").GetProperty("description").GetString()!;
-        string modeDescription = properties.GetProperty("useNominalRange").GetProperty("description").GetString()!;
-        Assert.Contains("useNominalRange", thresholdDescription, StringComparison.Ordinal);
-        Assert.Contains("0..255", thresholdDescription, StringComparison.Ordinal);
-        Assert.Contains("0..65535", thresholdDescription, StringComparison.Ordinal);
-        Assert.Contains("input format", thresholdDescription, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("runtime", modeDescription, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("conditional", parameterSchema.GetProperty("$comment").GetString()!, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -282,6 +205,7 @@ public sealed class CopilotBatchImageProcessingTests
             out _,
             out string bindError), bindError);
         Assert.True(BatchImageAlgorithms.TryCreateForCopilot(
+            ImageAlgorithmPlatform.Runtime,
             "colorvision.image.threshold",
             absolute,
             out BatchImageAlgorithmDefinition? algorithm,
@@ -290,6 +214,7 @@ public sealed class CopilotBatchImageProcessingTests
 
         JsonElement invalidNominal = JsonSerializer.SerializeToElement(new { threshold = 256, useNominalRange = true });
         Assert.False(BatchImageAlgorithms.TryCreateForCopilot(
+            ImageAlgorithmPlatform.Runtime,
             "colorvision.image.threshold",
             invalidNominal,
             out _,

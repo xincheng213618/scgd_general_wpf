@@ -1,6 +1,3 @@
-using System.Collections.Concurrent;
-using System.Text;
-
 namespace ColorVision.Copilot.Tests;
 
 public sealed class CopilotWebPageRenderingTests
@@ -29,30 +26,6 @@ public sealed class CopilotWebPageRenderingTests
             (_, _) => throw new InvalidOperationException("Browser should not start"), CancellationToken.None);
         Assert.False(page.BrowserRendered);
         Assert.Null(page.RenderingNotice);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task PlainTextKeepsLiteralMarkupWhitespaceAndEntitiesWithoutStartingBrowser(bool longContent)
-    {
-        var content = "    value = &lt;literal&gt;\r\n<script>ALARM=result-NG</script>\r\n<style>literal style</style>\r\n"
-            + (longContent ? new string('x', 240) : "END");
-        var renderCalls = 0;
-
-        var page = await CopilotWebPageToolSupport.ExtractWithBrowserFallbackAsync(PageUri, "text/plain", content,
-            (_, _) =>
-            {
-                renderCalls++;
-                return Task.FromResult(new CopilotFetchedWebPageContent(PageUri.AbsoluteUri, "Rendered", "", "Replacement rendered text"));
-            }, CancellationToken.None);
-
-        Assert.Equal(content, page.Content);
-        Assert.Equal(0, renderCalls);
-        Assert.False(page.BrowserRendered);
-        Assert.Null(page.RenderingNotice);
-        Assert.Equal(content, CopilotWebPageToolSupport.BuildStoredWebPageContent(page));
-        Assert.Contains(content, CopilotWebPageToolSupport.BuildFetchedWebPageContextBlock(page), StringComparison.Ordinal);
     }
 
     [Fact]

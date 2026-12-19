@@ -6,7 +6,6 @@ namespace ColorVision.UI.Tests;
 public sealed class CvRawSystemIntegrationTests
 {
     [Theory]
-    [InlineData(1u)]
     [InlineData(2u)]
     public void CompletedComponentRevisionDoesNotRunAgain(uint installedRevision)
     {

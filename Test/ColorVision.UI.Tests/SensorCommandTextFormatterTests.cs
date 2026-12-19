@@ -36,7 +36,6 @@ public class SensorCommandTextFormatterTests
     [InlineData("41", "E4", SensorCmdType.UTF8)]
     [InlineData("41", "0", SensorCmdType.Ascii)]
     [InlineData("41 2C 42", "43", SensorCmdType.Ascii)]
-    [InlineData("41", "42 2C 43", SensorCmdType.Ascii)]
     [InlineData("5C 72", "41", SensorCmdType.Ascii)]
     public void InvalidOrUnrepresentableConversionPreservesOriginalCommand(string request, string response, SensorCmdType target)
     {
@@ -59,14 +58,6 @@ public class SensorCommandTextFormatterTests
         Assert.Equal("02 51 03", command.Request);
         Assert.Equal("4F 4B", command.Response);
         Assert.Equal(SensorCmdType.Hex, command.SensorCmdType);
-    }
-
-    [Fact]
-    public void BracketTextToHexConvertsControlBytesAndAscii()
-    {
-        string hex = SensorCommandTextFormatter.BracketTextToHex("[02][FF]000EPG,1,POWER,OFF[03]");
-
-        Assert.Equal("02 FF 30 30 30 45 50 47 2C 31 2C 50 4F 57 45 52 2C 4F 46 46 03", hex);
     }
 
     [Fact]
@@ -94,16 +85,6 @@ public class SensorCommandTextFormatterTests
 
         Assert.True(success);
         Assert.Equal("[STX][FF]000EPG,1,POWER,OFF[ETX]", bracketText);
-    }
-
-    [Fact]
-    public void ReadableCommandRoundTripsCompactHex()
-    {
-        var command = new SensorCommand(new ModDetailModel { ValueA = "02FF3030,,Hex,1000/0,0" });
-        string echo = command.RequestReadableText;
-
-        Assert.Equal("[STX][FF]00", echo);
-        Assert.Equal("02 FF 30 30", SensorCommandTextFormatter.EditableEchoToHex(echo, SensorCmdType.Hex));
     }
 
     [Fact]

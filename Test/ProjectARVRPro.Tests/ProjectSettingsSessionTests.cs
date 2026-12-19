@@ -282,7 +282,9 @@ public sealed class ProjectSettingsSessionTests
         Assert.Equal(2, saves);
         session.Results.CodeDateFormat = "yyyyMMdd";
         session.SaveChange(session.Results, nameof(results.CodeDateFormat), () => saves++);
-        Assert.False(session.HasChanges);
+        Assert.Equal("yyyyMMdd", results.CodeDateFormat);
+        session.Save(() => saves++);
+        Assert.Equal(3, saves);
     }
 
     [Fact]
@@ -298,6 +300,7 @@ public sealed class ProjectSettingsSessionTests
         session.SaveChange(session.Results, nameof(results.IsSaveCsv), () => saves++);
         Assert.Equal(1, saves);
         Assert.Equal(SourceImageFormat.TIFF, results.SourceExportFormat);
-        Assert.False(session.HasChanges);
+        session.Save(() => saves++);
+        Assert.Equal(1, saves);
     }
 }

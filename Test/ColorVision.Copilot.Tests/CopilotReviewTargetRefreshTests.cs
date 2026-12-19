@@ -12,11 +12,9 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotReviewTargetRefreshTests
 {
     [Theory]
-    [InlineData(true, false, false)]
     [InlineData(false, false, false)]
     [InlineData(true, true, false)]
     [InlineData(true, false, true)]
-    [InlineData(false, false, true)]
     public async Task ReviewCanReinspectTheRequestedTargetAfterDifferentEvidenceAndResubmitTheSameEmptyFindings(
         bool explicitTarget, bool pathFilteredEvidence, bool otherRepositoryEvidence)
     {

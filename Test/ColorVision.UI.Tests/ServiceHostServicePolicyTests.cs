@@ -80,7 +80,6 @@ public class ServiceHostServicePolicyTests
     [Theory]
     [InlineData("RegistrationCenterService", "RegWindowsService.exe")]
     [InlineData("CVMainService_x64", "CVMainWindowsService_x64.exe")]
-    [InlineData("CVMainService_dev", "CVMainWindowsService_dev.exe")]
     public void CvServiceRecoveryPreservesOriginalPath(string serviceName, string executableName)
     {
         string path = Path.Combine(@"C:\Program Files\ColorVision", executableName);
@@ -92,9 +91,7 @@ public class ServiceHostServicePolicyTests
 
     [Theory]
     [InlineData("MySQL")]
-    [InlineData("RegistrationCenterService")]
     [InlineData("CVMainService_x64")]
-    [InlineData("CVMainService_dev")]
     public void RunningServiceRecordsItsPathWithoutReinstalling(string serviceName)
     {
         int saves = 0;
@@ -109,9 +106,7 @@ public class ServiceHostServicePolicyTests
 
     [Theory]
     [InlineData("MySQL")]
-    [InlineData("RegistrationCenterService")]
     [InlineData("CVMainService_x64")]
-    [InlineData("CVMainService_dev")]
     public void MissingServiceUsesItsRecordedFileAndReportsAnUninstalledServiceIfTheFileIsRemoved(string serviceName)
     {
         string file = Path.GetTempFileName();

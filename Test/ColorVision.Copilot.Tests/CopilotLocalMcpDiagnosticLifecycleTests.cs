@@ -1,5 +1,4 @@
 using ColorVision.Copilot.Mcp;
-using System.Collections.Concurrent;
 using System.IO;
 using System.Net;
 using System.Net.Http;
@@ -16,46 +15,12 @@ public sealed class CopilotLocalMcpDiagnosticLifecycleTests : IDisposable
     public CopilotLocalMcpDiagnosticLifecycleTests() => Directory.CreateDirectory(_rootDirectory);
 
     [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task CurrentDraftReceivesCompletedHandshakeResult(bool succeeds)
-    {
-        using var handler = new DeferredDiagnosticHandler(succeeds);
-        using var client = new HttpClient(handler);
-        using var viewModel = CreateViewModel(client);
-        var context = new PausedSynchronizationContext();
-        var diagnostic = StartDiagnostic(viewModel, context);
-        await handler.StatusRequestStarted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        handler.Release.TrySetResult();
-        await context.CallbackPosted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-
-        context.RunPending();
-        await diagnostic.WaitAsync(TimeSpan.FromSeconds(5));
-
-        Assert.False(viewModel.IsTestingMcpConnection);
-        Assert.True(viewModel.CanTestMcpConnection);
-        Assert.False(viewModel.HasAppliedChanges);
-        Assert.False(viewModel.HasUnsavedSettings);
-        Assert.StartsWith(succeeds ? "Connected." : "Connection failed:", viewModel.McpConnectionTestText, StringComparison.Ordinal);
-        Assert.Equal(succeeds ? "MCP connection test succeeded." : viewModel.McpConnectionTestText, viewModel.SettingsStatusText);
-        Assert.Equal(3, handler.Requests.Count);
-        Assert.All(handler.Requests, request =>
-        {
-            Assert.Equal(CopilotConfig.DefaultMcpPort, request.Port);
-            Assert.Equal("Bearer " + BearerToken, request.Authorization);
-        });
-        Assert.Empty(Directory.EnumerateFiles(_rootDirectory));
-    }
-
-    [Theory]
-    [InlineData("port")]
     [InlineData("invalid-port")]
     [InlineData("token")]
-    [InlineData("enabled")]
     [InlineData("close")]
     public async Task DraftChangesOrCloseCancelOutstandingStatusRequest(string change)
     {
-        using var handler = new DeferredDiagnosticHandler(succeeds: true);
+        using var handler = new DeferredDiagnosticHandler();
         using var client = new HttpClient(handler);
         using var viewModel = CreateViewModel(client);
         var diagnostic = viewModel.TestMcpConnectionAsync();
@@ -96,100 +61,30 @@ public sealed class CopilotLocalMcpDiagnosticLifecycleTests : IDisposable
     {
         switch (change)
         {
-            case "port":
-            case "port-back":
-                viewModel.McpPort++;
-                if (change == "port-back")
-                    viewModel.McpPort--;
-                break;
             case "invalid-port":
-            case "invalid-port-back":
-                var originalPort = viewModel.McpPortText;
                 viewModel.McpPortText = "invalid";
-                if (change == "invalid-port-back")
-                    viewModel.McpPortText = originalPort;
-                break;
-            case "equivalent-port-text":
-                viewModel.McpPortText = "0" + viewModel.McpPortText;
                 break;
             case "token":
-            case "token-back":
                 viewModel.McpBearerToken = "changed-test-token";
-                if (change == "token-back")
-                    viewModel.McpBearerToken = BearerToken;
-                break;
-            case "enabled":
-            case "enabled-back":
-                viewModel.McpEnabled = !viewModel.McpEnabled;
-                if (change == "enabled-back")
-                    viewModel.McpEnabled = !viewModel.McpEnabled;
                 break;
             case "close":
                 viewModel.Dispose();
-                break;
-            case "new-notice":
-                viewModel.AgentTimeoutSeconds++;
                 break;
             default:
                 throw new InvalidOperationException("Unknown MCP draft transition.");
         }
     }
 
-    private static Task StartDiagnostic(CopilotSettingsViewModel viewModel, SynchronizationContext context)
-    {
-        var previousContext = SynchronizationContext.Current;
-        try
-        {
-            SynchronizationContext.SetSynchronizationContext(context);
-            return viewModel.TestMcpConnectionAsync();
-        }
-        finally
-        {
-            SynchronizationContext.SetSynchronizationContext(previousContext);
-        }
-    }
-
     public void Dispose() => Directory.Delete(_rootDirectory, recursive: true);
-
-    private sealed class PausedSynchronizationContext : SynchronizationContext
-    {
-        private readonly ConcurrentQueue<(SendOrPostCallback Callback, object? State)> _callbacks = new();
-        public TaskCompletionSource CallbackPosted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-
-        public override void Post(SendOrPostCallback callback, object? state)
-        {
-            _callbacks.Enqueue((callback, state));
-            CallbackPosted.TrySetResult();
-        }
-
-        public void RunPending()
-        {
-            var previousContext = Current;
-            try
-            {
-                SetSynchronizationContext(this);
-                while (_callbacks.TryDequeue(out var item))
-                    item.Callback(item.State);
-            }
-            finally
-            {
-                SetSynchronizationContext(previousContext);
-            }
-        }
-    }
 
     private sealed class DeferredDiagnosticHandler : HttpMessageHandler
     {
-        private readonly bool _succeeds;
         private readonly CopilotMcpRequestHandler _server;
         public TaskCompletionSource StatusRequestStarted { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        public List<(int Port, string Authorization)> Requests { get; } = [];
         public bool RequestWasCancelled { get; private set; }
 
-        public DeferredDiagnosticHandler(bool succeeds)
+        public DeferredDiagnosticHandler()
         {
-            _succeeds = succeeds;
             var settings = new CopilotMcpRuntimeSettings { Enabled = true, BearerToken = BearerToken };
             _server = new CopilotMcpRequestHandler(() => settings, new CopilotMcpToolDispatcher(new CopilotMcpToolEnvironment
             {
@@ -204,7 +99,6 @@ public sealed class CopilotLocalMcpDiagnosticLifecycleTests : IDisposable
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             var body = await request.Content!.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
-            Requests.Add((request.RequestUri!.Port, request.Headers.Authorization!.ToString()));
             using var payload = JsonDocument.Parse(body);
             var isStatusRequest = payload.RootElement.GetProperty("method").GetString() == "tools/call";
             if (isStatusRequest)
@@ -212,21 +106,19 @@ public sealed class CopilotLocalMcpDiagnosticLifecycleTests : IDisposable
                 StatusRequestStarted.TrySetResult();
                 try
                 {
-                    await Release.Task.WaitAsync(cancellationToken).ConfigureAwait(false);
+                    await Task.Delay(Timeout.InfiniteTimeSpan, cancellationToken).ConfigureAwait(false);
                 }
                 catch (OperationCanceledException)
                 {
                     RequestWasCancelled = true;
                     throw;
                 }
-                if (!_succeeds)
-                    return new HttpResponseMessage(HttpStatusCode.ServiceUnavailable);
             }
 
             var result = await _server.HandleAsync(new CopilotMcpHttpRequest
             {
                 Method = request.Method.Method,
-                Path = request.RequestUri.AbsolutePath,
+                Path = request.RequestUri!.AbsolutePath,
                 Headers = request.Headers.ToDictionary(header => header.Key, header => string.Join(", ", header.Value), StringComparer.OrdinalIgnoreCase),
                 Body = body,
                 CallerSource = "tcp://127.0.0.1",

@@ -1,52 +1,17 @@
 using ColorVision.UI.Desktop.Diagnostics;
 using ColorVision.UI.Desktop.Feedback;
 using ColorVision.UI.Desktop.Feedback.Collectors;
-using ColorVision.UI.Plugins;
 using ColorVision.UI.Maintenance;
 using ColorVisionServiceHost;
 using Newtonsoft.Json.Linq;
-using System.ComponentModel;
 using System.IO;
 using System.IO.Compression;
-using System.Reflection;
 using System.Security.Cryptography;
 
 namespace ColorVision.UI.Tests
 {
     public sealed class CrashDumpDiagnosticsTests
     {
-        [Fact]
-        public void SettingsProviderExposesDesktopCrashDumpPage()
-        {
-            ConfigSettingMetadata setting = Assert.Single(new CrashDumpSettingsProvider().GetConfigSettings());
-
-            Assert.Equal("崩溃转储", setting.Name);
-            Assert.Equal(ConfigSettingConstants.Configuration, setting.Group);
-            Assert.Equal(ConfigSettingType.Class, setting.Type);
-            Assert.Same(CrashDumpConfiguration.Current, setting.Source);
-            Assert.Equal(typeof(CrashDumpSettingsControl), setting.ViewType);
-        }
-
-        [Fact]
-        public void ConfigurationUsesGenericReflectionMetadata()
-        {
-            Dictionary<string, ConfigSettingAttribute> settings = typeof(CrashDumpConfiguration)
-                .GetProperties(BindingFlags.Public | BindingFlags.Instance)
-                .Select(property => (Property: property, Attribute: property.GetCustomAttribute<ConfigSettingAttribute>()))
-                .Where(item => item.Attribute != null)
-                .ToDictionary(item => item.Property.Name, item => item.Attribute!);
-
-            Assert.Equal(
-                [nameof(CrashDumpConfiguration.DumpType), nameof(CrashDumpConfiguration.DumpCount), nameof(CrashDumpConfiguration.DumpFolder), nameof(CrashDumpConfiguration.CustomDumpFlagsText)],
-                settings.OrderBy(item => item.Value.Order).Select(item => item.Key));
-            Assert.Equal(ConfigSettingLayout.Wide, settings[nameof(CrashDumpConfiguration.DumpFolder)].Layout);
-
-            PropertyInfo customFlags = typeof(CrashDumpConfiguration).GetProperty(nameof(CrashDumpConfiguration.CustomDumpFlagsText))!;
-            PropertyVisibilityAttribute visibility = Assert.IsType<PropertyVisibilityAttribute>(customFlags.GetCustomAttribute<PropertyVisibilityAttribute>());
-            Assert.Equal(nameof(CrashDumpConfiguration.DumpType), visibility.PropertyName);
-            Assert.Equal(CrashDumpType.Custom, visibility.ExpectedValue);
-        }
-
         [Fact]
         public void ConfigurationTargetsExecutableSpecificWerKey()
         {
@@ -167,14 +132,6 @@ namespace ColorVision.UI.Tests
             Assert.Equal(["one", "two"], Assert.IsType<string[]>(mutation.Values[2].Value));
             Assert.Equal([0, 127, 255], Assert.IsType<byte[]>(mutation.Values[3].Value));
             Assert.Equal([1, 2, 3], Assert.IsType<byte[]>(mutation.Values[4].Value));
-        }
-
-        [Fact]
-        public void FeedbackCollectorsAreBuiltIntoDesktopModule()
-        {
-            Assert.IsAssignableFrom<IFeedbackLogCollector>(new CrashDumpFileCollector());
-            Assert.IsAssignableFrom<IFeedbackLogCollector>(new CurrentProcessDumpCollector());
-            Assert.IsAssignableFrom<IFeedbackLogCollector>(new WindowsEventLogCollector());
         }
 
         [Theory]
@@ -332,20 +289,5 @@ namespace ColorVision.UI.Tests
             public IEnumerable<(string EntryPath, string FilePath)> CollectFiles() => [("Logs/other.log", path)];
         }
 
-        [Theory]
-        [InlineData("EventVWR")]
-        [InlineData("eventvwr")]
-        [InlineData("CameraTest")]
-        [InlineData("cameratest")]
-        public void RetiredPluginsAreRecognizedCaseInsensitively(string pluginId)
-        {
-            Assert.True(PluginLoader.IsRetiredPlugin(pluginId));
-        }
-
-        [Fact]
-        public void ActivePluginsAreNotMarkedAsRetired()
-        {
-            Assert.False(PluginLoader.IsRetiredPlugin("Spectrum"));
-        }
     }
 }

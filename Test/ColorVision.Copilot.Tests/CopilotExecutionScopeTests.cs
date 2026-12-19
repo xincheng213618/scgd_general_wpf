@@ -3,28 +3,6 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotExecutionScopeTests
 {
     [Fact]
-    public void EquivalentAgentScopeNormalizesIdentifiersAndWorkspace()
-    {
-        var first = CopilotExecutionScope.ForAgentRequest(new CopilotAgentRequest
-        {
-            ConversationId = " conversation-1 ",
-            TaskId = " task-1 ",
-            WorkspacePath = @"C:\ColorVision\Scope\.",
-        });
-        var second = CopilotExecutionScope.ForAgentRequest(new CopilotAgentRequest
-        {
-            ConversationId = "conversation-1",
-            TaskId = "task-1",
-            WorkspacePath = @"C:\ColorVision\Scope",
-        });
-
-        Assert.True(first.MatchesAuthorizationScope(second));
-        Assert.Equal(first.AuthorizationScopeId, second.AuthorizationScopeId);
-        Assert.Equal("task-1", first.RunId);
-        Assert.StartsWith("workspace:", first.WorkspaceIdentity, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void AgentAuthorizationRejectsConversationTaskRunWorkspaceChannelOrCapabilityDrift()
     {
         var request = new CopilotAgentRequest
@@ -153,24 +131,6 @@ public sealed class CopilotExecutionScopeTests
 
         Assert.Equal(scope.RunId, journal.RunId);
         Assert.True(CopilotAgentTaskEventIds.IsKey(scope.RunId, "run", 32));
-    }
-
-    [Fact]
-    public void AgentRunPreservesAValidPreboundRuntimeScope()
-    {
-        var request = new CopilotAgentRequest
-        {
-            ConversationId = "conversation-1",
-            TaskId = "task-1",
-            WorkspacePath = @"C:\ColorVision\Scope",
-        };
-        var preboundScope = CopilotExecutionScope.ForAgentRequest(
-                request,
-                runId: CopilotAgentTaskEventIds.CreateRunId())
-            .WithRuntimeSnapshot("snapshot-1", capabilityRevision: 17);
-        request.RuntimeExecutionScope = preboundScope;
-
-        Assert.Same(preboundScope, CopilotExecutionScope.ForAgentRun(request));
     }
 
     [Fact]

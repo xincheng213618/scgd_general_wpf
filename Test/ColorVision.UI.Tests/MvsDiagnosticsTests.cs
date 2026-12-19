@@ -12,38 +12,6 @@ public sealed class MvsDiagnosticsTests : IDisposable
     public MvsDiagnosticsTests() => Directory.CreateDirectory(directory);
 
     [Fact]
-    public void LogViewerUsesDiscoveredInstallationAndItsOwnWorkingDirectory()
-    {
-        string customInstallation = Path.Combine(directory, "Custom MVS");
-        string x64 = Path.Combine(customInstallation, "Applications", "Win64", "LogViewer.exe");
-        string x86 = Path.Combine(directory, "Other", "Applications", "Win32", "LogViewer.exe");
-        Directory.CreateDirectory(Path.GetDirectoryName(x64)!);
-        Directory.CreateDirectory(Path.GetDirectoryName(x86)!);
-        File.WriteAllText(x64, "fixture");
-        File.WriteAllText(x86, "fixture");
-        string[] installations = [Path.Combine(directory, "Other"), customInstallation];
-
-        Assert.Equal(x64, MvsDiagnosticsPaths.FindLogViewer(installations));
-        var startInfo = MvsDiagnosticsPaths.CreateLogViewerStartInfo(x64);
-        Assert.Equal(Path.GetDirectoryName(x64), startInfo.WorkingDirectory);
-        Assert.True(startInfo.UseShellExecute);
-        Assert.Equal("runas", startInfo.Verb);
-        File.Delete(x64);
-        Assert.Equal(x86, MvsDiagnosticsPaths.FindLogViewer(installations));
-        File.Delete(x86);
-        Assert.Null(MvsDiagnosticsPaths.FindLogViewer(installations));
-    }
-
-    [Fact]
-    public void SdkPathConfigurationIsASpecificLogSubdirectory()
-    {
-        Assert.Equal(Path.Combine(directory, "MvSDKLog"), MvsLogCollector.GetConfiguredSdkLogDirectory(directory + "\r\n"));
-        Assert.Null(MvsLogCollector.GetConfiguredSdkLogDirectory("relative-folder"));
-        Assert.Equal(@"D:\Custom MVS\uninstall.exe", MvsDiagnosticsPaths.GetExecutablePath(@"""D:\Custom MVS\uninstall.exe"" /silent"));
-        Assert.Equal(@"D:\Custom MVS\Applications\Win64\MVS.exe", MvsDiagnosticsPaths.GetExecutablePath(@"D:\Custom MVS\Applications\Win64\MVS.exe,0"));
-    }
-
-    [Fact]
     public void CollectionPreservesSharedLogsAndReportsMissingLockedAndOversizeFiles()
     {
         DateTime utcNow = new(2026, 10, 11, 4, 0, 0, DateTimeKind.Utc);

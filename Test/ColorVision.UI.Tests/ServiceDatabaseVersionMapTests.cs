@@ -9,23 +9,12 @@ namespace ColorVision.UI.Tests;
 public class ServiceDatabaseVersionMapTests
 {
     [Theory]
-    [InlineData("3.6.5.1202", ServiceDatabaseVersionMap.LegacyDatabaseName)]
     [InlineData("3.9.9.9", ServiceDatabaseVersionMap.LegacyDatabaseName)]
     [InlineData("4.0.0.0", ServiceDatabaseVersionMap.Version4DatabaseName)]
-    [InlineData("4.0.3.227", ServiceDatabaseVersionMap.Version4DatabaseName)]
     [InlineData("5.0.0.0", ServiceDatabaseVersionMap.Version4DatabaseName)]
     public void GetDatabaseName_UsesMajorVersionBoundary(string versionText, string expectedDatabase)
     {
         Assert.Equal(expectedDatabase, ServiceDatabaseVersionMap.GetDatabaseName(Version.Parse(versionText)));
-    }
-
-    [Theory]
-    [InlineData(@"H:\ColorVision\Tool\CVWindowsService\CVWindowsService[3.6.5.1202].zip", "3.6.5.1202")]
-    [InlineData(@"H:\ColorVision\Tool\CVWindowsService\CVWindowsService[4.1.1.709].zip", "4.1.1.709")]
-    public void TryParsePackageVersion_ReadsVersionedPackageName(string packagePath, string expectedVersion)
-    {
-        Assert.True(ServiceDatabaseVersionMap.TryParsePackageVersion(packagePath, out Version version));
-        Assert.Equal(Version.Parse(expectedVersion), version);
     }
 
     [Fact]

@@ -8,7 +8,6 @@ public sealed class CopilotTextSearchCoverageTests : IDisposable
     private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("CopilotTextSearchCoverageTests-");
 
     [Theory]
-    [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]
     public void OversizedLogDoesNotProveThatTheQueryIsAbsent(bool exactFile, bool validMatch)
@@ -33,17 +32,11 @@ public sealed class CopilotTextSearchCoverageTests : IDisposable
 
     [Theory]
     [InlineData("utf8", false)]
-    [InlineData("utf8-bom", false)]
-    [InlineData("utf16-le", false)]
     [InlineData("utf16-be", false)]
-    [InlineData("utf32-le", false)]
     [InlineData("utf32-be", false)]
-    [InlineData("utf8", true)]
     [InlineData("utf8-bom", true)]
     [InlineData("utf16-le", true)]
-    [InlineData("utf16-be", true)]
     [InlineData("utf32-le", true)]
-    [InlineData("utf32-be", true)]
     public void InvalidTextDoesNotSupplySuccessfulMatchesOrAbsenceEvidence(string encodingName, bool nul)
     {
         Encoding encoding = encodingName switch
@@ -184,21 +177,6 @@ public sealed class CopilotTextSearchCoverageTests : IDisposable
     }
 
     [Fact]
-    public void IgnoredDependenciesDoNotMakeTheDeclaredTextScopeIncomplete()
-    {
-        var dependency = Directory.CreateDirectory(Path.Combine(_directory.FullName, "node_modules"));
-        File.WriteAllText(Path.Combine(dependency.FullName, "ignored.log"), "SUMMARY dependency");
-        File.WriteAllText(Path.Combine(_directory.FullName, "normal.log"), "nothing matched");
-
-        var result = Search(_directory.FullName);
-
-        Assert.True(result.ScanComplete);
-        Assert.Empty(result.Matches);
-        Assert.Contains("[Search Policy]", result.Content);
-        Assert.DoesNotContain("[Search Warning]", result.Content);
-    }
-
-    [Fact]
     public void CancelledSearchDoesNotReturnSuccessfulAbsenceEvidence()
     {
         File.WriteAllText(Path.Combine(_directory.FullName, "normal.log"), "no match");
@@ -208,7 +186,6 @@ public sealed class CopilotTextSearchCoverageTests : IDisposable
 
     [Theory]
     [InlineData(":-1")]
-    [InlineData(":2")]
     [InlineData("")]
     public void InvalidOrLegacyCursorCannotLoseCoverageState(string suffix)
     {

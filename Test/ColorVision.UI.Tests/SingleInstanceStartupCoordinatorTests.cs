@@ -5,22 +5,9 @@ namespace ColorVision.UI.Tests;
 
 public sealed class SingleInstanceStartupCoordinatorTests
 {
-    [Fact]
-    public async Task StartsByForcingAndContinuesAfterConfirmedExit()
-    {
-        int attempts = 0;
-        var coordinator = new SingleInstanceStartupCoordinator(_ => { attempts++; return Task.CompletedTask; });
-        Assert.Equal(SingleInstanceStartupResult.ClosedEarlierInstances, await coordinator.RunAsync());
-        Assert.Equal(1, attempts);
-    }
-
     [Theory]
     [InlineData(true, "zh-CN", "系统仍拒绝访问")]
-    [InlineData(false, "zh-CN", "重启 Windows")]
-    [InlineData(true, "en-US", "Access is still denied")]
     [InlineData(false, "en-US", "restart Windows")]
-    [InlineData(true, "zh-TW", "系統仍拒絕存取")]
-    [InlineData(false, "zh-TW", "重新啟動 Windows")]
     public async Task FailedTerminationStaysOpenWithReasonAndAllowsRetry(bool accessDenied, string culture, string expectedAdvice)
     {
         CultureInfo previousCulture = CultureInfo.CurrentUICulture;

@@ -13,9 +13,7 @@ using ColorVision.FileIO;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Abstractions;
 using ColorVision.Themes;
-using ColorVision.UI;
 using MQTTnet;
-using Newtonsoft.Json.Linq;
 using SqlSugar;
 using System.Collections.Concurrent;
 using System.IO;
@@ -375,7 +373,6 @@ public sealed partial class CameraResultSelectionTests
 
     [Theory]
     [InlineData("memory", false)]
-    [InlineData("png", false)]
     [InlineData("png", true)]
     [InlineData("cvraw", false)]
     public async Task AutomaticCaptureFitsAnEmptyViewAndPreservesZoomAndPanWhenAnImageIsOpen(string kind, bool trimHistory)

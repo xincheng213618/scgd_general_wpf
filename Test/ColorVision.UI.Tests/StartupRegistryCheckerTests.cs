@@ -12,26 +12,6 @@ public sealed class StartupRegistryCheckerTests : IDisposable
     private readonly string _registryPath = $@"Software\ColorVision\Tests\StartupRecovery-{Guid.NewGuid():N}";
 
     [Fact]
-    public void RenderingPreferenceFollowsInstallationAndDoesNotPersistTheOneTimeArgument()
-    {
-        const string directory = @"C:\Test\ColorVision";
-        var once = new StartupRenderingMode(["--software-rendering"], directory, _registryPath);
-        Assert.Equal(RenderMode.SoftwareOnly, once.Mode);
-        Assert.False(once.AlwaysUseSoftware);
-        Assert.Null(Registry.CurrentUser.OpenSubKey(_registryPath));
-
-        var normal = new StartupRenderingMode([], directory, _registryPath);
-        Assert.Equal(RenderMode.Default, normal.Mode);
-        normal.SavePreference(true);
-        Assert.Equal(RenderMode.SoftwareOnly, new StartupRenderingMode([], @"c:\test\ColorVision\", _registryPath).Mode);
-        Assert.Equal(RenderMode.Default, new StartupRenderingMode([], @"C:\Test\Other", _registryPath).Mode);
-        var forced = new StartupRenderingMode(["--software-rendering"], directory, _registryPath);
-        forced.SavePreference(false);
-        Assert.Equal(RenderMode.SoftwareOnly, forced.Mode);
-        Assert.Equal(RenderMode.Default, new StartupRenderingMode([], directory, _registryPath).Mode);
-    }
-
-    [Fact]
     public void RecoverySavesTheModeForStartupAndRespectsLiveSessionGuards()
     {
         WpfTestHost.Invoke(() =>

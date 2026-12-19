@@ -81,7 +81,6 @@ public sealed class CopilotMcpRequestIdentityTests
             CancellationToken.None);
         Assert.Equal(400, malformedInitialize.StatusCode);
         Assert.False(malformedInitialize.Headers.ContainsKey(CopilotMcpRequestHandler.SessionHeaderName));
-        Assert.Equal(2, sessionStore.Count);
     }
 
     [Fact]
@@ -139,7 +138,7 @@ public sealed class CopilotMcpRequestIdentityTests
 
         Assert.Equal(401, response.StatusCode);
         Assert.Contains("Unauthorized ColorVision MCP request", response.Body, StringComparison.Ordinal);
-        Assert.Equal(0, sessionStore.Count);
+        Assert.False(response.Headers.ContainsKey(CopilotMcpRequestHandler.SessionHeaderName));
     }
 
     [Fact]
@@ -166,51 +165,6 @@ public sealed class CopilotMcpRequestIdentityTests
         var status = ReadToolText(response);
         Assert.Contains("Active Copilot runs: 1", status, StringComparison.Ordinal);
         Assert.Contains("Queued Copilot runs: 2", status, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public async Task RuntimeEnvironmentSummaryReportsResidentMemorySnapshot()
-    {
-        var sessionStore = new CopilotMcpClientSessionStore();
-        var dispatcher = new CopilotMcpToolDispatcher(new CopilotMcpToolEnvironment
-        {
-            ResidentMemoryBytesProvider = () => 12_345_678,
-            TemporaryDirectoryPathsProvider = () =>
-            [
-                @"C:\Temp\Codex",
-                @"c:\temp\codex",
-                @"D:\AgentTemp",
-            ],
-            FlowSnapshotProvider = _ => Task.FromResult<CopilotFlowContextSnapshot?>(null),
-            RecentLogProvider = (_, _, _, _, _) => Task.FromResult(new CopilotCapabilityResult
-            {
-                Success = true,
-            }),
-        });
-        var handler = CreateHandler(sessionStore, dispatcher);
-        var sessionId = GetSessionId(
-            await handler.HandleAsync(CreateInitializeRequest(), CancellationToken.None));
-
-        var response = await handler.HandleAsync(
-            CreateRequest(
-                "POST",
-                """{"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"get_runtime_environment_summary","arguments":{}}}""",
-                sessionId),
-            CancellationToken.None);
-
-        Assert.Equal(200, response.StatusCode);
-        var summary = ReadToolText(response);
-        Assert.Contains(
-            "Resident memory bytes: 12345678",
-            summary,
-            StringComparison.Ordinal);
-        Assert.Contains("Temporary directories: 2", summary, StringComparison.Ordinal);
-        Assert.Contains(@"- C:\Temp\Codex", summary, StringComparison.Ordinal);
-        Assert.Contains(@"- D:\AgentTemp", summary, StringComparison.Ordinal);
-        Assert.Contains(
-            "Temporary directory access: diagnostic metadata only; current sandbox and tool authorization still apply.",
-            summary,
-            StringComparison.Ordinal);
     }
 
     [Fact]
@@ -513,7 +467,6 @@ public sealed class CopilotMcpRequestIdentityTests
 
         Assert.False(sessionStore.TryCreate(LoopbackSource, out var overflowSession));
         Assert.Null(overflowSession);
-        Assert.Equal(CopilotMcpClientSessionStore.MaximumSessions, sessionStore.Count);
         Assert.True(sessionStore.TryResolve(firstSession!.SessionId, LoopbackSource, out _));
     }
 

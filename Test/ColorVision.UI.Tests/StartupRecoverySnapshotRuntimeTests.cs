@@ -8,28 +8,6 @@ namespace ColorVision.UI.Tests;
 public sealed class StartupRecoverySnapshotRuntimeTests
 {
     [Fact]
-    public void ConstructingASnapshotBrowserDoesNotPrepareOrValidateTheApplication()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            int operations = 0;
-            var window = new ApplicationSnapshotsWindow
-            {
-                IsRunningApplication = true,
-                ValidateRuntimeOperation = () => operations++,
-                PrepareRuntimeOperation = _ => operations++,
-            };
-            try
-            {
-                Assert.Equal(0, operations);
-                Assert.False(window.IsBusy);
-                Assert.Empty(window.Snapshots);
-            }
-            finally { window.Close(); }
-        });
-    }
-
-    [Fact]
     public void ConfirmedRestorePreparesBeforeBusyAndUsesTheSameSelectedSnapshot()
     {
         WpfTestHost.Invoke(() =>

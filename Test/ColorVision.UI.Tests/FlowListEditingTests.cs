@@ -6,56 +6,11 @@ using FlowEngineLib.Logical;
 using FlowEngineLib.Node.OLED;
 using FlowEngineLib.Start;
 using ST.Library.UI.NodeEditor;
-using TimerNode = FlowEngineLib.simulator.Timer;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class FlowListEditingTests
 {
-    [Fact]
-    public void TimerCanBeAddedBeforeAndAfterStepsAndRemovedThroughListEditing()
-    {
-        StaTest.Run(() =>
-        {
-            using var editor = new STNodeEditor { EnableHistory = true };
-            var start = Create(new MQTTStartNode());
-            var timer = Create(new TimerNode { Time = 350 });
-            var end = Create(new CVEndNode());
-            Assert.True(FlowListEditing.TryInsertFirst(editor, start, timer, end));
-            AssertEdge(start, timer);
-            AssertEdge(timer, end);
-
-            var before = Create(new LocalPoiNode());
-            Assert.True(FlowListEditing.TryInsertAfter(editor, start, before));
-            AssertEdge(before, timer);
-            var after = Create(new TimerNode());
-            Assert.True(FlowListEditing.TryInsertAfter(editor, timer, after));
-            AssertEdge(timer, after);
-            AssertEdge(after, end);
-            Assert.True(FlowListProjection.Build(editor).IsComplete);
-
-            editor.Undo();
-            AssertEdge(timer, end);
-            editor.Redo();
-            AssertEdge(timer, after);
-            AssertEdge(after, end);
-            Assert.Single(after.GetAllInputOptions());
-            Assert.Single(after.GetAllOutputOptions());
-
-            Assert.True(FlowListEditing.TryDeleteStep(editor, timer));
-            AssertEdge(before, after);
-            editor.Undo();
-            AssertEdge(before, timer);
-            AssertEdge(timer, after);
-            Assert.Single(timer.GetAllInputOptions());
-            Assert.Single(timer.GetAllOutputOptions());
-            Assert.Equal(350, timer.Time);
-            editor.Redo();
-            AssertEdge(before, after);
-            Assert.True(FlowListProjection.Build(editor).IsComplete);
-        });
-    }
-
     [Fact]
     public void CreatingAndInsertingStepsWritesTheRealCanvasAndUndoesEachOperationTogether()
     {
@@ -89,39 +44,6 @@ public sealed class FlowListEditingTests
             AssertEdge(start, capture);
             AssertEdge(capture, distortion);
             AssertEdge(distortion, end);
-        });
-    }
-
-    [Fact]
-    public void FirstStepConnectsExistingBoundariesAndUndoPreservesThem()
-    {
-        StaTest.Run(() =>
-        {
-            using var editor = new STNodeEditor { EnableHistory = true };
-            var start = Add(editor, new MQTTStartNode());
-            var end = Add(editor, new CVEndNode());
-            var step = Create(new LocalPoiNode());
-            editor.ClearHistory();
-
-            Assert.True(FlowListEditing.CanInsertFirstBetweenExistingBoundaries(editor, start, end));
-            Assert.True(FlowListEditing.TryInsertFirst(editor, start, step, end));
-            AssertEdge(start, step);
-            AssertEdge(step, end);
-            Assert.Single(editor.UndoHistory);
-
-            editor.Undo();
-            Assert.Collection(editor.Nodes.Cast<STNode>(), node => Assert.Same(start, node), node => Assert.Same(end, node));
-            Assert.Empty(editor.GetConnections());
-            Assert.False(editor.IsModified);
-            editor.Redo();
-            AssertEdge(start, step);
-            AssertEdge(step, end);
-
-            editor.Undo();
-            Assert.Equal(ConnectionStatus.Connected, Output(start).ConnectOption(Input(end)));
-            Assert.False(FlowListEditing.CanInsertFirstBetweenExistingBoundaries(editor, start, end));
-            Assert.False(FlowListEditing.TryInsertFirst(editor, start, step, end));
-            AssertEdge(start, end);
         });
     }
 

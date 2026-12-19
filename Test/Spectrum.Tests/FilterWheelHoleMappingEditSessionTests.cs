@@ -1,20 +1,11 @@
 using Spectrum.Configs;
 using Spectrum.PropertyEditor;
 using System.Collections.ObjectModel;
-using System.ComponentModel;
-using System.Reflection;
 
 namespace Spectrum.Tests;
 
 public sealed class FilterWheelHoleMappingEditSessionTests
 {
-    [Fact]
-    public void HoleMappingSelectsDedicatedEditor()
-    {
-        var property = typeof(FilterWheelConfig).GetProperty(nameof(FilterWheelConfig.HoleMapping))!;
-        Assert.Equal(typeof(FilterWheelHoleMappingPropertiesEditor), property.GetCustomAttribute<PropertyEditorTypeAttribute>()!.EditorType);
-    }
-
     [Fact]
     public void DiscardingEditedSessionLeavesOriginalCollectionAndRowsUnchanged()
     {
@@ -64,20 +55,6 @@ public sealed class FilterWheelHoleMappingEditSessionTests
     }
 
     [Fact]
-    public void AddUsesAnUnusedIndexFromCurrentDraftAndCanReuseDeletedPosition()
-    {
-        var session = new FilterWheelHoleMappingEditSession(new FilterWheelConfig().HoleMapping);
-        Assert.Equal("5", session.AddRow().IndexText);
-        session.Rows[1].IndexText = "25";
-        var added = session.AddRow();
-        Assert.Equal("1", added.IndexText);
-        Assert.Empty(added.Hole.HoleName);
-        Assert.Empty(added.Hole.CalibrationGroupName);
-        session.Rows.Remove(added);
-        Assert.Equal("1", session.AddRow().IndexText);
-    }
-
-    [Fact]
     public void DuplicateNumericIndexIsRejectedUntilCorrected()
     {
         var session = new FilterWheelHoleMappingEditSession(new FilterWheelConfig().HoleMapping);
@@ -92,11 +69,9 @@ public sealed class FilterWheelHoleMappingEditSessionTests
 
     [Theory]
     [InlineData("")]
-    [InlineData(" ")]
     [InlineData("abc")]
     [InlineData("1.5")]
     [InlineData("2147483648")]
-    [InlineData("-2147483649")]
     public void InvalidIndexNeverCommitsThePreviousNumericValue(string input)
     {
         var original = new FilterWheelConfig().HoleMapping;

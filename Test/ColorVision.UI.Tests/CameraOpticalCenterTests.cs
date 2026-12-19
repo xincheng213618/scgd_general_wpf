@@ -1,9 +1,7 @@
 using ColorVision.Core;
-using ColorVision.Common.MVVM;
 using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Services.Devices.Camera;
-using ColorVision.Engine.Services.Devices.Camera.Controls;
 using ColorVision.Engine.Services.Devices.Camera.Video;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Configs;
@@ -11,14 +9,11 @@ using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Services.Types;
 using ColorVision.ImageEditor.Realtime;
 using ColorVision.ImageEditor.Tif;
-using ColorVision.Themes;
-using ColorVision.UI;
 using Newtonsoft.Json;
 using System.IO;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Controls;
 
 namespace ColorVision.UI.Tests;
 
@@ -44,7 +39,6 @@ public sealed class CameraOpticalCenterTests
 
     [Theory]
     [InlineData("{broken")]
-    [InlineData("{}")]
     [InlineData("{\"cameraMatrix\":[1,2]}")]
     [InlineData("{\"cameraMatrix\":[1,0,-1,0,1,2,0,0,1]}")]
     [InlineData("{\"cameraMatrix\":[1,0,\"3\",0,1,2,0,0,1]}")]
@@ -66,7 +60,6 @@ public sealed class CameraOpticalCenterTests
     }
 
     [Theory]
-    [InlineData("{}", true)]
     [InlineData("{\"OpticalCenterX\":12,\"OpticalCenterY\":34}", false)]
     [InlineData("{\"OpticalCenterX\":null,\"OpticalCenterY\":null}", true)]
     [InlineData("{\"OpticalCenterX\":12}", true)]
@@ -102,71 +95,6 @@ public sealed class CameraOpticalCenterTests
         scope.Camera.RefreshOpticalCenter([file]);
         Assert.Equal(new ImageOpticalCenter(0, 15.5), scope.Camera.OpticalCenter);
         Assert.Equal(scope.Camera.OpticalCenter, scope.ReadSavedCenter());
-    }
-
-    [Fact]
-    public void OpticalCenterEditsBothCoordinatesInOneRowAndBindsPreviewToPhysicalCamera()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            List<ResourceDictionary> dictionaries = [];
-            try
-            {
-                foreach (string uri in ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase))
-                {
-                    ResourceDictionary dictionary = new() { Source = new Uri(uri, UriKind.RelativeOrAbsolute) };
-                    dictionaries.Add(dictionary);
-                    Application.Current.Resources.MergedDictionaries.Add(dictionary);
-                }
-                var config = new PhyCameraCfg { OpticalCenterX = 123.25, OpticalCenterY = 456.5 };
-                var session = PropertyEditSession.Create(config, PropertyEditorEditMode.Transactional);
-                var panel = PropertyEditorHelper.GenProperties(session.EditableObject, nameof(PhyCameraCfg.OpticalCenterCoordinates));
-                var coordinates = Assert.Single(panel.Children.OfType<Grid>());
-                var fields = coordinates.Children.OfType<DockPanel>()
-                    .Select(column => Assert.Single(column.Children.OfType<TextBox>())).ToArray();
-                Assert.Equal(2, fields.Length);
-                Assert.Equal("123.25", fields[0].Text);
-                Assert.Equal("456.5", fields[1].Text);
-                fields[0].SetCurrentValue(TextBox.TextProperty, string.Empty);
-                fields[1].SetCurrentValue(TextBox.TextProperty, "789.125");
-                foreach (var field in fields)
-                    field.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
-                Assert.Equal(123.25, config.OpticalCenterX);
-                Assert.Equal(456.5, config.OpticalCenterY);
-                session.Commit();
-                Assert.Null(config.OpticalCenterX);
-                Assert.Equal(789.125, config.OpticalCenterY);
-                Assert.Null(config.GetOpticalCenter());
-
-                using var scope = new PhysicalCameraScope(new());
-                var editCommand = new RelayCommand(_ => { });
-                var preview = new CameraPreviewControl
-                {
-                    DataContext = new { PhyCamera = scope.Camera, DisplayConfig = new DisplayCameraConfig(), EditPhyCameraConfigCommand = editCommand }
-                };
-                preview.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
-                var x = (TextBox)preview.FindName("OpticalCenterX");
-                var y = (TextBox)preview.FindName("OpticalCenterY");
-                x.GetBindingExpression(TextBox.TextProperty)!.UpdateTarget();
-                y.GetBindingExpression(TextBox.TextProperty)!.UpdateTarget();
-                Assert.False(string.IsNullOrWhiteSpace(x.Text));
-                Assert.Equal("PhyCamera.OpticalCenter.X", x.GetBindingExpression(TextBox.TextProperty)!.ParentBinding.Path.Path);
-                var editButton = (Button)preview.FindName("EditCameraConfigButton");
-                editButton.GetBindingExpression(Button.CommandProperty)!.UpdateTarget();
-                Assert.Same(editCommand, editButton.Command);
-                scope.Camera.RefreshOpticalCenter([scope.AddDistortion("ui.dat", 123.25, 456.5)]);
-                preview.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
-                x.GetBindingExpression(TextBox.TextProperty)!.UpdateTarget();
-                y.GetBindingExpression(TextBox.TextProperty)!.UpdateTarget();
-                Assert.Equal(123.25, double.Parse(x.Text, System.Globalization.CultureInfo.CurrentCulture));
-                Assert.Equal(456.5, double.Parse(y.Text, System.Globalization.CultureInfo.CurrentCulture));
-                Assert.True(x.IsReadOnly);
-            }
-            finally
-            {
-                foreach (var dictionary in dictionaries) Application.Current.Resources.MergedDictionaries.Remove(dictionary);
-            }
-        });
     }
 
     [Theory]

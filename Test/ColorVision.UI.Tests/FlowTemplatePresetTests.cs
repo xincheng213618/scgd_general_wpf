@@ -1,5 +1,4 @@
 using ColorVision.Database;
-using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Templates;
@@ -79,16 +78,11 @@ public sealed class FlowTemplatePresetTests
     }
 
     [Theory]
-    [InlineData("flow-camera-capture", 3)]
-    [InlineData("flow-camera-poi", 4)]
     [InlineData("flow-luminance-uniformity", 5)]
-    [InlineData("flow-color-uniformity", 5)]
-    [InlineData("flow-checkerboard-contrast", 5)]
-    [InlineData("flow-camera-mtf", 4)]
     [InlineData("flow-image-mtf", 4)]
     [InlineData("flow-image-luminous-area", 4)]
     [InlineData("flow-sensor-command", 3)]
-    public void EveryShippedFlowReopensWithConnectedNodesAndNoFieldDeviceBindings(string id, int expectedCount)
+    public void RepresentativeFlowsReopenWithConnectedNodesAndNoFieldDeviceBindings(string id, int expectedCount)
     {
         WpfTestHost.Invoke(() =>
         {

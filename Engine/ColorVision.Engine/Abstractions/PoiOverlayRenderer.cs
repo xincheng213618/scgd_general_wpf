@@ -25,19 +25,6 @@ namespace ColorVision.Engine
     {
         private static readonly PoiOverlayStyle DefaultStyle = new();
 
-        public static DrawingVisualBase? CreateVisual(PoiPoint point, string? message = null, PoiOverlayStyle? style = null)
-        {
-            style ??= DefaultStyle;
-
-            DrawingVisualBase? visual = CreateVisualCore(point, message, style);
-            if (visual == null)
-                return null;
-
-            visual.BaseAttribute.Tag = point;
-            visual.Render();
-            return visual;
-        }
-
         private static DrawingVisualBase? CreateVisualCore(PoiPoint point, string? message, PoiOverlayStyle style)
         {
             ArgumentNullException.ThrowIfNull(point);

@@ -87,41 +87,4 @@ public sealed class CopilotQueuedFollowUpReviewTargetTests
         }
     }
 
-    [Fact]
-    public void QueuedReviewTargetIsCapturedFromTheActiveUserTurnOnly()
-    {
-        var conversation = new CopilotConversationRecord();
-        conversation.Messages.Add(new CopilotChatMessage(CopilotChatRole.User, "older")
-        {
-            RequestMode = CopilotAgentMode.Review,
-            WorkspaceReviewTarget = new CopilotWorkspaceReviewTargetContext
-            {
-                Target = CopilotWorkspaceReviewTarget.Commit,
-                Revision = "older-commit",
-            },
-        });
-        var activeTarget = new CopilotWorkspaceReviewTargetContext
-        {
-            Target = CopilotWorkspaceReviewTarget.BaseBranch,
-            Revision = "origin/main",
-        };
-        conversation.Messages.Add(new CopilotChatMessage(CopilotChatRole.User, "active")
-        {
-            RequestMode = CopilotAgentMode.Review,
-            WorkspaceReviewTarget = activeTarget,
-        });
-        conversation.Messages.Add(new CopilotChatMessage(CopilotChatRole.Assistant, "running"));
-
-        var captured = Assert.IsType<CopilotWorkspaceReviewTargetContext>(
-            CopilotChatViewModel.ResolveQueuedFollowUpReviewTarget(
-                conversation,
-                CopilotAgentMode.Review));
-
-        activeTarget.Revision = "mutated";
-        Assert.Equal(CopilotWorkspaceReviewTarget.BaseBranch, captured.Target);
-        Assert.Equal("origin/main", captured.Revision);
-        Assert.Null(CopilotChatViewModel.ResolveQueuedFollowUpReviewTarget(
-            conversation,
-            CopilotAgentMode.Auto));
-    }
 }

@@ -8,7 +8,6 @@ public sealed class PoiReviseRequestTests
     // Old services dereference OutputParam.Name before deciding whether to save a template.
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("saved-revise-template")]
     public void RequestIncludesOutputDescriptorWhenTemplateSavingIsDisabled(string? outputName)
     {

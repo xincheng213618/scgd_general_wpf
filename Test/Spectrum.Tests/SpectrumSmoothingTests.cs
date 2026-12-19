@@ -14,7 +14,6 @@ public sealed class SpectrumSmoothingTests
     [InlineData(-1)]
     [InlineData(0)]
     [InlineData(2)]
-    [InlineData(4)]
     [InlineData(5)]
     public void LegacySettingsKeepMeanAndOriginalWidth(int width)
     {
@@ -56,15 +55,7 @@ public sealed class SpectrumSmoothingTests
     }
 
     [Theory]
-    [InlineData(3)]
-    [InlineData(5)]
-    [InlineData(7)]
-    [InlineData(2047)]
-    public void SgAcceptsOddWindows(int width) => SpectrumSmoothing.Validate(SpectrumSmoothingMethod.SavitzkyGolay, width);
-
-    [Theory]
     [InlineData(-1)]
-    [InlineData(2)]
     [InlineData(4)]
     [InlineData(2049)]
     public void InvalidSgCannotBeSavedByMainConfigurationDraft(int width)

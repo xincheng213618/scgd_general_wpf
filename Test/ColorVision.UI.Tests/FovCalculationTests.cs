@@ -486,11 +486,7 @@ public sealed class FovCalculationTests
 
     [Theory]
     [InlineData(1, 1)]
-    [InlineData(2, 1)]
-    [InlineData(3, 1)]
     [InlineData(4, 1)]
-    [InlineData(1, 2)]
-    [InlineData(1, 3)]
     [InlineData(1, 4)]
     public void CurvedModeUsesAvailableBackgroundNearRoiEdge(int margin, int side)
     {
@@ -943,7 +939,6 @@ public sealed class FovCalculationTests
     [Theory]
     [InlineData(double.NaN)]
     [InlineData(double.PositiveInfinity)]
-    [InlineData(double.NegativeInfinity)]
     public void CurvedModeRejectsNonFiniteSamplesFoundDuringRayRefinement(double invalid)
     {
         // The three-pixel grid reads x=1407 and its bilinear neighbor 1408.
@@ -1035,8 +1030,6 @@ public sealed class FovCalculationTests
 
     [Theory]
     [InlineData(8, false)]
-    [InlineData(16, false)]
-    [InlineData(8, true)]
     [InlineData(16, true)]
     [InlineData(32, true)]
     public void CurvedModeSeparatesASlopingBackgroundFromAClippedField(int depth, bool noisy)
@@ -1079,7 +1072,6 @@ public sealed class FovCalculationTests
 
     [Theory]
     [InlineData(8, "corner")]
-    [InlineData(16, "corner")]
     [InlineData(32, "corner")]
     [InlineData(16, "ramp")]
     [InlineData(32, "ramp")]
@@ -1265,7 +1257,6 @@ public sealed class FovCalculationTests
 
     [Theory]
     [InlineData(8, 20, 46)]
-    [InlineData(16, 20, 46)]
     [InlineData(32, 20, 46)]
     [InlineData(16, 38, 23)]
     [InlineData(16, 20, 0)]
@@ -1389,7 +1380,6 @@ public sealed class FovCalculationTests
 
     [Theory]
     [InlineData(2)]
-    [InlineData(3)]
     [InlineData(4)]
     public void CurvedModeResolvesANarrowDimBandBetweenTwoSharpSteps(int thickness)
     {

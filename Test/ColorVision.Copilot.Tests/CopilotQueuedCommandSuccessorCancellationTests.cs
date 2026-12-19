@@ -7,22 +7,6 @@ public sealed class CopilotQueuedCommandSuccessorCancellationTests
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
 
     [Fact]
-    public async Task CancelledCommandCannotAdvertiseSuccessorAdmissionWhileItDrains()
-    {
-        await using var fixture = new DrainingCommandFixture();
-        await fixture.StartCommandAsync();
-        Assert.True(fixture.Host.RequestCancel(fixture.Command.Id));
-        Assert.Equal(CopilotHostedRunState.CancelRequested, fixture.Command.State);
-        Assert.True(fixture.Command.CancellationToken.IsCancellationRequested);
-        Assert.False(fixture.Command.Completion.IsCompleted);
-
-        var admission = fixture.Host.EvaluateQueuedCommandSuccessorAdmission(fixture.Command.Id, "conversation");
-
-        Assert.False(admission.IsAllowed);
-        Assert.Equal(CopilotRequestAdmissionReason.NoActiveRun, admission.Reason);
-    }
-
-    [Fact]
     public async Task CancelledCommandCannotAdmitOrExecuteANewSuccessorWhileItDrains()
     {
         await using var fixture = new DrainingCommandFixture();

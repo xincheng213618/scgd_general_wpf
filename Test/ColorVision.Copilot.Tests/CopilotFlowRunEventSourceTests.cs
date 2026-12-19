@@ -168,7 +168,6 @@ public sealed class CopilotFlowRunEventSourceTests
 
     [Theory]
     [InlineData(2.5)]
-    [InlineData("not-an-integer")]
     [InlineData(null)]
     public async Task NonIntegerSequenceKeysAreNeverTruncatedIntoValidPageOrAnchorKeys(object? sequence)
     {

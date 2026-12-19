@@ -1,32 +1,12 @@
 using ColorVision.Engine;
-using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.PostProcess;
 using FlowEngineLib;
-using FlowEngineLib.Base;
 using Newtonsoft.Json;
 
 namespace ColorVision.UI.Tests;
 
 public class PostProcessFinalOutcomeTests
 {
-    [Theory]
-    [InlineData(FlowStatus.Completed, FlowFinalOutcome.Succeeded)]
-    [InlineData(FlowStatus.Failed, FlowFinalOutcome.Failed)]
-    [InlineData(FlowStatus.Canceled, FlowFinalOutcome.Canceled)]
-    [InlineData(FlowStatus.OverTime, FlowFinalOutcome.TimedOut)]
-    public void NoPostProcessMapsEngineStatus(
-        FlowStatus engineStatus,
-        FlowFinalOutcome expectedOutcome)
-    {
-        var engineResult = new FlowRunResult("start", "SN-1", engineStatus, 0, string.Empty);
-
-        FlowFinalOutcome outcome = FlowFinalOutcomeResolver.Resolve(
-            engineResult,
-            Array.Empty<PostProcessExecutionResult>());
-
-        Assert.Equal(expectedOutcome, outcome);
-    }
-
     [Fact]
     public async Task WarningFailureProducesSucceededWithWarnings()
     {
@@ -135,26 +115,6 @@ public class PostProcessFinalOutcomeTests
 
         Assert.NotNull(persisted);
         Assert.Equal(PostProcessFailurePolicy.Warning, persisted.FailurePolicy);
-    }
-
-    [Fact]
-    public void PersistenceRoundTripsRequiredFailurePolicy()
-    {
-        var source = new PostProcessPersist
-        {
-            Name = "required",
-            TemplateName = "flow",
-            ProcessTypeFullName = typeof(StubPostProcessor).FullName!,
-            ConfigJson = "{}",
-            Tag = "test",
-            FailurePolicy = PostProcessFailurePolicy.Required
-        };
-
-        string json = JsonConvert.SerializeObject(source);
-        PostProcessPersist? persisted = JsonConvert.DeserializeObject<PostProcessPersist>(json);
-
-        Assert.NotNull(persisted);
-        Assert.Equal(PostProcessFailurePolicy.Required, persisted.FailurePolicy);
     }
 
     private static Task<IReadOnlyList<PostProcessExecutionResult>> RunAsync(params PostProcessMeta[] metas)

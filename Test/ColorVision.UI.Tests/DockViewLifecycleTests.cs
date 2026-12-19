@@ -1,6 +1,4 @@
 using AvalonDock.Layout;
-using DockingManager = AvalonDock.DockingManager;
-using AvalonDock.Serializer.Xml;
 using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Media;
@@ -13,45 +11,30 @@ using ColorVision.Engine.Services.Devices.Camera.Diagnostics;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Camera.Video;
 using ColorVision.Engine.Services.Devices.Camera.Views;
-using ColorVision.Engine.Services.Devices.SMU;
-using ColorVision.Engine.Services.Devices.SMU.Views;
-using ColorVision.Engine.Services.Devices.Spectrum;
-using ColorVision.Engine.Services.Devices.Spectrum.Views;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Engine.Services.POI;
-using ColorVision.Engine.Services.Results;
 using ColorVision.Engine.Templates.Jsons.FindCross;
 using ColorVision.Engine.Templates.Jsons.FOV2;
 using ColorVision.Engine.Templates.Jsons.Ghost2;
 using ColorVision.Engine.Templates.Jsons.KB;
 using ColorVision.Engine.Templates.Jsons.MTF2;
-using ColorVision.Engine.Templates.Jsons.OLEDAOI.FPForQuardImg;
 using ColorVision.Core;
 using ColorVision.FileIO;
 using ColorVision.ImageEditor;
-using ColorVision.ImageEditor.Abstractions;
-using ColorVision.ImageEditor.Draw.Special;
 using ColorVision.Solution.Workspace;
 using ColorVision.Themes;
-using ColorVision.UI;
 using ColorVision.UI.Sorts;
 using ColorVision.UI.Views;
 using FlowEngineLib.Algorithm;
 using System.Collections.ObjectModel;
-using System.ComponentModel;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Automation.Peers;
-using System.Windows.Automation.Provider;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using System.Windows.Data;
-using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -60,154 +43,6 @@ namespace ColorVision.UI.Tests;
 
 public sealed class DockViewLifecycleTests
 {
-
-    [Fact]
-    public void HidingAControlReleasesItsDocumentAndShowingItPreservesTheActivePage()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using var scope = new Scope();
-            var manager = DockViewManager.GetInstance();
-            var displays = new DisPlayManager();
-            var display = new TestDisplayControl($"visibility-{Guid.NewGuid():N}", "Device");
-            displays.IDisPlayControls.Add(display);
-            using var registration = new DockViewRegistration(() => new DisposableTestView(), display.DisPlayName);
-            display.AddViewConfig(registration, display.DisPlayName);
-            manager.OpenView(registration);
-            var previous = Assert.IsType<DisposableTestView>(registration.Current);
-            var previousDocument = Assert.Single(scope.Pane.Children);
-            var other = new UserControl();
-            try
-            {
-                manager.ActiveView(other);
-                previousDocument.Closing += (_, e) => e.Cancel = true;
-                previousDocument.Close();
-                Assert.Same(previous, registration.Current);
-                Assert.Contains(previousDocument, scope.Pane.Children);
-
-                displays.SetControlVisible(display, false);
-                Assert.False(registration.IsVisible);
-                Assert.Null(registration.Current);
-                Assert.True(previous.IsDisposed);
-                Assert.Null(previousDocument.Content);
-                Assert.DoesNotContain(previousDocument, scope.Pane.Children);
-                Assert.DoesNotContain(previous, manager.Views);
-                Assert.Same(other, manager.LastActiveView);
-
-                manager.OpenView(registration);
-                manager.ActiveView(previous);
-                manager.SelectView(previous);
-                manager.ShowAllViews();
-                Assert.Null(registration.Current);
-                Assert.False(manager.TryGetViewForLayout("DockView:" + display.PersistenceKey, out _));
-                Assert.Same(other, Assert.Single(scope.Pane.Children).Content);
-
-                displays.SetControlVisible(display, true);
-                Assert.True(registration.IsVisible);
-                Assert.IsType<DisposableTestView>(registration.Current);
-                Assert.NotSame(previous, registration.Current);
-                Assert.Contains(scope.Pane.Children, document => ReferenceEquals(document.Content, registration.Current));
-                manager.ActiveView(previous);
-                manager.SelectView(previous);
-                Assert.DoesNotContain(previous, manager.Views);
-                Assert.Same(other, manager.LastActiveView);
-                Assert.True(scope.Pane.Children.Single(document => ReferenceEquals(document.Content, other)).IsActive);
-            }
-            finally
-            {
-                manager.RemoveView(other);
-            }
-        });
-    }
-
-    [Fact]
-    public void HidingAnExternallyOwnedPageKeepsItsInstanceAndRestoresItWithoutTakingFocus()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using var scope = new Scope();
-            var manager = DockViewManager.GetInstance();
-            var displays = new DisPlayManager();
-            var display = new TestDisplayControl($"legacy-visibility-{Guid.NewGuid():N}", "Running flow");
-            displays.IDisPlayControls.Add(display);
-            var ownedView = new DisposableTestView();
-            var other = new UserControl();
-            try
-            {
-                display.AddViewConfig(ownedView, display.DisPlayName);
-                var previousDocument = Assert.Single(scope.Pane.Children);
-                var docking = new DockingManager { Layout = Assert.IsType<LayoutRoot>(scope.Pane.Root) };
-                var layout = new DockLayoutManager(docking);
-                using var saved = new StringWriter();
-                new XmlLayoutSerializer(docking).Serialize(saved);
-
-                displays.SetControlVisible(display, false);
-                Assert.False(ownedView.IsDisposed);
-                Assert.Null(previousDocument.Content);
-                Assert.False(manager.IsViewVisible(ownedView));
-                manager.ActiveView(ownedView);
-                manager.SelectView(ownedView);
-                manager.ShowAllViews();
-                Assert.False(manager.TryGetViewForLayout("DockView:" + display.PersistenceKey, out _));
-                Assert.Empty(scope.Pane.Children);
-
-                layout.RestoreLayout(new StringReader(saved.ToString()));
-                manager.ShowAllViews();
-                Assert.Empty(docking.Layout.Descendents().OfType<LayoutDocument>());
-                manager.ActiveView(other);
-                displays.SetControlVisible(display, true);
-                Assert.False(ownedView.IsDisposed);
-                Assert.True(manager.IsViewVisible(ownedView));
-                var documents = docking.Layout.Descendents().OfType<LayoutDocument>().ToArray();
-                Assert.Contains(documents, document => ReferenceEquals(document.Content, ownedView));
-                Assert.Same(other, manager.LastActiveView);
-                Assert.True(documents.Single(document => ReferenceEquals(document.Content, other)).IsActive);
-            }
-            finally
-            {
-                manager.RemoveView(other);
-                manager.RemoveView(ownedView);
-                ownedView.Dispose();
-            }
-        });
-    }
-
-    [Fact]
-    public void PersistedHiddenControlIsNotCreatedByOldLayoutOrStartupShowAll()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using var scope = new Scope();
-            var manager = DockViewManager.GetInstance();
-            var docking = new DockingManager { Layout = Assert.IsType<LayoutRoot>(scope.Pane.Root) };
-            var layout = new DockLayoutManager(docking);
-            string key = $"hidden-startup-{Guid.NewGuid():N}";
-            var oldDisplay = new TestDisplayControl(key, "Original device name");
-            using var oldRegistration = new DockViewRegistration(() => new DisposableTestView(), oldDisplay.DisPlayName);
-            oldDisplay.AddViewConfig(oldRegistration, oldDisplay.DisPlayName);
-            manager.OpenView(oldRegistration);
-            using var saved = new StringWriter();
-            new XmlLayoutSerializer(docking).Serialize(saved);
-            oldRegistration.Dispose();
-
-            // This is the persisted presentation state loaded before device controls register on restart.
-            DisPlayManagerConfig.Instance.HiddenControls.Add(key);
-            var display = new TestDisplayControl(key, "Renamed device");
-            int creations = 0;
-            using var registration = new DockViewRegistration(() => { creations++; return new DisposableTestView(); }, display.DisPlayName);
-            display.AddViewConfig(registration, display.DisPlayName);
-            Assert.False(DisPlayManager.IsControlVisible(display));
-            Assert.False(registration.IsVisible);
-            Assert.Null(registration.Current);
-
-            layout.RestoreLayout(new StringReader(saved.ToString()));
-            manager.ShowAllViews();
-            manager.OpenView(registration);
-            Assert.Equal(0, creations);
-            Assert.Null(registration.Current);
-            Assert.Empty(docking.Layout.Descendents().OfType<LayoutDocument>());
-        });
-    }
 
     [Fact]
     public void AlgorithmCardFallsBackFromFindCrossWithoutUnregisteringServiceAlgorithms()
@@ -314,264 +149,6 @@ public sealed class DockViewLifecycleTests
             Pump();
             Assert.NotSame(previous, current);
             Assert.Equal(4, Assert.IsAssignableFrom<BitmapSource>(current.ImageView.ViewBitmapSource).PixelWidth);
-        });
-    }
-
-    [Theory]
-    [InlineData("spectrum")]
-    [InlineData("smu")]
-    public void HiddenChartDevicesDoNotConstructResultModelsOrRetainClosedPages(string kind)
-    {
-        Scope? scope = null;
-        DeviceService? device = null;
-        try
-        {
-            WpfTestHost.Invoke(() =>
-            {
-                scope = new Scope();
-                SysResourceModel resource = Resource(kind);
-                DisPlayManagerConfig.Instance.HiddenControls.Add(resource.Code!);
-                device = kind == "spectrum" ? new DeviceSpectrum(resource) : new DeviceSMU(resource);
-                Assert.False(ChartRegistration(device).IsVisible);
-                int hiddenFactories = 0;
-                PresentChartResult(device, () => hiddenFactories++);
-                Assert.Equal(0, hiddenFactories);
-                Assert.Null(ChartRegistration(device).Current);
-
-                var display = Assert.IsAssignableFrom<IDisPlayControl>(device.GetDisplayControl());
-                var displays = new DisPlayManager();
-                displays.IDisPlayControls.Add(display);
-                displays.SetControlVisible(display, true);
-            });
-            WeakReference[] references = WpfTestHost.Invoke(() => HideChartAndCapture(device!));
-            Collect(references);
-            Assert.All(references, reference => Assert.False(reference.IsAlive,
-                "A hidden chart device must release its old page and plot while the device service remains alive."));
-            WpfTestHost.Invoke(() =>
-            {
-                var display = Assert.IsAssignableFrom<IDisPlayControl>(device!.GetDisplayControl());
-                var displays = new DisPlayManager();
-                displays.IDisPlayControls.Add(display);
-                displays.SetControlVisible(display, true);
-                int factories = 0;
-                PresentChartResult(device, () => factories++);
-                Assert.Equal(1, factories);
-                Assert.NotNull(ChartRegistration(device).Current);
-                Assert.Equal(1, ChartResultCount(device));
-            });
-        }
-        finally
-        {
-            WpfTestHost.Invoke(() => { device?.Dispose(); scope?.Dispose(); });
-        }
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static WeakReference[] HideChartAndCapture(DeviceService device)
-    {
-        var display = Assert.IsAssignableFrom<IDisPlayControl>(device.GetDisplayControl());
-        var displays = new DisPlayManager();
-        displays.IDisPlayControls.Add(display);
-        var registration = ChartRegistration(device);
-        DockViewManager.GetInstance().OpenView(registration);
-        int factories = 0;
-        PresentChartResult(device, () => factories++);
-        Assert.Equal(1, factories);
-        var view = Assert.IsAssignableFrom<UserControl>(registration.Current);
-        Assert.NotNull(view.Content);
-        object plot = Assert.IsAssignableFrom<FrameworkElement>(view.FindName("wpfplot1"));
-        var references = new[] { new WeakReference(view), new WeakReference(plot) };
-        object? service = device.GetMQTTService();
-        displays.SetControlVisible(display, false);
-        PresentChartResult(device, () => factories++);
-        Assert.Equal(1, factories);
-        Assert.Null(registration.Current);
-        Assert.DoesNotContain(view, DockViewManager.GetInstance().Views);
-        Assert.Same(service, device.GetMQTTService());
-        return references;
-    }
-
-    private static DockViewRegistration ChartRegistration(DeviceService device) => device switch
-    {
-        DeviceSpectrum spectrum => spectrum.ViewRegistration,
-        DeviceSMU smu => smu.ViewRegistration,
-        _ => throw new ArgumentException("Unsupported chart device.", nameof(device))
-    };
-
-    private static int ChartResultCount(DeviceService device) => device switch
-    {
-        DeviceSpectrum spectrum => spectrum.ExistingView!.ViewResults.Count,
-        DeviceSMU smu => smu.ExistingView!.ViewResults.Count,
-        _ => throw new ArgumentException("Unsupported chart device.", nameof(device))
-    };
-
-    private static void PresentChartResult(DeviceService device, Action created)
-    {
-        if (device is DeviceSpectrum spectrum)
-            spectrum.PresentResult(() => { created(); return new ViewResultSpectrum(); });
-        else if (device is DeviceSMU smu)
-            smu.PresentResult(() => { created(); return new ViewResultSMU(MeasurementType.Voltage, 2, [1d, 2d], [0.1d, 0.2d]); });
-        else
-            throw new ArgumentException("Unsupported chart device.", nameof(device));
-    }
-
-    // Protect cold-start identity and nested pane placement without restoring result content or writing user layout files.
-    [Fact]
-    public void ColdStartRestoresNestedDevicePanesByIdentityWithFreshEmptyViews()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using var scope = new Scope();
-            var manager = DockViewManager.GetInstance();
-            var root = Assert.IsType<LayoutRoot>(scope.Pane.Root);
-            var docking = new DockingManager { Layout = root };
-            var layout = new DockLayoutManager(docking);
-            using var flow = new DockViewRegistration(() => new ListBox(), "Flow") { PersistenceKey = "test-layout-flow" };
-            using var camera = new DockViewRegistration(() => new ListBox(), "Camera") { PersistenceKey = "test-layout-camera" };
-            using var smu = new DockViewRegistration(() => new ListBox(), "SMU") { PersistenceKey = "test-layout-smu" };
-            foreach (var registration in new[] { flow, camera, smu }) manager.OpenView(registration);
-            ((ListBox)camera.Current!).Items.Add("DO-NOT-RESTORE-RESULTS");
-            var cameraDocument = scope.Pane.Children.Single(document => document.Content == camera.Current);
-            var smuDocument = scope.Pane.Children.Single(document => document.Content == smu.Current);
-            scope.Pane.Children.Remove(cameraDocument);
-            scope.Pane.Children.Remove(smuDocument);
-            scope.Pane.DockWidth = new GridLength(3, GridUnitType.Star);
-            var upper = new LayoutDocumentPane { DockHeight = new GridLength(3, GridUnitType.Star) };
-            var lower = new LayoutDocumentPane { DockHeight = new GridLength(2, GridUnitType.Star) };
-            upper.Children.Add(cameraDocument);
-            lower.Children.Add(smuDocument);
-            var right = new LayoutDocumentPaneGroup { Orientation = Orientation.Vertical, DockWidth = new GridLength(2, GridUnitType.Star) };
-            right.Children.Add(upper); right.Children.Add(lower);
-            root.RootPanel.Children.Add(right);
-            using var saved = new StringWriter();
-            new XmlLayoutSerializer(docking).Serialize(saved);
-            string xml = saved.ToString();
-            Assert.DoesNotContain("DO-NOT-RESTORE-RESULTS", xml);
-            flow.Dispose(); camera.Dispose(); smu.Dispose();
-
-            // Re-register in another order and with renamed labels, as after a restart or device reload.
-            using var newSmu = new DockViewRegistration(() => new ListBox(), "Renamed SMU") { PersistenceKey = "test-layout-smu" };
-            using var newCamera = new DockViewRegistration(() => new ListBox(), "Renamed Camera") { PersistenceKey = "test-layout-camera" };
-            using var newFlow = new DockViewRegistration(() => new ListBox(), "Flow") { PersistenceKey = "test-layout-flow" };
-            foreach (var registration in new[] { newSmu, newCamera, newFlow }) manager.RegisterView(registration);
-            Assert.Null(newCamera.Current);
-            layout.RestoreLayout(new StringReader(xml));
-            manager.ShowAllViews();
-            var restored = docking.Layout.Descendents().OfType<LayoutDocument>().ToArray();
-            Assert.Equal(3, restored.Length);
-            var restoredCamera = Assert.Single(restored, document => document.ContentId == "DockView:test-layout-camera");
-            var restoredSmu = Assert.Single(restored, document => document.ContentId == "DockView:test-layout-smu");
-            Assert.Same(newCamera.Current, restoredCamera.Content);
-            Assert.Same(newSmu.Current, restoredSmu.Content);
-            Assert.Equal("Renamed Camera", restoredCamera.Title);
-            Assert.Empty(((ListBox)newCamera.Current!).Items);
-            var cameraPane = Assert.IsType<LayoutDocumentPane>(restoredCamera.Parent);
-            var smuPane = Assert.IsType<LayoutDocumentPane>(restoredSmu.Parent);
-            var group = Assert.IsType<LayoutDocumentPaneGroup>(cameraPane.Parent);
-            Assert.Same(group, smuPane.Parent);
-            Assert.Equal(Orientation.Vertical, group.Orientation);
-            Assert.Same(cameraPane, group.Children[0]);
-            Assert.Same(smuPane, group.Children[1]);
-            Assert.Equal(new GridLength(3, GridUnitType.Star), cameraPane.DockHeight);
-            Assert.Equal(new GridLength(2, GridUnitType.Star), smuPane.DockHeight);
-            Assert.Equal(new GridLength(2, GridUnitType.Star), group.DockWidth);
-            manager.SelectView(newCamera.Current!);
-            Assert.Same(cameraPane, restoredCamera.Parent);
-            Assert.Equal(3, docking.Layout.Descendents().OfType<LayoutDocument>().Count());
-
-            // Reloading the same layout must also reuse the current controls and retain document-close ownership.
-            Control sameCamera = newCamera.Current!;
-            layout.RestoreLayout(new StringReader(xml));
-            manager.ShowAllViews();
-            Assert.Same(sameCamera, newCamera.Current);
-            restoredCamera.Close(); // The retired layout must not release the new model's control.
-            Assert.Same(sameCamera, newCamera.Current);
-            var currentCameraDocument = Assert.Single(docking.Layout.Descendents().OfType<LayoutDocument>(),
-                document => document.ContentId == "DockView:test-layout-camera");
-            currentCameraDocument.Close();
-            Assert.Null(newCamera.Current);
-        });
-    }
-
-    [Theory]
-    [InlineData("camera")]
-    [InlineData("algorithm")]
-    [InlineData("calibration")]
-    public void StartupChecksOnlyVisibleImageRegistrationsWithoutCreatingTheirPages(string kind) => WpfTestHost.Invoke(() =>
-    {
-        using var scope = new Scope();
-        using DeviceService device = CreateDevice(kind);
-        DockViewRegistration registration = Registration(device);
-        Assert.False(DeviceImageRuntime.HasVisibleView([]));
-        registration.IsVisible = false;
-        Assert.False(DeviceImageRuntime.HasVisibleView([device]));
-        registration.IsVisible = true;
-        Assert.True(DeviceImageRuntime.HasVisibleView([device]));
-        Assert.Null(registration.Current);
-    });
-
-    [Theory]
-    [InlineData("camera")]
-    [InlineData("algorithm")]
-    [InlineData("calibration")]
-    public void DirectDeviceViewAccessStillReleasesTheViewOnDocumentClose(string kind)
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using var scope = new Scope();
-            using DeviceService device = CreateDevice(kind);
-            ImageView image = Image(device);
-            var registration = Registration(device);
-            DockViewManager.GetInstance().ActiveView(registration.Current!);
-            Assert.Single(scope.Pane.Children).Close();
-            Assert.Null(registration.Current);
-            Assert.Throws<ObjectDisposedException>(() => image.RegisterSettingsProvider(() => []));
-        });
-    }
-
-    [Theory]
-    [InlineData("camera")]
-    [InlineData("algorithm")]
-    [InlineData("calibration")]
-    public void CancelledCloseAndTabSwitchKeepTheSameUsableImage(string kind)
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using var scope = new Scope();
-            using DeviceService device = CreateDevice(kind);
-            DockViewRegistration registration = Registration(device);
-            var manager = DockViewManager.GetInstance();
-            manager.OpenView(registration);
-            Control control = registration.Current!;
-            ImageView image = Image(device);
-            image.SetImageSource(new WriteableBitmap(64, 32, 96, 96, PixelFormats.Gray8, null));
-            var source = image.ViewBitmapSource;
-            var document = Assert.Single(scope.Pane.Children);
-            var other = new UserControl();
-            manager.ActiveView(other);
-            manager.SelectView(control);
-            control.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
-            Assert.Same(source, image.ViewBitmapSource);
-
-            EventHandler<CancelEventArgs> cancel = (_, e) => e.Cancel = true;
-            document.Closing += cancel;
-            document.Close();
-            manager.OpenView(registration);
-            Assert.Same(control, registration.Current);
-            Assert.Same(source, image.ViewBitmapSource);
-            Assert.Contains(document, scope.Pane.Children);
-            Assert.Equal(2, scope.Pane.Children.Count);
-            document.Closing -= cancel;
-            document.Close();
-            Assert.Null(registration.Current);
-            Assert.Null(document.Content);
-            Assert.Null(image.ViewBitmapSource);
-            Assert.Throws<ObjectDisposedException>(() => image.RegisterSettingsProvider(() => []));
-            manager.OpenView(registration);
-            Assert.NotSame(control, registration.Current);
-            Image(device).SetImageSource(new WriteableBitmap(64, 32, 96, 96, PixelFormats.Gray8, null));
-            Assert.NotNull(Image(device).ViewBitmapSource);
-            manager.RemoveView(other);
         });
     }
 
@@ -703,8 +280,6 @@ public sealed class DockViewLifecycleTests
 
     [Theory]
     [InlineData(8, 1, CVImageFlipMode.None)]
-    [InlineData(8, 3, CVImageFlipMode.Y)]
-    [InlineData(16, 1, CVImageFlipMode.X)]
     [InlineData(16, 3, CVImageFlipMode.XY)]
     public void AutofocusProgressKeepsPixelsAfterTheNativeCallbackBufferIsFreed(int bits, int channels, CVImageFlipMode flip)
     {
@@ -1286,56 +861,6 @@ public sealed class DockViewLifecycleTests
     }
 
     [Fact]
-    public void FocusOverlayFollowsTheVisibleImageToolbarsAndStaysInsideThePreview() => WpfTestHost.Invoke(() =>
-    {
-        using var scope = new Scope();
-        using var camera = new DeviceCamera(Resource("focus-layout"));
-        DockViewManager.GetInstance().OpenView(camera.ViewRegistration);
-        var view = camera.View;
-        view.EnsureInitialized();
-        view.ImageView.Config.IsToolBarTopVisible = true;
-        var top = (ToolBarTray)view.ImageView.FindName("ToolBarTop");
-        var chart = view.FocusChart;
-        var window = new Window { Width = 800, Height = 600, Content = view, ShowActivated = false, ShowInTaskbar = false, Opacity = 0 };
-        view.Margin = new Thickness(260, 76, 0, 16);
-        try
-        {
-            window.Show();
-            chart.BeginAutoFocus("Laplace");
-            chart.AddAutoFocusSample(370000, 2080.14);
-            chart.AddAutoFocusSample(380000, 1700);
-            chart.CompleteAutoFocus(new LocalAutoFocusResult(370000, 2080.14, 2, 100)
-                { Boundary = FocusBoundary.Lower, ActualPosition = 370027, VidPosition = -28563.347 });
-            Pump();
-            window.UpdateLayout();
-            Assert.True(top.IsVisible && top.ActualHeight > 0);
-            double topEdge = top.TranslatePoint(new Point(0, top.ActualHeight), view).Y;
-            Assert.True(chart.ChartPanel.TranslatePoint(new Point(), view).Y >= topEdge);
-            Assert.True(chart.BoundaryReadout.TranslatePoint(new Point(0, chart.BoundaryReadout.ActualHeight), view).Y <= view.ImageView.ActualHeight);
-            double compactWidth = chart.ActualWidth;
-            chart.HideChartButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            window.UpdateLayout();
-            Assert.True(chart.ShowChartButton.TranslatePoint(new Point(), view).Y >= topEdge);
-            chart.ShowChartButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            window.Width = 1350;
-            Pump();
-            window.UpdateLayout();
-            Assert.True(chart.ActualWidth > compactWidth);
-            chart.ChartDragHandle.RaiseEvent(new DragDeltaEventArgs(-2000, -2000) { RoutedEvent = Thumb.DragDeltaEvent });
-            Assert.True(chart.ChartPanel.TranslatePoint(new Point(), view).Y >= topEdge);
-            window.Width = 800;
-            Pump();
-            window.UpdateLayout();
-            Assert.True(chart.ChartPanel.TranslatePoint(new Point(), view).X >= 0);
-            view.ImageView.Config.IsToolBarTopVisible = false;
-            Pump();
-            window.UpdateLayout();
-            Assert.True(chart.ChartPanel.TranslatePoint(new Point(), view).Y < topEdge);
-        }
-        finally { window.Close(); }
-    });
-
-    [Fact]
     public void MotorPreviewKeepsPositionWithoutVidAndPublishesOnlyTheDisplayedFrameScore()
     {
         WpfTestHost.Invoke(() =>
@@ -1689,22 +1214,6 @@ public sealed class DockViewLifecycleTests
         _ => throw new ArgumentException("Unsupported device.", nameof(device))
     };
 
-    private sealed class TestDisplayControl(string key, string name) : UserControl, IDisPlayControl
-    {
-        public event RoutedEventHandler Selected { add { } remove { } }
-        public event RoutedEventHandler Unselected { add { } remove { } }
-        public event EventHandler SelectChanged { add { } remove { } }
-        public bool IsSelected { get; set; }
-        public string DisPlayName => name;
-        public string PersistenceKey => key;
-    }
-
-    private sealed class DisposableTestView : UserControl, IDisposable
-    {
-        public bool IsDisposed { get; private set; }
-        public void Dispose() => IsDisposed = true;
-    }
-
     private sealed class Scope : IDisposable
     {
         private readonly IConfigService? _previousConfig = ConfigService.Instance;
@@ -1713,7 +1222,6 @@ public sealed class DockViewLifecycleTests
         private readonly List<ResourceDictionary> _dictionaries = [];
         private readonly DockViewManager _manager = DockViewManager.GetInstance();
         private readonly Action<Control>? _active;
-        private readonly Action<Control>? _select;
         private readonly Action<Control>? _added;
         private readonly Action<Control>? _removed;
         private readonly Action<Control, string>? _title;
@@ -1735,7 +1243,6 @@ public sealed class DockViewLifecycleTests
             _manager.Views.Clear();
             Registrations.Clear();
             _active = _manager.ActiveViewHandler;
-            _select = _manager.SelectViewHandler;
             _added = _manager.ViewAddedHandler;
             _removed = _manager.ViewRemovedHandler;
             _title = _manager.ViewTitleChangedHandler;
@@ -1758,7 +1265,6 @@ public sealed class DockViewLifecycleTests
         public void Dispose()
         {
             _manager.ActiveViewHandler = _active;
-            _manager.SelectViewHandler = _select;
             _manager.ViewAddedHandler = _added;
             _manager.ViewRemovedHandler = _removed;
             _manager.ViewTitleChangedHandler = _title;

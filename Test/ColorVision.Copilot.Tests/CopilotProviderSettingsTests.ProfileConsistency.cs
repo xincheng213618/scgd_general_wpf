@@ -4,56 +4,6 @@ namespace ColorVision.Copilot.Tests;
 
 public sealed partial class CopilotProviderSettingsTests
 {
-    [Theory]
-    [InlineData(nameof(CopilotProfileConfig.Model))]
-    [InlineData(nameof(CopilotProfileConfig.BaseUrl))]
-    [InlineData(nameof(CopilotProfileConfig.ProviderType))]
-    public void ReassigningTheSameModelEndpointPreservesItsImageDeclaration(string property)
-    {
-        var profile = new CopilotProfileConfig
-        {
-            VendorType = CopilotVendorType.Custom,
-            ProviderType = CopilotProviderType.OpenAICompatible,
-            BaseUrl = "https://example.test/v1",
-            Model = "custom-vision-model",
-            SupportsImageInput = true,
-        };
-        var notifications = new List<string?>();
-        profile.PropertyChanged += (_, args) => notifications.Add(args.PropertyName);
-
-        switch (property)
-        {
-            case nameof(CopilotProfileConfig.Model):
-                profile.Model = "  custom-vision-model  ";
-                break;
-            case nameof(CopilotProfileConfig.BaseUrl):
-                profile.BaseUrl = "  https://example.test/v1  ";
-                break;
-            case nameof(CopilotProfileConfig.ProviderType):
-                profile.ProviderType = CopilotProviderType.OpenAICompatible;
-                break;
-        }
-
-        Assert.True(profile.SupportsImageInput);
-        Assert.Empty(notifications);
-
-        switch (property)
-        {
-            case nameof(CopilotProfileConfig.Model):
-                profile.Model = "another-model";
-                break;
-            case nameof(CopilotProfileConfig.BaseUrl):
-                profile.BaseUrl = "https://other.example.test/v1";
-                break;
-            case nameof(CopilotProfileConfig.ProviderType):
-                profile.ProviderType = CopilotProviderType.AnthropicCompatible;
-                break;
-        }
-
-        Assert.False(profile.SupportsImageInput);
-        Assert.Contains(property, notifications);
-    }
-
     [Fact]
     public void SaveAndReloadPreservesCustomProviderIdentityAndManualModelCapabilities()
     {

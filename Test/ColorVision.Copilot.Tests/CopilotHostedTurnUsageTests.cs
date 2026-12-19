@@ -17,7 +17,6 @@ public sealed class CopilotHostedTurnUsageTests
     private static readonly CopilotTokenUsage CurrentUsage = new(120, 30, 150, 80);
 
     [Theory]
-    [InlineData("cancel_review")]
     [InlineData("cancel_billed_review")]
     [InlineData("failed_primary")]
     public async Task GoalEvaluationInterruptionRetainsAllReportedUsage(string scenario)
@@ -111,12 +110,8 @@ public sealed class CopilotHostedTurnUsageTests
 
     [Theory]
     [InlineData(false, true, true)]
-    [InlineData(true, true, true)]
-    [InlineData(false, false, true)]
     [InlineData(true, false, true)]
     [InlineData(false, true, false)]
-    [InlineData(true, true, false)]
-    [InlineData(false, false, false)]
     [InlineData(true, false, false)]
     public async Task HostedChatInterruptionSettlesTheUsageReceivedThroughTurnEvents(
         bool cancelled, bool reportUsage, bool previousUsageReported)

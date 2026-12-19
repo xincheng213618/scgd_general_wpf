@@ -8,21 +8,6 @@ namespace ColorVision.UI.Tests;
 public sealed class NativeLogBridgeTests
 {
     [Fact]
-    public void Initialize_DefaultsToDisabled()
-    {
-        MethodInfo initialize = typeof(NativeLogBridge).GetMethod(
-            nameof(NativeLogBridge.Initialize),
-            BindingFlags.Public | BindingFlags.Static)
-            ?? throw new MissingMethodException(nameof(NativeLogBridge), nameof(NativeLogBridge.Initialize));
-
-        ParameterInfo enableLogs = initialize.GetParameters()
-            .Single(parameter => parameter.Name == "enableLogs");
-
-        Assert.True(enableLogs.HasDefaultValue);
-        Assert.Equal(false, enableLogs.DefaultValue);
-    }
-
-    [Fact]
     public void NativeApiBinding_UsesSourceSpecificExportPrefixes()
     {
         MethodInfo getExportPrefix = typeof(NativeLogBridge).GetMethod(

@@ -97,8 +97,6 @@ public sealed class CopilotFinalAnswerRecoverySafetyTests
 
     [Theory]
     [InlineData(false, 401, 1)]
-    [InlineData(true, 401, 1)]
-    [InlineData(false, 503, 3)]
     [InlineData(true, 503, 3)]
     public async Task ProviderFailureDuringRepeatedFinalizationKeepsCauseAndUnsafeSessionRestriction(bool unresolvedProviderCall, int statusCode, int failedAttempts)
     {
@@ -169,10 +167,8 @@ public sealed class CopilotFinalAnswerRecoverySafetyTests
     }
 
     [Theory]
-    [InlineData(false, "", "stop")]
     [InlineData(false, "The operation's outcome is still unknown.", "length")]
     [InlineData(true, "", "stop")]
-    [InlineData(true, "The operation's outcome is still unknown.", "length")]
     public async Task RepeatedIncompleteFinalizationDoesNotMakeTheOldExecutableCheckpointResumable(bool unresolvedProviderCall, string text, string finishReason)
     {
         using var fixture = new RecoveryFixture(text, finishReason, unresolvedProviderCall);

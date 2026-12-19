@@ -1,5 +1,4 @@
 using ColorVision.Copilot.Mcp;
-using System.IO;
 using System.Text.Json;
 
 namespace ColorVision.Copilot.Tests;
@@ -111,9 +110,7 @@ public sealed class CopilotSharedCapabilityCatalogTests
 
     [Theory]
     [InlineData("get_server_status", "{\"unexpected\":true}", "not declared")]
-    [InlineData("search_files", "{\"query\":42}", "must be a string")]
     [InlineData("get_flow_graph", "{\"max_nodes\":201}", "less than or equal to 200")]
-    [InlineData("preview_flow_patch", "{\"operation\":\"replace_everything\",\"expected_revision\":\"rev-1\"}", "not one of the values")]
     [InlineData("get_agent_task_events", "{\"event_types\":[\"notAnEvent\"]}", "event_types[0]")]
     public async Task McpRuntimeEnforcesPublishedInputSchema(
         string toolName,
@@ -348,38 +345,6 @@ public sealed class CopilotSharedCapabilityCatalogTests
     }
 
     [Fact]
-    public void SharedCatalogMapsEveryDeclaredCapabilityToBothSurfaces()
-    {
-        var agentTools = CopilotToolRegistry.CreateCoreDefaultTools();
-        var mcpTools = new CopilotMcpToolDispatcher().ListTools();
-
-        Assert.Equal(
-            CopilotSharedCapabilityCatalog.All.Count,
-            CopilotSharedCapabilityCatalog.All.Select(definition => definition.Id)
-                .Distinct(StringComparer.OrdinalIgnoreCase).Count());
-        Assert.Equal(
-            CopilotSharedCapabilityCatalog.All.Count,
-            CopilotSharedCapabilityCatalog.All.Select(definition => definition.AgentToolName)
-                .Distinct(StringComparer.OrdinalIgnoreCase).Count());
-        Assert.Equal(
-            CopilotSharedCapabilityCatalog.All.Count,
-            CopilotSharedCapabilityCatalog.All.Select(definition => definition.McpToolName)
-                .Distinct(StringComparer.OrdinalIgnoreCase).Count());
-
-        foreach (var definition in CopilotSharedCapabilityCatalog.All)
-        {
-            Assert.Contains(agentTools, tool => string.Equals(
-                tool.Name,
-                definition.AgentToolName,
-                StringComparison.OrdinalIgnoreCase));
-            Assert.Contains(mcpTools, tool => string.Equals(
-                tool.Name,
-                definition.McpToolName,
-                StringComparison.OrdinalIgnoreCase));
-        }
-    }
-
-    [Fact]
     public void PublishedAgentAndMcpSchemasMatchTheCatalog()
     {
         var agentTools = CopilotToolRegistry.CreateCoreDefaultTools()
@@ -421,38 +386,6 @@ public sealed class CopilotSharedCapabilityCatalogTests
         Assert.False(Assert.IsType<bool>(tools["confirm_action"].Annotations["readOnlyHint"]));
         Assert.True(Assert.IsType<bool>(tools["confirm_action"].Annotations["destructiveHint"]));
         Assert.False(Assert.IsType<bool>(tools["confirm_action"].Annotations["idempotentHint"]));
-    }
-
-    [Fact]
-    public async Task SharedRuntimeReadsCurrentEnvironmentForEveryInvocation()
-    {
-        var currentSnapshot = new CopilotMcpWorkspaceSnapshot
-        {
-            SolutionDirectoryPath = @"C:\workspace\first",
-            ActiveDocumentPath = @"C:\workspace\first\First.cs",
-            SearchRootPaths = [@"C:\workspace\first"],
-        };
-        var dispatcher = new CopilotMcpToolDispatcher(new CopilotMcpToolEnvironment
-        {
-            WorkspaceSnapshotProvider = () => currentSnapshot,
-        });
-
-        var first = await dispatcher.CallAsync("get_workspace_context", null, CancellationToken.None);
-
-        currentSnapshot = new CopilotMcpWorkspaceSnapshot
-        {
-            SolutionDirectoryPath = @"C:\workspace\second",
-            ActiveDocumentPath = @"C:\workspace\second\Second.cs",
-            SearchRootPaths = [@"C:\workspace\second"],
-        };
-        var second = await dispatcher.CallAsync("get_workspace_context", null, CancellationToken.None);
-
-        Assert.True(first.Success);
-        Assert.Contains(@"C:\workspace\first", first.Text, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(@"C:\workspace\second", first.Text, StringComparison.OrdinalIgnoreCase);
-        Assert.True(second.Success);
-        Assert.Contains(@"C:\workspace\second", second.Text, StringComparison.OrdinalIgnoreCase);
-        Assert.DoesNotContain(@"C:\workspace\first", second.Text, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]

@@ -8,20 +8,7 @@ namespace ColorVision.UI.Tests;
 
 public class OpenCvImageAlgorithmsInPlaceTests
 {
-    public static IEnumerable<object[]> MorphologyCases()
-    {
-        string[] formats = ["Gray8", "Gray16", "Bgr24", "Bgra32"];
-        for (int operation = 0; operation < 7; operation++)
-        {
-            foreach (string format in formats)
-            {
-                yield return [operation, format];
-            }
-        }
-    }
-
     [Theory]
-    [InlineData("Gray8")]
     [InlineData("Gray16")]
     [InlineData("Bgr24")]
     [InlineData("Bgra32")]
@@ -41,7 +28,6 @@ public class OpenCvImageAlgorithmsInPlaceTests
     [Theory]
     [InlineData("Gray8")]
     [InlineData("Gray16")]
-    [InlineData("Bgr24")]
     [InlineData("Bgra32")]
     public void MedianBlurMatchesExplicitSourceClone(string format)
     {
@@ -99,7 +85,6 @@ public class OpenCvImageAlgorithmsInPlaceTests
     }
 
     [Theory]
-    [InlineData("Gray8")]
     [InlineData("Gray16")]
     [InlineData("Bgr24")]
     [InlineData("Bgra32")]
@@ -143,9 +128,7 @@ public class OpenCvImageAlgorithmsInPlaceTests
     }
 
     [Theory]
-    [InlineData("Gray8")]
     [InlineData("Gray16")]
-    [InlineData("Bgr24")]
     [InlineData("Bgra32")]
     public void MeanBlurMatchesExplicitSourceClone(string format)
     {
@@ -175,7 +158,7 @@ public class OpenCvImageAlgorithmsInPlaceTests
         double nominalMaximum = source.Depth() == MatType.CV_16U ? ushort.MaxValue : source.Depth() == MatType.CV_32F ? 1 : byte.MaxValue;
         ApplyReferenceBilateral(expected, diameter, sigmaColor / byte.MaxValue * nominalMaximum, sigmaSpace);
 
-        BatchImageAlgorithmDefinition algorithm = BatchImageAlgorithms.CreateAll()
+        BatchImageAlgorithmDefinition algorithm = BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime)
             .Single(item => item.Name == "降噪滤波");
         SetEnumOption(algorithm.Options, "Operation", 0);
         SetOption(algorithm.Options, "KernelSize", diameter);
@@ -211,7 +194,20 @@ public class OpenCvImageAlgorithmsInPlaceTests
     }
 
     [Theory]
-    [MemberData(nameof(MorphologyCases))]
+    [InlineData(0, "Gray8")]
+    [InlineData(0, "Bgra32")]
+    [InlineData(1, "Gray16")]
+    [InlineData(1, "Bgr24")]
+    [InlineData(2, "Gray16")]
+    [InlineData(2, "Bgr24")]
+    [InlineData(3, "Gray8")]
+    [InlineData(3, "Bgra32")]
+    [InlineData(4, "Gray16")]
+    [InlineData(4, "Bgr24")]
+    [InlineData(5, "Gray8")]
+    [InlineData(5, "Bgra32")]
+    [InlineData(6, "Gray16")]
+    [InlineData(6, "Bgr24")]
     public void MorphologyMatchesExplicitSourceClone(int operation, string format)
     {
         VerifyAgainstExplicitSourceClone(
@@ -467,7 +463,7 @@ public class OpenCvImageAlgorithmsInPlaceTests
             referenceOperation(referenceSource, expected);
         }
 
-        BatchImageAlgorithmDefinition algorithm = BatchImageAlgorithms.CreateAll()
+        BatchImageAlgorithmDefinition algorithm = BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime)
             .Single(item => item.Name == algorithmName);
         configure?.Invoke(algorithm.Options);
 

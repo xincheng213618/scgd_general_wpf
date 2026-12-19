@@ -231,31 +231,6 @@ public sealed class OperationsRelayFailureEvidenceTests
         }
     }
 
-    [Fact]
-    public void RelayAcceptsTheConfiguredFailureEvidenceProviderBeforeStart()
-    {
-        string root = NewRoot();
-        try
-        {
-            RecordingProvider provider = new(OperationsFailureEvidenceSnapshot.CreateUnavailable());
-            using OperationsRelayClientService relay = new(
-                new OperationsServerIdentity(Path.Combine(root, "identity")),
-                new OperationsDeviceRegistry(Path.Combine(root, "devices.json")),
-                new OperationsWorkStore(Path.Combine(root, "work.json")));
-
-            relay.ConfigureFailureEvidenceProvider(provider);
-            var field = typeof(OperationsRelayClientService).GetField(
-                "_failureEvidenceProvider",
-                System.Reflection.BindingFlags.Instance | System.Reflection.BindingFlags.NonPublic);
-            Assert.NotNull(field);
-            Assert.Same(provider, field.GetValue(relay));
-        }
-        finally
-        {
-            Directory.Delete(root, recursive: true);
-        }
-    }
-
     private static OperationsRelayVerifiedTask CreateTask() => new()
     {
         TaskId = "task-1",

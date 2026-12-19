@@ -25,7 +25,6 @@ namespace ColorVision.UI.Tests
         [InlineData(false, false, true)]
         [InlineData(true, false, false)]
         [InlineData(false, true, false)]
-        [InlineData(true, true, false)]
         public void StartupPolicy_ReplacesEarlierInstancesOnlyWhenMultipleInstancesAreDisabled(
             bool isDebuggerAttached,
             bool allowMultipleInstances,

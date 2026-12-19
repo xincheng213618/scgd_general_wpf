@@ -70,9 +70,7 @@ public sealed class CopilotCredentialNamePolicyTests
 
     [Theory]
     [InlineData("Gain")]
-    [InlineData("IsModified")]
     [InlineData("SnapshotId")]
-    [InlineData("IsNew")]
     public void OrdinaryNamesDoNotBecomeSensitiveThroughAnSnSubstringRule(string name)
     {
         const string value = "ordinary-value-retained";

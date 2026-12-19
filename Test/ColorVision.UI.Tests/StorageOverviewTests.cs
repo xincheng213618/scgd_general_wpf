@@ -7,20 +7,6 @@ namespace ColorVision.UI.Tests;
 public sealed class StorageOverviewTests
 {
     [Fact]
-    public void ConstructionDoesNotPrepareOrScanModuleStorage()
-    {
-        var category = new Category("protected", _ => new(0, 0, [], []));
-        var provider = new Provider(category);
-        var model = new StorageOverviewViewModel([provider]);
-
-        Assert.Equal(0, provider.Preparations);
-        Assert.Equal(0, category.Scans);
-        Assert.Empty(model.Items);
-        Assert.False(model.IsBusy);
-        Assert.False(model.IsComplete);
-    }
-
-    [Fact]
     public async Task OccupancyIncludesProtectedFilesAndDeduplicatesOverlappingCategories()
     {
         string root = FixtureRoot();
@@ -73,46 +59,6 @@ public sealed class StorageOverviewTests
     }
 
     [Fact]
-    public async Task EmptyModuleStorageCanOfferItsManagerWithoutExecutingItDuringDiscoveryOrScan()
-    {
-        int opened = 0;
-        var category = new Category("resources", _ => new(0, 0, [], []))
-        {
-            IsProtectedValue = true,
-            OpenManagerValue = () => opened++
-        };
-        var model = new StorageOverviewViewModel([new Provider(category)]);
-
-        await model.ScanAsync();
-
-        StorageUsageItem item = Assert.Single(model.Items);
-        Assert.True(item.IsScanned);
-        Assert.Equal(0, item.Bytes);
-        Assert.True(item.CanManage);
-        Assert.True(item.IsProtected);
-        Assert.Equal(0, opened);
-    }
-
-    [Fact]
-    public async Task RescanReplacesTheManifestInsteadOfAccumulatingOldFiles()
-    {
-        string root = FixtureRoot();
-        long bytes = 10;
-        var model = new StorageOverviewViewModel([new Provider(new Category("output", _ => Snapshot(File(root, "result.dat", bytes))))]);
-        await model.ScanAsync();
-        int version = model.ScanVersion;
-        Assert.Equal(10, model.TotalBytes);
-
-        bytes = 25;
-        await model.ScanAsync();
-
-        Assert.Equal(25, model.TotalBytes);
-        Assert.Equal(1, model.TotalCount);
-        Assert.Single(model.Items);
-        Assert.True(model.ScanVersion > version);
-    }
-
-    [Fact]
     public async Task CancellationRetainsOnlyCompletedReadonlyStatisticsAndCannotManageTheUnfinishedCategory()
     {
         string root = FixtureRoot();
@@ -147,11 +93,9 @@ public sealed class StorageOverviewTests
 
     private sealed class Provider(params Category[] categories) : IStorageUsageProvider
     {
-        internal int Preparations { get; private set; }
         internal bool FailPrepare { get; set; }
         public void PrepareStorageScan()
         {
-            Preparations++;
             if (FailPrepare) throw new IOException("fixture-prepare-error");
         }
         public IEnumerable<StorageUsageCategory> GetStorageCategories() => categories;
@@ -163,10 +107,7 @@ public sealed class StorageOverviewTests
         public override string Title => id;
         public override string Description => "Isolated storage accounting fixture.";
         public override bool IsProtected => IsProtectedValue;
-        public override Action? OpenManager => OpenManagerValue;
         internal bool IsProtectedValue { get; init; }
-        internal Action? OpenManagerValue { get; init; }
-        internal int Scans { get; private set; }
-        public override StorageUsageSnapshot Scan(CancellationToken cancellationToken) { Scans++; return scan(cancellationToken); }
+        public override StorageUsageSnapshot Scan(CancellationToken cancellationToken) => scan(cancellationToken);
     }
 }

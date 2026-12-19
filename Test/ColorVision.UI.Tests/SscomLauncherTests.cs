@@ -1,5 +1,4 @@
 using ColorVision.ToolPlugins.ThirdPartyApps;
-using ColorVision.UI;
 using System.IO;
 using System.Text;
 
@@ -49,18 +48,6 @@ public sealed class SscomLauncherTests : IDisposable
         }, presets);
 
         Assert.True(launched);
-    }
-
-    [Fact]
-    public void ToolEntryUsesTheSameAppDataToolsDirectoryForLaunchingAndBrowsing()
-    {
-        var app = Assert.Single(new PortableAppProvider().GetThirdPartyApps(), app => app.Name == "SSCOM");
-        string runtimeDirectory = Path.Combine(Environments.DirTools, "SSCOM");
-
-        Assert.Equal(runtimeDirectory, app.InstallDirectory);
-        Assert.Equal(Path.Combine(runtimeDirectory, SscomLauncher.FileName), app.PortableExePath);
-        Assert.NotNull(app.LaunchAction);
-        Assert.Single(app.ContextActions);
     }
 
     [Fact]

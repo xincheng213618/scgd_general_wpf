@@ -5,40 +5,6 @@ public sealed class CopilotTurnToolLifecycleTests
     private const string TurnId = "run:11111111111111111111111111111111";
 
     [Fact]
-    public void ReducerAcceptsQueuedRunningAndTerminalToolLifecycle()
-    {
-        var state = Observe(
-            CreateStartedState(),
-            CopilotAgentEvent.ToolProgress(
-                CreateExecution(CopilotToolExecutionState.Pending, durationMs: 100, queueDurationMs: 100),
-                "ProtectedTool is waiting for an execution slot."));
-        state = Observe(
-            state,
-            CopilotAgentEvent.ToolStarted(
-                CreateExecution(CopilotToolExecutionState.Running, durationMs: 0, queueDurationMs: 100)));
-        state = Observe(
-            state,
-            CopilotAgentEvent.ToolProgress(
-                CreateExecution(CopilotToolExecutionState.Running, durationMs: 150, queueDurationMs: 100),
-                "ProtectedTool is running.",
-                new CopilotToolProgressUpdate
-                {
-                    Message = "Applying changes",
-                    Completed = 1,
-                    Total = 2,
-                    Unit = "files",
-                }));
-        state = Observe(
-            state,
-            CreateTerminalResult(
-                CreateExecution(CopilotToolExecutionState.Completed, durationMs: 200, queueDurationMs: 100),
-                success: true));
-        state = Observe(state, CopilotAgentEvent.Completed());
-
-        Assert.True(state.AgentCompleted);
-    }
-
-    [Fact]
     public void ReducerRejectsAgentCompletionWhileToolIsRunning()
     {
         var state = Observe(

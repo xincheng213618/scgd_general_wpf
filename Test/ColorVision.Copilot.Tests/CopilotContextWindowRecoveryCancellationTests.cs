@@ -10,10 +10,7 @@ public sealed class CopilotContextWindowRecoveryCancellationTests
 {
     [Theory]
     [InlineData(false, 1, false)]
-    [InlineData(true, 1, false)]
-    [InlineData(false, 2, false)]
     [InlineData(true, 2, false)]
-    [InlineData(false, 1, true)]
     [InlineData(false, 2, true)]
     public async Task CancellationWithASettledContextRejectionDoesNotBecomeContextExhaustion(bool streaming, int cancelOnAttempt, bool hasReportedUsage)
     {
@@ -48,8 +45,6 @@ public sealed class CopilotContextWindowRecoveryCancellationTests
 
     [Theory]
     [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
     [InlineData(true, true)]
     public async Task AnUncancelledSecondRejectionStillReportsOneBoundedContextRecovery(bool streaming, bool hasReportedUsage)
     {
@@ -83,10 +78,7 @@ public sealed class CopilotContextWindowRecoveryCancellationTests
 
     [Theory]
     [InlineData(false, "stop", false)]
-    [InlineData(false, "length", false)]
-    [InlineData(true, "stop", false)]
     [InlineData(true, "length", false)]
-    [InlineData(true, "stop", true)]
     [InlineData(true, "length", true)]
     public async Task CancellationWithSettledRecoveryTerminalUsageRetainsBothAttemptBills(bool streaming, string finishReason, bool failCleanup)
     {

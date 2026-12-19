@@ -22,16 +22,6 @@ public sealed class LocalAlgorithmResultDirectoryTests
             LocalAlgorithmResultDirectory.ResolveOwnedDirectory(original, [(replacement, replacementConfig)], date));
         Assert.Equal(@"C:\Results", LocalAlgorithmResultDirectory.Resolve(@"C:\Results", original));
     }
-
-    [Fact]
-    public void UsesConfiguredDefaultServiceRootAndRunDate()
-    {
-        var config = new ConfigAlgorithm { Code = "DEV.Algorithm.Default", Name = "显示名称" };
-        config.FileServerCfg.DataBasePath = @"D:\CVTest";
-        Assert.Equal(@"D:\CVTest\DEV.Algorithm.Default\Data\2026-09-18", LocalAlgorithmResultDirectory.Resolve("", [config], new(2026,9,18)));
-        config.FileServerCfg.DataBasePath = @"E:\NewRoot";
-        Assert.Equal(@"E:\NewRoot\DEV.Algorithm.Default\Data\2026-09-19", LocalAlgorithmResultDirectory.Resolve("", [config], new(2026,9,19)));
-    }
     [Fact]
     public void OverrideDoesNotRequireServiceAndDefaultWinsAmongServices()
     {

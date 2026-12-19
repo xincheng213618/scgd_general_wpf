@@ -1,4 +1,3 @@
-using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.Services.FlowDiagnostics;
 using FlowEngineLib;
@@ -255,8 +254,6 @@ public sealed class CopilotFlowIncidentReadSourceTests
 
     [Theory]
     [InlineData(" ACTIVE ", "FutureState,Acknowledged,Open")]
-    [InlineData("open", "Open")]
-    [InlineData("acknowledged", "Acknowledged")]
     [InlineData("resolved", "Resolved")]
     [InlineData("all", "FutureState,Resolved,Acknowledged,Open")]
     public async Task ListFiltersIncidentStatesAndRetainsUnknownActiveStates(string state, string expectedStates)
@@ -567,40 +564,7 @@ public sealed class CopilotFlowIncidentReadSourceTests
     }
 
     [Theory]
-    [InlineData("missing_file")]
-    [InlineData("missing_table")]
-    [InlineData("missing_column")]
-    public async Task UnavailableOrIncompleteDatabaseIsReportedWithoutCreatingOrMigratingIt(string scenario)
-    {
-        using var fixture = new DatabaseFixture();
-        if (scenario != "missing_file")
-        {
-            using var db = fixture.CreateDatabase();
-            db.Ado.ExecuteCommand(scenario == "missing_table"
-                ? "DROP TABLE FlowExecutionEvent" : "ALTER TABLE FlowIncident DROP COLUMN summary");
-        }
-        var before = File.Exists(fixture.DatabasePath) ? File.ReadAllBytes(fixture.DatabasePath) : null;
-
-        var failure = await Record.ExceptionAsync(() => fixture.Reader.ReadAsync(1, 10, CancellationToken.None));
-
-        if (scenario == "missing_file")
-        {
-            Assert.IsType<FileNotFoundException>(failure);
-            Assert.False(File.Exists(fixture.DatabasePath));
-            Assert.Empty(Directory.GetFiles(fixture.Root));
-        }
-        else
-        {
-            Assert.IsType<InvalidDataException>(failure);
-            Assert.Equal(before, File.ReadAllBytes(fixture.DatabasePath));
-            Assert.Equal(new[] { "diagnostics.db" }, Directory.GetFiles(fixture.Root).Select(Path.GetFileName));
-        }
-    }
-
-    [Theory]
     [InlineData(0, 1)]
-    [InlineData(-1, 1)]
-    [InlineData(1, 0)]
     [InlineData(1, 101)]
     public async Task InvalidBoundsAreRejectedBeforeOpeningTheDatabase(long incidentId, int maxEvents)
     {

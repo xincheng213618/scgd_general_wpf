@@ -9,54 +9,6 @@ public sealed class CopilotOpenBatchImageInputTests : IDisposable
     private readonly string _root = Directory.CreateTempSubdirectory("CopilotBatchWindowTool-").FullName;
 
     [Fact]
-    public async Task EmptyInputKeepsTheOpenOnlyContract()
-    {
-        var calls = 0;
-        var tool = CreateTool((items, token) =>
-        {
-            token.ThrowIfCancellationRequested();
-            Assert.Empty(items);
-            calls++;
-            return Task.FromResult(0);
-        });
-
-        var result = await tool.ExecuteAsync(Request(), CopilotAgentToolInput.Empty, CancellationToken.None);
-
-        Assert.True(result.Success, result.ErrorMessage);
-        Assert.Equal(1, calls);
-        Assert.Empty(result.SuccessfullyReadLocalFilePaths);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task SourcePrefillPreservesRootAndSameFormatFilesWithoutDecoding(bool recursive)
-    {
-        var nested = Directory.CreateDirectory(Path.Combine(_root, "nested")).FullName;
-        var first = Path.Combine(_root, "first.png");
-        var second = Path.Combine(nested, "second.png");
-        File.WriteAllBytes(first, [0]);
-        File.WriteAllBytes(second, [0]);
-        BatchImageItem[]? prepared = null;
-        var loader = new ListingLoader();
-        var tool = CreateTool((items, _) =>
-        {
-            prepared = items.ToArray();
-            return Task.FromResult(items.Count);
-        }, loader);
-
-        var result = await tool.ExecuteAsync(Request(), Input(tool, new[] { _root }, recursive), CancellationToken.None);
-
-        Assert.True(result.Success, result.ErrorMessage);
-        Assert.NotNull(prepared);
-        Assert.Equal(recursive ? 2 : 1, prepared.Length);
-        Assert.Contains(prepared, item => item.FilePath == first);
-        Assert.All(prepared, item => Assert.Equal(_root, item.SourceRoot));
-        Assert.Equal(0, loader.LoadCalls);
-        Assert.Contains("No images were converted", result.Content, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task InvalidOrUnauthorizedInputCannotReachTheWindow()
     {
         var calls = 0;

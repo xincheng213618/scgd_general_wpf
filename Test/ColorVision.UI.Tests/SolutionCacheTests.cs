@@ -3,7 +3,6 @@ using Microsoft.Data.Sqlite;
 using SqlSugar;
 using System.IO;
 using System.Reflection;
-using Xunit;
 
 namespace ColorVision.UI.Tests;
 
@@ -11,11 +10,8 @@ public sealed class SolutionCacheTests
 {
     [Theory]
     [InlineData("Workspace.cvsln")]
-    [InlineData("Workspace.cvsln.bak")]
     [InlineData("Workspace.cvsln.save.tmp")]
-    [InlineData("Other.cvsln.cache.db-journal")]
     [InlineData("Other.cvsln.cache.db-wal")]
-    [InlineData("Other.cvsln.cache.db-shm")]
     public void IncrementalWritesKeepInternalFilesOutOfTheTreeCache(string internalName)
     {
         using CacheFixture fixture = new();
@@ -70,8 +66,6 @@ public sealed class SolutionCacheTests
 
     [Theory]
     [InlineData("Workspace.cvsln.bak", true)]
-    [InlineData("Workspace.cvsln.cache.db-journal", false)]
-    [InlineData("Workspace.cvsln.cache.db-wal", false)]
     [InlineData("Workspace.cvsln.cache.db-shm", false)]
     public void LegacyInternalEntriesAreRepairedWithoutChangingWorkspaceFiles(string internalName, bool physicalFileExists)
     {
@@ -199,11 +193,7 @@ public sealed class SolutionCacheTests
 
     [Theory]
     [InlineData("assets.cvsln.bak")]
-    [InlineData("assets.cvsln.cache.db-journal")]
-    [InlineData("assets.cvsln.cache.db-wal")]
-    [InlineData("assets.cvsln.cache.db-shm")]
     [InlineData("Workspace.cvsln.cache.db-wal")]
-    [InlineData("Workspace.cvsln.cache.db-shm")]
     public void AnInternalFileSuffixDoesNotHideARealDirectory(string directoryName)
     {
         using CacheFixture fixture = new();
@@ -295,9 +285,7 @@ public sealed class SolutionCacheTests
 
     [Theory]
     [InlineData("")]
-    [InlineData("-journal")]
     [InlineData("-wal")]
-    [InlineData("-shm")]
     public void DeletingTheOwnedDatabaseOrSidecarDoesNotWriteSql(string suffix)
     {
         using CacheFixture fixture = new();

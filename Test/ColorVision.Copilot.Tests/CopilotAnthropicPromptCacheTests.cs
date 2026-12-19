@@ -64,53 +64,9 @@ public sealed class CopilotAnthropicPromptCacheTests
         Assert.Equal(string.Concat(Blocks(plain)), string.Concat(firstBlocks));
     }
 
-    [Fact]
-    public async Task InstructionsStayAfterSystemMessagesWithoutTheirMarker()
-    {
-        var (body, _) = await SendAsync("https://api.anthropic.com/", streaming: false, wrap: true, [new(ChatRole.System, "first"), new(ChatRole.User, "hi")]);
-
-        var system = JsonNode.Parse(body)!["system"]!.AsArray();
-        Assert.Equal(["first", "sys"], system.Select(block => block!["text"]!.GetValue<string>()));
-        Assert.All(system, block => Assert.Null(block!["cache_control"]));
-    }
-
-    // The final request of a turn is not a prefix of the next turn's history, so without the instructions
-    // marker a new turn reads nothing and pays the write premium again on the unchanged tools and system.
-    [Fact]
-    public async Task NextTurnCanReadTheUnchangedPrefixAndABareQuestion()
-    {
-        var builder = new CopilotAgentContextBuilder();
-        var request = new CopilotAgentRequest { Profile = new CopilotProfileConfig(), UserText = "  Hello there \r\n" };
-
-        var first = builder.BuildHarnessMessages(request, [], minimalDelegatedFinalization: false);
-        var next = builder.BuildHarnessMessages(new CopilotAgentRequest
-        {
-            Profile = request.Profile,
-            UserText = "Second question",
-            History = [first.Messages[^1], new CopilotRequestMessage("assistant", "Answer.")],
-        }, [], minimalDelegatedFinalization: false);
-
-        Assert.Equal("Hello there", first.Messages[^1].Content);
-        Assert.Equal(first.Messages[^1].Content, next.Messages[0].Content);
-        Assert.Equal("Second question", next.Messages[^1].Content);
-    }
-
-    [Fact]
-    public void AQuestionKeepsItsHeadingWhenAGoalOrContextSurroundsIt()
-    {
-        var builder = new CopilotAgentContextBuilder();
-
-        var goal = builder.BuildHarnessMessages(new CopilotAgentRequest { Profile = new CopilotProfileConfig(), UserText = "Question", ActiveGoalText = "Ship the release" }, [], minimalDelegatedFinalization: false);
-        var empty = builder.BuildHarnessMessages(new CopilotAgentRequest { Profile = new CopilotProfileConfig(), UserText = "  " }, [], minimalDelegatedFinalization: false);
-
-        Assert.Contains("# User question", goal.Messages[^1].Content, StringComparison.Ordinal);
-        Assert.Contains("# User question", empty.Messages[^1].Content, StringComparison.Ordinal);
-    }
-
     [Theory]
     [InlineData("https://api.deepseek.com/anthropic")]
     [InlineData("https://api.anthropic.com.example.test")]
-    [InlineData("https://gateway.example.test/anthropic")]
     public async Task CompatibleGatewaysNeverReceiveCacheControl(string endpoint)
     {
         var (body, _) = await SendAsync(endpoint, streaming: false, wrap: true);

@@ -116,10 +116,9 @@ public sealed class CopilotApprovalCoordinatorTests
         var store = new FakeApprovalStore(current, other, external, hidden);
         using var coordinator = new CopilotApprovalCoordinator(store, new CopilotChatState());
 
-        var projection = coordinator.RefreshPendingActions(ConversationId);
+        coordinator.RefreshPendingActions(ConversationId);
 
-        Assert.Equal(2, projection.VisibleCount);
-        Assert.Equal(4, projection.TotalPendingCount);
+        Assert.Equal(4, coordinator.TotalPendingCount);
         Assert.Equal([current, external], coordinator.PendingActions);
     }
 
@@ -217,22 +216,11 @@ public sealed class CopilotApprovalCoordinatorTests
     }
 
     [Fact]
-    public async Task ApproveAndRejectReturnTypedOutcomes()
+    public async Task ApprovalRoutesEachPendingActionOnceAndReturnsDecisionFeedback()
     {
-        var resume = CreateAction(
-            "resume",
-            CopilotApprovalSourceKind.InAppAgent,
-            ConversationId,
-            resumesAgentOnApproval: true);
-        var execute = CreateAction(
-            "execute",
-            CopilotApprovalSourceKind.ColorVisionUi,
-            ConversationId,
-            executeOnApproval: true);
-        var reject = CreateAction(
-            "reject",
-            CopilotApprovalSourceKind.InAppAgent,
-            ConversationId);
+        var resume = CreateAction("resume", CopilotApprovalSourceKind.InAppAgent, ConversationId, resumesAgentOnApproval: true);
+        var execute = CreateAction("execute", CopilotApprovalSourceKind.ColorVisionUi, ConversationId, executeOnApproval: true);
+        var reject = CreateAction("reject", CopilotApprovalSourceKind.InAppAgent, ConversationId);
         var store = new FakeApprovalStore(resume, execute, reject);
         using var coordinator = new CopilotApprovalCoordinator(store, new CopilotChatState());
 
@@ -240,11 +228,14 @@ public sealed class CopilotApprovalCoordinatorTests
         var executed = await coordinator.ApproveAsync(execute, Scope(), CancellationToken.None);
         var rejected = coordinator.Reject(reject, Scope());
 
-        Assert.Equal(CopilotApprovalDecisionOutcome.Approved, resumed.Outcome);
-        Assert.False(resumed.ExecutedImmediately);
-        Assert.Equal(CopilotApprovalDecisionOutcome.ApprovedAndExecuted, executed.Outcome);
-        Assert.True(executed.ExecutedImmediately);
-        Assert.Equal(CopilotApprovalDecisionOutcome.Rejected, rejected.Outcome);
+        Assert.Contains(resume.ActionId, resumed, StringComparison.Ordinal);
+        Assert.Contains(execute.ActionId, executed, StringComparison.Ordinal);
+        Assert.Equal("rejected", rejected);
+        Assert.Equal("not pending", await coordinator.ApproveAsync(reject, Scope(), CancellationToken.None));
+        Assert.Equal("not pending", coordinator.Reject(execute, Scope()));
+        Assert.Equal(ConfirmableActionStatus.Approved, resume.Status);
+        Assert.Equal(ConfirmableActionStatus.Executed, execute.Status);
+        Assert.Equal(ConfirmableActionStatus.Rejected, reject.Status);
         Assert.Equal(2, store.ApproveCount);
         Assert.Equal(1, store.ExecuteCount);
         Assert.Equal(1, store.RejectCount);
@@ -314,12 +305,7 @@ public sealed class CopilotApprovalCoordinatorTests
             CompletedAt: completedAt,
             ObservedAtUtc: completedAt);
 
-        var result = coordinator.ApplyTransition(transition);
-
-        Assert.True(result.StateChanged);
-        Assert.Equal(1, result.UpdatedConversationCount);
-        Assert.Equal(1, result.UpdatedMessageCount);
-        Assert.Equal(1, result.UpdatedTraceCount);
+        Assert.True(coordinator.ApplyTransition(transition));
         Assert.Equal(expectedTraceState, trace.State);
         Assert.Equal("action-map", trace.ApprovalActionId);
         if (approvalStatus == ConfirmableActionStatus.Executing)
@@ -328,8 +314,6 @@ public sealed class CopilotApprovalCoordinatorTests
 
     [Theory]
     [InlineData(CopilotToolExecutionState.Interrupted, ConfirmableActionStatus.Cancelled)]
-    [InlineData(CopilotToolExecutionState.Interrupted, ConfirmableActionStatus.Executed)]
-    [InlineData(CopilotToolExecutionState.TimedOut, ConfirmableActionStatus.Cancelled)]
     [InlineData(CopilotToolExecutionState.TimedOut, ConfirmableActionStatus.Executed)]
     public void LateApprovalNotificationPreservesClosedUnknownOutcomeEvidenceAcrossRestart(
         CopilotToolExecutionState terminalState,
@@ -360,7 +344,7 @@ public sealed class CopilotApprovalCoordinatorTests
         var trace = Assert.Single(message.AgentTraceEntries);
         using var coordinator = new CopilotApprovalCoordinator(new FakeApprovalStore(), state);
 
-        var update = coordinator.ApplyTransition(new CopilotApprovalActionTransition(
+        var stateChanged = coordinator.ApplyTransition(new CopilotApprovalActionTransition(
             actionId, "rollback-boundary-call", CopilotApprovalSourceKind.ColorVisionUi, ConversationId,
             approvalStatus, ResumesAgentOnApproval: false, ExecutionSucceeded: false,
             ExecutionResultText: "A generic late approval notification.", CompletedAt: DateTimeOffset.UtcNow,
@@ -379,7 +363,7 @@ public sealed class CopilotApprovalCoordinatorTests
             restored.EnsureInitializedAfterRestore(new CopilotConfig { Profiles = [profile] });
             var restoredTrace = Assert.Single(Assert.Single(restored.Conversations).Messages).AgentTraceEntries.Single();
 
-            Assert.False(update.StateChanged);
+            Assert.False(stateChanged);
             foreach (var evidence in new[] { trace, restoredTrace })
             {
                 Assert.Equal(terminalState, evidence.State);
@@ -410,7 +394,7 @@ public sealed class CopilotApprovalCoordinatorTests
             new FakeApprovalStore(),
             first.State);
 
-        var result = coordinator.ApplyTransition(new CopilotApprovalActionTransition(
+        var stateChanged = coordinator.ApplyTransition(new CopilotApprovalActionTransition(
             "scoped-action",
             "shared-call",
             CopilotApprovalSourceKind.InAppAgent,
@@ -422,7 +406,7 @@ public sealed class CopilotApprovalCoordinatorTests
             CompletedAt: DateTimeOffset.UtcNow,
             ObservedAtUtc: DateTimeOffset.UtcNow));
 
-        Assert.Equal(1, result.UpdatedTraceCount);
+        Assert.True(stateChanged);
         Assert.Equal(CopilotToolExecutionState.Denied, first.Trace.State);
         Assert.Equal(CopilotToolExecutionState.Pending, second.Trace.State);
     }
@@ -437,7 +421,7 @@ public sealed class CopilotApprovalCoordinatorTests
             new FakeApprovalStore(),
             first.State);
 
-        var result = coordinator.ApplyTransition(new CopilotApprovalActionTransition(
+        var stateChanged = coordinator.ApplyTransition(new CopilotApprovalActionTransition(
             "external-action",
             "external-call",
             CopilotApprovalSourceKind.ExternalMcp,
@@ -449,8 +433,7 @@ public sealed class CopilotApprovalCoordinatorTests
             CompletedAt: DateTimeOffset.UtcNow,
             ObservedAtUtc: DateTimeOffset.UtcNow));
 
-        Assert.Equal(2, result.UpdatedConversationCount);
-        Assert.Equal(2, result.UpdatedTraceCount);
+        Assert.True(stateChanged);
         Assert.Equal(CopilotToolExecutionState.TimedOut, first.Trace.State);
         Assert.Equal(CopilotToolExecutionState.TimedOut, second.Trace.State);
     }
@@ -472,13 +455,12 @@ public sealed class CopilotApprovalCoordinatorTests
         conversation.Messages.Add(current.Message);
         using var coordinator = new CopilotApprovalCoordinator(new FakeApprovalStore(), state);
 
-        var result = coordinator.ApplyTransition(new CopilotApprovalActionTransition(
+        var stateChanged = coordinator.ApplyTransition(new CopilotApprovalActionTransition(
             "current-action", "reused-call", CopilotApprovalSourceKind.InAppAgent, ConversationId,
             ConfirmableActionStatus.Rejected, ResumesAgentOnApproval: true, ExecutionSucceeded: false,
             ExecutionResultText: string.Empty, CompletedAt: DateTimeOffset.UtcNow, ObservedAtUtc: DateTimeOffset.UtcNow));
 
-        Assert.Equal(1, result.UpdatedMessageCount);
-        Assert.Equal(1, result.UpdatedTraceCount);
+        Assert.True(stateChanged);
         Assert.Equal(CopilotToolExecutionState.Completed, previousTrace.State);
         Assert.Equal(previousActionId, previousTrace.ApprovalActionId);
         Assert.Equal(previousCompletion, previousTrace.CompletedAtUtc);
@@ -500,12 +482,12 @@ public sealed class CopilotApprovalCoordinatorTests
         message.AgentTraceEntries.Insert(0, unboundTrace);
         using var coordinator = new CopilotApprovalCoordinator(new FakeApprovalStore(), state);
 
-        var result = coordinator.ApplyTransition(new CopilotApprovalActionTransition(
+        var stateChanged = coordinator.ApplyTransition(new CopilotApprovalActionTransition(
             "bound-action", "reused-call", CopilotApprovalSourceKind.InAppAgent, ConversationId,
             ConfirmableActionStatus.Rejected, ResumesAgentOnApproval: true, ExecutionSucceeded: false,
             ExecutionResultText: string.Empty, CompletedAt: DateTimeOffset.UtcNow, ObservedAtUtc: DateTimeOffset.UtcNow));
 
-        Assert.Equal(1, result.UpdatedTraceCount);
+        Assert.True(stateChanged);
         Assert.Equal(CopilotToolExecutionState.Denied, boundTrace.State);
         Assert.Equal(CopilotToolExecutionState.Running, unboundTrace.State);
         Assert.Empty(unboundTrace.ApprovalActionId);

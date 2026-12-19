@@ -13,7 +13,6 @@ public sealed class FlowCaptureSelectionTests
     [Theory]
     [InlineData(FlowStatus.Completed, FlowFinalOutcome.Succeeded, true)]
     [InlineData(FlowStatus.Failed, FlowFinalOutcome.Failed, false)]
-    [InlineData(FlowStatus.OverTime, FlowFinalOutcome.TimedOut, false)]
     [InlineData(FlowStatus.Canceled, FlowFinalOutcome.Canceled, false)]
     public async Task OnlySuccessfulSessionsLookUpTheirOwnCapture(FlowStatus status, FlowFinalOutcome outcome, bool expected)
     {

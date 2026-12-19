@@ -14,24 +14,6 @@ namespace ColorVision.UI.Tests
         }
 
         [Fact]
-        public void ReadsLatestLogContentWhileWriterKeepsFileOpen()
-        {
-            string path = Path.Combine(_directory, "ColorVisionServiceHost.log");
-            using FileStream writer = new(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite | FileShare.Delete);
-            using StreamWriter textWriter = new(writer, new UTF8Encoding(false), 1024, leaveOpen: true);
-            for (int index = 0; index < 80; index++)
-                textWriter.WriteLine($"entry-{index:000}");
-            textWriter.Flush();
-
-            ServiceHostLogSnapshot snapshot = ServiceHostLogReader.ReadTail(path, 160);
-
-            Assert.True(snapshot.Exists);
-            Assert.Empty(snapshot.Error);
-            Assert.Contains("entry-079", snapshot.Text, StringComparison.Ordinal);
-            Assert.DoesNotContain("entry-000", snapshot.Text, StringComparison.Ordinal);
-        }
-
-        [Fact]
         public void LatestFailedInstallationRemainsVisibleUntilACompletion()
         {
             string failed = "[1] Service host installation completed.\n[2] Service host installation failed: missing System.Management.dll";

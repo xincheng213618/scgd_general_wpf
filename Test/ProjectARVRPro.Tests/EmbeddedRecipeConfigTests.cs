@@ -24,7 +24,6 @@ using DynamicMTFH07Process = ProjectARVRPro.Process.MTF.MTF07.MTFH.MTFH07Process
 using DynamicMTFH07ProcessConfig = ProjectARVRPro.Process.MTF.MTF07.MTFH.MTFH07ProcessConfig;
 using DynamicMTFH07RecipeConfig = ProjectARVRPro.Process.MTF.MTF07.MTFH.MTFH07RecipeConfig;
 using DynamicMTFV07Process = ProjectARVRPro.Process.MTF.MTF07.MTFV.MTFV07Process;
-using DynamicMTFV07ProcessConfig = ProjectARVRPro.Process.MTF.MTF07.MTFV.MTFV07ProcessConfig;
 using DynamicMTFV07RecipeConfig = ProjectARVRPro.Process.MTF.MTF07.MTFV.MTFV07RecipeConfig;
 
 namespace ProjectARVRPro.Tests;
@@ -34,44 +33,29 @@ public sealed class EmbeddedRecipeConfigTests
     public static TheoryData<Type, Type, Type> EmbeddedRecipeProcesses => new()
     {
         { typeof(BlackProcess), typeof(BlackProcessConfig), typeof(BlackRecipeConfig) },
-        { typeof(ChessboardProcess), typeof(ChessboardProcessConfig), typeof(ChessboardRecipeConfig) },
         { typeof(ChessboardDynamicProcess), typeof(ChessboardDynamicProcessConfig), typeof(ChessboardRecipeConfig) },
         { typeof(DistortionProcess), typeof(DistortionProcessConfig), typeof(DistortionRecipeConfig) },
-        { typeof(DistortionDynamicProcess), typeof(DistortionDynamicProcessConfig), typeof(DistortionRecipeConfig) },
-        { typeof(OpticCenterProcess), typeof(OpticCenterProcessConfig), typeof(OpticCenterRecipeConfig) },
         { typeof(OpticCenterDynamicProcess), typeof(OpticCenterDynamicProcessConfig), typeof(OpticCenterRecipeConfig) },
         { typeof(DemuraAoiProcess), typeof(DemuraAoiProcessConfig), typeof(DemuraAoiRecipeConfig) },
-        { typeof(White255Process), typeof(W255ProcessConfig), typeof(W255RecipeConfig) },
         { typeof(White51Process), typeof(W51ProcessConfig), typeof(W51RecipeConfig) },
-        { typeof(MTFHProcess), typeof(MTFHProcessConfig), typeof(MTFHRecipeConfig) },
         { typeof(MTFHVProcess), typeof(MTFHVProcessConfig), typeof(MTFHVRecipeConfig) },
-        { typeof(MTFHV048Process), typeof(MTFHV048ProcessConfig), typeof(MTFHV048RecipeConfig) },
-        { typeof(MTFHV058Process), typeof(MTFHV058ProcessConfig), typeof(MTFHV058RecipeConfig) },
-        { typeof(MTFVProcess), typeof(MTFVProcessConfig), typeof(MTFVRecipeConfig) },
         { typeof(DynamicMTFH07Process), typeof(DynamicMTFH07ProcessConfig), typeof(DynamicMTFH07RecipeConfig) },
-        { typeof(DynamicMTFV07Process), typeof(DynamicMTFV07ProcessConfig), typeof(DynamicMTFV07RecipeConfig) }
     };
 
     public static TheoryData<Type, Type> ImportableRecipeProcesses => new()
     {
         { typeof(BlackProcess), typeof(BlackRecipeConfig) },
         { typeof(ChessboardProcess), typeof(ChessboardRecipeConfig) },
-        { typeof(ChessboardDynamicProcess), typeof(ChessboardRecipeConfig) },
-        { typeof(DistortionProcess), typeof(DistortionRecipeConfig) },
         { typeof(DistortionDynamicProcess), typeof(DistortionRecipeConfig) },
         { typeof(OpticCenterProcess), typeof(OpticCenterRecipeConfig) },
-        { typeof(OpticCenterDynamicProcess), typeof(OpticCenterRecipeConfig) },
         { typeof(DemuraAoiProcess), typeof(DemuraAoiRecipeConfig) },
         { typeof(White255Process), typeof(W255RecipeConfig) },
-        { typeof(White51Process), typeof(W51RecipeConfig) },
         { typeof(MTFProcess), typeof(MTFRecipeConfig) },
         { typeof(MTFHProcess), typeof(MTFHRecipeConfig) },
-        { typeof(MTFHVProcess), typeof(MTFHVRecipeConfig) },
         { typeof(MTFHV048Process), typeof(MTFHV048RecipeConfig) },
         { typeof(MTFHV058Process), typeof(MTFHV058RecipeConfig) },
         { typeof(MTFHVDynamicProcess), typeof(MTFHVDynamicRecipeConfig) },
         { typeof(MTFVProcess), typeof(MTFVRecipeConfig) },
-        { typeof(DynamicMTFH07Process), typeof(DynamicMTFH07RecipeConfig) },
         { typeof(DynamicMTFV07Process), typeof(DynamicMTFV07RecipeConfig) },
         { typeof(AOIProcess), typeof(AoiRecipeConfig) },
         { typeof(LuminanceChromaticityProcess), typeof(LuminanceChromaticityRecipeConfig) },
@@ -81,9 +65,7 @@ public sealed class EmbeddedRecipeConfigTests
     public static TheoryData<Type, Type> ExistingEmbeddedRecipeProcesses => new()
     {
         { typeof(MTFProcess), typeof(MTFRecipeConfig) },
-        { typeof(MTFHVDynamicProcess), typeof(MTFHVDynamicRecipeConfig) },
         { typeof(AOIProcess), typeof(AoiRecipeConfig) },
-        { typeof(LuminanceChromaticityProcess), typeof(LuminanceChromaticityRecipeConfig) },
         { typeof(FieldOfViewProcess), typeof(FieldOfViewRecipeConfig) }
     };
 

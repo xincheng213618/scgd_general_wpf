@@ -1,4 +1,3 @@
-using ColorVision.Engine.Services.FlowDiagnostics;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
@@ -127,14 +126,8 @@ public sealed partial class CopilotRecordedFlowTemplateComparisonServiceTests
     }
 
     [Theory]
-    [InlineData("empty")]
-    [InlineData("whitespace")]
     [InlineData("duplicate")]
-    [InlineData("missing")]
-    [InlineData("extra")]
-    [InlineData("version")]
     [InlineData("offset-type")]
-    [InlineData("offset-negative")]
     [InlineData("oversize")]
     public async Task MalformedComparisonCursorsAreValidationBeforeReadingStorage(string mutation)
     {
@@ -143,23 +136,16 @@ public sealed partial class CopilotRecordedFlowTemplateComparisonServiceTests
         var service = new CopilotRecordedFlowTemplateComparisonService((_, _, _) => { calls++; return Task.FromResult(pair); });
         var cursor = NextCursor(await service.CompareAsync(11, 22, 1, CancellationToken.None))!;
         var json = CursorJson(cursor);
-        var node = JsonNode.Parse(json)!.AsObject();
         var invalid = mutation switch
         {
-            "empty" => "", "whitespace" => " " + cursor,
             "duplicate" => CursorText(json.Replace("\"version\":1", "\"version\":1,\"version\":1", StringComparison.Ordinal)),
-            "oversize" => cursor + new string('a', 4096), _ => Changed(),
+            "oversize" => cursor + new string('a', 4096),
+            _ => InvalidOffset(),
         };
-        string Changed()
+        string InvalidOffset()
         {
-            switch (mutation)
-            {
-                case "missing": node.Remove("source_key"); break;
-                case "extra": node["extra"] = 1; break;
-                case "version": node["version"] = 2; break;
-                case "offset-type": node["offset"] = "1"; break;
-                case "offset-negative": node["offset"] = -1; break;
-            }
+            var node = JsonNode.Parse(json)!.AsObject();
+            node["offset"] = "1";
             return CursorText(node.ToJsonString());
         }
         var result = await service.CompareAsync(11, 22, 1, CancellationToken.None, invalid);

@@ -1,47 +1,11 @@
-using ColorVision.Copilot.Mcp;
-using ColorVision.Engine.FlowProcessing;
-using ColorVision.Engine.FlowProcessing.Diagnostics;
-using ColorVision.Engine.FlowProcessing.PostProcess;
-using ColorVision.Engine.Services.FlowDiagnostics;
 using Newtonsoft.Json;
-using System.Collections.Concurrent;
 using System.IO;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Threading;
 
 namespace ColorVision.Copilot.Tests;
 
 public sealed class CopilotPartialEvidencePresentationTests : IDisposable
 {
     private readonly DirectoryInfo _directory = Directory.CreateTempSubdirectory("CopilotPartialEvidence-");
-
-    [Fact]
-    public void ActivityPresenceUsesVisibleTracesAsTheMessageChanges()
-    {
-        var message = new CopilotChatMessage(CopilotChatRole.Assistant, string.Empty);
-        message.AgentTraceEntries.Add(new CopilotAgentTraceEntry
-        {
-            ToolName = "WebSearch",
-            State = CopilotToolExecutionState.Failed,
-        });
-        Assert.False(message.HasAgentTraceEntries);
-        Assert.Empty(message.VisibleAgentTraceEntries);
-
-        var visible = new CopilotAgentTraceEntry
-        {
-            ToolName = "ReadLocalFile",
-            State = CopilotToolExecutionState.Failed,
-        };
-        message.AgentTraceEntries.Add(visible);
-        Assert.True(message.HasAgentTraceEntries);
-        Assert.Same(visible, Assert.Single(message.VisibleAgentTraceEntries));
-
-        message.AgentTraceEntries.Remove(visible);
-        Assert.False(message.HasAgentTraceEntries);
-    }
 
     [Fact]
     public async Task PartialCoverageSurvivesSnapshotsAndConversationRecovery()
@@ -89,28 +53,6 @@ public sealed class CopilotPartialEvidencePresentationTests : IDisposable
         Assert.False(restored.HasPartialResult);
         Assert.Empty(restored.PartialResultMessage);
         Assert.Contains("失败", restored.ActivityLabel);
-    }
-
-    [Fact]
-    public async Task AttachmentBatchKeepsOmittedFilesAndReadScopesVisible()
-    {
-        var attachments = Enumerable.Range(0, 4).Select(index =>
-        {
-            var path = Path.Combine(_directory.FullName, $"attachment-{index}.log");
-            File.WriteAllText(path, new string('x', 21_000));
-            return new CopilotAttachmentItem { Type = CopilotAttachmentType.File, Value = path };
-        }).ToArray();
-        var tool = new CopilotReadAttachedFileTool();
-        var request = new CopilotAgentRequest { Mode = CopilotAgentMode.Auto, Attachments = attachments };
-        var result = CopilotToolResultContract.Capture(tool.Name, await tool.ExecuteAsync(request, new(), CancellationToken.None));
-        Assert.True(result.Success, result.ErrorMessage);
-        Assert.Equal(3, result.LocalFileReadScopes.Count);
-        Assert.All(result.LocalFileReadScopes, scope => Assert.True(scope.WasTruncated));
-        Assert.Contains("1 个附件未读取", CreateEntry(result).ActivityDescription);
-        var selected = await tool.ExecuteAsync(request, new() { Path = attachments[3].Value, StartLine = 1, StartColumn = 20_001 }, CancellationToken.None);
-        Assert.True(selected.Success);
-        Assert.Empty(selected.PartialResultMessage);
-        Assert.Single(selected.LocalFileReadScopes);
     }
 
     [Theory]

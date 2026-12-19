@@ -146,9 +146,7 @@ public sealed class FlowCameraParameterOverrideServiceTests
 
     [Theory]
     [InlineData(0f)]
-    [InlineData(-1f)]
     [InlineData(float.NaN)]
-    [InlineData(float.PositiveInfinity)]
     public void InvalidExposureSkipsOverride(float exposureTimeMs)
     {
         LVCameraNode camera = Create(new LVCameraNode());

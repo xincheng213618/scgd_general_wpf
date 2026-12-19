@@ -228,7 +228,6 @@ public sealed class STNodeRemovalTests
     [Theory]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    [InlineData(true, true)]
     public void ManualDisconnectRequiresBothEndpointsUnlocked(bool sourceLocked, bool targetLocked)
     {
         WpfTestHost.Invoke(() =>

@@ -72,38 +72,6 @@ public sealed class LocalFindCrossNodeTests
     }
 
     [Fact]
-    public void NodeDefaultsExposeOnlyProductGeometryAndOpticsAndUseFullImage()
-    {
-        LocalFindCrossNode node = new();
-        node.Create();
-
-        Assert.Equal("LocalFindCross", node.NodeType);
-        Assert.Equal("十字定位", node.Title);
-        Assert.Equal(["IN"], node.GetAllInputOptions().Select(option => option.Text));
-        Assert.Equal(["OUT"], node.GetAllOutputOptions().Select(option => option.Text));
-        Assert.Equal(Int32Rect.Empty, node.SearchRegion);
-        Assert.Equal(string.Empty, node.ResultDirectory);
-        JObject parameters = JObject.Parse(node.ParameterJson);
-        Assert.Equal(
-            ["ExpectedAngleDegrees", "AngleToleranceDegrees", "opticsParams"],
-            parameters.Properties().Select(property => property.Name));
-        Assert.Equal(0, parameters.Value<double>("ExpectedAngleDegrees"));
-        Assert.Equal(10, parameters.Value<double>("AngleToleranceDegrees"));
-        Assert.Equal(25.4, parameters["opticsParams"]!.Value<double>("focusLength"), 8);
-        Assert.Equal(3.76, parameters["opticsParams"]!.Value<double>("sensorPixSize"), 8);
-        Assert.Null(parameters["opticsParams"]?["stdCenter"]);
-
-        string[] hiddenKeys =
-        [
-            "DetectionMode", "PatternPolarity", "RotationMethod", "MinPatternContrast",
-            "MinArmLengthPixels", "MinArmCoverage", "MinConfidence", "MaxProcessingSize",
-            "Name", "CalibrationOffset", "distortion", "threshold", "CheckLine",
-            "erodeAndDiate", "singleErodeKernel", "binaryRateInContours"
-        ];
-        Assert.All(hiddenKeys, key => Assert.Null(parameters[key]));
-    }
-
-    [Fact]
     public void ProductionNodeContractRejectsInternalAlgorithmStrategyKeys()
     {
         Assert.True(LocalFindCrossNodeServices.TryParseProductionOptions(

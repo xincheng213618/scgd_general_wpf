@@ -1,7 +1,6 @@
 using ColorVision.UI.LogImp;
 using ColorVision.UI.LogImp.Controls;
 using System.IO;
-using System.Reflection;
 using System.Text;
 using System.Windows;
 using System.Windows.Controls;
@@ -10,9 +9,6 @@ namespace ColorVision.UI.Tests;
 
 public sealed class LogLocalOutputTests
 {
-    private static readonly MethodInfo ApplySearch = typeof(LogLocalOutput).GetMethod(
-        "ApplySearchFilter", BindingFlags.Instance | BindingFlags.NonPublic)!;
-
     [Theory]
     [InlineData("")]
     [InlineData("-longer-than-before")]
@@ -55,27 +51,6 @@ public sealed class LogLocalOutputTests
                 Assert.Contains("旧记录", initial);
                 Assert.Contains("新记录", DisplayedText(control));
             }, Encoding.Latin1);
-        });
-    }
-
-    [Fact]
-    public Task LocalLogSearchPreservesUppercaseRegexEscapes()
-    {
-        return WithLog(async (path, _) =>
-        {
-            File.WriteAllLines(path, ["value=ready", "value=123"]);
-            await WithControl(path, control =>
-            {
-                WpfTestHost.Invoke(() =>
-                {
-                    var search = Assert.IsType<HandyControl.Controls.SearchBar>(control.FindName("SearchBar1"));
-                    search.Text = @"^value=\D+$";
-                    ApplySearch.Invoke(control, null);
-                });
-
-                Assert.Equal("value=ready", DisplayedText(control));
-                return Task.CompletedTask;
-            });
         });
     }
 

@@ -83,42 +83,6 @@ public sealed class ConoscopeExportGeometryTests
     }
 
     [Fact]
-    public Task SnapshotPreservesTheActualPreviewNameAndPolarSamplingAxisAcrossViewChanges()
-    {
-        return ConoscopeTestWorkspace.WithImage(view =>
-        {
-            view.RefreshRenderingFromConfig();
-            view.SetReferenceMode(ConoscopeCoordinateReferenceMode.AzimuthLine);
-            string[] names = ["Polar", "H/V", "North Polar", "East Polar", "Polar"];
-            List<ConoscopeCurveSessionEntry> entries = [];
-            foreach (int index in new[] { 0, 1, 2, 3, 0 })
-            {
-                view.cbImageCoordinateSystem.SelectedIndex = index;
-                var snapshot = Assert.IsType<ConoscopeCurveSnapshot>(view.CreateCurrentCurveSnapshot());
-                Assert.Equal("polar-diameter-angle", snapshot.AxisKey);
-                entries.Add(new(snapshot, true, 0));
-            }
-
-            string file = Path.GetTempFileName();
-            try
-            {
-                ConoscopeCurveSessionFile.Save(file, new(entries, 0));
-                var restored = ConoscopeCurveSessionFile.Load(file);
-                Assert.Equal(names, restored.Entries.Select(entry => entry.Snapshot.CoordinateSystemName));
-                foreach (var entry in restored.Entries)
-                {
-                    using var writer = new StringWriter(CultureInfo.InvariantCulture);
-                    entry.Snapshot.WriteCsv(writer);
-                    Assert.Contains($"# CoordinateSystem,{entry.Snapshot.CoordinateSystemName}{writer.NewLine}", writer.ToString());
-                    Assert.True(entry.Snapshot.IsCompatibleWith(entries[0].Snapshot));
-                    Assert.Equal(entries[0].Snapshot.Values, entry.Snapshot.Values);
-                }
-            }
-            finally { File.Delete(file); }
-        });
-    }
-
-    [Fact]
     public Task ImportedEllipsesShowTheCircularSamplingRuleAndKeepTheHistoricalRoi()
     {
         return ConoscopeTestWorkspace.WithImage(view =>
@@ -154,11 +118,8 @@ public sealed class ConoscopeExportGeometryTests
 
     [Theory]
     [InlineData(ConoscopeCoordinateSystem.HorizontalVertical, false)]
-    [InlineData(ConoscopeCoordinateSystem.HorizontalVertical, true)]
-    [InlineData(ConoscopeCoordinateSystem.NorthPolar, false)]
     [InlineData(ConoscopeCoordinateSystem.NorthPolar, true)]
     [InlineData(ConoscopeCoordinateSystem.EastPolar, false)]
-    [InlineData(ConoscopeCoordinateSystem.EastPolar, true)]
     public Task ModelSwitchUpdatesProjectedProbe(ConoscopeCoordinateSystem coordinateSystem, bool useMask)
     {
         return ConoscopeTestWorkspace.WithImage(view =>

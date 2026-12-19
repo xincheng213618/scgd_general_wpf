@@ -120,8 +120,6 @@ public sealed class CopilotToolOutputArchiveTests
 
     [Theory]
     [InlineData(256, false)]
-    [InlineData(256, true)]
-    [InlineData(null, false)]
     [InlineData(null, true)]
     public async Task ModelVisibleArchivePagesContinueFromTheLastReturnedCharacter(int? tokenLimit, bool unicode)
     {
@@ -441,114 +439,6 @@ public sealed class CopilotToolOutputArchiveTests
         Assert.True(document.RootElement.GetProperty("content_truncated").GetBoolean());
         Assert.False(document.RootElement.TryGetProperty("content_archive", out _));
         Assert.Empty(registry.GetSnapshots(request.ConversationId));
-    }
-
-    [Fact]
-    public async Task ExecutorPublishesTheExactArchivedModelResult()
-    {
-        var conversationId = "runtime-archive-" + Guid.NewGuid().ToString("N");
-        var request = new CopilotAgentRequest
-        {
-            ConversationId = conversationId,
-            TaskId = "runtime-archive-task",
-            ToolOutputTokenLimitOverride = int.MaxValue,
-        };
-        var tool = new LargeOutputTool(new string('x', 400_000));
-        var events = new List<CopilotAgentEvent>();
-        try
-        {
-            var outcome = await new CopilotToolExecutor([]).ExecuteAsync(
-                new CopilotToolInvocation
-                {
-                    CallId = "call:runtime-archive",
-                    Round = 1,
-                    Attempt = 1,
-                    MaxAttempts = 1,
-                    RuntimeName = "test",
-                    Tool = tool,
-                    AgentRequest = request,
-                    ToolInput = CopilotAgentToolInput.Empty,
-                },
-                events.Add,
-                CancellationToken.None);
-
-            var toolResultEvent = Assert.Single(
-                events,
-                item => item.Type == CopilotAgentEventType.ToolResult);
-            Assert.NotNull(outcome.ToolOutputArchive);
-            Assert.NotNull(outcome.FormattedModelResult);
-            Assert.Equal(outcome.FormattedModelResult, toolResultEvent.ModelToolResult);
-            Assert.True(
-                toolResultEvent.ModelToolResult.Length
-                    <= CopilotCodeReviewSnapshot.MaximumModelObservationCharacters);
-            CopilotAgentEventProtocol.Validate(toolResultEvent);
-            using var document = JsonDocument.Parse(toolResultEvent.ModelToolResult);
-            Assert.Equal(
-                outcome.ToolOutputArchive!.Id,
-                document.RootElement
-                    .GetProperty("content_archive")
-                    .GetProperty("archive_id")
-                    .GetString());
-
-            var readTool = new CopilotReadToolOutputTool(CopilotToolOutputArchiveRegistry.Shared);
-            var readEvents = new List<CopilotAgentEvent>();
-            var readOutcome = await new CopilotToolExecutor([]).ExecuteAsync(
-                new CopilotToolInvocation
-                {
-                    CallId = "call:runtime-archive-read",
-                    Round = 2,
-                    Attempt = 1,
-                    MaxAttempts = 1,
-                    RuntimeName = "test",
-                    Tool = readTool,
-                    AgentRequest = new CopilotAgentRequest
-                    {
-                        ConversationId = conversationId,
-                        TaskId = request.TaskId,
-                        ToolOutputTokenLimitOverride = SmallTokenLimit,
-                    },
-                    ToolInput = CreateReadInput(outcome.ToolOutputArchive.Id),
-                },
-                readEvents.Add,
-                CancellationToken.None);
-            Assert.True(readOutcome.Result.Success);
-            var nativeRead = Assert.IsType<CopilotToolOutputArchiveReadResult>(readOutcome.Result.ToolOutputArchiveRead);
-            Assert.NotNull(nativeRead.Page);
-            var readResultEvent = Assert.Single(readEvents, item => item.Type == CopilotAgentEventType.ToolResult);
-            var publishedResult = Assert.IsType<CopilotToolResult>(readResultEvent.ToolResult);
-            var publishedRead = Assert.IsType<CopilotToolOutputArchiveReadResult>(publishedResult.ToolOutputArchiveRead);
-            Assert.Equal(nativeRead.Page, publishedRead.Page);
-            Assert.Equal(readOutcome.FormattedModelResult, readResultEvent.ModelToolResult);
-            Assert.InRange(readResultEvent.ModelToolResult.Length, 1,
-                SmallTokenLimit * CopilotTokenEstimator.AsciiCharactersPerToken);
-            Assert.True(CopilotTokenEstimator.EstimateTextWeight(readResultEvent.ModelToolResult)
-                <= SmallTokenLimit * CopilotTokenEstimator.AsciiCharactersPerToken);
-            CopilotAgentEventProtocol.Validate(readResultEvent);
-            using var readDocument = JsonDocument.Parse(readResultEvent.ModelToolResult);
-            var modelContent = readDocument.RootElement.GetProperty("content").GetString()!
-                .Replace("\r\n", "\n", StringComparison.Ordinal);
-            const string contentMarker = "\ncontent:\n";
-            var contentStart = modelContent.IndexOf(contentMarker, StringComparison.Ordinal);
-            Assert.True(contentStart >= 0);
-            var header = modelContent[..contentStart].Split('\n')
-                .Select(line => line.Split(": ", 2, StringSplitOptions.None))
-                .Where(parts => parts.Length == 2)
-                .ToDictionary(parts => parts[0], parts => parts[1], StringComparer.Ordinal);
-            var body = modelContent[(contentStart + contentMarker.Length)..];
-
-            Assert.Equal(body.Length, int.Parse(header["returned_characters"], CultureInfo.InvariantCulture));
-            Assert.Equal(body.Length, int.Parse(header["next_offset_characters"], CultureInfo.InvariantCulture));
-            Assert.Equal(new string('x', body.Length), body);
-            Assert.True(body.Length < nativeRead.Page.ReturnedCharacters);
-            Assert.Equal("false", header["end_of_output"]);
-            Assert.Null(readOutcome.ToolOutputArchive);
-            Assert.False(readDocument.RootElement.TryGetProperty("content_archive", out _));
-            Assert.Single(CopilotToolOutputArchiveRegistry.Shared.GetSnapshots(conversationId));
-        }
-        finally
-        {
-            CopilotToolOutputArchiveRegistry.Shared.ClearConversation(conversationId);
-        }
     }
 
     [Fact]

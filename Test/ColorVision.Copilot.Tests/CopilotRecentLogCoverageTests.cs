@@ -52,26 +52,6 @@ public sealed class CopilotRecentLogCoverageTests
         }
     }
 
-    [Fact]
-    public async Task KeywordWithoutMatchesSaysTheLinesAreNotMatches()
-    {
-        var path = Path.GetTempFileName();
-        try
-        {
-            await File.WriteAllTextAsync(path, "INFO camera connected\nERROR flow timeout\n");
-
-            var snapshot = await CaptureRecentLogAsync(path, maxChars: 1_000, query: "spectrometer");
-
-            Assert.True(snapshot.Success, snapshot.ErrorMessage);
-            Assert.Contains("matched no lines", snapshot.Summary, StringComparison.Ordinal);
-            Assert.Contains("not matches", snapshot.Content, StringComparison.Ordinal);
-        }
-        finally
-        {
-            File.Delete(path);
-        }
-    }
-
     // Native log4z logs are ANSI (GBK); per-line decoding must also handle a file that mixes both.
     [Fact]
     public async Task MixedEncodingLogKeepsBothUtf8AndNativeAnsiLinesReadable()

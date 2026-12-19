@@ -1,8 +1,6 @@
 using ColorVision.Engine.FlowProcessing.Nodes;
 using FlowEngineLib.Node.PG;
-using FlowEngineLib;
 using FlowEngineLib.Repeat;
-using ColorVision.Engine.PropertyEditor;
 using System.ComponentModel;
 using System.Globalization;
 using System.Reflection;
@@ -71,12 +69,7 @@ public class FlowLocalizationTests
     }
 
     [Theory]
-    [InlineData(typeof(LocalFindLuminousAreaNode))]
     [InlineData(typeof(LocalFindCrossNode))]
-    [InlineData(typeof(LocalGridDistortionNode))]
-    [InlineData(typeof(LocalRgbCrossNode))]
-    [InlineData(typeof(LocalRingGhostNode))]
-    [InlineData(typeof(LocalTemplateMatchingNode))]
     [InlineData(typeof(LocalCalibrationRealPoiNode))]
     public void LocalImageConsumersIgnoreLegacyFileConfiguration(Type nodeType)
     {

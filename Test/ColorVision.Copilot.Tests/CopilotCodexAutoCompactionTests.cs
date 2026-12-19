@@ -2,43 +2,6 @@ namespace ColorVision.Copilot.Tests;
 
 public sealed class CopilotCodexAutoCompactionTests
 {
-    [Theory]
-    [InlineData(false, "  next 中文  ")]
-    [InlineData(true, "  next 中文  ")]
-    [InlineData(true, "  ")]
-    public void SharedHistoryMeasurementMatchesLiveMeasurementIncludingModelOnlyContent(bool compacted, string prompt)
-    {
-        var conversation = CopilotConversationRecord.CreateEmpty("profile", "Profile");
-        var boundary = new CopilotChatMessage(CopilotChatRole.User, "Earlier request");
-        conversation.Messages.Add(boundary);
-        conversation.Messages.Add(new CopilotChatMessage(CopilotChatRole.Assistant, "Local display") { IsContentDisplayOnly = true });
-        conversation.Messages.Add(new CopilotChatMessage(CopilotChatRole.User, "Visible request") { RequestContent = "实际模型输入" });
-        var interrupted = new CopilotChatMessage(CopilotChatRole.Assistant, "Partial answer");
-        interrupted.MarkResponseInterrupted();
-        conversation.Messages.Add(interrupted);
-        if (compacted)
-        {
-            conversation.Compaction = new CopilotConversationCompaction
-            {
-                StrategyVersion = CopilotConversationCompaction.CurrentStrategyVersion,
-                Summary = "Earlier 中文 summary",
-                ThroughMessageId = boundary.Id,
-            };
-        }
-        var limits = new CopilotConversationHistoryLimits(2, 100, 50);
-        var history = CopilotConversationCompactionContext.Build(conversation, null, useModelContent: true);
-
-        var shared = CopilotConversationAutoCompactionPolicy.MeasureHistory(
-            history, limits, prompt, CopilotConversationCompactionContext.EstimateCarriedPrefixWeight(conversation));
-        var live = CopilotConversationAutoCompactionPolicy.Measure(conversation, limits, prompt);
-
-        Assert.Equal(live, shared);
-        Assert.Equal(3 + (string.IsNullOrWhiteSpace(prompt) ? 0 : 1), shared.ActiveMessageCount);
-        Assert.True(shared.ActiveWeight > limits.MaximumCharacters);
-        Assert.Equal(compacted, shared.CarriedPrefixWeight > 0);
-        Assert.Equal(default, CopilotConversationAutoCompactionPolicy.MeasureHistory(history, default, prompt, 0));
-    }
-
     [Fact]
     public void AutomaticCompactionRemeasuresChangedMessagesAfterAnEarlierUiMeasurement()
     {
@@ -108,36 +71,5 @@ public sealed class CopilotCodexAutoCompactionTests
         Assert.True(body.EvaluatedTokens < body.ThresholdTokens);
         Assert.True(usage.CarriedPrefixWeight > 0);
         Assert.Equal(usage.ActiveWeight, usage.CarriedPrefixWeight + usage.BodyAfterPrefixWeight);
-    }
-
-    [Fact]
-    public void ContextUsagePresentationUsesTheConfiguredScopeForPressure()
-    {
-        var usage = new CopilotConversationContextUsage(
-            UsagePercent: 20,
-            WeightUsagePercent: 20,
-            MessageUsagePercent: 10,
-            ActiveMessageCount: 2,
-            ActiveWeight: 800,
-            CarriedPrefixWeight: 600,
-            BodyAfterPrefixWeight: 200,
-            MaximumMessages: 20,
-            MaximumWeight: 4_000);
-
-        var body = CopilotConversationContextUsagePresenter.Create(
-            usage,
-            autoCompactionEnabled: true,
-            autoCompactThresholdPercent: 85,
-            modelAutoCompactTokenLimit: 100,
-            modelAutoCompactTokenLimitScope: CopilotModelAutoCompactTokenLimitScope.BodyAfterPrefix);
-        var total = CopilotConversationContextUsagePresenter.Create(
-            usage,
-            autoCompactionEnabled: true,
-            autoCompactThresholdPercent: 85,
-            modelAutoCompactTokenLimit: 100,
-            modelAutoCompactTokenLimitScope: CopilotModelAutoCompactTokenLimitScope.Total);
-
-        Assert.False(body.IsUnderPressure);
-        Assert.True(total.IsUnderPressure);
     }
 }

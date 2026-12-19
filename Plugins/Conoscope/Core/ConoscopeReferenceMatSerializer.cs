@@ -8,12 +8,6 @@ namespace Conoscope.Core
     {
         private const int CurrentVersion = 1;
 
-        public static void Save(string filePath, Mat source)
-        {
-            Directory.CreateDirectory(Path.GetDirectoryName(Path.GetFullPath(filePath))!);
-            ConoscopeAtomicFile.WriteStream(filePath, stream => Write(stream, source));
-        }
-
         internal static void Write(Stream stream, Mat source)
         {
             if (source.Channels() != 1 || source.Dims != 2)

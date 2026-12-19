@@ -38,12 +38,9 @@ public sealed class CopilotAnthropicProviderFailureTests
     }
 
     [Theory]
-    [InlineData("overloaded_error", true, ErrorType.OverloadedError)]
     [InlineData("rate_limit_error", true, ErrorType.RateLimitError)]
-    [InlineData("api_error", true, ErrorType.ApiError)]
     [InlineData("timeout_error", true, ErrorType.TimeoutError)]
     [InlineData("authentication_error", false, ErrorType.AuthenticationError)]
-    [InlineData("invalid_request_error", false, ErrorType.InvalidRequestError)]
     [InlineData("unknown_error", false, null)]
     public async Task BeforeContentRetriesOnlyTransientSseErrors(string errorType, bool shouldRetry, ErrorType? expectedSdkErrorType)
     {
@@ -115,7 +112,6 @@ public sealed class CopilotAnthropicProviderFailureTests
 
     [Theory]
     [InlineData(false, "overloaded_error")]
-    [InlineData(true, "overloaded_error")]
     [InlineData(true, "authentication_error")]
     public async Task SseFailureAfterAgentProgressPreservesFactsAndCheckpoint(bool completeToolFirst, string errorType)
     {

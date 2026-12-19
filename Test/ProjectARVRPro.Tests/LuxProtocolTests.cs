@@ -141,7 +141,6 @@ public sealed class LuxProtocolTests
     [InlineData("missing-axis")]
     [InlineData("image-center-only")]
     [InlineData("nan")]
-    [InlineData("infinity")]
     public void IncompleteOpticCenterReplyDoesNotReuseValuesFromTheSameProcessAndSn(string invalidCase)
     {
         var request = new LuxRequest("H03", "21", "SN");

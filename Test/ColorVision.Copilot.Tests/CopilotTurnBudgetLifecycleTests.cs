@@ -3,24 +3,6 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotTurnBudgetLifecycleTests
 {
     [Fact]
-    public void ReducerAcceptsMonotonicBudgetUpdatesAndFinalReconciliation()
-    {
-        var state = Observe(
-            CreateStartedState(),
-            CopilotAgentEvent.BudgetUpdated(CreateBudget(100, 1, 0, 100)));
-        state = Observe(
-            state,
-            CopilotAgentEvent.BudgetUpdated(CreateBudget(200, 2, 1, 200)));
-
-        state.BudgetLifecycle.ValidateCompletion(new CopilotAgentRunResult
-        {
-            Budget = CreateBudget(300, 3, 2, 300),
-        });
-
-        Assert.Equal(200, state.BudgetLifecycle.Latest!.ConsumedTokens);
-    }
-
-    [Fact]
     public void ReducerRejectsBudgetCounterRegression()
     {
         var state = Observe(

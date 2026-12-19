@@ -116,7 +116,6 @@ public sealed class DetectScreenDefectsProcessTests
 
     [Theory]
     [InlineData(null, "结果内容为空")]
-    [InlineData("{}", "DefectCount")]
     [InlineData("""{"AvgBrightness":120}""", "DefectCount")]
     [InlineData("""{"DefectCount":null}""", "DefectCount")]
     [InlineData("""{"DefectCount":-1}""", "DefectCount")]

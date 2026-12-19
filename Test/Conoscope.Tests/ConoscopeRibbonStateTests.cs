@@ -42,42 +42,6 @@ public sealed class ConoscopeRibbonStateTests
         });
 
     [Fact]
-    public Task ModeAndChannelFollowTheViewAndUseItsOwnLimits() =>
-        ConoscopeTestWorkspace.WithImage(view =>
-        {
-            view.RefreshRenderingFromConfig();
-            using var ribbon = new ConoscopeRibbonState(view);
-            List<string?> changes = [];
-            ribbon.PropertyChanged += (_, e) => changes.Add(e.PropertyName);
-            ribbon.IsCircle = true;
-            ribbon.IsCircle = false; // WPF unchecks a radio button before checking another.
-            Assert.True(ribbon.IsCircle);
-            Assert.False(ribbon.ShowFixedReferences);
-            ribbon.IsHorizontal = true;
-            Assert.True(ribbon.IsCircle);
-            ribbon.CommitReference("95.5");
-            Assert.Equal("60.00", ribbon.ReferenceText);
-            view.cbImageCoordinateSystem.SelectedIndex = 1;
-            Assert.True(ribbon.ShowFixedReferences);
-            ribbon.IsVertical = true;
-            ribbon.CommitReference("-99");
-            Assert.Equal(-60, view.State.CoordinateAxis.ReferenceVerticalAngle);
-            view.SetReferenceValue(-10.12567);
-            Assert.Equal("-10.13", ribbon.ReferenceText);
-            ribbon.DisplayChannel = ExportChannel.X;
-            Assert.Equal(ExportChannel.X, view.State.DisplayChannel);
-            view.SetDisplayChannel(ExportChannel.Y);
-            Assert.Equal(ExportChannel.Y, ribbon.DisplayChannel);
-            view.cbImageCoordinateSystem.SelectedIndex = 0;
-            Assert.True(ribbon.IsAzimuth);
-            Assert.False(ribbon.ShowFixedReferences);
-            Assert.Contains(nameof(ribbon.ShowFixedReferences), changes);
-            Assert.Contains(nameof(ribbon.ReferenceText), changes);
-            Assert.Contains(nameof(ribbon.ReferenceTip), changes);
-            Assert.Contains(nameof(ribbon.DisplayChannel), changes);
-        });
-
-    [Fact]
     public Task InactiveOrLoadingTabsCannotReceiveLateWrites() =>
         ConoscopeTestWorkspace.WithImage(view =>
         {

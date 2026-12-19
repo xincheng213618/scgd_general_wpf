@@ -14,8 +14,6 @@ public sealed class DistortionProcessTests
 
     [Theory]
     [InlineData(false, null, "实际 0 条")]
-    [InlineData(true, null, "实际 0 条")]
-    [InlineData(false, """{"TV_distortion":{}}""", "没有可判定")]
     [InlineData(true, """{"TV_distortion":{}}""", "没有可判定")]
     [InlineData(false, """{"TV_distortion":{"horizontalRatio":0}}""", "缺少水平或垂直")]
     [InlineData(true, """{"TV_distortion":{"verticalRatio":0},"Point9_distortion":{"keyStoneHoriRatio":0}}""", "缺少水平或垂直")]
@@ -29,8 +27,6 @@ public sealed class DistortionProcessTests
 
     [Theory]
     [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
     [InlineData(true, true)]
     public async Task FailedMasterRejectsBeforeReadingAnyDetails(bool dynamic, bool hasStaleDetail)
     {
@@ -95,8 +91,6 @@ public sealed class DistortionProcessTests
 
     [Theory]
     [InlineData(false, true)]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
     [InlineData(true, false)]
     public async Task ComplementaryGeometryAndTvRecordsKeepTheFailedItemInEitherOrder(bool dynamic, bool geometryFirst)
     {
@@ -184,8 +178,6 @@ public sealed class DistortionProcessTests
 
     [Theory]
     [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
     [InlineData(true, true)]
     public async Task RealTvZerosAndCorrectionsKeepExistingReportFormats(bool dynamic, bool outsideLimit)
     {

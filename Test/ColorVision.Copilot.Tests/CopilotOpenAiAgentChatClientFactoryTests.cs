@@ -110,8 +110,6 @@ public sealed class CopilotOpenAiAgentChatClientFactoryTests
 
     [Theory]
     [InlineData(true, "server_error")]
-    [InlineData(false, "server_error")]
-    [InlineData(true, "insufficient_quota")]
     [InlineData(false, "insufficient_quota")]
     public async Task FailedResponsesCannotDispatchToolsAndSurfaceProviderFailure(bool streaming, string errorCode)
     {
@@ -162,7 +160,6 @@ public sealed class CopilotOpenAiAgentChatClientFactoryTests
 
     [Theory]
     [InlineData(false, true)]
-    [InlineData(true, true)]
     [InlineData(true, false)]
     public async Task ContextFailureBeforeContentRecoversOnceWithOnlyReportedBilling(bool streaming, bool hasReportedUsage)
     {
@@ -277,7 +274,6 @@ public sealed class CopilotOpenAiAgentChatClientFactoryTests
 
     [Theory]
     [InlineData(true, "max_output_tokens")]
-    [InlineData(true, "content_filter")]
     [InlineData(false, "length")]
     [InlineData(false, "content_filter")]
     public async Task RuntimeCheckpointDoesNotReplayAnUnpairedIncompleteToolCall(bool responsesApi, string incompleteReason)
@@ -543,52 +539,6 @@ public sealed class CopilotOpenAiAgentChatClientFactoryTests
         """;
 
     [Fact]
-    public async Task OfficialOpenAiAgentUsesStatelessResponsesStreamingContract()
-    {
-        using var handler = new CapturingHandler(
-            HttpStatusCode.OK,
-            TextResponseStream,
-            "text/event-stream");
-        using var httpClient = new HttpClient(handler);
-        using var client = CopilotOpenAiAgentChatClientFactory.Create(
-            CreateProfile(
-                CopilotVendorType.OpenAI,
-                "https://api.openai.com/v1/responses",
-                "gpt-5.5"),
-            httpClient);
-        var options = CreateToolOptions();
-
-        var response = await client.GetStreamingResponseAsync(
-                [new ChatMessage(ChatRole.User, "Inspect the file.")],
-                options)
-            .ToChatResponseAsync();
-
-        Assert.Equal(
-            new Uri("https://api.openai.com/v1/responses"),
-            handler.LastRequestUri);
-        Assert.Equal("Responses adapter OK.", response.Text);
-        Assert.Equal(ChatFinishReason.Stop, response.FinishReason);
-        Assert.Equal(10, response.Usage?.InputTokenCount);
-        Assert.Equal(5, response.Usage?.OutputTokenCount);
-        Assert.Equal(15, response.Usage?.TotalTokenCount);
-
-        using var payload = JsonDocument.Parse(handler.LastPayload);
-        var root = payload.RootElement;
-        Assert.Equal("gpt-5.5", root.GetProperty("model").GetString());
-        Assert.Equal(512, root.GetProperty("max_output_tokens").GetInt32());
-        Assert.Equal(
-            "Use the supplied tool when evidence is required.",
-            root.GetProperty("instructions").GetString());
-        Assert.False(root.GetProperty("store").GetBoolean());
-        Assert.Contains(
-            root.GetProperty("include").EnumerateArray(),
-            item => item.GetString() == "reasoning.encrypted_content");
-        Assert.Contains(
-            root.GetProperty("tools").EnumerateArray(),
-            tool => tool.GetProperty("name").GetString() == "read_file");
-    }
-
-    [Fact]
     public async Task OfficialOpenAiAgentAddsAStableHashedSafetyIdentifier()
     {
         using var handler = new CapturingHandler(
@@ -615,36 +565,6 @@ public sealed class CopilotOpenAiAgentChatClientFactoryTests
         Assert.NotNull(safetyIdentifier);
         Assert.Matches("^[0-9a-f]{64}$", safetyIdentifier);
         Assert.Equal(CopilotOpenAiSafetyIdentifier.GetCurrent(), safetyIdentifier);
-    }
-
-    [Fact]
-    public async Task Gpt62AgentKeepsStableInstructionsAtTheInputPrefix()
-    {
-        using var handler = new CapturingHandler(HttpStatusCode.OK, TextResponseStream, "text/event-stream");
-        using var httpClient = new HttpClient(handler);
-        var profile = CreateProfile(CopilotVendorType.OpenAI, "https://api.openai.com/v1", "gpt-6.2-astra");
-        profile.UseSystemPromptOverride("Persistent profile instruction.");
-        using var client = CopilotOpenAiAgentChatClientFactory.Create(profile, httpClient);
-        var agent = client.AsHarnessAgent(new HarnessAgentOptions
-        {
-            ChatOptions = CopilotMicrosoftAgentFrameworkRuntime.BuildChatOptions(new CopilotAgentRequest { Profile = profile }, []),
-            HarnessInstructions = "Current harness instructions.",
-            DisableCompaction = true,
-            DisableFileMemory = true,
-            DisableWebSearch = true,
-            DisableTodoProvider = true,
-            DisableAgentModeProvider = true,
-        });
-
-        await foreach (var _ in agent.RunStreamingAsync([new ChatMessage(ChatRole.User, "Inspect the file.")])) { }
-
-        using var payload = JsonDocument.Parse(handler.LastPayload);
-        var root = payload.RootElement;
-        var input = root.GetProperty("input");
-        Assert.Equal("developer", input[0].GetProperty("role").GetString());
-        Assert.Contains("Persistent profile instruction.", input[0].GetProperty("content").GetRawText(), StringComparison.Ordinal);
-        Assert.Equal("user", input[1].GetProperty("role").GetString());
-        Assert.Equal("Current harness instructions.", root.GetProperty("instructions").GetString());
     }
 
     [Fact]

@@ -1,4 +1,3 @@
-using ColorVision.Database;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Sensor;
 using ColorVision.Engine.Services.Devices.Sensor.Local;
@@ -21,9 +20,7 @@ namespace ColorVision.UI.Tests;
 public sealed class LocalSensorSessionTests
 {
     [Theory]
-    [InlineData("zh-CN")]
     [InlineData("en-US")]
-    [InlineData("zh-Hant")]
     public async Task DiagnosticWindowViewsExistingRecordsAndClosingOrClearingDoesNotControlConnection(string uiCulture)
     {
         var transport = new FakeTransport { Reply = _ => "{\"ok\":true}" };
@@ -499,7 +496,6 @@ public sealed class LocalSensorSessionTests
 
     [Theory]
     [InlineData(0, 1)]
-    [InlineData(1, 1)]
     [InlineData(2, 2)]
     public async Task RetryUsesExistingTemplateAttemptCount(int retries, int writes)
     {

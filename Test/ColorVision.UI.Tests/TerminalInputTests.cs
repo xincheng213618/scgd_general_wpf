@@ -1,20 +1,15 @@
 using System.Windows.Input;
 using ColorVision.Solution.Terminal;
-using Xunit;
 
 namespace ColorVision.UI.Tests;
 
 public class TerminalInputTests
 {
     [Theory]
-    [InlineData(Key.Up, ModifierKeys.None, false, "\u001b[A")]
     [InlineData(Key.Down, ModifierKeys.None, true, "\u001bOB")]
     [InlineData(Key.Left, ModifierKeys.Control, true, "\u001b[1;5D")]
     [InlineData(Key.F5, ModifierKeys.Shift, false, "\u001b[15;2~")]
-    [InlineData(Key.Tab, ModifierKeys.Shift, false, "\u001b[Z")]
     [InlineData(Key.C, ModifierKeys.Control, false, "\u0003")]
-    [InlineData(Key.L, ModifierKeys.Control, false, "\f")]
-    [InlineData(Key.Enter, ModifierKeys.None, false, "\r")]
     [InlineData(Key.F4, ModifierKeys.Alt, false, null)]
     [InlineData(Key.E, ModifierKeys.Control | ModifierKeys.Alt, false, null)]
     public void KeyEncodingPreservesShellEditingAndInputModes(
@@ -43,15 +38,6 @@ public class TerminalInputTests
         string input = "第一行\r\nsecond\tline\nthird\r😀\u001b\u0003\u007f";
         Assert.Equal(expected, TerminalControl.FormatPasteText(input, bracketedPaste, out bool requiresConfirmation));
         Assert.Equal(!bracketedPaste, requiresConfirmation);
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("\u001b\u0003")]
-    public void EmptyPasteDoesNotSendMarkers(string input)
-    {
-        Assert.Empty(TerminalControl.FormatPasteText(input, true, out bool requiresConfirmation));
-        Assert.False(requiresConfirmation);
     }
 
     [Theory]

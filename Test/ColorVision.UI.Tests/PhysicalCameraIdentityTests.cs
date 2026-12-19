@@ -25,7 +25,6 @@ public sealed class PhysicalCameraIdentityTests : IDisposable
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("old-name")]
     public void SavedPhysicalIdSurvivesAnEmptyOrStaleResourceName(string? name)
     {

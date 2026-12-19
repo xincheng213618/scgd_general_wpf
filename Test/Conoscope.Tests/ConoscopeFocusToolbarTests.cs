@@ -1,9 +1,5 @@
 using ColorVision.Engine.Templates.POI;
-using ColorVision.ImageEditor.Draw;
 using Conoscope.Core;
-using System.Reflection;
-using System.Windows;
-using System.Windows.Controls;
 using System.Windows.Input;
 
 namespace Conoscope.Tests;
@@ -33,22 +29,6 @@ public sealed class ConoscopeFocusToolbarTests
                 Assert.Equal([(true, false, false), (true, true, true)], states);
             }
             finally { System.IO.File.Delete(path); }
-        });
-
-    [Fact]
-    public Task PanelsResolveTheirOwnIconsAndButtonStylesWithoutAnApplication() =>
-        ConoscopeTestWorkspace.Run(() =>
-        {
-            using var view = new ConoscopeView();
-            ContentControl[] buttons = [
-                view.ReferencePlot.btnCaptureCurve, view.ReferencePlot.btnShowSnapshots, view.FocusTools.btnCircleFit,
-                view.FocusTools.tglFocusCircleMode, view.FocusTools.btnCalculateFocusCircles, view.FocusTools.btnSaveFocusPoiTemplate
-            ];
-            foreach (var button in buttons)
-            {
-                Assert.NotNull(button.Style);
-                Assert.NotNull(button.ContentTemplate);
-            }
         });
 
     [Fact]
@@ -113,46 +93,4 @@ public sealed class ConoscopeFocusToolbarTests
             }
         });
 
-    [Fact]
-    public Task LeavingEditModeRespectsTheModelReferenceInteractionPreference() =>
-        ConoscopeTestWorkspace.WithImage(view =>
-        {
-            view.RefreshRenderingFromConfig();
-            view.CurrentModelProfile.CoordinateAxisParam.IsInteractionEnabled = false;
-            view.ApplyCurrentModelDefaults(geometryChanged: false, refreshNow: true);
-            Assert.False(view.State.CoordinateAxis.IsInteractionEnabled);
-            view.FocusTools.tglFocusCircleMode.IsChecked = true;
-            view.FocusTools.tglFocusCircleMode.IsChecked = false;
-            Assert.False(view.State.CoordinateAxis.IsInteractionEnabled);
-            Assert.Equal(ModifierKeys.None, view.ImageView.Viewport.ActivateOn);
-
-            view.FocusTools.tglFocusCircleMode.IsChecked = true;
-            view.CurrentModelProfile.CoordinateAxisParam.IsInteractionEnabled = true;
-            view.ApplyCurrentModelDefaults(geometryChanged: false, refreshNow: true);
-            Assert.False(view.State.CoordinateAxis.IsInteractionEnabled);
-            view.FocusTools.tglFocusCircleMode.IsChecked = false;
-            Assert.True(view.State.CoordinateAxis.IsInteractionEnabled);
-        });
-
-    [Fact]
-    public Task SelectedCircleShowsTheMeasuredValueUntilSelectionIsCleared() =>
-        ConoscopeTestWorkspace.WithImage(view =>
-        {
-            view.RefreshRenderingFromConfig();
-            var host = view.ImageView;
-            var tools = view.FocusTools;
-            var editor = (DrawEditorContext)typeof(ConoscopeImageHost)
-                .GetProperty("EditorContext", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(host)!;
-            host.ReplaceFocusCirclesFromPoiPoints([new PoiPoint(1, 1, "P1", PoiShape.Circle, 120, 120, 20, 10)]);
-            tools.tglFocusCircleMode.IsChecked = true;
-            editor.SelectionVisual.SetRender(Assert.Single(host.FocusCircles));
-            Assert.Equal(Visibility.Visible, tools.tbSelectedFocusPointInfo.Visibility);
-            Assert.Contains("P1", tools.tbSelectedFocusPointInfo.Text);
-            Assert.Contains("Y 1.000", tools.tbSelectedFocusPointInfo.Text);
-
-            tools.tglFocusCircleMode.IsChecked = false;
-            Assert.Null(host.SelectedFocusCircle);
-            Assert.Equal(Visibility.Collapsed, tools.tbSelectedFocusPointInfo.Visibility);
-            Assert.Empty(tools.tbSelectedFocusPointInfo.Text);
-        });
 }

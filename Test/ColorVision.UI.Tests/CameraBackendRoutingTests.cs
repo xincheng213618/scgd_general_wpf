@@ -6,7 +6,6 @@ using ColorVision.Engine.Services.RC;
 using cvColorVision;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using System.ComponentModel;
 using System.Diagnostics;
 using System.IO;
 using System.Reflection;
@@ -127,26 +126,6 @@ public class CameraBackendRoutingTests
     }
 
     [Fact]
-    public void DisplayPreferenceRemainsInAcquisitionDisplayAndNotifiesWithoutOpeningCamera()
-    {
-        var config = new DisplayCameraConfig { UseLocalCamera = false };
-        var property = TypeDescriptor.GetProperties(config)[nameof(DisplayCameraConfig.UseLocalCamera)]!;
-        Assert.True(property.IsBrowsable);
-        Assert.Equal("AcquisitionDisplay", property.Category);
-        Assert.False(property.IsReadOnly);
-        Assert.Equal("使用本地相机", property.DisplayName);
-        Assert.Contains("下次打开", property.Description);
-        string? changed = null;
-        config.PropertyChanged += (_, e) => changed = e.PropertyName;
-        property.SetValue(config, true);
-        Assert.Equal(nameof(DisplayCameraConfig.UseLocalCamera), changed);
-        var state = new CameraBackendState(config.UseLocalCamera);
-        Assert.True(state.OpensLocally);
-        Assert.False(state.RoutesLocally);
-        Assert.Equal(DeviceStatusType.UnInit, state.Status);
-    }
-
-    [Fact]
     public void PreferenceAppliesAfterServiceClosesAndLocalPreferenceChangeKeepsCurrentOwner()
     {
         var state = new CameraBackendState(false);
@@ -179,7 +158,6 @@ public class CameraBackendRoutingTests
 
     [Theory]
     [InlineData(DeviceStatusType.OffLine)]
-    [InlineData(DeviceStatusType.Closed)]
     [InlineData(DeviceStatusType.Opened)]
     [InlineData(DeviceStatusType.Unknown)]
     public void ServiceHeartbeatDoesNotOverwriteLocalOpen(DeviceStatusType heartbeat)

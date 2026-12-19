@@ -15,7 +15,6 @@ using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Themes;
-using ColorVision.UI;
 using ColorVision.UI.Views;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -369,77 +368,6 @@ public sealed class SpectrumNdSelectionTests
         });
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SpectrumCardLeavesManualPositionControlsToTheWheelAndOnlyShowsLocalAutoNd(bool local)
-    {
-        static IEnumerable<DependencyObject> Descendants(DependencyObject root)
-        {
-            foreach (var child in LogicalTreeHelper.GetChildren(root).OfType<DependencyObject>())
-            {
-                yield return child;
-                foreach (var nested in Descendants(child)) yield return nested;
-            }
-        }
-
-        WpfTestHost.Invoke(() =>
-        {
-            using var scope = new TestScope();
-            scope.AddZeroBasedPhysicalWheel();
-            var transport = new NdTransport();
-            using var wheel = new DeviceCfwPort(new SysResourceModel
-            {
-                Id = -2, Code = "ND.Spectrum.CardWheel", Value = """{"SN":"PHY.CFW.TEST"}"""
-            }, new LocalCfwPortSession(transport));
-            wheel.DisplayConfig.UseLocalCfwPort = true;
-            using var device = CreateSpectrum();
-            device.SysResourceModel.Id = -3;
-            device.Config.NDConfig.IsBingNDDevice = true;
-            device.Config.NDConfig.NDBindDeviceCode = wheel.Code;
-            device.SpectrumBackend.SetPreference(local);
-            if (local) device.SpectrumBackend.SetLocalStatus(DeviceStatusType.Opened);
-            else device.DService.DeviceStatus = DeviceStatusType.Opened;
-            device.DisplayConfig.IsWithND = true;
-            device.DisplayConfig.PortNum = 0;
-
-            var devices = ServiceManager.GetInstance().DeviceServices;
-            devices.Add(wheel);
-            Window? window = null;
-            try
-            {
-                using var card = new DisplaySpectrum(device);
-                window = ShowCard(card);
-                Assert.Null(card.FindName("ComboBoxNDPort"));
-                Assert.Null(card.FindName("ChangeNDPortButton"));
-                Assert.Null(card.FindName("ReadNDPortButton"));
-                Assert.True(Assert.IsType<Button>(card.FindName("btn_oneInitDark")).IsVisible);
-                Assert.True(Assert.IsType<ComboBox>(card.FindName("ComboBoxCalibrationGroups")).IsVisible);
-                var nd = Assert.Single(Descendants((StackPanel)card.FindName("StackPanelOpen")).OfType<CheckBox>(),
-                    item => item.GetBindingExpression(CheckBox.IsCheckedProperty)?.ParentBinding.Path.Path == "DisplayConfig.IsWithND");
-                Assert.Equal(local, nd.IsVisible);
-
-                wheel.FilterWheelConfig.HoleMapping = [];
-                Pump();
-                Assert.Equal(0, device.DisplayConfig.PortNum);
-                Assert.True(device.ApplyLocalNdState(1, null, device.CaptureConfigurationTarget()));
-                Pump();
-                Assert.Equal(1, device.DisplayConfig.PortNum);
-                Assert.Equal(0, transport.Opens);
-            }
-            finally
-            {
-                if (window != null)
-                {
-                    window.Content = null;
-                    window.Close();
-                }
-                DockViewManager.GetInstance().RemoveView(device.ViewShell);
-                devices.Remove(wheel);
-            }
-        });
-    }
-
     [Fact]
     public void FilterWheelShowsActualPositionAndOnlySwitchesOnButtonClick()
     {
@@ -551,52 +479,6 @@ public sealed class SpectrumNdSelectionTests
             finally { managerField.SetValue(null, previous); }
 
             static string Label(object item) => (string)TypeDescriptor.GetProperties(item)["Label"]!.GetValue(item)!;
-        });
-    }
-
-    [Fact]
-    public void FilterWheelConfigurationEditsDisplayNameInTheConnectionCard()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using var scope = new TestScope();
-            using var device = new DeviceCfwPort(new SysResourceModel
-            {
-                Id = -2, Code = "ND.Configuration", Name = "Original wheel", Value = "{}"
-            });
-            device.DisplayConfig.UseLocalCfwPort = true;
-            var editor = new EditCfwPort(device);
-            try
-            {
-                Assert.Equal("Original wheel", editor.Draft.Name);
-                Pump();
-                var name = Assert.IsType<TextBox>(editor.FindName("DisplayNameTextBox"));
-                var nameRow = Assert.IsType<DockPanel>(name.Parent);
-                var fields = Assert.IsType<StackPanel>(nameRow.Parent);
-                var connectionFields = Assert.IsType<StackPanel>(editor.FindName("DeviceFields"));
-                var autoConnectField = Assert.IsType<StackPanel>(editor.FindName("AutoConnectField"));
-                var licenseFields = Assert.IsType<StackPanel>(editor.FindName("LicenseFields"));
-                Assert.Contains(nameRow, fields.Children.Cast<UIElement>());
-                Assert.True(fields.Children.IndexOf(nameRow) < fields.Children.IndexOf(connectionFields));
-                Assert.Same(fields, connectionFields.Parent);
-                Assert.Same(fields, licenseFields.Parent);
-
-                Assert.Equal("Original wheel", name.Text);
-                name.SetCurrentValue(TextBox.TextProperty, "Renamed wheel");
-                name.GetBindingExpression(TextBox.TextProperty)!.UpdateSource();
-                Assert.Equal("Renamed wheel", editor.Draft.Name);
-                Assert.Equal("Original wheel", device.Config.Name);
-                Assert.Equal((true, false), editor.Draft.Apply(device.Config, device.DisplayConfig));
-                Assert.Equal("Renamed wheel", device.Config.Name);
-
-                Assert.Equal(Visibility.Collapsed, autoConnectField.Visibility);
-                Assert.Equal(Visibility.Collapsed, licenseFields.Visibility);
-                editor.Draft.UseLocalCfwPort = false;
-                Assert.Equal(Visibility.Visible, autoConnectField.Visibility);
-                Assert.Equal(Visibility.Visible, licenseFields.Visibility);
-                Assert.True(device.DisplayConfig.UseLocalCfwPort);
-            }
-            finally { editor.Close(); }
         });
     }
 

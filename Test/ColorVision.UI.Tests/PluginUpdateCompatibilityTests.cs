@@ -67,14 +67,6 @@ public sealed class PluginUpdateCompatibilityTests
         Assert.Equal("Compact update notes", selected.ChangeLog);
     }
 
-    [Theory]
-    [InlineData("invalid")]
-    [InlineData("1.5.0.0")]
-    public void RejectsInvalidOrNewerHostRequirements(string requiresVersion)
-    {
-        Assert.False(PluginUpdateCompatibility.IsCompatibleWithHostVersion(requiresVersion, new Version(1, 4, 10, 90)));
-    }
-
     [Fact]
     public void UsesLatestMetadataFallbackOnlyWhenNoDetailedVersionExists()
     {

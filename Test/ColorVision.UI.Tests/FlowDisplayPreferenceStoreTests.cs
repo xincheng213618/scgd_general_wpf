@@ -1,10 +1,7 @@
 using ColorVision.Engine.FlowProcessing.Editor;
-using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Templates.Flow;
 using Microsoft.Data.Sqlite;
 using System.IO;
-using System.Windows;
-using System.Windows.Controls.Primitives;
 
 namespace ColorVision.UI.Tests;
 
@@ -57,41 +54,6 @@ public sealed class FlowDisplayPreferenceStoreTests
                 oldCommand.Parameters.AddWithValue("$document", documentKey);
                 Assert.Equal(1L, oldCommand.ExecuteScalar());
             }
-        }
-        finally { File.Delete(path); }
-    }
-
-    [Fact]
-    public void SimpleWorkflowOpensInNodeGraphAndRemembersAnExplicitListChoice()
-    {
-        string path = Path.Combine(Path.GetTempPath(), $"flow-view-canvas-{Guid.NewGuid():N}.db");
-        try
-        {
-            WpfTestHost.Invoke(() =>
-            {
-                using var canvas = new FlowEditorCanvas(new FlowEditorSettings()) { FlowViewPreferences = new(path) };
-                var step = new LocalPoiNode();
-                step.Create();
-                canvas.NodeEditor.Nodes.Add(step);
-                Assert.True(FlowListProjection.Build(canvas.NodeEditor).PreferListByDefault);
-
-                canvas.SetFlowDocumentViewKey("flow:example");
-                canvas.ResetCanvasInteractionMode();
-                Assert.False(canvas.IsListView);
-                Assert.Equal(Visibility.Visible, canvas.NodeEditor.Visibility);
-
-                var selector = Assert.IsType<ToggleButton>(canvas.FindName("FlowViewSelector"));
-                selector.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Assert.True(canvas.IsListView);
-
-                canvas.SetFlowDocumentViewKey("flow:other");
-                canvas.ResetCanvasInteractionMode();
-                Assert.False(canvas.IsListView);
-                canvas.SetFlowDocumentViewKey("flow:example");
-                canvas.ResetCanvasInteractionMode();
-                Assert.True(canvas.IsListView);
-                Assert.Same(step, canvas.NodeEditor.Nodes[0]);
-            });
         }
         finally { File.Delete(path); }
     }

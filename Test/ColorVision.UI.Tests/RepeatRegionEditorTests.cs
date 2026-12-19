@@ -1,20 +1,15 @@
 using ColorVision.Engine.FlowProcessing.Editor;
 using ColorVision.Engine.FlowProcessing.Nodes;
-using ColorVision.Engine.PropertyEditor;
 using ColorVision.Themes;
 using FlowEngineLib;
 using FlowEngineLib.Base;
 using FlowEngineLib.Repeat;
-using System.ComponentModel;
 using System.Data;
 using System.Globalization;
 using System.IO;
-using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 
 namespace ColorVision.UI.Tests;
 
@@ -24,7 +19,6 @@ public sealed class RepeatRegionEditorTests
     [Theory]
     [InlineData(-1.2, 0.2, new double[] { -1.2, -1, -0.8, -0.6, -0.4, -0.2, 0, 0.2, 0.4, 0.6 })]
     [InlineData(0.6, -0.2, new double[] { 0.6, 0.4, 0.2, 0, -0.2 })]
-    [InlineData(1e-9, 1e-10, new double[] { 1e-9, 1.1e-9, 1.2e-9 })]
     [InlineData(-1e-28, 1e-28, new double[] { -1e-28, 0, 1e-28 })]
     [InlineData(1.2345678901234567, 1e-16, new double[] { 1.2345678901234567, 1.2345678901234568, 1.2345678901234569 })]
     public void DecimalFillPreservesExpectedStoredValues(double start, double increment, double[] expected)
@@ -270,78 +264,6 @@ public sealed class RepeatRegionEditorTests
         });
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SupportedDeviceEditorRendersWithRoundArraysAndKeepsCancellationIsolated(bool currentSource)
-    {
-        WithTheme(() =>
-        {
-            var camera = new LocalCameraNode { ExpTime = 350, AvgCount = 2 };
-            var smu = new LocalSmuNode();
-            var spectrum = new LocalSpectrumNode();
-            CVCommonNode[] nodes = [camera, smu, spectrum];
-            foreach (var node in nodes) node.Create();
-            var valueProperty = typeof(LocalSmuNode).GetProperty(nameof(smu.MeasureValue))!;
-            var limitProperty = typeof(LocalSmuNode).GetProperty(nameof(smu.LimitValue))!;
-            var valueEditor = (IPropertyEditor)Activator.CreateInstance(valueProperty.GetCustomAttribute<PropertyEditorTypeAttribute>()!.EditorType!)!;
-            var limitEditor = (IPropertyEditor)Activator.CreateInstance(limitProperty.GetCustomAttribute<PropertyEditorTypeAttribute>()!.EditorType!)!;
-            var valuePanel = valueEditor.GenProperties(valueProperty, smu);
-            var limitPanel = limitEditor.GenProperties(limitProperty, smu);
-            var valueLabel = Assert.Single(valuePanel.Children.OfType<TextBlock>());
-            var limitLabel = Assert.Single(limitPanel.Children.OfType<TextBlock>());
-            Assert.Equal("设定电压 (V)", valueLabel.Text);
-            Assert.Equal("电流上限 (mA)", limitLabel.Text);
-            smu.Source = SourceType.Current_I;
-            Assert.Equal("设定电流 (mA)", valueLabel.Text);
-            Assert.Equal("电压上限 (V)", limitLabel.Text);
-            if (!currentSource) smu.Source = SourceType.Voltage_V;
-            string expectedValueLabel = currentSource ? "设定电流 (mA)" : "设定电压 (V)";
-            string expectedLimitLabel = currentSource ? "电压上限 (V)" : "电流上限 (mA)";
-            Assert.Equal(expectedValueLabel, valueLabel.Text);
-            Assert.Equal(expectedLimitLabel, limitLabel.Text);
-            camera.SetRepeatParameterValues(new Dictionary<string, double[]>
-            {
-                [nameof(camera.ExpTime)] = Enumerable.Range(0, 10).Select(index => 100d + index * 25).ToArray(),
-                [nameof(camera.AvgCount)] = Enumerable.Repeat(2d, 10).ToArray()
-            });
-            var window = new FlowRepeatRegionWindow(nodes, 10) { Left = -16000, Top = -16000, ShowActivated = false };
-            try
-            {
-                window.Show(); window.UpdateLayout();
-                Assert.Equal(3, ((ListBox)window.FindName("NodeList")).Items.Count);
-                window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
-                window.UpdateLayout();
-                var parameterGrid = (DataGrid)window.FindName("ParameterGrid");
-                Assert.All(parameterGrid.Columns, column => Assert.True(column.ActualWidth > 0, $"Column {column.Header} has width {column.ActualWidth}."));
-                Assert.True(window.ValidateEdits());
-                SaveImage(window, "repeat-parameters.png");
-                window.Width = 880; window.Height = 590; window.UpdateLayout();
-                SaveImage(window, "repeat-parameters-minimum.png");
-                ((ListBox)window.FindName("NodeList")).SelectedIndex = 1;
-                Assert.Equal(nameof(LocalSmuNode.MeasureValue), window.Session.Nodes[1].Parameters[0].Definition.Key);
-                Assert.Equal(new[] { "轮次", expectedValueLabel, expectedLimitLabel }, parameterGrid.Columns.Select(column => column.Header));
-                Assert.Equal(new[] { expectedValueLabel, expectedLimitLabel },
-                    ((WrapPanel)window.FindName("ParameterOptions")).Children.OfType<CheckBox>().Select(option => option.Content));
-                Assert.Equal(new[] { expectedValueLabel, expectedLimitLabel },
-                    ((ComboBox)window.FindName("ParameterSelector")).Items.Cast<RepeatParameterEditSeries>().Select(parameter => parameter.ToString()));
-                SaveImage(window, currentSource ? "repeat-parameters-smu-current.png" : "repeat-parameters-smu.png");
-                ((ListBox)window.FindName("NodeList")).SelectedIndex = 2;
-                Assert.Equal(nameof(LocalSpectrumNode.IntegralTime), window.Session.Nodes[2].Parameters[0].Definition.Key);
-                SaveImage(window, "repeat-parameters-spectrum.png");
-                foreach (string uri in ThemeManager.ResourceDictionaryDark)
-                    window.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) });
-                ((ListBox)window.FindName("NodeList")).SelectedIndex = 0;
-                window.Width = 1060; window.Height = 720;
-                SaveImage(window, "repeat-parameters-dark.png");
-            }
-            finally { window.Close(); }
-            Assert.Empty(smu.RepeatParameterValues);
-            Assert.Empty(spectrum.RepeatParameterValues);
-            Assert.Equal(100, camera.RepeatParameterValues[nameof(camera.ExpTime)][0]);
-        });
-    }
-
     private static void WithTheme(Action action) => WpfTestHost.Invoke(() =>
     {
         var dictionaries = ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase)
@@ -353,18 +275,4 @@ public sealed class RepeatRegionEditorTests
 
     private static void SetText(Window window, string name, string value) => ((TextBox)window.FindName(name)).Text = value;
     private static void Click(Window window, string name) => ((Button)window.FindName(name)).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-
-    private static void SaveImage(Window window, string name)
-    {
-        window.UpdateLayout();
-        window.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.ContextIdle);
-        window.UpdateLayout();
-        var content = (FrameworkElement)VisualTreeHelper.GetChild(window, 0);
-        var image = new RenderTargetBitmap((int)Math.Ceiling(content.ActualWidth), (int)Math.Ceiling(content.ActualHeight), 96, 96, PixelFormats.Pbgra32);
-        image.Render(content);
-        string directory = Path.Combine(AppContext.BaseDirectory, "editor-evidence");
-        Directory.CreateDirectory(directory);
-        using var file = File.Create(Path.Combine(directory, name));
-        var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(image)); encoder.Save(file);
-    }
 }

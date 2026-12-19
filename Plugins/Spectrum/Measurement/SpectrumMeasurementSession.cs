@@ -1,4 +1,3 @@
-using Spectrum.Calibration;
 using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 
@@ -14,9 +13,6 @@ internal sealed class SpectrumMeasurementSession
     internal bool SupportsSp100 { get; set; }
     internal int Sp100ConfigurationCode { get; set; } = 1;
     internal volatile SpectrumSamples Dark = new(new float[Capacity], 0);
-    private AmplitudeCalibration? amplitude;
-    internal AmplitudeCalibration GetAmplitude(SpectrometerManager device) =>
-        LazyInitializer.EnsureInitialized(ref amplitude, () => new AmplitudeCalibration(device, this));
 }
 
 internal sealed record SpectrumSamples(float[] Values, int SampleCount, bool HasKnownSampleCount = true,

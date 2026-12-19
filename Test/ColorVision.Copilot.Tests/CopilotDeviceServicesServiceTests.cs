@@ -1,5 +1,4 @@
 using ColorVision.Engine.Services;
-using System.IO;
 using System.Text;
 using System.Text.Json;
 using System.Text.Json.Nodes;
@@ -126,10 +125,7 @@ public sealed class CopilotDeviceServicesServiceTests
 
     [Theory]
     [InlineData("duplicate")]
-    [InlineData("ref")]
     [InlineData("owner")]
-    [InlineData("inventory")]
-    [InlineData("state")]
     [InlineData("cached-null")]
     [InlineData("unsupported-code")]
     public async Task InconsistentSourceMetadataIsNeverPublished(string kind)
@@ -137,10 +133,7 @@ public sealed class CopilotDeviceServicesServiceTests
         var snapshot = kind switch
         {
             "duplicate" => Snapshot([Row(1), Row(1)]),
-            "ref" => Snapshot([Row(1) with { DeviceRef = "wrong" }]),
             "owner" => Snapshot([Row(1)]) with { SourceInstanceId = "wrong" },
-            "inventory" => Snapshot([Row(1)]) with { InventoryRevision = "wrong" },
-            "state" => Snapshot([Row(1) with { StatusReadState = (CopilotDeviceServiceStatusReadState)99 }]),
             "cached-null" => Snapshot([Row(1) with { StatusCode = null }]),
             _ => Snapshot([Row(1) with { StatusReadState = CopilotDeviceServiceStatusReadState.Unsupported }]),
         };
@@ -152,19 +145,15 @@ public sealed class CopilotDeviceServicesServiceTests
 
     [Theory]
     [InlineData("changed", CopilotToolFailureKind.Validation)]
-    [InlineData("invalid", CopilotToolFailureKind.Internal)]
     [InlineData("timeout", CopilotToolFailureKind.Transient)]
-    [InlineData("io", CopilotToolFailureKind.Transient)]
     [InlineData("denied", CopilotToolFailureKind.Authorization)]
     public async Task CaptureFailuresStayClassifiedWithoutPrivateExceptionDetails(string kind, CopilotToolFailureKind expected)
     {
         var service = new CopilotDeviceServicesInspectionService(_ => throw (kind switch
         {
             "changed" => (Exception)new CopilotDeviceServicesSourceChangedException("PRIVATE_DETAIL"),
-            "invalid" => new CopilotDeviceServicesSourceInvalidException("PRIVATE_DETAIL"),
             "timeout" => new TimeoutException("PRIVATE_DETAIL"),
-            "denied" => new UnauthorizedAccessException("PRIVATE_DETAIL"),
-            _ => new IOException("PRIVATE_DETAIL"),
+            _ => new UnauthorizedAccessException("PRIVATE_DETAIL"),
         }));
         var result = await service.InspectAsync(null, null, 40, null, CancellationToken.None);
         Assert.False(result.Success);

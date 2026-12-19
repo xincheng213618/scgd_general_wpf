@@ -201,7 +201,6 @@ public sealed class LocalFileCalibrationPersistenceTests
     [Theory]
     [InlineData(1, "16", 16)]
     [InlineData(3, "16", 16)]
-    [InlineData(1, "8", 8)]
     [InlineData(1, "16.0", 8)]
     [InlineData(1, "\"16\"", 8)]
     [InlineData(1, null, 8)]

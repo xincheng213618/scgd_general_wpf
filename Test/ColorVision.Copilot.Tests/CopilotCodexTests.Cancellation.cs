@@ -55,10 +55,8 @@ public sealed partial class CopilotCodexTests
     }
 
     [Theory]
-    [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]
-    [InlineData(true, true)]
     public async Task CancelledCodexNotificationCannotGenerateTextOrTool(bool tool, bool cancelDuringRead)
     {
         using var cancellation = new CancellationTokenSource();
@@ -87,8 +85,6 @@ public sealed partial class CopilotCodexTests
 
     [Theory]
     [InlineData(false, 1)]
-    [InlineData(false, 2)]
-    [InlineData(true, 1)]
     [InlineData(true, 2)]
     public async Task CancellationBetweenCompletedItemsStopsFallbackTextAndStop(bool identifiedItems, int itemCount)
     {

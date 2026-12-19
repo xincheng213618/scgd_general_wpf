@@ -39,10 +39,6 @@ namespace ColorVision.UI.Desktop.Feedback
         public IFeedbackLogCollector Collector { get; }
         public string Name => Collector.Name;
         public string Description => Collector.Description ?? string.Empty;
-        public Visibility TimeRangeVisibility => Collector is IFeedbackLogTimeRangeCollector
-            ? Visibility.Visible
-            : Visibility.Collapsed;
-        public IReadOnlyList<FeedbackLogRangeOption> TimeRangeOptions { get; }
         public bool CanOpenLogDirectory => Collector is IFeedbackLogTimeRangeCollector collector
             && Directory.Exists(collector.LogDirectory);
         public int SelectedDays
@@ -65,11 +61,6 @@ namespace ColorVision.UI.Desktop.Feedback
         {
             Collector = collector;
             _isChecked = collector.IsSelectedByDefault;
-            TimeRangeOptions = FeedbackConfig.LogRangeOptions
-                .Select(days => new FeedbackLogRangeOption(
-                    days,
-                    string.Format(Properties.Resources.FeedbackRecentDays, days)))
-                .ToArray();
         }
     }
 

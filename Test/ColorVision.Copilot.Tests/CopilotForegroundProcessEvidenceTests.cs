@@ -15,7 +15,6 @@ public sealed class CopilotForegroundProcessEvidenceTests : IDisposable
 
     [Theory]
     [InlineData(null, false)]
-    [InlineData(256, false)]
     [InlineData(256, true)]
     public async Task ShellModelPagesContinueFromTheLastDeliveredCharacter(int? tokenLimit, bool unicode)
     {

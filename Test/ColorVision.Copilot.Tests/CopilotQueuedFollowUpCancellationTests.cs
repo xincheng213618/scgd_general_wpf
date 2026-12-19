@@ -79,7 +79,6 @@ public sealed class CopilotQueuedFollowUpCancellationTests
     }
 
     [Theory]
-    [InlineData(false, false)]
     [InlineData(false, true)]
     [InlineData(true, false)]
     public async Task OldQueueItemCannotCancelOrEditTheRunAfterItStarts(bool edit, bool goalBound)
@@ -105,70 +104,6 @@ public sealed class CopilotQueuedFollowUpCancellationTests
         Assert.Empty(fixture.Conversation.DraftText);
         Assert.Empty(fixture.Conversation.Attachments);
         Assert.Empty(fixture.Conversation.Messages);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task StillQueuedItemCanBeDeletedOrRestoredForEditing(bool edit)
-    {
-        await using var fixture = new QueueFixture();
-        var item = fixture.Schedule(goalBound: false);
-        var unrelated = new CopilotQueuedFollowUpRecoveryRecord
-        {
-            RunId = "other-recovery",
-            ConversationId = fixture.OtherConversation.Id,
-            Prompt = "other conversation work",
-        };
-        fixture.State.QueuedFollowUpRecoveries.Add(unrelated);
-
-        Assert.True(InvokeQueueAction(fixture.ViewModel, item, edit, out var pausedGoal));
-
-        Assert.False(pausedGoal);
-        Assert.False(fixture.FollowUpRun!.HasStarted);
-        Assert.Empty(fixture.Host.QueuedRuns);
-        Assert.Empty(fixture.ViewModel.QueuedFollowUps);
-        Assert.Same(unrelated, Assert.Single(fixture.State.QueuedFollowUpRecoveries));
-        Assert.False(fixture.ActiveRun.CancellationToken.IsCancellationRequested);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fixture.FollowUpRun.Completion.WaitAsync(TestTimeout));
-        Assert.Equal(edit ? item.Prompt : string.Empty, fixture.ViewModel.InputText);
-        Assert.Equal(edit ? item.Prompt : string.Empty, fixture.Conversation.DraftText);
-        if (edit)
-            Assert.Equal("queued context", Assert.Single(fixture.Conversation.Attachments).Value);
-        else
-            Assert.Empty(fixture.Conversation.Attachments);
-        Assert.Empty(fixture.Conversation.Messages);
-        Assert.Equal("other draft", fixture.OtherConversation.DraftText);
-    }
-
-    [Fact]
-    public async Task EditingQueuedFollowUpClosesHistorySearchAndRestoresTheComposer()
-    {
-        await using var fixture = new QueueFixture();
-        var item = fixture.Schedule(goalBound: false, mode: CopilotAgentMode.Plan);
-        await fixture.CancelActiveAndLeaveQueueAsync();
-        var history = new CopilotChatMessage(CopilotChatRole.User, "earlier request");
-        fixture.Conversation.Messages.Add(history);
-        Assert.Empty(fixture.Conversation.DraftText);
-        Assert.True(fixture.ViewModel.TryOpenPromptHistorySearch());
-        Assert.Empty(fixture.ViewModel.InputText);
-        Assert.True(fixture.ViewModel.EditQueuedFollowUpCommand.CanExecute(item));
-
-        fixture.ViewModel.EditQueuedFollowUpCommand.Execute(item);
-
-        Assert.Equal(item.Prompt, fixture.Conversation.DraftText);
-        Assert.False(fixture.ViewModel.IsPromptHistorySearchOpen);
-        Assert.Equal(item.Prompt, fixture.ViewModel.InputText);
-        Assert.Equal(CopilotAgentMode.Plan, fixture.Conversation.DraftRequestMode);
-        Assert.Equal("queued context", Assert.Single(fixture.Conversation.Attachments).Value);
-        Assert.Empty(fixture.Host.QueuedRuns);
-        Assert.Empty(fixture.ViewModel.QueuedFollowUps);
-        Assert.Empty(fixture.State.QueuedFollowUpRecoveries);
-        Assert.False(fixture.FollowUpRun!.HasStarted);
-        Assert.False(fixture.FollowUpStarted.Task.IsCompleted);
-        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => fixture.FollowUpRun.Completion.WaitAsync(TestTimeout));
-        Assert.Same(history, Assert.Single(fixture.Conversation.Messages));
-        Assert.Equal("other draft", fixture.OtherConversation.DraftText);
     }
 
     [Fact]

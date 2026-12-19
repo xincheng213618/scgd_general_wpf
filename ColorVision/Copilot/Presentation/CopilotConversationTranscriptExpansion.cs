@@ -5,9 +5,7 @@ namespace ColorVision.Copilot
 {
     internal sealed record CopilotConversationTranscriptExpansionResult(
         string Report,
-        int EligibleMessageCount,
-        int ChangedMessageCount,
-        bool? IsExpanded);
+        int ChangedMessageCount);
 
     internal static class CopilotConversationTranscriptExpansion
     {
@@ -25,9 +23,7 @@ namespace ColorVision.Copilot
             {
                 return new CopilotConversationTranscriptExpansionResult(
                     Usage + "。省略参数时会在全部展开与全部收起之间切换。",
-                    traceMessages.Length,
-                    0,
-                    null);
+                    0);
             }
 
             if (traceMessages.Length == 0)
@@ -35,9 +31,7 @@ namespace ColorVision.Copilot
                 return new CopilotConversationTranscriptExpansionResult(
                     "当前会话没有可展开的执行记录。\n\n"
                     + "该命令只改变本地消息卡显示，不调用模型或工具。",
-                    0,
-                    0,
-                    isExpanded);
+                    0);
             }
 
             var changedCount = 0;
@@ -56,9 +50,7 @@ namespace ColorVision.Copilot
                 + $"其中 {changedCount} 条状态发生变化。\n\n"
                 + "只改变本地消息卡显示；不调用模型或工具，不写入聊天历史，"
                 + "也不读取隐藏请求或附件正文。",
-                traceMessages.Length,
-                changedCount,
-                isExpanded);
+                changedCount);
         }
 
         private static bool TryResolveTarget(

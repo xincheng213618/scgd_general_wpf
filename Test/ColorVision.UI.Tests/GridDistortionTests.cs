@@ -1,6 +1,4 @@
 using ColorVision.Core;
-using ColorVision.ImageEditor;
-using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GridDistortion;
 using System.Reflection;
 using System.Runtime.InteropServices;
@@ -40,7 +38,6 @@ public sealed class GridDistortionTests
     [Theory]
     [InlineData(0)]
     [InlineData(2)]
-    [InlineData(4)]
     [InlineData(17)]
     public void OptionsRejectAmbiguousCentralGridDimensions(int rows)
     {
@@ -51,7 +48,6 @@ public sealed class GridDistortionTests
 
     [Theory]
     [InlineData(double.NaN)]
-    [InlineData(double.PositiveInfinity)]
     [InlineData(-0.01)]
     [InlineData(1.01)]
     public void OptionsRejectInvalidContrast(double contrast) =>

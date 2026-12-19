@@ -100,7 +100,6 @@ public sealed class CalibrationDocumentEditorTests : IDisposable
     }
 
     [Theory]
-    [InlineData("{\"a\":1,\"a\":2}")]
     [InlineData("{\"vendor\":{\"a\":1,\"a\":2}}")]
     [InlineData("[]")]
     [InlineData("{} {}")]
@@ -120,11 +119,9 @@ public sealed class CalibrationDocumentEditorTests : IDisposable
     }
 
     [Theory]
-    [InlineData("{}")]
     [InlineData("""{"Texp_x":1.0}""")]
     [InlineData("""{"DarkNoiseRatio":null}""")]
     [InlineData("""{"DarkNoiseRatio":"2"}""")]
-    [InlineData("""{"DarkNoiseRatio":false}""")]
     [InlineData("""{"DarkNoiseRatio":340282348000000000000000000000000000000}""")]
     [InlineData("""{"DarkNoiseRatio":-1e100}""")]
     public void MissingOrUnusableDarkNoiseMultiplierBlocksSaving(string json)

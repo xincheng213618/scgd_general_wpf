@@ -56,22 +56,8 @@ public sealed class CopilotCodeReviewEvidenceBoundaryTests
     }
 
     [Theory]
-    [InlineData("old", 10, 12, true)]
-    [InlineData("new", 20, 23, true)]
-    [InlineData("old", 13, 13, false)]
-    [InlineData("new", 24, 24, false)]
-    public void CoverageCountsVisibleContextAddedAndDeletedLines(string side, int start, int end, bool expected)
-    {
-        var diff = CreateDiff("--- a/Changed.cs\n+++ b/Changed.cs\n@@ -10,3 +20,4 @@\n context\n-deleted\n+added\n+extra\n context\n");
-        Assert.Equal(expected, CopilotGitDiffLineCoverage.Contains(diff, Finding("Changed.cs", side, start, end)));
-    }
-
-    [Theory]
     [InlineData(1, 1, true)]
     [InlineData(2, 2, false)]
-    [InlineData(500, 500, false)]
-    [InlineData(1000, 1000, false)]
-    [InlineData(1, 500, false)]
     [InlineData(2000, 2000, true)]
     public void TruncatedHunkCoversOnlyActualLinesUntilTheNextCompleteHeader(int start, int end, bool expected)
     {

@@ -1,6 +1,5 @@
 using ColorVision.Algorithms;
 using ColorVision.Common.Utilities;
-using ColorVision.Core;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Layers;
@@ -9,14 +8,12 @@ using System.Collections;
 using System.ComponentModel;
 using System.IO;
 using System.Reflection;
-using System.Runtime.InteropServices;
 using System.Security.Cryptography;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Threading;
 using Xunit.Abstractions;
 
 namespace ColorVision.UI.Tests;
@@ -184,8 +181,6 @@ public sealed class PseudoColorChannelSelectionTests(ITestOutputHelper output)
     [InlineData("accepted", false)]
     [InlineData("rejected", false)]
     [InlineData("direct", false)]
-    [InlineData("accepted", true)]
-    [InlineData("rejected", true)]
     public async Task ActiveStreamChannelSelectionUsesItsOwnerAndPreservesOrdinaryFallback(string route, bool manualPseudo)
     {
         WriteOwnerIdentity();

@@ -181,9 +181,6 @@ public sealed class CopilotAnthropicToolInputTests
         Assert.Null(JsonNode.Parse(provider.Payloads[1])!["cache_control"]);
     }
 
-    [Fact]
-    public void ContextWindowStopIsALengthLimit() => Assert.Equal(CopilotChatFinishKind.LengthLimit, CopilotProviderFinishReasonClassifier.Classify("model_context_window_exceeded"));
-
     // 32 tokens are enough for a title but not for the thinking these models always do first.
     [Theory]
     [InlineData("claude-opus-5-5", "https://api.anthropic.com", 4_128, CopilotReasoningMode.Low)]

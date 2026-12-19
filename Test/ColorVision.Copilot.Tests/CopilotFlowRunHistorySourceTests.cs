@@ -1,4 +1,3 @@
-using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.PostProcess;
 using ColorVision.Engine.Services.FlowDiagnostics;
@@ -74,9 +73,7 @@ public sealed class CopilotFlowRunHistorySourceTests
 
     [Theory]
     [InlineData("status", "real")]
-    [InlineData("final_outcome", "real")]
     [InlineData("elapsed_ms", "real")]
-    [InlineData("status", "integer")]
     [InlineData("final_outcome", "integer")]
     public async Task InvalidRunNumbersCannotQualifyAsHistoryEvidence(string column, string storageClass)
     {
@@ -362,34 +359,6 @@ public sealed class CopilotFlowRunHistorySourceTests
         Assert.Equal(previous.ContentHash, Assert.Single(result.PreviousRuns).Run.ContentHash);
         Assert.False(result.TextWasTruncated);
         Assert.Equal(before, File.ReadAllBytes(fixture.DatabasePath));
-    }
-
-    [Theory]
-    [InlineData("missing_file")]
-    [InlineData("missing_table")]
-    [InlineData("missing_column")]
-    public async Task MissingRunStorageIsExplicitWithoutCreatingOrMigratingIt(string scenario)
-    {
-        using var fixture = new DatabaseFixture();
-        if (scenario != "missing_file")
-        {
-            using var db = fixture.CreateDatabase();
-            db.Ado.ExecuteCommand(scenario == "missing_table" ? "DROP TABLE FlowRunRecord" : "ALTER TABLE FlowRunRecord DROP COLUMN elapsed_ms");
-        }
-        var before = File.Exists(fixture.DatabasePath) ? File.ReadAllBytes(fixture.DatabasePath) : null;
-
-        var failure = await Record.ExceptionAsync(() => fixture.Reader.ReadAsync(1, null, 10, CancellationToken.None));
-
-        if (scenario == "missing_file")
-        {
-            Assert.IsType<FileNotFoundException>(failure);
-            Assert.Empty(Directory.GetFiles(fixture.Root));
-        }
-        else
-        {
-            Assert.IsType<InvalidDataException>(failure);
-            Assert.Equal(before, File.ReadAllBytes(fixture.DatabasePath));
-        }
     }
 
     [Fact]

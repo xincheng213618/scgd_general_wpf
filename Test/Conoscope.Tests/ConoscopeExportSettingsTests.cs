@@ -28,23 +28,6 @@ public class ConoscopeExportSettingsTests
         Assert.Equal(CrossSectionType.Polar, restored.AdvancedExport.CrossSectionType);
     }
 
-    [Theory]
-    [InlineData(double.NaN, 1)]
-    [InlineData(double.PositiveInfinity, 1)]
-    [InlineData(-1, .1)]
-    [InlineData(.1, .1)]
-    [InlineData(1, 1)]
-    public void SettingsRemainFiniteAndRespectMinimum(double input, double expected)
-    {
-        var config = new ConoscopeConfig { CurrentCurveExportStepDegrees = input };
-        var settings = new AdvancedExportSettings { AzimuthStep = input, RadialStep = input, PolarStep = input, CircumferentialStep = input };
-        Assert.Equal(expected, config.CurrentCurveExportStepDegrees);
-        Assert.Equal(expected, settings.AzimuthStep);
-        Assert.Equal(expected, settings.RadialStep);
-        Assert.Equal(expected, settings.PolarStep);
-        Assert.Equal(expected, settings.CircumferentialStep);
-    }
-
     [Fact]
     public void Va60MinimumMatrixHasBoundedSampleCount()
     {

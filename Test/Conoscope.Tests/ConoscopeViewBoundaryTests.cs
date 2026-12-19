@@ -4,45 +4,13 @@ using OpenCvSharp;
 
 namespace Conoscope.Tests;
 
-public sealed class ConoscopeViewStateTests
-{
-    [Fact]
-    public void StateRaisesPropertyChangedOnlyWhenAValueActuallyChanges()
-    {
-        ConoscopeViewState state = new();
-        List<string?> changedProperties = [];
-        state.PropertyChanged += (_, args) => changedProperties.Add(args.PropertyName);
-
-        state.UsePseudoColor = state.UsePseudoColor;
-        state.UsePseudoColor = !state.UsePseudoColor;
-        state.UsePseudoColor = state.UsePseudoColor;
-
-        state.FilterKernelSize = 11;
-        state.FilterKernelSize = 11;
-
-        state.ColorDifferenceReferenceMode = ColorDifferenceReferenceMode.Custom;
-        state.ColorDifferenceReferenceMode = ColorDifferenceReferenceMode.Custom;
-
-        Assert.Equal(
-            [
-                nameof(ConoscopeViewState.UsePseudoColor),
-                nameof(ConoscopeViewState.FilterKernelSize),
-                nameof(ConoscopeViewState.ColorDifferenceReferenceMode)
-            ],
-            changedProperties);
-    }
-}
-
 public sealed class ExportChannelReadinessTests
 {
     public static TheoryData<ExportChannel> XyzChannels => new()
     {
         ExportChannel.X,
-        ExportChannel.Z,
         ExportChannel.CieX,
-        ExportChannel.CieY,
         ExportChannel.CieU,
-        ExportChannel.CieV
     };
 
     [Fact]

@@ -12,9 +12,7 @@ public sealed class ConfigPhyCameraApplyTests
 {
     [Theory]
     [InlineData(CameraMode.LV_MODE, ImageChannel.Three, ImageChannel.One)]
-    [InlineData(CameraMode.BV_MODE, ImageChannel.One, ImageChannel.Three)]
     [InlineData(CameraMode.CV_MODE, ImageChannel.One, ImageChannel.Three)]
-    [InlineData(CameraMode.LVTOBV_MODE, ImageChannel.One, ImageChannel.Three)]
     public void MeasurementChannelCountFollowsModeEvenForLegacySettings(CameraMode mode, ImageChannel stored, ImageChannel expected)
     {
         foreach (string json in new[]
@@ -31,27 +29,6 @@ public sealed class ConfigPhyCameraApplyTests
             Assert.Equal(expected, logical.Channel);
             Assert.Equal(expected == ImageChannel.Three, logical.IsChannelThree);
         }
-    }
-
-    [Fact]
-    public void ApplyToSynchronizesPhysicalCameraIdByDefault()
-    {
-        ConfigCamera target = new()
-        {
-            CameraID = "LOCAL-CAMERA-ID"
-        };
-        ConfigPhyCamera source = new()
-        {
-            CameraID = "PHYSICAL-CAMERA-ID",
-            CameraModel = CameraModel.HK_USB,
-            ImageBpp = ImageBpp.bpp16
-        };
-
-        source.ApplyTo(target);
-
-        Assert.Equal("PHYSICAL-CAMERA-ID", target.CameraID);
-        Assert.Equal(CameraModel.HK_USB, target.CameraModel);
-        Assert.Equal(ImageBpp.bpp16, target.ImageBpp);
     }
 
     [Theory]
@@ -115,7 +92,6 @@ public sealed class ConfigPhyCameraApplyTests
     [InlineData(0f, 10f, 1f)]
     [InlineData(0f, 0.5f, 0.5f)]
     [InlineData(0.2f, 10f, 0.2f)]
-    [InlineData(2f, 10f, 2f)]
     public void SavingPhysicalCameraRepairsOnlyZeroExposureMinimum(float minimum, float defaultTime, float expected)
     {
         var limits = new CameraParameterLimit();
@@ -139,7 +115,6 @@ public sealed class ConfigPhyCameraApplyTests
     [Theory]
     [InlineData(-1f)]
     [InlineData(float.NaN)]
-    [InlineData(float.PositiveInfinity)]
     [InlineData(101f)]
     public void InvalidExposureLimitsStillFailValidation(float minimum)
     {

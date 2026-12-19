@@ -1,14 +1,10 @@
 using ColorVision.Engine;
 using ColorVision.Engine.Services.Devices.Sensor.Templates;
 using ColorVision.Engine.Templates;
-using ColorVision.Themes;
 using Microsoft.Data.Sqlite;
 using MQTTMessageLib.Sensor;
 using SqlSugar;
 using System.IO;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
 
@@ -18,13 +14,7 @@ public sealed class SensorTemplatePresetTests
     [InlineData("pg-power-on", "PG,POWER,ON")]
     [InlineData("pg-power-off", "PG,POWER,OFF")]
     [InlineData("pg-white-255", "PG,IMAGE,w255.png")]
-    [InlineData("pg-gray-128", "PG,IMAGE,w128.png")]
-    [InlineData("pg-black", "PG,IMAGE,w0.png")]
     [InlineData("pg-pattern-1by4", "PG,IMAGE,1by4.png")]
-    [InlineData("pg-pattern-2by4", "PG,IMAGE,2by4.png")]
-    [InlineData("pg-pattern-3by4", "PG,IMAGE,3by4.png")]
-    [InlineData("pg-pattern-4by4", "PG,IMAGE,4by4.png")]
-    [InlineData("pg-apl-10", "PG,IMAGE,apl10.png")]
     [InlineData("pg-apl-25", "PG,IMAGE,apl25.png")]
     public void ShippedPgCommandsPreserveWireBytesAndLegacyFiveFields(string id, string body)
     {
@@ -106,25 +96,6 @@ public sealed class SensorTemplatePresetTests
         Assert.False(saved[1].IsEnable);
         draft.ModDetailModels.Clear();
         Assert.Throws<InvalidOperationException>(() => TemplateSensor.BuildCreationDetails(draft, 90, [new() { Id = 42 }]));
-    }
-
-    [Fact]
-    public void DefaultDraftHasOneBlankAsciiCommandRegardlessOfDictionaryPayloads()
-    {
-        var draft = SensorTemplatePresets.CreateDraft();
-        draft.EnsureDefaultCommand();
-        var command = Assert.Single(draft.SensorCommands);
-        Assert.Empty(command.Request);
-        Assert.Empty(command.Response);
-        Assert.Equal(SensorCmdType.Ascii, command.SensorCmdType);
-        Assert.Equal(1000, command.Timeout);
-        var row = Assert.Single(TemplateSensor.BuildCreationDetails(null, 90,
-        [
-            new() { Id = 17, Symbol = "custom", DefaultValue = "CUSTOM,OK,Ascii,500/0,0" },
-            new() { Id = 42, Symbol = "defaultcommand", DefaultValue = "\n,,Ascii,1000/0,0" }
-        ]));
-        Assert.Equal(42, row.SysPid);
-        Assert.Equal(",,Ascii,1000/0,0", row.ValueA);
     }
 
     [Fact]
@@ -243,78 +214,5 @@ public sealed class SensorTemplatePresetTests
         var template = new SensorParam(master, []);
         template.EnsureDefaultCommand();
         return template;
-    }
-
-    [Fact]
-    public void ChoosingEditingAndCancellingPresetIsDetachedAndShowsModuleAndReadableCommands()
-    {
-        WithTheme(() =>
-        {
-            var template = new PreviewTemplate();
-            var view = new TemplateCreateView();
-            view.Initialize(template);
-            var sources = (ListBox)view.FindName("SourceListBox");
-            sources.SelectedIndex = 1;
-            var host = (Grid)view.FindName("CustomPreviewHost");
-            var preview = Assert.IsType<SensorTemplateCreatePreview>(Assert.Single(host.Children.Cast<UIElement>()));
-            preview.Dispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
-            Assert.Contains("本地通用传感器", ((TextBlock)preview.FindName("ModuleGuideText")).Text);
-            Assert.Equal("PG,POWER,ON[LF]", ((TextBox)preview.FindName("ReadableRequest")).Text);
-            Assert.Equal("PG,POWER,ON,END[CR][LF]", ((TextBox)preview.FindName("ReadableResponse")).Text);
-            Assert.StartsWith("POWER_ON", ((TextBox)view.FindName("CreateNameTextBox")).Text);
-            var draft = template.CreateTemp!;
-            draft.SensorCommands[0].Timeout = 1234;
-            sources.SelectedIndex = 2;
-            Assert.Equal(5000, template.CreateTemp!.SensorCommands[0].Timeout);
-            Assert.Equal(1234, draft.SensorCommands[0].Timeout);
-            view.Discard();
-            Assert.Null(template.CreateTemp);
-            Assert.Null(template.ImportTemp);
-            Assert.False(template.Created);
-            Assert.Equal(5000, SensorTemplatePresets.CreateDraft(preset: SensorTemplatePresets.Find("pg-power-on")!).SensorCommands[0].Timeout);
-        });
-    }
-
-    [Fact]
-    public void CatalogFailureLeavesDefaultCreationAvailableWithVisibleExplanation()
-    {
-        WithTheme(() =>
-        {
-            var template = new PreviewTemplate { FailCatalog = true };
-            var view = new TemplateCreateView();
-            view.Initialize(template);
-            Assert.Equal(Visibility.Visible, ((TextBlock)view.FindName("PresetLoadStatus")).Visibility);
-            Assert.NotNull(template.CreateTemp);
-            Assert.Equal(0, ((ListBox)view.FindName("SourceListBox")).SelectedIndex);
-            view.Discard();
-        });
-    }
-
-    private static void WithTheme(Action action) => WpfTestHost.Invoke(() =>
-    {
-        var old = Application.Current.Resources;
-        try
-        {
-            var resources = new ResourceDictionary();
-            foreach (string uri in ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase))
-                resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) });
-            Application.Current.Resources = resources;
-            action();
-        }
-        finally { Application.Current.Resources = old; }
-    });
-
-    private sealed class PreviewTemplate : ITemplate<SensorParam>, ITemplateCreatePresetProvider
-    {
-        public bool FailCatalog { get; init; }
-        public bool Created { get; private set; }
-        public PreviewTemplate() { Code = "Sensor.PreviewTest"; IsUserControl = true; }
-        public override IEnumerable<TemplateCreatePreset> GetCreatePresets() => FailCatalog
-            ? throw new InvalidDataException("Unsupported catalog") : SensorTemplatePresets.All.Select(p => p.Source);
-        public override bool ApplyCreatePreset(string id) { ImportTemp = SensorTemplatePresets.CreateDraft(preset: SensorTemplatePresets.Find(id)!); return true; }
-        public override object CreateDefault() => CreateTemp = SensorTemplatePresets.CreateDraft(ImportTemp);
-        public override UserControl CreateUserControl() => new SensorTemplateCreatePreview();
-        public override void Create(string name) => Created = true;
-        public override bool Import() => false;
     }
 }

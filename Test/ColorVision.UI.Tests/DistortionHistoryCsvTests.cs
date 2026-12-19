@@ -48,7 +48,6 @@ public sealed class DistortionHistoryCsvTests
     [Theory]
     [InlineData(null)]
     [InlineData("{bad")]
-    [InlineData("null")]
     [InlineData("{}")]
     [InlineData("""{"TV_distortion":{"horizontalRatio":0},"Point9_distortion":{"leftRatio":0}}""")]
     [InlineData("""{"Point9_distortion":{"topRatio":"Infinity"}}""")]

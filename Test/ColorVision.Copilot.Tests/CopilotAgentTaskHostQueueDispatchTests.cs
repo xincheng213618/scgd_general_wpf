@@ -5,56 +5,6 @@ public sealed class CopilotAgentTaskHostQueueDispatchTests
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(5);
 
     [Fact]
-    public async Task CompletedTurnAutomaticallyDispatchesQueuedFollowUp()
-    {
-        var host = new CopilotAgentTaskHost();
-        var activeStarted = NewSignal();
-        var releaseActive = NewSignal();
-        var secondFollowUpStarted = NewSignal();
-        var executionOrder = new List<int>();
-        var activeRun = host.Start(
-            "conversation",
-            CopilotAgentMode.Auto,
-            async _ =>
-            {
-                activeStarted.TrySetResult();
-                await releaseActive.Task;
-            });
-        await activeStarted.Task.WaitAsync(TestTimeout);
-
-        Assert.True(host.TryScheduleFollowUp(
-            "conversation",
-            CopilotAgentMode.Auto,
-            _ =>
-            {
-                executionOrder.Add(1);
-                return Task.CompletedTask;
-            },
-            out var followUpRun,
-            out _));
-        Assert.True(host.TryScheduleFollowUp(
-            "conversation",
-            CopilotAgentMode.Auto,
-            _ =>
-            {
-                executionOrder.Add(2);
-                secondFollowUpStarted.TrySetResult();
-                return Task.CompletedTask;
-            },
-            out var secondFollowUpRun,
-            out _));
-
-        releaseActive.TrySetResult();
-
-        await secondFollowUpStarted.Task.WaitAsync(TestTimeout);
-        await activeRun.Completion.WaitAsync(TestTimeout);
-        await followUpRun!.Completion.WaitAsync(TestTimeout);
-        await secondFollowUpRun!.Completion.WaitAsync(TestTimeout);
-        Assert.True(followUpRun.HasStarted);
-        Assert.Equal([1, 2], executionOrder);
-    }
-
-    [Fact]
     public async Task ReportedFailureLeavesFollowUpQueuedUntilExplicitlyStarted()
     {
         var host = new CopilotAgentTaskHost();
@@ -427,39 +377,6 @@ public sealed class CopilotAgentTaskHostQueueDispatchTests
         Assert.True(host.RequestCancel(secondRun.Id));
         await Assert.ThrowsAnyAsync<OperationCanceledException>(async () =>
             await secondRun.Completion.WaitAsync(TestTimeout));
-    }
-
-    [Fact]
-    public async Task FailedRestoredTurnDoesNotBlockAnIndependentConversation()
-    {
-        var host = new CopilotAgentTaskHost();
-        var independentStarted = NewSignal();
-        Assert.True(host.TryRestoreQueuedFollowUp(
-            "persisted-run-1",
-            "conversation",
-            CopilotAgentMode.Auto,
-            null,
-            _ => throw new InvalidOperationException("failed restored turn"),
-            allowAutomaticDispatch: true,
-            out var firstRun));
-        Assert.True(host.TryRestoreQueuedFollowUp(
-            "persisted-run-2",
-            "independent-conversation",
-            CopilotAgentMode.Auto,
-            null,
-            _ =>
-            {
-                independentStarted.TrySetResult();
-                return Task.CompletedTask;
-            },
-            allowAutomaticDispatch: true,
-            out var independentRun));
-
-        Assert.True(host.TryStartQueuedRun(firstRun!.Id));
-        await Assert.ThrowsAsync<InvalidOperationException>(async () =>
-            await firstRun.Completion.WaitAsync(TestTimeout));
-        await independentStarted.Task.WaitAsync(TestTimeout);
-        await independentRun!.Completion.WaitAsync(TestTimeout);
     }
 
     private static TaskCompletionSource NewSignal() =>

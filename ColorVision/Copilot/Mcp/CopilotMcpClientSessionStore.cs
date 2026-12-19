@@ -100,15 +100,6 @@ namespace ColorVision.Copilot.Mcp
                 _sessions.Clear();
         }
 
-        internal int Count
-        {
-            get
-            {
-                lock (_syncRoot)
-                    return _sessions.Count;
-            }
-        }
-
         private void PruneExpiredNoLock(DateTimeOffset now)
         {
             var expiredIds = _sessions.Values

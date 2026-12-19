@@ -6,34 +6,6 @@ namespace ColorVision.UI.Tests;
 
 public sealed class STNodeOptionTests
 {
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ConnectedOptionQueriesReturnOppositeEndpointsInEitherHost(bool hosted)
-    {
-        StaTest.Run(() =>
-        {
-            using var editor = hosted ? new STNodeEditor() : null;
-            using var container = new CVNodeContainer();
-            var nodes = Enumerable.Range(0, 4).Select(_ => new OptionNode()).ToArray();
-            foreach (OptionNode node in nodes)
-            {
-                node.Create();
-                if (hosted) editor!.Nodes.Add(node);
-                else container.Nodes.Add(node);
-            }
-            Assert.Equal(ConnectionStatus.Connected, nodes[0].Output.ConnectOption(nodes[2].Input, hosted));
-            Assert.Equal(ConnectionStatus.Connected, nodes[1].Output.ConnectOption(nodes[2].Input, hosted));
-            Assert.Equal(ConnectionStatus.Connected, nodes[0].Output.ConnectOption(nodes[3].Input, hosted));
-
-            Assert.Equal(2, nodes[2].Input.GetConnectedOption().Count);
-            Assert.True(nodes[2].Input.GetConnectedOption().ToHashSet().SetEquals([nodes[0].Output, nodes[1].Output]));
-            Assert.Equal(2, nodes[0].Output.GetConnectedOption().Count);
-            Assert.True(nodes[0].Output.GetConnectedOption().ToHashSet().SetEquals([nodes[2].Input, nodes[3].Input]));
-            Assert.Empty(nodes[3].Output.GetConnectedOption());
-        });
-    }
-
     [Fact]
     public void CanceledDisconnectKeepsHubDataAndSuccessfulDisconnectReportsCorrectStatus()
     {

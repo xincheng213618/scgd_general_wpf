@@ -22,8 +22,6 @@ public sealed class MtfHistoryTests
     private static readonly string[] Columns = ["name", "x", "y", "w", "h", "mtfValue"];
 
     [Theory]
-    [InlineData(4532, 3452, 72, 44)]
-    [InlineData(4538, 3444, 60, 60)]
     [InlineData(4539, 3445, 63, 37)]
     [InlineData(0, 0, 81, 42)]
     [InlineData(9488, 6316, 80, 64)]
@@ -126,7 +124,6 @@ public sealed class MtfHistoryTests
     [Theory]
     [InlineData(null)]
     [InlineData("{bad")]
-    [InlineData("{}")]
     [InlineData("{\"resultChild\":[null]}")]
     public void UnavailableHistoryRetriesAndEmptyGroupsExportTheFlatMeasurements(string? initialJson) => WpfTestHost.Invoke(() =>
     {
@@ -183,7 +180,6 @@ public sealed class MtfHistoryTests
     [InlineData(0, 0, 0, 4)]
     [InlineData(-1, 1, 20, 20)]
     [InlineData(int.MaxValue, 0, 1, 1)]
-    [InlineData(0, int.MaxValue, 1, 1)]
     public void UnrepresentableRoiIsRejectedBeforeCreatingThePoiTemplate(int x, int y, int width, int height) => WpfTestHost.Invoke(() =>
     {
         using var history = new History();

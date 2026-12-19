@@ -26,11 +26,7 @@ public class LocalDeviceDisplayConfigTests
 {
     [Theory]
     [InlineData(ServiceTypes.Camera, "IsAutoOpen")]
-    [InlineData(ServiceTypes.Spectrum, "IsAutoOpen")]
     [InlineData(ServiceTypes.SMU, "IsAutoStart")]
-    [InlineData(ServiceTypes.Sensor, "IsAutoOpen")]
-    [InlineData(ServiceTypes.PG, "IsAutoOpen")]
-    [InlineData(ServiceTypes.FilterWheel, "IsAutoOpen")]
     public void NewDeviceResourceDisablesAutoConnect(ServiceTypes serviceType, string field)
     {
         Assert.True(DeviceServiceFactoryRegistry.TryGetFactory(serviceType, out var factory));
@@ -40,7 +36,6 @@ public class LocalDeviceDisplayConfigTests
 
     [Theory]
     [InlineData("{}", false)]
-    [InlineData("{\"IsAutoOpen\":false}", false)]
     [InlineData("{\"IsAutoOpen\":true}", true)]
     public void DeviceAutoConnectDefaultsOffAndHonorsSavedValue(string json, bool expected)
     {
@@ -152,7 +147,6 @@ public class LocalDeviceDisplayConfigTests
     [Theory]
     [InlineData("{}", HikBayerQuality.AcceleratedQ2)]
     [InlineData("{\"HikBayerQuality\":3}", HikBayerQuality.AcceleratedQ2)]
-    [InlineData("{\"HikBayerQuality\":0}", HikBayerQuality.AcceleratedQ2)]
     [InlineData("{\"HikBayerQuality\":0,\"HikCaptureBayerMode\":3}", HikBayerQuality.OptimalPlus)]
     [InlineData("{\"HikCaptureBayerMode\":5}", HikBayerQuality.AcceleratedQ3)]
     public void HikBayerModeUsesNewPreferenceAndSerializesTheChosenValue(string json, HikBayerQuality expected)

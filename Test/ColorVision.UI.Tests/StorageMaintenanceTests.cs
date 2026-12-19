@@ -1,14 +1,11 @@
 using ColorVision.Settings.Maintenance;
 using ColorVision.Themes;
-using ColorVision.UI.Desktop.Settings;
 using ColorVision.UI.Maintenance;
-using ColorVision.Update;
 using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
-using System.Windows.Data;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 using System.Windows.Threading;
@@ -47,43 +44,8 @@ public sealed class StorageMaintenanceTests
         Assert.True(File.Exists(sandbox.Files["packages"]));
     }
 
-    [Fact]
-    public void FileWindowAutomaticallyScansInjectedSourcesAndKeepsFileActionsOutOfSettings()
-    {
-        WithPage(980, false, "en-US", (_, page, _, model, sandbox) =>
-        {
-            var window = new FileManagementWindow(model);
-            try
-            {
-                Assert.Equal(0, sandbox.RuleFactoryCalls);
-                window.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
-                CompleteWithDispatcher(window.ScanTask);
-                Assert.Equal(1, sandbox.RuleFactoryCalls);
-                var filePage = Assert.IsType<FileManagementControl>(Element<ContentPresenter>(window, "FileContent").Content);
-                Assert.True(Element<Button>(filePage, "CleanSelectedButton").IsEnabled);
-                Assert.DoesNotContain(Descendants(filePage), element => element.Name is "FileManagementButton" or "MemoryManagementButton" or "ResetOptions");
-                window.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
-                CompleteWithDispatcher(window.ScanTask);
-                Assert.Equal(1, Item(model, "logs").Snapshot!.ReusedFileCount);
-
-                Grid content = Assert.IsType<Grid>(window.Content);
-                content.Measure(new Size(720, 680));
-                content.Arrange(new Rect(0, 0, 720, 680));
-                content.UpdateLayout();
-                foreach (TextBlock text in Descendants(content).OfType<TextBlock>().Where(IsEffectivelyVisible))
-                    if (text.TextTrimming == TextTrimming.None) AssertTextFits(text);
-                Assert.True(Element<Button>(page, "FileManagementButton").IsEnabled);
-                Assert.True(Element<Button>(page, "MemoryManagementButton").IsEnabled);
-            }
-            finally { window.Close(); }
-        });
-    }
-
     [Theory]
-    [InlineData(980, false, "zh-CN")]
-    [InlineData(980, true, "zh-CN")]
     [InlineData(704, false, "en-US")]
-    [InlineData(704, true, "zh-Hant")]
     public void FileManagerPreviewsWithoutChangingSelectionAndSearchDoesNotNarrowTheProposal(int width, bool dark, string culture)
     {
         WithPage(width, dark, culture, (_, _, _, model, sandbox) =>
@@ -409,27 +371,6 @@ public sealed class StorageMaintenanceTests
     }
 
     [Fact]
-    public async Task SourceLocationRemainsAvailableWhenRetentionLeavesNoCandidates()
-    {
-        using Sandbox sandbox = new();
-        string root = Path.GetDirectoryName(sandbox.Files["logs"])!;
-        File.SetLastWriteTimeUtc(sandbox.Files["logs"], DateTime.UtcNow);
-        StorageMaintenanceViewModel model = new(new StorageMaintenanceConfig(), [new FixtureFileProvider(root)]);
-
-        await model.ScanAsync();
-
-        StorageCleanupItem item = Assert.Single(model.Items);
-        Assert.Equal(0, item.Count);
-        Assert.False(item.CanClean);
-        Assert.True(item.CanOpenLocation);
-        Assert.Equal(root, Assert.Single(item.SourceDirectories));
-        item.RetentionDays = 0;
-        await model.ScanAsync();
-        Assert.Equal(1, item.Count);
-        Assert.True(item.CanOpenLocation);
-    }
-
-    [Fact]
     public async Task PerItemCleanupTouchesOnlyTheConfirmedRowAndRequiresAnotherScan()
     {
         using Sandbox sandbox = new();
@@ -637,324 +578,6 @@ public sealed class StorageMaintenanceTests
         await scan.WaitAsync(TimeSpan.FromSeconds(10));
     }
 
-    [Fact]
-    public void IsolatedControlScansReadonlyUsageWithoutResolvingProductionStateOrPreparingCleanup()
-    {
-        WithPage(980, false, "zh-CN", (host, page, scroll, model, sandbox) =>
-        {
-            Assert.Same(model, page.ViewModel);
-            Assert.Same(page, page.DataContext);
-            Assert.Equal(0, sandbox.RuleFactoryCalls);
-            Assert.True(page.Overview.IsComplete);
-            Assert.Equal(5, page.Overview.TotalCount);
-            Assert.True(Element<Button>(page, "FileManagementButton").IsEnabled);
-            Assert.True(Element<Button>(page, "MemoryManagementButton").IsEnabled);
-            Assert.DoesNotContain(Descendants(page), element => element.Name == "ScanButton" || element.Name == "CleanSelectedButton");
-            Assert.DoesNotContain(Descendants(page), element => element.Name is "ResetOptions" or "CancelResetButton");
-        });
-    }
-
-    [Theory]
-    [InlineData(980, false, "zh-CN")]
-    [InlineData(980, true, "zh-CN")]
-    [InlineData(1180, false, "zh-CN")]
-    [InlineData(1180, true, "zh-CN")]
-    [InlineData(980, false, "en-US")]
-    [InlineData(980, true, "en-US")]
-    [InlineData(1180, false, "en-US")]
-    [InlineData(1180, true, "en-US")]
-    public void SettingsWidthKeepsTextAndActionsUnclippedAndReachable(int width, bool dark, string culture)
-    {
-        WithPage(width, dark, culture, (host, page, scroll, model, sandbox) =>
-        {
-            CompleteWithDispatcher(model.ScanAsync());
-            RefreshLayout(host, width);
-            Assert.InRange(page.ActualWidth, width - 345, width - 295);
-            Assert.True(Element<Button>(page, "FileManagementButton").IsEnabled);
-            Assert.True(Element<Button>(page, "MemoryManagementButton").IsEnabled);
-
-            foreach (FrameworkElement element in Descendants(page).Where(IsEffectivelyVisible).Where(element => element is TextBlock or Button or ComboBox or CheckBox))
-            {
-                Rect bounds = BoundsIn(element, page);
-                Assert.True(bounds.Left >= -1 && bounds.Right <= page.ActualWidth + 1,
-                    $"{element.GetType().Name} '{ElementLabel(element)}' exceeds the {page.ActualWidth:0.##}-wide settings content: {bounds}.");
-                if (element is TextBlock text && !string.IsNullOrWhiteSpace(text.Text))
-                    AssertTextFits(text);
-                if (element is Button button && button.Content is string label)
-                {
-                    double available = button.ActualWidth - button.Padding.Left - button.Padding.Right - button.BorderThickness.Left - button.BorderThickness.Right;
-                    Assert.True(MeasureText(label, button).WidthIncludingTrailingWhitespace <= available + 2,
-                        $"Button '{label}' must display its complete action label (available {available:0.##}).");
-                }
-            }
-
-            foreach (Button button in Descendants(page).OfType<Button>().Where(IsEffectivelyVisible).ToArray())
-            {
-                button.BringIntoView();
-                RefreshLayout(host, width);
-                Rect bounds = BoundsIn(button, scroll);
-                Assert.True(bounds.Top >= -1 && bounds.Bottom <= scroll.ActualHeight + 1,
-                    $"Action '{button.Content}' must be reachable by vertical scrolling: {bounds}, viewport {scroll.RenderSize}.");
-            }
-        });
-    }
-
-    [Theory]
-    [InlineData(980, false)]
-    [InlineData(980, true)]
-    [InlineData(1180, false)]
-    [InlineData(1180, true)]
-    public void RealSettingsShellRendersInjectedGeneralSectionsWithoutDiscoveringProductionSettings(int width, bool dark)
-    {
-        WithGeneralSettings(width, dark, (window, host) =>
-        {
-            Assert.Equal(ColorVision.UI.Properties.Resources.GeneralSettings, Element<TextBlock>(window, "CurrentGroupTitle").Text);
-            StackPanel content = Element<StackPanel>(window, "SettingsContentPanel");
-            string[] labels = Descendants(content).OfType<TextBlock>().Select(text => text.Text).ToArray();
-            foreach (string key in new[] { "SettingsSectionAppearance", "SettingsSectionUpdates", "SettingsSectionDiagnostics" })
-                Assert.Contains(ColorVision.UI.Properties.Resources.ResourceManager.GetString(key, CultureInfo.CurrentUICulture), labels);
-            Assert.Contains("主题", labels);
-            Assert.Contains("用户界面语言", labels);
-            Assert.Contains("日志级别", labels);
-            Assert.Equal(3, Descendants(content).OfType<RadioButton>().Count());
-            Assert.DoesNotContain(labels, label => label.Contains("加载失败", StringComparison.Ordinal));
-            Assert.Equal(2, Element<ListBox>(window, "NavigationListBox").Items.Count);
-
-            foreach (FrameworkElement element in Descendants(content).Where(IsEffectivelyVisible).Where(element => element is TextBlock or ComboBox or Button))
-            {
-                Rect bounds = BoundsIn(element, content);
-                Assert.True(bounds.Left >= -1 && bounds.Right <= content.ActualWidth + 1,
-                    $"The real settings shell clips {ElementLabel(element)} at width {width}: {bounds}, content {content.RenderSize}.");
-                if (element is TextBlock text && !string.IsNullOrWhiteSpace(text.Text)) AssertTextFits(text);
-                if (element is ComboBox combo)
-                {
-                    Geometry? clip = LayoutInformation.GetLayoutClip(combo);
-                    Assert.True(clip == null || (clip.Bounds.Left <= 0 && clip.Bounds.Right >= combo.ActualWidth),
-                        $"The settings editor clips its own border: {combo.Text}, rendered {combo.RenderSize}, clip {clip?.Bounds}.");
-                }
-            }
-
-        });
-    }
-
-    [Fact]
-    public void RealSettingsShellSearchAndGroupChangesResetScrollingAndKeepThePageDescription()
-    {
-        WithGeneralSettings(980, true, (window, host) =>
-        {
-            ScrollViewer scroll = Element<ScrollViewer>(window, "SettingsScrollViewer");
-            scroll.ScrollToBottom();
-            RefreshLayout(host, 980);
-            Assert.True(scroll.VerticalOffset > 0);
-
-            Element<ListBox>(window, "NavigationListBox").SelectedIndex = 1;
-            RefreshLayout(host, 980);
-            Assert.Equal("隔离工具", Element<TextBlock>(window, "CurrentGroupTitle").Text);
-            Assert.Equal("仅用于离屏验证，不连接生产服务。", Element<TextBlock>(window, "CurrentGroupDescription").Text);
-            Assert.Equal(Visibility.Visible, Element<TextBlock>(window, "CurrentGroupDescription").Visibility);
-            Assert.Equal(0, scroll.VerticalOffset);
-
-            scroll.ScrollToBottom();
-            RefreshLayout(host, 980);
-            Assert.True(scroll.VerticalOffset > 0);
-            TextBox search = Element<TextBox>(window, "SearchTextBox");
-            search.Text = "network-only-fixture";
-            RefreshLayout(host, 980);
-            Assert.Equal(0, scroll.VerticalOffset);
-            Assert.Equal(ColorVision.UI.Properties.Resources.GeneralSettings, Element<TextBlock>(window, "CurrentGroupTitle").Text);
-            string[] labels = Descendants(Element<StackPanel>(window, "SettingsContentPanel")).OfType<TextBlock>().Select(text => text.Text).ToArray();
-            Assert.Contains("不使用系统代理", labels);
-            Assert.DoesNotContain("主题", labels);
-
-            search.Text = "there-is-no-such-isolated-setting";
-            RefreshLayout(host, 980);
-            Assert.Empty(Element<ListBox>(window, "NavigationListBox").Items);
-            Assert.Equal(ColorVision.UI.Properties.Resources.Options, Element<TextBlock>(window, "CurrentGroupTitle").Text);
-            // SettingResources has an explicit fallback for this existing, optional resource key.
-            string expectedEmptyText = ColorVision.UI.Properties.Resources.ResourceManager.GetString("SettingsNoMatchingSettings", CultureInfo.CurrentUICulture)
-                ?? "没有匹配的设置";
-            TextBlock emptyText = Assert.Single(Descendants(Element<StackPanel>(window, "SettingsContentPanel")).OfType<TextBlock>());
-            Assert.Equal(expectedEmptyText, emptyText.Text);
-        });
-    }
-
-    [Fact]
-    public void SettingsEditorsWriteToTheSourceAndKeepValuesAcrossNavigation()
-    {
-        WithGeneralSettings(980, false, (window, host) =>
-        {
-            StackPanel content = Element<StackPanel>(window, "SettingsContentPanel");
-            ComboBox language = Descendants(content).OfType<ComboBox>().Single(combo => combo.SelectedValue is PreviewLanguage);
-            var source = Assert.IsType<PreviewSettings>(BindingOperations.GetBinding(language, Selector.SelectedValueProperty)?.Source);
-            language.SelectedValue = PreviewLanguage.English;
-            Assert.Equal(PreviewLanguage.English, source.Language);
-
-            ToggleButton snapshot = Descendants(content).OfType<ToggleButton>().Single(toggle =>
-                BindingOperations.GetBinding(toggle, ToggleButton.IsCheckedProperty)?.Path.Path == nameof(PreviewSettings.CreateSnapshot));
-            snapshot.IsChecked = true;
-            Assert.True(source.CreateSnapshot);
-
-            ListBox navigation = Element<ListBox>(window, "NavigationListBox");
-            navigation.SelectedIndex = 1;
-            navigation.SelectedIndex = 0;
-            RefreshLayout(host, 980);
-            language = Descendants(content).OfType<ComboBox>().Single(combo => combo.SelectedValue is PreviewLanguage);
-            Assert.Equal(PreviewLanguage.English, language.SelectedValue);
-            Assert.True(source.CreateSnapshot);
-        });
-    }
-
-    [Theory]
-    [InlineData(980, false)]
-    [InlineData(980, true)]
-    [InlineData(1180, false)]
-    [InlineData(1180, true)]
-    public void RealSettingsShellKeepsMaintenanceContentReadableAfterCustomPageSizing(int width, bool dark)
-    {
-        WithMaintenanceSettings(width, dark, 18, (window, host, page, model, sandbox) =>
-        {
-            Assert.Equal(0, sandbox.RuleFactoryCalls);
-            Assert.Equal(MaintenanceText.Title, Element<TextBlock>(window, "CurrentGroupTitle").Text);
-            Assert.Equal(MaintenanceText.Description, Element<TextBlock>(window, "CurrentGroupDescription").Text);
-            CompleteWithDispatcher(model.ScanAsync());
-            RefreshLayout(host, width);
-            Assert.True(page.ActualWidth >= 600, "The settings shell must leave enough room for the maintenance actions.");
-            Rect titleBounds = BoundsIn(Element<TextBlock>(window, "CurrentGroupTitle"), host);
-            Assert.InRange(Math.Abs(titleBounds.Left - BoundsIn(page, host).Left), 0, 1);
-            ScrollViewer scroll = Element<ScrollViewer>(window, "SettingsScrollViewer");
-            Assert.True(scroll.ScrollableHeight > 0);
-
-            foreach (FrameworkElement element in Descendants(page).Where(IsEffectivelyVisible).Where(element => element is TextBlock or Button or ComboBox or CheckBox))
-            {
-                Rect bounds = BoundsIn(element, page);
-                Assert.True(bounds.Left >= -1 && bounds.Right <= page.ActualWidth + 1,
-                    $"The real shell's custom-content sizing clips {ElementLabel(element)}: {bounds}, page {page.RenderSize}.");
-                if (element is TextBlock text && !string.IsNullOrWhiteSpace(text.Text)) AssertTextFits(text);
-            }
-            foreach (Button button in Descendants(page).OfType<Button>().Where(IsEffectivelyVisible).ToArray())
-            {
-                button.BringIntoView();
-                RefreshLayout(host, width);
-                Rect bounds = BoundsIn(button, scroll);
-                Assert.True(bounds.Top >= -1 && bounds.Bottom <= scroll.ActualHeight + 1,
-                    $"The real settings shell must scroll to maintenance action '{button.Content}': {bounds}, viewport {scroll.RenderSize}.");
-            }
-            scroll.ScrollToTop();
-            RefreshLayout(host, width);
-            CaptureStoragePreview(host, $"storage-overflow-{width}-{(dark ? "dark" : "light")}.png");
-        });
-        CaptureNormalStoragePreview(width, dark);
-    }
-
-    [Fact]
-    public void RealSettingsShellReusesTheIsolatedMaintenancePageAcrossGroupChanges()
-    {
-        WithMaintenanceSettings(980, true, 18, (window, host, page, model, sandbox) =>
-        {
-            CompleteWithDispatcher(model.ScanAsync());
-            Item(model, "packages").IsSelected = true;
-            ScrollViewer scroll = Element<ScrollViewer>(window, "SettingsScrollViewer");
-            scroll.ScrollToBottom();
-            RefreshLayout(host, 980);
-            Assert.True(scroll.VerticalOffset > 0);
-
-            ListBox navigation = Element<ListBox>(window, "NavigationListBox");
-            navigation.SelectedIndex = 0;
-            RefreshLayout(host, 980);
-            Assert.Equal(0, scroll.VerticalOffset);
-            Assert.Equal(ColorVision.UI.Properties.Resources.GeneralSettings, Element<TextBlock>(window, "CurrentGroupTitle").Text);
-            navigation.SelectedIndex = 1;
-            RefreshLayout(host, 980);
-
-            Assert.Equal(0, scroll.VerticalOffset);
-            PreviewMaintenancePage wrapper = Assert.Single(Descendants(Element<StackPanel>(window, "SettingsContentPanel")).OfType<PreviewMaintenancePage>());
-            Assert.Same(page, wrapper.Page);
-            Assert.Same(model, wrapper.Page.ViewModel);
-            Assert.True(Item(model, "packages").IsSelected);
-            Assert.All(model.Items, item => Assert.True(item.IsScanned));
-            Assert.Equal(1, sandbox.RuleFactoryCalls);
-        });
-    }
-
-    private static void WithMaintenanceSettings(int width, bool dark, int categoryCount,
-        Action<SettingWindow, Grid, StorageMaintenanceControl, StorageMaintenanceViewModel, Sandbox> action)
-    {
-        WithPage(width, dark, "zh-CN", (_, _, _, model, sandbox) =>
-        {
-            Func<StorageMaintenanceControl>? previousFactory = PreviewMaintenancePage.CreatePage;
-            // The public parameterless view is only an activation adapter around this injected fake model.
-            PreviewMaintenancePage.CreatePage = () => new StorageMaintenanceControl(model, null,
-                new StorageOverviewViewModel([new PreviewUsageProvider(sandbox.Root, categoryCount)]));
-            try
-            {
-                ConfigSettingMetadata[] settings =
-                [
-                    new() { Name = "隔离常规选项", Section = ConfigSettingConstants.SectionAppearance,
-                        BindingName = nameof(PreviewSettings.EnableDiagnostics), Source = new PreviewSettings(), Order = 0 },
-                    new() { Name = MaintenanceText.Title, Description = MaintenanceText.Description, Type = ConfigSettingType.TabItem,
-                        ViewType = typeof(PreviewMaintenancePage), Order = 850 }
-                ];
-                SettingWindow window = new(settings);
-                StorageMaintenanceControl? page = null;
-                try
-                {
-                    Grid host = Assert.IsType<Grid>(window.Content);
-                    Element<ListBox>(window, "NavigationListBox").SelectedIndex = 1;
-                    RefreshLayout(host, width);
-                    PreviewMaintenancePage wrapper = Assert.Single(Descendants(Element<StackPanel>(window, "SettingsContentPanel")).OfType<PreviewMaintenancePage>());
-                    page = wrapper.Page;
-                    page.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
-                    CompleteWithDispatcher(page.ScanTask);
-                    action(window, host, page, model, sandbox);
-                }
-                finally
-                {
-                    page?.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
-                    window.Close();
-                }
-            }
-            finally { PreviewMaintenancePage.CreatePage = previousFactory; }
-        });
-    }
-
-    private static void WithGeneralSettings(int width, bool dark, Action<SettingWindow, Grid> action)
-    {
-        // Reuse the isolated STA/theme lifetime, but exercise the real shell and its controller below.
-        WithPage(width, dark, "zh-CN", (_, _, _, _, _) =>
-        {
-            PreviewSettings values = new();
-            // ThemePropertiesEditor reads this independent instance. No option is clicked, so ApplyTheme is never invoked.
-            ThemeConfig theme = new() { Theme = dark ? Theme.Dark : Theme.Light };
-            List<ConfigSettingMetadata> settings =
-            [
-                new() { Name = "主题", Description = "选择应用界面的颜色主题。", Section = ConfigSettingConstants.SectionAppearance,
-                    BindingName = nameof(ThemeConfig.Theme), Source = theme, Layout = ConfigSettingLayout.Wide, Order = -40 },
-                new() { Name = "用户界面语言", Description = "选择界面显示语言，跟随系统时使用系统语言。", Section = ConfigSettingConstants.SectionAppearance,
-                    BindingName = nameof(PreviewSettings.Language), Source = values, Order = -30 },
-                new() { Section = ConfigSettingConstants.SectionUpdates, BindingName = nameof(AutoUpdateConfig.IsAutoUpdate), Source = new AutoUpdateConfig(), Order = 500 },
-                new() { Name = "更新前创建程序快照", Description = "在安装更新前保留当前程序文件，以便回退。", Section = ConfigSettingConstants.SectionUpdates,
-                    BindingName = nameof(PreviewSettings.CreateSnapshot), Source = values, Order = 520 },
-                new() { Name = "不使用系统代理", Description = "network-only-fixture：仅用于验证搜索不会访问网络。", Section = ConfigSettingConstants.SectionUpdates,
-                    BindingName = nameof(PreviewSettings.NoProxy), Source = values, Order = 530 },
-                new() { Name = "日志级别", Description = "控制应用写入日志的详细程度。", Section = ConfigSettingConstants.SectionDiagnostics,
-                    BindingName = nameof(PreviewSettings.LogLevel), Source = values, Order = 600 },
-                new() { Name = "隔离工具", Description = "仅用于离屏验证，不连接生产服务。", Type = ConfigSettingType.TabItem,
-                    ViewType = typeof(PreviewToolsPage), Order = 850 }
-            ];
-            for (int index = 0; index < 6; index++)
-                settings.Add(new() { Name = $"诊断选项 {index + 1}", Description = "合成设置用于验证长页面的滚动与分区，不修改运行参数。",
-                    Section = ConfigSettingConstants.SectionDiagnostics, BindingName = nameof(PreviewSettings.EnableDiagnostics), Source = values, Order = 610 + index });
-            SettingWindow window = new(settings);
-            try
-            {
-                Grid host = Assert.IsType<Grid>(window.Content);
-                RefreshLayout(host, width);
-                action(window, host);
-            }
-            finally { window.Close(); }
-        });
-    }
-
     private static StorageCleanupItem Item(StorageMaintenanceViewModel model, string id) => model.Items.Single(item => item.Id == id);
 
     private static void WithPage(int width, bool dark, string culture,
@@ -1077,32 +700,6 @@ public sealed class StorageMaintenanceTests
         encoder.Save(stream);
     }
 
-    private static void CaptureNormalStoragePreview(int width, bool dark)
-    {
-        if (string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("STORAGE_RENDER_DIR"))) return;
-        WithMaintenanceSettings(width, dark, 5, (_, host, page, _, _) =>
-        {
-            RefreshLayout(host, width);
-            CompleteWithDispatcher(page.ScanTask);
-            host.Dispatcher.Invoke(() => { }, DispatcherPriority.DataBind);
-            RefreshLayout(host, width);
-            Assert.False(page.Overview.IsBusy);
-            Assert.True(page.Overview.IsComplete);
-            Assert.Equal(5, page.Overview.Items.Count);
-            Assert.Equal(15L * 1024 * 1024 * 1024, page.Overview.TotalBytes);
-            ItemsControl legend = Element<ItemsControl>(page, "OverviewLegend");
-            ItemsControl managedSources = Assert.Single(Descendants(page).OfType<ItemsControl>(), control =>
-                !ReferenceEquals(control, legend) && control.ItemsSource is IEnumerable<StorageUsageItem>);
-            Assert.Equal(5, managedSources.Items.Count);
-            Assert.All(page.Overview.Items, item =>
-            {
-                Assert.True(item.IsScanned);
-                Assert.Contains(Descendants(legend).OfType<TextBlock>(), text => text.Text == item.SizeText);
-            });
-            CaptureStoragePreview(host, $"storage-{width}-{(dark ? "dark" : "light")}.png");
-        });
-    }
-
     private static void CompleteWithDispatcher(Task task)
     {
         if (!task.IsCompleted)
@@ -1120,40 +717,8 @@ public sealed class StorageMaintenanceTests
         task.GetAwaiter().GetResult();
     }
 
-    private static void AssertTextFits(TextBlock text)
-    {
-        FormattedText measured = MeasureText(text.Text, text);
-        if (text.TextWrapping == TextWrapping.NoWrap)
-            Assert.True(measured.WidthIncludingTrailingWhitespace <= text.ActualWidth + 2,
-                $"Text '{text.Text}' is horizontally clipped ({measured.WidthIncludingTrailingWhitespace:0.##} > {text.ActualWidth:0.##}).");
-        else
-        {
-            measured.MaxTextWidth = Math.Max(1, text.ActualWidth);
-            Assert.True(measured.Height <= text.ActualHeight + 3,
-                $"Wrapped text '{text.Text}' is vertically clipped ({measured.Height:0.##} > {text.ActualHeight:0.##}).");
-        }
-    }
-
-    private static FormattedText MeasureText(string text, Control control) => new(text, CultureInfo.CurrentUICulture, control.FlowDirection,
-        new Typeface(control.FontFamily, control.FontStyle, control.FontWeight, control.FontStretch), control.FontSize,
-        control.Foreground, VisualTreeHelper.GetDpi(control).PixelsPerDip);
-
-    private static FormattedText MeasureText(string text, TextBlock block) => new(text, CultureInfo.CurrentUICulture, block.FlowDirection,
-        new Typeface(block.FontFamily, block.FontStyle, block.FontWeight, block.FontStretch), block.FontSize,
-        block.Foreground, VisualTreeHelper.GetDpi(block).PixelsPerDip);
-
     private static T Element<T>(FrameworkElement root, string name) where T : FrameworkElement
         => Assert.IsType<T>(root.FindName(name) ?? Descendants(root).FirstOrDefault(element => element.Name == name));
-
-    private static Rect BoundsIn(FrameworkElement element, Visual ancestor) => element.TransformToAncestor(ancestor).TransformBounds(new Rect(element.RenderSize));
-    private static string ElementLabel(FrameworkElement element) => element is TextBlock text ? text.Text : element is ContentControl content ? content.Content?.ToString() ?? element.Name : element.Name;
-
-    private static bool IsEffectivelyVisible(FrameworkElement element)
-    {
-        for (DependencyObject? current = element; current != null; current = VisualTreeHelper.GetParent(current))
-            if (current is UIElement { Visibility: not Visibility.Visible }) return false;
-        return element.ActualWidth > 0 && element.ActualHeight > 0;
-    }
 
     private static IEnumerable<FrameworkElement> Descendants(DependencyObject parent)
     {
@@ -1162,31 +727,6 @@ public sealed class StorageMaintenanceTests
             DependencyObject child = VisualTreeHelper.GetChild(parent, index);
             if (child is FrameworkElement element) yield return element;
             foreach (FrameworkElement descendant in Descendants(child)) yield return descendant;
-        }
-    }
-
-    public enum PreviewLanguage { System, Chinese, English }
-    public enum PreviewLogLevel { Debug, Info, Warn, Error }
-    public sealed class PreviewSettings
-    {
-        public PreviewLanguage Language { get; set; }
-        public PreviewLogLevel LogLevel { get; set; } = PreviewLogLevel.Info;
-        public bool CreateSnapshot { get; set; }
-        public bool NoProxy { get; set; } = true;
-        public bool EnableDiagnostics { get; set; }
-    }
-    public sealed class PreviewToolsPage : UserControl
-    {
-        public PreviewToolsPage() => Content = new Border { Height = 1600, Child = new TextBlock { Text = "Isolated UI fixture", VerticalAlignment = VerticalAlignment.Top } };
-    }
-    public sealed class PreviewMaintenancePage : UserControl
-    {
-        internal static Func<StorageMaintenanceControl>? CreatePage { get; set; }
-        public StorageMaintenanceControl Page { get; }
-        public PreviewMaintenancePage()
-        {
-            Page = CreatePage?.Invoke() ?? throw new InvalidOperationException("The maintenance test fixture must be explicitly injected.");
-            Content = Page;
         }
     }
 

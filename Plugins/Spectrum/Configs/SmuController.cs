@@ -630,8 +630,6 @@ namespace Spectrum.Configs
             return actual;
         }
 
-        public (float voltage, float currentMA) GetVI() => ((float)(DisplayConfig.V ?? 0), (float)(DisplayConfig.I ?? 0));
-
         public bool CloseOutput()
         {
             if (!TryBeginOperation()) return false;

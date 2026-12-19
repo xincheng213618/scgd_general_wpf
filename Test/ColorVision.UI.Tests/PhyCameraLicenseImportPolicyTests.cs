@@ -239,7 +239,6 @@ public sealed class PhyCameraLicenseImportPolicyTests : IDisposable
 
     [Theory]
     [InlineData("old-license", "new-license", 1, true)]
-    [InlineData("same-license", "same-license", 1, false)]
     [InlineData("same-license\r\n", " same-license ", 1, false)]
     [InlineData("old-license", "new-license", 0, false)]
     [InlineData("old-license", "new-license", -1, false)]

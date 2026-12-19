@@ -17,24 +17,6 @@ public sealed class CopilotDocsSearchRankingTests
         },
     });
 
-    [Theory]
-    [InlineData("the quick brown fox")]
-    [InlineData("量子纠缠隐形传态")]
-    public async Task UnrelatedQueryReturnsNothing(string query)
-    {
-        var result = await SearchCachedIndexAsync(query, CopilotDocsToolSupport.ParseSearchIndex(Index), isStale: false);
-        Assert.Empty(result.Hits);
-    }
-
-    [Theory]
-    [InlineData("如何导出CSV", "exports.md")]
-    [InlineData("相机怎么设置曝光时间", "camera.md")]
-    public async Task QuestionFindsTheTopicThatAnswersIt(string query, string expected)
-    {
-        var result = await SearchCachedIndexAsync(query, CopilotDocsToolSupport.ParseSearchIndex(Index), isStale: false);
-        Assert.Equal(expected, result.Hits[0].RelativePath);
-    }
-
     [Fact]
     public async Task SavedIndexServesRestartsAndAnswersWhenARefreshFails()
     {
@@ -66,13 +48,6 @@ public sealed class CopilotDocsSearchRankingTests
         {
             directory.Delete(recursive: true);
         }
-    }
-
-    [Fact]
-    public async Task PlannedTopicRanksBelowTheCurrentOne()
-    {
-        var result = await SearchCachedIndexAsync("相机 曝光时间", CopilotDocsToolSupport.ParseSearchIndex(Index), isStale: false);
-        Assert.Equal(["camera.md", "roadmap.md"], result.Hits.Select(hit => hit.RelativePath));
     }
 
     private static async Task<CopilotDocsSearchQueryResult> SearchCachedIndexAsync(

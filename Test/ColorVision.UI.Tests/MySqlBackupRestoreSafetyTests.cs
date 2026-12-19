@@ -143,16 +143,6 @@ public sealed class MySqlBackupRestoreSafetyTests
         }
     }
 
-    [Fact]
-    public void BackupAndRestoreExposeExactSuccessfulPath()
-    {
-        MethodInfo backup = typeof(MySqlLocalServicesManager).GetMethod(nameof(MySqlLocalServicesManager.BackupAllMysql))!;
-        MethodInfo restore = typeof(MySqlLocalServicesManager).GetMethod(nameof(MySqlLocalServicesManager.RestoreMysql))!;
-
-        Assert.Equal(typeof(string), backup.ReturnType);
-        Assert.Equal(typeof(string), restore.ReturnType);
-    }
-
     [Theory]
     [InlineData(false, "导入数据库", "SQL 未完成导入，导入数据库失败")]
     [InlineData(true, "同步服务配置", "SQL 已导入，但同步服务配置失败")]

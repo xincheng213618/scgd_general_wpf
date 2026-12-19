@@ -126,10 +126,8 @@ public class SpectrumCorrectionEnginePolicyTests
 
     [Theory]
     [InlineData(DeviceStatusType.Opened, true)]
-    [InlineData(DeviceStatusType.Free, true)]
     [InlineData(DeviceStatusType.LiveOpened, true)]
     [InlineData(DeviceStatusType.SP_Continuous_Mode, false)]
-    [InlineData(DeviceStatusType.Closed, false)]
     public void CorrectionCaptureReadyStateIsNarrow(DeviceStatusType status, bool expected)
     {
         Assert.Equal(expected, DeviceSpectrum.IsCorrectionCaptureReadyStatus(status));

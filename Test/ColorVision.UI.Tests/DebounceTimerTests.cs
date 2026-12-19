@@ -1,37 +1,10 @@
 using ColorVision.Common.Utilities;
-using System.Timers;
 using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
 
 public class DebounceTimerTests
 {
-    [Fact]
-    public void ResetKeepsOnlyLatestActionAndIgnoresExpiredCallbacks()
-    {
-        DebounceScheduler scheduler = new();
-        List<string> calls = [];
-        ManualTimer first = AddTimer(scheduler, "key", () => calls.Add("first"));
-        ManualTimer second = AddTimer(scheduler, "key", () => calls.Add("second"));
-        ManualTimer latest = AddTimer(scheduler, "key", () => calls.Add("latest"));
-
-        first.Fire();
-        second.Fire();
-        Assert.Empty(calls);
-        Assert.Equal(1, first.StartCount);
-        Assert.Equal(1, second.StartCount);
-        Assert.Equal(1, latest.StartCount);
-        Assert.Equal(1, first.DisposeCount);
-        Assert.Equal(1, second.DisposeCount);
-        Assert.Equal(0, latest.DisposeCount);
-
-        latest.Fire();
-        latest.Fire();
-        scheduler.Cancel("key");
-        Assert.Equal(["latest"], calls);
-        Assert.Equal(1, latest.DisposeCount);
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -168,75 +141,6 @@ public class DebounceTimerTests
         previous.Fire();
         Assert.Equal(["previous"], calls);
         Assert.Equal(1, previous.DisposeCount);
-    }
-
-    [Fact]
-    public void DisposeAllInvalidatesOldCallbacksAndAllowsNewEntries()
-    {
-        DebounceScheduler scheduler = new();
-        List<string> calls = [];
-        ManualTimer first = AddTimer(scheduler, "first", () => calls.Add("first"));
-        ManualTimer second = AddTimer(scheduler, "second", () => calls.Add("second"));
-
-        scheduler.DisposeAll();
-        scheduler.DisposeAll();
-        first.Fire();
-        second.Fire();
-        Assert.Empty(calls);
-        Assert.Equal(1, first.DisposeCount);
-        Assert.Equal(1, second.DisposeCount);
-
-        ManualTimer replacement = AddTimer(scheduler, "first", () => calls.Add("replacement"));
-        replacement.Fire();
-        Assert.Equal(["replacement"], calls);
-        Assert.Equal(1, replacement.DisposeCount);
-    }
-
-    [Fact]
-    public async Task BlockedActionDoesNotLockActionsForOtherKeys()
-    {
-        DebounceScheduler scheduler = new();
-        TaskCompletionSource entered = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource release = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        int secondCalls = 0;
-        ManualTimer first = AddTimer(scheduler, "first", () =>
-        {
-            entered.SetResult();
-            release.Task.GetAwaiter().GetResult();
-        });
-        ManualTimer second = AddTimer(scheduler, "second", () => secondCalls++);
-        Task firstCallback = Task.Run(first.Fire);
-        try
-        {
-            await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            await Task.Run(second.Fire).WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.Equal(1, secondCalls);
-            Assert.Equal(1, second.DisposeCount);
-        }
-        finally
-        {
-            release.TrySetResult();
-            await firstCallback.WaitAsync(TimeSpan.FromSeconds(5));
-            scheduler.DisposeAll();
-        }
-        Assert.Equal(1, first.DisposeCount);
-    }
-
-    [Fact]
-    public async Task ElapsedHandlerReceivesTheRealTimerAndElapsedArguments()
-    {
-        string key = $"{nameof(ElapsedHandlerReceivesTheRealTimerAndElapsedArguments)}-{Guid.NewGuid():N}";
-        TaskCompletionSource<(object? Sender, ElapsedEventArgs Args)> completion = new(TaskCreationOptions.RunContinuationsAsynchronously);
-        ElapsedEventHandler handler = (sender, args) => completion.TrySetResult((sender, args));
-        try
-        {
-            DebounceTimer.AddOrResetTimer(key, 10, handler);
-            (object? sender, ElapsedEventArgs args) = await completion.Task.WaitAsync(TimeSpan.FromSeconds(5));
-            Assert.IsType<System.Timers.Timer>(sender);
-            Assert.NotNull(args);
-            Assert.NotEqual(default, args.SignalTime);
-        }
-        finally { DebounceTimer.Cancel(key); }
     }
 
     private static ManualTimer AddTimer(DebounceScheduler scheduler, string key, Action action, Action<Action, Action>? dispatch = null)

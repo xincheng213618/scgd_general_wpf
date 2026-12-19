@@ -56,7 +56,7 @@ public sealed class FormatDependentParameterContractTests
     {
         ThresholdParameters catalogDefaults = new();
         ThresholdParameters interactive = ThresholdWindow.CreateParameters(catalogDefaults.Threshold);
-        ThresholdParameters batch = Assert.IsType<ThresholdParameters>(BatchImageAlgorithms.CreateAll()
+        ThresholdParameters batch = Assert.IsType<ThresholdParameters>(BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime)
             .Single(item => item.Descriptor?.Id == StandardAlgorithmIds.Threshold)
             .Options);
 

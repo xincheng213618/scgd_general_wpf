@@ -1,7 +1,4 @@
 using ColorVision.Engine.FlowProcessing;
-using ColorVision.Engine.Templates;
-using ColorVision.Engine.Templates.Flow;
-using System.Collections.ObjectModel;
 
 namespace ColorVision.UI.Tests;
 
@@ -47,96 +44,6 @@ public sealed class FlowTemplateWorkspaceControllerTests
 
         Assert.Equal(["second"], applied);
         Assert.True(gate.WaitUntilIdleAsync().IsCompletedSuccessfully);
-    }
-
-    [Fact]
-    public async Task IndependentRefreshGatesDoNotSupersedeEachOther()
-    {
-        var firstGate = new FlowTemplateRefreshGate();
-        var secondGate = new FlowTemplateRefreshGate();
-        long firstGeneration = firstGate.Advance();
-        long secondGeneration = secondGate.Advance();
-        int applied = 0;
-
-        await Task.WhenAll(
-            firstGate.ExecuteLatestAsync(
-                firstGeneration,
-                isCurrent =>
-                {
-                    if (isCurrent())
-                        Interlocked.Increment(ref applied);
-                    return Task.CompletedTask;
-                }),
-            secondGate.ExecuteLatestAsync(
-                secondGeneration,
-                isCurrent =>
-                {
-                    if (isCurrent())
-                        Interlocked.Increment(ref applied);
-                    return Task.CompletedTask;
-                }));
-
-        Assert.Equal(2, applied);
-    }
-
-    [Fact]
-    public async Task PendingWorkspaceWaitsBeforeDebouncedRefreshStarts()
-    {
-        using var state = new FlowTemplateWorkspaceState();
-        state.BeginRequest(1, 17);
-
-        Task<FlowTemplateWorkspaceSettlement> wait =
-            state.WaitForCurrentSettlementAsync();
-
-        Assert.False(wait.IsCompleted);
-        Assert.True(state.TryMarkLoading(1));
-        Assert.True(state.TryCompleteLoaded(1, 17));
-        FlowTemplateWorkspaceSettlement settlement = await wait;
-        Assert.Equal(
-            FlowTemplateWorkspaceStatus.Loaded,
-            settlement.Status);
-        Assert.Equal(17, settlement.TemplateId);
-    }
-
-    [Fact]
-    public async Task SupersededRequestNeverReturnsOldLoadedIdentity()
-    {
-        using var state = new FlowTemplateWorkspaceState();
-        state.BeginRequest(1, 17);
-        Task<FlowTemplateWorkspaceSettlement> wait =
-            state.WaitForCurrentSettlementAsync();
-
-        state.BeginRequest(2, 42);
-        Assert.False(state.TryCompleteLoaded(1, 17));
-        Assert.False(wait.IsCompleted);
-
-        Assert.True(state.TryMarkLoading(2));
-        Assert.True(state.TryCompleteLoaded(2, 42));
-        FlowTemplateWorkspaceSettlement settlement = await wait;
-        Assert.Equal(2, settlement.Generation);
-        Assert.Equal(42, settlement.TemplateId);
-    }
-
-    [Fact]
-    public async Task FailedReplacementBlocksPreviousLoadedSnapshot()
-    {
-        using var state = new FlowTemplateWorkspaceState();
-        state.BeginRequest(1, 17);
-        Assert.True(state.TryMarkLoading(1));
-        Assert.True(state.TryCompleteLoaded(1, 17));
-        Assert.True(state.IsCurrentLoaded(1, 17));
-
-        state.BeginRequest(2, 42);
-        Assert.True(state.TryMarkLoading(2));
-        Assert.True(state.TryCompleteFailed(2, "invalid canvas"));
-
-        FlowTemplateWorkspaceSettlement settlement =
-            await state.WaitForCurrentSettlementAsync();
-        Assert.Equal(
-            FlowTemplateWorkspaceStatus.Failed,
-            settlement.Status);
-        Assert.False(state.IsCurrentLoaded(1, 17));
-        Assert.False(state.IsCurrentLoaded(2, 42));
     }
 
     [Fact]

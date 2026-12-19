@@ -13,33 +13,6 @@ namespace ColorVision.UI.Tests
     public sealed class ModuleCatalogTests
     {
         [Fact]
-        public void AddBuiltIn_RegistersAssemblyOnlyOnce()
-        {
-            var assemblyService = new RecordingAssemblyService();
-            var catalog = new ModuleCatalog(assemblyService);
-            Assembly assembly = typeof(ModuleCatalogTests).Assembly;
-
-            catalog.AddBuiltIn("test.module", assembly);
-            catalog.AddBuiltIn("test.module", assembly);
-
-            ModuleRegistration registration = Assert.Single(catalog.Registrations);
-            Assert.Equal("test.module", registration.Id);
-            Assert.Equal(ModuleKind.BuiltIn, registration.Kind);
-            Assert.Same(assembly, registration.Assembly);
-            Assert.Equal(1, assemblyService.RegisterCallCount);
-        }
-
-        [Fact]
-        public void Seal_RejectsAdditionalModules()
-        {
-            var catalog = new ModuleCatalog(new RecordingAssemblyService());
-            catalog.Seal();
-
-            Assert.Throws<InvalidOperationException>(() =>
-                catalog.AddBuiltIn("test.module", typeof(ModuleCatalogTests).Assembly));
-        }
-
-        [Fact]
         public void RbacModule_RegisterMakesProviderDiscoverableFromCurrentSnapshot()
         {
             AssemblyHandler handler = AssemblyHandler.GetInstance();
@@ -90,23 +63,6 @@ namespace ColorVision.UI.Tests
                     .Where(registration => registration.Kind == ModuleKind.BuiltIn)
                     .Select(registration => registration.Id)
                     .OrderBy(id => id, StringComparer.Ordinal));
-
-            handler.ClearCaches();
-        }
-
-        [Fact]
-        public void GetTypes_ReusesAssemblyTypeSnapshot()
-        {
-            AssemblyHandler handler = AssemblyHandler.GetInstance();
-            handler.ClearCaches();
-            Assembly assembly = typeof(ModuleCatalogTests).Assembly;
-            handler.RegisterAssembly(assembly);
-
-            IReadOnlyList<Type> firstSnapshot = handler.GetTypes(assembly);
-            IReadOnlyList<Type> secondSnapshot = handler.GetTypes(assembly);
-
-            Assert.NotEmpty(firstSnapshot);
-            Assert.Same(firstSnapshot, secondSnapshot);
 
             handler.ClearCaches();
         }
@@ -232,13 +188,8 @@ namespace ColorVision.UI.Tests
         private sealed class RecordingAssemblyService : IAssemblyService
         {
             public List<Assembly> Assemblies { get; } = new();
-            public int RegisterCallCount { get; private set; }
 
-            public void RegisterAssembly(Assembly assembly)
-            {
-                RegisterCallCount++;
-                Assemblies.Add(assembly);
-            }
+            public void RegisterAssembly(Assembly assembly) => Assemblies.Add(assembly);
 
             public Assembly[] GetAssemblies() => Assemblies.ToArray();
 

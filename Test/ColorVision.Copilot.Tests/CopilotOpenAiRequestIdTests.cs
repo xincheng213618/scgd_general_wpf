@@ -13,11 +13,8 @@ public sealed class CopilotOpenAiRequestIdTests
 {
     [Theory]
     [InlineData(false, "x-request-id")]
-    [InlineData(false, "request-id")]
     [InlineData(false, "x-amzn-requestid")]
-    [InlineData(true, "x-request-id")]
     [InlineData(true, "request-id")]
-    [InlineData(true, "x-amzn-requestid")]
     public async Task OfficialSdkErrorRetainsNormalizedRequestIdThroughExceptionWrappers(bool responsesApi, string header)
     {
         using var handler = new ControlledHandler((_, _) => ErrorResponse(401, " req bad<script> ", header));

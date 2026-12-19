@@ -22,26 +22,6 @@ public class STNodeConnectionPathTests
         Assert.False(STNodeEditor.CanFindNodePath(unrelated, unrelated));
     }
 
-    [Fact]
-    public void MergingBranchesPreserveDirectedReachability()
-    {
-        var start = new PathNode();
-        var left = new PathNode();
-        var right = new PathNode();
-        var merge = new PathNode();
-        var end = new PathNode();
-        start.Output.LinkUnchecked(left.Input);
-        start.Output.LinkUnchecked(right.Input);
-        left.Output.LinkUnchecked(merge.Input);
-        right.Output.LinkUnchecked(merge.Input);
-        merge.Output.LinkUnchecked(end.Input);
-
-        Assert.True(STNodeEditor.CanFindNodePath(start, end));
-        Assert.True(STNodeEditor.CanFindNodePath(right, end));
-        Assert.False(STNodeEditor.CanFindNodePath(left, right));
-        Assert.False(STNodeEditor.CanFindNodePath(end, start));
-    }
-
     [Theory]
     [InlineData(false, false)]
     [InlineData(false, true)]

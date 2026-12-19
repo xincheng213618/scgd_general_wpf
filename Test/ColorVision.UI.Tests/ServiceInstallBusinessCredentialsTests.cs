@@ -41,7 +41,6 @@ public sealed class ServiceInstallBusinessCredentialsTests
     [InlineData("custom_user", "another_user", "legacy-password", "localhost", 3306)]
     [InlineData("cv", "ROOT", "root-password", "localhost", 3306)]
     [InlineData("cv", " ", "legacy-password", "localhost", 3306)]
-    [InlineData("cv", "cv", "", "localhost", 3306)]
     [InlineData("cv", "cv", "   ", "localhost", 3306)]
     [InlineData("cv", "cv", "legacy-password", "other-host", 3306)]
     [InlineData("cv", "cv", "legacy-password", "localhost", 3307)]

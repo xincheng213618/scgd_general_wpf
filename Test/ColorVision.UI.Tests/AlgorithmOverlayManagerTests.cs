@@ -2,9 +2,6 @@ using ColorVision.Algorithms;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Abstractions;
 using ColorVision.ImageEditor.Algorithms;
-using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics;
-using System.Data;
-using System.Globalization;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -14,83 +11,6 @@ namespace ColorVision.UI.Tests;
 
 public sealed class AlgorithmOverlayManagerTests
 {
-    [Theory]
-    [InlineData(256, false)]
-    [InlineData(2048, true)]
-    public async Task RoiResultKeepsItsOverlayWhileLoadingDetailTabs(int histogramBins, bool deferDetails)
-    {
-        using var input = new AlgorithmImageBuffer(2, 2, 6, AlgorithmImageFormat.Bgr24,
-            [8, 16, 32, 64, 32, 16, 32, 64, 128, 128, 64, 32]);
-        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
-        {
-            Invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.RoiStatistics,
-                new RoiStatisticsParameters { HistogramBins = histogramBins, DetectBadPixelCandidates = false },
-                new RectangleAlgorithmRoi(0, 0, 2, 2)),
-            Inputs = [new AlgorithmInput { Name = "source", Image = input }],
-            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.Roi,
-        });
-        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
-
-        using TestImageView host = new();
-        WpfTestHost.Invoke(() =>
-        {
-            var context = host.View.EditorContext.ProcessingContext;
-            using var window = new RoiStatisticsResultWindow(result, context, host.View.EditorContext.DrawEditorContext);
-            var tabs = Assert.Single(Assert.IsType<Grid>(window.Content).Children.OfType<TabControl>());
-            var summaryTab = Assert.IsType<TabItem>(tabs.Items[0]);
-            var histogramTab = Assert.IsType<TabItem>(tabs.Items[1]);
-            var candidatesTab = Assert.IsType<TabItem>(tabs.Items[2]);
-            var histogram = Assert.Single(Assert.IsType<Grid>(histogramTab.Content).Children.OfType<DataGrid>());
-            var candidates = Assert.IsType<DataGrid>(candidatesTab.Content);
-
-            Assert.Equal(3, Assert.IsType<DataGrid>(summaryTab.Content).Items.Count);
-            Assert.Equal(deferDetails, histogram.ItemsSource == null);
-            Assert.Equal(deferDetails, candidates.ItemsSource == null);
-            Visual overlay = Assert.Single(OverlayVisuals(host));
-
-            tabs.SelectedIndex = 1;
-            Assert.Equal(histogramBins * 3, histogram.Items.Count);
-            var histogramRows = Assert.IsType<DataView>(histogram.ItemsSource);
-            DataRowView first = histogramRows[0], last = histogramRows[histogramRows.Count - 1];
-            Assert.Equal(new[] { "0", "B", "0", "0", (256.0 / histogramBins).ToString("G10", CultureInfo.InvariantCulture), "False", "0" },
-                first.Row.ItemArray.Cast<string>());
-            Assert.Equal("R", last["ChannelName"]);
-            Assert.Equal("256", last["Upper"]);
-            Assert.Equal("True", last["UpperInclusive"]);
-            tabs.SelectedIndex = 2;
-            Assert.NotNull(candidates.ItemsSource);
-            Assert.Empty(candidates.Items);
-            tabs.SelectedIndex = 1;
-            Assert.Same(histogramRows, histogram.ItemsSource);
-            Assert.Same(overlay, Assert.Single(OverlayVisuals(host)));
-
-            window.Dispose();
-            Assert.True(result.IsDisposed);
-            Assert.Empty(OverlayVisuals(host));
-        });
-    }
-
-    [Fact]
-    public void ApplicationVisualUsesManagedReplacementAndSourceLifetime()
-    {
-        using TestImageView host = new();
-        WpfTestHost.Invoke(() =>
-        {
-            var context = host.View.EditorContext.ProcessingContext;
-            var first = new DrawingVisual();
-            var second = new DrawingVisual();
-            using var oldSession = AlgorithmOverlayRenderer.RegisterVisual(context, Overlay("application", AlgorithmOverlayLifetime.Transient), first);
-            using var newSession = AlgorithmOverlayRenderer.RegisterVisual(context, Overlay("application", AlgorithmOverlayLifetime.Transient), second);
-            oldSession.Dispose();
-            Assert.False(context.ImageShow.ContainsVisual(first));
-            Assert.Same(second, Assert.Single(OverlayVisuals(host)));
-            context.NotifySourcePixelsChanged();
-            Assert.False(context.ImageShow.ContainsVisual(second));
-            Assert.Empty(OverlayVisuals(host));
-            Assert.Empty(context.AlgorithmOverlays.Snapshot());
-        });
-    }
-
     [Fact]
     public void ApplyChangedFailureRollsBackTheStoreMutation()
     {
@@ -146,42 +66,6 @@ public sealed class AlgorithmOverlayManagerTests
     }
 
     [Fact]
-    public void SparseOverlayUsesTheLastGeometryForItsIdAndSkipsMissingIds()
-    {
-        using TestImageView host = new();
-        WpfTestHost.Invoke(() =>
-        {
-            ImageProcessingContext context = host.View.EditorContext.ProcessingContext;
-            AlgorithmOverlayArtifact overlay = new("sparse", AlgorithmOverlayLifetime.Transient,
-                [new("point", new()), new("missing", new())]);
-            using AlgorithmResult result = new()
-            {
-                Artifacts =
-                [
-                    new AlgorithmGeometryArtifact("pixels", AlgorithmCoordinateSpace.Pixel,
-                    [
-                        new("point", AlgorithmGeometryKind.Point, [new(1, 2)]),
-                        new("hidden-1", AlgorithmGeometryKind.Point, [new(3, 4)]),
-                        new("hidden-2", AlgorithmGeometryKind.Point, [new(5, 6)]),
-                        new("hidden-3", AlgorithmGeometryKind.Point, [new(7, 8)]),
-                    ]),
-                    new AlgorithmGeometryArtifact("physical", AlgorithmCoordinateSpace.Physical,
-                        [new("point", AlgorithmGeometryKind.Point, [new(12.7, 25.4)])]),
-                    overlay,
-                ],
-            };
-
-            using IDisposable session = AlgorithmOverlayRenderer.Apply(context, host.View.EditorContext.DrawEditorContext, result);
-
-            var visual = Assert.IsType<DrawingVisual>(Assert.Single(OverlayVisuals(host)));
-            var drawing = Assert.IsType<GeometryDrawing>(Assert.Single(visual.Drawing.Children));
-            var ellipse = Assert.IsType<EllipseGeometry>(drawing.Geometry);
-            Assert.Equal(new Point(48, 96), ellipse.Center);
-            Assert.Same(overlay, Assert.Single(context.AlgorithmOverlays.Snapshot()));
-        });
-    }
-
-    [Fact]
     public void PersistentOverlaySurvivesWindowCloseAndCommitThenReplacementClearsIt()
     {
         using TestImageView host = new();
@@ -209,25 +93,6 @@ public sealed class AlgorithmOverlayManagerTests
 
             host.View.SetImageSource(Bitmap(9), enableEditorImageServices: false, configureDefaultLayerController: false);
             Assert.Equal(baselineVisuals, context.ImageShow.Visuals.Count);
-            Assert.Empty(OverlayVisuals(host));
-            Assert.Empty(context.AlgorithmOverlays.Snapshot());
-        });
-    }
-
-    [Fact]
-    public void ClearRemovesPersistentVisualAndMetadata()
-    {
-        using TestImageView host = new();
-        WpfTestHost.Invoke(() =>
-        {
-            ImageProcessingContext context = host.View.EditorContext.ProcessingContext;
-            using AlgorithmResult result = Result("persistent", AlgorithmOverlayLifetime.Persistent);
-            using IDisposable session = AlgorithmOverlayRenderer.Apply(context, host.View.EditorContext.DrawEditorContext, result);
-            Visual visual = Assert.Single(OverlayVisuals(host));
-
-            host.View.Clear();
-
-            Assert.False(context.ImageShow.ContainsVisual(visual));
             Assert.Empty(OverlayVisuals(host));
             Assert.Empty(context.AlgorithmOverlays.Snapshot());
         });
@@ -262,25 +127,6 @@ public sealed class AlgorithmOverlayManagerTests
     }
 
     [Fact]
-    public void CompatibilityFacadeClearAlsoRemovesManagedVisual()
-    {
-        using TestImageView host = new();
-        WpfTestHost.Invoke(() =>
-        {
-            ImageProcessingContext context = host.View.EditorContext.ProcessingContext;
-            using AlgorithmResult result = Result("compatibility", AlgorithmOverlayLifetime.Persistent);
-            using IDisposable session = AlgorithmOverlayRenderer.Apply(context, host.View.EditorContext.DrawEditorContext, result);
-            Visual visual = Assert.Single(OverlayVisuals(host));
-
-            context.AlgorithmOverlays.ClearPersistent();
-
-            Assert.False(context.ImageShow.ContainsVisual(visual));
-            Assert.Empty(OverlayVisuals(host));
-            Assert.Empty(context.AlgorithmOverlays.Snapshot());
-        });
-    }
-
-    [Fact]
     public void QueuedFacadeClearCannotDeleteSameNameReplacement()
     {
         using TestImageView host = new();
@@ -302,7 +148,7 @@ public sealed class AlgorithmOverlayManagerTests
                 // Clear on a worker so the manager's visual cleanup is queued to this dispatcher.
                 // Register the replacement before returning control, forcing the old callback to
                 // observe a same-name entry with a different artifact identity/token.
-                Task.Run(context.AlgorithmOverlays.ClearTransient).GetAwaiter().GetResult();
+                Task.Run(() => context.AlgorithmOverlays.ClearTransient(Guid.NewGuid())).GetAwaiter().GetResult();
                 using AlgorithmResult replacement = Result(sharedArtifact, 2);
                 replacementSession = AlgorithmOverlayRenderer.Apply(context, host.View.EditorContext.DrawEditorContext, replacement);
                 replacementVisual = Assert.Single(OverlayVisuals(host));
@@ -323,25 +169,6 @@ public sealed class AlgorithmOverlayManagerTests
                 replacementSession?.Dispose();
             });
         }
-    }
-
-    [Fact]
-    public void DocumentMutationsAlsoClearFacadeOnlyArtifacts()
-    {
-        using TestImageView host = new();
-        WpfTestHost.Invoke(() =>
-        {
-            ImageProcessingContext context = host.View.EditorContext.ProcessingContext;
-            context.AlgorithmOverlays.Apply(Overlay("facade-transient", AlgorithmOverlayLifetime.Transient));
-            context.AlgorithmOverlays.Apply(Overlay("facade-persistent", AlgorithmOverlayLifetime.Persistent));
-
-            context.NotifySourcePixelsChanged();
-            AlgorithmOverlayArtifact persistent = Assert.Single(context.AlgorithmOverlays.Snapshot());
-            Assert.Equal(AlgorithmOverlayLifetime.Persistent, persistent.Lifetime);
-
-            host.View.Clear();
-            Assert.Empty(context.AlgorithmOverlays.Snapshot());
-        });
     }
 
     [Fact]

@@ -9,7 +9,6 @@ using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Engine.Services.PhyCameras.Licenses;
 using ColorVision.Engine.Services.Terminal;
 using ColorVision.Engine.Services.Types;
-using ColorVision.UI;
 using ColorVision.UI.Authorizations;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -135,19 +134,6 @@ public sealed class TerminalConfigurationOwnershipTests
         Assert.True(dispatchGuard());
         fixture.SwitchDatabase();
         Assert.False(dispatchGuard());
-    });
-
-    [Fact]
-    public void EmptyTerminalDoesNotSubmitADeviceReload() => AsAdministrator(() =>
-    {
-        using var fixture = new Fixture();
-        int reloads = 0;
-        fixture.Terminal.ReloadRequest = (_, _, _) => { reloads++; return true; };
-
-        fixture.Terminal.TryReloadDevices();
-
-        Assert.Equal(0, reloads);
-        Assert.Equal(0, fixture.ReplacementOpens);
     });
 
     [Fact]

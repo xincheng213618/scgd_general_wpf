@@ -6,37 +6,6 @@ namespace ColorVision.Copilot.Tests;
 
 public sealed class CopilotAgentSkillCatalogTests
 {
-    [Fact]
-    public void AgentRequestFreezesSkillOverrideMaps()
-    {
-        var nameOverrides = new Dictionary<string, CopilotAgentSkillOverrideState>(StringComparer.OrdinalIgnoreCase)
-        {
-            ["review"] = CopilotAgentSkillOverrideState.On,
-        };
-        var pathOverrides = new Dictionary<string, CopilotAgentSkillOverrideState>(StringComparer.OrdinalIgnoreCase)
-        {
-            [@"C:\skills\review\SKILL.md"] = CopilotAgentSkillOverrideState.Off,
-        };
-        var request = new CopilotAgentRequest
-        {
-            SkillOverrides = nameOverrides,
-            SkillPathOverrides = pathOverrides,
-        };
-
-        nameOverrides["review"] = CopilotAgentSkillOverrideState.Off;
-        pathOverrides.Clear();
-
-        Assert.Equal(CopilotAgentSkillOverrideState.On, request.SkillOverrides["review"]);
-        Assert.Equal(
-            CopilotAgentSkillOverrideState.Off,
-            request.SkillPathOverrides[@"C:\skills\review\SKILL.md"]);
-        Assert.Throws<NotSupportedException>(() =>
-            ((IDictionary<string, CopilotAgentSkillOverrideState>)request.SkillOverrides)
-                ["late"] = CopilotAgentSkillOverrideState.On);
-        Assert.Throws<NotSupportedException>(() =>
-            ((IDictionary<string, CopilotAgentSkillOverrideState>)request.SkillPathOverrides).Clear());
-    }
-
     // The agent framework reads SKILL.md as UTF-8 for the model, so the list must not hide an ANSI file.
     [Fact]
     public void AnsiSkillFileIsFlaggedInTheCatalog()
@@ -94,7 +63,7 @@ public sealed class CopilotAgentSkillCatalogTests
                 userProfileDirectory: applicationBaseDirectory,
                 activeDocumentPath: null));
             Assert.Equal("version one", added.Description);
-            Assert.True(added.IsBuiltIn);
+            Assert.Equal(CopilotAgentSkillSourceKind.BuiltIn, added.SourceKind);
             Assert.Equal(skillFilePath, added.SkillFilePath);
             Assert.Equal(Path.Combine(applicationBaseDirectory, "Copilot", "Skills"), added.SearchRootPath);
             Drain(changed);
@@ -126,54 +95,6 @@ public sealed class CopilotAgentSkillCatalogTests
             CopilotAgentSkillCatalog.CatalogChanged -= handler;
             CopilotAgentSkillCatalog.Invalidate();
             DeleteTemporaryDirectory(applicationBaseDirectory);
-        }
-    }
-
-    [Fact]
-    public void DiscoveryTracksProjectUserAndBuiltInSkillSources()
-    {
-        var projectRoot = CreateTemporaryDirectory();
-        var applicationBaseDirectory = CreateTemporaryDirectory();
-        var userProfileDirectory = CreateTemporaryDirectory();
-        try
-        {
-            WriteSkill(Path.Combine(projectRoot, ".agents", "skills", "project-skill"), "project-skill", "project description");
-            WriteSkill(Path.Combine(userProfileDirectory, ".agents", "skills", "user-skill"), "user-skill", "user description");
-            WriteSkill(Path.Combine(applicationBaseDirectory, "Copilot", "Skills", "built-in-skill"), "built-in-skill", "built-in description");
-
-            var skills = CopilotAgentSkillCatalog.Discover(
-                [projectRoot],
-                overrides: null,
-                applicationBaseDirectory,
-                userProfileDirectory);
-
-            Assert.Collection(
-                skills,
-                builtIn =>
-                {
-                    Assert.Equal("built-in-skill", builtIn.Name);
-                    Assert.True(builtIn.IsBuiltIn);
-                    Assert.StartsWith(applicationBaseDirectory, builtIn.SkillFilePath, StringComparison.OrdinalIgnoreCase);
-                },
-                project =>
-                {
-                    Assert.Equal("project-skill", project.Name);
-                    Assert.False(project.IsBuiltIn);
-                    Assert.Equal(CopilotAgentSkillSourceKind.Project, project.SourceKind);
-                    Assert.StartsWith(projectRoot, project.SkillFilePath, StringComparison.OrdinalIgnoreCase);
-                },
-                user =>
-                {
-                    Assert.Equal("user-skill", user.Name);
-                    Assert.Equal(CopilotAgentSkillSourceKind.User, user.SourceKind);
-                    Assert.StartsWith(userProfileDirectory, user.SkillFilePath, StringComparison.OrdinalIgnoreCase);
-                });
-        }
-        finally
-        {
-            DeleteTemporaryDirectory(projectRoot);
-            DeleteTemporaryDirectory(applicationBaseDirectory);
-            DeleteTemporaryDirectory(userProfileDirectory);
         }
     }
 
@@ -550,41 +471,6 @@ public sealed class CopilotAgentSkillCatalogTests
             restored.Content = "$another-skill inspect this";
             Assert.True(restored.EnsureValid());
             Assert.Null(restored.AgentSkillReference);
-        }
-        finally
-        {
-            DeleteTemporaryDirectory(skillDirectory);
-        }
-    }
-
-    [Fact]
-    public void PersistedSkillReferencesAreDetachedFromCallers()
-    {
-        var skillDirectory = CreateTemporaryDirectory();
-        try
-        {
-            var source = new CopilotAgentSkillReference
-            {
-                Name = "shared-skill",
-                SkillFilePath = Path.Combine(skillDirectory, "SKILL.md"),
-            };
-            var message = new CopilotChatMessage(CopilotChatRole.User, "$shared-skill inspect this")
-            {
-                AgentSkillReference = source,
-            };
-            var conversation = CopilotConversationRecord.CreateEmpty(string.Empty, string.Empty);
-            conversation.DraftAgentSkillReference = source;
-
-            source.Name = "changed-source";
-            var messageSnapshot = message.AgentSkillReference!;
-            var draftSnapshot = conversation.DraftAgentSkillReference!;
-            messageSnapshot.Name = "changed-message-snapshot";
-            draftSnapshot.Name = "changed-draft-snapshot";
-
-            Assert.Equal("shared-skill", message.AgentSkillReference?.Name);
-            Assert.Equal("shared-skill", conversation.DraftAgentSkillReference?.Name);
-            Assert.NotSame(messageSnapshot, message.AgentSkillReference);
-            Assert.NotSame(draftSnapshot, conversation.DraftAgentSkillReference);
         }
         finally
         {

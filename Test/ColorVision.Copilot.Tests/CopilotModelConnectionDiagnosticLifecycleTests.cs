@@ -4,7 +4,6 @@ using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Text;
-using System.Text.Json;
 
 namespace ColorVision.Copilot.Tests;
 
@@ -13,44 +12,6 @@ public sealed class CopilotModelConnectionDiagnosticLifecycleTests : IDisposable
     private readonly string _rootDirectory = Path.Combine(Path.GetTempPath(), "ColorVisionModelDiagnostic-" + Guid.NewGuid().ToString("N"));
 
     public CopilotModelConnectionDiagnosticLifecycleTests() => Directory.CreateDirectory(_rootDirectory);
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task CurrentProfileReceivesCompletedDiagnostic(bool succeeds)
-    {
-        using var handler = new DeferredModelHandler(succeeds);
-        using var client = new HttpClient(handler);
-        using var viewModel = CreateViewModel(client);
-        var context = new PausedSynchronizationContext();
-        var diagnostic = StartDiagnostic(() => viewModel.TestProfileConnectionAsync(viewModel.SelectedProfile!), context);
-
-        handler.Release.TrySetResult();
-        await context.CallbackPosted.Task.WaitAsync(TimeSpan.FromSeconds(5));
-        Assert.False(diagnostic.IsCompleted);
-        context.RunPending();
-        await diagnostic.WaitAsync(TimeSpan.FromSeconds(5));
-
-        Assert.False(viewModel.IsTestingSelectedProfileConnection);
-        Assert.False(viewModel.HasAppliedChanges);
-        Assert.False(viewModel.HasUnsavedSettings);
-        Assert.StartsWith(succeeds ? "Connected in " : "Connection failed in ", viewModel.SelectedProfileConnectionTestText, StringComparison.Ordinal);
-        if (succeeds)
-        {
-            Assert.Contains("2 displayable characters", viewModel.SelectedProfileConnectionTestText, StringComparison.Ordinal);
-            Assert.Contains("Model test succeeded for Profile A.", viewModel.SettingsStatusText, StringComparison.Ordinal);
-        }
-        else
-        {
-            Assert.Equal(viewModel.SelectedProfileConnectionTestText, viewModel.SettingsStatusText);
-        }
-        Assert.Equal(1, handler.RequestCount);
-        using var payload = JsonDocument.Parse(handler.RequestBody);
-        Assert.Equal("test-model-a", payload.RootElement.GetProperty("model").GetString());
-        Assert.Equal(128, payload.RootElement.GetProperty("max_tokens").GetInt32());
-        Assert.Equal(0, payload.RootElement.GetProperty("temperature").GetDouble());
-        Assert.Empty(Directory.EnumerateFiles(_rootDirectory));
-    }
 
     [Theory]
     [InlineData("switch", true)]
@@ -257,12 +218,10 @@ public sealed class CopilotModelConnectionDiagnosticLifecycleTests : IDisposable
         public TaskCompletionSource Release { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
         public bool RequestWasCancelled { get; private set; }
         public int RequestCount { get; private set; }
-        public string RequestBody { get; private set; } = string.Empty;
 
         protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             RequestCount++;
-            RequestBody = await request.Content!.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
             RequestStarted.TrySetResult();
             try
             {

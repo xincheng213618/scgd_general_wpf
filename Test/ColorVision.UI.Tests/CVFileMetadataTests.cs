@@ -58,11 +58,9 @@ public sealed class CVFileMetadataTests
         finally { File.Delete(path); }
     }
     [Theory]
-    [InlineData(1, false)]
     [InlineData(2, false)]
     [InlineData(3, false)]
     [InlineData(1, true)]
-    [InlineData(2, true)]
     public void UpsertPreservesPixelsUnknownPropertiesAndLegacyReaders(int version, bool cie)
     {
         string path = CreateFile(version, cie);

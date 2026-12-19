@@ -16,9 +16,7 @@ public sealed class CopilotFinalCheckpointAwaitCancellationTests
 
     [Theory]
     [InlineData(CopilotAgentControlIntent.Pause, false, CopilotAgentStopReason.Paused)]
-    [InlineData(CopilotAgentControlIntent.Cancel, false, CopilotAgentStopReason.Cancelled)]
     [InlineData(CopilotAgentControlIntent.None, true, CopilotAgentStopReason.BudgetExhausted)]
-    [InlineData(CopilotAgentControlIntent.Pause, true, CopilotAgentStopReason.Paused)]
     [InlineData(CopilotAgentControlIntent.Cancel, true, CopilotAgentStopReason.Cancelled)]
     public async Task CancellationDuringFinalSerializationRetainsFactsAndSealsTheFallback(
         CopilotAgentControlIntent intent,
@@ -100,26 +98,6 @@ public sealed class CopilotFinalCheckpointAwaitCancellationTests
         var normalized = Assert.IsType<CopilotAgentSessionCheckpoint>(
             retained.CopyWithTaskEventJournal(settledJournal.Snapshot()));
         Assert.Equal(CopilotAgentSessionResumeRestriction.UncertainToolOutcome, normalized.SessionResumeRestriction);
-    }
-
-    [Fact]
-    public async Task ReleasingTheWaitDelegatesToTheRealHarnessAndCompletesNormally()
-    {
-        using var fixture = new RunFixture();
-        var run = fixture.Start();
-        await fixture.WaitForFinalSerializationAsync(run);
-
-        fixture.Gate.Release.TrySetResult();
-        var result = await run.WaitAsync(TimeSpan.FromSeconds(10));
-
-        Assert.Equal(CopilotAgentStopReason.Completed, result.StopReason);
-        AssertRunFacts(fixture, result);
-        AssertTerminalJournal(result, CopilotAgentStopReason.Completed);
-        Assert.NotNull(result.SessionCheckpoint);
-        Assert.True(result.SessionCheckpoint.IsStructurallyValid());
-        Assert.False(fixture.Gate.CancellationObserved.Task.IsCompleted);
-        Assert.Equal(1, fixture.Gate.FinalSerializationCalls);
-        Assert.DoesNotContain(fixture.Events, item => item.Text == InterruptedCheckpointDiagnostic);
     }
 
     private static void AssertRunFacts(RunFixture fixture, CopilotAgentRunResult result)

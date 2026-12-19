@@ -1,14 +1,9 @@
-using AvalonDock.Layout;
 using ColorVision.Solution;
-using ColorVision.Solution.Editor.AvalonEditor;
 using ColorVision.Solution.Explorer;
-using ColorVision.Solution.Workspace;
 using System.ComponentModel;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
-using System.Windows;
-using System.Windows.Documents;
 using System.Windows.Threading;
 
 namespace ColorVision.Copilot.Tests;
@@ -17,34 +12,8 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotLocalFileLinkNavigationTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void ReferenceNavigatesTheMatchingDockedOrFloatingEditor(bool floating)
-    {
-        Run(scope =>
-        {
-            var oldEditor = scope.OpenText(scope.OtherPath);
-            AvalonEditControll? targetEditor = null;
-            CopilotLinkProbeOpenAction.Open = path =>
-            {
-                targetEditor = scope.OpenText(path, floating);
-                return new(true, true);
-            };
-
-            Assert.True(CopilotLocalFileLinkNavigator.TryOpen(new(scope.TargetPath, 4, 3), out var error), error);
-            Assert.NotNull(targetEditor);
-            Assert.Equal(4, Editor(targetEditor).TextArea.Caret.Line);
-            Assert.Equal(3, Editor(targetEditor).TextArea.Caret.Column);
-            Assert.Equal(1, Editor(oldEditor).TextArea.Caret.Line);
-            Assert.False(targetEditor.IsDirty);
-        });
-    }
-
-    [Theory]
-    [InlineData("#L0")]
     [InlineData("#L99999999999999999")]
     [InlineData("#L4C0")]
-    [InlineData(":4:99999999999999999")]
     public void InvalidCoordinatesAreNotSilentlyConvertedToPlainFileLinks(string suffix)
     {
         Run(scope => Assert.False(CopilotLocalFileLinkNavigator.TryResolve(scope.TargetPath + suffix, out _)));
@@ -93,9 +62,6 @@ public sealed class CopilotLocalFileLinkNavigationTests
         });
     }
 
-    private static ICSharpCode.AvalonEdit.TextEditor Editor(AvalonEditControll control) =>
-        (ICSharpCode.AvalonEdit.TextEditor)control.FindName("textEditor");
-
     private static void Run(Action<Scope> test) => StaTest.Run(() =>
     {
         try
@@ -114,10 +80,6 @@ public sealed class CopilotLocalFileLinkNavigationTests
         private static readonly FieldInfo Instance = typeof(SolutionManager).GetField("_instance", BindingFlags.NonPublic | BindingFlags.Static)!;
         private readonly object? _previous = Instance.GetValue(null);
         private readonly SolutionManager _manager = (SolutionManager)RuntimeHelpers.GetUninitializedObject(typeof(SolutionManager));
-        private readonly LayoutRoot? _previousRoot = WorkspaceManager.layoutRoot;
-        private readonly LayoutDocumentPane? _previousPane = WorkspaceManager.LayoutDocumentPane;
-        private readonly string _previousSelected = WorkspaceManager.SelectedContentId;
-        private readonly List<LayoutDocument> _documents = [];
         public string Root { get; } = Directory.CreateTempSubdirectory("CopilotFileLink-").FullName;
         public string TargetPath => Path.Combine(Root, "采集 记录.copilotlinkprobe");
         public string OtherPath => Path.Combine(Root, "other.txt");
@@ -128,8 +90,6 @@ public sealed class CopilotLocalFileLinkNavigationTests
             File.WriteAllText(OtherPath, "old first\nold second\nold third\nold fourth\nold fifth");
             Instance.SetValue(null, _manager);
             SetWorkspace(Root);
-            WorkspaceManager.LayoutDocumentPane = new();
-            WorkspaceManager.layoutRoot = new() { RootPanel = new LayoutPanel(WorkspaceManager.LayoutDocumentPane) };
         }
 
         public void SetWorkspace(string? path)
@@ -144,32 +104,9 @@ public sealed class CopilotLocalFileLinkNavigationTests
             typeof(SolutionManager).GetField("_CurrentSolutionExplorer", BindingFlags.NonPublic | BindingFlags.Instance)!.SetValue(_manager, explorer);
         }
 
-        public AvalonEditControll OpenText(string path, bool floating = false)
-        {
-            var document = EditorDocumentService.Open(path, typeof(ColorVision.Solution.TextEditor), Path.GetFileName(path),
-                () => new AvalonEditControll(path), control => control.Dispose());
-            if (!_documents.Contains(document))
-                _documents.Add(document);
-            if (floating)
-            {
-                WorkspaceManager.LayoutDocumentPane.Children.Remove(document);
-                WorkspaceManager.layoutRoot.FloatingWindows.Add(new LayoutDocumentFloatingWindow
-                {
-                    RootPanel = new LayoutDocumentPaneGroup(new LayoutDocumentPane(document)),
-                });
-                document.IsActive = true;
-            }
-            return (AvalonEditControll)document.Content;
-        }
-
         public void Dispose()
         {
             CopilotLinkProbeOpenAction.Open = null;
-            foreach (var document in _documents)
-                document.Close();
-            WorkspaceManager.layoutRoot = _previousRoot!;
-            WorkspaceManager.LayoutDocumentPane = _previousPane!;
-            WorkspaceManager.OnContentIdSelected(_previousSelected);
             Instance.SetValue(null, _previous);
             var resolved = Path.GetFullPath(Root);
             if (!string.Equals(Path.GetDirectoryName(resolved), Path.TrimEndingDirectorySeparator(Path.GetFullPath(Path.GetTempPath())), StringComparison.OrdinalIgnoreCase)

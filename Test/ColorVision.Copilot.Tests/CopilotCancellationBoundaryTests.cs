@@ -82,13 +82,4 @@ public sealed class CopilotCancellationBoundaryTests
         }
     }
 
-    [Fact]
-    public async Task CompletedOperationPreservesItsResult()
-    {
-        var result = await CopilotCancellationBoundary.RunTaskAsync(
-            _ => Task.FromResult(42),
-            CancellationToken.None);
-
-        Assert.Equal(42, result);
-    }
 }

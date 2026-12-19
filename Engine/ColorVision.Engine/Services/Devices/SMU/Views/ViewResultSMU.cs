@@ -1,11 +1,8 @@
 ﻿using ColorVision.Common.MVVM;
 using ColorVision.Engine.Services.Devices.SMU.Dao;
 using Newtonsoft.Json;
-using ScottPlot;
 using System;
 using System.Collections.ObjectModel;
-using ScottPlot.DataSources;
-using ScottPlot.Plottables;
 
 namespace ColorVision.Engine.Services.Devices.SMU.Views
 {
@@ -113,56 +110,18 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
         public double[] VList { get; set; }
         public double[] IList { get; set; }
 
-        public double xMin { get;set; }
-        public double xMax { get; set; }
-        public double yMin { get; set; }
-        public double yMax { get; set; }
-
-
         public int IdShow { get; set; }
 
         public void Gen()
         {
             ApplyLocalDetails();
             int count = Math.Min(VList?.Length ?? 0, IList?.Length ?? 0);
-            double[] xs = new double[count], ys = new double[count];
-            double minimumX = double.PositiveInfinity, maximumX = double.NegativeInfinity;
-            double minimumY = double.PositiveInfinity, maximumY = double.NegativeInfinity;
-            for (int index = 0; index < count; index++)
-            {
-                if (index < SMUDatas.Count) SMUDatas[index].Index = index + 1;
-                double current = DisplayCurrent(IList![index]);
-                xs[index] = MeasurementType == MeasurementType.Voltage ? VList![index] : current;
-                ys[index] = MeasurementType == MeasurementType.Voltage ? current : VList![index];
-                if (!double.IsFinite(xs[index]) || !double.IsFinite(ys[index])) continue;
-                minimumX = Math.Min(minimumX, xs[index]); maximumX = Math.Max(maximumX, xs[index]);
-                minimumY = Math.Min(minimumY, ys[index]); maximumY = Math.Max(maximumY, ys[index]);
-            }
-            (xMin, xMax) = PaddedRange(minimumX, maximumX);
-            (yMin, yMax) = PaddedRange(minimumY, maximumY);
-            ScatterPlot = new Scatter(new ScatterSourceDoubleArray(xs, ys))
-            {
-                Color = Color.FromColor(System.Drawing.Color.DarkGoldenrod),
-                LineWidth = 1,
-                MarkerSize = 1,
-                LegendText = string.Empty,
-                MarkerShape = MarkerShape.None,
-            };
+            for (int index = 0; index < count && index < SMUDatas.Count; index++)
+                SMUDatas[index].Index = index + 1;
         }
 
         // Scan storage/payloads retain A; the chart and table use mA, like single-point results.
         private double DisplayCurrent(double current) => Type == "Scan" ? current * 1000 : current;
-
-
-        private static (double Minimum, double Maximum) PaddedRange(double minimum, double maximum)
-        {
-            if (!double.IsFinite(minimum) || !double.IsFinite(maximum)) return (0, 1);
-            double padding = minimum < maximum ? (maximum - minimum) * 0.1 : minimum == 0 ? 1 : Math.Abs(minimum) * 0.1;
-            return (minimum - padding, maximum + padding);
-        }
-
-        public Scatter ScatterPlot { get; set; }
-
 
         public int Id { get => _ID; set { _ID = value; OnPropertyChanged(); } }
         private int _ID;

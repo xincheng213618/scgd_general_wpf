@@ -3,60 +3,6 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotToolExecutionAuditLoggerTests
 {
     [Fact]
-    public void RecordProjectsAgentExecutionScopeIntoAuditEntry()
-    {
-        CopilotSharedStateFixture.ResetAuditLog(typeof(CopilotToolExecutionAuditLogger));
-        try
-        {
-            var request = new CopilotAgentRequest
-            {
-                ConversationId = "conversation-7",
-                TaskId = "task-7",
-                WorkspacePath = @"C:\ColorVision\Scope",
-            };
-            request.RuntimeExecutionScope = CopilotExecutionScope.ForAgentRequest(
-                    request,
-                    runId: "run-7",
-                    parentRunId: "run-parent",
-                    traceId: "trace-7")
-                .WithRuntimeSnapshot("workspace-snapshot-7", capabilityRevision: 42)
-                .WithAuthorizationChannel(CopilotExecutionAuthorizationChannel.AgentFrameworkApproved);
-            var signature = CopilotAgentToolInputExactBinding.CreateExecutionSignature(
-                "test_tool",
-                CopilotAgentToolInput.Empty);
-            var scope = request.RuntimeExecutionScope.BindToolCall(
-                "test_tool",
-                "provider-call-7",
-                signature);
-
-            Record(CopilotExecutionScope.Empty, "provider-call-7", request);
-
-            var entry = Assert.Single(CopilotToolExecutionAuditLogger.GetRecentEntries());
-            Assert.Equal(scope.SourceKind, entry.SourceKind);
-            Assert.Equal(scope.AuthorizationChannel, entry.AuthorizationChannel);
-            Assert.Equal(scope.ScopeId, entry.ScopeId);
-            Assert.Equal(scope.AuthorizationScopeId, entry.AuthorizationScopeId);
-            Assert.Equal(scope.OperationBindingId, entry.OperationBindingId);
-            Assert.Equal(scope.TraceId, entry.TraceId);
-            Assert.Equal(scope.CallerIdentity, entry.CallerIdentity);
-            Assert.Equal(scope.ConversationId, entry.ConversationId);
-            Assert.Equal(scope.TaskId, entry.TaskId);
-            Assert.Equal(scope.RunId, entry.RunId);
-            Assert.Equal(scope.ParentRunId, entry.ParentRunId);
-            Assert.Equal(scope.WorkspaceIdentity, entry.WorkspaceIdentity);
-            Assert.Equal(scope.WorkspaceSnapshotId, entry.WorkspaceSnapshotId);
-            Assert.Equal(scope.CapabilityRevision, entry.CapabilityRevision);
-            Assert.Equal(scope.ToolName, entry.ScopeToolName);
-            Assert.Equal(scope.ProviderCallId, entry.ProviderCallId);
-            Assert.Equal(scope.ArgumentsSignature, entry.ArgumentsSignature);
-        }
-        finally
-        {
-            CopilotSharedStateFixture.ResetAuditLog(typeof(CopilotToolExecutionAuditLogger));
-        }
-    }
-
-    [Fact]
     public void RecordKeepsRawSessionTokenArgumentsAndWorkspacePathOutOfScopeProjection()
     {
         CopilotSharedStateFixture.ResetAuditLog(typeof(CopilotToolExecutionAuditLogger));

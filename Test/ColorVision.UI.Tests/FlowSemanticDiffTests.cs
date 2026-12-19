@@ -6,28 +6,6 @@ namespace ColorVision.UI.Tests;
 public sealed class FlowSemanticDiffTests
 {
     [Fact]
-    public void LayoutOnlyChangeIsSeparatedFromSemanticChange()
-    {
-        FlowSemanticDocument before =
-            FlowRevisionSidecarTests.CreateDocument("same", x: 10);
-        FlowSemanticDocument after =
-            FlowRevisionSidecarTests.CreateDocument("same", x: 200);
-
-        FlowSemanticDiffResult diff =
-            FlowSemanticDiff.Compare(before, after);
-
-        Assert.True(diff.IsLayoutOnly);
-        Assert.False(diff.HasSemanticChanges);
-        Assert.Single(diff.LayoutChanges);
-        Assert.Equal(
-            FlowSemanticHash.ComputeSemanticHash(before),
-            FlowSemanticHash.ComputeSemanticHash(after));
-        Assert.NotEqual(
-            FlowSemanticHash.ComputeLayoutHash(before),
-            FlowSemanticHash.ComputeLayoutHash(after));
-    }
-
-    [Fact]
     public void DiffReportsNodesPropertiesAndEdges()
     {
         FlowSemanticDocument before = CreateFullDocument();

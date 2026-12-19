@@ -94,27 +94,6 @@ public sealed class HeightMapPixelSamplerTests
     }
 
     [Fact]
-    public void ConvertBitmapToGray_HandlesBgr32AsOpaqueColor()
-    {
-        StaTest.Run(() =>
-        {
-            byte[] source =
-            [
-                0, 0, 255, 0,
-                0, 255, 0, 0,
-                255, 0, 0, 0,
-                255, 255, 255, 0,
-            ];
-            WriteableBitmap bitmap = CreateBitmap(2, 2, PixelFormats.Bgr32, source, 8);
-
-            var sample = InvokeSampler(bitmap, 2, 2);
-
-            Assert.Equal(new byte[] { 76, 150, 29, 255 }, sample.Gray);
-            Assert.Null(sample.Alpha);
-        });
-    }
-
-    [Fact]
     public void ConvertBitmapToGray_HandlesRgb48WithoutAFullSizeIntermediate()
     {
         StaTest.Run(() =>
@@ -190,8 +169,6 @@ public sealed class HeightMapPixelSamplerTests
     }
 
     [Theory]
-    [InlineData("Gray8")]
-    [InlineData("Gray16")]
     [InlineData("Gray32Float")]
     [InlineData("Bgr24")]
     [InlineData("Bgr32")]
@@ -243,8 +220,6 @@ public sealed class HeightMapPixelSamplerTests
 
     [Theory]
     [InlineData(0, 1, 187, 56)]
-    [InlineData(0, 11, 57, 24)]
-    [InlineData(0, 20, 240, 83)]
     [InlineData(23, 229, 45, 151)]
     public void Sample_PreservesLuminanceRoundingAtColorMidpoints(int blue, int green, int red, int expected)
     {

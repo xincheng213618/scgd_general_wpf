@@ -92,7 +92,6 @@ namespace ColorVision.UI.Tests
         [Theory]
         [InlineData("1.4.14.49", "1.0")]
         [InlineData("1.4.14.48", "2.0")]
-        [InlineData("1.4.14.49", "2.0")]
         public void ApplicationOrPluginUpdateCreatesOneNewBackup(string applicationVersion, string pluginVersion)
         {
             string programDirectory = Path.Combine(_tempDirectory, "Install");

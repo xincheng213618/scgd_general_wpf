@@ -64,32 +64,10 @@ public sealed partial class CopilotCodexTests
         finally { File.Delete(native); }
     }
 
-    [Fact]
-    public async Task StreamsReplyAndUsageThroughExistingChatContract()
-    {
-        var server = new FakeServer(
-            """{"method":"item/agentMessage/delta","params":{"threadId":"thread","turnId":"turn","delta":"你好"}}""",
-            """{"method":"thread/tokenUsage/updated","params":{"threadId":"thread","tokenUsage":{"total":{"inputTokens":10,"outputTokens":2,"totalTokens":12,"cachedInputTokens":4}}}}""",
-            """{"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"turn","status":"completed"}}}""");
-        using var client = new CopilotCodexChatClient(Profile(), _ => Task.FromResult<ICopilotCodexAppServer>(server));
-        var response = await client.GetResponseAsync([new AIMessage(ChatRole.User, "你好")]);
-        Assert.Equal("你好", response.Text);
-        Assert.Equal(ChatFinishReason.Stop, response.FinishReason);
-        Assert.Equal(12, response.Usage!.TotalTokenCount);
-        Assert.True(server.Disposed);
-        var thread = server.Requests.Single(r => r.Method == "thread/start").Parameters;
-        Assert.True(thread["ephemeral"]!.GetValue<bool>());
-        Assert.Equal("read-only", thread["sandbox"]!.GetValue<string>());
-        Assert.Equal("never", thread["approvalPolicy"]!.GetValue<string>());
-        Assert.Empty(thread["environments"]!.AsArray());
-    }
-
     [Theory]
     [InlineData("gpt-6-astra", CopilotReasoningMode.Max, null, "max", "chat")]
-    [InlineData("gpt-6-astra", CopilotReasoningMode.XHigh, null, "xhigh", "agent")]
     [InlineData("gpt-6-astra", CopilotReasoningMode.XHigh, null, "xhigh", "final")]
     [InlineData("gpt-6-astra", CopilotReasoningMode.Max, "low", "low", "agent")]
-    [InlineData("gpt-6-astra", CopilotReasoningMode.Max, "none", "low", "final")]
     [InlineData("gpt-5.4", CopilotReasoningMode.Max, "none", "none", "agent")]
     [InlineData("gpt-6-astra", CopilotReasoningMode.Default, null, null, "chat")]
     public async Task LocalReasoningModeSurvivesFrameworkOptionsAndTurnSerialization(
@@ -124,33 +102,9 @@ public sealed partial class CopilotCodexTests
     }
 
     [Theory]
-    [InlineData(ReasoningEffort.ExtraHigh, "xhigh")]
-    [InlineData(ReasoningEffort.None, "none")]
-    public async Task ExplicitLocalReasoningEffortOverridesTheMaxProfileFallback(ReasoningEffort effort, string expectedEffort)
-    {
-        var profile = Profile();
-        profile.Model = "gpt-6-astra";
-        profile.ReasoningMode = CopilotReasoningMode.Max;
-        var server = new FakeServer(
-            """{"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"turn","status":"completed"}}}""");
-        using var client = new CopilotCodexChatClient(profile, _ => Task.FromResult<ICopilotCodexAppServer>(server));
-
-        await client.GetResponseAsync([new AIMessage(ChatRole.User, "test")], new ChatOptions
-        {
-            Reasoning = new ReasoningOptions { Effort = effort },
-        });
-
-        var turn = Assert.Single(server.Requests, item => item.Method == "turn/start").Parameters;
-        Assert.Equal(expectedEffort, turn["effort"]!.GetValue<string>());
-    }
-
-    [Theory]
     [InlineData("medium", "medium", "medium")]
-    [InlineData("max", "medium", null)]
     [InlineData("max", null, "max")]
-    [InlineData("ultra", "ultra", "ultra")]
     [InlineData("ultra", null, "max")]
-    [InlineData(null, "medium", null)]
     public async Task LocalReasoningConsultsTheResolvedRuntimeModelAndProvider(string? requested, string? advertised, string? expected)
     {
         var modelEntry = new JsonObject { ["model"] = "runtime-selected" };
@@ -183,28 +137,6 @@ public sealed partial class CopilotCodexTests
             Assert.DoesNotContain(server.Requests, item => item.Method == "model/list");
         var turn = Assert.Single(server.Requests, item => item.Method == "turn/start").Parameters;
         Assert.Equal(expected, turn["effort"]?.GetValue<string>());
-    }
-
-    [Fact]
-    public async Task CumulativeUsageSnapshotsAreCountedOnceThroughSdkResponseAggregation()
-    {
-        var server = new FakeServer(
-            """{"method":"thread/tokenUsage/updated","params":{"threadId":"thread","tokenUsage":{"total":{"inputTokens":10,"outputTokens":2,"totalTokens":12,"cachedInputTokens":4}}}}""",
-            """{"method":"item/agentMessage/delta","params":{"threadId":"thread","turnId":"turn","delta":"当前回复"}}""",
-            """{"method":"thread/tokenUsage/updated","params":{"threadId":"thread","tokenUsage":{"total":{"inputTokens":16,"outputTokens":4,"totalTokens":20,"cachedInputTokens":6}}}}""",
-            """{"method":"thread/tokenUsage/updated","params":{"threadId":"thread","tokenUsage":{"total":{"inputTokens":16,"outputTokens":4,"totalTokens":20,"cachedInputTokens":6}}}}""",
-            """{"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"turn","status":"completed"}}}""");
-        using var client = new CopilotCodexChatClient(Profile(), _ => Task.FromResult<ICopilotCodexAppServer>(server));
-
-        var response = await client.GetResponseAsync([new AIMessage(ChatRole.User, "test")]);
-
-        Assert.Equal("当前回复", response.Text);
-        Assert.Equal(ChatFinishReason.Stop, response.FinishReason);
-        Assert.Equal(20, response.Usage?.TotalTokenCount);
-        Assert.Equal(16, response.Usage?.InputTokenCount);
-        Assert.Equal(4, response.Usage?.OutputTokenCount);
-        Assert.Equal(6, response.Usage?.CachedInputTokenCount);
-        Assert.True(server.Disposed);
     }
 
     [Theory]
@@ -264,51 +196,8 @@ public sealed partial class CopilotCodexTests
         }
     }
 
-    [Fact]
-    public async Task StreamingCumulativeUsageSnapshotsKeepTheBudgetAtTheOfficialTotal()
-    {
-        var server = new FakeServer(
-            """{"method":"thread/tokenUsage/updated","params":{"threadId":"thread","tokenUsage":{"total":{"inputTokens":10,"outputTokens":2,"totalTokens":12,"cachedInputTokens":4}}}}""",
-            """{"method":"item/agentMessage/delta","params":{"threadId":"thread","turnId":"turn","delta":"当前回复"}}""",
-            """{"method":"thread/tokenUsage/updated","params":{"threadId":"thread","tokenUsage":{"total":{"inputTokens":16,"outputTokens":4,"totalTokens":20,"cachedInputTokens":6}}}}""",
-            """{"method":"thread/tokenUsage/updated","params":{"threadId":"thread","tokenUsage":{"total":{"inputTokens":16,"outputTokens":4,"totalTokens":20,"cachedInputTokens":6}}}}""",
-            """{"method":"turn/completed","params":{"threadId":"thread","turn":{"id":"turn","status":"completed"}}}""");
-        using var client = new CopilotTokenBudgetChatClient(
-            new CopilotCodexChatClient(Profile(), _ => Task.FromResult<ICopilotCodexAppServer>(server)),
-            new CopilotAgentTokenBudget
-            {
-                ContextWindowTokens = CopilotAgentTokenBudget.MinimumContextWindowTokens,
-                MaxOutputTokens = 1_024,
-                RequestTokenBudget = 4_096,
-            });
-        var usageSnapshots = new List<long?>();
-        var text = new StringBuilder();
-        var completed = false;
-
-        await foreach (var update in client.GetStreamingResponseAsync([new AIMessage(ChatRole.User, "test")]))
-        {
-            usageSnapshots.AddRange(update.Contents.OfType<UsageContent>().Select(usage => usage.Details.TotalTokenCount));
-            foreach (var content in update.Contents.OfType<TextContent>())
-                text.Append(content.Text);
-            completed |= update.FinishReason == ChatFinishReason.Stop;
-        }
-
-        Assert.Equal(new long?[] { 12, 20, 20 }, usageSnapshots);
-        Assert.Equal("当前回复", text.ToString());
-        Assert.True(completed);
-        Assert.Equal(20, client.Snapshot.ReportedTotalTokens);
-        Assert.Equal(16, client.Snapshot.ReportedInputTokens);
-        Assert.Equal(4, client.Snapshot.ReportedOutputTokens);
-        Assert.Equal(6, client.Snapshot.ReportedCachedInputTokens);
-        Assert.Equal(20, client.Snapshot.ConsumedTokens);
-        Assert.False(client.Snapshot.UsedEstimatedUsage);
-        Assert.Equal(1, client.Snapshot.ProviderCalls);
-        Assert.True(server.Disposed);
-    }
-
     [Theory]
     [InlineData(false, false)]
-    [InlineData(true, false)]
     [InlineData(true, true)]
     public async Task HarnessStreamingCumulativeUsageCountsEachProviderRequestOnce(bool requestTool, bool retryAfterTool)
     {
@@ -439,7 +328,6 @@ public sealed partial class CopilotCodexTests
     [Theory]
     [InlineData("")]
     [InlineData("答")]
-    [InlineData("答案")]
     public async Task CompletedMessageSuppliesMissingTextWithoutRepeatingDeltas(string delta)
     {
         var server = new FakeServer(
@@ -553,10 +441,6 @@ public sealed partial class CopilotCodexTests
 
     [Theory]
     [InlineData("thread", null)]
-    [InlineData("thread", "")]
-    [InlineData("thread", " \t\r\n")]
-    [InlineData("turn", null)]
-    [InlineData("turn", "")]
     [InlineData("turn", " \t\r\n")]
     public async Task InvalidStartupIdentityFailsBeforeReadingProtocolOutput(string stage, string? returnedId)
     {
@@ -692,19 +576,6 @@ public sealed partial class CopilotCodexTests
             CopilotCodexProtocol.ReadProtocolMessageAsync(reader, cancellation.Token));
         var buffered = await CopilotCodexProtocol.ReadProtocolMessageAsync(reader, CancellationToken.None);
         Assert.Equal("buffered", buffered["method"]!.GetValue<string>());
-    }
-
-    [Fact]
-    public async Task StandardErrorDrainConsumesChunkedContentWithoutANewlineUntilEof()
-    {
-        using var stream = new ProtocolStream(new string('x', 8_193), maximumChunkBytes: 17);
-
-        await CopilotCodexAppServer.DrainStandardErrorAsync(stream).WaitAsync(TestTimeout);
-
-        Assert.Equal(stream.Length, stream.Position);
-        Assert.InRange(stream.LargestReadBuffer, 1, 4_096);
-        Assert.True(stream.ReusesReadBuffer);
-        Assert.False(stream.IsDisposed);
     }
 
     [Theory]

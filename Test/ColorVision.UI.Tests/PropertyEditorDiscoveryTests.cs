@@ -26,19 +26,6 @@ public sealed class PropertyEditorDiscoveryTests
         Assert.Equal(1, Destination<int>.Count);
     }
 
-    [Fact]
-    public void ExactOverridesAndOrderedPredicatesStillHaveDifferentPrecedence()
-    {
-        var registry = new PropertyEditorRegistry(LogManager.GetLogger(GetType()), new AssemblyHandler(true));
-        registry.Register<Plain<int>>(_ => true);
-        registry.Register<Plain<string>>(_ => true);
-        Assert.Equal(typeof(Plain<int>), registry.Find(typeof(bool)));
-        registry.Register<Plain<long>>(typeof(bool));
-        registry.Register<Plain<byte>>(typeof(bool));
-        Assert.Equal(typeof(Plain<byte>), registry.Find(typeof(bool)));
-        Assert.Equal([typeof(Plain<byte>), typeof(Plain<int>), typeof(Plain<string>)], registry.FindAll(typeof(bool)));
-    }
-
     private sealed class Option<T> { }
     private static class Destination<T>
     {

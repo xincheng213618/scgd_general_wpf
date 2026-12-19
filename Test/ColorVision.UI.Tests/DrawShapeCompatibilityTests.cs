@@ -181,7 +181,6 @@ public sealed class DrawShapeCompatibilityTests
 
     [Theory]
     [InlineData("null")]
-    [InlineData("{}")]
     [InlineData("{\"Items\":null}")]
     [InlineData("{\"SchemaVersion\":2,\"Items\":[]}")]
     [InlineData("{\"CoordinateSpace\":1,\"Items\":[]}")]

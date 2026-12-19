@@ -4,7 +4,6 @@ using ColorVision.Engine.Media;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.POI;
 using ColorVision.ImageEditor;
-using ColorVision.ImageEditor.Draw;
 using Newtonsoft.Json;
 using SqlSugar;
 using System.IO;
@@ -36,12 +35,6 @@ public sealed class LocalPoiTemplateStorageTests
         PoiPoints = [new() { Name = "左上", PointType = PoiShape.Rect, PixX = 100.25, PixY = 80.75, PixWidth = 42.5, PixHeight = 31.25 },
                      new() { Name = "中心", PointType = PoiShape.Circle, PixX = 320, PixY = 240, PixWidth = 20, PixHeight = 20 }]
     };
-
-    [Fact]
-    public void DefaultDatabaseIsSharedLocalDatabaseInRoamingConfig()
-    {
-        Assert.Equal(Path.Combine(Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "ColorVision", "Config", "ColorVision.Local.db"), LocalTemplateStore.DefaultDatabasePath);
-    }
 
     [Fact]
     public void ReopenPreservesCompleteTemplateAndFractionalCoordinates()
@@ -327,130 +320,6 @@ public sealed class LocalPoiTemplateStorageTests
         });
     }
 
-    [Fact]
-    public async Task ImageViewCanSelectLocalTemplateAndEditorCanSaveAndReopenGeometry()
-    {
-        string path = NewPath();
-        var storage = Offline(path);
-        var value = Sample(); storage.Save(value);
-        ImageView? view = null;
-        EditPoiParam? editor = null;
-        TemplateModel<PoiParam>[] previous = [];
-        ResourceDictionary? theme = null;
-        var previousConfig = ConfigService.Instance;
-        try
-        {
-            WpfTestHost.Invoke(() =>
-            {
-                theme = new ResourceDictionary { Source = new Uri("/ColorVision.Themes;component/Themes/Theme.xaml", UriKind.Relative) };
-                Application.Current.Resources.MergedDictionaries.Add(theme);
-                TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
-                previous = TemplatePoi.Params.ToArray();
-                view = new ImageView();
-                PoiImageViewComponent.SetIsTemplateSelectorEnabled(view, false);
-            });
-            await WpfTestHost.Invoke(() => view!.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle).Task);
-            WpfTestHost.Invoke(() =>
-            {
-                PoiImageViewComponent.SetIsTemplateSelectorEnabled(view!, true);
-                new PoiImageViewComponent(storage).Execute(view!);
-            });
-            await WpfTestHost.Invoke(() => view!.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle).Task);
-            WpfTestHost.Invoke(() =>
-            {
-                var selector = view!.ToolBarAl.Items.OfType<ComboBox>().Single(x => x.Name == "PoiTemplateSelector");
-                Assert.Contains("本地模板", selector.ToolTip.ToString());
-                Assert.Same(selector, Assert.Single(view.ToolBarAl.Items));
-                var menu = selector.ContextMenu;
-                var entries = menu.Items.OfType<MenuItem>().ToDictionary(item => item.Name);
-                menu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
-                Assert.Equal(Visibility.Collapsed, entries["PoiTemplateSave"].Visibility);
-                Assert.Equal(Visibility.Collapsed, entries["PoiTemplateEdit"].Visibility);
-                Assert.Equal(Visibility.Visible, entries["PoiTemplateManager"].Visibility);
-                Assert.Equal(Visibility.Visible, entries["PoiTemplateRefresh"].Visibility);
-                view.SetImageSource(new WriteableBitmap(640, 480, 96, 96, PixelFormats.Gray8, null),
-                    enableEditorImageServices: false, configureDefaultLayerController: false);
-                menu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
-                Assert.Equal(Visibility.Collapsed, entries["PoiTemplateSave"].Visibility);
-                selector.SelectedValue = Assert.Single(TemplatePoi.Params).Value;
-                var selected = Assert.IsType<PoiParam>(view.Config.GetProperties<PoiParam>(PoiImageViewComponent.SelectedTemplateRuntimeKey));
-                Assert.Same(selector.SelectedValue, selected);
-                Assert.Equal(value.Id, selected.Id);
-                Assert.Equal(2, view.EditorContext.DrawingVisualLists.Count);
-                menu.RaiseEvent(new RoutedEventArgs(ContextMenu.OpenedEvent));
-                Assert.Equal(Visibility.Visible, entries["PoiTemplateSave"].Visibility);
-                Assert.Equal(Visibility.Visible, entries["PoiTemplateEdit"].Visibility);
-                editor = new EditPoiParam(selected);
-            });
-            await WpfTestHost.Invoke(() => editor!.PoiLoadTask);
-            await WpfTestHost.Invoke(() =>
-            {
-                var rect = editor!.DrawingVisualLists.OfType<DVRectangleText>().Single();
-                rect.Attribute.Rect = new Rect(60.25, 50.75, 44.5, 32.25);
-                rect.Attribute.Text = "已编辑";
-                return editor.SaveTemplateAsync();
-            });
-            var reopened = Assert.Single(Offline(path).Load());
-            Assert.Equal("已编辑", reopened.PoiPoints[0].Name);
-            Assert.Equal(82.5, reopened.PoiPoints[0].PixX);
-            Assert.Equal(66.875, reopened.PoiPoints[0].PixY);
-            Assert.Equal(44.5, reopened.PoiPoints[0].PixWidth);
-            Assert.Equal(2, reopened.PoiPoints.Count);
-            await CloseEditorAsync(editor!);
-            WpfTestHost.Invoke(() => editor = new EditPoiParam(reopened));
-            await WpfTestHost.Invoke(() => editor!.PoiLoadTask);
-            await WpfTestHost.Invoke(() =>
-            {
-                Assert.Equal("已编辑", editor!.DrawingVisualLists.OfType<DVRectangleText>().Single().Attribute.Text);
-                editor.PoiConfig.IsAreaMask = true;
-                editor.PoiConfig.IsPointRect = true;
-                editor.PoiConfig.Polygon1 = new Point(100, 100);
-                editor.PoiConfig.Polygon2 = new Point(500, 100);
-                editor.PoiConfig.Polygon3 = new Point(500, 300);
-                editor.PoiConfig.Polygon4 = new Point(100, 300);
-                editor.PoiConfig.AreaPolygonRow = 1;
-                editor.PoiConfig.AreaPolygonCol = 1;
-
-                editor.PointSizePercentageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Assert.Equal("40 × 20 px", editor.PointSizePercentagePreview.Text);
-                editor.PoiConfig.IsPointCircle = true;
-                editor.PointSizePercentageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Assert.Equal("40 px", editor.PointSizePercentagePreview.Text);
-                editor.PointSizeRadiusByHeight.IsSelected = true;
-                Assert.Equal("20 px", editor.PointSizePercentagePreview.Text);
-                editor.ApplyPointSizePercentageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Assert.Equal(20, editor.PoiConfig.DefaultCircleRadius);
-
-                editor.PoiConfig.IsPointRect = true;
-                editor.PointSizePercentageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                editor.PointSizePercentageCanvas.IsSelected = true;
-                Assert.Equal("64 × 48 px", editor.PointSizePercentagePreview.Text);
-                editor.ApplyPointSizePercentageButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-
-                Assert.Equal(2, editor.DrawingVisualLists.Count);
-                Assert.Equal(64, editor.PoiConfig.DefaultRectWidth);
-                Assert.Equal(48, editor.PoiConfig.DefaultRectHeight);
-                editor.button2.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                Assert.Equal(3, editor.DrawingVisualLists.Count);
-                return editor.SaveTemplateAsync();
-            });
-            var withPercentagePoint = Assert.Single(Offline(path).Load());
-            Assert.Equal(64, withPercentagePoint.PoiPoints[2].PixWidth);
-            Assert.Equal(48, withPercentagePoint.PoiPoints[2].PixHeight);
-        }
-        finally
-        {
-            if (editor != null) await CloseEditorAsync(editor);
-            WpfTestHost.Invoke(() =>
-            {
-                view?.Dispose();
-                TemplatePoi.Params.Clear(); foreach (var item in previous) TemplatePoi.Params.Add(item);
-                if (theme != null) Application.Current.Resources.MergedDictionaries.Remove(theme);
-                TestEnvironment.SetConfig(previousConfig!);
-            });
-        }
-    }
-
     private static async Task<ComboBox> AttachPoiSelectorAsync(ImageView view, PoiTemplateStorage storage)
     {
         PoiImageViewComponent.SetIsTemplateSelectorEnabled(view, false);
@@ -459,74 +328,6 @@ public sealed class LocalPoiTemplateStorageTests
         new PoiImageViewComponent(storage).Execute(view);
         await view.Dispatcher.InvokeAsync(() => { }, DispatcherPriority.ContextIdle);
         return view.ToolBarAl.Items.OfType<ComboBox>().Single(x => x.Name == "PoiTemplateSelector");
-    }
-
-    [Fact]
-    public async Task OpenImageViewsFollowPoiTemplateChangesWithoutReplacingSelectionOrDrawings()
-    {
-        var storage = Offline(NewPath());
-        await WpfTestHost.Invoke(async () =>
-        {
-            var themes = Application.Current.Resources.MergedDictionaries;
-            var theme = new ResourceDictionary { Source = new Uri("/ColorVision.Themes;component/Themes/Theme.xaml", UriKind.Relative) };
-            var previous = TemplatePoi.Params.ToArray();
-            themes.Add(theme);
-            try
-            {
-                using ImageView first = new() { EnableEditorImageServices = false };
-                var selector = await AttachPoiSelectorAsync(first, storage);
-                using ImageView second = new() { EnableEditorImageServices = false };
-                var other = await AttachPoiSelectorAsync(second, storage);
-                first.SetImageSource(new WriteableBitmap(640, 480, 96, 96, PixelFormats.Gray8, null),
-                    enableEditorImageServices: false, configureDefaultLayerController: false);
-
-                var manager = new TemplatePoi(storage) { ImportTemp = Sample() };
-                manager.Create("Spectrum");
-                var original = Assert.Single(TemplatePoi.Params);
-                Assert.Same(original, selector.Items[1]);
-                Assert.Equal(0, selector.SelectedIndex);
-                selector.SelectedItem = original;
-                var drawings = first.EditorContext.DrawingVisualLists.ToArray();
-                Assert.Equal(2, drawings.Length);
-
-                manager.Load();
-                manager.ImportTemp = Sample();
-                manager.ImportTemp.PoiPoints.RemoveAt(0);
-                manager.Create("新建 POI");
-                var added = TemplatePoi.Params[^1];
-                Assert.Same(added, selector.Items[2]);
-                Assert.Same(added, other.Items[2]);
-                Assert.Equal(0, other.SelectedIndex);
-                Assert.True(manager.SwapTemplateOrder(0, 1));
-                Assert.Same(added, selector.Items[1]);
-                Assert.Same(original, selector.SelectedItem);
-                Assert.Equal(drawings, first.EditorContext.DrawingVisualLists.ToArray());
-
-                selector.SelectedItem = added;
-                Assert.Same(added.Value, first.Config.GetProperties<PoiParam>(PoiImageViewComponent.SelectedTemplateRuntimeKey));
-                Assert.Single(first.EditorContext.DrawingVisualLists);
-                manager.Delete(1);
-                Assert.Equal(2, selector.Items.Count);
-                Assert.Same(added, selector.SelectedItem);
-                Assert.Equal(0, other.SelectedIndex);
-
-                var refresh = selector.ContextMenu.Items.OfType<MenuItem>().Single(item => item.Name == "PoiTemplateRefresh");
-                refresh.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                Assert.Same(added.Value, selector.SelectedValue);
-                Assert.Equal(2, selector.Items.Count);
-                var drawing = Assert.Single(first.EditorContext.DrawingVisualLists);
-                manager.Delete(0);
-                Assert.Equal(0, selector.SelectedIndex);
-                Assert.Same(selector.SelectedValue, first.Config.GetProperties<PoiParam>(PoiImageViewComponent.SelectedTemplateRuntimeKey));
-                Assert.Same(drawing, Assert.Single(first.EditorContext.DrawingVisualLists));
-            }
-            finally
-            {
-                TemplatePoi.Params.Clear();
-                foreach (var item in previous) TemplatePoi.Params.Add(item);
-                themes.Remove(theme);
-            }
-        }).WaitAsync(TimeSpan.FromSeconds(15));
     }
 
     [Fact]
@@ -604,20 +405,5 @@ public sealed class LocalPoiTemplateStorageTests
             }
             finally { themes.Remove(theme); }
         });
-    }
-
-    private static async Task CloseEditorAsync(EditPoiParam editor)
-    {
-        // Wait for the owner's cleanup before restoring the shared configuration.
-        Task closed = WpfTestHost.Invoke(() =>
-        {
-            var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            editor.Closed += (_, _) => completion.TrySetResult();
-            editor.Close();
-            return completion.Task;
-        });
-        await closed.WaitAsync(TimeSpan.FromSeconds(10));
-        WpfTestHost.Invoke(() => Assert.Throws<ObjectDisposedException>(() =>
-            Assert.IsType<ImageView>(editor.FindName("ImageView")).RegisterSettingsProvider(() => [])));
     }
 }

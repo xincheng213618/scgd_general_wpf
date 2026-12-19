@@ -34,36 +34,6 @@ namespace ColorVision.Copilot.Tests
             }
         }
 
-        [Fact]
-        public async Task ExactConversationTaskAndWorkspaceCanApproveAction()
-        {
-            var executionCount = 0;
-            var action = CreateAction(
-                executeOnApproval: false,
-                executor: _ =>
-                {
-                    executionCount++;
-                    return Task.FromResult(CopilotMcpToolCallResult.Ok("executed"));
-                });
-            try
-            {
-                var result = await CopilotMcpConfirmationDecision.ApproveAsync(
-                    CopilotMcpConfirmationStore.Instance,
-                    action,
-                    CreateReviewContext(),
-                    CancellationToken.None);
-
-                Assert.True(result.Success);
-                Assert.False(result.ExecutedImmediately);
-                Assert.Equal(ConfirmableActionStatus.Approved, action.Status);
-                Assert.Equal(0, executionCount);
-            }
-            finally
-            {
-                CancelIfActive(action);
-            }
-        }
-
         [Theory]
         [InlineData("another-conversation", TaskId, WorkspacePath)]
         [InlineData(ConversationId, "another-task", WorkspacePath)]

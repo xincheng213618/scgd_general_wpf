@@ -1,4 +1,3 @@
-using ColorVision.UI;
 using ColorVision.UI.Desktop.Download;
 using ColorVision.UI.Desktop.Marketplace;
 using ColorVision.UI.Marketplace;
@@ -48,24 +47,6 @@ public sealed class OfflineUpdateFolderTests : IDisposable
     {
         var index = new { format = 1, appLatestVersion = "9.9.9.9", plugins = new Dictionary<string, string> { ["DemoPlugin"] = "2.0.0.0" }, files = _files };
         File.WriteAllText(Path.Combine(_folder, OfflineUpdateFolder.IndexFileName), JsonConvert.SerializeObject(index));
-    }
-
-    [Fact]
-    public void SingleRelayIsAStandbyAndAnExplicitListKeepsItsOrder()
-    {
-        const string relay = "http://192.168.1.20:9998";
-        string official = MarketplaceConfig.DefaultServiceBaseUrl;
-
-        MarketplaceConfig.ConfigureUpdateSources(relay);
-        Assert.Equal(new[] { official, relay }, MarketplaceConfig.ServiceBaseUrls);
-        MarketplaceConfig.SetActiveServiceBaseUrl(relay);
-        Assert.Equal(official, MarketplaceConfig.ServiceBaseUrl);
-
-        MarketplaceConfig.ConfigureUpdateSources($"{relay};{official}");
-        Assert.Equal(new[] { relay, official }, MarketplaceConfig.ServiceBaseUrls);
-
-        MarketplaceConfig.ConfigureUpdateSources(_folder);
-        Assert.StartsWith("file:", Assert.Single(MarketplaceConfig.ServiceBaseUrls));
     }
 
     [Theory]

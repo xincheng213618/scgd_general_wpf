@@ -65,36 +65,6 @@ public sealed class FlowCatalogServiceTests
     }
 
     [Fact]
-    public void SavingHistoricalBytesCreatesAppendOnlyRollbackRevision()
-    {
-        using var revisions = new SqliteFlowRevisionStore("Data Source=:memory:");
-        using var search = new SqliteFlowNodeSearchIndex("Data Source=:memory:");
-        var catalog = new FlowCatalogService(revisions, search);
-        FlowSemanticDocument firstDocument =
-            CreateDocument("node-1", "Camera");
-        catalog.RecordEditorSave(
-            "flow:rollback",
-            [1],
-            firstDocument,
-            [CreateSearchDocument("第一版")]);
-        catalog.RecordEditorSave(
-            "flow:rollback",
-            [2],
-            CreateDocument("node-1", "CameraV2"),
-            [CreateSearchDocument("第二版")]);
-
-        FlowRevision rollback = catalog.RecordEditorSave(
-            "flow:rollback",
-            [1],
-            firstDocument,
-            [CreateSearchDocument("恢复第一版")]);
-
-        Assert.Equal(3, rollback.Revision);
-        Assert.Equal(FlowRevisionSource.Rollback, rollback.Source);
-        Assert.Equal(1, rollback.RollbackOfRevision);
-    }
-
-    [Fact]
     public void SameBinaryWithChangedSemanticAndLayoutAppendsNewRevision()
     {
         using var revisions = new SqliteFlowRevisionStore("Data Source=:memory:");

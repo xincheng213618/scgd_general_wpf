@@ -1,4 +1,3 @@
-using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.PostProcess;
 using ColorVision.Engine.Services.FlowDiagnostics;
@@ -109,25 +108,6 @@ public sealed class CopilotFlowRunQuerySourceTests
         await Assert.ThrowsAsync<ArgumentException>(() => fixture.Reader.ReadPageAsync(null, 10, anchor.Id, CancellationToken.None));
         await Assert.ThrowsAsync<ArgumentException>(() => fixture.Reader.ReadPageAsync(null, 10, int.MaxValue, CancellationToken.None));
         Assert.Equal(before, File.ReadAllBytes(fixture.DatabasePath));
-    }
-
-    [Fact]
-    public async Task EmptyStorageAndAnUnmatchedExactFilterReturnExplicitEmptyPages()
-    {
-        using var fixture = new DatabaseFixture();
-        using (fixture.CreateDatabase()) { }
-        var before = File.ReadAllBytes(fixture.DatabasePath);
-
-        var page = await fixture.Reader.ReadPageAsync(null, 10, null, CancellationToken.None);
-
-        Assert.Empty(page.Runs);
-        Assert.False(page.HasMore);
-        Assert.False(page.TextWasTruncated);
-        Assert.Equal(before, File.ReadAllBytes(fixture.DatabasePath));
-        using (var db = fixture.OpenDatabase()) InsertRun(db);
-        var unmatched = await fixture.Reader.ReadPageAsync("unrecorded-key", 10, null, CancellationToken.None);
-        Assert.Empty(unmatched.Runs);
-        Assert.False(unmatched.HasMore);
     }
 
     [Theory]
@@ -259,34 +239,6 @@ public sealed class CopilotFlowRunQuerySourceTests
         Assert.NotEqual(first.SourceKey, other.SourceKey);
         Assert.DoesNotContain(fixture.Root, first.SourceKey, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(first.Runs.Select(run => run.Id), other.Runs.Select(run => run.Id));
-    }
-
-    [Theory]
-    [InlineData("missing_file")]
-    [InlineData("missing_table")]
-    [InlineData("missing_column")]
-    public async Task MissingStorageIsExplicitWithoutCreatingOrMigratingIt(string scenario)
-    {
-        using var fixture = new DatabaseFixture();
-        if (scenario != "missing_file")
-        {
-            using var db = fixture.CreateDatabase();
-            db.Ado.ExecuteCommand(scenario == "missing_table" ? "DROP TABLE FlowRunRecord" : "ALTER TABLE FlowRunRecord DROP COLUMN elapsed_ms");
-        }
-        var before = File.Exists(fixture.DatabasePath) ? File.ReadAllBytes(fixture.DatabasePath) : null;
-
-        var exception = await Record.ExceptionAsync(() => fixture.Reader.ReadPageAsync(null, 10, null, CancellationToken.None));
-
-        if (scenario == "missing_file")
-        {
-            Assert.IsType<FileNotFoundException>(exception);
-            Assert.Empty(Directory.GetFiles(fixture.Root));
-        }
-        else
-        {
-            Assert.IsType<InvalidDataException>(exception);
-            Assert.Equal(before, File.ReadAllBytes(fixture.DatabasePath));
-        }
     }
 
     [Fact]

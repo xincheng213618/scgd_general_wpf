@@ -1,7 +1,5 @@
 using ColorVision.UI.Desktop.Settings;
-using ColorVision.Update;
 using Newtonsoft.Json.Linq;
-using System.Globalization;
 using System.Reflection;
 using System.Windows.Controls;
 
@@ -30,52 +28,6 @@ public sealed class SettingSearchProviderTests
         Assert.Equal("Settings", logging.CategoryKey);
         Assert.Contains("diagnostic", logging.Description, StringComparison.OrdinalIgnoreCase);
         Assert.Contains(logging.Aliases, alias => alias.Contains("Enabled", StringComparison.OrdinalIgnoreCase));
-    }
-
-    [Fact]
-    public void PropertyIdentitySurvivesTitleAndCultureChangesAndDuplicateMetadataIsDeduplicated()
-    {
-        var metadata = new ConfigSettingMetadata { Name = "Log level", BindingName = nameof(UnreadSettings.Enabled), Source = new UnreadSettings() };
-        string first = Assert.Single(Build([metadata, metadata], _ => { })).GuidId!;
-        CultureInfo previous = CultureInfo.CurrentUICulture;
-        try
-        {
-            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo("zh-CN");
-            metadata.Name = "日志级别";
-            string translated = Assert.Single(Build([metadata], _ => { })).GuidId!;
-            Assert.Equal(first, translated);
-        }
-        finally { CultureInfo.CurrentUICulture = previous; }
-    }
-
-    [Fact]
-    public void StartupUpdateSearchMatchesTheSingleSettingBoundToTheApplicationConfig()
-    {
-        var application = new AutoUpdateConfig { IsAutoUpdate = false };
-        ConfigSettingMetadata[] settings =
-        [new() { Source = application, BindingName = nameof(AutoUpdateConfig.IsAutoUpdate), Section = ConfigSettingConstants.SectionUpdates }];
-
-        SettingEntry entry = Assert.Single(SettingEntryCatalog.Create(settings));
-        Assert.Same(application, entry.Metadata.Source);
-        Assert.Equal(nameof(AutoUpdateConfig.IsAutoUpdate), entry.PropertyInfo?.Name);
-        Assert.False(Assert.IsType<bool>(entry.PropertyInfo!.GetValue(entry.Metadata.Source)));
-        Assert.Equal("setting:startup-check-updates", entry.Id);
-        Assert.Equal(entry.Id, Assert.Single(Build(settings, _ => { })).GuidId);
-    }
-
-    [Fact]
-    public void SelectingAResultOnlyRequestsNavigationByItsStableIdentity()
-    {
-        string? destination = null;
-        var values = new UnreadSettings();
-        ISearch result = Assert.Single(Build(
-            [new() { Name = "Logging", BindingName = nameof(UnreadSettings.Enabled), Source = values }], id => destination = id));
-
-        Assert.Null(destination);
-        Assert.True(result.Command!.CanExecute(null));
-        result.Command.Execute(null);
-        Assert.Equal(result.GuidId, destination);
-        Assert.Equal(0, values.Reads + values.Writes);
     }
 
     [Fact]

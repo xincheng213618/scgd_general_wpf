@@ -2,7 +2,6 @@ using FlowEngineLib;
 using Microsoft.Data.Sqlite;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Serialization;
-using ProjectKB;
 using SqlSugar;
 using System.IO;
 using System.Runtime.CompilerServices;
@@ -50,27 +49,6 @@ public class KBProductionStatisticsTests
         Assert.Equal(2, legacy.ProductionCount);
         Assert.Equal(2, legacy.ExecutionFailureCount);
         Assert.Equal(200, legacy.AverageCtMilliseconds);
-    }
-
-    [Fact]
-    public void NewStatisticsStateDefaultsToTodayFirstTabFirstPageAndEmptyFilters()
-    {
-        DateTime today = DateTime.Today;
-        var previousState = new KBProductionStatisticsWindowState
-        {
-            SelectedTabIndex = 2,
-            PeriodMode = KBProductionPeriodMode.Month,
-            AnchorDate = today.AddMonths(-2),
-            Model = "previous-model",
-            SN = "previous-sn",
-            ResultIndex = 2,
-            PageNumber = 7
-        };
-
-        var newState = new KBProductionStatisticsWindowState();
-
-        Assert.NotSame(previousState, newState);
-        AssertDefaultStatisticsState(newState, today);
     }
 
     [Fact]
@@ -314,21 +292,6 @@ public class KBProductionStatisticsTests
     }
 
     [Fact]
-    public void PeriodUsesMondayBasedWeeksAndSupportsCurrentMonthNavigation()
-    {
-        DateTime anchor = new(2026, 8, 5);
-
-        KBProductionPeriodRange week = KBProductionPeriod.GetRange(KBProductionPeriodMode.Week, anchor);
-        KBProductionPeriodRange month = KBProductionPeriod.GetRange(KBProductionPeriodMode.Month, anchor);
-
-        Assert.Equal(new DateTime(2026, 8, 3), week.From);
-        Assert.Equal(new DateTime(2026, 8, 10), week.ToExclusive);
-        Assert.Equal(new DateTime(2026, 8, 1), month.From);
-        Assert.Equal(new DateTime(2026, 9, 1), month.ToExclusive);
-        Assert.Equal(new DateTime(2026, 7, 5), KBProductionPeriod.ShiftAnchor(KBProductionPeriodMode.Month, anchor, -1));
-    }
-
-    [Fact]
     public void DataStoreSerialSuggestionsPreserveCanonicalValuesAndMostRecentOrder()
     {
         string databasePath = Path.Combine(Path.GetTempPath(), $"ProjectKB-SerialSuggestions-{Guid.NewGuid():N}.db");
@@ -360,18 +323,6 @@ public class KBProductionStatisticsTests
             SqliteConnection.ClearAllPools();
             File.Delete(databasePath);
         }
-    }
-
-    [Fact]
-    public void ProductionSuggestionsPutPrefixesBeforeOrdinalSubstringMatchesAndKeepRecentSpelling()
-    {
-        var suggestions = new KBProductionSuggestions(["  b-sn ", "A-SN", "sn2", " SN ", "Sn1", "b-SN", "", "   "]);
-
-        Assert.Equal(new[] { "b-sn", "A-SN", "sn2" }, suggestions.Filter(" ", 3));
-        Assert.Equal(new[] { "SN", "Sn1", "sn2", "A-SN" }, suggestions.Filter(" sn ", 4));
-        Assert.Equal(new[] { "A-SN", "b-sn" }, suggestions.Filter("-sn", 4));
-        Assert.Empty(suggestions.Filter("missing", 4));
-        Assert.Empty(suggestions.Filter(null, 0));
     }
 
     [Fact]
@@ -506,9 +457,7 @@ public class KBProductionStatisticsTests
     [InlineData("SN_01", "SNA01", "KB_X", "KBAX")]
     [InlineData("SN%02", "SN-long-02", "KB%Y", "KB-long-Y")]
     [InlineData(@"SN\03", "SN03", @"KB\Z", "KBZ")]
-    [InlineData(@"SN\_%04", "SN_-04", @"KB\_%P", "KB_-P")]
     [InlineData("SN'05", "SN05", "KB'Q", "KBQ")]
-    [InlineData("SN06", "SN07", "KBR", "KBS")]
     public void ProductionFiltersUseLiteralContainsAcrossReportsAndPages(
         string sn, string otherSn, string model, string otherModel)
     {

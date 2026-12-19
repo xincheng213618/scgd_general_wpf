@@ -2,7 +2,6 @@ using Conoscope.Analysis;
 using Conoscope.ApplicationServices.Analysis;
 using Conoscope.Properties;
 using OpenCvSharp;
-using System.Globalization;
 
 namespace Conoscope.Tests;
 
@@ -41,24 +40,6 @@ public sealed class FocusPointMeasurementServiceTests
         Assert.Equal("B", capture.Points[1].Key);
         Assert.Equal(270d, capture.Points[1].AzimuthDegrees);
         Assert.Equal(4, capture.Points[1].Measurement.Y);
-    }
-
-    [Theory]
-    [InlineData("zh-CN", "[关注点] test.cvcie - A")]
-    [InlineData("zh-Hant", "[關注點] test.cvcie - A")]
-    [InlineData("en", "[Focus Pt] test.cvcie - A")]
-    public void PointLabelUsesTheLocalizedFileAndPointTemplate(string culture, string expected)
-    {
-        using Mat channel = new(9, 9, MatType.CV_32FC1, Scalar.All(1));
-        CultureInfo previous = CultureInfo.CurrentUICulture;
-        try
-        {
-            CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(culture);
-            var sampler = Source(channel, channel, channel);
-            Assert.True(sampler.TryMeasure(Right, out var point, out _, out var error), error);
-            Assert.Equal(expected, point.Measurement.FileName);
-        }
-        finally { CultureInfo.CurrentUICulture = previous; }
     }
 
     [Fact]

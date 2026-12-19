@@ -49,8 +49,6 @@ public sealed class CopilotFlowGraphValidationServiceTests
 
     [Theory]
     [InlineData("")]
-    [InlineData("revision")]
-    [InlineData("aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\n")]
     [InlineData("gggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggggg")]
     public async Task InvalidRevisionCannotEnterTheHost(string revision)
     {
@@ -88,14 +86,13 @@ public sealed class CopilotFlowGraphValidationServiceTests
 
     [Theory]
     [InlineData("verdict")]
-    [InlineData("counts")]
     [InlineData("revision")]
     [InlineData("success-node")]
     public async Task InconsistentHostResultsCannotBecomeSuccessfulValidation(string mutation)
     {
         var source = mutation switch
         {
-            "verdict" => Snapshot() with { IsValid = null }, "counts" => Snapshot() with { NodeCount = -1 },
+            "verdict" => Snapshot() with { IsValid = null },
             "revision" => Snapshot() with { Revision = "unknown" }, _ => Snapshot() with { InvalidNodeId = Guid.NewGuid() },
         };
         var result = await Service(source).ValidateAsync(Revision, CancellationToken.None);

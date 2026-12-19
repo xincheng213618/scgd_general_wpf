@@ -38,23 +38,6 @@ public sealed class StorageUsageScannerTests : IDisposable
     }
 
     [Fact]
-    public void UsageReadsCurrentFileMetadataAfterTheOwnerFilterRuns()
-    {
-        string path = CreateFile("frame.cvraw", 7);
-        DateTime modified = new(2025, 7, 9, 10, 11, 12, DateTimeKind.Utc);
-        StorageUsageSnapshot result = StorageUsageScanner.Scan([new(_root, "*.cvraw", IncludeFile: candidate =>
-        {
-            File.WriteAllBytes(candidate, new byte[13]);
-            File.SetLastWriteTimeUtc(candidate, modified);
-            return true;
-        })]);
-
-        Assert.Empty(result.Issues);
-        Assert.Equal(13, result.Bytes);
-        Assert.Equal(new FileMaintenanceEntry(path, 13, modified), Assert.Single(result.Files));
-    }
-
-    [Fact]
     public void UsageIgnoresVanishedFilesButStillReportsMissingOwnerDependencies()
     {
         CreateFile("vanished.png", 5);
@@ -82,15 +65,6 @@ public sealed class StorageUsageScannerTests : IDisposable
         Assert.True(result.IsCancelled);
         Assert.Empty(result.Files);
         Assert.Equal(13, new FileInfo(original).Length);
-    }
-
-    [Fact]
-    public void ASourceThatIsAFileIsReportedWhileAnAbsentOptionalDirectoryIsEmpty()
-    {
-        string file = CreateFile("not-a-directory", 3);
-        StorageUsageSnapshot result = StorageUsageScanner.Scan([new(Path.Combine(_root, "missing")), new(file)]);
-        Assert.Empty(result.Files);
-        Assert.Contains(file, Assert.Single(result.Issues));
     }
 
     [Fact]

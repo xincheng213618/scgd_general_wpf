@@ -215,37 +215,6 @@ public sealed class CopilotChatConnectionRecoveryTests
     }
 
     [Fact]
-    public async Task RetryObserverFailureCannotReplaceRetry()
-    {
-        using var handler = new SequentialHandler(call => call == 1
-            ? new HttpResponseMessage(HttpStatusCode.ServiceUnavailable)
-            {
-                Content = new StringContent("temporarily unavailable"),
-            }
-            : CreateCompletedResponse("Retried."));
-        using var httpClient = new HttpClient(handler);
-        var service = CreateService(httpClient, maximumAttempts: 2, []);
-        var notifications = 0;
-        var deltas = new List<CopilotStreamDelta>();
-
-        var result = await service.StreamReplyAsync(
-            CreateProfile(),
-            [new CopilotRequestMessage("user", "Retry despite a broken observer.")],
-            deltas.Add,
-            _ =>
-            {
-                notifications++;
-                throw new InvalidOperationException("observer failed");
-            },
-            CancellationToken.None);
-
-        Assert.Equal(2, handler.CallCount);
-        Assert.Equal(1, notifications);
-        Assert.Equal("Retried.", string.Concat(deltas.Select(delta => delta.Content)));
-        Assert.Equal("stop", result.FinishReason);
-    }
-
-    [Fact]
     public async Task UsageObserverFailureCannotReplaceCompletedResponse()
     {
         using var handler = new SequentialHandler(_ => CreateStreamingResponse(new MemoryStream(

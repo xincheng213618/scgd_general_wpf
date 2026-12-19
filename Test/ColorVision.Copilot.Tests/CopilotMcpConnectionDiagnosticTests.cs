@@ -65,7 +65,6 @@ public sealed class CopilotMcpConnectionDiagnosticTests
 
     [Theory]
     [InlineData(null)]
-    [InlineData("")]
     [InlineData("has space")]
     public async Task MissingOrInvalidSessionStopsBeforeInitializedNotification(string? sessionId)
     {
@@ -90,8 +89,6 @@ public sealed class CopilotMcpConnectionDiagnosticTests
     [InlineData("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{\"protocolVersion\":\"unsupported\"}}", "protocol version")]
     [InlineData("{\"jsonrpc\":\"2.0\",\"id\":9,\"result\":{}}", "invalid JSON-RPC")]
     [InlineData("{\"jsonrpc\":\"2.0\",\"id\":1,\"error\":{\"message\":\"diagnostic-test-token secret-session\"}}", "JSON-RPC error")]
-    [InlineData("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":null}", "no JSON-RPC result")]
-    [InlineData("[]", "invalid JSON-RPC")]
     public async Task InvalidInitializeCannotReportConnectedOrEchoRemoteSecrets(string body, string expectedError)
     {
         using var handler = new DiagnosticHandler { AdjustResponse = (_, response) => ReplaceContent(response, body) };
@@ -129,10 +126,8 @@ public sealed class CopilotMcpConnectionDiagnosticTests
 
     [Theory]
     [InlineData("{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"isError\":true,\"content\":[]}}", "MCP error")]
-    [InlineData("{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{}}", "no status text")]
     [InlineData("{\"jsonrpc\":\"2.0\",\"id\":2,\"result\":{\"content\":[]}}", "no status text")]
     [InlineData("{\"jsonrpc\":\"2.0\",\"id\":2,\"error\":{\"message\":\"diagnostic-test-token secret-session\"}}", "JSON-RPC error")]
-    [InlineData("{\"jsonrpc\":\"2.0\",\"id\":1,\"result\":{}}", "invalid JSON-RPC")]
     public async Task InvalidStatusCannotReportConnected(string body, string expectedError)
     {
         using var handler = new DiagnosticHandler

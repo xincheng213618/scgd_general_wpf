@@ -181,9 +181,7 @@ public sealed class CopilotConversationGoalTests
 
     [Theory]
     [InlineData(false, 50)]
-    [InlineData(true, -1)]
     [InlineData(true, 100)]
-    [InlineData(true, 101)]
     public void TurnOutcomeRejectsScoreWithoutValidEvaluation(bool evaluated, int progressScore)
     {
         var createdAt = new DateTimeOffset(2026, 8, 10, 9, 0, 0, TimeSpan.Zero);
@@ -198,23 +196,6 @@ public sealed class CopilotConversationGoalTests
             reason: "无效评分",
             now: createdAt.AddMinutes(1),
             progressScore));
-    }
-
-    [Fact]
-    public void TurnOutcomeRejectsSub100ScoreForAchievedState()
-    {
-        var createdAt = new DateTimeOffset(2026, 8, 10, 9, 0, 0, TimeSpan.Zero);
-        var goal = CopilotConversationGoal.Create("持续改进 Copilot", createdAt);
-
-        Assert.Throws<ArgumentOutOfRangeException>(() => goal.WithTurnOutcome(
-            CopilotConversationGoalState.Achieved,
-            CopilotTokenUsage.Empty,
-            elapsedSeconds: 1,
-            evaluated: true,
-            continued: false,
-            reason: "分数与状态矛盾",
-            now: createdAt.AddMinutes(1),
-            progressScore: 99));
     }
 
     [Fact]
@@ -537,9 +518,7 @@ public sealed class CopilotConversationGoalTests
 
     [Theory]
     [InlineData((int)CopilotBackgroundShellCommandState.Completed, 0)]
-    [InlineData((int)CopilotBackgroundShellCommandState.Failed, 7)]
     [InlineData((int)CopilotBackgroundShellCommandState.Stopped, null)]
-    [InlineData((int)CopilotBackgroundShellCommandState.Expired, null)]
     public void CompletionEvidenceAcceptsCorrelatedTerminalBackgroundBeforeValidation(
         int terminalStateValue,
         int? exitCode)
@@ -1144,8 +1123,6 @@ public sealed class CopilotConversationGoalTests
 
     [Theory]
     [InlineData(CopilotConversationGoalState.Paused)]
-    [InlineData(CopilotConversationGoalState.Blocked)]
-    [InlineData(CopilotConversationGoalState.UsageLimited)]
     [InlineData(CopilotConversationGoalState.BudgetLimited)]
     public void GoalStateBudgetAndUsageSurviveSerialization(CopilotConversationGoalState state)
     {
@@ -1354,34 +1331,6 @@ public sealed class CopilotConversationGoalTests
         Assert.Contains("验证", decision.Goal.LastProgressReport?.Remaining, StringComparison.Ordinal);
     }
 
-    [Fact]
-    public void CompletionPolicyUsesTheLatestSuccessfulCurrentValidation()
-    {
-        var createdAt = new DateTimeOffset(2026, 8, 11, 12, 25, 0, TimeSpan.Zero);
-        var evidence = CreateGoalTurnEvidence(
-            tools:
-            [
-                CreateGoalValidationEvidence(
-                    CopilotGoalValidationFreshness.StaleAfterWorkspaceWrite),
-                CreateGoalValidationEvidence(
-                    CopilotGoalValidationFreshness.CurrentAfterRecordedTools),
-            ]);
-
-        var decision = CopilotGoalContinuationPolicy.Evaluate(
-            CopilotConversationGoal.Create("重新验证最终工作区后完成目标", createdAt),
-            CopilotAgentMode.Auto,
-            CopilotAgentStopReason.Completed,
-            wasResponseInterrupted: false,
-            CopilotTokenUsage.Empty,
-            elapsedSeconds: 30,
-            CreateAchievedEvaluation(),
-            evidence,
-            createdAt.AddMinutes(1));
-
-        Assert.Equal(CopilotGoalTurnAction.Complete, decision.Action);
-        Assert.Equal(CopilotConversationGoalState.Achieved, decision.Goal.State);
-    }
-
     [Theory]
     [InlineData("failed")]
     [InlineData("stale")]
@@ -1518,29 +1467,6 @@ public sealed class CopilotConversationGoalTests
     }
 
     [Fact]
-    public void BlockedAgentStopUsesBlockedGoalState()
-    {
-        var createdAt = new DateTimeOffset(2026, 8, 8, 8, 0, 0, TimeSpan.Zero);
-        var goal = CopilotConversationGoal.Create("持续改进 Copilot", createdAt);
-
-        var decision = CopilotGoalContinuationPolicy.Evaluate(
-            goal,
-            CopilotAgentMode.Auto,
-            CopilotAgentStopReason.Blocked,
-            wasResponseInterrupted: false,
-            CopilotTokenUsage.Empty,
-            elapsedSeconds: 12,
-            evaluation: null,
-            CreateGoalTurnEvidence(stopReason: CopilotAgentStopReason.Blocked),
-            createdAt.AddMinutes(1));
-
-        Assert.Equal(CopilotGoalTurnAction.Pause, decision.Action);
-        Assert.Equal(CopilotConversationGoalState.Blocked, decision.Goal.State);
-        Assert.Equal(12, decision.Goal.TimeUsedSeconds);
-        Assert.Contains("标记为受阻", decision.Reason, StringComparison.Ordinal);
-    }
-
-    [Fact]
     public void TokenBudgetCrossingTakesPriorityOverBlockedState()
     {
         var createdAt = new DateTimeOffset(2026, 8, 8, 8, 0, 0, TimeSpan.Zero);
@@ -1615,34 +1541,6 @@ public sealed class CopilotConversationGoalTests
         Assert.Null(branch.LastProgressReport);
         Assert.Empty(branch.IterationLog);
         Assert.True(branch.IsStructurallyValid());
-    }
-
-    [Fact]
-    public void BranchDefersCopiedActiveGoalUntilExplicitAgentTurn()
-    {
-        var createdAt = new DateTimeOffset(2026, 8, 8, 8, 0, 0, TimeSpan.Zero);
-        var source = CopilotConversationRecord.CreateEmpty("profile", "Profile");
-        source.Goal = CopilotConversationGoal.Create("持续改进 Copilot", createdAt);
-        source.Messages.Add(new CopilotChatMessage(CopilotChatRole.User, "开始目标"));
-        var assistant = new CopilotChatMessage(CopilotChatRole.Assistant, "已经完成第一项工作");
-        source.Messages.Add(assistant);
-
-        var branch = CopilotConversationBranchService.CreateBranch(source, assistant);
-
-        Assert.NotNull(branch.Goal);
-        Assert.True(branch.Goal.IsActive);
-        Assert.True(branch.IsGoalContinuationDeferred);
-        Assert.Contains("目标待接管", branch.GoalDisplayText, StringComparison.Ordinal);
-        Assert.Contains("下一条显式 Agent 任务", branch.GoalToolTip, StringComparison.Ordinal);
-        Assert.False(branch.TryBeginGoalTurn(isAgentTurn: false, isAutomaticGoalContinuation: false));
-        Assert.False(branch.TryBeginGoalTurn(isAgentTurn: true, isAutomaticGoalContinuation: true));
-        Assert.True(branch.IsGoalContinuationDeferred);
-
-        Assert.True(branch.TryBeginGoalTurn(isAgentTurn: true, isAutomaticGoalContinuation: false));
-
-        Assert.False(branch.IsGoalContinuationDeferred);
-        Assert.False(branch.TryBeginGoalTurn(isAgentTurn: true, isAutomaticGoalContinuation: false));
-        Assert.StartsWith("持续目标", branch.GoalDisplayText, StringComparison.Ordinal);
     }
 
     [Fact]

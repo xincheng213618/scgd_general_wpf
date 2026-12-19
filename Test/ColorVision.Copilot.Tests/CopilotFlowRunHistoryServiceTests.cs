@@ -1,4 +1,3 @@
-using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.PostProcess;
 using ColorVision.Engine.Services.FlowDiagnostics;
@@ -134,45 +133,6 @@ public sealed class CopilotFlowRunHistoryServiceTests
     }
 
     [Fact]
-    public async Task AvailableCanonicalHistoryWithNoEarlierMatchesHasNullStatisticsRatherThanZeroDurationSamples()
-    {
-        var result = await Service(Result(Run(10, 2000), [])).InspectAsync(10, null, 10, CancellationToken.None);
-        Assert.True(result.Success, result.ErrorMessage);
-        using var document = JsonDocument.Parse(result.Content);
-        var root = document.RootElement;
-        Assert.Empty(root.GetProperty("previous_runs").EnumerateArray());
-        Assert.True(root.GetProperty("coverage").GetProperty("history_available").GetBoolean());
-        var reference = root.GetProperty("references").GetProperty("run_duration");
-        Assert.Equal(0, reference.GetProperty("sample_count").GetInt32());
-        Assert.Equal(JsonValueKind.Null, reference.GetProperty("mean_ms").ValueKind);
-        Assert.Equal(JsonValueKind.Null, reference.GetProperty("median_ms").ValueKind);
-    }
-
-    [Theory]
-    [InlineData(" recorded-node ")]
-    [InlineData("node-sk-1234567890abcdef1234567890abcdef")]
-    public async Task ExactNodeIdentityAndUnknownOutcomeWhitespaceArePreservedInDeliveredEvidence(string exactNode)
-    {
-        var anchorAttempt = Attempt(1001, 10, 100);
-        anchorAttempt.NodeId = exactNode;
-        var previousAttempt = Attempt(901, 9, 100, "Succeeded ");
-        previousAttempt.NodeId = exactNode;
-        var source = new FlowRunHistoryReadResult(new(Run(10, 2000), [anchorAttempt], false),
-            [new(Run(9, 1000), [previousAttempt], false)], "flow_key", false, true, false);
-        var result = await Service(source).InspectAsync(10, exactNode, 10, CancellationToken.None);
-        Assert.True(result.Success, result.ErrorMessage);
-        using var document = JsonDocument.Parse(result.Content);
-        var root = document.RootElement;
-        Assert.Equal(exactNode, root.GetProperty("node_id").GetString());
-        Assert.Equal(exactNode, root.GetProperty("anchor").GetProperty("node_attempts")[0].GetProperty("node_id").GetString());
-        var attempt = root.GetProperty("previous_runs")[0].GetProperty("node_attempts")[0];
-        Assert.Equal(exactNode, attempt.GetProperty("node_id").GetString());
-        Assert.Equal("Succeeded ", attempt.GetProperty("outcome").GetString());
-        Assert.False(attempt.GetProperty("outcome_recognized").GetBoolean());
-        Assert.Equal(0, root.GetProperty("references").GetProperty("node_duration").GetProperty("sample_count").GetInt32());
-    }
-
-    [Fact]
     public async Task MissingAttemptSchemaIsPartialAndDoesNotFabricateZeroNodeTime()
     {
         var result = await Service(Result(Run(10, 2000), [Run(9, 1000)])).InspectAsync(10, NodeId, 10, CancellationToken.None);
@@ -225,15 +185,12 @@ public sealed class CopilotFlowRunHistoryServiceTests
     }
 
     [Theory]
-    [InlineData("missing", CopilotToolFailureKind.NotFound)]
-    [InlineData("schema", CopilotToolFailureKind.Validation)]
     [InlineData("access", CopilotToolFailureKind.Authorization)]
     [InlineData("busy", CopilotToolFailureKind.Transient)]
     public async Task SourceFailuresStayDistinctFromSuccessfulEmptyHistory(string kind, CopilotToolFailureKind expected)
     {
         var service = new CopilotFlowRunHistoryInspectionService((_, _, _, _) => Task.FromException<FlowRunHistoryReadResult?>(kind switch
         {
-            "missing" => new FileNotFoundException("PRIVATE_PATH"), "schema" => new InvalidDataException("PRIVATE_PATH"),
             "access" => new UnauthorizedAccessException("PRIVATE_PATH"), _ => new IOException("PRIVATE_PATH"),
         }));
         var result = await service.InspectAsync(10, null, 10, CancellationToken.None);

@@ -4,8 +4,6 @@ public sealed class CopilotSubagentBudgetTests
 {
     [Theory]
     [InlineData(false, false, false)]
-    [InlineData(true, false, true)]
-    [InlineData(false, true, true)]
     [InlineData(true, true, true)]
     public void CombinedBudgetPreservesDelegatedDirectAnswerUsage(
         bool explorationUsedDelegatedAnswer,

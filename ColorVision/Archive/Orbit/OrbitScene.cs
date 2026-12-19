@@ -24,7 +24,7 @@ internal sealed class OrbitScene : FrameworkElement
         }
     } = true;
 
-    internal bool MotionEnabled { get => _layers.MotionEnabled; set => _layers.MotionEnabled = value; }
+    internal bool MotionEnabled { set => _layers.MotionEnabled = value; }
 
     protected override int VisualChildrenCount => _layers?.Count ?? 0;
     protected override Visual GetVisualChild(int index) => _layers[index];

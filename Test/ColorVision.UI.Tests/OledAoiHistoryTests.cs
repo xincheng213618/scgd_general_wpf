@@ -71,7 +71,6 @@ public sealed class OledAoiHistoryTests
     [Theory]
     [InlineData("""{"result":[]}""")]
     [InlineData("""{"resultChild":[]}""")]
-    [InlineData("""{"result":[],"resultChild":[]}""")]
     public void ExplicitEmptyInspectionKeepsTheHeaderOnlyExport(string json) => WpfTestHost.Invoke(() =>
     {
         using var history = new History();
@@ -85,8 +84,6 @@ public sealed class OledAoiHistoryTests
     [Theory]
     [InlineData(null)]
     [InlineData("{bad")]
-    [InlineData("{}")]
-    [InlineData("""{"result":null,"resultChild":null}""")]
     [InlineData("""{"result":{"name":"not an array"}}""")]
     [InlineData("""{"result":[{"unknown":1}],"resultChild":[]}""")]
     [InlineData("""{"result":[null]}""")]

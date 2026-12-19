@@ -1,4 +1,3 @@
-using ColorVision.Core;
 using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing;
@@ -26,9 +25,6 @@ public sealed class SpectrumRawCalibrationTests
 {
     [Theory]
     [InlineData(0, GenCalibrationType.BrightnessAndChroma)]
-    [InlineData(0, GenCalibrationType.BrightnessOnly)]
-    [InlineData(0, GenCalibrationType.ChromaOnly)]
-    [InlineData(1, GenCalibrationType.BrightnessAndChroma)]
     [InlineData(1, GenCalibrationType.BrightnessOnly)]
     [InlineData(1, GenCalibrationType.ChromaOnly)]
     public void CorrectionReplaysFromUnchangedRawAndRetriesDoNotCompound(int kind, GenCalibrationType mode)

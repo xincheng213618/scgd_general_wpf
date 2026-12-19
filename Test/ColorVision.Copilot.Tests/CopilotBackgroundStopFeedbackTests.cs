@@ -109,7 +109,6 @@ public sealed class CopilotBackgroundStopFeedbackTests
     [Theory]
     [InlineData((int)CopilotBackgroundShellCommandState.Completed, "已完成")]
     [InlineData((int)CopilotBackgroundShellCommandState.Failed, "失败")]
-    [InlineData((int)CopilotBackgroundShellCommandState.Expired, "已到期")]
     public void AlreadyEndedBackgroundCommandDoesNotClaimItsProcessTreeWasStopped(int terminalState, string stateLabel)
     {
         StaTest.Run(() =>

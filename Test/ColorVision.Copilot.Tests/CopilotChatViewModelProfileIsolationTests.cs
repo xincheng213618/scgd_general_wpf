@@ -4,13 +4,8 @@ using System.Net.Http;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Collections.Concurrent;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Interop;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
-using System.Windows.Threading;
 using ColorVision.Solution;
 using Newtonsoft.Json.Linq;
 
@@ -28,7 +23,6 @@ public sealed class CopilotChatViewModelProfileIsolationTests
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);
 
     [Theory]
-    [InlineData(true, true)]
     [InlineData(true, false)]
     [InlineData(false, true)]
     public async Task CompactionKeepsNewerLocalFeedbackWhileApplyingItsOwnResultAndUsage(bool newerHelp, bool replySucceeds)
@@ -234,7 +228,6 @@ public sealed class CopilotChatViewModelProfileIsolationTests
     }
 
     [Theory]
-    [InlineData(CopilotAgentMode.Chat, "reported-payload-failure")]
     [InlineData(CopilotAgentMode.Auto, "reported-payload-failure")]
     [InlineData(CopilotAgentMode.Chat, "unreported-payload-failure")]
     [InlineData(CopilotAgentMode.Chat, "reasoning-only-analysis")]

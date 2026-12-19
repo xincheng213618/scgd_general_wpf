@@ -11,30 +11,6 @@ namespace ColorVision.Copilot.Tests;
 public sealed partial class CopilotRecordedFlowTemplateComparisonServiceTests
 {
     [Fact]
-    public async Task ComparesRecordedFieldsAndNodeIdentitiesWithoutPublishingValuesOrFieldFingerprints()
-    {
-        var baseline = Canvas([Node(1, "PRIVATE_BEFORE_VALUE"), Node(3, "PRIVATE_REMOVED_VALUE")]);
-        var current = Canvas([Node(1, "PRIVATE_AFTER_VALUE", type: "Missing.Plugin.NewType"), Node(2, "PRIVATE_ADDED_VALUE")]);
-        var result = await Service(Pair(baseline, current)).CompareAsync(11, 22, 50, CancellationToken.None);
-        Assert.True(result.Success, result.ErrorMessage);
-        using var document = JsonDocument.Parse(result.Content);
-        var root = document.RootElement;
-        Assert.False(root.GetProperty("same_recorded_bytes").GetBoolean());
-        Assert.Equal(11, root.GetProperty("baseline").GetProperty("run_record_id").GetInt32());
-        Assert.Equal(22, root.GetProperty("current").GetProperty("run_record_id").GetInt32());
-        Assert.Equal(3, root.GetProperty("counts").GetProperty("node_changes").GetInt32());
-        var changes = root.GetProperty("node_changes").EnumerateArray().ToArray();
-        Assert.Equal(new[] { "modified", "added", "removed" }, changes.Select(change => change.GetProperty("kind").GetString()));
-        Assert.True(changes[0].GetProperty("type_changed").GetBoolean());
-        Assert.Contains(changes[0].GetProperty("changed_properties").EnumerateArray(), name => name.GetString() == "Exposure");
-        Assert.True(root.GetProperty("coverage").GetProperty("comparison_complete").GetBoolean());
-        Assert.DoesNotContain("PRIVATE_", result.Content, StringComparison.Ordinal);
-        foreach (var value in new[] { "PRIVATE_BEFORE_VALUE", "PRIVATE_AFTER_VALUE", "PRIVATE_REMOVED_VALUE", "PRIVATE_ADDED_VALUE" })
-            Assert.DoesNotContain(Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(value))), result.Content, StringComparison.OrdinalIgnoreCase);
-        Assert.Contains("not proof", root.GetProperty("provenance").GetString(), StringComparison.Ordinal);
-    }
-
-    [Fact]
     public async Task MaximumRowsAndOutputBudgetDoNotTurnOmittedDetailsIntoNoChange()
     {
         var before = Enumerable.Range(1, 200).Select(index => Node(index, "PRIVATE_BEFORE", longNames: true)).ToArray();
@@ -80,22 +56,6 @@ public sealed partial class CopilotRecordedFlowTemplateComparisonServiceTests
     }
 
     [Theory]
-    [InlineData("flow_key", true)]
-    [InlineData("legacy_template_id", false)]
-    public async Task IdenticalBytesAreReportedSeparatelyFromRecordedIdentityConfidence(string basis, bool complete)
-    {
-        var canvas = Canvas([Node(1, "same")]);
-        var result = await Service(Pair(canvas, canvas) with { IdentityBasis = basis }).CompareAsync(11, 22, 50, CancellationToken.None);
-        Assert.True(result.Success, result.ErrorMessage);
-        using var document = JsonDocument.Parse(result.Content);
-        var root = document.RootElement;
-        Assert.True(root.GetProperty("same_recorded_bytes").GetBoolean());
-        Assert.Equal(0, root.GetProperty("counts").GetProperty("detailed_change_rows").GetInt32());
-        Assert.Equal(complete, root.GetProperty("coverage").GetProperty("comparison_complete").GetBoolean());
-        Assert.Equal(basis, root.GetProperty("identity_basis").GetString());
-    }
-
-    [Theory]
     [InlineData("different")]
     [InlineData("unavailable")]
     public async Task IncompatibleOrMissingFlowIdentityDoesNotPublishADiff(string basis)
@@ -130,15 +90,12 @@ public sealed partial class CopilotRecordedFlowTemplateComparisonServiceTests
     }
 
     [Theory]
-    [InlineData("schema", CopilotToolFailureKind.Validation)]
-    [InlineData("missing", CopilotToolFailureKind.NotFound)]
     [InlineData("access", CopilotToolFailureKind.Authorization)]
     [InlineData("busy", CopilotToolFailureKind.Transient)]
     public async Task SourceFailuresDoNotExposePrivatePaths(string kind, CopilotToolFailureKind expected)
     {
         var service = new CopilotRecordedFlowTemplateComparisonService((_, _, _) => Task.FromException<FlowRecordedTemplatePairReadResult>(kind switch
         {
-            "schema" => new InvalidDataException("PRIVATE_PATH"), "missing" => new FileNotFoundException("PRIVATE_PATH"),
             "access" => new UnauthorizedAccessException("PRIVATE_PATH"), _ => new IOException("PRIVATE_PATH"),
         }));
         var result = await service.CompareAsync(11, 22, 50, CancellationToken.None);

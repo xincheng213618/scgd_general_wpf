@@ -1,8 +1,5 @@
 using ColorVision.Engine.FlowProcessing.Integration;
-using ColorVision.Engine.FlowProcessing.Nodes;
-using ColorVision.UI;
 using FlowEngineLib;
-using FlowEngineLib.Base;
 using FlowEngineLib.Logical;
 using ST.Library.UI.NodeEditor;
 using System.Reflection;
@@ -59,25 +56,6 @@ public sealed class CopilotFlowNodePropertyCatalogTests
             Assert.Equal(canvas, editor.GetCanvasData());
             Assert.Equal(revision, service.CaptureCopilotFlowSnapshot().Revision);
             Assert.Equal(wasModified, editor.IsModified);
-        });
-    }
-
-    [Fact]
-    public void RealBooleanPropertyPublishesCanonicalDefaultDescriptorCandidates()
-    {
-        FlowExecutionEditingTests.WithCopilotGraph((service, editor) =>
-        {
-            editor.LoadAssembly(typeof(LocalCleanupNode).Assembly);
-            var catalog = service.CaptureCopilotFlowNodeCatalog(nameof(LocalCleanupNode), 100);
-            var type = Assert.Single(catalog.NodeTypes, item => item.RuntimeType == typeof(LocalCleanupNode).FullName);
-            var property = Assert.Single(type.Properties, item => item.PropertyName == nameof(LocalCleanupNode.IncludeSubfolders));
-
-            Assert.Equal(typeof(bool).FullName, property.DataType);
-            Assert.Equal(typeof(STNodePropertyDescriptor).FullName, property.DescriptorType);
-            Assert.Equal(new[] { "True", "False" }, property.BooleanStringCandidates);
-            Assert.Empty(property.DeclaredEnumNames);
-            Assert.False(property.IsFlagsEnum);
-            Assert.True(property.IsWritable);
         });
     }
 

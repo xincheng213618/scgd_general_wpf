@@ -36,7 +36,6 @@ internal sealed class ProjectSettingsSession
     internal ProjectARVRProConfig Project { get; } = new();
     internal ViewResultManagerConfig Results { get; } = new();
     internal IReadOnlyList<ProjectSettingsSection> Sections { get; }
-    internal bool HasChanges => _settings.Any(setting => !Equals(setting.SavedValue, setting.Property.GetValue(setting.Draft)));
 
     internal ProjectSettingsSession(ProjectARVRProConfig project, ViewResultManagerConfig results, bool sourceImageSupportsBmp)
     {

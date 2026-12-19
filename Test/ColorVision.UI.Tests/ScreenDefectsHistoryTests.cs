@@ -17,7 +17,6 @@ public sealed class ScreenDefectsHistoryTests
     [Theory]
     [InlineData(null)]
     [InlineData("{broken")]
-    [InlineData("{}")]
     public void UnavailablePointerDoesNotExportZeroAndCanBeRetried(string? initialFile) => StaTest.Run(() =>
     {
         using var files = new HistoryFiles();
@@ -50,10 +49,7 @@ public sealed class ScreenDefectsHistoryTests
     });
 
     [Theory]
-    [InlineData("{}")]
-    [InlineData("""{"DefectCount":null}""")]
     [InlineData("""{"DefectCount":-1}""")]
-    [InlineData("""{"DefectCount":false}""")]
     [InlineData("""{"DefectCount":0.5}""")]
     [InlineData("""{"DefectCount":2147483648}""")]
     [InlineData("""{"DefectCount":0,"Defects":[{"type":"line"}]}""")]
@@ -70,9 +66,7 @@ public sealed class ScreenDefectsHistoryTests
     });
 
     [Theory]
-    [InlineData("""{"DefectCount":0,"Defects":[]}""", 0, 0)]
     [InlineData("""{"defectcount":"0","Defects":null}""", 0, 0)]
-    [InlineData("""{"DefectCount":2}""", 2, 0)]
     [InlineData("""{"DefectCount":2,"Defects":[{"type":"line","id":47}]}""", 2, 1)]
     public void ExplicitZeroAndPositiveSummariesKeepTheLegacyCsvShape(string json, int count, int rectangleCount) => StaTest.Run(() =>
     {

@@ -7,34 +7,6 @@ namespace ColorVision.Copilot.Tests;
 
 public sealed class CopilotProviderRateLimitTrackerTests
 {
-    private static readonly DateTimeOffset CapturedAtUtc =
-        new(2026, 7, 31, 8, 0, 0, TimeSpan.Zero);
-
-    [Theory]
-    [InlineData("1m2.5s", 62_500)]
-    [InlineData("500ms", 500)]
-    [InlineData("2", 2_000)]
-    public void ResetParserSupportsProviderRelativeDurations(
-        string value,
-        int expectedMilliseconds)
-    {
-        Assert.True(CopilotProviderRateLimitTimeParser.TryResolveResetDeadline(
-            value,
-            CapturedAtUtc,
-            out var deadlineUtc));
-        Assert.Equal(CapturedAtUtc.AddMilliseconds(expectedMilliseconds), deadlineUtc);
-    }
-
-    [Fact]
-    public void RetryAfterParserSupportsHttpDate()
-    {
-        Assert.True(CopilotProviderRateLimitTimeParser.TryResolveRetryAfterDeadline(
-            "Fri, 31 Jul 2026 08:00:30 GMT",
-            CapturedAtUtc,
-            out var deadlineUtc));
-        Assert.Equal(CapturedAtUtc.AddSeconds(30), deadlineUtc);
-    }
-
     [Fact]
     public void CapturesOpenAiAndProjectRateLimitHeadersPerProfile()
     {

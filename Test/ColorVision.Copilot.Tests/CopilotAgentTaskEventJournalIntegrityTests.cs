@@ -1,6 +1,5 @@
 using Microsoft.Extensions.AI;
 using Newtonsoft.Json.Linq;
-using System.Runtime.CompilerServices;
 using System.Text;
 using System.Text.Json;
 
@@ -67,19 +66,6 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
                 (CopilotAgentCheckpointCompatibilityKind)int.MaxValue));
 
         Assert.Empty(journal.Snapshot().Events);
-    }
-
-    [Fact]
-    public void ProfileChangeCanBeRecordedAsAReplanFact()
-    {
-        var journal = new CopilotAgentTaskEventJournalBuilder();
-
-        journal.RecordReplanRequired(
-            CopilotAgentCheckpointCompatibilityKind.ProfileChanged);
-
-        var replan = Assert.Single(journal.Snapshot().Events);
-        Assert.Equal(CopilotAgentTaskEventType.ReplanRequired, replan.Type);
-        Assert.Equal(CopilotAgentCheckpointCompatibilityKind.ProfileChanged.ToString(), replan.State);
     }
 
     [Fact]

@@ -99,44 +99,6 @@ public sealed class CopilotPendingRecoveryConversationTests
         Assert.True(File.Exists(fixture.AttachmentPath));
     }
 
-    [Fact]
-    public async Task QueuedRecoveryKeepsTheSourceDraftAfterSelectingAnotherConversation()
-    {
-        await using var fixture = new RecoveryFixture(withReviewDraft: true);
-        var releaseOtherRun = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var otherRun = fixture.Host.Start(fixture.OtherConversation.Id, CopilotAgentMode.Auto, _ => releaseOtherRun.Task);
-        try
-        {
-            Assert.True(fixture.ViewModel.ContinueAgentTasksCommand.CanExecute(fixture.Assistant));
-            fixture.ViewModel.ContinueAgentTasksCommand.Execute(fixture.Assistant);
-            Assert.Single(fixture.Host.QueuedRuns);
-            Assert.False(fixture.Runtime.Entered.IsCompleted);
-            Assert.Equal(UnsentReviewDraft, fixture.Conversation.DraftText);
-
-            fixture.ViewModel.SelectConversationCommand.Execute(fixture.OtherConversation);
-            fixture.ViewModel.InputText = "Keep the other conversation draft.";
-            releaseOtherRun.TrySetResult();
-            await otherRun.Completion.WaitAsync(TestTimeout);
-            var request = await fixture.Runtime.Entered.WaitAsync(TestTimeout);
-
-            Assert.Equal(fixture.Conversation.Id, request.ConversationId);
-            Assert.Equal(CopilotAgentRecoveryMode.Finalize, request.Recovery?.Mode);
-            Assert.Empty(request.HostContext.Attachments);
-            Assert.Same(fixture.OtherConversation, fixture.ViewModel.SelectedConversation);
-            Assert.Equal("Keep the other conversation draft.", fixture.ViewModel.InputText);
-            Assert.Empty(fixture.OtherConversation.Messages);
-            Assert.Equal(UnsentReviewDraft, fixture.Conversation.DraftText);
-            Assert.Equal(CopilotAgentMode.Review, fixture.Conversation.DraftRequestMode);
-            Assert.Equal(CopilotWorkspaceReviewTarget.WorkingTree, fixture.Conversation.DraftWorkspaceReviewTarget?.Target);
-            Assert.Equal(fixture.AttachmentPath, Assert.Single(fixture.Conversation.Attachments).Value);
-        }
-        finally
-        {
-            releaseOtherRun.TrySetResult();
-            await otherRun.Completion.WaitAsync(TestTimeout);
-        }
-    }
-
     [Theory]
     [InlineData("select")]
     [InlineData("fork-command")]

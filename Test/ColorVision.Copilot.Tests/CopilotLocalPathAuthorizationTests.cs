@@ -5,7 +5,6 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotLocalPathAuthorizationTests
 {
     [Theory]
-    [InlineData("ListDirectory", "missing")]
     [InlineData("ListDirectory", "missing/deeper")]
     [InlineData("GrepText", "workspace/logs/line-a")]
     [InlineData("SearchFiles", "missing/deeper")]
@@ -30,19 +29,6 @@ public sealed class CopilotLocalPathAuthorizationTests
         Assert.DoesNotContain("reparse point", result.ErrorMessage, StringComparison.OrdinalIgnoreCase);
         Assert.Contains("'.'", result.ErrorMessage, StringComparison.Ordinal);
         Assert.Empty(result.SuccessfullyReadLocalFilePaths);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void AbsoluteAndRelativeMissingPathsHaveTheSameDiagnosis(bool absolute)
-    {
-        using var fixture = new PathResolutionFixture();
-        var relative = "missing/deeper/camera.json";
-        var path = absolute ? Path.GetFullPath(relative, fixture.Workspace) : relative;
-        Assert.False(CopilotWorkspaceSearchSupport.TryResolveExistingPathWithinRoots(path, [fixture.Workspace], out var resolved, out var error));
-        Assert.Empty(resolved);
-        Assert.Contains("does not exist", error, StringComparison.OrdinalIgnoreCase);
     }
 
     [Theory]

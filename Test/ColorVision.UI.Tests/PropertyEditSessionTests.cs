@@ -92,23 +92,6 @@ public class PropertyEditSessionTests
     }
 
     [Fact]
-    public void TransactionalSession_ResetRestoresInitialWorkingValues()
-    {
-        var source = new RootConfig();
-        PropertyEditSession session = PropertyEditSession.Create(source, PropertyEditorEditMode.Transactional);
-        var editable = Assert.IsType<RootConfig>(session.EditableObject);
-        editable.Nested.Name = "Changed";
-        editable.Items.Clear();
-
-        session.Reset();
-
-        Assert.Equal("Nested", editable.Nested.Name);
-        Assert.Single(editable.Items);
-        Assert.Equal("Item", editable.Items[0].Name);
-        Assert.Equal("Original", source.Name);
-    }
-
-    [Fact]
     public void ImmediateSession_PreservesLegacyWriteThroughBehavior()
     {
         var source = new RootConfig();

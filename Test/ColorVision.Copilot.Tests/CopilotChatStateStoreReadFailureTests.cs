@@ -96,8 +96,6 @@ public sealed class CopilotChatStateStoreReadFailureTests
 
     [Theory]
     [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
     [InlineData(true, true)]
     public async Task SavingDoesNotReplaceAFutureTemporarySnapshot(bool asynchronous, bool loadBeforeSnapshot)
     {

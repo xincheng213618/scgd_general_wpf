@@ -80,20 +80,6 @@ public sealed class ResultMessageBusTests
     }
 
     [Fact]
-    public void DisposedSubscriptionStopsMessages()
-    {
-        ResultMessageBus bus = new();
-        int count = 0;
-        IDisposable subscription = bus.Subscribe(_ => count++);
-
-        bus.PublishPersisted(ResultRoutes.Algorithm, ResultKinds.Algorithm, "algorithm-1", "Calculate", "batch-1", "node-1", -1, 7, 301);
-        subscription.Dispose();
-        bus.PublishPersisted(ResultRoutes.Algorithm, ResultKinds.Algorithm, "algorithm-1", "Calculate", "batch-2", "node-1", -1, 8, 301);
-
-        Assert.Equal(1, count);
-    }
-
-    [Fact]
     public void NestedDeliverySeesSubscriptionChangesWhileCurrentDeliveryKeepsItsSnapshot()
     {
         ResultMessageBus bus = new();

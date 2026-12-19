@@ -12,28 +12,6 @@ namespace ColorVision.Copilot.Tests;
 
 public sealed class CopilotChatInitializationFailureTests
 {
-    [Fact]
-    public void EmptyStateFollowsTheSelectedModelAndRecoversWhenConfigured()
-    {
-        StaTest.Run(() =>
-        {
-            using var fixture = new Fixture();
-            using var viewModel = fixture.CreateViewModel();
-            var profile = Assert.IsType<CopilotProfileConfig>(viewModel.SelectedProfile);
-            Assert.False(viewModel.NeedsModelSetup);
-            profile.ApiKey = "";
-            Assert.True(viewModel.NeedsModelSetup);
-            Assert.Equal(DisplayText.Get("缺少 API Key"), viewModel.EmptyStateText);
-            Assert.Contains(profile.ModelDisplayLabel, viewModel.EmptyStateDescription, StringComparison.Ordinal);
-            profile.IsEnabled = false;
-            Assert.Equal(DisplayText.Get("模型已停用"), viewModel.EmptyStateText);
-            profile.IsEnabled = true;
-            profile.ApiKey = "fixture-key";
-            Assert.False(viewModel.NeedsModelSetup);
-            Assert.DoesNotContain(profile.ApiKey, viewModel.EmptyStateDescription, StringComparison.Ordinal);
-        });
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

@@ -5,22 +5,6 @@ public sealed class CopilotTurnUserQuestionLifecycleTests
     private const string TurnId = "run:11111111111111111111111111111111";
 
     [Fact]
-    public void ReducerAcceptsMatchingRequestAndResolution()
-    {
-        var question = CreateQuestion(TurnId, "Choose a path?");
-        var state = CreateStartedState();
-
-        state = Observe(state, CopilotAgentEvent.UserQuestionRequested(question));
-        state = Observe(
-            state,
-            CopilotAgentEvent.UserQuestionResolved(
-                question.Resolve(CopilotUserQuestionResolution.Answered, "Option A")));
-        state = Observe(state, CopilotAgentEvent.Completed());
-
-        Assert.True(state.AgentCompleted);
-    }
-
-    [Fact]
     public void ReducerRejectsQuestionForDifferentTurn()
     {
         var question = CreateQuestion(

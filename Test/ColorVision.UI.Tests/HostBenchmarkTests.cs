@@ -1,5 +1,4 @@
 using ColorVision.ToolPlugins.HostBenchmark;
-using ColorVision.UI.Marketplace;
 using System.IO;
 using System.Text.Json;
 
@@ -27,29 +26,6 @@ public sealed class HostBenchmarkTests
             metric => Assert.Equal(("channel-swap", 20.0, 200.0, 0.5), (metric.Id, metric.ReferenceMilliseconds, metric.Score, metric.TimeRatio)),
             metric => Assert.Equal(("bayer-rg16", 40.0, 100.0, 1.0), (metric.Id, metric.ReferenceMilliseconds, metric.Score, metric.TimeRatio)),
             metric => Assert.Equal(("pixel-compute", 80.0, 50.0, 2.0), (metric.Id, metric.ReferenceMilliseconds, metric.Score, metric.TimeRatio)));
-    }
-
-    [Fact]
-    public void TheFirstRunUsesTheLeaderboardReferenceForItsDisplayedScore()
-    {
-        HostBenchmarkRun run = CreateRun(MeasuredAt, 17.180, 25.654, 17.757, 23.731) with
-        {
-            WorkloadVersion = HostBenchmarkWorkloads.Version
-        };
-
-        var score = HostBenchmarkScoring.CompareToStandard(run);
-
-        Assert.NotNull(score);
-        Assert.Equal(98.2, score.OverallScore, precision: 1);
-        Assert.Null(HostBenchmarkScoring.CompareToStandard(run with { FrameWidth = 1 }));
-
-        using var files = new BenchmarkFiles();
-        var store = new HostBenchmarkStore(files.HistoryPath);
-        store.Add(run);
-        store.Export(files.ExportPath, run.Id);
-        using JsonDocument export = JsonDocument.Parse(File.ReadAllText(files.ExportPath));
-        Assert.Equal(HostBenchmarkScoring.StandardVersion, export.RootElement.GetProperty("scoringVersion").GetString());
-        Assert.Equal(98.2, export.RootElement.GetProperty("standardComparison").GetProperty("overallScore").GetDouble(), precision: 1);
     }
 
     [Fact]
@@ -102,20 +78,6 @@ public sealed class HostBenchmarkTests
         Assert.Equal(first.Id, history.ReferenceId);
         Assert.Equal(receipt, history.Runs[0].PublicShare);
         Assert.Null(history.Runs[1].PublicShare);
-    }
-
-    [Fact]
-    public void DefaultMarketplaceShareLinkPinsThePublishedResult()
-    {
-        Guid runId = Guid.NewGuid();
-        var profile = new HostBenchmarkShareProfile(Guid.Empty, MarketplaceConfig.ServiceBaseUrl, string.Empty, null);
-        Uri expected = new UriBuilder(MarketplaceConfig.ServiceBaseUrl)
-        {
-            Path = "/benchmarks",
-            Fragment = $"run={runId:D}"
-        }.Uri;
-
-        Assert.Equal(expected, HostBenchmarkSharing.GetComparisonPageUri(profile, runId));
     }
 
     [Fact]

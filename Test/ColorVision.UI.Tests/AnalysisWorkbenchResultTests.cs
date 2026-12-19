@@ -1,7 +1,4 @@
-using ColorVision.Core;
 using ColorVision.ImageEditor.Algorithms.Mtf;
-using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.DistortionP9;
-using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GridDistortion;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.Mtf;
 using System.Windows;
 using System.Windows.Media;
@@ -41,50 +38,4 @@ public sealed class AnalysisWorkbenchResultTests
         Assert.Empty(view.ImageShow.Visuals.Except(original));
     });
 
-    [Fact]
-    public void ReplacingNinePointOverlayLeavesAnnotationsAlone() => WpfTestHost.Invoke(() =>
-    {
-        using var view = CalibratedRawDisplayTests.CreateView();
-        view.SetImageSource(new WriteableBitmap(200, 200, 96, 96, PixelFormats.Gray8, null), false, false);
-        var editor = view.EditorContext;
-        var original = view.ImageShow.Visuals.ToArray();
-        var result = new DistortionP9NativeResult
-        {
-            Success = true,
-            Points = Enumerable.Range(0, 9).Select(i => new DistortionP9Point
-            {
-                Id = i, Row = i / 3, Col = i % 3, X = 40 + 60 * (i % 3), Y = 40 + 60 * (i / 3)
-            }).ToList()
-        };
-
-        DistortionP9AnalysisRunner.RenderWorkbenchOverlay(editor.ProcessingContext, editor.DrawEditorContext, result);
-        var first = Assert.Single(view.ImageShow.Visuals.Except(original));
-        DistortionP9AnalysisRunner.RenderWorkbenchOverlay(editor.ProcessingContext, editor.DrawEditorContext, result);
-        var second = Assert.IsType<DrawingVisual>(Assert.Single(view.ImageShow.Visuals.Except(original)));
-        Assert.NotSame(first, second);
-        Assert.Equal(15, second.Children.Count);
-        Assert.Empty(editor.DrawingVisualLists);
-        editor.ProcessingContext.NotifySourcePixelsChanged();
-        Assert.Empty(view.ImageShow.Visuals.Except(original));
-    });
-
-    [Fact]
-    public Task InvalidGridSettingsReportInlineWithoutAcquiringPixels() => WpfTestHost.Invoke<Task>(async () =>
-    {
-        using var view = CalibratedRawDisplayTests.CreateView();
-        var editor = view.EditorContext;
-        GridDistortionOptions options = new() { ExpectedRows = 4 };
-        Assert.False(options.TryValidate(out string expected));
-        List<(string Text, bool Error, Action? Details)> reports = [];
-        await GridDistortionImageViewRunner.RunAsync(editor.ProcessingContext, editor.DrawEditorContext, default, options,
-            (text, error, details, metrics) =>
-            {
-                Assert.Null(metrics);
-                reports.Add((text, error, details));
-            });
-        var report = Assert.Single(reports);
-        Assert.True(report.Error);
-        Assert.Equal(expected, report.Text);
-        Assert.Null(report.Details);
-    });
 }

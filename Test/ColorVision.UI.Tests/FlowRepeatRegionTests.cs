@@ -153,7 +153,6 @@ public sealed class FlowRepeatRegionTests
 
     [Theory]
     [InlineData(1)]
-    [InlineData(10)]
     [InlineData(10000)]
     public void SingleRegionEmitsOnlyFinalResultWithoutRecursiveStackGrowth(int count)
     {

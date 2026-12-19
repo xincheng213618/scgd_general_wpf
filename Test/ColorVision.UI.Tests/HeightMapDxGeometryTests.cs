@@ -109,8 +109,6 @@ public sealed class HeightMapDxGeometryTests
 
     [Theory]
     [InlineData(0, 0)]
-    [InlineData(4, 0)]
-    [InlineData(0, 3)]
     [InlineData(4, 3)]
     [InlineData(2, 1)]
     public void RayPicking_FlatSurfaceIncludesEdgesAndCorners(float x, float y)

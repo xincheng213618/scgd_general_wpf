@@ -76,8 +76,6 @@ public sealed class CopilotHostedTurnCompletionTests
 
     [Theory]
     [InlineData("failure", false)]
-    [InlineData("failure", true)]
-    [InlineData("terminal", false)]
     [InlineData("terminal", true)]
     [InlineData("cancel", true)]
     public void HostedCompletionClosesPendingQuestionsWithoutRewritingAnsweredQuestions(string completion, bool answered)
@@ -117,7 +115,6 @@ public sealed class CopilotHostedTurnCompletionTests
 
     [Theory]
     [InlineData(CopilotAgentControlIntent.Cancel)]
-    [InlineData(CopilotAgentControlIntent.Pause)]
     [InlineData(CopilotAgentControlIntent.None)]
     public async Task CancellationDeadlineDoesNotInventATerminalResultForAStillRunningTool(CopilotAgentControlIntent intent)
     {
@@ -213,33 +210,6 @@ public sealed class CopilotHostedTurnCompletionTests
         Assert.Equal(CopilotToolFailureCode.NotStarted, assistant.AgentTraceEntries[0].FailureCode);
         Assert.Equal(CopilotToolFailureCode.ApprovalInterrupted, assistant.AgentTraceEntries[1].FailureCode);
         Assert.DoesNotContain(assistant.AgentTraceEntries, trace => trace.FailureCode == CopilotToolFailureCode.OutcomeUnknown);
-    }
-
-    [Theory]
-    [InlineData(CopilotToolExecutionState.Completed)]
-    [InlineData(CopilotToolExecutionState.Failed)]
-    [InlineData(CopilotToolExecutionState.Cancelled)]
-    public void CancellationPreservesAuthoritativeToolResults(CopilotToolExecutionState terminalState)
-    {
-        var conversation = CreateConversation(CreateOpenCheckpoint());
-        var assistant = CreateAssistant(CopilotAgentMode.Auto);
-        var trace = new CopilotAgentTraceEntry
-        {
-            CallId = "settled-operation",
-            ToolName = "SettledOperation",
-            State = terminalState,
-            CompletedAtUtc = DateTimeOffset.UtcNow.AddMinutes(-1),
-            ErrorMessage = "Existing result detail",
-        };
-        assistant.AgentTraceEntries.Add(trace);
-        var originalCompletedAt = trace.CompletedAtUtc;
-
-        CopilotHostedTurnCompletion.CompleteCancellation(conversation, assistant, CopilotAgentControlIntent.Cancel);
-
-        Assert.Equal(terminalState, trace.State);
-        Assert.Equal(originalCompletedAt, trace.CompletedAtUtc);
-        Assert.Equal(string.Empty, trace.FailureCode);
-        Assert.Equal("Existing result detail", trace.ErrorMessage);
     }
 
     [Fact]

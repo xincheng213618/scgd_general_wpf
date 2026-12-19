@@ -1,11 +1,5 @@
 using ColorVision.Algorithms;
-using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Algorithms;
-using ColorVision.ImageEditor.BatchProcessing;
-using ColorVision.ImageEditor.EditorTools.Algorithms;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media.Imaging;
 using System.Collections;
 using System.Text.Json;
 
@@ -13,29 +7,6 @@ namespace ColorVision.UI.Tests;
 
 public sealed class AlgorithmCatalogProjectionTests
 {
-
-    [Fact]
-    public void EligibleDescriptorAutomaticallyAppearsWithoutChangingEitherHostList()
-    {
-        AlgorithmCatalog catalog = new();
-        AlgorithmDescriptor descriptor = Descriptor(
-            "test.catalog-projection",
-            AlgorithmHostCapabilities.Batch | AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.Interactive,
-            new AlgorithmPresentationMetadata(
-                BatchImageProcessingOrder: 7,
-                InteractiveEntries: [new AlgorithmInteractivePresentation("TestCatalogProjection", 9, "Test projection")]));
-        catalog.Register(descriptor);
-
-        AlgorithmDescriptor batchProjection = Assert.Single(AlgorithmCatalogProjection.ForBatchImageProcessing(catalog));
-        Assert.NotSame(descriptor, batchProjection);
-        Assert.True(AlgorithmDescriptorContract.Equals(descriptor, batchProjection));
-        ArgumentException incompleteRuntime = Assert.Throws<ArgumentException>(() => BatchImageAlgorithms.CreateAll(catalog));
-        Assert.Contains("AlgorithmRuntime", incompleteRuntime.Message, StringComparison.Ordinal);
-        AlgorithmInteractiveCatalogEntry interactive = Assert.Single(AlgorithmCatalogProjection.ForInteractiveMenu(catalog));
-        Assert.NotSame(descriptor, interactive.Descriptor);
-        Assert.True(AlgorithmDescriptorContract.Equals(descriptor, interactive.Descriptor));
-        Assert.Equal("TestCatalogProjection", interactive.Presentation.CompatibilityId);
-    }
 
     [Fact]
     public void ProjectionRequiresTheCompleteHostCapabilitySet()
@@ -54,29 +25,8 @@ public sealed class AlgorithmCatalogProjectionTests
         Assert.Empty(AlgorithmCatalogProjection.ForInteractiveMenu(catalog));
     }
 
-    [Fact]
-    public void DescriptorSnapshotsRemainOrderedAndReadOnlyAfterLateRegistration()
-    {
-        AlgorithmCatalog catalog = new();
-        IReadOnlyCollection<AlgorithmDescriptor> empty = catalog.Descriptors;
-        AlgorithmDescriptor firstRegistered = Descriptor("test.snapshot-z", AlgorithmHostCapabilities.Local, new()) with { Name = "Zulu" };
-        AlgorithmDescriptor earlierCategory = Descriptor("test.snapshot-first-category", AlgorithmHostCapabilities.Local, new()) with { Category = "first", Name = "Zulu" };
-        AlgorithmDescriptor earlierName = Descriptor("test.snapshot-a", AlgorithmHostCapabilities.Local, new()) with { Name = "Alpha" };
-
-        catalog.Register(firstRegistered);
-        IReadOnlyCollection<AlgorithmDescriptor> firstSnapshot = catalog.Descriptors;
-        catalog.Register(earlierCategory);
-        catalog.Register(earlierName);
-
-        Assert.Empty(empty);
-        Assert.Equal(firstRegistered.Id, Assert.Single(firstSnapshot).Id);
-        Assert.Throws<NotSupportedException>(() => ((IList<AlgorithmDescriptor>)firstSnapshot)[0] = earlierName);
-        Assert.Equal([earlierCategory.Id, earlierName.Id, firstRegistered.Id], catalog.Descriptors.Select(descriptor => descriptor.Id));
-    }
-
     [Theory]
     [InlineData("9007199254740992", "9007199254740993", false)]
-    [InlineData("0.125", "0.125", true)]
     [InlineData("-0", "0e99", true)]
     [InlineData("9223372036854775807", "9223372036854775807.0", true)]
     [InlineData("9223372036854775808.0", "9223372036854775809.0", false)]

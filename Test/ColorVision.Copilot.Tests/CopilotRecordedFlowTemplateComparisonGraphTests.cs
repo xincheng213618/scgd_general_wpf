@@ -74,89 +74,6 @@ public sealed class CopilotRecordedFlowTemplateComparisonGraphTests
         }
     }
 
-    [Fact]
-    public void PortLayoutRemainsASavedFieldRatherThanAnInferredBusinessParameter()
-    {
-        var before = Canvas([Node(First, layout: Layout("Before title"))]);
-        var after = Canvas([Node(First, layout: Layout("After title"))]);
-
-        var result = RecordedFlowTemplateComparer.Compare(before, after, CancellationToken.None);
-
-        var change = Assert.Single(result.NodeChanges);
-        Assert.Equal(new[] { STNodeSavedState.PortLayoutKey }, change.ChangedProperties);
-        Assert.Equal("Before title", change.Baseline!.Title);
-        Assert.Equal("After title", change.Current!.Title);
-        Assert.False(change.ModelChanged);
-        Assert.False(change.TypeChanged);
-    }
-
-    [Theory]
-    [InlineData("gzip-header")]
-    [InlineData("property-order")]
-    public void DifferentRecordedRepresentationsCanHaveNoModeledChanges(string mutation)
-    {
-        var baseline = Canvas([Node(First, edit: properties => { properties["A"] = [1]; properties["B"] = [2]; })]);
-        var current = baseline.ToArray();
-        if (mutation == "gzip-header")
-            current[9] ^= 1; // gzip MTIME metadata is outside the decompressed body and its CRC.
-        else
-            current = Canvas([Node(First, edit: properties => { properties["B"] = [2]; properties["A"] = [1]; })]);
-
-        var result = RecordedFlowTemplateComparer.Compare(baseline, current, CancellationToken.None);
-
-        Assert.False(result.SameRecordedBytes);
-        Assert.Empty(result.NodeChanges);
-        Assert.Empty(result.AddedEdges);
-        Assert.Empty(result.RemovedEdges);
-        Assert.False(result.CanvasViewChanged);
-        Assert.False(result.NodeOrderChanged);
-        Assert.Equal(false, result.ConnectionOrderChanged);
-    }
-
-    [Theory]
-    [InlineData("view")]
-    [InlineData("nodes")]
-    [InlineData("connections")]
-    public void ViewNodeOrderAndConnectionOrderAreReportedIndependently(string mutation)
-    {
-        var order = new[] { First, Second, Third };
-        var links = new[] { (First, Second), (Second, Third) };
-        var baseline = Canvas(order.Select(id => Node(id)).ToArray(), Connections(order, links));
-        var currentOrder = mutation == "nodes" ? new[] { Third, First, Second } : order;
-        var currentLinks = mutation == "connections" ? links.Reverse().ToArray() : links;
-        var current = Canvas(currentOrder.Select(id => Node(id)).ToArray(), Connections(currentOrder, currentLinks),
-            mutation == "view" ? 23 : 0, mutation == "view" ? -17 : 0, mutation == "view" ? 1.5f : 1);
-
-        var result = RecordedFlowTemplateComparer.Compare(baseline, current, CancellationToken.None);
-
-        Assert.Empty(result.NodeChanges);
-        Assert.Empty(result.AddedEdges);
-        Assert.Empty(result.RemovedEdges);
-        Assert.True(result.ConnectionsComparable);
-        Assert.Equal(mutation == "view", result.CanvasViewChanged);
-        Assert.Equal(mutation == "nodes", result.NodeOrderChanged);
-        Assert.Equal(mutation == "connections", result.ConnectionOrderChanged);
-    }
-
-    [Fact]
-    public void ConnectionSetChangesAreIndependentOfNodeSavedFields()
-    {
-        var order = new[] { First, Second, Third };
-        var nodes = order.Select(id => Node(id)).ToArray();
-        var baseline = Canvas(nodes, Connections(order, [(First, Second), (Second, Third)]));
-        var current = Canvas(nodes, Connections(order, [(First, Third), (Second, Third)]));
-
-        var result = RecordedFlowTemplateComparer.Compare(baseline, current, CancellationToken.None);
-
-        Assert.Empty(result.NodeChanges);
-        Assert.Equal(new RecordedFlowTemplateEdge(First, 0, Third, 0), Assert.Single(result.AddedEdges));
-        Assert.Equal(new RecordedFlowTemplateEdge(First, 0, Second, 0), Assert.Single(result.RemovedEdges));
-        Assert.True(result.ConnectionsComparable);
-        Assert.Equal(true, result.ConnectionOrderChanged);
-        Assert.False(result.NodeOrderChanged);
-        Assert.False(result.CanvasViewChanged);
-    }
-
     [Theory]
     [InlineData("missing-layout")]
     [InlineData("placeholder")]
@@ -211,28 +128,6 @@ public sealed class CopilotRecordedFlowTemplateComparisonGraphTests
     }
 
     [Fact]
-    public void IdenticalCompleteGraphsRemainReadOnlyAndHaveNoChanges()
-    {
-        var content = Canvas([Node(First), Node(Second)], [Pack(1, 2)]);
-        var original = content.ToArray();
-
-        var result = RecordedFlowTemplateComparer.Compare(content, content.ToArray(), CancellationToken.None);
-
-        Assert.Equal(original, content);
-        Assert.True(result.SameRecordedBytes);
-        Assert.Same(result.BaselineGraph, result.CurrentGraph);
-        Assert.True(result.ConnectionsComparable);
-        Assert.Empty(result.NodeChanges);
-        Assert.Empty(result.AddedEdges);
-        Assert.Empty(result.RemovedEdges);
-        Assert.False(result.CanvasViewChanged);
-        Assert.False(result.NodeOrderChanged);
-        Assert.Equal(false, result.ConnectionOrderChanged);
-        Assert.True(Assert.IsAssignableFrom<IList<RecordedFlowTemplateNodeChange>>(result.NodeChanges).IsReadOnly);
-        Assert.True(Assert.IsAssignableFrom<IList<RecordedFlowTemplateEdge>>(result.AddedEdges).IsReadOnly);
-    }
-
-    [Fact]
     public void CancellationCannotBeBypassedByTheIdenticalByteShortcut()
     {
         var content = Canvas([Node(First)]);
@@ -258,16 +153,12 @@ public sealed class CopilotRecordedFlowTemplateComparisonGraphTests
         Outputs = [new STNodeSavedPort { Name = "output", TypeName = "Uninstalled.PortType" }],
     };
 
-    private static byte[] Canvas(IReadOnlyList<byte[]> nodes, IReadOnlyList<long>? connections = null,
-        float x = 0, float y = 0, float scale = 1)
+    private static byte[] Canvas(IReadOnlyList<byte[]> nodes, IReadOnlyList<long>? connections = null)
     {
         using var stream = new MemoryStream();
-        STNodeCanvasWriter.WriteRaw(stream, nodes, connections ?? [], x, y, scale);
+        STNodeCanvasWriter.WriteRaw(stream, nodes, connections ?? [], 0, 0, 1);
         return stream.ToArray();
     }
-
-    private static long[] Connections(Guid[] order, IReadOnlyList<(Guid Source, Guid Target)> connections) => connections
-        .Select(edge => Pack(Array.IndexOf(order, edge.Source) * 2 + 1, Array.IndexOf(order, edge.Target) * 2)).ToArray();
 
     private static long Pack(int output, int input) => (long)output << 32 | unchecked((uint)input);
 

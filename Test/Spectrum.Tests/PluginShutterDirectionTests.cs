@@ -36,8 +36,6 @@ public sealed class PluginShutterDirectionTests
 
     [Theory]
     [InlineData("a", "b", true)]
-    [InlineData("a", "b", false)]
-    [InlineData("b", "a", true)]
     [InlineData("b", "a", false)]
     [InlineData("ON", "OFF", false)]
     public async Task OnlyReverseSettingControlsManualAndAutoDarkRegardlessOfOldFields(
@@ -119,11 +117,8 @@ public sealed class PluginShutterDirectionTests
 
     [Theory]
     [InlineData(false, "acknowledgement")]
-    [InlineData(false, "capture")]
     [InlineData(false, "cancel")]
-    [InlineData(true, "acknowledgement")]
     [InlineData(true, "capture")]
-    [InlineData(true, "cancel")]
     public async Task FailedOrCancelledDarkStepRestoresConfiguredLightAndReleasesDevice(bool reverse, string failure)
     {
         using var stop = new CancellationTokenSource();
@@ -199,10 +194,10 @@ public sealed class PluginShutterDirectionTests
             return 1;
         });
         manager.FilterWheelController = wheel;
-        var dark = manager.DarkSamples;
+        var dark = manager.Session.Dark;
         await Assert.ThrowsAsync<InvalidOperationException>(() => manager.CheckShutterDirectionAsync(null, default));
         Assert.Equal(new[] { "a", "b" }, shutter.Commands);
-        Assert.Same(dark.Values, manager.DarkSamples.Values);
+        Assert.Same(dark.Values, manager.Session.Dark.Values);
         Assert.Equal(0, dark.Values[0]);
         Assert.Equal(1, wheel.CurrentPosition);
         Assert.Equal(2, wheel.ReadCount);

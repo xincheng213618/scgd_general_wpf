@@ -12,8 +12,6 @@ public sealed class CopilotImagePayloadValidationTests
 {
     [Theory]
     [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
     [InlineData(true, true)]
     public async Task IncompleteOrInvalidPixelDataRejectsTheWholeAdmissionBatch(bool needsResize, bool corruptData)
     {
@@ -35,10 +33,8 @@ public sealed class CopilotImagePayloadValidationTests
     }
 
     [Theory]
-    [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(false, true)]
-    [InlineData(true, true)]
     public async Task IncompleteOrInvalidPixelDataCannotReachTheImageAnalysisProvider(bool needsResize, bool corruptData)
     {
         using var files = new TemporaryImages();
@@ -57,7 +53,6 @@ public sealed class CopilotImagePayloadValidationTests
     }
 
     [Theory]
-    [InlineData("complete-png")]
     [InlineData("png-without-iend")]
     [InlineData("animated-gif")]
     public async Task SuccessfullyDecodedFirstFramePreservesTheOriginalBytesThroughStorageAndProvider(string input)

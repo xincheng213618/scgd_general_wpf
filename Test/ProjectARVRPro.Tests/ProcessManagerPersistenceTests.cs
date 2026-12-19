@@ -513,29 +513,6 @@ public sealed class ProcessManagerPersistenceTests
         }));
     }
 
-    [Fact]
-    public void MoveMetaToIndexReordersActiveGroupAndKeepsSelection()
-    {
-        RunInTemporaryPersistenceDirectory(() =>
-        {
-            var manager = new ProcessManager();
-            ProcessGroup group = Assert.Single(manager.ProcessGroups);
-            var first = new ProcessMeta { Name = "First" };
-            var second = new ProcessMeta { Name = "Second" };
-            var third = new ProcessMeta { Name = "Third" };
-            group.ProcessMetas.Add(first);
-            group.ProcessMetas.Add(second);
-            group.ProcessMetas.Add(third);
-
-            Assert.True(manager.MoveMetaToIndex(first, 2, _ => true, out string? error), error);
-
-            Assert.Equal("Second,Third,First", string.Join(',', group.ProcessMetas.Select(meta => meta.Name)));
-            Assert.Same(first, manager.SelectedProcessMeta);
-            Assert.Equal("Second,Third,First", string.Join(',', new ProcessManager().ProcessMetas.Select(meta => meta.Name)));
-            Assert.False(manager.MoveMetaToIndex(first, 2, _ => throw new InvalidOperationException("No move to confirm."), out _));
-        });
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

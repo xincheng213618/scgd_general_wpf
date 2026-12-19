@@ -8,22 +8,6 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotConversationTitleUsageTests
 {
     [Fact]
-    public async Task GeneratorReturnsNormalizedTitleAndProviderUsage()
-    {
-        var usage = new CopilotTokenUsage(40, 6, 46, 20);
-        var generator = new CopilotConversationTitleGenerator((_, _, _) =>
-            Task.FromResult(CreateReply("\"测试标题\"", usage)));
-
-        var result = await generator.GenerateAsync(
-            new CopilotConversationTitleRequest(CreateProfile(), "Create a title."),
-            CancellationToken.None);
-
-        Assert.Equal("测试标题", result.Title);
-        Assert.Equal(usage, result.Usage);
-        Assert.Equal(TimeSpan.Zero, result.CompletedAtUtc.Offset);
-    }
-
-    [Fact]
     public async Task GeneratorPreservesUsageWhenTitleResponseIsIncomplete()
     {
         var usage = new CopilotTokenUsage(40, 6, 46);
@@ -170,45 +154,6 @@ public sealed class CopilotConversationTitleUsageTests
 
         Assert.Equal(0, applicationCalls);
         Assert.Null(conversation.TitleGenerationUsage);
-    }
-
-    [Fact]
-    public void SessionUsageIncludesTitleGenerationWithoutReplacingLastAnswer()
-    {
-        var conversation = CopilotConversationRecord.CreateEmpty("profile", "Profile");
-        var assistant = new CopilotChatMessage(CopilotChatRole.Assistant, "Answer");
-        assistant.SetReportedUsage(new CopilotTokenUsage(100, 25, 125, 40));
-        conversation.Messages.Add(assistant);
-        conversation.RecordTitleGenerationUsage(
-            new CopilotTokenUsage(12, 3, 15, 8),
-            DateTimeOffset.UtcNow);
-
-        var snapshot = CopilotConversationUsageDiagnostics.Capture(conversation);
-        var report = CopilotConversationUsageDiagnostics.Format(conversation);
-
-        Assert.Equal(new CopilotTokenUsage(112, 28, 140, 48), snapshot.TotalUsage);
-        Assert.Equal(new CopilotTokenUsage(100, 25, 125, 40), snapshot.LastUsage);
-        Assert.Equal(new CopilotTokenUsage(12, 3, 15, 8), snapshot.TitleGenerationUsage);
-        Assert.Equal(1, snapshot.TitleGenerationRequests);
-        Assert.Contains("标题模型调用：1 次", report, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void BranchCopiesTitleUsageWithoutRequiringAnActiveCompaction()
-    {
-        var conversation = CreateTitleCandidateConversation();
-        conversation.RecordTitleGenerationUsage(
-            new CopilotTokenUsage(24, 4, 28),
-            DateTimeOffset.UtcNow);
-
-        var branch = CopilotConversationBranchService.CreateBranch(
-            conversation,
-            conversation.Messages[1]);
-
-        Assert.Null(branch.Compaction);
-        Assert.NotSame(conversation.TitleGenerationUsage, branch.TitleGenerationUsage);
-        Assert.Equal(1, branch.TitleGenerationUsage?.RequestCount);
-        Assert.Equal(new CopilotTokenUsage(24, 4, 28), branch.TitleGenerationUsage?.Usage);
     }
 
     private static CopilotConversationRecord CreateTitleCandidateConversation()

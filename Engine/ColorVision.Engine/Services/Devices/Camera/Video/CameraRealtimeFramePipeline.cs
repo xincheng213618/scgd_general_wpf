@@ -61,7 +61,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
         private readonly RealtimeCameraOverlayVisual _overlayVisual;
         private readonly Dictionary<ImageView, CameraPreviewSession> _viewSessions = new();
         private readonly object _processorGate = new();
-        private readonly TimeProvider _clock;
         private readonly Func<Action<CameraFocusFrameResult>, CameraFocusFrameProcessor> _createFocusProcessor;
 
         private CameraFocusFrameProcessor? _processor;
@@ -77,10 +76,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
         private bool _showOverlayRoi = true;
         private volatile CameraPreviewGeometry _previewGeometry = new(Rect.Empty, RealtimeFramePresenter.TransformNone);
 
-        public CameraRealtimeFramePipeline(TimeProvider? clock = null,
-            Func<Action<CameraFocusFrameResult>, CameraFocusFrameProcessor>? createFocusProcessor = null)
+        public CameraRealtimeFramePipeline(Func<Action<CameraFocusFrameResult>, CameraFocusFrameProcessor>? createFocusProcessor = null)
         {
-            _clock = clock ?? TimeProvider.System;
             _createFocusProcessor = createFocusProcessor ?? (resultHandler => new CameraFocusFrameProcessor(resultHandler));
             _overlayVisual = new RealtimeCameraOverlayVisual(_config);
         }
@@ -130,7 +127,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
             imageView.Config.ClearProperties();
             imageView.Realtime.Reset();
             if (!preserveDisplayedFrameCount) Interlocked.Exchange(ref _displayedFrameCount, 0);
-            CameraPreviewSession session = new(imageView, _clock.GetTimestamp(), onArticulation, onFrameRateChanged, colorOrder);
+            CameraPreviewSession session = new(imageView, TimeProvider.System.GetTimestamp(), onArticulation, onFrameRateChanged, colorOrder);
             session.FrameDisplayedHandler = (_, _) =>
             {
                 if (ReferenceEquals(_session, session))
@@ -290,8 +287,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
         {
             if (!ReferenceEquals(session, _session)) return;
             Interlocked.Increment(ref session.FrameCount);
-            long now = _clock.GetTimestamp();
-            double elapsedSeconds = _clock.GetElapsedTime(Volatile.Read(ref session.FpsStartedAt), now).TotalSeconds;
+            long now = TimeProvider.System.GetTimestamp();
+            double elapsedSeconds = TimeProvider.System.GetElapsedTime(Volatile.Read(ref session.FpsStartedAt), now).TotalSeconds;
             if (elapsedSeconds < 1) return;
 
             double fps = Interlocked.Exchange(ref session.FrameCount, 0) / elapsedSeconds;

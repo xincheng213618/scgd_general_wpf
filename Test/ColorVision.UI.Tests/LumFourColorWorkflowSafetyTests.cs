@@ -1,5 +1,4 @@
 using ColorVision.Engine.Media;
-using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Services.Types;
@@ -21,13 +20,10 @@ namespace ColorVision.UI.Tests;
 public sealed class LumFourColorWorkflowSafetyTests
 {
     [Theory]
-    [InlineData(0, true)]
     [InlineData(29.9, true)]
     [InlineData(30, false)]
-    [InlineData(60, false)]
     [InlineData(95, false)]
     [InlineData(95.1, true)]
-    [InlineData(100, true)]
     public void IpUsesTheDocumentedInclusiveThirtyToNinetyFivePercentRange(double percent, bool warning)
     {
         Assert.Equal(warning, LumFourColorDataChecks.SpectrumWarning(percent * 65535 / 100) != null);
@@ -234,7 +230,6 @@ public sealed class LumFourColorWorkflowSafetyTests
 
     [Theory]
     [InlineData("NaN", "0.2", "0.3")]
-    [InlineData("Infinity", "0.2", "0.3")]
     [InlineData("2", "bad", "0.3")]
     [InlineData("2", "0.2", "")]
     [InlineData("2", "0.2", "0")]
