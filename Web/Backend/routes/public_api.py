@@ -7,7 +7,7 @@ This module handles /api/stats, /api/feedback, and analytics.
 
 from __future__ import annotations
 
-from flask import Blueprint, current_app, jsonify, request, session
+from flask import Blueprint, jsonify, request, session
 
 from context import MarketplaceContext
 from routes.artifact_delivery import deliver_artifact
@@ -343,11 +343,7 @@ def api_web_experience_event():
 
     if event is None:
         return jsonify({"accepted": True, "recorded": False}), 202
-    accepted = ctx.access_recorder.submit(
-        event,
-        db_path=ctx.active_db_path,
-        synchronous=bool(current_app.config.get("TESTING")),
-    )
+    accepted = ctx.access_recorder.submit(event, db_path=ctx.active_db_path)
     if not accepted:
         return jsonify({"error": "Analytics recorder is busy"}), 503
     return jsonify({"accepted": True, "recorded": True}), 202

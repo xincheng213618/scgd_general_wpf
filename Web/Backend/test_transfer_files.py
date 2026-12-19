@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import app as marketplace_app
+from test_frontend_spa import use_spa_fixture
 import transfer_files
 from werkzeug.serving import make_server
 from transfer_files import (
@@ -423,6 +424,7 @@ class TransferRouteTests(unittest.TestCase):
         marketplace_app.CONFIG = copy.deepcopy(marketplace_app.CONFIG)
         marketplace_app.CONFIG["storage_path"] = str(self.storage)
         marketplace_app.CONFIG["transfer_upload_dir"] = "Transfer"
+        marketplace_app.CONFIG["access_analytics_enabled"] = False
         marketplace_app.CONFIG["anonymous_transfer_upload_enabled"] = False
         marketplace_app.CONFIG["anonymous_transfer_max_bytes"] = 8
         marketplace_app.CONFIG["public_registration_enabled"] = True
@@ -457,6 +459,7 @@ class TransferRouteTests(unittest.TestCase):
         }
 
     def test_transfer_page_route_returns_spa(self):
+        use_spa_fixture(self, self.root)
         with self.client.get("/transfer", follow_redirects=False) as response:
             self.assertEqual(response.status_code, 200)
             self.assertIn("text/html", response.content_type)

@@ -23,7 +23,6 @@ namespace ColorVision.ImageEditor.BatchProcessing
     {
         private static readonly ILog Log = LogManager.GetLogger(typeof(BatchImageProcessingWindow));
         private readonly BatchImageProcessor _processor;
-        private readonly IReadOnlyList<BatchImageAlgorithmDefinition> _algorithms;
         private readonly BulkObservableCollection<BatchImageItem> _files = new();
         private CancellationTokenSource? _cancellationTokenSource;
         private CancellationTokenSource? _folderScanCancellation;
@@ -41,23 +40,15 @@ namespace ColorVision.ImageEditor.BatchProcessing
         }
 
         public BatchImageProcessingWindow(IReadOnlyList<BatchImageAlgorithmDefinition> algorithms)
-            : this(algorithms, LoadImageLoaders())
-        {
-        }
-
-        internal BatchImageProcessingWindow(
-            IReadOnlyList<BatchImageAlgorithmDefinition> algorithms,
-            IReadOnlyList<IBatchImageLoader> loaders)
         {
             ArgumentNullException.ThrowIfNull(algorithms);
-            ArgumentNullException.ThrowIfNull(loaders);
+            var loaders = LoadImageLoaders();
             InitializeComponent();
             this.ApplyCaption();
             DataContext = this;
 
             _processor = new BatchImageProcessor(loaders);
-            _algorithms = algorithms.ToArray();
-            AlgorithmComboBox.ItemsSource = _algorithms;
+            AlgorithmComboBox.ItemsSource = algorithms.ToArray();
             AlgorithmComboBox.SelectedIndex = 0;
 
             OutputFormatComboBox.ItemsSource = new[]
@@ -74,8 +65,6 @@ namespace ColorVision.ImageEditor.BatchProcessing
         }
 
         public ObservableCollection<BatchImageItem> Files => _files;
-
-        internal IReadOnlyList<BatchImageAlgorithmDefinition> Algorithms => _algorithms;
 
         /// <summary>Adds an already expanded input list without loading images or changing processing settings.</summary>
         public int AddPreparedInputs(IReadOnlyList<BatchImageItem> items)

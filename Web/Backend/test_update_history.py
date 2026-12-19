@@ -418,6 +418,7 @@ class UpdateHistoryTests(unittest.TestCase):
                 })
                 self.assertEqual(check.status_code, 200)
                 self.assertEqual(self.submit(self.event(), machine=name, key=key).status_code, 200)
+                self.assertTrue(self.ctx.access_recorder.flush())
                 for path in (ADMIN_PATH, REQUESTS_PATH):
                     response = self.client.get(
                         path, query_string={"machine": name, "page": "", "pageSize": ""}, headers=self.history_headers,
@@ -442,6 +443,7 @@ class UpdateHistoryTests(unittest.TestCase):
                 for path in (ADMIN_PATH, REQUESTS_PATH):
                     response = self.client.get(path, query_string={"machine": name}, headers=self.history_headers)
                     self.assertEqual(response.status_code, 400)
+        self.assertTrue(self.ctx.access_recorder.flush())
         by_id = self.client.get(REQUESTS_PATH, query_string={"machine": device}, headers=self.history_headers)
         self.assertEqual(by_id.status_code, 200)
         self.assertEqual(by_id.json["total"], 2)

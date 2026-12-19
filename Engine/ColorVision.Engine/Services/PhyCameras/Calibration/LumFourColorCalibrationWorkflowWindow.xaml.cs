@@ -10,7 +10,6 @@ using ColorVision.Engine.Templates.POI;
 using ColorVision.Themes;
 using Microsoft.Win32;
 using System;
-using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
@@ -34,26 +33,15 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
         private bool sourceFromTemplate;
         private bool busy;
         private bool replacing;
-        private readonly Func<string, Task<IReadOnlyList<LumFourColorRecentImage>>> queryRecentImages;
 
         private LumFourColorCalibrationSample? SelectedSample => SampleList.SelectedItem as LumFourColorCalibrationSample;
 
         public LumFourColorCalibrationWorkflowWindow(string? sourcePath = null)
-            : this(
-                ServiceManager.GetInstance().DeviceServices.OfType<DeviceCamera>().ToList(),
-                ServiceManager.GetInstance().DeviceServices.OfType<DeviceSpectrum>().ToList(),
-                sourcePath, ConfigService.Instance?.GetRequiredService<LumFourColorPoiOptions>())
         {
-        }
-
-        internal LumFourColorCalibrationWorkflowWindow(
-            IEnumerable<DeviceCamera> cameras,
-            IEnumerable<DeviceSpectrum> spectrums,
-            string? sourcePath = null, LumFourColorPoiOptions? options = null,
-            Func<string, Task<IReadOnlyList<LumFourColorRecentImage>>>? recentImages = null)
-        {
-            queryRecentImages = recentImages ?? LumFourColorRecentImages.QueryAsync;
-            poiOptions = options ?? new LumFourColorPoiOptions();
+            var devices = ServiceManager.GetInstance().DeviceServices;
+            var cameras = devices.OfType<DeviceCamera>().ToList();
+            var spectrums = devices.OfType<DeviceSpectrum>().ToList();
+            poiOptions = ConfigService.Instance?.GetRequiredService<LumFourColorPoiOptions>() ?? new LumFourColorPoiOptions();
             InitializeComponent();
             Width = Math.Min(Width, SystemParameters.WorkArea.Width * 0.96);
             Height = Math.Min(Height, SystemParameters.WorkArea.Height * 0.96);
@@ -65,8 +53,8 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
             this.ApplyCaption();
             SourcePathBox.Text = sourcePath ?? string.Empty;
             SampleList.ItemsSource = session.Samples;
-            CameraCombo.ItemsSource = cameras.ToList();
-            SpectrumCombo.ItemsSource = spectrums.ToList();
+            CameraCombo.ItemsSource = cameras;
+            SpectrumCombo.ItemsSource = spectrums;
             CameraCombo.SelectedIndex = CameraCombo.Items.Count == 1 ? 0 : -1;
             SpectrumCombo.SelectedIndex = SpectrumCombo.Items.Count == 1 ? 0 : -1;
             SetMode(LumFourColorCorrectionMode.MatlabRgbw);
@@ -399,7 +387,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
             SetBusy(true, "读取最近图像…");
             try
             {
-                var images = await queryRecentImages(camera.Config.Code);
+                var images = await LumFourColorRecentImages.QueryAsync(camera.Config.Code);
                 if (closed) return;
                 RecentImagesCombo.ItemsSource = images.Where(image => string.Equals(image.DeviceCode, camera.Config.Code, StringComparison.Ordinal)).ToArray();
                 RecentImagesCombo.SelectedIndex = -1;
@@ -579,9 +567,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
             }
         }
 
-        private async void ReplaceCurrent_Click(object sender, RoutedEventArgs e) => await ReplaceCurrentAsync(DisplayFlow.RestartColorVisionServicesAsync);
-
-        internal async Task ReplaceCurrentAsync(Func<Task> restartServices)
+        private async void ReplaceCurrent_Click(object sender, RoutedEventArgs e)
         {
             if (busy || correctedConfig == null || sourceSnapshot == null) return;
             replacing = true;
@@ -589,7 +575,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
             SetBusy(true, "正在替换文件并重启服务…");
             try
             {
-                var result = await LumFourColorCalibrationReplacement.ReplaceAndRestartAsync(sourceSnapshot, correctedConfig, restartServices);
+                var result = await LumFourColorCalibrationReplacement.ReplaceAndRestartAsync(sourceSnapshot, correctedConfig, DisplayFlow.RestartColorVisionServicesAsync);
                 // The old camera values were measured against the previous matrix, even if restarting failed.
                 ReloadSource();
                 BackupPathText.Text = LocalizedText.Format($"备份：{result.BackupPath}");

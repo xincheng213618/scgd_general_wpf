@@ -9,12 +9,9 @@ namespace ColorVision.Engine.Templates.Flow;
 public sealed class FlowTemplateManagerWindow : TemplateBrowserWindow
 {
     public FlowTemplateManagerWindow(TemplateFlow template, int selectedIndex = 0)
-        : this(template, selectedIndex, FlowTemplateCoverService.Shared) { }
-
-    internal FlowTemplateManagerWindow(TemplateFlow template, int selectedIndex, FlowTemplateCoverService coverService)
         : base(template, selectedIndex, new TemplateBrowserOptions(Properties.Resources.Flow, true,
             item => template.Save((TemplateModel<FlowParam>)item),
-            item => PostProcessManager.BindLegacyTemplatesBeforeRename((TemplateModel<FlowParam>)item)), coverService)
+            item => PostProcessManager.BindLegacyTemplatesBeforeRename((TemplateModel<FlowParam>)item)), FlowTemplateCoverService.Shared)
     {
         var unavailable = TemplateFlow.UnavailableLocalTemplates;
         if (unavailable.Count == 0)

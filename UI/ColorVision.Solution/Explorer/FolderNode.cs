@@ -45,7 +45,6 @@ namespace ColorVision.Solution.Explorer
         private Task _childrenLoadTask = Task.CompletedTask;
 
         public bool AreChildrenLoaded => _childrenLoaded;
-        internal bool AreChildrenLoading => _childrenLoading;
 
         public FolderNode(DirectoryInfo directoryInfo)
         {

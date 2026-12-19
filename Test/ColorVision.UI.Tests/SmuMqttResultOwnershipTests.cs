@@ -4,12 +4,11 @@ using ColorVision.Engine.Messages;
 using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.SMU;
-using ColorVision.Engine.Services.Devices.SMU.Configs;
 using ColorVision.Engine.Services.Devices.SMU.Dao;
-using ColorVision.Engine.Services.Devices.SMU.Local;
 using ColorVision.Engine.Services.Devices.SMU.Views;
 using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
+using ColorVision.Themes;
 using MQTTnet;
 using Newtonsoft.Json.Linq;
 using SqlSugar;
@@ -17,6 +16,7 @@ using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Threading.Channels;
+using System.Windows;
 using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
@@ -24,6 +24,26 @@ namespace ColorVision.UI.Tests;
 public sealed class SmuMqttResultOwnershipTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
+
+    internal static void ObserveResults(DeviceSMU owner, ChannelWriter<ViewResultSMU> results)
+    {
+        var resources = Application.Current.Resources.MergedDictionaries;
+        var theme = ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase)
+            .Select(uri => new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) }).ToArray();
+        foreach (var dictionary in theme) resources.Add(dictionary);
+        try
+        {
+            owner.ViewRegistration.IsVisible = true;
+            owner.View.ViewResults.CollectionChanged += (_, args) =>
+            {
+                if (args.NewItems?[0] is ViewResultSMU result) results.TryWrite(result);
+            };
+        }
+        finally
+        {
+            foreach (var dictionary in theme) resources.Remove(dictionary);
+        }
+    }
 
     [Fact]
     public async Task PointAndScanRefreshThePanelAndOnlyLiveSpectrumReceivesTheSelectedChannel()
@@ -314,7 +334,7 @@ public sealed class SmuMqttResultOwnershipTests
         internal MQTTSMU Service => Owner.DService;
         internal DeviceSpectrum CurrentSpectrum { get; }
         internal DeviceSpectrum DisposedSpectrum { get; }
-        internal List<ViewResultSMU> Presented { get; } = [];
+        internal IEnumerable<ViewResultSMU> Presented => Owner.View.ViewResults.Reverse();
         internal int Lookups;
         internal Action? BeforeLookup { get; set; }
         internal Version ServiceVersion { get; set; } = new(4, 0, 2, 115);
@@ -340,20 +360,15 @@ public sealed class SmuMqttResultOwnershipTests
             DisposedSpectrum = NewSpectrum(endpoint);
             SetField(DisposedSpectrum, "localDisposed", true);
 
-            var owner = (DeviceSMU)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSMU));
-            owner.SysResourceModel = new SysResourceModel { Code = _deviceCode };
-            owner.Config = new ConfigSMU { Code = _deviceCode, SendTopic = "test/smu/cmd", SubscribeTopic = "test/smu/status" };
-            owner.ResultDatabaseEndpoint = endpoint;
-            SetField(owner, "<DisplayConfig>k__BackingField", new DisplaySMUConfig { UseLocalSmu = false, IsUseLimitSigned = false });
-            SetField(owner, "<SmuBackend>k__BackingField", new SmuBackendState(false));
-            owner.DService = new MQTTSMU(owner, Control, () => [CurrentSpectrum, DisposedSpectrum],
-                () => ServiceVersion, (_, create) =>
-                {
-                    ViewResultSMU result = create();
-                    Presented.Add(result);
-                    _presentations.Writer.TryWrite(result);
-                });
-            Owner = owner;
+            Owner = new DeviceSMU(new() { Code = _deviceCode, Value = "{}" });
+            Owner.DService.Dispose();
+            Owner.Config.SendTopic = "test/smu/cmd";
+            Owner.Config.SubscribeTopic = "test/smu/status";
+            Owner.ResultDatabaseEndpoint = endpoint;
+            Owner.DisplayConfig.UseLocalSmu = false;
+            Owner.DisplayConfig.IsUseLimitSigned = false;
+            Owner.DService = new MQTTSMU(Owner, Control, () => [CurrentSpectrum, DisposedSpectrum], () => ServiceVersion);
+            ObserveResults(Owner, _presentations.Writer);
         }
 
         internal async Task ConnectAsync() => Assert.True(await Control.Connect().WaitAsync(Deadline));
@@ -452,7 +467,8 @@ public sealed class SmuMqttResultOwnershipTests
 
         public async ValueTask DisposeAsync()
         {
-            Service.Dispose();
+            WpfTestHost.Invoke(Owner.Dispose);
+            DisplayConfigManager.Instance.Configs.TryRemove(Owner.Code, out _);
             await Control.DisconnectAsyncClient().WaitAsync(Deadline);
             foreach (var device in new[] { CurrentSpectrum, DisposedSpectrum })
                 DisplayConfigManager.Instance.Configs.TryRemove(device.Code, out _);

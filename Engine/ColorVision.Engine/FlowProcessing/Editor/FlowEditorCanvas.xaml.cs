@@ -391,8 +391,6 @@ namespace ColorVision.Engine.FlowProcessing.Editor
                 advancedOptions: FlowNodePropertyMetadataProvider.GetInspectorOptions(IsListView)));
         }
 
-        internal bool IsShowingNodeDocumentation => _showNodeDocumentation;
-
         internal void ShowNodeDocumentation(bool showDocumentation)
         {
             bool changed = _showNodeDocumentation != showDocumentation;

@@ -26,7 +26,11 @@ ColorVision is a Windows WPF inspection platform. Use PowerShell from the reposi
 ## Verification
 
 - Check `Directory.Build.props` and the owning project for framework and platform. Keep strong-name signing when `ColorVision.snk` exists. For the main app use `dotnet build .\ColorVision\ColorVision.csproj -p:Platform=x64`. Full solution prerequisites and commands are in `docs/00-getting-started/prerequisites.md`.
-- Run the closest relevant build or tests per `docs/02-developer-guide/testing.md`. Resolve stale tests against verified production behavior and documented contracts. Keep managed, script, UI and performance tests local. Reserve `.github/workflows/dotnet.yml` for Release/x64 builds and delivery contracts.
+- Run the closest relevant build or tests per `docs/02-developer-guide/testing.md`. Keep managed, script, UI and performance tests local. Reserve `.github/workflows/dotnet.yml` for Release/x64 builds and delivery contracts.
+- During open-ended improvement work, separate the observed defect from the proposed fix. Check how the fix affects other callers before turning a new restriction into a regression test.
+- When a test conflicts with a requested change, identify the observable outcome and check it against the request, real callers, external contracts or a reproduced failure. Code, tests and docs from one decision count as one source.
+- Preserve behavior during refactors. For changed requirements, keep still-valid checks and update or remove obsolete assertions. Explain which behavior changed. Never add protocol fields, state or production branches solely to satisfy tests.
+- Keep a new regression test when it catches a distinct failure missed by existing coverage. Prefer observable results over private state or call counts unless the mechanism itself is a requirement.
 - Review the final diff. Report what you verified, blockers and gaps. Distinguish offline checks from hardware validation and delivery acceptance.
 
 ## Feedback

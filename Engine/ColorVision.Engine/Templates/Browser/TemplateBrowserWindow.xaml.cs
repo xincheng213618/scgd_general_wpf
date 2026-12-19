@@ -55,7 +55,6 @@ public partial class TemplateBrowserWindow : Window
     private Point dragStart;
     private TemplateBase? dragItem;
     internal FlowTemplateCoverService CoverService { get; }
-    internal Task PreviewTask { get; private set; } = Task.CompletedTask;
 
     internal TemplateBrowserWindow(ITemplate template, int selectedIndex, TemplateBrowserOptions options, FlowTemplateCoverService coverService, TemplateSetting? settings = null)
     {
@@ -447,7 +446,7 @@ public partial class TemplateBrowserWindow : Window
     private void RefreshPreview()
     {
         if (isClosed || !previewVisible) { PreviewContent.Cancel(); return; }
-        PreviewTask = PreviewContent.ShowAsync(Selected, CoverService);
+        _ = PreviewContent.ShowAsync(Selected, CoverService);
     }
 
     private async void Window_Closing(object? sender, CancelEventArgs e)

@@ -11,37 +11,6 @@ namespace ColorVision.Copilot
 {
     internal sealed class CopilotBackgroundShellProcessLauncher : ICopilotBackgroundShellProcessLauncher
     {
-        private readonly Func<Process, CopilotWindowsProcessJob?> _tryAssignProcessJob;
-        private readonly Func<Process, Task> _waitForExitAsync;
-        private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
-
-        public CopilotBackgroundShellProcessLauncher()
-            : this(CopilotWindowsProcessJob.TryAssign)
-        {
-        }
-
-        internal CopilotBackgroundShellProcessLauncher(
-            Func<Process, CopilotWindowsProcessJob?> tryAssignProcessJob)
-            : this(
-                tryAssignProcessJob,
-                static process => process.WaitForExitAsync(),
-                static (delay, cancellationToken) => Task.Delay(delay, cancellationToken))
-        {
-        }
-
-        internal CopilotBackgroundShellProcessLauncher(
-            Func<Process, CopilotWindowsProcessJob?> tryAssignProcessJob,
-            Func<Process, Task> waitForExitAsync,
-            Func<TimeSpan, CancellationToken, Task> delayAsync)
-        {
-            _tryAssignProcessJob = tryAssignProcessJob
-                ?? throw new ArgumentNullException(nameof(tryAssignProcessJob));
-            _waitForExitAsync = waitForExitAsync
-                ?? throw new ArgumentNullException(nameof(waitForExitAsync));
-            _delayAsync = delayAsync
-                ?? throw new ArgumentNullException(nameof(delayAsync));
-        }
-
         public async Task<ICopilotBackgroundShellProcess> StartAsync(
             CopilotShellProcessCommand command,
             CancellationToken cancellationToken)
@@ -55,16 +24,12 @@ namespace ColorVision.Copilot
                     command.WorkingDirectory,
                     CopilotShellProcessRunner.CreateEnvironmentVariables(command),
                     streamEncoding,
-                    _tryAssignProcessJob,
+                    CopilotWindowsProcessJob.TryAssign,
                     cancellationToken)
                 .ConfigureAwait(false);
             try
             {
-                return new CopilotBackgroundShellProcess(
-                    launchedProcess,
-                    command.Timeout,
-                    _waitForExitAsync,
-                    _delayAsync);
+                return new CopilotBackgroundShellProcess(launchedProcess, command.Timeout);
             }
             catch
             {
@@ -81,8 +46,6 @@ namespace ColorVision.Copilot
         private readonly CopilotSuspendedProcessLauncher _launchedProcess;
         private readonly StreamReader _standardOutputReader;
         private readonly StreamReader _standardErrorReader;
-        private readonly Func<Process, Task> _waitForExitAsync;
-        private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
         private readonly CancellationTokenSource _outputReadSource = new();
         private readonly BoundedOutput _standardOutput;
         private readonly BoundedOutput _standardError;
@@ -101,9 +64,7 @@ namespace ColorVision.Copilot
 
         internal CopilotBackgroundShellProcess(
             CopilotSuspendedProcessLauncher launchedProcess,
-            TimeSpan maximumLifetime,
-            Func<Process, Task> waitForExitAsync,
-            Func<TimeSpan, CancellationToken, Task> delayAsync)
+            TimeSpan maximumLifetime)
         {
             _launchedProcess = launchedProcess
                 ?? throw new ArgumentNullException(nameof(launchedProcess));
@@ -111,10 +72,6 @@ namespace ColorVision.Copilot
             _processJob = launchedProcess.ProcessJob;
             _standardOutputReader = launchedProcess.StandardOutput;
             _standardErrorReader = launchedProcess.StandardError;
-            _waitForExitAsync = waitForExitAsync
-                ?? throw new ArgumentNullException(nameof(waitForExitAsync));
-            _delayAsync = delayAsync
-                ?? throw new ArgumentNullException(nameof(delayAsync));
             ProcessId = _process.Id;
             ProcessTreeContained = true;
             _standardOutput = new BoundedOutput("stdout");
@@ -242,8 +199,8 @@ namespace ColorVision.Copilot
             using var lifetimeSource = new CancellationTokenSource();
             try
             {
-                var processExit = _waitForExitAsync(_process);
-                var lifetime = _delayAsync(maximumLifetime, lifetimeSource.Token);
+                var processExit = _process.WaitForExitAsync();
+                var lifetime = Task.Delay(maximumLifetime, lifetimeSource.Token);
                 if (await Task.WhenAny(processExit, lifetime).ConfigureAwait(false) == lifetime)
                 {
                     await lifetime.ConfigureAwait(false);

@@ -25,6 +25,7 @@ from pathlib import Path
 from unittest import mock
 
 import app as marketplace_app
+from test_frontend_spa import use_spa_fixture
 from routes.admin_api import ENDPOINT_SCOPES
 from services.artifact_index import get_full_releases_from_index, get_tool_index_snapshot, refresh_release_index
 from services.permission_service import ALL_PERMISSION_CODES
@@ -53,10 +54,12 @@ class ContractTestBase(unittest.TestCase):
         marketplace_app.CONFIG["upload_auth"] = {"username": "admin", "password": "secret"}
         marketplace_app.CONFIG["secret_key"] = "test-secret-key"
         marketplace_app.CONFIG["debug"] = False
+        marketplace_app.CONFIG["access_analytics_enabled"] = False
         marketplace_app.app.secret_key = "test-secret-key"
         marketplace_app.app.config["TESTING"] = True
         marketplace_app.app.config["MAX_CONTENT_LENGTH"] = marketplace_app.MAX_UPLOAD_SIZE_BYTES
         marketplace_app.init_db()
+        use_spa_fixture(self, self.root)
 
         self.client = marketplace_app.app.test_client()
 

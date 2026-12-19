@@ -14,6 +14,7 @@ from urllib.parse import urlsplit
 from unittest.mock import patch
 
 import app as marketplace_app
+from test_frontend_spa import use_spa_fixture
 from services.artifact_index import refresh_release_index
 from update_retention import prune_update_packages, repair_update_storage_layout
 
@@ -41,6 +42,7 @@ class MarketplaceAppTests(unittest.TestCase):
         }
         marketplace_app.CONFIG["secret_key"] = "test-secret-key"
         marketplace_app.CONFIG["debug"] = False
+        marketplace_app.CONFIG["access_analytics_enabled"] = False
         marketplace_app.app.secret_key = marketplace_app.CONFIG["secret_key"]
         marketplace_app.app.config["TESTING"] = True
         marketplace_app.app.config["MAX_CONTENT_LENGTH"] = marketplace_app.MAX_UPLOAD_SIZE_BYTES
@@ -836,6 +838,7 @@ class MarketplaceAppTests(unittest.TestCase):
         self.assertEqual(invalid.status_code, 400)
 
     def test_public_routes_serve_react_shell_without_template_content(self):
+        use_spa_fixture(self, self.root)
         self._create_changelog(
             """# CHANGELOG\n\n## [1.2.0.1] 2026.03.24\n\n1.新增插件市场\n2.优化下载中心\n3.重构更新逻辑\n\n## [1.1.0.1] 2026.03.01\n\n1.修复更新逻辑\n"""
         )

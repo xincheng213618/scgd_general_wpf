@@ -37,6 +37,7 @@ namespace ColorVision.UI.Tests;
 public sealed class SpectrumMqttResultQueueTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
+    private volatile int _resultThread;
 
     [Theory]
     [InlineData(false)]
@@ -295,13 +296,11 @@ public sealed class SpectrumMqttResultQueueTests
         IMqttClient transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
         var client = (SpectrumNdSelectionTests.CalibrationMqttClient)(object)transport;
         var control = new MQTTControl(transport);
-        int lookupThread = 0;
         int plots = 0;
-        using var posted = new ManualResetEventSlim();
         using var store = new SpectrumDatabase();
         using var spectrum = WpfTestHost.Invoke(() => new SpectrumScope(control, (_, id) =>
         {
-            Volatile.Write(ref lookupThread, Environment.CurrentManagedThreadId);
+            _resultThread = Environment.CurrentManagedThreadId;
             return new SpectumResultEntity { Id = id, IntTime = 14 };
         }, () => new Version(), _ => result => plots++, store.Endpoint));
         store.WriteSyntheticCalibration(spectrum.Device.Config);
@@ -310,34 +309,17 @@ public sealed class SpectrumMqttResultQueueTests
         try
         {
             MsgRecord capture = await SendSingleAsync(spectrum, client);
-            await WpfTestHost.Invoke(async () =>
+            await ReceiveBeforePresentationAsync(() => ReplySingleAsync(spectrum, client, capture, new JValue(31)), () =>
             {
-                Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
-                void OnOperationPosted(object? _, DispatcherHookEventArgs args)
-                {
-                    if (Environment.CurrentManagedThreadId == Volatile.Read(ref lookupThread) && args.Operation.Priority == DispatcherPriority.Normal)
-                        posted.Set();
-                }
-
-                dispatcher.Hooks.OperationPosted += OnOperationPosted;
-                try
-                {
-                    Task receive = Task.Run(() => ReplySingleAsync(spectrum, client, capture, new JValue(31)));
-                    // Hold the UI until the worker has posted the result, then change ownership before it can apply.
-                    Assert.True(posted.Wait(Deadline));
-                    if (switchToLocal)
-                        spectrum.Device.SpectrumBackend.SetPreference(true);
-                    else
-                        spectrum.Service.Dispose();
-                    await Dispatcher.Yield(DispatcherPriority.Background);
-                    await receive.WaitAsync(Deadline);
-                    Assert.Equal(0, plots);
-                    Assert.Equal(100d, spectrum.Device.DisplayConfig.IntTime);
-                }
-                finally
-                {
-                    dispatcher.Hooks.OperationPosted -= OnOperationPosted;
-                }
+                if (switchToLocal)
+                    spectrum.Device.SpectrumBackend.SetPreference(true);
+                else
+                    spectrum.Service.Dispose();
+            });
+            WpfTestHost.Invoke(() =>
+            {
+                Assert.Equal(0, plots);
+                Assert.Equal(100d, spectrum.Device.DisplayConfig.IntTime);
             });
         }
         finally { await control.DisconnectAsyncClient().WaitAsync(Deadline); }
@@ -385,11 +367,7 @@ public sealed class SpectrumMqttResultQueueTests
         var client = (SpectrumNdSelectionTests.CalibrationMqttClient)(object)transport;
         var control = new MQTTControl(transport);
         var hiddenResultApplied = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var decodeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseDecode = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var currentResultPresented = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         bool previousAutoRefresh = WpfTestHost.Invoke(() => ViewSpectrum.Config.AutoRefreshView);
-        var decodedIds = new ConcurrentQueue<int>();
         using var store = new SpectrumDatabase();
         string samples = store.WriteSamples(JsonConvert.SerializeObject("[1,2,3]"));
         using var spectrum = WpfTestHost.Invoke(() => new SpectrumScope(control, (_, id) => new SpectumResultEntity
@@ -397,16 +375,11 @@ public sealed class SpectrumMqttResultQueueTests
             Id = id, IntTime = 100 + id, fx = .3f, fy = .4f,
             fSpect1 = 500, fSpect2 = 502, fInterval = 1,
             fPL = "[9,9,9]", fPL_file_name = samples,
-        }, () => new Version(4, 0, 1, 105), device => device.CaptureLiveResultPresentation(), store.Endpoint, row =>
+        }, () => new Version(4, 0, 1, 105), device =>
         {
-            decodedIds.Enqueue(row.Id);
-            if (row.Id == 2)
-            {
-                decodeStarted.TrySetResult();
-                releaseDecode.Task.GetAwaiter().GetResult();
-            }
-            return new ViewResultSpectrum(row);
-        }));
+            _resultThread = Environment.CurrentManagedThreadId;
+            return device.CaptureLiveResultPresentation();
+        }, store.Endpoint));
         using var registration = WpfTestHost.Invoke(() =>
         {
             var view = new DockViewRegistration(() => new ViewSpectrum(spectrum.Device, deferInitialization: true), spectrum.Device.Code, isVisible: false);
@@ -422,9 +395,12 @@ public sealed class SpectrumMqttResultQueueTests
         Assert.True(await control.Connect().WaitAsync(Deadline));
         try
         {
-            await ReplyPersistedAsync(1);
-            await hiddenResultApplied.Task.WaitAsync(Deadline);
-            Assert.Empty(decodedIds);
+            // A hidden view must still receive the integration time when the sample file is inaccessible.
+            using (File.Open(samples, FileMode.Open, FileAccess.Read, FileShare.None))
+            {
+                await ReplyPersistedAsync(1);
+                await hiddenResultApplied.Task.WaitAsync(Deadline);
+            }
             Assert.Null(registration.Current);
 
             ViewSpectrum oldView = WpfTestHost.Invoke(() =>
@@ -432,11 +408,7 @@ public sealed class SpectrumMqttResultQueueTests
                 registration.IsVisible = true;
                 return (ViewSpectrum)registration.GetOrCreate();
             });
-            await ReplyPersistedAsync(2);
-            await decodeStarted.Task.WaitAsync(Deadline);
-
-            // This dispatcher operation must finish while the persisted sample loader is still blocked.
-            ViewSpectrum currentView = await oldView.Dispatcher.InvokeAsync(() =>
+            await ReceiveBeforePresentationAsync(() => ReplyPersistedAsync(2), () =>
             {
                 registration.IsVisible = false;
                 registration.IsVisible = true;
@@ -449,14 +421,14 @@ public sealed class SpectrumMqttResultQueueTests
                 ViewSpectrum.Config.AutoRefreshView = true;
                 view.AddViewResultSpectrum(new ViewResultSpectrum { Id = 99 });
                 ViewSpectrum.Config.AutoRefreshView = autoRefresh;
-                view.ViewResults.CollectionChanged += (_, _) => currentResultPresented.TrySetResult();
-                return view;
-            }).Task.WaitAsync(Deadline);
+            });
+            var currentView = Assert.IsType<ViewSpectrum>(registration.Current);
             Assert.NotSame(oldView, currentView);
 
-            releaseDecode.TrySetResult();
-            await client.ReplyAsync(spectrum.Service.SubscribeTopic, spectrum.Reply("GetData", 0, new JObject { ["MasterId"] = 3 }));
-            await currentResultPresented.Task.WaitAsync(Deadline);
+            // The queued result must already contain the original samples before the UI can run.
+            await ReceiveBeforePresentationAsync(
+                () => client.ReplyAsync(spectrum.Service.SubscribeTopic, spectrum.Reply("GetData", 0, new JObject { ["MasterId"] = 3 })),
+                () => store.WriteSamples("[7,8,9]"));
             WpfTestHost.Invoke(() =>
             {
                 Assert.Empty(oldView.ViewResults);
@@ -468,18 +440,41 @@ public sealed class SpectrumMqttResultQueueTests
                 Assert.True(result.DominantWavelengthColor.IsFrozen);
                 Assert.Equal(103d, spectrum.Device.DisplayConfig.IntTime);
             });
-            Assert.Equal([2, 3], decodedIds);
         }
         finally
         {
-            releaseDecode.TrySetResult();
             WpfTestHost.Invoke(() => ViewSpectrum.Config.AutoRefreshView = previousAutoRefresh);
             await control.DisconnectAsyncClient().WaitAsync(Deadline);
         }
 
         Task ReplyPersistedAsync(int id) => client.ReplyAsync(spectrum.Service.SubscribeTopic,
             spectrum.Reply("GetDataAuto", 102, new JObject { ["MasterId"] = id })).WaitAsync(Deadline);
+
     }
+
+    // Hold the dispatcher until the result worker posts its update, then change the view, owner or file.
+    private Task ReceiveBeforePresentationAsync(Func<Task> receive, Action beforePresentation) =>
+        WpfTestHost.Invoke(async () =>
+        {
+            using var posted = new ManualResetEventSlim();
+            Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
+            _resultThread = 0;
+            void OnPosted(object? _, DispatcherHookEventArgs args)
+            {
+                if (Environment.CurrentManagedThreadId == _resultThread) posted.Set();
+            }
+
+            dispatcher.Hooks.OperationPosted += OnPosted;
+            try
+            {
+                Task delivery = Task.Run(receive);
+                Assert.True(posted.Wait(Deadline));
+                beforePresentation();
+                await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+                await delivery.WaitAsync(Deadline);
+            }
+            finally { dispatcher.Hooks.OperationPosted -= OnPosted; }
+        });
 
     [Fact]
     public async Task SpectrumFlowPresentsTheMqttResultOnlyOnce()
@@ -600,8 +595,7 @@ public sealed class SpectrumMqttResultQueueTests
         public MQTTSpectrum Service { get; }
 
         public SpectrumScope(MQTTControl control, Func<MySqlConnectedEndpoint, int, SpectumResultEntity?> lookup, Func<Version> version,
-            Func<DeviceSpectrum, Action<ViewResultSpectrum>?> capturePresentation, MySqlConnectedEndpoint endpoint,
-            Func<SpectumResultEntity, ViewResultSpectrum>? materialize = null)
+            Func<DeviceSpectrum, Action<ViewResultSpectrum>?> capturePresentation, MySqlConnectedEndpoint endpoint)
         {
             string code = $"SPECTRUM.TEST.{Guid.NewGuid():N}";
             Device = (DeviceSpectrum)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSpectrum));
@@ -612,7 +606,7 @@ public sealed class SpectrumMqttResultQueueTests
                 .SetValue(Device, new SpectrumBackendState(false));
             typeof(DeviceSpectrum).GetField("correctionMeasurementGate", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(Device, new SemaphoreSlim(1, 1));
-            Service = Device.DService = new MQTTSpectrum(Device, control, lookup, version, capturePresentation, materialize);
+            Service = Device.DService = new MQTTSpectrum(Device, control, lookup, version, capturePresentation);
         }
 
         public MsgReturn Reply(string eventName, int code, JObject data) => new()

@@ -8,12 +8,14 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import app as marketplace_app
+from test_frontend_spa import use_spa_fixture
 
 
 class WebLoginTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)
+        use_spa_fixture(self, self.root)
         self.storage = self.root / "storage"
         self.storage.mkdir()
 
@@ -24,6 +26,7 @@ class WebLoginTests(unittest.TestCase):
         marketplace_app.STORAGE = self.storage
         marketplace_app.DB_PATH = self.root / "marketplace.db"
         marketplace_app.CONFIG = copy.deepcopy(marketplace_app.CONFIG)
+        marketplace_app.CONFIG["access_analytics_enabled"] = False
         marketplace_app.CONFIG["storage_path"] = str(self.storage)
         marketplace_app.CONFIG["upload_auth"] = {"username": "tester", "password": "secret123"}
         marketplace_app.CONFIG["secret_key"] = "test-secret-key"
@@ -135,6 +138,7 @@ class AdminPublishRouteAuthTests(unittest.TestCase):
         marketplace_app.STORAGE = self.storage
         marketplace_app.DB_PATH = self.root / "marketplace.db"
         marketplace_app.CONFIG = copy.deepcopy(marketplace_app.CONFIG)
+        marketplace_app.CONFIG["access_analytics_enabled"] = False
         marketplace_app.CONFIG["storage_path"] = str(self.storage)
         marketplace_app.CONFIG["upload_auth"] = {"username": "tester", "password": "secret123"}
         marketplace_app.CONFIG["secret_key"] = "test-secret-key"
@@ -159,6 +163,7 @@ class AdminPublishRouteAuthTests(unittest.TestCase):
         self.assertIn("next=%2Fadmin%2Fpublish", location)
 
     def test_admin_publish_accessible_after_login(self):
+        use_spa_fixture(self, self.root)
         self.client.post("/login", data={"username": "tester", "password": "secret123"})
         with self.client.get("/admin/publish") as resp:
             self.assertEqual(resp.status_code, 200)
@@ -181,6 +186,7 @@ class CVWSUploadPageTests(unittest.TestCase):
         marketplace_app.STORAGE = self.storage
         marketplace_app.DB_PATH = self.root / "marketplace.db"
         marketplace_app.CONFIG = copy.deepcopy(marketplace_app.CONFIG)
+        marketplace_app.CONFIG["access_analytics_enabled"] = False
         marketplace_app.CONFIG["storage_path"] = str(self.storage)
         marketplace_app.CONFIG["upload_auth"] = {"username": "tester", "password": "secret123"}
         marketplace_app.CONFIG["secret_key"] = "test-secret-key"
@@ -479,6 +485,7 @@ class CVWSAPICompatTests(unittest.TestCase):
         marketplace_app.STORAGE = self.storage
         marketplace_app.DB_PATH = self.root / "marketplace.db"
         marketplace_app.CONFIG = copy.deepcopy(marketplace_app.CONFIG)
+        marketplace_app.CONFIG["access_analytics_enabled"] = False
         marketplace_app.CONFIG["storage_path"] = str(self.storage)
         marketplace_app.CONFIG["upload_auth"] = {"username": "tester", "password": "secret123"}
         marketplace_app.app.secret_key = "test-secret-key"

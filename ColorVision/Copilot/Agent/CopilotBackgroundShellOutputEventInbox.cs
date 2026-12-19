@@ -58,27 +58,6 @@ namespace ColorVision.Copilot
         private readonly object _syncRoot = new();
         private readonly Dictionary<string, ConversationInbox> _conversations =
             new(StringComparer.Ordinal);
-        private readonly Func<DateTimeOffset> _utcNow;
-
-        public CopilotBackgroundShellOutputEventInbox()
-            : this(() => DateTimeOffset.UtcNow)
-        {
-        }
-
-        internal CopilotBackgroundShellOutputEventInbox(
-            Func<DateTimeOffset> utcNow)
-        {
-            _utcNow = utcNow ?? throw new ArgumentNullException(nameof(utcNow));
-        }
-
-        internal int PendingEventCount
-        {
-            get
-            {
-                lock (_syncRoot)
-                    return _conversations.Values.Sum(item => item.Events.Count);
-            }
-        }
 
         public bool TryEnqueue(
             CopilotBackgroundShellOutputMonitorEventArgs? eventArgs)
@@ -95,7 +74,7 @@ namespace ColorVision.Copilot
                 return false;
             }
 
-            var now = _utcNow();
+            var now = DateTimeOffset.UtcNow;
             lock (_syncRoot)
             {
                 PruneExpired(now);
@@ -180,7 +159,7 @@ namespace ColorVision.Copilot
 
             lock (_syncRoot)
             {
-                PruneExpired(_utcNow());
+                PruneExpired(DateTimeOffset.UtcNow);
                 if (!_conversations.Remove(
                         normalizedConversationId,
                         out var conversation))
@@ -215,7 +194,7 @@ namespace ColorVision.Copilot
             if (events.Count == 0)
                 return;
 
-            var now = _utcNow();
+            var now = DateTimeOffset.UtcNow;
             var oldestRetainedAtUtc = now - Retention;
             var returnedEvents = events
                 .Where(item =>

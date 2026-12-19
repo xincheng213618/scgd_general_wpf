@@ -113,7 +113,7 @@ def register_update_request_tracking(app, ctx):
                 now.isoformat(), day, source, device, name, component, component_id, kind,
                 client_version, target_version, status, report_ip,
             )
-            ctx.access_recorder.submit(event, db_path=ctx.active_db_path, synchronous=bool(app.testing))
+            ctx.access_recorder.submit(event, db_path=ctx.active_db_path)
         except Exception:
             app.logger.warning("Could not record an update request", exc_info=True)
         return response

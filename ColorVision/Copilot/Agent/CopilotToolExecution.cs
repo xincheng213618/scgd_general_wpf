@@ -17,7 +17,6 @@ namespace ColorVision.Copilot
         private static readonly TimeSpan DefaultHookPhaseTimeout = TimeSpan.FromSeconds(5);
         private static readonly TimeSpan MaximumHookPhaseTimeout = TimeSpan.FromSeconds(30);
         private static readonly TimeSpan DefaultProgressInterval = TimeSpan.FromSeconds(5);
-        private static readonly TimeSpan MaximumProgressInterval = TimeSpan.FromMinutes(1);
         private static readonly TimeSpan MinimumStructuredProgressInterval = TimeSpan.FromMilliseconds(250);
         private static readonly ICopilotToolExecutionHook BuiltInWriteToolPolicyHook = new CopilotWriteToolPolicyHook();
         private const string BuiltInWriteToolPolicySourceId = "builtin:write-tool-policy";
@@ -32,7 +31,6 @@ namespace ColorVision.Copilot
         private readonly CopilotToolExecutionGate _executionGate;
         private readonly SemaphoreSlim _preExecutionGate = new(1, 1);
         private readonly TimeSpan _hookPhaseTimeout;
-        private readonly TimeSpan _progressInterval;
 
         public CopilotToolExecutor(
             IEnumerable<ICopilotToolExecutionHook>? hooks = null,
@@ -42,8 +40,7 @@ namespace ColorVision.Copilot
                 hooks == null ? CopilotToolExecutionHookRegistry.Shared : null,
                 hooks,
                 utcNow,
-                hookPhaseTimeout,
-                DefaultProgressInterval)
+                hookPhaseTimeout)
         {
         }
 
@@ -55,22 +52,7 @@ namespace ColorVision.Copilot
                 hookRegistry ?? throw new ArgumentNullException(nameof(hookRegistry)),
                 hooks: null,
                 utcNow,
-                hookPhaseTimeout,
-                DefaultProgressInterval)
-        {
-        }
-
-        internal CopilotToolExecutor(
-            IEnumerable<ICopilotToolExecutionHook>? hooks,
-            Func<DateTimeOffset>? utcNow,
-            TimeSpan? hookPhaseTimeout,
-            TimeSpan progressInterval)
-            : this(
-                hooks == null ? CopilotToolExecutionHookRegistry.Shared : null,
-                hooks,
-                utcNow,
-                hookPhaseTimeout,
-                progressInterval)
+                hookPhaseTimeout)
         {
         }
 
@@ -78,8 +60,7 @@ namespace ColorVision.Copilot
             CopilotToolExecutionHookRegistry? hookRegistry,
             IEnumerable<ICopilotToolExecutionHook>? hooks,
             Func<DateTimeOffset>? utcNow,
-            TimeSpan? hookPhaseTimeout,
-            TimeSpan progressInterval)
+            TimeSpan? hookPhaseTimeout)
         {
             _hookRegistry = hookRegistry;
             _fixedHooks = (hooks ?? Enumerable.Empty<ICopilotToolExecutionHook>())
@@ -94,9 +75,6 @@ namespace ColorVision.Copilot
                     nameof(hookPhaseTimeout),
                     $"Tool hook phase timeout must be greater than zero and no longer than {MaximumHookPhaseTimeout.TotalSeconds:0} seconds.");
             }
-            ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(progressInterval, TimeSpan.Zero);
-            ArgumentOutOfRangeException.ThrowIfGreaterThan(progressInterval, MaximumProgressInterval);
-            _progressInterval = progressInterval;
         }
 
         public async Task<CopilotToolExecutionOutcome> ExecuteAsync(

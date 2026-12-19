@@ -11,19 +11,6 @@ namespace ColorVision.Solution.Workspace
     /// </summary>
     public class MenuResetLayout : MenuItemBase, IHotKey
     {
-        private readonly Func<bool> _confirmReset;
-        private readonly Action _resetLayout;
-
-        public MenuResetLayout() : this(
-            () => WorkspaceManager.LayoutManager != null && ConfirmResetLayout(),
-            () => WorkspaceManager.LayoutManager?.ResetLayout()) { }
-
-        internal MenuResetLayout(Func<bool> confirmReset, Action resetLayout)
-        {
-            _confirmReset = confirmReset;
-            _resetLayout = resetLayout;
-        }
-
         public override string OwnerGuid => MenuItemConstants.View;
         public override string Header => Resources.MenuResetLayout;
         public override int Order => 102;
@@ -35,7 +22,8 @@ namespace ColorVision.Solution.Workspace
 
         public override void Execute()
         {
-            if (_confirmReset()) _resetLayout();
+            if (WorkspaceManager.LayoutManager != null && ConfirmResetLayout())
+                WorkspaceManager.LayoutManager?.ResetLayout();
         }
 
         // Startup recovery calls the layout manager directly without a prompt.

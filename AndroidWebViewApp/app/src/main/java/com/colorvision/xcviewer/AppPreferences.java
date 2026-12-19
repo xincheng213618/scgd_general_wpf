@@ -313,12 +313,6 @@ final class AppPreferences {
         return profile != null && !profile.revoked;
     }
 
-    boolean isActiveOperationsProfile(String hostId) {
-        OperationsProfileRegistry.Profile profile = activeOperationsProfile();
-        return profile != null && !profile.revoked
-                && OperationsTargetPolicy.isSameTarget(hostId, profile.hostId);
-    }
-
     Runnable observeOperationsProfiles(Runnable onChanged) {
         SharedPreferences.OnSharedPreferenceChangeListener listener = (source, key) -> {
             if (KEY_OPERATIONS_PROFILES.equals(key)) {

@@ -11,6 +11,7 @@ from pathlib import Path
 from unittest.mock import Mock, patch
 
 import app as marketplace_app
+from test_frontend_spa import use_spa_fixture
 from db_cache import CacheManager
 from services.artifact_index import get_full_releases_from_index, get_tool_index_snapshot
 from services.update_catalog import read_update_catalog
@@ -34,6 +35,7 @@ class ArtifactIndexTests(unittest.TestCase):
         marketplace_app.STORAGE = self.storage
         marketplace_app.DB_PATH = self.root / "marketplace.db"
         marketplace_app.CONFIG = copy.deepcopy(marketplace_app.CONFIG)
+        marketplace_app.CONFIG["access_analytics_enabled"] = False
         marketplace_app.CONFIG["storage_path"] = str(self.storage)
         marketplace_app.CONFIG["upload_auth"] = {"username": "tester", "password": "secret"}
         marketplace_app.CONFIG["secret_key"] = "test-secret-key"
@@ -996,6 +998,7 @@ class SecurityTests(unittest.TestCase):
         marketplace_app.STORAGE = self.storage
         marketplace_app.DB_PATH = self.root / "marketplace.db"
         marketplace_app.CONFIG = copy.deepcopy(marketplace_app.CONFIG)
+        marketplace_app.CONFIG["access_analytics_enabled"] = False
         marketplace_app.CONFIG["storage_path"] = str(self.storage)
         marketplace_app.CONFIG["upload_auth"] = {"username": "tester", "password": "secret"}
         marketplace_app.CONFIG["secret_key"] = "test-secret-key"
@@ -1334,6 +1337,7 @@ class HomepageIndexTests(unittest.TestCase):
         marketplace_app.STORAGE = self.storage
         marketplace_app.DB_PATH = self.root / "marketplace.db"
         marketplace_app.CONFIG = copy.deepcopy(marketplace_app.CONFIG)
+        marketplace_app.CONFIG["access_analytics_enabled"] = False
         marketplace_app.CONFIG["storage_path"] = str(self.storage)
         marketplace_app.CONFIG["upload_auth"] = {"username": "tester", "password": "secret"}
         marketplace_app.CONFIG["secret_key"] = "test-secret-key"
@@ -1401,6 +1405,7 @@ class UploadIndexRefreshTests(unittest.TestCase):
         marketplace_app.STORAGE = self.storage
         marketplace_app.DB_PATH = self.root / "marketplace.db"
         marketplace_app.CONFIG = copy.deepcopy(marketplace_app.CONFIG)
+        marketplace_app.CONFIG["access_analytics_enabled"] = False
         marketplace_app.CONFIG["storage_path"] = str(self.storage)
         marketplace_app.CONFIG["upload_auth"] = {"username": "tester", "password": "secret"}
         marketplace_app.CONFIG["secret_key"] = "test-secret-key"
@@ -1565,6 +1570,7 @@ class BrowsePaginationTests(unittest.TestCase):
         marketplace_app.STORAGE = self.storage
         marketplace_app.DB_PATH = self.root / "marketplace.db"
         marketplace_app.CONFIG = copy.deepcopy(marketplace_app.CONFIG)
+        marketplace_app.CONFIG["access_analytics_enabled"] = False
         marketplace_app.CONFIG["storage_path"] = str(self.storage)
         marketplace_app.CONFIG["upload_auth"] = {"username": "tester", "password": "secret"}
         marketplace_app.CONFIG["secret_key"] = "test-secret-key"
@@ -1847,6 +1853,7 @@ class AuthIntegrationTests(unittest.TestCase):
         marketplace_app.STORAGE = self.storage
         marketplace_app.DB_PATH = self.root / "marketplace.db"
         marketplace_app.CONFIG = copy.deepcopy(marketplace_app.CONFIG)
+        marketplace_app.CONFIG["access_analytics_enabled"] = False
         marketplace_app.CONFIG["storage_path"] = str(self.storage)
         marketplace_app.CONFIG["upload_auth"] = {"username": "tester", "password": "secret"}
         marketplace_app.CONFIG["secret_key"] = "test-secret-key"
@@ -1871,6 +1878,7 @@ class AuthIntegrationTests(unittest.TestCase):
         return {"Authorization": f"Basic {token}"}
 
     def test_login_page_renders(self):
+        use_spa_fixture(self, self.root)
         with self.client.get("/login") as response:
             self.assertEqual(response.status_code, 200)
             self.assertIn('<div id="root">', response.get_data(as_text=True))

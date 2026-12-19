@@ -161,7 +161,8 @@ public final class OperationsRemoteTaskInstrumentedTest {
                 assertTrue("Relay authorization loss should offer connection recovery",
                         OperationsInstrumentedViews.awaitText(original, "连接恢复"));
                 assertTrue("The paired computer was lost after an untrusted relay error",
-                        preferences.isActiveOperationsProfile(hostId));
+                        preferences.hasOperationsProfile());
+                assertEquals(hostId, preferences.getOperationsHostId());
 
                 instrumentation.runOnMainSync(original::recreate);
                 OperationsActivity restored = resumes.poll(7L, TimeUnit.SECONDS);
@@ -174,7 +175,8 @@ public final class OperationsRemoteTaskInstrumentedTest {
                         OperationsInstrumentedViews.awaitText(restored,
                                 "显示或还原当前电脑的 ColorVision 主窗口"));
                 instrumentation.runOnMainSync(() -> assertTitle(restored, "运维工具"));
-                assertTrue(preferences.isActiveOperationsProfile(hostId));
+                assertTrue(preferences.hasOperationsProfile());
+                assertEquals(hostId, preferences.getOperationsHostId());
                 relay.checkFailure();
             } finally {
                 instrumentation.runOnMainSync(() -> {

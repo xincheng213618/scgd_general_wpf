@@ -35,8 +35,6 @@ namespace ColorVision.Copilot
 
         public CopilotToolInputSchema InputSchema => CopilotSharedCapabilityCatalog.ReadAllowedFile.AgentInputSchema;
 
-        internal int MaximumReadCharacters => _maximumReadCharacters;
-
         public bool IsAvailable(CopilotAgentRequest request)
         {
             return request != null

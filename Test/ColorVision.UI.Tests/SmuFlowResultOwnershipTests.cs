@@ -2,10 +2,9 @@ using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.MQTT;
+using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.SMU;
-using ColorVision.Engine.Services.Devices.SMU.Configs;
 using ColorVision.Engine.Services.Devices.SMU.Dao;
-using ColorVision.Engine.Services.Devices.SMU.Local;
 using ColorVision.Engine.Services.Devices.SMU.Views;
 using FlowEngineLib;
 using FlowEngineLib.Base;
@@ -19,7 +18,6 @@ using ST.Library.UI.NodeContainer;
 using ST.Library.UI.NodeEditor;
 using System.IO;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Threading.Channels;
 
 namespace ColorVision.UI.Tests;
@@ -135,12 +133,13 @@ public sealed class SmuFlowResultOwnershipTests
             string deviceCode = $"SMU.FLOW.TEST.{Guid.NewGuid():N}";
             node.DeviceCode = deviceCode;
             if (node is SMUSweepModelNode template) template.ModelName = "ServerTemplate";
-            Owner = (DeviceSMU)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSMU));
-            Owner.SysResourceModel = new SysResourceModel { Id = 1, Code = deviceCode };
-            Owner.Config = new ConfigSMU { Code = deviceCode, SendTopic = node.GetSendTopic(), SubscribeTopic = node.GetRecvTopic() };
-            SetField("<DisplayConfig>k__BackingField", new DisplaySMUConfig());
-            SetField("<SmuBackend>k__BackingField", new SmuBackendState(false));
-            Owner.DService = new MQTTSMU(Owner, control, () => [], () => serviceVersion, (_, create) => presented.Writer.TryWrite(create()));
+            Owner = new DeviceSMU(new() { Id = 1, Code = deviceCode, Value = "{}" });
+            Owner.DService.Dispose();
+            Owner.Config.SendTopic = node.GetSendTopic();
+            Owner.Config.SubscribeTopic = node.GetRecvTopic();
+            Owner.DisplayConfig.UseLocalSmu = false;
+            Owner.DService = new MQTTSMU(Owner, control, () => [], () => serviceVersion);
+            SmuMqttResultOwnershipTests.ObserveResults(Owner, presented.Writer);
             node.RemoteResultBinderOverride = RemoteDeviceFlowResult.CreateBinder(() => [Owner]);
             Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(node.GetAllInputOptions()[0], false));
             Assert.Equal(ConnectionStatus.Connected, node.GetAllOutputOptions()[0].ConnectOption(end.m_in_start, false));
@@ -177,11 +176,10 @@ public sealed class SmuFlowResultOwnershipTests
 
         internal Task<ViewResultSMU> ReadAsync() => presented.Reader.ReadAsync().AsTask().WaitAsync(Deadline);
 
-        private void SetField(string name, object value) => typeof(DeviceSMU).GetField(name, BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(Owner, value);
-
         public void Dispose()
         {
-            Owner.DService.Dispose();
+            Owner.Dispose();
+            DisplayConfigManager.Instance.Configs.TryRemove(Owner.Code, out _);
             engine.Dispose();
             graph.Dispose();
         }

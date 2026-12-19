@@ -26,36 +26,17 @@ namespace ColorVision.Copilot
 
         private readonly object _disposeLock = new();
         private readonly IReadOnlyList<IAsyncDisposable> _resources;
-        private readonly TimeSpan _disposalTimeout;
-        private readonly TimeSpan _resourceDisposalTimeout;
         private Task? _disposeTask;
 
         public CopilotExternalToolLease(
             IReadOnlyList<ICopilotTool>? tools = null,
             IReadOnlyList<string>? diagnostics = null,
             IReadOnlyList<IAsyncDisposable>? resources = null)
-            : this(
-                tools,
-                diagnostics,
-                resources,
-                DefaultDisposalTimeout,
-                DefaultResourceDisposalTimeout)
-        {
-        }
-
-        internal CopilotExternalToolLease(
-            IReadOnlyList<ICopilotTool>? tools,
-            IReadOnlyList<string>? diagnostics,
-            IReadOnlyList<IAsyncDisposable>? resources,
-            TimeSpan disposalTimeout,
-            TimeSpan resourceDisposalTimeout)
         {
             Tools = Array.AsReadOnly((tools ?? Array.Empty<ICopilotTool>()).ToArray());
             Diagnostics = Array.AsReadOnly((diagnostics ?? Array.Empty<string>()).ToArray());
             _resources = resources?.Where(resource => resource != null).ToArray()
                 ?? Array.Empty<IAsyncDisposable>();
-            _disposalTimeout = ValidateTimeout(disposalTimeout, nameof(disposalTimeout));
-            _resourceDisposalTimeout = ValidateTimeout(resourceDisposalTimeout, nameof(resourceDisposalTimeout));
         }
 
         public IReadOnlyList<ICopilotTool> Tools { get; }
@@ -69,8 +50,8 @@ namespace ColorVision.Copilot
             {
                 disposeTask = _disposeTask ??= DisposeResourcesAsync(
                     _resources,
-                    _disposalTimeout,
-                    _resourceDisposalTimeout);
+                    DefaultDisposalTimeout,
+                    DefaultResourceDisposalTimeout);
             }
             return new ValueTask(disposeTask);
         }

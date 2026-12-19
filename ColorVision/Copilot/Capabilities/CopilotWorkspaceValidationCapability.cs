@@ -434,19 +434,6 @@ namespace ColorVision.Copilot
     internal sealed class CopilotWorkspaceValidationProcessRunner : ICopilotWorkspaceValidationRunner
     {
         private const int MaxStreamCharacters = 32_768;
-        private readonly Func<Process, CopilotWindowsProcessJob?> _tryAssignProcessJob;
-
-        public CopilotWorkspaceValidationProcessRunner()
-            : this(CopilotWindowsProcessJob.TryAssign)
-        {
-        }
-
-        internal CopilotWorkspaceValidationProcessRunner(
-            Func<Process, CopilotWindowsProcessJob?> tryAssignProcessJob)
-        {
-            _tryAssignProcessJob = tryAssignProcessJob
-                ?? throw new ArgumentNullException(nameof(tryAssignProcessJob));
-        }
 
         public async Task<CopilotWorkspaceValidationProcessResult> RunAsync(
             CopilotWorkspaceValidationCommand command,
@@ -460,7 +447,7 @@ namespace ColorVision.Copilot
                     command.WorkingDirectory,
                     CreateEnvironmentVariables(command),
                     Encoding.UTF8,
-                    _tryAssignProcessJob,
+                    CopilotWindowsProcessJob.TryAssign,
                     cancellationToken)
                 .ConfigureAwait(false);
             var process = launchedProcess.Process;

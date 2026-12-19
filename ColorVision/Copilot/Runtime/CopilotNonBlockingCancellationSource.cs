@@ -11,7 +11,6 @@ namespace ColorVision.Copilot
     {
         private readonly object _gate = new();
         private readonly CancellationToken _token;
-        private readonly TaskCompletionSource _disposalCompletion = new(TaskCreationOptions.RunContinuationsAsynchronously);
         private CancellationTokenSource? _source = new();
         private Task _cancellationTask = Task.CompletedTask;
 
@@ -23,8 +22,6 @@ namespace ColorVision.Copilot
         public CancellationToken Token => _token;
 
         public bool IsCancellationRequested => _token.IsCancellationRequested;
-
-        internal Task DisposalCompletion => _disposalCompletion.Task;
 
         public void RequestCancellation()
         {
@@ -75,7 +72,7 @@ namespace ColorVision.Copilot
             _ = DisposeSourceAfterCancellationAsync(source, cancellationTask);
         }
 
-        private async Task DisposeSourceAfterCancellationAsync(
+        private static async Task DisposeSourceAfterCancellationAsync(
             CancellationTokenSource source,
             Task cancellationTask)
         {
@@ -90,16 +87,14 @@ namespace ColorVision.Copilot
             DisposeSource(source);
         }
 
-        private void DisposeSource(CancellationTokenSource source)
+        private static void DisposeSource(CancellationTokenSource source)
         {
             try
             {
                 source.Dispose();
-                _disposalCompletion.TrySetResult();
             }
             catch (Exception ex)
             {
-                _disposalCompletion.TrySetException(ex);
                 Trace.TraceWarning(
                     "Copilot cancellation source disposal failed: {0}",
                     CopilotUserFacingErrorFormatter.Sanitize(ex.Message));

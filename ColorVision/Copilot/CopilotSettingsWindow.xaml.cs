@@ -16,17 +16,13 @@ namespace ColorVision.Copilot
     public partial class CopilotSettingsWindow : Window
     {
         public CopilotSettingsWindow(CopilotSettingsPage initialPage = CopilotSettingsPage.Models)
-            : this(new CopilotSettingsViewModel(), initialPage)
         {
-            Loaded += async (_, _) => await ViewModel.DetectLocalCodexAsync();
-        }
-
-        internal CopilotSettingsWindow(CopilotSettingsViewModel viewModel, CopilotSettingsPage initialPage)
-        {
+            var viewModel = new CopilotSettingsViewModel();
             InitializeComponent();
             this.ApplyCaption();
             DataContext = viewModel;
             SettingsTabs.SelectedIndex = GetTabIndex(initialPage);
+            Loaded += async (_, _) => await ViewModel.DetectLocalCodexAsync();
         }
 
         internal static int GetTabIndex(CopilotSettingsPage page)

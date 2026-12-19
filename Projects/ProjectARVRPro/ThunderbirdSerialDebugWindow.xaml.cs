@@ -17,28 +17,24 @@ namespace ProjectARVRPro
 
         private ThunderbirdSerialController _controller = ThunderbirdSerialController.GetInstance();
         private readonly ProjectARVRProConfig _projectConfig;
-        private readonly Action _persist;
 
         /// <summary>
         /// 滑块变更是否由程序内部触发（避免循环触发）
         /// </summary>
         private bool _suppressSliderEvent;
 
-        public ThunderbirdSerialDebugWindow() : this(ProjectARVRProConfig.Instance, () => ConfigService.Instance.SaveConfigs(), true) { }
-
-        internal ThunderbirdSerialDebugWindow(ProjectARVRProConfig projectConfig, Action persist, bool initializeDevice)
+        public ThunderbirdSerialDebugWindow()
         {
-            _projectConfig = projectConfig;
-            _persist = persist;
+            _projectConfig = ProjectARVRProConfig.Instance;
             InitializeComponent();
             ColorVision.Themes.ThemeManagerExtensions.ApplyCaption(this);
             InitializeBrightnessLevels();
-            if (initializeDevice) RefreshPortList();
+            RefreshPortList();
             ComPortComboBox.Text = _projectConfig.ThunderbirdPortName;
             BaudRateComboBox.Text = _projectConfig.ThunderbirdBaudRate.ToString();
             TimeoutTextBox.Text = _projectConfig.ThunderbirdTimeoutMs.ToString();
             AutoConnectCheckBox.IsChecked = _projectConfig.ThunderbirdAutoConnect;
-            if (initializeDevice) SyncUiFromController();
+            SyncUiFromController();
         }
 
         internal bool SaveThunderbirdConfig()
@@ -57,7 +53,7 @@ namespace ProjectARVRPro
                 _projectConfig.ThunderbirdBaudRate = baudRate;
                 _projectConfig.ThunderbirdTimeoutMs = timeoutMs;
                 _projectConfig.ThunderbirdAutoConnect = AutoConnectCheckBox.IsChecked == true;
-                _persist();
+                ConfigService.Instance.SaveConfigs();
                 return true;
             }
             catch (Exception ex)

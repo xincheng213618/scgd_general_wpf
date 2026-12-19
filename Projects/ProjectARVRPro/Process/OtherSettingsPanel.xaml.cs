@@ -14,10 +14,9 @@ public partial class OtherSettingsPanel : UserControl
 {
     private readonly List<TextBox> _textInputs = [];
 
-    public OtherSettingsPanel() : this(ProjectARVRProConfig.Instance, () => ConfigService.Instance.Save<ProjectARVRProConfig>()) { }
-
-    internal OtherSettingsPanel(ProjectARVRProConfig config, Action persist)
+    public OtherSettingsPanel()
     {
+        var config = ProjectARVRProConfig.Instance;
         InitializeComponent();
         foreach (PropertyInfo property in PropertyEditorHelper.GetEditableProperties(typeof(ProjectARVRProConfig))
             .Where(property => property.GetCustomAttribute<CategoryAttribute>()?.Category == "LUX协议"))
@@ -36,7 +35,7 @@ public partial class OtherSettingsPanel : UserControl
                 if (Equals(savedValue, property.GetValue(config))) return;
                 try
                 {
-                    persist();
+                    ConfigService.Instance.Save<ProjectARVRProConfig>();
                     savedValue = property.GetValue(config);
                     StatusText.Text = string.Empty;
                 }

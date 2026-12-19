@@ -325,7 +325,6 @@ def register_slow_request_logging(app, ctx: MarketplaceContext, access_recorder=
                                 "active_db_path",
                                 Path(__file__).resolve().parent / "marketplace.db",
                             ),
-                            synchronous=bool(app.config.get("TESTING")),
                         )
                 except Exception as exc:
                     print(f"[access_analytics] request event dropped: {exc}")

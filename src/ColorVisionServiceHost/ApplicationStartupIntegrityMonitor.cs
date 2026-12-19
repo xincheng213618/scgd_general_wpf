@@ -620,20 +620,3 @@ internal static class InstalledColorVisionLocator
 
     private const string ApplicationExecutableName = "ColorVision.exe";
 }
-
-internal sealed class NullApplicationStartupIntegrityMonitor : IApplicationStartupIntegrityMonitorLifetime
-{
-    public static NullApplicationStartupIntegrityMonitor Instance { get; } = new();
-
-    private NullApplicationStartupIntegrityMonitor()
-    {
-    }
-
-    public Task Start() => Task.CompletedTask;
-
-    public Task StopAsync() => Task.CompletedTask;
-
-    public void Dispose()
-    {
-    }
-}

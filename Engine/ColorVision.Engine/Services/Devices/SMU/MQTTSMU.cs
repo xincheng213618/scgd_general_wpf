@@ -26,7 +26,6 @@ namespace ColorVision.Engine.Services.Devices.SMU
         private static readonly Version FirstPersistedScanVersion = new(4, 0, 2, 115);
         private readonly Func<IEnumerable<DeviceSpectrum>> _spectrumRecipients;
         private readonly Func<Version> _serviceVersion;
-        private readonly Action<DeviceSMU, Func<ViewResultSMU>>? _presentResult;
         private readonly DisplaySMUConfig _spectrumDisplayConfig;
         private SMUChannelType _spectrumChannel;
         private long _spectrumSelectionGeneration;
@@ -94,14 +93,13 @@ namespace ColorVision.Engine.Services.Devices.SMU
         }
 
         internal MQTTSMU(DeviceSMU device, MQTTControl mqttControl, Func<IEnumerable<DeviceSpectrum>>? spectrumRecipients = null,
-            Func<Version>? serviceVersion = null, Action<DeviceSMU, Func<ViewResultSMU>>? presentResult = null)
+            Func<Version>? serviceVersion = null)
             : base(device.Config, mqttControl)
         {
             Device = device;
             _spectrumRecipients = spectrumRecipients ??
                 (static () => ServiceManager.Current?.DeviceServices.OfType<DeviceSpectrum>() ?? Enumerable.Empty<DeviceSpectrum>());
             _serviceVersion = serviceVersion ?? (static () => FlowEngineManager.GetInstance().ServiceVersion);
-            _presentResult = presentResult;
             _spectrumDisplayConfig = device.DisplayConfig;
             _spectrumChannel = _spectrumDisplayConfig.Channel;
             _spectrumDisplayConfig.PropertyChanged += SpectrumChannelChanged;
@@ -313,9 +311,8 @@ namespace ColorVision.Engine.Services.Devices.SMU
                 && presentDevice.SmuBackend.IsReadoutCurrent(channel, readoutResets);
         }
 
-        private Action<ViewResultSMU>? CaptureResultPresentation(DeviceSMU owner)
+        private static Action<ViewResultSMU>? CaptureResultPresentation(DeviceSMU owner)
         {
-            if (_presentResult is { } present) return result => present(owner, () => result);
             if (owner.ExistingView is not { } view || !owner.ViewRegistration.IsVisible) return null;
             var target = new WeakReference<ViewSMU>(view);
             return result =>

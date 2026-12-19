@@ -406,6 +406,13 @@ public sealed class ColorVisionServiceHostServiceLifecycleTests
     private static TaskCompletionSource NewCompletionSource() =>
         new(TaskCreationOptions.RunContinuationsAsynchronously);
 
+    private sealed class NullApplicationStartupIntegrityMonitor : IApplicationStartupIntegrityMonitorLifetime
+    {
+        public Task Start() => Task.CompletedTask;
+        public Task StopAsync() => Task.CompletedTask;
+        public void Dispose() { }
+    }
+
     private sealed class TestService : ColorVisionServiceHostService
     {
         public TestService(
@@ -420,6 +427,7 @@ public sealed class ColorVisionServiceHostServiceLifecycleTests
             : base(
                 serverFactory,
                 scanProtection,
+                new NullApplicationStartupIntegrityMonitor(),
                 timeProvider,
                 waitForCompletion,
                 requestAdditionalTime,

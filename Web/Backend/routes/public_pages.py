@@ -90,12 +90,6 @@ def _bounded_query_int(
 def _serve_spa_index():
     dist = _get_ctx().dist_dir
     if not dist.exists():
-        if current_app.config.get("TESTING"):
-            return (
-                '<!doctype html><html lang="zh-CN"><body><div id="root"></div></body></html>',
-                200,
-                {"Content-Type": "text/html; charset=utf-8"},
-            )
         return (
             "Web frontend has not been built. Run `npm install` and `npm run build` in Web/Frontend.",
             503,

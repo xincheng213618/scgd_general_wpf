@@ -31,9 +31,6 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
     public record class AlgorithmsContextMenu(ImageProcessingContext imageContext) : IIEditorToolContextMenu
     {
         private readonly DrawEditorContext? _drawContext;
-        private readonly IAlgorithmAnalysisResultPresenter _analysisPresenter = DefaultAlgorithmAnalysisResultPresenter.Instance;
-        private readonly Func<AlgorithmRuntime, BatchImageProcessingWindow> _batchWindowFactory = runtime => new BatchImageProcessingWindow(runtime);
-        private readonly Action<BatchImageProcessingWindow> _batchWindowPresenter = ShowBatchWindowDefault;
 
         private AlgorithmRuntime Runtime => (imageContext ?? throw new InvalidOperationException("The menu has no image context.")).AlgorithmRuntime;
 
@@ -41,38 +38,6 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
             : this(imageContext)
         {
             _drawContext = drawContext ?? throw new ArgumentNullException(nameof(drawContext));
-        }
-
-        internal AlgorithmsContextMenu(
-            ImageProcessingContext imageContext,
-            AlgorithmRuntime runtime,
-            Action<AlgorithmResult, string>? analysisPresenter = null)
-            : this(
-                imageContext,
-                runtime,
-                analysisPresenter == null ? DefaultAlgorithmAnalysisResultPresenter.Instance : new DelegateAlgorithmAnalysisResultPresenter(analysisPresenter),
-                runtime => new BatchImageProcessingWindow(runtime),
-                ShowBatchWindowDefault)
-        {
-        }
-
-        internal AlgorithmsContextMenu(
-            ImageProcessingContext imageContext,
-            AlgorithmRuntime runtime,
-            IAlgorithmAnalysisResultPresenter analysisPresenter,
-            Func<AlgorithmRuntime, BatchImageProcessingWindow> batchWindowFactory,
-            Action<BatchImageProcessingWindow> batchWindowPresenter)
-            : this(imageContext)
-        {
-            ArgumentNullException.ThrowIfNull(runtime);
-            ArgumentNullException.ThrowIfNull(analysisPresenter);
-            ArgumentNullException.ThrowIfNull(batchWindowFactory);
-            ArgumentNullException.ThrowIfNull(batchWindowPresenter);
-            if (!ReferenceEquals(runtime, imageContext.AlgorithmRuntime))
-                throw new ArgumentException("The menu runtime must be the ImageProcessingContext runtime.", nameof(runtime));
-            _analysisPresenter = analysisPresenter;
-            _batchWindowFactory = batchWindowFactory;
-            _batchWindowPresenter = batchWindowPresenter;
         }
 
         public List<MenuItemMetadata> GetContextMenuItems() => GetContextMenuItems(hasImage: true);
@@ -172,13 +137,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
 
         private void ShowBatchWindow()
         {
-            BatchImageProcessingWindow window = _batchWindowFactory(Runtime);
-            _batchWindowPresenter(window);
-        }
-
-        private static void ShowBatchWindowDefault(BatchImageProcessingWindow window)
-        {
-            window.Owner = Application.Current.GetActiveWindow();
+            BatchImageProcessingWindow window = new(Runtime) { Owner = Application.Current.GetActiveWindow() };
             window.ShowDialog();
         }
 
@@ -320,7 +279,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
                 if (result.Status == AlgorithmResultStatus.Succeeded
                     && descriptor.ResultSemantics == AlgorithmResultSemantics.Analysis)
                 {
-                    _analysisPresenter.Present(result, descriptor.Name);
+                    DefaultAlgorithmAnalysisResultPresenter.Present(result, descriptor.Name);
                 }
                 if (result.Status is not AlgorithmResultStatus.Succeeded and not AlgorithmResultStatus.Cancelled)
                 {

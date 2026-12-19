@@ -40,22 +40,14 @@ namespace ColorVision.SocketProtocol
     public partial class SocketManagerWindow : Window
     {
         private readonly SocketManager _socketManager;
-        private readonly ISocketDatabaseCleanupWindowLauncher? _cleanupWindowLauncher;
         private ListCollectionView? _messagesView;
         private bool _isWindowInitialized;
 
-        public SocketManagerWindow() : this(SocketManager.GetInstance(), loadMessages: true)
+        public SocketManagerWindow()
         {
-        }
-
-        internal SocketManagerWindow(SocketManager socketManager, bool loadMessages = false, ISocketDatabaseCleanupWindowLauncher? cleanupWindowLauncher = null)
-        {
-            ArgumentNullException.ThrowIfNull(socketManager);
-            _socketManager = socketManager;
-            _cleanupWindowLauncher = cleanupWindowLauncher;
+            _socketManager = SocketManager.GetInstance();
             // 绑定视图之前加载历史记录，避免初始查询触发实时消息的自动滚动。
-            if (loadMessages)
-                _socketManager.MessageManager.LoadAll(_socketManager.MessageManager.Config.Count);
+            _socketManager.MessageManager.LoadAll(_socketManager.MessageManager.Config.Count);
             InitializeComponent();
             this.ApplyCaption();
             WindowKeyboardNavigation.Attach(this, SearchTextBox);
@@ -73,13 +65,9 @@ namespace ColorVision.SocketProtocol
 
         private void DatabaseCleanupButton_Click(object sender, RoutedEventArgs e)
         {
-            ISocketDatabaseCleanupWindowLauncher? launcher = _cleanupWindowLauncher;
-            if (launcher == null)
-            {
-                AssemblyHandler assemblies = AssemblyHandler.GetInstance();
-                assemblies.RefreshAssemblies();
-                launcher = assemblies.LoadImplementations<ISocketDatabaseCleanupWindowLauncher>().FirstOrDefault();
-            }
+            AssemblyHandler assemblies = AssemblyHandler.GetInstance();
+            assemblies.RefreshAssemblies();
+            var launcher = assemblies.LoadImplementations<ISocketDatabaseCleanupWindowLauncher>().FirstOrDefault();
 
             if (launcher == null)
             {

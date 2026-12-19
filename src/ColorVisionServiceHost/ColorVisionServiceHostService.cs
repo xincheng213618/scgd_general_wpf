@@ -27,7 +27,7 @@ internal class ColorVisionServiceHostService : ServiceBase
         : this(
             static () => new ServiceHostPipeServer(new ServiceHostCommandHandler()),
             ApplicationUpdateScanProtectionService.Default,
-            startupIntegrityMonitor: ApplicationStartupIntegrityMonitor.Default,
+            ApplicationStartupIntegrityMonitor.Default,
             systemIntegrationUpdate: UpdateSystemIntegrations)
     {
     }
@@ -47,17 +47,17 @@ internal class ColorVisionServiceHostService : ServiceBase
     internal ColorVisionServiceHostService(
         Func<IServiceHostPipeServerLifetime> serverFactory,
         IApplicationUpdateScanProtectionLifetime scanProtection,
+        IApplicationStartupIntegrityMonitorLifetime startupIntegrityMonitor,
         TimeProvider? timeProvider = null,
         Func<Task, TimeSpan, bool>? waitForCompletion = null,
         Action<int>? requestAdditionalTime = null,
         Action<TimeSpan>? reportOverBudget = null,
         Action<Exception>? reportShutdownFailure = null,
-        IApplicationStartupIntegrityMonitorLifetime? startupIntegrityMonitor = null,
         Action? systemIntegrationUpdate = null)
     {
         _serverFactory = serverFactory ?? throw new ArgumentNullException(nameof(serverFactory));
         _scanProtection = scanProtection ?? throw new ArgumentNullException(nameof(scanProtection));
-        _startupIntegrityMonitor = startupIntegrityMonitor ?? NullApplicationStartupIntegrityMonitor.Instance;
+        _startupIntegrityMonitor = startupIntegrityMonitor ?? throw new ArgumentNullException(nameof(startupIntegrityMonitor));
         _systemIntegrationUpdate = systemIntegrationUpdate;
         _timeProvider = timeProvider ?? TimeProvider.System;
         _waitForCompletion = waitForCompletion;
