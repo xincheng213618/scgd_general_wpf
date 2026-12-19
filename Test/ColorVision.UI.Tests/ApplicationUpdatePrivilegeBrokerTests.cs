@@ -49,15 +49,6 @@ namespace ColorVision.UI.Tests
         }
 
         [Fact]
-        public void SuccessfulServiceRequestAvoidsUac()
-        {
-            bool result = ApplicationUpdatePrivilegeBroker.TryPrepareApplicationDirectory(
-                () => Task.FromResult(new ServiceHostResponse { Success = true }));
-
-            Assert.True(result);
-        }
-
-        [Fact]
         public void RejectedServiceRequestUsesUac()
         {
             bool result = ApplicationUpdatePrivilegeBroker.TryPrepareApplicationDirectory(

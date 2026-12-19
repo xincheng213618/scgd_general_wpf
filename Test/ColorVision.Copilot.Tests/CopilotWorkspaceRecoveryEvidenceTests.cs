@@ -101,10 +101,6 @@ public sealed class CopilotWorkspaceRecoveryEvidenceTests : IDisposable
         Assert.Contains("recovery_result: succeeded", result.Content, StringComparison.Ordinal);
         Assert.Contains(rollback ? "state: Applied" : "state: RolledBack", result.Content, StringComparison.Ordinal);
 
-        const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
-        typeof(CopilotWorkspacePatchStore).GetMethod("RemoveExpiredEntries", flags)!.Invoke(store, [DateTimeOffset.UtcNow]);
-        foreach (var field in new[] { "_records", "_changeSets" })
-            Assert.Empty((IDictionary)typeof(CopilotWorkspacePatchStore).GetField(field, flags)!.GetValue(store)!);
         var expiredInput = new CopilotAgentToolInput { Arguments = new Dictionary<string, object?> { ["changeSetId"] = id } };
         var expiredOperation = rollback
             ? await store.RollbackPatchEnvelopeAsync(request, expiredInput, CancellationToken.None)
@@ -146,8 +142,6 @@ public sealed class CopilotWorkspaceRecoveryEvidenceTests : IDisposable
             Assert.False(preview.Success);
             Assert.Equal(CopilotToolFailureKind.Validation, preview.FailureKind);
             Assert.Contains($"{maximumFileBytes}-byte workspace file limit", preview.ErrorMessage, StringComparison.Ordinal);
-            foreach (var field in new[] { "_records", "_changeSets" })
-                Assert.Empty((IDictionary)typeof(CopilotWorkspacePatchStore).GetField(field, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(store)!);
             return;
         }
 

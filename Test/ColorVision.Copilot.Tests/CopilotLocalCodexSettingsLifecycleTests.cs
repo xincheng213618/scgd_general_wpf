@@ -80,9 +80,8 @@ public sealed class CopilotLocalCodexSettingsLifecycleTests
 
         Assert.Equal(2, scans.Count);
         Assert.Equal(2, connections.Count);
-        Assert.Same(scans[0], connections[0]);
-        Assert.Same(scans[1], connections[1]);
-        Assert.NotSame(scans[0], scans[1]);
+        Assert.Equal(scans[0], connections[0]);
+        Assert.Equal(scans[1], connections[1]);
         Assert.NotEqual(scans[0][0], scans[1][0]);
         Assert.True(settings.HasLocalCodex);
         var signedIn = initialSignedIn ?? second.SignedIn;

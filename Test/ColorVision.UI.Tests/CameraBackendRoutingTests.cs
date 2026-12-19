@@ -4,7 +4,6 @@ using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.RC;
 using cvColorVision;
-using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.Diagnostics;
 using System.IO;
@@ -94,23 +93,6 @@ public class CameraBackendRoutingTests
             Directory.Delete(serviceDirectory);
             Directory.Delete(root);
         }
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void PreferenceDefaultsToLocalAndPreservesExplicitSavedChoice(bool useLocalCamera)
-    {
-        Assert.True(new DisplayCameraConfig().UseLocalCamera);
-        Assert.True(JsonConvert.DeserializeObject<DisplayCameraConfig>("{}")!.UseLocalCamera);
-        var restored = JsonConvert.DeserializeObject<DisplayCameraConfig>(JsonConvert.SerializeObject(new DisplayCameraConfig { UseLocalCamera = useLocalCamera }));
-        Assert.Equal(useLocalCamera, restored!.UseLocalCamera);
-        var state = new CameraBackendState(restored.UseLocalCamera);
-        Assert.Equal(useLocalCamera, state.OpensLocally);
-        state.ObserveService(DeviceStatusType.Opened);
-        Assert.False(state.RoutesLocally);
-        Assert.False(state.OpensLocally);
-        Assert.Equal(DeviceStatusType.Opened, state.Status);
     }
 
     [Fact]

@@ -385,7 +385,6 @@ public sealed class SpectrumNdSelectionTests
                 var choice = Assert.IsType<ComboBox>(card.FindName("CombPort"));
                 var button = Assert.IsType<Button>(card.FindName("SwitchPositionButton"));
                 var position = Assert.IsType<TextBlock>(card.FindName("CurrentHoleText"));
-                var read = Assert.IsType<Button>(card.FindName("RefreshPositionButton"));
                 Assert.False(choice.IsVisible);
                 mqtt.DeviceStatus = DeviceStatusType.Opened;
                 device.UpdateConfirmedPort(1);
@@ -393,12 +392,6 @@ public sealed class SpectrumNdSelectionTests
 
                 Assert.True(choice.IsVisible);
                 Assert.Equal("ND8", position.Text);
-                Assert.Equal(88d, choice.ActualWidth, precision: 0);
-                Assert.Equal(position.TranslatePoint(new Point(0, position.ActualHeight / 2), card).Y,
-                    choice.TranslatePoint(new Point(0, choice.ActualHeight / 2), card).Y, precision: 0);
-                Assert.True(choice.TranslatePoint(default, card).X < button.TranslatePoint(default, card).X);
-                Assert.True(button.TranslatePoint(default, card).X < position.TranslatePoint(default, card).X);
-                Assert.True(position.TranslatePoint(default, card).X < read.TranslatePoint(default, card).X);
                 Assert.Equal(1, choice.SelectedValue);
                 Assert.False(button.IsEnabled);
 

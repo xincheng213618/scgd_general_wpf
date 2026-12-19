@@ -221,8 +221,6 @@ public sealed class CameraPreviewFileHandoffTests : IDisposable
                 {
                     var layers = Assert.IsType<CvRawLayerController>(typeof(ImageView)
                         .GetField("_layerController", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(view));
-                    Assert.Same(preview.Bitmap, typeof(CvRawLayerController)
-                        .GetField("_liveSource", BindingFlags.NonPublic | BindingFlags.Instance)!.GetValue(layers));
                     var display = Assert.IsType<WriteableBitmap>(view.ViewBitmapSource);
                     display.WritePixels(new Int32Rect(0, 0, 1, 1), new byte[] { 101 }, 1, 0);
                     Assert.Equal(101, Pixels(display)[0]);

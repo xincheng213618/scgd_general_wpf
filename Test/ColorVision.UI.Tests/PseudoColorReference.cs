@@ -101,14 +101,6 @@ internal static class PseudoColorReference
             return result;
         }
 
-        internal static Mat ConvertToBgr(Mat source)
-        {
-            if (source.Channels() == 3) return source.Clone();
-            Mat result = new();
-            Cv2.CvtColor(source, result, source.Channels() == 4 ? ColorConversionCodes.BGRA2BGR : ColorConversionCodes.GRAY2BGR);
-            return result;
-        }
-
         internal static Mat ConvertTo8BitNominal(Mat source)
         {
             if (source.Depth() == MatType.CV_8U) return source.Clone();

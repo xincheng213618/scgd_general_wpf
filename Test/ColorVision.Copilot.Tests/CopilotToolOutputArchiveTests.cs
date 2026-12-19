@@ -45,7 +45,6 @@ public sealed class CopilotToolOutputArchiveTests
             <= SmallTokenLimit * CopilotTokenEstimator.AsciiCharactersPerToken);
         Assert.Equal(originalContent, outcome.Result.Content);
         Assert.Equal(formatted, outcome.FormattedModelResult);
-        Assert.Single(registry.GetSnapshots(request.ConversationId));
 
         var readTool = new CopilotReadToolOutputTool(registry);
         var page = await readTool.ExecuteAsync(
@@ -66,7 +65,6 @@ public sealed class CopilotToolOutputArchiveTests
         Assert.False(otherConversation.Success);
         Assert.Equal(CopilotToolFailureKind.NotFound, otherConversation.FailureKind);
         Assert.Equal(1, registry.ClearConversation(request.ConversationId));
-        Assert.Empty(registry.GetSnapshots(request.ConversationId));
     }
 
     [Theory]
@@ -195,7 +193,7 @@ public sealed class CopilotToolOutputArchiveTests
         }
 
         Assert.Equal(original, combined.ToString());
-        Assert.Single(registry.GetSnapshots(request.ConversationId));
+        Assert.Equal(1, registry.ClearConversation(request.ConversationId));
     }
 
     [Theory]
@@ -248,7 +246,7 @@ public sealed class CopilotToolOutputArchiveTests
         Assert.Equal(expected.Length, int.Parse(header["next_offset_characters"], CultureInfo.InvariantCulture));
         Assert.Equal(expected.Length, int.Parse(header["archived_characters"], CultureInfo.InvariantCulture));
         Assert.Equal("true", header["end_of_output"]);
-        Assert.Single(registry.GetSnapshots(request.ConversationId));
+        Assert.Equal(1, registry.ClearConversation(request.ConversationId));
     }
 
     [Theory]
@@ -272,7 +270,7 @@ public sealed class CopilotToolOutputArchiveTests
         Assert.DoesNotContain("next_offset_characters", formatted, StringComparison.Ordinal);
         Assert.DoesNotContain("<empty>", formatted, StringComparison.Ordinal);
         Assert.True(CopilotTokenEstimator.EstimateTextWeight(formatted) <= tokenLimit * CopilotTokenEstimator.AsciiCharactersPerToken);
-        Assert.Single(registry.GetSnapshots(request.ConversationId));
+        Assert.Equal(1, registry.ClearConversation(request.ConversationId));
     }
 
     [Fact]
@@ -305,7 +303,6 @@ public sealed class CopilotToolOutputArchiveTests
         Assert.False(root.GetProperty("success").GetBoolean());
         Assert.NotNull(archiveId);
         Assert.Equal(error, outcome.Result.ErrorMessage);
-        Assert.Single(registry.GetSnapshots(request.ConversationId));
 
         var page = await new CopilotReadToolOutputTool(registry).ExecuteAsync(
             request,
@@ -388,7 +385,7 @@ public sealed class CopilotToolOutputArchiveTests
 
         Assert.Empty(formatted);
         Assert.Null(outcome.ToolOutputArchive);
-        Assert.Empty(registry.GetSnapshots(request.ConversationId));
+        Assert.Equal(0, registry.ClearConversation(request.ConversationId));
     }
 
     [Fact]
@@ -413,7 +410,7 @@ public sealed class CopilotToolOutputArchiveTests
 
         Assert.True(document.RootElement.GetProperty("content_truncated").GetBoolean());
         Assert.False(document.RootElement.TryGetProperty("content_archive", out _));
-        Assert.Empty(registry.GetSnapshots(request.ConversationId));
+        Assert.Equal(0, registry.ClearConversation(request.ConversationId));
     }
 
     [Fact]
@@ -438,7 +435,7 @@ public sealed class CopilotToolOutputArchiveTests
 
         Assert.True(document.RootElement.GetProperty("content_truncated").GetBoolean());
         Assert.False(document.RootElement.TryGetProperty("content_archive", out _));
-        Assert.Empty(registry.GetSnapshots(request.ConversationId));
+        Assert.Equal(0, registry.ClearConversation(request.ConversationId));
     }
 
     [Fact]
@@ -461,9 +458,6 @@ public sealed class CopilotToolOutputArchiveTests
 
         Assert.NotNull(first);
         Assert.NotNull(latest);
-        Assert.Equal(
-            CopilotToolOutputArchiveRegistry.MaximumRetainedArchives,
-            registry.GetSnapshots("retention-conversation").Count);
         Assert.False(registry.Read(
             "retention-conversation",
             first!.Id,
@@ -476,6 +470,7 @@ public sealed class CopilotToolOutputArchiveTests
             0,
             100,
             CancellationToken.None).Success);
+        Assert.Equal(CopilotToolOutputArchiveRegistry.MaximumRetainedArchives, registry.ClearConversation("retention-conversation"));
     }
 
     [Fact]

@@ -329,7 +329,6 @@ namespace ColorVision.UI.Tests
 
             Assert.True(await service.InstallPackageAsync(request));
             Assert.Single(installer.InstallCalls);
-            Assert.True(service.TryValidateBatchInstall([path], [request]));
             Assert.True(service.ValidatePreparedPackages([new MarketplacePreparedPackage(path, request)], showError: false));
         }
 

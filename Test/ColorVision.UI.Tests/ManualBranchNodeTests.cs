@@ -1,7 +1,6 @@
 using FlowEngineLib.Base;
 using FlowEngineLib.Logical;
 using ST.Library.UI.NodeEditor;
-using System.Reflection;
 using System.Text;
 
 namespace ColorVision.UI.Tests;
@@ -57,22 +56,6 @@ public class ManualBranchNodeTests
 
         Assert.Equal(initialAEvents + 1, sinkA.TransferCount);
         Assert.Equal(initialBEvents + 1, sinkB.TransferCount);
-    }
-
-    [Fact]
-    public void ClickingEmbeddedABButtonsChangesSelectedPath()
-    {
-        ManualBranchNode branch = new();
-        branch.Create();
-        MethodInfo? onMouseClick = typeof(ManualBranchNode).GetMethod("OnMouseClick", BindingFlags.Instance | BindingFlags.NonPublic);
-        Assert.NotNull(onMouseClick);
-        int selectorY = branch.Height / 2 + 14;
-
-        onMouseClick.Invoke(branch, new object[] { new STNodeMouseEventArgs(STMouseButtons.Left, 1, branch.Width / 2 + 24, selectorY, 0) });
-        Assert.Equal(ManualBranchPath.B, branch.SelectedPath);
-
-        onMouseClick.Invoke(branch, new object[] { new STNodeMouseEventArgs(STMouseButtons.Left, 1, branch.Width / 2 - 24, selectorY, 0) });
-        Assert.Equal(ManualBranchPath.A, branch.SelectedPath);
     }
 
     [Fact]

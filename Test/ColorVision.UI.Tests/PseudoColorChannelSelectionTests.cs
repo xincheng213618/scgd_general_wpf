@@ -6,9 +6,7 @@ using ColorVision.ImageEditor.Layers;
 using ColorVision.ImageEditor.Presentation.PseudoColor;
 using System.Collections;
 using System.ComponentModel;
-using System.IO;
 using System.Reflection;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -25,7 +23,6 @@ public sealed class PseudoColorChannelSelectionTests(ITestOutputHelper output)
     [Fact]
     public async Task TurningPseudoColorOffUsesRawPremultipliedSourceInsteadOfItsCanonicalInput()
     {
-        WriteOwnerIdentity();
         Fixture fixture = WpfTestHost.Invoke(() => new Fixture(defaultSourceEntry: true, pbgra32: true));
         AlgorithmImageBuffer? canonical = null;
         bool cacheBeforeOff = false;
@@ -73,7 +70,6 @@ public sealed class PseudoColorChannelSelectionTests(ITestOutputHelper output)
     [Fact]
     public async Task ChangingTheSelectedChannelWhileEnabledRerendersPseudoColorAndKeepsItOnDisable()
     {
-        WriteOwnerIdentity();
         Fixture fixture = WpfTestHost.Invoke(() => new Fixture());
         try
         {
@@ -107,7 +103,6 @@ public sealed class PseudoColorChannelSelectionTests(ITestOutputHelper output)
     [InlineData("display")]
     public async Task TurningPseudoColorOffPreservesASynchronousReplacementDuringCancel(string takeover)
     {
-        WriteOwnerIdentity();
         Fixture fixture = WpfTestHost.Invoke(() => new Fixture());
         ImageAlgorithmPreviewSession? replacement = null;
         AlgorithmInvocationClaim? replacementClaim = null;
@@ -183,7 +178,6 @@ public sealed class PseudoColorChannelSelectionTests(ITestOutputHelper output)
     [InlineData("direct", false)]
     public async Task ActiveStreamChannelSelectionUsesItsOwnerAndPreservesOrdinaryFallback(string route, bool manualPseudo)
     {
-        WriteOwnerIdentity();
         Fixture fixture = WpfTestHost.Invoke(() => new Fixture(defaultSourceEntry: true));
         bool producerAllowsPublication = true, cachedAfterSelection = false;
         int predicateCalls = 0, predicateCallsDuringSelection = 0, presentations = 0, presentationsBeforeSelection = 0;
@@ -275,7 +269,6 @@ public sealed class PseudoColorChannelSelectionTests(ITestOutputHelper output)
     [Fact]
     public async Task ActiveStreamDoesNotBypassACustomLayerController()
     {
-        WriteOwnerIdentity();
         Fixture fixture = WpfTestHost.Invoke(() => new Fixture(defaultSourceEntry: true));
         WriteableBitmap? derived = null;
         int selections = 0;
@@ -321,7 +314,6 @@ public sealed class PseudoColorChannelSelectionTests(ITestOutputHelper output)
     [Fact]
     public async Task Rgb48RedUsesCanonicalBgrChannelForStaticPseudoColorAndSourceChannelForFrames()
     {
-        WriteOwnerIdentity();
         Fixture fixture = WpfTestHost.Invoke(() => new Fixture(rgb48: true));
         try
         {
@@ -346,7 +338,6 @@ public sealed class PseudoColorChannelSelectionTests(ITestOutputHelper output)
     [Fact]
     public async Task QueuedOwnedChannelSelectionCannotOverwriteADisplayChosenDuringAnOlderRun()
     {
-        WriteOwnerIdentity();
         Fixture fixture = WpfTestHost.Invoke(() => new Fixture());
         ProviderRunGate? gate = null;
         WriteableBitmap? replacement = null;
@@ -399,7 +390,6 @@ public sealed class PseudoColorChannelSelectionTests(ITestOutputHelper output)
     [Fact]
     public async Task ContinuousNativePseudoColorOffRestoresTheLatestSelectedRedProjection()
     {
-        WriteOwnerIdentity();
         Fixture fixture = WpfTestHost.Invoke(() => new Fixture(defaultSourceEntry: true));
         Guid sourceId = Guid.NewGuid();
         TaskCompletionSource<WriteableBitmap> presented = new(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -443,7 +433,6 @@ public sealed class PseudoColorChannelSelectionTests(ITestOutputHelper output)
             {
                 DisplaySnapshot enabled = fixture.Snapshot();
                 output.WriteLine(JsonSerializer.Serialize(new { phase = "native-stream-pseudo-on", presentations, enabled }));
-                WriteNativeOwnerIdentity();
                 Assert.True(fixture.State.IsEnabled);
                 Assert.Equal("red", enabled.SelectedLayer);
                 Assert.Equal(PixelFormats.Bgr24.ToString(), enabled.Format);
@@ -483,25 +472,6 @@ public sealed class PseudoColorChannelSelectionTests(ITestOutputHelper output)
         {
             WpfTestHost.Invoke(() => fixture.Context.StreamPresentation.FramePresented -= OnPresented);
             await fixture.DisposeAsync();
-        }
-    }
-
-    private void WriteOwnerIdentity()
-    {
-        string path = typeof(ImageView).Assembly.Location;
-        output.WriteLine($"ImageEditor: {path}; SHA256={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(path)))}");
-    }
-
-    private void WriteNativeOwnerIdentity()
-    {
-        string core = typeof(ColorVision.Core.OpenCVMediaHelper).Assembly.Location;
-        output.WriteLine($"Core: {core}; SHA256={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(core)))}");
-        using System.Diagnostics.Process process = System.Diagnostics.Process.GetCurrentProcess();
-        foreach (System.Diagnostics.ProcessModule module in process.Modules)
-        {
-            if (!module.ModuleName.Equals("opencv_helper.dll", StringComparison.OrdinalIgnoreCase)
-                && !module.ModuleName.Equals("OpenCvSharpExtern.dll", StringComparison.OrdinalIgnoreCase)) continue;
-            output.WriteLine($"Native module: {module.FileName}; SHA256={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(module.FileName)))}");
         }
     }
 

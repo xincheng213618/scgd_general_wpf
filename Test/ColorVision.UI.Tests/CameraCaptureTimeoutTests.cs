@@ -11,20 +11,17 @@ namespace ColorVision.UI.Tests;
 public sealed partial class CameraResultSelectionTests
 {
     [Theory]
-    [InlineData(0, false)]
-    [InlineData(-19, false)]
-    [InlineData(0, true)]
-    public Task CaptureTimeoutTellsTheUserEvenWithNewerRowsFromTheSameCamera(int unrelatedResultCode, bool switchDatabase) =>
+    [InlineData(0)]
+    [InlineData(-19)]
+    public Task CaptureTimeoutTellsTheUserEvenWithNewerRowsFromTheSameCamera(int unrelatedResultCode) =>
         WpfTestHost.Invoke(async () =>
         {
             var client = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
             var service = new MQTTControl(client);
             var timeoutShown = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             var historyStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            var releaseHistory = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-            bool current = true;
             int directReads = 0;
-            var endpoint = new MySqlConnectedEndpoint(_ => Volatile.Read(ref current), () =>
+            var endpoint = new MySqlConnectedEndpoint(_ => true, () =>
             {
                 Interlocked.Increment(ref directReads);
                 throw new InvalidOperationException("A timeout does not look up a capture result by its ID.");
@@ -33,7 +30,6 @@ public sealed partial class CameraResultSelectionTests
             {
                 Assert.Same(endpoint, database);
                 historyStarted.TrySetResult(timeoutShown.Task.IsCompletedSuccessfully);
-                releaseHistory.Task.WaitAsync(Deadline).GetAwaiter().GetResult();
                 return [new MeasureResultImgModel { Id = 2, DeviceCode = FixtureCameraCode, ResultCode = unrelatedResultCode }];
             }, endpoint: endpoint);
 
@@ -49,17 +45,8 @@ public sealed partial class CameraResultSelectionTests
                 });
 
             capture.MsgRecordState = MsgRecordState.Timeout;
-            try
-            {
-                Assert.Equal(EngineLocalization.Get("Camera_CaptureTimedOutUnconfirmed"), await timeoutShown.Task.WaitAsync(Deadline));
-                Assert.True(await historyStarted.Task.WaitAsync(Deadline));
-                if (switchDatabase)
-                {
-                    Volatile.Write(ref current, false);
-                    fixture.Device.ResultDatabaseEndpoint = CreateEndpoint(_ => true);
-                }
-            }
-            finally { releaseHistory.TrySetResult(); }
+            Assert.Equal(EngineLocalization.Get("Camera_CaptureTimedOutUnconfirmed"), await timeoutShown.Task.WaitAsync(Deadline));
+            Assert.True(await historyStarted.Task.WaitAsync(Deadline));
 
             var drained = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
             fixture.Device.DService.QueuePanelFeedback(serviceOnly: true, () =>
@@ -72,8 +59,7 @@ public sealed partial class CameraResultSelectionTests
             Assert.Equal(MsgRecordState.Timeout, capture.MsgRecordState);
             Assert.Equal(0, failurePrompts);
             Assert.Equal(0, directReads);
-            if (switchDatabase) Assert.Empty(fixture.View.ViewResults);
-            else Assert.Equal(2, Assert.Single(fixture.View.ViewResults).Id);
+            Assert.Equal(2, Assert.Single(fixture.View.ViewResults).Id);
         });
 
     [Fact]

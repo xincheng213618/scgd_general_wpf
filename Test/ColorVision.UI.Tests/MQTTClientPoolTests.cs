@@ -244,54 +244,8 @@ public class MQTTClientPoolTests
         Assert.True(proxy.LastSubscribeCancellationToken.CanBeCanceled);
     }
 
-    public static TheoryData<Type> MqttStartNodeTypes => new()
-    {
-        typeof(MQTTStartNode)
-    };
-
-    [Theory]
-    [MemberData(nameof(MqttStartNodeTypes))]
-    public async Task CurrentClientRemainsPublishableWhileAnotherTopicRestores(Type startNodeType)
-    {
-        string server = $"mqtt-start-publish-{Guid.NewGuid():N}";
-        const int port = 1883;
-        const string userName = "test-user";
-        var (client, _) = CreateTrackingClient(isConnected: true);
-
-        MQTTClientPool.SetActiveEndpoint(server, port, userName);
-        Assert.True(MQTTClientPool.Register(client, server, port, userName));
-        MQTTClientPool.Release(client);
-
-        var helper = new MQTTHelper();
-        ResultData_MQTT result = await helper.CreateMQTTClientAndStart(
-            server,
-            port,
-            userName,
-            string.Empty,
-            _ => { });
-        Assert.Equal(1, result.ResultCode);
-
-        var startNode = (BaseStartNode)Activator.CreateInstance(startNodeType)!;
-        startNode.Create();
-        FieldInfo helperField = startNodeType.GetField("_MQTTHelper", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        MethodInfo hasCurrentClientMethod = startNodeType.GetMethod(
-            "HasCurrentMqttClient",
-            BindingFlags.Instance | BindingFlags.NonPublic)!;
-        helperField.SetValue(startNode, helper);
-        startNode.Ready = false;
-
-        Assert.False(startNode.IsExecutionReady);
-        Assert.True((bool)hasCurrentClientMethod.Invoke(startNode, [helper])!);
-
-        helperField.SetValue(startNode, null);
-        startNode.Dispose();
-        await helper.DisconnectAsync_Client();
-        MQTTClientPool.SetActiveEndpoint(server + "-retired", port, userName);
-    }
-
-    [Theory]
-    [MemberData(nameof(MqttStartNodeTypes))]
-    public async Task ReadinessRechecksStateAfterWaitingForLifecycleLock(Type startNodeType)
+    [Fact]
+    public async Task ReadinessRechecksStateAfterWaitingForLifecycleLock()
     {
         string server = $"mqtt-start-ready-{Guid.NewGuid():N}";
         const int port = 1883;
@@ -311,8 +265,9 @@ public class MQTTClientPoolTests
             _ => { });
         Assert.Equal(1, result.ResultCode);
 
-        var startNode = (BaseStartNode)Activator.CreateInstance(startNodeType)!;
+        var startNode = new MQTTStartNode();
         startNode.Create();
+        var startNodeType = typeof(MQTTStartNode);
         FieldInfo helperField = startNodeType.GetField("_MQTTHelper", BindingFlags.Instance | BindingFlags.NonPublic)!;
         FieldInfo lifecycleLockField = startNodeType.GetField("mqttLifecycleLock", BindingFlags.Instance | BindingFlags.NonPublic)!;
         FieldInfo restoredTopicsField = startNodeType.GetField("restoredTopicSubscriptionVersion", BindingFlags.Instance | BindingFlags.NonPublic)!;

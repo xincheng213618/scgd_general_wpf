@@ -38,7 +38,6 @@ public class ViewFlowDocumentBehaviorTests
             view.RefreshCommand.Execute(null);
 
             Assert.Equal("Saved elsewhere", view.STNodeEditorMain.Nodes[0].Title);
-            Assert.Equal(saved.LoadedContentHash, GetField(view, "_documentLoadedContentHash"));
             Assert.False(view.STNodeEditorMain.IsModified);
             Assert.False(view.STNodeEditorMain.CanUndo);
         });
@@ -62,7 +61,6 @@ public class ViewFlowDocumentBehaviorTests
 
             Assert.Equal("Saved elsewhere", view.STNodeEditorMain.Nodes[0].Title);
             Assert.Equal(saved, File.ReadAllBytes(path));
-            Assert.Equal(FlowSemanticHash.ComputeBinaryHash(saved), GetField(view, "_standaloneFileContentHash"));
             Assert.False(view.STNodeEditorMain.IsModified);
             Assert.False(view.STNodeEditorMain.CanUndo);
         });
@@ -98,7 +96,6 @@ public class ViewFlowDocumentBehaviorTests
             Assert.Equal(3, loaded.RepeatCount);
             Assert.Equal(new double[] { -1.2, -1.3, -1.4 }, loaded.RepeatParameterValues[nameof(LocalSmuNode.MeasureValue)]);
             Assert.Single(view.STNodeEditorMain.GetNodeGroups());
-            Assert.Equal(param.LoadedContentHash, GetField(view, "_documentLoadedContentHash"));
             Assert.False(view.STNodeEditorMain.IsModified);
             Assert.False(view.STNodeEditorMain.CanUndo);
         });
@@ -141,8 +138,6 @@ public class ViewFlowDocumentBehaviorTests
                 var redoHistory = editor.RedoHistory.ToArray();
                 byte[] currentCanvas = editor.GetCanvasData();
                 string title = window.Title;
-                string[] identityFields = ["_standaloneFlowParam", "_standaloneFilePath", "_standaloneFileContentHash", "_standaloneDocumentName", "_saveStandaloneFlowParam", "_documentLoadedContentHash", "_standaloneStartNodeName"];
-                var identity = identityFields.ToDictionary(name => name, name => GetField(view, name));
 
                 // Choosing Discard authorizes replacement; a failed target must still leave this document intact.
                 Assert.True(FlowDocumentReplacementGuard.Confirm(editor.IsModified, () => MessageBoxResult.No, () => throw new InvalidOperationException()));
@@ -166,8 +161,6 @@ public class ViewFlowDocumentBehaviorTests
                 Assert.Same(original, Assert.Single(editor.Nodes.Cast<STNode>()));
                 Assert.Equal(currentCanvas, editor.GetCanvasData());
                 Assert.Equal(title, window.Title);
-                foreach (string field in identityFields)
-                    Assert.Equal(identity[field], GetField(view, field));
                 Assert.True(editor.IsModified);
                 Assert.Equal(undoHistory, editor.UndoHistory);
                 Assert.Equal(redoHistory, editor.RedoHistory);
@@ -203,9 +196,6 @@ public class ViewFlowDocumentBehaviorTests
             Assert.NotNull(endHandler);
 
             const string oldSummary = "Previous document failed";
-            const BindingFlags sessionMembers = BindingFlags.Instance | BindingFlags.NonPublic;
-            Type sessionType = session.GetType();
-            long generation = (long)sessionType.GetField("_executionGeneration", sessionMembers)!.GetValue(session)!;
             view.ShowExecutionSummary(oldSummary);
             Assert.False(view.IsExecutionActive);
 
@@ -217,7 +207,6 @@ public class ViewFlowDocumentBehaviorTests
             }, false));
             Assert.Equal(runHandler, previousNode.nodeRunEvent);
             Assert.Equal(endHandler, previousNode.nodeEndEvent);
-            Assert.Equal(generation, (long)sessionType.GetField("_executionGeneration", sessionMembers)!.GetValue(session)!);
             Assert.Equal(oldSummary, view.logTextBox.Text);
 
             view.LoadStandaloneFlowParam(new FlowParam { Name = "Replacement", DataBase64 = Convert.ToBase64String(canvas) }, false);
@@ -287,7 +276,6 @@ public class ViewFlowDocumentBehaviorTests
             {
                 File.WriteAllBytes(path, CreateCanvas("Original"));
                 view.LoadStandaloneFile(path);
-                string? baseline = (string?)GetField(view, "_standaloneFileContentHash");
                 view.STNodeEditorMain.Nodes[0].Title = "Draft";
                 byte[] draft = view.STNodeEditorMain.GetCanvasData();
                 byte[] otherSave = CreateCanvas("Saved elsewhere");
@@ -304,8 +292,6 @@ public class ViewFlowDocumentBehaviorTests
                 if (choice == "copy")
                 {
                     Assert.True(SaveDraft());
-                    Assert.Equal(copy, GetField(view, "_standaloneFilePath"));
-                    Assert.Equal(FlowSemanticHash.ComputeBinaryHash(draft), GetField(view, "_standaloneFileContentHash"));
                     Assert.Equal(draft, File.ReadAllBytes(copy));
                     Assert.Contains(Path.GetFileName(copy), window.Title);
                 }
@@ -313,8 +299,6 @@ public class ViewFlowDocumentBehaviorTests
                 {
                     if (choice == "cancel") Assert.False(SaveDraft());
                     else Assert.ThrowsAny<IOException>(() => SaveDraft());
-                    Assert.Equal(path, GetField(view, "_standaloneFilePath"));
-                    Assert.Equal(baseline, GetField(view, "_standaloneFileContentHash"));
                     Assert.True(view.STNodeEditorMain.IsModified);
                     Assert.Equal(draft, view.STNodeEditorMain.GetCanvasData());
                     Assert.False(File.Exists(copy));

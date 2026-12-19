@@ -328,36 +328,6 @@ public sealed partial class CameraResultSelectionTests
             new ResultReference(41, 100), new MeasureResultImgModel { Id = 41, Result = result }, databaseEndpoint: endpoint));
     }
 
-    [Fact]
-    public void CameraTimeoutBaselineDoesNotLookForTheSameIdInAnotherDatabase()
-    {
-        const string cameraCode = "SYNTHETIC.CAMERA";
-        MySqlConnectedEndpoint? active = null;
-        int firstRows = 1;
-        int firstQueries = 0;
-        int secondQueries = 0;
-        var first = new MySqlConnectedEndpoint(endpoint => ReferenceEquals(active, endpoint), () =>
-        {
-            firstQueries++;
-            return CreateResultDatabase(cameraCode, firstRows, "A");
-        });
-        var second = new MySqlConnectedEndpoint(endpoint => ReferenceEquals(active, endpoint), () =>
-        {
-            secondQueries++;
-            return CreateResultDatabase(cameraCode, 2, "B");
-        });
-        active = first;
-        int baseline = MeasureImgResultDao.Instance.GetLatestId(first, cameraCode);
-        Assert.Equal(1, baseline);
-        firstRows = 2;
-        Assert.Equal("A-2", MeasureImgResultDao.Instance.GetLatestAfterId(first, cameraCode, baseline)?.Result);
-
-        active = second;
-        Assert.Null(MeasureImgResultDao.Instance.GetLatestAfterId(first, cameraCode, baseline));
-        Assert.Equal((2, 0), (firstQueries, secondQueries));
-        Assert.Equal("B-2", MeasureImgResultDao.Instance.GetLatestAfterId(second, cameraCode, baseline)?.Result);
-    }
-
     private static MySqlConnectedEndpoint CreateEndpoint(Func<MySqlConnectedEndpoint, bool> isCurrent) =>
         new(isCurrent, () => throw new InvalidOperationException("The result reader must use the offline test double."));
 

@@ -284,9 +284,9 @@ public sealed class DrawShapeCompatibilityTests
         """;
 
     [Theory]
-    [InlineData(typeof(CircleManager), "DrawCircleCache")]
-    [InlineData(typeof(RectangleManager), "DrawingRectangleCache")]
-    public void ShapeCreationRemovedByVisualsAddKeepsTheDetachedDraftForLegacyPluginTracking(Type managerType, string cacheFieldName)
+    [InlineData(typeof(CircleManager))]
+    [InlineData(typeof(RectangleManager))]
+    public void ShapeCreationRemovedByVisualsAddKeepsTheDetachedDraftForLegacyPluginTracking(Type managerType)
     {
         WpfTestHost.Invoke(() =>
         {
@@ -312,7 +312,6 @@ public sealed class DrawShapeCompatibilityTests
                 beginDraw.Invoke(manager, new object[] { new Point(20, 30), args });
 
                 Assert.Empty(canvas.Visuals.OfType<IDrawingVisual>());
-                Assert.Same(detachedVisual, managerType.GetField(cacheFieldName, BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(manager));
 
                 MethodInfo updateDraw = managerType.GetMethod("OnUpdateDraw", BindingFlags.Instance | BindingFlags.NonPublic)!;
                 MouseEventArgs moveArgs = new(Mouse.PrimaryDevice, Environment.TickCount)

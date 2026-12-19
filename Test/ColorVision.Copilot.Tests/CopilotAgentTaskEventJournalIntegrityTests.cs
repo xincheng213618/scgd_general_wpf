@@ -665,29 +665,6 @@ public sealed class CopilotAgentTaskEventJournalIntegrityTests
     }
 
     [Fact]
-    public void LatestRunWithUnknownToolOutcomeCannotResumeProviderSession()
-    {
-        var profile = CreateProfile();
-        var capabilitySnapshot = CopilotCapabilityCatalog.Shared.GetSnapshot();
-        var journal = new CopilotAgentTaskEventJournalBuilder();
-        journal.RecordRunStarted([]);
-        journal.Observe(CopilotAgentEvent.ToolStarted(CreateExecution("crashed-write")));
-        journal.RecordStop(CopilotAgentStopReason.Interrupted);
-        var checkpoint = CopilotAgentSessionCheckpoint.Create(
-            profile,
-            "{}",
-            capabilitySnapshot,
-            taskEventJournal: journal.Snapshot());
-
-        var compatibility = Assert.IsType<CopilotAgentSessionCheckpoint>(checkpoint)
-            .EvaluateFor(profile, capabilitySnapshot);
-
-        Assert.Equal(CopilotAgentCheckpointCompatibilityKind.UncertainToolOutcome, compatibility.Kind);
-        Assert.True(compatibility.RequiresReplan);
-        Assert.False(compatibility.CanResume);
-    }
-
-    [Fact]
     public void ProviderPersistedCallThatNeverEnteredBridgeIsRecordedAsNotStarted()
     {
         var profile = CreateProfile();

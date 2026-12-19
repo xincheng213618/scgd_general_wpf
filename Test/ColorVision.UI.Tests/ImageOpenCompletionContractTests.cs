@@ -12,7 +12,6 @@ using ColorVision.ImageEditor.Layers;
 using System.IO;
 using System.Reflection;
 using System.Runtime.InteropServices;
-using System.Security.Cryptography;
 using System.Text.Json;
 using System.Windows;
 using System.Windows.Controls;
@@ -1264,10 +1263,10 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
         }
     }
 
-    [Theory]
-    [InlineData(".tiff")]
-    public async Task PendingStaticOpenPreservesCurrentPixelsAndCachedFrameUntilPublication(string extension)
+    [Fact]
+    public async Task PendingStaticOpenPreservesCurrentPixelsAndCachedFrameUntilPublication()
     {
+        const string extension = ".tiff";
         string path = Path.Combine(Path.GetTempPath(), $"colorvision-pending-content-{Guid.NewGuid():N}{extension}");
         string missingPath = path + ".missing" + extension;
         byte[] oldPixels = Enumerable.Repeat((byte)10, 6).ToArray();
@@ -1289,31 +1288,25 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
         bool pendingDuringPreparation = false;
         Exception? openError = null;
         Exception? replacementError = null;
-        string assemblyPath = typeof(CommonImageOpen).Assembly.Location;
-        output.WriteLine($"ImageEditor: {assemblyPath}; SHA256={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assemblyPath)))}");
         try
         {
             WpfTestHost.Invoke(() =>
             {
                 EnsureImageViewTestResources();
                 BitmapSource encoded = BitmapSource.Create(2, 3, 96, 96, PixelFormats.Gray8, null, newPixels, 2);
-                BitmapEncoder encoder = extension == ".png" ? new PngBitmapEncoder() : new TiffBitmapEncoder();
+                var encoder = new TiffBitmapEncoder();
                 encoder.Frames.Add(BitmapFrame.Create(encoded));
                 using (FileStream file = new(path, FileMode.CreateNew, FileAccess.Write, FileShare.None)) encoder.Save(file);
 
                 view = new ImageView { EnableEditorImageServices = false };
                 view.IEditorToolFactory.IEditorTools.Clear();
                 view.EditorContext.ProcessingContext.DisplayEffects.PseudoColor.IsEnabled = false;
-                view.IEditorToolFactory.IImageOpens[extension] = extension == ".png"
-                    ? new CommonImageOpen(view.EditorContext) : new Opentif(view.EditorContext);
+                view.IEditorToolFactory.IImageOpens[extension] = new Opentif(view.EditorContext);
                 view.RegisterImageContentProvider(provider);
-                // PNG DPI can round during encoding. Match the actual decoded layout so the
-                // existing mutable source qualifies for the file opener's reuse path.
                 using (FileStream file = new(path, FileMode.Open, FileAccess.Read, FileShare.Read))
                 {
                     BitmapSource decoded = BitmapDecoder.Create(file, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.OnLoad).Frames[0];
-                    original = extension == ".png" ? new WriteableBitmap(decoded)
-                        : new WriteableBitmap(2, 3, 96, 96, decoded.Format, decoded.Palette);
+                    original = new WriteableBitmap(2, 3, 96, 96, decoded.Format, decoded.Palette);
                 }
                 original.WritePixels(new Int32Rect(0, 0, 2, 3), oldPixels, 2, 0);
                 view.SetImageSource(original);
@@ -1891,8 +1884,6 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
         Exception? error = null;
         bool disposed = false;
         int loadedCount = 0;
-        string assemblyPath = typeof(CommonImageOpen).Assembly.Location;
-        output.WriteLine($"ImageEditor: {assemblyPath}; SHA256={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assemblyPath)))}");
         try
         {
             WpfTestHost.Invoke(() =>
@@ -2017,8 +2008,6 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
         Task publication = Task.CompletedTask;
         Exception? error = null;
         int callbackCalls = 0, loadedCount = 0;
-        string assemblyPath = typeof(CommonImageOpen).Assembly.Location;
-        output.WriteLine($"ImageEditor: {assemblyPath}; SHA256={Convert.ToHexString(SHA256.HashData(File.ReadAllBytes(assemblyPath)))}");
         try
         {
             WpfTestHost.Invoke(() =>

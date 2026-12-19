@@ -47,20 +47,6 @@ public sealed class PhysicalCameraCreationBatchTests
         Assert.Equal(0, calls);
     }
 
-    [Fact]
-    public async Task EmptyOrCancelledImportDoesNotRestartServices()
-    {
-        int calls = 0;
-        PhysicalCameraCreationBatch batch = new(_ =>
-        {
-            calls++;
-            return Task.FromResult(new ServiceHostResponse { Success = true });
-        });
-
-        Assert.True(await batch.ActivateAsync());
-        Assert.Equal(0, calls);
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

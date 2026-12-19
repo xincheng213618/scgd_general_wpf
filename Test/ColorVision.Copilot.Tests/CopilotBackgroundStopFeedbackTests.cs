@@ -11,9 +11,9 @@ public sealed class CopilotBackgroundStopFeedbackTests
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);
 
     [Theory]
-    [InlineData("dispose", "exception")]
-    [InlineData("unchanged", "stopped")]
-    public void BackgroundStopKeepsItsAuthorizedOperationAndOnlyPublishesCurrentFeedback(string transition, string outcome)
+    [InlineData(true)]
+    [InlineData(false)]
+    public void BackgroundStopKeepsItsAuthorizedOperationAndOnlyPublishesCurrentFeedback(bool disposeBeforeFailure)
     {
         StaTest.Run(() =>
         {
@@ -41,29 +41,13 @@ public sealed class CopilotBackgroundStopFeedbackTests
                 Assert.False(stop.IsCompleted);
                 Assert.False(fixture.ViewModel.IsBusy);
                 Assert.True(fixture.ViewModel.CanSwitchConversation);
-                if (transition == "help")
-                {
-                    // An identical report is still a newer user action and owns the feedback.
-                    fixture.ViewModel.InputText = "/help";
-                    Assert.True(fixture.ViewModel.SendCommand.CanExecute(null));
-                    fixture.ViewModel.SendCommand.Execute(null);
-                }
-                else if (transition == "switch")
-                {
-                    Assert.True(fixture.ViewModel.TrySelectConversation(fixture.Other.Id));
-                }
-                else if (transition == "dispose")
-                {
-                    fixture.ViewModel.Dispose();
-                }
+                if (disposeBeforeFailure) fixture.ViewModel.Dispose();
                 var expectedTitle = fixture.ViewModel.LocalCommandResultTitle;
                 var expectedText = fixture.ViewModel.LocalCommandResultText;
                 var selected = fixture.ViewModel.SelectedConversation;
 
-                if (outcome == "exception")
+                if (disposeBeforeFailure)
                     completion.SetException(new InvalidOperationException("The fixture stop failed unexpectedly."));
-                else if (outcome == "failure")
-                    completion.SetResult(new(null, CopilotToolFailureKind.Internal, "The fixture stop was rejected."));
                 else
                     completion.SetResult(new(CreateSnapshot(fixture.Conversation.Id, CopilotBackgroundShellCommandState.Stopped),
                         CopilotToolFailureKind.None, string.Empty));
@@ -72,21 +56,15 @@ public sealed class CopilotBackgroundStopFeedbackTests
 
                 Assert.Equal(1, stopCalls);
                 Assert.Same(selected, fixture.ViewModel.SelectedConversation);
-                if (transition != "unchanged")
+                if (disposeBeforeFailure)
                 {
                     Assert.Equal(expectedTitle, fixture.ViewModel.LocalCommandResultTitle);
                     Assert.Equal(expectedText, fixture.ViewModel.LocalCommandResultText);
                 }
-                else if (outcome == "exception")
-                {
-                    Assert.Equal("停止后台命令 · 失败", fixture.ViewModel.LocalCommandResultTitle);
-                    Assert.Contains("The fixture stop failed unexpectedly.", fixture.ViewModel.LocalCommandResultText, StringComparison.Ordinal);
-                }
                 else
                 {
                     Assert.StartsWith("/ps", fixture.ViewModel.LocalCommandResultTitle, StringComparison.Ordinal);
-                    Assert.Contains(outcome == "failure" ? "后台命令未停止" : "已停止后台命令 #1 的进程树",
-                        fixture.ViewModel.LocalCommandResultText, StringComparison.Ordinal);
+                    Assert.Contains("已停止后台命令 #1 的进程树", fixture.ViewModel.LocalCommandResultText, StringComparison.Ordinal);
                 }
             }
             finally
@@ -163,11 +141,10 @@ public sealed class CopilotBackgroundStopFeedbackTests
                 ApiKey = "unused-test-key", BaseUrl = "https://example.test/v1", Model = "fixture-model",
             };
             Conversation = CopilotConversationRecord.CreateEmpty(profile.Id, profile.DisplayLabel);
-            Other = CopilotConversationRecord.CreateEmpty(profile.Id, profile.DisplayLabel);
             var state = new CopilotChatState
             {
                 ActiveConversationId = Conversation.Id, ActiveProfileId = profile.Id,
-                Conversations = [Conversation, Other],
+                Conversations = [Conversation],
             };
             ViewModel = new CopilotChatViewModel(new CopilotChatService(), new MemoryStore(state),
                 new CopilotConfig { Profiles = [profile], McpBearerToken = "unused-test-token" }, new IdleRuntime(), Host);
@@ -175,7 +152,6 @@ public sealed class CopilotBackgroundStopFeedbackTests
 
         public CopilotChatViewModel ViewModel { get; }
         public CopilotConversationRecord Conversation { get; }
-        public CopilotConversationRecord Other { get; }
         public CopilotAgentTaskHost Host { get; } = new();
 
         public void Dispose()

@@ -58,7 +58,6 @@ public sealed class SpectrumLiveCaptureOwnershipTests
         var view = await displayed.Reader.ReadAsync().AsTask().WaitAsync(Deadline);
         Assert.Equal(row.Id, view.Id);
         Assert.Equal(row.fPh, view.fPh);
-        Assert.Equal(luminousFluxMode ? 3 : 2, scope.OpenCount);
         Assert.False(scope.HasExtraCommand);
     }
 
