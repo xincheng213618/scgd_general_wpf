@@ -1270,7 +1270,6 @@
   <data name="原始错误" xml:space="preserve"><value>原始錯誤</value></data>
   <data name="上一个报错" xml:space="preserve"><value>上一筆錯誤</value></data>
   <data name="下一个报错" xml:space="preserve"><value>下一筆錯誤</value></data>
-  <data name="跳转到当前筛选中的报错记录。" xml:space="preserve"><value>跳至目前篩選範圍內的錯誤記錄。</value></data>
   <data name="该方向没有可查看的报错记录。已跳过缺图 {0} 条。" xml:space="preserve"><value>此方向沒有可查看的錯誤記錄。已略過 {0} 筆缺少影像的記錄。</value></data>
   <data name="历史异常：{0}" xml:space="preserve"><value>歷史異常：{0}</value></data>
   <data name="LUX 协议" xml:space="preserve">
@@ -1281,9 +1280,6 @@
   </data>
   <data name="上一张" xml:space="preserve">
     <value>上一張</value>
-  </data>
-  <data name="上传当前原图…" xml:space="preserve">
-    <value>上傳目前原圖…</value>
   </data>
   <data name="下一张" xml:space="preserve">
     <value>下一張</value>
@@ -1327,9 +1323,6 @@
   <data name="导出本次报告" xml:space="preserve">
     <value>匯出本次報告</value>
   </data>
-  <data name="开始验证" xml:space="preserve">
-    <value>開始驗證</value>
-  </data>
   <data name="服务端 AA（本机调用）" xml:space="preserve">
     <value>伺服器端 AA（本機呼叫）</value>
   </data>
@@ -1351,32 +1344,14 @@
   <data name="算法实证" xml:space="preserve">
     <value>演算法驗證</value>
   </data>
-  <data name="红色：RobustV2；蓝色：经典算法；黄色：服务端 AA。点击开始验证后运行。" xml:space="preserve">
-    <value>紅色：RobustV2。藍色：經典演算法。黃色：伺服器端 AA。按一下開始驗證以執行。</value>
-  </data>
-  <data name="缺失原图自动跳过。成功表示算法接受本图，仍需核对叠图；历史结果不会被改写。" xml:space="preserve">
-    <value>自動略過缺少原圖的項目。演算法接受影像後，仍須核對疊圖以驗證結果。歷史結果會保留。</value>
-  </data>
   <data name="自选图像" xml:space="preserve">
     <value>自行選取的影像</value>
-  </data>
-  <data name="选择 AA DLL…" xml:space="preserve">
-    <value>選擇 AA DLL…</value>
   </data>
   <data name="选择图像…" xml:space="preserve">
     <value>選擇影像…</value>
   </data>
   <data name="选择用于算法实证的原图" xml:space="preserve">
     <value>選擇用於演算法驗證的原圖</value>
-  </data>
-  <data name="选择畸变 DLL…" xml:space="preserve">
-    <value>選擇畸變 DLL…</value>
-  </data>
-  <data name="逐张查看原图，在同一输入上比对算法。" xml:space="preserve">
-    <value>逐張檢視原圖，並在同一輸入上比對演算法。</value>
-  </data>
-  <data name="逐张读取当前查询中的原图，比对不同算法；缺图自动跳过" xml:space="preserve">
-    <value>逐張開啟目前查詢中的原圖以比對演算法。自動略過缺圖。</value>
   </data>
   <data name="重新选择流程模板" xml:space="preserve">
     <value>重新選擇流程範本</value>
@@ -1389,23 +1364,11 @@
 拖影亮度  {1} nit
 拖影亮度比  {2}%  {3}</value>
   </data>
-  <data name="R/G/B 分色叠图与候选框。点击开始验证后运行。" xml:space="preserve">
-    <value>R/G/B 分色疊圖與候選框。按一下開始驗證以執行。</value>
-  </data>
-  <data name="分别查看本地点阵与服务端旧版的点位和指标；可独立开关叠图。" xml:space="preserve">
-    <value>分別檢視本機點陣與伺服器端舊版的點位和指標。可個別切換疊圖。</value>
-  </data>
   <data name="搜索坐标不得为负，宽高至少为 32 像素。" xml:space="preserve">
     <value>搜尋座標不得為負。寬度與高度皆須至少 32 像素。</value>
   </data>
   <data name="图像|*.cvraw;*.cvcie;*.tif;*.tiff;*.png;*.bmp;*.jpg;*.jpeg;*.webp;*.ico;*.gif" xml:space="preserve">
     <value>影像|*.cvraw;*.cvcie;*.tif;*.tiff;*.png;*.bmp;*.jpg;*.jpeg;*.webp;*.ico;*.gif</value>
-  </data>
-  <data name="当前原图文件不存在，请重新选择图像。" xml:space="preserve">
-    <value>目前的原圖不存在，請重新選擇影像。</value>
-  </data>
-  <data name="AA 算法库 (CV_algorithm.dll)|CV_algorithm.dll|DLL (*.dll)|*.dll" xml:space="preserve">
-    <value>AA 演算法程式庫 (CV_algorithm.dll)|CV_algorithm.dll|DLL (*.dll)|*.dll</value>
   </data>
   <data name="AA 参数 (*.json;*.txt)|*.json;*.txt|所有文件 (*.*)|*.*" xml:space="preserve">
     <value>AA 參數 (*.json;*.txt)|*.json;*.txt|所有檔案 (*.*)|*.*</value>
@@ -1413,17 +1376,11 @@
   <data name="AA 参数必须是 JSON 对象。" xml:space="preserve">
     <value>AA 參數必須是 JSON 物件。</value>
   </data>
-  <data name="服务端畸变库 (CV_algorithm.dll)|CV_algorithm.dll|DLL (*.dll)|*.dll" xml:space="preserve">
-    <value>伺服器端畸變程式庫 (CV_algorithm.dll)|CV_algorithm.dll|DLL (*.dll)|*.dll</value>
-  </data>
   <data name="畸变参数 (*.json;*.txt)|*.json;*.txt|所有文件 (*.*)|*.*" xml:space="preserve">
     <value>畸變參數 (*.json;*.txt)|*.json;*.txt|所有檔案 (*.*)|*.*</value>
   </data>
   <data name="畸变参数必须是 JSON 对象。" xml:space="preserve">
     <value>畸變參數必須是 JSON 物件。</value>
-  </data>
-  <data name="请点击“选择图像”添加用于比对的原图。" xml:space="preserve">
-    <value>請按一下「選擇影像」，加入用於比對的原圖。</value>
   </data>
   <data name="请至少勾选一个算法。" xml:space="preserve">
     <value>請至少勾選一個演算法。</value>
@@ -1500,47 +1457,12 @@
   <data name="加载畸变参数失败：{0}" xml:space="preserve">
     <value>無法載入畸變參數：{0}</value>
   </data>
-  <data name="没有可读取的图像。匹配 {0} 条，已跳过缺图 {1} 条。" xml:space="preserve">
-    <value>沒有可載入的影像。符合條件 {0} 筆，已略過缺圖 {1} 筆。</value>
-  </data>
-  <data name="自选图像 {0} / {1}&#10;&#10;文件：{2}" xml:space="preserve">
-    <value>自選影像 {0} / {1}
-
-檔案：{2}</value>
-  </data>
-  <data name="记录 {0} / {1}&#10;&#10;ID：{2}&#10;SN：{3}&#10;流程：{4}&#10;时间：{5:yyyy-MM-dd HH:mm:ss}&#10;批次：{6}" xml:space="preserve">
-    <value>記錄 {0} / {1}
-
-ID：{2}
-SN：{3}
-流程：{4}
-時間：{5:yyyy-MM-dd HH:mm:ss}
-批次：{6}</value>
-  </data>
-  <data name="&#10;尺寸：{0} × {1} px&#10;像素：{2}" xml:space="preserve">
-    <value>
-尺寸：{0} × {1} px
-像素格式：{2}</value>
-  </data>
   <data name="&#10;来源：{0}" xml:space="preserve">
     <value>
 來源：{0}</value>
   </data>
-  <data name="原图已加载，尚未计算。点击“开始验证”运行所选算法。已跳过缺图 {0} 条。" xml:space="preserve">
-    <value>已載入原圖。按一下「開始驗證」以執行選取的演算法。已略過缺圖 {0} 筆。</value>
-  </data>
-  <data name="&#10;尺寸：{0} × {1} px&#10;像素：{2}&#10;来源：{3}" xml:space="preserve">
-    <value>
-尺寸：{0} × {1} px
-像素格式：{2}
-來源：{3}</value>
-  </data>
   <data name="已验证 {0} 个算法，接受 {1} 个。已跳过缺图 {2} 条。请核对叠图。" xml:space="preserve">
     <value>已驗證 {0} 個演算法，{1} 個已接受影像。已略過缺圖 {2} 筆。請核對疊圖。</value>
-  </data>
-  <data name="{0}  ·  算法调用 {1:F1} ms&#10;" xml:space="preserve">
-    <value>{0}  ·  演算法呼叫 {1:F1} ms
-</value>
   </data>
   <data name="报告导出失败：{0}" xml:space="preserve">
     <value>無法匯出報告：{0}</value>
@@ -1575,4 +1497,99 @@ SN：{3}
   <data name="LUX 命令 T00XX 的末两位，例如 21；00、01、31 为专用命令。" xml:space="preserve">
     <value>輸入 LUX 指令 T00XX 的末兩位數字，例如 21。00、01、31 為保留代碼。</value>
   </data>
+  <data name="十字 RGB" xml:space="preserve"><value>十字 RGB</value></data>
+  <data name="未找到本机主服务的算法插件。仍可运行本地算法。" xml:space="preserve"><value>找不到本機主服務的演算法外掛程式。仍可執行本機演算法。</value></data>
+  <data name="经典兼容（阈值20）" xml:space="preserve"><value>經典相容（閾值20）</value></data>
+  <data name="服务端 AA" xml:space="preserve"><value>伺服器 AA</value></data>
+  <data name="本地 GridV2" xml:space="preserve"><value>本機 GridV2</value></data>
+  <data name="服务端旧版" xml:space="preserve"><value>伺服器舊版</value></data>
+  <data name="当前原图文件不存在或已变化，请重新选择图像。" xml:space="preserve"><value>目前的原圖檔案不存在或已變更，請重新選擇影像。</value></data>
+  <data name="分享已过期" xml:space="preserve"><value>分享已過期</value></data>
+  <data name="同图对比" xml:space="preserve"><value>同圖比較</value></data>
+  <data name="叠图" xml:space="preserve"><value>疊圖</value></data>
+  <data name="请选择一条记录或打开本地图像。" xml:space="preserve"><value>請選擇一筆記錄或開啟本機影像。</value></data>
+  <data name="原图不存在" xml:space="preserve"><value>原圖不存在</value></data>
+  <data name="这条记录的原图和备用原图均不可用。" xml:space="preserve"><value>這筆記錄的原圖和備用原圖均無法使用。</value></data>
+  <data name="不支持此图像格式。" xml:space="preserve"><value>不支援此影像格式。</value></data>
+  <data name="验证设置已更改，请重新验证。" xml:space="preserve"><value>驗證設定已變更，請重新驗證。</value></data>
+  <data name="正在停止，等待当前调用结束…" xml:space="preserve"><value>正在停止，等候目前的呼叫結束…</value></data>
+  <data name="验证已停止" xml:space="preserve"><value>驗證已停止</value></data>
+  <data name="原图已变化，请重新验证。" xml:space="preserve"><value>原圖已變更，請重新驗證。</value></data>
+  <data name="全部流程名称" xml:space="preserve"><value>全部流程名稱</value></data>
+  <data name="当前查询中没有匹配的流程图像。" xml:space="preserve"><value>目前查詢中沒有相符的流程影像。</value></data>
+  <data name="没有符合筛选条件的图像。" xml:space="preserve"><value>沒有符合篩選條件的影像。</value></data>
+  <data name="尝试重置筛选或切换图像来源。" xml:space="preserve"><value>請重設篩選條件或切換影像來源。</value></data>
+  <data name="未命名流程" xml:space="preserve"><value>未命名流程</value></data>
+  <data name="超时" xml:space="preserve"><value>逾時</value></data>
+  <data name="报错" xml:space="preserve"><value>錯誤</value></data>
+  <data name="已取消" xml:space="preserve"><value>已取消</value></data>
+  <data name="AA 参考参数（非历史参数）" xml:space="preserve"><value>AA 參考參數（非歷史參數）</value></data>
+  <data name="畸变参考参数（非历史参数）" xml:space="preserve"><value>畸變參考參數（非歷史參數）</value></data>
+  <data name="算法类别" xml:space="preserve"><value>演算法類別</value></data>
+  <data name="验证当前" xml:space="preserve"><value>驗證目前影像</value></data>
+  <data name="按当前列表顺序逐张验证所选算法（Shift+F5）" xml:space="preserve"><value>依目前清單順序逐張驗證所選演算法（Shift+F5）</value></data>
+  <data name="导出报告" xml:space="preserve"><value>匯出報告</value></data>
+  <data name="算法参数" xml:space="preserve"><value>演算法參數</value></data>
+  <data name="图像来源" xml:space="preserve"><value>影像來源</value></data>
+  <data name="流程名称" xml:space="preserve"><value>流程名稱</value></data>
+  <data name="搜索流程名、SN、文件或报错" xml:space="preserve"><value>搜尋流程名稱、SN、檔案或錯誤</value></data>
+  <data name="历史流程失败或超时，不含主动取消" xml:space="preserve"><value>歷史流程失敗或逾時，不含主動取消</value></data>
+  <data name="流程已完成，检测结果为 NG" xml:space="preserve"><value>流程已完成，檢測結果為 NG</value></data>
+  <data name="本次读取失败、算法拒绝或调用失败" xml:space="preserve"><value>本次讀取失敗、演算法拒絕或呼叫失敗</value></data>
+  <data name="待验证图像" xml:space="preserve"><value>待驗證影像</value></data>
+  <data name="来源详情" xml:space="preserve"><value>來源詳細資料</value></data>
+  <data name="图像工具" xml:space="preserve"><value>影像工具</value></data>
+  <data name="快速上传并分享" xml:space="preserve"><value>快速上傳並分享</value></data>
+  <data name="只上传当前原图，生成有效期 24 小时的公开分享链接" xml:space="preserve"><value>只上傳目前原圖，產生有效期 24 小時的公開分享連結</value></data>
+  <data name="加入队列" xml:space="preserve"><value>加入佇列</value></data>
+  <data name="仅加入云盘队列，稍后手动上传" xml:space="preserve"><value>僅加入雲端硬碟佇列，稍後手動上傳</value></data>
+  <data name="查看全部流程" xml:space="preserve"><value>查看全部流程</value></data>
+  <data name="复制链接" xml:space="preserve"><value>複製連結</value></data>
+  <data name="暂停上传" xml:space="preserve"><value>暫停上傳</value></data>
+  <data name="{0}（未安装）" xml:space="preserve"><value>{0}（未安裝）</value></data>
+  <data name="文件 · {0}" xml:space="preserve"><value>檔案 · {0}</value></data>
+  <data name="云盘忙，{0} 已在队列中。当前任务结束后可在云盘继续上传。" xml:space="preserve"><value>雲端硬碟忙碌中，{0} 已在佇列中。目前工作結束後可在雲端硬碟繼續上傳。</value></data>
+  <data name="已在云盘队列中 · {0}" xml:space="preserve"><value>已在雲端硬碟佇列中 · {0}</value></data>
+  <data name="正在连接云盘 · {0}" xml:space="preserve"><value>正在連線至雲端硬碟 · {0}</value></data>
+  <data name="已复制分享链接 · {0}" xml:space="preserve"><value>已複製分享連結 · {0}</value></data>
+  <data name="自选图像 {0} / {1}&#10;文件：{2}" xml:space="preserve"><value>自選影像 {0} / {1}&#10;檔案：{2}</value></data>
+  <data name="记录 {0} / {1}  ·  ID：{2}  ·  批次：{3}&#10;SN：{4}  ·  {5:yyyy-MM-dd HH:mm:ss}&#10;流程：{6}" xml:space="preserve"><value>記錄 {0} / {1}  ·  ID：{2}  ·  批次：{3}&#10;SN：{4}  ·  {5:yyyy-MM-dd HH:mm:ss}&#10;流程：{6}</value></data>
+  <data name="当前图像不可用。已跳过缺图 {0} 条。" xml:space="preserve"><value>目前影像無法使用。已略過缺圖 {0} 筆。</value></data>
+  <data name="原图已加载，尚未计算。已跳过缺图 {0} 条。" xml:space="preserve"><value>原圖已載入，尚未計算。已略過缺圖 {0} 筆。</value></data>
+  <data name="正在验证 {0}/{1}  ·  {2}  ·  异常 {3}  ·  缺图 {4}" xml:space="preserve"><value>正在驗證 {0}/{1}  ·  {2}  ·  異常 {3}  ·  缺圖 {4}</value></data>
+  <data name="已处理 {0}/{1} 条，全部算法接受 {2} 条，异常 {3} 条，缺图 {4} 条。" xml:space="preserve"><value>已處理 {0}/{1} 筆，全部演算法接受 {2} 筆，異常 {3} 筆，缺圖 {4} 筆。</value></data>
+  <data name="已停止，处理 {0}/{1} 条，异常 {2} 条，缺图 {3} 条。" xml:space="preserve"><value>已停止，處理 {0}/{1} 筆，異常 {2} 筆，缺圖 {3} 筆。</value></data>
+  <data name="报错 {0}" xml:space="preserve"><value>錯誤 {0}</value></data>
+  <data name="当前查询 · {0} {1} 条，报错 {2} 条" xml:space="preserve"><value>目前查詢 · {0} {1} 筆，錯誤 {2} 筆</value></data>
+  <data name="{0}  ·  {1} 条  ·  报错 {2}" xml:space="preserve"><value>{0}  ·  {1} 筆  ·  錯誤 {2}</value></data>
+  <data name="全部 {0}" xml:space="preserve"><value>全部 {0}</value></data>
+  <data name="验证异常 {0}" xml:space="preserve"><value>驗證異常 {0}</value></data>
+  <data name="验证列表 ({0})" xml:space="preserve"><value>驗證清單 ({0})</value></data>
+  <data name="接受 {0}/{1}" xml:space="preserve"><value>接受 {0}/{1}</value></data>
+  <data name="当前模板 · {0}" xml:space="preserve"><value>目前範本 · {0}</value></data>
+  <data name="收起参数" xml:space="preserve"><value>收合參數</value></data>
+  <data name="接受" xml:space="preserve"><value>接受</value></data>
+  <data name="拒绝或失败" xml:space="preserve"><value>拒絕或失敗</value></data>
+  <data name="缺图" xml:space="preserve"><value>缺圖</value></data>
+  <data name="筛选历史报错或全部记录，验证当前图像或批量对比算法" xml:space="preserve"><value>篩選歷史錯誤或全部記錄，驗證目前影像或批次比較演算法</value></data>
+  <data name="可拖入或选择多张本地图像。打开和换图不会自动计算或上传。" xml:space="preserve"><value>可拖入或選取多張本機影像。開啟和切換影像不會自動計算或上傳。</value></data>
+  <data name="读取或验证失败" xml:space="preserve"><value>讀取或驗證失敗</value></data>
+  <data name="按异常算法筛选" xml:space="preserve"><value>依異常演算法篩選</value></data>
+  <data name="收起上传状态" xml:space="preserve"><value>收合上傳狀態</value></data>
+  <data name="全部异常 · {0} 条" xml:space="preserve"><value>全部異常 · {0} 筆</value></data>
+  <data name="{0} · 异常 {1} 条" xml:space="preserve"><value>{0} · 異常 {1} 筆</value></data>
+  <data name="左上" xml:space="preserve"><value>左上</value></data>
+  <data name="右上" xml:space="preserve"><value>右上</value></data>
+  <data name="右下" xml:space="preserve"><value>右下</value></data>
+  <data name="左下" xml:space="preserve"><value>左下</value></data>
+  <data name="角点对比基准" xml:space="preserve"><value>角點比較基準</value></data>
+  <data name="验证失败" xml:space="preserve"><value>驗證失敗</value></data>
+  <data name="已验证 {0} 个算法，均未接受此图。请查看下方的失败原因。" xml:space="preserve"><value>已驗證 {0} 個演算法，均未接受此圖。請查看下方的失敗原因。</value></data>
+  <data name="最大角点偏移 {0:F2} px" xml:space="preserve"><value>最大角點偏移 {0:F2} px</value></data>
+  <data name="上次 {0}" xml:space="preserve"><value>上次 {0}</value></data>
+  <data name="拖入一张或多张原图" xml:space="preserve"><value>拖入一張或多張原圖</value></data>
+  <data name="支持 CVRAW、CVCIE、TIFF、PNG、BMP、JPEG 等图像。" xml:space="preserve"><value>支援 CVRAW、CVCIE、TIFF、PNG、BMP、JPEG 等影像。</value></data>
+  <data name="{0}  ·  算法调用 {1:F1} ms" xml:space="preserve"><value>{0}  ·  演算法呼叫 {1:F1} ms</value></data>
+  <data name="搜索文件名或路径" xml:space="preserve"><value>搜尋檔名或路徑</value></data>
+  <data name="当前为缓存图像，磁盘文件缺失或版本不符，无法上传。" xml:space="preserve"><value>目前為快取影像，磁碟檔案遺失或版本不符，無法上傳。</value></data>
 </root>

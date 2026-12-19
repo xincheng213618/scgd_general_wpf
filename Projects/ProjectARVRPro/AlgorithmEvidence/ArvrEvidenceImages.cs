@@ -17,27 +17,38 @@ internal static partial class ArvrEvidenceImages
         record.FlowStatus == FlowStatus.OverTime
         || record.FlowStatus == FlowStatus.Failed && record.Msg?.Trim() is not ("测试已取消" or "用户停止测试");
 
-    public static bool Matches(ProjectARVRReuslt record, EvidenceCategory category) => category switch
+    public static bool Matches(ProjectARVRReuslt record, EvidenceCategory category)
     {
-        EvidenceCategory.RgbCross => record.ProcessTypeFullName == typeof(RgbCrossProcess).FullName || CrossName().IsMatch(record.Model),
-        EvidenceCategory.Distortion => record.ProcessTypeFullName == typeof(DistortionProcess).FullName
-            || record.ProcessTypeFullName == typeof(DistortionDynamicProcess).FullName || DistortionName().IsMatch(record.Model),
-        _ => IsW51(record)
-    };
+        // Operators can rename a workflow. Prefer its recorded type when it identifies a supported pattern.
+        string? type = record.ProcessTypeFullName;
+        if (type == typeof(White51Process).FullName) return category == EvidenceCategory.LuminousArea;
+        if (type == typeof(RgbCrossProcess).FullName || type == typeof(OpticCenterProcess).FullName
+            || type == typeof(OpticCenterDynamicProcess).FullName || type == typeof(OpticCenterLuxProcess).FullName)
+            return category == EvidenceCategory.RgbCross;
+        if (type == typeof(DistortionProcess).FullName || type == typeof(DistortionDynamicProcess).FullName)
+            return category == EvidenceCategory.Distortion;
+        string name = record.Model ?? "";
+        return category switch
+        {
+            EvidenceCategory.RgbCross => CrossName().IsMatch(name),
+            EvidenceCategory.Distortion => DistortionName().IsMatch(name),
+            EvidenceCategory.LuminousArea => W51Name().IsMatch(name),
+            _ => false
+        };
+    }
 
-    public static bool IsW51(ProjectARVRReuslt record) =>
-        record.ProcessTypeFullName == typeof(White51Process).FullName || W51Name().IsMatch(record.Model);
+    public static bool IsW51(ProjectARVRReuslt record) => Matches(record, EvidenceCategory.LuminousArea);
 
     public static IReadOnlyList<ResultImageFileCandidate> GetSources(ProjectARVRReuslt record, Func<string, bool>? exists = null) =>
         ResultImageFileCandidates.GetExisting(record, exists)
             .Where(candidate => candidate.Kind != ResultImageFileKind.SavedResult).ToArray();
 
-    [GeneratedRegex(@"(?:^|[^a-z0-9])(?:white[ _-]?51|w51)(?:$|[^0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"发光区|發光區|(?:^|[^a-z0-9])(?:white[ _-]?51|w51)(?:$|[^0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex W51Name();
 
-    [GeneratedRegex(@"(?:^|[^a-z0-9])(?:optic[ _-]?center|rgb[ _-]?cross|find[ _-]?cross)(?:$|[^a-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"光[学學]中心|十字|(?:^|[^a-z0-9])(?:optic[ _-]?center|rgb[ _-]?cross|find[ _-]?cross)(?:$|[^a-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex CrossName();
 
-    [GeneratedRegex(@"(?:^|[^a-z0-9])distortion(?:$|[^a-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"点阵畸变|點陣畸變|(?:^|[^a-z0-9])distortion(?:$|[^a-z0-9])", RegexOptions.IgnoreCase | RegexOptions.CultureInvariant)]
     private static partial Regex DistortionName();
 }

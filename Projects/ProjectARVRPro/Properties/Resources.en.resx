@@ -1268,9 +1268,8 @@ Automatically saved settings will remain.</value>
   <data name="流程 {0} · SN {1} · {2:yyyy/MM/dd HH:mm:ss}" xml:space="preserve"><value>Flow {0} · SN {1} · {2:yyyy/MM/dd HH:mm:ss}</value></data>
   <data name="该记录未保存具体原因。" xml:space="preserve"><value>No specific reason was recorded.</value></data>
   <data name="原始错误" xml:space="preserve"><value>Original error</value></data>
-  <data name="上一个报错" xml:space="preserve"><value>Previous error</value></data>
+  <data name="上一个报错" xml:space="preserve"><value>Prev error</value></data>
   <data name="下一个报错" xml:space="preserve"><value>Next error</value></data>
-  <data name="跳转到当前筛选中的报错记录。" xml:space="preserve"><value>Jump to a record with an error in the current filter.</value></data>
   <data name="该方向没有可查看的报错记录。已跳过缺图 {0} 条。" xml:space="preserve"><value>No error records are available in this direction. Skipped records with missing images: {0}.</value></data>
   <data name="历史异常：{0}" xml:space="preserve"><value>Recorded error: {0}</value></data>
   <data name="LUX 协议" xml:space="preserve">
@@ -1279,21 +1278,12 @@ Automatically saved settings will remain.</value>
   <data name="VID 对应 T0001，光通量对应 T0031。设备指令不自动弹出检测窗口。" xml:space="preserve">
     <value>VID uses T0001, and luminous flux uses T0031. Device commands do not open the inspection window automatically.</value>
   </data>
-  <data name="上一张" xml:space="preserve">
-    <value>Previous Image</value>
-  </data>
-  <data name="上传当前原图…" xml:space="preserve">
-    <value>Upload Current Original…</value>
-  </data>
-  <data name="下一张" xml:space="preserve">
-    <value>Next Image</value>
-  </data>
+  <data name="上一张" xml:space="preserve"><value>Prev</value></data>
+  <data name="下一张" xml:space="preserve"><value>Next</value></data>
   <data name="云盘…" xml:space="preserve">
     <value>Cloud Drive…</value>
   </data>
-  <data name="全部流程图像" xml:space="preserve">
-    <value>All Workflow Images</value>
-  </data>
+  <data name="全部流程图像" xml:space="preserve"><value>All workflows</value></data>
   <data name="其他配置" xml:space="preserve">
     <value>Other Settings</value>
   </data>
@@ -1303,9 +1293,7 @@ Automatically saved settings will remain.</value>
   <data name="加载畸变参数 JSON…" xml:space="preserve">
     <value>Load Distortion Parameters JSON…</value>
   </data>
-  <data name="匹配流程图像" xml:space="preserve">
-    <value>Matching Workflow Images</value>
-  </data>
+  <data name="匹配流程图像" xml:space="preserve"><value>Matching workflows</value></data>
   <data name="十字 RGB 分离" xml:space="preserve">
     <value>RGB Cross Separation</value>
   </data>
@@ -1327,9 +1315,6 @@ Automatically saved settings will remain.</value>
   <data name="导出本次报告" xml:space="preserve">
     <value>Export Report</value>
   </data>
-  <data name="开始验证" xml:space="preserve">
-    <value>Start Validation</value>
-  </data>
   <data name="服务端 AA（本机调用）" xml:space="preserve">
     <value>Server AA (Local Call)</value>
   </data>
@@ -1345,38 +1330,14 @@ Automatically saved settings will remain.</value>
   <data name="正在查询趋势数据…" xml:space="preserve">
     <value>Querying trend data…</value>
   </data>
-  <data name="点阵畸变" xml:space="preserve">
-    <value>Dot Grid Distortion</value>
-  </data>
+  <data name="点阵畸变" xml:space="preserve"><value>Distortion</value></data>
   <data name="算法实证" xml:space="preserve">
     <value>Algorithm Validation</value>
   </data>
-  <data name="红色：RobustV2；蓝色：经典算法；黄色：服务端 AA。点击开始验证后运行。" xml:space="preserve">
-    <value>Red: RobustV2. Blue: Classic algorithm. Yellow: Server AA. Select Start Validation to run.</value>
-  </data>
-  <data name="缺失原图自动跳过。成功表示算法接受本图，仍需核对叠图；历史结果不会被改写。" xml:space="preserve">
-    <value>Missing originals are skipped. If the algorithm accepts an image, review the overlay to validate the result. Historical results are preserved.</value>
-  </data>
-  <data name="自选图像" xml:space="preserve">
-    <value>Manually Selected Images</value>
-  </data>
-  <data name="选择 AA DLL…" xml:space="preserve">
-    <value>Choose AA DLL…</value>
-  </data>
-  <data name="选择图像…" xml:space="preserve">
-    <value>Choose Images…</value>
-  </data>
+  <data name="自选图像" xml:space="preserve"><value>Local images</value></data>
+  <data name="选择图像…" xml:space="preserve"><value>Open…</value></data>
   <data name="选择用于算法实证的原图" xml:space="preserve">
     <value>Select Original Images for Algorithm Validation</value>
-  </data>
-  <data name="选择畸变 DLL…" xml:space="preserve">
-    <value>Choose Distortion DLL…</value>
-  </data>
-  <data name="逐张查看原图，在同一输入上比对算法。" xml:space="preserve">
-    <value>Review the original images one at a time and compare algorithms on the same input.</value>
-  </data>
-  <data name="逐张读取当前查询中的原图，比对不同算法；缺图自动跳过" xml:space="preserve">
-    <value>Open the original images from the current query to compare algorithms. Missing images are skipped.</value>
   </data>
   <data name="重新选择流程模板" xml:space="preserve">
     <value>Reselect Workflow Template</value>
@@ -1389,23 +1350,11 @@ Automatically saved settings will remain.</value>
 Ghost luminance  {1} nit
 Ghost luminance ratio  {2}%  {3}</value>
   </data>
-  <data name="R/G/B 分色叠图与候选框。点击开始验证后运行。" xml:space="preserve">
-    <value>R/G/B channel overlays and candidate boxes. Select Start Validation to run.</value>
-  </data>
-  <data name="分别查看本地点阵与服务端旧版的点位和指标；可独立开关叠图。" xml:space="preserve">
-    <value>Review the points and metrics for the local grid and the legacy server algorithm separately. Each overlay can be toggled independently.</value>
-  </data>
   <data name="搜索坐标不得为负，宽高至少为 32 像素。" xml:space="preserve">
     <value>Search coordinates must be nonnegative. Width and height must both be at least 32 pixels.</value>
   </data>
   <data name="图像|*.cvraw;*.cvcie;*.tif;*.tiff;*.png;*.bmp;*.jpg;*.jpeg;*.webp;*.ico;*.gif" xml:space="preserve">
     <value>Images|*.cvraw;*.cvcie;*.tif;*.tiff;*.png;*.bmp;*.jpg;*.jpeg;*.webp;*.ico;*.gif</value>
-  </data>
-  <data name="当前原图文件不存在，请重新选择图像。" xml:space="preserve">
-    <value>The current original is missing. Choose an image again.</value>
-  </data>
-  <data name="AA 算法库 (CV_algorithm.dll)|CV_algorithm.dll|DLL (*.dll)|*.dll" xml:space="preserve">
-    <value>AA Algorithm Library (CV_algorithm.dll)|CV_algorithm.dll|DLL (*.dll)|*.dll</value>
   </data>
   <data name="AA 参数 (*.json;*.txt)|*.json;*.txt|所有文件 (*.*)|*.*" xml:space="preserve">
     <value>AA Parameters (*.json;*.txt)|*.json;*.txt|All Files (*.*)|*.*</value>
@@ -1413,17 +1362,11 @@ Ghost luminance ratio  {2}%  {3}</value>
   <data name="AA 参数必须是 JSON 对象。" xml:space="preserve">
     <value>AA parameters must be a JSON object.</value>
   </data>
-  <data name="服务端畸变库 (CV_algorithm.dll)|CV_algorithm.dll|DLL (*.dll)|*.dll" xml:space="preserve">
-    <value>Server Distortion Library (CV_algorithm.dll)|CV_algorithm.dll|DLL (*.dll)|*.dll</value>
-  </data>
   <data name="畸变参数 (*.json;*.txt)|*.json;*.txt|所有文件 (*.*)|*.*" xml:space="preserve">
     <value>Distortion Parameters (*.json;*.txt)|*.json;*.txt|All Files (*.*)|*.*</value>
   </data>
   <data name="畸变参数必须是 JSON 对象。" xml:space="preserve">
     <value>Distortion parameters must be a JSON object.</value>
-  </data>
-  <data name="请点击“选择图像”添加用于比对的原图。" xml:space="preserve">
-    <value>Select Choose Images to add originals for comparison.</value>
   </data>
   <data name="请至少勾选一个算法。" xml:space="preserve">
     <value>Select at least one algorithm.</value>
@@ -1500,47 +1443,12 @@ Ghost luminance ratio  {2}%  {3}</value>
   <data name="加载畸变参数失败：{0}" xml:space="preserve">
     <value>Could not load distortion parameters: {0}</value>
   </data>
-  <data name="没有可读取的图像。匹配 {0} 条，已跳过缺图 {1} 条。" xml:space="preserve">
-    <value>No images could be loaded. Matched {0} records and skipped {1} with missing images.</value>
-  </data>
-  <data name="自选图像 {0} / {1}&#10;&#10;文件：{2}" xml:space="preserve">
-    <value>Selected image {0} / {1}
-
-File: {2}</value>
-  </data>
-  <data name="记录 {0} / {1}&#10;&#10;ID：{2}&#10;SN：{3}&#10;流程：{4}&#10;时间：{5:yyyy-MM-dd HH:mm:ss}&#10;批次：{6}" xml:space="preserve">
-    <value>Record {0} / {1}
-
-ID: {2}
-SN: {3}
-Workflow: {4}
-Time: {5:yyyy-MM-dd HH:mm:ss}
-Batch: {6}</value>
-  </data>
-  <data name="&#10;尺寸：{0} × {1} px&#10;像素：{2}" xml:space="preserve">
-    <value>
-Size: {0} × {1} px
-Pixel format: {2}</value>
-  </data>
   <data name="&#10;来源：{0}" xml:space="preserve">
     <value>
 Source: {0}</value>
   </data>
-  <data name="原图已加载，尚未计算。点击“开始验证”运行所选算法。已跳过缺图 {0} 条。" xml:space="preserve">
-    <value>Original image loaded. Select Start Validation to run the chosen algorithms. Skipped {0} missing images.</value>
-  </data>
-  <data name="&#10;尺寸：{0} × {1} px&#10;像素：{2}&#10;来源：{3}" xml:space="preserve">
-    <value>
-Size: {0} × {1} px
-Pixel format: {2}
-Source: {3}</value>
-  </data>
   <data name="已验证 {0} 个算法，接受 {1} 个。已跳过缺图 {2} 条。请核对叠图。" xml:space="preserve">
     <value>Validated {0} algorithms. {1} accepted the image. Skipped {2} missing images. Review the overlays.</value>
-  </data>
-  <data name="{0}  ·  算法调用 {1:F1} ms&#10;" xml:space="preserve">
-    <value>{0}  ·  Algorithm call {1:F1} ms
-</value>
   </data>
   <data name="报告导出失败：{0}" xml:space="preserve">
     <value>Could not export the report: {0}</value>
@@ -1575,4 +1483,99 @@ Source: {3}</value>
   <data name="LUX 命令 T00XX 的末两位，例如 21；00、01、31 为专用命令。" xml:space="preserve">
     <value>Enter the final two digits of the LUX command T00XX, such as 21. Codes 00, 01, and 31 are reserved.</value>
   </data>
+  <data name="十字 RGB" xml:space="preserve"><value>RGB Cross</value></data>
+  <data name="未找到本机主服务的算法插件。仍可运行本地算法。" xml:space="preserve"><value>The main service’s algorithm plug-in was not found on this PC. Local algorithms are still available.</value></data>
+  <data name="经典兼容（阈值20）" xml:space="preserve"><value>Classic (20)</value></data>
+  <data name="服务端 AA" xml:space="preserve"><value>Server AA</value></data>
+  <data name="本地 GridV2" xml:space="preserve"><value>Local GridV2</value></data>
+  <data name="服务端旧版" xml:space="preserve"><value>Legacy server</value></data>
+  <data name="当前原图文件不存在或已变化，请重新选择图像。" xml:space="preserve"><value>The current original is missing or has changed. Select the image again.</value></data>
+  <data name="分享已过期" xml:space="preserve"><value>Share link expired</value></data>
+  <data name="同图对比" xml:space="preserve"><value>Comparison</value></data>
+  <data name="叠图" xml:space="preserve"><value>Overlay</value></data>
+  <data name="请选择一条记录或打开本地图像。" xml:space="preserve"><value>Select a record or open an image from this PC.</value></data>
+  <data name="原图不存在" xml:space="preserve"><value>Original image missing</value></data>
+  <data name="这条记录的原图和备用原图均不可用。" xml:space="preserve"><value>Neither the original nor the unmarked backup is available for this record.</value></data>
+  <data name="不支持此图像格式。" xml:space="preserve"><value>Unsupported image format.</value></data>
+  <data name="验证设置已更改，请重新验证。" xml:space="preserve"><value>Settings changed. Run validation again.</value></data>
+  <data name="正在停止，等待当前调用结束…" xml:space="preserve"><value>Stopping after the current call…</value></data>
+  <data name="验证已停止" xml:space="preserve"><value>Validation stopped</value></data>
+  <data name="原图已变化，请重新验证。" xml:space="preserve"><value>The original image has changed. Run validation again.</value></data>
+  <data name="全部流程名称" xml:space="preserve"><value>All workflow names</value></data>
+  <data name="当前查询中没有匹配的流程图像。" xml:space="preserve"><value>No workflow images in this query match the selected algorithm.</value></data>
+  <data name="没有符合筛选条件的图像。" xml:space="preserve"><value>No images match the filters.</value></data>
+  <data name="尝试重置筛选或切换图像来源。" xml:space="preserve"><value>Reset the filters or change the image source.</value></data>
+  <data name="未命名流程" xml:space="preserve"><value>Unnamed workflow</value></data>
+  <data name="超时" xml:space="preserve"><value>Timeout</value></data>
+  <data name="报错" xml:space="preserve"><value>Error</value></data>
+  <data name="已取消" xml:space="preserve"><value>Canceled</value></data>
+  <data name="AA 参考参数（非历史参数）" xml:space="preserve"><value>AA reference (not historical)</value></data>
+  <data name="畸变参考参数（非历史参数）" xml:space="preserve"><value>Distortion reference (not historical)</value></data>
+  <data name="算法类别" xml:space="preserve"><value>Algorithm category</value></data>
+  <data name="验证当前" xml:space="preserve"><value>Run current</value></data>
+  <data name="按当前列表顺序逐张验证所选算法（Shift+F5）" xml:space="preserve"><value>Run the selected algorithms on all listed images in order (Shift+F5)</value></data>
+  <data name="导出报告" xml:space="preserve"><value>Export</value></data>
+  <data name="算法参数" xml:space="preserve"><value>Parameters</value></data>
+  <data name="图像来源" xml:space="preserve"><value>Image source</value></data>
+  <data name="流程名称" xml:space="preserve"><value>Workflow name</value></data>
+  <data name="搜索流程名、SN、文件或报错" xml:space="preserve"><value>Workflow, SN, file or error</value></data>
+  <data name="历史流程失败或超时，不含主动取消" xml:space="preserve"><value>Failed or timed out in history. Excludes manual cancellations.</value></data>
+  <data name="流程已完成，检测结果为 NG" xml:space="preserve"><value>Workflow completed with an NG result</value></data>
+  <data name="本次读取失败、算法拒绝或调用失败" xml:space="preserve"><value>Read errors, rejected images or algorithm failures in this session</value></data>
+  <data name="待验证图像" xml:space="preserve"><value>Images to validate</value></data>
+  <data name="来源详情" xml:space="preserve"><value>Source details</value></data>
+  <data name="图像工具" xml:space="preserve"><value>Tools</value></data>
+  <data name="快速上传并分享" xml:space="preserve"><value>Upload and share</value></data>
+  <data name="只上传当前原图，生成有效期 24 小时的公开分享链接" xml:space="preserve"><value>Upload only the current original and create a public link valid for 24 hours</value></data>
+  <data name="加入队列" xml:space="preserve"><value>Queue</value></data>
+  <data name="仅加入云盘队列，稍后手动上传" xml:space="preserve"><value>Add to the Cloud Drive queue for manual upload later</value></data>
+  <data name="查看全部流程" xml:space="preserve"><value>All workflows</value></data>
+  <data name="复制链接" xml:space="preserve"><value>Copy link</value></data>
+  <data name="暂停上传" xml:space="preserve"><value>Pause upload</value></data>
+  <data name="{0}（未安装）" xml:space="preserve"><value>{0} (unavailable)</value></data>
+  <data name="文件 · {0}" xml:space="preserve"><value>File · {0}</value></data>
+  <data name="云盘忙，{0} 已在队列中。当前任务结束后可在云盘继续上传。" xml:space="preserve"><value>Cloud Drive is busy. {0} is queued. Continue the upload in Cloud Drive after the current task finishes.</value></data>
+  <data name="已在云盘队列中 · {0}" xml:space="preserve"><value>Queued in Cloud Drive · {0}</value></data>
+  <data name="正在连接云盘 · {0}" xml:space="preserve"><value>Connecting to Cloud Drive · {0}</value></data>
+  <data name="已复制分享链接 · {0}" xml:space="preserve"><value>Share link copied · {0}</value></data>
+  <data name="自选图像 {0} / {1}&#10;文件：{2}" xml:space="preserve"><value>Local image {0} / {1}&#10;File: {2}</value></data>
+  <data name="记录 {0} / {1}  ·  ID：{2}  ·  批次：{3}&#10;SN：{4}  ·  {5:yyyy-MM-dd HH:mm:ss}&#10;流程：{6}" xml:space="preserve"><value>Record {0} / {1}  ·  ID: {2}  ·  Batch: {3}&#10;SN: {4}  ·  {5:yyyy-MM-dd HH:mm:ss}&#10;Workflow: {6}</value></data>
+  <data name="当前图像不可用。已跳过缺图 {0} 条。" xml:space="preserve"><value>Current image unavailable. Missing images skipped: {0}.</value></data>
+  <data name="原图已加载，尚未计算。已跳过缺图 {0} 条。" xml:space="preserve"><value>Original loaded. Ready to validate. Missing images skipped: {0}.</value></data>
+  <data name="正在验证 {0}/{1}  ·  {2}  ·  异常 {3}  ·  缺图 {4}" xml:space="preserve"><value>Validating {0}/{1}  ·  {2}  ·  Issues {3}  ·  Missing {4}</value></data>
+  <data name="已处理 {0}/{1} 条，全部算法接受 {2} 条，异常 {3} 条，缺图 {4} 条。" xml:space="preserve"><value>Processed {0}/{1}. Accepted by all algorithms: {2}. Issues: {3}. Missing: {4}.</value></data>
+  <data name="已停止，处理 {0}/{1} 条，异常 {2} 条，缺图 {3} 条。" xml:space="preserve"><value>Stopped after {0}/{1}. Issues: {2}. Missing: {3}.</value></data>
+  <data name="报错 {0}" xml:space="preserve"><value>Errors {0}</value></data>
+  <data name="当前查询 · {0} {1} 条，报错 {2} 条" xml:space="preserve"><value>Current query · {0} · {1} records, {2} errors</value></data>
+  <data name="{0}  ·  {1} 条  ·  报错 {2}" xml:space="preserve"><value>{0}  ·  {1} records  ·  {2} errors</value></data>
+  <data name="全部 {0}" xml:space="preserve"><value>All {0}</value></data>
+  <data name="验证异常 {0}" xml:space="preserve"><value>Issues {0}</value></data>
+  <data name="验证列表 ({0})" xml:space="preserve"><value>Run list ({0})</value></data>
+  <data name="接受 {0}/{1}" xml:space="preserve"><value>Accepted {0}/{1}</value></data>
+  <data name="当前模板 · {0}" xml:space="preserve"><value>Current template · {0}</value></data>
+  <data name="收起参数" xml:space="preserve"><value>Hide settings</value></data>
+  <data name="接受" xml:space="preserve"><value>Accepted</value></data>
+  <data name="拒绝或失败" xml:space="preserve"><value>Rejected or failed</value></data>
+  <data name="缺图" xml:space="preserve"><value>Missing</value></data>
+  <data name="筛选历史报错或全部记录，验证当前图像或批量对比算法" xml:space="preserve"><value>Filter errors or all records, validate one image or compare algorithms in a batch</value></data>
+  <data name="可拖入或选择多张本地图像。打开和换图不会自动计算或上传。" xml:space="preserve"><value>Drop images here or select local files. Opening images does not start validation or upload.</value></data>
+  <data name="读取或验证失败" xml:space="preserve"><value>Read or validation error</value></data>
+  <data name="按异常算法筛选" xml:space="preserve"><value>Filter issues by algorithm</value></data>
+  <data name="收起上传状态" xml:space="preserve"><value>Hide upload status</value></data>
+  <data name="全部异常 · {0} 条" xml:space="preserve"><value>All issues · {0} records</value></data>
+  <data name="{0} · 异常 {1} 条" xml:space="preserve"><value>{0} · {1} issues</value></data>
+  <data name="左上" xml:space="preserve"><value>TL</value></data>
+  <data name="右上" xml:space="preserve"><value>TR</value></data>
+  <data name="右下" xml:space="preserve"><value>BR</value></data>
+  <data name="左下" xml:space="preserve"><value>BL</value></data>
+  <data name="角点对比基准" xml:space="preserve"><value>Reference corners</value></data>
+  <data name="验证失败" xml:space="preserve"><value>Run failed</value></data>
+  <data name="已验证 {0} 个算法，均未接受此图。请查看下方的失败原因。" xml:space="preserve"><value>None of the {0} algorithms accepted this image. See the reasons below.</value></data>
+  <data name="最大角点偏移 {0:F2} px" xml:space="preserve"><value>Max corner offset {0:F2} px</value></data>
+  <data name="上次 {0}" xml:space="preserve"><value>Last: {0}</value></data>
+  <data name="拖入一张或多张原图" xml:space="preserve"><value>Drop one or more original images here</value></data>
+  <data name="支持 CVRAW、CVCIE、TIFF、PNG、BMP、JPEG 等图像。" xml:space="preserve"><value>Supported formats include CVRAW, CVCIE, TIFF, PNG, BMP and JPEG.</value></data>
+  <data name="{0}  ·  算法调用 {1:F1} ms" xml:space="preserve"><value>{0}  ·  Algorithm call {1:F1} ms</value></data>
+  <data name="搜索文件名或路径" xml:space="preserve"><value>File name or path</value></data>
+  <data name="当前为缓存图像，磁盘文件缺失或版本不符，无法上传。" xml:space="preserve"><value>The cached image has no matching file on disk. Upload is unavailable.</value></data>
 </root>

@@ -3,102 +3,392 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:im="clr-namespace:ColorVision.ImageEditor;assembly=ColorVision.ImageEditor"
         xmlns:display="clr-namespace:ProjectARVRPro"
-        Title="{display:DisplayText Key='算法实证'}" Width="1320" Height="850" MinWidth="960" MinHeight="640"
-        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
-        WindowStartupLocation="CenterOwner" Loaded="Window_Loaded" Closing="Window_Closing">
-    <Grid Margin="14">
-        <Grid.ColumnDefinitions>
-            <ColumnDefinition Width="290" MinWidth="250"/>
-            <ColumnDefinition Width="8"/>
-            <ColumnDefinition Width="*" MinWidth="500"/>
-        </Grid.ColumnDefinitions>
-        <DockPanel>
-            <StackPanel DockPanel.Dock="Bottom" Margin="0,12,0,0">
-                <StackPanel x:Name="NavigationPanel">
-                    <WrapPanel>
-                        <Button x:Name="PreviousButton" Content="{display:DisplayText Key='上一张'}" Click="Previous_Click" Padding="12,6" Margin="0,0,8,0"/>
-                        <Button x:Name="NextButton" Content="{display:DisplayText Key='下一张'}" Click="Next_Click" Padding="12,6"/>
-                    </WrapPanel>
-                    <WrapPanel x:Name="ErrorNavigationPanel" Margin="0,6,0,0">
-                        <Button x:Name="PreviousErrorButton" Content="{display:DisplayText Key='上一个报错'}" Click="PreviousError_Click" IsEnabled="False"
-                                ToolTip="{display:DisplayText Key='跳转到当前筛选中的报错记录。'}" Width="116" Padding="12,6" Margin="0,0,8,0"/>
-                        <Button x:Name="NextErrorButton" Content="{display:DisplayText Key='下一个报错'}" Click="NextError_Click" IsEnabled="False"
-                                ToolTip="{display:DisplayText Key='跳转到当前筛选中的报错记录。'}" Width="116" Padding="12,6"/>
-                    </WrapPanel>
-                    <WrapPanel Margin="0,6,0,0">
-                        <Button x:Name="RunButton" Content="{display:DisplayText Key='开始验证'}" Click="Run_Click" Padding="12,6" Margin="0,0,8,0"/>
-                        <Button Content="{display:DisplayText Key='导出本次报告'}" Click="Export_Click" Padding="12,6"/>
-                    </WrapPanel>
-                </StackPanel>
-                <TextBlock x:Name="StatusText" TextWrapping="Wrap" Margin="0,12,0,0" AutomationProperties.LiveSetting="Polite"/>
-            </StackPanel>
-            <ScrollViewer VerticalScrollBarVisibility="Auto">
+        Title="{display:DisplayText Key='算法实证'}" Width="1360" Height="860" MinWidth="920" MinHeight="600"
+        WindowStartupLocation="CenterOwner" Loaded="Window_Loaded" Closing="Window_Closing" PreviewKeyDown="Window_PreviewKeyDown"
+        AllowDrop="True" PreviewDragOver="Window_PreviewDragOver" PreviewDrop="Window_PreviewDrop"
+        Background="{DynamicResource CV.Surface.Window}" Foreground="{DynamicResource CV.Text.Primary}"
+        UseLayoutRounding="True" TextOptions.TextFormattingMode="Display">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/ColorVision.Themes;component/Themes/Components/Dialog.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <BooleanToVisibilityConverter x:Key="VisibleIf"/>
+            <Style x:Key="Action" TargetType="Button" BasedOn="{StaticResource CV.Button.Secondary}">
+                <Setter Property="MinWidth" Value="0"/>
+                <Setter Property="Padding" Value="10,5"/>
+                <Setter Property="Margin" Value="3,2"/>
+                <Setter Property="MinHeight" Value="30"/>
+            </Style>
+            <Style x:Key="RunAction" TargetType="Button" BasedOn="{StaticResource CV.Button.Primary}">
+                <Setter Property="MinWidth" Value="0"/>
+                <Setter Property="Padding" Value="15,6"/>
+                <Setter Property="Margin" Value="3,2"/>
+                <Setter Property="MinHeight" Value="32"/>
+            </Style>
+            <Style x:Key="Filter" TargetType="RadioButton">
+                <Setter Property="Padding" Value="8,5"/>
+                <Setter Property="Foreground" Value="{DynamicResource CV.Text.Secondary}"/>
+                <Setter Property="Margin" Value="0,1,3,1"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="RadioButton">
+                            <Border x:Name="Surface" Background="Transparent" CornerRadius="5" BorderThickness="1"
+                                    BorderBrush="Transparent" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Surface" Property="Background" Value="{DynamicResource CV.Surface.Alternate}"/>
+                                </Trigger>
+                                <Trigger Property="IsChecked" Value="True">
+                                    <Setter TargetName="Surface" Property="Background" Value="{DynamicResource CV.Tag.Background}"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}"/>
+                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                </Trigger>
+                                <Trigger Property="IsKeyboardFocused" Value="True">
+                                    <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="Split" TargetType="GridSplitter">
+                <Setter Property="Background" Value="{DynamicResource CV.Border.Weak}"/>
+                <Setter Property="ResizeBehavior" Value="PreviousAndNext"/>
+                <Setter Property="HorizontalAlignment" Value="Stretch"/>
+                <Setter Property="VerticalAlignment" Value="Stretch"/>
+                <Style.Triggers>
+                    <Trigger Property="IsMouseOver" Value="True">
+                        <Setter Property="Background" Value="{DynamicResource CV.Accent.Primary}"/>
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="SourceItem" TargetType="ListBoxItem">
+                <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}"/>
+                <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                            <Border x:Name="Row" Background="Transparent" BorderBrush="Transparent"
+                                    BorderThickness="3,0,0,0" Padding="9,7,10,7" CornerRadius="3" Margin="0,1">
+                                <ContentPresenter/>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource CV.Surface.Alternate}"/>
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="Row" Property="Background" Value="{DynamicResource CV.Tag.Background}"/>
+                                    <Setter TargetName="Row" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <DataTemplate x:Key="SourceRow">
                 <StackPanel>
-                    <TextBlock Text="{display:DisplayText Key='算法实证'}" FontSize="23" FontWeight="SemiBold" Margin="0,0,0,12"/>
-                    <TextBlock Text="{display:DisplayText Key='逐张查看原图，在同一输入上比对算法。'}" TextWrapping="Wrap" Margin="0,0,0,16"/>
-                    <WrapPanel x:Name="ImageSourceActions" Margin="0,0,0,8">
-                        <Button Content="{display:DisplayText Key='选择图像…'}" Click="SelectImages_Click" Padding="8,4" Margin="0,0,6,6"/>
-                        <Button Content="{display:DisplayText Key='云盘…'}" Click="OpenCloudDrive_Click" Padding="8,4" Margin="0,0,6,6"/>
-                        <Button x:Name="UploadCurrentImageButton" Content="{display:DisplayText Key='上传当前原图…'}" Click="UploadCurrentImage_Click" IsEnabled="False" Padding="8,4" Margin="0,0,6,6"/>
-                    </WrapPanel>
-                    <ComboBox x:Name="AlgorithmCategory" SelectedIndex="0" SelectionChanged="AlgorithmCategory_Changed" Margin="0,0,0,8">
-                        <ComboBoxItem Content="{display:DisplayText Key='发光区'}"/>
-                        <ComboBoxItem Content="{display:DisplayText Key='十字 RGB 分离'}"/>
-                        <ComboBoxItem Content="{display:DisplayText Key='点阵畸变'}"/>
-                    </ComboBox>
-                    <ComboBox x:Name="SourceFilter" SelectedIndex="0" SelectionChanged="SourceFilter_Changed" Margin="0,0,0,16">
-                        <ComboBoxItem Content="{display:DisplayText Key='匹配流程图像'}"/>
-                        <ComboBoxItem Content="{display:DisplayText Key='全部流程图像'}"/>
-                        <ComboBoxItem Content="{display:DisplayText Key='自选图像'}"/>
-                    </ComboBox>
-                    <TextBlock Text="{display:DisplayText Key='参与比对的算法'}" FontWeight="SemiBold" Margin="0,0,0,8"/>
-                    <ItemsControl x:Name="AlgorithmsList">
-                        <ItemsControl.ItemTemplate>
+                    <DockPanel>
+                        <TextBlock x:Name="State" DockPanel.Dock="Right" Text="{Binding HistoryStatus}" Margin="8,0,0,0" FontWeight="SemiBold"/>
+                        <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontWeight="SemiBold"
+                                   TextWrapping="Wrap" TextTrimming="CharacterEllipsis" MaxHeight="42"/>
+                    </DockPanel>
+                    <DockPanel Margin="0,3,0,0">
+                        <TextBlock x:Name="Reviewed" Text="{Binding Verification}" DockPanel.Dock="Right" Margin="6,0,0,0"
+                                   ToolTip="{Binding VerificationDetails}" Foreground="{DynamicResource Evidence.Accepted}"/>
+                        <TextBlock Text="{Binding Subtitle}" ToolTip="{Binding Subtitle}" TextTrimming="CharacterEllipsis"
+                                   Foreground="{DynamicResource CV.Text.Secondary}" FontSize="12"/>
+                    </DockPanel>
+                    <TextBlock Text="{Binding Reason}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Reason}" Margin="0,2,0,0"
+                               MaxHeight="20" Foreground="{DynamicResource CV.Text.Secondary}" Visibility="{Binding HasReason, Converter={StaticResource VisibleIf}}"/>
+                </StackPanel>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding IsError}" Value="True">
+                        <Setter TargetName="State" Property="Foreground" Value="{DynamicResource Evidence.Error}"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding IsNg}" Value="True">
+                        <Setter TargetName="State" Property="Foreground" Value="{DynamicResource Evidence.Error}"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding HasVerificationError}" Value="True">
+                        <Setter TargetName="Reviewed" Property="Foreground" Value="{DynamicResource Evidence.Error}"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding IsMissing}" Value="True">
+                        <Setter TargetName="Reviewed" Property="Foreground" Value="{DynamicResource CV.Text.Secondary}"/>
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
+        </ResourceDictionary>
+    </Window.Resources>
+
+    <Grid Background="{DynamicResource CV.Surface.Window}">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Border Padding="12,8,9,8" BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="0,0,0,1">
+            <DockPanel>
+                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center">
+                    <Button x:Name="RunButton" Style="{StaticResource RunAction}" Content="{display:DisplayText Key='验证当前'}"
+                            Click="Run_Click" ToolTip="F5" IsEnabled="False"/>
+                    <Button x:Name="BatchButton" Style="{StaticResource Action}" Click="Batch_Click" IsEnabled="False"
+                            ToolTip="{display:DisplayText Key='按当前列表顺序逐张验证所选算法（Shift+F5）'}"/>
+                    <Button x:Name="StopButton" Style="{StaticResource Action}" Click="Stop_Click" Visibility="Collapsed"
+                            Content="{display:DisplayText Key='停止'}" ToolTip="Esc"/>
+                    <Button x:Name="ExportButton" Style="{StaticResource Action}" Content="{display:DisplayText Key='导出报告'}"
+                            ToolTip="{display:DisplayText Key='导出本次报告'}" Click="Export_Click" IsEnabled="False"/>
+                </StackPanel>
+                <WrapPanel VerticalAlignment="Center">
+                    <ListBox x:Name="AlgorithmCategory" VerticalAlignment="Center" BorderThickness="0" Background="Transparent" SelectedValuePath="Category"
+                             ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Disabled"
+                             AutomationProperties.Name="{display:DisplayText Key='算法类别'}" SelectionChanged="AlgorithmCategory_Changed" Margin="0,0,14,0">
+                        <ListBox.ItemsPanel>
+                            <ItemsPanelTemplate><StackPanel Orientation="Horizontal"/></ItemsPanelTemplate>
+                        </ListBox.ItemsPanel>
+                        <ListBox.ItemContainerStyle>
+                            <Style TargetType="ListBoxItem">
+                                <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}"/>
+                                <Setter Property="Template">
+                                    <Setter.Value>
+                                        <ControlTemplate TargetType="ListBoxItem">
+                                            <Border x:Name="Tab" CornerRadius="5" Padding="10,7" Margin="0,0,3,0" Background="Transparent">
+                                                <ContentPresenter VerticalAlignment="Center"/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter TargetName="Tab" Property="Background" Value="{DynamicResource CV.Surface.Alternate}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsSelected" Value="True">
+                                                    <Setter TargetName="Tab" Property="Background" Value="{DynamicResource CV.Tag.Background}"/>
+                                                    <Setter Property="FontWeight" Value="SemiBold"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Setter.Value>
+                                </Setter>
+                            </Style>
+                        </ListBox.ItemContainerStyle>
+                        <ListBox.ItemTemplate>
                             <DataTemplate>
-                                <CheckBox Content="{Binding Name}" IsChecked="{Binding Selected}" Margin="0,0,0,8" ToolTip="{Binding Id}"/>
+                                <StackPanel Orientation="Horizontal" ToolTip="{Binding Hint}">
+                                    <TextBlock Text="{Binding Name}"/>
+                                    <TextBlock x:Name="ErrorCount" Text="{Binding ErrorLabel}" FontSize="12" VerticalAlignment="Center" Margin="6,0,0,0"
+                                               Foreground="{DynamicResource Evidence.Error}"/>
+                                </StackPanel>
+                                <DataTemplate.Triggers>
+                                    <DataTrigger Binding="{Binding ShowErrors}" Value="False">
+                                        <Setter TargetName="ErrorCount" Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                    <DataTrigger Binding="{Binding SelectedIndex, ElementName=SourceFilter}" Value="2">
+                                        <Setter TargetName="ErrorCount" Property="Visibility" Value="Collapsed"/>
+                                    </DataTrigger>
+                                </DataTemplate.Triggers>
                             </DataTemplate>
-                        </ItemsControl.ItemTemplate>
-                    </ItemsControl>
-                    <StackPanel x:Name="PatternPanel" Visibility="Collapsed" Margin="0,6,0,12">
-                        <Button Content="{display:DisplayText Key='本地算法参数…'}" Click="ConfigurePattern_Click" HorizontalAlignment="Left"/>
-                        <TextBlock x:Name="PatternDetails" TextWrapping="Wrap" Margin="0,6,0,0"/>
-                        <Button x:Name="CrossRegionButton" Content="{display:DisplayText Key='十字搜索区域…'}" Click="ConfigureCrossRegion_Click" HorizontalAlignment="Left" Margin="0,6,0,0"/>
-                        <TextBlock Text="{display:DisplayText Key='本次参数仅用于实证，不修改流程；需要复现历史结果时请核对原始参数和搜索区域。'}" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,6,0,0"/>
-                    </StackPanel>
-                    <StackPanel x:Name="ServerAaPanel" Margin="0,6,0,12">
-                        <TextBlock Text="{display:DisplayText Key='服务端 AA（本机调用）'}" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                        <TextBox x:Name="ServerAaLibrary" IsReadOnly="True" TextWrapping="Wrap" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-                        <Button Content="{display:DisplayText Key='选择 AA DLL…'}" Click="SelectServerAaLibrary_Click" HorizontalAlignment="Left" Margin="0,6,0,8"/>
-                        <ComboBox x:Name="ServerAaParameters" DisplayMemberPath="Name"/>
-                        <Button Content="{display:DisplayText Key='加载 AA 参数 JSON…'}" Click="LoadServerAaParameters_Click" HorizontalAlignment="Left" Margin="0,6,0,0"/>
-                        <TextBlock Text="{display:DisplayText Key='参考参数不代表历史流程参数。可选择当前 AA 模板或加载 JSON；只用于本次比对。'}" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,6,0,0"/>
-                    </StackPanel>
-                    <StackPanel x:Name="ServerDistortionPanel" Visibility="Collapsed" Margin="0,6,0,12">
-                        <TextBlock Text="{display:DisplayText Key='服务端旧版畸变（本机调用）'}" FontWeight="SemiBold" Margin="0,0,0,6"/>
-                        <TextBox x:Name="ServerDistortionLibrary" IsReadOnly="True" TextWrapping="Wrap"/>
-                        <Button Content="{display:DisplayText Key='选择畸变 DLL…'}" Click="SelectServerDistortionLibrary_Click" HorizontalAlignment="Left" Margin="0,6,0,8"/>
-                        <ComboBox x:Name="ServerDistortionParameters" DisplayMemberPath="Name"/>
-                        <Button Content="{display:DisplayText Key='加载畸变参数 JSON…'}" Click="LoadServerDistortionParameters_Click" HorizontalAlignment="Left" Margin="0,6,0,0"/>
-                        <TextBlock Text="{display:DisplayText Key='参考参数不代表历史流程参数；新旧畸变口径请分别核对，不直接按数值相减判定优劣。'}" TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,6,0,0"/>
-                    </StackPanel>
-                    <TextBlock x:Name="AlgorithmLegend" Text="{display:DisplayText Key='红色：RobustV2；蓝色：经典算法；黄色：服务端 AA。点击开始验证后运行。'}"
-                               TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,6,0,16"/>
-                    <TextBox x:Name="SourceDetails" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Background="Transparent" IsUndoEnabled="False"/>
-                    <TextBlock Text="{display:DisplayText Key='缺失原图自动跳过。成功表示算法接受本图，仍需核对叠图；历史结果不会被改写。'}"
-                               TextWrapping="Wrap" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,18,0,0"/>
+                        </ListBox.ItemTemplate>
+                    </ListBox>
+                    <DockPanel VerticalAlignment="Center">
+                        <Button x:Name="ParametersButton" VerticalAlignment="Center" DockPanel.Dock="Right" Style="{StaticResource Action}"
+                                Content="{display:DisplayText Key='算法参数'}" Click="Parameters_Click" Margin="2,2,10,2"/>
+                        <ItemsControl x:Name="AlgorithmsList" Margin="5,0,0,0" VerticalAlignment="Center" AutomationProperties.Name="{display:DisplayText Key='参与比对的算法'}">
+                            <ItemsControl.ItemsPanel>
+                                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                            </ItemsControl.ItemsPanel>
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate>
+                                    <CheckBox IsChecked="{Binding Selected, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"
+                                              IsEnabled="{Binding Available}" ToolTipService.ShowOnDisabled="True"
+                                              ToolTip="{Binding Hint}" AutomationProperties.Name="{Binding Name}" Margin="0,5,13,5">
+                                        <StackPanel Orientation="Horizontal">
+                                            <Ellipse Width="9" Height="9" Fill="{Binding Color}" Margin="0,0,5,0"/>
+                                            <TextBlock Text="{Binding Name}" VerticalAlignment="Center"/>
+                                        </StackPanel>
+                                    </CheckBox>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </DockPanel>
+                </WrapPanel>
+            </DockPanel>
+        </Border>
+
+        <Border x:Name="ParameterPanel" Grid.Row="1" Background="{DynamicResource CV.Surface.Control}" Padding="12,7" Visibility="Collapsed"
+                BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="0,0,0,1">
+            <ScrollViewer VerticalScrollBarVisibility="Auto" MaxHeight="126">
+                <StackPanel>
+                    <WrapPanel>
+                        <WrapPanel x:Name="PatternPanel" Visibility="Collapsed">
+                            <Button Style="{StaticResource Action}" Content="{display:DisplayText Key='本地算法参数…'}" Click="ConfigurePattern_Click"/>
+                            <Button x:Name="CrossRegionButton" Style="{StaticResource Action}" Content="{display:DisplayText Key='十字搜索区域…'}" Click="ConfigureCrossRegion_Click"/>
+                            <TextBlock x:Name="PatternDetails" TextWrapping="Wrap" Margin="8,0" VerticalAlignment="Center"/>
+                        </WrapPanel>
+                        <WrapPanel x:Name="ServerAaPanel" Visibility="Collapsed">
+                            <ComboBox x:Name="ServerAaParameters" DisplayMemberPath="Name" Width="320" MinHeight="30"
+                                      ToolTip="{Binding SelectedItem.Name, RelativeSource={RelativeSource Self}}" SelectionChanged="Parameter_Changed"
+                                      AutomationProperties.Name="{display:DisplayText Key='服务端 AA（本机调用）'}" VerticalAlignment="Center"/>
+                            <Button Content="{display:DisplayText Key='加载 AA 参数 JSON…'}" Style="{StaticResource Action}" Click="LoadServerAaParameters_Click"/>
+                        </WrapPanel>
+                        <WrapPanel x:Name="ServerDistortionPanel" Visibility="Collapsed">
+                            <ComboBox x:Name="ServerDistortionParameters" DisplayMemberPath="Name" Width="320" MinHeight="30"
+                                      ToolTip="{Binding SelectedItem.Name, RelativeSource={RelativeSource Self}}" SelectionChanged="Parameter_Changed"
+                                      AutomationProperties.Name="{display:DisplayText Key='服务端旧版畸变（本机调用）'}" VerticalAlignment="Center"/>
+                            <Button Content="{display:DisplayText Key='加载畸变参数 JSON…'}" Style="{StaticResource Action}" Click="LoadServerDistortionParameters_Click"/>
+                        </WrapPanel>
+                    </WrapPanel>
+                    <TextBlock x:Name="ParameterHint" TextWrapping="Wrap" Foreground="{DynamicResource CV.Text.Secondary}" Margin="3,4,0,0"/>
                 </StackPanel>
             </ScrollViewer>
-        </DockPanel>
-        <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Center" VerticalAlignment="Stretch"/>
-        <Grid Grid.Column="2">
-            <Grid.RowDefinitions>
-                <RowDefinition Height="*" MinHeight="280"/>
-                <RowDefinition Height="7"/>
-                <RowDefinition Height="240" MinHeight="150"/>
-            </Grid.RowDefinitions>
-            <im:ImageView x:Name="EvidenceImage" AllowDrop="False"/>
-            <GridSplitter Grid.Row="1" Height="5" HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
-            <TabControl x:Name="ResultsTabs" Grid.Row="2"/>
+        </Border>
+
+        <Grid x:Name="Workspace" Grid.Row="2" SizeChanged="Workspace_SizeChanged">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="30*" MinWidth="310"/>
+                <ColumnDefinition Width="5"/>
+                <ColumnDefinition Width="70*" MinWidth="480"/>
+            </Grid.ColumnDefinitions>
+            <Grid Margin="10,9,10,7">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*" MinHeight="65"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="4"/>
+                    <RowDefinition Height="0.30*" MinHeight="34"/>
+                </Grid.RowDefinitions>
+                <ScrollViewer x:Name="FiltersViewport" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                  <StackPanel x:Name="FiltersPanel">
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" Content="{display:DisplayText Key='选择图像…'}" Style="{StaticResource Action}"
+                                Margin="8,0,0,0" Click="SelectImages_Click" ToolTip="Ctrl+O"/>
+                        <ComboBox x:Name="SourceFilter" SelectedIndex="0" SelectionChanged="SourceFilter_Changed" MinHeight="30"
+                                  AutomationProperties.Name="{display:DisplayText Key='图像来源'}">
+                            <ComboBoxItem Content="{display:DisplayText Key='匹配流程图像'}"/>
+                            <ComboBoxItem Content="{display:DisplayText Key='全部流程图像'}"/>
+                            <ComboBoxItem Content="{display:DisplayText Key='自选图像'}"/>
+                        </ComboBox>
+                    </DockPanel>
+                    <ComboBox x:Name="ModelFilter" DisplayMemberPath="Label" ToolTip="{Binding SelectedItem.Label, RelativeSource={RelativeSource Self}}"
+                              Margin="0,7,0,0" MinHeight="30" SelectionChanged="Filter_Changed"
+                              AutomationProperties.Name="{display:DisplayText Key='流程名称'}"/>
+                    <DockPanel x:Name="SearchPanel" Margin="0,7,0,0">
+                        <Button DockPanel.Dock="Right" Content="{display:DisplayText Key='重置'}" Style="{StaticResource Action}"
+                                Click="ResetFilters_Click" Margin="7,0,0,0"/>
+                        <Grid>
+                            <TextBox x:Name="SourceSearch" VerticalContentAlignment="Center" MinHeight="30" TextChanged="Search_Changed"
+                                     AutomationProperties.Name="{display:DisplayText Key='搜索流程名、SN、文件或报错'}"/>
+                            <TextBlock x:Name="SearchHint" IsHitTestVisible="False"
+                                       VerticalAlignment="Center" Margin="8,0" Foreground="{DynamicResource CV.Text.Secondary}" TextTrimming="CharacterEllipsis">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding Text, ElementName=SourceSearch}" Value="">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </Grid>
+                    </DockPanel>
+                    <WrapPanel x:Name="StatusFilters" Margin="0,7,0,6">
+                        <RadioButton x:Name="AllFilter" Style="{StaticResource Filter}" Checked="Filter_Changed" IsChecked="True"/>
+                        <RadioButton x:Name="ErrorFilter" Style="{StaticResource Filter}" Checked="Filter_Changed"
+                                     ToolTip="{display:DisplayText Key='历史流程失败或超时，不含主动取消'}"/>
+                        <RadioButton x:Name="NgFilter" Style="{StaticResource Filter}" Checked="Filter_Changed"
+                                     ToolTip="{display:DisplayText Key='流程已完成，检测结果为 NG'}"/>
+                        <RadioButton x:Name="ReviewFilter" Style="{StaticResource Filter}" Checked="Filter_Changed"
+                                     ToolTip="{display:DisplayText Key='本次读取失败、算法拒绝或调用失败'}"/>
+                    </WrapPanel>
+                    <ComboBox x:Name="IssueFilter" DisplayMemberPath="Label" MinHeight="30" Margin="0,0,0,6" Visibility="Collapsed"
+                              AutomationProperties.Name="{display:DisplayText Key='按异常算法筛选'}"
+                              ToolTip="{Binding SelectedItem.Label, RelativeSource={RelativeSource Self}}" SelectionChanged="Filter_Changed"/>
+                  </StackPanel>
+                </ScrollViewer>
+                <Grid Grid.Row="1">
+                    <ListBox x:Name="SourcesList" Background="Transparent" BorderThickness="0" ItemContainerStyle="{StaticResource SourceItem}"
+                             ItemTemplate="{StaticResource SourceRow}" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             VirtualizingPanel.VirtualizationMode="Recycling" VirtualizingPanel.ScrollUnit="Pixel"
+                             SelectionChanged="SourcesList_Changed" AutomationProperties.Name="{display:DisplayText Key='待验证图像'}"/>
+                    <TextBlock x:Name="EmptyList" TextWrapping="Wrap" TextAlignment="Center" IsHitTestVisible="False"
+                               VerticalAlignment="Center" Margin="12,0" Foreground="{DynamicResource CV.Text.Secondary}"/>
+                </Grid>
+                <Grid x:Name="NavigationPanel" Grid.Row="2" Margin="0,6">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="2*"/>
+                        <ColumnDefinition Width="3*"/>
+                    </Grid.ColumnDefinitions>
+                    <UniformGrid Columns="2">
+                        <Button x:Name="PreviousButton" Style="{StaticResource Action}" Padding="3,5" Content="{display:DisplayText Key='上一张'}" Click="Previous_Click" ToolTip="Page Up"/>
+                        <Button x:Name="NextButton" Style="{StaticResource Action}" Padding="3,5" Content="{display:DisplayText Key='下一张'}" Click="Next_Click" ToolTip="Page Down"/>
+                    </UniformGrid>
+                    <UniformGrid x:Name="ErrorNavigationPanel" Grid.Column="1" Columns="2">
+                        <Button x:Name="PreviousErrorButton" Style="{StaticResource Action}" Padding="3,5" Content="{display:DisplayText Key='上一个报错'}"
+                                Click="PreviousError_Click" ToolTip="Shift+F8" IsEnabled="False"/>
+                        <Button x:Name="NextErrorButton" Style="{StaticResource Action}" Padding="3,5" Content="{display:DisplayText Key='下一个报错'}"
+                                Click="NextError_Click" ToolTip="F8" IsEnabled="False"/>
+                    </UniformGrid>
+                </Grid>
+                <GridSplitter x:Name="DetailsSplitter" Grid.Row="3" Style="{StaticResource Split}" ResizeDirection="Rows"/>
+                <TextBox x:Name="SourceDetails" Grid.Row="4" IsReadOnly="True" TextWrapping="Wrap" BorderThickness="0" Background="Transparent"
+                         VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top" IsUndoEnabled="False" Padding="5,6" AutomationProperties.Name="{display:DisplayText Key='来源详情'}"/>
+            </Grid>
+            <GridSplitter Grid.Column="1" Style="{StaticResource Split}" ResizeDirection="Columns"/>
+            <Grid Grid.Column="2">
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*" MinHeight="72"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition x:Name="ResultsRow" Height="0"/>
+                </Grid.RowDefinitions>
+                <DockPanel Margin="10,6,7,6">
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <CheckBox x:Name="ImageTools" VerticalAlignment="Center" Margin="0,0,9,0"
+                                  Content="{display:DisplayText Key='图像工具'}" Click="ImageTools_Click"/>
+                        <Button x:Name="UploadCurrentImageButton" Style="{StaticResource Action}" Click="UploadCurrentImage_Click" IsEnabled="False"
+                                Content="{display:DisplayText Key='快速上传并分享'}" ToolTipService.ShowOnDisabled="True"/>
+                        <Button x:Name="QueueButton" Style="{StaticResource Action}" Click="Queue_Click" IsEnabled="False"
+                                Content="{display:DisplayText Key='加入队列'}" ToolTipService.ShowOnDisabled="True"/>
+                        <Button Style="{StaticResource Action}" Click="OpenCloudDrive_Click" Content="{display:DisplayText Key='云盘…'}"/>
+                    </StackPanel>
+                    <TextBlock x:Name="ImageCaption" FontWeight="SemiBold" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Margin="0,0,8,0"/>
+                </DockPanel>
+                <Grid Grid.Row="1" ClipToBounds="True">
+                    <im:ImageView x:Name="EvidenceImage" SizeChanged="Preview_SizeChanged"/>
+                    <Border x:Name="EmptyPreview" Background="{DynamicResource CV.Surface.Control}">
+                        <StackPanel HorizontalAlignment="Center" VerticalAlignment="Center" MaxWidth="420" Margin="16">
+                            <TextBlock x:Name="PreviewHint" TextAlignment="Center" TextWrapping="Wrap" FontSize="15" FontWeight="SemiBold"/>
+                            <WrapPanel HorizontalAlignment="Center" Margin="0,10,0,0">
+                                <Button x:Name="ShowAllButton" Content="{display:DisplayText Key='查看全部流程'}" Style="{StaticResource Action}" Click="ShowAll_Click"/>
+                                <Button x:Name="OpenLocalButton" Content="{display:DisplayText Key='选择图像…'}" Style="{StaticResource Action}" Click="SelectImages_Click"/>
+                            </WrapPanel>
+                        </StackPanel>
+                    </Border>
+                </Grid>
+                <GridSplitter x:Name="ResultsSplitter" Grid.Row="2" Height="5" Style="{StaticResource Split}" ResizeDirection="Rows" Visibility="Collapsed"/>
+                <TabControl x:Name="ResultsTabs" Grid.Row="3" BorderThickness="0" Visibility="Collapsed" Margin="6,3,6,2"/>
+            </Grid>
         </Grid>
+        <Border Grid.Row="3" BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="0,1,0,0" Padding="12,4,10,5">
+            <UniformGrid Rows="1">
+                <DockPanel MinHeight="21">
+                    <ProgressBar x:Name="BatchProgress" Style="{x:Null}" DockPanel.Dock="Right" Width="160" Height="6" Margin="12,0,2,0" Visibility="Collapsed"/>
+                    <TextBlock x:Name="StatusText" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.LiveSetting="Polite"/>
+                </DockPanel>
+                <DockPanel x:Name="UploadPanel" Visibility="Collapsed" Margin="14,0,0,0">
+                    <Button x:Name="DismissUploadButton" DockPanel.Dock="Right" Style="{StaticResource Action}" Click="DismissUpload_Click"
+                            Content="×" Padding="7,2" FontSize="16" ToolTip="{display:DisplayText Key='收起上传状态'}"/>
+                    <Button x:Name="CopyLinkButton" DockPanel.Dock="Right" Style="{StaticResource Action}" Click="CopyLink_Click"
+                            Content="{display:DisplayText Key='复制链接'}" Visibility="Collapsed"/>
+                    <Button x:Name="PauseUploadButton" DockPanel.Dock="Right" Style="{StaticResource Action}" Click="PauseUpload_Click"
+                            Content="{display:DisplayText Key='暂停上传'}" Visibility="Collapsed"/>
+                    <ProgressBar x:Name="UploadProgress" Style="{x:Null}" DockPanel.Dock="Right" Width="150" Height="6" Margin="10,0" Visibility="Collapsed"/>
+                    <TextBlock x:Name="UploadStatus" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                               ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.LiveSetting="Polite"/>
+                </DockPanel>
+            </UniformGrid>
+        </Border>
     </Grid>
 </Window>
