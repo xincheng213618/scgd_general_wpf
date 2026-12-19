@@ -639,4 +639,7 @@ A new random password will be generated.</value>
   <data name="{0:0} 毫秒" xml:space="preserve"><value>{0:0} ms</value></data>
   <data name="用户管理" xml:space="preserve"><value>Users</value></data>
   <data name="编辑信息" xml:space="preserve"><value>Edit profile</value></data>
+  <data name="文件不存在。" xml:space="preserve"><value>The file does not exist.</value></data>
+  <data name="无法将文件加入上传队列。" xml:space="preserve"><value>Could not add the file to the upload queue.</value></data>
+  <data name="原图已变化，请移除旧的上传任务，重新预览后再上传。" xml:space="preserve"><value>The original image has changed. Remove the old upload and preview the image again before uploading.</value></data>
 </root>

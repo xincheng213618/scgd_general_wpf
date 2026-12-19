@@ -38,6 +38,22 @@ public partial class CloudDriveWindow : Window
         _window!.AddPaths(paths);
     }
 
+    public static void ShowTransfer(CloudDriveItem item)
+    {
+        ShowCloudDrive();
+        _window!.SelectTransfer(item);
+    }
+
+    public void SelectTransfer(CloudDriveItem item)
+    {
+        if (!_manager.Items.Contains(item)) return;
+        if (item.IsComplete) SearchBox.Clear();
+        (item.IsComplete ? HistoryTab : QueueTab).IsChecked = true;
+        _view.Refresh();
+        FilesList.SelectedItem = item;
+        FilesList.ScrollIntoView(item);
+    }
+
     public CloudDriveWindow(CloudDriveManager? manager = null)
     {
         _manager = manager ?? CloudDriveManager.Instance;

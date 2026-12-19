@@ -19,6 +19,99 @@ public sealed class CloudDriveTransferTests : IDisposable
     public CloudDriveTransferTests() => Directory.CreateDirectory(_directory);
 
     [Fact]
+    public async Task QuickUploadTargetsOnlyTheExactFileAndCanLocateItsReceipt()
+    {
+        string path = CreateItem(1024).SourcePath;
+        string other = Path.Combine(Directory.CreateDirectory(Path.Combine(_directory, "other")).FullName, Path.GetFileName(path));
+        File.WriteAllBytes(other, [42]);
+        using var server = new UploadServer();
+        using var http = new HttpClient(server);
+        var manager = new CloudDriveManager(new CloudDriveStore(_directory), _server, http);
+        var pending = manager.QueueFile(other, 1, File.GetLastWriteTimeUtc(other).Ticks);
+        long modified = File.GetLastWriteTimeUtc(path).Ticks;
+        var selected = manager.QueueFile(path, 1024, modified);
+        Assert.Same(selected, manager.QueueFile(path, 1024, modified));
+        Assert.Throws<FileNotFoundException>(() => manager.QueueFile(_directory, 0, 0));
+        Assert.Equal(0, server.CreateCount);
+        await WpfTestHost.Invoke<Task>(() => manager.UploadAsync(selected));
+        Assert.Equal(1, server.CreateCount);
+        Assert.Equal(File.ReadAllBytes(path), server.Data.ToArray());
+        Assert.True(selected.CanShare);
+        Assert.Empty(pending.UploadId);
+        Assert.Equal(2, manager.Items.Count);
+        WpfTestHost.Invoke(() =>
+        {
+            var window = new CloudDriveWindow(manager);
+            try
+            {
+                var list = Assert.IsType<ListBox>(window.FindName("FilesList"));
+                window.SelectTransfer(pending);
+                Assert.Same(pending, list.SelectedItem);
+                Assert.IsType<TextBox>(window.FindName("SearchBox")).Text = "unrelated";
+                window.SelectTransfer(selected);
+                Assert.Same(selected, list.SelectedItem);
+            }
+            finally { window.Close(); }
+        });
+    }
+
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    public async Task QuickUploadRejectsReplacementDuringConnectionEvenAfterRestart(bool reusePending, bool sameLength)
+    {
+        string path = CreateItem(1024).SourcePath;
+        DateTime previewedAt = File.GetLastWriteTimeUtc(path);
+        using var server = new UploadServer
+        {
+            BeforeCapabilitiesResponse = () =>
+            {
+                File.WriteAllBytes(path, new byte[sameLength ? 1024 : 512]);
+                File.SetLastWriteTimeUtc(path, sameLength ? previewedAt.AddMinutes(1) : previewedAt);
+            }
+        };
+        using var http = new HttpClient(server);
+        var store = new CloudDriveStore(_directory);
+        var manager = new CloudDriveManager(store, _server, http);
+        if (reusePending) manager.AddPaths([path]);
+        CloudDriveItem? ordinary = manager.Items.SingleOrDefault();
+        var queued = manager.QueueFile(path, 1024, previewedAt.Ticks);
+        if (reusePending) Assert.Same(ordinary, queued);
+
+        var restored = new CloudDriveManager(store, _server, http);
+        var item = Assert.Single(restored.Items);
+        await WpfTestHost.Invoke<Task>(() => restored.UploadAsync());
+        Assert.Single(server.ClientIds);
+        Assert.Equal(0, server.CreateCount);
+        Assert.Empty(item.Fingerprint);
+        Assert.Empty(item.ShareUrl);
+        Assert.NotEmpty(item.Error);
+        Assert.Equal(1024, item.Size);
+
+        var replacement = new FileInfo(path);
+        Assert.Throws<IOException>(() => restored.QueueFile(path, replacement.Length, replacement.LastWriteTimeUtc.Ticks));
+        Assert.Same(item, Assert.Single(restored.Items));
+    }
+
+    [Fact]
+    public void StalePreviewCannotCreateAnUploadOrRetargetAnExistingTask()
+    {
+        string path = CreateItem(256).SourcePath;
+        long modified = File.GetLastWriteTimeUtc(path).Ticks;
+        using var http = new HttpClient(new UploadServer());
+        var manager = new CloudDriveManager(new CloudDriveStore(_directory), _server, http);
+        Assert.Throws<IOException>(() => manager.QueueFile(path, 256, modified - 1));
+        Assert.Empty(manager.Items);
+
+        manager.AddPaths([path]);
+        var pending = Assert.Single(manager.Items);
+        pending.LastWriteTicks = modified - 1;
+        Assert.Throws<IOException>(() => manager.QueueFile(path, 256, modified));
+        Assert.Equal(modified - 1, pending.LastWriteTicks);
+        Assert.Same(pending, Assert.Single(manager.Items));
+    }
+
+    [Fact]
     public void UploadHistoryShowsLatestAdditionsFirstBeforeAndAfterRestart()
     {
         var store = new CloudDriveStore(_directory);
@@ -608,6 +701,7 @@ public sealed class CloudDriveTransferTests : IDisposable
         public bool CommitThenConflict { get; set; }
         public int SuggestedChunkSize { get; init; } = 65536;
         public long? MaxPatchLength { get; init; }
+        public Action? BeforeCapabilitiesResponse { get; init; }
         public Func<long, CancellationToken, Task>? BeforePatchBody { get; init; }
         public Func<long, CancellationToken, Task>? BeforePatchResponse { get; init; }
         public Func<int, CancellationToken, Task>? BeforeStatusResponse { get; init; }
@@ -624,6 +718,7 @@ public sealed class CloudDriveTransferTests : IDisposable
             ClientIds.Add(request.Headers.GetValues("X-Transfer-Client").Single());
             if (request.RequestUri!.AbsolutePath == "/api/auth/session")
             {
+                BeforeCapabilitiesResponse?.Invoke();
                 return new(HttpStatusCode.OK)
                 {
                     Content = new StringContent("""{"anonymous_transfer_upload_enabled":true,"anonymous_transfer_max_bytes":2147483648}""", System.Text.Encoding.UTF8, "application/json")

@@ -537,4 +537,7 @@
   <data name="{0:0} 毫秒" xml:space="preserve"><value>{0:0} 毫秒</value></data>
   <data name="用户管理" xml:space="preserve"><value>用户管理</value></data>
   <data name="编辑信息" xml:space="preserve"><value>编辑信息</value></data>
+  <data name="文件不存在。" xml:space="preserve"><value>文件不存在。</value></data>
+  <data name="无法将文件加入上传队列。" xml:space="preserve"><value>无法将文件加入上传队列。</value></data>
+  <data name="原图已变化，请移除旧的上传任务，重新预览后再上传。" xml:space="preserve"><value>原图已变化，请移除旧的上传任务，重新预览后再上传。</value></data>
 </root>

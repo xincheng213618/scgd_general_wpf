@@ -71,7 +71,9 @@ public sealed class CloudDriveManager : ViewModelBase
             : "服务器尚未开放免账号上传，需启用匿名文件中转。";
     }
 
-    public void AddPaths(IEnumerable<string> paths)
+    public void AddPaths(IEnumerable<string> paths) => AddPaths(paths, null);
+
+    private void AddPaths(IEnumerable<string> paths, UploadSourceVersion? preview)
     {
         var pendingPaths = Items.Where(item => !item.IsComplete).Select(item => Path.TrimEndingDirectorySeparator(item.SourcePath))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
@@ -79,7 +81,7 @@ public sealed class CloudDriveManager : ViewModelBase
         int skipped = 0;
         foreach (string path in paths)
         {
-            bool folder = Directory.Exists(path);
+            bool folder = preview == null && Directory.Exists(path);
             if (!folder && !File.Exists(path))
             {
                 skipped++;
@@ -96,7 +98,8 @@ public sealed class CloudDriveManager : ViewModelBase
             var entry = new CloudDriveItem
             {
                 SourcePath = fullPath, DisplayName = displayName, IsFolder = folder,
-                RemoteName = TransferClient.UniqueRemoteName(displayName), Size = folder ? 0 : new FileInfo(fullPath).Length
+                RemoteName = TransferClient.UniqueRemoteName(displayName), PreviewVersion = preview,
+                Size = folder ? 0 : preview?.Length ?? new FileInfo(fullPath).Length
             };
             entry.UploadPath = folder ? Path.Combine(_store.PackagesDirectory, entry.Id + ".zip") : fullPath;
             added.Add(entry);
@@ -112,6 +115,36 @@ public sealed class CloudDriveManager : ViewModelBase
         Status = IsBusy && added.Count > 0
             ? summary + " " + LocalizedText.Get("当前批次结束后，点击“开始 / 继续上传”处理新加入的项目。")
             : summary;
+    }
+
+    /// <summary>Queue one previewed file. Pass the returned item to UploadAsync to leave other pending items alone.</summary>
+    public CloudDriveItem QueueFile(string path, long expectedLength, long expectedLastWriteTicks)
+    {
+        string fullPath = Path.GetFullPath(path);
+        var file = new FileInfo(fullPath);
+        if (!file.Exists) throw new FileNotFoundException(LocalizedText.Get("文件不存在。"), fullPath);
+        var preview = new UploadSourceVersion(expectedLength, expectedLastWriteTicks);
+        preview.Verify(file.Length, file.LastWriteTimeUtc.Ticks);
+        CloudDriveItem? FindPending() => Items.FirstOrDefault(item => !item.IsComplete && !item.IsFolder
+            && string.Equals(item.SourcePath, fullPath, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(item.UploadPath, fullPath, StringComparison.OrdinalIgnoreCase));
+        if (FindPending() is not { } pending)
+        {
+            AddPaths([fullPath], preview);
+            return FindPending() ?? throw new IOException(LocalizedText.Get("无法将文件加入上传队列。"));
+        }
+
+        if (pending.PreviewVersion is { } original)
+        {
+            original.Verify(expectedLength, expectedLastWriteTicks);
+            return pending;
+        }
+        // Ordinary queue entries have no timestamp until their first fingerprint is saved.
+        preview.Verify(pending.Size, pending.LastWriteTicks == 0 ? expectedLastWriteTicks : pending.LastWriteTicks);
+        pending.PreviewVersion = preview;
+        try { Save(); }
+        catch { pending.PreviewVersion = null; throw; }
+        return pending;
     }
 
     public void Remove(CloudDriveItem item) => RemoveRecords([item]);
@@ -186,7 +219,7 @@ public sealed class CloudDriveManager : ViewModelBase
                         var packageProgress = new Progress<long>(bytes => { Status = $"正在打包 {item.DisplayName} · 已读取 {CloudDriveItem.FormatSize(bytes)}"; });
                         await Task.Run(() => CloudDrivePackage.CreateAsync(item.SourcePath, item.UploadPath, capabilities.AnonymousTransferMaxBytes, packageProgress, cancellation.Token), cancellation.Token);
                     }
-                    item.Size = new FileInfo(item.UploadPath).Length;
+                    item.Size = item.PreviewVersion?.Length ?? new FileInfo(item.UploadPath).Length;
                     if (item.Size > capabilities.AnonymousTransferMaxBytes) throw new IOException($"超过服务器上限 {CloudDriveItem.FormatSize(capabilities.AnonymousTransferMaxBytes)}，请分批上传。");
                     item.Status = "校验文件 / 查询断点";
                     item.Refresh();
