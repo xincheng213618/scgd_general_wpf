@@ -16,7 +16,6 @@ namespace FlowEngineLib.Algorithm;
 public class CalibrationNode : CVBaseServerNode
 {
 	private readonly Func<string, DeviceCalibration> findDevice;
-	private readonly CalibrationResultBinder bindResult;
 
 	public override bool RequiresRemoteService => findDevice(DeviceCode)?.DisplayConfig.UseLocalCalibration != true;
 
@@ -30,7 +29,7 @@ public class CalibrationNode : CVBaseServerNode
 
 	protected override void DispatchRemoteCommand(CVTransAction trans, MQActionEvent action, CVBaseEventCmd command)
 	{
-		CalibrationFlowResultTracking.Track(trans.trans_action, action, command, bindResult);
+		CalibrationFlowResultTracking.Track(trans.trans_action, action, command, null);
 		base.DispatchRemoteCommand(trans, action, command);
 	}
 
@@ -73,7 +72,6 @@ public class CalibrationNode : CVBaseServerNode
 		: base("校正", "Calibration", "SVR.Calibration.Default", "DEV.Calibration.Default")
 	{
 		this.findDevice = findDevice;
-		bindResult = RemoteCalibrationFlowResult.CreateBinder(findDevice);
 		operatorCode = "Calibration";
 		_MaxTime = 10000;
 	}

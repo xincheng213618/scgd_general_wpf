@@ -1,4 +1,5 @@
 ﻿#pragma warning disable CS0168
+using ColorVision.Database;
 using ColorVision.Engine.Messages;
 using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services.Devices.Camera.Configs;
@@ -117,27 +118,25 @@ namespace ColorVision.Engine.Services.Devices.Camera
             void PrepareRecord(MsgRecord record)
             {
                 record.BeforeWorkerCompletion(_ => owner.CameraBackend.EndServiceCommand());
-                record.TerminalStateCommitted += PublishCaptureResult;
+                record.TerminalStateCommitted += OnTerminal;
 
-                void PublishCaptureResult(MsgRecordState state)
+                void OnTerminal(MsgRecordState state)
                 {
-                    record.TerminalStateCommitted -= PublishCaptureResult;
-                    try
-                    {
-                        if (state != MsgRecordState.Success || endpoint == null || !OwnsCapture(beforeDispatch: false)
-                            || record.MsgReturn is not { HasCode: true, Code: 0 } reply || reply.Data is not JObject data
-                            || !MsgReturn.TryReadInteger(data["MasterId"], out int masterId) || masterId <= 0) return;
-
-                        int resultType = MsgReturn.TryReadInteger(data["MasterResultType"], out int reportedType)
-                            ? reportedType : CameraImageResultType;
-                        ResultMessageBus.Default.PublishPersisted(ResultRoutes.Camera, ResultKinds.Image, route.DeviceCode,
-                            CaptureEvent, string.IsNullOrWhiteSpace(serialNumber) ? reply.SerialNumber : serialNumber,
-                            string.Empty, reply.ZIndex, masterId, resultType, databaseEndpoint: endpoint,
-                            sourceDevice: owner, sourceService: this);
-                    }
-                    catch (Exception error) { log.Warn("Unable to report the camera capture result.", error); }
+                    record.TerminalStateCommitted -= OnTerminal;
+                    if (state == MsgRecordState.Success && endpoint != null && OwnsCapture(beforeDispatch: false))
+                        PublishCaptureResult(record.MsgReturn, endpoint, serialNumber);
                 }
             }
+        }
+
+        private void PublishCaptureResult(MsgReturn reply, MySqlConnectedEndpoint endpoint, string? serialNumber = null)
+        {
+            if (!reply.HasCode || reply.Code != 0 || reply.Data is not JObject data
+                || !MsgReturn.TryReadInteger(data["MasterId"], out int id) || id <= 0) return;
+            int type = MsgReturn.TryReadInteger(data["MasterResultType"], out int reported) ? reported : CameraImageResultType;
+            ResultMessageBus.Default.PublishPersisted(ResultRoutes.Camera, ResultKinds.Image, DeviceCode, CaptureEvent,
+                string.IsNullOrWhiteSpace(serialNumber) ? reply.SerialNumber : serialNumber, string.Empty, reply.ZIndex,
+                id, type, databaseEndpoint: endpoint, sourceDevice: Device, sourceService: this);
         }
 
         private static bool AcceptsCaptureReply(MsgReturn reply, string deviceCode, string? serialNumber)
@@ -337,10 +336,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void MQTTCamera_MsgReturnChanged(MsgReturn msg)
         {
-            if (msg.EventName != "GetAutoExpTime" || msg.Code != 0) return;
-            if (Config.Code != null && msg.DeviceCode != Config.Code) return;
-            if (Device.RoutesLocally) return;
-            QueueAutoExposureResult((object?)msg.Data);
+            if (msg.Code != 0 || (Config.Code != null && msg.DeviceCode != Config.Code) || Device.RoutesLocally) return;
+            if (msg.EventName == "GetAutoExpTime") QueueAutoExposureResult((object?)msg.Data);
+            else if (msg.EventName == CaptureEvent && CanPresentFeedback(Device, serviceOnly: true)
+                && Device.ResultDatabaseEndpoint is { IsCurrent: true } endpoint)
+                PublishCaptureResult(msg, endpoint);
         }
         public MsgRecord Open(string CameraID, TakeImageMode TakeImageMode, int ImageBpp)
         {

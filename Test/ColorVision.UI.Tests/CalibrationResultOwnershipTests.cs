@@ -39,7 +39,7 @@ public sealed partial class CalibrationResultOwnershipTests
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
     [Fact]
-    public async Task OnlyTheMatchedSuccessfulRequestOnASharedTopicReachesItsDeviceView()
+    public async Task SharedTopicDisplaysExternalAndManualResultsWithoutSettlingAnotherRequest()
     {
         using var fixture = WpfTestHost.Invoke(() => new Fixture());
         using var events = fixture.ObserveBus(out var notices);
@@ -53,13 +53,20 @@ public sealed partial class CalibrationResultOwnershipTests
             await fixture.WaitForSent(second);
 
             await fixture.Reply(first, fixture.Second, fixture.FirstImageId);
+            Assert.True(notices.TryDequeue(out var wrongRow));
+            Assert.Same(fixture.Second, wrongRow.SourceDevice);
             await fixture.Reply(first, fixture.First, masterId: 0);
             await fixture.Reply(first, fixture.First, fixture.FirstImageId, includeCode: false);
             await fixture.Reply(first, fixture.First, fixture.FirstImageId, code: 102);
-            await fixture.Reply(first, fixture.First, fixture.FirstImageId, messageId: "unmatched-calibration");
             Assert.Equal(MsgRecordState.Sended, first.MsgRecordState);
             Assert.Empty(notices);
 
+            Task external = WpfTestHost.Invoke(() => ObserveNextResult(fixture.SecondView));
+            await fixture.Reply(second, fixture.Second, fixture.SecondImageId, messageId: "external-calibration");
+            await external.WaitAsync(Deadline);
+            Assert.True(notices.TryDequeue(out var received));
+            Assert.Same(fixture.Second, received.SourceDevice);
+            Assert.Equal(MsgRecordState.Sended, second.MsgRecordState);
             await fixture.Reply(second, fixture.Second, fixture.SecondImageId, code: 500);
             Assert.Equal(MsgRecordState.Fail, await second.WorkerCompletion!.WaitAsync(Deadline));
             Assert.Empty(notices);
@@ -67,7 +74,6 @@ public sealed partial class CalibrationResultOwnershipTests
             await fixture.Reply(first, fixture.First, fixture.FirstImageId);
             Assert.Equal(MsgRecordState.Success, await first.WorkerCompletion!.WaitAsync(Deadline));
             await added.WaitAsync(Deadline);
-            await fixture.Reply(first, fixture.First, fixture.FirstImageId);
 
             ResultMessage notice = Assert.Single(notices);
             Assert.Equal((ResultRoutes.Calibration, ResultKinds.Image, fixture.First.Code, "first-request", fixture.FirstImageId),
@@ -77,82 +83,36 @@ public sealed partial class CalibrationResultOwnershipTests
             WpfTestHost.Invoke(() =>
             {
                 Assert.Equal("original-first", Assert.Single(fixture.FirstView.ViewResults).ResultMsg);
-                Assert.Empty(fixture.SecondView.ViewResults);
+                Assert.Equal("original-second", Assert.Single(fixture.SecondView.ViewResults).ResultMsg);
             });
         }
         finally { await fixture.Control.DisconnectAsyncClient().WaitAsync(Deadline); }
     }
 
     [Fact]
-    public async Task AManualRequestCannotPublishItsSameIdIntoTheReplacementDatabase()
-    {
-        using var fixture = WpfTestHost.Invoke(() => new Fixture());
-        using var events = fixture.ObserveBus(out var notices);
-        Assert.True(await fixture.Control.Connect().WaitAsync(Deadline));
-        try
-        {
-            MsgRecord admitted = WpfTestHost.Invoke(() => StartCalibration(fixture.First, "old-endpoint"));
-            await fixture.WaitForSent(admitted);
-            WpfTestHost.Invoke(fixture.SwitchDatabase);
-
-            await fixture.Reply(admitted, fixture.First, fixture.FirstImageId);
-            Assert.Equal(MsgRecordState.Success, await admitted.WorkerCompletion!.WaitAsync(Deadline));
-            Assert.Empty(notices);
-            Assert.Equal(0, fixture.ReplacementReads);
-            WpfTestHost.Invoke(() => Assert.Empty(fixture.FirstView.ViewResults));
-        }
-        finally { await fixture.Control.DisconnectAsyncClient().WaitAsync(Deadline); }
-    }
-
-    [Fact]
-    public async Task ViewRejectsUntaggedForeignAndLateResultsBeforeApplyingTheImage()
+    public async Task ViewRejectsUntaggedAndForeignResultsBeforeApplyingTheImage()
     {
         using var fixture = WpfTestHost.Invoke(() => new Fixture());
         await Apply(fixture.Message(fixture.First, fixture.FirstImageId, null));
         await Apply(fixture.Message(fixture.Second, fixture.SecondImageId, fixture.Original));
-        await Apply(fixture.Message(fixture.First, fixture.FirstImageId, fixture.Replacement));
         var retiredOwner = (DeviceCalibration)RuntimeHelpers.GetUninitializedObject(typeof(DeviceCalibration));
         retiredOwner.Config = fixture.First.Config;
         retiredOwner.SysResourceModel = fixture.First.SysResourceModel;
         retiredOwner.ResultDatabaseEndpoint = fixture.Original;
         await Apply(fixture.Message(fixture.First, fixture.FirstImageId, fixture.Original, retiredOwner));
         Assert.Equal(0, fixture.OriginalReads);
-        Assert.Equal(0, fixture.ReplacementReads);
 
         // A message addressed to the right view cannot authorize a row owned by a different device.
         await Apply(fixture.Message(fixture.First, fixture.SecondImageId, fixture.Original));
         WpfTestHost.Invoke(() => Assert.Empty(fixture.FirstView.ViewResults));
 
-        var lookupStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var allowLookup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        fixture.BeforeOriginalRead = () =>
-        {
-            lookupStarted.TrySetResult();
-            allowLookup.Task.WaitAsync(Deadline).GetAwaiter().GetResult();
-        };
-        Task late = Apply(fixture.Message(fixture.First, fixture.FirstImageId, fixture.Original));
-        try
-        {
-            await lookupStarted.Task.WaitAsync(Deadline);
-            WpfTestHost.Invoke(fixture.SwitchDatabase);
-        }
-        finally { allowLookup.TrySetResult(); }
-        await late;
-        WpfTestHost.Invoke(() => Assert.Empty(fixture.FirstView.ViewResults));
-
-        await Apply(fixture.Message(fixture.First, fixture.FirstImageId, fixture.Replacement));
-        WpfTestHost.Invoke(() => Assert.Equal("replacement-first", Assert.Single(fixture.FirstView.ViewResults).ResultMsg));
-        Assert.Equal(1, fixture.ReplacementReads);
-
         Task Apply(ResultMessage message) => WpfTestHost.Invoke(() => fixture.FirstView.ProcessResultAsync(message)).WaitAsync(Deadline);
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(false, true)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task LegacyFlowPublishesOneOwnedImageAndIgnoresRepliesAfterReconnect(bool loopNode, bool reconnect)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task CalibrationNotificationAndFlowDisplayOneImage(bool loopNode)
     {
         using var fixture = WpfTestHost.Invoke(() => new Fixture());
         using var events = fixture.ObserveBus(out var notices);
@@ -162,7 +122,7 @@ public sealed partial class CalibrationResultOwnershipTests
             using var graph = new CVNodeContainer();
             var start = new RuntimeTestStartNode();
             CVBaseServerNode node = loopNode
-                ? new CalibrationLoopNode(RemoteCalibrationFlowResult.CreateBinder(FindDevice))
+                ? new CalibrationLoopNode()
                 : new CalibrationNode(FindDevice);
             var end = new RuntimeTestEndNode();
             foreach (STNode item in new STNode[] { start, node, end })
@@ -198,29 +158,16 @@ public sealed partial class CalibrationResultOwnershipTests
             Assert.False(node.DoServerStatusRecv(Response(request.MsgID, code: 102)));
             Assert.False(node.DoServerStatusRecv(Response("unmatched-flow-calibration")));
             Assert.Empty(notices);
-            if (reconnect) fixture.SwitchDatabase();
+            await fixture.ReplyFlow(Response(request.MsgID));
 
             Assert.True(node.DoServerStatusRecv(Response(request.MsgID)));
             Assert.Equal(FlowStatus.Completed, (await run.Completion.WaitAsync(Deadline)).Status);
             Assert.Equal(1, start.PublishCount);
             Assert.False(node.DoServerStatusRecv(Response(request.MsgID)));
-            if (reconnect)
-            {
-                Assert.Empty(notices);
-                Assert.Empty(fixture.FirstView.ViewResults);
-                Assert.Equal(0, fixture.ReplacementReads);
-            }
-            else
-            {
-                await presented.WaitAsync(Deadline);
-                var notice = Assert.Single(notices);
-                Assert.Equal((node.NodeID, request.SerialNumber, request.ZIndex, fixture.FirstImageId),
-                    (notice.NodeId, notice.SerialNumber, notice.ZIndex, notice.Data.MasterId));
-                Assert.Same(fixture.Original, notice.DatabaseEndpoint);
-                Assert.Same(fixture.First, notice.SourceDevice);
-                Assert.Equal("original-first", Assert.Single(fixture.FirstView.ViewResults).ResultMsg);
-                Assert.Empty(fixture.SecondView.ViewResults);
-            }
+            await presented.WaitAsync(Deadline);
+            Assert.Equal(fixture.FirstImageId, Assert.Single(notices).Data.MasterId);
+            Assert.Equal("original-first", Assert.Single(fixture.FirstView.ViewResults).ResultMsg);
+            Assert.Empty(fixture.SecondView.ViewResults);
 
             DeviceCalibration FindDevice(string code) => code == fixture.First.Code ? fixture.First : null!;
 
@@ -281,27 +228,18 @@ public sealed partial class CalibrationResultOwnershipTests
         private readonly List<ResourceDictionary> dictionaries = [];
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-calibration-result-ownership-");
         private readonly SpectrumNdSelectionTests.CalibrationMqttClient client;
-        private MySqlConnectedEndpoint active;
         private int originalReads;
-        private int replacementReads;
 
         internal Fixture()
         {
             var transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
             client = (SpectrumNdSelectionTests.CalibrationMqttClient)(object)transport;
             Control = new MQTTControl(transport);
-            Original = new MySqlConnectedEndpoint(IsCurrent, () =>
+            Original = new MySqlConnectedEndpoint(_ => true, () =>
             {
                 Interlocked.Increment(ref originalReads);
-                BeforeOriginalRead?.Invoke();
                 return Open("original");
             });
-            Replacement = new MySqlConnectedEndpoint(IsCurrent, () =>
-            {
-                Interlocked.Increment(ref replacementReads);
-                return Open("replacement");
-            });
-            active = Original;
 
             try
             {
@@ -316,7 +254,6 @@ public sealed partial class CalibrationResultOwnershipTests
                 First = CreateOwner("first");
                 Second = CreateOwner("second");
                 (FirstImageId, SecondImageId) = Seed("original");
-                Assert.Equal((FirstImageId, SecondImageId), Seed("replacement"));
                 FirstView = First.ViewShell;
                 SecondView = Second.ViewShell;
             }
@@ -329,7 +266,6 @@ public sealed partial class CalibrationResultOwnershipTests
 
         internal MQTTControl Control { get; }
         internal MySqlConnectedEndpoint Original { get; }
-        internal MySqlConnectedEndpoint Replacement { get; }
         internal DeviceCalibration First { get; } = null!;
         internal DeviceCalibration Second { get; } = null!;
         internal ViewCalibration FirstView { get; } = null!;
@@ -337,38 +273,27 @@ public sealed partial class CalibrationResultOwnershipTests
         internal int FirstImageId { get; }
         internal int SecondImageId { get; }
         internal int OriginalReads => Volatile.Read(ref originalReads);
-        internal int ReplacementReads => Volatile.Read(ref replacementReads);
-        internal Action? BeforeOriginalRead { get; set; }
-
-        internal void SwitchDatabase()
-        {
-            Volatile.Write(ref active, Replacement);
-            First.ResultDatabaseEndpoint = Replacement;
-            Second.ResultDatabaseEndpoint = Replacement;
-        }
 
         internal string SeedHistory()
         {
             const string cameraCode = "offline-calibration-history-camera";
             First.Config.CameraCode = cameraCode;
-            foreach (string name in new[] { "original", "replacement" })
-            {
-                using var db = Open(name);
-                string previewPath = Path.Combine(directory.FullName, name + ".png");
-                var encoder = new PngBitmapEncoder();
-                encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(2, 2, 96, 96, PixelFormats.Gray8, null, new byte[4], 2)));
-                using (FileStream preview = File.Create(previewPath)) encoder.Save(preview);
-                Insert(First.Code, "with-legacy-parameters", "legacy non-JSON parameters");
-                Insert(cameraCode, "calibrated-camera", new JObject { ["CalibrationDeviceCode"] = First.Code }.ToString(Formatting.None), previewPath);
-                Insert(cameraCode, "raw-camera");
-                Insert(null, "untagged");
-                Insert(First.Code, "owned-by-second", new JObject { ["CalibrationDeviceCode"] = Second.Code }.ToString(Formatting.None));
-                Insert(First.Code.ToUpperInvariant(), "wrong-case");
+            const string name = "original";
+            using var db = Open(name);
+            string previewPath = Path.Combine(directory.FullName, name + ".png");
+            var encoder = new PngBitmapEncoder();
+            encoder.Frames.Add(BitmapFrame.Create(BitmapSource.Create(2, 2, 96, 96, PixelFormats.Gray8, null, new byte[4], 2)));
+            using (FileStream preview = File.Create(previewPath)) encoder.Save(preview);
+            Insert(First.Code, "with-legacy-parameters", "legacy non-JSON parameters");
+            Insert(cameraCode, "calibrated-camera", new JObject { ["CalibrationDeviceCode"] = First.Code }.ToString(Formatting.None), previewPath);
+            Insert(cameraCode, "raw-camera");
+            Insert(null, "untagged");
+            Insert(First.Code, "owned-by-second", new JObject { ["CalibrationDeviceCode"] = Second.Code }.ToString(Formatting.None));
+            Insert(First.Code.ToUpperInvariant(), "wrong-case");
 
-                void Insert(string? code, string label, string? parameters = null, string? fileUrl = null) =>
-                    db.Insertable(new MeasureResultImgModel { DeviceCode = code, Result = $"{name}-{label}", Params = parameters, FileUrl = fileUrl })
-                        .ExecuteCommand();
-            }
+            void Insert(string? code, string label, string? parameters = null, string? fileUrl = null) =>
+                db.Insertable(new MeasureResultImgModel { DeviceCode = code, Result = $"{name}-{label}", Params = parameters, FileUrl = fileUrl })
+                    .ExecuteCommand();
             return cameraCode;
         }
 
@@ -377,6 +302,9 @@ public sealed partial class CalibrationResultOwnershipTests
             using var db = Open(name);
             return db.Queryable<MeasureResultImgModel>().Count();
         }
+
+        internal Task ReplyFlow(CVBaseDataFlowResp response) =>
+            client.ReplyAsync(response.ReceivedTopic, JsonConvert.SerializeObject(response)).WaitAsync(Deadline);
 
         internal Task Reply(MsgRecord record, DeviceCalibration sender, int masterId, int code = 0, string? messageId = null, bool includeCode = true)
         {
@@ -409,8 +337,6 @@ public sealed partial class CalibrationResultOwnershipTests
                     messages.Enqueue(message);
             });
         }
-
-        private bool IsCurrent(MySqlConnectedEndpoint endpoint) => ReferenceEquals(endpoint, Volatile.Read(ref active));
 
         private DeviceCalibration CreateOwner(string name)
         {

@@ -26,11 +26,11 @@ related: ["engine.index","engine.mqtt","engine.devices","ui.image-editor","algor
 
 ## 接收结果与查询历史
 
-`AlgorithmView` 关联 `DeviceAlgorithm` 时订阅 `ResultMessageBus`。手动 MQTT 算法和旧 Flow 的持久化结果由原请求在成功完成时发布，通知携带设备实例和请求时的数据库来源。无设备参数的视图用于历史查询。
+`AlgorithmView` 关联 `DeviceAlgorithm` 时订阅 `ResultMessageBus`。手动回执、旧 Flow 和后台推送都按窗口的“自动保存数据列”设置处理新增结果。无设备参数的视图用于历史查询。
 
 | 入口 | 接受与加载条件 |
 | --- | --- |
-| 远端回包 | 原请求匹配回复路由和消息 ID，明确返回 `Code=0` 并给出正数 `Data.MasterId` 时，才通知对应设备的结果视图 |
+| 远端回包 | 设备收到本设备的 `Code=0` 和正数 `Data.MasterId` 后通知视图。手动命令使用提交时的结果库，其他通知使用接收时的结果库 |
 | 本地结果消息 | ResultKind 为 `algorithm`。Route 为 `local-flow` 时跨算法页显示，Route 为 `algorithm` 时要求设备 Code 精确匹配。视图按通知携带的数据库与 MasterId 查询主表 |
 | 工具栏 **查询** | 按主表 ID 降序取最近 50 条，覆盖当前数据库的所有设备和批次 |
 | **高级查询** | 打开主结果表的通用查询窗口；按用户条件和查询数量完整加载，与实时消息筛选分开，不受实时结果保留上限限制 |

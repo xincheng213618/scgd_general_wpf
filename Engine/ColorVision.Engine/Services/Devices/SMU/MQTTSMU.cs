@@ -106,6 +106,12 @@ namespace ColorVision.Engine.Services.Devices.SMU
             _spectrumChannel = _spectrumDisplayConfig.Channel;
             _spectrumDisplayConfig.PropertyChanged += SpectrumChannelChanged;
             MQTTControl.SubscribeCache(SubscribeTopic);
+            MsgReturnReceived += reply =>
+            {
+                if (reply is { HasCode: true, Code: 0, Data: JObject data } && reply.DeviceCode == Device.Code
+                    && (reply.EventName == "GetData" || (reply.EventName == "Scan" && UsesPersistedScanResults)))
+                    EnqueueResult(Device, reply.EventName, Device.ResultDatabaseEndpoint, data);
+            };
         }
 
         internal bool OwnsRemoteDevice(DeviceSMU owner) => Volatile.Read(ref _retired) == 0 && !owner.IsDisposed
@@ -120,12 +126,10 @@ namespace ColorVision.Engine.Services.Devices.SMU
 
         private static bool IsMeasurement(string? eventName) => eventName is "GetData" or "Scan";
 
-        internal void EnqueueOwnedResult(DeviceSMU owner, string eventName, MySqlConnectedEndpoint? endpoint,
-            JObject data, Func<bool> ownsSource, SMUChannelType? channel = null, bool persistedScan = true,
+        internal void EnqueueResult(DeviceSMU owner, string eventName, MySqlConnectedEndpoint? endpoint,
+            JObject data, Func<bool>? ownsSource = null, SMUChannelType? channel = null, bool persistedScan = true,
             ScanResultParameters? scanParameters = null, (long A, long B)? readoutResets = null)
         {
-            if (!IsMeasurement(eventName)) return;
-
             var route = CaptureMqttRoute(pinConnection: true);
             var connection = Local.LocalSmuConnection.From(Config);
             int masterId = 0;
@@ -183,7 +187,7 @@ namespace ColorVision.Engine.Services.Devices.SMU
         }
 
         private bool CanPresent(ResultNotice notice) => OwnsRemoteDevice(notice.Owner)
-            && (notice.Inline != null || OwnsRemoteResult(notice.Owner, notice.Endpoint)) && notice.OwnsSource();
+            && (notice.Inline != null || OwnsRemoteResult(notice.Owner, notice.Endpoint)) && notice.OwnsSource?.Invoke() != false;
 
         private Task ReadPointResultAsync(ResultNotice notice, Action<ViewResultSMU>? present)
         {
@@ -331,7 +335,7 @@ namespace ColorVision.Engine.Services.Devices.SMU
         }
 
         private readonly record struct ResultNotice(DeviceSMU Owner, string EventName, MySqlConnectedEndpoint? Endpoint, int MasterId,
-            JObject? Inline, ScanResultParameters? ScanParameters, SMUChannelType? Channel, Func<bool> OwnsSource,
+            JObject? Inline, ScanResultParameters? ScanParameters, SMUChannelType? Channel, Func<bool>? OwnsSource,
             (long A, long B) ReadoutResets, MqttServiceRoute Route, Local.LocalSmuConnection Connection);
 
         public bool SetParam()
@@ -662,7 +666,7 @@ namespace ColorVision.Engine.Services.Devices.SMU
                     {
                         record.TerminalStateCommitted -= OnTerminal;
                         if (state != MsgRecordState.Success || record.MsgReturn is not { HasCode: true, Code: 0 } reply || reply.Data is not JObject data) return;
-                        EnqueueOwnedResult(source.Owner, eventName, endpoint, data, OwnsResult, channel, persistedScan, scanParameters, readoutResets);
+                        EnqueueResult(source.Owner, eventName, endpoint, data, OwnsResult, channel, persistedScan, scanParameters, readoutResets);
                     }
                 }
 

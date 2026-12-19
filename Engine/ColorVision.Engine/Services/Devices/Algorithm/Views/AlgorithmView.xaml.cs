@@ -286,7 +286,8 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
                     if (!CanApply()) return null;
                     using var db = endpoint.CreateDbClient();
                     var model = db.Queryable<AlgResultMasterModel>().First(result => result.Id == message.Data.MasterId);
-                    if (model == null || !CanApply()) return null;
+                    if (model == null || !CanApply() || (message.SourceDevice != null && !string.IsNullOrWhiteSpace(model.DeviceCode)
+                        && !string.Equals(model.DeviceCode, message.DeviceCode, StringComparison.Ordinal))) return null;
                     model.DatabaseEndpoint = endpoint;
                     return message.SourceDevice == null
                         ? new ViewResultAlg(model, message.SerialNumber)

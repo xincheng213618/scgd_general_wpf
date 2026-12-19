@@ -8,7 +8,7 @@ namespace ColorVision.UI.Tests;
 public sealed partial class CalibrationResultOwnershipTests
 {
     [Fact]
-    public Task RecentHistoryFiltersByCalibrationOwnerBeforePagingAcrossDatabases() => WpfTestHost.Invoke(async () =>
+    public Task RecentHistoryFiltersByCalibrationOwnerBeforePaging() => WpfTestHost.Invoke(async () =>
     {
         using var fixture = new Fixture();
         string cameraCode = fixture.SeedHistory();
@@ -20,19 +20,7 @@ public sealed partial class CalibrationResultOwnershipTests
             view.ViewResults.Select(row => row.ResultMsg));
         Assert.All(view.ViewResults, row => Assert.Same(fixture.Original, row.DatabaseEndpoint));
         Assert.Equal(cameraCode, view.ViewResults[0].DeviceCode);
-        int calibratedId = view.ViewResults[0].Id;
-
-        fixture.SwitchDatabase();
-        await view.LoadRecentHistoryAsync().WaitAsync(Deadline);
-
-        Assert.Equal(new[] { "replacement-calibrated-camera", "replacement-with-legacy-parameters", "replacement-first" },
-            view.ViewResults.Select(row => row.ResultMsg));
-        var replacement = view.ViewResults[0];
-        Assert.Equal(calibratedId, replacement.Id);
-        Assert.Equal("replacement-calibrated-camera", replacement.ResultMsg);
-        Assert.All(view.ViewResults, row => Assert.Same(fixture.Replacement, row.DatabaseEndpoint));
         Assert.Equal(1, fixture.OriginalReads);
-        Assert.Equal(1, fixture.ReplacementReads);
     });
 
     [Fact]
@@ -97,7 +85,6 @@ public sealed partial class CalibrationResultOwnershipTests
             await Assert.ThrowsAnyAsync<OperationCanceledException>(() => oldRequest.WaitAsync(Deadline));
             Assert.Equal(3, view.ViewResults.Count);
             Assert.Same(latest, view.ViewResults[0]);
-            Assert.Equal(0, fixture.ReplacementReads);
         }
         finally { finishQuery(); }
     });

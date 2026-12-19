@@ -1,5 +1,6 @@
 ﻿using ColorVision.Engine.Messages;
 using ColorVision.Engine.MQTT;
+using ColorVision.Database;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Services.Results;
 using MQTTMessageLib;
@@ -23,6 +24,12 @@ namespace ColorVision.Engine.Services.Devices.Calibration
             : this(owner.Config, control ?? MQTTControl.GetInstance())
         {
             this.owner = owner;
+            MsgReturnReceived += reply =>
+            {
+                if (reply.DeviceCode == owner.Code && !_isDisposed && !owner.IsDisposed && ReferenceEquals(owner.DService, this)
+                    && owner.ResultDatabaseEndpoint is { IsCurrent: true } endpoint)
+                    PublishResult(reply, endpoint, reply.SerialNumber);
+            };
         }
 
         private MQTTCalibration(ConfigCalibration config, MQTTControl control) : base(config, control)
@@ -60,16 +67,20 @@ namespace ColorVision.Engine.Services.Devices.Calibration
                 acceptsReply: reply => AcceptsCalibrationReply(reply, route.DeviceCode, sn));
             record.BeforeWorkerCompletion(state =>
             {
-                if (state != MsgRecordState.Success || endpoint?.IsCurrent != true
-                    || !ReferenceEquals(owner.ResultDatabaseEndpoint, endpoint) || !OwnsRequest()
-                    || record.MsgReturn?.Data is not JObject data || !TryReadPositiveInt(data["MasterId"], out int masterId)) return;
-
-                int resultType = TryReadPositiveInt(data["MasterResultType"], out int reportedType)
-                    ? reportedType : (int)ViewResultAlgType.Calibration;
-                ResultMessageBus.Default.PublishPersisted(ResultRoutes.Calibration, ResultKinds.Image, route.DeviceCode,
-                    MQTTCalibrationEventEnum.Event_GetData, sn, string.Empty, -1, masterId, resultType, databaseEndpoint: endpoint, sourceDevice: owner);
+                if (state == MsgRecordState.Success && endpoint?.IsCurrent == true
+                    && ReferenceEquals(owner.ResultDatabaseEndpoint, endpoint) && OwnsRequest())
+                    PublishResult(record.MsgReturn, endpoint, sn);
             });
             return record;
+        }
+
+        private void PublishResult(MsgReturn reply, MySqlConnectedEndpoint endpoint, string serialNumber)
+        {
+            if (!reply.HasCode || reply.Code != 0 || reply.EventName != MQTTCalibrationEventEnum.Event_GetData
+                || reply.Data is not JObject data || !TryReadPositiveInt(data["MasterId"], out int id)) return;
+            int type = TryReadPositiveInt(data["MasterResultType"], out int reported) ? reported : (int)ViewResultAlgType.Calibration;
+            ResultMessageBus.Default.PublishPersisted(ResultRoutes.Calibration, ResultKinds.Image, DeviceCode,
+                reply.EventName, serialNumber, string.Empty, reply.ZIndex, id, type, databaseEndpoint: endpoint, sourceDevice: owner);
         }
 
         private static bool AcceptsCalibrationReply(MsgReturn reply, string deviceCode, string serialNumber)
@@ -82,7 +93,7 @@ namespace ColorVision.Engine.Services.Devices.Calibration
             return matchesEvent && reply.Data is JObject data && TryReadPositiveInt(data["MasterId"], out _);
         }
 
-        internal static bool TryReadPositiveInt(JToken? token, out int value) => MsgReturn.TryReadInteger(token, out value) && value > 0;
+        private static bool TryReadPositiveInt(JToken? token, out int value) => MsgReturn.TryReadInteger(token, out value) && value > 0;
 
         public MsgRecord CacheClear()
         {

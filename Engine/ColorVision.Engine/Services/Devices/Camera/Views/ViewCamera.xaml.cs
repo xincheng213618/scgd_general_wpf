@@ -321,6 +321,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
                 {
                     if (!CanApplyResult(notice)) continue;
                     if ((notice.Attachment ?? _readResult(notice.Endpoint!, notice.MasterId)) is not { } model) continue;
+                    if (notice.ServiceOnly && !string.IsNullOrWhiteSpace(model.DeviceCode) && model.DeviceCode != notice.DeviceCode) continue;
                     await Dispatcher.InvokeAsync(() =>
                     {
                         if (CanApplyResult(notice)) ShowResult(model, notice.Endpoint, notice.ServiceOnly);

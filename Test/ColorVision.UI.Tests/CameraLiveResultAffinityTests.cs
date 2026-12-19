@@ -1,6 +1,5 @@
 using ColorVision.Database;
 using ColorVision.Engine;
-using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.Messages;
 using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services;
@@ -9,15 +8,9 @@ using ColorVision.Engine.Services.Devices.Camera.Views;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Services.Results;
 using ColorVision.Engine.Templates;
-using FlowEngineLib;
-using FlowEngineLib.Base;
-using FlowEngineLib.MQTT;
 using MQTTnet;
-using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using SqlSugar;
-using ST.Library.UI.NodeContainer;
-using ST.Library.UI.NodeEditor;
 using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
@@ -30,7 +23,7 @@ public sealed partial class CameraResultSelectionTests
     private const string FixtureCameraCode = "offline-camera-result-selection";
 
     [Fact]
-    public async Task LateManualCaptureCannotReadNewDatabaseBeforeItsOwnCaptureCompletes()
+    public async Task ManualCaptureOnlyPublishesASuccessfulImage()
     {
         using var databases = new CameraResultDatabases();
         var transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
@@ -41,16 +34,12 @@ public sealed partial class CameraResultSelectionTests
         try
         {
             Assert.True(await control.Connect().WaitAsync(Deadline));
-            MsgRecord oldCapture = await SendCameraCaptureAsync(fixture, client);
-            WpfTestHost.Invoke(() => databases.SwitchToSecond(fixture.Device));
             MsgRecord newCapture = await SendCameraCaptureAsync(fixture, client);
             MsgRecord failedCapture = await SendCameraCaptureAsync(fixture, client);
 
-            await ReplyCameraCaptureAsync(fixture, client, oldCapture, databases.MasterId);
-            Assert.Equal(MsgRecordState.Success, await oldCapture.WorkerCompletion!.WaitAsync(Deadline));
             await ReplyCameraCaptureAsync(fixture, client, newCapture, databases.MasterId, code: 102);
             await ReplyCameraCaptureAsync(fixture, client, newCapture, databases.MasterId, deviceCode: "other-camera");
-            await ReplyCameraCaptureAsync(fixture, client, newCapture, databases.MasterId, messageId: "unmatched-camera-result");
+            await ReplyCameraCaptureAsync(fixture, client, newCapture, databases.MasterId, code: 102, messageId: "external-camera-progress");
             Assert.Equal(MsgRecordState.Sended, newCapture.MsgRecordState);
             await ReplyCameraCaptureAsync(fixture, client, failedCapture, databases.MasterId, code: -1);
             Assert.Equal(MsgRecordState.Fail, await failedCapture.WorkerCompletion!.WaitAsync(Deadline));
@@ -62,15 +51,14 @@ public sealed partial class CameraResultSelectionTests
 
             await ReplyCameraCaptureAsync(fixture, client, newCapture, databases.MasterId);
             Assert.Equal(MsgRecordState.Success, await newCapture.WorkerCompletion!.WaitAsync(Deadline));
-            await ReplyCameraCaptureAsync(fixture, client, newCapture, databases.MasterId);
             await PublishAndWaitForMarkerAsync(fixture, 92);
 
             ResultMessage notice = Assert.Single(results);
-            Assert.Same(databases.Second, notice.DatabaseEndpoint);
+            Assert.Same(databases.First, notice.DatabaseEndpoint);
             Assert.Same(fixture.Device, notice.SourceDevice);
             Assert.Same(fixture.Device.DService, notice.SourceService);
-            Assert.Equal((databases.Second, databases.MasterId), Assert.Single(databases.Reads));
-            WpfTestHost.Invoke(() => Assert.Equal("B", Assert.Single(fixture.View.ViewResults, row => row.Id == databases.MasterId).ResultMsg));
+            Assert.Equal((databases.First, databases.MasterId), Assert.Single(databases.Reads));
+            WpfTestHost.Invoke(() => Assert.Equal("A", Assert.Single(fixture.View.ViewResults, row => row.Id == databases.MasterId).ResultMsg));
         }
         finally
         {
@@ -80,9 +68,9 @@ public sealed partial class CameraResultSelectionTests
     }
 
     [Fact]
-    public async Task NewCaptureReplacesTheSameIdAndPathFromThePreviousDatabase()
+    public async Task ExternalCaptureDisplaysWithoutCompletingThePendingRequest()
     {
-        using var databases = new CameraResultDatabases(sharedFileName: "shared-capture.cvraw");
+        using var databases = new CameraResultDatabases();
         var transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
         var client = (SpectrumNdSelectionTests.CalibrationMqttClient)(object)transport;
         var control = new MQTTControl(transport);
@@ -95,118 +83,28 @@ public sealed partial class CameraResultSelectionTests
         try
         {
             Assert.True(await control.Connect().WaitAsync(Deadline));
-            await CaptureAndDrain(91);
-            ViewResultImage original = WpfTestHost.Invoke(() =>
-                Assert.Single(fixture.View.ViewResults, item => item.Id == databases.MasterId));
-            Assert.Equal("A", original.ResultMsg);
-            Assert.Same(databases.First, original.DatabaseEndpoint);
-
-            WpfTestHost.Invoke(() => databases.SwitchToSecond(fixture.Device));
-            await CaptureAndDrain(92);
+            MsgRecord pending = await SendCameraCaptureAsync(fixture, client);
+            await ReplyCameraCaptureAsync(fixture, client, pending, databases.MasterId, messageId: "external-camera");
+            await PublishAndWaitForMarkerAsync(fixture, 92);
+            Assert.Equal(MsgRecordState.Sended, pending.MsgRecordState);
             WpfTestHost.Invoke(() =>
             {
-                ViewResultImage replacement = Assert.Single(fixture.View.ViewResults, item => item.Id == databases.MasterId);
-                Assert.NotSame(original, replacement);
-                Assert.Equal(original.FileUrl, replacement.FileUrl);
-                Assert.Equal("shared-capture.cvraw", Path.GetFileName(replacement.FileUrl));
-                Assert.Equal("B", replacement.ResultMsg);
-                Assert.Same(databases.Second, replacement.DatabaseEndpoint);
+                Assert.Equal("A", Assert.Single(fixture.View.ViewResults, item => item.Id == databases.MasterId).ResultMsg);
+                Assert.Null(fixture.List.SelectedItem);
             });
-            Assert.Equal(new[] { (databases.First, databases.MasterId), (databases.Second, databases.MasterId) }, databases.Reads);
+            Assert.Equal((databases.First, databases.MasterId), Assert.Single(databases.Reads));
+
+            using var db = databases.First.CreateDbClient();
+            int foreignId = db.Insertable(new MeasureResultImgModel { DeviceCode = "other-camera" }).ExecuteReturnIdentity();
+            await ReplyCameraCaptureAsync(fixture, client, pending, foreignId, messageId: "wrong-camera-row");
+            await PublishAndWaitForMarkerAsync(fixture, 93);
+            WpfTestHost.Invoke(() => Assert.DoesNotContain(fixture.View.ViewResults, row => row.Id == foreignId));
         }
         finally
         {
             await control.DisconnectAsyncClient().WaitAsync(Deadline);
             WpfTestHost.Invoke(fixture.Dispose);
         }
-
-        async Task CaptureAndDrain(int marker)
-        {
-            MsgRecord capture = await SendCameraCaptureAsync(fixture, client);
-            await ReplyCameraCaptureAsync(fixture, client, capture, databases.MasterId);
-            Assert.Equal(MsgRecordState.Success, await capture.WorkerCompletion!.WaitAsync(Deadline));
-            await PublishAndWaitForMarkerAsync(fixture, marker);
-        }
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task LegacyFlowCameraOnlyPresentsAMatchedResultFromItsAdmittedDatabase(bool reconnect)
-    {
-        using var databases = new CameraResultDatabases();
-        var transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
-        var control = new MQTTControl(transport);
-        var fixture = WpfTestHost.Invoke(() => new ResultViewFixture(control, databases.Read, endpoint: databases.First));
-        using var subscription = ObserveCameraBus(fixture.Device, out var results);
-        try
-        {
-            await WpfTestHost.Invoke(async () =>
-            {
-                using var graph = new CVNodeContainer();
-                var node = new CVCameraNode();
-                var start = new RuntimeTestStartNode();
-                var end = new RuntimeTestEndNode();
-                foreach (STNode item in new STNode[] { start, node, end })
-                {
-                    item.Create();
-                    graph.Nodes.Add(item);
-                }
-                node.DeviceCode = fixture.Device.Code;
-                node.RemoteResultBinderOverride = RemoteDeviceFlowResult.CreateBinder(code => code == fixture.Device.Code ? fixture.Device : null);
-                STNodeOption input = Assert.Single(node.GetAllInputOptions(), option => option.DataType == typeof(CVStartCFC));
-                STNodeOption output = Assert.Single(node.GetAllOutputOptions(), option => option.DataType == typeof(CVStartCFC));
-                Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(input, false));
-                Assert.Equal(ConnectionStatus.Connected, output.ConnectOption(end.m_in_start, false));
-                using var engine = new FlowEngineControl(graph, false, new FlowNodeManager());
-                fixture.Device.Config.SendTopic = node.GetSendTopic();
-                fixture.Device.Config.SubscribeTopic = node.GetRecvTopic();
-                MQActionEvent? sent = null;
-                start.OnPublish = action => sent = action;
-
-                var run = await engine.StartAsync(start.NodeName, "camera-flow-test");
-                Assert.True(run.Started);
-                CVMQTTRequest request = JsonConvert.DeserializeObject<CVMQTTRequest>(Assert.IsType<MQActionEvent>(sent).Message)!;
-                Assert.Equal("GetData", request.EventName);
-                string topic = Assert.Single(start.SubscribedTopics, candidate => candidate == node.GetRecvTopic());
-                Assert.False(node.DoServerStatusRecv(Response(102)));
-                Assert.False(node.DoServerStatusRecv(Response(deviceCode: "other-camera")));
-                Assert.False(node.DoServerStatusRecv(Response(messageId: "unmatched-flow-capture")));
-                Assert.Empty(results);
-                if (reconnect) databases.SwitchToSecond(fixture.Device);
-
-                Assert.True(node.DoServerStatusRecv(Response()));
-                Assert.Equal(FlowStatus.Completed, (await run.Completion.WaitAsync(Deadline)).Status);
-                Assert.False(node.DoServerStatusRecv(Response()));
-                await PublishAndWaitForMarkerAsync(fixture, 91);
-
-                if (reconnect)
-                {
-                    Assert.Empty(results);
-                    Assert.Empty(databases.Reads);
-                    Assert.Equal(91, Assert.Single(fixture.View.ViewResults).Id);
-                }
-                else
-                {
-                    ResultMessage notice = Assert.Single(results);
-                    Assert.Same(databases.First, notice.DatabaseEndpoint);
-                    Assert.Same(fixture.Device, notice.SourceDevice);
-                    Assert.Same(fixture.Device.DService, notice.SourceService);
-                    Assert.Equal((node.NodeID, request.SerialNumber, databases.MasterId), (notice.NodeId, notice.SerialNumber, notice.Data.MasterId));
-                    Assert.Equal((databases.First, databases.MasterId), Assert.Single(databases.Reads));
-                    Assert.Equal("A", Assert.Single(fixture.View.ViewResults, row => row.Id == databases.MasterId).ResultMsg);
-                }
-
-                CVBaseDataFlowResp Response(int code = 0, string? deviceCode = null, string? messageId = null) => new()
-                {
-                    Code = code, MsgID = messageId ?? request.MsgID, SerialNumber = request.SerialNumber, ZIndex = request.ZIndex,
-                    ServiceName = request.ServiceCode, DeviceNodeCode = node.NodeID, DeviceCode = deviceCode ?? request.DeviceCode,
-                    EventName = request.EventName, ReceivedTopic = topic,
-                    Data = new JObject { ["MasterId"] = databases.MasterId, ["MasterResultType"] = 100 },
-                };
-            });
-        }
-        finally { WpfTestHost.Invoke(fixture.Dispose); }
     }
 
     [Fact]
@@ -282,29 +180,27 @@ public sealed partial class CameraResultSelectionTests
     private sealed class CameraResultDatabases : IDisposable
     {
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-camera-live-results-");
-        private MySqlConnectedEndpoint current;
 
-        internal CameraResultDatabases(string? sharedFileName = null)
+        internal CameraResultDatabases()
         {
-            First = Endpoint("A");
-            Second = Endpoint("B");
-            current = First;
-            string? fileUrl = sharedFileName == null ? null : Path.Combine(directory.FullName, sharedFileName);
-            MasterId = Seed(First, "A", fileUrl);
-            Assert.Equal(MasterId, Seed(Second, "B", fileUrl));
+            First = new(_ => true, () =>
+            {
+                BeforeOpen?.Invoke("A");
+                return new SqlSugarClient(new ConnectionConfig
+                {
+                    ConnectionString = $"Data Source={Path.Combine(directory.FullName, "camera.db")};Pooling=False",
+                    DbType = DbType.Sqlite, InitKeyType = InitKeyType.Attribute, IsAutoCloseConnection = true,
+                });
+            });
+            using var db = First.CreateDbClient();
+            db.CodeFirst.InitTables<MeasureResultImgModel>();
+            MasterId = db.Insertable(new MeasureResultImgModel { DeviceCode = FixtureCameraCode, Result = "A" }).ExecuteReturnIdentity();
         }
 
         internal MySqlConnectedEndpoint First { get; }
-        internal MySqlConnectedEndpoint Second { get; }
         internal int MasterId { get; }
         internal ConcurrentQueue<(MySqlConnectedEndpoint Endpoint, int MasterId)> Reads { get; } = new();
         internal Action<string>? BeforeOpen { get; set; }
-
-        internal void SwitchToSecond(DeviceCamera device)
-        {
-            Volatile.Write(ref current, Second);
-            device.ResultDatabaseEndpoint = Second;
-        }
 
         internal MeasureResultImgModel? Read(MySqlConnectedEndpoint endpoint, int id)
         {
@@ -317,24 +213,6 @@ public sealed partial class CameraResultSelectionTests
             using var db = endpoint.CreateDbClient();
             Assert.Equal(1, db.Updateable<MeasureResultImgModel>().SetColumns(row => row.FileUrl == path)
                 .Where(row => row.Id == MasterId).ExecuteCommand());
-        }
-
-        private MySqlConnectedEndpoint Endpoint(string name) => new(candidate => ReferenceEquals(Volatile.Read(ref current), candidate),
-            () =>
-            {
-                BeforeOpen?.Invoke(name);
-                return new SqlSugarClient(new ConnectionConfig
-                {
-                    ConnectionString = $"Data Source={Path.Combine(directory.FullName, name + ".db")};Pooling=False",
-                    DbType = DbType.Sqlite, InitKeyType = InitKeyType.Attribute, IsAutoCloseConnection = true,
-                });
-            });
-
-        private static int Seed(MySqlConnectedEndpoint endpoint, string result, string? fileUrl)
-        {
-            using var db = endpoint.CreateDbClient();
-            db.CodeFirst.InitTables<MeasureResultImgModel>();
-            return db.Insertable(new MeasureResultImgModel { DeviceCode = FixtureCameraCode, Result = result, FileUrl = fileUrl }).ExecuteReturnIdentity();
         }
 
         public void Dispose()

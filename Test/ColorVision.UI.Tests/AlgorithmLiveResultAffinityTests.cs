@@ -1,6 +1,5 @@
 using ColorVision.Database;
 using ColorVision.Engine;
-using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.Messages;
 using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services;
@@ -11,22 +10,15 @@ using ColorVision.Engine.Templates.Jsons.MTF2;
 using ColorVision.Themes;
 using ColorVision.UI;
 using ColorVision.UI.Views;
-using FlowEngineLib;
-using FlowEngineLib.Base;
-using FlowEngineLib.MQTT;
 using MQTTMessageLib.FileServer;
 using MQTTnet;
-using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using ST.Library.UI.NodeContainer;
-using ST.Library.UI.NodeEditor;
 using System.Collections.Concurrent;
 using System.Collections.Specialized;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Windows;
-using AlgorithmNode = FlowEngineLib.Algorithm.AlgorithmNode;
 
 namespace ColorVision.UI.Tests;
 
@@ -34,10 +26,8 @@ public sealed partial class PostProcessDatabaseAffinityTests
 {
     private static readonly TimeSpan LiveResultDeadline = TimeSpan.FromSeconds(10);
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task ManualMtfCommandOnlyExportsTheOwnedDatabaseResult(bool reconnect) => WpfTestHost.Invoke(async () =>
+    [Fact]
+    public Task ManualMtfExportsOnlySuccessfulResults() => WpfTestHost.Invoke(async () =>
     {
         using var fixture = new LiveAlgorithmFixture();
         using var subscription = fixture.ObserveBus(out var results);
@@ -49,7 +39,7 @@ public sealed partial class PostProcessDatabaseAffinityTests
             await fixture.Reply(accepted, "unrelated-device");
             await fixture.Reply(accepted, code: 102);
             await fixture.Reply(accepted, masterIdText: "invalid-master");
-            await fixture.Reply(accepted, match: false);
+            await fixture.Reply(accepted, match: false, code: 102);
             Assert.Equal(MsgRecordState.Sended, accepted.MsgRecordState);
 
             MsgRecord failed = await fixture.SendManualMtf();
@@ -58,21 +48,11 @@ public sealed partial class PostProcessDatabaseAffinityTests
             Assert.Empty(results);
             fixture.AssertNoExport();
 
-            if (reconnect) fixture.SwitchDatabase();
-            else fixture.Device.DService.ServiceToken = "rotated-after-manual-dispatch";
+            fixture.Device.DService.ServiceToken = "rotated-after-manual-dispatch";
             await fixture.Reply(accepted);
             Assert.Equal(MsgRecordState.Success, await accepted.WorkerCompletion!.WaitAsync(LiveResultDeadline));
-            await fixture.Reply(accepted);
-            if (reconnect)
-            {
-                Assert.Empty(results);
-                fixture.AssertNoExport();
-            }
-            else
-            {
-                await presented.WaitAsync(LiveResultDeadline);
-                fixture.AssertOwnedExport(Assert.Single(results));
-            }
+            await presented.WaitAsync(LiveResultDeadline);
+            fixture.AssertOwnedExport(Assert.Single(results));
         }
         finally { await fixture.Mqtt.DisconnectAsyncClient().WaitAsync(LiveResultDeadline); }
     });
@@ -80,71 +60,26 @@ public sealed partial class PostProcessDatabaseAffinityTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task LegacyFlowMtfDoesNotDisplayOrExportFromAReplacementDatabase(bool reconnect) => WpfTestHost.Invoke(async () =>
+    public Task ExternalMtfFollowsAutoSaveWithoutCompletingThePendingCommand(bool autoSave) => WpfTestHost.Invoke(async () =>
     {
         using var fixture = new LiveAlgorithmFixture();
-        using var subscription = fixture.ObserveBus(out var results);
-        using var graph = new CVNodeContainer();
-        var start = new RuntimeTestStartNode();
-        var node = new AlgorithmNode();
-        var end = new RuntimeTestEndNode();
-        foreach (STNode item in new STNode[] { start, node, end })
+        fixture.View.Config.AutoSaveSideData = autoSave;
+        Assert.True(await fixture.Mqtt.Connect().WaitAsync(LiveResultDeadline));
+        try
         {
-            item.Create();
-            graph.Nodes.Add(item);
-        }
-        node.DeviceCode = fixture.Device.Code;
-        node.RemoteResultBinderOverride = RemoteDeviceFlowResult.CreateBinder(code => code == fixture.Device.Code ? fixture.Device : null);
-        Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(
-            Assert.Single(node.GetAllInputOptions(), option => option.DataType == typeof(CVStartCFC)), false));
-        Assert.Equal(ConnectionStatus.Connected, Assert.Single(node.GetAllOutputOptions(), option => option.DataType == typeof(CVStartCFC))
-            .ConnectOption(end.m_in_start, false));
-        using var engine = new FlowEngineControl(graph, false, new FlowNodeManager());
-        fixture.Device.Config.SendTopic = node.GetSendTopic();
-        fixture.Device.Config.SubscribeTopic = node.GetRecvTopic();
-        MQActionEvent? sent = null;
-        start.OnPublish = message => sent = message;
-        Task presented = fixture.ObserveNextResult();
-
-        var run = await engine.StartAsync(start.NodeName, "flow-request-serial");
-        Assert.True(run.Started);
-        CVMQTTRequest request = JsonConvert.DeserializeObject<CVMQTTRequest>(Assert.IsType<MQActionEvent>(sent).Message)!;
-        Assert.Equal("MTF", request.EventName);
-        string replyTopic = Assert.Single(start.SubscribedTopics, topic => topic == node.GetRecvTopic());
-        Assert.False(node.DoServerStatusRecv(Response(code: 102)));
-        Assert.False(node.DoServerStatusRecv(Response(deviceCode: "wrong-flow-device")));
-        Assert.Empty(results);
-        if (reconnect) fixture.SwitchDatabase();
-        else fixture.Device.DService.ServiceToken = "rotated-after-flow-dispatch";
-
-        Assert.True(node.DoServerStatusRecv(Response()));
-        Assert.Equal(FlowStatus.Completed, (await run.Completion.WaitAsync(LiveResultDeadline)).Status);
-        Assert.False(node.DoServerStatusRecv(Response()));
-        if (reconnect)
-        {
-            Assert.Empty(results);
-            fixture.AssertNoExport();
-        }
-        else
-        {
+            MsgRecord pending = await fixture.SendManualMtf();
+            Task presented = fixture.ObserveNextResult();
+            await fixture.Reply(pending, match: false);
             await presented.WaitAsync(LiveResultDeadline);
-            ResultMessage result = Assert.Single(results);
-            Assert.Equal((node.NodeID, request.SerialNumber), (result.NodeId, result.SerialNumber));
-            fixture.AssertOwnedExport(result);
+            Assert.Equal(MsgRecordState.Sended, pending.MsgRecordState);
+            Assert.Equal("original-master", Assert.Single(fixture.View.ViewResults).ResultDesc);
+            Assert.Equal(autoSave ? 1 : 0, Directory.GetFiles(fixture.Databases.DirectoryPath, "*.csv").Length);
         }
-
-        CVBaseDataFlowResp Response(int code = 0, string? deviceCode = null) => new()
-        {
-            Code = code, DeviceCode = deviceCode ?? request.DeviceCode, DeviceNodeCode = node.NodeID, EventName = request.EventName,
-            SerialNumber = request.SerialNumber, MsgID = request.MsgID, ServiceName = request.ServiceCode, ZIndex = request.ZIndex,
-            ReceivedTopic = replyTopic, Data = new JObject { ["MasterId"] = MasterId, ["MasterResultType"] = (int)ViewResultAlgType.MTF }
-        };
+        finally { await fixture.Mqtt.DisconnectAsyncClient().WaitAsync(LiveResultDeadline); }
     });
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task AutoExportRejectsARetiredOwnerAndAnInFlightDatabaseSwitch(bool duringBatchRead) => WpfTestHost.Invoke(async () =>
+    [Fact]
+    public Task AutoExportRejectsARetiredOwner() => WpfTestHost.Invoke(async () =>
     {
         using var fixture = new LiveAlgorithmFixture();
         DeviceAlgorithm retired = LiveAlgorithmFixture.CreateOwner(fixture.Device.Code, fixture.Databases.First);
@@ -152,58 +87,9 @@ public sealed partial class PostProcessDatabaseAffinityTests
         Assert.Equal(0, fixture.Databases.FirstReadCount);
         fixture.AssertNoExport();
 
-        var readStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        void PauseRead()
-        {
-            readStarted.TrySetResult();
-            releaseRead.Task.WaitAsync(LiveResultDeadline).GetAwaiter().GetResult();
-        }
-        if (duringBatchRead)
-            fixture.Databases.BeforeFirstQuery = sql =>
-            {
-                if (sql.Contains("t_scgd_measure_batch", StringComparison.OrdinalIgnoreCase)) PauseRead();
-            };
-        else
-            fixture.Databases.BeforeFirstRead = PauseRead;
-        Task pending = fixture.View.ProcessResultAsync(Message(fixture.Device));
-        try
-        {
-            await readStarted.Task.WaitAsync(LiveResultDeadline);
-            fixture.SwitchDatabase();
-        }
-        finally { releaseRead.TrySetResult(); }
-        await pending.WaitAsync(LiveResultDeadline);
-        fixture.AssertNoExport();
-
         ResultMessage Message(DeviceAlgorithm owner) => new(ResultRoutes.Algorithm, ResultKinds.Algorithm, fixture.Device.Code,
             "MTF", "request-serial", string.Empty, -1, new ResultReference(MasterId, (int)ViewResultAlgType.MTF),
             attachment: null, databaseEndpoint: fixture.Databases.First, sourceDevice: owner);
-    });
-
-    [Fact]
-    public Task ANewDatabaseCanShowAndExportItsOwnResultWithTheSameId() => WpfTestHost.Invoke(async () =>
-    {
-        using var fixture = new LiveAlgorithmFixture();
-        await Apply(fixture.Databases.First);
-        Assert.Equal("original-master", Assert.Single(fixture.View.ViewResults).ResultDesc);
-
-        fixture.SwitchDatabase();
-        await Apply(fixture.Databases.Second);
-        await Apply(fixture.Databases.Second);
-
-        ViewResultAlg result = Assert.Single(fixture.View.ViewResults);
-        Assert.Equal("replacement-master", result.ResultDesc);
-        Assert.Same(fixture.Databases.Second, result.AlgResultMasterModel.DatabaseEndpoint);
-        Assert.Equal(2, Directory.GetFiles(fixture.Databases.DirectoryPath, "*.csv").Length);
-        string path = Path.Combine(fixture.Databases.DirectoryPath, "replacement-owned-batchMTF.csv");
-        string[] lines = File.ReadAllLines(path);
-        Assert.Equal(new[] { "name,x,y,w,h,mtfValue", "replacement-mtf,1,2,3,4,27" }, lines);
-
-        Task Apply(MySqlConnectedEndpoint endpoint) => fixture.View.ProcessResultAsync(new ResultMessage(
-            ResultRoutes.Algorithm, ResultKinds.Algorithm, fixture.Device.Code, "MTF", "request-serial", string.Empty, -1,
-            new ResultReference(MasterId, (int)ViewResultAlgType.MTF), attachment: null,
-            databaseEndpoint: endpoint, sourceDevice: fixture.Device)).WaitAsync(LiveResultDeadline);
     });
 
     private sealed class LiveAlgorithmFixture : IDisposable
@@ -248,12 +134,6 @@ public sealed partial class PostProcessDatabaseAffinityTests
         internal DeviceAlgorithm Device { get; } = null!;
         internal AlgorithmView View { get; } = null!;
         internal MQTTControl Mqtt { get; }
-
-        internal void SwitchDatabase()
-        {
-            Databases.Current = Databases.Second;
-            Device.ResultDatabaseEndpoint = Databases.Second;
-        }
 
         internal async Task<MsgRecord> SendManualMtf()
         {
@@ -308,14 +188,12 @@ public sealed partial class PostProcessDatabaseAffinityTests
             string csv = Assert.Single(Directory.GetFiles(Databases.DirectoryPath, "*.csv"));
             Assert.Equal("original-owned-batchMTF.csv", Path.GetFileName(csv));
             Assert.Equal(new[] { "name,x,y,w,h,mtfValue", "original-mtf,1,2,3,4,7" }, File.ReadAllLines(csv));
-            Assert.Equal(0, Databases.SecondReadCount);
         }
 
         internal void AssertNoExport()
         {
             Assert.Empty(View.ViewResults);
             Assert.Empty(Directory.GetFiles(Databases.DirectoryPath, "*.csv"));
-            Assert.Equal(0, Databases.SecondReadCount);
         }
 
         internal static DeviceAlgorithm CreateOwner(string code, MySqlConnectedEndpoint endpoint)

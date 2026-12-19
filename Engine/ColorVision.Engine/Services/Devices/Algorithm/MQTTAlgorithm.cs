@@ -1,5 +1,6 @@
 using ColorVision.Engine.Messages;
 using ColorVision.Engine.MQTT;
+using ColorVision.Database;
 using ColorVision.Engine.Services.Results;
 using Newtonsoft.Json.Linq;
 using System;
@@ -17,6 +18,12 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             : this(owner.Config, control ?? MQTTControl.GetInstance())
         {
             this.owner = owner;
+            MsgReturnReceived += reply =>
+            {
+                if (reply.DeviceCode == owner.Code && !owner.IsDisposed && ReferenceEquals(owner.DService, this)
+                    && owner.ResultDatabaseEndpoint is { IsCurrent: true } endpoint)
+                    PublishResult(reply, endpoint, reply.EventName, reply.SerialNumber);
+            };
         }
 
         private MQTTAlgorithm(ConfigAlgorithm config, MQTTControl control) : base(config, control)
@@ -52,16 +59,21 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
                 acceptsReply: reply => AcceptsCalculationReply(reply, route.DeviceCode, eventName, serialNumber));
             record.BeforeWorkerCompletion(state =>
             {
-                if (state != MsgRecordState.Success || record.MsgReturn is not { HasCode: true, Code: 0 } reply
-                    || reply.Data is not JObject data || !MsgReturn.TryReadInteger(data["MasterId"], out int masterId) || masterId <= 0
-                    || endpoint?.IsCurrent != true || !ReferenceEquals(owner.ResultDatabaseEndpoint, endpoint) || !OwnsRequest(beforeDispatch: false)) return;
-
-                int resultType = MsgReturn.TryReadInteger(data["MasterResultType"], out int reportedType) ? reportedType : (int)ViewResultAlgType.None;
-                ResultMessageBus.Default.PublishPersisted(ResultRoutes.Algorithm, ResultKinds.Algorithm, route.DeviceCode,
-                    eventName, string.IsNullOrWhiteSpace(serialNumber) ? reply.SerialNumber : serialNumber, string.Empty,
-                    reply.ZIndex, masterId, resultType, databaseEndpoint: endpoint, sourceDevice: owner);
+                if (state == MsgRecordState.Success && endpoint?.IsCurrent == true
+                    && ReferenceEquals(owner.ResultDatabaseEndpoint, endpoint) && OwnsRequest(beforeDispatch: false))
+                    PublishResult(record.MsgReturn, endpoint, eventName, serialNumber);
             });
             return record;
+        }
+
+        private void PublishResult(MsgReturn reply, MySqlConnectedEndpoint endpoint, string eventName, string serialNumber)
+        {
+            if (!reply.HasCode || reply.Code != 0 || reply.Data is not JObject data
+                || !MsgReturn.TryReadInteger(data["MasterId"], out int id) || id <= 0) return;
+            int type = MsgReturn.TryReadInteger(data["MasterResultType"], out int reported) ? reported : (int)ViewResultAlgType.None;
+            ResultMessageBus.Default.PublishPersisted(ResultRoutes.Algorithm, ResultKinds.Algorithm, DeviceCode,
+                eventName, string.IsNullOrWhiteSpace(serialNumber) ? reply.SerialNumber : serialNumber, string.Empty,
+                reply.ZIndex, id, type, databaseEndpoint: endpoint, sourceDevice: owner);
         }
 
         // The manual templates submit the image and template together. Service control commands have a separate payload.

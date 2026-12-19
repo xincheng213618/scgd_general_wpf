@@ -13,7 +13,6 @@ using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using MQTTnet;
 using Newtonsoft.Json.Linq;
 using SqlSugar;
-using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -27,7 +26,7 @@ public sealed class SmuMqttResultOwnershipTests
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
 
     [Fact]
-    public async Task CurrentPointAndScanReadTheOwnedRowsAndOnlyLiveSameDatabaseSpectrumReceivesThePair()
+    public async Task PointAndScanRefreshThePanelAndOnlyLiveSpectrumReceivesTheSelectedChannel()
     {
         await using var fixture = WpfTestHost.Invoke(() => new Fixture());
         await fixture.ConnectAsync();
@@ -63,7 +62,6 @@ public sealed class SmuMqttResultOwnershipTests
             Assert.Equal(2.5, fixture.Owner.DisplayConfig.ChannelA.V);
             Assert.Equal(17, fixture.Owner.DisplayConfig.ChannelA.I);
             Assert.Equal((2.5, 17d), VoltageAndCurrent(fixture.CurrentSpectrum));
-            Assert.Equal((11d, 22d), VoltageAndCurrent(fixture.OtherSpectrum));
             Assert.Equal((11d, 22d), VoltageAndCurrent(fixture.DisposedSpectrum));
         });
 
@@ -134,53 +132,33 @@ public sealed class SmuMqttResultOwnershipTests
         }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task LateOldRequestCannotReadTheSameIdFromAReboundOrRecreatedDevice(bool recreate)
+    [Fact]
+    public async Task ExternalPointUpdatesBothPanelsWithoutCompletingThePendingCommand()
     {
         await using var fixture = WpfTestHost.Invoke(() => new Fixture());
         await fixture.ConnectAsync();
-        MsgRecord old = await fixture.SendPointAsync(SMUChannelType.A);
-        WpfTestHost.Invoke(() => fixture.SwitchDatabase(recreate));
         MsgRecord current = await fixture.SendPointAsync(SMUChannelType.A);
 
-        await fixture.ReplyResultAsync(old, fixture.PointId);
-        await fixture.ExpectCompletionAsync(old, recreate ? MsgRecordState.Fail : MsgRecordState.Success);
         await fixture.ReplyResultAsync(current, fixture.PointId, code: 102);
         await fixture.ReplyResultAsync(current, fixture.PointId, deviceCode: "different-source-meter");
-        await fixture.ReplyResultAsync(current, fixture.PointId, messageId: "unmatched-source-meter-reply");
+        Assert.Equal(0, fixture.Lookups);
+        await fixture.ReplyResultAsync(current, fixture.PointId, messageId: "external-source-meter-reply");
+        Assert.Equal(2.5, (await fixture.NextResultAsync()).VResult);
+        Assert.Equal(1, fixture.Lookups);
         Assert.Equal(MsgRecordState.Sended, current.MsgRecordState);
         WpfTestHost.Invoke(() =>
         {
-            Assert.Empty(fixture.Presented);
-            Assert.Null(fixture.Owner.DisplayConfig.V);
-            Assert.Equal((11d, 22d), VoltageAndCurrent(fixture.OtherSpectrum));
-        });
-
-        await fixture.ReplyResultAsync(current, fixture.PointId);
-        await fixture.ExpectCompletionAsync(current);
-        await fixture.ReplyResultAsync(current, fixture.PointId);
-        MsgRecord marker = await fixture.SendPointAsync(SMUChannelType.B);
-        await fixture.ReplyResultAsync(marker, fixture.OtherChannelId);
-        await fixture.ExpectCompletionAsync(marker);
-        Assert.Equal(fixture.PointId, (await fixture.NextResultAsync()).Id);
-        Assert.Equal(fixture.OtherChannelId, (await fixture.NextResultAsync()).Id);
-
-        Assert.Equal(new[] { "replacement", "replacement" }, fixture.Lookups.ToArray());
-        WpfTestHost.Invoke(() =>
-        {
-            Assert.Equal(new[] { 7.5, 9 }, fixture.Presented.Select(row => row.VResult));
-            Assert.Equal((7.5, 69d), VoltageAndCurrent(fixture.OtherSpectrum));
-            Assert.Equal((11d, 22d), VoltageAndCurrent(fixture.CurrentSpectrum));
+            Assert.Single(fixture.Presented);
+            Assert.Equal(2.5, fixture.Owner.DisplayConfig.V);
+            Assert.Equal(17, fixture.Owner.DisplayConfig.I);
+            Assert.Equal((2.5, 17d), VoltageAndCurrent(fixture.CurrentSpectrum));
         });
     }
 
     [Theory]
-    [InlineData("change database")]
-    [InlineData("dispose service")]
-    [InlineData("switch to local")]
-    public async Task QueuedPointCannotUpdateReadoutOrSpectrumAfterLosingOwnership(string transition)
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task QueuedPointCannotUpdateReadoutOrSpectrumAfterLosingOwnership(bool switchToLocal)
     {
         await using var fixture = WpfTestHost.Invoke(() => new Fixture());
         await fixture.ConnectAsync();
@@ -202,18 +180,8 @@ public sealed class SmuMqttResultOwnershipTests
                 Task reply = Task.Run(() => fixture.ReplyResultAsync(record, fixture.PointId));
                 Assert.True(posted.Wait(Deadline));
                 fixture.ExpectCompletionAsync(record).GetAwaiter().GetResult();
-                switch (transition)
-                {
-                    case "change database":
-                        fixture.SwitchDatabase(recreate: false);
-                        break;
-                    case "dispose service":
-                        fixture.Service.Dispose();
-                        break;
-                    case "switch to local":
-                        fixture.Owner.SmuBackend.SetPreference(true);
-                        break;
-                }
+                if (switchToLocal) fixture.Owner.SmuBackend.SetPreference(true);
+                else fixture.Service.Dispose();
                 await Dispatcher.Yield(DispatcherPriority.Background);
                 await reply.WaitAsync(Deadline);
 
@@ -257,7 +225,7 @@ public sealed class SmuMqttResultOwnershipTests
         Assert.Equal(SMUChannelType.A, forward.ChannelType);
         Assert.Equal(MeasurementType.Voltage, forward.MeasurementType);
         Assert.Equal(2, forward.LimitEnd);
-        Assert.Empty(fixture.Lookups);
+        Assert.Equal(0, fixture.Lookups);
         WpfTestHost.Invoke(() =>
         {
             Assert.Null(fixture.Owner.DisplayConfig.V);
@@ -275,10 +243,9 @@ public sealed class SmuMqttResultOwnershipTests
         using var other = new MQTTServiceBase(fixture.Control) { SendTopic = "test/unrelated/cmd", SubscribeTopic = "test/unrelated/status" };
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        int lookups = 0;
-        fixture.BeforeLookup = _ =>
+        fixture.BeforeLookup = () =>
         {
-            if (Interlocked.Increment(ref lookups) != 1) return;
+            if (fixture.Lookups != 1) return;
             started.TrySetResult();
             release.Task.WaitAsync(Deadline).GetAwaiter().GetResult();
         };
@@ -301,7 +268,7 @@ public sealed class SmuMqttResultOwnershipTests
             Assert.Equal(MsgRecordState.Success, unrelated.MsgRecordState);
             await fixture.ExpectCompletionAsync(point);
             await fixture.ExpectCompletionAsync(scan);
-            Assert.Equal("original", Assert.Single(fixture.Lookups));
+            Assert.Equal(1, fixture.Lookups);
             WpfTestHost.Invoke(() =>
             {
                 Assert.Empty(fixture.Presented);
@@ -315,7 +282,7 @@ public sealed class SmuMqttResultOwnershipTests
 
         Assert.Equal(fixture.PointId, (await fixture.NextResultAsync()).Id);
         Assert.Equal(fixture.ScanId, (await fixture.NextResultAsync()).Id);
-        Assert.Equal(new[] { "original", "original" }, fixture.Lookups.ToArray());
+        Assert.Equal(2, fixture.Lookups);
         WpfTestHost.Invoke(() =>
         {
             var readings = fixture.Owner.DisplayConfig;
@@ -341,19 +308,15 @@ public sealed class SmuMqttResultOwnershipTests
         private readonly SpectrumNdSelectionTests.CalibrationMqttClient _client;
         private readonly Channel<ViewResultSMU> _presentations = Channel.CreateUnbounded<ViewResultSMU>();
         private readonly string _deviceCode = $"SMU.TEST.{Guid.NewGuid():N}";
-        private readonly MySqlConnectedEndpoint _original;
-        private readonly MySqlConnectedEndpoint _replacement;
-        private MySqlConnectedEndpoint? _active;
 
         internal MQTTControl Control { get; }
-        internal DeviceSMU Owner { get; private set; }
+        internal DeviceSMU Owner { get; }
         internal MQTTSMU Service => Owner.DService;
         internal DeviceSpectrum CurrentSpectrum { get; }
-        internal DeviceSpectrum OtherSpectrum { get; }
         internal DeviceSpectrum DisposedSpectrum { get; }
         internal List<ViewResultSMU> Presented { get; } = [];
-        internal ConcurrentQueue<string> Lookups { get; } = new();
-        internal Action<string>? BeforeLookup { get; set; }
+        internal int Lookups;
+        internal Action? BeforeLookup { get; set; }
         internal Version ServiceVersion { get; set; } = new(4, 0, 2, 115);
         internal int LookupThread;
         internal int PointId { get; }
@@ -365,35 +328,32 @@ public sealed class SmuMqttResultOwnershipTests
             var transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
             _client = (SpectrumNdSelectionTests.CalibrationMqttClient)(object)transport;
             Control = new MQTTControl(transport);
-            _original = CreateEndpoint("original");
-            _replacement = CreateEndpoint("replacement");
-            _active = _original;
-            (PointId, OtherChannelId, ScanId) = Seed("original", 2.5f, 17);
-            Assert.Equal((PointId, OtherChannelId, ScanId), Seed("replacement", 7.5f, 69));
-
-            CurrentSpectrum = NewSpectrum(_original);
-            OtherSpectrum = NewSpectrum(_replacement);
-            DisposedSpectrum = NewSpectrum(_original);
+            var endpoint = new MySqlConnectedEndpoint(_ => true, () =>
+            {
+                Volatile.Write(ref LookupThread, Environment.CurrentManagedThreadId);
+                Interlocked.Increment(ref Lookups);
+                BeforeLookup?.Invoke();
+                return Open();
+            });
+            (PointId, OtherChannelId, ScanId) = Seed();
+            CurrentSpectrum = NewSpectrum(endpoint);
+            DisposedSpectrum = NewSpectrum(endpoint);
             SetField(DisposedSpectrum, "localDisposed", true);
-            Owner = NewOwner(_original);
-        }
 
-        private DeviceSMU NewOwner(MySqlConnectedEndpoint endpoint)
-        {
             var owner = (DeviceSMU)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSMU));
             owner.SysResourceModel = new SysResourceModel { Code = _deviceCode };
             owner.Config = new ConfigSMU { Code = _deviceCode, SendTopic = "test/smu/cmd", SubscribeTopic = "test/smu/status" };
             owner.ResultDatabaseEndpoint = endpoint;
             SetField(owner, "<DisplayConfig>k__BackingField", new DisplaySMUConfig { UseLocalSmu = false, IsUseLimitSigned = false });
             SetField(owner, "<SmuBackend>k__BackingField", new SmuBackendState(false));
-            owner.DService = new MQTTSMU(owner, Control, () => [CurrentSpectrum, OtherSpectrum, DisposedSpectrum],
+            owner.DService = new MQTTSMU(owner, Control, () => [CurrentSpectrum, DisposedSpectrum],
                 () => ServiceVersion, (_, create) =>
                 {
                     ViewResultSMU result = create();
                     Presented.Add(result);
                     _presentations.Writer.TryWrite(result);
                 });
-            return owner;
+            Owner = owner;
         }
 
         internal async Task ConnectAsync() => Assert.True(await Control.Connect().WaitAsync(Deadline));
@@ -422,10 +382,10 @@ public sealed class SmuMqttResultOwnershipTests
             return request;
         }
 
-        internal async Task ExpectCompletionAsync(MsgRecord record, MsgRecordState expected = MsgRecordState.Success)
+        internal async Task ExpectCompletionAsync(MsgRecord record)
         {
             Assert.NotNull(record.WorkerCompletion);
-            Assert.Equal(expected, await record.WorkerCompletion!.WaitAsync(Deadline).ConfigureAwait(false));
+            Assert.Equal(MsgRecordState.Success, await record.WorkerCompletion!.WaitAsync(Deadline).ConfigureAwait(false));
         }
 
         internal Task<ViewResultSMU> NextResultAsync() => _presentations.Reader.ReadAsync().AsTask().WaitAsync(Deadline);
@@ -440,47 +400,28 @@ public sealed class SmuMqttResultOwnershipTests
                 DeviceCode = deviceCode ?? record.MsgSend.DeviceCode, Code = code,
             }).WaitAsync(Deadline);
 
-        internal void SwitchDatabase(bool recreate)
+        private SqlSugarClient Open() => new(new ConnectionConfig
         {
-            Volatile.Write(ref _active, _replacement);
-            if (recreate)
-            {
-                Service.Dispose();
-                Owner = NewOwner(_replacement);
-            }
-            else Owner.ResultDatabaseEndpoint = _replacement;
-        }
-
-        private MySqlConnectedEndpoint CreateEndpoint(string name) => new(endpoint => ReferenceEquals(Volatile.Read(ref _active), endpoint), () =>
-        {
-            Volatile.Write(ref LookupThread, Environment.CurrentManagedThreadId);
-            Lookups.Enqueue(name);
-            BeforeLookup?.Invoke(name);
-            return Open(name);
-        });
-
-        private SqlSugarClient Open(string name) => new(new ConnectionConfig
-        {
-            ConnectionString = $"Data Source={Path.Combine(_directory.FullName, name + ".db")};Pooling=False",
+            ConnectionString = $"Data Source={Path.Combine(_directory.FullName, "smu.db")};Pooling=False",
             DbType = DbType.Sqlite, InitKeyType = InitKeyType.Attribute, IsAutoCloseConnection = true
         });
 
         internal int AddPoint(float? voltage, float? current)
         {
-            using var db = Open("original");
+            using var db = Open();
             return db.Insertable(new SMUResultModel
             {
                 DeviceCode = _deviceCode, IsSourceV = true, VResult = voltage, IResult = current, CreateDate = DateTime.Now,
             }).ExecuteReturnIdentity();
         }
 
-        private (int Point, int OtherChannel, int Scan) Seed(string name, float voltage, float current)
+        private (int Point, int OtherChannel, int Scan) Seed()
         {
-            using var db = Open(name);
+            using var db = Open();
             db.CodeFirst.InitTables(typeof(SMUResultModel), typeof(SmuScanModel));
             int point = db.Insertable(new SMUResultModel
             {
-                DeviceCode = _deviceCode, IsSourceV = true, VResult = voltage, IResult = current, CreateDate = DateTime.Now,
+                DeviceCode = _deviceCode, IsSourceV = true, VResult = 2.5f, IResult = 17, CreateDate = DateTime.Now,
             }).ExecuteReturnIdentity();
             int other = db.Insertable(new SMUResultModel
             {
@@ -489,7 +430,7 @@ public sealed class SmuMqttResultOwnershipTests
             int scan = db.Insertable(new SmuScanModel
             {
                 DeviceCode = _deviceCode, IsSourceV = true, SrcBegin = 1, SrcEnd = 2, LimitValue = 25,
-                VResult = FormattableString.Invariant($"[{voltage},{voltage + 1}]"), IResult = "[0.1,0.2]", CreateDate = DateTime.Now,
+                VResult = "[2.5,3.5]", IResult = "[0.1,0.2]", CreateDate = DateTime.Now,
             }).ExecuteReturnIdentity();
             return (point, other, scan);
         }
@@ -513,7 +454,7 @@ public sealed class SmuMqttResultOwnershipTests
         {
             Service.Dispose();
             await Control.DisconnectAsyncClient().WaitAsync(Deadline);
-            foreach (var device in new[] { CurrentSpectrum, OtherSpectrum, DisposedSpectrum })
+            foreach (var device in new[] { CurrentSpectrum, DisposedSpectrum })
                 DisplayConfigManager.Instance.Configs.TryRemove(device.Code, out _);
             foreach (FileInfo file in _directory.EnumerateFiles()) file.Delete();
             _directory.Delete();

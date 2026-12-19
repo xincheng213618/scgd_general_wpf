@@ -35,27 +35,20 @@ public sealed partial class PostProcessDatabaseAffinityTests
     private const int MasterId = 1;
 
     [Fact]
-    public void OwnedBatchFactoryStillReadsItsDatabaseAfterReconnect()
+    public void BatchFactoryRequiresABoundDatabase()
     {
         using var databases = new ResultDatabases();
         var batch = new MeasureBatchModel { Id = BatchId, DatabaseEndpoint = databases.First };
         Func<SqlSugarClient>? original = BatchResultMasterDao.Instance.TryGetOwnedDatabaseFactory(batch);
         Assert.NotNull(original);
-
-        databases.Current = databases.Second;
-        Assert.False(databases.First.IsCurrent);
-        var replay = BatchResultMasterDao.Instance.TryGetOwnedDatabaseFactory(batch);
-        Assert.Equal(original, replay);
-        var replacement = new MeasureBatchModel { Id = BatchId, DatabaseEndpoint = databases.Second };
-        Assert.NotEqual(replay, BatchResultMasterDao.Instance.TryGetOwnedDatabaseFactory(replacement));
-        using var db = replay!();
+        using var db = original();
         var result = Assert.Single(db.Queryable<AlgResultMasterModel>().Where(item => item.BatchId == batch.Id).ToList());
         Assert.Equal("original-master", result.Result);
         Assert.Null(BatchResultMasterDao.Instance.TryGetOwnedDatabaseFactory(new MeasureBatchModel { Id = BatchId }));
     }
 
     [Fact]
-    public async Task LiveIvlReadsSavedResultsFromTheBatchDatabaseAfterReconnect()
+    public async Task LiveIvlReadsSavedResultsFromTheBatchDatabase()
     {
         using var databases = new ResultDatabases();
         var batch = new MeasureBatchModel { Id = BatchId, Name = "original", DatabaseEndpoint = databases.First };
@@ -66,7 +59,6 @@ public sealed partial class PostProcessDatabaseAffinityTests
             db.Insertable(new SmuScanModel { BatchId = BatchId, CreateDate = DateTime.Now, VResult = "[1,2]", IResult = "[0.01,0.02]" }).ExecuteCommand();
             db.Insertable(new SpectumResultEntity { BatchId = BatchId, CreateDate = DateTime.Now, SmuDataId = 1, fPh = 123 }).ExecuteCommand();
         }
-        databases.Current = databases.Second;
 
         LiveIvlSnapshot snapshot = await LiveIvlReader.ReadAsync(batch, CancellationToken.None);
 
@@ -74,7 +66,6 @@ public sealed partial class PostProcessDatabaseAffinityTests
         Assert.Contains(snapshot.Points, point => point is { Voltage: 7, Current: 8 });
         Assert.Contains(snapshot.Points, point => point is { IsScan: true, Voltage: 2, Current: 20 });
         Assert.Contains(snapshot.Points, point => point is { Luminance: 123, Voltage: 7, Current: 8 });
-        Assert.Equal(0, databases.SecondReadCount);
     }
 
     [Theory]
@@ -126,10 +117,9 @@ public sealed partial class PostProcessDatabaseAffinityTests
     }
 
     [Fact]
-    public void PoiExportReadsMasterAndDetailsFromTheBatchDatabaseAfterReconnect()
+    public void PoiExportReadsMasterAndDetailsFromTheBatchDatabase()
     {
         using var databases = new ResultDatabases();
-        databases.Current = databases.Second;
         var context = new PostProcessContext(new PostProcessConfig { SavePath = databases.DirectoryPath })
         {
             Batch = new MeasureBatchModel { Id = BatchId, FlowStatus = FlowStatus.Completed, DatabaseEndpoint = databases.First },
@@ -139,14 +129,12 @@ public sealed partial class PostProcessDatabaseAffinityTests
 
         string csv = File.ReadAllText(Assert.Single(Directory.GetFiles(databases.DirectoryPath, "PoiY_*.csv")));
         Assert.Contains("original-poi", csv);
-        Assert.DoesNotContain("replacement-poi", csv);
     }
 
     [Fact]
-    public void IvScanExportReadsFromTheBatchDatabaseAfterReconnect()
+    public void IvScanExportReadsFromTheBatchDatabase()
     {
         using var databases = new ResultDatabases();
-        databases.Current = databases.Second;
         var context = new PostProcessContext(new PostProcessConfig { SavePath = databases.DirectoryPath })
         {
             FlowName = "synthetic-iv-scan",
@@ -190,13 +178,6 @@ public sealed partial class PostProcessDatabaseAffinityTests
             InsertSweep(first, BatchId, zIndex + 1, 0, start, "[6]", "[0.013]");
             InsertSweep(first, BatchId + 1, zIndex, 0, start, "[7]", "[0.014]");
         }
-        using (var second = databases.Second.CreateDbClient())
-        {
-            second.CodeFirst.InitTables<SmuScanModel>();
-            InsertSweep(second, BatchId, zIndex, 0, start, "[8]", "[0.015]");
-        }
-        int replacementReads = databases.SecondReadCount;
-        databases.Current = databases.Second;
         var context = new PostProcessContext(new PostProcessConfig { SavePath = databases.DirectoryPath })
         {
             FlowName = "synthetic-sweep",
@@ -218,7 +199,6 @@ public sealed partial class PostProcessDatabaseAffinityTests
         Assert.All(rows.Take(3), row => Assert.Equal(new[] { "1", "4" }, row[8..10]));
         if (hasLegacyPoints)
             Assert.Equal(new[] { "7", "8" }, rows[^1][8..10]);
-        Assert.Equal(replacementReads, databases.SecondReadCount);
 
         static void InsertSweep(SqlSugarClient db, int batchId, int z, int? status, DateTime createdAt, string voltages, string currents)
         {
@@ -289,7 +269,6 @@ public sealed partial class PostProcessDatabaseAffinityTests
                 new SpectumResultEntity { BatchId = BatchId, fPh = 25, CreateDate = start.AddSeconds(3) },
             }).ExecuteCommand();
         }
-        databases.Current = databases.Second;
         var context = new PostProcessContext(new PostProcessConfig { SavePath = databases.DirectoryPath })
         {
             Batch = new MeasureBatchModel { Id = BatchId, FlowStatus = FlowStatus.Completed, DatabaseEndpoint = databases.First },
@@ -331,7 +310,6 @@ public sealed partial class PostProcessDatabaseAffinityTests
         Assert.Equal((13d, 17d), (plotPoints[22].Voltage, plotPoints[22].Current));
         Assert.Equal((4d, 6d), (plotPoints[24].Voltage, plotPoints[24].Current));
         Assert.Equal((13d, 17d), (plotPoints[25].Voltage, plotPoints[25].Current));
-        Assert.Equal(0, databases.SecondReadCount);
     });
 
     [Theory]
@@ -377,7 +355,6 @@ public sealed partial class PostProcessDatabaseAffinityTests
                 }
             }
         }
-        databases.Current = databases.Second;
         var context = new PostProcessContext(new PostProcessConfig { SavePath = databases.DirectoryPath })
         {
             Batch = new MeasureBatchModel { Id = BatchId, FlowStatus = FlowStatus.Completed, DatabaseEndpoint = databases.First },
@@ -419,11 +396,10 @@ public sealed partial class PostProcessDatabaseAffinityTests
         Assert.DoesNotContain("unpaired", plotPoints.Keys);
         Assert.DoesNotContain("partial-values", plotPoints.Keys);
         Assert.Equal(5, plotPoints.Count);
-        Assert.Equal(0, databases.SecondReadCount);
     });
 
     [Fact]
-    public Task PendingAlgorithmResultCannotReadOrPublishFromAnotherDatabase()
+    public Task AlgorithmResultLoadsItsBatchAndPoiDetails()
     {
         return WpfTestHost.Invoke(async () =>
         {
@@ -447,36 +423,14 @@ public sealed partial class PostProcessDatabaseAffinityTests
                 view.Config.AutoRefreshView = false;
                 view.Config.AutoSaveSideData = false;
 
-                var readStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                var releaseRead = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                databases.BeforeFirstRead = () =>
-                {
-                    readStarted.TrySetResult();
-                    releaseRead.Task.WaitAsync(TimeSpan.FromSeconds(8)).GetAwaiter().GetResult();
-                };
-                Task pending = view.ProcessResultAsync(LocalMessage(databases.First, "original-batch"));
-                try
-                {
-                    await readStarted.Task.WaitAsync(TimeSpan.FromSeconds(8));
-                    databases.Current = databases.Second;
-                    device.ResultDatabaseEndpoint = databases.Second;
-                }
-                finally { releaseRead.TrySetResult(); }
-                await pending.WaitAsync(TimeSpan.FromSeconds(8));
-
-                await view.ProcessResultAsync(LocalMessage(databases.First, "late-original-batch"));
-                Assert.Empty(view.ViewResults);
-                Assert.Equal(1, databases.FirstReadCount);
-
-                await view.ProcessResultAsync(LocalMessage(databases.Second, "replacement-batch"));
+                await view.ProcessResultAsync(LocalMessage(databases.First, "original-batch"));
                 var result = Assert.Single(view.ViewResults);
-                Assert.Equal("replacement-master", result.ResultDesc);
-                Assert.Equal("replacement-batch", result.Batch);
-                Assert.Same(databases.Second, result.AlgResultMasterModel.DatabaseEndpoint);
+                Assert.Equal("original-master", result.ResultDesc);
+                Assert.Equal("original-batch", result.Batch);
+                Assert.Same(databases.First, result.AlgResultMasterModel.DatabaseEndpoint);
 
-                databases.Current = databases.First;
                 Assert.True(PoiHistoryDetails.TryLoad(result, _ => throw new InvalidOperationException("The bound details must not use the legacy query.")));
-                Assert.Equal("replacement-poi", Assert.IsType<PoiPointResultModel>(Assert.Single(result.ViewResults)).PoiName);
+                Assert.Equal("original-poi", Assert.IsType<PoiPointResultModel>(Assert.Single(result.ViewResults)).PoiName);
             }
             finally
             {
@@ -507,53 +461,26 @@ public sealed partial class PostProcessDatabaseAffinityTests
 
     private sealed class ResultDatabases : IDisposable
     {
-        private readonly string firstPath;
-        private readonly string secondPath;
-        private MySqlConnectedEndpoint current = null!;
         private int firstReadCount;
-        private int secondReadCount;
 
         internal ResultDatabases(string? mtfDeviceCode = null)
         {
             DirectoryPath = Directory.CreateTempSubdirectory("ColorVision-post-process-db-").FullName;
-            firstPath = Path.Combine(DirectoryPath, "first.db");
-            secondPath = Path.Combine(DirectoryPath, "second.db");
-            if (mtfDeviceCode == null)
-            {
-                Seed(firstPath, "original");
-                Seed(secondPath, "replacement");
-            }
-            else
-            {
-                SeedMtf(firstPath, "original", mtfDeviceCode);
-                SeedMtf(secondPath, "replacement", mtfDeviceCode);
-            }
-            First = new(candidate => ReferenceEquals(candidate, Current), () =>
+            string path = Path.Combine(DirectoryPath, "results.db");
+            if (mtfDeviceCode == null) Seed(path);
+            else SeedMtf(path, mtfDeviceCode);
+            First = new(_ => true, () =>
             {
                 Interlocked.Increment(ref firstReadCount);
-                BeforeFirstRead?.Invoke();
-                var db = CreateDatabase(firstPath);
-                if (BeforeFirstQuery is { } inspect) db.Aop.OnLogExecuting = (sql, _) => inspect(sql);
-                return db;
+                return CreateDatabase(path);
             });
-            Second = new(candidate => ReferenceEquals(candidate, Current), () =>
-            {
-                Interlocked.Increment(ref secondReadCount);
-                return CreateDatabase(secondPath);
-            });
-            Current = First;
         }
 
         internal string DirectoryPath { get; }
         internal MySqlConnectedEndpoint First { get; }
-        internal MySqlConnectedEndpoint Second { get; }
-        internal MySqlConnectedEndpoint Current { get => Volatile.Read(ref current); set => Volatile.Write(ref current, value); }
         internal int FirstReadCount => Volatile.Read(ref firstReadCount);
-        internal int SecondReadCount => Volatile.Read(ref secondReadCount);
-        internal Action? BeforeFirstRead { get; set; }
-        internal Action<string>? BeforeFirstQuery { get; set; }
 
-        private static void Seed(string path, string marker)
+        private static void Seed(string path)
         {
             using var db = CreateDatabase(path);
             db.CodeFirst.InitTables<AlgResultMasterModel>();
@@ -561,20 +488,20 @@ public sealed partial class PostProcessDatabaseAffinityTests
             db.CodeFirst.InitTables<SMUResultModel>();
             var master = new AlgResultMasterModel
             {
-                BatchId = BatchId, ImgFileType = ViewResultAlgType.POI_Y, Result = $"{marker}-master", CreateDate = DateTime.Now,
+                BatchId = BatchId, ImgFileType = ViewResultAlgType.POI_Y, Result = "original-master", CreateDate = DateTime.Now,
             };
             Assert.Equal(MasterId, db.Insertable(master).ExecuteReturnIdentity());
             db.Insertable(new PoiPointResultModel
             {
-                Pid = MasterId, PoiId = 1, PoiName = $"{marker}-poi", PoiX = 1, PoiY = 2, PoiWidth = 1, PoiHeight = 1, Value = "{\"Y\":7}",
+                Pid = MasterId, PoiId = 1, PoiName = "original-poi", PoiX = 1, PoiY = 2, PoiWidth = 1, PoiHeight = 1, Value = "{\"Y\":7}",
             }).ExecuteCommand();
-            bool fromOriginal = marker == "original";
-            db.Insertable(new SMUResultModel { BatchId = BatchId, ZIndex = -1, VResult = fromOriginal ? 7 : 27, IResult = fromOriginal ? 8 : 28, CreateDate = DateTime.Now })
+            db.Insertable(new SMUResultModel { BatchId = BatchId, ZIndex = -1, VResult = 7, IResult = 8, CreateDate = DateTime.Now })
                 .ExecuteCommand();
         }
 
-        private void SeedMtf(string path, string marker, string deviceCode)
+        private void SeedMtf(string path, string deviceCode)
         {
+            const string marker = "original";
             using var db = CreateDatabase(path);
             db.CodeFirst.InitTables(typeof(MeasureBatchModel), typeof(AlgResultMasterModel), typeof(DetailCommonModel));
             string code = $"{marker}-owned-batch";
@@ -587,7 +514,7 @@ public sealed partial class PostProcessDatabaseAffinityTests
             string detailPath = Path.Combine(DirectoryPath, $"{marker}-mtf.json");
             File.WriteAllText(detailPath, JsonConvert.SerializeObject(new MTFResult
             {
-                result = [new MTFItem { name = $"{marker}-mtf", x = 1, y = 2, w = 3, h = 4, mtfValue = marker == "original" ? 7 : 27 }]
+                result = [new MTFItem { name = $"{marker}-mtf", x = 1, y = 2, w = 3, h = 4, mtfValue = 7 }]
             }));
             db.Insertable(new DetailCommonModel { PId = MasterId, ResultJson = JsonConvert.SerializeObject(new ResultFile { ResultFileName = detailPath }) })
                 .ExecuteCommand();

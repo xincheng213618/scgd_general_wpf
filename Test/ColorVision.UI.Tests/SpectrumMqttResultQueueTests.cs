@@ -89,12 +89,12 @@ public sealed class SpectrumMqttResultQueueTests
         IMqttClient transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
         var client = (SpectrumNdSelectionTests.CalibrationMqttClient)(object)transport;
         var control = new MQTTControl(transport);
-        using var stores = new EqeDatabases();
-        using var spectrum = WpfTestHost.Invoke(() => new SpectrumScope(control, (_, _) => null, () => new Version(), _ => null, stores.Original));
+        using var store = new SpectrumDatabase();
+        using var spectrum = WpfTestHost.Invoke(() => new SpectrumScope(control, (_, _) => null, () => new Version(), _ => null, store.Endpoint));
         Assert.True(await control.Connect());
         try
         {
-            stores.WriteSyntheticCalibration(spectrum.Device.Config);
+            store.WriteSyntheticCalibration(spectrum.Device.Config);
             WpfTestHost.Invoke(() =>
             {
                 spectrum.Device.DisplayConfig.IsLuminousFluxMode = true;
@@ -102,10 +102,10 @@ public sealed class SpectrumMqttResultQueueTests
                 spectrum.Device.DisplayConfig.Divisor = 1.25;
                 spectrum.Device.DisplayConfig.V = 5;
                 spectrum.Device.DisplayConfig.I = 1;
-                if (useSmu) spectrum.Device.ApplySmuReadings(stores.Original, 4.5, .75, () => true);
+                if (useSmu) spectrum.Device.ApplySmuReadings(store.Endpoint, 4.5, .75, () => true);
                 Assert.Equal(useSmu ? .00075 : .001, spectrum.Device.BuildLocalSpectrumParameters().Current);
             });
-            stores.OnOpenOriginal = () =>
+            store.OnOpen = () =>
             {
                 // Mutate the display after the command has captured its pair but before the insert.
                 spectrum.Device.DisplayConfig.V = 9;
@@ -120,7 +120,7 @@ public sealed class SpectrumMqttResultQueueTests
             Assert.Equal(1.25, parameters.Value<double>("AFactor"));
             Assert.Equal("EQEData.json", parameters.Value<string>("OutputDataFilename"));
             var smuData = Assert.IsType<JObject>(parameters["SMUData"]);
-            var row = Assert.Single(stores.ReadOriginal());
+            var row = Assert.Single(store.ReadSmuResults());
             Assert.Equal(row.Id, smuData.Value<int>("MasterId"));
             Assert.Equal(200, smuData.Value<int>("MasterResultType"));
             Assert.Equal(0, smuData.Value<int>("Channel"));
@@ -128,54 +128,9 @@ public sealed class SpectrumMqttResultQueueTests
             Assert.Equal(useSmu ? .75f : 1f, row.IResult);
             Assert.Equal(useSmu ? 4.5 : 5, smuData.Value<double>("V"));
             Assert.Equal(useSmu ? .75 : 1, smuData.Value<double>("I"));
-            var untouched = Assert.Single(stores.ReadReplacement());
-            Assert.Equal(row.Id, untouched.Id);
-            Assert.Equal(99f, untouched.VResult);
 
             var reply = spectrum.Reply(record.MsgSend.EventName, -1, new JObject());
             reply.MsgID = record.MsgID;
-            await client.ReplyAsync(spectrum.Service.SubscribeTopic, reply);
-        }
-        finally
-        {
-            await control.DisconnectAsyncClient();
-        }
-    }
-
-    [Fact]
-    public async Task EqeReconnectDuringInsertRollsBackAndReleasesTheContinuousLease()
-    {
-        IMqttClient transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
-        var client = (SpectrumNdSelectionTests.CalibrationMqttClient)(object)transport;
-        var control = new MQTTControl(transport);
-        using var stores = new EqeDatabases();
-        using var spectrum = WpfTestHost.Invoke(() => new SpectrumScope(control, (_, _) => null, () => new Version(), _ => null, stores.Original));
-        Assert.True(await control.Connect());
-        try
-        {
-            stores.WriteSyntheticCalibration(spectrum.Device.Config);
-            stores.OnOriginalInsert = () => stores.Active = stores.Replacement;
-            var rejected = new TaskCompletionSource<MsgRecordState>(TaskCreationOptions.RunContinuationsAsynchronously);
-            WpfTestHost.Invoke(() =>
-            {
-                spectrum.Device.DisplayConfig.IsLuminousFluxMode = true;
-                var record = spectrum.Service.GetDataAuto();
-                record.MsgRecordStateChanged += (_, state) => rejected.TrySetResult(state);
-            });
-            Assert.Equal(MsgRecordState.Fail, await rejected.Task.WaitAsync(Deadline));
-            Assert.Empty(stores.ReadOriginal());
-            Assert.Single(stores.ReadReplacement());
-            Assert.False(client.Commands.Reader.TryRead(out _));
-
-            var retry = WpfTestHost.Invoke(() =>
-            {
-                spectrum.Device.ResultDatabaseEndpoint = stores.Replacement;
-                return spectrum.Service.GetData();
-            });
-            Assert.Equal("EQE.GetData", JObject.Parse(await client.Commands.Reader.ReadAsync().AsTask().WaitAsync(Deadline)).Value<string>("EventName"));
-            Assert.Equal(2, stores.ReadReplacement().Count);
-            var reply = spectrum.Reply(retry.MsgSend.EventName, -1, new JObject());
-            reply.MsgID = retry.MsgID;
             await client.ReplyAsync(spectrum.Service.SubscribeTopic, reply);
         }
         finally
@@ -198,7 +153,7 @@ public sealed class SpectrumMqttResultQueueTests
         var integrationTimes = new List<double>();
         Version version = new(4, 0, 1, 105);
 
-        using var stores = new EqeDatabases();
+        using var store = new SpectrumDatabase();
         using var spectrum = WpfTestHost.Invoke(() => new SpectrumScope(control, (_, id) =>
         {
             lookupIds.Enqueue(id);
@@ -217,8 +172,8 @@ public sealed class SpectrumMqttResultQueueTests
         {
             plots.Add((result.fx, result.AcquisitionFluxMode));
             if (result.fx == .24f) legacyPresented.TrySetResult();
-        }, stores.Original));
-        stores.WriteSyntheticCalibration(spectrum.Device.Config);
+        }, store.Endpoint));
+        store.WriteSyntheticCalibration(spectrum.Device.Config);
         WpfTestHost.Invoke(() => spectrum.Device.DisplayConfig.PropertyChanged += (_, args) =>
         {
             if (args.PropertyName == nameof(DisplaySpectrumConfig.IntTime))
@@ -269,53 +224,34 @@ public sealed class SpectrumMqttResultQueueTests
     }
 
     [Fact]
-    public async Task RetiredSpectrumDatabaseCannotPublishResultsAfterASwitch()
+    public async Task OnlySuccessfulSpectrumRepliesWithValidResultIdsLoadMeasurements()
     {
         IMqttClient transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
         var client = (SpectrumNdSelectionTests.CalibrationMqttClient)(object)transport;
         var control = new MQTTControl(transport);
-        var lookupStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        var releaseLookup = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var legacyPresented = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var currentPresented = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var queries = new ConcurrentQueue<(MySqlConnectedEndpoint Endpoint, int Id)>();
         var plots = new List<float>();
-        using var stores = new EqeDatabases();
-        MySqlConnectedEndpoint first = stores.Original;
-        MySqlConnectedEndpoint second = stores.Replacement;
+        using var store = new SpectrumDatabase();
 
         using var spectrum = WpfTestHost.Invoke(() => new SpectrumScope(control, (endpoint, id) =>
         {
             queries.Enqueue((endpoint, id));
-            var data = EqeDatabases.ReadSpectrum(endpoint, id);
-            if (ReferenceEquals(endpoint, first))
-            {
-                lookupStarted.TrySetResult();
-                releaseLookup.Task.WaitAsync(Deadline).GetAwaiter().GetResult();
-            }
-            return data;
+            return SpectrumDatabase.ReadSpectrum(endpoint, id);
         }, () => new Version(4, 0, 1, 104), _ => result =>
         {
             float value = result.fx;
             plots.Add(value);
             if (value == .23f) legacyPresented.TrySetResult();
             if (value == .24f) currentPresented.TrySetResult();
-        }, first));
-        int masterId = stores.SeedSpectrumResults(spectrum.Device.Code);
-        stores.WriteSyntheticCalibration(spectrum.Device.Config);
+        }, store.Endpoint));
+        int masterId = store.SeedSpectrumResult(spectrum.Device.Code);
+        store.WriteSyntheticCalibration(spectrum.Device.Config);
 
         Assert.True(await control.Connect().WaitAsync(Deadline));
         try
         {
-            MsgRecord reading = await SendSingleAsync(spectrum, client);
-            await ReplySingleAsync(spectrum, client, reading, new JValue(masterId));
-            Assert.Equal(MsgRecordState.Success, await ScheduledDeviceJobHelper.GetTerminalCompletion(reading).WaitAsync(Deadline));
-            await lookupStarted.Task.WaitAsync(Deadline);
-            MsgRecord late = await SendSingleAsync(spectrum, client);
-            WpfTestHost.Invoke(() => stores.SwitchToReplacement(spectrum.Device));
-            await ReplySingleAsync(spectrum, client, late, new JValue(masterId));
-            Assert.Equal(MsgRecordState.Success, await ScheduledDeviceJobHelper.GetTerminalCompletion(late).WaitAsync(Deadline));
-
             MsgRecord failed = await SendSingleAsync(spectrum, client);
             await ReplySingleAsync(spectrum, client, failed, new JValue(masterId), code: -1);
             Assert.Equal(MsgRecordState.Fail, await ScheduledDeviceJobHelper.GetTerminalCompletion(failed).WaitAsync(Deadline));
@@ -323,38 +259,32 @@ public sealed class SpectrumMqttResultQueueTests
             MsgRecord current = await SendSingleAsync(spectrum, client);
             await ReplySingleAsync(spectrum, client, current, new JValue(masterId), code: 102);
             await ReplySingleAsync(spectrum, client, current, new JValue(masterId), deviceCode: "other-spectrum");
-            await ReplySingleAsync(spectrum, client, current, new JValue(masterId), messageId: "unmatched-spectrum-result");
+            await ReplySingleAsync(spectrum, client, current, new JValue(masterId), messageId: "external-progress", code: 102);
+            await ReplySingleAsync(spectrum, client, current, new JValue(masterId), messageId: "external-other", deviceCode: "other-spectrum");
             await ReplySingleAsync(spectrum, client, current, new JValue("invalid-result-id"));
             await ReplyContinuousInlineAsync(spectrum, client, .9f, code: 0, messageId: current.MsgID);
             Assert.Equal(MsgRecordState.Sended, current.MsgRecordState);
             await ReplyContinuousInlineAsync(spectrum, client, .23f);
-
-            releaseLookup.TrySetResult();
             await legacyPresented.Task.WaitAsync(Deadline);
             WpfTestHost.Invoke(() =>
             {
                 Assert.Equal(new[] { .23f }, plots);
                 Assert.Equal(100d, spectrum.Device.DisplayConfig.IntTime);
             });
-            Assert.Equal((first, masterId), Assert.Single(queries));
+            Assert.Empty(queries);
 
             await ReplySingleAsync(spectrum, client, current, new JValue(masterId));
             Assert.Equal(MsgRecordState.Success, await ScheduledDeviceJobHelper.GetTerminalCompletion(current).WaitAsync(Deadline));
-            await ReplySingleAsync(spectrum, client, current, new JValue(masterId));
             await ReplyContinuousInlineAsync(spectrum, client, .24f);
             await currentPresented.Task.WaitAsync(Deadline);
             WpfTestHost.Invoke(() =>
             {
-                Assert.Equal(new[] { .23f, .72f, .24f }, plots);
-                Assert.Equal(22d, spectrum.Device.DisplayConfig.IntTime);
+                Assert.Equal(new[] { .23f, .31f, .24f }, plots);
+                Assert.Equal(12d, spectrum.Device.DisplayConfig.IntTime);
             });
-            Assert.Equal(new[] { (first, masterId), (second, masterId) }, queries.ToArray());
+            Assert.Equal((store.Endpoint, masterId), Assert.Single(queries));
         }
-        finally
-        {
-            releaseLookup.TrySetResult();
-            await control.DisconnectAsyncClient().WaitAsync(Deadline);
-        }
+        finally { await control.DisconnectAsyncClient().WaitAsync(Deadline); }
     }
 
     [Theory]
@@ -368,13 +298,13 @@ public sealed class SpectrumMqttResultQueueTests
         int lookupThread = 0;
         int plots = 0;
         using var posted = new ManualResetEventSlim();
-        using var stores = new EqeDatabases();
+        using var store = new SpectrumDatabase();
         using var spectrum = WpfTestHost.Invoke(() => new SpectrumScope(control, (_, id) =>
         {
             Volatile.Write(ref lookupThread, Environment.CurrentManagedThreadId);
             return new SpectumResultEntity { Id = id, IntTime = 14 };
-        }, () => new Version(), _ => result => plots++, stores.Original));
-        stores.WriteSyntheticCalibration(spectrum.Device.Config);
+        }, () => new Version(), _ => result => plots++, store.Endpoint));
+        store.WriteSyntheticCalibration(spectrum.Device.Config);
 
         Assert.True(await control.Connect().WaitAsync(Deadline));
         try
@@ -413,26 +343,30 @@ public sealed class SpectrumMqttResultQueueTests
         finally { await control.DisconnectAsyncClient().WaitAsync(Deadline); }
     }
 
-    [Fact]
-    public async Task ContinuousMqttPresentationAndRawExportReadTheNotifyingDevicesRelativeSpectrum()
+    [Theory]
+    [InlineData("GetData", 0)]
+    [InlineData("EQE.GetData", 0)]
+    [InlineData("GetDataAuto", 102)]
+    [InlineData("EQE.GetDataAuto", 0)]
+    public async Task ExternalNotificationsLoadTheNotifyingDevicesRelativeSpectrum(string eventName, int code)
     {
         IMqttClient transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
         var client = (SpectrumNdSelectionTests.CalibrationMqttClient)(object)transport;
         var control = new MQTTControl(transport);
         var presented = new TaskCompletionSource<ViewResultSpectrum>(TaskCreationOptions.RunContinuationsAsynchronously);
-        using var stores = new EqeDatabases();
-        string samples = stores.WriteSamples("[1,2,3,4]");
+        using var store = new SpectrumDatabase();
+        string samples = store.WriteSamples("[1,2,3,4]");
         using var spectrum = WpfTestHost.Invoke(() => new SpectrumScope(control, (_, id) => new SpectumResultEntity
         {
             Id = id, IntTime = 14, fSpect1 = 500, fSpect2 = 503, fInterval = 1,
             fPL_file_name = Path.GetFileName(samples),
-        }, () => new Version(4, 0, 1, 105), _ => result => presented.TrySetResult(result), stores.Original));
+        }, () => new Version(4, 0, 1, 105), _ => result => presented.TrySetResult(result), store.Endpoint));
         spectrum.Device.Config.FileServerCfg.DataBasePath = Path.GetDirectoryName(samples)!;
 
         Assert.True(await control.Connect().WaitAsync(Deadline));
         try
         {
-            MsgReturn reply = spectrum.Reply("GetDataAuto", 102, new JObject { ["MasterId"] = 23 });
+            MsgReturn reply = spectrum.Reply(eventName, code, new JObject { ["MasterId"] = 23, ["MasterResultType"] = 300 });
             await client.ReplyAsync(spectrum.Service.SubscribeTopic, reply).WaitAsync(Deadline);
             ViewResultSpectrum result = await presented.Task.WaitAsync(Deadline);
             Assert.Equal(23, result.Id);
@@ -442,8 +376,10 @@ public sealed class SpectrumMqttResultQueueTests
         finally { await control.DisconnectAsyncClient().WaitAsync(Deadline); }
     }
 
-    [Fact]
-    public async Task PersistedSamplesLoadOffDispatcherAndStayWithTheAdmittedView()
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task PersistedSamplesLoadOffDispatcherAndRespectTheCurrentViewsAutoRefresh(bool autoRefresh)
     {
         IMqttClient transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
         var client = (SpectrumNdSelectionTests.CalibrationMqttClient)(object)transport;
@@ -452,15 +388,16 @@ public sealed class SpectrumMqttResultQueueTests
         var decodeStarted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var releaseDecode = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var currentResultPresented = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        bool previousAutoRefresh = WpfTestHost.Invoke(() => ViewSpectrum.Config.AutoRefreshView);
         var decodedIds = new ConcurrentQueue<int>();
-        using var stores = new EqeDatabases();
-        string samples = stores.WriteSamples(JsonConvert.SerializeObject("[1,2,3]"));
+        using var store = new SpectrumDatabase();
+        string samples = store.WriteSamples(JsonConvert.SerializeObject("[1,2,3]"));
         using var spectrum = WpfTestHost.Invoke(() => new SpectrumScope(control, (_, id) => new SpectumResultEntity
         {
             Id = id, IntTime = 100 + id, fx = .3f, fy = .4f,
             fSpect1 = 500, fSpect2 = 502, fInterval = 1,
             fPL = "[9,9,9]", fPL_file_name = samples,
-        }, () => new Version(4, 0, 1, 105), device => device.CaptureLiveResultPresentation(), stores.Original, row =>
+        }, () => new Version(4, 0, 1, 105), device => device.CaptureLiveResultPresentation(), store.Endpoint, row =>
         {
             decodedIds.Enqueue(row.Id);
             if (row.Id == 2)
@@ -509,19 +446,24 @@ public sealed class SpectrumMqttResultQueueTests
                 foreach (var dictionary in dictionaries) Application.Current.Resources.MergedDictionaries.Add(dictionary);
                 try { view.EnsureInitialized(); }
                 finally { foreach (var dictionary in dictionaries) Application.Current.Resources.MergedDictionaries.Remove(dictionary); }
+                ViewSpectrum.Config.AutoRefreshView = true;
+                view.AddViewResultSpectrum(new ViewResultSpectrum { Id = 99 });
+                ViewSpectrum.Config.AutoRefreshView = autoRefresh;
                 view.ViewResults.CollectionChanged += (_, _) => currentResultPresented.TrySetResult();
                 return view;
             }).Task.WaitAsync(Deadline);
             Assert.NotSame(oldView, currentView);
 
             releaseDecode.TrySetResult();
-            await ReplyPersistedAsync(3);
+            await client.ReplyAsync(spectrum.Service.SubscribeTopic, spectrum.Reply("GetData", 0, new JObject { ["MasterId"] = 3 }));
             await currentResultPresented.Task.WaitAsync(Deadline);
             WpfTestHost.Invoke(() =>
             {
                 Assert.Empty(oldView.ViewResults);
-                ViewResultSpectrum result = Assert.Single(currentView.ViewResults);
-                Assert.Equal(3, result.Id);
+                Assert.Equal([3, 99], currentView.ViewResults.Select(row => row.Id));
+                var list = (System.Windows.Controls.ListView)currentView.FindName("listView1");
+                Assert.Equal(autoRefresh ? 3 : 99, Assert.IsType<ViewResultSpectrum>(list.SelectedItem).Id);
+                ViewResultSpectrum result = currentView.ViewResults[0];
                 Assert.Equal([1f, 2f, 3f], result.CreateRawExportRecord(false).Samples);
                 Assert.True(result.DominantWavelengthColor.IsFrozen);
                 Assert.Equal(103d, spectrum.Device.DisplayConfig.IntTime);
@@ -531,6 +473,7 @@ public sealed class SpectrumMqttResultQueueTests
         finally
         {
             releaseDecode.TrySetResult();
+            WpfTestHost.Invoke(() => ViewSpectrum.Config.AutoRefreshView = previousAutoRefresh);
             await control.DisconnectAsyncClient().WaitAsync(Deadline);
         }
 
@@ -538,29 +481,27 @@ public sealed class SpectrumMqttResultQueueTests
             spectrum.Reply("GetDataAuto", 102, new JObject { ["MasterId"] = id })).WaitAsync(Deadline);
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task LegacySpectrumFlowPresentsOnlyItsMatchedResultFromTheAdmittedDatabase(bool switchDatabase)
+    [Fact]
+    public async Task SpectrumFlowPresentsTheMqttResultOnlyOnce()
     {
         IMqttClient transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
         var client = (SpectrumNdSelectionTests.CalibrationMqttClient)(object)transport;
         var control = new MQTTControl(transport);
-        using var stores = new EqeDatabases();
+        using var store = new SpectrumDatabase();
         var queries = new ConcurrentQueue<(MySqlConnectedEndpoint Endpoint, int Id)>();
         var plots = new List<float>();
         var marker = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var spectrum = WpfTestHost.Invoke(() => new SpectrumScope(control, (endpoint, id) =>
         {
             queries.Enqueue((endpoint, id));
-            return EqeDatabases.ReadSpectrum(endpoint, id);
+            return SpectrumDatabase.ReadSpectrum(endpoint, id);
         }, () => new Version(4, 0, 1, 104), _ => result =>
         {
             float value = result.fx;
             plots.Add(value);
             if (value == .23f) marker.TrySetResult();
-        }, stores.Original));
-        int masterId = stores.SeedSpectrumResults(spectrum.Device.Code);
+        }, store.Endpoint));
+        int masterId = store.SeedSpectrumResult(spectrum.Device.Code);
 
         Assert.True(await control.Connect().WaitAsync(Deadline));
         try
@@ -577,7 +518,7 @@ public sealed class SpectrumMqttResultQueueTests
                     graph.Nodes.Add(item);
                 }
                 node.DeviceCode = spectrum.Device.Code;
-                node.RemoteResultBinderOverride = RemoteDeviceFlowResult.CreateBinder(code => code == spectrum.Device.Code ? spectrum.Device : null);
+                node.RemoteResultBinderOverride = RemoteDeviceFlowResult.CreateBinder(() => [spectrum.Device]);
                 STNodeOption input = Assert.Single(node.GetAllInputOptions(), option => option.DataType == typeof(CVStartCFC));
                 STNodeOption output = Assert.Single(node.GetAllOutputOptions(), option => option.DataType == typeof(CVStartCFC));
                 Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(input, false));
@@ -597,7 +538,7 @@ public sealed class SpectrumMqttResultQueueTests
                 Assert.False(node.DoServerStatusRecv(Response(deviceCode: "other-spectrum")));
                 Assert.False(node.DoServerStatusRecv(Response(receivedTopic: "other-spectrum/status")));
                 Assert.False(node.DoServerStatusRecv(Response(messageId: "unmatched-spectrum-flow")));
-                if (switchDatabase) stores.SwitchToReplacement(spectrum.Device);
+                await client.ReplyAsync(topic, JsonConvert.SerializeObject(Response()));
 
                 Assert.True(node.DoServerStatusRecv(Response()));
                 Assert.Equal(FlowStatus.Completed, (await run.Completion.WaitAsync(Deadline)).Status);
@@ -605,18 +546,9 @@ public sealed class SpectrumMqttResultQueueTests
                 await ReplyContinuousInlineAsync(spectrum, client, .23f);
                 await marker.Task.WaitAsync(Deadline);
 
-                if (switchDatabase)
-                {
-                    Assert.Empty(queries);
-                    Assert.Equal(new[] { .23f }, plots);
-                    Assert.Equal(100d, spectrum.Device.DisplayConfig.IntTime);
-                }
-                else
-                {
-                    Assert.Equal((stores.Original, masterId), Assert.Single(queries));
-                    Assert.Equal(new[] { .31f, .23f }, plots);
-                    Assert.Equal(12d, spectrum.Device.DisplayConfig.IntTime);
-                }
+                Assert.Equal((store.Endpoint, masterId), Assert.Single(queries));
+                Assert.Equal(new[] { .31f, .23f }, plots);
+                Assert.Equal(12d, spectrum.Device.DisplayConfig.IntTime);
 
                 CVBaseDataFlowResp Response(int code = 0, string? deviceCode = null, string? receivedTopic = null, string? messageId = null) => new()
                 {
@@ -662,23 +594,20 @@ public sealed class SpectrumMqttResultQueueTests
         return client.ReplyAsync(spectrum.Service.SubscribeTopic, reply).WaitAsync(Deadline);
     }
 
-    private static MySqlConnectedEndpoint CreateEndpoint(Func<MySqlConnectedEndpoint, bool> isCurrent) =>
-        new(isCurrent, () => throw new InvalidOperationException("The spectrum reader must use the offline test double."));
-
     private sealed class SpectrumScope : IDisposable
     {
         public DeviceSpectrum Device { get; }
         public MQTTSpectrum Service { get; }
 
         public SpectrumScope(MQTTControl control, Func<MySqlConnectedEndpoint, int, SpectumResultEntity?> lookup, Func<Version> version,
-            Func<DeviceSpectrum, Action<ViewResultSpectrum>?> capturePresentation, MySqlConnectedEndpoint? endpoint = null,
+            Func<DeviceSpectrum, Action<ViewResultSpectrum>?> capturePresentation, MySqlConnectedEndpoint endpoint,
             Func<SpectumResultEntity, ViewResultSpectrum>? materialize = null)
         {
             string code = $"SPECTRUM.TEST.{Guid.NewGuid():N}";
             Device = (DeviceSpectrum)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSpectrum));
             Device.SysResourceModel = new SysResourceModel { Code = code };
             Device.Config = new ConfigSpectrum { Code = code, SendTopic = "test/spectrum/cmd", SubscribeTopic = "test/spectrum/status" };
-            Device.ResultDatabaseEndpoint = endpoint ?? CreateEndpoint(_ => true);
+            Device.ResultDatabaseEndpoint = endpoint;
             typeof(DeviceSpectrum).GetField("<SpectrumBackend>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!
                 .SetValue(Device, new SpectrumBackendState(false));
             typeof(DeviceSpectrum).GetField("correctionMeasurementGate", BindingFlags.Instance | BindingFlags.NonPublic)!
@@ -698,61 +627,34 @@ public sealed class SpectrumMqttResultQueueTests
         }
     }
 
-    private sealed class EqeDatabases : IDisposable
+    private sealed class SpectrumDatabase : IDisposable
     {
         private readonly DirectoryInfo _files = Directory.CreateTempSubdirectory("cv-eqe-ownership-");
-        private MySqlConnectedEndpoint? _active;
-        internal MySqlConnectedEndpoint Original { get; }
-        internal MySqlConnectedEndpoint Replacement { get; }
-        internal MySqlConnectedEndpoint? Active { get => Volatile.Read(ref _active); set => Volatile.Write(ref _active, value); }
-        internal Action? OnOpenOriginal { get; set; }
-        internal Action? OnOriginalInsert { get; set; }
+        internal MySqlConnectedEndpoint Endpoint { get; }
+        internal Action? OnOpen { get; set; }
 
-        internal EqeDatabases()
+        internal SpectrumDatabase()
         {
-            Original = new(candidate => ReferenceEquals(candidate, Active), () =>
+            Endpoint = new(_ => true, () =>
             {
-                OnOpenOriginal?.Invoke();
-                var db = Open("original.db");
-                db.Aop.OnLogExecuted = (sql, _) =>
-                {
-                    if (sql.Contains("INSERT", StringComparison.OrdinalIgnoreCase)) OnOriginalInsert?.Invoke();
-                };
-                return db;
+                OnOpen?.Invoke();
+                return Open();
             });
-            Replacement = new(candidate => ReferenceEquals(candidate, Active), () => Open("replacement.db"));
-            Active = Original;
-            using var original = Open("original.db");
-            using var replacement = Open("replacement.db");
-            original.CodeFirst.InitTables<SMUResultModel>();
-            replacement.CodeFirst.InitTables<SMUResultModel>();
-            replacement.Insertable(new SMUResultModel { VResult = 99, CreateDate = DateTime.Now }).ExecuteCommand();
+            using var db = Open();
+            db.CodeFirst.InitTables<SMUResultModel>();
         }
 
-        internal List<SMUResultModel> ReadOriginal() => Read("original.db");
-        internal List<SMUResultModel> ReadReplacement() => Read("replacement.db");
-
-        internal void SwitchToReplacement(DeviceSpectrum device)
+        internal List<SMUResultModel> ReadSmuResults()
         {
-            Active = Replacement;
-            device.ResultDatabaseEndpoint = Replacement;
+            using var db = Open();
+            return db.Queryable<SMUResultModel>().ToList();
         }
 
-        internal int SeedSpectrumResults(string deviceCode)
+        internal int SeedSpectrumResult(string deviceCode)
         {
-            int id = Insert(Original, 12, .31f);
-            Assert.Equal(id, Insert(Replacement, 22, .72f));
-            return id;
-
-            int Insert(MySqlConnectedEndpoint endpoint, float integration, float chromaticity)
-            {
-                using var db = endpoint.CreateDbClient();
-                db.CodeFirst.InitTables<SpectumResultEntity>();
-                return db.Insertable(new SpectumResultEntity
-                {
-                    DeviceCode = deviceCode, IntTime = integration, fx = chromaticity,
-                }).ExecuteReturnIdentity();
-            }
+            using var db = Open();
+            db.CodeFirst.InitTables<SpectumResultEntity>();
+            return db.Insertable(new SpectumResultEntity { DeviceCode = deviceCode, IntTime = 12, fx = .31f }).ExecuteReturnIdentity();
         }
 
         internal static SpectumResultEntity? ReadSpectrum(MySqlConnectedEndpoint endpoint, int id)
@@ -786,15 +688,9 @@ public sealed class SpectrumMqttResultQueueTests
             return path;
         }
 
-        private List<SMUResultModel> Read(string name)
+        private SqlSugarClient Open() => new(new ConnectionConfig
         {
-            using var db = Open(name);
-            return db.Queryable<SMUResultModel>().ToList();
-        }
-
-        private SqlSugarClient Open(string name) => new(new ConnectionConfig
-        {
-            DbType = DbType.Sqlite, ConnectionString = $"Data Source={Path.Combine(_files.FullName, name)};Pooling=False",
+            DbType = DbType.Sqlite, ConnectionString = $"Data Source={Path.Combine(_files.FullName, "spectrum.db")};Pooling=False",
             IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute,
         });
 

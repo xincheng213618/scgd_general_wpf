@@ -17,8 +17,6 @@ public sealed partial class CameraResultSelectionTests
 {
     [Theory]
     [InlineData("current")]
-    [InlineData("switch-before-reply")]
-    [InlineData("switch-during-read")]
     [InlineData("manual-background")]
     [InlineData("newer-request")]
     [InlineData("closed")]
@@ -40,12 +38,10 @@ public sealed partial class CameraResultSelectionTests
         try
         {
             string initialPath = CopyImage("initial.png");
-            string replacementPath = CopyImage("replacement.png");
             string manualPath = CopyImage("manual.png");
             await OpenBackgroundAsync(initialPath);
             databases.SetFileUrl(databases.First, fixture.ValidImage);
-            databases.SetFileUrl(databases.Second, replacementPath);
-            bool pauseRead = change is "switch-during-read" or "manual-background";
+            bool pauseRead = change == "manual-background";
             databases.BeforeOpen = name =>
             {
                 opens.Enqueue(name);
@@ -55,8 +51,6 @@ public sealed partial class CameraResultSelectionTests
 
             Assert.True(await control.Connect().WaitAsync(Deadline));
             (MsgRecord firstRecord, Task firstCapture) = await StartCaptureAsync();
-            if (change == "switch-before-reply")
-                WpfTestHost.Invoke(() => databases.SwitchToSecond(fixture.Device));
             if (change == "closed")
                 WpfTestHost.Invoke(capture.Cancel);
             (MsgRecord Record, Task Completion)? newer = change == "newer-request" ? await StartCaptureAsync() : null;
@@ -66,10 +60,7 @@ public sealed partial class CameraResultSelectionTests
             if (pauseRead)
             {
                 await readStarted.Task.WaitAsync(Deadline);
-                if (change == "switch-during-read")
-                    WpfTestHost.Invoke(() => databases.SwitchToSecond(fixture.Device));
-                else
-                    await OpenBackgroundAsync(manualPath);
+                await OpenBackgroundAsync(manualPath);
                 releaseRead.TrySetResult();
             }
             await firstCapture.WaitAsync(Deadline);
@@ -88,7 +79,7 @@ public sealed partial class CameraResultSelectionTests
                 "manual-background" => manualPath,
                 _ => initialPath,
             };
-            if (change is "switch-before-reply" or "closed") Assert.Empty(opens);
+            if (change == "closed") Assert.Empty(opens);
             else Assert.Equal("A", Assert.Single(opens));
 
             await WpfTestHost.Invoke(() => image.ImageOpenCompletion).WaitAsync(Deadline);

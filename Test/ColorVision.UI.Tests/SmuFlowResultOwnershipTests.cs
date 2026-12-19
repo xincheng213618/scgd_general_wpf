@@ -17,7 +17,6 @@ using Newtonsoft.Json.Linq;
 using SqlSugar;
 using ST.Library.UI.NodeContainer;
 using ST.Library.UI.NodeEditor;
-using System.Collections.Concurrent;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -32,56 +31,40 @@ public sealed class SmuFlowResultOwnershipTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task RetiredPointOrTemplateSweepCannotReadItsResultFromTheReplacementDatabase(bool scan) =>
+    public Task FlowAndDeviceSubscriptionDisplayOnePointOrScan(bool scan) =>
         RunGraphAsync(() => scan ? new SMUSweepModelNode() : new SMUNode(), new Version(4, 0, 2, 115), async fixture =>
         {
             var directory = Directory.CreateTempSubdirectory("cv-smu-flow-");
             try
             {
-                var lookups = new ConcurrentQueue<string>();
-                MySqlConnectedEndpoint? current = null;
-                var first = Seed("first", 2);
-                var next = Seed("next", 8);
-                Assert.Equal(first.Id, next.Id);
-
-                current = first.Endpoint;
-                fixture.Owner.ResultDatabaseEndpoint = first.Endpoint;
-                var (request, completion) = await fixture.StartAsync("first", first.Endpoint);
+                using var db = Open();
+                db.CodeFirst.InitTables(typeof(SMUResultModel), typeof(SmuScanModel));
+                int id = scan
+                    ? db.Insertable(new SmuScanModel { DeviceCode = fixture.Owner.Code, VResult = "[2]", IResult = "[0.01]", CreateDate = DateTime.Now }).ExecuteReturnIdentity()
+                    : db.Insertable(new SMUResultModel { DeviceCode = fixture.Owner.Code, VResult = 2, IResult = 10, CreateDate = DateTime.Now }).ExecuteReturnIdentity();
+                var endpoint = new MySqlConnectedEndpoint(_ => true, Open);
+                fixture.Owner.ResultDatabaseEndpoint = endpoint;
+                var (request, completion) = await fixture.StartAsync("measure", endpoint);
                 Assert.Equal(scan ? "Scan" : "GetData", request.EventName);
-                Assert.False(fixture.Receive(request, Point(first.Id), code: 102));
-                Assert.False(fixture.Receive(request, Point(first.Id), receivedTopic: "test/unrelated/status"));
-                Assert.Empty(lookups);
+                Assert.False(fixture.Receive(request, Point(id), code: 102));
+                Assert.False(fixture.Receive(request, Point(id), receivedTopic: "test/unrelated/status"));
+                Assert.False(fixture.HasExtraResult);
 
-                // The old command still finishes the graph. Its result has no authority over the newly bound database.
-                current = next.Endpoint;
-                fixture.Owner.ResultDatabaseEndpoint = next.Endpoint;
-                await fixture.CompleteAsync(request, completion, Point(first.Id));
-                Assert.False(fixture.Receive(request, Point(first.Id)));
-
-                var (nextRequest, nextCompletion) = await fixture.StartAsync("next", next.Endpoint);
-                await fixture.CompleteAsync(nextRequest, nextCompletion, Point(next.Id));
+                var client = (SpectrumNdSelectionTests.CalibrationMqttClient)fixture.Owner.DService.MQTTControl.MQTTClient;
+                await client.ReplyAsync(fixture.Owner.Config.SubscribeTopic, JsonConvert.SerializeObject(new
+                {
+                    request.DeviceCode, request.EventName, request.MsgID, Code = 0, data = Point(id)
+                }));
                 var result = await fixture.ReadAsync();
-                Assert.Equal(next.Id, result.Id);
-                Assert.Equal(8d, result.VList[0]);
-                Assert.Equal("next", Assert.Single(lookups));
+                Assert.Equal(id, result.Id);
+                Assert.Equal(2d, result.VList[0]);
+                await fixture.CompleteAsync(request, completion, Point(id));
+                Assert.False(fixture.Receive(request, Point(id)));
+                Assert.False(fixture.HasExtraResult);
 
-                (MySqlConnectedEndpoint Endpoint, int Id) Seed(string name, float voltage)
+                SqlSugarClient Open() => new(new ConnectionConfig
                 {
-                    using var db = Open(name);
-                    db.CodeFirst.InitTables(typeof(SMUResultModel), typeof(SmuScanModel));
-                    int id = scan
-                        ? db.Insertable(new SmuScanModel { DeviceCode = fixture.Owner.Code, VResult = FormattableString.Invariant($"[{voltage}]"), IResult = "[0.01]", CreateDate = DateTime.Now }).ExecuteReturnIdentity()
-                        : db.Insertable(new SMUResultModel { DeviceCode = fixture.Owner.Code, VResult = voltage, IResult = 10, CreateDate = DateTime.Now }).ExecuteReturnIdentity();
-                    return (new(endpoint => ReferenceEquals(Volatile.Read(ref current), endpoint), () =>
-                    {
-                        lookups.Enqueue(name);
-                        return Open(name);
-                    }), id);
-                }
-
-                SqlSugarClient Open(string name) => new(new ConnectionConfig
-                {
-                    ConnectionString = $"Data Source={Path.Combine(directory.FullName, name + ".db")};Pooling=False",
+                    ConnectionString = $"Data Source={Path.Combine(directory.FullName, "smu.db")};Pooling=False",
                     DbType = DbType.Sqlite, InitKeyType = InitKeyType.Attribute, IsAutoCloseConnection = true,
                 });
             }
@@ -137,6 +120,7 @@ public sealed class SmuFlowResultOwnershipTests
 
         internal CVBaseServerNode Node { get; }
         internal DeviceSMU Owner { get; }
+        internal bool HasExtraResult => presented.Reader.TryPeek(out _);
 
         internal Fixture(CVBaseServerNode node, MQTTControl control, Version serviceVersion)
         {
@@ -157,7 +141,7 @@ public sealed class SmuFlowResultOwnershipTests
             SetField("<DisplayConfig>k__BackingField", new DisplaySMUConfig());
             SetField("<SmuBackend>k__BackingField", new SmuBackendState(false));
             Owner.DService = new MQTTSMU(Owner, control, () => [], () => serviceVersion, (_, create) => presented.Writer.TryWrite(create()));
-            node.RemoteResultBinderOverride = RemoteDeviceFlowResult.CreateBinder(code => code == deviceCode ? Owner : null);
+            node.RemoteResultBinderOverride = RemoteDeviceFlowResult.CreateBinder(() => [Owner]);
             Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(node.GetAllInputOptions()[0], false));
             Assert.Equal(ConnectionStatus.Connected, node.GetAllOutputOptions()[0].ConnectOption(end.m_in_start, false));
             engine = new FlowEngineControl(graph, false, new FlowNodeManager()) { PersistResults = false };

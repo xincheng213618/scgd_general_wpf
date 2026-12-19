@@ -29,18 +29,21 @@ public sealed class SpectrumLiveCaptureOwnershipTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public async Task OwnedSpectrumResultUsesTheMatchedGetDataReplyAndOriginalRow(bool luminousFluxMode)
+    public async Task OwnedSpectrumResultUsesTheMatchedGetDataReplyAndRow(bool luminousFluxMode)
     {
-        var displayed = new TaskCompletionSource<ViewResultSpectrum>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var displayed = System.Threading.Channels.Channel.CreateUnbounded<ViewResultSpectrum>();
         await using var scope = new CaptureScope(luminousFluxMode: luminousFluxMode, readMeasurements: true,
-            present: result => displayed.TrySetResult(result));
+            present: result => displayed.Writer.TryWrite(result));
+        int externalId = scope.AddMeasurement(luminousFluxMode);
         await scope.ConnectAsync();
 
         var capture = scope.StartOwnedResult();
         string command = await scope.ExpectCommandAsync(capture);
         await scope.ReplyAsync(command, code: 102).WaitAsync(Deadline);
         await scope.ReplyAsync(command, deviceCode: "other-spectrum").WaitAsync(Deadline);
-        await scope.ReplyAsync("unmatched-measurement").WaitAsync(Deadline);
+        await scope.ReplyAsync("unmatched-measurement", resultId: externalId).WaitAsync(Deadline);
+        var external = await displayed.Reader.ReadAsync().AsTask().WaitAsync(Deadline);
+        Assert.Equal((externalId, 46f), (external.Id, external.fPh));
         Assert.False(capture.IsCompleted);
 
         await scope.ReplyAsync(command).WaitAsync(Deadline);
@@ -52,56 +55,21 @@ public sealed class SpectrumLiveCaptureOwnershipTests
         Assert.Equal(73f, row.fPh);
         Assert.Equal(luminousFluxMode, row.DataType);
         Assert.Equal(luminousFluxMode ? 146f : (float?)null, row.LuminousFlux);
-        var view = await displayed.Task.WaitAsync(Deadline);
+        var view = await displayed.Reader.ReadAsync().AsTask().WaitAsync(Deadline);
         Assert.Equal(row.Id, view.Id);
         Assert.Equal(row.fPh, view.fPh);
-        Assert.Equal(luminousFluxMode ? 2 : 1, scope.OriginalOpens);
-        Assert.Equal(0, scope.ReplacementOpens);
+        Assert.Equal(luminousFluxMode ? 3 : 2, scope.OpenCount);
         Assert.False(scope.HasExtraCommand);
     }
 
     [Fact]
-    public async Task OwnedSpectrumResultIgnoresAnOldReplyWithTheSameIdAfterDatabaseSwitch()
-    {
-        await using var scope = new CaptureScope(readMeasurements: true);
-        await scope.ConnectAsync();
-
-        var original = scope.StartOwnedResult();
-        string originalCommand = await scope.ExpectCommandAsync(original);
-        scope.Reconnect();
-        await scope.ReplyAsync(originalCommand).WaitAsync(Deadline);
-
-        var (originalSucceeded, originalResult) = await original.WaitAsync(Deadline);
-        Assert.False(originalSucceeded);
-        Assert.Null(originalResult);
-        Assert.Equal(0, scope.OriginalOpens);
-        Assert.Equal(0, scope.ReplacementOpens);
-
-        var current = scope.StartOwnedResult();
-        string currentCommand = await scope.ExpectCommandAsync(current);
-        await scope.ReplyAsync(originalCommand).WaitAsync(Deadline);
-        Assert.False(current.IsCompleted);
-        await scope.ReplyAsync(currentCommand).WaitAsync(Deadline);
-
-        var (currentSucceeded, currentResult) = await current.WaitAsync(Deadline);
-        Assert.True(currentSucceeded);
-        var row = Assert.IsType<SpectumResultEntity>(currentResult);
-        Assert.Equal(scope.ResultId, row.Id);
-        Assert.Equal(279f, row.fPh);
-        Assert.Equal(0, scope.OriginalOpens);
-        Assert.Equal(1, scope.ReplacementOpens);
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task OwnedSpectrumResultRejectsRetirementDuringTheOriginalRead(bool replaceOwner)
+    public async Task OwnedSpectrumResultRejectsTransportOwnerChangeDuringLookup()
     {
         await using var scope = new CaptureScope(readMeasurements: true);
         await scope.ConnectAsync();
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        scope.OnOpenOriginal = () =>
+        scope.OnOpen = () =>
         {
             started.TrySetResult();
             release.Task.WaitAsync(Deadline).GetAwaiter().GetResult();
@@ -113,8 +81,7 @@ public sealed class SpectrumLiveCaptureOwnershipTests
         try
         {
             await started.Task.WaitAsync(Deadline);
-            if (replaceOwner) scope.TransferTransportToReplacementOwner();
-            else scope.Reconnect();
+            scope.TransferTransportToReplacementOwner();
         }
         finally { release.TrySetResult(); }
 
@@ -122,8 +89,7 @@ public sealed class SpectrumLiveCaptureOwnershipTests
         var (succeeded, result) = await capture.WaitAsync(Deadline);
         Assert.False(succeeded);
         Assert.Null(result);
-        Assert.Equal(1, scope.OriginalOpens);
-        Assert.Equal(0, scope.ReplacementOpens);
+        Assert.Equal(1, scope.OpenCount);
     }
 
     [Theory]
@@ -141,15 +107,14 @@ public sealed class SpectrumLiveCaptureOwnershipTests
         var (succeeded, result) = await capture.WaitAsync(Deadline);
         Assert.True(succeeded);
         Assert.Null(result);
-        Assert.Equal(includesMissingId ? 1 : 0, scope.OriginalOpens);
-        Assert.Equal(0, scope.ReplacementOpens);
+        Assert.Equal(includesMissingId ? 1 : 0, scope.OpenCount);
     }
 
     [Fact]
     public async Task OwnedSpectrumResultRejectsARowExplicitlyOwnedByAnotherDevice()
     {
         await using var scope = new CaptureScope(readMeasurements: true);
-        scope.SetOriginalResultDeviceCode("other-spectrum");
+        scope.SetResultDeviceCode("other-spectrum");
         await scope.ConnectAsync();
 
         var capture = scope.StartOwnedResult();
@@ -158,8 +123,7 @@ public sealed class SpectrumLiveCaptureOwnershipTests
         var (succeeded, result) = await capture.WaitAsync(Deadline);
         Assert.False(succeeded);
         Assert.Null(result);
-        Assert.Equal(1, scope.OriginalOpens);
-        Assert.Equal(0, scope.ReplacementOpens);
+        Assert.Equal(1, scope.OpenCount);
     }
 
     [Fact]
@@ -177,31 +141,9 @@ public sealed class SpectrumLiveCaptureOwnershipTests
             Assert.Equal(scope.Device.Code, measurement.DeviceCode);
             Assert.Equal(73d, measurement.Y);
             Assert.Equal(new[] { new SpectrumValuePoint(500, 1.5), new SpectrumValuePoint(501, 2.5) }, measurement.Spectrum);
-            Assert.Equal(expectedOpenCount, scope.OriginalOpens);
-            Assert.Equal(0, scope.ReplacementOpens);
+            Assert.Equal(expectedOpenCount, scope.OpenCount);
             Assert.False(scope.HasExtraCommand);
         }
-    }
-
-    [Fact]
-    public async Task ReplyCannotReadTheReplacementDatabaseAfterTheOriginalIsRetired()
-    {
-        await using var scope = new CaptureScope();
-        await scope.ConnectAsync();
-
-        Task<SpectrumColorMeasurement> capture = scope.Start();
-        string command = await scope.ExpectCommandAsync(capture);
-        scope.Reconnect();
-        await scope.ReplyAsync(command).WaitAsync(Deadline);
-        await Assert.ThrowsAsync<InvalidOperationException>(() => capture.WaitAsync(Deadline));
-        Assert.Equal(0, scope.OriginalOpens);
-        Assert.Equal(0, scope.ReplacementOpens);
-
-        Task<SpectrumColorMeasurement> repeat = scope.Start();
-        await scope.ReplyAsync(await scope.ExpectCommandAsync(repeat)).WaitAsync(Deadline);
-        Assert.Equal(279d, (await repeat.WaitAsync(Deadline)).Y);
-        Assert.Equal(0, scope.OriginalOpens);
-        Assert.Equal(1, scope.ReplacementOpens);
     }
 
     [Fact]
@@ -211,7 +153,7 @@ public sealed class SpectrumLiveCaptureOwnershipTests
         await scope.ConnectAsync();
         var opened = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        scope.OnOpenOriginal = () =>
+        scope.OnOpen = () =>
         {
             opened.TrySetResult();
             release.Task.WaitAsync(Deadline).GetAwaiter().GetResult();
@@ -229,8 +171,7 @@ public sealed class SpectrumLiveCaptureOwnershipTests
 
         await reply.WaitAsync(Deadline);
         await Assert.ThrowsAsync<InvalidOperationException>(() => capture.WaitAsync(Deadline));
-        Assert.Equal(1, scope.OriginalOpens);
-        Assert.Equal(0, scope.ReplacementOpens);
+        Assert.Equal(1, scope.OpenCount);
     }
 
     [Fact]
@@ -248,12 +189,12 @@ public sealed class SpectrumLiveCaptureOwnershipTests
         await Assert.ThrowsAsync<InvalidOperationException>(() => overlapping.WaitAsync(Deadline));
         Assert.False(scope.HasExtraCommand);
         await scope.ReplyAsync(oldCommand).WaitAsync(Deadline);
-        Assert.Equal(0, scope.OriginalOpens);
+        Assert.Equal(0, scope.OpenCount);
 
         Task<SpectrumColorMeasurement> repeat = scope.Start();
         await scope.ReplyAsync(await scope.ExpectCommandAsync(repeat)).WaitAsync(Deadline);
         Assert.Equal(73d, (await repeat.WaitAsync(Deadline)).Y);
-        Assert.Equal(1, scope.OriginalOpens);
+        Assert.Equal(1, scope.OpenCount);
     }
 
     [Theory]
@@ -293,8 +234,7 @@ public sealed class SpectrumLiveCaptureOwnershipTests
             Assert.Equal(magnitudePath, snapshot.MagnitudeFilePath);
             Assert.Equal(originalHash, snapshot.MagnitudeFileSha256);
         }
-        Assert.Equal(1, scope.OriginalOpens);
-        Assert.Equal(0, scope.ReplacementOpens);
+        Assert.Equal(1, scope.OpenCount);
         Assert.False(scope.HasExtraCommand);
     }
 
@@ -306,17 +246,12 @@ public sealed class SpectrumLiveCaptureOwnershipTests
         private readonly MQTTSpectrum service;
         private readonly DeviceSpectrum replacementOwner;
         private readonly string measurementEvent;
-        private readonly MySqlConnectedEndpoint original;
-        private readonly MySqlConnectedEndpoint replacement;
-        private MySqlConnectedEndpoint active;
-        private int originalOpens;
-        private int replacementOpens;
+        private int openCount;
 
         internal DeviceSpectrum Device { get; }
         internal int ResultId { get; }
-        internal int OriginalOpens => Volatile.Read(ref originalOpens);
-        internal int ReplacementOpens => Volatile.Read(ref replacementOpens);
-        internal Action? OnOpenOriginal { get; set; }
+        internal int OpenCount => Volatile.Read(ref openCount);
+        internal Action? OnOpen { get; set; }
         internal bool HasExtraCommand => client.Commands.Reader.TryPeek(out _);
 
         internal CaptureScope(bool fullCorrectionSpectrum = false, bool luminousFluxMode = false,
@@ -324,20 +259,13 @@ public sealed class SpectrumLiveCaptureOwnershipTests
         {
             string code = $"SPECTRUM.LIVE.{Guid.NewGuid():N}";
             measurementEvent = luminousFluxMode ? "EQE.GetData" : "GetData";
-            ResultId = Seed("original.db", code, 73, fullCorrectionSpectrum, luminousFluxMode);
-            Assert.Equal(ResultId, Seed("replacement.db", code, 279, fullCorrectionSpectrum, luminousFluxMode));
-            original = new(candidate => ReferenceEquals(candidate, Volatile.Read(ref active)), () =>
+            ResultId = Seed(code, 73, fullCorrectionSpectrum, luminousFluxMode);
+            var endpoint = new MySqlConnectedEndpoint(_ => true, () =>
             {
-                Interlocked.Increment(ref originalOpens);
-                OnOpenOriginal?.Invoke();
-                return Open("original.db");
+                Interlocked.Increment(ref openCount);
+                OnOpen?.Invoke();
+                return Open();
             });
-            replacement = new(candidate => ReferenceEquals(candidate, Volatile.Read(ref active)), () =>
-            {
-                Interlocked.Increment(ref replacementOpens);
-                return Open("replacement.db");
-            });
-            active = original;
 
             IMqttClient transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
             client = (SpectrumNdSelectionTests.CalibrationMqttClient)(object)transport;
@@ -349,15 +277,15 @@ public sealed class SpectrumLiveCaptureOwnershipTests
                     Code = code, SN = code, SendTopic = "test/live-spectrum/cmd", SubscribeTopic = "test/live-spectrum/status",
                 };
                 WriteCalibration(config, fullCorrectionSpectrum);
-                var owner = CreateDevice(config, original);
+                var owner = CreateDevice(config, endpoint);
                 var spectrumTransport = new MQTTSpectrum(owner, mqtt,
-                    (endpoint, id) => readMeasurements ? ReadMeasurement(endpoint, id) : null,
+                    (database, id) => readMeasurements ? ReadMeasurement(database, id) : null,
                     () => new Version(), _ => present);
                 owner.DService = spectrumTransport;
                 spectrumTransport.DeviceStatus = DeviceStatusType.Opened;
                 if (luminousFluxMode)
                     owner.DisplayConfig.IsLuminousFluxMode = true;
-                var other = CreateDevice(config, original);
+                var other = CreateDevice(config, endpoint);
                 other.DService = spectrumTransport;
                 return (owner, spectrumTransport, other);
             });
@@ -398,21 +326,14 @@ public sealed class SpectrumLiveCaptureOwnershipTests
             Data = includesResult ? new JObject { ["MasterId"] = resultId ?? ResultId } : new JObject(),
         });
 
-        internal void SetOriginalResultDeviceCode(string code)
+        internal void SetResultDeviceCode(string code)
         {
-            using var db = Open("original.db");
+            using var db = Open();
             Assert.Equal(1, db.Updateable<SpectumResultEntity>().SetColumns(row => row.DeviceCode == code)
                 .Where(row => row.Id == ResultId).ExecuteCommand());
         }
 
-        internal void Reconnect() => WpfTestHost.Invoke(() =>
-        {
-            Volatile.Write(ref active, replacement);
-            Device.ResultDatabaseEndpoint = replacement;
-        });
-
-        // This is a plain runtime owner reference. Set it while the original endpoint is blocked, even
-        // if its database setup is on the dispatcher, and release the pending lookup immediately after.
+        // Change ownership without waiting for the dispatcher while the lookup is blocked.
         internal void TransferTransportToReplacementOwner() => service.Device = replacementOwner;
 
         private static DeviceSpectrum CreateDevice(ConfigSpectrum config, MySqlConnectedEndpoint endpoint)
@@ -428,9 +349,11 @@ public sealed class SpectrumLiveCaptureOwnershipTests
             return device;
         }
 
-        private int Seed(string path, string deviceCode, float luminance, bool fullCorrectionSpectrum, bool luminousFluxMode)
+        internal int AddMeasurement(bool luminousFluxMode) => Seed(Device.Code, 46, false, luminousFluxMode);
+
+        private int Seed(string deviceCode, float luminance, bool fullCorrectionSpectrum, bool luminousFluxMode)
         {
-            using var db = Open(path);
+            using var db = Open();
             db.CodeFirst.InitTables<SpectumResultEntity>();
             if (luminousFluxMode)
                 db.CodeFirst.InitTables<SMUResultModel>();
@@ -444,9 +367,9 @@ public sealed class SpectrumLiveCaptureOwnershipTests
             }).ExecuteReturnIdentity();
         }
 
-        private SqlSugarClient Open(string name) => new(new ConnectionConfig
+        private SqlSugarClient Open() => new(new ConnectionConfig
         {
-            DbType = DbType.Sqlite, ConnectionString = $"Data Source={Path.Combine(directory.FullName, name)};Pooling=False",
+            DbType = DbType.Sqlite, ConnectionString = $"Data Source={Path.Combine(directory.FullName, "spectrum.db")};Pooling=False",
             IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute,
         });
 

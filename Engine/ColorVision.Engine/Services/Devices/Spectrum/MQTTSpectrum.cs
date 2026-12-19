@@ -168,7 +168,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                         lookup = new(() => Task.Run(() => OwnsResult() ? _lookupResult(endpoint, masterId) : null));
                         resultCapture.RemoteLookup = lookup;
                     }
-                    EnqueueOwnedResult(owner, eventName, masterId, endpoint, OwnsResult, lookup);
+                    if (OwnsResult())
+                        EnqueueResult(new(owner, eventName, masterId, null, endpoint, OwnsResult, lookup, owner.CaptureSpectrumMeasurementFileRoots()));
                 }
             }
         }
@@ -241,21 +242,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             && ReferenceEquals(owner, Device) && ReferenceEquals(owner.DService, this);
 
         private bool CanPresentRemoteResult(DeviceSpectrum owner) => OwnsDevice(owner) && !owner.SpectrumBackend.OpensLocally;
-
-        private void EnqueueStreamResult(DeviceSpectrum owner, string eventName, JObject? data)
-        {
-            MySqlConnectedEndpoint? endpoint = owner.ResultDatabaseEndpoint;
-            if (endpoint?.IsCurrent == true && MsgReturn.TryReadInteger(data?["MasterId"], out int id) && id > 0)
-                EnqueueResult(new(owner, eventName, id, null, endpoint, FileRoots: owner.CaptureSpectrumMeasurementFileRoots()));
-        }
-
-        internal void EnqueueOwnedResult(DeviceSpectrum owner, string eventName, int masterId,
-            MySqlConnectedEndpoint endpoint, Func<bool> ownsSource, Lazy<Task<SpectumResultEntity?>>? lookup = null)
-        {
-            var notice = new ResultNotice(owner, eventName, masterId, null, endpoint, ownsSource, lookup,
-                owner.CaptureSpectrumMeasurementFileRoots());
-            if (IsSingleMeasurement(eventName) && masterId > 0 && CanPresentRemoteResult(notice)) EnqueueResult(notice);
-        }
 
         private void EnqueueResult(ResultNotice notice)
         {
@@ -356,11 +342,13 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             {
                 switch (reply.EventName)
                 {
-                    case "GetDataAuto":
-                    case "EQE.GetDataAuto":
-                        if (_serviceVersion() > LastInlineResultVersion)
-                            EnqueueStreamResult(owner, reply.EventName, (object?)reply.Data as JObject);
-                        else if (reply.Data is JObject inlineData && inlineData.ToObject<SpectrumData>() is { } inlineResult)
+                    case "GetData" or "EQE.GetData" when reply.HasCode && reply.Code == 0:
+                    case "GetDataAuto" or "EQE.GetDataAuto" when _serviceVersion() > LastInlineResultVersion:
+                        if (owner.ResultDatabaseEndpoint is { IsCurrent: true } endpoint && reply.Data is JObject data && ReadServiceResultId(data) is int id)
+                            EnqueueResult(new(owner, reply.EventName, id, null, endpoint, FileRoots: owner.CaptureSpectrumMeasurementFileRoots()));
+                        break;
+                    case "GetDataAuto" or "EQE.GetDataAuto":
+                        if (reply.Data is JObject inlineData && inlineData.ToObject<SpectrumData>() is { } inlineResult)
                             EnqueueResult(new(owner, reply.EventName, 0, inlineResult, null));
                         break;
                     case "GetParam":
