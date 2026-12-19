@@ -71,10 +71,9 @@ public sealed class AlgorithmResultOverlayTests
             FovOverlayRenderer.Render(context.ImageContext, context.DrawContext, measurement);
             DVPolygon contour = Assert.Single(context.Canvas.Visuals.OfType<DVPolygon>());
             Assert.Equal(measurement.Boundary.Contour.Select(point => new Point(point.X, point.Y)), contour.Attribute.Points);
-            DVLine horizontal = Assert.Single(context.Canvas.Visuals.OfType<DVLine>(), line => line.Attribute.Pen.Brush == Brushes.Orange);
-            Assert.Equal(new[] { new Point(35, 70), new Point(185, 70) }, horizontal.Attribute.Points);
-            DVLine vertical = Assert.Single(context.Canvas.Visuals.OfType<DVLine>(), line => line.Attribute.Pen.Brush == Brushes.LimeGreen);
-            Assert.Equal(new[] { new Point(110, 35), new Point(110, 105) }, vertical.Attribute.Points);
+            var lines = context.Canvas.Visuals.OfType<DVLine>();
+            Assert.Single(lines, line => line.Attribute.Points.SequenceEqual([new Point(35, 70), new Point(185, 70)]));
+            Assert.Single(lines, line => line.Attribute.Points.SequenceEqual([new Point(110, 35), new Point(110, 105)]));
             Assert.Equal(3, context.Canvas.Visuals.OfType<DVCircleText>().Count());
         });
     }

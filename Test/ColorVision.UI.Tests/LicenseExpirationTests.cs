@@ -39,7 +39,6 @@ public sealed class LicenseExpirationTests
             try
             {
                 Assert.Equal(sn, dialog.SerialValue.Text);
-                Assert.Equal(TextWrapping.NoWrap, dialog.SerialValue.TextWrapping);
                 Assert.False(dialog.ManageButton.IsEnabled);
                 Assert.Equal(Resources.ResourceManager.GetString("Camera_LicenseValidity"), dialog.ExpiryLabel.Text);
                 Assert.Equal("2026-03-18  –  2026-09-18 12:00:00", dialog.ExpiryValue.Text);

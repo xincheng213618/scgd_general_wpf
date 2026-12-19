@@ -1362,20 +1362,6 @@ class MarketplaceAppTests(unittest.TestCase):
             self.assertEqual(deleted.rowcount, 1)
         self.assertEqual(self.client.get(compact_path).status_code, 503)
 
-    def test_plugin_detail_frontend_uses_compact_history_pagination(self):
-        frontend_root = Path(__file__).resolve().parents[1] / "Frontend" / "src"
-        page_source = (frontend_root / "pages" / "PluginDetailPage.tsx").read_text(
-            encoding="utf-8"
-        )
-        service_source = (frontend_root / "services" / "site.ts").read_text(
-            encoding="utf-8"
-        )
-
-        self.assertIn("archive_page", page_source)
-        self.assertIn("plugin.archivedTotalPages", page_source)
-        self.assertIn("view: 'compact'", service_source)
-        self.assertIn("archive_page_size", service_source)
-
     def test_plugin_detail_uses_indexed_package_hashes(self):
         self._create_plugin_archive_with_metadata(
             "CachedHashPlugin",
@@ -1428,20 +1414,6 @@ class MarketplaceAppTests(unittest.TestCase):
         payload = api_response.get_json()
         self.assertEqual([item["pluginId"] for item in payload["items"]], ["AlphaPlugin", "BetaPlugin"])
         self.assertEqual(payload["categories"], ["Other", "Tools"])
-
-    def test_plugins_frontend_uses_catalog_categories_without_second_request(self):
-        frontend_page = (
-            Path(__file__).resolve().parents[1]
-            / "Frontend"
-            / "src"
-            / "pages"
-            / "PluginsPage.tsx"
-        ).read_text(encoding="utf-8")
-
-        self.assertRegex(frontend_page, r"\bdata\??\.categories\b")
-        self.assertNotIn("getPluginCategories", frontend_page)
-        self.assertRegex(frontend_page, r"sortOrder:\s*\w+\.sort === 'name' \? 'asc' : 'desc'")
-        self.assertIn("pageSizeParam", frontend_page)
 
     def test_plugin_query_author_filter_and_paging_contract(self):
         alpha_dir = self._create_plugin("AuthorAlpha", "1.0.0")

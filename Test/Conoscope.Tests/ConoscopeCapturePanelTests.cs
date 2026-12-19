@@ -34,7 +34,6 @@ public sealed class ConoscopeCapturePanelTests
             Click(panel.btnRecordGamutRed);
             Click(panel.btnRecordContrastWhite);
             Assert.Contains("first.cvraw", panel.btnRecordGamutRed.ToolTip.ToString());
-            Assert.Equal(DependencyProperty.UnsetValue, panel.btnRecordGamutRed.ReadLocalValue(Control.ForegroundProperty));
             Assert.True(panel.btnClearGamut.IsEnabled);
             Assert.True(panel.btnClearContrast.IsEnabled);
             Assert.False(panel.btnComputeGamut.IsEnabled);

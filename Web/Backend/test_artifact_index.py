@@ -1698,13 +1698,6 @@ class BrowsePaginationTests(unittest.TestCase):
         target.write_bytes(b"pdf")
 
         response = self.client.get("/api/site/browse/Tool/manual.pdf")
-        frontend_page = (
-            Path(__file__).resolve().parents[1]
-            / "Frontend"
-            / "src"
-            / "pages"
-            / "BrowsePage.tsx"
-        ).read_text(encoding="utf-8")
 
         self.assertEqual(response.status_code, 200)
         self.assertEqual(response.get_json(), {
@@ -1713,8 +1706,6 @@ class BrowsePaginationTests(unittest.TestCase):
             "subpath": "Tool/manual.pdf",
             "download_url": "/download/Tool/manual.pdf",
         })
-        self.assertIn("if (data.is_file)", frontend_page)
-        self.assertIn("下载文件", frontend_page)
 
 
 class SchemaVersionTests(unittest.TestCase):

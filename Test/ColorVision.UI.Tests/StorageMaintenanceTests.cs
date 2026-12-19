@@ -61,7 +61,7 @@ public sealed class StorageMaintenanceTests
             string suffix = $"{culture}-{(dark ? "dark" : "light")}";
             try
             {
-                Grid content = Assert.IsType<Grid>(window.Content);
+                var content = Assert.IsAssignableFrom<FrameworkElement>(window.Content);
                 window.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
                 CompleteWithDispatcher(window.ScanTask);
                 int height = width > 720 ? 640 : 430;
@@ -110,7 +110,7 @@ public sealed class StorageMaintenanceTests
                 var confirm = new CleanupConfirmationWindow(selected);
                 try
                 {
-                    Grid dialog = Assert.IsType<Grid>(confirm.Content);
+                    var dialog = Assert.IsAssignableFrom<FrameworkElement>(confirm.Content);
                     dialog.Measure(new Size(480, double.PositiveInfinity));
                     dialog.Arrange(new Rect(new Size(480, dialog.DesiredSize.Height)));
                     dialog.UpdateLayout();
@@ -161,7 +161,7 @@ public sealed class StorageMaintenanceTests
             var window = new FileManagementWindow(model);
             try
             {
-                Grid content = Assert.IsType<Grid>(window.Content);
+                var content = Assert.IsAssignableFrom<FrameworkElement>(window.Content);
                 window.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
                 CompleteWithDispatcher(window.ScanTask);
                 RefreshLayout(content, 980, 640);
@@ -667,7 +667,7 @@ public sealed class StorageMaintenanceTests
         });
     }
 
-    private static void RefreshLayout(Grid host, int width, int height = 760)
+    private static void RefreshLayout(FrameworkElement host, int width, int height = 760)
     {
         for (int pass = 0; pass < 2; pass++)
         {

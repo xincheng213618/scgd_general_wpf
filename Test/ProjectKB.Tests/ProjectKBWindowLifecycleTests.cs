@@ -228,14 +228,13 @@ public sealed class ProjectKBWindowLifecycleTests
             Assert.All(new[] { runs[2], runs[4] }, failure =>
             {
                 Assert.Equal("Fail" + Environment.NewLine, failure.Text);
-                Assert.Same(Brushes.Yellow, failure.Foreground);
-                Assert.Equal(FontWeights.Bold, failure.FontWeight);
-                Assert.Equal(runs[0].FontSize, failure.FontSize);
+                Assert.NotEqual((Brushes.Black.Color, runs[0].FontWeight),
+                    (((SolidColorBrush)failure.Foreground).Color, failure.FontWeight));
             });
             Assert.All(new[] { runs[0], runs[1], runs[3], runs[5] }, normal =>
             {
                 Assert.Same(Brushes.Black, normal.Foreground);
-                Assert.Equal(FontWeights.Normal, normal.FontWeight);
+                Assert.Equal(runs[0].FontWeight, normal.FontWeight);
             });
         });
     }

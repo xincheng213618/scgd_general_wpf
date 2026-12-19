@@ -44,7 +44,6 @@ public sealed class EditorMinimap : FrameworkElement, IDisposable
     private double RowHeight => _editor?.Document is { } document ? Math.Min(2.8, ActualHeight / Math.Max(1, document.LineCount)) : 0;
     public bool ShowPreview { get; set; } = true;
     internal bool BoldKeywords { get; set; }
-    internal int RenderCount { get; private set; }
     internal Rect ViewportRectangle
     {
         get
@@ -194,7 +193,6 @@ public sealed class EditorMinimap : FrameworkElement, IDisposable
                 _renderOperation = null;
                 if (drawing.CanFreeze) drawing.Freeze();
                 _drawing = drawing;
-                RenderCount++;
                 InvalidateVisual();
             }
         }

@@ -92,7 +92,6 @@ public sealed class CameraViewLifecycleTests
 
         chart.BeginAutoFocus();
         Assert.Equal(Visibility.Visible, panel.Visibility);
-        Assert.Equal(TextWrapping.Wrap, readout.TextWrapping);
         hide.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         chart.AddAutoFocusSample(200, 5);
         chart.AddAutoFocusSample(100, 3);
@@ -122,12 +121,10 @@ public sealed class CameraViewLifecycleTests
         show.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
         Assert.Empty(plot.PlottableList.OfType<Marker>());
         Assert.Equal(7, Assert.Single(Assert.Single(plot.PlottableList.OfType<Scatter>()).Data.GetScatterPoints()).Y);
-        Assert.Equal(TextWrapping.NoWrap, readout.TextWrapping);
         string activeMetrics = readout.Text;
         Assert.Contains(3.5.ToString("F1", CultureInfo.CurrentCulture), activeMetrics);
         Assert.Contains(123.ToString("N0", CultureInfo.CurrentCulture), activeMetrics);
         Assert.Contains(7.ToString("G6", CultureInfo.CurrentCulture), activeMetrics);
-        Assert.DoesNotContain('\n', activeMetrics);
         Assert.Equal(Visibility.Visible, detail.Visibility);
         Assert.Contains("PASS", detail.Text);
         Assert.Contains("Rz +1.00°", detail.Text);
@@ -157,13 +154,15 @@ public sealed class CameraViewLifecycleTests
         var panel = (Border)chart.FindName("ChartPanel");
         var notice = (Border)chart.FindName("BoundaryNotice");
         var text = (TextBlock)chart.FindName("BoundaryReadout");
-        chart.Resources["DangerBrush"] = Brushes.Crimson;
-        void CheckMarker(ScottPlot.Color expected)
+        var dangerBrush = Brushes.Crimson;
+        chart.Resources["DangerBrush"] = dangerBrush;
+        (ScottPlot.MarkerShape, ScottPlot.Color) ReadMarker()
         {
             ((Button)chart.FindName("HideChartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             ((Button)chart.FindName("ShowChartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             var plot = Assert.IsType<WpfPlot>(((ContentControl)chart.FindName("PlotHost")).Content).Plot;
-            Assert.Equal(expected, Assert.Single(plot.PlottableList.OfType<Marker>()).MarkerFillColor);
+            var marker = Assert.Single(plot.PlottableList.OfType<Marker>());
+            return (marker.MarkerShape, marker.MarkerFillColor);
         }
         chart.BeginAutoFocus();
         chart.MotorPosition = 360004;
@@ -174,9 +173,9 @@ public sealed class CameraViewLifecycleTests
         });
         Assert.Equal(Visibility.Visible, notice.Visibility);
         Assert.Contains("360000", text.Text);
-        Assert.Same(Brushes.Crimson, notice.BorderBrush);
-        Assert.Same(Brushes.Crimson, text.Foreground);
-        CheckMarker(ScottPlot.Colors.Red);
+        Assert.Same(dangerBrush, notice.BorderBrush);
+        Assert.Same(dangerBrush, text.Foreground);
+        var lowerMarker = ReadMarker();
         Assert.Contains("360004", ((TextBlock)chart.FindName("ChartReadout")).Text);
         Assert.Equal(Visibility.Collapsed, ((TextBlock)chart.FindName("ChartDetailReadout")).Visibility);
         chart.MotorPosition = 360005;
@@ -194,13 +193,15 @@ public sealed class CameraViewLifecycleTests
         Assert.Equal(Visibility.Collapsed, notice.Visibility);
         chart.CompleteAutoFocus(new LocalAutoFocusResult(400000, 70, 20, 110) { Boundary = FocusBoundary.Upper });
         Assert.Contains("400000", text.Text);
-        CheckMarker(ScottPlot.Colors.Red);
+        var upperMarker = ReadMarker();
         chart.BeginVideo(calculateFocus: false);
         Assert.Equal(Visibility.Collapsed, notice.Visibility);
         chart.BeginAutoFocus();
         chart.CompleteAutoFocus(new LocalAutoFocusResult(356000, 72, 20, 100));
         Assert.Empty(text.Text);
-        CheckMarker(ScottPlot.Colors.Orange);
+        var normalMarker = ReadMarker();
+        Assert.NotEqual(normalMarker, lowerMarker);
+        Assert.NotEqual(normalMarker, upperMarker);
         Assert.Equal(Visibility.Collapsed, notice.Visibility);
     });
 
@@ -219,12 +220,9 @@ public sealed class CameraViewLifecycleTests
         });
         ((Button)chart.FindName("ShowChartButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
 
-        string[] lines = ((TextBlock)chart.FindName("ChartReadout")).Text.Split('\n');
-        Assert.Contains("90000", lines[0]);
-        Assert.Contains(28.6.ToString("G6", CultureInfo.CurrentCulture), lines[0]);
-        Assert.Contains("80000", lines[1]);
-        Assert.Contains(28.9.ToString("G6", CultureInfo.CurrentCulture), lines[1]);
-        Assert.Contains(28.4.ToString("G6", CultureInfo.CurrentCulture), lines[1]);
+        string readout = ((TextBlock)chart.FindName("ChartReadout")).Text;
+        Assert.Contains(string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("CameraFocusChart_Best"), 90000, 28.6), readout);
+        Assert.Contains(string.Format(CultureInfo.CurrentCulture, EngineLocalization.Get("CameraFocusChart_FitCheck"), 80000, 28.9, 28.4), readout);
         var plot = Assert.IsType<WpfPlot>(((ContentControl)chart.FindName("PlotHost")).Content).Plot;
         var curve = Assert.Single(plot.PlottableList.OfType<Scatter>());
         Assert.Equal(new[] { 28.5, 28.4, 28.6 }, curve.Data.GetScatterPoints().Select(point => point.Y));

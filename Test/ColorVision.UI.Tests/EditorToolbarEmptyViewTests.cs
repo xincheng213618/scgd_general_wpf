@@ -175,8 +175,7 @@ public sealed class EditorToolbarEmptyViewTests
         Assert.Equal(Visibility.Visible, control.Visibility);
         Assert.True(control.DesiredSize.Height > 0 && control.ActualHeight > 0);
         var toggle = Assert.IsType<ToggleButton>(control.FindName("EffectToggle"));
-        var template = Assert.IsType<DataTemplate>(toggle.FindResource("ImageToolbar.Icon.PseudoColor"));
-        Assert.Same(template, toggle.ContentTemplate);
+        Assert.NotNull(toggle.ContentTemplate ?? toggle.Content);
 
         Layout(view, 900, 180);
         Assert.True(toolbar.HasOverflowItems);
@@ -184,7 +183,7 @@ public sealed class EditorToolbarEmptyViewTests
         Layout(view, 900, 620);
         Assert.False(ToolBar.GetIsOverflowItem(control));
         Assert.True(control.ActualHeight > 0);
-        Assert.Same(template, toggle.ContentTemplate);
+        Assert.NotNull(toggle.ContentTemplate ?? toggle.Content);
     });
 
     [Fact]

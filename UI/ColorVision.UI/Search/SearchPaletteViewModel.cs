@@ -54,7 +54,6 @@ internal sealed class SearchPaletteViewModel : ViewModelBase
     public string SelectionHint => Selected?.Description ?? (Results.FirstOrDefault()?.Result.CategoryKey == "External"
         ? SearchPaletteText.Get("SelectExternal") : string.Empty);
     public string Status { get; private set; } = string.Empty;
-    internal Task PendingSearch { get; private set; } = Task.CompletedTask;
 
     public string SearchText
     {
@@ -129,7 +128,7 @@ internal sealed class SearchPaletteViewModel : ViewModelBase
         NotifyResults();
         var cancellation = new CancellationTokenSource();
         _pending = cancellation;
-        PendingSearch = QueryAsync(SearchText, Category.Key, _version, cancellation, immediate);
+        _ = QueryAsync(SearchText, Category.Key, _version, cancellation, immediate);
     }
 
     private async Task QueryAsync(string query, string? category, long version, CancellationTokenSource cancellation, bool immediate)

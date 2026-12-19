@@ -154,29 +154,19 @@ test('feedback statuses use explicit localized labels', () => {
   assert.deepEqual(feedbackStatusLabels, { new: '待处理', in_progress: '处理中', resolved: '已解决' })
 })
 
-test('feedback age highlights unresolved backlog without mislabeling resolved items', () => {
+test('feedback age distinguishes waiting, in-progress and resolved items', () => {
   const now = Date.parse('2026-08-13T12:00:00Z')
-  assert.deepEqual(
-    feedbackAgeInfo('new', '2026-08-13T09:00:00Z', now),
-    { label: '等待 3 小时', color: 'blue' },
-  )
-  assert.deepEqual(
-    feedbackAgeInfo('in_progress', '2026-08-13T09:00:00Z', now),
-    { label: '提交 3 小时', color: 'blue' },
-  )
-  assert.deepEqual(
-    feedbackAgeInfo('new', '2026-08-05T12:00:00Z', now),
-    { label: '等待 8 天', color: 'orange' },
-  )
-  assert.deepEqual(
-    feedbackAgeInfo('in_progress', '2026-08-05T12:00:00Z', now),
-    { label: '提交 8 天', color: 'orange' },
-  )
-  assert.deepEqual(
-    feedbackAgeInfo('resolved', '2026-01-01T00:00:00Z', now),
-    { label: '已解决', color: 'green' },
-  )
-  assert.deepEqual(feedbackAgeInfo('new', 'unknown', now), { label: '等待时间未知' })
+  const recent = feedbackAgeInfo('new', '2026-08-13T09:00:00Z', now)
+  const backlog = feedbackAgeInfo('new', '2026-08-05T12:00:00Z', now)
+  const resolved = feedbackAgeInfo('resolved', '2026-01-01T00:00:00Z', now)
+  assert.equal(recent.label, '等待 3 小时')
+  assert.equal(feedbackAgeInfo('in_progress', '2026-08-13T09:00:00Z', now).label, '提交 3 小时')
+  assert.equal(backlog.label, '等待 8 天')
+  assert.equal(feedbackAgeInfo('in_progress', '2026-08-05T12:00:00Z', now).label, '提交 8 天')
+  assert.equal(resolved.label, '已解决')
+  assert.notEqual(backlog.color, recent.color)
+  assert.notEqual(backlog.color, resolved.color)
+  assert.equal(feedbackAgeInfo('new', 'unknown', now).label, '等待时间未知')
 })
 
 test('feedback date filters use Beijing calendar-day boundaries across UTC dates', () => {

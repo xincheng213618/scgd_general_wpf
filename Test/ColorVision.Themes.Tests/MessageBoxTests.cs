@@ -84,8 +84,7 @@ public partial class ThemeResourceTests
             var root = (FrameworkElement)window.Content;
             var bounds = button.TransformToAncestor(root).TransformBounds(new Rect(button.RenderSize));
             Assert.True(bounds.Bottom <= root.ActualHeight && bounds.Right <= root.ActualWidth);
-            Assert.Equal(Colors.Transparent, ((SolidColorBrush)input.Background).Color);
-            Assert.Equal(dark ? Colors.White : Colors.Black, ((SolidColorBrush)input.Foreground).Color);
+            Assert.Equal(((SolidColorBrush)window.Foreground).Color, ((SolidColorBrush)input.Foreground).Color);
             var args = new KeyEventArgs(Keyboard.PrimaryDevice, PresentationSource.FromVisual(window), Environment.TickCount, Key.Escape)
                 { RoutedEvent = Keyboard.PreviewKeyDownEvent };
             window.RaiseEvent(args);

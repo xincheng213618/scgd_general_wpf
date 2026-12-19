@@ -54,9 +54,10 @@ public sealed class CopilotChatInitializationFailureTests
                 CopilotPanelService.InitializePanel(panel, fixture.CreateViewModel);
 
                 Assert.Null(panel.DataContext);
-                var failureContent = Assert.IsType<StackPanel>(panel.Content);
-                Assert.False(string.IsNullOrWhiteSpace(Assert.IsType<TextBlock>(failureContent.Children[0]).Text));
-                var retry = Assert.IsType<Button>(failureContent.Children[1]);
+                var failureContent = Assert.IsAssignableFrom<DependencyObject>(panel.Content);
+                var children = LogicalTreeHelper.GetChildren(failureContent);
+                Assert.Contains(children.OfType<TextBlock>(), message => !string.IsNullOrWhiteSpace(message.Text));
+                var retry = Assert.Single(children.OfType<Button>());
                 retry.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
                 Assert.Equal(2, fixture.Store.LoadCalls);
                 Assert.Same(failureContent, panel.Content);

@@ -77,13 +77,15 @@ public partial class ThemeResourceTests
             Assert.Equal((Color)app.Resources["CV.Color.Accent.Primary"], ((SolidColorBrush)app.Resources["PrimaryBrush"]).Color);
             Assert.Equal((Color)app.Resources["CV.Color.Accent.Primary"], ((SolidColorBrush)app.Resources["CV.Accent.Primary"]).Color);
             Assert.Equal((Color)app.Resources["CV.Color.Text.Primary"], ((SolidColorBrush)app.Resources["CV.Text.Primary"]).Color);
-            Assert.Equal(Colors.White, ((SolidColorBrush)app.Resources["GlobalBackground"]).Color);
+            var lightBackground = ((SolidColorBrush)app.Resources["GlobalBackground"]).Color;
+            Assert.Equal(lightBackground, app.Resources["CV.Color.Surface.Window"]);
             Assert.Equal("Segoe UI", ((FontFamily)app.Resources["CV.Font.UI"]).Source);
             Assert.Equal("preserved", app.Resources["HostOnly"]);
             int count = app.Resources.MergedDictionaries.Count;
             manager.ApplyTheme(app, Theme.Dark);
-            Assert.Equal(Color.FromRgb(37, 34, 31), app.Resources["CV.Color.Surface.Window"]);
+            Assert.NotEqual(lightBackground, (Color)app.Resources["CV.Color.Surface.Window"]);
             manager.ApplyTheme(app, Theme.Light);
+            Assert.Equal(lightBackground, ((SolidColorBrush)app.Resources["GlobalBackground"]).Color);
             Assert.Equal(Color.FromRgb(131, 100, 200), app.Resources["CV.Color.Accent.Primary"]);
             Assert.Equal(count, app.Resources.MergedDictionaries.Count);
             host["PrimaryBrush"] = Brushes.Red;
@@ -99,20 +101,22 @@ public partial class ThemeResourceTests
         {
             manager.AppsTheme = Theme.Light;
             manager.ApplyAppearance(app, Theme.UseSystem, new() { Preset = ThemePreset.Codex }, new() { Preset = ThemePreset.Warm }, null);
+            var lightBackground = (Color)app.Resources["CV.Color.Surface.Window"];
             manager.AppsTheme = Theme.Dark;
             Assert.Equal(Theme.UseSystem, manager.CurrentTheme);
-            Assert.Equal(Color.FromRgb(37, 34, 31), app.Resources["CV.Color.Surface.Window"]);
+            var darkBackground = (Color)app.Resources["CV.Color.Surface.Window"];
+            Assert.NotEqual(lightBackground, darkBackground);
             List<string> original = ThemeManager.ResourceDictionaryDark;
             try
             {
                 ThemeManager.ResourceDictionaryDark = ["/ColorVision.Themes;component/DoesNotExist.xaml"];
                 Assert.ThrowsAny<Exception>(() => manager.ApplyAppearance(app, Theme.Dark, new(), new() { Accent = "#FF0000" }, null));
-                Assert.Equal(Color.FromRgb(37, 34, 31), app.Resources["CV.Color.Surface.Window"]);
+                Assert.Equal(darkBackground, app.Resources["CV.Color.Surface.Window"]);
                 Assert.Equal(Theme.UseSystem, manager.CurrentTheme);
             }
             finally { ThemeManager.ResourceDictionaryDark = original; }
             manager.ApplyThemeChanged(app, Theme.Dark);
-            Assert.Equal(Color.FromRgb(37, 34, 31), app.Resources["CV.Color.Surface.Window"]);
+            Assert.Equal(darkBackground, app.Resources["CV.Color.Surface.Window"]);
         });
     }
 

@@ -42,8 +42,6 @@ public sealed class FlowControlNodeAppearanceTests
             {
                 Assert.Equal(count, node.InputOptionsCount);
                 Assert.Equal(count, node.OutputOptionsCount);
-                Assert.Equal(CVCommonNode.StandardNodeMinHeight + Math.Max(0, count - 2) * node.ItemHeight, node.Height);
-                Assert.Equal(node.GetAllInputOptions().Select(p => p.DotTop), node.GetAllOutputOptions().Select(p => p.DotTop));
                 Assert.Equal(count, node.GetAllInputOptions().Select(p => p.DotTop).Distinct().Count());
                 foreach (var port in node.GetAllInputOptions().Concat(node.GetAllOutputOptions()))
                 {

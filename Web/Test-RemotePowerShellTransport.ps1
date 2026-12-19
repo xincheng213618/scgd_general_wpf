@@ -16,6 +16,33 @@ function Assert-Equal {
 }
 
 Import-Module (Join-Path $PSScriptRoot 'RemotePowerShellTransport.psm1') -Force
+
+# The remote loader must finish at the terminator even when SSH still holds stdin open.
+$probe = New-WebRemotePowerShellTransport -ScriptText 'exit 17'
+$child = New-Object Diagnostics.Process
+$child.StartInfo.FileName = 'powershell.exe'
+$child.StartInfo.Arguments = "-NoProfile -NonInteractive -EncodedCommand $($probe.encoded_loader)"
+$child.StartInfo.UseShellExecute = $false
+$child.StartInfo.CreateNoWindow = $true
+$child.StartInfo.RedirectStandardInput = $true
+$started = $false
+try {
+    $started = $child.Start()
+    if (-not $started) { throw 'Failed to start the transport probe.' }
+    $child.StandardInput.Write($probe.stdin_payload)
+    $child.StandardInput.Flush()
+    if (-not $child.WaitForExit(5000)) {
+        throw 'Transport loader waited for stdin EOF after the payload terminator.'
+    }
+    Assert-Equal 17 $child.ExitCode 'The loader did not execute the terminated payload.'
+} finally {
+    if ($started -and -not $child.HasExited) {
+        $child.Kill()
+        $child.WaitForExit()
+    }
+    $child.Dispose()
+}
+
 $scriptText = @'
 # Exercise a payload larger than the deployment script that exposed the native
 # PowerShell pipeline stall. The padding remains a valid PowerShell comment.
@@ -26,17 +53,13 @@ $unicode = [string][char]0x90E8 + [char]0x7F72 + [char]0x901A + [char]0x9053
     unicode_base64 = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($unicode))
     powershell_edition = $PSVersionTable.PSEdition
     powershell_major = $PSVersionTable.PSVersion.Major
+    stdin_closed_after_write = ($null -eq [Console]::In.ReadLine())
 } | ConvertTo-Json -Compress
 '@
 $scriptText = $scriptText.Replace('__PADDING__', ('x' * 80000))
 $expectedUnicode = [string][char]0x90E8 + [char]0x7F72 + [char]0x901A + [char]0x9053
 $expectedUnicodeBase64 = [Convert]::ToBase64String([Text.Encoding]::Unicode.GetBytes($expectedUnicode))
 $transport = New-WebRemotePowerShellTransport -ScriptText $scriptText
-$loaderText = [Text.Encoding]::Unicode.GetString([Convert]::FromBase64String($transport.encoded_loader))
-$transportModuleText = Get-Content -LiteralPath (Join-Path $PSScriptRoot 'RemotePowerShellTransport.psm1') -Raw
-Assert-Equal $true $loaderText.Contains('[Console]::In.ReadLine()') 'Transport loader does not consume a complete line.'
-Assert-Equal $false $loaderText.Contains('[Console]::In.ReadToEnd()') 'Transport loader still waits for stdin EOF.'
-Assert-Equal $true $transportModuleText.Contains('$process.StandardInput.Close()') 'Transport client does not close stdin after the payload line.'
 $payloadLines = @($transport.stdin_payload.TrimEnd("`r", "`n") -split '\r?\n')
 Assert-Equal $true ($payloadLines.Count -gt 2) 'Transport payload was not split into bounded chunks.'
 Assert-Equal '' $payloadLines[0] 'Transport payload does not start with the Windows PowerShell 5.1 compatibility line.'
@@ -75,11 +98,12 @@ Assert-Equal 'success' $payload.status 'Transport payload did not execute.'
 Assert-Equal $expectedUnicodeBase64 $payload.unicode_base64 'Transport payload changed Unicode content.'
 Assert-Equal 'Desktop' $payload.powershell_edition 'Transport child was not Windows PowerShell 5.1.'
 Assert-Equal 5 $payload.powershell_major 'Transport child was not Windows PowerShell 5.1.'
+Assert-Equal $true $payload.stdin_closed_after_write 'Transport client did not close stdin after writing the payload.'
 
 [ordered]@{
     status = 'success'
     loader = 'chunked-ReadLine'
-    stdin_closed_after_write = $true
+    stdin_closed_after_write = $payload.stdin_closed_after_write
     payload_chunks = $payloadLines.Count - 2
     payload_characters = $transport.stdin_payload.Length
     explicit_process_pipe = $true

@@ -34,8 +34,6 @@ namespace ColorVision.ImageEditor
         private long lastFrame, lastInteraction, lastHover;
         private bool usingInteractionMesh;
         internal bool IsReady { get; private set; }
-        internal double SamplingMilliseconds { get; private set; }
-        internal object? BuildMetrics { get; private set; }
 
         private static readonly string[] ColormapNames =
         {
@@ -126,14 +124,12 @@ namespace ColorVision.ImageEditor
                 // full frozen clone (a 150 MP source would add hundreds of MB).
                 await Dispatcher.Yield(DispatcherPriority.Background);
                 token.ThrowIfCancellationRequested();
-                var timer = Stopwatch.StartNew();
                 int detail = Math.Clamp(Config.DetailResolution, 128, 2048);
                 var sample = HeightMapPixelSampler.Sample(colorBitmap, detail, detail, token);
-                SamplingMilliseconds = timer.Elapsed.TotalMilliseconds;
                 var world = HeightMapPixelSampler.CalculateFitSize(colorBitmap.PixelWidth, colorBitmap.PixelHeight, 512, 512);
                 renderer.InteractionMaxWidth = Math.Clamp(Config.TargetPixelsX, 128, 1024);
                 renderer.InteractionMaxHeight = Math.Clamp(Config.TargetPixelsY, 128, 1024);
-                BuildMetrics = await renderer.LoadAsync(sample, world.Width - 1, world.Height - 1, token);
+                await renderer.LoadAsync(sample, world.Width - 1, world.Height - 1, token);
                 if (isClosed || token.IsCancellationRequested) return;
                 renderer.SetHeightScale(heightScale);
                 renderer.SetColormap(currentColormap?.Lut);
