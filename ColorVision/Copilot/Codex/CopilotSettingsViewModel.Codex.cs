@@ -19,8 +19,6 @@ namespace ColorVision.Copilot
         private bool _isLocalCodexSignedIn;
         private string _localCodexStatus = DisplayText.Get("正在检测本机 Codex…");
         private IReadOnlyList<string> _localCodexModels = Array.Empty<string>();
-        private readonly Func<IReadOnlyList<string>> _findLocalCodexCandidates;
-        private readonly Func<IReadOnlyList<string>?, CancellationToken, Task<ICopilotCodexAppServer>> _connectLocalCodex;
 
         public bool IsCheckingLocalCodex { get => _isCheckingLocalCodex; private set { SetProperty(ref _isCheckingLocalCodex, value); CommandManager.InvalidateRequerySuggested(); } }
         public bool HasLocalCodex { get => _hasLocalCodex; private set => SetProperty(ref _hasLocalCodex, value); }
@@ -45,11 +43,11 @@ namespace ColorVision.Copilot
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCancellation.Token);
                 timeout.CancelAfter(TimeSpan.FromSeconds(30));
-                var candidates = await Task.Run(_findLocalCodexCandidates, timeout.Token);
+                var candidates = await Task.Run(() => CopilotCodexRuntimeLocator.FindCandidates(), timeout.Token);
                 timeout.Token.ThrowIfCancellationRequested();
                 HasLocalCodex = candidates.Count > 0;
                 if (!HasLocalCodex) { LocalCodexStatus = DisplayText.Get("未检测到 Codex，可继续配置 API Key。"); return; }
-                await using var server = await _connectLocalCodex(candidates, timeout.Token);
+                await using var server = await CopilotCodexAppServer.ConnectAsync(timeout.Token, candidates);
                 timeout.Token.ThrowIfCancellationRequested();
                 await RefreshLocalCodexAccountAsync(server, timeout.Token, useInitialSnapshot: true);
             }
@@ -99,7 +97,7 @@ namespace ColorVision.Copilot
             {
                 using var timeout = CancellationTokenSource.CreateLinkedTokenSource(_lifetimeCancellation.Token);
                 timeout.CancelAfter(TimeSpan.FromMinutes(5));
-                await using var server = await _connectLocalCodex(null, timeout.Token);
+                await using var server = await CopilotCodexAppServer.ConnectAsync(timeout.Token);
                 timeout.Token.ThrowIfCancellationRequested();
                 var login = await server.RequestAsync("account/login/start", new { type = "chatgpt" }, timeout.Token);
                 timeout.Token.ThrowIfCancellationRequested();

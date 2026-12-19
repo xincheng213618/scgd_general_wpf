@@ -1,7 +1,6 @@
 #pragma warning disable CA1822
 using System;
 using System.Globalization;
-using System.Net.Http;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
@@ -11,7 +10,6 @@ namespace ColorVision.Copilot
     public sealed partial class CopilotSettingsViewModel
     {
         private const string McpConnectionTestingNotice = "Testing MCP connection...";
-        private readonly HttpClient _mcpConnectionHttpClient;
         private CancellationTokenSource? _mcpConnectionTestCancellation;
         private long _mcpConnectionSettingsRevision;
 
@@ -138,7 +136,7 @@ namespace ColorVision.Copilot
             SetSettingsNotice(McpConnectionTestingNotice);
             try
             {
-                await CopilotMcpConnectionDiagnostic.TestAsync(_mcpConnectionHttpClient, endpoint, bearerToken, cancellation.Token);
+                await CopilotMcpConnectionDiagnostic.TestAsync(McpHttpClient, endpoint, bearerToken, cancellation.Token);
 
                 if (!CanPublishResult())
                     return;

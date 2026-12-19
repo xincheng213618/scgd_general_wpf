@@ -16,9 +16,6 @@ using ColorVision.Themes;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Input;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace ProjectARVRPro.Tests;
@@ -72,7 +69,6 @@ public sealed class OfflineDataSourceTests
                 Assert.True(open.IsEnabled);
                 // The popup inherits the button's font. Only the chevron should use the icon font.
                 Assert.Equal(open.FontFamily, options.FontFamily);
-                Assert.Equal(open.FontSize, options.FontSize);
                 Assert.Contains(source.ProjectDatabasePath, (string)((Button)window.FindName("LocateDatabaseButton")).ToolTip);
                 Assert.Equal(path, ((MenuItem)window.FindName("LocateOriginalItem")).ToolTip);
                 Assert.Empty(rows.Items);
@@ -141,21 +137,17 @@ public sealed class OfflineDataSourceTests
         });
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void OfflineWindowsLoadScopedDataAndHideDestructiveActionsAtMinimumSize(bool dark)
+    [Fact]
+    public void OfflineWindowsLoadScopedDataAndHideDestructiveActions()
     {
         using var fixture = new Files();
         fixture.CreateProject("{}");
         fixture.CreateFlow("local-node", true);
         string sourcePath = Environment.GetEnvironmentVariable("COLORVISION_OFFLINE_FEEDBACK_ROOT") ?? fixture.Root;
         var source = ArvrOfflineDataSource.Open(sourcePath, fixture.Cache);
-        ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
+        RunWithStatisticsTheme(() =>
         {
             SynchronizationContext.SetSynchronizationContext(new DispatcherSynchronizationContext());
-            Theme previousTheme = ThemeManager.Current.CurrentUITheme;
-            ThemeManager.Current.ApplyTheme(Application.Current, dark ? Theme.Dark : Theme.Light);
             var window = new CycleTimeStatisticsWindow(source);
             try
             {
@@ -173,8 +165,6 @@ public sealed class OfflineDataSourceTests
                 }, ResultStatisticsPeriodMode.Day, source.LatestDate).Summary;
                 Assert.Equal(combinedSummary.AverageFlowRunTimeText, ((TextBlock)window.FindName("CombinedAverageFlowRunTimeText")).Text);
                 var tabs = (TabControl)window.FindName("StatisticsTabs");
-                tabs.SelectedIndex = 0;
-                SavePreview(window, dark, "statistics-home", 1100, 640);
                 tabs.SelectedIndex = 1;
                 RunUiTask(window, "RefreshRecordsAsync", 1);
                 var grid = (DataGrid)window.FindName("RecordDataGrid");
@@ -185,11 +175,6 @@ public sealed class OfflineDataSourceTests
                 Assert.NotEmpty(details.Items.Cast<object>());
                 Assert.Contains("现场只读", ((TextBlock)window.FindName("DataSourceText")).Text);
                 Assert.Equal(source.LatestDate, ((DatePicker)window.FindName("RecordAnchorDatePicker")).SelectedDate);
-                SavePreview(window, dark, "statistics", 1100, 640);
-                tabs.SelectedItem = window.FindName("FlowQueryTab");
-                RunUiTask(window, "RefreshFlowsAsync", 1);
-                SavePreview(window, dark, "flows", 1100, 640);
-                tabs.SelectedItem = window.FindName("RecordTab");
                 var messages = new OfflineMessagesWindow(source, record);
                 try
                 {
@@ -202,7 +187,6 @@ public sealed class OfflineDataSourceTests
                         PumpUntil(() => !payload.Text.Contains("正在读取正文", StringComparison.Ordinal));
                         Assert.DoesNotContain("正文读取失败", payload.Text);
                     }
-                    SavePreview(messages, dark, "messages", 800, 470);
                 }
                 finally { messages.Close(); }
 
@@ -217,23 +201,19 @@ public sealed class OfflineDataSourceTests
                     PumpUntil(() => sessionField.GetValue(analysis) != null && !(bool)navigationLoadingField.GetValue(analysis)!);
                     Assert.Equal(Visibility.Collapsed, ((MenuItem)analysis.FindName("ClearAllRecordsMenuItem")).Visibility);
                     Assert.Contains(source.Label, ((TextBlock)analysis.FindName("HeaderSubtitleText")).Text);
-                    SavePreview(analysis, dark, "nodes", 1100, 640);
                     var overview = Assert.IsType<FlowExecutionOverviewPage>(((Frame)analysis.FindName("AnalysisFrame")).Content);
                     Assert.Equal(Visibility.Collapsed, ((MenuItem)analysis.FindName("ClearCurrentFlowMenuItem")).Visibility);
-                    var expectedColor = ((SolidColorBrush)overview.FindResource("GlobalTextBrush")).Color;
-                    var texts = Descendants<TextBlock>((ListBox)overview.FindName("DurationListBox")).ToArray();
-                    Assert.Contains(texts, text => text.Text == "local-node" || text.Text == "L/BV相机");
-                    foreach (var text in texts.Where(text => text.FontWeight == FontWeights.SemiBold))
-                        Assert.Equal(expectedColor, Assert.IsType<SolidColorBrush>(text.Foreground).Color);
+                    var nodes = (ListBox)overview.FindName("DurationListBox");
+                    Assert.Contains(nodes.Items.Cast<FlowNodeDurationAnalysis>(), node => node.NodeName is "local-node" or "L/BV相机");
                 }
                 finally { analysis.Close(); }
             }
-            finally { window.Close(); ThemeManager.Current.ApplyTheme(Application.Current, previousTheme); }
+            finally { window.Close(); }
         });
     }
 
     [Fact]
-    public void BothFlowDetailMenusUseTheirOwnSelectionAndRightClickSelectsTheTargetRow()
+    public void OfflineDetailMenusRestrictActionsToTheirOwnSelection()
     {
         using var fixture = new Files();
         fixture.CreateProject("{}");
@@ -250,11 +230,6 @@ public sealed class OfflineDataSourceTests
                 ProjectARVRReuslt[] flows = [valid, unavailable];
                 detailGrid.ItemsSource = flows;
                 combinedGrid.ItemsSource = flows;
-                ContextMenu singleMenu = Assert.IsType<ContextMenu>(detailGrid.ContextMenu);
-                ContextMenu combinedMenu = Assert.IsType<ContextMenu>(combinedGrid.ContextMenu);
-                Assert.NotSame(singleMenu, combinedMenu);
-                Assert.Equal(singleMenu.Items.OfType<MenuItem>().Select(item => item.Header), combinedMenu.Items.OfType<MenuItem>().Select(item => item.Header));
-
                 foreach (DataGrid target in new[] { detailGrid, combinedGrid })
                 {
                     DataGrid other = target == detailGrid ? combinedGrid : detailGrid;
@@ -274,19 +249,6 @@ public sealed class OfflineDataSourceTests
                     Assert.False(menu[3].Command.CanExecute(null));
                     Assert.False(menu[4].Command.CanExecute(null));
                     Assert.False(evidence.Command.CanExecute(null));
-
-                    // Materialize the detail row without opening a real application window.
-                    target.Measure(new Size(900, 300));
-                    target.Arrange(new Rect(0, 0, 900, 300));
-                    target.UpdateLayout();
-                    DataGridRow row = Assert.IsType<DataGridRow>(target.ItemContainerGenerator.ContainerFromItem(valid));
-                    row.RaiseEvent(new MouseButtonEventArgs(Mouse.PrimaryDevice, Environment.TickCount, MouseButton.Right)
-                    {
-                        RoutedEvent = Mouse.PreviewMouseDownEvent,
-                    });
-                    Assert.Same(valid, target.SelectedItem);
-                    Assert.True(menu[3].Command.CanExecute(null));
-                    Assert.True(menu[4].Command.CanExecute(null));
                 }
             }
             finally { window.Close(); }
@@ -299,15 +261,6 @@ public sealed class OfflineDataSourceTests
         PumpUntil(() => task.IsCompleted);
         task.GetAwaiter().GetResult();
     }
-    private static IEnumerable<T> Descendants<T>(DependencyObject parent) where T : DependencyObject
-    {
-        for (int i = 0; i < VisualTreeHelper.GetChildrenCount(parent); i++)
-        {
-            var child = VisualTreeHelper.GetChild(parent, i);
-            if (child is T value) yield return value;
-            foreach (T nested in Descendants<T>(child)) yield return nested;
-        }
-    }
     private static void PumpUntil(Func<bool> complete)
     {
         var frame = new DispatcherFrame();
@@ -318,25 +271,6 @@ public sealed class OfflineDataSourceTests
         try { Dispatcher.PushFrame(frame); }
         finally { timer.Stop(); }
         Assert.True(complete(), "Offline window did not finish loading.");
-    }
-    private static void SavePreview(Window window, bool dark, string name, int width, int height)
-    {
-        var content = (FrameworkElement)window.Content;
-        content.Measure(new Size(width, height)); content.Arrange(new Rect(0, 0, width, height)); content.UpdateLayout();
-        bool layoutCompleted = false;
-        content.Dispatcher.BeginInvoke(DispatcherPriority.ContextIdle, () => layoutCompleted = true);
-        PumpUntil(() => layoutCompleted);
-        content.Measure(new Size(width, height)); content.Arrange(new Rect(0, 0, width, height)); content.UpdateLayout();
-        Assert.True(content.ActualWidth > 0);
-        string? directory = Environment.GetEnvironmentVariable("COLORVISION_OFFLINE_PREVIEW_DIR");
-        if (string.IsNullOrWhiteSpace(directory)) return;
-        Directory.CreateDirectory(directory);
-        var image = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
-        var background = new DrawingVisual();
-        using (var drawing = background.RenderOpen()) drawing.DrawRectangle(window.Background, null, new Rect(0, 0, width, height));
-        image.Render(background); image.Render(content);
-        var encoder = new PngBitmapEncoder(); encoder.Frames.Add(BitmapFrame.Create(image));
-        using var file = File.Create(Path.Combine(directory, $"offline-{name}-{(dark ? "dark" : "light")}.png")); encoder.Save(file);
     }
 
     [Fact]

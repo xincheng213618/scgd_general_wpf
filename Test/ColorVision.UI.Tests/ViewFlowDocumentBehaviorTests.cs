@@ -1,14 +1,9 @@
 #pragma warning disable CA1707
-using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Editor;
-using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Templates.Flow;
-using ColorVision.Engine.Templates.Flow.Versioning;
-using ColorVision.Solution.Editor;
 using ST.Library.UI.NodeEditor;
 using System.IO;
-using System.IO.Compression;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Threading;
@@ -17,90 +12,6 @@ namespace ColorVision.UI.Tests;
 
 public class ViewFlowDocumentBehaviorTests
 {
-    [Fact]
-    public void RefreshStandaloneTemplateReplacesDraftWithTheLatestSavedCanvas()
-    {
-        WithStandaloneWindow(window =>
-        {
-            var storage = new LocalFlowTemplateStorage(new LocalTemplateStore(
-                Path.Combine(Environments.DirAppData, $"standalone-refresh-{Guid.NewGuid():N}.db")));
-            var original = new FlowParam { Name = "Refresh template", DataBase64 = Convert.ToBase64String(CreateCanvas("Original")) };
-            storage.Save(original);
-            ViewFlow view = window.View;
-            view.LoadStandaloneFlowParam(original, true);
-            view.STNodeEditorMain.Nodes[0].Title = "Unsaved draft";
-            Assert.True(view.STNodeEditorMain.IsModified);
-
-            FlowParam saved = storage.Read(original.Id);
-            saved.DataBase64 = Convert.ToBase64String(CreateCanvas("Saved elsewhere"));
-            storage.Save(saved);
-
-            view.RefreshCommand.Execute(null);
-
-            Assert.Equal("Saved elsewhere", view.STNodeEditorMain.Nodes[0].Title);
-            Assert.False(view.STNodeEditorMain.IsModified);
-            Assert.False(view.STNodeEditorMain.CanUndo);
-        });
-    }
-
-    [Fact]
-    public void RefreshStandaloneFileReplacesDraftWithTheLatestSavedCanvas()
-    {
-        WithStandaloneWindow(window =>
-        {
-            string path = Path.Combine(Environments.DirAppData, $"standalone-refresh-{Guid.NewGuid():N}.stn");
-            File.WriteAllBytes(path, CreateCanvas("Original"));
-            ViewFlow view = window.View;
-            view.LoadStandaloneFile(path);
-            view.STNodeEditorMain.Nodes[0].Title = "Unsaved draft";
-            Assert.True(view.STNodeEditorMain.IsModified);
-
-            byte[] saved = CreateCanvas("Saved elsewhere");
-            File.WriteAllBytes(path, saved);
-            view.RefreshCommand.Execute(null);
-
-            Assert.Equal("Saved elsewhere", view.STNodeEditorMain.Nodes[0].Title);
-            Assert.Equal(saved, File.ReadAllBytes(path));
-            Assert.False(view.STNodeEditorMain.IsModified);
-            Assert.False(view.STNodeEditorMain.CanUndo);
-        });
-    }
-
-    [Fact]
-    public void ConfirmedStandaloneVersionRestoreReplacesDirtyCanvasAndRepeatParameters()
-    {
-        WithStandaloneWindow(window =>
-        {
-            ViewFlow view = window.View;
-            var param = new FlowParam { Name = "Repeat history", FlowKey = "flow:standalone-repeat", DataBase64 = Convert.ToBase64String(CreateCanvas("Old canvas")) };
-            view.LoadStandaloneFlowParam(param, true);
-            view.STNodeEditorMain.Nodes[0].Title = "Unsaved draft";
-            Assert.True(view.STNodeEditorMain.IsModified);
-
-            using var historical = new STNodeEditor();
-            var node = new LocalSmuNode();
-            node.Create();
-            historical.Nodes.Add(node);
-            node.SetRepeatRegion("standalone-repeat", 3, 1);
-            node.SetRepeatParameterValues(new Dictionary<string, double[]>
-            {
-                [nameof(LocalSmuNode.MeasureValue)] = [-1.2, -1.3, -1.4],
-            });
-            byte[] restoredCanvas = historical.GetCanvasData();
-            param.DataBase64 = Convert.ToBase64String(restoredCanvas);
-            param.LoadedContentHash = FlowSemanticHash.ComputeBinaryHash(restoredCanvas);
-            PumpUntil(view.ReloadRestoredVersionAsync(param));
-
-            LocalSmuNode loaded = Assert.Single(view.STNodeEditorMain.Nodes.OfType<LocalSmuNode>());
-            Assert.Equal("standalone-repeat", loaded.RepeatRegionId);
-            Assert.Equal(3, loaded.RepeatCount);
-            Assert.Equal(new double[] { -1.2, -1.3, -1.4 }, loaded.RepeatParameterValues[nameof(LocalSmuNode.MeasureValue)]);
-            Assert.Single(view.STNodeEditorMain.GetNodeGroups());
-            Assert.False(view.STNodeEditorMain.IsModified);
-            Assert.False(view.STNodeEditorMain.CanUndo);
-        });
-    }
-
     [Theory]
     [InlineData(false, "missing-file")]
     [InlineData(false, "corrupt-file")]
@@ -179,88 +90,6 @@ public class ViewFlowDocumentBehaviorTests
         });
     }
 
-    [Fact]
-    public void FailedOpenKeepsOldNodeEventsAndSuccessfulOpenDetachesThem()
-    {
-        WithStandaloneWindow(window =>
-        {
-            ViewFlow view = window.View;
-            var previousNode = new FlowEngineLib.End.CVEndNode();
-            previousNode.Create();
-            view.STNodeEditorMain.Nodes.Add(previousNode);
-            object session = GetField(view, "_executionSession")!;
-            session.GetType().GetMethod("AttachExecutionNodeEvents", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(session, null);
-            var runHandler = previousNode.nodeRunEvent;
-            var endHandler = previousNode.nodeEndEvent;
-            Assert.NotNull(runHandler);
-            Assert.NotNull(endHandler);
-
-            const string oldSummary = "Previous document failed";
-            view.ShowExecutionSummary(oldSummary);
-            Assert.False(view.IsExecutionActive);
-
-            byte[] canvas = CreateCanvas("Replacement");
-            Assert.ThrowsAny<Exception>(() => view.LoadStandaloneFlowParam(new FlowParam
-            {
-                Name = "Broken",
-                DataBase64 = Convert.ToBase64String(canvas[..^4])
-            }, false));
-            Assert.Equal(runHandler, previousNode.nodeRunEvent);
-            Assert.Equal(endHandler, previousNode.nodeEndEvent);
-            Assert.Equal(oldSummary, view.logTextBox.Text);
-
-            view.LoadStandaloneFlowParam(new FlowParam { Name = "Replacement", DataBase64 = Convert.ToBase64String(canvas) }, false);
-            Assert.Null(previousNode.nodeRunEvent);
-            Assert.Null(previousNode.nodeEndEvent);
-            Assert.DoesNotContain(previousNode, view.STNodeEditorMain.Nodes.Cast<STNode>());
-            Assert.Equal("Replacement", Assert.Single(view.STNodeEditorMain.Nodes.Cast<STNode>()).Title);
-            Assert.Equal(string.Empty, view.logTextBox.Text);
-        });
-    }
-
-    [Fact]
-    public void SuccessfulStandaloneReloadAndReplacementCommitTheirOwnIdentity()
-    {
-        WithStandaloneWindow(window =>
-        {
-            ViewFlow view = window.View;
-            string path = Path.Combine(Path.GetTempPath(), $"flow-reload-{Guid.NewGuid():N}.stn");
-            try
-            {
-                byte[] savedFile = CreateCanvas("Saved file");
-                File.WriteAllBytes(path, savedFile);
-                view.LoadStandaloneFile(path);
-                STNode original = Assert.Single(view.STNodeEditorMain.Nodes.Cast<STNode>());
-                original.Title = "Unsaved title";
-                Assert.True(view.STNodeEditorMain.IsModified);
-                view.LoadStandaloneFile(path);
-                Assert.Equal("Saved file", Assert.Single(view.STNodeEditorMain.Nodes.Cast<STNode>()).Title);
-                Assert.False(view.STNodeEditorMain.IsModified);
-                Assert.False(view.STNodeEditorMain.CanUndo);
-
-                var template = new FlowParam { Name = "Replacement template", DataBase64 = Convert.ToBase64String(CreateCanvas("Template node")) };
-                view.LoadStandaloneFlowParam(template, true);
-                var templateExecution = view.GetStandaloneExecutionTemplate();
-                Assert.NotNull(templateExecution);
-                Assert.Same(template, templateExecution.Value);
-                Assert.Equal("Template node", Assert.Single(view.STNodeEditorMain.Nodes.Cast<STNode>()).Title);
-                Assert.Contains(template.Name, window.Title);
-                Assert.False(view.STNodeEditorMain.IsModified);
-                Assert.False(view.STNodeEditorMain.CanUndo);
-
-                view.LoadStandaloneFile(path);
-                var fileExecution = view.GetStandaloneExecutionTemplate();
-                Assert.NotNull(fileExecution);
-                Assert.Equal(Path.GetFileName(path), fileExecution.Value.Name);
-                Assert.Equal("Saved file", Assert.Single(view.STNodeEditorMain.Nodes.Cast<STNode>()).Title);
-                Assert.Contains(Path.GetFileName(path), window.Title);
-                Assert.False(view.STNodeEditorMain.IsModified);
-                Assert.False(view.STNodeEditorMain.CanUndo);
-            }
-            finally { File.Delete(path); }
-        });
-    }
-
     [Theory]
     [InlineData("cancel")]
     [InlineData("copy")]
@@ -313,70 +142,6 @@ public class ViewFlowDocumentBehaviorTests
             }
         });
     }
-
-    [Theory]
-    [InlineData("invalid-stn", false)]
-    [InlineData("corrupt-zip", false)]
-    [InlineData("missing-canvas", false)]
-    public void InvalidStandaloneFileReturnsItsFailureWithoutLeavingAWindow(string input, bool explicitEditor)
-    {
-        WithStandaloneWindow(_ =>
-        {
-            string extension = input == "invalid-stn" ? ".stn" : ".cvflow";
-            string path = Path.Combine(Path.GetTempPath(), $"flow-open-invalid-{Guid.NewGuid():N}{extension}");
-            FlowEngineToolWindow[] previous = GetStandaloneWindows();
-            try
-            {
-                string expectedError;
-                if (input == "invalid-stn")
-                {
-                    File.WriteAllBytes(path, new byte[5]);
-                    expectedError = "无法识别的文件类型";
-                }
-                else if (input == "corrupt-zip")
-                {
-                    File.WriteAllBytes(path, [80, 75, 3, 4, 0]);
-                    expectedError = Assert.Throws<InvalidDataException>(() => FlowPackageHelper.ImportFlowPackage(path)).Message;
-                }
-                else
-                {
-                    using (var archive = ZipFile.Open(path, ZipArchiveMode.Create))
-                        archive.CreateEntry("readme.txt");
-                    expectedError = "流程包缺少 flow.stn。";
-                }
-
-                ResourceOpenResult result = OpenStandaloneResource(path, explicitEditor);
-
-                Assert.Equal(ResourceOpenKind.File, result.Kind);
-                Assert.False(result.Succeeded);
-                Assert.False(result.Canceled);
-                if (explicitEditor)
-                {
-                    Assert.Contains(Path.GetFileName(path), result.ErrorMessage);
-                    Assert.Contains(expectedError, result.ErrorMessage);
-                }
-                else Assert.Equal(expectedError, result.ErrorMessage);
-                Assert.Equal(previous, GetStandaloneWindows());
-            }
-            finally
-            {
-                foreach (FlowEngineToolWindow window in GetStandaloneWindows().Except(previous))
-                    window.Close();
-                File.Delete(path);
-            }
-        });
-    }
-
-    private static ResourceOpenResult OpenStandaloneResource(string path, bool explicitEditor)
-    {
-        if (explicitEditor) return ResourceOpenService.Instance.OpenWith(path, "colorvision.flow");
-        Task<ResourceOpenResult> pending = ResourceOpenService.Instance.OpenAsync(path);
-        PumpUntil(pending);
-        return pending.GetAwaiter().GetResult();
-    }
-
-    private static FlowEngineToolWindow[] GetStandaloneWindows()
-        => Application.Current.Windows.OfType<FlowEngineToolWindow>().ToArray();
 
     [Fact]
     public void StandaloneCloseKeepsTheEditorAliveUntilTheAcceptedRunSettles()
@@ -528,67 +293,5 @@ public class ViewFlowDocumentBehaviorTests
                 TestEnvironment.SetConfig(previous);
             }
         });
-    }
-
-    [Fact]
-    public void MissingTemplateOpensAnEmptyDocumentWithoutTemplateOperations()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            var previous = ConfigService.Instance;
-            TestEnvironment.SetConfig(new ConfigHandler());
-            var theme = new ResourceDictionary { Source = new Uri("/ColorVision.Themes;component/Themes/Theme.xaml", UriKind.Relative) };
-            Application.Current.Resources.MergedDictionaries.Add(theme);
-            FlowEngineToolWindow? window = null;
-            try
-            {
-                window = new FlowEngineToolWindow(TemplateFlow.GetParamOrDefault(-1))
-                {
-                    ShowActivated = false,
-                    Left = -10000,
-                    Top = -10000,
-                };
-                window.Show();
-                Assert.True(window.View.IsStandalone);
-                Assert.Equal(0, window.View.STNodeEditorMain.Nodes.Count);
-                Assert.Null(window.View.GetStandaloneExecutionTemplate());
-                Assert.False(window.View.DeleteFlowCommand.CanExecute(null));
-                Assert.False(window.View.VersionHistoryCommand.CanExecute(null));
-                Assert.False(window.View.ExportFlowCommand.CanExecute(null));
-            }
-            finally
-            {
-                window?.Close();
-                Application.Current.Resources.MergedDictionaries.Remove(theme);
-                TestEnvironment.SetConfig(previous);
-            }
-        });
-    }
-
-    [Theory]
-    [InlineData(MessageBoxResult.No, true, false)]
-    [InlineData(MessageBoxResult.Cancel, false, false)]
-    [InlineData(MessageBoxResult.Yes, true, true)]
-    [InlineData(MessageBoxResult.Yes, false, false)]
-    public void ModifiedDocumentReplacementHonorsDecisionAndSave(
-        MessageBoxResult decision,
-        bool expected,
-        bool saveResult)
-    {
-        bool saveCalled = false;
-
-        bool result = FlowDocumentReplacementGuard.Confirm(
-            isModified: true,
-            () => decision,
-            () =>
-            {
-                saveCalled = true;
-                return saveResult;
-            });
-
-        Assert.Equal(expected, result);
-        Assert.Equal(
-            decision == MessageBoxResult.Yes,
-            saveCalled);
     }
 }

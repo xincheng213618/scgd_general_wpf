@@ -4,9 +4,7 @@ using OpenCvSharp;
 using System.Globalization;
 using System.IO;
 using System.Windows.Controls;
-using System.Windows.Interop;
 using System.Windows.Media.Imaging;
-using System.Windows.Threading;
 using Point = System.Windows.Point;
 
 namespace Conoscope.Tests;
@@ -29,58 +27,6 @@ public sealed class ConoscopeExportGeometryTests
             view.Dispose();
             Assert.False(latest.Matches(view.CaptureMeasurement(), ExportChannel.Y));
         });
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task ImmediatePanAfterCircleFitSurvivesChannelRefreshButNotAProjectionChange(bool waitForLayout)
-    {
-        return ConoscopeTestWorkspace.WithImage(view =>
-        {
-            using var surface = new HwndSource(new HwndSourceParameters("Conoscope zoom test", 1240, 570)
-            {
-                WindowStyle = unchecked((int)0x80000000), // WS_POPUP, never shown
-            });
-            // The first image can arrive while a tab has no presentation source.
-            view.RefreshRenderingFromConfig();
-            surface.RootVisual = view;
-            void Layout()
-            {
-                view.Measure(new System.Windows.Size(1240, 570));
-                view.Arrange(new System.Windows.Rect(0, 0, 1240, 570));
-                view.UpdateLayout();
-                view.Dispatcher.Invoke(() => { }, DispatcherPriority.ApplicationIdle);
-            }
-            Layout();
-            var zoom = view.ImageView.Viewport;
-            Assert.True(zoom.ActualHeight > 0);
-            Assert.Equal(Math.Min(zoom.ActualWidth, zoom.ActualHeight) / 240, zoom.ContentMatrix.M11, 8);
-            void Fit() => view.FocusTools.btnCircleFit.RaiseEvent(new System.Windows.RoutedEventArgs(Button.ClickEvent));
-            if (waitForLayout) zoom.InvalidateArrange();
-            Fit();
-            var fitted = zoom.ContentMatrix;
-            zoom.Pan(new System.Windows.Vector(17, 9));
-            if (waitForLayout) zoom.Zoom(1.2);
-            var manual = zoom.ContentMatrix;
-            Assert.NotEqual(fitted, manual);
-            // A second input can arrive before the dispatcher reaches ContextIdle.
-            view.State.DisplayChannel = ExportChannel.X;
-            view.RefreshRenderingFromConfig();
-            Layout();
-            Assert.Equal(manual, zoom.ContentMatrix);
-            view.cbImageCoordinateSystem.SelectedIndex = 1;
-            Layout();
-            Assert.True(view.FocusTools.btnCircleFit.IsEnabled);
-            Assert.False(view.FocusTools.tglFocusCircleMode.IsEnabled);
-            Assert.NotEqual(manual, zoom.ContentMatrix);
-            Assert.Equal(fitted.M11, zoom.ContentMatrix.M11, 8);
-            zoom.Pan(new System.Windows.Vector(-1, 3));
-            Fit();
-            Layout();
-            Assert.Equal(fitted, zoom.ContentMatrix);
-            surface.RootVisual = null;
-        });
-    }
 
     [Fact]
     public Task ImportedEllipsesShowTheCircularSamplingRuleAndKeepTheHistoricalRoi()

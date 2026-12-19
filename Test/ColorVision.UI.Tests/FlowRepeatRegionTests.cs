@@ -12,8 +12,6 @@ using ColorVision.Themes;
 using System.Reflection;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using Newtonsoft.Json;
 
@@ -92,63 +90,38 @@ public sealed class FlowRepeatRegionTests
                 input.Text = "12";
                 Assert.True(dialog.ValidateCount());
                 Assert.Equal(12, dialog.Count);
-                SaveImage(dialog, "repeat-count.png");
             }
             finally { dialog.Close(); }
 
-            using var editor = new STNodeEditor { EnableHistory = true, VisualTheme = STNodeVisualTheme.Light, ShowLocation = false, ShowCanvasDragLockButton = false };
+            using var editor = new STNodeEditor { EnableHistory = true };
             var nodes = Enumerable.Range(0, 3).Select(index => new ProbeNode { Left = 45 + index * 245, Top = 110 }).ToArray();
             foreach (ProbeNode node in nodes) { node.Create(); editor.Nodes.Add(node); }
-            nodes[0].Title = "L/BV相机"; nodes[1].Title = "发光区定位"; nodes[2].Title = "FOV计算";
             nodes[0].Output.ConnectOption(nodes[1].Input); nodes[1].Output.ConnectOption(nodes[2].Input);
             Repeat(nodes.Take(1), 10);
             Repeat(nodes.Skip(1), 3);
-            var window = new Window { Content = editor, Width = 820, Height = 360, Left = -16000, Top = -16000, ShowInTaskbar = false, ShowActivated = false };
-            try
-            {
-                window.Show();
-                window.UpdateLayout();
-                Assert.Equal(2, editor.GetNodeGroups().Length);
-                SaveImage(window, "repeat-regions.png");
-                using var menus = new FlowNodeContextMenuService(editor, new FlowExecutionNavigator(editor));
-                var menu = new ContextMenu();
-                typeof(FlowNodeContextMenuService).GetMethod("AddRepeatMenuItems", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(menus, new object?[] { menu.Items, nodes[0] });
-                MenuItem remove = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, FlowRepeatRegion.Text("取消重复框")));
-                remove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
-                Assert.Empty(nodes[0].RepeatRegionId);
-                Assert.Equal(3, editor.Nodes.Count);
-                Assert.Equal(1, nodes[0].Output.ConnectionCount);
-                editor.Undo();
-                Assert.Equal(2, editor.GetNodeGroups().Length);
-                nodes[0].Manual = true;
-                using var stopped = new RunAction();
-                nodes[0].Input.ReceiveData(stopped.Value);
-                for (int round = 1; round < 4; round++) nodes[0].Output.TransferData(nodes[0].Pending.Dequeue());
-                stopped.Value.FlowStatus = FlowStatus.Canceled;
-                stopped.Value.TryFinish();
-                using var completed = new RunAction();
-                nodes[1].Input.ReceiveData(completed.Value);
-                completed.Value.TryFinish();
-                Assert.Equal(STNodeGroupState.Stopped, ((ISTNodeGroupMember)nodes[0]).GroupState);
-                Assert.Equal(STNodeGroupState.Completed, ((ISTNodeGroupMember)nodes[1]).GroupState);
-                SaveImage(window, "repeat-region-states.png");
-            }
-            finally { window.Close(); }
+            Assert.Equal(2, editor.GetNodeGroups().Length);
+            using var menus = new FlowNodeContextMenuService(editor, new FlowExecutionNavigator(editor));
+            var menu = new ContextMenu();
+            typeof(FlowNodeContextMenuService).GetMethod("AddRepeatMenuItems", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(menus, new object?[] { menu.Items, nodes[0] });
+            MenuItem remove = menu.Items.OfType<MenuItem>().Single(item => Equals(item.Header, FlowRepeatRegion.Text("取消重复框")));
+            remove.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+            Assert.Empty(nodes[0].RepeatRegionId);
+            Assert.Equal(3, editor.Nodes.Count);
+            Assert.Equal(1, nodes[0].Output.ConnectionCount);
+            editor.Undo();
+            Assert.Equal(2, editor.GetNodeGroups().Length);
+            nodes[0].Manual = true;
+            using var stopped = new RunAction();
+            nodes[0].Input.ReceiveData(stopped.Value);
+            for (int round = 1; round < 4; round++) nodes[0].Output.TransferData(nodes[0].Pending.Dequeue());
+            stopped.Value.FlowStatus = FlowStatus.Canceled;
+            stopped.Value.TryFinish();
+            using var completed = new RunAction();
+            nodes[1].Input.ReceiveData(completed.Value);
+            completed.Value.TryFinish();
+            Assert.Equal(STNodeGroupState.Stopped, ((ISTNodeGroupMember)nodes[0]).GroupState);
+            Assert.Equal(STNodeGroupState.Completed, ((ISTNodeGroupMember)nodes[1]).GroupState);
         });
-    }
-
-    private static void SaveImage(Window window, string file)
-    {
-        window.UpdateLayout();
-        var content = (FrameworkElement)VisualTreeHelper.GetChild(window, 0);
-        var bitmap = new RenderTargetBitmap((int)content.ActualWidth, (int)content.ActualHeight, 96, 96, PixelFormats.Pbgra32);
-        bitmap.Render(content);
-        string directory = Path.Combine(AppContext.BaseDirectory, "editor-evidence");
-        Directory.CreateDirectory(directory);
-        using var stream = File.Create(Path.Combine(directory, file));
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        encoder.Save(stream);
     }
 
     [Theory]

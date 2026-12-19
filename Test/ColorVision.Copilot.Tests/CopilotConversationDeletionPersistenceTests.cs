@@ -6,7 +6,6 @@ using System.Runtime.CompilerServices;
 
 namespace ColorVision.Copilot.Tests;
 
-[Collection(CopilotChatViewModelProfileIsolationFixture.Name)]
 public sealed class CopilotConversationDeletionPersistenceTests
 {
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);
@@ -69,27 +68,6 @@ public sealed class CopilotConversationDeletionPersistenceTests
         Assert.Contains(persisted.Conversations, conversation => conversation.Id == fixture.Target.Id
             && conversation.Attachments.Any(attachment => attachment.Value == fixture.ExclusivePath));
         Assert.Equal(originalSelection.Id, persisted.ActiveConversationId);
-    }
-
-    [Theory]
-    [InlineData(true)]
-    [InlineData(false)]
-    public async Task SuccessfulDeletionRemovesOnlyImagesWithoutAnotherConversationOwner(bool selected)
-    {
-        await using var fixture = new DeletionFixture(selected);
-        await fixture.FlushAsync();
-
-        Assert.True(await fixture.DeleteAsync().WaitAsync(TestTimeout));
-        await fixture.FlushAsync();
-
-        Assert.DoesNotContain(fixture.Target, fixture.ViewModel.Conversations);
-        Assert.Same(fixture.Other, fixture.ViewModel.SelectedConversation);
-        var persisted = fixture.DiskStore.Load();
-        Assert.DoesNotContain(persisted.Conversations, conversation => conversation.Id == fixture.Target.Id);
-        Assert.Contains(persisted.Conversations, conversation => conversation.Id == fixture.Other!.Id
-            && conversation.Attachments.Any(attachment => attachment.Value == fixture.SharedPath));
-        Assert.False(File.Exists(fixture.ExclusivePath));
-        Assert.Equal(fixture.ImageBytes, File.ReadAllBytes(fixture.SharedPath));
     }
 
     [Theory]

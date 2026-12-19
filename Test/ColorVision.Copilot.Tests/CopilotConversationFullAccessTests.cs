@@ -7,7 +7,6 @@ using ColorVision.Solution;
 
 namespace ColorVision.Copilot.Tests;
 
-[Collection(CopilotChatViewModelProfileIsolationFixture.Name)]
 public sealed class CopilotConversationFullAccessTests
 {
     private static readonly string Workspace = Path.GetFullPath(Path.GetTempPath());

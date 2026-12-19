@@ -88,5 +88,4 @@ ActionType=Popup 且 factory 非空时走另一条分支：悬停两秒或点击
 
 主要实现是 `StatusBarManager.cs`、`StatusBarControl.xaml.cs` / `.xaml`；接口、metadata 与实际 provider 路径列在元数据中。修改某个 provider 时，同时核对该业务模块，而不是仅验证图标出现。
 
-
-`StatusBarLifetimeTests` 使用隔离目录和合成提供者，覆盖同目标多窗口、关闭和重新挂载、后注册类型、重复项和异常。真实 Socket、调度服务与设备状态需按业务模块单独验证。
+多窗口使用同一目标时，检查关闭一个窗口后其余窗口仍能更新，重新挂载不会重复订阅。真实 Socket、调度服务与设备状态需按业务模块单独验证。

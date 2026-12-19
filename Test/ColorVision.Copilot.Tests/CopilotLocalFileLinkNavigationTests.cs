@@ -8,7 +8,6 @@ using System.Windows.Threading;
 
 namespace ColorVision.Copilot.Tests;
 
-[Collection(CopilotChatViewModelProfileIsolationFixture.Name)]
 public sealed class CopilotLocalFileLinkNavigationTests
 {
     [Theory]

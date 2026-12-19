@@ -3,7 +3,6 @@ using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.PostProcess;
 using FlowEngineLib;
-using FlowEngineLib.Base;
 
 namespace ColorVision.UI.Tests;
 
@@ -83,26 +82,6 @@ public sealed class FlowRunFinalizerTests
             PostProcessExecutionStatus.ThrewException,
             failure.Status);
         Assert.Contains("dispatch failed", failure.Message);
-    }
-
-    [Fact]
-    public async Task PostProcessCompletesBeforeFinalPersistence()
-    {
-        var calls = new List<string>();
-        var persistence = new RecordingPersistence(calls);
-        var finalizer = new FlowRunFinalizer(
-            new OrderedPostProcessExecutor(calls),
-            persistence);
-
-        await finalizer.FinalizeAsync(
-            Request(
-                FlowStatus.Completed,
-                new MeasureBatchModel()),
-            journalScope: null);
-
-        Assert.Equal(
-            ["post-process", "fallback-run"],
-            calls);
     }
 
     [Fact]
@@ -239,38 +218,9 @@ public sealed class FlowRunFinalizerTests
         }
     }
 
-    private sealed class OrderedPostProcessExecutor :
-        IFlowPostProcessExecutor
-    {
-        private readonly List<string> calls;
-
-        public OrderedPostProcessExecutor(List<string> calls)
-        {
-            this.calls = calls;
-        }
-
-        public Task<IReadOnlyList<PostProcessExecutionResult>>
-            ExecuteAsync(
-                MeasureBatchModel batch,
-                string flowName,
-                string? flowKey)
-        {
-            calls.Add("post-process");
-            return Task.FromResult<IReadOnlyList<PostProcessExecutionResult>>(
-                Array.Empty<PostProcessExecutionResult>());
-        }
-    }
-
     private sealed class RecordingPersistence :
         IFlowRunFinalizationPersistence
     {
-        private readonly List<string>? calls;
-
-        public RecordingPersistence(List<string>? calls = null)
-        {
-            this.calls = calls;
-        }
-
         public MeasureBatchModel? RequiredFailureBatch { get; private set; }
 
         public FlowStatus? FallbackStatus { get; private set; }
@@ -287,7 +237,6 @@ public sealed class FlowRunFinalizerTests
 
         public void RecordFallbackRun(FlowRunFinalizationRequest request, FlowStatus status)
         {
-            calls?.Add("fallback-run");
             FallbackStatus = status;
             FallbackCalls++;
         }

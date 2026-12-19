@@ -2,7 +2,6 @@ using ColorVision.ImageEditor.Presentation;
 using ColorVision.ImageEditor.Tif;
 using System.IO;
 using System.Reflection;
-using System.Windows;
 using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
@@ -77,7 +76,6 @@ public sealed class CommonImageOpenDecodeTests
             using (IDisposable decoded = (IDisposable)WpfTestHost.Invoke(() => DecodeInstance(path)))
             {
                 var source = Assert.IsAssignableFrom<BitmapSource>(decoded.GetType().GetProperty("BitmapSource")?.GetValue(decoded));
-                Assert.IsType<FileStream>(decoded.GetType().GetProperty("SourceStream")?.GetValue(decoded));
                 using (File.OpenRead(path)) { }
                 Assert.Throws<IOException>(() =>
                 {

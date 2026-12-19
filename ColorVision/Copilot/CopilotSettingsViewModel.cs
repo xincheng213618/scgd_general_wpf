@@ -151,18 +151,11 @@ namespace ColorVision.Copilot
         internal CopilotSettingsViewModel(
             ConfigHandler configHandler,
             CopilotChatState? initialState,
-            CopilotModelConnectionDiagnostic? modelConnectionDiagnostic = null,
-            CopilotMcpToolProvider? externalMcpToolProvider = null,
-            HttpClient? mcpHttpClient = null,
-            Func<IReadOnlyList<string>>? findLocalCodexCandidates = null,
-            Func<IReadOnlyList<string>?, CancellationToken, Task<ICopilotCodexAppServer>>? connectLocalCodex = null)
+            CopilotMcpToolProvider? externalMcpToolProvider = null)
         {
             _configHandler = configHandler ?? throw new ArgumentNullException(nameof(configHandler));
-            _modelConnectionDiagnostic = modelConnectionDiagnostic ?? new CopilotModelConnectionDiagnostic();
+            _modelConnectionDiagnostic = new CopilotModelConnectionDiagnostic();
             _externalMcpToolProvider = externalMcpToolProvider ?? new CopilotMcpToolProvider();
-            _mcpConnectionHttpClient = mcpHttpClient ?? McpHttpClient;
-            _findLocalCodexCandidates = findLocalCodexCandidates ?? (() => CopilotCodexRuntimeLocator.FindCandidates());
-            _connectLocalCodex = connectLocalCodex ?? (async (candidates, token) => await CopilotCodexAppServer.ConnectAsync(token, candidates).ConfigureAwait(false));
             _config = _configHandler.GetRequiredService<CopilotConfig>();
             var config = _config;
             if (config.EnsureInitialized())

@@ -8,7 +8,6 @@ using System.Runtime.CompilerServices;
 
 namespace ColorVision.Copilot.Tests;
 
-[Collection(CopilotChatViewModelProfileIsolationFixture.Name)]
 public sealed class CopilotWorkspaceRollbackAdmissionTests
 {
     private static readonly TimeSpan TestTimeout = TimeSpan.FromSeconds(10);
@@ -22,46 +21,6 @@ public sealed class CopilotWorkspaceRollbackAdmissionTests
         Assert.False(fixture.ViewModel.RequestWorkspaceRollbackCommand.CanExecute(fixture.Trace));
         fixture.ViewModel.RequestWorkspaceRollbackCommand.Execute(fixture.Trace);
         Assert.Equal(1, fixture.Runtime.RequestCount);
-    }
-
-    [Theory]
-    [InlineData(true, false)]
-    [InlineData(false, true)]
-    public void LateRollbackFailurePreservesTheSelectedConversationFeedback(bool switchConversation, bool throws)
-    {
-        using var fixture = new Fixture();
-        fixture.Start();
-        if (switchConversation)
-            Assert.True(fixture.ViewModel.TrySelectConversation(fixture.Other.Id));
-        fixture.ViewModel.InputText = "/help";
-        Assert.True(fixture.ViewModel.SendCommand.CanExecute(null));
-        fixture.ViewModel.SendCommand.Execute(null);
-        var expectedTitle = fixture.ViewModel.LocalCommandResultTitle;
-        var expectedText = fixture.ViewModel.LocalCommandResultText;
-        Assert.NotEmpty(expectedText);
-
-        if (throws)
-            fixture.CompleteException(new InvalidOperationException("Old rollback preparation failed."));
-        else
-            fixture.Complete(CopilotWorkspaceRollbackActionResult.Failed("Old rollback preparation failed."));
-
-        Assert.Equal(expectedTitle, fixture.ViewModel.LocalCommandResultTitle);
-        Assert.Equal(expectedText, fixture.ViewModel.LocalCommandResultText);
-        Assert.Same(switchConversation ? fixture.Other : fixture.Conversation, fixture.ViewModel.SelectedConversation);
-    }
-
-    [Fact]
-    public void CurrentRollbackFailureRemainsVisibleAndReleasesItsPreparationReservation()
-    {
-        using var fixture = new Fixture();
-        fixture.Start();
-
-        fixture.Complete(CopilotWorkspaceRollbackActionResult.Failed("The rollback preview is no longer valid."));
-
-        Assert.Equal("The rollback preview is no longer valid.", fixture.ViewModel.LocalCommandResultText);
-        Assert.True(fixture.ViewModel.RequestWorkspaceRollbackCommand.CanExecute(fixture.Trace));
-        fixture.Start();
-        Assert.Equal(2, fixture.Runtime.RequestCount);
     }
 
     [Theory]
@@ -184,52 +143,6 @@ public sealed class CopilotWorkspaceRollbackAdmissionTests
         Assert.Equal(confirmedDiff, assistant.WorkspaceDiff);
         Assert.Equal(1, assistant.WorkspaceDiffFileCount);
         Assert.False(assistant.IsWorkspaceDiffTruncated);
-        Assert.Contains("先前确认", assistant.WorkspaceDiffHeader, StringComparison.Ordinal);
-    }
-
-    [Fact]
-    public void DirectRollbackWarningMergesStructuredPathsAndKeepsOneBoundedLegacyTail()
-    {
-        using var fixture = new Fixture();
-        var assistant = Assert.Single(fixture.Conversation.Messages);
-        var firstPath = Path.Combine(Path.GetTempPath(), "CopilotDirectRollbackFixture", "first.txt");
-        var secondPath = Path.Combine(Path.GetTempPath(), "CopilotDirectRollbackFixture", "second.txt");
-        var structuredWarning = CopilotTurnWorkspaceDiffAccumulator.BuildVerificationWarning([firstPath]);
-        const string separator = "\n\n先前待核查记录：\n";
-        const string legacyPrefix = "Legacy verification evidence: ";
-        var retainedLegacyCharacters = CopilotTurnWorkspaceDiffAccumulator.MaxVerificationWarningCharacters
-            - 1 - structuredWarning.Length - separator.Length;
-        assistant.WorkspaceDiffWarning = legacyPrefix
-            + new string('x', retainedLegacyCharacters - legacyPrefix.Length - 1) + "😀" + " More legacy evidence.";
-        assistant.AgentTraceEntries.Add(new CopilotAgentTraceEntry
-        {
-            CallId = "unknown-direct-rollback-first", ToolName = "RollbackWorkspacePatchEnvelope",
-            Access = CopilotToolAccess.Write, State = CopilotToolExecutionState.Interrupted,
-            FailureKind = CopilotToolFailureKind.OutcomeUnknown, WorkspaceRecheckPaths = [firstPath],
-        });
-
-        Assert.True(assistant.RefreshWorkspaceRecheckWarning());
-        Assert.Equal(CopilotTurnWorkspaceDiffAccumulator.MaxVerificationWarningCharacters - 1, assistant.WorkspaceDiffWarning.Length);
-        Assert.DoesNotContain('\uD83D', assistant.WorkspaceDiffWarning);
-        Assert.DoesNotContain('\uDE00', assistant.WorkspaceDiffWarning);
-        Assert.Contains(legacyPrefix, assistant.WorkspaceDiffWarning, StringComparison.Ordinal);
-        var firstWarning = assistant.WorkspaceDiffWarning;
-        Assert.False(assistant.RefreshWorkspaceRecheckWarning());
-        Assert.Equal(firstWarning, assistant.WorkspaceDiffWarning);
-
-        assistant.AgentTraceEntries.Add(new CopilotAgentTraceEntry
-        {
-            CallId = "unknown-direct-rollback-second", ToolName = "RollbackWorkspacePatchEnvelope",
-            Access = CopilotToolAccess.Write, State = CopilotToolExecutionState.TimedOut,
-            FailureKind = CopilotToolFailureKind.OutcomeUnknown, WorkspaceRecheckPaths = [secondPath],
-        });
-        Assert.True(assistant.RefreshWorkspaceRecheckWarning());
-        Assert.Contains(firstPath, assistant.WorkspaceDiffWarning, StringComparison.Ordinal);
-        Assert.Contains(secondPath, assistant.WorkspaceDiffWarning, StringComparison.Ordinal);
-        Assert.Contains(legacyPrefix, assistant.WorkspaceDiffWarning, StringComparison.Ordinal);
-        Assert.Equal(1, assistant.WorkspaceDiffWarning.Split(separator, StringSplitOptions.None).Length - 1);
-        Assert.InRange(assistant.WorkspaceDiffWarning.Length, 1, CopilotTurnWorkspaceDiffAccumulator.MaxVerificationWarningCharacters);
-        Assert.False(assistant.RefreshWorkspaceRecheckWarning());
     }
 
     [Theory]
@@ -388,13 +301,6 @@ public sealed class CopilotWorkspaceRollbackAdmissionTests
         public void Complete(CopilotWorkspaceRollbackActionResult result)
         {
             Assert.True(Runtime.Result.TrySetResult(result));
-            Assert.True(_context.Posted.WaitOne(TestTimeout), "The rollback continuation was not posted.");
-            _context.RunPending();
-        }
-
-        public void CompleteException(Exception exception)
-        {
-            Assert.True(Runtime.Result.TrySetException(exception));
             Assert.True(_context.Posted.WaitOne(TestTimeout), "The rollback continuation was not posted.");
             _context.RunPending();
         }

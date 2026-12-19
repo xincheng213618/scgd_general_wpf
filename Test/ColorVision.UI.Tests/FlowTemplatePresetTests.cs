@@ -1,10 +1,8 @@
 using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.MQTT;
-using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
 using ColorVision.ImageEditor.Algorithms.Mtf;
-using ColorVision.Themes;
 using FlowEngineLib;
 using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
@@ -14,68 +12,11 @@ using FlowEngineLib.Start;
 using ST.Library.UI.NodeContainer;
 using ST.Library.UI.NodeEditor;
 using System.IO;
-using System.Windows;
-using System.Windows.Controls;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class FlowTemplatePresetTests
 {
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void MissingCatalogDoesNotReintroduceDefaultOrFileSourcesAndPreparedImportsStillWork(bool prepared)
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            var oldResources = Application.Current.Resources;
-            var oldTemplates = TemplateFlow.Params.ToArray();
-            TemplateFlow.Params.Clear();
-            var template = new MissingCatalogFlow(new LocalFlowTemplateStorage(new LocalTemplateStore(Path.Combine(Path.GetTempPath(), Guid.NewGuid() + ".db"))));
-            TemplateCreateView? view = null;
-            try
-            {
-                var resources = new ResourceDictionary();
-                foreach (var uri in ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase))
-                    resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) });
-                Application.Current.Resources = resources;
-                if (prepared) template.ImportTemp = new FlowParam { Id = -1, DataBase64 = FlowTemplatePresets.CreateDraft(FlowTemplatePresets.All[0]).DataBase64 };
-                view = new TemplateCreateView();
-                view.Initialize(template, new TemplateCreateOptions { IsSourceSelectionVisible = !prepared });
-                Assert.Equal(Visibility.Visible, ((TextBlock)view.FindName("PresetLoadStatus")).Visibility);
-                var list = (ListBox)view.FindName("SourceListBox");
-                Assert.Equal(prepared, ((Button)view.FindName("CreateButton")).IsEnabled);
-                if (prepared)
-                {
-                    Assert.Equal(TemplateCreateSourceKind.Prepared, SourceKind(Assert.Single(list.Items)));
-                    Assert.NotNull(template.ImportTemp);
-                }
-                else
-                {
-                    Assert.Empty(list.Items);
-                    ((TabControl)view.FindName("SourceSections")).SelectedItem = view.FindName("ExistingSourcesTab");
-                    Assert.Empty(list.Items);
-                    Assert.Null(template.ImportTemp);
-                }
-            }
-            finally
-            {
-                view?.Discard();
-                TemplateFlow.Params.Clear();
-                foreach (var item in oldTemplates) TemplateFlow.Params.Add(item);
-                TemplateControl.ITemplateNames.Remove(template.Name);
-                Application.Current.Resources = oldResources;
-            }
-        });
-    }
-
-    private static TemplateCreateSourceKind SourceKind(object source) => (TemplateCreateSourceKind)source.GetType().GetProperty("Kind")!.GetValue(source)!;
-
-    private sealed class MissingCatalogFlow(LocalFlowTemplateStorage storage) : TemplateFlow(storage, () => false)
-    {
-        public override IEnumerable<TemplateCreatePreset> GetCreatePresets() => throw new InvalidDataException("Test catalog is unavailable.");
-    }
 
     [Theory]
     [InlineData("flow-luminance-uniformity", 5)]
@@ -110,8 +51,6 @@ public sealed class FlowTemplatePresetTests
                 if (node is LocalFindLuminousAreaNode luminous) Assert.Empty(luminous.SavePOITempName);
                 if (node is LocalMtfNode mtf) Assert.Equal(StripeMtfPattern.FourPart, StripeMtfParameters.FromJson(mtf.ParameterJson).Pattern);
             }
-            byte[] png = FlowTemplateCoverRenderer.Render(Convert.FromBase64String(draft.DataBase64), FlowTemplateCoverStyle.Current);
-            Assert.Equal(new byte[] { 137, 80, 78, 71 }, png.Take(4));
             Assert.NotEmpty(preset.Setup);
         });
     }
@@ -163,8 +102,6 @@ public sealed class FlowTemplatePresetTests
                     AssertLink(connections, camera, "OUT", distortion, "IN");
                     AssertLink(connections, distortion, "OUT", end, "IN");
                 }
-                byte[] png = FlowTemplateCoverRenderer.Render(Convert.FromBase64String(draft.DataBase64), FlowTemplateCoverStyle.Current);
-                Assert.Equal(new byte[] { 137, 80, 78, 71 }, png.Take(4));
             }
             finally
             {

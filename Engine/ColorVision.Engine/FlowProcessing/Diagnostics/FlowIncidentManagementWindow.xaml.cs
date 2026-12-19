@@ -17,7 +17,6 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         private readonly Func<FlowIncidentDetail, bool>? focusFlowNode;
         private readonly bool autoLoad;
         private readonly Func<long, Task<FlowIncidentDetail>>? detailLoader;
-        private readonly Action<string, Exception>? reportError;
         private FlowIncidentService? service;
         private FlowIncidentQuery? appliedQuery;
         private FlowIncidentPage? currentPage;
@@ -32,13 +31,11 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         internal FlowIncidentManagementWindow(
             Func<FlowIncidentDetail, bool>? focusFlowNode = null,
             bool autoLoad = true,
-            Func<long, Task<FlowIncidentDetail>>? detailLoader = null,
-            Action<string, Exception>? reportError = null)
+            Func<long, Task<FlowIncidentDetail>>? detailLoader = null)
         {
             this.focusFlowNode = focusFlowNode;
             this.autoLoad = autoLoad;
             this.detailLoader = detailLoader;
-            this.reportError = reportError;
             InitializeComponent();
             Loaded += Window_Loaded;
             this.ApplyCaption();
@@ -497,12 +494,6 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         private void ShowError(string title, Exception ex)
         {
-            if (reportError != null)
-            {
-                reportError(title, ex);
-                return;
-            }
-
             MessageBox.Show(
                 this,
                 ex.Message,

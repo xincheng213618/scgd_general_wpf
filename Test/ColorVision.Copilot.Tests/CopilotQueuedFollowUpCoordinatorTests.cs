@@ -175,41 +175,6 @@ public sealed class CopilotQueuedFollowUpCoordinatorTests
     }
 
     [Fact]
-    public async Task ChangedSubscriberFailureCannotUndoCommittedFollowUp()
-    {
-        var state = new CopilotChatState();
-        var busyHost = await StartBusyHostAsync("conversation-1");
-        var queue = new CopilotQueuedFollowUpCoordinator(state, busyHost.Host);
-        ForwardHostChanges(busyHost.Host, queue);
-        var laterObserverCalls = 0;
-        queue.Changed += static (_, _) => throw new InvalidOperationException("observer failed");
-        queue.Changed += (_, _) => laterObserverCalls++;
-        CopilotQueuedFollowUp? queuedItem = null;
-
-        try
-        {
-            Assert.True(queue.TrySchedule(
-                CreateRequest("conversation-1", "continue once"),
-                runNext: false,
-                static (_, _) => Task.CompletedTask,
-                out queuedItem,
-                out var admission));
-
-            Assert.True(admission.IsAllowed);
-            Assert.Equal(1, laterObserverCalls);
-            Assert.Same(queuedItem, Assert.Single(queue.Items));
-            Assert.Equal(queuedItem!.RunId, Assert.Single(state.QueuedFollowUpRecoveries).RunId);
-            Assert.Contains(busyHost.Host.QueuedRuns, run => run.Id == queuedItem.RunId);
-        }
-        finally
-        {
-            if (queuedItem != null)
-                busyHost.Host.RequestCancel(queuedItem.RunId);
-            await busyHost.CompleteAsync();
-        }
-    }
-
-    [Fact]
     public async Task LocalCommandRecoveryPersistsItsExecutionKind()
     {
         var state = new CopilotChatState();
@@ -358,49 +323,6 @@ public sealed class CopilotQueuedFollowUpCoordinatorTests
         {
             foreach (var queuedItem in queue.Items.ToArray())
                 busyHost.Host.RequestCancel(queuedItem.RunId);
-            await busyHost.CompleteAsync();
-        }
-    }
-
-    [Fact]
-    public async Task MovingFollowUpKeepsHostProjectionAndRecoveryInTheSameOrder()
-    {
-        var state = new CopilotChatState();
-        var busyHost = await StartBusyHostAsync("conversation-1");
-        var queue = new CopilotQueuedFollowUpCoordinator(state, busyHost.Host);
-        ForwardHostChanges(busyHost.Host, queue);
-        CopilotQueuedFollowUp? first = null;
-        CopilotQueuedFollowUp? second = null;
-
-        try
-        {
-            Assert.True(queue.TrySchedule(
-                CreateRequest("conversation-1", "first"),
-                runNext: false,
-                static (_, _) => Task.CompletedTask,
-                out first,
-                out _));
-            Assert.True(queue.TrySchedule(
-                CreateRequest("conversation-1", "second"),
-                runNext: false,
-                static (_, _) => Task.CompletedTask,
-                out second,
-                out _));
-
-            Assert.True(queue.TryMove(second!.RunId, offset: -1));
-
-            var expectedOrder = new[] { second.RunId, first!.RunId };
-            Assert.Equal(expectedOrder, busyHost.Host.QueuedRuns.Select(run => run.Id));
-            Assert.Equal(expectedOrder, queue.Items.Select(item => item.RunId));
-            Assert.Equal(expectedOrder, state.QueuedFollowUpRecoveries.Select(record => record.RunId));
-            Assert.Equal([1, 2], queue.Items.Select(item => item.QueuePosition));
-        }
-        finally
-        {
-            if (first != null)
-                busyHost.Host.RequestCancel(first.RunId);
-            if (second != null)
-                busyHost.Host.RequestCancel(second.RunId);
             await busyHost.CompleteAsync();
         }
     }

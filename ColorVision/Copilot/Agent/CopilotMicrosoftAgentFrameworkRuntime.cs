@@ -47,8 +47,6 @@ namespace ColorVision.Copilot
         private bool _isFrameworkApprovalPending;
         private readonly object _steeringSyncRoot = new();
         private ActiveSteeringContext? _activeSteeringContext;
-        private readonly Func<string?, IReadOnlyList<CopilotBackgroundShellCommandSnapshot>>
-            _backgroundShellCommandSnapshotProvider;
 
         public CopilotMicrosoftAgentFrameworkRuntime(CopilotToolRegistry toolRegistry, CopilotAgentContextBuilder contextBuilder)
             : this(toolRegistry, contextBuilder, new CopilotToolExecutor(), CreateChatClient)
@@ -110,8 +108,6 @@ namespace ColorVision.Copilot
             CopilotAgentSkillUsageStore? skillUsageStore,
             ICopilotAutomaticApprovalReviewer automaticApprovalReviewer,
             CopilotAutomaticApprovalOverrideStore? automaticApprovalOverrideStore = null,
-            Func<string?, IReadOnlyList<CopilotBackgroundShellCommandSnapshot>>?
-                backgroundShellCommandSnapshotProvider = null,
             Func<AIAgent, AIAgent>? decorateHarnessAgent = null)
         {
             _toolRegistry = toolRegistry ?? throw new ArgumentNullException(nameof(toolRegistry));
@@ -127,10 +123,6 @@ namespace ColorVision.Copilot
                 ?? throw new ArgumentNullException(nameof(automaticApprovalReviewer));
             _automaticApprovalOverrideStore = automaticApprovalOverrideStore
                 ?? CopilotAutomaticApprovalOverrideStore.Shared;
-            _backgroundShellCommandSnapshotProvider =
-                backgroundShellCommandSnapshotProvider
-                ?? (conversationId => CopilotBackgroundShellCommandRegistry.Shared
-                    .GetSnapshots(conversationId));
         }
 
 

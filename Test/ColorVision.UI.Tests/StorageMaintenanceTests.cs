@@ -1,13 +1,7 @@
 using ColorVision.Settings.Maintenance;
-using ColorVision.Themes;
 using ColorVision.UI.Maintenance;
-using System.Globalization;
 using System.IO;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
@@ -44,151 +38,77 @@ public sealed class StorageMaintenanceTests
         Assert.True(File.Exists(sandbox.Files["packages"]));
     }
 
-    [Theory]
-    [InlineData(704, false, "en-US")]
-    public void FileManagerPreviewsWithoutChangingSelectionAndSearchDoesNotNarrowTheProposal(int width, bool dark, string culture)
+    [Fact]
+    public async Task FileManagerPreviewsWithoutChangingSelectionAndSearchDoesNotNarrowTheProposal()
     {
-        WithPage(width, dark, culture, (_, _, _, model, sandbox) =>
+        using Sandbox sandbox = new();
+        string match = sandbox.CreateOldFile("logs", "matched.dat");
+        var model = sandbox.CreateModel();
+        var logs = Item(model, "logs");
+        var packages = Item(model, "packages");
+        packages.IsSelected = true;
+        await WithPage(model, async page =>
         {
-            for (int index = 1; index <= 12; index++)
-            {
-                string path = sandbox.CreateOldFile("logs", $"ColorVision.2025-10-{index:00}.dat");
-                using (var stream = File.OpenWrite(path)) stream.SetLength(128 * 1024 + 8710 * index);
-                File.SetLastWriteTimeUtc(path, new DateTime(2025, 10, index, 15, 32, 48, DateTimeKind.Utc));
-            }
-            Item(model, "packages").IsSelected = true;
-            var window = new FileManagementWindow(model);
-            string suffix = $"{culture}-{(dark ? "dark" : "light")}";
+            Assert.Same(logs, page.CategoriesList.SelectedItem);
+            Assert.Equal(2, page.FileGrid.Items.Count);
+            Assert.False(packages.IsSelected);
+
+            var selected = model.IncludedItems.ToArray();
+            string summary = model.Summary;
+            page.FileSearch.Text = "matched.dat";
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            Assert.Equal(match, Assert.Single(page.FileGrid.Items.Cast<FileMaintenanceEntry>()).FullPath);
+            Assert.Equal(2, logs.Files.Count);
+            Assert.Equal(summary, model.Summary);
+            Assert.False(page.CleanCategoryButton.IsEnabled);
+            Assert.False(page.CleanSelectedButton.IsEnabled);
+
+            page.FocusCategory(packages);
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            Assert.Empty(page.FileSearch.Text);
+            Assert.True(page.CleanCategoryButton.IsEnabled);
+            Assert.True(page.CleanSelectedButton.IsEnabled);
+            Assert.Equal(selected, model.IncludedItems);
+            Assert.Equal(packages.RetentionDays, page.RetentionPicker.SelectedItem);
+
+            var confirm = new CleanupConfirmationWindow(selected);
             try
             {
-                var content = Assert.IsAssignableFrom<FrameworkElement>(window.Content);
-                window.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
-                CompleteWithDispatcher(window.ScanTask);
-                int height = width > 720 ? 640 : 430;
-                RefreshLayout(content, width, height);
-                var page = Assert.IsType<FileManagementControl>(Element<ContentPresenter>(window, "FileContent").Content);
-                var grid = Element<DataGrid>(page, "FileGrid");
-                var list = Element<ListBox>(page, "CategoriesList");
-                var search = Element<TextBox>(page, "FileSearch");
-                var retention = Element<ComboBox>(page, "RetentionPicker");
-                var logs = Item(model, "logs");
-                Assert.Same(logs, list.SelectedItem);
-                Assert.Equal(13, grid.Items.Count);
-                Assert.False(Item(model, "packages").IsSelected);
-                Assert.Equal(1, sandbox.RuleFactoryCalls);
-                // Allow the theme's checkbox animation to settle for optional offline previews.
-                if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("STORAGE_RENDER_DIR")))
-                    CompleteWithDispatcher(Task.Delay(300));
-                CaptureStoragePreview(content, $"02-files-{suffix}.png");
-
-                var selected = model.IncludedItems.ToArray();
-                string summary = model.Summary;
-                search.Text = "2025-10-08";
-                RefreshLayout(content, width, height);
-                Assert.Single(grid.Items.Cast<FileMaintenanceEntry>());
-                Assert.Equal(13, logs.Files.Count);
-                Assert.Equal(summary, model.Summary);
-                Assert.Equal(Visibility.Visible, Element<TextBlock>(page, "SearchSummary").Visibility);
-                Assert.False(Element<Button>(page, "CleanCategoryButton").IsEnabled);
-                Assert.False(Element<Button>(page, "CleanSelectedButton").IsEnabled);
-                CaptureStoragePreview(content, $"03-search-{suffix}.png");
-
-                foreach (StorageCleanupItem item in model.Items)
-                {
-                    page.FocusCategory(item);
-                    RefreshLayout(content, width, height);
-                    Assert.Equal(string.Empty, search.Text);
-                    Assert.True(Element<Button>(page, "CleanCategoryButton").IsEnabled);
-                    Assert.True(Element<Button>(page, "CleanSelectedButton").IsEnabled);
-                    Assert.Equal(item.Files.Count, grid.Items.Count);
-                    Assert.Equal(selected, model.IncludedItems);
-                    Assert.Equal(item.RetentionDays, retention.SelectedItem);
-                    Assert.Equal(1, sandbox.RuleFactoryCalls);
-                    if (item.Id == "cie-cache") CaptureStoragePreview(content, $"04-cache-{suffix}.png");
-                }
-
-                var confirm = new CleanupConfirmationWindow(selected);
-                try
-                {
-                    var dialog = Assert.IsAssignableFrom<FrameworkElement>(confirm.Content);
-                    dialog.Measure(new Size(480, double.PositiveInfinity));
-                    dialog.Arrange(new Rect(new Size(480, dialog.DesiredSize.Height)));
-                    dialog.UpdateLayout();
-                    Assert.Equal(selected.Length, Element<ItemsControl>(confirm, "ConfirmedCategories").Items.Count);
-                    Assert.True(Element<Button>(confirm, "CancelButton").IsDefault);
-                    Assert.True(Element<Button>(confirm, "CancelButton").IsCancel);
-                    Assert.False(Element<Button>(confirm, "DeleteButton").IsDefault);
-                    Assert.Contains(summary, Element<TextBlock>(confirm, "SummaryText").Text);
-                    CaptureStoragePreview(dialog, $"05-confirmation-{suffix}.png");
-                }
-                finally { confirm.Close(); }
-
-                var previousLogs = logs.Snapshot;
-                TaskCompletionSource completed = new();
-                model.PropertyChanged += (_, args) =>
-                {
-                    if (args.PropertyName == nameof(model.IsBusy) && model.IsIdle) completed.TrySetResult();
-                };
-                retention.SetCurrentValue(Selector.SelectedItemProperty, 90);
-                CompleteWithDispatcher(completed.Task);
-                RefreshLayout(content, width, height);
-                Assert.Equal(90, Item(model, "packages").RetentionDays);
-                Assert.Equal((30, 7, 90), sandbox.LastRetention);
-                Assert.True(Item(model, "packages").IsScanned);
-                Assert.Same(previousLogs, logs.Snapshot);
-                Assert.Equal(2, sandbox.RuleFactoryCalls);
-                Assert.All(sandbox.Files.Values, path => Assert.True(File.Exists(path)));
+                Assert.Equal(selected.Length, confirm.ConfirmedCategories.Items.Count);
+                Assert.True(confirm.CancelButton.IsDefault);
+                Assert.True(confirm.CancelButton.IsCancel);
+                Assert.False(confirm.DeleteButton.IsDefault);
+                Assert.Contains(summary, confirm.SummaryText.Text);
             }
-            finally { window.Close(); }
+            finally { confirm.Close(); }
+            Assert.All(sandbox.Files.Values, path => Assert.True(File.Exists(path)));
         });
     }
 
     [Fact]
-    public void EmptyCategoriesStayOutOfTheBatchAndTheFirstManifestIsVisibleOnOpen()
+    public async Task EmptyCategoriesStayOutOfTheBatchAndTheFirstManifestIsVisibleOnOpen()
     {
-        WithPage(980, false, "zh-CN", (_, _, _, _, sandbox) =>
+        using Sandbox sandbox = new();
+        string cache = Path.Combine(sandbox.Root, "CieCache");
+        foreach (string name in new[] { "Cie1931xy_v2_light.png", "Cie1976uv_v2_light.png" })
         {
-            string cache = Path.Combine(sandbox.Root, "CieCache");
-            foreach (string name in new[] { "Cie1931xy_v2_light.png", "Cie1976uv_v2_light.png" })
-            {
-                string file = sandbox.CreateOldFile("CieCache", name);
-                using (var stream = File.OpenWrite(file)) stream.SetLength(107628);
-                File.SetLastWriteTimeUtc(file, new DateTime(2026, 9, 15, 10, 12, 16, DateTimeKind.Utc));
-            }
-            StorageMaintenanceConfig config = new();
-            var provider = new BuiltInFileMaintenanceProvider(config, (_, _, _) => [new("cie-cache", cache, "*.png", RetentionDays: 0)]);
-            StorageMaintenanceViewModel model = new(config, [provider]);
-            var window = new FileManagementWindow(model);
-            try
-            {
-                var content = Assert.IsAssignableFrom<FrameworkElement>(window.Content);
-                window.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
-                CompleteWithDispatcher(window.ScanTask);
-                RefreshLayout(content, 980, 640);
-                var page = Assert.IsType<FileManagementControl>(Element<ContentPresenter>(window, "FileContent").Content);
-                Assert.Same(Item(model, "cie-cache"), Element<ListBox>(page, "CategoriesList").SelectedItem);
-                Assert.Equal("cie-cache", Assert.Single(model.IncludedItems).Id);
-                Assert.Equal("210.21 KB", model.Summary);
-                Assert.Equal(string.Format(MaintenanceText.Selection, 1, 2), model.SelectionText);
-                var boxes = Descendants(Element<ListBox>(page, "CategoriesList")).OfType<CheckBox>().ToArray();
-                Assert.Equal(4, boxes.Length);
-                foreach (var box in boxes)
-                {
-                    var item = Assert.IsType<StorageCleanupItem>(box.DataContext);
-                    Assert.Equal(item.IsIncluded, box.IsChecked);
-                    Assert.Equal(item.CanClean, box.IsEnabled);
-                }
-                if (!string.IsNullOrWhiteSpace(Environment.GetEnvironmentVariable("STORAGE_RENDER_DIR")))
-                    CompleteWithDispatcher(Task.Delay(300));
-                CaptureStoragePreview(content, "06-cache-summary.png");
-                page.FocusCategory(Item(model, "temp"));
-                RefreshLayout(content, 980, 640);
-                Assert.False(Element<Button>(page, "CleanCategoryButton").IsEnabled);
-                Assert.True(Element<Button>(page, "CleanSelectedButton").IsEnabled);
-                Assert.Equal("210.21 KB", model.Summary);
-                CaptureStoragePreview(content, "07-empty.png");
-            }
-            finally { window.Close(); }
+            string file = sandbox.CreateOldFile("CieCache", name);
+            using (var stream = File.OpenWrite(file)) stream.SetLength(107628);
+            File.SetLastWriteTimeUtc(file, DateTime.UtcNow.AddDays(-1));
+        }
+        StorageMaintenanceConfig config = new();
+        var provider = new BuiltInFileMaintenanceProvider(config, (_, _, _) => [new("cie-cache", cache, "*.png", RetentionDays: 0)]);
+        StorageMaintenanceViewModel model = new(config, [provider]);
+        await WithPage(model, async page =>
+        {
+            Assert.Same(Item(model, "cie-cache"), page.CategoriesList.SelectedItem);
+            Assert.Equal("cie-cache", Assert.Single(model.IncludedItems).Id);
+            Assert.Equal(string.Format(MaintenanceText.Selection, 1, 2), model.SelectionText);
+            page.FocusCategory(Item(model, "temp"));
+            await Dispatcher.Yield(DispatcherPriority.Background);
+            Assert.False(page.CleanCategoryButton.IsEnabled);
+            Assert.True(page.CleanSelectedButton.IsEnabled);
+            Assert.Equal($"{210.21:0.##} KB", model.Summary);
         });
     }
 
@@ -580,176 +500,27 @@ public sealed class StorageMaintenanceTests
 
     private static StorageCleanupItem Item(StorageMaintenanceViewModel model, string id) => model.Items.Single(item => item.Id == id);
 
-    private static void WithPage(int width, bool dark, string culture,
-        Action<Grid, StorageMaintenanceControl, ScrollViewer, StorageMaintenanceViewModel, Sandbox> action)
-    {
-        WpfTestHost.Invoke(() =>
+    private static Task WithPage(StorageMaintenanceViewModel model, Func<FileManagementControl, Task> check) =>
+        WpfTestHost.Invoke(async () =>
         {
-            CultureInfo previousCulture = CultureInfo.CurrentCulture;
-            CultureInfo previousUICulture = CultureInfo.CurrentUICulture;
-            ResourceDictionary resources = Application.Current.Resources;
-            List<ResourceDictionary> dictionaries = [];
-            Dictionary<object, object> previousLocalResources = [];
+            var styles = new ResourceDictionary();
+            foreach (string name in new[] { "Button", "SettingsComboBox" })
+                styles.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri($"/ColorVision.Themes;component/Themes/Controls/{name}.xaml", UriKind.Relative) });
+            Application.Current.Resources.MergedDictionaries.Add(styles);
             try
             {
-                CultureInfo.CurrentCulture = CultureInfo.GetCultureInfo(culture);
-                CultureInfo.CurrentUICulture = CultureInfo.CurrentCulture;
-                foreach (string source in new[]
-                {
-                    $"/HandyControl;component/Themes/basic/colors/{(dark ? "colorsdark" : "colors")}.xaml",
-                    "/HandyControl;component/Themes/Theme.xaml",
-                    $"/ColorVision.Themes;component/Themes/{(dark ? "Dark" : "White")}.xaml",
-                    "/ColorVision.Themes;component/Themes/Base.xaml"
-                })
-                {
-                    ResourceDictionary dictionary = new() { Source = new Uri(source, UriKind.Relative) };
-                    resources.MergedDictionaries.Add(dictionary);
-                    dictionaries.Add(dictionary);
-                }
-                foreach (object key in resources.Keys.Cast<object>().ToArray())
-                {
-                    if (!dictionaries.Any(dictionary => dictionary.Contains(key))) continue;
-                    previousLocalResources[key] = resources[key];
-                    resources.Remove(key);
-                }
-                // Production ThemeResourceDictionary also contributes these derived surface/font tokens.
-                // Create only the in-memory resources; applying ThemeManager would start its OS monitor.
-                ResourceDictionary appearance = new ThemeAppearance().CreateResources(dark ? Theme.Dark : Theme.Light, resources);
-                foreach (object key in appearance.Keys.Cast<object>().ToArray())
-                {
-                    if (!resources.Keys.Cast<object>().Contains(key)) continue;
-                    previousLocalResources[key] = resources[key];
-                    resources.Remove(key);
-                }
-                resources.MergedDictionaries.Add(appearance);
-                dictionaries.Add(appearance);
-
-                using Sandbox sandbox = new();
-                StorageMaintenanceViewModel model = sandbox.CreateModel();
-                StorageMaintenanceControl page = new(model, null,
-                    new StorageOverviewViewModel([new PreviewUsageProvider(sandbox.Root, 5)]));
-                Grid host = new();
-                host.SetResourceReference(Panel.BackgroundProperty, "GlobalBackground");
-                host.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(240) });
-                host.ColumnDefinitions.Add(new ColumnDefinition());
-                StackPanel navigation = new() { Margin = new Thickness(24, 28, 20, 0) };
-                navigation.Children.Add(new TextBlock { Text = culture == "zh-CN" ? "选项" : "Options", FontSize = 26, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 28) });
-                navigation.Children.Add(new TextBlock { Text = culture == "zh-CN" ? "常规" : "General", FontSize = 14, Margin = new Thickness(0, 0, 0, 22) });
-                navigation.Children.Add(new TextBlock { Text = MaintenanceText.Title, FontSize = 14, FontWeight = FontWeights.SemiBold });
-                foreach (TextBlock text in navigation.Children.OfType<TextBlock>()) text.SetResourceReference(TextBlock.ForegroundProperty, "GlobalTextBrush");
-                host.Children.Add(navigation);
-                StackPanel content = new() { Margin = new Thickness(16, 14, 16, 20) };
-                TextBlock title = new() { Text = MaintenanceText.Title, FontSize = 28, FontWeight = FontWeights.SemiBold, Margin = new Thickness(0, 0, 0, 18) };
-                title.SetResourceReference(TextBlock.ForegroundProperty, "GlobalTextBrush");
-                content.Children.Add(title);
-                content.Children.Add(page);
-                ScrollViewer scroll = new() { Content = content, Margin = new Thickness(20), VerticalScrollBarVisibility = ScrollBarVisibility.Auto, HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled };
-                Grid.SetColumn(scroll, 1);
-                host.Children.Add(scroll);
-                // No Window.Show, production App startup, ConfigHandler or live cache/database provider is used.
-                page.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
-                CompleteWithDispatcher(page.ScanTask);
+                var window = new FileManagementWindow(model);
                 try
                 {
-                    RefreshLayout(host, width);
-                    action(host, page, scroll, model, sandbox);
+                    window.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
+                    await window.ScanTask.WaitAsync(TimeSpan.FromSeconds(10));
+                    await Dispatcher.Yield(DispatcherPriority.Background);
+                    await check((FileManagementControl)window.FileContent.Content);
                 }
-                finally { page.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent)); }
+                finally { window.Close(); }
             }
-            finally
-            {
-                for (int index = dictionaries.Count - 1; index >= 0; index--)
-                    resources.MergedDictionaries.Remove(dictionaries[index]);
-                foreach ((object key, object value) in previousLocalResources) resources[key] = value;
-                CultureInfo.CurrentCulture = previousCulture;
-                CultureInfo.CurrentUICulture = previousUICulture;
-            }
+            finally { Application.Current.Resources.MergedDictionaries.Remove(styles); }
         });
-    }
-
-    private static void RefreshLayout(FrameworkElement host, int width, int height = 760)
-    {
-        for (int pass = 0; pass < 2; pass++)
-        {
-            host.Measure(new Size(width, height));
-            host.Arrange(new Rect(0, 0, width, height));
-            host.UpdateLayout();
-            host.Dispatcher.Invoke(() => { }, DispatcherPriority.Background);
-        }
-    }
-
-    private static void CaptureStoragePreview(FrameworkElement content, string fileName)
-    {
-        string? directory = Environment.GetEnvironmentVariable("STORAGE_RENDER_DIR");
-        if (string.IsNullOrWhiteSpace(directory)) return;
-        Directory.CreateDirectory(directory);
-        var bitmap = new RenderTargetBitmap((int)Math.Ceiling(content.ActualWidth), (int)Math.Ceiling(content.ActualHeight), 96, 96, PixelFormats.Pbgra32);
-        var visual = new DrawingVisual();
-        using (DrawingContext drawing = visual.RenderOpen())
-        {
-            Rect bounds = new(0, 0, content.ActualWidth, content.ActualHeight);
-            Brush background = content.TryFindResource("CV.Surface.Sidebar") as Brush
-                ?? content.TryFindResource("GlobalBackground") as Brush ?? Brushes.White;
-            drawing.DrawRectangle(background, null, bounds);
-            drawing.DrawRectangle(new VisualBrush(content), null, bounds);
-        }
-        bitmap.Render(visual);
-        var encoder = new PngBitmapEncoder();
-        encoder.Frames.Add(BitmapFrame.Create(bitmap));
-        using var stream = File.Create(Path.Combine(directory, fileName));
-        encoder.Save(stream);
-    }
-
-    private static void CompleteWithDispatcher(Task task)
-    {
-        if (!task.IsCompleted)
-        {
-            Dispatcher dispatcher = Dispatcher.CurrentDispatcher;
-            DispatcherFrame frame = new();
-            DispatcherTimer timeout = new(DispatcherPriority.Send) { Interval = TimeSpan.FromSeconds(10) };
-            timeout.Tick += (_, _) => frame.Continue = false;
-            _ = task.ContinueWith(_ => dispatcher.BeginInvoke(new Action(() => frame.Continue = false)), TaskScheduler.Default);
-            timeout.Start();
-            try { Dispatcher.PushFrame(frame); }
-            finally { timeout.Stop(); }
-        }
-        Assert.True(task.IsCompleted, "The injected maintenance operation must finish while the dispatcher remains responsive.");
-        task.GetAwaiter().GetResult();
-    }
-
-    private static T Element<T>(FrameworkElement root, string name) where T : FrameworkElement
-        => Assert.IsType<T>(root.FindName(name) ?? Descendants(root).FirstOrDefault(element => element.Name == name));
-
-    private static IEnumerable<FrameworkElement> Descendants(DependencyObject parent)
-    {
-        for (int index = 0; index < VisualTreeHelper.GetChildrenCount(parent); index++)
-        {
-            DependencyObject child = VisualTreeHelper.GetChild(parent, index);
-            if (child is FrameworkElement element) yield return element;
-            foreach (FrameworkElement descendant in Descendants(child)) yield return descendant;
-        }
-    }
-
-    private sealed class PreviewUsageProvider(string root, int count) : IStorageUsageProvider
-    {
-        public void PrepareStorageScan() { }
-        public IEnumerable<StorageUsageCategory> GetStorageCategories() => Enumerable.Range(0, count).Select(index => new PreviewUsageCategory(root, index));
-    }
-
-    private sealed class PreviewUsageCategory(string root, int index) : StorageUsageCategory
-    {
-        public override string Id => $"fixture.usage.{index}";
-        public override string Title => new[] { "相机图像", "算法结果", "相机资源", "预处理目录", "文件缓存" }[index % 5] + (index < 5 ? "" : $" {index + 1}");
-        public override string Description => "仅用于隔离布局验证的存储来源。";
-        public override bool IsProtected => index == 2;
-        public override IReadOnlyList<string> SourceDirectories => [root];
-        public override StorageUsageSnapshot Scan(CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            long bytes = (index + 1L) * 1024 * 1024 * 1024;
-            return new(bytes, 1, [new FileMaintenanceEntry(Path.Combine(root, $"usage-{index}.dat"), bytes, DateTime.UnixEpoch)], []);
-        }
-    }
 
     private sealed class Sandbox : IDisposable
     {

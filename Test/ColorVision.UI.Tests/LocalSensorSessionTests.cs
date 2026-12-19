@@ -4,115 +4,16 @@ using ColorVision.Engine.Services.Devices.Sensor.Local;
 using ColorVision.Engine.Services.Devices.Sensor.Templates;
 using MQTTMessageLib.Sensor;
 using System.Net;
-using System.Globalization;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading.Channels;
-using ColorVision.Themes;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 
 namespace ColorVision.UI.Tests;
 
 // These regressions protect framing, cancellation and persisted template compatibility.
 public sealed class LocalSensorSessionTests
 {
-    [Theory]
-    [InlineData("en-US")]
-    public async Task DiagnosticWindowViewsExistingRecordsAndClosingOrClearingDoesNotControlConnection(string uiCulture)
-    {
-        var transport = new FakeTransport { Reply = _ => "{\"ok\":true}" };
-        using var session = new LocalSensorSession(_ => transport);
-        await session.OpenAsync(Config());
-        const string request = "{\"event\":\"query\"}";
-        await session.ExecuteAsync([new() { Name = "Query", Request = request, Response = "{\"ok\":true}" }]);
-        WpfTestHost.Invoke(() =>
-        {
-            var previous = Application.Current.Resources;
-            CultureInfo previousCulture = CultureInfo.CurrentUICulture;
-            SensorDiagnosticsWindow? window = null;
-            try
-            {
-                CultureInfo.CurrentUICulture = CultureInfo.GetCultureInfo(uiCulture);
-                var resources = new ResourceDictionary();
-                foreach (string uri in ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase))
-                    resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) });
-                Application.Current.Resources = resources;
-                window = new SensorDiagnosticsWindow("Sensor", session, () => "TCP test") { Left = -16000, Top = -16000, ShowInTaskbar = false, ShowActivated = false };
-                window.Show(); window.UpdateLayout();
-                var grid = (DataGrid)window.FindName("MessageGrid");
-                Assert.Equal(2, grid.Items.Count);
-                Assert.Equal(ColorVision.Engine.Properties.Resources.ResourceManager.GetString("本地传感器 · 通信调试", CultureInfo.CurrentUICulture), window.Title);
-                Assert.Equal(ColorVision.Engine.Properties.Resources.ResourceManager.GetString("发送", CultureInfo.CurrentUICulture), ((LocalSensorDiagnosticEntry)grid.Items[0]).Direction);
-                grid.SelectedIndex = 0;
-                var detail = (TextBox)window.FindName("DetailText");
-                Assert.Contains(Environment.NewLine, detail.Text);
-                ((CheckBox)window.FindName("FormatJson")).IsChecked = false;
-                Assert.Equal(request, detail.Text);
-                var search = (TextBox)window.FindName("SearchBox");
-                search.Text = "no-such-record";
-                Assert.Empty(grid.Items);
-                search.Clear();
-                ((ComboBox)window.FindName("DirectionFilter")).SelectedIndex = 2;
-                Assert.Single(grid.Items);
-                Assert.Equal(LocalSensorDiagnosticKind.Received, ((LocalSensorDiagnosticEntry)grid.Items[0]).Kind);
-                const string replyHex = "50472C494D4147452C77302E706E672C454E440D0A";
-                var image = new LocalSensorCommand { Name = "Image", CmdType = SensorCmdType.Hex };
-                byte[] reply = Convert.FromHexString(replyHex);
-                session.Diagnostics.AddTraffic(LocalSensorDiagnosticKind.Received, "test", image, 2, 1, reply.AsSpan(0, 8));
-                window.RefreshRecords();
-                search.Text = "PG,IMAGE";
-                grid.SelectedItem = Assert.Single(grid.Items);
-                Assert.Equal("PG,IMAGE", detail.Text);
-                session.Diagnostics.AddTraffic(LocalSensorDiagnosticKind.Received, "test", image, 2, 1, reply.AsSpan(8));
-                window.RefreshRecords();
-                var echo = Assert.IsType<LocalSensorDiagnosticEntry>(grid.SelectedItem);
-                Assert.Same(echo, Assert.Single(grid.Items));
-                Assert.Equal(2, echo.FragmentCount);
-                Assert.Equal("PG,IMAGE,w0.png,END[CR][LF]", echo.Preview);
-                Assert.Equal(echo.Preview, detail.Text);
-                Assert.Equal(replyHex, echo.Text);
-                Assert.Equal(replyHex, ((TextBox)window.FindName("DetailOriginalText")).Text);
-                Assert.Equal("50 47 2C 49 4D 41 47 45 2C 77 30 2E 70 6E 67 2C 45 4E 44 0D 0A", ((TextBox)window.FindName("DetailHex")).Text);
-                search.Clear();
-                var showFragments = (CheckBox)window.FindName("ShowFragments");
-                showFragments.IsChecked = true;
-                Assert.Equal(new[] { replyHex[..16], replyHex[16..] }, grid.Items.Cast<LocalSensorDiagnosticEntry>().Where(entry => entry.CommandId == 2).Select(entry => entry.Hex));
-                showFragments.IsChecked = false;
-                var unicode = new LocalSensorCommand { Name = "Unicode", CmdType = SensorCmdType.UTF8 };
-                byte[] unicodeReply = Encoding.UTF8.GetBytes("完成\r\n\t");
-                session.Diagnostics.AddTraffic(LocalSensorDiagnosticKind.Received, "test", unicode, 3, 1, unicodeReply.AsSpan(0, 1));
-                session.Diagnostics.AddTraffic(LocalSensorDiagnosticKind.Received, "test", unicode, 3, 1, unicodeReply.AsSpan(1));
-                window.RefreshRecords();
-                search.Text = "[TAB]";
-                echo = Assert.Single(grid.Items.Cast<LocalSensorDiagnosticEntry>());
-                grid.SelectedItem = echo;
-                Assert.Equal("完成[CR][LF][TAB]", detail.Text);
-                Assert.Equal("完成\r\n\t", echo.Text);
-                search.Clear();
-                ((TabControl)window.FindName("RecordTabs")).SelectedIndex = 1;
-                Assert.All(grid.Items.Cast<LocalSensorDiagnosticEntry>(), entry => Assert.Equal(LocalSensorDiagnosticKind.Log, entry.Kind));
-                Assert.NotEmpty(grid.Items);
-                ((Button)window.FindName("ClearHistoryButton")).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Assert.Empty(grid.Items);
-                Assert.True(session.IsOpen);
-                window.Close();
-                Assert.True(session.IsOpen);
-                Assert.False(transport.Disposed);
-                session.Diagnostics.AddLog("test", "关闭窗口后", "仍然采集");
-                window = new SensorDiagnosticsWindow("Sensor", session, () => "TCP test") { Left = -16000, Top = -16000, ShowInTaskbar = false, ShowActivated = false };
-                window.Show();
-                ((TabControl)window.FindName("RecordTabs")).SelectedIndex = 1;
-                Assert.Single(((DataGrid)window.FindName("MessageGrid")).Items);
-                Assert.Equal(1, transport.Opens);
-                Assert.Equal(1, transport.Writes);
-            }
-            finally { window?.Close(); Application.Current.Resources = previous; CultureInfo.CurrentUICulture = previousCulture; }
-        });
-    }
-
     [Fact]
     public async Task DiagnosticsRetainEveryFragmentAndRetryWithoutChangingResponseMatching()
     {

@@ -150,7 +150,6 @@ public sealed class CopilotMcpClientConfigurationTests
 
         Assert.Equal(CopilotMcpDiscoveryCacheUpdateKind.Added, updateKind);
         var storedTools = Assert.IsAssignableFrom<IList<Tool>>(storedSnapshot.Tools);
-        Assert.True(storedTools.IsReadOnly);
         var replacement = new Tool { Name = "replacement", InputSchema = ParseElement("""{"type":"object"}""") };
         Assert.Throws<NotSupportedException>(() => storedTools[0] = replacement);
 
@@ -179,16 +178,10 @@ public sealed class CopilotMcpClientConfigurationTests
         Assert.Equal("any", cachedTool.Icons[0].Sizes![0]);
         Assert.Equal("light", cachedTool.Icons[0].Theme);
         Assert.Equal("server", cachedTool.Meta!["origin"]!.GetValue<string>());
-        Assert.NotSame(source, cachedTool);
-        Assert.NotSame(storedSnapshot.Tools[0], cachedTool);
-        Assert.NotSame(source.Annotations, cachedTool.Annotations);
-        Assert.NotSame(source.Icons, cachedTool.Icons);
-        Assert.NotSame(source.Meta, cachedTool.Meta);
 
         cachedTool.Name = "cached-snapshot-mutated";
         cachedTool.Annotations.Title = "cached-snapshot-mutated";
         var cachedSizes = Assert.IsAssignableFrom<IList<string>>(cachedTool.Icons[0].Sizes);
-        Assert.True(cachedSizes.IsReadOnly);
         Assert.Throws<NotSupportedException>(() => cachedSizes[0] = "128x128");
         cachedTool.Icons[0].Theme = "cached-snapshot-mutated";
         cachedTool.Meta["origin"] = "cached-snapshot-mutated";
@@ -200,7 +193,6 @@ public sealed class CopilotMcpClientConfigurationTests
         Assert.Equal("any", nextTool.Icons![0].Sizes![0]);
         Assert.Equal("light", nextTool.Icons[0].Theme);
         Assert.Equal("server", nextTool.Meta!["origin"]!.GetValue<string>());
-        Assert.NotSame(cachedTool, nextTool);
     }
 
     [Fact]

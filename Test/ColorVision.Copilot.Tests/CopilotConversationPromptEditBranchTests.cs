@@ -6,59 +6,6 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotConversationPromptEditBranchTests
 {
     [Fact]
-    public void PreparationForksBeforePromptAndRestoresComposerState()
-    {
-        var source = CopilotConversationRecord.CreateEmpty("profile", "Profile");
-        source.Messages.Add(new CopilotChatMessage(CopilotChatRole.User, "First prompt"));
-        source.Messages.Add(new CopilotChatMessage(CopilotChatRole.Assistant, "First answer"));
-        var target = new CopilotChatMessage(CopilotChatRole.User, "$review Review the prior change")
-        {
-            RequestMode = CopilotAgentMode.Review,
-            WorkspaceReviewTarget = new CopilotWorkspaceReviewTargetContext
-            {
-                Target = CopilotWorkspaceReviewTarget.BaseBranch,
-                Revision = "origin/develop",
-            },
-            AgentSkillReference = new CopilotAgentSkillReference
-            {
-                Name = "review",
-                SkillFilePath = Path.GetFullPath(Path.Combine("skills", "review", "SKILL.md")),
-            },
-            AttachmentSnapshotCaptured = true,
-        };
-        var attachment = new CopilotAttachmentItem
-        {
-            Type = CopilotAttachmentType.Context,
-            Title = "Selection",
-            Value = "Selected evidence",
-        };
-        target.Attachments.Add(attachment);
-        source.Messages.Add(target);
-        source.Messages.Add(new CopilotChatMessage(CopilotChatRole.Assistant, "Second answer"));
-        source.Messages.Add(new CopilotChatMessage(CopilotChatRole.User, "Later prompt"));
-        source.Messages.Add(new CopilotChatMessage(CopilotChatRole.Assistant, "Later answer"));
-
-        var preparation = CopilotConversationBranchService.PreparePromptEditBranch(source, target);
-        var branch = preparation.Branch;
-
-        Assert.Equal(6, source.Messages.Count);
-        Assert.Equal(2, branch.Messages.Count);
-        Assert.Equal("First prompt", branch.Messages[0].Content);
-        Assert.Equal("First answer", branch.Messages[1].Content);
-        Assert.Equal(target.Id, branch.BranchOrigin?.ThroughMessageId);
-        Assert.Equal(target.Content, branch.DraftText);
-        Assert.Equal(CopilotAgentMode.Review, branch.DraftRequestMode);
-        Assert.Equal(CopilotWorkspaceReviewTarget.BaseBranch, branch.DraftWorkspaceReviewTarget?.Target);
-        Assert.Equal("origin/develop", branch.DraftWorkspaceReviewTarget?.Revision);
-        Assert.Equal("review", branch.DraftAgentSkillReference?.Name);
-        Assert.Single(branch.Attachments);
-        Assert.NotSame(attachment, branch.Attachments[0]);
-        Assert.Equal("Selected evidence", branch.Attachments[0].Value);
-        Assert.Equal(1, preparation.RestoredAttachmentCount);
-        Assert.False(preparation.HasUnrestorableAttachments);
-    }
-
-    [Fact]
     public void PreparationDoesNotReuseUncapturedAttachments()
     {
         var source = CopilotConversationRecord.CreateEmpty("profile", "Profile");

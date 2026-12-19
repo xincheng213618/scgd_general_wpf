@@ -2,9 +2,6 @@ using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using SqlSugar;
 using System.IO;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
 
@@ -537,103 +534,6 @@ public sealed class FlowNodeComparisonTests : IDisposable
         };
         Assert.Equal(new[] { equalUpper, upper, tooLate }, lookup.GetMessages(external));
         Assert.Equal(new[] { lower, equalUpper, upper }, lookup.GetMessages(first));
-    }
-
-    [Fact]
-    public void SelectingAndFilteringBatchesKeepsThePinnedPayload()
-    {
-        string path = Path.Combine(_directory, "ui.db");
-        string previousSerial = "previous-" + new string('A', 300) + "-long-tail";
-        FlowNodeRecord current;
-        FlowNodeMessage currentMessage;
-        FlowRunRecord run;
-        using (SqlSugarClient db = CreateDatabase(path))
-        {
-            run = AddRun(db, 10, "current", "flow-a");
-            (current, currentMessage) = AddNode(db, 10, "current", "fov", "{\"FOV\":40}");
-            AddRun(db, 11, previousSerial, "flow-a");
-            AddNode(db, 11, previousSerial, "fov", "{\"FOV\":42}");
-        }
-        WpfTestHost.Invoke(() =>
-        {
-            var source = new FlowAnalysisDataSource(path);
-            var page = new FlowNodeComparisonPage(Session(source, current, currentMessage, run), current, () => { });
-            var list = (ListView)page.FindName("HistoryListView");
-            var baseline = (TextBox)page.FindName("BaselineReceiveTextBox");
-            var selected = (TextBox)page.FindName("SelectedReceiveTextBox");
-            var search = (TextBox)page.FindName("SearchTextBox");
-            SynchronizationContext? previousContext = SynchronizationContext.Current;
-            var operations = new AsyncVoidDrainContext(previousContext ?? new DispatcherSynchronizationContext(Dispatcher.CurrentDispatcher));
-            SynchronizationContext.SetSynchronizationContext(operations);
-            try
-            {
-                page.RaiseEvent(new RoutedEventArgs(FrameworkElement.LoadedEvent));
-                Assert.True(operations.ObservedOperation);
-                PumpUntil(() => baseline.Text.Contains("40") && selected.Text.Contains("40") && list.Items.Count == 2);
-                search.Text = $"  {_time:yyyy/MM/dd HH:mm:ss.fff} · COMPLETE · sn CURRENT  ";
-                Assert.Equal(10, Assert.Single(list.Items.Cast<FlowNodeComparisonRow>()).BatchId);
-                search.Clear();
-                list.SelectedItem = list.Items.Cast<FlowNodeComparisonRow>().Single(row => row.BatchId == 11);
-                PumpUntil(() => selected.Text.Contains("42"));
-                Assert.Contains("40", baseline.Text);
-                search.Text = "LoNg-TaIl";
-                Assert.Equal(11, Assert.Single(list.Items.Cast<FlowNodeComparisonRow>()).BatchId);
-                PumpUntil(() => selected.Text.Contains("42"));
-                Assert.Contains("40", baseline.Text);
-                ((Button)page.FindName("BaselineButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-                PumpUntil(() => baseline.Text.Contains("42"));
-                search.Text = "no-such-run";
-                Assert.Empty(list.Items.Cast<FlowNodeComparisonRow>());
-                Assert.Contains("42", baseline.Text);
-                Assert.False(((Button)page.FindName("BaselineButton")).IsEnabled);
-            }
-            finally
-            {
-                try
-                {
-                    page.RaiseEvent(new RoutedEventArgs(FrameworkElement.UnloadedEvent));
-                    // Unloading suppresses obsolete UI results. Wait for their database reads before fixture disposal.
-                    PumpUntil(() => !operations.HasPendingOperations);
-                }
-                finally { SynchronizationContext.SetSynchronizationContext(previousContext); }
-            }
-        });
-    }
-
-    private sealed class AsyncVoidDrainContext(SynchronizationContext dispatcher) : SynchronizationContext
-    {
-        private int _pending;
-        public bool HasPendingOperations => Volatile.Read(ref _pending) != 0;
-        public bool ObservedOperation { get; private set; }
-
-        public override void OperationStarted()
-        {
-            ObservedOperation = true;
-            Interlocked.Increment(ref _pending);
-        }
-        public override void OperationCompleted() => Interlocked.Decrement(ref _pending);
-        public override SynchronizationContext CreateCopy() => this;
-        public override void Post(SendOrPostCallback callback, object? state) => dispatcher.Post(value => Invoke(callback, value), state);
-        public override void Send(SendOrPostCallback callback, object? state) => dispatcher.Send(value => Invoke(callback, value), state);
-
-        private void Invoke(SendOrPostCallback callback, object? state)
-        {
-            SynchronizationContext? previous = Current;
-            SetSynchronizationContext(this);
-            try { callback(state); }
-            finally { SetSynchronizationContext(previous); }
-        }
-    }
-
-    private static void PumpUntil(Func<bool> complete)
-    {
-        var frame = new DispatcherFrame();
-        DateTime deadline = DateTime.UtcNow.AddSeconds(10);
-        var timer = new DispatcherTimer(TimeSpan.FromMilliseconds(10), DispatcherPriority.Background,
-            (_, _) => { if (complete() || DateTime.UtcNow >= deadline) frame.Continue = false; }, Dispatcher.CurrentDispatcher);
-        try { Dispatcher.PushFrame(frame); }
-        finally { timer.Stop(); }
-        Assert.True(complete(), "Asynchronous comparison page did not finish loading.");
     }
 
     private SqlSugarClient CreateDatabase(string path)

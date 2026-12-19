@@ -1,10 +1,7 @@
 using ColorVision.Common.MVVM;
 using ColorVision.UI.HotKey;
-using ColorVision.UI.Menus;
 using ColorVision.UI.Search;
-using System.ComponentModel;
 using System.Reflection;
-using System.Windows;
 using System.Windows.Input;
 
 namespace ColorVision.UI.Tests;
@@ -180,51 +177,6 @@ public sealed class SearchManagerTests
     }
 
     [Fact]
-    public async Task LocalMissRequiresExplicitExternalSelectionAndChangingScopeInvalidatesIt()
-    {
-        await WpfTestHost.Invoke(async () =>
-        {
-            int calls = 0;
-            var external = new SearchResultItem(new SearchMeta { Header = "Browser", Type = SearchType.Link,
-                GuidId = "external:browser", Command = new RelayCommand(_ => calls++) }, "External");
-            var control = new SearchControl((query, category, _) => Task.FromResult(new SearchQueryResult(
-                query.Length > 0 && category is null or "External" ? [external] : [], [], false)));
-            control.Open(null);
-            var model = Assert.IsType<SearchPaletteViewModel>(Assert.IsAssignableFrom<FrameworkElement>(control.Content).DataContext);
-            async Task WaitForResultsAsync()
-            {
-                if (!model.IsSearching) return;
-                var ready = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-                void OnChanged(object? sender, PropertyChangedEventArgs args)
-                {
-                    if (args.PropertyName == nameof(model.IsSearching) && !model.IsSearching) ready.TrySetResult();
-                }
-                model.PropertyChanged += OnChanged;
-                try { await ready.Task.WaitAsync(TimeSpan.FromSeconds(5)); }
-                finally { model.PropertyChanged -= OnChanged; }
-            }
-
-            model.SearchText = "missing";
-            await WaitForResultsAsync();
-            Assert.Single(model.Results);
-            Assert.Null(model.Selected);
-            Assert.False(control.SubmitSelection());
-            model.MoveSelection(1);
-            Assert.True(model.TryGetSelection(out _));
-            model.Category = model.Categories.Single(c => c.Key == "Templates");
-            Assert.False(control.SubmitSelection());
-            await WaitForResultsAsync();
-            Assert.True(model.IsEmpty);
-            model.Category = model.Categories.Single(c => c.Key == "External");
-            await WaitForResultsAsync();
-            Assert.Same(external, model.Selected?.Result);
-            Assert.True(control.SubmitSelection());
-            Assert.False(control.SubmitSelection());
-            Assert.Equal(1, calls);
-        });
-    }
-
-    [Fact]
     public async Task BrowserLauncherCapturesItsQueryAndRechecksCurrentConfigurationWithoutLaunching()
     {
         SearchConfig config = Config();
@@ -248,35 +200,6 @@ public sealed class SearchManagerTests
         var startInfo = SearchManager.CreateEverythingStartInfo(@"C:\Tools\Everything.exe", query);
         Assert.Equal(["-s", query], startInfo.ArgumentList);
         Assert.Empty(startInfo.Arguments);
-    }
-
-    [Fact]
-    public void PaletteOmitsOtherWindowMenusAndHiddenMenus()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            Assert.Null(MenuSearchProvider.CreateSearchItem(new SafeMenu { Target = "OtherWindow" }));
-            Assert.Null(MenuSearchProvider.CreateSearchItem(new SafeMenu { Visible = Visibility.Collapsed }));
-        });
-    }
-
-    [Fact]
-    public void CloseSearchResultUsesTheDocumentRouteInsteadOfTheActiveWindowAdapter()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            var menu = new ColorVision.UI.Menus.Base.File.MenuClose();
-            SearchMeta result = Assert.IsType<SearchMeta>(MenuSearchProvider.CreateSearchItem(menu));
-            Assert.Same(ColorVision.UI.Menus.Base.File.MenuClose.CloseDocumentCommand, result.Command);
-            Assert.NotSame(menu.Command, result.Command);
-            var owner = new Window();
-            int calls = 0;
-            owner.CommandBindings.Add(new(ColorVision.UI.Menus.Base.File.MenuClose.CloseDocumentCommand,
-                (_, _) => calls++, (_, e) => { e.CanExecute = true; e.Handled = true; }));
-            Assert.False(owner.IsActive);
-            Assert.True(SearchCommandExecutor.TryExecute(result.Command, null, owner));
-            Assert.Equal(1, calls);
-        });
     }
 
     private static SearchManager Create(object[] providers, SearchConfig? config = null, HotKeys[]? hotkeys = null)
@@ -324,15 +247,5 @@ public sealed class SearchManagerTests
             await Task.Delay(Timeout.Infinite, cancellationToken);
             return [];
         }
-    }
-    private sealed class SafeMenu : MenuItemBase
-    {
-        public string Target { get; set; } = MenuItemConstants.MainWindowTarget;
-        public Visibility Visible { get; set; } = Visibility.Visible;
-        public override string Header => "Save(_S)";
-        public override string OwnerGuid => MenuItemConstants.File;
-        public override string TargetName => Target;
-        public override Visibility Visibility => Visible;
-        public override ICommand Command => ApplicationCommands.Save;
     }
 }

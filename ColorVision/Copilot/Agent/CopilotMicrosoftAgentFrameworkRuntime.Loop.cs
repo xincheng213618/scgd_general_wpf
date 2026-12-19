@@ -34,11 +34,12 @@ namespace ColorVision.Copilot
             var taskEventJournalBuilder = new CopilotAgentTaskEventJournalBuilder(
                 taskEventJournalBaseline,
                 baseExecutionScope.RunId);
-            var runStartBackgroundShellCommandSnapshots =
-                (_backgroundShellCommandSnapshotProvider(request.ConversationId)
-                    ?? Array.Empty<CopilotBackgroundShellCommandSnapshot>())
-                .Where(snapshot => snapshot?.IsActive == true)
-                .ToArray();
+            CopilotBackgroundShellCommandSnapshot[] GetActiveBackgroundCommands() =>
+                CopilotBackgroundShellCommandRegistry.Shared.GetSnapshots(request.ConversationId)
+                    .Where(snapshot => snapshot.IsActive)
+                    .ToArray();
+
+            var runStartBackgroundShellCommandSnapshots = GetActiveBackgroundCommands();
             var answerText = new StringBuilder();
             LiveCheckpointPublisher? liveCheckpointPublisher = null;
             var emit = CreateEventEmitter(agentEvent =>
@@ -69,12 +70,7 @@ namespace ColorVision.Copilot
                         "RunWorkspaceValidation",
                         StringComparison.Ordinal))
                 {
-                    var activeBackgroundCommands =
-                        (_backgroundShellCommandSnapshotProvider(
-                                request.ConversationId)
-                            ?? Array.Empty<CopilotBackgroundShellCommandSnapshot>())
-                        .Where(snapshot => snapshot?.IsActive == true)
-                        .ToArray();
+                    var activeBackgroundCommands = GetActiveBackgroundCommands();
                     taskEventJournalBuilder
                         .RecordValidationBackgroundCommandSnapshot(
                             agentEvent.ToolExecution.CallId,
@@ -141,11 +137,7 @@ namespace ColorVision.Copilot
                         StringComparison.OrdinalIgnoreCase));
             var backgroundShellCommandSnapshots =
                 hasBackgroundShellObservationTool
-                    ? (_backgroundShellCommandSnapshotProvider(
-                            request.ConversationId)
-                            ?? Array.Empty<CopilotBackgroundShellCommandSnapshot>())
-                        .Where(snapshot => snapshot?.IsActive == true)
-                        .ToArray()
+                    ? GetActiveBackgroundCommands()
                     : Array.Empty<CopilotBackgroundShellCommandSnapshot>();
             var environmentContext = CopilotAgentEnvironmentContext.Capture(request);
             var checkpointEnvironmentContext = request.CodexIncludeEnvironmentContext

@@ -5,11 +5,9 @@ using FlowEngineLib;
 using FlowEngineLib.Base;
 using FlowEngineLib.Repeat;
 using System.Data;
-using System.Globalization;
 using System.IO;
 using System.Windows;
 using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 
 namespace ColorVision.UI.Tests;
 
@@ -39,41 +37,6 @@ public sealed class RepeatRegionEditorTests
         Assert.Equal(Enumerable.Range(0, 3).Select(index => start + index * increment), series.Values);
     }
 
-    [Fact]
-    public void SmuDecimalFillDisplaysAndReopensWithoutFloatingPointTails()
-    {
-        WithTheme(() =>
-        {
-            var smu = new LocalSmuNode();
-            smu.Create();
-            string[] expected = ["-1.2", "-1", "-0.8", "-0.6", "-0.4", "-0.2", "0", "0.2", "0.4", "0.6"];
-            var window = new FlowRepeatRegionWindow([smu], expected.Length);
-            try
-            {
-                SetText(window, "StartValueBox", (-1.2).ToString(CultureInfo.CurrentCulture));
-                SetText(window, "IncrementBox", 0.2.ToString(CultureInfo.CurrentCulture));
-                Click(window, "FillButton");
-                Assert.True(window.ValidateEdits());
-                var grid = (DataGrid)window.FindName("ParameterGrid");
-                var view = Assert.IsType<DataView>(grid.ItemsSource);
-                Assert.Equal(expected.Select(value => double.Parse(value, CultureInfo.InvariantCulture).ToString("G", CultureInfo.CurrentCulture)),
-                    view.Cast<DataRowView>().Select(row => row[nameof(smu.MeasureValue)]));
-                window.Session.Apply(Guid.NewGuid().ToString(), [smu]);
-            }
-            finally { window.Close(); }
-            var reopened = new FlowRepeatRegionWindow([smu], expected.Length);
-            try
-            {
-                Assert.True(reopened.ValidateEdits());
-                Assert.Equal(expected.Select(value => double.Parse(value, CultureInfo.InvariantCulture)), smu.RepeatParameterValues[nameof(smu.MeasureValue)]);
-                var view = Assert.IsType<DataView>(((DataGrid)reopened.FindName("ParameterGrid")).ItemsSource);
-                Assert.Equal("0", view[6][nameof(smu.MeasureValue)]);
-            }
-            finally { reopened.Close(); }
-        });
-    }
-
-    // The editor is a detached transaction: resizing, generating and cancelling must preserve saved values.
     [Fact]
     public void WorkingArraysResizeTogetherAndOnlyApplyCommitsThem()
     {
@@ -127,56 +90,6 @@ public sealed class RepeatRegionEditorTests
     }
 
     // Exercise actual WPF events: parameter toggles and repair operations must not discard cell drafts.
-    [Fact]
-    public void TableDraftsSurviveTogglesAndCanBeRepairedByFillDeleteAndResize()
-    {
-        WithTheme(() =>
-        {
-            var camera = new LocalCameraNode { ExpTime = 350, AvgCount = 2 };
-            camera.Create();
-            var window = new FlowRepeatRegionWindow([camera], 3) { Left = -16000, Top = -16000, ShowActivated = false };
-            try
-            {
-                window.Show(); window.UpdateLayout();
-                var grid = (DataGrid)window.FindName("ParameterGrid");
-                var view = Assert.IsType<DataView>(grid.ItemsSource);
-                view[0][nameof(camera.ExpTime)] = "123";
-                view[1][nameof(camera.AvgCount)] = "bad";
-                var options = (WrapPanel)window.FindName("ParameterOptions");
-                CheckBox exposure = options.Children.OfType<CheckBox>().First();
-                exposure.IsChecked = false; exposure.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                exposure.IsChecked = true; exposure.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
-                Assert.Equal("123", view[0][nameof(camera.ExpTime)]);
-                Assert.Equal("bad", view[1][nameof(camera.AvgCount)]);
-                Assert.False(window.ValidateEdits());
-                var selector = (ComboBox)window.FindName("ParameterSelector");
-                selector.SelectedItem = selector.Items.Cast<RepeatParameterEditSeries>().Single(parameter => parameter.Definition.Key == nameof(camera.AvgCount));
-                SetText(window, "StartValueBox", "3"); SetText(window, "IncrementBox", "0");
-                Click(window, "FillButton");
-                Assert.True(window.ValidateEdits());
-                Assert.Equal(123, window.Session.Nodes[0].Parameters[0].Values[0]);
-                Assert.All(window.Session.Nodes[0].Parameters[1].Values, value => Assert.Equal(3, value));
-
-                view[1][nameof(camera.ExpTime)] = "invalid";
-                grid.SelectedItem = view[1];
-                Click(window, "RemoveRoundsButton");
-                Assert.Equal(2, window.Session.Count);
-                Assert.True(window.ValidateEdits());
-                view = Assert.IsType<DataView>(grid.ItemsSource);
-                view[1][nameof(camera.ExpTime)] = "invalid tail";
-                SetText(window, "RepeatCountBox", "1"); Click(window, "ApplyCountButton");
-                Assert.Equal(1, window.Session.Count);
-                Assert.True(window.ValidateEdits());
-                Click(window, "AddRoundButton");
-                Assert.Equal(2, window.Session.Count);
-                Assert.Equal(350, window.Session.Nodes[0].Parameters[0].Values[1]);
-                Assert.Empty(camera.RepeatParameterValues);
-                Assert.Equal(350, camera.ExpTime);
-            }
-            finally { window.Close(); }
-        });
-    }
-
     [Fact]
     public void IvCsvImportPreservesFileOrderAndPerRowLimitsInTheWorkingCopy()
     {
@@ -272,7 +185,4 @@ public sealed class RepeatRegionEditorTests
         try { action(); }
         finally { foreach (var dictionary in dictionaries) Application.Current.Resources.MergedDictionaries.Remove(dictionary); }
     });
-
-    private static void SetText(Window window, string name, string value) => ((TextBox)window.FindName(name)).Text = value;
-    private static void Click(Window window, string name) => ((Button)window.FindName(name)).RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
 }

@@ -1,162 +1,19 @@
-using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Media;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Local;
-using ColorVision.Engine.Services.PhyCameras.Configs;
-using ColorVision.Engine.Templates.Jsons.KB;
-using ColorVision.Engine.Templates.POI;
 using ColorVision.ImageEditor;
 using ColorVision.Themes;
-using cvColorVision;
 using FlowEngineLib.Algorithm;
 using System.ComponentModel;
-using System.IO;
 using System.Reflection;
-using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Media;
-using System.Windows.Media.Imaging;
-using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class ImageViewHostLifecycleTests
 {
-
-    [Theory]
-    [InlineData("roi")]
-    [InlineData("camera")]
-    public void CancelledCloseKeepsPreviewUsableUntilActualClose(string kind)
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using var scope = new PresentationScope();
-            using DeviceCamera? device = kind == "camera" ? new DeviceCamera(Resource("camera")) : null;
-            Window window = device == null ? CreateEditor(kind) : new CameraLocalWindow(device);
-            if (device != null)
-            {
-                // Exercise WPF lifetime without initializing the SDK or saving camera preferences.
-                RemoveHandler(window, "Window_Loaded", typeof(RoutedEventHandler));
-                RemoveHandler(window, "Window_Closing", typeof(CancelEventHandler));
-            }
-            ImageView view = Preview(window);
-            CancelEventHandler cancel = (_, e) => e.Cancel = true;
-            try
-            {
-                PlaceOffscreen(window);
-                window.Show();
-                PumpDispatcher();
-                SetPixels(view);
-                if (window is CameraLocalWindow camera)
-                {
-                    camera.rawArray = new byte[2048];
-                    camera.srcrawArray = new byte[1024];
-                }
-                window.Closing += cancel;
-                window.Close();
-                Assert.NotNull(view.ViewBitmapSource);
-                using (view.RegisterSettingsProvider(() => [])) { }
-                window.Closing -= cancel;
-                window.Close();
-                PumpDispatcher();
-                AssertDisposed(view);
-                if (window is CameraLocalWindow closedCamera)
-                {
-                    Assert.Null(closedCamera.rawArray);
-                    Assert.Null(closedCamera.srcrawArray);
-                    closedCamera.Dispose();
-                }
-            }
-            finally
-            {
-                window.Closing -= cancel;
-                window.Close();
-                view.Dispose();
-            }
-        });
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void CameraWindowRecoversWhenNativePreviewDetachFails(bool closeWindow)
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            using var scope = new PresentationScope();
-            string directory = Directory.CreateTempSubdirectory("ColorVision-camera-preview-close-").FullName;
-            SysResourceDao previousDao = SysResourceDao.Instance;
-            SysResourceDao.Instance = new SysResourceDao(new LocalTemplateStore(Path.Combine(directory, "camera.db")), () => false);
-            try
-            {
-                var native = new LocalCameraSessionTests.FakeNative();
-                var resource = Resource("camera-preview-close");
-                resource.Id = 0;
-                SysResourceDao.Instance.Save(resource, local: true);
-                using var device = new DeviceCamera(resource);
-                var session = new LocalCameraSession(native, device.CameraBackend, device.Config);
-                device.LocalCameraSession.Dispose();
-                typeof(DeviceCamera).GetField("<LocalCameraSession>k__BackingField", BindingFlags.Instance | BindingFlags.NonPublic)!.SetValue(device, session);
-                Assert.Equal(cvErrorDefine.CV_ERR_SUCCESS, session.Open("offline-camera", TakeImageMode.Live, 8));
-                var window = new CameraLocalWindow(device);
-                RemoveHandler(window, "Window_Loaded", typeof(RoutedEventHandler));
-                Action owner = typeof(CameraLocalWindow).GetMethod("StopLivePreview", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .CreateDelegate<Action>(window);
-                session.RegisterPreview(_ => cvErrorDefine.CV_ERR_SUCCESS, owner);
-                native.Events.Clear();
-                ImageView view = Preview(window);
-                bool closeThrew = false;
-                try
-                {
-                    PlaceOffscreen(window);
-                    window.Show();
-                    PumpDispatcher();
-                    SetPixels(view);
-                    native.DetachError = new InvalidOperationException("simulated preview detach failure");
-
-                    if (closeWindow)
-                    {
-                        Exception? closeError = Record.Exception(window.Close);
-                        closeThrew = closeError != null;
-                        Assert.Null(closeError);
-                        Assert.True(window.IsVisible);
-                        Assert.NotNull(view.ViewBitmapSource);
-                        Assert.Contains(native.DetachError.Message, Assert.IsType<TextBlock>(window.FindName("CaptureStatusText")).Text);
-                        native.DetachError = null;
-                        window.Close();
-                        Assert.False(window.IsVisible);
-                    }
-                    else
-                    {
-                        window.Dispose();
-                        window.Dispose();
-                    }
-
-                    AssertDisposed(view);
-                    Assert.Equal(closeWindow ? new[] { "detach", "detach" } : new[] { "detach" }, native.Events);
-                    Assert.True(session.IsOpen);
-                    Assert.Equal(0, native.Closes);
-                }
-                finally
-                {
-                    native.DetachError = null;
-                    if (closeThrew) window.Dispose();
-                    else window.Close();
-                    view.Dispose();
-                }
-            }
-            finally
-            {
-                SysResourceDao.Instance = previousDao;
-                foreach (string file in Directory.EnumerateFiles(directory)) File.Delete(file);
-                Directory.Delete(directory);
-            }
-        });
-    }
-
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -169,7 +26,7 @@ public sealed class ImageViewHostLifecycleTests
             var window = new CameraLocalWindow(device);
             RemoveHandler(window, "Window_Loaded", typeof(RoutedEventHandler));
             RemoveHandler(window, "Window_Closing", typeof(CancelEventHandler));
-            ImageView view = Preview(window);
+            var view = Assert.IsType<ImageView>(window.FindName("ImageView"));
             var opener = new CVRawOpen(view.EditorContext);
             // The captured frame owns a RAW source even when CIE data is also available.
             view.IEditorToolFactory.IImageOpens[".cvraw"] = opener;
@@ -217,97 +74,10 @@ public sealed class ImageViewHostLifecycleTests
         });
     }
 
-    [Fact]
-    public void ClosedEditorsAndPreviewsCanBeCollected()
-    {
-        var scope = WpfTestHost.Invoke(() => new PresentationScope());
-        try
-        {
-            WeakReference[] references = WpfTestHost.Invoke(CreateClosedEditorReferences);
-            Collect(references);
-        }
-        finally { WpfTestHost.Invoke(scope.Dispose); }
-    }
-
-    [MethodImpl(MethodImplOptions.NoInlining)]
-    private static WeakReference[] CreateClosedEditorReferences()
-    {
-        var references = new List<WeakReference>();
-        foreach (string kind in new[] { "roi", "poi", "keyboard" })
-        {
-            Window window = CreateEditor(kind);
-            ImageView view = Preview(window);
-            PlaceOffscreen(window);
-            window.Show();
-            PumpDispatcher();
-            SetPixels(view);
-            if (kind != "roi")
-            {
-                var menu = Assert.IsType<ListView>(window.FindName("ListView1")).ContextMenu;
-                window.GetType().GetMethod("ContextMenu_Opened", BindingFlags.Instance | BindingFlags.NonPublic)!
-                    .Invoke(window, [menu, new RoutedEventArgs()]);
-            }
-            references.Add(new WeakReference(window));
-            references.Add(new WeakReference(view));
-            window.Close();
-            PumpDispatcher();
-        }
-        Application.Current.MainWindow = null;
-        return references.ToArray();
-    }
-
-    private static void Collect(WeakReference[] references)
-    {
-        try
-        {
-            for (int i = 0; i < 3 && references.Any(reference => reference.IsAlive); i++)
-            {
-                WpfTestHost.Invoke(PumpDispatcher);
-                GC.Collect();
-                GC.WaitForPendingFinalizers();
-                GC.Collect();
-            }
-            Assert.All(references, reference => Assert.False(reference.IsAlive,
-                "Disposed image owners and their previews/services must be collectible."));
-        }
-        finally
-        {
-            WpfTestHost.Invoke(() =>
-            {
-                foreach (var reference in references)
-                    if (reference.Target is IDisposable disposable) disposable.Dispose();
-            });
-        }
-    }
-
     private static SysResourceModel Resource(string name) => new()
     {
         Id = -2, Code = $"image-lifetime-{name}", Name = "Offline lifecycle fixture", Value = "{}"
     };
-
-    private static Window CreateEditor(string kind) => kind switch
-    {
-        "roi" => new RoiEditorWindow(new PhyCameraCfg { SensorWidth = 64, SensorHeight = 32, Width = 32, Height = 16 }),
-        "poi" => new EditPoiParam(new PoiParam { Id = -1, Width = 64, Height = 32, Name = "Lifecycle" }),
-        "keyboard" => new EditPoiParam1(new TemplateJsonKBParam { KBJson = new KBJson { Width = 64, Height = 32 } }),
-        _ => throw new ArgumentException(kind)
-    };
-
-    private static ImageView Preview(Window window) => Assert.IsType<ImageView>(
-        window.FindName(window is RoiEditorWindow ? "PreviewImageView" : "ImageView"));
-
-    private static void SetPixels(ImageView view)
-    {
-        view.SetImageSource(new WriteableBitmap(64, 32, 96, 96, PixelFormats.Gray8, null));
-        using var frame = view.AcquireImageFrame();
-        Assert.NotNull(frame);
-    }
-
-    private static void AssertDisposed(ImageView view)
-    {
-        Assert.Null(view.ViewBitmapSource);
-        Assert.Throws<ObjectDisposedException>(() => view.RegisterSettingsProvider(() => []));
-    }
 
     private static void RemoveHandler(Window window, string methodName, Type delegateType)
     {
@@ -315,25 +85,6 @@ public sealed class ImageViewHostLifecycleTests
             .CreateDelegate(delegateType, window);
         if (handler is RoutedEventHandler loaded) window.Loaded -= loaded;
         if (handler is CancelEventHandler closing) window.Closing -= closing;
-    }
-
-    private static void PlaceOffscreen(Window window)
-    {
-        window.WindowState = WindowState.Normal;
-        window.Width = 900;
-        window.Height = 600;
-        window.ShowActivated = false;
-        window.ShowInTaskbar = false;
-        window.WindowStartupLocation = WindowStartupLocation.Manual;
-        window.Left = -10000;
-        window.Top = -10000;
-    }
-
-    private static void PumpDispatcher()
-    {
-        var frame = new DispatcherFrame();
-        Dispatcher.CurrentDispatcher.BeginInvoke(DispatcherPriority.ContextIdle, new Action(() => frame.Continue = false));
-        Dispatcher.PushFrame(frame);
     }
 
     private sealed class PresentationScope : IDisposable

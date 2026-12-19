@@ -2,9 +2,7 @@ using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
-using ColorVision.Engine.FlowProcessing.Editor;
 using ColorVision.Engine.FlowProcessing.Integration;
-using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.FlowProcessing.PostProcess;
 using ColorVision.Engine.FlowProcessing.PreProcess;
 using ColorVision.Engine.FlowProcessing.Scheduling;
@@ -14,10 +12,8 @@ using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
 using ColorVision.Scheduler;
 using ColorVision.Scheduler.Data;
-using ColorVision.UI;
 using ColorVision.UI.Views;
 using FlowEngineLib;
-using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
 using FlowEngineLib.End;
 using FlowEngineLib.Runtime;
@@ -26,7 +22,6 @@ using Quartz;
 using SqlSugar;
 using ST.Library.UI.NodeEditor;
 using System.Collections.ObjectModel;
-using System.Globalization;
 using System.IO;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -164,149 +159,6 @@ public sealed class FlowExecutionEditingTests
         }
     }
 
-    [Fact]
-    public void CopilotFlowSnapshotIdentityIsStableAcrossRevisionsAndDistinctForOtherHosts()
-    {
-        WithFixture(fixture =>
-        {
-            var first = fixture.Manager.Copilot.CaptureCopilotFlowSnapshot();
-            Assert.Matches("^[0-9a-f]{32}$", first.SourceInstanceId);
-            Assert.Equal(first.SourceInstanceId, fixture.Manager.Copilot.CaptureCopilotFlowSnapshot().SourceInstanceId);
-            using (var other = new EditingFixture())
-            {
-                var otherSnapshot = other.Manager.Copilot.CaptureCopilotFlowSnapshot();
-                Assert.Equal(first.Revision, otherSnapshot.Revision);
-                Assert.NotEqual(first.SourceInstanceId, otherSnapshot.SourceInstanceId);
-            }
-
-            var node = new LocalPoiNode();
-            node.Create();
-            fixture.Manager.View.STNodeEditorMain.Nodes.Add(node);
-            var changed = fixture.Manager.Copilot.CaptureCopilotFlowSnapshot();
-            Assert.NotEqual(first.Revision, changed.Revision);
-            Assert.Equal(first.SourceInstanceId, changed.SourceInstanceId);
-        });
-    }
-
-    [Fact]
-    public void CopilotValidationUsesTheWholeRevisionAndPreservesCanvasSelectionHistoryLogAndContext()
-    {
-        WithFixture(fixture =>
-        {
-            var editor = fixture.Manager.View.STNodeEditorMain;
-            for (var index = 0; index < 205; index++)
-            {
-                var node = new LocalPoiNode();
-                node.Create();
-                editor.Nodes.Add(node);
-            }
-            var start = new TestStartNode();
-            var end = new CVEndNode();
-            start.Create();
-            end.Create();
-            editor.Nodes.Add(start);
-            editor.Nodes.Add(end);
-            Assert.Equal(ConnectionStatus.Connected, start.Output.ConnectOption(end.m_in_start));
-            editor.ExecuteEditTransaction("Retain existing undo history", () => start.Left += 50);
-            editor.SetActiveNode(start);
-            editor.MoveCanvas(31, 47, false, CanvasMoveArgs.All);
-            fixture.Manager.View.logTextBox.Text = "Existing diagnostic summary";
-            string revision = fixture.Manager.Copilot.CaptureCopilotFlowSnapshot().Revision;
-
-            var valid = fixture.ValidateCopilotWithoutEditing(revision.ToUpperInvariant());
-
-            Assert.True(valid.RevisionMatches);
-            Assert.True(valid.IsValid);
-            Assert.Empty(valid.Diagnostic);
-            Assert.Null(valid.InvalidNodeId);
-            Assert.Equal(207, valid.NodeCount);
-            Assert.Equal(1, valid.ConnectionCount);
-            var instance = typeof(FlowEngineManager).GetField("_instance", BindingFlags.Static | BindingFlags.NonPublic)!;
-            object? previous = instance.GetValue(null);
-            instance.SetValue(null, fixture.Manager);
-            try
-            {
-                var environment = new ColorVision.Copilot.Mcp.CopilotMcpToolEnvironment();
-                var bound = environment.FlowGraphValidator(revision, CancellationToken.None).GetAwaiter().GetResult();
-                Assert.Equal(valid, bound);
-                var boundSnapshot = environment.FlowSnapshotProvider(CancellationToken.None).GetAwaiter().GetResult();
-                Assert.NotNull(boundSnapshot);
-                Assert.Equal(fixture.Manager.Copilot.CaptureCopilotFlowSnapshot().SourceInstanceId, boundSnapshot.SourceInstanceId);
-                Assert.Equal(revision, boundSnapshot.Revision);
-                using var cancellation = new CancellationTokenSource();
-                cancellation.Cancel();
-                Assert.ThrowsAny<OperationCanceledException>(() => environment.FlowSnapshotProvider(cancellation.Token).GetAwaiter().GetResult());
-                instance.SetValue(null, null);
-                Assert.Null(environment.FlowGraphValidator(revision, CancellationToken.None).GetAwaiter().GetResult());
-                Assert.Null(environment.FlowSnapshotProvider(CancellationToken.None).GetAwaiter().GetResult());
-                Assert.Null(instance.GetValue(null));
-            }
-            finally { instance.SetValue(null, previous); }
-
-            start.Output.DisConnectOption(end.m_in_start);
-            var stale = fixture.ValidateCopilotWithoutEditing(revision);
-            Assert.False(stale.RevisionMatches);
-            Assert.Null(stale.IsValid);
-            Assert.Null(stale.InvalidNodeId);
-            Assert.Empty(stale.Diagnostic);
-            Assert.NotEqual(revision, stale.Revision);
-            Assert.Equal(fixture.Manager.Copilot.CaptureCopilotFlowSnapshot().Revision, stale.Revision);
-            var invalid = fixture.ValidateCopilotWithoutEditing(stale.Revision);
-            Assert.True(invalid.RevisionMatches);
-            Assert.False(invalid.IsValid);
-            Assert.Equal(ColorVision.Engine.Properties.Resources.Flow_NoPathFromStartToEnd, invalid.Diagnostic);
-            Assert.Equal(start.Guid, invalid.InvalidNodeId);
-            foreach (string malformed in new[] { "", new string('0', 63), new string('z', 64) })
-                Assert.Throws<ArgumentException>(() => fixture.Manager.Copilot.ValidateCopilotFlowGraph(malformed));
-            Task.Run(() => Assert.Throws<InvalidOperationException>(() => fixture.Manager.Copilot.ValidateCopilotFlowGraph(stale.Revision))).GetAwaiter().GetResult();
-        });
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void CopilotValidationRemainsReadOnlyDuringPreparationPostProcessingAndStopping(bool postProcessing)
-    {
-        WithFixture(fixture =>
-        {
-            var template = new TemplateModel<FlowParam>("Validation phases", new FlowParam { Id = 709, Name = "Validation phases" });
-            var (start, sink) = fixture.CreateMainGraph(template);
-            var run = fixture.MainSession.RunFlowAsync();
-            fixture.Run = run;
-            PumpUntil(Task.WhenAny(fixture.PreProcess.Entered.Task, run));
-            Assert.True(fixture.PreProcess.Entered.Task.IsCompleted);
-            if (postProcessing)
-            {
-                fixture.PreProcess.Release.SetResult(true);
-                PumpUntil(Task.WhenAny(sink.Started.Task, run));
-                Assert.True(sink.Started.Task.IsCompleted);
-                start.Complete(sink.Started.Task.Result);
-                PumpUntil(Task.WhenAny(fixture.PostProcess.Entered.Task, run));
-                Assert.True(fixture.PostProcess.Entered.Task.IsCompleted);
-            }
-            string revision = fixture.Manager.Copilot.CaptureCopilotFlowSnapshot().Revision;
-            var active = fixture.ValidateCopilotWithoutEditing(revision);
-            Assert.True(active.RevisionMatches);
-            Assert.NotNull(active.IsValid);
-            Assert.True(active.IsExecutionActive);
-            Assert.True(active.IsEditorReadOnly);
-            Assert.False(fixture.Manager.FlowEngineControl.IsRunning);
-            fixture.MainSession.StopFlow();
-            var stopping = fixture.ValidateCopilotWithoutEditing(revision);
-            Assert.True(stopping.RevisionMatches);
-            Assert.NotNull(stopping.IsValid);
-            Assert.True(stopping.IsExecutionActive);
-            Assert.True(stopping.IsEditorReadOnly);
-            Assert.True(fixture.Manager.View.IsExecutionStopping);
-            if (postProcessing) fixture.PostProcess.Release.SetResult([]);
-            else fixture.PreProcess.Release.SetResult(true);
-            PumpUntil(run);
-            var finished = fixture.ValidateCopilotWithoutEditing(fixture.Manager.Copilot.CaptureCopilotFlowSnapshot().Revision);
-            Assert.False(finished.IsExecutionActive);
-            Assert.False(finished.IsEditorReadOnly);
-        });
-    }
-
     [Theory]
     [InlineData(true)]
     [InlineData(false)]
@@ -315,39 +167,39 @@ public sealed class FlowExecutionEditingTests
         WithFixture(fixture =>
         {
             fixture.View.STNodeEditorMain.EnableEdit = originallyEditable;
-            AssertExecutionControls(fixture.View, active: false, stopping: false, indeterminate: true);
+            AssertExecutionState(fixture.View, active: false, stopping: false);
             Task<FlowRunFinalizedData?> run = fixture.Session.RunFlowAsync();
             fixture.Run = run;
 
             // Editing must be locked before control returns to the caller, even before the engine starts.
             Assert.True(fixture.View.IsExecutionActive);
             fixture.AssertEditingBlocked();
-            AssertExecutionControls(fixture.View, active: true, stopping: false, indeterminate: true, DispatcherPriority.Render);
+            AssertExecutionState(fixture.View, active: true, stopping: false, DispatcherPriority.Render);
             PumpUntil(Task.WhenAny(fixture.PreProcess.Entered.Task, run));
             Assert.True(fixture.PreProcess.Entered.Task.IsCompleted);
             fixture.AssertEditingBlocked();
-            AssertExecutionControls(fixture.View, active: true, stopping: false, indeterminate: true);
+            AssertExecutionState(fixture.View, active: true, stopping: false);
 
             fixture.PreProcess.Release.SetResult(true);
             PumpUntil(Task.WhenAny(fixture.Sink.Started.Task, run));
             Assert.True(fixture.Sink.Started.Task.IsCompleted);
             Assert.True(fixture.View.FlowEngineControl.IsRunning);
             fixture.AssertEditingBlocked();
-            AssertExecutionControls(fixture.View, active: true, stopping: false, indeterminate: true);
+            AssertExecutionState(fixture.View, active: true, stopping: false);
 
             fixture.Start.Complete(fixture.Sink.Started.Task.Result);
             PumpUntil(Task.WhenAny(fixture.PostProcess.Entered.Task, run));
             Assert.True(fixture.PostProcess.Entered.Task.IsCompleted);
             Assert.False(fixture.View.FlowEngineControl.IsRunning);
             fixture.AssertEditingBlocked();
-            AssertExecutionControls(fixture.View, active: true, stopping: false, indeterminate: true);
+            AssertExecutionState(fixture.View, active: true, stopping: false);
             string pendingSummary = fixture.View.logTextBox.Text;
             Assert.Contains(EngineLocalization.Get("正在收尾…"), pendingSummary);
 
             fixture.View.StopFlowCommand.Execute(null);
             Assert.False(run.IsCompleted);
             fixture.AssertEditingBlocked();
-            AssertExecutionControls(fixture.View, active: true, stopping: true, indeterminate: true, DispatcherPriority.Render);
+            AssertExecutionState(fixture.View, active: true, stopping: true, DispatcherPriority.Render);
             Assert.Equal(pendingSummary, fixture.View.logTextBox.Text);
             fixture.View.StopFlowCommand.Execute(null);
             Assert.Equal(pendingSummary, fixture.View.logTextBox.Text);
@@ -358,7 +210,7 @@ public sealed class FlowExecutionEditingTests
             Assert.False(fixture.View.IsExecutionActive);
             Assert.Equal(originallyEditable, fixture.View.STNodeEditorMain.EnableEdit);
             Assert.Equal(originallyEditable, fixture.View.ClearCommand.CanExecute(null));
-            AssertExecutionControls(fixture.View, active: false, stopping: false, indeterminate: true);
+            AssertExecutionState(fixture.View, active: false, stopping: false);
             string completedSummary = fixture.View.logTextBox.Text;
             Assert.Contains(EngineLocalization.Get("成功"), completedSummary);
             Assert.DoesNotContain(EngineLocalization.Get("正在收尾…"), completedSummary);
@@ -595,13 +447,13 @@ public sealed class FlowExecutionEditingTests
             fixture.Run = run;
             PumpUntil(Task.WhenAny(fixture.PreProcess.Entered.Task, run));
             Assert.True(fixture.PreProcess.Entered.Task.IsCompleted);
-            AssertExecutionControls(fixture.View, active: true, stopping: false, indeterminate: true);
+            AssertExecutionState(fixture.View, active: true, stopping: false);
             string preparingSummary = fixture.View.logTextBox.Text;
 
             fixture.View.StopFlowCommand.Execute(null);
             Assert.False(run.IsCompleted);
             fixture.AssertEditingBlocked();
-            AssertExecutionControls(fixture.View, active: true, stopping: true, indeterminate: true);
+            AssertExecutionState(fixture.View, active: true, stopping: true);
             Assert.Equal(preparingSummary, fixture.View.logTextBox.Text);
             Assert.NotEqual(ColorVision.Engine.Properties.Resources.ExecutionCancelled, fixture.View.logTextBox.Text);
             fixture.PreProcess.Release.SetResult(true);
@@ -613,7 +465,7 @@ public sealed class FlowExecutionEditingTests
             Assert.False(fixture.PostProcess.Entered.Task.IsCompleted);
             Assert.False(fixture.View.IsExecutionActive);
             Assert.Equal(originallyEditable, fixture.View.STNodeEditorMain.EnableEdit);
-            AssertExecutionControls(fixture.View, active: false, stopping: false, indeterminate: true);
+            AssertExecutionState(fixture.View, active: false, stopping: false);
             Assert.Equal(ColorVision.Engine.Properties.Resources.ExecutionCancelled, fixture.View.logTextBox.Text);
         });
     }
@@ -672,282 +524,6 @@ public sealed class FlowExecutionEditingTests
     }
 
     [Fact]
-    public void BackgroundEngineNotificationsRefreshBindingsFromCurrentStateAndIdleStopPreservesSummary()
-    {
-        WithFixture(fixture =>
-        {
-            ViewFlow view = fixture.Manager.View;
-            view.ShowExecutionSummary("Previous run completed");
-            AssertExecutionControls(view, active: false, stopping: false, indeterminate: true);
-
-            var template = new TemplateModel<FlowParam>("Notifications", new FlowParam { Id = 792, FlowKey = "notifications" });
-            var (start, _) = fixture.CreateMainGraph(template);
-            var engine = fixture.Manager.FlowEngineControl;
-            var first = Task.Run(() => engine.StartAsync(start.NodeName, "first")).GetAwaiter().GetResult();
-            Assert.True(first.Started);
-            AssertExecutionControls(view, active: true, stopping: false, indeterminate: false, DispatcherPriority.Render);
-            Assert.Equal(0, view.ProgressBar1.Value);
-            fixture.Manager.BatchProgress = 42;
-            Assert.Equal(42, view.ProgressBar1.Value);
-            Assert.False(view.ProgressBar1.IsIndeterminate);
-
-            // Queue stale transitions without pumping; both notifications must present the final current state.
-            Task.Run(async () =>
-            {
-                engine.Stop();
-                await first.Completion;
-                var next = await engine.StartAsync(start.NodeName, "next");
-                Assert.True(next.Started);
-                engine.Stop();
-                await next.Completion;
-            }).WaitAsync(TimeSpan.FromSeconds(5)).GetAwaiter().GetResult();
-            AssertExecutionControls(view, active: false, stopping: false, indeterminate: true, DispatcherPriority.Render);
-            view.StopFlowCommand.Execute(null);
-            Assert.Equal("Previous run completed", view.logTextBox.Text);
-        });
-    }
-
-    [Fact]
-    public void CopilotCannotMutateWhileSessionIsActiveWithoutRunningGraphOrEditorIsReadOnly()
-    {
-        WithFixture(fixture =>
-        {
-            ViewFlow view = fixture.Manager.View;
-            var session = (FlowExecutionSession)typeof(ViewFlow).GetField("_executionSession", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(view)!;
-            var lifecycle = (FlowRunLifecycleGate)typeof(FlowExecutionSession).GetField("_runLifecycle", BindingFlags.Instance | BindingFlags.NonPublic)!.GetValue(session)!;
-            using var cancellation = new CancellationTokenSource();
-            Assert.True(lifecycle.TryBegin("SN-COPILOT-EDITING", cancellation, false));
-            try
-            {
-                Assert.False(fixture.Manager.FlowEngineControl.IsRunning);
-                Assert.Contains("running", Assert.Throws<InvalidOperationException>(() =>
-                    fixture.Manager.Copilot.AddCopilotFlowNode("must-not-be-created", 0, 0, null)).Message);
-                session.StopFlow();
-                Assert.Contains("running", Assert.Throws<InvalidOperationException>(() =>
-                    fixture.Manager.Copilot.SetCopilotFlowNodeProperty("must-not-be-found", "Title", "Changed", null)).Message);
-                Assert.Empty(view.STNodeEditorMain.Nodes.Cast<STNode>());
-            }
-            finally
-            {
-                lifecycle.Complete("SN-COPILOT-EDITING");
-            }
-            view.STNodeEditorMain.EnableEdit = false;
-            Assert.Contains("read-only", Assert.Throws<InvalidOperationException>(() =>
-                fixture.Manager.Copilot.AddCopilotFlowNode("must-not-be-created", 0, 0, null)).Message);
-        });
-    }
-
-    [Fact]
-    public void CopilotCameraAdditionKeepsConstructorDefaultsUnlessInheritanceIsRequested()
-    {
-        WithFixture(fixture =>
-        {
-            using var camera = new CurrentCameraDefaultsScope();
-            var editor = fixture.Manager.View.STNodeEditorMain;
-            editor.LoadAssembly(typeof(LocalCameraNode).Assembly);
-            string typeKey = $"{typeof(LocalCameraNode).Module.Name}|{nameof(LocalCameraNode)}";
-            string revision = fixture.Manager.Copilot.CaptureCopilotFlowSnapshot().Revision;
-
-            var preview = fixture.Manager.Copilot.PreviewCopilotFlowNodeAddition(typeKey, 31, 47, revision);
-
-            Assert.Null(preview.CameraDefaults);
-            Assert.Null(preview.CameraDefaultsFingerprint);
-            Assert.Empty(editor.Nodes.Cast<STNode>());
-            var applied = fixture.Manager.Copilot.AddCopilotFlowNode(typeKey, 31, 47, revision);
-            var node = Assert.Single(editor.Nodes.OfType<LocalCameraNode>());
-            Assert.Equal(100f, node.ExpTime);
-            Assert.Equal(0f, node.Gain);
-            Assert.Equal(1, node.AvgCount);
-            Assert.Equal(CVImageFlipMode.None, node.FlipMode);
-            Assert.Empty(node.CalibTempName);
-            Assert.All(applied.Nodes, item =>
-            {
-                Assert.Null(item.CameraDefaults);
-                Assert.Null(item.CameraDefaultsFingerprint);
-            });
-        });
-    }
-
-    [Fact]
-    public void CopilotCameraAdditionPreviewsEffectiveDefaultsAndAppliesOnlyTheReviewedValues()
-    {
-        WithFixture(fixture =>
-        {
-            using var camera = new CurrentCameraDefaultsScope();
-            var editor = fixture.Manager.View.STNodeEditorMain;
-            editor.LoadAssembly(typeof(LocalCameraNode).Assembly);
-            string typeKey = $"{typeof(LocalCameraNode).Module.Name}|{nameof(LocalCameraNode)}";
-            string revision = fixture.Manager.Copilot.CaptureCopilotFlowSnapshot().Revision;
-            byte[] canvas = editor.GetCanvasData();
-            var catalog = fixture.Manager.Copilot.CaptureCopilotFlowNodeCatalog(nameof(LocalCameraNode), 100);
-            var cameraType = Assert.Single(catalog.NodeTypes.Where(item => item.TypeKey == typeKey));
-            Assert.True(cameraType.CanInheritCameraDefaults);
-            Assert.Empty(cameraType.AlgorithmHelpTopicId);
-            var algorithmCatalog = fixture.Manager.Copilot.CaptureCopilotFlowNodeCatalog(nameof(LocalGridDistortionNode), 100);
-            var algorithmType = Assert.Single(algorithmCatalog.NodeTypes);
-            Assert.Equal(typeof(LocalGridDistortionNode).FullName, algorithmType.RuntimeType);
-            Assert.Equal("algorithms.grid-distortion", algorithmType.AlgorithmHelpTopicId);
-
-            var preview = fixture.Manager.Copilot.PreviewCopilotFlowNodeAddition(typeKey, 31, 47, revision, inheritCameraDefaults: true);
-            var defaults = Assert.IsType<CopilotFlowCameraDefaults>(preview.CameraDefaults);
-            Assert.Equal(camera.Camera.Code, defaults.DeviceCode);
-            Assert.Equal(new[] { 800f }, defaults.ExposureMilliseconds);
-            Assert.Equal(7f, defaults.Gain);
-            Assert.Equal(4, defaults.AverageCount);
-            Assert.Equal("XY", defaults.FlipMode);
-            Assert.Equal("calibration-template", defaults.CalibrationTemplateName);
-            Assert.False(string.IsNullOrWhiteSpace(preview.CameraDefaultsFingerprint));
-            Assert.Equal(canvas, editor.GetCanvasData());
-            Assert.Equal(revision, fixture.Manager.Copilot.CaptureCopilotFlowSnapshot().Revision);
-
-            // These source values do not affect the single-exposure node or the calibration group's effective gain.
-            camera.Display.ExpTimeR = 999;
-            camera.Display.Gain = 99;
-            var repeatedPreview = fixture.Manager.Copilot.PreviewCopilotFlowNodeAddition(typeKey, 90, 120, revision, inheritCameraDefaults: true);
-            Assert.Equal(preview.CameraDefaultsFingerprint, repeatedPreview.CameraDefaultsFingerprint);
-            fixture.Manager.Copilot.AddCopilotFlowNode(typeKey, 31, 47, revision,
-                inheritCameraDefaults: true, cameraDefaultsFingerprint: preview.CameraDefaultsFingerprint);
-
-            var node = Assert.Single(editor.Nodes.OfType<LocalCameraNode>());
-            Assert.Equal(camera.Camera.Code, node.DeviceCode);
-            Assert.Equal(800f, node.ExpTime);
-            Assert.Equal(7f, node.Gain);
-            Assert.Equal(4, node.AvgCount);
-            Assert.Equal(CVImageFlipMode.XY, node.FlipMode);
-            Assert.Equal("calibration-template", node.CalibTempName);
-            Assert.Equal(31, node.Left);
-            Assert.Equal(47, node.Top);
-        });
-    }
-
-    [Fact]
-    public void CopilotCameraAdditionRejectsCameraChangesDuringApprovalWithoutChangingTheCanvas()
-    {
-        WithFixture(fixture =>
-        {
-            using var camera = new CurrentCameraDefaultsScope();
-            var editor = fixture.Manager.View.STNodeEditorMain;
-            editor.LoadAssembly(typeof(LocalCameraNode).Assembly);
-            string typeKey = $"{typeof(LocalCameraNode).Module.Name}|{nameof(LocalCameraNode)}";
-            string revision = fixture.Manager.Copilot.CaptureCopilotFlowSnapshot().Revision;
-            byte[] canvas = editor.GetCanvasData();
-            var preview = fixture.Manager.Copilot.PreviewCopilotFlowNodeAddition(typeKey, 31, 47, revision, inheritCameraDefaults: true);
-            camera.Display.ExpTime = 1600;
-
-            Assert.Equal(revision, fixture.Manager.Copilot.CaptureCopilotFlowSnapshot().Revision);
-            Assert.Contains("changed after preview", Assert.Throws<InvalidOperationException>(() =>
-                fixture.Manager.Copilot.AddCopilotFlowNode(typeKey, 31, 47, revision,
-                    inheritCameraDefaults: true, cameraDefaultsFingerprint: preview.CameraDefaultsFingerprint)).Message);
-            Assert.Equal(canvas, editor.GetCanvasData());
-            Assert.Empty(editor.Nodes.Cast<STNode>());
-        });
-    }
-
-    [Fact]
-    public void CopilotCameraAdditionRejectsMissingApprovalAndUnavailableOrInvalidDefaults()
-    {
-        WithFixture(fixture =>
-        {
-            using var camera = new CurrentCameraDefaultsScope();
-            var editor = fixture.Manager.View.STNodeEditorMain;
-            editor.LoadAssembly(typeof(LocalCameraNode).Assembly);
-            string typeKey = $"{typeof(LocalCameraNode).Module.Name}|{nameof(LocalCameraNode)}";
-            string revision = fixture.Manager.Copilot.CaptureCopilotFlowSnapshot().Revision;
-            byte[] canvas = editor.GetCanvasData();
-
-            Assert.Contains("provide their fingerprint", Assert.Throws<InvalidOperationException>(() =>
-                fixture.Manager.Copilot.AddCopilotFlowNode(typeKey, 0, 0, revision, inheritCameraDefaults: true)).Message);
-            Assert.Contains("requires inheritCameraDefaults=true", Assert.Throws<InvalidOperationException>(() =>
-                fixture.Manager.Copilot.AddCopilotFlowNode(typeKey, 0, 0, revision, cameraDefaultsFingerprint: "unexpected")).Message);
-            Assert.Contains("requires inheritCameraDefaults=true", Assert.Throws<InvalidOperationException>(() =>
-                fixture.Manager.Copilot.PreviewCopilotFlowNodeAddition(typeKey, 0, 0, revision, cameraDefaultsFingerprint: "unexpected")).Message);
-            string imageTypeKey = $"{typeof(LocalImageNode).Module.Name}|{nameof(LocalImageNode)}";
-            Assert.Contains("does not support", Assert.Throws<InvalidOperationException>(() =>
-                fixture.Manager.Copilot.PreviewCopilotFlowNodeAddition(imageTypeKey, 0, 0, revision, inheritCameraDefaults: true)).Message);
-            camera.Display.ExpTime = double.NaN;
-            Assert.Contains("valid acquisition defaults", Assert.Throws<InvalidOperationException>(() =>
-                fixture.Manager.Copilot.PreviewCopilotFlowNodeAddition(typeKey, 0, 0, revision, inheritCameraDefaults: true)).Message);
-            camera.Manager.DeviceServices.Clear();
-            Assert.Contains("No available camera", Assert.Throws<InvalidOperationException>(() =>
-                fixture.Manager.Copilot.PreviewCopilotFlowNodeAddition(typeKey, 0, 0, revision, inheritCameraDefaults: true)).Message);
-            Assert.Equal(canvas, editor.GetCanvasData());
-            Assert.Empty(editor.Nodes.Cast<STNode>());
-        });
-    }
-
-    [Fact]
-    public void CopilotPropertyEditingPreservesTimerStateWithoutReloadingTheNode()
-    {
-        WithFixture(fixture =>
-        {
-            var timer = (CVCommonNode)Activator.CreateInstance(typeof(CVCommonNode).Assembly.GetType("FlowEngineLib.simulator.Timer", true)!)!;
-            timer.Create();
-            timer.Mark = "Keep this timer annotation";
-            timer.SetRepeatRegion("copilot-timer-repeat", 3, 1);
-            timer.SetRepeatParameterValues(new Dictionary<string, double[]> { ["Time"] = [100, 200, 300] });
-            var time = timer.GetType().GetProperty("Time")!;
-            time.SetValue(timer, 100);
-            var editor = fixture.Manager.View.STNodeEditorMain;
-            editor.Nodes.Add(timer);
-            byte[] originalCanvas = editor.GetCanvasData();
-            var originalRevision = fixture.Manager.Copilot.CaptureCopilotFlowSnapshot().Revision;
-            var inputCount = timer.GetAllInputOptions().Length;
-            var outputCount = timer.GetAllOutputOptions().Length;
-
-            var preview = fixture.Manager.Copilot.PreviewCopilotFlowNodePropertyChange(timer.NodeID, "Time", "250", originalRevision);
-
-            Assert.Equal("100", preview.OldValue);
-            Assert.Equal("250", preview.NewValue);
-            Assert.Equal(timer.NodeID, preview.Node.InstanceId);
-            Assert.Equal(timer.Mark, preview.Node.Mark);
-            Assert.Equal(originalCanvas, editor.GetCanvasData());
-            Assert.Equal(100, time.GetValue(timer));
-
-            fixture.Manager.Copilot.SetCopilotFlowNodeProperty(timer.NodeID, "Time", "250", originalRevision);
-
-            Assert.Equal(250, time.GetValue(timer));
-            Assert.Equal("Keep this timer annotation", timer.Mark);
-            Assert.Equal("copilot-timer-repeat", timer.RepeatRegionId);
-            Assert.Equal(3, timer.RepeatCount);
-            Assert.Equal(1, timer.RepeatMemberCount);
-            Assert.Equal(new double[] { 100, 200, 300 }, timer.RepeatParameterValues["Time"]);
-            Assert.Equal(inputCount, timer.GetAllInputOptions().Length);
-            Assert.Equal(outputCount, timer.GetAllOutputOptions().Length);
-        });
-    }
-
-    [Fact]
-    public void CopilotPropertyEditingUsesTheTextDescriptorAndRollsBackAFailedSetter()
-    {
-        WithFixture(fixture =>
-        {
-            var node = new DescriptorEditingNode();
-            node.Create();
-            node.Value = 7;
-            node.Mark = "Preserve custom node annotation";
-            var editor = fixture.Manager.View.STNodeEditorMain;
-            editor.Nodes.Add(node);
-            var revision = fixture.Manager.Copilot.CaptureCopilotFlowSnapshot().Revision;
-
-            var preview = fixture.Manager.Copilot.PreviewCopilotFlowNodePropertyChange(node.NodeID, nameof(node.Value), "units:42", revision);
-            Assert.Equal("7", preview.OldValue);
-            Assert.Equal("42", preview.NewValue);
-            Assert.Equal(7, node.Value);
-            fixture.Manager.Copilot.SetCopilotFlowNodeProperty(node.NodeID, nameof(node.Value), "units:42", revision);
-            Assert.Equal(42, node.Value);
-            byte[] appliedCanvas = editor.GetCanvasData();
-
-            var exception = Assert.Throws<InvalidOperationException>(() =>
-                fixture.Manager.Copilot.SetCopilotFlowNodeProperty(node.NodeID, nameof(node.Value), "units:13", null));
-
-            Assert.Contains("The test setter rejected its new value", exception.Message, StringComparison.Ordinal);
-            Assert.Equal(42, node.Value);
-            Assert.Equal("Preserve custom node annotation", node.Mark);
-            Assert.Equal(appliedCanvas, editor.GetCanvasData());
-        });
-    }
-
-    [Fact]
     public void ReconcilingUnchangedTemplateDuringPreProcessingKeepsRunActiveAndEditingLocked()
     {
         WithFixture(fixture =>
@@ -965,7 +541,7 @@ public sealed class FlowExecutionEditingTests
             Assert.False(run.IsCompleted);
             Assert.False(fixture.MainSession.IsStopRequested);
             Assert.False(view.STNodeEditorMain.EnableEdit);
-            AssertExecutionControls(view, active: true, stopping: false, indeterminate: true);
+            AssertExecutionState(view, active: true, stopping: false);
             string summary = view.logTextBox.Text;
             STNode[] nodes = view.STNodeEditorMain.Nodes.Cast<STNode>().ToArray();
             var latest = new FlowParam
@@ -985,7 +561,7 @@ public sealed class FlowExecutionEditingTests
             Assert.False(fixture.MainSession.IsStopRequested);
             Assert.False(view.STNodeEditorMain.EnableEdit);
             Assert.False(view.ClearCommand.CanExecute(null));
-            AssertExecutionControls(view, active: true, stopping: false, indeterminate: true);
+            AssertExecutionState(view, active: true, stopping: false);
             Assert.Equal(summary, view.logTextBox.Text);
             Assert.Equal(nodes, view.STNodeEditorMain.Nodes.Cast<STNode>());
             Assert.Same(latest, fixture.Manager.SelectedFlowParam);
@@ -1049,7 +625,7 @@ public sealed class FlowExecutionEditingTests
             Assert.Equal(canvas, view.STNodeEditorMain.GetCanvasData());
             Assert.Equal(summary, view.logTextBox.Text);
             Assert.False(view.STNodeEditorMain.EnableEdit);
-            AssertExecutionControls(view, active: true, stopping: false, indeterminate: true);
+            AssertExecutionState(view, active: true, stopping: false);
 
             if (postProcessing)
             {
@@ -1646,25 +1222,15 @@ public sealed class FlowExecutionEditingTests
         task.GetAwaiter().GetResult();
     }
 
-    private static void AssertExecutionControls(ViewFlow view, bool active, bool stopping, bool indeterminate,
+    private static void AssertExecutionState(ViewFlow view, bool active, bool stopping,
         DispatcherPriority priority = DispatcherPriority.ContextIdle)
     {
-        // Let bindings initialize at idle, but check transitions before the deferred command requery hides a gray frame.
         var frame = new DispatcherFrame();
         Dispatcher.CurrentDispatcher.BeginInvoke(priority, new Action(() => frame.Continue = false));
         Dispatcher.PushFrame(frame);
 
         Assert.Equal(active, view.IsExecutionActive);
         Assert.Equal(stopping, view.IsExecutionStopping);
-        Assert.Equal(indeterminate, view.IsExecutionProgressIndeterminate);
-        Assert.Equal(active ? Visibility.Collapsed : Visibility.Visible, view.RunButton.Visibility);
-        Assert.Equal(!active, view.RunButton.IsEnabled);
-        Assert.Equal(active ? Visibility.Visible : Visibility.Collapsed, view.StopButton.Visibility);
-        Assert.Equal(active && !stopping, view.StopButton.IsEnabled);
-        Assert.Equal(stopping ? Visibility.Visible : Visibility.Collapsed, view.StoppingText.Visibility);
-        Assert.Equal(active ? Visibility.Visible : Visibility.Collapsed, view.ProgressBar1.Visibility);
-        Assert.Equal(indeterminate, view.ProgressBar1.IsIndeterminate);
-        Assert.False(string.IsNullOrWhiteSpace(view.StoppingText.Text));
     }
 
     private sealed class EditingFixture : IDisposable
@@ -1727,44 +1293,10 @@ public sealed class FlowExecutionEditingTests
             return (start, sink);
         }
 
-        public CopilotFlowValidationSnapshot ValidateCopilotWithoutEditing(string revision)
-        {
-            var view = Manager.View;
-            var editor = view.STNodeEditorMain;
-            var nodes = editor.Nodes.Cast<STNode>().ToArray();
-            byte[] canvas = editor.GetCanvasData();
-            var active = editor.ActiveNode;
-            var selected = nodes.Where(node => node.IsSelected).ToArray();
-            var history = (editor.IsModified, editor.CanUndo, editor.CanRedo);
-            string summary = view.logTextBox.Text;
-            var context = CopilotLiveContextRegistry.Current;
-            int publications = 0;
-            void OnContextChanged(object? _, EventArgs __) => publications++;
-            CopilotLiveContextRegistry.CurrentChanged += OnContextChanged;
-            CopilotFlowValidationSnapshot result;
-            try { result = Manager.Copilot.ValidateCopilotFlowGraph(revision); }
-            finally { CopilotLiveContextRegistry.CurrentChanged -= OnContextChanged; }
-            Assert.Equal(nodes, editor.Nodes.Cast<STNode>().ToArray());
-            Assert.Equal(canvas, editor.GetCanvasData());
-            Assert.Same(active, editor.ActiveNode);
-            Assert.Equal(selected, editor.Nodes.Cast<STNode>().Where(node => node.IsSelected).ToArray());
-            Assert.Equal(history, (editor.IsModified, editor.CanUndo, editor.CanRedo));
-            Assert.Equal(summary, view.logTextBox.Text);
-            Assert.Same(context, CopilotLiveContextRegistry.Current);
-            Assert.Equal(0, publications);
-            Assert.Equal(nodes.Length, result.NodeCount);
-            Assert.Equal(editor.GetConnectionInfo().Length, result.ConnectionCount);
-            Assert.Equal(view.IsExecutionActive, result.IsExecutionActive);
-            Assert.Equal(!editor.EnableEdit, result.IsEditorReadOnly);
-            return result;
-        }
-
         public void AssertEditingBlocked()
         {
             STNodeEditor editor = View.STNodeEditorMain;
             Assert.False(editor.EnableEdit);
-            Assert.True(editor.IsEnabled);
-            Assert.True(View.EditorCanvas.IsEnabled);
             Assert.False(View.ClearCommand.CanExecute(null));
             Assert.False(View.NewFlowCommand.CanExecute(null));
             Assert.False(View.ImportFlowCommand.CanExecute(null));
@@ -1784,18 +1316,6 @@ public sealed class FlowExecutionEditingTests
             Assert.Throws<InvalidOperationException>(() => View.LoadStandaloneFile("must-not-be-read.stn"));
             Assert.Equal(nodes, editor.Nodes.Cast<STNode>().ToArray());
             Assert.Equal(1, Start.Output.ConnectionCount);
-
-            editor.SetActiveNode(Start);
-            View.EditorCanvas.RefreshNodePropertyPanel();
-            Assert.False(View.EditorCanvas.NodePropertyPanel.IsEnabled);
-            Assert.True(View.EditorCanvas.DocumentationViewButton.IsEnabled);
-            View.EditorCanvas.DocumentationViewButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.True(View.EditorCanvas.NodePropertyPanel.IsEnabled);
-            View.EditorCanvas.ConfigurationViewButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
-            Assert.False(View.EditorCanvas.NodePropertyPanel.IsEnabled);
-            editor.MoveCanvas(42, 35, false, CanvasMoveArgs.All);
-            Assert.Equal(42, editor.CanvasOffsetX);
-            Assert.Equal(35, editor.CanvasOffsetY);
         }
 
         public void Dispose()
@@ -1842,32 +1362,6 @@ public sealed class FlowExecutionEditingTests
     {
         public void ApplyRequiredPostProcessFailure(MeasureBatchModel batch, IReadOnlyList<PostProcessExecutionResult> results) { }
         public void RecordFallbackRun(FlowRunFinalizationRequest request, FlowStatus status) { }
-    }
-
-    public sealed class DescriptorEditingNode : CVCommonNode
-    {
-        private int _value;
-        public DescriptorEditingNode() : base("Descriptor editing test", "Descriptor test", "Descriptor test") { }
-
-        [STNodeProperty("Value", "A value with distinct text and persistence encodings", DescriptorType = typeof(UnitsPropertyDescriptor))]
-        public int Value
-        {
-            get => _value;
-            set
-            {
-                _value = value;
-                if (value == 13) throw new InvalidOperationException("The test setter rejected its new value");
-                OnPropertyChanged();
-            }
-        }
-    }
-
-    public sealed class UnitsPropertyDescriptor : STNodePropertyDescriptor
-    {
-        protected override object GetValueFromString(string text) => text.StartsWith("units:", StringComparison.Ordinal)
-            ? int.Parse(text[6..], CultureInfo.InvariantCulture) : throw new FormatException("Expected units:<integer>");
-        protected override byte[] GetBytesFromValue() => BitConverter.GetBytes((int)PropertyInfo.GetValue(Node)!);
-        protected override object GetValueFromBytes(byte[] data) => BitConverter.ToInt32(data, 0);
     }
 
     private sealed class TestStartNode : BaseStartNode

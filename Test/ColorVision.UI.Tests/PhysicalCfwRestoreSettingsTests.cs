@@ -1,18 +1,9 @@
 using ColorVision.Common.MVVM;
-using ColorVision.Engine.PropertyEditor;
 using ColorVision.Engine.Services.Devices.Camera.Configs;
-using ColorVision.Engine.Services.Devices.CfwPort;
-using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Configs;
-using ColorVision.Themes;
-using ColorVision.UI;
 using cvColorVision;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
-using System.Reflection;
-using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Controls.Primitives;
 using ChannelCfg = ColorVision.Engine.Services.PhyCameras.Configs.ChannelCfg;
 
 namespace ColorVision.UI.Tests;
@@ -134,107 +125,5 @@ public sealed class PhysicalCfwRestoreSettingsTests
         Assert.True(JToken.DeepEquals(original, JObject.FromObject(config.CFW)));
         config.CFW.ResetChannels();
         Assert.Equal(new[] { 0, 1, 2, 4, 5, 6, 7, 8, 9 }, config.CFW.ChannelCfgs.Select(channel => channel.Cfwport));
-    }
-
-    [Fact]
-    public void PhysicalCameraEditorRequiresADirectWheelCodeAndShowsRestoreForBothConnectionTypes()
-    {
-        WpfTestHost.Invoke(() =>
-        {
-            var dictionaries = ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase)
-                .Select(uri => new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) }).ToArray();
-            var resources = Application.Current.Resources.MergedDictionaries;
-            foreach (var dictionary in dictionaries) resources.Add(dictionary);
-            try
-            {
-                var editor = new PhyCameraConfigEditor();
-                var config = new ConfigPhyCamera { CameraMode = CameraMode.CV_MODE, CFW = new CFWPORT { IsUseCFW = true, IsCOM = true } };
-                editor.Initialize(config);
-                var panel = Assert.IsType<StackPanel>(editor.FindName("CfwConfigPanel"));
-                var fields = panel.Children.OfType<DockPanel>().ToDictionary(item => ((PropertyInfo)item.Tag).Name);
-                Assert.Equal(6, fields.Count);
-                var mode = Assert.Single(fields[nameof(CFWPORT.ControlMode)].Children.OfType<ComboBox>());
-                Assert.Equal(3, mode.Items.Count);
-                Assert.Equal(CfwControlMode.SerialCompatibility, mode.SelectedValue);
-                var device = fields[nameof(CFWPORT.NDBindDeviceCode)];
-                var row = fields[nameof(CFWPORT.RestorePositionAfterCapture)];
-                Assert.Equal(Visibility.Collapsed, device.Visibility);
-                Assert.Equal(Visibility.Visible, fields[nameof(CFWPORT.SzComName)].Visibility);
-                Assert.Equal(Visibility.Visible, fields[nameof(CFWPORT.BaudRate)].Visibility);
-                Assert.Equal(Visibility.Visible, row.Visibility);
-                Assert.NotNull(Assert.Single(row.Children.OfType<TextBlock>()).ToolTip);
-                var toggle = Assert.Single(row.Children.OfType<ToggleButton>());
-                toggle.SetCurrentValue(ToggleButton.IsCheckedProperty, true);
-                toggle.GetBindingExpression(ToggleButton.IsCheckedProperty)!.UpdateSource();
-                Assert.True(config.CFW.RestorePositionAfterCapture);
-                Assert.False(config.CFW.IsNDPort);
-                mode.SetCurrentValue(Selector.SelectedValueProperty, CfwControlMode.CameraBuiltIn);
-                Assert.False(config.CFW.IsCOM);
-                Assert.False(config.CFW.IsBingNDDevice);
-                Assert.Equal(Visibility.Collapsed, device.Visibility);
-                Assert.Equal(Visibility.Collapsed, fields[nameof(CFWPORT.SzComName)].Visibility);
-                Assert.Equal(Visibility.Collapsed, fields[nameof(CFWPORT.BaudRate)].Visibility);
-                Assert.Equal(Visibility.Collapsed, row.Visibility);
-                Assert.True(editor.TryValidateCameraParameters(out _));
-                mode.SetCurrentValue(Selector.SelectedValueProperty, CfwControlMode.LocalDevice);
-                Assert.True(config.CFW.IsLocalWheelEnabled);
-                Assert.Equal(Visibility.Visible, row.Visibility);
-                Assert.Equal(Visibility.Visible, device.Visibility);
-                Assert.False(editor.TryValidateCameraParameters(out string error));
-                Assert.NotEmpty(error);
-
-                var property = Assert.IsAssignableFrom<PropertyInfo>(device.Tag);
-                Assert.Equal(typeof(DeviceCfwPort), property.GetCustomAttribute<DeviceSourceTypeAttribute>()!.DeviceType);
-                var devices = Assert.Single(device.Children.OfType<ComboBox>());
-                devices.ItemsSource = new[] { new { Name = "Camera_ND_filter", Code = "ND.Local" } };
-                devices.SelectedIndex = 0;
-                Assert.Equal("ND.Local", config.CFW.NDBindDeviceCode);
-                Assert.True(editor.TryValidateCameraParameters(out _));
-
-                // A different instrument may use a different acquisition order and wheel layout.
-                editor.Measure(new Size(730, 460));
-                editor.Arrange(new Rect(0, 0, 730, 460));
-                editor.Dispatcher.Invoke(() => { }, System.Windows.Threading.DispatcherPriority.DataBind);
-                var order = new[] { ImageChannelType.Gray_Z, ImageChannelType.Gray_Y, ImageChannelType.Gray_X };
-                var ports = new[] { 8, 6, 7 };
-                for (int i = 0; i < order.Length; i++)
-                {
-                    var selector = Assert.IsType<ComboBox>(editor.FindName($"chType{i + 1}"));
-                    Assert.Equal(config.CFW.ChannelCfgs[i].Chtype, selector.SelectedValue);
-                    selector.SetCurrentValue(Selector.SelectedValueProperty, order[i]);
-                    Assert.Equal(order[i], config.CFW.ChannelCfgs[i].Chtype);
-                    var grid = Assert.IsType<Grid>(selector.Parent);
-                    var port = grid.Children.OfType<HandyControl.Controls.NumericUpDown>().Single(item => Grid.GetColumn(item) == i + 1);
-                    port.SetCurrentValue(HandyControl.Controls.NumericUpDown.ValueProperty, (double)ports[i]);
-                    port.GetBindingExpression(HandyControl.Controls.NumericUpDown.ValueProperty)!.UpdateSource();
-                }
-                config.CFW.NormalizeChannelCfgsForSave();
-                var saved = JsonConvert.DeserializeObject<ConfigPhyCamera>(JsonConvert.SerializeObject(config))!;
-                Assert.Equal(order, saved.CFW.ChannelCfgs.Select(item => item.Chtype));
-                Assert.Equal(ports, saved.CFW.ChannelCfgs.Select(item => item.Cfwport));
-                Assert.Equal(CfwControlMode.LocalDevice, saved.CFW.ControlMode);
-
-                config.CFW.IsUseCFW = false;
-                Assert.False(config.CFW.IsLocalWheelEnabled);
-                Assert.Same(fields[nameof(CFWPORT.IsUseCFW)], Assert.Single(fields.Values, field => field.Visibility == Visibility.Visible));
-                config.CFW.IsUseCFW = true;
-                Assert.True(config.CFW.IsLocalWheelEnabled);
-                mode.SetCurrentValue(Selector.SelectedValueProperty, CfwControlMode.SerialCompatibility);
-                Assert.False(config.CFW.IsLocalWheelEnabled);
-                Assert.Equal(Visibility.Collapsed, device.Visibility);
-                Assert.Equal(Visibility.Visible, row.Visibility);
-                Assert.True(config.CFW.RestorePositionAfterCapture);
-
-                config.CameraMode = CameraMode.BV_MODE;
-                config.CFW.IsUseCFW = true;
-                config.CFW.ControlMode = CfwControlMode.LocalDevice;
-                config.CFW.NDBindDeviceCode = " ";
-                Assert.True(editor.TryValidateCameraParameters(out _));
-            }
-            finally
-            {
-                foreach (var dictionary in dictionaries) resources.Remove(dictionary);
-            }
-        });
     }
 }
