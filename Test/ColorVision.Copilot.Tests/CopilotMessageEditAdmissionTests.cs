@@ -37,12 +37,13 @@ public sealed class CopilotMessageEditAdmissionTests
             {
                 fixture.Conversation.Attachments.Add(Assert.Single(fixture.OriginalUser.Attachments).CreateSnapshot());
                 fixture.ViewModel.InputText = SubmittedEdit;
+                var idleGlyph = fixture.ViewModel.PrimaryActionGlyph;
                 SynchronizationContext.SetSynchronizationContext(context);
                 send = StartRequest();
                 Assert.True(context.WaitForCallback(TestTimeout));
                 Assert.False(send.IsCompleted);
                 Assert.Empty(fixture.Runtime.Requests);
-                Assert.Equal("■", fixture.ViewModel.PrimaryActionGlyph);
+                Assert.NotEqual(idleGlyph, fixture.ViewModel.PrimaryActionGlyph);
 
                 if (cancellationAction == "keyboard")
                 {
@@ -81,7 +82,7 @@ public sealed class CopilotMessageEditAdmissionTests
                 Assert.Equal(NewerText, fixture.ViewModel.InputText);
                 Assert.Equal(retainedAttachments, fixture.Conversation.Attachments.ToArray());
                 Assert.False(fixture.ViewModel.TryStopCurrentReplyFromKeyboard());
-                Assert.NotEqual("■", fixture.ViewModel.PrimaryActionGlyph);
+                Assert.Equal(idleGlyph, fixture.ViewModel.PrimaryActionGlyph);
 
                 if (cancellationAction != "dispose")
                 {

@@ -33,14 +33,20 @@ public sealed class FlowExecutionSessionProgressTests
                 }
                 Assert.Equal(0, fixture.PendingInvocationBuckets);
 
+                var completions = new List<int?>();
+                fixture.Session.NodeExecutionCompleted += (_, args) => completions.Add(args.StatusCode);
                 fixture.PublishNodeStart(node, serialNumber, "older");
                 fixture.PublishNodeStart(node, serialNumber, "shared");
                 fixture.PublishNodeStart(node, serialNumber, "shared");
                 fixture.PublishNodeEnd(node, serialNumber, "shared");
-                Assert.Equal(2, fixture.PendingInvocationBuckets);
+                Assert.True(node.IsSelected);
+                Assert.Equal(0, Assert.Single(completions));
                 fixture.PublishNodeEnd(node, serialNumber, "shared");
-                Assert.Equal(1, fixture.PendingInvocationBuckets);
+                Assert.True(node.IsSelected);
+                Assert.Equal(new int?[] { 0, 0 }, completions);
                 fixture.PublishNodeEnd(node, serialNumber, null);
+                Assert.False(node.IsSelected);
+                Assert.Equal(new int?[] { 0, 0, 0 }, completions);
                 Assert.Equal(0, fixture.PendingInvocationBuckets);
             }
             finally
@@ -68,18 +74,16 @@ public sealed class FlowExecutionSessionProgressTests
                 fixture.PublishNodeEnd(node, serialNumber, "second");
                 fixture.PublishNodeEnd(node, serialNumber, "second", -1);
 
-                Assert.Equal(1, fixture.PendingInvocationBuckets);
                 Assert.True(node.IsSelected);
                 Assert.Equal(0, Assert.Single(statusCodes));
 
                 fixture.PublishNodeEnd(node, serialNumber, "first", -2);
-                Assert.Equal(0, fixture.PendingInvocationBuckets);
                 Assert.False(node.IsSelected);
                 Assert.Equal(new int?[] { 0, -2 }, statusCodes);
 
                 fixture.PublishNodeStart(node, serialNumber, string.Empty);
                 fixture.PublishNodeEnd(node, serialNumber, "legacy-response");
-                Assert.Equal(0, fixture.PendingInvocationBuckets);
+                Assert.False(node.IsSelected);
                 Assert.Equal(new int?[] { 0, -2, 0 }, statusCodes);
             }
             finally
@@ -96,7 +100,9 @@ public sealed class FlowExecutionSessionProgressTests
         {
             fixture.Begin("SN-COMPLETE", "Old node");
             fixture.RequestProgress();
-            Assert.Equal(1, fixture.PendingUiUpdate);
+            FlushDispatcher();
+            Assert.Contains("Old node", fixture.View.logTextBox.Text);
+            fixture.RequestProgress();
 
             // The finalizer stops timing before publishing the final summary; node-end events may still be draining.
             fixture.Stopwatch.Stop();
@@ -108,7 +114,6 @@ public sealed class FlowExecutionSessionProgressTests
 
             Assert.Equal("Completed: final results", fixture.View.logTextBox.Text);
             Assert.Equal(100, fixture.Manager.BatchProgress);
-            Assert.Equal(0, fixture.PendingUiUpdate);
         });
     }
 
@@ -126,12 +131,11 @@ public sealed class FlowExecutionSessionProgressTests
 
             Assert.Equal(summary, fixture.View.logTextBox.Text);
             Assert.Equal(37, fixture.Manager.BatchProgress);
-            Assert.Equal(0, fixture.PendingUiUpdate);
             Assert.True(fixture.Manager.FlowEngineControl.IsRunning);
             fixture.RequestProgress();
-            Assert.Equal(0, fixture.PendingUiUpdate);
             FlushDispatcher();
             Assert.Equal(summary, fixture.View.logTextBox.Text);
+            Assert.Equal(37, fixture.Manager.BatchProgress);
         });
     }
 
@@ -152,10 +156,8 @@ public sealed class FlowExecutionSessionProgressTests
 
             Assert.Equal("Run new flow", fixture.View.logTextBox.Text);
             Assert.Equal(0, fixture.Manager.BatchProgress);
-            Assert.Equal(0, fixture.PendingUiUpdate);
 
             fixture.RequestProgress();
-            Assert.Equal(1, fixture.PendingUiUpdate);
             FlushDispatcher();
             Assert.Contains("New node", fixture.View.logTextBox.Text);
             Assert.DoesNotContain("Old node", fixture.View.logTextBox.Text);
@@ -199,7 +201,6 @@ public sealed class FlowExecutionSessionProgressTests
         public FlowRunLifecycleGate Lifecycle => GetField<FlowRunLifecycleGate>("_runLifecycle");
         public Stopwatch Stopwatch => GetField<Stopwatch>("_stopwatch");
         public ConcurrentDictionary<string, string> RunningNodeNames => GetField<ConcurrentDictionary<string, string>>("_runningNodeNames");
-        public int PendingUiUpdate => GetField<int>("_pendingUiUpdate");
         public int PendingInvocationBuckets
         {
             get

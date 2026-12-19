@@ -1,3 +1,4 @@
+using Microsoft.Extensions.AI;
 using ModelContextProtocol.Protocol;
 using System.IO;
 
@@ -17,10 +18,7 @@ public sealed class CopilotCodexApprovalPolicyTests
         Assert.True(CopilotCodexApprovalPolicySelection.RequiresNativeApproval(
             request.CodexApprovalPolicy,
             tool));
-        Assert.Contains(
-            "ApprovalRequired",
-            Assert.Single(bridge.CreateFunctions()).GetType().Name,
-            StringComparison.Ordinal);
+        Assert.IsAssignableFrom<ApprovalRequiredAIFunction>(Assert.Single(bridge.CreateFunctions()));
 
         var permission = await executor.EvaluatePermissionRequestAsync(
             CreateInvocation(tool, request, "untrusted-permission", frameworkApprovalGranted: false),
