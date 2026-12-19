@@ -121,7 +121,7 @@ dotnet build .\Plugins\Pattern\Pattern.csproj -c Release -p:Platform=x64
 
 普通构建不执行 HostCopy。需要接入开发宿主时，显式提供有效 `SolutionDir` 和 `EnablePatternHostCopy=true`。这会写入该目录下当前 `Configuration` 的 `ColorVision/bin/x64/<Configuration>/net10.0-windows/Plugins/Pattern`，不双写 Debug/Release；调试期间写入的插件可能被后续发布输出收集，正式发布前应核对目录。
 
-Pattern 的 opt-in target 仅复制包含图卡和投影实现的 `Pattern.dll`、Pattern 卫星资源及自身 manifest/README/CHANGELOG；不复制整个依赖目录，也不替换宿主的 UI/native DLL。`RestorePatternPackageMetadata` 保证输出保留 Pattern 包身份。
+启用开发宿主复制时，Pattern 仅复制 `Pattern.dll`、卫星资源、`PackageIcon.png` 和自身的 manifest、README、CHANGELOG。宿主的 UI 和原生 DLL 保持不变。`RestorePatternPackageMetadata` 保证输出保留 Pattern 包身份。
 
 正式发布仍是单独动作，需用户明确授权后在根目录运行 `Scripts\package_plugin.bat Pattern`；wrapper 会构建和上传。不得把 `.cvxp` 生成成功当作现场加载/投影成功。共享清单、包版本和安装验收统一见[插件产物与交付](../../../02-developer-guide/plugin-development/getting-started.md)。从旧版独立 ImageProjector 升级时还应移除宿主的旧 `Plugins/ImageProjector` 目录，避免旧程序集继续提供重复菜单。
 

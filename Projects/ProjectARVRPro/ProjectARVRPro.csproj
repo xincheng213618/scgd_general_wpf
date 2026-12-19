@@ -9,6 +9,7 @@
     <VersionPrefix>1.1.8.145</VersionPrefix>
 		<ProjectRootDir Condition="'$(SolutionDir)' != '' And '$(SolutionDir)' != '*Undefined*'">$(SolutionDir)</ProjectRootDir>
 		<ProjectRootDir Condition="'$(ProjectRootDir)' == ''">$(MSBuildProjectDirectory)\..\..\</ProjectRootDir>
+		<PackageIconHostRoot>$(ProjectRootDir)</PackageIconHostRoot>
 	</PropertyGroup>
 
 	<ItemGroup>

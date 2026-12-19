@@ -5,12 +5,16 @@
     </None>
   </ItemGroup>
 
+  <PropertyGroup>
+    <PackageIconHostRoot Condition="'$(PackageIconHostRoot)' == '' And '$(SolutionDir)' != '*Undefined*'">$(SolutionDir)</PackageIconHostRoot>
+  </PropertyGroup>
+
   <Target Name="CopyPackageIconToHostPluginFolders"
           AfterTargets="Build"
-          Condition="Exists('$(MSBuildProjectDirectory)\PackageIcon.png') And '$(SolutionDir)' != '' And '$(SolutionDir)' != '*Undefined*'">
+          Condition="'$(EnableDefaultPackageIconHostCopy)' != 'false' And '$(PackageIconHostRoot)' != '' And Exists('$(MSBuildProjectDirectory)\PackageIcon.png')">
     <PropertyGroup>
-      <HostDebugPluginDir>$(SolutionDir)ColorVision\bin\x64\Debug\net10.0-windows\Plugins\$(MSBuildProjectName)\</HostDebugPluginDir>
-      <HostReleasePluginDir>$(SolutionDir)ColorVision\bin\x64\Release\net10.0-windows\Plugins\$(MSBuildProjectName)\</HostReleasePluginDir>
+      <HostDebugPluginDir>$(PackageIconHostRoot)ColorVision\bin\x64\Debug\net10.0-windows\Plugins\$(MSBuildProjectName)\</HostDebugPluginDir>
+      <HostReleasePluginDir>$(PackageIconHostRoot)ColorVision\bin\x64\Release\net10.0-windows\Plugins\$(MSBuildProjectName)\</HostReleasePluginDir>
     </PropertyGroup>
 
     <MakeDir Directories="$(HostDebugPluginDir);$(HostReleasePluginDir)" />

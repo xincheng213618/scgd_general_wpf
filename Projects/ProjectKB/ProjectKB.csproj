@@ -12,7 +12,6 @@
 
 	<ItemGroup>
 		<None Remove="Assets\ProjectKB.ico" />
-		<None Remove="Assets\ProjectKB.png" />
 		<None Remove="CHANGELOG.md" />
 		<None Remove="README.md" />
 	</ItemGroup>
@@ -42,7 +41,7 @@
 
 	<ItemGroup>
 		<Resource Include="Assets\ProjectKB.ico" />
-		<Resource Include="Assets\ProjectKB.png" />
+		<Resource Include="PackageIcon.png" Link="Assets\ProjectKB.png" />
 	</ItemGroup>
 
 	<ItemGroup>

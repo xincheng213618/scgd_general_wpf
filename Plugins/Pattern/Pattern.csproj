@@ -6,6 +6,8 @@
 		<ImplicitUsings>disable</ImplicitUsings>
 		<UseWPF>true</UseWPF>
 		<UseWindowsForms>true</UseWindowsForms>
+		<!-- Copy the icon only with the rest of the opt-in development plugin. -->
+		<EnableDefaultPackageIconHostCopy>false</EnableDefaultPackageIconHostCopy>
 		<DefaultItemExcludes>$(DefaultItemExcludes);Projection\bin\**;Projection\obj\**</DefaultItemExcludes>
 		<VersionPrefix>1.5.1.15</VersionPrefix>
 		<AssemblyOriginatorKeyFile>..\..\ColorVision.snk</AssemblyOriginatorKeyFile>
@@ -103,7 +105,7 @@
 			<_PatternHostDirectory>$(SolutionDir)ColorVision\bin\x64\$(Configuration)\net10.0-windows\Plugins\Pattern\</_PatternHostDirectory>
 		</PropertyGroup>
 		<ItemGroup>
-			<_PatternHostFile Include="$(TargetDir)Pattern.dll;$(MSBuildProjectDirectory)\manifest.json;$(MSBuildProjectDirectory)\README.md;$(MSBuildProjectDirectory)\CHANGELOG.md" />
+			<_PatternHostFile Include="$(TargetDir)Pattern.dll;$(MSBuildProjectDirectory)\manifest.json;$(MSBuildProjectDirectory)\README.md;$(MSBuildProjectDirectory)\CHANGELOG.md;$(MSBuildProjectDirectory)\PackageIcon.png" />
 			<_PatternHostResource Include="$(TargetDir)**\Pattern.resources.dll" />
 		</ItemGroup>
 		<Copy SourceFiles="@(_PatternHostFile)" DestinationFolder="$(_PatternHostDirectory)" SkipUnchangedFiles="true" />
