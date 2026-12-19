@@ -9,9 +9,9 @@ using System.Threading.Tasks;
 
 namespace ColorVision.Copilot
 {
-    internal sealed class CopilotBackgroundShellProcessLauncher : ICopilotBackgroundShellProcessLauncher
+    internal static class CopilotBackgroundShellProcessLauncher
     {
-        public async Task<ICopilotBackgroundShellProcess> StartAsync(
+        public static async Task<ICopilotBackgroundShellProcess> StartAsync(
             CopilotShellProcessCommand command,
             CancellationToken cancellationToken)
         {
@@ -24,7 +24,6 @@ namespace ColorVision.Copilot
                     command.WorkingDirectory,
                     CopilotShellProcessRunner.CreateEnvironmentVariables(command),
                     streamEncoding,
-                    CopilotWindowsProcessJob.TryAssign,
                     cancellationToken)
                 .ConfigureAwait(false);
             try

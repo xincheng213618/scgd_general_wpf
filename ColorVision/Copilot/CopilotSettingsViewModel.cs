@@ -150,12 +150,11 @@ namespace ColorVision.Copilot
 
         internal CopilotSettingsViewModel(
             ConfigHandler configHandler,
-            CopilotChatState? initialState,
-            CopilotMcpToolProvider? externalMcpToolProvider = null)
+            CopilotChatState? initialState)
         {
             _configHandler = configHandler ?? throw new ArgumentNullException(nameof(configHandler));
             _modelConnectionDiagnostic = new CopilotModelConnectionDiagnostic();
-            _externalMcpToolProvider = externalMcpToolProvider ?? new CopilotMcpToolProvider();
+            _externalMcpToolProvider = new CopilotMcpToolProvider();
             _config = _configHandler.GetRequiredService<CopilotConfig>();
             var config = _config;
             if (config.EnsureInitialized())

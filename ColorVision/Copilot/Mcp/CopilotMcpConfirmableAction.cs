@@ -19,10 +19,8 @@ namespace ColorVision.Copilot.Mcp
 
         private static readonly Lazy<CopilotMcpConfirmationStore> LazyInstance = new(() => new CopilotMcpConfirmationStore());
         private static readonly TimeSpan DefaultLifetime = TimeSpan.FromMinutes(5);
-        private static readonly TimeSpan MaximumLifetime = TimeSpan.FromMinutes(30);
         private readonly object _syncRoot = new();
         private readonly List<ConfirmableAction> _actions = new();
-        private TimeSpan _actionLifetime = DefaultLifetime;
 
         private CopilotMcpConfirmationStore()
         {
@@ -33,27 +31,6 @@ namespace ColorVision.Copilot.Mcp
         public event EventHandler? ActionsChanged;
 
         public event EventHandler<ConfirmableActionChangedEventArgs>? ActionStatusChanged;
-
-        public TimeSpan ActionLifetime
-        {
-            get
-            {
-                lock (_syncRoot)
-                    return _actionLifetime;
-            }
-            set
-            {
-                if (value <= TimeSpan.Zero || value > MaximumLifetime)
-                {
-                    throw new ArgumentOutOfRangeException(
-                        nameof(value),
-                        $"Confirmation action lifetime must be greater than zero and no longer than {MaximumLifetime.TotalMinutes:0} minutes.");
-                }
-
-                lock (_syncRoot)
-                    _actionLifetime = value;
-            }
-        }
 
         public int PendingCount => GetPendingActions().Count;
 
@@ -140,7 +117,6 @@ namespace ColorVision.Copilot.Mcp
 
             ExpireStaleActions();
             var now = DateTimeOffset.UtcNow;
-            var lifetime = ActionLifetime;
             var action = new ConfirmableAction
             {
                 ActionId = CreateActionId(),
@@ -158,7 +134,7 @@ namespace ColorVision.Copilot.Mcp
                 AgentCallId = Sanitize(agentCallId),
                 RequestContext = NormalizeRequestContext(requestContext),
                 CreatedAt = now,
-                ExpiresAt = now.Add(lifetime),
+                ExpiresAt = now.Add(DefaultLifetime),
                 Executor = executor,
             };
 

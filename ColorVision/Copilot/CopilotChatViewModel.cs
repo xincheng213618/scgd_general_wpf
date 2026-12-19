@@ -29,7 +29,7 @@ namespace ColorVision.Copilot
         private readonly CopilotLocalGitDiffService _localGitDiffService;
         private readonly CopilotPromptHistoryNavigator _promptHistoryNavigator = new();
         private readonly CopilotConversationFindSession _conversationFindSession = new();
-        private readonly ConfigHandler? _configHandler;
+        private readonly ConfigHandler _configHandler;
         private readonly CopilotConfig _config;
         private readonly ICopilotChatStateStore _stateStore;
         private readonly CopilotChatStatePersistenceCoordinator _statePersistenceCoordinator;
@@ -108,54 +108,17 @@ namespace ColorVision.Copilot
         }
 
         public CopilotChatViewModel(CopilotChatService chatService, ICopilotChatStateStore stateStore)
-            : this(
-                chatService ?? throw new ArgumentNullException(nameof(chatService)),
-                stateStore ?? throw new ArgumentNullException(nameof(stateStore)),
-                CopilotConfig.Instance,
-                new CopilotTurnRuntime(chatService),
-                CopilotAgentTaskHost.Shared,
-                ConfigHandler.GetInstance(),
-                persistConfigChanges: true)
         {
-        }
-
-        internal CopilotChatViewModel(
-            CopilotChatService chatService,
-            ICopilotChatStateStore stateStore,
-            CopilotConfig config,
-            ICopilotTurnRuntime turnRuntime,
-            CopilotAgentTaskHost taskHost,
-            ConfigHandler? configHandler = null)
-            : this(
-                chatService ?? throw new ArgumentNullException(nameof(chatService)),
-                stateStore ?? throw new ArgumentNullException(nameof(stateStore)),
-                config ?? throw new ArgumentNullException(nameof(config)),
-                turnRuntime ?? throw new ArgumentNullException(nameof(turnRuntime)),
-                taskHost ?? throw new ArgumentNullException(nameof(taskHost)),
-                configHandler,
-                persistConfigChanges: false)
-        {
-        }
-
-        private CopilotChatViewModel(
-            CopilotChatService chatService,
-            ICopilotChatStateStore stateStore,
-            CopilotConfig config,
-            ICopilotTurnRuntime turnRuntime,
-            CopilotAgentTaskHost taskHost,
-            ConfigHandler? configHandler,
-            bool persistConfigChanges)
-        {
-            _chatService = chatService;
-            _turnRuntime = turnRuntime;
-            _taskHost = taskHost;
-            _configHandler = configHandler;
-            _config = config;
-            _stateStore = stateStore;
+            _chatService = chatService ?? throw new ArgumentNullException(nameof(chatService));
+            _stateStore = stateStore ?? throw new ArgumentNullException(nameof(stateStore));
+            _config = CopilotConfig.Instance;
+            _turnRuntime = new CopilotTurnRuntime(chatService);
+            _taskHost = CopilotAgentTaskHost.Shared;
+            _configHandler = ConfigHandler.GetInstance();
 
             // A temporarily unreadable state must fail before this instance is
             // retained by global events or a background persistence worker.
-            if (_config.EnsureInitialized() && persistConfigChanges)
+            if (_config.EnsureInitialized())
                 _ = TryPersistCurrentConfig(out _);
             _state = _stateStore.Load();
             var stateChanged = _state.EnsureInitializedAfterRestore(_config, deferQueuedDraftRecovery: true);

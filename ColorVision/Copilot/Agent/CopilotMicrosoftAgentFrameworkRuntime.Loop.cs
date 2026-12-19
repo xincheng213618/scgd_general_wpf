@@ -320,9 +320,6 @@ namespace ColorVision.Copilot
                 DisableOpenTelemetry = true,
                 ChatOptions = BuildChatOptions(request, frameworkTools),
             });
-            if (_decorateHarnessAgent != null)
-                agent = _decorateHarnessAgent(agent)
-                    ?? throw new InvalidOperationException("The Harness decorator returned no Agent.");
             TodoProvider? todoProvider = null;
             if (taskLedgerEnabled)
             {

@@ -109,18 +109,6 @@ namespace ColorVision.Copilot
             return changed;
         }
 
-        internal static bool RestoreToDraft(
-            CopilotConversationRecord conversation,
-            IEnumerable<string>? messages)
-        {
-            ArgumentNullException.ThrowIfNull(conversation);
-            var recoveryMessages = CopilotSteeringMessagePolicy.SelectForRecovery(messages);
-            if (recoveryMessages.Count == 0)
-                return false;
-
-            return AppendToDraft(conversation, recoveryMessages);
-        }
-
         internal static bool RestoreMessagesToDraft(
             CopilotConversationRecord conversation,
             IEnumerable<CopilotSteeringMessageSnapshot>? messages)

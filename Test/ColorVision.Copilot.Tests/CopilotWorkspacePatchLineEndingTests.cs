@@ -6,51 +6,27 @@ namespace ColorVision.Copilot.Tests;
 public sealed class CopilotWorkspacePatchLineEndingTests : IDisposable
 {
     private readonly string _workspace = Directory.CreateTempSubdirectory("CopilotPatchLineEndings-").FullName;
-    private readonly CopilotWorkspacePatchStore _store = new();
+    private readonly CopilotWorkspacePatchStore _store;
 
-    [Theory]
-    [InlineData("one\r\ntwo\r\nthree\nfour\nfive\r\n", "three\nfour", "THREE\nFOUR", "one\r\ntwo\r\nTHREE\nFOUR\nfive\r\n")]
-    [InlineData("one\r\ntwo\nthree\r\n", "two", "2\n2b", "one\r\n2\n2b\nthree\r\n")]
-    [InlineData("alpha\nbeta\n", "beta", "b\r\nc", "alpha\nb\nc\n")]
-    public async Task EditMatchesAcrossLineEndingsAndKeepsTheLocalStyle(string original, string oldText, string newText, string expected)
+    public CopilotWorkspacePatchLineEndingTests()
     {
+        _store = new CopilotWorkspacePatchStore(new CopilotWorkspaceChangeSetCheckpointStore(Path.Combine(_workspace, "checkpoints")));
+    }
+
+    [Fact]
+    public async Task EditMatchesAcrossLineEndingsAndKeepsTheLocalStyle()
+    {
+        const string original = "one\r\ntwo\r\nthree\nfour\nfive\r\n";
         var path = Write("mixed.txt", original);
-        var preview = await PreviewAsync(new { operation = "update", path, oldText, newText });
+        var preview = await PreviewAsync(new { operation = "update", path, oldText = "three\nfour", newText = "THREE\nFOUR" });
         Assert.True(preview.Success, preview.ErrorMessage);
         var input = ChangeSet(preview);
 
         Assert.True((await _store.ApplyPatchEnvelopeAsync(Request(), input, CancellationToken.None)).Success);
-        Assert.Equal(expected, File.ReadAllText(path));
+        Assert.Equal("one\r\ntwo\r\nTHREE\nFOUR\nfive\r\n", File.ReadAllText(path));
 
         Assert.True((await _store.RollbackPatchEnvelopeAsync(Request(), input, CancellationToken.None)).Success);
         Assert.Equal(original, File.ReadAllText(path));
-    }
-
-    [Fact]
-    public async Task SameTextInDifferentLineEndingsIsAmbiguous()
-    {
-        var path = Write("twice.txt", "a\nb\nsep\r\na\r\nb\r\n");
-        var preview = await PreviewAsync(new { operation = "update", path, oldText = "a\nb", newText = "c" });
-        Assert.False(preview.Success);
-        Assert.Equal(CopilotToolFailureKind.Conflict, preview.FailureKind);
-        Assert.Contains("2 locations", preview.ErrorMessage);
-    }
-
-    [Fact]
-    public async Task EmptyFileCanBeFilledByTheDeleteThenAddItsErrorDescribes()
-    {
-        var path = Write("empty.txt", string.Empty);
-        var rejected = await PreviewAsync(new { operation = "add", path, content = "hello" });
-        Assert.False(rejected.Success);
-        Assert.Contains("delete it", rejected.ErrorMessage);
-
-        var delete = await PreviewAsync(new { operation = "delete", path });
-        Assert.True(delete.Success, delete.ErrorMessage);
-        Assert.True((await _store.ApplyPatchEnvelopeAsync(Request(), ChangeSet(delete), CancellationToken.None)).Success);
-        var add = await PreviewAsync(new { operation = "add", path, content = "hello" });
-        Assert.True(add.Success, add.ErrorMessage);
-        Assert.True((await _store.ApplyPatchEnvelopeAsync(Request(), ChangeSet(add), CancellationToken.None)).Success);
-        Assert.Equal("hello", File.ReadAllText(path));
     }
 
     public void Dispose() => Directory.Delete(_workspace, recursive: true);

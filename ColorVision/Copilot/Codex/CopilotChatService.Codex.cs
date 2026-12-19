@@ -18,7 +18,7 @@ namespace ColorVision.Copilot
             if (images.Count > 0 && history.Count > 0)
                 foreach (var image in images)
                     history[^1].Contents.Add(new DataContent(Convert.FromBase64String(image.Base64Data), image.MediaType));
-            var timeouts = CopilotProviderInactivityPolicy.Resolve(profile, _firstResponseTimeoutOverride, _streamingUpdateTimeoutOverride);
+            var timeouts = CopilotProviderInactivityPolicy.Resolve(profile);
             using var client = new CopilotProviderInactivityChatClient(new CopilotCodexChatClient(profile), timeouts.FirstResponseTimeout, timeouts.StreamingUpdateTimeout);
             var usage = default(CopilotTokenUsage);
             await foreach (var update in client.GetStreamingResponseAsync(history,

@@ -18,9 +18,9 @@ namespace ColorVision.Copilot.Mcp
     {
         private CopilotMcpToolCallResult GetServerStatus(CopilotExecutionScope executionScope)
         {
-            var settings = _environment.RuntimeSettingsProvider();
-            var isRunning = SafeInvoke(_environment.ServerRunningProvider);
-            var statusMessage = SafeInvoke(_environment.ServerStatusMessageProvider) ?? string.Empty;
+            var settings = CopilotMcpToolEnvironment.CreateDefaultRuntimeSettings();
+            var isRunning = SafeInvoke(() => CopilotMcpServer.Instance.IsRunning);
+            var statusMessage = SafeInvoke(() => CopilotMcpServer.Instance.LastStatusMessage) ?? string.Empty;
             var runtimeActivity = GetRuntimeActivity();
 
             var builder = new StringBuilder();
@@ -178,7 +178,7 @@ namespace ColorVision.Copilot.Mcp
 
         private async Task<CopilotMcpToolCallResult> GetRuntimeEnvironmentSummaryAsync(CancellationToken cancellationToken)
         {
-            var settings = _environment.RuntimeSettingsProvider();
+            var settings = CopilotMcpToolEnvironment.CreateDefaultRuntimeSettings();
             var workspace = GetWorkspaceSnapshot();
             var liveContext = _environment.LiveContextProvider();
             var flowCapture = await CaptureDiagnosticAsync(
@@ -195,11 +195,11 @@ namespace ColorVision.Copilot.Mcp
             var logFilePath = SafeInvoke(() => Environments.DirLog) ?? string.Empty;
             var theme = SafeInvoke(() => ThemeConfig.Instance.Theme.ToString()) ?? "(unknown)";
             var runtimeActivity = GetRuntimeActivity();
-            var residentMemoryBytes = SafeInvoke(_environment.ResidentMemoryBytesProvider);
+            var residentMemoryBytes = SafeInvoke(CopilotMcpToolEnvironment.GetCurrentProcessResidentMemoryBytes);
             var residentMemoryLabel = residentMemoryBytes is long bytes && bytes >= 0
                 ? bytes.ToString(CultureInfo.InvariantCulture)
                 : "(unavailable)";
-            var temporaryDirectoryPaths = SafeInvoke(_environment.TemporaryDirectoryPathsProvider)?
+            var temporaryDirectoryPaths = SafeInvoke(CopilotMcpToolEnvironment.GetProcessTemporaryDirectoryPaths)?
                 .Where(path => !string.IsNullOrWhiteSpace(path))
                 .Distinct(StringComparer.OrdinalIgnoreCase)
                 .Take(4)
@@ -230,9 +230,9 @@ namespace ColorVision.Copilot.Mcp
             builder.AppendLine($"Current culture: {EmptyLabel(Thread.CurrentThread.CurrentCulture.Name)}");
             builder.AppendLine($"Theme: {theme}");
             builder.AppendLine($"MCP enabled: {settings.Enabled}");
-            builder.AppendLine($"MCP listener running: {SafeInvoke(_environment.ServerRunningProvider)}");
+            builder.AppendLine($"MCP listener running: {SafeInvoke(() => CopilotMcpServer.Instance.IsRunning)}");
             builder.AppendLine($"Endpoint: {settings.Endpoint}");
-            builder.AppendLine($"MCP status message: {EmptyLabel(SafeInvoke(_environment.ServerStatusMessageProvider))}");
+            builder.AppendLine($"MCP status message: {EmptyLabel(SafeInvoke(() => CopilotMcpServer.Instance.LastStatusMessage))}");
             builder.AppendLine($"Active Copilot runs: {runtimeActivity.ActiveRuns}");
             builder.AppendLine($"Queued Copilot runs: {runtimeActivity.QueuedRuns}");
             builder.AppendLine($"Workspace solution directory: {EmptyLabel(workspace.SolutionDirectoryPath)}");
@@ -273,9 +273,9 @@ namespace ColorVision.Copilot.Mcp
 
         private readonly record struct DiagnosticCapture<T>(T? Value, bool Failed);
 
-        private (int ActiveRuns, int QueuedRuns) GetRuntimeActivity() => (
-            Math.Max(0, SafeInvoke(_environment.ActiveCopilotRunCountProvider)),
-            Math.Max(0, SafeInvoke(_environment.QueuedCopilotRunCountProvider)));
+        private static (int ActiveRuns, int QueuedRuns) GetRuntimeActivity() => (
+            SafeInvoke(() => CopilotAgentTaskHost.Shared.IsActive) ? 1 : 0,
+            Math.Max(0, SafeInvoke(() => CopilotAgentTaskHost.Shared.QueuedCount)));
 
         private async Task<CopilotMcpToolCallResult> GetDiagnosticBundleAsync(
             IReadOnlyDictionary<string, JsonElement>? arguments,

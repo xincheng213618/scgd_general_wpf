@@ -25,9 +25,6 @@ namespace ColorVision.Copilot.Mcp
                     $"Unsupported panel alias: {panel}. Supported aliases: {string.Join(", ", SupportedPanelAliases)}.");
             }
 
-            if (_environment.OpenPanelHandler != null)
-                return await _environment.OpenPanelHandler(panelTarget.Value.Alias, cancellationToken);
-
             if (Application.Current == null)
                 return CopilotMcpToolCallResult.Fail("application_unavailable", "The WPF application is not available.");
 

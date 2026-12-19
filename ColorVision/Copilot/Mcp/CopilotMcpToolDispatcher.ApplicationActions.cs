@@ -65,9 +65,6 @@ namespace ColorVision.Copilot.Mcp
             if (string.IsNullOrWhiteSpace(themeQuery))
                 return CopilotMcpToolCallResult.Fail("missing_theme", "The set_theme tool requires a non-empty theme argument.");
 
-            if (_environment.SetThemeHandler != null)
-                return await _environment.SetThemeHandler(themeQuery, cancellationToken);
-
             var result = await CopilotApplicationCapability.SetThemeAsync(themeQuery, cancellationToken);
             return ToMcpResult(result, "theme_change_failed");
         }

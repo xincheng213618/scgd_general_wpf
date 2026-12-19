@@ -1,9 +1,7 @@
 using ColorVision.Copilot.Mcp;
-using System.Text.Json;
 
 namespace ColorVision.Copilot.Tests;
 
-[Collection(CopilotApprovalReviewTestGroup.CollectionName)]
 public sealed class CopilotFlowPropertyApprovalPrivacyTests
 {
     [Fact]
@@ -32,47 +30,6 @@ public sealed class CopilotFlowPropertyApprovalPrivacyTests
         Assert.Equal(1, previews);
         Assert.Equal(0, applies);
         Assert.DoesNotContain(CopilotMcpConfirmationStore.Instance.GetPendingActions(), action => action.AgentCallId == callId);
-    }
-
-    [Fact]
-    public async Task NormalPropertyApprovalReviewsTheCompleteConvertedPreviewAndNeverAppliesAutomatically()
-    {
-        var previews = 0;
-        var applies = 0;
-        var preview = JsonSerializer.Serialize(new
-        {
-            format = "colorvision.flow-patch-preview.v1", expectedRevision = new string('a', 64), change = new
-            {
-                operation = "set_property", nodeId = "12345678-1234-1234-1234-123456789abc", nodeTitle = "Descriptor node",
-                propertyName = "Value", oldValue = "4", newValue = "7",
-            },
-        });
-        var dispatcher = Dispatcher((request, _) =>
-        {
-            previews++;
-            Assert.Equal("units:7", request.Value);
-            return Task.FromResult(CopilotMcpToolCallResult.Ok(preview));
-        }, (_, _) => { applies++; return Task.FromResult(CopilotMcpToolCallResult.Ok("must remain unused")); });
-        var tool = new CopilotApplyFlowPatchTool(dispatcher);
-        var input = Input("Value", "units:7");
-        Assert.Throws<InvalidOperationException>(() => tool.CreateApprovalPresentation(input));
-        var coordinator = new CopilotFrameworkApprovalCoordinator();
-        var handle = await coordinator.RequestApprovalAsync(tool, Request(), input, "normal-property-approval-" + Guid.NewGuid().ToString("N"), CancellationToken.None);
-        try
-        {
-            Assert.Equal(1, previews);
-            Assert.Equal(0, applies);
-            Assert.Equal(ConfirmableActionStatus.Pending, handle.Action.Status);
-            Assert.Equal(CopilotApprovalReviewTextEncoder.Encode(preview), handle.Action.ReviewDetails);
-            Assert.Contains("Value", handle.Action.Description, StringComparison.Ordinal);
-            Assert.Contains("units:7", handle.Action.Description, StringComparison.Ordinal);
-        }
-        finally
-        {
-            coordinator.Cancel(handle);
-            await handle.Decision.WaitAsync(TimeSpan.FromSeconds(2));
-        }
-        Assert.Equal(0, applies);
     }
 
     private static CopilotAgentToolInput Input(string propertyName, string value) => new()

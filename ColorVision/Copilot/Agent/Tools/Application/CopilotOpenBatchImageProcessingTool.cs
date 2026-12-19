@@ -13,8 +13,7 @@ namespace ColorVision.Copilot
 {
     public sealed class CopilotOpenBatchImageProcessingTool : ICopilotAgentDrivenTool
     {
-        private readonly BatchImageProcessor _processor;
-        private readonly Func<IReadOnlyList<BatchImageItem>, CancellationToken, Task<int>> _openWindowAsync;
+        private readonly BatchImageProcessor _processor = new([new StandardBatchImageLoader(), new CVRawBatchImageLoader()]);
         private static readonly CopilotToolInputSchema Schema = CopilotToolInputSchema.FromJsonSchema(JsonSerializer.SerializeToElement(new
         {
             type = "object",
@@ -25,17 +24,6 @@ namespace ColorVision.Copilot
             },
             additionalProperties = false,
         }));
-
-        public CopilotOpenBatchImageProcessingTool()
-            : this(new BatchImageProcessor([new StandardBatchImageLoader(), new CVRawBatchImageLoader()]), OpenWindowAsync)
-        {
-        }
-
-        internal CopilotOpenBatchImageProcessingTool(BatchImageProcessor processor, Func<IReadOnlyList<BatchImageItem>, CancellationToken, Task<int>> openWindowAsync)
-        {
-            _processor = processor ?? throw new ArgumentNullException(nameof(processor));
-            _openWindowAsync = openWindowAsync ?? throw new ArgumentNullException(nameof(openWindowAsync));
-        }
 
         public string Name => "OpenBatchImageProcessing";
 
@@ -93,7 +81,7 @@ namespace ColorVision.Copilot
             int added;
             try
             {
-                added = await _openWindowAsync(items, cancellationToken);
+                added = await OpenWindowAsync(items, cancellationToken);
             }
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException or NotSupportedException)
             {

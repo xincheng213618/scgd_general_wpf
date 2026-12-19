@@ -39,19 +39,8 @@ namespace ColorVision.Copilot
         private readonly List<Entry> _entries = new();
         private readonly Dictionary<string, int> _startReservationsByConversation =
             new(StringComparer.Ordinal);
-        private readonly ICopilotBackgroundShellProcessLauncher _launcher;
         private int _startReservations;
         private bool _isShuttingDown;
-
-        public CopilotBackgroundShellCommandRegistry()
-            : this(new CopilotBackgroundShellProcessLauncher())
-        {
-        }
-
-        internal CopilotBackgroundShellCommandRegistry(ICopilotBackgroundShellProcessLauncher launcher)
-        {
-            _launcher = launcher ?? throw new ArgumentNullException(nameof(launcher));
-        }
 
         public static CopilotBackgroundShellCommandRegistry Shared { get; } = new();
 
@@ -163,7 +152,7 @@ namespace ColorVision.Copilot
             ICopilotBackgroundShellProcess? process = null;
             try
             {
-                process = await _launcher.StartAsync(
+                process = await CopilotBackgroundShellProcessLauncher.StartAsync(
                     new CopilotShellProcessCommand(
                         execution.Shell,
                         fullExecutablePath,

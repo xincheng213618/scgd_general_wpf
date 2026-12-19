@@ -42,8 +42,6 @@ namespace ColorVision.Copilot.Mcp
 
         public static CopilotMcpTemplatePatchPreviewStore Instance => LazyInstance.Value;
 
-        public TimeSpan PreviewLifetime { get; set; } = DefaultLifetime;
-
         public CopilotMcpTemplatePatchPreview Create(
             string templateIdentifier,
             string sourceId,
@@ -65,7 +63,7 @@ namespace ColorVision.Copilot.Mcp
                 CurrentJsonHash = ComputeHash(currentJson),
                 Changes = changes.ToArray(),
                 CreatedAt = now,
-                ExpiresAt = now.Add(PreviewLifetime),
+                ExpiresAt = now.Add(DefaultLifetime),
             };
 
             lock (_syncRoot)

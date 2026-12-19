@@ -233,31 +233,17 @@ namespace ColorVision.Copilot.Mcp
     {
         public Func<CopilotMcpWorkspaceSnapshot> WorkspaceSnapshotProvider { get; init; } = CreateDefaultWorkspaceSnapshot;
 
-        public Func<CopilotMcpRuntimeSettings> RuntimeSettingsProvider { get; init; } = CreateDefaultRuntimeSettings;
-
-        public Func<bool> ServerRunningProvider { get; init; } = () => CopilotMcpServer.Instance.IsRunning;
-
-        public Func<string> ServerStatusMessageProvider { get; init; } = () => CopilotMcpServer.Instance.LastStatusMessage;
-
         public Func<CopilotLiveContext?> LiveContextProvider { get; init; } = () => CopilotLiveContextRegistry.Current;
 
         public Func<CopilotAgentTaskEventJournalContext?> TaskEventJournalProvider { get; init; } = () => CopilotAgentTaskEventJournalRegistry.Current;
 
         public Func<long> CapabilityRevisionProvider { get; init; } = () => CopilotCapabilityCatalog.Shared.GetSnapshot().Revision;
 
-        public Func<int> ActiveCopilotRunCountProvider { get; init; } = () => CopilotAgentTaskHost.Shared.IsActive ? 1 : 0;
-
-        public Func<int> QueuedCopilotRunCountProvider { get; init; } = () => CopilotAgentTaskHost.Shared.QueuedCount;
-
-        public Func<long?> ResidentMemoryBytesProvider { get; init; } = GetCurrentProcessResidentMemoryBytes;
-
-        public Func<IReadOnlyList<string>> TemporaryDirectoryPathsProvider { get; init; } = GetProcessTemporaryDirectoryPaths;
-
-        public Func<CancellationToken, Task<CopilotFlowContextSnapshot?>> FlowSnapshotProvider { get; init; } = CreateDefaultFlowSnapshotAsync;
+        public Func<CancellationToken, Task<CopilotFlowContextSnapshot?>> FlowSnapshotProvider { get; } = CreateDefaultFlowSnapshotAsync;
 
         public Func<CancellationToken, Task<CopilotDeviceServicesSnapshot?>> DeviceServicesSnapshotProvider { get; init; } = CreateDefaultDeviceServicesSnapshotAsync;
 
-        public Func<CancellationToken, Task<CopilotLoadedBatchResultsSnapshot>> LoadedBatchResultsSnapshotProvider { get; init; } = CreateDefaultLoadedBatchResultsSnapshotAsync;
+        public Func<CancellationToken, Task<CopilotLoadedBatchResultsSnapshot>> LoadedBatchResultsSnapshotProvider { get; } = CreateDefaultLoadedBatchResultsSnapshotAsync;
 
         public Func<string, CancellationToken, Task<CopilotFlowValidationSnapshot?>> FlowGraphValidator { get; init; } = CreateDefaultFlowGraphValidationAsync;
 
@@ -290,7 +276,7 @@ namespace ColorVision.Copilot.Mcp
         public Func<int, int, int, string?, CancellationToken, Task<CopilotCapabilityResult>> RecordedFlowTemplateComparer { get; init; } =
             (baseline, current, maxChanges, cursor, token) => new CopilotRecordedFlowTemplateComparisonService().CompareAsync(baseline, current, maxChanges, token, cursor);
 
-        public Func<string?, CopilotRecentLogMode, int, int, CancellationToken, Task<CopilotCapabilityResult>> RecentLogProvider { get; init; } = CopilotRecentLogCapability.CaptureAsync;
+        public Func<string?, CopilotRecentLogMode, int, int, CancellationToken, Task<CopilotCapabilityResult>> RecentLogProvider { get; } = CopilotRecentLogCapability.CaptureAsync;
 
         public Func<CopilotTemplatePatchApplyRequest, CancellationToken, Task<CopilotMcpToolCallResult>> ApplyTemplatePatchHandler { get; init; } = ApplyTemplatePatchToActiveEditorAsync;
 
@@ -300,21 +286,17 @@ namespace ColorVision.Copilot.Mcp
 
         public Func<CopilotFlowPatchRequest, CancellationToken, Task<CopilotMcpToolCallResult>> ApplyFlowPatchHandler { get; init; } = ApplyDefaultFlowPatchAsync;
 
-        public Func<string, CancellationToken, Task<CopilotMcpToolCallResult>>? OpenPanelHandler { get; init; }
-
         public Func<string, bool, CancellationToken, Task<CopilotMcpToolCallResult>>? ExecuteMenuHandler { get; init; }
-
-        public Func<string, CancellationToken, Task<CopilotMcpToolCallResult>>? SetThemeHandler { get; init; }
 
         public Func<string, CancellationToken, Task<CopilotMcpToolCallResult>>? SetLanguageHandler { get; init; }
 
-        private static long? GetCurrentProcessResidentMemoryBytes()
+        internal static long? GetCurrentProcessResidentMemoryBytes()
         {
             using var process = Process.GetCurrentProcess();
             return process.WorkingSet64;
         }
 
-        private static IReadOnlyList<string> GetProcessTemporaryDirectoryPaths()
+        internal static IReadOnlyList<string> GetProcessTemporaryDirectoryPaths()
         {
             var paths = new List<string>();
             foreach (var variableName in new[] { "TEMP", "TMP" })
@@ -472,7 +454,7 @@ namespace ColorVision.Copilot.Mcp
             }
         }
 
-        private static CopilotMcpRuntimeSettings CreateDefaultRuntimeSettings()
+        internal static CopilotMcpRuntimeSettings CreateDefaultRuntimeSettings()
         {
             try
             {

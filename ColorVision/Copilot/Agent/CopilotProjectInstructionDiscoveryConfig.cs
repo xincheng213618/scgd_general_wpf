@@ -192,7 +192,7 @@ namespace ColorVision.Copilot
 
         public bool ConfiguredSkillMcpDependencyInstallEnabled { get; init; } = true;
 
-        internal CopilotCodexShellEnvironmentPolicy ConfiguredShellEnvironmentPolicy { get; init; } =
+        internal CopilotCodexShellEnvironmentPolicy ConfiguredShellEnvironmentPolicy { get; } =
             CopilotCodexShellEnvironmentPolicy.Default;
 
         public bool ConfiguredGoalsEnabled { get; init; } = true;

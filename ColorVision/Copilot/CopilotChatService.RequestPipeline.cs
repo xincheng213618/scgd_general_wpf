@@ -187,10 +187,7 @@ namespace ColorVision.Copilot
             var imagePayloads = await CopilotImagePayloadLoader.LoadAsync(imageAttachments, cancellationToken).ConfigureAwait(false);
             if (config.IsLocalCodex)
                 return await StreamCodexReplyAsync(config, requestMessages, imagePayloads, requestSystemContext, onDelta, onUsageChanged, cancellationToken).ConfigureAwait(false);
-            var inactivityTimeouts = CopilotProviderInactivityPolicy.Resolve(
-                config,
-                _firstResponseTimeoutOverride,
-                _streamingUpdateTimeoutOverride);
+            var inactivityTimeouts = CopilotProviderInactivityPolicy.Resolve(config);
 
             var attempt = 1;
             var discardedUsage = CopilotTokenUsage.Empty;
@@ -208,7 +205,7 @@ namespace ColorVision.Copilot
             {
                 try
                 {
-                    await _delayAsync(delay, cancellationToken).ConfigureAwait(false);
+                    await Task.Delay(delay, cancellationToken).ConfigureAwait(false);
                 }
                 catch (Exception exception)
                 {
@@ -469,7 +466,7 @@ namespace ColorVision.Copilot
             out CopilotProviderRetryInfo retry)
         {
             retry = null!;
-            if (responseStarted || failedAttempt >= _maximumAttempts || cancellationToken.IsCancellationRequested)
+            if (responseStarted || failedAttempt >= CopilotProviderRetryChatClient.DefaultMaximumAttempts || cancellationToken.IsCancellationRequested)
                 return false;
 
             string failureKind;
@@ -498,13 +495,13 @@ namespace ColorVision.Copilot
                 return false;
             }
 
-            if (!CopilotProviderRetryChatClient.TryResolveRetryDelay(exception, _retryDelayFactory(failedAttempt), out var delay))
+            if (!CopilotProviderRetryChatClient.TryResolveRetryDelay(exception, CopilotProviderRetryChatClient.CreateDefaultDelay(failedAttempt), out var delay))
                 return false;
 
             retry = new CopilotProviderRetryInfo(
                 failedAttempt,
                 failedAttempt + 1,
-                _maximumAttempts,
+                CopilotProviderRetryChatClient.DefaultMaximumAttempts,
                 delay,
                 failureKind,
                 statusCode,

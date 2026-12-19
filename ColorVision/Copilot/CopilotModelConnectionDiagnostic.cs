@@ -117,17 +117,7 @@ namespace ColorVision.Copilot
             new("user", "Reply with OK."),
         };
 
-        private readonly CopilotChatService _chatService;
-
-        public CopilotModelConnectionDiagnostic()
-            : this(new CopilotChatService())
-        {
-        }
-
-        internal CopilotModelConnectionDiagnostic(CopilotChatService chatService)
-        {
-            _chatService = chatService ?? throw new ArgumentNullException(nameof(chatService));
-        }
+        private readonly CopilotChatService _chatService = new();
 
         public async Task<CopilotModelConnectionDiagnosticResult> TestAsync(
             CopilotProfileConfig sourceProfile,

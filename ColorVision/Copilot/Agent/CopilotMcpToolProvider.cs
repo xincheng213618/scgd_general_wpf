@@ -140,11 +140,6 @@ namespace ColorVision.Copilot
         {
         }
 
-        internal CopilotMcpToolProvider(CopilotMcpToolDiscoveryCache discoveryCache)
-            : this(discoveryCache, CopilotCapabilityCatalog.Shared)
-        {
-        }
-
         internal CopilotMcpToolProvider(
             CopilotMcpToolDiscoveryCache discoveryCache,
             CopilotCapabilityCatalog capabilityCatalog,

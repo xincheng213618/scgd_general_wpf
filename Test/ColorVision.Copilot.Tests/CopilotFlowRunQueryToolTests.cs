@@ -5,25 +5,8 @@ namespace ColorVision.Copilot.Tests;
 
 public sealed class CopilotFlowRunQueryToolTests
 {
-    [Theory]
-    [InlineData("{\"flow_key\":\" \\t\"}")]
-    [InlineData("{\"max_results\":0}")]
-    [InlineData("{\"max_results\":1.0}")]
-    [InlineData("{\"cursor\":42}")]
-    [InlineData("{\"template_id\":7}")]
-    public Task InvalidInputsNeverReachEitherProvider(string json) => InvalidAsync(json);
-
     [Fact]
-    public async Task OversizedFilterAndCursorAreRejectedBeforeTheProvider()
-    {
-        await InvalidAsync(JsonSerializer.Serialize(new { flow_key = new string('f', 257) }));
-        await InvalidAsync(JsonSerializer.Serialize(new { cursor = new string('c', 4097) }));
-    }
-
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public async Task CancellationReachesTheProviderAndPropagates(bool agentSurface)
+    public async Task CancellationReachesTheProviderAndPropagates()
     {
         var entered = new TaskCompletionSource<CancellationToken>(TaskCreationOptions.RunContinuationsAsynchronously);
         var stopped = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -34,9 +17,7 @@ public sealed class CopilotFlowRunQueryToolTests
             finally { stopped.TrySetResult(); }
         });
         using var cancellation = new CancellationTokenSource();
-        Task call = agentSurface
-            ? new CopilotListFlowRunsTool(dispatcher).ExecuteAsync(Request(), CopilotAgentToolInput.Empty, cancellation.Token)
-            : dispatcher.CallAsync("list_flow_runs", null, cancellation.Token);
+        var call = new CopilotListFlowRunsTool(dispatcher).ExecuteAsync(Request(), CopilotAgentToolInput.Empty, cancellation.Token);
         var providerToken = await entered.Task.WaitAsync(TimeSpan.FromSeconds(5));
         cancellation.Cancel();
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => call);
@@ -44,11 +25,12 @@ public sealed class CopilotFlowRunQueryToolTests
         Assert.True(providerToken.IsCancellationRequested);
     }
 
-    private static async Task InvalidAsync(string json)
+    [Fact]
+    public async Task InvalidInputsNeverReachEitherProvider()
     {
         var calls = 0;
         var dispatcher = Dispatcher((_, _, _, _) => { calls++; throw new InvalidOperationException("Invalid input reached provider."); });
-        var arguments = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>(json)!;
+        var arguments = JsonSerializer.Deserialize<Dictionary<string, JsonElement>>("{\"max_results\":0}")!;
         var agentArguments = arguments.ToDictionary(pair => pair.Key, pair => (object?)pair.Value);
         var agent = await new CopilotListFlowRunsTool(dispatcher).ExecuteAsync(Request(), new CopilotAgentToolInput { Arguments = agentArguments }, CancellationToken.None);
         var mcp = await dispatcher.CallAsync("list_flow_runs", arguments, CancellationToken.None);

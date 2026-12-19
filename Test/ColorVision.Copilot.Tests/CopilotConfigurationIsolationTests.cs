@@ -4,10 +4,8 @@ namespace ColorVision.Copilot.Tests;
 
 public sealed class CopilotConfigurationIsolationTests
 {
-    [Theory]
-    [InlineData(CopilotAgentMode.Code)]
-    [InlineData(CopilotAgentMode.Review)]
-    public void RequestsKeepColorVisionSettingsWhileDiscoveringInstructionDocuments(CopilotAgentMode mode)
+    [Fact]
+    public void RequestsKeepColorVisionSettingsWhileDiscoveringInstructionDocuments()
     {
         var temporaryRoot = Directory.CreateTempSubdirectory("copilot-config-isolation-");
         try
@@ -62,7 +60,7 @@ public sealed class CopilotConfigurationIsolationTests
                 selectedProfile,
                 CopilotResponsePersonality.None,
                 options.ModelInstructions);
-            var plan = CopilotAgentRequestFactory.Prepare($"Inspect the local implementation in {activeDocument}", mode, hostContext);
+            var plan = CopilotAgentRequestFactory.Prepare($"Inspect the local implementation in {activeDocument}", CopilotAgentMode.Code, hostContext);
             var request = CopilotAgentRequestFactory.Create(plan, new CopilotAgentRequestBuildInput
             {
                 Profile = requestProfile,

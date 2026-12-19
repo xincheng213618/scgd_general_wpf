@@ -31,12 +31,11 @@ namespace ColorVision.Copilot
         private readonly CopilotAgentContextBuilder _contextBuilder;
         private readonly CopilotToolExecutor _toolExecutor;
         private readonly Func<CopilotProfileConfig, IChatClient> _chatClientFactory;
-        private readonly Func<AIAgent, AIAgent>? _decorateHarnessAgent;
         private readonly ICopilotExternalToolProvider _externalToolProvider;
         private readonly CopilotCapabilityCatalog _capabilityCatalog;
         private readonly CopilotAgentSkillUsageStore _skillUsageStore;
         private readonly CopilotFrameworkApprovalCoordinator _approvalCoordinator;
-        private readonly ICopilotAutomaticApprovalReviewer _automaticApprovalReviewer;
+        private readonly CopilotAutomaticApprovalReviewer _automaticApprovalReviewer = new();
         private readonly CopilotAutomaticApprovalOverrideStore _automaticApprovalOverrideStore;
         private readonly CopilotUserQuestionCoordinator _userQuestionCoordinator = new();
         private readonly CopilotBackgroundShellOutputEventInbox
@@ -86,45 +85,17 @@ namespace ColorVision.Copilot
             ICopilotExternalToolProvider externalToolProvider,
             CopilotCapabilityCatalog? capabilityCatalog = null,
             CopilotAgentSkillUsageStore? skillUsageStore = null)
-            : this(
-                toolRegistry,
-                contextBuilder,
-                toolExecutor,
-                chatClientFactory,
-                externalToolProvider,
-                capabilityCatalog,
-                skillUsageStore,
-                new CopilotAutomaticApprovalReviewer())
-        {
-        }
-
-        internal CopilotMicrosoftAgentFrameworkRuntime(
-            CopilotToolRegistry toolRegistry,
-            CopilotAgentContextBuilder contextBuilder,
-            CopilotToolExecutor toolExecutor,
-            Func<CopilotProfileConfig, IChatClient> chatClientFactory,
-            ICopilotExternalToolProvider externalToolProvider,
-            CopilotCapabilityCatalog? capabilityCatalog,
-            CopilotAgentSkillUsageStore? skillUsageStore,
-            ICopilotAutomaticApprovalReviewer automaticApprovalReviewer,
-            CopilotAutomaticApprovalOverrideStore? automaticApprovalOverrideStore = null,
-            Func<AIAgent, AIAgent>? decorateHarnessAgent = null)
         {
             _toolRegistry = toolRegistry ?? throw new ArgumentNullException(nameof(toolRegistry));
             _contextBuilder = contextBuilder ?? throw new ArgumentNullException(nameof(contextBuilder));
             _toolExecutor = toolExecutor ?? throw new ArgumentNullException(nameof(toolExecutor));
             _chatClientFactory = chatClientFactory ?? throw new ArgumentNullException(nameof(chatClientFactory));
-            _decorateHarnessAgent = decorateHarnessAgent;
             _externalToolProvider = externalToolProvider ?? throw new ArgumentNullException(nameof(externalToolProvider));
             _capabilityCatalog = capabilityCatalog ?? CopilotCapabilityCatalog.Shared;
             _skillUsageStore = skillUsageStore ?? CopilotAgentSkillUsageStore.Shared;
             _approvalCoordinator = new CopilotFrameworkApprovalCoordinator();
-            _automaticApprovalReviewer = automaticApprovalReviewer
-                ?? throw new ArgumentNullException(nameof(automaticApprovalReviewer));
-            _automaticApprovalOverrideStore = automaticApprovalOverrideStore
-                ?? CopilotAutomaticApprovalOverrideStore.Shared;
+            _automaticApprovalOverrideStore = CopilotAutomaticApprovalOverrideStore.Shared;
         }
-
 
         public async Task<CopilotAgentRunResult> RunAsync(
             CopilotAgentRequest request,

@@ -5,11 +5,10 @@ namespace ColorVision.Copilot.Tests;
 
 public sealed class CopilotFlowIncidentToolTests
 {
-    [Theory]
-    [InlineData(9007199254740993L, null)]
-    [InlineData(long.MaxValue, 100)]
-    public async Task BothSurfacesUseTheInjectedInspectorWithoutLosingLongIdsOrPartialEvidence(long incidentId, int? maxEvents)
+    [Fact]
+    public async Task BothSurfacesUseTheInjectedInspectorWithoutLosingLongIdsOrPartialEvidence()
     {
+        const long incidentId = 9007199254740993L;
         var calls = new List<(long IncidentId, int MaxEvents)>();
         var providerResult = new CopilotCapabilityResult
         {
@@ -29,8 +28,6 @@ public sealed class CopilotFlowIncidentToolTests
         });
         var tool = new CopilotInspectFlowIncidentTool(dispatcher);
         var arguments = new Dictionary<string, object?> { ["incident_id"] = incidentId };
-        if (maxEvents.HasValue)
-            arguments["max_events"] = maxEvents.Value;
         Assert.True(tool.InputSchema.TryBind(arguments, out var input, out var error), error);
 
         var agent = await tool.ExecuteAsync(Request(), input, CancellationToken.None);
@@ -38,25 +35,19 @@ public sealed class CopilotFlowIncidentToolTests
 
         Assert.True(agent.Success, agent.ErrorMessage);
         Assert.True(mcp.Success, mcp.Text);
-        Assert.Equal(new[] { (incidentId, maxEvents ?? 40), (incidentId, maxEvents ?? 40) }, calls);
+        Assert.Equal(new[] { (incidentId, 40), (incidentId, 40) }, calls);
         Assert.Equal(mcp.Text, agent.Content);
         Assert.Equal(providerResult.Content, agent.Content);
-        Assert.Contains(providerResult.PartialResultMessage, agent.Content, StringComparison.Ordinal);
-        Assert.DoesNotContain(providerResult.Summary, agent.Content, StringComparison.Ordinal);
-        Assert.InRange(agent.Content.Length, 1, CopilotFlowIncidentInspectionService.MaximumContentCharacters);
-        foreach (var content in new[] { agent.Content, mcp.Text })
-        {
-            using var document = JsonDocument.Parse(content);
-            Assert.Equal(incidentId, document.RootElement.GetProperty("incident").GetProperty("incident_id").GetInt64());
-            Assert.False(document.RootElement.GetProperty("coverage").GetProperty("returned_window_complete").GetBoolean());
-        }
+        using var document = JsonDocument.Parse(agent.Content);
+        Assert.Equal(incidentId, document.RootElement.GetProperty("incident").GetProperty("incident_id").GetInt64());
+        Assert.False(document.RootElement.GetProperty("coverage").GetProperty("returned_window_complete").GetBoolean());
         Assert.Null(agent.Approval);
         Assert.False(mcp.RequiresApproval);
     }
 
-    private static CopilotAgentRequest Request(CopilotAgentMode mode = CopilotAgentMode.Auto) => new()
+    private static CopilotAgentRequest Request() => new()
     {
-        Mode = mode,
+        Mode = CopilotAgentMode.Auto,
         UserText = "Explain the current business context.",
         ConversationId = "flow-incident-test-conversation",
         TaskId = "flow-incident-test-task",

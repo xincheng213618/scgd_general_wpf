@@ -27,10 +27,8 @@ namespace ColorVision.Copilot
             int maximumCount,
             int maximumMetadataCharacters,
             IReadOnlyDictionary<string, CopilotAgentSkillOverrideState>? skillPathOverrides = null,
-            Func<AgentSkill, string?>? skillFilePathResolver = null,
             bool allowImplicitSelection = true,
-            IReadOnlyList<CopilotMcpClientServerConfig>? configuredMcpServers = null,
-            Func<AgentSkill, CopilotAgentSkillImplicitAvailability>? implicitAvailabilityResolver = null)
+            IReadOnlyList<CopilotMcpClientServerConfig>? configuredMcpServers = null)
         {
             var query = userText?.Trim() ?? string.Empty;
             var queryWords = ExtractAsciiWords(query);
@@ -53,7 +51,7 @@ namespace ColorVision.Copilot
                 var skill = skills[index];
                 var skillName = skill.Frontmatter.Name;
                 var explicitlyInvoked = explicitlyInvokedNames.Contains(skillName);
-                var skillFilePath = (skillFilePathResolver ?? ResolveSkillFilePath)(skill);
+                var skillFilePath = ResolveSkillFilePath(skill);
                 var overrideState = CopilotAgentSkillOverrideConfig.ResolveState(
                     skillName,
                     skillFilePath,
@@ -73,8 +71,7 @@ namespace ColorVision.Copilot
 
                 if (!explicitlyInvoked)
                 {
-                    var implicitAvailability = implicitAvailabilityResolver?.Invoke(skill)
-                        ?? ResolveImplicitAvailability(skill, configuredMcpServers);
+                    var implicitAvailability = ResolveImplicitAvailability(skill, configuredMcpServers);
                     if (implicitAvailability == CopilotAgentSkillImplicitAvailability.ExplicitOnly)
                     {
                         metadataExplicitOnlyNames.Add(skillName);

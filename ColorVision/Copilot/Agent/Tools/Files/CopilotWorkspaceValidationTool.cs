@@ -27,17 +27,7 @@ namespace ColorVision.Copilot
                 ["required"] = new[] { "task", "path" },
                 ["additionalProperties"] = false,
             }));
-        private readonly CopilotWorkspaceValidationService _service;
-
-        public CopilotWorkspaceValidationTool()
-            : this(new CopilotWorkspaceValidationService())
-        {
-        }
-
-        internal CopilotWorkspaceValidationTool(CopilotWorkspaceValidationService service)
-        {
-            _service = service ?? throw new ArgumentNullException(nameof(service));
-        }
+        private readonly CopilotWorkspaceValidationService _service = new();
 
         public string Name => "RunWorkspaceValidation";
 

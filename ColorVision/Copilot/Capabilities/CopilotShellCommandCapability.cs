@@ -50,11 +50,6 @@ namespace ColorVision.Copilot
         public bool StandardErrorTruncated { get; init; }
     }
 
-    internal interface ICopilotShellProcessRunner
-    {
-        Task<CopilotShellProcessResult> RunAsync(CopilotShellProcessCommand command, CancellationToken cancellationToken);
-    }
-
     internal sealed class CopilotShellCommandService
     {
         public const int MaximumCommandCharacters = 16_384;
@@ -66,30 +61,7 @@ namespace ColorVision.Copilot
         internal const string CommandLineTooLongFailureCode =
             "shell_command_line_too_long";
 
-        private readonly ICopilotShellProcessRunner _runner;
-        private readonly Func<CopilotShellKind, string?> _executablePathProvider;
-        private readonly CopilotShellCommandOutputArchiveRegistry
-            _outputArchiveRegistry;
-
-        public CopilotShellCommandService()
-            : this(
-                new CopilotShellProcessRunner(),
-                FindTrustedShellExecutable,
-                CopilotShellCommandOutputArchiveRegistry.Shared)
-        {
-        }
-
-        public CopilotShellCommandService(
-            ICopilotShellProcessRunner runner,
-            Func<CopilotShellKind, string?>? executablePathProvider = null,
-            CopilotShellCommandOutputArchiveRegistry? outputArchiveRegistry =
-                null)
-        {
-            _runner = runner ?? throw new ArgumentNullException(nameof(runner));
-            _executablePathProvider = executablePathProvider ?? FindTrustedShellExecutable;
-            _outputArchiveRegistry = outputArchiveRegistry
-                ?? CopilotShellCommandOutputArchiveRegistry.Shared;
-        }
+        private readonly CopilotShellCommandOutputArchiveRegistry _outputArchiveRegistry = CopilotShellCommandOutputArchiveRegistry.Shared;
 
         public Task<CopilotToolResult> ExecuteAsync(
             CopilotAgentRequest request,
@@ -120,7 +92,7 @@ namespace ColorVision.Copilot
             if (!TryResolveExecution(request, input, out var execution, out var validationFailure))
                 return validationFailure!;
 
-            var executablePath = _executablePathProvider(execution.Shell);
+            var executablePath = FindTrustedShellExecutable(execution.Shell);
             if (string.IsNullOrWhiteSpace(executablePath) || !File.Exists(executablePath))
             {
                 return Failure(CopilotToolFailureKind.NotFound,
@@ -149,7 +121,7 @@ namespace ColorVision.Copilot
             {
                 var shellLabel = GetShellLabel(execution.Shell);
                 progress?.Report($"正在启动 {shellLabel} 命令");
-                processResult = await _runner.RunAsync(new CopilotShellProcessCommand(
+                processResult = await CopilotShellProcessRunner.RunAsync(new CopilotShellProcessCommand(
                     execution.Shell,
                     fullExecutablePath,
                     arguments,
@@ -611,24 +583,11 @@ namespace ColorVision.Copilot
             int TimeoutSeconds);
     }
 
-    internal sealed class CopilotShellProcessRunner : ICopilotShellProcessRunner
+    internal static class CopilotShellProcessRunner
     {
         private const int MaxStreamCharacters = 65_536;
-        private readonly Func<Process, CopilotWindowsProcessJob?> _tryAssignProcessJob;
 
-        public CopilotShellProcessRunner()
-            : this(CopilotWindowsProcessJob.TryAssign)
-        {
-        }
-
-        internal CopilotShellProcessRunner(
-            Func<Process, CopilotWindowsProcessJob?> tryAssignProcessJob)
-        {
-            _tryAssignProcessJob = tryAssignProcessJob
-                ?? throw new ArgumentNullException(nameof(tryAssignProcessJob));
-        }
-
-        public async Task<CopilotShellProcessResult> RunAsync(CopilotShellProcessCommand command, CancellationToken cancellationToken)
+        public static async Task<CopilotShellProcessResult> RunAsync(CopilotShellProcessCommand command, CancellationToken cancellationToken)
         {
             ArgumentNullException.ThrowIfNull(command);
             var streamEncoding = GetStreamEncoding(command.Shell);
@@ -639,7 +598,6 @@ namespace ColorVision.Copilot
                     command.WorkingDirectory,
                     CreateEnvironmentVariables(command),
                     streamEncoding,
-                    _tryAssignProcessJob,
                     cancellationToken)
                 .ConfigureAwait(false);
             var process = launchedProcess.Process;

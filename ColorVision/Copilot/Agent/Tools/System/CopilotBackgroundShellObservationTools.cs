@@ -1,4 +1,3 @@
-using ColorVision.Copilot.Mcp;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
@@ -32,18 +31,7 @@ namespace ColorVision.Copilot
                 ["additionalProperties"] = false,
             }));
 
-        private readonly CopilotBackgroundShellCommandRegistry _registry;
-
-        public CopilotInspectBackgroundShellCommandsTool()
-            : this(CopilotBackgroundShellCommandRegistry.Shared)
-        {
-        }
-
-        internal CopilotInspectBackgroundShellCommandsTool(
-            CopilotBackgroundShellCommandRegistry registry)
-        {
-            _registry = registry ?? throw new ArgumentNullException(nameof(registry));
-        }
+        private readonly CopilotBackgroundShellCommandRegistry _registry = CopilotBackgroundShellCommandRegistry.Shared;
 
         public string Name => "InspectBackgroundShellCommands";
 
@@ -171,18 +159,7 @@ namespace ColorVision.Copilot
                     ["additionalProperties"] = false,
                 }));
 
-        private readonly CopilotBackgroundShellCommandRegistry _registry;
-
-        public CopilotReadBackgroundShellCommandOutputTool()
-            : this(CopilotBackgroundShellCommandRegistry.Shared)
-        {
-        }
-
-        internal CopilotReadBackgroundShellCommandOutputTool(
-            CopilotBackgroundShellCommandRegistry registry)
-        {
-            _registry = registry ?? throw new ArgumentNullException(nameof(registry));
-        }
+        private readonly CopilotBackgroundShellCommandRegistry _registry = CopilotBackgroundShellCommandRegistry.Shared;
 
         public string Name => "ReadBackgroundShellCommandOutput";
 

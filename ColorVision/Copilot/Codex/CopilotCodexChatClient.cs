@@ -16,13 +16,11 @@ namespace ColorVision.Copilot
     {
         internal const string ReasoningEffortOverrideKey = "ColorVision.Copilot.LocalCodex.ReasoningEffort";
         private readonly CopilotProfileConfig _profile;
-        private readonly Func<CancellationToken, Task<ICopilotCodexAppServer>> _connect;
         private readonly CancellationTokenSource _lifetime = new();
         private bool _disposed;
-        internal CopilotCodexChatClient(CopilotProfileConfig profile, Func<CancellationToken, Task<ICopilotCodexAppServer>>? connect = null)
+        internal CopilotCodexChatClient(CopilotProfileConfig profile)
         {
             _profile = profile.Clone();
-            _connect = connect ?? (async token => await CopilotCodexAppServer.ConnectAsync(token).ConfigureAwait(false));
         }
 
         public object? GetService(Type serviceType, object? serviceKey = null) =>
@@ -71,7 +69,7 @@ namespace ColorVision.Copilot
             using var linked = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken, _lifetime.Token);
             var token = linked.Token;
             token.ThrowIfCancellationRequested();
-            await using var server = await _connect(token).ConfigureAwait(false);
+            await using var server = await CopilotCodexAppServer.ConnectAsync(token).ConfigureAwait(false);
             token.ThrowIfCancellationRequested();
             using var setupTimeout = CancellationTokenSource.CreateLinkedTokenSource(token);
             setupTimeout.CancelAfter(TimeSpan.FromSeconds(30));

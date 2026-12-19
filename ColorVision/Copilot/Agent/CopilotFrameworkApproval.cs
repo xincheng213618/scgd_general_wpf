@@ -381,17 +381,7 @@ namespace ColorVision.Copilot
 
     internal sealed class CopilotFrameworkApprovalCoordinator
     {
-        private readonly CopilotMcpConfirmationStore _confirmationStore;
-
-        public CopilotFrameworkApprovalCoordinator()
-            : this(CopilotMcpConfirmationStore.Instance)
-        {
-        }
-
-        internal CopilotFrameworkApprovalCoordinator(CopilotMcpConfirmationStore confirmationStore)
-        {
-            _confirmationStore = confirmationStore ?? throw new ArgumentNullException(nameof(confirmationStore));
-        }
+        private readonly CopilotMcpConfirmationStore _confirmationStore = CopilotMcpConfirmationStore.Instance;
 
         public CopilotFrameworkApprovalHandle RequestApproval(
             ICopilotTool tool,
