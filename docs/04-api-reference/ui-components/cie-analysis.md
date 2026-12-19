@@ -79,7 +79,7 @@ Name,Space,V1,V2,V3,Group,Source,Basis
 样品 A,XyY,0.3187,0.3434,100,示例,手动输入,Relative
 ```
 
-`Space` 为 `XyY`、`XYZ`、`UvY`、`Lab`、`Luv`、`SRgb`、`Xy`；`Basis` 为 `Relative`、`Absolute`、`ChromaticityOnly`，缺省 Relative。也接受 `X,Y,Z`、`x,y,Y`、`x,y` 简表。Name、Group、Source 可选。支持引号、字段内换行与 BOM；整批验证后才追加，错误显示行号。最多 5000 点、16 MiB 输入文本/文件。
+`Space` 为 `XyY`、`XYZ`、`UvY`、`Lab`、`Luv`、`SRgb`、`Xy`；`Basis` 为 `Relative`、`Absolute`、`ChromaticityOnly`，缺省 Relative。也接受 `X,Y,Z`、`x,y,Y`、`x,y` 简表。Name、Group、Source 可选。支持引号、字段内换行与 BOM；整批验证后才追加，错误显示行号。样品和会话文件按实际内容完整读取，不按固定行数或文件大小截断。
 
 - CSV 导出 XYZ 原值、尺度与派生结果；仅色坐标重新导入不会变成实测亮度。自由文本字段输出时防止以公式开头。
 - `.cie-session.json` 版本 1 保存样品 ID、名称、分组、来源、XYZ、尺度、参考 ID、白点、阈值与图层设置；拒绝未知版本、重复 ID、失效参考和非有限数值。新建、打开、关闭时可保存未保存的会话。

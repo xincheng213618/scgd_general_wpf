@@ -18,7 +18,6 @@ namespace ColorVision.ImageEditor.Algorithms
     public sealed class ImageComparisonAlgorithmProvider : IImageAlgorithmProvider, IAlgorithmDescriptorSupport
     {
         private const string ResultSchema = "colorvision.analysis.image-comparison/v2";
-        internal const long MaximumRetainedOutputBytes = 192L * 1024 * 1024;
         private static readonly HashSet<AlgorithmImageFormat> Formats = Enum.GetValues<AlgorithmImageFormat>().ToHashSet();
 
         public AlgorithmProviderMetadata Metadata { get; } = new(
@@ -98,15 +97,12 @@ namespace ColorVision.ImageEditor.Algorithms
             long exactBytes = checked((long)exactStride * reference.Height);
             long signedBytes = checked((long)signedStride * reference.Height);
             long visualBytes = checked((long)visualStride * reference.Height);
-            long retainedOutputBytes = EstimateRetainedOutputBytes(requestedOutputs, exactBytes, signedBytes, visualBytes);
-            if (retainedOutputBytes > MaximumRetainedOutputBytes
-                || RequestedArrayExceedsRuntimeLimit(requestedOutputs, exactBytes, signedBytes, visualBytes))
+            if (RequestedArrayExceedsRuntimeLimit(requestedOutputs, exactBytes, signedBytes, visualBytes))
             {
                 return ValueTask.FromResult(Failure(
                     context,
                     "comparison_output_budget_exceeded",
-                    $"Requested comparison image artifacts require {retainedOutputBytes.ToString(CultureInfo.InvariantCulture)} bytes; "
-                        + $"the retained-output budget is {MaximumRetainedOutputBytes.ToString(CultureInfo.InvariantCulture)} bytes.",
+                    $"A requested comparison image exceeds the .NET byte array limit of {Array.MaxLength.ToString(CultureInfo.InvariantCulture)} bytes.",
                     "metadata"));
             }
 
@@ -378,8 +374,7 @@ namespace ColorVision.ImageEditor.Algorithms
                     peakValue = nominalPeak,
                     heatmapMaximum = displayMaximum,
                     requestedImageArtifacts = ImageComparisonOutputPlan.Describe(requestedOutputs),
-                    retainedOutputBytes,
-                    retainedOutputBudgetBytes = MaximumRetainedOutputBytes,
+                    retainedOutputBytes = artifacts.OfType<AlgorithmImageArtifact>().Sum(artifact => (long)artifact.Image.Data.Length),
                     region = new
                     {
                         isRoi = context.Invocation.Roi != null,
@@ -581,21 +576,6 @@ namespace ColorVision.ImageEditor.Algorithms
                 ["finiteOutOfRange"] = "saturate-to-display-range",
                 ["nonFinite"] = "magenta",
             };
-
-        private static long EstimateRetainedOutputBytes(
-            ImageComparisonArtifactOutputs outputs,
-            long exactBytes,
-            long signedBytes,
-            long visualBytes)
-        {
-            long total = 0;
-            if (Has(outputs, ImageComparisonArtifactOutputs.AbsoluteDifference)) total = checked(total + exactBytes);
-            if (Has(outputs, ImageComparisonArtifactOutputs.SignedDifference)) total = checked(total + signedBytes);
-            if (Has(outputs, ImageComparisonArtifactOutputs.AbsoluteVisualization)) total = checked(total + visualBytes);
-            if (Has(outputs, ImageComparisonArtifactOutputs.SignedVisualization)) total = checked(total + visualBytes);
-            if (Has(outputs, ImageComparisonArtifactOutputs.Heatmap)) total = checked(total + visualBytes);
-            return total;
-        }
 
         private static bool RequestedArrayExceedsRuntimeLimit(
             ImageComparisonArtifactOutputs outputs,

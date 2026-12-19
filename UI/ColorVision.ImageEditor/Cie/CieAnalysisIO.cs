@@ -36,7 +36,6 @@ public static class CieAnalysisIO
     // Parse the complete batch before changing the current session. CSV and Excel TSV share this path.
     public static IReadOnlyList<CieAnalysisSample> ImportSamples(string text, CieAnalysisSettings settings)
     {
-        if (text.Length > 16 * 1024 * 1024) throw new ArgumentException("导入文本超过 16 MiB。");
         List<string[]> records = ParseDelimited(text.AsSpan().TrimStart('\uFEFF'));
         if (records.Count < 2) throw new ArgumentException("需要表头和至少一行样品；可先下载 CSV 模板。");
         string[] header = records[0];
@@ -74,7 +73,6 @@ public static class CieAnalysisIO
                     Unprotect(Field("Source", "导入")), space, a, b, c, basis, settings));
             }
             catch (ArgumentException ex) { throw new ArgumentException($"第 {index + 1} 行：{ex.Message}", ex); }
-            if (samples.Count > CieAnalysisSession.MaximumSamples) throw new ArgumentException($"一次最多导入 {CieAnalysisSession.MaximumSamples} 个样品。");
         }
         if (samples.Count == 0) throw new ArgumentException("没有可导入的样品。");
         return samples;
@@ -107,7 +105,6 @@ public static class CieAnalysisIO
             {
                 if (ch == '\r' && i + 1 < text.Length && text[i + 1] == '\n') i++;
                 FinishField(); rows.Add(fields.ToArray()); fields.Clear();
-                if (rows.Count > CieAnalysisSession.MaximumSamples + 1) throw new ArgumentException("导入行数过多。");
             }
             else if (ch == '"' && field.Length == 0 && !closed) quoted = true;
             else if (closed || ch == '"') throw new ArgumentException("CSV 引号格式无效。");

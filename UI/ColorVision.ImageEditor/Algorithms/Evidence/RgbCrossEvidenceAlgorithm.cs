@@ -26,9 +26,6 @@ public static class RgbCrossEvidenceAlgorithm
             (8, 4) => AlgorithmImageFormat.Bgra32, (16, 4) => AlgorithmImageFormat.Bgra64, (32, 4) => AlgorithmImageFormat.Bgra128Float,
             _ => throw new NotSupportedException("十字 RGB 实证需要 8/16/32F 位 BGR/BGRA 彩色原图。")
         };
-        if ((long)source.cols * source.rows > DisplayMetrologyProvider.MaximumRgbCrossPixels
-            || (long)source.cols * source.rows * format.BytesPerPixel() > 512L * 1024 * 1024)
-            throw new ArgumentException("十字 RGB 原图超过像素或内存预算。");
         using AlgorithmImageBuffer image = ImageAlgorithmInputFactory.Copy(source, format);
         AlgorithmResult result = ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
         {

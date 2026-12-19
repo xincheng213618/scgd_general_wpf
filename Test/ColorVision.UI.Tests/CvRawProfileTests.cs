@@ -292,6 +292,34 @@ public sealed class CvRawProfileTests
         }
     }
 
+    [Fact]
+    public void LongPolylinePreservesSamplingAndHonorsConfiguredMaximum()
+    {
+        double[] values = Enumerable.Range(0, 6_251).Select(x => (double)x).ToArray();
+        using var source = new DoubleProfileSource(values, "Signal");
+        var path = new PolylineAlgorithmRoi(values.Select(x => new AlgorithmPoint(x, 0)).ToArray());
+        var scope = new ImageSelectionScope(Guid.NewGuid(), 1, source.Width, source.Height, 96, 96);
+        var provider = new ImageProfileAlgorithmProvider();
+        var parameters = new ImageProfileParameters { SampleSpacingPixels = 0.125 };
+        AlgorithmResult Run() => provider.ExecuteMeasurement(AlgorithmInvocation.Create(StandardAlgorithmIds.ImageProfile, parameters, path),
+            parameters, source, scope, default);
+
+        using var result = Run();
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var rows = result.GetArtifact<AlgorithmTableArtifact>("image-profile-samples")!.Rows;
+        Assert.Equal(50_001, rows.Count);
+        Assert.Equal(0d, rows[0]["Signal"].GetDouble());
+        Assert.Equal(6_249.875, rows[^2]["Signal"].GetDouble());
+        Assert.Equal(6_250d, rows[^1]["Signal"].GetDouble());
+        Assert.Equal(6_249, rows[^1]["SegmentIndex"].GetInt32());
+        var measurements = result.GetArtifact<AlgorithmMeasurementArtifact>("image-profile")!.Measurements;
+        Assert.True(measurements.Single(m => m.Name == "profile.estimated_result_bytes").Value > 64L * 1024 * 1024);
+
+        parameters.MaximumSamples = 50_000;
+        using var limited = Run();
+        Assert.Equal("profile_sample_limit_exceeded", Assert.Single(limited.Failures).Code);
+    }
+
     [Theory]
     [InlineData("Signal Δ")]
     [InlineData("XPixel")]

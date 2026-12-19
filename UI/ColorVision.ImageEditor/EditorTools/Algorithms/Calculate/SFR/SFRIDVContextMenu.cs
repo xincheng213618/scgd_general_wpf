@@ -124,8 +124,6 @@ internal static class SfrAnalysisRunner
         if (roi.Width <= 0 || roi.Height <= 0 || roi.X < 0 || roi.Y < 0 || roi.Width > image.cols || roi.Height > image.rows
             || roi.X > image.cols - roi.Width || roi.Y > image.rows - roi.Height)
             throw new ArgumentException("请选择图像内的一条完整斜边。");
-        if ((long)roi.Width * roi.Height > 16_000_000 || roi.Width > 8192 || roi.Height > 8192)
-            throw new ArgumentException("测量区域过大。请在主图框选一条斜边，在矩形右键菜单选择“斜边清晰度（SFR/MTF）”。");
     }
 
     public static void Run(ImageProcessingContext context, RoiRect requested, SfrMeasurement? measurement = null)

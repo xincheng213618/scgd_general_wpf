@@ -9,6 +9,29 @@ namespace ColorVision.UI.Tests;
 
 public sealed class DustDetectionTests
 {
+    [Fact]
+    public async Task DenseDustRetainsEveryAcceptedSpotInTheTableAndMask()
+    {
+        const int size = 640, side = 48;
+        byte[] pixels = new byte[size * size];
+        Array.Fill(pixels, (byte)200);
+        for (int row = 0; row < side; row++)
+        for (int col = 0; col < side; col++)
+        for (int dy = -2; dy <= 2; dy++)
+            pixels.AsSpan((32 + row * 12 + dy) * size + 32 + col * 12 - 2, 5).Fill(45);
+
+        using var image = new AlgorithmImageBuffer(size, size, size, AlgorithmImageFormat.Gray8, pixels);
+        using AlgorithmResult result = await RunDust(image, new() { BorderMargin = 12, ContrastPercent = 8, BackgroundKernel = 121 });
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        var rows = result.GetArtifact<AlgorithmTableArtifact>("灰尘候选")!.Rows;
+        Assert.Equal(side * side, rows.Count);
+        Assert.Equal(side * side, rows[^1]["编号"].GetInt32());
+        var mask = result.GetArtifact<AlgorithmImageArtifact>("灰尘候选掩膜")!.Image;
+        for (int row = 0; row < side; row++)
+        for (int col = 0; col < side; col++)
+            Assert.Equal(byte.MaxValue, mask.Data.Span[(32 + row * 12) * mask.Stride + 32 + col * 12]);
+    }
+
     [Theory]
     [InlineData(AlgorithmImageFormat.Gray32Float)]
     [InlineData(AlgorithmImageFormat.Bgr96Float)]

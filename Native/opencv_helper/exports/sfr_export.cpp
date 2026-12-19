@@ -17,6 +17,7 @@
 #include <combaseapi.h>
 #include <nlohmann/json.hpp>
 #include <cstring>
+#include <limits>
 
 using namespace cvcore;
 
@@ -65,6 +66,7 @@ COLORVISIONCORE_API int M_AnalyzeSfrV2(HImage img, RoiRect roi, const char* conf
             data["channels"].push_back(std::move(row));
         }
         const std::string text = data.dump();
+        if (text.size() >= static_cast<size_t>((std::numeric_limits<int>::max)())) return -3;
         char* buffer = static_cast<char*>(CoTaskMemAlloc(text.size() + 1));
         if (!buffer) return -3;
         std::memcpy(buffer, text.c_str(), text.size() + 1);
@@ -301,8 +303,7 @@ COLORVISIONCORE_API int M_LocateSfrTargetV1(HImage img, RoiRect roi, int chartTy
         auto image=HImageToMatView(img);
         if(image.empty()) return -2;
         if(chartType<0||chartType>2||roi.x<0||roi.y<0||roi.width<=0||roi.height<=0||roi.width>image.cols||roi.height>image.rows||
-            roi.x>image.cols-roi.width||roi.y>image.rows-roi.height||roi.width>8192||roi.height>8192||
-            static_cast<int64_t>(roi.width)*roi.height>16000000) return -1;
+            roi.x>image.cols-roi.width||roi.y>image.rows-roi.height) return -1;
         auto crop=image(cv::Rect(roi.x,roi.y,roi.width,roi.height));
         auto target=chartType==1 ? sfr::locateCheckerboardTarget(crop) : sfr::locateBmwTarget(crop);
         // Multiple BMW targets are an ambiguous user selection, not a reason to

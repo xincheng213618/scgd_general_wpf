@@ -41,8 +41,8 @@
     "relativePath": "algorithms.rgb-cross.html",
     "markdownRelativePath": "algorithms.rgb-cross.md",
     "onlineUrl": "https://xincheng213618.github.io/scgd_general_wpf/04-api-reference/algorithms/detectors/rgb-cross#algorithm-principles",
-    "sourceSha256": "1ae503b7050744b4224e49f81bce8da7f7dcb8566746b76ce6f14166858e4d91",
-    "markdownSha256": "030ade9c572820d35819af9fbe49d4cee0ae11cb71afcea658748dc1fbaa81ed"
+    "sourceSha256": "da85b1f1c3326477c53bc603e565436e076d7dfd21adcaf47d53ee1855b3d836",
+    "markdownSha256": "fe41233455ffff551edae193feec5b91e51b7132d405536987ec535a02aef14c"
   },
   {
     "id": "algorithms.white-frame-chromatic-aberration",
@@ -50,8 +50,8 @@
     "relativePath": "algorithms.white-frame-chromatic-aberration.html",
     "markdownRelativePath": "algorithms.white-frame-chromatic-aberration.md",
     "onlineUrl": "https://xincheng213618.github.io/scgd_general_wpf/04-api-reference/algorithms/detectors/white-frame-chromatic-aberration#algorithm-principles",
-    "sourceSha256": "5f2dd0b4d6f09d361f426b6e8c121fb3a1fedaa74bf75ee7edee82a7e0de4488",
-    "markdownSha256": "1e7e237adac880a1d7f21cb1ca2defe3328912fc1940623f9830d2b6a61dbb5c"
+    "sourceSha256": "deadaf99d3de3120fd681a37cc3206d3b0779839fcba34c96b1cf442205e2fa1",
+    "markdownSha256": "8e162b5dd86ca9a664c37279501bc68697ee0970b52e52cacb94c3d21297c75e"
   },
   {
     "id": "algorithms.find-cross",
@@ -68,8 +68,8 @@
     "relativePath": "algorithms.stripe-mtf.html",
     "markdownRelativePath": "algorithms.stripe-mtf.md",
     "onlineUrl": "https://xincheng213618.github.io/scgd_general_wpf/04-api-reference/algorithms/detectors/stripe-mtf#algorithm-principles",
-    "sourceSha256": "6e4ac7533fdf613f41674ccc9ce8082f479d9fbc433595baa34a2d60e4232cd9",
-    "markdownSha256": "df1350a2a2170d634f7f474038b6f9cdb671cc05bc4489b3174c2529a0334705"
+    "sourceSha256": "3a182a32b351b48f10716587cbc5b1ae69e0a03c4810740472b6eef4091ce472",
+    "markdownSha256": "742919d3473a53aaa649e971496b85908278965bea7aedf5243e2b7bcaba85d4"
   },
   {
     "id": "algorithms.matching",

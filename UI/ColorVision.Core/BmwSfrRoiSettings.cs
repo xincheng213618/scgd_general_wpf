@@ -26,10 +26,10 @@ public sealed record BmwSfrRoiSettings
     public void Validate()
     {
         if (!Enum.IsDefined(ChartType)) throw new ArgumentException("图卡类型无效。");
-        if (AlongEdgePixels != 0 && (AlongEdgePixels < 40 || AlongEdgePixels > 8192)
-            || AcrossEdgePixels != 0 && (AcrossEdgePixels < 40 || AcrossEdgePixels > 8192)
-            || !double.IsFinite(CenterDistancePixels) || CenterDistancePixels < 0 || CenterDistancePixels > 8192)
-            throw new ArgumentException("测量框长宽应为 0（自动）或 40～8192 px，距中心应为 0～8192 px。");
+        if (AlongEdgePixels != 0 && AlongEdgePixels < 40
+            || AcrossEdgePixels != 0 && AcrossEdgePixels < 40
+            || !double.IsFinite(CenterDistancePixels) || CenterDistancePixels < 0)
+            throw new ArgumentException("测量框长宽应为 0（自动）或至少 40 px，距中心应为非负有限值。");
     }
 
     public RoiRect Resolve(BmwEdgeId id, RoiRect automatic, double centerX, double centerY)
@@ -50,7 +50,10 @@ public sealed record BmwSfrRoiSettings
             x = centerX + dx / length * CenterDistancePixels;
             y = centerY + dy / length * CenterDistancePixels;
         }
-        return new((int)Math.Round(x - width / 2.0), (int)Math.Round(y - height / 2.0), width, height);
+        x = Math.Round(x - width / 2.0);
+        y = Math.Round(y - height / 2.0);
+        if (!(x >= int.MinValue && x <= int.MaxValue && y >= int.MinValue && y <= int.MaxValue)) return default;
+        return new((int)x, (int)y, width, height);
     }
 
     public static bool IsInside(RoiRect roi, RoiRect parent) => roi.Width > 0 && roi.Height > 0 && roi.X >= parent.X && roi.Y >= parent.Y

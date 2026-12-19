@@ -43,6 +43,23 @@ public sealed class CieAnalysisCsvTests
     }
 
     [Fact]
+    public void LargeBatchPreservesAllSamplesAndReferenceAcrossSessionRoundTrip()
+    {
+        string csv = "Name,X,Y,Z\n" + string.Concat(Enumerable.Range(1, 5_001).Select(i => $"S{i},1,2,3\n"));
+        var settings = new CieAnalysisSettings();
+        var samples = CieAnalysisIO.ImportSamples(csv, settings);
+        Assert.Equal(5_001, samples.Count);
+        Assert.Equal("S5001", samples[^1].Name);
+        var session = new CieAnalysisSession { Settings = settings, Samples = [.. samples], ReferenceId = samples[^1].Id };
+
+        var loaded = CieAnalysisIO.LoadSession(CieAnalysisIO.SaveSession(session));
+        Assert.Equal(session.ReferenceId, loaded.ReferenceId);
+        Assert.Equal(session.Samples, loaded.Samples);
+        var error = Assert.Throws<ArgumentException>(() => CieAnalysisIO.ImportSamples(csv + "bad,invalid,2,3", settings));
+        Assert.Contains("第 5003 行", error.Message);
+    }
+
+    [Fact]
     public void DuplicateHeaderAfterTrimmingIsStillRejected()
     {
         const string csv = "Name,X, X ,Y,Z\r\nsample,1,2,3,4";

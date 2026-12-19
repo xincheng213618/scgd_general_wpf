@@ -6,7 +6,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <numeric>
+#include <stdexcept>
 
 namespace cvcore {
 namespace sfr {
@@ -323,6 +325,9 @@ BmwLocatedTarget locateBmwTarget(const cv::Mat& crop)
     // a complete target is not mistaken for a clipped one. All validation and
     // measurement still use the unpadded, original search pixels.
     constexpr int closingRadius = 3;
+    constexpr int maxExtent = (std::numeric_limits<int>::max)() - 2 * closingRadius;
+    if (mask.cols > maxExtent || mask.rows > maxExtent)
+        throw std::overflow_error("Padded SFR search region exceeds OpenCV dimensions.");
     cv::Mat paddedMask, closedMask;
     cv::copyMakeBorder(mask, paddedMask, closingRadius, closingRadius, closingRadius, closingRadius, cv::BORDER_CONSTANT, cv::Scalar(0));
     cv::morphologyEx(paddedMask, closedMask, cv::MORPH_CLOSE, cv::getStructuringElement(cv::MORPH_ELLIPSE, {7,7}));

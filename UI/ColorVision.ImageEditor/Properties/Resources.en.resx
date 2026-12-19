@@ -1134,8 +1134,8 @@ Double-click object: Focus</value>
   <data name="CCT 是近似黑体轨迹上的最近投影，范围 1667–25000 K；轨迹距离大于 0.05 或落在范围端点时不报告。主波长使用参考白点向样品的射线与光谱轨迹交点；紫色区域报告反方向的补色波长。纯度为白点至样品距离 / 白点至边界距离，紫色区域使用紫线边界。白点自身、无效色坐标或光谱边界外不报告波长。图面颜色仅为屏幕示意。" xml:space="preserve">
     <value>CCT uses the nearest projection onto an approximate blackbody locus from 1667–25000 K. No value is reported when the locus distance exceeds 0.05 or the projection reaches a range endpoint. Dominant wavelength uses the intersection of the ray from reference white through the sample with the spectral locus. In the purple region, the complementary wavelength is reported in the opposite direction. Purity is the white-to-sample distance divided by the white-to-boundary distance, using the purple line boundary in the purple region. Wavelength is not reported for the white point itself, invalid chromaticities, or points outside the spectral boundary. Diagram colors are illustrative screen colors only.</value>
   </data>
-  <data name="CSV / Excel TSV 支持带表头的 Space,V1,V2,V3 格式，以及 X,Y,Z 或 x,y,Y 或 x,y 简表（区分大小写）。Name、Group、Source、Basis 可选；Basis 为 Relative、Absolute、ChromaticityOnly，默认 Relative。小数点使用 .，不解析公式。整批验证后才加入；最多 5000 点。CSV 保存 XYZ 原值与色差结果，JSON 会话另存参考样品、白点与图层条件。筛选只影响图和表的显示，批量统计及导出使用全部样品。报告为含图像的离线 HTML，可在浏览器打印。色域页的输入和结果独立导出，不包含在样品会话中。" xml:space="preserve">
-    <value>CSV / Excel TSV supports headers Space,V1,V2,V3 and case-sensitive short forms X,Y,Z, x,y,Y, or x,y. Name, Group, Source, and Basis are optional. Basis accepts Relative, Absolute, or ChromaticityOnly and defaults to Relative. Use a decimal point (.) and no formulas. A batch is added only after complete validation, with up to 5000 points. CSV preserves original XYZ and color difference results; JSON sessions also save the reference sample, white point, and layer conditions. Filtering affects only the diagram and table; batch statistics and exports use all samples. Reports are offline HTML with images and can be printed from a browser. Gamut inputs and results are exported separately and are not included in sample sessions.</value>
+  <data name="CSV / Excel TSV 支持带表头的 Space,V1,V2,V3 格式，以及 X,Y,Z 或 x,y,Y 或 x,y 简表（区分大小写）。Name、Group、Source、Basis 可选；Basis 为 Relative、Absolute、ChromaticityOnly，默认 Relative。小数点使用 .，不解析公式。整批验证后才加入。CSV 保存 XYZ 原值与色差结果，JSON 会话另存参考样品、白点与图层条件。筛选只影响图和表的显示，批量统计及导出使用全部样品。报告为含图像的离线 HTML，可在浏览器打印。色域页的输入和结果独立导出，不包含在样品会话中。" xml:space="preserve">
+    <value>CSV / Excel TSV supports headers Space,V1,V2,V3 and case-sensitive short forms X,Y,Z, x,y,Y, or x,y. Name, Group, Source, and Basis are optional. Basis accepts Relative, Absolute, or ChromaticityOnly and defaults to Relative. Use a decimal point (.) and no formulas. A batch is added only after complete validation. CSV preserves original XYZ and color difference results; JSON sessions also save the reference sample, white point, and layer conditions. Filtering affects only the diagram and table; batch statistics and exports use all samples. Reports are offline HTML with images and can be printed from a browser. Gamut inputs and results are exported separately and are not included in sample sessions.</value>
   </data>
   <data name="JNCD 步长" xml:space="preserve">
     <value>JNCD Step</value>
@@ -1629,14 +1629,8 @@ Wavelength / Purity: Not Applicable</value>
   <data name="数值超出计算范围" xml:space="preserve">
     <value>Values Outside Calculation Range</value>
   </data>
-  <data name="文件超过 16 MiB，请分批导入。" xml:space="preserve">
-    <value>The file exceeds 16 MiB. Import it in smaller batches.</value>
-  </data>
   <data name="暂无样品可导出。" xml:space="preserve">
     <value>No samples are available to export.</value>
-  </data>
-  <data name="最多支持 {0} 个样品，请分批建立会话。" xml:space="preserve">
-    <value>Up to {0} samples are supported. Create separate sessions for larger batches.</value>
   </data>
   <data name="未应用：{0}" xml:space="preserve">
     <value>Not Applied: {0}</value>

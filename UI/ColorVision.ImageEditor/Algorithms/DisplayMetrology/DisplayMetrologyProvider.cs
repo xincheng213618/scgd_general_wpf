@@ -16,14 +16,9 @@ using System.Threading.Tasks;
 
 namespace ColorVision.ImageEditor.Algorithms;
 
-/// <summary>Bounded, read-only display-pattern measurements. Each analysis documents its acquisition contract.</summary>
+/// <summary>Read-only display-pattern measurements. Each analysis documents its acquisition contract.</summary>
 public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, IAlgorithmDescriptorSupport
 {
-    public const int MaximumFramePixels = 8_388_608;
-    public const int MaximumRgbCrossPixels = 67_108_864;
-    public const int MaximumDustPixels = 134_217_728;
-    public const long MaximumTotalPixels = 33_554_432;
-    private const int MaximumComponents = 2048;
     public AlgorithmProviderMetadata Metadata { get; } = new("colorvision.display-metrology.cpu", "ColorVision Display Metrology",
         AlgorithmProviderKind.Cpu, AlgorithmExecutionPlane.Local, 150,
         DisplayMetrologyCatalog.Capabilities | AlgorithmHostCapabilities.MultiInput | AlgorithmHostCapabilities.Roi,
@@ -54,17 +49,8 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
             if (context.Inputs.Any(i => i.Image.Width < 32 || i.Image.Height < 32))
                 throw new MeasurementException("image_budget_exceeded", "图像最小为 32×32。");
             bool whiteFrame = context.Descriptor.Id == DisplayMetrologyIds.WhiteFrameChromaticAberration;
-            bool largeColorFrame = whiteFrame || context.Descriptor.Id == DisplayMetrologyIds.RgbCrossRegistration;
-            int frameBudget = context.Descriptor.Id == DisplayMetrologyIds.Dust ? MaximumDustPixels
-                : largeColorFrame ? MaximumRgbCrossPixels : MaximumFramePixels;
-            long totalBudget = context.Descriptor.Id == DisplayMetrologyIds.Dust ? MaximumDustPixels
-                : largeColorFrame ? MaximumRgbCrossPixels : MaximumTotalPixels;
-            if (context.Descriptor.Id != DisplayMetrologyIds.RingGhost
-                && (context.Inputs.Any(i => (long)i.Image.Width * i.Image.Height > frameBudget)
-                || context.Inputs.Sum(i => (long)i.Image.Width * i.Image.Height) > totalBudget
-                || context.Inputs.Sum(i => (long)i.Image.Stride * i.Image.Height) > 512L * 1024 * 1024))
-                throw new MeasurementException("image_budget_exceeded", $"图像最小为 32×32，单帧最多 {frameBudget} 像素，总计最多 {totalBudget} 像素 / 512 MiB。");
-            if (context.Invocation.Roi != null && !largeColorFrame) throw new MeasurementException("roi_unsupported", "请先裁到完整测试图案；本算法不隐式裁剪 ROI。");
+            bool supportsRoi = whiteFrame || context.Descriptor.Id == DisplayMetrologyIds.RgbCrossRegistration;
+            if (context.Invocation.Roi != null && !supportsRoi) throw new MeasurementException("roi_unsupported", "请先裁到完整测试图案；本算法不隐式裁剪 ROI。");
             if (context.Inputs.Any(i => i.Image.Width != first.Width || i.Image.Height != first.Height || i.Image.Format != first.Format))
                 throw new MeasurementException("input_mismatch", "多帧必须具有相同尺寸和格式，不自动缩放或对齐。");
             if (context.Inputs.Count > 1 && (context.Inputs.Any(i => string.IsNullOrWhiteSpace(i.ColorSpace))
@@ -464,7 +450,7 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
         int[]? scratchQueue = null, byte foregroundMarker = byte.MaxValue)
         => Components(mask, new ArrayComponentSamples(signal), width, height, token, scratchQueue, foregroundMarker);
 
-    // Bounded four-connected flood fill. A budget failure rejects the run, never silently reports a partial defect count.
+    // Four-connected flood fill in raster order. Each measurement applies its own candidate criteria.
     private static List<Component> Components<TSamples>(byte[] mask, TSamples samples, int width, int height, CancellationToken token,
         int[]? scratchQueue = null, byte foregroundMarker = byte.MaxValue) where TSamples : struct, IComponentSamples, allows ref struct
     {
@@ -488,7 +474,6 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
                 }
                 start += distance;
             }
-            if (components.Count == MaximumComponents) throw new MeasurementException("component_budget_exceeded", "候选区域超过 2048，请检查图案、阈值和噪声水平。");
             int head = 0, tail = 1, minX = width, minY = height, maxX = 0, maxY = 0;
             double sum = 0, peak = 0, sx = 0, sy = 0;
             queue[0] = start; mask[start] = 0;

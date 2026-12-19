@@ -2,8 +2,8 @@
 knowledge_id: "algorithms.image-profile"
 knowledge_type: "reference"
 status: "current"
-summary: "灰度/RGB、CVCIE 及带校正参数 CVRAW 的多通道叠加剖面、主题适配、统计和完整 JSON/CSV 导出；包含精度、单位、失效规则及预算。"
-aliases: ["CIE Y", "CIE Yxy", "CIE x/y", "原始亮度剖面", "灰度与颜色剖面", "水平剖面", "垂直剖面", "任意折线剖面", "切面图", "截面图", "剖面采样参数", "剖面导出", "剖面采样数据", "剖面曲线", "ImageProfile", "LineProfile", "SectionalDrawing", "ImageProfileAlgorithmProvider", "ImageProfileParameters", "ImageProfileEditorTool", "ImageProfileResultWindow", "ProfileDataExtractor", "ProfileData", "ProfileChartWindow", "ImageProfileInterpolation", "ImageProfileBoundaryMode", "SampleSpacingPixels", "IncludeLuminance", "IncludeAlpha", "ImageProfileParameters.MaximumSamples", "ImageProfileParameters.ClosePath", "ImageProfileParameters.BoundaryMode", "ImageProfileParameters.Interpolation", "profile_path_required", "profile_path_degenerate", "profile_path_point_limit_exceeded", "profile_sample_limit_exceeded", "profile_execution_sample_budget_exceeded", "profile_result_budget_exceeded", "profile_sample_out_of_bounds", "profile_no_samples"]
+summary: "灰度/RGB、CVCIE 及带校正参数 CVRAW 的多通道叠加剖面、主题适配、统计和完整 JSON/CSV 导出；包含精度、单位、失效规则及采样数量设置。"
+aliases: ["CIE Y", "CIE Yxy", "CIE x/y", "原始亮度剖面", "灰度与颜色剖面", "水平剖面", "垂直剖面", "任意折线剖面", "切面图", "截面图", "剖面采样参数", "剖面导出", "剖面采样数据", "剖面曲线", "ImageProfile", "LineProfile", "SectionalDrawing", "ImageProfileAlgorithmProvider", "ImageProfileParameters", "ImageProfileEditorTool", "ImageProfileResultWindow", "ProfileDataExtractor", "ProfileData", "ProfileChartWindow", "ImageProfileInterpolation", "ImageProfileBoundaryMode", "SampleSpacingPixels", "IncludeLuminance", "IncludeAlpha", "ImageProfileParameters.MaximumSamples", "ImageProfileParameters.ClosePath", "ImageProfileParameters.BoundaryMode", "ImageProfileParameters.Interpolation", "profile_path_required", "profile_path_degenerate", "profile_sample_limit_exceeded", "profile_sample_out_of_bounds", "profile_no_samples"]
 code_paths: ["UI/ColorVision.ImageEditor/Algorithms/IImageProfileMeasurementSource.cs", "Engine/ColorVision.Engine/Media/CvcieProfileSource.cs", "Engine/ColorVision.Engine/Media/CvRawProfileSource.cs", "Engine/ColorVision.Engine/Media/CombinedProfileSource.cs", "Engine/ColorVision.Engine/Media/CVRawOpen.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageProfileAlgorithmProvider.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageProfileParameters.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmInputFactory.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmImageInterop.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmResultExporter.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImageProfile", "UI/ColorVision.ImageEditor/TransientRoiSelectionSession.cs", "UI/ColorVision.ImageEditor/EditorToolFactory.cs", "UI/ColorVision.ImageEditor/Draw/Line/ProfileDataExtractor.cs", "UI/ColorVision.ImageEditor/Draw/Line/ProfileData.cs", "UI/ColorVision.ImageEditor/Draw/Line/ProfileChartWindow.xaml", "UI/ColorVision.ImageEditor/Draw/Line/ProfileChartWindow.xaml.cs", "UI/ColorVision.ImageEditor/Draw/Line/DVLineDVContextMenu.cs", "UI/ColorVision.ImageEditor/Draw/Polygon/DVPolygonDVContextMenu.cs", "UI/ColorVision.ImageEditor/BatchProcessing/BatchAlgorithmAnalysisProcessor.cs", "Engine/ColorVision.Engine/FlowProcessing/Algorithms/LocalFlowImageAlgorithmAdapter.cs"]
 related: ["algorithms.platform", "algorithms.index", "algorithms.roi-statistics", "algorithms.image-comparison"]
 ---
@@ -63,7 +63,7 @@ CVCIE 结果窗口的数据源提供：
 
 CVCIE 和其关联原图的文件剖面按采样位置从只读映射读取。测量文件或关联原图的版本变化、尺寸不符或图像 revision 过期时拒绝结果。请求结束即释放映射和文件句柄。
 
-测量入口使用同一 CPU scheduler、analysis session 和结果预算，调用 Provider 的 `ExecuteMeasurement` 核心；此扩展只用于交互剖面，不改变通用 `AlgorithmImageBuffer` 格式、Batch/Flow 的现有输入规则。大文件实际磁盘延迟、真实标定单位和客户仪器对标仍需现场验收。
+测量入口使用同一 CPU scheduler、analysis session 和采样数量设置，调用 Provider 的 `ExecuteMeasurement` 核心；此扩展只用于交互剖面，不改变通用 `AlgorithmImageBuffer` 格式、Batch/Flow 的现有输入规则。大文件实际磁盘延迟、真实标定单位和客户仪器对标仍需现场验收。
 
 ## 读懂曲线与样本表
 
@@ -106,7 +106,7 @@ CVCIE 和其关联原图的文件剖面按采样位置从只读映射读取。�
 | `ClosePath` / 闭合路径 | false | 增加尾点到首点的线段，不在总长度处重复首点 |
 | `IncludeLuminance` / 输出亮度曲线 | true | 彩色图增加 Rec.601 加权曲线；灰度图仍只有 Gray |
 | `IncludeAlpha` / 输出 Alpha 曲线 | true | 四通道输入增加 A 曲线 |
-| `MaximumSamples` / 最大采样点数 | 100000 | 2–1000000；这是请求数量上限，执行/字节预算还会进一步限制 |
+| `MaximumSamples` / 最大采样点数 | 100000 | 2–1000000，按完整路径的请求数量检查 |
 
 输入路径可用 Pixel 或 Physical（毫米）坐标，后者按输入图像 X/Y DPI 转换为像素。核心格式支持 Gray、BGR、BGRA 的 8/16-bit 和 Float32；WPF 格式、调色板和 Alpha 的规范化由[平台输入契约](./image-algorithm-platform-v1.md#执行平面与兼容层)维护。
 
@@ -130,20 +130,11 @@ CVCIE 和其关联原图的文件剖面按采样位置从只读映射读取。�
 
 Geometry 保留原始路径转换后的 Pixel 点，不随 Clamp/Skip 裁剪。成功返回行也可能全部为非有限值；此时仍有完整 Status 和 invalid count，没有各曲线的有限 min/max/mean。
 
-## 结果预算与失败检查
+## 采样数量与失败检查
 
-执行按顺序检查以下限制，超过任一门槛就拒绝，不自动稀疏算法结果：
+按路径长度和间距计算请求点数，在 Skip 丢弃越界行前检查 `MaximumSamples`。请求点数超过该设置或整数计数溢出时，返回 `profile_sample_limit_exceeded`。可核对路径长度、采样间距和配置的上限。执行时每 1024 个请求点检查取消并报告进度。
 
-| 检查 | 当前限制 | 失败代码 |
-| --- | --- | --- |
-| 输入路径点数 | 最多 4096 点 | `profile_path_point_limit_exceeded` |
-| 计算出的请求数 | 不超过参数 MaximumSamples；整数计数也不能溢出 | `profile_sample_limit_exceeded` |
-| 执行请求数 | 最多 50000 点 | `profile_execution_sample_budget_exceeded` |
-| 预计 Table 内存 | 最多 64 MiB | `profile_result_budget_exceeded` |
-
-预算按请求数计算，早于 Skip 丢弃越界行，也早于任何结果行分配；选择 Skip 不能降低预检数量。估算公式为 `请求行数 × (256 + 列数 × 256)` 字节，列数等于 `7 + 2×输出曲线数`。默认 Gray、BGR、BGRA 分别允许最多约 26214、16384、14563 行通过该字节门槛；它是估算值，不是进程内存上限。关闭可选 Alpha/Luminance 会减少列数；减小间距则增加请求数。
-
-schema 1 继续接受 MaximumSamples=1000000，保留持久参数兼容；合法参数不保证对应请求能执行。若失败，先按错误代码检查路径点数、路径长度/间距、请求上限和输出曲线数，不应只把 MaximumSamples 调大。每 1024 个请求点检查取消并报告进度。
+`estimatedResultBytes` 和 `profile.estimated_result_bytes` 记录估算内存，按 `请求行数 × (256 + 列数 × 256)` 字节计算，列数为 `7 + 2×输出曲线数`。估算仅供参考，执行时保留全部符合采样规则的结果。读取旧版 JSON 时可忽略 `resultBudgetBytes`，新版省略此字段。
 
 | 现象 | 检查顺序 |
 | --- | --- |

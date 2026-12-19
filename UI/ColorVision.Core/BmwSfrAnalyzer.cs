@@ -36,14 +36,14 @@ public static class BmwSfrAnalyzer
         roiSettings = roiSettings is null ? new() : roiSettings with { };
         roiSettings.Validate();
         var requests = regions.ToArray();
-        if (requests.Length > 256 || requests.Any(r => r == null || string.IsNullOrWhiteSpace(r.Id)) || requests.Select(r => r.Id).Distinct(StringComparer.Ordinal).Count() != requests.Length)
-            throw new ArgumentException("搜索框 ID 必须非空且唯一，最多 256 个。");
+        if (requests.Any(r => r == null || string.IsNullOrWhiteSpace(r.Id)) || requests.Select(r => r.Id).Distinct(StringComparer.Ordinal).Count() != requests.Length)
+            throw new ArgumentException("搜索框 ID 必须非空且唯一。");
         var results = new List<BmwTargetAnalysis>();
         foreach (var request in requests)
         {
             var roi = request.Roi;
             if (roi.X < 0 || roi.Y < 0 || roi.Width <= 0 || roi.Height <= 0 || roi.Width > image.cols || roi.Height > image.rows ||
-                roi.X > image.cols - roi.Width || roi.Y > image.rows - roi.Height || roi.Width > 8192 || roi.Height > 8192 || (long)roi.Width * roi.Height > 16_000_000)
+                roi.X > image.cols - roi.Width || roi.Y > image.rows - roi.Height)
             { results.Add(Failed(request, "invalid_search_roi")); continue; }
             IntPtr pointer = IntPtr.Zero;
             try

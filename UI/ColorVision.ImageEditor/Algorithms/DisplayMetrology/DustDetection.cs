@@ -73,7 +73,6 @@ public sealed partial class DisplayMetrologyProvider
         using Mat centers = new();
         int count = Cv2.ConnectedComponentsWithStats(candidateMask, labels, stats, centers);
         token.ThrowIfCancellationRequested();
-        if (count > 100_001) throw new MeasurementException("component_budget_exceeded", "噪声候选超过 100000，请提高对比度阈值或检查图像。");
         double scaleX = (double)image.Width / width, scaleY = (double)image.Height / height;
         var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
         var geometry = new List<AlgorithmGeometry>();
@@ -98,8 +97,6 @@ public sealed partial class DisplayMetrologyProvider
             Cv2.Erode(localMask, interior, neighborhood);
             Cv2.MinMaxLoc(interior, out double minimum, out _, out _, out _, component);
             if (minimum == 0) { rejectedBoundary++; continue; }
-            if (rows.Count == MaximumComponents)
-                throw new MeasurementException("defect_budget_exceeded", "候选超过 2048，请提高阈值；未将截断结果报告成成功。");
             // Opening only removes pixels from the masked candidate set. The component still lies in scoreBounds.
             var scoreBox = new Rect(box.X - scoreBounds.X, box.Y - scoreBounds.Y, box.Width, box.Height);
             using Mat localScore = new(score, scoreBox);

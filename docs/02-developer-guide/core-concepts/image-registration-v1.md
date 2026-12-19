@@ -36,7 +36,7 @@ PhaseCorrelation 结果报告 `correlation_loss`（ratio）与 `phase_peak_uniqu
 
 reference 与 moving 可以不同尺寸。provider 使用 ORB、双向最近邻与 Lowe ratio 得到互相一致的匹配；再用固定种子的均匀确定性四点采样计算共识内点，最后用全部内点最小二乘求单应矩阵。采样去重且覆盖全部匹配 rank；单个早序 outlier 不能垄断共识。该过程不使用随机 RANSAC，因而在同一输入和参数下可重复。
 
-持久参数 schema v1 仍可读取历史上限，但执行前按最坏情况检查工作预算：每幅最多 5,000 个 ORB 特征、双向暴力匹配最多 50,000,000 次 descriptor comparisons、共识最多 2,000,000 次 candidate×match 评估；超限在创建 ORB/native matcher 前返回 `registration_work_budget_exceeded`。双向 KNN 按 256 个 query descriptor 分块，可在块间取消。共识复用四点缓冲并流式累计内点/残差。低纹理、匹配不足、共识不足、病态矩阵或穿越投影无穷远会返回结构化失败，不返回貌似成功的结果。
+按 schema v1 配置的特征数和共识参数运行，不再根据理论最大比较次数预先拒绝。特征越多，双向匹配的计算量可能随特征数平方增长。双向 KNN 按 256 个 query descriptor 分块，可在块间取消。共识复用四点缓冲并流式累计内点/残差。低纹理、匹配不足、共识不足、病态矩阵或穿越投影无穷远会返回结构化失败，不返回貌似成功的结果。
 
 `confidence` 是由响应或内点比例、描述子质量与残差形成的有界质量启发值，不是经过标定的概率。
 

@@ -24,7 +24,7 @@ namespace ColorVision.ImageEditor.Algorithms
             long densePixels = (long)(denseBounds?.Width ?? scope.PixelWidth) * (denseBounds?.Height ?? scope.PixelHeight);
             if (sourceFormat == PixelFormats.Indexed8 || sourcePixelBytes == 0
                 || densePixels < (MinimumDenseProfileBytes + sourcePixelBytes - 1) / sourcePixelBytes
-                || path.CoordinateSpace != AlgorithmCoordinateSpace.Pixel || path.Points.Count > ImageProfileParameters.MaximumPathPoints
+                || path.CoordinateSpace != AlgorithmCoordinateSpace.Pixel
                 || !path.Validate().IsValid || !parameters.Validate().IsValid)
                 return null;
 

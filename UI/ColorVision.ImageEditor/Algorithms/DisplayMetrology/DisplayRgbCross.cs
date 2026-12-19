@@ -20,6 +20,9 @@ namespace ColorVision.ImageEditor.Algorithms;
 
 public sealed partial class DisplayMetrologyProvider
 {
+    // Part of the per-target validity rules shared with the native RGB cross detector.
+    private const int MaximumCrossTargetPixels = 8_388_608;
+
     private sealed record CrossTarget(
         bool Valid,
         string Reason,
@@ -438,7 +441,7 @@ public sealed partial class DisplayMetrologyProvider
     {
         // Resource limits cannot turn an unverified candidate into absent noise.
         // Preserve oversized candidates; existing slot validation still applies.
-        if ((long)footprint.Width * footprint.Height > MaximumFramePixels) return true;
+        if ((long)footprint.Width * footprint.Height > MaximumCrossTargetPixels) return true;
         var signal = new float[footprint.Width * footprint.Height];
         var mask = new byte[signal.Length];
         int channels = input.Format.Channels(), bytes = input.Format.BitsPerChannel() / 8;
@@ -473,7 +476,7 @@ public sealed partial class DisplayMetrologyProvider
         string reason = "";
         for (int i = 0; i < candidates.Count; i++)
             if (i != candidateIndex && roi.IntersectsWith(candidates[i])) reason = "target_roi_overlap";
-        if ((long)roi.Width * roi.Height > MaximumFramePixels) reason = "target_roi_budget_exceeded";
+        if ((long)roi.Width * roi.Height > MaximumCrossTargetPixels) reason = "target_roi_budget_exceeded";
         if (evidence.X == 0 || evidence.Y == 0 || evidence.Right >= search.Width || evidence.Bottom >= search.Height) reason = "cross_clipped";
         roi.X += search.X; roi.Y += search.Y;
         evidence.X += search.X; evidence.Y += search.Y;

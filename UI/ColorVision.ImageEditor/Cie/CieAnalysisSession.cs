@@ -87,7 +87,6 @@ public sealed record CieAnalysisSettings
 
 public sealed record CieAnalysisSession
 {
-    public const int MaximumSamples = 5000;
     public int Version { get; init; } = 1;
     public CieAnalysisSettings Settings { get; init; } = new();
     public List<CieAnalysisSample> Samples { get; init; } = new();
@@ -96,8 +95,8 @@ public sealed record CieAnalysisSession
     public void Validate()
     {
         if (Version != 1) throw new ArgumentException("不支持此会话版本。");
-        if (Settings == null || Samples == null || Samples.Count > MaximumSamples || Samples.Any(s => s == null))
-            throw new ArgumentException($"会话数据无效；最多支持 {MaximumSamples} 个样品。");
+        if (Settings == null || Samples == null || Samples.Any(s => s == null))
+            throw new ArgumentException("会话数据无效。");
         Settings.Validate();
         foreach (CieAnalysisSample sample in Samples) sample.Validate();
         if (Samples.Select(s => s.Id).Distinct().Count() != Samples.Count || ReferenceId.HasValue && !Samples.Any(s => s.Id == ReferenceId))

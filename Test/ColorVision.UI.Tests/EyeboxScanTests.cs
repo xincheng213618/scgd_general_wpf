@@ -6,12 +6,14 @@ namespace ColorVision.UI.Tests;
 
 public sealed class EyeboxScanTests
 {
-    [Fact]
-    public async Task MovingFramesKeepTheirOwnRatiosWhenTheReferenceIsInTheMiddle()
+    [Theory]
+    [InlineData(32, 32)]
+    [InlineData(4096, 2160)]
+    public async Task MovingFramesKeepTheirOwnRatiosWhenTheReferenceIsInTheMiddle(int width, int height)
     {
         byte[] intensities = [64, 192, 96, 240];
         AlgorithmImageBuffer[] frames = intensities.Select(value =>
-            new AlgorithmImageBuffer(32, 32, 32, AlgorithmImageFormat.Gray8, Enumerable.Repeat(value, 32 * 32).ToArray())).ToArray();
+            new AlgorithmImageBuffer(width, height, width, AlgorithmImageFormat.Gray8, Enumerable.Repeat(value, width * height).ToArray())).ToArray();
         try
         {
             using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
@@ -35,7 +37,7 @@ public sealed class EyeboxScanTests
             {
                 Assert.Equal(intensities[i] / 192d, rows[i]["meanOverReference"].GetDouble(), 7);
                 Assert.Equal(i != 0, rows[i]["accepted"].GetBoolean());
-                Assert.All(frames[i].Data.ToArray(), value => Assert.Equal(intensities[i], value));
+                Assert.False(frames[i].Data.Span.ContainsAnyExcept(intensities[i]));
             }
             Assert.Equal(new byte[] { 0, 255, 255, 255 }, result.GetArtifact<AlgorithmImageArtifact>("eyebox-sample-grid")!.Image.Data.ToArray());
         }

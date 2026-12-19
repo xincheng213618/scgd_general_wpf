@@ -126,14 +126,12 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
             progress = new ImageAlgorithmProgressWindow(descriptor.Name, cancellation);
             if (!owner.TryAssign(progress)) return;
             progress.Show();
-            long pixels = inputs.Sum(i => (long)i.Image.Width * i.Image.Height);
             for (int i = 0; i < paths.Length; i++)
             {
                 cancellation.Token.ThrowIfCancellationRequested();
-                AlgorithmImageBuffer buffer = await Task.Run(() => LoadBounded(paths[i], DisplayMetrologyProvider.MaximumTotalPixels - pixels), cancellation.Token);
+                AlgorithmImageBuffer buffer = await Task.Run(() => LoadFrame(paths[i]), cancellation.Token);
                 inputs.Add(new AlgorithmInput { Name = descriptor.Id == DisplayMetrologyIds.Binocular ? "right" : $"sample-{i}", Image = buffer,
                     Ownership = AlgorithmInputOwnership.Transferred, SourceUri = paths[i], ColorSpace = "encoded-device-values" });
-                pixels += (long)buffer.Width * buffer.Height;
             }
             if (!ImageAlgorithmAnalysisSession.IsCurrent(image, document, revision, invocation.InvocationId)) return;
             var result = await image.AlgorithmRuntime.Runner.RunAsync(new AlgorithmRunRequest
@@ -192,16 +190,12 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
         }
     }
 
-    internal static AlgorithmImageBuffer LoadBounded(string path, long remainingPixels)
+    internal static AlgorithmImageBuffer LoadFrame(string path)
     {
         using var stream = File.OpenRead(path);
         var decoder = BitmapDecoder.Create(stream, BitmapCreateOptions.PreservePixelFormat, BitmapCacheOption.None);
         if (decoder.Frames.Count != 1) throw new InvalidDataException("每个扫描文件必须只有一帧。");
-        var frame = decoder.Frames[0];
-        long pixels = (long)frame.PixelWidth * frame.PixelHeight;
-        if (pixels > DisplayMetrologyProvider.MaximumFramePixels || pixels > remainingPixels)
-            throw new InvalidDataException("导入图像超出显示计量像素预算。");
-        return ImageAlgorithmInputFactory.Copy(frame);
+        return ImageAlgorithmInputFactory.Copy(decoder.Frames[0]);
     }
 }
 

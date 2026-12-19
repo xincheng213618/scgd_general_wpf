@@ -43,6 +43,24 @@ public sealed class StripeMtfLocatorTests
     }
 
     [Fact]
+    public void LargeBatchMeasuresEveryRegionInRequestedOrder()
+    {
+        const int rowCount = 257;
+        using Mat image = new(rowCount, 2, MatType.CV_8UC1, Scalar.All(10));
+        for (int y = 0; y < rowCount; y++) image.Set(y, 1, (byte)50);
+        MtfRoi[] regions = Enumerable.Range(0, rowCount).Reverse()
+            .Select(y => new MtfRoi($"Row {y}", 0, y, 2, 1)).ToArray();
+
+        var result = StripeMtfAnalyzer.Calculate(Borrow(image), new() { Pattern = StripeMtfPattern.Vertical }, regions);
+        var rows = result["result"]!;
+        Assert.Equal(regions.Select(region => region.name), rows.Select(row => row.Value<string>("name")));
+        foreach (var row in rows) Assert.Equal(2.0 / 3, row.Value<double>("mtfValue"), 12);
+
+        regions[^1] = regions[0];
+        Assert.Throws<ArgumentException>(() => StripeMtfAnalyzer.ValidateRegions(regions, image.Cols, image.Rows));
+    }
+
+    [Fact]
     public void BatchPreservesRequestedOrderAndReportsTheFirstInvalidRegion()
     {
         const int width = 400, height = 300;

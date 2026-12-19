@@ -487,7 +487,7 @@
       "knowledge_id": "algorithms.image-comparison",
       "knowledge_type": "reference",
       "status": "current",
-      "summary": "图像比较的操作、参数范围、ROI、差分/SSIM/对齐结果和PNG/JSON/CSV导出；对齐预检使用有硬采样预算的均匀网格，192MiB仅限制图像输出。",
+      "summary": "图像比较的操作、参数范围、ROI、差分、SSIM、对齐预检和 PNG/JSON/CSV 导出。全幅图像输出按需分配，无固定总字节上限。",
       "aliases": [
         "图像比较",
         "ImageComparison",
@@ -557,7 +557,7 @@
       "knowledge_id": "algorithms.image-profile",
       "knowledge_type": "reference",
       "status": "current",
-      "summary": "灰度/RGB、CVCIE 及带校正参数 CVRAW 的多通道叠加剖面、主题适配、统计和完整 JSON/CSV 导出；包含精度、单位、失效规则及预算。",
+      "summary": "灰度/RGB、CVCIE 及带校正参数 CVRAW 的多通道叠加剖面、主题适配、统计和完整 JSON/CSV 导出；包含精度、单位、失效规则及采样数量设置。",
       "aliases": [
         "CIE Y",
         "CIE Yxy",
@@ -594,10 +594,7 @@
         "ImageProfileParameters.Interpolation",
         "profile_path_required",
         "profile_path_degenerate",
-        "profile_path_point_limit_exceeded",
         "profile_sample_limit_exceeded",
-        "profile_execution_sample_budget_exceeded",
-        "profile_result_budget_exceeded",
         "profile_sample_out_of_bounds",
         "profile_no_samples"
       ],

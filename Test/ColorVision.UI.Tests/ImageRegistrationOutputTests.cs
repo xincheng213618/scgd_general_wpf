@@ -132,6 +132,43 @@ public sealed class ImageRegistrationOutputTests
         Assert.Equal(expectedRmse, actualRmse, 12);
     }
 
+    [Theory]
+    [InlineData(5_001, 5_000)]
+    [InlineData(2_000, 200_001)]
+    public async Task OrbUsesActualMatchesAndRespectsReportLimit(int maximumFeatures, int maximumEvaluations)
+    {
+        const int size = 128;
+        byte[] pixels = new byte[size * size];
+        new Random(431).NextBytes(pixels);
+        using AlgorithmImageBuffer reference = new(size, size, size, AlgorithmImageFormat.Gray8, pixels);
+        using AlgorithmImageBuffer moving = reference.Clone();
+        var parameters = new ImageRegistrationParameters
+        {
+            Method = ImageRegistrationMethod.OrbHomography,
+            MaximumFeatures = maximumFeatures,
+            MaximumConsensusMatches = 10,
+            MaximumConsensusEvaluations = maximumEvaluations,
+            MaximumReportedMatches = 4,
+            Interpolation = GeometricTransformInterpolation.Nearest,
+        };
+        using AlgorithmResult result = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.ImageRegistration, parameters),
+            Inputs =
+            [
+                new AlgorithmInput { Name = "reference", Image = reference, ColorSpace = "encoded-device-values" },
+                new AlgorithmInput { Name = "moving", Image = moving, ColorSpace = "encoded-device-values" },
+            ],
+            RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local | AlgorithmHostCapabilities.MultiInput,
+        });
+
+        Assert.True(result.Status == AlgorithmResultStatus.Succeeded, string.Join(Environment.NewLine, result.Failures.Select(failure => failure.Message)));
+        Assert.Equal(pixels, result.GetArtifact<AlgorithmImageArtifact>("registered-image")!.Image.Data.ToArray());
+        var measurements = result.GetArtifact<AlgorithmMeasurementArtifact>("image-registration-summary")!.Measurements;
+        Assert.Equal(1d, measurements.Single(m => m.Name == "registration.inlier_ratio").Value);
+        Assert.Equal(parameters.MaximumReportedMatches, result.GetArtifact<AlgorithmTableArtifact>("image-registration-matches")!.Rows.Count);
+    }
+
     [Fact]
     public async Task RegisteredImageOwnsPackedPixelsFromPaddedInputs()
     {

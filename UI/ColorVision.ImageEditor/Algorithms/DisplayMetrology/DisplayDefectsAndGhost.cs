@@ -79,7 +79,6 @@ public sealed partial class DisplayMetrologyProvider
                         if (sign > 0) brightPoints++; else darkPoints++;
                     }
                     else continue;
-                    if (rows.Count == MaximumComponents) throw new MeasurementException("defect_budget_exceeded", "累计候选超过 2048，结果未截断为成功。");
                     bool clipped = region.Bounds.X == margin || region.Bounds.Y == margin
                         || region.Bounds.Right == width - margin || region.Bounds.Bottom == height - margin;
                     rows.Add(Row(("kind", kind), ("x_px", region.Bounds.X), ("y_px", region.Bounds.Y), ("width_px", region.Bounds.Width),

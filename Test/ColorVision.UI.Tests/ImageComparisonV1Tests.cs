@@ -401,29 +401,35 @@ public sealed class ImageComparisonV1Tests
         Assert.Equal("difference-heatmap", artifact.Name);
     }
 
-    [Fact]
-    public async Task FourKLegacyFiveArtifactPlanIsRejectedBeforeLargeOutputAllocation()
+    [Theory]
+    [InlineData(3840, 2160, AlgorithmImageFormat.Bgra32, null)]
+    [InlineData(7680, 4320, AlgorithmImageFormat.Gray8, ImageComparisonArtifactOutputs.InteractiveVisualizations)]
+    public async Task LargeComparisonsReturnAllRequestedFullResolutionImages(
+        int width, int height, AlgorithmImageFormat format, ImageComparisonArtifactOutputs? outputs)
     {
-        const int width = 3840;
-        const int height = 2160;
-        int stride = checked(width * AlgorithmImageFormat.Bgra32.BytesPerPixel());
-        using AlgorithmImageBuffer reference = new(width, height, stride, AlgorithmImageFormat.Bgra32, new byte[checked(stride * height)]);
-        using AlgorithmImageBuffer candidate = new(width, height, stride, AlgorithmImageFormat.Bgra32, new byte[checked(stride * height)]);
-        ImageComparisonParameters parameters = new()
+        int pixelBytes = format.BytesPerPixel();
+        int stride = checked(width * pixelBytes);
+        byte[] pixels = new byte[checked(stride * height)];
+        pixels[^pixelBytes] = 255;
+        using AlgorithmImageBuffer reference = new(width, height, stride, format, pixels);
+        using AlgorithmImageBuffer candidate = new(width, height, stride, format, new byte[pixels.Length]);
+
+        using AlgorithmResult result = await RunAsync(reference, candidate, outputs: outputs);
+
+        Assert.Equal(AlgorithmResultStatus.Succeeded, result.Status);
+        AlgorithmImageArtifact[] images = result.Artifacts.OfType<AlgorithmImageArtifact>().ToArray();
+        Assert.Equal(outputs.HasValue ? 3 : 5, images.Length);
+        Assert.All(images, artifact =>
         {
-            EnableSsim = false,
-            EnableAlignmentPrecheck = false,
-        };
-
-        long allocatedBefore = GC.GetTotalAllocatedBytes(precise: true);
-        using AlgorithmResult result = await RunAsync(reference, candidate, parameters);
-        long allocated = GC.GetTotalAllocatedBytes(precise: true) - allocatedBefore;
-
-        Assert.Equal(AlgorithmResultStatus.Failed, result.Status);
-        Assert.Contains(result.Failures, failure => failure.Code == "comparison_output_budget_exceeded");
-        Assert.Empty(result.Artifacts.OfType<AlgorithmImageArtifact>());
-        Assert.True(allocated < 16L * 1024 * 1024,
-            $"Budget rejection allocated {allocated:N0} bytes after both inputs were already constructed.");
+            Assert.Equal(width, artifact.Image.Width);
+            Assert.Equal(height, artifact.Image.Height);
+        });
+        Assert.Equal(255, Measurement(result, "comparison.max_abs_difference"));
+        Assert.Equal(255, Image(result, "absolute-difference-visualization").Data.Span[^3]);
+        var summary = result.GetArtifact<AlgorithmStructuredDataArtifact>("image-comparison")!.Data;
+        long bytesPerPixel = 3 * AlgorithmImageFormat.Bgr24.BytesPerPixel();
+        if (outputs == null) bytesPerPixel += pixelBytes + AlgorithmImageFormat.Bgra128Float.BytesPerPixel();
+        Assert.Equal(bytesPerPixel * width * height, summary.GetProperty("retainedOutputBytes").GetInt64());
     }
 
     [Fact]

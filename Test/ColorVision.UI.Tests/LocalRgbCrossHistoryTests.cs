@@ -33,10 +33,17 @@ public sealed class LocalRgbCrossHistoryTests
         Assert.False(new ViewHandleLocalRgbCross().CanHandle1(result));
     }
 
-    [Fact]
-    public void ParserPreservesSavedValuesAndSourceGeometryWithoutRecipeOrRemeasurement()
+    [Theory]
+    [InlineData(320, 320)]
+    [InlineData(10000, 7000)]
+    public void ParserPreservesSavedValuesAndSourceGeometryWithoutRecipeOrRemeasurement(int width, int height)
     {
-        LocalRgbCrossHistory history = LocalRgbCrossHistory.Parse(Measurement().ToJsonString());
+        JsonObject json = Measurement();
+        json["source"]!["width"] = width;
+        json["source"]!["height"] = height;
+        LocalRgbCrossHistory history = LocalRgbCrossHistory.Parse(json.ToJsonString());
+        Assert.Equal(width, history.Width);
+        Assert.Equal(height, history.Height);
         LocalRgbCrossHistoryRow row = Assert.Single(history.Rows);
         Assert.Equal(1.25, row.RG);
         Assert.Equal(2.5, row.BG);
@@ -51,6 +58,7 @@ public sealed class LocalRgbCrossHistoryTests
 
     [Theory]
     [InlineData("negative")]
+    [InlineData("small-source")]
     [InlineData("outside")]
     [InlineData("channel-outside-region")]
     [InlineData("invalid-channel-with-geometry")]
@@ -66,6 +74,7 @@ public sealed class LocalRgbCrossHistoryTests
         switch (defect)
         {
             case "negative": point["region"]!["x"] = -1; break;
+            case "small-source": json["source"]!["width"] = 31; break;
             case "outside": point["region"]!["width"] = 1000; break;
             case "channel-outside-region": point["channels"]!["R"]!["horizontalArm"]!["x"] = 0; break;
             case "invalid-channel-with-geometry": point["channels"]!["R"]!["status"] = "INVALID"; break;

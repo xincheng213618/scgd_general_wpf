@@ -2,7 +2,7 @@
 knowledge_id: "algorithms.image-comparison"
 knowledge_type: "reference"
 status: "current"
-summary: "图像比较的操作、参数范围、ROI、差分/SSIM/对齐结果和PNG/JSON/CSV导出；对齐预检使用有硬采样预算的均匀网格，192MiB仅限制图像输出。"
+summary: "图像比较的操作、参数范围、ROI、差分、SSIM、对齐预检和 PNG/JSON/CSV 导出。全幅图像输出按需分配，无固定总字节上限。"
 aliases: ["图像比较", "ImageComparison", "CompareImage", "ImageDiff", "ImageComparisonAlgorithmProvider", "ImageComparisonParameters", "ImageComparisonEditorTool", "ImageComparisonResultWindow", "ImageComparisonQualityAnalyzer", "ImageComparisonOutputPlan", "差分热力图", "有符号差", "SSIM", "PSNR", "对齐预检", "IncludeAlphaInMetrics", "FloatPeakValue", "HeatmapMaximum", "EnableSsim", "SsimWindowSize", "SsimK1", "SsimK2", "SsimMinimumValidFraction", "EnableAlignmentPrecheck", "AlignmentSearchRadius", "AlignmentWarningThresholdPixels", "AlignmentMinimumOverlapFraction", "AlignmentMaximumSamples", "comparison_output_budget_exceeded", "float_difference_artifact_overflow", "alignment_precheck_inconclusive", "comparison_roi_empty", "comparison_roi_clipped", "comparison_output_plan_invalid", "colorvision.image-comparison.requested-artifacts"]
 code_paths: ["UI/ColorVision.ImageEditor/Algorithms/ImageComparisonAlgorithmProvider.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageComparisonQualityAnalyzer.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageComparisonParameterMigrator.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageComparisonOutputPlan.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmParameters.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmInputFactory.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmPixelRoi.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmResultExporter.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImageComparison"]
 related: ["algorithms.platform","algorithms.index","algorithms.image-registration","algorithms.lens-distortion-correction"]
@@ -148,7 +148,7 @@ Runner 在 Provider 前完成参数迁移、默认值合并和校验；未知未
 
 省略该键时保留兼容行为，请求全部五张图；`metrics-only` 不生成图像，但仍按参数计算 SSIM、对齐和其它结构化结果。C# 调用可使用 `ImageComparisonOutputPlan.CreateMetadata(...)`；空值或未知名称返回 `comparison_output_plan_invalid`。
 
-ImageView 固定请求三张显示图，参数窗口没有输出计划开关。分配输出前检查 **192 MiB 图像输出总预算**及单数组大小，每次图像数组分配前检查取消；预算不包含输入快照、WPF 显示副本及分析工作内存，也不是进程内存上限。三张 BGR24 显示图需要 `宽×高×9` 字节，例如 7680×4320 约需 284.77 MiB，会返回 `comparison_output_budget_exceeded`。单用 ROI 或关闭 SSIM 不会缩小这些全幅输出。
+ImageView 固定请求三张全幅 BGR24 显示图，合计 `宽×高×9` 字节。7680×4320 约需 284.77 MiB，输入快照、WPF 显示副本和分析工作内存另计。ROI 或关闭 SSIM 不会缩小输出图。图像比较不设固定的输出总字节上限，分配前检查各输出数组的长度和取消请求。结构化结果的 `retainedOutputBytes` 记录输出图像的总字节数。
 
 需要保留原尺寸而减少图像输出时，调用方应显式选更少 artifact 或 `metrics-only`；不要把下采样后重新比较当作原分辨率结果。Descriptor 支持 `Interactive | Headless | Local | Deterministic | MultiInput | Roi`；Batch、Flow、Copilot 没有本算法的双输入配对入口，不按文件名或目录顺序隐式配对。
 
@@ -161,7 +161,7 @@ ImageView 固定请求三张显示图，参数窗口没有输出计划开关。�
 | `dimension_mismatch` / `format_mismatch` | 两个算法输入的像素尺寸与规范格式；预检不会替你调整 |
 | `color_space_unspecified` / `color_space_mismatch` | 是否有一致的显式编码标签；相同标签本身不证明已经做过色彩标定 |
 | `comparison_roi_empty` / `no_finite_samples` | 区域是否与图像相交、是否含像素中心、所选通道是否只剩非有限样本 |
-| `comparison_output_budget_exceeded` | 输出计划和全图尺寸；ROI 不减少分配，192 MiB 不包括输入内存 |
+| `comparison_output_budget_exceeded` | 单张输出图所需的字节数超过 .NET 数组长度上限。核对全图尺寸和请求的输出格式 |
 | SSIM 为 N/A、偏移为零 | 分别检查 EnableSsim/有效窗口数、对齐 Status/Confidence，不能直接判定图像相同 |
 
 用真实窗口核对文件选择、参数预览、差分结果、导出和图层生命周期。

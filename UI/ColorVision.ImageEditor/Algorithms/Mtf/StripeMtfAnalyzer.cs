@@ -148,7 +148,7 @@ public static class StripeMtfAnalyzer
 
     public static void ValidateRegions(IReadOnlyList<MtfRoi> regions, int width, int height)
     {
-        if (width <= 0 || height <= 0 || regions.Count is < 1 or > 256) throw new ArgumentException("MTF 需要 1～256 个测量区域及有效图像尺寸。");
+        if (width <= 0 || height <= 0 || regions.Count < 1) throw new ArgumentException("MTF 需要至少一个测量区域及有效图像尺寸。");
         HashSet<string> names = new(StringComparer.Ordinal);
         foreach (MtfRoi r in regions)
             if (r == null || string.IsNullOrWhiteSpace(r.name) || !names.Add(r.name) || r.x < 0 || r.y < 0 || r.w <= 0 || r.h <= 0
