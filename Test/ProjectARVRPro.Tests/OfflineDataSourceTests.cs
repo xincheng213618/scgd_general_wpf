@@ -40,6 +40,67 @@ public sealed class OfflineDataSourceTests
         });
 
     [Fact]
+    public void OfflineFlowSearchCanExpandTheDateRangeAndReturnToTheLatestData()
+    {
+        using var fixture = new Files();
+        string path = fixture.CreateProject("{}");
+        var source = ArvrOfflineDataSource.Open(fixture.Root, fixture.Cache);
+        RunWithStatisticsTheme(() =>
+        {
+            var window = new CycleTimeStatisticsWindow(source)
+            {
+                ShowInTaskbar = false, ShowActivated = false, Left = -20000, Top = -20000,
+                WindowStartupLocation = WindowStartupLocation.Manual,
+            };
+            try
+            {
+                var tabs = (TabControl)window.FindName("StatisticsTabs");
+                var date = (DatePicker)window.FindName("FlowAnchorDatePicker");
+                var name = (ComboBox)window.FindName("FlowNameFilter");
+                var result = (ComboBox)window.FindName("FlowResultFilter");
+                var mode = (ComboBox)window.FindName("FlowPeriodMode");
+                var rows = (DataGrid)window.FindName("FlowDataGrid");
+                var empty = (StackPanel)window.FindName("FlowEmptyState");
+                tabs.SelectedItem = window.FindName("FlowQueryTab");
+                date.SelectedDate = Day.AddDays(1);
+                name.Text = "PG";
+                result.SelectedIndex = 1;
+                window.Show();
+                PumpUntil(() => empty.IsVisible && name.ToolTip != null);
+                var open = (Button)window.FindName("OpenOfflineButton");
+                var options = (Button)window.FindName("OfflineOptionsButton");
+                Assert.True(open.IsEnabled);
+                // The popup inherits the button's font. Only the chevron should use the icon font.
+                Assert.Equal(open.FontFamily, options.FontFamily);
+                Assert.Equal(open.FontSize, options.FontSize);
+                Assert.Contains(source.ProjectDatabasePath, (string)((Button)window.FindName("LocateDatabaseButton")).ToolTip);
+                Assert.Equal(path, ((MenuItem)window.FindName("LocateOriginalItem")).ToolTip);
+                Assert.Empty(rows.Items);
+                ((Button)window.FindName("FlowAllDatesButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                PumpUntil(() => rows.Items.Count == 2);
+                Assert.Equal("PG", name.Text);
+                Assert.Equal(1, result.SelectedIndex);
+                Assert.False(empty.IsVisible);
+                Assert.Equal(3, mode.SelectedIndex);
+                ((Button)window.FindName("FlowCurrentPeriodButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+                Assert.Equal(0, mode.SelectedIndex);
+                Assert.Equal(Day, date.SelectedDate);
+                PumpUntil(() => ((Button)window.FindName("FlowRefreshButton")).IsEnabled);
+                var toggle = (CheckBox)window.FindName("EnableCombinedStatisticsCheckBox");
+                Assert.True(toggle.IsVisible);
+                toggle.IsChecked = true;
+                Assert.True(((TabItem)window.FindName("CombinedRecordTab")).IsVisible);
+                toggle.IsChecked = false;
+                Assert.False(((TabItem)window.FindName("CombinedRecordTab")).IsVisible);
+                Assert.Same(window.FindName("FlowQueryTab"), tabs.SelectedItem);
+            }
+            finally { window.Close(); }
+        });
+        Assert.False(Directory.Exists(source.DirectoryPath));
+        Assert.True(File.Exists(path));
+    }
+
+    [Fact]
     public void StatisticsFirstShowLoadsOnlyTheSelectedTabAndSkipsTheEmptyPlot()
     {
         using var fixture = new Files();
@@ -125,6 +186,10 @@ public sealed class OfflineDataSourceTests
                 Assert.Contains("现场只读", ((TextBlock)window.FindName("DataSourceText")).Text);
                 Assert.Equal(source.LatestDate, ((DatePicker)window.FindName("RecordAnchorDatePicker")).SelectedDate);
                 SavePreview(window, dark, "statistics", 1100, 640);
+                tabs.SelectedItem = window.FindName("FlowQueryTab");
+                RunUiTask(window, "RefreshFlowsAsync", 1);
+                SavePreview(window, dark, "flows", 1100, 640);
+                tabs.SelectedItem = window.FindName("RecordTab");
                 var messages = new OfflineMessagesWindow(source, record);
                 try
                 {
@@ -150,11 +215,11 @@ public sealed class OfflineDataSourceTests
                     var navigationLoadingField = typeof(FlowExecutionAnalysisWindow).GetField("_isNavigationLoading", instanceFields)!;
                     // Navigation reads the SQLite file after the first page has appeared.
                     PumpUntil(() => sessionField.GetValue(analysis) != null && !(bool)navigationLoadingField.GetValue(analysis)!);
-                    Assert.Equal(Visibility.Collapsed, ((Button)analysis.FindName("ClearAllRecordsButton")).Visibility);
+                    Assert.Equal(Visibility.Collapsed, ((MenuItem)analysis.FindName("ClearAllRecordsMenuItem")).Visibility);
                     Assert.Contains(source.Label, ((TextBlock)analysis.FindName("HeaderSubtitleText")).Text);
                     SavePreview(analysis, dark, "nodes", 1100, 640);
                     var overview = Assert.IsType<FlowExecutionOverviewPage>(((Frame)analysis.FindName("AnalysisFrame")).Content);
-                    Assert.Equal(Visibility.Collapsed, ((Button)overview.FindName("ClearCurrentFlowButton")).Visibility);
+                    Assert.Equal(Visibility.Collapsed, ((MenuItem)analysis.FindName("ClearCurrentFlowMenuItem")).Visibility);
                     var expectedColor = ((SolidColorBrush)overview.FindResource("GlobalTextBrush")).Color;
                     var texts = Descendants<TextBlock>((ListBox)overview.FindName("DurationListBox")).ToArray();
                     Assert.Contains(texts, text => text.Text == "local-node" || text.Text == "L/BV相机");

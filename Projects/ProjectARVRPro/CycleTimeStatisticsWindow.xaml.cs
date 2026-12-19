@@ -42,6 +42,7 @@ namespace ProjectARVRPro
         private readonly ResultStatisticsWindowState _windowState;
         private readonly CycleTimeStatisticsWindowConfig? _windowConfig;
         private readonly Offline.ArvrOfflineDataSource? _offlineSource;
+        private readonly IDisposable? _offlineUsage;
         internal Func<string, Task>? WaitForFlowDiagnosticsAsync { get; init; }
         private bool _openingOffline;
         private bool _closed;
@@ -114,12 +115,17 @@ namespace ProjectARVRPro
             InitializeComponent();
             this.ApplyCaption();
             _windowConfig?.SetWindow(this);
+            DatabaseNameText.Text = offlineSource?.Label ?? Path.GetFileName(_statisticsStore.DatabasePath);
+            LocateDatabaseButton.ToolTip = LocalizedText.Format($"在资源管理器中定位数据库\n{_statisticsStore.DatabasePath}");
             if (offlineSource != null)
             {
                 Title = LocalizedText.Format($"结果统计 · {offlineSource.Label} · 只读");
-                DataSourceText.Text = offlineSource.Description;
-                DataSourceText.ToolTip = LocalizedText.Format($"来源：{offlineSource.SourcePath}\n读取副本：{offlineSource.DirectoryPath}\n各数据库是独立快照；图片未随记录自动导入。");
-                OfflineMessagesButton.Visibility = Visibility.Visible;
+                DataSourceText.Text = LocalizedText.Get("现场只读");
+                LocateDatabaseButton.ToolTip = LocalizedText.Format($"{offlineSource.Description}\n来源：{offlineSource.OriginalFilePath}\n定位数据库：{offlineSource.ProjectDatabasePath}\n各库为独立快照，未导入图片。关闭窗口后自动清理副本。");
+                LocateOriginalItem.Visibility = Visibility.Visible;
+                LocateOriginalItem.ToolTip = offlineSource.OriginalFilePath;
+                if (offlineSource.SocketDatabasePath != null || offlineSource.MqttDatabasePath != null)
+                    OfflineMessagesButton.Visibility = Visibility.Visible;
             }
             RestoreSearchState();
             RecordDataGrid.ItemsSource = _recordRows;
@@ -142,17 +148,16 @@ namespace ProjectARVRPro
             UpdateRecordPeriodText();
             UpdateCombinedPeriodText();
             UpdateFlowPeriodText();
+            _offlineUsage = offlineSource?.Retain();
         }
 
         private ResultStatisticsRecordRow? SelectedRecordRow => RecordDataGrid.SelectedItem as ResultStatisticsRecordRow;
         private ResultStatisticsCombinedRecordRow? SelectedCombinedRow => CombinedRecordDataGrid.SelectedItem as ResultStatisticsCombinedRecordRow;
         private FlowExecutionRecordRow? SelectedFlowRow => FlowDataGrid.SelectedItem as FlowExecutionRecordRow;
         private bool IsCombinedStatisticsEnabled => EnableCombinedStatisticsCheckBox.IsChecked == true;
+        private DateTime CurrentAnchor => _offlineSource?.LatestDate ?? DateTime.Today;
 
-        private void StatisticsSettings_Click(object sender, RoutedEventArgs e)
-        {
-            StatisticsSettingsPopup.IsOpen = !StatisticsSettingsPopup.IsOpen;
-        }
+        private Task<T> RunQueryAsync<T>(Func<T> query) => _offlineSource?.ReadAsync(query) ?? Task.Run(query);
 
         private async void EnableCombinedStatistics_Changed(object sender, RoutedEventArgs e)
         {
@@ -190,12 +195,30 @@ namespace ProjectARVRPro
             CombinedSummaryPanel.Visibility = visibility;
             CombinedSummaryLabel.Visibility = visibility;
             CombinedSummaryRow.Height = IsCombinedStatisticsEnabled ? GridLength.Auto : new GridLength(0);
-            StatisticsSettingsButton.Content = IsCombinedStatisticsEnabled ? LocalizedText.Get("统计设置 · L/R 已开启") : LocalizedText.Get("统计设置");
         }
 
-        private async void OpenOfflineData_Click(object sender, RoutedEventArgs e)
+        private void LocateDatabase_Click(object sender, RoutedEventArgs e) => PlatformHelper.OpenFolderAndSelectFile(_statisticsStore.DatabasePath);
+        private void LocateOriginal_Click(object sender, RoutedEventArgs e) => PlatformHelper.OpenFolderAndSelectFile(_offlineSource?.OriginalFilePath);
+
+        private void CopyDatabasePath_Click(object sender, RoutedEventArgs e)
         {
-            var dialog = new OpenFileDialog { Title = LocalizedText.Get("打开现场数据"), Filter = "反馈包或 ARVRPro 数据库|*.zip;*.db|所有文件|*.*", CheckFileExists = true };
+            try { Clipboard.SetText(_statisticsStore.DatabasePath); }
+            catch (System.Runtime.InteropServices.ExternalException ex)
+            {
+                MessageBox.Show(this, ex.Message, LocalizedText.Get("复制数据库路径"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
+        private void OfflineOptions_Click(object sender, RoutedEventArgs e)
+        {
+            OfflineOptionsButton.ContextMenu.PlacementTarget = OfflineOptionsButton;
+            OfflineOptionsButton.ContextMenu.IsOpen = true;
+        }
+
+        private async void OpenOfflineData_Executed(object sender, ExecutedRoutedEventArgs e)
+        {
+            if (_openingOffline || _closed) return;
+            var dialog = new OpenFileDialog { Title = LocalizedText.Get("打开现场数据"), Filter = LocalizedText.Get("反馈包或 ARVRPro 数据库|*.zip;*.db|所有文件|*.*"), CheckFileExists = true };
             if (dialog.ShowDialog(this) == true) await OpenOfflineAsync(dialog.FileName);
         }
 
@@ -205,47 +228,114 @@ namespace ProjectARVRPro
             if (dialog.ShowDialog(this) == true) await OpenOfflineAsync(dialog.FolderName);
         }
 
+        private static string? GetDroppedSource(IDataObject data)
+        {
+            if (data.GetData(DataFormats.FileDrop) is not string[] { Length: 1 } paths) return null;
+            string path = paths[0];
+            string extension = Path.GetExtension(path);
+            return extension.Equals(".zip", StringComparison.OrdinalIgnoreCase) || extension.Equals(".db", StringComparison.OrdinalIgnoreCase)
+                || Directory.Exists(path) ? path : null;
+        }
+
+        private void Window_PreviewDragOver(object sender, DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            e.Effects = !_openingOffline && GetDroppedSource(e.Data) != null ? DragDropEffects.Copy : DragDropEffects.None;
+            e.Handled = true;
+        }
+
+        private async void Window_PreviewDrop(object sender, DragEventArgs e)
+        {
+            if (!e.Data.GetDataPresent(DataFormats.FileDrop)) return;
+            e.Handled = true;
+            if (GetDroppedSource(e.Data) is string path) await OpenOfflineAsync(path);
+        }
+
         private async Task OpenOfflineAsync(string path, string? cacheRoot = null)
         {
             if (_openingOffline || _closed) return;
             _openingOffline = true;
-            string previous = DataSourceText.Text;
-            DataSourceText.Text = LocalizedText.Get("正在准备现场只读副本…");
+            OpenOfflineActions.IsEnabled = false;
+            OpenOfflineText.Text = LocalizedText.Get("正在准备现场只读副本…");
             try
             {
-                Offline.ArvrOfflineDataSource source = await Task.Run(() => Offline.ArvrOfflineDataSource.Open(path, cacheRoot));
-                await ShowOfflineCopyAsync(source);
+                var source = await RunQueryAsync(() => Offline.ArvrOfflineDataSource.Open(path, cacheRoot));
+                ShowOfflineCopy(source);
             }
             catch (Exception ex) { if (!_closed) MessageBox.Show(this, LocalizedText.Format($"打开现场数据失败：{ex.Message}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error); }
-            finally { DataSourceText.Text = previous; _openingOffline = false; }
-        }
-
-        private async Task ShowOfflineCopyAsync(Offline.ArvrOfflineDataSource source)
-        {
-            CycleTimeStatisticsWindow? child = null;
-            bool published = false;
-            void RememberVisibility(object sender, DependencyPropertyChangedEventArgs args) => published |= args.NewValue is true;
-
-            try
-            {
-                if (_closed) return;
-                child = new CycleTimeStatisticsWindow(source) { WindowStartupLocation = WindowStartupLocation.CenterOwner };
-                child.IsVisibleChanged += RememberVisibility;
-                child.Owner = this;
-                child.Show();
-                published = true;
-            }
             finally
             {
-                if (child != null) child.IsVisibleChanged -= RememberVisibility;
-                if (!published)
-                {
-                    try { if (child is { _closed: false }) child.Close(); }
-                    catch (Exception ex) { Log.Warn("关闭未显示的现场数据窗口失败。", ex); }
-                    await Task.Run(source.DiscardUnpublishedImport);
-                }
+                _openingOffline = false;
+                OpenOfflineActions.IsEnabled = true;
+                OpenOfflineText.Text = LocalizedText.Get("打开现场数据");
             }
         }
+
+        internal void ShowOfflineCopy(Offline.ArvrOfflineDataSource source)
+        {
+            using var pending = source.Retain();
+            if (_closed) return;
+            ShowOfflineWindow(new CycleTimeStatisticsWindow(source));
+        }
+
+        private void ShowOfflineWindow(Window child)
+        {
+            try
+            {
+                child.Owner = this;
+                child.WindowStartupLocation = WindowStartupLocation.CenterOwner;
+                child.Show();
+            }
+            catch
+            {
+                // Both statistics and message windows retain the copy until Closed.
+                if (!child.IsVisible) child.Close();
+                throw;
+            }
+        }
+
+        private async void CleanOfflineCopies_Click(object sender, RoutedEventArgs e)
+        {
+            string title = LocalizedText.Get("清理现场数据副本");
+            CleanOfflineCopiesButton.IsEnabled = false;
+            try
+            {
+                var provider = new Offline.OfflineFileMaintenanceProvider();
+                var plan = await Task.Run(provider.ScanIdleCopies);
+                if (_closed) return;
+                if (plan.Files.Issues.Count > 0)
+                {
+                    MessageBox.Show(this, LocalizedText.Format($"扫描未完成，未执行清理。\n{plan.Files.Issues[0]}"), title, MessageBoxButton.OK, MessageBoxImage.Warning);
+                    return;
+                }
+                if (plan.Directories.Length == 0)
+                {
+                    MessageBox.Show(this, LocalizedText.Get("没有可清理的副本。正在使用的副本会在关闭窗口后自动清理。"), title, MessageBoxButton.OK, MessageBoxImage.Information);
+                    return;
+                }
+                string prompt = LocalizedText.Format($"清理 {plan.Directories.Length - plan.EmptyCount} 份闲置副本和 {plan.EmptyCount} 个空目录，预计释放 {FormatSize(plan.Files.Bytes)}。\n\n保留正在使用的副本、原始 ZIP、数据库及聚合资料。是否继续？");
+                if (MessageBox.Show(this, prompt, title, MessageBoxButton.YesNo, MessageBoxImage.Question, MessageBoxResult.No) != MessageBoxResult.Yes || _closed) return;
+                var result = await Task.Run(() => provider.CleanupIdleCopies(plan));
+                if (_closed) return;
+                string message = LocalizedText.Format($"已释放 {FormatSize(result.DeletedBytes)}。");
+                if (result.Issues.Count > 0)
+                    message += LocalizedText.Format($"\n有 {result.Issues.Count} 项未清理，请稍后重试。\n{result.Issues[0]}");
+                MessageBox.Show(this, message, title, MessageBoxButton.OK, result.Issues.Count > 0 ? MessageBoxImage.Warning : MessageBoxImage.Information);
+            }
+            catch (Exception ex)
+            {
+                if (!_closed) MessageBox.Show(this, ex.Message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+            finally { CleanOfflineCopiesButton.IsEnabled = true; }
+        }
+
+        private static string FormatSize(long bytes) => bytes switch
+        {
+            >= 1L << 30 => $"{bytes / (double)(1L << 30):N2} GiB",
+            >= 1L << 20 => $"{bytes / (double)(1L << 20):N1} MiB",
+            >= 1024 => $"{bytes / 1024d:N1} KiB",
+            _ => $"{bytes} B",
+        };
 
         private void OfflineMessages_Click(object sender, RoutedEventArgs e)
         {
@@ -255,7 +345,7 @@ namespace ProjectARVRPro
                 MessageBox.Show(this, LocalizedText.Get("请先在测试记录中选择一轮测试。"), LocalizedText.Get("现场消息"));
                 return;
             }
-            new Offline.OfflineMessagesWindow(_offlineSource, row) { Owner = this, WindowStartupLocation = WindowStartupLocation.CenterOwner }.Show();
+            ShowOfflineWindow(new Offline.OfflineMessagesWindow(_offlineSource, row));
         }
 
         private async void Window_ContentRendered(object? sender, EventArgs e)
@@ -315,10 +405,16 @@ namespace ProjectARVRPro
             await RefreshFlowsAsync(1);
         }
 
+        private async void FlowAllDates_Click(object sender, RoutedEventArgs e)
+        {
+            FlowPeriodMode.SelectedIndex = GetPeriodModeIndex(ResultStatisticsPeriodMode.All);
+            await RefreshFlowsAsync(1);
+        }
+
         private async void Reset_Click(object sender, RoutedEventArgs e)
         {
             RecordPeriodMode.SelectedIndex = 0;
-            RecordAnchorDatePicker.SelectedDate = DateTime.Today;
+            RecordAnchorDatePicker.SelectedDate = CurrentAnchor;
             SnFilter.Text = string.Empty;
             ResultFilter.SelectedIndex = 0;
             UpdateRecordPeriodText();
@@ -329,7 +425,7 @@ namespace ProjectARVRPro
         private async void FlowReset_Click(object sender, RoutedEventArgs e)
         {
             FlowPeriodMode.SelectedIndex = 0;
-            FlowAnchorDatePicker.SelectedDate = DateTime.Today;
+            FlowAnchorDatePicker.SelectedDate = _offlineSource?.LatestFlowDate ?? CurrentAnchor;
             FlowNameFilter.Text = string.Empty;
             FlowResultFilter.SelectedIndex = 0;
             UpdateFlowPeriodText();
@@ -340,7 +436,7 @@ namespace ProjectARVRPro
         private async void CombinedReset_Click(object sender, RoutedEventArgs e)
         {
             CombinedPeriodMode.SelectedIndex = 0;
-            CombinedAnchorDatePicker.SelectedDate = DateTime.Today;
+            CombinedAnchorDatePicker.SelectedDate = CurrentAnchor;
             CombinedSnFilter.Text = string.Empty;
             CombinedResultFilter.SelectedIndex = 0;
             UpdateCombinedPeriodText();
@@ -408,7 +504,7 @@ namespace ProjectARVRPro
 
         private void HomeCurrentPeriod_Click(object sender, RoutedEventArgs e)
         {
-            HomeAnchorDatePicker.SelectedDate = DateTime.Today;
+            GoToCurrentPeriod(HomePeriodMode, HomeAnchorDatePicker, CurrentAnchor);
             QueueHomeRefresh();
         }
 
@@ -426,7 +522,7 @@ namespace ProjectARVRPro
 
         private async void RecordCurrentPeriod_Click(object sender, RoutedEventArgs e)
         {
-            RecordAnchorDatePicker.SelectedDate = DateTime.Today;
+            GoToCurrentPeriod(RecordPeriodMode, RecordAnchorDatePicker, CurrentAnchor);
             CaptureSearchState();
             await RefreshRecordsAsync(1);
         }
@@ -445,7 +541,7 @@ namespace ProjectARVRPro
 
         private async void FlowCurrentPeriod_Click(object sender, RoutedEventArgs e)
         {
-            FlowAnchorDatePicker.SelectedDate = DateTime.Today;
+            GoToCurrentPeriod(FlowPeriodMode, FlowAnchorDatePicker, _offlineSource?.LatestFlowDate ?? CurrentAnchor);
             CaptureSearchState();
             await RefreshFlowsAsync(1);
         }
@@ -464,9 +560,16 @@ namespace ProjectARVRPro
 
         private async void CombinedCurrentPeriod_Click(object sender, RoutedEventArgs e)
         {
-            CombinedAnchorDatePicker.SelectedDate = DateTime.Today;
+            GoToCurrentPeriod(CombinedPeriodMode, CombinedAnchorDatePicker, CurrentAnchor);
             CaptureSearchState();
             await RefreshCombinedRecordsAsync(1);
+        }
+
+        private static void GoToCurrentPeriod(ComboBox modeSelector, DatePicker anchorPicker, DateTime anchor)
+        {
+            if (GetSelectedPeriodMode(modeSelector) == ResultStatisticsPeriodMode.All)
+                modeSelector.SelectedIndex = GetPeriodModeIndex(ResultStatisticsPeriodMode.Day);
+            anchorPicker.SelectedDate = anchor;
         }
 
         private static void ShiftPeriod(ComboBox modeSelector, DatePicker anchorPicker, int offset)
@@ -595,15 +698,16 @@ namespace ProjectARVRPro
             CombinedPeriodNavigation.Visibility = mode == ResultStatisticsPeriodMode.All ? Visibility.Collapsed : Visibility.Visible;
         }
 
-        private static string GetCurrentPeriodButtonText(ResultStatisticsPeriodMode mode)
+        private string GetCurrentPeriodButtonText(ResultStatisticsPeriodMode mode)
         {
-            return mode switch
+            if (_offlineSource != null)
+                return LocalizedText.Get("最新");
+            return LocalizedText.Get(mode switch
             {
                 ResultStatisticsPeriodMode.Week => "本周",
                 ResultStatisticsPeriodMode.Month => "本月",
-                ResultStatisticsPeriodMode.All => "全部",
                 _ => "今天",
-            };
+            });
         }
 
         private static ResultStatisticsPeriodMode GetSelectedPeriodMode(ComboBox selector)
@@ -634,16 +738,16 @@ namespace ProjectARVRPro
             ResultStatisticsQuery query = CreateHomeQuery();
             ResultStatisticsPeriodMode mode = GetSelectedPeriodMode(HomePeriodMode);
             int loadVersion = ++_homeLoadVersion;
-            _homeStatus = "正在查询统计...";
+            _homeStatus = LocalizedText.Get("正在查询统计...");
             UpdateStatusText();
 
             try
             {
                 DateTime now = DateTime.Now;
                 bool showCombined = IsCombinedStatisticsEnabled;
-                Task<ResultStatisticsDashboard> dashboardTask = Task.Run(() => _statisticsStore.QueryDashboard(query, mode, now, includeTrend: !showCombined));
+                Task<ResultStatisticsDashboard> dashboardTask = RunQueryAsync(() => _statisticsStore.QueryDashboard(query, mode, now, includeTrend: !showCombined));
                 Task<ResultStatisticsCombinedDashboard>? combinedTask = showCombined
-                    ? Task.Run(() => _statisticsStore.QueryCombinedDashboard(query, mode, now))
+                    ? RunQueryAsync(() => _statisticsStore.QueryCombinedDashboard(query, mode, now))
                     : null;
                 ResultStatisticsDashboard dashboard = await dashboardTask;
                 ResultStatisticsCombinedDashboard? combined = combinedTask == null ? null : await combinedTask;
@@ -654,8 +758,8 @@ namespace ProjectARVRPro
                 ApplyStatistics(dashboard.Summary);
                 ApplyCombinedStatistics(combined ?? new ResultStatisticsCombinedDashboard());
                 _homeStatus = combined == null
-                    ? $"已查询 {dashboard.Summary.TotalCount:N0} 条单侧记录"
-                    : $"已查询 {dashboard.Summary.TotalCount:N0} 条单侧记录；匹配 {combined.Summary.TotalCount:N0} 个 L/R 全批次";
+                    ? LocalizedText.Format($"已查询 {dashboard.Summary.TotalCount:N0} 条单侧记录")
+                    : LocalizedText.Format($"已查询 {dashboard.Summary.TotalCount:N0} 条单侧记录；匹配 {combined.Summary.TotalCount:N0} 个 L/R 全批次");
                 UpdateStatusText();
                 // Let the summary reach the screen before the plot's first font lookup and draw.
                 await Dispatcher.InvokeAsync(() =>
@@ -672,7 +776,7 @@ namespace ProjectARVRPro
                 ApplyStatistics(new ResultStatistics());
                 ApplyCombinedStatistics(new ResultStatisticsCombinedDashboard());
                 RenderHomeTrend([], mode, query.From, query.ToExclusive, IsCombinedStatisticsEnabled);
-                _homeStatus = "查询失败";
+                _homeStatus = LocalizedText.Get("查询失败");
                 UpdateStatusText();
                 MessageBox.Show(this, LocalizedText.Format($"读取首页统计失败：{ex.Message}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
             }
@@ -684,7 +788,7 @@ namespace ProjectARVRPro
             ResultStatisticsQuery query = CreateRecordQuery(pageNumber);
             int loadVersion = ++_recordLoadVersion;
             RecordRefreshButton.IsEnabled = false;
-            _recordStatus = "正在查询批次记录...";
+            _recordStatus = LocalizedText.Get("正在查询批次记录...");
             UpdateStatusText();
             DetailHeader.Text = LocalizedText.Get("流程 CT 明细");
             _details.Clear();
@@ -692,7 +796,7 @@ namespace ProjectARVRPro
 
             try
             {
-                var page = await Task.Run(() => _statisticsStore.QueryRecordPage(query));
+                var page = await RunQueryAsync(() => _statisticsStore.QueryRecordPage(query));
 
                 if (loadVersion != _recordLoadVersion)
                     return;
@@ -705,15 +809,15 @@ namespace ProjectARVRPro
                 _currentPage = page.PageNumber;
                 UpdatePagination();
                 _recordStatus = _totalRecordCount > RecordPageSize
-                    ? $"已查询 {_totalRecordCount:N0} 条批次记录；第 {_currentPage:N0}/{GetPageCount():N0} 页，本页 {_recordRows.Count:N0} 条"
-                    : $"已查询 {_totalRecordCount:N0} 条批次记录";
+                    ? LocalizedText.Format($"已查询 {_totalRecordCount:N0} 条批次记录；第 {_currentPage:N0}/{GetPageCount():N0} 页，本页 {_recordRows.Count:N0} 条")
+                    : LocalizedText.Format($"已查询 {_totalRecordCount:N0} 条批次记录");
             }
             catch (Exception ex)
             {
                 if (loadVersion != _recordLoadVersion)
                     return;
 
-                _recordStatus = "查询失败";
+                _recordStatus = LocalizedText.Get("查询失败");
                 MessageBox.Show(this, LocalizedText.Format($"读取批次记录失败：{ex.Message}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
@@ -735,14 +839,14 @@ namespace ProjectARVRPro
             ResultStatisticsQuery query = CreateCombinedQuery(pageNumber);
             int loadVersion = ++_combinedLoadVersion;
             CombinedRefreshButton.IsEnabled = false;
-            _combinedStatus = "正在匹配 L/R 全批次...";
+            _combinedStatus = LocalizedText.Get("正在匹配 L/R 全批次...");
             UpdateStatusText();
             CombinedDetailHeader.Text = LocalizedText.Get("L/R 流程 CT 明细");
             _combinedDetails.Clear();
             CombinedTimelinePanel.DataContext = CreateEmptyTimeline("正在查询全批次记录...");
             try
             {
-                ResultStatisticsCombinedPage page = await Task.Run(() => _statisticsStore.QueryCombinedRecords(query));
+                ResultStatisticsCombinedPage page = await RunQueryAsync(() => _statisticsStore.QueryCombinedRecords(query));
                 if (loadVersion != _combinedLoadVersion)
                     return;
 
@@ -755,14 +859,14 @@ namespace ProjectARVRPro
                 else
                     CombinedTimelinePanel.DataContext = CreateEmptyTimeline("当前筛选范围没有匹配到相邻的 L→R 全批次。");
                 _combinedStatus = _totalCombinedCount > RecordPageSize
-                    ? $"已匹配 {_totalCombinedCount:N0} 个 L/R 全批次；第 {_combinedCurrentPage:N0}/{GetCombinedPageCount():N0} 页，本页 {_combinedRows.Count:N0} 条"
-                    : $"已匹配 {_totalCombinedCount:N0} 个 L/R 全批次；未配对记录仍保留在“批次记录”";
+                    ? LocalizedText.Format($"已匹配 {_totalCombinedCount:N0} 个 L/R 全批次；第 {_combinedCurrentPage:N0}/{GetCombinedPageCount():N0} 页，本页 {_combinedRows.Count:N0} 条")
+                    : LocalizedText.Format($"已匹配 {_totalCombinedCount:N0} 个 L/R 全批次；未配对记录仍保留在“批次记录”");
             }
             catch (Exception ex)
             {
                 if (loadVersion != _combinedLoadVersion)
                     return;
-                _combinedStatus = "查询失败";
+                _combinedStatus = LocalizedText.Get("查询失败");
                 MessageBox.Show(this, LocalizedText.Format($"读取 L/R 全批次记录失败：{ex.Message}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
@@ -779,14 +883,16 @@ namespace ProjectARVRPro
         {
             _flowTabInitialized = true;
             FlowExecutionQuery query = CreateFlowQuery(pageNumber);
+            bool allDates = GetSelectedPeriodMode(FlowPeriodMode) == ResultStatisticsPeriodMode.All;
             int loadVersion = ++_flowLoadVersion;
             FlowRefreshButton.IsEnabled = false;
-            _flowStatus = "正在查询流程执行记录...";
+            FlowEmptyState.Visibility = Visibility.Collapsed;
+            _flowStatus = LocalizedText.Get("正在查询流程执行记录...");
             UpdateStatusText();
 
             try
             {
-                var page = await Task.Run(() => _statisticsStore.QueryFlowPage(query));
+                var page = await RunQueryAsync(() => _statisticsStore.QueryFlowPage(query));
 
                 if (loadVersion != _flowLoadVersion)
                     return;
@@ -797,16 +903,22 @@ namespace ProjectARVRPro
                 _totalFlowCount = page.TotalCount;
                 _flowCurrentPage = page.PageNumber;
                 UpdateFlowPagination();
+                if (_totalFlowCount == 0)
+                {
+                    FlowEmptyHint.Text = allDates ? LocalizedText.Get("请检查流程名、结果筛选或当前数据源。") : LocalizedText.Get("试试其他日期，或保留筛选条件查询全部日期。");
+                    FlowAllDatesButton.Visibility = allDates ? Visibility.Collapsed : Visibility.Visible;
+                    FlowEmptyState.Visibility = Visibility.Visible;
+                }
                 _flowStatus = _totalFlowCount > FlowPageSize
-                    ? $"已查询 {_totalFlowCount:N0} 条流程执行记录；第 {_flowCurrentPage:N0}/{GetFlowPageCount():N0} 页，本页 {_flowRows.Count:N0} 条"
-                    : $"已查询 {_totalFlowCount:N0} 条流程执行记录";
+                    ? LocalizedText.Format($"已查询 {_totalFlowCount:N0} 条流程执行记录；第 {_flowCurrentPage:N0}/{GetFlowPageCount():N0} 页，本页 {_flowRows.Count:N0} 条")
+                    : LocalizedText.Format($"已查询 {_totalFlowCount:N0} 条流程执行记录");
             }
             catch (Exception ex)
             {
                 if (loadVersion != _flowLoadVersion)
                     return;
 
-                _flowStatus = "查询失败";
+                _flowStatus = LocalizedText.Get("查询失败");
                 MessageBox.Show(this, LocalizedText.Format($"读取流程执行记录失败：{ex.Message}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
             }
             finally
@@ -993,24 +1105,25 @@ namespace ProjectARVRPro
         private async Task LoadSnSuggestionsAsync()
         {
             int version = ++_snIndexVersion;
-            _snIndexStatus = "正在加载 SN，可先手动输入查询";
+            _snIndexStatus = LocalizedText.Get("正在加载 SN，可先手动输入查询");
             UpdateStatusText();
             try
             {
-                ResultStatisticsSuggestions suggestions = await Task.Run(() => new ResultStatisticsSuggestions(_statisticsStore.QuerySnSuggestions()));
+                ResultStatisticsSuggestions suggestions = await RunQueryAsync(() => new ResultStatisticsSuggestions(_statisticsStore.QuerySnSuggestions()));
                 if (version != _snIndexVersion)
                     return;
 
                 _snSuggestions = suggestions;
                 UpdateSnSuggestions(SnFilter.Text, openDropDown: false);
-                _snIndexStatus = $"可检索 {_snSuggestions.Count:N0} 个 SN，下拉最多显示 {SuggestionDisplayLimit} 个匹配项";
+                _snIndexStatus = string.Empty;
+                SnFilter.ToolTip = LocalizedText.Format($"可检索 {_snSuggestions.Count:N0} 个 SN，下拉最多显示 {SuggestionDisplayLimit} 个匹配项");
             }
             catch (Exception ex)
             {
                 if (version != _snIndexVersion)
                     return;
 
-                _snIndexStatus = "SN 列表加载失败，仍可手动输入";
+                _snIndexStatus = LocalizedText.Get("SN 列表加载失败，仍可手动输入");
                 Log.Warn("Could not load the ARVRPro SN suggestions.", ex);
             }
             finally
@@ -1081,24 +1194,25 @@ namespace ProjectARVRPro
         private async Task LoadFlowNameSuggestionsAsync()
         {
             int version = ++_flowNameIndexVersion;
-            _flowNameIndexStatus = "正在加载流程名，可先手动输入查询";
+            _flowNameIndexStatus = LocalizedText.Get("正在加载流程名，可先手动输入查询");
             UpdateStatusText();
             try
             {
-                ResultStatisticsSuggestions suggestions = await Task.Run(() => new ResultStatisticsSuggestions(_statisticsStore.QueryFlowNames()));
+                ResultStatisticsSuggestions suggestions = await RunQueryAsync(() => new ResultStatisticsSuggestions(_statisticsStore.QueryFlowNames()));
                 if (version != _flowNameIndexVersion)
                     return;
 
                 _flowNameSuggestions = suggestions;
                 UpdateFlowNameSuggestions(FlowNameFilter.Text, openDropDown: false);
-                _flowNameIndexStatus = $"可检索 {_flowNameSuggestions.Count:N0} 个流程名，下拉最多显示 {SuggestionDisplayLimit} 个匹配项";
+                _flowNameIndexStatus = string.Empty;
+                FlowNameFilter.ToolTip = LocalizedText.Format($"可检索 {_flowNameSuggestions.Count:N0} 个流程名，下拉最多显示 {SuggestionDisplayLimit} 个匹配项");
             }
             catch (Exception ex)
             {
                 if (version != _flowNameIndexVersion)
                     return;
 
-                _flowNameIndexStatus = "流程名列表加载失败，仍可手动输入";
+                _flowNameIndexStatus = LocalizedText.Get("流程名列表加载失败，仍可手动输入");
                 Log.Warn("Could not load the ARVRPro flow-name suggestions.", ex);
             }
             finally
@@ -1609,7 +1723,7 @@ namespace ProjectARVRPro
                     RunTime = row.RunTimeMilliseconds,
                     Result = row.Result,
                 };
-                string? viewResultJson = await Task.Run(() => _statisticsStore.LoadViewResultJson(result));
+                string? viewResultJson = await RunQueryAsync(() => _statisticsStore.LoadViewResultJson(result));
                 if (_closed)
                     return null;
 
@@ -1694,11 +1808,13 @@ namespace ProjectARVRPro
 
             try
             {
+                // One export spans the record read and a separate flow-detail query.
+                using var export = _offlineSource?.Retain();
                 string fileName = dialog.FileName;
                 ObjectiveTestResultRecord? record = await LoadRecordAsync(row);
                 if (record == null)
                 {
-                    MessageBox.Show(this, LocalizedText.Get("该记录已不存在。"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Information);
+                    if (!_closed) MessageBox.Show(this, LocalizedText.Get("该记录已不存在。"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Information);
                     return;
                 }
 
@@ -1723,11 +1839,11 @@ namespace ProjectARVRPro
                         ProjectARVRResultCsvExporter.ExportHistoryCsv(flowResults, result, fileName);
                     }
                 });
-                MessageBox.Show(this, LocalizedText.Format($"导出完成：{fileName}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Information);
+                if (!_closed) MessageBox.Show(this, LocalizedText.Format($"导出完成：{fileName}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, LocalizedText.Format($"导出失败：{ex.Message}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
+                if (!_closed) MessageBox.Show(this, LocalizedText.Format($"导出失败：{ex.Message}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -1759,12 +1875,12 @@ namespace ProjectARVRPro
             try
             {
                 string fileName = dialog.FileName;
-                int exportedCount = await Task.Run(() => _statisticsStore.ExportBatchCsv(selectedRows, fileName));
-                MessageBox.Show(this, LocalizedText.Format($"已导出 {exportedCount:N0} 条记录：{fileName}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Information);
+                int exportedCount = await RunQueryAsync(() => _statisticsStore.ExportBatchCsv(selectedRows, fileName));
+                if (!_closed) MessageBox.Show(this, LocalizedText.Format($"已导出 {exportedCount:N0} 条记录：{fileName}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Information);
             }
             catch (Exception ex)
             {
-                MessageBox.Show(this, LocalizedText.Format($"批量导出失败：{ex.Message}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
+                if (!_closed) MessageBox.Show(this, LocalizedText.Format($"批量导出失败：{ex.Message}"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
             }
         }
 
@@ -1804,7 +1920,7 @@ namespace ProjectARVRPro
             if (_recordCache.TryGetValue(row.Id, out ObjectiveTestResultRecord? cached))
                 return cached;
 
-            ObjectiveTestResultRecord? record = await Task.Run(() => _statisticsStore.GetRecord(row.Id));
+            ObjectiveTestResultRecord? record = await RunQueryAsync(() => _statisticsStore.GetRecord(row.Id));
             if (record != null)
                 _recordCache[row.Id] = record;
             return record;
@@ -1820,6 +1936,7 @@ namespace ProjectARVRPro
         private void RecordDataGrid_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             ResultStatisticsRecordRow? selectedRow = SelectedRecordRow;
+            OfflineMessagesButton.IsEnabled = selectedRow != null;
             if (selectedRow == null)
             {
                 ++_detailLoadVersion;
@@ -1840,7 +1957,7 @@ namespace ProjectARVRPro
             TimelinePanel.DataContext = CreateEmptyTimeline("正在生成整组时间轴...");
             try
             {
-                IReadOnlyList<ProjectARVRReuslt> details = await Task.Run(() => _statisticsStore.QueryFlowDetails(row));
+                IReadOnlyList<ProjectARVRReuslt> details = await RunQueryAsync(() => _statisticsStore.QueryFlowDetails(row));
                 if (loadVersion != _detailLoadVersion || SelectedRecordRow != row)
                     return;
 
@@ -1884,8 +2001,8 @@ namespace ProjectARVRPro
             CombinedTimelinePanel.DataContext = CreateEmptyTimeline("正在生成 L/R 全批次时间轴...");
             try
             {
-                Task<IReadOnlyList<ProjectARVRReuslt>> leftTask = Task.Run(() => _statisticsStore.QueryFlowDetails(row.Left));
-                Task<IReadOnlyList<ProjectARVRReuslt>> rightTask = Task.Run(() => _statisticsStore.QueryFlowDetails(row.Right));
+                Task<IReadOnlyList<ProjectARVRReuslt>> leftTask = RunQueryAsync(() => _statisticsStore.QueryFlowDetails(row.Left));
+                Task<IReadOnlyList<ProjectARVRReuslt>> rightTask = RunQueryAsync(() => _statisticsStore.QueryFlowDetails(row.Right));
                 await Task.WhenAll(leftTask, rightTask);
                 if (loadVersion != _combinedDetailLoadVersion || SelectedCombinedRow != row)
                     return;
@@ -1991,7 +2108,7 @@ namespace ProjectARVRPro
             {
                 if (_offlineSource is { } source)
                 {
-                    string serial = await Task.Run(() => source.ResolveFlowSerialNumber(result));
+                    string serial = await source.ReadAsync(() => source.ResolveFlowSerialNumber(result));
                     if (_closed) return;
                     new FlowExecutionAnalysisWindow(source.FlowDatabasePath!, source.Label, result.BatchId, serial)
                     {
@@ -2065,6 +2182,7 @@ namespace ProjectARVRPro
                 _flowNameEditor.TextChanged -= FlowNameEditor_TextChanged;
             RecordDataGrid.SelectionChanged -= RecordDataGrid_SelectionChanged;
             CombinedRecordDataGrid.SelectionChanged -= CombinedRecordDataGrid_SelectionChanged;
+            _offlineUsage?.Dispose();
             base.OnClosed(e);
         }
     }

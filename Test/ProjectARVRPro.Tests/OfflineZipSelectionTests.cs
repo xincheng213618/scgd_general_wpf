@@ -33,8 +33,9 @@ public sealed class OfflineZipSelectionTests
             }
 
             ArvrOfflineDataSource source = ArvrOfflineDataSource.Open(zip, cache);
-            try
+            using (source.Retain())
             {
+                Assert.Equal(zip, source.OriginalFilePath);
                 Assert.Equal(new DateTime(2026, 11, 27), source.LatestDate);
                 Assert.Equal(File.ReadAllBytes(project), File.ReadAllBytes(source.ProjectDatabasePath));
                 Assert.Equal("sibling Flow", File.ReadAllText(Assert.IsType<string>(source.FlowDatabasePath)));
@@ -44,10 +45,9 @@ public sealed class OfflineZipSelectionTests
                 Assert.Equal("status without a database", File.ReadAllText(Path.Combine(source.DirectoryPath, "SocketMessages.db.export.json")));
                 Assert.False(File.Exists(Path.Combine(source.DirectoryPath, "MsgRecords.db.export.json")));
             }
-            finally
-            {
-                source.DiscardUnpublishedImport();
-            }
+            Assert.False(Directory.Exists(source.DirectoryPath));
+            Assert.False(File.Exists(source.DirectoryPath + ".owner.json"));
+            Assert.True(File.Exists(zip));
         }
         finally
         {

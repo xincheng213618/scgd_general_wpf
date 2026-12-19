@@ -46,6 +46,8 @@ public sealed class FeedbackAggregateDataSourceTests : IDisposable
         CreateGeneration("second", "2026-09-30", 2);
         Publish("second");
         ArvrOfflineDataSource second = ArvrOfflineDataSource.Open(_root, cache);
+        Assert.Equal(original, first.OriginalFilePath);
+        Assert.Equal(Path.Combine(_root, "versions", "second", "Database", "ProjectARVRPro.db"), second.OriginalFilePath);
         Assert.Equal(new DateTime(2026, 9, 30), second.LatestDate);
         Assert.Equal(hasWal ? "committed WAL" : "SN1", first.Statistics.GetRecord(1)!.SN);
         Assert.Null(first.Statistics.GetRecord(2));

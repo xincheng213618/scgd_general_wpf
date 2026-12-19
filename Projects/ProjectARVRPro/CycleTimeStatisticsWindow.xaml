@@ -1,7 +1,7 @@
 <Window x:Class="ProjectARVRPro.CycleTimeStatisticsWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:display="clr-namespace:ProjectARVRPro"
+        xmlns:display="clr-namespace:ProjectARVRPro"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:ProjectARVRPro"
@@ -14,7 +14,11 @@
         Background="{DynamicResource GlobalBackground}"
         SnapsToDevicePixels="True"
         UseLayoutRounding="True"
+        AllowDrop="True" PreviewDragOver="Window_PreviewDragOver" PreviewDrop="Window_PreviewDrop"
         ContentRendered="Window_ContentRendered">
+    <Window.CommandBindings>
+        <CommandBinding Command="ApplicationCommands.Open" Executed="OpenOfflineData_Executed"/>
+    </Window.CommandBindings>
     <Window.Resources>
         <ResourceDictionary>
             <ResourceDictionary.MergedDictionaries>
@@ -127,35 +131,65 @@
         </ResourceDictionary>
     </Window.Resources>
 
-    <Grid Margin="18,8,18,14">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto"/>
-            <RowDefinition Height="*"/>
-        </Grid.RowDefinitions>
-        <DockPanel Margin="0,0,0,8">
-            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
-                <Button x:Name="StatisticsSettingsButton" Content="{display:DisplayText Key='统计设置'}" Margin="6,0,0,0" Style="{StaticResource CompactQueryButton}" Click="StatisticsSettings_Click"/>
-                <Popup x:Name="StatisticsSettingsPopup" PlacementTarget="{Binding ElementName=StatisticsSettingsButton}" Placement="Bottom" StaysOpen="False" AllowsTransparency="True">
-                    <Border Margin="0,6,0,0" Padding="14,12" MinWidth="260" CornerRadius="9"
-                            Background="{DynamicResource Statistics.Surface}" BorderBrush="{DynamicResource Statistics.Border}" BorderThickness="1">
-                        <StackPanel>
-                            <TextBlock Text="{display:DisplayText Key='统计设置'}" FontWeight="SemiBold" Margin="0,0,0,8" Foreground="{DynamicResource GlobalTextBrush}"/>
-                            <CheckBox x:Name="EnableCombinedStatisticsCheckBox" Content="{display:DisplayText Key='启用 L/R 联合统计'}"
-                                      Checked="EnableCombinedStatistics_Changed" Unchecked="EnableCombinedStatistics_Changed"
-                                      Foreground="{DynamicResource GlobalTextBrush}"/>
-                            <TextBlock Text="{display:DisplayText Key='按相邻 L→R 且主体 SN 相同自动配对；不完整记录不会计入全批次。'}"
-                                       Margin="22,6,0,0" MaxWidth="260" TextWrapping="Wrap" FontSize="11" Foreground="{DynamicResource SecondaryTextBrush}"/>
+        <TabControl x:Name="StatisticsTabs" Margin="14,6,14,12" Style="{StaticResource StatisticsTabsStyle}"
+                    SelectionChanged="StatisticsTabs_SelectionChanged">
+            <TabControl.Tag>
+                <DockPanel VerticalAlignment="Center" Margin="0,0,0,2">
+                    <Border Style="{StaticResource StatisticsDivider}" Margin="10,0,14,0"/>
+                    <CheckBox x:Name="EnableCombinedStatisticsCheckBox" Content="{display:DisplayText Key='L/R 联合统计'}"
+                              ToolTip="{display:DisplayText Key='按相邻 L→R 且主体 SN 相同自动配对；不完整记录不会计入全批次。'}"
+                              AutomationProperties.HelpText="{Binding ToolTip, RelativeSource={RelativeSource Self}}"
+                              Checked="EnableCombinedStatistics_Changed" Unchecked="EnableCombinedStatistics_Changed"
+                              VerticalAlignment="Center" Foreground="{DynamicResource GlobalTextBrush}"/>
+                    <Button x:Name="CleanOfflineCopiesButton" DockPanel.Dock="Right" Margin="6,0,0,0" Style="{StaticResource StatisticsHeaderAction}"
+                            Click="CleanOfflineCopies_Click" ToolTip="{display:DisplayText Key='查看可释放空间，只清理已停用的现场副本'}"
+                            AutomationProperties.Name="{display:DisplayText Key='清理副本'}">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Style="{StaticResource StatisticsHeaderIcon}" Text="&#xE74D;"/>
+                            <TextBlock Text="{display:DisplayText Key='清理副本'}"/>
+                        </StackPanel>
+                    </Button>
+                    <Border x:Name="OpenOfflineActions" DockPanel.Dock="Right" Margin="8,0,0,0" CornerRadius="7"
+                            BorderBrush="{DynamicResource Statistics.Border}" BorderThickness="1" Background="{DynamicResource Statistics.Surface}">
+                        <StackPanel Orientation="Horizontal">
+                            <Button x:Name="OpenOfflineButton" Command="ApplicationCommands.Open" Style="{StaticResource StatisticsHeaderAction}"
+                                    AutomationProperties.Name="{display:DisplayText Key='打开现场数据'}" AutomationProperties.AcceleratorKey="Ctrl+O"
+                                    ToolTip="{display:DisplayText Key='打开反馈 ZIP 或数据库 (Ctrl+O)，也可将文件或资料文件夹拖入窗口'}">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Style="{StaticResource StatisticsHeaderIcon}" Text="&#xE8E5;"/>
+                                    <TextBlock x:Name="OpenOfflineText" Text="{display:DisplayText Key='打开现场数据'}"/>
+                                </StackPanel>
+                            </Button>
+                            <Border Style="{StaticResource StatisticsDivider}" Margin="0"/>
+                            <Button x:Name="OfflineOptionsButton" Style="{StaticResource StatisticsHeaderAction}" Click="OfflineOptions_Click"
+                                    ToolTip="{display:DisplayText Key='从文件夹导入及更多数据操作'}"
+                                    AutomationProperties.Name="{Binding ToolTip, RelativeSource={RelativeSource Self}}">
+                                <TextBlock Text="&#xE70D;" Style="{StaticResource StatisticsHeaderIcon}" FontSize="10" Margin="0"/>
+                                <Button.ContextMenu>
+                                    <ContextMenu Placement="Bottom">
+                                        <MenuItem Header="{display:DisplayText Key='从文件夹导入…'}" Click="OpenOfflineFolder_Click"/>
+                                        <Separator/>
+                                        <MenuItem Header="{display:DisplayText Key='定位数据库'}" Click="LocateDatabase_Click"/>
+                                        <MenuItem Header="{display:DisplayText Key='复制数据库路径'}" Click="CopyDatabasePath_Click"/>
+                                        <MenuItem x:Name="LocateOriginalItem" Header="{display:DisplayText Key='定位原始资料'}" Visibility="Collapsed" Click="LocateOriginal_Click"/>
+                                    </ContextMenu>
+                                </Button.ContextMenu>
+                            </Button>
                         </StackPanel>
                     </Border>
-                </Popup>
-                <Button x:Name="OfflineMessagesButton" Content="{display:DisplayText Key='本轮相关消息'}" Margin="6,0,0,0" Style="{StaticResource CompactQueryButton}" Click="OfflineMessages_Click" Visibility="Collapsed"/>
-                <Button Content="{display:DisplayText Key='打开现场数据'}" Margin="6,0,0,0" Style="{StaticResource CompactQueryButton}" Click="OpenOfflineData_Click" ToolTip="{display:DisplayText Key='打开反馈 ZIP 或 ProjectARVRPro.db，自动加载配套数据库'}"/>
-                <Button Content="{display:DisplayText Key='打开资料文件夹'}" Margin="6,0,0,0" Style="{StaticResource CompactQueryButton}" Click="OpenOfflineFolder_Click"/>
-            </StackPanel>
-            <TextBlock x:Name="DataSourceText" Text="{display:DisplayText Key='本机运行数据'}" VerticalAlignment="Center" Foreground="{DynamicResource GlobalTextBrush}" TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-        </DockPanel>
-        <TabControl Grid.Row="1" x:Name="StatisticsTabs" Background="Transparent" BorderThickness="0" SelectionChanged="StatisticsTabs_SelectionChanged">
-            <TabItem x:Name="HomeTab" Header="{display:DisplayText Key='首页'}">
+                    <Button x:Name="LocateDatabaseButton" Style="{StaticResource StatisticsHeaderAction}" HorizontalAlignment="Right" Margin="10,0,0,0"
+                            AutomationProperties.Name="{display:DisplayText Key='定位数据库'}" Click="LocateDatabase_Click">
+                        <DockPanel>
+                            <TextBlock x:Name="DataSourceText" Text="{display:DisplayText Key='本机'}" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,0,10,0"/>
+                            <TextBlock Style="{StaticResource StatisticsHeaderIcon}" Text="&#xE838;" Foreground="{DynamicResource PrimaryBrush}"/>
+                            <TextBlock x:Name="DatabaseNameText" Foreground="{DynamicResource PrimaryBrush}"
+                                       VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                        </DockPanel>
+                    </Button>
+                </DockPanel>
+            </TabControl.Tag>
+            <TabItem x:Name="HomeTab" Header="{display:DisplayText Key='统计首页'}">
                 <Grid Margin="0,10,0,0">
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
@@ -163,7 +197,7 @@
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
-                    <Border Style="{StaticResource StatisticsCard}">
+                    <Border Style="{StaticResource StatisticsFilterBar}" Margin="0">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
@@ -172,7 +206,7 @@
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="{display:DisplayText Key='统计周期'}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource GlobalTextBrush}"/>
                                 <ComboBox x:Name="HomePeriodMode"
-                                          Width="82"
+                                          Width="102"
                                           SelectedIndex="0"
                                           Style="{StaticResource CompactQueryComboBox}"
                                           SelectionChanged="HomePeriodMode_SelectionChanged">
@@ -182,19 +216,19 @@
                                     <ComboBoxItem Content="{display:DisplayText Key='全部'}"/>
                                 </ComboBox>
                                 <StackPanel x:Name="HomePeriodNavigation" Orientation="Horizontal">
-                                    <Button Content="&lt;" Width="42" MinWidth="42" Margin="8,0,6,0" Style="{StaticResource CompactQueryButton}" Click="HomePreviousPeriod_Click"/>
+                                    <Button Style="{StaticResource StatisticsPreviousPeriod}" Margin="8,0,6,0" Click="HomePreviousPeriod_Click"/>
                                     <DatePicker x:Name="HomeAnchorDatePicker"
                                                 Width="145"
                                                 Style="{StaticResource CompactQueryDatePicker}"
                                                 SelectedDateChanged="HomeAnchorDatePicker_SelectedDateChanged"/>
-                                    <Button Content="&gt;" Width="42" MinWidth="42" Margin="6,0,0,0" Style="{StaticResource CompactQueryButton}" Click="HomeNextPeriod_Click"/>
+                                    <Button Style="{StaticResource StatisticsNextPeriod}" Margin="6,0,0,0" Click="HomeNextPeriod_Click"/>
                                 </StackPanel>
                                 <Button x:Name="HomeCurrentPeriodButton" Content="{display:DisplayText Key='今天'}" Margin="8,0,0,0" MinWidth="72"
                                         Style="{StaticResource CompactQueryButton}" Click="HomeCurrentPeriod_Click"/>
                             </StackPanel>
                             <StackPanel Grid.Row="1" Orientation="Horizontal" Margin="0,7,0,0">
                                 <TextBlock x:Name="HomePeriodText" Foreground="{DynamicResource GlobalTextBrush}"/>
-                                <TextBlock Text="；" Foreground="{DynamicResource GlobalTextBrush}" Opacity="0.72"/>
+                                <Border Style="{StaticResource StatisticsDivider}" Height="12" VerticalAlignment="Center"/>
                                 <TextBlock x:Name="HomeStatusText" Foreground="{DynamicResource GlobalTextBrush}" Opacity="0.72"/>
                             </StackPanel>
                         </Grid>
@@ -279,17 +313,23 @@
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
-                    <Border Margin="0,0,0,10" Style="{StaticResource StatisticsCard}">
+                    <Border Style="{StaticResource StatisticsFilterBar}">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
-                            <WrapPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,12,8">
                                     <TextBlock Text="{display:DisplayText Key='统计周期'}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource GlobalTextBrush}"/>
                                     <ComboBox x:Name="RecordPeriodMode"
-                                              Width="82"
+                                              Width="102"
                                               SelectedIndex="0"
                                               Style="{StaticResource CompactQueryComboBox}"
                                               SelectionChanged="RecordPeriodMode_SelectionChanged">
@@ -299,20 +339,19 @@
                                         <ComboBoxItem Content="{display:DisplayText Key='全部'}"/>
                                     </ComboBox>
                                     <StackPanel x:Name="RecordPeriodNavigation" Orientation="Horizontal">
-                                        <Button Content="&lt;" Width="42" MinWidth="42" Margin="8,0,6,0" Style="{StaticResource CompactQueryButton}" Click="RecordPreviousPeriod_Click"/>
+                                        <Button Style="{StaticResource StatisticsPreviousPeriod}" Margin="8,0,6,0" Click="RecordPreviousPeriod_Click"/>
                                         <DatePicker x:Name="RecordAnchorDatePicker"
                                                     Width="145"
                                                     Style="{StaticResource CompactQueryDatePicker}"
                                                     SelectedDateChanged="RecordAnchorDatePicker_SelectedDateChanged"/>
-                                        <Button Content="&gt;" Width="42" MinWidth="42" Margin="6,0,0,0" Style="{StaticResource CompactQueryButton}" Click="RecordNextPeriod_Click"/>
+                                        <Button Style="{StaticResource StatisticsNextPeriod}" Margin="6,0,0,0" Click="RecordNextPeriod_Click"/>
                                     </StackPanel>
                                     <Button x:Name="RecordCurrentPeriodButton" Content="{display:DisplayText Key='今天'}" Margin="8,0,0,0" MinWidth="72"
                                             Style="{StaticResource CompactQueryButton}" Click="RecordCurrentPeriod_Click"/>
                                 </StackPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                                <DockPanel Grid.Column="1" Margin="0,0,12,8">
                                     <TextBlock Text="SN" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource GlobalTextBrush}"/>
                                     <ComboBox x:Name="SnFilter"
-                                              Width="210"
                                               IsEditable="True"
                                               IsTextSearchEnabled="False"
                                               StaysOpenOnEdit="True"
@@ -321,8 +360,8 @@
                                               Loaded="SnFilter_Loaded"
                                               DropDownOpened="SnFilter_DropDownOpened"
                                               SelectionChanged="SnFilter_SelectionChanged"/>
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                                </DockPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="0,0,12,8">
                                     <TextBlock Text="{display:DisplayText Key='结果'}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource GlobalTextBrush}"/>
                                     <ComboBox x:Name="ResultFilter" Width="82" SelectedIndex="0" Style="{StaticResource CompactQueryComboBox}">
                                         <ComboBoxItem Content="{display:DisplayText Key='全部'}"/>
@@ -330,14 +369,14 @@
                                         <ComboBoxItem Content="FAIL"/>
                                     </ComboBox>
                                 </StackPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                    <Button x:Name="RecordRefreshButton" Content="{display:DisplayText Key='查询'}" Width="64" Style="{StaticResource StatisticsPrimaryButton}" Click="RecordRefresh_Click"/>
+                                <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="0,0,0,8">
+                                    <Button x:Name="RecordRefreshButton" IsDefault="True" Content="{display:DisplayText Key='查询'}" Width="64" Style="{StaticResource StatisticsPrimaryButton}" Click="RecordRefresh_Click"/>
                                     <Button x:Name="ResetButton" Content="{display:DisplayText Key='重置'}" Width="64" Margin="6,0,0,0" Style="{StaticResource CompactQueryButton}" Click="Reset_Click"/>
                                 </StackPanel>
-                            </WrapPanel>
+                            </Grid>
                             <WrapPanel Grid.Row="1">
                                 <TextBlock x:Name="RecordPeriodText" Foreground="{DynamicResource GlobalTextBrush}"/>
-                                <TextBlock Text="；" Foreground="{DynamicResource GlobalTextBrush}" Opacity="0.72"/>
+                                <Border Style="{StaticResource StatisticsDivider}" Height="12" VerticalAlignment="Center"/>
                                 <TextBlock x:Name="QueryStatusText" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
                             </WrapPanel>
                         </Grid>
@@ -355,7 +394,15 @@
                                 <RowDefinition Height="*"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
-                            <GroupBox Header="{display:DisplayText Key='批次记录'}" Style="{StaticResource StatisticsSection}" ToolTip="{display:DisplayText Key='双击查看测试项，右键查看更多操作'}">
+                            <GroupBox Style="{StaticResource StatisticsSection}" ToolTip="{display:DisplayText Key='双击查看测试项，右键查看更多操作'}">
+                                <GroupBox.Header>
+                                    <DockPanel>
+                                        <Button x:Name="OfflineMessagesButton" DockPanel.Dock="Right" Content="{display:DisplayText Key='本轮相关消息'}"
+                                                Style="{StaticResource StatisticsHeaderAction}" FontSize="12" MinHeight="22" Padding="6,1" IsEnabled="False"
+                                                Click="OfflineMessages_Click" Visibility="Collapsed"/>
+                                        <TextBlock Text="{display:DisplayText Key='批次记录'}" FontWeight="SemiBold" FontSize="14" VerticalAlignment="Center"/>
+                                    </DockPanel>
+                                </GroupBox.Header>
                                 <DataGrid x:Name="RecordDataGrid"
                                           AutoGenerateColumns="False"
                                           IsReadOnly="True"
@@ -449,40 +496,46 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
-                    <Border Margin="0,0,0,10" Style="{StaticResource StatisticsCard}">
+                    <Border Style="{StaticResource StatisticsFilterBar}">
                         <Grid>
                             <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-                            <WrapPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <StackPanel Orientation="Horizontal" Margin="0,0,12,8">
                                     <TextBlock Text="{display:DisplayText Key='统计周期'}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource GlobalTextBrush}"/>
-                                    <ComboBox x:Name="CombinedPeriodMode" Width="82" SelectedIndex="0" Style="{StaticResource CompactQueryComboBox}" SelectionChanged="CombinedPeriodMode_SelectionChanged">
+                                    <ComboBox x:Name="CombinedPeriodMode" Width="102" SelectedIndex="0" Style="{StaticResource CompactQueryComboBox}" SelectionChanged="CombinedPeriodMode_SelectionChanged">
                                         <ComboBoxItem Content="{display:DisplayText Key='按天'}"/><ComboBoxItem Content="{display:DisplayText Key='按周'}"/><ComboBoxItem Content="{display:DisplayText Key='按月'}"/><ComboBoxItem Content="{display:DisplayText Key='全部'}"/>
                                     </ComboBox>
                                     <StackPanel x:Name="CombinedPeriodNavigation" Orientation="Horizontal">
-                                        <Button Content="&lt;" Width="42" MinWidth="42" Margin="8,0,6,0" Style="{StaticResource CompactQueryButton}" Click="CombinedPreviousPeriod_Click"/>
+                                        <Button Style="{StaticResource StatisticsPreviousPeriod}" Margin="8,0,6,0" Click="CombinedPreviousPeriod_Click"/>
                                         <DatePicker x:Name="CombinedAnchorDatePicker" Width="145" Style="{StaticResource CompactQueryDatePicker}" SelectedDateChanged="CombinedAnchorDatePicker_SelectedDateChanged"/>
-                                        <Button Content="&gt;" Width="42" MinWidth="42" Margin="6,0,0,0" Style="{StaticResource CompactQueryButton}" Click="CombinedNextPeriod_Click"/>
+                                        <Button Style="{StaticResource StatisticsNextPeriod}" Margin="6,0,0,0" Click="CombinedNextPeriod_Click"/>
                                     </StackPanel>
                                     <Button x:Name="CombinedCurrentPeriodButton" Content="{display:DisplayText Key='今天'}" Margin="8,0,0,0" MinWidth="72" Style="{StaticResource CompactQueryButton}" Click="CombinedCurrentPeriod_Click"/>
                                 </StackPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                                <DockPanel Grid.Column="1" Margin="0,0,12,8">
                                     <TextBlock Text="{display:DisplayText Key='主体 SN'}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource GlobalTextBrush}"/>
-                                    <TextBox x:Name="CombinedSnFilter" Width="210" Height="34" VerticalContentAlignment="Center" Padding="9,4"/>
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                                    <TextBox x:Name="CombinedSnFilter" Height="34" VerticalContentAlignment="Center" Padding="9,4"/>
+                                </DockPanel>
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="0,0,12,8">
                                     <TextBlock Text="{display:DisplayText Key='结果'}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource GlobalTextBrush}"/>
                                     <ComboBox x:Name="CombinedResultFilter" Width="82" SelectedIndex="0" Style="{StaticResource CompactQueryComboBox}">
                                         <ComboBoxItem Content="{display:DisplayText Key='全部'}"/><ComboBoxItem Content="PASS"/><ComboBoxItem Content="FAIL"/>
                                     </ComboBox>
                                 </StackPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                    <Button x:Name="CombinedRefreshButton" Content="{display:DisplayText Key='查询'}" Width="64" Style="{StaticResource StatisticsPrimaryButton}" Click="CombinedRefresh_Click"/>
+                                <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="0,0,0,8">
+                                    <Button x:Name="CombinedRefreshButton" IsDefault="True" Content="{display:DisplayText Key='查询'}" Width="64" Style="{StaticResource StatisticsPrimaryButton}" Click="CombinedRefresh_Click"/>
                                     <Button x:Name="CombinedResetButton" Content="{display:DisplayText Key='重置'}" Width="64" Margin="6,0,0,0" Style="{StaticResource CompactQueryButton}" Click="CombinedReset_Click"/>
                                 </StackPanel>
-                            </WrapPanel>
+                            </Grid>
                             <WrapPanel Grid.Row="1">
                                 <TextBlock x:Name="CombinedPeriodText" Foreground="{DynamicResource GlobalTextBrush}"/>
-                                <TextBlock Text="；" Foreground="{DynamicResource GlobalTextBrush}" Opacity="0.72"/>
+                                <Border Style="{StaticResource StatisticsDivider}" Height="12" VerticalAlignment="Center"/>
                                 <TextBlock x:Name="CombinedQueryStatusText" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
                             </WrapPanel>
                         </Grid>
@@ -547,17 +600,22 @@
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
 
-                    <Border Margin="0,0,0,10" Style="{StaticResource StatisticsCard}">
+                    <Border Style="{StaticResource StatisticsFilterBar}">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="Auto"/>
                             </Grid.RowDefinitions>
-                            <WrapPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="*"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                    <ColumnDefinition Width="Auto"/>
+                                </Grid.ColumnDefinitions>
+                                <DockPanel Margin="0,0,12,8">
                                     <TextBlock Text="{display:DisplayText Key='流程名'}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource GlobalTextBrush}"/>
                                     <ComboBox x:Name="FlowNameFilter"
-                                              Width="230"
                                               IsEditable="True"
                                               IsTextSearchEnabled="False"
                                               StaysOpenOnEdit="True"
@@ -566,11 +624,11 @@
                                               Loaded="FlowNameFilter_Loaded"
                                               DropDownOpened="FlowNameFilter_DropDownOpened"
                                               SelectionChanged="FlowNameFilter_SelectionChanged"/>
-                                </StackPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                                </DockPanel>
+                                <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="0,0,12,8">
                                     <TextBlock Text="{display:DisplayText Key='统计周期'}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource GlobalTextBrush}"/>
                                     <ComboBox x:Name="FlowPeriodMode"
-                                              Width="82"
+                                              Width="102"
                                               SelectedIndex="0"
                                               Style="{StaticResource CompactQueryComboBox}"
                                               SelectionChanged="FlowPeriodMode_SelectionChanged">
@@ -580,17 +638,17 @@
                                         <ComboBoxItem Content="{display:DisplayText Key='全部'}"/>
                                     </ComboBox>
                                     <StackPanel x:Name="FlowPeriodNavigation" Orientation="Horizontal">
-                                        <Button Content="&lt;" Width="42" MinWidth="42" Margin="8,0,6,0" Style="{StaticResource CompactQueryButton}" Click="FlowPreviousPeriod_Click"/>
+                                        <Button Style="{StaticResource StatisticsPreviousPeriod}" Margin="8,0,6,0" Click="FlowPreviousPeriod_Click"/>
                                         <DatePicker x:Name="FlowAnchorDatePicker"
                                                     Width="145"
                                                     Style="{StaticResource CompactQueryDatePicker}"
                                                     SelectedDateChanged="FlowAnchorDatePicker_SelectedDateChanged"/>
-                                        <Button Content="&gt;" Width="42" MinWidth="42" Margin="6,0,0,0" Style="{StaticResource CompactQueryButton}" Click="FlowNextPeriod_Click"/>
+                                        <Button Style="{StaticResource StatisticsNextPeriod}" Margin="6,0,0,0" Click="FlowNextPeriod_Click"/>
                                     </StackPanel>
                                     <Button x:Name="FlowCurrentPeriodButton" Content="{display:DisplayText Key='今天'}" Margin="8,0,0,0" MinWidth="72"
                                             Style="{StaticResource CompactQueryButton}" Click="FlowCurrentPeriod_Click"/>
                                 </StackPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,16,8">
+                                <StackPanel Grid.Column="2" Orientation="Horizontal" Margin="0,0,12,8">
                                     <TextBlock Text="{display:DisplayText Key='结果'}" VerticalAlignment="Center" Margin="0,0,6,0" Foreground="{DynamicResource GlobalTextBrush}"/>
                                     <ComboBox x:Name="FlowResultFilter" Width="82" SelectedIndex="0" Style="{StaticResource CompactQueryComboBox}">
                                         <ComboBoxItem Content="{display:DisplayText Key='全部'}"/>
@@ -598,14 +656,14 @@
                                         <ComboBoxItem Content="FAIL"/>
                                     </ComboBox>
                                 </StackPanel>
-                                <StackPanel Orientation="Horizontal" Margin="0,0,0,8">
-                                    <Button x:Name="FlowRefreshButton" Content="{display:DisplayText Key='查询'}" Width="64" Style="{StaticResource StatisticsPrimaryButton}" Click="FlowRefresh_Click"/>
+                                <StackPanel Grid.Column="3" Orientation="Horizontal" Margin="0,0,0,8">
+                                    <Button x:Name="FlowRefreshButton" IsDefault="True" Content="{display:DisplayText Key='查询'}" Width="64" Style="{StaticResource StatisticsPrimaryButton}" Click="FlowRefresh_Click"/>
                                     <Button Content="{display:DisplayText Key='重置'}" Width="64" Margin="6,0,0,0" Style="{StaticResource CompactQueryButton}" Click="FlowReset_Click"/>
                                 </StackPanel>
-                            </WrapPanel>
+                            </Grid>
                             <WrapPanel Grid.Row="1">
                                 <TextBlock x:Name="FlowPeriodText" Foreground="{DynamicResource GlobalTextBrush}"/>
-                                <TextBlock Text="；" Foreground="{DynamicResource GlobalTextBrush}" Opacity="0.72"/>
+                                <Border Style="{StaticResource StatisticsDivider}" Height="12" VerticalAlignment="Center"/>
                                 <TextBlock x:Name="FlowQueryStatusText" Foreground="{DynamicResource SecondaryTextBrush}" TextWrapping="Wrap"/>
                             </WrapPanel>
                         </Grid>
@@ -636,15 +694,22 @@
                                     </ContextMenu>
                                 </DataGrid.ContextMenu>
                                 <DataGrid.Columns>
-                                    <DataGridTextColumn Header="{display:DisplayText Key='流程名'}" Binding="{Binding Model}" Width="Auto" MinWidth="260" ElementStyle="{StaticResource StatisticsCellText}"/>
-                                    <DataGridTextColumn Header="SN" Binding="{Binding SN}" Width="Auto" ElementStyle="{StaticResource StatisticsCellText}"/>
-                                    <DataGridTextColumn Header="{display:DisplayText Key='执行时间'}" Binding="{Binding CreateTime, StringFormat=MM/dd HH:mm:ss}" Width="Auto" ElementStyle="{StaticResource StatisticsCellText}"/>
-                                    <DataGridTextColumn Header="{display:DisplayText Key='流程耗时'}" Binding="{Binding RunTimeText}" Width="Auto" ElementStyle="{StaticResource StatisticsCellText}"/>
-                                    <DataGridTextColumn Header="{display:DisplayText Key='结果'}" Binding="{Binding ResultText}" Width="Auto" ElementStyle="{StaticResource StatisticsCellText}"/>
+                                    <DataGridTextColumn Header="{display:DisplayText Key='流程名'}" Binding="{Binding Model}" Width="3*" MinWidth="160" ElementStyle="{StaticResource StatisticsCellText}"/>
+                                    <DataGridTextColumn Header="SN" Binding="{Binding SN}" Width="3*" MinWidth="150" ElementStyle="{StaticResource StatisticsCellText}"/>
+                                    <DataGridTextColumn Header="{display:DisplayText Key='执行时间'}" Binding="{Binding CreateTime, StringFormat=MM/dd HH:mm:ss}" Width="2*" MinWidth="130" ElementStyle="{StaticResource StatisticsCellText}"/>
+                                    <DataGridTextColumn Header="{display:DisplayText Key='流程耗时'}" Binding="{Binding RunTimeText}" Width="1.5*" MinWidth="100" ElementStyle="{StaticResource StatisticsCellText}"/>
+                                    <DataGridTextColumn Header="{display:DisplayText Key='结果'}" Binding="{Binding ResultText}" Width="*" MinWidth="70" ElementStyle="{StaticResource StatisticsCellText}"/>
                                 </DataGrid.Columns>
                             </DataGrid>
                         </GroupBox>
 
+                        <StackPanel x:Name="FlowEmptyState" VerticalAlignment="Center" HorizontalAlignment="Center" Visibility="Collapsed">
+                            <TextBlock Text="{display:DisplayText Key='当前条件下没有流程记录'}" FontSize="14" FontWeight="SemiBold"
+                                       HorizontalAlignment="Center" Foreground="{DynamicResource GlobalTextBrush}"/>
+                            <TextBlock x:Name="FlowEmptyHint" HorizontalAlignment="Center" Margin="0,6,0,0" Foreground="{DynamicResource SecondaryTextBrush}"/>
+                            <Button x:Name="FlowAllDatesButton" Content="{display:DisplayText Key='查看全部日期'}" Style="{StaticResource CompactQueryButton}"
+                                    HorizontalAlignment="Center" Margin="0,12,0,0" Click="FlowAllDates_Click"/>
+                        </StackPanel>
                         <StackPanel x:Name="FlowPaginationPanel"
                                     Grid.Row="1"
                                     Orientation="Horizontal"
@@ -661,5 +726,4 @@
                 </Grid>
             </TabItem>
         </TabControl>
-    </Grid>
 </Window>

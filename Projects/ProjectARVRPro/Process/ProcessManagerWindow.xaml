@@ -1,7 +1,7 @@
 <Window x:Class="ProjectARVRPro.Process.ProcessManagerWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:display="clr-namespace:ProjectARVRPro"
+        xmlns:display="clr-namespace:ProjectARVRPro"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:local="clr-namespace:ProjectARVRPro.Process"
@@ -9,358 +9,457 @@
         xmlns:integration="clr-namespace:ProjectARVRPro.Integration"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance local:ProcessManager}"
-        Title="{display:DisplayText Key='流程处理配置'}" Height="760" Width="1320" MinHeight="660" MinWidth="1080"
+        Title="{display:DisplayText Key='流程处理配置'}" Height="760" Width="1180" MinHeight="580" MinWidth="930"
+        UseLayoutRounding="True" PreviewKeyDown="Window_PreviewKeyDown"
         Background="{DynamicResource GlobalBackground}" Loaded="Window_Loaded">
     <Window.Resources>
-        <Style TargetType="{x:Type TextBlock}">
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
-            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-        </Style>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="ProcessStepTemplates.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <Style TargetType="{x:Type TextBlock}">
+                <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
+                <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
+            </Style>
 
-        <DataTemplate x:Key="FlowTemplateCellTemplate">
-            <DockPanel ToolTip="{Binding FlowTemplateError}">
-                <TextBlock x:Name="MissingTemplateIcon" Text="⚠" Foreground="{DynamicResource DangerBrush}"
-                           FontWeight="Bold" Margin="0 0 5 0" Visibility="Collapsed"/>
-                <TextBlock x:Name="FlowTemplateText" Text="{Binding FlowTemplate}"/>
-            </DockPanel>
-            <DataTemplate.Triggers>
-                <DataTrigger Binding="{Binding IsFlowTemplateMissing}" Value="True">
-                    <Setter TargetName="MissingTemplateIcon" Property="Visibility" Value="Visible"/>
-                    <Setter TargetName="FlowTemplateText" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
-                    <Setter TargetName="FlowTemplateText" Property="FontWeight" Value="SemiBold"/>
-                </DataTrigger>
-            </DataTemplate.Triggers>
-        </DataTemplate>
+            <ControlTemplate x:Key="CardListTemplate" TargetType="ListView">
+                <ScrollViewer CanContentScroll="True" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                    <ItemsPresenter/>
+                </ScrollViewer>
+            </ControlTemplate>
+            <ControlTemplate x:Key="PanelSplitter" TargetType="GridSplitter">
+                <Grid Background="Transparent">
+                    <Border Width="3" Height="36" CornerRadius="1.5" Background="{DynamicResource CV.Border.Control}"/>
+                </Grid>
+            </ControlTemplate>
+            <DataTemplate x:Key="ParserCard" DataType="{x:Type local:ProcessMeta}">
+                <DockPanel>
+                    <Border Style="{StaticResource StepBadge}" Margin="0 0 12 0">
+                        <Grid>
+                            <Rectangle x:Name="TemplateIcon" Width="18" Height="18" Fill="{DynamicResource CV.Accent.Primary}">
+                                <Rectangle.OpacityMask>
+                                    <ImageBrush ImageSource="{DynamicResource DrawingImageFlow}" Stretch="Uniform"/>
+                                </Rectangle.OpacityMask>
+                            </Rectangle>
+                            <TextBlock x:Name="MissingTemplateIcon" Text="&#xE7BA;" FontFamily="Segoe MDL2 Assets" FontSize="16"
+                                       Foreground="{DynamicResource DangerBrush}" HorizontalAlignment="Center" VerticalAlignment="Center" Visibility="Collapsed"/>
+                        </Grid>
+                    </Border>
+                    <StackPanel VerticalAlignment="Center">
+                        <TextBlock x:Name="TemplateName" Text="{Binding FlowTemplate, TargetNullValue={display:DisplayText Key='重新选择流程模板'}}"
+                                   ToolTip="{Binding FlowTemplate}" FontSize="14" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="TypeName" Text="{Binding ProcessTypeName}" ToolTip="{Binding ProcessTypeFullName}"
+                                   Style="{StaticResource StepCaption}" Margin="0 3 0 0"/>
+                    </StackPanel>
+                </DockPanel>
+                <DataTemplate.Triggers>
+                    <DataTrigger Binding="{Binding IsFlowTemplateMissing}" Value="True">
+                        <Setter TargetName="TemplateIcon" Property="Visibility" Value="Collapsed"/>
+                        <Setter TargetName="MissingTemplateIcon" Property="Visibility" Value="Visible"/>
+                        <Setter TargetName="TemplateName" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                        <Setter TargetName="TemplateName" Property="ToolTip" Value="{Binding FlowTemplateError}"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding FlowTemplate}" Value="">
+                        <Setter TargetName="TemplateName" Property="Text" Value="{display:DisplayText Key='重新选择流程模板'}"/>
+                    </DataTrigger>
+                    <DataTrigger Binding="{Binding Process}" Value="{x:Null}">
+                        <Setter TargetName="TypeName" Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                        <Setter TargetName="TypeName" Property="Text" Value="{Binding ProcessTypeFullName}"/>
+                    </DataTrigger>
+                </DataTemplate.Triggers>
+            </DataTemplate>
 
-        <DataTemplate x:Key="FlowTemplateWarningTemplate">
-            <Border BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1" CornerRadius="4"
-                    Padding="8" Margin="0 6 0 0">
-                <Border.Style>
-                    <Style TargetType="Border">
-                        <Setter Property="Visibility" Value="Collapsed"/>
-                        <Style.Triggers>
-                            <DataTrigger Binding="{Binding IsFlowTemplateMissing}" Value="True">
-                                <Setter Property="Visibility" Value="Visible"/>
-                            </DataTrigger>
-                        </Style.Triggers>
-                    </Style>
-                </Border.Style>
-                <TextBlock Text="{Binding FlowTemplateError}" Foreground="{DynamicResource DangerBrush}"
-                           TextWrapping="Wrap" TextTrimming="None"/>
-            </Border>
-        </DataTemplate>
+            <DataTemplate x:Key="FlowTemplateWarningTemplate">
+                <Border BorderBrush="{DynamicResource DangerBrush}" BorderThickness="1" CornerRadius="4"
+                        Padding="8" Margin="0 6 0 0">
+                    <Border.Style>
+                        <Style TargetType="Border">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding IsFlowTemplateMissing}" Value="True">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Border.Style>
+                    <TextBlock Text="{Binding FlowTemplateError}" Foreground="{DynamicResource DangerBrush}"
+                               TextWrapping="Wrap" TextTrimming="None"/>
+                </Border>
+            </DataTemplate>
 
-        <Style x:Key="SideEditButtonStyle" TargetType="{x:Type Button}" BasedOn="{StaticResource {x:Type Button}}">
-            <Setter Property="Width" Value="25"/>
-            <Setter Property="Height" Value="23"/>
-            <Setter Property="Padding" Value="4"/>
-            <Setter Property="Margin" Value="4 0 0 0"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderBrush" Value="Transparent"/>
-        </Style>
-
-        <Style x:Key="CopyableTextBoxStyle" TargetType="{x:Type TextBox}">
-            <Setter Property="IsReadOnly" Value="True"/>
-            <Setter Property="IsReadOnlyCaretVisible" Value="True"/>
-            <Setter Property="Background" Value="Transparent"/>
-            <Setter Property="BorderThickness" Value="0"/>
-            <Setter Property="Padding" Value="0"/>
-            <Setter Property="VerticalContentAlignment" Value="Center"/>
-            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
-            <Setter Property="Cursor" Value="IBeam"/>
-            <Setter Property="ToolTip" Value="{display:DisplayText Key='可选中复制，双击全选'}"/>
-            <EventSetter Event="PreviewMouseDoubleClick" Handler="CopyableTextBox_PreviewMouseDoubleClick"/>
-        </Style>
+            <Style x:Key="GroupSwitch" TargetType="ListBoxItem">
+                <Setter Property="Margin" Value="0 2 6 2"/>
+                <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
+                <Setter Property="Template">
+                    <Setter.Value>
+                        <ControlTemplate TargetType="ListBoxItem">
+                            <Border x:Name="GroupButton" BorderBrush="{DynamicResource CV.Border.Weak}" BorderThickness="1"
+                                    Background="{DynamicResource CV.Surface.Window}" CornerRadius="8" Padding="11 0" Height="34">
+                                <DockPanel VerticalAlignment="Center">
+                                    <Button x:Name="More" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE712;" Width="26" Height="26"
+                                            Margin="5 0 -7 0" Foreground="{DynamicResource CV.Accent.Primary}" Visibility="Collapsed"
+                                            ToolTip="{display:DisplayText Key='管理当前组'}" Click="OpenMenu_Click"
+                                            Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}">
+                                        <Button.ContextMenu>
+                                            <ContextMenu DataContext="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource Self}}"
+                                                         MinWidth="136" FontSize="13">
+                                                <MenuItem Header="{display:DisplayText Key='重命名'}" Command="{Binding RenameGroupCommand}"/>
+                                                <MenuItem Header="{display:DisplayText Key='复制组'}" Command="{Binding DuplicateGroupCommand}"/>
+                                                <Separator/>
+                                                <MenuItem Header="{display:DisplayText Key='删除组'}" Foreground="{DynamicResource DangerBrush}" Command="{Binding RemoveGroupCommand}"/>
+                                            </ContextMenu>
+                                        </Button.ContextMenu>
+                                    </Button>
+                                    <TextBlock x:Name="Count" DockPanel.Dock="Right" Text="{Binding ProcessMetas.Count, Converter={StaticResource StepNumber}, ConverterParameter=Count}"
+                                               Style="{StaticResource StepCaption}" Margin="9 0 0 0"/>
+                                    <TextBlock x:Name="GroupName" Text="{Binding Name}" ToolTip="{Binding Name}" FontWeight="SemiBold"
+                                               Foreground="{DynamicResource CV.Text.Primary}" TextTrimming="CharacterEllipsis" VerticalAlignment="Center" MaxWidth="170"/>
+                                </DockPanel>
+                            </Border>
+                            <ControlTemplate.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter TargetName="GroupButton" Property="Background" Value="{DynamicResource CV.Surface.ControlHover}"/>
+                                </Trigger>
+                                <Trigger Property="IsSelected" Value="True">
+                                    <Setter TargetName="GroupButton" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+                                    <Setter TargetName="GroupButton" Property="Background" Value="{StaticResource SelectionTint}"/>
+                                    <Setter TargetName="GroupName" Property="Foreground" Value="{DynamicResource CV.Accent.Primary}"/>
+                                    <Setter TargetName="Count" Property="Foreground" Value="{DynamicResource CV.Accent.Primary}"/>
+                                    <Setter TargetName="More" Property="Visibility" Value="Visible"/>
+                                </Trigger>
+                            </ControlTemplate.Triggers>
+                        </ControlTemplate>
+                    </Setter.Value>
+                </Setter>
+            </Style>
+            <Style x:Key="ToolAction" TargetType="Button" BasedOn="{StaticResource CV.Button.Text}">
+                <Setter Property="Padding" Value="10 6"/>
+                <Setter Property="MinHeight" Value="32"/>
+                <Setter Property="Margin" Value="2 0 0 0"/>
+            </Style>
+            <Style x:Key="WhileBrowsing" TargetType="FrameworkElement">
+                <Style.Triggers>
+                    <DataTrigger Binding="{Binding IsEditingStep}" Value="True">
+                        <Setter Property="IsEnabled" Value="False"/>
+                    </DataTrigger>
+                </Style.Triggers>
+            </Style>
+            <Style x:Key="CopyableTextBoxStyle" TargetType="{x:Type TextBox}">
+                <Setter Property="IsReadOnly" Value="True"/>
+                <Setter Property="IsReadOnlyCaretVisible" Value="True"/>
+                <Setter Property="Background" Value="Transparent"/>
+                <Setter Property="BorderThickness" Value="0"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="VerticalContentAlignment" Value="Center"/>
+                <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
+                <Setter Property="Cursor" Value="IBeam"/>
+                <Setter Property="ToolTip" Value="{display:DisplayText Key='可选中复制，双击全选'}"/>
+                <EventSetter Event="PreviewMouseDoubleClick" Handler="CopyableTextBox_PreviewMouseDoubleClick"/>
+            </Style>
+        </ResourceDictionary>
     </Window.Resources>
 
-    <TabControl x:Name="MainTabControl" Margin="8" SelectionChanged="MainTabControl_SelectionChanged">
+    <TabControl x:Name="MainTabControl" Margin="8" BorderThickness="0" Padding="0" SelectionChanged="MainTabControl_SelectionChanged">
         <TabItem Header="{display:DisplayText Key='一键执行流程组'}">
-            <Grid Margin="4 8 4 4">
+            <Grid Margin="10 8 10 10">
                 <Grid.RowDefinitions>
                     <RowDefinition Height="Auto"/>
-                    <RowDefinition Height="*" MinHeight="520"/>
+                    <RowDefinition Height="*"/>
                 </Grid.RowDefinitions>
 
-                <Border Grid.Row="0" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                        CornerRadius="4" Margin="0 0 0 8" Padding="8">
-                    <WrapPanel>
-                        <TextBlock Text="{display:DisplayText Key='流程组管理'}" FontWeight="Bold" FontSize="14" VerticalAlignment="Center" Margin="0 0 12 0"/>
-                        <TextBlock Text="{display:DisplayText Key='当前组:'}" VerticalAlignment="Center" Margin="0 0 5 0"/>
-                        <ComboBox ItemsSource="{Binding ProcessGroups}" DisplayMemberPath="Name"
-                                  SelectedIndex="{Binding ActiveGroupIndex}" Width="150" VerticalAlignment="Center" Margin="0 0 12 0"
-                                  x:Name="GroupComboBox" SelectionChanged="GroupComboBox_SelectionChanged"/>
-                        <Button Content="{display:DisplayText Key='添加组'}" Padding="8 3" Margin="0 0 5 0" Command="{Binding AddGroupCommand}"/>
-                        <Button Content="{display:DisplayText Key='重命名'}" Padding="8 3" Margin="0 0 5 0" Command="{Binding RenameGroupCommand}"/>
-                        <Button Content="{display:DisplayText Key='复制组'}" Padding="8 3" Margin="0 0 5 0" Command="{Binding DuplicateGroupCommand}"/>
-                        <Button Content="{display:DisplayText Key='删除组'}" Padding="8 3" Margin="0 0 5 0" Command="{Binding RemoveGroupCommand}" Foreground="Red"/>
-                        <Button Content="{display:DisplayText Key='导入配置'}" Padding="8 3" Margin="12 0 5 0" Command="{Binding ImportConfigCommand}"/>
-                        <Button Content="{display:DisplayText Key='导出配置'}" Padding="8 3" Margin="0 0 5 0" Command="{Binding ExportConfigCommand}"/>
-                        <Button Content="{display:DisplayText Key='预处理管理'}" Padding="8 3" Margin="12 0 5 0"
-                                ToolTip="{display:DisplayText Key='配置流程执行前的预处理动作'}"
-                                Click="PreProcessManager_Click"/>
-                        <Button x:Name="ThunderbirdSettingsButton" Content="{display:DisplayText Key='连接与切屏'}" Padding="8 3" Margin="0 0 5 0"
+                <DockPanel Margin="0 0 0 12" Style="{StaticResource WhileBrowsing}">
+                    <Button x:Name="AllGroups" Click="AllGroups_Click" ToolTip="{display:DisplayText Key='切换流程组'}"
+                            Padding="4 6" Margin="0 0 10 0" VerticalAlignment="Center">
+                        <Button.Style>
+                            <Style TargetType="Button" BasedOn="{StaticResource ToolAction}">
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding ProcessGroups.Count}" Value="1">
+                                        <Setter Property="IsHitTestVisible" Value="False"/>
+                                        <Setter Property="Focusable" Value="False"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </Button.Style>
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="{display:DisplayText Key='流程组'}" FontWeight="SemiBold" FontSize="14"/>
+                            <TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="10" Margin="7 0 0 0" VerticalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource CV.Text.Secondary}"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ProcessGroups.Count}" Value="1">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
+                    </Button>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10 0 0 0">
+                        <Button Style="{StaticResource ToolAction}" Click="OpenMenu_Click" Tag="{Binding}">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="{display:DisplayText Key='配置文件'}"/>
+                                <TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="10" Margin="7 0 0 0" VerticalAlignment="Center"/>
+                            </StackPanel>
+                            <Button.ContextMenu>
+                                <ContextMenu DataContext="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource Self}}">
+                                    <MenuItem Header="{display:DisplayText Key='导入配置'}" Command="{Binding ImportConfigCommand}"/>
+                                    <MenuItem Header="{display:DisplayText Key='导出配置'}" Command="{Binding ExportConfigCommand}"/>
+                                </ContextMenu>
+                            </Button.ContextMenu>
+                        </Button>
+                        <Border Width="1" Height="18" Background="{DynamicResource CV.Border.Control}" Margin="8 0"/>
+                        <Button Content="{display:DisplayText Key='预处理管理'}" Style="{StaticResource ToolAction}"
+                                ToolTip="{display:DisplayText Key='配置流程执行前的预处理动作'}" Click="PreProcessManager_Click"/>
+                        <Button x:Name="ThunderbirdSettingsButton" Content="{display:DisplayText Key='连接与切屏'}" Style="{StaticResource ToolAction}"
                                 ToolTip="{display:DisplayText Key='设置串口参数和自动连接，手动测试切屏'}"
                                 Command="{Binding EditCommand, Source={x:Static project:ProjectARVRProConfig.ThunderbirdSerialManager}}"/>
-                    </WrapPanel>
-                </Border>
+                    </StackPanel>
+                    <Grid HorizontalAlignment="Left">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <ListBox x:Name="GroupList" ItemsSource="{Binding ProcessGroups}" ItemContainerStyle="{StaticResource GroupSwitch}"
+                                 SelectedIndex="{Binding ActiveGroupIndex, Mode=TwoWay}" IsSynchronizedWithCurrentItem="False"
+                                 BorderThickness="0" Background="Transparent" Padding="0" MaxHeight="76"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 AutomationProperties.Name="{display:DisplayText Key='流程组管理'}">
+                            <ListBox.ItemsPanel>
+                                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                            </ListBox.ItemsPanel>
+                        </ListBox>
+                        <Button Grid.Column="1" Style="{StaticResource ToolAction}" Command="{Binding AddGroupCommand}" VerticalAlignment="Center">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0 0 6 0"/>
+                                <TextBlock Text="{display:DisplayText Key='添加组'}"/>
+                            </StackPanel>
+                        </Button>
+                    </Grid>
+                </DockPanel>
 
                 <Grid Grid.Row="1">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="660" MinWidth="560"/>
-                        <ColumnDefinition Width="5"/>
-                        <ColumnDefinition Width="*" MinWidth="400"/>
+                        <ColumnDefinition Width="6*" MinWidth="362" MaxWidth="620"/>
+                        <ColumnDefinition Width="14"/>
+                        <ColumnDefinition Width="7*" MinWidth="458"/>
                     </Grid.ColumnDefinitions>
 
-                    <Border Grid.Column="0" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="8">
+                    <Border BorderBrush="{DynamicResource CV.Border.Weak}" Background="{DynamicResource CV.Surface.Control}"
+                            BorderThickness="1" CornerRadius="12" Padding="12 12 8 6">
                         <Grid>
                             <Grid.RowDefinitions>
                                 <RowDefinition Height="Auto"/>
                                 <RowDefinition Height="*"/>
                             </Grid.RowDefinitions>
-
-                            <DockPanel Grid.Row="0" Margin="0 0 0 8">
-                                <TextBlock Text="{display:DisplayText Key='一键执行顺序'}" FontWeight="Bold" FontSize="13" VerticalAlignment="Center"/>
-                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
-                                    <Button Content="{display:DisplayText Key='新增'}" Padding="10 4" Margin="4 0 0 0" Command="{Binding AddMetaCommand}"/>
-                                    <Button Content="{display:DisplayText Key='复制'}" Padding="10 4" Margin="4 0 0 0" Command="{Binding DuplicateMetaCommand}"/>
-                                    <Button Content="{display:DisplayText Key='删除'}" Padding="10 4" Margin="4 0 0 0" Command="{Binding RemoveMetaCommand}"/>
-                                    <Button Content="{display:DisplayText Key='上移'}" Padding="10 4" Margin="4 0 0 0" Command="{Binding MoveUpCommand}"/>
-                                    <Button Content="{display:DisplayText Key='下移'}" Padding="10 4" Margin="4 0 0 0" Command="{Binding MoveDownCommand}"/>
+                            <DockPanel Style="{StaticResource WhileBrowsing}" Margin="0 0 4 10">
+                                <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                    <Button Style="{StaticResource IconButton}" Content="&#xE74A;" ToolTip="{display:DisplayText Key='上移'}" Command="{Binding MoveUpCommand}"/>
+                                    <Button Style="{StaticResource IconButton}" Content="&#xE74B;" ToolTip="{display:DisplayText Key='下移'}" Command="{Binding MoveDownCommand}"/>
+                                    <Button Style="{StaticResource IconButton}" Content="&#xE8C8;" ToolTip="{display:DisplayText Key='复制'}" Command="{Binding DuplicateMetaCommand}"/>
+                                    <Button Style="{StaticResource IconButton}" Content="&#xE74D;" ToolTip="{display:DisplayText Key='删除'}" Command="{Binding RemoveMetaCommand}"/>
+                                    <Button Command="{Binding AddMetaCommand}" Style="{StaticResource CV.Button.Primary}" MinWidth="66" Padding="11 6" Margin="8 0 0 0">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE710;" Foreground="White" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0 0 6 0"/>
+                                            <TextBlock Text="{display:DisplayText Key='新增'}" Foreground="White"/>
+                                        </StackPanel>
+                                    </Button>
                                 </StackPanel>
+                                <TextBlock Text="{display:DisplayText Key='执行顺序'}" FontWeight="SemiBold" FontSize="15" VerticalAlignment="Center" Margin="2 0 8 0"/>
                             </DockPanel>
 
-                            <ListView Grid.Row="1" ItemsSource="{Binding ProcessMetas}"
-                                      SelectedItem="{Binding SelectedProcessMeta}" x:Name="lvMetas"
-                                      SelectionChanged="ListView_SelectionChanged"
+                            <ListView x:Name="lvMetas" Grid.Row="1" ItemsSource="{Binding ProcessMetas}"
+                                      SelectedItem="{Binding SelectedProcessMeta, Mode=TwoWay}" SelectionMode="Single"
+                                      IsSynchronizedWithCurrentItem="False" ItemContainerStyle="{StaticResource ProcessStepCard}"
+                                      AlternationCount="2147483647" Background="Transparent" BorderThickness="0" Padding="0"
+                                      Template="{StaticResource CardListTemplate}"
+                                      VirtualizingPanel.ScrollUnit="Pixel" VirtualizingPanel.VirtualizationMode="Recycling"
+                                      SelectionChanged="ListView_SelectionChanged" MouseDoubleClick="ProcessList_MouseDoubleClick"
                                       PreviewMouseLeftButtonDown="ProcessList_PreviewMouseLeftButtonDown"
-                                      PreviewMouseMove="ProcessList_PreviewMouseMove"
-                                      AllowDrop="True"
-                                      DragOver="ProcessList_DragOver"
-                                      Drop="ProcessList_Drop">
-                                <ListView.ItemContainerStyle>
-                                    <Style TargetType="{x:Type ListViewItem}" BasedOn="{StaticResource ListViewItemBaseStyle.Small}"/>
-                                </ListView.ItemContainerStyle>
-                                <ListView.View>
-                                    <GridView>
-                                        <GridView.ColumnHeaderContainerStyle>
-                                            <Style TargetType="{x:Type GridViewColumnHeader}" BasedOn="{StaticResource GridViewColumnHeaderBase}">
+                                      PreviewMouseMove="ProcessList_PreviewMouseMove" AllowDrop="True"
+                                      DragOver="ProcessList_DragOver" Drop="ProcessList_Drop"
+                                      AutomationProperties.Name="{display:DisplayText Key='一键执行顺序'}"/>
+                            <TextBlock Grid.Row="1" Text="{display:DisplayText Key='此组还没有步骤，点击“新增”开始配置。'}"
+                                       TextWrapping="Wrap" Foreground="{DynamicResource CV.Text.Secondary}" HorizontalAlignment="Center" Margin="8 40">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ProcessMetas.Count}" Value="0">
                                                 <Setter Property="Visibility" Value="Visible"/>
-                                                <Setter Property="Background" Value="Transparent"/>
-                                            </Style>
-                                        </GridView.ColumnHeaderContainerStyle>
-                                        <GridViewColumn Header="{display:DisplayText Key='启用'}" Width="50">
-                                            <GridViewColumn.CellTemplate>
-                                                <DataTemplate>
-                                                    <CheckBox IsChecked="{Binding IsEnabled}" HorizontalAlignment="Center"/>
-                                                </DataTemplate>
-                                            </GridViewColumn.CellTemplate>
-                                        </GridViewColumn>
-                                        <GridViewColumn Header="{display:DisplayText Key='名称'}" Width="175" DisplayMemberBinding="{Binding Name}"/>
-                                        <GridViewColumn Header="{display:DisplayText Key='流程模板'}" Width="205"
-                                                        CellTemplate="{StaticResource FlowTemplateCellTemplate}"/>
-                                        <GridViewColumn Header="{display:DisplayText Key='处理类型'}" Width="215"
-                                                        DisplayMemberBinding="{Binding ProcessTypeName, Mode=OneWay}"/>
-                                        <GridViewColumn Header="SocketCode" Width="100">
-                                            <GridViewColumn.CellTemplate>
-                                                <DataTemplate>
-                                                    <TextBox Text="{Binding SocketCode, UpdateSourceTrigger=LostFocus}" MinWidth="65"
-                                                             ToolTip="{display:DisplayText Key='LUX 命令 T00XX 的末两位，例如 21；00、01、31 为专用命令。'}"/>
-                                                </DataTemplate>
-                                            </GridViewColumn.CellTemplate>
-                                        </GridViewColumn>
-                                    </GridView>
-                                </ListView.View>
-                            </ListView>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                         </Grid>
                     </Border>
 
-                    <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Stretch"
-                                  VerticalAlignment="Stretch" Background="Transparent"/>
+                    <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Template="{StaticResource PanelSplitter}"
+                                  ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"/>
 
-                    <Grid Grid.Column="2">
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                        </Grid.RowDefinitions>
-
-                        <Border Grid.Row="0" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                                CornerRadius="4" Padding="10" Margin="0 0 0 8">
+                    <Border Grid.Column="2" BorderBrush="{DynamicResource CV.Border.Weak}" BorderThickness="1" CornerRadius="12"
+                            Background="{DynamicResource CV.Surface.Window}" Padding="16 14 16 10">
+                        <Grid>
+                            <TextBlock Text="{display:DisplayText Key='请选择一个处理项'}" Foreground="{DynamicResource CV.Text.Secondary}"
+                                       VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelectedProcessMeta}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
                             <Grid>
+                                <Grid.Style>
+                                    <Style TargetType="Grid" BasedOn="{StaticResource WhileBrowsing}">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelectedProcessMeta}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </Grid.Style>
                                 <Grid.RowDefinitions>
                                     <RowDefinition Height="Auto"/>
                                     <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
-                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="*"/>
                                 </Grid.RowDefinitions>
+                                <DockPanel Margin="0 0 0 9">
+                                    <Border Style="{StaticResource StepBadge}" Margin="0 0 10 0">
+                                        <TextBlock Style="{StaticResource StepNumberText}" Text="{Binding SelectedIndex, ElementName=lvMetas, Converter={StaticResource StepNumber}}"/>
+                                    </Border>
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource ToolAction}" Margin="8 0 0 0"
+                                            Command="{Binding EditStepCommand}" CommandParameter="{Binding SelectedProcessMeta}"
+                                            ToolTip="{display:DisplayText Key='快速编辑 (F2)'}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE70F;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0 0 6 0" Foreground="{DynamicResource CV.Accent.Primary}"/>
+                                            <TextBlock Text="{display:DisplayText Key='快速编辑'}" Foreground="{DynamicResource CV.Accent.Primary}"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <TextBox Text="{Binding SelectedProcessMeta.Name, Mode=OneWay}" Style="{StaticResource CopyableTextBoxStyle}"
+                                             FontWeight="SemiBold" FontSize="18" TextWrapping="Wrap" MaxLines="3" ToolTip="{Binding SelectedProcessMeta.Name}"/>
+                                </DockPanel>
 
-                                <Grid>
+                                <ScrollViewer Grid.Row="1" MaxHeight="230" VerticalScrollBarVisibility="Auto" Margin="0 0 0 12">
                                     <Grid>
-                                        <Grid.Style>
-                                            <Style TargetType="{x:Type Grid}">
-                                                <Setter Property="Visibility" Value="Visible"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsEditingMetaName}" Value="True">
-                                                        <Setter Property="Visibility" Value="Collapsed"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Grid.Style>
                                         <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
                                             <ColumnDefinition Width="*"/>
-                                            <ColumnDefinition Width="Auto"/>
                                         </Grid.ColumnDefinitions>
-                                        <TextBox Text="{Binding SelectedProcessMeta.Name, Mode=OneWay, TargetNullValue={display:DisplayText Key='未选择流程'}}"
-                                                 Style="{StaticResource CopyableTextBoxStyle}"
-                                                 FontWeight="Bold" FontSize="16"/>
-                                        <Button Grid.Column="1" Style="{StaticResource SideEditButtonStyle}" ToolTip="{display:DisplayText Key='修改名称'}"
-                                                Command="{Binding EditMetaNameCommand}"
-                                                CommandParameter="{Binding SelectedProcessMeta}">
-                                            <Image Source="{DynamicResource DrawingImageEdit}" Width="13"/>
-                                        </Button>
+                                        <Grid.RowDefinitions>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                            <RowDefinition Height="Auto"/>
+                                        </Grid.RowDefinitions>
+                                        <TextBlock Text="{display:DisplayText Key='处理类型'}" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource CV.Text.Secondary}" Margin="0 0 18 0"/>
+                                        <DockPanel Grid.Column="1">
+                                            <Button DockPanel.Dock="Right" Content="{display:DisplayText Key='切换'}" Style="{StaticResource ToolAction}" HorizontalAlignment="Right"
+                                                    ToolTip="{display:DisplayText Key='修改处理类型'}" Command="{Binding EditMetaProcessCommand}"
+                                                    CommandParameter="{Binding SelectedProcessMeta}"/>
+                                            <TextBox TextWrapping="Wrap" MaxLines="2" ToolTip="{Binding SelectedProcessMeta.ProcessTypeFullName}">
+                                                <TextBox.Style>
+                                                    <Style TargetType="TextBox" BasedOn="{StaticResource CopyableTextBoxStyle}">
+                                                        <Setter Property="Text" Value="{Binding SelectedProcessMeta.ProcessTypeName, Mode=OneWay}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding SelectedProcessMeta.Process}" Value="{x:Null}">
+                                                                <Setter Property="Text" Value="{Binding SelectedProcessMeta.ProcessTypeFullName, Mode=OneWay}"/>
+                                                                <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBox.Style>
+                                            </TextBox>
+                                        </DockPanel>
+
+                                        <TextBlock Grid.Row="1" Text="{display:DisplayText Key='流程模板'}" VerticalAlignment="Center"
+                                                   Foreground="{DynamicResource CV.Text.Secondary}" Margin="0 0 18 0"/>
+                                        <DockPanel Grid.Row="1" Grid.Column="1">
+                                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                                                <Button Content="{display:DisplayText Key='编辑模板'}"
+                                                        ToolTip="{display:DisplayText Key='编辑当前流程模板'}" Command="{Binding OpenFlowTemplateEditorCommand}"
+                                                        CommandParameter="{Binding SelectedProcessMeta}">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button" BasedOn="{StaticResource ToolAction}">
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding SelectedProcessMeta.IsFlowTemplateMissing}" Value="True">
+                                                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
+                                                <Button ToolTip="{display:DisplayText Key='切换流程模板'}" Command="{Binding EditMetaTemplateCommand}"
+                                                        CommandParameter="{Binding SelectedProcessMeta}">
+                                                    <Button.Style>
+                                                        <Style TargetType="Button" BasedOn="{StaticResource ToolAction}">
+                                                            <Setter Property="Content" Value="{display:DisplayText Key='切换'}"/>
+                                                            <Style.Triggers>
+                                                                <DataTrigger Binding="{Binding SelectedProcessMeta.IsFlowTemplateMissing}" Value="True">
+                                                                    <Setter Property="Content" Value="{display:DisplayText Key='重新选择流程模板'}"/>
+                                                                </DataTrigger>
+                                                            </Style.Triggers>
+                                                        </Style>
+                                                    </Button.Style>
+                                                </Button>
+                                            </StackPanel>
+                                            <TextBox TextWrapping="Wrap" MaxLines="2" Text="{Binding SelectedProcessMeta.FlowTemplate, Mode=OneWay}">
+                                                <TextBox.Style>
+                                                    <Style TargetType="TextBox" BasedOn="{StaticResource CopyableTextBoxStyle}">
+                                                        <Setter Property="ToolTip" Value="{Binding SelectedProcessMeta.FlowTemplate}"/>
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding SelectedProcessMeta.IsFlowTemplateMissing}" Value="True">
+                                                                <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                                                                <Setter Property="ToolTip" Value="{Binding SelectedProcessMeta.FlowTemplateError}"/>
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </TextBox.Style>
+                                            </TextBox>
+                                        </DockPanel>
+                                        <ContentControl Grid.Row="2" Grid.ColumnSpan="2" Content="{Binding SelectedProcessMeta}"
+                                                        ContentTemplate="{StaticResource FlowTemplateWarningTemplate}"/>
+                                        <CheckBox x:Name="CameraOverrideCheckBox" Grid.Row="3" Grid.ColumnSpan="2"
+                                                  Content="{display:DisplayText Key='覆盖相机参数'}" Margin="0 9 0 0"
+                                                  Click="CameraOverrideCheckBox_Click"/>
+
+                                        <StackPanel x:Name="CameraOverridePanel" Grid.Row="4" Grid.ColumnSpan="2"
+                                                    Margin="0 6 0 0" Visibility="Collapsed">
+                                            <TextBlock x:Name="CameraOverrideStatusText"
+                                                       Foreground="{DynamicResource SecondaryTextBrush}"
+                                                       TextWrapping="Wrap" Margin="5 2" Visibility="Collapsed"/>
+                                            <StackPanel x:Name="CameraOverrideEditorPanel"/>
+                                        </StackPanel>
                                     </Grid>
-
-                                    <Grid>
-                                        <Grid.Style>
-                                            <Style TargetType="{x:Type Grid}">
-                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsEditingMetaName}" Value="True">
-                                                        <Setter Property="Visibility" Value="Visible"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Grid.Style>
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="*" MinWidth="160"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="Auto"/>
-                                        </Grid.ColumnDefinitions>
-                                        <TextBox x:Name="MetaNameEditTextBox"
-                                                 Text="{Binding SelectedMetaNameDraft, UpdateSourceTrigger=PropertyChanged}"
-                                                 IsVisibleChanged="MetaNameEditTextBox_IsVisibleChanged"
-                                                 VerticalContentAlignment="Center"/>
-                                        <Button Grid.Column="1" Content="{display:DisplayText Key='保存'}" Padding="11 3" Margin="8 0 0 0"
-                                                Command="{Binding SaveMetaNameCommand}"/>
-                                        <Button Grid.Column="2" Content="{display:DisplayText Key='取消'}" Padding="11 3" Margin="6 0 0 0"
-                                                Command="{Binding CancelMetaNameCommand}"/>
-                                    </Grid>
-                                </Grid>
-
-                                <Grid Grid.Row="1" Margin="0 5 0 0">
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="{display:DisplayText Key='处理类型：'}" Foreground="{DynamicResource SecondaryTextBrush}"
-                                               VerticalAlignment="Center"/>
-                                    <TextBox Grid.Column="1"
-                                             Text="{Binding SelectedProcessMeta.ProcessTypeName, Mode=OneWay, TargetNullValue=—}"
-                                             Style="{StaticResource CopyableTextBoxStyle}"/>
-                                    <Button Grid.Column="2" Style="{StaticResource SideEditButtonStyle}" ToolTip="{display:DisplayText Key='修改处理类型'}"
-                                            Command="{Binding EditMetaProcessCommand}"
-                                            CommandParameter="{Binding SelectedProcessMeta}">
-                                        <Image Source="{DynamicResource DrawingImageEdit}" Width="13"/>
-                                    </Button>
-                                </Grid>
-
-                                <Grid Grid.Row="2" Margin="0 3 0 0">
-                                    <Grid.RowDefinitions>
-                                        <RowDefinition Height="Auto"/>
-                                        <RowDefinition Height="Auto"/>
-                                    </Grid.RowDefinitions>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                        <ColumnDefinition Width="Auto"/>
-                                    </Grid.ColumnDefinitions>
-                                    <TextBlock Text="{display:DisplayText Key='流程模板：'}" Foreground="{DynamicResource SecondaryTextBrush}"
-                                               VerticalAlignment="Center"/>
-                                    <TextBox Grid.Column="1"
-                                             Text="{Binding SelectedProcessMeta.FlowTemplate, Mode=OneWay, TargetNullValue=—}">
-                                        <TextBox.Style>
-                                            <Style TargetType="TextBox" BasedOn="{StaticResource CopyableTextBoxStyle}">
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding SelectedProcessMeta.IsFlowTemplateMissing}" Value="True">
-                                                        <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
-                                                        <Setter Property="ToolTip" Value="{Binding SelectedProcessMeta.FlowTemplateError}"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </TextBox.Style>
-                                    </TextBox>
-                                    <Button Grid.Column="2" Style="{StaticResource SideEditButtonStyle}" ToolTip="{display:DisplayText Key='编辑当前流程模板'}"
-                                            Command="{Binding OpenFlowTemplateEditorCommand}"
-                                            CommandParameter="{Binding SelectedProcessMeta}">
-                                        <Image Source="{DynamicResource DrawingImageFlow}" Width="13"/>
-                                    </Button>
-                                    <Button Grid.Column="3" Style="{StaticResource SideEditButtonStyle}" ToolTip="{display:DisplayText Key='切换流程模板'}"
-                                            Command="{Binding EditMetaTemplateCommand}"
-                                            CommandParameter="{Binding SelectedProcessMeta}">
-                                        <Image Source="{DynamicResource DrawingImageEdit}" Width="13"/>
-                                    </Button>
-                                    <StackPanel Grid.Row="1" Grid.ColumnSpan="4">
-                                        <ContentControl Content="{Binding SelectedProcessMeta}" ContentTemplate="{StaticResource FlowTemplateWarningTemplate}"/>
-                                        <Button Content="{display:DisplayText Key='重新选择流程模板'}" HorizontalAlignment="Left"
-                                                Margin="0 6 0 0" Padding="8 3" Command="{Binding EditMetaTemplateCommand}"
-                                                CommandParameter="{Binding SelectedProcessMeta}">
-                                            <Button.Style>
-                                                <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
-                                                    <Setter Property="Visibility" Value="Collapsed"/>
-                                                    <Style.Triggers>
-                                                        <DataTrigger Binding="{Binding SelectedProcessMeta.IsFlowTemplateMissing}" Value="True">
-                                                            <Setter Property="Visibility" Value="Visible"/>
-                                                        </DataTrigger>
-                                                    </Style.Triggers>
-                                                </Style>
-                                            </Button.Style>
-                                        </Button>
-                                    </StackPanel>
-                                </Grid>
-
-                                <CheckBox x:Name="CameraOverrideCheckBox" Grid.Row="3"
-                                          Content="{display:DisplayText Key='覆盖相机参数'}" Margin="0 7 0 0"
-                                          Click="CameraOverrideCheckBox_Click"/>
-
-                                <StackPanel x:Name="CameraOverridePanel" Grid.Row="4"
-                                            Margin="0 6 0 0" Visibility="Collapsed">
-                                    <TextBlock x:Name="CameraOverrideStatusText"
-                                               Foreground="{DynamicResource SecondaryTextBrush}"
-                                               Margin="5 2" Visibility="Collapsed"/>
-                                    <StackPanel x:Name="CameraOverrideEditorPanel"/>
-                                </StackPanel>
+                                </ScrollViewer>
+                                <TabControl Grid.Row="2" x:Name="StepTabs" BorderThickness="0" Padding="0">
+                                    <TabItem Header="Recipe">
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0 8">
+                                            <StackPanel x:Name="RecipePanel"/>
+                                        </ScrollViewer>
+                                    </TabItem>
+                                    <TabItem Header="Process">
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0 8">
+                                            <StackPanel x:Name="ProcessPanel"/>
+                                        </ScrollViewer>
+                                    </TabItem>
+                                    <TabItem Header="{display:DisplayText Key='切图'}">
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0 8">
+                                            <StackPanel x:Name="PictureSwitchPanel"/>
+                                        </ScrollViewer>
+                                    </TabItem>
+                                </TabControl>
                             </Grid>
-                        </Border>
-
-                        <TabControl Grid.Row="1">
-                            <TabItem Header="Recipe">
-                                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
-                                    <StackPanel x:Name="RecipePanel">
-                                        <TextBlock Text="{display:DisplayText Key='请选择一个处理项'}" Foreground="{DynamicResource SecondaryTextBrush}"
-                                                   HorizontalAlignment="Center" Margin="0 20 0 0"/>
-                                    </StackPanel>
-                                </ScrollViewer>
-                            </TabItem>
-                            <TabItem Header="Process">
-                                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
-                                    <StackPanel x:Name="ProcessPanel">
-                                        <TextBlock Text="{display:DisplayText Key='请选择一个处理项'}" Foreground="{DynamicResource SecondaryTextBrush}"
-                                                   HorizontalAlignment="Center" Margin="0 20 0 0"/>
-                                    </StackPanel>
-                                </ScrollViewer>
-                            </TabItem>
-                            <TabItem Header="{display:DisplayText Key='切图'}">
-                                <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
-                                    <StackPanel x:Name="PictureSwitchPanel">
-                                        <TextBlock Text="{display:DisplayText Key='请选择一个处理项'}" Foreground="{DynamicResource SecondaryTextBrush}"
-                                                   HorizontalAlignment="Center" Margin="0 20 0 0"/>
-                                    </StackPanel>
-                                </ScrollViewer>
-                            </TabItem>
-                        </TabControl>
-                    </Grid>
+                        </Grid>
+                    </Border>
                 </Grid>
             </Grid>
         </TabItem>
@@ -369,105 +468,209 @@
             <local:OtherSettingsPanel x:Name="OtherSettings"/>
         </TabItem>
 
-        <TabItem Header="{display:DisplayText Key='流程解析映射'}">
-            <Grid Margin="4 8 4 4">
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="520" MinWidth="420"/>
-                    <ColumnDefinition Width="5"/>
-                    <ColumnDefinition Width="*" MinWidth="520"/>
-                </Grid.ColumnDefinitions>
+        <TabItem x:Name="ResultParserTab" Header="{display:DisplayText Key='流程解析映射'}">
+            <Grid Margin="10 8 10 10">
+                <Grid.Style>
+                    <Style TargetType="Grid">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding ResultParserMetas.Count}" Value="0">
+                                <Setter Property="VerticalAlignment" Value="Center"/>
+                                <Setter Property="HorizontalAlignment" Value="Center"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Grid.Style>
+                <Grid.RowDefinitions>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="Auto"/>
+                    <RowDefinition Height="*"/>
+                </Grid.RowDefinitions>
 
-                <Border Grid.Column="0" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1" CornerRadius="4" Padding="8">
-                    <Grid>
-                        <Grid.RowDefinitions>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="*"/>
-                        </Grid.RowDefinitions>
+                <StackPanel Margin="0 0 0 22" MaxWidth="530">
+                    <StackPanel.Style>
+                        <Style TargetType="StackPanel">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding ResultParserMetas.Count}" Value="0">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </StackPanel.Style>
+                    <Border Width="56" Height="56" CornerRadius="14" Background="{DynamicResource CV.Tag.Background}">
+                        <Rectangle Width="28" Height="28" Fill="{DynamicResource CV.Accent.Primary}">
+                            <Rectangle.OpacityMask>
+                                <ImageBrush ImageSource="{DynamicResource DrawingImageFlow}" Stretch="Uniform"/>
+                            </Rectangle.OpacityMask>
+                        </Rectangle>
+                    </Border>
+                    <TextBlock Text="{display:DisplayText Key='尚未添加解析映射'}" FontSize="18" FontWeight="SemiBold"
+                               HorizontalAlignment="Center" Margin="0 14 0 6"/>
+                    <TextBlock Text="{display:DisplayText Key='按流程模板指定解析方案，当前组的配置优先。'}"
+                               Foreground="{DynamicResource CV.Text.Secondary}" TextAlignment="Center" TextWrapping="Wrap"/>
+                </StackPanel>
 
-                        <DockPanel Grid.Row="0" Margin="0 0 0 6">
-                            <TextBlock Text="{display:DisplayText Key='独立解析映射'}" FontWeight="Bold" FontSize="13" VerticalAlignment="Center"/>
-                            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" HorizontalAlignment="Right">
-                                <Button Content="{display:DisplayText Key='新增'}" Padding="10 4" Margin="4 0 0 0" Command="{Binding AddResultParserCommand}"/>
-                                <Button Content="{display:DisplayText Key='编辑'}" Padding="10 4" Margin="4 0 0 0" Command="{Binding UpdateResultParserCommand}"/>
-                                <Button Content="{display:DisplayText Key='删除'}" Padding="10 4" Margin="4 0 0 0" Command="{Binding RemoveResultParserCommand}"/>
+                <DockPanel Grid.Row="1" Margin="0 0 0 12">
+                    <Button DockPanel.Dock="Right" Command="{Binding AddResultParserCommand}" Style="{StaticResource CV.Button.Primary}"
+                            AutomationProperties.Name="{display:DisplayText Key='新增映射'}"
+                            Padding="12 7" Margin="12 0 0 0">
+                        <StackPanel Orientation="Horizontal">
+                            <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" Foreground="White" FontSize="12" VerticalAlignment="Center" Margin="0 0 6 0"/>
+                            <TextBlock Text="{display:DisplayText Key='新增映射'}" Foreground="White"/>
+                        </StackPanel>
+                    </Button>
+                    <StackPanel Orientation="Horizontal">
+                        <TextBlock Text="{display:DisplayText Key='流程组'}" FontSize="14" FontWeight="SemiBold" VerticalAlignment="Center" Margin="4 0 12 0"/>
+                        <TextBlock Text="{Binding ActiveGroup.Name}" ToolTip="{Binding ActiveGroup.Name}" MaxWidth="220"
+                                   FontWeight="SemiBold" Foreground="{DynamicResource CV.Accent.Primary}" VerticalAlignment="Center" Margin="0 0 12 0"/>
+                        <Button x:Name="CopyGroupParsersButton" Command="{Binding CopyGroupParsersCommand}" Style="{StaticResource CV.Button.Secondary}"
+                                AutomationProperties.Name="{display:DisplayText Key='从当前组复制'}"
+                                ToolTip="{display:DisplayText Key='每个模板复制首个可用的解析方案，保留已有映射。'}" ToolTipService.ShowOnDisabled="True" Padding="12 7">
+                            <StackPanel Orientation="Horizontal">
+                                <TextBlock Text="&#xE8C8;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0 0 7 0"/>
+                                <TextBlock Text="{display:DisplayText Key='从当前组复制'}"/>
                             </StackPanel>
+                        </Button>
+                    </StackPanel>
+                </DockPanel>
+                <TextBlock Grid.Row="2" Text="{Binding ParserCopyStatus}" Foreground="{DynamicResource CV.Text.Secondary}"
+                           AutomationProperties.LiveSetting="Polite" TextWrapping="Wrap" TextTrimming="None" Margin="4 0 4 12">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Style.Triggers>
+                                <Trigger Property="Text" Value="">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                </Trigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                </TextBlock>
+
+                <Grid Grid.Row="3" Visibility="{Binding HasItems, ElementName=lvResultParsers, Converter={StaticResource ShowIfTrue}}">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="2*" MinWidth="330" MaxWidth="540"/>
+                        <ColumnDefinition Width="14"/>
+                        <ColumnDefinition Width="3*" MinWidth="458"/>
+                    </Grid.ColumnDefinitions>
+                    <Border Background="{DynamicResource CV.Surface.Control}" BorderBrush="{DynamicResource CV.Border.Weak}"
+                            BorderThickness="1" CornerRadius="12" Padding="12 12 8 6">
+                        <DockPanel>
+                            <DockPanel DockPanel.Dock="Top" Margin="2 0 4 4">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE74D;"
+                                        Command="{Binding RemoveResultParserCommand}" ToolTip="{display:DisplayText Key='删除映射'}"/>
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{display:DisplayText Key='独立解析映射'}" FontSize="15" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                    <TextBlock Text="{Binding ResultParserMetas.Count, StringFormat='({0})'}" Style="{StaticResource StepCaption}" Margin="6 0 0 0"/>
+                                </StackPanel>
+                            </DockPanel>
+                            <TextBlock DockPanel.Dock="Top" Margin="2 0 8 14" TextWrapping="Wrap" Foreground="{DynamicResource CV.Text.Secondary}"
+                                       Text="{display:DisplayText Key='按流程模板指定解析方案，当前组的配置优先。'}"/>
+                            <ListView x:Name="lvResultParsers" ItemsSource="{Binding ResultParserMetas}" SelectedItem="{Binding SelectedResultParserMeta, Mode=TwoWay}"
+                                      IsSynchronizedWithCurrentItem="False" SelectionMode="Single" ItemTemplate="{StaticResource ParserCard}"
+                                      Template="{StaticResource CardListTemplate}" VirtualizingPanel.ScrollUnit="Pixel"
+                                      Background="Transparent" BorderThickness="0" Padding="0"
+                                      SelectionChanged="ResultParserListView_SelectionChanged" MouseDoubleClick="ResultParserListView_MouseDoubleClick">
+                                <ListView.ItemContainerStyle>
+                                    <Style TargetType="ListViewItem">
+                                        <Setter Property="Margin" Value="0 0 4 6"/>
+                                        <Setter Property="AutomationProperties.Name" Value="{Binding FlowTemplate}"/>
+                                        <Setter Property="Template">
+                                            <Setter.Value>
+                                                <ControlTemplate TargetType="ListViewItem">
+                                                    <Border x:Name="Card" Background="{DynamicResource CV.Surface.Window}" Padding="11 8"
+                                                            BorderBrush="{DynamicResource CV.Border.Weak}" BorderThickness="1" CornerRadius="9">
+                                                        <ContentPresenter/>
+                                                    </Border>
+                                                    <ControlTemplate.Triggers>
+                                                        <Trigger Property="IsMouseOver" Value="True">
+                                                            <Setter TargetName="Card" Property="Background" Value="{DynamicResource CV.Surface.ControlHover}"/>
+                                                        </Trigger>
+                                                        <Trigger Property="IsSelected" Value="True">
+                                                            <Setter TargetName="Card" Property="Background" Value="{StaticResource SelectionTint}"/>
+                                                            <Setter TargetName="Card" Property="BorderBrush" Value="{DynamicResource CV.Accent.Primary}"/>
+                                                        </Trigger>
+                                                    </ControlTemplate.Triggers>
+                                                </ControlTemplate>
+                                            </Setter.Value>
+                                        </Setter>
+                                    </Style>
+                                </ListView.ItemContainerStyle>
+                            </ListView>
                         </DockPanel>
-
-                        <TextBlock Grid.Row="1" Text="{display:DisplayText Key='用于手动切换测试和历史结果解析，不参与一键执行顺序。'}"
-                                   Foreground="{DynamicResource SecondaryTextBrush}" Margin="0 0 0 8"/>
-
-                        <ListView Grid.Row="2" ItemsSource="{Binding ResultParserMetas}"
-                                  SelectedItem="{Binding SelectedResultParserMeta}" x:Name="lvResultParsers"
-                                  SelectionChanged="ResultParserListView_SelectionChanged"
-                                  MouseDoubleClick="ResultParserListView_MouseDoubleClick">
-                            <ListView.ItemContainerStyle>
-                                <Style TargetType="{x:Type ListViewItem}" BasedOn="{StaticResource ListViewItemBaseStyle.Small}"/>
-                            </ListView.ItemContainerStyle>
-                            <ListView.View>
-                                <GridView>
-                                    <GridView.ColumnHeaderContainerStyle>
-                                        <Style TargetType="{x:Type GridViewColumnHeader}" BasedOn="{StaticResource GridViewColumnHeaderBase}">
-                                            <Setter Property="Visibility" Value="Visible"/>
-                                            <Setter Property="Background" Value="Transparent"/>
-                                        </Style>
-                                    </GridView.ColumnHeaderContainerStyle>
-                                    <GridViewColumn Header="{display:DisplayText Key='流程模板'}" Width="240"
-                                                    CellTemplate="{StaticResource FlowTemplateCellTemplate}"/>
-                                    <GridViewColumn Header="{display:DisplayText Key='处理模板'}" Width="240" DisplayMemberBinding="{Binding ProcessTypeName, Mode=OneWay}"/>
-                                </GridView>
-                            </ListView.View>
-                        </ListView>
-                    </Grid>
-                </Border>
-
-                <GridSplitter Grid.Column="1" Width="5" HorizontalAlignment="Stretch"
-                              VerticalAlignment="Stretch" Background="Transparent"/>
-
-                <Grid Grid.Column="2">
-                    <Grid.RowDefinitions>
-                        <RowDefinition Height="Auto"/>
-                        <RowDefinition Height="*"/>
-                    </Grid.RowDefinitions>
-
-                    <Border Grid.Row="0" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                            CornerRadius="4" Padding="10" Margin="0 0 0 8">
+                    </Border>
+                    <GridSplitter Grid.Column="1" HorizontalAlignment="Stretch" Template="{StaticResource PanelSplitter}"
+                                  ResizeDirection="Columns" ResizeBehavior="PreviousAndNext"/>
+                    <Border Grid.Column="2" BorderBrush="{DynamicResource CV.Border.Weak}" BorderThickness="1" CornerRadius="12"
+                            Background="{DynamicResource CV.Surface.Window}" Padding="16 14 16 10">
                         <Grid>
-                            <Grid.ColumnDefinitions>
-                                <ColumnDefinition Width="*"/>
-                                <ColumnDefinition Width="Auto"/>
-                            </Grid.ColumnDefinitions>
-                            <StackPanel>
-                                <TextBlock Text="{Binding SelectedResultParserMeta.FlowTemplate, TargetNullValue={display:DisplayText Key='未选择解析映射'}}"
-                                           FontWeight="Bold" FontSize="16"/>
-                                <TextBlock Foreground="{DynamicResource SecondaryTextBrush}" Margin="0 4 0 0">
-                                    <Run Text="{display:DisplayText Key='处理类: '}"/><Run Text="{Binding SelectedResultParserMeta.ProcessTypeName, Mode=OneWay}"/>
-                                </TextBlock>
-                                <ContentControl Content="{Binding SelectedResultParserMeta}" ContentTemplate="{StaticResource FlowTemplateWarningTemplate}"/>
-                            </StackPanel>
-                            <Button Grid.Column="1" Content="{display:DisplayText Key='编辑映射'}" Padding="12 4"
-                                    VerticalAlignment="Center" Command="{Binding UpdateResultParserCommand}"/>
+                            <TextBlock Text="{display:DisplayText Key='请选择一个解析映射'}" Foreground="{DynamicResource CV.Text.Secondary}"
+                                       VerticalAlignment="Center" HorizontalAlignment="Center">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock">
+                                        <Setter Property="Visibility" Value="Collapsed"/>
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelectedResultParserMeta}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Visible"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                            <DockPanel>
+                                <DockPanel.Style>
+                                    <Style TargetType="DockPanel">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelectedResultParserMeta}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </DockPanel.Style>
+                                <DockPanel DockPanel.Dock="Top">
+                                    <Button DockPanel.Dock="Right" Style="{StaticResource ToolAction}" Margin="8 0 0 0" Command="{Binding UpdateResultParserCommand}"
+                                            AutomationProperties.Name="{display:DisplayText Key='编辑映射'}">
+                                        <StackPanel Orientation="Horizontal">
+                                            <TextBlock Text="&#xE70F;" FontFamily="Segoe MDL2 Assets" VerticalAlignment="Center" Margin="0 0 6 0" Foreground="{DynamicResource CV.Accent.Primary}"/>
+                                            <TextBlock Text="{display:DisplayText Key='编辑映射'}" Foreground="{DynamicResource CV.Accent.Primary}"/>
+                                        </StackPanel>
+                                    </Button>
+                                    <TextBox Text="{Binding SelectedResultParserMeta.FlowTemplate, Mode=OneWay}" Style="{StaticResource CopyableTextBoxStyle}"
+                                             FontSize="18" FontWeight="SemiBold" TextWrapping="Wrap" MaxLines="2" ToolTip="{Binding SelectedResultParserMeta.FlowTemplate}"/>
+                                </DockPanel>
+                                <DockPanel DockPanel.Dock="Top" Margin="0 8 0 0">
+                                    <TextBlock Text="{display:DisplayText Key='处理类型'}" Foreground="{DynamicResource CV.Text.Secondary}"
+                                               VerticalAlignment="Center" Margin="0 0 16 0"/>
+                                    <TextBox TextWrapping="Wrap" MaxLines="2" ToolTip="{Binding SelectedResultParserMeta.ProcessTypeFullName}">
+                                        <TextBox.Style>
+                                            <Style TargetType="TextBox" BasedOn="{StaticResource CopyableTextBoxStyle}">
+                                                <Setter Property="Text" Value="{Binding SelectedResultParserMeta.ProcessTypeName, Mode=OneWay}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding SelectedResultParserMeta.Process}" Value="{x:Null}">
+                                                        <Setter Property="Text" Value="{Binding SelectedResultParserMeta.ProcessTypeFullName, Mode=OneWay}"/>
+                                                        <Setter Property="Foreground" Value="{DynamicResource DangerBrush}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </TextBox.Style>
+                                    </TextBox>
+                                </DockPanel>
+                                <ContentControl DockPanel.Dock="Top" Content="{Binding SelectedResultParserMeta}" ContentTemplate="{StaticResource FlowTemplateWarningTemplate}"/>
+                                <TabControl x:Name="ParserTabs" Margin="0 12 0 0" BorderThickness="0" Padding="0">
+                                    <TabItem Header="Recipe">
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0 8">
+                                            <StackPanel x:Name="ResultRecipePanel"/>
+                                        </ScrollViewer>
+                                    </TabItem>
+                                    <TabItem Header="Process">
+                                        <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="0 8">
+                                            <StackPanel x:Name="ResultProcessPanel"/>
+                                        </ScrollViewer>
+                                    </TabItem>
+                                </TabControl>
+                            </DockPanel>
                         </Grid>
                     </Border>
-
-                    <TabControl Grid.Row="1">
-                        <TabItem Header="Recipe">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
-                                <StackPanel x:Name="ResultRecipePanel">
-                                    <TextBlock Text="{display:DisplayText Key='请选择一个解析映射'}" Foreground="{DynamicResource SecondaryTextBrush}"
-                                               HorizontalAlignment="Center" Margin="0 20 0 0"/>
-                                </StackPanel>
-                            </ScrollViewer>
-                        </TabItem>
-                        <TabItem Header="Process">
-                            <ScrollViewer VerticalScrollBarVisibility="Auto" Padding="8">
-                                <StackPanel x:Name="ResultProcessPanel">
-                                    <TextBlock Text="{display:DisplayText Key='请选择一个解析映射'}" Foreground="{DynamicResource SecondaryTextBrush}"
-                                               HorizontalAlignment="Center" Margin="0 20 0 0"/>
-                                </StackPanel>
-                            </ScrollViewer>
-                        </TabItem>
-                    </TabControl>
                 </Grid>
             </Grid>
         </TabItem>

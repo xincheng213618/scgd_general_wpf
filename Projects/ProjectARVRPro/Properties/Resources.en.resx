@@ -264,7 +264,7 @@
     <value>Retry</value>
   </data>
   <data name="预处理管理" xml:space="preserve">
-    <value>Preprocess Manager</value>
+    <value>Preprocessing</value>
   </data>
   <data name="+ 加" xml:space="preserve">
     <value>+ Increase</value>
@@ -378,7 +378,7 @@
     <value>Full Batch Count</value>
   </data>
   <data name="全批次记录" xml:space="preserve">
-    <value>Full Batch Records</value>
+    <value>Paired Batches</value>
   </data>
   <data name="准备" xml:space="preserve">
     <value>Preparation</value>
@@ -428,12 +428,6 @@
   <data name="启用 L/R 联合统计" xml:space="preserve">
     <value>Enable combined L/R statistics</value>
   </data>
-  <data name="处理模板" xml:space="preserve">
-    <value>Processing Template</value>
-  </data>
-  <data name="处理类: " xml:space="preserve">
-    <value>Processing class: </value>
-  </data>
   <data name="处理类型" xml:space="preserve">
     <value>Processing Type</value>
   </data>
@@ -457,9 +451,6 @@
   </data>
   <data name="导出配置" xml:space="preserve">
     <value>Export Configuration</value>
-  </data>
-  <data name="尚未检查" xml:space="preserve">
-    <value>Not checked yet</value>
   </data>
   <data name="已验证插件版本：" xml:space="preserve">
     <value>Verified plugin version:</value>
@@ -500,14 +491,8 @@
   <data name="打开下载目录" xml:space="preserve">
     <value>Open Download Folder</value>
   </data>
-  <data name="打开反馈 ZIP 或 ProjectARVRPro.db，自动加载配套数据库" xml:space="preserve">
-    <value>Open a feedback ZIP or ProjectARVRPro.db to load its associated databases</value>
-  </data>
   <data name="打开现场数据" xml:space="preserve">
     <value>Open Field Data</value>
-  </data>
-  <data name="打开资料文件夹" xml:space="preserve">
-    <value>Open Data Folder</value>
   </data>
   <data name="执行后" xml:space="preserve">
     <value>Post-execution</value>
@@ -574,9 +559,6 @@
   </data>
   <data name="末页" xml:space="preserve">
     <value>Last Page</value>
-  </data>
-  <data name="本机运行数据" xml:space="preserve">
-    <value>Local Runtime Data</value>
   </data>
   <data name="本轮相关消息" xml:space="preserve">
     <value>Messages for This Run</value>
@@ -659,9 +641,6 @@
   <data name="现场相关消息 · 只读" xml:space="preserve">
     <value>Field Messages · Read Only</value>
   </data>
-  <data name="用于手动切换测试和历史结果解析，不参与一键执行顺序。" xml:space="preserve">
-    <value>Used for manual test switching and historical result parsing; excluded from Run All.</value>
-  </data>
   <data name="确定并保存" xml:space="preserve">
     <value>Confirm and Save</value>
   </data>
@@ -685,9 +664,6 @@
   </data>
   <data name="统计周期" xml:space="preserve">
     <value>Period</value>
-  </data>
-  <data name="统计设置" xml:space="preserve">
-    <value>Statistics Settings</value>
   </data>
   <data name="编辑当前流程模板" xml:space="preserve">
     <value>Edit Current Flow Template</value>
@@ -982,11 +958,6 @@ Candidate messages within one second before and after this run; verify associati
   <data name="本版本未提供更新说明。" xml:space="preserve">
     <value>No release notes are provided for this version.</value>
   </data>
-  <data name="来源：{0}&#10;读取副本：{1}&#10;各数据库是独立快照；图片未随记录自动导入。" xml:space="preserve">
-    <value>Source: {0}
-Read Copy: {1}
-Each database is an independent snapshot; images are not automatically imported with records.</value>
-  </data>
   <data name="查询范围：{0}" xml:space="preserve">
     <value>Query range: {0}</value>
   </data>
@@ -1003,7 +974,7 @@ Each database is an independent snapshot; images are not automatically imported 
     <value>Downloading {0}…</value>
   </data>
   <data name="正在准备现场只读副本…" xml:space="preserve">
-    <value>Preparing a read-only copy of field data…</value>
+    <value>Copying data…</value>
   </data>
   <data name="正在刷新" xml:space="preserve">
     <value>Refreshing</value>
@@ -1059,9 +1030,6 @@ Each database is an independent snapshot; images are not automatically imported 
   </data>
   <data name="结果编号规则" xml:space="preserve">
     <value>Result Numbering Rules</value>
-  </data>
-  <data name="统计设置 · L/R 已开启" xml:space="preserve">
-    <value>Statistics Settings · L/R Enabled</value>
   </data>
   <data name="至少保留一个组" xml:space="preserve">
     <value>At least one group must remain</value>
@@ -1162,9 +1130,6 @@ Automatically saved settings will remain.</value>
   <data name="未选择流程" xml:space="preserve">
     <value>No Flow Selected</value>
   </data>
-  <data name="未选择解析映射" xml:space="preserve">
-    <value>No Parsing Mapping Selected</value>
-  </data>
   <data name="请选择一个处理类型。" xml:space="preserve">
     <value>Select a processing type.</value>
   </data>
@@ -1263,7 +1228,6 @@ Automatically saved settings will remain.</value>
   <data name="进度根据历史耗时估算，以实际完成为准。" xml:space="preserve"><value>Progress is estimated from previous runs; actual completion determines the result.</value></data>
   <data name="双击打开流程模板，右键编辑配置。" xml:space="preserve"><value>Double-click to open the flow template; right-click to edit settings.</value></data>
   <data name="现场数据副本" xml:space="preserve"><value>Field data copies</value></data>
-  <data name="清理已结束应用会话的过期只读副本，原始反馈资料保留；本次运行导入的副本受保护。" xml:space="preserve"><value>Clean expired read-only copies from ended application sessions. Original feedback and copies imported during this run are protected.</value></data>
   <data name="点阵画面识别失败，未找到符合要求的完整点阵。" xml:space="preserve"><value>Dot grid recognition failed. No complete grid met the detection criteria.</value></data>
   <data name="流程 {0} · SN {1} · {2:yyyy/MM/dd HH:mm:ss}" xml:space="preserve"><value>Flow {0} · SN {1} · {2:yyyy/MM/dd HH:mm:ss}</value></data>
   <data name="该记录未保存具体原因。" xml:space="preserve"><value>No specific reason was recorded.</value></data>
@@ -1274,9 +1238,6 @@ Automatically saved settings will remain.</value>
   <data name="历史异常：{0}" xml:space="preserve"><value>Recorded error: {0}</value></data>
   <data name="LUX 协议" xml:space="preserve">
     <value>LUX Protocol</value>
-  </data>
-  <data name="VID 对应 T0001，光通量对应 T0031。设备指令不自动弹出检测窗口。" xml:space="preserve">
-    <value>VID uses T0001, and luminous flux uses T0031. Device commands do not open the inspection window automatically.</value>
   </data>
   <data name="上一张" xml:space="preserve"><value>Prev</value></data>
   <data name="下一张" xml:space="preserve"><value>Next</value></data>
@@ -1483,6 +1444,110 @@ Source: {0}</value>
   <data name="LUX 命令 T00XX 的末两位，例如 21；00、01、31 为专用命令。" xml:space="preserve">
     <value>Enter the final two digits of the LUX command T00XX, such as 21. Codes 00, 01, and 31 are reserved.</value>
   </data>
+  <data name="L/R 联合统计" xml:space="preserve"><value>Combine L/R</value></data>
+  <data name="本机" xml:space="preserve"><value>Local</value></data>
+  <data name="现场只读" xml:space="preserve"><value>Field · read-only</value></data>
+  <data name="定位数据库" xml:space="preserve"><value>Show database in Explorer</value></data>
+  <data name="复制数据库路径" xml:space="preserve"><value>Copy database path</value></data>
+  <data name="定位原始资料" xml:space="preserve"><value>Show original file in Explorer</value></data>
+  <data name="打开反馈 ZIP 或数据库 (Ctrl+O)，也可将文件或资料文件夹拖入窗口" xml:space="preserve"><value>Open a feedback ZIP or database (Ctrl+O), or drop a file or folder here</value></data>
+  <data name="反馈包或 ARVRPro 数据库|*.zip;*.db|所有文件|*.*" xml:space="preserve"><value>Feedback ZIP or ARVRPro database|*.zip;*.db|All files|*.*</value></data>
+  <data name="从文件夹导入及更多数据操作" xml:space="preserve"><value>Import a folder and other data options</value></data>
+  <data name="从文件夹导入…" xml:space="preserve"><value>Import from folder…</value></data>
+  <data name="在资源管理器中定位数据库&#10;{0}" xml:space="preserve"><value>Show database in Explorer&#10;{0}</value></data>
+  <data name="{0}&#10;来源：{1}&#10;定位数据库：{2}&#10;各库为独立快照，未导入图片。关闭窗口后自动清理副本。" xml:space="preserve"><value>{0}&#10;Original file: {1}&#10;Show database: {2}&#10;Each database is a separate snapshot. Images are not included. Copies are removed when the window closes.</value></data>
+  <data name="现场只读：{0} · 节点库{1} · Socket{2} · MQTT{3}" xml:space="preserve"><value>Read-only field data: {0} · Nodes {1} · Socket {2} · MQTT {3}</value></data>
+  <data name="未提供" xml:space="preserve"><value>unavailable</value></data>
+  <data name="已包含" xml:space="preserve"><value>included</value></data>
+  <data name="清理副本" xml:space="preserve"><value>Clean up copies</value></data>
+  <data name="清理现场数据副本" xml:space="preserve"><value>Clean up field data copies</value></data>
+  <data name="清理遗留的现场只读副本，保留正在使用的副本和原始资料。" xml:space="preserve"><value>Remove leftover field data copies. Active copies and original files are kept.</value></data>
+  <data name="查看可释放空间，只清理已停用的现场副本" xml:space="preserve"><value>Review space savings and remove unused field data copies</value></data>
+  <data name="扫描未完成，未执行清理。&#10;{0}" xml:space="preserve"><value>The scan did not finish. No files were removed.&#10;{0}</value></data>
+  <data name="没有可清理的副本。正在使用的副本会在关闭窗口后自动清理。" xml:space="preserve"><value>No unused copies found. Active copies are removed when their windows close.</value></data>
+  <data name="清理 {0} 份闲置副本和 {1} 个空目录，预计释放 {2}。&#10;&#10;保留正在使用的副本、原始 ZIP、数据库及聚合资料。是否继续？" xml:space="preserve"><value>Unused copies: {0}    Empty folders: {1}    Estimated space to free: {2}&#10;&#10;Active copies, original ZIP files, databases and aggregates will be kept. Continue?</value></data>
+  <data name="已释放 {0}。" xml:space="preserve"><value>Freed {0}.</value></data>
+  <data name="&#10;有 {0} 项未清理，请稍后重试。&#10;{1}" xml:space="preserve"><value>&#10;Items not removed: {0}. Please try again later.&#10;{1}</value></data>
+  <data name="本周" xml:space="preserve"><value>This week</value></data>
+  <data name="本月" xml:space="preserve"><value>This month</value></data>
+  <data name="最新" xml:space="preserve"><value>Latest</value></data>
+  <data name="上一周期" xml:space="preserve"><value>Previous period</value></data>
+  <data name="下一周期" xml:space="preserve"><value>Next period</value></data>
+  <data name="当前条件下没有流程记录" xml:space="preserve"><value>No flow records match these filters</value></data>
+  <data name="请检查流程名、结果筛选或当前数据源。" xml:space="preserve"><value>Check the flow name, result filter, or data source.</value></data>
+  <data name="试试其他日期，或保留筛选条件查询全部日期。" xml:space="preserve"><value>Try another date or search all dates with the same filters.</value></data>
+  <data name="查看全部日期" xml:space="preserve"><value>Search all dates</value></data>
+  <data name="可检索 {0:N0} 个 SN，下拉最多显示 {1} 个匹配项" xml:space="preserve"><value>{0:N0} serial numbers available. Up to {1} matches are shown.</value></data>
+  <data name="可检索 {0:N0} 个流程名，下拉最多显示 {1} 个匹配项" xml:space="preserve"><value>{0:N0} flow names available. Up to {1} matches are shown.</value></data>
+  <data name="已查询 {0:N0} 条流程执行记录" xml:space="preserve"><value>{0:N0} flow records</value></data>
+  <data name="已查询 {0:N0} 条批次记录" xml:space="preserve"><value>{0:N0} batch records</value></data>
+  <data name="已查询 {0:N0} 条单侧记录" xml:space="preserve"><value>{0:N0} single-side records</value></data>
+  <data name="已查询 {0:N0} 条单侧记录；匹配 {1:N0} 个 L/R 全批次" xml:space="preserve"><value>{0:N0} single-side records · {1:N0} L/R pairs</value></data>
+  <data name="已查询 {0:N0} 条批次记录；第 {1:N0}/{2:N0} 页，本页 {3:N0} 条" xml:space="preserve"><value>{0:N0} batch records · Page {1:N0} of {2:N0} · {3:N0} on this page</value></data>
+  <data name="已查询 {0:N0} 条流程执行记录；第 {1:N0}/{2:N0} 页，本页 {3:N0} 条" xml:space="preserve"><value>{0:N0} flow records · Page {1:N0} of {2:N0} · {3:N0} on this page</value></data>
+  <data name="已匹配 {0:N0} 个 L/R 全批次；第 {1:N0}/{2:N0} 页，本页 {3:N0} 条" xml:space="preserve"><value>{0:N0} L/R pairs · Page {1:N0} of {2:N0} · {3:N0} on this page</value></data>
+  <data name="已匹配 {0:N0} 个 L/R 全批次；未配对记录仍保留在“批次记录”" xml:space="preserve"><value>{0:N0} L/R pairs · Unpaired records remain in Batch Records</value></data>
+  <data name="查询失败" xml:space="preserve"><value>Query failed</value></data>
+  <data name="正在查询统计..." xml:space="preserve"><value>Loading statistics…</value></data>
+  <data name="正在查询批次记录..." xml:space="preserve"><value>Loading batch records…</value></data>
+  <data name="正在匹配 L/R 全批次..." xml:space="preserve"><value>Matching L/R pairs…</value></data>
+  <data name="正在查询流程执行记录..." xml:space="preserve"><value>Loading flow records…</value></data>
+  <data name="正在加载 SN，可先手动输入查询" xml:space="preserve"><value>Loading serial numbers. You can start typing now.</value></data>
+  <data name="SN 列表加载失败，仍可手动输入" xml:space="preserve"><value>Serial numbers could not be loaded. Type a serial number to search.</value></data>
+  <data name="正在加载流程名，可先手动输入查询" xml:space="preserve"><value>Loading flow names. You can start typing now.</value></data>
+  <data name="流程名列表加载失败，仍可手动输入" xml:space="preserve"><value>Flow names could not be loaded. Type a flow name to search.</value></data>
+  <data name="流程组" xml:space="preserve">
+    <value>Groups</value>
+  </data>
+  <data name="管理当前组" xml:space="preserve">
+    <value>Manage current group</value>
+  </data>
+  <data name="配置文件" xml:space="preserve">
+    <value>File</value>
+  </data>
+  <data name="执行顺序" xml:space="preserve">
+    <value>Step order</value>
+  </data>
+  <data name="拖动调整执行顺序" xml:space="preserve">
+    <value>Drag to reorder</value>
+  </data>
+  <data name="快速编辑" xml:space="preserve">
+    <value>Quick edit</value>
+  </data>
+  <data name="快速编辑 (F2)" xml:space="preserve">
+    <value>Quick edit (F2)</value>
+  </data>
+  <data name="切换" xml:space="preserve">
+    <value>Change</value>
+  </data>
+  <data name="编辑模板" xml:space="preserve">
+    <value>Edit template</value>
+  </data>
+  <data name="此组还没有步骤，点击“新增”开始配置。" xml:space="preserve">
+    <value>This group has no steps. Select New to add a step.</value>
+  </data>
+  <data name="切换模板后将清除本步骤的相机参数覆盖。" xml:space="preserve">
+    <value>Changing the template clears the camera overrides for this step.</value>
+  </data>
+  <data name="切换处理类型后将使用新类型的 Recipe 和 Process 参数。" xml:space="preserve">
+    <value>Changing the type replaces the Recipe and Process settings for this step.</value>
+  </data>
+  <data name="是否保存当前步骤的修改？" xml:space="preserve">
+    <value>Save changes to this step?</value>
+  </data>
+  <data name="流程组步骤数" xml:space="preserve">
+    <value>{0} steps</value>
+  </data>
+  <data name="切换流程组" xml:space="preserve">
+    <value>Switch group</value>
+  </data>
+  <data name="统计首页" xml:space="preserve"><value>Overview</value></data>
+  <data name="确定删除流程组“{0}”及其中的 {1} 个步骤吗？" xml:space="preserve">
+    <value>Delete group “{0}” and all its steps ({1})?</value>
+  </data>
+  <data name="确定从流程组“{0}”中删除步骤“{1}”吗？" xml:space="preserve">
+    <value>Remove step “{1}” from group “{0}”?</value>
+  </data>
   <data name="十字 RGB" xml:space="preserve"><value>RGB Cross</value></data>
   <data name="未找到本机主服务的算法插件。仍可运行本地算法。" xml:space="preserve"><value>The main service’s algorithm plug-in was not found on this PC. Local algorithms are still available.</value></data>
   <data name="经典兼容（阈值20）" xml:space="preserve"><value>Classic (20)</value></data>
@@ -1558,6 +1623,9 @@ Source: {0}</value>
   <data name="拒绝或失败" xml:space="preserve"><value>Rejected or failed</value></data>
   <data name="缺图" xml:space="preserve"><value>Missing</value></data>
   <data name="筛选历史报错或全部记录，验证当前图像或批量对比算法" xml:space="preserve"><value>Filter errors or all records, validate one image or compare algorithms in a batch</value></data>
+  <data name="1 步" xml:space="preserve">
+    <value>1 step</value>
+  </data>
   <data name="可拖入或选择多张本地图像。打开和换图不会自动计算或上传。" xml:space="preserve"><value>Drop images here or select local files. Opening images does not start validation or upload.</value></data>
   <data name="读取或验证失败" xml:space="preserve"><value>Read or validation error</value></data>
   <data name="按异常算法筛选" xml:space="preserve"><value>Filter issues by algorithm</value></data>
@@ -1578,4 +1646,42 @@ Source: {0}</value>
   <data name="{0}  ·  算法调用 {1:F1} ms" xml:space="preserve"><value>{0}  ·  Algorithm call {1:F1} ms</value></data>
   <data name="搜索文件名或路径" xml:space="preserve"><value>File name or path</value></data>
   <data name="当前为缓存图像，磁盘文件缺失或版本不符，无法上传。" xml:space="preserve"><value>The cached image has no matching file on disk. Upload is unavailable.</value></data>
+  <data name="复制来源" xml:space="preserve"><value>Copy steps from</value></data>
+  <data name="空白组（不复制）" xml:space="preserve"><value>Empty group (no copy)</value></data>
+  <data name="复制步骤和参数。新组可独立调整，流程模板仍与原组共用。" xml:space="preserve"><value>Copy steps and settings. Flow templates stay shared.</value></data>
+  <data name="尚未添加解析映射" xml:space="preserve"><value>No mappings yet</value></data>
+  <data name="新增映射" xml:space="preserve"><value>Add mapping</value></data>
+  <data name="删除映射" xml:space="preserve"><value>Delete mapping</value></data>
+  <data name="按流程模板指定解析方案，当前组的配置优先。" xml:space="preserve"><value>Assign a parser to each flow template. The current group takes priority.</value></data>
+  <data name="从当前组复制" xml:space="preserve"><value>Copy from current group</value></data>
+  <data name="每个模板复制首个可用的解析方案，保留已有映射。" xml:space="preserve"><value>Copy the first available parser for each template and keep existing mappings.</value></data>
+  <data name="没有可新增的映射。已有映射会保留，空流程和不可用的处理类型会跳过。" xml:space="preserve"><value>No new mappings. Existing mappings are kept. Blank steps and unavailable processors are skipped.</value></data>
+  <data name="已新增 {0} 条映射。" xml:space="preserve"><value>New mappings ({0})</value></data>
+  <data name="已新增 {0} 条映射，跳过 {1} 个重复或无可用解析的步骤。" xml:space="preserve"><value>New mappings ({0}) · Steps skipped ({1}) due to duplicate templates or unavailable parsers.</value></data>
+  <data name="当前插件" xml:space="preserve"><value>Current plugin</value></data>
+  <data name="无法写入剪贴板，请稍后重试。" xml:space="preserve"><value>Could not copy to the clipboard. Try again later.</value></data>
+  <data name="VID 测量" xml:space="preserve"><value>VID measurement</value></data>
+  <data name="JSON MeasureVID 与 LUX T0001 共用以下参数。" xml:space="preserve"><value>JSON MeasureVID and LUX T0001 use the same settings.</value></data>
+  <data name="相机" xml:space="preserve"><value>Camera</value></data>
+  <data name="测量方式" xml:space="preserve"><value>Measurement mode</value></data>
+  <data name="输出单位" xml:space="preserve"><value>Output unit</value></data>
+  <data name="下限" xml:space="preserve"><value>Lower limit</value></data>
+  <data name="上限" xml:space="preserve"><value>Upper limit</value></data>
+  <data name="切换单位后请核对上下限。填 0 可关闭对应限值。" xml:space="preserve"><value>Check both limits after changing units. Enter 0 to disable a limit.</value></data>
+  <data name="屈光度修正" xml:space="preserve"><value>Diopter correction</value></data>
+  <data name="修正系数 K" xml:space="preserve"><value>Scale K</value></data>
+  <data name="修正偏移 B (D)" xml:space="preserve"><value>Offset B (D)</value></data>
+  <data name="修正值 (D) = 1000 ÷ 原始距离 (mm) × K + B" xml:space="preserve"><value>Corrected value (D) = 1000 ÷ raw distance (mm) × K + B</value></data>
+  <data name="LUX 协议设备号" xml:space="preserve"><value>LUX device ID</value></data>
+  <data name="设备号用于 LUX 文本回包的前缀，例如 H03。" xml:space="preserve"><value>The device ID prefixes LUX text responses, for example H03.</value></data>
+  <data name="设备指令" xml:space="preserve"><value>Device commands</value></data>
+  <data name="光通量" xml:space="preserve"><value>Luminous flux</value></data>
+  <data name="设备指令不会自动打开检测窗口。" xml:space="preserve"><value>Device commands do not open the inspection window.</value></data>
+  <data name="保存失败：{0}" xml:space="preserve"><value>Could not save. {0}</value></data>
+  <data name="自动聚焦" xml:space="preserve"><value>Autofocus</value></data>
+  <data name="直接获取位置" xml:space="preserve"><value>Read position</value></data>
+  <data name="微聚焦" xml:space="preserve"><value>Fine focus</value></data>
+  <data name="屈光度 (D)" xml:space="preserve"><value>Diopters (D)</value></data>
+  <data name="默认（第一台相机）" xml:space="preserve"><value>Default (first camera)</value></data>
+  <data name="默认（第一台：{0}）" xml:space="preserve"><value>Default (first camera, {0})</value></data>
 </root>

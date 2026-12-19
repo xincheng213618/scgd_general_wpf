@@ -41,6 +41,101 @@ public sealed class OfflineFileMaintenanceTests : IDisposable
     }
 
     [Fact]
+    public async Task ReleaseRetriesAClosingReaderWithoutDroppingTheOwnerMarkerEarly()
+    {
+        string directory = CreateCopy(Guid.NewGuid().ToString("N"), active: true);
+        string database = Path.Combine(directory, "ProjectARVRPro.db");
+        Task releasing;
+        using (File.Open(database, FileMode.Open, FileAccess.Read, FileShare.Read))
+        {
+            releasing = OfflineFileMaintenanceProvider.ReleaseImportAsync(directory);
+            Assert.False(releasing.IsCompleted);
+            Assert.True(OfflineFileMaintenanceProvider.IsProtected(directory, 0));
+            Assert.True(File.Exists(directory + ".owner.json"));
+        }
+        await releasing.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(Directory.Exists(directory));
+        Assert.False(File.Exists(directory + ".owner.json"));
+    }
+
+    [Fact]
+    public async Task ReleaseRefusesForeignCopiesAndKeepsUnexpectedFiles()
+    {
+        string foreign = CreateCopy(Guid.NewGuid().ToString("N"));
+        string own = CreateCopy(Guid.NewGuid().ToString("N"), active: true);
+        File.WriteAllText(Path.Combine(own, "other.txt"), "keep");
+        await OfflineFileMaintenanceProvider.ReleaseImportAsync(foreign);
+        await OfflineFileMaintenanceProvider.ReleaseImportAsync(own);
+        Assert.True(File.Exists(Path.Combine(foreign, "ProjectARVRPro.db")));
+        Assert.True(File.Exists(foreign + ".owner.json"));
+        Assert.False(File.Exists(Path.Combine(own, "ProjectARVRPro.db")));
+        Assert.False(File.Exists(own + ".owner.json"));
+        Assert.Equal("keep", File.ReadAllText(Path.Combine(own, "other.txt")));
+    }
+
+    [Fact]
+    public void ManualCleanupRemovesConfirmedIdleCopiesAndOldEmptyFoldersOnly()
+    {
+        string stale = CreateCopy(Guid.NewGuid().ToString("N"));
+        string empty = CreateCopy(Guid.NewGuid().ToString("N"));
+        File.Delete(Path.Combine(empty, "ProjectARVRPro.db"));
+        string live = CreateCopy(Guid.NewGuid().ToString("N"), active: true);
+        using var reader = File.Open(Path.Combine(live, "ProjectARVRPro.db"), FileMode.Open, FileAccess.Read, FileShare.None);
+        string other = CreateCopy("_aggregate");
+        string unmarked = Directory.CreateDirectory(Path.Combine(_root, Guid.NewGuid().ToString("N"))).FullName;
+        string original = Path.Combine(_root, "feedback.zip");
+        File.WriteAllText(original, "keep this feedback");
+        foreach (string suffix in new[] { ".export.json", "-wal", "-shm", "-journal" })
+            File.WriteAllText(Path.Combine(stale, "ProjectARVRPro.db" + suffix), "sidecar");
+
+        var provider = new OfflineFileMaintenanceProvider(_root);
+        var plan = provider.ScanIdleCopies();
+        Assert.Equal(2, plan.Directories.Length);
+        Assert.Equal(1, plan.EmptyCount);
+        Assert.Equal(5, plan.Files.Count);
+        Assert.Empty(plan.Files.Issues);
+        string addedAfterScan = CreateCopy(Guid.NewGuid().ToString("N"));
+        var result = provider.CleanupIdleCopies(plan);
+
+        Assert.Equal(5, result.DeletedCount);
+        Assert.Equal(plan.Files.Bytes, result.DeletedBytes);
+        Assert.Empty(result.Issues);
+        foreach (string removed in new[] { stale, empty })
+        {
+            Assert.False(Directory.Exists(removed));
+            Assert.False(File.Exists(removed + ".owner.json"));
+        }
+        foreach (string kept in new[] { live, other, addedAfterScan })
+        {
+            Assert.True(File.Exists(Path.Combine(kept, "ProjectARVRPro.db")));
+            Assert.True(File.Exists(kept + ".owner.json"));
+        }
+        Assert.True(Directory.Exists(unmarked));
+        Assert.Equal("keep this feedback", File.ReadAllText(original));
+    }
+
+    [Fact]
+    public void ManualCleanupRechecksOwnershipAndSkipsLockedAndUnrecognizedFiles()
+    {
+        string claimed = CreateCopy(Guid.NewGuid().ToString("N"));
+        string locked = CreateCopy(Guid.NewGuid().ToString("N"));
+        string mixed = CreateCopy(Guid.NewGuid().ToString("N"));
+        var provider = new OfflineFileMaintenanceProvider(_root);
+        var plan = provider.ScanIdleCopies();
+        OfflineFileMaintenanceProvider.CreateImportDirectory(claimed);
+        File.WriteAllText(Path.Combine(mixed, "notes.txt"), "keep");
+        using var handle = File.Open(Path.Combine(locked, "ProjectARVRPro.db"), FileMode.Open, FileAccess.Read, FileShare.None);
+        var result = provider.CleanupIdleCopies(plan);
+
+        Assert.Equal(1, result.DeletedCount);
+        Assert.Equal(2, result.SkippedCount + result.FailedCount);
+        Assert.Equal("keep", File.ReadAllText(Path.Combine(mixed, "notes.txt")));
+        Assert.True(File.Exists(Path.Combine(claimed, "ProjectARVRPro.db")));
+        Assert.True(File.Exists(Path.Combine(locked, "ProjectARVRPro.db")));
+        Assert.All(new[] { claimed, locked, mixed }, directory => Assert.True(File.Exists(directory + ".owner.json")));
+    }
+
+    [Fact]
     public void OwnershipIsRecheckedWhenTheConfirmedFilesAreCleaned()
     {
         string directory = CreateCopy(Guid.NewGuid().ToString("N"));
@@ -94,9 +189,16 @@ public sealed class OfflineFileMaintenanceTests : IDisposable
         }
         byte[] sourceBytes = File.ReadAllBytes(source);
 
-        var error = Assert.Throws<InvalidDataException>(() => ArvrOfflineDataSource.Open(source, cache));
+        string metadata = invalid + ".export.json";
+        File.SetAttributes(metadata, FileAttributes.ReadOnly);
+        try
+        {
+            var error = Assert.Throws<InvalidDataException>(() => ArvrOfflineDataSource.Open(source, cache));
+            Assert.Contains("ObjectiveTestResultRecord", error.Message, StringComparison.Ordinal);
+            Assert.True(File.GetAttributes(metadata).HasFlag(FileAttributes.ReadOnly));
+        }
+        finally { File.SetAttributes(metadata, FileAttributes.Normal); }
 
-        Assert.Contains("ObjectiveTestResultRecord", error.Message, StringComparison.Ordinal);
         Assert.Equal(sourceBytes, File.ReadAllBytes(source));
         Assert.Equal(opened.DirectoryPath, Assert.Single(Directory.EnumerateDirectories(cache)));
         Assert.Equal(owner, Assert.Single(Directory.EnumerateFiles(cache)));

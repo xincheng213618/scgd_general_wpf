@@ -15,7 +15,7 @@ internal sealed class VidCameraPropertiesEditor : IPropertyEditor
         var cameras = ServiceManager.GetInstance().DeviceServices.OfType<DeviceCamera>().ToArray();
         var first = cameras.FirstOrDefault();
         string defaultLabel = first == null || string.IsNullOrWhiteSpace(first.Name)
-            ? "默认（第一台相机）" : $"默认（第一台：{first.Name}）";
+            ? DisplayText.Get("默认（第一台相机）") : DisplayText.Format($"默认（第一台：{first.Name}）");
         var options = new List<KeyValuePair<string, string>> { new(string.Empty, defaultLabel) };
         options.AddRange(cameras.Where(camera => !string.IsNullOrWhiteSpace(camera.Code))
             .Select(camera => new KeyValuePair<string, string>(camera.Code,

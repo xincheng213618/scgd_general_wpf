@@ -692,7 +692,7 @@ namespace ProjectARVRPro
             }
         }
 
-        private string DatabasePath => _databasePath ?? ViewResultManager.SqliteDbPath;
+        internal string DatabasePath => _databasePath ?? ViewResultManager.SqliteDbPath;
         private bool HasFlowBoundaryTable => _readOnlyDatabase?.HasTable(ResultFlowBoundaries.TableName) != false;
 
         private SessionSchema ReadSessionSchema(SqlSugarClient db)

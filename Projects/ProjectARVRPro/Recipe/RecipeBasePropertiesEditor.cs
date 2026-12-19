@@ -21,10 +21,27 @@ namespace ProjectARVRPro.Recipe
             if (property.GetValue(obj) is not RecipeBase recipeBase) return null;
 
             var rm = PropertyEditorHelper.GetResourceManager(obj);
-            var dockPanel = new DockPanel();
+            var row = new DockPanel();
+            var label = PropertyEditorHelper.CreateLabel(property, rm);
+            label.MinWidth = 0;
+            label.TextWrapping = TextWrapping.Wrap;
+            label.TextTrimming = TextTrimming.None;
+            label.VerticalAlignment = VerticalAlignment.Center;
+            label.Margin = new Thickness(0, 0, 10, 0);
 
-
-            var grid = new Grid() { HorizontalAlignment = HorizontalAlignment.Right, Width = 420 };
+            var grid = new Grid { VerticalAlignment = VerticalAlignment.Center };
+            DockPanel.SetDock(grid, Dock.Bottom);
+            row.Children.Add(grid);
+            row.Children.Add(label);
+            // 窄面板中把数值放在名称下方，避免色坐标等名称仅末尾不同的字段被截断。
+            row.SizeChanged += (_, e) =>
+            {
+                if (!e.WidthChanged) return;
+                bool stacked = e.NewSize.Width < 560;
+                DockPanel.SetDock(grid, stacked ? Dock.Bottom : Dock.Right);
+                grid.Width = stacked ? double.NaN : Math.Clamp(e.NewSize.Width - 260, 340, 420);
+                grid.Margin = stacked ? new Thickness(0, 4, 0, 4) : default;
+            };
             grid.ColumnDefinitions.Add(new ColumnDefinition() { Width = new GridLength(1, GridUnitType.Star) });
             grid.ColumnDefinitions.Add(new ColumnDefinition() { Width = GridLength.Auto });
             grid.ColumnDefinitions.Add(new ColumnDefinition() { Width = new GridLength(1, GridUnitType.Star) });
@@ -103,14 +120,7 @@ namespace ProjectARVRPro.Recipe
             Grid.SetColumn(textboxB, 7);
             grid.Children.Add(textboxB);
 
-            DockPanel.SetDock(grid, Dock.Right);
-            dockPanel.Children.Add(grid);
-
-            var textBlock = PropertyEditorHelper.CreateLabel(property, rm);
-            dockPanel.Children.Add(textBlock);
-
-
-            return dockPanel;
+            return row;
         }
     }
 }

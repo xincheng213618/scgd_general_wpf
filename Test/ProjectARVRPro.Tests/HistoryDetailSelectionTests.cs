@@ -88,19 +88,26 @@ public sealed class HistoryDetailSelectionTests
             Task reading = Assert.IsAssignableFrom<Task>(viewResult.Invoke(window, null));
             Assert.False(reading.IsCompleted);
             window.Close();
+            Assert.True(File.Exists(source.ProjectDatabasePath));
+            Assert.True(File.Exists(source.DirectoryPath + ".owner.json"));
             return reading;
         });
 
         await pending.WaitAsync(TimeSpan.FromSeconds(5));
+        Assert.False(Directory.Exists(source.DirectoryPath));
+        Assert.False(File.Exists(source.DirectoryPath + ".owner.json"));
+        Assert.True(File.Exists(source.SourcePath));
     });
 
     [Fact]
-    public Task ClosingHistoryWindowDuringOfflineImportRemovesOnlyTheUnpublishedCopy() => WithHistoryWindowAsync(async (source, window) =>
+    public Task ClosingDuringImportReleasesBothCopiesWithoutTouchingAnotherReader() => WithHistoryWindowAsync(async (source, window) =>
     {
         string cache = Path.GetDirectoryName(source.DirectoryPath)!;
-        string existingMarker = source.DirectoryPath + ".owner.json";
+        var existing = ArvrOfflineDataSource.Open(source.SourcePath, cache);
+        using var otherReader = existing.Retain();
+        string existingMarker = existing.DirectoryPath + ".owner.json";
         byte[] originalBytes = File.ReadAllBytes(source.SourcePath);
-        byte[] existingCopyBytes = File.ReadAllBytes(source.ProjectDatabasePath);
+        byte[] existingCopyBytes = File.ReadAllBytes(existing.ProjectDatabasePath);
         byte[] markerBytes = File.ReadAllBytes(existingMarker);
         var import = typeof(CycleTimeStatisticsWindow).GetMethod("OpenOfflineAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
         Task pending = WithArchiveReadBlocked(source.SourcePath, () =>
@@ -113,42 +120,59 @@ public sealed class HistoryDetailSelectionTests
 
         await pending.WaitAsync(TimeSpan.FromSeconds(10));
 
-        Assert.Equal(source.DirectoryPath, Assert.Single(Directory.EnumerateDirectories(cache)));
+        Assert.Equal(existing.DirectoryPath, Assert.Single(Directory.EnumerateDirectories(cache)));
         Assert.Equal(existingMarker, Assert.Single(Directory.EnumerateFiles(cache)));
         Assert.Equal(originalBytes, File.ReadAllBytes(source.SourcePath));
-        Assert.Equal(existingCopyBytes, File.ReadAllBytes(source.ProjectDatabasePath));
+        Assert.Equal(existingCopyBytes, File.ReadAllBytes(existing.ProjectDatabasePath));
         Assert.Equal(markerBytes, File.ReadAllBytes(existingMarker));
     });
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public Task OfflineCopyFollowsTheChildWindowsPublication(bool ownerShown) => WithHistoryWindowAsync(async (source, window) =>
+    public Task OfflineCopyIsReleasedOnChildCloseOrFailedShow(bool ownerShown) => WithHistoryWindowAsync(async (source, window) =>
     {
         string cache = Path.GetDirectoryName(source.DirectoryPath)!;
         var imported = ArvrOfflineDataSource.Open(source.SourcePath, cache);
-        var showCopy = typeof(CycleTimeStatisticsWindow).GetMethod("ShowOfflineCopyAsync", BindingFlags.Instance | BindingFlags.NonPublic)!;
-        if (ownerShown)
-            window.Show();
-
-        Task publishing = Assert.IsAssignableFrom<Task>(showCopy.Invoke(window, [imported]));
         if (ownerShown)
         {
-            await publishing;
+            window.Show();
+            window.ShowOfflineCopy(imported);
             var child = Assert.IsType<CycleTimeStatisticsWindow>(Assert.Single(window.OwnedWindows.Cast<Window>()));
             Assert.True(child.IsVisible);
+            Assert.True(File.Exists(imported.ProjectDatabasePath));
+            Assert.Empty(new OfflineFileMaintenanceProvider(cache).ScanIdleCopies().Directories);
             child.Close();
         }
         else
         {
-            await Assert.ThrowsAsync<InvalidOperationException>(() => publishing);
+            Assert.Throws<InvalidOperationException>(() => window.ShowOfflineCopy(imported));
             Assert.Empty(window.OwnedWindows.Cast<Window>());
         }
 
-        Assert.Equal(ownerShown, Directory.Exists(imported.DirectoryPath));
-        Assert.Equal(ownerShown, File.Exists(imported.DirectoryPath + ".owner.json"));
+        await WaitUntilAsync(() => !Directory.Exists(imported.DirectoryPath) && !File.Exists(imported.DirectoryPath + ".owner.json"));
         Assert.True(File.Exists(source.ProjectDatabasePath));
         Assert.True(File.Exists(source.SourcePath));
+    });
+
+    [Fact]
+    public Task LastWindowAndPendingReadDetermineWhenTheCopyIsReleased() => WithHistoryWindowAsync(async (source, first) =>
+    {
+        var second = new CycleTimeStatisticsWindow(source);
+        first.Close();
+        Assert.True(File.Exists(source.ProjectDatabasePath));
+        using var finish = new ManualResetEventSlim();
+        Task<string?> read = source.ReadAsync(() =>
+        {
+            Assert.True(finish.Wait(TimeSpan.FromSeconds(5)));
+            return source.Statistics.GetRecord(1)?.SN;
+        });
+        second.Close();
+        Assert.True(File.Exists(source.DirectoryPath + ".owner.json"));
+        finish.Set();
+        Assert.Equal("A_L_120000", await read);
+        Assert.False(Directory.Exists(source.DirectoryPath));
+        Assert.False(File.Exists(source.DirectoryPath + ".owner.json"));
     });
 
     private static async Task WithHistoryWindowAsync(Func<ArvrOfflineDataSource, CycleTimeStatisticsWindow, Task> exercise)

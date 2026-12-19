@@ -408,12 +408,6 @@
   <data name="启用 L/R 联合统计" xml:space="preserve">
     <value>启用 L/R 联合统计</value>
   </data>
-  <data name="处理模板" xml:space="preserve">
-    <value>处理模板</value>
-  </data>
-  <data name="处理类: " xml:space="preserve">
-    <value>处理类: </value>
-  </data>
   <data name="处理类型" xml:space="preserve">
     <value>处理类型</value>
   </data>
@@ -437,9 +431,6 @@
   </data>
   <data name="导出配置" xml:space="preserve">
     <value>导出配置</value>
-  </data>
-  <data name="尚未检查" xml:space="preserve">
-    <value>尚未检查</value>
   </data>
   <data name="已验证插件版本：" xml:space="preserve">
     <value>已验证插件版本：</value>
@@ -480,14 +471,8 @@
   <data name="打开下载目录" xml:space="preserve">
     <value>打开下载目录</value>
   </data>
-  <data name="打开反馈 ZIP 或 ProjectARVRPro.db，自动加载配套数据库" xml:space="preserve">
-    <value>打开反馈 ZIP 或 ProjectARVRPro.db，自动加载配套数据库</value>
-  </data>
   <data name="打开现场数据" xml:space="preserve">
     <value>打开现场数据</value>
-  </data>
-  <data name="打开资料文件夹" xml:space="preserve">
-    <value>打开资料文件夹</value>
   </data>
   <data name="执行后" xml:space="preserve">
     <value>执行后</value>
@@ -554,9 +539,6 @@
   </data>
   <data name="末页" xml:space="preserve">
     <value>末页</value>
-  </data>
-  <data name="本机运行数据" xml:space="preserve">
-    <value>本机运行数据</value>
   </data>
   <data name="本轮相关消息" xml:space="preserve">
     <value>本轮相关消息</value>
@@ -639,9 +621,6 @@
   <data name="现场相关消息 · 只读" xml:space="preserve">
     <value>现场相关消息 · 只读</value>
   </data>
-  <data name="用于手动切换测试和历史结果解析，不参与一键执行顺序。" xml:space="preserve">
-    <value>用于手动切换测试和历史结果解析，不参与一键执行顺序。</value>
-  </data>
   <data name="确定并保存" xml:space="preserve">
     <value>确定并保存</value>
   </data>
@@ -665,9 +644,6 @@
   </data>
   <data name="统计周期" xml:space="preserve">
     <value>统计周期</value>
-  </data>
-  <data name="统计设置" xml:space="preserve">
-    <value>统计设置</value>
   </data>
   <data name="编辑当前流程模板" xml:space="preserve">
     <value>编辑当前流程模板</value>
@@ -962,11 +938,6 @@
   <data name="本版本未提供更新说明。" xml:space="preserve">
     <value>本版本未提供更新说明。</value>
   </data>
-  <data name="来源：{0}&#10;读取副本：{1}&#10;各数据库是独立快照；图片未随记录自动导入。" xml:space="preserve">
-    <value>来源：{0}
-读取副本：{1}
-各数据库是独立快照；图片未随记录自动导入。</value>
-  </data>
   <data name="查询范围：{0}" xml:space="preserve">
     <value>查询范围：{0}</value>
   </data>
@@ -1039,9 +1010,6 @@
   </data>
   <data name="结果编号规则" xml:space="preserve">
     <value>结果编号规则</value>
-  </data>
-  <data name="统计设置 · L/R 已开启" xml:space="preserve">
-    <value>统计设置 · L/R 已开启</value>
   </data>
   <data name="至少保留一个组" xml:space="preserve">
     <value>至少保留一个组</value>
@@ -1142,9 +1110,6 @@
   <data name="未选择流程" xml:space="preserve">
     <value>未选择流程</value>
   </data>
-  <data name="未选择解析映射" xml:space="preserve">
-    <value>未选择解析映射</value>
-  </data>
   <data name="请选择一个处理类型。" xml:space="preserve">
     <value>请选择一个处理类型。</value>
   </data>
@@ -1243,7 +1208,6 @@
   <data name="进度根据历史耗时估算，以实际完成为准。" xml:space="preserve"><value>进度根据历史耗时估算，以实际完成为准。</value></data>
   <data name="双击打开流程模板，右键编辑配置。" xml:space="preserve"><value>双击打开流程模板，右键编辑配置。</value></data>
   <data name="现场数据副本" xml:space="preserve"><value>现场数据副本</value></data>
-  <data name="清理已结束应用会话的过期只读副本，原始反馈资料保留；本次运行导入的副本受保护。" xml:space="preserve"><value>清理已结束应用会话的过期只读副本，原始反馈资料保留；本次运行导入的副本受保护。</value></data>
   <data name="点阵画面识别失败，未找到符合要求的完整点阵。" xml:space="preserve"><value>点阵画面识别失败，未找到符合要求的完整点阵。</value></data>
   <data name="流程 {0} · SN {1} · {2:yyyy/MM/dd HH:mm:ss}" xml:space="preserve"><value>流程 {0} · SN {1} · {2:yyyy/MM/dd HH:mm:ss}</value></data>
   <data name="该记录未保存具体原因。" xml:space="preserve"><value>该记录未保存具体原因。</value></data>
@@ -1254,9 +1218,6 @@
   <data name="历史异常：{0}" xml:space="preserve"><value>历史异常：{0}</value></data>
   <data name="LUX 协议" xml:space="preserve">
     <value>LUX 协议</value>
-  </data>
-  <data name="VID 对应 T0001，光通量对应 T0031。设备指令不自动弹出检测窗口。" xml:space="preserve">
-    <value>VID 对应 T0001，光通量对应 T0031。设备指令不自动弹出检测窗口。</value>
   </data>
   <data name="上一张" xml:space="preserve">
     <value>上一张</value>
@@ -1477,6 +1438,110 @@
   <data name="LUX 命令 T00XX 的末两位，例如 21；00、01、31 为专用命令。" xml:space="preserve">
     <value>LUX 命令 T00XX 的末两位，例如 21；00、01、31 为专用命令。</value>
   </data>
+  <data name="L/R 联合统计" xml:space="preserve"><value>L/R 联合统计</value></data>
+  <data name="本机" xml:space="preserve"><value>本机</value></data>
+  <data name="现场只读" xml:space="preserve"><value>现场只读</value></data>
+  <data name="定位数据库" xml:space="preserve"><value>定位数据库</value></data>
+  <data name="复制数据库路径" xml:space="preserve"><value>复制数据库路径</value></data>
+  <data name="定位原始资料" xml:space="preserve"><value>定位原始资料</value></data>
+  <data name="打开反馈 ZIP 或数据库 (Ctrl+O)，也可将文件或资料文件夹拖入窗口" xml:space="preserve"><value>打开反馈 ZIP 或数据库 (Ctrl+O)，也可将文件或资料文件夹拖入窗口</value></data>
+  <data name="反馈包或 ARVRPro 数据库|*.zip;*.db|所有文件|*.*" xml:space="preserve"><value>反馈包或 ARVRPro 数据库|*.zip;*.db|所有文件|*.*</value></data>
+  <data name="从文件夹导入及更多数据操作" xml:space="preserve"><value>从文件夹导入及更多数据操作</value></data>
+  <data name="从文件夹导入…" xml:space="preserve"><value>从文件夹导入…</value></data>
+  <data name="在资源管理器中定位数据库&#10;{0}" xml:space="preserve"><value>在资源管理器中定位数据库&#10;{0}</value></data>
+  <data name="{0}&#10;来源：{1}&#10;定位数据库：{2}&#10;各库为独立快照，未导入图片。关闭窗口后自动清理副本。" xml:space="preserve"><value>{0}&#10;来源：{1}&#10;定位数据库：{2}&#10;各库为独立快照，未导入图片。关闭窗口后自动清理副本。</value></data>
+  <data name="现场只读：{0} · 节点库{1} · Socket{2} · MQTT{3}" xml:space="preserve"><value>现场只读：{0} · 节点库{1} · Socket{2} · MQTT{3}</value></data>
+  <data name="未提供" xml:space="preserve"><value>未提供</value></data>
+  <data name="已包含" xml:space="preserve"><value>已包含</value></data>
+  <data name="清理副本" xml:space="preserve"><value>清理副本</value></data>
+  <data name="清理现场数据副本" xml:space="preserve"><value>清理现场数据副本</value></data>
+  <data name="清理遗留的现场只读副本，保留正在使用的副本和原始资料。" xml:space="preserve"><value>清理遗留的现场只读副本，保留正在使用的副本和原始资料。</value></data>
+  <data name="查看可释放空间，只清理已停用的现场副本" xml:space="preserve"><value>查看可释放空间，只清理已停用的现场副本</value></data>
+  <data name="扫描未完成，未执行清理。&#10;{0}" xml:space="preserve"><value>扫描未完成，未执行清理。&#10;{0}</value></data>
+  <data name="没有可清理的副本。正在使用的副本会在关闭窗口后自动清理。" xml:space="preserve"><value>没有可清理的副本。正在使用的副本会在关闭窗口后自动清理。</value></data>
+  <data name="清理 {0} 份闲置副本和 {1} 个空目录，预计释放 {2}。&#10;&#10;保留正在使用的副本、原始 ZIP、数据库及聚合资料。是否继续？" xml:space="preserve"><value>清理 {0} 份闲置副本和 {1} 个空目录，预计释放 {2}。&#10;&#10;保留正在使用的副本、原始 ZIP、数据库及聚合资料。是否继续？</value></data>
+  <data name="已释放 {0}。" xml:space="preserve"><value>已释放 {0}。</value></data>
+  <data name="&#10;有 {0} 项未清理，请稍后重试。&#10;{1}" xml:space="preserve"><value>&#10;有 {0} 项未清理，请稍后重试。&#10;{1}</value></data>
+  <data name="本周" xml:space="preserve"><value>本周</value></data>
+  <data name="本月" xml:space="preserve"><value>本月</value></data>
+  <data name="最新" xml:space="preserve"><value>最新</value></data>
+  <data name="上一周期" xml:space="preserve"><value>上一周期</value></data>
+  <data name="下一周期" xml:space="preserve"><value>下一周期</value></data>
+  <data name="当前条件下没有流程记录" xml:space="preserve"><value>当前条件下没有流程记录</value></data>
+  <data name="请检查流程名、结果筛选或当前数据源。" xml:space="preserve"><value>请检查流程名、结果筛选或当前数据源。</value></data>
+  <data name="试试其他日期，或保留筛选条件查询全部日期。" xml:space="preserve"><value>试试其他日期，或保留筛选条件查询全部日期。</value></data>
+  <data name="查看全部日期" xml:space="preserve"><value>查看全部日期</value></data>
+  <data name="可检索 {0:N0} 个 SN，下拉最多显示 {1} 个匹配项" xml:space="preserve"><value>可检索 {0:N0} 个 SN，下拉最多显示 {1} 个匹配项</value></data>
+  <data name="可检索 {0:N0} 个流程名，下拉最多显示 {1} 个匹配项" xml:space="preserve"><value>可检索 {0:N0} 个流程名，下拉最多显示 {1} 个匹配项</value></data>
+  <data name="已查询 {0:N0} 条流程执行记录" xml:space="preserve"><value>已查询 {0:N0} 条流程执行记录</value></data>
+  <data name="已查询 {0:N0} 条批次记录" xml:space="preserve"><value>已查询 {0:N0} 条批次记录</value></data>
+  <data name="已查询 {0:N0} 条单侧记录" xml:space="preserve"><value>已查询 {0:N0} 条单侧记录</value></data>
+  <data name="已查询 {0:N0} 条单侧记录；匹配 {1:N0} 个 L/R 全批次" xml:space="preserve"><value>已查询 {0:N0} 条单侧记录；匹配 {1:N0} 个 L/R 全批次</value></data>
+  <data name="已查询 {0:N0} 条批次记录；第 {1:N0}/{2:N0} 页，本页 {3:N0} 条" xml:space="preserve"><value>已查询 {0:N0} 条批次记录；第 {1:N0}/{2:N0} 页，本页 {3:N0} 条</value></data>
+  <data name="已查询 {0:N0} 条流程执行记录；第 {1:N0}/{2:N0} 页，本页 {3:N0} 条" xml:space="preserve"><value>已查询 {0:N0} 条流程执行记录；第 {1:N0}/{2:N0} 页，本页 {3:N0} 条</value></data>
+  <data name="已匹配 {0:N0} 个 L/R 全批次；第 {1:N0}/{2:N0} 页，本页 {3:N0} 条" xml:space="preserve"><value>已匹配 {0:N0} 个 L/R 全批次；第 {1:N0}/{2:N0} 页，本页 {3:N0} 条</value></data>
+  <data name="已匹配 {0:N0} 个 L/R 全批次；未配对记录仍保留在“批次记录”" xml:space="preserve"><value>已匹配 {0:N0} 个 L/R 全批次；未配对记录仍保留在“批次记录”</value></data>
+  <data name="查询失败" xml:space="preserve"><value>查询失败</value></data>
+  <data name="正在查询统计..." xml:space="preserve"><value>正在查询统计...</value></data>
+  <data name="正在查询批次记录..." xml:space="preserve"><value>正在查询批次记录...</value></data>
+  <data name="正在匹配 L/R 全批次..." xml:space="preserve"><value>正在匹配 L/R 全批次...</value></data>
+  <data name="正在查询流程执行记录..." xml:space="preserve"><value>正在查询流程执行记录...</value></data>
+  <data name="正在加载 SN，可先手动输入查询" xml:space="preserve"><value>正在加载 SN，可先手动输入查询</value></data>
+  <data name="SN 列表加载失败，仍可手动输入" xml:space="preserve"><value>SN 列表加载失败，仍可手动输入</value></data>
+  <data name="正在加载流程名，可先手动输入查询" xml:space="preserve"><value>正在加载流程名，可先手动输入查询</value></data>
+  <data name="流程名列表加载失败，仍可手动输入" xml:space="preserve"><value>流程名列表加载失败，仍可手动输入</value></data>
+  <data name="流程组" xml:space="preserve">
+    <value>流程组</value>
+  </data>
+  <data name="管理当前组" xml:space="preserve">
+    <value>管理当前组</value>
+  </data>
+  <data name="配置文件" xml:space="preserve">
+    <value>配置文件</value>
+  </data>
+  <data name="执行顺序" xml:space="preserve">
+    <value>执行顺序</value>
+  </data>
+  <data name="拖动调整执行顺序" xml:space="preserve">
+    <value>拖动调整执行顺序</value>
+  </data>
+  <data name="快速编辑" xml:space="preserve">
+    <value>快速编辑</value>
+  </data>
+  <data name="快速编辑 (F2)" xml:space="preserve">
+    <value>快速编辑 (F2)</value>
+  </data>
+  <data name="切换" xml:space="preserve">
+    <value>切换</value>
+  </data>
+  <data name="编辑模板" xml:space="preserve">
+    <value>编辑模板</value>
+  </data>
+  <data name="此组还没有步骤，点击“新增”开始配置。" xml:space="preserve">
+    <value>此组还没有步骤，点击“新增”开始配置。</value>
+  </data>
+  <data name="切换模板后将清除本步骤的相机参数覆盖。" xml:space="preserve">
+    <value>切换模板后将清除本步骤的相机参数覆盖。</value>
+  </data>
+  <data name="切换处理类型后将使用新类型的 Recipe 和 Process 参数。" xml:space="preserve">
+    <value>切换处理类型后将使用新类型的 Recipe 和 Process 参数。</value>
+  </data>
+  <data name="是否保存当前步骤的修改？" xml:space="preserve">
+    <value>是否保存当前步骤的修改？</value>
+  </data>
+  <data name="流程组步骤数" xml:space="preserve">
+    <value>{0} 步</value>
+  </data>
+  <data name="切换流程组" xml:space="preserve">
+    <value>切换流程组</value>
+  </data>
+  <data name="统计首页" xml:space="preserve"><value>统计首页</value></data>
+  <data name="确定删除流程组“{0}”及其中的 {1} 个步骤吗？" xml:space="preserve">
+    <value>确定删除流程组“{0}”及其中的 {1} 个步骤吗？</value>
+  </data>
+  <data name="确定从流程组“{0}”中删除步骤“{1}”吗？" xml:space="preserve">
+    <value>确定从流程组“{0}”中删除步骤“{1}”吗？</value>
+  </data>
   <data name="十字 RGB" xml:space="preserve"><value>十字 RGB</value></data>
   <data name="未找到本机主服务的算法插件。仍可运行本地算法。" xml:space="preserve"><value>未找到本机主服务的算法插件。仍可运行本地算法。</value></data>
   <data name="经典兼容（阈值20）" xml:space="preserve"><value>经典兼容（阈值20）</value></data>
@@ -1552,6 +1617,9 @@
   <data name="拒绝或失败" xml:space="preserve"><value>拒绝或失败</value></data>
   <data name="缺图" xml:space="preserve"><value>缺图</value></data>
   <data name="筛选历史报错或全部记录，验证当前图像或批量对比算法" xml:space="preserve"><value>筛选历史报错或全部记录，验证当前图像或批量对比算法</value></data>
+  <data name="1 步" xml:space="preserve">
+    <value>1 步</value>
+  </data>
   <data name="可拖入或选择多张本地图像。打开和换图不会自动计算或上传。" xml:space="preserve"><value>可拖入或选择多张本地图像。打开和换图不会自动计算或上传。</value></data>
   <data name="读取或验证失败" xml:space="preserve"><value>读取或验证失败</value></data>
   <data name="按异常算法筛选" xml:space="preserve"><value>按异常算法筛选</value></data>
@@ -1572,4 +1640,42 @@
   <data name="{0}  ·  算法调用 {1:F1} ms" xml:space="preserve"><value>{0}  ·  算法调用 {1:F1} ms</value></data>
   <data name="搜索文件名或路径" xml:space="preserve"><value>搜索文件名或路径</value></data>
   <data name="当前为缓存图像，磁盘文件缺失或版本不符，无法上传。" xml:space="preserve"><value>当前为缓存图像，磁盘文件缺失或版本不符，无法上传。</value></data>
+  <data name="复制来源" xml:space="preserve"><value>复制来源</value></data>
+  <data name="空白组（不复制）" xml:space="preserve"><value>空白组（不复制）</value></data>
+  <data name="复制步骤和参数。新组可独立调整，流程模板仍与原组共用。" xml:space="preserve"><value>复制步骤和参数。新组可独立调整，流程模板仍与原组共用。</value></data>
+  <data name="尚未添加解析映射" xml:space="preserve"><value>尚未添加解析映射</value></data>
+  <data name="新增映射" xml:space="preserve"><value>新增映射</value></data>
+  <data name="删除映射" xml:space="preserve"><value>删除映射</value></data>
+  <data name="按流程模板指定解析方案，当前组的配置优先。" xml:space="preserve"><value>按流程模板指定解析方案，当前组的配置优先。</value></data>
+  <data name="从当前组复制" xml:space="preserve"><value>从当前组复制</value></data>
+  <data name="每个模板复制首个可用的解析方案，保留已有映射。" xml:space="preserve"><value>每个模板复制首个可用的解析方案，保留已有映射。</value></data>
+  <data name="没有可新增的映射。已有映射会保留，空流程和不可用的处理类型会跳过。" xml:space="preserve"><value>没有可新增的映射。已有映射会保留，空流程和不可用的处理类型会跳过。</value></data>
+  <data name="已新增 {0} 条映射。" xml:space="preserve"><value>已新增 {0} 条映射。</value></data>
+  <data name="已新增 {0} 条映射，跳过 {1} 个重复或无可用解析的步骤。" xml:space="preserve"><value>已新增 {0} 条映射，跳过 {1} 个重复或无可用解析的步骤。</value></data>
+  <data name="当前插件" xml:space="preserve"><value>当前插件</value></data>
+  <data name="无法写入剪贴板，请稍后重试。" xml:space="preserve"><value>无法写入剪贴板，请稍后重试。</value></data>
+  <data name="VID 测量" xml:space="preserve"><value>VID 测量</value></data>
+  <data name="JSON MeasureVID 与 LUX T0001 共用以下参数。" xml:space="preserve"><value>JSON MeasureVID 与 LUX T0001 共用以下参数。</value></data>
+  <data name="相机" xml:space="preserve"><value>相机</value></data>
+  <data name="测量方式" xml:space="preserve"><value>测量方式</value></data>
+  <data name="输出单位" xml:space="preserve"><value>输出单位</value></data>
+  <data name="下限" xml:space="preserve"><value>下限</value></data>
+  <data name="上限" xml:space="preserve"><value>上限</value></data>
+  <data name="切换单位后请核对上下限。填 0 可关闭对应限值。" xml:space="preserve"><value>切换单位后请核对上下限。填 0 可关闭对应限值。</value></data>
+  <data name="屈光度修正" xml:space="preserve"><value>屈光度修正</value></data>
+  <data name="修正系数 K" xml:space="preserve"><value>修正系数 K</value></data>
+  <data name="修正偏移 B (D)" xml:space="preserve"><value>修正偏移 B (D)</value></data>
+  <data name="修正值 (D) = 1000 ÷ 原始距离 (mm) × K + B" xml:space="preserve"><value>修正值 (D) = 1000 ÷ 原始距离 (mm) × K + B</value></data>
+  <data name="LUX 协议设备号" xml:space="preserve"><value>LUX 协议设备号</value></data>
+  <data name="设备号用于 LUX 文本回包的前缀，例如 H03。" xml:space="preserve"><value>设备号用于 LUX 文本回包的前缀，例如 H03。</value></data>
+  <data name="设备指令" xml:space="preserve"><value>设备指令</value></data>
+  <data name="光通量" xml:space="preserve"><value>光通量</value></data>
+  <data name="设备指令不会自动打开检测窗口。" xml:space="preserve"><value>设备指令不会自动打开检测窗口。</value></data>
+  <data name="保存失败：{0}" xml:space="preserve"><value>保存失败：{0}</value></data>
+  <data name="自动聚焦" xml:space="preserve"><value>自动聚焦</value></data>
+  <data name="直接获取位置" xml:space="preserve"><value>直接获取位置</value></data>
+  <data name="微聚焦" xml:space="preserve"><value>微聚焦</value></data>
+  <data name="屈光度 (D)" xml:space="preserve"><value>屈光度 (D)</value></data>
+  <data name="默认（第一台相机）" xml:space="preserve"><value>默认（第一台相机）</value></data>
+  <data name="默认（第一台：{0}）" xml:space="preserve"><value>默认（第一台：{0}）</value></data>
 </root>
