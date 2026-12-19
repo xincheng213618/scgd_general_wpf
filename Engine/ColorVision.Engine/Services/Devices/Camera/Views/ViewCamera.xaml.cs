@@ -501,9 +501,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             GenericQueryWindow.ShowFor(genericQuery, new()
             {
                 Title = Properties.Resources.Camera,
-                QuickFields = [nameof(MeasureResultImgModel.BatchId), nameof(MeasureResultImgModel.DeviceCode)],
-                PreviewFields = [nameof(MeasureResultImgModel.Id), nameof(MeasureResultImgModel.BatchId), nameof(MeasureResultImgModel.DeviceCode),
-                    nameof(MeasureResultImgModel.ZIndex), nameof(MeasureResultImgModel.ResultCode), nameof(MeasureResultImgModel.CreateDate)]
+                QuickFields = [nameof(MeasureResultImgModel.BatchId), nameof(MeasureResultImgModel.DeviceCode)]
             });
         }
 

@@ -178,6 +178,149 @@ public sealed class SpectrumHistoryQueryTests
         }
     });
 
+    [Fact]
+    public Task AdvancedHistoryReadsOnlySummariesThenCoalescesRequestedRowsAfterDialogCloses() => WithAdvancedHistory(async view =>
+    {
+        int reads = 0;
+        view.Device.ResultDatabaseEndpoint = new MySqlConnectedEndpoint(_ => true, () =>
+        {
+            var db = OpenAdvancedHistory(4001);
+            db.Aop.OnLogExecuting = (sql, _) =>
+            {
+                if (sql.StartsWith("SELECT", StringComparison.OrdinalIgnoreCase)) Interlocked.Increment(ref reads);
+            };
+            return db;
+        });
+        var changes = new List<System.Collections.Specialized.NotifyCollectionChangedAction>();
+        view.ViewResults.CollectionChanged += (_, e) => changes.Add(e.Action);
+        using (var query = view.CreateAdvancedHistoryQuery())
+        {
+            query.QueryConfig.Count = 4000;
+            await query.QueryDBAsync(CancellationToken.None).WaitAsync(Deadline);
+            Assert.DoesNotMatch(@"(?i)\b(fPL|fRi|cie_data_ex|params)\b", query.Sql);
+        }
+
+        Assert.Equal(System.Collections.Specialized.NotifyCollectionChangedAction.Reset, Assert.Single(changes));
+        Assert.Equal(4000, view.ViewResults.Count);
+        var first = view.ViewResults[0];
+        var last = view.ViewResults[^1];
+        Assert.Equal(4001, first.Id);
+        Assert.Equal(2, last.Id);
+        Assert.Equal(2, last.BatchID);
+        Assert.True(await view.EnsureHistoryDetailsAsync([first]).WaitAsync(Deadline));
+        Assert.True(last.NeedsHistoryDetails);
+        Assert.Throws<InvalidOperationException>(() => last.CreateRawExportRecord(false));
+        var samples = last.SpectralDatas;
+        Assert.Empty(samples);
+        Assert.Equal(2, reads);
+        var load = view.EnsureHistoryDetailsAsync([last, view.ViewResults[^2]]);
+        var duplicate = view.EnsureHistoryDetailsAsync([last]);
+        Assert.True(await load.WaitAsync(Deadline));
+        Assert.True(await duplicate.WaitAsync(Deadline));
+        Assert.True(await view.EnsureHistoryDetailsAsync([last]));
+        Assert.Equal(3, reads);
+        Assert.Same(last, view.ViewResults[^1]);
+        Assert.Equal(new float[] { 1, -.5f, .25f }, last.CreateRawExportRecord(false).Samples);
+        Assert.Same(samples, last.SpectralDatas);
+        Assert.Equal(0, last.SpectralDatas[1].RelativeSpectrum);
+        Assert.Equal(-1, last.SpectralDatas[1].AbsoluteSpectrum);
+        Assert.Equal(42, last.fCIEx);
+        Assert.True(view.ViewResults[100].NeedsHistoryDetails);
+
+        var broken = view.ViewResults[^3];
+        var valid = view.ViewResults[^4];
+        Assert.False(await view.EnsureHistoryDetailsAsync([broken, valid]).WaitAsync(Deadline));
+        Assert.NotNull(broken.HistoryDetailError);
+        Assert.True(broken.NeedsHistoryDetails);
+        Assert.Equal(last.fPL, valid.fPL);
+        Assert.Single(changes);
+    });
+
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task LateDetailsCannotPopulateClearedOrReboundHistory(bool changeSource) => WithAdvancedHistory(async view =>
+    {
+        var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        int opens = 0;
+        view.Device.ResultDatabaseEndpoint = new MySqlConnectedEndpoint(_ => true, () =>
+        {
+            if (Interlocked.Increment(ref opens) == 3)
+            {
+                Assert.False(view.Dispatcher.CheckAccess());
+                started.SetResult();
+                release.Task.WaitAsync(Deadline).GetAwaiter().GetResult();
+            }
+            return OpenAdvancedHistory(8);
+        });
+        using var query = view.CreateAdvancedHistoryQuery();
+        query.AddPropertyInfo(typeof(SpectumResultEntity).GetProperty(nameof(SpectumResultEntity.BatchId))!);
+        Assert.Single(query.QueryConditions).InputText = "5";
+        await query.QueryDBAsync(CancellationToken.None).WaitAsync(Deadline);
+        var row = Assert.Single(view.ViewResults);
+        Assert.Equal(5, row.Id);
+        var load = view.EnsureHistoryDetailsAsync([row]);
+        try
+        {
+            await started.Task.WaitAsync(Deadline);
+            if (changeSource)
+                view.Device.ResultDatabaseEndpoint = new MySqlConnectedEndpoint(_ => true,
+                    () => throw new InvalidOperationException("Must not follow the device to a new database."));
+            else
+                view.Clear();
+        }
+        finally { release.TrySetResult(); }
+        Assert.False(await load.WaitAsync(Deadline));
+        Assert.True(row.NeedsHistoryDetails);
+        if (changeSource) Assert.Same(row, Assert.Single(view.ViewResults));
+        else Assert.Empty(view.ViewResults);
+    });
+
+    private static Task WithAdvancedHistory(Func<ViewSpectrum, Task> test) => WpfTestHost.Invoke(async () =>
+    {
+        IConfigService previous = ConfigService.Instance;
+        List<ResourceDictionary> dictionaries = [];
+        try
+        {
+            TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
+            foreach (string uri in ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase))
+            {
+                var dictionary = new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) };
+                dictionaries.Add(dictionary);
+                Application.Current.Resources.MergedDictionaries.Add(dictionary);
+            }
+            var device = (DeviceSpectrum)RuntimeHelpers.GetUninitializedObject(typeof(DeviceSpectrum));
+            device.SysResourceModel = new SysResourceModel { Id = 1, Code = "spec_unit" };
+            device.Config = new ConfigSpectrum { Code = "spec_unit" };
+            using var view = new ViewSpectrum(device);
+            await test(view);
+        }
+        finally
+        {
+            foreach (var dictionary in dictionaries) Application.Current.Resources.MergedDictionaries.Remove(dictionary);
+            TestEnvironment.SetConfig(previous);
+        }
+    });
+
+    private static SqlSugarClient OpenAdvancedHistory(int count)
+    {
+        var db = new SqlSugarClient(new ConnectionConfig
+        {
+            DbType = DbType.Sqlite, ConnectionString = "Data Source=:memory:", IsAutoCloseConnection = false,
+            InitKeyType = InitKeyType.Attribute,
+        });
+        db.CodeFirst.InitTables<SpectumResultEntity>();
+        db.Ado.ExecuteCommand("""
+            WITH RECURSIVE seq(x) AS (SELECT 1 UNION ALL SELECT x+1 FROM seq WHERE x<@count)
+            INSERT INTO t_scgd_measure_result_spectrometer
+                (id,data_type,device_code,batch_id,create_date,fPL,fSpect1,fSpect2,fInterval,fPlambda,cie_data_ex)
+            SELECT x,0,'spec_unit',x,'2026-12-19 06:41:19',CASE WHEN x=4 THEN '[bad' ELSE '[1,-0.5,0.25]' END,
+                500,502,1,2,'{"fCIEx":42}' FROM seq
+            """, new { count });
+        return db;
+    }
+
     private static SqlSugarClient OpenHistory(string? samples = null, string? code = null)
     {
         var db = new SqlSugarClient(new ConnectionConfig

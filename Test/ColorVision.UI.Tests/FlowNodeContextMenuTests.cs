@@ -36,8 +36,11 @@ public sealed class FlowNodeContextMenuTests
                 Assert.Equal(4, pg.Items.OfType<MenuItem>().Count());
                 Assert.DoesNotContain(creationMenu.Items.OfType<MenuItem>(), item => Equals(item.Header, "PG"));
                 MenuItem templateSensor = Assert.Single(sensor.Items.OfType<MenuItem>(), item => Equals(item.Header, "通用传感器-模板"));
+                MenuItem commonSensor = Assert.Single(sensor.Items.OfType<MenuItem>(), item => Equals(item.Header, "通用传感器"));
                 templateSensor.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
                 Assert.IsType<FlowEngineLib.TempCommonSensorNode>(Assert.Single(editor.Nodes.Cast<STNode>()));
+                commonSensor.RaiseEvent(new RoutedEventArgs(MenuItem.ClickEvent));
+                Assert.Single(editor.Nodes.OfType<FlowEngineLib.CommonSensorNode>());
             }
             finally { CultureInfo.CurrentUICulture = previousCulture; }
         });

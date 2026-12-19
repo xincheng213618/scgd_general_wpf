@@ -308,9 +308,7 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
                     GenericQueryWindow.ShowFor(query, new()
                     {
                         Title = $"{Properties.Resources.ServiceType_Calibration} · {Device.Code}",
-                        QuickFields = [nameof(MeasureResultImgModel.BatchId), nameof(MeasureResultImgModel.ZIndex)],
-                        PreviewFields = [nameof(MeasureResultImgModel.Id), nameof(MeasureResultImgModel.BatchId), nameof(MeasureResultImgModel.ZIndex),
-                            nameof(MeasureResultImgModel.DeviceCode), nameof(MeasureResultImgModel.ResultCode), nameof(MeasureResultImgModel.CreateDate)]
+                        QuickFields = [nameof(MeasureResultImgModel.BatchId), nameof(MeasureResultImgModel.ZIndex)]
                     });
                 }
                 finally { finishQuery(); }

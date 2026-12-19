@@ -37,6 +37,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 : session.GetMessages(scopeRecord);
 
             InitializeComponent();
+            MessagePanes.StartWithSecondary = selectedMessageId.HasValue;
             ConfigureScope();
             InitializeFilters();
             ApplyFilter();
@@ -46,12 +47,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
 
         private void ConfigureScope()
         {
-            string serialNumber = string.IsNullOrWhiteSpace(_session.SerialNumber)
-                ? "—"
-                : _session.SerialNumber;
             if (_scopeRecord == null)
             {
-                PageScopeText.Text = EngineLocalization.Format($"Batch {_session.BatchId} · SN {serialNumber} · 本次运行的全部消息");
                 NodeScopePanel.Visibility = Visibility.Collapsed;
                 OverviewFilterPanel.Visibility = Visibility.Visible;
                 TotalMetricLabelText.Text = EngineLocalization.Get("本运行消息");
@@ -60,14 +57,12 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             }
 
             string nodeName = GetNodeDisplayName(_scopeRecord);
-            PageScopeText.Text =
-                $"Batch {_scopeRecord.BatchId} · {nodeName} · {_scopeRecord.StartTime:yyyy/MM/dd HH:mm:ss.fff}";
-            NodeScopeDescriptionText.Text = EngineLocalization.Format(
+            PageScopeText.Text = $"{nodeName} · {_scopeRecord.StartTime:yyyy/MM/dd HH:mm:ss.fff}";
+            NodeScopePanel.ToolTip = EngineLocalization.Format(
                 $"仅显示“{nodeName}”在 {_scopeRecord.StartTime:HH:mm:ss.fff} 开始的这一次执行所关联的消息。作用域由节点执行记录确定，不会混入同名节点的其他批次或其他执行。");
             NodeScopePanel.Visibility = Visibility.Visible;
             OverviewFilterPanel.Visibility = Visibility.Collapsed;
             TotalMetricLabelText.Text = EngineLocalization.Get("本次节点执行");
-            FilteredMetricLabelText.Text = EngineLocalization.Get("固定范围消息");
         }
 
         private void InitializeFilters()
@@ -139,6 +134,13 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             MessageListView.ScrollIntoView(MessageListView.SelectedItem);
         }
 
+        private void MessageListView_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            // A link may open the details tab before the virtualized list has a viewport.
+            if (e.HeightChanged && MessageListView.SelectedItem != null)
+                MessageListView.ScrollIntoView(MessageListView.SelectedItem);
+        }
+
         private void UpdateStatistics(FlowMessageListProjection projection)
         {
             const int limit = FlowMessageListProjection.MaximumDisplayedMessages;
@@ -147,11 +149,11 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             IssueMessageCountText.Text = projection.IssueCount.ToString("N0");
             FilteredMessageCountText.Text = matchingCount.ToString("N0");
             DisplayedMessageCountText.Text = projection.DisplayedMessages.Count.ToString("N0");
-            ListScopeSummaryText.Text = matchingCount == _sourceMessages.Count
-                ? EngineLocalization.Format($"{matchingCount:N0} 条")
-                : EngineLocalization.Format($"{matchingCount:N0} / {_sourceMessages.Count:N0} 条");
+            IssueMessageCountText.SetResourceReference(TextBlock.ForegroundProperty, projection.IssueCount > 0 ? "AnalysisFailure" : "GlobalTextBrush");
 
             bool isLimited = matchingCount > limit;
+            MatchedCount.Visibility = matchingCount == _sourceMessages.Count ? Visibility.Collapsed : Visibility.Visible;
+            DisplayedCount.Visibility = isLimited ? Visibility.Visible : Visibility.Collapsed;
             LimitNoticePanel.Visibility = isLimited ? Visibility.Visible : Visibility.Collapsed;
             LimitNoticeText.Text = isLimited
                 ? EngineLocalization.Format($"为保证界面流畅，列表最多显示 {limit:N0} 条。当前筛选完整匹配 {matchingCount:N0} 条，上方统计仍基于完整数据。")
@@ -217,12 +219,12 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 $"{nodeName} · {message.SendTime:yyyy/MM/dd HH:mm:ss.fff} · {GetStateDisplayText(message.State)} · {elapsed}";
 
             var statusParts = new List<string>();
-            if (!string.IsNullOrWhiteSpace(message.MsgId))
-                statusParts.Add($"MsgId {message.MsgId}");
-            if (message.StatusCode.HasValue)
-                statusParts.Add(EngineLocalization.Format($"状态码 {message.StatusCode.Value}"));
             if (!string.IsNullOrWhiteSpace(message.StatusMessage))
                 statusParts.Add(message.StatusMessage);
+            if (message.StatusCode.HasValue)
+                statusParts.Add(EngineLocalization.Format($"状态码 {message.StatusCode.Value}"));
+            if (!string.IsNullOrWhiteSpace(message.MsgId))
+                statusParts.Add($"MsgId {message.MsgId}");
             SelectedMessageStatusText.Text = statusParts.Count == 0
                 ? EngineLocalization.Get("未记录额外状态信息")
                 : string.Join(" · ", statusParts);

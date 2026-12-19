@@ -22322,11 +22322,11 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 更新流程节点 的本地化字符串。
+        ///   查找类似 暂无备份文件 的本地化字符串。
         /// </summary>
-        public static string 更新流程节点 {
+        public static string 暂无备份文件 {
             get {
-                return ResourceManager.GetString("更新流程节点", resourceCulture);
+                return ResourceManager.GetString("暂无备份文件", resourceCulture);
             }
         }
         

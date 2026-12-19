@@ -348,11 +348,9 @@
   <data name="DB_RunHint" xml:space="preserve"><value>Enter 查詢，Ctrl+Enter 查詢並返回清單</value></data>
   <data name="DB_BackToResults" xml:space="preserve"><value>返回清單</value></data>
   <data name="DB_ResultSummary" xml:space="preserve"><value>已傳回 {0} 筆</value></data>
-  <data name="DB_PreviewLimit" xml:space="preserve"><value>預覽前 {0} 筆</value></data>
   <data name="DB_LimitReached" xml:space="preserve"><value>已達上限</value></data>
   <data name="DB_NoMatches" xml:space="preserve"><value>沒有符合條件的記錄，請放寬日期或移除部分條件。</value></data>
   <data name="DB_PreviousResults" xml:space="preserve"><value>條件已改，顯示上次結果</value></data>
-  <data name="DB_ResultPreview" xml:space="preserve"><value>查詢結果預覽</value></data>
   <data name="DB_SqlHint" xml:space="preserve"><value>檢視上次查詢的 SQL</value></data>
   <data name="DB_Restored" xml:space="preserve"><value>已載入條件，按 Enter 查詢</value></data>
   <data name="DB_FieldDeviceCode" xml:space="preserve"><value>裝置編碼</value></data>

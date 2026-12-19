@@ -132,7 +132,7 @@
                     <RowDefinition Height="Auto"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <DockPanel Margin="0,0,0,5">
+                <DockPanel>
                     <ToggleButton x:Name="SqlToggle" DockPanel.Dock="Right" Style="{DynamicResource CV.Button.ToolbarToggle}"
                                   Width="46" Content="SQL" ToolTip="{x:Static properties:Resources.DB_SqlHint}"
                                   Checked="SqlToggle_Changed" Unchecked="SqlToggle_Changed"/>
@@ -142,26 +142,9 @@
                     <TextBlock x:Name="ResultSummary" FontWeight="SemiBold" VerticalAlignment="Center"
                                TextTrimming="CharacterEllipsis" AutomationProperties.LiveSetting="Polite"/>
                 </DockPanel>
-                <ListView x:Name="PreviewList" Grid.Row="1" MaxHeight="182" Margin="0" Padding="0"
-                          ItemContainerStyle="{DynamicResource ListViewItemBaseStyle.Small}" SizeChanged="PreviewList_SizeChanged"
-                          SelectionMode="Single" BorderThickness="1" BorderBrush="{DynamicResource CV.Border.Control}"
-                          Background="{DynamicResource CV.Surface.Window}" Foreground="{DynamicResource CV.Text.Primary}"
-                          ScrollViewer.HorizontalScrollBarVisibility="Auto" ScrollViewer.VerticalScrollBarVisibility="Auto"
-                          AutomationProperties.Name="{x:Static properties:Resources.DB_ResultPreview}">
-                    <ListView.Resources>
-                        <Style TargetType="TextBlock">
-                            <Setter Property="TextTrimming" Value="CharacterEllipsis"/>
-                            <Setter Property="ToolTip" Value="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-                        </Style>
-                    </ListView.Resources>
-                    <ListView.View>
-                        <GridView x:Name="PreviewColumns" AllowsColumnReorder="False"
-                                  ColumnHeaderContainerStyle="{DynamicResource CV.Results.ColumnHeader}"/>
-                    </ListView.View>
-                </ListView>
-                <TextBlock x:Name="EmptyResults" Grid.Row="1" Text="{x:Static properties:Resources.DB_NoMatches}"
+                <TextBlock x:Name="EmptyResults" Grid.Row="1" Visibility="Collapsed" Text="{x:Static properties:Resources.DB_NoMatches}"
                            Foreground="{DynamicResource CV.Text.Secondary}" TextWrapping="Wrap" Margin="0,6,0,9"/>
-                <TextBox x:Name="SqlText" Grid.Row="1" Visibility="Collapsed" IsReadOnly="True" TextWrapping="Wrap"
+                <TextBox x:Name="SqlText" Grid.Row="1" Margin="0,6,0,0" Visibility="Collapsed" IsReadOnly="True" TextWrapping="Wrap"
                          VerticalScrollBarVisibility="Auto" MaxHeight="122" Padding="8" AutomationProperties.Name="SQL"/>
             </Grid>
         </Border>

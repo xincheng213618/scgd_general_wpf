@@ -25,7 +25,7 @@ internal partial class FlowNodeComparisonPage : Page
         _record = record;
         _back = back;
         InitializeComponent();
-        TitleText.Text = EngineLocalization.Format($"{record.NodeName} · 跨批次比对");
+        TitleText.Text = string.IsNullOrWhiteSpace(record.NodeName) ? EngineLocalization.Get("未知节点") : record.NodeName;
         HintText.Text = EngineLocalization.Get("正在加载同流程、同节点的消息…");
     }
 

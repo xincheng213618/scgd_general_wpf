@@ -3,8 +3,8 @@ knowledge_id: "engine.sensor-device"
 knowledge_type: "topic"
 status: "current"
 summary: "本地 TCP/串口通用指令设备、回包分帧、模板持久化、流程模板执行、连接与取消。"
-aliases: ["本地通用传感器", "通用传感器模板", "通用传感器 PG 基础模板", "控制器TCP指令", "LocalSensorNode"]
-code_paths: ["Engine/ColorVision.Engine/Services/Devices/Sensor", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalSensorNode.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Sensor/TempCommonSensorNode.cs"]
+aliases: ["本地通用传感器", "通用传感器模板", "通用传感器 PG 基础模板", "控制器TCP指令", "LocalSensorNode", "CommonSensorNode", "TempCommonSensorNode"]
+code_paths: ["Engine/ColorVision.Engine/Services/Devices/Sensor", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalSensorNode.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/Compatibility/Sensor", "Engine/FlowEngineLib/CommSensorData.cs", "Engine/FlowEngineLib/TempCommSensorData.cs"]
 related: ["engine.devices", "engine.pg-device", "engine.mqtt", "flow.runtime", "ui.database", "ui.property-grid"]
 ---
 
@@ -24,7 +24,7 @@ related: ["engine.devices", "engine.pg-device", "engine.mqtt", "flow.runtime", "
 
 传感器面板上的齿轮与属性页“修改配置”打开同一个单页窗口，无需管理员权限。窗口高度随连接模式调整。名称、连接方式、地址和端口由 `ConfigSensor` 保存，服务模式另显示 SN 和自动连接。网口可输入 IP、主机名或 IPv6 和端口，串口可选择串口号和波特率。“使用本地传感器”和连接超时由 `DisplaySensorConfig` 保存，数据位、校验位、停止位、DTR/RTS 仅在本地串口模式显示。
 
-窗口编辑两个对象的副本，取消不修改当前配置；本地参数校验通过后，确定才写回，保留原对象及订阅者。本地开关和本机连接参数通过 `DisplayConfigManager` 保存，设备参数沿原链路写入资源数据库。只改本机选项时，仅保存本机配置，服务继续运行。两类参数都有改动时先保存本机配置，再保存设备资源。“使用本地传感器”默认开启；新配置及缺少 `UseLocalSensor` 字段的旧配置使用本地，已明确保存的开启或关闭值继续保留，用户可手动关闭以使用服务通信。`DeviceSensor.Local.cs` 负责入口和状态，`LocalSensorSession` 持有单一连接并串行执行整组模板。切换开关只影响下一次打开，当前连接要先关闭。设备面板仍显式管理连接；流程中的 `LocalSensorNode` 及启用本地模式的 `TempCommonSensorNode`在执行指令前检查连接，未连接时尝试打开。连接超时取本机显示设置的 `ConnectTimeout`（默认 3000 ms），属于建立连接阶段；发送及回包共用模板 `Timeout`，结点不再另设本地操作超时。模板 `Delay` 是每条指令成功后的等待，排队与延时仍可被关闭或流程停止取消。地址、端口或波特率仍取原设备配置，本地打开时将它们与本机的数据位、校验位、停止位、DTR/RTS 设置合成连接快照。
+窗口编辑两个对象的副本，取消不修改当前配置；本地参数校验通过后，确定才写回，保留原对象及订阅者。本地开关和本机连接参数通过 `DisplayConfigManager` 保存，设备参数沿原链路写入资源数据库。只改本机选项时，仅保存本机配置，服务继续运行。两类参数都有改动时先保存本机配置，再保存设备资源。“使用本地传感器”默认开启；新配置及缺少 `UseLocalSensor` 字段的旧配置使用本地，已明确保存的开启或关闭值继续保留，用户可手动关闭以使用服务通信。`DeviceSensor.Local.cs` 负责入口和状态，`LocalSensorSession` 持有单一连接并串行执行整组模板。切换开关只影响下一次打开，当前连接要先关闭。设备面板仍显式管理连接；流程中走本地模式的传感器节点在执行指令前检查连接，未连接时尝试打开。连接超时取本机显示设置的 `ConnectTimeout`（默认 3000 ms），属于建立连接阶段；发送及回包共用模板 `Timeout`，结点不再另设本地操作超时。模板 `Delay` 是每条指令成功后的等待，排队与延时仍可被关闭或流程停止取消。地址、端口或波特率仍取原设备配置，本地打开时将它们与本机的数据位、校验位、停止位、DTR/RTS 设置合成连接快照。
 
 创建设备时可指定传感器类型，默认值为 `Sensor.Default`。连接配置窗口不显示或更改 `ConfigSensor.Category`，打开时无需查询类型字典。历史设备仍按原类型通信，空白类型不能提交。
 
@@ -34,11 +34,16 @@ related: ["engine.devices", "engine.pg-device", "engine.mqtt", "flow.runtime", "
 
 ## 流程节点与旧流程兼容
 
-“本地通用传感器”（`LocalSensorNode`）按设备代码和参数模板执行。“通用传感器-模板”（`TempCommonSensorNode`）在设备启用本地模式时转到同一会话，跳过原节点的等待超时。远程模式通过 MQTT 执行模板。
+“传感器”菜单提供两种节点。旧流程按各自的模型标识加载，保留设备代码、参数、忽略错误设置和连线。
+
+- “通用传感器”（`CommonSensorNode`）在指令类型为 `Hex` 或 `Ascii` 且发送指令非空时，优先执行节点内的指令，沿用 100 ms 超时、`RetryCount = 2` 和 0 ms 延时。否则使用参数模板。
+- “通用传感器-模板”（`TempCommonSensorNode`）只执行参数模板。核查旧流程时按保存的节点类型区分两者，单凭模板名或 `ExecCmd` 无法判断。
+
+以上两个节点按设备设置选择本地会话或 MQTT 服务。本地执行使用指令自身的超时。“本地设备 → 本地通用传感器”（`LocalSensorNode`）只在本地按设备代码和参数模板执行。
 
 本地自动连接失败时节点失败，不发送指令。通信失败后本次执行不自动重连或重发，下次执行可重新连接。传感器与光谱仪可以同时使用。流程结束时共享的 `FlowRuntimeResources.StopToken` 取消正在进行的传感器操作，包括自动连接。
 
-旧流程中的“通用传感器”和“通用传感器-指令”显示为缺失节点。运行前请将指令、编码、预期回包、超时、重试和延时转入传感器模板，换用上述节点并核对连线。设备 API 仍支持单独发送指令。
+旧流程中的独立节点“通用传感器-指令”（`RealCommonSensorNode`）仍显示为缺失节点。运行前请将指令、编码、预期回包、超时、重试和延时转入传感器模板，换用上述节点并核对连线。设备 API 仍支持单独发送指令。
 
 PG 控制组位于“传感器 → PG”。PG 资源开启“使用本地 PG”后仍可使用这些节点，连接和端点互斥见 [PG 设备](./pg-device.md#本地运行和连接归属)。
 

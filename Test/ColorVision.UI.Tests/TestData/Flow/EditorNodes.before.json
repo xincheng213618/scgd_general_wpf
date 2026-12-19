@@ -146,6 +146,17 @@
     "menu": "07 传感器"
   },
   {
+    "type": "FlowEngineLib.CommonSensorNode",
+    "request": {
+      "Cmd": null,
+      "TemplateParam": {
+        "ID": -1,
+        "Name": "fixture-TempName"
+      }
+    },
+    "menu": "07 传感器"
+  },
+  {
     "type": "FlowEngineLib.CVCameraNode",
     "request": {
       "CV2LVChannel": -1,

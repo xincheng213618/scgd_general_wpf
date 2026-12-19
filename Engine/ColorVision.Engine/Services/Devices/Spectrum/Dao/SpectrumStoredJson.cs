@@ -11,8 +11,18 @@ internal static class SpectrumStoredJson
     internal static float[]? ReadSamples(string? json)
     {
         if (string.IsNullOrWhiteSpace(json)) return null;
-        if (JsonConvert.DefaultSettings != null || json.AsSpan().TrimStart()[0] != '[')
-            return Read<float[]>(json);
+        if (JsonConvert.DefaultSettings != null) return Read<float[]>(json);
+
+        // Older ORM rows wrap the array in a JSON string. Unwrap only the string
+        // so the numeric reader below does not allocate a JToken for every sample.
+        while (json.AsSpan().TrimStart()[0] == '"')
+        {
+            var wrapper = JToken.Parse(json);
+            if (wrapper.Type != JTokenType.String) return wrapper.ToObject<float[]>();
+            json = wrapper.Value<string>();
+            if (string.IsNullOrWhiteSpace(json)) return null;
+        }
+        if (json.AsSpan().TrimStart()[0] != '[') return Read<float[]>(json);
 
         using var text = new StringReader(json);
         using var reader = new JsonTextReader(text);

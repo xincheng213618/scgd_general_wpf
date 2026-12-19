@@ -51,8 +51,10 @@ namespace ColorVision.Database
         public MysqlBack(string filePath)
         {
             FilePath = filePath;
-            Name = Path.GetFileName(filePath);
-            CreationTime = File.GetCreationTime(filePath);
+            var file = new FileInfo(filePath);
+            Name = file.Name;
+            CreationTime = file.CreationTime;
+            FileSizeDisplay = file.Exists ? MemorySize.MemorySizeText(file.Length) : "—";
             RestoreCommand = new RelayCommand(a => Restore());
             SelectCommand = new RelayCommand(a => Select());
 
@@ -61,7 +63,7 @@ namespace ColorVision.Database
             ContextMenu.Items.Add(new MenuItem() { Header = EngineLocalization.Get("复制"), Command = ApplicationCommands.Copy });
             ContextMenu.Items.Add(new MenuItem() { Header = EngineLocalization.Get("删除"), Command = ApplicationCommands.Delete });
             ContextMenu.Items.Add(new MenuItem() { Header = EngineLocalization.Get("还原"), Command = RestoreCommand });
-            ContextMenu.Items.Add(new MenuItem() { Header = EngineLocalization.Get("选中"), Command = SelectCommand });
+            ContextMenu.Items.Add(new MenuItem() { Header = EngineLocalization.Get("在文件夹中显示"), Command = SelectCommand });
 
         }
 
@@ -84,6 +86,7 @@ namespace ColorVision.Database
         private DateTime _CreationTime;
 
         public string CreationTimeDisplay => CreationTime.ToString("yyyy-MM-dd HH:mm:ss");
+        public string FileSizeDisplay { get; }
 
     }
 
@@ -604,12 +607,6 @@ namespace ColorVision.Database
                     databaseImported = true;
                     Report("导入数据库", "SQL 数据导入完成", 65);
 
-                    currentStage = "更新流程节点";
-                    Report(currentStage, "将恢复的流程节点标识更新为当前版本", 67);
-                    await Task.Run(() => MySqlDatabaseMaintenanceService.UpdateRestoredFlowNodes(
-                        config,
-                        message => Report("更新流程节点", message, 70))).ConfigureAwait(false);
-
                     currentStage = "同步服务配置";
                     Report("同步服务配置", "同步注册中心、x64 主服务和 dev 主服务的 MySql.config", 72);
                     IReadOnlyList<string> synchronizedFiles = await Task.Run(() =>
@@ -630,7 +627,7 @@ namespace ColorVision.Database
                         throw new InvalidOperationException($"{ColorVision.Engine.Properties.Resources.Engine_Msg_ServiceRestartFailed} {response.Message}");
 
                     Report("重启服务", response.Message, 96);
-                    progressWindow?.Complete(true, "SQL 恢复、流程节点更新、服务配置同步及注册中心重启均已完成。可检查上方详情，然后重启 ColorVision。 ");
+                    progressWindow?.Complete(true, "SQL 恢复、服务配置同步及注册中心重启均已完成。可检查上方详情，然后重启 ColorVision。");
                 }
                 catch (Exception ex)
                 {
@@ -1461,9 +1458,7 @@ namespace ColorVision.Database
         private static string RestoreMysqlCore(string backupFile)
         {
             MySqlConfig config = MySqlDatabaseMaintenanceService.CloneConfig(MySqlSetting.Instance.MySqlConfig, MySqlSetting.Instance.MySqlConfig.Database);
-            string restoredFile = RestoreMysqlCoreAsync(backupFile, config).GetAwaiter().GetResult();
-            MySqlDatabaseMaintenanceService.UpdateRestoredFlowNodes(config, message => log.Info(message));
-            return restoredFile;
+            return RestoreMysqlCoreAsync(backupFile, config).GetAwaiter().GetResult();
         }
 
         private static Task<string> RestoreMysqlCoreAsync(string backupFile, MySqlConfig config)

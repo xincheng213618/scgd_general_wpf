@@ -80,6 +80,8 @@
                                 <Path Style="{StaticResource CV.Results.ActionGlyph}"
                                       Data="{StaticResource CV.Results.FilterGlyphGeometry}"/>
                             </Button>
+                            <TextBlock x:Name="HistoryStatus" Margin="10,0,0,0" VerticalAlignment="Center"
+                                       Foreground="{DynamicResource CV.Text.Secondary}" AutomationProperties.LiveSetting="Polite"/>
                         </WrapPanel>
                         <StackPanel Grid.Column="1" Orientation="Horizontal" VerticalAlignment="Center">
                             <Button Style="{StaticResource CV.Results.Action}" Click="Button_Click" ToolTip="{x:Static properties:Resources.ExportCSV}">
@@ -112,7 +114,8 @@
                     </Grid>
                 </Border>
 
-                <ListView Height="{Binding Config.Height}" Visibility="{Binding Config.IsShowListView, Converter={StaticResource SpectrumDataVisibility}}" Grid.Row="1" Padding="0"  Background="{DynamicResource CV.Surface.Window}" BorderThickness="0"  x:Name="listView1"  SelectionChanged="listView1_SelectionChanged" Style="{StaticResource ListView.Small}"  PreviewKeyDown="listView1_PreviewKeyDown" >
+                <ListView Height="{Binding Config.Height}" Visibility="{Binding Config.IsShowListView, Converter={StaticResource SpectrumDataVisibility}}" Grid.Row="1" Padding="0"  Background="{DynamicResource CV.Surface.Window}" BorderThickness="0"  x:Name="listView1"  SelectionChanged="listView1_SelectionChanged" Style="{StaticResource ListView.Small}" PreviewKeyDown="listView1_PreviewKeyDown"
+                          VirtualizingPanel.IsVirtualizing="True" ScrollViewer.CanContentScroll="True">
                     <ListView.Resources>
                         <ContextMenu x:Key="ItemContextMenu" Opened="ContextMenu_Opened"/>
                     </ListView.Resources>
@@ -120,6 +123,7 @@
                         <Style TargetType="{x:Type ListViewItem}" BasedOn="{StaticResource ListViewItemBaseStyle.Small}">
                             <Setter Property="Background" Value="Transparent"/>
                             <Setter Property="ContextMenu"><Setter.Value><ContextMenu/></Setter.Value></Setter>
+                            <EventSetter Event="Loaded" Handler="HistoryRow_Loaded"/>
                             <EventSetter Event="ContextMenuOpening" Handler="SpectrumResult_ContextMenuOpening"/>
                         </Style>
                     </ListView.ItemContainerStyle>
@@ -194,7 +198,7 @@
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn  Header="{x:Static properties:Resources.Blue}" >
+                            <GridViewColumn x:Name="BlueColumn" Header="{x:Static properties:Resources.Blue}">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate  DataType="{x:Type local:ViewResultSpectrum}">
                                         <TextBlock Text="{ Binding Blue}"/>
@@ -288,7 +292,7 @@
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn Header="{display:EngineLang Key='平均波长 (nm)'}">
+                            <GridViewColumn x:Name="MeanWavelengthColumn" Header="{display:EngineLang Key='平均波长 (nm)'}">
                                 <GridViewColumn.CellTemplate>
                                     <DataTemplate DataType="{x:Type local:ViewResultSpectrum}">
                                         <TextBlock Text="{Binding ColorRendering.MeanWavelength, StringFormat={}{0:F2}, TargetNullValue=—}" ToolTip="{Binding RenderingStatusText}" />

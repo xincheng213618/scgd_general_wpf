@@ -328,11 +328,9 @@
   <data name="DB_RunHint" xml:space="preserve"><value>Enter 查询，Ctrl+Enter 查询并返回列表</value></data>
   <data name="DB_BackToResults" xml:space="preserve"><value>返回列表</value></data>
   <data name="DB_ResultSummary" xml:space="preserve"><value>已返回 {0} 条</value></data>
-  <data name="DB_PreviewLimit" xml:space="preserve"><value>预览前 {0} 条</value></data>
   <data name="DB_LimitReached" xml:space="preserve"><value>已达上限</value></data>
   <data name="DB_NoMatches" xml:space="preserve"><value>没有符合条件的记录，试试放宽日期或移除部分条件。</value></data>
   <data name="DB_PreviousResults" xml:space="preserve"><value>条件已改，显示上次结果</value></data>
-  <data name="DB_ResultPreview" xml:space="preserve"><value>查询结果预览</value></data>
   <data name="DB_SqlHint" xml:space="preserve"><value>查看上次查询的 SQL</value></data>
   <data name="DB_Restored" xml:space="preserve"><value>已载入条件，按 Enter 查询</value></data>
   <data name="DB_FieldDeviceCode" xml:space="preserve"><value>设备编码</value></data>

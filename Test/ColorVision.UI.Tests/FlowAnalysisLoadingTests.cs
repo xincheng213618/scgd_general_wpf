@@ -42,7 +42,8 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
             };
             window.Show();
             PumpUntil(() => currentLoaded && !Field<bool>(window, "_isNavigationLoading"));
-            Assert.Equal(Visibility.Collapsed, Assert.IsType<Button>(window.FindName("DatabaseCleanupButton")).Visibility);
+            Assert.Equal(Visibility.Collapsed, Assert.IsType<Button>(window.FindName("MaintenanceButton")).Visibility);
+            Assert.Equal(Visibility.Collapsed, Assert.IsType<MenuItem>(window.FindName("DatabaseCleanupMenuItem")).Visibility);
             var incidents = Assert.IsType<Button>(window.FindName("IncidentRecordsButton"));
             Assert.Equal(Visibility.Collapsed, incidents.Visibility);
             incidents.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -54,7 +55,9 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
             var page = Assert.IsType<FlowExecutionOverviewPage>(frame.Content);
             PumpUntil(() => ((ContentControl)page.FindName("TimelineHost")).Content is ScottPlot.WPF.WpfPlot);
             var plot = (ScottPlot.WPF.WpfPlot)((ContentControl)page.FindName("TimelineHost")).Content;
-            Assert.True(plot.ActualWidth > 0 && plot.ActualHeight > 0);
+            var panes = (FlowAnalysisPanes)page.FindName("OverviewPanes");
+            if (panes.IsCompact) ((RadioButton)panes.Template.FindName("SecondaryTab", panes)).IsChecked = true;
+            PumpUntil(() => plot.ActualWidth > 0 && plot.ActualHeight > 0);
             var previous = (Button)window.FindName("PreviousSameFlowRunButton");
             Assert.True(previous.IsEnabled);
             previous.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
@@ -64,6 +67,112 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
             Assert.True(((Button)window.FindName("NextSameFlowRunButton")).IsEnabled);
         });
         Assert.Equal(before, File.ReadAllBytes(path));
+    }
+
+    [Fact]
+    public void CompactTimelineScrollsToLastNodeWithoutLosingTimeAxis()
+    {
+        string path = CreateDatabase();
+        using (var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = $"Data Source={path};Pooling=False", DbType = DbType.Sqlite }))
+        {
+            var first = db.Queryable<FlowNodeRecord>().Where(item => item.BatchId == 101).First();
+            db.Insertable(Enumerable.Range(1, 38).Select(i => new FlowNodeRecord
+            {
+                BatchId = first.BatchId, SerialNumber = first.SerialNumber, NodeId = $"step-{i}", NodeName = $"Step {i}",
+                StartTime = first.StartTime.AddMilliseconds(i * 20), EndTime = first.StartTime.AddMilliseconds(i * 20 + 10), ElapsedMs = 10,
+            }).ToList()).ExecuteCommand();
+        }
+
+        WithWindow(path, window =>
+        {
+            var frame = (Frame)window.FindName("AnalysisFrame");
+            window.Show();
+            window.Width = 800;
+            window.Height = 550;
+            PumpUntil(() => frame.Content is FlowExecutionOverviewPage && !Field<bool>(window, "_isNavigationLoading"));
+            var overview = Assert.IsType<FlowExecutionOverviewPage>(frame.Content);
+            var panes = (FlowAnalysisPanes)overview.FindName("OverviewPanes");
+            var scroll = (System.Windows.Controls.Primitives.ScrollBar)overview.FindName("TimelineScroll");
+            var host = (ContentControl)overview.FindName("TimelineHost");
+            ((RadioButton)panes.Template.FindName("SecondaryTab", panes)).IsChecked = true;
+            PumpUntil(() => scroll.IsVisible && scroll.Maximum > 0 && host.ActualHeight > 0);
+            var plot = Assert.IsType<ScottPlot.WPF.WpfPlot>(host.Content).Plot;
+            var first = plot.Axes.GetLimits();
+            scroll.Value = scroll.Maximum;
+            var last = plot.Axes.GetLimits();
+            Assert.Equal(first.Left, last.Left);
+            Assert.Equal(first.Right, last.Right);
+            Assert.True(first.Bottom > last.Bottom);
+            Assert.InRange(0d, last.Bottom, last.Top);
+        });
+    }
+
+    [Fact]
+    public void AnalysisKeepsTheSelectedFailureAndPayloadWhenResizingBetweenTabsAndColumns()
+    {
+        string path = CreateDatabase();
+        using (var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = $"Data Source={path};Pooling=False", DbType = DbType.Sqlite }))
+        {
+            var node = db.Queryable<FlowNodeRecord>().Where(item => item.BatchId == 101).First();
+            for (int index = 0; index < 64; index++)
+            {
+                bool failed = index == 63;
+                int id = db.Insertable(new FlowNodeMessage
+                {
+                    BatchId = node.BatchId, SerialNumber = node.SerialNumber, NodeRecordId = node.Id,
+                    NodeId = node.NodeId, NodeName = node.NodeName, EventName = failed ? "GetData" : "Connect",
+                    SendTime = node.StartTime.AddMilliseconds(index * 10),
+                    State = failed ? FlowMessageState.Fail : FlowMessageState.Success,
+                    StatusMessage = failed ? "Camera unavailable" : "OK",
+                }).ExecuteReturnIdentity();
+                if (failed) FlowNodeMessagePayloadStorage.SaveSendPayload(db, id, "request");
+            }
+        }
+
+        WithWindow(path, window =>
+        {
+            var frame = (Frame)window.FindName("AnalysisFrame");
+            window.Show();
+            window.Width = 800;
+            window.Height = 550;
+            PumpUntil(() => frame.Content is FlowExecutionOverviewPage && !Field<bool>(window, "_isNavigationLoading"));
+            var workspace = (ScrollViewer)window.FindName("Workspace");
+            Assert.True(window.MinWidth <= 800 && window.MinHeight <= 550);
+            Assert.Equal(0, workspace.ScrollableWidth);
+            Assert.Equal(0, workspace.ScrollableHeight);
+            var overview = Assert.IsType<FlowExecutionOverviewPage>(frame.Content);
+            ((Button)overview.FindName("IssueButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PumpUntil(() => frame.Content is FlowMessageAnalysisPage);
+            var messages = Assert.IsType<FlowMessageAnalysisPage>(frame.Content);
+            var trace = (ListView)messages.FindName("MessageListView");
+            Assert.Equal("GetData", Assert.IsType<FlowNodeMessage>(trace.SelectedItem).EventName);
+            PumpUntil(() => ((TextBox)messages.FindName("SendPayloadTextBox")).ActualHeight > 0);
+            var messagePanes = (FlowAnalysisPanes)messages.FindName("MessagePanes");
+            ((RadioButton)messagePanes.Template.FindName("PrimaryTab", messagePanes)).IsChecked = true;
+            PumpUntil(() => trace.IsVisible && trace.ItemContainerGenerator.ContainerFromItem(trace.SelectedItem) is ListViewItem);
+            Assert.Equal(63, trace.SelectedIndex);
+            ((Button)messages.FindName("OpenNodeButton")).RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            PumpUntil(() => frame.Content is FlowNodeAnalysisPage);
+            var page = Assert.IsType<FlowNodeAnalysisPage>(frame.Content);
+            var list = (ListView)page.FindName("MessageListView");
+            var send = (TextBox)page.FindName("SendPayloadTextBox");
+            var history = (ListView)page.FindName("NodeHistoryListView");
+            var panes = (FlowAnalysisPanes)page.FindName("NodePanes");
+            PumpUntil(() => send.Text == "request" && history.Items.Count > 0 && send.ActualHeight > 0);
+            Assert.Equal("Camera unavailable", ((TextBox)page.FindName("IssueReasonText")).Text);
+            Assert.True(panes.IsCompact);
+            Assert.Equal(0, workspace.ScrollableWidth);
+            Assert.Equal(0, workspace.ScrollableHeight);
+            var selected = list.SelectedItem;
+            ((RadioButton)panes.Template.FindName("SecondaryTab", panes)).IsChecked = true;
+            PumpUntil(() => history.IsVisible && history.ActualHeight > 0 && !list.IsVisible);
+            window.Width = 1480;
+            window.Height = 900;
+            PumpUntil(() => !panes.IsCompact && history.IsVisible && list.IsVisible);
+            Assert.Same(selected, list.SelectedItem);
+            Assert.Equal("request", send.Text);
+            Assert.Equal(Visibility.Collapsed, ((MenuItem)window.FindName("ClearCurrentNodeMenuItem")).Visibility);
+        });
     }
 
     [Fact]
@@ -398,12 +507,18 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
             string expected = EngineLocalization.Get(descriptionKey);
             if (reason != null)
                 expected += $" · {reason}";
-            PumpUntil(() => frame.Content is DependencyObject content && ContainsStatus(content, expected));
-
-            static bool ContainsStatus(DependencyObject content, string expected)
-                => content is TextBlock text && text.Text == expected
-                    || LogicalTreeHelper.GetChildren(content).OfType<DependencyObject>().Any(child => ContainsStatus(child, expected));
+            PumpUntil(() => frame.Content is DependencyObject content && StatusTexts(content).Contains(expected));
         }, () => new FlowExecutionAnalysisWindow(path, "Read-only test", batchId, serial));
+    }
+
+    private static IEnumerable<string> StatusTexts(DependencyObject content)
+    {
+        if (content is TextBlock text) yield return text.Text;
+        foreach (DependencyObject child in LogicalTreeHelper.GetChildren(content).OfType<DependencyObject>())
+        {
+            foreach (string value in StatusTexts(child))
+                yield return value;
+        }
     }
 
     [Fact]
@@ -486,8 +601,7 @@ public sealed class FlowAnalysisLoadingTests : IDisposable
                 Assert.Empty(session.Messages);
                 Assert.Equal(failureReason, Assert.Single(session.Events).Message);
                 var page = Assert.IsType<Page>(frame.Content);
-                var emptyState = Assert.IsType<StackPanel>(Assert.IsType<Border>(page.Content).Child);
-                Assert.Contains(failureReason, Assert.IsType<TextBlock>(emptyState.Children[1]).Text);
+                Assert.Contains(StatusTexts(page), text => text.Contains(failureReason, StringComparison.Ordinal));
             }
         }, () => new FlowExecutionAnalysisWindow(new FlowIdentity(1, "flow", "Test flow"), _ => false,
             new FlowAnalysisDataSource(path, "Read-only test")));

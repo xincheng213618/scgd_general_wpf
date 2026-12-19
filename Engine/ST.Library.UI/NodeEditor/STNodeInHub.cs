@@ -67,20 +67,13 @@ public class STNodeInHub : STNode
 
 	private void input_DisConnected(object sender, STNodeOptionEventArgs e)
 	{
-		STNodeOption sTNodeOption = sender as STNodeOption;
-		if (sTNodeOption.ConnectionCount != 0)
+		var option = (STNodeHubOption)sender;
+		if (option.TryReleaseSlot())
 		{
-			DoInputDisConnected(sTNodeOption, e);
-			return;
+			Owner?.BuildLinePath();
+			Height -= 20;
 		}
-		int index = base.InputOptions.IndexOf(sTNodeOption);
-		base.InputOptions.RemoveAt(index);
-		if (base.Owner != null)
-		{
-			base.Owner.BuildLinePath();
-		}
-		base.Height -= 20;
-		DoInputDisConnected(sTNodeOption, e);
+		DoInputDisConnected(option, e);
 	}
 
 	protected virtual void DoInputDataTransfer(STNodeOption sender, STNodeOptionEventArgs e)

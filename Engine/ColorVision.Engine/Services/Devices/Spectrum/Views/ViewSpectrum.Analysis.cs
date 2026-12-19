@@ -54,10 +54,10 @@ public partial class ViewSpectrum
     private ViewResultSpectrum[] GetSpectrumExportResults(object sender) => sender is MenuItem { DataContext: ViewResultSpectrum result }
         ? new[] { result } : listView1.SelectedItems.OfType<ViewResultSpectrum>().ToArray();
 
-    private void AnalyzeSpectrum_Click(object sender, RoutedEventArgs e)
+    private async void AnalyzeSpectrum_Click(object sender, RoutedEventArgs e)
     {
         var result = sender is MenuItem { DataContext: ViewResultSpectrum row } ? row : listView1.SelectedItem as ViewResultSpectrum;
-        if (result == null) return;
+        if (result == null || !await EnsureHistoryDetailsAsync([result])) return;
         var window = new SpectrumAnalysisWindow(result.AnalysisSummary, result.fPL, result.fSpect1, result.fInterval, result.fPlambda,
             result.AcquisitionFluxMode ?? DisplayConfig.IsLuminousFluxMode, $"#{result.Id}  {result.CreateTime:yyyy-MM-dd HH:mm:ss}", static wavelength =>
             {
@@ -81,7 +81,7 @@ public partial class ViewSpectrum
             Filter = "CSV files (*.csv)|*.csv", DefaultExt = "csv", AddExtension = true,
             FileName = $"SpectrumRaw-{DateTime.Now:yyyyMMdd-HHmmss}.csv", RestoreDirectory = true
         };
-        if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK) return;
+        if (dialog.ShowDialog() != System.Windows.Forms.DialogResult.OK || !await EnsureHistoryDetailsAsync([result])) return;
         try
         {
             await SpectrumRawExporter.WriteAsync(dialog.FileName, [result.CreateRawExportRecord(DisplayConfig.IsLuminousFluxMode)]);

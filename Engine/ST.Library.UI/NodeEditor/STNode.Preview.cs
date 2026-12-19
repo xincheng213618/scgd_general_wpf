@@ -13,6 +13,7 @@ public sealed record STNodePreviewAppearance(string Title, Color TitleColor, str
     STNodePreviewPort[] Inputs, STNodePreviewPort[] Outputs)
 {
     public int OptionRowsTop { get; init; } = TitleHeight;
+    public int? CompactWidth { get; init; }
     public STNodeEndCap EndCap { get; init; }
     public string Detail { get; init; }
 }
@@ -36,6 +37,7 @@ public abstract partial class STNode
             TitleHeight, ItemHeight, texts, CapturePorts(GetAllInputOptions()), CapturePorts(GetAllOutputOptions()))
         {
             OptionRowsTop = this.OptionRowsTop,
+            CompactWidth = this.CompactWidth,
             EndCap = this.EndCap,
             Detail = GetEndCapDetail(savedProperties)
         };

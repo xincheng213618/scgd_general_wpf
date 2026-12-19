@@ -1,7 +1,5 @@
 using System.Collections.Generic;
 using System.Drawing;
-using System.Drawing.Drawing2D;
-using System.Drawing.Text;
 using ST.Library.UI;
 using ST.Library.UI.NodeEditor;
 
@@ -31,6 +29,8 @@ public class STNodeEditText<T> : STNodeControl
 
 	public STNodeEditText()
 	{
+		m_sf.FormatFlags = StringFormatFlags.NoWrap;
+		m_sf.Trimming = StringTrimming.EllipsisCharacter;
 		_Value = default(T);
 		if (typeof(T).IsEnum)
 		{
@@ -40,34 +40,9 @@ public class STNodeEditText<T> : STNodeControl
 
 	protected override void OnPaint(DrawingTools dt)
 	{
-		Graphics graphics = dt.Graphics;
-		GraphicsState state = graphics.Save();
-		StringFormatFlags formatFlags = m_sf.FormatFlags;
-		StringTrimming trimming = m_sf.Trimming;
-		try
-		{
-			graphics.SetClip(base.ClientRectangle, CombineMode.Intersect);
-			graphics.TextRenderingHint = TextRenderingHint.ClearTypeGridFit;
-			m_sf.FormatFlags |= StringFormatFlags.NoWrap;
-			m_sf.Trimming = StringTrimming.None;
-			m_sf.Alignment = StringAlignment.Near;
-			dt.SolidBrush.Color = ForeColor;
-			graphics.DrawString(base.Text, base.Font, dt.SolidBrush, base.ClientRectangle, m_sf);
-			m_sf.Alignment = StringAlignment.Far;
-			if (_IsLang)
-			{
-				graphics.DrawString(Lang.Get(_Value.ToString()), base.Font, dt.SolidBrush, base.ClientRectangle, m_sf);
-			}
-			else
-			{
-				graphics.DrawString(_Value.ToString(), base.Font, dt.SolidBrush, base.ClientRectangle, m_sf);
-			}
-		}
-		finally
-		{
-			m_sf.FormatFlags = formatFlags;
-			m_sf.Trimming = trimming;
-			graphics.Restore(state);
-		}
+		string value = _Value?.ToString() ?? string.Empty;
+		dt.SolidBrush.Color = ForeColor;
+		DrawingTools.DrawTextRow(dt.Graphics, ClientRectangle, Font, dt.SolidBrush, m_sf, Text,
+			_IsLang ? Lang.Get(value) : value, StringAlignment.Far);
 	}
 }

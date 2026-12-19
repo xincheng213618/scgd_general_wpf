@@ -2,24 +2,24 @@
 knowledge_id: "ui.database-query"
 knowledge_type: "topic"
 status: "current"
-summary: "通用查询支持常用字段、日期范围、同批结果预览与最近查询。保留调用方范围、后台读取和只读模式，表维护作用于整表。"
-aliases: ["通用查询", "高级查询", "查询窗口", "查询条件保存", "筛选结果", "SQL预览", "清空条件", "清空表", "截断表", "查询取消", "GenericQueryWindow", "GenericQuery", "QueryCondition", "QueryOperator", "GenericQueryConditionSupport", "GenericQuerySessionStore", "GenericQueryBaseConfig", "GenericQueryViewOptions", "最近查询", "查询结果预览", "整天查询"]
+summary: "高级查询按常用字段和日期范围筛选，结果回到原列表，窗口显示条数、耗时和 SQL。支持最近查询、后台读取和只读模式，表维护作用于整表。"
+aliases: ["通用查询", "高级查询", "查询窗口", "查询条件保存", "筛选结果", "SQL预览", "清空条件", "清空表", "截断表", "查询取消", "GenericQueryWindow", "GenericQuery", "QueryCondition", "QueryOperator", "GenericQueryConditionSupport", "GenericQuerySessionStore", "GenericQueryBaseConfig", "GenericQueryViewOptions", "最近查询", "查询结果摘要", "整天查询"]
 code_paths: ["UI/ColorVision.Database/GenericQueryWindow.xaml", "UI/ColorVision.Database/GenericQueryWindow.xaml.cs", "UI/ColorVision.Database/GenericQuery.cs", "UI/ColorVision.Database/GenericQueryConditionEditor.xaml", "UI/ColorVision.Database/GenericQueryConditionEditor.xaml.cs", "UI/ColorVision.Database/GenericQueryViewOptions.cs", "UI/ColorVision.Database/GenericQueryConditionSupport.cs", "UI/ColorVision.Database/GenericQuerySessionStore.cs", "UI/ColorVision.Database/IEntity.cs", "Engine/ColorVision.Engine/Messages/MessagesListManager.cs", "UI/ColorVision.SocketProtocol/SocketMessageManager.cs"]
 related: ["ui.database", "ui.sqlite-storage", "operations.data", "ui.socket-protocol"]
 ---
 
 # 通用查询、条件会话与整表操作
 
-高级查询（`GenericQueryWindow`）会在查询成功时直接替换原业务列表。窗口内显示同一次读取的前 20 条摘要，便于继续调整条件。关闭窗口不会撤销已执行的查询。
+高级查询（`GenericQueryWindow`）会在查询成功时直接替换原业务列表。窗口保留筛选条件和本次查询摘要，点击“返回列表”查看结果。关闭窗口不会撤销已执行的查询。
 
 1. 直接填写常用字段，例如项目记录的 SN、批次 ID，相机记录的批次 ID、设备编码，或算法记录的批次 ID、模板名称。消息列表用发送时间，Socket 用消息时间。窗口打开和切换筛选时不执行 SQL，调用方仍可能提前初始化数据库。
 2. 选择今天、昨天、近 7 天或自定义日期。近 7 天包含今天，自定义范围包含结束当天。时间按本机日期解释，不做时区换算。若需限定其他字段或重复比较同一字段，用“添加条件”。
-3. 在值框按 Enter 或点击“查询”。结果标明返回条数、耗时和是否达到数量上限，不提供总数或分页。修改条件后，旧预览会标记为上次结果。Ctrl+Enter 在查到记录后直接返回原列表，零条时保留窗口。
+3. 在值框按 Enter 或点击“查询”。结果标明返回条数、耗时和是否达到数量上限，不提供总数或分页。修改条件后，已有摘要会标记为上次结果。Ctrl+Enter 在查到记录后直接返回原列表，零条时保留窗口。
 4. “最近查询”只回填成功执行过的条件、排序和数量，确认后再查询。清除条件、清空查询记录和整表操作的影响范围各不相同。
 
 ## 字段、条件与 SQL
 
-`GenericQuery<T>` 复用 `GenericQuery<T,TResult>` 的查询与结果提交逻辑，实体 `T` 实现 `IEntity`。`GenericQueryWindow.ShowFor(query, options)` 统一设置父窗口并模态显示。`GenericQueryViewOptions` 可指定标题、日期字段 `DateField`、最多两个常用字段 `QuickFields` 和预览列 `PreviewFields`，字段用实体属性名（建议 `nameof`）。未提供时按已有字段选择默认项。旧入口仍可使用 `new GenericQueryWindow(query)`。
+`GenericQuery<T>` 复用 `GenericQuery<T,TResult>` 的查询与结果提交逻辑，实体 `T` 实现 `IEntity`。`GenericQueryWindow.ShowFor(query, options)` 统一设置父窗口并模态显示。`GenericQueryViewOptions` 可指定标题、日期字段 `DateField`和最多两个常用字段 `QuickFields`，字段用实体属性名（建议 `nameof`）。未提供时按已有字段选择默认项。旧入口仍可使用 `new GenericQueryWindow(query)`。
 
 `GenericQueryConditionSupport.GetQueryableProperties` 选取公共实例可读、非索引属性，排除 `SugarColumn.IsIgnore` 和 `Browsable(false)`；支持字符串、布尔、日期、Guid、枚举、数值及 nullable 形式。字段存在于实体不保证部署数据库具有相同列或类型。
 
@@ -43,7 +43,7 @@ related: ["ui.database", "ui.sqlite-storage", "operations.data", "ui.socket-prot
 
 `GenericQueryBaseConfig` 默认 `Count = 100`、降序。窗口点击查询时要求数量在 `1..10000`；直接调用 `QueryDB` 没有这一 UI 范围校验，`Count <= 0` 会不加 `Take`。这是一次有上限的查询，不是带总条数的分页协议。
 
-同步查询依次触发 `PreQuery`、构造条件和 SQL、执行 `ToList`、清空并填充调用方 `Results`、触发 `QueryCompleted`。默认按行转换，`BatchConverter` 可一次转换已排序、限额的全部行。计时包含转换与集合替换。预览使用原始返回行的指定字段，无额外 SQL 或二次业务转换。预览列应使用轻量、适合展示的属性，避免完整报文、JSON 和文件加载属性。
+同步查询依次触发 `PreQuery`、构造条件和 SQL、执行 `ToList`、清空并填充调用方 `Results`、触发 `QueryCompleted`。默认按行转换，`BatchConverter` 可一次转换已排序、限额的全部行。计时截止到查询对象填充结果集合，包含业务转换。完成事件中刷新视图、随后按需读取明细的时间另计。
 
 默认条件转换或数据库查询在清空集合之前失败，通常留下原集合；但 `PreQuery` 订阅者可以先修改状态。转换器、集合事件或完成事件异常可能发生在结果已经清空/部分替换之后。窗口只显示异常，不回滚结果或订阅者副作用，不能概括成“查询失败一定保留旧结果”。
 
@@ -51,7 +51,7 @@ related: ["ui.database", "ui.sqlite-storage", "operations.data", "ui.socket-prot
 
 `Query_Click` 默认先让界面显示查询状态，再在界面线程同步执行查询。关闭窗口会取消尚未开始的查询。
 
-光谱与校准的高级查询通过 `GenericQuery<T,TResult>.BackgroundQueryClientFactory` 启用后台查询。点击查询时界面固定筛选值、排序、数量和转换器。后台使用工厂创建本次查询的客户端，读取并转换整批结果后释放客户端。转换成功且查询仍有效时，界面替换集合并发出 `QueryCompleted`。调用方可通过 `CanApplyBackgroundResults` 在提交前复核设备与结果来源。关闭窗口取消结果提交，正在执行的同步 SQL 或文件读取在后台返回后完成清理。
+光谱与校准的高级查询通过 `GenericQuery<T,TResult>.BackgroundQueryClientFactory` 启用后台查询。点击查询时界面固定筛选值、排序、数量和转换器。后台使用工厂创建本次查询的客户端，读取并转换结果后释放客户端。光谱仪先查询列表字段，选中、滚动或导出时按需读取光谱。转换成功且查询仍有效时，界面替换集合并发出 `QueryCompleted`。调用方可通过 `CanApplyBackgroundResults` 在提交前复核设备与结果来源。读取期间关闭窗口会向异步数据库查询传递取消请求并阻止结果提交。若驱动不能立即取消，或已进入同步文件读取，后台等待本次操作返回后清理。
 
 传给查询对象的 `Db` 由调用方释放，窗口只在执行期间订阅查询完成事件。
 
@@ -82,6 +82,6 @@ Socket 查询在自己的维护锁内执行整表 `DELETE`，并保留消息 ID 
 - `Engine/ColorVision.Engine/Messages/MessagesListManager.cs`：查询 `MsgRecord` 并替换 `MsgRecords`，在 finally 释放连接；这与 Socket 的库和集合不同。
 - `UI/ColorVision.SocketProtocol/SocketMessageManager.cs`：定制查询、SQLite 整表操作及维护锁接入；列表与压缩正文按 ID 读取的责任分开。
 
-核对字段搜索隔离、日期边界、Enter 选字段与提交、最近查询恢复以及深浅主题下的预览。
+核对字段搜索隔离、日期边界、Enter 选字段与提交、最近查询恢复以及深浅主题下的结果摘要、空结果和 SQL 展开。
 
 在获授权环境核对真实 MySQL 连接、整表操作及失败后的状态。

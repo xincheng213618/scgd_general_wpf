@@ -84,11 +84,9 @@ namespace ColorVision.Database.Properties {
         public static string DB_RunHint => ResourceManager.GetString("DB_RunHint", resourceCulture);
         public static string DB_BackToResults => ResourceManager.GetString("DB_BackToResults", resourceCulture);
         public static string DB_ResultSummary => ResourceManager.GetString("DB_ResultSummary", resourceCulture);
-        public static string DB_PreviewLimit => ResourceManager.GetString("DB_PreviewLimit", resourceCulture);
         public static string DB_LimitReached => ResourceManager.GetString("DB_LimitReached", resourceCulture);
         public static string DB_NoMatches => ResourceManager.GetString("DB_NoMatches", resourceCulture);
         public static string DB_PreviousResults => ResourceManager.GetString("DB_PreviousResults", resourceCulture);
-        public static string DB_ResultPreview => ResourceManager.GetString("DB_ResultPreview", resourceCulture);
         public static string DB_SqlHint => ResourceManager.GetString("DB_SqlHint", resourceCulture);
         public static string DB_Restored => ResourceManager.GetString("DB_Restored", resourceCulture);
         public static string DB_FieldDeviceCode => ResourceManager.GetString("DB_FieldDeviceCode", resourceCulture);

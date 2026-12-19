@@ -81,7 +81,7 @@ public sealed class GenericQueryTests
     }
 
     [Fact]
-    public void PreviewUsesTheSameLimitedOrderedReadWithoutRepeatingConversion()
+    public void SummaryDescribesOneLimitedOrderedReadWithoutRepeatingConversion()
     {
         using var db = Open();
         db.Insertable(Enumerable.Range(1, 35).Select(id => new Row { Id = id, BatchId = 7, CreateDate = DateTime.Today }).ToList()).ExecuteCommand();
@@ -102,7 +102,6 @@ public sealed class GenericQueryTests
         Assert.Contains("LIMIT", completed.Sql, StringComparison.OrdinalIgnoreCase);
         Assert.Equal(rows, db.Ado.SqlQuery<Row>(completed.Sql).Select(r => r.Id));
         Assert.Equal(Enumerable.Range(11, 25).Reverse(), rows);
-        Assert.Equal(rows.Take(20), completed.PreviewRows.Cast<Row>().Select(r => r.Id));
     }
 
     private static SqlSugarClient Open()

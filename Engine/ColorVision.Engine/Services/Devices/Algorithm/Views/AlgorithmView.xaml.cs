@@ -508,9 +508,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
             GenericQueryWindow.ShowFor(genericQuery, new()
             {
                 Title = Properties.Resources.CreateDeviceTypeAlgorithm,
-                QuickFields = [nameof(AlgResultMasterModel.BatchId), nameof(AlgResultMasterModel.TName)],
-                PreviewFields = [nameof(AlgResultMasterModel.Id), nameof(AlgResultMasterModel.BatchId), nameof(AlgResultMasterModel.TName),
-                    nameof(AlgResultMasterModel.DeviceCode), nameof(AlgResultMasterModel.ResultCode), nameof(AlgResultMasterModel.CreateDate)]
+                QuickFields = [nameof(AlgResultMasterModel.BatchId), nameof(AlgResultMasterModel.TName)]
             });
         }
 

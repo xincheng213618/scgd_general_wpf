@@ -51,7 +51,6 @@ public class QueryCompletedEventArgs : EventArgs
     public int ResultCount { get; init; }
     public TimeSpan Elapsed { get; init; }
     public string Sql { get; init; } = string.Empty;
-    internal IReadOnlyList<object> PreviewRows { get; init; } = [];
 }
 
 public abstract class GenericQueryBase : ViewModelBase
@@ -121,7 +120,6 @@ public class GenericQuery<T>(SqlSugarClient db, IList<T> results)
 
 public class GenericQuery<T, TResult> : GenericQueryBase where T : class, IEntity, new()
 {
-    private const int PreviewLimit = 20;
     public IList<TResult> Results { get; set; }
     /// <summary>Creates a scoped query before editable conditions, sorting, and row limits are applied.</summary>
     public Func<SqlSugarClient, ISugarQueryable<T>>? CreateBaseQuery { get; init; }
@@ -141,7 +139,7 @@ public class GenericQuery<T, TResult> : GenericQueryBase where T : class, IEntit
         _converter = converter;
     }
 
-    private (List<T> Rows, string Sql) Read(SqlSugarClient db, IReadOnlyList<GenericQueryConditionSupport.CapturedCondition> conditions,
+    private (ISugarQueryable<T> Query, string Sql) BuildQuery(SqlSugarClient db, IReadOnlyList<GenericQueryConditionSupport.CapturedCondition> conditions,
         OrderByType order, int count, bool publishSql)
     {
         var source = CreateBaseQuery is { } createQuery ? createQuery(db) : db.Queryable<T>();
@@ -150,7 +148,7 @@ public class GenericQuery<T, TResult> : GenericQueryBase where T : class, IEntit
         string sql = query.ToSqlString();
         if (publishSql) Sql = sql;
         Log.InfoFormat("GenericQuery SQL: {0}", sql);
-        return (query.ToList(), sql);
+        return (query, sql);
     }
 
     public override void QueryDB()
@@ -158,12 +156,13 @@ public class GenericQuery<T, TResult> : GenericQueryBase where T : class, IEntit
         OnPreQuery();
         var stopwatch = Stopwatch.StartNew();
         var conditions = GenericQueryConditionSupport.CaptureConditions(QueryConditions);
-        var (rows, sql) = Read(Db, conditions, QueryConfig.OrderByType, QueryConfig.Count, publishSql: true);
+        var (query, sql) = BuildQuery(Db, conditions, QueryConfig.OrderByType, QueryConfig.Count, publishSql: true);
+        var rows = query.ToList();
         Results.Clear();
         AddResults(Results, BatchConverter is { } batch ? batch(rows) : rows.Select(_converter));
         OnQueryCompleted(new QueryCompletedEventArgs
         {
-            Sql = sql, ResultCount = rows.Count, Elapsed = stopwatch.Elapsed, PreviewRows = rows.Take(PreviewLimit).ToArray()
+            Sql = sql, ResultCount = rows.Count, Elapsed = stopwatch.Elapsed
         });
     }
 
@@ -186,21 +185,43 @@ public class GenericQuery<T, TResult> : GenericQueryBase where T : class, IEntit
         var canApplyResults = CanApplyBackgroundResults;
         IList<TResult> output = Results;
 
-        var result = await Task.Run(() =>
+        var result = await Task.Run(async () =>
         {
-            using var db = createDb();
-            var (rows, sql) = Read(db, conditions, order, count, publishSql: false);
-            cancellationToken.ThrowIfCancellationRequested();
-            var converted = batchConverter is { } batch ? batch(rows) : rows.Select(_converter);
-            var materialized = new List<TResult>(rows.Count);
-            using var items = converted.GetEnumerator();
-            while (true)
+            string stage = "read";
+            var materialized = new List<TResult>();
+            try
             {
+                using var db = createDb();
                 cancellationToken.ThrowIfCancellationRequested();
-                if (version != Volatile.Read(ref _backgroundQueryVersion) || !items.MoveNext()) break;
-                materialized.Add(items.Current);
+                var (query, sql) = BuildQuery(db, conditions, order, count, publishSql: false);
+                var rows = await query.ToListAsync(cancellationToken);
+                long readMs = stopwatch.ElapsedMilliseconds;
+                Log.InfoFormat("GenericQuery {0} read {1} rows in {2} ms.", typeof(T).Name, rows.Count, readMs);
+                cancellationToken.ThrowIfCancellationRequested();
+
+                stage = "convert";
+                materialized.EnsureCapacity(rows.Count);
+                var converted = batchConverter is { } batch ? batch(rows) : rows.Select(_converter);
+                using var items = converted.GetEnumerator();
+                while (version == Volatile.Read(ref _backgroundQueryVersion))
+                {
+                    cancellationToken.ThrowIfCancellationRequested();
+                    if (!items.MoveNext()) break;
+                    materialized.Add(items.Current);
+                }
+                Log.InfoFormat("GenericQuery {0} converted {1} rows in {2} ms.", typeof(T).Name, materialized.Count, stopwatch.ElapsedMilliseconds - readMs);
+                return (Sql: sql, RowCount: rows.Count, Converted: materialized);
             }
-            return (Sql: sql, RowCount: rows.Count, Converted: materialized, PreviewRows: rows.Take(PreviewLimit).ToArray());
+            catch (OperationCanceledException)
+            {
+                Log.InfoFormat("GenericQuery {0} canceled during {1} after {2} ms.", typeof(T).Name, stage, stopwatch.ElapsedMilliseconds);
+                throw;
+            }
+            catch (Exception error)
+            {
+                Log.Error($"GenericQuery {typeof(T).Name} failed during {stage} after {stopwatch.ElapsedMilliseconds} ms, converted {materialized.Count} rows.", error);
+                throw;
+            }
         }, cancellationToken);
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -211,7 +232,7 @@ public class GenericQuery<T, TResult> : GenericQueryBase where T : class, IEntit
         AddResults(output, result.Converted);
         OnQueryCompleted(new QueryCompletedEventArgs
         {
-            Sql = Sql, ResultCount = result.RowCount, Elapsed = stopwatch.Elapsed, PreviewRows = result.PreviewRows
+            Sql = Sql, ResultCount = result.RowCount, Elapsed = stopwatch.Elapsed
         });
     }
 

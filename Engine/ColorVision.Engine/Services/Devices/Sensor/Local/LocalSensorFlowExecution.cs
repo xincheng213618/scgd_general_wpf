@@ -17,7 +17,7 @@ internal sealed class LocalSensorFlowExecution : FlowLocalExecution
     private readonly bool autoConnect;
     private CancellationToken stop;
     private object? result;
-    internal static bool Supports(CVBaseServerNode node) => node is TempCommonSensorNode && node.NodeType == "Sensor";
+    internal static bool Supports(CVBaseServerNode node) => node is (CommonSensorNode or TempCommonSensorNode) && node.NodeType == "Sensor";
     private static DeviceSensor? Find(string code) => ServiceManager.Current?.DeviceServices.OfType<DeviceSensor>().FirstOrDefault(device => device.Code == code);
 
     internal static void Register() => RegisterBackend(nameof(LocalSensorFlowExecution),
@@ -31,7 +31,7 @@ internal sealed class LocalSensorFlowExecution : FlowLocalExecution
             {
                 if (!device.SensorBackend.OpensLocally)
                 {
-                    if (request.EventName == "ExecCmd" && request.Data is TempCommSensorData)
+                    if (request.EventName == "ExecCmd" && request.Data is TempCommSensorData and not CommSensorData { Cmd: not null })
                         SensorTemplateDictionaryService.RequireDefaultCategory(device.Config.Category);
                     device.EnsureOtherSensorBackends(false, LocalSensorSession.EndpointKey(device.Config));
                     device.SensorBackend.EnsureServiceAvailable();

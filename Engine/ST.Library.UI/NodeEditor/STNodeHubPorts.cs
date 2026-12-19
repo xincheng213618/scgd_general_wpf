@@ -57,6 +57,7 @@ public sealed class STNodeHubPorts
     // Saved connections use the original port indices. Trim only after all edges have been restored.
     public void TrimUnusedTrailingPairs()
     {
+        if (node.HasArchivedPorts) return;
         for (int i = node.InputOptionsCount - 1; i > 0; i--)
         {
             if (node.InputOptions[i].ConnectionCount != 0 || node.OutputOptions[i].ConnectionCount != 0) break;
@@ -116,7 +117,7 @@ public sealed class STNodeHubPorts
         var input = node.InputOptions[index];
         var output = node.OutputOptions[index];
         if (input.ConnectionCount != 0 || output.ConnectionCount != 0) return;
-        if (KeepSparePair)
+        if (KeepSparePair && !node.HasArchivedPorts)
         {
             Remove(index);
             return;

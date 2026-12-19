@@ -3,8 +3,8 @@ knowledge_id: "flow.runtime"
 knowledge_type: "reference"
 status: "current"
 summary: "节点图加载、服务绑定、弃用节点兼容，以及 FlowEngineControl 的启动、停止、超时与结果返回。"
-aliases: ["上游DLL更新", "反编译比对", "只提供DLL", "节点类型映射","跨程序集节点名称匹配","流程节点结束为什么业务还没完成","FlowEngineLib","FlowEngineControl","FlowEngineControl.StartAsync","FlowEngineRun","FlowRunResult","FlowStatus","CVStartCFC","弃用节点兼容","合规验证旧流程","AlgComplianceMathNode","AlgComplianceContrastNode","AlgComplianceJudgmentNode","ComplianceMathType","Compliance_Math","Compliance_Contrast","Compliance.Judgment"]
-code_paths: ["Engine/FlowEngineLib","Engine/ST.Library.UI/NodeEditor/STNodeTypeRegistry.cs","Engine/ST.Library.UI/NodeEditor/STNodeTreeView.cs"]
+aliases: ["上游DLL更新", "反编译比对", "只提供DLL", "节点类型映射","跨程序集节点名称匹配","流程节点结束为什么业务还没完成","FlowEngineLib","FlowEngineControl","FlowEngineControl.StartAsync","FlowEngineRun","FlowRunResult","FlowStatus","CVStartCFC","弃用节点兼容","流程中存在重复的结点标识","缺失节点","旧流程连线","STMissingNode","LegacyNodePortLayouts","STNodeLegacyConnections","合规验证旧流程","AlgComplianceMathNode","AlgComplianceContrastNode","AlgComplianceJudgmentNode","ComplianceMathType","Compliance_Math","Compliance_Contrast","Compliance.Judgment"]
+code_paths: ["Engine/FlowEngineLib","Engine/ST.Library.UI/NodeEditor/STNodeTypeRegistry.cs","Engine/ST.Library.UI/NodeEditor/STNodeTreeView.cs","Engine/ST.Library.UI/NodeEditor/STNodeCanvasReader.cs","Engine/ST.Library.UI/NodeEditor/STNodeSavedState.cs","Engine/ST.Library.UI/NodeEditor/STNodeLegacyConnections.cs","Engine/ST.Library.UI/NodeEditor/STNodeConnectionRestorer.cs","Engine/ST.Library.UI/NodeEditor/STNodeHubPorts.cs","Engine/ST.Library.UI/NodeEditor/STNodeHubOption.cs","Engine/ST.Library.UI/NodeEditor/STMissingNode.cs","Engine/ColorVision.Engine/FlowProcessing/Compilation/StnV1NeutralCodec.cs"]
 related: ["flow.architecture","flow.editor","flow.workspace","flow.templates","flow.session","flow.measurement","flow.node-extension"]
 ---
 
@@ -70,19 +70,24 @@ related: ["flow.architecture","flow.editor","flow.workspace","flow.templates","f
 
 ## 节点类型加载
 
-画布保存类型 GUID 和 `程序集文件名|类型名称`。加载先匹配 GUID 和原模型标识，再尝试同程序集的短类型名；仍找不到时，先按已加载类型的完整名称、再按短名称跨程序集查找。名称必须唯一，重名时拒绝猜测。编辑器、运行容器和中立流程编译器共用 `STNodeTypeRegistry` 的名称回退，不需要逐节点映射表，也不改写输入文件。正常保存使用当前类型 GUID，以及 `STNodeSerializationModelAttribute` 声明的兼容模型标识；未声明时使用当前程序集和完整类型名。节点实例 ID、属性和连线沿用原内容。
+画布保存节点的类型 GUID、模型标识（`程序集文件名|类型名称`）和每个实例自己的 ID。编辑器、运行容器和中立流程编译器共用 `STNodeTypeRegistry`。加载先匹配类型 GUID 和原模型，再尝试同程序集的短类型名，最后按完整名称、短名称跨程序集查找。名称回退必须唯一。正常保存使用当前类型 GUID 和 `STNodeSerializationModelAttribute` 声明的兼容模型，未声明时使用当前程序集和完整类型名。
+
+早期 STND v1 用全局端口编号接线，部分复制出的节点沿用了原实例 ID。仅当整张画布都没有端口布局、旧占位标记和旧连线记录时，加载器会保留首个实例的 ID，并按原 ID 与保存顺序为后续副本生成稳定的新 ID。编辑器和中立解码器对同一份数据给出相同结果，不改写源文件。重复的空 GUID 或带有上述任一扩展的画布中出现重复实例 ID，仍会报“流程中存在重复的结点标识”。
 
 确实找不到类型时，编辑器和运行容器创建 `STMissingNode`，显示“缺失”标题及原始参数的只读内容。它不注册为可新建的业务结点，不执行原结点的构造、属性处理或算法，不接收或转发运行数据。只对类型缺失降级；已知类型的构造或参数恢复异常、损坏文件仍报错，并保留当前画布。交互式运行、引擎启动入口和开始结点本身均拒绝启动含占位的流程，提示恢复组件或删除、替换；中立执行编译继续以 `UnknownNodeType` 拒绝缺失类型。版本和搜索投影允许读取占位，保持原类型标识而不将其改写为占位类。
 
-STND v1 的结点属性新增 `__STNode.PortLayout`，保存标题、输入/输出的顺序、名称、类型名及单连接/空端口标记；旧读取器忽略该扩展，不改变文件版本。占位再次保存使用原模型标识、类型 GUID、实例 ID 和原始属性字节，移动及复制只更新相应布局或实例 ID；组件恢复后重新打开即可按原类型加载。中立编译前需对已恢复类型的旧占位重新保存，使端口索引按实际结点重建。保存和复制入口共用此记录，未知的二进制业务参数不会被当作文本重新编码。
+STND v1 的 `__STNode.PortLayout` 保存标题、输入输出端口顺序、名称、类型名、单连接及空端口标记。旧读取器忽略该扩展。保存占位时保留原模型、类型 GUID、实例 ID 和原始业务属性字节。移动或复制会更新相应位置或实例 ID。
 
-早期 STND v1 没有每结点的端口定义，全局端口编号无法唯一反推出缺失类型的端口数量。遇到这种缺失结点时整组旧连线暂不绘制，原始编号与原结点顺序封存在 `__STNode.LegacyConnections`，不会猜接其他结点。恢复全部所需组件并重新打开后可恢复旧连线；手动删除或替换占位后需自行确认并重新连线。占位存在期间仍可保存原始结点数据与封存连线。这是旧数据的信息缺口，不表示算法能被自动替代。
+缺失节点的连线按以下规则恢复，编辑器、版本索引与封面预览使用相同的端口顺序。
 
-持久化实现位于 `Engine/ST.Library.UI/NodeEditor/STNodeSavedState.cs`、`STMissingNode.cs` 和 `STNodeCanvasReader.cs`。第三方插件或设备按实际交付组合验收。
+- 优先使用画布保存的端口布局。早期画布没有布局时，`LegacyNodePortLayouts` 按已登记的模型标识提供合规算法、旧合规对比度等已移除节点的固定端口。占位可以显示接线，再次保存时写入端口布局，算法仍不可执行。
+- 若某节点端口数量未知，其后的全局编号就可能错位。只恢复两个端点都位于首个未知端口区间之前的旧连线。未解析的连线按原编号和原节点顺序保存在 `__STNode.LegacyConnections`。再次打开时重新解析封存记录，已恢复的连线可正常编辑。
+- 只要还有封存连线，计时器和动态端口节点就保留原槽位，断线时也不挪动后续端口。中转节点优先从相邻端口推断类型。缺失组件导致类型暂时未知时，加载器保留能确定端点的连线。完整流程仍执行类型校验。
+- 恢复组件后重新打开模板并核对接线。带 `__STNode.LegacyPlaceholder` 的旧占位恢复为实际类型后，须在编辑器重新保存才可中立编译。手动删除或替换占位后需自行核对并补接。第三方插件或设备按实际交付组合验收。
 
 普通 BV/LV 节点在 `ColorVision.Engine` 中实现，保留 `FlowEngineLib.LVCameraNode` 完整类型名，并声明稳定保存标识 `FlowEngineLib.dll|FlowEngineLib.LVCameraNode`。新宿主直接调用 Engine 的本地取图实现，未选中本地路径时沿用原服务请求。旧端继续加载自己的旧版 FlowEngineLib：GUID 不同时仍可按这个完整模型标识找到旧类，按原参数构造服务请求。只保留 namespace 而保存 Engine DLL 名不足以兼容这种旧加载器，也不应固定某一版本自动生成的 GUID。
 
-曾保存为 Engine 模型标识的画布可在新宿主中按名称回退加载，再保存或通过数据库工具“更新流程节点”写回旧端可识别的模型；旧端自身不具备跨 DLL 名称回退。这里兼容的是流程数据，并不提供 CLR 类型转发：旧端保持整套旧 DLL 不变；跟随新宿主升级且直接引用迁出节点的项目包需引用 Engine 并重新编译。需要 Engine 属性编辑器的相机、校准、POI、SMU、传感器和算法节点位于 `FlowProcessing/Nodes/Compatibility/`，保留原 namespace；普通参数节点和公共执行基类仍在 FlowEngineLib。属性编辑器元数据直接引用 Engine 实现，不属于旧流程保存契约。
+曾保存为 Engine 模型标识的画布可在新宿主中按名称回退加载，显式保存后写回旧端可识别的模型。旧端没有跨 DLL 名称回退，应保留成套的旧 DLL。流程数据兼容不提供 CLR 类型转发，随新宿主升级且直接引用迁出节点的项目包需引用 Engine 并重新编译。需要 Engine 属性编辑器的相机、校准、POI、SMU、传感器和算法节点位于 `FlowProcessing/Nodes/Compatibility/`，保留原 namespace。普通参数节点和公共执行基类仍在 FlowEngineLib。属性编辑器元数据直接引用 Engine 实现，不属于旧流程保存契约。
 
 跨版本验收应将新节点实际保存的画布交给目标旧 DLL 的 `FlowEngineControl.LoadFromBase64`，核对旧类身份、参数、连线和请求字段。此步骤只加载和构造数据，真实流程或采集另行验收。
 
@@ -99,7 +104,7 @@ STND v1 的结点属性新增 `__STNode.PortLayout`，保存标题、输入/输�
 
 节点类型注册表保留仍在代码中声明的 `Obsolete` 类型，供旧画布反序列化。已移除的类型按缺失节点加载。可新建的兼容节点及已移除节点见[节点目录与右键菜单](../extensions/flow-node.md#节点目录与右键菜单)。
 
-关注点分析和 EQE 计算可从右键菜单的“其他”添加。内置的亮度均匀性、色度均匀性与棋盘格对比度流程预设仍包含关注点分析。传感器流程请使用“通用传感器-模板”或“本地通用传感器”。
+关注点分析和 EQE 计算可从右键菜单的“其他”添加。内置的亮度均匀性、色度均匀性与棋盘格对比度流程预设仍包含关注点分析。“传感器”菜单可添加“通用传感器”和“通用传感器-模板”，执行方式见[传感器流程节点](./generic-sensor.md#流程节点与旧流程兼容)。
 
 旧合规算法（`Compliance_Math`）、对比度（`Compliance_Contrast`）和合规判定（`Compliance.Judgment`）节点已移除。旧流程需核对两路输入、运算方式、阈值和中断条件，再按项目实际判定规则替换缺失节点。历史结果的类型编号保持不变。
 

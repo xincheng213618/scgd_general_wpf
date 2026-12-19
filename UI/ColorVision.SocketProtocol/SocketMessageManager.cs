@@ -417,9 +417,7 @@ namespace ColorVision.SocketProtocol
             GenericQueryWindow.ShowFor(CreateGenericQuery(), new()
             {
                 Title = Properties.Resources.MessageLog,
-                QuickFields = [nameof(SocketMessage.EventName), nameof(SocketMessage.MsgID)],
-                PreviewFields = [nameof(SocketMessage.Id), nameof(SocketMessage.Direction), nameof(SocketMessage.EventName),
-                    nameof(SocketMessage.MsgID), nameof(SocketMessage.ResponseCode), nameof(SocketMessage.MessageTime)]
+                QuickFields = [nameof(SocketMessage.EventName), nameof(SocketMessage.MsgID)]
             });
         }
 

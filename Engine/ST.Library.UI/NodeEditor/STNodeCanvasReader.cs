@@ -90,7 +90,6 @@ internal static class STNodeCanvasReader
         var indexedOptions = new HashSet<STNodeOption>();
         STNodeLegacyConnections legacyConnections = null;
         var portLayouts = new (bool HasSavedLayout, bool HasLegacyPlaceholder)[nodeCount];
-        var nodeIds = new HashSet<Guid>();
         long totalNodeDataLength = 0;
         for (int i = 0; i < nodeCount; i++)
         {
@@ -124,11 +123,13 @@ internal static class STNodeCanvasReader
                     ex);
             }
             document.Nodes.Add(node);
-            if (!nodeIds.Add(node.Guid)) throw new InvalidDataException("流程中存在重复的结点标识。");
         }
 
-        var legacyPlaceholderIds = legacyConnections?.Nodes.Where(span => span.InputCount < 0)
-            .Select(span => span.NodeId).ToHashSet();
+        bool legacy = legacyConnections == null && !portLayouts.Any(item => item.HasSavedLayout || item.HasLegacyPlaceholder);
+        foreach (var (index, id) in STNodeSavedState.GetDuplicateIdRepairs(document.Nodes.Select(node => node.Guid), legacy))
+            document.Nodes[index].RegenerateGuid(id);
+
+        var legacyPlaceholderIds = legacyConnections?.GetPlaceholderIds();
         bool archiveOriginalConnections = false;
         for (int i = 0; i < document.Nodes.Count; i++)
         {
@@ -188,8 +189,27 @@ internal static class STNodeCanvasReader
 
         if (packedConnections != null)
             legacyConnections = STNodeLegacyConnections.Capture(document.Nodes, packedConnections);
-        if (legacyConnections != null && !legacyConnections.TryRestore(document.Nodes, document.Connections))
-            foreach (STMissingNode node in document.Nodes.OfType<STMissingNode>()) node.LegacyConnections = legacyConnections;
+        if (legacyConnections != null)
+        {
+            var byId = document.Nodes.ToDictionary(node => node.Guid);
+            var existing = document.Connections.Select(connection => (connection.Output, connection.Input)).ToHashSet();
+            var pending = legacyConnections.Restore<STNodeOption>(
+                id => byId.TryGetValue(id, out var node) && node is not STMissingNode { HasSavedPortLayout: false }
+                    ? (node.GetAllInputOptions(), node.GetAllOutputOptions()) : default,
+                option => option == STNodeOption.Empty,
+                (output, input) =>
+                {
+                    if (output.IsInput || !input.IsInput || output.Owner == input.Owner || output == STNodeOption.Empty || input == STNodeOption.Empty)
+                        throw new InvalidDataException("旧流程连线方向无效。");
+                    if (existing.Add((output, input))) document.Connections.Add(new Connection(output, input));
+                });
+            foreach (STMissingNode node in document.Nodes.OfType<STMissingNode>()) node.LegacyConnections = pending;
+            if (pending != null)
+            {
+                foreach (var span in pending.Nodes)
+                    if (byId.TryGetValue(span.NodeId, out var node)) node.HasArchivedPorts = true;
+            }
+        }
 
         return document;
     }

@@ -6095,17 +6095,13 @@ Continue investigating with the original error below.</value></data>
   <data name="流程处理" xml:space="preserve"><value>Flow Processing</value></data>
   <data name="预处理" xml:space="preserve"><value>Pre-processing</value></data>
   <data name="后处理" xml:space="preserve"><value>Post-processing</value></data>
-  <data name="将当前数据库中的流程节点标识更新为当前版本，保留参数和连线" xml:space="preserve"><value>Update flow node identities in the current database to the current version, preserving parameters and connections</value></data>
   <data name="已完成" xml:space="preserve"><value>Completed</value></data>
   <data name="当前数据库已完成迁移，无需再次创建备份或执行迁移。" xml:space="preserve"><value>The current database has already been migrated. No additional backup or migration is required.</value></data>
   <data name="拍照前自动曝光模板" xml:space="preserve"><value>Pre-capture auto-exposure template</value></data>
-  <data name="更新流程节点" xml:space="preserve"><value>Update flow nodes</value></data>
-  <data name="正在更新数据库 {0} 的流程节点，请稍候。" xml:space="preserve"><value>Updating flow nodes in database {0}. Please wait.</value></data>
-  <data name="流程节点更新失败：{0}" xml:space="preserve"><value>Failed to update flow nodes: {0}</value></data>
+  <data name="暂无备份文件" xml:space="preserve"><value>No backup files</value></data>
   <data name="测量结果" xml:space="preserve"><value>Measurement results</value></data>
   <data name="独立自曝沿用相机当前增益；拍前自曝使用本次取图增益" xml:space="preserve"><value>Standalone auto-exposure uses the camera's current gain; pre-capture auto-exposure uses the gain for this capture</value></data>
   <data name="迁移状态检查失败。" xml:space="preserve"><value>Migration status check failed.</value></data>
-  <data name="重新加载流程后生效。" xml:space="preserve"><value>Takes effect after reloading the flow.</value></data>
   <data name="预览增益；测量使用校正组增益" xml:space="preserve"><value>Preview gain; measurements use the calibration group's gain</value></data>
   <data name="平均波长 (nm)" xml:space="preserve"><value>Mean wavelength (nm)</value></data>
   <data name="显色性状态" xml:space="preserve"><value>CRI status</value></data>
@@ -6713,6 +6709,12 @@ Continue investigating with the original error below.</value></data>
   <data name="光学中心 X（px）" xml:space="preserve"><value>Optical Center X (px)</value></data>
   <data name="光学中心 Y（px）" xml:space="preserve"><value>Optical Center Y (px)</value></data>
   <data name="光谱参考修正" xml:space="preserve"><value>Spectrum Reference Correction</value></data>
+  <data name="等待加载光谱" xml:space="preserve"><value>Waiting for spectrum data</value></data>
+  <data name="正在加载光谱 {0}/{1}" xml:space="preserve"><value>Loading spectra {0}/{1}</value></data>
+  <data name="光谱 #{0} 加载失败，请重新查询。" xml:space="preserve"><value>Could not load spectrum #{0}. Run the query again.</value></data>
+  <data name="有 {0} 条光谱加载失败，请重新查询。" xml:space="preserve"><value>Failed to load {0} spectra. Run the query again.</value></data>
+  <data name="光谱明细加载失败，请重新查询。" xml:space="preserve"><value>Could not load spectrum details. Run the query again.</value></data>
+  <data name="光谱仪或结果来源已更改，请重新打开历史结果。" xml:space="preserve"><value>The spectrometer or data source has changed. Reopen the results history.</value></data>
   <data name="光谱查询失败，当前列表已保留。详情请查看日志。" xml:space="preserve"><value>Spectrum query failed. The current list is preserved. See the logs for details.</value></data>
   <data name="共用 X (px)" xml:space="preserve"><value>Shared X (px)</value></data>
   <data name="共用 Y (px)" xml:space="preserve"><value>Shared Y (px)</value></data>

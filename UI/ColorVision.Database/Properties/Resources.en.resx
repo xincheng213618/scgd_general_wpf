@@ -348,11 +348,9 @@
   <data name="DB_RunHint" xml:space="preserve"><value>Enter to search, Ctrl+Enter to search and return to the list</value></data>
   <data name="DB_BackToResults" xml:space="preserve"><value>Back to list</value></data>
   <data name="DB_ResultSummary" xml:space="preserve"><value>{0} rows returned</value></data>
-  <data name="DB_PreviewLimit" xml:space="preserve"><value>First {0} shown</value></data>
   <data name="DB_LimitReached" xml:space="preserve"><value>Limit reached</value></data>
   <data name="DB_NoMatches" xml:space="preserve"><value>No matches. Try a wider date range or remove a filter.</value></data>
   <data name="DB_PreviousResults" xml:space="preserve"><value>Filters changed · previous results</value></data>
-  <data name="DB_ResultPreview" xml:space="preserve"><value>Result preview</value></data>
   <data name="DB_SqlHint" xml:space="preserve"><value>Show the SQL for the last query</value></data>
   <data name="DB_Restored" xml:space="preserve"><value>Filters loaded. Press Enter to search.</value></data>
   <data name="DB_FieldDeviceCode" xml:space="preserve"><value>Device code</value></data>

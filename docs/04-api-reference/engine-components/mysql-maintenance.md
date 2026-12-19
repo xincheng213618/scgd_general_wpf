@@ -48,7 +48,7 @@ provider 在同一数据库会话取得命名 advisory lock 后逐表串行执�
 
 语句显式要求 `INPLACE` 和 `NONE`；现场引擎、表定义或版本不支持时应失败，不会静默降级为 `COPY`。各条 DDL 独立隐式提交，没有跨表事务：中途失败时此前已建索引继续存在，后续目标可能尚未处理。该动作可安全重跑，因为已存在的等价首列 BTREE 会被跳过；“可重跑”不是自动回滚、自动继续或所有目标已经成功的证明，应核对汇总及现场 `SHOW INDEX`。
 
-该动作不执行 `DELETE` / `TRUNCATE`，也不自动创建完整备份；维护窗口即使勾选“清理前备份”，优化入口也不会套用该选项。没有业务数据删除不等于 schema 变更无风险。应优先安排低负载时段，先确认表引擎、版本、长事务与 metadata lock，并为索引构建、在线 DDL 日志及临时排序预留空间；磁盘空间紧张时不要把 `LOCK=NONE` 当成可直接在生产运行的许可。
+该动作不执行 `DELETE` / `TRUNCATE`，也不自动创建完整备份。没有业务数据删除不等于 schema 变更无风险。应优先安排低负载时段，先确认表引擎、版本、长事务与 metadata lock，并为索引构建、在线 DDL 日志及临时排序预留空间；磁盘空间紧张时不要把 `LOCK=NONE` 当成可直接在生产运行的许可。
 
 ## 表统计与确认目标
 
@@ -87,9 +87,9 @@ provider 等待维护锁后再次检查端点，并在首次变更前复核。�
 
 `MySqlLocalServicesManager.RunDatabaseMaintenance` 使用进程内 `SemaphoreSlim`，以 `AsyncLocal<int>` 允许同一维护调用链嵌套。它串行化使用该入口的维护动作，不停止采集/流程，不阻止其它 DAO、浏览器、直接 SQL 或外部进程写入，也不是数据库事务。等待入口没有用户取消协议。
 
-`CreateBackup()` 将已验证端点传给 `BackupAllMysql`。组合 `ExecuteCleanupWithBackup` 在同一维护门内先备份，复核端点后执行传入动作。普通清理是否自动备份由[维护窗口策略](./database-maintenance.md#备份、执行与失败分层)决定。provider 自身的 `CleanupHistory` / `CleanupTables` / `CleanupAll` 直接执行清理。
+MySQL 工具的“全盘备份”和维护窗口的“创建完整备份”都调用 `BackupAllMysql`，使用已验证的 MySQL 端点。普通清理默认不自动备份，见[维护窗口策略](./database-maintenance.md#备份、执行与失败分层)。内部组合操作 `ExecuteCleanupWithBackup` 在同一维护门内先备份，复核端点后执行传入动作。provider 自身的 `CleanupHistory` / `CleanupTables` / `CleanupAll` 直接执行清理。
 
-索引优化不走 `ExecuteCleanupWithBackup`，也不读取“清理前备份”选项。它与普通清理共享“没有自动恢复、失败后先确认实际状态”的原则，但完成边界是逐表 DDL 及跳过汇总，不是删除行数或清理统计刷新。
+索引优化不走 `ExecuteCleanupWithBackup`。失败后先确认每张表的 DDL 执行情况和跳过汇总，系统不会自动恢复。
 
 完整 SQL 备份的实际过程是：
 

@@ -5,6 +5,7 @@ using FlowEngineLib.Algorithm;
 using FlowEngineLib.Base;
 using FlowEngineLib.End;
 using FlowEngineLib.Logical;
+using FlowEngineLib.Node.Algorithm;
 using FlowEngineLib.Start;
 using ST.Library.UI.NodeEditor;
 using System.Drawing;
@@ -17,6 +18,44 @@ namespace ColorVision.UI.Tests;
 
 public sealed class FlowControlNodeAppearanceTests
 {
+    [Fact]
+    public void LongTitlesKeepCompactLayoutAndAllFourInputRowsAfterReload() => WpfTestHost.Invoke(() =>
+    {
+        using var editor = new STNodeEditor();
+        using var start = new MQTTStartNode();
+        var merge = new OLEDCombineQuaterImages_4In1Node();
+        var end = new CVEndNode();
+        STNode[] nodes = [start, merge, end];
+        foreach (var node in nodes)
+        {
+            node.Create();
+            editor.Nodes.Add(node);
+        }
+        foreach (var input in merge.GetAllInputOptions())
+            Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(input));
+        Assert.Equal(ConnectionStatus.Connected, merge.GetAllOutputOptions()[0].ConnectOption(end.m_in_start));
+        var layout = new FlowGraphLayoutService(editor);
+        layout.Apply();
+        var bounds = nodes.Select(node => node.Rectangle).ToArray();
+        Assert.Equal(new[] { 96, 160, 96 }, nodes.Select(node => node.Width));
+        Assert.Equal(4, merge.GetAllInputOptions().Select(port => port.DotTop).Distinct().Count());
+        Assert.All(merge.GetAllInputOptions(), port => Assert.True(port.DotTop + port.DotSize <= merge.Bottom));
+
+        foreach (var node in nodes) node.Title += " · AOIRegisterPixels 超出宽度的自定义标题";
+        layout.Apply();
+        Assert.Equal(bounds, nodes.Select(node => node.Rectangle));
+        var style = new FlowTemplateCoverStyle(STNodeVisualTheme.Light, true, 10, 0.3f);
+        byte[] expected = FlowTemplateCoverRenderer.Render(editor.GetCanvasData(), style);
+        merge.SetFixedWidth(340);
+        byte[] legacy = editor.GetCanvasData();
+        Assert.Equal(expected, FlowTemplateCoverRenderer.Render(legacy, style));
+        using var copy = new STNodeEditor();
+        copy.LoadCanvas(legacy);
+        Assert.Equal(bounds, copy.Nodes.Cast<STNode>().Select(node => node.Rectangle));
+        Assert.Equal(nodes.Select(node => node.Title), copy.Nodes.Cast<STNode>().Select(node => node.Title));
+        Assert.Equal(5, copy.GetConnections().Length);
+    });
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]

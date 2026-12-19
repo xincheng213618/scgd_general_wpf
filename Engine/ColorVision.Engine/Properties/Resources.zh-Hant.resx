@@ -7038,17 +7038,13 @@
   <data name="流程处理" xml:space="preserve"><value>流程處理</value></data>
   <data name="预处理" xml:space="preserve"><value>預處理</value></data>
   <data name="后处理" xml:space="preserve"><value>後處理</value></data>
-  <data name="将当前数据库中的流程节点标识更新为当前版本，保留参数和连线" xml:space="preserve"><value>將目前資料庫中的流程節點識別碼更新為目前版本，保留參數和連線</value></data>
   <data name="已完成" xml:space="preserve"><value>已完成</value></data>
   <data name="当前数据库已完成迁移，无需再次创建备份或执行迁移。" xml:space="preserve"><value>目前資料庫已完成遷移，無需再次建立備份或執行遷移。</value></data>
   <data name="拍照前自动曝光模板" xml:space="preserve"><value>拍照前自動曝光範本</value></data>
-  <data name="更新流程节点" xml:space="preserve"><value>更新流程節點</value></data>
-  <data name="正在更新数据库 {0} 的流程节点，请稍候。" xml:space="preserve"><value>正在更新資料庫 {0} 的流程節點，請稍候。</value></data>
-  <data name="流程节点更新失败：{0}" xml:space="preserve"><value>流程節點更新失敗：{0}</value></data>
+  <data name="暂无备份文件" xml:space="preserve"><value>暫無備份檔案</value></data>
   <data name="测量结果" xml:space="preserve"><value>測量結果</value></data>
   <data name="独立自曝沿用相机当前增益；拍前自曝使用本次取图增益" xml:space="preserve"><value>獨立自動曝光沿用相機目前增益；拍前自動曝光使用本次取圖增益</value></data>
   <data name="迁移状态检查失败。" xml:space="preserve"><value>遷移狀態檢查失敗。</value></data>
-  <data name="重新加载流程后生效。" xml:space="preserve"><value>重新載入流程後生效。</value></data>
   <data name="预览增益；测量使用校正组增益" xml:space="preserve"><value>預覽增益；測量使用校正組增益</value></data>
   <data name="平均波长 (nm)" xml:space="preserve"><value>平均波長 (nm)</value></data>
   <data name="显色性状态" xml:space="preserve"><value>顯色性狀態</value></data>
@@ -7656,6 +7652,12 @@
   <data name="光学中心 X（px）" xml:space="preserve"><value>光學中心 X（px）</value></data>
   <data name="光学中心 Y（px）" xml:space="preserve"><value>光學中心 Y（px）</value></data>
   <data name="光谱参考修正" xml:space="preserve"><value>光譜參考修正</value></data>
+  <data name="等待加载光谱" xml:space="preserve"><value>等待載入光譜</value></data>
+  <data name="正在加载光谱 {0}/{1}" xml:space="preserve"><value>正在載入光譜 {0}/{1}</value></data>
+  <data name="光谱 #{0} 加载失败，请重新查询。" xml:space="preserve"><value>光譜 #{0} 載入失敗，請重新查詢。</value></data>
+  <data name="有 {0} 条光谱加载失败，请重新查询。" xml:space="preserve"><value>有 {0} 條光譜載入失敗，請重新查詢。</value></data>
+  <data name="光谱明细加载失败，请重新查询。" xml:space="preserve"><value>光譜明細載入失敗，請重新查詢。</value></data>
+  <data name="光谱仪或结果来源已更改，请重新打开历史结果。" xml:space="preserve"><value>光譜儀或結果來源已變更，請重新開啟歷史結果。</value></data>
   <data name="光谱查询失败，当前列表已保留。详情请查看日志。" xml:space="preserve"><value>光譜查詢失敗，當前列表已保留。詳情請查看日誌。</value></data>
   <data name="共用 X (px)" xml:space="preserve"><value>共用 X (px)</value></data>
   <data name="共用 Y (px)" xml:space="preserve"><value>共用 Y (px)</value></data>

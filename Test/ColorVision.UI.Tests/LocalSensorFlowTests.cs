@@ -17,9 +17,11 @@ namespace ColorVision.UI.Tests;
 public sealed class LocalSensorFlowTests
 {
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void SensorTemplateNodeCompletesWithoutMqtt(bool fail)
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    public void SensorNodesCompleteWithoutMqtt(bool templateOnly, bool fail)
     {
         StaTest.Run(() =>
         {
@@ -38,7 +40,7 @@ public sealed class LocalSensorFlowTests
                 };
                 using var container = new CVNodeContainer();
                 var start = new RuntimeTestStartNode();
-                var sensor = new TempCommonSensorNode();
+                CVBaseServerNode sensor = templateOnly ? new TempCommonSensorNode() : new CommonSensorNode();
                 var end = new CVEndNode();
                 foreach (var node in new STNode[] { start, sensor, end }) { node.Create(); container.Nodes.Add(node); }
                 Assert.True(LocalSensorFlowExecution.Supports(sensor));
@@ -56,6 +58,58 @@ public sealed class LocalSensorFlowTests
             finally { FlowLocalExecution.CanExecuteLocally = previousPredicate; FlowLocalExecution.CreateForNode = previousFactory; }
         });
     }
+
+    [Theory]
+    [InlineData(CommCmdType.None, "Q", "OK", false)]
+    [InlineData(CommCmdType.Ascii, "", "", false)]
+    [InlineData(CommCmdType.Ascii, "Q", "OK", true)]
+    [InlineData(CommCmdType.Hex, "51", "4F 4B", true)]
+    public void CommonSensorRestoresTimerConnectionAndOriginalCommand(CommCmdType type, string send, string receive, bool direct) => StaTest.Run(() =>
+    {
+        using var canvas = new CVNodeContainer();
+        var sensor = new CommonSensorNode
+        {
+            TempName = "fixture", CmdType = type, CmdSend = send, CmdReceive = receive, IgnoreErrors = true
+        };
+        var timer = new FlowEngineLib.simulator.Timer();
+        sensor.Create();
+        timer.Create();
+        canvas.Nodes.Add(sensor);
+        canvas.Nodes.Add(timer);
+        Assert.Equal(ConnectionStatus.Connected, sensor.GetAllOutputOptions()[0].ConnectOption(timer.GetAllInputOptions()[0], false));
+
+        using var editor = new STNodeEditor();
+        editor.LoadCanvas(canvas.GetCanvasData());
+        var restored = Assert.Single(editor.Nodes.OfType<CommonSensorNode>());
+        var edge = Assert.Single(editor.GetConnections());
+        Assert.Same(restored, edge.Output.Owner);
+        Assert.IsType<FlowEngineLib.simulator.Timer>(edge.Input.Owner);
+        Assert.Equal(typeof(CVStartCFC), edge.Input.DataType);
+        Assert.Equal(sensor.Guid, restored.Guid);
+        Assert.Equal(type, restored.CmdType);
+        Assert.Equal(send, restored.CmdSend);
+        Assert.Equal(receive, restored.CmdReceive);
+        Assert.True(restored.IgnoreErrors);
+
+        var action = new CVStartCFC();
+        using var resources = action.RuntimeResources;
+        var request = Assert.IsType<CommSensorData>(typeof(CommonSensorNode)
+            .GetMethod("getBaseEventData", BindingFlags.Instance | BindingFlags.NonPublic)!.Invoke(restored, [action]));
+        Assert.Equal("fixture", request.TemplateParam.Name);
+        Assert.Equal(-1, request.TemplateParam.ID);
+        if (!direct)
+        {
+            Assert.Null(request.Cmd);
+            return;
+        }
+
+        Assert.Equal(type, request.Cmd.CmdType);
+        Assert.Equal(send, request.Cmd.Request);
+        Assert.Equal(receive, request.Cmd.Response);
+        Assert.Equal(100, request.Cmd.Timeout);
+        Assert.Equal(2, request.Cmd.RetryCount);
+        Assert.Equal(0, request.Cmd.Delay);
+    });
 
     [Fact]
     public void LocalNodeStoresParametersAndHasNoTimeoutProperty()
@@ -75,10 +129,11 @@ public sealed class LocalSensorFlowTests
     }
 
     [Theory]
-    [InlineData(false, false)]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    public async Task TemplateExecutionConnectsOnlyWhenRequestedAndReusesConnection(bool autoConnect, bool viaTemplateNode)
+    [InlineData(false, null)]
+    [InlineData(true, null)]
+    [InlineData(true, typeof(TempCommonSensorNode))]
+    [InlineData(true, typeof(CommonSensorNode))]
+    public async Task SensorExecutionConnectsOnlyWhenRequestedAndReusesConnection(bool autoConnect, Type? nodeType)
     {
         using var listener = new TcpListener(IPAddress.Loopback, 0);
         listener.Start();
@@ -114,13 +169,22 @@ public sealed class LocalSensorFlowTests
             };
             using var execution = WpfTestHost.Invoke(() =>
             {
-                if (!viaTemplateNode) return new LocalSensorFlowExecution(device!, "ExecCmd", parameters, autoConnect);
-                var node = new TempCommonSensorNode();
+                if (nodeType == null) return new LocalSensorFlowExecution(device!, "ExecCmd", parameters, autoConnect);
+                var node = (CVBaseServerNode)Activator.CreateInstance(nodeType)!;
                 node.Create();
                 node.DeviceCode = device!.Code;
                 var request = new CVMQTTRequest("SVR.Sensor.Default", device.Code, "ExecCmd", "auto-connect", parameters, "", -1);
                 device.DisplayConfig.UseLocalSensor = false;
                 Assert.True(node.RequiresRemoteService);
+                if (node is CommonSensorNode)
+                {
+                    device.Config.Category = "Sensor.Legacy";
+                    request.Data = new CommSensorData(-1, "fixture", CommCmdType.None, "", "");
+                    Assert.Throws<InvalidOperationException>(() => FlowLocalExecution.CreateForNode(node, request));
+                    var direct = new CommSensorData(-1, "fixture", CommCmdType.Ascii, "Q", "OK");
+                    direct.Cmd.Timeout = 5000;
+                    request.Data = direct;
+                }
                 Assert.Null(FlowLocalExecution.CreateForNode(node, request));
                 device.DisplayConfig.UseLocalSensor = true;
                 Assert.False(node.RequiresRemoteService);

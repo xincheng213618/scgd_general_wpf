@@ -14,6 +14,8 @@ using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Interop;
+using System.Windows.Media;
 using System.Windows.Threading;
 
 namespace ColorVision.Engine.FlowProcessing.Diagnostics
@@ -139,8 +141,9 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             InitializeComponent();
             Visibility maintenanceVisibility = _dataSource.IsReadOnly ? Visibility.Collapsed : Visibility.Visible;
             IncidentRecordsButton.Visibility = maintenanceVisibility;
-            ClearAllRecordsButton.Visibility = maintenanceVisibility;
-            DatabaseCleanupButton.Visibility = maintenanceVisibility;
+            MaintenanceButton.Visibility = maintenanceVisibility;
+            DatabaseCleanupMenuItem.Visibility = maintenanceVisibility;
+            ClearAllRecordsMenuItem.Visibility = maintenanceVisibility;
             this.ApplyCaption();
         }
 
@@ -509,10 +512,9 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                         record => NavigateTo(CreateNodeState(record)),
                         OpenNodeComparison,
                         LocateFlowNode,
-                        () => NavigateTo(CreateMessageState(null, null)),
-                        ClearCurrentFlowRecords,
+                        messageId => NavigateTo(CreateMessageState(null, messageId)),
                         _focusFlowNode != null);
-                    UpdateHeader("流程分析", "流程概览", BuildRunSubtitle(_session));
+                    UpdateHeader("流程概览", BuildRunSubtitle(_session));
                     break;
 
                 case FlowAnalysisPageKind.Node:
@@ -540,12 +542,8 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                             new FlowAnalysisNavigationState(
                                 FlowAnalysisPageKind.Overview,
                                 _session.BatchId,
-                                _session.SerialNumber)),
-                        ClearCurrentNodeRecords);
-                    UpdateHeader(
-                        "流程分析",
-                        "流程概览 / 节点分析",
-                        BuildRunSubtitle(_session));
+                                _session.SerialNumber)));
+                    UpdateHeader("节点分析", BuildRunSubtitle(_session));
                     break;
 
                 case FlowAnalysisPageKind.Comparison:
@@ -553,8 +551,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                     if (comparisonRecord == null) return;
                     AnalysisFrame.Content = new FlowNodeComparisonPage(_session, comparisonRecord,
                         () => NavigateTo(CreateNodeState(comparisonRecord)));
-                    UpdateHeader("跨批次比对", "流程概览 / 节点分析 / 跨批次比对",
-                        $"{comparisonRecord.NodeName} · {BuildRunSubtitle(_session)}");
+                    UpdateHeader("跨批次比对", BuildRunSubtitle(_session));
                     break;
 
                 case FlowAnalysisPageKind.Messages:
@@ -569,13 +566,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                                 FlowAnalysisPageKind.Overview,
                                 _session.BatchId,
                                 _session.SerialNumber)));
-                    string breadcrumb = scopeRecord == null
-                        ? "流程概览 / 消息追踪"
-                        : $"流程概览 / 节点分析 / 消息追踪";
-                    string subtitle = scopeRecord == null
-                        ? BuildRunSubtitle(_session)
-                        : $"{scopeRecord.NodeName} · {BuildRunSubtitle(_session)}";
-                    UpdateHeader("消息追踪", breadcrumb, subtitle);
+                    UpdateHeader("消息追踪", BuildRunSubtitle(_session));
                     break;
             }
         }
@@ -763,10 +754,10 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             }
         }
 
-        private async void ClearCurrentFlowRecords()
+        private async void ClearCurrentFlowRecords(object sender, RoutedEventArgs e)
         {
-            if (_dataSource.IsReadOnly) return;
-            if (_session == null || _isClearingAnalysisRecords)
+            if (_dataSource.IsReadOnly || _isLoading || _isClearingAnalysisRecords
+                || _session == null || _currentState?.PageKind != FlowAnalysisPageKind.Overview)
                 return;
 
             string[] nodeIds = _session.Records
@@ -804,10 +795,11 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 async () => await LoadRunAsync(batchId, serialNumber, null, runRecordId: runRecordId));
         }
 
-        private async void ClearCurrentNodeRecords(FlowNodeRecord record)
+        private async void ClearCurrentNodeRecords(object sender, RoutedEventArgs e)
         {
-            if (_dataSource.IsReadOnly) return;
-            if (_isClearingAnalysisRecords)
+            if (_dataSource.IsReadOnly || _isLoading || _isClearingAnalysisRecords
+                || _currentState is not { PageKind: FlowAnalysisPageKind.Node } state
+                || _session?.FindRecord(state.RecordId) is not FlowNodeRecord record)
                 return;
             if (string.IsNullOrWhiteSpace(record.NodeId))
             {
@@ -878,7 +870,6 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         {
             BeginLoad(); // Invalidate history reads started before the deletion.
             _isClearingAnalysisRecords = true;
-            ClearAllRecordsButton.IsEnabled = false;
             SetLoading(true);
             try
             {
@@ -903,7 +894,6 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             finally
             {
                 _isClearingAnalysisRecords = false;
-                ClearAllRecordsButton.IsEnabled = true;
                 SetLoading(false);
             }
         }
@@ -911,9 +901,37 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
         protected override void OnSourceInitialized(EventArgs e)
         {
             base.OnSourceInitialized(e);
+            var area = System.Windows.Forms.Screen.FromHandle(new WindowInteropHelper(this).Handle).WorkingArea;
+            DpiScale dpi = VisualTreeHelper.GetDpi(this);
+            // Fit once on the opening monitor. A permanent maximum would constrain later moves to a larger screen.
+            double width = area.Width / dpi.DpiScaleX;
+            double height = area.Height / dpi.DpiScaleY;
+            MinWidth = Math.Min(MinWidth, width);
+            MinHeight = Math.Min(MinHeight, height);
+            Width = Math.Min(Width, width);
+            Height = Math.Min(Height, height);
+
             // A run opened from the incident list already has that list as its owner.
             if (Owner is FlowIncidentManagementWindow)
                 IncidentRecordsButton.Visibility = Visibility.Collapsed;
+        }
+
+        private void Header_SizeChanged(object sender, SizeChangedEventArgs e)
+        {
+            // Reserve one line for the batch / SN, accounting for localized labels and read-only mode.
+            double toolsWidth = RunNavigation.DesiredSize.Width + RunActions.DesiredSize.Width - ToolSeparator.DesiredSize.Width;
+            bool narrow = Toolbar.ActualWidth < toolsWidth + HeaderTitleText.DesiredSize.Width + (_dataSource.IsReadOnly ? 335 : 255);
+            Grid.SetColumnSpan(RunHeader, narrow ? 3 : 1);
+            Grid.SetColumn(RunNavigation, narrow ? 0 : 1);
+            Grid.SetRow(RunNavigation, narrow ? 1 : 0);
+            Grid.SetRow(RunActions, narrow ? 1 : 0);
+            ToolSeparator.Visibility = narrow ? Visibility.Collapsed : Visibility.Visible;
+        }
+
+        private void MaintenanceButton_Click(object sender, RoutedEventArgs e)
+        {
+            MaintenanceButton.ContextMenu.PlacementTarget = MaintenanceButton;
+            MaintenanceButton.ContextMenu.IsOpen = true;
         }
 
         private void IncidentRecordsButton_Click(object sender, RoutedEventArgs e)
@@ -1034,36 +1052,38 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
                 _currentSameFlowRunIndex = -1;
                 UpdateNavigationButtons();
             }
-            UpdateHeader("流程分析", "空状态", description);
+            UpdateHeader("流程分析", description);
 
             var titleText = new TextBlock
             {
-                Text = title, FontSize = 22, FontWeight = FontWeights.SemiBold,
-                HorizontalAlignment = HorizontalAlignment.Center
+                Text = title, FontSize = 20, FontWeight = FontWeights.SemiBold,
+                TextWrapping = TextWrapping.Wrap, TextAlignment = TextAlignment.Center
             };
             titleText.SetResourceReference(TextBlock.ForegroundProperty, "GlobalTextBrush");
             var descriptionText = new TextBlock
             {
                 Text = description, Margin = new Thickness(0, 10, 0, 0),
-                TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center
+                TextWrapping = TextWrapping.Wrap, HorizontalAlignment = HorizontalAlignment.Center, MaxWidth = 720
             };
             descriptionText.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryTextBrush");
-            var border = new Border
+            var details = new ScrollViewer
             {
-                Padding = new Thickness(24), BorderThickness = new Thickness(1), CornerRadius = new CornerRadius(8),
-                Child = new StackPanel
+                Padding = new Thickness(24), VerticalScrollBarVisibility = ScrollBarVisibility.Auto,
+                HorizontalScrollBarVisibility = ScrollBarVisibility.Disabled,
+                Content = new StackPanel
                 {
                     HorizontalAlignment = HorizontalAlignment.Center, VerticalAlignment = VerticalAlignment.Center,
                     Children = { titleText, descriptionText }
                 }
             };
-            border.SetResourceReference(Border.BorderBrushProperty, "ButtonBorderBrush");
-            AnalysisFrame.Content = new Page { Background = System.Windows.Media.Brushes.Transparent, Content = border };
+            AnalysisFrame.Content = new Page { Background = Brushes.Transparent, Content = details };
         }
 
         private void SetLoading(bool isLoading)
         {
             _isLoading = isLoading;
+            MaintenanceButton.IsEnabled = !isLoading && !_isClearingAnalysisRecords;
+            if (isLoading) MaintenanceButton.ContextMenu.IsOpen = false;
             LoadingOverlay.Visibility = isLoading ? Visibility.Visible : Visibility.Collapsed;
             Cursor = isLoading ? Cursors.Wait : null;
             UpdateNavigationButtons();
@@ -1265,10 +1285,13 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             return string.IsNullOrWhiteSpace(serialNumber) ? string.Empty : serialNumber;
         }
 
-        private void UpdateHeader(string title, string breadcrumb, string subtitle)
+        private void UpdateHeader(string title, string subtitle)
         {
+            ClearCurrentFlowMenuItem.Visibility = !_dataSource.IsReadOnly && _currentState?.PageKind == FlowAnalysisPageKind.Overview
+                ? Visibility.Visible : Visibility.Collapsed;
+            ClearCurrentNodeMenuItem.Visibility = !_dataSource.IsReadOnly && _currentState?.PageKind == FlowAnalysisPageKind.Node
+                ? Visibility.Visible : Visibility.Collapsed;
             HeaderTitleText.Text = EngineLocalization.Get(title);
-            BreadcrumbText.Text = EngineLocalization.Get(breadcrumb);
             HeaderSubtitleText.Text = _dataSource.IsReadOnly ? LocalizedText.Format($"{_dataSource.Label} · 只读 · {subtitle}") : subtitle;
         }
 
@@ -1277,7 +1300,7 @@ namespace ColorVision.Engine.FlowProcessing.Diagnostics
             string serialText = string.IsNullOrWhiteSpace(session.SerialNumber)
                 ? string.Empty
                 : $" · SN {session.SerialNumber}";
-            return EngineLocalization.Format($"Batch {session.BatchId} · {session.Records.Count} 次节点执行{serialText}");
+            return $"Batch {session.BatchId}{serialText}";
         }
 
         private static string CsvEscape(string value)
