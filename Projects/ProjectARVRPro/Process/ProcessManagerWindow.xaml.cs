@@ -190,22 +190,11 @@ namespace ProjectARVRPro.Process
                 meta.RefreshFlowTemplateValidation();
         }
 
-        private void AllGroups_Click(object sender, RoutedEventArgs e)
+        private void GroupPicker_PreviewMouseWheel(object sender, MouseWheelEventArgs e)
         {
-            if (DataContext is not ProcessManager manager) return;
-            var menu = new ContextMenu { PlacementTarget = AllGroups, Placement = PlacementMode.Bottom };
-            foreach (ProcessGroup group in manager.ProcessGroups)
-            {
-                var item = new MenuItem
-                {
-                    Header = new TextBlock { Text = group.Name },
-                    InputGestureText = StepNumberConverter.FormatCount(group.ProcessMetas.Count),
-                    IsChecked = ReferenceEquals(manager.ActiveGroup, group)
-                };
-                item.Click += (_, _) => manager.ActiveGroupIndex = manager.ProcessGroups.IndexOf(group);
-                menu.Items.Add(item);
-            }
-            menu.IsOpen = true;
+            // 切组会保存为下次运行的配置，收起时避免滚轮误切。
+            if (!GroupPicker.IsDropDownOpen)
+                e.Handled = true;
         }
 
         private void OpenMenu_Click(object sender, RoutedEventArgs e)
@@ -232,10 +221,11 @@ namespace ProjectARVRPro.Process
         {
             if (!IsLoaded || DataContext is not ProcessManager manager || MainTabControl.SelectedIndex != 0) return;
 
+            // 删除中间组后，下一组沿用原索引，需要按对象重新选中。
             if (manager.ActiveGroup is { } group)
             {
                 GroupList.SelectedItem = group;
-                GroupList.ScrollIntoView(group);
+                GroupPicker.SelectedItem = group;
             }
             if (manager.SelectedProcessMeta == null || !manager.ProcessMetas.Contains(manager.SelectedProcessMeta))
                 manager.SelectedProcessMeta = manager.ProcessMetas.FirstOrDefault();

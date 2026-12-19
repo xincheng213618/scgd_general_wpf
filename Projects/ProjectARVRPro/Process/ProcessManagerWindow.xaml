@@ -87,6 +87,22 @@
                 </Border>
             </DataTemplate>
 
+            <Style x:Key="ManageGroup" TargetType="Button" BasedOn="{StaticResource IconButton}">
+                <Setter Property="Content" Value="&#xE712;"/>
+                <Setter Property="ToolTip" Value="{display:DisplayText Key='管理当前组'}"/>
+                <Setter Property="Tag" Value="{Binding DataContext, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                <Setter Property="ContextMenu">
+                    <Setter.Value>
+                        <ContextMenu DataContext="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource Self}}" MinWidth="136" FontSize="13">
+                            <MenuItem Header="{display:DisplayText Key='重命名'}" Command="{Binding RenameGroupCommand}"/>
+                            <MenuItem Header="{display:DisplayText Key='复制组'}" Command="{Binding DuplicateGroupCommand}"/>
+                            <Separator/>
+                            <MenuItem Header="{display:DisplayText Key='删除组'}" Foreground="{DynamicResource DangerBrush}" Command="{Binding RemoveGroupCommand}"/>
+                        </ContextMenu>
+                    </Setter.Value>
+                </Setter>
+                <EventSetter Event="Click" Handler="OpenMenu_Click"/>
+            </Style>
             <Style x:Key="GroupSwitch" TargetType="ListBoxItem">
                 <Setter Property="Margin" Value="0 2 6 2"/>
                 <Setter Property="AutomationProperties.Name" Value="{Binding Name}"/>
@@ -96,20 +112,8 @@
                             <Border x:Name="GroupButton" BorderBrush="{DynamicResource CV.Border.Weak}" BorderThickness="1"
                                     Background="{DynamicResource CV.Surface.Window}" CornerRadius="8" Padding="11 0" Height="34">
                                 <DockPanel VerticalAlignment="Center">
-                                    <Button x:Name="More" DockPanel.Dock="Right" Style="{StaticResource IconButton}" Content="&#xE712;" Width="26" Height="26"
-                                            Margin="5 0 -7 0" Foreground="{DynamicResource CV.Accent.Primary}" Visibility="Collapsed"
-                                            ToolTip="{display:DisplayText Key='管理当前组'}" Click="OpenMenu_Click"
-                                            Tag="{Binding DataContext, RelativeSource={RelativeSource AncestorType=ListBox}}">
-                                        <Button.ContextMenu>
-                                            <ContextMenu DataContext="{Binding PlacementTarget.Tag, RelativeSource={RelativeSource Self}}"
-                                                         MinWidth="136" FontSize="13">
-                                                <MenuItem Header="{display:DisplayText Key='重命名'}" Command="{Binding RenameGroupCommand}"/>
-                                                <MenuItem Header="{display:DisplayText Key='复制组'}" Command="{Binding DuplicateGroupCommand}"/>
-                                                <Separator/>
-                                                <MenuItem Header="{display:DisplayText Key='删除组'}" Foreground="{DynamicResource DangerBrush}" Command="{Binding RemoveGroupCommand}"/>
-                                            </ContextMenu>
-                                        </Button.ContextMenu>
-                                    </Button>
+                                    <Button x:Name="More" DockPanel.Dock="Right" Style="{StaticResource ManageGroup}" Width="26" Height="26"
+                                            Margin="5 0 -7 0" Foreground="{DynamicResource CV.Accent.Primary}" Visibility="Collapsed"/>
                                     <TextBlock x:Name="Count" DockPanel.Dock="Right" Text="{Binding ProcessMetas.Count, Converter={StaticResource StepNumber}, ConverterParameter=Count}"
                                                Style="{StaticResource StepCaption}" Margin="9 0 0 0"/>
                                     <TextBlock x:Name="GroupName" Text="{Binding Name}" ToolTip="{Binding Name}" FontWeight="SemiBold"
@@ -168,34 +172,8 @@
                 </Grid.RowDefinitions>
 
                 <DockPanel Margin="0 0 0 12" Style="{StaticResource WhileBrowsing}">
-                    <Button x:Name="AllGroups" Click="AllGroups_Click" ToolTip="{display:DisplayText Key='切换流程组'}"
-                            Padding="4 6" Margin="0 0 10 0" VerticalAlignment="Center">
-                        <Button.Style>
-                            <Style TargetType="Button" BasedOn="{StaticResource ToolAction}">
-                                <Style.Triggers>
-                                    <DataTrigger Binding="{Binding ProcessGroups.Count}" Value="1">
-                                        <Setter Property="IsHitTestVisible" Value="False"/>
-                                        <Setter Property="Focusable" Value="False"/>
-                                    </DataTrigger>
-                                </Style.Triggers>
-                            </Style>
-                        </Button.Style>
-                        <StackPanel Orientation="Horizontal">
-                            <TextBlock Text="{display:DisplayText Key='流程组'}" FontWeight="SemiBold" FontSize="14"/>
-                            <TextBlock Text="&#xE70D;" FontFamily="Segoe MDL2 Assets" FontSize="10" Margin="7 0 0 0" VerticalAlignment="Center">
-                                <TextBlock.Style>
-                                    <Style TargetType="TextBlock">
-                                        <Setter Property="Foreground" Value="{DynamicResource CV.Text.Secondary}"/>
-                                        <Style.Triggers>
-                                            <DataTrigger Binding="{Binding ProcessGroups.Count}" Value="1">
-                                                <Setter Property="Visibility" Value="Collapsed"/>
-                                            </DataTrigger>
-                                        </Style.Triggers>
-                                    </Style>
-                                </TextBlock.Style>
-                            </TextBlock>
-                        </StackPanel>
-                    </Button>
+                    <TextBlock Text="{display:DisplayText Key='流程组'}" FontWeight="SemiBold" FontSize="14"
+                               VerticalAlignment="Center" Margin="4 0 14 0"/>
                     <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" VerticalAlignment="Center" Margin="10 0 0 0">
                         <Button Style="{StaticResource ToolAction}" Click="OpenMenu_Click" Tag="{Binding}">
                             <StackPanel Orientation="Horizontal">
@@ -221,15 +199,38 @@
                             <ColumnDefinition Width="*"/>
                             <ColumnDefinition Width="Auto"/>
                         </Grid.ColumnDefinitions>
-                        <ListBox x:Name="GroupList" ItemsSource="{Binding ProcessGroups}" ItemContainerStyle="{StaticResource GroupSwitch}"
-                                 SelectedIndex="{Binding ActiveGroupIndex, Mode=TwoWay}" IsSynchronizedWithCurrentItem="False"
-                                 BorderThickness="0" Background="Transparent" Padding="0" MaxHeight="76"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
-                                 AutomationProperties.Name="{display:DisplayText Key='流程组管理'}">
-                            <ListBox.ItemsPanel>
-                                <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
-                            </ListBox.ItemsPanel>
-                        </ListBox>
+                        <local:ProcessGroupSelectorPanel>
+                            <ListBox x:Name="GroupList" ItemsSource="{Binding ProcessGroups}" ItemContainerStyle="{StaticResource GroupSwitch}"
+                                     SelectedIndex="{Binding ActiveGroupIndex, Mode=TwoWay}" IsSynchronizedWithCurrentItem="False"
+                                     AutomationProperties.Name="{display:DisplayText Key='流程组管理'}">
+                                <ListBox.Template>
+                                    <ControlTemplate TargetType="ListBox">
+                                        <StackPanel Orientation="Horizontal" IsItemsHost="True"/>
+                                    </ControlTemplate>
+                                </ListBox.Template>
+                            </ListBox>
+                            <DockPanel x:Name="CompactGroups" MaxWidth="320" Height="38">
+                                <Button DockPanel.Dock="Right" Style="{StaticResource ManageGroup}" Margin="4 0 0 0"/>
+                                <ComboBox x:Name="GroupPicker" ItemsSource="{Binding ProcessGroups}" TextSearch.TextPath="Name"
+                                          SelectedIndex="{Binding ActiveGroupIndex, Mode=TwoWay}" IsSynchronizedWithCurrentItem="False"
+                                          VerticalAlignment="Center" Height="34" MaxDropDownHeight="420" HorizontalContentAlignment="Stretch"
+                                          PreviewMouseWheel="GroupPicker_PreviewMouseWheel" ToolTip="{Binding ActiveGroup.Name}"
+                                          AutomationProperties.Name="{display:DisplayText Key='切换流程组'}">
+                                    <ComboBox.ItemTemplate>
+                                        <DataTemplate DataType="{x:Type local:ProcessGroup}">
+                                            <DockPanel MaxWidth="420">
+                                                <DockPanel.ToolTip>
+                                                    <TextBlock Text="{Binding Name}" MaxWidth="440" TextWrapping="Wrap" TextTrimming="None"/>
+                                                </DockPanel.ToolTip>
+                                                <TextBlock DockPanel.Dock="Right" FontSize="12" Margin="12 0 0 0" VerticalAlignment="Center"
+                                                           Text="{Binding ProcessMetas.Count, Converter={StaticResource StepNumber}, ConverterParameter=Count}"/>
+                                                <TextBlock Text="{Binding Name}" FontWeight="SemiBold" TextTrimming="CharacterEllipsis"/>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ComboBox.ItemTemplate>
+                                </ComboBox>
+                            </DockPanel>
+                        </local:ProcessGroupSelectorPanel>
                         <Button Grid.Column="1" Style="{StaticResource ToolAction}" Command="{Binding AddGroupCommand}" VerticalAlignment="Center">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="&#xE710;" FontFamily="Segoe MDL2 Assets" FontSize="12" VerticalAlignment="Center" Margin="0 0 6 0"/>
