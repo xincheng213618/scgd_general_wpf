@@ -13,11 +13,6 @@ public partial class STNodeEditor
 {
 	public const string ClipboardFormatV1 = "STNodeEditor_Nodes_V1";
 
-	private const int MaximumImportedNodeCount = 10000;
-	private const int MaximumImportedConnectionCount = 100000;
-	private const int MaximumNodeDataLength = 16 * 1024 * 1024;
-	private const long MaximumTotalNodeDataLength = 128L * 1024 * 1024;
-	private const int MaximumDecompressedGraphLength = 160 * 1024 * 1024;
 	private static readonly uint[] Crc32Table = CreateCrc32Table();
 
 	private sealed class GraphConnectionReference
@@ -71,9 +66,16 @@ public partial class STNodeEditor
 		{
 			return Array.Empty<byte>();
 		}
+		if (orderedNodes.Count > STNodeConstant.MaximumNodeCount)
+			throw new InvalidDataException("流程节点数量超过限制。");
 
 		Dictionary<STNodeOption, long> optionIndexes = BuildOptionIndexes(orderedNodes);
 		List<GraphConnectionReference> connections = GetInternalConnections(orderedNodes, requestedNodes, optionIndexes);
+		if (connections.Count > STNodeConstant.MaximumConnectionCount)
+			throw new InvalidDataException("流程连接数量超过限制。");
+		// Cut removes the original selection only after producing a pasteable payload.
+		// Include both counts, the origin, node lengths and packed connections.
+		long bodyLength = (4L + orderedNodes.Count) * sizeof(int) + (long)connections.Count * sizeof(long);
 		using MemoryStream stream = new MemoryStream();
 		using (GZipStream gzip = new GZipStream(stream, CompressionMode.Compress, leaveOpen: true))
 		{
@@ -83,6 +85,11 @@ public partial class STNodeEditor
 			foreach (STNode node in orderedNodes)
 			{
 				byte[] nodeData = node.GetSaveData();
+				if (nodeData == null || nodeData.Length == 0)
+					throw new InvalidDataException("节点数据为空");
+				bodyLength += nodeData.Length;
+				if (bodyLength > STNodeConstant.MaximumCanvasBytes)
+					throw new InvalidDataException("解压后的节点数据超过限制");
 				WriteInt32(gzip, nodeData.Length);
 				gzip.Write(nodeData, 0, nodeData.Length);
 			}
@@ -119,13 +126,11 @@ public partial class STNodeEditor
 
 	public bool CopySelectionToClipboard()
 	{
-		byte[] data = GetSelectedNodesData();
-		if (data.Length == 0)
-		{
-			return false;
-		}
 		try
 		{
+			byte[] data = GetSelectedNodesData();
+			if (data.Length == 0)
+				return false;
 			System.Windows.Clipboard.SetData(ClipboardFormatV1, Convert.ToBase64String(data));
 			return true;
 		}
@@ -196,7 +201,7 @@ public partial class STNodeEditor
 			throw new InvalidDataException("节点数据为空");
 		}
 		using MemoryStream stream = new MemoryStream(DecompressGZip(data), writable: false);
-		int nodeCount = ReadCount(stream, MaximumImportedNodeCount, "节点");
+		int nodeCount = ReadCount(stream, STNodeConstant.MaximumNodeCount, "节点");
 		ReadInt32(stream);
 		ReadInt32(stream);
 		return DecodeGraphBody(stream, nodeCount);
@@ -206,18 +211,12 @@ public partial class STNodeEditor
 	{
 		List<STNode> nodes = new List<STNode>(nodeCount);
 		Dictionary<long, STNodeOption> options = new Dictionary<long, STNodeOption>();
-		long totalNodeDataLength = 0;
 		for (int i = 0; i < nodeCount; i++)
 		{
 			int nodeDataLength = ReadInt32(stream);
-			if (nodeDataLength <= 0 || nodeDataLength > MaximumNodeDataLength)
+			if (nodeDataLength <= 0 || nodeDataLength > stream.Length - stream.Position)
 			{
 				throw new InvalidDataException($"节点数据长度无效：{nodeDataLength}");
-			}
-			totalNodeDataLength += nodeDataLength;
-			if (totalNodeDataLength > MaximumTotalNodeDataLength)
-			{
-				throw new InvalidDataException("节点数据总长度超过限制");
 			}
 			byte[] nodeData = ReadBytes(stream, nodeDataLength);
 			STNode node;
@@ -234,7 +233,7 @@ public partial class STNodeEditor
 			AddOptions(options, node);
 		}
 
-		int connectionCount = ReadCount(stream, MaximumImportedConnectionCount, "连接");
+		int connectionCount = ReadCount(stream, STNodeConstant.MaximumConnectionCount, "连接");
 		List<GraphConnectionReference> connections = new List<GraphConnectionReference>(connectionCount);
 		HashSet<string> connectionKeys = new HashSet<string>(StringComparer.Ordinal);
 		for (int i = 0; i < connectionCount; i++)
@@ -474,7 +473,7 @@ public partial class STNodeEditor
 			{
 				break;
 			}
-			if (output.Length + read > MaximumDecompressedGraphLength)
+			if (output.Length + read > STNodeConstant.MaximumCanvasBytes)
 			{
 				throw new InvalidDataException("解压后的节点数据超过限制");
 			}

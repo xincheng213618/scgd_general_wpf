@@ -1,12 +1,15 @@
 using ColorVision.Core;
+using ColorVision.Engine.FlowProcessing.Compilation;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Services.Algorithms;
 using ColorVision.Engine.Services.Devices.Camera.Local;
+using ColorVision.Engine.Templates.Flow;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.P2;
 using ColorVision.Themes;
 using FlowEngineLib.Base;
 using FlowEngineLib.Algorithm;
 using Newtonsoft.Json.Linq;
+using ST.Library.UI.NodeEditor;
 using System.IO;
 using System.Runtime.InteropServices;
 using System.Text;
@@ -40,6 +43,72 @@ public sealed class LocalTemplateMatchingTests
         Assert.Equal(document.Image.Pixels, loaded.Image.Pixels);
         Assert.Equal(-7, loaded.Options.AngleMin);
         StaTest.Run(() => { BitmapSource preview = loaded.Image.CreatePreview(); Assert.Equal(13, preview.PixelWidth); Assert.True(preview.IsFrozen); });
+    }
+
+    [Fact]
+    public void EightKReferencePreservesEveryPixelAcrossCaptureAndFileRoundTrip()
+    {
+        const int width = 7680, height = 4320;
+        byte[] source = new byte[width * height];
+        new Random(721).NextBytes(source);
+        using Recipe recipe = new();
+        TemplateMatchingDocument document = CreateDocument();
+        WithImage(source, width, height, width, image => document.Image = TemplateMatchingImage.Capture(image, default));
+        TemplateMatchingFile.Save(recipe.Path, document);
+
+        TemplateMatchingDocument loaded = TemplateMatchingFile.Load(recipe.Path);
+        Assert.Equal((width, height, 8, 1), (loaded.Image.Width, loaded.Image.Height, loaded.Image.Depth, loaded.Image.Channels));
+        Assert.True(source.AsSpan().SequenceEqual(loaded.Image.Pixels));
+        Assert.Equal(document.Options.ScoreThreshold, loaded.Options.ScoreThreshold);
+    }
+
+    [Theory]
+    [InlineData(2048, 2048)]
+    [InlineData(3840, 2160)]
+    public void EmbeddedRgbReferenceSurvivesCanvasClipboardCompilationAndPackage(int width, int height)
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            var document = CreateDocument();
+            document.Image = new() { Width = width, Height = height, Depth = 8, Channels = 3, Pixels = new byte[width * height * 3] };
+            document.Image.Pixels[^1] = 0xfe;
+            string json = document.ToJson();
+            var node = new LocalTemplateMatchingNode { ParameterJson = json };
+            node.Create();
+            using var editor = new STNodeEditor();
+            editor.LoadAssembly(typeof(LocalTemplateMatchingNode).Assembly);
+            editor.Nodes.Add(node);
+            byte[] canvas = editor.GetCanvasData();
+            using var reopened = new STNodeEditor();
+            reopened.LoadCanvas(canvas);
+            Assert.Equal(json, Assert.IsType<LocalTemplateMatchingNode>(reopened.Nodes[0]).ParameterJson);
+            var pasted = Assert.Single(reopened.ImportSelectionData(editor.GetNodesData([node])));
+            Assert.Equal(json, Assert.IsType<LocalTemplateMatchingNode>(pasted).ParameterJson);
+            var decoded = Assert.Single(StnV1NeutralCodec.Decode(canvas, new()).Nodes);
+            Assert.True(node.GetSaveData().AsSpan().SequenceEqual(decoded.Payload));
+
+            string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".cvflow");
+            try
+            {
+                FlowPackageHelper.ExportFlowPackage(path, "matching", canvas, new());
+                Assert.Equal(canvas, FlowPackageHelper.ImportFlowPackage(path).StnData);
+            }
+            finally { File.Delete(path); }
+        });
+    }
+
+    [Theory]
+    [InlineData(int.MaxValue, int.MaxValue, 16, 3)]
+    [InlineData(1, 1, 16, 4)]
+    [InlineData(1, 2, 8, 1)]
+    public void InvalidReferenceLayoutCannotReplaceExistingFile(int width, int height, int depth, int channels)
+    {
+        using Recipe recipe = new();
+        byte[] original = File.ReadAllBytes(recipe.Path);
+        var document = CreateDocument();
+        document.Image = new() { Width = width, Height = height, Depth = depth, Channels = channels, Pixels = [1] };
+        Assert.Throws<InvalidDataException>(() => TemplateMatchingFile.Save(recipe.Path, document));
+        Assert.Equal(original, File.ReadAllBytes(recipe.Path));
     }
 
     [Fact]

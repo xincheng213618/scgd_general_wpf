@@ -68,6 +68,8 @@ Flow 使用本次工位固定的模板来源。本地工位直接加载 SQLite�
 
 独立 `.stn` 保存核对窗口打开或上次保存时的文件内容。磁盘文件已变更或被删除时，保留当前草稿，可另存为新文件。保存先写完同目录临时文件，再替换目标。同一 Windows 会话内的 ColorVision 实例按目标路径互斥保存，目标正被保存时提示稍后重试。新建流程首次保存仍由保存对话框确认目标及覆盖。
 
+STND v1 的文件和解压后正文各自最多 512 MiB。节点内嵌的参考图计入正文，读写、复制粘贴、编译与流程包校验共用这一规则。编辑器在替换文件前检查容量，保存失败保留原文件。旧客户端可能无法重开含大模板的流程。
+
 锁定已有资源行时使用 `FOR UPDATE`，加载基线不符时抛 `FlowTemplateConcurrencyException`；这些是 Flow 的专用保存规则，不扩展为普通 `ITemplate<T>` 的事务保证。`FlowParam` 的 `ResourceId`、`ResourceCode`、`FlowKey`、revision 和内容 hash 标为 `JsonIgnore`，属于运行时身份/基线，不是普通参数 JSON 序列化能完整迁移的字段。
 
 `Save2DB` 成功后更新运行身份和加载 hash，再尝试记录本地 catalog revision / 搜索投影。`TryRecordCatalogRevision` 的失败只记录 `WARN` 并清空本次侧车 revision 信息，明确提示流程已保存、仅版本历史/节点搜索索引未更新，不影响流程保存和执行。保存成功与“版本/搜索索引可用”是两个检查点；该警告不表示主存储保存失败，也不表示索引功能已恢复。

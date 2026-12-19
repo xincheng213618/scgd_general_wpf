@@ -1,4 +1,5 @@
 using ColorVision.Engine.Templates.Flow;
+using ST.Library.UI.NodeContainer;
 using ST.Library.UI.NodeEditor;
 using System.IO;
 using System.IO.Compression;
@@ -170,14 +171,65 @@ public class FlowPackageStnValidatorTests
     }
 
     [Fact]
+    public void SavingAnOversizedCanvasLeavesThePreviousFileReadable()
+    {
+        string path = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N") + ".stn");
+        using var container = new CVNodeContainer();
+        try
+        {
+            container.SaveCanvas(path);
+            byte[] original = File.ReadAllBytes(path);
+            // Reuse the same buffer to reach the body limit without allocating a full-size canvas.
+            byte[] payload = new byte[STNodeConstant.MaximumCanvasBytes / 64];
+            for (int i = 0; i < 64; i++)
+                container.Nodes.Add(new SharedPayloadNode(payload));
+
+            Assert.Throws<InvalidDataException>(() => container.SaveCanvas(path));
+            Assert.Equal(original, File.ReadAllBytes(path));
+            container.LoadCanvas(path);
+            Assert.Equal(0, container.Nodes.Count);
+        }
+        finally { File.Delete(path); }
+    }
+
+    [Fact]
+    public void CutKeepsTheSelectionWhenThePayloadCannotBePasted()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            using var editor = new STNodeEditor { EnableEdit = true };
+            var node = new SharedPayloadNode([]);
+            node.Create();
+            editor.Nodes.Add(node);
+            node.SetSelected(true, false);
+
+            Assert.Throws<InvalidDataException>(() => editor.GetSelectedNodesData());
+            Assert.False(editor.CutSelectionToClipboard());
+            Assert.Same(node, Assert.Single(editor.GetSelectedNode()));
+            Assert.Same(node, editor.Nodes[0]);
+        });
+    }
+
+    private sealed class SharedPayloadNode(byte[] payload) : STNode
+    {
+        public override byte[] GetSaveData() => payload;
+    }
+
+    [Fact]
     public void ValidateAndDecompressRejectsGZipBomb()
     {
-        byte[] body =
-            new byte[FlowPackageStnValidator.MaximumDecompressedLength + 1];
+        using var output = new MemoryStream();
+        output.Write("STND"u8);
+        output.WriteByte(1);
+        using (var gzip = new GZipStream(output, CompressionLevel.Fastest, leaveOpen: true))
+        {
+            byte[] block = new byte[64 * 1024];
+            for (int remaining = FlowPackageStnValidator.MaximumDecompressedLength + 1; remaining > 0; remaining -= block.Length)
+                gzip.Write(block, 0, Math.Min(remaining, block.Length));
+        }
 
-        Assert.Throws<InvalidDataException>(
-            () => FlowPackageStnValidator.ValidateAndDecompress(
-                CompressStndV1(body)));
+        var error = Assert.Throws<InvalidDataException>(() => FlowPackageStnValidator.ValidateAndDecompress(output.ToArray()));
+        Assert.Contains("解压后超过", error.Message);
     }
 
     [Fact]

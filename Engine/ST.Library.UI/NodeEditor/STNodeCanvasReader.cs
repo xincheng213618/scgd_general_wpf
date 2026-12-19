@@ -15,12 +15,6 @@ namespace ST.Library.UI.NodeEditor;
 /// </summary>
 internal static class STNodeCanvasReader
 {
-    private const int MaximumNodeCount = 10_000;
-    private const int MaximumConnectionCount = 100_000;
-    private const int MaximumNodeDataLength = 16 * 1024 * 1024;
-    private const long MaximumTotalNodeDataLength = 128L * 1024 * 1024;
-    private const int MaximumCompressedGraphLength = 160 * 1024 * 1024;
-    private const int MaximumDecompressedGraphLength = 160 * 1024 * 1024;
     private static readonly uint[] Crc32Table = CreateCrc32Table();
 
     internal sealed class Document
@@ -85,23 +79,19 @@ internal static class STNodeCanvasReader
             throw new InvalidDataException("画布视图参数无效");
         }
 
-        int nodeCount = ReadCount(ref body, MaximumNodeCount, "节点");
+        int nodeCount = ReadCount(ref body, STNodeConstant.MaximumNodeCount, "节点");
         var options = new List<STNodeOption>();
         var indexedOptions = new HashSet<STNodeOption>();
         STNodeLegacyConnections legacyConnections = null;
         var portLayouts = new (bool HasSavedLayout, bool HasLegacyPlaceholder)[nodeCount];
-        long totalNodeDataLength = 0;
         for (int i = 0; i < nodeCount; i++)
         {
             int nodeDataLength = ReadInt32(ref body);
-            if (nodeDataLength <= 0 || nodeDataLength > MaximumNodeDataLength)
+            if (nodeDataLength <= 0 || nodeDataLength > body.Length)
             {
                 throw new InvalidDataException(
                     $"第 {i + 1} 个节点数据长度无效：{nodeDataLength}");
             }
-            totalNodeDataLength += nodeDataLength;
-            if (totalNodeDataLength > MaximumTotalNodeDataLength)
-                throw new InvalidDataException("节点数据总长度超过限制");
 
             STNode node;
             try
@@ -152,7 +142,7 @@ internal static class STNodeCanvasReader
 
         int connectionCount = ReadCount(
             ref body,
-            MaximumConnectionCount,
+            STNodeConstant.MaximumConnectionCount,
             "连接");
         // Nearby port indices often differ only by a few bits. Hash the two indices as a pair.
         var connectionKeys = new HashSet<(int Output, int Input)>();
@@ -216,19 +206,20 @@ internal static class STNodeCanvasReader
 
     private static ArraySegment<byte> ReadCompressed(Stream stream)
     {
+        int maximumLength = STNodeConstant.MaximumCanvasBytes - STNodeConstant.NodeFlag.Length - 1;
         if (stream is MemoryStream memory && memory.GetType() == typeof(MemoryStream)
             && memory.TryGetBuffer(out ArraySegment<byte> buffer))
         {
             int position = (int)memory.Position;
             int remaining = buffer.Count - position;
-            if ((uint)remaining <= MaximumCompressedGraphLength)
+            if ((uint)remaining <= maximumLength)
             {
                 memory.Position = memory.Length;
                 return buffer.Slice(position, remaining);
             }
         }
 
-        return ReadBounded(stream, MaximumCompressedGraphLength, "压缩流程数据超过限制");
+        return ReadBounded(stream, maximumLength, "压缩流程数据超过限制");
     }
 
     private static ArraySegment<byte> ReadBounded(Stream stream, int maximumLength, string limitMessage)
@@ -265,7 +256,7 @@ internal static class STNodeCanvasReader
             input,
             CompressionMode.Decompress,
             leaveOpen: true);
-        ArraySegment<byte> decompressed = ReadBounded(gzip, MaximumDecompressedGraphLength, "解压后的流程数据超过限制");
+        ArraySegment<byte> decompressed = ReadBounded(gzip, STNodeConstant.MaximumCanvasBytes, "解压后的流程数据超过限制");
 
         ReadOnlySpan<byte> trailer = compressed.AsSpan(compressed.Count - 8);
         uint expectedCrc = BitConverter.ToUInt32(trailer);

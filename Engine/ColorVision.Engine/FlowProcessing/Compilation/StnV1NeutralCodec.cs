@@ -25,10 +25,6 @@ namespace ColorVision.Engine.FlowProcessing.Compilation;
 /// </summary>
 internal static class StnV1NeutralCodec
 {
-    private const int MaximumNodeDataLength = 16 * 1024 * 1024;
-    private const long MaximumTotalNodeDataLength = 128L * 1024 * 1024;
-    private const int MaximumCompressedLength = 160 * 1024 * 1024;
-    private const int MaximumDecompressedLength = 160 * 1024 * 1024;
     private const int MaximumTotalPortCount = 1_000_000;
     private const int MaximumReusablePropertyNameCount = 256;
     private const int InflateChunkLength = 81_920;
@@ -93,7 +89,7 @@ internal static class StnV1NeutralCodec
         StnV1CodecOptions options,
         bool allowMissingNodes)
     {
-        if (canvasData.Length > MaximumCompressedLength)
+        if (canvasData.Length > STNodeConstant.MaximumCanvasBytes)
             throw new InvalidDataException("压缩流程数据超过限制。");
 
         using var input = new MemoryStream(canvasData, writable: false);
@@ -112,7 +108,7 @@ internal static class StnV1NeutralCodec
             CompressionMode.Decompress,
             leaveOpen: true);
         uint sizeHint = BinaryPrimitives.ReadUInt32LittleEndian(canvasData.AsSpan(canvasData.Length - sizeof(uint)));
-        byte[] decompressed = ReadBounded(gzip, MaximumDecompressedLength, sizeHint, out int length);
+        byte[] decompressed = ReadBounded(gzip, STNodeConstant.MaximumCanvasBytes, sizeHint, out int length);
         try
         {
             if (input.Position != input.Length)
@@ -145,7 +141,6 @@ internal static class StnV1NeutralCodec
             body,
             options.MaximumNodeCount,
             "节点");
-        long totalNodeDataLength = 0;
         int remainingPortCount = MaximumTotalPortCount;
         STNodeLegacyConnections? archive = null;
         var portLayouts = new (bool Saved, bool Placeholder)[nodeCount];
@@ -153,15 +148,11 @@ internal static class StnV1NeutralCodec
         for (int i = 0; i < nodeCount; i++)
         {
             int payloadLength = ReadInt32(body);
-            if (payloadLength <= 0
-                || payloadLength > MaximumNodeDataLength)
+            if (payloadLength <= 0 || payloadLength > body.Length - body.Position)
             {
                 throw new InvalidDataException(
                     $"第 {i + 1} 个节点数据长度无效：{payloadLength}。");
             }
-            totalNodeDataLength += payloadLength;
-            if (totalNodeDataLength > MaximumTotalNodeDataLength)
-                throw new InvalidDataException("节点数据总长度超过限制。");
 
             NeutralNode node = ParseNode(
                 ReadBytes(body, payloadLength),

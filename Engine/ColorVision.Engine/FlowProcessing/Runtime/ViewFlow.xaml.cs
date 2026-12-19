@@ -812,15 +812,15 @@ namespace ColorVision.Engine.FlowProcessing
             if (!FlowValidator.Validate(STNodeEditorMain))
                 return false;
 
-            byte[] canvasData = STNodeEditorMain.GetCanvasData();
-            if (canvasData == null || canvasData.Length == 0)
-            {
-                MessageBox.Show(Application.Current.GetActiveWindow(), Properties.Resources.Flow_GetCanvasDataFailed);
-                return false;
-            }
-
             try
             {
+                byte[] canvasData = STNodeEditorMain.GetCanvasData();
+                if (canvasData == null || canvasData.Length == 0)
+                {
+                    MessageBox.Show(Application.Current.GetActiveWindow(), Properties.Resources.Flow_GetCanvasDataFailed);
+                    return false;
+                }
+
                 if (_saveStandaloneFlowParam && _standaloneFlowParam != null)
                 {
                     string previousData =

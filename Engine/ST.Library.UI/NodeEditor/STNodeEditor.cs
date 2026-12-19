@@ -3112,8 +3112,7 @@ public partial class STNodeEditor : System.Windows.Controls.Control, IDisposable
 
 	public void SaveCanvas(string strFileName)
 	{
-		using FileStream s = new FileStream(strFileName, FileMode.Create, FileAccess.Write);
-		SaveCanvas(s);
+		STNodeCanvasWriter.WriteFile(strFileName, SaveCanvas);
 	}
 
 	public void SaveCanvas(Stream s)

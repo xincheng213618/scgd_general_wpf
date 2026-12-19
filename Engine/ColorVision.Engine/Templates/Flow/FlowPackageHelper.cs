@@ -203,12 +203,14 @@ namespace ColorVision.Engine.Templates.Flow
                         NullValueHandling =
                             NullValueHandling.Ignore,
                     });
-                if (Encoding.UTF8.GetByteCount(json)
-                    > MaxManifestBytes)
+                int manifestBytes = Encoding.UTF8.GetByteCount(json);
+                if (manifestBytes > MaxManifestBytes)
                 {
                     throw new InvalidDataException(
                         "cvflow 清单超过允许大小。");
                 }
+                if (stnData.LongLength + manifestBytes > MaxArchiveUncompressedBytes)
+                    throw new InvalidDataException("cvflow 解压后的条目总大小超过允许值。");
                 writer.Write(json);
             });
         }

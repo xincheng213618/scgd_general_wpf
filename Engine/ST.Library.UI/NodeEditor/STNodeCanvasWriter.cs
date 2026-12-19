@@ -12,6 +12,23 @@ namespace ST.Library.UI.NodeEditor;
 /// </summary>
 public static class STNodeCanvasWriter
 {
+	internal static void WriteFile(string path, Action<Stream> write)
+	{
+		string fullPath = Path.GetFullPath(path);
+		string temporary = Path.Combine(Path.GetDirectoryName(fullPath)!, $".stnd-{Guid.NewGuid():N}.tmp");
+		var output = new FileStream(temporary, FileMode.CreateNew, FileAccess.Write, FileShare.None);
+		try
+		{
+			using (output)
+				write(output);
+			File.Move(temporary, fullPath, overwrite: true);
+		}
+		finally
+		{
+			if (File.Exists(temporary)) File.Delete(temporary);
+		}
+	}
+
 	public static void Write(
 		Stream stream,
 		IEnumerable<STNode> nodes,
@@ -36,6 +53,8 @@ public static class STNodeCanvasWriter
 		}
 
 		List<STNode> nodeList = nodes.ToList();
+		if (nodeList.Count > STNodeConstant.MaximumNodeCount)
+			throw new InvalidDataException("流程节点数量超过限制。");
 		if (nodeList.Any(node => node == null))
 			throw new ArgumentException("Canvas nodes cannot contain null.", nameof(nodes));
 		if (nodeList.Distinct().Count() != nodeList.Count)
@@ -46,6 +65,8 @@ public static class STNodeCanvasWriter
 			.ToDictionary(item => item.node, item => item.index);
 		var optionIndices = new Dictionary<STNodeOption, long>();
 		var nodeData = new List<byte[]>(nodeList.Count);
+		// V1 body: three view floats, two counts, a length per node and packed connections.
+		long bodyLength = 3 * sizeof(float) + (2L + nodeList.Count) * sizeof(int);
 		STNodeLegacyConnections legacyConnections = nodeList.OfType<STMissingNode>()
 			.Select(node => node.LegacyConnections).FirstOrDefault(archive => archive != null);
 		bool archiveWritten = false;
@@ -61,6 +82,7 @@ public static class STNodeCanvasWriter
 					payload = STNodeSavedState.Write(saved.ModelKey, saved.TypeKey, saved.Properties);
 					archiveWritten = true;
 				}
+				bodyLength += payload.Length;
 				nodeData.Add(payload);
 				AddOptions(optionIndices, node.InputOptions);
 				AddOptions(optionIndices, node.OutputOptions);
@@ -71,6 +93,8 @@ public static class STNodeCanvasWriter
 					$"Failed to serialize node '{node.Title}'.",
 					ex);
 			}
+			if (bodyLength > STNodeConstant.MaximumCanvasBytes)
+				throw new InvalidDataException("解压后的流程数据超过限制。");
 		}
 
 		var uniqueConnections = new HashSet<(STNodeOption Output, STNodeOption Input)>();
@@ -84,6 +108,10 @@ public static class STNodeCanvasWriter
 			.ThenBy(connection => GetNodeIndex(nodeIndices, connection.Input.Owner))
 			.ThenBy(connection => GetOptionIndex(connection.Input.Owner.InputOptions, connection.Input))
 			.ToArray();
+		if (orderedConnections.Length > STNodeConstant.MaximumConnectionCount)
+			throw new InvalidDataException("流程连接数量超过限制。");
+		if (bodyLength + (long)orderedConnections.Length * sizeof(long) > STNodeConstant.MaximumCanvasBytes)
+			throw new InvalidDataException("解压后的流程数据超过限制。");
 		var packedConnections = new long[orderedConnections.Length];
 		for (int i = 0; i < orderedConnections.Length; i++)
 		{
@@ -157,23 +185,29 @@ public static class STNodeCanvasWriter
 		if (!stream.CanWrite)
 			throw new ArgumentException("The canvas stream must be writable.", nameof(stream));
 
-		stream.Write(STNodeConstant.NodeFlag, 0, STNodeConstant.NodeFlag.Length);
-		stream.WriteByte(STNodeConstant.Version);
-		using var writer = new BinaryWriter(new GZipStream(stream, CompressionMode.Compress));
-		writer.Write(canvasOffsetX);
-		writer.Write(canvasOffsetY);
-		writer.Write(canvasScale);
-		writer.Write(nodeData.Count);
-		foreach (byte[] payload in nodeData)
+		using Stream output = stream;
+		long start = output.CanSeek ? output.Position : 0;
+		output.Write(STNodeConstant.NodeFlag, 0, STNodeConstant.NodeFlag.Length);
+		output.WriteByte(STNodeConstant.Version);
+		using (var writer = new BinaryWriter(new GZipStream(output, CompressionMode.Compress, leaveOpen: true)))
 		{
-			if (payload == null || payload.Length == 0)
-				throw new InvalidDataException("A serialized node payload is empty.");
-			writer.Write(payload.Length);
-			writer.Write(payload);
+			writer.Write(canvasOffsetX);
+			writer.Write(canvasOffsetY);
+			writer.Write(canvasScale);
+			writer.Write(nodeData.Count);
+			foreach (byte[] payload in nodeData)
+			{
+				if (payload == null || payload.Length == 0)
+					throw new InvalidDataException("A serialized node payload is empty.");
+				writer.Write(payload.Length);
+				writer.Write(payload);
+			}
+			writer.Write(packedConnections.Count);
+			foreach (long connection in packedConnections)
+				writer.Write(connection);
 		}
-		writer.Write(packedConnections.Count);
-		foreach (long connection in packedConnections)
-			writer.Write(connection);
+		if (output.CanSeek && output.Position - start > STNodeConstant.MaximumCanvasBytes)
+			throw new InvalidDataException("压缩流程数据超过限制。");
 	}
 
 	private static void AddOptions(
