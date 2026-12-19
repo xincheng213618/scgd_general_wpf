@@ -28,25 +28,31 @@ namespace ColorVision.Engine.Services.RC
             using (var key = Registry.LocalMachine.OpenSubKey(regPath))
             {
                 if (key == null) return null;
-                var imagePath = key.GetValue("ImagePath") as string;
-                if (string.IsNullOrWhiteSpace(imagePath)) return null;
-
-                // 去除可能的引号和参数，只取主程序路径
-                imagePath = imagePath.Trim();
-                if (imagePath.StartsWith("\""))
-                {
-                    int endQuote = imagePath.IndexOf('\"', 1);
-                    if (endQuote > 1)
-                        imagePath = imagePath.Substring(1, endQuote - 1);
-                }
-                else
-                {
-                    int firstSpace = imagePath.IndexOf(' ');
-                    if (firstSpace > 0)
-                        imagePath = imagePath.Substring(0, firstSpace);
-                }
-                return imagePath;
+                return ParseExecutablePath(key.GetValue("ImagePath") as string);
             }
+        }
+
+        internal static string? ParseExecutablePath(string? command)
+        {
+            if (string.IsNullOrWhiteSpace(command)) return null;
+            string path = command.Trim();
+            if (path[0] == '"')
+            {
+                int closingQuote = path.IndexOf('"', 1);
+                return closingQuote > 1 ? path[1..closingQuote] : null;
+            }
+
+            // Older service installers left paths containing spaces unquoted. Ignore .exe inside a directory name.
+            for (int start = 0; start < path.Length;)
+            {
+                int index = path.IndexOf(".exe", start, StringComparison.OrdinalIgnoreCase);
+                if (index < 0) break;
+                int end = index + 4;
+                if (end == path.Length || char.IsWhiteSpace(path[end])) return path[..end];
+                start = end;
+            }
+            int separator = path.IndexOfAny([' ', '\t']);
+            return separator < 0 ? path : path[..separator];
         }
     }
 

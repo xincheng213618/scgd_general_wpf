@@ -22,7 +22,35 @@ internal interface IServiceAlgorithmLibrary
     string Run(ViewResultAlgType type, LocalFlowFrameLease image, string template, string roi, CancellationToken stop);
 }
 
-// AlgorithmPlugin loads CV_algorithm.dll next to itself. Camera has a different DLL with the same name.
+/// <summary>Locate the installed algorithm provider without loading any SDK exports.</summary>
+public static class ServiceAlgorithmLocator
+{
+    public static string? FindInstalled(bool includeDevelopmentService = false)
+    {
+        if (!Environment.Is64BitProcess) return null;
+        return FindService("CVMainService_x64") ?? (includeDevelopmentService ? FindService("CVMainService_dev") : null);
+    }
+
+    private static string? FindService(string name)
+    {
+        try { return ResolvePath(ServiceManagerUitl.GetServiceExecutablePath(name)); }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or System.Security.SecurityException or ArgumentException)
+        {
+            LogManager.GetLogger(typeof(ServiceAlgorithmLocator)).Warn($"无法定位 {name} 的算法库。", ex);
+            return null;
+        }
+    }
+
+    // AlgorithmPlugin loads CV_algorithm.dll next to itself. Camera has a different DLL with the same name.
+    internal static string? ResolvePath(string? executable)
+    {
+        if (string.IsNullOrEmpty(executable) || !Path.IsPathFullyQualified(executable) || !File.Exists(executable)) return null;
+        string directory = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(executable))!, "plugin", "Algorithm");
+        string library = Path.Combine(directory, "CV_algorithm.dll");
+        return File.Exists(Path.Combine(directory, "AlgorithmPlugin.dll")) && File.Exists(library) ? library : null;
+    }
+}
+
 internal sealed class ServiceAlgorithmLibrary : IServiceAlgorithmLibrary
 {
     private static readonly ILog Log = LogManager.GetLogger(typeof(ServiceAlgorithmLibrary));
@@ -38,14 +66,6 @@ internal sealed class ServiceAlgorithmLibrary : IServiceAlgorithmLibrary
     internal string? OpenCvPath => runtime.OpenCvPath;
     public string? Version => runtime.Version;
 
-    internal static string? ResolvePath(string? executable)
-    {
-        if (string.IsNullOrEmpty(executable) || !Path.IsPathFullyQualified(executable) || !File.Exists(executable)) return null;
-        string directory = Path.Combine(Path.GetDirectoryName(Path.GetFullPath(executable))!, "plugin", "Algorithm");
-        string library = Path.Combine(directory, "CV_algorithm.dll");
-        return File.Exists(Path.Combine(directory, "AlgorithmPlugin.dll")) && File.Exists(library) ? library : null;
-    }
-
     internal static ServiceAlgorithmLibrary? TryOpen()
     {
         if (!Environment.Is64BitProcess) return null;
@@ -53,7 +73,7 @@ internal sealed class ServiceAlgorithmLibrary : IServiceAlgorithmLibrary
         {
             try
             {
-                string? path = ResolvePath(ServiceManagerUitl.GetServiceExecutablePath("CVMainService_x64"));
+                string? path = ServiceAlgorithmLocator.FindInstalled();
                 if (path == null) return null;
                 if (loaded == null) loaded = new ServiceAlgorithmLibrary(path);
                 // Do not silently reuse the old provider after a change of service installation.

@@ -37,7 +37,7 @@ public static class ServerAaLuminousEvidenceAlgorithm
         if (parameters["debugCfg"] is not JsonObject debug) parameters["debugCfg"] = debug = new JsonObject();
         debug["Debug"] = false;
         string effectiveJson = parameters.ToJsonString();
-        if (string.IsNullOrWhiteSpace(libraryPath)) throw new FileNotFoundException("未找到服务端 AA DLL，请选择 CV_algorithm.dll 及其配套依赖所在目录。");
+        if (string.IsNullOrWhiteSpace(libraryPath)) throw new FileNotFoundException("未找到服务端 AA 算法库，请检查本机主服务的算法插件及依赖。");
         string path = Path.GetFullPath(libraryPath);
         NativeRuntime runtime;
         lock (Runtimes)

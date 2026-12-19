@@ -4,6 +4,7 @@ using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Services.Devices.Algorithm.Local;
 using ColorVision.Engine.Services.Devices.Camera.Local;
+using ColorVision.Engine.Services.RC;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Jsons;
 using ColorVision.Engine.Templates.Jsons.FindCross;
@@ -123,6 +124,16 @@ public sealed class ServiceAlgorithmFlowTests
         }));
     }
 
+    [Theory]
+    [InlineData("  \"C:\\Program Files\\CV\\main.exe\" --service", @"C:\Program Files\CV\main.exe")]
+    [InlineData(@"C:\Program Files\CV\main.exe --service other.exe", @"C:\Program Files\CV\main.exe")]
+    [InlineData(@"C:\Build.exe\CV Service\main.EXE", @"C:\Build.exe\CV Service\main.EXE")]
+    [InlineData("C:\\Service\\main.exe\t-service", @"C:\Service\main.exe")]
+    [InlineData("\"C:\\Missing quote\\main.exe", null)]
+    [InlineData(" ", null)]
+    public void ServiceImagePathKeepsTheExecutableWithoutArguments(string command, string? expected)
+        => Assert.Equal(expected, ServiceManagerUitl.ParseExecutablePath(command));
+
     [Fact]
     public void LibraryResolutionRequiresTheInstalledAlgorithmPlugin()
     {
@@ -136,14 +147,14 @@ public sealed class ServiceAlgorithmFlowTests
         {
             File.WriteAllText(library, string.Empty);
             File.WriteAllText(plugin, string.Empty);
-            Assert.Null(ServiceAlgorithmLibrary.ResolvePath(executable));
+            Assert.Null(ServiceAlgorithmLocator.ResolvePath(executable));
             File.WriteAllText(executable, string.Empty);
-            Assert.Equal(library, ServiceAlgorithmLibrary.ResolvePath(executable));
+            Assert.Equal(library, ServiceAlgorithmLocator.ResolvePath(executable));
             File.Delete(plugin);
-            Assert.Null(ServiceAlgorithmLibrary.ResolvePath(executable));
+            Assert.Null(ServiceAlgorithmLocator.ResolvePath(executable));
             File.WriteAllText(plugin, string.Empty);
             File.Delete(library);
-            Assert.Null(ServiceAlgorithmLibrary.ResolvePath(executable));
+            Assert.Null(ServiceAlgorithmLocator.ResolvePath(executable));
         }
         finally
         {
