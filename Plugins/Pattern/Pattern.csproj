@@ -9,7 +9,7 @@
 		<!-- Copy the icon only with the rest of the opt-in development plugin. -->
 		<EnableDefaultPackageIconHostCopy>false</EnableDefaultPackageIconHostCopy>
 		<DefaultItemExcludes>$(DefaultItemExcludes);Projection\bin\**;Projection\obj\**</DefaultItemExcludes>
-		<VersionPrefix>1.5.1.15</VersionPrefix>
+		<VersionPrefix>1.5.1.16</VersionPrefix>
 		<AssemblyOriginatorKeyFile>..\..\ColorVision.snk</AssemblyOriginatorKeyFile>
 		<SignAssembly Condition="Exists('$(AssemblyOriginatorKeyFile)')">true</SignAssembly>
 	</PropertyGroup>
