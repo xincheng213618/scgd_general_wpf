@@ -101,6 +101,7 @@ namespace ColorVision.Update
             SaveUpdateOptions();
             new ApplicationSnapshotsWindow
             {
+                ShowDownloadedVersions = true,
                 Owner = this,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner
             }.ShowDialog();

@@ -23,7 +23,7 @@
   <data name="ManualRecoveryHeadline" xml:space="preserve"><value>ColorVision 维护与恢复</value></data>
   <data name="ManualRecoveryExplanation" xml:space="preserve"><value>你已主动进入恢复模式。请选择需要的诊断或恢复操作，也可正常启动返回应用。</value></data>
   <data name="RuntimeRecoverySubtitle" xml:space="preserve"><value>查看诊断与恢复选项</value></data>
-  <data name="RuntimeRecoveryExplanation" xml:space="preserve"><value>应用仍在运行。查看日志或恢复选项无需重启；安全启动、修复和回退等操作会在执行时提示。</value></data>
+  <data name="RuntimeRecoveryExplanation" xml:space="preserve"><value>应用正在运行，可直接查看日志。安全启动、修复或回退前会提示确认。</value></data>
   <data name="RuntimeNormalAction" xml:space="preserve"><value>返回应用</value></data>
   <data name="RuntimeExitAction" xml:space="preserve"><value>关闭窗口</value></data>
   <data name="RuntimeSafeStartAction" xml:space="preserve"><value>重启并安全启动</value></data>

@@ -9,6 +9,7 @@ namespace ColorVision
     {
         internal const int MessageId = 0x004A; // WM_COPYDATA
         private const long PayloadIdentifier = 0x43564152; // CVAR
+        private const long UpdatePackageIdentifier = 0x43565550; // CVUP: interactive only, never forward silent flags.
         private const uint AbortIfHung = 0x0002;
         private const uint SendTimeoutMilliseconds = 5000;
         private const int MaximumPayloadBytes = 1024 * 1024;
@@ -31,7 +32,13 @@ namespace ColorVision
             uint timeout,
             out UIntPtr result);
 
-        public static bool TrySend(IntPtr windowHandle, IReadOnlyList<string> arguments)
+        public static bool TrySend(IntPtr windowHandle, IReadOnlyList<string> arguments) =>
+            TrySend(windowHandle, arguments, PayloadIdentifier);
+
+        internal static bool TrySendUpdatePackage(IntPtr windowHandle, string packagePath) =>
+            TrySend(windowHandle, [packagePath, Environment.ProcessId.ToString(System.Globalization.CultureInfo.InvariantCulture)], UpdatePackageIdentifier);
+
+        private static bool TrySend(IntPtr windowHandle, IReadOnlyList<string> arguments, long identifier)
         {
             if (windowHandle == IntPtr.Zero)
                 return false;
@@ -49,7 +56,7 @@ namespace ColorVision
                 payloadPointer = Marshal.StringToHGlobalUni(payload);
                 var copyData = new CopyDataMessage
                 {
-                    Identifier = new IntPtr(PayloadIdentifier),
+                    Identifier = new IntPtr(identifier),
                     ByteCount = byteCount,
                     Data = payloadPointer,
                 };
@@ -63,7 +70,8 @@ namespace ColorVision
                     messagePointer,
                     AbortIfHung,
                     SendTimeoutMilliseconds,
-                    out _) != IntPtr.Zero;
+                    out UIntPtr accepted) != IntPtr.Zero
+                    && (identifier == PayloadIdentifier || accepted == 1);
             }
             finally
             {
@@ -74,8 +82,9 @@ namespace ColorVision
             }
         }
 
-        public static bool TryReceive(IntPtr messagePointer, out string[] arguments)
+        public static bool TryReceive(IntPtr messagePointer, out string[] arguments, out bool isUpdatePackage)
         {
+            isUpdatePackage = false;
             arguments = Array.Empty<string>();
             if (messagePointer == IntPtr.Zero)
                 return false;
@@ -83,7 +92,8 @@ namespace ColorVision
             try
             {
                 CopyDataMessage message = Marshal.PtrToStructure<CopyDataMessage>(messagePointer);
-                if (message.Identifier.ToInt64() != PayloadIdentifier
+                isUpdatePackage = message.Identifier.ToInt64() == UpdatePackageIdentifier;
+                if ((!isUpdatePackage && message.Identifier.ToInt64() != PayloadIdentifier)
                     || message.Data == IntPtr.Zero
                     || message.ByteCount < sizeof(char)
                     || message.ByteCount > MaximumPayloadBytes

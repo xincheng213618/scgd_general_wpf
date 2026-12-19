@@ -6,6 +6,7 @@ using System.ComponentModel;
 using System.IO;
 using System.IO.Compression;
 using System.Linq;
+using System.Windows;
 
 namespace ColorVision.Update
 {
@@ -19,9 +20,13 @@ namespace ColorVision.Update
             if (!AutoUpdater.IsIncrementalPackageFileReady(filePath))
                 return new FileOpenRouteResult(true, false, "不是有效的增量更新包。");
 
-            bool started = AutoUpdater.TryStartIncrementalApplicationUpdate(
-                [filePath], null, restartApplication: true, allowElevationFallback: true, showErrors: true);
-            return new FileOpenRouteResult(true, started);
+            return InstallInteractive(filePath);
+        }
+
+        internal static FileOpenRouteResult InstallInteractive(string path)
+        {
+            var outcome = StartupUpdatePackageHandler.InstallLocalPackage(path, silent: false, Application.Current?.MainWindow);
+            return new FileOpenRouteResult(true, outcome == StartupUpdateOutcome.HandedOff, Canceled: outcome == StartupUpdateOutcome.Cancelled);
         }
     }
 
@@ -35,7 +40,7 @@ namespace ColorVision.Update
             if (!PluginUpdater.IsPluginPackageFileReady(filePath))
                 return new FileOpenRouteResult(true, false, "不是有效的插件包。");
 
-            return new FileOpenRouteResult(true, PluginUpdater.TryUpdatePlugin(filePath));
+            return IncrementalUpdatePackageFileProcessor.InstallInteractive(filePath);
         }
     }
 

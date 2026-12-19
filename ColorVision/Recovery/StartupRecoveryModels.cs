@@ -39,7 +39,7 @@ namespace ColorVision.Recovery
     {
         private bool _isSelected;
         private bool _isRecoveryBusy;
-        private string _backupText = "无备份";
+        private string _backupText = DisplayText.Get("无备份");
         public IReadOnlyList<PluginRecoveryBackupInfo> Backups { get; private set; } = [];
 
         public event PropertyChangedEventHandler? PropertyChanged;
@@ -70,17 +70,19 @@ namespace ColorVision.Recovery
 
         public string IdText => PluginId ?? DirectoryName;
 
-        public string EnabledText => IsBackupOnly ? "目录缺失" : IsEnabled ? "启用" : "已禁用";
+        public string EnabledText => IsBackupOnly
+            ? DisplayText.Get("目录缺失")
+            : IsEnabled ? DisplayText.Get("启用") : DisplayText.Get("已禁用");
 
         public string LastWriteTimeText => LastWriteTime == DateTime.MinValue
-            ? "未知"
+            ? DisplayText.Get("未知")
             : LastWriteTime.ToString("yyyy-MM-dd HH:mm");
 
         public string SourceText => IsBackupOnly
-            ? "仅备份可恢复"
+            ? DisplayText.Get("仅备份可恢复")
             : HasInvalidManifest
-            ? "清单异常"
-            : IsLegacy ? "旧式目录" : "插件清单";
+            ? DisplayText.Get("清单异常")
+            : IsLegacy ? DisplayText.Get("旧式目录") : DisplayText.Get("插件清单");
 
         public bool IsSelected
         {

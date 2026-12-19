@@ -84,7 +84,7 @@ namespace ColorVision.Recovery
                 DisplayName = !string.IsNullOrWhiteSpace(manifest?.Name) ? manifest.Name.Trim() : directoryName,
                 VersionText = !string.IsNullOrWhiteSpace(manifest?.Version)
                     ? manifest.Version.Trim()
-                    : invalidManifest ? "无法读取" : "未知",
+                    : invalidManifest ? DisplayText.Get("无法读取") : DisplayText.Get("未知"),
                 IsEnabled = config.IsStateAvailable && (configuredPlugin?.Enabled ?? true),
                 LastWriteTime = GetLatestWriteTime(directory),
                 IsLegacy = pluginId == null,
@@ -150,7 +150,7 @@ namespace ColorVision.Recovery
                     DirectoryName = directoryName,
                     DirectoryPath = backup.PluginDirectory,
                     DisplayName = backup.PluginName,
-                    VersionText = string.IsNullOrWhiteSpace(backup.Version) ? "未知" : backup.Version,
+                    VersionText = string.IsNullOrWhiteSpace(backup.Version) ? DisplayText.Get("未知") : backup.Version,
                     IsEnabled = config.IsStateAvailable && (configuredPlugin?.Enabled ?? true),
                     LastWriteTime = backup.CreatedUtc.LocalDateTime,
                     IsLegacy = backup.Manifest == null,

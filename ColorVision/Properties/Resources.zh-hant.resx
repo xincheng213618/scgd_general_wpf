@@ -1491,6 +1491,21 @@
   <data name="证据" xml:space="preserve">
     <value>證據</value>
   </data>
+  <data name="目录缺失" xml:space="preserve"><value>目錄缺失</value></data>
+  <data name="启用" xml:space="preserve"><value>啟用</value></data>
+  <data name="已禁用" xml:space="preserve"><value>已停用</value></data>
+  <data name="仅备份可恢复" xml:space="preserve"><value>僅備份可恢復</value></data>
+  <data name="清单异常" xml:space="preserve"><value>清單異常</value></data>
+  <data name="旧式目录" xml:space="preserve"><value>舊式目錄</value></data>
+  <data name="插件清单" xml:space="preserve"><value>外掛程式清單</value></data>
+  <data name="无法读取" xml:space="preserve"><value>無法讀取</value></data>
+  <data name="无备份" xml:space="preserve"><value>無備份</value></data>
+  <data name="验证并回退" xml:space="preserve"><value>驗證並回退</value></data>
+  <data name="选择版本 ({0})" xml:space="preserve"><value>選擇版本 ({0})</value></data>
+  <data name="启动通过" xml:space="preserve"><value>啟動成功</value></data>
+  <data name="目录副本" xml:space="preserve"><value>目錄副本</value></data>
+  <data name="将先校验所选备份，再退出 ColorVision 并回退插件“{0}”。" xml:space="preserve"><value>將先驗證所選備份，再退出 ColorVision 並回退外掛程式「{0}」。</value></data>
+  <data name="确定继续？" xml:space="preserve"><value>確定要繼續嗎？</value></data>
   <data name="诊断与反馈" xml:space="preserve">
     <value>診斷與反饋</value>
   </data>
@@ -3747,4 +3762,38 @@
   <data name="显示" xml:space="preserve"><value>顯示</value></data>
   <data name="隐藏" xml:space="preserve"><value>隱藏</value></data>
   <data name="请补全 {0} 的连接信息。" xml:space="preserve"><value>請補全 {0} 的連線資訊。</value></data>
+  <data name="历史版本" xml:space="preserve"><value>歷史版本</value></data>
+  <data name="版本与快照恢复" xml:space="preserve"><value>版本與快照還原</value></data>
+  <data name="用已下载的旧版安装包回退，或还原程序快照。" xml:space="preserve"><value>使用已下載的舊版安裝包回退，或還原程式快照。</value></data>
+  <data name="选择恢复方式" xml:space="preserve"><value>選擇還原方式</value></data>
+  <data name="已下载版本仅显示同一检查点的旧版安装包。还原程序快照可同时恢复当时的插件和运行组件。" xml:space="preserve"><value>已下載版本僅顯示同一檢查點的舊版安裝包。還原程式快照可同時還原當時的外掛程式和執行元件。</value></data>
+  <data name="已下载版本" xml:space="preserve"><value>已下載版本</value></data>
+  <data name="程序快照" xml:space="preserve"><value>程式快照</value></data>
+  <data name="仅显示下载管理器中已完成、与当前版本属于同一检查点的旧版安装包。" xml:space="preserve"><value>僅顯示下載管理員中已完成、與目前版本屬於同一檢查點的舊版安裝包。</value></data>
+  <data name="下载时间" xml:space="preserve"><value>下載時間</value></data>
+  <data name="暂无可回退的已下载版本" xml:space="preserve"><value>暫無可回退的已下載版本</value></data>
+  <data name="回退版本" xml:space="preserve"><value>回退版本</value></data>
+  <data name="正在检查已下载版本…" xml:space="preserve"><value>正在檢查已下載版本…</value></data>
+  <data name="可回退 {0} 个版本" xml:space="preserve"><value>可回退 {0} 個版本</value></data>
+  <data name="回退到 {0}" xml:space="preserve"><value>回退到 {0}</value></data>
+  <data name="正在校验并准备回退…" xml:space="preserve"><value>正在驗證並準備回退…</value></data>
+  <data name="未启动回退，当前版本保持不变。" xml:space="preserve"><value>未啟動回退，目前版本保持不變。</value></data>
+  <data name="增量包" xml:space="preserve"><value>增量包</value></data>
+  <data name="完整安装包" xml:space="preserve"><value>完整安裝包</value></data>
+  <data name="所选安装包已被移除或校验失败，请刷新后重新选择。" xml:space="preserve"><value>所選安裝包已被移除或驗證失敗，請重新整理後再選擇。</value></data>
+  <data name="安装包内的主程序版本与所选版本不一致。" xml:space="preserve"><value>安裝包內的主程式版本與所選版本不一致。</value></data>
+  <data name="是否将 ColorVision 从 {0} 恢复到 {1}？" xml:space="preserve"><value>是否將 ColorVision 從 {0} 還原至 {1}？</value></data>
+  <data name="是否在 ColorVision {0} 上安装版本 {1}？" xml:space="preserve"><value>是否在 ColorVision {0} 上安裝版本 {1}？</value></data>
+  <data name="增量包仅覆盖包内文件。要同时还原当时的插件和运行组件，请使用程序快照。" xml:space="preserve"><value>增量包僅覆蓋包內檔案。要同時還原當時的外掛程式和執行元件，請使用程式快照。</value></data>
+  <data name="是否在 ColorVision {0} 上安装插件“{1}”？" xml:space="preserve"><value>是否在 ColorVision {0} 上安裝外掛程式「{1}」？</value></data>
+  <data name="安装目录：{0}" xml:space="preserve"><value>安裝目錄：{0}</value></data>
+  <data name="安装包：{0}" xml:space="preserve"><value>安裝包：{0}</value></data>
+  <data name="确认后将退出并重启 ColorVision。" xml:space="preserve"><value>確認後將結束並重新啟動 ColorVision。</value></data>
+  <data name="无法交给正在运行的 ColorVision 安装。请保存工作并关闭同一安装目录的其他窗口后重试。" xml:space="preserve"><value>無法交由正在執行的 ColorVision 安裝。請儲存工作並關閉同一安裝目錄的其他視窗後重試。</value></data>
+  <data name="无法识别增量包中的主程序版本。" xml:space="preserve"><value>無法識別增量包中的主程式版本。</value></data>
+  <data name="只能回退到同一检查点的旧版本。" xml:space="preserve"><value>只能回退至同一檢查點的舊版本。</value></data>
+  <data name="不是有效的插件包。" xml:space="preserve"><value>不是有效的外掛程式套件。</value></data>
+  <data name="已安装的权限服务版本较新，当前程序可继续使用，无需降级。" xml:space="preserve"><value>已安裝的權限服務版本較新，目前程式可繼續使用，無需降級。</value></data>
+  <data name="已按安装版本检查核心文件和依赖" xml:space="preserve"><value>已按安裝版本檢查核心檔案和相依性</value></data>
+  <data name="请使用与已安装服务相同或更高版本的安装包修复。" xml:space="preserve"><value>請使用與已安裝服務相同或更高版本的安裝包修復。</value></data>
 </root>

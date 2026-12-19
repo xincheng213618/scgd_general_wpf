@@ -56,6 +56,8 @@ public sealed class StartupRecoveryWindowRuntimeTests
             try
             {
                 Assert.Equal(StartupMaintenanceText.Get("InterruptedUpdate"), window.RecoverySubtitle);
+                Assert.True(window.HasInterruptedUpdate);
+                Assert.Equal(Visibility.Visible, FindButton(window, nameof(window.ExitActionText)).Visibility);
                 Assert.Equal(StartupMaintenanceText.Get(key), window.RecoveryExplanation);
                 Assert.NotEqual(key, window.RecoveryExplanation);
                 Assert.Equal(application, window.RecoveryHeadline.Contains("1.4.2", StringComparison.Ordinal));
@@ -112,6 +114,9 @@ public sealed class StartupRecoveryWindowRuntimeTests
                 Assert.Equal(StartupMaintenanceText.Get("RuntimeRecoveryExplanation"), window.RecoveryExplanation);
                 Assert.Equal(StartupMaintenanceText.Get("RuntimeNormalAction"), window.NormalActionText);
                 Assert.Equal(StartupMaintenanceText.Get("RuntimeExitAction"), window.ExitActionText);
+                Assert.False(window.HasInterruptedUpdate);
+                Assert.Equal(Visibility.Collapsed, FindButton(window, nameof(window.ExitActionText)).Visibility);
+                Assert.Equal(Visibility.Visible, FindButton(window, nameof(window.NormalActionText)).Visibility);
                 Assert.Equal(StartupMaintenanceText.Get("RuntimeSafeStartAction"), window.RecommendedRecoveryActionText);
                 Assert.Equal(StartupMaintenanceText.Get("RuntimeSkipAllAction"), window.SkipAllActionText);
                 Assert.Equal(StartupMaintenanceText.Get("RuntimeSkipSelectedAction"), window.SkipSelectedActionText);

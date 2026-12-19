@@ -2,6 +2,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using Newtonsoft.Json.Serialization;
 using Microsoft.Win32;
+using System.Diagnostics;
 using System.IO;
 using System.Text;
 
@@ -36,6 +37,24 @@ namespace ColorVision.UI.ServiceHost
         public static string InstalledExecutablePath => Path.Combine(InstallDirectory, ExecutableName);
 
         public static string ExecutablePath => InstalledExecutablePath;
+
+        public static Version? GetExecutableVersion(string filePath)
+        {
+            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
+                return null;
+
+            FileVersionInfo info = FileVersionInfo.GetVersionInfo(filePath);
+            return TryParseVersion(info.FileVersion) ?? TryParseVersion(info.ProductVersion);
+        }
+
+        public static Version? TryParseVersion(string? value)
+        {
+            if (string.IsNullOrWhiteSpace(value))
+                return null;
+
+            string versionText = new(value.TakeWhile(ch => char.IsDigit(ch) || ch == '.').ToArray());
+            return Version.TryParse(versionText.Trim('.'), out Version? version) ? version : null;
+        }
 
         private static string OutputPackageDirectory => Path.Combine(AppDomain.CurrentDomain.BaseDirectory, "ServiceHost");
 

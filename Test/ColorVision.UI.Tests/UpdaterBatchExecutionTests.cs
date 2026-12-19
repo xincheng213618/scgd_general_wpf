@@ -1,4 +1,5 @@
 using ColorVision.Update;
+using ColorVision.UI.ServiceHost;
 using ColorVision.UI.Plugins;
 using System.Diagnostics;
 using System.IO;
@@ -128,6 +129,8 @@ namespace ColorVision.UI.Tests
                         path, stage, plugin, target, exe, int.MaxValue, handoff));
                     break;
                 case "snapshot":
+                    AddServicePackage(root, typeof(ServiceHostProtocol).Assembly.Location, "older");
+                    AddServicePackage(target, typeof(System.IO.Compression.ZipFile).Assembly.Location, "newer");
                     File.WriteAllText(Path.Combine(root, "restored.txt"), "application");
                     ExternalUpdateBatchScript.Write(path, ApplicationSnapshotService.CreateRestoreBatch(
                         root, target, exe, int.MaxValue, handoff));
@@ -149,6 +152,7 @@ namespace ColorVision.UI.Tests
             if (operation == "snapshot")
             {
                 Assert.Equal("application", File.ReadAllText(Path.Combine(target, "restored.txt")));
+                Assert.Equal("newer", File.ReadAllText(Path.Combine(target, "ServiceHost", "host.txt")));
                 Assert.False(File.Exists(Path.Combine(target, "update.bat")));
                 Assert.True(File.Exists(Path.Combine(plugin, "obsolete.txt")));
             }
@@ -854,8 +858,54 @@ namespace ColorVision.UI.Tests
             Assert.True(await WaitForFileAsync(openedMarkerPath), result.ToString());
         }
 
+        private static string AddServicePackage(string directory, string binary, string contents)
+        {
+            string host = Directory.CreateDirectory(Path.Combine(directory, "ServiceHost")).FullName;
+            File.Copy(binary, Path.Combine(host, ServiceHostProtocol.ExecutableName));
+            File.WriteAllText(Path.Combine(host, "host.txt"), contents);
+            return host;
+        }
+
+        [Theory]
+        [InlineData(true, false)]
+        [InlineData(false, true)]
+        [InlineData(true, true)]
+        [InlineData(false, false)]
+        public void UpdateExcludesAnOlderServiceBeforeSelfUpdateAndElevatedRepair(bool newerBundle, bool newerInstalled)
+        {
+            string root = Directory.CreateDirectory(Path.Combine(_rootDirectory, "update")).FullName;
+            string stage = Directory.CreateDirectory(Path.Combine(root, "ColorVision")).FullName;
+            string target = Directory.CreateDirectory(Path.Combine(_rootDirectory, "target")).FullName;
+            string old = typeof(ServiceHostProtocol).Assembly.Location;
+            string newer = typeof(System.IO.Compression.ZipFile).Assembly.Location;
+            string incoming = AddServicePackage(stage, old, "incoming");
+            string current = AddServicePackage(target, newerBundle ? newer : old, "current");
+            string installed = AddServicePackage(Path.Combine(_rootDirectory, "machine"), newerInstalled ? newer : old, "installed");
+            File.WriteAllText(Path.Combine(stage, "main.txt"), "old application");
+
+            bool preserve = newerBundle || newerInstalled;
+            Assert.Equal(preserve ? null : incoming, AutoUpdater.PrepareServiceHostPackage(root, target, installed));
+            Assert.Equal(!preserve, Directory.Exists(incoming));
+            Assert.Equal("current", File.ReadAllText(Path.Combine(current, "host.txt")));
+            Assert.Equal("installed", File.ReadAllText(Path.Combine(installed, "host.txt")));
+            Assert.Equal("old application", File.ReadAllText(Path.Combine(stage, "main.txt")));
+        }
+
         [Fact]
-        public async Task ServiceHostRepairBatchCopiesPortablePackageAndKeepsApplicationUpdateSuccessful()
+        public void NewerApplicationStillStagesAServiceUpgrade()
+        {
+            string stage = Directory.CreateDirectory(Path.Combine(_rootDirectory, "ColorVision")).FullName;
+            string target = Directory.CreateDirectory(Path.Combine(_rootDirectory, "program")).FullName;
+            string installed = AddServicePackage(target, typeof(ServiceHostProtocol).Assembly.Location, "old");
+            string newer = AddServicePackage(stage, typeof(System.IO.Compression.ZipFile).Assembly.Location, "new");
+            Assert.Equal(newer, AutoUpdater.PrepareServiceHostPackage(_rootDirectory, target, installed));
+            Assert.Equal("new", File.ReadAllText(Path.Combine(newer, "host.txt")));
+        }
+
+        [Theory]
+        [InlineData(false)]
+        [InlineData(true)]
+        public async Task ServiceHostRepairBatchCopiesMissingServiceButPreservesAnInterveningUpgrade(bool newerAlreadyInstalled)
         {
             string tempRoot = Path.Combine(_rootDirectory, "Repair Update Root");
             string stageDirectory = Path.Combine(tempRoot, "ColorVision");
@@ -867,7 +917,9 @@ namespace ColorVision.UI.Tests
             Directory.CreateDirectory(targetDirectory);
             Directory.CreateDirectory(fakeTools);
             File.WriteAllText(Path.Combine(stageDirectory, "payload.txt"), "updated");
-            File.Copy(Path.Combine(Environment.SystemDirectory, "where.exe"), Path.Combine(servicePackageDirectory, "ColorVisionServiceHost.exe"));
+            AddServicePackage(stageDirectory, typeof(ServiceHostProtocol).Assembly.Location, "incoming");
+            if (newerAlreadyInstalled)
+                AddServicePackage(Path.Combine(fakeProgramData, "ColorVision"), typeof(System.IO.Compression.ZipFile).Assembly.Location, "newer");
             File.Copy(Path.Combine(Environment.SystemDirectory, "where.exe"), Path.Combine(fakeTools, "sc.exe"));
 
             string executableName = CreateProbeExecutable(stageDirectory);
@@ -887,7 +939,9 @@ namespace ColorVision.UI.Tests
             Assert.True(result.ExitCode == 0, result.ToString());
             Assert.Equal("updated", File.ReadAllText(Path.Combine(targetDirectory, "payload.txt")));
             Assert.True(File.Exists(installedServiceHost), result.ToString());
-            Assert.True(File.Exists(Path.Combine(Path.GetDirectoryName(installedServiceHost)!, "install.log")), result.ToString());
+            string hostDirectory = Path.GetDirectoryName(installedServiceHost)!;
+            Assert.Equal(newerAlreadyInstalled ? "newer" : "incoming", File.ReadAllText(Path.Combine(hostDirectory, "host.txt")));
+            Assert.Equal(!newerAlreadyInstalled, File.Exists(Path.Combine(hostDirectory, "install.log")));
             Assert.False(File.Exists(Path.Combine(targetDirectory, "update.bat")));
             Assert.True(await WaitForDirectoryDeletionAsync(tempRoot));
         }

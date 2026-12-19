@@ -505,6 +505,8 @@ namespace ColorVision.ServiceHost
         {
             if (status.HasIncompletePackage)
                 return LocalizedText.Get("建议操作：使用完整安装包修复 ColorVision");
+            if (status.WouldInstallDowngrade && status.HasIncompleteInstalledRuntime)
+                return LocalizedText.Get("请使用与已安装服务相同或更高版本的安装包修复。");
             if (status.HasIncompleteInstalledRuntime)
                 return LocalizedText.Get("建议操作：重新安装并修复服务");
             if (status.NeedsInstall)
@@ -552,7 +554,9 @@ namespace ColorVision.ServiceHost
             else if (status.HasIncompleteInstalledRuntime)
             {
                 title = LocalizedText.Get("服务安装不完整");
-                description = LocalizedText.Format($"检测到 {status.RuntimeIntegrity.InstalledIssueCount} 个缺失或不一致的文件：{BuildInstalledIssuePreview(status.RuntimeIntegrity)}。重新安装会从当前完整程序包恢复这些文件。");
+                description = status.WouldInstallDowngrade
+                    ? BuildInstalledIssuePreview(status.RuntimeIntegrity)
+                    : LocalizedText.Format($"检测到 {status.RuntimeIntegrity.InstalledIssueCount} 个缺失或不一致的文件：{BuildInstalledIssuePreview(status.RuntimeIntegrity)}。重新安装会从当前完整程序包恢复这些文件。");
                 icon = "\uE783";
                 foregroundKey = "ServiceHost.Error";
                 backgroundKey = "ServiceHost.ErrorBackground";
@@ -594,9 +598,11 @@ namespace ColorVision.ServiceHost
             else
             {
                 title = LocalizedText.Get("服务运行正常");
-                description = status.RuntimeIntegrity.CanEvaluate
-                    ? LocalizedText.Format($"服务连接正常，版本一致，已核对 {status.RuntimeIntegrity.ExpectedFiles.Count} 个运行时文件。")
-                    : LocalizedText.Get("服务连接正常，当前版本可以使用。");
+                description = status.RuntimeIntegrity.UsesNewerInstalledVersion
+                    ? LocalizedText.Get("已安装的权限服务版本较新，当前程序可继续使用，无需降级。")
+                    : status.RuntimeIntegrity.CanEvaluate
+                        ? LocalizedText.Format($"服务连接正常，版本一致，已核对 {status.RuntimeIntegrity.ExpectedFiles.Count} 个运行时文件。")
+                        : LocalizedText.Get("服务连接正常，当前版本可以使用。");
                 icon = "\uE930";
                 foregroundKey = "ServiceHost.Success";
                 backgroundKey = "ServiceHost.SuccessBackground";
@@ -641,7 +647,9 @@ namespace ColorVision.ServiceHost
             }
 
             IntegrityText.Text = LocalizedText.Format($"{integrity.ExpectedFiles.Count} 个文件完整");
-            IntegrityDetailText.Text = LocalizedText.Get("程序包与安装目录一致");
+            IntegrityDetailText.Text = integrity.UsesNewerInstalledVersion
+                ? LocalizedText.Get("已按安装版本检查核心文件和依赖")
+                : LocalizedText.Get("程序包与安装目录一致");
         }
 
         private void UpdateStateBadge(ServiceHostInstallState state)

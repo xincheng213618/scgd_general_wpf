@@ -52,6 +52,8 @@ namespace ColorVision.Recovery
 
         public string CurrentApplicationVersionText { get; }
 
+        public bool HasInterruptedUpdate => _interruptedUpdate != null;
+
         public string RecoverySubtitle => _interruptedUpdate != null
             ? StartupMaintenanceText.Get("InterruptedUpdate")
             : _isRunningApplication
@@ -61,6 +63,8 @@ namespace ColorVision.Recovery
         public string NormalActionText => _isRunningApplication ? StartupMaintenanceText.Get("RuntimeNormalAction") : LocalizedText.Get("正常启动");
 
         public string ExitActionText => _isRunningApplication ? StartupMaintenanceText.Get("RuntimeExitAction") : LocalizedText.Get("退出 ColorVision");
+
+        public Visibility ExitActionVisibility => _isRunningApplication ? Visibility.Collapsed : Visibility.Visible;
 
         public string SkipAllActionText => _isRunningApplication ? StartupMaintenanceText.Get("RuntimeSkipAllAction") : LocalizedText.Get("不加载全部插件");
 
@@ -147,6 +151,8 @@ namespace ColorVision.Recovery
 
         private bool IsDependencyFailure =>
             string.Equals(_previousFailure?.Stage, "DependencyFailure", StringComparison.OrdinalIgnoreCase);
+
+        public string UpdateStatusGlyph { get; private set; } = "\uE895"; // Sync
 
         public string UpdateStatusTitle
         {
@@ -425,8 +431,7 @@ namespace ColorVision.Recovery
                 {
                     SetRepairState(
                         LocalizedText.Get("未连接到 Internet"),
-                        LocalizedText.Get("暂时无法检查更新；修复当前版本需要连接更新服务。"),
-                        LocalizedText.Get("修复当前版本"));
+                        LocalizedText.Get("暂时无法检查更新；修复当前版本需要连接更新服务。"));
                     return;
                 }
 
@@ -439,8 +444,7 @@ namespace ColorVision.Recovery
                 {
                     SetRepairState(
                         LocalizedText.Get("未连接到 Internet"),
-                        LocalizedText.Get("暂时无法检查更新；修复当前版本需要连接更新服务。"),
-                        LocalizedText.Get("修复当前版本"));
+                        LocalizedText.Get("暂时无法检查更新；修复当前版本需要连接更新服务。"));
                     return;
                 }
 
@@ -448,14 +452,14 @@ namespace ColorVision.Recovery
                 {
                     SetRepairState(
                         LocalizedText.Get("无法连接更新服务"),
-                        LocalizedText.Get("未能确认是否存在新版本。可稍后重试，或尝试修复当前版本。"),
-                        LocalizedText.Get("修复当前版本"));
+                        LocalizedText.Get("未能确认是否存在新版本。可稍后重试，或尝试修复当前版本。"));
                     return;
                 }
 
                 if (_applicationUpdatePlan != null)
                 {
                     Version targetVersion = _applicationUpdatePlan.TargetVersion;
+                    UpdateStatusGlyph = "\uE896"; // Download
                     UpdateStatusTitle = LocalizedText.Format($"发现可用版本 {targetVersion}");
                     UpdateStatusDetail =
                         LocalizedText.Format($"当前版本 {_applicationUpdatePlan.CurrentVersion}。更新完成后 ColorVision 将自动重启。");
@@ -467,7 +471,7 @@ namespace ColorVision.Recovery
                     SetRepairState(
                         LocalizedText.Get("主程序已是最新版本"),
                         LocalizedText.Format($"检查完成，当前版本为 {currentVersion}。如果程序文件可能损坏，可重新安装当前版本。"),
-                        LocalizedText.Get("修复当前版本"));
+                        isCurrent: true);
                 }
             }
             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
@@ -478,8 +482,7 @@ namespace ColorVision.Recovery
             {
                 SetRepairState(
                     LocalizedText.Get("更新检查失败"),
-                    LocalizedText.Format($"{ex.GetBaseException().Message} 可稍后重试，或尝试修复当前版本。"),
-                    LocalizedText.Get("修复当前版本"));
+                    LocalizedText.Format($"{ex.GetBaseException().Message} 可稍后重试，或尝试修复当前版本。"));
             }
             finally
             {
@@ -488,16 +491,18 @@ namespace ColorVision.Recovery
             }
         }
 
-        private void SetRepairState(string title, string detail, string actionText)
+        private void SetRepairState(string title, string detail, bool isCurrent = false)
         {
             _applicationUpdatePlan = null;
+            UpdateStatusGlyph = isCurrent ? "\uE73E" : "\uE7BA"; // Accept / Warning
             UpdateStatusTitle = title;
             UpdateStatusDetail = detail;
-            UpdateActionText = actionText;
+            UpdateActionText = LocalizedText.Get("修复当前版本");
         }
 
         private void OnUpdateStateChanged()
         {
+            OnPropertyChanged(nameof(UpdateStatusGlyph));
             OnPropertyChanged(nameof(UpdateProgressVisibility));
             OnPropertyChanged(nameof(CanRunApplicationUpdate));
             OnPropertyChanged(nameof(CanRunFullApplicationRepair));
@@ -643,6 +648,7 @@ namespace ColorVision.Recovery
 
             new ApplicationSnapshotsWindow
             {
+                ShowDownloadedVersions = true,
                 Owner = this,
                 WindowStartupLocation = WindowStartupLocation.CenterOwner,
                 IsRunningApplication = _isRunningApplication,

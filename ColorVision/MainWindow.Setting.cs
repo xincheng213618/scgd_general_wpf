@@ -13,11 +13,20 @@ namespace ColorVision
             IntPtr handle = new WindowInteropHelper(this).Handle;
             HwndSource.FromHwnd(handle).AddHook(new HwndSourceHook((IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled) => {
                 if (msg == SingleInstanceCommandLineTransport.MessageId
-                    && SingleInstanceCommandLineTransport.TryReceive(lParam, out string[] parsedArgs))
+                    && SingleInstanceCommandLineTransport.TryReceive(lParam, out string[] parsedArgs, out bool isUpdatePackage))
                 {
                     try
                     {
-                        ForwardedCommandLineHandler.Handle(parsedArgs);
+                        if (isUpdatePackage)
+                        {
+                            handled = true;
+                            if (!Update.StartupUpdatePackageHandler.TryQueueInteractivePackage(this, parsedArgs))
+                                return IntPtr.Zero;
+                        }
+                        else
+                        {
+                            ForwardedCommandLineHandler.Handle(parsedArgs);
+                        }
                         if (WindowState == System.Windows.WindowState.Minimized)
                             WindowState = System.Windows.WindowState.Normal;
                         Activate();

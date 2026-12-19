@@ -1180,7 +1180,7 @@ Startup driver: {1}    USB driver: {2}</value>
     <value>Application Recovery</value>
   </data>
   <data name="应用更新与修复" xml:space="preserve">
-    <value>Application Update and Repair</value>
+    <value>Update and Repair</value>
   </data>
   <data name="建议操作：刷新" xml:space="preserve">
     <value>Suggested Action: Refresh</value>
@@ -1521,8 +1521,23 @@ Startup driver: {1}    USB driver: {2}</value>
   <data name="证据" xml:space="preserve">
     <value>Evidence</value>
   </data>
+  <data name="目录缺失" xml:space="preserve"><value>Folder missing</value></data>
+  <data name="启用" xml:space="preserve"><value>Enabled</value></data>
+  <data name="已禁用" xml:space="preserve"><value>Disabled</value></data>
+  <data name="仅备份可恢复" xml:space="preserve"><value>Backup only</value></data>
+  <data name="清单异常" xml:space="preserve"><value>Invalid manifest</value></data>
+  <data name="旧式目录" xml:space="preserve"><value>Legacy folder</value></data>
+  <data name="插件清单" xml:space="preserve"><value>Manifest</value></data>
+  <data name="无法读取" xml:space="preserve"><value>Unreadable</value></data>
+  <data name="无备份" xml:space="preserve"><value>No backup</value></data>
+  <data name="验证并回退" xml:space="preserve"><value>Verify and revert</value></data>
+  <data name="选择版本 ({0})" xml:space="preserve"><value>Versions ({0})</value></data>
+  <data name="启动通过" xml:space="preserve"><value>Successful startup</value></data>
+  <data name="目录副本" xml:space="preserve"><value>Folder copy</value></data>
+  <data name="将先校验所选备份，再退出 ColorVision 并回退插件“{0}”。" xml:space="preserve"><value>ColorVision will verify the selected backup, exit and restore the previous version of “{0}”.</value></data>
+  <data name="确定继续？" xml:space="preserve"><value>Continue?</value></data>
   <data name="诊断与反馈" xml:space="preserve">
-    <value>Diagnostics and Feedback</value>
+    <value>Diagnostics &amp; Feedback</value>
   </data>
   <data name="该区域只在本机待审批对象中展示，不会写入普通审计或复制确认载荷。" xml:space="preserve">
     <value>This section is shown only in the local pending approval object. It is not included in ordinary audit records or copied confirmation payloads.</value>
@@ -1573,7 +1588,7 @@ Startup driver: {1}    USB driver: {2}</value>
     <value>Select a preset and enter an API key, or use a custom compatible endpoint.</value>
   </data>
   <data name="重新安装当前版本并补齐缺失文件；用户配置和数据保持不变。" xml:space="preserve">
-    <value>Reinstall the current version and restore missing files while preserving user settings and data.</value>
+    <value>Reinstall this version to restore missing files. Settings and data are kept.</value>
   </data>
   <data name="重新扫描" xml:space="preserve">
     <value>Scan Again</value>
@@ -3777,4 +3792,38 @@ Workspace: {2}</value>
   <data name="显示" xml:space="preserve"><value>Show</value></data>
   <data name="隐藏" xml:space="preserve"><value>Hide</value></data>
   <data name="请补全 {0} 的连接信息。" xml:space="preserve"><value>Finish setting up {0}.</value></data>
+  <data name="历史版本" xml:space="preserve"><value>Version history</value></data>
+  <data name="版本与快照恢复" xml:space="preserve"><value>Versions and snapshots</value></data>
+  <data name="用已下载的旧版安装包回退，或还原程序快照。" xml:space="preserve"><value>Roll back with a downloaded package or restore a program snapshot.</value></data>
+  <data name="选择恢复方式" xml:space="preserve"><value>Choose a recovery method</value></data>
+  <data name="已下载版本仅显示同一检查点的旧版安装包。还原程序快照可同时恢复当时的插件和运行组件。" xml:space="preserve"><value>Downloaded versions lists older packages from this checkpoint. A snapshot also restores the plugins and runtime files saved with it.</value></data>
+  <data name="已下载版本" xml:space="preserve"><value>Downloaded versions</value></data>
+  <data name="程序快照" xml:space="preserve"><value>Program snapshots</value></data>
+  <data name="仅显示下载管理器中已完成、与当前版本属于同一检查点的旧版安装包。" xml:space="preserve"><value>Only completed downloads for earlier versions of this checkpoint are listed.</value></data>
+  <data name="下载时间" xml:space="preserve"><value>Downloaded</value></data>
+  <data name="暂无可回退的已下载版本" xml:space="preserve"><value>No downloaded versions available for rollback</value></data>
+  <data name="回退版本" xml:space="preserve"><value>Roll back</value></data>
+  <data name="正在检查已下载版本…" xml:space="preserve"><value>Checking downloaded versions…</value></data>
+  <data name="可回退 {0} 个版本" xml:space="preserve"><value>Versions available for rollback: {0}</value></data>
+  <data name="回退到 {0}" xml:space="preserve"><value>Roll back to {0}</value></data>
+  <data name="正在校验并准备回退…" xml:space="preserve"><value>Verifying the package and preparing to roll back…</value></data>
+  <data name="未启动回退，当前版本保持不变。" xml:space="preserve"><value>Rollback did not start. The current version is unchanged.</value></data>
+  <data name="增量包" xml:space="preserve"><value>Incremental</value></data>
+  <data name="完整安装包" xml:space="preserve"><value>Full installer</value></data>
+  <data name="所选安装包已被移除或校验失败，请刷新后重新选择。" xml:space="preserve"><value>The selected package is missing or failed verification. Refresh the list and select another package.</value></data>
+  <data name="安装包内的主程序版本与所选版本不一致。" xml:space="preserve"><value>The application version in the package does not match the selected version.</value></data>
+  <data name="是否将 ColorVision 从 {0} 恢复到 {1}？" xml:space="preserve"><value>Restore ColorVision from {0} to {1}?</value></data>
+  <data name="是否在 ColorVision {0} 上安装版本 {1}？" xml:space="preserve"><value>Install version {1} over ColorVision {0}?</value></data>
+  <data name="增量包仅覆盖包内文件。要同时还原当时的插件和运行组件，请使用程序快照。" xml:space="preserve"><value>An incremental package replaces only the files it contains. Use a program snapshot to restore the saved plugins and runtime files as well.</value></data>
+  <data name="是否在 ColorVision {0} 上安装插件“{1}”？" xml:space="preserve"><value>Install the plugin “{1}” in ColorVision {0}?</value></data>
+  <data name="安装目录：{0}" xml:space="preserve"><value>Install folder: {0}</value></data>
+  <data name="安装包：{0}" xml:space="preserve"><value>Package: {0}</value></data>
+  <data name="确认后将退出并重启 ColorVision。" xml:space="preserve"><value>ColorVision will close and restart once you confirm.</value></data>
+  <data name="无法交给正在运行的 ColorVision 安装。请保存工作并关闭同一安装目录的其他窗口后重试。" xml:space="preserve"><value>The running copy of ColorVision could not accept this package. Save your work and close other windows of this installation before trying again.</value></data>
+  <data name="无法识别增量包中的主程序版本。" xml:space="preserve"><value>Cannot read the application version in the incremental package.</value></data>
+  <data name="只能回退到同一检查点的旧版本。" xml:space="preserve"><value>You can only roll back to an earlier version of the same checkpoint.</value></data>
+  <data name="不是有效的插件包。" xml:space="preserve"><value>Invalid plugin package.</value></data>
+  <data name="已安装的权限服务版本较新，当前程序可继续使用，无需降级。" xml:space="preserve"><value>The installed service is newer and works with this application. No downgrade is needed.</value></data>
+  <data name="已按安装版本检查核心文件和依赖" xml:space="preserve"><value>Core files and dependencies checked for the installed version</value></data>
+  <data name="请使用与已安装服务相同或更高版本的安装包修复。" xml:space="preserve"><value>Use an installer matching or newer than the installed service to repair it.</value></data>
 </root>

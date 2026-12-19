@@ -1,4 +1,5 @@
 using ColorVision.ServiceHost;
+using ColorVision.UI.ServiceHost;
 using System.IO;
 using System.Text.Json;
 
@@ -291,6 +292,98 @@ namespace ColorVision.UI.Tests
             Assert.True(status.IsReady);
             Assert.True(ColorVisionServiceHostManager.IsReadyForPackagedVersion(status));
             Assert.Equal(ServiceHostStartupAction.None, ServiceHostStartupUpdateChecker.ResolveAction(status));
+        }
+
+        [Fact]
+        public void NewerServiceUsesItsOwnDependenciesAndStillRequiresAHealthyRunningInstance()
+        {
+            using var root = new TemporaryServiceRuntime();
+            string package = root.Create("package", typeof(ServiceHostProtocol).Assembly.Location);
+            string installed = root.Create("installed", typeof(System.IO.Compression.ZipFile).Assembly.Location);
+            string executable = Path.Combine(installed, ServiceHostProtocol.ExecutableName);
+            Version current = ServiceHostProtocol.GetExecutableVersion(executable)!;
+            File.WriteAllText(Path.Combine(package, "retired.dll"), "only the old desktop build needs this");
+            File.WriteAllText(Path.Combine(installed, "System.Management.dll"), "newer implementation");
+
+            ServiceHostStatus ReadStatus(Version? running, ServiceHostInstallState state = ServiceHostInstallState.Running)
+            {
+                var integrity = ServiceHostRuntimeIntegrityChecker.Inspect(package, installed);
+                return new ServiceHostStatus
+                {
+                    State = state, PackageExecutablePath = Path.Combine(package, ServiceHostProtocol.ExecutableName),
+                    InstalledExecutablePath = executable, RunningProcessPath = executable, RunningVersion = running,
+                    InstalledVersion = integrity.InstalledVersion, PackageVersion = integrity.PackageVersion, RuntimeIntegrity = integrity,
+                };
+            }
+
+            ServiceHostStatus healthy = ReadStatus(current);
+            Assert.True(healthy.WouldInstallDowngrade);
+            Assert.True(healthy.RuntimeIntegrity.UsesNewerInstalledVersion);
+            Assert.True(healthy.RuntimeIntegrity.IsInstalledComplete);
+            Assert.True(ColorVisionServiceHostManager.IsReadyForPackagedVersion(healthy));
+            Assert.False(healthy.NeedsRepair);
+            Assert.False(healthy.NeedsUpdate);
+            Assert.False(healthy.CanSelfUpdate);
+            Assert.Equal(ServiceHostStartupAction.None, ServiceHostStartupUpdateChecker.ResolveAction(healthy));
+            Assert.Equal(ServiceHostStartupAction.Start, ServiceHostStartupUpdateChecker.ResolveAction(ReadStatus(null, ServiceHostInstallState.Stopped)));
+            Assert.False(ColorVisionServiceHostManager.IsReadyForPackagedVersion(ReadStatus(null)));
+            Assert.False(ColorVisionServiceHostManager.IsReadyForPackagedVersion(ReadStatus(healthy.PackageVersion)));
+
+            WpfTestHost.Invoke(() =>
+            {
+                var window = new ServiceHostManagerWindow();
+                try
+                {
+                    window.UpdateHealthView(healthy, string.Empty);
+                    Assert.Equal(DisplayText.Get("已安装的权限服务版本较新，当前程序可继续使用，无需降级。"), window.HealthDescriptionText.Text);
+                    Assert.Equal(System.Windows.Visibility.Collapsed, window.ActionHintText.Visibility);
+                }
+                finally { window.Close(); }
+            });
+
+            File.Delete(Path.Combine(installed, "System.Management.dll"));
+            ServiceHostStatus incomplete = ReadStatus(current);
+            Assert.Contains("System.Management.dll", incomplete.RuntimeIntegrity.MissingInstalledFiles);
+            Assert.False(incomplete.IsReady);
+            Assert.False(incomplete.CanSelfUpdate);
+            Assert.Equal(ServiceHostStartupAction.None, ServiceHostStartupUpdateChecker.ResolveAction(incomplete));
+
+            File.WriteAllText(Path.Combine(installed, "System.Management.dll"), "restored");
+            File.WriteAllText(Path.Combine(installed, "ColorVisionServiceHost.deps.json"), "{}");
+            Assert.Contains("ColorVisionServiceHost.deps.json", ReadStatus(current).RuntimeIntegrity.MismatchedInstalledFiles);
+            File.Copy(healthy.PackageExecutablePath, Path.Combine(installed, "ColorVisionServiceHost.dll"), overwrite: true);
+            Assert.Contains("ColorVisionServiceHost.dll", ReadStatus(current).RuntimeIntegrity.MismatchedInstalledFiles);
+        }
+
+        [Fact]
+        public void SameVersionRuntimeStillDetectsUnexpectedContent()
+        {
+            using var root = new TemporaryServiceRuntime();
+            string package = root.Create("package", typeof(ServiceHostProtocol).Assembly.Location);
+            string installed = root.Create("installed", typeof(ServiceHostProtocol).Assembly.Location);
+            File.WriteAllText(Path.Combine(installed, "System.Management.dll"), "MANAGEMENT");
+            var integrity = ServiceHostRuntimeIntegrityChecker.Inspect(package, installed);
+            Assert.False(integrity.UsesNewerInstalledVersion);
+            Assert.Contains("System.Management.dll", integrity.MismatchedInstalledFiles);
+        }
+
+        private sealed class TemporaryServiceRuntime : IDisposable
+        {
+            private readonly DirectoryInfo _root = Directory.CreateTempSubdirectory("ColorVisionServiceVersions-");
+
+            public string Create(string name, string versionedBinary)
+            {
+                string directory = _root.CreateSubdirectory(name).FullName;
+                WriteRuntimeFixture(directory);
+                File.Copy(versionedBinary, Path.Combine(directory, ServiceHostProtocol.ExecutableName), overwrite: true);
+                File.Copy(versionedBinary, Path.Combine(directory, "ColorVisionServiceHost.dll"), overwrite: true);
+                string deps = Path.Combine(directory, "ColorVisionServiceHost.deps.json");
+                Version version = ServiceHostProtocol.GetExecutableVersion(versionedBinary)!;
+                File.WriteAllText(deps, File.ReadAllText(deps).Replace("ColorVisionServiceHost/1.0.0", $"ColorVisionServiceHost/{version}", StringComparison.Ordinal));
+                return directory;
+            }
+
+            public void Dispose() => _root.Delete(recursive: true);
         }
 
         [Fact]

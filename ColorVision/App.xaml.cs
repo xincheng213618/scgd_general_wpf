@@ -129,12 +129,17 @@ namespace ColorVision
             parser.AddArgument(StartupMaintenanceController.SkipPluginsArgumentName);
             parser.AddArgument("export", false, "e");
             parser.AddArgument("quiet", true, "q");
+            parser.AddArgument("silent", true);
             parser.Parse();
             string exportFile = parser.GetValue("export");
-            if (Update.ExitUpdateHandoff.TryDeferLaunchForActiveUpdate(AppDomain.CurrentDomain.BaseDirectory, requestReopen: exportFile == null))
+            string inputFile = parser.GetValue("input");
+            bool packageLaunch = exportFile == null && Update.StartupUpdatePackageHandler.Classify(inputFile) != Update.StartupUpdatePackageKind.None;
+            if (Update.ExitUpdateHandoff.TryDeferLaunchForActiveUpdate(AppDomain.CurrentDomain.BaseDirectory,
+                requestReopen: exportFile == null && !packageLaunch))
             {
                 if (exportFile != null) log.Warn("Export could not run while this ColorVision installation is updating.");
-                Environment.Exit(exportFile == null ? 0 : 1);
+                if (packageLaunch) log.Warn("Package installation could not run while this ColorVision installation is updating.");
+                Environment.Exit(exportFile == null && !packageLaunch ? 0 : 1);
                 return;
             }
             StartupMaintenanceMode? maintenanceMode = StartupMaintenanceController.ParseMode(parser.GetValue(StartupMaintenanceController.ArgumentName));
@@ -146,19 +151,20 @@ namespace ColorVision
 
             IsDebug = Debugger.IsAttached || parser.GetFlag("debug");
 
+            string launchDirectory = Environment.CurrentDirectory;
             Directory.SetCurrentDirectory(AppDomain.CurrentDomain.BaseDirectory);
 
-            string inputFile = parser.GetValue("input");
-            if (exportFile == null)
+            if (packageLaunch)
             {
-                var outcome = Update.StartupUpdatePackageHandler.HandleIfUpdatePackage(inputFile);
+                var outcome = Update.StartupUpdatePackageHandler.HandleIfUpdatePackage(inputFile, launchDirectory,
+                    silent: parser.GetFlag("silent") || parser.GetFlag("quiet"));
                 if (outcome != Update.StartupUpdateOutcome.NotHandled)
                 {
                     // No application services or recovery session have been started. WPF shutdown
                     // can still be pending after a successful handoff returns to this dispatcher.
                     Exit -= Application_Exit;
-                    if (outcome == Update.StartupUpdateOutcome.Failed)
-                        Shutdown(-1);
+                    if (outcome != Update.StartupUpdateOutcome.HandedOff)
+                        Shutdown(outcome == Update.StartupUpdateOutcome.Failed ? -1 : 0);
                     return;
                 }
             }

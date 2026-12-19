@@ -69,7 +69,7 @@ namespace ColorVision.ServiceHost
             && (!RuntimeIntegrity.CanEvaluate || RuntimeIntegrity.IsPackageComplete)
             && (State == ServiceHostInstallState.Stopped
                 || HasIncompleteInstalledRuntime
-                || (State == ServiceHostInstallState.Running && (RunningVersion == null || !HasExpectedRunningPath)));
+                || (State == ServiceHostInstallState.Running && !IsReady));
 
         public bool HasIncompletePackage => RuntimeIntegrity.CanEvaluate && !RuntimeIntegrity.IsPackageComplete;
 
@@ -80,6 +80,7 @@ namespace ColorVision.ServiceHost
         public bool IsReady => State == ServiceHostInstallState.Running
             && RunningVersion != null
             && HasExpectedRunningPath
+            && (!RuntimeIntegrity.UsesNewerInstalledVersion || RunningVersion == InstalledVersion)
             && !HasIncompleteInstalledRuntime;
 
         public bool HasCurrentOrNewerInstalledVersion => PackageVersion != null
@@ -92,6 +93,7 @@ namespace ColorVision.ServiceHost
                 || (RunningVersion != null && RunningVersion > PackageVersion));
 
         public bool CanSelfUpdate => State == ServiceHostInstallState.Running
+            && !WouldInstallDowngrade
             && NeedsUpdate
             && (!RuntimeIntegrity.CanEvaluate || RuntimeIntegrity.IsPackageComplete)
             && RunningVersion != null
@@ -217,6 +219,16 @@ namespace ColorVision.ServiceHost
                     Success = false,
                     ExitCode = -1,
                     Error = BuildIncompletePackageMessage(integrity),
+                });
+            }
+
+            if (integrity.UsesNewerInstalledVersion)
+            {
+                return Task.FromResult(new ServiceHostOperationResult
+                {
+                    Success = false,
+                    ExitCode = -1,
+                    Error = $"Refusing to downgrade service host: {integrity.InstalledVersion} -> {integrity.PackageVersion}",
                 });
             }
 
@@ -425,13 +437,11 @@ namespace ColorVision.ServiceHost
         {
             cancellationToken.ThrowIfCancellationRequested();
 
-            Version? packageVersion = GetExecutableVersion(ServiceHostProtocol.PackageExecutablePath);
-            Version? installedVersion = GetExecutableVersion(ServiceHostProtocol.InstalledExecutablePath);
-            string packageSha256 = ComputeServiceHostContentSha256(ServiceHostProtocol.PackageExecutablePath);
+            string packageDirectory = ServiceHostProtocol.PackageDirectory;
+            string packageExecutablePath = Path.Combine(packageDirectory, ServiceHostProtocol.ExecutableName);
+            string packageSha256 = ComputeServiceHostContentSha256(packageExecutablePath);
             string installedSha256 = ComputeServiceHostContentSha256(ServiceHostProtocol.InstalledExecutablePath);
-            ServiceHostRuntimeIntegrity runtimeIntegrity = ServiceHostRuntimeIntegrityChecker.Inspect(
-                ServiceHostProtocol.PackageDirectory,
-                ServiceHostProtocol.InstallDirectory);
+            ServiceHostRuntimeIntegrity runtimeIntegrity = ServiceHostRuntimeIntegrityChecker.Inspect(packageDirectory, ServiceHostProtocol.InstallDirectory);
 
             try
             {
@@ -455,10 +465,10 @@ namespace ColorVision.ServiceHost
                 {
                     State = state,
                     RawOutput = status.ToString(),
-                    PackageExecutablePath = ServiceHostProtocol.PackageExecutablePath,
+                    PackageExecutablePath = packageExecutablePath,
                     InstalledExecutablePath = ServiceHostProtocol.InstalledExecutablePath,
-                    PackageVersion = packageVersion,
-                    InstalledVersion = installedVersion,
+                    PackageVersion = runtimeIntegrity.PackageVersion,
+                    InstalledVersion = runtimeIntegrity.InstalledVersion,
                     RunningVersion = runningVersion,
                     RunningProcessPath = runningProcessPath,
                     PackageSha256 = packageSha256,
@@ -473,10 +483,10 @@ namespace ColorVision.ServiceHost
                 {
                     State = ServiceHostInstallState.NotInstalled,
                     RawOutput = ex.Message,
-                    PackageExecutablePath = ServiceHostProtocol.PackageExecutablePath,
+                    PackageExecutablePath = packageExecutablePath,
                     InstalledExecutablePath = ServiceHostProtocol.InstalledExecutablePath,
-                    PackageVersion = packageVersion,
-                    InstalledVersion = installedVersion,
+                    PackageVersion = runtimeIntegrity.PackageVersion,
+                    InstalledVersion = runtimeIntegrity.InstalledVersion,
                     PackageSha256 = packageSha256,
                     InstalledSha256 = installedSha256,
                     RuntimeIntegrity = runtimeIntegrity,
@@ -489,10 +499,10 @@ namespace ColorVision.ServiceHost
                 {
                     State = ServiceHostInstallState.Unknown,
                     RawOutput = ex.Message,
-                    PackageExecutablePath = ServiceHostProtocol.PackageExecutablePath,
+                    PackageExecutablePath = packageExecutablePath,
                     InstalledExecutablePath = ServiceHostProtocol.InstalledExecutablePath,
-                    PackageVersion = packageVersion,
-                    InstalledVersion = installedVersion,
+                    PackageVersion = runtimeIntegrity.PackageVersion,
+                    InstalledVersion = runtimeIntegrity.InstalledVersion,
                     PackageSha256 = packageSha256,
                     InstalledSha256 = installedSha256,
                     RuntimeIntegrity = runtimeIntegrity,
@@ -636,7 +646,7 @@ namespace ColorVision.ServiceHost
                     ?? data["productVersion"]?.ToString()
                     ?? data["assemblyVersion"]?.ToString();
                 string processPath = data["processPath"]?.ToString() ?? string.Empty;
-                return (TryParseVersion(versionText), processPath);
+                return (ServiceHostProtocol.TryParseVersion(versionText), processPath);
             }
             catch (Exception ex)
             {
@@ -664,6 +674,12 @@ namespace ColorVision.ServiceHost
                 "Write-Step \"Service host installation started. Source=$source Destination=$destination\"",
                 "$sourceExe = Join-Path $source $executableName",
                 "if (-not (Test-Path -LiteralPath $sourceExe)) { throw \"Service host executable was not found: $sourceExe\" }",
+                "$installedExe = Join-Path $destination $executableName",
+                "if (Test-Path -LiteralPath $installedExe) {",
+                "    $sourceVersion = (Get-Item -LiteralPath $sourceExe).VersionInfo.FileVersionRaw",
+                "    $installedVersion = (Get-Item -LiteralPath $installedExe).VersionInfo.FileVersionRaw",
+                "    if ($installedVersion -gt $sourceVersion) { throw \"Refusing to downgrade service host: $installedVersion -> $sourceVersion\" }",
+                "}",
                 "$service = Get-Service -Name $serviceName -ErrorAction SilentlyContinue",
                 "$serviceExistedBeforeInstall = $null -ne $service",
                 "if ($service -and $service.Status -ne 'Stopped') {",
@@ -905,24 +921,6 @@ namespace ColorVision.ServiceHost
         private static string PsQuote(string value)
         {
             return $"'{value.Replace("'", "''", StringComparison.Ordinal)}'";
-        }
-
-        internal static Version? GetExecutableVersion(string filePath)
-        {
-            if (string.IsNullOrWhiteSpace(filePath) || !File.Exists(filePath))
-                return null;
-
-            FileVersionInfo info = FileVersionInfo.GetVersionInfo(filePath);
-            return TryParseVersion(info.FileVersion) ?? TryParseVersion(info.ProductVersion);
-        }
-
-        private static Version? TryParseVersion(string? value)
-        {
-            if (string.IsNullOrWhiteSpace(value))
-                return null;
-
-            string versionText = new(value.TakeWhile(ch => char.IsDigit(ch) || ch == '.').ToArray());
-            return Version.TryParse(versionText.Trim('.'), out Version? version) ? version : null;
         }
     }
 }

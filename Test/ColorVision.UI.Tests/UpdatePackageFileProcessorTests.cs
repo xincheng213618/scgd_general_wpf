@@ -14,7 +14,7 @@ public sealed class UpdatePackageFileProcessorTests
     public void StartupPackageRecognitionAndHandoffHaveIndependentResults(string name, bool accepted, bool plugin)
     {
         int calls = 0;
-        var result = StartupUpdatePackageHandler.HandleIfUpdatePackage(name, (applications, plugins) =>
+        var result = StartupUpdatePackageHandler.DispatchPackage(name, (applications, plugins) =>
         {
             calls++;
             Assert.Equal(System.IO.Path.GetFullPath(name), Assert.Single(plugin ? plugins! : applications));
@@ -26,7 +26,7 @@ public sealed class UpdatePackageFileProcessorTests
         Assert.Equal(accepted ? StartupUpdateOutcome.HandedOff : StartupUpdateOutcome.Failed, result);
 
         Assert.Equal(StartupUpdateOutcome.NotHandled,
-            StartupUpdatePackageHandler.HandleIfUpdatePackage("other.zip", (_, _) => throw new InvalidOperationException()));
+            StartupUpdatePackageHandler.DispatchPackage("other.zip", (_, _) => throw new InvalidOperationException()));
     }
 
     [Fact]

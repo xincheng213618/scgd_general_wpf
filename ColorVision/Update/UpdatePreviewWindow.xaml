@@ -3,6 +3,7 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:local="clr-namespace:ColorVision.Update"
+        xmlns:display="clr-namespace:ColorVision"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:properties="clr-namespace:ColorVision.Properties"
         Width="920"
@@ -74,7 +75,7 @@
                     <Button Margin="0,0,0,4"
                             HorizontalAlignment="Right"
                             Click="ApplicationSnapshotsButton_Click"
-                            Content="{x:Static properties:Resources.UpdatePreviewApplicationSnapshotsLink}"
+                            Content="{display:DisplayText Key='历史版本'}"
                             IsEnabled="{Binding CanCancel}"
                             Style="{StaticResource UpdatePreviewActionButtonStyle}" />
                 </StackPanel>
