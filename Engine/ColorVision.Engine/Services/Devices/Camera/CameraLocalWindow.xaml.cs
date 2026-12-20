@@ -320,7 +320,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             }
         }
 
-        private async Task RefreshCameraIdOptionsAsync(bool showFailureMessage)
+        private async void RefreshCameraIds_Click(object sender, RoutedEventArgs e)
         {
             if (_isRefreshingCameraIds || _isConnected)
             {
@@ -339,10 +339,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 if (modelResult?.Success != true)
                 {
                     log.Warn($"Camera ID scan failed. Model={cameraModel}, Error={modelResult?.ErrorMessage}");
-                    if (showFailureMessage)
-                    {
-                        MessageBox1.Show(Application.Current.GetActiveWindow(), $"{Properties.Resources.GetCameraIdFailed}\n{modelResult?.ErrorMessage}", "ColorVision");
-                    }
+                    MessageBox1.Show(Application.Current.GetActiveWindow(), $"{Properties.Resources.GetCameraIdFailed}\n{modelResult?.ErrorMessage}", "ColorVision");
                     return;
                 }
 
@@ -369,10 +366,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             catch (Exception ex)
             {
                 log.Error($"Camera ID scan failed. Model={cameraModel}", ex);
-                if (showFailureMessage)
-                {
-                    MessageBox1.Show(Application.Current.GetActiveWindow(), $"{Properties.Resources.GetCameraIdFailed}\n{ex.Message}", "ColorVision");
-                }
+                MessageBox1.Show(Application.Current.GetActiveWindow(), $"{Properties.Resources.GetCameraIdFailed}\n{ex.Message}", "ColorVision");
             }
             finally
             {
@@ -383,21 +377,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
                     Close();
                 }
             }
-        }
-
-        private async void RefreshCameraIds_Click(object sender, RoutedEventArgs e)
-        {
-            await RefreshCameraIdOptionsAsync(true);
-        }
-
-        private async void GetID_Click(object sender, RoutedEventArgs e)
-        {
-            await RefreshCameraIdOptionsAsync(true);
-        }
-
-        private async void GetAllID_Click(object sender, RoutedEventArgs e)
-        {
-            await RefreshCameraIdOptionsAsync(true);
         }
 
         private void Window_Closing(object sender, System.ComponentModel.CancelEventArgs e)
@@ -838,30 +817,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             finally { _isCapturing = false; UpdateConnectionState(Device.CameraBackend.LocalOwned); }
         }
 
-        private void btn_SetExp_Click(object sender, RoutedEventArgs e)
-        {
-            if (Device.DisplayConfig.ExpTime > 0)
-            {
-                ReportCameraSettingFailure(cvCameraCSLib.CM_SetExpTime(m_hCamHandle, (float)Device.DisplayConfig.ExpTime), "本地相机设置曝光失败", showMessage: true);
-            }
-            else
-            {
-                MessageBox.Show(Properties.Resources.SetCorrectParameters);
-            }
-        }
-
-        private void btn_SetGain_Click(object sender, RoutedEventArgs e)
-        {
-            if (Device.DisplayConfig.Gain >= 0)
-            {
-                ReportCameraSettingFailure(cvCameraCSLib.CM_SetGain(m_hCamHandle, Device.DisplayConfig.Gain), "本地相机设置增益失败", showMessage: true);
-            }
-            else
-            {
-                MessageBox.Show(Properties.Resources.SetCorrectParameters);
-            }
-        }
-
         private void btn_reset_Click(object sender, RoutedEventArgs e)
         {
             try
@@ -937,47 +892,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             cb_Channels.SelectedIndex = m_eCameraMode == CameraMode.LV_MODE ? 0 : 1;
         }
 
-        private void checkBox1_CheckedChanged(object sender, RoutedEventArgs e)
-        {
-            if (m_hCamHandle == IntPtr.Zero) return;
-            cvCameraCSLib.CM_SetCameraROI(m_hCamHandle, 500, 200, 800, 700);
-            UInt32 ex = 0; UInt32 ey = 0; UInt32 ew = 0; UInt32 eh = 0;
-            cvCameraCSLib.CM_GetCameraROI(m_hCamHandle, ref ex, ref ey, ref ew, ref eh);
-        }
-
-        private void btn_FOV_Click(object sender, RoutedEventArgs e)
-        {
-        }
-
-        private void btn_SFR_Click(object sender, RoutedEventArgs e)
-        {
-        }
-
-        private void btn_Distortion_Click(object sender, RoutedEventArgs e)
-        {
-        }
-
-        private void button2_Click(object sender, RoutedEventArgs e)
-        {
-        }
-
-        private void Camera_MenuItem_Click(object sender, RoutedEventArgs e)
-        {
-        }
-
-        private void Channels_MenuItem_Click(object sender, RoutedEventArgs e)
-        {
-        }
-
-        private void Calibration_MenuItem_Click(object sender, RoutedEventArgs e)
-        {
-            EditCalibrationTemplate_Click(sender, e);
-        }
-
-        private void ExpTime_MenuItem_Click(object sender, RoutedEventArgs e)
-        {
-        }
-
         private void cb_Channels_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             Device.Config.Channel = GetSelectedChannelCount() == 3 ? ImageChannel.Three : ImageChannel.One;
@@ -1003,12 +917,10 @@ namespace ColorVision.Engine.Services.Devices.Camera
             ReportCameraSettingFailure(cvCameraCSLib.CM_SetGain(m_hCamHandle, Device.DisplayConfig.Gain), "本地相机设置增益失败");
         }
 
-        private void ReportCameraSettingFailure(int errorCode, string operation, bool showMessage = false)
+        private static void ReportCameraSettingFailure(int errorCode, string operation)
         {
-            if (errorCode == cvErrorDefine.CV_ERR_SUCCESS) return;
-            var error = LocalCameraCaptureService.CreateNativeException(operation, errorCode);
-            log.Error(error);
-            if (showMessage) MessageBox1.Show(Application.Current.GetActiveWindow(), error.Message, "ColorVision");
+            if (errorCode != cvErrorDefine.CV_ERR_SUCCESS)
+                log.Error(LocalCameraCaptureService.CreateNativeException(operation, errorCode));
         }
 
         public void Dispose()

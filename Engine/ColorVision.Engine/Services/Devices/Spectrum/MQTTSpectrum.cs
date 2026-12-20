@@ -167,10 +167,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
         private static bool AcceptsSingleMeasurementReply(MsgReturn reply, string deviceCode, string eventName, string? serialNumber)
         {
-            if (!reply.HasCode || (!string.IsNullOrEmpty(reply.DeviceCode) && !string.Equals(reply.DeviceCode, deviceCode, StringComparison.Ordinal))
-                || (!string.IsNullOrEmpty(reply.EventName) && !string.Equals(reply.EventName, eventName, StringComparison.Ordinal))
-                || (!string.IsNullOrWhiteSpace(serialNumber) && !string.IsNullOrEmpty(reply.SerialNumber)
-                    && !string.Equals(reply.SerialNumber, serialNumber, StringComparison.Ordinal))) return false;
+            if (!reply.MatchesRequest(deviceCode, eventName, serialNumber)) return false;
 
             // A successful acknowledgement can omit a persisted result, especially without a result database.
             return reply.Code != 0 || reply.Data is not JObject data || ReadServiceResultIdToken(data) is not { } resultId
@@ -474,22 +471,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
             try
             {
-                var Param = new Dictionary<string, object>();
-                MsgSend msg = new()
-                {
-                    EventName = eventName,
-                    Params = Param
-                };
-                Param.Add("IntegralTime", settings.IntTime);
-                Param.Add("NumberOfAverage", settings.AveNum);
-                Param.Add("AutoInitDark", settings.IsAutoDark);
-                Param.Add("SelfAdaptionInitDark", settings.IsShutter);
-                Param.Add("AutoIntegration", settings.IsAutoIntTime);
-                MsgRecord msgRecord = msg.EventName == "EQE.GetData"
-                    ? PublishRemoteEqe(owner, endpoint, msg, Param, settings, timeoutMilliseconds, resultCapture)
-                    : PublishSpectrumCommand(owner, msg, timeoutMilliseconds, resultCapture == null ? null
-                        : () => resultCapture.IsCurrent() ? null : DeviceSpectrum.CorrectionCaptureSourceChangedMessage,
-                        resultEndpoint: endpoint, resultCapture: resultCapture);
+                MsgRecord msgRecord = PublishRemoteMeasurement(owner, endpoint, settings, eventName, timeoutMilliseconds, resultCapture);
                 if (acquireLease) owner.ReleaseSpectrumMeasurementWhenTerminal(msgRecord);
                 return msgRecord;
             }
@@ -542,21 +524,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
             try
             {
-                var Param = new Dictionary<string, object>();
-                MsgSend msg = new()
-                {
-                    EventName = "GetDataAuto",
-                    Params = Param
-                };
-                Param.Add("IntegralTime", settings.IntTime);
-                Param.Add("NumberOfAverage", settings.AveNum);
-                Param.Add("AutoInitDark", settings.IsAutoDark);
-                Param.Add("SelfAdaptionInitDark", settings.IsShutter);
-                Param.Add("AutoIntegration", settings.IsAutoIntTime);
-                if (settings.IsLuminousFluxMode) msg.EventName = "EQE.GetDataAuto";
-                MsgRecord msgRecord = msg.EventName == "EQE.GetDataAuto"
-                    ? PublishRemoteEqe(owner, endpoint, msg, Param, settings, 30000)
-                    : PublishSpectrumCommand(owner, msg, 30000);
+                string eventName = settings.IsLuminousFluxMode ? "EQE.GetDataAuto" : "GetDataAuto";
+                MsgRecord msgRecord = PublishRemoteMeasurement(owner, endpoint, settings, eventName, 30000);
                 owner.ReleaseSpectrumContinuousStartWhenTerminal(msgRecord);
                 return msgRecord;
             }
@@ -567,10 +536,24 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             }
         }
 
-        private MsgRecord PublishRemoteEqe(DeviceSpectrum owner, MySqlConnectedEndpoint? endpoint, MsgSend message,
-            Dictionary<string, object> parameters, DisplaySpectrumConfig settings, double timeout,
-            MeasurementResultCapture? resultCapture = null)
+        private MsgRecord PublishRemoteMeasurement(DeviceSpectrum owner, MySqlConnectedEndpoint? endpoint, DisplaySpectrumConfig settings,
+            string eventName, double timeout, MeasurementResultCapture? resultCapture = null)
         {
+            var parameters = new Dictionary<string, object>
+            {
+                ["IntegralTime"] = settings.IntTime,
+                ["NumberOfAverage"] = settings.AveNum,
+                ["AutoInitDark"] = settings.IsAutoDark,
+                ["SelfAdaptionInitDark"] = settings.IsShutter,
+                ["AutoIntegration"] = settings.IsAutoIntTime
+            };
+            var message = new MsgSend { EventName = eventName, Params = parameters };
+            if (eventName == "GetDataAuto") return PublishSpectrumCommand(owner, message, timeout);
+            if (eventName == "GetData")
+                return PublishSpectrumCommand(owner, message, timeout, resultCapture == null ? null
+                    : () => resultCapture.IsCurrent() ? null : DeviceSpectrum.CorrectionCaptureSourceChangedMessage,
+                    resultEndpoint: endpoint, resultCapture: resultCapture);
+
             bool CanPublish() => endpoint?.IsCurrent == true && ReferenceEquals(owner.ResultDatabaseEndpoint, endpoint)
                 && CanPresentRemoteResult(owner) && resultCapture?.IsCurrent() != false;
 

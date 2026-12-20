@@ -44,7 +44,7 @@
                 </DockPanel>
                 <ComboBox  Name="cbDeviceList" Margin="0,0,0,5"/>
 
-                    <ComboBox x:Name="cbPixelType"  SelectionChanged="cbModelType_SelectionChanged" SelectedItem="{Binding Config.PixelType}"  Margin="0,0,0,5" Visibility="Collapsed"/>
+                    <ComboBox x:Name="cbPixelType" SelectedItem="{Binding Config.PixelType}"  Margin="0,0,0,5" Visibility="Collapsed"/>
                 <UniformGrid Columns="2" Margin="0,0,0,5">
                     <Button x:Name="bnOpen"  Click="bnOpen_Click" Content="{x:Static properties:Resources.BtnOpenDevice}" Margin="0,0,5,0" />
                     <Button x:Name="bnClose"  Click="bnClose_Click" IsEnabled="False" Content="{x:Static properties:Resources.BtnCloseDevice}" />

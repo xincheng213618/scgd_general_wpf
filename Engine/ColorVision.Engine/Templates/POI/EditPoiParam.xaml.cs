@@ -1137,9 +1137,6 @@ namespace ColorVision.Engine.Templates.POI
         {
             SavePoiParam();
         }
-        private void Button_Setting_Click(object sender, RoutedEventArgs e)
-        {
-        }
         private void Service_Click(object sender, RoutedEventArgs e)
         {
             if (!MySqlSetting.IsConnect)
@@ -1320,22 +1317,6 @@ namespace ColorVision.Engine.Templates.POI
             {
                 PoiConfig.Polygons.Remove(polygonPoint);
                 RenderPoiConfig();
-            }
-        }
-
-        private void ReadFile_Click(object sender, RoutedEventArgs e)
-        {
-            if (!File.Exists(PoiConfig.PoiCIEFileName)) return;
-            try
-            {
-                ViewHandleBuildPoiFile.CovertPoiParam(PoiParam, PoiConfig.PoiCIEFileName);
-                ClearRender();
-                PoiParamToDrawingVisual(PoiParam);
-            }
-            catch (Exception ex)
-            {
-                log.Warn("POI 文件读取失败", ex);
-                MessageBox.Show(this, LocalizedText.Format($"读取失败：{ex.Message}"), "ColorVision");
             }
         }
 

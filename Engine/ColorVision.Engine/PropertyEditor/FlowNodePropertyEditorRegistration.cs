@@ -348,23 +348,6 @@ namespace ColorVision.Engine.PropertyEditor
             return method?.DeclaringType != typeof(ITemplate);
         }
 
-        private static int GetSelectedTemplateIndex(ITemplate template, string? templateName, int selectedIndex)
-        {
-            if (!string.IsNullOrWhiteSpace(templateName))
-            {
-                try
-                {
-                    int index = template.GetTemplateIndex(templateName);
-                    if (index >= 0)
-                        return index;
-                }
-                catch
-                {
-                }
-            }
-            return selectedIndex >= 0 ? selectedIndex : -1;
-        }
-
         private static int GetTemplateIndex(ITemplate template, string? templateName, int selectedIndex)
         {
             if (!string.IsNullOrWhiteSpace(templateName))

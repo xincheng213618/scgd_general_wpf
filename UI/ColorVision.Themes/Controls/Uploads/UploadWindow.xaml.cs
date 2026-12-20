@@ -52,11 +52,6 @@ namespace ColorVision.Themes.Controls.Uploads
             };
         }
 
-            private void Window_DragEnter(object sender, DragEventArgs e)
-        {
-            e.Effects = DragDropEffects.Copy;
-        }
-
         public EventHandler<UploadControl> OnUpload { get; set; }
 
         private void Button_Click_1(object sender, RoutedEventArgs e)

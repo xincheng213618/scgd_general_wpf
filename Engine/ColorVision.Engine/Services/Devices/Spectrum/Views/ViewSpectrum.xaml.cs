@@ -451,17 +451,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
 
         private void Button2_Click(object sender, RoutedEventArgs e) => Clear();
 
-        private void ToolBar1_Loaded(object sender, RoutedEventArgs e)
-        {
-            if (sender is ToolBar toolBar)
-            {
-                if (toolBar.Template.FindName("OverflowGrid", toolBar) is FrameworkElement overflowGrid)
-                    overflowGrid.Visibility = Visibility.Collapsed;
-                if (toolBar.Template.FindName("MainPanelBorder", toolBar) is FrameworkElement mainPanelBorder)
-                    mainPanelBorder.Margin = new Thickness(0);
-            }
-        }
-
         private void listView1_PreviewKeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key == Key.Delete && listView1.SelectedIndex >= 0)
@@ -749,12 +738,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             if (_isDisposed) return;
             log4net.LogManager.GetLogger(typeof(ViewSpectrum)).Error("Spectrum history query failed; existing results retained.", error);
             MessageBox.Show(Application.Current.GetActiveWindow(), EngineLocalization.Get("光谱查询失败，当前列表已保留。详情请查看日志。"), "ColorVision", MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-
-
-        private void ContextMenu_Click(object sender, RoutedEventArgs e)
-        {
-
         }
 
         private void MenuItem_Click(object sender, RoutedEventArgs e)

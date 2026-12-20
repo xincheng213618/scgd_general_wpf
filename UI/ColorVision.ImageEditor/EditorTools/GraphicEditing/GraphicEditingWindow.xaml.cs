@@ -1033,11 +1033,6 @@ namespace ColorVision.ImageEditor
             ImageShow.AddVisualCommand(Polygon);
         }
 
-        private void CheckBox_Checked(object sender, RoutedEventArgs e)
-        {
-
-        }
-
         private void AreaRectFull(object sender, RoutedEventArgs e)
         {
             // 对于圆形区域，此功能可能不适用或需要不同逻辑，暂时跳过

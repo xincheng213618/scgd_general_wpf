@@ -49,7 +49,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
 
             message.CompleteWithoutDispatcher = true;
             MsgRecord record = PublishOnMqttRoute(message, route, timeout, canDispatch: () => OwnsRequest(beforeDispatch: true),
-                acceptsReply: reply => AcceptsCalculationReply(reply, route.DeviceCode, eventName, serialNumber));
+                acceptsReply: reply => reply.MatchesRequest(route.DeviceCode, eventName, serialNumber) && reply.HasValidOptionalMasterId());
             record.BeforeWorkerCompletion(state =>
             {
                 if (state == MsgRecordState.Success && endpoint?.IsCurrent == true
@@ -76,20 +76,6 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             JObject parameters => parameters.ContainsKey("ImgFileName") && parameters.ContainsKey("TemplateParam"),
             _ => false,
         };
-
-        private static bool AcceptsCalculationReply(MsgReturn reply, string deviceCode, string eventName, string serialNumber)
-        {
-            if (!reply.HasCode || (!string.IsNullOrEmpty(reply.DeviceCode) && !string.Equals(reply.DeviceCode, deviceCode, StringComparison.Ordinal))
-                || (!string.IsNullOrEmpty(reply.EventName) && !string.Equals(reply.EventName, eventName, StringComparison.Ordinal))
-                || (!string.IsNullOrWhiteSpace(serialNumber) && !string.IsNullOrEmpty(reply.SerialNumber)
-                    && !string.Equals(reply.SerialNumber, serialNumber, StringComparison.Ordinal))) return false;
-
-            // Some older replies acknowledge a successful calculation without a persisted record.
-            if (reply.Code == 0 && reply.Data is JObject data && data["MasterId"] is { Type: not (JTokenType.Null or JTokenType.Undefined) } id)
-                return MsgReturn.TryReadInteger(id, out _);
-
-            return true;
-        }
 
     }
 }

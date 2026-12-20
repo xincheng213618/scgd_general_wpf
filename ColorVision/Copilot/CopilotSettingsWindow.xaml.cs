@@ -47,12 +47,6 @@ namespace ColorVision.Copilot
             ViewModel.Save();
         }
 
-        private void OpenAddModelButton_Click(object sender, RoutedEventArgs e)
-        {
-            ViewModel.PrepareAddModelDialog();
-            ViewModel.IsAddingModel = true;
-        }
-
         private void SaveButton_Click(object sender, RoutedEventArgs e)
         {
             if (!ViewModel.Save())

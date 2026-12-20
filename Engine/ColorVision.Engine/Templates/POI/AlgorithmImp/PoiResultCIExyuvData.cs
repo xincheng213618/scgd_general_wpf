@@ -222,24 +222,6 @@ namespace ColorVision.Engine.Templates.POI.AlgorithmImp
             return Math.Sqrt(sumSq / (n - 1));
         }
 
-        // 或者：更稳定的一遍算法（Welford）
-        private static double SampleStandardDeviationOnePass(IEnumerable<double> data)
-        {
-            double mean = 0.0;
-            double m2 = 0.0;
-            int n = 0;
-            foreach (var x in data)
-            {
-                n++;
-                double delta = x - mean;
-                mean += delta / n;
-                double delta2 = x - mean;
-                m2 += delta * delta2;
-            }
-            if (n <= 1) return double.NaN;
-            return Math.Sqrt(m2 / (n - 1));
-        }
-
         /// <summary>
         /// 附加旧版统计信息表格
         /// 属性,最大值,最大值所在名称,最小值,最小值所在名称,平均值,方差,均匀性

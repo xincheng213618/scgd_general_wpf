@@ -787,10 +787,5 @@ namespace ColorVision.Engine.Services
             }
         }
 
-        private static string GetServiceKey(string svrType, string svrCode)
-        {
-            return svrType + ":" + svrCode;
-        }
-
     }
 }

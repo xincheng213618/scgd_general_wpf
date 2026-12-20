@@ -10,7 +10,7 @@ namespace ColorVision.UI;
 public class StatusBarManager
 {
     private static readonly ILog Log = LogManager.GetLogger(typeof(StatusBarManager));
-    private static readonly Lazy<StatusBarManager> Instance = new(() => new(AssemblyHandler.Instance));
+    private static readonly Lazy<StatusBarManager> Instance = new(() => new());
     public static StatusBarManager GetInstance() => Instance.Value;
 
     private sealed class Host
@@ -20,14 +20,14 @@ public class StatusBarManager
         public StatusBarMeta[] DocumentItems { get; set; } = [];
     }
 
-    private readonly AssemblyHandler _assemblies;
+    private readonly AssemblyHandler _assemblies = AssemblyHandler.Instance;
     private readonly ConditionalWeakTable<StatusBarControl, Host> _controls = new();
     private readonly List<IStatusBarProvider> _providers = new();
     private readonly List<StatusBarMeta> _manualItems = new();
     private long _providerVersion = -1;
     private IActiveDocumentStatusProvider? _currentDocumentProvider;
 
-    internal StatusBarManager(AssemblyHandler assemblies) => _assemblies = assemblies;
+    private StatusBarManager() { }
 
     /// <summary>Attach a status bar to the given grid. Target names filter contributions, not window instances.</summary>
     public StatusBarControl Init(Grid container, string targetName)

@@ -10,15 +10,14 @@ namespace ColorVision.UI.Search
     public class MenuSearchProvider: ISearchProvider
     {
         private static readonly ILog Log = LogManager.GetLogger(typeof(MenuSearchProvider));
-        public MenuSearchProvider() { }
 
         public IEnumerable<ISearch> GetSearchItems()
         {
             MenuManager manager = MenuManager.GetInstance();
-            return CreateItems(manager.GetAllMenuItemsFiltered(), manager.GetEffectiveOwnerGuid);
+            return CreateItems(manager, manager.GetAllMenuItemsFiltered());
         }
 
-        internal static IEnumerable<SearchMeta> CreateItems(IEnumerable<IMenuItem> items, Func<IMenuItem, string?> getOwner)
+        private static IEnumerable<SearchMeta> CreateItems(MenuManager manager, IEnumerable<IMenuItem> items)
         {
             var parents = new Dictionary<MenuItemScopeKey, (string Title, string? Owner)>();
             var actions = new List<(SearchMeta Search, string Target, string? Owner)>();
@@ -27,7 +26,7 @@ namespace ColorVision.UI.Search
                 try
                 {
                     if (!IsVisible(item)) continue;
-                    string? owner = getOwner(item);
+                    string? owner = manager.GetEffectiveOwnerGuid(item);
                     if (item.GuidId != null)
                         parents.TryAdd(new(item.TargetName, item.GuidId), (item.Header!, owner));
                     SearchMeta? search = CreateSearchItem(item, owner);
@@ -67,9 +66,9 @@ namespace ColorVision.UI.Search
             item.TargetName is MenuItemConstants.MainWindowTarget or MenuItemConstants.GlobalTarget
             && item.Visibility == Visibility.Visible && !string.IsNullOrWhiteSpace(item.Header);
 
-        internal static SearchMeta? CreateSearchItem(IMenuItem item, string? owner = null)
+        private static SearchMeta? CreateSearchItem(IMenuItem item, string? owner)
         {
-            if (!IsVisible(item) || (owner ?? item.OwnerGuid) == MenuItemConstants.Menu || MenuManager.IsEmptyGroup(item)
+            if ((owner ?? item.OwnerGuid) == MenuItemConstants.Menu || MenuManager.IsEmptyGroup(item)
                 || item.Command is not { } command) return null;
 
             HotKeys presentation = new() { Name = item.Header! };

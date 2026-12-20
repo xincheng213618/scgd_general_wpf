@@ -1618,76 +1618,33 @@ internal sealed class ServiceHostCommandHandler
         }
     }
 
-    private static ProcessResult RunProcess(string fileName, IReadOnlyList<string> arguments, string? workingDirectory = null, int timeoutMilliseconds = 30000)
+    private static ProcessResult RunProcess(string fileName, IReadOnlyList<string> arguments, string? workingDirectory = null, int timeoutMilliseconds = 30000) =>
+        RunProcess(new ProcessStartInfo(fileName, arguments), workingDirectory, timeoutMilliseconds);
+
+    private static ProcessResult RunProcess(string fileName, string arguments, string? workingDirectory = null, int timeoutMilliseconds = 30000) =>
+        RunProcess(new ProcessStartInfo(fileName, arguments), workingDirectory, timeoutMilliseconds);
+
+    private static ProcessResult RunProcess(ProcessStartInfo startInfo, string? workingDirectory, int timeoutMilliseconds)
     {
-        using Process process = new()
-        {
-            StartInfo = new ProcessStartInfo
-            {
-                FileName = fileName,
-                WorkingDirectory = workingDirectory ?? string.Empty,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            },
-        };
+        startInfo.WorkingDirectory = workingDirectory ?? string.Empty;
+        startInfo.UseShellExecute = false;
+        startInfo.CreateNoWindow = true;
+        startInfo.RedirectStandardOutput = true;
+        startInfo.RedirectStandardError = true;
+        ConfigureProcessEnvironment(startInfo, workingDirectory);
 
-        ConfigureProcessEnvironment(process.StartInfo, workingDirectory);
-
-        foreach (string argument in arguments)
-        {
-            process.StartInfo.ArgumentList.Add(argument);
-        }
-
+        using Process process = new() { StartInfo = startInfo };
         process.Start();
         Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
         Task<string> errorTask = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(timeoutMilliseconds))
-        {
-            KillProcessTree(process);
-            string timeoutOutput = ReadCompletedOutput(outputTask);
-            string timeoutError = AppendProcessError(ReadCompletedOutput(errorTask), "Process timed out.");
-            return new ProcessResult(fileName, FormatArgumentsForLog(arguments), -1, timeoutOutput, timeoutError);
-        }
+        bool exited = process.WaitForExit(timeoutMilliseconds);
+        if (!exited) KillProcessTree(process);
 
         string output = ReadCompletedOutput(outputTask);
         string error = ReadCompletedOutput(errorTask);
-        return new ProcessResult(fileName, FormatArgumentsForLog(arguments), process.ExitCode, output, error);
-    }
-
-    private static ProcessResult RunProcess(string fileName, string arguments, string? workingDirectory = null, int timeoutMilliseconds = 30000)
-    {
-        using Process process = new()
-        {
-            StartInfo = new ProcessStartInfo
-            {
-                FileName = fileName,
-                Arguments = arguments,
-                WorkingDirectory = workingDirectory ?? string.Empty,
-                UseShellExecute = false,
-                CreateNoWindow = true,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-            },
-        };
-
-        ConfigureProcessEnvironment(process.StartInfo, workingDirectory);
-
-        process.Start();
-        Task<string> outputTask = process.StandardOutput.ReadToEndAsync();
-        Task<string> errorTask = process.StandardError.ReadToEndAsync();
-        if (!process.WaitForExit(timeoutMilliseconds))
-        {
-            KillProcessTree(process);
-            string timeoutOutput = ReadCompletedOutput(outputTask);
-            string timeoutError = AppendProcessError(ReadCompletedOutput(errorTask), "Process timed out.");
-            return new ProcessResult(fileName, arguments, -1, timeoutOutput, timeoutError);
-        }
-
-        string output = ReadCompletedOutput(outputTask);
-        string error = ReadCompletedOutput(errorTask);
-        return new ProcessResult(fileName, arguments, process.ExitCode, output, error);
+        if (!exited) error = AppendProcessError(error, "Process timed out.");
+        string arguments = startInfo.ArgumentList.Count == 0 ? startInfo.Arguments : FormatArgumentsForLog(startInfo.ArgumentList);
+        return new ProcessResult(startInfo.FileName, arguments, exited ? process.ExitCode : -1, output, error);
     }
 
     private static void ConfigureProcessEnvironment(ProcessStartInfo startInfo, string? workingDirectory)

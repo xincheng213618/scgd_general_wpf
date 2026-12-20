@@ -38,6 +38,16 @@ namespace ColorVision.Engine.Messages
 
         public int ZIndex { get; set; } = -1;
 
+        // Older services may omit the echoed request fields or acknowledge without a saved result.
+        internal bool MatchesRequest(string deviceCode, string eventName, string? serialNumber) =>
+            HasCode && (string.IsNullOrEmpty(DeviceCode) || DeviceCode == deviceCode)
+            && (string.IsNullOrEmpty(EventName) || EventName == eventName)
+            && (string.IsNullOrWhiteSpace(serialNumber) || string.IsNullOrEmpty(SerialNumber) || SerialNumber == serialNumber);
+
+        internal bool HasValidOptionalMasterId() =>
+            Code != 0 || Data is not JObject data || data["MasterId"] is not { Type: not (JTokenType.Null or JTokenType.Undefined) } id
+            || TryReadInteger(id, out _);
+
         internal static bool TryReadInteger(JToken? token, out int value)
         {
             value = 0;

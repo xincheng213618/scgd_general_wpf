@@ -258,11 +258,6 @@ namespace ColorVision.Engine
             }
         }
 
-        private void MenuItem_Delete_Click(object sender, RoutedEventArgs e)
-        {
-
-        }
-
         private void ContextMenu_Opened(object sender, RoutedEventArgs e)
         {
 

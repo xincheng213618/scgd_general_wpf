@@ -28,19 +28,13 @@ namespace ColorVision.Copilot.Mcp
 
         private readonly object _syncRoot = new();
         private readonly Dictionary<string, CopilotMcpClientSession> _sessions = new(StringComparer.Ordinal);
-        private readonly Func<DateTimeOffset> _utcNow;
-
-        public CopilotMcpClientSessionStore(Func<DateTimeOffset>? utcNow = null)
-        {
-            _utcNow = utcNow ?? (() => DateTimeOffset.UtcNow);
-        }
 
         public bool TryCreate(
             string? networkSource,
             out CopilotMcpClientSession? session)
         {
             var normalizedSource = NormalizeNetworkSource(networkSource);
-            var now = _utcNow();
+            var now = DateTimeOffset.UtcNow;
             Span<byte> sessionBytes = stackalloc byte[32];
             RandomNumberGenerator.Fill(sessionBytes);
             var sessionId = Convert.ToHexString(sessionBytes).ToLowerInvariant();
@@ -78,7 +72,7 @@ namespace ColorVision.Copilot.Mcp
                 return false;
 
             var normalizedSource = NormalizeNetworkSource(networkSource);
-            var now = _utcNow();
+            var now = DateTimeOffset.UtcNow;
             lock (_syncRoot)
             {
                 PruneExpiredNoLock(now);

@@ -644,7 +644,8 @@ namespace ColorVision.Engine.Services.Devices.SMU
                     bool CanDispatch() => (!requireGeneration || backend.CommandGeneration == generation) && source.IsCurrent()
                         && (!measurement || (ReferenceEquals(source.Owner.ResultDatabaseEndpoint, endpoint) && (endpoint == null || endpoint.IsCurrent)));
                     MsgRecord record = PublishOnMqttRoute(message, source.Route, timeout.TotalMilliseconds, CanDispatch, backend.Sync,
-                        acceptsReply: measurement ? reply => AcceptsMeasurementReply(reply, source.Route.DeviceCode, eventName, requestSerial, persistedScan) : null,
+                        acceptsReply: measurement ? reply => reply.MatchesRequest(source.Route.DeviceCode, eventName, requestSerial)
+                            && (!persistedScan || reply.HasValidOptionalMasterId()) : null,
                         beforeDispatch: measurement ? ObserveResult : null);
                     record.BeforeWorkerCompletion(_ => backend.EndServiceCommand());
                     return (record, generation);
@@ -669,17 +670,6 @@ namespace ColorVision.Engine.Services.Devices.SMU
                 bool OwnsResult() => source.IsResultCurrent() && ReferenceEquals(source.Owner.ResultDatabaseEndpoint, endpoint)
                     && (endpoint == null || endpoint.IsCurrent);
             }
-        }
-
-        private static bool AcceptsMeasurementReply(MsgReturn reply, string deviceCode, string eventName, string? serialNumber, bool persistedScan)
-        {
-            if (!reply.HasCode || (!string.IsNullOrEmpty(reply.DeviceCode) && !string.Equals(deviceCode, reply.DeviceCode, StringComparison.Ordinal))
-                || (!string.IsNullOrEmpty(reply.EventName) && !string.Equals(eventName, reply.EventName, StringComparison.Ordinal))
-                || (!string.IsNullOrWhiteSpace(serialNumber) && !string.IsNullOrEmpty(reply.SerialNumber)
-                    && !string.Equals(serialNumber, reply.SerialNumber, StringComparison.Ordinal))) return false;
-
-            return reply.Code != 0 || !persistedScan || reply.Data is not JObject data
-                || data["MasterId"] is not { Type: not (JTokenType.Null or JTokenType.Undefined) } id || MsgReturn.TryReadInteger(id, out _);
         }
 
         private static (SMUChannelType? Channel, ScanResultParameters? ScanParameters) ReadMeasurementParameters(MsgSend message)

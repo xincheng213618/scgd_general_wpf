@@ -113,7 +113,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
             msg.CompleteWithoutDispatcher = true;
             return PublishOnMqttRoute(msg, route, timeout, canDispatch: () => OwnsCapture(beforeDispatch: true),
                 dispatchLock: Local.CameraBackendState.OwnershipSync,
-                acceptsReply: reply => AcceptsCaptureReply(reply, route.DeviceCode, serialNumber), beforeDispatch: PrepareRecord);
+                acceptsReply: reply => reply.MatchesRequest(route.DeviceCode, CaptureEvent, serialNumber) && reply.HasValidOptionalMasterId(),
+                beforeDispatch: PrepareRecord);
 
             void PrepareRecord(MsgRecord record)
             {
@@ -137,20 +138,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             ResultMessageBus.Default.PublishPersisted(ResultRoutes.Camera, ResultKinds.Image, DeviceCode, CaptureEvent,
                 string.IsNullOrWhiteSpace(serialNumber) ? reply.SerialNumber : serialNumber, string.Empty, reply.ZIndex,
                 id, type, databaseEndpoint: endpoint, sourceDevice: Device, sourceService: this);
-        }
-
-        private static bool AcceptsCaptureReply(MsgReturn reply, string deviceCode, string? serialNumber)
-        {
-            if (!reply.HasCode || (!string.IsNullOrEmpty(reply.DeviceCode) && !string.Equals(reply.DeviceCode, deviceCode, StringComparison.Ordinal))
-                || (!string.IsNullOrEmpty(reply.EventName) && !string.Equals(reply.EventName, CaptureEvent, StringComparison.Ordinal))
-                || (!string.IsNullOrWhiteSpace(serialNumber) && !string.IsNullOrEmpty(reply.SerialNumber)
-                    && !string.Equals(reply.SerialNumber, serialNumber, StringComparison.Ordinal))) return false;
-
-            // Older services can acknowledge a successful capture without a persisted image reference.
-            if (reply.Code == 0 && reply.Data is JObject data && data["MasterId"] is { Type: not (JTokenType.Null or JTokenType.Undefined) } id)
-                return MsgReturn.TryReadInteger(id, out _);
-
-            return true;
         }
 
         public override void Dispose()

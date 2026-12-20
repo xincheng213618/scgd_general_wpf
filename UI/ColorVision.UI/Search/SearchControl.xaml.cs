@@ -12,8 +12,6 @@ public partial class SearchControl : UserControl
 {
     private static readonly ILog Log = LogManager.GetLogger(typeof(SearchControl));
     private readonly SearchPaletteViewModel _model;
-    private readonly Action<string> _recordUsed;
-    private readonly Action _refreshCatalog;
     private IInputElement? _commandTarget;
     private object? _targetDataContext;
     private Window? _targetWindow;
@@ -24,15 +22,11 @@ public partial class SearchControl : UserControl
     private bool _isComposing;
     private int _compositionVersion;
 
-    public SearchControl() : this((query, category, token) => SearchManager.GetInstance().QueryAsync(query, token, category: category),
-        id => SearchManager.GetInstance().RecordUsed(id), () => SearchManager.GetInstance().InvalidateCatalog()) { }
-
-    internal SearchControl(Func<string, string?, CancellationToken, Task<SearchQueryResult>> query, Action<string>? recordUsed = null, Action? refreshCatalog = null)
+    public SearchControl()
     {
         InitializeComponent();
-        _recordUsed = recordUsed ?? (_ => { });
-        _refreshCatalog = refreshCatalog ?? (() => { });
-        _model = new SearchPaletteViewModel(query, item => SearchCommandExecutor.CanExecute(item.Source.Command, this, ResolveCommandTarget(item.Source.Command)));
+        _model = new SearchPaletteViewModel(
+            item => SearchCommandExecutor.CanExecute(item.Source.Command, this, ResolveCommandTarget(item.Source.Command)));
         PaletteRoot.DataContext = _model;
         TextCompositionManager.AddPreviewTextInputStartHandler(Searchbox, CompositionStarted);
         TextCompositionManager.AddPreviewTextInputHandler(Searchbox, CompositionCompleted);
@@ -56,7 +50,7 @@ public partial class SearchControl : UserControl
         _isComposing = false;
         _compositionVersion++;
         SearchPlaceholder.ClearValue(VisibilityProperty);
-        _refreshCatalog();
+        SearchManager.GetInstance().InvalidateCatalog();
         _model.Open();
         FocusSearchBox();
     }
@@ -164,7 +158,7 @@ public partial class SearchControl : UserControl
         try
         {
             if (!SearchCommandExecutor.TryExecute(command, this, target, command is RoutedCommand ? TargetIsValid : OwnerIsValid)) return false;
-            _recordUsed(entry.Result.StableId);
+            SearchManager.GetInstance().RecordUsed(entry.Result.StableId);
             return true;
         }
         catch (Exception exception) when (exception is not OutOfMemoryException)
@@ -226,6 +220,6 @@ public partial class SearchControl : UserControl
         Window? owner = _targetWindow ?? Window.GetWindow(this);
         Close();
         new SearchSettingsWindow { Owner = owner }.ShowDialog();
-        _refreshCatalog();
+        SearchManager.GetInstance().InvalidateCatalog();
     }
 }

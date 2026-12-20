@@ -76,7 +76,6 @@ namespace ColorVision.Engine.Services.RC
         private DateTime TokenReceivedTime = DateTime.MinValue;
         private readonly object _reconnectLock = new object();
         private readonly PendingServiceUpdateBuffer _pendingServiceUpdates = new();
-        private readonly Func<CancellationToken, Task> _waitForReconnectRegistration;
         private DateTime LastRegistTime = DateTime.MinValue;
         private static readonly TimeSpan AutoRegistInterval = TimeSpan.FromSeconds(3);
         private static readonly TimeSpan RegistrationResponseTimeout = TimeSpan.FromSeconds(3);
@@ -101,24 +100,17 @@ namespace ColorVision.Engine.Services.RC
         }
         private List<MQTTServiceInfo> _serviceTokens = new();
 
-        private readonly Timer? _keepAliveTimer;
+        private readonly Timer _keepAliveTimer;
 
-        public MqttRCService() : this(MQTTControl.GetInstance(),
-            static cancellation => Task.Delay(ReconnectRegistrationDelay, cancellation), startKeepAlive: true)
+        public MqttRCService()
         {
-        }
-
-        internal MqttRCService(MQTTControl mqttControl, Func<CancellationToken, Task> waitForReconnectRegistration, bool startKeepAlive)
-        {
-            MQTTControl = mqttControl;
-            _waitForReconnectRegistration = waitForReconnectRegistration;
+            MQTTControl = MQTTControl.GetInstance();
             SubscribeTopic = $"{RCTopicPrefix}/Node/{NodeName}/{RCNodeName}";
             MQTTControl.SubscribeCache(SubscribeTopic);
             MQTTControl.SubscribeCache($"SysRes/config/Resp/{RCNodeName}");
             MQTTControl.ApplicationMessageReceivedAsync += MqttClient_ApplicationMessageReceivedAsync;
             MQTTControl.MQTTConnectChanged += MQTTControl_MQTTConnectChanged;
-            if (startKeepAlive)
-                _keepAliveTimer = new Timer(_ => KeepLive(), null, KeepAliveDueTimeMilliseconds, KeepAlivePeriodMilliseconds);
+            _keepAliveTimer = new Timer(_ => KeepLive(), null, KeepAliveDueTimeMilliseconds, KeepAlivePeriodMilliseconds);
         }
 
         private void MQTTControl_MQTTConnectChanged(object? sender, EventArgs e)
@@ -152,7 +144,7 @@ namespace ColorVision.Engine.Services.RC
         {
             try
             {
-                await _waitForReconnectRegistration(cancellation.Token);
+                await Task.Delay(ReconnectRegistrationDelay, cancellation.Token);
                 RegistCore(force: true, transportGeneration: generation);
             }
             catch (OperationCanceledException) when (cancellation.IsCancellationRequested)
@@ -638,7 +630,7 @@ namespace ColorVision.Engine.Services.RC
             if (Interlocked.Exchange(ref _disposed, 1) != 0)
                 return;
 
-            _keepAliveTimer?.Dispose();
+            _keepAliveTimer.Dispose();
             lock (_reconnectLock)
             {
                 CancelScheduledReRegistrationLocked();

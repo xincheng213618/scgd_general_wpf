@@ -59,7 +59,8 @@ namespace ColorVision.Copilot
         }
     }
 
-    internal sealed class CopilotProviderRetryChatClient : DelegatingChatClient
+    internal sealed class CopilotProviderRetryChatClient(
+        IChatClient innerClient, Action<CopilotProviderRetryInfo> onRetry) : DelegatingChatClient(innerClient)
     {
         internal const int DefaultMaximumAttempts = 3;
         private const int MaximumBufferedPreambleUpdates = 64;
@@ -67,27 +68,6 @@ namespace ColorVision.Copilot
         private const string BufferedAttemptUsageDataKey = "ColorVision.Copilot.ProviderBufferedAttemptUsage";
         internal const string DiscardedAttemptsUsageDataKey = "ColorVision.Copilot.ProviderDiscardedAttemptsUsage";
         private static readonly TimeSpan MaximumServerRetryDelay = TimeSpan.FromMinutes(2);
-
-        private readonly int _maximumAttempts;
-        private readonly Func<int, TimeSpan> _delayFactory;
-        private readonly Func<TimeSpan, CancellationToken, Task> _delayAsync;
-        private readonly Action<CopilotProviderRetryInfo>? _onRetry;
-
-        public CopilotProviderRetryChatClient(
-            IChatClient innerClient,
-            Action<CopilotProviderRetryInfo>? onRetry = null,
-            int maximumAttempts = DefaultMaximumAttempts,
-            Func<int, TimeSpan>? delayFactory = null,
-            Func<TimeSpan, CancellationToken, Task>? delayAsync = null)
-            : base(innerClient)
-        {
-            ArgumentOutOfRangeException.ThrowIfLessThan(maximumAttempts, 1);
-
-            _maximumAttempts = maximumAttempts;
-            _delayFactory = delayFactory ?? CreateDefaultDelay;
-            _delayAsync = delayAsync ?? Task.Delay;
-            _onRetry = onRetry;
-        }
 
         public override async Task<ChatResponse> GetResponseAsync(
             IEnumerable<Microsoft.Extensions.AI.ChatMessage> messages,
@@ -124,10 +104,10 @@ namespace ColorVision.Copilot
                         throw;
                     }
                     discardedUsage = discardedUsage.Add(ExtractFailureUsage(ex));
-                    CopilotProviderNotificationObserver.Notify(_onRetry, retry, "retry");
+                    CopilotProviderNotificationObserver.Notify(onRetry, retry, "retry");
                     try
                     {
-                        await _delayAsync(retry.Delay, cancellationToken);
+                        await Task.Delay(retry.Delay, cancellationToken);
                     }
                     catch (Exception delayFailure)
                     {
@@ -171,8 +151,8 @@ namespace ColorVision.Copilot
                         yield return failedUsageUpdate;
                     if (TryCreateRetry(openFailure.SourceException, attempt, out var retry, cancellationToken))
                     {
-                        CopilotProviderNotificationObserver.Notify(_onRetry, retry, "retry");
-                        await _delayAsync(retry.Delay, cancellationToken);
+                        CopilotProviderNotificationObserver.Notify(onRetry, retry, "retry");
+                        await Task.Delay(retry.Delay, cancellationToken);
                         continue;
                     }
                     openFailure.Throw();
@@ -193,8 +173,8 @@ namespace ColorVision.Copilot
                         streamingAttempt?.BufferedUpdates.SelectMany(update => update.Contents)));
                     if (usageUpdate != null)
                         yield return usageUpdate;
-                    CopilotProviderNotificationObserver.Notify(_onRetry, emptyRetry, "retry");
-                    await _delayAsync(emptyRetry.Delay, cancellationToken);
+                    CopilotProviderNotificationObserver.Notify(onRetry, emptyRetry, "retry");
+                    await Task.Delay(emptyRetry.Delay, cancellationToken);
                     continue;
                 }
 
@@ -242,14 +222,14 @@ namespace ColorVision.Copilot
             }
         }
 
-        private bool TryCreateEmptyResponseRetry(
+        private static bool TryCreateEmptyResponseRetry(
             IReadOnlyList<ChatResponseUpdate> updates,
             int failedAttempt,
             CancellationToken cancellationToken,
             out CopilotProviderRetryInfo retry)
         {
             retry = null!;
-            if (failedAttempt >= _maximumAttempts
+            if (failedAttempt >= DefaultMaximumAttempts
                 || cancellationToken.IsCancellationRequested
                 || updates.Any(update => update.FinishReason.HasValue
                     && CopilotProviderFinishReasonClassifier.Classify(update.FinishReason.Value.Value)
@@ -258,14 +238,9 @@ namespace ColorVision.Copilot
                 return false;
             }
 
-            var delay = _delayFactory(failedAttempt);
-            if (delay < TimeSpan.Zero)
-                delay = TimeSpan.Zero;
-            if (delay > MaximumServerRetryDelay)
-                return false;
             retry = new CopilotProviderRetryInfo(
-                failedAttempt, failedAttempt + 1, _maximumAttempts,
-                delay, "empty response", StatusCode: null);
+                failedAttempt, failedAttempt + 1, DefaultMaximumAttempts,
+                CreateDefaultDelay(failedAttempt), "empty response", StatusCode: null);
             return true;
         }
 
@@ -386,22 +361,22 @@ namespace ColorVision.Copilot
             }
         }
 
-        private bool TryCreateRetry(
+        private static bool TryCreateRetry(
             Exception exception,
             int failedAttempt,
             out CopilotProviderRetryInfo retry,
             CancellationToken cancellationToken)
         {
             retry = null!;
-            if (failedAttempt >= _maximumAttempts
+            if (failedAttempt >= DefaultMaximumAttempts
                 || cancellationToken.IsCancellationRequested
                 || !TryClassifyTransientFailure(exception, cancellationToken, out var failureKind, out var statusCode)
-                || !TryResolveRetryDelay(exception, _delayFactory(failedAttempt), out var delay))
+                || !TryResolveRetryDelay(exception, CreateDefaultDelay(failedAttempt), out var delay))
             {
                 return false;
             }
 
-            retry = new CopilotProviderRetryInfo(failedAttempt, failedAttempt + 1, _maximumAttempts,
+            retry = new CopilotProviderRetryInfo(failedAttempt, failedAttempt + 1, DefaultMaximumAttempts,
                 delay, failureKind, statusCode, CopilotProviderRequestId.Find(exception));
             return true;
         }
@@ -445,17 +420,11 @@ namespace ColorVision.Copilot
                 exception.Data[RetryAfterDataKey] = delay;
         }
 
-        internal static TimeSpan ResolveRetryDelay(Exception exception, TimeSpan fallbackDelay)
-        {
-            var normalizedFallback = fallbackDelay < TimeSpan.Zero ? TimeSpan.Zero : fallbackDelay;
-            return TryGetRetryAfter(exception, out var retryAfter) && retryAfter > normalizedFallback
-                ? retryAfter
-                : normalizedFallback;
-        }
-
         internal static bool TryResolveRetryDelay(Exception exception, TimeSpan fallbackDelay, out TimeSpan delay)
         {
-            delay = ResolveRetryDelay(exception, fallbackDelay);
+            delay = fallbackDelay < TimeSpan.Zero ? TimeSpan.Zero : fallbackDelay;
+            if (TryGetRetryAfter(exception, out var retryAfter) && retryAfter > delay)
+                delay = retryAfter;
             // Keep the automatic wait bounded without retrying before the server permits it.
             return delay <= MaximumServerRetryDelay;
         }

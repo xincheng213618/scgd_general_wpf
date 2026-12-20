@@ -215,16 +215,6 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
                 GridViewColumnVisibility.GenContentMenuGridViewColumn(contextMenu, gridView.Columns, GridViewColumnVisibilitys);
         }
 
-        private void Button_Click_ShowResultGrid(object sender, RoutedEventArgs e)
-        {
-            if (sender is ToggleButton button)
-            {
-                Visibility visibility = button.IsChecked == true ? Visibility.Visible : Visibility.Collapsed;
-                listView1.Visibility = visibility;
-            }
-        }
-
-
         private void listView1_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             if (_isDisposed)

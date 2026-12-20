@@ -14,7 +14,7 @@ internal class ColorVisionServiceHostService : ServiceBase
     private readonly IApplicationStartupIntegrityMonitorLifetime _startupIntegrityMonitor;
     private readonly Action? _systemIntegrationUpdate;
     private readonly TimeProvider _timeProvider;
-    private readonly Func<Task, TimeSpan, bool>? _waitForCompletion;
+    private readonly Func<Task, TimeSpan, bool> _waitForCompletion;
     private readonly Action<int> _requestAdditionalTime;
     private readonly Action<TimeSpan> _reportOverBudget;
     private readonly Action<Exception> _reportShutdownFailure;
@@ -60,7 +60,7 @@ internal class ColorVisionServiceHostService : ServiceBase
         _startupIntegrityMonitor = startupIntegrityMonitor ?? throw new ArgumentNullException(nameof(startupIntegrityMonitor));
         _systemIntegrationUpdate = systemIntegrationUpdate;
         _timeProvider = timeProvider ?? TimeProvider.System;
-        _waitForCompletion = waitForCompletion;
+        _waitForCompletion = waitForCompletion ?? (static (task, timeout) => task.Wait(timeout));
         _requestAdditionalTime = requestAdditionalTime ?? RequestAdditionalTime;
         _reportOverBudget = reportOverBudget ?? (elapsed =>
             ServiceHostLog.Write(
@@ -110,7 +110,7 @@ internal class ColorVisionServiceHostService : ServiceBase
                     _systemIntegrationTask = Task.Run(_systemIntegrationUpdate);
             }
 
-            ObserveRunFailure(runTask);
+            ObserveBackgroundFailure(runTask, "Pipe server");
             ObserveBackgroundFailure(_systemIntegrationTask, "System integration update");
             ServiceHostLog.Write("Service started.");
         }
@@ -136,16 +136,7 @@ internal class ColorVisionServiceHostService : ServiceBase
 
         try
         {
-            WaitForShutdown(
-                shutdownTask,
-                NormalStopBudget,
-                StopProgressInterval,
-                StopWaitHintMilliseconds,
-                _requestAdditionalTime,
-                _reportOverBudget,
-                _timeProvider,
-                stopStartedTimestamp,
-                _waitForCompletion);
+            WaitForShutdown(shutdownTask, stopStartedTimestamp);
         }
         catch (Exception ex)
         {
@@ -301,45 +292,27 @@ internal class ColorVisionServiceHostService : ServiceBase
             ReportShutdownFailure(new TaskCanceledException("Service shutdown was canceled."));
     }
 
-    internal static bool WaitForShutdown(
-        Task shutdownTask,
-        TimeSpan normalStopBudget,
-        TimeSpan progressInterval,
-        int waitHintMilliseconds,
-        Action<int> requestAdditionalTime,
-        Action<TimeSpan> reportOverBudget,
-        TimeProvider timeProvider,
-        long stopStartedTimestamp,
-        Func<Task, TimeSpan, bool>? waitForCompletion = null)
+    private void WaitForShutdown(Task shutdownTask, long stopStartedTimestamp)
     {
-        ArgumentNullException.ThrowIfNull(shutdownTask);
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(normalStopBudget, TimeSpan.Zero);
-        ArgumentOutOfRangeException.ThrowIfLessThanOrEqual(progressInterval, TimeSpan.Zero);
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(waitHintMilliseconds);
-        ArgumentNullException.ThrowIfNull(requestAdditionalTime);
-        ArgumentNullException.ThrowIfNull(reportOverBudget);
-        ArgumentNullException.ThrowIfNull(timeProvider);
-        waitForCompletion ??= static (task, timeout) => task.Wait(timeout);
-
         bool overBudget = false;
         while (!shutdownTask.IsCompleted)
         {
-            TimeSpan elapsed = timeProvider.GetElapsedTime(stopStartedTimestamp);
-            TimeSpan remaining = normalStopBudget - elapsed;
+            TimeSpan elapsed = _timeProvider.GetElapsedTime(stopStartedTimestamp);
+            TimeSpan remaining = NormalStopBudget - elapsed;
             if (!overBudget && remaining <= TimeSpan.Zero)
             {
                 overBudget = true;
-                TryReportOverBudget(reportOverBudget, elapsed);
+                TryReportOverBudget(elapsed);
             }
 
             int currentWaitHintMilliseconds = overBudget
-                ? waitHintMilliseconds
+                ? StopWaitHintMilliseconds
                 : (int)Math.Min(
-                    waitHintMilliseconds,
+                    StopWaitHintMilliseconds,
                     Math.Max(1, Math.Ceiling(remaining.TotalMilliseconds)));
             try
             {
-                requestAdditionalTime(currentWaitHintMilliseconds);
+                _requestAdditionalTime(currentWaitHintMilliseconds);
             }
             catch (Exception ex)
             {
@@ -349,21 +322,21 @@ internal class ColorVisionServiceHostService : ServiceBase
             if (shutdownTask.IsCompleted)
                 break;
 
-            elapsed = timeProvider.GetElapsedTime(stopStartedTimestamp);
-            remaining = normalStopBudget - elapsed;
+            elapsed = _timeProvider.GetElapsedTime(stopStartedTimestamp);
+            remaining = NormalStopBudget - elapsed;
             if (!overBudget && remaining <= TimeSpan.Zero)
             {
                 overBudget = true;
-                TryReportOverBudget(reportOverBudget, elapsed);
+                TryReportOverBudget(elapsed);
                 continue;
             }
 
-            TimeSpan waitDuration = overBudget || progressInterval < remaining
-                ? progressInterval
+            TimeSpan waitDuration = overBudget || StopProgressInterval < remaining
+                ? StopProgressInterval
                 : remaining;
             try
             {
-                if (waitForCompletion(shutdownTask, waitDuration))
+                if (_waitForCompletion(shutdownTask, waitDuration))
                     break;
             }
             catch (AggregateException) when (shutdownTask.IsCompleted)
@@ -377,33 +350,23 @@ internal class ColorVisionServiceHostService : ServiceBase
                     break;
 
                 overBudget = true;
-                TryReportOverBudget(
-                    reportOverBudget,
-                    timeProvider.GetElapsedTime(stopStartedTimestamp));
+                TryReportOverBudget(_timeProvider.GetElapsedTime(stopStartedTimestamp));
             }
         }
 
         shutdownTask.GetAwaiter().GetResult();
-        return overBudget;
     }
 
-    private static void TryReportOverBudget(
-        Action<TimeSpan> reportOverBudget,
-        TimeSpan elapsed)
+    private void TryReportOverBudget(TimeSpan elapsed)
     {
         try
         {
-            reportOverBudget(elapsed);
+            _reportOverBudget(elapsed);
         }
         catch (Exception ex)
         {
             ServiceHostLog.Write($"Unable to report the service stop budget overrun: {ex}");
         }
-    }
-
-    private static void ObserveRunFailure(Task runTask)
-    {
-        ObserveBackgroundFailure(runTask, "Pipe server");
     }
 
     private static void ObserveBackgroundFailure(Task task, string component)

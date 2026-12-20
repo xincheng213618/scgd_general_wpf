@@ -9,9 +9,7 @@ internal sealed record SearchCategoryOption(string? Key, string Label);
 internal sealed class SearchPaletteViewModel : ViewModelBase
 {
     private static readonly ILog Log = LogManager.GetLogger(typeof(SearchPaletteViewModel));
-    private readonly Func<string, string?, CancellationToken, Task<SearchQueryResult>> _query;
     private readonly Func<SearchResultItem, bool> _canExecute;
-    private readonly TimeSpan _debounce;
     private CancellationTokenSource? _pending;
     private long _version;
     private bool _ready;
@@ -19,12 +17,9 @@ internal sealed class SearchPaletteViewModel : ViewModelBase
     private SearchCategoryOption _category;
     private SearchPaletteEntry? _selected;
 
-    internal SearchPaletteViewModel(Func<string, string?, CancellationToken, Task<SearchQueryResult>> query,
-        Func<SearchResultItem, bool> canExecute, TimeSpan? debounce = null)
+    internal SearchPaletteViewModel(Func<SearchResultItem, bool> canExecute)
     {
-        _query = query;
         _canExecute = canExecute;
-        _debounce = debounce ?? TimeSpan.FromMilliseconds(120);
         Categories = new[] { new SearchCategoryOption(null, SearchPaletteText.AllCategories) }
             .Concat(new[] { "Commands", "Settings", "Templates", "FlowNodes", "Tools", "External" }
                 .Select(key => new SearchCategoryOption(key, SearchPaletteText.Get("Category" + key)))).ToArray();
@@ -135,11 +130,11 @@ internal sealed class SearchPaletteViewModel : ViewModelBase
     {
         try
         {
-            if (!immediate && _debounce > TimeSpan.Zero) await Task.Delay(_debounce, cancellation.Token);
+            if (!immediate) await Task.Delay(120, cancellation.Token);
             // Yield so even synchronous legacy providers run after the loading state can render.
             await Task.Yield();
             cancellation.Token.ThrowIfCancellationRequested();
-            SearchQueryResult response = await _query(query, category, cancellation.Token);
+            SearchQueryResult response = await SearchManager.GetInstance().QueryAsync(query, cancellation.Token, category: category);
             if (!IsOpen || version != _version || cancellation.IsCancellationRequested) return;
             Results = string.IsNullOrWhiteSpace(query) && category == null
                 ? SearchHome.CreateEntries(response, _canExecute)

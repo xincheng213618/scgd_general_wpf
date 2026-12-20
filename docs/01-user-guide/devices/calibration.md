@@ -141,7 +141,7 @@ MQTT 请求传递文件名或路径。服务端须能访问相应文件，即使
 | `ReleaseLocalCalibrationCacheCommand` / 本地缓存管理 | 按模块查看校正缓存、图像文件缓存与相机取图缓冲，支持“释放选中”和“释放全部”。图像文件缓存与全局选项共用启用开关及数量上限，默认保留 1 个 CVRAW 文件；相机取图缓冲仅释放空闲 RAW 工作内存，在用图像不受影响。释放保留磁盘标定和图像文件，但仅缓存图像会丢失；仍被活动校正上下文引用的内存不强制释放。详见[缓存管理契约](../../04-api-reference/engine-components/ColorVision.FileIO.md) |
 | `ViewCalibration` 清空列表/删除结果项 | 从当前 `ViewResults` 移除，不代表删除数据库结果、输出文件或校准缓存 |
 
-`MQTTCalibration.CacheClear` 封装远端永久删除的 `Event_Delete_Data`。设备页只提供本地缓存管理，旧的 `InfoCalibration.ServiceCache_Click` 处理函数没有绑定到界面。
+`MQTTCalibration.CacheClear` 封装远端永久删除的 `Event_Delete_Data`。设备页只提供本地缓存管理。
 
 ## Flow 本地校正是独立入口
 

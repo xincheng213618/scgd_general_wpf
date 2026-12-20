@@ -341,11 +341,6 @@ namespace ColorVision.ImageEditor.Draw.Special
             return angleInDegrees;
         }
 
-        private static double Det(double a, double b, double c, double d)
-        {
-            return a * d - b * c;
-        }
-
         public static Point? GetIntersection(Point p, double angle, Point p1, Point p2)
         {
             // Convert angle to radians
@@ -743,15 +738,6 @@ namespace ColorVision.ImageEditor.Draw.Special
                     ReferenceLine.IsLMouseDown = false;
                 }
                 OnPropertyChanged();
-            }
-        }
-        private void Image_MouseDoubleClick(object sender, RoutedEventArgs e)
-        {
-            if (sender is DrawCanvas canvas)
-            {
-                var position = Mouse.GetPosition(canvas);
-                ReferenceLine.IsLocked = !ReferenceLine.IsLocked;
-                ReferenceLine.Render();
             }
         }
 

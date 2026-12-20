@@ -1077,55 +1077,6 @@ namespace Conoscope.MVS
             }
         }
 
-        private void tbGain_TextChanged(object sender, TextChangedEventArgs e)
-        {
-            try
-            {
-                float.Parse(tbGain.Text);
-            }
-            catch
-            {
-                ShowErrorMsg("Please enter correct type!", 0);
-                return;
-            }
-
-            m_MyCamera.MV_CC_SetEnumValue_NET("GainAuto", 0);
-            int nRet = m_MyCamera.MV_CC_SetFloatValue_NET("Gain", float.Parse(tbGain.Text));
-            if (nRet != MyCamera.MV_OK)
-            {
-                ShowErrorMsg("Set Gain Fail!", nRet);
-            }
-
-            UpdateStatusBar();
-        }
-
-        private void tbExposure_TextChanged(object sender, TextChangedEventArgs e)
-        {
-
-
-        }
-
-        private void tbFrameRate_TextChanged(object sender, TextChangedEventArgs e)
-        {
-            try
-            {
-                float.Parse(tbFrameRate.Text);
-            }
-            catch
-            {
-                ShowErrorMsg("Please enter correct type!", 0);
-                return;
-            }
-
-            int nRet = m_MyCamera.MV_CC_SetFloatValue_NET("AcquisitionFrameRate", float.Parse(tbFrameRate.Text));
-            if (nRet != MyCamera.MV_OK)
-            {
-                ShowErrorMsg("Set Frame Rate Fail!", nRet);
-            }
-
-            UpdateStatusBar();
-        }
-
         private void ParameterTextBox_PreviewKeyDown(object sender, KeyEventArgs e)
         {
             if (e.Key != Key.Enter)
@@ -1144,15 +1095,6 @@ namespace Conoscope.MVS
 
             e.Handled = true;
             MoveFocus(new TraversalRequest(FocusNavigationDirection.Next));
-        }
-
-        private void cbModelType_SelectionChanged(object sender, SelectionChangedEventArgs e)
-        {
-            //int nRet = m_MyCamera.MV_CC_SetEnumValue_NET("PixelFormat", (uint)MVSViewWindowConfig.Instance.PixelType);
-            //if (nRet != MyCamera.MV_OK)
-            //{
-            //    ShowErrorMsg("Set Frame Rate Fail!", nRet);
-            //}
         }
 
         // Menu event handlers

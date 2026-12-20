@@ -150,12 +150,6 @@ namespace ColorVision.Update
             }
         }
 
-        private void DisableSystemProxyForUpdates_Click(object sender, RoutedEventArgs e)
-        {
-            UpdateNetworkConfig.Instance.DisableSystemProxyForUpdates = Context.DisableSystemProxyForUpdates;
-            ConfigService.Instance.SaveConfigs();
-        }
-
         private void SaveUpdateOptions()
         {
             ApplicationSnapshotConfig.Instance.CreateSnapshotBeforeUpdate = Context.CreateSnapshotBeforeUpdate;

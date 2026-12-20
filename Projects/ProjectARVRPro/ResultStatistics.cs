@@ -538,14 +538,6 @@ namespace ProjectARVRPro
                 throw new ArgumentOutOfRangeException(nameof(toExclusive), "结束时间必须晚于开始时间。");
         }
 
-        private static ResultStatisticsMetrics CalculateMetrics(IEnumerable<ResultStatisticsSample> source)
-        {
-            var metrics = new ResultStatisticsMetrics();
-            foreach (ResultStatisticsSample sample in source)
-                metrics.Add(sample.Result, sample.CycleTimeMilliseconds);
-            return metrics;
-        }
-
         private struct ResultStatisticsMetrics
         {
             private double _cycleTimeSum;

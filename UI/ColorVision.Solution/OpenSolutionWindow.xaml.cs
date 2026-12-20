@@ -273,13 +273,6 @@ namespace ColorVision.Solution
             base.OnClosed(e);
         }
 
-
-
-        private void SearchBar_OnSearchStarted(object sender, HandyControl.Data.FunctionEventArgs<string> e)
-        {
-
-        }
-
         private readonly char[] Chars = new[] { ' ' };
         private void Searchbox_TextChanged(object sender, TextChangedEventArgs e)
         {
