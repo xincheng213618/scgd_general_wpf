@@ -45,7 +45,11 @@
 		<None Remove="Assets\Image\ColorVision.png" />
 		<None Remove="Assets\Image\ColorVision1.ico" />
 		<None Remove="Assets\Image\connect.png" />
+		<Compile Remove="Services\Devices\SMU\Job\**" />
+		<EmbeddedResource Remove="Services\Devices\SMU\Job\**" />
+		<None Remove="Services\Devices\SMU\Job\**" />
 		<None Remove="Templates\Jsons\**\*.schema.json" />
+		<Page Remove="Services\Devices\SMU\Job\**" />
 		<None Remove="Templates\Jsons\Schemas\schema-index.json" />
 	</ItemGroup>
 
@@ -159,10 +163,6 @@
 		<Page Update="Templates\Jsons\BinocularFusion\DisplayBinocularFusion.xaml">
 			<SubType>Designer</SubType>
 		</Page>
-	</ItemGroup>
-
-	<ItemGroup>
-	  <Folder Include="Services\Devices\SMU\Job\" />
 	</ItemGroup>
 
 </Project>
