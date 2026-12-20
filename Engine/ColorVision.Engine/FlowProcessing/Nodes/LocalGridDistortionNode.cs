@@ -65,7 +65,7 @@ internal sealed record LocalGridDistortionPublishRequest
 
 internal interface ILocalGridDistortionNodeServices
 {
-    Int32Rect LoadSearchRegionTemplate(string templateName, MySqlConnectedEndpoint? endpoint);
+    Int32Rect LoadSearchRegionTemplate(string templateName);
     LocalFlowFrame LoadFrame(string filePath);
     MeasureResultImgModel? GetImageResult(int masterId, MySqlConnectedEndpoint? endpoint);
     GridDistortionResult Detect(HImage image, RoiRect roi, GridDistortionOptions options);
@@ -76,8 +76,8 @@ internal interface ILocalGridDistortionNodeServices
 internal sealed class LocalGridDistortionNodeServices(PoiTemplateStorage? templateStorage = null) : ILocalGridDistortionNodeServices
 {
     public static LocalGridDistortionNodeServices Instance { get; } = new();
-    public Int32Rect LoadSearchRegionTemplate(string templateName, MySqlConnectedEndpoint? endpoint) =>
-        LocalPoiSearchRegionResolver.Load(templateName, endpoint, templateStorage);
+    public Int32Rect LoadSearchRegionTemplate(string templateName) =>
+        LocalPoiSearchRegionResolver.Load(templateName, templateStorage);
 
     public LocalFlowFrame LoadFrame(string filePath) => LocalFrameFileService.Load(filePath);
     public MeasureResultImgModel? GetImageResult(int masterId, MySqlConnectedEndpoint? endpoint) =>
@@ -344,7 +344,7 @@ public sealed class LocalGridDistortionNode : LocalFlowNodeBase
             using LocalFlowFrameLease lease = frame.Acquire();
             if (!lease.IsFlipApplied)
                 throw new InvalidOperationException("当前图像的方向变换尚未完成，无法计算点阵畸变。");
-            RoiRect roi = LocalFindLuminousAreaNode.ResolveRoi(string.IsNullOrWhiteSpace(configuredTemplate) ? configuredRegion : services.LoadSearchRegionTemplate(configuredTemplate, endpoint), lease.Metadata.Width, lease.Metadata.Height);
+            RoiRect roi = LocalFindLuminousAreaNode.ResolveRoi(string.IsNullOrWhiteSpace(configuredTemplate) ? configuredRegion : services.LoadSearchRegionTemplate(configuredTemplate), lease.Metadata.Width, lease.Metadata.Height);
             HImage image = FlowNodeTiming.Run("PrepareImage", () => LocalFindLuminousAreaNode.CreateBorrowedImage(lease));
             Stopwatch stopwatch = Stopwatch.StartNew();
             GridDistortionResult detection = FlowNodeTiming.Run("Algorithm", () => services.Detect(image, roi, options));

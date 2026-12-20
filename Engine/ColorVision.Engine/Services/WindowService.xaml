@@ -1,7 +1,6 @@
 ﻿<Window x:Class="ColorVision.Engine.Services.WindowService"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-        xmlns:devices="clr-namespace:ColorVision.Engine.Services"
         xmlns:engine="clr-namespace:ColorVision.Engine"
         xmlns:properties="clr-namespace:ColorVision.Engine.Properties"
         Title="{x:Static properties:Resources.WindowServiceTitle}"
@@ -213,15 +212,6 @@
                 </Grid>
             </Border>
         </Grid>
-        <WrapPanel Grid.Row="2" Margin="0,8,0,0" VerticalAlignment="Center">
-            <Label Target="{Binding ElementName=ConfigurationSourceSelector}" VerticalAlignment="Center"
-                   Content="{engine:EngineLang WorkstationSourceNext}"/>
-            <ComboBox x:Name="ConfigurationSourceSelector" MinWidth="145" VerticalAlignment="Center" SelectedValuePath="Tag">
-                <ComboBoxItem Tag="{x:Static devices:WorkstationConfigurationSource.AutomaticAtStartup}" Content="{engine:EngineLang WorkstationSourceAutomatic}"/>
-                <ComboBoxItem Tag="{x:Static devices:WorkstationConfigurationSource.Local}" Content="{engine:EngineLang WorkstationSourceLocal}"/>
-                <ComboBoxItem Tag="{x:Static devices:WorkstationConfigurationSource.MySql}" Content="MySQL"/>
-            </ComboBox>
-            <TextBlock x:Name="ActiveConfigurationSource" Margin="14,0,0,0" VerticalAlignment="Center"/>
-        </WrapPanel>
+        <TextBlock x:Name="ActiveConfigurationSource" Grid.Row="2" Margin="0,8,0,0" VerticalAlignment="Center"/>
     </Grid>
 </Window>

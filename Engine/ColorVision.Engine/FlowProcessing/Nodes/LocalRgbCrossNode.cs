@@ -28,7 +28,7 @@ internal sealed record LocalRgbCrossSavedResult(int MasterId, string ResultFileP
 internal interface ILocalRgbCrossNodeServices
 {
     string ResolveResultDirectory(string configuredDirectory, MySqlConnectedEndpoint? endpoint);
-    Int32Rect LoadSearchRegionTemplate(string name, MySqlConnectedEndpoint? endpoint);
+    Int32Rect LoadSearchRegionTemplate(string name);
     LocalFlowFrame LoadFrame(string path);
     MeasureResultImgModel? GetImageResult(int id, MySqlConnectedEndpoint? endpoint);
     AlgorithmResult Detect(LocalFlowFrameLease frame, AlgorithmInvocation invocation);
@@ -40,8 +40,8 @@ internal sealed class LocalRgbCrossNodeServices(PoiTemplateStorage? templateStor
 {
     public string ResolveResultDirectory(string configuredDirectory, MySqlConnectedEndpoint? endpoint) =>
         LocalAlgorithmResultDirectory.Resolve(configuredDirectory, RequireEndpoint(endpoint));
-    public Int32Rect LoadSearchRegionTemplate(string name, MySqlConnectedEndpoint? endpoint) =>
-        LocalPoiSearchRegionResolver.Load(name, endpoint, templateStorage);
+    public Int32Rect LoadSearchRegionTemplate(string name) =>
+        LocalPoiSearchRegionResolver.Load(name, templateStorage);
     public LocalFlowFrame LoadFrame(string path) => LocalFrameFileService.Load(path);
     public MeasureResultImgModel? GetImageResult(int id, MySqlConnectedEndpoint? endpoint) =>
         MeasureImgResultDao.ReadResult(RequireEndpoint(endpoint), id);
@@ -135,7 +135,7 @@ public sealed class LocalRgbCrossNode : LocalFlowNodeBase
         {
             using var lease = frame.Acquire();
             if (!lease.IsFlipApplied) throw new InvalidOperationException("当前图像方向变换尚未完成。");
-            var roi = LocalFindLuminousAreaNode.ResolveRoi(poiTemplate.Length == 0 ? region : services.LoadSearchRegionTemplate(poiTemplate, endpoint), lease.Metadata.Width, lease.Metadata.Height);
+            var roi = LocalFindLuminousAreaNode.ResolveRoi(poiTemplate.Length == 0 ? region : services.LoadSearchRegionTemplate(poiTemplate), lease.Metadata.Width, lease.Metadata.Height);
             var invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.RgbCrossRegistration, parameters,
                 roi.Width == 0 ? null : new RectangleAlgorithmRoi(roi.X, roi.Y, roi.Width, roi.Height));
             var timer = Stopwatch.StartNew();

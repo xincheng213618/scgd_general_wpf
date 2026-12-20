@@ -20,88 +20,39 @@ public sealed class LocalFileCalibrationPersistenceTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void AcceptedCalibrationRemainsInTheOriginalDatabaseAfterReconnect(bool existingBatch)
+    public void CalibrationSavesTheImageUsingANewOrExistingBatch(bool existingBatch)
     {
         using var fixture = new CalibrationFiles();
         using var originalDb = fixture.Open("original.db");
-        using var replacementDb = fixture.Open("replacement.db");
         Initialize(originalDb);
-        Initialize(replacementDb);
         const string serialNumber = "calibrated-image";
-        const string replacementSerialNumber = "unrelated-image";
         if (existingBatch)
             originalDb.Insertable(new MeasureBatchModel { Code = serialNumber, Name = "original batch" }).ExecuteCommand();
 
-        int replacementId = replacementDb.Insertable(new MeasureBatchModel { Code = replacementSerialNumber }).ExecuteReturnIdentity();
-        replacementDb.Insertable(new MeasureResultImgModel { BatchId = replacementId, FileUrl = "replacement-image.cvraw" }).ExecuteCommand();
-
-        MySqlConnectedEndpoint? current = null;
-        var original = new MySqlConnectedEndpoint(candidate => ReferenceEquals(candidate, current), () => fixture.Open("original.db"));
-        var replacement = new MySqlConnectedEndpoint(candidate => ReferenceEquals(candidate, current), () => fixture.Open("replacement.db"));
-        current = original;
-        DeviceCalibration device = CreateOwner(1, original);
-        var accepted = Assert.IsType<MySqlConnectedEndpoint>(LocalFileCalibrationRequest.CapturePersistenceEndpoint(device, current));
-        Assert.Same(original, accepted);
+        var endpoint = new MySqlConnectedEndpoint(_ => true, () => fixture.Open("original.db"));
         var model = fixture.CreateFileResult();
-        current = replacement;
-        Assert.False(accepted.IsCurrent);
 
-        LocalFileCalibrationService.TryPersist(accepted, serialNumber, model);
+        LocalFileCalibrationService.TryPersist(endpoint, serialNumber, model);
 
         MeasureBatchModel batch = originalDb.Queryable<MeasureBatchModel>().Single();
         MeasureResultImgModel image = originalDb.Queryable<MeasureResultImgModel>().Single();
-        Assert.Equal(replacementId, batch.Id);
         Assert.Equal(serialNumber, batch.Code);
         Assert.Equal(existingBatch ? "original batch" : serialNumber, batch.Name);
         Assert.Equal((batch.Id, model.Id, model.FileUrl), (image.BatchId, image.Id, image.FileUrl));
         Assert.Equal(batch.Id, model.BatchId);
         Assert.True(model.Id > 0);
-        Assert.Equal(replacementSerialNumber, replacementDb.Queryable<MeasureBatchModel>().Single().Code);
-        Assert.Equal("replacement-image.cvraw", replacementDb.Queryable<MeasureResultImgModel>().Single().FileUrl);
         Assert.Equal(CalibrationFiles.FileContents, File.ReadAllBytes(model.FileUrl!));
     }
 
     [Fact]
-    public void OfflineAdmissionStaysFileOnlyWhenTheConnectionAppears()
+    public void OfflineCalibrationKeepsTheFileWithoutWritingResults()
     {
         using var fixture = new CalibrationFiles();
-        using var db = fixture.Open("reconnected.db");
-        Initialize(db);
-        MySqlConnectedEndpoint? current = null;
-        var endpoint = new MySqlConnectedEndpoint(candidate => ReferenceEquals(candidate, current), () => fixture.Open("reconnected.db"));
-        DeviceCalibration device = CreateOwner(-2, null);
-        MySqlConnectedEndpoint? accepted = LocalFileCalibrationRequest.CapturePersistenceEndpoint(device, current);
-        Assert.Null(accepted);
         var model = fixture.CreateFileResult();
-        current = endpoint;
-        Assert.Same(endpoint, LocalFileCalibrationRequest.CapturePersistenceEndpoint(device, current));
+        LocalFileCalibrationService.TryPersist(null, "file-only", model);
 
-        LocalFileCalibrationService.TryPersist(accepted, "file-only", model);
-
-        Assert.Empty(db.Queryable<MeasureBatchModel>().ToList());
-        Assert.Empty(db.Queryable<MeasureResultImgModel>().ToList());
         Assert.Equal((0, -1), (model.Id, model.BatchId));
         Assert.Equal(CalibrationFiles.FileContents, File.ReadAllBytes(model.FileUrl!));
-    }
-
-    [Fact]
-    public void AStaleDatabaseOwnerCannotAdmitTheVerifiedReplacement()
-    {
-        MySqlConnectedEndpoint? current = null;
-        var original = new MySqlConnectedEndpoint(candidate => ReferenceEquals(candidate, current), UnexpectedClient);
-        var replacement = new MySqlConnectedEndpoint(candidate => ReferenceEquals(candidate, current), UnexpectedClient);
-        var device = CreateOwner(1, original);
-
-        current = original;
-        Assert.Same(original, LocalFileCalibrationRequest.CapturePersistenceEndpoint(device, current));
-        current = replacement;
-        Assert.Null(LocalFileCalibrationRequest.CapturePersistenceEndpoint(device, original));
-        Assert.Null(LocalFileCalibrationRequest.CapturePersistenceEndpoint(device, current));
-
-        device.ResultDatabaseEndpoint = replacement;
-        Assert.Same(replacement, LocalFileCalibrationRequest.CapturePersistenceEndpoint(device, current));
-
-        static SqlSugarClient UnexpectedClient() => throw new InvalidOperationException("Admission must not open a database client.");
     }
 
     [Fact]
@@ -139,7 +90,7 @@ public sealed class LocalFileCalibrationPersistenceTests
             writer.Write(0u);
         }
 
-        DeviceCalibration device = CreateOwner(1, endpoint);
+        var device = WpfTestHost.Invoke(() => new DeviceCalibration(new SysResourceModel { Id = 1, Code = "offline-calibration" }));
         string deviceCode = Assert.IsType<string>(device.SysResourceModel.Code);
         string outputRoot = fixture.GetPath("captures");
         float[] exposure = [3, 5, 7];
@@ -148,7 +99,7 @@ public sealed class LocalFileCalibrationPersistenceTests
         var request = new LocalFileCalibrationRequest(deviceCode, outputRoot, sourcePath, "rolled-back", exposure,
             TemplateId: 17, TemplateName: templateName,
             CalibrationFiles: [new DeviceCameraCalibrationFile("defect", CalibrationType.DefectPoint, "defects", "defects.dat", defectsPath)],
-            Cache: cache, FallbackRoi: default, PersistenceEndpoint: LocalFileCalibrationRequest.CapturePersistenceEndpoint(device, endpoint));
+            Cache: cache, FallbackRoi: default, PersistenceEndpoint: endpoint);
         device.SysResourceModel.Code = "replacement-calibration";
 
         MeasureResultImgModel model = LocalFileCalibrationService.Calibrate(request);
@@ -429,13 +380,6 @@ public sealed class LocalFileCalibrationPersistenceTests
     });
 
     private static void Initialize(SqlSugarClient db) => db.CodeFirst.InitTables(typeof(MeasureBatchModel), typeof(MeasureResultImgModel));
-
-    private static DeviceCalibration CreateOwner(int id, MySqlConnectedEndpoint? endpoint)
-    {
-        var device = WpfTestHost.Invoke(() => new DeviceCalibration(new SysResourceModel { Id = id, Code = "offline-calibration" }));
-        device.ResultDatabaseEndpoint = endpoint;
-        return device;
-    }
 
     private sealed class CalibrationFiles : IDisposable
     {

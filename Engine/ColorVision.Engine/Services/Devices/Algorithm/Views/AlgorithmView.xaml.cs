@@ -245,13 +245,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
             AlgResultMasterModel result = viewResult.AlgResultMasterModel;
             if (!_isDisposed && Device?.ViewRegistration.IsVisible != false)
             {
-                if (_viewResults.ContainsId(result.Id))
-                {
-                    ViewResultAlg existing = ViewResults.First(item => item.Id == result.Id);
-                    if (result.DatabaseEndpoint == null || ReferenceEquals(existing.AlgResultMasterModel?.DatabaseEndpoint, result.DatabaseEndpoint))
-                        return;
-                    ViewResults.Remove(existing);
-                }
+                if (_viewResults.ContainsId(result.Id)) return;
                 EnsureInitialized();
 
                 ViewResults.Insert(0, viewResult);
@@ -312,9 +306,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
 
             bool CanApply() => !_isDisposed && !device.IsDisposed && ReferenceEquals(device.DService, service)
                 && device.ViewRegistration.IsVisible && endpoint.IsCurrent
-                && (isLocalFlow || string.Equals(message.DeviceCode, device.Config.Code, StringComparison.Ordinal))
-                && (ReferenceEquals(device.ResultDatabaseEndpoint, endpoint)
-                    || (message.SourceDevice == null && device.ResultDatabaseEndpoint == null));
+                && (isLocalFlow || string.Equals(message.DeviceCode, device.Config.Code, StringComparison.Ordinal));
         }
 
         public void RefreshResultListView()

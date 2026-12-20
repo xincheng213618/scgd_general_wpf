@@ -46,10 +46,7 @@ public sealed class KBResultImageDimensionsTests
         try
         {
             using var original = Open("original");
-            using var replacement = Open("replacement");
-            int originalId = Seed(original, """{"width":17,"height":11}""");
-            int replacementId = Seed(replacement, """{"width":53,"height":31}""");
-            Assert.Equal(originalId, replacementId);
+            Seed(original, """{"width":17,"height":11}""");
             var config = new ViewResultManagerConfig { AutoRefresh = false };
             using var manager = new ViewResultManager(config, Open("kb-results"));
             KBItemMaster first = NewResult("scoped-original");
@@ -94,18 +91,18 @@ public sealed class KBResultImageDimensionsTests
             InitKeyType = InitKeyType.Attribute
         });
 
-        int Seed(SqlSugarClient database, string metadata)
+        void Seed(SqlSugarClient database, string metadata)
         {
             database.CodeFirst.InitTables<MeasureResultImgModel>();
-            return database.Insertable(new MeasureResultImgModel
+            database.Insertable(new MeasureResultImgModel
             {
                 BatchId = batchId, FileUrl = missingImage, ImgFrameInfo = metadata, CreateDate = DateTime.Now
-            }).ExecuteReturnIdentity();
+            }).ExecuteCommand();
         }
     }
 
     [Fact]
-    public void HistoricalPreviewOnlyRecoversAndPersistsDimensionsForTheExactBatch()
+    public void HistoricalPreviewRecoversAndPersistsImageDimensions()
     {
         DirectoryInfo files = Directory.CreateTempSubdirectory("ProjectKB-HistoryDimensions-");
         const string recordedCode = "original-run";
@@ -113,27 +110,14 @@ public sealed class KBResultImageDimensionsTests
         try
         {
             int batchId = Seed("original", recordedCode, """{"width":17,"height":11}""");
-            int replacementId = Seed("replacement", "Original-run", """{"width":53,"height":31}""");
-            Assert.Equal(batchId, replacementId);
 
             using var manager = new ViewResultManager(new ViewResultManagerConfig { AutoRefresh = false }, Open("kb-results"));
             manager.Save(new KBItemMaster { BatchId = batchId, Code = recordedCode, ResultImagFile = missingImage }, readMeasureResults: _ => []);
             manager.LoadAll();
             KBItemMaster history = Assert.Single(manager.ViewResluts);
 
-            var unowned = ProjectKBWindow.LoadResultImagePresentation(history, readMeasureResults: null, openHistoricalDatabase: () => Open("replacement"));
-            Assert.Null(unowned.Bitmap);
-            Assert.Equal((0, 0), (unowned.Width, unowned.Height));
-            Assert.False(manager.UpdateImageDimensions(history, unowned.Width, unowned.Height));
-            manager.LoadAll();
-            history = Assert.Single(manager.ViewResluts);
-            Assert.Null(history.ImageWidth);
-            Assert.Null(history.ImageHeight);
-
-            int opens = 0;
             var owned = ProjectKBWindow.LoadResultImagePresentation(history, readMeasureResults: null,
-                openHistoricalDatabase: () => Open(++opens == 1 ? "original" : "replacement"));
-            Assert.Equal(1, opens);
+                openHistoricalDatabase: () => Open("original"));
             Assert.Null(owned.Bitmap);
             Assert.Equal((17, 11), (owned.Width, owned.Height));
             Assert.True(manager.UpdateImageDimensions(history, owned.Width, owned.Height));

@@ -38,7 +38,6 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 return new FovCameraCalibration { CameraDeviceCode = string.Empty };
 
             DeviceCamera[] deviceCameras = ServiceManager.Current?.DeviceServices.OfType<DeviceCamera>()
-                .Where(camera => camera.ResultDatabaseEndpoint == null || ReferenceEquals(camera.ResultDatabaseEndpoint, endpoint))
                 .ToArray() ?? Array.Empty<DeviceCamera>();
             DeviceCamera? selected = deviceCameras.FirstOrDefault(camera =>
                 string.Equals(camera.Code, preferredCameraDeviceCode, StringComparison.OrdinalIgnoreCase));

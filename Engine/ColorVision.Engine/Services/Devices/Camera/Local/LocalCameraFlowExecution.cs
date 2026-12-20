@@ -15,35 +15,10 @@ using FlowEngineLib.Node.Camera;
 
 namespace ColorVision.Engine.Services.Devices.Camera.Local;
 
-internal interface ILocalCameraFlowServices
-{
-    LocalCameraCaptureResult Capture(LocalCameraCaptureRequest request);
-    MeasureResultImgModel Save(CVStartCFC action, int zIndex, LocalCameraCaptureRequest request, LocalCameraCaptureResult capture, MySqlConnectedEndpoint? endpoint);
-    void Publish(CVStartCFC action, string nodeId, int zIndex, LocalCameraCaptureRequest request, LocalCameraCaptureResult capture,
-        MeasureResultImgModel model, MySqlConnectedEndpoint? endpoint);
-}
-
-internal sealed class LocalCameraFlowServices : ILocalCameraFlowServices
-{
-    public LocalCameraCaptureResult Capture(LocalCameraCaptureRequest request) => LocalCameraCaptureService.Capture(request, autoConnect: true);
-
-    public MeasureResultImgModel Save(CVStartCFC action, int zIndex, LocalCameraCaptureRequest request, LocalCameraCaptureResult capture, MySqlConnectedEndpoint? endpoint)
-        => LocalCameraResultService.SaveFlowModel(action, zIndex, capture.Frame, capture, request.CameraParameters, request.Calibration, request.IsAutoExposure, endpoint);
-
-    public void Publish(CVStartCFC action, string nodeId, int zIndex, LocalCameraCaptureRequest request, LocalCameraCaptureResult capture,
-        MeasureResultImgModel model, MySqlConnectedEndpoint? endpoint)
-    {
-        request.Device.PublishLocalPreview(capture.Frame, model, forceDisplay: false, databaseEndpoint: endpoint);
-        ResultMessageBus.Default.Publish(new ResultMessage(ResultRoutes.Camera, ResultKinds.Image, request.Device.Code, "GetData",
-            action.SerialNumber, nodeId, zIndex, new ResultReference(model.Id, 100), model, databaseEndpoint: endpoint));
-    }
-}
-
 internal sealed class LocalCameraFlowExecution : FlowLocalExecution
 {
     private readonly DeviceCamera device;
     private LocalCameraCaptureRequest captureRequest;
-    private readonly ILocalCameraFlowServices services;
     private readonly string serialNumber;
     private readonly string nodeId;
     private readonly int zIndex;
@@ -63,19 +38,16 @@ internal sealed class LocalCameraFlowExecution : FlowLocalExecution
     internal static bool UsesLocalCamera(string deviceCode) => FindDevice(deviceCode)?.CameraBackend.OpensLocally == true;
 
     internal static FlowLocalExecution? Create(CVMQTTRequest request, CVFileSaveMode saveMode)
-        => CreateForDevice(FindDevice(request.DeviceCode), request, new LocalCameraFlowServices(), saveMode);
-
-    internal static FlowLocalExecution? CreateForDevice(DeviceCamera? device, CVMQTTRequest request, ILocalCameraFlowServices services, CVFileSaveMode saveMode)
     {
+        DeviceCamera? device = FindDevice(request.DeviceCode);
         if (device == null || !device.CameraBackend.OpensLocally) return null;
         // Reuse the current owner, or select the next-open preference when closed; keep this request on that backend.
-        return new LocalCameraFlowExecution(device, request, services, saveMode);
+        return new LocalCameraFlowExecution(device, request, saveMode);
     }
 
-    private LocalCameraFlowExecution(DeviceCamera device, CVMQTTRequest request, ILocalCameraFlowServices services, CVFileSaveMode saveMode)
+    private LocalCameraFlowExecution(DeviceCamera device, CVMQTTRequest request, CVFileSaveMode saveMode)
     {
         this.device = device;
-        this.services = services;
         this.saveMode = saveMode;
         serialNumber = request.SerialNumber;
         nodeId = request.DeviceNodeCode;
@@ -183,7 +155,7 @@ internal sealed class LocalCameraFlowExecution : FlowLocalExecution
         try
         {
             captureRequest.Stop.ThrowIfCancellationRequested();
-            capture = services.Capture(captureRequest);
+            capture = LocalCameraCaptureService.Capture(captureRequest, autoConnect: true);
             captureRequest.Stop.ThrowIfCancellationRequested();
         }
         finally { ReleaseCommand(); }
@@ -210,14 +182,19 @@ internal sealed class LocalCameraFlowExecution : FlowLocalExecution
         LocalFrameFileService.SaveCapture(frame, frame.CvRawFilePath, saveMode);
         int saveTime = checked((int)Math.Min(saveTimer.ElapsedMilliseconds, int.MaxValue));
         captureRequest.Stop.ThrowIfCancellationRequested();
-        MeasureResultImgModel model = FlowNodeTiming.Run("PersistResult", () => services.Save(action, zIndex, captureRequest, capture, resultEndpoint));
-        if (action.PersistResults && model.Id <= 0) throw new InvalidOperationException("保存本地相机结果记录失败。");
+        MeasureResultImgModel model = FlowNodeTiming.Run("PersistResult", () => LocalCameraResultService.SaveFlowModel(
+            action, zIndex, frame, capture, captureRequest.CameraParameters, captureRequest.Calibration, captureRequest.IsAutoExposure, resultEndpoint));
         frame.MasterId = model.Id;
         action.SetCurrentFrame(frame);
         frameTransferred = true;
         action.MasterValue(null, model.Id, 100);
-        FlowNodeTiming.Run("PublishResult", () => services.Publish(action, nodeId, zIndex, captureRequest, capture, model,
-            action.PersistResults ? resultEndpoint : null));
+        FlowNodeTiming.Run("PublishResult", () =>
+        {
+            var endpoint = action.PersistResults ? resultEndpoint : null;
+            device.PublishLocalPreview(frame, model, forceDisplay: false);
+            ResultMessageBus.Default.Publish(new ResultMessage(ResultRoutes.Camera, ResultKinds.Image, device.Code, "GetData",
+                action.SerialNumber, nodeId, zIndex, new ResultReference(model.Id, 100), model, databaseEndpoint: endpoint));
+        });
         using LocalFlowFrameLease diagnosticLease = frame.Acquire();
         return new
         {

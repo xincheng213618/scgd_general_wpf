@@ -110,7 +110,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         {
             var route = CaptureMqttRoute(pinConnection: true);
             var resource = owner.SysResourceModel;
-            var target = endpoint != null ? owner.CaptureConfigurationTarget() : null;
             ConfigSpectrum config = owner.Config;
             string physicalSerial = config.SN;
             string eventName = msg.EventName;
@@ -123,8 +122,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                     && ReferenceEquals(owner.SysResourceModel, resource) && !resource.IsDelete
                     && string.Equals(owner.Code, route.DeviceCode, StringComparison.Ordinal)
                     && string.Equals(config.SN, physicalSerial, StringComparison.Ordinal)
-                    && ReferenceEquals(owner.ResultDatabaseEndpoint, endpoint)
-                    && (endpoint == null || (endpoint.IsCurrent && owner.IsConfigurationTargetCurrent(target!)))
                     && route.HasSameDestination(currentRoute) && IsMqttRouteUsable(route) && getRejection?.Invoke() == null
                     && (!beforeDispatch || string.Equals(route.ServiceToken, currentRoute.ServiceToken, StringComparison.Ordinal));
             }
@@ -278,7 +275,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         }
 
         private bool CanPresentRemoteResult(ResultNotice notice) => CanPresentRemoteResult(notice.Owner)
-            && (notice.InlineResult != null || (notice.Endpoint?.IsCurrent == true && ReferenceEquals(notice.Owner.ResultDatabaseEndpoint, notice.Endpoint)))
+            && (notice.InlineResult != null || notice.Endpoint?.IsCurrent == true)
             && notice.OwnsSource?.Invoke() != false;
 
         private static bool MatchesResultDevice(SpectumResultEntity model, string deviceCode) =>
@@ -442,8 +439,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 && ReferenceEquals(owner.SysResourceModel, resource) && resource.Id == resourceId && !resource.IsDelete
                 && string.Equals(owner.Code, deviceCode, StringComparison.Ordinal)
                 && string.Equals(config.SN, physicalSerial, StringComparison.Ordinal) && owner.SpectrumBackend.OpensLocally == local
-                && (route == null || (ReferenceEquals(owner.ResultDatabaseEndpoint, endpoint) && (endpoint == null || endpoint.IsCurrent)
-                    && route.HasSameDestination(CaptureMqttRoute(pinConnection: true)) && IsMqttRouteUsable(route)));
+                && (route == null || (route.HasSameDestination(CaptureMqttRoute(pinConnection: true)) && IsMqttRouteUsable(route)));
         }
 
         internal sealed class MeasurementResultCapture(Func<bool> ownsCapture)
@@ -554,8 +550,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                     : () => resultCapture.IsCurrent() ? null : DeviceSpectrum.CorrectionCaptureSourceChangedMessage,
                     resultEndpoint: endpoint, resultCapture: resultCapture);
 
-            bool CanPublish() => endpoint?.IsCurrent == true && ReferenceEquals(owner.ResultDatabaseEndpoint, endpoint)
-                && CanPresentRemoteResult(owner) && resultCapture?.IsCurrent() != false;
+            bool CanPublish() => endpoint?.IsCurrent == true && CanPresentRemoteResult(owner) && resultCapture?.IsCurrent() != false;
 
             if (endpoint == null || !CanPublish()) return RejectEqeDatabase(message.EventName);
 

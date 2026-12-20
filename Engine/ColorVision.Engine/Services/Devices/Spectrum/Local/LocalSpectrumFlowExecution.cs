@@ -74,11 +74,7 @@ internal sealed class LocalSpectrumFlowExecution : FlowLocalExecution
     {
         flowStopToken = action.RuntimeResources.StopToken;
         if (action.PersistResults && operation != "InitDark")
-        {
             resultDatabase = LocalFlowResultPersistence.ResolveEndpoint(action);
-            if (resultDatabase != null && device.SysResourceModel.Id > 0 && !ReferenceEquals(device.ResultDatabaseEndpoint, resultDatabase))
-                throw new InvalidOperationException(EngineLocalization.Get("光谱仪与流程批次所属的结果库不一致，请重新启动流程。"));
-        }
     }
 
     public override void Execute()
@@ -102,7 +98,7 @@ internal sealed class LocalSpectrumFlowExecution : FlowLocalExecution
         var model = LocalSpectrumResultService.SaveFlow(capture, parameters, action, zIndex, resultDatabase);
         action.MasterValue(null, model.Id, 300);
         action.Data["LocalSpectrum"] = capture;
-        device.PublishLocalSpectrum(capture, optics, resultDatabase);
+        device.PublishLocalSpectrum(capture, optics);
         if (model.Id > 0) ResultMessageBus.Default.PublishPersisted(ResultRoutes.Spectrum, ResultKinds.Spectrum, capture.DeviceCode, operation,
             action.SerialNumber, nodeId, zIndex, model.Id, 300, resultDatabase);
         return new { MasterId = model.Id, MasterResultType = 300, capture.IntegralTime, capture.Data, EqeData = capture.CreateFlowEqeData() };

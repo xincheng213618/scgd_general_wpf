@@ -1,5 +1,4 @@
 ﻿using ColorVision.Engine.Messages;
-using ColorVision.Database;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Camera.Templates.CameraRunParam;
 using ColorVision.Engine.Services.Devices.Camera.Templates.AutoFocus;
@@ -465,9 +464,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
         internal MsgRecord CaptureLocally(double[] exposure, CalibrationParam calibration, bool autoExposure,
             Func<LocalCameraCaptureRequest, LocalCameraCaptureResult>? captureImage = null)
         {
-            MySqlConnectedEndpoint? endpoint = ResultDatabaseEndpoint;
-            if (!OwnsResultDatabase(endpoint)) endpoint = null;
-            bool connectedWithoutOwnership = endpoint == null && WorkstationConfiguration.ConnectedEndpoint is { IsCurrent: true };
+            var endpoint = WorkstationConfiguration.ConnectedEndpoint;
 
             CameraRunParam parameters = BuildLocalCameraParameters(exposure, calibration);
             string? configuration;
@@ -488,8 +485,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 string serialNumber = DateTime.Now.ToString("yyyyMMdd'T'HHmmss.fffffff");
                 try
                 {
-                    if (connectedWithoutOwnership)
-                        throw new InvalidOperationException("本地相机未绑定当前数据库，请重新选择相机后取图。");
                     if (endpoint == null)
                         return new { MasterId = 0, MasterResultType = 100 };
 
@@ -502,11 +497,10 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 }
                 finally
                 {
-                    // Live pixels can still be shown when the capture no longer belongs to the visible history.
-                    bool showHistory = model != null && OwnsResultDatabase(endpoint);
-                    PublishLocalPreview(frame, showHistory ? model : null, forceDisplay: true, databaseEndpoint: showHistory ? endpoint : null);
+                    PublishLocalPreview(frame, model, forceDisplay: true);
                 }
-                ResultMessageBus.Default.PublishPersisted(ResultRoutes.Camera, ResultKinds.Image, Code, "GetData", serialNumber, string.Empty, -1, model.Id, 100, endpoint);
+                ResultMessageBus.Default.Publish(new ResultMessage(ResultRoutes.Camera, ResultKinds.Image, Code, "GetData",
+                    serialNumber, string.Empty, -1, new ResultReference(model.Id, 100), model, databaseEndpoint: endpoint));
                 return new { MasterId = model.Id, MasterResultType = 100 };
             });
         }

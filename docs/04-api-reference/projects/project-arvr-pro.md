@@ -56,7 +56,7 @@ related: ["projects.index","projects.arvr-pro-demo","projects.arvr-pro-protocol"
 
 单步和一键执行共用 `ViewResultManagerConfig.CreateFlowCode`。按 `CodeUseSN` 拼接 SN 与 `CodeDateFormat` 时间部分，规范为 Windows 文件名片段，再加 16 位随机十六进制后缀。设置页拒绝保存空白时间格式，旧空配置加载时使用 `yyyyMMdd'T'HHmmss.fffffff`。预处理、Flow、算法、解析、回调和诊断与 MySQL 批次共用 `Code`，MySQL 保留 `idx_code` 唯一索引。
 
-`BatchResultMasterDao.InsertForFlow` 创建批次并捕获 MySQL 连接，`StartMeasurementAsync` 在派发节点前绑定该批次。终态按批次 ID 和 `Code` 匹配，只更新状态、耗时与结果。后处理的主记录、明细、采集图和尺寸回填沿用原库，即使运行中切库。原库不可读或原批次缺失时报告失败。
+`BatchResultMasterDao.InsertForFlow` 创建批次并捕获 MySQL 连接，`StartMeasurementAsync` 在派发节点前绑定该批次。终态按批次 ID 和 `Code` 匹配，只更新状态、耗时与结果。后处理按批次读取主记录、明细和采集图并回填尺寸。数据库不可读或批次缺失时报告失败。
 
 “ARVR结果查看”后处理沿用 Engine 批次的原库。SQLite 已存结果只有数据库来源、批次 ID、Code 和流程名都匹配时才可直接复用。来源由服务器、端口和库名生成，不含凭据。新重放的步骤、压缩正文和摘要在同一事务写入。同一原始流程重复打开时复用已存结果，重放不计入完成批次统计。旧记录缺少来源时从能够确认的原库重新解析。主窗口和结果统计的“流程结果查询”继续核对 MySQL 批次的来源与身份。“流程分析”按本地 `BatchId + Code` 读取 `FlowNodeRecords.db`。清空 MySQL 后仍可查看留存的诊断。旧结果缺少 Code 时，以同一批次 ID 下唯一匹配产品 SN 或 `SN_` 前缀的运行编号打开，缺失或歧义会提示。
 

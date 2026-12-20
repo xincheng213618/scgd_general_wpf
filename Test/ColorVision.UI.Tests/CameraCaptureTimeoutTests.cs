@@ -35,9 +35,8 @@ public sealed partial class CameraResultSelectionTests
 
             var capture = new MsgRecord(completeWithoutDispatcher: true);
             int failurePrompts = 0;
-            bool OwnsFeedback() => fixture.Device.OwnsResultDatabase(endpoint);
-            DisplayCamera.TrackRemoteCaptureFailure(fixture.Device.DService, capture, OwnsFeedback,
-                () => fixture.View.PrepareCaptureHistoryRefresh(endpoint, OwnsFeedback),
+            DisplayCamera.TrackRemoteCaptureFailure(fixture.Device.DService, capture, () => true,
+                () => fixture.View.PrepareCaptureHistoryRefresh(endpoint, () => true),
                 message => timeoutShown.SetResult(message), (_, _) =>
                 {
                     failurePrompts++;

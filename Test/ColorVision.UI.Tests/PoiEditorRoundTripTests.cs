@@ -85,21 +85,20 @@ public sealed class PoiEditorRoundTripTests
         var template = NewTemplate(Enumerable.Range(1, count).Select(i => Point($"PointInt{i}", shape)).ToArray());
         template.PoiConfig.IsPointInt = enableCorners;
         storage.Save(template);
-        var endpoint = new MySqlConnectedEndpoint(_ => true, () => throw new InvalidOperationException("Unexpected database access."));
         LocalLuminousAreaCorner[] corners =
         [
             new() { X = 22, Y = 30 }, new() { X = 81, Y = 30 },
             new() { X = 81, Y = 79 }, new() { X = 22, Y = 79 },
         ];
-        new LocalFindLuminousAreaNodeServices(storage).UpdatePoiTemplate(template.Name, corners, endpoint);
+        new LocalFindLuminousAreaNodeServices(storage).UpdatePoiTemplate(template.Name, corners);
         var reader = new LocalFindCrossNodeServices(storage);
         var expected = new Int32Rect(22, 30, 60, 50);
-        Assert.Equal(expected, reader.LoadSearchRegionTemplate(template.Name, endpoint));
+        Assert.Equal(expected, reader.LoadSearchRegionTemplate(template.Name));
         var selected = Assert.Single(storage.Load());
         await EditAsync(selected, _ => { }, _ => { });
         Assert.Equal(count, selected.PoiPoints.Count);
         Assert.All(selected.PoiPoints, point => Assert.Equal(shape, point.PointType));
-        Assert.Equal(expected, reader.LoadSearchRegionTemplate(template.Name, endpoint));
+        Assert.Equal(expected, reader.LoadSearchRegionTemplate(template.Name));
     }
 
     [Fact]

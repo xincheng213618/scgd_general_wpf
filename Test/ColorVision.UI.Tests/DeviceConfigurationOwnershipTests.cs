@@ -2,8 +2,6 @@ using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices;
-using ColorVision.Engine.Services.Devices.Algorithm;
-using ColorVision.Engine.Services.Devices.Calibration;
 using ColorVision.Engine.Services.Devices.CfwPort;
 using ColorVision.Engine.Services.Types;
 using ColorVision.UI.Authorizations;
@@ -68,64 +66,26 @@ public sealed class DeviceConfigurationOwnershipTests
     });
 
     [Fact]
-    public void RetiredDeviceCannotSaveOrRestartUsingACollidingResourceFromTheNewDatabase() => AsAdministrator(() =>
+    public void LocalDeviceEditsSaveWithoutRestartingTheService() => AsAdministrator(() =>
     {
         using var fixture = new Fixture();
-        using var device = fixture.CreateDevice();
-        DeviceConfigurationTarget openingTarget = device.CaptureConfigurationTarget();
-        fixture.RetireOriginal();
-        int notifications = 0;
-        device.ConfigChanged += (_, _) => notifications++;
-        device.Config.Name = "late edit";
-        device.Config.Code = "late-code";
-
-        Assert.False(device.TryAdmitConfigurationEdit(openingTarget, owner: null));
-        Assert.ThrowsAny<InvalidOperationException>(device.SaveConfig);
-        Assert.ThrowsAny<InvalidOperationException>(device.Save);
-        device.RestartRCService();
-
-        Assert.Equal((OriginalCode, "original name"), (device.Code, device.Name));
-        SysResourceModel original = fixture.ReadRow("original"), replacement = fixture.ReadRow("replacement");
-        Assert.Equal((OriginalCode, "original name", "{}"), (original.Code, original.Name, original.Value));
-        Assert.Equal((OriginalCode, "replacement name", "{}"), (replacement.Code, replacement.Name, replacement.Value));
-        Assert.Equal(0, notifications);
-        Assert.Equal(0, fixture.OriginalOpens);
-        Assert.Equal(0, fixture.ReplacementOpens);
-        Assert.Empty(fixture.Restarts);
-    });
-
-    [Fact]
-    public void NegativeIdSavesToItsCapturedLocalStoreAfterTheGlobalStoreChanges() => AsAdministrator(() =>
-    {
-        using var fixture = new Fixture();
-        bool connected = false;
-        var original = new SysResourceDao(new LocalTemplateStore(fixture.PathFor("local-original")), () => connected);
-        var replacement = new SysResourceDao(new LocalTemplateStore(fixture.PathFor("local-replacement")), () => false);
-        SysResourceModel first = Resource("original"), other = Resource("replacement");
-        original.Save(first);
-        replacement.Save(other);
+        var local = new SysResourceDao(new LocalTemplateStore(fixture.PathFor("local")), () => false);
+        SysResourceModel first = Resource("local");
+        local.Save(first);
         Assert.True(first.Id <= -2);
-        Assert.Equal(first.Id, other.Id);
         SysResourceDao previous = SysResourceDao.Instance;
         try
         {
-            SysResourceDao.Instance = original;
+            SysResourceDao.Instance = local;
             using var device = new DeviceService<OfflineConfiguration>(first) { RestartRequest = fixture.RecordRestart };
-            SysResourceDao.Instance = replacement;
-            connected = true;
-            fixture.RetireOriginal();
-            device.ResultDatabaseEndpoint = fixture.Replacement;
             device.Config.Name = "local edited name";
             device.Config.Code = "local-edited-code";
 
             device.Save();
 
-            var stored = original.GetById(first.Id)!;
+            var stored = local.GetById(first.Id)!;
             Assert.Equal(("local-edited-code", "local edited name"), (stored.Code, stored.Name));
             Assert.Equal((stored.Code, stored.Name), (device.Code, device.Name));
-            var untouched = replacement.GetById(other.Id)!;
-            Assert.Equal((OriginalCode, "replacement name", "{}"), (untouched.Code, untouched.Name, untouched.Value));
-            Assert.Equal(0, fixture.ReplacementOpens);
             Assert.Empty(fixture.Restarts);
         }
         finally { SysResourceDao.Instance = previous; }
@@ -161,19 +121,15 @@ public sealed class DeviceConfigurationOwnershipTests
     {
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-device-configuration-");
         private readonly ServiceTypes serviceType;
-        private MySqlConnectedEndpoint active;
         private readonly SysResourceModel first;
 
         internal Fixture(ServiceTypes serviceType = ServiceTypes.Calibration)
         {
             this.serviceType = serviceType;
-            Original = new MySqlConnectedEndpoint(IsCurrent, () => { OriginalOpens++; return Open("original"); });
-            Replacement = new MySqlConnectedEndpoint(IsCurrent, () => { ReplacementOpens++; return Open("replacement"); });
-            active = Original;
+            Original = new MySqlConnectedEndpoint(_ => true, () => Open("original"));
             try
             {
                 first = Seed("original");
-                Assert.Equal(first.Id, Seed("replacement").Id);
             }
             catch
             {
@@ -183,41 +139,14 @@ public sealed class DeviceConfigurationOwnershipTests
         }
 
         internal MySqlConnectedEndpoint Original { get; }
-        internal MySqlConnectedEndpoint Replacement { get; }
-        internal int OriginalOpens { get; private set; }
-        internal int ReplacementOpens { get; private set; }
         internal List<(string Type, string Parent, string Device)> Restarts { get; } = [];
 
-        internal DeviceService<OfflineConfiguration> CreateDevice() => new(first)
-        {
-            ResultDatabaseEndpoint = Original, RestartRequest = RecordRestart
-        };
-
-        internal DeviceCalibration CreateCalibrationDevice() => new(first)
-        {
-            ResultDatabaseEndpoint = Original, RestartRequest = RecordRestart
-        };
-
-        internal DeviceAlgorithm CreateAlgorithmDevice() => new(first)
-        {
-            ResultDatabaseEndpoint = Original, RestartRequest = RecordRestart
-        };
-
-        internal void RetireOriginal() => active = Replacement;
         internal void RecordRestart(string type, string parent, string device) => Restarts.Add((type, parent, device));
-        private bool IsCurrent(MySqlConnectedEndpoint endpoint) => ReferenceEquals(endpoint, active);
 
         internal SysResourceModel ReadRow(string store)
         {
             using var db = Open(store);
             return db.Queryable<SysResourceModel>().InSingle(first.Id);
-        }
-
-        internal void WriteConfiguration(string value)
-        {
-            using var db = Open("original");
-            Assert.Equal(1, db.Updateable<SysResourceModel>().SetColumns(row => row.Value == value)
-                .Where(row => row.Id == first.Id).ExecuteCommand());
         }
 
         private SysResourceModel Seed(string store)

@@ -12,16 +12,10 @@ namespace ProjectKB.Tests;
 public sealed class KBFlowResultSourceTests
 {
     [Fact]
-    public void LiveBatchReadsOriginalTemplatePointsAndImageAfterTheActiveDatabaseChanges()
+    public void LiveBatchReadsTemplatePointsAndImage()
     {
         using var original = new BatchDatabase("original");
-        using var replacement = new BatchDatabase("replacement");
-        Assert.Equal(original.BatchId, replacement.BatchId);
-        Assert.Equal(original.PointMasterId, replacement.PointMasterId);
-
-        BatchDatabase active = original;
-        var source = new KBFlowResultSource(active.OpenDatabase, original.BatchId, original.Code);
-        active = replacement;
+        var source = new KBFlowResultSource(original.OpenDatabase, original.BatchId, original.Code);
 
         var measurements = Assert.IsType<KBFlowMeasurements>(source.ReadMeasurements());
         Assert.Equal("original-keyboard.png", measurements.Keyboard.ResultImagFile);
@@ -30,10 +24,6 @@ public sealed class KBFlowResultSourceTests
         Assert.Equal(ViewResultAlgType.POI_Y, type);
         Assert.Equal("original", point.PoiName);
         Assert.Equal("original-photo.png", Assert.Single(source.GetImages(original.BatchId)).FileUrl);
-
-        var unrelated = new KBFlowResultSource(active.OpenDatabase, original.BatchId, original.Code);
-        Assert.Null(unrelated.ReadMeasurements());
-        Assert.Empty(unrelated.GetImages(original.BatchId));
         Assert.Empty(source.GetImages(original.BatchId + 1));
     }
 

@@ -51,7 +51,7 @@ namespace ColorVision.Engine.Services.Devices.Calibration
             var endpoint = owner.ResultDatabaseEndpoint is { IsCurrent: true } currentEndpoint ? currentEndpoint : null;
             var route = CaptureMqttRoute(pinConnection: true);
             bool OwnsRequest() => !_isDisposed && !owner.IsDisposed && ReferenceEquals(owner.DService, this)
-                && target.IsCurrent(owner) && CaptureMqttRoute(pinConnection: true) == route && IsMqttRouteUsable(route);
+                && target.IsCurrentResource(owner) && CaptureMqttRoute(pinConnection: true) == route && IsMqttRouteUsable(route);
 
             if (!OwnsRequest())
                 throw new InvalidOperationException(EngineLocalization.Get("原校正设备或 MQTT 连接已失效，请重新选择设备后重试。"));
@@ -60,8 +60,7 @@ namespace ColorVision.Engine.Services.Devices.Calibration
                 acceptsReply: reply => AcceptsCalibrationReply(reply, route.DeviceCode, sn));
             record.BeforeWorkerCompletion(state =>
             {
-                if (state == MsgRecordState.Success && endpoint?.IsCurrent == true
-                    && ReferenceEquals(owner.ResultDatabaseEndpoint, endpoint) && OwnsRequest())
+                if (state == MsgRecordState.Success && endpoint?.IsCurrent == true && OwnsRequest())
                     PublishResult(record.MsgReturn, endpoint, sn);
             });
             return record;

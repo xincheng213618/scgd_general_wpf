@@ -1,5 +1,4 @@
 using ColorVision.Core;
-using ColorVision.Database;
 using ColorVision.ImageEditor;
 using SqlSugar;
 using System;
@@ -33,7 +32,6 @@ namespace ColorVision.Engine.Templates.POI
         public static LocalLuminousAreaPoiTemplateShape Update(
             string templateName,
             IReadOnlyList<LuminousAreaPoint> corners,
-            MySqlConnectedEndpoint? endpoint,
             PoiTemplateStorage? storage = null)
         {
             if (string.IsNullOrWhiteSpace(templateName))
@@ -44,7 +42,7 @@ namespace ColorVision.Engine.Templates.POI
             if (storage.IsLocal)
                 return storage.UpdateLocalByName(normalizedName, template => UpdateLocal(template, corners));
 
-            using SqlSugarClient db = storage.OpenTemplateDatabase(endpoint);
+            using SqlSugarClient db = storage.CaptureDatabase().Open();
             db.Ado.BeginTran();
             try
             {

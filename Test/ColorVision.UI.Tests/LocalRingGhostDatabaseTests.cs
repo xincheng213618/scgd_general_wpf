@@ -26,7 +26,7 @@ public sealed class LocalRingGhostDatabaseTests
     [InlineData(false, true, null, false)]
     [InlineData(false, false, SaturationWarning, false)]
     [InlineData(false, false, null, true)]
-    public void BoundFlowKeepsImageResultAndSideDataOnItsDatabaseAfterReconnect(
+    public void FlowPersistsRingGhostResultAndSideData(
         bool rejectDetail, bool replacesCurrentImage, string? warning, bool overlapping)
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-ring-ghost-db-");
@@ -35,35 +35,21 @@ public sealed class LocalRingGhostDatabaseTests
         {
             StaTest.Run(() =>
             {
-                MySqlConnectedEndpoint? current = null;
-                MySqlConnectedEndpoint MakeEndpoint(string name) => new(candidate => ReferenceEquals(candidate, current),
+                var endpoint = new MySqlConnectedEndpoint(_ => true,
                     () => new SqlSugarClient(new ConnectionConfig
                     {
-                        ConnectionString = $"Data Source={Path.Combine(directory.FullName, name)};Pooling=False",
+                        ConnectionString = $"Data Source={Path.Combine(directory.FullName, "ring-ghost.db")};Pooling=False",
                         DbType = DbType.Sqlite, IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute,
                     }));
-                var original = MakeEndpoint("original.db");
-                var replacement = MakeEndpoint("replacement.db");
-                using var originalDb = original.CreateDbClient();
-                using var replacementDb = replacement.CreateDbClient();
-                current = original;
+                using var db = endpoint.CreateDbClient();
                 var action = new CVStartCFC(directory.Name);
                 using var resources = action.RuntimeResources;
-                var batch = new MeasureBatchModel { Name = "original", Code = action.SerialNumber };
-                var otherBatch = new MeasureBatchModel { Name = "replacement", Code = action.SerialNumber };
-                string originalPath = Path.Combine(directory.FullName, "original.cvraw");
-                string replacementPath = Path.Combine(directory.FullName, "replacement.cvraw");
-                int imageId = Seed(originalDb, originalPath);
-                Assert.Equal(imageId, Seed(replacementDb, replacementPath));
-                FlowMeasurementBatch.Insert(batch, original).Bind(resources);
-                _ = FlowMeasurementBatch.Insert(otherBatch, replacement);
-                Assert.Equal(batch.Id, otherBatch.Id);
-                int unrelatedMasterId = replacementDb.Insertable(new AlgResultMasterModel
-                {
-                    BatchId = otherBatch.Id, ImgFileType = ViewResultAlgType.Ghost, Result = "untouched B", CreateDate = DateTime.Now,
-                }).ExecuteReturnIdentity();
+                var batch = new MeasureBatchModel { Name = action.SerialNumber, Code = action.SerialNumber };
+                string imagePath = Path.Combine(directory.FullName, "input.cvraw");
+                int imageId = Seed(db, imagePath);
+                FlowMeasurementBatch.Insert(batch, endpoint).Bind(resources);
                 if (rejectDetail)
-                    originalDb.Ado.ExecuteCommand("CREATE TRIGGER reject_detail BEFORE INSERT ON t_scgd_algorithm_result_detail_common BEGIN SELECT RAISE(ABORT, 'synthetic ghost detail failure'); END");
+                    db.Ado.ExecuteCommand("CREATE TRIGGER reject_detail BEFORE INSERT ON t_scgd_algorithm_result_detail_common BEGIN SELECT RAISE(ABORT, 'synthetic ghost detail failure'); END");
 
                 var services = new SyntheticServices(warning, overlapping);
                 var node = new LocalRingGhostNode(services) { ResultDirectory = resultDirectory };
@@ -91,14 +77,12 @@ public sealed class LocalRingGhostDatabaseTests
                     if (message.SerialNumber == action.SerialNumber && message.EventName == "Ghost") messages.Add(message);
                 });
 
-                current = replacement;
-                Assert.False(original.IsCurrent);
                 if (rejectDetail)
                 {
                     Exception error = Assert.ThrowsAny<Exception>(() => node.ExecuteSynchronously(action));
                     Assert.Contains("synthetic ghost detail failure", error.ToString());
-                    Assert.Empty(originalDb.Queryable<AlgResultMasterModel>().ToList());
-                    Assert.Empty(originalDb.Queryable<DetailCommonModel>().ToList());
+                    Assert.Empty(db.Queryable<AlgResultMasterModel>().ToList());
+                    Assert.Empty(db.Queryable<DetailCommonModel>().ToList());
                     Assert.Empty(Directory.EnumerateFiles(resultDirectory));
                     Assert.Empty(messages);
                     Assert.False(action.TryGetCurrentFrame(out _));
@@ -107,16 +91,15 @@ public sealed class LocalRingGhostDatabaseTests
                 else
                 {
                     var (saved, measurement) = node.ExecuteSynchronously(action);
-                    AlgResultMasterModel master = Assert.Single(originalDb.Queryable<AlgResultMasterModel>().ToList());
+                    AlgResultMasterModel master = Assert.Single(db.Queryable<AlgResultMasterModel>().ToList());
                     Assert.Equal(saved.MasterId, master.Id);
-                    Assert.Equal(unrelatedMasterId, master.Id);
                     Assert.Equal(batch.Id, master.BatchId);
-                    Assert.Equal(originalPath, master.ImgFile);
+                    Assert.Equal(imagePath, master.ImgFile);
                     Assert.Equal(imageId, JObject.Parse(master.Params!).Value<int>("SourceMasterId"));
                     Assert.Equal(LocalRingGhostResult.ResultVersion, master.version);
                     Assert.Equal(warning != null || overlapping ? 1 : 0, master.ResultCode);
                     Assert.Equal(warning ?? (overlapping ? $"二阶初测 {.16857:0.##}%。" : "SECOND_NOT_DETECTED"), master.Result);
-                    DetailCommonModel detail = Assert.Single(originalDb.Queryable<DetailCommonModel>().ToList());
+                    DetailCommonModel detail = Assert.Single(db.Queryable<DetailCommonModel>().ToList());
                     Assert.Equal(master.Id, detail.PId);
                     Assert.Equal(saved.ResultFilePath, (string?)JObject.Parse(detail.ResultJson)["ResultFileName"]);
                     Assert.Equal(saved.ResultFilePath, Assert.Single(Directory.EnumerateFiles(resultDirectory)));
@@ -144,11 +127,8 @@ public sealed class LocalRingGhostDatabaseTests
                     ResultMessage notice = Assert.Single(messages);
                     Assert.Equal((ResultRoutes.LocalFlow, ResultKinds.Algorithm, master.Id, (int)ViewResultAlgType.Ghost),
                         (notice.Route, notice.ResultKind, notice.Data.MasterId, notice.Data.MasterResultType));
-                    Assert.Same(original, notice.DatabaseEndpoint);
                 }
-                Assert.Equal(originalPath, services.LoadedPath);
-                Assert.Equal("untouched B", Assert.Single(replacementDb.Queryable<AlgResultMasterModel>().ToList()).Result);
-                Assert.Empty(replacementDb.Queryable<DetailCommonModel>().ToList());
+                Assert.Equal(imagePath, services.LoadedPath);
             });
         }
         finally

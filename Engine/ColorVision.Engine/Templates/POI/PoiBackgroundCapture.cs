@@ -144,19 +144,17 @@ internal sealed class PoiBackgroundCapture
             deviceCode = camera.Config.Code;
             local = camera.RoutesLocally;
             route = local ? null : service.CaptureMqttRoute(pinConnection: true);
-            var candidate = camera.ResultDatabaseEndpoint;
-            endpoint = camera.OwnsResultDatabase(candidate) ? candidate : null;
+            endpoint = camera.ResultDatabaseEndpoint;
         }
 
         internal bool IsCurrent => !camera.IsDisposed && ReferenceEquals(camera.DService, service)
             && string.Equals(camera.Config.Code, deviceCode, StringComparison.Ordinal) && camera.RoutesLocally == local
-            && (endpoint == null || camera.OwnsResultDatabase(endpoint))
             && (route == null || (service.CanPresentFeedback(camera, serviceOnly: true)
                 && route.HasSameDestination(service.CaptureMqttRoute(pinConnection: true))));
 
         internal async Task<MeasureResultImgModel?> ReadResultAsync(MsgRecord record, CancellationToken cancellationToken = default)
         {
-            if (endpoint == null || !IsCurrent || record.MsgSend?.EventName != "GetData" || string.IsNullOrEmpty(record.MsgID)
+            if (endpoint?.IsCurrent != true || !IsCurrent || record.MsgSend?.EventName != "GetData" || string.IsNullOrEmpty(record.MsgID)
                 || (!string.IsNullOrEmpty(record.MsgSend.DeviceCode) && !string.Equals(deviceCode, record.MsgSend.DeviceCode, StringComparison.Ordinal))
                 || (route != null && (!string.Equals(route.SendTopic, record.SendTopic, StringComparison.Ordinal)
                     || !string.Equals(route.ReplyTopic, record.SubscribeTopic, StringComparison.Ordinal)))) return null;

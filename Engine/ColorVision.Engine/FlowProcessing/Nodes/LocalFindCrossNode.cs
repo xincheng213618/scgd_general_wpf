@@ -93,7 +93,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
 
     internal interface ILocalFindCrossNodeServices
     {
-        Int32Rect LoadSearchRegionTemplate(string templateName, MySqlConnectedEndpoint? endpoint);
+        Int32Rect LoadSearchRegionTemplate(string templateName);
         LocalFlowFrame LoadFrame(string filePath);
         MeasureResultImgModel? GetImageResult(int masterId, MySqlConnectedEndpoint? endpoint);
         LocalFindCrossDetection Detect(HImage image, RoiRect roi, string parameterJson);
@@ -111,8 +111,8 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
 
         public static LocalFindCrossNodeServices Instance { get; } = new();
 
-        public Int32Rect LoadSearchRegionTemplate(string templateName, MySqlConnectedEndpoint? endpoint) =>
-            LocalPoiSearchRegionResolver.Load(templateName, endpoint, templateStorage);
+        public Int32Rect LoadSearchRegionTemplate(string templateName) =>
+            LocalPoiSearchRegionResolver.Load(templateName, templateStorage);
 
         public LocalFlowFrame LoadFrame(string filePath) => LocalFrameFileService.Load(filePath);
 
@@ -557,7 +557,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                     throw new InvalidOperationException("当前图像的方向变换尚未完成，无法生成可供后续映射使用的十字中心结果。");
 
                 RoiRect roi = LocalFindLuminousAreaNode.ResolveRoi(string.IsNullOrWhiteSpace(configuredTemplate)
-                    ? configuredRegion : services.LoadSearchRegionTemplate(configuredTemplate, endpoint), lease.Metadata.Width, lease.Metadata.Height);
+                    ? configuredRegion : services.LoadSearchRegionTemplate(configuredTemplate), lease.Metadata.Width, lease.Metadata.Height);
                 HImage image = FlowNodeTiming.Run("PrepareImage", () => LocalFindLuminousAreaNode.CreateBorrowedImage(lease));
                 Stopwatch stopwatch = Stopwatch.StartNew();
                 LocalFindCrossDetection detection = FlowNodeTiming.Run("Algorithm", () => services.Detect(image, roi, ParameterJson));

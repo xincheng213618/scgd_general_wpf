@@ -541,7 +541,7 @@ public sealed class LocalFindCrossNodeTests
     private sealed class FakeNodeServices : ILocalFindCrossNodeServices
     {
         public Func<string, Int32Rect> LoadSearchRegionTemplateHandler { get; init; } = _ => throw new InvalidOperationException("Unexpected POI lookup");
-        public Int32Rect LoadSearchRegionTemplate(string templateName, MySqlConnectedEndpoint? endpoint) => LoadSearchRegionTemplateHandler(templateName);
+        public Int32Rect LoadSearchRegionTemplate(string templateName) => LoadSearchRegionTemplateHandler(templateName);
         public Func<string, LocalFlowFrame> LoadFrameHandler { get; init; } = _ => throw new InvalidOperationException("File loading was not configured.");
         public Func<int, MeasureResultImgModel?> GetImageResultHandler { get; init; } = _ => throw new InvalidOperationException("Image-result loading was not configured.");
         public Func<HImage, RoiRect, string, LocalFindCrossDetection> DetectHandler { get; init; } = (_, _, _) => throw new InvalidOperationException("Detection was not configured.");

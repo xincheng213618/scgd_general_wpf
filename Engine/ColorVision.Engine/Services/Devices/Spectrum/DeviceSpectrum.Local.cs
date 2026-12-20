@@ -153,17 +153,16 @@ public partial class DeviceSpectrum
         return result;
     }
 
-    internal void PublishLocalSpectrum(LocalSpectrumCapture result, LocalSpectrumOpticalScope optics, MySqlConnectedEndpoint? resultDatabase)
+    internal void PublishLocalSpectrum(LocalSpectrumCapture result, LocalSpectrumOpticalScope optics)
     {
-        Application.Current?.Dispatcher.BeginInvoke(() => DisplayLocalSpectrum(result, false, optics.ConfigurationTarget, resultDatabase, optics));
+        Application.Current?.Dispatcher.BeginInvoke(() => DisplayLocalSpectrum(result, false, optics.ConfigurationTarget, optics));
     }
 
     internal void DisplayLocalSpectrum(LocalSpectrumCapture result, bool continuous, DeviceConfigurationTarget configurationTarget,
-        MySqlConnectedEndpoint? resultDatabase, LocalSpectrumOpticalScope? optics = null)
+        LocalSpectrumOpticalScope? optics = null)
     {
         bool CanPresent() => !localDisposed
-            && (string.IsNullOrWhiteSpace(result.DeviceCode) || string.Equals(Code, result.DeviceCode, StringComparison.Ordinal))
-            && (result.MeasurementId <= 0 || OwnsLocalSpectrumResultDatabase(resultDatabase));
+            && (string.IsNullOrWhiteSpace(result.DeviceCode) || string.Equals(Code, result.DeviceCode, StringComparison.Ordinal));
         if (!CanPresent()) return;
         if (result.NDPort is int port && (optics?.IsNdCurrent ?? true) && IsConfigurationTargetCurrent(configurationTarget))
         {
@@ -183,20 +182,6 @@ public partial class DeviceSpectrum
         if (!CanPresent()) return;
         PresentResult(() => CreateLocalSpectrumView(result));
         if (CanPresent()) LocalResultAvailable?.Invoke(result, continuous);
-    }
-
-    private bool OwnsLocalSpectrumResultDatabase(MySqlConnectedEndpoint? endpoint) => endpoint?.IsCurrent == true
-        && (SysResourceDao.IsLocalId(SysResourceModel.Id) || ReferenceEquals(ResultDatabaseEndpoint, endpoint));
-
-    internal MySqlConnectedEndpoint? CaptureLocalSpectrumResultDatabase()
-    {
-        MySqlConnectedEndpoint? endpoint = ResultDatabaseEndpoint;
-        if (OwnsLocalSpectrumResultDatabase(endpoint)) return endpoint;
-
-        var active = MySqlControl.GetInstance().ConnectedEndpoint;
-        if (active?.IsCurrent != true) return null;
-        if (OwnsLocalSpectrumResultDatabase(active)) return active;
-        throw new InvalidOperationException("本地光谱仪未绑定当前结果数据库，请重新选择设备后采集。");
     }
 
     internal static ViewResultSpectrum CreateLocalSpectrumView(LocalSpectrumCapture result)
@@ -233,15 +218,7 @@ public partial class DeviceSpectrum
         if (eventName is "GetData" or "EQE.GetData" or "GetDataAuto" or "EQE.GetDataAuto")
         {
             string deviceCode = Code;
-            MySqlConnectedEndpoint? resultDatabase;
-            try
-            {
-                resultDatabase = CaptureLocalSpectrumResultDatabase();
-            }
-            catch (Exception ex)
-            {
-                return StartLocalRecord(eventName, () => Task.FromException<object?>(ex));
-            }
+            var resultDatabase = WorkstationConfiguration.ConnectedEndpoint;
 
             if (eventName is "GetDataAuto" or "EQE.GetDataAuto")
                 return StartLocalContinuous(parameters, optics, resultDatabase, deviceCode);
@@ -251,10 +228,9 @@ public partial class DeviceSpectrum
                 var result = CaptureLocalSpectrum(parameters, optics);
                 result.DeviceCode = deviceCode;
                 var model = LocalSpectrumResultService.Save(result, parameters, resultDatabase);
-                PublishLocalSpectrum(result, optics, resultDatabase);
+                PublishLocalSpectrum(result, optics);
                 return new LocalSpectrumCommandResult(result, model);
-            }, () => string.Equals(Code, deviceCode, StringComparison.Ordinal)
-                && (resultDatabase == null || OwnsLocalSpectrumResultDatabase(resultDatabase)));
+            }, () => string.Equals(Code, deviceCode, StringComparison.Ordinal));
         }
         if (eventName is not ("Open" or "InitDark" or "ResetDark" or "InitAutoDark" or "ShutterConnect" or "ShutterDisconnect" or "ShutterDoOpen" or "ShutterDoClose"))
             return StartLocalRecord(eventName, () => Task.FromException<object?>(new NotSupportedException($"本地光谱仪暂不支持 {eventName} 操作。")));
@@ -386,8 +362,7 @@ public partial class DeviceSpectrum
     private MsgRecord StartLocalContinuous(LocalSpectrumParameters parameters, LocalSpectrumOpticalScope optics,
         MySqlConnectedEndpoint? resultDatabase, string deviceCode)
     {
-        bool OwnsResult() => string.Equals(Code, deviceCode, StringComparison.Ordinal)
-            && (resultDatabase == null || OwnsLocalSpectrumResultDatabase(resultDatabase));
+        bool OwnsResult() => string.Equals(Code, deviceCode, StringComparison.Ordinal);
         Exception? reservationError = null;
         try { parameters.Validate(); SpectrumBackend.BeginLocalCommand(); }
         catch (Exception ex) { reservationError = ex; }
@@ -404,7 +379,7 @@ public partial class DeviceSpectrum
             {
                 await Task.Run(() => { cancellation.ThrowIfCancellationRequested(); EnsureLocalSpectrumConnected(optics); optics.EnsureCurrent(); });
                 cancellation.ThrowIfCancellationRequested();
-                if (!OwnsResult()) throw new InvalidOperationException("本地光谱连续采集的结果数据库已更改。");
+                if (!OwnsResult()) throw new InvalidOperationException("本地光谱仪设备已更改。");
                 SpectrumBackend.SetLocalStatus(DeviceStatusType.SP_Continuous_Mode);
                 _ = Task.Run(async () =>
                 {
@@ -417,7 +392,7 @@ public partial class DeviceSpectrum
                             LocalSpectrumResultService.Save(result, parameters, resultDatabase);
                             // A completed capture is a result even if stop was requested while the SDK was running.
                             if (Application.Current?.Dispatcher is { } dispatcher)
-                                await dispatcher.InvokeAsync(() => DisplayLocalSpectrum(result, true, optics.ConfigurationTarget, resultDatabase, optics));
+                                await dispatcher.InvokeAsync(() => DisplayLocalSpectrum(result, true, optics.ConfigurationTarget, optics));
                             await Task.Delay(100, cancellation);
                         }
                     }

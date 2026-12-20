@@ -178,9 +178,9 @@ namespace ColorVision.Database
             using var transaction = connection.BeginTransaction(deferred: false);
             LocalTemplateDocument? parent = Find(connection, kind, parentId, transaction);
             if (parent == null || !matchesParent(parent)) return 0;
-            foreach (var document in List(connection, kind, transaction))
-                if (document.Id != parentId && conflicts(document)) return 0;
-            if (requiredDocumentIds?.Any(id => Find(connection, kind, id, transaction) == null) == true) return 0;
+            var documents = List(connection, kind, transaction);
+            if (documents.Any(document => document.Id != parentId && conflicts(document))) return 0;
+            if (requiredDocumentIds is { Count: > 0 } && requiredDocumentIds.Except(documents.Select(document => document.Id)).Any()) return 0;
             if (!isCurrent()) return 0;
 
             int id = Save(connection, transaction, kind, null, name, schemaVersion, payload);

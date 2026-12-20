@@ -1,4 +1,3 @@
-using ColorVision.Database;
 using ColorVision.Engine.Services;
 using SqlSugar;
 using System;
@@ -6,27 +5,10 @@ using System;
 namespace ColorVision.Engine.Templates;
 
 /// <summary>Flow and POI catalogues use the configuration source selected for this workstation.</summary>
-internal sealed class TemplateStorageSource
+internal sealed class TemplateStorageSource(Func<bool>? connected, Func<SqlSugarClient>? openDatabase)
 {
     internal static TemplateStorageSource Workstation { get; } = new(null, null);
-    private readonly bool? useLocal;
-    private readonly Func<bool>? connected;
-    private readonly Func<SqlSugarClient>? openDatabase;
-    private readonly Func<MySqlConnectedEndpoint, bool> ownsBatchTarget = WorkstationConfiguration.OwnsDatabaseTarget;
-    internal bool UseLocal => useLocal ?? WorkstationConfiguration.UseLocal;
-
-    internal TemplateStorageSource(Func<bool>? connected, Func<SqlSugarClient>? openDatabase, Func<MySqlConnectedEndpoint, bool>? ownsBatchTarget = null)
-    {
-        this.connected = connected;
-        this.openDatabase = openDatabase;
-        if (connected != null) useLocal = !connected();
-        if (ownsBatchTarget != null) this.ownsBatchTarget = ownsBatchTarget;
-    }
-
-    internal SqlSugarClient OpenTemplateDatabase(MySqlConnectedEndpoint? batchEndpoint) =>
-        batchEndpoint != null && ownsBatchTarget(batchEndpoint)
-            ? batchEndpoint.CreateDbClient()
-            : CaptureDatabase().Open();
+    internal bool UseLocal => connected == null ? WorkstationConfiguration.UseLocal : !connected();
 
     internal TemplateDatabase CaptureDatabase()
     {

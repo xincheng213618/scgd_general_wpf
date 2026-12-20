@@ -699,31 +699,22 @@ public sealed class FovCalculationTests
     [InlineData("legacy path")]
     [InlineData("calculation failure")]
     [InlineData("detail failure")]
-    public void BoundFovReadsAndPersistsOnItsOriginalDatabase(string scenario)
+    public void FovReadsInputsAndPersistsCalculationOutcome(string scenario)
     {
         string folder = Directory.CreateTempSubdirectory("cv-fov-database-").FullName;
-        string pathA = Path.Combine(folder, "a.db"), pathB = Path.Combine(folder, "b.db");
-        string imageA = Path.Combine(folder, "a-image.png"), imageB = Path.Combine(folder, "b-image.png");
+        string databasePath = Path.Combine(folder, "fov.db");
+        string imagePath = Path.Combine(folder, "image.png");
         string legacyPath = Path.Combine(folder, "legacy-image.raw");
         string resultDirectory = Path.Combine(folder, "results");
-        MySqlConnectedEndpoint? active = null;
-        MySqlConnectedEndpoint a = new(endpoint => ReferenceEquals(active, endpoint), () => Open(pathA));
-        MySqlConnectedEndpoint b = new(endpoint => ReferenceEquals(active, endpoint), () => Open(pathB));
+        var endpoint = new MySqlConnectedEndpoint(_ => true, Open);
         var action = new CVStartCFC("shared-fov-batch");
         using var resources = action.RuntimeResources;
         try
         {
-            File.WriteAllBytes(imageA, []);
-            File.WriteAllBytes(imageB, []);
-            active = a;
+            File.WriteAllBytes(imagePath, []);
             var originalCorners = scenario == "calculation failure" ? Corners.Reverse().ToArray() : Corners;
-            var differentCorners = Corners.Select(point => new LuminousAreaPoint(point.X + 100, point.Y + 200)).ToArray();
-            var sourceA = Seed(a, imageA, originalCorners, scenario == "legacy path", isBound: true);
-            var sourceB = Seed(b, imageB, differentCorners, lookupByPath: false, isBound: false);
-            Assert.Equal(sourceA, sourceB);
-            action.MasterValue(null!, sourceA.AreaId, (int)ViewResultAlgType.FindLightArea);
-            active = b;
-            Assert.False(a.IsCurrent);
+            var source = Seed(originalCorners, scenario == "legacy path");
+            action.MasterValue(null!, source.AreaId, (int)ViewResultAlgType.FindLightArea);
 
             const double configuredConfidence = 0.61;
             var node = new LocalFovNode(new LocalFovNodeServices(resultDirectory)) { MinimumConfidence = configuredConfidence };
@@ -734,7 +725,7 @@ public sealed class FovCalculationTests
             });
             if (scenario == "detail failure")
             {
-                using (var db = a.CreateDbClient())
+                using (var db = endpoint.CreateDbClient())
                     db.Ado.ExecuteCommand("CREATE TRIGGER reject_fov_detail BEFORE INSERT ON t_scgd_algorithm_result_detail_common "
                         + "BEGIN SELECT RAISE(ABORT, 'rejected FOV detail in fixture'); END;");
                 Exception error = Assert.ThrowsAny<Exception>(() => node.ExecuteSynchronously(action));
@@ -751,33 +742,29 @@ public sealed class FovCalculationTests
             else
             {
                 LocalFovNodeResultData result = node.ExecuteSynchronously(action);
-                Assert.Equal(sourceA.ImageId, result.SourceMasterId);
-                Assert.Equal(sourceA.AreaId, result.LightAreaMasterId);
-                Assert.Equal(imageA, result.ImageFilePath);
+                Assert.Equal(source.ImageId, result.SourceMasterId);
+                Assert.Equal(source.AreaId, result.LightAreaMasterId);
+                Assert.Equal(imagePath, result.ImageFilePath);
                 Assert.Equal(Corners, result.Calculation.Measurement.Corners);
                 Assert.True(File.Exists(result.ResultFilePath));
             }
 
-            using var dbA = a.CreateDbClient();
-            using var dbB = b.CreateDbClient();
-            Assert.Single(dbB.Queryable<AlgResultMasterModel>().ToList());
-            Assert.Empty(dbB.Queryable<DetailCommonModel>().ToList());
-            var masters = dbA.Queryable<AlgResultMasterModel>().Where(row => row.ImgFileType == ViewResultAlgType.FOV).ToList();
+            using var resultDb = endpoint.CreateDbClient();
+            var masters = resultDb.Queryable<AlgResultMasterModel>().Where(row => row.ImgFileType == ViewResultAlgType.FOV).ToList();
             if (scenario == "detail failure")
             {
                 Assert.Empty(masters);
-                Assert.Empty(dbA.Queryable<DetailCommonModel>().ToList());
+                Assert.Empty(resultDb.Queryable<DetailCommonModel>().ToList());
                 return;
             }
 
             var master = Assert.Single(masters);
-            Assert.Equal(sourceA.BatchId, master.BatchId);
-            Assert.Equal(imageA, master.ImgFile);
+            Assert.Equal(source.BatchId, master.BatchId);
+            Assert.Equal(imagePath, master.ImgFile);
             JObject parameters = JObject.Parse(master.Params!);
-            Assert.Equal(sourceA.ImageId, parameters.Value<int>("SourceMasterId"));
+            Assert.Equal(source.ImageId, parameters.Value<int>("SourceMasterId"));
             Assert.Equal(configuredConfidence, parameters.Value<double>("MinimumConfidence"));
             Assert.NotNull(received);
-            Assert.Same(a, received.DatabaseEndpoint);
             Assert.Equal(master.Id, received.Data.MasterId);
             Assert.Equal((int)ViewResultAlgType.FOV, received.Data.MasterResultType);
             if (scenario == "calculation failure")
@@ -785,12 +772,12 @@ public sealed class FovCalculationTests
                 Assert.Equal(LocalFovNode.CalculationFailureResultCode, master.ResultCode);
                 Assert.Contains("FOV coarse corners are invalid", master.Result);
                 Assert.Equal(master.Result, parameters.Value<string>("FailureReason"));
-                Assert.Empty(dbA.Queryable<DetailCommonModel>().ToList());
+                Assert.Empty(resultDb.Queryable<DetailCommonModel>().ToList());
             }
             else
             {
                 Assert.Equal(0, master.ResultCode);
-                var detail = Assert.Single(dbA.Queryable<DetailCommonModel>().ToList());
+                var detail = Assert.Single(resultDb.Queryable<DetailCommonModel>().ToList());
                 Assert.Equal(master.Id, detail.PId);
                 string resultFile = JObject.Parse(detail.ResultJson).Value<string>("ResultFileName")!;
                 Assert.Equal(Assert.Single(Directory.EnumerateFiles(resultDirectory)), resultFile);
@@ -805,30 +792,26 @@ public sealed class FovCalculationTests
                     File.Delete(resultFile);
                 Directory.Delete(resultDirectory);
             }
-            File.Delete(imageA);
-            File.Delete(imageB);
-            File.Delete(pathA);
-            File.Delete(pathB);
+            File.Delete(imagePath);
+            File.Delete(databasePath);
             Directory.Delete(folder);
         }
 
-        (int BatchId, int ImageId, int AreaId) Seed(MySqlConnectedEndpoint endpoint, string imageFile,
-            LuminousAreaPoint[] corners, bool lookupByPath, bool isBound)
+        (int BatchId, int ImageId, int AreaId) Seed(LuminousAreaPoint[] corners, bool lookupByPath)
         {
             using var db = endpoint.CreateDbClient();
             db.CodeFirst.InitTables(typeof(MeasureBatchModel), typeof(MeasureResultImgModel), typeof(AlgResultMasterModel),
                 typeof(AlgResultLightAreaModel), typeof(DetailCommonModel));
             var batch = new MeasureBatchModel { Name = action.SerialNumber, Code = action.SerialNumber };
-            var inserted = FlowMeasurementBatch.Insert(batch, endpoint);
-            if (isBound) inserted.Bind(resources);
+            FlowMeasurementBatch.Insert(batch, endpoint).Bind(resources);
             int imageId = db.Insertable(new MeasureResultImgModel
             {
-                BatchId = batch.Id, FileUrl = imageFile, RawFile = Path.GetFileName(legacyPath), CreateDate = DateTime.Now
+                BatchId = batch.Id, FileUrl = imagePath, RawFile = Path.GetFileName(legacyPath), CreateDate = DateTime.Now
             }).ExecuteReturnIdentity();
             int areaId = db.Insertable(new AlgResultMasterModel
             {
                 BatchId = batch.Id, ImgFileType = ViewResultAlgType.FindLightArea, ImgFile = legacyPath, CreateDate = DateTime.Now,
-                Params = lookupByPath ? null : JsonConvert.SerializeObject(new { SourceMasterId = isBound ? imageId : imageId + 1000 })
+                Params = lookupByPath ? null : JsonConvert.SerializeObject(new { SourceMasterId = imageId })
             }).ExecuteReturnIdentity();
             db.Insertable(corners.Select(point => new AlgResultLightAreaModel
             {
@@ -837,9 +820,9 @@ public sealed class FovCalculationTests
             return (batch.Id, imageId, areaId);
         }
 
-        static SqlSugarClient Open(string path) => new(new ConnectionConfig
+        SqlSugarClient Open() => new(new ConnectionConfig
         {
-            ConnectionString = $"Data Source={path};Pooling=False", DbType = DbType.Sqlite,
+            ConnectionString = $"Data Source={databasePath};Pooling=False", DbType = DbType.Sqlite,
             IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute
         });
     }

@@ -260,14 +260,11 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
         public DisplaySpectrumConfig DisplayConfig => DisplayConfigManager.Instance.GetDisplayConfig<DisplaySpectrumConfig>(Config.Code);
 
-        internal void ApplySmuReadings(MySqlConnectedEndpoint? endpoint, double? voltage, double? currentMilliamps,
-            Func<bool> sourceStillCurrent, DeviceSMU? sourceDevice = null, SMUChannelType? sourceChannel = null)
+        internal void ApplySmuReadings(double? voltage, double? currentMilliamps, Func<bool> sourceStillCurrent,
+            DeviceSMU? sourceDevice = null, SMUChannelType? sourceChannel = null)
         {
             var owner = new WeakReference<DeviceSpectrum>(this);
-            bool IsCurrent() => owner.TryGetTarget(out var device) && !device.IsDisposed
-                && ReferenceEquals(device.ResultDatabaseEndpoint, endpoint)
-                && (endpoint?.IsCurrent ?? (MySqlControl.GetInstance().ConnectedEndpoint == null))
-                && sourceStillCurrent();
+            bool IsCurrent() => owner.TryGetTarget(out var device) && !device.IsDisposed && sourceStillCurrent();
 
             DisplayConfig.ApplySmuReadings(voltage, currentMilliamps, IsCurrent, sourceDevice, sourceChannel);
         }
@@ -541,7 +538,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                     && string.Equals(config.SN, serialNumber, StringComparison.Ordinal)
                     && string.Equals(service.SendTopic, sendTopic, StringComparison.Ordinal)
                     && string.Equals(service.SubscribeTopic, subscribeTopic, StringComparison.Ordinal)
-                    && (local || (endpoint?.IsCurrent == true && ReferenceEquals(ResultDatabaseEndpoint, endpoint)));
+                    && (local || endpoint?.IsCurrent == true);
                 void EnsureCurrent()
                 {
                     cancellationToken.ThrowIfCancellationRequested();

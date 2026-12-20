@@ -64,10 +64,8 @@ public sealed class SpectrumHistoryQueryTests
         }
     });
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public Task LateDetailsCannotPopulateClearedOrReboundHistory(bool changeSource) => WithAdvancedHistory(async view =>
+    [Fact]
+    public Task LateDetailsCannotPopulateClearedHistory() => WithAdvancedHistory(async view =>
     {
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var release = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
@@ -92,17 +90,12 @@ public sealed class SpectrumHistoryQueryTests
         try
         {
             await started.Task.WaitAsync(Deadline);
-            if (changeSource)
-                view.Device.ResultDatabaseEndpoint = new MySqlConnectedEndpoint(_ => true,
-                    () => throw new InvalidOperationException("Must not follow the device to a new database."));
-            else
-                view.Clear();
+            view.Clear();
         }
         finally { release.TrySetResult(); }
         Assert.False(await load.WaitAsync(Deadline));
         Assert.True(row.NeedsHistoryDetails);
-        if (changeSource) Assert.Same(row, Assert.Single(view.ViewResults));
-        else Assert.Empty(view.ViewResults);
+        Assert.Empty(view.ViewResults);
     });
 
     private static Task WithAdvancedHistory(Func<ViewSpectrum, Task> test) => WpfTestHost.Invoke(async () =>

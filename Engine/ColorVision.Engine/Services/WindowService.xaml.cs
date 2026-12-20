@@ -3,7 +3,6 @@ using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.Terminal;
 using ColorVision.Themes;
 using ColorVision.UI;
-using ColorVision.UI.Authorizations;
 using ColorVision.UI.Menus;
 using System;
 using System.Collections.Generic;
@@ -46,10 +45,7 @@ namespace ColorVision.Engine.Services
             var services = ServiceManager.GetInstance();
             DevicesList.ItemsSource = services.DeviceServices;
             _initialConfiguration = CaptureConfiguration(services.TypeServices);
-            ConfigurationSourceSelector.SelectedValue = WorkstationConfigurationSettings.Instance.Source;
-            ConfigurationSourceSelector.IsEnabled = AccessControl.Evaluate("device.configure", PermissionMode.Administrator).Allowed;
-            ConfigurationSourceSelector.SelectionChanged += ConfigurationSourceChanged;
-            string active = WorkstationConfiguration.ActiveSource == WorkstationConfigurationSource.Local
+            string active = WorkstationConfiguration.UseLocal
                 ? EngineLocalization.Get("WorkstationSourceLocal") : "MySQL";
             ActiveConfigurationSource.Text = string.Format(System.Globalization.CultureInfo.CurrentCulture,
                 EngineLocalization.Get("WorkstationSourceActive"), active);
@@ -59,22 +55,6 @@ namespace ColorVision.Engine.Services
         {
             if (DevicesList.SelectedIndex == -1 && DevicesList.HasItems)
                 DevicesList.SelectedIndex = 0;
-        }
-
-        private void ConfigurationSourceChanged(object sender, SelectionChangedEventArgs e)
-        {
-            var settings = WorkstationConfigurationSettings.Instance;
-            if (ConfigurationSourceSelector.SelectedValue is not WorkstationConfigurationSource source || settings.Source == source) return;
-
-            string error;
-            if (!AccessControl.Evaluate("device.configure", PermissionMode.Administrator).Allowed)
-                error = EngineLocalization.Get("当前权限不足，无法保存设备配置。");
-            else if (ConfigHandler.GetInstance().TrySaveAndPublish(new WorkstationConfigurationSettings { Source = source },
-                () => settings.Source = source, out error) == ConfigSavePublicationStatus.PersistedAndPublished)
-                return;
-
-            ConfigurationSourceSelector.SelectedValue = settings.Source;
-            MessageBox.Show(this, error, Title, MessageBoxButton.OK, MessageBoxImage.Error);
         }
 
         private void DevicesList_SelectionChanged(object sender, SelectionChangedEventArgs e)

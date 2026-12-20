@@ -28,7 +28,7 @@ related: ["flow.architecture","flow.runtime","flow.templates","flow.session","ui
 
 项目自行创建 MySQL 批次时，先规范化流程编号并写入 `MeasureBatchModel.Code`，再通过 `BatchResultMasterDao.InsertForFlow(batch)` 在已验证的连接中插入批次。将同一个批次模型传给 `StartMeasurementAsync`，保留返回的数据库客户端工厂供原库回写。产品 SN 与流程编号分开保存。
 
-`FlowMeasurementExecution` 在首个节点派发前绑定本次批次和运行跟踪状态。已入库批次须能核对编号、批次 ID、原连接及数据库维护状态。支持批次绑定的节点从本次运行资源取得原数据库，切换当前连接不会把结果写入新库的同号批次。未连接 MySQL 的共享会话见[流程执行中的本地取图说明](../../../01-user-guide/workflow/execution.md)。
+`FlowMeasurementExecution` 在首个节点派发前绑定本次批次和运行跟踪状态。已入库批次须能核对编号、批次 ID 和数据库维护状态。未连接 MySQL 的共享会话见[流程执行中的本地取图说明](../../../01-user-guide/workflow/execution.md)。
 
 ## 等待与停止
 

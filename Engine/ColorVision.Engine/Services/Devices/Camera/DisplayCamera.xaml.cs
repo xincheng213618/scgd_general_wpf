@@ -1,6 +1,5 @@
 #pragma warning disable CA1051,CA1707,CA1863
 using ColorVision.Core;
-using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Media;
@@ -1261,8 +1260,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             DeviceCamera camera = Device;
             MQTTCamera service = camera.DService;
             var route = service.CaptureMqttRoute(pinConnection: true);
-            MySqlConnectedEndpoint? endpoint = camera.ResultDatabaseEndpoint;
-            if (!camera.OwnsResultDatabase(endpoint)) endpoint = null;
+            var endpoint = camera.ResultDatabaseEndpoint;
             if (!OwnsFeedback()) return;
 
             MsgRecord msgRecord;
@@ -1285,8 +1283,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 message => MessageBox1.Show(message), ShowCaptureFailureAsync);
 
             bool OwnsFeedback() => !IsDisposed && ReferenceEquals(camera, Device) && service.CanPresentFeedback(camera, serviceOnly: true)
-                && route.HasSameDestination(service.CaptureMqttRoute(pinConnection: true))
-                && (endpoint == null || camera.OwnsResultDatabase(endpoint));
+                && route.HasSameDestination(service.CaptureMqttRoute(pinConnection: true));
         }
 
         internal static void TrackRemoteCaptureFailure(MQTTCamera service, MsgRecord record, Func<bool> ownsFeedback,
@@ -1360,12 +1357,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 else expTime = new double[] { exp };
             }
 
-            return Device.RoutesLocally
-                ? Device.CaptureLocally(expTime, param, autoExpTimeParam.Id != -1)
-                : DService.GetData(expTime, param, autoExpTimeParam);
-
+            return DService.GetData(expTime, param, autoExpTimeParam);
         }
-
 
         public MsgRecord? GetData()
         {
@@ -1376,9 +1369,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             if (UsesThreeCaptureExposures) { expTime = new double[] { Device.DisplayConfig.ExpTimeR, Device.DisplayConfig.ExpTimeG, Device.DisplayConfig.ExpTimeB }; }
             else expTime = new double[] { Device.DisplayConfig.ExpTime };
 
-            return Device.RoutesLocally
-                ? Device.CaptureLocally(expTime, param, autoExpTimeParam.Id != -1)
-                : DService.GetData(expTime, param, autoExpTimeParam);
+            return DService.GetData(expTime, param, autoExpTimeParam);
         }
 
         private void AutoExplose_Click(object sender, RoutedEventArgs e)

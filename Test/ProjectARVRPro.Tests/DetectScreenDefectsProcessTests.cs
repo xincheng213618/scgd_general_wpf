@@ -14,25 +14,19 @@ public sealed class DetectScreenDefectsProcessTests
     [InlineData("defects")]
     [InlineData("empty details")]
     [InlineData("unavailable table")]
-    public async Task ProductionReadsKeepTheOwnedDatabaseWhenSameIdsExistElsewhere(string mode)
+    public async Task ProductionReadsHandleDefectsAndMissingDetails(string mode)
     {
         DirectoryInfo files = Directory.CreateTempSubdirectory("cv-screen-defect-source-");
         const int batchId = 37;
         try
         {
-            int original = Seed("original", mode, """{"DefectCount":2}""", width: 17);
-            int replacement = Seed("replacement", "defects", CleanResult, width: 63);
-            Assert.Equal(original, replacement);
-            Func<SqlSugarClient> active = () => Open("original");
-            var context = new IProcessExecutionContext(active)
+            Seed("original", mode, """{"DefectCount":2}""", width: 17);
+            var context = new IProcessExecutionContext(() => Open("original"))
             {
-                Batch = new MeasureBatchModel { Id = batchId, Code = "duplicate-batch" },
+                Batch = new MeasureBatchModel { Id = batchId, Code = "screen-batch" },
                 Result = new ProjectARVRReuslt { BatchId = batchId, Result = true },
                 ObjectiveTestResult = new ObjectiveTestResult { TotalResult = true }
             };
-            active = () => Open("replacement");
-            using (var db = active())
-                Assert.Equal(CleanResult, Assert.Single(db.Queryable<DetailCommonModel>().ToList()).ResultJson);
 
             var process = new DetectScreenDefectsProcess();
             process.Config.Name = "Screen";
@@ -70,7 +64,7 @@ public sealed class DetectScreenDefectsProcessTests
             DbType = DbType.Sqlite, IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute
         });
 
-        int Seed(string name, string scenario, string details, int width)
+        void Seed(string name, string scenario, string details, int width)
         {
             using var db = Open(name);
             db.CodeFirst.InitTables(typeof(MeasureResultImgModel), typeof(AlgResultMasterModel));
@@ -93,7 +87,6 @@ public sealed class DetectScreenDefectsProcessTests
                 if (scenario == "defects")
                     db.Insertable(new DetailCommonModel { PId = masterId, ResultJson = details }).ExecuteCommand();
             }
-            return masterId;
         }
     }
 

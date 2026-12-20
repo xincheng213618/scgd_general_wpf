@@ -39,7 +39,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             bool OwnsRequest(bool beforeDispatch)
             {
                 var current = CaptureMqttRoute(pinConnection: true);
-                return !owner.IsDisposed && ReferenceEquals(owner.DService, this) && target.IsCurrent(owner)
+                return !owner.IsDisposed && ReferenceEquals(owner.DService, this) && target.IsCurrentResource(owner)
                     && route.HasSameDestination(current) && IsMqttRouteUsable(route)
                     && (!beforeDispatch || string.Equals(route.ServiceToken, current.ServiceToken, StringComparison.Ordinal));
             }
@@ -52,8 +52,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
                 acceptsReply: reply => reply.MatchesRequest(route.DeviceCode, eventName, serialNumber) && reply.HasValidOptionalMasterId());
             record.BeforeWorkerCompletion(state =>
             {
-                if (state == MsgRecordState.Success && endpoint?.IsCurrent == true
-                    && ReferenceEquals(owner.ResultDatabaseEndpoint, endpoint) && OwnsRequest(beforeDispatch: false))
+                if (state == MsgRecordState.Success && endpoint?.IsCurrent == true && OwnsRequest(beforeDispatch: false))
                     PublishResult(record.MsgReturn, endpoint, eventName, serialNumber);
             });
             return record;

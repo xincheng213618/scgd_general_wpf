@@ -320,7 +320,7 @@ public partial class LocalSmuWindow : Window
         }
         Keyboard.ClearFocus();
         var snapshot = settings.Clone();
-        var resultDatabase = device.CaptureLocalResultDatabase();
+        var resultDatabase = WorkstationConfiguration.ConnectedEndpoint;
         var activeOperation = new CancellationTokenSource();
         operation = activeOperation;
         ParameterModeHost.IsEnabled = false;
@@ -371,7 +371,7 @@ public partial class LocalSmuWindow : Window
                 if (command == "Advanced" && node == null && snapshot.Waveform == SmuWaveform.Pulse)
                     settingsSaveError = SaveDeviceSettings(snapshot);
                 // Retain acquired data if persistence fails, while still reporting the failure.
-                device.PublishLocalSmu(capture, 0, resultDatabase);
+                device.PublishLocalSmu(capture, 0);
                 int id = await System.Threading.Tasks.Task.Run(() => LocalSmuResultService.Save(capture, device.Code, resultDatabase));
                 activeOperation.Token.ThrowIfCancellationRequested();
                 Message.Text = capture.HasMeasurements ? EngineLocalization.Format($"完成：{capture.Voltages.Length} 点，{capture.TotalTime} ms，结果 ID {id}。") : EngineLocalization.Get("输出设置完成；本次未执行测量。");

@@ -116,8 +116,7 @@ public sealed class FocusPoiTemplateRepositoryTests : IDisposable
             repository.Save(current, 240, 240, [Circle("Updated")]);
             Assert.Equal("Updated", Assert.Single(storage.ReadPoints(saved.Id)).Name);
             connected = false;
-            Assert.Throws<InvalidOperationException>(() => repository.Save(null, 240, 240, [Circle("New")]));
-            Assert.Throws<InvalidOperationException>(() => repository.Save(current, 240, 240, [Circle("Lost")]));
-            Assert.False(File.Exists(localPath));
+            Assert.ThrowsAny<InvalidOperationException>(() => repository.Save(current, 240, 240, [Circle("Lost")]));
+            Assert.Empty(Offline().Load());
         });
 }

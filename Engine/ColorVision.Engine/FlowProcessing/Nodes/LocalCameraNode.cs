@@ -298,7 +298,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 stopToken.ThrowIfCancellationRequested();
                 action.MasterValue(null, masterId, CameraMasterResultType);
                 if (parameters.AutoFocus != null)
-                    device.PublishLocalPreview(currentFrame, persistedResult, forceDisplay: false, databaseEndpoint: endpoint);
+                    device.PublishLocalPreview(currentFrame, persistedResult, forceDisplay: false);
                 FlowNodeTiming.Run("PublishResult", () => ResultMessageBus.Default.Publish(new ResultMessage(ResultRoutes.Camera, ResultKinds.Image,
                     device.Code, OperatorCode, action.SerialNumber, NodeID, ZIndex, new ResultReference(masterId, CameraMasterResultType),
                     persistedResult, databaseEndpoint: endpoint)));

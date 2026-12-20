@@ -16958,29 +16958,11 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 启动时按连接选择 的本地化字符串。
-        /// </summary>
-        public static string WorkstationSourceAutomatic {
-            get {
-                return ResourceManager.GetString("WorkstationSourceAutomatic", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 本地 SQLite 的本地化字符串。
         /// </summary>
         public static string WorkstationSourceLocal {
             get {
                 return ResourceManager.GetString("WorkstationSourceLocal", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 下次启动的工位配置来源 的本地化字符串。
-        /// </summary>
-        public static string WorkstationSourceNext {
-            get {
-                return ResourceManager.GetString("WorkstationSourceNext", resourceCulture);
             }
         }
         

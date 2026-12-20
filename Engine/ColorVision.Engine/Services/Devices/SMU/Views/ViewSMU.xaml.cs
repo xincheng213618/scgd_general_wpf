@@ -5,7 +5,6 @@ using ColorVision.Themes.Controls;
 using ColorVision.UI.Sorts;
 using ScottPlot;
 using ScottPlot.Plottables;
-using SqlSugar;
 using System;
 using System.Collections.ObjectModel;
 using System.Collections.Specialized;
@@ -372,7 +371,9 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
         {
             try
             {
-                using var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = MySqlControl.GetConnectionString(), DbType = DbType.MySql, IsAutoCloseConnection = true });
+                if (MySqlControl.GetInstance().ConnectedEndpoint is not { IsCurrent: true } endpoint)
+                    throw new InvalidOperationException(EngineLocalization.Get("数据库未连接，无法查询源表结果。"));
+                using var db = endpoint.CreateDbClient();
                 var points = db.Queryable<SMUResultModel>().ToList();
                 var pointDetails = Local.LocalSmuResultService.ReadDetails(db, false, points.Select(item => item.Id).ToArray());
                 var scans = db.Queryable<SmuScanModel>().ToList();

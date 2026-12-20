@@ -212,42 +212,28 @@ public sealed class SpectrumRawCalibrationTests
         {
             WpfTestHost.Invoke(() =>
             {
-                MySqlConnectedEndpoint? current = null;
-                MySqlConnectedEndpoint OpenEndpoint(string file) => new(candidate => ReferenceEquals(candidate, current),
+                var endpoint = new MySqlConnectedEndpoint(_ => true,
                     () => new SqlSugarClient(new ConnectionConfig
                     {
-                        ConnectionString = $"Data Source={Path.Combine(directory.FullName, file)};Pooling=False",
+                        ConnectionString = $"Data Source={Path.Combine(directory.FullName, "results.db")};Pooling=False",
                         DbType = DbType.Sqlite, IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute,
                     }));
-                var a = OpenEndpoint("a.db");
-                var b = OpenEndpoint("b.db");
-                current = a;
-                using var dbA = a.CreateDbClient();
-                using var dbB = b.CreateDbClient();
+                using var db = endpoint.CreateDbClient();
                 Type[] tables = [typeof(MeasureBatchModel), typeof(SpectumResultEntity), typeof(MeasureResultImgModel)];
-                dbA.CodeFirst.InitTables(tables);
-                dbB.CodeFirst.InitTables(tables);
+                db.CodeFirst.InitTables(tables);
 
                 var action = new CVStartCFC(directory.Name) { PersistResults = true };
                 using var resources = action.RuntimeResources;
-                var batchA = new MeasureBatchModel { Code = action.SerialNumber };
-                FlowMeasurementBatch.Insert(batchA, a).Bind(resources);
-                var batchB = new MeasureBatchModel { Code = action.SerialNumber };
-                _ = FlowMeasurementBatch.Insert(batchB, b);
-                Assert.Equal(batchA.Id, batchB.Id);
+                var batch = new MeasureBatchModel { Code = action.SerialNumber };
+                FlowMeasurementBatch.Insert(batch, endpoint).Bind(resources);
                 int spectrumLuminance = mirrored ? 255 : monochrome ? 210 : 120;
-                int spectrumId = dbA.Insertable(new SpectumResultEntity
+                int spectrumId = db.Insertable(new SpectumResultEntity
                 {
-                    BatchId = outcome == "foreign-batch" ? batchA.Id + 1 : batchA.Id,
+                    BatchId = outcome == "foreign-batch" ? batch.Id + 1 : batch.Id,
                     fx = monochrome ? null : .3f, fy = monochrome ? null : .4f, fPh = spectrumLuminance
                 }).ExecuteReturnIdentity();
-                int otherSpectrumId = dbB.Insertable(new SpectumResultEntity
-                {
-                    BatchId = batchB.Id, fx = .2f, fy = .3f, fPh = 240
-                }).ExecuteReturnIdentity();
-                Assert.Equal(spectrumId, otherSpectrumId);
                 if (outcome == "insert-error")
-                    dbA.Ado.ExecuteCommand("CREATE TRIGGER reject_image BEFORE INSERT ON t_scgd_measure_result_img BEGIN SELECT RAISE(ABORT, 'synthetic image insert failure'); END");
+                    db.Ado.ExecuteCommand("CREATE TRIGGER reject_image BEFORE INSERT ON t_scgd_measure_result_img BEGIN SELECT RAISE(ABORT, 'synthetic image insert failure'); END");
 
                 string path = Path.Combine(directory.FullName, "camera.cvraw");
                 using var raw = CreateRaw(monochrome);
@@ -296,13 +282,11 @@ public sealed class SpectrumRawCalibrationTests
                     if (message.SerialNumber == action.SerialNumber) messages.Add(message);
                 });
 
-                current = b;
-                Assert.False(a.IsCurrent);
                 if (outcome == "success")
                 {
                     execution.Execute();
                     _ = execution.Complete(action);
-                    MeasureResultImgModel stored = Assert.Single(dbA.Queryable<MeasureResultImgModel>().ToList());
+                    MeasureResultImgModel stored = Assert.Single(db.Queryable<MeasureResultImgModel>().ToList());
                     Assert.Equal(sourceImageId, frame.MasterId);
                     Assert.Same(originalCalibration, frame.ColorCalibration);
                     Assert.True(sibling.TryGetCurrentFrame(out var siblingFrame));
@@ -310,7 +294,7 @@ public sealed class SpectrumRawCalibrationTests
                     Assert.True(action.TryGetCurrentFrame(out var outputFrame));
                     Assert.NotEqual(frame.FrameId, outputFrame!.FrameId);
                     string resultPath = outputFrame.CvRawFilePath;
-                    Assert.Equal((batchA.Id, resultPath, stored.Id), (stored.BatchId, stored.RawFile, outputFrame.MasterId));
+                    Assert.Equal((batch.Id, resultPath, stored.Id), (stored.BatchId, stored.RawFile, outputFrame.MasterId));
                     SpectrumColorCorrection storedCorrection = ColorCalibrationSnapshot.Read(resultPath, raw)!.SpectrumCorrection!;
                     SpectrumColorCorrection outputCorrection = outputFrame.ColorCalibration!.SpectrumCorrection!;
                     if (monochrome)
@@ -351,19 +335,17 @@ public sealed class SpectrumRawCalibrationTests
                     Assert.Equal((ResultRoutes.Camera, ResultKinds.Image, stored.Id, (int)ViewResultAlgType.Calibration),
                         (notice.Route, notice.ResultKind, notice.Data.MasterId, notice.Data.MasterResultType));
                     Assert.Equal(stored.Id, Assert.IsType<MeasureResultImgModel>(notice.Attachment).Id);
-                    Assert.Same(a, notice.DatabaseEndpoint);
                 }
                 else
                 {
                     Exception error = Assert.ThrowsAny<Exception>(execution.Execute);
                     Assert.Contains(outcome == "foreign-batch" ? "光谱结果必须属于本次流程" : "synthetic image insert failure", error.ToString());
-                    Assert.Empty(dbA.Queryable<MeasureResultImgModel>().ToList());
+                    Assert.Empty(db.Queryable<MeasureResultImgModel>().ToList());
                     Assert.Empty(messages);
                     Assert.Equal(originalFile, File.ReadAllBytes(path));
                     Assert.Same(originalCalibration, frame.ColorCalibration);
                     Assert.Equal(sourceImageId, frame.MasterId);
                 }
-                Assert.Empty(dbB.Queryable<MeasureResultImgModel>().ToList());
             });
         }
         finally

@@ -65,8 +65,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             }
         }
         public MQTTCamera DService { get; set; }
-        internal bool OwnsResultDatabase(MySqlConnectedEndpoint? endpoint) => endpoint?.IsCurrent == true
-            && ReferenceEquals(ResultDatabaseEndpoint, endpoint);
         public RelayCommand FetchLatestTemperatureCommand { get; set; }
 
         public DisplayCameraConfig DisplayConfig => DisplayConfigManager.Instance.GetDisplayConfig<DisplayCameraConfig>(Config.Code);

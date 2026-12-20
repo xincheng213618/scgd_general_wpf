@@ -44,7 +44,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         private Guid? displayedFocusRoiSession;
         private int localPreviewResultId = -1;
         private DeviceCamera? localPreviewOwner;
-        private MySqlConnectedEndpoint? localPreviewEndpoint;
         private bool updatingLocalSelection;
         private ViewResultImage? capturePreservingViewport;
         private long _previewSelectionVersion;
@@ -324,7 +323,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
                     if (notice.ServiceOnly && !string.IsNullOrWhiteSpace(model.DeviceCode) && model.DeviceCode != notice.DeviceCode) continue;
                     await Dispatcher.InvokeAsync(() =>
                     {
-                        if (CanApplyResult(notice)) ShowResult(model, notice.Endpoint, notice.ServiceOnly);
+                        if (CanApplyResult(notice)) ShowResult(model, notice.ServiceOnly);
                     }).Task.ConfigureAwait(false);
                 }
                 catch (Exception error)
@@ -336,9 +335,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
 
         private bool CanApplyResult(ResultNotice notice) => CanApplyResult(notice.Owner, notice.ServiceOnly)
             && string.Equals(notice.DeviceCode, notice.Owner.Config.Code, StringComparison.Ordinal)
-            && (notice.Attachment == null
-                ? notice.MasterId > 0 && notice.Owner.OwnsResultDatabase(notice.Endpoint)
-                : notice.Endpoint == null || notice.Owner.OwnsResultDatabase(notice.Endpoint));
+            && (notice.Attachment != null || (notice.MasterId > 0 && notice.Endpoint?.IsCurrent == true));
 
         private readonly record struct ResultNotice(DeviceCamera Owner, string DeviceCode, int MasterId,
             MeasureResultImgModel? Attachment, bool ServiceOnly, MySqlConnectedEndpoint? Endpoint);
@@ -353,7 +350,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         }
 
         internal void ShowLocalResult(MeasureResultImgModel? model, LocalCameraPreview preview, bool forceDisplay, bool focusFrame,
-            MySqlConnectedEndpoint? databaseEndpoint = null, Guid? focusRoiSession = null)
+            Guid? focusRoiSession = null)
         {
             if (IsDisposed || !Device.ViewRegistration.IsVisible) return;
             bool keepVideo = Device.DisplayConfig.IsLocalVideoOpen;
@@ -361,7 +358,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             EnsureInitialized();
             localPreview = preview;
             localPreviewOwner = Device;
-            localPreviewEndpoint = databaseEndpoint;
             int resultId = model?.Id ?? -1;
             if (localPreviewResultId != resultId)
             {
@@ -374,7 +370,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             {
                 if (model != null)
                 {
-                    ShowResult(model, databaseEndpoint, fromRemoteCapture: false);
+                    ShowResult(model);
                     if (showPreview)
                         listView1.SelectedItem = ViewResults.FirstOrDefault(item => item.Id == model.Id);
                 }
@@ -397,19 +393,16 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             }
         }
 
-        public void ShowResult(MeasureResultImgModel model) => ShowResult(model, databaseEndpoint: null, fromRemoteCapture: false);
+        public void ShowResult(MeasureResultImgModel model) => ShowResult(model, fromRemoteCapture: false);
 
-        private void ShowResult(MeasureResultImgModel model, MySqlConnectedEndpoint? databaseEndpoint, bool fromRemoteCapture)
+        private void ShowResult(MeasureResultImgModel model, bool fromRemoteCapture)
         {
-            if (IsDisposed || !Device.ViewRegistration.IsVisible
-                || (databaseEndpoint != null && !Device.OwnsResultDatabase(databaseEndpoint))) return;
+            if (IsDisposed || !Device.ViewRegistration.IsVisible) return;
             EnsureInitialized();
 
             bool keepVideo = Device.DisplayConfig.IsLocalVideoOpen;
             bool hasImage = ImageView.ViewBitmapSource != null;
-            // A delayed persisted notification for an older capture must not replace the latest snapshot.
-            bool autoSelect = !keepVideo && Config.AutoRefreshView
-                && (fromRemoteCapture || !ReferenceEquals(databaseEndpoint, localPreviewEndpoint) || model.Id >= localPreviewResultId);
+            bool autoSelect = !keepVideo && Config.AutoRefreshView && (fromRemoteCapture || model.Id >= localPreviewResultId);
             bool previousSelectionUpdate = updatingLocalSelection;
             // History can evict the selected row before inserting its replacement.
             updatingLocalSelection = previousSelectionUpdate || keepVideo || autoSelect;
@@ -418,11 +411,11 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
                 ViewResultImage? previous = ViewResults.FirstOrDefault(item => item.Id == model.Id);
                 if (previous != null)
                 {
-                    if (previous.FileUrl == (model.FileUrl ?? string.Empty) && previous.IsRemoteCapture == fromRemoteCapture
-                        && ReferenceEquals(previous.DatabaseEndpoint, databaseEndpoint)) return;
+                    if (previous.DeviceCode == model.DeviceCode && previous.FileUrl == (model.FileUrl ?? string.Empty)
+                        && previous.IsRemoteCapture == fromRemoteCapture) return;
                     ViewResults.Remove(previous);
                 }
-                ViewResultImage result = CreateResultRow(model, databaseEndpoint, fromRemoteCapture);
+                ViewResultImage result = CreateResultRow(model, fromRemoteCapture);
                 ViewResults.Insert(0, result);
 
                 if (autoSelect && _viewResults.ContainsId(model.Id))
@@ -438,9 +431,9 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             finally { updatingLocalSelection = previousSelectionUpdate; }
         }
 
-        private ViewResultImage CreateResultRow(MeasureResultImgModel model, MySqlConnectedEndpoint? databaseEndpoint, bool fromRemoteCapture = false)
+        private ViewResultImage CreateResultRow(MeasureResultImgModel model, bool fromRemoteCapture = false)
         {
-            ViewResultImage result = new(model) { DatabaseEndpoint = databaseEndpoint, IsRemoteCapture = fromRemoteCapture };
+            ViewResultImage result = new(model) { IsRemoteCapture = fromRemoteCapture };
             result.OpenCVCIECommand = new RelayCommand(async _ =>
             {
                 Window? owner = Window.GetWindow(this);
@@ -454,7 +447,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
 
         private LocalCameraPreview? GetCachedResultPreview(ViewResultImage result) =>
             !IsDisposed && !result.IsRemoteCapture && localPreview is { } preview && result.Id == localPreviewResultId
-            && ReferenceEquals(Device, localPreviewOwner) && ReferenceEquals(result.DatabaseEndpoint, localPreviewEndpoint)
+            && ReferenceEquals(Device, localPreviewOwner)
             && (string.IsNullOrEmpty(result.DeviceCode) || string.Equals(result.DeviceCode, Device.Config.Code, StringComparison.Ordinal)) ? preview : null;
 
         private void Search_Click(object sender, RoutedEventArgs e)
@@ -467,7 +460,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             if (GetHistoryEndpoint() is not { } endpoint) return;
             List<MeasureResultImgModel> rows = _readHistory(endpoint);
             ViewResults.Clear();
-            _viewResults.QueryResults.AddRange(rows.Select(row => CreateResultRow(row, endpoint)));
+            _viewResults.QueryResults.AddRange(rows.Select(row => CreateResultRow(row)));
         }
 
         internal Func<Task> PrepareCaptureHistoryRefresh(MySqlConnectedEndpoint endpoint, Func<bool> canApply)
@@ -476,16 +469,16 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             DeviceCamera owner = Device;
             long resultsRevision = _historyRevision;
             long selectionRevision = _previewSelectionVersion;
-            bool OwnsHistory() => canApply() && CanApplyResult(owner, serviceOnly: true) && owner.OwnsResultDatabase(endpoint)
+            bool OwnsHistory() => canApply() && CanApplyResult(owner, serviceOnly: true)
                 && resultsRevision == _historyRevision && selectionRevision == _previewSelectionVersion;
             return async () =>
             {
-                if (!OwnsHistory()) return;
-                List<MeasureResultImgModel> rows = await Task.Run<List<MeasureResultImgModel>>(() => endpoint.IsCurrent ? _readHistory(endpoint) : []);
+                if (!OwnsHistory() || !endpoint.IsCurrent) return;
+                List<MeasureResultImgModel> rows = await Task.Run(() => _readHistory(endpoint));
                 if (!OwnsHistory()) return;
 
                 ViewResults.Clear();
-                _viewResults.QueryResults.AddRange(rows.Select(row => CreateResultRow(row, endpoint)));
+                _viewResults.QueryResults.AddRange(rows.Select(row => CreateResultRow(row)));
             };
         }
 
@@ -498,7 +491,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         {
             if (GetHistoryEndpoint() is not { } endpoint) return;
             using var db = endpoint.CreateDbClient();
-            GenericQuery<MeasureResultImgModel, ViewResultImage> genericQuery = new(db, _viewResults.QueryResults, row => CreateResultRow(row, endpoint));
+            GenericQuery<MeasureResultImgModel, ViewResultImage> genericQuery = new(db, _viewResults.QueryResults, row => CreateResultRow(row));
             GenericQueryWindow.ShowFor(genericQuery, new()
             {
                 Title = Properties.Resources.Camera,
@@ -508,8 +501,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
 
         private MySqlConnectedEndpoint? GetHistoryEndpoint()
         {
-            var endpoint = MySqlControl.GetInstance().ConnectedEndpoint;
-            if (endpoint?.IsCurrent == true) return endpoint;
+            if (Device.ResultDatabaseEndpoint is { IsCurrent: true } endpoint) return endpoint;
             MessageBox1.Show(Window.GetWindow(this), EngineLocalization.Get("数据库未连接，无法查询相机结果。"), "ColorVision");
             return null;
         }
@@ -560,7 +552,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             ViewResults.Clear();
             localPreview = null;
             localPreviewOwner = null;
-            localPreviewEndpoint = null;
             _pseudoColorRangePreference?.Dispose();
             if (ImageView != null)
             {

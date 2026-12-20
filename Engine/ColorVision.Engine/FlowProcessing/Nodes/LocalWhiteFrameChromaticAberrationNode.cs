@@ -216,7 +216,7 @@ public sealed class LocalWhiteFrameChromaticAberrationNode : LocalFlowNodeBase
                 RedIntoBlue = settings.RedIntoBlue, BlueIntoRed = settings.BlueIntoRed
             };
             RoiRect roi = LocalFindLuminousAreaNode.ResolveRoi(
-                captured.PoiTemplate.Length == 0 ? captured.SearchRegion : LocalPoiSearchRegionResolver.Load(captured.PoiTemplate, endpoint),
+                captured.PoiTemplate.Length == 0 ? captured.SearchRegion : LocalPoiSearchRegionResolver.Load(captured.PoiTemplate),
                 lease.Metadata.Width, lease.Metadata.Height);
             RectangleAlgorithmRoi? algorithmRoi = roi.Width == 0 ? null : new(roi.X, roi.Y, roi.Width, roi.Height);
 

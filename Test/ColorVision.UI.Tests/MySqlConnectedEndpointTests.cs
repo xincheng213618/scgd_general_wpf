@@ -1,6 +1,5 @@
 using ColorVision.Database;
 using ColorVision.Engine;
-using MySqlConnector;
 using System.IO;
 using System.Windows;
 
@@ -26,9 +25,9 @@ public sealed class MySqlConnectedEndpointTests
 
         var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         using var release = new ManualResetEventSlim();
-        Task<MySqlConnectionAttempt> older = control.ConnectCoreAsync(Config("synthetic_first"), (endpoint, _) =>
+        var config = new MySqlConfig { Host = "localhost", Database = "synthetic" };
+        Task<MySqlConnectionAttempt> older = control.ConnectCoreAsync(config, (_, _) =>
         {
-            Assert.Equal("synthetic_first", DatabaseName(endpoint));
             started.SetResult();
             if (!release.Wait(TestTimeout)) throw new TimeoutException();
             if (oldFails) throw new IOException("Synthetic connection failure.");
@@ -37,8 +36,7 @@ public sealed class MySqlConnectedEndpointTests
         try
         {
             await started.Task.WaitAsync(TestTimeout);
-            MySqlConnectionAttempt newer = await control.ConnectCoreAsync(Config("synthetic_next"), (endpoint, _) =>
-                Assert.Equal("synthetic_next", DatabaseName(endpoint))).WaitAsync(TestTimeout);
+            MySqlConnectionAttempt newer = await control.ConnectCoreAsync(config, (_, _) => { }).WaitAsync(TestTimeout);
             MySqlConnectedEndpoint current = Assert.IsType<MySqlConnectedEndpoint>(control.ConnectedEndpoint);
             release.Set();
             MySqlConnectionAttempt obsolete = await older.WaitAsync(TestTimeout);
@@ -56,13 +54,5 @@ public sealed class MySqlConnectedEndpointTests
             release.Set();
             await older.WaitAsync(TestTimeout);
         }
-    }
-
-    private static MySqlConfig Config(string database) => new() { Host = "localhost", Database = database };
-
-    private static string DatabaseName(MySqlConnectedEndpoint endpoint)
-    {
-        using var db = endpoint.CreateDbClient();
-        return new MySqlConnectionStringBuilder(db.CurrentConnectionConfig.ConnectionString).Database;
     }
 }

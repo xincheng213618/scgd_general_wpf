@@ -122,47 +122,38 @@ public sealed class LocalFlowTemplateStorageTests
     }
 
     [Fact]
-    public void LocalFlowCatalogueAndWritesStayLocalAfterReconnect()
+    public void LocalFlowCatalogueSupportsEditingAndCreation()
     {
         WithTemplates((storage, path) =>
         {
             var value = new FlowParam { Name = "本地" };
             storage.Save(value);
             TemplateFlow.Params.Add(new TemplateModel<FlowParam>("服务器", new FlowParam { Id = 8, Name = "服务器" }));
-            int attempts = 0;
-            bool connected = false;
-            var templates = new TemplateFlow(storage, () => connected, () => { attempts++; throw new IOException("Unavailable MySQL"); });
+            var templates = new TemplateFlow(storage, () => false);
             templates.Load();
             FlowParam loaded = Assert.Single(TemplateFlow.Params).Value;
             Assert.Equal(value.Id, loaded.Id);
             Assert.Contains("本地", templates.Title);
-            connected = true;
-            loaded.Name = "联网后保存";
+            loaded.Name = "编辑后保存";
             TemplateFlow.Save2DB(loaded);
-            Assert.Equal(0, attempts);
-            Assert.Equal("联网后保存", Open(path).Read(value.Id).Name);
+            Assert.Equal("编辑后保存", Open(path).Read(value.Id).Name);
             templates.Load();
-            Assert.Equal(0, attempts);
             Assert.Equal(value.Id, Assert.Single(TemplateFlow.Params).Id);
-            templates.Create("联网期间新建");
+            templates.Create("本地新建");
             Assert.Equal(2, Open(path).Load().Count);
         });
     }
 
     [Fact]
-    public void UnavailableServerCatalogueRetainsSelectionAndCannotCreateLocalFlows()
+    public void UnavailableServerCatalogueRetainsSelection()
     {
         WithTemplates((storage, path) =>
         {
             storage.Save(new FlowParam { Name = "本地同名" });
             var selected = new TemplateModel<FlowParam>("服务器", new FlowParam { Id = 5, Name = "服务器" });
             TemplateFlow.Params.Add(selected);
-            bool connected = true;
-            var templates = new TemplateFlow(storage, () => connected, () => throw new IOException("unavailable"));
+            var templates = new TemplateFlow(storage, () => true, () => throw new IOException("unavailable"));
             Assert.Throws<IOException>(templates.Load);
-            connected = false;
-            Assert.Throws<InvalidOperationException>(templates.Load);
-            Assert.Throws<InvalidOperationException>(() => templates.Create("错误位置"));
             Assert.Same(selected, Assert.Single(TemplateFlow.Params));
             Assert.Single(Open(path).Load());
         });

@@ -6,28 +6,25 @@ namespace ColorVision.UI.Tests;
 public sealed class MySqlResultCleanupTargetTests
 {
     [Fact]
-    public void CapturedTargetRetainsItsIdentityAndRejectsAllOperationsAfterReconnect()
+    public void DisconnectedCleanupTargetRejectsOperations()
     {
         MySqlConnectedEndpoint? current = null;
         int clientsCreated = 0;
-        MySqlConnectedEndpoint MakeEndpoint(string server, int port, string database) => new(
+        IDatabaseCleanupTargetProvider provider = new MySqlResultCleanupProvider(() => current);
+        Assert.Null(provider.CaptureCurrentTarget());
+        current = new MySqlConnectedEndpoint(
             endpoint => ReferenceEquals(endpoint, current),
             () =>
             {
                 clientsCreated++;
                 return new SqlSugarClient(new ConnectionConfig
                 {
-                    ConnectionString = $"Server={server};Port={port};Database={database};User ID=synthetic-user;Password=synthetic-password",
+                    ConnectionString = "Server=first.invalid;Port=3391;Database=result_a;User ID=synthetic-user;Password=synthetic-password",
                     DbType = DbType.MySql,
                     IsAutoCloseConnection = true,
                 });
             });
 
-        var first = MakeEndpoint("first.invalid", 3391, "result_a");
-        var second = MakeEndpoint("second.invalid", 3392, "result_b");
-        IDatabaseCleanupTargetProvider provider = new MySqlResultCleanupProvider(() => current);
-        Assert.Null(provider.CaptureCurrentTarget());
-        current = first;
         DatabaseCleanupTarget snapshot = Assert.IsType<DatabaseCleanupTarget>(provider.CaptureCurrentTarget());
         Assert.Contains("first.invalid:3391", snapshot.Description);
         Assert.Contains("result_a", snapshot.Description);
@@ -36,9 +33,8 @@ public sealed class MySqlResultCleanupTargetTests
         Assert.True(snapshot.IsCurrent);
         Assert.Equal(1, clientsCreated);
 
-        current = second;
+        current = null;
         Assert.False(snapshot.IsCurrent);
-        Assert.Contains("result_a", snapshot.Provider.Description);
         Assert.Throws<InvalidOperationException>(() => snapshot.Provider.LoadTables());
         Assert.Throws<InvalidOperationException>(() => snapshot.Provider.CleanupHistory(3));
         Assert.Throws<InvalidOperationException>(() => snapshot.Provider.CleanupAll());
@@ -49,11 +45,5 @@ public sealed class MySqlResultCleanupTargetTests
         Assert.Throws<InvalidOperationException>(() => ((IDatabaseCleanupMaintenanceProvider)snapshot.Provider)
             .ExecuteCleanupWithBackup(() => throw new Exception("Cleanup must never be called for a stale target.")));
         Assert.Equal(1, clientsCreated);
-
-        DatabaseCleanupTarget replacement = Assert.IsType<DatabaseCleanupTarget>(provider.CaptureCurrentTarget());
-        Assert.Contains("second.invalid:3392", replacement.Description);
-        Assert.Contains("result_b", replacement.Description);
-        Assert.True(replacement.IsCurrent);
-        Assert.Equal(2, clientsCreated);
     }
 }

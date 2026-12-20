@@ -1,8 +1,6 @@
 ﻿using ColorVision.Core;
 using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing.Nodes;
-using ColorVision.Engine.Services;
-using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.POI;
 using System.IO;
 using ColorVision.ImageEditor;
@@ -12,12 +10,8 @@ namespace ColorVision.UI.Tests;
 
 public sealed class LocalPoiSearchRegionTests
 {
-    internal static PoiTemplateStorage ServiceTemplates(string directory, MySqlConnectedEndpoint endpoint)
-    {
-        var workstation = new WorkstationConfigurationSelection(WorkstationConfigurationSource.MySql, endpoint.DatabaseTarget);
-        var source = new TemplateStorageSource(() => endpoint.IsCurrent, endpoint.CreateDbClient, workstation.OwnsDatabaseTarget);
-        return new PoiTemplateStorage(new LocalTemplateStore(Path.Combine(directory, "local.db")), source);
-    }
+    internal static PoiTemplateStorage ServiceTemplates(string directory, MySqlConnectedEndpoint endpoint) =>
+        new(new LocalTemplateStore(Path.Combine(directory, "local.db")), () => endpoint.IsCurrent, endpoint.CreateDbClient);
 
     [Theory]
     [InlineData(PoiShape.Rect, 1, (int)LocalLuminousAreaPoiTemplateShape.Rectangle)]
@@ -32,18 +26,17 @@ public sealed class LocalPoiSearchRegionTests
         for (int index = 0; index < count; index++)
             template.PoiPoints.Add(new PoiPoint { Name = $"PointInt{index + 1}", PointType = shape, PixWidth = 1, PixHeight = 1 });
         storage.Save(template);
-        var resultEndpoint = new MySqlConnectedEndpoint(_ => true, () => throw new Exception("Unexpected result database access"));
         LocalLuminousAreaCorner[] corners =
         [
             new() { X = 11.4f, Y = 21.4f }, new() { X = 50.4f, Y = 21.4f },
             new() { X = 50.4f, Y = 51.4f }, new() { X = 11.4f, Y = 51.4f }
         ];
         var writer = new LocalFindLuminousAreaNodeServices(storage);
-        Assert.Equal((LocalLuminousAreaPoiTemplateShape)expected, writer.UpdatePoiTemplate(" region ", corners, resultEndpoint));
+        Assert.Equal((LocalLuminousAreaPoiTemplateShape)expected, writer.UpdatePoiTemplate(" region ", corners));
         var region = new Int32Rect(11, 21, 40, 31);
-        Assert.Equal(region, new LocalFindCrossNodeServices(storage).LoadSearchRegionTemplate("region", resultEndpoint));
-        Assert.Equal(region, new LocalGridDistortionNodeServices(storage).LoadSearchRegionTemplate("region", null));
-        Assert.Equal(region, new LocalRgbCrossNodeServices(storage).LoadSearchRegionTemplate("region", resultEndpoint));
+        Assert.Equal(region, new LocalFindCrossNodeServices(storage).LoadSearchRegionTemplate("region"));
+        Assert.Equal(region, new LocalGridDistortionNodeServices(storage).LoadSearchRegionTemplate("region"));
+        Assert.Equal(region, new LocalRgbCrossNodeServices(storage).LoadSearchRegionTemplate("region"));
         var persisted = storage.ReadLocalByName("region");
         Assert.Equal(template.Id, persisted.Id);
         Assert.Equal(200, persisted.Width);
@@ -66,7 +59,7 @@ public sealed class LocalPoiSearchRegionTests
         var duplicate = new PoiParam { Name = template.Name, PoiPoints = [new PoiPoint { PointType = PoiShape.Quadrilateral }] };
         storage.Save(duplicate);
         LuminousAreaPoint[] corners = [new(1, 1), new(20, 1), new(20, 20), new(1, 20)];
-        void Write() => LocalLuminousAreaPoiTemplateUpdater.Update("region", corners, null, storage);
+        void Write() => LocalLuminousAreaPoiTemplateUpdater.Update("region", corners, storage);
         Assert.Contains("不唯一", Assert.Throws<InvalidOperationException>(Write).Message);
         Assert.Equal(2, storage.ReadPoints(template.Id).Single().PixWidth);
         storage.Delete(template.Id);

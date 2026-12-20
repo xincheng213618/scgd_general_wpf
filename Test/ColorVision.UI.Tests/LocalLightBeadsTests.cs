@@ -217,13 +217,13 @@ public sealed class LocalLightBeadsTests
     }
 
     [Fact]
-    public void PersistedImageFallbackUsesTheFlowDatabaseAfterReconnect()
+    public void PersistedImageFallbackUsesTheFlowDatabase()
     {
         const string serial = "led-persisted-input";
         string databasePath = Path.Combine(Path.GetTempPath(), $"cv-led-source-{Guid.NewGuid():N}.db");
-        string originalImage = Path.ChangeExtension(databasePath, ".cvraw");
+        string imagePath = Path.ChangeExtension(databasePath, ".cvraw");
         string connectionString = $"Data Source={databasePath};Pooling=False";
-        SqlSugarClient OpenOriginalDatabase() => new(new ConnectionConfig
+        SqlSugarClient OpenDatabase() => new(new ConnectionConfig
         {
             ConnectionString = connectionString, DbType = DbType.Sqlite,
             IsAutoCloseConnection = true, InitKeyType = InitKeyType.Attribute,
@@ -231,13 +231,13 @@ public sealed class LocalLightBeadsTests
 
         try
         {
-            using var db = OpenOriginalDatabase();
+            using var db = OpenDatabase();
             db.CodeFirst.InitTables<MeasureResultImgModel>();
-            int imageId = db.Insertable(new MeasureResultImgModel { BatchId = 1, FileUrl = originalImage }).ExecuteReturnIdentity();
-            var retired = new MySqlConnectedEndpoint(_ => false, OpenOriginalDatabase);
+            int imageId = db.Insertable(new MeasureResultImgModel { BatchId = 1, FileUrl = imagePath }).ExecuteReturnIdentity();
+            var endpoint = new MySqlConnectedEndpoint(_ => true, OpenDatabase);
             var action = new CVStartCFC(serial);
             using var resources = action.RuntimeResources;
-            new FlowMeasurementBatch(serial, 1, connectionString, Stopwatch.GetTimestamp(), retired).Bind(resources);
+            new FlowMeasurementBatch(serial, 1, connectionString, Stopwatch.GetTimestamp(), endpoint).Bind(resources);
             action.MasterValue(null, imageId, (int)CVCommCore.CVResultType.Camera_Img);
 
             using var execution = new ImagePathReaderNode().CreateCompatibilityExecution(new CVMQTTRequest
@@ -247,7 +247,7 @@ public sealed class LocalLightBeadsTests
             execution.Bind(action);
             execution.Execute();
 
-            Assert.Equal(originalImage, JObject.FromObject(execution.Complete(action)!).Value<string>("Path"));
+            Assert.Equal(imagePath, JObject.FromObject(execution.Complete(action)!).Value<string>("Path"));
         }
         finally
         {
@@ -280,7 +280,7 @@ public sealed class LocalLightBeadsTests
             using var db = OpenDatabase();
             db.CodeFirst.InitTables<MeasureResultImgModel>();
             int imageId = db.Insertable(new MeasureResultImgModel { BatchId = 1, FileUrl = imagePath }).ExecuteReturnIdentity();
-            var endpoint = new MySqlConnectedEndpoint(_ => false, OpenDatabase);
+            var endpoint = new MySqlConnectedEndpoint(_ => true, OpenDatabase);
             var action = new CVStartCFC(serial);
             using var resources = action.RuntimeResources;
             new FlowMeasurementBatch(serial, 1, connectionString, Stopwatch.GetTimestamp(), endpoint).Bind(resources);

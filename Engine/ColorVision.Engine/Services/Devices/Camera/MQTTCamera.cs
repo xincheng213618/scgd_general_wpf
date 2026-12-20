@@ -100,8 +100,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             bool OwnsCapture(bool beforeDispatch)
             {
                 var current = CaptureMqttRoute(pinConnection: true);
-                return CanPresentFeedback(owner, serviceOnly: true) && target.IsCurrent(owner)
-                    && (endpoint == null || owner.OwnsResultDatabase(endpoint))
+                return CanPresentFeedback(owner, serviceOnly: true) && target.IsCurrentResource(owner)
                     && route.HasSameDestination(current) && IsMqttRouteUsable(route)
                     && (!beforeDispatch || string.Equals(route.ServiceToken, current.ServiceToken, StringComparison.Ordinal));
             }

@@ -1,4 +1,3 @@
-using ColorVision.Database;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Algorithm;
 using ColorVision.Engine.Services.Devices.Camera;
@@ -23,7 +22,7 @@ internal static class RemoteDeviceFlowResult
     internal static void Register() => RemoteFlowResultTracking.BindRegisteredResult = CreateBinder(static () => ServiceManager.Current?.DeviceServices);
 
     internal static RemoteFlowResultBinder CreateBinder(Func<IEnumerable<DeviceService>?> getDevices) =>
-        (flow, request, sendTopic, replyTopic, matchesBroker) =>
+        (_, request, sendTopic, replyTopic, matchesBroker) =>
         {
             string deviceCode = request.DeviceCode;
             string eventName = request.EventName;
@@ -41,25 +40,20 @@ internal static class RemoteDeviceFlowResult
 
             // Legacy scans carry only V/I arrays. Channel, source and end value come from the command.
             if (request.Data is not SMUSweepParam { DeviceParam: { } sweep }) return null!;
-            var endpoint = smu.ResultDatabaseEndpoint;
-            if (FlowMeasurementBatch.TryGetBoundBatchEndpoint(flow, out MySqlConnectedEndpoint? batchEndpoint)
-                && !ReferenceEquals(endpoint, batchEndpoint)) return null!;
-
             var route = mqttSmu.CaptureMqttRoute(pinConnection: true);
             var target = smu.CaptureConfigurationTarget();
             var address = LocalSmuConnection.From(smu.Config);
             var channel = (SMUChannelType)sweep.Channel;
             var parameters = new MQTTSMU.ScanResultParameters(sweep.IsSourceV, sweep.EndValue);
             bool OwnsScan() => mqttSmu.OwnsRemoteDevice(smu) && ReferenceEquals(FindSource(), smu)
-                && (endpoint == null ? target.IsCurrentResource(smu) : target.IsCurrent(smu))
-                && ReferenceEquals(smu.ResultDatabaseEndpoint, endpoint) && LocalSmuConnection.From(smu.Config) == address
+                && target.IsCurrentResource(smu) && LocalSmuConnection.From(smu.Config) == address
                 && mqttSmu.IsMqttRouteUsable(route) && route.HasSameDestination(mqttSmu.CaptureMqttRoute(pinConnection: true));
 
             if (!OwnsScan()) return null!;
             return response =>
             {
                 if (matchesBroker(route.ConnectionOptions!) && (object?)response.Data is JObject data)
-                    mqttSmu.EnqueueResult(smu, "Scan", endpoint, data, OwnsScan, channel, persistedScan: false, parameters);
+                    mqttSmu.EnqueueResult(smu, "Scan", null, data, OwnsScan, channel, persistedScan: false, parameters);
             };
         };
 

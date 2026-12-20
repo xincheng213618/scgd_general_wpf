@@ -18,7 +18,6 @@ internal sealed class SpectrumColorMeasurementHistory
     private readonly DeviceSpectrum device;
     private readonly DeviceConfigurationTarget deviceTarget;
     private readonly MySqlConnectedEndpoint endpoint;
-    private readonly MySqlConnectedEndpoint? deviceEndpoint;
     private readonly ConfigSpectrum configuration;
     private readonly string deviceCode;
     private readonly SpectrumMeasurementFileRoots fileRoots;
@@ -27,7 +26,6 @@ internal sealed class SpectrumColorMeasurementHistory
     {
         this.device = device;
         this.endpoint = endpoint;
-        deviceEndpoint = device.ResultDatabaseEndpoint;
         deviceTarget = device.CaptureConfigurationTarget();
         configuration = device.Config;
         deviceCode = configuration.Code;
@@ -36,10 +34,7 @@ internal sealed class SpectrumColorMeasurementHistory
 
     internal static SpectrumColorMeasurementHistory Capture(DeviceSpectrum device)
     {
-        MySqlConnectedEndpoint? endpoint = SysResourceDao.IsLocalId(device.SysResourceModel.Id)
-            ? device.CaptureLocalSpectrumResultDatabase()
-            : device.ResultDatabaseEndpoint;
-        if (endpoint is not { IsCurrent: true })
+        if (device.ResultDatabaseEndpoint is not { IsCurrent: true } endpoint)
             throw new InvalidOperationException("所选光谱仪尚未绑定已连接的结果数据库，请重新选择设备。");
         var history = new SpectrumColorMeasurementHistory(device, endpoint);
         history.RequireCurrent();
@@ -48,7 +43,7 @@ internal sealed class SpectrumColorMeasurementHistory
 
     internal void RequireCurrent()
     {
-        if (!endpoint.IsCurrent || !ReferenceEquals(device.ResultDatabaseEndpoint, deviceEndpoint)
+        if (!endpoint.IsCurrent
             || !device.IsConfigurationTargetCurrent(deviceTarget) || !ReferenceEquals(device.Config, configuration)
             || !string.Equals(configuration.Code, deviceCode, StringComparison.Ordinal)
             || device.CaptureSpectrumMeasurementFileRoots() != fileRoots)

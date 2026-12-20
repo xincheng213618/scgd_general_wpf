@@ -62,7 +62,7 @@ namespace ColorVision.Engine.Templates
                 InitializeTemplatesAsync(cooperative: false).GetAwaiter().GetResult();
             MySqlControl.GetInstance().MySqlConnectChanged += (_, _) =>
             {
-                if (WorkstationConfiguration.UseLocal || WorkstationConfiguration.ConnectedEndpoint == null) return;
+                if (WorkstationConfiguration.UseLocal) return;
                 // Runtime reconnect consumers depend on template publication completing
                 // before the subsequent service-hierarchy event handlers run.
                 if (reloadTask is { IsCompleted: false }) reloadRequested = true;

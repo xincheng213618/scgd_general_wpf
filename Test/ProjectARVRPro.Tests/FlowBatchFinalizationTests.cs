@@ -149,15 +149,13 @@ public sealed class FlowBatchFinalizationTests
         });
 
     [Fact]
-    public async Task DeferredBatchOutcomeUsesTheOriginalDatabaseAndPreservesArchiveStatus()
+    public async Task DeferredBatchOutcomePreservesArchiveStatus()
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("ARVR-batch-database-");
         try
         {
             ConnectionConfig original = Database("original.db");
-            ConnectionConfig replacement = Database("replacement.db");
             int id = Seed(original, "original");
-            Assert.Equal(id, Seed(replacement, "replacement"));
             var batch = new MeasureBatchModel { Id = id, Code = "original", FlowStatus = FlowStatus.Completed, TotalTime = 75, Result = "original outcome" };
             var receipt = new ArvrFlowBatchReceipt(batch, () => new SqlSugarClient(original));
             var finalization = new FlowBatchFinalization();
@@ -166,13 +164,6 @@ public sealed class FlowBatchFinalizationTests
             MeasureBatchModel updated = Read(original, id);
             Assert.Equal(("original", "original outcome", FlowStatus.Completed, ArchiveStatus.Archived, 75),
                 (updated.Code, updated.Result, updated.FlowStatus, updated.ArchiveStatus, updated.TotalTime));
-            MeasureBatchModel untouched = Read(replacement, id);
-            Assert.Equal(("replacement", "replacement", FlowStatus.Ready), (untouched.Code, untouched.Result, untouched.FlowStatus));
-
-            var mismatchedReceipt = new ArvrFlowBatchReceipt(batch, () => new SqlSugarClient(replacement));
-            await Assert.ThrowsAsync<InvalidOperationException>(() => finalization.RunAsync(mismatchedReceipt.WriteOutcome));
-            untouched = Read(replacement, id);
-            Assert.Equal(("replacement", "replacement", FlowStatus.Ready), (untouched.Code, untouched.Result, untouched.FlowStatus));
 
             ConnectionConfig Database(string name) => new()
             {

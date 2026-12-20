@@ -666,13 +666,11 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             Dispatcher.VerifyAccess();
             DeviceSpectrum owner = Device;
             ObjectDisposedException.ThrowIf(_isDisposed || owner.IsDisposed, this);
-            var boundEndpoint = owner.ResultDatabaseEndpoint;
-            var endpoint = boundEndpoint ?? MySqlControl.GetInstance().ConnectedEndpoint;
-            if (endpoint is not { IsCurrent: true })
+            if (owner.ResultDatabaseEndpoint is not { IsCurrent: true } endpoint)
                 throw new InvalidOperationException(EngineLocalization.Get("数据库未连接，无法查询光谱结果。"));
             var ownerFileRoots = owner.CaptureSpectrumMeasurementFileRoots();
             var devices = (ServiceManager.Current?.DeviceServices.OfType<DeviceSpectrum>() ?? [])
-                .Where(device => !device.IsDisposed && ReferenceEquals(device.ResultDatabaseEndpoint, endpoint))
+                .Where(device => !device.IsDisposed)
                 .Append(owner).Distinct();
             var rootsByCode = devices.Where(device => !string.IsNullOrWhiteSpace(device.Code))
                 .GroupBy(device => device.Code, StringComparer.OrdinalIgnoreCase)
@@ -681,13 +679,13 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
                     group => ReferenceEquals(group.First(), owner) ? ownerFileRoots : group.First().CaptureSpectrumMeasurementFileRoots(),
                     StringComparer.OrdinalIgnoreCase);
             var sharedRoots = ownerFileRoots with { DataRoot = null, AllowWorkingDirectory = false };
-            return new(owner, endpoint, boundEndpoint, ReferenceEquals(owner.ViewRegistration?.Current, this), rootsByCode, sharedRoots);
+            return new(owner, endpoint, ReferenceEquals(owner.ViewRegistration?.Current, this), rootsByCode, sharedRoots);
         }
 
         private bool OwnsHistoryTarget(HistoryTarget target) => !_isDisposed && target.IsCurrent(Device)
             && (!target.Docked || ReferenceEquals(target.Owner.ViewRegistration.Current, this));
 
-        private sealed class HistoryTarget(DeviceSpectrum owner, MySqlConnectedEndpoint endpoint, MySqlConnectedEndpoint? boundEndpoint,
+        private sealed class HistoryTarget(DeviceSpectrum owner, MySqlConnectedEndpoint endpoint,
             bool docked, IReadOnlyDictionary<string, SpectrumMeasurementFileRoots> rootsByCode, SpectrumMeasurementFileRoots sharedRoots)
         {
             private readonly ConfigSpectrum configuration = owner.Config;
@@ -709,7 +707,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
                 && ReferenceEquals(owner.Config, configuration) && ReferenceEquals(owner.SysResourceModel, resource)
                 && resource.Id == resourceId && resource.Type == resourceType && resource.TenantId == tenantId && resource.Pid == parentId
                 && !resource.IsDelete && string.Equals(owner.Code, deviceCode, StringComparison.Ordinal)
-                && ReferenceEquals(owner.ResultDatabaseEndpoint, boundEndpoint) && endpoint.IsCurrent;
+                && endpoint.IsCurrent;
         }
 
         private CancellationToken BeginHistoryQuery()

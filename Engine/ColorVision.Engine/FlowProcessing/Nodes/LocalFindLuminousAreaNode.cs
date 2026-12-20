@@ -132,7 +132,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         MeasureResultImgModel? GetImageResult(int masterId, MySqlConnectedEndpoint? endpoint);
         LuminousAreaDetectionResult Detect(HImage image, RoiRect roi, double minimumConfidence);
         LuminousAreaDetectionResult DetectCurvedBoundary(HImage image, RoiRect roi);
-        LocalLuminousAreaPoiTemplateShape UpdatePoiTemplate(string templateName, IReadOnlyList<LocalLuminousAreaCorner> corners, MySqlConnectedEndpoint? endpoint);
+        LocalLuminousAreaPoiTemplateShape UpdatePoiTemplate(string templateName, IReadOnlyList<LocalLuminousAreaCorner> corners);
         int Persist(LocalFindLuminousAreaPersistenceRequest request);
         void Publish(LocalFindLuminousAreaPublishRequest request);
     }
@@ -154,12 +154,11 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
 
         public LocalLuminousAreaPoiTemplateShape UpdatePoiTemplate(
             string templateName,
-            IReadOnlyList<LocalLuminousAreaCorner> corners,
-            MySqlConnectedEndpoint? endpoint) =>
+            IReadOnlyList<LocalLuminousAreaCorner> corners) =>
             LocalLuminousAreaPoiTemplateUpdater.Update(
                 templateName,
                 corners.Select(corner => new LuminousAreaPoint(corner.X, corner.Y)).ToArray(),
-                endpoint, templateStorage);
+                templateStorage);
 
         public int Persist(LocalFindLuminousAreaPersistenceRequest request)
         {
@@ -487,7 +486,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
                 if (savePoiTemplateName != null)
                 {
                     LocalLuminousAreaCorner[] poiCorners = contour == null ? corners : CreateCorners(contour.EnclosingQuadrilateral);
-                    savePoiTemplateShape = FlowNodeTiming.Run("UpdatePoiTemplate", () => services.UpdatePoiTemplate(savePoiTemplateName, poiCorners, endpoint));
+                    savePoiTemplateShape = FlowNodeTiming.Run("UpdatePoiTemplate", () => services.UpdatePoiTemplate(savePoiTemplateName, poiCorners));
                 }
                 int masterId = FlowNodeTiming.Run("PersistResult", () => services.Persist(new LocalFindLuminousAreaPersistenceRequest
                 {

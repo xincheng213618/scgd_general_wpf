@@ -4595,8 +4595,6 @@
   </data>
   <data name="DeviceDataPathInvalid" xml:space="preserve"><value>请输入有效的完整路径，例如 D:\CVTest。</value></data>
   <data name="DeviceDataPathConfigure" xml:space="preserve"><value>配置路径</value></data>
-  <data name="WorkstationSourceNext" xml:space="preserve"><value>下次启动的工位配置来源</value></data>
-  <data name="WorkstationSourceAutomatic" xml:space="preserve"><value>启动时按连接选择</value></data>
   <data name="WorkstationSourceLocal" xml:space="preserve"><value>本地 SQLite</value></data>
   <data name="WorkstationSourceActive" xml:space="preserve"><value>本次配置来源：{0}</value></data>
   <data name="DeviceDataPathStale" xml:space="preserve"><value>设备列表或配置库已变更，请重新打开“设备配置”后重试。</value></data>
@@ -4764,7 +4762,6 @@
   <data name="部分校正资源或组导入失败，请查看失败项后重试。" xml:space="preserve"><value>部分校正资源或组导入失败，请查看失败项后重试。</value></data>
   <data name="光谱数据文件不存在：{0}" xml:space="preserve"><value>光谱数据文件不存在：{0}</value></data>
   <data name="本地光谱流程不支持 {0}。" xml:space="preserve"><value>本地光谱流程不支持 {0}。</value></data>
-  <data name="光谱仪与流程批次所属的结果库不一致，请重新启动流程。" xml:space="preserve"><value>光谱仪与流程批次所属的结果库不一致，请重新启动流程。</value></data>
   <data name="流程已停止，丢弃本地光谱结果。" xml:space="preserve"><value>流程已停止，丢弃本地光谱结果。</value></data>
   <data name="本地光谱仪未返回结果。" xml:space="preserve"><value>本地光谱仪未返回结果。</value></data>
   <data name="本地电机已解除使能，请先恢复使能再执行电机操作。" xml:space="preserve"><value>本地电机已解除使能，请先恢复使能再执行电机操作。</value></data>

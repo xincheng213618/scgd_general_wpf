@@ -87,25 +87,18 @@ public class LocalCameraResultTests
     [InlineData(false, true)]
     [InlineData(true, true)]
     [InlineData(true, false)]
-    public void LocalImageResultsKeepTheBoundDatabaseAndRespectNoWrite(bool calibration, bool persist) => StaTest.Run(() =>
+    public void LocalImageResultsRespectFlowPersistence(bool calibration, bool persist) => StaTest.Run(() =>
     {
         string directory = Directory.CreateTempSubdirectory("cv-local-image-result-").FullName;
-        string firstPath = Path.Combine(directory, "a.db"), secondPath = Path.Combine(directory, "b.db");
-        MySqlConnectedEndpoint? active = null;
-        MySqlConnectedEndpoint first = new(endpoint => ReferenceEquals(active, endpoint), () => Open(firstPath));
-        MySqlConnectedEndpoint second = new(endpoint => ReferenceEquals(active, endpoint), () => Open(secondPath));
+        string path = Path.Combine(directory, "results.db");
+        MySqlConnectedEndpoint connection = new(_ => true, () => Open(path));
         var action = new CVStartCFC("fixed-local-image") { PersistResults = persist };
         using var resources = action.RuntimeResources;
         try
         {
-            Prepare(first);
-            Prepare(second);
-            active = first;
-            var batchA = new MeasureBatchModel { Code = action.SerialNumber };
-            var batchB = new MeasureBatchModel { Code = action.SerialNumber };
-            FlowMeasurementBatch.Insert(batchA, first).Bind(resources);
-            _ = FlowMeasurementBatch.Insert(batchB, second);
-            Assert.Equal(batchA.Id, batchB.Id);
+            Prepare(connection);
+            var batch = new MeasureBatchModel { Code = action.SerialNumber };
+            FlowMeasurementBatch.Insert(batch, connection).Bind(resources);
 
             var frame = LocalFlowFrame.Allocate(new LocalFrameMetadata
             {
@@ -113,9 +106,6 @@ public class LocalCameraResultTests
                 PrimaryBufferKind = LocalFrameBufferKind.CvCie
             }, 0, sizeof(float));
             action.SetCurrentFrame(frame);
-            active = second;
-            Assert.False(first.IsCurrent);
-            Assert.Same(first, LocalFlowResultPersistence.ResolveEndpoint(action));
             if (calibration)
             {
                 List<ResultMessage> messages = [];
@@ -134,36 +124,32 @@ public class LocalCameraResultTests
                 Assert.NotSame(frame, outputFrame);
                 Assert.Equal(output.MasterId, outputFrame!.MasterId);
                 Assert.Equal(output.FrameId, outputFrame.FrameId.ToString("N"));
-                if (persist) Assert.Same(first, Assert.Single(messages).DatabaseEndpoint);
+                if (persist) Assert.Equal(output.MasterId, Assert.Single(messages).Data.MasterId);
                 else Assert.Empty(messages);
             }
             else
             {
                 var capture = new LocalCameraCaptureResult { Frame = frame, TotalTimeMs = 17 };
-                Assert.Throws<InvalidOperationException>(() => LocalCameraResultService.SaveFlowModel(action, 2, frame, capture, null, null, false, second));
-                MeasureResultImgModel result = LocalCameraResultService.SaveFlowModel(action, 2, frame, capture, null, null, false, first);
-                Assert.Equal((1, batchA.Id, 17), (result.Id, result.BatchId, result.TotalTime));
+                MeasureResultImgModel result = LocalCameraResultService.SaveFlowModel(action, 2, frame, capture, null, null, false, connection);
+                Assert.Equal((1, batch.Id, 17), (result.Id, result.BatchId, result.TotalTime));
             }
 
-            using var dbA = first.CreateDbClient();
-            using var dbB = second.CreateDbClient();
-            var resultsA = dbA.Queryable<MeasureResultImgModel>().ToList();
+            using var db = connection.CreateDbClient();
+            var results = db.Queryable<MeasureResultImgModel>().ToList();
             if (persist)
             {
-                MeasureResultImgModel row = Assert.Single(resultsA);
-                Assert.Equal(batchA.Id, row.BatchId);
+                MeasureResultImgModel row = Assert.Single(results);
+                Assert.Equal(batch.Id, row.BatchId);
                 Assert.Equal("synthetic-image-result", row.DeviceCode);
                 JObject parameters = JObject.Parse(row.Params!);
                 if (calibration) Assert.Equal("CIE", (string?)parameters["OutputBuffer"]);
                 else Assert.Equal(17, (int)parameters["Timing"]!["Total"]!);
             }
-            else Assert.Empty(resultsA);
-            Assert.Empty(dbB.Queryable<MeasureResultImgModel>().ToList());
+            else Assert.Empty(results);
         }
         finally
         {
-            File.Delete(firstPath);
-            File.Delete(secondPath);
+            File.Delete(path);
             Directory.Delete(directory);
         }
 
@@ -183,66 +169,48 @@ public class LocalCameraResultTests
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void PanelCapturePersistsBatchAndImageTogetherOnTheOriginalDatabase(bool rejectImage)
+    public void PanelCapturePersistsBatchAndImageTogether(bool rejectImage)
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-panel-capture-db-");
         try
         {
-            MySqlConnectedEndpoint? current = null;
-            MySqlConnectedEndpoint Endpoint(string fileName) => new(candidate => ReferenceEquals(candidate, current),
+            var commandEndpoint = new MySqlConnectedEndpoint(_ => true,
                 () => new SqlSugarClient(new ConnectionConfig
                 {
-                    ConnectionString = $"Data Source={Path.Combine(directory.FullName, fileName)};Pooling=False",
+                    ConnectionString = $"Data Source={Path.Combine(directory.FullName, "panel.db")};Pooling=False",
                     DbType = DbType.Sqlite, InitKeyType = InitKeyType.Attribute, IsAutoCloseConnection = true,
                 }));
-            var original = Endpoint("original.db");
-            var replacement = Endpoint("replacement.db");
-            using var originalDb = original.CreateDbClient();
-            using var replacementDb = replacement.CreateDbClient();
+            using var db = commandEndpoint.CreateDbClient();
             Type[] tables = [typeof(MeasureBatchModel), typeof(MeasureResultImgModel)];
-            originalDb.CodeFirst.InitTables(tables);
-            replacementDb.CodeFirst.InitTables(tables);
+            db.CodeFirst.InitTables(tables);
             const string serialNumber = "panel-capture";
-            const string replacementCamera = "different-camera";
-            int otherBatchId = replacementDb.Insertable(new MeasureBatchModel { Code = serialNumber, Name = "untouched batch" })
-                .ExecuteReturnIdentity();
-            int otherImageId = replacementDb.Insertable(new MeasureResultImgModel { BatchId = otherBatchId, DeviceCode = replacementCamera })
-                .ExecuteReturnIdentity();
             if (rejectImage)
-                originalDb.Ado.ExecuteCommand("CREATE TRIGGER reject_image BEFORE INSERT ON t_scgd_measure_result_img BEGIN SELECT RAISE(ABORT, 'synthetic panel image failure'); END");
+                db.Ado.ExecuteCommand("CREATE TRIGGER reject_image BEFORE INSERT ON t_scgd_measure_result_img BEGIN SELECT RAISE(ABORT, 'synthetic panel image failure'); END");
 
-            current = original;
-            MySqlConnectedEndpoint commandEndpoint = current;
             using var frame = LocalFlowFrame.Allocate(new LocalFrameMetadata
             {
                 Width = 2, Height = 1, SourceBpp = 8, Channels = 1, DeviceCode = "panel-camera",
                 PrimaryBufferKind = LocalFrameBufferKind.CvRaw,
             }, 2, 0);
             var capture = new LocalCameraCaptureResult { Frame = frame, TotalTimeMs = 63 };
-            current = replacement;
-            Assert.False(commandEndpoint.IsCurrent);
 
             if (rejectImage)
             {
                 Exception error = Assert.ThrowsAny<Exception>(() => LocalCameraResultService.SaveInteractiveModel(
                     commandEndpoint, serialNumber, capture, null, null, false));
                 Assert.Contains("synthetic panel image failure", error.ToString());
-                Assert.Empty(originalDb.Queryable<MeasureBatchModel>().ToList());
-                Assert.Empty(originalDb.Queryable<MeasureResultImgModel>().ToList());
+                Assert.Empty(db.Queryable<MeasureBatchModel>().ToList());
+                Assert.Empty(db.Queryable<MeasureResultImgModel>().ToList());
             }
             else
             {
                 MeasureResultImgModel result = LocalCameraResultService.SaveInteractiveModel(commandEndpoint, serialNumber, capture, null, null, false);
-                MeasureBatchModel batch = Assert.Single(originalDb.Queryable<MeasureBatchModel>().ToList());
-                MeasureResultImgModel image = Assert.Single(originalDb.Queryable<MeasureResultImgModel>().ToList());
-                Assert.Equal(otherBatchId, batch.Id);
-                Assert.Equal(otherImageId, image.Id);
+                MeasureBatchModel batch = Assert.Single(db.Queryable<MeasureBatchModel>().ToList());
+                MeasureResultImgModel image = Assert.Single(db.Queryable<MeasureResultImgModel>().ToList());
                 Assert.Equal((serialNumber, serialNumber, ArchiveStatus.NotArchived), (batch.Code, batch.Name, batch.ArchiveStatus));
                 Assert.Equal((result.Id, batch.Id, "panel-camera", 63), (image.Id, image.BatchId, image.DeviceCode, image.TotalTime));
                 Assert.Equal(-1, image.ZIndex);
             }
-            Assert.Equal("untouched batch", Assert.Single(replacementDb.Queryable<MeasureBatchModel>().ToList()).Name);
-            Assert.Equal(replacementCamera, Assert.Single(replacementDb.Queryable<MeasureResultImgModel>().ToList()).DeviceCode);
             Assert.Equal(-1, frame.MasterId);
         }
         finally

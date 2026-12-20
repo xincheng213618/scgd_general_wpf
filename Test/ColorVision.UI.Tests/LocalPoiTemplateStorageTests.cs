@@ -90,7 +90,7 @@ public sealed class LocalPoiTemplateStorageTests
         var selected = Assert.Single(storage.Load());
 
         LuminousAreaPoint[] corners = [new(11, 21), new(50, 21), new(50, 51), new(11, 51)];
-        LocalLuminousAreaPoiTemplateUpdater.Update(value.Name, corners, null, storage);
+        LocalLuminousAreaPoiTemplateUpdater.Update(value.Name, corners, storage);
         var updated = local.ReadByName("poi", value.Name);
         selected.Name = "重命名区域";
         storage.SaveMetadata(selected);
@@ -176,15 +176,12 @@ public sealed class LocalPoiTemplateStorageTests
     }
 
     [Fact]
-    public void LocalCatalogueAndNewPoiWritesStayLocalAfterReconnect()
+    public void OfflineCatalogueEditsAndCreatesPoi()
     {
         string path = NewPath();
         var value = Sample();
         Offline(path).Save(value);
-        int attempts = 0;
-        bool connected = false;
-        var storage = new PoiTemplateStorage(new LocalTemplateStore(path), () => connected, () => { attempts++; throw new IOException("unexpected database read"); });
-        connected = true;
+        var storage = Offline(path);
         var reopened = Assert.Single(storage.Load());
         Assert.True(storage.IsLocal);
         reopened.PoiPoints[0].PixX = 108.5;
@@ -192,7 +189,6 @@ public sealed class LocalPoiTemplateStorageTests
         storage.Save(Sample());
         Assert.Equal(108.5, storage.ReadPoints(value.Id)[0].PixX);
         Assert.Equal(2, storage.Load().Count);
-        Assert.Equal(0, attempts);
     }
 
     [Fact]
@@ -205,14 +201,9 @@ public sealed class LocalPoiTemplateStorageTests
         server.Id = 1;
         server.Name = "服务器模板";
         server.DetailsLoaded = true;
-        bool connected = true;
-        var storage = new PoiTemplateStorage(new LocalTemplateStore(path), () => connected, () => throw new IOException("Disconnected"));
+        var storage = new PoiTemplateStorage(new LocalTemplateStore(path), () => true, () => throw new IOException("Disconnected"));
         Assert.Throws<IOException>(() => storage.Load());
         Assert.Throws<IOException>(() => storage.Save(server));
-        connected = false;
-        Assert.Throws<InvalidOperationException>(() => storage.Save(server));
-        Assert.Throws<InvalidOperationException>(() => storage.Save(Sample()));
-        Assert.False(storage.IsLocal);
         Assert.Equal(1, server.Id);
         Assert.Equal(local.Name, Assert.Single(Offline(path).Load()).Name);
     }

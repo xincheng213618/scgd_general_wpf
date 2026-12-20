@@ -7095,8 +7095,6 @@ Continue investigating with the original error below.</value></data>
   </data>
   <data name="DeviceDataPathInvalid" xml:space="preserve"><value>Enter a valid full path, such as D:\CVTest.</value></data>
   <data name="DeviceDataPathConfigure" xml:space="preserve"><value>Configure Path</value></data>
-  <data name="WorkstationSourceNext" xml:space="preserve"><value>Workstation configuration on next start</value></data>
-  <data name="WorkstationSourceAutomatic" xml:space="preserve"><value>Use connection at startup</value></data>
   <data name="WorkstationSourceLocal" xml:space="preserve"><value>Local SQLite</value></data>
   <data name="WorkstationSourceActive" xml:space="preserve"><value>Current source: {0}</value></data>
   <data name="DeviceDataPathStale" xml:space="preserve"><value>The device list or configuration database has changed. Reopen Device Configuration and try again.</value></data>
@@ -7264,7 +7262,6 @@ Continue investigating with the original error below.</value></data>
   <data name="部分校正资源或组导入失败，请查看失败项后重试。" xml:space="preserve"><value>Some calibration resources or groups could not be imported. Review the failed items and try again.</value></data>
   <data name="光谱数据文件不存在：{0}" xml:space="preserve"><value>Spectral data file not found: {0}</value></data>
   <data name="本地光谱流程不支持 {0}。" xml:space="preserve"><value>Local spectrum workflows do not support {0}.</value></data>
-  <data name="光谱仪与流程批次所属的结果库不一致，请重新启动流程。" xml:space="preserve"><value>The spectrometer and the flow batch use different result databases. Restart the flow.</value></data>
   <data name="流程已停止，丢弃本地光谱结果。" xml:space="preserve"><value>The flow stopped. The local spectrum result was discarded.</value></data>
   <data name="本地光谱仪未返回结果。" xml:space="preserve"><value>The local spectrometer returned no result.</value></data>
   <data name="本地电机已解除使能，请先恢复使能再执行电机操作。" xml:space="preserve"><value>The local motor is disabled. Enable it before operating the motor.</value></data>

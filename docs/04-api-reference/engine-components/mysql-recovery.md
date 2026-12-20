@@ -86,7 +86,7 @@ SQL 还原和重置后的资源回写均不批量改写流程节点标识。恢�
 
 `SynchronizeInstalledServiceConfigs` 从 `ServiceConfig.Instance` 取注册中心、x64主服务、dev主服务的路径，按顺序定位各自 `cfg/MySql.config`。未配置路径或文件不存在只记录并跳过，不创建文件；已有文件解析/写入异常向上传播，之前写过的文件不回滚。返回列表只统计本次调用了 `UpdateConfigFile` 并正常返回的路径，不是三个服务配置齐全的证明。
 
-`UpdateConfigFile` 要求已有 `configuration/appSettings`，仅更新已存在的、大小写精确为 `Host`、`Port`、`User`、`Password`、`Database` 的add项，其它项保留。它不补缺失键；空appSettings、缺部分键也可以保存并算一次更新。保存直接写原文件，没有临时文件替换或自动备份。不能从“更新1个文件”推出连接参数完整、所有服务已切库或写入失败时原文件完整。
+`UpdateConfigFile` 要求已有 `configuration/appSettings`，仅更新已存在的、大小写精确为 `Host`、`Port`、`User`、`Password`、`Database` 的add项，其它项保留。它不补缺失键；空appSettings、缺部分键也可以保存并算一次更新。保存直接写原文件，没有临时文件替换或自动备份。不能从“更新1个文件”推出连接参数完整、所有服务已加载配置或写入失败时原文件完整。
 
 这里同步的是服务XML配置，不是模板迁移，也不负责保存应用设置或重载数据库连接。实际内容含凭据，不要把原文件或未经脱敏的日志写入文档/诊断回答。插件的其它MQTT/WinService配置同步仍归插件专题，不由本接口覆盖。
 

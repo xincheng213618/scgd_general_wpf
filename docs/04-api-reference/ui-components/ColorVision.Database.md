@@ -16,7 +16,7 @@ related: ["ui.database-query", "ui.sqlite-storage", "engine.database-maintenance
 
 POI 的 `PoiTemplateStorage` 按本次工位来源读写 MySQL 或本地 SQLite，不主动调用 `MySqlControl.Connect()`。ImageView 底部模板下拉框的右键菜单提供保存、编辑、管理和刷新。管理器打开时选中当前模板，标题和下拉框提示标识当前存储。新建、编辑、重命名、复制、删除、排序和 `.cfg` 导入导出均走该存储入口。文件导入及导出不要求宿主 Solution 初始化。
 
-POI 本地 ID 使用小于 -1 的值，-1 保留为空模板；MySQL ID 保持正数，两库同名模板独立，不自动同步。本地工位即使 MySQL 恢复也继续读写 SQLite。MySQL 工位读写失败会报错，恢复原连接后重新打开模板可继续编辑。服务器保存失败不会创建本地副本。流程按其所属存储保存，服务器流程断线时保留失败，不自动生成本地副本；其本地管理、STN 导入与运行限制见流程模板主题。其他 DAO、服务算法和 MySQL 表结构保持原有契约。
+POI 本地 ID 使用小于 -1 的值，-1 保留为空模板；MySQL ID 保持正数，两库同名模板独立，不自动同步。MySQL 工位读写失败会报错，恢复原连接后重新打开模板可继续编辑。服务器保存失败不会创建本地副本。流程按其所属存储保存，服务器流程断线时保留失败，不自动生成本地副本；其本地管理、STN 导入与运行限制见流程模板主题。其他 DAO、服务算法和 MySQL 表结构保持原有契约。
 
 `DatabaseCleanupWindow` 虽使用同一命名空间，源码实际属于 Engine，是独立的[多数据源维护宿主](../engine-components/database-maintenance.md)。
 
@@ -32,7 +32,7 @@ POI 本地 ID 使用小于 -1 的值，-1 保留为空模板；MySQL ID 保持�
 
 ## MySQL 连接配置与副作用
 
-连接来源是 `MySqlSetting.Instance.MySqlConfig`（通过 `ConfigService` 管理），只保留当前一份配置，主机、端口、账号、密码和数据库名均可编辑。旧配置中的 `MySqlConfigs` 列表不读取、不迁移，重新保存的当前设置不再包含该列表；当前连接及其加密密码继续保留。软件配置的保存与重载见[配置契约](./configuration.md)。修改配置不会自动重建所有业务模块已持有的连接，需核对各自的连接生命周期。
+连接来源是 `MySqlSetting.Instance.MySqlConfig`（通过 `ConfigService` 管理），只保留当前一份配置，主机、端口、账号、密码和数据库名均可编辑。旧配置中的 `MySqlConfigs` 列表不读取、不迁移，重新保存的当前设置不再包含该列表；当前连接及其加密密码继续保留。软件配置的保存与重载见[配置契约](./configuration.md)。
 
 `MySqlControl.GetConnectionString` 使用配置中的 Host/Port/UserName/UserPwd/Database，统一 `utf8mb4`，默认连接超时 1 秒，测试连接使用 2 秒；这不是查询执行超时。当前字符串明确 `SSL Mode=None`、开启连接池及本地 infile 选项，不能宣传成默认加密连接。配置保存使用 `IConfigSecure` 的密码加解密钩子，不是外部凭据保险库，连接字符串和配置导出仍应视为敏感数据。
 
@@ -42,9 +42,9 @@ POI 本地 ID 使用小于 -1 的值，-1 保留为空模板；MySQL ID 保持�
 
 - `TestConnect(config)` 真实联网打开连接，再用参数化查询检查库是否存在；成功不验证全部表权限或业务读写，也不会调用全局 local_infile 修改。
 - `Connect()` 在界面线程固定本次目标，后台打开连接并查询 `@@global.local_infile`，为 0 时尝试 `SET GLOBAL local_infile = 1`。它需要额外权限，可能改变服务端全局设置并触发宿主装配，执行须有相应授权。
-- `MySqlConnect` 编辑独立草稿。测试使用草稿快照，确认才写回当前配置并关窗，连接验证在后台完成。服务管理器另外管理安装维护所需的 root 凭据。
+- `MySqlConnect` 编辑独立草稿。测试使用草稿，确认后保存设置。服务管理器另外管理安装维护所需的 root 凭据。
 
-`IsConnect` 和 `ConnectedEndpoint` 由最新连接请求发布。新请求开始时旧连接对象立即失去当前资格，较早请求的迟到成功或失败均被丢弃。`ConnectedEndpoint.CreateDbClient()` 始终使用固定目标，持有旧对象的调用者在查询前与提交结果前检查 `IsCurrent`。`GetConnectionString()` 仍读取当前编辑配置，供使用该配置的入口创建连接。业务 DAO 和直接创建的 client 仍须分别核对连接门禁。
+`IsConnect` 和 `ConnectedEndpoint` 由最新连接请求发布。新请求开始时旧连接对象立即失去当前资格，较早请求的迟到成功或失败均被丢弃。`ConnectedEndpoint.CreateDbClient()` 始终使用固定目标，持有旧对象的调用者在查询前与提交结果前检查 `IsCurrent`。`GetConnectionString()` 使用 `MySqlControl.Config`。业务 DAO 和直接创建的 client 仍须分别核对连接门禁。
 
 “初始化表”按 `IInitTables` 实体逐表补齐或创建结构，一张表失败后继续其它表并汇总失败；不会在启动时自动执行。该入口使用独立 client。当 SqlSugar 在 MySQL 5.7 上为时间列发出 `ALTER COLUMN ... SET DEFAULT (CURRENT_TIMESTAMP)` 时，从列元数据保留时间精度、可空性、注释和 `ON UPDATE`，通过 `MODIFY COLUMN ... DEFAULT CURRENT_TIMESTAMP` 设置默认值。旧库出现 `version` 等缺列时，可在确认目标库和备份后手动执行初始化表，再验证对应的采集和入库操作。
 

@@ -47,7 +47,7 @@ ColorVision 没有一个覆盖软件设置、设备资源、流程模板、消�
 | ARVR 结果 | `ApplicationData/ColorVision/Config/ProjectARVRPro.db` |
 | Spectrum 结果 | `ApplicationData/Spectromer/Config/Spectrum.db`；`Spectromer` 是代码中的实际拼写 |
 
-MQTT/Flow 的 `SqliteDbPath` 是 `DirectoryPath` 加固定文件名的只读属性；Socket、Spectrum、ARVR 的同名静态属性则可被替换。修改已初始化的对象路径还要核对其持有连接和初始化状态，不能当成在线切库协议。MySQL 则由 `MySqlControl` 使用当前 `MySqlConfig` 的服务器、端口和数据库名建立连接，不是本地 `.db` 文件。
+MQTT/Flow 的 `SqliteDbPath` 是 `DirectoryPath` 加固定文件名的只读属性；Socket、Spectrum、ARVR 的同名静态属性则可被替换。修改已初始化的对象路径还要核对其持有连接和初始化状态。MySQL 则由 `MySqlControl` 使用当前 `MySqlConfig` 的服务器、端口和数据库名建立连接，不是本地 `.db` 文件。
 
 通过所属业务页面和实际配置定位各数据库；连接、DAO 与旧插件兼容的边界见[数据库基础契约](../../04-api-reference/ui-components/ColorVision.Database.md)。
 
@@ -73,6 +73,6 @@ MQTT/Flow 的 `SqliteDbPath` 是 `DirectoryPath` 加固定文件名的只读属�
 
 另一个[数据库维护窗口](../../04-api-reference/engine-components/database-maintenance.md)以 provider 组织表统计、按月清理、备份和迁移；统计不是删除预览，关闭不取消后台维护。MySQL 的结果表白名单、历史删除与整表截断、SQL 备份及部分失败边界见 [MySQL 结果维护](../../04-api-reference/engine-components/mysql-maintenance.md)。
 
-需要加载SQL备份、重置数据库或确认服务切库时，进入 [MySQL恢复与资源保留](../../04-api-reference/engine-components/mysql-recovery.md)：恢复失败可能发生在导入之后，资源迁移备份不包含历史结果，不能替代完整备份与验收。
+需要加载SQL备份、重置数据库或核对服务连接配置时，进入 [MySQL恢复与资源保留](../../04-api-reference/engine-components/mysql-recovery.md)：恢复失败可能发生在导入之后，资源迁移备份不包含历史结果，不能替代完整备份与验收。
 
 跨 MySQL、SQLite、文件和外部协议的迁移、写入中断和恢复按各自阶段验收。

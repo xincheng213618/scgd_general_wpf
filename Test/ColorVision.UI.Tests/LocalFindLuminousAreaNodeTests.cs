@@ -24,23 +24,24 @@ namespace ColorVision.UI.Tests;
 public sealed class LocalFindLuminousAreaNodeTests
 {
     [Fact]
-    public void LuminousTemplateAndResultDetailsStayWithTheBatchDatabase()
+    public void LuminousAreaUpdatesPoiAndPersistsResultDetails()
     {
         using var files = new FusionFixture();
-        MySqlConnectedEndpoint? current = null;
-        var original = new MySqlConnectedEndpoint(candidate => ReferenceEquals(candidate, current), () => Open("original.db"), new("TEST", 3306, "original"));
-        var replacement = new MySqlConnectedEndpoint(candidate => ReferenceEquals(candidate, current), () => Open("replacement.db"), new("TEST", 3306, "replacement"));
-        current = original;
-        Init(original);
-        Init(replacement);
-        var action = new CVStartCFC("same-code");
+        var endpoint = new MySqlConnectedEndpoint(_ => true, () => new SqlSugarClient(new ConnectionConfig
+        {
+            DbType = DbType.Sqlite, ConnectionString = $"Data Source={Path.Combine(files.Directory, "area.db")};Pooling=False",
+            InitKeyType = InitKeyType.Attribute, IsAutoCloseConnection = true,
+        }), new("TEST", 3306, "area"));
+        using var db = endpoint.CreateDbClient();
+        db.CodeFirst.InitTables<MeasureBatchModel>();
+        db.CodeFirst.InitTables<AlgResultMasterModel>();
+        db.CodeFirst.InitTables<AlgResultLightAreaModel>();
+        SeedNamedPoi(db, 30);
+        var action = new CVStartCFC("luminous-area");
         var batch = new MeasureBatchModel { Code = action.SerialNumber };
-        FlowMeasurementBatch.Insert(batch, original).Bind(action.RuntimeResources);
-        using (var second = replacement.CreateDbClient())
-            Assert.Equal(batch.Id, second.Insertable(new MeasureBatchModel { Code = action.SerialNumber }).ExecuteReturnIdentity());
+        FlowMeasurementBatch.Insert(batch, endpoint).Bind(action.RuntimeResources);
 
-        var templates = LocalPoiSearchRegionTests.ServiceTemplates(files.Directory, original);
-        current = replacement;
+        var templates = LocalPoiSearchRegionTests.ServiceTemplates(files.Directory, endpoint);
         LocalLuminousAreaCorner[] corners =
         [
             new() { Name = "LT", X = 4, Y = 5 }, new() { Name = "RT", X = 24, Y = 5 },
@@ -50,83 +51,49 @@ public sealed class LocalFindLuminousAreaNodeTests
         try
         {
             var services = new LocalFindLuminousAreaNodeServices(templates);
-            Assert.Equal(LocalLuminousAreaPoiTemplateShape.LeftTopRectangle, services.UpdatePoiTemplate("same-template", corners, original));
-            Assert.Equal(new Int32Rect(4, 5, 21, 16), LocalPoiSearchRegionResolver.Load("same-template", original, templates));
-            Assert.Equal(new Int32Rect(30, 30, 3, 4), LocalPoiSearchRegionResolver.Load("same-template", replacement, LocalPoiSearchRegionTests.ServiceTemplates(files.Directory, replacement)));
+            Assert.Equal(LocalLuminousAreaPoiTemplateShape.LeftTopRectangle, services.UpdatePoiTemplate("same-template", corners));
+            Assert.Equal(new Int32Rect(4, 5, 21, 16), LocalPoiSearchRegionResolver.Load("same-template", templates));
 
             int masterId = services.Persist(new LocalFindLuminousAreaPersistenceRequest
             {
-                Action = action, Algorithm = "RobustV2", DatabaseEndpoint = original, Parameters = new { }, Corners = corners,
+                Action = action, Algorithm = "RobustV2", DatabaseEndpoint = endpoint, Parameters = new { }, Corners = corners,
             });
-            using var first = original.CreateDbClient();
-            var master = Assert.Single(first.Queryable<AlgResultMasterModel>().ToList());
+            var master = Assert.Single(db.Queryable<AlgResultMasterModel>().ToList());
             Assert.Equal(masterId, master.Id);
             Assert.Equal(batch.Id, master.BatchId);
-            using var second = replacement.CreateDbClient();
-            Assert.Empty(second.Queryable<AlgResultMasterModel>().ToList());
-            master.DatabaseEndpoint = original;
+            master.DatabaseEndpoint = endpoint;
             var result = new ViewResultAlg(master, action.SerialNumber);
             new ViewHandleLocalFindLuminousArea().Load(null!, result);
             Assert.Equal(4, result.ViewResults.Count);
         }
         finally { action.RuntimeResources.Dispose(); }
-
-        SqlSugarClient Open(string name) => new(new ConnectionConfig
-        {
-            DbType = DbType.Sqlite, ConnectionString = $"Data Source={Path.Combine(files.Directory, name)};Pooling=False",
-            InitKeyType = InitKeyType.Attribute, IsAutoCloseConnection = true,
-        });
-
-        static void Init(MySqlConnectedEndpoint endpoint)
-        {
-            using var db = endpoint.CreateDbClient();
-            db.CodeFirst.InitTables<MeasureBatchModel>();
-            db.CodeFirst.InitTables<AlgResultMasterModel>();
-            db.CodeFirst.InitTables<AlgResultLightAreaModel>();
-            SeedNamedPoi(db, 30);
-        }
     }
 
-    [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
-    public void NamedPoiWithoutAMatchingBatchUsesOnlyTheAvailableWorkstationDatabase(bool hasForeignBatch)
+    [Fact]
+    public void NamedPoiWithoutABatchReadsAndUpdatesTheTemplate()
     {
         using var files = new FusionFixture();
-        MySqlConnectedEndpoint? current = null;
-        MySqlConnectedEndpoint Endpoint(string name) => new(candidate => ReferenceEquals(candidate, current), () =>
-            new SqlSugarClient(new ConnectionConfig
-            {
-                DbType = DbType.Sqlite, ConnectionString = $"Data Source={Path.Combine(files.Directory, name)};Pooling=False",
-                InitKeyType = InitKeyType.Attribute, IsAutoCloseConnection = true,
-            }), new("TEST", 3306, name));
-        var config = Endpoint("config.db");
-        var other = Endpoint("other.db");
-        current = config;
+        var config = new MySqlConnectedEndpoint(_ => true, () => new SqlSugarClient(new ConnectionConfig
+        {
+            DbType = DbType.Sqlite, ConnectionString = $"Data Source={Path.Combine(files.Directory, "config.db")};Pooling=False",
+            InitKeyType = InitKeyType.Attribute, IsAutoCloseConnection = true,
+        }), new("TEST", 3306, "config"));
         var templates = LocalPoiSearchRegionTests.ServiceTemplates(files.Directory, config);
         var services = new LocalFindLuminousAreaNodeServices(templates);
         using var configDb = config.CreateDbClient();
-        using var otherDb = other.CreateDbClient();
         SeedNamedPoi(configDb, 15);
-        SeedNamedPoi(otherDb, 30);
-        var batch = hasForeignBatch ? other : null;
         LocalLuminousAreaCorner[] corners =
         [
             new() { X = 5, Y = 6 }, new() { X = 25, Y = 6 },
             new() { X = 25, Y = 16 }, new() { X = 5, Y = 16 },
         ];
-        Int32Rect Read() => LocalPoiSearchRegionResolver.Load("same-template", batch, templates);
-        void Write() => services.UpdatePoiTemplate("same-template", corners, batch);
+        Int32Rect Read() => LocalPoiSearchRegionResolver.Load("same-template", templates);
+        void Write() => services.UpdatePoiTemplate("same-template", corners);
 
         Assert.Equal(new Int32Rect(15, 30, 3, 4), Read());
         Write();
         Assert.Equal(new Int32Rect(5, 6, 21, 11), Read());
         Assert.Equal(5, configDb.Queryable<PoiDetailModel>().Single().PixX);
-
-        current = other;
-        Assert.Contains("原 MySQL 连接不可用", Assert.Throws<InvalidOperationException>(() => Read()).Message);
-        Assert.Contains("原 MySQL 连接不可用", Assert.Throws<InvalidOperationException>(Write).Message);
-        Assert.Equal(30, otherDb.Queryable<PoiDetailModel>().Single().PixX);
     }
 
     private static void SeedNamedPoi(SqlSugarClient db, int x)
@@ -1399,8 +1366,7 @@ public sealed class LocalFindLuminousAreaNodeTests
 
         public LocalLuminousAreaPoiTemplateShape UpdatePoiTemplate(
             string templateName,
-            IReadOnlyList<LocalLuminousAreaCorner> corners,
-            MySqlConnectedEndpoint? endpoint)
+            IReadOnlyList<LocalLuminousAreaCorner> corners)
         {
             UpdatePoiTemplateCount++;
             return UpdatePoiTemplateHandler(templateName, corners);

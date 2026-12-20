@@ -77,30 +77,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
 
     public class GroupResource : ServiceFileBase, IEditable
     {
-        public static void LoadgroupResource(GroupResource groupResource)
-        {
-            List<SysResourceModel> sysResourceModels = SysResourceDao.Instance.GetGroupResourceItems(groupResource.SysResourceModel.Id);
-            foreach (var sysResourceModel in sysResourceModels)
-            {
-                if (sysResourceModel.Type == (int)ServiceTypes.Group)
-                {
-                    GroupResource groupResource1 = new(sysResourceModel);
-                    LoadgroupResource(groupResource1);
-                    groupResource.AddChild(groupResource);
-                }
-                else if (CalibrationSlotDefinitions.IsCalibrationType(sysResourceModel.Type))
-                {
-                    CalibrationResource calibrationResource = CalibrationResource.EnsureInstance(sysResourceModel);
-                    groupResource.AddChild(calibrationResource);
-                }
-                else
-                {
-                    ServiceBase calibrationResource = new(sysResourceModel);
-                    groupResource.AddChild(calibrationResource);
-                }
-            }
-            groupResource.SetCalibrationResource();
-        }
+        public static void LoadgroupResource(GroupResource groupResource) => PhyCameraManager.LoadGroupResource(groupResource);
 
         public static GroupResource? AddGroupResource(PhyCamera deviceService, string Name)
         {
