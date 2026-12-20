@@ -87,11 +87,18 @@ public sealed class InitTableEntityMappingTests
         AssertColumn<AlgResultMasterModel>("i_result", typeof(float?));
         AssertColumn<AlgResultMasterModel>("v_result", typeof(float?));
         AssertColumn<AlgResultMasterModel>("version", typeof(string), expectedLength: 16);
-        AssertColumn<MeasureResultImgModel>("i_result", typeof(float?));
-        AssertColumn<MeasureResultImgModel>("v_result", typeof(float?));
-        AssertColumn<MeasureResultImgModel>("file_url", typeof(string), expectedLength: 2048);
+        AssertColumn<MeasureResultImgSchema>("i_result", typeof(float?));
+        AssertColumn<MeasureResultImgSchema>("v_result", typeof(float?));
+        AssertColumn<MeasureResultImgSchema>("file_url", typeof(string), expectedLength: 2048);
         AssertColumn<SmuScanModel>("channel", typeof(SMUChannelType), "tinyint", 1);
         AssertColumn<SpectumResultEntity>("nd_port", typeof(int?), "tinyint", 2);
+    }
+
+    [Fact]
+    public void MySqlImageTableInitializationDisablesDroppingUnmappedColumns()
+    {
+        using var db = MySqlTableInitializer.CreateInitializationClient("Database=unused;");
+        Assert.True(db.EntityMaintenance.GetEntityInfo<MeasureResultImgSchema>().IsDisabledDelete);
     }
 
     private static void AssertColumn<TEntity>(string columnName, Type propertyType, string? expectedDataType = null, int? expectedLength = null)

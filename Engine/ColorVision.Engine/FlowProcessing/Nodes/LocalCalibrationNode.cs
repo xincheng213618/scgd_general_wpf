@@ -267,7 +267,6 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             {
                 BatchId = batchId,
                 ZIndex = ZIndex,
-                NDPort = -1,
                 Params = JsonConvert.SerializeObject(new
                 {
                     SourceFrameId = execution.SourceFrameId,

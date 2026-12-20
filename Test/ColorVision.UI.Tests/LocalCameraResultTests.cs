@@ -24,66 +24,6 @@ namespace ColorVision.UI.Tests;
 public class LocalCameraResultTests
 {
     [Theory]
-    [InlineData(1054, "nd_port", true)]
-    [InlineData(1054, "smu_data_id", true)]
-    [InlineData(1054, "img.I_RESULT", true)]
-    [InlineData(1054, "t_scgd_measure_result_img.v_result", true)]
-    [InlineData(1054, "other_smu_data_id", false)]
-    [InlineData(1060, "smu_data_id", false)]
-    public void LegacyCameraRepairOnlyHandlesKnownMissingColumns(int number, string column, bool expected)
-    {
-        Assert.Equal(expected, MeasureImgResultDao.IsLegacyColumnError(number, $"Unknown column '{column}' in 'field list'"));
-    }
-
-    [Theory]
-    [InlineData(false, true, true)]
-    [InlineData(true, true, true)]
-    [InlineData(true, false, true)]
-    [InlineData(true, true, false)]
-    public void LegacyCameraRepairConfirmsOnceAndOnlyAddsMissingColumns(bool hasNd, bool approve, bool stayConnected)
-    {
-        bool current = true;
-        List<string> commands = [];
-        var endpoint = new MySqlConnectedEndpoint(_ => current, () =>
-        {
-            var db = new SqlSugarClient(new ConnectionConfig { DbType = DbType.Sqlite, ConnectionString = "Data Source=:memory:" });
-            db.Aop.OnExecutingChangeSql = (sql, parameters) =>
-            {
-                commands.Add(sql);
-                // Supply SHOW COLUMNS rows and capture the MySQL ALTER without running it on SQLite.
-                string query = sql.StartsWith("SHOW", StringComparison.Ordinal)
-                    ? "SELECT 'id' AS Field" + (hasNd ? " UNION ALL SELECT 'ND_PORT'" : "")
-                    : "SELECT 1";
-                return new(query, parameters);
-            };
-            return db;
-        });
-
-        List<string> prompts = [];
-        bool repaired = MeasureImgResultDao.RepairLegacyColumns(endpoint, columns =>
-        {
-            prompts.Add(columns);
-            current = stayConnected;
-            return approve;
-        });
-
-        Assert.Equal((hasNd ? "" : "nd_port、") + "smu_data_id、i_result、v_result", Assert.Single(prompts));
-        Assert.Equal(approve && stayConnected, repaired);
-        Assert.Equal("SHOW COLUMNS FROM `t_scgd_measure_result_img`", commands[0]);
-        if (!repaired)
-        {
-            Assert.Single(commands);
-            return;
-        }
-        string alter = Assert.Single(commands.Skip(1));
-        Assert.StartsWith("ALTER TABLE `t_scgd_measure_result_img` ", alter);
-        Assert.Equal(!hasNd, alter.Contains("ADD COLUMN `nd_port` TINYINT(2) NULL", StringComparison.Ordinal));
-        Assert.Contains("ADD COLUMN `smu_data_id` INT NULL", alter);
-        Assert.Contains("ADD COLUMN `i_result` FLOAT NULL", alter);
-        Assert.Contains("ADD COLUMN `v_result` FLOAT NULL", alter);
-    }
-
-    [Theory]
     [InlineData(false, true)]
     [InlineData(true, true)]
     [InlineData(true, false)]
@@ -141,6 +81,10 @@ public class LocalCameraResultTests
                 MeasureResultImgModel row = Assert.Single(results);
                 Assert.Equal(batch.Id, row.BatchId);
                 Assert.Equal("synthetic-image-result", row.DeviceCode);
+                Assert.Equal(1, db.Ado.GetInt("""
+                    SELECT COUNT(*) FROM t_scgd_measure_result_img
+                    WHERE nd_port IS NULL AND smu_data_id IS NULL AND i_result IS NULL AND v_result IS NULL
+                    """));
                 JObject parameters = JObject.Parse(row.Params!);
                 if (calibration) Assert.Equal("CIE", (string?)parameters["OutputBuffer"]);
                 else Assert.Equal(17, (int)parameters["Timing"]!["Total"]!);
@@ -162,14 +106,14 @@ public class LocalCameraResultTests
         static void Prepare(MySqlConnectedEndpoint endpoint)
         {
             using var db = endpoint.CreateDbClient();
-            db.CodeFirst.InitTables(typeof(MeasureBatchModel), typeof(MeasureResultImgModel));
+            db.CodeFirst.InitTables(typeof(MeasureBatchModel), typeof(MeasureResultImgSchema));
         }
     });
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void PanelCapturePersistsBatchAndImageTogether(bool rejectImage)
+    public void PanelCapturePersistsBatchAndImageTogetherOnVersion3Schema(bool rejectImage)
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-panel-capture-db-");
         try
@@ -181,8 +125,15 @@ public class LocalCameraResultTests
                     DbType = DbType.Sqlite, InitKeyType = InitKeyType.Attribute, IsAutoCloseConnection = true,
                 }));
             using var db = commandEndpoint.CreateDbClient();
-            Type[] tables = [typeof(MeasureBatchModel), typeof(MeasureResultImgModel)];
-            db.CodeFirst.InitTables(tables);
+            db.CodeFirst.InitTables<MeasureBatchModel>();
+            // Use the original 3.x column set independently of the current ORM mapping.
+            db.Ado.ExecuteCommand("""
+                CREATE TABLE t_scgd_measure_result_img (
+                    id INTEGER PRIMARY KEY AUTOINCREMENT, batch_id INTEGER, z_index INTEGER, params TEXT,
+                    raw_file TEXT, file_url TEXT, file_type INTEGER, file_data TEXT, result_code INTEGER,
+                    result TEXT, total_time INTEGER, device_code TEXT, create_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
+                )
+                """);
             const string serialNumber = "panel-capture";
             if (rejectImage)
                 db.Ado.ExecuteCommand("CREATE TRIGGER reject_image BEFORE INSERT ON t_scgd_measure_result_img BEGIN SELECT RAISE(ABORT, 'synthetic panel image failure'); END");
@@ -210,7 +161,9 @@ public class LocalCameraResultTests
                 Assert.Equal((serialNumber, serialNumber, ArchiveStatus.NotArchived), (batch.Code, batch.Name, batch.ArchiveStatus));
                 Assert.Equal((result.Id, batch.Id, "panel-camera", 63), (image.Id, image.BatchId, image.DeviceCode, image.TotalTime));
                 Assert.Equal(-1, image.ZIndex);
+                Assert.Equal("panel-camera", MeasureImgResultDao.ReadResult(commandEndpoint, result.Id)?.DeviceCode);
             }
+            Assert.Equal(13, db.Ado.GetInt("SELECT COUNT(*) FROM pragma_table_info('t_scgd_measure_result_img')"));
             Assert.Equal(-1, frame.MasterId);
         }
         finally

@@ -48,7 +48,11 @@ POI 本地 ID 使用小于 -1 的值，-1 保留为空模板；MySQL ID 保持�
 
 “初始化表”按 `IInitTables` 实体逐表补齐或创建结构，一张表失败后继续其它表并汇总失败；不会在启动时自动执行。该入口使用独立 client。当 SqlSugar 在 MySQL 5.7 上为时间列发出 `ALTER COLUMN ... SET DEFAULT (CURRENT_TIMESTAMP)` 时，从列元数据保留时间精度、可空性、注释和 `ON UPDATE`，通过 `MODIFY COLUMN ... DEFAULT CURRENT_TIMESTAMP` 设置默认值。旧库出现 `version` 等缺列时，可在确认目标库和备份后手动执行初始化表，再验证对应的采集和入库操作。
 
-相机普通历史查询或图像结果读写遇到 ND 或 SMU 缺列错误时，客户端一起检查 `t_scgd_measure_result_img` 的 `nd_port`、`smu_data_id`、`i_result` 和 `v_result`。弹窗列出数据库名和实际缺少的列。确认后只在原连接仍有效时补齐这些可空列，保留已有列和数据，再重试原操作一次。交互取图保存先回滚失败的批次事务，修复后再重新写入批次和图像记录。选择否时保留原报错。
+相机、校正和流程通过 `MeasureResultImgModel` 读写 `t_scgd_measure_result_img` 的 3.x 公共列。即使库中已有 `nd_port`、`smu_data_id`、`i_result`、`v_result`，本地取图也不写这四列。取图和历史查询不触发补列或重试。相机和校正的高级查询不提供这四项筛选。交互取图仍在同一事务内写入批次和图像记录。
+
+本地图片输入和景深融合的结果 `params` 不写 `NDPort = -1` 占位值。原始文件的采集元数据与设备滤轮控制独立保留。
+
+手动“初始化表”使用 `MeasureResultImgSchema`，为配套服务创建或补齐上述四个可空列，并保留图像表中未映射的列。服务端按图像 ID 校正时可能使用数据库中的 ND 档位。升级客户端无需删除已有列或重置数据库。算法主表和光谱结果表仍有各自的字段要求。
 
 ## 业务 DAO 与批 SQL
 

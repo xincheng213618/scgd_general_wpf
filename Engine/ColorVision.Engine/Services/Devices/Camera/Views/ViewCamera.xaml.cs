@@ -476,9 +476,11 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             };
         }
 
-        private static List<MeasureResultImgModel> ReadConnectedHistory(MySqlConnectedEndpoint endpoint) =>
-            MeasureImgResultDao.ExecuteWithLegacyColumnRepair(endpoint, db => db.Queryable<MeasureResultImgModel>()
-                .OrderBy(row => row.Id, OrderByType.Desc).Take(ViewConfigBase.RecentQueryCount).ToList());
+        private static List<MeasureResultImgModel> ReadConnectedHistory(MySqlConnectedEndpoint endpoint)
+        {
+            using var db = endpoint.CreateDbClient();
+            return db.Queryable<MeasureResultImgModel>().OrderBy(row => row.Id, OrderByType.Desc).Take(ViewConfigBase.RecentQueryCount).ToList();
+        }
 
 
         private void Search1_Click(object sender, RoutedEventArgs e)

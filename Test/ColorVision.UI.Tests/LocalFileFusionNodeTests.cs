@@ -83,6 +83,7 @@ public sealed class LocalFileFusionNodeTests
             Assert.Equal(result.ImageFilePath, services.Model.FileUrl);
             Assert.Equal(17, services.Model.BatchId);
             JObject parameters = JObject.Parse(services.Model.Params!);
+            Assert.Null(parameters.Property("NDPort"));
             Assert.Equal(services.Files, parameters["InputFiles"]!.ToObject<string[]>());
             Assert.Equal("CPU", parameters.Value<string>("ActualMode"));
             // Output in a child directory never enters the next folder snapshot.
