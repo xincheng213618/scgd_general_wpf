@@ -5,7 +5,6 @@ ColorVision is a Windows WPF inspection platform. Use PowerShell from the reposi
 ## Scope and decisions
 
 - Read and apply each `AGENTS.md` from the repository root down to each target directory. Resolve conflicts in favor of the closest file. Preserve unrelated work in the checkout.
-- You may commit completed, verified work locally without a separate request. Prefer a dedicated commit for a feature retirement or refactor so it can be reverted independently. Exclude unrelated changes, including staged work from other sessions.
 - Tag, push or publish only on explicit request. Deleting data, operating hardware and accessing credentials require task authorization. Command examples grant no permissions.
 - Protect credentials. Before recursive deletes or moves, verify the resolved absolute path and use `-LiteralPath`.
 - Preserve measurement semantics, algorithm decisions, device behavior and customer protocols during optimization and refactoring. State cross-module or protocol impact before editing, and confirm unrequested contract or protocol changes first. For requested behavior changes, describe the difference and how you verified it.
