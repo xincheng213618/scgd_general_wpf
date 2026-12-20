@@ -4,10 +4,10 @@ ColorVision is a Windows WPF inspection platform. Use PowerShell from the reposi
 
 ## Scope and decisions
 
-- Read and apply each `AGENTS.md` from the repository root down to the target directory. Resolve conflicts in favor of the closest file. Preserve unrelated work in the checkout.
+- Read and apply each `AGENTS.md` from the repository root down to each target directory. Resolve conflicts in favor of the closest file. Preserve unrelated work in the checkout.
 - Publishing, deleting data, operating hardware and accessing credentials require task authorization. Commit, tag or push only on explicit request. Command examples grant no permissions.
 - Protect credentials. Before recursive deletes or moves, verify the resolved absolute path and use `-LiteralPath`.
-- Preserve measurement semantics, algorithm decisions, device behavior and customer protocols during optimization and refactoring. Explain cross-module or protocol impact before editing. For requested behavior changes, describe the difference and how you verified it.
+- Preserve measurement semantics, algorithm decisions, device behavior and customer protocols during optimization and refactoring. State cross-module or protocol impact before editing, and confirm unrequested contract or protocol changes first. For requested behavior changes, describe the difference and how you verified it.
 
 ## Project knowledge
 
@@ -17,7 +17,7 @@ ColorVision is a Windows WPF inspection platform. Use PowerShell from the reposi
 
 ## Architecture and compatibility
 
-- Never let tests dictate production architecture. Module boundaries, dependency direction and APIs must have a production rationale independent of tests. Never add or retain abstractions, injection points, wider visibility, protocol fields, state or branches solely for testing.
+- Never let tests dictate production architecture. Module boundaries, dependency direction and APIs must have a production rationale independent of tests. Never add or retain abstractions, injection points, wider type or member visibility, protocol fields, state or branches solely for testing.
 - Devices and services belong in `Engine/ColorVision.Engine/Services/`, algorithm templates in `Engine/ColorVision.Engine/Templates/` and flow primitives in `Engine/FlowEngineLib/`. Keep UI access to Engine behind existing abstractions. Use PropertyGrid metadata where supported.
 - Engine history uses `IViewResult` and `IResultHandleBase` via `ResultHandleRegistry`. Unified local algorithms emit neutral Geometry/Overlay artifacts without Engine DAOs or handlers. `AlgorithmOverlayRenderer` renders overlays and `AlgorithmOverlayManager` manages their lifecycle. Keep customer judgments, exports and protocol fields in `Projects/` and shared drawing in `UI/ColorVision.ImageEditor/Draw/`. See `docs/04-api-reference/engine-components/result-handoff-chain.md`.
 - Preserve project and package runtime dependencies, including `DLL/scgd_internal_dll/` and `OpenCvSharp5.runtime.win`. Use `CopyToOutputDirectory` for runtime assets as needed. `CVCommCore.*` and `MQTTMessageLib.*` compile into `cvColorVision.dll`. Retain matching standalone DLLs for plugins referencing those assembly identities. See `docs/04-api-reference/engine-components/cvColorVision.md`.
