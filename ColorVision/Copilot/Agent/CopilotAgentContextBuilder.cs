@@ -649,13 +649,6 @@ namespace ColorVision.Copilot
                 return $" (target menu: {toolInput.Query})";
             }
 
-            if (string.Equals(toolName, CopilotSharedAgentToolNames.CreateFlow, StringComparison.OrdinalIgnoreCase))
-            {
-                return string.IsNullOrWhiteSpace(toolInput.Query)
-                    ? " (generated flow name)"
-                    : $" (flow name: {toolInput.Query})";
-            }
-
             if (!string.IsNullOrWhiteSpace(toolInput.Query))
                 return $" (query: {toolInput.Query})";
 

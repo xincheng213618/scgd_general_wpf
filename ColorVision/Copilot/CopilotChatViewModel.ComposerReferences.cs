@@ -130,18 +130,18 @@ namespace ColorVision.Copilot
 
         public string ComposerReferenceHeader =>
             _currentCodexConfigOptions.ConfiguredMentionsV2Enabled
-                ? "@ 关联 Skill、模板、菜单或文件"
+                ? "@ 关联 Skill、菜单或文件"
                 : "@ 关联文件 · mentions_v2 已关闭";
 
         public string ComposerReferenceMenuHeader =>
             _currentCodexConfigOptions.ConfiguredMentionsV2Enabled
-                ? "关联 Skill、模板、菜单或文件（@）"
+                ? "关联 Skill、菜单或文件（@）"
                 : "关联文件（@ · mentions_v2 已关闭）";
 
         public string ComposerReferenceMenuToolTip =>
             _currentCodexConfigOptions.ConfiguredMentionsV2Enabled
                 ? LocalizedText.Get("在当前光标位置插入 @ 并打开统一关联候选。")
-                : LocalizedText.Get("在当前光标位置插入 @ 并打开旧版文件候选；features.mentions_v2=false 不列出 Skill、模板或菜单。");
+                : LocalizedText.Get("在当前光标位置插入 @ 并打开旧版文件候选；features.mentions_v2=false 不列出 Skill 或菜单。");
 
         public CopilotComposerReferenceItem? SelectedComposerReference
         {

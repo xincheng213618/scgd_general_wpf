@@ -2103,8 +2103,8 @@
   <data name="图片像素解析" xml:space="preserve">
     <value>图片像素解析</value>
   </data>
-  <data name="在当前光标位置插入 @ 并打开旧版文件候选；features.mentions_v2=false 不列出 Skill、模板或菜单。" xml:space="preserve">
-    <value>在当前光标位置插入 @ 并打开旧版文件候选；features.mentions_v2=false 不列出 Skill、模板或菜单。</value>
+  <data name="在当前光标位置插入 @ 并打开旧版文件候选；features.mentions_v2=false 不列出 Skill 或菜单。" xml:space="preserve">
+    <value>在当前光标位置插入 @ 并打开旧版文件候选；features.mentions_v2=false 不列出 Skill 或菜单。</value>
   </data>
   <data name="在当前光标位置插入 @ 并打开统一关联候选。" xml:space="preserve">
     <value>在当前光标位置插入 @ 并打开统一关联候选。</value>

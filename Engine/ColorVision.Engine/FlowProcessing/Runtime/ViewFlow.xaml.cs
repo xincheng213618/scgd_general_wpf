@@ -3,7 +3,6 @@
 using ColorVision.Common.MVVM;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.FlowProcessing.Editor;
-using ColorVision.Engine.FlowProcessing.Integration;
 using ColorVision.Engine.FlowProcessing.PostProcess;
 using ColorVision.Engine.Services.RC;
 using ColorVision.Engine.Templates;
@@ -977,12 +976,10 @@ namespace ColorVision.Engine.FlowProcessing
                 {
                     InitializeRuntimeSelection();
                     DockViewManager.GetInstance().ActiveViewChanged += OnActiveViewChanged;
-                    FlowEngineManager.Copilot.PublishContext();
                 };
                 this.Unloaded += (s, e) =>
                 {
                     DockViewManager.GetInstance().ActiveViewChanged -= OnActiveViewChanged;
-                    CopilotLiveContextRegistry.Clear(CopilotFlowAgentExtension.SourceId);
                 };
             }
             else
@@ -1024,7 +1021,6 @@ namespace ColorVision.Engine.FlowProcessing
         {
             if (activeView == this)
             {
-                FlowEngineManager.Copilot.PublishContext();
                 EditorCanvas.RefreshNodePropertyPanel();
                 return;
             }
@@ -1033,7 +1029,6 @@ namespace ColorVision.Engine.FlowProcessing
             // If activeView is null it means focus moved to a non-view control.
             if (activeView != null && activeView != this)
             {
-                CopilotLiveContextRegistry.Clear(CopilotFlowAgentExtension.SourceId);
                 EditorCanvas.HideNodePropertyPanel();
             }
         }

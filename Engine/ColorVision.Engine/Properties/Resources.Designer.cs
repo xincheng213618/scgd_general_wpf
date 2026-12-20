@@ -3050,15 +3050,6 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 检查配置是否异常 的本地化字符串。
-        /// </summary>
-        public static string CheckConfigAnomaly {
-            get {
-                return ResourceManager.GetString("CheckConfigAnomaly", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 选择 的本地化字符串。
         /// </summary>
         public static string Choice {
@@ -3577,33 +3568,6 @@ namespace ColorVision.Engine.Properties {
         public static string Coordinates {
             get {
                 return ResourceManager.GetString("Coordinates", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 问 Copilot 的本地化字符串。
-        /// </summary>
-        public static string Copilot_Ask {
-            get {
-                return ResourceManager.GetString("Copilot_Ask", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 当前模板上下文尚未准备好，无法发送给 Copilot。 的本地化字符串。
-        /// </summary>
-        public static string Copilot_ContextNotReady {
-            get {
-                return ResourceManager.GetString("Copilot_ContextNotReady", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 发送到 Copilot... 的本地化字符串。
-        /// </summary>
-        public static string Copilot_SendWithEllipsis {
-            get {
-                return ResourceManager.GetString("Copilot_SendWithEllipsis", resourceCulture);
             }
         }
         
@@ -5690,24 +5654,6 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 解释当前参数含义 的本地化字符串。
-        /// </summary>
-        public static string ExplainParameters {
-            get {
-                return ResourceManager.GetString("ExplainParameters", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 解释当前模板 的本地化字符串。
-        /// </summary>
-        public static string ExplainTemplate {
-            get {
-                return ResourceManager.GetString("ExplainTemplate", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 导出 的本地化字符串。
         /// </summary>
         public static string Export {
@@ -6190,15 +6136,6 @@ namespace ColorVision.Engine.Properties {
         public static string Flow {
             get {
                 return ResourceManager.GetString("Flow", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 问 AI 分析当前流程 的本地化字符串。
-        /// </summary>
-        public static string Flow_AskAiAnalyzeCurrentFlow {
-            get {
-                return ResourceManager.GetString("Flow_AskAiAnalyzeCurrentFlow", resourceCulture);
             }
         }
         
@@ -26377,15 +26314,6 @@ namespace ColorVision.Engine.Properties {
         public static string 设置到折线布点 {
             get {
                 return ResourceManager.GetString("设置到折线布点", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 诊断选中事故 的本地化字符串。
-        /// </summary>
-        public static string 诊断选中事故 {
-            get {
-                return ResourceManager.GetString("诊断选中事故", resourceCulture);
             }
         }
         

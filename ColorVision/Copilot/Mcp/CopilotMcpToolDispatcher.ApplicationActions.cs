@@ -8,31 +8,6 @@ namespace ColorVision.Copilot.Mcp
 {
     internal sealed partial class CopilotMcpToolDispatcher
     {
-        internal async Task<CopilotMcpToolCallResult> CreateFlowAsync(
-            IReadOnlyDictionary<string, JsonElement>? arguments,
-            CopilotExecutionScope executionScope,
-            CancellationToken cancellationToken)
-        {
-            var flowName = CopilotFlowCreationSupport.ResolveFlowName(null, GetString(arguments, "name"));
-            var normalizedArguments = new Dictionary<string, JsonElement>(StringComparer.OrdinalIgnoreCase)
-            {
-                ["name"] = JsonSerializer.SerializeToElement(flowName),
-            };
-
-            if (IsInAppAgentFrameworkApproved(executionScope))
-                return await _environment.CreateFlowHandler(flowName, cancellationToken);
-
-            return CreateConfirmableActionResult(
-                "Confirm new flow creation",
-                $"Create a new empty ColorVision flow: {flowName}",
-                CopilotSharedCapabilityCatalog.CreateFlow.McpToolName,
-                normalizedArguments,
-                $"Flow name: {flowName}{Environment.NewLine}The flow will be created but will not be opened or executed automatically.",
-                token => _environment.CreateFlowHandler(flowName, token),
-                executeOnApproval: IsInAppAgent(executionScope),
-                executionScope: executionScope);
-        }
-
         private async Task<CopilotMcpToolCallResult> ConfirmActionAsync(
             IReadOnlyDictionary<string, JsonElement>? arguments,
             CopilotExecutionScope executionScope,

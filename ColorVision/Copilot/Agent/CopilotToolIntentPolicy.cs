@@ -23,11 +23,6 @@ namespace ColorVision.Copilot
                 && !string.IsNullOrWhiteSpace(request.UserText);
         }
 
-        internal static bool CanInspectOpenFlow(CopilotAgentRequest? request)
-        {
-            return NeedsFlowGraph(request) || CanUseLocalReadTools(request) && HasFlowContext(request!);
-        }
-
         public static bool NeedsPublicWebSearch(CopilotAgentRequest? request)
         {
             if (request == null || request.Mode == CopilotAgentMode.Chat || ExplicitlyDisallowsPublicWebAccess(request))
@@ -51,76 +46,6 @@ namespace ColorVision.Copilot
 
             return request.Mode == CopilotAgentMode.Web
                 || CopilotWebPageToolSupport.ExtractHttpUrls(request.UserText).Count > 0;
-        }
-
-        public static bool NeedsFlowGraph(CopilotAgentRequest? request)
-        {
-            if (!IsAgentRequest(request))
-                return false;
-
-            var activeRequest = request!;
-            if (NeedsShellExecution(activeRequest) && !ContainsAny(activeRequest.UserText, FlowGraphMarkers))
-                return false;
-
-            if (MatchesCurrentOrContinuation(activeRequest, FlowGraphMarkers,
-                CopilotSharedAgentToolNames.InspectFlowGraph,
-                CopilotSharedAgentToolNames.SearchFlowNodeCatalog,
-                CopilotSharedAgentToolNames.PreviewFlowPatch,
-                CopilotSharedAgentToolNames.ApplyFlowPatch))
-            {
-                return true;
-            }
-
-            if (NeedsLocalEvidence(activeRequest))
-                return false;
-
-            return HasFlowContext(activeRequest)
-                && (ContainsAny(activeRequest.UserText, CurrentSurfaceReferenceMarkers)
-                    || (ContainsAny(activeRequest.UserText, CurrentSurfaceProblemMarkers)
-                        || ContainsAny(activeRequest.UserText, FlowNodeReferenceMarkers))
-                        && !ContainsAny(activeRequest.UserText, DefinitionQuestionMarkers));
-        }
-
-        public static bool NeedsSavedTemplateContext(CopilotAgentRequest? request)
-        {
-            return IsAgentRequest(request)
-                && (HasSavedTemplateContext(request!)
-                    || MatchesCurrentOrContinuation(
-                        request!,
-                        SavedTemplateContextMarkers,
-                        CopilotSharedAgentToolNames.InspectSavedTemplate));
-        }
-
-        public static bool NeedsTemplateTypeContext(CopilotAgentRequest? request)
-        {
-            return IsAgentRequest(request)
-                && (HasTemplateTypeContext(request!)
-                    || MatchesCurrentOrContinuation(
-                        request!,
-                        TemplateTypeContextMarkers,
-                        CopilotSharedAgentToolNames.InspectTemplateType));
-        }
-
-        internal static bool CanUseFlowPatch(CopilotAgentRequest? request)
-        {
-            return NeedsFlowGraph(request)
-                && !string.IsNullOrWhiteSpace(request!.UserText)
-                && !ExplicitlyDisallowsWriteAccess(request)
-                && !OptsOutOfEditing(request.UserText);
-        }
-
-        public static bool NeedsFlowMutation(CopilotAgentRequest? request)
-        {
-            return NeedsFlowGraph(request)
-                && !ExplicitlyDisallowsWriteAccess(request)
-                && ContainsAny(request!.UserText, FlowMutationMarkers)
-                && !ContainsAny(request.UserText, MutationExplanationMarkers);
-        }
-
-        public static bool NeedsFlowExecutionStatistics(CopilotAgentRequest? request)
-        {
-            return IsAgentRequest(request)
-                && MatchesCurrentOrContinuation(request!, FlowStatisticsMarkers, "QueryFlowExecutionStats");
         }
 
         public static bool NeedsDatabaseRead(CopilotAgentRequest? request)
@@ -244,7 +169,6 @@ namespace ColorVision.Copilot
                 NeedsWorkspaceEdit(request) || NeedsWorkspaceCreate(request) || NeedsWorkspaceRollback(request),
                 NeedsWorkspaceValidation(request),
                 NeedsPublicWebSearch(request) || NeedsUrlFetch(request),
-                NeedsFlowMutation(request),
                 NeedsDatabaseRead(request) || NeedsDatabaseWrite(request),
                 NeedsRecentLogs(request)
                     || NeedsWindowsSystemInspection(request)
@@ -466,29 +390,6 @@ namespace ColorVision.Copilot
                 && request.UserText.Length <= MaximumFollowUpCharacters
                 && ContainsAny(request.UserText, FollowUpMarkers)
                 && !ContainsAny(request.UserText, NewTopicMarkers);
-        }
-
-        private static bool HasFlowContext(CopilotAgentRequest request)
-        {
-            return request.ContextItems.Any(item =>
-                (item.Id ?? string.Empty).EndsWith(":flow", StringComparison.OrdinalIgnoreCase)
-                || (item.Title ?? string.Empty).StartsWith("Flow context", StringComparison.OrdinalIgnoreCase));
-        }
-
-        private static bool HasSavedTemplateContext(CopilotAgentRequest request)
-        {
-            return CopilotReferenceContextSupport.HasReference(
-                request,
-                "composer-template:",
-                "[ColorVision saved template reference]");
-        }
-
-        private static bool HasTemplateTypeContext(CopilotAgentRequest request)
-        {
-            return CopilotReferenceContextSupport.HasReference(
-                request,
-                "composer-template-type:",
-                "[ColorVision template type reference]");
         }
 
         private static bool IsAgentRequest(CopilotAgentRequest? request)

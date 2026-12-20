@@ -39,7 +39,7 @@ namespace ColorVision.Copilot.Mcp
             builder.AppendLine($"Queued Copilot runs: {runtimeActivity.QueuedRuns}");
             builder.AppendLine($"Pending actions: {GetPendingActionsForScope(executionScope).Count}");
             builder.AppendLine("File access: limited to the current authorized roots; no arbitrary shell tool is exposed.");
-            builder.AppendLine("Application effects: theme changes save configuration; flow/template writes and language changes require confirmation. Generic menu commands can trigger device, flow, configuration, or file operations according to the selected command and its confirmation policy.");
+            builder.AppendLine("Theme changes save configuration. Language changes require confirmation. Menu commands follow the confirmation policy of the selected command.");
             return CopilotMcpToolCallResult.Ok(builder.ToString().TrimEnd());
         }
 
@@ -181,13 +181,9 @@ namespace ColorVision.Copilot.Mcp
             var settings = CopilotMcpToolEnvironment.CreateDefaultRuntimeSettings();
             var workspace = GetWorkspaceSnapshot();
             var liveContext = _environment.LiveContextProvider();
-            var flowCapture = await CaptureDiagnosticAsync(
-                () => _environment.FlowSnapshotProvider(cancellationToken),
-                cancellationToken);
             var logCapture = await CaptureDiagnosticAsync(
                 () => _environment.RecentLogProvider(null, CopilotRecentLogMode.RecentLines, 20, 4000, cancellationToken),
                 cancellationToken);
-            var flowSnapshot = flowCapture.Value;
             var logResult = logCapture.Value;
             using var process = Process.GetCurrentProcess();
             var appDataDirectory = SafeInvoke(() => Environments.DirAppData) ?? string.Empty;
@@ -242,10 +238,6 @@ namespace ColorVision.Copilot.Mcp
                 builder.AppendLine($"- {root}");
             builder.AppendLine($"Live context source: {EmptyLabel(liveContext?.SourceId)}");
             builder.AppendLine($"Live context title: {EmptyLabel(liveContext?.Title)}");
-            builder.AppendLine($"Flow snapshot collection: {(flowCapture.Failed ? "failed" : "succeeded")}");
-            builder.AppendLine($"Flow snapshot available: {flowSnapshot != null}");
-            builder.AppendLine($"Flow running: {flowSnapshot?.IsRunning.ToString() ?? "(unknown)"}");
-            builder.AppendLine($"Selected flow nodes: {flowSnapshot?.Nodes.Count(node => node.IsSelected) ?? 0}");
             builder.AppendLine($"Recent log collection: {(logCapture.Failed ? "failed" : "succeeded")}");
             builder.AppendLine($"Recent log available: {logResult?.Success == true}");
             builder.AppendLine($"Recent audit entries: {CopilotMcpAuditLogger.GetRecentEntries(MaxAuditEntries).Count}");
@@ -304,7 +296,6 @@ namespace ColorVision.Copilot.Mcp
             AppendDiagnosticSection(builder, "recent_log", recentLog.Text);
             AppendDiagnosticSection(builder, "recent_native_log", recentNativeLog.Text);
             AppendDiagnosticSection(builder, "live_context", GetLiveContext().Text);
-            AppendDiagnosticSection(builder, "flow_summary", (await GetFlowSummaryAsync(cancellationToken)).Text);
 
             var redacted = RedactForDiagnostics(builder.ToString().TrimEnd());
             return CopilotMcpToolCallResult.Ok(TruncateWithLimit(redacted, maxChars));

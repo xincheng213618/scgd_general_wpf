@@ -24,7 +24,7 @@ namespace ColorVision.Copilot.Mcp
             if (code.Contains("conflict", StringComparison.Ordinal)
                 || code.Contains("mismatch", StringComparison.Ordinal)
                 || code.Contains("already_executed", StringComparison.Ordinal)
-                || code is "flow_name_exists" or "action_pending")
+                || code == "action_pending")
             {
                 return CopilotToolFailureKind.Conflict;
             }
@@ -33,7 +33,7 @@ namespace ColorVision.Copilot.Mcp
                 || code.StartsWith("invalid_", StringComparison.Ordinal)
                 || code.StartsWith("unsupported_", StringComparison.Ordinal)
                 || code.EndsWith("_required", StringComparison.Ordinal)
-                || code is "panel_alias_not_supported" or "template_patch_not_applyable" or "flow_execution_not_supported" or "action_invalid_risk")
+                || code is "panel_alias_not_supported" or "action_invalid_risk")
             {
                 return CopilotToolFailureKind.Validation;
             }
@@ -49,7 +49,7 @@ namespace ColorVision.Copilot.Mcp
             if (code.Contains("not_found", StringComparison.Ordinal)
                 || code.EndsWith("_expired", StringComparison.Ordinal)
                 || code.EndsWith("_context_unavailable", StringComparison.Ordinal)
-                || code is "no_allowed_roots" or "flow_unavailable" or "agent_task_events_unavailable" or "panel_not_registered")
+                || code is "no_allowed_roots" or "agent_task_events_unavailable" or "panel_not_registered")
             {
                 return CopilotToolFailureKind.NotFound;
             }

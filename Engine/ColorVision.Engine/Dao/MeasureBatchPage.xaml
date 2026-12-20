@@ -32,8 +32,7 @@
         <TabControl x:Name="ResultTabs"
                     Margin="8"
                     Background="Transparent"
-                    BorderThickness="0"
-                    SelectionChanged="ResultTabs_SelectionChanged">
+                    BorderThickness="0">
             <TabItem>
                 <TabItem.Header>
                     <StackPanel Margin="8,3" Orientation="Horizontal">

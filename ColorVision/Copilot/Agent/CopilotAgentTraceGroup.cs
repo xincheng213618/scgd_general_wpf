@@ -148,7 +148,7 @@ namespace ColorVision.Copilot
                 "ReadAttachedFile" => "file-read",
                 "DelegateExplore" or "DelegateScout" => "delegation",
                 _ when toolName.StartsWith("Delegate", StringComparison.Ordinal) => "delegation",
-                "QueryFlowExecutionStats" or "QueryDatabaseSql" => "database-query",
+                "QueryDatabaseSql" => "database-query",
                 "ExecuteDatabaseSql" => "database-write",
                 "InspectWindowsSystem" or "InspectWindowsProcesses" or "InspectWindowsServices" or "InspectTcpPort" or "InspectGitWorkingTree" or "InspectGitDiff" or "RunShellCommand" or "ReadShellCommandOutput" or "StartBackgroundShellCommand" or "InspectBackgroundShellCommands" or "ReadBackgroundShellCommandOutput" or "MonitorBackgroundShellCommandOutput" or "StopBackgroundShellCommandOutputMonitor" or "WaitForBackgroundShellCommand" or "WaitForBackgroundShellCommands" or "StopBackgroundShellCommand" => "command",
                 "PreviewWorkspacePatchEnvelope" or "ApplyWorkspacePatchEnvelope" or "RollbackWorkspacePatchEnvelope" => "workspace",

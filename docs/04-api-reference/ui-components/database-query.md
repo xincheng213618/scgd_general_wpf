@@ -47,7 +47,7 @@ related: ["ui.database", "ui.sqlite-storage", "operations.data", "ui.socket-prot
 
 默认条件转换或数据库查询在清空集合之前失败，通常留下原集合；但 `PreQuery` 订阅者可以先修改状态。转换器、集合事件或完成事件异常可能发生在结果已经清空/部分替换之后。窗口只显示异常，不回滚结果或订阅者副作用，不能概括成“查询失败一定保留旧结果”。
 
-检测结果历史页的批次搜索是调用方自己的异步路径。查询失败时它保留上一次成功加载的行，同时在 Copilot `measurement-results` 上下文中明确标记 `Last query: Failed`、`Stale (last query failed; loaded rows may predate it)`、本次请求筛选是否仍与已加载筛选一致，以及上次成功加载的 UTC 时间。这样保留的旧行不会被当成本次筛选结果；这些新鲜度字段也用于高级查询失败后的不可信列表，不改变通用 `GenericQueryWindow` 的部分替换边界。
+检测结果历史页自行异步搜索批次。查询失败时页面保留上一次成功加载的行，排查时先核对查询是否成功，再使用当前筛选解释结果。
 
 `Query_Click` 默认先让界面显示查询状态，再在界面线程同步执行查询。关闭窗口会取消尚未开始的查询。
 

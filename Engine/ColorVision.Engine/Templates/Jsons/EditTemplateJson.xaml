@@ -79,17 +79,6 @@
                                 ToolTip="{display:EngineLang Key='格式化 JSON，支持 Ctrl+Z 撤销'}" AutomationProperties.Name="{display:EngineLang Key='格式化'}"/>
                         <Button x:Name="SearchButton" Content="&#xE721;" Style="{StaticResource EditorIconAction}" Click="Search_Click"
                                 ToolTip="{display:EngineLang Key='查找 JSON 文本 · Ctrl+F'}" AutomationProperties.Name="{display:EngineLang Key='查找'}"/>
-                        <Button Content="{x:Static properties:Resources.Copilot_Ask}" Style="{StaticResource EditorAction}" Click="AskCopilotButton_Click">
-                            <Button.ContextMenu>
-                                <ContextMenu>
-                                    <MenuItem Header="{x:Static properties:Resources.ExplainTemplate}" Click="AskCopilotExplainTemplate_Click"/>
-                                    <MenuItem Header="{x:Static properties:Resources.ExplainParameters}" Click="AskCopilotExplainParameters_Click"/>
-                                    <MenuItem Header="{x:Static properties:Resources.CheckConfigAnomaly}" Click="AskCopilotDiagnoseTemplate_Click"/>
-                                    <Separator/>
-                                    <MenuItem Header="{x:Static properties:Resources.Copilot_SendWithEllipsis}" Click="AskCopilotOpenPanel_Click"/>
-                                </ContextMenu>
-                            </Button.ContextMenu>
-                        </Button>
                     </StackPanel>
                     <Border Grid.Column="2" Background="{DynamicResource SecondaryRegionBrush}" CornerRadius="5" Padding="2" VerticalAlignment="Center" Margin="4,0,0,0">
                         <StackPanel Orientation="Horizontal">

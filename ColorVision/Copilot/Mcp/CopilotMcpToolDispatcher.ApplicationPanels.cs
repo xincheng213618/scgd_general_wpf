@@ -63,8 +63,6 @@ namespace ColorVision.Copilot.Mcp
                 "log" => "LogPanel",
                 "solution" => "ProjectPanel",
                 "config" => "ProjectPanel",
-                "template" => "ProjectPanel",
-                "device" => "AcquirePanel",
                 _ => string.Empty,
             };
 

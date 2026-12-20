@@ -48,7 +48,7 @@ next: false
   RC 默认注册参数、节点令牌、服务目录同步与状态快照。远端删除不清本地令牌和收发主题，更新可能部分生效。
 
 - [算法结果交接、展示与导出](../../04-api-reference/engine-components/result-handoff-chain.md) — `engine.results`
-  算法结果交接、已加载批次主记录查询与叠加显示：区分本地中立 Geometry/Overlay、Engine 历史 handler 和客户业务导出，保留来源与文档/revision 生命周期。
+  算法结果交接、批次详情查询与叠加显示，覆盖本地几何结果、Engine 历史显示和客户业务导出。
 
 - [本地通用传感器与模板](../../04-api-reference/engine-components/generic-sensor.md) — `engine.sensor-device`
   本地 TCP/串口通用指令设备、回包分帧、模板持久化、流程模板执行、连接与取消。

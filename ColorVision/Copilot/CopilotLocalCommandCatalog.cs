@@ -196,7 +196,7 @@ namespace ColorVision.Copilot
             [
                 new("verbose", "展开外部服务策略、工具发现与最近健康快照"),
             ]),
-            new("/mention", "打开文件、模板与菜单的关联目录，可补充查询", CopilotLocalCommandKind.Mention, AcceptsArguments: true, Usage: "/mention [查询]"),
+            new("/mention", "打开文件、Skill 与菜单的关联目录，可补充查询", CopilotLocalCommandKind.Mention, AcceptsArguments: true, Usage: "/mention [查询]"),
             new("/diff", "查看已暂存、未暂存补丁和未跟踪文件", CopilotLocalCommandKind.Diff, AcceptsArguments: true, Usage: "/diff [both|staged|unstaged]", Arguments:
             [
                 new("both", "同时查看已暂存和未暂存变更"),

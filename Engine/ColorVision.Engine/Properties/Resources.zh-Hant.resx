@@ -1900,9 +1900,6 @@
   <data name="MysqlTool" xml:space="preserve">
     <value>MySQL工具</value>
   </data>
-  <data name="ExplainTemplate" xml:space="preserve">
-    <value>解釋當前範本</value>
-  </data>
   <data name="DisplayType" xml:space="preserve">
     <value>顯示型別</value>
   </data>
@@ -1958,10 +1955,6 @@
   <data name="ChannelZ" xml:space="preserve">
     <value>Z 通道</value>
   </data>
-  <data name="CheckConfigAnomaly" xml:space="preserve">
-    <value>檢查配置是否異常</value>
-  </data>
-  
   <data name="CurveName" xml:space="preserve">
     <value>曲線名:</value>
   </data>
@@ -1977,9 +1970,6 @@
   </data>
   <data name="ExecuteKey" xml:space="preserve">
     <value>執行Key</value>
-  </data>
-  <data name="ExplainParameters" xml:space="preserve">
-    <value>解釋當前引數含義</value>
   </data>
   <data name="ExportCSV" xml:space="preserve">
     <value>匯出 CSV</value>
@@ -2276,13 +2266,6 @@
   <data name="Camera_RoiRegion" xml:space="preserve"><value>ROI 區域</value></data>
   <data name="Camera_TolerancePx" xml:space="preserve"><value>合格閾值(px)</value></data>
 
-  <data name="Copilot_Ask" xml:space="preserve"><value>詢問 Copilot</value></data>
-  <data name="Copilot_ContextNotReady" xml:space="preserve"><value>目前範本內容尚未準備完成，無法傳送給 Copilot。</value></data>
-
-
-
-
-  <data name="Copilot_SendWithEllipsis" xml:space="preserve"><value>傳送到 Copilot...</value></data>
   <data name="Coverage" xml:space="preserve"><value>覆蓋</value></data>
   <data name="Error" xml:space="preserve"><value>錯誤</value></data>
 
@@ -2443,9 +2426,6 @@
   <data name="CommandLineScript_NodeName" xml:space="preserve"><value>命令列指令碼</value></data>
   <data name="Coordinates" xml:space="preserve"><value>座標</value></data>
 
-  <data name="Flow_AskAiAnalyzeCurrentFlow" xml:space="preserve"><value>請 AI 分析目前流程</value></data>
-  
-  
   <data name="OpenResultSetFormat" xml:space="preserve"><value>開啟 {0} 結果集</value></data>
   <data name="Score" xml:space="preserve"><value>分數</value></data>
   <data name="SelectResultSetFormat" xml:space="preserve"><value>選取 {0} 結果集</value></data>
@@ -8102,7 +8082,6 @@
   <data name="流程标识 {0} 对应多个模板，无法确定要执行的模板。" xml:space="preserve"><value>流程識別碼 {0} 對應多個範本，無法判斷要執行的範本。</value></data>
   <data name="所选本地流程无法读取，请在流程模板管理器中核对后重新选择。" xml:space="preserve"><value>無法讀取所選的本機流程，請在流程範本管理員中核對後重新選取。</value></data>
   <data name="所选流程模板已不存在或无法识别，已保留原画布。请重新选择。" xml:space="preserve"><value>所選流程範本已不存在或無法辨識，已保留原畫布。請重新選取。</value></data>
-  <data name="诊断选中事故" xml:space="preserve"><value>診斷選取的事件</value></data>
   <data name="模板读取失败" xml:space="preserve"><value>無法讀取範本</value></data>
   <data name="无法核对上游图像 {0} 的文件路径，已取消缓存清理。" xml:space="preserve"><value>無法核對上游影像 {0} 的檔案路徑，已取消快取清理。</value></data>
   <data name="CSV 保存目录" xml:space="preserve"><value>CSV 儲存資料夾</value></data>

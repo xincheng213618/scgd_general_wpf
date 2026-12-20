@@ -19,7 +19,6 @@ using System.Collections.Specialized;
 using System.Data;
 using System.Diagnostics;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Threading;
@@ -38,21 +37,11 @@ namespace ColorVision.Engine.Services
         private MySqlConnectedEndpoint? _directoryEndpoint;
         private SysResourceDao? _directoryLocalResources;
         private volatile bool _hasLoadedDirectory;
-        private readonly Dictionary<IDisPlayControl, DeviceService> _copilotDisplayDevices = new();
-        private IDisposable? _copilotAgentExtensionRegistration;
-        private DeviceService? _currentCopilotDisplayDevice;
-        private string? _publishedCopilotDeviceSourceId;
+        private readonly Dictionary<IDisPlayControl, DeviceService> _displayDevices = new();
 
         public static ServiceManager GetInstance()
         {
-            ServiceManager instance;
-            lock (_locker)
-            {
-                instance = _instance ??= new ServiceManager();
-            }
-
-            instance.EnsureCopilotAgentExtensionRegistered();
-            return instance;
+            lock (_locker) return _instance ??= new ServiceManager();
         }
 
         internal static ServiceManager? Current
@@ -83,7 +72,6 @@ namespace ColorVision.Engine.Services
 
         public ServiceManager() : this(Application.Current.Dispatcher, static manager => MqttRCService.GetInstance().ApplyPendingServiceUpdates(manager))
         {
-            DisPlayManager.GetInstance().SelectedControlChanged += DisPlayManager_SelectedControlChanged;
             DeviceServices.CollectionChanged += DeviceServices_CollectionChanged;
             _dispatcher.Invoke(LoadServices);
             MySqlControl.GetInstance().MySqlConnectChanged += MySqlConnectionChanged;
@@ -98,7 +86,7 @@ namespace ColorVision.Engine.Services
         internal void ForgetDeletedDevice(DeviceService device)
         {
             _dispatcher.VerifyAccess();
-            var controls = _copilotDisplayDevices.Where(entry => ReferenceEquals(entry.Value, device)).Select(entry => entry.Key).ToArray();
+            var controls = _displayDevices.Where(entry => ReferenceEquals(entry.Value, device)).Select(entry => entry.Key).ToArray();
             foreach (var control in controls) DisPlayManager.GetInstance().IDisPlayControls.Remove(control);
             foreach (var group in GroupResources.Where(group => ReferenceEquals(group.Parent, device)).ToArray()) GroupResources.Remove(group);
             if (!ReferenceEquals(LastGenControl, DeviceServices)) LastGenControl?.Remove(device);
@@ -110,14 +98,14 @@ namespace ColorVision.Engine.Services
             LastGenControl = MQTTDevices;
             List<IDisPlayControl> displayControls = new() { FlowEngineManager.GetInstance().DisplayFlow };
 
-            ResetCopilotDisplayDeviceMap();
+            _displayDevices.Clear();
             foreach (var item in MQTTDevices)
             {
                 if (item is DeviceService device)
                 {
                     if (device.GetDisplayControl() is IDisPlayControl disPlayControl)
                     {
-                        _copilotDisplayDevices[disPlayControl] = device;
+                        _displayDevices[disPlayControl] = device;
                         DisplayControlNameEditor.Attach(disPlayControl, () => device.Name, device.ShowRenameDeviceDialog);
                         displayControls.Add(disPlayControl);
                     }
@@ -125,7 +113,6 @@ namespace ColorVision.Engine.Services
             }
 
             DisPlayManager.GetInstance().ReplaceControls(displayControls);
-            DisPlayManager_SelectedControlChanged(this, EventArgs.Empty);
         }
         /// <summary>
         /// 生成显示空间
@@ -143,7 +130,7 @@ namespace ColorVision.Engine.Services
             long flowControlMilliseconds = phaseStopwatch.ElapsedMilliseconds;
             if (flowControlMilliseconds >= 100)
                 log.Info($"Slow device display control 'Flow' created in {flowControlMilliseconds} ms.");
-            ResetCopilotDisplayDeviceMap();
+            _displayDevices.Clear();
             foreach (var serviceKind in TypeServices)
             {
                 foreach (var service in serviceKind.VisualChildren)
@@ -160,7 +147,7 @@ namespace ColorVision.Engine.Services
                                 log.Info($"Slow device display control '{device.Code}' ({device.GetType().Name}) created in {controlStopwatch.ElapsedMilliseconds} ms.");
                             if (displayControl is IDisPlayControl disPlayControl)
                             {
-                                _copilotDisplayDevices[disPlayControl] = device;
+                                _displayDevices[disPlayControl] = device;
                                 DisplayControlNameEditor.Attach(disPlayControl, () => device.Name, device.ShowRenameDeviceDialog);
                                 displayControls.Add(disPlayControl);
                             }
@@ -174,7 +161,6 @@ namespace ColorVision.Engine.Services
             phaseStopwatch.Restart();
             DisPlayManager.GetInstance().ReplaceControls(displayControls);
             long panelBuildMilliseconds = phaseStopwatch.ElapsedMilliseconds;
-            DisPlayManager_SelectedControlChanged(this, EventArgs.Empty);
             totalStopwatch.Stop();
             log.Info($"Device display controls generated. Controls={displayControls.Count}, " +
                 $"Creation={controlCreationMilliseconds}ms, PanelBuild={panelBuildMilliseconds}ms, " +
@@ -293,8 +279,7 @@ namespace ColorVision.Engine.Services
             Action? publishDisplayControls = null)
         {
             _dispatcher.VerifyAccess();
-            ClearCurrentCopilotDeviceContext();
-            ResetCopilotDisplayDeviceMap();
+            _displayDevices.Clear();
             foreach (DeviceService deviceService in DeviceServices.ToArray())
             {
                 deviceService.RetireConfiguration();
@@ -581,92 +566,11 @@ namespace ColorVision.Engine.Services
                     : Array.Empty<SysResourceModel>();
         }
 
-        internal bool HasCurrentCopilotDeviceSurface()
-        {
-            if (Volatile.Read(ref _currentCopilotDisplayDevice) != null)
-                return true;
-
-            return CopilotLiveContextRegistry.Current?.SourceId.StartsWith(
-                CopilotDeviceContextFactory.SourceIdPrefix,
-                StringComparison.Ordinal) == true;
-        }
-
-        internal CopilotBusinessContextBundle? CaptureCopilotDeviceContext(string userText)
-        {
-            DeviceService? device = FindMentionedDevice(userText)
-                ?? FindDeviceBySourceId(CopilotLiveContextRegistry.Current?.SourceId)
-                ?? GetCurrentDisplayDevice();
-            if (device == null && DeviceServices.Count == 1)
-                device = DeviceServices[0];
-            if (device == null)
-                return CopilotDeviceContextFactory.CaptureFleet(DeviceServices);
-            if (!ContainsDevice(device))
-                return null;
-
-            return device.CaptureCopilotContext();
-        }
-
-        internal void PublishCurrentCopilotDisplayContext()
-        {
-            var device = GetCurrentDisplayDevice();
-            if (device == null)
-            {
-                ClearPublishedCopilotDeviceContext();
-                return;
-            }
-
-            try
-            {
-                var bundle = device.CaptureCopilotContext();
-                CopilotBusinessContextCoordinator.Publish(bundle);
-                _publishedCopilotDeviceSourceId = bundle.SourceId;
-            }
-            catch (Exception ex)
-            {
-                ClearPublishedCopilotDeviceContext();
-                log.Debug("Could not publish the selected device as Copilot live context.", ex);
-            }
-        }
-
-        private void EnsureCopilotAgentExtensionRegistered()
-        {
-            if (_copilotAgentExtensionRegistration != null)
-                return;
-
-            try
-            {
-                _copilotAgentExtensionRegistration = CopilotDeviceAgentExtension.Register(
-                    CopilotAgentExtensionRegistry.Shared,
-                    CopilotDeviceContextProvider.Create(this),
-                    GetType().Assembly.GetName().Version?.ToString());
-            }
-            catch (Exception ex)
-            {
-                log.Warn("Could not register the Device Services Copilot Agent extension.", ex);
-            }
-        }
-
-        private void DisPlayManager_SelectedControlChanged(object? sender, EventArgs e)
-        {
-            var selectedControl = DisPlayManager.GetInstance().SelectedControl;
-            DeviceService? selectedDevice = null;
-            if (selectedControl != null
-                && _copilotDisplayDevices.TryGetValue(selectedControl, out var mappedDevice)
-                && ContainsDevice(mappedDevice))
-            {
-                selectedDevice = mappedDevice;
-            }
-
-            Volatile.Write(ref _currentCopilotDisplayDevice, selectedDevice);
-            PublishCurrentCopilotDisplayContext();
-        }
-
         private void DeviceServices_CollectionChanged(object? sender, NotifyCollectionChangedEventArgs e)
         {
             if (e.Action == NotifyCollectionChangedAction.Reset)
             {
-                ClearCurrentCopilotDeviceContext();
-                ResetCopilotDisplayDeviceMap();
+                _displayDevices.Clear();
                 return;
             }
 
@@ -674,92 +578,18 @@ namespace ColorVision.Engine.Services
                 || e.OldItems == null)
                 return;
             foreach (var removedDevice in e.OldItems.OfType<DeviceService>())
-                ForgetCopilotDevice(removedDevice);
+                ForgetDisplayDevice(removedDevice);
         }
 
-        private void ForgetCopilotDevice(DeviceService device)
+        private void ForgetDisplayDevice(DeviceService device)
         {
-            foreach (var control in _copilotDisplayDevices
+            foreach (var control in _displayDevices
                 .Where(entry => ReferenceEquals(entry.Value, device))
                 .Select(entry => entry.Key)
                 .ToArray())
             {
-                _copilotDisplayDevices.Remove(control);
+                _displayDevices.Remove(control);
             }
-
-            if (ReferenceEquals(Volatile.Read(ref _currentCopilotDisplayDevice), device))
-                Volatile.Write(ref _currentCopilotDisplayDevice, null);
-
-            var sourceId = CopilotDeviceContextFactory.GetSourceId(device);
-            if (string.Equals(_publishedCopilotDeviceSourceId, sourceId, StringComparison.Ordinal))
-                _publishedCopilotDeviceSourceId = null;
-            CopilotLiveContextRegistry.Clear(sourceId);
-        }
-
-        private DeviceService? GetCurrentDisplayDevice()
-        {
-            var device = Volatile.Read(ref _currentCopilotDisplayDevice);
-            return device != null && ContainsDevice(device) ? device : null;
-        }
-
-        private DeviceService? FindDeviceBySourceId(string? sourceId)
-        {
-            if (string.IsNullOrWhiteSpace(sourceId)
-                || !sourceId.StartsWith(CopilotDeviceContextFactory.SourceIdPrefix, StringComparison.Ordinal))
-            {
-                return null;
-            }
-
-            return DeviceServices.FirstOrDefault(device => string.Equals(
-                CopilotDeviceContextFactory.GetSourceId(device),
-                sourceId,
-                StringComparison.Ordinal));
-        }
-
-        private DeviceService? FindMentionedDevice(string? userText)
-        {
-            if (string.IsNullOrWhiteSpace(userText))
-                return null;
-
-            var matches = DeviceServices
-                .Where(device => ContainsIdentifier(userText, device.Code) || ContainsIdentifier(userText, device.Name))
-                .Take(2)
-                .ToArray();
-            return matches.Length == 1 ? matches[0] : null;
-        }
-
-        private bool ContainsDevice(DeviceService device)
-        {
-            return DeviceServices.Any(candidate => ReferenceEquals(candidate, device));
-        }
-
-        private static bool ContainsIdentifier(string userText, string? identifier)
-        {
-            var normalized = identifier?.Trim() ?? string.Empty;
-            return normalized.Length >= 2 && userText.Contains(normalized, StringComparison.OrdinalIgnoreCase);
-        }
-
-        private void ResetCopilotDisplayDeviceMap()
-        {
-            _copilotDisplayDevices.Clear();
-            Volatile.Write(ref _currentCopilotDisplayDevice, null);
-            ClearPublishedCopilotDeviceContext();
-        }
-
-        private void ClearCurrentCopilotDeviceContext()
-        {
-            ClearPublishedCopilotDeviceContext();
-            var currentSourceId = CopilotLiveContextRegistry.Current?.SourceId;
-            if (currentSourceId?.StartsWith(CopilotDeviceContextFactory.SourceIdPrefix, StringComparison.Ordinal) == true)
-                CopilotLiveContextRegistry.Clear(currentSourceId);
-        }
-
-        private void ClearPublishedCopilotDeviceContext()
-        {
-            var sourceId = _publishedCopilotDeviceSourceId;
-            _publishedCopilotDeviceSourceId = null;
-            if (!string.IsNullOrWhiteSpace(sourceId))
-                CopilotLiveContextRegistry.Clear(sourceId);
         }
 
         public void LoadgroupResource(GroupResource groupResource)

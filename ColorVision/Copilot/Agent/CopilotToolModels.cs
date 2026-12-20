@@ -101,33 +101,6 @@ namespace ColorVision.Copilot
             return null;
         }
 
-        public static bool TryGetJsonElementArgument(
-            this CopilotAgentToolInput? input,
-            string name,
-            out JsonElement value)
-        {
-            value = default;
-            if (input == null || !TryGetValue(input.Arguments, name, out var argument) || argument == null)
-                return false;
-
-            if (argument is JsonElement element)
-            {
-                value = element.Clone();
-                return element.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
-            }
-
-            try
-            {
-                value = JsonSerializer.SerializeToElement(argument);
-                return value.ValueKind is not (JsonValueKind.Null or JsonValueKind.Undefined);
-            }
-            catch (Exception ex) when (ex is NotSupportedException or JsonException)
-            {
-                value = default;
-                return false;
-            }
-        }
-
         private static bool TryGetValue(
             IReadOnlyDictionary<string, object?> arguments,
             string name,

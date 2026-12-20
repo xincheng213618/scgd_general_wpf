@@ -3,9 +3,9 @@ knowledge_id: "flow.diagnostics"
 knowledge_type: "topic"
 status: "current"
 summary: "Flow本地诊断SQLite快照、节点尝试与Incident事件列表的读写边界；快照不保证包含未保存画布，终态持久化与业务结果分开，中断恢复不续跑节点，心跳不是判死条件。"
-aliases: ["离线节点分析","FlowAnalysisDataSource","流程运行诊断","流程 Incident 管理","复制稳定标识","定位当前画布节点","NodeExecutionFailed","NodeTimeout","PostProcessFailed","流程诊断快照","FlowTemplateSnapshotFactory","进程中断恢复","流程心跳","节点执行尝试","诊断记录未完成","Incident确认关闭","异常事件管理","FlowExecutionJournal","FlowExecutionJournalCoordinator","FlowExecutionJournalScope","FlowRunRecord","FlowNodeAttempt","FlowTemplateSnapshot","FlowIncidentService","FlowIncidentManagementWindow","FlowOwnerProcessState","RunRecovered","流程分析","阶段耗时","FlowNodeTiming","InspectFlowIncident","inspect_flow_incident","诊断选中事故","ListFlowIncidents","list_flow_incidents","InspectRecordedFlowTemplate","inspect_recorded_flow_template","留存流程模板","InspectFlowRunHistory","inspect_flow_run_history","流程运行历史对照","CompareRecordedFlowTemplates","compare_recorded_flow_templates","留存流程配置差异","InspectFlowRunEvents","inspect_flow_run_events","流程运行事件续读","ListFlowRuns","list_flow_runs","留存流程运行发现","InspectFlowRunAttempts","inspect_flow_run_attempts","运行节点尝试续读"]
-code_paths: ["Engine/ColorVision.Engine/FlowProcessing/Diagnostics","Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowTemplateWorkspaceController.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowExecutionSession.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowRunFinalizer.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalFlowNodeBase.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalFindLuminousAreaNode.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalFrameFileService.cs","Engine/ColorVision.Engine/Services/FlowDiagnostics","ColorVision/Copilot/Capabilities/CopilotFlowIncidentInspectionService.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotInspectFlowIncidentTool.cs","ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowIncident.cs","UI/ColorVision.Common/Interfaces/Copilot/CopilotFlowIncidentContext.cs","ColorVision/Copilot/Capabilities/CopilotFlowIncidentQueryService.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotListFlowIncidentsTool.cs","ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowIncidents.cs","ColorVision/Copilot/Capabilities/CopilotRecordedFlowTemplateInspectionService.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotInspectRecordedFlowTemplateTool.cs","ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.RecordedFlowTemplate.cs","ColorVision/Copilot/Capabilities/CopilotFlowRunHistoryInspectionService.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotInspectFlowRunHistoryTool.cs","ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowRunHistory.cs","ColorVision/Copilot/Capabilities/CopilotRecordedFlowTemplateComparisonService.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotCompareRecordedFlowTemplatesTool.cs","ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.RecordedFlowTemplateComparison.cs","ColorVision/Copilot/Capabilities/CopilotRecordedFlowTemplateComparisonService.Cursor.cs","ColorVision/Copilot/Capabilities/CopilotFlowRunEventInspectionService.cs","ColorVision/Copilot/Capabilities/CopilotFlowRunEventInspectionService.Cursor.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotInspectFlowRunEventsTool.cs","ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowRunEvents.cs","Engine/ColorVision.Engine/FlowProcessing/Integration/FlowCopilotService.cs","UI/ColorVision.Common/Interfaces/Copilot/CopilotSensitiveTextRedactor.cs","ColorVision/Copilot/Capabilities/CopilotFlowRunQueryService.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotListFlowRunsTool.cs","ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowRuns.cs","ColorVision/Copilot/Skills/colorvision-flow-diagnostics","ColorVision/Copilot/Capabilities/CopilotFlowRunAttemptInspectionService.cs","ColorVision/Copilot/Capabilities/CopilotFlowRunAttemptInspectionService.Cursor.cs","ColorVision/Copilot/Agent/Tools/Application/CopilotInspectFlowRunAttemptsTool.cs","ColorVision/Copilot/Mcp/CopilotMcpToolDispatcher.FlowRunAttempts.cs"]
-related: ["flow.session","flow.templates","flow.measurement","operations.data","ui.sqlite-storage","copilot.mcp-server"]
+aliases: ["离线节点分析","FlowAnalysisDataSource","流程运行诊断","流程 Incident 管理","复制稳定标识","定位当前画布节点","NodeExecutionFailed","NodeTimeout","PostProcessFailed","流程诊断快照","FlowTemplateSnapshotFactory","进程中断恢复","流程心跳","节点执行尝试","诊断记录未完成","Incident确认关闭","异常事件管理","FlowExecutionJournal","FlowExecutionJournalCoordinator","FlowExecutionJournalScope","FlowRunRecord","FlowNodeAttempt","FlowTemplateSnapshot","FlowIncidentService","FlowIncidentManagementWindow","FlowOwnerProcessState","RunRecovered","流程分析","阶段耗时","FlowNodeTiming"]
+code_paths: ["Engine/ColorVision.Engine/FlowProcessing/Diagnostics","Engine/ColorVision.Engine/FlowProcessing/Runtime/ViewFlow.xaml.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowTemplateWorkspaceController.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowExecutionSession.cs","Engine/ColorVision.Engine/FlowProcessing/Runtime/FlowRunFinalizer.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalFlowNodeBase.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalFindLuminousAreaNode.cs","Engine/ColorVision.Engine/Services/Devices/Camera/Local/LocalFrameFileService.cs"]
+related: ["flow.session","flow.templates","flow.measurement","operations.data","ui.sqlite-storage"]
 ---
 
 # Flow 运行诊断、中断恢复与 Incident 处置
@@ -40,31 +40,6 @@ related: ["flow.session","flow.templates","flow.measurement","operations.data","
 | 打开运行分析 | 按所选运行 ID 打开分析，支持带业务批次和无业务批次的本地运行日志。优先定位 Incident 关联的节点尝试。旧汇总缺少可用运行关联时，提示并显示稳定标识 |
 | 定位当前画布节点 | 需从画布右下角的流程分析进入，且异常包含 NodeId。当前流程与记录的 FlowKey 相同，或正 TemplateId 相同时尝试定位。不会切换模板、加载诊断快照或比较版本/hash。定位成功也不能证明画布就是运行时版本 |
 | 复制稳定标识 | 复制 IncidentId、RunRecordId、RunKey、FlowKey、TemplateId、NodeId；不包含快照正文或 SN |
-
-## Copilot 正式事故诊断
-
-在事故窗口选中记录并点击“诊断选中事故”，会新建 Diagnose 对话。窗口附上当前事故/运行/尝试身份，关闭或改变选择会释放旧引用。这些有界脱敏的 UI 数据供定位，正式证据需要下表的只读工具。流程编辑器的“问 AI 分析当前流程”则使用当前 UI 中的运行消息，先脱敏完整文本，再截尾并提取异常线索。
-
-| 用途 | Agent / 本机 MCP 工具 | 关联与证据边界 |
-| --- | --- | --- |
-| 查运行 | `ListFlowRuns` / `list_flow_runs` | 不依赖 Incident。`flow_key` 如提供须完整、去前后空白并按大小写精确匹配。按运行 ID 降序读，ID 顺序不等于实际执行顺序。未知状态、缺 FlowKey 及 legacy 记录仍可参与未筛选的列表。 |
-| 查事故 | `ListFlowIncidents` / `list_flow_incidents` | 默认 `active` 排除精确 `Resolved`，保留未知状态。按发现时间与 ID 降序。 |
-| 读事故详情 | `InspectFlowIncident` / `inspect_flow_incident` | 传入精确 Int64 `incident_id`，严格沿 `Incident.RunRecordId` 关联。同一快照中取最新事件与最多 50 个节点尝试，保留存在的关联尝试。记录字段可缺失或被截断。 |
-| 续读事件 | `InspectFlowRunEvents` / `inspect_flow_run_events` | 传入精确 `run_record_id`。首窗取最新事件，页内按序号及 ID 升序；续页向更早记录读取。事件续读和事故详情要求事件序号以 SQLite 整数存储，尝试引用允许整数或空值。 |
-| 续读节点尝试 | `InspectFlowRunAttempts` / `inspect_flow_run_attempts` | 传入精确 `run_record_id`，可用精确、区分大小写的 `node_id` 筛选。页内按 Int64 `attempt_id` 升序，向更早 ID 续读。保留重复尝试和循环。 |
-| 读留存模板 | `InspectRecordedFlowTemplate` / `inspect_recorded_flow_template` | 精确运行引用确定 `SnapshotId`。可用标准非零 `node_id` GUID 限制焦点和可核验相邻节点。不实例化节点。 |
-| 查历史与耗时参照 | `InspectFlowRunHistory` / `inspect_flow_run_history` | 以较小的记录 ID 取此前窗口。完整 FlowKey 归一化后严格匹配，双方都没有键时用同一正 TemplateId 给出弱参考。身份全缺时只交付目标。 |
-| 比较留存配置 | `CompareRecordedFlowTemplates` / `compare_recorded_flow_templates` | 精确提供有序的 baseline/current run ID。同一读取快照中核对关联、完整 FlowKey 或双方无 FlowKey 时的同一正 TemplateId。 |
-
-各工具按本机 MCP schema 声明的参数范围调用。运行 ID 从运行列表、已读正式证据或用户取得。UI 中截断或脱敏的片段、SN、批次号和当前画布都无法提供精确身份。诊断工具只读配置中的本地库，不创建库、迁移、写入、处置事故或重跑设备。缺库、缺 schema 或精确引用不可用时明确失败。事故列表和详情要求记录的运行引用为正 Int32，尝试引用为 Int64 或空值。引用以小数存储或超出范围时，工具报告校验失败。具备所需表且没有匹配数据时才成功返回空结果。
-
-分页使用原样返回的 `next_cursor`，每页独立读取实时留存数据。游标绑定来源、规范筛选和锚点。源或筛选变化、锚点删除或排序值变动后，需要不带游标从头读取。事故时间的原始存储表示参与排序。比较游标另绑定有序运行、两侧引用、已校验的 hash 和身份类型。最多 18,000 字符的结果预算可能缩页，按**实际交付**边界续读。查询结束只表示到达当前留存边界，不能证明执行曾完整落盘。
-
-事件和尝试中的未知或截断终态保持未知。起止时间完整且顺序有效才计算时长；失败的 attempt 也不证明流程停止。运行列表、事故详情和历史窗口内的运行状态、终态与耗时须以 SQLite 整数存储，状态与终态须在 Int32 范围内，终态允许为空。返回范围内的字段违反约束时，工具报告校验失败。历史摘要只有在完整同 FlowKey、格式有效的同 hash、明确 `Completed` 且 `Succeeded` 或 `SucceededWithWarnings`、完成时间及耗时有效并无恢复标记时，才纳入确认成功参照。每节点最多交付 10 条尝试，只有实际交付且完整成功、有有效耗时的集合才累计作样本，重叠时段仍相加。历史统计按实际交付记录计算，不用来推断客户 PASS/FAIL 或全库成功率。
-
-留存模板按运行的精确引用、身份、长度和 SHA-256 校验，BLOB 至多 8 MiB，解压至多 32 MiB。模板详情和比较要求 `SnapshotId` 为空或存为正 Int64。小数等无效引用会报告校验失败。列表与事故详情只验证 hash 字段格式，不验证模板字节。模板结果仅交付节点身份、字段名和具有可验证端口布局的连线。字段值和原始 STN 不交付。比较另报告完整差异计数和视图、顺序、字节变化，页内明细受行数与正文预算约束。布局缺失时标记不可比较，不能推断零差异。留存数据可用于对照，实际运行画布另按快照来源确认。 [快照来源](#快照是否对应本次画布)
-
-实现从 `Engine/ColorVision.Engine/Services/FlowDiagnostics/` 的各 reader 及 `RecordedFlowTemplateComparer` 定位。参数、调用方式和字段结构见本机 MCP 说明及当前 `tools/list`。 [MCP 工具用途与效果](../../02-developer-guide/core-concepts/colorvision-mcp.md#工具用途与效果)
 
 ## 节点耗时与消息明细
 

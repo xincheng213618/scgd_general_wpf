@@ -39,7 +39,7 @@ Agent会话、工具契约、上下文、恢复和MCP边界。 返回[知识总�
   Copilot 技能的项目/用户/内置发现路径、显式调用、同名选择、开关、按需加载、使用统计和 MCP 依赖配置。
 
 - [Copilot 工具契约](../../02-developer-guide/core-concepts/copilot-agent-tool-contracts.md) — `copilot.tool-contracts`
-  Copilot 工具结果、事件、审批恢复和 Flow 编辑必须遵守的执行契约。
+  Copilot 工具结果、事件、审批和恢复约定。
 
 - [Copilot 状态所有权与界面交接](../../02-developer-guide/core-concepts/copilot-view-model-architecture.md) — `copilot.view-model`
   Copilot 界面状态的所有权、异步输入交接、检查点提交及会话保存完成边界。

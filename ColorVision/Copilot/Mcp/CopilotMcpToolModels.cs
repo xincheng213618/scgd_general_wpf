@@ -1,9 +1,3 @@
-using ColorVision.Engine.FlowProcessing;
-using ColorVision.Engine;
-using ColorVision.Engine.FlowProcessing.Integration;
-using ColorVision.Engine.Services;
-using ColorVision.Engine.Templates.Flow;
-using ColorVision.Engine.Templates.Jsons;
 using ColorVision.Solution;
 using ColorVision.Solution.Workspace;
 using ColorVision.UI;
@@ -161,50 +155,6 @@ namespace ColorVision.Copilot.Mcp
         public string Endpoint => $"http://{Host}:{Port}/mcp";
     }
 
-    internal sealed class CopilotTemplatePatchApplyRequest
-    {
-        public string PreviewId { get; init; } = string.Empty;
-
-        public string TemplateIdentifier { get; init; } = string.Empty;
-
-        public string SourceId { get; init; } = string.Empty;
-
-        public string ExpectedCurrentJson { get; init; } = string.Empty;
-
-        public string PatchedJson { get; init; } = string.Empty;
-    }
-
-    internal sealed class CopilotFlowPatchRequest
-    {
-        public string Operation { get; init; } = string.Empty;
-
-        public string ExpectedRevision { get; init; } = string.Empty;
-
-        public string TypeKey { get; init; } = string.Empty;
-
-        public int Left { get; init; }
-
-        public int Top { get; init; }
-
-        public bool InheritCameraDefaults { get; init; }
-
-        public string CameraDefaultsFingerprint { get; init; } = string.Empty;
-
-        public string NodeId { get; init; } = string.Empty;
-
-        public string PropertyName { get; init; } = string.Empty;
-
-        public string Value { get; init; } = string.Empty;
-
-        public string SourceNodeId { get; init; } = string.Empty;
-
-        public string SourcePortId { get; init; } = string.Empty;
-
-        public string TargetNodeId { get; init; } = string.Empty;
-
-        public string TargetPortId { get; init; } = string.Empty;
-    }
-
     internal sealed class CopilotMcpHttpRequest
     {
         public string Method { get; init; } = string.Empty;
@@ -229,7 +179,7 @@ namespace ColorVision.Copilot.Mcp
         public IReadOnlyDictionary<string, string> Headers { get; init; } = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
     }
 
-    internal sealed partial class CopilotMcpToolEnvironment
+    internal sealed class CopilotMcpToolEnvironment
     {
         public Func<CopilotMcpWorkspaceSnapshot> WorkspaceSnapshotProvider { get; init; } = CreateDefaultWorkspaceSnapshot;
 
@@ -239,52 +189,10 @@ namespace ColorVision.Copilot.Mcp
 
         public Func<long> CapabilityRevisionProvider { get; init; } = () => CopilotCapabilityCatalog.Shared.GetSnapshot().Revision;
 
-        public Func<CancellationToken, Task<CopilotFlowContextSnapshot?>> FlowSnapshotProvider { get; } = CreateDefaultFlowSnapshotAsync;
-
-        public Func<CancellationToken, Task<CopilotDeviceServicesSnapshot?>> DeviceServicesSnapshotProvider { get; init; } = CreateDefaultDeviceServicesSnapshotAsync;
-
-        public Func<CancellationToken, Task<CopilotLoadedBatchResultsSnapshot>> LoadedBatchResultsSnapshotProvider { get; } = CreateDefaultLoadedBatchResultsSnapshotAsync;
-
-        public Func<string, CancellationToken, Task<CopilotFlowValidationSnapshot?>> FlowGraphValidator { get; init; } = CreateDefaultFlowGraphValidationAsync;
-
-        public Func<string?, int, CancellationToken, Task<CopilotFlowNodeCatalogSnapshot?>> FlowNodeCatalogProvider { get; init; } = CreateDefaultFlowNodeCatalogAsync;
-
         public Func<string, string?, int, CancellationToken, Task<CopilotCapabilityResult>> AlgorithmHelpReader { get; init; } =
             (topic, cursor, maximum, token) => new CopilotAlgorithmHelpReadingService().ReadAsync(topic, cursor, maximum, token);
 
-        public Func<long, int, CancellationToken, Task<CopilotCapabilityResult>> FlowIncidentInspector { get; init; } =
-            (incidentId, maxEvents, token) => new CopilotFlowIncidentInspectionService().InspectAsync(incidentId, maxEvents, token);
-
-        public Func<string, int, string?, CancellationToken, Task<CopilotCapabilityResult>> FlowIncidentQueryProvider { get; init; } =
-            (state, maxResults, cursor, token) => new CopilotFlowIncidentQueryService().QueryAsync(state, maxResults, cursor, token);
-
-        public Func<string?, int, string?, CancellationToken, Task<CopilotCapabilityResult>> FlowRunQueryProvider { get; init; } =
-            (flowKey, maxResults, cursor, token) => new CopilotFlowRunQueryService().ListAsync(flowKey, maxResults, cursor, token);
-
-        public Func<int, string?, int, CancellationToken, Task<CopilotCapabilityResult>> RecordedFlowTemplateInspector { get; init; } =
-            (runId, nodeId, maxNodes, token) => new CopilotRecordedFlowTemplateInspectionService().InspectAsync(runId, nodeId, maxNodes, token);
-
-        public Func<int, string?, int, CancellationToken, Task<CopilotCapabilityResult>> FlowRunHistoryInspector { get; init; } =
-            (runId, nodeId, maxRuns, token) => new CopilotFlowRunHistoryInspectionService().InspectAsync(runId, nodeId, maxRuns, token);
-
-        public Func<int, int, string?, CancellationToken, Task<CopilotCapabilityResult>> FlowRunEventsInspector { get; init; } =
-            (runId, maxEvents, cursor, token) => new CopilotFlowRunEventInspectionService().InspectAsync(runId, maxEvents, cursor, token);
-
-        public Func<int, string?, int, string?, CancellationToken, Task<CopilotCapabilityResult>> FlowRunAttemptsInspector { get; init; } =
-            (runId, nodeId, maxAttempts, cursor, token) => new CopilotFlowRunAttemptInspectionService().InspectAsync(runId, nodeId, maxAttempts, cursor, token);
-
-        public Func<int, int, int, string?, CancellationToken, Task<CopilotCapabilityResult>> RecordedFlowTemplateComparer { get; init; } =
-            (baseline, current, maxChanges, cursor, token) => new CopilotRecordedFlowTemplateComparisonService().CompareAsync(baseline, current, maxChanges, token, cursor);
-
         public Func<string?, CopilotRecentLogMode, int, int, CancellationToken, Task<CopilotCapabilityResult>> RecentLogProvider { get; } = CopilotRecentLogCapability.CaptureAsync;
-
-        public Func<CopilotTemplatePatchApplyRequest, CancellationToken, Task<CopilotMcpToolCallResult>> ApplyTemplatePatchHandler { get; init; } = ApplyTemplatePatchToActiveEditorAsync;
-
-        public Func<string, CancellationToken, Task<CopilotMcpToolCallResult>> CreateFlowHandler { get; init; } = CreateDefaultFlowAsync;
-
-        public Func<CopilotFlowPatchRequest, CancellationToken, Task<CopilotMcpToolCallResult>> PreviewFlowPatchHandler { get; init; } = PreviewDefaultFlowPatchAsync;
-
-        public Func<CopilotFlowPatchRequest, CancellationToken, Task<CopilotMcpToolCallResult>> ApplyFlowPatchHandler { get; init; } = ApplyDefaultFlowPatchAsync;
 
         internal static long? GetCurrentProcessResidentMemoryBytes()
         {
@@ -313,141 +221,6 @@ namespace ColorVision.Copilot.Mcp
             }
 
             return paths;
-        }
-
-        private static async Task<CopilotMcpToolCallResult> ApplyTemplatePatchToActiveEditorAsync(CopilotTemplatePatchApplyRequest request, CancellationToken cancellationToken)
-        {
-            var result = await EditTemplateJson.TryApplyCopilotJsonPatchAsync(
-                request.SourceId,
-                request.ExpectedCurrentJson,
-                request.PatchedJson,
-                cancellationToken);
-
-            return result.Success
-                ? CopilotMcpToolCallResult.Ok(result.Message)
-                : CopilotMcpToolCallResult.Fail(result.ErrorCode, result.Message);
-        }
-
-        private static async Task<CopilotMcpToolCallResult> CreateDefaultFlowAsync(string flowName, CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            if (Application.Current == null)
-                return CopilotMcpToolCallResult.Fail("application_unavailable", "The WPF application is not available.");
-
-            try
-            {
-                return await CopilotUiDispatcher.InvokeAsync(() =>
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    var name = CopilotFlowCreationSupport.ResolveFlowName(null, flowName);
-                    var templateFlow = new TemplateFlow();
-                    templateFlow.Load();
-                    if (templateFlow.ExitsTemplateName(name))
-                        return CopilotMcpToolCallResult.Fail("flow_name_exists", $"A flow named {name} already exists.");
-
-                    templateFlow.Create(name);
-                    var created = TemplateFlow.Params.LastOrDefault(item => string.Equals(item.Key, name, StringComparison.OrdinalIgnoreCase));
-                    if (created == null)
-                        return CopilotMcpToolCallResult.Fail("flow_creation_failed", $"ColorVision did not create flow {name}.");
-
-                    FlowEngineManager.Current?.View.Refresh();
-                    return CopilotMcpToolCallResult.Ok($"Created empty flow {created.Key}; flow_id={created.Id}.");
-                }, cancellationToken);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                return CopilotMcpToolCallResult.Fail("flow_creation_failed", $"Failed to create the flow: {CopilotMcpAuditLogger.RedactText(ex.Message)}");
-            }
-        }
-
-        private static Task<CopilotMcpToolCallResult> PreviewDefaultFlowPatchAsync(CopilotFlowPatchRequest request, CancellationToken cancellationToken)
-        {
-            return InvokeFlowManagerAsync(manager =>
-            {
-                object change = request.Operation switch
-                {
-                    "add_node" => new
-                    {
-                        operation = request.Operation,
-                        node = manager.PreviewCopilotFlowNodeAddition(request.TypeKey, request.Left, request.Top, request.ExpectedRevision, request.InheritCameraDefaults, request.CameraDefaultsFingerprint),
-                    },
-                    "set_property" => BuildPropertyPreview(manager, request),
-                    "connect" => new
-                    {
-                        operation = request.Operation,
-                        edge = manager.PreviewCopilotFlowConnection(request.SourceNodeId, request.SourcePortId, request.TargetNodeId, request.TargetPortId, request.ExpectedRevision),
-                    },
-                    "disconnect" => new
-                    {
-                        operation = request.Operation,
-                        edge = manager.PreviewCopilotFlowDisconnection(request.SourceNodeId, request.SourcePortId, request.TargetNodeId, request.TargetPortId, request.ExpectedRevision),
-                    },
-                    _ => throw new InvalidOperationException($"Unsupported Flow patch operation: {request.Operation}"),
-                };
-                var currentRevision = manager.CaptureCopilotFlowSnapshot().Revision;
-                return CopilotMcpToolCallResult.Ok(CopilotFlowPatchPreviewFormatter.Serialize(currentRevision, change));
-            }, cancellationToken);
-        }
-
-        private static object BuildPropertyPreview(FlowCopilotService manager, CopilotFlowPatchRequest request)
-        {
-            var preview = manager.PreviewCopilotFlowNodePropertyChange(request.NodeId, request.PropertyName, request.Value, request.ExpectedRevision);
-            return new
-            {
-                operation = request.Operation,
-                nodeId = preview.Node.InstanceId,
-                nodeTitle = preview.Node.Title,
-                preview.PropertyName,
-                preview.OldValue,
-                preview.NewValue,
-            };
-        }
-
-        private static Task<CopilotMcpToolCallResult> ApplyDefaultFlowPatchAsync(CopilotFlowPatchRequest request, CancellationToken cancellationToken)
-        {
-            return InvokeFlowManagerAsync(manager =>
-            {
-                var snapshot = request.Operation switch
-                {
-                    "add_node" => manager.AddCopilotFlowNode(request.TypeKey, request.Left, request.Top, request.ExpectedRevision, request.InheritCameraDefaults, request.CameraDefaultsFingerprint),
-                    "set_property" => manager.SetCopilotFlowNodeProperty(request.NodeId, request.PropertyName, request.Value, request.ExpectedRevision),
-                    "connect" => manager.ConnectCopilotFlowNodes(request.SourceNodeId, request.SourcePortId, request.TargetNodeId, request.TargetPortId, request.ExpectedRevision),
-                    "disconnect" => manager.DisconnectCopilotFlowNodes(request.SourceNodeId, request.SourcePortId, request.TargetNodeId, request.TargetPortId, request.ExpectedRevision),
-                    _ => throw new InvalidOperationException($"Unsupported Flow patch operation: {request.Operation}"),
-                };
-                return CopilotMcpToolCallResult.Ok($"Applied Flow patch operation={request.Operation}; revision={snapshot.Revision}. The flow was not saved or run.");
-            }, cancellationToken);
-        }
-
-        private static async Task<CopilotMcpToolCallResult> InvokeFlowManagerAsync(Func<FlowCopilotService, CopilotMcpToolCallResult> action, CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var manager = FlowEngineManager.Current;
-            if (manager?.View == null)
-                return CopilotMcpToolCallResult.Fail("flow_unavailable", "No active Flow editor is available.");
-
-            try
-            {
-                return await CopilotUiDispatcher.InvokeAsync(manager.View.Dispatcher, () =>
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (!ReferenceEquals(FlowEngineManager.Current, manager))
-                        return CopilotMcpToolCallResult.Fail("flow_scope_changed", "The active Flow editor changed before the graph operation could start. Inspect the current graph and preview again.", CopilotToolFailureKind.Validation);
-                    return action(manager.Copilot);
-                }, cancellationToken);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch (Exception ex)
-            {
-                return CopilotMcpToolCallResult.Fail("flow_patch_failed", CopilotMcpAuditLogger.RedactText(ex.Message));
-            }
         }
 
         internal static CopilotMcpRuntimeSettings CreateDefaultRuntimeSettings()
@@ -538,50 +311,6 @@ namespace ColorVision.Copilot.Mcp
             }
             catch
             {
-            }
-        }
-
-        private static async Task<CopilotFlowContextSnapshot?> CreateDefaultFlowSnapshotAsync(CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            var manager = FlowEngineManager.Current;
-            if (manager == null)
-                return null;
-
-            return await CopilotUiDispatcher.InvokeAsync(manager.View.Dispatcher, () =>
-            {
-                cancellationToken.ThrowIfCancellationRequested();
-                if (!ReferenceEquals(FlowEngineManager.Current, manager)) throw new CopilotFlowValidationScopeChangedException();
-                var snapshot = manager.Copilot.CaptureCopilotFlowSnapshot();
-                cancellationToken.ThrowIfCancellationRequested();
-                if (!ReferenceEquals(FlowEngineManager.Current, manager)) throw new CopilotFlowValidationScopeChangedException();
-                return snapshot;
-            }, cancellationToken).ConfigureAwait(false);
-        }
-
-        private static async Task<CopilotFlowNodeCatalogSnapshot?> CreateDefaultFlowNodeCatalogAsync(string? query, int maxResults, CancellationToken cancellationToken)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-
-            try
-            {
-                var manager = FlowEngineManager.Current;
-                if (manager == null)
-                    return null;
-
-                return await CopilotUiDispatcher.InvokeAsync(() =>
-                {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    return manager.Copilot.CaptureCopilotFlowNodeCatalog(query, maxResults);
-                }, cancellationToken);
-            }
-            catch (OperationCanceledException)
-            {
-                throw;
-            }
-            catch
-            {
-                return null;
             }
         }
     }

@@ -435,7 +435,6 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
                 _subscribeNodeEvents(node);
             }
             _view.STNodeEditorMain.Invalidate();
-            _flowEngineManager.Copilot.PublishContext();
             CompleteLoadedSelection(generation, flowParam, selectedTemplate);
             _view.FitLoadedFlowToViewport(FlowDisplayPreferenceStore.TemplateKey(flowParam));
             return LoadedSelectionResult(generation, flowParam);
@@ -731,7 +730,6 @@ internal sealed class FlowTemplateWorkspaceController : IDisposable
                 _flowEngineManager.TemplateFlowParamsIndex = -1;
         }
         _view.STNodeEditorMain.Invalidate();
-        _flowEngineManager.Copilot.PublishContext();
     }
 
     private void RestorePreviousCanvas(byte[] previousCanvasData)

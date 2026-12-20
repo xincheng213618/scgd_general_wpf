@@ -2118,8 +2118,8 @@ Steps to Reproduce:
   <data name="图片像素解析" xml:space="preserve">
     <value>Image Pixel Analysis</value>
   </data>
-  <data name="在当前光标位置插入 @ 并打开旧版文件候选；features.mentions_v2=false 不列出 Skill、模板或菜单。" xml:space="preserve">
-    <value>Insert @ at the current cursor position and open legacy file suggestions. With features.mentions_v2=false, skills, templates, and menus are not listed.</value>
+  <data name="在当前光标位置插入 @ 并打开旧版文件候选；features.mentions_v2=false 不列出 Skill 或菜单。" xml:space="preserve">
+    <value>Insert @ at the current cursor position and open legacy file suggestions. With features.mentions_v2=false, skills and menus are not listed.</value>
   </data>
   <data name="在当前光标位置插入 @ 并打开统一关联候选。" xml:space="preserve">
     <value>Insert @ at the current cursor position and open unified attachment suggestions.</value>

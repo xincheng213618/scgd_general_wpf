@@ -30,7 +30,6 @@ namespace ColorVision.Engine.Services
     /// </summary>
     public partial class WindowService : Window
     {
-        private string? _copilotContextSourceId;
         private List<(ServiceObjectBase Service, string Configuration)>? _initialConfiguration;
 
         public WindowService()
@@ -68,21 +67,7 @@ namespace ColorVision.Engine.Services
             if (device != null)
             {
                 StackPanelShow.Children.Add(device.GetDeviceInfo());
-                PublishCopilotDeviceContext(device);
             }
-            else
-            {
-                ClearCopilotDeviceContext();
-            }
-        }
-
-        protected override void OnActivated(EventArgs e)
-        {
-            base.OnActivated(e);
-            if (DevicesList.SelectedItem is DeviceService device)
-                PublishCopilotDeviceContext(device);
-            else
-                ClearCopilotDeviceContext();
         }
 
         private void ConfigureDataPath_Click(object sender, RoutedEventArgs e)
@@ -95,35 +80,6 @@ namespace ColorVision.Engine.Services
             };
             dialog.ShowDialog();
             if (dialog.HasApplied && pathOnlyChange) _initialConfiguration = CaptureConfiguration(services.TypeServices);
-        }
-
-        protected override void OnClosed(EventArgs e)
-        {
-            ClearCopilotDeviceContext();
-            ServiceManager.GetInstance().PublishCurrentCopilotDisplayContext();
-            base.OnClosed(e);
-        }
-
-        private void PublishCopilotDeviceContext(DeviceService device)
-        {
-            try
-            {
-                var bundle = device.CaptureCopilotContext();
-                CopilotBusinessContextCoordinator.Publish(bundle);
-                _copilotContextSourceId = bundle.SourceId;
-            }
-            catch
-            {
-                ClearCopilotDeviceContext();
-            }
-        }
-
-        private void ClearCopilotDeviceContext()
-        {
-            var sourceId = _copilotContextSourceId;
-            _copilotContextSourceId = null;
-            if (!string.IsNullOrWhiteSpace(sourceId))
-                CopilotLiveContextRegistry.Clear(sourceId);
         }
 
         // Compare only configuration and resource identity, never heartbeat/selection/runtime status.

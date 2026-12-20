@@ -2088,8 +2088,8 @@
   <data name="图片像素解析" xml:space="preserve">
     <value>圖片像素解析</value>
   </data>
-  <data name="在当前光标位置插入 @ 并打开旧版文件候选；features.mentions_v2=false 不列出 Skill、模板或菜单。" xml:space="preserve">
-    <value>在當前光標位置插入 @ 並打開舊版文件候選；features.mentions_v2=false 不列出 Skill、模板或菜單。</value>
+  <data name="在当前光标位置插入 @ 并打开旧版文件候选；features.mentions_v2=false 不列出 Skill 或菜单。" xml:space="preserve">
+    <value>在當前光標位置插入 @ 並打開舊版文件候選；features.mentions_v2=false 不列出 Skill 或菜單。</value>
   </data>
   <data name="在当前光标位置插入 @ 并打开统一关联候选。" xml:space="preserve">
     <value>在當前光標位置插入 @ 並打開統一關聯候選。</value>

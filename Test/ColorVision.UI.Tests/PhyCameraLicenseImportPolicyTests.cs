@@ -96,7 +96,6 @@ public sealed class PhyCameraLicenseImportPolicyTests : IDisposable
             Persist?.Invoke(SysResourceModel);
             SaveCount++;
         }
-        public override ColorVision.UI.CopilotBusinessContextBundle CaptureCopilotContext() => throw new NotSupportedException();
     }
 
     [Theory]

@@ -54,25 +54,16 @@ namespace ColorVision.Copilot.Mcp
                     },
                     ["max_events"] = IntegerProperty("Maximum events to return. Defaults to 50.", 1, CopilotAgentTaskEventJournal.MaxQueryLimit),
                 }), "audit", "read-only", "Call get_agent_task_events with { \"event_types\": [\"toolCompleted\", \"runStopped\"], \"max_events\": 50 }."), (arguments, scope, _) => Task.FromResult(GetAgentTaskEvents(arguments, scope))),
-                Definition(Tool("get_runtime_environment_summary", "Return a safe summary of the MCP runtime environment, workspace roots, live context, logs, and flow availability.", EmptySchema(), "status", "read-only", "Call get_runtime_environment_summary before diagnostics."), (_, _, token) => GetRuntimeEnvironmentSummaryAsync(token)),
-                Definition(Tool("get_diagnostic_bundle", "Return a size-limited redacted diagnostic bundle with server status, runtime, last error, recent app and native SDK logs, live context, and flow summary.", Schema(new Dictionary<string, object>
+                Definition(Tool("get_runtime_environment_summary", "Return a safe summary of the MCP runtime environment, workspace roots, live context, and logs.", EmptySchema(), "status", "read-only", "Call get_runtime_environment_summary before diagnostics."), (_, _, token) => GetRuntimeEnvironmentSummaryAsync(token)),
+                Definition(Tool("get_diagnostic_bundle", "Return a size-limited redacted diagnostic bundle with server status, runtime, last error, recent app and native SDK logs, and live context.", Schema(new Dictionary<string, object>
                 {
                     ["max_chars"] = IntegerProperty("Maximum characters to return. Defaults to 12000.", 1000, MaxDiagnosticBundleChars),
                 }), "status", "read-only", "Call get_diagnostic_bundle with { \"max_chars\": 12000 } before reporting diagnostics."), (arguments, scope, token) => GetDiagnosticBundleAsync(arguments, scope, token)),
                 Definition(Tool("get_live_context", "Return the current ColorVision live Copilot context snapshot, if one is published.", EmptySchema(), "context", "read-only", "Call get_live_context with no arguments."), (_, _, _) => Task.FromResult(GetLiveContext())),
                 Definition(Tool("get_workspace_context", "Return the current ColorVision solution directory, active document, and allowed search roots.", EmptySchema(), "context", "read-only", "Call get_workspace_context to understand allowed roots."), (_, _, _) => Task.FromResult(GetWorkspaceContext())),
-                Definition(Tool("get_active_template_context", "Return the active template editor context snapshot, if a template editor has published one.", EmptySchema(), "context", "read-only", "Call get_active_template_context before editing template JSON."), (_, _, _) => Task.FromResult(GetActiveTemplateContext())),
-                Definition(Tool("get_flow_summary", "Return a read-only summary of the active ColorVision flow, nodes, and recent run state. This never starts or stops a flow.", EmptySchema(), "context", "read-only", "Call get_flow_summary to inspect the current flow."), (_, _, token) => GetFlowSummaryAsync(token)),
-                Definition(Tool("diagnose_flow_failure", "Build a read-only failure diagnosis from the active flow, matched node, template context, and recent logs. This never runs a flow.", Schema(new Dictionary<string, object>
-                {
-                    ["node_id"] = StringProperty("Optional flow node id to focus the diagnosis."),
-                    ["node_name"] = StringProperty("Optional flow node name or title to focus the diagnosis."),
-                    ["query"] = StringProperty("Optional log query. Defaults to error."),
-                    ["max_log_lines"] = IntegerProperty("Maximum recent log lines to inspect.", 1, 300),
-                }), "context", "read-only", "Call diagnose_flow_failure with { \"node_name\": \"Camera\", \"query\": \"timeout\" } before suggesting template edits."), (arguments, _, token) => DiagnoseFlowFailureAsync(arguments, token)),
                 Definition(Tool("open_panel", "Open a low-risk ColorVision panel. Optional argument: panel. Defaults to copilot.", Schema(new Dictionary<string, object>
                 {
-                    ["panel"] = StringProperty("Panel id or alias. Supported aliases: copilot, log, config, solution, template, device."),
+                    ["panel"] = StringProperty("Panel id or alias. Supported aliases: copilot, log, config, solution."),
                 }), "app-control", "low-risk-action", "Call open_panel with { \"panel\": \"copilot\" }."), (arguments, _, token) => OpenPanelAsync(arguments, token)),
                 Definition(Tool("confirm_action", "Execute a previously approved confirmation-required action. Required arguments: action_id, tool_name, arguments_digest.", Schema(new Dictionary<string, object>
                 {
@@ -81,24 +72,6 @@ namespace ColorVision.Copilot.Mcp
                     ["arguments_digest"] = StringProperty("Opaque SHA-256 arguments_digest returned with the action. Copy it exactly; it binds approval to the complete original arguments."),
                     ["arguments_summary"] = StringProperty("Optional redacted display summary. It is not used to authorize execution."),
                 }, "action_id", "tool_name", "arguments_digest"), "app-control", "confirmation-required", "Call confirm_action only after the user approves the action in ColorVision, using the exact returned arguments_digest."), ConfirmActionAsync),
-                Definition(Tool("suggest_template_patch", "Prepare a read-only template patch suggestion from the active template, diagnosis, and optional proposed changes. This never applies or saves.", Schema(new Dictionary<string, object>
-                {
-                    ["template_identifier"] = StringProperty("Template name, id, key, or editor identifier. Defaults to active template context when possible."),
-                    ["intent"] = StringProperty("Requested adjustment intent or failure diagnosis summary."),
-                    ["node_id"] = StringProperty("Optional related flow node id."),
-                    ["node_name"] = StringProperty("Optional related flow node name or title."),
-                    ["proposed_changes"] = new Dictionary<string, object>
-                    {
-                        ["description"] = "Optional object containing proposed top-level JSON changes, or a JSON object string.",
-                    },
-                    ["current_json"] = StringProperty("Optional current template JSON. If omitted, the active template editor context is used."),
-                }), "context", "read-only", "Call suggest_template_patch with { \"intent\": \"Camera timeout\", \"node_name\": \"Camera\" }, then preview_template_patch."), (arguments, _, token) => SuggestTemplatePatchAsync(arguments, token)),
-                Definition(Tool("preview_flow_action", "Preview a low-risk flow navigation/inspection action without running or stopping the flow. Required argument: action.", Schema(new Dictionary<string, object>
-                {
-                    ["action"] = StringProperty("Preview action: select_node, open_node_property, inspect_node_errors, explain_node, trace_recent_failure. start/stop/run requests are refused."),
-                    ["node_id"] = StringProperty("Optional flow node id."),
-                    ["node_name"] = StringProperty("Optional flow node name or title."),
-                }, "action"), "context", "read-only", "Call preview_flow_action with { \"action\": \"inspect_node_errors\", \"node_name\": \"Camera\" }."), (arguments, _, token) => PreviewFlowActionAsync(arguments, token)),
             };
 
             return localDefinitions

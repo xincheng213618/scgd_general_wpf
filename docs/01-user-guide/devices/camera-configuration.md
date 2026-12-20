@@ -86,8 +86,6 @@ related: ["operations.camera","operations.physical-camera","operations.device-co
 
 流程编辑器右键新建 L/BV、CV、本地“相机取图”和三个直接填写参数的 AOI 相机节点时，会从节点对应逻辑相机的当前显示配置读取一次曝光、翻转、平均次数、增益和所选校正模板。CV 节点保留 R/G/B 三路曝光；其余节点使用单路 `ExpTime`。若校正模板绑定的校正组指定增益，以组增益作为初值。节点设备代码还是默认占位值且找不到同名相机时，使用首个可用的逻辑相机并写入其设备代码；没有可用相机或源参数无效时保留节点原有默认值。已保存流程的加载、复制、导入和拖拽不执行这次同步；创建后更改手动面板也不会回写已有节点。通用/模板型相机和循环取图节点继续按自身的模板或循环参数运行。
 
-Copilot 加节点默认保留节点构造初值；只有显式要求继承当前相机设置时才读取同一组参数。预览与审批展示实际生效的参数，应用时再次核对，来源已变化或没有有效相机时拒绝添加，须重新预览。选项和指纹协议见[Flow 图语义与受保护编辑](../../02-developer-guide/core-concepts/copilot-agent-tool-contracts.md#flow-图语义与受保护编辑)。
-
 ## 两种 ROI 与物理保存约束
 
 物理 ROI 由 `ConfigPhyCamera.CameraCfg` 的 `PointX / PointY / Width / Height` 定义，经 `PhyCameraCfg.ROI` 编辑。`DisplayCameraConfig.LocalVideoRoi` 按逻辑相机保存画面坐标，预览会话独立持有该 ROI 和当前翻转。主面板和本地相机窗口按当前翻转显示画面，清晰度与十字引导共用画面到原始帧的 ROI 换算。未选区域时使用整帧。

@@ -1,6 +1,5 @@
 #pragma warning disable CS8602
 using ColorVision.Common.MVVM;
-using ColorVision.Engine.FlowProcessing.Integration;
 using ColorVision.Engine.FlowProcessing.PostProcess;
 using ColorVision.Engine.Services.Logging;
 using ColorVision.Engine.Services.RC;
@@ -16,7 +15,6 @@ using System.Text;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
-using System.Windows.Controls;
 
 namespace ColorVision.Engine.FlowProcessing;
 
@@ -49,10 +47,8 @@ public sealed class FlowEngineManager : ViewModelBase
     public static FlowEngineConfig Config => FlowEngineConfig.Instance;
 
     public ObservableCollection<TemplateModel<FlowParam>> FlowParams { get; } = TemplateFlow.Params;
-    public ContextMenu ContextMenu { get; }
     public RelayCommand EditTemplateFlowCommand { get; }
     public RelayCommand OpenCameraLogCommand { get; }
-    public RelayCommand AskCopilotFlowCommand { get; }
     public ViewFlow View { get; }
     public FlowEngineControl FlowEngineControl { get; }
     public ServiceConfig ServiceConfig { get; }
@@ -60,7 +56,6 @@ public sealed class FlowEngineManager : ViewModelBase
     public WindowsServiceBase WindowsServiceX64 { get; }
     public WindowsServiceBase WindowsServiceDev { get; }
     public WindowsServiceBase WindowsServiceReg { get; }
-    public FlowCopilotService Copilot { get; }
     public DisplayFlow DisplayFlow { get; }
 
     public int TemplateFlowParamsIndex
@@ -124,7 +119,6 @@ public sealed class FlowEngineManager : ViewModelBase
     {
         FlowEngineControl = new FlowEngineControl(false);
         View = new ViewFlow(this);
-        Copilot = new FlowCopilotService(this);
 
         ServiceConfig = ServiceConfig.Instance;
         WindowsServiceX64 = new WindowsServiceBase(ServiceConfig.CVMainService_x64Info);
@@ -132,11 +126,8 @@ public sealed class FlowEngineManager : ViewModelBase
         WindowsServiceReg = new WindowsServiceBase(ServiceConfig.RegistrationCenterServiceInfo);
 
         EditTemplateFlowCommand = new RelayCommand(_ => EditSelectedFlowTemplate());
-        AskCopilotFlowCommand = new RelayCommand(_ => Copilot.AskAboutCurrentFlow());
         OpenCameraLogCommand = new RelayCommand(_ => OpenCameraLog());
 
-        ContextMenu = new ContextMenu();
-        ContextMenu.Items.Add(new MenuItem { Header = Properties.Resources.Flow_AskAiAnalyzeCurrentFlow, Command = AskCopilotFlowCommand });
         // The picker can bind its saved index before the workspace loads the remembered ID.
         if (TemplateFlow.IsUnavailableLocalTemplate(Config.LastSelectFlow))
             Config.TemplateFlowParamsIndex = -1;
