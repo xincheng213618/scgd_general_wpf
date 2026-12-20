@@ -1,13 +1,10 @@
 using LocalizedText = global::ColorVision.Engine.EngineLocalization;
 #pragma warning disable CA1822,CA1863,CS8602
 using ColorVision.Common.MVVM;
-using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Services.Logging;
-using ColorVision.Engine.Services.Dao;
 using ColorVision.Engine.Services.Devices.Camera.Configs;
-using ColorVision.Engine.Services.Devices.Camera.Dao;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Camera.Views;
 using ColorVision.Engine.Services.PhyCameras;
@@ -16,13 +13,11 @@ using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Services.RC;
 using ColorVision.ImageEditor.Settings;
-using ColorVision.Themes.Controls;
 using ColorVision.UI;
 using ColorVision.UI.Authorizations;
 using ColorVision.UI.LogImp;
 using ColorVision.UI.Views;
 using cvColorVision;
-using SqlSugar;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
@@ -65,7 +60,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             }
         }
         public MQTTCamera DService { get; set; }
-        public RelayCommand FetchLatestTemperatureCommand { get; set; }
 
         public DisplayCameraConfig DisplayConfig => DisplayConfigManager.Instance.GetDisplayConfig<DisplayCameraConfig>(Config.Code);
         internal LocalCameraSession LocalCameraSession { get; }
@@ -91,8 +85,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
             _view = new DockViewRegistration(() => new ViewCamera(this, true), Config.Name, DisPlayManager.IsControlVisible(Config.Code, Config.Name))
                 { PersistenceKey = Config.Code };
             EditCommand = new RelayCommand(a => EditCameraAction(), b => CanConfigure);
-
-            FetchLatestTemperatureCommand = new RelayCommand(a => FetchLatestTemperature(a));
 
             DisplayCameraControlLazy = new Lazy<DisplayCamera>(() => new DisplayCamera(this));
             _view.ViewReleasing += view =>
@@ -360,35 +352,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private protected override void OnResourceDeleted(DeviceConfigurationTarget configuration)
             => _subscribedPhyCamera?.ReleaseDeviceCamera(this, configuration);
-
-        private void FetchLatestTemperature(object a)
-        {
-            try
-            {
-                var Db = new SqlSugarClient(new ConnectionConfig { ConnectionString = MySqlControl.GetConnectionString(), DbType = SqlSugar.DbType.MySql, IsAutoCloseConnection = true });
-
-                var list = Db.Queryable<CameraTempModel>()
-                    .Where(x => x.RescourceId == SysResourceModel.Id)
-                    .OrderBy(x => x.CreateDate, OrderByType.Desc)
-                    .Take(100)
-                    .ToList();
-
-                if (list != null && list.Count > 0)
-                {
-                    list.Reverse(); // 如果需要按时间升序显示，保留 Reverse
-                    TemperatureChartWindow window = new TemperatureChartWindow(list);
-                    window.Show();
-                }
-                else
-                {
-                    MessageBox1.Show(Application.Current.GetActiveWindow(), ColorVision.Engine.Properties.Resources.TemperatureDataNotFound);
-                }
-            }
-            catch (Exception ex)
-            {
-                MessageBox1.Show(Application.Current.GetActiveWindow(), ColorVision.Engine.Properties.Resources.ErrorQueryingTemperatureData + " : " + ex.Message);
-            }
-        }
 
         public override UserControl GetDeviceInfo() => new InfoCamera(this);
 

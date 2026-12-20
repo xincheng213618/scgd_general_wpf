@@ -5609,15 +5609,6 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 查询温度数据时发生错误 的本地化字符串。
-        /// </summary>
-        public static string ErrorQueryingTemperatureData {
-            get {
-                return ResourceManager.GetString("ErrorQueryingTemperatureData", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 评价函数类型 的本地化字符串。
         /// </summary>
         public static string EvaluationFunctionType {
@@ -12922,15 +12913,6 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 保存图表 的本地化字符串。
-        /// </summary>
-        public static string SaveChart {
-            get {
-                return ResourceManager.GetString("SaveChart", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 保存数据列 的本地化字符串。
         /// </summary>
         public static string SaveDataColumn {
@@ -15570,33 +15552,6 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 温度 的本地化字符串。
-        /// </summary>
-        public static string Temperature {
-            get {
-                return ResourceManager.GetString("Temperature", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 温度曲线图 的本地化字符串。
-        /// </summary>
-        public static string TemperatureChartTitle {
-            get {
-                return ResourceManager.GetString("TemperatureChartTitle", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 温度曲线图 - {0} 的本地化字符串。
-        /// </summary>
-        public static string TemperatureChartTitleWithDate {
-            get {
-                return ResourceManager.GetString("TemperatureChartTitleWithDate", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 温控 的本地化字符串。
         /// </summary>
         public static string TemperatureCtrl {
@@ -15606,29 +15561,11 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 未获得温度数据 的本地化字符串。
-        /// </summary>
-        public static string TemperatureDataNotFound {
-            get {
-                return ResourceManager.GetString("TemperatureDataNotFound", resourceCulture);
-            }
-        }
-        
-        /// <summary>
         ///   查找类似 目标温度 的本地化字符串。
         /// </summary>
         public static string TemperatureTarget {
             get {
                 return ResourceManager.GetString("TemperatureTarget", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 温度 (°C) 的本地化字符串。
-        /// </summary>
-        public static string TemperatureUnit {
-            get {
-                return ResourceManager.GetString("TemperatureUnit", resourceCulture);
             }
         }
         
@@ -16252,15 +16189,6 @@ namespace ColorVision.Engine.Properties {
         public static string ThresholdPercentEnable {
             get {
                 return ResourceManager.GetString("ThresholdPercentEnable", resourceCulture);
-            }
-        }
-        
-        /// <summary>
-        ///   查找类似 时间 的本地化字符串。
-        /// </summary>
-        public static string Time {
-            get {
-                return ResourceManager.GetString("Time", resourceCulture);
             }
         }
         

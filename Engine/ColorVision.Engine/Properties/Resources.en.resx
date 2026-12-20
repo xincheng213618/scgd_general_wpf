@@ -852,16 +852,8 @@
   <data name="CalibrationViewSettings" xml:space="preserve">
     <value>Calibration View Settings</value>
   </data>
-  <data name="TemperatureDataNotFound" xml:space="preserve">
-    <value>Temperature data not obtained</value>
-  </data>
-
-
   <data name="FileSavePath" xml:space="preserve">
     <value>File Save Path</value>
-  </data>
-  <data name="ErrorQueryingTemperatureData" xml:space="preserve">
-    <value>An error occurred while querying temperature data.</value>
   </data>
   <data name="SzComName" xml:space="preserve">
     <value>COM Port</value>
@@ -2282,9 +2274,6 @@ Please check serial port settings.</value>
     <value>Precise S100: max output voltage is {0}V. Please adjust measurement parameters and retry!</value>
   </data>
 
-  <data name="SaveChart" xml:space="preserve">
-    <value>Save Chart</value>
-  </data>
   <data name="SaveFile" xml:space="preserve">
     <value>Save File</value>
   </data>
@@ -2338,32 +2327,10 @@ Please close camera or other programs using this serial port, or check device co
 
   
 
-  <data name="Temperature" xml:space="preserve">
-    <value>Temperature</value>
-  </data>
-
-
-  <data name="TemperatureChartTitle" xml:space="preserve">
-    <value>TemperatureChartTitle</value>
-  </data>
-  <data name="TemperatureChartTitleWithDate" xml:space="preserve">
-    <value>Temperature Chart - {0}</value>
-  </data>
-
-  <data name="TemperatureUnit" xml:space="preserve">
-    <value>°C</value>
-  </data>
-
-
   <data name="TemplateFileNotExist" xml:space="preserve">
     <value>Using {0} template, {1} file does not exist</value>
   </data>
   
-  <data name="Time" xml:space="preserve">
-    <value>Time</value>
-  </data>
-
-
   <data name="TitleCameraSearchResults" xml:space="preserve">
     <value>TitleCameraSearchResults</value>
   </data>

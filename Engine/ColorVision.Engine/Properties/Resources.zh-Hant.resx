@@ -772,17 +772,8 @@
   <data name="CalibrationViewSettings" xml:space="preserve">
     <value>校正視圖配置</value>
   </data>
-  <data name="TemperatureDataNotFound" xml:space="preserve">
-    <value>未獲得溫度資料</value>
-  </data>
-
-
-
   <data name="FileSavePath" xml:space="preserve">
     <value>檔案儲存路徑</value>
-  </data>
-  <data name="ErrorQueryingTemperatureData" xml:space="preserve">
-    <value>查詢溫度資料時發生錯誤</value>
   </data>
   <data name="SzComName" xml:space="preserve">
     <value>字串口號</value>
@@ -3375,9 +3366,6 @@
   <data name="SMUPreciseS100MaxVoltage" xml:space="preserve">
     <value>Precise_S100最大輸出電壓為{0}V，請調整測量參數後重試！</value>
   </data>
-  <data name="SaveChart" xml:space="preserve">
-    <value>保存圖表</value>
-  </data>
   <data name="SaveFile" xml:space="preserve">
     <value>保存文件</value>
   </data>
@@ -3453,26 +3441,11 @@
   <data name="Success" xml:space="preserve">
     <value>成功</value>
   </data>
-  <data name="Temperature" xml:space="preserve">
-    <value>溫度</value>
-  </data>
-  <data name="TemperatureChartTitle" xml:space="preserve">
-    <value>溫度曲線圖</value>
-  </data>
-  <data name="TemperatureChartTitleWithDate" xml:space="preserve">
-    <value>溫度曲線圖 - {0}</value>
-  </data>
-  <data name="TemperatureUnit" xml:space="preserve">
-    <value>溫度 (°C)</value>
-  </data>
   <data name="TemplateFileNotExist" xml:space="preserve">
     <value>使用{0}模板, {1} 文件不存在</value>
   </data>
   <data name="TemplateMatching" xml:space="preserve">
     <value>模板匹配</value>
-  </data>
-  <data name="Time" xml:space="preserve">
-    <value>時間</value>
   </data>
   <data name="TitleCameraSearchResults" xml:space="preserve">
     <value>相機搜索結果</value>
