@@ -49,7 +49,9 @@ Scripts\release.bat
 
 快速发布省略单独测试、预构建、知识检索或 impact 分析、深度 diff 或历史审查、重复远端与下载校验。仅在补齐缺失的版本日志时读取对应历史。脚本失败时只检查失败阶段，按证据做一次修正并重跑一次。扩大排查范围由用户决定。
 
-只有显式要求「完整发布」才在快速验收之外增加独立测试、深入的改动范围审查、完整制品下载和哈希校验，以及远端分支与标签同步。完整发布或需要手动留存产物时，使用 `Scripts\release.bat --keep-local-artifacts` 跳过发布后的本地清理。创建提交或标签、推送均按用户明确要求执行。发布后如需提交并推送，将 `Directory.Build.props` 和根 `CHANGELOG.md` 一起提交，先同步再推送，随后核对远端分支。公开日志只记录用户可感知变化。
+只有显式要求「完整发布」才在快速验收之外增加独立测试、深入的改动范围审查、完整制品下载和哈希校验。同步远端分支与标签时，仍须遵守下述授权要求。完整发布或需要手动留存产物时，使用 `Scripts\release.bat --keep-local-artifacts` 跳过发布后的本地清理。
+
+快速发布不自动提交。可按任务需要将已验证的改动单独提交到本地。发布、打标签和推送各需用户明确要求。记录发布版本时，将 `Directory.Build.props` 和根 `CHANGELOG.md` 一起提交。获准推送后，先同步再推送，随后核对远端分支。公开日志只记录用户可感知变化。
 
 主程序、ServiceHost 和 OperationsWatchdog 共用根目录 `Directory.Build.props` 的 `VersionPrefix`。增量包携带完整的 `ServiceHost/` 和 `OperationsWatchdog/`，支持 ZIP 部署后的首次安装，以及下一次增量更新对旧安装的修复。
 
