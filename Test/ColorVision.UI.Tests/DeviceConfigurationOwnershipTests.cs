@@ -51,18 +51,28 @@ public sealed class DeviceConfigurationOwnershipTests
     {
         Assert.Equal(DeviceConfigurationAuditMode.Disabled, DeviceConfigurationAudit.Mode);
         using var fixture = new Fixture(ServiceTypes.FilterWheel);
-        using var device = new DeviceCfwPort(fixture.ReadRow("original"))
-        {
-            ResultDatabaseEndpoint = fixture.Original, RestartRequest = fixture.RecordRestart
-        };
-        device.CommitConfiguration(() => device.Config.SzComName = "COM19");
+        using var device = new DeviceCfwPort(fixture.ReadRow("original")) { ResultDatabaseEndpoint = fixture.Original };
         var audit = new DeviceConfigurationAudit(device.DisplayConfig, [nameof(DisplayCfwPortConfig.UseLocalCfwPort)]);
         device.DisplayConfig.UseLocalCfwPort = true;
+        device.CommitConfiguration(() => device.Config.SzComName = "COM19");
         audit.SaveDisplaySettings(device.Code, handler);
 
         Assert.Equal("COM19", JObject.Parse(fixture.ReadRow("original").Value!).Value<string>("SzComName"));
         Assert.Contains(nameof(DisplayCfwPortConfig.UseLocalCfwPort), File.ReadAllText(handler.ConfigFilePath));
         Assert.Empty(appender.GetEvents());
+    });
+
+    [Fact]
+    public void RestartRouteBelongsToTheCurrentDeviceAndDatabase() => WpfTestHost.Invoke(() =>
+    {
+        using var fixture = new Fixture();
+        using var device = new DeviceService<OfflineConfiguration>(fixture.ReadRow("original")) { ResultDatabaseEndpoint = fixture.Original };
+        var target = device.CaptureConfigurationTarget();
+        Assert.True(target.TryResolveRestart(device, out var route));
+        Assert.Equal(("type-original", "parent-original", OriginalCode), route);
+
+        device.ResultDatabaseEndpoint = null;
+        Assert.False(target.TryResolveRestart(device, out _));
     });
 
     [Fact]
@@ -77,7 +87,7 @@ public sealed class DeviceConfigurationOwnershipTests
         try
         {
             SysResourceDao.Instance = local;
-            using var device = new DeviceService<OfflineConfiguration>(first) { RestartRequest = fixture.RecordRestart };
+            using var device = new DeviceService<OfflineConfiguration>(first);
             device.Config.Name = "local edited name";
             device.Config.Code = "local-edited-code";
 
@@ -86,7 +96,7 @@ public sealed class DeviceConfigurationOwnershipTests
             var stored = local.GetById(first.Id)!;
             Assert.Equal(("local-edited-code", "local edited name"), (stored.Code, stored.Name));
             Assert.Equal((stored.Code, stored.Name), (device.Code, device.Name));
-            Assert.Empty(fixture.Restarts);
+            Assert.False(device.CaptureConfigurationTarget().TryResolveRestart(device, out _));
         }
         finally { SysResourceDao.Instance = previous; }
     });
@@ -139,9 +149,6 @@ public sealed class DeviceConfigurationOwnershipTests
         }
 
         internal MySqlConnectedEndpoint Original { get; }
-        internal List<(string Type, string Parent, string Device)> Restarts { get; } = [];
-
-        internal void RecordRestart(string type, string parent, string device) => Restarts.Add((type, parent, device));
 
         internal SysResourceModel ReadRow(string store)
         {

@@ -17,15 +17,9 @@ namespace ColorVision.Engine.Templates.POI;
 internal sealed class PoiBackgroundCapture
 {
     private static readonly ILog log = LogManager.GetLogger(typeof(PoiBackgroundCapture));
-    private readonly Func<DeviceCamera?> selectCamera;
-    private readonly Func<DeviceCamera, double, MsgRecord?> takePhoto;
     private CancellationTokenSource? pending;
 
-    internal PoiBackgroundCapture(Func<DeviceCamera?>? selectCamera = null, Func<DeviceCamera, double, MsgRecord?>? takePhoto = null)
-    {
-        this.selectCamera = selectCamera ?? (() => ServiceManager.GetInstance().DeviceServices.OfType<DeviceCamera>().FirstOrDefault());
-        this.takePhoto = takePhoto ?? ((camera, exposure) => camera.DisplayCameraControlLazy.Value.TakePhoto(exposure));
-    }
+    private static DeviceCamera? SelectCamera() => ServiceManager.GetInstance().DeviceServices.OfType<DeviceCamera>().FirstOrDefault();
 
     internal void Cancel()
     {
@@ -37,7 +31,7 @@ internal sealed class PoiBackgroundCapture
     internal async Task CaptureAsync(ImageView imageView, Func<PoiConfig> getConfig, double exposure = 0)
     {
         Cancel();
-        if (selectCamera() is not { } camera) return;
+        if (SelectCamera() is not { } camera) return;
 
         var source = new Source(camera);
         if (!source.IsCurrent) return;
@@ -53,7 +47,7 @@ internal sealed class PoiBackgroundCapture
         long? openedRevision = null;
         try
         {
-            if (takePhoto(camera, exposure) is not { } record) return;
+            if (camera.DisplayCameraControlLazy.Value.TakePhoto(exposure) is not { } record) return;
             var result = await source.ReadResultAsync(record, request.Token);
             if (result == null || !OwnsRequest() || !imageView.IsCurrentImageRevision(revision)) return;
 
@@ -101,7 +95,7 @@ internal sealed class PoiBackgroundCapture
         }
 
         bool OwnsRequest() => ReferenceEquals(pending, request) && !request.IsCancellationRequested
-            && source.IsCurrent && ReferenceEquals(selectCamera(), camera) && ReferenceEquals(getConfig(), config)
+            && source.IsCurrent && ReferenceEquals(SelectCamera(), camera) && ReferenceEquals(getConfig(), config)
             && string.Equals(config.BackgroundFilePath, background, StringComparison.Ordinal);
 
         void BackgroundChanged(object? sender, PropertyChangedEventArgs change)

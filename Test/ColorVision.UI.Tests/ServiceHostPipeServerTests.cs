@@ -24,73 +24,58 @@ public class ServiceHostPipeServerTests
     }
 
     [Fact]
-    public async Task AdmissionCheckAndCommandRegistrationAreAtomicWithStop()
+    public async Task StopRejectsNewCommandsAndDrainsCommandsAlreadyAdmitted()
     {
-        TaskCompletionSource acceptCheckPassed = new(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource releaseRegistration = new(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource commandStarted = new(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource releaseCommand = new(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        TaskCompletionSource closeReachedGateLock = new(
-            TaskCreationOptions.RunContinuationsAsynchronously);
-        ServiceHostCommandAdmissionGate gate = new(
-            _ => { },
-            () =>
-            {
-                acceptCheckPassed.TrySetResult();
-                releaseRegistration.Task.GetAwaiter().GetResult();
-            },
-            () => closeReachedGateLock.TrySetResult());
-        Task<(bool Admitted, Task<int>? CommandTask)> admissionCall = Task.Factory.StartNew(
-            () =>
-            {
-                bool admitted = gate.TryRun(
-                    () =>
-                    {
-                        commandStarted.TrySetResult();
-                        releaseCommand.Task.GetAwaiter().GetResult();
-                        return 1;
-                    },
-                    out Task<int>? commandTask);
-                return (admitted, commandTask);
-            },
-            CancellationToken.None,
-            TaskCreationOptions.DenyChildAttach | TaskCreationOptions.LongRunning,
-            TaskScheduler.Default);
-        await acceptCheckPassed.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        Task<Task> stopCall = Task.Factory.StartNew(
-            gate.CloseAndDrainAsync,
-            CancellationToken.None,
-            TaskCreationOptions.DenyChildAttach | TaskCreationOptions.LongRunning,
-            TaskScheduler.Default);
-
-        await closeReachedGateLock.Task.WaitAsync(TimeSpan.FromSeconds(2));
-        bool stopReturnedBeforeRegistration = stopCall.IsCompleted;
-        releaseRegistration.TrySetResult();
-        (bool Admitted, Task<int>? CommandTask) admission = default;
-        Task? drainTask = null;
+        var gate = new ServiceHostCommandAdmissionGate(_ => { });
+        var release = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        Assert.True(gate.TryRun(() => release.Task.GetAwaiter().GetResult(), out var admitted));
+        Task drain = gate.CloseAndDrainAsync();
         try
         {
-            admission = await admissionCall.WaitAsync(TimeSpan.FromSeconds(2));
-            drainTask = await stopCall.WaitAsync(TimeSpan.FromSeconds(2));
-            await commandStarted.Task.WaitAsync(TimeSpan.FromSeconds(2));
-
-            Assert.False(stopReturnedBeforeRegistration);
-            Assert.True(admission.Admitted);
-            Assert.NotNull(admission.CommandTask);
-            Assert.False(drainTask.IsCompleted);
+            Assert.False(drain.IsCompleted);
+            Assert.False(gate.TryRun(() => 2, out var rejected));
+            Assert.Null(rejected);
         }
         finally
         {
-            releaseRegistration.TrySetResult();
-            releaseCommand.TrySetResult();
-            if (admission.CommandTask != null)
-                await admission.CommandTask.WaitAsync(TimeSpan.FromSeconds(2));
-            if (drainTask != null)
-                await drainTask.WaitAsync(TimeSpan.FromSeconds(2));
+            release.TrySetResult(1);
+        }
+        await drain.WaitAsync(TimeSpan.FromSeconds(2));
+        Assert.Equal(1, await admitted!);
+    }
+
+    [Fact]
+    public async Task CommandRacingWithStopIsEitherRejectedOrIncludedInTheDrain()
+    {
+        var gate = new ServiceHostCommandAdmissionGate(_ => { });
+        var start = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var release = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        async Task<Task<int>?> SubmitAsync()
+        {
+            await start.Task;
+            return gate.TryRun(() => release.Task.GetAwaiter().GetResult(), out var command) ? command : null;
+        }
+        async Task<Task> StopAsync()
+        {
+            await start.Task;
+            return gate.CloseAndDrainAsync();
+        }
+
+        var admission = SubmitAsync();
+        var stopping = StopAsync();
+        start.SetResult();
+        try
+        {
+            var command = await admission.WaitAsync(TimeSpan.FromSeconds(2));
+            var drain = await stopping.WaitAsync(TimeSpan.FromSeconds(2));
+            Assert.Equal(command == null, drain.IsCompleted);
+            release.TrySetResult(1);
+            await drain.WaitAsync(TimeSpan.FromSeconds(2));
+            if (command != null) Assert.True(command.IsCompletedSuccessfully);
+        }
+        finally
+        {
+            release.TrySetResult(1);
         }
     }
 
@@ -118,9 +103,7 @@ public class ServiceHostPipeServerTests
 
     private static ServiceHostPipeServer CreateServer(
         string pipeName,
-        Func<ServiceHostRequest, ServiceHostRequestContext, ServiceHostResponse> handler,
-        Func<Task>? beforeCommandAdmission = null,
-        Action<Exception>? reportCommandFailure = null)
+        Func<ServiceHostRequest, ServiceHostRequestContext, ServiceHostResponse> handler)
     {
         return new ServiceHostPipeServer(
             handler,
@@ -131,9 +114,7 @@ public class ServiceHostPipeServerTests
                 PipeDirection.InOut,
                 NamedPipeServerStream.MaxAllowedServerInstances,
                 PipeTransmissionMode.Byte,
-                PipeOptions.Asynchronous),
-            beforeCommandAdmission,
-            reportCommandFailure);
+                PipeOptions.Asynchronous));
     }
 
     private static bool ResolveTestCaller(

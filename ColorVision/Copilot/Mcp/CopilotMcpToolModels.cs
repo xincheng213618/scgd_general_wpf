@@ -286,10 +286,6 @@ namespace ColorVision.Copilot.Mcp
 
         public Func<CopilotFlowPatchRequest, CancellationToken, Task<CopilotMcpToolCallResult>> ApplyFlowPatchHandler { get; init; } = ApplyDefaultFlowPatchAsync;
 
-        public Func<string, bool, CancellationToken, Task<CopilotMcpToolCallResult>>? ExecuteMenuHandler { get; init; }
-
-        public Func<string, CancellationToken, Task<CopilotMcpToolCallResult>>? SetLanguageHandler { get; init; }
-
         internal static long? GetCurrentProcessResidentMemoryBytes()
         {
             using var process = Process.GetCurrentProcess();

@@ -9,9 +9,7 @@ using ColorVision.Engine.Services.Results;
 using ColorVision.Engine.Templates;
 using MQTTnet;
 using Newtonsoft.Json.Linq;
-using SqlSugar;
 using System.Collections.Concurrent;
-using System.IO;
 using System.Reflection;
 
 namespace ColorVision.UI.Tests;
@@ -23,11 +21,17 @@ public sealed partial class CameraResultSelectionTests
     [Fact]
     public async Task ManualCaptureOnlyPublishesASuccessfulImage()
     {
-        using var databases = new CameraResultDatabases();
+        const int masterId = 1;
+        bool opened = false;
+        var endpoint = new MySqlConnectedEndpoint(_ => true, () =>
+        {
+            Volatile.Write(ref opened, true);
+            return CreateResultDatabase(FixtureCameraCode, 2, "capture");
+        });
         var transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
         var client = (SpectrumNdSelectionTests.CalibrationMqttClient)(object)transport;
         var control = new MQTTControl(transport);
-        var fixture = WpfTestHost.Invoke(() => new ResultViewFixture(control, databases.Read, endpoint: databases.First));
+        var fixture = WpfTestHost.Invoke(() => new ResultViewFixture(control, endpoint));
         using var subscription = ObserveCameraBus(fixture.Device, out var results);
         try
         {
@@ -35,28 +39,27 @@ public sealed partial class CameraResultSelectionTests
             MsgRecord newCapture = await SendCameraCaptureAsync(fixture, client);
             MsgRecord failedCapture = await SendCameraCaptureAsync(fixture, client);
 
-            await ReplyCameraCaptureAsync(fixture, client, newCapture, databases.MasterId, code: 102);
-            await ReplyCameraCaptureAsync(fixture, client, newCapture, databases.MasterId, deviceCode: "other-camera");
-            await ReplyCameraCaptureAsync(fixture, client, newCapture, databases.MasterId, code: 102, messageId: "external-camera-progress");
+            await ReplyCameraCaptureAsync(fixture, client, newCapture, masterId, code: 102);
+            await ReplyCameraCaptureAsync(fixture, client, newCapture, masterId, deviceCode: "other-camera");
+            await ReplyCameraCaptureAsync(fixture, client, newCapture, masterId, code: 102, messageId: "external-camera-progress");
             Assert.Equal(MsgRecordState.Sended, newCapture.MsgRecordState);
-            await ReplyCameraCaptureAsync(fixture, client, failedCapture, databases.MasterId, code: -1);
+            await ReplyCameraCaptureAsync(fixture, client, failedCapture, masterId, code: -1);
             Assert.Equal(MsgRecordState.Fail, await failedCapture.WorkerCompletion!.WaitAsync(Deadline));
             await PublishAndWaitForMarkerAsync(fixture, 91);
 
             Assert.Empty(results);
-            Assert.Empty(databases.Reads);
+            Assert.False(Volatile.Read(ref opened));
             WpfTestHost.Invoke(() => Assert.Equal(91, Assert.Single(fixture.View.ViewResults).Id));
 
-            await ReplyCameraCaptureAsync(fixture, client, newCapture, databases.MasterId);
+            await ReplyCameraCaptureAsync(fixture, client, newCapture, masterId);
             Assert.Equal(MsgRecordState.Success, await newCapture.WorkerCompletion!.WaitAsync(Deadline));
             await PublishAndWaitForMarkerAsync(fixture, 92);
 
             ResultMessage notice = Assert.Single(results);
-            Assert.Same(databases.First, notice.DatabaseEndpoint);
+            Assert.Same(endpoint, notice.DatabaseEndpoint);
             Assert.Same(fixture.Device, notice.SourceDevice);
             Assert.Same(fixture.Device.DService, notice.SourceService);
-            Assert.Equal((databases.First, databases.MasterId), Assert.Single(databases.Reads));
-            WpfTestHost.Invoke(() => Assert.Equal("A", Assert.Single(fixture.View.ViewResults, row => row.Id == databases.MasterId).ResultMsg));
+            WpfTestHost.Invoke(() => Assert.Equal("capture-1", Assert.Single(fixture.View.ViewResults, row => row.Id == masterId).ResultMsg));
         }
         finally
         {
@@ -105,50 +108,5 @@ public sealed partial class CameraResultSelectionTests
         ResultMessageBus.Default.Publish(new(ResultRoutes.Camera, ResultKinds.Image, fixture.Device.Code, "GetData", "", "", 0,
             new ResultReference(id, 100), new MeasureResultImgModel { Id = id }));
         await presented.Task.WaitAsync(Deadline);
-    }
-
-    private sealed class CameraResultDatabases : IDisposable
-    {
-        private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-camera-live-results-");
-
-        internal CameraResultDatabases()
-        {
-            First = new(_ => true, () =>
-            {
-                BeforeOpen?.Invoke("A");
-                return new SqlSugarClient(new ConnectionConfig
-                {
-                    ConnectionString = $"Data Source={Path.Combine(directory.FullName, "camera.db")};Pooling=False",
-                    DbType = DbType.Sqlite, InitKeyType = InitKeyType.Attribute, IsAutoCloseConnection = true,
-                });
-            });
-            using var db = First.CreateDbClient();
-            db.CodeFirst.InitTables<MeasureResultImgModel>();
-            MasterId = db.Insertable(new MeasureResultImgModel { DeviceCode = FixtureCameraCode, Result = "A" }).ExecuteReturnIdentity();
-        }
-
-        internal MySqlConnectedEndpoint First { get; }
-        internal int MasterId { get; }
-        internal ConcurrentQueue<(MySqlConnectedEndpoint Endpoint, int MasterId)> Reads { get; } = new();
-        internal Action<string>? BeforeOpen { get; set; }
-
-        internal MeasureResultImgModel? Read(MySqlConnectedEndpoint endpoint, int id)
-        {
-            Reads.Enqueue((endpoint, id));
-            return MeasureImgResultDao.ReadResult(endpoint, id);
-        }
-
-        internal void SetFileUrl(MySqlConnectedEndpoint endpoint, string path)
-        {
-            using var db = endpoint.CreateDbClient();
-            Assert.Equal(1, db.Updateable<MeasureResultImgModel>().SetColumns(row => row.FileUrl == path)
-                .Where(row => row.Id == MasterId).ExecuteCommand());
-        }
-
-        public void Dispose()
-        {
-            foreach (FileInfo file in directory.EnumerateFiles()) file.Delete();
-            directory.Delete();
-        }
     }
 }

@@ -461,8 +461,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             });
         }
 
-        internal MsgRecord CaptureLocally(double[] exposure, CalibrationParam calibration, bool autoExposure,
-            Func<LocalCameraCaptureRequest, LocalCameraCaptureResult>? captureImage = null)
+        internal MsgRecord CaptureLocally(double[] exposure, CalibrationParam calibration, bool autoExposure)
         {
             var endpoint = WorkstationConfiguration.ConnectedEndpoint;
 
@@ -479,7 +478,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             return RunLocalCommand("GetData", () =>
             {
                 EnsureLocalMeasurementConnected(autoConnect: false);
-                LocalCameraCaptureResult capture = captureImage == null ? LocalCameraCaptureService.Capture(request) : captureImage(request);
+                LocalCameraCaptureResult capture = LocalCameraCaptureService.Capture(request);
                 using LocalFlowFrame frame = capture.Frame;
                 MeasureResultImgModel? model = null;
                 string serialNumber = DateTime.Now.ToString("yyyyMMdd'T'HHmmss.fffffff");

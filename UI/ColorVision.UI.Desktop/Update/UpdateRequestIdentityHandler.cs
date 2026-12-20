@@ -6,13 +6,10 @@ using System.Net.Http;
 namespace ColorVision.Update;
 
 /// <summary>Identifies version checks to the selected service. Mirrors never receive the source's device headers.</summary>
-internal sealed class UpdateRequestIdentityHandler(HttpMessageHandler normalTransport, HttpMessageHandler firstHopTransport,
-    Func<Uri, Task<string?>>? resolveDeviceId = null, Action<Uri>? flushPending = null)
+internal sealed class UpdateRequestIdentityHandler(HttpMessageHandler normalTransport, HttpMessageHandler firstHopTransport)
     : DelegatingHandler(normalTransport)
 {
     private readonly HttpMessageInvoker _firstHop = new(firstHopTransport);
-    private readonly Func<Uri, Task<string?>> _resolveDeviceId = resolveDeviceId ?? PrepareDeviceIdAsync;
-    private readonly Action<Uri> _flushPending = flushPending ?? UpdateDownloadHistory.TryFlushForRequest;
     private static readonly HashSet<string> FirstHopOnlyHeaders = new(StringComparer.OrdinalIgnoreCase)
     {
         "X-Update-Device-Id", "X-Update-Machine", "X-Client-Version", "Authorization", "Proxy-Authorization", "Host", "Cookie",
@@ -50,7 +47,7 @@ internal sealed class UpdateRequestIdentityHandler(HttpMessageHandler normalTran
             return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
         Uri uri = request.RequestUri!;
-        string? deviceId = await _resolveDeviceId(uri).WaitAsync(cancellationToken).ConfigureAwait(false);
+        string? deviceId = await PrepareDeviceIdAsync(uri).WaitAsync(cancellationToken).ConfigureAwait(false);
         if (deviceId == null)
             return await base.SendAsync(request, cancellationToken).ConfigureAwait(false);
 
@@ -59,7 +56,7 @@ internal sealed class UpdateRequestIdentityHandler(HttpMessageHandler normalTran
         request.Headers.TryAddWithoutValidation("X-Client-Version", PluginUpdateCompatibility.GetCurrentHostVersion()?.ToString());
         HttpResponseMessage response = await _firstHop.SendAsync(request, cancellationToken).ConfigureAwait(false);
         if (response.IsSuccessStatusCode || response.StatusCode == HttpStatusCode.NotModified)
-            _flushPending(uri);
+            UpdateDownloadHistory.TryFlushForRequest(uri);
         if (response.StatusCode is not (HttpStatusCode.Moved or HttpStatusCode.Redirect or HttpStatusCode.SeeOther
             or HttpStatusCode.TemporaryRedirect or HttpStatusCode.PermanentRedirect or HttpStatusCode.MultipleChoices)
             || response.Headers.Location is not Uri location || !Uri.TryCreate(uri, location, out Uri? next)

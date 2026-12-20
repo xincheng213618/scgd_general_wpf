@@ -26,21 +26,18 @@ namespace ColorVision.Engine.Services.Devices.Camera
         private const int CameraImageResultType = 100;
         private readonly object _uiQueueLock = new();
         private readonly Queue<Func<Task>> _uiQueue = new();
-        private readonly Action<string, string?> _showAutoExposureMessage;
         private bool _uiDrainScheduled;
         private volatile bool _retired;
 
         public DeviceCamera Device { get; set; }
 
-        public MQTTCamera(DeviceCamera deviceCamera) : this(deviceCamera, MQTTControl.GetInstance(), ShowAutoExposureMessage)
+        public MQTTCamera(DeviceCamera deviceCamera) : this(deviceCamera, MQTTControl.GetInstance())
         {
         }
 
-        internal MQTTCamera(DeviceCamera deviceCamera, MQTTControl mqttControl, Action<string, string?> showAutoExposureMessage)
-            : base(deviceCamera.Config, mqttControl)
+        internal MQTTCamera(DeviceCamera deviceCamera, MQTTControl mqttControl) : base(deviceCamera.Config, mqttControl)
         {
             Device = deviceCamera;
-            _showAutoExposureMessage = showAutoExposureMessage;
 
             MsgReturnReceived += MQTTCamera_MsgReturnChanged;
             DeviceStatus = DeviceStatusType.UnInit;
@@ -157,7 +154,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             {
                 string message = state == MsgRecordState.Timeout ? Properties.Resources.AutoExposureTimeoutCheckLog
                     : string.Format(Properties.Resources.AutoExposureFailedCheckLog, Environment.NewLine, reason);
-                if (canShow()) _showAutoExposureMessage(message, "ColorVision");
+                if (canShow()) ShowAutoExposureMessage(message, "ColorVision");
                 return Task.CompletedTask;
             });
         }
@@ -254,7 +251,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                         + $"SaturationG:{display.SaturationG}  ExpTime:{display.ExpTimeG}{Environment.NewLine}"
                         + $"SaturationB:{display.SaturationB}  ExpTime:{display.ExpTimeB}{Environment.NewLine}"
                     : $"Saturation:{display.Saturation}  ExpTime:{display.ExpTime}";
-                _showAutoExposureMessage(message, null);
+                ShowAutoExposureMessage(message, null);
             });
         }
 

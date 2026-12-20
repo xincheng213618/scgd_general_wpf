@@ -191,9 +191,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             MsgReturnReceived += ReceiveRemoteNotification;
         }
 
-        private static Version ReadServiceVersion() =>
-            Version.TryParse(ServiceConfig.Instance.RegistrationCenterServiceInfo.FileVersion, out Version? version) ? version : new Version();
-
         private static JToken? ReadServiceResultIdToken(JObject? notificationData) =>
             notificationData?["MasterId"] is { Type: not (JTokenType.Null or JTokenType.Undefined) } current ? current
                 : notificationData?["masterId"] is { Type: not (JTokenType.Null or JTokenType.Undefined) } legacy ? legacy : null;
@@ -315,7 +312,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 switch (reply.EventName)
                 {
                     case "GetData" or "EQE.GetData" when reply.HasCode && reply.Code == 0:
-                    case "GetDataAuto" or "EQE.GetDataAuto" when ReadServiceVersion() > LastInlineResultVersion:
+                    case "GetDataAuto" or "EQE.GetDataAuto" when ServiceConfig.Instance.RegistrationCenterVersion > LastInlineResultVersion:
                         if (owner.ResultDatabaseEndpoint is { IsCurrent: true } endpoint && reply.Data is JObject data && ReadServiceResultId(data) is int id)
                             EnqueueResult(new(owner, reply.EventName, id, null, endpoint, FileRoots: owner.CaptureSpectrumMeasurementFileRoots()));
                         break;

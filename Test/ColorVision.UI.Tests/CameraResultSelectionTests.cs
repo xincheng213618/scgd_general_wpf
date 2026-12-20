@@ -35,16 +35,13 @@ public sealed partial class CameraResultSelectionTests
         });
     }
 
-    private static MySqlConnectedEndpoint CreateEndpoint(Func<MySqlConnectedEndpoint, bool> isCurrent) =>
-        new(isCurrent, () => throw new InvalidOperationException("The result reader must use the offline test double."));
-
-    private static SqlSugarClient CreateResultDatabase(string cameraCode, int rows, string label)
+    private static SqlSugarClient CreateResultDatabase(string cameraCode, int rows, string label, int resultCode = 0)
     {
         var db = new SqlSugarClient(new ConnectionConfig { ConnectionString = "Data Source=:memory:", DbType = DbType.Sqlite,
             IsAutoCloseConnection = false, InitKeyType = InitKeyType.Attribute });
         db.CodeFirst.InitTables<MeasureResultImgModel>();
         for (int number = 1; number <= rows; number++)
-            db.Insertable(new MeasureResultImgModel { DeviceCode = cameraCode, Result = $"{label}-{number}" }).ExecuteReturnIdentity();
+            db.Insertable(new MeasureResultImgModel { DeviceCode = cameraCode, Result = $"{label}-{number}", ResultCode = resultCode }).ExecuteReturnIdentity();
         return db;
     }
 
@@ -100,9 +97,7 @@ public sealed partial class CameraResultSelectionTests
         internal string DirectoryPath => _directory.FullName;
         internal string ValidImage { get; }
 
-        internal ResultViewFixture(MQTTControl? mqtt = null, Func<MySqlConnectedEndpoint, int, MeasureResultImgModel?>? readResult = null,
-            Func<MySqlConnectedEndpoint, List<MeasureResultImgModel>>? readHistory = null,
-            MySqlConnectedEndpoint? endpoint = null)
+        internal ResultViewFixture(MQTTControl? mqtt = null, MySqlConnectedEndpoint? endpoint = null)
         {
             try
             {
@@ -122,16 +117,16 @@ public sealed partial class CameraResultSelectionTests
 
                 Device = new DeviceCamera(new SysResourceModel { Id = -2, Code = FixtureCameraCode, Value = "{}" });
                 Device.ViewRegistration.IsVisible = true;
-                Device.ResultDatabaseEndpoint = endpoint ?? (readResult != null || readHistory != null ? CreateEndpoint(_ => true) : null);
+                Device.ResultDatabaseEndpoint = endpoint;
                 if (mqtt != null)
                 {
                     Device.CameraBackend.SetPreference(false);
                     Device.Config.SendTopic = "test/camera/cmd";
                     Device.Config.SubscribeTopic = "test/camera/status";
                     Device.DService.Dispose();
-                    Device.DService = new MQTTCamera(Device, mqtt, (_, _) => { });
+                    Device.DService = new MQTTCamera(Device, mqtt);
                 }
-                View = new ViewCamera(Device, deferInitialization: true, readResult, readHistory);
+                View = new ViewCamera(Device, deferInitialization: true);
                 View.EnsureInitialized();
                 List = (ListView)View.FindName("listView1");
                 Error = (TextBlock)View.FindName("HistoryImageError");

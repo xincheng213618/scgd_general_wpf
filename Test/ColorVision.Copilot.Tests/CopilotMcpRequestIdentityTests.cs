@@ -1,4 +1,6 @@
 using ColorVision.Copilot.Mcp;
+using ColorVision.UI.Tests;
+using System.Globalization;
 using System.Text.Json;
 
 namespace ColorVision.Copilot.Tests;
@@ -26,28 +28,21 @@ public sealed class CopilotMcpRequestIdentityTests
     [Fact]
     public async Task ApprovedActionCannotBeConfirmedByAnotherSessionOnTheSameLoopbackAddress()
     {
-        var executionCount = 0;
+        var language = WpfTestHost.Invoke(() => CultureInfo.CurrentUICulture.Name);
         var sessionStore = new CopilotMcpClientSessionStore();
-        var dispatcher = new CopilotMcpToolDispatcher(new CopilotMcpToolEnvironment
-        {
-            WorkspaceSnapshotProvider = () => new CopilotMcpWorkspaceSnapshot
-            {
-                SolutionDirectoryPath = WorkspacePath,
-                SearchRootPaths = [WorkspacePath],
-            },
-            SetLanguageHandler = (_, _) =>
-            {
-                executionCount++;
-                return Task.FromResult(CopilotMcpToolCallResult.Ok("executed"));
-            },
-        });
-        var handler = CreateHandler(sessionStore, dispatcher);
+        var handler = CreateHandler(sessionStore);
         var firstSessionId = GetSessionId(await handler.HandleAsync(CreateInitializeRequest(), CancellationToken.None));
         var secondSessionId = GetSessionId(await handler.HandleAsync(CreateInitializeRequest(), CancellationToken.None));
         var createActionResponse = await handler.HandleAsync(
             CreateRequest(
                 "POST",
-                """{"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"set_language","arguments":{"language":"en-US"}}}""",
+                JsonSerializer.Serialize(new
+                {
+                    jsonrpc = "2.0",
+                    id = 3,
+                    method = "tools/call",
+                    @params = new { name = "set_language", arguments = new { language } },
+                }),
                 firstSessionId),
             CancellationToken.None);
         var approvalText = ReadToolText(createActionResponse);
@@ -77,7 +72,6 @@ public sealed class CopilotMcpRequestIdentityTests
             Assert.True(ReadIsError(secondSessionAttempt));
             Assert.Contains("different MCP caller/source", ReadToolText(secondSessionAttempt), StringComparison.Ordinal);
             Assert.Equal(ConfirmableActionStatus.Approved, action.Status);
-            Assert.Equal(0, executionCount);
 
             var firstSessionAttempt = await handler.HandleAsync(
                 CreateRequest("POST", CreateConfirmActionRequest(actionId, argumentsDigest), firstSessionId),
@@ -86,7 +80,9 @@ public sealed class CopilotMcpRequestIdentityTests
             Assert.Equal(200, firstSessionAttempt.StatusCode);
             Assert.False(ReadIsError(firstSessionAttempt));
             Assert.Equal(ConfirmableActionStatus.Executed, action.Status);
-            Assert.Equal(1, executionCount);
+            var result = ReadToolText(firstSessionAttempt);
+            Assert.Contains("[Current Language]", result);
+            Assert.Contains($"({language})", result);
         }
         finally
         {
@@ -94,9 +90,7 @@ public sealed class CopilotMcpRequestIdentityTests
         }
     }
 
-    private static CopilotMcpRequestHandler CreateHandler(
-        CopilotMcpClientSessionStore sessionStore,
-        CopilotMcpToolDispatcher? dispatcher = null)
+    private static CopilotMcpRequestHandler CreateHandler(CopilotMcpClientSessionStore sessionStore)
     {
         return new CopilotMcpRequestHandler(
             () => new CopilotMcpRuntimeSettings
@@ -106,7 +100,7 @@ public sealed class CopilotMcpRequestIdentityTests
                 Port = 38473,
                 BearerToken = BearerToken,
             },
-            dispatcher ?? new CopilotMcpToolDispatcher(new CopilotMcpToolEnvironment
+            new CopilotMcpToolDispatcher(new CopilotMcpToolEnvironment
             {
                 WorkspaceSnapshotProvider = () => new CopilotMcpWorkspaceSnapshot
                 {

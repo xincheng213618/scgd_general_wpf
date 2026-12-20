@@ -101,8 +101,7 @@ namespace ColorVision.Update
             return true;
         }
 
-        internal static StartupUpdateOutcome InstallLocalPackage(string path, bool silent, Window? owner,
-            Func<string, bool>? confirm = null, Func<string[], string[]?, bool>? start = null)
+        internal static StartupUpdateOutcome InstallLocalPackage(string path, bool silent, Window? owner)
         {
             var kind = Classify(path);
             if (kind == StartupUpdatePackageKind.None) return StartupUpdateOutcome.NotHandled;
@@ -128,14 +127,13 @@ namespace ColorVision.Update
                     message = ManualUpdateConfirmation.PluginMessage(current, path, PluginUpdater.ReadPackageManifestForInstall(path));
                 }
 
-                if (!silent && !(confirm?.Invoke(message) ?? ManualUpdateConfirmation.Ask(message, owner)))
+                if (!silent && !ManualUpdateConfirmation.Ask(message, owner))
                     return StartupUpdateOutcome.Cancelled;
 
-                start ??= (applications, plugins) => owner != null && plugins != null
+                return DispatchPackage(path, (applications, plugins) => owner != null && plugins != null
                     ? PluginUpdater.TryUpdatePlugin(plugins)
                     : AutoUpdater.TryStartIncrementalApplicationUpdate(applications, plugins, restartApplication: true,
-                        allowElevationFallback: !silent, showErrors: !silent, expectedHostVersion: target);
-                return DispatchPackage(path, start);
+                        allowElevationFallback: !silent, showErrors: !silent, expectedHostVersion: target));
             }
             catch (Exception ex)
             {

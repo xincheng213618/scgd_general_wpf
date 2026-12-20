@@ -79,24 +79,7 @@ namespace ColorVision.Copilot.Mcp
                 return CopilotMcpToolCallResult.Fail("missing_language", "The set_language tool requires a non-empty language argument.");
 
             if (IsInAppAgentFrameworkApproved(executionScope))
-            {
-                return _environment.SetLanguageHandler != null
-                    ? await _environment.SetLanguageHandler(languageQuery, cancellationToken)
-                    : ToMcpResult(await CopilotApplicationCapability.SetLanguageAsync(languageQuery, cancellationToken), "language_change_failed");
-            }
-
-            if (_environment.SetLanguageHandler != null)
-            {
-                return CreateConfirmableActionResult(
-                    "Confirm language change",
-                    $"Change ColorVision UI language: {languageQuery}",
-                    CopilotSharedCapabilityCatalog.SetLanguage.McpToolName,
-                    arguments,
-                    "Changing language may affect UI state and can trigger the existing restart confirmation flow.",
-                    token => _environment.SetLanguageHandler(languageQuery, token),
-                    executeOnApproval: IsInAppAgent(executionScope),
-                    executionScope: executionScope);
-            }
+                return ToMcpResult(await CopilotApplicationCapability.SetLanguageAsync(languageQuery, cancellationToken), "language_change_failed");
 
             return CreateConfirmableActionResult(
                 "Confirm language change",

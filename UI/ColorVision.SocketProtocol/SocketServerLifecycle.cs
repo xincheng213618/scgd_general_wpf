@@ -114,7 +114,6 @@ namespace ColorVision.SocketProtocol
         private readonly object _shutdownLock = new();
         private readonly ISocketServerListenerFactory _listenerFactory;
         private readonly Action<Action> _queueWork;
-        private readonly Action<Action> _queueShutdownWork;
         private readonly SocketWorkerTracker _workerTracker;
         private readonly Action<SocketServerTransition> _stateChanged;
         private readonly Action<SocketServerClient> _clientAccepted;
@@ -141,8 +140,7 @@ namespace ColorVision.SocketProtocol
             SocketWorkerTracker workerTracker,
             Action<SocketServerTransition> stateChanged,
             Action<SocketServerClient> clientAccepted,
-            Action<SocketServerClient> clientClosed,
-            Action<Action>? queueShutdownWork = null)
+            Action<SocketServerClient> clientClosed)
         {
             _state = initialState;
             _listenerFactory = listenerFactory;
@@ -151,7 +149,6 @@ namespace ColorVision.SocketProtocol
             _stateChanged = stateChanged;
             _clientAccepted = clientAccepted;
             _clientClosed = clientClosed;
-            _queueShutdownWork = queueShutdownWork ?? (action => _ = Task.Run(action));
         }
 
         public SocketServerState State
@@ -340,7 +337,7 @@ namespace ColorVision.SocketProtocol
         {
             try
             {
-                _queueShutdownWork(RunShutdownAttempt);
+                _ = Task.Run(RunShutdownAttempt);
             }
             catch (Exception exception)
             {

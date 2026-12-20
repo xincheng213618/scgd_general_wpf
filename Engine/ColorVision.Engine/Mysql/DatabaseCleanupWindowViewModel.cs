@@ -21,8 +21,6 @@ namespace ColorVision.Database
         private readonly IDatabaseCleanupBackupProvider? _backupProvider;
         private readonly IDatabaseCleanupMigrationProvider? _migrationProvider;
         private readonly IDatabaseCleanupOptimizationProvider? _optimizationProvider;
-        private readonly Func<string, MessageBoxImage, bool>? _confirmOverride;
-        private readonly Action<string, MessageBoxImage>? _messageOverride;
         private DatabaseCleanupTarget? _statisticsTarget;
 
         private sealed record CleanupPlan(IDatabaseCleanupSourceProvider Provider, DatabaseCleanupTarget? Target, bool BackupBeforeCleanup);
@@ -36,12 +34,7 @@ namespace ColorVision.Database
         private bool _hasPendingMigration;
         private bool _suppressTableStateNotifications;
 
-        public DatabaseCleanupSourceViewModel(IDatabaseCleanupSourceProvider provider) : this(provider, null, null)
-        {
-        }
-
-        internal DatabaseCleanupSourceViewModel(IDatabaseCleanupSourceProvider provider,
-            Func<string, MessageBoxImage, bool>? confirmOverride, Action<string, MessageBoxImage>? messageOverride)
+        public DatabaseCleanupSourceViewModel(IDatabaseCleanupSourceProvider provider)
         {
             _provider = provider;
             _targetProvider = provider as IDatabaseCleanupTargetProvider;
@@ -49,8 +42,6 @@ namespace ColorVision.Database
             _backupProvider = provider as IDatabaseCleanupBackupProvider;
             _migrationProvider = provider as IDatabaseCleanupMigrationProvider;
             _optimizationProvider = provider as IDatabaseCleanupOptimizationProvider;
-            _confirmOverride = confirmOverride;
-            _messageOverride = messageOverride;
             _description = _targetProvider == null ? provider.Description : string.Empty;
             _backupBeforeCleanup = false;
 
@@ -729,12 +720,12 @@ namespace ColorVision.Database
                 IsBusy = true;
                 try
                 {
-                    bool confirmed = _confirmOverride?.Invoke(message, image) ?? (MessageBox1.Show(
+                    bool confirmed = MessageBox1.Show(
                         Application.Current.GetActiveWindow(),
                         message,
                         DisplayName,
                         MessageBoxButton.OKCancel,
-                        image) == MessageBoxResult.OK);
+                        image) == MessageBoxResult.OK;
                     bool stillCurrent = ValidateOperationPlan(plan);
                     return confirmed && stillCurrent;
                 }
@@ -754,13 +745,7 @@ namespace ColorVision.Database
 
         private void ShowMessage(string message, MessageBoxImage image)
         {
-            RunOnUi(() =>
-            {
-                if (_messageOverride != null)
-                    _messageOverride(message, image);
-                else
-                    MessageBox1.Show(Application.Current.GetActiveWindow(), message, DisplayName, MessageBoxButton.OK, image);
-            });
+            RunOnUi(() => MessageBox1.Show(Application.Current.GetActiveWindow(), message, DisplayName, MessageBoxButton.OK, image));
         }
 
         private static string FormatSize(long bytes)

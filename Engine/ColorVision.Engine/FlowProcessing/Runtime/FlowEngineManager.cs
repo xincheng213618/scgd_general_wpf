@@ -107,10 +107,7 @@ public sealed class FlowEngineManager : ViewModelBase
         }
     }
 
-    public Version ServiceVersion =>
-        Version.TryParse(ServiceConfig.RegistrationCenterServiceInfo.FileVersion, out Version? version)
-            ? version
-            : new Version();
+    public Version ServiceVersion => ServiceConfig.RegistrationCenterVersion;
 
     /// <summary>Returns the finalized run, or null for a busy workspace or cancellation before dispatch.</summary>
     /// <exception cref="FlowStartRejectedException">Validation or preparation failed. No dialog is opened.</exception>

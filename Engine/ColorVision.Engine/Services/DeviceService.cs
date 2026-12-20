@@ -591,8 +591,6 @@ namespace ColorVision.Engine.Services
         private static readonly ILog log = LogManager.GetLogger(typeof(DeviceService<T>));
         public T Config { get; set; }
         internal override object? ConfigurationIdentity => Config;
-        internal Action<string, string, string>? RestartRequest { get; set; }
-
 
         public override object GetConfig() => Config;
 
@@ -769,8 +767,7 @@ namespace ColorVision.Engine.Services
             try
             {
                 if (!target.TryResolveRestart(this, out var route)) return;
-                if (RestartRequest is { } request) request(route.TypeCode, route.ParentCode, route.DeviceCode);
-                else _ = MqttRCService.GetInstance().TryRestartServices(route.TypeCode, route.ParentCode, route.DeviceCode,
+                _ = MqttRCService.GetInstance().TryRestartServices(route.TypeCode, route.ParentCode, route.DeviceCode,
                     () => target.IsCurrent(this));
             }
             catch (Exception error)

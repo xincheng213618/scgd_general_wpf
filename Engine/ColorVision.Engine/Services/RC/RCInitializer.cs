@@ -66,6 +66,8 @@ namespace ColorVision.Engine.Services.RC
 
         public ServiceInfo RegistrationCenterServiceInfo { get => _registrationCenterServiceInfo; set => SetProperty(ref _registrationCenterServiceInfo, value); }
         private ServiceInfo _registrationCenterServiceInfo = new();
+        internal Version RegistrationCenterVersion =>
+            Version.TryParse(RegistrationCenterServiceInfo.FileVersion, out Version? version) ? version : new Version();
 
         public ServiceInfo CVMainService_devInfo { get => _cvMainServiceDevInfo; set => SetProperty(ref _cvMainServiceDevInfo, value); }
         private ServiceInfo _cvMainServiceDevInfo = new();

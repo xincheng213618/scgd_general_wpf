@@ -12,20 +12,19 @@ public sealed class DatabaseCleanupTargetTests
         {
             var source = new SwitchingProvider();
             source.Original.OnLoad = () => source.Active = source.ReplacementTarget;
-            var viewModel = new DatabaseCleanupSourceViewModel(source,
-                (_, _) => throw new InvalidOperationException("Unpublished statistics cannot ask for confirmation."),
-                (_, _) => { });
+            var viewModel = new DatabaseCleanupSourceViewModel(source);
 
             await viewModel.RefreshAsync();
 
-            Assert.Equal(["statistics"], source.Original.Calls.ToArray());
-            Assert.Empty(source.Replacement.Calls);
-            Assert.Empty(source.Calls);
             Assert.Empty(viewModel.Tables);
             Assert.Empty(viewModel.Description);
             Assert.False(viewModel.BackupCommand.CanExecute(null));
             Assert.False(viewModel.CleanupAllCommand.CanExecute(null));
+
             viewModel.CleanupAllCommand.Execute(null);
+            Assert.Equal(["statistics"], source.Original.Calls.ToArray());
+            Assert.Empty(source.Replacement.Calls);
+            Assert.Empty(source.Calls);
 
             await viewModel.RefreshAsync();
 

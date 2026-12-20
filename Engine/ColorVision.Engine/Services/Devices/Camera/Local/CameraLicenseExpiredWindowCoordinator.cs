@@ -5,7 +5,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local;
 
 internal static class CameraLicenseExpiredWindowCoordinator
 {
-    internal static void Show(DeviceCamera device, CameraLicenseExpiry expiry, Func<CameraLicenseExpiredWindow>? createWindow = null)
+    internal static void Show(DeviceCamera device, CameraLicenseExpiry expiry)
     {
         if (Application.Current is not { } app || app.Dispatcher.HasShutdownStarted) return;
 
@@ -24,7 +24,7 @@ internal static class CameraLicenseExpiredWindowCoordinator
             return;
         }
 
-        var dialog = createWindow?.Invoke() ?? new CameraLicenseExpiredWindow(expiry, device.OpenPhyCameraMangerCommand);
+        var dialog = new CameraLicenseExpiredWindow(expiry, device.OpenPhyCameraMangerCommand);
         if (app.MainWindow is { IsVisible: true } main && main is not CameraLicenseExpiredWindow) dialog.Owner = main;
         if (string.IsNullOrEmpty(code)) dialog.SourceDevice = device;
         dialog.Show();

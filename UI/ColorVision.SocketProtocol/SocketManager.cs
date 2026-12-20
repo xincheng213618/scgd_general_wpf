@@ -75,43 +75,20 @@ namespace ColorVision.SocketProtocol
         public SocketMessageManager MessageManager { get; set; }
 
         public SocketManager()
-            : this(
-                SocketConfig.Instance,
-                TcpSocketServerListenerFactory.Instance,
-                action => _ = Task.Run(action),
-                new SocketWorkerTracker(),
-                new SocketJsonDispatcher(),
-                new SocketTextDispatcher(),
-                SocketMessageManager.GetInstance(),
-                refreshNetworkAccessStatus: true)
         {
-        }
-
-        internal SocketManager(
-            SocketConfig config,
-            ISocketServerListenerFactory listenerFactory,
-            Action<Action> queueWork,
-            SocketWorkerTracker workerTracker,
-            SocketJsonDispatcher jsonDispatcher,
-            SocketTextDispatcher textDispatcher,
-            SocketMessageManager messageManager,
-            bool refreshNetworkAccessStatus,
-            Action<Action>? queueShutdownWork = null)
-        {
-            Config = config;
-            _workerTracker = workerTracker;
-            JsonDispatcher = jsonDispatcher;
-            TextDispatcher = textDispatcher;
-            MessageManager = messageManager;
+            Config = SocketConfig.Instance;
+            _workerTracker = new SocketWorkerTracker();
+            JsonDispatcher = new SocketJsonDispatcher();
+            TextDispatcher = new SocketTextDispatcher();
+            MessageManager = SocketMessageManager.GetInstance();
             _serverLifecycle = new SocketServerLifecycle(
                 Config.IsServerEnabled ? SocketServerState.Stopped : SocketServerState.Disabled,
-                listenerFactory,
-                queueWork,
+                TcpSocketServerListenerFactory.Instance,
+                action => _ = Task.Run(action),
                 _workerTracker,
                 ApplyServerTransition,
                 AcceptClient,
-                CloseClient,
-                queueShutdownWork);
+                CloseClient);
             EditCommand = new RelayCommand(a => new PropertyEditorWindow(Config) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner }.ShowDialog());
             AllowFirewallRuleCommand = new RelayCommand(a => _ = AllowFirewallRuleAsync(a?.ToString()));
             Config.PropertyChanged += (_, _) =>
@@ -120,8 +97,7 @@ namespace ColorVision.SocketProtocol
             };
             TcpClients.CollectionChanged += (_, _) => OnPropertyChanged(nameof(ClientCountText));
             ServerState = Config.IsServerEnabled ? SocketServerState.Stopped : SocketServerState.Disabled;
-            if (refreshNetworkAccessStatus)
-                RefreshNetworkAccessStatus();
+            RefreshNetworkAccessStatus();
         }
 
         /// <summary>

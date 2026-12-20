@@ -32,8 +32,7 @@ internal sealed class ServiceHostPipeServer : IServiceHostPipeServerLifetime
     private readonly ServiceHostCallerResolver _resolveCaller;
     private readonly string _pipeName;
     private readonly Func<NamedPipeServerStream> _createPipe;
-    private readonly Func<Task> _beforeCommandAdmission;
-    private readonly ServiceHostCommandAdmissionGate _commandGate;
+    private readonly ServiceHostCommandAdmissionGate _commandGate = new(ReportCommandFailure);
     private readonly CancellationTokenSource _shutdownCancellation = new();
     private readonly object _clientTasksSync = new();
     private readonly HashSet<Task> _clientTasks = [];
@@ -57,17 +56,12 @@ internal sealed class ServiceHostPipeServer : IServiceHostPipeServerLifetime
         Func<ServiceHostRequest, ServiceHostRequestContext, ServiceHostResponse> handleRequest,
         ServiceHostCallerResolver resolveCaller,
         string pipeName,
-        Func<NamedPipeServerStream>? createPipe = null,
-        Func<Task>? beforeCommandAdmission = null,
-        Action<Exception>? reportCommandFailure = null)
+        Func<NamedPipeServerStream>? createPipe = null)
     {
         _handleRequest = handleRequest;
         _resolveCaller = resolveCaller;
         _pipeName = pipeName;
         _createPipe = createPipe ?? (() => CreatePipe(pipeName));
-        _beforeCommandAdmission = beforeCommandAdmission ?? (() => Task.CompletedTask);
-        _commandGate = new ServiceHostCommandAdmissionGate(
-            reportCommandFailure ?? ReportCommandFailure);
     }
 
     public Task RunAsync(CancellationToken cancellationToken)
@@ -292,7 +286,6 @@ internal sealed class ServiceHostPipeServer : IServiceHostPipeServerLifetime
                     return;
                 }
 
-                await _beforeCommandAdmission().ConfigureAwait(false);
                 if (!_commandGate.TryRun(
                         () => _handleRequest(request, context),
                         out Task<ServiceHostResponse>? commandTask))
@@ -379,20 +372,10 @@ internal sealed class ServiceHostCommandAdmissionGate
     private readonly object _sync = new();
     private readonly HashSet<Task> _activeCommands = [];
     private readonly Action<Exception> _reportFailure;
-    private readonly Action _afterAcceptCheckBeforeRegistration;
-    private readonly Action _beforeCloseLock;
     private TaskCompletionSource? _drainCompletion;
     private bool _accepting = true;
 
-    public ServiceHostCommandAdmissionGate(
-        Action<Exception> reportFailure,
-        Action? afterAcceptCheckBeforeRegistration = null,
-        Action? beforeCloseLock = null)
-    {
-        _reportFailure = reportFailure;
-        _afterAcceptCheckBeforeRegistration = afterAcceptCheckBeforeRegistration ?? (() => { });
-        _beforeCloseLock = beforeCloseLock ?? (() => { });
-    }
+    public ServiceHostCommandAdmissionGate(Action<Exception> reportFailure) => _reportFailure = reportFailure;
 
     public bool TryRun<TResult>(Func<TResult> command, out Task<TResult>? commandTask)
     {
@@ -404,7 +387,6 @@ internal sealed class ServiceHostCommandAdmissionGate
                 return false;
             }
 
-            _afterAcceptCheckBeforeRegistration();
             commandTask = Task.Run(command, CancellationToken.None);
             _activeCommands.Add(commandTask);
             _ = commandTask.ContinueWith(
@@ -420,7 +402,6 @@ internal sealed class ServiceHostCommandAdmissionGate
 
     public Task CloseAndDrainAsync()
     {
-        _beforeCloseLock();
         lock (_sync)
         {
             if (_accepting)

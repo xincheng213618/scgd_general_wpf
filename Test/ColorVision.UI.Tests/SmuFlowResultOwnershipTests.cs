@@ -5,6 +5,7 @@ using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.SMU;
 using ColorVision.Engine.Services.Devices.SMU.Dao;
 using ColorVision.Engine.Services.Devices.SMU.Views;
+using ColorVision.Engine.Services.RC;
 using FlowEngineLib;
 using FlowEngineLib.Base;
 using FlowEngineLib.MQTT;
@@ -101,17 +102,21 @@ public sealed class SmuFlowResultOwnershipTests
     {
         var transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
         var control = new MQTTControl(transport);
-        using var fixture = new Fixture(buildNode(), control, serviceVersion);
+        using var fixture = new Fixture(buildNode(), control);
         var devices = ServiceManager.GetInstance().DeviceServices;
+        var registration = ServiceConfig.Instance.RegistrationCenterServiceInfo;
+        string previousVersion = registration.FileVersion;
         Assert.True(await control.Connect().WaitAsync(Deadline));
         try
         {
+            registration.FileVersion = serviceVersion.ToString();
             devices.Add(fixture.Owner);
             await run(fixture);
         }
         finally
         {
             devices.Remove(fixture.Owner);
+            registration.FileVersion = previousVersion;
             await control.DisconnectAsyncClient().WaitAsync(Deadline);
         }
     });
@@ -128,7 +133,7 @@ public sealed class SmuFlowResultOwnershipTests
         internal DeviceSMU Owner { get; }
         internal bool HasExtraResult => presented.Reader.TryPeek(out _);
 
-        internal Fixture(CVBaseServerNode node, MQTTControl control, Version serviceVersion)
+        internal Fixture(CVBaseServerNode node, MQTTControl control)
         {
             Node = node;
             var end = new RuntimeTestEndNode();
@@ -146,7 +151,7 @@ public sealed class SmuFlowResultOwnershipTests
             Owner.Config.SendTopic = node.GetSendTopic();
             Owner.Config.SubscribeTopic = node.GetRecvTopic();
             Owner.DisplayConfig.UseLocalSmu = false;
-            Owner.DService = new MQTTSMU(Owner, control, () => [], () => serviceVersion);
+            Owner.DService = new MQTTSMU(Owner, control);
             SmuMqttResultOwnershipTests.ObserveResults(Owner, presented.Writer);
             Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(node.GetAllInputOptions()[0], false));
             Assert.Equal(ConnectionStatus.Connected, node.GetAllOutputOptions()[0].ConnectOption(end.m_in_start, false));

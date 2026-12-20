@@ -16,8 +16,7 @@ internal readonly record struct FeedbackUploadProgress(long Confirmed, long Tota
     public int Percent => Total > 0 ? (int)Math.Min(99, 100d * Confirmed / Total) : 0;
 }
 
-internal sealed class FeedbackUploadClient(HttpClient http, Uri endpoint, Func<TimeSpan, CancellationToken, Task>? delay = null,
-    FeedbackUploadStore? store = null)
+internal sealed class FeedbackUploadClient(HttpClient http, Uri endpoint, FeedbackUploadStore? store = null)
 {
     private const int MinChunk = 64 * 1024;
     private const int MaxChunk = 4 * 1024 * 1024;
@@ -149,7 +148,7 @@ internal sealed class FeedbackUploadClient(HttpClient http, Uri endpoint, Func<T
                 synchronizing = true;
                 chunk = Math.Max(MinChunk, chunk / 2);
                 progress.Report(new(offset, total, Retry: ++retries));
-                await (delay ?? Task.Delay)(TimeSpan.FromSeconds(1 << (retries - 1)), token).ConfigureAwait(false);
+                await Task.Delay(TimeSpan.FromSeconds(1 << (retries - 1)), token).ConfigureAwait(false);
             }
         }
     }

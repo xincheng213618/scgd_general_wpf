@@ -1,12 +1,12 @@
 ﻿#pragma warning disable CA1863,CS8602
 using ColorVision.Database;
-using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.Messages;
 using ColorVision.Engine.MQTT;
 using ColorVision.Engine.Services.Devices.SMU.Configs;
 using ColorVision.Engine.Services.Devices.SMU.Dao;
 using ColorVision.Engine.Services.Devices.SMU.Views;
 using ColorVision.Engine.Services.Devices.Spectrum;
+using ColorVision.Engine.Services.RC;
 using cvColorVision;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -24,8 +24,6 @@ namespace ColorVision.Engine.Services.Devices.SMU
     public class MQTTSMU : MQTTDeviceService<ConfigSMU>
     {
         private static readonly Version FirstPersistedScanVersion = new(4, 0, 2, 115);
-        private readonly Func<IEnumerable<DeviceSpectrum>> _spectrumRecipients;
-        private readonly Func<Version> _serviceVersion;
         private readonly DisplaySMUConfig _spectrumDisplayConfig;
         private SMUChannelType _spectrumChannel;
         private long _spectrumSelectionGeneration;
@@ -92,14 +90,9 @@ namespace ColorVision.Engine.Services.Devices.SMU
         {
         }
 
-        internal MQTTSMU(DeviceSMU device, MQTTControl mqttControl, Func<IEnumerable<DeviceSpectrum>>? spectrumRecipients = null,
-            Func<Version>? serviceVersion = null)
-            : base(device.Config, mqttControl)
+        internal MQTTSMU(DeviceSMU device, MQTTControl mqttControl) : base(device.Config, mqttControl)
         {
             Device = device;
-            _spectrumRecipients = spectrumRecipients ??
-                (static () => ServiceManager.Current?.DeviceServices.OfType<DeviceSpectrum>() ?? Enumerable.Empty<DeviceSpectrum>());
-            _serviceVersion = serviceVersion ?? (static () => FlowEngineManager.GetInstance().ServiceVersion);
             _spectrumDisplayConfig = device.DisplayConfig;
             _spectrumChannel = _spectrumDisplayConfig.Channel;
             _spectrumDisplayConfig.PropertyChanged += SpectrumChannelChanged;
@@ -115,7 +108,7 @@ namespace ColorVision.Engine.Services.Devices.SMU
         internal bool OwnsRemoteDevice(DeviceSMU owner) => Volatile.Read(ref _retired) == 0 && !owner.IsDisposed
             && ReferenceEquals(owner, Device) && ReferenceEquals(owner.DService, this) && !owner.SmuBackend.OpensLocally;
 
-        internal bool UsesPersistedScanResults => _serviceVersion() >= FirstPersistedScanVersion;
+        internal bool UsesPersistedScanResults => ServiceConfig.Instance.RegistrationCenterVersion >= FirstPersistedScanVersion;
 
         internal readonly record struct ScanResultParameters(bool IsSourceV, double EndValue);
 
@@ -279,7 +272,7 @@ namespace ColorVision.Engine.Services.Devices.SMU
 
         private void ApplySpectrumReadings(DeviceSMU owner, SMUChannelType channel, double? voltage, double? currentMilliamps, Func<bool> isCurrent)
         {
-            foreach (var spectrum in _spectrumRecipients())
+            foreach (var spectrum in ServiceManager.Current?.DeviceServices.OfType<DeviceSpectrum>() ?? [])
             {
                 if (!isCurrent()) return;
                 if (!spectrum.IsDisposed) spectrum.ApplySmuReadings(voltage, currentMilliamps, isCurrent, sourceDevice: owner, sourceChannel: channel);

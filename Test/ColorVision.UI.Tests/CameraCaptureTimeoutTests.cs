@@ -20,18 +20,12 @@ public sealed partial class CameraResultSelectionTests
             var service = new MQTTControl(client);
             var timeoutShown = new TaskCompletionSource<string>(TaskCreationOptions.RunContinuationsAsynchronously);
             var historyStarted = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
-            int directReads = 0;
             var endpoint = new MySqlConnectedEndpoint(_ => true, () =>
             {
-                Interlocked.Increment(ref directReads);
-                throw new InvalidOperationException("A timeout does not look up a capture result by its ID.");
-            });
-            using var fixture = new ResultViewFixture(service, readHistory: database =>
-            {
-                Assert.Same(endpoint, database);
                 historyStarted.TrySetResult(timeoutShown.Task.IsCompletedSuccessfully);
-                return [new MeasureResultImgModel { Id = 2, DeviceCode = FixtureCameraCode, ResultCode = unrelatedResultCode }];
-            }, endpoint: endpoint);
+                return CreateResultDatabase(FixtureCameraCode, 2, "unrelated", unrelatedResultCode);
+            });
+            using var fixture = new ResultViewFixture(service, endpoint);
 
             var capture = new MsgRecord(completeWithoutDispatcher: true);
             int failurePrompts = 0;
@@ -57,8 +51,7 @@ public sealed partial class CameraResultSelectionTests
 
             Assert.Equal(MsgRecordState.Timeout, capture.MsgRecordState);
             Assert.Equal(0, failurePrompts);
-            Assert.Equal(0, directReads);
-            Assert.Equal(2, Assert.Single(fixture.View.ViewResults).Id);
+            Assert.Equal(new[] { 2, 1 }, fixture.View.ViewResults.Select(result => result.Id));
         });
 
     [Fact]

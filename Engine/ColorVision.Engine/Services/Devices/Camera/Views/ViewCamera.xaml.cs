@@ -58,8 +58,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         public static ViewCameraConfig Config => ViewCameraConfig.Instance;
         private readonly ResultHistoryCollection<ViewResultImage> _viewResults = new(result => result.Id);
         private readonly MQTTCamera _service;
-        private readonly Func<MySqlConnectedEndpoint, int, MeasureResultImgModel?> _readResult;
-        private readonly Func<MySqlConnectedEndpoint, List<MeasureResultImgModel>> _readHistory;
         private readonly object _resultQueueLock = new();
         private readonly Queue<ResultNotice> _resultQueue = new();
         private bool _resultDrainScheduled;
@@ -79,15 +77,11 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
 
         public ViewCamera(DeviceCamera device) : this(device, false) { }
 
-        internal ViewCamera(DeviceCamera device, bool deferInitialization,
-            Func<MySqlConnectedEndpoint, int, MeasureResultImgModel?>? readResult = null,
-            Func<MySqlConnectedEndpoint, List<MeasureResultImgModel>>? readHistory = null)
+        internal ViewCamera(DeviceCamera device, bool deferInitialization)
         {
             _viewResults.CollectionChanged += ViewResults_CollectionChanged;
             Device = device;
             _service = device.DService;
-            _readResult = readResult ?? MeasureImgResultDao.ReadResult;
-            _readHistory = readHistory ?? ReadConnectedHistory;
             _resultSubscription = ResultMessageBus.Default.Subscribe(ResultPublished);
             Loaded += View_Loaded;
             IsVisibleChanged += View_IsVisibleChanged;
@@ -319,7 +313,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
                 try
                 {
                     if (!CanApplyResult(notice)) continue;
-                    if ((notice.Attachment ?? _readResult(notice.Endpoint!, notice.MasterId)) is not { } model) continue;
+                    if ((notice.Attachment ?? MeasureImgResultDao.ReadResult(notice.Endpoint!, notice.MasterId)) is not { } model) continue;
                     if (notice.ServiceOnly && !string.IsNullOrWhiteSpace(model.DeviceCode) && model.DeviceCode != notice.DeviceCode) continue;
                     await Dispatcher.InvokeAsync(() =>
                     {
@@ -458,7 +452,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         public void SearchAll()
         {
             if (GetHistoryEndpoint() is not { } endpoint) return;
-            List<MeasureResultImgModel> rows = _readHistory(endpoint);
+            List<MeasureResultImgModel> rows = ReadConnectedHistory(endpoint);
             ViewResults.Clear();
             _viewResults.QueryResults.AddRange(rows.Select(row => CreateResultRow(row)));
         }
@@ -474,7 +468,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             return async () =>
             {
                 if (!OwnsHistory() || !endpoint.IsCurrent) return;
-                List<MeasureResultImgModel> rows = await Task.Run(() => _readHistory(endpoint));
+                List<MeasureResultImgModel> rows = await Task.Run(() => ReadConnectedHistory(endpoint));
                 if (!OwnsHistory()) return;
 
                 ViewResults.Clear();
