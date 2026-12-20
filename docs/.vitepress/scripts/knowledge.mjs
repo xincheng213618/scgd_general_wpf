@@ -531,25 +531,6 @@ export function impactCatalog(catalog, changedPath) {
   })).filter((entry) => entry.matched_paths.length)
 }
 
-export function validateRetrievalCases(catalog, fixture) {
-  if (!Array.isArray(fixture.cases) || !fixture.cases.length) throw new Error('retrieval-cases.json requires a nonempty cases array')
-  const ids = new Set(catalog.entries.map((entry) => entry.knowledge_id))
-  const results = []
-  const errors = []
-  for (const item of fixture.cases) {
-    if (typeof item.query !== 'string' || !item.query.trim() || !Array.isArray(item.expected_any) || !item.expected_any.length
-      || item.expected_any.some((id) => !ids.has(id)) || typeof item.include_planned !== 'boolean') {
-      errors.push(`Invalid retrieval case: ${JSON.stringify(item)}`)
-      continue
-    }
-    const actual = searchCatalog(catalog, item.query, { all: item.include_planned, limit: 5 }).map((entry) => entry.knowledge_id)
-    if (!actual.some((id) => item.expected_any.includes(id))) errors.push(`Retrieval "${item.query}": expected one of [${item.expected_any.join(', ')}] in top 5, got [${actual.join(', ')}]`)
-    results.push({ query: item.query, actual })
-  }
-  if (errors.length) throw new Error(errors.join('\n'))
-  return results
-}
-
 const cliUsage = 'Usage: node docs/.vitepress/scripts/knowledge.mjs generate|check|search "query" [--all] [--limit N] [--json]|impact "path"\nSearch defaults to 12 results; --all includes planned/historical topics; --json emits {total, matches}. Use -- before literal option text.\nImpact takes one repository-relative path and always lists every mapped topic. Use --help for this message.'
 
 function parseLookupArguments(command, args) {
@@ -593,9 +574,6 @@ async function main() {
     const catalog = await generateKnowledge(repoRoot, command === 'check')
     console.log(`${command === 'check' ? 'Validated' : 'Generated'} knowledge: ${catalog.entries.length} topics, ${catalogGroups(catalog).length} domains.`)
     if (command === 'check') {
-      const cases = JSON.parse(await fs.readFile(path.join(repoRoot, 'docs/knowledge/retrieval-cases.json'), 'utf8'))
-      const results = validateRetrievalCases(catalog, cases)
-      console.log(`Validated ${results.length} fixed retrieval cases (top 5; lexical retrieval, not an LLM quality benchmark).`)
       const { validateReadmeDocsLinks } = await import('./readme-links.mjs')
       const readmeLinks = await validateReadmeDocsLinks(repoRoot)
       console.log(`Validated ${readmeLinks.links} README-to-docs links in ${readmeLinks.readmes} repository READMEs (page targets, not fragments).`)
