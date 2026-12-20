@@ -45,7 +45,7 @@ related: ["engine.devices","engine.mqtt","engine.rc-registration","ui.property-g
 | `SysResourceModel.Type` | `ServiceTypes` 编号，用于查工厂和服务类型字典 |
 | `Code` / `Name` | 运行身份与显示名称；不要只按相同名称判断同一设备 |
 | `Value` | 具体 `Config*` 的 JSON |
-| `SendTopic` / `SubscribeTopic` | 通信主题；资源可见并不证明主题、token或远端服务有效 |
+| `SendTopic` / `SubscribeTopic` / `ServiceToken` | 终端和设备的 MQTT 运行时属性，保存或导出配置时不写入 |
 
 `DeviceService<T>` 构造时用 `TryDeserializeConfig<T>` 建立默认对象，再用 JSON 填充，JSON 的 null 值被忽略。空文本或解析异常会返回默认配置；异常写日志，不阻止对象构造。随后以资源列覆盖 `Config.Code` / `Config.Name`。因此“配置页能打开”不能证明旧 JSON 成功恢复，看到默认值时先保留原始 Value 并查反序列化日志，不要直接保存覆盖证据。
 
@@ -53,8 +53,8 @@ related: ["engine.devices","engine.mqtt","engine.rc-registration","ui.property-g
 
 设备配置只显示设备列表。顶部 **创建设备** 与列表空白处的右键入口打开同一向导。默认高亮可创建的相机，点击任一可用类型直接进入配置。也可用方向键选择，按 Enter 或点 **下一步** 进入。配置页可修改名称，按类型填写连接、自动连接及常用测量参数。回到上一步后再次进入同一类型会保留草稿。点 **创建设备** 保存时分配设备标识，列表会选中新设备并显示详情。高级设置和物理设备管理仍通过设备配置页进入。
 
-- 创建时在原配置库查找同类型、未删除的根终端。已加载的终端匹配原记录时，沿用其当前通信主题，否则从终端记录读取。旧库存在多个同类型根终端时，按最早的记录创建新设备，已有设备继续使用各自的终端。
-- 该类型首次创建时，使用 `SVR.{Type}.Default` 作为根终端 Code，由类型、终端 Code 和 RC 名称生成 CMD/STATUS 主题。根终端和首台设备在同一事务提交；关闭创建窗口或事务失败时不写入配置。
+- 创建时在原配置库查找同类型、未删除的根终端。旧库存在多个同类型根终端时，按最早的记录创建新设备，已有设备继续使用各自的终端。
+- 该类型首次创建时，使用 `SVR.{Type}.Default` 作为根终端 Code。根终端和首台设备在同一事务提交。新设备挂到终端时继承当前收发主题和服务令牌。
 - 创建入口和提交检查设备创建权限，自动创建根终端时还检查该类型的终端创建权限。填写设备参数时也检查新设备标识对应的配置权限。提交时在原配置库复核终端、设备标识和所选物理相机。新建相机、光谱、算法和校准设备时，本机配置的数据基础路径写入设备的 `FileServerCfg.DataBasePath`。提交后创建运行实例、初始化显示配置并更新设备列表。
 - 新建支持本地后端的设备优先使用本地。已有本机显示配置的设备 Code 沿用保存的选择；新建 PG 和独立滤色轮的本地偏好也保存在本机显示配置中。支持本地后端且有自动连接选项的新设备默认关闭自动连接，既有设备按原配置加载。
 - 使用相机许可证的设备从当前配置库的有效许可证中选择 SN，默认选到期时间最晚的一份。同到期时间按 SN 排序，候选依据许可证内容中的型号和到期时间。显式改选的许可证在保存时重新校验。相机和校准从物理相机列表关联，光谱仪从已登记的物理光谱仪列表选择。没有候选时可以先创建设备，再补充配置。首次创建唯一物理相机时仍按现有规则补齐数据库预置设备的空 SN 或 CameraCode。签名与硬件授权由原生驱动验证。
@@ -65,7 +65,7 @@ related: ["engine.devices","engine.mqtt","engine.rc-registration","ui.property-g
 
 ## 编辑、保存与远端应用
 
-`DeviceService<T>.Config` 是运行对象持有的配置，不是天然的待保存副本。`MQTTDeviceService<T>` 的 `DeviceCode`、收发 Topic 和 `ServiceToken` 直接读取它持有的 Config；例如 `MQTTSMU` 构造时接收 `DeviceSMU.Config` 的同一引用。直接修改这个共享对象，后续取值即可变化，不以 `Save()` 为内存生效开关。但字段变化不证明新主题已经订阅、配置已持久化或远端设备已经应用，通信状态仍按[消息契约](../../02-developer-guide/engine-development/mqtt.md)核对。
+`MQTTDeviceService<T>.DeviceCode` 读取共享的 `Config.Code`。收发主题和服务令牌由 `MQTTServiceBase` 持有。终端优先使用当前 RC 目录，尚未匹配时按类型、终端 Code 和 RC 名称生成 CMD/STATUS 主题。旧 JSON 中的主题和令牌会被忽略，无需迁移数据库。若现场使用自定义主题，需核对 RC 的实际下发和订阅结果，见[消息契约](../../02-developer-guide/engine-development/mqtt.md)。
 
 `Save()` 的基类流程不调用 `LoadServices()` 或重建显示区，默认 `OnConfigChanged()` 为空；具体设备可覆盖或订阅通知。不能承诺保存后所有运行对象自动重建，也不能统一建议“再重载一次”——重载对旧对象及集合的影响见[运行装配](../../04-api-reference/engine-components/device-service-chain.md#重载、旧对象与集合引用)。事务属性窗口的工作副本与提交边界仍只在[属性契约](../../04-api-reference/ui-components/property-grid.md)维护，不把直接改 Config 的语义套到所有编辑窗口。
 
@@ -109,7 +109,7 @@ RC 未连接或无有效令牌时跳过请求。命令发送后通过原连接�
 | 操作 | 通用实现及限制 |
 | --- | --- |
 | 导出 `.config` | 将当前 Config JSON 写入选定文件；不包含设备树、数据库关系或硬件校准全量备份，分享前检查敏感字段 |
-| 导入 `.config` | 文件选择完成后复核原设备和配置库，再复制到现有 Config 并调用 `Save()`。导入可改变设备 Code 和通信主题，并请求远端重启 |
+| 导入 `.config` | 文件选择完成后复核原设备和配置库，再复制到现有 Config 并调用 `Save()`。导入可改变设备 Code 并请求远端重启，文件中的通信主题和令牌不生效 |
 | 数据基础路径 | 从设备配置顶部的 **配置路径** 打开独立窗口。**应用设置** 将路径保存到本机，并同步到当前设备的 `FileServerCfg.DataBasePath`。保存和重载行为见[文件保存配置](./file-server.md#文件保存配置与输出) |
 | 删除设备 | 确认后复核权限和原配置库，以 ID、Code、Type、Tenant 和 Pid 核对目标。删除该行提交成功后，移出设备树、注销原显示控件并释放设备 |
 | 删除终端 | 在原配置库的同一事务中删除终端和直属资源。提交后移出终端树与直属设备，注销原显示控件并释放运行对象与终端连接 |

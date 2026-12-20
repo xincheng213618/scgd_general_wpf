@@ -21,18 +21,6 @@ namespace ColorVision.Engine.Services.Devices
         [Browsable(false)]
         public string Code { get => _Code; set { _Code = value; OnPropertyChanged(); } }
         private string _Code;
-
-        [Browsable(false)]
-        public string SubscribeTopic { get => _SubscribeTopic; set { _SubscribeTopic = value; OnPropertyChanged(); } }
-        private string _SubscribeTopic;
-
-        [Browsable(false)]
-        public string SendTopic { get => _SendTopic; set { _SendTopic = value; OnPropertyChanged(); } }
-        private string _SendTopic;
-
-        [ Browsable(false)]
-        public string ServiceToken { get => _ServiceToken; set { _ServiceToken = value; OnPropertyChanged(); } }
-        private string _ServiceToken;
     }
 
     /// <summary>

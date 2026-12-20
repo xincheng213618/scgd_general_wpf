@@ -121,10 +121,9 @@ public sealed partial class CameraResultSelectionTests
                 if (mqtt != null)
                 {
                     Device.CameraBackend.SetPreference(false);
-                    Device.Config.SendTopic = "test/camera/cmd";
-                    Device.Config.SubscribeTopic = "test/camera/status";
                     Device.DService.Dispose();
                     Device.DService = new MQTTCamera(Device, mqtt);
+                    Device.DService.SetServiceRoute("test/camera/cmd", "test/camera/status", null);
                 }
                 View = new ViewCamera(Device, deferInitialization: true);
                 View.EnsureInitialized();

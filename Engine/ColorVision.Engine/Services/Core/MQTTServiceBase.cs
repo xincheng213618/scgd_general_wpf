@@ -13,7 +13,7 @@ using System.Timers;
 
 namespace ColorVision.Engine.Services
 {
-    internal sealed record MqttServiceRoute(MQTTControl Transport, string SendTopic, string ReplyTopic, string DeviceCode, string ServiceToken,
+    internal sealed record MqttServiceRoute(MQTTControl Transport, string SendTopic, string ReplyTopic, string DeviceCode, string? ServiceToken,
         MqttClientOptions? ConnectionOptions)
     {
         internal bool HasSameDestination(MqttServiceRoute current) => ReferenceEquals(Transport, current.Transport)
@@ -48,8 +48,16 @@ namespace ColorVision.Engine.Services
             _subscriptionTransport.ApplicationMessageReceivedAsync += Processing;
         }
 
-        public void SubscribeCache() => MQTTControl.SubscribeCache(SubscribeTopic);
-
+        internal void SetServiceRoute(string sendTopic, string subscribeTopic, string? serviceToken)
+        {
+            lock (_locker)
+            {
+                SendTopic = sendTopic;
+                SubscribeTopic = subscribeTopic;
+                ServiceToken = serviceToken;
+            }
+            MQTTControl.SubscribeCache(subscribeTopic);
+        }
 
         private Task Processing(MqttApplicationMessageReceivedEventArgs arg)
         {
@@ -108,7 +116,7 @@ namespace ColorVision.Engine.Services
         public virtual string SendTopic { get; set; }
         public virtual string DeviceCode { get; set; }
         public string ServiceName { get; set; }
-        public virtual string ServiceToken { get; set; }
+        public virtual string? ServiceToken { get; set; }
 
         /// <summary>
         /// 这里修改成可以继承的
@@ -119,8 +127,11 @@ namespace ColorVision.Engine.Services
 
         internal MqttServiceRoute CaptureMqttRoute(bool pinConnection = false)
         {
-            var transport = MQTTControl;
-            return new(transport, SendTopic, SubscribeTopic, DeviceCode, ServiceToken, pinConnection ? transport.MQTTClient.Options : null);
+            lock (_locker)
+            {
+                var transport = MQTTControl;
+                return new(transport, SendTopic, SubscribeTopic, DeviceCode, ServiceToken, pinConnection ? transport.MQTTClient.Options : null);
+            }
         }
 
         internal bool IsMqttRouteUsable(MqttServiceRoute route) => !_disposed && ReferenceEquals(MQTTControl, route.Transport)

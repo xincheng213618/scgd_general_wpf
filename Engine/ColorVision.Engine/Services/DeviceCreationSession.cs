@@ -105,7 +105,7 @@ internal sealed class DeviceCreationSession
         try
         {
             status = TerminalDeviceCreation.Persist(resources, endpoint, type.CreationResourceId, factory, name,
-                () => IsCurrent(type), out saved, ReadLiveTopics, draft);
+                () => IsCurrent(type), out saved, draft);
         }
         catch (DeviceCreationValidationException error)
         {
@@ -190,14 +190,6 @@ internal sealed class DeviceCreationSession
             message = EngineLocalization.Get("CreateDeviceSavedRefresh");
         }
         return true;
-
-        (string Send, string Subscribe)? ReadLiveTopics(SysResourceModel row)
-        {
-            var loaded = type.VisualChildren.OfType<TerminalService>().FirstOrDefault(item => item.SysResourceModel.Id == row.Id);
-            if (loaded == null || !string.Equals(loaded.SysResourceModel.Value, row.Value, StringComparison.Ordinal)) return null;
-            var target = loaded.CaptureConfigurationTarget();
-            return target.Matches(row) && target.IsCurrent(loaded) ? (loaded.Config.SendTopic, loaded.Config.SubscribeTopic) : null;
-        }
     }
 
     private bool IsCurrent(TypeService type) => IsSourceCurrent && Types.Contains(type) && manager.TypeServices.Contains(type);

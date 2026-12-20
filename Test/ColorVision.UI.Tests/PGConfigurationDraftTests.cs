@@ -10,7 +10,7 @@ public sealed class PGConfigurationDraftTests
     [Fact]
     public void SeparateTransportDraftsApplyOnlyTheSelectedEndpointWithoutReplacingTheLiveConfiguration()
     {
-        var config = new ConfigPG { Name = "Original", Code = "pg", SN = "serial", Category = "COMM.GXCLCM", Addr = "COM7", Port = 9600, SendTopic = "send", SubscribeTopic = "receive" };
+        var config = new ConfigPG { Name = "Original", Code = "pg", SN = "serial", Category = "COMM.GXCLCM", Addr = "COM7", Port = 9600 };
         string original = JsonConvert.SerializeObject(config);
         var draft = new PGConfigurationDraft(config);
         draft.Config.Name = "Edited";
@@ -36,8 +36,6 @@ public sealed class PGConfigurationDraftTests
         Assert.Equal("pg.internal", config.Addr);
         Assert.Equal(5555, config.Port);
         Assert.True(config.IsNet);
-        Assert.Equal("send", config.SendTopic);
-        Assert.Equal("receive", config.SubscribeTopic);
         var payload = JObject.FromObject(config);
         foreach (string name in new[] { "NetworkAddress", "NetworkPort", "SerialPortName", "SerialBaudRate", "I2CDeviceIndex", "I2CDeviceAddress" }) Assert.Null(payload[name]);
         draft.Config.Name = "Discarded";

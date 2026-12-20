@@ -20,7 +20,7 @@ MQTT 传输与设备请求见[消息契约](../../02-developer-guide/engine-deve
 | --- | --- | --- |
 | `MQTTControl` | broker 连接、订阅缓存和消息发布 | RC 已接受注册、设备准备好 |
 | `MqttRCService.Token` | RC 客户端节点 `NodeToken`；查询/心跳等使用 `AccessToken` | 所有设备的服务令牌也有效 |
-| `ServiceTokens` / 设备 `Config.ServiceToken` | 服务列表下发的服务令牌、设备映射和通信主题 | 令牌与所有本地资源匹配、设备可采集 |
+| `ServiceTokens` / `MQTTServiceBase.ServiceToken` | 流程使用的服务目录、终端和设备运行时使用的服务令牌 | 令牌与所有本地资源匹配、设备可采集 |
 | `IsConnect` | 收到非空 Startup Token 后置真，断开时置假 | 与本次注册请求关联、此刻令牌未过期 |
 | `DeviceStatus` | 状态回包按终端及设备 Code 更新的值 | 状态足够新、本次硬件动作成功 |
 
@@ -43,7 +43,7 @@ MQTT 传输与设备请求见[消息契约](../../02-developer-guide/engine-deve
 - `Expires<=0` 或没有有效接收时间时，不按本地时间判过期；`GetUsableToken` 只检查对象与本地到期条件，不检查 `AccessToken` 内容或向服务端验证凭据。
 - 定时器首次约一秒触发，之后约两秒调用 `KeepLive`；距 `LastAliveTime` 超过十秒会请求重注册。该时间在消息到达、JSON 解析之前就更新，不能把“有消息”当认证通过。
 
-`SetDisconnectedState()` 清空节点 Token 和 `ServiceTokens` 目录，但不触发 `ServiceTokensUpdated`，也不清每个设备的 `DeviceStatus` 或既有配置里的服务令牌。异步 UI 更新、服务列表刷新和具体设备失败处理之间存在时间差，不应将连接图标当作统一状态机。
+`SetDisconnectedState()` 清空节点 Token 和 `ServiceTokens` 目录，但不触发 `ServiceTokensUpdated`。已创建的通信对象仍持有上次的主题、服务令牌和设备状态。重连后应核对新目录和实际回包。
 
 ### 对象释放与延迟回调
 
@@ -53,26 +53,26 @@ MQTT 传输与设备请求见[消息契约](../../02-developer-guide/engine-deve
 
 接收列表或状态后，先写入对应的 `PendingServiceUpdateBuffer` 槽，再检查 `ServiceManager.Current` 是否已成功装配设备目录。回包不会提前创建管理器。MySQL 工位启动时未取得设备目录，初始化器保留快照，原库恢复后首次成功装配时在界面线程应用，再生成主显示控件。已就绪的目录收到更新时随即处理，覆盖同类仍待应用的快照。
 
-缓冲持有两类对象的引用。同类新快照覆盖旧快照，两个槽独立更新。MQTT 断开或 RC 释放时清空早到槽。同一连接内的列表和状态可能来自不同时间的回包。
+同类新快照覆盖旧快照，列表和状态独立更新。MQTT 断开、重置注册状态或释放 RC 时清空缓冲。同一连接内的列表和状态可能来自不同时间的回包。
 
-目录已就绪时一次取得并清空两槽，按列表、状态顺序应用，并在各阶段前核对 MQTT 连接代次。目录读取失败或被更新的读取取代时不消费。应用异常后需要新的 RC 快照。同库重连只重新绑定配置连接，无需重新消费已经应用的快照。
+本地目录就绪后，`Take()` 一次取得待应用的列表和状态并清除待处理标记。先应用列表，再应用状态，每个阶段前核对 MQTT 连接代次。保留最近一次服务列表供新建或重载的终端查找。单独收到状态时不会重复应用服务列表。
 
 ## 服务列表、状态与本地资源的交接
 
 ### 远端目录不是本地资源的全量替换
 
-`CreateServiceTokenSnapshot` 根据远端 `nodeService.Devices` 重建独立的 `ServiceTokens` 设备映射；`ApplyServices` 则将 `CVServiceType` 的成员名解析为 `ServiceTypes`，找到已有 `TypeService` 后再按 `ServiceCode` 找到已有终端。两者的匹配粒度不同：
+`CreateServiceTokenSnapshot` 根据远端 `nodeService.Devices` 重建流程使用的 `ServiceTokens` 设备映射。终端创建和 `ApplyServices` 都按服务类型的枚举成员名及终端 `ServiceCode` 匹配 RC 目录。部分服务类型在两端的编号不同。
 
-- 终端匹配时，更新终端及其下所有使用 `DeviceServiceConfig` 的本地设备的 Topic、服务 Token，并触发设备订阅；**不逐设备核对远端 `Devices` 成员**。远端移除单个设备但保留终端时，该本地设备仍可能获得此次下发的 Topic/Token。
+- `TerminalService` 把 `UpChannel`、`DownChannel`、`ServiceToken` 交给 `MQTTServiceBase.SetServiceRoute`，并通过 `GetMQTTService()` 同步给下属设备。新设备加入终端时立即继承当前值。终端与设备都缓存回复主题的订阅，**不逐设备核对远端 `Devices` 成员**。
 - 远端列表缺少某类型或终端时，本次应用跳过这些本地资源，不清其旧 Topic/Token，也不删除本地终端或设备。远端新增项没有本地匹配资源时，同样不会自动创建。本地资源的增删与保存仍由[设备配置](../../01-user-guide/devices/configuration.md)负责。
 
-这不是“目录移除即撤销本地访问”。`MQTTDeviceService` 的通信属性直接读取当前 `Config`；后续命令如果走到 `MQTTServiceBase.PublishAsyncClient`，消息未显式指定 Token 时使用 `ServiceToken`，发布目标使用 `SendTopic`。保留的旧值可能继续被取用，但目录更新本身不等于已经发送设备命令，更不能证明远端会接受旧凭据。不要为验证残留值而触发真实设备。
+终端创建时若未匹配到服务，默认主题是 `{类型}/{终端 Code}/CMD/{RCNodeName}` 和 `{类型}/{终端 Code}/STATUS/{RCNodeName}`，服务令牌为空。通信信息仅在内存中维护。未显式指定 Token 的消息使用发送时的 `ServiceToken`，能否执行取决于远端回包。
 
 ### 顺序更新、部分生效与通知
 
-`ApplyServices` 按成员名匹配两种服务枚举。缺少本地同名成员的远端类型（如 `Client`、`Archived`）和未定义的远端枚举值跳过本地配置更新。远端目录仍可列出这些服务。
+缺少本地同名成员的远端类型（如 `Client`、`Archived`）和未定义的远端枚举值跳过终端更新。远端目录仍可列出这些服务。
 
-`ApplyReceivedServices` 先完整构建 `ServiceTokens` 再替换目录引用，然后应用或缓冲服务列表并调用 `ServiceTokensUpdated`。缺少服务编码或设备编码的条目跳过；缺少设备列表的有效服务保留在目录中。并行的流程读取方可继续枚举已取得的目录，下一次读取会取得当前目录。断开连接时发布空目录。目录发布、本地应用和通知分阶段完成，本地应用失败时可能已有部分配置写入。
+`ApplyReceivedServices` 先完整构建 `ServiceTokens` 再替换目录引用，然后应用或缓冲服务列表并调用 `ServiceTokensUpdated`。缺少服务编码或设备编码的条目跳过。缺少设备列表的有效服务保留在目录中。并行的流程读取方可继续枚举已取得的目录，下一次读取会取得当前目录。目录发布、本地应用和通知分阶段完成，本地应用失败时可能已有部分通信对象完成更新。
 
 列表和状态接收分支在回包带有 `Data` 时投递更新。Dispatcher 执行更新时复核快照所属的 MQTT 连接。首个 RC Token 到达前的快照也可应用或缓冲。回包仍按主题匹配，查询的 `MsgId` 和回包 `Code` 不参与关联。
 

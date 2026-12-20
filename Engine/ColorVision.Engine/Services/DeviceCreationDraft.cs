@@ -18,7 +18,7 @@ internal sealed class DeviceCreationDraft
     internal DeviceCreationDraft(IDeviceServiceFactory factory)
     {
         Factory = factory;
-        Config = factory.CreateConfig(new DeviceServiceCreateContext(string.Empty, string.Empty, string.Empty, string.Empty));
+        Config = factory.CreateConfig(new DeviceServiceCreateContext(string.Empty, string.Empty));
         original = JObject.FromObject(Config);
     }
 
@@ -37,9 +37,6 @@ internal sealed class DeviceCreationDraft
         var changes = JObject.FromObject(Config);
         changes.Remove(nameof(BaseConfig.Name));
         changes.Remove(nameof(BaseConfig.Code));
-        changes.Remove(nameof(BaseConfig.SendTopic));
-        changes.Remove(nameof(BaseConfig.SubscribeTopic));
-        changes.Remove(nameof(BaseConfig.ServiceToken));
         foreach (var entry in original)
             if (JToken.DeepEquals(entry.Value, changes[entry.Key])) changes.Remove(entry.Key);
         return changes;

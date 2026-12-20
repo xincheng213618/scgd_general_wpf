@@ -642,8 +642,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             MQTTSpectrum service = DService;
             string deviceCode = config.Code;
             string serialNumber = config.SN;
-            string sendTopic = config.SendTopic;
-            string subscribeTopic = config.SubscribeTopic;
+            string sendTopic = service.SendTopic;
+            string subscribeTopic = service.SubscribeTopic;
             bool local = SpectrumBackend.OpensLocally;
             SpectrumMeasurementSnapshot? measurement = null;
             string? wavelengthFile = null;
@@ -652,8 +652,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 && service.OwnsDevice(this)
                 && string.Equals(config.Code, deviceCode, StringComparison.Ordinal)
                 && string.Equals(config.SN, serialNumber, StringComparison.OrdinalIgnoreCase)
-                && string.Equals(config.SendTopic, sendTopic, StringComparison.Ordinal)
-                && string.Equals(config.SubscribeTopic, subscribeTopic, StringComparison.Ordinal)
+                && string.Equals(service.SendTopic, sendTopic, StringComparison.Ordinal)
+                && string.Equals(service.SubscribeTopic, subscribeTopic, StringComparison.Ordinal)
                 && SpectrumBackend.OpensLocally == local;
 
             async Task<SpectrumMeasurementSnapshot> Capture(CancellationToken token)

@@ -21,7 +21,7 @@ Engine 设备与注册中心通过 `MQTTControl` 共用 broker 连接；设备�
 | 全局连接 | `MQTTControl` | 复用一个 `IMqttClient`，固定匿名连接 `127.0.0.1:1883`，负责断线重连、订阅缓存、发布消息和最近 200 条 trace |
 | 启动 | `MqttInitializer` | 先连接本机 broker，失败时检查 `mosquitto` Windows 服务。服务停止或暂停时，只有权限服务就绪才尝试启动并重连 |
 | 设备命令 | `MQTTServiceBase` | 构造 `MsgRecord`，发送 `MsgSend`，按 `MsgID` 匹配 `MsgReturn`，处理超时 |
-| 设备配置绑定 | `MQTTDeviceService<T>` | 从设备 `Config` 读取 `SendTopic`、`SubscribeTopic` |
+| 设备通信 | `MQTTDeviceService<T>` | 设备编码取自 `Config.Code`，收发主题和服务令牌取自 `MQTTServiceBase` |
 | 消息类型 | `MsgSend`、`MsgReturn`、`MQTTMessageLib/*EventEnum` | EventName、DeviceCode、Token、参数和返回码 |
 | Flow 连接 | `MQTTHelper`、`MQTTClientPool` | 按连接身份复用客户端，管理引用、topic 订阅与重连；通过该 Helper 运行的节点沿此链排查 |
 | 旧 Flow MQTT 节点 | `FlowEngineLib/MQTT/`、`MQTTCustom*Node.cs` | 4 个旧节点已标记 `Obsolete`，保留旧流程加载兼容，见 [Flow 节点兼容](../../04-api-reference/engine-components/FlowEngineLib.md#弃用节点兼容) |
@@ -37,7 +37,7 @@ Engine 不读取旧 MQTT 设置段，历史地址、端口和凭据不影响连�
 5. 远端服务处理请求后向返回主题发布消息，broker 将它转发给订阅者。`MQTTControl` 记录 RECV 并触发 `ApplicationMessageReceivedAsync`。
 6. 普通设备回执按当前 `SubscribeTopic` 解析 `MsgReturn`，再按 `MsgID` 更新等待记录。`DeviceCode` 和 `EventName` 的业务校验由具体设备处理器承担。
 
-本地光谱借用服务滤轮时，校零命令固定发送主题、回执主题和已连接的 MQTT 会话。回复须匹配记录的主题及 `MsgID`。配置改动后恢复动作使用原路由，重连或释放后原路由失效，原命令按失败结算或等待原超时。普通设备命令继续使用当前配置。
+本地光谱借用服务滤轮时，校零命令固定发送主题、回执主题和已连接的 MQTT 会话。回复须匹配记录的主题及 `MsgID`。RC 更新后恢复动作使用原路由，重连或释放后原路由失效，原命令按失败结算或等待原超时。普通设备命令在发送时一起读取当前主题和服务令牌。
 
 ### 请求状态与迟到回包
 
@@ -63,7 +63,7 @@ Engine 不读取旧 MQTT 设置段，历史地址、端口和凭据不影响连�
 | --- | --- | --- |
 | 改连接和重连 | `MQTTControl.cs`、`MqttInitializer.cs` | 断线后订阅恢复，trace 仍可读 |
 | 新增设备命令 | 对应 `Services/Devices/*/MQTT*.cs` | `EventName`、参数 JSON、超时、返回码 |
-| 改设备 topic | `DeviceServiceConfig`、设备配置 UI | `SendTopic` 和 `SubscribeTopic` 不要写反 |
+| 核对设备 topic | `TerminalService`、`MqttRCService` | RC 的 `UpChannel` 用于发送，`DownChannel` 用于订阅。检查终端 Code 和实际订阅 |
 | 改返回处理 | `MQTTServiceBase` 或具体 `MQTT*` 回调 | `MsgID` 匹配、失败码、超时状态 |
 | 旧 Flow MQTT 节点兼容 | `FlowEngineLib/MQTT/`、`MQTTCustom*Node.cs` | 只维护旧流程反序列化和运行兼容，不再作为可新建节点暴露 |
 

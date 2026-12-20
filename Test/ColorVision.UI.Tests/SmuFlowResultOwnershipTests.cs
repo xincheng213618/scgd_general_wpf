@@ -49,7 +49,7 @@ public sealed class SmuFlowResultOwnershipTests
                 Assert.False(fixture.HasExtraResult);
 
                 var client = (SpectrumNdSelectionTests.CalibrationMqttClient)fixture.Owner.DService.MQTTControl.MQTTClient;
-                await client.ReplyAsync(fixture.Owner.Config.SubscribeTopic, JsonConvert.SerializeObject(new
+                await client.ReplyAsync(fixture.Owner.DService.SubscribeTopic, JsonConvert.SerializeObject(new
                 {
                     request.DeviceCode, request.EventName, request.MsgID, Code = 0, data = Point(id)
                 }));
@@ -148,10 +148,9 @@ public sealed class SmuFlowResultOwnershipTests
             if (node is SMUSweepModelNode template) template.ModelName = "ServerTemplate";
             Owner = new DeviceSMU(new() { Id = 1, Code = deviceCode, Value = "{}" });
             Owner.DService.Dispose();
-            Owner.Config.SendTopic = node.GetSendTopic();
-            Owner.Config.SubscribeTopic = node.GetRecvTopic();
             Owner.DisplayConfig.UseLocalSmu = false;
             Owner.DService = new MQTTSMU(Owner, control);
+            Owner.DService.SetServiceRoute(node.GetSendTopic(), node.GetRecvTopic(), null);
             SmuMqttResultOwnershipTests.ObserveResults(Owner, presented.Writer);
             Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(node.GetAllInputOptions()[0], false));
             Assert.Equal(ConnectionStatus.Connected, node.GetAllOutputOptions()[0].ConnectOption(end.m_in_start, false));
@@ -167,8 +166,8 @@ public sealed class SmuFlowResultOwnershipTests
                 initializeRuntimeResources: batchEndpoint == null ? null : new FlowMeasurementBatch(serial, 1, "offline", 0, batchEndpoint).Bind);
             Assert.True(run.Started);
             var published = Assert.IsType<MQActionEvent>(sent);
-            Assert.Equal(Owner.Config.SendTopic, published.Topic);
-            Assert.Contains(Owner.Config.SubscribeTopic, start.SubscribedTopics);
+            Assert.Equal(Owner.DService.SendTopic, published.Topic);
+            Assert.Contains(Owner.DService.SubscribeTopic, start.SubscribedTopics);
             return (JsonConvert.DeserializeObject<CVMQTTRequest>(published.Message)!, run.Completion);
         }
 
@@ -176,7 +175,7 @@ public sealed class SmuFlowResultOwnershipTests
         {
             Code = code, MsgID = request.MsgID, SerialNumber = request.SerialNumber, ServiceName = request.ServiceCode,
             DeviceNodeCode = Node.NodeID, DeviceCode = request.DeviceCode, EventName = request.EventName, Data = data,
-            ZIndex = request.ZIndex, ReceivedTopic = receivedTopic ?? Owner.Config.SubscribeTopic,
+            ZIndex = request.ZIndex, ReceivedTopic = receivedTopic ?? Owner.DService.SubscribeTopic,
         });
 
         internal async Task CompleteAsync(CVMQTTRequest request, Task<FlowRunResult> completion, JObject data)

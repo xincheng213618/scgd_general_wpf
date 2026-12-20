@@ -1,7 +1,5 @@
 ﻿using ColorVision.Common.MVVM;
 using ColorVision.Engine.MQTT;
-using ColorVision.Engine.Services.Devices;
-using ColorVision.Engine.Services.Terminal;
 using ColorVision.Engine.Services.Types;
 using FlowEngineLib;
 using log4net;
@@ -100,6 +98,17 @@ namespace ColorVision.Engine.Services.RC
         }
         private List<MQTTServiceInfo> _serviceTokens = new();
 
+        internal static MQTTNodeService? FindCurrentService(ServiceTypes type, string code) =>
+            FindService(Volatile.Read(ref _instance)?._pendingServiceUpdates.CurrentServices, type, code);
+
+        private static MQTTNodeService? FindService(Dictionary<CVServiceType, List<MQTTNodeService>>? services, ServiceTypes type, string code)
+        {
+            // RC and local service enums have different numeric values for some devices.
+            if (services == null || !Enum.TryParse(Enum.GetName(type), out CVServiceType remoteType)
+                || !services.TryGetValue(remoteType, out var terminals)) return null;
+            return terminals?.FirstOrDefault(terminal => terminal?.ServiceCode == code);
+        }
+
         private readonly Timer _keepAliveTimer;
 
         public MqttRCService()
@@ -128,10 +137,7 @@ namespace ColorVision.Engine.Services.RC
                 if (MQTTControl.IsConnect)
                     _reconnectRegistrationCancellation = cancellation = new();
                 else
-                {
-                    _pendingServiceUpdates.Clear();
                     connectionChanged = ResetRegistrationState();
-                }
             }
 
             if (connectionChanged)
@@ -280,10 +286,9 @@ namespace ColorVision.Engine.Services.RC
                 if (remoteDevices == null) continue;
                 foreach (var device in serviceTerminal.VisualChildren.OfType<DeviceService>())
                 {
-                    if (device.GetConfig() is not DeviceServiceConfig config) continue;
-                    string? status = remoteDevices.FirstOrDefault(remote => remote?.Code == config.Code)?.Status;
-                    if (Enum.TryParse(status, out DeviceStatusType parsed) && Enum.IsDefined(parsed)
-                        && device.GetMQTTService() is { } mqttService)
+                    if (device.GetMQTTService() is not { } mqttService) continue;
+                    string? status = remoteDevices.FirstOrDefault(remote => remote?.Code == mqttService.DeviceCode)?.Status;
+                    if (Enum.TryParse(status, out DeviceStatusType parsed) && Enum.IsDefined(parsed))
                     {
                         mqttService.DeviceStatus = parsed;
                         device.RefreshLicenseFailure(mqttService, parsed);
@@ -349,30 +354,10 @@ namespace ColorVision.Engine.Services.RC
 
         internal static void ApplyServices(ServiceManager serviceManager, Dictionary<CVServiceType, List<MQTTNodeService>> data)
         {
-            foreach (var itemService in data)
+            foreach (var terminal in serviceManager.TerminalServices)
             {
-                if (itemService.Value == null || !Enum.TryParse(Enum.GetName(itemService.Key), out ServiceTypes cvSType)) continue;
-                var serviceKind = serviceManager.TypeServices.FirstOrDefault(serviceKind => cvSType == serviceKind.ServiceTypes);
-                if (serviceKind == null) { continue; }
-                foreach (var serviceTerminal in serviceKind.VisualChildren.Cast<TerminalService>())
-                {
-                    var nodeService = itemService.Value.FirstOrDefault(nodeService => nodeService?.ServiceCode == serviceTerminal.Code);
-                    if (nodeService == null) { continue; }
-                    serviceTerminal.Config.SendTopic = nodeService.UpChannel;
-                    serviceTerminal.Config.SubscribeTopic = nodeService.DownChannel;
-                    serviceTerminal.MQTTServiceTerminalBase.ServiceToken = nodeService.ServiceToken;
-
-                    foreach (var baseChannel in serviceTerminal.VisualChildren.Cast<DeviceService>())
-                    {
-                        if ( baseChannel.GetConfig() is DeviceServiceConfig baseDeviceConfig)
-                        {
-                            baseDeviceConfig.ServiceToken = nodeService.ServiceToken;
-                            baseDeviceConfig.SendTopic = nodeService.UpChannel;
-                            baseDeviceConfig.SubscribeTopic = nodeService.DownChannel;
-                            baseChannel.GetMQTTService()?.SubscribeCache();
-                        }
-                    }
-                }
+                if (FindService(data, terminal.ServiceType, terminal.Code) is { } service)
+                    terminal.UpdateMqttRoute(service);
             }
         }
         private void SetToken(NodeToken? token)
@@ -453,6 +438,7 @@ namespace ColorVision.Engine.Services.RC
         {
             SetToken(null);
             ServiceTokens = new();
+            _pendingServiceUpdates.Clear();
             return Interlocked.Exchange(ref _isConnect, 0) != 0;
         }
 

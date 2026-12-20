@@ -39,13 +39,7 @@ namespace ColorVision.Engine.Services.Devices
 
         public T Config { get; set; }
 
-        public override string SubscribeTopic { get => Config.SubscribeTopic; set { Config.SubscribeTopic = value; } }
-
         public override string DeviceCode { get => Config.Code; set => Config.Code = value; }
-
-        public override string SendTopic { get => Config.SendTopic; set { Config.SendTopic = value; } }
-
-        public override string ServiceToken { get => Config.ServiceToken; set => Config.ServiceToken = value; }
 
         public MQTTDeviceService(T config) : this(config, MQTTControl.GetInstance())
         {
@@ -54,8 +48,6 @@ namespace ColorVision.Engine.Services.Devices
         internal MQTTDeviceService(T config, MQTTControl mqttControl) : base(mqttControl)
         {
             Config = config;
-            SendTopic = Config.SendTopic;
-            SubscribeTopic = Config.SubscribeTopic;
         }
     }
 }

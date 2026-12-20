@@ -20,21 +20,15 @@ namespace ColorVision.Engine.Services.Devices
 {
     public sealed class DeviceServiceCreateContext
     {
-        public DeviceServiceCreateContext(string code, string name, string sendTopic, string subscribeTopic)
+        public DeviceServiceCreateContext(string code, string name)
         {
             Code = code ?? string.Empty;
             Name = name ?? string.Empty;
-            SendTopic = sendTopic ?? string.Empty;
-            SubscribeTopic = subscribeTopic ?? string.Empty;
         }
 
         public string Code { get; }
 
         public string Name { get; }
-
-        public string SendTopic { get; }
-
-        public string SubscribeTopic { get; }
     }
 
     public interface IDeviceServiceFactory
@@ -71,9 +65,7 @@ namespace ColorVision.Engine.Services.Devices
             {
                 Id = context.Code,
                 Code = context.Code,
-                Name = context.Name,
-                SendTopic = context.SendTopic,
-                SubscribeTopic = context.SubscribeTopic,
+                Name = context.Name
             };
 
             configureConfig?.Invoke(config, context);

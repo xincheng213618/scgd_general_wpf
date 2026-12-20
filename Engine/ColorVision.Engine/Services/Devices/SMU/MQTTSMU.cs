@@ -96,7 +96,6 @@ namespace ColorVision.Engine.Services.Devices.SMU
             _spectrumDisplayConfig = device.DisplayConfig;
             _spectrumChannel = _spectrumDisplayConfig.Channel;
             _spectrumDisplayConfig.PropertyChanged += SpectrumChannelChanged;
-            MQTTControl.SubscribeCache(SubscribeTopic);
             MsgReturnReceived += reply =>
             {
                 if (reply is { HasCode: true, Code: 0, Data: JObject data } && reply.DeviceCode == Device.Code

@@ -32,6 +32,7 @@ namespace ColorVision.Engine.Services
 
             var sourceId = GetSourceId(device);
             var heartbeat = ObserveHeartbeat(device);
+            var mqtt = device.GetMQTTService();
             var snapshot = new CopilotDeviceContextSnapshot
             {
                 SourceId = sourceId,
@@ -42,8 +43,8 @@ namespace ColorVision.Engine.Services
                 DeviceStatus = heartbeat.DeviceStatus,
                 IsAlive = heartbeat.StatusText,
                 LastAliveTime = device.LastAliveTime == default ? string.Empty : device.LastAliveTime.ToString("O", CultureInfo.InvariantCulture),
-                SendTopic = device.SendTopic ?? string.Empty,
-                SubscribeTopic = device.SubscribeTopic ?? string.Empty,
+                SendTopic = mqtt?.SendTopic ?? string.Empty,
+                SubscribeTopic = mqtt?.SubscribeTopic ?? string.Empty,
                 RuntimeProperties = BuildRuntimeProperties(device, heartbeat),
                 ConfigProperties = BuildConfigurationProperties(device.GetConfig()),
             };

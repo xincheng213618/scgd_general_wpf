@@ -26,8 +26,9 @@ public class MQTTServiceBaseTests
     {
         const int previousPosition = 123;
         IMqttClient client = DispatchProxy.Create<IMqttClient, MessageClientProxy>();
-        var config = new ConfigMotor { SendTopic = "test/motor/cmd", SubscribeTopic = "test/motor/status", Position = previousPosition };
+        var config = new ConfigMotor { Position = previousPosition };
         using var service = new MQTTMotor(config, new MQTTControl(client)) { DeviceStatus = DeviceStatusType.Opened };
+        service.SetServiceRoute("test/motor/cmd", "test/motor/status", null);
         var states = new List<MsgRecordState>();
         MsgRecord record = WpfTestHost.Invoke(() =>
         {

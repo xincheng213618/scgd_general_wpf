@@ -280,8 +280,6 @@ namespace ColorVision.Engine.Services
         internal virtual object? ConfigurationIdentity => null;
 
         public virtual string Code { get; set; }
-        public virtual string SendTopic { get; set; }
-        public virtual string SubscribeTopic { get; set; }
         private int _observedAliveState;
         public virtual bool IsAlive
         {
@@ -699,8 +697,6 @@ namespace ColorVision.Engine.Services
             }
         }
 
-        public override string SendTopic { get => Config.SendTopic; set { Config.SendTopic = value; OnPropertyChanged(); } }
-        public override string SubscribeTopic { get => Config.SubscribeTopic; set { Config.SubscribeTopic = value; OnPropertyChanged(); } }
 
         public event EventHandler ConfigChanged;
 

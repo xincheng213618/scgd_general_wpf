@@ -350,7 +350,7 @@ public sealed class SpectrumConfigurationDraftTests
         Assert.Equal("a", preview.ShutterCfg.CloseCmd);
         preview.ComPort = "7";
 
-        var config = factory!.CreateConfig(new DeviceServiceCreateContext("DEV.Spectrum.1", "Spectrum", "send", "receive"));
+        var config = factory!.CreateConfig(new DeviceServiceCreateContext("DEV.Spectrum.1", "Spectrum"));
         DeviceCreationDraft.Apply(config, draft.CaptureChanges());
         var saved = JObject.FromObject(config);
         Assert.Equal("7", (string?)saved["ComPort"]);

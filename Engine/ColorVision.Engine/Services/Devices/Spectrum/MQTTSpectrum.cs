@@ -187,7 +187,6 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         public MQTTSpectrum(DeviceSpectrum DeviceSpectrum) : base(DeviceSpectrum.Config)
         {
             Device = DeviceSpectrum;
-            MQTTControl.SubscribeCache(SubscribeTopic);
             MsgReturnReceived += ReceiveRemoteNotification;
         }
 
