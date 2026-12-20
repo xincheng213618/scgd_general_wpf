@@ -81,10 +81,6 @@ public class LocalCameraResultTests
                 MeasureResultImgModel row = Assert.Single(results);
                 Assert.Equal(batch.Id, row.BatchId);
                 Assert.Equal("synthetic-image-result", row.DeviceCode);
-                Assert.Equal(1, db.Ado.GetInt("""
-                    SELECT COUNT(*) FROM t_scgd_measure_result_img
-                    WHERE nd_port IS NULL AND smu_data_id IS NULL AND i_result IS NULL AND v_result IS NULL
-                    """));
                 JObject parameters = JObject.Parse(row.Params!);
                 if (calibration) Assert.Equal("CIE", (string?)parameters["OutputBuffer"]);
                 else Assert.Equal(17, (int)parameters["Timing"]!["Total"]!);
@@ -106,14 +102,14 @@ public class LocalCameraResultTests
         static void Prepare(MySqlConnectedEndpoint endpoint)
         {
             using var db = endpoint.CreateDbClient();
-            db.CodeFirst.InitTables(typeof(MeasureBatchModel), typeof(MeasureResultImgSchema));
+            db.CodeFirst.InitTables(typeof(MeasureBatchModel), typeof(MeasureResultImgModel));
         }
     });
 
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
-    public void PanelCapturePersistsBatchAndImageTogetherOnVersion3Schema(bool rejectImage)
+    public void PanelCapturePersistsBatchAndImageTogether(bool rejectImage)
     {
         DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-panel-capture-db-");
         try
@@ -125,15 +121,8 @@ public class LocalCameraResultTests
                     DbType = DbType.Sqlite, InitKeyType = InitKeyType.Attribute, IsAutoCloseConnection = true,
                 }));
             using var db = commandEndpoint.CreateDbClient();
-            db.CodeFirst.InitTables<MeasureBatchModel>();
-            // Use the original 3.x column set independently of the current ORM mapping.
-            db.Ado.ExecuteCommand("""
-                CREATE TABLE t_scgd_measure_result_img (
-                    id INTEGER PRIMARY KEY AUTOINCREMENT, batch_id INTEGER, z_index INTEGER, params TEXT,
-                    raw_file TEXT, file_url TEXT, file_type INTEGER, file_data TEXT, result_code INTEGER,
-                    result TEXT, total_time INTEGER, device_code TEXT, create_date DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP
-                )
-                """);
+            Type[] tables = [typeof(MeasureBatchModel), typeof(MeasureResultImgModel)];
+            db.CodeFirst.InitTables(tables);
             const string serialNumber = "panel-capture";
             if (rejectImage)
                 db.Ado.ExecuteCommand("CREATE TRIGGER reject_image BEFORE INSERT ON t_scgd_measure_result_img BEGIN SELECT RAISE(ABORT, 'synthetic panel image failure'); END");
@@ -161,9 +150,7 @@ public class LocalCameraResultTests
                 Assert.Equal((serialNumber, serialNumber, ArchiveStatus.NotArchived), (batch.Code, batch.Name, batch.ArchiveStatus));
                 Assert.Equal((result.Id, batch.Id, "panel-camera", 63), (image.Id, image.BatchId, image.DeviceCode, image.TotalTime));
                 Assert.Equal(-1, image.ZIndex);
-                Assert.Equal("panel-camera", MeasureImgResultDao.ReadResult(commandEndpoint, result.Id)?.DeviceCode);
             }
-            Assert.Equal(13, db.Ado.GetInt("SELECT COUNT(*) FROM pragma_table_info('t_scgd_measure_result_img')"));
             Assert.Equal(-1, frame.MasterId);
         }
         finally

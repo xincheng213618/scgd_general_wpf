@@ -4,11 +4,9 @@ using System;
 
 namespace ColorVision.Engine
 {
-    [SugarTable(MeasureResultImgModel.TableName, IsDisabledDelete = true)]
-    public class MeasureResultImgModel : EntityBase
+    [SugarTable("t_scgd_measure_result_img", IsDisabledDelete = true)]
+    public class MeasureResultImgModel : EntityBase, IInitTables
     {
-        internal const string TableName = "t_scgd_measure_result_img";
-
         [SugarColumn(ColumnName = "batch_id", IsNullable = true)]
         public int BatchId { get; set; }
 
@@ -44,23 +42,6 @@ namespace ColorVision.Engine
 
         [SugarColumn(ColumnName = "create_date", IsNullable = false, DefaultValue = "CURRENT_TIMESTAMP", ColumnDescription = "创建日期")]
         public DateTime? CreateDate { get; set; } = DateTime.Now;
-    }
-
-    // Manual initialization includes the service columns. Normal image queries also run on 3.x databases without them.
-    [SugarTable(MeasureResultImgModel.TableName, IsDisabledDelete = true)]
-    internal sealed class MeasureResultImgSchema : MeasureResultImgModel, IInitTables
-    {
-        [SugarColumn(ColumnName = "nd_port", ColumnDataType = "tinyint", Length = 2, IsNullable = true, ColumnDescription = "ND滤轮")]
-        public int? NDPort { get; set; }
-
-        [SugarColumn(ColumnName = "smu_data_id", IsNullable = true, ColumnDescription = "SMU result ID")]
-        public int? SmuDataId { get; set; }
-
-        [SugarColumn(ColumnName = "i_result", IsNullable = true, ColumnDescription = "源表电流")]
-        public float? IResult { get; set; }
-
-        [SugarColumn(ColumnName = "v_result", IsNullable = true, ColumnDescription = "源表电压")]
-        public float? VResult { get; set; }
     }
 
     public class MeasureImgResultDao : BaseTableDao<MeasureResultImgModel>

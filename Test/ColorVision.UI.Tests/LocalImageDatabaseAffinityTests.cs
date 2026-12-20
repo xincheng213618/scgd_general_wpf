@@ -4,7 +4,6 @@ using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Services.Results;
 using FlowEngineLib.Base;
-using Newtonsoft.Json.Linq;
 using SqlSugar;
 using System.IO;
 
@@ -37,7 +36,6 @@ public sealed class LocalImageDatabaseAffinityTests
             using var db = endpoint.CreateDbClient();
             MeasureResultImgModel saved = Assert.Single(db.Queryable<MeasureResultImgModel>().ToList());
             Assert.Equal((result.MasterId, batch.Id, imagePath), (saved.Id, saved.BatchId, saved.FileUrl));
-            Assert.Null(JObject.Parse(saved.Params!).Property("NDPort"));
             Assert.Equal(result.MasterId, Assert.IsType<ResultMessage>(message).Data.MasterId);
         }
         finally { action.RuntimeResources.Dispose(); }
