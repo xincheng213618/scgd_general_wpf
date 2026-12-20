@@ -1,3 +1,5 @@
+using ColorVision.Database;
+using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using ColorVision.Engine.Messages;
 using ColorVision.SocketProtocol;
@@ -33,6 +35,7 @@ internal static class TestEnvironment
         var handler = ConfigHandler.GetInstance(Path.Combine(HostDirectory, "TestConfig"));
         handler.IsAutoSave = false;
         SetConfig(handler);
+        SysResourceDao.Instance = new SysResourceDao(new LocalTemplateStore(Path.Combine(HostDirectory, "DeviceResources.db")));
     }
 
     internal static void SetConfig(IConfigService configuration)

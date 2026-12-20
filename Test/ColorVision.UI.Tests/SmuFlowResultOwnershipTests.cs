@@ -102,9 +102,18 @@ public sealed class SmuFlowResultOwnershipTests
         var transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
         var control = new MQTTControl(transport);
         using var fixture = new Fixture(buildNode(), control, serviceVersion);
+        var devices = ServiceManager.GetInstance().DeviceServices;
         Assert.True(await control.Connect().WaitAsync(Deadline));
-        try { await run(fixture); }
-        finally { await control.DisconnectAsyncClient().WaitAsync(Deadline); }
+        try
+        {
+            devices.Add(fixture.Owner);
+            await run(fixture);
+        }
+        finally
+        {
+            devices.Remove(fixture.Owner);
+            await control.DisconnectAsyncClient().WaitAsync(Deadline);
+        }
     });
 
     private sealed class Fixture : IDisposable
@@ -139,7 +148,6 @@ public sealed class SmuFlowResultOwnershipTests
             Owner.DisplayConfig.UseLocalSmu = false;
             Owner.DService = new MQTTSMU(Owner, control, () => [], () => serviceVersion);
             SmuMqttResultOwnershipTests.ObserveResults(Owner, presented.Writer);
-            node.RemoteResultBinderOverride = RemoteDeviceFlowResult.CreateBinder(() => [Owner]);
             Assert.Equal(ConnectionStatus.Connected, start.m_op_start.ConnectOption(node.GetAllInputOptions()[0], false));
             Assert.Equal(ConnectionStatus.Connected, node.GetAllOutputOptions()[0].ConnectOption(end.m_in_start, false));
             engine = new FlowEngineControl(graph, false, new FlowNodeManager()) { PersistResults = false };

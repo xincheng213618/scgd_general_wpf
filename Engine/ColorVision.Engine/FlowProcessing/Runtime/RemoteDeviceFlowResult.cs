@@ -9,8 +9,6 @@ using FlowEngineLib.Base;
 using FlowEngineLib.Node.SMU;
 using MQTTMessageLib.Camera;
 using Newtonsoft.Json.Linq;
-using System;
-using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
 
@@ -19,17 +17,16 @@ namespace ColorVision.Engine.FlowProcessing;
 internal static class RemoteDeviceFlowResult
 {
     [ModuleInitializer]
-    internal static void Register() => RemoteFlowResultTracking.BindRegisteredResult = CreateBinder(static () => ServiceManager.Current?.DeviceServices);
-
-    internal static RemoteFlowResultBinder CreateBinder(Func<IEnumerable<DeviceService>?> getDevices) =>
-        (_, request, sendTopic, replyTopic, matchesBroker) =>
+    internal static void Register()
+    {
+        RemoteFlowResultTracking.BindRegisteredResult = static (_, request, sendTopic, replyTopic, matchesBroker) =>
         {
             string deviceCode = request.DeviceCode;
             string eventName = request.EventName;
             bool Matches(DeviceService device) => device.Code == deviceCode && SupportsEvent(device, eventName)
                 && device.GetMQTTService() is { } mqtt && mqtt.DeviceCode == deviceCode
                 && mqtt.SendTopic == sendTopic && mqtt.SubscribeTopic == replyTopic;
-            DeviceService? FindSource() => getDevices()?.Where(Matches).Take(2).ToArray() is [var match] ? match : null;
+            DeviceService? FindSource() => ServiceManager.Current?.DeviceServices.Where(Matches).Take(2).ToArray() is [var match] ? match : null;
 
             if (string.IsNullOrWhiteSpace(deviceCode) || string.IsNullOrWhiteSpace(sendTopic) || string.IsNullOrWhiteSpace(replyTopic)
                 || FindSource() is not { } owner || owner.GetMQTTService() is not { } service) return null!;
@@ -56,6 +53,7 @@ internal static class RemoteDeviceFlowResult
                     mqttSmu.EnqueueResult(smu, "Scan", null, data, OwnsScan, channel, persistedScan: false, parameters);
             };
         };
+    }
 
     private static bool SupportsEvent(DeviceService device, string eventName) => device switch
     {

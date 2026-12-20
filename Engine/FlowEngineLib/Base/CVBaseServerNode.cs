@@ -35,8 +35,6 @@ public class CVBaseServerNode : CVDeviceNode
 	protected int _MaxTime;
 	protected bool _ContinueOnFail;
 
-	internal RemoteFlowResultBinder RemoteResultBinderOverride { get; set; }
-
 	protected STNodeOption m_op_svr_out_act;
 
 	protected STNodeOption m_op_end;
@@ -490,7 +488,7 @@ public class CVBaseServerNode : CVDeviceNode
 	protected virtual void DispatchRemoteCommand(CVTransAction trans, MQActionEvent action, CVBaseEventCmd command)
 	{
 		var start = trans.trans_action.StartNode;
-		RemoteFlowResultTracking.TrackRegistered(trans.trans_action, start, action, command, RemoteResultBinderOverride);
+		RemoteFlowResultTracking.TrackRegistered(trans.trans_action, start, action, command);
 		start.DoPublish(action);
 	}
 

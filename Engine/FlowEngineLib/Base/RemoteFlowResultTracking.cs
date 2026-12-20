@@ -20,10 +20,9 @@ public static class RemoteFlowResultTracking
 	// A null binder result means the command is unregistered. This value requests validation without publication.
 	public static Action<CVServerResponse> ValidateOnly { get; } = static _ => { };
 
-	internal static void TrackRegistered(CVStartCFC flow, BaseStartNode start, MQActionEvent action, CVBaseEventCmd command,
-		RemoteFlowResultBinder binder)
+	internal static void TrackRegistered(CVStartCFC flow, BaseStartNode start, MQActionEvent action, CVBaseEventCmd command)
 	{
-		binder ??= BindRegisteredResult;
+		var binder = BindRegisteredResult;
 		if (binder == null || command.RemoteResult != null || string.IsNullOrEmpty(command.ReplyTopic)) return;
 		try
 		{
