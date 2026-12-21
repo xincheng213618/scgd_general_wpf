@@ -2,7 +2,7 @@
   "manifest_version": 1,
   "Id": "Spectrum",
   "name": "Spectrum",
-  "version": "2.3.3.43",
+  "version": "2.3.3.45",
   "description": "Spectrum",
   "dllpath": "Spectrum.dll",
   "requires": "1.4.18.163"
