@@ -1,6 +1,7 @@
 ﻿using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 using System.Windows.Media;
 using System.Windows.Media.Media3D;
@@ -83,105 +84,25 @@ namespace ColorVision.UI
         {
             var section = new StackPanel
             {
-                Margin = new Thickness(0, 0, 3, 2),
+                Margin = new Thickness(0, 0, 3, 0),
                 Tag = group.Id,
                 AllowDrop = true
             };
             section.Drop += Group_Drop;
 
-            var header = new Border
+            var header = new DisplayGroupHeader(this, group, controls.Count)
             {
-                MinHeight = 22,
-                Padding = new Thickness(4, 1, 2, 1),
-                Margin = new Thickness(0),
-                BorderThickness = new Thickness(0, 0, 0, 1),
-                Cursor = Cursors.Hand,
-                Tag = group.Id,
-                AllowDrop = true
+                ContextMenu = CreateGroupContextMenu(group)
             };
-            header.SetResourceReference(Border.BackgroundProperty, "CV.Surface.WorkspaceChrome");
-            header.SetResourceReference(Border.BorderBrushProperty, "CV.Border.Workspace");
-            AttachGroupDropFeedback(header);
-            header.MouseLeftButtonUp += (s, e) =>
-            {
-                group.IsExpanded = !group.IsExpanded;
-                RebuildPanel();
-                ScheduleConfigSave();
-                e.Handled = true;
-            };
-            header.Drop += Group_Drop;
-
-            var headerPanel = new DockPanel();
-            header.Child = headerPanel;
-
-            var menuButton = new Button
-            {
-                Content = "⋯",
-                Padding = new Thickness(4, 0, 4, 0),
-                Margin = new Thickness(4, 0, 0, 0),
-                MinWidth = 18,
-                Height = 18,
-                Background = Brushes.Transparent,
-                BorderThickness = new Thickness(0),
-                Opacity = 0.6,
-                Tag = group
-            };
-            menuButton.ContextMenu = CreateGroupContextMenu(group);
-            menuButton.Click += (s, e) =>
-            {
-                if (menuButton.ContextMenu != null)
-                {
-                    menuButton.ContextMenu.PlacementTarget = menuButton;
-                    menuButton.ContextMenu.IsOpen = true;
-                }
-                e.Handled = true;
-            };
-            DockPanel.SetDock(menuButton, Dock.Right);
-            headerPanel.Children.Add(menuButton);
-
-            var arrow = new TextBlock
-            {
-                Text = group.IsExpanded ? "▾" : "▸",
-                Width = 14,
-                FontSize = 11,
-                VerticalAlignment = VerticalAlignment.Center
-            };
-            arrow.SetResourceReference(TextBlock.ForegroundProperty, "GlobalTextBrush");
-            DockPanel.SetDock(arrow, Dock.Left);
-            headerPanel.Children.Add(arrow);
-
-            var count = new TextBlock
-            {
-                Text = controls.Count.ToString(),
-                Margin = new Thickness(6, 0, 0, 0),
-                VerticalAlignment = VerticalAlignment.Center,
-                FontSize = 12,
-                Opacity = 0.55
-            };
-            count.SetResourceReference(TextBlock.ForegroundProperty, "GlobalTextBrush");
-            DockPanel.SetDock(count, Dock.Right);
-            headerPanel.Children.Add(count);
-
-            var title = new TextBlock
-            {
-                Text = GetGroupDisplayName(group),
-                FontSize = 13,
-                FontWeight = FontWeights.SemiBold,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextTrimming = TextTrimming.CharacterEllipsis
-            };
-            title.SetResourceReference(TextBlock.ForegroundProperty, "GlobalTextBrush");
-            headerPanel.Children.Add(title);
-
+            AttachGroupDropFeedback(header.Surface);
             section.Children.Add(header);
 
-            var content = new StackPanel
+            var content = new StackPanel { Margin = new Thickness(6, 0, 0, 0) };
+            content.SetBinding(UIElement.VisibilityProperty, new Binding(nameof(group.IsExpanded))
             {
-                Tag = group.Id,
-                AllowDrop = true,
-                Visibility = group.IsExpanded ? Visibility.Visible : Visibility.Collapsed
-            };
-            content.Drop += Group_Drop;
+                Source = group,
+                Converter = new BooleanToVisibilityConverter()
+            });
             foreach (IDisPlayControl item in controls)
                 AddDisplayControl(content, item);
 
