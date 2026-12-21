@@ -15,8 +15,11 @@ using System.IO;
 using System.Text;
 using Microsoft.Win32;
 using ProjectARVRPro.Process.Blank;
+using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.Ghost;
+using ProjectARVRPro.Process.KeyedResults;
 using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
+using ProjectARVRPro.Process.OpticCenter;
 using ProjectARVRPro.Recipe;
 
 namespace ProjectARVRPro.Process
@@ -701,7 +704,7 @@ namespace ProjectARVRPro.Process
         {
             foreach (Type type in AssemblyHandler.GetInstance().GetImplementationTypes(typeof(IProcess)))
             {
-                if (type.FullName == typeof(DragGhostProcess).FullName)
+                if (ProcessTypeCatalog.IsHistoryOnly(type))
                     continue;
 
                 try
@@ -1366,13 +1369,15 @@ namespace ProjectARVRPro.Process
             }
 
             RecipeConfig = root.RecipeConfig ?? new RecipeConfig();
+            bool upgraded = false;
 
             foreach (var gp in root.Groups)
             {
                 var group = new ProcessGroup { Name = gp.Name };
                 foreach (var item in gp.Metas)
                 {
-                    var meta = DeserializeProcessMeta(item);
+                    var meta = DeserializeProcessMeta(item, out bool changed);
+                    upgraded |= changed;
                     group.ProcessMetas.Add(meta);
                 }
                 ProcessGroups.Add(group);
@@ -1380,7 +1385,8 @@ namespace ProjectARVRPro.Process
 
             foreach (var item in root.ResultParsers ?? new List<ProcessMetaPersist>())
             {
-                ResultParserMetas.Add(DeserializeProcessMeta(item));
+                ResultParserMetas.Add(DeserializeProcessMeta(item, out bool changed));
+                upgraded |= changed;
             }
 
             bool migrated = root.Version < 3;
@@ -1388,7 +1394,7 @@ namespace ProjectARVRPro.Process
                 SeedResultParsersFromGroups();
 
             _ActiveGroupIndex = Math.Max(0, Math.Min(root.ActiveGroupIndex, ProcessGroups.Count - 1));
-            return migrated;
+            return migrated || upgraded;
         }
 
         private void MigrateFromOldFormat(string filePath)
@@ -1400,7 +1406,7 @@ namespace ProjectARVRPro.Process
             var defaultGroup = new ProcessGroup { Name = "Default" };
             foreach (var item in list)
             {
-                var meta = DeserializeProcessMeta(item);
+                var meta = DeserializeProcessMeta(item, out _);
                 defaultGroup.ProcessMetas.Add(meta);
             }
             ProcessGroups.Add(defaultGroup);
@@ -1536,8 +1542,29 @@ namespace ProjectARVRPro.Process
             }
         }
 
-        private ProcessMeta DeserializeProcessMeta(ProcessMetaPersist item)
+        private static bool UpgradeGeometryProcess(ProcessMetaPersist item)
         {
+            bool distortion = item.ProcessTypeFullName == typeof(DistortionDynamicProcess).FullName;
+            bool center = item.ProcessTypeFullName == typeof(OpticCenterDynamicProcess).FullName;
+            if (!distortion && !center)
+                return false;
+
+            var config = string.IsNullOrWhiteSpace(item.ConfigJson) ? new JObject() : JsonConvert.DeserializeObject<JObject>(item.ConfigJson) ?? new JObject();
+            string defaultKey = distortion ? DistortionProcessConfig.DefaultKey : OpticCenterProcessConfig.DefaultKey;
+            config["Key"] = KeyedTestResultDictionary.NormalizeKey(config.Value<string>("Name") ?? config.Value<string>("Key"), defaultKey);
+            config.Remove("Name");
+            if (distortion) config.Remove("PointSource");
+            config.Remove("$type");
+            config["Unit"] ??= distortion ? "%" : "degree";
+            config["ShowConfig"] ??= distortion ? "F5" : "F4";
+            item.ProcessTypeFullName = distortion ? typeof(DistortionProcess).FullName! : typeof(OpticCenterProcess).FullName!;
+            item.ConfigJson = config.ToString(Formatting.None);
+            return true;
+        }
+
+        private ProcessMeta DeserializeProcessMeta(ProcessMetaPersist item, out bool upgraded)
+        {
+            upgraded = UpgradeGeometryProcess(item);
             bool isRetiredDragGhost = item.ProcessTypeFullName == typeof(DragGhostProcess).FullName;
             IProcess templateProc = Processes.FirstOrDefault(p => p.GetType().FullName == item.ProcessTypeFullName);
             if (templateProc == null && !isRetiredDragGhost)
@@ -1850,7 +1877,7 @@ namespace ProjectARVRPro.Process
                     if (metaPersist == null)
                         continue;
 
-                    group.ProcessMetas.Add(DeserializeProcessMeta(metaPersist));
+                    group.ProcessMetas.Add(DeserializeProcessMeta(metaPersist, out _));
                 }
 
                 importedProcessGroups.Add(group);
@@ -1859,7 +1886,7 @@ namespace ProjectARVRPro.Process
             foreach (var metaPersist in importedGroups.ResultParsers ?? new List<ProcessMetaPersist>())
             {
                 if (metaPersist != null)
-                    importedResultParsers.Add(DeserializeProcessMeta(metaPersist));
+                    importedResultParsers.Add(DeserializeProcessMeta(metaPersist, out _));
             }
 
             if (importedGroups.Version < 3)

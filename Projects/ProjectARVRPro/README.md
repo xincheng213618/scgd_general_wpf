@@ -1,12 +1,13 @@
 # ProjectARVRPro
 
-ColorVision 的 AR/VR 光学检测项目包，运行时加载 `ProjectARVRPro.dll`。支持亮色度、视场角、棋盘格、MTF 与 VR 圆环分区、畸变、光学中心、圆环鬼影、AOI 与 Demura 等流程，按产品方案配置测试顺序、解析类型和 Recipe。
+ColorVision 的 AR/VR 光学检测项目包，运行时加载 `ProjectARVRPro.dll`。支持亮色度、视场角、棋盘格、MTF 与 VR 圆环分区、畸变、光学中心、圆环鬼影、方块拖尾宽度、AOI 与 Demura 等流程，按产品方案配置测试顺序、解析类型和 Recipe。
 
 ## 运行前提
 
 - Windows x64 / .NET 10 WPF；项目依赖 `ColorVision.Engine` 及其 Flow、通信、图像和数据库运行组件，不能只复制项目 DLL 单独运行。
 - 宿主版本要求读取随包 `manifest.json` 的 `requires`。项目版本独立于主程序；手工修改 `ProjectARVRPro.csproj` 的 `VersionPrefix`，打包器从主 DLL 同步 manifest 版本。
 - 运行检测需要现场的 Flow 模板、设备服务、Engine MySQL 数据和匹配的 Recipe；本地结果保存在 SQLite。
+- 测拖尾需使用包含“方块拖尾宽度”节点的宿主，在 Flow 取图后接一个该节点并保存结果。项目选择 **ARVR → 缺陷检测 → 方块拖尾宽度**。Recipe 上限默认 0，仅测量。填写正数后，所有点的左右宽度均须严格小于上限（px）。不同画面请使用不同输出 Key。
 - W255 和按 Key 亮色度直接从至少两个有效 POI 计算亮度均匀性（最小 Y / 最大 Y）和色度均匀性（最大 Δu′v′）。旧模板的关注点分析结果名称不再生效。曾用自定义公式的工位请复核配方和限值。两项可分别显示为百分比或小数，配方仍使用原始比例。
 - “算法实证”支持发光区、十字 RGB 和点阵畸变。按流程名称、报错或 NG 筛选后，可验证当前图像或整份筛选列表，换图不自动计算。AA 和旧版畸变从已注册的本机主服务定位 `CV_algorithm.dll`，需配套 `opencv_world401.dll` 和 VC++ 运行库，未找到时仍可用本地算法。参数默认使用参考值，复现历史结果需核对模板或导入 JSON。实证不回写检测结果。项目包需与宿主 Engine、FileIO、图像编辑器和云盘组件配套更新。
 - “快速上传并分享”仅上传当前原图，生成 24 小时公开链接。“加入队列”留待手动上传。分享前请确认原图允许外发。
@@ -17,7 +18,8 @@ ColorVision 的 AR/VR 光学检测项目包，运行时加载 `ProjectARVRPro.dl
 - “图像保存”默认跟随“结果输出目录”。关闭“跟随结果输出目录”后可单独设置图像目录，标记图、原图和原图快捷方式仍按原来的日期及 SN 规则组织。
 - 自动化本地 VID 聚焦的采样 CSV 需要 ColorVision 1.4.17.127 或更高版本。在“图像保存”启用“保存 VID 对焦图像”，CSV 与两张对焦图归档到所选图像目录下的同一测量文件夹。
 - 需要三轴回包的步骤选择“ARVR → 光学与几何 → 光学中心（回包）”，切换后核对 Recipe 限值和 K/B；已有配置不会自动换类型。选择类型即启用回包，设备号只决定前缀、可保持默认 `H03`，SocketCode 按步骤配置，避开 `00`、`01`、`31`。三轴回包只读本次流程快照，缺值不沿用旧结果。FindCross 模板仍使用 `optCenter` / `ImageCenter` 名称区分光学中心与图像中心。
-- 普通光学中心和回包类型的“输出Key”默认 `Optical_Center`，可按需修改 CSV 与批次指标分组；修改 Key 不改变三轴回包内容。相关流程原“导出名称”统一显示为“输出Key”，旧配置字段与默认值保留。
+- “畸变”输出到 `DistortionTestResults[Key]`。旧配置无 Key 或留空时默认用 `Distortion`，同时保留 `DistortionTestResult`。多画面可填 `Distortion_R`、`Distortion_G` 等，继续兼容 `DynamicTestResults[Key]`。光学中心写入 `OpticCenterTestResults[Key]`，缺省或留空时用 `Optical_Center`，同步写入 `OpticCenterTestResult`。相同 Key 重测会覆盖该组。加载或导入旧配置会把动态类型合并到普通类型，原名称转为 Key，保留配方。光学中心（回包）从本次快照取三轴值。
+- 畸变只使用 TV 点位绘图，本地点阵按实际行列连线。旧服务未提供行列时按 3×3 连接九点。没有 TV 点位时仍可判定其他实测项。
 - 在“模组检测设置 → 结果保存”开启“保存客户报表”，选择 `LUX_Current_CSV` 或 `LUX_Legacy_CSV` 导出 LUX 客户报表。Legacy 的“MTF 点位格式”可选 058（0F/0.5F/0.8F，默认）或 048（0F/0.4F/0.8F）。LUX TCP 生成的 C_、VID 的 B_ 和光通量的 D_ 共用“结果输出目录”，在同一 Text 端口发送 JSON `set` / `get` 可设置或读取 `ResultSavePath`。普通 Pro 测试可设置独立报表目录，留空使用结果输出目录。POI 没有单独限值时用默认 `0/0` 计算 pass/fail，未生成的固定字段使用各格式定义的默认值。
 - SZ 客户报表选 `SZ_CSV`，采用七列布局，按 `C_<SN>.csv` 保存。圆环鬼影 `GMR1`、`GMR2` 及白框色差 `DeltaA` 随本次测量结果逐项导出。
 - 真实运行可能切换图案、控制设备及写入结果。Demura 默认“仅返回CSV”，W128 文件存在且可读取即通过；关闭该选项后，完整处理的 `BurnAfterGenerate` 默认开启，须核对源文件和目标设备操作范围。

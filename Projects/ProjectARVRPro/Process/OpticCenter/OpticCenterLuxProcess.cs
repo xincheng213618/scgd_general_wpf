@@ -5,6 +5,9 @@ namespace ProjectARVRPro.Process.OpticCenter;
 /// <summary>Uses the normal optical-center calculation and adds the LUX three-axis reply.</summary>
 public class OpticCenterLuxProcess : OpticCenterProcess, ILuxFlowResponseProvider
 {
+    // LUX/SZ customer reports map the typed result to Tilt_x, Tilt_y and Rotation.
+    private protected override bool UseDynamicProjection(string key) => false;
+
     public string GetResponsePrefix(LuxFlowResponseContext context) => $"{context.MachineNo}{context.SocketCode},{context.SerialNumber}";
 
     public LuxFlowResponse? BuildCompletedResponse(LuxFlowResponseContext context)

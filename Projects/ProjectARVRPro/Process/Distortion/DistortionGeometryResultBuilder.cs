@@ -6,9 +6,8 @@ namespace ProjectARVRPro.Process.Distortion;
 
 internal static class DistortionGeometryResultBuilder
 {
-    internal static void Apply(DistortionReslut source, DistortionRecipeConfig recipe, DistortionTestResult target, string showConfig)
+    internal static void Apply(DistortionGeometry? geometry, DistortionRecipeConfig recipe, DistortionTestResult target, string showConfig)
     {
-        DistortionGeometry? geometry = source.Analysis?.Geometry;
         if (geometry?.MaximumTiltDegrees > 90)
             throw new InvalidDataException("最大倾斜角必须在0～90°之间。");
         target.MaximumTiltDegrees = Build(nameof(DistortionTestResult.MaximumTiltDegrees), geometry?.MaximumTiltDegrees, recipe.MaximumTiltDegrees, showConfig, "°");

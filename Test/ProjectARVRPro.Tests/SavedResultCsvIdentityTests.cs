@@ -1,5 +1,6 @@
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.OpticCenter;
 using System.IO;
 
@@ -8,6 +9,27 @@ namespace ProjectARVRPro.Tests;
 [Collection(ProcessManagerPersistenceTestGroup.Name)]
 public sealed class SavedResultCsvIdentityTests
 {
+    [Theory]
+    [InlineData(true, "Distortion_W")]
+    [InlineData(false, "Optical_Center_R")]
+    public void ArchivedDynamicGeometryKeepsItsItemsAndScreenAfterTheTemplatesAreMerged(bool distortion, string screen)
+    {
+        IProcess old = distortion
+            ? new DistortionDynamicProcess { Config = new() { Name = screen } }
+            : new OpticCenterDynamicProcess { Config = new() { Name = screen } };
+        var step = new ProjectARVRReuslt { Model = "Archived", ViewResultJson = """{"Items":[{"Name":"Saved","Value":2,"TestValue":"2.00"}]}""" };
+        ResultProcessResolver.Capture(step, old);
+        IProcess[] templates = [new DistortionProcess(), new OpticCenterProcess()];
+        var process = ResultProcessResolver.Resolve(step, templates, []);
+        Assert.IsType(old.GetType(), process);
+        var reader = new ProjectARVRResultCsvExporter.FlowCsvReader(templates);
+        var row = Assert.Single(reader.CollectRows([step]));
+        Assert.Equal(screen, row.TestScreen);
+        Assert.Equal("Saved", row.TestItem);
+        Assert.Equal("2.00", row.MetricValue);
+        Assert.Equal(old.GetType().FullName, step.ProcessTypeFullName);
+    }
+
     [Fact]
     public void UnavailableSavedProcessorDoesNotExportThroughTheCurrentMapping()
     {

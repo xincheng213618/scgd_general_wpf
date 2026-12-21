@@ -8,6 +8,8 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Black;
+using ProjectARVRPro.Process.Distortion;
+using ProjectARVRPro.Process.OpticCenter;
 using ProjectARVRPro.Recipe;
 using System.IO;
 
@@ -22,6 +24,79 @@ public sealed class ProcessManagerPersistenceTestGroup
 [Collection(ProcessManagerPersistenceTestGroup.Name)]
 public sealed class ProcessManagerPersistenceTests
 {
+    [Fact]
+    public void GeometryUpgradePreservesGroupsRecipesAndIndependentResultParsersAcrossReloadAndImport()
+    {
+        RunInTemporaryPersistenceDirectory(() =>
+        {
+            var distortion = new DistortionDynamicProcessConfig
+            {
+                Name = " Distortion_R ", DrawGridOverlay = false,
+                ShowConfig = "F2", Unit = "ratio", SaveCsv = true
+            };
+            distortion.RecipeConfig.HorizontalTVDistortion.Max = 1.25;
+            var oldDistortion = JObject.FromObject(distortion);
+            oldDistortion["PointSource"] = 1;
+            var center = new OpticCenterDynamicProcessConfig { Name = "Optical_Center_G", ShowConfig = "F3", Unit = "deg" };
+            center.RecipeConfig.OptCenterXTilt.B = 0.25;
+            var root = new ProcessGroupsRoot
+            {
+                ActiveGroupIndex = 1,
+                Groups = [
+                    new() { Name = "Other", Metas = [new() { Name = "R", FlowTemplate = "R", IsEnabled = false,
+                        ProcessTypeFullName = typeof(DistortionDynamicProcess).FullName!, ConfigJson = oldDistortion.ToString() }] },
+                    new() { Name = "Active", Metas = [
+                        new() { Name = "G", FlowTemplate = "G", ProcessTypeFullName = typeof(OpticCenterDynamicProcess).FullName!,
+                            ConfigJson = JsonConvert.SerializeObject(center) },
+                        new() { Name = "Single", FlowTemplate = "Single", ProcessTypeFullName = typeof(OpticCenterProcess).FullName!,
+                            ConfigJson = """{"Key":"Optical_Center"}""" }
+                    ] }
+                ],
+                ResultParsers = [new() { Name = "Parser", FlowTemplate = "G", ProcessTypeFullName = typeof(OpticCenterDynamicProcess).FullName!,
+                    ConfigJson = """{"Name":" "}""" }]
+            };
+            string path = ProcessManager.GroupPersistFilePath;
+            string original = JsonConvert.SerializeObject(root);
+            File.WriteAllText(path, original);
+
+            var manager = new ProcessManager();
+            AssertUpgraded(manager);
+            Assert.Equal(original, File.ReadAllText(path + ".bak"));
+            string saved = File.ReadAllText(path);
+            Assert.DoesNotContain(nameof(DistortionDynamicProcess), saved);
+            Assert.DoesNotContain(nameof(OpticCenterDynamicProcess), saved);
+            AssertUpgraded(new ProcessManager());
+            Assert.Equal(original, File.ReadAllText(path + ".bak"));
+            manager.ApplyImportedGroups(root, null);
+            AssertUpgraded(manager);
+
+            static void AssertUpgraded(ProcessManager manager)
+            {
+                Assert.DoesNotContain(manager.Processes, p => p is DistortionDynamicProcess or OpticCenterDynamicProcess);
+                Assert.Equal(1, manager.ActiveGroupIndex);
+                var red = Assert.Single(manager.ProcessGroups[0].ProcessMetas);
+                Assert.False(red.IsEnabled);
+                var config = Assert.IsType<DistortionProcess>(red.Process).Config;
+                Assert.Equal("Distortion_R", config.Key);
+                Assert.Equal("F2", config.ShowConfig);
+                Assert.Equal("ratio", config.Unit);
+                Assert.True(config.SaveCsv);
+                Assert.False(config.DrawGridOverlay);
+                Assert.Null(JObject.FromObject(config)["PointSource"]);
+                Assert.Equal(1.25, config.RecipeConfig.HorizontalTVDistortion.Max);
+                var green = Assert.IsType<OpticCenterProcess>(manager.ProcessMetas[0].Process).Config;
+                Assert.Equal("Optical_Center_G", green.Key);
+                Assert.Equal("F3", green.ShowConfig);
+                Assert.Equal("deg", green.Unit);
+                Assert.Equal(0.25, green.RecipeConfig.OptCenterXTilt.B);
+                Assert.Equal(OpticCenterProcessConfig.DefaultKey, Assert.IsType<OpticCenterProcess>(manager.ProcessMetas[1].Process).Config.Key);
+                var parser = Assert.IsType<OpticCenterProcess>(Assert.Single(manager.ResultParserMetas).Process);
+                Assert.Equal(OpticCenterProcessConfig.DefaultKey, parser.Config.Key);
+                Assert.Equal("degree", parser.Config.Unit);
+            }
+        });
+    }
+
     [Fact]
     public void ActiveGroupChangeIsLoggedOnlyAfterPersistenceSucceeds()
     {

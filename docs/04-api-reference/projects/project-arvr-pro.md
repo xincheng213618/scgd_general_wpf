@@ -143,7 +143,7 @@ JSON 请求、切图确认、最终结果和并发边界见 [TCP 通讯协议](.
 
 Socket 保留产品 SN 原值，用于显示、回传和汇总 CSV 内容。汇总 CSV 文件名另行规范化。自动保存同名文件时递增编号，手动另存为可替换所选文件。
 
-嵌套畸变结果的属性和测试项 `Name` 都是 `OpticDistortion`。Engine 映射算法原始字段 `Optic_Distortion`。`DistortionTestResult` 也可读取历史项目结果中的 `Optic_Distortion`，并优先采用非空的 `OpticDistortion`。
+畸变默认同时输出 `DistortionTestResult` 和 `DistortionTestResults["Distortion"]`。光学中心默认同时输出 `OpticCenterTestResult` 和 `OpticCenterTestResults["Optical_Center"]`，详见[对接协议](./project-arvr-pro-protocol.md)。嵌套畸变结果的属性和测试项 `Name` 都是 `OpticDistortion`。Engine 映射算法原始字段 `Optic_Distortion`。`DistortionTestResult` 也可读取历史项目结果中的 `Optic_Distortion`，并优先采用非空的 `OpticDistortion`。
 
 W255 和 `LuminanceChromaticityTestResults[配置 Key]` 输出 `ColorUniformity` 和 `ColorCenterRmsToD65`。D65 指标对色度修正后的有效 POI 等权计算，独立于 `PoiAnalysis` 的均匀性结果，再应用本项 Recipe 的 K/B 和非零限值。上下限默认 `0`，表示不限。缺少有效 POI 时记录警告并保留默认测试项。Key 为 `White` 时同步到 W255 兼容结果。公式和样本边界见 [CVCIE POI 结果数值](../engine-components/cvcie-results.md#色彩中心与-d65-rms)。
 

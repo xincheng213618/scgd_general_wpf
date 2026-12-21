@@ -152,6 +152,8 @@ namespace ProjectARVRPro
                     prop.Name == nameof(ObjectiveTestResult.LuminanceChromaticityYWTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.FieldOfViewTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.BlackTestResults) ||
+                    prop.Name == nameof(ObjectiveTestResult.DistortionTestResults) ||
+                    prop.Name == nameof(ObjectiveTestResult.OpticCenterTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.RingGhostTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.StrayLightTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.DragGhostTestResults) ||
@@ -226,6 +228,14 @@ namespace ProjectARVRPro
             CollectRowsFromKeyedResults(results.LuminanceChromaticityYWTestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.FieldOfViewTestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.BlackTestResults, rows, useUniformityDisplayUnits);
+            if (results.DistortionTestResults != null)
+                foreach (var (key, distortion) in results.DistortionTestResults)
+                    if (distortion != null && !results.HasDistortionProjection(key, distortion))
+                        CollectRows(distortion, key, rows, useUniformityDisplayUnits);
+            if (results.OpticCenterTestResults != null)
+                foreach (var (key, opticCenter) in results.OpticCenterTestResults)
+                    if (opticCenter != null && !results.HasOpticCenterProjection(key, opticCenter))
+                        CollectRows(opticCenter, key, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.RingGhostTestResults, rows, useUniformityDisplayUnits);
             if (results.StrayLightTestResults != null)
             {

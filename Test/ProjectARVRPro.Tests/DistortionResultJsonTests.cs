@@ -28,7 +28,7 @@ public sealed class DistortionResultJsonTests
         var dynamicProcess = new DistortionDynamicProcess();
         dynamicProcess.Config.ShowConfig = "F2";
         dynamicProcess.Config.Unit = "custom";
-        DistortionGeometryResultBuilder.Apply(source, dynamicProcess.Config.RecipeConfig, view, dynamicProcess.Config.ShowConfig);
+        DistortionGeometryResultBuilder.Apply(source.Analysis?.Geometry, dynamicProcess.Config.RecipeConfig, view, dynamicProcess.Config.ShowConfig);
 
         Assert.Equal(analysis.Geometry.MaximumTiltDegrees, view.MaximumTiltDegrees!.Value);
         Assert.Equal(analysis.Geometry.MaximumEdgeLengthDifferencePercent, view.MaximumEdgeLengthDifferencePercent!.Value);
@@ -62,12 +62,12 @@ public sealed class DistortionResultJsonTests
         var config = JsonConvert.DeserializeObject<DistortionProcessConfig>("""{"RecipeConfig":{"KeystoneHoriz":{"Max":2}}}""")!;
         var source = JsonConvert.DeserializeObject<DistortionReslut>("""{"Analysis":{"Geometry":{"MaximumTiltDegrees":2.5,"MaximumEdgeLengthDifferencePercent":7.28}}}""")!;
         var target = new DistortionTestResult();
-        DistortionGeometryResultBuilder.Apply(source, config.RecipeConfig, target, "F5");
+        DistortionGeometryResultBuilder.Apply(source.Analysis?.Geometry, config.RecipeConfig, target, "F5");
         Assert.True(target.MaximumTiltDegrees!.TestResult);
         Assert.True(target.MaximumEdgeLengthDifferencePercent!.TestResult);
         config.RecipeConfig.MaximumTiltDegrees = new RecipeBase(0, 6, 2, 1);
         config.RecipeConfig.MaximumEdgeLengthDifferencePercent = new RecipeBase(0, 4, 0.5, 1);
-        DistortionGeometryResultBuilder.Apply(source, config.RecipeConfig, target, "F5");
+        DistortionGeometryResultBuilder.Apply(source.Analysis?.Geometry, config.RecipeConfig, target, "F5");
         Assert.Equal(6, target.MaximumTiltDegrees!.Value);
         Assert.True(target.MaximumTiltDegrees.TestResult);
         Assert.Equal(4.64, target.MaximumEdgeLengthDifferencePercent!.Value, 10);
@@ -87,7 +87,7 @@ public sealed class DistortionResultJsonTests
     {
         var source = JsonConvert.DeserializeObject<DistortionReslut>(json)!;
         var target = new DistortionViewTestResult { MaximumTiltDegrees = new() { Value = 5 } };
-        DistortionGeometryResultBuilder.Apply(source, new(), target, "F5");
+        DistortionGeometryResultBuilder.Apply(source.Analysis?.Geometry, new(), target, "F5");
         Assert.Null(target.MaximumTiltDegrees);
         Assert.Null(target.MaximumEdgeLengthDifferencePercent);
         Assert.Empty(DistortionDynamicProcess.CollectItems(target));
@@ -102,7 +102,7 @@ public sealed class DistortionResultJsonTests
     {
         var source = JsonConvert.DeserializeObject<DistortionReslut>("""{"analysis":{"geometry":{"maximumTiltDegrees":0}}}""")!;
         var target = new DistortionTestResult();
-        DistortionGeometryResultBuilder.Apply(source, new(), target, "F5");
+        DistortionGeometryResultBuilder.Apply(source.Analysis?.Geometry, new(), target, "F5");
         Assert.Equal(0, target.MaximumTiltDegrees!.Value);
         Assert.Null(target.MaximumEdgeLengthDifferencePercent);
         Assert.Single(DistortionDynamicProcess.CollectItems(target));
@@ -117,7 +117,7 @@ public sealed class DistortionResultJsonTests
     public void InvalidGeometryCannotBecomeSuccessfulZeroResults(double tilt, double edgeDifference)
     {
         var source = new DistortionReslut { Analysis = new() { Geometry = new() { MaximumTiltDegrees = tilt, MaximumEdgeLengthDifferencePercent = edgeDifference } } };
-        Assert.Throws<InvalidDataException>(() => DistortionGeometryResultBuilder.Apply(source, new(), new(), "F5"));
+        Assert.Throws<InvalidDataException>(() => DistortionGeometryResultBuilder.Apply(source.Analysis?.Geometry, new(), new(), "F5"));
     }
 
     [Fact]

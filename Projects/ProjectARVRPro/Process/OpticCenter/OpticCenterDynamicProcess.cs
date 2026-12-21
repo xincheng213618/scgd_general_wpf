@@ -1,5 +1,4 @@
 using Newtonsoft.Json;
-using System.Collections.ObjectModel;
 using System.IO;
 using System.Text;
 
@@ -31,7 +30,7 @@ namespace ProjectARVRPro.Process.OpticCenter
 
                 OpticCenterDynamicViewTestResult testResult = new();
                 bool passed = OpticCenterBatchResults.Apply(ctx, testResult.OpticCenterTestResult, Config.RecipeConfig, Config.ShowConfig, Config.Unit);
-                testResult.Items = CollectItems(testResult.OpticCenterTestResult);
+                testResult.Items = new(OpticCenterBatchResults.GetItems(testResult.OpticCenterTestResult));
                 string snapshot = JsonConvert.SerializeObject(testResult);
                 (ctx.ObjectiveTestResult.DynamicTestResults ??= new())[outputName] = testResult.Items;
                 ctx.Result.ViewResultJson = snapshot;
@@ -86,24 +85,6 @@ namespace ProjectARVRPro.Process.OpticCenter
             AppendPlainText(paragraph, sb.ToString(), foreground, fontSize); return;
         }
 
-
-        private static ObservableCollection<ObjectiveTestItem> CollectItems(OpticCenterTestResult result)
-        {
-            ObservableCollection<ObjectiveTestItem> items = new ObservableCollection<ObjectiveTestItem>();
-            AddIfNotNull(items, result.OptCenterXTilt);
-            AddIfNotNull(items, result.OptCenterYTilt);
-            AddIfNotNull(items, result.OptCenterRotation);
-            AddIfNotNull(items, result.ImageCenterXTilt);
-            AddIfNotNull(items, result.ImageCenterYTilt);
-            AddIfNotNull(items, result.ImageCenterRotation);
-            return items;
-        }
-
-        private static void AddIfNotNull(ObservableCollection<ObjectiveTestItem> items, ObjectiveTestItem? item)
-        {
-            if (item != null)
-                items.Add(item);
-        }
 
         private string GetOutputName()
         {

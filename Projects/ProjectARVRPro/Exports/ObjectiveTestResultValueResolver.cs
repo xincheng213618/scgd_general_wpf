@@ -38,7 +38,9 @@ namespace ProjectARVRPro.Exports
                 return keyedItem;
 
             object? screen = FindScreenObject(testScreenName);
-            return FindItem(screen, itemName);
+            return FindItem(screen, itemName) ??
+                FindKeyedResult(_result.DistortionTestResults, testScreenName, itemName) ??
+                FindKeyedResult(_result.OpticCenterTestResults, testScreenName, itemName);
         }
 
         public ObjectiveTestItem? FindAny(string testScreenName, params string[] itemNames)
@@ -87,6 +89,8 @@ namespace ProjectARVRPro.Exports
                     property.Name == nameof(ObjectiveTestResult.LuminanceChromaticityYWTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.FieldOfViewTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.BlackTestResults) ||
+                    property.Name == nameof(ObjectiveTestResult.DistortionTestResults) ||
+                    property.Name == nameof(ObjectiveTestResult.OpticCenterTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.RingGhostTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.DragGhostTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.ChessboardTestResults))

@@ -311,10 +311,16 @@ AOI 使用本地 Flow 的「外部切图」节点（右键添加节点 → Proje
 | White 51 | `FieldOfViewTestResults["W51"]` | `W51TestResult` |
 | 视场角 | `FieldOfViewTestResults["White"]` | `W51TestResult` |
 | 黑画面 | `BlackTestResults["Black"]` | `BlackTestResult` |
+| 畸变 | `DistortionTestResults["Distortion"]` | `DistortionTestResult` |
+| 光学中心 | `OpticCenterTestResults["Optical_Center"]` | `OpticCenterTestResult` |
 | 亮色度 | `LuminanceChromaticityTestResults["White"]` | `W255TestResult` |
 | 棋盘格（按 Key） | `ChessboardTestResults["Chessboard"]` | `ChessboardTestResult` |
 
 White 51 和视场角均以默认 Key 执行时，字典保留两份结果，兼容字段取后写入的一份。White 51 显式配置为 `White` 也会更新兼容字段。其他自定义画面从字典读取。黑场每项包含 `PoixyuvDatas` 和可空的 `FOFOContrast`，未测得对比度时不能按零处理。没有黑场结果时可省略 `BlackTestResults`。
+
+畸变旧配置没有 Key、留空或填写默认名（忽略大小写）时，统一使用 `Distortion`，两条默认路径中的测量值、显示值、单位和限值一致。自定义画面写入 `DistortionTestResults[Key]`，同时保留旧版 `DynamicTestResults[Key]` 数组，不覆盖默认画面。无畸变结果时省略新字典。Legacy 扁平模式仍只取默认画面的 `HorizontalTVDistortion`、`VerticalTVDistortion` 和 `FlowDistortionTestReslut`。
+
+光学中心的 Key 缺省、留空或仅大小写与默认名不同时，统一为 `Optical_Center`。两条默认路径包含同一组实测项，例如 `OptCenterXTilt.Value`。普通光学中心的自定义画面同时写入 `OpticCenterTestResults[Key]` 和 `DynamicTestResults[Key]`，不覆盖默认值。光学中心（回包）使用自定义 Key 且没有默认画面时，仍提供旧单组字段。无结果时省略新字典。Legacy 扁平模式保留 `XTilt`、`YTilt`、`Rotation` 和 `FlowOpticCenterTestReslut`。
 
 固定 W255 从项目包 1.1.8.140 起在 `Data.W255TestResult` 中同时输出 `AverageLuminance`、`MaximumLuminance` 和 `MinimumLuminance`，单位为 nit。读取平均亮度用 `Data.W255TestResult.AverageLuminance.Value`，旧报文缺项时保留空值。按 Key 亮色度在对应画面下输出这三项，`White` 同步到 `W255TestResult`。
 

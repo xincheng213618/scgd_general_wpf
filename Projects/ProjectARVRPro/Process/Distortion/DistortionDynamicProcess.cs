@@ -1,9 +1,7 @@
-using ColorVision.ImageEditor.Draw;
 using Newtonsoft.Json;
 using System.IO;
 using System.Collections.ObjectModel;
 using System.Text;
-using System.Windows.Media;
 
 namespace ProjectARVRPro.Process.Distortion
 {
@@ -27,7 +25,7 @@ namespace ProjectARVRPro.Process.Distortion
 
                 var testResult = new DistortionDynamicViewTestResult();
                 var view = testResult.DistortionViewTestResult;
-                bool passed = DistortionBatchResults.Apply(ctx, view, Config.PointSource, Config.RecipeConfig, Config.ShowConfig, Config.Unit, string.Empty);
+                bool passed = DistortionBatchResults.Apply(ctx, view, Config.RecipeConfig, Config.ShowConfig, Config.Unit, string.Empty);
                 testResult.Items = CollectItems(view);
                 string snapshot = JsonConvert.SerializeObject(testResult);
                 (ctx.ObjectiveTestResult.DynamicTestResults ??= new())[outputName] = testResult.Items;
@@ -64,26 +62,7 @@ namespace ProjectARVRPro.Process.Distortion
         {
             if (string.IsNullOrWhiteSpace(ctx.Result.ViewResultJson)) return;
             DistortionDynamicViewTestResult? testResult = JsonConvert.DeserializeObject<DistortionDynamicViewTestResult>(ctx.Result.ViewResultJson);
-            if (testResult == null) return;
-
-            foreach (var points in testResult.DistortionViewTestResult.Points)
-            {
-                if (!ProcessExtensions.TryCreateOverlayPoint(points.X, points.Y, out System.Windows.Point center))
-                    continue;
-
-                CircleTextProperties properties = new()
-                {
-                    Center = center,
-                    Radius = 200,
-                    Brush = Brushes.Transparent,
-                    Pen = new Pen(Brushes.Red, 1),
-                    Text = $"{Environment.NewLine} X:{points.X:F0}{Environment.NewLine}Y:{points.Y:F0}",
-                };
-                DVCircleText circle = new(properties);
-                circle.TextAttribute.FontSize = 20;
-                ctx.ImageView.AddVisual(circle);
-            }
-            DistortionResultOverlay.AppendGrid(ctx.ImageView, testResult.DistortionViewTestResult.Points, Config.DrawGridOverlay);
+            DistortionResultOverlay.Render(ctx.ImageView, testResult?.DistortionViewTestResult, Config.DrawGridOverlay);
         }
 
         public override void GenText(IProcessExecutionContext ctx, System.Windows.Documents.Paragraph paragraph, System.Windows.Media.Brush foreground, double fontSize)

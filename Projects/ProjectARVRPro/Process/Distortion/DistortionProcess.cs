@@ -1,8 +1,6 @@
 #pragma warning disable CS8601
-using ColorVision.ImageEditor.Draw;
 using Newtonsoft.Json;
 using System.IO;
-using System.Windows.Media;
 
 namespace ProjectARVRPro.Process.Distortion
 {
@@ -19,14 +17,24 @@ namespace ProjectARVRPro.Process.Distortion
                     throw new InvalidDataException("畸变缺少测量批次。");
 
                 var values = ctx.GetMeasureResults();
-                if (values.Count > 0)
+                if (values.Count > 0 && !string.IsNullOrWhiteSpace(values[0].FileUrl))
                     ctx.Result.FileName = values[0].FileUrl;
 
                 var testResult = new DistortionViewTestResult();
-                bool passed = DistortionBatchResults.Apply(ctx, testResult, Config.PointSource, Config.RecipeConfig, "F5", null, "%");
+                string outputKey = Config.GetOutputKey();
+                bool grouped = outputKey != DistortionProcessConfig.DefaultKey;
+                // The original single-screen result put % in TestValue instead of Unit.
+                bool percentSuffix = !grouped && Config.Unit == "%";
+                bool passed = DistortionBatchResults.Apply(ctx, testResult, Config.RecipeConfig,
+                    Config.ShowConfig, percentSuffix ? null : Config.Unit, percentSuffix ? "%" : string.Empty);
                 string snapshot = JsonConvert.SerializeObject(testResult);
-                ctx.ObjectiveTestResult.DistortionTestResult = JsonConvert.DeserializeObject<DistortionTestResult>(snapshot)
-                    ?? throw new JsonSerializationException("无法生成畸变测量结果。");
+                var measured = testResult.ToObjectiveResult();
+                var objective = ctx.ObjectiveTestResult;
+                (objective.DistortionTestResults ??= new())[outputKey] = measured;
+                if (grouped)
+                    (objective.DynamicTestResults ??= new())[outputKey] = new(DistortionBatchResults.GetItems(measured));
+                else
+                    objective.DistortionTestResult = measured;
                 ctx.Result.ViewResultJson = snapshot;
                 ctx.Result.Result &= passed;
                 return Task.FromResult(true);
@@ -47,72 +55,38 @@ namespace ProjectARVRPro.Process.Distortion
             return Task.FromResult(false);
         }
 
-        private static void Reject(IProcessExecutionContext ctx, string message)
+        private void Reject(IProcessExecutionContext ctx, string message)
         {
             DistortionBatchResults.Reject(ctx, message);
-            ctx.ObjectiveTestResult.DistortionTestResult = null!;
+            string outputKey = Config.GetOutputKey();
+            ctx.ObjectiveTestResult.DistortionTestResults?.Remove(outputKey);
+            if (outputKey == DistortionProcessConfig.DefaultKey)
+                ctx.ObjectiveTestResult.DistortionTestResult = null!;
+            else
+                ctx.ObjectiveTestResult.DynamicTestResults?.Remove(outputKey);
         }
 
         public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result) =>
-            GetObjectiveCsvRows<DistortionTestResult>(result, "Distortion");
+            GetObjectiveCsvRows<DistortionTestResult>(result, Config.GetOutputKey());
 
         public override void Render(IProcessExecutionContext ctx)
         {
             if (string.IsNullOrWhiteSpace(ctx.Result.ViewResultJson)) return;
-            DistortionViewTestResult testResult = JsonConvert.DeserializeObject<DistortionViewTestResult>(ctx.Result.ViewResultJson);
-            if (testResult == null) return;
-
-            foreach (var points in testResult.Points)
-            {
-                if (!ProcessExtensions.TryCreateOverlayPoint(points.X, points.Y, out System.Windows.Point center))
-                    continue;
-
-                CircleTextProperties properties = new()
-                {
-                    Center = center,
-                    Radius = 200,
-                    Brush = Brushes.Transparent,
-                    Pen = new Pen(Brushes.Red, 1),
-                    Text = $"{Environment.NewLine} X:{points.X.ToString("F0")}{Environment.NewLine}Y:{points.Y.ToString("F0")}",
-                };
-                DVCircleText Circle = new(properties);
-                Circle.TextAttribute.FontSize = 20;
-                ctx.ImageView.AddVisual(Circle);
-            }
-            DistortionResultOverlay.AppendGrid(ctx.ImageView, testResult.Points, Config.DrawGridOverlay);
+            DistortionViewTestResult? testResult = JsonConvert.DeserializeObject<DistortionViewTestResult>(ctx.Result.ViewResultJson);
+            DistortionResultOverlay.Render(ctx.ImageView, testResult, Config.DrawGridOverlay);
         }
 
         public override void GenText(IProcessExecutionContext ctx, System.Windows.Documents.Paragraph paragraph, System.Windows.Media.Brush foreground, double fontSize)
         {
-            var result = ctx.Result;
-            string outtext = string.Empty;
-            outtext += $"Distortion" + Environment.NewLine;
+            string outtext = Config.GetOutputKey() + Environment.NewLine;
 
             if (string.IsNullOrWhiteSpace(ctx.Result.ViewResultJson)) { AppendPlainText(paragraph, outtext, foreground, fontSize); return; }
-            DistortionViewTestResult testResult = JsonConvert.DeserializeObject<DistortionViewTestResult>(ctx.Result.ViewResultJson);
+            DistortionViewTestResult? testResult = JsonConvert.DeserializeObject<DistortionViewTestResult>(ctx.Result.ViewResultJson);
             if (testResult == null) { AppendPlainText(paragraph, outtext, foreground, fontSize); return; }
 
-            AppendItemText(ref outtext, testResult.HorizontalTVDistortion);
-            AppendItemText(ref outtext, testResult.VerticalTVDistortion);
-            AppendItemText(ref outtext, testResult.OpticDistortion);
-            AppendItemText(ref outtext, testResult.DistortionTop);
-            AppendItemText(ref outtext, testResult.DistortionBottom);
-            AppendItemText(ref outtext, testResult.DistortionLeft);
-            AppendItemText(ref outtext, testResult.DistortionRight);
-            AppendItemText(ref outtext, testResult.KeystoneHoriz);
-            AppendItemText(ref outtext, testResult.KeystoneVert);
-            AppendItemText(ref outtext, testResult.MaximumTiltDegrees);
-            AppendItemText(ref outtext, testResult.MaximumEdgeLengthDifferencePercent);
-            AppendPlainText(paragraph, outtext, foreground, fontSize); return;
-        }
-
-
-        private static void AppendItemText(ref string outtext, ObjectiveTestItem? item)
-        {
-            if (item == null)
-                return;
-
-            outtext += $"{item.Name}:{item.TestValue} LowLimit:{item.LowLimit}  UpLimit:{item.UpLimit},Rsult{(item.TestResult ? "PASS" : "Fail")}{Environment.NewLine}";
+            foreach (var item in DistortionBatchResults.GetItems(testResult))
+                outtext += $"{item.Name}:{item.TestValue} LowLimit:{item.LowLimit}  UpLimit:{item.UpLimit},Result{(item.TestResult ? "PASS" : "Fail")}{Environment.NewLine}";
+            AppendPlainText(paragraph, outtext, foreground, fontSize);
         }
     }
 }

@@ -7,6 +7,8 @@ namespace ProjectARVRPro.Process.OpticCenter
 {
     public class OpticCenterProcess : ProcessWithRecipeBase<OpticCenterProcessConfig, OpticCenterRecipeConfig>
     {
+        private protected virtual bool UseDynamicProjection(string key) => key != OpticCenterProcessConfig.DefaultKey;
+
         public override Task<bool> Execute(IProcessExecutionContext ctx)
         {
             if (ctx?.Result == null || ctx.ObjectiveTestResult == null)
@@ -22,13 +24,19 @@ namespace ProjectARVRPro.Process.OpticCenter
                 ctx.Log.Info("光轴校准");
 
                 var values = ctx.GetMeasureResults();
-                if (values.Count > 0)
+                if (values.Count > 0 && !string.IsNullOrWhiteSpace(values[0].FileUrl))
                     ctx.Result.FileName = values[0].FileUrl;
 
                 OpticCenterTestResult testResult = new() { Key = outputKey };
-                bool passed = OpticCenterBatchResults.Apply(ctx, testResult, Config.RecipeConfig, "F4", null);
+                bool passed = OpticCenterBatchResults.Apply(ctx, testResult, Config.RecipeConfig, Config.ShowConfig, Config.Unit);
                 ctx.Result.ViewResultJson = JsonConvert.SerializeObject(testResult);
-                ctx.ObjectiveTestResult.OpticCenterTestResult = testResult;
+                var objective = ctx.ObjectiveTestResult;
+                (objective.OpticCenterTestResults ??= new())[outputKey] = testResult;
+                if (UseDynamicProjection(outputKey))
+                    (objective.DynamicTestResults ??= new())[outputKey] = new(OpticCenterBatchResults.GetItems(testResult));
+                // A custom LUX screen keeps its legacy single result unless the default screen owns it.
+                else if (outputKey == OpticCenterProcessConfig.DefaultKey || !objective.OpticCenterTestResults.ContainsKey(OpticCenterProcessConfig.DefaultKey))
+                    objective.OpticCenterTestResult = testResult;
                 ctx.Result.Result &= passed;
                 return Task.FromResult(true);
             }
@@ -48,18 +56,25 @@ namespace ProjectARVRPro.Process.OpticCenter
             return Task.FromResult(false);
         }
 
-        private static void Reject(IProcessExecutionContext ctx, string outputKey, string message)
+        private void Reject(IProcessExecutionContext ctx, string outputKey, string message)
         {
             OpticCenterBatchResults.Reject(ctx, message);
-            if (ctx.ObjectiveTestResult.OpticCenterTestResult is { } current && KeyedTestResultDictionary.IsKey(current.GetOutputKey(), outputKey))
-                ctx.ObjectiveTestResult.OpticCenterTestResult = null!;
+            var objective = ctx.ObjectiveTestResult;
+            objective.OpticCenterTestResults?.Remove(outputKey);
+            if (UseDynamicProjection(outputKey))
+            {
+                objective.DynamicTestResults?.Remove(outputKey);
+                if (objective.OpticCenterTestResult is { } lux && lux.GetOutputKey() == outputKey)
+                    (objective.OpticCenterTestResults ??= new())[outputKey] = lux;
+            }
+            else if (objective.OpticCenterTestResult is { } current && KeyedTestResultDictionary.IsKey(current.GetOutputKey(), outputKey))
+                objective.OpticCenterTestResult = null!;
         }
 
         public override void GenText(IProcessExecutionContext ctx, System.Windows.Documents.Paragraph paragraph, System.Windows.Media.Brush foreground, double fontSize)
         {
-            var result = ctx.Result;
-            string outtext = string.Empty;
-            outtext += $"光轴校准" + Environment.NewLine;
+            string key = Config.GetOutputKey();
+            string outtext = (UseDynamicProjection(key) ? key : "光轴校准") + Environment.NewLine;
 
             if (string.IsNullOrWhiteSpace(ctx.Result.ViewResultJson)) { AppendPlainText(paragraph, outtext, foreground, fontSize); return; }
             OpticCenterTestResult testResult = JsonConvert.DeserializeObject<OpticCenterTestResult>(ctx.Result.ViewResultJson);
@@ -80,8 +95,17 @@ namespace ProjectARVRPro.Process.OpticCenter
             AppendPlainText(paragraph, outtext, foreground, fontSize); return;
         }
 
-        public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result) =>
-            GetObjectiveCsvRows<OpticCenterTestResult>(result, Config.GetOutputKey());
+        public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result)
+        {
+            string key = Config.GetOutputKey();
+            if (!UseDynamicProjection(key))
+                return GetObjectiveCsvRows<OpticCenterTestResult>(result, key);
+
+            var center = result?.CsvJsonReader is { } reader
+                ? ObjectiveTestCsvRowCollector.ReadResult<OpticCenterTestResult>(reader)
+                : ObjectiveTestCsvRowCollector.ReadResult<OpticCenterTestResult>(result?.ViewResultJson);
+            return center == null ? [] : ObjectiveTestCsvRowCollector.FromObject(OpticCenterBatchResults.GetItems(center), key);
+        }
 
         public override void Render(IProcessExecutionContext ctx)
         {

@@ -5,6 +5,7 @@ using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Exports.Lux;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Chessboard;
+using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.KeyedResults;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.MTF.MTFHV048;
@@ -70,6 +71,10 @@ internal static class SzCsvProjector
                 foreach (DictionaryEntry entry in dictionary)
                 {
                     string key = entry.Key.ToString() ?? string.Empty;
+                    if (entry.Value is DistortionTestResult distortion && result.HasDistortionProjection(key, distortion))
+                        continue;
+                    if (entry.Value is OpticCenterTestResult keyedCenter && result.HasOpticCenterProjection(key, keyedCenter))
+                        continue;
                     if (property.Name == nameof(ObjectiveTestResult.ChessboardTestResults) && chessboards.ContainsKey(key.Trim()))
                         continue;
                     if (property.Name == nameof(ObjectiveTestResult.LuminanceChromaticityTestResults) && KeyedTestResultDictionary.IsKey(key, "White"))

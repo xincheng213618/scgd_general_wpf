@@ -49,6 +49,13 @@ internal static class OpticCenterBatchResults
         return passed;
     }
 
+    internal static IEnumerable<ObjectiveTestItem> GetItems(OpticCenterTestResult result)
+    {
+        ObjectiveTestItem?[] items = [result.OptCenterXTilt, result.OptCenterYTilt, result.OptCenterRotation,
+            result.ImageCenterXTilt, result.ImageCenterYTilt, result.ImageCenterRotation];
+        return items.OfType<ObjectiveTestItem>();
+    }
+
     private static bool IsRelevantCross(AlgResultMasterModel master) =>
         master.ImgFileType == ViewResultAlgType.FindCross && master.version != "2.0"
         && (master.TName is "optCenter" or "ImageCenter"

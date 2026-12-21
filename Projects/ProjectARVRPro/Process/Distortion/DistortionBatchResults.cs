@@ -12,7 +12,7 @@ namespace ProjectARVRPro.Process.Distortion;
 
 internal static class DistortionBatchResults
 {
-    internal static bool Apply(IProcessExecutionContext ctx, DistortionViewTestResult target, DistortionPointSource pointSource, DistortionRecipeConfig recipe,
+    internal static bool Apply(IProcessExecutionContext ctx, DistortionViewTestResult target, DistortionRecipeConfig recipe,
         string showConfig, string? ratioUnit, string ratioSuffix)
     {
         int batchId = ctx.Batch.Id;
@@ -37,7 +37,7 @@ internal static class DistortionBatchResults
 
             try
             {
-                ApplyRecord(details[0], target, pointSource, recipe, showConfig, ratioUnit, ratioSuffix);
+                ApplyRecord(details[0], target, recipe, showConfig, ratioUnit, ratioSuffix);
             }
             catch (Exception error) when (error is JsonException or InvalidDataException or IOException or UnauthorizedAccessException or ArgumentException or NotSupportedException)
             {
@@ -49,63 +49,144 @@ internal static class DistortionBatchResults
         return allPassed;
     }
 
-    private static void ApplyRecord(DetailCommonModel detailModel, DistortionViewTestResult target, DistortionPointSource pointSource,
+    // Read just the compatibility metrics and grid shape. The full local analysis also
+    // contains raw JSON, candidate points and several copies of the measured grid.
+    private sealed class Measurement
+    {
+        [JsonProperty("TV_distortion")] public TvMetrics? Tv { get; set; }
+        [JsonProperty("Point9_distortion")] public NinePointMetrics? Point9 { get; set; }
+        [JsonProperty("Optic_Distortion")] public OpticalMetrics? Optic { get; set; }
+        public DistortionAnalysis? Analysis { get; set; }
+        public GridShape? GridDistortion { get; set; }
+    }
+
+    // Keep scalar tokens to distinguish missing measurements, invalid values and measured zero.
+    private sealed class TvMetrics
+    {
+        public JToken? HorizontalRatio { get; set; }
+        public JToken? VerticalRatio { get; set; }
+        public List<TvPoint?>? FinalPoints { get; set; }
+    }
+
+    private sealed class TvPoint
+    {
+        public JToken? X { get; set; }
+        public JToken? Y { get; set; }
+    }
+
+    private sealed class NinePointMetrics
+    {
+        public JToken? TopRatio { get; set; }
+        public JToken? BottomRatio { get; set; }
+        public JToken? LeftRatio { get; set; }
+        public JToken? RightRatio { get; set; }
+        public JToken? KeyStoneHoriRatio { get; set; }
+        public JToken? KeyStoneVercRatio { get; set; }
+    }
+
+    private sealed class OpticalMetrics
+    {
+        public JToken? OpticRatio { get; set; }
+    }
+
+    private sealed class GridShape
+    {
+        public JToken? ExpectedRows { get; set; }
+        public JToken? ExpectedCols { get; set; }
+    }
+
+    private static double ReadNumber(JToken? token) => token?.Type switch
+    {
+        JTokenType.Integer or JTokenType.Float => token.Value<double>(),
+        JTokenType.String when double.TryParse(token.Value<string>(), NumberStyles.Float | NumberStyles.AllowThousands,
+            CultureInfo.InvariantCulture, out double value) => value,
+        _ => double.NaN,
+    };
+
+    private static void ReadTvPoints(Measurement measurement, DistortionViewTestResult target)
+    {
+        // Separate Point9 or optical records in this batch do not replace the TV measurement.
+        if (measurement.Tv == null) return;
+        target.Points.Clear();
+        target.GridRows = target.GridColumns = 0;
+        if (measurement.Tv.FinalPoints is not { Count: > 0 } points) return;
+
+        target.Points.EnsureCapacity(points.Count);
+        foreach (var point in points)
+        {
+            double x = ReadNumber(point?.X), y = ReadNumber(point?.Y);
+            if (!double.IsFinite(x) || !double.IsFinite(y) || x < 0 || y < 0)
+            {
+                // Skipping a missing point would shift all subsequent row and column indices.
+                target.Points.Clear();
+                return;
+            }
+            target.Points.Add(new(x, y));
+        }
+
+        if (measurement.GridDistortion is { } grid && grid.ExpectedRows?.Type == JTokenType.Integer
+            && grid.ExpectedCols?.Type == JTokenType.Integer && int.TryParse(grid.ExpectedRows.ToString(), out int rows)
+            && int.TryParse(grid.ExpectedCols.ToString(), out int cols) && rows is >= 3 and <= 15 && cols is >= 3 and <= 15
+            && rows * cols == points.Count)
+        {
+            target.GridRows = rows;
+            target.GridColumns = cols;
+        }
+    }
+
+    private static void ApplyRecord(DetailCommonModel detailModel, DistortionViewTestResult target,
         DistortionRecipeConfig recipe, string showConfig, string? ratioUnit, string ratioSuffix)
     {
-        var detail = new Distortion2View(detailModel);
-        if (detail.DistortionReslut is not { } source)
+        string? path = JsonConvert.DeserializeObject<ResultFile>(detailModel.ResultJson)?.ResultFileName;
+        if (!File.Exists(path))
             throw new InvalidDataException("结果文件缺失、无法读取或内容为空。");
 
-        target.Points.Clear();
-        if (DistortionPointSourceHelper.GetPoints(source, pointSource) is { } points)
-            target.Points.AddRange(points.Select(point => new System.Windows.Point(point.X, point.Y)));
+        using var stream = File.OpenText(path);
+        using var reader = new JsonTextReader(stream);
+        var serializer = JsonSerializer.CreateDefault();
+        serializer.CheckAdditionalContent = true;
+        var source = serializer.Deserialize<Measurement>(reader)
+            ?? throw new InvalidDataException("结果文件缺失、无法读取或内容为空。");
+        ReadTvPoints(source, target);
 
         // Validate this record on its own. A TV-only record cannot erase
         // earlier geometry, and earlier geometry cannot validate an empty record.
         var current = new DistortionTestResult();
-        DistortionGeometryResultBuilder.Apply(source, recipe, current, showConfig);
+        DistortionGeometryResultBuilder.Apply(source.Analysis?.Geometry, recipe, current, showConfig);
         bool hasMeasurements = current.MaximumTiltDegrees != null || current.MaximumEdgeLengthDifferencePercent != null;
         target.MaximumTiltDegrees = current.MaximumTiltDegrees ?? target.MaximumTiltDegrees;
         target.MaximumEdgeLengthDifferencePercent = current.MaximumEdgeLengthDifferencePercent ?? target.MaximumEdgeLengthDifferencePercent;
-        var document = JObject.Parse(detail.Result);
-        if (document.GetValue("Optic_Distortion", StringComparison.OrdinalIgnoreCase) is JObject optic)
-            target.OpticDistortion = Build(optic, "opticRatio", nameof(target.OpticDistortion), recipe.OpticDistortion) ?? target.OpticDistortion;
+        if (source.Optic is { } optic)
+            target.OpticDistortion = Build(optic.OpticRatio, "opticRatio", nameof(target.OpticDistortion), recipe.OpticDistortion) ?? target.OpticDistortion;
 
-        if (document.GetValue("TV_distortion", StringComparison.OrdinalIgnoreCase) is JObject tv)
+        if (source.Tv is { } tv)
         {
-            var horizontal = Build(tv, "horizontalRatio", nameof(target.HorizontalTVDistortion), recipe.HorizontalTVDistortion);
-            var vertical = Build(tv, "verticalRatio", nameof(target.VerticalTVDistortion), recipe.VerticalTVDistortion);
+            var horizontal = Build(tv.HorizontalRatio, "horizontalRatio", nameof(target.HorizontalTVDistortion), recipe.HorizontalTVDistortion);
+            var vertical = Build(tv.VerticalRatio, "verticalRatio", nameof(target.VerticalTVDistortion), recipe.VerticalTVDistortion);
             if ((horizontal == null) != (vertical == null))
                 throw new InvalidDataException("TV 指标缺少水平或垂直实测值。");
             target.HorizontalTVDistortion = horizontal ?? target.HorizontalTVDistortion;
             target.VerticalTVDistortion = vertical ?? target.VerticalTVDistortion;
         }
 
-        if (document.GetValue("Point9_distortion", StringComparison.OrdinalIgnoreCase) is JObject point9)
+        if (source.Point9 is { } point9)
         {
-            target.DistortionTop = Build(point9, "topRatio", nameof(target.DistortionTop), recipe.DistortionTop) ?? target.DistortionTop;
-            target.DistortionBottom = Build(point9, "bottomRatio", nameof(target.DistortionBottom), recipe.DistortionBottom) ?? target.DistortionBottom;
-            target.DistortionLeft = Build(point9, "leftRatio", nameof(target.DistortionLeft), recipe.DistortionLeft) ?? target.DistortionLeft;
-            target.DistortionRight = Build(point9, "rightRatio", nameof(target.DistortionRight), recipe.DistortionRight) ?? target.DistortionRight;
-            target.KeystoneHoriz = Build(point9, "keyStoneHoriRatio", nameof(target.KeystoneHoriz), recipe.KeystoneHoriz) ?? target.KeystoneHoriz;
-            target.KeystoneVert = Build(point9, "keyStoneVercRatio", nameof(target.KeystoneVert), recipe.KeystoneVert) ?? target.KeystoneVert;
+            target.DistortionTop = Build(point9.TopRatio, "topRatio", nameof(target.DistortionTop), recipe.DistortionTop) ?? target.DistortionTop;
+            target.DistortionBottom = Build(point9.BottomRatio, "bottomRatio", nameof(target.DistortionBottom), recipe.DistortionBottom) ?? target.DistortionBottom;
+            target.DistortionLeft = Build(point9.LeftRatio, "leftRatio", nameof(target.DistortionLeft), recipe.DistortionLeft) ?? target.DistortionLeft;
+            target.DistortionRight = Build(point9.RightRatio, "rightRatio", nameof(target.DistortionRight), recipe.DistortionRight) ?? target.DistortionRight;
+            target.KeystoneHoriz = Build(point9.KeyStoneHoriRatio, "keyStoneHoriRatio", nameof(target.KeystoneHoriz), recipe.KeystoneHoriz) ?? target.KeystoneHoriz;
+            target.KeystoneVert = Build(point9.KeyStoneVercRatio, "keyStoneVercRatio", nameof(target.KeystoneVert), recipe.KeystoneVert) ?? target.KeystoneVert;
         }
 
         if (!hasMeasurements)
             throw new InvalidDataException("没有可判定的畸变实测值。");
 
-        ObjectiveTestItem? Build(JObject group, string field, string itemName, RecipeBase metricRecipe)
+        ObjectiveTestItem? Build(JToken? token, string field, string itemName, RecipeBase metricRecipe)
         {
-            var token = group.GetValue(field, StringComparison.OrdinalIgnoreCase);
             if (token == null) return null;
 
-            double rawValue = token.Type switch
-            {
-                JTokenType.Integer or JTokenType.Float => token.Value<double>(),
-                JTokenType.String when double.TryParse(token.Value<string>(), NumberStyles.Float | NumberStyles.AllowThousands,
-                    CultureInfo.InvariantCulture, out double value) => value,
-                _ => double.NaN,
-            };
+            double rawValue = ReadNumber(token);
             if (!double.IsFinite(rawValue))
                 throw new InvalidDataException($"畸变实测字段 {field} 缺少有限数值。");
 

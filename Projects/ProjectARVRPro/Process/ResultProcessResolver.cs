@@ -1,8 +1,10 @@
 using log4net;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process.Chessboard;
+using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.Ghost;
 using ProjectARVRPro.Process.MTF.MTFHV058;
+using ProjectARVRPro.Process.OpticCenter;
 using ProjectARVRPro.Process.POI;
 using ProjectARVRPro.Process.W51;
 using ProjectARVRPro.Process.W255;
@@ -138,9 +140,14 @@ namespace ProjectARVRPro.Process
                 template = matches.Length == 1 ? matches[0] : null;
             }
 
-            IProcess? processInstance = processTypeFullName == typeof(DragGhostProcess).FullName
-                ? new DragGhostProcess()
-                : template?.CreateInstance();
+            // Historical geometry snapshots wrap the measured values and store the original CSV in Items.
+            IProcess? processInstance = processTypeFullName switch
+            {
+                var name when name == typeof(DragGhostProcess).FullName => new DragGhostProcess(),
+                var name when name == typeof(DistortionDynamicProcess).FullName => new DistortionDynamicProcess(),
+                var name when name == typeof(OpticCenterDynamicProcess).FullName => new OpticCenterDynamicProcess(),
+                _ => template?.CreateInstance()
+            };
             if (processInstance == null)
             {
                 if (requireSavedConfig)

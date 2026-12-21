@@ -239,7 +239,6 @@ public sealed class ArvrDrawingOverlayCompatibilityTests
             Assert.All(visuals.Skip(9), visual => Assert.IsType<DVLine>(visual));
             var lines = visuals.OfType<DVLine>().ToList();
             Assert.Equal(new[] { points[0], points[2] }, lines[^4].Points);
-            var originalMarkers = visuals.Take(9).ToArray();
 
             if (dynamic)
             {
@@ -255,7 +254,43 @@ public sealed class ArvrDrawingOverlayCompatibilityTests
             }
 
             Assert.Empty(imageView.ImageShow.Visuals.OfType<DVLine>());
-            Assert.All(originalMarkers, marker => Assert.Contains(marker, imageView.ImageShow.Visuals));
+            Assert.Equal(points, imageView.ImageShow.Visuals.OfType<DVCircleText>().Select(circle => circle.Center));
+            context.Result.ViewResultJson = "{}";
+            new DistortionProcess().Render(context);
+            Assert.Empty(imageView.ImageShow.Visuals.OfType<DVCircleText>());
+        });
+    }
+
+    [Theory]
+    [InlineData(5, 7)]
+    [InlineData(15, 15)]
+    public void LocalDistortionRendersEveryMeasuredRowAndColumnAndClearsWhenTvIsMissing(int rows, int columns)
+    {
+        RunOnStaThread(() =>
+        {
+            var points = Enumerable.Range(0, rows * columns).Select(i => new Point(100 + i % columns * 80, 50 + i / columns * 75)).ToList();
+            using ImageView imageView = new();
+            imageView.Config.IsLayoutUpdated = false;
+            var context = new IProcessExecutionContext
+            {
+                ImageView = imageView,
+                Result = new ProjectARVRReuslt { ViewResultJson = JsonConvert.SerializeObject(new DistortionViewTestResult
+                    { Points = points, GridRows = rows, GridColumns = columns }) }
+            };
+            var process = new DistortionProcess();
+            process.Render(context);
+            Assert.Equal(points, imageView.ImageShow.Visuals.OfType<DVCircleText>().Select(circle => circle.Center));
+            var lines = imageView.ImageShow.Visuals.OfType<DVLine>().ToArray();
+            Assert.Equal(rows + columns + 4, lines.Length);
+            for (int r = 0; r < rows; r++)
+                Assert.Equal(points.Skip(r * columns).Take(columns), lines[r].Points);
+            for (int c = 0; c < columns; c++)
+                Assert.Equal(points.Where((_, i) => i % columns == c), lines[rows + c].Points);
+
+            context.Result.ViewResultJson = "{}";
+            process.Render(context);
+            Assert.Empty(imageView.ImageShow.Visuals.OfType<DVLine>());
+            Assert.Empty(imageView.ImageShow.Visuals.OfType<DVCircleText>());
         });
     }
 
