@@ -19,24 +19,28 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
     {
         private const double LabelWidth = 110;
 
-        public FrameworkElement Build(DisplayAlgorithmConfigBase configuration)
+        public FrameworkElement Build(DisplayAlgorithmConfigBase configuration) => Build(configuration, includeImagePath: true);
+
+        internal FrameworkElement Build(DisplayAlgorithmConfigBase configuration, bool includeImagePath)
         {
             ArgumentNullException.ThrowIfNull(configuration);
 
             StackPanel panel = new();
-            BuildObject(configuration, panel, 0);
+            BuildObject(configuration, panel, 0, includeImagePath);
             return panel;
         }
 
         private void BuildObject(
             object source,
             Panel panel,
-            int depth)
+            int depth,
+            bool includeImagePath = true)
         {
             IEnumerable<PropertyInfo> properties = source.GetType()
                 .GetProperties(BindingFlags.Instance | BindingFlags.Public)
                 .Where(property =>
                     property.CanRead &&
+                    (includeImagePath || property.Name != nameof(DisplayAlgorithmConfigBase.ImageFilePath)) &&
                     (property.CanWrite || property.GetValue(source) is DisplayAlgorithmTemplateSelection) &&
                     property.GetIndexParameters().Length == 0 &&
                     (property.GetCustomAttribute<BrowsableAttribute>()?.Browsable ?? true))

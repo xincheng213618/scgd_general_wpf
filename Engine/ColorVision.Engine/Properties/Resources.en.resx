@@ -7641,4 +7641,15 @@ Continue investigating with the original error below.</value></data>
   <data name="Camera_LicenseCopySn" xml:space="preserve"><value>Copy SN</value></data>
   <data name="Camera_LicenseSnCopied" xml:space="preserve"><value>Copied</value></data>
   <data name="Camera_LicenseMissingSn" xml:space="preserve"><value>Camera SN unavailable. Check the camera code in Physical Camera Management and contact support to renew the license.</value></data>
+  <data name="未提交计算，请检查参数。" xml:space="preserve"><value>Check the parameters. The calculation was not submitted.</value></data>
+  <data name="等待算法服务响应超时。" xml:space="preserve"><value>The algorithm service timed out.</value></data>
+  <data name="服务算法计算失败。" xml:space="preserve"><value>The service calculation failed.</value></data>
+  <data name="服务已响应。" xml:space="preserve"><value>The service responded.</value></data>
+  <data name="服务未返回可查询的结果编号。" xml:space="preserve"><value>The service did not return a result ID.</value></data>
+  <data name="结果 #{0} 暂时无法读取，请在算法历史中查看。" xml:space="preserve"><value>Result #{0} is unavailable. Check the algorithm history.</value></data>
+  <data name="结果 #{0}  ·  {1} ms" xml:space="preserve"><value>Result #{0}  ·  {1} ms</value></data>
+  <data name="平均" xml:space="preserve"><value>Mean</value></data>
+  <data name="未能读取 MTF 测量值，请检查结果文件。" xml:space="preserve"><value>Could not read the MTF measurements. Check the result file.</value></data>
+  <data name="完整结果请在算法历史中查看。" xml:space="preserve"><value>See the algorithm history for full results.</value></data>
+  <data name="仅显示前 100 项，完整结果请在算法历史中查看。" xml:space="preserve"><value>Showing the first 100 fields. See the algorithm history for full results.</value></data>
 </root>

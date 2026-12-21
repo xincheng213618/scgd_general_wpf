@@ -8590,4 +8590,15 @@
   <data name="Camera_LicenseCopySn" xml:space="preserve"><value>複製 SN</value></data>
   <data name="Camera_LicenseSnCopied" xml:space="preserve"><value>已複製</value></data>
   <data name="Camera_LicenseMissingSn" xml:space="preserve"><value>未取得相機 SN。請在實體相機管理中確認相機代碼，聯絡技術支援續期。</value></data>
+  <data name="未提交计算，请检查参数。" xml:space="preserve"><value>未提交計算，請檢查參數。</value></data>
+  <data name="等待算法服务响应超时。" xml:space="preserve"><value>等待演算法服務回應逾時。</value></data>
+  <data name="服务算法计算失败。" xml:space="preserve"><value>服務演算法計算失敗。</value></data>
+  <data name="服务已响应。" xml:space="preserve"><value>服務已回應。</value></data>
+  <data name="服务未返回可查询的结果编号。" xml:space="preserve"><value>服務未回傳可查詢的結果編號。</value></data>
+  <data name="结果 #{0} 暂时无法读取，请在算法历史中查看。" xml:space="preserve"><value>結果 #{0} 暫時無法讀取，請在演算法歷史中查看。</value></data>
+  <data name="结果 #{0}  ·  {1} ms" xml:space="preserve"><value>結果 #{0}  ·  {1} ms</value></data>
+  <data name="平均" xml:space="preserve"><value>平均</value></data>
+  <data name="未能读取 MTF 测量值，请检查结果文件。" xml:space="preserve"><value>未能讀取 MTF 測量值，請檢查結果檔案。</value></data>
+  <data name="完整结果请在算法历史中查看。" xml:space="preserve"><value>完整結果請在演算法歷史中查看。</value></data>
+  <data name="仅显示前 100 项，完整结果请在算法历史中查看。" xml:space="preserve"><value>僅顯示前 100 項，完整結果請在演算法歷史中查看。</value></data>
 </root>

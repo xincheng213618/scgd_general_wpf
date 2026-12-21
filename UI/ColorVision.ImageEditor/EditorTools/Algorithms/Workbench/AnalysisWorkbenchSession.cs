@@ -64,7 +64,7 @@ internal sealed class AnalysisWorkbenchSession(WorkbenchMode mode = WorkbenchMod
         IReadOnlyList<AnalysisWorkbenchMetric>? metrics = null, string? imageFile = null)
     {
         var key = (action.Provider?.GetType(), action.Id);
-        if (_readings.Remove(key, out var previous)) previous.Measurement?.Dispose();
+        ClearResult(action);
         DateTime time = DateTime.Now;
         var csv = metrics is { Count: > 0 } ? new WorkbenchCsv(action.Id, imageFile, time, metrics.ToArray()) : null;
         _readings[key] = new(text, warning, time, details, measurement, csv);
@@ -75,9 +75,13 @@ internal sealed class AnalysisWorkbenchSession(WorkbenchMode mode = WorkbenchMod
 
     internal void ClearWarning(AnalysisAction action)
     {
-        if (ResultFor(action) is not { Warning: true } previous) return;
-        _readings.Remove((action.Provider?.GetType(), action.Id));
-        previous.Measurement?.Dispose();
+        if (ResultFor(action) is { Warning: true }) ClearResult(action);
+    }
+
+    internal void ClearResult(AnalysisAction action)
+    {
+        if (_readings.Remove((action.Provider?.GetType(), action.Id), out var previous))
+            previous.Measurement?.Dispose();
     }
 
     internal void ClearResults()

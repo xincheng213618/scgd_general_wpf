@@ -99,6 +99,13 @@ namespace ColorVision.Engine
             OpenWindow(param);
         }
 
+        internal static List<DeviceAlgorithm> GetDevices() => ServiceManager.GetInstance().DeviceServices
+            .OfType<DeviceAlgorithm>()
+            .Where(device => !device.IsDisposed)
+            .OrderBy(device => device.Config.Name, StringComparer.CurrentCulture)
+            .ThenBy(device => device.Code, StringComparer.Ordinal)
+            .ToList();
+
         public bool OpenWindow(DisplayAlgorithmParam param, Window? owner = null)
         {
             ArgumentNullException.ThrowIfNull(param);
@@ -122,11 +129,7 @@ namespace ColorVision.Engine
             }
 
             Window? resolvedOwner = owner?.IsLoaded == true ? owner : application.GetActiveWindow();
-            List<DeviceAlgorithm> devices = ServiceManager.GetInstance().DeviceServices
-                .OfType<DeviceAlgorithm>()
-                .OrderBy(device => device.Config.Name, StringComparer.CurrentCulture)
-                .ThenBy(device => device.Code, StringComparer.Ordinal)
-                .ToList();
+            List<DeviceAlgorithm> devices = GetDevices();
             if (devices.Count == 0)
             {
                 MessageBox1.Show(

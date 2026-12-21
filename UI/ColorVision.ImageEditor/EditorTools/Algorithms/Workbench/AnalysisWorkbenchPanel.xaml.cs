@@ -41,6 +41,9 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     private IReadOnlyList<AnalysisAction> _actions = [];
     private AnalysisAction? _selected;
     private AnalysisWorkbenchEditor? _extension;
+    private IServiceWorkbenchEditor? _serviceEditor;
+    private CancellationTokenSource? _serviceWait;
+    private bool _suspended;
     private object? _draft;
     private string? _firstMatch;
     private bool _closed;
@@ -49,8 +52,8 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     private bool _refreshPending;
     private bool _catalogVisible = true;
     private bool _compact;
-    private bool IsSpecialized => _selected != null && _draft == null && (_session != _analysis || !AnalysisWorkbenchSession.Parameterless(_selected));
-    private bool HasParameters => _draft is not (null or NoAlgorithmParameters);
+    private bool IsSpecialized => _selected != null && _serviceEditor == null && _draft == null && (_session != _analysis || !AnalysisWorkbenchSession.Parameterless(_selected));
+    private bool HasParameters => _serviceEditor != null || _draft is not (null or NoAlgorithmParameters);
 
     internal AnalysisWorkbenchPanel(EditorContext editor, AnalysisWorkbenchSession session)
     {
@@ -78,9 +81,20 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
                 if (!_busy) PreferredModeButton.IsChecked = true;
                 return;
             }
-            // Closing the floating window detaches this panel for reuse without disposing it.
             _editor.DrawCanvas.MarksHidden = false;
             CancelPreview();
+        };
+        // Switching image tabs hides the window. Only detaching it ends the service editor's lifetime.
+        Unloaded += (_, _) =>
+        {
+            _suspended = true;
+            ReleaseServiceEditor();
+        };
+        Loaded += (_, _) =>
+        {
+            if (!_suspended) return;
+            _suspended = false;
+            Refresh();
         };
         Inspector.SizeChanged += (_, _) => SizeParameterArea();
         SizeChanged += (_, e) => { if (e.WidthChanged) LayoutPanel(); };
@@ -97,6 +111,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     public void Dispose()
     {
         _closed = true;
+        ReleaseServiceEditor();
         _selection?.Cancel();
         _editor.DrawCanvas.IsVisibleChanged -= CanvasVisibilityChanged;
         _editor.ImageView.ImageSourceLoaded -= ImageLoaded;
@@ -405,7 +420,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
 
     internal void Refresh()
     {
-        if (_closed || _busy) return;
+        if (_closed || _busy || _suspended) return;
         if (PreferredModeButton.IsChecked != true)
         {
             PreferredModeButton.IsChecked = true;
@@ -413,7 +428,8 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         }
         _actions = _menus.GetAnalysisActions(_session.Mode);
         var next = PreferredAction();
-        if (next == null || !SameAction(next, _selected) || _extension?.IsCurrent() == false || DraftChanged(next))
+        if (next == null || !SameAction(next, _selected) || _extension?.IsCurrent() == false ||
+            (Service && next.Provider is IServiceWorkbenchProvider && _serviceEditor?.IsCurrent != true) || DraftChanged(next))
             Select(next);
         else
         {
@@ -438,10 +454,28 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     private IEnumerable<AnalysisAction> ByIds(IEnumerable<string> ids) =>
         ids.Select(id => _actions.FirstOrDefault(a => a.Id == id)).OfType<AnalysisAction>();
 
+    private void ReleaseServiceEditor()
+    {
+        _serviceWait?.Cancel();
+        if (_serviceEditor == null) return;
+        _serviceEditor.CanRunChanged -= ServiceStatusChanged;
+        Parameters.Content = null;
+        _serviceEditor.Dispose();
+        _serviceEditor = null;
+    }
+
+    private void ServiceStatusChanged(object? sender, EventArgs e) => UpdateStatus();
+
     private void Select(AnalysisAction? action, bool reset = false)
     {
         StopPreview();
+        ReleaseServiceEditor();
         _selected = action;
+        if (Service && !_suspended && action?.Provider is IServiceWorkbenchProvider provider)
+        {
+            _serviceEditor = provider.CreateServiceEditor(action.Id);
+            if (_serviceEditor != null) _serviceEditor.CanRunChanged += ServiceStatusChanged;
+        }
         _extension = action != null && _session == _analysis ? _session.GetExtension(action, reset) : null;
         _draft = _extension?.Parameters ?? (action == null ? null : _session.GetDraft(action, reset));
         AlgorithmTitle.Text = action?.Title ?? Get("请选择算法");
@@ -449,13 +483,14 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         ScopeText.ToolTip = ScopeText.Text;
         ScopeText.Visibility = string.IsNullOrEmpty(ScopeText.Text) ? Visibility.Collapsed : Visibility.Visible;
         GlobalButton.Visibility = _extension?.RestoreGlobal == null ? Visibility.Collapsed : Visibility.Visible;
+        ResetButton.Visibility = _serviceEditor == null ? Visibility.Visible : Visibility.Collapsed;
         ParameterBar.Visibility = HasParameters ? Visibility.Visible : Visibility.Collapsed;
         ToolHint.Visibility = !HasParameters && action != null ? Visibility.Visible : Visibility.Collapsed;
-        ToolHint.Text = Service ? Get("服务读取原图文件。请在服务算法窗口中选择模板并计算。")
+        ToolHint.Text = Service && IsSpecialized ? Get("服务读取原图文件。请在服务算法窗口中选择模板并计算。")
             : IsSpecialized ? Get("此算法需要在专用工具中完成设置。") : Get("无需设置参数，可直接运行。");
         ShowParameters();
         PreviewButton.Visibility = Processing && _draft != null ? Visibility.Visible : Visibility.Collapsed;
-        RunLabel.Text = Service ? Get("打开服务算法") : IsSpecialized ? Get("打开专用工具") : Processing ? Get("应用") : _extension != null ? Get("保存并运行")
+        RunLabel.Text = Service && IsSpecialized ? Get("打开服务算法") : IsSpecialized ? Get("打开专用工具") : Processing ? Get("应用") : _extension != null ? Get("保存并运行")
             : action != null && AnalysisWorkbenchSession.Selection(action.Id) != null ? Get("选区并运行") : Get("运行");
         ShowResult();
         RenderLibrary();
@@ -465,8 +500,9 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     private void ShowParameters()
     {
         var tone = _draft is BasicAdjustmentParameters parameters ? new WorkbenchToneEditor(parameters) : null;
-        Parameters.Content = !HasParameters ? null : PropertyEditorHelper.GenPropertyEditorControl(tone ?? _draft!,
-            advancedOptions: new PropertyEditorAdvancedOptions(_ => false) { ShowFirstCategoryHeader = false, PropertyLabelWidth = tone == null ? 120 : 96 });
+        Parameters.Content = _serviceEditor != null ? _serviceEditor.View
+            : !HasParameters ? null : PropertyEditorHelper.GenPropertyEditorControl(tone ?? _draft!,
+                advancedOptions: new PropertyEditorAdvancedOptions(_ => false) { ShowFirstCategoryHeader = false, PropertyLabelWidth = tone == null ? 120 : 96 });
         if (tone != null) tone.PropertyChanged += PreviewAdjustment;
         ParametersScroll.ScrollToTop();
     }
@@ -507,16 +543,18 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         ClearMarksButton.SetResourceReference(ForegroundProperty, Processing ? "GlobalTextBrush" : "PrimaryBrush");
         ReloadButton.SetResourceReference(ForegroundProperty, Processing ? "PrimaryBrush" : "GlobalTextBrush");
         bool inResults = _selected?.Matches(SearchBox.Text) == true;
-        RunButton.IsEnabled = CanAnalyze && inResults && _selected?.CanExecute() == true;
+        RunButton.IsEnabled = CanAnalyze && inResults && _selected?.CanExecute() == true && _serviceEditor?.CanRun != false;
         PreviewButton.IsEnabled = RunButton.IsEnabled;
         PreviewButton.Content = _imageProcessing.IsPreviewing || _tonePreview != null ? Get("取消预览") : Get("预览");
         ResetButton.IsEnabled = GlobalButton.IsEnabled = Parameters.IsEnabled = !_busy && HasParameters && inResults;
         Catalog.IsEnabled = AnalysisModeButton.IsEnabled = ProcessingModeButton.IsEnabled = ServiceModeButton.IsEnabled = !_busy;
         StatusText.Text = _selection != null ? Get("在原图上选区，Esc 取消。")
+            : _busy && _serviceEditor != null ? Get("等待服务返回…")
             : _busy ? Get(Processing ? "处理中…" : Service ? "打开服务算法" : "分析中…")
             : bitmap == null ? Get("请先打开待分析图像。")
             : _actions.Count == 0 ? EmptyLibraryMessage()
             : _selected == null || !inResults ? Get("请选择算法")
+            : _serviceEditor != null ? Get("使用原图文件")
             : IsSpecialized ? _selected.Group
             : Processing ? (_imageProcessing.IsPreviewing ? Get("预览中 · Esc 取消") : "")
             : _draft is StripeMtfParameters ? Get("测量全部矩形，无矩形时使用全图。")
@@ -699,11 +737,13 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         if (_tonePreview != null) StopToneUpdates();
 
         var current = _menus.GetAnalysisActions(_session.Mode).FirstOrDefault(a => a.Id == _selected.Id);
-        if (current == null || !SameAction(current, _selected) || !current.CanExecute() || _extension?.IsCurrent() == false)
+        if (current == null || !SameAction(current, _selected) || !current.CanExecute() || _extension?.IsCurrent() == false || _serviceEditor?.IsCurrent == false)
         {
             Refresh();
             return;
         }
+        var service = _serviceEditor;
+        if (service?.CanRun == false) return;
         // A new analysis may ask for a region on the canvas before it draws results.
         if (_session == _analysis) _editor.DrawCanvas.MarksHidden = false;
         _busy = true;
@@ -728,6 +768,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         void Report(string text, bool warning, Action? details, IReadOnlyList<AnalysisWorkbenchMetric>? metrics)
         {
             if (_closed || image.IsDisposed || !image.IsCurrentImageRevision(revision) || extension?.IsCurrent() == false) return;
+            if (service != null && (service != _serviceEditor || !service.IsCurrent || _serviceWait?.IsCancellationRequested == true)) return;
             _session.Record(current, text, warning, details, metrics: metrics, imageFile: imageFile);
             if (SameAction(current, _selected)) ShowResult();
         }
@@ -735,6 +776,17 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         try
         {
             if (!preview) _preferences.Choose(_session.Mode, current.Id);
+            if (service != null)
+            {
+                _session.Remember(current.Id);
+                _session.ClearResult(current);
+                ShowResult();
+                using var wait = _serviceWait = new CancellationTokenSource();
+                try { await service.RunAsync(Report, wait.Token); }
+                catch (OperationCanceledException) when (wait.IsCancellationRequested) { }
+                finally { _serviceWait = null; }
+                return;
+            }
             if (IsSpecialized)
             {
                 _session.Remember(current.Id);
@@ -809,6 +861,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     private void InvalidateResult(object? sender, EventArgs e)
     {
         StopPreview();
+        _serviceWait?.Cancel();
         _editor.DrawCanvas.MarksHidden = false;
         ClearResults();
         if (Results.Visibility == Visibility.Visible) ShowResult();

@@ -26,23 +26,21 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             return CalculateButton;
         }
 
+        internal static MsgRecord? Submit(IDisplayAlgorithm algorithm)
+        {
+            var config = algorithm.Configuration as SingleTemplateDisplayAlgorithmConfig;
+            if (config?.MissingTemplate is { } missing) throw new InvalidOperationException(missing);
+            var record = algorithm.Execute();
+            if (record?.MsgRecordState is MsgRecordState.Sended or MsgRecordState.Success)
+                config?.RememberSubmission();
+            return record;
+        }
+
         private void CalculateButton_Click(object sender, RoutedEventArgs e)
         {
             try
             {
-                var config = _algorithm.Configuration as SingleTemplateDisplayAlgorithmConfig;
-                if (config?.MissingTemplate is { } missing)
-                {
-                    MessageBox1.Show(Window.GetWindow(this), missing, "ColorVision");
-                    return;
-                }
-                MsgRecord? msgRecord = _algorithm.Execute();
-                if (msgRecord != null)
-                {
-                    ServicesHelper.SendCommand(CalculateButton, msgRecord);
-                    if (msgRecord.MsgRecordState is MsgRecordState.Sended or MsgRecordState.Success)
-                        config?.RememberSubmission();
-                }
+                if (Submit(_algorithm) is { } record) ServicesHelper.SendCommand(CalculateButton, record);
             }
             catch (Exception ex)
             {

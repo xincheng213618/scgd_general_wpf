@@ -3799,4 +3799,6 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="九点畸变   左 {0:F6}%   右 {1:F6}%" xml:space="preserve"><value>9-point   Left {0:F6}%   Right {1:F6}%</value></data>
   <data name="梯形畸变" xml:space="preserve"><value>Keystone</value></data>
   <data name="已根据点阵排列排除阵列外的候选点。" xml:space="preserve"><value>Non-grid candidates were excluded by topology validation.</value></data>
+  <data name="等待服务返回…" xml:space="preserve"><value>Waiting for the service…</value></data>
+  <data name="使用原图文件" xml:space="preserve"><value>Using original file</value></data>
 </root>

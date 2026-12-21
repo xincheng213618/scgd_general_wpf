@@ -108,13 +108,14 @@ public sealed class DisplayAlgorithmSelectionTests
             Submit(editing);
             Assert.Equal("Vertical", Open().SecondaryTemplate.SelectedName);
             var window = new DisplayAlgorithmWindow(meta, [first, second], "new.cvraw");
-            try { Assert.Same(second, window.DeviceSelector.SelectedItem); }
+            try { Assert.Same(second, Assert.IsType<DisplayAlgorithmEditor>(window.Content).DeviceSelector.SelectedItem); }
             finally { window.Close(); }
             var unavailable = new DisplayAlgorithmWindow(meta, [first], "another.cvraw");
             try
             {
-                Assert.Null(unavailable.DeviceSelector.SelectedItem);
-                Assert.Equal(Visibility.Visible, unavailable.DevicePanel.Visibility);
+                var editor = Assert.IsType<DisplayAlgorithmEditor>(unavailable.Content);
+                Assert.Null(editor.DeviceSelector.SelectedItem);
+                Assert.Equal(Visibility.Visible, editor.DevicePanel.Visibility);
             }
             finally { unavailable.Close(); }
         }

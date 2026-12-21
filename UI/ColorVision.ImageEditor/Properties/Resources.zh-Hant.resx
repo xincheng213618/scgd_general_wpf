@@ -3799,4 +3799,6 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   <data name="九点畸变   左 {0:F6}%   右 {1:F6}%" xml:space="preserve"><value>九點畸變   左 {0:F6}%   右 {1:F6}%</value></data>
   <data name="梯形畸变" xml:space="preserve"><value>梯形畸變</value></data>
   <data name="已根据点阵排列排除阵列外的候选点。" xml:space="preserve"><value>已根據點陣排列排除陣列外的候選點。</value></data>
+  <data name="等待服务返回…" xml:space="preserve"><value>等待服務回傳…</value></data>
+  <data name="使用原图文件" xml:space="preserve"><value>使用原圖檔案</value></data>
 </root>

@@ -10,9 +10,18 @@ using System.Windows;
 
 namespace ColorVision.Engine.Services.Devices.Algorithm
 {
-    public sealed class DisplayAlgorithmImageContextMenu(EditorContext context) : IIEditorToolContextMenu
+    public sealed class DisplayAlgorithmImageContextMenu(EditorContext context) : IIEditorToolContextMenu, IServiceWorkbenchProvider
     {
         private const string RootGuid = AlgorithmMenuGroups.ServiceRootId;
+        private static string ActionId(DisplayAlgorithmMeta meta) => $"{RootGuid}.Algorithm.{meta.Type.FullName}";
+
+        public IServiceWorkbenchEditor? CreateServiceEditor(string actionId)
+        {
+            if (!TryGetImageFilePath(out string path)) return null;
+            var meta = DisplayAlgorithmManager.GetInstance().AlgorithmMetas.FirstOrDefault(item => ActionId(item) == actionId);
+            return meta == null ? null : new DisplayAlgorithmEditor(meta, DisplayAlgorithmManager.GetDevices(), path, IsImageFilePathCurrent);
+        }
+
         public List<MenuItemMetadata> GetContextMenuItems()
         {
             if (!TryGetImageFilePath(out string imageFilePath))
@@ -64,7 +73,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
                     menuItems.Add(new MenuItemMetadata
                     {
                         OwnerGuid = groupGuid,
-                        GuidId = $"{RootGuid}.Algorithm.{meta.Type.FullName}",
+                        GuidId = ActionId(meta),
                         Order = meta.Order,
                         Header = meta.DisplayName,
                         Command = command,
