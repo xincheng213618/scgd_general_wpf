@@ -9,7 +9,7 @@
         xmlns:integration="clr-namespace:ProjectARVRPro.Integration"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance local:ProcessManager}"
-        Title="{display:DisplayText Key='流程处理配置'}" Height="760" Width="1180" MinHeight="580" MinWidth="930"
+        Title="{display:DisplayText Key='流程处理配置'}" Height="760" Width="1260" MinHeight="580" MinWidth="930"
         UseLayoutRounding="True" PreviewKeyDown="Window_PreviewKeyDown"
         Background="{DynamicResource GlobalBackground}" Loaded="Window_Loaded">
     <Window.Resources>
@@ -242,9 +242,9 @@
 
                 <Grid Grid.Row="1">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="6*" MinWidth="362" MaxWidth="620"/>
+                        <ColumnDefinition Width="3*" MinWidth="362" MaxWidth="620"/>
                         <ColumnDefinition Width="14"/>
-                        <ColumnDefinition Width="7*" MinWidth="458"/>
+                        <ColumnDefinition Width="4*" MinWidth="458"/>
                     </Grid.ColumnDefinitions>
 
                     <Border BorderBrush="{DynamicResource CV.Border.Weak}" Background="{DynamicResource CV.Surface.Control}"

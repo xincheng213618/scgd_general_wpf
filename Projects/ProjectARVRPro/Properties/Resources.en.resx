@@ -1684,4 +1684,12 @@ Source: {0}</value>
   <data name="屈光度 (D)" xml:space="preserve"><value>Diopters (D)</value></data>
   <data name="默认（第一台相机）" xml:space="preserve"><value>Default (first camera)</value></data>
   <data name="默认（第一台：{0}）" xml:space="preserve"><value>Default (first camera, {0})</value></data>
+  <data name="参考示意图" xml:space="preserve"><value>Illustrative pattern</value></data>
+  <data name="点击放大参考图" xml:space="preserve"><value>Enlarge preview</value></data>
+  <data name="显示测量标记" xml:space="preserve"><value>Show measurement markers</value></data>
+  <data name="参考图用于识别图案，实际点位以流程模板为准。" xml:space="preserve"><value>The preview is illustrative. The flow template defines the measurement points.</value></data>
+  <data name="搜索全部处理类型" xml:space="preserve"><value>Search all process types</value></data>
+  <data name="全部分类的搜索结果" xml:space="preserve"><value>Results across all categories</value></data>
+  <data name="没有匹配的处理类型" xml:space="preserve"><value>No matching process types</value></data>
+  <data name="放大" xml:space="preserve"><value>Enlarge</value></data>
 </root>

@@ -1,11 +1,11 @@
 <Window x:Class="ProjectARVRPro.Process.ProcessMetaEditWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-             xmlns:display="clr-namespace:ProjectARVRPro"
+        xmlns:display="clr-namespace:ProjectARVRPro"
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
-        Title="{display:DisplayText Key='流程项'}" Height="660" Width="1180" MinHeight="580" MinWidth="980"
+        Title="{display:DisplayText Key='流程项'}" Height="700" Width="1200" MinHeight="560" MinWidth="960"
         Background="{DynamicResource GlobalBackground}"
         Foreground="{DynamicResource GlobalTextBrush}" Loaded="Window_Loaded">
     <Window.Resources>
@@ -53,12 +53,12 @@
             <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
             <Setter Property="HorizontalContentAlignment" Value="Center"/>
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
-            <Setter Property="Margin" Value="0 0 7 7"/>
+            <Setter Property="Margin" Value="0 0 5 5"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="{x:Type ListBoxItem}">
-                        <Border x:Name="FilterBorder" Padding="13 6" Background="Transparent"
-                                BorderBrush="{DynamicResource ButtonBorderBrush}" BorderThickness="1" CornerRadius="14">
+                        <Border x:Name="FilterBorder" Padding="10 5" Background="Transparent"
+                                BorderBrush="Transparent" BorderThickness="1" CornerRadius="5">
                             <ContentPresenter HorizontalAlignment="Center"/>
                         </Border>
                         <ControlTemplate.Triggers>
@@ -81,14 +81,18 @@
             <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
             <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
             <Setter Property="VerticalContentAlignment" Value="Stretch"/>
-            <Setter Property="Margin" Value="0 0 10 10"/>
+            <Setter Property="Margin" Value="0 0 8 8"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="{x:Type ListBoxItem}">
-                        <Border x:Name="CardBorder" Width="205" MinHeight="72" Padding="13 10"
+                        <Border x:Name="CardBorder" MinHeight="76" Padding="9 7"
                                 Background="{DynamicResource ButtonBackground}"
                                 BorderBrush="{DynamicResource ButtonBorderBrush}" BorderThickness="1" CornerRadius="7">
-                            <ContentPresenter/>
+                            <Grid>
+                                <Border x:Name="SelectionTint" Margin="-9 -7" CornerRadius="6"
+                                        Background="{DynamicResource PrimaryBrush}" Opacity="0"/>
+                                <ContentPresenter VerticalAlignment="Center"/>
+                            </Grid>
                         </Border>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsMouseOver" Value="True">
@@ -96,7 +100,10 @@
                             </Trigger>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="CardBorder" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
-                                <Setter TargetName="CardBorder" Property="BorderThickness" Value="2"/>
+                                <Setter TargetName="SelectionTint" Property="Opacity" Value="0.14"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocusWithin" Value="True">
+                                <Setter TargetName="CardBorder" Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
                             </Trigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
@@ -150,14 +157,46 @@
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <StackPanel>
+            <StackPanel VerticalAlignment="Center">
                 <TextBlock Text="{Binding PageTitle}" FontWeight="SemiBold" FontSize="18"/>
                 <TextBlock Text="{Binding PageSubtitle}" Foreground="{DynamicResource SecondaryTextBrush}"
-                           Margin="0 5 0 0"/>
+                           Margin="0 4 0 0" TextWrapping="Wrap"/>
             </StackPanel>
+            <Grid Grid.Column="1" VerticalAlignment="Center" Width="294"
+                  Visibility="{Binding IsProcessPage, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <TextBox x:Name="ProcessSearch" Text="{Binding ProcessSearchText, UpdateSourceTrigger=PropertyChanged}"
+                         VerticalContentAlignment="Center" Padding="10 5 32 5" MinHeight="32"
+                         AutomationProperties.Name="{display:DisplayText Key='搜索全部处理类型'}"/>
+                <TextBlock IsHitTestVisible="False"
+                           VerticalAlignment="Center" Margin="12 0" Foreground="{DynamicResource SecondaryTextBrush}">
+                    <TextBlock.Style>
+                        <Style TargetType="TextBlock">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                            <Style.Triggers>
+                                <DataTrigger Binding="{Binding Text.Length, ElementName=ProcessSearch}" Value="0">
+                                    <Setter Property="Visibility" Value="Visible"/>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </TextBlock.Style>
+                    <Run Text="{display:DisplayText Key='搜索全部处理类型'}"/><Run Text="   Ctrl+F"/>
+                </TextBlock>
+                <Button Content="×" HorizontalAlignment="Right" Width="24" Height="24" Margin="0 0 5 0"
+                        Padding="0" ToolTip="{display:DisplayText Key='清空搜索'}" Click="ClearProcessSearch_Click"
+                        Visibility="{Binding IsSearching, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+            </Grid>
             <Border Grid.Column="1" VerticalAlignment="Top" Padding="12 5" CornerRadius="13"
                     Background="{DynamicResource ButtonBackground}"
                     BorderBrush="{DynamicResource ButtonBorderBrush}" BorderThickness="1">
+                <Border.Style>
+                    <Style TargetType="Border">
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding IsProcessPage}" Value="True">
+                                <Setter Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Border.Style>
                 <TextBlock Text="{Binding StepText}" Foreground="{DynamicResource SecondaryTextBrush}"/>
             </Border>
         </Grid>
@@ -224,94 +263,164 @@
                 </Grid>
 
                 <!-- 新增步骤二 / 编辑处理类型 -->
-                <Grid Margin="22"
-                      Visibility="{Binding IsProcessPage, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <Grid Margin="16" Visibility="{Binding IsProcessPage, Converter={StaticResource BooleanToVisibilityConverter}}">
                     <Grid.ColumnDefinitions>
-                        <ColumnDefinition Width="*" MinWidth="570"/>
+                        <ColumnDefinition Width="54*"/>
                         <ColumnDefinition Width="1"/>
-                        <ColumnDefinition Width="350"/>
+                        <ColumnDefinition Width="46*"/>
                     </Grid.ColumnDefinitions>
 
-                    <Grid Grid.Column="0" Margin="0 0 18 0">
+                    <Grid Margin="0 0 9 0">
                         <Grid.RowDefinitions>
                             <RowDefinition Height="Auto"/>
-                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
-                            <RowDefinition Height="Auto"/>
                         </Grid.RowDefinitions>
-
-                        <ListBox ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}"
-                                 ItemContainerStyle="{StaticResource FilterItemStyle}" BorderThickness="0"
-                                 Background="Transparent" Margin="0 0 0 5">
+                        <StackPanel Margin="0 0 8 8">
+                            <StackPanel.Style>
+                                <Style TargetType="StackPanel">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsSearching}" Value="True">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </StackPanel.Style>
+                            <ListBox ItemsSource="{Binding Categories}" SelectedItem="{Binding SelectedCategory}"
+                                     ItemContainerStyle="{StaticResource FilterItemStyle}" BorderThickness="0"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" Background="Transparent">
+                                <ListBox.ItemsPanel>
+                                    <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                </ListBox.ItemsPanel>
+                            </ListBox>
+                            <ListBox ItemsSource="{Binding Subcategories}" SelectedItem="{Binding SelectedSubcategory}"
+                                     ItemContainerStyle="{StaticResource FilterItemStyle}" BorderThickness="0"
+                                     ScrollViewer.HorizontalScrollBarVisibility="Disabled" Background="Transparent"
+                                     Visibility="{Binding ShowSubcategories, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <ListBox.ItemsPanel>
+                                    <ItemsPanelTemplate><WrapPanel/></ItemsPanelTemplate>
+                                </ListBox.ItemsPanel>
+                            </ListBox>
+                        </StackPanel>
+                        <TextBlock Style="{StaticResource PanelTitleStyle}" Text="{display:DisplayText Key='全部分类的搜索结果'}"
+                                   Margin="4 4 0 14" Visibility="{Binding IsSearching, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        <ListBox x:Name="ProcessCards" Grid.Row="1" ItemsSource="{Binding VisibleProcesses}"
+                                 SelectedItem="{Binding SelectedOption, Mode=OneWay}" SelectionChanged="ProcessType_SelectionChanged"
+                                 ScrollViewer.CanContentScroll="False"
+                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
+                                 ItemContainerStyle="{StaticResource TypeCardItemStyle}" BorderThickness="0" Padding="0" Background="Transparent">
                             <ListBox.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <WrapPanel IsItemsHost="True"/>
-                                </ItemsPanelTemplate>
-                            </ListBox.ItemsPanel>
-                        </ListBox>
-
-                        <ListBox Grid.Row="1" ItemsSource="{Binding Subcategories}"
-                                 SelectedItem="{Binding SelectedSubcategory}"
-                                 ItemContainerStyle="{StaticResource FilterItemStyle}" BorderThickness="0"
-                                 Background="Transparent" Margin="0 0 0 7"
-                                 Visibility="{Binding ShowSubcategories, Converter={StaticResource BooleanToVisibilityConverter}}">
-                            <ListBox.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <WrapPanel IsItemsHost="True"/>
-                                </ItemsPanelTemplate>
-                            </ListBox.ItemsPanel>
-                        </ListBox>
-
-                        <ListBox Grid.Row="2" ItemsSource="{Binding VisibleProcesses}" SelectedItem="{Binding SelectedOption}"
-                                 BorderThickness="0" Background="Transparent"
-                                 ItemContainerStyle="{StaticResource TypeCardItemStyle}"
-                                 SelectionChanged="ProcessType_SelectionChanged"
-                                 ScrollViewer.HorizontalScrollBarVisibility="Disabled">
-                            <ListBox.ItemsPanel>
-                                <ItemsPanelTemplate>
-                                    <WrapPanel IsItemsHost="True"/>
-                                </ItemsPanelTemplate>
+                                <ItemsPanelTemplate><UniformGrid Columns="2" VerticalAlignment="Top"/></ItemsPanelTemplate>
                             </ListBox.ItemsPanel>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <StackPanel ToolTip="{Binding Description}">
-                                        <TextBlock Text="{Binding DisplayName}" Foreground="{DynamicResource GlobalTextBrush}"
-                                                   FontWeight="SemiBold" FontSize="14"/>
-                                        <TextBlock Text="{Binding Capabilities}"
-                                                   Foreground="{DynamicResource SecondaryTextBrush}"
-                                                   FontSize="11" Margin="0 7 0 0" TextWrapping="Wrap" MaxHeight="32"/>
-                                    </StackPanel>
+                                    <Grid ToolTip="{Binding Description}">
+                                        <Grid.ColumnDefinitions>
+                                            <ColumnDefinition Width="Auto"/>
+                                            <ColumnDefinition Width="*"/>
+                                        </Grid.ColumnDefinitions>
+                                        <Border VerticalAlignment="Center" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}"
+                                                Margin="0 0 10 0" Padding="2" CornerRadius="4">
+                                            <Border.Style>
+                                                <Style TargetType="Border">
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding ReferenceImage}" Value="{x:Null}">
+                                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </Border.Style>
+                                            <Image Source="{Binding ReferenceImage}" Width="72" Height="45"/>
+                                        </Border>
+                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                            <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="13"
+                                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayName}"/>
+                                            <TextBlock Text="{Binding Capabilities}" ToolTip="{Binding Capabilities}"
+                                                       Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11"
+                                                       Margin="0 5 0 0" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
+                                                       LineHeight="15" LineStackingStrategy="BlockLineHeight" MaxHeight="30"/>
+                                        </StackPanel>
+                                    </Grid>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>
-
-                        <Border Grid.Row="3" Background="{DynamicResource SecondaryRegionBrush}"
-                                BorderBrush="{DynamicResource BorderBrush}" BorderThickness="1"
-                                CornerRadius="6" Padding="14 10" Margin="0 8 0 0">
-                            <StackPanel>
-                                <TextBlock Text="{Binding SelectedOption.Description, TargetNullValue={display:DisplayText Key='请选择一个处理类型。'}}"
-                                           TextWrapping="Wrap" LineHeight="20"/>
-                                <TextBlock Text="{Binding SelectedOption.Capabilities, StringFormat={display:DisplayText Key='支持：{0}'}}"
-                                           Foreground="{DynamicResource SecondaryTextBrush}"
-                                           TextWrapping="Wrap" Margin="0 4 0 0"/>
-                            </StackPanel>
-                        </Border>
+                        <TextBlock Grid.Row="1" Text="{display:DisplayText Key='没有匹配的处理类型'}" HorizontalAlignment="Center"
+                                   VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}">
+                            <TextBlock.Style>
+                                <Style TargetType="TextBlock">
+                                    <Setter Property="Visibility" Value="Collapsed"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding HasItems, ElementName=ProcessCards}" Value="False">
+                                            <Setter Property="Visibility" Value="Visible"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </TextBlock.Style>
+                        </TextBlock>
                     </Grid>
 
                     <Border Grid.Column="1" Background="{DynamicResource BorderBrush}"/>
-
-                    <Grid Grid.Column="2" Margin="18 0 0 0">
+                    <Grid Grid.Column="2" Margin="16 0 0 0">
                         <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
                             <RowDefinition Height="Auto"/>
                             <RowDefinition Height="*"/>
                         </Grid.RowDefinitions>
-                        <StackPanel Margin="0 0 0 10">
+                        <Grid Margin="0 0 0 14">
+                            <Grid.Style>
+                                <Style TargetType="Grid">
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding SelectedOption}" Value="{x:Null}">
+                                            <Setter Property="Visibility" Value="Collapsed"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Grid.Style>
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto"/>
+                                <ColumnDefinition Width="*"/>
+                            </Grid.ColumnDefinitions>
+                            <StackPanel Margin="0 0 15 0">
+                                <StackPanel.Style>
+                                    <Style TargetType="StackPanel">
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding SelectedOption.ReferenceImage}" Value="{x:Null}">
+                                                <Setter Property="Visibility" Value="Collapsed"/>
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </StackPanel.Style>
+                                <Button Click="ShowReference_Click" Padding="3" Cursor="Hand"
+                                        ToolTip="{display:DisplayText Key='点击放大参考图'}" AutomationProperties.Name="{display:DisplayText Key='点击放大参考图'}">
+                                    <Image x:Name="ReferencePreview" Width="192" Height="120">
+                                        <Image.Style>
+                                            <Style TargetType="Image">
+                                                <Setter Property="Source" Value="{Binding SelectedOption.ReferenceImage}"/>
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding IsChecked, ElementName=ShowMarks}" Value="False">
+                                                        <Setter Property="Source" Value="{Binding SelectedOption.InputPattern}"/>
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </Image.Style>
+                                    </Image>
+                                </Button>
+                                <DockPanel Margin="2 6 0 0">
+                                    <Button DockPanel.Dock="Right" Padding="8 2" Click="ShowReference_Click"
+                                            Content="{display:DisplayText Key='放大'}"/>
+                                    <CheckBox x:Name="ShowMarks" IsChecked="True" VerticalAlignment="Center"
+                                              Content="{display:DisplayText Key='显示测量标记'}"/>
+                                </DockPanel>
+                            </StackPanel>
+                            <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                <TextBlock Text="{Binding SelectedOption.DisplayName}" FontWeight="SemiBold" FontSize="16" TextWrapping="Wrap"/>
+                                <TextBlock Text="{Binding SelectedOption.Description}" Foreground="{DynamicResource SecondaryTextBrush}"
+                                           TextWrapping="Wrap" Margin="0 8 0 0" LineHeight="19"/>
+                            </StackPanel>
+                        </Grid>
+                        <Border Grid.Row="1" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0 0 0 1" Padding="0 0 0 8">
                             <TextBlock Text="{display:DisplayText Key='处理配置'}" Style="{StaticResource PanelTitleStyle}"/>
-                            <TextBlock Text="{Binding SelectedOption.DisplayName, TargetNullValue={display:DisplayText Key='选择处理类型后显示'}}"
-                                       Foreground="{DynamicResource SecondaryTextBrush}" Margin="0 4 0 0"/>
-                        </StackPanel>
-                        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto"
-                                      HorizontalScrollBarVisibility="Disabled">
+                        </Border>
+                        <ScrollViewer x:Name="ConfigScroll" Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
                             <StackPanel x:Name="DraftProcessConfigPanel"/>
                         </ScrollViewer>
                     </Grid>
@@ -325,7 +434,21 @@
             <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
                 <Button Content="{Binding PrimaryButtonText}" Padding="22 6" Click="Primary_Click"
                         IsDefault="True"
-                        Visibility="{Binding ShowPrimaryButton, Converter={StaticResource BooleanToVisibilityConverter}}"/>
+                        Visibility="{Binding ShowPrimaryButton, Converter={StaticResource BooleanToVisibilityConverter}}">
+                    <Button.Style>
+                        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
+                            <Style.Triggers>
+                                <MultiDataTrigger>
+                                    <MultiDataTrigger.Conditions>
+                                        <Condition Binding="{Binding IsProcessPage}" Value="True"/>
+                                        <Condition Binding="{Binding SelectedOption}" Value="{x:Null}"/>
+                                    </MultiDataTrigger.Conditions>
+                                    <Setter Property="IsEnabled" Value="False"/>
+                                </MultiDataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </Button.Style>
+                </Button>
                 <Button Content="{display:DisplayText Key='取消'}" Padding="22 6" Margin="8 0 0 0" IsCancel="True"/>
             </StackPanel>
         </Grid>
