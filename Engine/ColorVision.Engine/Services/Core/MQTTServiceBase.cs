@@ -25,7 +25,6 @@ namespace ColorVision.Engine.Services
 
     public class MQTTServiceBase : ViewModelBase, IDisposable
     {
-        private const int PendingResponseCode = 102;
         internal static readonly ILog log = LogManager.GetLogger(typeof(MQTTServiceBase));
         private readonly object _locker = new();
         private readonly Dictionary<string, PendingRequest> _pendingRequests = new(StringComparer.Ordinal);
@@ -80,7 +79,7 @@ namespace ColorVision.Engine.Services
                             ? CreateRetiredRouteResponse(request.Record) : json;
                         request.Record.CompleteWithResponse(response);
                     }
-                    else if (currentTopic && !pinnedMessage && json.Code != PendingResponseCode)
+                    else if (currentTopic && !pinnedMessage && !json.IsProgress)
                     {
                         log.Debug($"Received MQTT response but no pending MsgRecord matched. Topic:{topic}, MsgID:{json.MsgID}, EventName:{json.EventName}, DeviceCode:{json.DeviceCode}");
                     }
@@ -242,7 +241,7 @@ namespace ColorVision.Engine.Services
                 if (response.MsgID == null || !_pendingRequests.TryGetValue(response.MsgID, out pending))
                     return null;
                 pinnedMessage = pending.PinnedRoute != null;
-                if (response.Code == PendingResponseCode || (pinnedMessage
+                if (response.IsProgress || (pinnedMessage
                     ? !string.Equals(pending.PinnedRoute!.ReplyTopic, topic, StringComparison.Ordinal) : !currentTopic))
                     return null;
                 if (!MatchesResponse(pending.Record.MsgSend, response) || pending.AcceptsReply?.Invoke(response) == false)

@@ -4743,6 +4743,8 @@
         "Engine/ColorVision.Engine/Services/Devices/MQTTDeviceService.cs",
         "Engine/FlowEngineLib/MQTTHelper.cs",
         "Engine/ColorVision.Engine/Services/Core/MQTTServiceBase.cs",
+        "Engine/ColorVision.Engine/Messages/MsgReturn.cs",
+        "Engine/ColorVision.Engine/Services/Results/MeasurementFailure.cs",
         "Engine/ColorVision.Engine/Messages/MsgRecordDataBaseHelper.cs",
         "Engine/FlowEngineLib/MQTTClientPool.cs"
       ],

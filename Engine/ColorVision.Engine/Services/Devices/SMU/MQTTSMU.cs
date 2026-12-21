@@ -7,6 +7,7 @@ using ColorVision.Engine.Services.Devices.SMU.Dao;
 using ColorVision.Engine.Services.Devices.SMU.Views;
 using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.RC;
+using ColorVision.Engine.Services.Results;
 using cvColorVision;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -98,9 +99,11 @@ namespace ColorVision.Engine.Services.Devices.SMU
             _spectrumDisplayConfig.PropertyChanged += SpectrumChannelChanged;
             MsgReturnReceived += reply =>
             {
-                if (reply is { HasCode: true, Code: 0, Data: JObject data } && reply.DeviceCode == Device.Code
-                    && (reply.EventName == "GetData" || (reply.EventName == "Scan" && UsesPersistedScanResults)))
-                    EnqueueResult(Device, reply.EventName, Device.ResultDatabaseEndpoint, data);
+                if (!reply.IsFinal || reply.DeviceCode != Device.Code || !IsMeasurement(reply.EventName) || reply.Data is not JObject data) return;
+                // A successful legacy scan needs the original request to interpret its inline arrays.
+                if (reply.EventName == "Scan" && reply.Code == 0 && !UsesPersistedScanResults) return;
+                EnqueueResult(Device, reply.EventName, Device.ResultDatabaseEndpoint, data,
+                    failure: MeasurementFailure.Describe(reply.Code, reply.Message));
             };
         }
 
@@ -115,12 +118,12 @@ namespace ColorVision.Engine.Services.Devices.SMU
 
         internal void EnqueueResult(DeviceSMU owner, string eventName, MySqlConnectedEndpoint? endpoint,
             JObject data, Func<bool>? ownsSource = null, SMUChannelType? channel = null, bool persistedScan = true,
-            ScanResultParameters? scanParameters = null, (long A, long B)? readoutResets = null)
+            ScanResultParameters? scanParameters = null, (long A, long B)? readoutResets = null, string? failure = null)
         {
             var route = CaptureMqttRoute(pinConnection: true);
             var connection = Local.LocalSmuConnection.From(Config);
             int masterId = 0;
-            JObject? inline = eventName == "Scan" && !persistedScan ? data : null;
+            JObject? inline = eventName == "Scan" && !persistedScan && failure == null ? data : null;
             if (inline != null)
             {
                 if (scanParameters == null || inline["VList"] is not JArray || inline["IList"] is not JArray) return;
@@ -128,7 +131,7 @@ namespace ColorVision.Engine.Services.Devices.SMU
             else if (!MsgReturn.TryReadInteger(data["MasterId"], out masterId) || masterId <= 0) return;
 
             var notice = new ResultNotice(owner, eventName, endpoint, masterId, inline, scanParameters, channel, ownsSource,
-                readoutResets ?? owner.SmuBackend.CaptureReadoutResets(), route, connection);
+                readoutResets ?? owner.SmuBackend.CaptureReadoutResets(), route, connection, failure);
             if (!CanPresent(notice)) return;
             lock (_resultQueueLock)
             {
@@ -181,11 +184,12 @@ namespace ColorVision.Engine.Services.Devices.SMU
             using (var db = notice.Endpoint!.CreateDbClient())
                 model = db.Queryable<SMUResultModel>().First(row => row.Id == notice.MasterId);
             if (model == null || !MatchesResult(notice, model.DeviceCode, model.ChannelType) || !CanPresent(notice)) return Task.CompletedTask;
-            var view = present == null ? null : new ViewResultSMU(model);
+            string? failure = notice.Failure ?? MeasurementFailure.Describe(model.ResultCode);
+            var view = present == null ? null : new ViewResultSMU(model, failure);
             return PresentIfCurrentAsync(notice, () =>
             {
                 if (view != null) present!(view);
-                ApplyPointReadout(notice, model);
+                if (failure == null) ApplyPointReadout(notice, model);
             });
         }
 
@@ -205,7 +209,7 @@ namespace ColorVision.Engine.Services.Devices.SMU
             using (var db = notice.Endpoint!.CreateDbClient())
                 model = db.Queryable<SmuScanModel>().First(row => row.Id == notice.MasterId);
             return model != null && MatchesResult(notice, model.DeviceCode, model.ChannelType) && CanPresent(notice)
-                ? new ViewResultSMU(model) : null;
+                ? new ViewResultSMU(model, notice.Failure) : null;
         }
 
         private static bool MatchesResult(ResultNotice notice, string? deviceCode, SMUChannelType channel) =>
@@ -312,7 +316,7 @@ namespace ColorVision.Engine.Services.Devices.SMU
 
         private readonly record struct ResultNotice(DeviceSMU Owner, string EventName, MySqlConnectedEndpoint? Endpoint, int MasterId,
             JObject? Inline, ScanResultParameters? ScanParameters, SMUChannelType? Channel, Func<bool>? OwnsSource,
-            (long A, long B) ReadoutResets, MqttServiceRoute Route, Local.LocalSmuConnection Connection);
+            (long A, long B) ReadoutResets, MqttServiceRoute Route, Local.LocalSmuConnection Connection, string? Failure);
 
         public bool SetParam()
         {
@@ -636,8 +640,9 @@ namespace ColorVision.Engine.Services.Devices.SMU
                     void OnTerminal(MsgRecordState state)
                     {
                         record.TerminalStateCommitted -= OnTerminal;
-                        if (state != MsgRecordState.Success || record.MsgReturn is not { HasCode: true, Code: 0 } reply || reply.Data is not JObject data) return;
-                        EnqueueResult(source.Owner, eventName, endpoint, data, source.IsResultCurrent, channel, persistedScan, scanParameters, readoutResets);
+                        if (record.MsgReturn is not { IsFinal: true, Data: JObject data } reply) return;
+                        EnqueueResult(source.Owner, eventName, endpoint, data, source.IsResultCurrent, channel, persistedScan, scanParameters,
+                            readoutResets, MeasurementFailure.Describe(reply.Code, reply.Message));
                     }
                 }
             }

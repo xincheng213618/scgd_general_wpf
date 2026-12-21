@@ -29,6 +29,18 @@ namespace ColorVision.Engine.Messages
         [JsonIgnore]
         internal bool HasCode { get; private set; }
 
+        internal bool IsProgress => Code == 102;
+        internal bool IsFinal => HasCode && !IsProgress;
+
+        internal bool TryGetPersistedResult(out int id, out int? type)
+        {
+            id = 0;
+            type = null;
+            if (!IsFinal || Data is not JObject data || !TryReadInteger(data["MasterId"], out id) || id <= 0) return false;
+            if (TryReadInteger(data["MasterResultType"], out int reported)) type = reported;
+            return true;
+        }
+
         public string MsgID { get; set; }
 
         [JsonProperty("data")]

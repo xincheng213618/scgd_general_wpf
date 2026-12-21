@@ -5,7 +5,6 @@ using ColorVision.Engine.Services.Results;
 using MQTTMessageLib;
 using MQTTMessageLib.Calibration;
 using MQTTMessageLib.FileServer;
-using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 
@@ -24,7 +23,8 @@ namespace ColorVision.Engine.Services.Devices.Calibration
             this.owner = owner;
             MsgReturnReceived += reply =>
             {
-                if (reply.DeviceCode == owner.Code && !_isDisposed && !owner.IsDisposed && ReferenceEquals(owner.DService, this)
+                if (reply.EventName == MQTTCalibrationEventEnum.Event_GetData && reply.DeviceCode == owner.Code
+                    && !_isDisposed && !owner.IsDisposed && ReferenceEquals(owner.DService, this)
                     && owner.ResultDatabaseEndpoint is { IsCurrent: true } endpoint)
                     PublishResult(reply, endpoint, reply.SerialNumber);
             };
@@ -60,7 +60,7 @@ namespace ColorVision.Engine.Services.Devices.Calibration
                 acceptsReply: reply => AcceptsCalibrationReply(reply, route.DeviceCode, sn));
             record.BeforeWorkerCompletion(state =>
             {
-                if (state == MsgRecordState.Success && endpoint?.IsCurrent == true && OwnsRequest())
+                if (state is MsgRecordState.Success or MsgRecordState.Fail && endpoint?.IsCurrent == true && OwnsRequest())
                     PublishResult(record.MsgReturn, endpoint, sn);
             });
             return record;
@@ -68,11 +68,10 @@ namespace ColorVision.Engine.Services.Devices.Calibration
 
         private void PublishResult(MsgReturn reply, MySqlConnectedEndpoint endpoint, string serialNumber)
         {
-            if (!reply.HasCode || reply.Code != 0 || reply.EventName != MQTTCalibrationEventEnum.Event_GetData
-                || reply.Data is not JObject data || !TryReadPositiveInt(data["MasterId"], out int id)) return;
-            int type = TryReadPositiveInt(data["MasterResultType"], out int reported) ? reported : (int)ViewResultAlgType.Calibration;
+            if (!reply.TryGetPersistedResult(out int id, out int? type)) return;
             ResultMessageBus.Default.PublishPersisted(ResultRoutes.Calibration, ResultKinds.Image, DeviceCode,
-                reply.EventName, serialNumber, string.Empty, reply.ZIndex, id, type, databaseEndpoint: endpoint, sourceDevice: owner);
+                MQTTCalibrationEventEnum.Event_GetData, serialNumber, string.Empty, reply.ZIndex, id,
+                type is > 0 ? type.Value : (int)ViewResultAlgType.Calibration, databaseEndpoint: endpoint, sourceDevice: owner);
         }
 
         private static bool AcceptsCalibrationReply(MsgReturn reply, string deviceCode, string serialNumber)
@@ -82,10 +81,8 @@ namespace ColorVision.Engine.Services.Devices.Calibration
 
             bool matchesEvent = string.Equals(reply.EventName, MQTTCalibrationEventEnum.Event_GetData, StringComparison.Ordinal);
             if (reply.Code != 0) return matchesEvent || string.IsNullOrEmpty(reply.EventName);
-            return matchesEvent && reply.Data is JObject data && TryReadPositiveInt(data["MasterId"], out _);
+            return matchesEvent && reply.TryGetPersistedResult(out _, out _);
         }
-
-        private static bool TryReadPositiveInt(JToken? token, out int value) => MsgReturn.TryReadInteger(token, out value) && value > 0;
 
         public MsgRecord CacheClear()
         {

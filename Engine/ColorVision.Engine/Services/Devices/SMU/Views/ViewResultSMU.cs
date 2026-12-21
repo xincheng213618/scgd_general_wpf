@@ -1,5 +1,6 @@
 ﻿using ColorVision.Common.MVVM;
 using ColorVision.Engine.Services.Devices.SMU.Dao;
+using ColorVision.Engine.Services.Results;
 using Newtonsoft.Json;
 using System;
 using System.Collections.ObjectModel;
@@ -8,8 +9,11 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
 {
     public class ViewResultSMU : ViewModelBase
     {
-        public ViewResultSMU(SmuScanModel item)
+        public ViewResultSMU(SmuScanModel item) : this(item, null) { }
+
+        internal ViewResultSMU(SmuScanModel item, string? failure)
         {
+            Failure = failure ?? MeasurementFailure.Describe(item.ResultCode);
             LocalDetails = item.LocalDetails;
             Type = "Scan";
             Id = item.Id;
@@ -23,6 +27,7 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
             LimitEnd = item.SrcEnd??0;
             ProtectionLimit = item.LimitValue;
 
+            if (Failure != null) return;
             VList = SmuScanModel.ReadValues(item.VResult);
             IList = SmuScanModel.ReadValues(item.IResult);
             if (VList != null && IList != null)
@@ -41,8 +46,11 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
         /// Unlike SmuScanModel (which has arrays of V/I data), SMUResultModel contains only one VI point.
         /// VList and IList arrays are sized to 1 element to match the single measurement point.
         /// </summary>
-        public ViewResultSMU(SMUResultModel item)
+        public ViewResultSMU(SMUResultModel item) : this(item, null) { }
+
+        internal ViewResultSMU(SMUResultModel item, string? failure)
         {
+            Failure = failure ?? MeasurementFailure.Describe(item.ResultCode);
             LocalDetails = item.LocalDetails;
             Type = "GetData";
             Id = item.Id;
@@ -54,6 +62,7 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
             LimitStart = item.SrcValue ?? 0;
             LimitEnd = item.LimitValue ?? 0;
             ProtectionLimit = item.LimitValue;
+            if (Failure != null) return;
             VResult = item.VResult ?? 0;
             IResult = item.IResult ?? 0;
             // For single-point measurement (SMUResultModel), use actual VResult/IResult as the single data point
@@ -85,6 +94,9 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
 
         public string Type { get; set; }
 
+        [JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+        public string? Failure { get; }
+
         public string? LocalDetails { get; private set; }
         private Local.LocalSmuSettings? localSettings;
         private void ApplyLocalDetails()
@@ -107,8 +119,8 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
         public double VResult { get; set; }
         public double IResult { get; set; }
 
-        public double[] VList { get; set; }
-        public double[] IList { get; set; }
+        public double[] VList { get; set; } = [];
+        public double[] IList { get; set; } = [];
 
         public int IdShow { get; set; }
 

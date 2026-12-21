@@ -120,7 +120,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 void OnTerminal(MsgRecordState state)
                 {
                     record.TerminalStateCommitted -= OnTerminal;
-                    if (state == MsgRecordState.Success && endpoint != null && OwnsCapture(beforeDispatch: false))
+                    if (state is MsgRecordState.Success or MsgRecordState.Fail && endpoint?.IsCurrent == true && OwnsCapture(beforeDispatch: false))
                         PublishCaptureResult(record.MsgReturn, endpoint, serialNumber);
                 }
             }
@@ -128,12 +128,10 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void PublishCaptureResult(MsgReturn reply, MySqlConnectedEndpoint endpoint, string? serialNumber = null)
         {
-            if (!reply.HasCode || reply.Code != 0 || reply.Data is not JObject data
-                || !MsgReturn.TryReadInteger(data["MasterId"], out int id) || id <= 0) return;
-            int type = MsgReturn.TryReadInteger(data["MasterResultType"], out int reported) ? reported : CameraImageResultType;
+            if (!reply.TryGetPersistedResult(out int id, out int? type)) return;
             ResultMessageBus.Default.PublishPersisted(ResultRoutes.Camera, ResultKinds.Image, DeviceCode, CaptureEvent,
                 string.IsNullOrWhiteSpace(serialNumber) ? reply.SerialNumber : serialNumber, string.Empty, reply.ZIndex,
-                id, type, databaseEndpoint: endpoint, sourceDevice: Device, sourceService: this);
+                id, type ?? CameraImageResultType, databaseEndpoint: endpoint, sourceDevice: Device, sourceService: this);
         }
 
         public override void Dispose()
@@ -319,8 +317,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         private void MQTTCamera_MsgReturnChanged(MsgReturn msg)
         {
-            if (msg.Code != 0 || (Config.Code != null && msg.DeviceCode != Config.Code)) return;
-            if (msg.EventName == "GetAutoExpTime" && !Device.RoutesLocally) QueueAutoExposureResult((object?)msg.Data);
+            if (Config.Code != null && msg.DeviceCode != Config.Code) return;
+            if (msg.EventName == "GetAutoExpTime" && msg.Code == 0 && !Device.RoutesLocally) QueueAutoExposureResult((object?)msg.Data);
             else if (msg.EventName == CaptureEvent && CanPresentFeedback(Device, serviceOnly: true)
                 && Device.ResultDatabaseEndpoint is { IsCurrent: true } endpoint)
                 PublishCaptureResult(msg, endpoint);

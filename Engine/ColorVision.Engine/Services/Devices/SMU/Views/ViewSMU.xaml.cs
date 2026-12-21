@@ -172,6 +172,7 @@ namespace ColorVision.Engine.Services.Devices.SMU.Views
             SelectionCaption.Text = result == null ? EngineLocalization.Get("选择一条记录查看测量详情") :
                 EngineLocalization.Format($"{result.ResultKindDisplay} · 通道 {result.ChannelType} · {result.SourceModeDisplay} · {time} · 用时 {result.TotalTime?.ToString() ?? "—"} ms");
             PointExplanation.Text = result == null ? EngineLocalization.Get("单点测量直接显示读数；扫描结果显示 I–V 特性。") :
+                result.Failure != null ? result.Failure :
                 result.ResultKind == "脉冲" ? EngineLocalization.Get("当前显示脉冲采样读数；不代表示波器采集的完整时域波形。") :
                 result.Type == "Scan" ? EngineLocalization.Get("本次扫描少于两个点，直接显示读数。") : EngineLocalization.Get("单点测量 · 上方为本次实测值，下方可查看和比较历史读数。");
             SettingsCaption.Text = result == null ? string.Empty : EngineLocalization.Format($"源设置：{result.SourceDescription}   ·   {result.ProtectionDisplay}");

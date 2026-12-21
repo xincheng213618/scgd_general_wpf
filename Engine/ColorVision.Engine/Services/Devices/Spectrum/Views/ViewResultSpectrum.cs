@@ -3,6 +3,7 @@
 using ColorVision.Common.MVVM;
 using LocalizedText = global::ColorVision.Engine.EngineLocalization;
 using ColorVision.Engine.Services.Devices.Spectrum.Dao;
+using ColorVision.Engine.Services.Results;
 using cvColorVision;
 using Newtonsoft.Json;
 using ScottPlot.Plottables;
@@ -49,6 +50,9 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
         public DateTime? CreateTime { get; set; } = DateTime.Now;
         public string? Batch { get; set; }
         public int? BatchID { get; set; }
+
+        [Browsable(false), JsonIgnore, System.Text.Json.Serialization.JsonIgnore]
+        public string? Failure { get; private set; }
 
         // The history grid and the chart use the original samples. Only IVL and older
         // consumers need one object for each displayed wavelength.
@@ -240,7 +244,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
         public SpectrumColorRenderingResult ColorRendering { get; private set; } = new();
         [Browsable(false), JsonIgnore]
         public double?[] RenderingIndices { get; private set; } = new double?[15];
-        public string RenderingStatusText => HistoryDetailError ?? (NeedsHistoryDetails
+        public string RenderingStatusText => Failure ?? HistoryDetailError ?? (NeedsHistoryDetails
             ? LocalizedText.Get("等待加载光谱")
             : LocalizedText.Get(ColorRendering.Status switch
         {
@@ -340,10 +344,28 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
         internal bool NeedsHistoryDetails { get; private set; }
         internal string? HistoryDetailError { get; private set; }
 
-        internal static ViewResultSpectrum CreateHistorySummary(SpectumResultEntity item, double? minimumLuminance)
+        internal static ViewResultSpectrum CreateHistoryRow(SpectumResultEntity item, double? minimumLuminance,
+            SpectrumMeasurementFileRoots? fileRoots, string? failure = null)
         {
-            var result = new ViewResultSpectrum { NeedsHistoryDetails = true, Blue = "…", fPL = [] };
+            if (failure == null && item.ResultCode is null or 0)
+                return new ViewResultSpectrum(item, minimumLuminance, fileRoots);
+
+            return CreateHistorySummary(item, minimumLuminance, failure);
+        }
+
+        internal static ViewResultSpectrum CreateHistorySummary(SpectumResultEntity item, double? minimumLuminance, string? failure = null)
+        {
+            var result = new ViewResultSpectrum { Blue = "…", fPL = [] };
             result.SetStoredValues(item);
+            result.Failure = failure ?? MeasurementFailure.Describe(item.ResultCode);
+            if (result.Failure != null)
+            {
+                // Failed acquisitions can have a master row without usable samples or a spectrum file.
+                result.fRi = [];
+                result.Blue = result.IP = result.Lv = "—";
+                return result;
+            }
+            result.NeedsHistoryDetails = true;
             result.SetPhotometry(minimumLuminance);
             result.ComputeExcitationPurity();
             return result;

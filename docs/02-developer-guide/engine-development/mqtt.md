@@ -4,7 +4,7 @@ knowledge_type: "guide"
 status: "current"
 summary: "Engine MQTT 的连接与订阅、异步发送、请求状态、迟到回包和 MsgID 复用限制；区分 Flow 客户端池与设备命令链。"
 aliases: ["MQTT请求发出为什么没有结果","MQTTControl","MQTTServiceBase","MsgRecord","MsgID","MsgReturnReceived","MQTTClientPool","MQTT迟到回包","MQTT消息超时","SubscribeCache"]
-code_paths: ["Engine/ColorVision.Engine/MQTT/MQTTControl.cs","Engine/ColorVision.Engine/MQTT/MqttInitializer.cs","Engine/ColorVision.Engine/Services/Devices/MQTTDeviceService.cs","Engine/FlowEngineLib/MQTTHelper.cs","Engine/ColorVision.Engine/Services/Core/MQTTServiceBase.cs","Engine/ColorVision.Engine/Messages/MsgRecordDataBaseHelper.cs","Engine/FlowEngineLib/MQTTClientPool.cs"]
+code_paths: ["Engine/ColorVision.Engine/MQTT/MQTTControl.cs","Engine/ColorVision.Engine/MQTT/MqttInitializer.cs","Engine/ColorVision.Engine/Services/Devices/MQTTDeviceService.cs","Engine/FlowEngineLib/MQTTHelper.cs","Engine/ColorVision.Engine/Services/Core/MQTTServiceBase.cs","Engine/ColorVision.Engine/Messages/MsgReturn.cs","Engine/ColorVision.Engine/Services/Results/MeasurementFailure.cs","Engine/ColorVision.Engine/Messages/MsgRecordDataBaseHelper.cs","Engine/FlowEngineLib/MQTTClientPool.cs"]
 related: ["engine.index","engine.devices","engine.rc-registration","flow.runtime"]
 ---
 
@@ -49,7 +49,9 @@ Engine 不读取旧 MQTT 设置段，历史地址、端口和凭据不影响连�
 | `Code == 102` | 中间回包交给设备处理器，命令继续按原定时限等待最终结果 |
 | `Timeout` | 本地计时到期并移除等待记录；不发送取消命令，也不停止远端已开始的动作 |
 
-等待中的固定路由回执仅交给对应命令。当前主题的其他回包进入 `MsgReturnReceived`。光谱、相机、校正、源表和算法收到本设备的成功结果通知后，按正数 `MasterId` 查接收时的结果库并显示。旧 Flow 不再额外推送同一条持久化结果。命令结束后再次投递的成功回包按新通知处理。
+相机取图、校正、算法计算、源表和光谱测量的最终回包带正整数 `Data.MasterId` 时，客户端按 ID 查库，成功和失败记录都进入本设备的结果列表。失败命令仍为 `Fail`，失败记录不更新源表读数或光谱积分时间。`Code=102` 表示进行中，连续光谱和 EQE 推送可用它携带单次采样。
+
+等待中的固定路由回执仅交给对应命令，使用提交时的结果库。当前主题的其他回包进入 `MsgReturnReceived`，使用接收时的结果库。命令结束后再次投递的回包按新通知处理。旧 Flow 不再额外推送同一条持久化结果。
 
 重试应使用新的 `MsgID`，并先确认设备是否允许重复执行。若调用者复用旧 ID，新请求可能被旧的迟到响应匹配；超时清理没有提供防重放或业务幂等保证。同一 ID 的并发请求还会与计时器字典键冲突。
 

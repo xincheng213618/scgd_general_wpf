@@ -657,7 +657,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             {
                 cancellation.ThrowIfCancellationRequested();
                 if (!target.Endpoint.IsCurrent) throw new InvalidOperationException(EngineLocalization.Get(HistorySourceChanged));
-                yield return new ViewResultSpectrum(row, minimumLuminance, target.GetFileRoots(row.DeviceCode));
+                yield return ViewResultSpectrum.CreateHistoryRow(row, minimumLuminance, target.GetFileRoots(row.DeviceCode));
             }
         }
 

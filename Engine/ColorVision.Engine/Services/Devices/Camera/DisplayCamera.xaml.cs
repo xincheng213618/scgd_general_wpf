@@ -1288,7 +1288,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
             {
                 if (!ownsFeedback()) return;
                 Func<Task>? refresh = null;
-                try { refresh = prepareHistoryRefresh(); }
+                // A matched result is already being fetched by ID. Only unconfirmed captures need a history query.
+                try
+                {
+                    if (record.MsgReturn?.TryGetPersistedResult(out _, out _) != true) refresh = prepareHistoryRefresh();
+                }
                 catch (Exception error) { logger.Warn("Unable to prepare camera history refresh.", error); }
 
                 if (state == MsgRecordState.Timeout && ownsFeedback())

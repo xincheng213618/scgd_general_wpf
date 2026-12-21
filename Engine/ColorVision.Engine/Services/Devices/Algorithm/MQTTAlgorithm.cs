@@ -52,7 +52,9 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
                 acceptsReply: reply => reply.MatchesRequest(route.DeviceCode, eventName, serialNumber) && reply.HasValidOptionalMasterId());
             record.BeforeWorkerCompletion(state =>
             {
-                if (state == MsgRecordState.Success && endpoint?.IsCurrent == true && OwnsRequest(beforeDispatch: false))
+                // The service can persist a diagnostic row even when the calculation fails.
+                if (state is MsgRecordState.Success or MsgRecordState.Fail
+                    && endpoint?.IsCurrent == true && OwnsRequest(beforeDispatch: false))
                     PublishResult(record.MsgReturn, endpoint, eventName, serialNumber);
             });
             return record;
@@ -60,12 +62,10 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
 
         private void PublishResult(MsgReturn reply, MySqlConnectedEndpoint endpoint, string eventName, string serialNumber)
         {
-            if (!reply.HasCode || reply.Code != 0 || reply.Data is not JObject data
-                || !MsgReturn.TryReadInteger(data["MasterId"], out int id) || id <= 0) return;
-            int type = MsgReturn.TryReadInteger(data["MasterResultType"], out int reported) ? reported : (int)ViewResultAlgType.None;
+            if (!reply.TryGetPersistedResult(out int id, out int? type)) return;
             ResultMessageBus.Default.PublishPersisted(ResultRoutes.Algorithm, ResultKinds.Algorithm, DeviceCode,
                 eventName, string.IsNullOrWhiteSpace(serialNumber) ? reply.SerialNumber : serialNumber, string.Empty,
-                reply.ZIndex, id, type, databaseEndpoint: endpoint, sourceDevice: owner);
+                reply.ZIndex, id, type ?? (int)ViewResultAlgType.None, databaseEndpoint: endpoint, sourceDevice: owner);
         }
 
         // The manual templates submit the image and template together. Service control commands have a separate payload.

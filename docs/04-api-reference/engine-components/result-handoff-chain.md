@@ -30,7 +30,8 @@ related: ["engine.index","engine.mqtt","engine.devices","ui.image-editor","algor
 
 | 入口 | 接受与加载条件 |
 | --- | --- |
-| 远端回包 | 设备收到本设备的 `Code=0` 和正数 `Data.MasterId` 后通知视图。手动命令使用提交时的结果库，其他通知使用接收时的结果库 |
+| 手动计算回包 | 匹配本次请求的最终回包带正整数 `Data.MasterId` 时，按提交时的结果库回查。失败命令仍为 `Fail`，列表显示已入库的失败记录和原因 |
+| 其他远端通知 | 本设备的成功或失败回包带正整数 `Data.MasterId` 时，按接收时的结果库回查。忽略 `Code=102` 进度通知 |
 | 本地结果消息 | ResultKind 为 `algorithm`。Route 为 `local-flow` 时跨算法页显示，Route 为 `algorithm` 时要求设备 Code 精确匹配。视图按通知携带的数据库与 MasterId 查询主表 |
 | 工具栏 **查询** | 按主表 ID 降序取最近 50 条，覆盖当前数据库的所有设备和批次 |
 | **高级查询** | 打开主结果表的通用查询窗口；按用户条件和查询数量完整加载，与实时消息筛选分开，不受实时结果保留上限限制 |

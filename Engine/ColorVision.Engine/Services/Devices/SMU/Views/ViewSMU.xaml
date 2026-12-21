@@ -180,6 +180,11 @@
                                 </Style>
                             </GridView.ColumnHeaderContainerStyle>
                             <GridViewColumn Header="{i18n:EngineLang Key='时间'}" Width="153" DisplayMemberBinding="{Binding CreateTime, StringFormat=yyyy-MM-dd HH:mm:ss}"/>
+                            <GridViewColumn Header="{i18n:EngineLang Key='结果'}" Width="100">
+                                <GridViewColumn.CellTemplate>
+                                    <DataTemplate><TextBlock Text="{Binding Failure, TargetNullValue=—}" ToolTip="{Binding Failure}" TextTrimming="CharacterEllipsis"/></DataTemplate>
+                                </GridViewColumn.CellTemplate>
+                            </GridViewColumn>
                             <GridViewColumn Header="{i18n:EngineLang Key='类型'}" Width="90" DisplayMemberBinding="{Binding ResultKindDisplay}"/>
                             <GridViewColumn Header="{i18n:EngineLang Key='通道'}" Width="48" DisplayMemberBinding="{Binding ChannelType}"/>
                             <GridViewColumn Header="{i18n:EngineLang Key='源模式'}" Width="110" DisplayMemberBinding="{Binding SourceModeDisplay}"/>

@@ -102,7 +102,7 @@ NaN/Infinity、零 CIE y、XYZ 换算溢出、采集/导入中的非法峰值 AD
 | 路径 | 输入和执行条件 | 输出与完成边界 |
 | --- | --- | --- |
 | 本地 `LocalFileCalibrationService.Calibrate` | 需要关联的 `DeviceCamera`、可解析的校准文件；曝光必须有限且大于 0；加载后必须含 RAW | 执行本地校正，写结果文件，再直接把结果模型交给视图；数据库保存是后续可失败步骤 |
-| MQTT `MQTTCalibration.Calibration` | 发送服务可访问的 `ImgFileName`、`FileType`、`TemplateParam.ID/Name`，以及 `DeviceParam.exp=[R,G,B]`、`gain=1` | 本次请求收到匹配的成功回执后，按 `MasterId` 从提交时的数据库查询图像结果 |
+| MQTT `MQTTCalibration.Calibration` | 发送服务可访问的 `ImgFileName`、`FileType`、`TemplateParam.ID/Name`，以及 `DeviceParam.exp=[R,G,B]`、`gain=1` | 本次请求收到匹配的最终回执后，按正数 `MasterId` 从提交时的数据库查询图像结果 |
 
 本地入口支持能加载为 RAW 的 CVRAW、TIFF 或普通位图；当前文件服务对不含 RAW 的 CVCIE 输入会报错并提示切换 MQTT，不自动回退。仅有物理相机条目也不足以启用本地校正，还须有 `PhyCamera.DeviceCamera` 和有效本地校准资源。选择本地后端时，显示入口不以 MQTT 设备已打开为前提；这不免除本地文件和运行库依赖。
 
@@ -122,7 +122,7 @@ MQTT 请求传递文件名或路径。服务端须能访问相应文件，即使
 
 启动时有设备可用的已验证 MySQL 连接，才尝试入库。查找或新建批次与写入图像结果在同一事务内完成，提交后才填写结果 ID。离线启动、批次编号重复或入库失败时，生成的 CVRAW 仍可直接打开。入库失败会记日志。结果视图直接使用生成文件，历史重开仍需核对入库记录和文件存续。
 
-`ViewCalibration` 从 `ResultMessageBus` 接收校正图像通知。本设备的 `Calibration` 成功回包带正数 `MasterId` 即可显示。手动命令使用提交时的结果库，旧 Flow 和外部通知使用接收时的结果库。视图核对设备 Code 和数据库连接。若未显示图像，请检查回执、对应库的记录和 `FileUrl`。
+`ViewCalibration` 从 `ResultMessageBus` 接收校正图像通知。本设备的 `Calibration` 成功或失败回包带正数 `MasterId` 时，列表显示对应记录，失败时即使没有图像也能查看结果信息。手动命令使用提交时的结果库，旧 Flow 和外部通知使用接收时的结果库。视图核对设备 Code 和数据库连接。若未显示图像，请检查回执、对应库的记录和 `FileUrl`。
 
 公共 MQTT 消息追踪的 `Success` 只对应匹配请求的 `Code=0`；它不会等待数据库查询和图像加载。不要用按钮完成、消息回包或列表已有旧项互相替代本次结果验收。
 

@@ -7,6 +7,7 @@ using ColorVision.Engine.Services.Devices.Spectrum.Dao;
 using ColorVision.Engine.Services.Devices.Spectrum.Local;
 using ColorVision.Engine.Services.Devices.Spectrum.Views;
 using ColorVision.Engine.Services.RC;
+using ColorVision.Engine.Services.Results;
 using MQTTMessageLib;
 using MQTTMessageLib.Spectrum;
 using Newtonsoft.Json;
@@ -147,17 +148,18 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 {
                     record.TerminalStateCommitted -= PresentMeasurement;
                     owner.SpectrumBackend.EndServiceCommand();
-                    if (state != MsgRecordState.Success || record.MsgReturn is not { HasCode: true, Code: 0 } reply) return;
+                    if (record.MsgReturn is not { IsFinal: true } reply) return;
 
                     bool OwnsResult() => OwnsSource(beforeDispatch: false);
-                    if (resultCapture != null) resultCapture.OwnsRemoteSource = OwnsResult;
+                    if (state == MsgRecordState.Success && resultCapture != null) resultCapture.OwnsRemoteSource = OwnsResult;
                     if (endpoint == null || reply.Data is not JObject data || ReadServiceResultId(data) is not int masterId) return;
 
                     // A measurement consumer and the live view share this reply's database read.
-                    if (resultCapture != null)
+                    if (state == MsgRecordState.Success && resultCapture != null)
                         resultCapture.RemoteLookup = new(() => Task.Run(() => OwnsResult() ? LookupResult(endpoint, masterId) : null));
                     if (OwnsResult())
-                        EnqueueResult(new(owner, eventName, masterId, null, endpoint, OwnsResult, resultCapture?.RemoteLookup, owner.CaptureSpectrumMeasurementFileRoots()));
+                        EnqueueResult(new(owner, eventName, masterId, null, endpoint, OwnsResult, resultCapture?.RemoteLookup,
+                            owner.CaptureSpectrumMeasurementFileRoots(), MeasurementFailure.Describe(reply.Code, reply.Message)));
                 }
             }
         }
@@ -259,8 +261,9 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                         ? await lookup.Value.ConfigureAwait(false) : LookupResult(notice.Endpoint!, notice.MasterId);
                     if (model == null || !MatchesResultDevice(model, notice.Owner.Code)) continue;
                     log.Info($"{notice.EventName} MasterId:{model.Id}");
-                    await PresentResultAsync(notice, () => new ViewResultSpectrum(model, ViewResultSpectrum.GetMinimumLuminance(), notice.FileRoots),
-                        model.IntTime ?? 0).ConfigureAwait(false);
+                    string? failure = notice.Failure ?? MeasurementFailure.Describe(model.ResultCode);
+                    await PresentResultAsync(notice, () => ViewResultSpectrum.CreateHistoryRow(model, ViewResultSpectrum.GetMinimumLuminance(), notice.FileRoots, failure),
+                        failure == null ? model.IntTime ?? 0 : null).ConfigureAwait(false);
                 }
                 catch (Exception error)
                 {
@@ -299,27 +302,30 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
         private readonly record struct ResultNotice(DeviceSpectrum Owner, string EventName, int MasterId, SpectrumData? InlineResult,
             MySqlConnectedEndpoint? Endpoint, Func<bool>? OwnsSource = null, Lazy<Task<SpectumResultEntity?>>? Lookup = null,
-            SpectrumMeasurementFileRoots? FileRoots = null);
+            SpectrumMeasurementFileRoots? FileRoots = null, string? Failure = null);
 
         private void ReceiveRemoteNotification(MsgReturn reply)
         {
             DeviceSpectrum owner = Device;
-            if (!CanPresentRemoteResult(owner) || (Config.Code != null && reply.DeviceCode != Config.Code) || reply.Code is not (0 or 102)) return;
+            if (!CanPresentRemoteResult(owner) || (Config.Code != null && reply.DeviceCode != Config.Code) || !reply.HasCode) return;
 
             try
             {
+                // Continuous acquisition also reports individual samples with the progress code.
+                bool failed = reply.IsFinal && reply.Code != 0;
                 switch (reply.EventName)
                 {
-                    case "GetData" or "EQE.GetData" when reply.HasCode && reply.Code == 0:
-                    case "GetDataAuto" or "EQE.GetDataAuto" when ServiceConfig.Instance.RegistrationCenterVersion > LastInlineResultVersion:
-                        if (owner.ResultDatabaseEndpoint is { IsCurrent: true } endpoint && reply.Data is JObject data && ReadServiceResultId(data) is int id)
-                            EnqueueResult(new(owner, reply.EventName, id, null, endpoint, FileRoots: owner.CaptureSpectrumMeasurementFileRoots()));
-                        break;
-                    case "GetDataAuto" or "EQE.GetDataAuto":
+                    case "GetDataAuto" or "EQE.GetDataAuto" when !failed && ServiceConfig.Instance.RegistrationCenterVersion <= LastInlineResultVersion:
                         if (reply.Data is JObject inlineData && inlineData.ToObject<SpectrumData>() is { } inlineResult)
                             EnqueueResult(new(owner, reply.EventName, 0, inlineResult, null));
                         break;
-                    case "GetParam":
+                    case "GetData" or "EQE.GetData" when reply.IsFinal:
+                    case "GetDataAuto" or "EQE.GetDataAuto":
+                        if (owner.ResultDatabaseEndpoint is { IsCurrent: true } endpoint && reply.Data is JObject data && ReadServiceResultId(data) is int id)
+                            EnqueueResult(new(owner, reply.EventName, id, null, endpoint, FileRoots: owner.CaptureSpectrumMeasurementFileRoots(),
+                                Failure: failed ? MeasurementFailure.Describe(reply.Code, reply.Message) : null));
+                        break;
+                    case "GetParam" when !failed:
                         AutoIntTimeParam? parameters = JsonConvert.DeserializeObject<AutoIntTimeParam>(JsonConvert.SerializeObject(reply.Data));
                         if (parameters != null)
                         {

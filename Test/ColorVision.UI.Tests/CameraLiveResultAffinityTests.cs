@@ -19,14 +19,16 @@ public sealed partial class CameraResultSelectionTests
     private const string FixtureCameraCode = "offline-camera-result-selection";
 
     [Fact]
-    public async Task ManualCaptureOnlyPublishesASuccessfulImage()
+    public async Task CaptureShowsPersistedFailuresAndSkipsProgressOrMissingIds()
     {
         const int masterId = 1;
         bool opened = false;
         var endpoint = new MySqlConnectedEndpoint(_ => true, () =>
         {
             Volatile.Write(ref opened, true);
-            return CreateResultDatabase(FixtureCameraCode, 2, "capture");
+            var db = CreateResultDatabase(FixtureCameraCode, 3, "capture");
+            db.Updateable<MeasureResultImgModel>().SetColumns(row => row.ResultCode == -1).Where(row => row.Id > 1).ExecuteCommand();
+            return db;
         });
         var transport = DispatchProxy.Create<IMqttClient, SpectrumNdSelectionTests.CalibrationMqttClient>();
         var client = (SpectrumNdSelectionTests.CalibrationMqttClient)(object)transport;
@@ -43,7 +45,7 @@ public sealed partial class CameraResultSelectionTests
             await ReplyCameraCaptureAsync(fixture, client, newCapture, masterId, deviceCode: "other-camera");
             await ReplyCameraCaptureAsync(fixture, client, newCapture, masterId, code: 102, messageId: "external-camera-progress");
             Assert.Equal(MsgRecordState.Sended, newCapture.MsgRecordState);
-            await ReplyCameraCaptureAsync(fixture, client, failedCapture, masterId, code: -1);
+            await ReplyCameraCaptureAsync(fixture, client, failedCapture, 0, code: -1);
             Assert.Equal(MsgRecordState.Fail, await failedCapture.WorkerCompletion!.WaitAsync(Deadline));
             await PublishAndWaitForMarkerAsync(fixture, 91);
 
@@ -60,6 +62,30 @@ public sealed partial class CameraResultSelectionTests
             Assert.Same(fixture.Device, notice.SourceDevice);
             Assert.Same(fixture.Device.DService, notice.SourceService);
             WpfTestHost.Invoke(() => Assert.Equal("capture-1", Assert.Single(fixture.View.ViewResults, row => row.Id == masterId).ResultMsg));
+
+            MsgRecord diagnostic = await SendCameraCaptureAsync(fixture, client);
+            var prompted = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            WpfTestHost.Invoke(() => DisplayCamera.TrackRemoteCaptureFailure(fixture.Device.DService, diagnostic, () => true,
+                () => fixture.View.PrepareCaptureHistoryRefresh(endpoint, () => true), _ => { }, (_, _) =>
+                {
+                    prompted.TrySetResult();
+                    return Task.CompletedTask;
+                }));
+            await ReplyCameraCaptureAsync(fixture, client, diagnostic, 2, code: -1);
+            Assert.Equal(MsgRecordState.Fail, await diagnostic.WorkerCompletion!.WaitAsync(Deadline));
+            await prompted.Task.WaitAsync(Deadline);
+            await PublishAndWaitForMarkerAsync(fixture, 93);
+            WpfTestHost.Invoke(() =>
+            {
+                var row = Assert.Single(fixture.View.ViewResults, result => result.Id == 2);
+                Assert.Equal(-1, row.ResultCode);
+                Assert.Equal("capture-2", row.ResultMsg);
+                Assert.DoesNotContain(fixture.View.ViewResults, result => result.Id == 3);
+            });
+
+            await ReplyCameraCaptureAsync(fixture, client, diagnostic, 3, code: -1, messageId: "external-camera-failure");
+            await PublishAndWaitForMarkerAsync(fixture, 94);
+            WpfTestHost.Invoke(() => Assert.Equal(-1, Assert.Single(fixture.View.ViewResults, result => result.Id == 3).ResultCode));
         }
         finally
         {
