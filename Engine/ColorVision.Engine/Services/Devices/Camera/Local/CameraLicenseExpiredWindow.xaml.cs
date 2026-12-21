@@ -1,8 +1,10 @@
+using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Themes;
 using QRCoder;
 using QRCoder.Xaml;
 using System;
 using System.Globalization;
+using System.Linq;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Automation;
@@ -58,6 +60,7 @@ internal partial class CameraLicenseExpiredWindow : Window
     {
         if (displayedExpiry == expiry) return;
         displayedExpiry = expiry;
+        Heading.Text = expiry.Title;
         CameraInfo.Visibility = string.IsNullOrWhiteSpace(expiry.DeviceName) && string.IsNullOrWhiteSpace(expiry.CameraModel)
             ? Visibility.Collapsed : Visibility.Visible;
         NameValue.Text = string.IsNullOrWhiteSpace(expiry.DeviceName) ? "—" : expiry.DeviceName;
@@ -69,6 +72,20 @@ internal partial class CameraLicenseExpiredWindow : Window
         ExpiryValue.Text = hasStart
             ? FormattableString.Invariant($"{expiry.CreateDate:yyyy-MM-dd}  –  {expiry.ExpiryDate:yyyy-MM-dd HH:mm:ss}")
             : expiry.ExpiryDate.ToString("yyyy-MM-dd HH:mm:ss", CultureInfo.InvariantCulture);
+    }
+
+    internal void OpenManager()
+    {
+        if (OwnedWindows.OfType<PhyCameraManagerWindow>().FirstOrDefault() is { } current)
+        {
+            if (current.WindowState == WindowState.Minimized) current.WindowState = WindowState.Normal;
+            current.SelectRequestedCamera();
+            current.Activate();
+            return;
+        }
+
+        // Keep the displayed SN across device rebindings and avoid an SDK scan during a measurement.
+        new PhyCameraManagerWindow(CameraCode ?? string.Empty) { Owner = this, AutoRefreshCameraStatus = false }.Show();
     }
 
     internal void Emphasize(CameraLicenseExpiry expiry)

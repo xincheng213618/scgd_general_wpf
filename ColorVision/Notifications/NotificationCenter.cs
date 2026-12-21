@@ -1,0 +1,136 @@
+using ColorVision.Common.MVVM;
+using ColorVision.Engine.Services.Devices.Camera.Local;
+using ColorVision.Engine.Services.PhyCameras;
+using System;
+using System.Collections.Generic;
+using System.Collections.ObjectModel;
+using System.Collections.Specialized;
+using System.ComponentModel;
+using System.Linq;
+using System.Threading;
+using System.Windows.Threading;
+
+namespace ColorVision.Notifications;
+
+internal sealed record CameraLicenseNotification(CameraLicenseExpiry License, bool IsUnread)
+{
+    public string ExpiryText => NotificationText.Expiry(License.ExpiryDate);
+}
+
+internal sealed class NotificationCenter : ViewModelBase, IDisposable
+{
+    // A renewal or a transition from expiring to expired is a new message.
+    private readonly record struct Key(string Code, DateTime Expiry, bool Expired)
+    {
+        public Key(CameraLicenseExpiry license) : this(license.CameraCode!.ToUpperInvariant(), license.ExpiryDate, license.IsExpired) { }
+    }
+
+    private readonly HashSet<Key> read = [];
+    private readonly HashSet<Key> dismissed = [];
+    private readonly ObservableCollection<PhyCamera> cameras;
+    private readonly DispatcherTimer timer;
+    private readonly List<PhyCamera> observed = [];
+    private int refreshPending;
+    private bool disposed;
+
+    public IReadOnlyList<CameraLicenseNotification> Items { get; private set; } = [];
+    public int UnreadCount => Items.Count(item => item.IsUnread);
+    public string Badge => UnreadCount > 99 ? "99+" : UnreadCount.ToString(System.Globalization.CultureInfo.CurrentCulture);
+    public string BellText => UnreadCount == 0 ? NotificationText.Title : NotificationText.Unread(UnreadCount);
+    public string TotalCount => NotificationText.TotalCount(Items.Count);
+    public RelayCommand OpenCommand { get; }
+    public RelayCommand DismissCommand { get; }
+    public RelayCommand ClearAllCommand { get; }
+
+    internal NotificationCenter(ObservableCollection<PhyCamera> cameras)
+    {
+        this.cameras = cameras;
+        OpenCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is not CameraLicenseNotification item) return;
+            Refresh();
+            var current = Items.FirstOrDefault(entry => entry.License.ExpiryDate == item.License.ExpiryDate &&
+                string.Equals(entry.License.CameraCode, item.License.CameraCode, StringComparison.OrdinalIgnoreCase));
+            if (current == null) return;
+            current.License.ShowDetails();
+            if (read.Add(new Key(current.License))) Refresh();
+        });
+        DismissCommand = new RelayCommand(parameter =>
+        {
+            if (parameter is CameraLicenseNotification item && dismissed.Add(new Key(item.License))) Refresh();
+        });
+        ClearAllCommand = new RelayCommand(_ =>
+        {
+            foreach (var item in Items) dismissed.Add(new Key(item.License));
+            Refresh();
+        }, _ => Items.Count != 0);
+
+        // A workstation can run across the expiry time with the panel closed.
+        timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(1) };
+        timer.Tick += OnTick;
+        cameras.CollectionChanged += OnDirectoryChanged;
+        Refresh();
+        timer.Start();
+    }
+
+    private void OnTick(object sender, EventArgs e) => Refresh();
+
+    private void OnDirectoryChanged(object sender, NotifyCollectionChangedEventArgs e) => QueueRefresh();
+
+    private void OnCameraChanged(object sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(PhyCamera.CameraLicenseModel)) QueueRefresh();
+    }
+
+    private void QueueRefresh()
+    {
+        // Directory reloads and imports can replace many cameras or licenses in one batch.
+        if (Interlocked.Exchange(ref refreshPending, 1) != 0) return;
+        timer.Dispatcher.InvokeAsync(() =>
+        {
+            Interlocked.Exchange(ref refreshPending, 0);
+            Refresh();
+        }, DispatcherPriority.DataBind);
+    }
+
+    internal void Refresh()
+    {
+        if (disposed) return;
+        if (!observed.SequenceEqual(cameras))
+        {
+            foreach (var camera in observed) camera.PropertyChanged -= OnCameraChanged;
+            observed.Clear();
+            observed.AddRange(cameras);
+            foreach (var camera in observed) camera.PropertyChanged += OnCameraChanged;
+        }
+
+        DateTime now = DateTime.Now;
+        var active = cameras.Select(camera => CameraLicenseExpiry.GetReminder(camera, now))
+            .OfType<CameraLicenseExpiry>()
+            .OrderByDescending(license => license.IsExpired)
+            .ThenBy(license => license.ExpiryDate)
+            .DistinctBy(license => license.CameraCode, StringComparer.OrdinalIgnoreCase)
+            .ToDictionary(license => new Key(license));
+        read.IntersectWith(active.Keys);
+        dismissed.IntersectWith(active.Keys);
+        var items = active.Where(pair => !dismissed.Contains(pair.Key))
+            .Select(pair => new CameraLicenseNotification(pair.Value, !read.Contains(pair.Key))).ToArray();
+        if (Items.SequenceEqual(items)) return;
+        Items = items;
+        OnPropertyChanged(nameof(Items));
+        OnPropertyChanged(nameof(UnreadCount));
+        OnPropertyChanged(nameof(Badge));
+        OnPropertyChanged(nameof(BellText));
+        OnPropertyChanged(nameof(TotalCount));
+        ClearAllCommand.RaiseCanExecuteChanged();
+    }
+
+    public void Dispose()
+    {
+        disposed = true;
+        timer.Stop();
+        cameras.CollectionChanged -= OnDirectoryChanged;
+        foreach (var camera in observed) camera.PropertyChanged -= OnCameraChanged;
+        observed.Clear();
+    }
+}

@@ -1,3 +1,4 @@
+using System;
 using System.Globalization;
 using System.Resources;
 
@@ -9,7 +10,11 @@ internal static class NotificationText
         "ColorVision.Notifications.NotificationResources", typeof(NotificationText).Assembly);
 
     public static string Title => Get(nameof(Title));
-    public static string TotalCount => Get(nameof(TotalCount));
+    public static string TotalCount(int count) => string.Format(CultureInfo.CurrentCulture, Get(nameof(TotalCount)), count);
+    public static string Unread(int count) => string.Format(CultureInfo.CurrentCulture, Get(nameof(Unread)), count);
+    public static string Expiry(DateTime date) => string.Format(CultureInfo.CurrentCulture, Get(nameof(Expiry)), date);
+    public static string Dismiss => Get(nameof(Dismiss));
+    public static string Details => Get(nameof(Details));
     public static string ClearAll => Get(nameof(ClearAll));
     public static string Empty => Get(nameof(Empty));
 

@@ -8,7 +8,7 @@
         WindowStartupLocation="CenterOwner" ShowInTaskbar="False" ShowActivated="False"
         Background="{DynamicResource CV.Surface.Window}" Foreground="{DynamicResource CV.Text.Primary}"
         FocusManager.FocusedElement="{Binding ElementName=CloseButton}"
-        AutomationProperties.Name="{engine:EngineLang Camera_LicenseExpiredTitle}"
+        AutomationProperties.LabeledBy="{Binding ElementName=Heading}"
         FontSize="14" UseLayoutRounding="True" SnapsToDevicePixels="True">
     <Window.Resources>
         <ResourceDictionary>
@@ -35,7 +35,7 @@
                                    VerticalAlignment="Center" HorizontalAlignment="Center"/>
                     </Grid>
                     <StackPanel>
-                        <TextBlock Text="{engine:EngineLang Camera_LicenseExpiredTitle}" FontSize="22" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="Heading" FontSize="22" FontWeight="SemiBold"/>
                         <TextBlock x:Name="Guidance" Text="{engine:EngineLang Camera_LicenseRenewalHint}"
                                    Foreground="{DynamicResource CV.Text.Secondary}" Margin="0,5,0,0"/>
                     </StackPanel>

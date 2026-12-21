@@ -278,25 +278,13 @@ namespace ColorVision.Engine.Services.Devices.Camera
         private void ShowPhyCameraManager(Window? host)
         {
             AccessControl.Demand("physical-camera.manage", PermissionMode.Administrator, Code);
-            var alert = host as CameraLicenseExpiredWindow;
-            if (alert?.OwnedWindows.OfType<PhyCameraManagerWindow>().FirstOrDefault() is { } current)
+            if (host is CameraLicenseExpiredWindow alert)
             {
-                if (current.WindowState == WindowState.Minimized) current.WindowState = WindowState.Normal;
-                current.SelectRequestedCamera();
-                current.Activate();
+                alert.OpenManager();
                 return;
             }
 
-            // Keep the alert's original SN even if the logical device has since been rebound.
-            string? cameraCode = alert == null ? PhyCamera?.LicenseCameraCode : alert.CameraCode ?? string.Empty;
-            var manager = new PhyCameraManagerWindow(cameraCode)
-            {
-                Owner = host ?? Application.Current.GetActiveWindow(),
-                // Looking up an expired camera must not start another SDK scan during a measurement.
-                AutoRefreshCameraStatus = alert == null
-            };
-            if (alert == null) manager.ShowDialog();
-            else manager.Show();
+            new PhyCameraManagerWindow(PhyCamera?.LicenseCameraCode) { Owner = host ?? Application.Current.GetActiveWindow() }.ShowDialog();
         }
 
         [Browsable(false)]

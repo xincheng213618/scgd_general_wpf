@@ -22,14 +22,94 @@
                         Foreground="{DynamicResource CV.Accent.Primary}"
                         Margin="8,0,0,0"
                         Content="{x:Static local:NotificationText.ClearAll}"
-                        IsEnabled="False" />
-                <TextBlock Text="{x:Static local:NotificationText.TotalCount}"
+                        Command="{Binding ClearAllCommand}" />
+                <TextBlock Text="{Binding TotalCount}"
                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
             </DockPanel>
         </Border>
 
+        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+            <ItemsControl x:Name="Notifications" ItemsSource="{Binding Items}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate>
+                        <Border BorderBrush="{DynamicResource CV.Border.Weak}" BorderThickness="0,0,0,1">
+                            <Grid Margin="4">
+                                <Button Cursor="Hand" Background="Transparent" Foreground="{DynamicResource CV.Text.Primary}"
+                                        Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                        CommandParameter="{Binding}" AutomationProperties.Name="{Binding License.Title}"
+                                        AutomationProperties.HelpText="{Binding License.CameraCode}">
+                                    <Button.Template>
+                                        <ControlTemplate TargetType="Button">
+                                            <Border Background="{TemplateBinding Background}" Padding="8,9" CornerRadius="6">
+                                                <ContentPresenter/>
+                                            </Border>
+                                            <ControlTemplate.Triggers>
+                                                <Trigger Property="IsMouseOver" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource CV.Surface.WorkspaceHover}"/>
+                                                </Trigger>
+                                                <Trigger Property="IsPressed" Value="True">
+                                                    <Setter Property="Background" Value="{DynamicResource CV.Surface.WorkspacePressed}"/>
+                                                </Trigger>
+                                            </ControlTemplate.Triggers>
+                                        </ControlTemplate>
+                                    </Button.Template>
+                                    <DockPanel>
+                                        <TextBlock x:Name="Severity" DockPanel.Dock="Left" Margin="0,2,8,0" FontSize="16"
+                                                   FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE7BA;" Foreground="#DE9100"/>
+                                        <StackPanel>
+                                            <DockPanel Margin="0,0,24,6">
+                                                <Ellipse x:Name="Unread" Width="7" Height="7" DockPanel.Dock="Right" Margin="5,0"
+                                                         Fill="{DynamicResource CV.Accent.Primary}"/>
+                                                <TextBlock x:Name="Title" Text="{Binding License.Title}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                                            </DockPanel>
+                                            <TextBlock Text="{Binding License.CameraModel}" TextWrapping="Wrap"/>
+                                            <DockPanel Margin="0,3,0,0" FlowDirection="LeftToRight">
+                                                <TextBlock Text="SN" FontSize="12" Margin="0,0,6,0" Foreground="{DynamicResource CV.Text.Secondary}"/>
+                                                <TextBlock Text="{Binding License.CameraCode}" TextWrapping="Wrap"
+                                                           FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"/>
+                                            </DockPanel>
+                                            <TextBlock Text="{Binding ExpiryText}" TextWrapping="Wrap" Margin="0,3,0,0"
+                                                       Foreground="{DynamicResource CV.Text.Secondary}"/>
+                                            <TextBlock Text="{x:Static local:NotificationText.Details}" Margin="0,7,0,0"
+                                                       TextWrapping="Wrap" Foreground="{DynamicResource CV.Accent.Primary}"/>
+                                        </StackPanel>
+                                    </DockPanel>
+                                </Button>
+                                <Button HorizontalAlignment="Right" VerticalAlignment="Top" Margin="0,4,0,0"
+                                        Style="{DynamicResource PanelIconButtonStyle}" Background="Transparent" BorderBrush="Transparent"
+                                        Content="&#xE711;" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="11"
+                                        Foreground="{DynamicResource CV.Text.WorkspaceMuted}" Focusable="True"
+                                        ToolTip="{x:Static local:NotificationText.Dismiss}" AutomationProperties.Name="{x:Static local:NotificationText.Dismiss}"
+                                        Command="{Binding DataContext.DismissCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
+                                        CommandParameter="{Binding}"/>
+                            </Grid>
+                        </Border>
+                        <DataTemplate.Triggers>
+                            <DataTrigger Binding="{Binding License.IsExpired}" Value="True">
+                                <Setter TargetName="Severity" Property="Text" Value="&#xEA39;"/>
+                                <Setter TargetName="Severity" Property="Foreground" Value="#E5484D"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsUnread}" Value="False">
+                                <Setter TargetName="Unread" Property="Visibility" Value="Collapsed"/>
+                                <Setter TargetName="Title" Property="FontWeight" Value="Normal"/>
+                            </DataTrigger>
+                        </DataTemplate.Triggers>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+        </ScrollViewer>
         <TextBlock Grid.Row="1" Text="{x:Static local:NotificationText.Empty}"
                    HorizontalAlignment="Center" VerticalAlignment="Center"
-                   TextAlignment="Center" TextWrapping="Wrap" Margin="12" />
+                   TextAlignment="Center" TextWrapping="Wrap" Margin="12">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding HasItems, ElementName=Notifications}" Value="True">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
     </Grid>
 </UserControl>
