@@ -463,6 +463,7 @@
         "UI/ColorVision.Core/GridDistortionOpticalModel.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/GridDistortion",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/AlgorithmResultOverlay.cs",
+        "UI/ColorVision.ImageEditor/Draw/GridDistortionOverlayRenderer.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalGridDistortionNode.cs",
         "Engine/ColorVision.Engine/Templates/Jsons/Distortion2",
         "Projects/ProjectARVRPro/Process/Distortion"

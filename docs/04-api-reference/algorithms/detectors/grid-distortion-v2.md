@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "本地点阵畸变 V2 单次定位、TV/九点多口径及相对光学估计，覆盖 ImageView、Flow 和 ARVR 2.0 适配；光学估计不等同于标定结果。"
 aliases: ["点阵畸变分析(V2)","本地点阵畸变(V2)","漏光畸变失败","7x7畸变","GridDistortionAnalysis","LocalGridDistortionNode","M_CalDistortionGridV2","HorizontalTVDistortion","VerticalTVDistortion","Optic_Distortion","KeystoneHoriz","KeystoneVert","DIFF_H","DIFF_V"]
-code_paths: ["Native/opencv_helper/algorithm/distortion","Native/include/opencv_media_export.h","Native/opencv_helper/opencv_media_export.cpp","UI/ColorVision.Core/GridDistortion.cs","UI/ColorVision.Core/GridDistortionAnalysis.cs","UI/ColorVision.Core/GridDistortionOpticalModel.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/GridDistortion","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/AlgorithmResultOverlay.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalGridDistortionNode.cs","Engine/ColorVision.Engine/Templates/Jsons/Distortion2","Projects/ProjectARVRPro/Process/Distortion"]
+code_paths: ["Native/opencv_helper/algorithm/distortion","Native/include/opencv_media_export.h","Native/opencv_helper/opencv_media_export.cpp","UI/ColorVision.Core/GridDistortion.cs","UI/ColorVision.Core/GridDistortionAnalysis.cs","UI/ColorVision.Core/GridDistortionOpticalModel.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/GridDistortion","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/AlgorithmResultOverlay.cs","UI/ColorVision.ImageEditor/Draw/GridDistortionOverlayRenderer.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalGridDistortionNode.cs","Engine/ColorVision.Engine/Templates/Jsons/Distortion2","Projects/ProjectARVRPro/Process/Distortion"]
 related: ["algorithms.arvr","algorithms.find-light-area","algorithms.find-cross","engine.native-integration","engine.results","flow.node-extension"]
 ---
 
@@ -44,7 +44,7 @@ V2 用一次点阵定位得到完整点位，再由 `GridDistortionAnalysis.Calc
 
 流程执行使用所属批次的数据库连接读取持久化图像、POI 搜索区域和批次，并保存成功或失败记录。成功记录的类型为 `Distortion`（9）、版本为 `2.0`，`DetailCommon` 指向结果 JSON。`Distortion2View` 与 ProjectARVRPro 读取 `TV_distortion`、`Point9_distortion`、`Optic_Distortion`，数值单位为百分数。ImageView 单次分析不要求数据库。
 
-主程序历史结果标注 P 编号和原图坐标，完整有序点阵显示行列连线及四角参考框；较大点阵需保存的行列元数据，不猜测旧结果布局。侧栏先列主要指标，再保留完整原始 JSON；仅对明确声明百分数的结果标 `%`，不改变历史数值。等待原图加载后才画叠图，切换结果时丢弃迟到绘制；非法或越界点不画标记，也不拼接残缺网格。
+主程序历史结果标注 P 编号和原图坐标。ImageView、历史页和 ProjectARVRPro 对完整有序点阵按行、列各绘制一条经过全部实测点的折线，并显示四角参考框。ProjectARVRPro 仅从 `TV_distortion.finalPoints` 取点，使用 `GridDistortion.ExpectedRows` 和 `ExpectedCols` 恢复布局。缺少行列时仅将九点按 3×3 连线。侧栏先列主要指标，再保留完整原始 JSON；仅对明确声明百分数的结果标 `%`，不改变历史数值。等待原图加载后才画叠图，切换结果时丢弃迟到绘制；非法或越界点不画标记，也不拼接残缺网格。
 
 `Optic_Distortion` 是未标定的相对光学估计。残差校验不通过时写 `null`，CSV 留空。旧配置中的光学输出开关和 `TvFormula`／`Point9Formula` 不参与计算，重新保存时省略。客户配方和判定由 ProjectARVRPro 维护。
 

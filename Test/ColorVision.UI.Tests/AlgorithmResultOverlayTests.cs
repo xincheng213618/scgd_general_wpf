@@ -92,8 +92,16 @@ public sealed class AlgorithmResultOverlayTests
                 new(10, 120), new(60, 125), new(110, 120)
             ];
             GridDistortionOverlayRenderer.AppendLines(context, points, 3, 3, AlgorithmResultOverlay.GridDistortionTag);
-            Assert.Equal(16, canvas.Visuals.OfType<DVLine>().Count());
-            Assert.Contains(canvas.Visuals.OfType<DVLine>(), line => line.Points.SequenceEqual([points[0], points[1]]));
+            var segments = canvas.Visuals.OfType<DVLine>().SelectMany(line => line.Points.Zip(line.Points.Skip(1))).ToList();
+            Assert.Equal(16, segments.Count);
+            for (int i = 0; i < points.Length; i++)
+            {
+                if (i % 3 < 2) Assert.Contains((points[i], points[i + 1]), segments);
+                if (i / 3 < 2) Assert.Contains((points[i], points[i + 3]), segments);
+            }
+            int[] corners = [0, 2, 8, 6, 0];
+            for (int i = 1; i < corners.Length; i++)
+                Assert.Contains((points[corners[i - 1]], points[corners[i]]), segments);
             AlgorithmResultOverlay.ClearTagged(context, AlgorithmResultOverlay.GridDistortionTag);
 
             GridDistortionOverlayRenderer.AppendLines(context, points.Take(8).ToArray(), 3, 3, AlgorithmResultOverlay.GridDistortionTag);
