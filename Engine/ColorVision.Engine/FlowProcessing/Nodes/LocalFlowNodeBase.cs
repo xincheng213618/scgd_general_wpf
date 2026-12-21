@@ -288,6 +288,30 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             return false;
         }
 
+        // RAW measurements must prefer the original frame over a CIE result or display preview.
+        private protected static string? ResolveRawImageFile(MySqlConnectedEndpoint? endpoint, int sourceId, int resultType)
+        {
+            const string missing = "请连接相机取图、寻找发光区或“加载图片”节点以取得原图。";
+            if (endpoint == null || sourceId <= 0) throw new InvalidOperationException(missing);
+            if (resultType is (int)CVCommCore.CVResultType.Camera_Img or (int)CVCommCore.CVResultType.Algorithm_Calibration)
+            {
+                var source = MeasureImgResultDao.ReadResult(endpoint, sourceId)
+                    ?? throw new InvalidOperationException($"找不到输入图像记录 {sourceId}。");
+                return new[] { source.RawFile, source.FileUrl }.FirstOrDefault(IsReadable);
+            }
+            if (resultType == (int)ViewResultAlgType.FindLightArea)
+            {
+                using var db = endpoint.CreateDbClient();
+                var lightArea = db.Queryable<AlgResultMasterModel>().InSingle(sourceId)
+                    ?? throw new InvalidOperationException($"找不到上游发光区记录 {sourceId}。");
+                return IsReadable(lightArea.ImgFile) ? lightArea.ImgFile : null;
+            }
+            throw new InvalidOperationException(missing);
+
+            static bool IsReadable(string? path) => !string.IsNullOrWhiteSpace(path) && File.Exists(path)
+                && !string.Equals(Path.GetExtension(path), ".cvcie", StringComparison.OrdinalIgnoreCase);
+        }
+
         private static int ReadActionInt(CVStartCFC action, string key)
         {
             if (!action.Data.TryGetValue(key, out object? value) || value == null) return -1;

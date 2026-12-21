@@ -5173,6 +5173,7 @@
   <data name="Camera_HikIpUnverified" xml:space="preserve"><value>未能确认相机已使用新地址 {0}。</value></data>
   <data name="Camera_HikIpConflict" xml:space="preserve"><value>无法确认候选地址可用，或相机、网卡信息已变化。未执行改址。</value></data>
   <data name="Camera_LicenseExpiredTitle" xml:space="preserve"><value>相机许可证已过期</value></data>
+  <data name="Camera_LicenseExpiringTitle" xml:space="preserve"><value>相机许可证即将到期</value></data>
   <data name="Camera_LicenseRenewalHint" xml:space="preserve"><value>请将相机 SN 或此窗口的照片发给技术支持，申请续期。</value></data>
   <data name="Camera_LicenseExpiryTime" xml:space="preserve"><value>到期时间</value></data>
   <data name="Camera_LicenseValidity" xml:space="preserve"><value>有效期</value></data>

@@ -8582,6 +8582,7 @@
   <data name="Camera_HikIpUnverified" xml:space="preserve"><value>未能確認相機已使用新位址 {0}。</value></data>
   <data name="Camera_HikIpConflict" xml:space="preserve"><value>無法確認候選位址可用，或相機、網卡資訊已變更。未執行改址。</value></data>
   <data name="Camera_LicenseExpiredTitle" xml:space="preserve"><value>相機授權已到期</value></data>
+  <data name="Camera_LicenseExpiringTitle" xml:space="preserve"><value>相機授權即將到期</value></data>
   <data name="Camera_LicenseRenewalHint" xml:space="preserve"><value>請將相機 SN 或此視窗的照片傳給技術支援，申請續期。</value></data>
   <data name="Camera_LicenseExpiryTime" xml:space="preserve"><value>到期時間</value></data>
   <data name="Camera_LicenseValidity" xml:space="preserve"><value>有效期</value></data>

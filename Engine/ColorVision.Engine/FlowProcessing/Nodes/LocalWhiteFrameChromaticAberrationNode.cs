@@ -1,6 +1,5 @@
 using ColorVision.Algorithms;
 using ColorVision.Core;
-using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing.Algorithms;
 using ColorVision.Engine.PropertyEditor;
 using ColorVision.Engine.Services.Devices.Camera.Local;
@@ -197,7 +196,7 @@ public sealed class LocalWhiteFrameChromaticAberrationNode : LocalFlowNodeBase
         {
             if (!TryGetCurrentInputImageFrame(action, out int sourceId, out int resultType, out LocalFlowFrame? frame))
             {
-                string? file = ResolveFallbackImageFile(endpoint, sourceId, resultType);
+                string? file = ResolveRawImageFile(endpoint, sourceId, resultType);
                 ownedFrame = LocalFrameFileService.Load(file ?? throw new FileNotFoundException("找不到可测量的彩色原图。"));
                 ownedFrame.MasterId = sourceId;
                 frame = ownedFrame;
@@ -260,28 +259,4 @@ public sealed class LocalWhiteFrameChromaticAberrationNode : LocalFlowNodeBase
         }
         finally { ownedFrame?.Dispose(); }
     }
-
-    private static string? ResolveFallbackImageFile(MySqlConnectedEndpoint? endpoint, int sourceId, int resultType)
-    {
-        if (endpoint == null || sourceId <= 0)
-            throw new InvalidOperationException("请连接相机取图、寻找发光区或“加载图片”节点以取得彩色原图。");
-        if (resultType is (int)CVCommCore.CVResultType.Camera_Img or (int)CVCommCore.CVResultType.Algorithm_Calibration)
-        {
-            var source = MeasureImgResultDao.ReadResult(endpoint, sourceId)
-                ?? throw new InvalidOperationException($"找不到输入图像记录 {sourceId}。");
-            return new[] { source.RawFile, source.FileUrl }.FirstOrDefault(IsReadableRawOrColorFile);
-        }
-        if (resultType == (int)ViewResultAlgType.FindLightArea)
-        {
-            using var db = endpoint.CreateDbClient();
-            var lightArea = db.Queryable<AlgResultMasterModel>().InSingle(sourceId)
-                ?? throw new InvalidOperationException($"找不到上游发光区记录 {sourceId}。");
-            return IsReadableRawOrColorFile(lightArea.ImgFile) ? lightArea.ImgFile : null;
-        }
-        throw new InvalidOperationException("请连接相机取图、寻找发光区或“加载图片”节点以取得彩色原图。");
-    }
-
-    private static bool IsReadableRawOrColorFile(string? path)
-        => !string.IsNullOrWhiteSpace(path) && File.Exists(path)
-            && !string.Equals(Path.GetExtension(path), ".cvcie", StringComparison.OrdinalIgnoreCase);
 }

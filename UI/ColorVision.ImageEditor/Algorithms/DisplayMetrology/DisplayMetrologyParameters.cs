@@ -43,6 +43,19 @@ public class DisplayGridParameters : DisplayMetrologyParameters
     }
 }
 
+public sealed class TrailingWidthParameters : DisplayGridParameters
+{
+    [Category("边缘取样"), DisplayName("中央取样高度比例"), Description("以方块中心为基准，沿高度方向选取用于计算各列均值的范围。0.5 表示中央一半。")]
+    public double SampleHeightRatio { get; set; } = 0.5;
+
+    public override AlgorithmValidationResult Validate()
+    {
+        var result = base.Validate();
+        Range(result, nameof(SampleHeightRatio), SampleHeightRatio, 0.01, 1);
+        return result;
+    }
+}
+
 public sealed class RgbRegistrationParameters : DisplayGridParameters
 {
     [Category("图案网格"), DisplayName("目标阈值比例"), Description("每格必须只有一个独立亮目标，阈值相对于本格背景到峰值。")]

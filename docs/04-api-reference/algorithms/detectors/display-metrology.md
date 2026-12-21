@@ -2,21 +2,21 @@
 knowledge_id: "algorithms.display-metrology"
 knowledge_type: "topic"
 status: "current"
-summary: "本地显示图案计量的入口、共享输入与 RGB 套色、外部鬼影、屏体缺陷、灰尘、双目和 Eyebox 等口径；十字 RGB、白框横向色差与圆环鬼影另有独立主题。"
-aliases: ["RGB套色", "RGB分通道", "Eyebox", "眼盒", "低灰阶Mura", "灰尘检测", "脏污检测", "DustDetectionParameters", "显示计量", "全视场清晰度", "左右眼对准", "DisplayMetrologyProvider", "generate_display_metrology_samples"]
-code_paths: ["UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/DisplayMetrologyEditorTool.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "Scripts/generate_display_metrology_samples.py"]
+summary: "本地显示图案计量的入口、共享输入与 RGB 套色、外部鬼影、方块拖尾宽度、屏体缺陷、灰尘、双目和 Eyebox 等口径。十字 RGB、白框横向色差与圆环鬼影另有独立主题。"
+aliases: ["RGB套色", "RGB分通道", "Eyebox", "眼盒", "低灰阶Mura", "灰尘检测", "脏污检测", "DustDetectionParameters", "方块拖尾宽度", "拖影宽度", "TrailingWidthParameters", "显示计量", "全视场清晰度", "左右眼对准", "DisplayMetrologyProvider", "generate_display_metrology_samples"]
+code_paths: ["UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/DisplayMetrologyEditorTool.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalTrailingWidthNode.cs", "Engine/ColorVision.Engine/Templates/Jsons/TrailingWidth/", "Scripts/generate_display_metrology_samples.py"]
 related: ["algorithms.platform", "algorithms.local-native-analysis", "algorithms.fov-local", "algorithms.rgb-cross", "algorithms.white-frame-chromatic-aberration", "algorithms.ring-ghost"]
 ---
 
 # 显示图案计量
 
-显示计量提供十个可执行的本地分析入口，用于离线评价 AR 波导、Micro OLED/Micro LED 与双目整机的指定测试图案。入口位于 ImageView 图像右键的 **分析测量**，按色彩与套色、缺陷与鬼影等已有分组展示，通过统一 Catalog、Runner 和中立结果 artifact 执行，结果窗口提供测量汇总、逐项表格、图像、JSON/CSV 导出及临时叠图。
+显示计量用于离线评价 AR 波导、Micro OLED/Micro LED 与双目整机的指定测试图案。入口位于 ImageView 图像右键的 **分析测量**，按色彩与套色、缺陷与鬼影等已有分组展示，通过统一 Catalog、Runner 和中立结果 artifact 执行，结果窗口提供测量汇总、逐项表格、图像、JSON/CSV 导出及临时叠图。
 
 结果的单位取决于测量方式。像素位置以原图为坐标系，白框横向色差可使用显式配置的相机标定换算角度，圆环鬼影支持校准亮度。ImageView 独立分析不入库；专用 Flow 入口的结果持久化见对应算法主题。十字 RGB 分离的 OK/NG 使用本次分析输入的像素阈值，客户 Recipe 在项目中判定。没有现场图像时，可以用公开原理及已知真值的合成图验证计算。**合成测试不证明真实模组的检出率、重复性、绝对测量精度或标准符合性。**
 
 ## 输入与操作
 
-1. 打开对应测试图像。十字 RGB 分离与白框横向色差默认全图执行；局部执行先绘制矩形，再使用矩形右键菜单。区域应包住待测目标（白框紧贴发光区外接框时会自动向外读取相邻背景）。其他功能先裁到完整图案或有效均匀显示区。
+1. 打开对应测试图像。十字 RGB 分离、方块拖尾宽度与白框横向色差默认全图执行。局部执行先绘制矩形，再使用矩形右键菜单。区域应包住待测目标（白框紧贴发光区外接框时会自动向外读取相邻背景）。其他功能先裁到完整图案或有效均匀显示区。
 2. 在 **分析测量 → 色彩与套色 → 十字 RGB 分离测量...** 默认全图执行；局部执行仅通过已绘制矩形的右键菜单进入。RGB 图案套色位于同组；鬼影与杂散光、显示缺陷位于 **缺陷与鬼影**；左右眼与 Eyebox 位于 **双目与视区**；全视场斜边 SFR 位于 **清晰度与频域**。参数编辑是事务式提交，取消不运行。
 3. 设置输入解码指数：线性信号为 `1`；仅在编码是已知幂函数时指定对应指数。普通照片、自动曝光、局部色调映射或显示拉伸不自动变成线性测量输入。
 4. 选择图案网格、检测阈值或扫描清单。双目模式将当前图像作为 `left`，再选择 `right`。
@@ -35,6 +35,7 @@ related: ["algorithms.platform", "algorithms.local-native-analysis", "algorithms
 | 白框横向色差 | `white-frame-chromatic-aberration` | 黑底白框彩色实拍（支持曲边/切角边框与矩形 ROI），输出原图三通道左右线位及两侧红蓝分离。填写角度标定后输出三通道水平 FOV 和同侧红蓝色差角 |
 | 鬼影与杂散光评价 | `ghost-measurement` | 单图与显式主像矩形/背景；输出外部候选位置、面积、峰值比和积分比 |
 | 圆环鬼影亮度比 | `ring-ghost-measurement` | 完整主亮环及内侧完整弱环；自动精修偏心椭圆、输出区域平均信号比、局部对比和测量边界；不自动推断光路阶次 |
+| 方块拖尾宽度 | `trailing-width` | 黑底亮方块阵列或矩形选区。按列均值测量每块左右边缘 30% 到 80% 的像素间距 |
 | 亮暗点 / 线缺陷 / Mura | `defects` | 均匀场；输出两种空间尺度上的缺陷候选、分析边界与区域框图 |
 | 灰尘 / 脏污检测 | `dust-detection` | 自动识别最大成像区，输出暗斑候选、原图坐标、检测范围与候选掩膜 |
 | 左右眼对准与信号一致性 | `binocular-quality` | 两图；逐格原始视差、相似变换尺度/旋转/残差及各通道相对信号比 |
@@ -64,6 +65,18 @@ related: ["algorithms.platform", "algorithms.local-native-analysis", "algorithms
 ### 圆环鬼影 {#圆环鬼影}
 
 完整主环与内侧弱环的区域均值、偏心椭圆精修、饱和告警、物理阶次以及 Flow 正常未检出输出零的专用约定，见[圆环鬼影](./ring-ghost.md)。原有外部候选鬼影和圆环鬼影为独立算法。
+
+### 方块拖尾宽度
+
+在 **分析测量 → 缺陷与鬼影 → 方块拖尾宽度** 打开黑底亮方块图，默认 3 行 3 列。单块复核可框选完整方块及周围暗背景，将行列都设为 1。支持行步长，结果坐标始终相对原图。请使用未缩放的采集图，定量比较时保持相机、分辨率、曝光、方向及取样高度一致。
+
+按背景中位数加上最小信号跨度与 6 倍中位绝对偏差中的较大值定位亮区。单块取选区边界估计背景，多块在选区内均匀抽样。四连通区域宽高至少各 3 px，面积至少占外接框的一半。按水平和垂直投影分组，按行从左至右编号 P1 起。数量不符或行列归属不明确时停止，不猜测点位。
+
+默认取每块中央 50% 高度，沿原图各列求均值。令该块列均值峰值为 M，直接用 0.30M 和 0.80M，不扣定位背景。从峰值列分别向左、右搜索到首次降至 0.30M 的位置，在该处与最后一列达到 0.80M 的亮侧位置之间，选取最接近两个阈值的整数列。两列间距为该侧宽度，不做亚像素插值。橙线标示 30%，绿线标示 80%，L、R 为左右宽度，单位是原图 px。
+
+明细保留两侧宽度、阈值列、取样范围和相对峰值。截断、亮区不足或过渡不完整的方块标作无效，整组最大值仅在全部有效时输出。所有方块均无效时测量失败。左右最大值用于复核，设备限值和产品判定由项目定义。
+
+Flow 中将取图或加载图片接到 **方块拖尾宽度** 节点，使用原始像素帧。节点要求所有点位有效，缺点或无效时流程失败。开启结果保存后，节点将本批次主记录（类型 `TrailingWidth`，编号 95，版本 `TrailingV1`）和一条完整测量 JSON 分别写入 MySQL 的 `t_scgd_algorithm_result_master` 和 `t_scgd_algorithm_result_detail_common`，按 `pid` 关联。关闭保存时仍执行测量，ARVRPro 无法从该节点读取记录。历史复核叠图还需保留对应原图。
 
 ### 屏体缺陷
 

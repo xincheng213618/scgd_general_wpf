@@ -948,6 +948,13 @@
   <data name="Algorithm_Eyebox" xml:space="preserve"><value>眼盒掃描評估（Eyebox）…</value></data>
   <data name="Algorithm_FieldSfr" xml:space="preserve"><value>全視場斜邊 SFR…</value></data>
   <data name="Algorithm_DustDetection" xml:space="preserve"><value>灰塵 / 髒汙檢測…</value></data>
+  <data name="Algorithm_TrailingWidth" xml:space="preserve"><value>方塊拖尾寬度…</value></data>
+  <data name="有效方块数" xml:space="preserve"><value>有效方塊數</value></data>
+  <data name="无效方块数" xml:space="preserve"><value>無效方塊數</value></data>
+  <data name="有效方块左侧最大拖尾宽度" xml:space="preserve"><value>有效方塊左側最大拖尾寬度</value></data>
+  <data name="有效方块右侧最大拖尾宽度" xml:space="preserve"><value>有效方塊右側最大拖尾寬度</value></data>
+  <data name="最大拖尾宽度" xml:space="preserve"><value>最大拖尾寬度</value></data>
+  <data name="方块拖尾明细" xml:space="preserve"><value>方塊拖尾明細</value></data>
   <data name="ImageView_ContextSettings" xml:space="preserve"><value>設定…</value></data>
   <data name="ImageView_AskAiAboutImage" xml:space="preserve"><value>請 AI 分析目前影像…</value></data>
   <data name="ImageView_CopilotImagePrompt" xml:space="preserve"><value>請根據附加的影像中繼資料、選取區域/ROI 和標註摘要，分析可能的影像品質問題與量測風險，並建議下一步檢查。此內容只有結構化資訊，未包含影像像素；請在此範圍內判斷。</value></data>

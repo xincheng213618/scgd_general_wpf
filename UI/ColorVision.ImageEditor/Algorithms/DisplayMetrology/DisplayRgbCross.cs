@@ -374,20 +374,8 @@ public sealed partial class DisplayMetrologyProvider
         if (candidates.Length == 0) return Reject("cross_missing");
         // An axis-aligned array must have the configured number of disjoint row
         // and column envelopes. Overlapping/diagonal layouts do not get arbitrary sorted labels.
-        List<List<Rect>> Group(bool horizontal)
-        {
-            var groups = new List<List<Rect>>();
-            double end = -1;
-            foreach (Rect r in candidates.OrderBy(r => horizontal ? r.X : r.Y))
-            {
-                int start = horizontal ? r.X : r.Y;
-                if (start >= end) groups.Add(new List<Rect>());
-                groups[^1].Add(r);
-                end = Math.Max(end, horizontal ? r.Right : r.Bottom);
-            }
-            return groups;
-        }
-        var rows = Group(false); var columns = Group(true);
+        var rows = GroupGridBounds(candidates, false);
+        var columns = GroupGridBounds(candidates, true);
         if (rows.Count != p.Rows || columns.Count != p.Columns)
             return Reject(candidates.Length > p.Rows * p.Columns ? "duplicate_or_extra_candidates" : candidates.Length < p.Rows * p.Columns ? "missing_array_structure" : "array_order_ambiguous");
         var slots = new CrossSlot[p.Rows * p.Columns];
@@ -763,12 +751,6 @@ public sealed partial class DisplayMetrologyProvider
         double lower = values[0];
         for (int i = 1; i < middle; i++) lower = Math.Max(lower, values[i]);
         return (lower + upper) / 2;
-    }
-
-    private static double Median(List<double> values)
-    {
-        values.Sort(); int middle = values.Count / 2;
-        return values.Count % 2 == 0 ? (values[middle - 1] + values[middle]) / 2 : values[middle];
     }
 
     private static (bool Valid, int First, int Last, int RunCount) FindAxisBand(double[] scores, double thresholdFraction)

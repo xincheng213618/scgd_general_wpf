@@ -56,6 +56,18 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
     internal static IAlgorithmParameters CreateParameters(AlgorithmDescriptor descriptor) =>
         ReadParameters(descriptor, descriptor.ParameterSchema.Defaults);
 
+    internal IEnumerable<MenuItem> RectangleMenu(object obj, AlgorithmId id, string header)
+    {
+        if (obj is not IRectangle rectangle || !image.AlgorithmRuntime.Catalog.TryResolve(id, out var descriptor) || descriptor == null) return [];
+        MenuItem item = new() { Header = LocalizedText.Get(header) };
+        item.Click += async (_, _) =>
+        {
+            ImageSelectionScope? scope = TransientRoiSelectionSession.CaptureSourceScope(image);
+            if (scope != null) await ExecuteAsync(descriptor, rectangleDip: rectangle.Rect, expectedScope: scope);
+        };
+        return [item];
+    }
+
     private static IAlgorithmParameters ReadParameters(AlgorithmDescriptor descriptor, JsonElement values) =>
         values.Deserialize(descriptor.ParameterType, AlgorithmJson.Options) as IAlgorithmParameters
         ?? throw new InvalidOperationException("参数无法创建。");
@@ -311,6 +323,9 @@ internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
         "reference_valid_pixels" => LocalizedText.Get("参考帧有效像素"), "four_corner_accepted_mesh_area" => LocalizedText.Get("四角满足阈值的网格面积"),
         "sampled_span_x" => LocalizedText.Get("X 扫描跨度"), "sampled_span_y" => LocalizedText.Get("Y 扫描跨度"),
         "valid_edge_cells" => LocalizedText.Get("有效斜边分区"), "invalid_edge_cells" => LocalizedText.Get("无效斜边分区"),
+        "valid_blocks" => LocalizedText.Get("有效方块数"), "invalid_blocks" => LocalizedText.Get("无效方块数"),
+        "maximum_left_width" => LocalizedText.Get("有效方块左侧最大拖尾宽度"), "maximum_right_width" => LocalizedText.Get("有效方块右侧最大拖尾宽度"),
+        "maximum_trailing_width" => LocalizedText.Get("最大拖尾宽度"), "trailing-width" => LocalizedText.Get("方块拖尾明细"),
         "mtf50_crossing_cells" => LocalizedText.Get("测得 MTF50 的分区"), "minimum_field_mtf50" => LocalizedText.Get("视场最小 MTF50"),
         "maximum_field_mtf50" => LocalizedText.Get("视场最大 MTF50"), "RGB-displacement" => LocalizedText.Get("RGB 位移明细"), "RGB-cross-separation" => LocalizedText.Get("十字 RGB 分离明细"),
         "binocular-field" => LocalizedText.Get("左右眼分区明细"), "binocular-channel-consistency" => LocalizedText.Get("左右眼颜色通道"),
@@ -329,18 +344,17 @@ public sealed class RgbCrossRectangleContextMenu(ImageProcessingContext image, D
     public bool RequiresRoi => true;
     public Type ContextType => typeof(IRectangle);
 
-    public IEnumerable<MenuItem> GetContextMenuItems(object obj)
-    {
-        if (obj is not IRectangle rectangle || !image.AlgorithmRuntime.Catalog.TryResolve(AlgorithmId, out var descriptor) || descriptor == null) return [];
-        MenuItem item = new() { Header = LocalizedText.Get("十字 RGB 分离...") };
-        item.Click += async (_, _) =>
-        {
-            ImageSelectionScope? scope = TransientRoiSelectionSession.CaptureSourceScope(image);
-            if (scope == null) return;
-            Rect rect = rectangle.Rect;
-            await new DisplayMetrologyEditorTool(image, draw).ExecuteAsync(descriptor,
-                rectangleDip: rect, expectedScope: scope);
-        };
-        return [item];
-    }
+    public IEnumerable<MenuItem> GetContextMenuItems(object obj) =>
+        new DisplayMetrologyEditorTool(image, draw).RectangleMenu(obj, AlgorithmId, "十字 RGB 分离...");
+}
+
+public sealed class TrailingWidthRectangleContextMenu(ImageProcessingContext image, DrawEditorContext draw) : IDVContextMenu, IAlgorithmCatalogBoundMenu
+{
+    public AlgorithmInteractiveGroupPresentation AnalysisGroup => AlgorithmMenuGroups.Defects;
+    public AlgorithmId AlgorithmId => DisplayMetrologyIds.TrailingWidth;
+    public bool RequiresRoi => true;
+    public Type ContextType => typeof(IRectangle);
+
+    public IEnumerable<MenuItem> GetContextMenuItems(object obj) =>
+        new DisplayMetrologyEditorTool(image, draw).RectangleMenu(obj, AlgorithmId, "Algorithm_TrailingWidth");
 }

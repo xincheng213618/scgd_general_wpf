@@ -49,8 +49,7 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
             if (context.Inputs.Any(i => i.Image.Width < 32 || i.Image.Height < 32))
                 throw new MeasurementException("image_budget_exceeded", "图像最小为 32×32。");
             bool whiteFrame = context.Descriptor.Id == DisplayMetrologyIds.WhiteFrameChromaticAberration;
-            bool supportsRoi = whiteFrame || context.Descriptor.Id == DisplayMetrologyIds.RgbCrossRegistration;
-            if (context.Invocation.Roi != null && !supportsRoi) throw new MeasurementException("roi_unsupported", "请先裁到完整测试图案；本算法不隐式裁剪 ROI。");
+            if (context.Invocation.Roi != null && !context.Descriptor.SupportsRectangleRoi) throw new MeasurementException("roi_unsupported", "请先裁到完整测试图案；本算法不隐式裁剪 ROI。");
             if (context.Inputs.Any(i => i.Image.Width != first.Width || i.Image.Height != first.Height || i.Image.Format != first.Format))
                 throw new MeasurementException("input_mismatch", "多帧必须具有相同尺寸和格式，不自动缩放或对齐。");
             if (context.Inputs.Count > 1 && (context.Inputs.Any(i => string.IsNullOrWhiteSpace(i.ColorSpace))
@@ -63,6 +62,7 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
             else if (context.Descriptor.Id == DisplayMetrologyIds.Binocular) MeasureBinocular(context, (BinocularQualityParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.Eyebox) MeasureEyebox(context, (EyeboxScanParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.Dust) MeasureDust(context, (DustDetectionParameters)p, artifacts, cancellationToken);
+            else if (context.Descriptor.Id == DisplayMetrologyIds.TrailingWidth) MeasureTrailingWidth(first, context.Invocation.Roi, (TrailingWidthParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.FieldSfr) MeasureFieldSfr(first, (FieldSfrParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.RingGhost)
             {
@@ -404,6 +404,27 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
 
     private static MeasurementException TransparentInput()
         => new("transparent_input", "显示计量要求不透明图像，不能把 Alpha 当作有效测量区。");
+
+    private static double Median(List<double> values)
+    {
+        values.Sort(); int middle = values.Count / 2;
+        return values.Count % 2 == 0 ? (values[middle - 1] + values[middle]) / 2 : values[middle];
+    }
+
+    // Group overlapping projections, irrespective of the dark margin around the array.
+    private static List<List<Rect>> GroupGridBounds(IEnumerable<Rect> candidates, bool horizontal)
+    {
+        var groups = new List<List<Rect>>();
+        int end = -1;
+        foreach (Rect r in candidates.OrderBy(r => horizontal ? r.X : r.Y))
+        {
+            int start = horizontal ? r.X : r.Y;
+            if (start >= end) groups.Add([]);
+            groups[^1].Add(r);
+            end = Math.Max(end, horizontal ? r.Right : r.Bottom);
+        }
+        return groups;
+    }
 
     private static IEnumerable<(int Index, Rect Bounds)> Grid(int width, int height, DisplayGridParameters p)
     {
