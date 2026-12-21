@@ -27,6 +27,8 @@ public partial class TemplateBrowserWindow : Window
 {
     public static readonly DependencyProperty TileWidthProperty = DependencyProperty.Register(nameof(TileWidth), typeof(double), typeof(TemplateBrowserWindow), new PropertyMetadata(128d));
     public double TileWidth { get => (double)GetValue(TileWidthProperty); private set => SetValue(TileWidthProperty, value); }
+    public static readonly DependencyProperty TileColumnsProperty = DependencyProperty.Register(nameof(TileColumns), typeof(int), typeof(TemplateBrowserWindow), new PropertyMetadata(1));
+    public int TileColumns { get => (int)GetValue(TileColumnsProperty); private set => SetValue(TileColumnsProperty, value); }
     public static readonly DependencyProperty CoverHeightProperty = DependencyProperty.Register(nameof(CoverHeight), typeof(double), typeof(TemplateBrowserWindow), new PropertyMetadata(66.375d));
     public double CoverHeight { get => (double)GetValue(CoverHeightProperty); private set => SetValue(CoverHeightProperty, value); }
     private static readonly ILog log = LogManager.GetLogger(typeof(TemplateBrowserWindow));
@@ -45,7 +47,8 @@ public partial class TemplateBrowserWindow : Window
     private TemplateBrowserIconSize iconSize;
     private TemplateBrowserSort sort;
     private TemplateBrowserGroup grouping;
-    private bool descending, previewVisible, updatingSelection, organizationRefreshPending;
+    private bool descending, updatingSelection, organizationRefreshPending;
+    private bool previewVisible = true;
     private Point? selectionOrigin;
     private HashSet<TemplateBase> selectionBeforeDrag = [];
     private bool isClosed, coverRefreshPending, loadFailed;
@@ -131,6 +134,7 @@ public partial class TemplateBrowserWindow : Window
             if (isClosed) return;
             if (Selected != null) TemplateList.ScrollIntoView(Selected);
             QueueCoverRefresh();
+            RefreshPreview();
         });
         Closing += Window_Closing;
         themeManager.CurrentUIThemeChanged += PreviewThemeChanged;
@@ -173,6 +177,8 @@ public partial class TemplateBrowserWindow : Window
         }
         double width = iconSize switch { TemplateBrowserIconSize.Small => 212, TemplateBrowserIconSize.Large => 176, TemplateBrowserIconSize.ExtraLarge => 256, _ => 128 };
         width = Math.Min(width, Math.Max(100, available - 8));
+        // Include the two 2-DIP margins. UniformGrid shares any spare width across all columns.
+        TileColumns = Math.Max(1, (int)(available / (width + 4)));
         if (Math.Abs(TileWidth - width) < 0.5) return;
         TileWidth = width;
         CoverHeight = (TileWidth - 10) * 9 / 16;
@@ -443,6 +449,7 @@ public partial class TemplateBrowserWindow : Window
 
     private void RefreshPreview()
     {
+        if (!IsLoaded) return;
         if (isClosed || !previewVisible) { PreviewContent.Cancel(); return; }
         _ = PreviewContent.ShowAsync(Selected);
     }
@@ -785,6 +792,7 @@ public partial class TemplateBrowserWindow : Window
 
     internal void SelectInRectangle(Rect rectangle, IReadOnlySet<TemplateBase> previous)
     {
+        var current = Selected;
         // Grouped views have nested generators; walk realized containers instead of querying only the root generator.
         var hit = ItemContainers(TemplateList).Where(container => container.IsVisible &&
             rectangle.IntersectsWith(container.TransformToAncestor(TemplateList).TransformBounds(new Rect(container.RenderSize))))
@@ -802,7 +810,7 @@ public partial class TemplateBrowserWindow : Window
         }
         finally { updatingSelection = false; }
         UpdateStatus();
-        RefreshPreview();
+        if (!ReferenceEquals(current, Selected)) RefreshPreview();
     }
 
     private static IEnumerable<ListViewItem> ItemContainers(DependencyObject parent)
