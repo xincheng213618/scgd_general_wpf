@@ -1,8 +1,14 @@
 using ColorVision.Engine;
+using ColorVision.Engine.Services.Devices.Camera;
+using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.PhyCameras.Calibration.Editing;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Services.Types;
 using ColorVision.UI.Authorizations;
+using log4net;
+using log4net.Appender;
+using log4net.Core;
+using log4net.Repository.Hierarchy;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using System.Globalization;
@@ -318,6 +324,58 @@ public sealed class CalibrationDocumentEditorTests : IDisposable
         Assert.Throws<IOException>(() => CalibrationJsonFileStore.Save(snapshot, "{\"a\":3}"));
         Assert.Equal(-2, JObject.Parse(File.ReadAllText(path))["a"]!.Value<int>());
         Assert.Empty(Directory.GetFiles(directory.Path, "*.tmp"));
+    }
+
+    [Fact]
+    public void SameNameEditLogsTheSaveAndCacheRefreshWithoutLoggingRoutineLoads()
+    {
+        using var directory = new TemporaryDirectory();
+        string path = Path.Combine(directory.Path, "color.json");
+        File.WriteAllText(path, """{"a":1}""");
+        var original = CalibrationJsonFileStore.Load(path);
+        const string camera = "calibration-log-camera";
+        using var cache = new LocalCalibrationCacheManager(camera);
+        DeviceCameraCalibrationFile[] files = [new("color", cvColorVision.CalibrationType.Luminance, "Y", "color.json", path)];
+        var hierarchy = Assert.IsType<Hierarchy>(LogManager.GetRepository(typeof(CalibrationJsonFileStore).Assembly));
+        bool configured = hierarchy.Configured;
+        var level = hierarchy.Root.Level;
+        var appender = new MemoryAppender();
+        LoggingEvent[] FileEvents() => appender.GetEvents()
+            .Where(e => e.RenderedMessage?.Contains(path, StringComparison.OrdinalIgnoreCase) == true).ToArray();
+        try
+        {
+            hierarchy.Configured = true;
+            hierarchy.Root.Level = Level.Info;
+            hierarchy.Root.AddAppender(appender);
+            cache.Prepare(files, "Y");
+            Assert.Empty(FileEvents());
+
+            CalibrationJsonFileStore.Save(original, """{"a":2}""");
+            Assert.Throws<IOException>(() => CalibrationJsonFileStore.Save(original, """{"a":3}"""));
+            Assert.Equal(Level.Info, Assert.Single(FileEvents()).Level);
+            appender.Clear();
+
+            cache.Prepare(files, "Y");
+            cache.Prepare(files, "Y");
+            cache.Prepare([files[0] with { DisplayName = "renamed" }], "another template");
+            var refresh = Assert.Single(FileEvents());
+            Assert.Equal(Level.Info, refresh.Level);
+            Assert.Contains(camera, refresh.RenderedMessage);
+            appender.Clear();
+
+            File.WriteAllText(path, "invalid calibration");
+            Assert.Throws<InvalidOperationException>(() => cache.Prepare(files, "Y"));
+            var failure = Assert.Single(FileEvents());
+            Assert.Equal(Level.Error, failure.Level);
+            Assert.Contains(camera, failure.RenderedMessage);
+        }
+        finally
+        {
+            hierarchy.Root.RemoveAppender(appender);
+            appender.Close();
+            hierarchy.Root.Level = level;
+            hierarchy.Configured = configured;
+        }
     }
 
     [Fact]

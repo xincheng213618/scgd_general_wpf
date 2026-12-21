@@ -216,7 +216,15 @@ public static class CalibrationBinaryFileStore
         using var locked = LockSource(source);
         string temp = source.Path + "." + Guid.NewGuid().ToString("N") + ".tmp";
         string backup = source.Path + "." + DateTime.UtcNow.ToString("yyyyMMddHHmmssfff") + "." + Guid.NewGuid().ToString("N") + ".bak";
-        try { WriteNew(temp, bytes); CheckPath(source); File.Replace(temp, source.Path, backup); var result = Load(source.Path); result.LastBackupPath = backup; return result; }
+        try
+        {
+            WriteNew(temp, bytes);
+            CheckPath(source);
+            CalibrationFileWriter.Replace(temp, source.Path, backup);
+            var result = Load(source.Path);
+            result.LastBackupPath = backup;
+            return result;
+        }
         finally { if (File.Exists(temp)) File.Delete(temp); }
     }
     public static CalibrationBinaryFileSnapshot SaveAs(string path, byte[] bytes, CalibrationBinaryFileSnapshot? source = null)

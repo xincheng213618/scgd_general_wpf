@@ -2,6 +2,7 @@ using ColorVision.Core;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
 using cvColorVision;
 using FlowEngineLib.Algorithm;
+using log4net;
 using System;
 using System.Buffers;
 using System.Collections.Generic;
@@ -21,8 +22,9 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
     /// stay cached. LocalCalibrationCacheManager validates inputs and provides
     /// synchronization.
     /// </summary>
-    internal sealed class OpenCvLocalCalibrationCache : IDisposable
+    internal sealed class OpenCvLocalCalibrationCache(string deviceCode) : IDisposable
     {
+        private static readonly ILog log = LogManager.GetLogger(typeof(OpenCvLocalCalibrationCache));
         // Keep the camera and downstream templates hot without allowing native
         // correction maps to grow with every workflow variant.
         private const int MaxCachedContexts = 2;
@@ -65,8 +67,12 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 var file = plan.Files[i];
                 var asset = CreateCachedFile(new(string.Empty, file.Type, file.DisplayName, string.Empty, file.FullPath),
                     verifyHash: file.Revision == null);
-                if (file.Revision != null && file.Revision != asset.Revision) return;
-                if (asset.Sha256 != null && file.Sha256 != asset.Sha256) return;
+                if ((file.Revision != null && file.Revision != asset.Revision)
+                    || (asset.Sha256 != null && file.Sha256 != asset.Sha256))
+                {
+                    log.Info($"标定文件已变更，跳过本次缓存预热。相机={deviceCode}，文件={file.FullPath}");
+                    return;
+                }
                 assets[i] = asset with { Sha256 = file.Sha256 };
             }
             GetContext(assets);
@@ -75,7 +81,16 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         internal (LocalCalibrationAsset[] Assets, uint InputDepth) Prepare(IReadOnlyList<DeviceCameraCalibrationFile> files)
         {
             if (files.Count == 0) return ([], 0);
-            var assets = InExecutionOrder(files).Select(file => CreateCachedFile(file)).ToArray();
+            LocalCalibrationAsset[] assets;
+            try
+            {
+                assets = InExecutionOrder(files).Select(file => CreateCachedFile(file)).ToArray();
+            }
+            catch (Exception error)
+            {
+                log.Error($"标定文件读取失败。相机={deviceCode}，模板文件={string.Join("、", files.Select(file => file.FullPath))}", error);
+                throw;
+            }
             var context = GetContext(assets);
             return (context.Files, context.InputDepth);
         }
@@ -236,12 +251,44 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             }
 
             // Retain working contexts if the requested revision can no longer be loaded.
-            CachedContext created = CreateContext(requestedFiles);
+            string[] changed = contexts.Count == 0 ? [] : requestedFiles.Where(HasFileChanged)
+                .Select(file => file.FullPath).Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            CachedContext created;
+            try
+            {
+                created = CreateContext(requestedFiles);
+            }
+            catch (Exception error)
+            {
+                if (changed.Length > 0)
+                    log.Error($"标定文件已变更，本地校正缓存更新失败。相机={deviceCode}，文件={string.Join("、", changed)}", error);
+                else
+                    log.Error($"标定文件加载失败。相机={deviceCode}，模板文件={string.Join("、", requestedFiles.Select(file => file.FullPath))}", error);
+                throw;
+            }
             created.LastAccess = Interlocked.Increment(ref accessSequence);
             contexts.AddFirst(created);
             TransferRawWorkBuffers(previous, created);
             if (contexts.Count > MaxCachedContexts) EvictLeastRecentlyUsed(contexts);
+            foreach (string path in changed)
+                log.Info($"标定文件已变更，本地校正缓存已更新。相机={deviceCode}，文件={path}");
             return created;
+        }
+
+        // Two templates can share a file, and an earlier prepared frame can still own the old copy.
+        private bool HasFileChanged(LocalCalibrationAsset requested)
+        {
+            bool known = false;
+            foreach (var context in contexts)
+            {
+                foreach (var cached in context.Files)
+                {
+                    if (!SameSource(cached, requested)) continue;
+                    if (SameRevision(cached, requested)) return false;
+                    known = true;
+                }
+            }
+            return known;
         }
 
         private static void TransferRawWorkBuffers(CachedContext? previous, CachedContext requested)
@@ -284,10 +331,14 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
         }
 
         private static bool SameFile(LocalCalibrationAsset cached, LocalCalibrationAsset requested)
+            => cached.DisplayName == requested.DisplayName && SameSource(cached, requested) && SameRevision(cached, requested);
+
+        private static bool SameSource(LocalCalibrationAsset cached, LocalCalibrationAsset requested)
             => cached.CalibrationType == requested.CalibrationType
-                && cached.DisplayName == requested.DisplayName
-                && string.Equals(cached.FullPath, requested.FullPath, StringComparison.OrdinalIgnoreCase)
-                && cached.Length == requested.Length
+                && string.Equals(cached.FullPath, requested.FullPath, StringComparison.OrdinalIgnoreCase);
+
+        private static bool SameRevision(LocalCalibrationAsset cached, LocalCalibrationAsset requested)
+            => cached.Length == requested.Length
                 && cached.LastWriteTimeUtcTicks == requested.LastWriteTimeUtcTicks
                 && cached.Revision == requested.Revision
                 && (requested.Sha256 == null || requested.Sha256 == cached.Sha256);

@@ -75,7 +75,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
                 if (ComputeHash(backup) != Hash)
                     throw new InvalidOperationException("备份与原校正文件不一致，未执行替换，请重新选择原文件。");
                 EnsureUnchanged();
-                File.Replace(temporary, Path, null);
+                CalibrationFileWriter.Replace(temporary, Path);
                 return backup;
             }
             finally
@@ -98,7 +98,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
                 _ = Load(temporary, CalibrationFile.CalibrationType == CalibrationType.Luminance);
                 EnsureUnchanged();
                 if (File.Exists(fullPath))
-                    File.Replace(temporary, fullPath, null);
+                    CalibrationFileWriter.Replace(temporary, fullPath);
                 else
                     File.Move(temporary, fullPath);
             }
