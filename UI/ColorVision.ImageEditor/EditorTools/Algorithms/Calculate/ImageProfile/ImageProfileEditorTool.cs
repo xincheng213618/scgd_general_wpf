@@ -73,7 +73,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageProfile
             ImageProfileParameters parameters,
             ImageSelectionScope? expectedScope = null,
             AlgorithmAnalysisWindowOwner? windowOwner = null,
-            int selectedSource = 0,
+            int? selectedSource = null,
             Action<AlgorithmResult, Func<AlgorithmResult, Window>>? workbench = null)
         {
             windowOwner ??= AlgorithmAnalysisWindowOwner.Capture();
@@ -81,6 +81,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageProfile
             Guid documentId = image.DocumentInstanceId;
             IReadOnlyList<ImageProfileSourceOption>? sourceChoices = image.ProfileMeasurementSources;
             ImageProfileSourceOption[] sources = sourceChoices?.ToArray() ?? [];
+            int sourceIndex = selectedSource ?? 0;
             AlgorithmInput? input = null;
             AlgorithmImageBuffer? displaySlice = null;
             ImageProfileAlgorithmProvider.DisplaySampleSnapshot? displaySamples = null;
@@ -94,9 +95,9 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageProfile
                     ?? throw new InvalidOperationException("The image has no source scope.");
                 if (!TransientRoiSelectionSession.IsSourceScopeCurrent(image, scope))
                     throw new InvalidOperationException("The image changed. Select the profile again.");
-                if (selectedSource < 0 || selectedSource > sources.Length)
+                if (sourceIndex < 0 || sourceIndex > sources.Length)
                     throw new ArgumentOutOfRangeException(nameof(selectedSource));
-                measurementSource = selectedSource < sources.Length ? sources[selectedSource] : null;
+                measurementSource = sourceIndex < sources.Length ? sources[sourceIndex] : null;
                 if (measurementSource == null)
                 {
                     if (ReferenceEquals(image.AlgorithmRuntime, ImageAlgorithmPlatform.Runtime))
@@ -157,6 +158,8 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageProfile
             AlgorithmResult? result = null;
             try
             {
+                // Switching the source of an existing result reuses its historical snapshot.
+                if (selectedSource == null) LocalAlgorithmPreferences.Current.Commit(parameters);
                 Progress<AlgorithmProgress> progress = new(value => progressWindow.Report(value));
                 if (measurementSource != null)
                 {
@@ -231,7 +234,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageProfile
             {
                 ImageProfileResultWindow window = new(value, image, workbench == null ? draw : null);
                 if (sources.Length > 0)
-                    window.ConfigureSources(sources.Select(source => source.Name).Append("当前显示图像").ToArray(), selectedSource,
+                    window.ConfigureSources(sources.Select(source => source.Name).Append("当前显示图像").ToArray(), sourceIndex,
                         index => _ = ExecuteAsync(roi, parameters, scope, windowOwner, index, workbench));
                 return window;
             }
@@ -255,7 +258,8 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageProfile
 
         private static ImageProfileParameters? EditParameters(bool closePath, Window? owner)
         {
-            ImageProfileParameters parameters = new() { ClosePath = closePath };
+            var parameters = LocalAlgorithmPreferences.Current.Create<ImageProfileParameters>();
+            parameters.ClosePath = closePath;
             PropertyEditorWindow window = new(parameters)
             {
                 Title = LocalizedText.Get("剖面采样参数"),

@@ -34,9 +34,10 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             Title = meta.DisplayName;
             List<DeviceAlgorithm> deviceList = devices.ToList();
             DeviceSelector.ItemsSource = deviceList;
-            DevicePanel.Visibility = deviceList.Count > 1 ? Visibility.Visible : Visibility.Collapsed;
-            DeviceSelector.SelectedIndex = deviceList.Count == 1 ? 0 : -1;
-            if (deviceList.Count > 1)
+            var preferred = DisplayAlgorithmPreferences.Current.PreferredDevice(meta.Name, deviceList);
+            DevicePanel.Visibility = deviceList.Count > 1 || preferred == null ? Visibility.Visible : Visibility.Collapsed;
+            DeviceSelector.SelectedItem = preferred;
+            if (preferred == null)
             {
                 ShowStatus(CreateStatusText(Properties.Resources.SelectAlgorithmService));
             }

@@ -70,6 +70,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.CircleFit
             AlgorithmResult result;
             try
             {
+                LocalAlgorithmPreferences.Current.Commit(parameters);
                 Progress<AlgorithmProgress> progress = new(value => progressWindow.Report(value));
                 result = await image.AlgorithmRuntime.Runner.RunAsync(new AlgorithmRunRequest
                 {
@@ -137,7 +138,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.CircleFit
 
         private static CircleFitParameters? EditParameters()
         {
-            CircleFitParameters parameters = new();
+            var parameters = LocalAlgorithmPreferences.Current.Create<CircleFitParameters>();
             PropertyEditorWindow window = new(parameters)
             {
                 Title = LocalizedText.Get("圆拟合参数"),

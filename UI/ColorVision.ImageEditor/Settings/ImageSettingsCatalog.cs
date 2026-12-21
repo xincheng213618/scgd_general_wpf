@@ -1,9 +1,8 @@
 using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.Draw.Ruler;
 using ColorVision.ImageEditor.EditorTools.Filters;
-using ColorVision.ImageEditor.EditorTools.PseudoColor;
+using ColorVision.ImageEditor.Presentation.PseudoColor;
 using ColorVision.ImageEditor.Tif;
-using ColorVision.UI;
 using log4net;
 using System;
 using System.Collections.Generic;
@@ -22,7 +21,6 @@ namespace ColorVision.ImageEditor.Settings
         public const string Application = "application.display";
         public const string Defaults = "application.defaults";
         public const string FileOpening = "application.file-opening";
-        public const string Realtime = "application.realtime";
         public const string Diagnostics = "image.diagnostics";
     }
 
@@ -63,30 +61,21 @@ namespace ColorVision.ImageEditor.Settings
                 PropertyNames = new[] { nameof(ImageViewConfig.IsToolBarTopVisible), nameof(ImageViewConfig.IsToolBarLeftVisible), nameof(ImageViewConfig.IsToolBarRightVisible), nameof(ImageViewConfig.IsToolBarAlVisible), nameof(ImageViewConfig.IsToolBarDrawVisible) }
             };
 
-            if (view.EditorContext.ProcessingContext.DisplayEffects.PseudoColor is { } pseudo)
+            var pseudo = view.EditorContext.ProcessingContext.DisplayEffects.PseudoColor;
+            var defaultPalette = view.Preferences.Global<PseudoColorPreferences>();
+            yield return new(SettingsText.PseudoColor, SettingsText.PseudoColor, pseudo)
             {
-                yield return new(SettingsText.PseudoColor, SettingsText.PseudoColor, pseudo)
-                {
-                    Id = "pseudo-color", OwnerId = "ImageEditor", CategoryId = ImageSettingsCategories.PseudoColor,
-                    Scope = ImageSettingsScope.CurrentView, Order = 20, Description = SettingsText.PseudoHint,
-                    Actions = new[] {
-                        new ImageSettingsAction(SettingsText.RestoreDefaults, () => pseudo.ApplyDefaults(PseudoColorDefaultConfig.Current)),
-                        new ImageSettingsAction(SettingsText.SetAsDefault, () => {
-                            var defaults = PseudoColorDefaultConfig.Current;
-                            defaults.DefaultColormapTypes = pseudo.ColormapTypes;
-                            defaults.IsAutoSetRangeByDefault = pseudo.IsAutoSetRange;
-                            ImageSettingsPersistence.Save(defaults);
-                        }) { SavedSource = PseudoColorDefaultConfig.Current }
-                    }
-                };
-            }
+                Id = "pseudo-color", OwnerId = "ImageEditor", CategoryId = ImageSettingsCategories.PseudoColor,
+                Scope = ImageSettingsScope.CurrentView, Order = 20, Description = SettingsText.PseudoHint,
+                Actions = ImageSettingsAction.ProfileDefaults<PseudoColorPreferences>(view)
+            };
             var shader = view.EditorContext.ProcessingContext.DisplayEffects.Shader;
             yield return new(SettingsText.Filters, SettingsText.Filters, shader.State)
             {
                 Id = "shader", OwnerId = "ImageEditor", CategoryId = ImageSettingsCategories.Filters,
                 Scope = ImageSettingsScope.CurrentView, Order = 30,
-                Description = shader.HasExternalPersistence ? SettingsText.ExternalHint : SettingsText.CurrentOnly,
-                Actions = new[] { new ImageSettingsAction(SettingsText.RestoreDefaults, shader.RestoreDefaults), new ImageSettingsAction(SettingsText.SetAsDefault, shader.SaveAsDefault) { SavedSource = DisplayShaderFilterDefaultConfig.Current.State } }
+                Description = SettingsText.ShaderHint,
+                Actions = ImageSettingsAction.ProfileDefaults<DisplayShaderFilterOptions>(view)
             };
             string profileKey = view.Config.CalibrationProfileKey ?? ImageCalibrationConfig.DefaultKey;
             yield return new(SettingsText.Calibration, string.Format(SettingsText.ProfileName, profileKey), view.Config.Calibration)
@@ -104,32 +93,20 @@ namespace ColorVision.ImageEditor.Settings
                     })
                 }
             };
-            var display = DefaultImageViewDisplayConfig.Current;
-            yield return new(SettingsText.GlobalDisplay, SettingsText.GlobalDisplay, display, () => ImageSettingsPersistence.Save(display))
+            var display = view.Preferences.Global<DefaultImageViewDisplayConfig>();
+            yield return new(SettingsText.GlobalDisplay, SettingsText.GlobalDisplay, display, ImageViewPreferences.Flush)
             {
                 Id = "display-preferences", OwnerId = "ImageEditor", CategoryId = ImageSettingsCategories.Application,
                 Scope = ImageSettingsScope.Application, Order = 100, Description = SettingsText.GlobalHint
             };
-            yield return Default("scaling", SettingsText.ImageScaling, DefaultBitmapScalingConfig.Current, 110);
-            yield return Default("text", SettingsText.TextStyle, DefaultTextStyleConfig.Current, 111);
-            yield return Default("pseudo-defaults", SettingsText.DefaultPseudo, PseudoColorDefaultConfig.Current, 112);
-            var filters = DisplayShaderFilterDefaultConfig.Current;
-            yield return new(SettingsText.NewItems, SettingsText.DefaultShader, filters.State, () => ImageSettingsPersistence.Save(filters))
-            {
-                Id = "shader-defaults", OwnerId = "ImageEditor", CategoryId = ImageSettingsCategories.Defaults,
-                Scope = ImageSettingsScope.Defaults, Order = 113, Description = SettingsText.DefaultHint
-            };
-            var tiff = TifOpenConfig.Current;
-            yield return new(SettingsText.FileOpening, SettingsText.Tiff, tiff, () => ImageSettingsPersistence.Save(tiff))
+            yield return PreferenceDefault("scaling", SettingsText.ImageScaling, view.Preferences.Global<DefaultBitmapScalingConfig>(), 110);
+            yield return PreferenceDefault("text", SettingsText.TextStyle, view.Preferences.Global<DefaultTextStyleConfig>(), 111);
+            yield return PreferenceDefault("pseudo-defaults", SettingsText.DefaultPseudo, defaultPalette, 112);
+            yield return PreferenceDefault("shader-defaults", SettingsText.DefaultShader, view.Preferences.Global<DisplayShaderFilterOptions>(), 113);
+            yield return new(SettingsText.FileOpening, SettingsText.Tiff, view.Preferences.Global<TifOpenConfig>(), ImageViewPreferences.Flush)
             {
                 Id = "tiff", OwnerId = "ImageEditor", CategoryId = ImageSettingsCategories.FileOpening,
                 Scope = ImageSettingsScope.Defaults, Order = 120, Description = SettingsText.FileHint
-            };
-            var realtime = DefaultRealtimeCameraConfig.Current;
-            yield return new(SettingsText.Realtime, SettingsText.Realtime, realtime, () => ImageSettingsPersistence.Save(realtime))
-            {
-                Id = "realtime", OwnerId = "ImageEditor", CategoryId = ImageSettingsCategories.Realtime,
-                Scope = ImageSettingsScope.Application, Order = 130, Description = SettingsText.RealtimeHint
             };
             yield return new(SettingsText.Diagnostics, SettingsText.Technical, view.Config)
             {
@@ -139,8 +116,8 @@ namespace ColorVision.ImageEditor.Settings
             };
         }
 
-        private static ImageViewSettingsEntry Default<T>(string id, string title, T source, int order) where T : class, IConfig
-            => new(SettingsText.NewItems, title, source, () => ImageSettingsPersistence.Save(source))
+        private static ImageViewSettingsEntry PreferenceDefault(string id, string title, object value, int order)
+            => new(SettingsText.NewItems, title, value, ImageViewPreferences.Flush)
             {
                 Id = id, OwnerId = "ImageEditor", CategoryId = ImageSettingsCategories.Defaults,
                 Scope = ImageSettingsScope.Defaults, Order = order, Description = SettingsText.DefaultHint

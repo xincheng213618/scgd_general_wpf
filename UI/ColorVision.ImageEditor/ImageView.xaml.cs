@@ -44,7 +44,7 @@ namespace ColorVision.ImageEditor
     public partial class ImageView : UserControl, IDisposable, IActiveDocumentStatusProvider, INotifyPropertyChanged
     {
         private static readonly ILog log = LogManager.GetLogger(typeof(ImageView));
-        private readonly DefaultImageViewDisplayConfig _defaultDisplayConfig = DefaultImageViewDisplayConfig.Current;
+        private DefaultImageViewDisplayConfig _defaultDisplayConfig = DefaultImageViewDisplayConfig.Current;
         private readonly ImageDocument _document;
         private readonly ImageEditorSession _session;
         private ImagePresentation _presentation = null!;
@@ -260,6 +260,8 @@ namespace ColorVision.ImageEditor
                 _algorithmRuntime,
                 _presentation);
             _session.Attach(processingContext);
+            processingContext.DisplayEffects.Shader.BindPreferences(this);
+            processingContext.DisplayEffects.PseudoColor.BindPreferences(this);
             _channels = new ImageChannelPresenter(processingContext);
             return new EditorContext(
                 this,
@@ -272,6 +274,7 @@ namespace ColorVision.ImageEditor
 
         private void UserControl_Initialized(object sender, EventArgs e)
         {
+            ConfigService.ConfigurationsChanged += ConfigurationsChanged;
             _defaultDisplayConfig.PropertyChanged += DefaultDisplayConfig_PropertyChanged;
 
 
@@ -1279,6 +1282,7 @@ namespace ColorVision.ImageEditor
                 _realtime.Dispose();
             }
             Clear();
+            ConfigService.ConfigurationsChanged -= ConfigurationsChanged;
             _defaultDisplayConfig.PropertyChanged -= DefaultDisplayConfig_PropertyChanged;
             Config.Cleared -= Config_Cleared;
             IEditorToolFactory.Dispose();
@@ -1288,6 +1292,7 @@ namespace ColorVision.ImageEditor
             EditorContext?.DrawEditorContext.DrawingVisualLists?.Clear();
             _channels.Dispose();
             _session.Dispose();
+            Preferences.Release();
             Zoombox1.LayoutUpdated -= Zoombox1_LayoutUpdated;
             Loaded -= ImageView_Loaded;
             Unloaded -= ImageView_Unloaded;

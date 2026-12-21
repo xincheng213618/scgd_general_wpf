@@ -1,4 +1,5 @@
 using ColorVision.Algorithms;
+using ColorVision.Common.MVVM;
 using ColorVision.Core;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Algorithms.Mtf;
@@ -22,6 +23,7 @@ using ColorVision.ImageEditor.Tooling;
 using System.Linq;
 using ColorVision.UI;
 using Newtonsoft.Json;
+using Newtonsoft.Json.Linq;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -30,18 +32,30 @@ using System.Windows.Media.Imaging;
 
 namespace ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
 
-public sealed class AnalysisWorkbenchConfig : IConfig
+[ConfigSection("Workbench")]
+public sealed class AnalysisWorkbenchConfig : ViewModelBase
 {
-    [JsonProperty] internal WorkbenchMode LastMode { get; set; } = WorkbenchMode.Analysis;
-    public string[] Favorites { get; set; } = ["FindLuminousAreaCorner", "FindCrossLocal", "GridDistortionV2", "StripeMtf.Local"];
-    public string[] ProcessingFavorites { get; set; } = ["BasicAdjustment", "Threshold", "GaussianBlur", "InvertImage"];
-    public string[] ServiceFavorites { get; set; } = [];
+    [JsonProperty] internal WorkbenchMode LastMode { get; set => SetProperty(ref field, value); } = WorkbenchMode.Analysis;
+    [JsonProperty] private Dictionary<WorkbenchMode, string> Selected { get; set => SetProperty(ref field, value ?? []); } = [];
+    public string[] Favorites { get; set => SetProperty(ref field, value ?? []); } = ["FindLuminousAreaCorner", "FindCrossLocal", "GridDistortionV2", "StripeMtf.Local"];
+    public string[] ProcessingFavorites { get; set => SetProperty(ref field, value ?? []); } = ["BasicAdjustment", "Threshold", "GaussianBlur", "InvertImage"];
+    public string[] ServiceFavorites { get; set => SetProperty(ref field, value ?? []); } = [];
+
+    internal string? SelectedId(WorkbenchMode mode) => Selected.GetValueOrDefault(mode);
+
+    internal void Choose(WorkbenchMode mode, string id)
+    {
+        if (SelectedId(mode) == id) return;
+        Selected[mode] = id;
+        OnPropertyChanged(nameof(Selected));
+    }
 }
 
 /// <summary>Drafts belong to the view. Readings and optional details are scoped to a single image revision.</summary>
 internal sealed class AnalysisWorkbenchSession(WorkbenchMode mode = WorkbenchMode.Analysis)
 {
-    private readonly Dictionary<(Type?, string), object?> _drafts = [];
+    private sealed record Draft(object Value, JObject Baseline, JObject? Saved);
+    private readonly Dictionary<(Type?, string), Draft> _drafts = [];
     private readonly Dictionary<string, (IAnalysisWorkbenchProvider Provider, AnalysisWorkbenchEditor Editor)> _extensions = [];
     private readonly Dictionary<(Type?, string), Reading> _readings = [];
     internal sealed record Reading(string Text, bool Warning, DateTime Time, Action? Details, AnalysisWorkbenchMeasurement? Measurement, WorkbenchCsv? Csv);
@@ -92,26 +106,26 @@ internal sealed class AnalysisWorkbenchSession(WorkbenchMode mode = WorkbenchMod
     }
 
     public WorkbenchMode Mode { get; } = mode;
-    public string? SelectedId { get; set; }
+    public string? SelectedId => Preferences.SelectedId(Mode);
     public string SearchText { get; set; } = "";
     public double ScrollOffset { get; set; }
     public List<string> Recent { get; } = [];
-    public AnalysisWorkbenchConfig FavoritesConfig { get; } = ConfigService.Instance?.GetRequiredService<AnalysisWorkbenchConfig>() ?? new();
+    public AnalysisWorkbenchConfig Preferences => ImageViewPreferences.GetGlobal<AnalysisWorkbenchConfig>();
     public string[] Favorites
     {
         get => Mode switch
         {
-            WorkbenchMode.Processing => FavoritesConfig.ProcessingFavorites,
-            WorkbenchMode.Service => FavoritesConfig.ServiceFavorites,
-            _ => FavoritesConfig.Favorites
+            WorkbenchMode.Processing => Preferences.ProcessingFavorites,
+            WorkbenchMode.Service => Preferences.ServiceFavorites,
+            _ => Preferences.Favorites
         };
         set
         {
             switch (Mode)
             {
-                case WorkbenchMode.Processing: FavoritesConfig.ProcessingFavorites = value; break;
-                case WorkbenchMode.Service: FavoritesConfig.ServiceFavorites = value; break;
-                default: FavoritesConfig.Favorites = value; break;
+                case WorkbenchMode.Processing: Preferences.ProcessingFavorites = value; break;
+                case WorkbenchMode.Service: Preferences.ServiceFavorites = value; break;
+                default: Preferences.Favorites = value; break;
             }
         }
     }
@@ -126,12 +140,37 @@ internal sealed class AnalysisWorkbenchSession(WorkbenchMode mode = WorkbenchMod
     // Only adapt known providers from the actual menu. A plugin using the same identifier keeps its own command.
     public object? GetDraft(AnalysisAction action, bool reset = false)
     {
-        var key = (action.Provider?.GetType(), action.Id);
-        if (!reset && _drafts.TryGetValue(key, out object? draft)) return draft;
-        if (Mode == WorkbenchMode.Processing)
-            return _drafts[key] = WorkbenchImageProcessing.CreateDraft(action);
         if (Mode == WorkbenchMode.Service) return null;
-        return _drafts[key] = action.Provider switch
+        var key = (action.Provider?.GetType(), action.Id);
+        string? command = Mode == WorkbenchMode.Processing ? action.Id : null;
+        var preferences = LocalAlgorithmPreferences.Current;
+        if (_drafts.TryGetValue(key, out var draft) && !reset)
+        {
+            var latest = preferences.Saved(draft.Value.GetType(), command);
+            if (ReferenceEquals(latest, draft.Saved)) return draft.Value;
+            var current = LocalAlgorithmPreferences.Snapshot(draft.Value);
+            if (JToken.DeepEquals(current, latest))
+            {
+                _drafts[key] = new(draft.Value, current, latest);
+                return draft.Value;
+            }
+            // A different view completed this algorithm. Keep edits that have not been submitted here.
+            if (!JToken.DeepEquals(current, draft.Baseline)) return draft.Value;
+        }
+
+        var defaults = CreateDraft(action);
+        if (defaults == null) return null;
+        var saved = preferences.Saved(defaults.GetType(), command);
+        var value = reset ? defaults : LocalAlgorithmPreferences.Restore(defaults, saved, draft?.Value);
+        _drafts[key] = new(value, reset && saved != null ? saved : LocalAlgorithmPreferences.Snapshot(value), saved);
+        return value;
+    }
+
+    private object? CreateDraft(AnalysisAction action)
+    {
+        if (Mode == WorkbenchMode.Processing)
+            return WorkbenchImageProcessing.CreateDraft(action);
+        return action.Provider switch
         {
             CMFindLuminousArea when action.Id == "FindLuminousAreaCorner" => new FindLuminousAreaOptions(),
             AlgorithmsContextMenu when action.Id == "SFR" => new SfrAnalysisOptions(),
@@ -174,7 +213,7 @@ internal sealed class AnalysisWorkbenchSession(WorkbenchMode mode = WorkbenchMod
         if (action.Provider is CMDistortionP9)
             return DistortionP9AnalysisRunner.RunAsync(image, default, draw, report);
         if (action.Provider is CMFindLuminousArea && action.Id == "FindLuminousAreaCurvedBoundary")
-            snapshot = new FindLuminousAreaOptions { Algorithm = LuminousAreaDetectionMode.CurvedBoundary };
+            snapshot = new FindLuminousAreaCorner { Algorithm = LuminousAreaDetectionMode.CurvedBoundary };
         if (snapshot is SfrAnalysisOptions sfr && selection?.SourceScope is { } scope)
             return SfrAnalysisRunner.RunAsync(image, SfrAnalysisRunner.PixelRoi(selection.Rect, scope), report, sfr);
         if (selection != null && snapshot is ImageProfileParameters or SubpixelEdgeParameters or LineFitParameters or CircleFitParameters)
@@ -183,7 +222,7 @@ internal sealed class AnalysisWorkbenchSession(WorkbenchMode mode = WorkbenchMod
         AlgorithmRoi? roi = selection == null ? null : RoiStatisticsEditorTool.FromSelection(selection, image.ViewBitmapSource as BitmapSource);
         switch (snapshot)
         {
-            case FindLuminousAreaOptions luminous:
+            case FindLuminousAreaCorner luminous:
                 return new Calculate.FindLuminousArea.FindLuminousArea(image, draw).Execute(luminous, default, report);
             case ArtculationConfig focus:
                 return new ArtculationEditorTool(image).ExecuteAsync(focus, report);

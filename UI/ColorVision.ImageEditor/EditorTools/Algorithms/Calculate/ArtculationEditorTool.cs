@@ -83,7 +83,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate
             var cropSave = new MenuItem { Header = Properties.Resources.Artculation_MenuHeader };
             cropSave.Click += (s, e) =>
             {
-                ArtculationConfig sharpnessConfig = new ArtculationConfig();
+                var sharpnessConfig = LocalAlgorithmPreferences.Current.Create<ArtculationConfig>();
                 PropertyEditorWindow propertyEditorWindow = new PropertyEditorWindow(sharpnessConfig)
                 {
                     Title = Properties.Resources.Artculation_ParamSettings,
@@ -111,6 +111,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate
                     return;
                 }
 
+                LocalAlgorithmPreferences.Current.Commit(sharpnessConfig);
                 long revision = lease.Revision;
                 _ = Task.Run(() =>
                 {
@@ -160,7 +161,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate
 
         public void Execute()
         {
-            ArtculationConfig sharpnessConfig  = new ArtculationConfig();
+            var sharpnessConfig = LocalAlgorithmPreferences.Current.Create<ArtculationConfig>();
             PropertyEditorWindow propertyEditorWindow = new PropertyEditorWindow(sharpnessConfig)
             {
                 Title = Properties.Resources.Artculation_ParamSettings,
@@ -180,6 +181,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate
             ImageFrameLease? lease = _image.AcquireImageFrame();
             if (lease == null) return;
             long revision = lease.Revision;
+            LocalAlgorithmPreferences.Current.Commit(config);
             var algorithm = config.FocusAlgorithm;
             try
             {

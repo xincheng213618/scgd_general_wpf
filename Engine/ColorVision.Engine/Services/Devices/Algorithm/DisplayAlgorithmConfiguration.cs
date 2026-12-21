@@ -40,12 +40,51 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
 
     public class SingleTemplateDisplayAlgorithmConfig : DisplayAlgorithmConfigBase
     {
+        private DisplayAlgorithmPreferences? _preferences;
+        private SubmittedTemplates? _baseline;
+        private DisplayAlgorithmTemplateSelection? Secondary => (this as DualTemplateDisplayAlgorithmConfig)?.SecondaryTemplate;
+
         [Display(Order = 0)]
         public DisplayAlgorithmTemplateSelection Template { get; set; }
 
         public SingleTemplateDisplayAlgorithmConfig(DisplayAlgorithmTemplateSelection template)
         {
             Template = template;
+        }
+
+        internal void BindPreferences(string algorithm, string deviceCode)
+        {
+            _preferences = DisplayAlgorithmPreferences.Current;
+            _baseline = new(algorithm, deviceCode, Template.SelectedName, Secondary?.SelectedName);
+            var saved = _preferences.Selections.FirstOrDefault(item => item.Algorithm == algorithm && item.DeviceCode == deviceCode);
+            if (saved != null) RestoreTemplates(saved);
+            PropertyChangedEventManager.AddHandler(_preferences, PreferencesChanged, nameof(DisplayAlgorithmPreferences.Selections));
+        }
+
+        private void PreferencesChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            // Another window may have submitted while this editor has an unfinished pair.
+            if (_baseline == null || Template.SelectedName != _baseline.Main || Secondary?.SelectedName != _baseline.Secondary)
+                return;
+            var latest = _preferences!.Selections.FirstOrDefault();
+            if (latest != null && latest != _baseline && latest.Algorithm == _baseline.Algorithm && latest.DeviceCode == _baseline.DeviceCode)
+                RestoreTemplates(latest);
+        }
+
+        private void RestoreTemplates(SubmittedTemplates saved)
+        {
+            Template.Restore(saved.Main);
+            Secondary?.Restore(saved.Secondary);
+            _baseline = saved with { Main = Template.SelectedName, Secondary = Secondary?.SelectedName };
+        }
+
+        internal string? MissingTemplate => Template.MissingMessage ?? Secondary?.MissingMessage;
+
+        internal void RememberSubmission()
+        {
+            if (_baseline == null || _preferences != DisplayAlgorithmPreferences.Current) return;
+            _baseline = _baseline with { Main = Template.SelectedName, Secondary = Secondary?.SelectedName };
+            _preferences.Remember(_baseline);
         }
     }
 
@@ -106,9 +145,11 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             {
                 _selectedIndex = value;
                 _selectedIndexSetter?.Invoke(value);
+                if (value >= 0) _expectedName = SelectedName;
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(SelectedValue));
                 OnPropertyChanged(nameof(SelectedName));
+                OnPropertyChanged(nameof(MissingMessage));
             }
         }
         private int _selectedIndex;
@@ -118,6 +159,33 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
 
         [Browsable(false)]
         public string SelectedName => GetSelectedName();
+
+        private string? _expectedName;
+        [Browsable(false)]
+        public string? MissingMessage => SelectedIndex < 0 && !string.IsNullOrEmpty(_expectedName) && FindUniqueIndex(_expectedName) < 0
+            ? $"{ValidationMessage} ({_expectedName})" : null;
+
+        internal void Restore(string? name)
+        {
+            _expectedName = name;
+            SelectedIndex = string.IsNullOrEmpty(name) ? -1 : FindUniqueIndex(name);
+        }
+
+        private int FindUniqueIndex(string name)
+        {
+            // Use the actual picker order. Some algorithms expose a custom list, and database IDs can change on reorder.
+            int index = 0, match = -1;
+            foreach (object item in ItemsSource)
+            {
+                if (ItemName(item) == name)
+                {
+                    if (match != -1) return -1;
+                    match = index;
+                }
+                index++;
+            }
+            return match;
+        }
 
         public DisplayAlgorithmTemplateSelection(
             string displayName,
@@ -168,13 +236,12 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             return selectedItem.GetType().GetProperty("Value")?.GetValue(selectedItem) ?? selectedItem;
         }
 
-        private string GetSelectedName()
+        private string GetSelectedName() => ItemName(ItemsSource.Cast<object>().ElementAtOrDefault(SelectedIndex));
+
+        private static string ItemName(object? selectedItem)
         {
-            object? selectedItem = ItemsSource.Cast<object>().ElementAtOrDefault(SelectedIndex);
-            if (selectedItem == null)
-            {
-                return string.Empty;
-            }
+            if (selectedItem == null) return string.Empty;
+            if (selectedItem is TemplateBase template) return template.Key;
 
             return selectedItem.GetType().GetProperty("Key")?.GetValue(selectedItem)?.ToString()
                 ?? selectedItem.ToString()

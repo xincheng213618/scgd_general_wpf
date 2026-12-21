@@ -3,27 +3,26 @@ knowledge_id: "ui.image-editor-settings-plan"
 knowledge_type: "decision"
 status: "current"
 summary: "图像设置的作用范围、默认值与标定档案保存、视图隔离和扩展入口。"
-aliases: ["图像设置", "当前有效", "全局与当前", "外接设置", "设置作用范围", "设置提供方", "ImageViewSettingsEntry", "ImageViewSettingsWindow", "标定状态隔离", "ImageSettingsSession"]
-code_paths: ["UI/ColorVision.ImageEditor/Settings", "UI/ColorVision.ImageEditor/ImageView.xaml.cs", "UI/ColorVision.ImageEditor/ImageView.Configuration.cs", "UI/ColorVision.ImageEditor/ImageViewConfig.cs", "UI/ColorVision.ImageEditor/EditorTools/Filters", "UI/ColorVision.ImageEditor/EditorTools/PseudoColor", "UI/ColorVision.ImageEditor/Draw/Ruler", "UI/ColorVision.ImageEditor/Draw/Text/DefalutTextAttribute.cs", "UI/ColorVision.ImageEditor/Draw/Special/ToolReferenceLine.cs", "UI/ColorVision.UI/PropertyEditor/SettingsPropertyPresenter.cs", "Engine/ColorVision.Engine/Media/CvcieDisplaySettingProvider.cs", "Engine/ColorVision.Engine/Media/CvcieMouseProbeSettingProvider.cs", "Engine/ColorVision.Engine/Media/CvcieMouseProbeOptions.cs", "UI/ColorVision.ImageEditor/Presentation/ImageShaderPresentation.cs", "UI/ColorVision.ImageEditor/Presentation/ImageDisplayEffects.cs"]
+aliases: ["ImageViewPreferences", "ConfigurationCode", "图像设置", "当前有效", "全局与当前", "外接设置", "设置作用范围", "设置提供方", "ImageViewSettingsEntry", "ImageViewSettingsWindow", "标定状态隔离", "ImageSettingsSession"]
+code_paths: ["UI/ColorVision.ImageEditor/ImageViewPreferences.cs", "UI/ColorVision.ImageEditor/Tif/TifOpenConfig.cs", "UI/ColorVision.ImageEditor/Settings", "UI/ColorVision.ImageEditor/ImageView.xaml.cs", "UI/ColorVision.ImageEditor/ImageView.Configuration.cs", "UI/ColorVision.ImageEditor/ImageViewConfig.cs", "UI/ColorVision.ImageEditor/EditorTools/Filters", "UI/ColorVision.ImageEditor/EditorTools/PseudoColor", "UI/ColorVision.ImageEditor/Draw/Ruler", "UI/ColorVision.ImageEditor/Draw/Text/DefalutTextAttribute.cs", "UI/ColorVision.ImageEditor/Draw/Special/ToolReferenceLine.cs", "UI/ColorVision.UI/PropertyEditor/SettingsPropertyPresenter.cs", "Engine/ColorVision.Engine/Media/CvcieDisplaySettingProvider.cs", "Engine/ColorVision.Engine/Media/CvcieMouseProbeSettingProvider.cs", "Engine/ColorVision.Engine/Media/CvcieMouseProbeOptions.cs", "UI/ColorVision.ImageEditor/Presentation/ImageShaderPresentation.cs", "UI/ColorVision.ImageEditor/Presentation/ImageDisplayEffects.cs"]
 related: ["ui.image-editor", "ui.image-editor-context", "ui.configuration", "ui.property-grid", "engine.file-io"]
 ---
 
 # 图像设置：作用范围、保存和扩展
 
-图像设置窗口绑定一个 `ImageView`，按照设置影响的对象组织页面。应用配置可以共享；当前视图的滤镜、标定和工具偏好由视图各自持有。提供方与作用范围是两个独立维度：Engine 扩展既可以提供全局默认值，也可以提供当前视图设置。
+宿主只决定窗口配置编号。工具向 `ImageView.Preferences` 取全局或窗口配置，未声明的运行状态留在控件。Engine 扩展也使用这两个入口。
 
 ## 页面与生效范围
 
 | 分区 | 页面与内容 | 生效和保存 |
 | --- | --- | --- |
 | 当前视图 | 显示、工具栏 | 立即影响此视图，不持久化 |
-| 当前视图 | 伪彩、显示滤镜、适用的 CVCIE 探针 | 局部状态；提供“应用默认值”和“将当前设为默认” |
+| 当前视图 | 伪彩配色、显示滤镜参数、CVCIE 探针 | 同编号共享。效果开关、自动范围和上下限留在各自视图 |
 | 当前视图 | 标定与单位 | 使用此视图的有效标定；“保存到此来源档案”才更新档案 |
-| 当前视图 | 参考线 | 编辑确认后保存到视图档案。空 Code 编辑全局默认，具名档案可恢复继承全局 |
-| 应用偏好 | 显示与性能 | 共享 `DefaultImageViewDisplayConfig`；已有订阅者响应修改 |
-| 应用偏好 | 创建时默认值 | 新视图缩放、滤镜、伪彩、探针及新标注文字的初始化值，不广播覆盖已有局部状态 |
-| 应用偏好 | 文件打开 | TIFF 和 Engine CVCIE 读取/显示策略；当前文件不会因修改配置自动重读 |
-| 应用偏好 | 实时图像 | 由支持 `DefaultRealtimeCameraConfig` 的实时入口使用 |
+| 当前视图 | 参考线 | 确认后更新窗口配置。无编号时只修改当前视图 |
+| 应用偏好 | 显示与性能 | 所有视图共用缩放上下限和像素显示阈值 |
+| 应用偏好 | 创建时默认值 | 新视图的位图缩放模式、滤镜参数、伪彩配色、探针和新标注文字的初值 |
+| 应用偏好 | 文件打开 | TIFF 浮点显示转换和 CVCIE 真彩显示共用全局偏好，修改后不自动重读当前文件 |
 | 当前图像 | 图像信息、扩展与诊断 | 只读摘要、技术属性、打开器和支持后缀，提供复制与刷新 |
 | 扩展 | 尚未声明作用范围的旧条目 | 显示外部管理提示，保存委托只由该条目的显式按钮调用 |
 
@@ -33,13 +32,17 @@ related: ["ui.image-editor", "ui.image-editor-context", "ui.configuration", "ui.
 
 ## 局部状态和默认值
 
-`ImageViewConfig.Configs` 是每个视图的类型字典；`Properties` 是随图像清除的附加字典。它们的生命周期及字符串键限制见[编辑器上下文](../../04-api-reference/ui-components/image-editor-context.md)。不要把 scope 标签当成独立存储空间。
+- `view.Preferences.Global<T>()` 在同一进程共享并自动保存。没有记录时由 `new T()` 提供初值。没有视图的入口使用 `ImageViewPreferences.GetGlobal<T>()`。算法分类、各分类选择、收藏和确认的可复用参数使用这一范围。
+- `view.Preferences.Profile<T>()` 按宿主提供的 `ImageView.ConfigurationCode` 区分窗口，去除首尾空白、区分大小写。相机使用 `Camera:<设备 Code>`。同编号同步，首次缺项时深复制当前全局值，修改后才保存。无编号时使用本视图的独立副本，普通编辑不会写入配置。
+- `ResetProfile<T>()` 清除该项覆盖并复制当前全局值。`SetAsDefault<T>()` 将窗口配置复制到全局，已有副本保持原值。`ResetGlobal<T>()` 恢复代码初值。设置页可用 `ImageSettingsAction.ProfileDefaults<T>(view)` 提供前两项操作。
 
-**参考线档案。** 宿主以 `ImageView.ConfigurationCode` 提供稳定、区分大小写的档案键。相机宿主只提供 `Camera:<设备 Code>`。ImageView 在应用配置的 `ImageEditor.ViewProfiles` 下保存工具选项，读取顺序为指定档案、全局默认、内置默认。参考线开关属于当前窗口。首次显示参考线或读取其设置时才创建绘图对象并读取当前档案。已创建的参考线在切换档案时原位更新并结束拖动。参考线工具自行注册设置页，用同一编辑入口处理确认和取消。拖动及归中即时显示，打开编辑并确认后保存。
+配置类型使用可无参构造的 `INotifyPropertyChanged` 对象，只包含应保存的字段。集合原位修改后要通知所属属性，也可以替换整个集合。切换编号或重新加载应用配置时，通过 `ConfigurationCodeChanged` 重新获取当前对象。图像路径、自动范围、ROI 和结果等运行数据无需登记。
+
+参考线开关、拖动及归中只改变本视图。首次显示或读取设置时才创建图元。编辑确认后一次性发布参数，取消时不写入。切换配置会原位更新图元并结束拖动。
 
 ### 显示滤镜
 
-每视图的 `ImageDisplayEffects.Shader`（`ImageShaderPresentation`）在创建时复制 `DisplayShaderFilterDefaultConfig.State`，并负责 effect 附着与释放。`DisplayShaderFilterEditorTool` 引用同一局部状态，负责界面和显式持久化，工具释放不释放显示能力。调节、普通窗口关闭和工具释放都不会自动写入全局默认值；`SaveAsDefault` 才显式复制并保存。修改默认值只影响后续创建的视图，已有视图通过 `RestoreDefaults` 主动应用。
+`ImageShaderPresentation` 将窗口配置 `DisplayShaderFilterOptions` 与本视图的 `IsEnabled` 组合，负责 effect 附着与释放。工具栏和设置页使用同一状态。调节参数会更新使用同一编号的视图，其他视图的启用状态保持不变。
 
 统一滤镜页把“应用默认值”和“将当前设为默认”放在参数卡片之前，避免长参数列表把动作隐藏到滚动区域底部。参数按基础显示、白平衡与通道、色调调整、阈值与高亮、滤镜伪彩分区；有界数值在滑块拖动时立即更新当前视图，右侧文本框保留键盘精确输入。
 
@@ -49,15 +52,14 @@ related: ["ui.image-editor", "ui.image-editor-context", "ui.configuration", "ui.
 
 工具栏设置按钮打开统一图像设置窗口的滤镜页。旧 `DisplayShaderFilterWindow` 类型保留给兼容调用方，但不再是这个工具的默认入口。
 
-`AttachPersistence(state, saveAction)` 保留外部宿主的显式持久化契约；该模式继续防抖写回宿主目标，并在页面提示外部管理。普通构造不自动附着全局存储。替换附着目标会取消旧计时器并推进保存代次，释放时取消排队回调。该接口没有取消/事务语义；宿主委托的失败契约仍由宿主负责。
 
 ### 伪彩与探针的换图行为
 
-同一视图切换图像时保留伪彩配色与自动范围偏好，但关闭效果并按新图像位深重置范围，需重新启用效果。默认值只在 `ImageDisplayEffects` 创建或显式应用时读取。自动范围在新源已赋值后计算；controller 提供状态与不可变参数请求，连续帧由 `ImageStreamPresentation` 处理、检查有效期并发布，工具不再拥有或释放基础处理能力。具体源/显示分离和过期拒绝见[编辑器上下文](../../04-api-reference/ui-components/image-editor-context.md)。
+同一视图切换图像时保留伪彩配色与自动范围偏好，但关闭效果并按新图像位深重置范围，需重新启用效果。只有配色方案进入窗口配置。自动范围在新源已赋值后计算；controller 提供状态与不可变参数请求，连续帧由 `ImageStreamPresentation` 处理、检查有效期并发布，工具不再拥有或释放基础处理能力。具体源/显示分离和过期拒绝见[编辑器上下文](../../04-api-reference/ui-components/image-editor-context.md)。
 
-右键点击图像工具栏的伪彩色按钮，可切换自动范围或配色，并打开「伪彩色」设置页。右键点击 FX，可切换显示通道、反色、阈值模式或滤镜伪彩，并打开「显示滤镜」设置页。快捷菜单调整当前视图，左键切换对应效果的启用状态。
+右键点击图像工具栏的伪彩色按钮，可切换自动范围或配色，并打开「伪彩色」设置页。右键点击 FX，可切换显示通道、反色、阈值模式或滤镜伪彩，并打开「显示滤镜」设置页。快捷菜单与设置页使用相同配置，左键切换对应效果的启用状态。
 
-CVCIE 探针对象缓存在 `Configs`，切换文件不丢失此视图的半径/形状偏好。初次创建从全局默认值复制；旧 `Properties[ViewStateKey]` 对象可被收纳到新的视图缓存。全局默认页无需先打开 CVCIE；局部探针条目只在适用图像中注册。
+CVCIE 探针通过 `Profile<CvcieMouseProbeOptions>()` 获取形状和尺寸。切换文件保留偏好，已排队的采样保留发起时的参数。默认页始终可用，局部条目只在适用图像中注册。
 
 ### 标定
 
@@ -71,16 +73,16 @@ CVCIE 探针对象缓存在 `Configs`，切换文件不丢失此视图的半径/
 
 ## 保存与错误
 
-`ImageSettingsSession` 在窗口创建时捕获已声明为 `Application / Defaults` 且有保存委托的目标。它仅序列化这些配置对象以比较改动，不遍历编辑器、图像缓冲或任意运行时对象。
+`ImageViewPreferences` 只读写应用配置的 `ImageEditor.Preferences` 节。首次使用从代码初值开始，不读取或迁移旧参数。属性变化后延迟 300 ms 合并保存，切换配置编号和释放视图时提交待保存项。写入在文件锁内合并当前改动。`ImageSettingsSession` 跟踪设置页的 `Application / Defaults` 目标，显式保存时调用 `Flush()`。
 
-- “保存更改”和“完成/关闭”只保存已改动的持久目标；未修改窗口和只读信息浏览不产生存储调用。
+- 只浏览不新建持久记录。手动保存和完成操作会提交待保存的偏好。
 - 一个目标成功保存后更新比较基线；保存后再关闭不会重复写入。部分目标失败时，只保留失败目标等待重试。
 - “将当前设为默认”是独立动作，成功后同步该默认目标的基线；当前值不会因为普通关闭而升级为默认值。
 - 输入验证失败会定位对应页面并阻止保存/完成。存储失败保留窗口并显示错误；用户可重试或选择“关闭，稍后再保存”。后者不回滚已即时生效的内存改动，也不保证它们已经落盘。
-- `ImageSettingsPersistence.Save` 检查当前配置服务仍拥有页面绑定的同一实例。`ConfigHandler` 使用返回结果的 `TrySave`；其他 `IConfigService` 沿用其保存契约，失败需抛出异常。无存储服务或实例已被替换时，显示相应错误而不报告成功。
+- 来源标定使用 `ImageSettingsPersistence.Save` 校验所属实例并保存。相机预览的清晰度由 `DisplayCameraConfig.RealtimeFocus` 按设备保存。
 - 旧条目未声明范围时不在关闭时自动调用保存委托。它们需要显式保存按钮，提供方应逐项补齐范围和目标身份。
 
-窗口不在关闭时重新枚举 provider。图像清除或档案来源改变后，旧图像/档案/兼容扩展页禁用并提示重新打开；当前视图工具偏好和已捕获的全局目标仍可使用。视图释放后局部页也禁用。窗口关闭时解绑配置、图像事件和修改跟踪。
+换图后禁用旧图像和来源标定页。切换窗口编号还会禁用旧窗口设置页。应用配置重载后须重新打开设置窗口，防止旧对象写回。关闭窗口时解绑事件。
 
 ## 扩展协议
 
@@ -88,12 +90,12 @@ CVCIE 探针对象缓存在 `Configs`，切换文件不丢失此视图的半径/
 
 `RegisterSettings` 保留旧入口；需要卸载的提供方使用返回 `IDisposable` 的 `RegisterSettingsProvider`。窗口逐个隔离 provider 异常，以 `OwnerId + Id` 去重并按顺序展示。视图释放清空注册；注册句柄重复释放无副作用。
 
-保存委托应捕获正在展示的对象，而不是执行时再次访问活动视图。例如全局默认配置：
+文件打开扩展可直接绑定全局偏好。
 
 ```csharp
-var config = CvcieDisplayConfig.Current;
+var config = imageView.Preferences.Global<CvcieDisplayConfig>();
 new ImageViewSettingsEntry(SettingsText.FileOpening, "CVCIE", config,
-    () => ImageSettingsPersistence.Save(config))
+    ImageViewPreferences.Flush)
 {
     Id = "cvcie-display",
     OwnerId = "Engine",
@@ -107,6 +109,6 @@ new ImageViewSettingsEntry(SettingsText.FileOpening, "CVCIE", config,
 
 ## 验证
 
-用实际宿主确认多视图的局部设置互不影响，校验跨窗口保存与重开。
+用同编号、不同编号和空编号分别验证同步、重开、修改全局默认值和清除覆盖。确认未提交的算法草稿、参考线拖动和伪彩自动范围不会跨窗口传播。
 
 用实际 WPF 资源核对布局和主题。跨屏 DPI、真实设备图像与外部二进制宿主分别验收。

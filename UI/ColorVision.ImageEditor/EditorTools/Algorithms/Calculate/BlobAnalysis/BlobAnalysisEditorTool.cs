@@ -81,6 +81,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.BlobAnalysis
             AlgorithmResult result;
             try
             {
+                LocalAlgorithmPreferences.Current.Commit(parameters);
                 Progress<AlgorithmProgress> progress = new(value => progressWindow.Report(value));
                 result = await image.AlgorithmRuntime.Runner.RunAsync(new AlgorithmRunRequest
                 {
@@ -159,7 +160,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.BlobAnalysis
 
         private static BlobAnalysisParameters? EditParameters()
         {
-            BlobAnalysisParameters parameters = new();
+            var parameters = LocalAlgorithmPreferences.Current.Create<BlobAnalysisParameters>();
             PropertyEditorWindow window = new(parameters)
             {
                 Title = LocalizedText.Get("Blob / 连通域参数"),

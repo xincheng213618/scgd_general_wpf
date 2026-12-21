@@ -162,6 +162,18 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             Grid.SetColumn(comboBox, 1);
             Grid.SetColumn(editButton, 2);
             row.Children.Add(comboBox);
+            var missing = new TextBlock
+            {
+                IsHitTestVisible = false,
+                VerticalAlignment = VerticalAlignment.Center,
+                Margin = new Thickness(5, 0, 24, 0),
+                TextTrimming = TextTrimming.CharacterEllipsis
+            };
+            var warning = new Binding(nameof(selection.MissingMessage)) { Source = selection };
+            missing.SetBinding(TextBlock.TextProperty, warning);
+            comboBox.SetBinding(FrameworkElement.ToolTipProperty, warning);
+            Grid.SetColumn(missing, 1);
+            row.Children.Add(missing);
             row.Children.Add(editButton);
 
             return row;

@@ -75,6 +75,8 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
             if (inlineParameters != null && (!SupportsInlineParameters(descriptor) || inlineParameters.GetType() != descriptor.ParameterType))
                 throw new InvalidDataException("当前算法不支持这组分析台参数。");
             IAlgorithmParameters parameters = inlineParameters ?? CreateParameters(descriptor);
+            if (inlineParameters == null && SupportsInlineParameters(descriptor))
+                parameters = (IAlgorithmParameters)LocalAlgorithmPreferences.Restore(parameters, LocalAlgorithmPreferences.Current.Saved(parameters.GetType()));
             string[] paths = [];
             if (descriptor.Id == DisplayMetrologyIds.Eyebox)
             {
@@ -122,6 +124,7 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
             RectangleAlgorithmRoi? roi = rectangleDip is Rect selected
                 ? new(selected.X * source.Image.DpiX / 96, selected.Y * source.Image.DpiY / 96, selected.Width * source.Image.DpiX / 96, selected.Height * source.Image.DpiY / 96) : null;
             invocation = AlgorithmInvocation.Create(descriptor.Id, parameters, roi);
+            if (SupportsInlineParameters(descriptor)) LocalAlgorithmPreferences.Current.Commit(parameters);
             cancellation = ImageAlgorithmAnalysisSession.Begin(image, document, revision, Guid.NewGuid(), invocation.InvocationId);
             progress = new ImageAlgorithmProgressWindow(descriptor.Name, cancellation);
             if (!owner.TryAssign(progress)) return;

@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "说明 Engine 模板发现、手动算法宿主、MQTT 请求和 Flow 接入链。"
 aliases: ["Engine算法是在本地执行吗","DisplayAlgorithmBase","TemplateControl","MQTTAlgorithm"]
-code_paths: ["Engine/ColorVision.Engine/Templates/TemplateControl.cs","Engine/ColorVision.Engine/Abstractions/IDisplayAlgorithm.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/DisplayAlgorithmManager.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/DisplayAlgorithmControl.xaml.cs"]
+code_paths: ["Engine/ColorVision.Engine/Templates/TemplateControl.cs","Engine/ColorVision.Engine/Abstractions/IDisplayAlgorithm.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/DisplayAlgorithmManager.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/DisplayAlgorithmControl.xaml.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/DisplayAlgorithmPreferences.cs","Engine/ColorVision.Engine/Services/Devices/Algorithm/DisplayAlgorithmConfiguration.cs"]
 related: ["algorithms.index","engine.template-design","flow.templates","engine.results"]
 ---
 
@@ -27,7 +27,7 @@ related: ["algorithms.index","engine.template-design","flow.templates","engine.r
 
 模板发现、构造注册与数据加载是不同阶段，统一见[模板核心契约](../../03-architecture/components/templates/design.md)。模板菜单、搜索与 `DisplayAlgorithmTemplateSelection.EditCommand` 打开编辑器；算法 `Configuration` 经通用 `DisplayAlgorithmControl` 提供手动参数，按钮调用 `Execute()`。
 
-图像右键“服务算法”、算法分析台“服务”、历史结果“调试”和设备卡片的手动计算共用模板选择记忆。每个算法设备按算法分别保存上次选择的主模板和关注点等辅助模板名称。重新打开时按名称恢复，找不到的项沿用该算法的默认选择。图像仍取自本次入口，流程节点继续使用流程自身的配置。
+图像右键、算法分析台、历史调试和设备卡片共用手动算法偏好。请求发出或成功后，按设备 Code 和算法一起记住主模板与辅助模板。浏览、取消或发送失败不覆盖已有组合。再次打开时按名称唯一匹配，缺失或重名时需重新选择。图片路径、未提交的编辑和结果保留在本窗口。同步选择不会发送请求，流程节点仍使用自己的配置。
 
 服务型 `Algorithm*` 在 `SendCommand` 中打包 `CVTemplateParam`、文件路径和设备信息，经 `MQTTAlgorithm` 发给执行端。计算实现、路径可见性和服务版本不一定都在本仓库中；文档中的请求字段不能证明服务支持所有组合。
 

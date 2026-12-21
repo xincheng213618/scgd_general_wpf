@@ -27,7 +27,6 @@ internal static class StripeMtfImageViewRunner
     internal const string OverlayName = "ImageView.StripeMtf.Result";
     private sealed class State
     {
-        public StripeMtfParameters Parameters { get; set; } = new();
         public IDisposable? Overlay { get; set; }
     }
     private static readonly ConditionalWeakTable<ImageProcessingContext, State> States = new();
@@ -74,7 +73,7 @@ internal static class StripeMtfImageViewRunner
                 return;
             }
 
-            StripeMtfParameters dialogDraft = StripeMtfParameters.FromJson(state.Parameters.ToJson().ToString());
+            var dialogDraft = LocalAlgorithmPreferences.Current.Create<StripeMtfParameters>();
             PropertyEditorWindow dialog = new(dialogDraft, PropertyEditorEditMode.Transactional)
             { Title = LocalizedText.Get("条纹 MTF（H / V / 四部）"), Owner = editor.OwnerWindow, WindowStartupLocation = WindowStartupLocation.CenterOwner };
             dialog.Submitted += (_, _) => _ = SubmitAsync(dialogDraft);
@@ -91,7 +90,7 @@ internal static class StripeMtfImageViewRunner
                     {
                         MtfRoi[] regions = selected.Length > 0 ? selected : [new("Center", 0, 0, lease.Image.cols, lease.Image.rows)];
                         StripeMtfAnalyzer.ValidateRegions(regions, lease.Image.cols, lease.Image.rows);
-                        if (inlineDraft == null) state.Parameters = options;
+                        LocalAlgorithmPreferences.Current.Commit(options);
                         await RunAsync(editor, state, lease, options, regions, document, revision, request, report);
                     }
                     catch { lease.Dispose(); throw; }

@@ -9,7 +9,6 @@ using ColorVision.UI.Menus;
 using System;
 using System.Collections.Generic;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -19,14 +18,12 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GridDistortio
 {
     internal static class GridDistortionImageViewRunner
     {
-        private static readonly ConditionalWeakTable<ImageProcessingContext, GridDistortionOptions> Options = new();
-
         public static void ShowOptions(ImageProcessingContext imageContext, DrawEditorContext drawContext, RoiRect roi)
         {
             // Opening a new request also invalidates an older in-flight result, including when cancelled.
             AlgorithmResultOverlay.InvalidateRequest(drawContext, AlgorithmResultOverlay.GridDistortionTag);
             AlgorithmResultOverlay.ClearTagged(drawContext, AlgorithmResultOverlay.GridDistortionTag);
-            GridDistortionOptions options = Options.GetValue(imageContext, static _ => new());
+            var options = LocalAlgorithmPreferences.Current.Create<GridDistortionOptions>();
             PropertyEditorWindow window = new(options, PropertyEditorEditMode.Transactional)
             {
                 Title = ColorVision.ImageEditor.Properties.Resources.Algorithm_GridDistortion,
@@ -65,6 +62,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GridDistortio
                 ShowFailure(LocalizedText.Get("请先打开待分析图像。"), LocalizedText.Get("点阵畸变"));
                 return;
             }
+            LocalAlgorithmPreferences.Current.Commit(snapshot);
             long revision = lease.Revision;
             await Task.Run(async () =>
             {

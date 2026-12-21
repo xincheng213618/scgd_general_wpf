@@ -1,5 +1,4 @@
 using ColorVision.ImageEditor.Abstractions;
-using ColorVision.ImageEditor.EditorTools.PseudoColor;
 using ColorVision.ImageEditor.Presentation.PseudoColor;
 using System;
 
@@ -17,7 +16,6 @@ namespace ColorVision.ImageEditor.Presentation
         {
             ArgumentNullException.ThrowIfNull(context);
             PseudoColor = new PseudoColorState();
-            PseudoColor.ApplyDefaults(PseudoColorDefaultConfig.Current);
             _pseudoColorController = new PseudoColorController(context, PseudoColor);
             _pseudoColorController.RefreshPreview();
             Shader = new ImageShaderPresentation(context.Presentation);
@@ -46,6 +44,7 @@ namespace ColorVision.ImageEditor.Presentation
             if (_disposed) return;
             _disposed = true;
             _pseudoColorController.Dispose();
+            PseudoColor.UnbindPreferences();
             Shader.Dispose();
         }
     }

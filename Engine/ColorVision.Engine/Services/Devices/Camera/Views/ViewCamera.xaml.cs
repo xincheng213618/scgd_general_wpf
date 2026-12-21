@@ -38,7 +38,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
         private static readonly ILog log = LogManager.GetLogger(typeof(App));
         private int _disposeState;
         private IDisposable? _resultSubscription;
-        private CameraPseudoColorRangePreference? _pseudoColorRangePreference;
         private bool _initializationStarted;
         private LocalCameraPreview? localPreview;
         private Guid? displayedFocusRoiSession;
@@ -138,10 +137,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             FovImageViewRunner.BindCamera(ImageView, Device);
             ImageView.StatusBarItemsChanged += ImageView_StatusBarItemsChanged;
 
-            string deviceCode = Device.Code;
-            if (!string.IsNullOrWhiteSpace(deviceCode))
-                ImageView.ConfigurationCode = $"Camera:{deviceCode}";
-            _pseudoColorRangePreference = new(ImageView.EditorContext.ProcessingContext.DisplayEffects.PseudoColor, Device.DisplayConfig);
+            ImageView.ConfigurationCode = Device.ImageViewConfigurationCode;
 
             listView1.ItemsSource = ViewResults;
 
@@ -548,7 +544,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             ViewResults.Clear();
             localPreview = null;
             localPreviewOwner = null;
-            _pseudoColorRangePreference?.Dispose();
             if (ImageView != null)
             {
                 ImageView.StatusBarItemsChanged -= ImageView_StatusBarItemsChanged;

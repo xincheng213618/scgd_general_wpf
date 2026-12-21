@@ -495,7 +495,7 @@ namespace ColorVision.ImageEditor.Draw.Special
             Name = source.Name;
             IsShowLockedText = source.IsShowLockedText;
             Mode = source.Mode;
-            Brush = source.Brush;
+            Brush = source.Brush.IsFrozen ? source.Brush : source.Brush.CloneCurrentValue();
             LineWidth = source.LineWidth;
             Angle = source.Angle;
             PointX = source.PointX;
@@ -512,6 +512,18 @@ namespace ColorVision.ImageEditor.Draw.Special
             && (!IsMapping || double.IsFinite(Mapping * MappingW) && double.IsFinite(Mapping * MappingH));
     }
 
+
+    // The visual is a local draft. Publish the whole group only on confirmation.
+    [ConfigSection("referenceLine")]
+    internal sealed class ReferenceLinePreferences : ColorVision.Common.MVVM.ViewModelBase
+    {
+        private ReferenceLineParam _options = new();
+        public ReferenceLineParam Options
+        {
+            get => _options;
+            set => SetProperty(ref _options, value?.HasValidGeometry() == true ? value : new());
+        }
+    }
 
     public class ToolReferenceLine : IEditorToggleToolBase, IDisposable
     {
@@ -531,6 +543,7 @@ namespace ColorVision.ImageEditor.Draw.Special
         private readonly ImageView? _profileView;
         private readonly IDisposable? _settingsRegistration;
         private ReferenceLine? _referenceLine;
+        private ReferenceLinePreferences? _preferences;
         private int _configurationRevision;
         private bool _disposed;
 
@@ -586,8 +599,21 @@ namespace ColorVision.ImageEditor.Draw.Special
                 EnsureCurrentConfiguration(revision);
                 OpenOptionsEditor();
             })];
-            if (code != null)
-                actions.Add(new(SettingsText.ReferenceLineRestoreGlobal, () => RestoreGlobalOptions(revision)));
+            actions.Add(new(SettingsText.RestoreDefaults, () =>
+            {
+                EnsureCurrentConfiguration(revision);
+                _profileView.Preferences.ResetProfile<ReferenceLinePreferences>();
+                if (code != null) ImageViewPreferences.Flush();
+            }));
+            actions.Add(new(SettingsText.SetAsDefault, () =>
+            {
+                EnsureCurrentConfiguration(revision);
+                var options = new ReferenceLineParam();
+                options.CopyOptionsFrom(ReferenceLine.Attribute);
+                if (!options.HasValidGeometry()) throw new InvalidOperationException(SettingsText.ReferenceLineInvalidGeometry);
+                _profileView.Preferences.Global<ReferenceLinePreferences>().Options = options;
+                ImageViewPreferences.Flush();
+            }));
 
             return [new ImageViewSettingsEntry(SettingsText.ReferenceLine, SettingsText.ReferenceLine, ReferenceLine.Attribute)
             {
@@ -604,7 +630,7 @@ namespace ColorVision.ImageEditor.Draw.Special
         }
 
         private static string GetDestination(string? code) => code == null
-            ? SettingsText.ReferenceLineSaveGlobal
+            ? SettingsText.ViewOnly
             : string.Format(CultureInfo.CurrentCulture, SettingsText.ReferenceLineSaveProfile, code);
 
         private void OpenOptionsEditor()
@@ -631,8 +657,7 @@ namespace ColorVision.ImageEditor.Draw.Special
             {
                 Title = $"{SettingsText.ReferenceLine} · {GetDestination(code)}",
             };
-            if (code != null && window.FindName("ResetDefaultsButton") is Button resetDefaults)
-                resetDefaults.Visibility = Visibility.Collapsed;
+            window.ConfigureResetToDefaults(SettingsText.RestoreDefaults, () => view.Preferences.Global<ReferenceLinePreferences>().Options);
 
             window.Submitting += (_, args) =>
             {
@@ -651,33 +676,20 @@ namespace ColorVision.ImageEditor.Draw.Special
                     return;
                 }
 
-                if (!view.TrySaveProfileOptions(ProfileToolId, draft, out string error))
+                try
+                {
+                    var selected = new ReferenceLineParam();
+                    selected.CopyOptionsFrom(draft);
+                    view.Preferences.Profile<ReferenceLinePreferences>().Options = selected;
+                    if (code != null) ImageViewPreferences.Flush();
+                }
+                catch (Exception error)
                 {
                     args.Cancel = true;
-                    args.ErrorMessage = error;
-                    return;
+                    args.ErrorMessage = error.Message;
                 }
-
-                ApplyProfileOptions(draft);
             };
             return window;
-        }
-
-        private void RestoreGlobalOptions(int revision)
-        {
-            EnsureCurrentConfiguration(revision);
-            IConfigService? config = ConfigService.Instance;
-            if (MessageBox.Show(Application.Current?.GetActiveWindow(), SettingsText.ReferenceLineRestoreGlobalConfirm,
-                    SettingsText.ReferenceLine, MessageBoxButton.YesNo, MessageBoxImage.Question) != MessageBoxResult.Yes)
-                return;
-
-            EnsureCurrentConfiguration(revision);
-            if (!ReferenceEquals(config, ConfigService.Instance))
-                throw new InvalidOperationException(SettingsText.ConfigChanged);
-            if (!_profileView!.TryResetProfileOptions(ProfileToolId, out string error))
-                throw new InvalidOperationException(error);
-
-            ApplyProfileOptions(ReadProfileOptions());
         }
 
         private void EnsureCurrentConfiguration(int revision)
@@ -696,9 +708,14 @@ namespace ColorVision.ImageEditor.Draw.Special
 
         private ReferenceLineParam ReadProfileOptions()
         {
-            ReferenceLineParam options = _profileView!.ReadProfileOptions(ProfileToolId, static () => new ReferenceLineParam());
-            return options.HasValidGeometry() ? options : new ReferenceLineParam();
+            if (_preferences != null) _preferences.PropertyChanged -= ProfileChanged;
+            _preferences = _profileView!.Preferences.Profile<ReferenceLinePreferences>();
+            _preferences.PropertyChanged += ProfileChanged;
+            return _preferences.Options;
         }
+
+        private void ProfileChanged(object? sender, PropertyChangedEventArgs args)
+            => ApplyProfileOptions(_preferences!.Options);
 
         private void ApplyProfileOptions(ReferenceLineParam options)
         {
@@ -858,6 +875,7 @@ namespace ColorVision.ImageEditor.Draw.Special
             if (_profileView != null)
             {
                 _profileView.ConfigurationCodeChanged -= ConfigurationCodeChanged;
+                if (_preferences != null) _preferences.PropertyChanged -= ProfileChanged;
                 if (_referenceLine != null) _referenceLine.EditProfile = null;
             }
             _settingsRegistration?.Dispose();

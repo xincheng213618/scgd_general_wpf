@@ -77,6 +77,7 @@
 
                     <DockPanel Margin="0,3">
                         <TextBlock Width="78" Text="{x:Static properties:Resources.CaptureMode}" />
+                        <Button DockPanel.Dock="Right" Margin="5,0,0,0" Padding="6,1" Command="{Binding EditRealtimeCameraConfigCommand}" Content="{engine:EngineLang CameraPanel_PreviewSettings}" />
                         <ComboBox x:Name="cb_get_mode" SelectionChanged="cb_get_mode_SelectionChanged">
                             <ComboBoxItem Content="{engine:EngineLang 拍照（普通）}" />
                             <ComboBoxItem Content="{engine:EngineLang 视频}" />

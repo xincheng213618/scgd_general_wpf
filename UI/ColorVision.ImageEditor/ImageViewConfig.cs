@@ -1,4 +1,4 @@
-﻿using ColorVision.Common.MVVM;
+using ColorVision.Common.MVVM;
 using Newtonsoft.Json;
 using System.ComponentModel.DataAnnotations;
 using ColorVision.ImageEditor.Settings;
@@ -11,12 +11,6 @@ using System.Text;
 
 namespace ColorVision.ImageEditor
 {
-
-    public interface IImageEditorConfig
-    {
-
-    }
-
     public class ImageViewConfig:ViewModelBase
     {
         private sealed class ImageViewPropertyState
@@ -30,8 +24,6 @@ namespace ColorVision.ImageEditor
 
         public ImageViewConfig()
         {
-            Configs = new Dictionary<Type, IImageEditorConfig>();
-
             ClearCommand = new RelayCommand(o => Cleared?.Invoke(this,new EventArgs()));    
         }
 
@@ -41,25 +33,6 @@ namespace ColorVision.ImageEditor
         [Browsable(false), JsonIgnore]
         public string? CalibrationProfileKey { get; internal set; }
 
-        public Dictionary<Type, IImageEditorConfig> Configs { get; set; }
-
-        public T GetRequiredService<T>() where T : IImageEditorConfig
-        {
-            var type = typeof(T);
-
-            if (Configs.TryGetValue(type, out var service))
-            {
-                return (T)service;
-            }
-
-            if (Activator.CreateInstance(type) is T defaultConfig)
-            {
-                Configs[type] = defaultConfig;
-                return defaultConfig;
-            }
-
-            throw new InvalidOperationException($"Unable to create required image editor configuration '{type.FullName}'.");
-        }
         public event EventHandler Cleared;
         [JsonIgnore]
         public Dictionary<string, object?> Properties { get; set; } = new Dictionary<string, object?>();

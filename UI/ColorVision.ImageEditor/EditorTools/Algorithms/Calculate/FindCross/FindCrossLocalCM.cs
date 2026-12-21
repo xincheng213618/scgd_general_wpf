@@ -132,8 +132,14 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindCross
     {
         private static readonly ConditionalWeakTable<ImageProcessingContext, FindCrossImageViewOptions> Options = new();
 
-        public static FindCrossImageViewOptions Get(ImageProcessingContext imageContext) =>
-            Options.GetValue(imageContext, static _ => new FindCrossImageViewOptions());
+        public static FindCrossImageViewOptions Get(ImageProcessingContext imageContext)
+        {
+            // Optical calibration remains local to the image view.
+            Options.TryGetValue(imageContext, out var previous);
+            var options = LocalAlgorithmPreferences.Current.Create<FindCrossImageViewOptions>(previous);
+            Options.AddOrUpdate(imageContext, options);
+            return options;
+        }
     }
 
     internal static class FindCrossImageViewRunner
@@ -173,6 +179,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindCross
                 return;
             }
 
+            LocalAlgorithmPreferences.Current.Commit(uiOptions);
             long revision = lease.Revision;
             await Task.Run(async () =>
             {
@@ -442,7 +449,6 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindCross
         private readonly ImageProcessingContext _imageContext;
         private readonly DrawEditorContext _drawContext;
         private readonly ImageViewConfig _config;
-        private readonly FindCrossImageViewOptions _options;
 
         public DVCMFindCrossLocal(
             ImageProcessingContext imageContext,
@@ -452,7 +458,6 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindCross
             _imageContext = imageContext;
             _drawContext = drawContext;
             _config = config;
-            _options = FindCrossImageViewOptionsStore.Get(imageContext);
         }
 
         public Type ContextType => typeof(IRectangle);
@@ -493,13 +498,14 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindCross
 
         private void ShowOptionsAndRun(RoiRect roi)
         {
-            PropertyEditorWindow window = new(_options)
+            var options = FindCrossImageViewOptionsStore.Get(_imageContext);
+            PropertyEditorWindow window = new(options, PropertyEditorEditMode.Transactional)
             {
                 Title = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindCross,
                 Owner = Application.Current.GetActiveWindow(),
                 WindowStartupLocation = WindowStartupLocation.CenterOwner
             };
-            window.Submitted += (_, _) => FindCrossImageViewRunner.Run(_imageContext, _drawContext, roi, _options);
+            window.Submitted += (_, _) => FindCrossImageViewRunner.Run(_imageContext, _drawContext, roi, options);
             window.ShowDialog();
         }
     }
@@ -508,26 +514,25 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindCross
     {
         private readonly ImageProcessingContext _imageContext;
         private readonly DrawEditorContext _drawContext;
-        private readonly FindCrossImageViewOptions _options;
 
         public CMFindCrossLocal(ImageProcessingContext imageContext, DrawEditorContext drawContext)
         {
             _imageContext = imageContext;
             _drawContext = drawContext;
-            _options = FindCrossImageViewOptionsStore.Get(imageContext);
         }
 
         public List<MenuItemMetadata> GetContextMenuItems()
         {
             RelayCommand command = new(_ =>
             {
-                PropertyEditorWindow window = new(_options)
+                var options = FindCrossImageViewOptionsStore.Get(_imageContext);
+                PropertyEditorWindow window = new(options, PropertyEditorEditMode.Transactional)
                 {
                     Title = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindCross,
                     Owner = Application.Current.GetActiveWindow(),
                     WindowStartupLocation = WindowStartupLocation.CenterOwner
                 };
-                window.Submitted += (_, _) => FindCrossImageViewRunner.Run(_imageContext, _drawContext, new RoiRect(), _options);
+                window.Submitted += (_, _) => FindCrossImageViewRunner.Run(_imageContext, _drawContext, new RoiRect(), options);
                 window.ShowDialog();
             });
 

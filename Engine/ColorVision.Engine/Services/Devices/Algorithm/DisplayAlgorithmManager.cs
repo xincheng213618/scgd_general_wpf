@@ -76,13 +76,8 @@ namespace ColorVision.Engine
             }
 
             algorithm.ImageFilePath = imageFilePath ?? string.Empty;
-            if (algorithm.Configuration is SingleTemplateDisplayAlgorithmConfig config)
-            {
-                DisplayAlgorithmConfig display = device.DisplayConfig;
-                display.TrackTemplate($"{meta.Name}/Template", config.Template);
-                if (config is DualTemplateDisplayAlgorithmConfig dual)
-                    display.TrackTemplate($"{meta.Name}/SecondaryTemplate", dual.SecondaryTemplate);
-            }
+            if (algorithm.Configuration is SingleTemplateDisplayAlgorithmConfig config && !string.IsNullOrWhiteSpace(device.Code))
+                config.BindPreferences(meta.Name, device.Code);
             return algorithm;
         }
 

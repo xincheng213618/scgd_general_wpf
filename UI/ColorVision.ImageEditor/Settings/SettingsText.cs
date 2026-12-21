@@ -24,13 +24,11 @@ namespace ColorVision.ImageEditor.Settings
         public static string GlobalDisplay => Get(nameof(GlobalDisplay));
         public static string NewItems => Get(nameof(NewItems));
         public static string FileOpening => Get(nameof(FileOpening));
-        public static string Realtime => Get(nameof(Realtime));
         public static string Diagnostics => Get(nameof(Diagnostics));
         public static string CurrentOnly => Get(nameof(CurrentOnly));
         public static string DefaultHint => Get(nameof(DefaultHint));
         public static string GlobalHint => Get(nameof(GlobalHint));
         public static string FileHint => Get(nameof(FileHint));
-        public static string RealtimeHint => Get(nameof(RealtimeHint));
         public static string ProfileHint => Get(nameof(ProfileHint));
         public static string ExternalHint => Get(nameof(ExternalHint));
         public static string InfoHint => Get(nameof(InfoHint));
@@ -90,10 +88,10 @@ namespace ColorVision.ImageEditor.Settings
         public static string Scope => Get(nameof(Scope));
         public static string Toolbar => Get(nameof(Toolbar));
         internal static string ReferenceLine => Get(nameof(ReferenceLine));
-        internal static string ReferenceLineSaveGlobal => Get(nameof(ReferenceLineSaveGlobal));
+        internal static string ViewOnly => Get(nameof(ViewOnly));
+        public static string WindowProfile => Get(nameof(WindowProfile));
+        internal static string ShaderHint => Get(nameof(ShaderHint));
         internal static string ReferenceLineSaveProfile => Get(nameof(ReferenceLineSaveProfile));
-        internal static string ReferenceLineRestoreGlobal => Get(nameof(ReferenceLineRestoreGlobal));
-        internal static string ReferenceLineRestoreGlobalConfirm => Get(nameof(ReferenceLineRestoreGlobalConfirm));
         internal static string ReferenceLineInvalidGeometry => Get(nameof(ReferenceLineInvalidGeometry));
         public static string ImageScaling => Get(nameof(ImageScaling));
         public static string TextStyle => Get(nameof(TextStyle));

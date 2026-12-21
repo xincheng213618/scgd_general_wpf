@@ -17,9 +17,8 @@ using ColorVision.Engine.Templates;
 using ColorVision.Engine.Utilities;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Draw;
-using ColorVision.ImageEditor.EditorTools.Filters;
 using ColorVision.ImageEditor.Realtime;
-using ColorVision.ImageEditor.Settings;
+using ColorVision.Common.MVVM;
 using ColorVision.ImageEditor.Tif;
 using ColorVision.Themes.Controls;
 using ColorVision.UI;
@@ -47,8 +46,20 @@ using System.Windows.Threading;
 
 namespace ColorVision.Engine.Services.Devices.Camera
 {
+    public sealed class RealtimeFocusConfig : ViewModelBase
+    {
+        [DisplayName("计算清晰度")]
+        public bool IsEnabled { get; set => SetProperty(ref field, value); } = true;
+
+        [DisplayName("清晰度算法")]
+        public FocusAlgorithm Algorithm { get; set => SetProperty(ref field, value); } = FocusAlgorithm.VarianceOfLaplacian;
+    }
+
     public class DisplayCameraConfig : IDisplayConfigBase
     {
+        [Browsable(false)]
+        public RealtimeFocusConfig RealtimeFocus { get; } = new();
+
         [Category("AcquisitionDisplay"), DisplayName("使用本地相机")]
         [Description("默认开启；修改后下次打开相机时生效，当前连接、取图、自动曝光、电机和关闭方式不变。")]
         public bool UseLocalCamera
@@ -316,22 +327,6 @@ namespace ColorVision.Engine.Services.Devices.Camera
         public double SaturationB { get => _SaturationB; set { _SaturationB = value; OnPropertyChanged(); } }
         private double _SaturationB = -1;
 
-        [Browsable(false)]
-        public DisplayShaderFilterState DisplayShaderFilter { get => _DisplayShaderFilter; set { _DisplayShaderFilter = value ?? new DisplayShaderFilterState(); OnPropertyChanged(); } }
-        private DisplayShaderFilterState _DisplayShaderFilter = new DisplayShaderFilterState();
-
-        [Browsable(false)]
-        public bool PseudoColorAutoRange
-        {
-            get => _pseudoColorAutoRange;
-            set
-            {
-                if (_pseudoColorAutoRange != value)
-                    SetProperty(ref _pseudoColorAutoRange, value);
-            }
-        }
-        private bool _pseudoColorAutoRange = true;
-
         [JsonIgnore]
         public bool IsLocalVideoOpen { get => _IsLocalVideoOpen; set { _IsLocalVideoOpen = value; OnPropertyChanged(); } }
         private bool _IsLocalVideoOpen;
@@ -409,7 +404,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
         public DisplayCamera(DeviceCamera device)
         {
             Device = device;
-            _localRealtimePipeline = new CameraRealtimeFramePipeline();
+            _localRealtimePipeline = new CameraRealtimeFramePipeline(device.DisplayConfig.RealtimeFocus);
             _crossGuideProcessor = new VideoCrossGuideProcessor(HandleCrossGuideResult);
             _crossGuideOverlayVisual = new CrossGuideOverlayVisual();
             _previewParameterUpdates = new CameraPreviewParameterQueue(ApplyPreviewParameterCore, ex => logger.Error("更新本地预览参数失败", ex));
@@ -481,7 +476,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             RefreshFocusSources();
 
             DisplayCameraConfig.PropertyChanged += DisplayCameraConfig_PropertyChanged;
-            Device.RealtimeCameraConfig.PropertyChanged += RealtimeCameraConfig_PropertyChanged;
+            DisplayCameraConfig.RealtimeFocus.PropertyChanged += RealtimeFocusChanged;
 
             Capture.CBFilp.ItemsSource = from e1 in Enum.GetValues<CVImageFlipMode>().Cast<CVImageFlipMode>()
                                  select new KeyValuePair<CVImageFlipMode, string>(e1, e1.ToString());
@@ -637,7 +632,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
         private void UpdatePreviewGeometry()
             => _localRealtimePipeline.SetPreviewGeometry(DisplayCameraConfig.LocalVideoRoi, DisplayCameraConfig.LocalVideoTransform);
 
-        private bool IsRealtimeArticulationEnabled => Device.RealtimeCameraConfig.IsCalArtculation;
+        private bool IsRealtimeArticulationEnabled => DisplayCameraConfig.RealtimeFocus.IsEnabled;
 
         private bool IsLocalVideoRoiVisualNeeded => IsRealtimeArticulationEnabled || DisplayCameraConfig.IsCrossGuideEnabled;
 
@@ -768,11 +763,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
             SaveDisplayConfig();
         }
 
-        private void RealtimeCameraConfig_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+        private void RealtimeFocusChanged(object? sender, PropertyChangedEventArgs e)
         {
             if (IsDisposed) return;
-            bool calculationChanged = string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(DefaultRealtimeCameraConfig.IsCalArtculation);
-            if (!calculationChanged && e.PropertyName != nameof(DefaultRealtimeCameraConfig.EvaFunc)) return;
+            bool calculationChanged = string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(RealtimeFocusConfig.IsEnabled);
+            if (!calculationChanged && e.PropertyName != nameof(RealtimeFocusConfig.Algorithm)) return;
             if (calculationChanged) RefreshLocalVideoRoiVisual(selectNewVisual: true);
             void ResetChart()
             {
@@ -1815,7 +1810,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             TemplateAutoExpTime.Params.CollectionChanged -= AutoExpTimeTemplateParams_CollectionChanged;
             Capture.ComboxAutoFocus.SelectionChanged -= FocusSourceChanged;
             DisplayCameraConfig.PropertyChanged -= DisplayCameraConfig_PropertyChanged;
-            Device.RealtimeCameraConfig.PropertyChanged -= RealtimeCameraConfig_PropertyChanged;
+            DisplayCameraConfig.RealtimeFocus.PropertyChanged -= RealtimeFocusChanged;
 
             Device.DisplayConfig.IsLocalVideoOpen = false;
             SetLocalVideoPoiTemplateSupported(false);

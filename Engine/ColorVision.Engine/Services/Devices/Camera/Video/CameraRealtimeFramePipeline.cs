@@ -1,7 +1,6 @@
 using ColorVision.Core;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Realtime;
-using ColorVision.ImageEditor.Settings;
 using cvColorVision;
 using System;
 using System.Collections.Generic;
@@ -55,10 +54,9 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
         }
     }
 
-    internal sealed class CameraRealtimeFramePipeline : IDisposable
+    internal sealed class CameraRealtimeFramePipeline(RealtimeFocusConfig focus) : IDisposable
     {
-        private readonly DefaultRealtimeCameraConfig _config = DefaultRealtimeCameraConfig.Current;
-        private readonly RealtimeCameraOverlayVisual _overlayVisual;
+        private readonly RealtimeCameraOverlayVisual _overlayVisual = new();
         private readonly Dictionary<ImageView, CameraPreviewSession> _viewSessions = new();
         private readonly object _processorGate = new();
 
@@ -70,15 +68,9 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
         private double _articulation;
         private ImageView? _overlayView;
         private bool _disposed;
-        private bool _configSubscribed;
         private long _generation;
         private bool _showOverlayRoi = true;
         private volatile CameraPreviewGeometry _previewGeometry = new(Rect.Empty, RealtimeFramePresenter.TransformNone);
-
-        public CameraRealtimeFramePipeline()
-        {
-            _overlayVisual = new RealtimeCameraOverlayVisual(_config);
-        }
 
         public CameraPreviewGeometry PreviewGeometry => _previewGeometry;
 
@@ -150,7 +142,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
             lock (_processorGate)
             {
                 Interlocked.Increment(ref _generation);
-                EnsureConfigSubscription();
+                focus.PropertyChanged += Config_PropertyChanged;
                 _session = session;
             }
         }
@@ -165,7 +157,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
                 session.Retire();
                 _session = null;
                 Interlocked.Increment(ref _generation);
-                ReleaseConfigSubscription();
+                focus.PropertyChanged -= Config_PropertyChanged;
                 ReleaseProcessor();
             }
             ImageView imageView = session.View;
@@ -210,7 +202,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
             bool sourceIsRgb = session.ColorOrder == CameraPreviewColorOrder.Rgb;
             if (IsArticulationEnabled)
                 GetFocusProcessor(session)?.SubmitFrame(sourcePointer, length, width, height, channels, bitsPerPixel, stride,
-                    new CameraFocusFrameRequest(_config.EvaFunc, geometry.GetSourceRoi(width, height), sourceIsRgb));
+                    new CameraFocusFrameRequest(focus.Algorithm, geometry.GetSourceRoi(width, height), sourceIsRgb));
 
             PixelFormat format = sourceIsRgb && channels == 3 && bitsPerPixel == 8
                 ? PixelFormats.Rgb24 : RealtimeFramePresenter.GetPixelFormat(channels, bitsPerPixel);
@@ -219,7 +211,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
             RecordFrameRate(session);
         }
 
-        private bool IsArticulationEnabled => _config.IsCalArtculation;
+        private bool IsArticulationEnabled => focus.IsEnabled;
 
         private void UpdateOverlayVisibility(ImageView imageView)
         {
@@ -310,28 +302,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
             if (_overlayVisual.IsStatusVisible) _overlayVisual.UpdateMetrics(_lastFps, IsArticulationEnabled ? _articulation : null);
         }
 
-        private void EnsureConfigSubscription()
-        {
-            if (_configSubscribed)
-            {
-                return;
-            }
-
-            _config.PropertyChanged += Config_PropertyChanged;
-            _configSubscribed = true;
-        }
-
-        private void ReleaseConfigSubscription()
-        {
-            if (!_configSubscribed)
-            {
-                return;
-            }
-
-            _config.PropertyChanged -= Config_PropertyChanged;
-            _configSubscribed = false;
-        }
-
         private void Config_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
             CameraPreviewSession? session = _session;
@@ -341,9 +311,9 @@ namespace ColorVision.Engine.Services.Devices.Camera.Video
             void ApplyConfigChange()
             {
                 if (!ReferenceEquals(session, _session)) return;
-                if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(DefaultRealtimeCameraConfig.IsCalArtculation))
+                if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(RealtimeFocusConfig.IsEnabled))
                     UpdateOverlayVisibility(imageView);
-                if (e.PropertyName == nameof(DefaultRealtimeCameraConfig.EvaFunc))
+                if (string.IsNullOrEmpty(e.PropertyName) || e.PropertyName == nameof(RealtimeFocusConfig.Algorithm))
                 {
                     Interlocked.Increment(ref _generation);
                     ReleaseProcessor();

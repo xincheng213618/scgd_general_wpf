@@ -2,11 +2,11 @@ using ColorVision.Algorithms;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Algorithms.Mtf;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate;
-using ColorVision.ImageEditor.Settings;
 using ColorVision.ImageEditor.Tooling;
 using ColorVision.UI;
 using System;
 using System.Collections.Generic;
+using System.ComponentModel;
 using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,6 +28,8 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     private readonly AnalysisWorkbenchSession _analysis;
     private readonly AnalysisWorkbenchSession _processing = new(WorkbenchMode.Processing);
     private readonly AnalysisWorkbenchSession _service = new(WorkbenchMode.Service);
+    private AnalysisWorkbenchConfig _preferences;
+    private LocalAlgorithmPreferences _local;
     private readonly WorkbenchImageProcessing _imageProcessing = new();
     private CancellationTokenSource? _tonePreview;
     private CancellationTokenSource? _toneRefinement;
@@ -54,6 +56,8 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     {
         _editor = editor;
         _analysis = session;
+        _preferences = editor.ImageView.Preferences.Global<AnalysisWorkbenchConfig>();
+        _local = editor.ImageView.Preferences.Global<LocalAlgorithmPreferences>();
         _menus = new(editor);
         InitializeComponent();
         var initialMode = PreferredModeButton;
@@ -84,6 +88,9 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         editor.ImageView.ImageSourceLoaded += ImageLoaded;
         editor.ImageView.ClearImageEventHandler += ImageCleared;
         editor.ProcessingContext.DocumentScopeChanged += InvalidateResult;
+        editor.ImageView.ConfigurationCodeChanged += ConfigurationChanged;
+        _preferences.PropertyChanged += PreferencesChanged;
+        _local.PropertyChanged += PreferencesChanged;
         Refresh();
     }
 
@@ -95,6 +102,9 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         _editor.ImageView.ImageSourceLoaded -= ImageLoaded;
         _editor.ImageView.ClearImageEventHandler -= ImageCleared;
         _editor.ProcessingContext.DocumentScopeChanged -= InvalidateResult;
+        _editor.ImageView.ConfigurationCodeChanged -= ConfigurationChanged;
+        _preferences.PropertyChanged -= PreferencesChanged;
+        _local.PropertyChanged -= PreferencesChanged;
         _editor.DrawCanvas.MarksHidden = false;
         StopToneUpdates();
         _imageProcessing.Dispose();
@@ -103,7 +113,33 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
 
     internal void CancelSelection() => _selection?.Cancel();
 
-    private RadioButton PreferredModeButton => _analysis.FavoritesConfig.LastMode switch
+    private void ConfigurationChanged(object? sender, EventArgs e)
+    {
+        _preferences.PropertyChanged -= PreferencesChanged;
+        _local.PropertyChanged -= PreferencesChanged;
+        _preferences = _editor.ImageView.Preferences.Global<AnalysisWorkbenchConfig>();
+        _local = _editor.ImageView.Preferences.Global<LocalAlgorithmPreferences>();
+        _preferences.PropertyChanged += PreferencesChanged;
+        _local.PropertyChanged += PreferencesChanged;
+        Refresh();
+    }
+
+    private void PreferencesChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (!Dispatcher.CheckAccess()) { Dispatcher.InvokeAsync(Refresh); return; }
+        if (_busy || _closed) return;
+        if (sender == _local)
+        {
+            if (_selected != null && DraftChanged(_selected)) Select(_selected);
+        }
+        else if (e.PropertyName is nameof(AnalysisWorkbenchConfig.Favorites) or
+            nameof(AnalysisWorkbenchConfig.ProcessingFavorites) or nameof(AnalysisWorkbenchConfig.ServiceFavorites))
+            RenderLibrary();
+        else if (PreferredModeButton.IsChecked != true || _selected?.Id != _session.SelectedId)
+            Refresh();
+    }
+
+    private RadioButton PreferredModeButton => _preferences.LastMode switch
     {
         WorkbenchMode.Processing => ProcessingModeButton,
         WorkbenchMode.Service => ServiceModeButton,
@@ -129,11 +165,10 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         Select(PreferredAction());
         LibraryScroll.ScrollToVerticalOffset(next.ScrollOffset);
         if (!_catalogVisible) ToggleLibrary(this, e);
-        var config = _analysis.FavoritesConfig;
-        if (config.LastMode != next.Mode)
+        if (_preferences.LastMode != next.Mode)
         {
-            config.LastMode = next.Mode;
-            SavePreferences(config);
+            _preferences.LastMode = next.Mode;
+            SavePreferences();
         }
     }
 
@@ -370,10 +405,15 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
 
     internal void Refresh()
     {
-        if (_closed) return;
+        if (_closed || _busy) return;
+        if (PreferredModeButton.IsChecked != true)
+        {
+            PreferredModeButton.IsChecked = true;
+            return;
+        }
         _actions = _menus.GetAnalysisActions(_session.Mode);
         var next = PreferredAction();
-        if (next == null || !SameAction(next, _selected) || _extension?.IsCurrent() == false)
+        if (next == null || !SameAction(next, _selected) || _extension?.IsCurrent() == false || DraftChanged(next))
             Select(next);
         else
         {
@@ -382,6 +422,9 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
             UpdateStatus();
         }
     }
+
+    private bool DraftChanged(AnalysisAction action) => _extension == null && _draft != null &&
+        !Parameters.IsKeyboardFocusWithin && !HasInvalidInput(Parameters) && !ReferenceEquals(_draft, _session.GetDraft(action));
 
     private static bool SameAction(AnalysisAction? current, AnalysisAction? selected) =>
         current?.Id == selected?.Id && current?.Title == selected?.Title && ReferenceEquals(current?.Provider, selected?.Provider);
@@ -399,7 +442,6 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     {
         StopPreview();
         _selected = action;
-        if (action != null) _session.SelectedId = action.Id;
         _extension = action != null && _session == _analysis ? _session.GetExtension(action, reset) : null;
         _draft = _extension?.Parameters ?? (action == null ? null : _session.GetDraft(action, reset));
         AlgorithmTitle.Text = action?.Title ?? Get("请选择算法");
@@ -555,15 +597,14 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     {
         var previous = _session.Favorites;
         _session.Favorites = previous.Contains(id) ? previous.Where(x => x != id).ToArray() : [.. previous, id];
-        if (!SavePreferences(_session.FavoritesConfig)) _session.Favorites = previous;
-        RenderLibrary();
+        if (!SavePreferences()) _session.Favorites = previous;
     }
 
-    private bool SavePreferences(AnalysisWorkbenchConfig config)
+    private bool SavePreferences()
     {
         try
         {
-            if (ConfigService.Instance != null) ImageSettingsPersistence.Save(config);
+            ImageViewPreferences.Flush();
             return true;
         }
         catch (Exception error)
@@ -584,8 +625,8 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     {
         UpdateSearchHint();
         if (_selected?.Matches(SearchBox.Text) != true) StopPreview();
-        if (!_busy && _selected?.Matches(SearchBox.Text) != true &&
-            Favorites().Concat(_actions).FirstOrDefault(a => a.Matches(SearchBox.Text)) is { } match)
+        if (!_busy && (string.IsNullOrWhiteSpace(SearchBox.Text) || _selected?.Matches(SearchBox.Text) != true) &&
+            PreferredAction() is { } match && !SameAction(match, _selected))
             Select(match);
         else
         {
@@ -629,6 +670,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         var action = _menus.GetAnalysisActions(_session.Mode).FirstOrDefault(a => a.Id == id);
         if (action == null) { Refresh(); return; }
         Select(action);
+        _preferences.Choose(_session.Mode, id);
         if (_compact && _catalogVisible) ToggleLibrary(this, new RoutedEventArgs());
         RunButton.Focus();
     }
@@ -692,6 +734,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
 
         try
         {
+            if (!preview) _preferences.Choose(_session.Mode, current.Id);
             if (IsSpecialized)
             {
                 _session.Remember(current.Id);
@@ -705,6 +748,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
                 if (preview) _processing.ClearWarning(current);
                 else
                 {
+                    _local.Commit(parameters, current.Id);
                     _processing.Remember(current.Id);
                     _processing.Record(current, Get("已应用到当前图像。"), false, null);
                     ScheduleRefresh();
@@ -750,11 +794,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         finally
         {
             _busy = false;
-            if (!_closed)
-            {
-                RenderLibrary();
-                UpdateStatus();
-            }
+            Refresh();
         }
     }
 

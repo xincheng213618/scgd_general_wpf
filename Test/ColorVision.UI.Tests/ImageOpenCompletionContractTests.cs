@@ -233,7 +233,7 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
         ImageView? view = null;
         CVRawOpen? opener = null;
         int loadedCount = 0;
-        CvcieDisplayMode originalMode = WpfTestHost.Invoke(() => CvcieDisplayConfig.Current.DisplayMode);
+        bool originalTrueColor = WpfTestHost.Invoke(() => CvcieDisplayConfig.Current.EnableTrueColor);
         try
         {
             using CVCIEFile file = new()
@@ -257,7 +257,7 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
             Task opening = WpfTestHost.Invoke(() =>
             {
                 EnsureImageViewTestResources();
-                CvcieDisplayConfig.Current.DisplayMode = CvcieDisplayMode.Source;
+                CvcieDisplayConfig.Current.EnableTrueColor = false;
                 view = new ImageView { EnableEditorImageServices = false };
                 opener = new CVRawOpen(view.EditorContext);
                 view.IEditorToolFactory.IImageOpens[".cvcie"] = opener;
@@ -299,7 +299,7 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
                 Task retirement = WpfTestHost.Invoke(() =>
                 {
                     view?.Dispose();
-                    CvcieDisplayConfig.Current.DisplayMode = originalMode;
+                    CvcieDisplayConfig.Current.EnableTrueColor = originalTrueColor;
                     return view?.PendingContentRelease ?? Task.CompletedTask;
                 });
                 await retirement.WaitAsync(timeout);
@@ -369,7 +369,7 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
                     rendered.Add((sample, point, result));
                     if (ReferenceEquals(sample, latest)) latestRendered.TrySetResult();
                 });
-                var options = CvcieMouseProbeOptions.GetOrCreate(view);
+                var options = view.Preferences.Profile<CvcieMouseProbeOptions>();
                 options.MagnigifierType = MagnigifierType.Circle;
                 options.Radius = 3.5;
                 updates.OnPixelSampleChanged(null, first);

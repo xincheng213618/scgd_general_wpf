@@ -1,5 +1,4 @@
 using ColorVision.Common.MVVM;
-using ColorVision.Common.Utilities;
 using ColorVision.ImageEditor.Properties;
 using ColorVision.ImageEditor.Settings;
 using ColorVision.ImageEditor.Tooling;
@@ -15,12 +14,7 @@ namespace ColorVision.ImageEditor.EditorTools.Filters
     {
         private static bool s_environmentNoticeShown;
         private readonly EditorContext _context;
-        private readonly string _saveDebounceKey = $"{nameof(DisplayShaderFilterEditorTool)}_{Guid.NewGuid():N}";
-        private DisplayShaderFilterState? _persistenceState;
-        private Action? _saveAction;
-        private bool _isApplyingPersistenceState;
         private bool _disposed;
-        private int _persistenceGeneration;
         private DisplayShaderFilterToolControl? _toolControl;
         private Settings.ImageViewSettingsWindow? _window;
 
@@ -36,11 +30,6 @@ namespace ColorVision.ImageEditor.EditorTools.Filters
         public DisplayShaderFilterState State { get; }
         public ICommand OpenSettingsCommand { get; }
         public event EventHandler? StateChanged;
-        public bool HasExternalPersistence => _persistenceState != null;
-
-        public void RestoreDefaults() => _context.ProcessingContext.DisplayEffects.Shader.RestoreDefaults();
-        public void SaveAsDefault() => _context.ProcessingContext.DisplayEffects.Shader.SaveAsDefault();
-
         public ToolBarLocal ToolBarLocal => ToolBarLocal.Right;
         public string? GuidId => nameof(DisplayShaderFilterEditorTool);
         public int Order => 35;
@@ -69,12 +58,7 @@ namespace ColorVision.ImageEditor.EditorTools.Filters
 
         private void State_PropertyChanged(object? sender, PropertyChangedEventArgs e)
         {
-            if (!_isApplyingPersistenceState)
-            {
-                StateChanged?.Invoke(this, EventArgs.Empty);
-                ScheduleSavePersistence();
-            }
-
+            StateChanged?.Invoke(this, EventArgs.Empty);
             if (e.PropertyName == nameof(DisplayShaderFilterState.IsEnabled))
             {
                 if (State.IsEnabled)
@@ -124,50 +108,6 @@ namespace ColorVision.ImageEditor.EditorTools.Filters
             OpenSettingsWindow();
         }
 
-        public void AttachPersistence(DisplayShaderFilterState state, Action? saveAction)
-        {
-            ObjectDisposedException.ThrowIf(_disposed, this);
-            DebounceTimer.Cancel(_saveDebounceKey);
-            _persistenceGeneration++;
-            var target = state ?? DisplayShaderFilterDefaultConfig.Current.State;
-            if (_persistenceState == null) _context.ProcessingContext.DisplayEffects.Shader.AttachPersistenceOwner();
-            _persistenceState = target;
-            _saveAction = saveAction ?? DisplayShaderFilterDefaultConfig.SaveCurrent;
-            _isApplyingPersistenceState = true;
-            try
-            {
-                State.CopyFrom(_persistenceState);
-                RefreshPixelOverlay();
-            }
-            finally
-            {
-                _isApplyingPersistenceState = false;
-            }
-        }
-
-        private void ScheduleSavePersistence()
-        {
-            if (_persistenceState == null || _disposed) return;
-            int generation = _persistenceGeneration;
-            DebounceTimer.AddOrResetTimerDispatcher(_saveDebounceKey, 600, () =>
-            {
-                if (!_disposed && generation == _persistenceGeneration) Save();
-            });
-        }
-
-        public void Save()
-        {
-            if (!_disposed) SavePersistence();
-        }
-
-        private void SavePersistence()
-        {
-            if (_persistenceState == null) return;
-            DebounceTimer.Cancel(_saveDebounceKey);
-            _persistenceState.CopyFrom(State);
-            _saveAction?.Invoke();
-        }
-
         private static void ShowEnvironmentNotice(bool force)
         {
             DisplayShaderFilterEnvironment environment = DisplayShaderFilterEnvironment.Current;
@@ -188,23 +128,10 @@ namespace ColorVision.ImageEditor.EditorTools.Filters
         public void Dispose()
         {
             if (_disposed) return;
-            // A window close or a save callback can dispose its host again.
             _disposed = true;
-            try
-            {
-                _window?.Close();
-                SavePersistence();
-            }
-            finally
-            {
-                if (_persistenceState != null) _context.ProcessingContext.DisplayEffects.Shader.DetachPersistenceOwner();
-                _persistenceState = null;
-                _saveAction = null;
-                _persistenceGeneration++;
-                DebounceTimer.Cancel(_saveDebounceKey);
-                State.PropertyChanged -= State_PropertyChanged;
-                GC.SuppressFinalize(this);
-            }
+            State.PropertyChanged -= State_PropertyChanged;
+            _window?.Close();
+            GC.SuppressFinalize(this);
         }
     }
 }

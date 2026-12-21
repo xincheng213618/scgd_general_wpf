@@ -21,7 +21,7 @@ related: ["operations.camera","operations.physical-camera","operations.device-co
 | `DisplayCameraConfig`（`DisplayCamera.xaml.cs`） | 按逻辑设备 `Config.Code` 获取；手动采集的曝光、增益、平均次数、翻转、模板选择和“本地取图保存文件”，以及本地视频 ROI/显示偏好；饱和度字段也在这里，不在 `ConfigCamera` |
 | `CameraRunParam` | 参数模板里的曝光、增益、平均次数、焦点/光圈等；不是显示参数的别名 |
 | `LocalCameraNode` | 用节点自身的 `ExpTime`、`Gain`、`AvgCount` 构造 `CameraRunParam`；右键新建时从相机显示参数取一次初值，此后仍使用节点自身保存的值 |
-| `DeviceCamera.RealtimeCameraConfig` | 返回共享的 `DefaultRealtimeCameraConfig.Current`；不是每台相机独立克隆的配置 |
+| `DisplayCameraConfig.RealtimeFocus` | 主预览与本地相机窗口按逻辑相机共用 `IsEnabled` 和 `Algorithm`。默认开启，算法为 `VarianceOfLaplacian`。原全局值不迁移 |
 
 ## 编辑入口与物理配置同步
 

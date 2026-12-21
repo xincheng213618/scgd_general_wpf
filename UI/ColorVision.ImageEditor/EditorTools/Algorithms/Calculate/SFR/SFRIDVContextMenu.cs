@@ -63,13 +63,15 @@ internal static class SfrAnalysisRunner
         context.AlgorithmOverlays.Remove(OverlayName);
         try
         {
-            SfrAnalysisOptions snapshot = options == null ? new() : options with { };
+            SfrAnalysisOptions snapshot = options == null ? LocalAlgorithmPreferences.Current.Create<SfrAnalysisOptions>() : options with { };
             DateTimeOffset capturedAt = DateTimeOffset.Now;
             SfrAnalysisResult result;
             using (ImageFrameLease lease = context.AcquireImageFrame() ?? throw new InvalidOperationException(LocalizedText.Get("请先打开待分析图像。")))
             {
                 if (lease.Revision != scope.SourceRevision) return;
                 ValidateRoi(lease.Image, requested);
+                snapshot.Validate();
+                LocalAlgorithmPreferences.Current.Commit(snapshot);
                 result = await Task.Run(() => SfrAnalyzer.Analyze(lease.Image, requested, snapshot));
             }
             if (!IsCurrent()) return;

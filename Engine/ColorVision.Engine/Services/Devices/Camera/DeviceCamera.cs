@@ -12,7 +12,6 @@ using ColorVision.Engine.Services.PhyCameras.Calibration;
 using ColorVision.Engine.Services.PhyCameras.Configs;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Services.RC;
-using ColorVision.ImageEditor.Settings;
 using ColorVision.UI;
 using ColorVision.UI.Authorizations;
 using ColorVision.UI.LogImp;
@@ -48,6 +47,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
         private int _disposeState;
         internal bool IsDisposed => Volatile.Read(ref _disposeState) != 0;
         internal DockViewRegistration ViewRegistration => _view;
+        internal string? ImageViewConfigurationCode => string.IsNullOrWhiteSpace(Code) ? null : $"Camera:{Code}";
         internal ViewCamera? ExistingView => _view.Current as ViewCamera;
         internal ViewCamera ViewShell => (ViewCamera)_view.GetOrCreate();
         public ViewCamera View
@@ -189,16 +189,18 @@ namespace ColorVision.Engine.Services.Devices.Camera
         [Description("使用单点或 RGBW 测量修正校正文件")]
         public RelayCommand UserCalibrationCommand { get; set; }
 
-        public DefaultRealtimeCameraConfig RealtimeCameraConfig { get; } = DefaultRealtimeCameraConfig.Current;
         public RelayCommand EditRealtimeCameraConfigCommand { get; set; }
 
         private void EditRealtimeCameraConfig()
         {
-            new PropertyEditorWindow(RealtimeCameraConfig)
+            var focus = DisplayConfig.RealtimeFocus;
+            var original = (focus.IsEnabled, focus.Algorithm);
+            new PropertyEditorWindow(focus)
             {
                 Owner = Application.Current.GetActiveWindow(),
                 WindowStartupLocation = WindowStartupLocation.CenterOwner
             }.ShowDialog();
+            if (original != (focus.IsEnabled, focus.Algorithm)) ConfigService.Instance.Save<DisplayConfigManager>();
         }
 
         public void PhyCameraConfigChanged(object? sender, PhyCameras.Configs.ConfigPhyCamera e)

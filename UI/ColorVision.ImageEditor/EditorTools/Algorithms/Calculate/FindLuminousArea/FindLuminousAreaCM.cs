@@ -25,7 +25,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLuminousA
         internal static string CurvedMenuHeader => LocalizedText.Get("曲边发光区域定位");
 
         internal void ExecuteCurved(RoiRect roi) =>
-            Execute(new FindLuminousAreaOptions { Algorithm = LuminousAreaDetectionMode.CurvedBoundary }, roi);
+            Execute(new FindLuminousAreaCorner { Algorithm = LuminousAreaDetectionMode.CurvedBoundary }, roi);
 
         public void Execute(FindLuminousAreaCorner findLuminousAreaCorner, RoiRect roiRect) =>
             _ = Execute(findLuminousAreaCorner, roiRect, null);
@@ -37,6 +37,8 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLuminousA
 
             ImageFrameLease? lease = ImageContext.AcquireImageFrame();
             if (lease == null) return Task.CompletedTask;
+            if (findLuminousAreaCorner is FindLuminousAreaOptions options)
+                LocalAlgorithmPreferences.Current.Commit(options);
 
             long revision = lease.Revision;
             return Task.Run(async () =>
@@ -303,7 +305,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLuminousA
             var menuItem = new MenuItem { Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindLuminousArea + "..." };
             menuItem.Click += (s, e) =>
             {
-                FindLuminousAreaOptions findLuminousAreaCorner = new();
+                var findLuminousAreaCorner = LocalAlgorithmPreferences.Current.Create<FindLuminousAreaOptions>();
                 var PropertyEditorWindow = new PropertyEditorWindow(findLuminousAreaCorner) { Title = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindLuminousArea, Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
                 PropertyEditorWindow.Submitted += (_, _) =>
                 {
@@ -328,7 +330,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLuminousA
 
             RelayCommand FindLuminousAreaCommand = new(o =>
             {
-                FindLuminousAreaOptions findLuminousAreaCorner = new();
+                var findLuminousAreaCorner = LocalAlgorithmPreferences.Current.Create<FindLuminousAreaOptions>();
                 var PropertyEditorWindow = new PropertyEditorWindow(findLuminousAreaCorner) { Title = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindLuminousArea, Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
                 PropertyEditorWindow.Submitted += (_, _) =>
                 {

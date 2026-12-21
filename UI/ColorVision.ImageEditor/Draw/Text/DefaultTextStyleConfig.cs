@@ -9,49 +9,10 @@ using System.Windows.Media;
 
 namespace ColorVision.ImageEditor.Draw
 {
-    public class DefaultTextStyleConfig : ViewModelBase, IConfig
+    [ConfigSection("text")]
+    public class DefaultTextStyleConfig : ViewModelBase
     {
-        private static readonly object SyncLock = new();
-        private static DefaultTextStyleConfig? _current;
-
-        public static DefaultTextStyleConfig Current
-        {
-            get
-            {
-                if (ConfigService.Instance != null)
-                {
-                    try
-                    {
-                        var configBacked = ConfigService.Instance.GetRequiredService<DefaultTextStyleConfig>();
-                        lock (SyncLock)
-                        {
-                            _current = configBacked;
-                            return _current;
-                        }
-                    }
-                    catch
-                    {
-                    }
-                }
-
-                lock (SyncLock)
-                {
-                    _current ??= new DefaultTextStyleConfig();
-                    return _current;
-                }
-            }
-        }
-
-        public static void SaveCurrent()
-        {
-            try
-            {
-                ConfigService.Instance?.Save<DefaultTextStyleConfig>();
-            }
-            catch
-            {
-            }
-        }
+        public static DefaultTextStyleConfig Current => ImageViewPreferences.GetGlobal<DefaultTextStyleConfig>();
 
         [Display(Name = nameof(SettingsText.FontSize), ResourceType = typeof(SettingsText))]
         public double FontSize

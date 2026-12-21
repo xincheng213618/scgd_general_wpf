@@ -5,9 +5,24 @@ using ColorVision.Common.MVVM;
 
 namespace ColorVision.ImageEditor.EditorTools.Filters
 {
-    public class DisplayShaderFilterState : ViewModelBase
+    public class DisplayShaderFilterState : DisplayShaderFilterOptions
     {
         private bool _isEnabled;
+
+        [Display(Name = nameof(SettingsText.IsEnabled), GroupName = nameof(SettingsText.FilterBasics), ResourceType = typeof(SettingsText))]
+        public bool IsEnabled
+        {
+            get => _isEnabled;
+            set => SetProperty(ref _isEnabled, value);
+        }
+    }
+
+    [ColorVision.UI.ConfigSection("shader")]
+    public class DisplayShaderFilterOptions : ViewModelBase
+    {
+        protected override bool SetProperty<T>(ref T storage, T value, [System.Runtime.CompilerServices.CallerMemberName] string propertyName = "")
+            => !System.Collections.Generic.EqualityComparer<T>.Default.Equals(storage, value) && base.SetProperty(ref storage, value, propertyName);
+
         private DisplayShaderChannelMode _channelMode = DisplayShaderChannelMode.Rgb;
         private double _temperature;
         private double _tint;
@@ -32,13 +47,6 @@ namespace ColorVision.ImageEditor.EditorTools.Filters
         private DisplayShaderPseudoColorMode _pseudoColorMode = DisplayShaderPseudoColorMode.Off;
         private double _pseudoMin;
         private double _pseudoMax = 1;
-
-        [Display(Name = nameof(SettingsText.IsEnabled), GroupName = nameof(SettingsText.FilterBasics), ResourceType = typeof(SettingsText))]
-        public bool IsEnabled
-        {
-            get => _isEnabled;
-            set => SetProperty(ref _isEnabled, value);
-        }
 
         [Display(Name = nameof(SettingsText.ChannelMode), GroupName = nameof(SettingsText.FilterBasics), ResourceType = typeof(SettingsText))]
         public DisplayShaderChannelMode ChannelMode
@@ -248,42 +256,10 @@ namespace ColorVision.ImageEditor.EditorTools.Filters
             set => SetProperty(ref _pseudoMax, value);
         }
 
-        public void Reset()
-        {
-            ChannelMode = DisplayShaderChannelMode.Rgb;
-            Temperature = 0;
-            Tint = 0;
-            RedGain = 1;
-            GreenGain = 1;
-            BlueGain = 1;
-            RedOffset = 0;
-            GreenOffset = 0;
-            BlueOffset = 0;
-            Brightness = 0;
-            Contrast = 1;
-            Gamma = 1;
-            Saturation = 1;
-            Invert = false;
-            ThresholdMode = DisplayShaderThresholdMode.Off;
-            Threshold = 0.5;
-            ThresholdLow = 0.05;
-            ThresholdHigh = 0.95;
-            RangeLow = 0.4;
-            RangeHigh = 0.6;
-            HighlightOpacity = 0.75;
-            PseudoColorMode = DisplayShaderPseudoColorMode.Off;
-            PseudoMin = 0;
-            PseudoMax = 1;
-        }
+        public void Reset() => CopyOptionsFrom(new DisplayShaderFilterOptions());
 
-        public void CopyFrom(DisplayShaderFilterState source)
+        internal void CopyOptionsFrom(DisplayShaderFilterOptions source)
         {
-            if (source == null)
-            {
-                return;
-            }
-
-            IsEnabled = source.IsEnabled;
             ChannelMode = source.ChannelMode;
             Temperature = source.Temperature;
             Tint = source.Tint;

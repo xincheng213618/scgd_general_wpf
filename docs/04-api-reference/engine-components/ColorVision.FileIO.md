@@ -147,7 +147,7 @@ Reader 仅接受版本 1、2、3。`Bpp` 在通道计算中是**每通道采样�
 
 Engine 的 `CVRawOpen` / `CvRawLayerController` 为带完整 XYZ 的 CVCIE 和带可重放校正参数的三通道 CVRAW 提供“真彩 sRGB（XYZ）”。CVCIE 使用内嵌 XYZ。CVRAW 从本次打开的 RAW 像素和校正参数分块回放 XYZ，保留 RAW 文件身份与原始测量数据。开启或切换真彩只生成显示位图。FileIO 的关联图读取由 `ReadCVCIE` 与 `OpenLocalCVFile` 独立处理。
 
-全局设置位于“图像设置 → 文件打开 → CVCIE”，由 `CvcieDisplayConfig` 和 `CvcieDisplaySettingProvider` 管理。`EnableTrueColor` 默认关闭并持久化为 `Source`，开启后持久化为 `Srgb`。在未手动选择图层时，打开支持真彩的 CVCIE/CVRAW 或接入相机内存预览会按该默认设置决定是否切换真彩；用户手动切换图层后，同一视图后续换图或刷新会沿用所选图层（目标图缺少该图层时临时回退原图），关闭图像（`Clear`）后重置并恢复默认设置。使用真彩时读取当前亮度参数。 [设置保存语义](../../02-developer-guide/core-concepts/image-editor-settings-plan.md)
+全局设置位于“图像设置 → 文件打开 → CVCIE”，由 `CvcieDisplayConfig` 和 `CvcieDisplaySettingProvider` 管理。`EnableTrueColor` 默认关闭，使用 ImageView 全局偏好保存。在未手动选择图层时，打开支持真彩的 CVCIE/CVRAW 或接入相机内存预览会按该默认设置决定是否切换真彩；用户手动切换图层后，同一视图后续换图或刷新会沿用所选图层（目标图缺少该图层时临时回退原图），关闭图像（`Clear`）后重置并恢复默认设置。使用真彩时读取当前亮度参数。 [设置保存语义](../../02-developer-guide/core-concepts/image-editor-settings-plan.md)
 
 `CvcieSrgbRenderer` 将三平面 32 位 float 或 64 位 double XYZ 按 D65 转为线性 sRGB，经共享亮度缩放和分段编码输出 8 位 BGR。源 XYZ 和 POI 数值保持原样。默认 `Auto` 按整图最大正分量缩放，适合观察单幅图片。跨图比较可固定 `ReferenceWhiteLuminance`，单位与 Y 相同，应用初始值为 65535。显示时裁剪负值、色域外和超出显示范围的分量。非有限像素、长度错误、无效参数或转换溢出拒绝真彩。
 

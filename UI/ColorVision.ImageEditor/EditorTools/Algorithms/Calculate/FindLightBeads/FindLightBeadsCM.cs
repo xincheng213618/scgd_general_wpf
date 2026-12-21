@@ -48,6 +48,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLightBead
                 var (result, inspection) = await Task.Run(() =>
                     InspectSnapshot(snapshot, roiRect, threshold, minSize, maxSize, rows, columns, dimRatio, inspectDefects));
                 if (!IsCurrent()) return;
+                LocalAlgorithmPreferences.Current.Commit(config);
                 var visual = inspection == null
                     ? new DensePointVisual(result.Centers.Select(point => new Point(point.X, point.Y)),
                         result.DarkCandidates.Select(point => new Point(point.X, point.Y)), radius, DrawContext.DrawCanvas.Scale)
@@ -162,7 +163,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLightBead
             var menuItem = new MenuItem { Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindLightBeads + "..." };
             menuItem.Click += (s, e) =>
             {
-                FindLightBeadsConfig config = new FindLightBeadsConfig();
+                var config = LocalAlgorithmPreferences.Current.Create<FindLightBeadsConfig>();
                 var PropertyEditorWindow = new PropertyEditorWindow(config) { Title = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindLightBeads, Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
                 PropertyEditorWindow.Submitted += async (_, _) =>
                 {
@@ -183,7 +184,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLightBead
 
             RelayCommand FindLightBeadsCommand = new(o =>
             {
-                FindLightBeadsConfig config = new FindLightBeadsConfig();
+                var config = LocalAlgorithmPreferences.Current.Create<FindLightBeadsConfig>();
                 var PropertyEditorWindow = new PropertyEditorWindow(config) { Title = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindLightBeads, Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
                 PropertyEditorWindow.Submitted += async (_, _) =>
                 {

@@ -13,35 +13,54 @@ public sealed class ImageShaderPresentation : IDisposable
     private Effect? _previousEffect;
     private bool _attached;
     private bool _disposed;
-    private int _persistenceOwners;
+    private ImageView? _view;
+    private DisplayShaderFilterOptions? _options;
+    private bool _updating;
 
     internal ImageShaderPresentation(ImagePresentation presentation)
     {
         _presentation = presentation;
         State = new DisplayShaderFilterState();
-        State.CopyFrom(DisplayShaderFilterDefaultConfig.Current.State);
         State.PropertyChanged += OnStateChanged;
-        Apply();
     }
 
     public DisplayShaderFilterState State { get; }
 
-    internal bool HasExternalPersistence => _persistenceOwners != 0;
-
-    // A toolbar slot can be replaced while an external owner is still saving this view's state.
-    internal void AttachPersistenceOwner() => _persistenceOwners++;
-    internal void DetachPersistenceOwner() => _persistenceOwners--;
-
-    internal void RestoreDefaults() => DisplayShaderFilterDefaultConfig.Current.ApplyTo(State);
-
-    internal void SaveAsDefault()
+    internal void BindPreferences(ImageView view)
     {
-        var defaults = DisplayShaderFilterDefaultConfig.Current;
-        defaults.UpdateFrom(State);
-        Settings.ImageSettingsPersistence.Save(defaults);
+        _view = view;
+        view.ConfigurationCodeChanged += BindOptions;
+        BindOptions(view, EventArgs.Empty);
     }
 
-    private void OnStateChanged(object? sender, PropertyChangedEventArgs e) => Apply();
+    private void BindOptions(object? sender, EventArgs args)
+    {
+        if (_options != null) _options.PropertyChanged -= OptionsChanged;
+        _options = _view!.Preferences.Profile<DisplayShaderFilterOptions>();
+        _options.PropertyChanged += OptionsChanged;
+        OptionsChanged(this, new PropertyChangedEventArgs(null));
+    }
+
+    private void OptionsChanged(object? sender, PropertyChangedEventArgs args)
+    {
+        if (_updating) return;
+        _updating = true;
+        try { State.CopyOptionsFrom(_options!); }
+        finally { _updating = false; }
+        Apply();
+    }
+
+    private void OnStateChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (_updating) return;
+        if (e.PropertyName != nameof(State.IsEnabled))
+        {
+            _updating = true;
+            try { _options?.CopyOptionsFrom(State); }
+            finally { _updating = false; }
+        }
+        Apply();
+    }
 
     private void Apply()
     {
@@ -76,6 +95,8 @@ public sealed class ImageShaderPresentation : IDisposable
     {
         if (_disposed) return;
         _disposed = true;
+        if (_view != null) _view.ConfigurationCodeChanged -= BindOptions;
+        if (_options != null) _options.PropertyChanged -= OptionsChanged;
         State.PropertyChanged -= OnStateChanged;
         Detach();
     }

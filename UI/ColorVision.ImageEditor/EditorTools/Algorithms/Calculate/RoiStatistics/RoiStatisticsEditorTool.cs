@@ -111,6 +111,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
             AlgorithmResult? result = null;
             try
             {
+                LocalAlgorithmPreferences.Current.Commit(parameters);
                 Progress<AlgorithmProgress> progress = new(value => progressWindow.Report(value));
                 result = await runner.RunAsync(new AlgorithmRunRequest
                 {
@@ -183,7 +184,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
 
         private static RoiStatisticsParameters? EditParameters(Window? owner)
         {
-            RoiStatisticsParameters parameters = new();
+            var parameters = LocalAlgorithmPreferences.Current.Create<RoiStatisticsParameters>();
             PropertyEditorWindow window = new(parameters)
             {
                 Title = LocalizedText.Get("ROI 统计参数"),

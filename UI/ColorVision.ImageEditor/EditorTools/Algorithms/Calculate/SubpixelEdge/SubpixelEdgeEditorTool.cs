@@ -97,6 +97,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.SubpixelEdge
             AlgorithmResult result;
             try
             {
+                LocalAlgorithmPreferences.Current.Commit(parameters);
                 Progress<AlgorithmProgress> progress = new(value => progressWindow.Report(value));
                 result = await image.AlgorithmRuntime.Runner.RunAsync(new AlgorithmRunRequest
                 {
@@ -164,7 +165,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.SubpixelEdge
 
         private static SubpixelEdgeParameters? EditParameters()
         {
-            SubpixelEdgeParameters parameters = new();
+            var parameters = LocalAlgorithmPreferences.Current.Create<SubpixelEdgeParameters>();
             PropertyEditorWindow window = new(parameters)
             {
                 Title = LocalizedText.Get("亚像素边缘参数"),

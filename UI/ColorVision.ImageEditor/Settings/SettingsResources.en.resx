@@ -18,13 +18,11 @@
   <data name="GlobalDisplay" xml:space="preserve"><value>Display and performance</value></data>
   <data name="NewItems" xml:space="preserve"><value>Display and annotation defaults</value></data>
   <data name="FileOpening" xml:space="preserve"><value>File opening</value></data>
-  <data name="Realtime" xml:space="preserve"><value>Live images</value></data>
   <data name="Diagnostics" xml:space="preserve"><value>Extensions and diagnostics</value></data>
   <data name="CurrentOnly" xml:space="preserve"><value>Changes apply immediately to this view only.</value></data>
   <data name="DefaultHint" xml:space="preserve"><value>Used for newly created items. Existing views keep their current settings.</value></data>
   <data name="GlobalHint" xml:space="preserve"><value>Affects all applicable views and is saved in application configuration.</value></data>
   <data name="FileHint" xml:space="preserve"><value>Used the next time a file is opened. The current image is not reloaded.</value></data>
-  <data name="RealtimeHint" xml:space="preserve"><value>Affects supported live camera views.</value></data>
   <data name="ProfileHint" xml:space="preserve"><value>Adjustments affect this view. Save to the profile for future use with this source.</value></data>
   <data name="ExternalHint" xml:space="preserve"><value>Persistence is managed by the host.</value></data>
   <data name="InfoHint" xml:space="preserve"><value>Capture and calibration details come from the image. Times are local. Source files provide traceability. See color calibration parameters for recorded coefficients.</value></data>
@@ -65,7 +63,7 @@
   <data name="FileSize" xml:space="preserve"><value>File size</value></data>
   <data name="FilePath" xml:space="preserve"><value>Full path</value></data>
   <data name="Technical" xml:space="preserve"><value>Technical details</value></data>
-  <data name="PseudoHint" xml:space="preserve"><value>Palette and auto-range preferences stay with this view. Image changes reset the range and disable the effect.</value></data>
+  <data name="PseudoHint" xml:space="preserve"><value>Views with the same profile share a palette. Without a profile, changes stay in this view. Auto range is local to each view. Changing the image resets the range and turns off pseudo color.</value></data>
   <data name="PseudoAutoRange" xml:space="preserve"><value>Auto range</value></data>
   <data name="PseudoAutoRangeDescription" xml:space="preserve"><value>On initializes the range from the current layer’s minimum and maximum pixel values. Off selects manual range.</value></data>
   <data name="FilterBasics" xml:space="preserve"><value>Basic display</value></data>
@@ -118,10 +116,10 @@
   <data name="FontStretch" xml:space="preserve"><value>Font stretch</value></data>
   <data name="FlowDirection" xml:space="preserve"><value>Text direction</value></data>
   <data name="ReferenceLine" xml:space="preserve"><value>Reference Lines</value></data>
-  <data name="ReferenceLineSaveGlobal" xml:space="preserve"><value>Save to: Global</value></data>
+  <data name="ViewOnly" xml:space="preserve"><value>Applies to this view only until it closes.</value></data>
+  <data name="WindowProfile" xml:space="preserve"><value>Saved to this profile and shared with other views using it.</value></data>
+  <data name="ShaderHint" xml:space="preserve"><value>Views with the same profile share filter settings. Unnamed views use private settings. Each view has its own on/off switch.</value></data>
   <data name="ReferenceLineSaveProfile" xml:space="preserve"><value>Save to: {0}</value></data>
-  <data name="ReferenceLineRestoreGlobal" xml:space="preserve"><value>Restore Global Reference Lines</value></data>
-  <data name="ReferenceLineRestoreGlobalConfirm" xml:space="preserve"><value>Clear this profile's reference line settings and use the global settings?</value></data>
   <data name="ReferenceLineInvalidGeometry" xml:space="preserve"><value>Coordinates, angle, line width, and mapping dimensions must be finite. Line width must be zero or greater.</value></data>
   <data name="FilterMode_Rgb" xml:space="preserve"><value>RGB</value></data>
   <data name="FilterMode_Red" xml:space="preserve"><value>Red</value></data>

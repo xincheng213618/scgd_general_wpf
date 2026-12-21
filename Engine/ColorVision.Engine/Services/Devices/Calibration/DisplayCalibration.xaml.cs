@@ -1,11 +1,10 @@
-﻿#pragma warning disable CS8601
+#pragma warning disable CS8601
 using ColorVision.Engine.Messages;
 using ColorVision.Engine.Services.Devices.Calibration.Views;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Templates;
 using ColorVision.FileIO;
-using ColorVision.ImageEditor.EditorTools.Filters;
 using ColorVision.ImageEditor.Tif;
 using ColorVision.Themes.Controls;
 using ColorVision.UI;
@@ -42,9 +41,6 @@ namespace ColorVision.Engine.Services.Devices.Calibration
         public bool UseLocalCalibration { get => _UseLocalCalibration; set { _UseLocalCalibration = value; OnPropertyChanged(); } }
         private bool _UseLocalCalibration = true;
 
-        [Browsable(false)]
-        public DisplayShaderFilterState DisplayShaderFilter { get => _DisplayShaderFilter; set { _DisplayShaderFilter = value ?? new DisplayShaderFilterState(); OnPropertyChanged(); } }
-        private DisplayShaderFilterState _DisplayShaderFilter = new DisplayShaderFilterState();
     }
 
     /// <summary>

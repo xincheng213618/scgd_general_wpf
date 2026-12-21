@@ -42,7 +42,7 @@ public partial class SfrSimplePlotWindow : Window
         _roi = roi;
         _documentId = documentId;
         _capturedAt = measurement?.CapturedAt ?? DateTimeOffset.Now;
-        _options = measurement?.Options ?? new();
+        _options = measurement?.Options ?? LocalAlgorithmPreferences.Current.Create<SfrAnalysisOptions>();
         HImage image = lease.Image;
         _sourceWidth = image.cols;
         _sourceHeight = image.rows;
@@ -167,6 +167,7 @@ public partial class SfrSimplePlotWindow : Window
         try { next.Validate(); }
         catch (ArgumentException ex) { MessageBox.Show(this, ex.Message, LocalizedText.Get("参数无效")); return; }
         _options = next;
+        LocalAlgorithmPreferences.Current.Commit(next);
         RoiImage.Source = CreatePreview(_lease.Image, _roi, _options);
         await AnalyzeAsync();
     }
