@@ -81,20 +81,22 @@
         </Grid.RowDefinitions>
         <Border Grid.ColumnSpan="2" BorderThickness="0,0,0,1" BorderBrush="{DynamicResource BorderBrush}">
             <DockPanel x:Name="TitleBar" Margin="4,5,6,5">
-                <Button DockPanel.Dock="Right" WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource Flat}"
+                <Button x:Name="CloseButton" DockPanel.Dock="Right" WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource Flat}"
                         Click="CloseWindow" Content="&#xE8BB;" FontFamily="Segoe MDL2 Assets" Padding="11,6"
                         ToolTip="{local:DisplayText Key=关闭}" AutomationProperties.Name="{local:DisplayText Key=关闭}"/>
-                <Button DockPanel.Dock="Right" WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource Flat}"
+                <Button x:Name="MinimizeButton" DockPanel.Dock="Right" WindowChrome.IsHitTestVisibleInChrome="True" Style="{StaticResource Flat}"
                         Click="MinimizeWindow" Content="&#xE921;" FontFamily="Segoe MDL2 Assets" Padding="11,6"
                         ToolTip="{local:DisplayText Key=最小化}" AutomationProperties.Name="{local:DisplayText Key=最小化}"/>
                 <Button x:Name="LibraryToggle" WindowChrome.IsHitTestVisibleInChrome="True" DockPanel.Dock="Left" Style="{StaticResource Flat}" Click="ToggleLibrary"
                         Content="&#xE700;" FontFamily="Segoe MDL2 Assets" FontSize="15" ToolTip="{local:DisplayText Key=算法列表}"
                         AutomationProperties.Name="{local:DisplayText Key=算法列表}"/>
                 <StackPanel DockPanel.Dock="Left" Orientation="Horizontal" Margin="2,0,8,-5">
-                    <RadioButton x:Name="AnalysisModeButton" Style="{StaticResource ModeTab}" IsChecked="True"
-                                 Content="{local:DisplayText Key=分析测量}"/>
                     <RadioButton x:Name="ProcessingModeButton" Style="{StaticResource ModeTab}"
-                                 Content="{local:DisplayText Key=图像处理}"/>
+                                 Content="{local:DisplayText Key=基础}" ToolTip="{local:DisplayText Key=图像处理}"/>
+                    <RadioButton x:Name="AnalysisModeButton" Style="{StaticResource ModeTab}"
+                                 Content="{local:DisplayText Key=高级}" ToolTip="{local:DisplayText Key=分析测量}"/>
+                    <RadioButton x:Name="ServiceModeButton" Style="{StaticResource ModeTab}"
+                                 Content="{local:DisplayText Key=服务}" ToolTip="{local:DisplayText Key=服务算法}"/>
                 </StackPanel>
                 <Button x:Name="ToggleMarksButton" DockPanel.Dock="Left" WindowChrome.IsHitTestVisibleInChrome="True"
                         Click="ToggleMarksClicked" Style="{StaticResource Flat}" Padding="7,4">

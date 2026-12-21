@@ -6,6 +6,7 @@ using ColorVision.Engine.Templates.Jsons.KB;
 using ColorVision.Engine.Templates.Jsons.MTF2;
 using ColorVision.UI;
 using log4net;
+using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -22,6 +23,24 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
 
         public string LastSelectGroup { get => _lastSelectGroup; set { _lastSelectGroup = value; OnPropertyChanged(); } }
         private string _lastSelectGroup = "All";
+
+        [JsonProperty]
+        private Dictionary<string, string> LastTemplateNames { get; } = new(StringComparer.Ordinal);
+
+        internal void TrackTemplate(string key, DisplayAlgorithmTemplateSelection selection)
+        {
+            if (LastTemplateNames.TryGetValue(key, out string? name))
+            {
+                int index = selection.Template.GetTemplateIndex(name);
+                if (index >= 0) selection.SelectedIndex = index;
+            }
+
+            selection.PropertyChanged += (_, e) =>
+            {
+                if (e.PropertyName == nameof(selection.SelectedName) && selection.SelectedName is { Length: > 0 } selected)
+                    LastTemplateNames[key] = selected;
+            };
+        }
     }
 
     /// <summary>

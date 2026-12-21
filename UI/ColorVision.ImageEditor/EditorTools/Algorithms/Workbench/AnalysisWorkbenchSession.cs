@@ -21,6 +21,7 @@ using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.SubpixelEdge;
 using ColorVision.ImageEditor.Tooling;
 using System.Linq;
 using ColorVision.UI;
+using Newtonsoft.Json;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -31,8 +32,10 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
 
 public sealed class AnalysisWorkbenchConfig : IConfig
 {
+    [JsonProperty] internal WorkbenchMode LastMode { get; set; } = WorkbenchMode.Analysis;
     public string[] Favorites { get; set; } = ["FindLuminousAreaCorner", "FindCrossLocal", "GridDistortionV2", "StripeMtf.Local"];
     public string[] ProcessingFavorites { get; set; } = ["BasicAdjustment", "Threshold", "GaussianBlur", "InvertImage"];
+    public string[] ServiceFavorites { get; set; } = [];
 }
 
 /// <summary>Drafts belong to the view. Readings and optional details are scoped to a single image revision.</summary>
@@ -96,11 +99,20 @@ internal sealed class AnalysisWorkbenchSession(WorkbenchMode mode = WorkbenchMod
     public AnalysisWorkbenchConfig FavoritesConfig { get; } = ConfigService.Instance?.GetRequiredService<AnalysisWorkbenchConfig>() ?? new();
     public string[] Favorites
     {
-        get => Mode == WorkbenchMode.Analysis ? FavoritesConfig.Favorites : FavoritesConfig.ProcessingFavorites;
+        get => Mode switch
+        {
+            WorkbenchMode.Processing => FavoritesConfig.ProcessingFavorites,
+            WorkbenchMode.Service => FavoritesConfig.ServiceFavorites,
+            _ => FavoritesConfig.Favorites
+        };
         set
         {
-            if (Mode == WorkbenchMode.Analysis) FavoritesConfig.Favorites = value;
-            else FavoritesConfig.ProcessingFavorites = value;
+            switch (Mode)
+            {
+                case WorkbenchMode.Processing: FavoritesConfig.ProcessingFavorites = value; break;
+                case WorkbenchMode.Service: FavoritesConfig.ServiceFavorites = value; break;
+                default: FavoritesConfig.Favorites = value; break;
+            }
         }
     }
 
@@ -118,6 +130,7 @@ internal sealed class AnalysisWorkbenchSession(WorkbenchMode mode = WorkbenchMod
         if (!reset && _drafts.TryGetValue(key, out object? draft)) return draft;
         if (Mode == WorkbenchMode.Processing)
             return _drafts[key] = WorkbenchImageProcessing.CreateDraft(action);
+        if (Mode == WorkbenchMode.Service) return null;
         return _drafts[key] = action.Provider switch
         {
             CMFindLuminousArea when action.Id == "FindLuminousAreaCorner" => new FindLuminousAreaOptions(),

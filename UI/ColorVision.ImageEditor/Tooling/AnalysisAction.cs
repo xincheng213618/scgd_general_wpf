@@ -7,10 +7,11 @@ namespace ColorVision.ImageEditor.Tooling;
 internal enum WorkbenchMode
 {
     Analysis,
-    Processing
+    Processing,
+    Service
 }
 
-/// <summary>An executable leaf from the current image's measurement or processing menu.</summary>
+/// <summary>An executable leaf from one of the current image's algorithm menus.</summary>
 internal sealed class AnalysisAction(string id, string title, string group, ICommand command, EditorContext context, IIEditorToolContextMenu? provider)
 {
     public string Id { get; } = id;

@@ -3395,7 +3395,7 @@ Please close camera or other programs using this serial port, or check device co
   
   
   <data name="DisplayAlgorithmRecalculate" xml:space="preserve">
-    <value>Re-run service algorithm</value>
+    <value>Service algorithms</value>
   </data>
   <data name="NoAlgorithmServiceAvailable" xml:space="preserve">
     <value>No algorithm service is available.</value>

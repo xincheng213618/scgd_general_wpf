@@ -6,6 +6,56 @@ namespace ColorVision.UI.Tests;
 
 public sealed class StripeMtfLocatorTests
 {
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void ProfileAveragesCompleteCyclesAndIgnoresPartialEnds(bool transpose)
+    {
+        byte[] levels = [10, 120, 120, 30, 30, 180, 180, 60, 60, 120, 120, 20, 20];
+        using Mat image = new(transpose ? levels.Length : 2, transpose ? 2 : levels.Length, MatType.CV_8UC1);
+        for (int i = 0; i < levels.Length; i++)
+            for (int j = 0; j < 2; j++)
+                image.Set(transpose ? i : j, transpose ? j : i, (byte)(levels[i] + (j == 0 ? -5 : 5)));
+
+        StripeMtfParameters options = new() { Pattern = transpose ? StripeMtfPattern.Vertical : StripeMtfPattern.Horizontal };
+        var result = StripeMtfAnalyzer.Calculate(Borrow(image), options, [new("Center", 0, 0, image.Cols, image.Rows)]);
+        // Two complete cycles, (120-30)/150 and (180-60)/240.
+        Assert.Equal(.55, result["result"]![0]!.Value<double>("mtfValue"), 12);
+    }
+
+    [Theory]
+    [InlineData("000000000000")]
+    [InlineData("011001100000")]
+    [InlineData("0110011000000001100")]
+    public void ProfileIdentifiesTheRegionWithMissingOrIrregularCycles(string pattern)
+    {
+        using Mat image = new(1, pattern.Length, MatType.CV_16UC1);
+        for (int x = 0; x < pattern.Length; x++)
+            image.Set(0, x, (ushort)(pattern[x] == '1' ? 50000 : 10000));
+        var error = Assert.Throws<InvalidOperationException>(() => StripeMtfAnalyzer.Calculate(Borrow(image),
+            new() { Pattern = StripeMtfPattern.Horizontal }, [new("RightDown", 0, 0, image.Cols, 1)]));
+        Assert.Contains("RightDown", error.Message);
+    }
+
+    [Fact]
+    public void SavedHistogramSettingsKeepTheirOriginalSampling()
+    {
+        using Mat image = new(1, 20, MatType.CV_8UC1, Scalar.All(100));
+        image.Set(0, 0, (byte)10);
+        image.Set(0, 1, (byte)30);
+        image.Set(0, 18, (byte)170);
+        image.Set(0, 19, (byte)190);
+        double Measure(string json)
+        {
+            var options = StripeMtfParameters.FromJson(json);
+            var result = StripeMtfAnalyzer.Calculate(Borrow(image), options, [new("Legacy", 0, 0, 20, 1)]);
+            return result["result"]![0]!.Value<double>("mtfValue");
+        }
+        Assert.Equal(.8, Measure("""{"pattern":1}"""), 12);
+        Assert.Equal(.8, Measure("""{"pattern":1,"CalcMethod":0}"""), 12);
+        Assert.Equal(.9, Measure("""{"pattern":1,"CalcMethod":1}"""), 12);
+    }
+
     [Fact]
     public void CompletePatternSurvivesBackgroundAmplificationAtSearchBoundary()
     {
@@ -51,7 +101,7 @@ public sealed class StripeMtfLocatorTests
         MtfRoi[] regions = Enumerable.Range(0, rowCount).Reverse()
             .Select(y => new MtfRoi($"Row {y}", 0, y, 2, 1)).ToArray();
 
-        var result = StripeMtfAnalyzer.Calculate(Borrow(image), new() { Pattern = StripeMtfPattern.Vertical }, regions);
+        var result = StripeMtfAnalyzer.Calculate(Borrow(image), new() { Pattern = StripeMtfPattern.Vertical, Method = StripeMtfMethod.TailMean }, regions);
         var rows = result["result"]!;
         Assert.Equal(regions.Select(region => region.name), rows.Select(row => row.Value<string>("name")));
         foreach (var row in rows) Assert.Equal(2.0 / 3, row.Value<double>("mtfValue"), 12);

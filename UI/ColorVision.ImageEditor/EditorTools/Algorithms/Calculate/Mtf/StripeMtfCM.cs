@@ -16,6 +16,9 @@ using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
+using ColorConversionCodes = OpenCvSharp.ColorConversionCodes;
 
 namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.Mtf;
 
@@ -111,11 +114,16 @@ internal static class StripeMtfImageViewRunner
     private static Task RunAsync(EditorContext editor, State state, ImageFrameLease lease, StripeMtfParameters options,
         MtfRoi[] regions, Guid document, long revision, long request, AnalysisWorkbenchReport? report)
     {
+        // WPF copies RGB pixels into the lease. Keep the two historical histogram paths unchanged.
+        bool rgb = options.Method == StripeMtfMethod.PeriodProfile && lease.Image.channels == 3
+            && editor.ProcessingContext.CaptureSourceState()?.Source is BitmapSource bitmap
+            && (bitmap.Format == PixelFormats.Rgb48 || bitmap.Format == PixelFormats.Rgb24);
+        ColorConversionCodes conversion = rgb ? ColorConversionCodes.RGB2GRAY : ColorConversionCodes.BGR2GRAY;
         return Task.Run(async () =>
         {
             JObject? result = null; Exception? error = null;
             Stopwatch watch = Stopwatch.StartNew();
-            try { using (lease) result = StripeMtfAnalyzer.Calculate(lease.Image, options, regions); }
+            try { using (lease) result = StripeMtfAnalyzer.Calculate(lease.Image, options, regions, conversion); }
             catch (Exception failure) { error = failure; }
             watch.Stop();
             await editor.ProcessingContext.Dispatcher.InvokeAsync(() =>

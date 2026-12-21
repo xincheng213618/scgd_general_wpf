@@ -1,5 +1,6 @@
 using ColorVision.Common.MVVM;
 using ColorVision.ImageEditor;
+using ColorVision.ImageEditor.Algorithms;
 using ColorVision.UI.Menus;
 using System;
 using System.Collections.Generic;
@@ -11,7 +12,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
 {
     public sealed class DisplayAlgorithmImageContextMenu(EditorContext context) : IIEditorToolContextMenu
     {
-        private const string RootGuid = "DisplayAlgorithm.Recalculate";
+        private const string RootGuid = AlgorithmMenuGroups.ServiceRootId;
         public List<MenuItemMetadata> GetContextMenuItems()
         {
             if (!TryGetImageFilePath(out string imageFilePath))

@@ -3772,6 +3772,14 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="总数 {0}，正常 {1}，不良 {2}，未知 {3}" xml:space="preserve"><value>Total {0}, normal {1}, defects {2}, unknown {3}</value></data>
   <data name="分析测量" xml:space="preserve"><value>Analysis</value></data>
   <data name="图像处理" xml:space="preserve"><value>Processing</value></data>
+  <data name="基础" xml:space="preserve"><value>Basic</value></data>
+  <data name="高级" xml:space="preserve"><value>Advanced</value></data>
+  <data name="服务" xml:space="preserve"><value>Service</value></data>
+  <data name="服务算法" xml:space="preserve"><value>Service algorithms</value></data>
+  <data name="打开服务算法" xml:space="preserve"><value>Open service tool</value></data>
+  <data name="请先打开图像文件。" xml:space="preserve"><value>Open an image file first.</value></data>
+  <data name="暂无可用的服务算法。" xml:space="preserve"><value>No service algorithms available.</value></data>
+  <data name="服务读取原图文件。请在服务算法窗口中选择模板并计算。" xml:space="preserve"><value>The service reads the original image file. Select a template and run the calculation in the service window.</value></data>
   <data name="预览" xml:space="preserve"><value>Preview</value></data>
   <data name="取消预览" xml:space="preserve"><value>Cancel preview</value></data>
   <data name="应用会替换当前图像并清除旧测量结果，原文件不变。" xml:space="preserve"><value>Apply replaces the current image and clears its measurements. The original file stays unchanged.</value></data>

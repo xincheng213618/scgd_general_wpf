@@ -92,7 +92,7 @@ public sealed class LocalMtfNode : LocalFlowNodeBase
 {
     private readonly ILocalMtfNodeServices services;
     private string resultName = "MTF_HV";
-    private string parameterJson = "{}";
+    private string parameterJson = new StripeMtfParameters().ToJson().ToString(Formatting.None);
     private Int32Rect searchRegion = Int32Rect.Empty;
     private string resultDirectory = string.Empty;
 
@@ -163,7 +163,8 @@ public sealed class LocalMtfNode : LocalFlowNodeBase
             int elapsed = checked((int)Math.Min(timer.ElapsedMilliseconds, int.MaxValue));
             var audit = new
             {
-                Algorithm = "StripeMtf", StripeMtfAnalyzer.FormulaVersion, SourceMasterId = lease.MasterId,
+                Algorithm = "StripeMtf", SourceMasterId = lease.MasterId,
+                FormulaVersion = StripeMtfAnalyzer.GetFormulaVersion(parameters.Method),
                 POISourceMasterId = poi?.SourceMasterId ?? 0, Parameters = parameters.ToJson(), RoiRects = regions,
                 ImageWidth = image.cols, ImageHeight = image.rows, Bpp = image.depth, Channels = image.channels,
                 ImageRead = ownedFrame != null, MemoryOnly = string.IsNullOrWhiteSpace(imageFile)

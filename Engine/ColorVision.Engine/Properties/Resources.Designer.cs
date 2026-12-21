@@ -4511,7 +4511,7 @@ namespace ColorVision.Engine.Properties {
         }
         
         /// <summary>
-        ///   查找类似 重新执行服务算法 的本地化字符串。
+        ///   查找类似 服务算法 的本地化字符串。
         /// </summary>
         public static string DisplayAlgorithmRecalculate {
             get {

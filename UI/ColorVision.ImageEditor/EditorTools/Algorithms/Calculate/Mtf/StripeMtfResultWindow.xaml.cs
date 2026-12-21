@@ -1,4 +1,5 @@
 using LocalizedText = global::ColorVision.ImageEditor.DisplayText;
+using ColorVision.Common.Utilities;
 using ColorVision.ImageEditor.Algorithms.Mtf;
 using ColorVision.Themes;
 using Newtonsoft.Json.Linq;
@@ -22,6 +23,7 @@ public partial class StripeMtfResultWindow : Window
     }
 
     internal static string BuildHeading(JObject result, StripeMtfParameters parameters, double elapsedMs) =>
+        LocalizedText.Get(parameters.Method.ToDescription()) + " · " +
         LocalizedText.Format($"{result["result"]!.Count()} 个测量框 · {(parameters.PercentageDisplay ? LocalizedText.Get("百分数 (%)") : LocalizedText.Get("比例值"))} · 计算 {elapsedMs:F2} ms");
 
     internal static StripeMtfRow[] BuildRows(JObject result) => result["result"]!.Select(r => new StripeMtfRow(

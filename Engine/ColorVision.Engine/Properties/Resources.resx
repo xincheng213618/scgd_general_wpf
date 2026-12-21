@@ -911,7 +911,7 @@
   
   
   <data name="DisplayAlgorithmRecalculate" xml:space="preserve">
-    <value>重新执行服务算法</value>
+    <value>服务算法</value>
   </data>
   <data name="NoAlgorithmServiceAvailable" xml:space="preserve">
     <value>没有可用的算法服务</value>

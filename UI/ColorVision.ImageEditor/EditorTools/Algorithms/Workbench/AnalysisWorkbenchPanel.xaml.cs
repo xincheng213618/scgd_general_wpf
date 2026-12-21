@@ -27,12 +27,14 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     private readonly EditorContext _editor;
     private readonly AnalysisWorkbenchSession _analysis;
     private readonly AnalysisWorkbenchSession _processing = new(WorkbenchMode.Processing);
+    private readonly AnalysisWorkbenchSession _service = new(WorkbenchMode.Service);
     private readonly WorkbenchImageProcessing _imageProcessing = new();
     private CancellationTokenSource? _tonePreview;
     private CancellationTokenSource? _toneRefinement;
     private long _toneVersion;
     private AnalysisWorkbenchSession _session;
     private bool Processing => _session.Mode == WorkbenchMode.Processing;
+    private bool Service => _session.Mode == WorkbenchMode.Service;
     private readonly ImageContextMenuComposer _menus;
     private IReadOnlyList<AnalysisAction> _actions = [];
     private AnalysisAction? _selected;
@@ -45,24 +47,33 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     private bool _refreshPending;
     private bool _catalogVisible = true;
     private bool _compact;
-    private bool IsSpecialized => _selected != null && _draft == null && (Processing || !AnalysisWorkbenchSession.Parameterless(_selected));
+    private bool IsSpecialized => _selected != null && _draft == null && (_session != _analysis || !AnalysisWorkbenchSession.Parameterless(_selected));
     private bool HasParameters => _draft is not (null or NoAlgorithmParameters);
 
     internal AnalysisWorkbenchPanel(EditorContext editor, AnalysisWorkbenchSession session)
     {
         _editor = editor;
-        _analysis = _session = session;
+        _analysis = session;
         _menus = new(editor);
         InitializeComponent();
+        var initialMode = PreferredModeButton;
+        initialMode.IsChecked = true;
+        _session = SessionFor(initialMode);
         AnalysisModeButton.Checked += ChangeMode;
         ProcessingModeButton.Checked += ChangeMode;
+        ServiceModeButton.Checked += ChangeMode;
         Parameters.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler(ParameterChanged), true);
         Parameters.AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler(ParameterChanged), true);
         Parameters.AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler(ParameterChanged), true);
         Parameters.AddHandler(ToggleButton.UncheckedEvent, new RoutedEventHandler(ParameterChanged), true);
         IsVisibleChanged += (_, _) =>
         {
-            if (IsVisible || _closed) return;
+            if (_closed) return;
+            if (IsVisible)
+            {
+                if (!_busy) PreferredModeButton.IsChecked = true;
+                return;
+            }
             // Closing the floating window detaches this panel for reuse without disposing it.
             _editor.DrawCanvas.MarksHidden = false;
             CancelPreview();
@@ -87,15 +98,24 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         _editor.DrawCanvas.MarksHidden = false;
         StopToneUpdates();
         _imageProcessing.Dispose();
-        _analysis.ClearResults();
-        _processing.ClearResults();
+        ClearResults();
     }
 
     internal void CancelSelection() => _selection?.Cancel();
 
+    private RadioButton PreferredModeButton => _analysis.FavoritesConfig.LastMode switch
+    {
+        WorkbenchMode.Processing => ProcessingModeButton,
+        WorkbenchMode.Service => ServiceModeButton,
+        _ => AnalysisModeButton
+    };
+
+    private AnalysisWorkbenchSession SessionFor(object button) =>
+        button == ProcessingModeButton ? _processing : button == ServiceModeButton ? _service : _analysis;
+
     private void ChangeMode(object sender, RoutedEventArgs e)
     {
-        var next = sender == ProcessingModeButton ? _processing : _analysis;
+        var next = SessionFor(sender);
         if (_session == next || _closed) return;
         CancelPreview();
         _session.SearchText = SearchBox.Text;
@@ -109,6 +129,12 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         Select(PreferredAction());
         LibraryScroll.ScrollToVerticalOffset(next.ScrollOffset);
         if (!_catalogVisible) ToggleLibrary(this, e);
+        var config = _analysis.FavoritesConfig;
+        if (config.LastMode != next.Mode)
+        {
+            config.LastMode = next.Mode;
+            SavePreferences(config);
+        }
     }
 
     private void ParameterChanged(object sender, RoutedEventArgs e)
@@ -303,8 +329,12 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     {
         if (ActualWidth <= 0) return;
         _compact = ActualWidth < 522;
-        double inset = ActualWidth < 410 ? 3 : 10;
-        AnalysisModeButton.Padding = ProcessingModeButton.Padding = new Thickness(inset, 5, inset, 5);
+        bool narrow = ActualWidth < 460;
+        AnalysisModeButton.Padding = ProcessingModeButton.Padding = ServiceModeButton.Padding =
+            narrow ? new Thickness(5) : new Thickness(10, 5, 10, 5);
+        CloseButton.Padding = MinimizeButton.Padding = narrow ? new Thickness(6) : new Thickness(11, 6, 11, 6);
+        ToggleMarksButton.Padding = ClearMarksButton.Padding = ReloadButton.Padding =
+            narrow ? new Thickness(3, 4, 3, 4) : new Thickness(7, 4, 7, 4);
         ToggleMarksText.Visibility = ClearMarksText.Visibility = ReloadText.Visibility = _compact ? Visibility.Collapsed : Visibility.Visible;
         if (!_compact)
         {
@@ -314,7 +344,8 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
                 ToggleMarksText.Visibility = ClearMarksText.Visibility = ReloadText.Visibility = Visibility.Collapsed;
         }
         bool listOnly = _compact && _catalogVisible;
-        LibraryColumn.Width = listOnly ? new GridLength(1, GridUnitType.Star) : new GridLength(_catalogVisible ? 206 : 0);
+        LibraryColumn.Width = new GridLength(_catalogVisible && !_compact ? 206 : 0);
+        Grid.SetColumnSpan(Catalog, listOnly ? 2 : 1);
         Catalog.Visibility = _catalogVisible ? Visibility.Visible : Visibility.Collapsed;
         Inspector.Visibility = listOnly ? Visibility.Collapsed : Visibility.Visible;
         ShortcutText.Visibility = ActualWidth - (_catalogVisible ? 206 : 0) < 346 ? Visibility.Collapsed : Visibility.Visible;
@@ -342,7 +373,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         if (_closed) return;
         _actions = _menus.GetAnalysisActions(_session.Mode);
         var next = PreferredAction();
-        if (!SameAction(next, _selected) || _extension?.IsCurrent() == false)
+        if (next == null || !SameAction(next, _selected) || _extension?.IsCurrent() == false)
             Select(next);
         else
         {
@@ -369,7 +400,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         StopPreview();
         _selected = action;
         if (action != null) _session.SelectedId = action.Id;
-        _extension = action == null || Processing ? null : _session.GetExtension(action, reset);
+        _extension = action != null && _session == _analysis ? _session.GetExtension(action, reset) : null;
         _draft = _extension?.Parameters ?? (action == null ? null : _session.GetDraft(action, reset));
         AlgorithmTitle.Text = action?.Title ?? Get("请选择算法");
         ScopeText.Text = Processing && _draft != null ? Get("应用会替换当前图像并清除旧测量结果，原文件不变。") : _extension?.Scope;
@@ -378,10 +409,11 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         GlobalButton.Visibility = _extension?.RestoreGlobal == null ? Visibility.Collapsed : Visibility.Visible;
         ParameterBar.Visibility = HasParameters ? Visibility.Visible : Visibility.Collapsed;
         ToolHint.Visibility = !HasParameters && action != null ? Visibility.Visible : Visibility.Collapsed;
-        ToolHint.Text = IsSpecialized ? Get("此算法需要在专用工具中完成设置。") : Get("无需设置参数，可直接运行。");
+        ToolHint.Text = Service ? Get("服务读取原图文件。请在服务算法窗口中选择模板并计算。")
+            : IsSpecialized ? Get("此算法需要在专用工具中完成设置。") : Get("无需设置参数，可直接运行。");
         ShowParameters();
         PreviewButton.Visibility = Processing && _draft != null ? Visibility.Visible : Visibility.Collapsed;
-        RunLabel.Text = IsSpecialized ? Get("打开专用工具") : Processing ? Get("应用") : _extension != null ? Get("保存并运行")
+        RunLabel.Text = Service ? Get("打开服务算法") : IsSpecialized ? Get("打开专用工具") : Processing ? Get("应用") : _extension != null ? Get("保存并运行")
             : action != null && AnalysisWorkbenchSession.Selection(action.Id) != null ? Get("选区并运行") : Get("运行");
         ShowResult();
         RenderLibrary();
@@ -400,6 +432,11 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     private bool CanAnalyze => !_closed && !_busy && !_editor.ProcessingContext.IsDisposed &&
         _editor.DrawCanvas.IsVisible && _editor.DrawCanvas.HasImage && _editor.ViewBitmapSource is BitmapSource;
 
+    private string EmptyLibraryMessage() => !_editor.DrawCanvas.HasImage ? Get("请先打开待分析图像。")
+        : !Service ? Get("暂无可用算法")
+        : string.IsNullOrWhiteSpace(_editor.Config.FilePath) ? Get("请先打开图像文件。")
+        : Get("暂无可用的服务算法。");
+
     private void UpdateStatus()
     {
         var bitmap = _editor.ViewBitmapSource as BitmapSource;
@@ -407,6 +444,13 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         string source = string.IsNullOrWhiteSpace(path) ? Get("当前图像") : System.IO.Path.GetFileName(path);
         SourceText.Text = bitmap == null ? Get("请先打开待分析图像。") : $"{source}    ·    {bitmap.PixelWidth} × {bitmap.PixelHeight} px";
         SourceText.ToolTip = string.IsNullOrWhiteSpace(path) ? SourceText.Text : path;
+        if (Service && _selected != null)
+        {
+            // The caption can be truncated. Keep the actual service input visible when switching images.
+            ScopeText.Text = source;
+            ScopeText.ToolTip = path;
+            ScopeText.Visibility = Visibility.Visible;
+        }
         var view = _editor.ImageView;
         bool canReload = bitmap != null && view.ImageOpenCompletion.IsCompletedSuccessfully && view.CanRestoreOriginalImage;
         bool hidden = _editor.DrawCanvas.MarksHidden;
@@ -425,10 +469,11 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         PreviewButton.IsEnabled = RunButton.IsEnabled;
         PreviewButton.Content = _imageProcessing.IsPreviewing || _tonePreview != null ? Get("取消预览") : Get("预览");
         ResetButton.IsEnabled = GlobalButton.IsEnabled = Parameters.IsEnabled = !_busy && HasParameters && inResults;
-        Catalog.IsEnabled = AnalysisModeButton.IsEnabled = ProcessingModeButton.IsEnabled = !_busy;
+        Catalog.IsEnabled = AnalysisModeButton.IsEnabled = ProcessingModeButton.IsEnabled = ServiceModeButton.IsEnabled = !_busy;
         StatusText.Text = _selection != null ? Get("在原图上选区，Esc 取消。")
-            : _busy ? Get(Processing ? "处理中…" : "分析中…")
+            : _busy ? Get(Processing ? "处理中…" : Service ? "打开服务算法" : "分析中…")
             : bitmap == null ? Get("请先打开待分析图像。")
+            : _actions.Count == 0 ? EmptyLibraryMessage()
             : _selected == null || !inResults ? Get("请选择算法")
             : IsSpecialized ? _selected.Group
             : Processing ? (_imageProcessing.IsPreviewing ? Get("预览中 · Esc 取消") : "")
@@ -446,7 +491,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         AddGroup(Get("常用"), Favorites());
         if (query.Length == 0) AddGroup(Get("最近使用"), ByIds(_session.Recent));
         foreach (var group in _actions.GroupBy(a => a.Group)) AddGroup(group.Key, group);
-        if (_firstMatch == null) AddHeading(_actions.Count == 0 ? Get("暂无可用算法") : Get("未找到匹配的算法"));
+        if (_firstMatch == null) AddHeading(_actions.Count == 0 ? EmptyLibraryMessage() : Get("未找到匹配的算法"));
 
         void AddGroup(string title, IEnumerable<AnalysisAction> actions)
         {
@@ -508,19 +553,24 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
 
     private void ToggleFavorite(string id)
     {
-        var config = _session.FavoritesConfig;
         var previous = _session.Favorites;
         _session.Favorites = previous.Contains(id) ? previous.Where(x => x != id).ToArray() : [.. previous, id];
+        if (!SavePreferences(_session.FavoritesConfig)) _session.Favorites = previous;
+        RenderLibrary();
+    }
+
+    private bool SavePreferences(AnalysisWorkbenchConfig config)
+    {
         try
         {
             if (ConfigService.Instance != null) ImageSettingsPersistence.Save(config);
+            return true;
         }
         catch (Exception error)
         {
-            _session.Favorites = previous;
             StatusText.Text = error.Message;
+            return false;
         }
-        RenderLibrary();
     }
 
     private void UpdateSearchHint()
@@ -613,7 +663,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
             return;
         }
         // A new analysis may ask for a region on the canvas before it draws results.
-        if (!Processing) _editor.DrawCanvas.MarksHidden = false;
+        if (_session == _analysis) _editor.DrawCanvas.MarksHidden = false;
         _busy = true;
         UpdateStatus();
         var image = _editor.ProcessingContext;
@@ -720,10 +770,16 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     {
         StopPreview();
         _editor.DrawCanvas.MarksHidden = false;
-        _analysis.ClearResults();
-        _processing.ClearResults();
+        ClearResults();
         if (Results.Visibility == Visibility.Visible) ShowResult();
         UpdateStatus();
+    }
+
+    private void ClearResults()
+    {
+        _analysis.ClearResults();
+        _processing.ClearResults();
+        _service.ClearResults();
     }
 
     private void SizeParameterArea()

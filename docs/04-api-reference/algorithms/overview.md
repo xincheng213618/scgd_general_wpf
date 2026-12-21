@@ -27,6 +27,8 @@ related: ["algorithms.index","engine.template-design","flow.templates","engine.r
 
 模板发现、构造注册与数据加载是不同阶段，统一见[模板核心契约](../../03-architecture/components/templates/design.md)。模板菜单、搜索与 `DisplayAlgorithmTemplateSelection.EditCommand` 打开编辑器；算法 `Configuration` 经通用 `DisplayAlgorithmControl` 提供手动参数，按钮调用 `Execute()`。
 
+图像右键“服务算法”、算法分析台“服务”、历史结果“调试”和设备卡片的手动计算共用模板选择记忆。每个算法设备按算法分别保存上次选择的主模板和关注点等辅助模板名称。重新打开时按名称恢复，找不到的项沿用该算法的默认选择。图像仍取自本次入口，流程节点继续使用流程自身的配置。
+
 服务型 `Algorithm*` 在 `SendCommand` 中打包 `CVTemplateParam`、文件路径和设备信息，经 `MQTTAlgorithm` 发给执行端。计算实现、路径可见性和服务版本不一定都在本仓库中；文档中的请求字段不能证明服务支持所有组合。
 
 `TemplateFlow` 保存画布与流程包，`FlowProcessing/Editor` 负责编辑。共享会话和项目窗口通过 `StartMeasurementAsync` 绑定批次，由 `FlowEngineControl` 执行节点图。业务完成还要核对所属会话或项目的后处理与输出。

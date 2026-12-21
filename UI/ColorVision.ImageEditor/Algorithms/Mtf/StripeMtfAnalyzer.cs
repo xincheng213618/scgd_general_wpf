@@ -15,9 +15,15 @@ namespace ColorVision.ImageEditor.Algorithms.Mtf;
 public static class StripeMtfAnalyzer
 {
     public const string FormulaVersion = "StripeMtf.TrimmedHistogram/1";
+    public static string GetFormulaVersion(StripeMtfMethod method) =>
+        method == StripeMtfMethod.PeriodProfile ? "StripeMtf.PeriodProfile/1" : FormulaVersion;
+
     private static readonly SemaphoreSlim RegionParallelism = new(1, 1);
 
-    public static JObject Calculate(HImage image, StripeMtfParameters options, IReadOnlyList<MtfRoi> regions)
+    public static JObject Calculate(HImage image, StripeMtfParameters options, IReadOnlyList<MtfRoi> regions) =>
+        Calculate(image, options, regions, ColorConversionCodes.BGR2GRAY);
+
+    internal static JObject Calculate(HImage image, StripeMtfParameters options, IReadOnlyList<MtfRoi> regions, ColorConversionCodes grayConversion)
     {
         options = StripeMtfParameters.FromJson(options.ToJson().ToString());
         ValidateRegions(regions, image.cols, image.rows);
@@ -44,9 +50,9 @@ public static class StripeMtfAnalyzer
                     int first = work.Length * worker / workers, end = work.Length * (worker + 1) / workers;
                     try
                     {
-                        using RegionScratch scratch = new(image.depth, options.IsFourPart);
+                        using RegionScratch scratch = new(image.depth, options);
                         for (int index = first; index < end; index++)
-                            CalculateRegion(source, image.channels, work[index], options, scratch, batch.Rectangles, batch.Groups);
+                            CalculateRegion(source, grayConversion, work[index], options, scratch, batch.Rectangles, batch.Groups);
                     }
                     catch (Exception error)
                     {
@@ -66,9 +72,9 @@ public static class StripeMtfAnalyzer
         }
         else
         {
-            using RegionScratch scratch = new(image.depth, options.IsFourPart);
+            using RegionScratch scratch = new(image.depth, options);
             foreach (MtfRoi region in regions)
-                CalculateRegion(source, image.channels, region, options, scratch, rectangles, groups);
+                CalculateRegion(source, grayConversion, region, options, scratch, rectangles, groups);
         }
         JObject result = new() { ["resultType"] = (int)options.Pattern, ["result"] = rectangles };
         if (options.IsFourPart) result["resultChild"] = groups;
@@ -82,14 +88,18 @@ public static class StripeMtfAnalyzer
         public ExceptionDispatchInfo? Failure { get; set; }
     }
 
-    private static void CalculateRegion(Mat source, int channels, MtfRoi region, StripeMtfParameters options, RegionScratch scratch,
+    private static void CalculateRegion(Mat source, ColorConversionCodes grayConversion, MtfRoi region, StripeMtfParameters options, RegionScratch scratch,
         ICollection<JToken> rectangles, ICollection<JToken> groups)
     {
         using Mat input = new(source, new Rect(region.x, region.y, region.w, region.h));
         using Mat gray = new();
-        if (channels == 3) Cv2.CvtColor(input, gray, ColorConversionCodes.BGR2GRAY);
         // A one-channel ROI remains a borrowed view; only color ROIs need a gray buffer.
-        Mat measurement = channels == 1 ? input : gray;
+        Mat measurement = input;
+        if (source.Channels() == 3)
+        {
+            Cv2.CvtColor(input, gray, grayConversion);
+            measurement = gray;
+        }
         Rect[] localRects = options.IsFourPart ? Locate(measurement, options, scratch.Clahe!, scratch.Kernel!) : [new(0, 0, region.w, region.h)];
         JArray children = new();
         double[] values = new double[localRects.Length];
@@ -99,7 +109,10 @@ public static class StripeMtfAnalyzer
             if (rect.X < 0 || rect.Y < 0 || (long)rect.X + rect.Width > region.w || (long)rect.Y + rect.Height > region.h)
                 throw new InvalidOperationException($"MTF 小框超出搜索区域：{region.name}。请调整搜索框或四部参数。");
             using Mat sample = new(measurement, rect);
-            values[id] = Contrast(sample, options, scratch.Histogram) * (options.PercentageDisplay ? 100 : 1);
+            double contrast = options.Method == StripeMtfMethod.PeriodProfile
+                ? ProfileContrast(sample, options.IsFourPart ? $"{region.name} [{id}]" : region.name)
+                : HistogramContrast(sample, options, scratch.Histogram);
+            values[id] = contrast * (options.PercentageDisplay ? 100 : 1);
             JObject item = new() { ["name"] = region.name, ["x"] = region.x + rect.X, ["y"] = region.y + rect.Y,
                 ["w"] = rect.Width, ["h"] = rect.Height, ["mtfValue"] = values[id] };
             if (options.IsFourPart) item["id"] = id;
@@ -120,12 +133,12 @@ public static class StripeMtfAnalyzer
         public CLAHE? Clahe { get; }
         public Mat? Kernel { get; }
 
-        public RegionScratch(int depth, bool locate)
+        public RegionScratch(int depth, StripeMtfParameters options)
         {
-            Histogram = ArrayPool<int>.Shared.Rent(depth == 8 ? 256 : 65536);
+            Histogram = options.Method == StripeMtfMethod.PeriodProfile ? [] : ArrayPool<int>.Shared.Rent(depth == 8 ? 256 : 65536);
             try
             {
-                if (locate)
+                if (options.IsFourPart)
                 {
                     Clahe = Cv2.CreateCLAHE(2, new Size(8, 8));
                     Kernel = Cv2.GetStructuringElement(MorphShapes.Ellipse, new Size(15, 15));
@@ -142,7 +155,7 @@ public static class StripeMtfAnalyzer
         {
             Kernel?.Dispose();
             Clahe?.Dispose();
-            ArrayPool<int>.Shared.Return(Histogram);
+            if (Histogram.Length > 0) ArrayPool<int>.Shared.Return(Histogram);
         }
     }
 
@@ -208,7 +221,53 @@ public static class StripeMtfAnalyzer
             && cy - distance - options.RectHeight / 2.0 >= bounds.Top && cy + distance + options.RectHeight / 2.0 <= bounds.Bottom;
     }
 
-    private static unsafe double Contrast(Mat image, StripeMtfParameters options, int[] histogram)
+    private static double ProfileContrast(Mat image, string name)
+    {
+        // H/V labels determine grouping. Project along the bars in each individual ROI.
+        using Mat columns = new(), rows = new();
+        Cv2.Reduce(image, columns, ReduceDimension.Row, ReduceTypes.Avg, MatType.CV_64F);
+        Cv2.Reduce(image, rows, ReduceDimension.Column, ReduceTypes.Avg, MatType.CV_64F);
+        Cv2.MeanStdDev(columns, out _, out Scalar columnDeviation);
+        Cv2.MeanStdDev(rows, out _, out Scalar rowDeviation);
+        Mat profile = columnDeviation.Val0 >= rowDeviation.Val0 ? columns : rows;
+
+        // Only quantize for Otsu segmentation. Use unrounded gray levels for the peaks and valleys.
+        using Mat binary = new();
+        profile.ConvertTo(binary, image.Type());
+        Cv2.Threshold(binary, binary, 0, 1, ThresholdTypes.Binary | ThresholdTypes.Otsu);
+        if (binary.Depth() != MatType.CV_8U) binary.ConvertTo(binary, MatType.CV_8U);
+        ReadOnlySpan<byte> levels = binary.AsSpan<byte>();
+        ReadOnlySpan<double> signal = profile.AsSpan<double>();
+        List<int> edges = [];
+        for (int i = 1; i < levels.Length; i++)
+            if (levels[i - 1] == 0 && levels[i] != 0) edges.Add(i);
+        if (edges.Count < 3)
+            throw new InvalidOperationException($"测量框 {name} 未找到两个完整条纹周期。请框住至少三对清晰的明暗条纹。");
+
+        int count = edges.Count - 1;
+        int[] periods = new int[count];
+        double total = 0;
+        for (int i = 0; i < count; i++)
+        {
+            periods[i] = edges[i + 1] - edges[i];
+            ReadOnlySpan<double> cycle = signal.Slice(edges[i], periods[i]);
+            double low = cycle[0], high = low;
+            foreach (double level in cycle)
+            {
+                low = Math.Min(low, level);
+                high = Math.Max(high, level);
+            }
+            total += (high - low) / (high + low);
+        }
+        Array.Sort(periods);
+        double median = (periods[(count - 1) / 2] + (double)periods[count / 2]) / 2;
+        const double spacingTolerance = 0.20;
+        if (median - periods[0] > median * spacingTolerance || periods[^1] - median > median * spacingTolerance)
+            throw new InvalidOperationException($"测量框 {name} 的条纹间距不均匀。请检查条纹方向和测量框范围。");
+        return total / count;
+    }
+
+    private static unsafe double HistogramContrast(Mat image, StripeMtfParameters options, int[] histogram)
     {
         int bins = image.Depth() == MatType.CV_8U ? 256 : 65536;
         Array.Clear(histogram, 0, bins);

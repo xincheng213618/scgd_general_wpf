@@ -1,5 +1,6 @@
 using ColorVision.Algorithms;
 using ColorVision.ImageEditor.Abstractions;
+using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.Draw.Special;
 using ColorVision.ImageEditor.Properties;
@@ -173,7 +174,12 @@ namespace ColorVision.ImageEditor.Tooling
             if (!_context.DrawCanvas.HasImage || _context.ProcessingContext.IsDisposed) return [];
             List<AnalysisAction> actions = [];
             Dictionary<MenuItemMetadata, IIEditorToolContextMenu> providers = [];
-            string rootId = mode == WorkbenchMode.Processing ? "Algorithms" : "AlgorithmsCall";
+            string rootId = mode switch
+            {
+                WorkbenchMode.Processing => "Algorithms",
+                WorkbenchMode.Service => AlgorithmMenuGroups.ServiceRootId,
+                _ => "AlgorithmsCall"
+            };
             foreach (var root in BuildMenu(GetStandardItems(hasImage: true, providers), rootId))
             {
                 foreach (var child in root.Children)

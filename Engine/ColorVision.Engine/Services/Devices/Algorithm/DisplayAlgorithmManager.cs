@@ -65,7 +65,7 @@ namespace ColorVision.Engine
             ArgumentNullException.ThrowIfNull(algorithmType);
             ArgumentNullException.ThrowIfNull(device);
 
-            if (!_algorithmMetaByType.ContainsKey(algorithmType))
+            if (!_algorithmMetaByType.TryGetValue(algorithmType, out DisplayAlgorithmMeta? meta))
             {
                 throw new ArgumentException($"Unknown display algorithm type: {algorithmType.FullName}", nameof(algorithmType));
             }
@@ -76,6 +76,13 @@ namespace ColorVision.Engine
             }
 
             algorithm.ImageFilePath = imageFilePath ?? string.Empty;
+            if (algorithm.Configuration is SingleTemplateDisplayAlgorithmConfig config)
+            {
+                DisplayAlgorithmConfig display = device.DisplayConfig;
+                display.TrackTemplate($"{meta.Name}/Template", config.Template);
+                if (config is DualTemplateDisplayAlgorithmConfig dual)
+                    display.TrackTemplate($"{meta.Name}/SecondaryTemplate", dual.SecondaryTemplate);
+            }
             return algorithm;
         }
 

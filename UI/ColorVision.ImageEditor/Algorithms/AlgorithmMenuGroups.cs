@@ -8,6 +8,8 @@ namespace ColorVision.ImageEditor.Algorithms;
 /// <summary>Shared ImageView categories for catalog projections and dedicated analysis tools.</summary>
 public static class AlgorithmMenuGroups
 {
+    public const string ServiceRootId = "DisplayAlgorithm.Recalculate";
+
     public static readonly AlgorithmInteractiveGroupPresentation Tone = new("AlgorithmTone", 1, "灰度与色彩", "Algorithm_GroupTone");
     public static readonly AlgorithmInteractiveGroupPresentation Filters = new("AlgorithmFilters", 2, "滤波与增强", "Algorithm_FilterCategory");
     public static readonly AlgorithmInteractiveGroupPresentation Morphology = new("AlgorithmMorphology", 3, "阈值与形态学", "Algorithm_GroupMorphology");
