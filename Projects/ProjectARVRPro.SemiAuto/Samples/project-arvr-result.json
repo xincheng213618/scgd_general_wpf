@@ -355,6 +355,39 @@
         "TestResult": true
       }
     },
+    "DistortionTestResults": {
+      "Distortion": {
+        "HorizontalTVDistortion": {"Name": "HorizontalTVDistortion", "TestValue": "0.31", "Value": 0.31, "LowLimit": 0.0, "UpLimit": 0.5, "Unit": "%", "TestResult": true},
+        "VerticalTVDistortion": {"Name": "VerticalTVDistortion", "TestValue": "0.28", "Value": 0.28, "LowLimit": 0.0, "UpLimit": 0.5, "Unit": "%", "TestResult": true}
+      },
+      "Distortion_R": { "OpticDistortion": {"Name": "OpticDistortion", "TestValue": "0.16", "Value": 0.16, "LowLimit": 0, "UpLimit": 0.5, "Unit": "%", "TestResult": true} }
+    },
+    "OpticCenterTestResult": {
+      "Key": "Optical_Center",
+      "OptCenterXTilt": {"Name": "OptCenterXTilt", "TestValue": "0.1000", "Value": 0.1, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+      "OptCenterYTilt": {"Name": "OptCenterYTilt", "TestValue": "-0.0300", "Value": -0.03, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+      "OptCenterRotation": {"Name": "OptCenterRotation", "TestValue": "0.0400", "Value": 0.04, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+      "ImageCenterXTilt": {"Name": "ImageCenterXTilt", "TestValue": "0.1100", "Value": 0.11, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+      "ImageCenterYTilt": {"Name": "ImageCenterYTilt", "TestValue": "-0.0200", "Value": -0.02, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+      "ImageCenterRotation": {"Name": "ImageCenterRotation", "TestValue": "0.0900", "Value": 0.09, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true}
+    },
+    "OpticCenterTestResults": {
+      "Optical_Center": {
+        "Key": "Optical_Center",
+        "OptCenterXTilt": {"Name": "OptCenterXTilt", "TestValue": "0.1000", "Value": 0.1, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+        "OptCenterYTilt": {"Name": "OptCenterYTilt", "TestValue": "-0.0300", "Value": -0.03, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+        "OptCenterRotation": {"Name": "OptCenterRotation", "TestValue": "0.0400", "Value": 0.04, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+        "ImageCenterXTilt": {"Name": "ImageCenterXTilt", "TestValue": "0.1100", "Value": 0.11, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+        "ImageCenterYTilt": {"Name": "ImageCenterYTilt", "TestValue": "-0.0200", "Value": -0.02, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+        "ImageCenterRotation": {"Name": "ImageCenterRotation", "TestValue": "0.0900", "Value": 0.09, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true}
+      },
+      "Optical_Center_G": {
+        "Key": "Optical_Center_G",
+        "OptCenterXTilt": {"Name": "OptCenterXTilt", "TestValue": "0.0800", "Value": 0.08, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+        "OptCenterYTilt": {"Name": "OptCenterYTilt", "TestValue": "-0.0100", "Value": -0.01, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+        "OptCenterRotation": {"Name": "OptCenterRotation", "TestValue": "0.0500", "Value": 0.05, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true}
+      }
+    },
     "DynamicMTFHV058TestResults": {
       "MTF058_Main": {
         "MTF_HV_H_Center_0F": {
@@ -485,6 +518,12 @@
       }
     },
     "DynamicTestResults": {
+      "Optical_Center_G": [
+        {"Name": "OptCenterXTilt", "TestValue": "0.0800", "Value": 0.08, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+        {"Name": "OptCenterYTilt", "TestValue": "-0.0100", "Value": -0.01, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true},
+        {"Name": "OptCenterRotation", "TestValue": "0.0500", "Value": 0.05, "LowLimit": -0.5, "UpLimit": 0.5, "Unit": "degree", "TestResult": true}
+      ],
+      "Distortion_R": [{"Name": "OpticDistortion", "TestValue": "0.16", "Value": 0.16, "LowLimit": 0, "UpLimit": 0.5, "Unit": "%", "TestResult": true}],
       "MTFH": [
         {
           "Name": "MTF_H_Center_0F",

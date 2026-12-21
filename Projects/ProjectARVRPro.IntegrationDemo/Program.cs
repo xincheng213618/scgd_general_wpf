@@ -666,6 +666,23 @@ namespace ProjectARVRPro.IntegrationDemo
                     continue;
                 }
 
+                if ((property.Key == "DistortionTestResult" || property.Key == "OpticCenterTestResult") &&
+                    property.Value is Dictionary<string, object> fixedResult)
+                {
+                    bool center = property.Key == "OpticCenterTestResult";
+                    string key = center ? GetString(fixedResult, "Key").Trim() : "Distortion";
+                    if (key.Length == 0) key = "Optical_Center";
+                    var keyed = GetDictionary(GetDictionary(data, property.Key + "s"), key);
+                    foreach (var field in fixedResult)
+                    {
+                        if (field.Key == "Key" || IsCopiedMeasurement(keyed, field.Key, field.Value))
+                            continue;
+                        foreach (var item in FlattenElement(center ? key : property.Key, property.Key + "." + field.Key, field.Value))
+                            yield return item;
+                    }
+                    continue;
+                }
+
                 if (property.Key == "DynamicScreenDefectResults")
                 {
                     foreach (ResultItem item in FlattenScreenDefectResults(property.Value))
@@ -675,7 +692,7 @@ namespace ProjectARVRPro.IntegrationDemo
 
                 if (property.Key == "DynamicTestResults")
                 {
-                    foreach (ResultItem item in FlattenDynamicResults(property.Value))
+                    foreach (ResultItem item in FlattenDynamicResults(data))
                         yield return item;
                     continue;
                 }
@@ -705,9 +722,17 @@ namespace ProjectARVRPro.IntegrationDemo
             return Equals(left, right);
         }
 
+        private static bool IsCopiedMeasurement(Dictionary<string, object> keyed, string field, object value)
+        {
+            if (field == "Optic_Distortion") field = "OpticDistortion";
+            return keyed != null && keyed.TryGetValue(field, out var reading) && SameReading(value, reading);
+        }
+
         private static bool IsKeyedResultProperty(string propertyName)
         {
             return propertyName == "BlackTestResults" ||
+                   propertyName == "DistortionTestResults" ||
+                   propertyName == "OpticCenterTestResults" ||
                    propertyName == "FieldOfViewTestResults" ||
                    propertyName == "RingGhostTestResults" ||
                    propertyName == "DragGhostTestResults" ||
@@ -831,24 +856,29 @@ namespace ProjectARVRPro.IntegrationDemo
             return (value ?? string.Empty).Replace("\\", "\\\\").Replace("\"", "\\\"");
         }
 
-        private static IEnumerable<ResultItem> FlattenDynamicResults(object dynamicResults)
+        private static IEnumerable<ResultItem> FlattenDynamicResults(Dictionary<string, object> data)
         {
-            var dict = dynamicResults as Dictionary<string, object>;
+            var dict = GetDictionary(data, "DynamicTestResults");
             if (dict == null)
                 yield break;
 
+            var distortions = GetDictionary(data, "DistortionTestResults");
+            var centers = GetDictionary(data, "OpticCenterTestResults");
             foreach (KeyValuePair<string, object> screen in dict)
             {
                 var list = screen.Value as object[];
                 if (list == null)
                     continue;
 
+                var distortion = GetDictionary(distortions, screen.Key);
+                var center = GetDictionary(centers, screen.Key);
                 int index = 0;
                 foreach (object itemObject in list)
                 {
                     var itemDict = itemObject as Dictionary<string, object>;
                     ResultItem item;
-                    if (TryReadObjectiveTestItem(screen.Key, "Item" + (index + 1), itemDict, out item))
+                    if (TryReadObjectiveTestItem(screen.Key, "Item" + (index + 1), itemDict, out item) &&
+                        !IsCopiedMeasurement(distortion, item.Item, itemDict) && !IsCopiedMeasurement(center, item.Item, itemDict))
                     {
                         item.Path = "DynamicTestResults[\"" + EscapePathKey(screen.Key) + "\"][" + index.ToString(CultureInfo.InvariantCulture) + "]";
                         yield return item;

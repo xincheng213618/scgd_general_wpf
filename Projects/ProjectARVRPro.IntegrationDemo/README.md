@@ -60,9 +60,13 @@ public class W51TestResult : ViewModelBase
 
 | 类型 | 顶层字段 | 说明 |
 | --- | --- | --- |
-| 键化结果 | `BlackTestResults`、`FieldOfViewTestResults`、`LuminanceChromaticityTestResults`、`LuminanceChromaticityYWTestResults`、`ChessboardTestResults`、`RingGhostTestResults`、`StrayLightTestResults`、`DragGhostTestResults`、`MTFHV0478_5TestResults`、`DynamicMTFHV058TestResults`、`MTFH07TestResults`、`MTFV07TestResults` | 第一层 Key 是流程配置的输出名称，应枚举实际返回的画面。YW 结果内分别保存 12X7、8X7 两组 POI，以及各组平均亮度、亮度均匀性和色度均匀性。 |
+| 键化结果 | `BlackTestResults`、`FieldOfViewTestResults`、`DistortionTestResults`、`OpticCenterTestResults`、`LuminanceChromaticityTestResults`、`LuminanceChromaticityYWTestResults`、`ChessboardTestResults`、`RingGhostTestResults`、`StrayLightTestResults`、`DragGhostTestResults`、`MTFHV0478_5TestResults`、`DynamicMTFHV058TestResults`、`MTFH07TestResults`、`MTFV07TestResults` | 第一层 Key 是流程配置的输出名称，应枚举实际返回的画面。YW 结果内分别保存 12X7、8X7 两组 POI，以及各组平均亮度、亮度均匀性和色度均匀性。 |
 | 动态结果 | `DynamicTestResults`、`DynamicPoixyuvDatas`、`DynamicScreenDefectResults`、`DynamicRgbCrossResults` | 分别承载动态 `ObjectiveTestItem`、POI 光色数据、屏幕缺陷汇总/缺陷框，以及十字 RGB 边缘和 G 基准通道对比结果。 |
 | 固定与兼容结果 | `W51TestResult`、`W255TestResult`、`BlackTestResult`、`ChessboardTestResult`、`MTFHVTestResult`、`MTFHV048TestResults`、`MTFHV058TestResults`、`DistortionTestResult`、`OpticCenterTestResult` | 默认画面保留兼容字段。只返回旧字段的历史报文仍可解析。 |
+
+按实际输出 Key 读取 `Data.DistortionTestResults` 和 `Data.OpticCenterTestResults`。默认畸变 `Distortion` 同时写入 `DistortionTestResult`，默认光学中心 `Optical_Center` 同时写入 `OpticCenterTestResult`。自定义画面在 `DynamicTestResults[实际 Key]` 中保留兼容数组。结果表与 CSV 对同一画面、同一指标的相同副本只显示字典中的一份，独立读数和旧报文仍可查看。
+
+旧 `OpticCenterTestResult` 使用自身的 `Key`，为空或缺省时按 `Optical_Center` 读取。样例中默认画面同时包含光学中心和图像中心的 X 倾角、Y 倾角、旋转角，`Optical_Center_G` 只包含光学中心三轴。
 
 W51 和视场角流程默认分别写入 `FieldOfViewTestResults["W51"]` 和 `FieldOfViewTestResults["White"]`。两者都能更新 `W51TestResult`，多画面时应按 Key 取值。黑场默认写入 `BlackTestResults["Black"]` 和 `BlackTestResult`。每个黑场包含 `PoixyuvDatas`，未计算对比度时 `FOFOContrast` 可为空。结果表与 CSV 只展开一次兼容副本，原始 JSON 保留全部字段。
 

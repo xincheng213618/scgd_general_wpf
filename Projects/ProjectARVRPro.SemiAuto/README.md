@@ -26,6 +26,10 @@ dotnet run --project Projects/ProjectARVRPro.SemiAuto
 - `结果`：测试摘要、测试项、原始 JSON 和 CSV 导出。
 - `高级`：同步命令、直接确认、GECS 自定义指令和契约字段。
 
+按实际输出 Key 读取 `Data.DistortionTestResults` 和 `Data.OpticCenterTestResults`。默认畸变 `Distortion` 同时写入 `DistortionTestResult`，默认光学中心 `Optical_Center` 同时写入 `OpticCenterTestResult`。自定义画面在 `DynamicTestResults[实际 Key]` 中保留兼容数组。结果表与 CSV 对同一画面、同一指标的相同副本只显示字典中的一份，独立读数和旧报文仍可查看。
+
+旧 `OpticCenterTestResult` 使用自身的 `Key`，为空或缺省时按 `Optical_Center` 读取。样例中默认画面同时包含光学中心和图像中心的 X 倾角、Y 倾角、旋转角，`Optical_Center_G` 只包含光学中心三轴。
+
 ## 半自动流程
 
 运行页的“PG 联动运行”是现场完整入口，执行顺序固定为：

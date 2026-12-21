@@ -672,9 +672,26 @@ namespace ProjectARVRPro.SemiAuto
                     continue;
                 // Older messages can contain an independent W51 reading alongside White.
                 if (property.Key == "W51TestResult" && property.Value != null &&
-                    (SameFovReading(property.Value, GetScreen(data, "FieldOfViewTestResults", "W51")) ||
-                     SameFovReading(property.Value, GetScreen(data, "FieldOfViewTestResults", "White"))))
+                    (SameReading(property.Value, GetScreen(data, "FieldOfViewTestResults", "W51")) ||
+                     SameReading(property.Value, GetScreen(data, "FieldOfViewTestResults", "White"))))
                     continue;
+
+                if ((property.Key == "DistortionTestResult" || property.Key == "OpticCenterTestResult") &&
+                    property.Value is Dictionary<string, object> fixedResult)
+                {
+                    bool center = property.Key == "OpticCenterTestResult";
+                    string key = center ? GetString(fixedResult, "Key").Trim() : "Distortion";
+                    if (key.Length == 0) key = "Optical_Center";
+                    var keyed = GetDictionary(GetDictionary(data, property.Key + "s"), key);
+                    foreach (var field in fixedResult)
+                    {
+                        if (field.Key == "Key" || IsCopiedMeasurement(keyed, field.Key, field.Value))
+                            continue;
+                        foreach (var item in FlattenElement(center ? key : property.Key, property.Key + "." + field.Key, field.Value))
+                            yield return item;
+                    }
+                    continue;
+                }
 
                 if (property.Key == "DynamicScreenDefectResults")
                 {
@@ -685,7 +702,7 @@ namespace ProjectARVRPro.SemiAuto
 
                 if (property.Key == "DynamicTestResults")
                 {
-                    foreach (ResultItem item in FlattenDynamicResults(property.Value))
+                    foreach (ResultItem item in FlattenDynamicResults(data))
                         yield return item;
                     continue;
                 }
@@ -708,16 +725,24 @@ namespace ProjectARVRPro.SemiAuto
             return screens?.FirstOrDefault(pair => string.Equals(pair.Key, key, StringComparison.OrdinalIgnoreCase)).Value as Dictionary<string, object>;
         }
 
-        private static bool SameFovReading(object left, object right)
+        private static bool SameReading(object left, object right)
         {
             if (left is Dictionary<string, object> a && right is Dictionary<string, object> b)
-                return a.Count == b.Count && a.All(item => b.TryGetValue(item.Key, out var other) && SameFovReading(item.Value, other));
+                return a.Count == b.Count && a.All(item => b.TryGetValue(item.Key, out var other) && SameReading(item.Value, other));
             return Equals(left, right);
+        }
+
+        private static bool IsCopiedMeasurement(Dictionary<string, object> keyed, string field, object value)
+        {
+            if (field == "Optic_Distortion") field = "OpticDistortion";
+            return keyed != null && keyed.TryGetValue(field, out var reading) && SameReading(value, reading);
         }
 
         private static bool IsKeyedResultProperty(string propertyName)
         {
             return propertyName == "BlackTestResults" ||
+                   propertyName == "DistortionTestResults" ||
+                   propertyName == "OpticCenterTestResults" ||
                    propertyName == "FieldOfViewTestResults" ||
                    propertyName == "LuminanceChromaticityTestResults" ||
                    propertyName == "LuminanceChromaticityYWTestResults" ||
@@ -837,24 +862,29 @@ namespace ProjectARVRPro.SemiAuto
             return (value ?? string.Empty).Replace("\\", "\\\\").Replace("\"", "\\\"");
         }
 
-        private static IEnumerable<ResultItem> FlattenDynamicResults(object dynamicResults)
+        private static IEnumerable<ResultItem> FlattenDynamicResults(Dictionary<string, object> data)
         {
-            var dict = dynamicResults as Dictionary<string, object>;
+            var dict = GetDictionary(data, "DynamicTestResults");
             if (dict == null)
                 yield break;
 
+            var distortions = GetDictionary(data, "DistortionTestResults");
+            var centers = GetDictionary(data, "OpticCenterTestResults");
             foreach (KeyValuePair<string, object> screen in dict)
             {
                 var list = screen.Value as object[];
                 if (list == null)
                     continue;
 
+                var distortion = GetDictionary(distortions, screen.Key);
+                var center = GetDictionary(centers, screen.Key);
                 int index = 0;
                 foreach (object itemObject in list)
                 {
                     var itemDict = itemObject as Dictionary<string, object>;
                     ResultItem item;
-                    if (TryReadObjectiveTestItem(screen.Key, "Item" + (index + 1), itemDict, out item))
+                    if (TryReadObjectiveTestItem(screen.Key, "Item" + (index + 1), itemDict, out item) &&
+                        !IsCopiedMeasurement(distortion, item.Item, itemDict) && !IsCopiedMeasurement(center, item.Item, itemDict))
                     {
                         item.Path = "DynamicTestResults[\"" + EscapePathKey(screen.Key) + "\"][" + index.ToString(CultureInfo.InvariantCulture) + "]";
                         yield return item;
@@ -1070,6 +1100,10 @@ namespace ProjectARVRPro.SemiAuto
                 return "棋盘格对比度，基于棋盘格亮暗区域计算的对比度指标。";
             if (Contains(key, itemKey, "AverageBlackLuminance"))
                 return "棋盘格暗区的平均亮度，单位以服务端输出为准。";
+            if (key == "MaximumTiltDegrees")
+                return "四边相对水平或垂直方向的最大倾斜角，单位 °。";
+            if (key == "MaximumEdgeLengthDifferencePercent")
+                return "最大对边长度差比例，单位 %。";
             if (Contains(key, itemKey, "HorizontalTVDistortion"))
                 return "水平 TV 畸变，表示水平方向几何畸变比例，单位 %。";
             if (Contains(key, itemKey, "VerticalTVDistortion"))

@@ -89,9 +89,15 @@ namespace ProjectARVRPro
         [DisplayName("Distortion")]
         public DistortionTestResult DistortionTestResult { get; set; }
 
+        /// <summary>按输出 Key 分组的畸变实测项。默认画面为 Distortion。</summary>
+        public Dictionary<string, DistortionTestResult> DistortionTestResults { get; set; } = new Dictionary<string, DistortionTestResult>();
+
         /// <summary>光学中心测试结果，包含图像中心/光学中心偏移、倾斜和旋转。</summary>
         [DisplayName("Optical_Center")]
         public OpticCenterTestResult OpticCenterTestResult { get; set; }
+
+        /// <summary>按输出 Key 分组的光学中心和图像中心三轴角度。</summary>
+        public Dictionary<string, OpticCenterTestResult> OpticCenterTestResults { get; set; } = new Dictionary<string, OpticCenterTestResult>();
 
         /// <summary>
         /// 动态测试结果字典。Key 为测试画面名称，Value 为该画面下的测试项集合；用于后续扩展 MTF 等动态项目。

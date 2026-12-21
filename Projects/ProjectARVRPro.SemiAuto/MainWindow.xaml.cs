@@ -1571,7 +1571,9 @@ namespace ProjectARVRPro.SemiAuto
                    "    public Dictionary<string, MTFH07TestResult> MTFH07TestResults { get; set; }\r\n" +
                    "    public Dictionary<string, MTFV07TestResult> MTFV07TestResults { get; set; }\r\n" +
                    "    public DistortionTestResult DistortionTestResult { get; set; }\r\n" +
+                   "    public Dictionary<string, DistortionTestResult> DistortionTestResults { get; set; }\r\n" +
                    "    public OpticCenterTestResult OpticCenterTestResult { get; set; }\r\n" +
+                   "    public Dictionary<string, OpticCenterTestResult> OpticCenterTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, ObservableCollection<ObjectiveTestItem>> DynamicTestResults { get; set; }\r\n" +
                    "    public Dictionary<string, ObservableCollection<PoixyuvData>> DynamicPoixyuvDatas { get; set; }\r\n" +
                    "    public Dictionary<string, ScreenDefectsData> DynamicScreenDefectResults { get; set; }\r\n" +
