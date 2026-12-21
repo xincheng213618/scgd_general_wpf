@@ -22,6 +22,7 @@ try:
         collect_shared_files,
         write_manifest_if_changed,
     )
+    from .optional_camera_runtimes import optional_camera_runtime_output_paths
 except ImportError:
     from generate_shared_files import (
         DEFAULT_OUTPUT_FILES,
@@ -31,6 +32,7 @@ except ImportError:
         collect_shared_files,
         write_manifest_if_changed,
     )
+    from optional_camera_runtimes import optional_camera_runtime_output_paths
 
 
 EXTRA_FILES = ["README.md", "CHANGELOG.md", "manifest.json", "PackageIcon.png"]
@@ -568,11 +570,12 @@ def package_plugin(src_dir: Path, plugin_root: Path, shared_files: set[str], out
 
         stripped_files: list[str] = []
         skipped_runtime_files = 0
+        optional_camera_paths = optional_camera_runtime_output_paths()
         for file_path in sorted(path for path in src_dir.rglob("*") if path.is_file()):
             relative_path = normalize_relative_path(str(file_path.relative_to(src_dir)))
             if file_path.suffix.lower() == ".pdb":
                 continue
-            if not should_keep_runtime_path(relative_path):
+            if relative_path.casefold() in optional_camera_paths or not should_keep_runtime_path(relative_path):
                 skipped_runtime_files += 1
                 continue
             if relative_path in shared_files:

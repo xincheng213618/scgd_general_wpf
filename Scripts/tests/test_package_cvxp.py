@@ -147,6 +147,27 @@ class PackageCvxManifestValidationTests(unittest.TestCase):
             self.assertIn(f"ProjectARVRPro/{file_name}", entries)
             self.assertNotIn(file_name, stripped_files)
 
+    def test_optional_camera_sdks_are_neither_packaged_nor_restored_from_host(self) -> None:
+        root = Path(self._temp_directory.name)
+        output = root / "output"
+        optional = {"NNcam.DLL", "runtimes/win-x64/native/toupcam.dll", "runtimes/win-x64/native/IKapC.dll"}
+        private = {"Plugin.dll", "runtimes/win-x64/native/qhyccd.dll", "Tools/nncam.dll"}
+        for name in optional | private | {"Host.dll"}:
+            path = output / name
+            path.parent.mkdir(parents=True, exist_ok=True)
+            path.write_bytes(name.encode("ascii"))
+
+        package = root / "Plugin.cvxp"
+        package_plugin(output, output, {"Host.dll", "NNcam.DLL"}, package, "Plugin")
+
+        with zipfile.ZipFile(package) as archive:
+            self.assertEqual(["Host.dll"], json.loads(archive.read("Plugin/stripped_files.json")))
+            for name in optional:
+                self.assertNotIn(f"Plugin/{name}", archive.namelist())
+                self.assertEqual(name.encode("ascii"), (output / name).read_bytes())
+            for name in private:
+                self.assertEqual(name.encode("ascii"), archive.read(f"Plugin/{name}"))
+
     def test_invalid_json_is_rejected_before_packaging(self) -> None:
         self.manifest_path.write_text('{"id": "broken",}', encoding="utf-8")
 

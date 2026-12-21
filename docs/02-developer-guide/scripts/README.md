@@ -107,6 +107,8 @@ OpenCV 原生运行库遵循普通内容差分：与所选历史基准内容相�
 
 构建和上传前会先校验 `manifest.json` 的插件 ID、DLL 路径和文件大小。需要先单独检查时使用 `--validate-only`。打包读取 `Scripts/shared_files.json`，剔除宿主已共享文件和 `.pdb`，生成 `.cvxp`。仓库内 `Plugins/`、`Projects/` 的默认打包路径会将该集合与当前 Release x64 宿主输出比较。发生双向漂移时自动从当前宿主输出刷新仓库与 Plugin Kit 两份清单，再继续打包。外部 `--src-dir` 和显式 `--shared-files` 保留调用者提供的清单。
 
+`Scripts/package_cvxp.py` 和 Spectrum 的 `build_cvxp` 在比较宿主文件前，按 `DLL/scgd_internal_dll/optional-camera-runtimes.json` 排除输出根目录及 `runtimes/win-x64/native/` 下的按需相机 SDK。这些文件由宿主按型号获取，不写入 `stripped_files.json`。此规则仅用于生成插件包，保留编译输出及独立版各自的打包规则。
+
 带有效清单的 `.cvxp` 是完整插件目录包，不是相对旧版本的差异包。客户端安装前会为现有 `Plugins/<manifest.id>/` 创建校验备份，然后精确替换整个目录；发布脚本不得省略仍由插件运行时需要、但本次源码未变化的私有文件。宿主共享文件仍按 `shared_files.json` 排除。`Scripts/shared_files.json` 与 `SDK/ColorVision.PluginKit/scripts/shared_files.json` 是同一份派生集合的两个消费镜像，不要手工编辑。生成器和仓库内正式打包器都会在集合变化时同步两份文件；集合未变化时不会仅因 `generated_at` 重写。共享集合在所有层级排除本机调试产生的 `*.runtimeconfig.dev.json`，保留正式 `*.runtimeconfig.json`，避免可选开发产物造成干净 CI 构建的清单漂移。CI 可继续用 `--check` 做只读漂移检查。主程序的全量/增量发布不以插件静态清单漂移作为门禁；它按本次运行目录、全量 ZIP 和安装器交集现场生成并上传版本化宿主清单。
 
 存在清单时，`manifest.id` 是唯一的发布身份：它决定服务器目录、`.cvxp` 文件名前缀、包内根目录和最终的 `Plugins/<id>/` 安装目录；`dllpath` 只决定用于读取版本并启动插件的主 DLL。因此第三方插件不需要让项目名、程序集名和插件 ID 完全相同。
@@ -115,7 +117,7 @@ OpenCV 原生运行库遵循普通内容差分：与所选历史基准内容相�
 
 Spectrum 同时提供无需安装 ColorVision 主程序的独立 ZIP，以及可随主程序更新的 `.cvxp` 插件包。双通道发布使用 `Scripts\Spectrum.bat --release-notes "本次变更说明"`。独立 ZIP 使用 Deflate 9 压缩运行文件。
 
-独立 ZIP 跳过图像处理工具使用的原生 OpenCV 5 文件，包括 `opencv_helper.dll`、`opencv_cuda.dll`、`opencv_*500.dll` 和 `OpenCvSharpExtern.dll`。光谱采集使用的 `opencv_world401.dll` 与共享程序集所需的 OpenCvSharp 托管 DLL 继续随包。`.cvxp` 仍按宿主文件差异打包。
+独立 ZIP 跳过图像处理工具使用的原生 OpenCV 5 文件，包括 `opencv_helper.dll`、`opencv_cuda.dll`、`opencv_*500.dll` 和 `OpenCvSharpExtern.dll`。光谱采集使用的 `opencv_world401.dll` 与共享程序集所需的 OpenCvSharp 托管 DLL 继续随包。`.cvxp` 排除按需相机 SDK 后按宿主文件差异打包。
 
 `build_spectrum.py` 从 `Spectrum.exe` 读取四段 PE 版本，并沿用 `package_cvxp.py` 的清单版本同步规则。独立清单使用 canonical UTF-8 JSON，包含版本、UTC 发布时间、发布说明和 ZIP 的文件名、大小、SHA-256；脚本通过 `Cert:\CurrentUser\My` 中 `CN=xincheng`、指纹 `0AFB92F7CF8B33F13C931B327B1BE5DC773F30FA` 的 RSA 私钥生成 PKCS#1 SHA-256 签名，私钥不会导出或上传。
 

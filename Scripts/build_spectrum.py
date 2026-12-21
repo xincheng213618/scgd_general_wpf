@@ -41,6 +41,7 @@ try:
         upload_content as backend_upload_content,
         upload_file as backend_upload_file,
     )
+    from .optional_camera_runtimes import optional_camera_runtime_output_paths
     from .package_cvxp import synchronize_manifest_version
 except ImportError:
     from backend_client import (
@@ -55,6 +56,7 @@ except ImportError:
         upload_content as backend_upload_content,
         upload_file as backend_upload_file,
     )
+    from optional_camera_runtimes import optional_camera_runtime_output_paths
     from package_cvxp import synchronize_manifest_version
 
 
@@ -297,11 +299,12 @@ def build_cvxp(src_dir: str | Path, ref_dir: str | Path, cvxp_path: str | Path) 
     stripped_files: list[str] = []
 
     try:
+        optional_camera_paths = optional_camera_runtime_output_paths()
         for file_path in sorted(path for path in src_dir.rglob("*") if path.is_file()):
             if file_path.suffix.lower() == ".pdb":
                 continue
             relative_path = normalize_archive_relative_path(str(file_path.relative_to(src_dir)))
-            if not should_keep_runtime_path(relative_path):
+            if relative_path.casefold() in optional_camera_paths or not should_keep_runtime_path(relative_path):
                 continue
             reference_file = ref_dir / Path(relative_path)
 
