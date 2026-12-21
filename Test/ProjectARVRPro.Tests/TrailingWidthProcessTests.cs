@@ -1,0 +1,103 @@
+using ColorVision.Algorithms;
+using ColorVision.Engine;
+using ColorVision.Engine.Templates.Jsons;
+using ColorVision.Engine.Templates.Jsons.TrailingWidth;
+using ColorVision.ImageEditor.Algorithms;
+using Newtonsoft.Json;
+using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Ghost;
+using SqlSugar;
+using System.IO;
+
+namespace ProjectARVRPro.Tests;
+
+public sealed class TrailingWidthProcessTests
+{
+    [Theory]
+    [InlineData(0, true)]
+    [InlineData(10, false)]
+    [InlineData(14, true)]
+    public async Task ParsesTheCurrentBatchAndExportsTheOriginalLimits(double limit, bool pass)
+    {
+        const int width = 300, height = 180;
+        var pixels = new byte[width * height];
+        for (int i = 0; i < 9; i++)
+        {
+            int x = 25 + 100 * (i % 3), top = 20 + 60 * (i / 3);
+            for (int y = top; y < top + 20; y++)
+            {
+                Array.Fill(pixels, (byte)200, y * width + x, 20);
+                if (i == 8)
+                    for (int k = 1; k < 20; k++) pixels[y * width + x + 19 + k] = (byte)(200 - 10 * k);
+            }
+        }
+        using var image = new AlgorithmImageBuffer(width, height, width, AlgorithmImageFormat.Gray8, pixels);
+        using var measurement = await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+        {
+            Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.TrailingWidth, new TrailingWidthParameters()),
+            Inputs = [new AlgorithmInput { Name = "source", Image = image }],
+            RequiredCapabilities = AlgorithmHostCapabilities.Flow | AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local
+        });
+        var data = Assert.Single(measurement.Artifacts.OfType<AlgorithmStructuredDataArtifact>(), a => a.Schema == TrailingWidthMeasurement.Schema);
+        string path = Path.GetTempFileName();
+        try
+        {
+            using var db = Open();
+            db.CodeFirst.InitTables(typeof(AlgResultMasterModel), typeof(DetailCommonModel));
+            var batch = new MeasureBatchModel { Id = 31 };
+            int InsertMaster(int batchId) => db.Insertable(new AlgResultMasterModel
+            {
+                BatchId = batchId, ImgFileType = ViewResultAlgType.TrailingWidth, ResultCode = 0,
+                version = TrailingWidthHistory.Version, CreateDate = DateTime.Now
+            }).ExecuteReturnIdentity();
+            int id = InsertMaster(batch.Id);
+            InsertMaster(batch.Id + 1);
+            db.Insertable(new DetailCommonModel { PId = id, ResultJson = data.Data.GetRawText() }).ExecuteCommand();
+            var ctx = new IProcessExecutionContext(Open) { Batch = batch, Result = new() { Result = true }, ObjectiveTestResult = new() { TotalResult = true } };
+            var process = new TrailingWidthProcess();
+            var config = process.Config;
+            config.RecipeConfig.UpperLimitPx = limit;
+            ctx.Result.BatchId = batch.Id;
+            ctx.Result.ProcessTypeFullName = process.GetType().FullName;
+            ctx.Result.ProcessConfigJson = JsonConvert.SerializeObject(config);
+            Assert.True(await process.Execute(ctx), ctx.Result.Msg);
+            Assert.Equal(pass, ctx.Result.Result);
+            Assert.Equal(pass, ctx.ObjectiveTestResult.TotalResult);
+            var items = ctx.ObjectiveTestResult.DynamicTestResults["TrailingWidth"];
+            Assert.Equal(19, items.Count);
+            Assert.Equal(1, items.Single(i => i.Name == "P9_L").Value);
+            Assert.Equal(10, items.Single(i => i.Name == "P9_R").Value);
+            config.OutputKey = "Changed";
+            config.RecipeConfig.UpperLimitPx = 99;
+            using var history = new ResultJsonPayloadStorageTests.TemporaryPayloadDatabase();
+            using var manager = new ViewResultManager(history.Path, new ViewResultManagerConfig());
+            using var local = history.CreateClient();
+            manager.Save(ctx.Result);
+            int summaryId = manager.SaveObjectiveTestResult(0, ctx.Result, ctx.ObjectiveTestResult, timing: null);
+            var step = local.Queryable<ProjectARVRReuslt>().InSingle(ctx.Result.Id);
+            step.ViewResultJson = ResultJsonPayloadStorage.LoadViewResultJson(local, step.Id);
+            var saved = JsonConvert.DeserializeObject<ObjectiveTestResult>(ResultJsonPayloadStorage.LoadObjectiveTestResultJson(local, summaryId)!)!;
+            Assert.Equal(pass, saved.TotalResult);
+            Assert.Equal(pass, saved.DynamicTestResults["TrailingWidth"].First().TestResult);
+            var rows = new ProjectARVRResultCsvExporter.FlowCsvReader([process]).CollectRows([step]);
+            Assert.Equal(19, rows.Count);
+            Assert.Equal($"TrailingWidth,MaxTrailingWidth,10,px,0,{limit},{(pass ? "pass" : "fail")}", rows[0].ToCsvLine());
+
+            config.OutputKey = "TrailingWidth";
+            Assert.False(await process.ExecuteFailure(ctx));
+            Assert.True(Assert.Single(ctx.ObjectiveTestResult.DynamicTestResults["TrailingWidth"]).MeasurementUnavailable);
+            InsertMaster(batch.Id);
+            Assert.False(await process.Execute(ctx));
+            Assert.False(ctx.ObjectiveTestResult.TotalResult);
+            Assert.True(Assert.Single(ctx.ObjectiveTestResult.DynamicTestResults["TrailingWidth"]).MeasurementUnavailable);
+            Assert.Equal("TrailingWidth,MaxTrailingWidth,,px,0,99,fail", Assert.Single(process.GetObjectiveCsvRows(ctx.Result)).ToCsvLine());
+        }
+        finally { File.Delete(path); }
+
+        SqlSugarClient Open() => new(new ConnectionConfig
+        {
+            ConnectionString = $"Data Source={path};Pooling=False", DbType = DbType.Sqlite,
+            InitKeyType = InitKeyType.Attribute, IsAutoCloseConnection = true
+        });
+    }
+}
