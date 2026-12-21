@@ -40,6 +40,8 @@
                     <Button x:Name="ButtonSourceMeter1" DockPanel.Dock="Left" HorizontalAlignment="Left" Height="24" VerticalAlignment="Center" Click="ButtonSourceMeter1_Click" Content="{x:Static properties:Resources.Open}" />
                     <Button x:Name="ConfigureButton" DockPanel.Dock="Left" Margin="5,0,0,0" Style="{DynamicResource CV.Button.SettingsIcon}"
                             Command="{Binding EditCommand}" ToolTip="{i18n:EngineLang Key='修改源表配置'}" AutomationProperties.Name="{i18n:EngineLang Key='修改源表配置'}" />
+                    <TextBlock DockPanel.Dock="Right" Margin="6,0,0,0" MaxWidth="110" FontSize="12" Opacity="0.8"
+                               Text="{Binding LocalDeviceModel}" ToolTip="{Binding LocalDeviceIdentity}" />
                 </DockPanel>
                 <DockPanel x:Name="ManualMeasurementOptions" Margin="0,0,0,3" Visibility="{Binding Visibility, ElementName=StackPanelContent}">
                     <TextBlock x:Name="ManualChannelLabel" Text="{x:Static properties:Resources.Channel}" Margin="0,0,6,0" />

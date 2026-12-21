@@ -25,8 +25,23 @@ public partial class DeviceSMU
     internal event Action<LocalSmuCapture>? LocalResultAvailable;
     [CommandDisplay("本地源表", Order = -2, CategoryOrder = 0), Category("DeviceConnection")]
     public RelayCommand OpenLocalSmuManagerCommand { get; private set; } = null!;
-    public string LocalDeviceIdentity { get => localDeviceIdentity; private set { localDeviceIdentity = value; OnPropertyChanged(); } }
+    public string LocalDeviceIdentity
+    {
+        get => localDeviceIdentity;
+        private set { localDeviceIdentity = value; OnPropertyChanged(); OnPropertyChanged(nameof(LocalDeviceModel)); }
+    }
     private string localDeviceIdentity = string.Empty;
+
+    public string LocalDeviceModel
+    {
+        get
+        {
+            if (!LocalSession.IsOpen) return string.Empty;
+            string[] fields = LocalDeviceIdentity.Split(',', 3, StringSplitOptions.TrimEntries);
+            string model = fields.Length > 1 ? fields[1] : fields[0];
+            return model.StartsWith("MODEL ", StringComparison.OrdinalIgnoreCase) ? model[6..].TrimStart() : model;
+        }
+    }
 
     private void InitializeLocalSmu()
     {
