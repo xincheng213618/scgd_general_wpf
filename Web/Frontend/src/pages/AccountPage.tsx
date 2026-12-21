@@ -135,7 +135,7 @@ function ProfileContent({ session, section }: Pick<AccountContext, 'session' | '
               <Button type="primary" htmlType="submit" loading={profileSubmitting}>保存资料</Button>
             </Form>
           ) : (
-            <Alert type="info" showIcon message="服务配置管理此账号的资料和密码" description="配置管理员没有数据库账号，无法管理个人登录会话或关联反馈设备。" />
+            <Alert type="info" showIcon message="你已使用配置管理员账号登录" description="用户名和密码由服务器配置管理。此处可查看资料、活动和权限，无法修改密码或管理登录会话。" />
           )}
         </Card>
       ))}

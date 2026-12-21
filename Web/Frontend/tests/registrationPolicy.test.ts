@@ -44,7 +44,12 @@ test('authenticated users leave the login page through a safe permitted internal
     can_access_admin: true,
     permissions: ['admin:access', 'users:manage', 'file:transfer'],
   }
-  assert.equal(authenticatedEntryRedirect(session, null), '/account')
+  assert.equal(authenticatedEntryRedirect(session, null), '/admin')
+  assert.equal(authenticatedEntryRedirect({ authenticated: true, can_access_admin: false }, null), '/account')
+  assert.equal(authenticatedEntryRedirect(session, '/account'), '/account')
+  const devices = '/admin/devices?q=lab#results'
+  assert.equal(authenticatedEntryRedirect(session, devices), '/account')
+  assert.equal(authenticatedEntryRedirect({ ...session, is_admin: true }, devices), devices)
   assert.equal(authenticatedEntryRedirect(session, '/transfer?tab=recent#upload'), '/transfer?tab=recent#upload')
   assert.equal(authenticatedEntryRedirect(session, 'https://example.com'), '/account')
   assert.equal(authenticatedEntryRedirect(session, '//example.com'), '/account')

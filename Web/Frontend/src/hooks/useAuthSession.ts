@@ -6,7 +6,7 @@ import type { AuthSession, AuthSessionUpdater } from '../types/site'
 type SessionReadReason = 'visible' | 'authorization' | 'mutation'
 
 export function useAuthSession() {
-  const [session, setSession] = useState<AuthSession | null>(null)
+  const [session, setSession] = useState<AuthSession | 'unavailable' | null>(null)
   const active = useRef<{ reason: SessionReadReason; controller: AbortController; result: Promise<boolean> } | null>(null)
 
   const synchronize = useCallback((reason: SessionReadReason) => {
@@ -17,6 +17,7 @@ export function useAuthSession() {
       return pending.result
     }
     pending?.controller.abort()
+    setSession((previous) => previous === 'unavailable' ? null : previous)
     const controller = new AbortController()
     const { signal } = controller
     const result = getSession(signal)
@@ -26,7 +27,7 @@ export function useAuthSession() {
         return true
       })
       .catch(() => {
-        if (!signal.aborted) setSession((previous) => previous ?? { authenticated: false })
+        if (!signal.aborted) setSession((previous) => previous ?? 'unavailable')
         return false
       })
       .finally(() => {
@@ -62,5 +63,9 @@ export function useAuthSession() {
     }
   }, [synchronize])
 
-  return { session, refreshSession }
+  return {
+    session: session === 'unavailable' ? null : session,
+    sessionUnavailable: session === 'unavailable',
+    refreshSession,
+  }
 }

@@ -2783,6 +2783,9 @@
         "password_changed_at",
         "用户账号",
         "登录会话",
+        "保持登录",
+        "登录有效期",
+        "登录跳转",
         "个人中心"
       ],
       "code_paths": [
@@ -2790,6 +2793,7 @@
         "Web/Backend/routes/admin_api.py",
         "Web/Backend/services/auth_service.py",
         "Web/Backend/services/session_service.py",
+        "Web/Backend/services/browser_session.py",
         "Web/Backend/services/permission_service.py",
         "Web/Backend/services/account_settings.py",
         "Web/Backend/services/config_persistence.py",
@@ -2801,6 +2805,10 @@
         "Web/Backend/config_loader.py",
         "Web/Backend/db/schema_version.py",
         "Web/Backend/db_cache.py",
+        "Web/Frontend/src/hooks/useAuthSession.ts",
+        "Web/Frontend/src/layouts/PublicLayout.tsx",
+        "Web/Frontend/src/pages/LoginPage.tsx",
+        "Web/Frontend/src/utils/registrationPolicy.ts",
         "Web/Frontend/src/layouts/AccountLayout.tsx",
         "Web/Frontend/src/pages/AccountPage.tsx",
         "Web/Frontend/src/utils/accountNavigation.ts",

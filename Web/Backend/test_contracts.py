@@ -21,6 +21,7 @@ import tempfile
 import time
 import unittest
 import zipfile
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
@@ -1195,6 +1196,43 @@ class AuthContracts(ContractTestBase):
         session_cookie = resp.headers["Set-Cookie"]
         self.assertIn("HttpOnly", session_cookie)
         self.assertIn("SameSite=Lax", session_cookie)
+        self.assertNotIn("Expires=", session_cookie)
+
+    def test_remembered_login_expires_on_browser_and_server_after_30_days(self):
+        name = marketplace_app.app.config["SESSION_COOKIE_NAME"]
+        now = datetime.now(timezone.utc).replace(microsecond=0)
+        deadline = now + timedelta(days=30)
+        with mock.patch("services.browser_session.datetime") as clock:
+            clock.now.return_value = now
+            response = self.client.post("/api/auth/login", json={
+                "username": "admin", "password": "secret", "remember": True,
+            })
+            self.assertEqual(response.get_json()["next"], "/admin")
+            cookie = self.client.get_cookie(name)
+            self.assertEqual(cookie.expires, deadline)
+            self.assertTrue(cookie.http_only)
+            self.assertEqual(cookie.same_site, "Lax")
+
+            clock.now.return_value = deadline - timedelta(seconds=1)
+            self.assertTrue(self.client.get("/api/auth/session").get_json()["authenticated"])
+            self.assertEqual(self.client.get_cookie(name).expires, deadline)
+
+            clock.now.return_value = deadline
+            self.assertEqual(self.client.get("/api/admin/users").status_code, 401)
+            self.assertFalse(self.client.get("/api/auth/session").get_json()["authenticated"])
+
+    def test_persistence_requires_explicit_opt_in_and_ends_at_logout(self):
+        credentials = {"username": "admin", "password": "secret"}
+        for value in (False, "false", "true", 1):
+            with self.subTest(remember=value):
+                result = self.client.post("/api/auth/login", json={**credentials, "remember": value})
+                self.assertEqual(result.status_code, 200)
+                self.assertNotIn("Expires=", result.headers["Set-Cookie"])
+        remembered = self.client.post("/login", data={**credentials, "remember": "on"})
+        self.assertIn("Expires=", remembered.headers["Set-Cookie"])
+        logged_out = self.client.post("/api/auth/logout")
+        self.assertFalse(logged_out.get_json()["authenticated"])
+        self.assertNotIn("Expires=", logged_out.headers["Set-Cookie"])
 
     def test_login_failure_returns_401_json_error(self):
         resp = self.client.post("/api/auth/login", json={
@@ -2363,10 +2401,11 @@ class AdminApiContracts(ContractTestBase):
         ).status_code, 200)
         self.assertEqual(second_client.post(
             "/api/auth/login",
-            json={"username": "session-user", "password": "correct-horse-1"},
+            json={"username": "session-user", "password": "correct-horse-1", "remember": True},
             headers=second_headers,
             environ_base={"REMOTE_ADDR": "10.0.0.2"},
         ).status_code, 200)
+        self.assertIsNotNone(second_client.get_cookie(marketplace_app.app.config["SESSION_COOKIE_NAME"]).expires)
 
         sessions_response = first_client.get(
             "/api/account/sessions",

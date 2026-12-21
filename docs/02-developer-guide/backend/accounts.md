@@ -3,8 +3,8 @@ knowledge_id: "delivery.backend-accounts"
 knowledge_type: "topic"
 status: "current"
 summary: "Backend注册、角色权限、改密与找回、数据库Session撤销；配置管理员不走auth_version，跨服务安全操作可能部分成功。"
-aliases: ["Web账号", "公开注册", "public_registration_enabled", "auth_version", "must_change_password", "配置管理员", "强制改密", "密码找回", "user_sessions", "角色权限", "replace_role_permissions", "force_logout", "password_changed_at", "用户账号", "登录会话", "个人中心"]
-code_paths: ["Web/Backend/routes/public_pages.py", "Web/Backend/routes/admin_api.py", "Web/Backend/services/auth_service.py", "Web/Backend/services/session_service.py", "Web/Backend/services/permission_service.py", "Web/Backend/services/account_settings.py", "Web/Backend/services/config_persistence.py", "Web/Backend/services/login_throttle_service.py", "Web/Backend/services/registration_rate_limit_service.py", "Web/Backend/services/password_recovery_service.py", "Web/Backend/services/account_activity_service.py", "Web/Backend/services/account_security_cleanup.py", "Web/Backend/config_loader.py", "Web/Backend/db/schema_version.py", "Web/Backend/db_cache.py", "Web/Frontend/src/layouts/AccountLayout.tsx", "Web/Frontend/src/pages/AccountPage.tsx", "Web/Frontend/src/utils/accountNavigation.ts", "Web/Frontend/src/components/AccountSessionsCard.tsx", "Web/Frontend/src/components/AccountPasswordCard.tsx", "Web/Frontend/src/pages/UsersPage.tsx", "Web/Frontend/src/components/UserDetailsDrawer.tsx", "Web/Frontend/src/services/auth.ts"]
+aliases: ["Web账号", "公开注册", "public_registration_enabled", "auth_version", "must_change_password", "配置管理员", "强制改密", "密码找回", "user_sessions", "角色权限", "replace_role_permissions", "force_logout", "password_changed_at", "用户账号", "登录会话", "保持登录", "登录有效期", "登录跳转", "个人中心"]
+code_paths: ["Web/Backend/routes/public_pages.py", "Web/Backend/routes/admin_api.py", "Web/Backend/services/auth_service.py", "Web/Backend/services/session_service.py", "Web/Backend/services/browser_session.py", "Web/Backend/services/permission_service.py", "Web/Backend/services/account_settings.py", "Web/Backend/services/config_persistence.py", "Web/Backend/services/login_throttle_service.py", "Web/Backend/services/registration_rate_limit_service.py", "Web/Backend/services/password_recovery_service.py", "Web/Backend/services/account_activity_service.py", "Web/Backend/services/account_security_cleanup.py", "Web/Backend/config_loader.py", "Web/Backend/db/schema_version.py", "Web/Backend/db_cache.py", "Web/Frontend/src/hooks/useAuthSession.ts", "Web/Frontend/src/layouts/PublicLayout.tsx", "Web/Frontend/src/pages/LoginPage.tsx", "Web/Frontend/src/utils/registrationPolicy.ts", "Web/Frontend/src/layouts/AccountLayout.tsx", "Web/Frontend/src/pages/AccountPage.tsx", "Web/Frontend/src/utils/accountNavigation.ts", "Web/Frontend/src/components/AccountSessionsCard.tsx", "Web/Frontend/src/components/AccountPasswordCard.tsx", "Web/Frontend/src/pages/UsersPage.tsx", "Web/Frontend/src/components/UserDetailsDrawer.tsx", "Web/Frontend/src/services/auth.ts"]
 related: ["delivery.backend", "delivery.backend-auth", "delivery.backend-feedback"]
 ---
 
@@ -74,6 +74,12 @@ PUT必须给字符串数组 `permissions`，可给由64个小写十六进制字�
 
 ## 密码与Session状态转换
 
+网页登录默认使用会话 Cookie，关闭浏览器后是否恢复取决于浏览器。Flask 默认校验签发时间不超过 31 天，清除 Cookie、退出登录或撤销会话都可提前结束登录。旧 Cookie 保留原行为。
+
+在个人设备勾选「保持登录 30 天」后，`POST /api/auth/login` 或 `POST /login` 的 JSON 请求用布尔值 `remember: true` 表示同意。兼容表单接受 `on`、`1` 或 `true`。登录成功后，浏览器和服务端按同一个签名截止时间到期，访问页面或更新 Cookie 不延长这 30 天。注册不自动勾选。HTTP 明文连接可能泄露密码和登录 Cookie，管理端应全程使用 HTTPS。
+
+从网站直接登录，有后台权限时进入 `/admin`，其余账号进入 `/account`。有明确、安全且获准的站内 `next` 时优先返回原地址，强制改密始终优先。配置管理员的密码由服务器配置管理，个人中心不提供改密入口。
+
 数据库登录在cookie中保存 `user_id`、`auth_version` 和随机 `login_session_id`，同时在 `user_sessions` 建记录。前置校验只在 `_session_account_requires_validation` 列出的 `/admin`、`/account`、`/transfer`、`/browse`、`/upload` 页面及 `/api/` 等路径前缀上刷新，不是全站每个请求统一检查。它检查账号存在且启用、cookie与账号版本一致、对应Session记录未撤销且版本匹配；不满足时清cookie。检查的是后续请求，不主动中断已经执行中的请求。
 
 兼容旧cookie时：缺 `auth_version` 只有账号版本仍为0才可升级；缺 `login_session_id` 的已签名且版本合法cookie会补建记录。普通强制下线操作撤销现存Session记录但不提升账号版本，不能宣称它等同于轮换账号全部认证材料，或撤销所有尚未升级的历史cookie。
@@ -93,7 +99,7 @@ PUT必须给字符串数组 `permissions`，可给由64个小写十六进制字�
 
 强制改密登录仍返回 `authenticated=true`，但权限列表为空、`can_access_admin=false`。前置门禁允许个人页面、Session状态、个人资料GET、Session/活动GET、退出及密码PUT；资料PUT和撤销其它Session不在这份放行列表。它约束已列出的管理/账号/Transfer路径及共用认证，不是封锁整个公开站点；其它协议是否接受独立Basic/Bearer仍看自己的前置门禁，不能只凭AuthPolicy单元测试推断所有HTTP入口会绕过标记。
 
-浏览器合并进行中的会话检查。登录、注册或退出返回的会话会取消此前的检查。强制改密成功后读取服务端会话以恢复当前权限，即使此时用户已切换页签。个人资料、登录会话和活动各自加载与重试。个人中心的 GET 复用本次请求已验证的账号，权限和后台入口状态取自同一次授权查询。
+浏览器合并进行中的会话检查。查询登录状态遇到 502 时自动重试一次。首次查询仍失败或响应缺少有效登录标记时，依赖会话的页面保留地址并提供重试。已有会话时，查询失败保留此前状态。登录、注册或退出返回的会话会取消此前的检查。强制改密成功后读取服务端会话以恢复当前权限，即使此时用户已切换页签。个人资料、登录会话和活动各自加载与重试。个人中心的 GET 复用本次请求已验证的账号，权限和后台入口状态取自同一次授权查询。
 
 前台个人中心 `/account` 默认显示个人资料，`tab=sessions` 管理登录会话，`tab=devices` 查看[反馈设备](./feedback.md#关联设备更新记录)。同一台电脑可以产生多个登录会话，退出登录不影响客户端激活或更新记录。配置管理员仅显示资料、活动和权限。强制改密时默认打开密码表单，仍可查看会话和活动。
 

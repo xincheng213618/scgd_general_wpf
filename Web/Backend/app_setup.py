@@ -29,6 +29,7 @@ from db_cache import (
     CacheManager,
 )
 from context import MarketplaceContext
+from services.browser_session import BrowserSessionInterface
 from services.markdown_rendering import render_markdown
 from services.performance_observability import (
     SLOW_REQUEST_BUFFER_CAPACITY,
@@ -110,6 +111,7 @@ def create_app_and_context(runtime_overrides: RuntimeOverrides | None = None):
 
     app = Flask(__name__, static_folder=None)
     app.request_class = ColorVisionRequest
+    app.session_interface = BrowserSessionInterface()
     app.secret_key = config["secret_key"]
     app.config["MAX_CONTENT_LENGTH"] = MAX_UPLOAD_SIZE_BYTES
     app.config["SESSION_COOKIE_HTTPONLY"] = True

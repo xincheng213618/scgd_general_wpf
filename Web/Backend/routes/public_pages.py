@@ -17,6 +17,7 @@ from flask import Blueprint, current_app, g, jsonify, redirect, request, send_fr
 
 from db_cache import CacheManager
 from routes.auth_adapters import is_configured_admin_session
+from services.browser_session import remember_login
 
 
 @dataclass(frozen=True)
@@ -146,7 +147,7 @@ def _session_payload() -> dict[str, Any]:
     }
 
 
-def _set_login_session(user: dict[str, Any]) -> dict[str, Any]:
+def _set_login_session(user: dict[str, Any], *, remember: bool = False) -> dict[str, Any]:
     role = str(user.get("role") or "user")
     is_admin = role == "admin"
     session.clear()
@@ -168,6 +169,8 @@ def _set_login_session(user: dict[str, Any]) -> dict[str, Any]:
         )
     if is_admin:
         session["authenticated"] = True
+    if remember:
+        remember_login()
     return _session_payload()
 
 
@@ -357,7 +360,7 @@ def _finalize_registration_rate_limit(source_ip: str, reservation, *, succeeded:
     return finalized
 
 
-def _login(username: str, password: str) -> LoginOutcome:
+def _login(username: str, password: str, *, remember: bool) -> LoginOutcome:
     from services.login_throttle_service import (
         clear_login_failures,
         get_login_throttle_status,
@@ -381,7 +384,7 @@ def _login(username: str, password: str) -> LoginOutcome:
     is_config_admin = _same_username(username, expected_username)
     if is_config_admin and expected_password and _same_secret(password, expected_password):
         clear_login_failures(ctx.cache, username)
-        payload = _set_login_session({"username": expected_username, "role": "admin"})
+        payload = _set_login_session({"username": expected_username, "role": "admin"}, remember=remember)
         ctx.cache.write_audit(
             actor_type="user",
             actor_id=expected_username,
@@ -404,7 +407,7 @@ def _login(username: str, password: str) -> LoginOutcome:
 
     if user:
         clear_login_failures(ctx.cache, username)
-        payload = _set_login_session(user)
+        payload = _set_login_session(user, remember=remember)
         ctx.cache.write_audit(
             actor_type="user",
             actor_id=str(user.get("username") or ""),
@@ -465,7 +468,7 @@ def login_page():
         username = str(data.get("username", "")).strip()
         password = str(data.get("password", ""))
         next_url = _safe_next_url(str(data.get("next", "") or request.args.get("next", "")))
-        outcome = _login(username, password)
+        outcome = _login(username, password, remember=data.get("remember") is True)
         if outcome.payload:
             outcome.payload["next"] = _redirect_for_role(next_url, outcome.payload)
             return jsonify(outcome.payload)
@@ -474,7 +477,7 @@ def login_page():
     username = request.form.get("username", "").strip()
     password = request.form.get("password", "")
     next_url = _safe_next_url(request.form.get("next") or request.args.get("next"))
-    outcome = _login(username, password)
+    outcome = _login(username, password, remember=request.form.get("remember") in {"on", "1", "true"})
     if outcome.payload:
         return redirect(_redirect_for_role(next_url, outcome.payload))
     query = {"next": next_url}
@@ -499,7 +502,7 @@ def api_auth_login():
     username = str(data.get("username", "")).strip()
     password = str(data.get("password", ""))
     next_url = _safe_next_url(str(data.get("next", "") or ""))
-    outcome = _login(username, password)
+    outcome = _login(username, password, remember=data.get("remember") is True)
     if outcome.payload:
         outcome.payload["next"] = _redirect_for_role(next_url, outcome.payload)
         return jsonify(outcome.payload)

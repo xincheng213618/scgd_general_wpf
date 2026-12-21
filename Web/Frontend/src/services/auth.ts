@@ -7,11 +7,16 @@ import type {
 } from '../types/site'
 import { deleteJson, getJson, postJson, putJson } from './request'
 
-export function getSession(signal?: AbortSignal) {
-  return getJson<AuthSession>('/api/auth/session', signal, { discardIfAborted: signal })
+export async function getSession(signal?: AbortSignal) {
+  const session = await getJson<AuthSession>('/api/auth/session', signal, {
+    discardIfAborted: signal,
+    retryOnBadGateway: true,
+  })
+  if (typeof session?.authenticated !== 'boolean') throw new Error('无法确认登录状态')
+  return session
 }
 
-export function login(payload: { username: string; password: string; next?: string }) {
+export function login(payload: { username: string; password: string; next?: string; remember?: boolean }) {
   return postJson<AuthSession & { next?: string }>(
     '/api/auth/login',
     payload,
