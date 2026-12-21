@@ -235,8 +235,8 @@
         
         <!-- 底部状态栏 -->
         <Border Grid.Row="2" 
-                Background="#F8F9FA" 
-                BorderBrush="#E0E0E0"
+                Background="{DynamicResource CV.Surface.Control}"
+                BorderBrush="{DynamicResource CV.Border.Control}"
                 BorderThickness="1"
                 CornerRadius="4"
                 Padding="12,8"
@@ -245,7 +245,7 @@
                 <TextBlock Text="&#xE9D9;" 
                            FontFamily="Segoe MDL2 Assets" 
                            FontSize="14" 
-                           Foreground="#0078D4"
+                           Foreground="{DynamicResource CV.Accent.Primary}"
                            VerticalAlignment="Center"
                            Margin="0,0,6,0"/>
                 <TextBlock x:Name="StatusText" 

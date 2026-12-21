@@ -5,7 +5,7 @@
         xmlns:properties="clr-namespace:ColorVision.ImageEditor.Properties"
         Title="{x:Static properties:Resources.Algorithm_ThresholdTitle}" Height="200" Width="400"
         WindowStartupLocation="CenterOwner"
-        Background="{StaticResource GlobalBackground}"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
         ResizeMode="NoResize">
     <Grid Margin="10">
         <Grid.RowDefinitions>

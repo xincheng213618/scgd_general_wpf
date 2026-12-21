@@ -6,7 +6,7 @@
         Width="420"
         SizeToContent="Height"
         WindowStartupLocation="CenterOwner"
-        Background="{StaticResource GlobalBackground}">
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}">
     <Grid Margin="12">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -22,16 +22,16 @@
                 <DockPanel Margin="0,0,0,8">
                     <TextBlock Text="{x:Static properties:Resources.LabelSamplingInterval}" Width="110" VerticalAlignment="Center"/>
                     <TextBox x:Name="txtStepDegrees" Width="90" Text="1" VerticalAlignment="Center"/>
-                    <TextBlock Text="{x:Static properties:Resources.HintSamplingDefault}" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="Gray"/>
+                    <TextBlock Text="{x:Static properties:Resources.HintSamplingDefault}" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource CV.Text.Secondary}"/>
                 </DockPanel>
                 <DockPanel Margin="0,0,0,8">
                     <TextBlock Text="{x:Static properties:Resources.LabelDecimalPlaces}" Width="110" VerticalAlignment="Center"/>
                     <TextBox x:Name="txtDecimalPlaces" Width="90" Text="4" VerticalAlignment="Center"/>
-                    <TextBlock Text="{x:Static properties:Resources.HintDecimalPlacesDefault4Saved}" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="Gray"/>
+                    <TextBlock Text="{x:Static properties:Resources.HintDecimalPlacesDefault4Saved}" Margin="8,0,0,0" VerticalAlignment="Center" Foreground="{DynamicResource CV.Text.Secondary}"/>
                 </DockPanel>
                 <TextBlock Text="{x:Static properties:Resources.HintSamplingDescription}"
                            TextWrapping="Wrap"
-                           Foreground="Gray"/>
+                           Foreground="{DynamicResource CV.Text.Secondary}"/>
             </StackPanel>
         </GroupBox>
 
@@ -40,7 +40,7 @@
                 <CheckBox x:Name="chkIncludeMetadata" Content="{x:Static properties:Resources.ChkExportTitle}" IsChecked="True" Margin="0,0,0,6"/>
                 <TextBlock Text="{x:Static properties:Resources.HintExportTitle}"
                            TextWrapping="Wrap"
-                           Foreground="Gray"/>
+                           Foreground="{DynamicResource CV.Text.Secondary}"/>
             </StackPanel>
         </GroupBox>
 

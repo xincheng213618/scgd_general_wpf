@@ -58,12 +58,28 @@ public partial class SfrSimplePlotWindow : Window
         RoiCanvas.Height = RoiImage.Height = roi.Height;
         FitLine.StrokeThickness = Math.Max(1, Math.Max(roi.Width, roi.Height) / 160.0);
         Plot.CursorReadout += text => PlotHelp.Text = text;
+        var themes = ThemeManager.Current;
+        Plot.SetDarkTheme(themes.CurrentUITheme == Theme.Dark);
+        themes.CurrentUIThemeChanged += OnThemeChanged;
         Loaded += async (_, _) => { if (_result == null) await AnalyzeAsync(measurement?.Result); };
         Closed += (_, _) =>
         {
             _closed = true;
+            themes.CurrentUIThemeChanged -= OnThemeChanged;
             if (!_busy) _lease.Dispose();
         };
+    }
+
+    private void OnThemeChanged(Theme theme)
+    {
+        Plot.SetDarkTheme(theme == Theme.Dark);
+        if (_result != null)
+        {
+            var limits = Plot.WpfPlot.Plot.Axes.GetLimits();
+            RenderPlot();
+            Plot.WpfPlot.Plot.Axes.SetLimits(limits);
+        }
+        Plot.WpfPlot.Refresh();
     }
 
     private async Task AnalyzeAsync(SfrAnalysisResult? measured = null)

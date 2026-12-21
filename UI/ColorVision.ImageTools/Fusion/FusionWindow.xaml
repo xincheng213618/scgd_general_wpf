@@ -7,7 +7,7 @@
         xmlns:properties="clr-namespace:ColorVision.Solution.Properties;assembly=ColorVision.Solution"
         mc:Ignorable="d"
         Title="{x:Static properties:Resources.Sol_Fusion_Title}" Height="660" Width="900" MinHeight="600" MinWidth="800"
-        Background="{DynamicResource GlobalBackground}"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
         WindowStartupLocation="CenterOwner">
     <Grid Margin="10">
         <Grid.RowDefinitions>

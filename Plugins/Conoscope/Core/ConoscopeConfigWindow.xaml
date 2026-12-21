@@ -9,7 +9,7 @@
         Title="{x:Static properties:Resources.TitleConoscopeSettings}"
         Height="700" Width="940" MinHeight="600" MinWidth="780"
         WindowStartupLocation="CenterOwner"
-        Background="{StaticResource GlobalBackground}">
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}">
     <Grid Margin="16">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>
@@ -26,7 +26,7 @@
             <StackPanel>
                 <TextBlock Text="{x:Static properties:Resources.TitleConoscopeSettings}"
                            FontSize="20" FontWeight="SemiBold"/>
-                <TextBlock x:Name="tbPendingHint" Margin="0,4,0,0" Foreground="Gray" TextWrapping="Wrap"/>
+                <TextBlock x:Name="tbPendingHint" Margin="0,4,0,0" Foreground="{DynamicResource CV.Text.Secondary}" TextWrapping="Wrap"/>
             </StackPanel>
             <TextBlock Grid.Column="1" Text="{x:Static properties:Resources.LabelCurrentModel}"
                        VerticalAlignment="Center" Margin="16,0,8,0"/>
@@ -87,7 +87,7 @@
                                     <TextBlock Text="{x:Static properties:Resources.Con_Cfg_SampleInterval}" VerticalAlignment="Center"/>
                                     <TextBox Grid.Column="1" Text="{Binding CurrentCurveExportStepDegrees, Mode=TwoWay, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}" MinHeight="28"
                                              automation:AutomationProperties.Name="{x:Static properties:Resources.Con_Cfg_SampleInterval}"/>
-                                    <TextBlock Grid.Column="2" Text="0.01–360°" Foreground="Gray" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                    <TextBlock Grid.Column="2" Text="0.01–360°" Foreground="{DynamicResource CV.Text.Secondary}" VerticalAlignment="Center" Margin="8,0,0,0"/>
                                 </Grid>
 
                                 <Grid Margin="0,0,0,10">
@@ -99,7 +99,7 @@
                                     <TextBlock Text="{x:Static properties:Resources.Con_Cfg_Decimals}" VerticalAlignment="Center"/>
                                     <TextBox Grid.Column="1" Text="{Binding ExportDecimalPlaces, Mode=TwoWay, UpdateSourceTrigger=LostFocus, ValidatesOnExceptions=True}" MinHeight="28"
                                              automation:AutomationProperties.Name="{x:Static properties:Resources.Con_Cfg_Decimals}"/>
-                                    <TextBlock Grid.Column="2" Text="0–8" Foreground="Gray" VerticalAlignment="Center" Margin="8,0,0,0"/>
+                                    <TextBlock Grid.Column="2" Text="0–8" Foreground="{DynamicResource CV.Text.Secondary}" VerticalAlignment="Center" Margin="8,0,0,0"/>
                                 </Grid>
 
                                 <CheckBox Content="{x:Static properties:Resources.Con_Cfg_ExportMetadata}"
@@ -184,7 +184,7 @@
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
             <Button x:Name="btnRestoreDefaults" Width="104" Height="32" Click="btnRestoreDefaults_Click"/>
-            <TextBlock x:Name="tbSettingsStatus" Grid.Column="1" VerticalAlignment="Center" Margin="12,0" Foreground="Gray" TextWrapping="Wrap"/>
+            <TextBlock x:Name="tbSettingsStatus" Grid.Column="1" VerticalAlignment="Center" Margin="12,0" Foreground="{DynamicResource CV.Text.Secondary}" TextWrapping="Wrap"/>
             <StackPanel Grid.Column="2" Orientation="Horizontal">
                 <Button x:Name="btnApply" Width="112" Height="32" Margin="0,0,10,0" IsDefault="True" Click="btnApply_Click"/>
                 <Button Content="{x:Static properties:Resources.BtnCancel}" Width="88" Height="32" IsCancel="True" Click="btnCancel_Click"/>

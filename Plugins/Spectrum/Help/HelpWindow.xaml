@@ -5,6 +5,7 @@
         xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         mc:Ignorable="d"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
         Title="{display:DisplayText Key='光谱仪帮助文档'}" Height="700" Width="1000"
         MinHeight="500" MinWidth="750"
         WindowStartupLocation="CenterOwner">
@@ -27,14 +28,14 @@
                          Padding="6,4" FontSize="13"
                          TextChanged="SearchBox_TextChanged">
                     <TextBox.Style>
-                        <Style TargetType="TextBox">
+                        <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
                             <Style.Triggers>
                                 <Trigger Property="Text" Value="">
                                     <Setter Property="Background">
                                         <Setter.Value>
                                             <VisualBrush AlignmentX="Left" AlignmentY="Center" Stretch="None">
                                                 <VisualBrush.Visual>
-                                                    <Label Content="{display:DisplayText Key='🔍 搜索术语或功能...'}" Foreground="Gray" FontSize="13" Padding="4,0"/>
+                                                    <Label Content="{display:DisplayText Key='🔍 搜索术语或功能...'}" Foreground="{DynamicResource CV.Text.Secondary}" FontSize="13" Padding="4,0"/>
                                                 </VisualBrush.Visual>
                                             </VisualBrush>
                                         </Setter.Value>
@@ -61,21 +62,21 @@
 
             <!-- Item count -->
             <TextBlock x:Name="ItemCountText" DockPanel.Dock="Bottom"
-                       Margin="0,4,0,0" Foreground="Gray" FontSize="11"/>
+                       Margin="0,4,0,0" Foreground="{DynamicResource CV.Text.Secondary}" FontSize="11"/>
 
             <!-- Help entry list -->
             <ListBox x:Name="HelpList" SelectionChanged="HelpList_SelectionChanged"
                      ScrollViewer.HorizontalScrollBarVisibility="Disabled"
-                     BorderThickness="1" BorderBrush="#CCCCCC">
+                     BorderThickness="1" BorderBrush="{DynamicResource CV.Border.Control}">
                 <ListBox.ItemTemplate>
                     <DataTemplate>
                         <StackPanel Margin="4,6">
                             <TextBlock Text="{Binding CategoryDisplay}" FontSize="10"
-                                       Foreground="#888888" Margin="0,0,0,2"/>
+                                       Foreground="{DynamicResource CV.Text.Secondary}" Margin="0,0,0,2"/>
                             <TextBlock Text="{Binding Title}" FontWeight="SemiBold"
                                        FontSize="13" TextWrapping="Wrap"/>
                             <TextBlock Text="{Binding Summary}" FontSize="11"
-                                       Foreground="#666666" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource CV.Text.Secondary}" TextWrapping="Wrap"
                                        Margin="0,2,0,0"/>
                         </StackPanel>
                     </DataTemplate>
@@ -85,7 +86,7 @@
 
         <!-- Splitter -->
         <GridSplitter Grid.Column="1" Width="4" HorizontalAlignment="Center"
-                      VerticalAlignment="Stretch" Background="#E0E0E0"/>
+                      VerticalAlignment="Stretch" Background="{DynamicResource CV.Border.Control}"/>
 
         <!-- Right panel: detail -->
         <DockPanel Grid.Column="2" Margin="8">
@@ -94,12 +95,12 @@
                        FontSize="20" FontWeight="Bold"
                        TextWrapping="Wrap" Margin="0,0,0,8"/>
             <TextBlock x:Name="DetailCategory" DockPanel.Dock="Top"
-                       FontSize="12" Foreground="#888888" Margin="0,0,0,12"/>
+                       FontSize="12" Foreground="{DynamicResource CV.Text.Secondary}" Margin="0,0,0,12"/>
 
             <!-- Placeholder when nothing selected -->
             <TextBlock x:Name="PlaceholderText" DockPanel.Dock="Top"
                        Text="{display:DisplayText Key='← 请从左侧列表中选择一个条目查看详情'}"
-                       Foreground="Gray" FontSize="14"
+                       Foreground="{DynamicResource CV.Text.Secondary}" FontSize="14"
                        VerticalAlignment="Center" HorizontalAlignment="Center"
                        Visibility="Visible"/>
 

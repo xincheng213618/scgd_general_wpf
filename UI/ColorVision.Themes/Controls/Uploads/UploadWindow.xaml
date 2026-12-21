@@ -8,7 +8,7 @@
         xmlns:controls ="clr-namespace:ColorVision.Themes.Controls.Uploads"
         xmlns:properties="clr-namespace:ColorVision.Themes.Properties"
         mc:Ignorable="d"
-        Title="{x:Static properties:Resources.Upload_Title}" Height="300" Width="600" AllowDrop="True" Background="{StaticResource GlobalBackground}" Initialized="Window_Initialized" >
+        Title="{x:Static properties:Resources.Upload_Title}" Height="300" Width="600" AllowDrop="True" Background="{DynamicResource GlobalBackground}" Initialized="Window_Initialized" >
     <Grid>
         <Image x:Name="backImage" Stretch="UniformToFill">
             <Image.Effect>

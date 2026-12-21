@@ -8,7 +8,7 @@
         Height="860"
         MinWidth="1120"
         MinHeight="680"
-        Background="{DynamicResource GlobalBackground}"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
         Initialized="Window_Initialized">
     <Grid Margin="12">
         <Grid.RowDefinitions>

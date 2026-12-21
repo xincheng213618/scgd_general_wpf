@@ -1,4 +1,6 @@
 using LocalizedText = global::Spectrum.DisplayText;
+using ColorVision.ImageEditor.Draw;
+using ColorVision.Themes;
 using ColorVision.UI.Menus;
 using Spectrum.Menus;
 using System.Diagnostics;
@@ -58,14 +60,18 @@ public partial class DirectSpectrometerWindow : Window, IDisposable
         var logPath = Path.Combine(AppContext.BaseDirectory, "logs", $"spectrometer_direct_{DateTime.Now:yyyyMMdd_HHmmss}.log");
         DirectSpectrometerLogger.Initialize(logPath);
         AppendLog($"日志文件: {logPath}");
-        ConfigurePlot();
-    }
-
-    private void ConfigurePlot()
-    {
         SpectrumPlot.Plot.Title("Spectrum");
         SpectrumPlot.Plot.XLabel("Wavelength (nm)");
         SpectrumPlot.Plot.YLabel("Intensity");
+        var themes = ThemeManager.Current;
+        ApplyPlotTheme(themes.CurrentUITheme);
+        themes.CurrentUIThemeChanged += ApplyPlotTheme;
+        Closed += (_, _) => themes.CurrentUIThemeChanged -= ApplyPlotTheme;
+    }
+
+    private void ApplyPlotTheme(Theme theme)
+    {
+        SpectrumPlotStyle.ApplyTheme(SpectrumPlot.Plot, theme == Theme.Dark);
         SpectrumPlot.Refresh();
     }
 

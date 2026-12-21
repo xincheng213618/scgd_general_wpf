@@ -7,7 +7,7 @@
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:properties="clr-namespace:SystemMonitor.Properties"
              xmlns:themes="https://schemas.colorvision.cn/wpf/themes"
-             mc:Ignorable="d"
+             mc:Ignorable="d" Foreground="{DynamicResource GlobalTextBrush}"
              d:DataContext="{d:DesignInstance local:SystemMonitors}"
              d:DesignHeight="700" d:DesignWidth="850"
              Initialized="UserControl_Initialized"
@@ -26,23 +26,23 @@
             <Setter Property="FontSize" Value="15" />
             <Setter Property="FontWeight" Value="SemiBold" />
             <Setter Property="Margin" Value="0,0,0,10" />
-            <Setter Property="Foreground" Value="{DynamicResource GlobalForeground}" />
+            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
         </Style>
         <Style x:Key="InfoLabel" TargetType="{x:Type TextBlock}">
             <Setter Property="FontSize" Value="12" />
-            <Setter Property="Foreground" Value="{DynamicResource GlobalForeground2}" />
+            <Setter Property="Foreground" Value="{DynamicResource CV.Text.Secondary}" />
             <Setter Property="Margin" Value="0,2" />
         </Style>
         <Style x:Key="InfoValue" TargetType="{x:Type TextBlock}">
             <Setter Property="FontSize" Value="12" />
-            <Setter Property="Foreground" Value="{DynamicResource GlobalForeground}" />
+            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
             <Setter Property="Margin" Value="0,2" />
             <Setter Property="HorizontalAlignment" Value="Right" />
         </Style>
         <Style x:Key="BigValue" TargetType="{x:Type TextBlock}">
             <Setter Property="FontSize" Value="24" />
             <Setter Property="FontWeight" Value="Bold" />
-            <Setter Property="Foreground" Value="{DynamicResource GlobalForeground}" />
+            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
         </Style>
     </UserControl.Resources>
     <ScrollViewer HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">

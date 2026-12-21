@@ -54,7 +54,7 @@
 
                         <Border Margin="0,16,0,0"
                                 Padding="12,10"
-                                Background="{DynamicResource LayoutBackground}"
+                                Background="{DynamicResource CV.Surface.Control}"
                                 BorderBrush="{DynamicResource BorderBrush}"
                                 BorderThickness="1"
                                 CornerRadius="7">
@@ -89,7 +89,7 @@
 
                         <Border Margin="0,16,0,0"
                                 Padding="12,10"
-                                Background="{DynamicResource LayoutBackground}"
+                                Background="{DynamicResource CV.Surface.Control}"
                                 BorderBrush="{DynamicResource BorderBrush}"
                                 BorderThickness="1"
                                 CornerRadius="7">

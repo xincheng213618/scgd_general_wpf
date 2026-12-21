@@ -21,11 +21,11 @@
                 <ColumnDefinition Width="*" />
             </Grid.ColumnDefinitions>
             <StackPanel>
-                <TextBlock x:Name="CurrentVersionLabel" Foreground="Gray" />
+                <TextBlock x:Name="CurrentVersionLabel" Foreground="{DynamicResource CV.Text.Secondary}" />
                 <TextBlock x:Name="CurrentVersionText" Margin="0,3,0,0" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource GlobalTextBrush}" />
             </StackPanel>
             <StackPanel Grid.Column="1">
-                <TextBlock x:Name="LatestVersionLabel" Foreground="Gray" />
+                <TextBlock x:Name="LatestVersionLabel" Foreground="{DynamicResource CV.Text.Secondary}" />
                 <TextBlock x:Name="LatestVersionText" Margin="0,3,0,0" FontSize="16" FontWeight="SemiBold" Foreground="{DynamicResource GlobalTextBrush}" />
             </StackPanel>
         </Grid>
@@ -39,7 +39,7 @@
         <StackPanel Grid.Row="3" Margin="0,14,0,0">
             <ProgressBar x:Name="DownloadProgress" Height="8" Minimum="0" Maximum="100" Visibility="Collapsed" />
             <DockPanel Margin="0,7,0,0">
-                <TextBlock x:Name="ProgressText" DockPanel.Dock="Right" Margin="12,0,0,0" Foreground="Gray" />
+                <TextBlock x:Name="ProgressText" DockPanel.Dock="Right" Margin="12,0,0,0" Foreground="{DynamicResource CV.Text.Secondary}" />
                 <TextBlock x:Name="StatusText" TextWrapping="Wrap" Foreground="{DynamicResource GlobalTextBrush}" />
             </DockPanel>
         </StackPanel>

@@ -3,13 +3,9 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:display="clr-namespace:ColorVision.ImageEditor"
         Height="720" Width="1040" MinHeight="560" MinWidth="820"
-        Background="#F6F7F9" WindowStartupLocation="CenterOwner">
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}" WindowStartupLocation="CenterOwner">
     <Window.Resources>
-        <SolidColorBrush x:Key="PrimaryBrush" Color="#0B6B5E"/>
-        <SolidColorBrush x:Key="MutedBrush" Color="#667085"/>
-        <SolidColorBrush x:Key="BorderBrush" Color="#D9DEE5"/>
-        <SolidColorBrush x:Key="PanelBackground" Color="#FFFFFF"/>
-        <Style TargetType="Button">
+        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="MinWidth" Value="88"/>
             <Setter Property="Height" Value="30"/>
             <Setter Property="Margin" Value="0,0,8,0"/>
@@ -33,16 +29,16 @@
                 <Button Content="{display:DisplayText Key='复制结果'}" Click="CopyResult_Click"/>
             </StackPanel>
             <TextBlock x:Name="SummaryText" DockPanel.Dock="Right"
-                       FontWeight="SemiBold" Foreground="{StaticResource PrimaryBrush}"
+                       FontWeight="SemiBold" Foreground="{DynamicResource CV.Accent.Primary}"
                        VerticalAlignment="Center"/>
         </DockPanel>
 
-        <Border Grid.Row="1" Background="{StaticResource PanelBackground}"
-                BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+        <Border Grid.Row="1" Background="{DynamicResource CV.Surface.Control}"
+                BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="1"
                 CornerRadius="6" Padding="10" Margin="0,0,0,10">
             <DockPanel>
                 <TextBlock x:Name="InputDescriptionText" DockPanel.Dock="Left"
-                           Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
+                           Foreground="{DynamicResource CV.Text.Secondary}" TextWrapping="Wrap"/>
                 <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
                     <CheckBox x:Name="DrawOverlayCheckBox" Content="{display:DisplayText Key='绘制 Overlay'}" IsChecked="True" Margin="12,0,12,0"/>
                     <CheckBox x:Name="AutoClearCheckBox" Content="{display:DisplayText Key='自动清除上次结果'}" IsChecked="True"/>
@@ -57,8 +53,8 @@
                 <ColumnDefinition Width="1.25*"/>
             </Grid.ColumnDefinitions>
 
-            <Border Grid.Column="0" Background="{StaticResource PanelBackground}"
-                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+            <Border Grid.Column="0" Background="{DynamicResource CV.Surface.Control}"
+                    BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="1"
                     CornerRadius="6" Padding="8">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="{display:DisplayText Key='配置 JSON（可直接编辑）'}"
@@ -69,8 +65,8 @@
                 </DockPanel>
             </Border>
 
-            <Border Grid.Column="2" Background="{StaticResource PanelBackground}"
-                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+            <Border Grid.Column="2" Background="{DynamicResource CV.Surface.Control}"
+                    BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="1"
                     CornerRadius="6" Padding="8">
                 <TabControl>
                     <TabItem Header="{display:DisplayText Key='摘要'}">
@@ -94,6 +90,6 @@
         </Grid>
 
         <TextBlock x:Name="StatusText" Grid.Row="3" Margin="0,10,0,0"
-                   Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
+                   Foreground="{DynamicResource CV.Text.Secondary}" TextWrapping="Wrap"/>
     </Grid>
 </Window>

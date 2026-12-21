@@ -9,6 +9,7 @@
         xmlns:properties="clr-namespace:Conoscope.Properties"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance local:MVSViewManager}"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
         Title="{x:Static properties:Resources.TitleMvsCameraView}" Height="600" Width="1024" Initialized="Window_Initialized">
     <Grid>
         <Grid.RowDefinitions>
@@ -101,7 +102,7 @@
                             <TextBlock Text="{x:Static properties:Resources.LabelSelectArea}" VerticalAlignment="Center"/>
                         </DockPanel>
                         <Button Content="{x:Static properties:Resources.BtnOpenObservationSettings}" Command="{Binding EditMVSViewConfigCommand}" Margin="0,0,0,4"/>
-                        <TextBlock x:Name="tbGratingOverlayStatus" Foreground="Gray" TextWrapping="Wrap"/>
+                        <TextBlock x:Name="tbGratingOverlayStatus" Foreground="{DynamicResource CV.Text.Secondary}" TextWrapping="Wrap"/>
                     </StackPanel>
                 </GroupBox>
                 <StackPanel Orientation="Horizontal" Margin="0,0,0,5" Visibility="Collapsed">
@@ -111,7 +112,7 @@
 
             </StackPanel>
         </Grid>
-        <Border x:Name="DisplayGrid" Grid.Column="1" Background="{DynamicResource CardBackgroundBrush}" CornerRadius="8" ClipToBounds="True">
+        <Border x:Name="DisplayGrid" Grid.Column="1" Background="{DynamicResource CV.Surface.Window}" CornerRadius="8" ClipToBounds="True">
             <Grid x:Name="DisplayHost">
                 <Grid x:Name="ImageDisplayHost"/>
             </Grid>

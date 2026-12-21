@@ -26,7 +26,7 @@
             </Grid.ColumnDefinitions>
             <StackPanel>
                 <TextBlock Text="{x:Static properties:Resources.TitleAdvancedExport}" FontSize="20" FontWeight="SemiBold"/>
-                <TextBlock x:Name="tbExportSummary" Margin="0,5,0,0" Foreground="Gray" TextWrapping="Wrap"
+                <TextBlock x:Name="tbExportSummary" Margin="0,5,0,0" Foreground="{DynamicResource CV.Text.Secondary}" TextWrapping="Wrap"
                            automation:AutomationProperties.LiveSetting="Polite"/>
             </StackPanel>
         </Grid>
@@ -60,11 +60,11 @@
                             <DockPanel Grid.Row="1" Grid.Column="1" LastChildFill="False" Margin="0,0,0,8">
                                 <TextBox x:Name="txtDecimalPlaces" Width="70" MinHeight="28"
                                          automation:AutomationProperties.Name="{x:Static properties:Resources.LabelDecimalPlaces}"/>
-                                <TextBlock Text="0–8" Margin="8,0,0,0" Foreground="Gray" VerticalAlignment="Center"/>
+                                <TextBlock Text="0–8" Margin="8,0,0,0" Foreground="{DynamicResource CV.Text.Secondary}" VerticalAlignment="Center"/>
                             </DockPanel>
 
                             <TextBlock Grid.Row="2" Grid.ColumnSpan="2" Text="{x:Static properties:Resources.HintFileNaming}"
-                                       FontSize="11" Foreground="Gray" TextWrapping="Wrap"/>
+                                       FontSize="11" Foreground="{DynamicResource CV.Text.Secondary}" TextWrapping="Wrap"/>
                         </Grid>
                     </GroupBox>
 
@@ -88,7 +88,7 @@
                                 <CheckBox x:Name="chkChannelColorDifference" Tag="{x:Static core:ExportChannel.ColorDifference}" Content="{x:Static properties:Resources.ChannelDeltaUV}" Margin="2,5" Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
                                 <CheckBox x:Name="chkChannelContrast" Tag="{x:Static core:ExportChannel.Contrast}" Content="{x:Static properties:Resources.ChannelContrast}" Margin="2,5" Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
                             </UniformGrid>
-                            <TextBlock Text="{x:Static properties:Resources.HintChannelPerFile}" Margin="0,8,0,0" FontSize="11" Foreground="Gray" TextWrapping="Wrap"/>
+                            <TextBlock Text="{x:Static properties:Resources.HintChannelPerFile}" Margin="0,8,0,0" FontSize="11" Foreground="{DynamicResource CV.Text.Secondary}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </GroupBox>
                 </StackPanel>
@@ -102,7 +102,7 @@
                                 <CheckBox x:Name="chkExportPolar" Content="{x:Static properties:Resources.CbiPolarExport}" Margin="0,3"
                                           Checked="ExportOption_Changed" Unchecked="ExportOption_Changed"/>
                             </WrapPanel>
-                            <TextBlock Text="{x:Static properties:Resources.HintBothExportModes}" Margin="0,7,0,0" FontSize="11" Foreground="Gray" TextWrapping="Wrap"/>
+                            <TextBlock Text="{x:Static properties:Resources.HintBothExportModes}" Margin="0,7,0,0" FontSize="11" Foreground="{DynamicResource CV.Text.Secondary}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </GroupBox>
 
@@ -122,12 +122,12 @@
                                     <TextBlock Text="{x:Static properties:Resources.LabelAzimuthStep}" VerticalAlignment="Center" Margin="0,0,6,7"/>
                                     <TextBox x:Name="txtAzimuthStep" Grid.Column="1" MinHeight="27" Margin="0,0,0,7"
                                              automation:AutomationProperties.Name="{x:Static properties:Resources.LabelAzimuthStep}"/>
-                                    <TextBlock Grid.Column="2" Text="0.1–180" Foreground="Gray" VerticalAlignment="Center" Margin="7,0,0,7"/>
+                                    <TextBlock Grid.Column="2" Text="0.1–180" Foreground="{DynamicResource CV.Text.Secondary}" VerticalAlignment="Center" Margin="7,0,0,7"/>
 
                                     <TextBlock Grid.Row="1" Text="{x:Static properties:Resources.LabelRadialStep}" VerticalAlignment="Center"/>
                                     <TextBox x:Name="txtRadialStep" Grid.Row="1" Grid.Column="1" MinHeight="27"
                                              automation:AutomationProperties.Name="{x:Static properties:Resources.LabelRadialStep}"/>
-                                    <TextBlock Grid.Row="1" Grid.Column="2" Text="0.1–80" Foreground="Gray" VerticalAlignment="Center" Margin="7,0,0,0"/>
+                                    <TextBlock Grid.Row="1" Grid.Column="2" Text="0.1–80" Foreground="{DynamicResource CV.Text.Secondary}" VerticalAlignment="Center" Margin="7,0,0,0"/>
                                 </Grid>
                             </Border>
 
@@ -144,12 +144,12 @@
                                 <TextBlock Text="{x:Static properties:Resources.LabelRingStep}" VerticalAlignment="Center" Margin="0,0,6,7"/>
                                 <TextBox x:Name="txtPolarStep" Grid.Column="1" MinHeight="27" Margin="0,0,0,7"
                                          automation:AutomationProperties.Name="{x:Static properties:Resources.LabelRingStep}"/>
-                                <TextBlock Grid.Column="2" Text="0.1–80" Foreground="Gray" VerticalAlignment="Center" Margin="7,0,0,7"/>
+                                <TextBlock Grid.Column="2" Text="0.1–80" Foreground="{DynamicResource CV.Text.Secondary}" VerticalAlignment="Center" Margin="7,0,0,7"/>
 
                                 <TextBlock Grid.Row="1" Text="{x:Static properties:Resources.LabelCircularStep}" VerticalAlignment="Center"/>
                                 <TextBox x:Name="txtCircumferentialStep" Grid.Row="1" Grid.Column="1" MinHeight="27"
                                          automation:AutomationProperties.Name="{x:Static properties:Resources.LabelCircularStep}"/>
-                                <TextBlock Grid.Row="1" Grid.Column="2" Text="0.1–360" Foreground="Gray" VerticalAlignment="Center" Margin="7,0,0,0"/>
+                                <TextBlock Grid.Row="1" Grid.Column="2" Text="0.1–360" Foreground="{DynamicResource CV.Text.Secondary}" VerticalAlignment="Center" Margin="7,0,0,0"/>
                             </Grid>
                         </StackPanel>
                     </GroupBox>
@@ -172,15 +172,15 @@
                                              Checked="ExportOption_Changed"/>
                                 <TextBox x:Name="txtCrossSectionAzimuthAngle" Grid.Column="1" MinHeight="27" Margin="0,0,0,7"
                                          automation:AutomationProperties.Name="{x:Static properties:Resources.LabelAzimuthDegLabel}"/>
-                                <TextBlock Grid.Column="2" Text="0–180°" Foreground="Gray" VerticalAlignment="Center" Margin="7,0,0,7"/>
+                                <TextBlock Grid.Column="2" Text="0–180°" Foreground="{DynamicResource CV.Text.Secondary}" VerticalAlignment="Center" Margin="7,0,0,7"/>
 
                                 <RadioButton x:Name="rbCrossSectionPolar" Grid.Row="1" Content="{x:Static properties:Resources.RbPolarSection}" Margin="0,4,8,0"
                                              Checked="ExportOption_Changed"/>
                                 <TextBox x:Name="txtCrossSectionPolarAngle" Grid.Row="1" Grid.Column="1" MinHeight="27"
                                          automation:AutomationProperties.Name="{x:Static properties:Resources.LabelPolarDegLabel}"/>
-                                <TextBlock x:Name="tbPolarSectionRange" Grid.Row="1" Grid.Column="2" Foreground="Gray" VerticalAlignment="Center" Margin="7,0,0,0"/>
+                                <TextBlock x:Name="tbPolarSectionRange" Grid.Row="1" Grid.Column="2" Foreground="{DynamicResource CV.Text.Secondary}" VerticalAlignment="Center" Margin="7,0,0,0"/>
                             </Grid>
-                            <TextBlock Text="{x:Static properties:Resources.HintSectionExport}" Margin="0,8,0,0" FontSize="11" Foreground="Gray" TextWrapping="Wrap"/>
+                            <TextBlock Text="{x:Static properties:Resources.HintSectionExport}" Margin="0,8,0,0" FontSize="11" Foreground="{DynamicResource CV.Text.Secondary}" TextWrapping="Wrap"/>
                         </StackPanel>
                     </GroupBox>
                 </StackPanel>
@@ -192,7 +192,7 @@
                 <ColumnDefinition Width="*"/>
                 <ColumnDefinition Width="Auto"/>
             </Grid.ColumnDefinitions>
-            <TextBlock x:Name="tbFooterHint" VerticalAlignment="Center" Foreground="Gray" TextWrapping="Wrap"/>
+            <TextBlock x:Name="tbFooterHint" VerticalAlignment="Center" Foreground="{DynamicResource CV.Text.Secondary}" TextWrapping="Wrap"/>
             <StackPanel Grid.Column="1" Orientation="Horizontal">
                 <Button x:Name="btnExport" Content="{x:Static properties:Resources.BtnExport}" Width="92" Height="32" Margin="0,0,10,0"
                         IsDefault="True" Click="btnExport_Click"/>

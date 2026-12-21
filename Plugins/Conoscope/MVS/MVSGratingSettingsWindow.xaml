@@ -7,6 +7,7 @@
         xmlns:properties="clr-namespace:Conoscope.Properties"
         mc:Ignorable="d"
         d:DataContext="{d:DesignInstance local:MVSViewManager}"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
         Title="{x:Static properties:Resources.TitleObservationCameraSettings}"
         Width="420"
         SizeToContent="Height"

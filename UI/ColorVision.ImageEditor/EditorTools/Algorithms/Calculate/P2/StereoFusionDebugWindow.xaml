@@ -4,13 +4,9 @@
              xmlns:display="clr-namespace:ColorVision.ImageEditor"
         xmlns:local="clr-namespace:ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.P2"
         Title="{display:DisplayText Key='双目标定融合'}" Height="780" Width="1200" MinHeight="640" MinWidth="980"
-        Background="#F6F7F9" WindowStartupLocation="CenterOwner">
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}" WindowStartupLocation="CenterOwner">
     <Window.Resources>
-        <SolidColorBrush x:Key="PrimaryBrush" Color="#0B6B5E"/>
-        <SolidColorBrush x:Key="MutedBrush" Color="#667085"/>
-        <SolidColorBrush x:Key="BorderBrush" Color="#D9DEE5"/>
-        <SolidColorBrush x:Key="PanelBackground" Color="#FFFFFF"/>
-        <Style TargetType="Button">
+        <Style TargetType="Button" BasedOn="{StaticResource {x:Type Button}}">
             <Setter Property="MinWidth" Value="92"/>
             <Setter Property="Height" Value="30"/>
             <Setter Property="Margin" Value="0,0,8,0"/>
@@ -37,7 +33,7 @@
                 <Button Content="{display:DisplayText Key='复制结果'}" Click="CopyResult_Click"/>
             </StackPanel>
             <TextBlock x:Name="SummaryText" DockPanel.Dock="Right"
-                       FontWeight="SemiBold" Foreground="{StaticResource PrimaryBrush}"
+                       FontWeight="SemiBold" Foreground="{DynamicResource CV.Accent.Primary}"
                        VerticalAlignment="Center"/>
         </DockPanel>
 
@@ -47,8 +43,8 @@
                 <ColumnDefinition Width="12"/>
                 <ColumnDefinition Width="*"/>
             </Grid.ColumnDefinitions>
-            <Border Grid.Column="0" Background="{StaticResource PanelBackground}"
-                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+            <Border Grid.Column="0" Background="{DynamicResource CV.Surface.Control}"
+                    BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="1"
                     CornerRadius="6" Padding="8">
                 <Grid>
                     <Grid.RowDefinitions>
@@ -62,8 +58,8 @@
                     </Grid>
                 </Grid>
             </Border>
-            <Border Grid.Column="2" Background="{StaticResource PanelBackground}"
-                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+            <Border Grid.Column="2" Background="{DynamicResource CV.Surface.Control}"
+                    BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="1"
                     CornerRadius="6" Padding="8">
                 <Grid>
                     <Grid.RowDefinitions>
@@ -85,8 +81,8 @@
                 <ColumnDefinition Width="12"/>
                 <ColumnDefinition Width="1.45*"/>
             </Grid.ColumnDefinitions>
-            <Border Grid.Column="0" Background="{StaticResource PanelBackground}"
-                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+            <Border Grid.Column="0" Background="{DynamicResource CV.Surface.Control}"
+                    BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="1"
                     CornerRadius="6" Padding="8">
                 <DockPanel>
                     <TextBlock DockPanel.Dock="Top" Text="{display:DisplayText Key='融合配置 JSON（标定值必须替换为真实数据）'}"
@@ -96,8 +92,8 @@
                              HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"/>
                 </DockPanel>
             </Border>
-            <Border Grid.Column="2" Background="{StaticResource PanelBackground}"
-                    BorderBrush="{StaticResource BorderBrush}" BorderThickness="1"
+            <Border Grid.Column="2" Background="{DynamicResource CV.Surface.Control}"
+                    BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="1"
                     CornerRadius="6" Padding="8">
                 <TabControl>
                     <TabItem Header="{display:DisplayText Key='三维点'}">
@@ -129,6 +125,6 @@
         </Grid>
 
         <TextBlock x:Name="StatusText" Grid.Row="4" Margin="0,10,0,0"
-                   Foreground="{StaticResource MutedBrush}" TextWrapping="Wrap"/>
+                   Foreground="{DynamicResource CV.Text.Secondary}" TextWrapping="Wrap"/>
     </Grid>
 </Window>

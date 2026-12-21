@@ -4,6 +4,7 @@
              xmlns:display="clr-namespace:ColorVision.ImageEditor"
         xmlns:hc="https://handyorg.github.io/handycontrol"
         xmlns:properties="clr-namespace:ColorVision.ImageEditor.Properties"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
         Title="{display:DisplayText Key='滤波/去噪'}" Height="320" Width="420"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize">

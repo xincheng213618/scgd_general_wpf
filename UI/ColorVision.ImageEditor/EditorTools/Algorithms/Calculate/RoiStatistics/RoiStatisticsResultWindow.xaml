@@ -4,7 +4,7 @@
              xmlns:display="clr-namespace:ColorVision.ImageEditor"
         xmlns:ScottPlot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
         Title="{display:DisplayText Key='ROI 统计结果'}" Width="980" Height="700" MinWidth="760" MinHeight="520"
-        WindowStartupLocation="CenterOwner" Background="{DynamicResource GlobalBackground}">
+        WindowStartupLocation="CenterOwner" Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}">
     <Grid Margin="10">
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto"/>

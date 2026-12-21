@@ -6,6 +6,7 @@
         xmlns:local="clr-namespace:ColorVision.Engine.Templates.POI"
         xmlns:ScottPlot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
         mc:Ignorable="d"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
         Title="WindowChart" Height="450" Width="800"  Initialized="Window_Initialized">
     <Grid>
         <Grid.RowDefinitions>

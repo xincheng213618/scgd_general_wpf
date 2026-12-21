@@ -4,6 +4,7 @@
              xmlns:display="clr-namespace:ColorVision.ImageEditor"
         xmlns:hc="https://handyorg.github.io/handycontrol"
         xmlns:properties="clr-namespace:ColorVision.ImageEditor.Properties"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
         Title="{display:DisplayText Key='形态学操作'}" Height="300" Width="420"
         WindowStartupLocation="CenterOwner"
         ResizeMode="NoResize">

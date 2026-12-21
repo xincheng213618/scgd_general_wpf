@@ -90,7 +90,7 @@
                     <Button Content="{x:Static properties:Resources.Cancel}" Style="{StaticResource ToolbarButtonStyle}"
                             MinWidth="90" Height="34" IsCancel="True" Margin="6,0,0,0"/>
                 </StackPanel>
-                <TextBlock Text="{i18n:EngineLang Key='修改连接参数后请重新连接。'}" VerticalAlignment="Center"
+                <TextBlock Text="{i18n:EngineLang Key='修改连接参数后请重新连接。'}" Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center"
                            TextWrapping="Wrap" FontSize="12" Opacity="0.65" Margin="0,0,12,0"/>
             </DockPanel>
         </Border>

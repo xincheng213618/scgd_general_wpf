@@ -342,6 +342,8 @@ namespace ColorVision.ImageEditor.Algorithms
         {
             _cancellation = cancellation;
             ColorVision.Themes.ThemeManagerExtensions.ApplyCaption(this);
+            SetResourceReference(BackgroundProperty, "GlobalBackground");
+            SetResourceReference(ForegroundProperty, "GlobalTextBrush");
             Title = title;
             Width = 380;
             Height = 155;

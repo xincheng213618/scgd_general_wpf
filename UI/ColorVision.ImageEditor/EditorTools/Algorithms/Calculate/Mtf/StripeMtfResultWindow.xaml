@@ -1,6 +1,7 @@
 <Window x:Class="ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.Mtf.StripeMtfResultWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation" xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:display="clr-namespace:ColorVision.ImageEditor"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
         Title="{display:DisplayText Key='条纹 MTF 结果'}" Width="900" Height="620" MinWidth="680" MinHeight="420" WindowStartupLocation="CenterOwner">
     <Grid Margin="16">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
