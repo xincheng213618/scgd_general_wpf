@@ -3,6 +3,7 @@ using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Black;
 using ProjectARVRPro.Process.Chessboard;
 using ProjectARVRPro.Process.Distortion;
+using ProjectARVRPro.Process.Ghost;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
 using ProjectARVRPro.Process.MTF.MTF07.MTFH;
@@ -40,6 +41,10 @@ namespace ProjectARVRPro
         /// <summary>按画面输出的黑场点位和可选 FOFO 对比度。</summary>
         [DisplayName("黑场测试")]
         public Dictionary<string, BlackTestResult> BlackTestResults { get; set; } = new Dictionary<string, BlackTestResult>();
+
+        /// <summary>五点重影间距，默认竖线画面为 LineGhostV，横线画面为 LineGhostH。</summary>
+        [DisplayName("五点重影间距")]
+        public Dictionary<string, LineGhostTestResult> LineGhostTestResults { get; set; } = new Dictionary<string, LineGhostTestResult>();
 
         /// <summary>按配置名称输出的视场角测试结果。</summary>
         [DisplayName("视场角测试")]

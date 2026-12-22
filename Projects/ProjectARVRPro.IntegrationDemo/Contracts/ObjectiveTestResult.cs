@@ -44,6 +44,10 @@ namespace ProjectARVRPro
         [DisplayName("黑场测试")]
         public Dictionary<string, BlackTestResult> BlackTestResults { get; set; } = new Dictionary<string, BlackTestResult>();
 
+        /// <summary>五点重影间距，默认竖线画面为 LineGhostV，横线画面为 LineGhostH。</summary>
+        [DisplayName("五点重影间距")]
+        public Dictionary<string, LineGhostTestResult> LineGhostTestResults { get; set; } = new Dictionary<string, LineGhostTestResult>();
+
         /// <summary>Demura W128 源文件的文件名和文本内容。</summary>
         [DisplayName("Demura")]
         public Dictionary<string, DemuraTestResult> DemuraTestResults { get; set; } = new Dictionary<string, DemuraTestResult>();

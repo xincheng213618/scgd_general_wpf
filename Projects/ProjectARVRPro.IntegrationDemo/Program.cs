@@ -731,6 +731,7 @@ namespace ProjectARVRPro.IntegrationDemo
         private static bool IsKeyedResultProperty(string propertyName)
         {
             return propertyName == "BlackTestResults" ||
+                   propertyName == "LineGhostTestResults" ||
                    propertyName == "DistortionTestResults" ||
                    propertyName == "OpticCenterTestResults" ||
                    propertyName == "FieldOfViewTestResults" ||
@@ -1141,6 +1142,10 @@ namespace ProjectARVRPro.IntegrationDemo
                 return "光学中心 X 方向偏移或倾斜角，单位 degree。";
             if (Contains(key, itemKey, "OptCenterYTilt"))
                 return "光学中心 Y 方向偏移或倾斜角，单位 degree。";
+            if (itemKey.Equals("OptCenterX", StringComparison.OrdinalIgnoreCase))
+                return "十字中心全图横坐标，单位 px。";
+            if (itemKey.Equals("OptCenterY", StringComparison.OrdinalIgnoreCase))
+                return "十字中心全图纵坐标，单位 px。";
             if (itemKey.EndsWith("(Lv)", StringComparison.OrdinalIgnoreCase) || key.EndsWith(".Y", StringComparison.Ordinal))
                 return "测点亮度 Lv/Y，单位 cd/m^2。";
             if (itemKey.EndsWith("(Cx)", StringComparison.OrdinalIgnoreCase) || key.EndsWith(".x", StringComparison.Ordinal))

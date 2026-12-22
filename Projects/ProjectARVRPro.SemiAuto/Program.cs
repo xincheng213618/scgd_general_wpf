@@ -741,6 +741,7 @@ namespace ProjectARVRPro.SemiAuto
         private static bool IsKeyedResultProperty(string propertyName)
         {
             return propertyName == "BlackTestResults" ||
+                   propertyName == "LineGhostTestResults" ||
                    propertyName == "DistortionTestResults" ||
                    propertyName == "OpticCenterTestResults" ||
                    propertyName == "FieldOfViewTestResults" ||
@@ -944,13 +945,14 @@ namespace ProjectARVRPro.SemiAuto
             if (!looksLikeItem)
                 return false;
 
+            bool unavailable = GetNullableBool(element, "MeasurementUnavailable") == true;
             item = new ResultItem
             {
                 Screen = screenName,
                 Item = GetString(element, "Name", fallbackItemName),
                 Description = OpticalParameterDescriptions.GetDescription(screenName, fallbackItemName, GetString(element, "Name", fallbackItemName)),
-                Value = GetString(element, "Value"),
-                TestValue = GetString(element, "TestValue"),
+                Value = unavailable ? string.Empty : GetString(element, "Value"),
+                TestValue = unavailable ? string.Empty : GetString(element, "TestValue"),
                 Unit = GetString(element, "Unit"),
                 LowLimit = GetString(element, "LowLimit"),
                 UpLimit = GetString(element, "UpLimit"),
@@ -1134,6 +1136,10 @@ namespace ProjectARVRPro.SemiAuto
                 return "光学中心 X 方向偏移或倾斜角，单位 degree。";
             if (Contains(key, itemKey, "OptCenterYTilt"))
                 return "光学中心 Y 方向偏移或倾斜角，单位 degree。";
+            if (itemKey.Equals("OptCenterX", StringComparison.OrdinalIgnoreCase))
+                return "十字中心全图横坐标，单位 px。";
+            if (itemKey.Equals("OptCenterY", StringComparison.OrdinalIgnoreCase))
+                return "十字中心全图纵坐标，单位 px。";
             if (itemKey.EndsWith("(Lv)", StringComparison.OrdinalIgnoreCase) || key.EndsWith(".Y", StringComparison.Ordinal))
                 return "测点亮度 Lv/Y，单位 cd/m^2。";
             if (itemKey.EndsWith("(Cx)", StringComparison.OrdinalIgnoreCase) || key.EndsWith(".x", StringComparison.Ordinal))

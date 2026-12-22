@@ -38,7 +38,7 @@ related: ["projects.arvr-pro","projects.arvr-pro-protocol","projects.index"]
 
 `LuminanceChromaticityTestResults[实际配置 Key].ColorCenterRmsToD65` 和 `W255TestResult.ColorCenterRmsToD65` 是有效 POI 相对 D65 的均方根色度距离，与 `ColorUniformity` 独立；亮色度 Key 为 `White` 时同步到 W255 兼容结果。当前服务端为兼容历史数据，`ColorUniformity.Name` 可能保留 `Conlor_Uniformity(Δu'v'max)` 拼写；客户程序应按 JSON 属性取值，不要把 `Name` 当固定键。`ChessboardTestResult` 同时包含 `ChessboardContrast` 与 `AverageBlackLuminance`。随 Demo 提供的标准样例包含键化结果、YW 双 POI 组、动态测试项、动态 POI、屏幕缺陷、十字 RGB 结果、键化亮色度与 W255 D65 RMS 和棋盘格字段；字段名与结构以样例 JSON 和 `Contracts/` 为准。
 
-畸变和光学中心优先读取 `Data.DistortionTestResults[画面 Key]` 和 `Data.OpticCenterTestResults[画面 Key]`。默认画面 `Distortion` 和 `Optical_Center` 分别兼容旧字段 `Data.DistortionTestResult` 和 `Data.OpticCenterTestResult`。自定义画面兼容 `Data.DynamicTestResults[画面 Key]`。表格与 CSV 仅展示一次相同测量。
+畸变和光学中心读取 `Data.DistortionTestResults[画面 Key]` 和 `Data.OpticCenterTestResults[画面 Key]`。仅默认画面同步写入 `Data.DistortionTestResult` 或 `Data.OpticCenterTestResult`。自定义画面只写对应字典，旧动态数组仍可读。有效的十字中心从 `OptCenterX`、`OptCenterY` 读取（px）。五点重影读取 `Data.LineGhostTestResults[画面 Key]` 的 `P1`～`P5`。
 
 固定 W255 的亮度字段位于 `Data.W255TestResult`。按 Key 亮色度从 `Data.LuminanceChromaticityTestResults[画面 Key]` 读取。两者均支持 `AverageLuminance`、`MaximumLuminance`、`MinimumLuminance`，单位为 nit。三项中与 `White` 对应项完全相同的兼容副本只在测试项表格和 CSV 中显示一次，原始 JSON 与强类型对象保留两份。旧报文缺项时保留 `null`，实测零值照常读取。
 

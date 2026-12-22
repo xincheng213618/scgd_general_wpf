@@ -64,7 +64,7 @@ public class W51TestResult : ViewModelBase
 | 动态结果 | `DynamicTestResults`、`DynamicPoixyuvDatas`、`DynamicScreenDefectResults`、`DynamicRgbCrossResults` | 分别承载动态 `ObjectiveTestItem`、POI 光色数据、屏幕缺陷汇总/缺陷框，以及十字 RGB 边缘和 G 基准通道对比结果。 |
 | 固定与兼容结果 | `W51TestResult`、`W255TestResult`、`BlackTestResult`、`ChessboardTestResult`、`MTFHVTestResult`、`MTFHV048TestResults`、`MTFHV058TestResults`、`DistortionTestResult`、`OpticCenterTestResult` | 默认画面保留兼容字段。只返回旧字段的历史报文仍可解析。 |
 
-按实际输出 Key 读取 `Data.DistortionTestResults` 和 `Data.OpticCenterTestResults`。默认畸变 `Distortion` 同时写入 `DistortionTestResult`，默认光学中心 `Optical_Center` 同时写入 `OpticCenterTestResult`。自定义画面在 `DynamicTestResults[实际 Key]` 中保留兼容数组。结果表与 CSV 对同一画面、同一指标的相同副本只显示字典中的一份，独立读数和旧报文仍可查看。
+按实际画面 Key 读取 `Data.DistortionTestResults` 和 `Data.OpticCenterTestResults`。仅默认 `Distortion`、`Optical_Center` 同步写入旧单值字段。自定义 Key 只写专属字典，旧报文的动态数组仍可读取。实测十字中心位于 `OptCenterX` 和 `OptCenterY`（px）。五点重影从 `Data.LineGhostTestResults[Key]` 读取 `P1`～`P5`，`MeasurementUnavailable` 为真表示缺测。
 
 旧 `OpticCenterTestResult` 使用自身的 `Key`，为空或缺省时按 `Optical_Center` 读取。样例中默认画面同时包含光学中心和图像中心的 X 倾角、Y 倾角、旋转角，`Optical_Center_G` 只包含光学中心三轴。
 
