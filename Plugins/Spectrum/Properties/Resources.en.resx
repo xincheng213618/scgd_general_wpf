@@ -250,6 +250,8 @@
   <data name="Disconnect" xml:space="preserve"><value>Disconnect</value></data>
   <data name="FilterWheel" xml:space="preserve"><value>Filter Wheel</value></data>
   <data name="AutoDarkControlMode" xml:space="preserve"><value>Automatic Zero Control</value></data>
+  <data name="轮盘动画" xml:space="preserve"><value>Animate</value></data>
+  <data name="FilterWheelCount" xml:space="preserve"><value>Wheel positions</value></data>
   <data name="FilterWheelDarkPosition" xml:space="preserve"><value>Filter Wheel Dark Position</value></data>
   <data name="CurrentPosition" xml:space="preserve"><value>Current Position:</value></data>
   <data name="Query" xml:space="preserve"><value>Query</value></data>

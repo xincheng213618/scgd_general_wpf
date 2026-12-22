@@ -28,12 +28,32 @@ namespace Spectrum.Configs
         public FilterWheelHoleMap Clone() => new() { HoleIndex = HoleIndex, HoleName = HoleName, CalibrationGroupName = CalibrationGroupName };
     }
 
-    /// <summary>
-    /// Configuration for the filter wheel serial port and position mapping.
-    /// Baud rate defaults to 9600. Positions 0-4 map to ND0, ND10, ND100, ND1000, Empty.
-    /// </summary>
-    public class FilterWheelConfig : ViewModelBase
+    public enum FilterWheelPorts
     {
+        [Description("1")] One = 1,
+        [Description("2")] Two = 2,
+        [Description("3")] Three = 3,
+        [Description("4")] Four = 4,
+        [Description("5")] Five = 5,
+        [Description("6")] Six = 6,
+        [Description("12")] Twelve = 12
+    }
+
+    public class FilterWheelConfig : OpticalSerialConfig
+    {
+        // The calibration file is stored separately from the serial settings. A rename
+        // or a change of COM port must not change the identity of a configured wheel.
+        [Browsable(false), JsonProperty]
+        public Guid Id { get; private set; } = Guid.NewGuid();
+
+        [DisplayName("滤色轮名称")]
+        public string Name
+        {
+            get => string.IsNullOrWhiteSpace(name) ? DisplayText.Get("滤色轮 1") : name;
+            set => SetProperty(ref name, value?.Trim() ?? string.Empty);
+        }
+        private string name = string.Empty;
+
         public FilterWheelConfig()
         {
             HoleMapping ??= new ObservableCollection<FilterWheelHoleMap>
@@ -46,22 +66,64 @@ namespace Spectrum.Configs
             };
         }
 
-        [DisplayName("Serial"), PropertyEditorType(typeof(TextSerialPortPropertiesEditor))]
-        public string SzComName { get => _SzComName; set { _SzComName = value; OnPropertyChanged(); } }
-        private string _SzComName = "COM1";
+        [Browsable(false)]
+        public bool ShowWheelAnimation
+        {
+            get => showWheelAnimation;
+            set => SetProperty(ref showWheelAnimation, value);
+        }
+        private bool showWheelAnimation;
 
-        [DisplayName("BaudRate"), PropertyEditorType(typeof(TextBaudRatePropertiesEditor))]
-        public int BaudRate { get => _BaudRate; set { _BaudRate = value; OnPropertyChanged(); } }
-        private int _BaudRate = 9600;
+        [DisplayName("FilterWheelCount")]
+        public FilterWheelPorts Ports
+        {
+            get => ports;
+            set
+            {
+                if (SetProperty(ref ports, Enum.IsDefined(value) ? value : FilterWheelPorts.Six))
+                    NotifyPositionsChanged();
+            }
+        }
+        // Hardware capacity and configured ND slots are independent. Slot 5 is
+        // addressable on a six-port wheel, but is not listed until explicitly mapped.
+        private FilterWheelPorts ports = FilterWheelPorts.Six;
+
+        internal bool IsValidPosition(int position) => position >= 0 && position < (int)Ports;
+        internal bool IsMappedPosition(int position) =>
+            IsValidPosition(position) && HoleMapping?.Any(h => h.HoleIndex == position) == true;
+
+        // Only explicit mappings can be bound to a calibration group or used to block light.
+        [JsonIgnore, Browsable(false)]
+        public IEnumerable<KeyValuePair<int, string>> MappedPositions => Positions.Where(p => IsMappedPosition(p.Key));
+
+        // Old mappings may be sparse, or contain names for a second wheel. Keep them intact.
+        [JsonIgnore, Browsable(false)]
+        public IEnumerable<KeyValuePair<int, string>> Positions
+        {
+            get
+            {
+                for (int index = 0; index < (int)Ports; index++)
+                {
+                    string? name = GetHoleName(index);
+                    yield return new(index, string.IsNullOrWhiteSpace(name) ? index.ToString() : $"{index}: {name}");
+                }
+            }
+        }
 
         [JsonProperty(ObjectCreationHandling = ObjectCreationHandling.Replace)]
         [PropertyEditorType(typeof(FilterWheelHoleMappingPropertiesEditor))]
         public ObservableCollection<FilterWheelHoleMap> HoleMapping
         {
             get => _HoleMapping;
-            set { _HoleMapping = value; OnPropertyChanged(); }
+            set { _HoleMapping = value; OnPropertyChanged(); NotifyPositionsChanged(); }
         }
         private ObservableCollection<FilterWheelHoleMap> _HoleMapping = null!;
+
+        private void NotifyPositionsChanged()
+        {
+            OnPropertyChanged(nameof(Positions));
+            OnPropertyChanged(nameof(MappedPositions));
+        }
 
         /// <summary>
         /// Gets the hole name for a given position index.

@@ -179,6 +179,8 @@
   <data name="Disconnect" xml:space="preserve"><value>斷開</value></data>
   <data name="FilterWheel" xml:space="preserve"><value>濾色輪</value></data>
   <data name="AutoDarkControlMode" xml:space="preserve"><value>自動校零方式</value></data>
+  <data name="轮盘动画" xml:space="preserve"><value>輪盤動畫</value></data>
+  <data name="FilterWheelCount" xml:space="preserve"><value>孔位數量</value></data>
   <data name="FilterWheelDarkPosition" xml:space="preserve"><value>濾色輪遮光孔位</value></data>
   <data name="CurrentPosition" xml:space="preserve"><value>目前位置:</value></data>
   <data name="Query" xml:space="preserve"><value>查詢</value></data>
