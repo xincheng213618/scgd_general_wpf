@@ -11,7 +11,6 @@ using ProjectARVRPro.Process.MTF.MTFHV048;
 using ProjectARVRPro.Process.MTF.MTFHV0478_5;
 using ProjectARVRPro.Process.MTF.MTFHV058;
 using ProjectARVRPro.Process.OpticCenter;
-using ProjectARVRPro.Process.KeyedResults;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
 using ProjectARVRPro.Process.ScreenDefects;
@@ -52,7 +51,6 @@ namespace ProjectARVRPro
         [DisplayName("黑场测试")]
         public Dictionary<string, BlackTestResult> BlackTestResults { get; set; } = new();
         public bool ShouldSerializeBlackTestResults() => BlackTestResults is { Count: > 0 };
-        internal bool HasKeyedBlackResult() => KeyedTestResultDictionary.TryGetValue(BlackTestResults, BlackProcessConfig.DefaultKey, out var black) && black != null;
 
         [DisplayName("Demura")]
         public Dictionary<string, DemuraTestResult> DemuraTestResults { get; set; } = new();

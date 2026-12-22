@@ -19,6 +19,9 @@ namespace ProjectARVRPro.Process.KeyedResults
             results[existingKey ?? key] = result;
         }
 
+        public static bool HasValue<T>(IReadOnlyDictionary<string, T>? results, string key) where T : class =>
+            TryGetValue(results, key, out var result) && result != null;
+
         public static bool TryGetValue<T>(IReadOnlyDictionary<string, T>? results, string key, out T? result)
         {
             result = default;

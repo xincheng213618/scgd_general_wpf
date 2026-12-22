@@ -2,6 +2,7 @@ using FlowEngineLib;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Black;
 using ProjectARVRPro.Process.KeyedResults;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.MTF.MTFHV048;
@@ -48,7 +49,8 @@ internal static class LuxCsvProjector
         {
             if (property.Name is nameof(ObjectiveTestResult.W255TestResult) or nameof(ObjectiveTestResult.W51TestResult))
                 continue;
-            if (property.Name == nameof(ObjectiveTestResult.BlackTestResult) && result.HasKeyedBlackResult())
+            if (property.Name == nameof(ObjectiveTestResult.BlackTestResult)
+                && KeyedTestResultDictionary.HasValue(result.BlackTestResults, BlackProcessConfig.DefaultKey))
                 continue;
             if (property.Name == nameof(ObjectiveTestResult.ChessboardTestResult)
                 && (chessboards.ContainsKey("Chessboard") || KeyedTestResultDictionary.TryGetValue(result.ChessboardTestResults, "Chessboard", out _)))

@@ -1,5 +1,6 @@
 #pragma warning disable CS0168
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Black;
 using ProjectARVRPro.Process.KeyedResults;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.OpticCenter;
@@ -168,7 +169,8 @@ namespace ProjectARVRPro
                     FieldOfViewCompatibility.FindKeyedWhite(results) != null)
                     continue;
 
-                if (prop.Name == nameof(ObjectiveTestResult.BlackTestResult) && results.HasKeyedBlackResult())
+                if (prop.Name == nameof(ObjectiveTestResult.BlackTestResult) &&
+                    KeyedTestResultDictionary.HasValue(results.BlackTestResults, BlackProcessConfig.DefaultKey))
                     continue;
 
                 if (prop.Name == nameof(ObjectiveTestResult.ChessboardTestResult) &&

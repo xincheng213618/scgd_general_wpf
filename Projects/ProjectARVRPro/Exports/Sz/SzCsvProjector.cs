@@ -4,6 +4,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Exports.Lux;
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Black;
 using ProjectARVRPro.Process.Chessboard;
 using ProjectARVRPro.Process.KeyedResults;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
@@ -51,7 +52,8 @@ internal static class SzCsvProjector
         {
             if (property.Name is nameof(ObjectiveTestResult.W255TestResult) or nameof(ObjectiveTestResult.W51TestResult))
                 continue;
-            if (property.Name == nameof(ObjectiveTestResult.BlackTestResult) && result.HasKeyedBlackResult())
+            if (property.Name == nameof(ObjectiveTestResult.BlackTestResult)
+                && KeyedTestResultDictionary.HasValue(result.BlackTestResults, BlackProcessConfig.DefaultKey))
                 continue;
             if (property.Name == nameof(ObjectiveTestResult.ChessboardTestResult)
                 && (chessboards.ContainsKey("Chessboard") || KeyedTestResultDictionary.TryGetValue(result.ChessboardTestResults, "Chessboard", out _)))

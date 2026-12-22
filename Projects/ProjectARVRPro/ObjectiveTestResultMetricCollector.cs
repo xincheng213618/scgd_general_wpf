@@ -1,4 +1,6 @@
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Black;
+using ProjectARVRPro.Process.KeyedResults;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.OpticCenter;
 using System.Collections;
@@ -55,7 +57,8 @@ namespace ProjectARVRPro
                     continue;
                 }
 
-                if (property.Name == nameof(ObjectiveTestResult.BlackTestResult) && result.HasKeyedBlackResult())
+                if (property.Name == nameof(ObjectiveTestResult.BlackTestResult) &&
+                    KeyedTestResultDictionary.HasValue(result.BlackTestResults, BlackProcessConfig.DefaultKey))
                     continue;
 
                 if (property.Name == nameof(ObjectiveTestResult.ChessboardTestResult) &&
