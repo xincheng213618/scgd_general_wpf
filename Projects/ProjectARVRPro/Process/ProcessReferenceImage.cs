@@ -109,6 +109,17 @@ internal static class ProcessReferenceImage
                             Line(new Pen(Brushes.DodgerBlue, 4), x + 3, 58, x + 3, 142);
                         }
                     break;
+                case "LineGhostProcess":
+                    dc.DrawRectangle(Brushes.White, null, new(92, 92, 16, 16));
+                    dc.DrawEllipse(Brushes.White, null, new(220, 100), 8, 8);
+                    foreach (var (x, y) in new[] { (100, 36), (220, 36), (160, 100), (100, 164), (220, 164) })
+                    {
+                        Line(new Pen(Brushes.White, 3), x, y - 15, x, y + 15);
+                        if (!marked) continue;
+                        dc.DrawRectangle(null, edge, new(x - 15, y - 20, 30, 40));
+                        Line(amber, x + 6, y - 14, x + 6, y + 14);
+                    }
+                    break;
                 case "RgbCrossProcess":
                 case "TrailingWidthProcess":
                     for (int y = 38; y <= 162; y += 62)
