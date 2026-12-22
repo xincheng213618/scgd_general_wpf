@@ -97,14 +97,8 @@ namespace ProjectARVRPro
             CollectKeyedObjects(result.LuminanceChromaticityYWTestResults, addMetric);
             CollectKeyedObjects(result.FieldOfViewTestResults, addMetric);
             CollectKeyedObjects(result.BlackTestResults, addMetric);
-            if (result.DistortionTestResults != null)
-                foreach (var (key, distortion) in result.DistortionTestResults)
-                    if (distortion != null && !result.HasDistortionProjection(key, distortion))
-                        CollectObject(distortion, key, addMetric);
-            if (result.OpticCenterTestResults != null)
-                foreach (var (key, opticCenter) in result.OpticCenterTestResults)
-                    if (opticCenter != null && !result.HasOpticCenterProjection(key, opticCenter))
-                        CollectObject(opticCenter, key, addMetric);
+            CollectKeyedObjects(result.DistortionTestResults, addMetric);
+            CollectKeyedObjects(result.OpticCenterTestResults, addMetric);
             CollectKeyedObjects(result.RingGhostTestResults, addMetric);
             if (result.StrayLightTestResults != null)
             {

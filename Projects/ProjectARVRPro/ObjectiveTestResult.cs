@@ -119,34 +119,6 @@ namespace ProjectARVRPro
         public Dictionary<string, OpticCenterTestResult> OpticCenterTestResults { get; set; } = new();
         public bool ShouldSerializeOpticCenterTestResults() => OpticCenterTestResults is { Count: > 0 };
 
-        internal bool HasDistortionProjection(string key, DistortionTestResult result) =>
-            HasGeometryProjection(key, result, KeyedTestResultDictionary.IsKey(key, DistortionProcessConfig.DefaultKey) ? DistortionTestResult : null,
-                DistortionBatchResults.GetItems);
-
-        internal bool HasOpticCenterProjection(string key, OpticCenterTestResult result) =>
-            HasGeometryProjection(key, result, KeyedTestResultDictionary.IsKey(OpticCenterTestResult?.GetOutputKey(), key) ? OpticCenterTestResult : null,
-                OpticCenterBatchResults.GetItems);
-
-        // Existing exports already consume the fixed field and the old dynamic arrays.
-        // After a JSON round trip the two copies no longer share item references.
-        private bool HasGeometryProjection<T>(string key, T result, T? single, Func<T, IEnumerable<ObjectiveTestItem>> getItems) where T : class
-        {
-            if (ReferenceEquals(single, result))
-                return true;
-            var items = getItems(result);
-            if (single != null && items.SequenceEqual(getItems(single), ItemComparer))
-                return true;
-
-            return DynamicTestResults?.TryGetValue(key, out var dynamicItems) == true && dynamicItems != null
-                && items.SequenceEqual(dynamicItems, ItemComparer);
-        }
-
-        private static readonly EqualityComparer<ObjectiveTestItem> ItemComparer = EqualityComparer<ObjectiveTestItem>.Create(
-            (a, b) => ReferenceEquals(a, b) || a != null && b != null && a.Name == b.Name && a.Value.Equals(b.Value)
-                && a.TestValue == b.TestValue && a.Unit == b.Unit && a.LowLimit.Equals(b.LowLimit) && a.UpLimit.Equals(b.UpLimit)
-                && a.ExclusiveLowerLimit == b.ExclusiveLowerLimit && a.ExclusiveUpperLimit == b.ExclusiveUpperLimit
-                && a.MeasurementUnavailable == b.MeasurementUnavailable && a.DisplayAsPercentage == b.DisplayAsPercentage);
-
         /// <summary>
         /// 动态测试结果字典，Key为测试画面名称，Value为测试项集合。
         /// 用于动态添加MTF等测试结果，无需静态声明属性，与现有静态属性导出兼容。

@@ -5,7 +5,6 @@ using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Exports.Lux;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Chessboard;
-using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.KeyedResults;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.MTF.MTFHV048;
@@ -68,27 +67,22 @@ internal static class SzCsvProjector
             string screen = property.GetCustomAttribute<DisplayNameAttribute>()?.DisplayName ?? property.Name;
             if (value is IDictionary dictionary)
             {
-                foreach (DictionaryEntry entry in dictionary)
+                foreach (var (key, source) in ObjectiveTestCsvRowCollector.EnumerateScreens(result, dictionary))
                 {
-                    string key = entry.Key.ToString() ?? string.Empty;
-                    if (entry.Value is DistortionTestResult distortion && result.HasDistortionProjection(key, distortion))
-                        continue;
-                    if (entry.Value is OpticCenterTestResult keyedCenter && result.HasOpticCenterProjection(key, keyedCenter))
-                        continue;
                     if (property.Name == nameof(ObjectiveTestResult.ChessboardTestResults) && chessboards.ContainsKey(key.Trim()))
                         continue;
                     if (property.Name == nameof(ObjectiveTestResult.LuminanceChromaticityTestResults) && KeyedTestResultDictionary.IsKey(key, "White"))
                         continue;
                     if (property.Name == nameof(ObjectiveTestResult.FieldOfViewTestResults))
                     {
-                        if (!ReferenceEquals(entry.Value, fov))
-                            CollectFov(entry.Value, null, key, rows);
+                        if (!ReferenceEquals(source, fov))
+                            CollectFov(source, null, key, rows);
                         continue;
                     }
 
                     // Snapshot keys identify the process output even when the report aliases its screen name.
                     LuxMtfCsvSnapshot? snapshot = mtfSnapshots.GetValueOrDefault((typeof(MTFHV058TestResult), key.Trim(), 0));
-                    AddObject(entry.Value, MapScreen(key), rows, snapshot);
+                    AddObject(source, MapScreen(key), rows, snapshot);
                 }
             }
             else if (value is IList list)

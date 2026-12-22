@@ -228,14 +228,10 @@ namespace ProjectARVRPro
             CollectRowsFromKeyedResults(results.LuminanceChromaticityYWTestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.FieldOfViewTestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.BlackTestResults, rows, useUniformityDisplayUnits);
-            if (results.DistortionTestResults != null)
-                foreach (var (key, distortion) in results.DistortionTestResults)
-                    if (distortion != null && !results.HasDistortionProjection(key, distortion))
-                        CollectRows(distortion, key, rows, useUniformityDisplayUnits);
-            if (results.OpticCenterTestResults != null)
-                foreach (var (key, opticCenter) in results.OpticCenterTestResults)
-                    if (opticCenter != null && !results.HasOpticCenterProjection(key, opticCenter))
-                        CollectRows(opticCenter, key, rows, useUniformityDisplayUnits);
+            foreach (var (key, source) in ObjectiveTestCsvRowCollector.EnumerateScreens(results, results.DistortionTestResults))
+                rows.AddRange(ObjectiveTestCsvRowCollector.FromObject(source, key, useUniformityDisplayUnits));
+            foreach (var (key, source) in ObjectiveTestCsvRowCollector.EnumerateScreens(results, results.OpticCenterTestResults))
+                rows.AddRange(ObjectiveTestCsvRowCollector.FromObject(source, key, useUniformityDisplayUnits));
             CollectRowsFromKeyedResults(results.RingGhostTestResults, rows, useUniformityDisplayUnits);
             if (results.StrayLightTestResults != null)
             {

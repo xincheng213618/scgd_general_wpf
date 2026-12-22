@@ -1,7 +1,10 @@
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.DemuraAOI;
+using ProjectARVRPro.Process.Distortion;
+using ProjectARVRPro.Process.KeyedResults;
 using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
+using ProjectARVRPro.Process.OpticCenter;
 using ProjectARVRPro.Process.W255;
 using System.Buffers;
 using System.Collections;
@@ -47,6 +50,39 @@ public sealed record ObjectiveTestCsvRow(
 
 public static class ObjectiveTestCsvRowCollector
 {
+    // Fixed fields and dynamic rows own the original CSV positions and customer names.
+    // Keyed geometry supplies only missing measurements, including keyed-only history.
+    internal static IEnumerable<(string Key, object Source)> EnumerateScreens(ObjectiveTestResult result, IDictionary? screens)
+    {
+        if (screens == null) yield break;
+        foreach (DictionaryEntry entry in screens)
+        {
+            if (entry.Value is not { } source) continue;
+            string key = entry.Key.ToString() ?? string.Empty;
+            if (source is DistortionTestResult && result.DistortionTestResult != null
+                && KeyedTestResultDictionary.IsKey(key, DistortionProcessConfig.DefaultKey))
+                continue;
+            if (source is OpticCenterTestResult && KeyedTestResultDictionary.IsKey(result.OpticCenterTestResult?.GetOutputKey(), key))
+                continue;
+
+            if (source is DistortionTestResult or OpticCenterTestResult
+                && result.DynamicTestResults?.TryGetValue(key, out var published) == true && published is { Count: > 0 })
+            {
+                var items = source is DistortionTestResult distortion
+                    ? DistortionBatchResults.GetItems(distortion)
+                    : OpticCenterBatchResults.GetItems((OpticCenterTestResult)source);
+                var names = published.Select(item => item?.Name).ToHashSet(StringComparer.OrdinalIgnoreCase);
+                var missing = items.ToList();
+                if (missing.RemoveAll(item => names.Contains(item.Name)) > 0)
+                {
+                    if (missing.Count == 0) continue;
+                    source = missing;
+                }
+            }
+            yield return (key, source);
+        }
+    }
+
     public static IReadOnlyList<ObjectiveTestCsvRow> FromJson<TResult>(string? json, string testScreen)
         where TResult : class
     {

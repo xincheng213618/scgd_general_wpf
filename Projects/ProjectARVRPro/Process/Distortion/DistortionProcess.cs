@@ -22,16 +22,16 @@ namespace ProjectARVRPro.Process.Distortion
 
                 var testResult = new DistortionViewTestResult();
                 string outputKey = Config.GetOutputKey();
-                bool grouped = outputKey != DistortionProcessConfig.DefaultKey;
+                bool useDynamicOutput = outputKey != DistortionProcessConfig.DefaultKey;
                 // The original single-screen result put % in TestValue instead of Unit.
-                bool percentSuffix = !grouped && Config.Unit == "%";
+                bool percentSuffix = !useDynamicOutput && Config.Unit == "%";
                 bool passed = DistortionBatchResults.Apply(ctx, testResult, Config.RecipeConfig,
                     Config.ShowConfig, percentSuffix ? null : Config.Unit, percentSuffix ? "%" : string.Empty);
                 string snapshot = JsonConvert.SerializeObject(testResult);
                 var measured = testResult.ToObjectiveResult();
                 var objective = ctx.ObjectiveTestResult;
                 (objective.DistortionTestResults ??= new())[outputKey] = measured;
-                if (grouped)
+                if (useDynamicOutput)
                     (objective.DynamicTestResults ??= new())[outputKey] = new(DistortionBatchResults.GetItems(measured));
                 else
                     objective.DistortionTestResult = measured;

@@ -21,6 +21,48 @@ namespace ProjectARVRPro.Tests;
 public sealed class LuxCustomerCsvExporterTests
 {
     [Fact]
+    public void GeometryCopiesUseThePublishedScreenAndItemAfterReloadRegardlessOfFormattingOrOrder()
+    {
+        var result = new ObjectiveTestResult
+        {
+            DistortionTestResult = new() { HorizontalTVDistortion = Item("HorizontalTVDistortion", 0.25) }
+        };
+        result.DistortionTestResults["Distortion"] = result.DistortionTestResult;
+        var center = new OpticCenterTestResult
+        {
+            Key = "Center_R", OptCenterXTilt = Item("OptCenterXTilt", 1), OptCenterYTilt = Item("OptCenterYTilt", 2)
+        };
+        result.OpticCenterTestResults[center.Key] = center;
+        result.DynamicTestResults[center.Key] = [center.OptCenterYTilt, Item("OtherMetric", 42), center.OptCenterXTilt];
+
+        var saved = JsonConvert.DeserializeObject<ObjectiveTestResult>(JsonConvert.SerializeObject(result))!;
+        saved.DistortionTestResults["Distortion"].HorizontalTVDistortion.TestValue = "0.2500%";
+        saved.OpticCenterTestResults["Center_R"].OptCenterXTilt.UpLimit = 3;
+        var standard = ObjectiveTestResultCsvExporter.CollectRows(saved, true);
+        Assert.Equal(new[] { "HorizontalTVDistortion", "OptCenterYTilt", "OtherMetric", "OptCenterXTilt" },
+            standard.Select(row => row.TestItem));
+        Assert.All(CustomerRows(saved), rows =>
+            Assert.Equal(new[] { "SMIA_TV_Distortion_Horizontal", "OptCenterYTilt", "OtherMetric", "OptCenterXTilt" },
+                rows.Select(row => row.TestItem)));
+    }
+
+    [Fact]
+    public void PartialDynamicScreenKeepsItsOrderAndAddsOnlyTheMissingKeyedMeasurement()
+    {
+        var result = new ObjectiveTestResult();
+        result.DynamicTestResults["Panel"] = [Item("OpticDistortion", 1), Item("OtherMetric", 42)];
+        result.DistortionTestResults["Panel"] = new() { MaximumTiltDegrees = Item("MaximumTiltDegrees", 2) };
+        var customerRows = CustomerRows(result);
+        result.DistortionTestResults["Panel"].OpticDistortion = Item("OpticDistortion", 1);
+
+        string[] expected = ["OpticDistortion", "OtherMetric", "MaximumTiltDegrees"];
+        Assert.Equal(expected, ObjectiveTestResultCsvExporter.CollectRows(result, true).Select(row => row.TestItem));
+        foreach (var (original, actual) in customerRows.Zip(CustomerRows(result)))
+            Assert.Equal(original.ToArray(), actual.ToArray());
+        Assert.Equal(expected.Select(name => "Panel_" + name), ObjectiveTestResultMetricCollector.Collect(result).Select(metric => metric.Header));
+    }
+
+    [Fact]
     public void TypedDistortionCopiesKeepTheExistingCustomerRowsAndOrderAfterReload()
     {
         var horizontal = Item("HorizontalTVDistortion", 0.25, 0, 0.2);
