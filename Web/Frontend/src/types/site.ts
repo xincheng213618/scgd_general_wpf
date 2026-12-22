@@ -308,6 +308,7 @@ export interface UploadContext {
 
 export interface AuthSession {
   authenticated: boolean
+  two_factor_required?: boolean
   anonymous_transfer_max_bytes?: number
   anonymous_transfer_upload_enabled?: boolean
   csrf_token?: string

@@ -2,7 +2,7 @@ import { HomeOutlined, IdcardOutlined, LockOutlined, LoginOutlined, MailOutlined
 import { Alert, App, Button, Card, Checkbox, Form, Input, Modal, Segmented, Spin, Typography } from 'antd'
 import { useEffect, useState } from 'react'
 import { Navigate, useNavigate, useSearchParams } from 'react-router-dom'
-import { login, register, requestPasswordRecovery } from '../services/auth'
+import { cancelLoginFactor, login, register, requestPasswordRecovery, verifyLoginFactor } from '../services/auth'
 import { ApiRequestError } from '../services/request'
 import type { AuthSession, AuthSessionUpdater } from '../types/site'
 import { formatLoginRetryCountdown, normalizeRetryAfter } from '../utils/authSecurity'
@@ -38,6 +38,8 @@ export function LoginPage({
   ))
   const [registrationRetryAfter, setRegistrationRetryAfter] = useState(0)
   const [loginError, setLoginError] = useState('')
+  const [pendingFactor, setPendingFactor] = useState<boolean>()
+  const [useRecoveryCode, setUseRecoveryCode] = useState(false)
   const [registrationError, setRegistrationError] = useState('')
   const [recoveryOpen, setRecoveryOpen] = useState(false)
   const [recoverySubmitting, setRecoverySubmitting] = useState(false)
@@ -88,6 +90,69 @@ export function LoginPage({
   }
   if (session.authenticated) {
     return <Navigate to={authenticatedEntryRedirect(session, redirectTarget ?? next ?? null)} replace />
+  }
+
+  if (pendingFactor ?? session.two_factor_required) {
+    return (
+      <div className="login-screen">
+        <Card className="login-card">
+          <div className="login-brand">
+            <span className="pro-brand-mark"><img src="/brand/colorvision-icon.png" alt="" /></span>
+            <Typography.Title level={3}>两步验证</Typography.Title>
+            <Typography.Paragraph type="secondary">
+              {useRecoveryCode ? '输入一组未使用的恢复码。验证成功后，这组码将失效。' : '打开验证器应用，输入 ColorVision 的 6 位动态码。'}
+            </Typography.Paragraph>
+          </div>
+          <Form key={String(useRecoveryCode)} layout="vertical" className="auth-form"
+            onValuesChange={() => setLoginError('')}
+            onFinish={async ({ code }) => {
+              if (submitting || loginRetryAfter > 0) return
+              setSubmitting(true)
+              setLoginError('')
+              try {
+                const result = await verifyLoginFactor(code.trim())
+                setRedirectTarget(result.next)
+                await onLoggedIn(result)
+              } catch (error) {
+                if (error instanceof ApiRequestError && error.status === 429) {
+                  setLoginRetryAfter(Math.max(1, normalizeRetryAfter(error.retryAfter)))
+                } else {
+                  if (error instanceof ApiRequestError && error.status === 410) setPendingFactor(false)
+                  setLoginError(error instanceof Error ? error.message : '验证失败，请重试')
+                }
+              } finally {
+                setSubmitting(false)
+              }
+            }}>
+            {loginError && <Alert type="error" showIcon message={loginError} />}
+            {loginRetryAfter > 0 && <Alert type="warning" showIcon message={`请在 ${formatLoginRetryCountdown(loginRetryAfter)} 后重试`} />}
+            <Form.Item name="code" label={useRecoveryCode ? '一次性恢复码' : '动态验证码'}
+              rules={useRecoveryCode ? [{ required: true, whitespace: true, message: '请输入恢复码' }]
+                : [{ pattern: /^[0-9]{6}$/, required: true, message: '请输入 6 位动态码' }]}>
+              <Input size="large" autoFocus autoComplete="one-time-code" inputMode={useRecoveryCode ? 'text' : 'numeric'}
+                maxLength={useRecoveryCode ? 64 : 6} placeholder={useRecoveryCode ? '输入保存的恢复码' : '6 位数字'} />
+            </Form.Item>
+            <Button type="primary" size="large" block htmlType="submit" loading={submitting} disabled={loginRetryAfter > 0}>验证并登录</Button>
+            <Button type="link" block disabled={submitting} onClick={() => {
+              setUseRecoveryCode(!useRecoveryCode)
+              setLoginError('')
+            }}>{useRecoveryCode ? '使用动态验证码' : '无法使用验证器？使用恢复码'}</Button>
+            <Button block disabled={submitting} onClick={async () => {
+              setSubmitting(true)
+              try {
+                await cancelLoginFactor()
+                setPendingFactor(false)
+                setLoginError('')
+              } catch (error) {
+                setLoginError(error instanceof Error ? error.message : '操作失败，请重试')
+              } finally {
+                setSubmitting(false)
+              }
+            }}>返回密码登录</Button>
+          </Form>
+        </Card>
+      </div>
+    )
   }
 
   return (
@@ -142,6 +207,11 @@ export function LoginPage({
                   next,
                 })
                 setLoginRetryAfter(0)
+                if (result.two_factor_required) {
+                  setUseRecoveryCode(false)
+                  setPendingFactor(true)
+                  return
+                }
                 setRedirectTarget(result.next)
                 await onLoggedIn(result)
               } catch (error) {

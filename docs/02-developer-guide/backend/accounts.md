@@ -2,9 +2,9 @@
 knowledge_id: "delivery.backend-accounts"
 knowledge_type: "topic"
 status: "current"
-summary: "Backend注册、角色权限、改密与找回、数据库Session撤销；配置管理员不走auth_version，跨服务安全操作可能部分成功。"
-aliases: ["Web账号", "公开注册", "public_registration_enabled", "auth_version", "must_change_password", "配置管理员", "强制改密", "密码找回", "user_sessions", "角色权限", "replace_role_permissions", "force_logout", "password_changed_at", "用户账号", "登录会话", "保持登录", "登录有效期", "登录跳转", "个人中心"]
-code_paths: ["Web/Backend/routes/public_pages.py", "Web/Backend/routes/admin_api.py", "Web/Backend/services/auth_service.py", "Web/Backend/services/session_service.py", "Web/Backend/services/browser_session.py", "Web/Backend/services/permission_service.py", "Web/Backend/services/account_settings.py", "Web/Backend/services/config_persistence.py", "Web/Backend/services/login_throttle_service.py", "Web/Backend/services/registration_rate_limit_service.py", "Web/Backend/services/password_recovery_service.py", "Web/Backend/services/account_activity_service.py", "Web/Backend/services/account_security_cleanup.py", "Web/Backend/config_loader.py", "Web/Backend/db/schema_version.py", "Web/Backend/db_cache.py", "Web/Frontend/src/hooks/useAuthSession.ts", "Web/Frontend/src/layouts/PublicLayout.tsx", "Web/Frontend/src/pages/LoginPage.tsx", "Web/Frontend/src/utils/registrationPolicy.ts", "Web/Frontend/src/layouts/AccountLayout.tsx", "Web/Frontend/src/pages/AccountPage.tsx", "Web/Frontend/src/utils/accountNavigation.ts", "Web/Frontend/src/components/AccountSessionsCard.tsx", "Web/Frontend/src/components/AccountPasswordCard.tsx", "Web/Frontend/src/pages/UsersPage.tsx", "Web/Frontend/src/components/UserDetailsDrawer.tsx", "Web/Frontend/src/services/auth.ts"]
+summary: "Web 注册、权限、可选两步验证、改密与找回、登录会话及撤销。配置管理员和数据库账号的凭据与撤销机制不同。"
+aliases: ["两步验证", "2FA", "TOTP", "动态验证码", "恢复码", "Web账号", "公开注册", "public_registration_enabled", "auth_version", "must_change_password", "配置管理员", "强制改密", "密码找回", "user_sessions", "角色权限", "replace_role_permissions", "force_logout", "password_changed_at", "用户账号", "登录会话", "保持登录", "登录有效期", "登录跳转", "个人中心"]
+code_paths: ["Web/Backend/routes/public_pages.py", "Web/Backend/routes/admin_api.py", "Web/Backend/services/auth_service.py", "Web/Backend/services/two_factor_service.py", "Web/Backend/services/session_service.py", "Web/Backend/services/browser_session.py", "Web/Backend/services/permission_service.py", "Web/Backend/services/account_settings.py", "Web/Backend/services/config_persistence.py", "Web/Backend/services/login_throttle_service.py", "Web/Backend/services/registration_rate_limit_service.py", "Web/Backend/services/password_recovery_service.py", "Web/Backend/services/account_activity_service.py", "Web/Backend/services/account_security_cleanup.py", "Web/Backend/config_loader.py", "Web/Backend/db/schema_version.py", "Web/Backend/db_cache.py", "Web/Frontend/src/hooks/useAuthSession.ts", "Web/Frontend/src/layouts/PublicLayout.tsx", "Web/Frontend/src/pages/LoginPage.tsx", "Web/Frontend/src/utils/registrationPolicy.ts", "Web/Frontend/src/layouts/AccountLayout.tsx", "Web/Frontend/src/pages/AccountPage.tsx", "Web/Frontend/src/utils/accountNavigation.ts", "Web/Frontend/src/components/AccountSessionsCard.tsx", "Web/Frontend/src/components/AccountPasswordCard.tsx", "Web/Frontend/src/components/AccountTwoFactorCard.tsx", "Web/Frontend/src/pages/UsersPage.tsx", "Web/Frontend/src/components/UserDetailsDrawer.tsx", "Web/Frontend/src/services/auth.ts"]
 related: ["delivery.backend", "delivery.backend-auth", "delivery.backend-feedback"]
 ---
 
@@ -26,7 +26,7 @@ related: ["delivery.backend", "delivery.backend-auth", "delivery.backend-feedbac
 
 配置管理员用户名忽略大小写地保留，公开注册和后台创建不能占用它。旧数据库若有同名shadow记录，管理响应标记 `is_config_admin`，不能通过用户管理编辑、启停、改角色、重置密码、强制改密、强制下线或删除；新的浏览器登录以当前配置凭据为准，不退回shadow密码。
 
-配置管理员没有数据库Session记录：修改 `upload_auth` 只保证之后的登录和Basic认证读取新凭据，不能推断已有配置管理员cookie会被 `auth_version` 校验撤销。`_synchronize_session_account` 对无 `user_id` 的Session直接返回；个人资料可以读取，但修改资料/密码、读取独立Session列表返回配置管理限制。数据库账号的撤销机制不可直接套用到这个身份。
+配置管理员没有数据库 Session 记录，不能在个人中心修改资料、密码或列出独立会话。首次开启两步验证前，修改 `upload_auth` 不保证撤销已签发的 Cookie。首次开启后，服务检查独立的绑定版本和配置凭据标识，轮换凭据或更改两步验证使旧 Cookie 失效。绑定属于唯一配置管理员身份，改名不解除绑定。
 
 ## 注册与账号字段
 
@@ -72,6 +72,16 @@ PUT必须给字符串数组 `permissions`，可给由64个小写十六进制字�
 
 账号列表和待处理恢复读取先检查到期申请，有到期记录时才用写事务结案。用户分页的条目、总数和全局摘要来自同一次 SQLite 只读事务。Session 列表先以只读连接取得会话，发现未撤销的旧 `auth_version` 记录时才用事务重查并撤销。当前会话的前置校验仍可能更新活动信息。“活跃 Session 数”统计未撤销且版本匹配的记录。
 
+## 自愿开启两步验证
+
+个人中心 `/account?tab=security` 支持普通用户、数据库管理员和配置管理员。新老账号默认关闭，注册和未绑定登录保留原流程。首次设置需再次确认当前密码，用验证器应用扫码或手动添加密钥，5 分钟内验证首个动态码才生效。验证码为 6 位 TOTP，每 30 秒变化，接受前后各一个时间步，已使用或更早时间步不能再次登录。绑定后立即登录请等下一组码。
+
+已绑定账号仍先验证密码。`POST /api/auth/login` 与 `POST /login` 的 JSON 请求返回 202、`authenticated=false`、`two_factor_required=true` 和临时 CSRF 令牌，兼容表单跳转到第二步。等待期间无登录权限，刷新页面可从会话状态恢复。5 分钟内向 `POST /api/auth/2fa/verify` 提交动态码或一次性恢复码，成功才写登录时间、发放会话、应用原返回地址和保持登录选项。取消用 `POST /api/auth/2fa/cancel`。同一账号 5 分钟内失败 5 次会暂停 5 分钟，重新提交密码不会重置这个限制。
+
+`GET /api/account/2fa` 只返回开启状态和剩余恢复码数量。该路径的 POST 子路径为 `setup`、`confirm`、`cancel`、`recovery`、`disable`。8 组恢复码只在生成时显示，须单独安全保存。重新生成或关闭需当前密码与有效动态码或恢复码，会撤销其他会话并作废原恢复码。换手机前先关闭再重新绑定。密码重置不会解除两步验证。手机和所有恢复码同时丢失时没有网页自助解除入口。
+
+数据库 v32 新增绑定、恢复码摘要和临时请求表。首次开始绑定会在账号数据库同目录创建 `two-factor.key`，用于加密验证器密钥。限制目录权限并将密钥单独备份，禁止放入文件服务目录。恢复数据库需配套原密钥，密钥缺失时动态码验证返回 503，仍可使用未消费的恢复码。不要把已绑定的数据库交给不识别两步验证的旧服务。绑定、验证、恢复和后续会话均应通过 HTTPS 或受保护的加密通道。发布脚本继续按原有 Basic 和 Bearer 策略认证，复用配置密码的 Basic 入口不受网页两步验证保护。
+
 ## 密码与Session状态转换
 
 网页登录默认使用会话 Cookie，关闭浏览器后是否恢复取决于浏览器。Flask 默认校验签发时间不超过 31 天，清除 Cookie、退出登录或撤销会话都可提前结束登录。旧 Cookie 保留原行为。
@@ -101,7 +111,7 @@ PUT必须给字符串数组 `permissions`，可给由64个小写十六进制字�
 
 浏览器合并进行中的会话检查。查询登录状态遇到 502 时自动重试一次。首次查询仍失败或响应缺少有效登录标记时，依赖会话的页面保留地址并提供重试。已有会话时，查询失败保留此前状态。登录、注册或退出返回的会话会取消此前的检查。强制改密成功后读取服务端会话以恢复当前权限，即使此时用户已切换页签。个人资料、登录会话和活动各自加载与重试。个人中心的 GET 复用本次请求已验证的账号，权限和后台入口状态取自同一次授权查询。
 
-前台个人中心 `/account` 默认显示个人资料，`tab=sessions` 管理登录会话，`tab=devices` 查看[反馈设备](./feedback.md#关联设备更新记录)。同一台电脑可以产生多个登录会话，退出登录不影响客户端激活或更新记录。配置管理员仅显示资料、活动和权限。强制改密时默认打开密码表单，仍可查看会话和活动。
+前台个人中心 `/account` 默认显示个人资料，`tab=sessions` 管理登录会话，`tab=devices` 查看[反馈设备](./feedback.md#关联设备更新记录)。同一台电脑可以产生多个登录会话，退出登录不影响客户端激活或更新记录。配置管理员可查看资料、两步验证、活动和权限。强制改密时默认打开密码表单，仍可查看会话和活动。
 
 后台「用户与权限 → 用户账号」按数据库账号管理。列表的会话数可打开登录会话页签。`/admin/users?userId=<id>` 可按稳定 ID 直达详情，已删除的账号不会按同名新用户重定向。具有相应权限时，详情单列反馈设备，提交人和设备的关联仅用于排查反馈。
 
@@ -135,4 +145,4 @@ Session活动最多按5分钟间隔更新，IP或User-Agent改变时也会更新
 
 部署验收需核对数据库迁移、登录和找回限流、会话撤销及权限收缩后的实际效果。
 
-配置凭据轮换后旧管理员cookie仍不走数据库撤销、旧cookie自动补建Session、跨服务提交后失败等边界需要专门的故障注入、浏览器和多进程部署验证。账号行为变更需分别验证数据库账号、配置管理员、已有cookie和全新登录，不能用单一身份的成功替代全部身份。
+部署验收需分别验证数据库账号和配置管理员的首次绑定、原 Cookie 撤销、凭据轮换、跨进程并发验证、恢复码单次使用和备份恢复。未开启账号与自动发布凭据需独立回归。

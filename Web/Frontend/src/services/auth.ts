@@ -16,12 +16,44 @@ export async function getSession(signal?: AbortSignal) {
   return session
 }
 
+type LoginSuccess = AuthSession & { authenticated: true; two_factor_required?: false; next: string }
+type PendingLogin = { authenticated: false; two_factor_required: true; expires_in: number; csrf_token: string }
+
 export function login(payload: { username: string; password: string; next?: string; remember?: boolean }) {
-  return postJson<AuthSession & { next?: string }>(
+  return postJson<LoginSuccess | PendingLogin>(
     '/api/auth/login',
     payload,
     { redirectOnUnauthorized: false },
   )
+}
+
+export function verifyLoginFactor(code: string) {
+  return postJson<LoginSuccess>('/api/auth/2fa/verify', { code }, { redirectOnUnauthorized: false })
+}
+
+export function cancelLoginFactor() {
+  return postJson('/api/auth/2fa/cancel', {}, { redirectOnUnauthorized: false })
+}
+
+interface FactorStatus {
+  enabled: boolean
+  remaining: number
+}
+
+export function getFactorStatus(signal: AbortSignal) {
+  return getJson<FactorStatus>('/api/account/2fa', signal)
+}
+
+export function beginFactorSetup(password: string) {
+  return postJson<{ uri: string; expires_in: number }>('/api/account/2fa/setup', { password })
+}
+
+export function cancelFactorSetup() {
+  return postJson('/api/account/2fa/cancel', {})
+}
+
+export function changeFactor(action: 'confirm' | 'disable' | 'recovery', code: string, password?: string) {
+  return postJson<FactorStatus & { recovery_codes: string[] }>(`/api/account/2fa/${action}`, { code, password })
 }
 
 export function register(payload: {

@@ -5,6 +5,7 @@ import { AccountActivityCard } from '../components/AccountActivityCard'
 import { AccountFeedbackDevices } from '../components/AccountFeedbackDevices'
 import { AccountPasswordCard } from '../components/AccountPasswordCard'
 import { AccountSessionsCard } from '../components/AccountSessionsCard'
+import { AccountTwoFactorCard } from '../components/AccountTwoFactorCard'
 import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import { getAccountProfile, updateAccountProfile } from '../services/auth'
@@ -31,6 +32,7 @@ export function AccountPage() {
           action={section !== 'password' && <Link to={accountSections.password.path}>立即修改</Link>} />
       )}
       {section === 'sessions' && <AccountSessionsCard passwordChangeRequired={required} />}
+      {section === 'security' && <AccountTwoFactorCard key={session.username} />}
       {section === 'activity' && <AccountActivityCard />}
       {section === 'password' && <AccountPasswordCard session={session} onSessionChanged={onSessionChanged} />}
       {section === 'devices' && <AccountFeedbackDevices />}
@@ -135,7 +137,7 @@ function ProfileContent({ session, section }: Pick<AccountContext, 'session' | '
               <Button type="primary" htmlType="submit" loading={profileSubmitting}>保存资料</Button>
             </Form>
           ) : (
-            <Alert type="info" showIcon message="你已使用配置管理员账号登录" description="用户名和密码由服务器配置管理。此处可查看资料、活动和权限，无法修改密码或管理登录会话。" />
+            <Alert type="info" showIcon message="你已使用配置管理员账号登录" description={<>用户名和密码由服务器配置管理。你可以在<Link to={accountSections.security.path}>两步验证</Link>中绑定验证器应用。</>} />
           )}
         </Card>
       ))}

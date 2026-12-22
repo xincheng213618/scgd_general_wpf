@@ -30,7 +30,7 @@ next: false
   Flask 后端的组成、配置、CLI 参数、管理入口与探测边界；--storage 不隔离配置或 SQLite，命令退出 0 仍须核对业务结果。
 
 - [Web账号、角色与会话生命周期](../../02-developer-guide/backend/accounts.md) — `delivery.backend-accounts`
-  Backend注册、角色权限、改密与找回、数据库Session撤销；配置管理员不走auth\_version，跨服务安全操作可能部分成功。
+  Web 注册、权限、可选两步验证、改密与找回、登录会话及撤销。配置管理员和数据库账号的凭据与撤销机制不同。
 
 - [许可证激活与设备名额](../../02-developer-guide/backend/activation.md) — `delivery.backend-activation`
   用户中心的可选许可证激活、TPM 离线凭据、在线租约和后台设备名额。

@@ -89,6 +89,8 @@ usage以key prefix身份（兼容旧数字ID身份）筛审计，返回action、
 5. 有任意非空 `Authorization` 时也免token；这里仅检查header存在，不先验证Basic/Bearer是否有效。
 6. 其余Session浏览器写请求必须提供与cookie中token匹配的 `X-CSRF-Token`，缺失或错误为403。
 
+两步验证的写接口还在路由内单独检查 `X-CSRF-Token`。密码验证后等待第二步的浏览器仍为匿名状态，须使用 202 响应或最新会话查询中的令牌。机器发布凭据继续按各端点的 Basic 和 Bearer 策略校验。
+
 因此不能写成“所有Session认证的写请求必验token”，也不能写成“有cross-site Fetch标记无条件拒绝”：当Origin存在且匹配时，代码不再进入Fetch分支。尤其已有Session与非空Authorization同时出现时，CSRF可能免token而AuthPolicy仍先采用Session；这不是证明实际用该header凭据完成认证。以上是当前分支事实，不是安全评审通过或修改产品的授权。
 
 Origin比较来自 `request.host_url`，按解析出的scheme/hostname/port元组而非宽泛域名或子域关系；部署代理时应核对服务实际看到的来源。普通User-Agent、Accept、`X-ColorVision-Web`、仅 `Sec-Fetch-Mode` 都不参与这个CSRF浏览器识别，不要与下面的Basic对话框识别混为一谈。
