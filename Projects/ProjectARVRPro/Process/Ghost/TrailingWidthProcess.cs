@@ -16,7 +16,7 @@ namespace ProjectARVRPro.Process.Ghost;
 
 public sealed class TrailingWidthRecipeConfig : ViewModelBase, IRecipeConfig
 {
-    [DisplayName("拖尾宽度上限 (px)"), Description("0 表示仅测量。填写正数后，每个方块左右两侧均须严格小于该上限。")]
+    [DisplayName("拖尾宽度上限 (px)"), Description("每点取左右较大值，仅整体 Max 参与判定。上限为 0 时仅测量，填写正数后 Max 须严格小于上限。")]
     public double UpperLimitPx { get => upperLimitPx; set { upperLimitPx = value; OnPropertyChanged(); } }
     private double upperLimitPx;
 }
@@ -54,8 +54,8 @@ public sealed class TrailingWidthProcess : ProcessWithRecipeBase<TrailingWidthPr
             {
                 int left = block.LeftPx!.Value, right = block.RightPx!.Value;
                 max = Math.Max(max, Math.Max(left, right));
-                items.Add(Item($"P{block.Point}_L", left, limit));
-                items.Add(Item($"P{block.Point}_R", right, limit));
+                items.Add(Item($"P{block.Point}_L", left));
+                items.Add(Item($"P{block.Point}_R", right));
             }
             var maximum = Item("MaxTrailingWidth", max, limit);
             items.Insert(0, maximum);
@@ -74,7 +74,7 @@ public sealed class TrailingWidthProcess : ProcessWithRecipeBase<TrailingWidthPr
         }
     }
 
-    private static ObjectiveTestItem Item(string name, int value, double limit) => new()
+    private static ObjectiveTestItem Item(string name, int value, double limit = 0) => new()
     {
         Name = name, Unit = "px", Value = value, TestValue = value.ToString(CultureInfo.InvariantCulture),
         UpLimit = limit, ExclusiveUpperLimit = limit > 0
@@ -121,14 +121,38 @@ public sealed class TrailingWidthProcess : ProcessWithRecipeBase<TrailingWidthPr
     public override void GenText(IProcessExecutionContext ctx, Paragraph paragraph, Brush foreground, double fontSize)
     {
         if (ReadSaved(ctx.Result) is not { } saved) return;
-        var lines = new List<string> { "方块拖尾宽度" };
-        if (saved.Error != null) lines.Add(saved.Error);
-        else if (saved.Measurement != null && saved.Items.FirstOrDefault() is { } max)
+        if (saved.Error != null || saved.Measurement is not { } measurement || saved.Items.FirstOrDefault() is not { } max)
         {
-            string status = max.UpLimit > 0 ? $"要求 < {max.UpLimit:G} px  {(max.TestResult ? "PASS" : "FAIL")}" : "仅测量";
-            lines.Add($"最大值 {max.TestValue} px  {status}");
-            lines.AddRange(saved.Measurement.Blocks.Select(b => $"P{b.Point}  左 {b.LeftPx} px  右 {b.RightPx} px"));
+            AppendPlainText(paragraph, $"方块拖尾宽度  {saved.Error ?? "数据不完整"}", foreground, fontSize);
+            return;
         }
+
+        string status = max.UpLimit > 0 ? $"要求 < {max.UpLimit:G} px  {(max.TestResult ? "PASS" : "FAIL")}" : "仅测量";
+        var lines = new List<string> { $"方块拖尾宽度  Max {max.TestValue} px  {status}" };
+        foreach (var row in measurement.Blocks.Chunk(measurement.Columns))
+            lines.Add(string.Join("    ", row.Select(b => $"P{b.Point} {Math.Max(b.LeftPx!.Value, b.RightPx!.Value),3} px")));
         AppendPlainText(paragraph, string.Join(Environment.NewLine, lines), foreground, fontSize);
+
+        var caption = new Run("展开左右明细");
+        var toggle = new Hyperlink(caption) { Foreground = foreground, FontSize = fontSize };
+        var details = new Span { Foreground = foreground, FontSize = fontSize };
+        toggle.Click += (_, _) =>
+        {
+            if (details.Inlines.Count > 0)
+            {
+                details.Inlines.Clear();
+                caption.Text = "展开左右明细";
+                return;
+            }
+            foreach (var block in measurement.Blocks)
+            {
+                details.Inlines.Add(new LineBreak());
+                details.Inlines.Add(new Run($"P{block.Point}  左 {block.LeftPx,3} px  右 {block.RightPx,3} px"));
+            }
+            caption.Text = "收起左右明细";
+        };
+        paragraph.Inlines.Add(new LineBreak());
+        paragraph.Inlines.Add(toggle);
+        paragraph.Inlines.Add(details);
     }
 }

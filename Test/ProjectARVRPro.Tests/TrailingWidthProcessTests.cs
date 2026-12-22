@@ -8,6 +8,8 @@ using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Ghost;
 using SqlSugar;
 using System.IO;
+using System.Windows.Documents;
+using System.Windows.Media;
 
 namespace ProjectARVRPro.Tests;
 
@@ -67,6 +69,11 @@ public sealed class TrailingWidthProcessTests
             Assert.Equal(19, items.Count);
             Assert.Equal(1, items.Single(i => i.Name == "P9_L").Value);
             Assert.Equal(10, items.Single(i => i.Name == "P9_R").Value);
+            Assert.All(items.Skip(1), detail =>
+            {
+                Assert.Equal(0, detail.UpLimit);
+                Assert.True(detail.TestResult);
+            });
             config.OutputKey = "Changed";
             config.RecipeConfig.UpperLimitPx = 99;
             using var history = new ResultJsonPayloadStorageTests.TemporaryPayloadDatabase();
@@ -82,6 +89,24 @@ public sealed class TrailingWidthProcessTests
             var rows = new ProjectARVRResultCsvExporter.FlowCsvReader([process]).CollectRows([step]);
             Assert.Equal(19, rows.Count);
             Assert.Equal($"TrailingWidth,MaxTrailingWidth,10,px,0,{limit},{(pass ? "pass" : "fail")}", rows[0].ToCsvLine());
+            Assert.Equal("TrailingWidth,P9_R,10,px,0,0,pass", rows[^1].ToCsvLine());
+            ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
+            {
+                var paragraph = new Paragraph();
+                process.GenText(new IProcessExecutionContext { Result = step }, paragraph, Brushes.Black, 13);
+                string Text() => new TextRange(paragraph.ContentStart, paragraph.ContentEnd).Text;
+                string summary = Text();
+                Assert.Contains("Max 10 px", summary);
+                Assert.Contains(limit == 0 ? "仅测量" : $"要求 < {limit} px  {(pass ? "PASS" : "FAIL")}", summary);
+                for (int point = 1; point <= 9; point++)
+                    Assert.Matches($@"P{point}\s+{(point == 9 ? 10 : 1)} px", summary);
+                Assert.DoesNotMatch(@"P9\s+左", summary);
+                var toggle = Assert.Single(paragraph.Inlines.OfType<Hyperlink>());
+                toggle.RaiseEvent(new System.Windows.RoutedEventArgs(Hyperlink.ClickEvent));
+                Assert.Matches(@"P9\s+左\s+1 px\s+右\s+10 px", Text());
+                toggle.RaiseEvent(new System.Windows.RoutedEventArgs(Hyperlink.ClickEvent));
+                Assert.Equal(summary, Text());
+            });
 
             config.OutputKey = "TrailingWidth";
             Assert.False(await process.ExecuteFailure(ctx));

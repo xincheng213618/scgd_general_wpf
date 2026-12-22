@@ -170,7 +170,7 @@ JSON 文件限制为 32 MiB；解析检查点位数量与配置布局、编号�
 
 同轮同 Key 的圆环鬼影批次宽表取后一步，两项均缺测且状态为 `DATA_ERROR` 时留空。缺处理类型、Key 或状态的旧快照取首次结果。标准步骤 CSV 保留每一步。
 
-**ARVR → 缺陷检测 → 方块拖尾宽度** 要求 Flow 保存结果，读取本批次 MySQL 唯一成功的 `TrailingWidth` / `TrailingV1` 及明细。默认 Key 为 `TrailingWidth`，输出 `P1_L`、`P1_R` 等左右宽度和最大值 `MaxTrailingWidth`（px）。Recipe 上限 0 仅测量，正数要求最大值严格小于上限。缺测、重复或无效时清除同 Key 旧值并报错。步骤与整轮判定存本机 SQLite，历史 CSV 沿用当时的 Key 和限值。
+**ARVR → 缺陷检测 → 方块拖尾宽度** 读取 Flow 保存的本批次 MySQL 唯一成功记录 `TrailingWidth` / `TrailingV1` 及明细。各点显示左右较大值，可展开复核。默认 Key 为 `TrailingWidth`，仅 `MaxTrailingWidth`（px）判定，Recipe 上限 0 仅测量，正数要求严格小于上限。`P1_L`、`P1_R` 等明细不限值。缺测、重复或无效时清除同 Key 旧值并报错。历史 CSV 沿用 SQLite 快照的 Key 和限值。
 
 旧版**拖影亮度比** `DragGhostProcess` 已移除，历史可查看、导出 CSV。旧配置保留但执行会报类型不可用，请停用旧步骤、删除旧步骤与映射或重选处理类型。
 
@@ -192,7 +192,7 @@ JSON 文件限制为 32 MiB；解析检查点位数量与配置布局、编号�
 | 光学中心（回包） | `OpticCenterLuxProcess`，`OpticCenter/` | 继承普通光学中心；选择此类型即通过回包接口返回本次三轴值，不限定设备号或流程命令，切换类型后核对 Recipe |
 | 十字 RGB 分离 | `RgbCrossProcess`，`OpticCenter/` | 在“光学与几何”选择，见[输入、显示与判定](#十字-rgb-分离) |
 | 圆环鬼影 | `RingGhostProcess`，`Ghost/` | 在“缺陷检测”分类读取本地圆环结果，对外输出 GMR1/GMR2，正常未检出为 0 |
-| 方块拖尾宽度 | `TrailingWidthProcess`，`Ghost/` | 解析方块两侧 30% 到 80% 的宽度，默认 3×3 共 18 个侧边值和 1 个最大值 |
+| 方块拖尾宽度 | `TrailingWidthProcess`，`Ghost/` | 默认 3×3 逐点显示拖尾和整体 Max，保留 18 个侧边值 |
 | 动态 POI | `PoiDynamicProcess`，`POI/` | 解析当前批次的 `POI_XYZ`。填写“算法名称过滤”后，仅汇总 `TName` 包含该文本的记录，忽略大小写。没有匹配点位时，默认判失败并清除本步旧输出。关闭“无关注点判失败”后可保留空结果 |
 | 杂散光 | `StrayLightProcess`，`POI/` | 按主像和杂散光 POI 亮度计算比值，背景光可选 |
 | 通用 MTF | `MTFProcess`，`MTF/` | 判定 MTF 2.0 的 `result[].mtfValue`，至少需要一个实测点。缺测、非有限值或匹配平铺的记录执行码非零时失败，并清除该输出 Key。实测零值按配方判断 |
