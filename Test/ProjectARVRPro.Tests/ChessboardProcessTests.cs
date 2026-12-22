@@ -139,6 +139,57 @@ public sealed class ChessboardProcessTests
     }
 
     [Fact]
+    public async Task OrdinaryStepPublishesDefaultAndIndependentScreensWithTheirConfiguredFormats()
+    {
+        using var inputs = new ChessboardInputs("""{"Y":3.5}""", """{"result":{"Value":72.5}}""");
+        var context = CreateContext(inputs.OpenDatabase());
+        var process = new ChessboardProcess();
+        Assert.True(await process.Execute(context), context.Result.Msg);
+        var objective = context.ObjectiveTestResult;
+        var first = objective.ChessboardTestResult;
+        Assert.Same(first, objective.ChessboardTestResults["Chessboard"]);
+        Assert.Null(first.ChessboardContrast!.Unit);
+        Assert.Equal(72.5.ToString("F3"), first.ChessboardContrast.TestValue);
+        Assert.Equal("Chessboard", Assert.Single(process.GetObjectiveCsvRows(context.Result)).TestScreen);
+
+        process.SetProcessConfig("""
+            {"Key":" Near ","ShowConfig":"F1","Unit":"ratio","RecipeConfig":{"ChessboardContrast":{"Fix":2,"B":1}}}
+            """);
+        Assert.True(await process.Execute(context), context.Result.Msg);
+        Assert.Same(first, objective.ChessboardTestResult);
+        Assert.Same(first, objective.ChessboardTestResults["Chessboard"]);
+        Assert.Equal(72.5, first.ChessboardContrast.Value);
+        var near = objective.ChessboardTestResults["near"].ChessboardContrast!;
+        Assert.Equal(146, near.Value);
+        Assert.Equal(146d.ToString("F1"), near.TestValue);
+        Assert.Equal("ratio", near.Unit);
+        Assert.Equal(3, objective.ChessboardTestResults.Count);
+        var row = Assert.Single(process.GetObjectiveCsvRows(context.Result));
+        Assert.Equal(("Near", "146", "ratio"), (row.TestScreen, row.TestValue, row.Unit));
+        Assert.Empty(objective.DynamicTestResults);
+
+        Assert.False(await process.ExecuteFailure(context));
+        Assert.Empty(process.GetObjectiveCsvRows(context.Result));
+        Assert.False(objective.ChessboardTestResults.ContainsKey("near"));
+        Assert.Same(first, objective.ChessboardTestResult);
+        Assert.Same(first, objective.ChessboardTestResults["Chessboard"]);
+        Assert.True(objective.ChessboardTestResults.ContainsKey("Far"));
+    }
+
+    [Fact]
+    public async Task FailedOrdinaryStepClearsBothDefaultProjectionsAndKeepsOtherScreens()
+    {
+        using var inputs = new ChessboardInputs(null);
+        var context = CreateContext(inputs.OpenDatabase());
+        context.ObjectiveTestResult.ChessboardTestResults["CHESSBOARD"] = new ChessboardTestResult();
+        var process = new ChessboardProcess { Config = new() { Key = " chessboard " } };
+        Assert.False(await process.Execute(context));
+        AssertRejected(context, keyed: false, "亮度 Y");
+        Assert.False(context.ObjectiveTestResult.ChessboardTestResults.ContainsKey("CHESSBOARD"));
+        Assert.Empty(process.GetObjectiveCsvRows(context.Result));
+    }
+
+    [Fact]
     public async Task RejectedDefaultKeyRemovesOnlyItsOwnLegacyProjection()
     {
         using var inputs = new ChessboardInputs(null);

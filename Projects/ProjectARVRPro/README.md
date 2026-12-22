@@ -21,6 +21,7 @@ ColorVision 的 AR/VR 光学检测项目包，运行时加载 `ProjectARVRPro.dl
 - 在“Recipe → 光学中心”中可分别设置“十字中心 X (px)”和“十字中心 Y (px)”。使用全图像素坐标，按实测值 × K + B 判定。每个轴的上下限默认均为 0，表示不启用。只填一边时仅检查该边。启用后缺少有效中心坐标会报解析失败。坐标修正不移动图上标记。
 - 需要三轴回包的步骤选择“ARVR → 光学与几何 → 光学中心（回包）”，切换后核对 Recipe 限值和 K/B；已有配置不会自动换类型。选择类型即启用回包，设备号只决定前缀、可保持默认 `H03`，SocketCode 按步骤配置，避开 `00`、`01`、`31`。三轴回包只读本次流程快照，缺值不沿用旧结果。FindCross 模板仍使用 `optCenter` / `ImageCenter` 名称区分光学中心与图像中心。
 - “畸变”输出到 `DistortionTestResults[Key]`。旧配置无 Key 或留空时默认用 `Distortion`，同时保留 `DistortionTestResult`。多画面可填 `Distortion_R`、`Distortion_G` 等，继续兼容 `DynamicTestResults[Key]`。光学中心写入 `OpticCenterTestResults[Key]`，缺省或留空时用 `Optical_Center`，同步写入 `OpticCenterTestResult`。相同 Key 重测会覆盖该组。加载或导入旧配置会把动态类型合并到普通类型，原名称转为 Key，保留配方。光学中心（回包）从本次快照取三轴值。
+- “棋盘格”的输出 Key 缺省或留空时使用 `Chessboard`，对外 JSON 同时写入 `ChessboardTestResult` 和 `ChessboardTestResults["Chessboard"]`。自定义 Key 只写入对应字典项，不覆盖默认值或其他画面。加载旧动态棋盘格流程时自动转为普通棋盘格，保留配置、配方和 Key。历史快照仍可读取。
 - 畸变只使用 TV 点位绘图，本地点阵按实际行列连线。旧服务未提供行列时按 3×3 连接九点。没有 TV 点位时仍可判定其他实测项。
 - 在“模组检测设置 → 结果保存”开启“保存客户报表”，选择 `LUX_Current_CSV` 或 `LUX_Legacy_CSV` 导出 LUX 客户报表。Legacy 的“MTF 点位格式”可选 058（0F/0.5F/0.8F，默认）或 048（0F/0.4F/0.8F）。LUX TCP 生成的 C_、VID 的 B_ 和光通量的 D_ 共用“结果输出目录”，在同一 Text 端口发送 JSON `set` / `get` 可设置或读取 `ResultSavePath`。普通 Pro 测试可设置独立报表目录，留空使用结果输出目录。POI 没有单独限值时用默认 `0/0` 计算 pass/fail，未生成的固定字段使用各格式定义的默认值。
 - SZ 客户报表选 `SZ_CSV`，采用七列布局，按 `C_<SN>.csv` 保存。圆环鬼影 `GMR1`、`GMR2` 及白框色差 `DeltaA` 随本次测量结果逐项导出。

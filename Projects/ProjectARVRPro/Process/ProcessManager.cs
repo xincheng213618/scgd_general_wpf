@@ -15,6 +15,7 @@ using System.IO;
 using System.Text;
 using Microsoft.Win32;
 using ProjectARVRPro.Process.Blank;
+using ProjectARVRPro.Process.Chessboard;
 using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.Ghost;
 using ProjectARVRPro.Process.KeyedResults;
@@ -1542,29 +1543,42 @@ namespace ProjectARVRPro.Process
             }
         }
 
-        private static bool UpgradeGeometryProcess(ProcessMetaPersist item)
+        private static bool UpgradeKeyedProcess(ProcessMetaPersist item)
         {
             bool distortion = item.ProcessTypeFullName == typeof(DistortionDynamicProcess).FullName;
             bool center = item.ProcessTypeFullName == typeof(OpticCenterDynamicProcess).FullName;
-            if (!distortion && !center)
+            bool chessboard = item.ProcessTypeFullName == typeof(ChessboardDynamicProcess).FullName;
+            if (!distortion && !center && !chessboard)
                 return false;
 
             var config = string.IsNullOrWhiteSpace(item.ConfigJson) ? new JObject() : JsonConvert.DeserializeObject<JObject>(item.ConfigJson) ?? new JObject();
-            string defaultKey = distortion ? DistortionProcessConfig.DefaultKey : OpticCenterProcessConfig.DefaultKey;
-            config["Key"] = KeyedTestResultDictionary.NormalizeKey(config.Value<string>("Name") ?? config.Value<string>("Key"), defaultKey);
+            if (chessboard)
+            {
+                string? key = config.Value<string>("Key");
+                config["Key"] = KeyedTestResultDictionary.NormalizeKey(
+                    string.IsNullOrWhiteSpace(key) ? config.Value<string>("Name") : key, ChessboardProcessConfig.DefaultKey);
+                config["Unit"] ??= "%";
+                config["ShowConfig"] ??= "F3";
+                item.ProcessTypeFullName = typeof(ChessboardProcess).FullName!;
+            }
+            else
+            {
+                string defaultKey = distortion ? DistortionProcessConfig.DefaultKey : OpticCenterProcessConfig.DefaultKey;
+                config["Key"] = KeyedTestResultDictionary.NormalizeKey(config.Value<string>("Name") ?? config.Value<string>("Key"), defaultKey);
+                if (distortion) config.Remove("PointSource");
+                config["Unit"] ??= distortion ? "%" : "degree";
+                config["ShowConfig"] ??= distortion ? "F5" : "F4";
+                item.ProcessTypeFullName = distortion ? typeof(DistortionProcess).FullName! : typeof(OpticCenterProcess).FullName!;
+            }
             config.Remove("Name");
-            if (distortion) config.Remove("PointSource");
             config.Remove("$type");
-            config["Unit"] ??= distortion ? "%" : "degree";
-            config["ShowConfig"] ??= distortion ? "F5" : "F4";
-            item.ProcessTypeFullName = distortion ? typeof(DistortionProcess).FullName! : typeof(OpticCenterProcess).FullName!;
             item.ConfigJson = config.ToString(Formatting.None);
             return true;
         }
 
         private ProcessMeta DeserializeProcessMeta(ProcessMetaPersist item, out bool upgraded)
         {
-            upgraded = UpgradeGeometryProcess(item);
+            upgraded = UpgradeKeyedProcess(item);
             bool isRetiredDragGhost = item.ProcessTypeFullName == typeof(DragGhostProcess).FullName;
             IProcess templateProc = Processes.FirstOrDefault(p => p.GetType().FullName == item.ProcessTypeFullName);
             if (templateProc == null && !isRetiredDragGhost)

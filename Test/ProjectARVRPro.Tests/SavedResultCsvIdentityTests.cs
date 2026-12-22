@@ -1,5 +1,6 @@
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Chessboard;
 using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.OpticCenter;
 using System.IO;
@@ -28,6 +29,32 @@ public sealed class SavedResultCsvIdentityTests
         Assert.Equal("Saved", row.TestItem);
         Assert.Equal("2.00", row.MetricValue);
         Assert.Equal(old.GetType().FullName, step.ProcessTypeFullName);
+    }
+
+    [Theory]
+    [InlineData("""{"Key":" Near "}""", "Near")]
+    [InlineData("""{"Name":" Far "}""", "Far")]
+    [InlineData("""{"Key":" "}""", "Chessboard")]
+    public void ArchivedDynamicChessboardUsesItsWrappedItemsAndOriginalScreen(string config, string screen)
+    {
+        var step = new ProjectARVRReuslt
+        {
+            Model = "Board",
+            ProcessTypeFullName = typeof(ChessboardDynamicProcess).FullName,
+            ProcessConfigJson = config,
+            ViewResultJson = """
+                {"ChessboardViewTestResult":{"ChessboardContrast":{"Name":"Detail","Value":9}},
+                 "Items":[{"Name":"SavedContrast","Value":42,"TestValue":"42.00","Unit":"%"}]}
+                """
+        };
+        IProcess[] templates = [new ChessboardProcess()];
+        var mapping = new ProcessMeta { FlowTemplate = "Board", Process = new ChessboardProcess { Config = new() { Key = "Today" } } };
+        Assert.IsType<ChessboardDynamicProcess>(ResultProcessResolver.ResolveForRender(step, templates, [mapping]));
+        var reader = new ProjectARVRResultCsvExporter.FlowCsvReader(templates);
+        var row = Assert.Single(reader.CollectRows([step]));
+        Assert.Equal((screen, "SavedContrast", "42.00", "%"), (row.TestScreen, row.TestItem, row.MetricValue, row.Unit));
+        Assert.Equal(typeof(ChessboardDynamicProcess).FullName, step.ProcessTypeFullName);
+        Assert.Equal(config, step.ProcessConfigJson);
     }
 
     [Fact]

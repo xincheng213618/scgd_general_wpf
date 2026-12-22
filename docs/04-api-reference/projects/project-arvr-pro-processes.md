@@ -96,7 +96,7 @@ MTF 点位或分区应用 Recipe 的 K/B 后按 0～1 比例判定。固定点�
 
 W255 与按 Key 亮色度直接用当前批次的亮色度 POI 计算均匀性，不再读取 `PoiAnalysis` 文件。旧配置的两个均匀性结果名称会被忽略。亮度取最小 Y / 最大 Y，色度取所有点对的最大 Δu′v′。曾使用其他模板公式的工位需复核限值。**从修正后POI重算均匀性** 默认关闭，使用原始点值。开启后先对点值应用 Recipe 修正。两项均匀性再分别应用各自的 K/B 和限值参与判定。POI 执行失败、少于两个点、缺少有限实测 Y、u′、v′ 或计算时亮度非正，均会使解析失败。YW 亮色度仍按两组 POI 本地计算。
 
-固定和动态棋盘格优先使用匹配的 `PoiAnalysis.result.Value`，仅在找不到匹配模板时按当前 POI 本地计算对比度。匹配模板记录的执行码非零时直接判失败。执行失败的 POI 不参与点位读取或原图选择。使用本地对比度时会判失败，模板结果有效时仍可按模板判定。旧记录允许省略执行码。本地计算要求每个点有有限实测亮度 `Y`，模板结果要求有限实测 `Value`。明确记录的零值可以参与计算，两条路径均先检查实测数据，再应用 Recipe K/B 和限值。
+棋盘格优先取匹配模板的 `PoiAnalysis.result.Value`，仅无匹配时用当前 POI 计算对比度。匹配模板执行码非零则失败。失败的 POI 不用于读取点位或选择原图，本地计算判失败，有效模板仍可判定。旧记录可缺执行码。模板要求实测 `Value` 有限，本地要求各点实测亮度 `Y` 有限。零值有效，先检查实测值再应用 Recipe K/B 和限值。
 
 W255 和按 Key 亮色度可在 **显示配置** 中分别设置 **亮度均匀性格式** 和 **色度均匀性格式**。亮度默认百分比，色度默认小数。百分比将显示值乘 100，`Unit` 为 `%`。小数使用原值，单位为空。标准 CSV 同步换算数值和限值。Socket 的 `TestValue` 只含格式化数字，`Value`、配方限值与判定保持原尺度。历史结果不重写，W255 旧值已有百分号时只显示一次。
 
@@ -108,7 +108,7 @@ W255 和按 Key 亮色度可在 **显示配置** 中分别设置 **亮度均匀�
 
 显示配置随处理实例保存在步骤或解析映射的 `ConfigJson` 中。`ResultProcessResolver.ResolveForRender` 在当前模板仍映射到相同处理类型时使用当前实例的显示配置，否则沿用历史解析实例。历史解析、判定与导出优先读取执行快照。
 
-`BlackProcess`、`PoiDynamicProcess`、`White255Process`、按 Key 亮色度、YW 亮色度和两种棋盘格处理在 **Process → 显示配置 → 显示内容** 中复用 CVCIE 字段选择器，各实例可选 XYZ、xy、u′v′、CCT、主波长及小数位。CVCIE 全局显示配置不参与。空模板只隐藏详细数据，点位名称仍由全局开关控制。
+`BlackProcess`、`PoiDynamicProcess`、`White255Process`、按 Key 亮色度、YW 亮色度和棋盘格在 **Process → 显示配置 → 显示内容** 中复用 CVCIE 字段选择器，各实例可选 XYZ、xy、u′v′、CCT、主波长及小数位。CVCIE 全局显示配置不参与。空模板只隐藏详细数据，点位名称仍由全局开关控制。
 
 旧配置没有 `DisplayTemplate` 时，普通亮色度关注点保留全部 CIE 字段和原小数位，YW 与棋盘格只显示 `Y` 两位小数。MTF、畸变和缺陷图层各自定义显示内容。
 
@@ -156,7 +156,15 @@ JSON 文件限制为 32 MiB；解析检查点位数量与配置布局、编号�
 
 按 **Ctrl+F** 跨分类搜索名称或功能，**Esc** 清空搜索。卡片和右侧预览使用内置示意图，点击预览可放大，取消 **显示测量标记** 可看底图。实际图卡和点位由 Flow 决定。切换卡片会保留本次编辑的草稿，保存时只应用选中的类型。
 
-**畸变** 写入 `DistortionTestResults[Key]`，缺省或留空用 `Distortion`，同步到 `DistortionTestResult`。**光学中心** 写入 `OpticCenterTestResults[Key]`，缺省或留空用 `Optical_Center`，同步到 `OpticCenterTestResult`。这两个普通解析的自定义画面同时写入 `DynamicTestResults[Key]`，同名重测替换该组。加载或导入时，旧动态步骤和映射自动转为普通类型，`Name` 转为 Key。历史结果仍按原快照回放和导出。
+输出 Key 缺省或留空时用默认值，同时写入字典和旧字段。自定义 Key 仅替换对应画面。畸变、光学中心的自定义画面还写入 `DynamicTestResults[Key]`。
+
+| 类型 | 默认 Key | 结果字典 | 旧字段 |
+| --- | --- | --- | --- |
+| 畸变 | `Distortion` | `DistortionTestResults` | `DistortionTestResult` |
+| 光学中心 | `Optical_Center` | `OpticCenterTestResults` | `OpticCenterTestResult` |
+| 棋盘格 | `Chessboard` | `ChessboardTestResults` | `ChessboardTestResult` |
+
+加载或导入时，上述旧动态步骤和映射自动转为普通类型，保留配置和 Key，旧 `Name` 转为 Key。历史快照仍可回放和导出。
 
 **空流程 → 空流程** 仅记录 Flow 执行结果，模板正常完成即通过。手动运行无解析映射的模板也用空流程。已保存的类型无法加载时，启动失败并显示原类型名，请恢复处理器或重选类型。
 
@@ -186,7 +194,7 @@ JSON 文件限制为 32 MiB；解析检查点位数量与配置布局、编号�
 | YW 亮色度 | `LuminanceChromaticityYWProcess`，同上 | 12×7 与 8×7 两组 POI、均匀性及独立 Recipe；同批次同点数候选重复时取结果主表 Id 最大的后生成结果 |
 | FOV + 十字 | `FieldOfViewCrossProcess`，`KeyedResults/FieldOfView/` | 同图六项角度，可选中心 X、Y，分组导出 |
 | 按 Key 视场角 | `FieldOfViewProcess`，`KeyedResults/FieldOfView/` | 水平、垂直、对角 FOV；`Key=White` 同时写入 W51 兼容结果 |
-| 棋盘格 | `ChessboardProcess` / `ChessboardDynamicProcess` | 固定或动态点位的棋盘格对比度 |
+| 棋盘格 | `ChessboardProcess` | 按 Key 保存棋盘格对比度 |
 | 畸变 | `DistortionProcess` | 批次内每条畸变 2.0 记录均需唯一可读的结果明细和至少一个有限实测指标。非零执行码直接使步骤失败。旧记录未填执行码时仍校验明细。TV 比值按水平和垂直成对读取。缺省的可选指标省略，实测零值保留 |
 | 光学中心 | `OpticCenterProcess` | 按 Key 保存光学中心和图像中心的三轴角度 |
 | 光学中心（回包） | `OpticCenterLuxProcess`，`OpticCenter/` | 继承普通光学中心；选择此类型即通过回包接口返回本次三轴值，不限定设备号或流程命令，切换类型后核对 Recipe |

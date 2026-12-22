@@ -8,6 +8,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Black;
+using ProjectARVRPro.Process.Chessboard;
 using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.OpticCenter;
 using ProjectARVRPro.Recipe;
@@ -93,6 +94,77 @@ public sealed class ProcessManagerPersistenceTests
                 var parser = Assert.IsType<OpticCenterProcess>(Assert.Single(manager.ResultParserMetas).Process);
                 Assert.Equal(OpticCenterProcessConfig.DefaultKey, parser.Config.Key);
                 Assert.Equal("degree", parser.Config.Unit);
+            }
+        });
+    }
+
+    [Fact]
+    public void ChessboardUpgradeKeepsEachStepAndParserIndependentAcrossReloadAndImport()
+    {
+        RunInTemporaryPersistenceDirectory(() =>
+        {
+            var root = new ProcessGroupsRoot
+            {
+                ActiveGroupIndex = 1,
+                Groups = [
+                    new() { Name = "Other", Metas = [new() { Name = "Near", FlowTemplate = "NearFlow", IsEnabled = false,
+                        ProcessTypeFullName = typeof(ChessboardDynamicProcess).FullName!,
+                        ConfigJson = """
+                            {"Key":" Near ","Name":"Obsolete","RowCount":4,"ColumnCount":6,"FirstPointColor":1,
+                             "ChessboardContrastResultName":"NearContrast","StrayLightCoefficient":0.025,
+                             "AllowNegativeCorrectedDarkLuminance":true,"SaveCsv":true,"DisplayTemplate":"Y:@Y:F4",
+                             "ShowConfig":"F2","Unit":"ratio","RecipeConfig":{"ChessboardContrast":{"Min":18,"Max":24,"Fix":1.1,"B":2}}}
+                            """ }] },
+                    new() { Name = "Active", Metas = [
+                        new() { Name = "Empty", FlowTemplate = "EmptyFlow", ProcessTypeFullName = typeof(ChessboardDynamicProcess).FullName!,
+                            ConfigJson = " " },
+                        new() { Name = "Normal", FlowTemplate = "NormalFlow", ProcessTypeFullName = typeof(ChessboardProcess).FullName!,
+                            ConfigJson = "{}" }
+                    ] }
+                ],
+                ResultParsers = [new() { Name = "Mapping", FlowTemplate = "NearFlow", ProcessTypeFullName = typeof(ChessboardDynamicProcess).FullName!,
+                    ConfigJson = """{"Key":" ","Name":" Archive ","RecipeConfig":{"ChessboardContrast":{"Min":42}}}""" }]
+            };
+            string path = ProcessManager.GroupPersistFilePath;
+            string original = JsonConvert.SerializeObject(root);
+            File.WriteAllText(path, original);
+
+            var manager = new ProcessManager();
+            AssertUpgraded(manager);
+            Assert.DoesNotContain(nameof(ChessboardDynamicProcess), File.ReadAllText(path));
+            AssertUpgraded(new ProcessManager());
+            Assert.Equal(original, File.ReadAllText(path + ".bak"));
+            manager.ApplyImportedGroups(root, null);
+            AssertUpgraded(manager);
+
+            static void AssertUpgraded(ProcessManager manager)
+            {
+                Assert.DoesNotContain(manager.Processes, p => p is ChessboardDynamicProcess);
+                Assert.Equal(1, manager.ActiveGroupIndex);
+                var step = Assert.Single(manager.ProcessGroups[0].ProcessMetas);
+                Assert.False(step.IsEnabled);
+                var near = Assert.IsType<ChessboardProcess>(step.Process).Config;
+                Assert.Equal("Near", near.Key);
+                Assert.Equal((4, 6, 1), (near.RowCount, near.ColumnCount, (int)near.FirstPointColor));
+                Assert.Equal("NearContrast", near.ChessboardContrastResultName);
+                Assert.Equal(0.025, near.StrayLightCoefficient);
+                Assert.True(near.AllowNegativeCorrectedDarkLuminance);
+                Assert.True(near.SaveCsv);
+                Assert.Equal(("Y:@Y:F4", "F2", "ratio"), (near.DisplayTemplate, near.ShowConfig, near.Unit));
+                var limits = near.RecipeConfig.ChessboardContrast;
+                Assert.Equal((18d, 24d, 1.1, 2d), (limits.Min, limits.Max, limits.Fix, limits.B));
+                var empty = Assert.IsType<ChessboardProcess>(manager.ProcessMetas[0].Process).Config;
+                Assert.Equal(("Chessboard", "F3", "%"), (empty.Key, empty.ShowConfig, empty.Unit));
+                var ordinary = Assert.IsType<ChessboardProcess>(manager.ProcessMetas[1].Process).Config;
+                Assert.Equal("Chessboard", ordinary.GetOutputKey());
+                Assert.True(string.IsNullOrEmpty(ordinary.Unit));
+                var mapping = Assert.Single(manager.ResultParserMetas);
+                Assert.Equal("NearFlow", mapping.FlowTemplate);
+                var parser = Assert.IsType<ChessboardProcess>(mapping.Process).Config;
+                Assert.Equal("Archive", parser.Key);
+                Assert.Null(JObject.Parse(mapping.ConfigJson)["Name"]);
+                Assert.Equal(42, parser.RecipeConfig.ChessboardContrast.Min);
+                Assert.NotSame(limits, parser.RecipeConfig.ChessboardContrast);
             }
         });
     }

@@ -1,5 +1,6 @@
 ﻿using ProjectARVRPro.Process.AOI;
 using ProjectARVRPro.Process.Blank;
+using ProjectARVRPro.Process.Chessboard;
 using ProjectARVRPro.Process.Demura;
 using ProjectARVRPro.Process.DemuraAOI;
 using ProjectARVRPro.Process.Distortion;
@@ -44,7 +45,8 @@ namespace ProjectARVRPro.Process
         public const string OtherSubcategory = "其他";
 
         internal static bool IsHistoryOnly(Type type) =>
-            type == typeof(DragGhostProcess) || type == typeof(DistortionDynamicProcess) || type == typeof(OpticCenterDynamicProcess);
+            type == typeof(DragGhostProcess) || type == typeof(ChessboardDynamicProcess)
+            || type == typeof(DistortionDynamicProcess) || type == typeof(OpticCenterDynamicProcess);
 
         public static IReadOnlyList<ProcessTypeOption> CreateOptions(IEnumerable<IProcess> processes)
         {
@@ -159,8 +161,7 @@ namespace ProjectARVRPro.Process
             "BlankProcess" => ("空流程", "执行绑定的 Flow 模板，完成后直接通过，不解析业务指标。", "无需配置 · 无业务指标 · 无额外 CSV 项"),
             "BlackProcess" => ("黑画面", "按画面输出黑场点位，有白场结果时计算 FOFO 对比度。", "黑场点位 · FOFO 对比度 · 输出 Key · 阈值判定"),
             "BlackLuminanceProcess" => ("黑态亮度", "读取独立纯黑流程的 POI 实测亮度，计算 Ldark 平均值及最大、最小亮度。", "Ldark · 亮度极值 · 独立 Recipe"),
-            "ChessboardProcess" => ("棋盘格", "解析静态棋盘格结果，用于对比度及棋盘格亮暗区域评价。", "对比度 · 阈值判定 · 点位叠加 · 文本结果"),
-            "ChessboardDynamicProcess" => ("动态棋盘格", "解析动态棋盘格结果，适合运行时生成点位的棋盘格对比度评价。", "动态点位 · 对比度 · 阈值判定 · 图形叠加"),
+            "ChessboardProcess" => ("棋盘格", "测量棋盘格对比度。默认 Key 为 Chessboard，同时输出旧版字段。多画面可分别填 ChessboardNear、ChessboardFar 等。", "对比度 · 按 Key 分组 · 点位叠加"),
             "DistortionProcess" => ("畸变", "默认 Key 为 Distortion，留空也会输出旧版 TV 畸变字段。多画面可分别填 Distortion_R、Distortion_G 等。", "点阵连线 · 按 Key 分组"),
             "FieldOfViewProcess" => ("视场角", "解析视场角关键结果，计算水平、垂直及对角视场并显示边界。", "FOV 计算 · 阈值判定 · 边界叠加 · 结构化结果"),
             "FieldOfViewCrossProcess" => ("FOV + 十字", "同图读取 FOV 和 FindCross（optCenter），判定三个视场角和十字三轴角度。可按全图像素坐标分别限制十字中心 X、Y。", "视场角 · 光学中心 · FindCross"),

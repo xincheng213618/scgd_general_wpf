@@ -140,10 +140,11 @@ namespace ProjectARVRPro.Process
                 template = matches.Length == 1 ? matches[0] : null;
             }
 
-            // Historical geometry snapshots wrap the measured values and store the original CSV in Items.
+            // Historical dynamic snapshots wrap the measured values and store the original CSV in Items.
             IProcess? processInstance = processTypeFullName switch
             {
                 var name when name == typeof(DragGhostProcess).FullName => new DragGhostProcess(),
+                var name when name == typeof(ChessboardDynamicProcess).FullName => new ChessboardDynamicProcess(),
                 var name when name == typeof(DistortionDynamicProcess).FullName => new DistortionDynamicProcess(),
                 var name when name == typeof(OpticCenterDynamicProcess).FullName => new OpticCenterDynamicProcess(),
                 _ => template?.CreateInstance()

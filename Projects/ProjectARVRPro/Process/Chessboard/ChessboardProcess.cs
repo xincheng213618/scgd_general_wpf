@@ -10,25 +10,33 @@ namespace ProjectARVRPro.Process.Chessboard
 {
     public class ChessboardProcess : ProcessWithRecipeBase<ChessboardProcessConfig, ChessboardRecipeConfig>
     {
-        public override async Task<bool> Execute(IProcessExecutionContext ctx)
+        public override Task<bool> Execute(IProcessExecutionContext ctx) => Execute(ctx, Config);
+
+        internal static Task<bool> Execute(IProcessExecutionContext ctx, ChessboardProcessConfig config)
         {
-            if (ctx?.Batch == null || ctx.Result == null || ctx.ObjectiveTestResult == null) return false;
+            if (ctx?.Result == null || ctx.ObjectiveTestResult == null)
+                return Task.FromResult(false);
+
             var log = ctx.Log;
-            ChessboardRecipeConfig recipeConfig = Config.RecipeConfig;
-            ChessboardViewTestResult testResult = new ChessboardViewTestResult();
-            string contrastResultName = string.IsNullOrWhiteSpace(Config.ChessboardContrastResultName)
+            ChessboardRecipeConfig recipeConfig = config.RecipeConfig;
+            var testResult = new ChessboardViewTestResult();
+            string outputKey = config.GetOutputKey();
+            string contrastResultName = string.IsNullOrWhiteSpace(config.ChessboardContrastResultName)
                 ? "Chessboard_Contrast"
-                : Config.ChessboardContrastResultName.Trim();
+                : config.ChessboardContrastResultName.Trim();
             bool databaseContrastFound = false;
             string? invalidPoiData = null;
             ChessboardContrastCalculationResult? calculation = null;
 
             try
             {
-                log?.Info("开始 Chessboard 流程解析");
+                if (ctx.Batch == null)
+                    throw new InvalidDataException("棋盘格缺少测量批次。");
+
+                log?.Info($"开始棋盘格解析 [{outputKey}]");
 
                 var values = ctx.GetMeasureResults();
-                if (values.Count > 0)
+                if (values.Count > 0 && !string.IsNullOrWhiteSpace(values[0].FileUrl))
                     ctx.Result.FileName = values[0].FileUrl;
 
                 var masters = ctx.ReadMasterResults();
@@ -45,26 +53,18 @@ namespace ProjectARVRPro.Process.Chessboard
                         databaseContrastFound = true;
                         double measured = ChessboardBatchResults.ReadTemplateContrast(ctx, master, contrastResultName);
                         double corrected = ChessboardBatchResults.ApplyRecipe(measured, recipeConfig.ChessboardContrast);
-                        var contrast = new ObjectiveTestItem
-                        {
-                            Name = contrastResultName,
-                            LowLimit = recipeConfig.ChessboardContrast.Min,
-                            UpLimit = recipeConfig.ChessboardContrast.Max,
-                            Value = corrected,
-                            TestValue = corrected.ToString("F3")
-                        };
-                        testResult.ChessboardContrast = contrast;
-                        ctx.Result.Result &= contrast.TestResult;
+                        testResult.ChessboardContrast = BuildContrast(corrected);
+                        ctx.Result.Result &= testResult.ChessboardContrast.TestResult;
                         log?.Info($"Chessboard对比度来源: database, resultName={contrastResultName}");
                     }
                 }
 
-                if (!databaseContrastFound || Config.SaveCsv)
+                if (!databaseContrastFound || config.SaveCsv)
                 {
                     calculation = invalidPoiData == null
                         ? ChessboardContrastCalculator.Calculate(
-                            testResult.PoixyuvDatas, Config.RowCount, Config.ColumnCount, Config.FirstPointColor,
-                            Config.StrayLightCoefficient, Config.AllowNegativeCorrectedDarkLuminance)
+                            testResult.PoixyuvDatas, config.RowCount, config.ColumnCount, config.FirstPointColor,
+                            config.StrayLightCoefficient, config.AllowNegativeCorrectedDarkLuminance)
                         : new ChessboardContrastCalculationResult { ErrorMessage = invalidPoiData };
                     if (!calculation.Success)
                     {
@@ -83,16 +83,9 @@ namespace ProjectARVRPro.Process.Chessboard
                         Name = "Average_Black_Luminance",
                         Unit = "cd/m^2",
                         Value = calculation.CorrectedDarkLuminance,
-                        TestValue = calculation.CorrectedDarkLuminance.ToString("F3")
+                        TestValue = calculation.CorrectedDarkLuminance.ToString(config.ShowConfig)
                     };
-                    testResult.ChessboardContrast = new ObjectiveTestItem
-                    {
-                        Name = contrastResultName,
-                        LowLimit = recipeConfig.ChessboardContrast.Min,
-                        UpLimit = recipeConfig.ChessboardContrast.Max,
-                        Value = correctedContrast,
-                        TestValue = correctedContrast.ToString("F3")
-                    };
+                    testResult.ChessboardContrast = BuildContrast(correctedContrast);
                     ctx.Result.Result &= testResult.ChessboardContrast.TestResult;
 
                     log?.Info(string.Format(
@@ -110,47 +103,74 @@ namespace ProjectARVRPro.Process.Chessboard
                         calculation.CorrectedContrast));
                 }
 
-                ctx.Result.ViewResultJson = JsonConvert.SerializeObject(testResult);
-                ctx.ObjectiveTestResult.ChessboardTestResult = JsonConvert.DeserializeObject<ChessboardTestResult>(ctx.Result.ViewResultJson) ?? new ChessboardTestResult();
-                if (Config.SaveCsv)
+                ctx.Result.ViewResultJson = config is ChessboardDynamicProcessConfig
+                    ? ChessboardDynamicProcess.SerializeSnapshot(testResult)
+                    : JsonConvert.SerializeObject(testResult);
+                KeyedTestResultWriter.Write(ctx.ObjectiveTestResult, outputKey, new ChessboardTestResult
+                {
+                    AverageBlackLuminance = testResult.AverageBlackLuminance,
+                    ChessboardContrast = testResult.ChessboardContrast
+                });
+                if (config.SaveCsv)
                 {
                     ChessboardCsvExporter.SavePoixyuvDatas(
                         testResult.PoixyuvDatas,
                         ctx,
-                        "Chessboard",
+                        outputKey,
                         calculation,
                         testResult.ChessboardContrast?.Value,
                         contrastResultName,
                         databaseContrastFound ? "database" : "local");
                 }
-                return true;
+                return Task.FromResult(true);
             }
             catch (Exception ex)
             {
-                string message = $"棋盘格解析失败 [{contrastResultName}]：{ex.Message}";
+                string message = $"棋盘格解析失败 [{outputKey}/{contrastResultName}]：{ex.Message}";
                 log?.Error(message, ex);
-                Reject(ctx, message);
-                return false;
+                Reject(ctx, config, message);
+                return Task.FromResult(false);
             }
+
+            ObjectiveTestItem BuildContrast(double corrected) => new()
+            {
+                Name = contrastResultName,
+                LowLimit = recipeConfig.ChessboardContrast.Min,
+                UpLimit = recipeConfig.ChessboardContrast.Max,
+                Value = corrected,
+                TestValue = corrected.ToString(config.ShowConfig),
+                Unit = config.Unit
+            };
         }
 
-        public override Task<bool> ExecuteFailure(IProcessExecutionContext ctx)
+        public override Task<bool> ExecuteFailure(IProcessExecutionContext ctx) => ExecuteFailure(ctx, Config);
+
+        internal static Task<bool> ExecuteFailure(IProcessExecutionContext ctx, ChessboardProcessConfig config)
         {
             if (ctx?.Result != null && ctx.ObjectiveTestResult != null)
-                Reject(ctx, string.IsNullOrWhiteSpace(ctx.Result.Msg) ? "棋盘格流程未成功完成。" : ctx.Result.Msg);
+                Reject(ctx, config, string.IsNullOrWhiteSpace(ctx.Result.Msg) ? "棋盘格流程未成功完成。" : ctx.Result.Msg);
             return Task.FromResult(false);
         }
 
-        private static void Reject(IProcessExecutionContext ctx, string message)
+        private static void Reject(IProcessExecutionContext ctx, ChessboardProcessConfig config, string message)
         {
             ChessboardBatchResults.Reject(ctx, message);
+            string outputKey = config.GetOutputKey();
             var objective = ctx.ObjectiveTestResult;
-            objective.ChessboardTestResult = KeyedTestResultDictionary.TryGetValue(objective.ChessboardTestResults, "Chessboard", out var available)
-                ? available! : null!;
+            var results = objective.ChessboardTestResults;
+            string? storedKey = results?.Keys.FirstOrDefault(key => KeyedTestResultDictionary.IsKey(key, outputKey));
+            ChessboardTestResult? previous = null;
+            if (storedKey != null)
+                results!.Remove(storedKey, out previous);
+
+            // A legacy dynamic step could coexist with an independent, unkeyed measurement.
+            if (outputKey == ChessboardProcessConfig.DefaultKey &&
+                (config is not ChessboardDynamicProcessConfig || ReferenceEquals(objective.ChessboardTestResult, previous)))
+                objective.ChessboardTestResult = null!;
         }
 
         public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result) =>
-            GetObjectiveCsvRows<ChessboardTestResult>(result, "Chessborad");
+            GetObjectiveCsvRows<ChessboardTestResult>(result, Config.GetCsvScreen());
 
         public override void Render(IProcessExecutionContext ctx)
         {
@@ -167,9 +187,7 @@ namespace ProjectARVRPro.Process.Chessboard
 
         public override void GenText(IProcessExecutionContext ctx, System.Windows.Documents.Paragraph paragraph, System.Windows.Media.Brush foreground, double fontSize)
         {
-            var result = ctx.Result;
-            string outtext = string.Empty;
-            outtext += "棋盘格结果数据：" + Environment.NewLine;
+            string outtext = $"{Config.GetOutputKey()}  棋盘格结果数据" + Environment.NewLine;
 
             if (string.IsNullOrWhiteSpace(ctx.Result.ViewResultJson)) { AppendPlainText(paragraph, outtext, foreground, fontSize); return; }
             ChessboardViewTestResult testResult = JsonConvert.DeserializeObject<ChessboardViewTestResult>(ctx.Result.ViewResultJson);
@@ -184,7 +202,7 @@ namespace ProjectARVRPro.Process.Chessboard
                 outtext += $"AverageBlackLuminance:{testResult.AverageBlackLuminance.TestValue}{testResult.AverageBlackLuminance.Unit}{Environment.NewLine}";
 
             if (testResult.ChessboardContrast != null)
-                outtext += $"ChessboardContrast:{testResult.ChessboardContrast.TestValue} LowLimit:{testResult.ChessboardContrast.LowLimit}  UpLimit:{testResult.ChessboardContrast.UpLimit},Rsult{(testResult.ChessboardContrast.TestResult ? "PASS" : "Fail")}{Environment.NewLine}";
+                outtext += $"ChessboardContrast:{testResult.ChessboardContrast.TestValue}{testResult.ChessboardContrast.Unit} LowLimit:{testResult.ChessboardContrast.LowLimit}  UpLimit:{testResult.ChessboardContrast.UpLimit},Result{(testResult.ChessboardContrast.TestResult ? "PASS" : "Fail")}{Environment.NewLine}";
             AppendPlainText(paragraph, outtext, foreground, fontSize); return;
         }
 
