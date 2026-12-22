@@ -12,8 +12,8 @@ namespace Spectrum.Configs
     /// <summary>
     /// Controller for the filter wheel via serial port.
     /// Protocol:
-    ///   - Send "0"-"4" to set position, returns "0"-"4" confirming the position.
-    ///   - Send "NOW" to query current position, returns "0"-"4".
+    ///   - Send one byte ('0' + position) to set a position, or "NOW" to query.
+    ///   - The reply uses the same single byte, including 0x3A and 0x3B for positions 10 and 11.
     /// Baud rate: 9600.
     /// </summary>
     public class FilterWheelController : ViewModelBase, IDisposable
@@ -52,7 +52,7 @@ namespace Spectrum.Configs
         private string _lastErrorMessage = string.Empty;
 
         /// <summary>
-        /// Current filter wheel position (0-4), or -1 if unknown.
+        /// Current zero-based filter wheel position, or -1 if unknown.
         /// </summary>
         private int _currentPosition = -1;
         public int CurrentPosition
@@ -75,10 +75,19 @@ namespace Spectrum.Configs
         {
             get
             {
-                if (CurrentPosition < 0) return "未知";
-                return Config.GetHoleName(CurrentPosition) ?? CurrentPosition.ToString();
+                if (CurrentPosition < 0) return "—";
+                string? name = Config.GetHoleName(CurrentPosition);
+                return string.IsNullOrWhiteSpace(name) ? CurrentPosition.ToString() : name;
             }
         }
+
+        // Only a position reply can update CurrentPosition. This value is for motion feedback.
+        public int MovingTo
+        {
+            get => movingTo;
+            private set => SetProperty(ref movingTo, value);
+        }
+        private int movingTo = -1;
 
         public ICommand ConnectCommand { get; }
         public ICommand DisconnectCommand { get; }
@@ -87,7 +96,7 @@ namespace Spectrum.Configs
 
         /// <summary>
         /// Event raised when the filter wheel position changes successfully.
-        /// The int parameter is the new position (0-4).
+        /// The int parameter is the new zero-based position.
         /// </summary>
         public event Action<int>? PositionChanged;
 
@@ -98,7 +107,7 @@ namespace Spectrum.Configs
         public FilterWheelController()
         {
             ConnectCommand = new TimedButtonCommand(
-                _ => RunManualAsync(ConnectAsync),
+                _ => RunManualAsync(() => ConnectAsync(Config.Port)),
                 _ => !IsConnected && !IsBusy && Device?.IsDeviceBusy != true,
                 SpectrumTimedButtonHost.GetOwner,
                 SpectrumTimedButtonHost.BuildOperationKey,
@@ -119,26 +128,28 @@ namespace Spectrum.Configs
                 "filter-wheel-query");
 
             SetPositionCommand = new TimedButtonCommand(
-                p => RunManualAsync(() =>
-                    int.TryParse(p?.ToString(), out int position) ? SetPositionAsync(position) : Task.FromResult(false)),
-                _ => IsConnected && !IsBusy && Device?.IsDeviceBusy != true,
+                p => RunManualAsync(() => TryGetTarget(p, out int position) ? SetPositionAsync(position) : Task.FromResult(false)),
+                p => IsConnected && !IsBusy && Device?.IsDeviceBusy != true && TryGetTarget(p, out _),
                 SpectrumTimedButtonHost.GetOwner,
                 SpectrumTimedButtonHost.BuildOperationKey,
                 "filter-wheel-set-position");
         }
 
-        private bool ConnectCore()
+        private bool TryGetTarget(object? parameter, out int position) =>
+            int.TryParse(parameter?.ToString(), out position) && Config.IsMappedPosition(position) && position != CurrentPosition;
+
+        private bool ConnectCore(OpticalPort port)
         {
             try
             {
                 _serialPort?.Dispose();
 
-                _serialPort = new SerialPort(Config.SzComName, Config.BaudRate)
+                _serialPort = new SerialPort(port.Name, port.BaudRate)
                 {
                     ReadTimeout = 2000,
                     WriteTimeout = 1000
                 };
-                log.Info($"FilterWheel: 尝试连接到串口 {Config.SzComName}，波特率 {Config.BaudRate}");
+                log.Info($"FilterWheel: 尝试连接到串口 {port.Name}，波特率 {port.BaudRate}");
                 _serialPort.Open();
                 IsConnected = true;
                 LastErrorMessage = string.Empty;
@@ -202,7 +213,7 @@ namespace Spectrum.Configs
 
         public bool Connect()
         {
-            bool connected = RunSerialized(ConnectCore);
+            bool connected = RunSerialized(() => ConnectCore(Config.Port));
             if (connected)
                 _ = QueryPositionAsync();
             return connected;
@@ -210,9 +221,9 @@ namespace Spectrum.Configs
 
         public bool Disconnect() => RunSerialized(DisconnectCore);
 
-        private async Task<bool> ConnectAsync()
+        internal async Task<bool> ConnectAsync(OpticalPort port)
         {
-            bool connected = await RunSerializedAsync(() => Task.Run(ConnectCore));
+            bool connected = await RunSerializedAsync(() => Task.Run(() => IsConnected || ConnectCore(port)));
             if (connected)
                 await QueryPositionAsync();
             return connected;
@@ -242,7 +253,8 @@ namespace Spectrum.Configs
         internal async Task<int> ReadPositionAsync()
         {
             string? response = await SendCommandAsync("NOW");
-            if (response != null && int.TryParse(response.Trim(), out int pos) && pos >= 0 && pos <= 4)
+            int pos = DecodePosition(response, Config);
+            if (pos >= 0)
             {
                 LastErrorMessage = string.Empty;
                 return pos;
@@ -253,18 +265,33 @@ namespace Spectrum.Configs
         }
 
         /// <summary>
-        /// Sends a position command (0-4) to set the filter wheel.
+        /// Sends a position command and waits for that position to be acknowledged.
         /// </summary>
         public virtual async Task<bool> SetPositionAsync(int position)
         {
-            if (position < 0 || position > 4)
+            if (!Config.IsValidPosition(position))
             {
-                log.Warn($"FilterWheel: 无效位置 {position}，必须为 0-4");
+                LastErrorMessage = $"滤色轮孔位 {position} 超出配置范围 0–{(int)Config.Ports - 1}";
+                log.Warn(LastErrorMessage);
                 return false;
             }
 
-            string? response = await SendCommandAsync(position.ToString());
-            if (response != null && int.TryParse(response.Trim(), out int confirmedPos) && confirmedPos == position)
+            MovingTo = position;
+            try
+            {
+                return await MoveAndConfirmAsync(position);
+            }
+            finally
+            {
+                MovingTo = -1;
+            }
+        }
+
+        private async Task<bool> MoveAndConfirmAsync(int position)
+        {
+            string? response = await SendCommandAsync(PositionCommand(position));
+            int confirmedPos = DecodePosition(response, Config);
+            if (confirmedPos == position)
             {
                 bool positionChanged = CurrentPosition != confirmedPos;
                 CurrentPosition = confirmedPos;
@@ -283,6 +310,14 @@ namespace Spectrum.Configs
         private const int PollingIntervalMs = 16;
         private const int CommandTimeoutMs = 10000;
 
+        internal static string PositionCommand(int position) => ((char)('0' + position)).ToString();
+
+        internal static int DecodePosition(string? response, FilterWheelConfig config)
+        {
+            int position = response is { Length: 1 } ? response[0] - '0' : -1;
+            return config.IsValidPosition(position) ? position : -1;
+        }
+
         private async Task<string?> SendCommandAsync(string cmd)
         {
             return await RunSerializedAsync(async () =>
@@ -296,7 +331,6 @@ namespace Spectrum.Configs
                     _serialPort.DiscardInBuffer();
                     _serialPort.Write(cmd);
 
-                    string receiveBuffer = "";
                     int maxLoops = CommandTimeoutMs / PollingIntervalMs;
 
                     for (int i = 0; i < maxLoops; i++)
@@ -309,21 +343,13 @@ namespace Spectrum.Configs
                         if (bytesRead > 0)
                         {
                             byte[] buff = new byte[bytesRead];
-                            _serialPort.Read(buff, 0, bytesRead);
-                            string msg = Encoding.UTF8.GetString(buff);
-                            receiveBuffer += msg;
-
-                            // Check if we have a valid response (a single digit 0-4 or similar)
-                            string trimmed = receiveBuffer.Trim();
-                            if (trimmed.Length > 0 && int.TryParse(trimmed, out _))
-                            {
-                                return trimmed;
-                            }
+                            int received = _serialPort.Read(buff, 0, bytesRead);
+                            string response = Encoding.ASCII.GetString(buff, 0, received).Trim();
+                            if (response.Length > 0) return response;
                         }
                     }
 
-                    // Return whatever we received
-                    return receiveBuffer.Trim().Length > 0 ? receiveBuffer.Trim() : null;
+                    return null;
                 }
                 catch (Exception ex)
                 {
@@ -339,9 +365,10 @@ namespace Spectrum.Configs
 
         private async Task<T> RunSerializedAsync<T>(Func<Task<T>> operation)
         {
-            Interlocked.Increment(ref activeOperationCount);
+            bool started = Interlocked.Increment(ref activeOperationCount) == 1;
             try
             {
+                if (started) OnPropertyChanged(nameof(IsBusy));
                 await commandGate.WaitAsync();
                 try
                 {
@@ -354,15 +381,17 @@ namespace Spectrum.Configs
             }
             finally
             {
-                Interlocked.Decrement(ref activeOperationCount);
+                if (Interlocked.Decrement(ref activeOperationCount) == 0)
+                    OnPropertyChanged(nameof(IsBusy));
             }
         }
 
         private T RunSerialized<T>(Func<T> operation)
         {
-            Interlocked.Increment(ref activeOperationCount);
+            bool started = Interlocked.Increment(ref activeOperationCount) == 1;
             try
             {
+                if (started) OnPropertyChanged(nameof(IsBusy));
                 commandGate.Wait();
                 try
                 {
@@ -375,7 +404,8 @@ namespace Spectrum.Configs
             }
             finally
             {
-                Interlocked.Decrement(ref activeOperationCount);
+                if (Interlocked.Decrement(ref activeOperationCount) == 0)
+                    OnPropertyChanged(nameof(IsBusy));
             }
         }
 

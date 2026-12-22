@@ -200,7 +200,7 @@
   <data name="Wavelength" xml:space="preserve"><value>波長</value></data>
   <data name="AutoZeroCalibration" xml:space="preserve"><value>自動校零</value></data>
   <data name="OpenCalibrationGroupTooltip" xml:space="preserve"><value>打開標定分組管理視窗</value></data>
-  <data name="ApplyCalibrationGroupTooltip" xml:space="preserve"><value>載入目前選擇分組的標定檔案</value></data>
+  <data name="ApplyCalibrationGroupTooltip" xml:space="preserve"><value>載入目前標定分組，並將已連接的濾色輪切到關聯孔位</value></data>
   <data name="EqeParameterConfig" xml:space="preserve"><value>光通量參數配置</value></data>
   <data name="VoltageLabel" xml:space="preserve"><value>電壓 (V)</value></data>
   <data name="CurrentMilliampLabel" xml:space="preserve"><value>電流 (mA)</value></data>
@@ -1047,7 +1047,7 @@
   <data name="CalibrationGroup_ActiveGroup" xml:space="preserve"><value>目前分組</value></data>
   <data name="CalibrationGroup_Rename" xml:space="preserve"><value>重新命名</value></data>
   <data name="CalibrationGroup_NdAssociation" xml:space="preserve"><value>ND 關聯</value></data>
-  <data name="CalibrationGroup_NdHint" xml:space="preserve"><value>切換濾色輪時，優先載入關聯孔位的分組。沒有孔位關聯時，依孔位名稱尋找同名分組。</value></data>
+  <data name="CalibrationGroup_NdHint" xml:space="preserve"><value>選用標定分組時，已連接的濾色輪會切到關聯孔位。手動切換孔位時，優先載入關聯分組，未關聯時按孔位名稱尋找同名分組。</value></data>
   <data name="CalibrationGroup_SaveLocation" xml:space="preserve"><value>設定檔</value></data>
   <data name="CalibrationGroup_SaveHint" xml:space="preserve"><value>儲存後套用目前分組。</value></data>
   <data name="CalibrationGroup_InvalidName" xml:space="preserve"><value>請輸入尚未使用的分組名稱。</value></data>
@@ -1057,15 +1057,16 @@
   <data name="CalibrationGroup_DeviceChanged" xml:space="preserve"><value>光譜儀已更換或中斷連線，請重新開啟分組管理視窗。</value></data>
   <data name="CalibrationGroup_SelectGroup" xml:space="preserve"><value>請選擇有效的標定分組。</value></data>
   <data name="CalibrationGroup_UnmappedPosition" xml:space="preserve"><value>未設定的孔位 {0}</value></data>
+  <data name="切换" xml:space="preserve"><value>切換</value></data>
+  <data name="切换中…" xml:space="preserve"><value>切換中…</value></data>
+  <data name="未确认" xml:space="preserve"><value>未確認</value></data>
+  <data name="显示最近确认的快门状态。右键可检测快门方向。" xml:space="preserve"><value>顯示最近確認的快門狀態。按右鍵可檢測快門方向。</value></data>
   <data name="反接" xml:space="preserve"><value>反接</value></data>
   <data name="对调遮光和通光指令。更改后请复测并重新校零。" xml:space="preserve"><value>對調遮光和通光指令。變更後請複測並重新校零。</value></data>
   <data name="默认 a 遮光、b 通光。反接后交换两者，请复测并重新校零。" xml:space="preserve"><value>預設 a 遮光、b 通光。反接後交換兩者，請複測並重新校零。</value></data>
   <data name="快门方向检测" xml:space="preserve"><value>快門方向檢測</value></data>
   <data name="原始峰值（满量程占比）" xml:space="preserve"><value>原始峰值（滿量程占比）</value></data>
-  <data name="检测时请保持光源常亮，不要切换滤色轮。" xml:space="preserve"><value>檢測時請保持光源常亮，不要切換濾色輪。</value></data>
-  <data name="请连接光谱仪和快门后再检测。" xml:space="preserve"><value>請連接光譜儀和快門後再檢測。</value></data>
   <data name="设备忙，请等待当前操作完成。" xml:space="preserve"><value>裝置忙碌中，請等待目前操作完成。</value></data>
-  <data name="已切换反接设置，请复测并重新校零。" xml:space="preserve"><value>已切換反接設定，請複測並重新校零。</value></data>
   <data name="正在停止检测…" xml:space="preserve"><value>正在停止檢測…</value></data>
   <data name="请等待当前操作和快门复位完成。" xml:space="preserve"><value>請等待目前操作和快門復位完成。</value></data>
   <data name="请填写有效的积分时间和平均次数。" xml:space="preserve"><value>請填寫有效的積分時間和平均次數。</value></data>
@@ -1082,11 +1083,8 @@
   <data name="快门方向与设置一致" xml:space="preserve"><value>快門方向與設定一致</value></data>
   <data name="快门方向与设置相反" xml:space="preserve"><value>快門方向與設定相反</value></data>
   <data name="两次信号均饱和，请缩短积分时间后重试。" xml:space="preserve"><value>兩次訊號均飽和，請縮短積分時間後重試。</value></data>
-  <data name="明暗差异不足，请确认光源常亮、快门动作正常，调整积分时间后重试。" xml:space="preserve"><value>明暗差異不足，請確認光源常亮、快門動作正常，調整積分時間後重試。</value></data>
-  <data name="保持「反接」开启。" xml:space="preserve"><value>保持「反接」開啟。</value></data>
-  <data name="保持「反接」关闭。" xml:space="preserve"><value>保持「反接」關閉。</value></data>
-  <data name="建议开启「反接」，复测后重新校零。" xml:space="preserve"><value>建議開啟「反接」，複測後重新校零。</value></data>
-  <data name="建议关闭「反接」，复测后重新校零。" xml:space="preserve"><value>建議關閉「反接」，複測後重新校零。</value></data>
+  <data name="明暗差异不足，请调整积分时间后重试。" xml:space="preserve"><value>明暗差異不足，請調整積分時間後重試。</value></data>
+  <data name="请在快门设置中调整方向，复测后重新校零。" xml:space="preserve"><value>請在快門設定中調整方向，複測後重新校零。</value></data>
   <data name="检测已停止" xml:space="preserve"><value>檢測已停止</value></data>
   <data name="请确认光路后重新检测。" xml:space="preserve"><value>請確認光路後重新檢測。</value></data>
   <data name="检测未完成" xml:space="preserve"><value>檢測未完成</value></data>
@@ -1100,4 +1098,13 @@
   <data name="原始光谱采样点数异常，无法判断快门方向。" xml:space="preserve"><value>原始光譜取樣點數異常，無法判斷快門方向。</value></data>
   <data name="原始光谱数据无效，无法判断快门方向。" xml:space="preserve"><value>原始光譜資料無效，無法判斷快門方向。</value></data>
   <data name="自动校零设置已更改，请重新测量。" xml:space="preserve"><value>自動校零設定已變更，請重新測量。</value></data>
+  <data name="滤色轮名称" xml:space="preserve"><value>濾色輪名稱</value></data>
+  <data name="滤色轮 1" xml:space="preserve"><value>濾色輪 1</value></data>
+  <data name="其他滤色轮（未配置）" xml:space="preserve"><value>其他濾色輪（未設定）</value></data>
+  <data name="随光谱仪连接" xml:space="preserve"><value>隨光譜儀連線</value></data>
+  <data name="使用滤色轮校零" xml:space="preserve"><value>使用濾色輪校零</value></data>
+  <data name="遮光孔位" xml:space="preserve"><value>遮光孔位</value></data>
+  <data name="使用自适应暗表" xml:space="preserve"><value>使用自適應暗表</value></data>
+  <data name="测量前自动积分" xml:space="preserve"><value>測量前自動積分</value></data>
+  <data name="CalibrationGroup_SelectMappedPosition" xml:space="preserve"><value>請為分組「{0}」選擇已設定的孔位，或取消關聯。</value></data>
 </root>

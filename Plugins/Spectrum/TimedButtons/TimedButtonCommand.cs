@@ -9,6 +9,10 @@ namespace Spectrum.TimedButtons
     {
         public static FrameworkElement? GetOwner() => MainWindow.Instance;
 
+        // WPF tracks RequerySuggested on the UI thread. Acquisition usually finishes on a worker.
+        public static void RefreshCommands() =>
+            Application.Current?.Dispatcher.InvokeAsync(CommandManager.InvalidateRequerySuggested);
+
         public static string BuildOperationKey(string actionKey)
         {
             return $"spectrum:{actionKey}";

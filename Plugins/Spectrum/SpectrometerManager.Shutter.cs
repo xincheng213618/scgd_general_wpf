@@ -81,7 +81,7 @@ public partial class SpectrometerManager
             if (withWheel)
             {
                 port = await wheel.ReadPositionAsync().ConfigureAwait(false);
-                if (port is < 0 or > 4)
+                if (!wheel.Config.IsValidPosition(port.Value))
                     throw new InvalidOperationException(DisplayText.Get("无法读取滤色轮当前孔位，请检查连接。"));
             }
             a = await MeasurePeakAsync("a", 1).ConfigureAwait(false);

@@ -17,12 +17,15 @@ internal sealed class SpectrumCalibrationState(SpectrometerManager device)
     private bool loading;
     private CalibrationGroupConfig? pending;
     private SpectrumCalibrationSnapshot? loaded;
-    private string status = "标定文件尚未加载";
+    private string? notice;
 
     internal SpectrumCalibrationSnapshot? Loaded { get { lock (sync) return loaded; } }
     internal bool IsPending { get { lock (sync) return pending != null; } }
     private string? WheelError => !loading && loaded != null ? device.WheelCalibrationError(loaded.GroupName) : null;
-    internal string Status { get { lock (sync) return WheelError ?? status; } }
+    // A failed switch can leave the previous group ready to measure, with a warning.
+    private string? CurrentNotice => WheelError ?? notice ?? (loaded == null ? "标定文件尚未加载" : null);
+    internal string? Notice { get { lock (sync) return CurrentNotice; } }
+    internal string Status { get { lock (sync) return CurrentNotice ?? $"标定已加载：{loaded!.GroupName}"; } }
     internal string SelectedGroup
     {
         get { lock (sync) return pending?.ActiveGroupName ?? device.CalibrationGroupConfig.ActiveGroupName; }
@@ -60,7 +63,7 @@ internal sealed class SpectrumCalibrationState(SpectrometerManager device)
                 if (loaded == expected)
                 {
                     loaded = null;
-                    if (!loading) status = error;
+                    if (!loading) notice = error;
                     device.NotifyCalibrationChanged();
                 }
             }
@@ -81,7 +84,7 @@ internal sealed class SpectrumCalibrationState(SpectrometerManager device)
             pending = null;
             loading = false;
             loaded = null;
-            status = "标定文件尚未加载";
+            notice = null;
             device.NotifyCalibrationChanged();
         }
     }
@@ -96,8 +99,8 @@ internal sealed class SpectrumCalibrationState(SpectrometerManager device)
                 loading = false;
                 pending = null;
             }
-            status = !device.IsConnected ? "连接光谱仪后加载标定文件" :
-                IsReady ? $"标定已加载：{loaded!.GroupName}" : "标定配置已改变，等待重新加载";
+            notice = !device.IsConnected ? "连接光谱仪后加载标定文件" :
+                IsReady ? null : "标定配置已改变，等待重新加载";
             device.NotifyCalibrationChanged();
         }
     }
@@ -133,7 +136,7 @@ internal sealed class SpectrumCalibrationState(SpectrometerManager device)
             ? SpectrumCalibrationApplyResult.Success : new(false, $"保存标定配置失败：{error}");
     }
 
-    internal void Select(string name, bool force = false)
+    internal void Select(string name, bool force = false, bool fromWheel = false)
     {
         lock (sync)
         {
@@ -148,15 +151,16 @@ internal sealed class SpectrumCalibrationState(SpectrometerManager device)
                 if (!force) SaveCurrent();
                 return;
             }
-            _ = ApplyAsync(candidate, device.Session.Id);
+            _ = ApplyAsync(candidate, device.Session.Id, switchWheel: !fromWheel);
         }
     }
 
     internal async Task<SpectrumCalibrationApplyResult> ApplyAsync(CalibrationGroupConfig? configuration,
-        Guid connection, CancellationToken cancellationToken = default)
+        Guid connection, CancellationToken cancellationToken = default, bool switchWheel = false)
     {
         int request;
         string group, wavelength, magnitude;
+        FilterWheelController? linkedWheel;
         lock (sync)
         {
             if (device.Session.Id != connection || !device.IsConnected)
@@ -168,23 +172,25 @@ internal sealed class SpectrumCalibrationState(SpectrometerManager device)
             group = active?.GroupName ?? device.CalibrationGroupConfig.ActiveGroupName;
             wavelength = active?.WavelengthFile ?? device.WavelengthFile;
             magnitude = active?.MaguideFile ?? device.MaguideFile;
+            linkedWheel = switchWheel && active is { FilterWheelPosition: not -1 } && device.FilterWheelController.IsConnected
+                ? device.FilterWheelController : null;
             request = ++version;
             loading = true;
             pending = configuration;
-            status = "正在加载标定文件…";
+            notice = "正在加载标定文件…";
             device.LastOperationError = string.Empty;
             device.NotifyCalibrationChanged();
         }
 
         try
         {
-            return await device.RunExclusiveAsync(token => Task.Run(() =>
+            return await device.RunExclusiveAsync(token => Task.Run(async () =>
             {
                 token.ThrowIfCancellationRequested();
                 if (!SpectrumCalibrationSnapshot.TryCreate(group, wavelength, magnitude, out var candidate, out string error))
                     return Complete(request, new(false, error));
                 token.ThrowIfCancellationRequested();
-                return ApplyWithinGate(request, connection, candidate, configuration);
+                return await ApplyWithinGateAsync(request, connection, candidate, configuration, linkedWheel).ConfigureAwait(false);
             }, CancellationToken.None), cancellationToken).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -199,8 +205,8 @@ internal sealed class SpectrumCalibrationState(SpectrometerManager device)
         }
     }
 
-    private SpectrumCalibrationApplyResult ApplyWithinGate(int request, Guid connection,
-        SpectrumCalibrationSnapshot candidate, CalibrationGroupConfig? configuration)
+    private async Task<SpectrumCalibrationApplyResult> ApplyWithinGateAsync(int request, Guid connection,
+        SpectrumCalibrationSnapshot candidate, CalibrationGroupConfig? configuration, FilterWheelController? linkedWheel)
     {
         SpectrumCalibrationSnapshot? previous;
         lock (sync)
@@ -211,9 +217,35 @@ internal sealed class SpectrumCalibrationState(SpectrometerManager device)
             previous = loaded;
         }
         var result = Load(candidate);
+        int? restorePosition = null;
+        if (result.IsSuccess && linkedWheel != null && configuration?.ActiveGroup is { } active)
+        {
+            int target = active.FilterWheelPosition;
+            lock (sync)
+            {
+                if (request != version) result = Superseded;
+                else if (linkedWheel != device.FilterWheelController)
+                    result = new(false, "滤色轮连接已更换，请重新加载标定。");
+                else if (!active.MatchesWheel(linkedWheel.Config))
+                    result = new(false, "该标定组关联了其他滤色轮，请检查分组配置。");
+                else if (!linkedWheel.Config.IsMappedPosition(target))
+                    result = new(false, "该标定组关联的孔位已移除，请重新选择孔位。");
+                else if (configuration.FindLinkedGroup(linkedWheel.Config, target) != active)
+                    result = new(false, $"滤色轮孔位 {target} 已关联其他标定组，请检查分组配置。");
+            }
+            if (result.IsSuccess)
+            {
+                int original = linkedWheel.CurrentPosition;
+                result = await device.MoveCalibrationWheelAsync(target).ConfigureAwait(false);
+                if (result.IsSuccess && original != target) restorePosition = original;
+            }
+        }
         lock (sync)
         {
             if (version != request) result = Superseded;
+            if (result.IsSuccess && linkedWheel != null && (linkedWheel != device.FilterWheelController ||
+                !linkedWheel.IsConnected || linkedWheel.CurrentPosition != configuration?.ActiveGroup?.FilterWheelPosition))
+                result = new(false, "滤色轮连接或孔位已变化，请重新加载标定。");
             if (result.IsSuccess && configuration != null)
             {
                 try { result = Save(configuration); }
@@ -227,6 +259,12 @@ internal sealed class SpectrumCalibrationState(SpectrometerManager device)
             }
         }
 
+        // A failed save or a newer request may arrive after the wheel has moved.
+        if (restorePosition is int position && linkedWheel == device.FilterWheelController && linkedWheel.Config.IsValidPosition(position))
+        {
+            var restored = await device.MoveCalibrationWheelAsync(position).ConfigureAwait(false);
+            if (!restored.IsSuccess) result = new(false, $"{result.ErrorMessage}；恢复原孔位失败：{restored.ErrorMessage}");
+        }
         // A failed second file, a failed save or a superseded load may have modified the native handle.
         if (previous != null)
         {
@@ -238,13 +276,21 @@ internal sealed class SpectrumCalibrationState(SpectrometerManager device)
                     if (loaded == previous)
                     {
                         loaded = null;
-                        if (!loading) status = $"原标定恢复失败：{restore.ErrorMessage}";
+                        if (!loading) notice = $"原标定恢复失败：{restore.ErrorMessage}";
                         device.NotifyCalibrationChanged();
                     }
                 }
                 result = new(false, $"{result.ErrorMessage}；恢复原标定失败：{restore.ErrorMessage}");
             }
             else result = new(false, $"{result.ErrorMessage}；已恢复上一组标定");
+        }
+        if (linkedWheel != null && (linkedWheel != device.FilterWheelController || !linkedWheel.IsConnected ||
+            (restorePosition.HasValue && linkedWheel.CurrentPosition != restorePosition)))
+        {
+            // A disconnected wheel normally allows operation without ND. A failed linked move
+            // cannot fall back to that mode with an unknown optical path.
+            lock (sync) loaded = null;
+            result = new(false, $"{result.ErrorMessage}；请确认滤色轮孔位后重新加载标定");
         }
         return Complete(request, result);
     }
@@ -259,10 +305,10 @@ internal sealed class SpectrumCalibrationState(SpectrometerManager device)
         loading = false;
         pending = null;
         device.LastOperationError = result.ErrorMessage;
-        status = result.IsSuccess ? $"标定已加载：{loaded!.GroupName}"
+        notice = result.IsSuccess ? null
             : loaded != null ? $"标定切换失败，保留原标定：{loaded.GroupName}（{result.ErrorMessage}）"
             : $"标定不可用：{result.ErrorMessage}";
-        if (!result.IsSuccess) log.Warn(status);
+        if (!result.IsSuccess) log.Warn(notice);
         device.NotifyCalibrationChanged();
         return result;
     }

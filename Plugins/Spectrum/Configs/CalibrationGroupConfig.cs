@@ -24,11 +24,17 @@ namespace Spectrum.Configs
         private string _MaguideFile = "Magiude.dat";
 
         /// <summary>
-        /// Filter wheel position (0-4) associated with this calibration group.
+        /// Zero-based filter wheel position associated with this calibration group.
         /// -1 means no association.
         /// </summary>
         public int FilterWheelPosition { get => _FilterWheelPosition; set { _FilterWheelPosition = value; OnPropertyChanged(); } }
         private int _FilterWheelPosition = -1;
+
+        // Existing calibration files only recorded the index of the single wheel.
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public Guid? FilterWheelId { get; set; }
+
+        internal bool MatchesWheel(FilterWheelConfig wheel) => FilterWheelId == null || FilterWheelId == wheel.Id;
     }
 
     /// <summary>
@@ -57,7 +63,8 @@ namespace Spectrum.Configs
                     GroupName = group.GroupName,
                     WavelengthFile = group.WavelengthFile,
                     MaguideFile = group.MaguideFile,
-                    FilterWheelPosition = group.FilterWheelPosition
+                    FilterWheelPosition = group.FilterWheelPosition,
+                    FilterWheelId = group.FilterWheelId
                 });
             }
             return clone;
@@ -174,12 +181,26 @@ namespace Spectrum.Configs
         }
 
         /// <summary>
-        /// Finds a calibration group associated with a specific filter wheel position (0-4).
+        /// Finds a calibration group associated with a specific filter wheel position.
         /// Returns the group if found, null otherwise.
         /// </summary>
         public CalibrationGroup? FindGroupForFilterWheelPosition(int position)
         {
             return Groups.FirstOrDefault(g => g.FilterWheelPosition == position);
+        }
+
+        internal CalibrationGroup? FindLinkedGroup(FilterWheelConfig wheel, int position)
+        {
+            if (!wheel.IsMappedPosition(position)) return null;
+            return Groups.FirstOrDefault(g => g.FilterWheelPosition == position && g.MatchesWheel(wheel));
+        }
+
+        internal CalibrationGroup? ResolveWheelGroup(FilterWheelConfig wheel, int position)
+        {
+            if (FindLinkedGroup(wheel, position) is { } linked) return linked;
+            if (!wheel.IsMappedPosition(position)) return null;
+            var byName = FindGroupForNDPosition(wheel.GetHoleName(position) ?? string.Empty);
+            return byName is { FilterWheelPosition: -1 } ? byName : null;
         }
 
         private static string SanitizeFolderName(string name)

@@ -2,6 +2,8 @@
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:cv="clr-namespace:cvColorVision;assembly=cvColorVision"
+        xmlns:hc="https://handyorg.github.io/handycontrol"
+        xmlns:themeControls="clr-namespace:ColorVision.Themes.Controls;assembly=ColorVision.Themes"
              xmlns:display="clr-namespace:Spectrum"
 
              xmlns:ScottPlot="clr-namespace:ScottPlot.WPF;assembly=ScottPlot.WPF"
@@ -71,11 +73,6 @@
                 <Setter Property="MinHeight" Value="28" />
                 <Setter Property="Padding" Value="10,4" />
             </Style>
-            <Style x:Key="SpectrumPrimaryButton" TargetType="Button" BasedOn="{StaticResource CV.Button.Primary}">
-                <Setter Property="MinWidth" Value="0" />
-                <Setter Property="MinHeight" Value="32" />
-                <Setter Property="Padding" Value="12,5" />
-            </Style>
         </ResourceDictionary>
     </Window.Resources>
     <Grid x:Name="Root">
@@ -123,194 +120,222 @@
                             <xcad:LayoutAnchorable x:Name="ControlPanelPane" Title="{x:Static properties:Resources.ControlPanel}" CanAutoHide="True" CanClose="False" CanFloat="True" ContentId="ControlPanel">
                                 <ScrollViewer Margin="2,0,2,2" HorizontalScrollBarVisibility="Disabled" VerticalScrollBarVisibility="Auto">
                                     <StackPanel>
+                                        <StackPanel.Resources>
+                                            <!-- As in LocalSpectrumWindow, keep each button's color on hover. -->
+                                            <Style TargetType="Button" BasedOn="{StaticResource ButtonDefault}">
+                                                <Setter Property="MinHeight" Value="28" />
+                                                <Setter Property="Padding" Value="8,3" />
+                                            </Style>
+                                        </StackPanel.Resources>
 
                                         <!--  ═══ 光谱仪连接 (Spectrometer Connection) ═══  -->
                                         <Expander x:Name="SpectrometerConnectionGroup" Header="{x:Static properties:Resources.SpectrometerConnection}" IsEnabled="False">
                                             <StackPanel x:Name="SpectrometerConnectionControls">
                                                 <StackPanel Visibility="{Binding IsConnected, Converter={StaticResource bool2VisibilityConverter1}}">
-                                                    <Button Margin="0,0,0,4" Click="GetSpectrometerSerialNumbers_Click" Content="{x:Static properties:Resources.GetDeviceList}" />
-                                                    <StackPanel Margin="0,0,0,4" Orientation="Horizontal">
-                                                        <ComboBox x:Name="ComboBoxSpectrometerType" Width="140" DisplayMemberPath="Value" SelectedValue="{Binding Config.SpectrometerType}" SelectedValuePath="Key" Style="{StaticResource ComboBox.Small}" />
-                                                        <CheckBox Margin="10,0,0,0" VerticalAlignment="Center" Content="{x:Static properties:Resources.SerialPortConnection}" IsChecked="{Binding Config.IsComPort}" />
-                                                    </StackPanel>
-                                                    <StackPanel Margin="0,0,0,4" Orientation="Horizontal" Visibility="{Binding Config.IsComPort, Converter={StaticResource bool2VisibilityConverter}}">
-                                                        <DockPanel>
-                                                            <TextBlock Width="40" VerticalAlignment="Center" Text="{x:Static properties:Resources.SerialPort}" />
-                                                            <ComboBox x:Name="ComboBoxPort" Width="80" IsEditable="True" Style="{StaticResource ComboBox.Small}" Text="{Binding Config.SzComName}" />
+                                                    <UniformGrid Columns="2" Margin="0,0,0,6">
+                                                        <ComboBox x:Name="ComboBoxSpectrometerType" Margin="0,0,4,0" DisplayMemberPath="Value" SelectedValue="{Binding Config.SpectrometerType}" SelectedValuePath="Key" Style="{StaticResource ComboBox.Small}" />
+                                                        <CheckBox Margin="4,0,0,0" VerticalAlignment="Center" Content="{x:Static properties:Resources.SerialPortConnection}" IsChecked="{Binding Config.IsComPort}" />
+                                                    </UniformGrid>
+                                                    <UniformGrid Columns="2" Margin="0,0,0,6" Visibility="{Binding Config.IsComPort, Converter={StaticResource bool2VisibilityConverter}}">
+                                                        <DockPanel Margin="0,0,4,0">
+                                                            <TextBlock Margin="0,0,4,0" Text="{x:Static properties:Resources.SerialPort}" />
+                                                            <ComboBox x:Name="ComboBoxPort" IsEditable="True" Style="{StaticResource ComboBox.Small}" Text="{Binding Config.SzComName}" />
                                                         </DockPanel>
-                                                        <DockPanel Margin="8,0,0,0">
-                                                            <TextBlock Width="45" VerticalAlignment="Center" Text="{x:Static properties:Resources.BaudRate}" />
-                                                            <ComboBox x:Name="ComboBoxSerial" Width="90" IsEditable="True" Style="{StaticResource ComboBox.Small}" Text="{Binding Config.BaudRate}" />
+                                                        <DockPanel Margin="4,0,0,0">
+                                                            <TextBlock Margin="0,0,4,0" Text="{x:Static properties:Resources.BaudRate}" />
+                                                            <ComboBox x:Name="ComboBoxSerial" IsEditable="True" Style="{StaticResource ComboBox.Small}" Text="{Binding Config.BaudRate}" />
                                                         </DockPanel>
-                                                    </StackPanel>
-                                                    <DockPanel Margin="0,0,0,4" Visibility="{Binding Config.IsGaolitongUsb, Converter={StaticResource bool2VisibilityConverter}}">
+                                                    </UniformGrid>
+                                                    <DockPanel Margin="0,0,0,6" Visibility="{Binding Config.IsGaolitongUsb, Converter={StaticResource bool2VisibilityConverter}}">
                                                         <TextBlock Margin="0,0,8,0" Text="{display:DisplayText Key='USB 序列号'}" />
                                                         <ComboBox x:Name="GaolitongUsbSerialNumberBox" IsEditable="True" IsTextSearchEnabled="False"
                                                                   Style="{StaticResource ComboBox.Small}"
                                                                   Text="{Binding Config.GaolitongUsbSerialNumber, UpdateSourceTrigger=PropertyChanged}" />
                                                     </DockPanel>
+                                                    <UniformGrid Columns="2">
+                                                        <Button Margin="0,0,4,0" MinHeight="32" Click="GetSpectrometerSerialNumbers_Click" Content="{x:Static properties:Resources.GetDeviceList}" />
+                                                        <Button Margin="4,0,0,0" MinHeight="32" Background="{DynamicResource PrimaryBrush}" Foreground="White" FontWeight="SemiBold"
+                                                                Click="Button_Click" Content="{x:Static properties:Resources.连接光谱仪}" />
+                                                    </UniformGrid>
                                                 </StackPanel>
-
-                                                <Grid Margin="0,4,0,0">
-                                                    <Button Style="{StaticResource SpectrumPrimaryButton}" Click="Button_Click" Content="{x:Static properties:Resources.连接光谱仪}" Visibility="{Binding IsConnected, Converter={StaticResource bool2VisibilityConverter1}}" />
-                                                    <Button Padding="12,4" Background="{DynamicResource DangerBrush}" Click="ButtonClose_Click" Content="{x:Static properties:Resources.断开光谱仪}" Foreground="White" Visibility="{Binding IsConnected, Converter={StaticResource bool2VisibilityConverter}}" />
-                                                </Grid>
+                                                <UniformGrid Columns="2" Visibility="{Binding IsConnected, Converter={StaticResource bool2VisibilityConverter}}">
+                                                    <TextBlock Margin="0,0,4,0" FontWeight="SemiBold" Text="{Binding HardwareModel}" TextTrimming="CharacterEllipsis" ToolTip="{Binding SerialNumber}" />
+                                                    <Button Margin="4,0,0,0" MinHeight="32" Background="{DynamicResource DangerBrush}" Foreground="White" FontWeight="SemiBold"
+                                                            Click="ButtonClose_Click" Content="{x:Static properties:Resources.断开光谱仪}" />
+                                                </UniformGrid>
                                             </StackPanel>
                                         </Expander>
 
                                         <!--  ═══ 标定文件 (Calibration Files) ═══  -->
                                         <Expander Header="{x:Static properties:Resources.CalibrationFiles}">
                                             <StackPanel x:Name="CalibrationFileControls">
-                                                <DockPanel Margin="0,0,0,6">
-                                                    <Button Margin="4,0,0,0" Padding="8,2" Click="OpenCalibrationGroupWindow_Click" Content="{x:Static properties:Resources.Manage}" DockPanel.Dock="Right" ToolTip="{x:Static properties:Resources.OpenCalibrationGroupTooltip}" />
-                                                    <Button Margin="4,0,0,0" Padding="8,2" Command="{Binding ApplyActiveGroupCommand}" Content="{x:Static properties:Resources.LoadGroup}" DockPanel.Dock="Right" ToolTip="{x:Static properties:Resources.ApplyCalibrationGroupTooltip}" Visibility="{Binding IsConnected, Converter={StaticResource bool2VisibilityConverter}}" />
-                                                    <TextBlock Width="60" Text="{x:Static properties:Resources.CurrentGroup}" />
-                                                    <ComboBox ItemsSource="{Binding CalibrationGroupNames}" SelectedItem="{Binding ActiveCalibrationGroupName, Mode=TwoWay}" Style="{StaticResource ComboBox.Small}" />
-                                                </DockPanel>
-                                                <DockPanel Margin="0,0,0,4">
-                                                    <Button Margin="5,0,0,0" Click="ReloadCalibrationFiles_Click" Content="{x:Static properties:Resources.Load}" DockPanel.Dock="Right" Style="{StaticResource ButtonDefault.Small}" Visibility="{Binding IsConnected, Converter={StaticResource bool2VisibilityConverter}}" />
-                                                    <TextBlock MinWidth="60" Text="{x:Static properties:Resources.WavelengthCalibration}" />
-                                                    <TextBox IsReadOnly="True" Style="{StaticResource TextBox.Small}" Text="{Binding WavelengthFile}" ToolTip="{Binding WavelengthFile}" />
-                                                </DockPanel>
-                                                <DockPanel>
-                                                    <Button Margin="5,0,0,0" Click="ReloadCalibrationFiles_Click" Content="{x:Static properties:Resources.Load}" DockPanel.Dock="Right" Style="{StaticResource ButtonDefault.Small}" Visibility="{Binding IsConnected, Converter={StaticResource bool2VisibilityConverter}}" />
-                                                    <TextBlock MinWidth="60" Text="{x:Static properties:Resources.MagnitudeCalibration}" />
-                                                    <TextBox IsReadOnly="True" Style="{StaticResource TextBox.Small}" Text="{Binding MaguideFile}" ToolTip="{Binding MaguideFile}" />
-                                                </DockPanel>
-                                                <TextBlock Margin="0,5,0,0" FontSize="11" Text="{Binding CalibrationStatus}" TextWrapping="Wrap" ToolTip="{Binding CalibrationStatus}">
-                                                    <TextBlock.Style>
-                                                        <Style TargetType="TextBlock">
-                                                            <Setter Property="Foreground" Value="{DynamicResource WarningBrush}" />
-                                                            <Style.Triggers>
-                                                                <DataTrigger Binding="{Binding IsCalibrationReady}" Value="True">
-                                                                    <Setter Property="Foreground" Value="{DynamicResource SuccessBrush}" />
-                                                                </DataTrigger>
-                                                            </Style.Triggers>
-                                                        </Style>
-                                                    </TextBlock.Style>
-                                                </TextBlock>
-                                            </StackPanel>
-                                        </Expander>
-
-                                        <!--  ═══ 测量参数 (Measurement Parameters) ═══  -->
-                                        <Expander Header="{x:Static properties:Resources.MeasurementParameters}" IsEnabled="{Binding IsCalibrationReady}" Visibility="{Binding IsConnected, Converter={StaticResource bool2VisibilityConverter}}">
-                                            <StackPanel x:Name="MeasurementParameterControls">
-                                                <WrapPanel Margin="0,0,0,6">
-                                                    <TextBlock Width="110" Text="{x:Static properties:Resources.IntegrationTimeMs}" />
-                                                    <TextBox x:Name="IntegrationTimeBox" Width="90" VerticalAlignment="Center" Style="{StaticResource TextBox.Small}" Text="{Binding IntTime}" TextWrapping="Wrap" />
-                                                    <Button Width="28" Height="28" Margin="4,0,4,0" HorizontalAlignment="Left" Click="EditMeasurementDataConfig_Click"
-                                                            Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"
-                                                            ToolTip="{x:Static properties:Resources.MeasurementParameters}">
-                                                        <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"/>
-                                                    </Button>
-                                                    <Button x:Name="ButtonAutoInt" Padding="10,4" Background="{DynamicResource WarningBrush}" Click="AutoIntTime_Click" Content="{x:Static properties:Resources.自动积分}" Foreground="White" />
-                                                </WrapPanel>
-                                                <StackPanel Orientation="Horizontal">
-                                                    <TextBlock Width="110" Text="{x:Static properties:Resources.平均次数}" />
-                                                    <TextBox x:Name="AverageCountBox" Width="90" VerticalAlignment="Center" Style="{StaticResource TextBox.Small}" Text="{Binding Average}" TextWrapping="Wrap" />
-                                                </StackPanel>
-                                            </StackPanel>
-                                        </Expander>
-
-                                        <!--  ═══ 测试 (Test & Calibration) ═══  -->
-                                        <Expander Header="{x:Static properties:Resources.TestSection}" Visibility="{Binding IsConnected, Converter={StaticResource bool2VisibilityConverter}}">
-                                            <StackPanel x:Name="MeasurementControls">
-                                                <TextBlock Margin="0,0,0,4" FontWeight="SemiBold" Text="{x:Static properties:Resources.ZeroCalibration}" />
-                                                <StackPanel Margin="0,0,0,6" Orientation="Horizontal">
-                                                    <Button x:Name="button3" Margin="0,0,4,0" Padding="10,4" Background="{DynamicResource WarningBrush}" Click="Button3_Click" Content="{x:Static properties:Resources.单次校零}" Foreground="White" />
-                                                    <Button Width="28" Height="28" Margin="4,0,0,0" HorizontalAlignment="Left" Click="EditAutodarkParam_Click"
-                                                            Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"
-                                                            ToolTip="{x:Static properties:Resources.AutoDarkControlMode}">
-                                                        <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"/>
-                                                    </Button>
-                                                </StackPanel>
-                                                <DockPanel Margin="0,0,0,6">
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <CheckBox Margin="0,0,8,0" Content="{x:Static properties:Resources.自动积分}" IsChecked="{Binding EnableAutoIntegration}" />
-                                                        <CheckBox Margin="0,0,8,0" Content="{x:Static properties:Resources.自适应校零}" IsChecked="{Binding EnableAdaptiveAutoDark}"
-                                                                  ToolTip="{x:Static properties:Resources.AdaptiveAutoDarkToolTip}" />
-                                                        <CheckBox Margin="0,0,8,0" Content="{x:Static properties:Resources.AutoZeroCalibration}" IsChecked="{Binding EnableAutodark}" />
-                                                    </StackPanel>
-                                                </DockPanel>
-
-                                                <Separator Margin="0,2,0,6" />
-
-                                                <TextBlock Margin="0,0,0,4" FontWeight="SemiBold" Text="{x:Static properties:Resources.单次测试}" />
-                                                <Grid x:Name="SingleMeasurementHost">
-                                                    <Button x:Name="button5" Margin="0,0,0,8" Padding="10,6" HorizontalAlignment="Stretch" Background="{DynamicResource PrimaryBrush}" Click="Button5_Click" Content="{x:Static properties:Resources.单次测试}" FontWeight="SemiBold" Foreground="White" IsEnabled="{Binding IsCalibrationReady}" />
-                                                </Grid>
-
-                                                <TextBlock Margin="0,0,0,4" FontWeight="SemiBold" Text="{x:Static properties:Resources.连续测试}" />
-                                                <Grid Margin="0,0,0,6">
+                                                <Grid>
                                                     <Grid.ColumnDefinitions>
-                                                        <ColumnDefinition Width="Auto" />
-                                                        <ColumnDefinition Width="*" />
                                                         <ColumnDefinition Width="Auto" />
                                                         <ColumnDefinition Width="*" />
                                                     </Grid.ColumnDefinitions>
                                                     <Grid.RowDefinitions>
-                                                        <RowDefinition />
-                                                        <RowDefinition />
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="Auto" />
+                                                        <RowDefinition Height="Auto" />
                                                     </Grid.RowDefinitions>
-                                                    <TextBlock Grid.Row="0" Grid.Column="0" Margin="0,0,6,4" Text="{x:Static properties:Resources.IntervalMs}" />
-                                                    <TextBox Grid.Row="0" Grid.Column="1" Margin="0,0,8,4" VerticalAlignment="Center" Style="{StaticResource TextBox.Small}" Text="{Binding MeasurementInterval}" TextWrapping="Wrap" />
-                                                    <TextBlock Grid.Row="0" Grid.Column="2" Margin="0,0,6,4" Text="{x:Static properties:Resources.MeasurementCount}" />
-                                                    <TextBox Grid.Row="0" Grid.Column="3" Margin="0,0,0,4" VerticalAlignment="Center" Style="{StaticResource TextBox.Small}" Text="{Binding MeasurementNum}" TextWrapping="Wrap" />
-                                                    <TextBlock Grid.Row="1" Grid.Column="0" Margin="0,0,6,0" Text="{x:Static properties:Resources.Progress}" />
-                                                    <StackPanel Grid.Row="1" Grid.Column="1" Grid.ColumnSpan="3" VerticalAlignment="Center" Orientation="Horizontal">
-                                                        <TextBlock FontWeight="SemiBold" Foreground="{DynamicResource PrimaryBrush}" Text="{Binding LoopMeasureNum}" />
-                                                        <TextBlock Text=" / " />
-                                                        <TextBlock Text="{Binding MeasurementNum}" />
-                                                    </StackPanel>
+                                                    <TextBlock Margin="0,0,6,4" Text="{x:Static properties:Resources.CurrentGroup}" />
+                                                    <DockPanel Grid.Column="1" Margin="0,0,0,4">
+                                                        <Button Margin="4,0,0,0" Padding="6,2" Click="OpenCalibrationGroupWindow_Click" Content="{x:Static properties:Resources.Manage}" DockPanel.Dock="Right" ToolTip="{x:Static properties:Resources.OpenCalibrationGroupTooltip}" />
+                                                        <Button Margin="4,0,0,0" Padding="6,2" Command="{Binding ApplyActiveGroupCommand}" Content="{x:Static properties:Resources.LoadGroup}" DockPanel.Dock="Right" ToolTip="{x:Static properties:Resources.ApplyCalibrationGroupTooltip}" Visibility="{Binding IsConnected, Converter={StaticResource bool2VisibilityConverter}}" />
+                                                        <ComboBox ItemsSource="{Binding CalibrationGroupNames}" SelectedItem="{Binding ActiveCalibrationGroupName, Mode=TwoWay}" Style="{StaticResource ComboBox.Small}" ToolTip="{Binding ActiveCalibrationGroupName}" />
+                                                    </DockPanel>
+                                                    <TextBlock Grid.Row="1" Margin="0,0,6,4" Text="{x:Static properties:Resources.WavelengthCalibration}" />
+                                                    <DockPanel Grid.Row="1" Grid.Column="1" Margin="0,0,0,4">
+                                                        <Button Margin="4,0,0,0" Height="28" Click="ReloadCalibrationFiles_Click" Content="{x:Static properties:Resources.Load}" DockPanel.Dock="Right" Style="{StaticResource ButtonDefault.Small}" Visibility="{Binding IsConnected, Converter={StaticResource bool2VisibilityConverter}}" />
+                                                        <themeControls:FilePathTextBox Height="28" hc:InfoElement.ContentHeight="28" MinWidth="0" IsReadOnly="True"
+                                                                                       Style="{DynamicResource CV.FilePathTextBox.Small}" Text="{Binding WavelengthFile, Mode=OneWay}" />
+                                                    </DockPanel>
+                                                    <TextBlock Grid.Row="2" Margin="0,0,6,0" Text="{x:Static properties:Resources.MagnitudeCalibration}" />
+                                                    <DockPanel Grid.Row="2" Grid.Column="1">
+                                                        <Button Margin="4,0,0,0" Height="28" Click="ReloadCalibrationFiles_Click" Content="{x:Static properties:Resources.Load}" DockPanel.Dock="Right" Style="{StaticResource ButtonDefault.Small}" Visibility="{Binding IsConnected, Converter={StaticResource bool2VisibilityConverter}}" />
+                                                        <themeControls:FilePathTextBox Height="28" hc:InfoElement.ContentHeight="28" MinWidth="0" IsReadOnly="True"
+                                                                                       Style="{DynamicResource CV.FilePathTextBox.Small}" Text="{Binding MaguideFile, Mode=OneWay}" />
+                                                    </DockPanel>
                                                 </Grid>
-                                                <ProgressBar x:Name="ContinuousProgressBar" Height="15" Margin="0,4,0,4" Foreground="{DynamicResource PrimaryBrush}" Maximum="100" Minimum="0" Value="0" />
-                                                <StackPanel x:Name="TimeEstimationPanel" Margin="0,0,0,4" Orientation="Horizontal" Visibility="Collapsed">
-                                                    <TextBlock FontSize="11" Text="{x:Static properties:Resources.Elapsed}" />
-                                                    <TextBlock x:Name="ElapsedTimeText" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryBrush}" Text="--:--" />
-                                                    <TextBlock FontSize="11" Text="{x:Static properties:Resources.Remaining}" />
-                                                    <TextBlock x:Name="RemainingTimeText" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource WarningBrush}" Text="--:--" />
-                                                </StackPanel>
-
-                                                <Grid Margin="0,2,0,0" Visibility="{Binding IsConnected, Converter={StaticResource bool2VisibilityConverter}}">
-                                                    <Button x:Name="button6" Padding="10,6" HorizontalAlignment="Stretch" Background="{DynamicResource SuccessBrush}" Click="Button6_Click" Content="{x:Static properties:Resources.连续测试}" FontWeight="SemiBold" Foreground="White" IsEnabled="{Binding IsCalibrationReady}" />
-                                                    <Button x:Name="button7" Padding="10,6" HorizontalAlignment="Stretch" Background="{DynamicResource DangerBrush}" Click="Button7_Click" Content="{x:Static properties:Resources.停止}" FontWeight="SemiBold" Foreground="White" Visibility="Collapsed" />
-                                                </Grid>
+                                                <TextBlock Style="{StaticResource DeviceErrorTextStyle}" Foreground="{DynamicResource WarningBrush}"
+                                                           Text="{Binding CalibrationNotice}" ToolTip="{Binding CalibrationNotice}" />
                                             </StackPanel>
                                         </Expander>
 
-                                        <!--  ═══ 快门控制 (Shutter) ═══  -->
-                                        <Expander Header="{x:Static properties:Resources.Shutter}">
+                                        <!--  ═══ 测量参数、测试与光路 ═══  -->
+                                        <Expander Header="{x:Static properties:Resources.MeasurementParameters}">
                                             <StackPanel>
-                                                <!--  Not connected: show connect button + gear  -->
-                                                <StackPanel x:Name="ShutterConnectionControls" Visibility="{Binding ShutterController.IsConnected, Converter={StaticResource bool2VisibilityConverter1}}">
-                                                    <StackPanel Margin="0,0,0,4" Orientation="Horizontal">
-                                                        <Button Padding="10,4" Background="{DynamicResource PrimaryBrush}" Command="{Binding ShutterController.ConnectCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Content="{x:Static properties:Resources.Connect}" Foreground="White" />
-                                                        <Button Width="28" Height="28" Margin="4,0,0,0" HorizontalAlignment="Left" Click="EditShutterConfig_Click"
-                                                                Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"
-                                                                ToolTip="{x:Static properties:Resources.Shutter}">
-                                                            <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"/>
-                                                        </Button>
+                                                <StackPanel x:Name="MeasurementControls" Visibility="{Binding IsConnected, Converter={StaticResource bool2VisibilityConverter}}">
+                                                    <Grid Margin="0,0,0,6" IsEnabled="{Binding IsCalibrationReady}">
+                                                        <Grid.ColumnDefinitions>
+                                                            <ColumnDefinition Width="0.9*" MaxWidth="96" />
+                                                            <ColumnDefinition Width="*" />
+                                                            <ColumnDefinition Width="Auto" />
+                                                        </Grid.ColumnDefinitions>
+                                                        <Grid.RowDefinitions>
+                                                            <RowDefinition />
+                                                            <RowDefinition />
+                                                        </Grid.RowDefinitions>
+                                                        <TextBlock Margin="0,0,4,5" TextWrapping="Wrap" Text="{x:Static properties:Resources.IntegrationTimeMs}" />
+                                                        <TextBox x:Name="IntegrationTimeBox" Grid.Column="1" Margin="0,0,0,5" Style="{StaticResource TextBox.Small}" Text="{Binding IntTime}" />
+                                                        <DockPanel Grid.Column="2" Margin="8,0,0,5">
+                                                            <Button DockPanel.Dock="Right" Margin="4,0,0,0" Click="EditMeasurementDataConfig_Click"
+                                                                    Style="{DynamicResource CV.Button.SettingsIcon}" ToolTip="{x:Static properties:Resources.MeasurementParameters}" />
+                                                            <Button x:Name="ButtonAutoInt" Click="AutoIntTime_Click" Content="{x:Static properties:Resources.自动积分}" />
+                                                        </DockPanel>
+                                                        <TextBlock Grid.Row="1" Margin="0,0,10,0" Text="{x:Static properties:Resources.平均次数}" />
+                                                        <TextBox x:Name="AverageCountBox" Grid.Row="1" Grid.Column="1" Style="{StaticResource TextBox.Small}" Text="{Binding Average}" />
+                                                        <CheckBox Grid.Row="1" Grid.Column="2" Margin="8,0,0,0" VerticalAlignment="Center"
+                                                                  Content="{display:DisplayText Key='测量前自动积分'}" IsChecked="{Binding EnableAutoIntegration}" />
+                                                    </Grid>
+                                                    <UniformGrid Columns="2" Margin="0,0,0,6">
+                                                        <DockPanel Margin="0,0,4,0">
+                                                            <TextBlock Margin="0,0,6,0" Text="{x:Static properties:Resources.IntervalMs}" TextWrapping="Wrap" />
+                                                            <TextBox Style="{StaticResource TextBox.Small}" Text="{Binding MeasurementInterval}" />
+                                                        </DockPanel>
+                                                        <DockPanel Margin="4,0,0,0">
+                                                            <TextBlock Margin="0,0,6,0" Text="{x:Static properties:Resources.MeasurementCount}" TextWrapping="Wrap" />
+                                                            <TextBox Style="{StaticResource TextBox.Small}" Text="{Binding MeasurementNum}" />
+                                                        </DockPanel>
+                                                    </UniformGrid>
+                                                    <UniformGrid Columns="2">
+                                                        <Grid x:Name="SingleMeasurementHost" Margin="0,0,4,0">
+                                                            <Button x:Name="button5" MinHeight="32" Background="{DynamicResource PrimaryBrush}" Foreground="White" FontWeight="SemiBold"
+                                                                    Click="Button5_Click" Content="{x:Static properties:Resources.单次测试}" IsEnabled="{Binding IsCalibrationReady}" />
+                                                        </Grid>
+                                                        <Grid Margin="4,0,0,0">
+                                                            <Button x:Name="button6" MinHeight="32" Background="{DynamicResource SuccessBrush}" Foreground="White" FontWeight="SemiBold"
+                                                                    Click="Button6_Click" Content="{x:Static properties:Resources.连续测试}" IsEnabled="{Binding IsCalibrationReady}" />
+                                                            <Button x:Name="button7" MinHeight="32" Background="{DynamicResource DangerBrush}" Foreground="White" FontWeight="SemiBold"
+                                                                    Click="Button7_Click" Content="{x:Static properties:Resources.停止}" Visibility="Collapsed" />
+                                                        </Grid>
+                                                    </UniformGrid>
+                                                    <StackPanel x:Name="TimeEstimationPanel" Margin="0,6,0,0" Visibility="Collapsed">
+                                                        <DockPanel>
+                                                            <TextBlock Text="{x:Static properties:Resources.Progress}" />
+                                                            <TextBlock Margin="6,0,0,0" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryBrush}" Text="{Binding LoopMeasureNum}" />
+                                                            <TextBlock Text=" / " />
+                                                            <TextBlock Text="{Binding MeasurementNum}" />
+                                                            <ProgressBar x:Name="ContinuousProgressBar" Height="12" Margin="8,0,0,0" Foreground="{DynamicResource PrimaryBrush}" Maximum="100" Minimum="0" Value="0" />
+                                                        </DockPanel>
+                                                        <WrapPanel Margin="0,4,0,0">
+                                                            <TextBlock FontSize="11" Text="{x:Static properties:Resources.Elapsed}" />
+                                                            <TextBlock x:Name="ElapsedTimeText" Margin="4,0,10,0" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryBrush}" Text="--:--" />
+                                                            <TextBlock FontSize="11" Text="{x:Static properties:Resources.Remaining}" />
+                                                            <TextBlock x:Name="RemainingTimeText" Margin="4,0,0,0" FontSize="11" FontWeight="SemiBold" Foreground="{DynamicResource WarningBrush}" Text="--:--" />
+                                                        </WrapPanel>
                                                     </StackPanel>
+                                                    <Separator Margin="0,8" />
+                                                    <StackPanel x:Name="DarkCalibrationControls">
+                                                        <StackPanel.Style>
+                                                            <Style TargetType="StackPanel">
+                                                                <Style.Triggers>
+                                                                    <DataTrigger Binding="{Binding FilterWheelController.IsBusy}" Value="True">
+                                                                        <Setter Property="IsEnabled" Value="False" />
+                                                                    </DataTrigger>
+                                                                    <DataTrigger Binding="{Binding ShutterController.IsBusy}" Value="True">
+                                                                        <Setter Property="IsEnabled" Value="False" />
+                                                                    </DataTrigger>
+                                                                </Style.Triggers>
+                                                            </Style>
+                                                        </StackPanel.Style>
+                                                        <UniformGrid Columns="2">
+                                                            <Button Margin="0,0,4,0" Click="Button3_Click" Content="{x:Static properties:Resources.单次校零}" />
+                                                            <Button Margin="4,0,0,0" Click="Button4_Click_1" Content="{x:Static properties:Resources.自适应校零}" />
+                                                        </UniformGrid>
+                                                        <DockPanel Margin="0,4,0,0">
+                                                            <Button DockPanel.Dock="Right" Margin="4,0,0,0" Click="EditAutodarkParam_Click"
+                                                                    Style="{DynamicResource CV.Button.SettingsIcon}" ToolTip="{x:Static properties:Resources.AutoDarkControlMode}" />
+                                                            <WrapPanel VerticalAlignment="Center">
+                                                                <CheckBox Margin="0,0,12,0" Content="{x:Static properties:Resources.AutoZeroCalibration}" IsChecked="{Binding EnableAutodark}" />
+                                                                <CheckBox Content="{display:DisplayText Key='使用自适应暗表'}" IsChecked="{Binding EnableAdaptiveAutoDark}"
+                                                                          ToolTip="{x:Static properties:Resources.AdaptiveAutoDarkToolTip}" />
+                                                            </WrapPanel>
+                                                        </DockPanel>
+                                                        <DockPanel Margin="0,4,0,0">
+                                                            <CheckBox VerticalAlignment="Center" Content="{display:DisplayText Key='使用滤色轮校零'}" IsChecked="{Binding AutodarkParam.UseFilterWheel}" />
+                                                            <DockPanel Margin="8,0,0,0" Visibility="{Binding AutodarkParam.UseFilterWheel, Converter={StaticResource bool2VisibilityConverter}}">
+                                                                <TextBlock Margin="0,0,4,0" Text="{display:DisplayText Key='遮光孔位'}" />
+                                                                <ComboBox Style="{StaticResource ComboBox.Small}" ItemsSource="{Binding FilterWheelConfig.MappedPositions, NotifyOnTargetUpdated=True}"
+                                                                          TargetUpdated="DarkPositionsUpdated"
+                                                                          SelectedValuePath="Key" DisplayMemberPath="Value" SelectedValue="{Binding AutodarkParam.FilterWheelDarkPosition, Mode=TwoWay}"
+                                                                          AutomationProperties.Name="{x:Static properties:Resources.FilterWheelDarkPosition}" />
+                                                            </DockPanel>
+                                                        </DockPanel>
+                                                    </StackPanel>
+                                                    <Separator Margin="0,8" />
                                                 </StackPanel>
 
-                                                <!--  Connected: show status + disconnect + open/close  -->
-                                                <StackPanel x:Name="ShutterActionControls" Visibility="{Binding ShutterController.IsConnected, Converter={StaticResource bool2VisibilityConverter}}">
-                                                    <StackPanel Orientation="Horizontal">
-                                                        <Button Margin="0,0,4,0" Padding="8,2" Background="{DynamicResource DangerBrush}" Command="{Binding ShutterController.DisconnectCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Content="{x:Static properties:Resources.Disconnect}" Foreground="White" />
-                                                        <Button Margin="0,0,4,0" Padding="8,2" Command="{Binding ShutterController.BlockLightCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Content="{display:DisplayText Key='遮光'}" />
-                                                        <Button Margin="0,0,4,0" Padding="8,2" Command="{Binding ShutterController.TransmitLightCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Content="{display:DisplayText Key='通光'}" />
-                                                    </StackPanel>
+                                                <!-- Keep auxiliary devices available before connection and calibration. -->
+                                                <StackPanel Background="Transparent">
+                                                    <StackPanel.ContextMenu>
+                                                        <ContextMenu Opened="ShutterMenu_Opened">
+                                                            <MenuItem x:Name="CheckShutterMenuItem" Header="{display:DisplayText Key='快门方向检测'}" Click="CheckShutter_Click" />
+                                                        </ContextMenu>
+                                                    </StackPanel.ContextMenu>
+                                                    <DockPanel x:Name="ShutterConnectionControls">
+                                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding ShutterController.IsConnected, Converter={StaticResource bool2VisibilityConverter1}}">
+                                                            <Button Command="{Binding ShutterController.ConnectCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Content="{x:Static properties:Resources.Connect}" />
+                                                            <Button Margin="4,0,0,0" Click="EditShutterConfig_Click" Style="{DynamicResource CV.Button.SettingsIcon}" ToolTip="{x:Static properties:Resources.Shutter}" />
+                                                        </StackPanel>
+                                                        <Button DockPanel.Dock="Right" Command="{Binding ShutterController.DisconnectCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}"
+                                                                Content="{x:Static properties:Resources.Disconnect}" Visibility="{Binding ShutterController.IsConnected, Converter={StaticResource bool2VisibilityConverter}}" />
+                                                        <TextBlock FontWeight="SemiBold" Text="{x:Static properties:Resources.Shutter}" />
+                                                        <TextBlock x:Name="ShutterState" Margin="10,0,4,0" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryBrush}" TextWrapping="Wrap"
+                                                                   ToolTip="{display:DisplayText Key='显示最近确认的快门状态。右键可检测快门方向。'}" />
+                                                    </DockPanel>
+                                                    <UniformGrid x:Name="ShutterActionControls" Columns="2" Margin="0,6,0,0" Visibility="{Binding ShutterController.IsConnected, Converter={StaticResource bool2VisibilityConverter}}">
+                                                        <Button Margin="0,0,4,0" Command="{Binding ShutterController.BlockLightCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Content="{display:DisplayText Key='遮光'}" />
+                                                        <Button Margin="4,0,0,0" Command="{Binding ShutterController.TransmitLightCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Content="{display:DisplayText Key='通光'}" />
+                                                    </UniformGrid>
                                                 </StackPanel>
-                                                <WrapPanel x:Name="ShutterDirectionControls" Margin="0,6,0,0">
-                                                    <CheckBox x:Name="ReverseShutterCheckBox" Margin="0,0,12,0" VerticalAlignment="Center"
-                                                              Content="{display:DisplayText Key='反接'}" Click="ReverseShutter_Click"
-                                                              IsChecked="{Binding ShutterController.Config.ReverseShutter, Mode=TwoWay, UpdateSourceTrigger=Explicit}"
-                                                              ToolTip="{display:DisplayText Key='对调遮光和通光指令。更改后请复测并重新校零。'}" />
-                                                    <Button x:Name="CheckShutterButton" Padding="10,4" Click="CheckShutter_Click" IsEnabled="False"
-                                                            Content="{display:DisplayText Key='快门方向检测'}" />
-                                                </WrapPanel>
-                                                <StackPanel x:Name="ShutterCheckPanel" Margin="0,6,0,0">
-                                                    <TextBlock x:Name="ShutterCheckHeading" FontWeight="SemiBold" TextWrapping="Wrap" Visibility="Collapsed" />
+                                                <StackPanel x:Name="ShutterCheckPanel" Visibility="Collapsed" Margin="0,6,0,0">
+                                                    <DockPanel>
+                                                        <Button x:Name="StopShutterCheckButton" DockPanel.Dock="Right" Margin="4,0,0,0" Visibility="Collapsed"
+                                                                Content="{display:DisplayText Key='停止检测'}" Click="CheckShutter_Click" />
+                                                        <TextBlock x:Name="ShutterCheckHeading" FontWeight="SemiBold" TextWrapping="Wrap" Visibility="Collapsed" />
+                                                    </DockPanel>
                                                     <StackPanel x:Name="ShutterReadings" Margin="0,4,0,4" Visibility="Collapsed">
                                                         <TextBlock x:Name="ShutterCheckTiming" TextWrapping="Wrap" />
                                                         <TextBlock Text="{display:DisplayText Key='原始峰值（满量程占比）'}" TextWrapping="Wrap" />
@@ -332,54 +357,33 @@
                                                     <TextBlock x:Name="ShutterCheckAdvice" TextWrapping="Wrap" />
                                                 </StackPanel>
                                                 <TextBlock Style="{StaticResource DeviceErrorTextStyle}" Text="{Binding ShutterController.LastErrorMessage}" />
-                                            </StackPanel>
-                                        </Expander>
 
-                                        <!--  ═══ 滤色轮 (Filter Wheel) ═══  -->
-                                        <Expander Header="{x:Static properties:Resources.FilterWheel}">
-                                            <StackPanel x:Name="FilterWheelControls">
-                                                <!--  Connection controls (visible when NOT connected)  -->
-                                                <StackPanel Visibility="{Binding FilterWheelController.IsConnected, Converter={StaticResource bool2VisibilityConverter1}}">
-                                                    <StackPanel Margin="0,0,0,4" Orientation="Horizontal">
-                                                        <Button Padding="10,4" Background="{DynamicResource PrimaryBrush}" Command="{Binding FilterWheelController.ConnectCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Content="{x:Static properties:Resources.Connect}" Foreground="White" />
-                                                        <Button Width="28" Height="28" Margin="4,0,0,0" HorizontalAlignment="Left" Click="EditFilterWheelConfig_Click"
-                                                                Style="{DynamicResource CV.Button.SettingsIcon}" ContentTemplate="{x:Null}"
-                                                                ToolTip="{x:Static properties:Resources.FilterWheel}">
-                                                            <TextBlock Text="&#xE713;" Style="{DynamicResource CV.Text.WorkspaceIcon}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" FontSize="12"/>
+                                                <Separator Margin="0,8" />
+                                                <StackPanel x:Name="FilterWheelControls">
+                                                    <DockPanel>
+                                                        <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Visibility="{Binding FilterWheelController.IsConnected, Converter={StaticResource bool2VisibilityConverter1}}">
+                                                            <Button Command="{Binding FilterWheelController.ConnectCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Content="{x:Static properties:Resources.Connect}" />
+                                                            <Button Margin="4,0,0,0" Click="EditFilterWheelConfig_Click" Style="{DynamicResource CV.Button.SettingsIcon}" ToolTip="{x:Static properties:Resources.FilterWheel}" />
+                                                        </StackPanel>
+                                                        <Button DockPanel.Dock="Right" Command="{Binding FilterWheelController.DisconnectCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}"
+                                                                Content="{x:Static properties:Resources.Disconnect}" Visibility="{Binding FilterWheelController.IsConnected, Converter={StaticResource bool2VisibilityConverter}}" />
+                                                        <Button DockPanel.Dock="Right" Margin="4,0,6,0" Width="28" Padding="2" Command="{Binding FilterWheelController.QueryPositionCommand}"
+                                                                CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Visibility="{Binding FilterWheelController.IsConnected, Converter={StaticResource bool2VisibilityConverter}}"
+                                                                ToolTip="{display:DisplayText Key='刷新'}" AutomationProperties.Name="{display:DisplayText Key='刷新'}">
+                                                            <TextBlock Text="&#xE72C;" FontFamily="Segoe MDL2 Assets" FontSize="13" />
                                                         </Button>
-                                                    </StackPanel>
+                                                        <TextBlock FontWeight="SemiBold" MaxWidth="118" TextTrimming="CharacterEllipsis" Text="{Binding FilterWheelConfig.Name}"
+                                                                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" />
+                                                        <TextBlock Margin="10,0,0,0" FontWeight="SemiBold" FontSize="15" Foreground="{DynamicResource PrimaryBrush}"
+                                                                   Text="{Binding FilterWheelController.CurrentPositionName}" TextTrimming="CharacterEllipsis"
+                                                                   Visibility="{Binding FilterWheelController.IsConnected, Converter={StaticResource bool2VisibilityConverter}}"
+                                                                   ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.Name="{x:Static properties:Resources.CurrentPosition}" />
+                                                    </DockPanel>
+                                                    <local:FilterWheelPicker x:Name="WheelPicker" Margin="0,6,0,0" Positions="{Binding FilterWheelConfig.MappedPositions}"
+                                                                             CurrentPosition="{Binding FilterWheelController.CurrentPosition}" MovingTo="{Binding FilterWheelController.MovingTo}"
+                                                                             Visibility="{Binding FilterWheelController.IsConnected, Converter={StaticResource bool2VisibilityConverter}}" />
+                                                    <TextBlock Style="{StaticResource DeviceErrorTextStyle}" Text="{Binding FilterWheelController.LastErrorMessage}" />
                                                 </StackPanel>
-
-                                                <!--  Connected state controls  -->
-                                                <StackPanel Visibility="{Binding FilterWheelController.IsConnected, Converter={StaticResource bool2VisibilityConverter}}">
-                                                    <StackPanel Margin="0,0,0,4" Orientation="Horizontal">
-                                                        <TextBlock VerticalAlignment="Center" Text="{x:Static properties:Resources.CurrentPosition}" />
-                                                        <TextBlock Margin="4,0,8,0" VerticalAlignment="Center" FontWeight="SemiBold" Foreground="{DynamicResource PrimaryBrush}" Text="{Binding FilterWheelController.CurrentPositionName}" />
-                                                        <Button Margin="0,0,4,0" Padding="8,2" Command="{Binding FilterWheelController.QueryPositionCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Content="{x:Static properties:Resources.Query}" />
-                                                        <Button Padding="8,2" Background="{DynamicResource DangerBrush}" Command="{Binding FilterWheelController.DisconnectCommand}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Content="{x:Static properties:Resources.Disconnect}" Foreground="White" />
-                                                    </StackPanel>
-
-                                                    <!--  Position buttons  -->
-                                                    <TextBlock Margin="0,2,0,2" Text="{x:Static properties:Resources.SwitchPosition}" />
-                                                    <ItemsControl ItemsSource="{Binding FilterWheelConfig.HoleMapping}">
-                                                        <ItemsControl.ItemsPanel>
-                                                            <ItemsPanelTemplate>
-                                                                <WrapPanel Orientation="Horizontal" />
-                                                            </ItemsPanelTemplate>
-                                                        </ItemsControl.ItemsPanel>
-                                                        <ItemsControl.ItemTemplate>
-                                                            <DataTemplate>
-                                                                <Button Margin="0,0,4,4" Padding="10,4" Command="{Binding DataContext.FilterWheelController.SetPositionCommand, RelativeSource={RelativeSource AncestorType=Window}}" CommandParameter="{Binding RelativeSource={RelativeSource Self}}" Tag="{Binding HoleIndex}">
-                                                                    <StackPanel Orientation="Horizontal">
-                                                                        <TextBlock Text="{Binding HoleIndex, StringFormat='{}{0}: '}" />
-                                                                        <TextBlock Text="{Binding HoleName}" />
-                                                                    </StackPanel>
-                                                                </Button>
-                                                            </DataTemplate>
-                                                        </ItemsControl.ItemTemplate>
-                                                    </ItemsControl>
-                                                </StackPanel>
-                                                <TextBlock Style="{StaticResource DeviceErrorTextStyle}" Text="{Binding FilterWheelController.LastErrorMessage}" />
                                             </StackPanel>
                                         </Expander>
 

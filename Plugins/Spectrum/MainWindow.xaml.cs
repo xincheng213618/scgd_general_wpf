@@ -521,8 +521,22 @@ namespace Spectrum
         private void EditShutterConfig_Click(object sender, RoutedEventArgs e) =>
             ShowPropertyEditor(Manager.ShutterController.Config);
 
-        private void EditFilterWheelConfig_Click(object sender, RoutedEventArgs e) =>
-            ShowPropertyEditor(Manager.FilterWheelConfig);
+        private void EditFilterWheelConfig_Click(object sender, RoutedEventArgs e)
+        {
+            var wheel = Manager.FilterWheelConfig;
+            int dark = Manager.AutodarkParam.FilterWheelDarkPosition;
+            bool wasMapped = wheel.IsMappedPosition(dark);
+            ShowPropertyEditor(wheel);
+            if (wasMapped && !wheel.IsMappedPosition(dark) && Manager.AutodarkParam.FilterWheelDarkPosition == dark)
+                Manager.AutodarkParam.FilterWheelDarkPosition = -1;
+        }
+
+        private void DarkPositionsUpdated(object sender, DataTransferEventArgs e)
+        {
+            // Replacing a slot label changes the selected KeyValuePair, but not its hardware index.
+            if (e.Property == ItemsControl.ItemsSourceProperty && sender is ComboBox combo)
+                combo.GetBindingExpression(ComboBox.SelectedValueProperty)?.UpdateTarget();
+        }
 
         private void ShowPropertyEditor(object config)
         {
@@ -1019,7 +1033,6 @@ namespace Spectrum
                 int result = await Manager.ConnectFromWindowAsync(windowLifetimeCancellation.Token);
                 if (result == 1)
                 {
-                    button3.IsEnabled = true;
                     button5.SetCurrentValue(IsEnabledProperty, Manager.IsCalibrationReady);
                     button6.SetCurrentValue(IsEnabledProperty, Manager.IsCalibrationReady);
                 }
@@ -1122,13 +1135,24 @@ namespace Spectrum
             }
         }
 
-        private async void Button3_Click(object sender, RoutedEventArgs e)
+        private bool CanStartDarkCalibration()
         {
-            if (Manager.IsDeviceBusy)
+            if (Manager.IsDeviceBusy || continuousMeasurementTask is { IsCompleted: false })
             {
                 MessageBox1.Show(Application.Current.GetActiveWindow(), SpectrumResources.OperationInProgressPleaseWait);
-                return;
+                return false;
             }
+            if (Manager.AutodarkParam.UseFilterWheel && !Manager.TryGetAutomaticDarkControlReady(out string error))
+            {
+                MessageBox.Show(Application.Current.GetActiveWindow(), error, SpectrumResources.PromptTitle, MessageBoxButton.OK, MessageBoxImage.Warning);
+                return false;
+            }
+            return true;
+        }
+
+        private async void Button3_Click(object sender, RoutedEventArgs e)
+        {
+            if (!CanStartDarkCalibration()) return;
 
             SetOperationButtonsEnabled(false);
             try
@@ -1188,8 +1212,10 @@ namespace Spectrum
         {
             void ApplyState()
             {
-                button3.IsEnabled = enabled;
-                button5.SetCurrentValue(IsEnabledProperty, enabled && Manager.IsCalibrationReady);
+                // Return control to the busy-state triggers when the local operation ends.
+                if (enabled) DarkCalibrationControls.ClearValue(IsEnabledProperty);
+                else DarkCalibrationControls.IsEnabled = false;
+                SingleMeasurementHost.IsEnabled = enabled;
                 button6.SetCurrentValue(IsEnabledProperty, enabled && Manager.IsCalibrationReady);
                 ButtonAutoInt.IsEnabled = enabled;
             }
@@ -1202,11 +1228,7 @@ namespace Spectrum
 
         private async void Button4_Click_1(object sender, RoutedEventArgs e)
         {
-            if (Manager.IsDeviceBusy)
-            {
-                MessageBox.Show(SpectrumResources.OperationInProgressPleaseWait);
-                return;
-            }
+            if (!CanStartDarkCalibration()) return;
 
             SetOperationButtonsEnabled(false);
             try
@@ -1227,6 +1249,11 @@ namespace Spectrum
                     log.Error($"自适应校零失败: {errorMessage}");
                     MessageBox.Show(string.Format(SpectrumResources.AdaptiveAutoDarkFailed, errorMessage));
                 }
+            }
+            catch (Exception ex)
+            {
+                log.Error("自适应校零异常", ex);
+                MessageBox.Show(Application.Current.GetActiveWindow(), string.Format(SpectrumResources.AdaptiveAutoDarkFailed, ex.Message));
             }
             finally
             {
@@ -1321,14 +1348,11 @@ namespace Spectrum
 
         private void SetContinuousMeasurementUi(bool running)
         {
-            ShutterDirectionControls.IsEnabled = !running;
+            SetOperationButtonsEnabled(!running);
             button6.Visibility = running ? Visibility.Collapsed : Visibility.Visible;
             button7.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
             button7.IsEnabled = running;
             TimeEstimationPanel.Visibility = running ? Visibility.Visible : Visibility.Collapsed;
-            button3.IsEnabled = !running;
-            SingleMeasurementHost.IsEnabled = !running;
-            ButtonAutoInt.IsEnabled = !running;
             if (running)
             {
                 ContinuousProgressBar.Value = 0;

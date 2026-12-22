@@ -121,21 +121,21 @@
     <value>Stop</value>
   </data>
   <data name="连续测试" xml:space="preserve">
-    <value>Continuous Testing</value>
+    <value>Continuous</value>
   </data>
   <data name="断开光谱仪" xml:space="preserve">
-    <value>Disconnect Spectrometer</value>
+    <value>Disconnect</value>
   </data>  <data name="单次测试" xml:space="preserve">
     <value>Single Test</value>
   </data>
   <data name="自适应校零" xml:space="preserve">
-    <value>Adaptive Zero Calibration</value>
+    <value>Adaptive zero</value>
   </data>
   <data name="单次校零" xml:space="preserve">
-    <value>Single Zero Calibration</value>
+    <value>Zero once</value>
   </data>
   <data name="连接光谱仪" xml:space="preserve">
-    <value>Connecting Spectrometer</value>
+    <value>Connect</value>
   </data>
   <data name="硬件型号" xml:space="preserve">
     <value>Hardware Model:</value>
@@ -187,10 +187,10 @@
   </data>  <data name="数据导出" xml:space="preserve">
     <value>Data output</value>
   </data>  <data name="自动积分" xml:space="preserve">
-    <value>Automatic integration</value>
+    <value>Auto integrate</value>
   </data>
   <data name="平均次数" xml:space="preserve">
-    <value>Average number of times</value>
+    <value>Averages</value>
   </data>
   <data name="相对光谱曲线" xml:space="preserve">
     <value>Relative spectral curve</value>
@@ -226,22 +226,22 @@
   <data name="检测到 {0} 台光谱仪" xml:space="preserve"><value>Found {0} spectrometers</value></data>
   <data name="打开许可证管理？" xml:space="preserve"><value>Open License Manager?</value></data>
   <data name="光谱仪 {0} 的许可证已过期。请导入新的许可证。" xml:space="preserve"><value>The license for spectrometer {0} has expired. Import a renewed license.</value></data>
-  <data name="SerialPortConnection" xml:space="preserve"><value>Serial Port Connection</value></data>
+  <data name="SerialPortConnection" xml:space="preserve"><value>Serial port</value></data>
   <data name="SerialPort" xml:space="preserve"><value>Serial Port</value></data>
   <data name="BaudRate" xml:space="preserve"><value>Baud Rate</value></data>
   <data name="CalibrationFiles" xml:space="preserve"><value>Calibration Files</value></data>
   <data name="Manage" xml:space="preserve"><value>Manage...</value></data>
-  <data name="LoadGroup" xml:space="preserve"><value>Load Group</value></data>
-  <data name="CurrentGroup" xml:space="preserve"><value>Current Group:</value></data>
+  <data name="LoadGroup" xml:space="preserve"><value>Apply</value></data>
+  <data name="CurrentGroup" xml:space="preserve"><value>Group</value></data>
   <data name="Load" xml:space="preserve"><value>Load</value></data>
-  <data name="WavelengthCalibration" xml:space="preserve"><value>Wavelength Calibration</value></data>
-  <data name="MagnitudeCalibration" xml:space="preserve"><value>Magnitude Calibration</value></data>
+  <data name="WavelengthCalibration" xml:space="preserve"><value>Wavelength</value></data>
+  <data name="MagnitudeCalibration" xml:space="preserve"><value>Magnitude</value></data>
   <data name="MeasurementParameters" xml:space="preserve"><value>Measurement Parameters</value></data>
   <data name="IntegrationTimeMs" xml:space="preserve"><value>Integration Time (ms)</value></data>
   <data name="TestSection" xml:space="preserve"><value>Test</value></data>
   <data name="ZeroCalibration" xml:space="preserve"><value>Zero Calibration</value></data>
   <data name="IntervalMs" xml:space="preserve"><value>Interval (ms)</value></data>
-  <data name="MeasurementCount" xml:space="preserve"><value>Measurement Count</value></data>
+  <data name="MeasurementCount" xml:space="preserve"><value>Tests</value></data>
   <data name="Progress" xml:space="preserve"><value>Progress</value></data>
   <data name="Elapsed" xml:space="preserve"><value>Elapsed:</value></data>
   <data name="Remaining" xml:space="preserve"><value>Remaining:</value></data>
@@ -269,9 +269,9 @@
   <data name="NativeSpectrumLog" xml:space="preserve"><value>Spectrometer Native Log</value></data>
   <data name="CieChromaticityDiagram" xml:space="preserve"><value>CIE Chromaticity Diagram</value></data>
   <data name="Wavelength" xml:space="preserve"><value>Wavelength</value></data>
-  <data name="AutoZeroCalibration" xml:space="preserve"><value>Automatic Zero Calibration</value></data>
+  <data name="AutoZeroCalibration" xml:space="preserve"><value>Auto zero</value></data>
   <data name="OpenCalibrationGroupTooltip" xml:space="preserve"><value>Open Calibration Group Manager</value></data>
-  <data name="ApplyCalibrationGroupTooltip" xml:space="preserve"><value>Load Calibration Files for the Current Group</value></data>
+  <data name="ApplyCalibrationGroupTooltip" xml:space="preserve"><value>Load the selected calibration group and move the connected wheel to its linked position</value></data>
   <data name="EqeParameterConfig" xml:space="preserve"><value>Luminous Flux Parameters</value></data>
   <data name="VoltageLabel" xml:space="preserve"><value>Voltage (V)</value></data>
   <data name="CurrentMilliampLabel" xml:space="preserve"><value>Current (mA)</value></data>
@@ -1032,7 +1032,7 @@ File: {0}</value>
   <data name="CalibrationGroup_ActiveGroup" xml:space="preserve"><value>Active group</value></data>
   <data name="CalibrationGroup_Rename" xml:space="preserve"><value>Rename</value></data>
   <data name="CalibrationGroup_NdAssociation" xml:space="preserve"><value>ND association</value></data>
-  <data name="CalibrationGroup_NdHint" xml:space="preserve"><value>When the wheel moves, the associated group takes priority. If no group is linked to the position, Spectrum looks for a group with the same name as the position.</value></data>
+  <data name="CalibrationGroup_NdHint" xml:space="preserve"><value>Selecting a group moves the connected wheel to the linked position. Moving the wheel loads its linked group, or a group with the same name if no group is linked.</value></data>
   <data name="CalibrationGroup_SaveLocation" xml:space="preserve"><value>Configuration file</value></data>
   <data name="CalibrationGroup_SaveHint" xml:space="preserve"><value>Saving applies the active group.</value></data>
   <data name="CalibrationGroup_InvalidName" xml:space="preserve"><value>Enter a group name that is not already in use.</value></data>
@@ -1042,15 +1042,16 @@ File: {0}</value>
   <data name="CalibrationGroup_DeviceChanged" xml:space="preserve"><value>The spectrometer has changed or disconnected. Reopen the calibration group manager.</value></data>
   <data name="CalibrationGroup_SelectGroup" xml:space="preserve"><value>Select a valid calibration group.</value></data>
   <data name="CalibrationGroup_UnmappedPosition" xml:space="preserve"><value>Unconfigured position {0}</value></data>
+  <data name="切换" xml:space="preserve"><value>Switch</value></data>
+  <data name="切换中…" xml:space="preserve"><value>Switching…</value></data>
+  <data name="未确认" xml:space="preserve"><value>Unconfirmed</value></data>
+  <data name="显示最近确认的快门状态。右键可检测快门方向。" xml:space="preserve"><value>Last confirmed shutter state. Right-click to check the shutter direction.</value></data>
   <data name="反接" xml:space="preserve"><value>Reverse</value></data>
   <data name="对调遮光和通光指令。更改后请复测并重新校零。" xml:space="preserve"><value>Swap the block and unblock commands. Test again and recalibrate the dark signal after changing this setting.</value></data>
   <data name="默认 a 遮光、b 通光。反接后交换两者，请复测并重新校零。" xml:space="preserve"><value>By default, a blocks light and b lets it through. Reverse swaps these commands. Test again and recalibrate the dark signal.</value></data>
   <data name="快门方向检测" xml:space="preserve"><value>Check shutter direction</value></data>
   <data name="原始峰值（满量程占比）" xml:space="preserve"><value>Raw peak (% of full scale)</value></data>
-  <data name="检测时请保持光源常亮，不要切换滤色轮。" xml:space="preserve"><value>Keep the light on and the filter wheel stationary during the check.</value></data>
-  <data name="请连接光谱仪和快门后再检测。" xml:space="preserve"><value>Connect the spectrometer and shutter to run the check.</value></data>
   <data name="设备忙，请等待当前操作完成。" xml:space="preserve"><value>The device is busy. Wait for the current operation to finish.</value></data>
-  <data name="已切换反接设置，请复测并重新校零。" xml:space="preserve"><value>Shutter direction changed. Test again and recalibrate the dark signal.</value></data>
   <data name="正在停止检测…" xml:space="preserve"><value>Stopping the check…</value></data>
   <data name="请等待当前操作和快门复位完成。" xml:space="preserve"><value>Wait for the current operation to finish and the shutter to return to its measurement position.</value></data>
   <data name="请填写有效的积分时间和平均次数。" xml:space="preserve"><value>Enter a valid integration time and averaging count.</value></data>
@@ -1067,11 +1068,8 @@ File: {0}</value>
   <data name="快门方向与设置一致" xml:space="preserve"><value>Shutter direction matches the setting</value></data>
   <data name="快门方向与设置相反" xml:space="preserve"><value>Shutter direction is opposite to the setting</value></data>
   <data name="两次信号均饱和，请缩短积分时间后重试。" xml:space="preserve"><value>Both signals saturated. Shorten the integration time and retry.</value></data>
-  <data name="明暗差异不足，请确认光源常亮、快门动作正常，调整积分时间后重试。" xml:space="preserve"><value>The signals are too similar. Check that the light stays on and the shutter moves, then adjust the integration time and retry.</value></data>
-  <data name="保持「反接」开启。" xml:space="preserve"><value>Leave Reverse on.</value></data>
-  <data name="保持「反接」关闭。" xml:space="preserve"><value>Leave Reverse off.</value></data>
-  <data name="建议开启「反接」，复测后重新校零。" xml:space="preserve"><value>Turn Reverse on, run the check again, then recalibrate the dark signal.</value></data>
-  <data name="建议关闭「反接」，复测后重新校零。" xml:space="preserve"><value>Turn Reverse off, run the check again, then recalibrate the dark signal.</value></data>
+  <data name="明暗差异不足，请调整积分时间后重试。" xml:space="preserve"><value>Signals are too similar. Adjust the integration time and retry.</value></data>
+  <data name="请在快门设置中调整方向，复测后重新校零。" xml:space="preserve"><value>Change the direction in shutter settings, check it again, then recalibrate the dark signal.</value></data>
   <data name="检测已停止" xml:space="preserve"><value>Check stopped</value></data>
   <data name="请确认光路后重新检测。" xml:space="preserve"><value>Verify the optical path before running the check again.</value></data>
   <data name="检测未完成" xml:space="preserve"><value>Check incomplete</value></data>
@@ -1085,4 +1083,13 @@ File: {0}</value>
   <data name="原始光谱采样点数异常，无法判断快门方向。" xml:space="preserve"><value>The raw spectrum has an invalid sample count. Cannot determine shutter direction.</value></data>
   <data name="原始光谱数据无效，无法判断快门方向。" xml:space="preserve"><value>The raw spectrum is invalid. Cannot determine shutter direction.</value></data>
   <data name="自动校零设置已更改，请重新测量。" xml:space="preserve"><value>Auto-zero settings changed. Repeat the measurement.</value></data>
+  <data name="滤色轮名称" xml:space="preserve"><value>Wheel name</value></data>
+  <data name="滤色轮 1" xml:space="preserve"><value>Filter wheel 1</value></data>
+  <data name="其他滤色轮（未配置）" xml:space="preserve"><value>Other wheel (not configured)</value></data>
+  <data name="随光谱仪连接" xml:space="preserve"><value>Connect with spectrometer</value></data>
+  <data name="使用滤色轮校零" xml:space="preserve"><value>Use filter wheel</value></data>
+  <data name="遮光孔位" xml:space="preserve"><value>Dark slot</value></data>
+  <data name="使用自适应暗表" xml:space="preserve"><value>Use dark table</value></data>
+  <data name="测量前自动积分" xml:space="preserve"><value>Auto integrate</value></data>
+  <data name="CalibrationGroup_SelectMappedPosition" xml:space="preserve"><value>Select a configured position for group “{0}” or unlink the wheel.</value></data>
 </root>

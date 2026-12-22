@@ -1,6 +1,7 @@
 #pragma warning disable CA1707
 using ColorVision.UI;
 using ColorVision.UI.Json;
+using ColorVision.UI.Tests;
 using cvColorVision;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
@@ -8,12 +9,20 @@ using Spectrum.Calibration;
 using Spectrum.Configs;
 using System.IO;
 using System.Security.Cryptography;
+using System.Windows.Controls;
+using System.Windows.Input;
+using System.Windows.Threading;
 
 namespace Spectrum.Tests;
 
 [Collection("LocalSpectrumDriver")]
-public sealed class SpectrumCalibrationStateTests
+public sealed class SpectrumCalibrationStateTests : IDisposable
 {
+    private readonly IConfigService previous = ConfigService.Instance;
+
+    public SpectrumCalibrationStateTests() => ConfigService.SetInstance(new ConfigHandler { IsAutoSave = false });
+    public void Dispose() => ConfigService.SetInstance(previous);
+
     [Fact]
     public void TryCreateCalibrationSnapshot_ValidFilesCapturesNormalizedPathsAndHashes()
     {
@@ -167,10 +176,12 @@ public sealed class SpectrumCalibrationStateTests
         controller.Config.ReverseShutter = reverse;
         var manager = new SpectrometerManager { ShutterController = controller };
         string block = reverse ? "b" : "a", light = reverse ? "a" : "b";
+        Assert.Null(controller.IsTransmitting);
 
         (int result, string error) = await manager.ExecuteDarkOperationWithShutterCoreAsync(true, CancellationToken.None, () =>
         {
             Assert.Equal(new[] { block }, controller.Commands);
+            Assert.False(controller.IsTransmitting);
             controller.Commands.Add("dark");
             return 1;
         });
@@ -178,6 +189,12 @@ public sealed class SpectrumCalibrationStateTests
         Assert.Equal(1, result);
         Assert.Empty(error);
         Assert.Equal(new[] { block, "dark", light }, controller.Commands);
+        Assert.True(controller.IsTransmitting);
+        controller.Config.ReverseShutter = !reverse;
+        Assert.False(controller.IsTransmitting);
+        controller.IsConnected = false;
+        controller.IsConnected = true;
+        Assert.Null(controller.IsTransmitting);
     }
 
     [Theory]
@@ -217,6 +234,7 @@ public sealed class SpectrumCalibrationStateTests
         Assert.Equal(SpectrometerManager.ShutterOperationFailed, result);
         Assert.Contains("未能恢复通光", error);
         Assert.Equal(new[] { "a", "dark", "b" }, controller.Commands);
+        Assert.Null(controller.IsTransmitting);
     }
 
     [Theory]
@@ -238,12 +256,113 @@ public sealed class SpectrumCalibrationStateTests
     }
 
     [Fact]
-    public async Task FilterWheelAutoDark_SwitchesToConfiguredDarkPositionAndRestoresMeasurementPosition()
+    public Task OpticalButtonsRecoverAfterBackgroundCaptureWithoutUserInput() => WpfTestHost.Invoke(async () =>
     {
-        var controller = new FakeFilterWheelController(currentPosition: 2, setResults: [true, true]);
+        using var shutter = new FakeShutterController();
+        using var wheel = new FilterWheelController { IsConnected = true, CurrentPosition = 1 };
+        var manager = new SpectrometerManager { ShutterController = shutter, FilterWheelController = wheel };
+        var block = new Button { Command = shutter.BlockLightCommand };
+        var query = new Button { Command = wheel.QueryPositionCommand };
+        var change = new Button { Tag = 2, Command = wheel.SetPositionCommand };
+        change.CommandParameter = change;
+        var buttons = new[] { block, query, change };
+        Assert.All(buttons, button => Assert.True(button.IsEnabled));
+
+        var release = new TaskCompletionSource<bool>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var capture = manager.TryRunExclusiveAsync(_ => release.Task);
+        try
+        {
+            // A mouse or keyboard event can cause WPF to query the buttons during capture.
+            CommandManager.InvalidateRequerySuggested();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.All(buttons, button => Assert.False(button.IsEnabled));
+        }
+        finally
+        {
+            release.SetResult(true);
+            await capture;
+        }
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        Assert.All(buttons, button => Assert.True(button.IsEnabled));
+    });
+
+    [Fact]
+    public async Task CalibrationWheelConfirmsTheRequestedHoleAndClearsUnconfirmedPosition()
+    {
+        using var wheel = new FakeFilterWheelController(currentPosition: 1, setResults: [true, false]);
+        var manager = new SpectrometerManager { FilterWheelController = wheel };
+        wheel.Config.Ports = FilterWheelPorts.Five;
+        Assert.False(wheel.SetPositionCommand.CanExecute(5));
+        Assert.False((await manager.MoveCalibrationWheelAsync(5)).IsSuccess);
+        Assert.Empty(wheel.SetPositions);
+        wheel.Config.Ports = FilterWheelPorts.Six;
+        Assert.False(wheel.SetPositionCommand.CanExecute(5));
+        wheel.Config.HoleMapping.Add(new FilterWheelHoleMap { HoleIndex = 5, HoleName = "Spectrum" });
+        Assert.False(wheel.SetPositionCommand.CanExecute(null));
+        Assert.False(wheel.SetPositionCommand.CanExecute(1));
+        Assert.True(wheel.SetPositionCommand.CanExecute(5));
+        Assert.True((await manager.MoveCalibrationWheelAsync(5)).IsSuccess);
+        Assert.Equal(5, wheel.CurrentPosition);
+        Assert.False(wheel.SetPositionCommand.CanExecute(5));
+        Assert.True((await manager.MoveCalibrationWheelAsync(5)).IsSuccess);
+        Assert.False((await manager.MoveCalibrationWheelAsync(1)).IsSuccess);
+        Assert.Equal(-1, wheel.CurrentPosition);
+        Assert.Equal(new[] { 5, 1 }, wheel.SetPositions);
+    }
+
+    [Fact]
+    public void WheelAssociationSurvivesRenameAndRejectsAnotherWheelAtTheSameIndex()
+    {
+        var wheel = new FilterWheelConfig { Name = "ND 左" };
+        var other = new FilterWheelConfig { Name = "ND 右" };
+        var config = new CalibrationGroupConfig();
+        config.Groups.Add(new CalibrationGroup { GroupName = "ND10", FilterWheelId = other.Id, FilterWheelPosition = 1 });
+        config.Groups.Add(new CalibrationGroup { GroupName = "ND8", FilterWheelId = wheel.Id, FilterWheelPosition = 1 });
+        config.Groups.Add(new CalibrationGroup { GroupName = "ND100", FilterWheelPosition = 2 });
+        var restored = JsonConvert.DeserializeObject<CalibrationGroupConfig>(JsonConvert.SerializeObject(config.Clone()))!;
+        var renamed = JsonConvert.DeserializeObject<FilterWheelConfig>(JsonConvert.SerializeObject(wheel))!;
+        renamed.Name = "新轮名";
+        Assert.Equal("ND8", restored.ResolveWheelGroup(renamed, 1)?.GroupName);
+        Assert.Equal("ND10", restored.ResolveWheelGroup(other, 1)?.GroupName);
+        Assert.Equal("ND100", restored.ResolveWheelGroup(renamed, 2)?.GroupName);
+        Assert.Null(restored.ResolveWheelGroup(new FilterWheelConfig(), 1));
+        renamed.HoleMapping.RemoveAt(1);
+        Assert.Null(restored.ResolveWheelGroup(renamed, 1));
+        Assert.Equal("ND100", restored.ResolveWheelGroup(renamed, 2)?.GroupName);
+    }
+
+    [Fact]
+    public async Task DeletedDarkSlotCannotBeUsedEvenWhenTheHardwareHasThatPosition()
+    {
+        using var wheel = new FakeFilterWheelController(currentPosition: 1, setResults: []);
+        var manager = new SpectrometerManager { FilterWheelController = wheel };
+        manager.AutodarkParam.ControlMode = AutoDarkControlMode.FilterWheel;
+        wheel.Config.Ports = FilterWheelPorts.Six;
+        wheel.Config.HoleMapping.Add(new FilterWheelHoleMap { HoleIndex = 5, HoleName = "遮光" });
+        manager.AutodarkParam.FilterWheelDarkPosition = 5;
+        Assert.True(manager.TryGetAutomaticDarkControlReady(out _));
+        wheel.Config.HoleMapping.RemoveAt(5);
+        Assert.False(manager.TryGetAutomaticDarkControlReady(out _));
+        var (code, _) = await manager.ExecuteDarkOperationWithFilterWheelCoreAsync(true, CancellationToken.None,
+            () => throw new InvalidOperationException("不应采集暗场"));
+        Assert.Equal(SpectrometerManager.FilterWheelOperationFailed, code);
+        Assert.Empty(wheel.SetPositions);
+    }
+
+    [Theory]
+    [InlineData(FilterWheelPorts.Twelve, 10, 11)]
+    [InlineData(FilterWheelPorts.Five, 2, 4)]
+    [InlineData(FilterWheelPorts.Six, 5, 0)]
+    public async Task FilterWheelAutoDark_SwitchesToConfiguredDarkPositionAndRestoresMeasurementPosition(FilterWheelPorts ports, int start, int dark)
+    {
+        using var controller = new FakeFilterWheelController(currentPosition: start, setResults: [true, true]);
+        controller.Config.Ports = ports;
+        if (ports == FilterWheelPorts.Twelve)
+            controller.Config.HoleMapping.Add(new FilterWheelHoleMap { HoleIndex = 11, HoleName = "遮光" });
         var manager = new SpectrometerManager { FilterWheelController = controller };
         manager.AutodarkParam.ControlMode = AutoDarkControlMode.FilterWheel;
-        manager.AutodarkParam.FilterWheelDarkPosition = 4;
+        manager.AutodarkParam.FilterWheelDarkPosition = dark;
+        Assert.True(manager.TryGetAutomaticDarkControlReady(out _));
         bool capturedInDarkPosition = false;
 
         (int result, string error) = await manager.ExecuteDarkOperationWithFilterWheelCoreAsync(
@@ -251,15 +370,15 @@ public sealed class SpectrumCalibrationStateTests
             CancellationToken.None,
             () =>
             {
-                capturedInDarkPosition = controller.CurrentPosition == 4;
+                capturedInDarkPosition = controller.CurrentPosition == dark;
                 return 1;
             });
 
         Assert.Equal(1, result);
         Assert.Equal(string.Empty, error);
         Assert.True(capturedInDarkPosition);
-        Assert.Equal(new[] { 4, 2 }, controller.SetPositions);
-        Assert.Equal(2, controller.CurrentPosition);
+        Assert.Equal(new[] { dark, start }, controller.SetPositions);
+        Assert.Equal(start, controller.CurrentPosition);
     }
 
     [Fact]
