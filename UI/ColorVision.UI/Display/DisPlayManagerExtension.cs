@@ -1,6 +1,7 @@
 ﻿using ColorVision.UI.Views;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 using System.Windows.Input;
 using System.Windows.Media;
 
@@ -23,20 +24,24 @@ namespace ColorVision.UI
             if (userControl?.FindName("DisplayHeaderRow") is DisplayControlHeader)
                 userControl.SetCurrentValue(Control.FocusVisualStyleProperty, null);
 
-            disPlayControl.SelectChanged += (_, _) => UpdateDisPlayBorder(disPlayControl, border);
+            var header = userControl?.FindName("DisplayHeaderToggle") as ToggleButton;
+            disPlayControl.SelectChanged += (_, _) => UpdateSelection();
             if (border.ReadLocalValue(Border.BackgroundProperty) == DependencyProperty.UnsetValue)
                 border.SetResourceReference(Border.BackgroundProperty, "CV.Surface.DeviceCard");
-            UpdateDisPlayBorder(disPlayControl, border);
+            UpdateSelection();
             if (userControl != null)
                 RegisterSelectionInput(disPlayControl, userControl);
-        }
 
-        private static void UpdateDisPlayBorder(IDisPlayControl target, Border targetBorder)
-        {
-            if (target.IsSelected)
-                targetBorder.SetResourceReference(Border.BorderBrushProperty, "CV.Border.WorkspaceSelection");
-            else
-                targetBorder.BorderBrush = Brushes.Transparent;
+            void UpdateSelection()
+            {
+                if (header != null)
+                    Selector.SetIsSelected(header, disPlayControl.IsSelected);
+
+                if (disPlayControl.IsSelected)
+                    border.SetResourceReference(Border.BorderBrushProperty, "CV.Border.WorkspaceSelection");
+                else
+                    border.BorderBrush = Brushes.Transparent;
+            }
         }
 
         internal static void RegisterSelectionInput(IDisPlayControl disPlayControl, UserControl userControl)

@@ -10,7 +10,6 @@
             <Setter Property="AutomationProperties.Name" Value="{x:Static properties:Resources.DisplayPin}"/>
             <Style.Triggers>
                 <Trigger Property="IsChecked" Value="True">
-                    <Setter Property="IsHitTestVisible" Value="True"/>
                     <Setter Property="Content" Value="&#xE841;"/>
                     <Setter Property="Foreground" Value="{DynamicResource CV.Tag.Foreground}"/>
                     <Setter Property="Background" Value="{DynamicResource CV.Tag.Background}"/>

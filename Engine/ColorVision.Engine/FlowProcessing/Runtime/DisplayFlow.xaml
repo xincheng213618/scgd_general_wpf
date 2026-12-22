@@ -21,7 +21,7 @@
         <displayUi:DisplayControlHeader x:Name="DisplayHeaderRow">
             <DockPanel Margin="0,0,5,0">
                 <displayUi:DisplayPinButton DockPanel.Dock="Right"/>
-                <ToggleButton x:Name="DisplayHeaderToggle" Style="{DynamicResource CV.DeviceControl.HeaderToggle}" Content="{x:Static properties:Resources.Workflow}" FontSize="15" IsChecked="True" />
+                <ToggleButton x:Name="DisplayHeaderToggle" Style="{DynamicResource CV.DeviceControl.HeaderToggle}" Content="{x:Static properties:Resources.Workflow}" IsChecked="True" />
             </DockPanel>
         </displayUi:DisplayControlHeader>
 

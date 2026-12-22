@@ -98,6 +98,8 @@ namespace ColorVision.UI
             section.Children.Add(header);
 
             var content = new StackPanel { Margin = new Thickness(6, 0, 0, 0) };
+            // Align titles with the folder name without narrowing the device editors.
+            content.Resources["CV.DeviceControl.HeaderPadding"] = new Thickness(25, 2, 0, 2);
             content.SetBinding(UIElement.VisibilityProperty, new Binding(nameof(group.IsExpanded))
             {
                 Source = group,
