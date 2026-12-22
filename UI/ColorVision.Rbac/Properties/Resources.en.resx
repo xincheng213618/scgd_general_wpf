@@ -589,6 +589,7 @@ A new random password will be generated.</value>
     <value>Another ColorVision window is processing activation. Try again shortly.</value>
   </data>
   <data name="当前批次结束后，点击“开始 / 继续上传”处理新加入的项目。" xml:space="preserve"><value>After the current batch, select Start / Resume upload to transfer the newly added items.</value></data>
+  <data name="关闭云盘窗口不影响上传。正在处理 {0}。" xml:space="preserve"><value>Uploads continue when you close the Cloud Drive window. Processing {0}.</value></data>
   <data name="所有文件|*.*" xml:space="preserve"><value>All files|*.*</value></data>
   <data name="添加文件" xml:space="preserve"><value>Add files</value></data>
   <data name="添加文件夹" xml:space="preserve"><value>Add folders</value></data>

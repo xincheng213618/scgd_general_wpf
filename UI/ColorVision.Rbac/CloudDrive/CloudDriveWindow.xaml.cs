@@ -86,7 +86,12 @@ public partial class CloudDriveWindow : Window
             _view.DetachFromSourceCollection();
             if (ReferenceEquals(_window, this)) _window = null;
         };
-        Closing += (_, _) => { if (_manager.IsBusy) _manager.Pause(); };
+        Closing += (_, e) =>
+        {
+            if (!_manager.IsBusy) return;
+            e.Cancel = true;
+            Hide();
+        };
     }
 
     private void SelectOpeningView() => (_manager.IsBusy ? QueueTab : HistoryTab).IsChecked = true;

@@ -487,6 +487,7 @@
   <data name="释放后，本机需要联网重新激活。是否继续？" xml:space="preserve"><value>释放后，本机需要联网重新激活。是否继续？</value></data>
   <data name="释放本机" xml:space="preserve"><value>释放本机</value></data>
   <data name="当前批次结束后，点击“开始 / 继续上传”处理新加入的项目。" xml:space="preserve"><value>当前批次结束后，点击“开始 / 继续上传”处理新加入的项目。</value></data>
+  <data name="关闭云盘窗口不影响上传。正在处理 {0}。" xml:space="preserve"><value>关闭云盘窗口不影响上传。正在处理 {0}。</value></data>
   <data name="所有文件|*.*" xml:space="preserve"><value>所有文件|*.*</value></data>
   <data name="添加文件" xml:space="preserve"><value>添加文件</value></data>
   <data name="添加文件夹" xml:space="preserve"><value>添加文件夹</value></data>

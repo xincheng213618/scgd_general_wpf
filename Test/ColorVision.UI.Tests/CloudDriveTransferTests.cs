@@ -15,6 +15,60 @@ public sealed class CloudDriveTransferTests : IDisposable
     public CloudDriveTransferTests() => Directory.CreateDirectory(_directory);
 
     [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public Task CloseHidesOnlyWhileUploading(bool pauseAfterReopening) => WpfTestHost.Invoke<Task>(async () =>
+    {
+        var firstChunk = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        var confirm = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var handler = new UploadServer
+        {
+            BeforePatchResponse = (_, token) =>
+            {
+                firstChunk.TrySetResult();
+                return confirm.Task.WaitAsync(token);
+            }
+        };
+        using var http = new HttpClient(handler);
+        var manager = new CloudDriveManager(new CloudDriveStore(_directory), _server, http);
+        var file = CreateItem(handler.SuggestedChunkSize + 1);
+        manager.AddPaths([file.SourcePath]);
+        var window = new CloudDriveWindow(manager) { ShowActivated = false, ShowInTaskbar = false, Opacity = 0 };
+        bool closed = false;
+        window.Closed += (_, _) => closed = true;
+        window.Show();
+        Task upload = manager.UploadAsync();
+        try
+        {
+            await firstChunk.Task.WaitAsync(TimeSpan.FromSeconds(10));
+            window.Close();
+            Assert.False(window.IsVisible);
+            Assert.False(closed);
+            if (pauseAfterReopening)
+            {
+                window.Show();
+                Assert.True(window.IsVisible);
+                manager.Pause();
+            }
+        }
+        finally
+        {
+            confirm.SetResult();
+            await upload;
+            if (!closed) window.Close();
+        }
+        Assert.True(closed);
+        var item = Assert.Single(manager.Items);
+        if (pauseAfterReopening)
+            Assert.False(item.IsComplete);
+        else
+        {
+            Assert.True(item.CanShare);
+            Assert.Equal(File.ReadAllBytes(file.SourcePath), handler.Data.ToArray());
+        }
+    });
+
+    [Theory]
     [InlineData(64 * 1024, 64 * 1024)]
     [InlineData(8 * 1024 * 1024, 1024 * 1024)]
     public async Task RestartResumesPersistedAnonymousIdentityAndConfirmedOffset(int suggestedChunkSize, int expectedChunkSize)

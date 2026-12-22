@@ -223,7 +223,7 @@ public sealed class CloudDriveManager : ViewModelBase
                     if (item.Size > capabilities.AnonymousTransferMaxBytes) throw new IOException($"超过服务器上限 {CloudDriveItem.FormatSize(capabilities.AnonymousTransferMaxBytes)}，请分批上传。");
                     item.Status = "校验文件 / 查询断点";
                     item.Refresh();
-                    Status = $"正在处理 {item.DisplayName}。可最小化窗口继续使用软件。";
+                    Status = LocalizedText.Format($"关闭云盘窗口不影响上传。正在处理 {item.DisplayName}。");
                     var transferTime = new Stopwatch();
                     var lastActivity = new Stopwatch();
                     long resumeOffset = 0;
