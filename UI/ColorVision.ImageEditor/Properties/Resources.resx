@@ -3752,6 +3752,7 @@ ORB 特征上限: {6:N0}    最少匹配/内点: {7}/{8}    重投影阈值: {9:
   <data name="清空搜索" xml:space="preserve"><value>清空搜索</value></data>
   <data name="恢复默认参数" xml:space="preserve"><value>恢复默认参数</value></data>
   <data name="选区并运行" xml:space="preserve"><value>选区并运行</value></data>
+  <data name="全图运行" xml:space="preserve"><value>全图运行</value></data>
   <data name="分析中…" xml:space="preserve"><value>分析中…</value></data>
   <data name="请选择算法" xml:space="preserve"><value>请选择算法</value></data>
   <data name="测量全部矩形，无矩形时使用全图。" xml:space="preserve"><value>测量全部矩形，无矩形时使用全图。</value></data>

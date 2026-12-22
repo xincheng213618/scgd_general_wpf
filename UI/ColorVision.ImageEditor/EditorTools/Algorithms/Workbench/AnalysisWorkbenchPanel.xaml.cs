@@ -490,7 +490,11 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
             : IsSpecialized ? Get("此算法需要在专用工具中完成设置。") : Get("无需设置参数，可直接运行。");
         ShowParameters();
         PreviewButton.Visibility = Processing && _draft != null ? Visibility.Visible : Visibility.Collapsed;
+        bool optionalRectangle = _session == _analysis && _draft is IAlgorithmParameters &&
+            action?.Provider is AlgorithmsContextMenu menu && menu.GetWorkbenchDescriptor(action.Id)?.SupportsRectangleRoi == true;
+        SelectRegionButton.Visibility = optionalRectangle ? Visibility.Visible : Visibility.Collapsed;
         RunLabel.Text = Service && IsSpecialized ? Get("打开服务算法") : IsSpecialized ? Get("打开专用工具") : Processing ? Get("应用") : _extension != null ? Get("保存并运行")
+            : optionalRectangle ? Get("全图运行")
             : action != null && AnalysisWorkbenchSession.Selection(action.Id) != null ? Get("选区并运行") : Get("运行");
         ShowResult();
         RenderLibrary();
@@ -559,6 +563,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
             : Processing ? (_imageProcessing.IsPreviewing ? Get("预览中 · Esc 取消") : "")
             : _draft is StripeMtfParameters ? Get("测量全部矩形，无矩形时使用全图。")
             : AnalysisWorkbenchSession.Selection(_selected.Id) != null ? Get("点击运行后在原图上选区，Esc 取消。")
+            : SelectRegionButton.Visibility == Visibility.Visible ? ""
             : Get("分析范围 · 全图");
     }
 
@@ -819,7 +824,8 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
             object? snapshot = _draft is IAlgorithmParameters && current.Provider is AlgorithmsContextMenu || _draft == null ? _draft
                 : PropertyEditSession.Create(_draft, PropertyEditorEditMode.Transactional).EditableObject;
             SelectResult? selection = null;
-            if (AnalysisWorkbenchSession.Selection(current.Id) is { } shape)
+            var selectionShape = sender == SelectRegionButton ? SelectShapeType.Rectangle : AnalysisWorkbenchSession.Selection(current.Id);
+            if (selectionShape is { } shape)
             {
                 var workbench = Window.GetWindow(this) as AnalysisWorkbenchWindow;
                 _selection = new TransientRoiSelectionSession(_editor.DrawEditorContext, shape);

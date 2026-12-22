@@ -4708,6 +4708,15 @@ namespace ColorVision.ImageEditor.Properties {
         }
         
         /// <summary>
+        ///   查找类似 全图运行 的本地化字符串。
+        /// </summary>
+        public static string 全图运行 {
+            get {
+                return ResourceManager.GetString("全图运行", resourceCulture);
+            }
+        }
+
+        /// <summary>
         ///   查找类似 全径向曲线 的本地化字符串。
         /// </summary>
         public static string 全径向曲线 {

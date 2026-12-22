@@ -222,6 +222,9 @@ internal sealed class AnalysisWorkbenchSession(WorkbenchMode mode = WorkbenchMod
             return SfrAnalysisRunner.RunAsync(image, SfrAnalysisRunner.PixelRoi(selection.Rect, scope), report, sfr);
         if (selection != null && snapshot is ImageProfileParameters or SubpixelEdgeParameters or LineFitParameters or CircleFitParameters)
             return RunPathAsync(image, draw, action.Id, snapshot, selection, present);
+        if (snapshot is IAlgorithmParameters parameters && action.Provider is AlgorithmsContextMenu menu &&
+            menu.GetWorkbenchDescriptor(action.Id) is { } descriptor)
+            return new DisplayMetrologyEditorTool(image, draw).ExecuteAsync(descriptor, selection?.Rect, selection?.SourceScope, parameters, present);
 
         AlgorithmRoi? roi = selection == null ? null : RoiStatisticsEditorTool.FromSelection(selection, image.ViewBitmapSource as BitmapSource);
         switch (snapshot)
@@ -244,9 +247,6 @@ internal sealed class AnalysisWorkbenchSession(WorkbenchMode mode = WorkbenchMod
                 return new BlobAnalysisEditorTool(image, draw).ExecuteAsync(roi, blobs, selection?.SourceScope);
             case ContourAnalysisParameters contour:
                 return new ContourAnalysisEditorTool(image, draw).ExecuteAsync(roi, contour, selection?.SourceScope);
-            case IAlgorithmParameters parameters when action.Provider is AlgorithmsContextMenu menu &&
-                menu.GetWorkbenchDescriptor(action.Id) is { } descriptor:
-                return new DisplayMetrologyEditorTool(image, draw).ExecuteAsync(descriptor, inlineParameters: parameters, workbench: present);
             default:
                 throw new InvalidOperationException(DisplayText.Get("请重新选择算法。"));
         }

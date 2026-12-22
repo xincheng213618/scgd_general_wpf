@@ -3752,6 +3752,7 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="清空搜索" xml:space="preserve"><value>Clear search</value></data>
   <data name="恢复默认参数" xml:space="preserve"><value>Reset parameters</value></data>
   <data name="选区并运行" xml:space="preserve"><value>Select ROI and run</value></data>
+  <data name="全图运行" xml:space="preserve"><value>Full image</value></data>
   <data name="分析中…" xml:space="preserve"><value>Analyzing…</value></data>
   <data name="请选择算法" xml:space="preserve"><value>Select an algorithm</value></data>
   <data name="测量全部矩形，无矩形时使用全图。" xml:space="preserve"><value>Uses all rectangles, or the full image if none are drawn.</value></data>

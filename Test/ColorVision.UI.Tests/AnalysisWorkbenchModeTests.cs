@@ -2,6 +2,7 @@ using ColorVision.Engine;
 using ColorVision.Engine.Services.Devices.Algorithm;
 using ColorVision.Engine.Templates.Jsons.MTF2;
 using ColorVision.ImageEditor;
+using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Algorithms.Mtf;
 using ColorVision.ImageEditor.EditorTools.Algorithms;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindCross;
@@ -19,6 +20,35 @@ namespace ColorVision.UI.Tests;
 
 public sealed class AnalysisWorkbenchModeTests
 {
+    [Fact]
+    public void TrailingWidthOffersOptionalSelectionAlongsideFullImageRun() => WpfTestHost.Invoke(() =>
+    {
+        var previous = ConfigService.Instance;
+        var theme = ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase)
+            .Select(uri => new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) }).ToArray();
+        try
+        {
+            TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
+            foreach (var resource in theme) Application.Current.Resources.MergedDictionaries.Add(resource);
+            using var view = CalibratedRawDisplayTests.CreateView();
+            view.SetImageSource(new WriteableBitmap(160, 100, 144, 144, PixelFormats.Bgr24, null), false, false);
+            view.IEditorToolFactory.IIEditorToolContextMenus = [new AlgorithmsContextMenu(view.EditorContext.ProcessingContext)];
+            using var panel = new AnalysisWorkbenchPanel(view.EditorContext, new());
+            panel.AnalysisModeButton.IsChecked = true;
+            panel.SearchBox.Text = DisplayMetrologyIds.TrailingWidth.Value;
+            Assert.Equal(Visibility.Visible, panel.SelectRegionButton.Visibility);
+            Assert.Equal(DisplayText.Get("全图运行"), panel.RunLabel.Text);
+            panel.SearchBox.Text = DisplayMetrologyIds.Dust.Value;
+            Assert.Equal(Visibility.Collapsed, panel.SelectRegionButton.Visibility);
+            Assert.Equal(DisplayText.Get("运行"), panel.RunLabel.Text);
+        }
+        finally
+        {
+            foreach (var resource in theme) Application.Current.Resources.MergedDictionaries.Remove(resource);
+            TestEnvironment.SetConfig(previous);
+        }
+    });
+
     [Fact]
     public void CrossDetectionSharesPatternSettingsButKeepsEachViewsCalibration() => WpfTestHost.Invoke(() =>
     {

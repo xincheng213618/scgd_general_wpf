@@ -210,7 +210,29 @@
                         </Button>
                         <Button DockPanel.Dock="Right" x:Name="PreviewButton" Click="RunClicked" Visibility="Collapsed"
                                 Content="{local:DisplayText Key=预览}" Height="34" Padding="10,0"/>
-                        <TextBlock x:Name="StatusText" Style="{StaticResource Hint}" TextWrapping="Wrap"/>
+                        <StackPanel VerticalAlignment="Center">
+                            <Button x:Name="SelectRegionButton" Click="RunClicked" Style="{StaticResource Flat}"
+                                    Visibility="Collapsed" HorizontalAlignment="Left" Height="34" Padding="8,0"
+                                    Foreground="{DynamicResource PrimaryBrush}" Background="{DynamicResource GlobalBackground}"
+                                    IsEnabled="{Binding IsEnabled, ElementName=RunButton}"
+                                    AutomationProperties.Name="{local:DisplayText Key=选区并运行}"
+                                    ToolTip="{local:DisplayText Key=在原图上选区，Esc 取消。}">
+                                <StackPanel Orientation="Horizontal">
+                                    <Rectangle Width="15" Height="12" StrokeThickness="1.5" StrokeDashArray="2,1"
+                                               Stroke="{DynamicResource PrimaryBrush}" Margin="0,0,7,0"/>
+                                    <TextBlock Text="{local:DisplayText Key=选区并运行}" Foreground="{DynamicResource PrimaryBrush}" FontWeight="SemiBold"/>
+                                </StackPanel>
+                            </Button>
+                            <TextBlock x:Name="StatusText" TextWrapping="Wrap">
+                                <TextBlock.Style>
+                                    <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">
+                                        <Style.Triggers>
+                                            <Trigger Property="Text" Value=""><Setter Property="Visibility" Value="Collapsed"/></Trigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </TextBlock.Style>
+                            </TextBlock>
+                        </StackPanel>
                     </DockPanel>
                 </Border>
             </Grid>
