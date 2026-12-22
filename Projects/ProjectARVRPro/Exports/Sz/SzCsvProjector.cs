@@ -38,6 +38,7 @@ internal static class SzCsvProjector
         var rows = new List<ObjectiveTestCsvRow>();
         var chessboards = ReadChessboardSnapshots(flowResults);
         var mtfSnapshots = LuxMtfCsvProjection.ReadSnapshots(flowResults);
+        var fixedAxisScreens = LuxCsvProjector.ReadFixedAxisScreens(flowResults);
         object? white = KeyedTestResultDictionary.TryGetValue(result.LuminanceChromaticityTestResults, "White", out var keyedWhite)
             ? keyedWhite : result.W255TestResult;
         object? fov = (object?)FieldOfViewCompatibility.FindKeyedWhite(result) ?? result.W51TestResult;
@@ -69,7 +70,7 @@ internal static class SzCsvProjector
             string screen = property.GetCustomAttribute<DisplayNameAttribute>()?.DisplayName ?? property.Name;
             if (value is IDictionary dictionary)
             {
-                foreach (var (key, source) in ObjectiveTestCsvRowCollector.EnumerateScreens(result, dictionary))
+                foreach (var (key, source) in ObjectiveTestCsvRowCollector.EnumerateScreens(result, dictionary, fixedAxisScreens))
                 {
                     if (property.Name == nameof(ObjectiveTestResult.ChessboardTestResults) && chessboards.ContainsKey(key.Trim()))
                         continue;
@@ -292,6 +293,8 @@ internal static class SzCsvProjector
             rows.Add(ItemRow(center.OptCenterXTilt, screen, "Tilt_x", "degree", 1));
             rows.Add(ItemRow(center.OptCenterYTilt, screen, "Tilt_y", "degree", 1));
             rows.Add(ItemRow(center.OptCenterRotation, screen, "Rotation", "degree", 1));
+            if (center.OptCenterX != null) rows.Add(ItemRow(center.OptCenterX, screen, nameof(center.OptCenterX), "px", 1));
+            if (center.OptCenterY != null) rows.Add(ItemRow(center.OptCenterY, screen, nameof(center.OptCenterY), "px", 1));
             return;
         }
 

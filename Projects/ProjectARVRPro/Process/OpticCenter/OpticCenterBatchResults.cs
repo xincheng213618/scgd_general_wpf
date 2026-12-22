@@ -29,7 +29,8 @@ internal static class OpticCenterBatchResults
             if (master.ResultCode is int code && code != 0)
                 throw new InvalidDataException($"光学中心记录 {master.Id}（{master.TName ?? master.ImgFileType.ToString()}）的算法执行失败（执行码 {code}）。");
 
-            Angles angles = isFusion ? ReadFusion(context, master.Id) : ReadCross(context, master.Id, out center);
+            Point? position = null;
+            Angles angles = isFusion ? ReadFusion(context, master.Id) : ReadCross(context, master.Id, out position);
             hasMeasurement = true;
             if (!isFusion && master.TName == "ImageCenter")
             {
@@ -44,18 +45,36 @@ internal static class OpticCenterBatchResults
                 result.OptCenterYTilt = Build(nameof(result.OptCenterYTilt), angles.YTilt, recipe.OptCenterYTilt, format, unit);
                 result.OptCenterRotation = Build(nameof(result.OptCenterRotation), angles.Rotation, recipe.OptCenterRotation, format, unit);
                 passed &= result.OptCenterXTilt.TestResult && result.OptCenterYTilt.TestResult && result.OptCenterRotation.TestResult;
+                // Fusion has angles only. It must not replace a measured optical cross position.
+                if (isFusion) continue;
+                center = position;
+                result.OptCenterX = Coordinate(nameof(result.OptCenterX), position?.X, recipe.OptCenterX);
+                result.OptCenterY = Coordinate(nameof(result.OptCenterY), position?.Y, recipe.OptCenterY);
+                passed &= result.OptCenterX?.TestResult != false && result.OptCenterY?.TestResult != false;
             }
         }
 
         if (!hasMeasurement)
             throw new InvalidDataException($"批次 {context.Batch.Id} 缺少光学中心或图像中心的三轴实测结果。");
+        if (!center.HasValue && (HasLimit(recipe.OptCenterX) || HasLimit(recipe.OptCenterY)))
+            throw new InvalidDataException("已启用十字中心坐标卡控，FindCross 缺少有效的全图中心坐标 center.x / center.y。");
         return passed;
+    }
+
+    private static bool HasLimit(RecipeBase recipe) => recipe.Min != 0 || recipe.Max != 0;
+
+    private static ObjectiveTestItem? Coordinate(string name, double? measured, RecipeBase recipe)
+    {
+        if (!double.IsFinite(recipe.Min) || !double.IsFinite(recipe.Max)
+            || (recipe.Min != 0 && recipe.Max != 0 && recipe.Min > recipe.Max))
+            throw new InvalidDataException($"十字中心 {name} 的配方限值无效。");
+        return measured.HasValue ? Build(name, measured.Value, recipe, "0.####", "px") : null;
     }
 
     internal static IEnumerable<ObjectiveTestItem> GetItems(OpticCenterTestResult result)
     {
         ObjectiveTestItem?[] items = [result.OptCenterXTilt, result.OptCenterYTilt, result.OptCenterRotation,
-            result.ImageCenterXTilt, result.ImageCenterYTilt, result.ImageCenterRotation];
+            result.ImageCenterXTilt, result.ImageCenterYTilt, result.ImageCenterRotation, result.OptCenterX, result.OptCenterY];
         return items.OfType<ObjectiveTestItem>();
     }
 
@@ -121,7 +140,7 @@ internal static class OpticCenterBatchResults
         return double.IsFinite(value);
     }
 
-    internal static ObjectiveTestItem Build(string name, double measured, RecipeBase recipe, string format, string? unit)
+    private static ObjectiveTestItem Build(string name, double measured, RecipeBase recipe, string format, string? unit)
     {
         double value = recipe.Apply(measured);
         if (!double.IsFinite(value))

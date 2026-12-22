@@ -52,7 +52,8 @@ public static class ObjectiveTestCsvRowCollector
 {
     // Fixed fields and dynamic rows own the original CSV positions and customer names.
     // Keyed geometry supplies only missing measurements, including keyed-only history.
-    internal static IEnumerable<(string Key, object Source)> EnumerateScreens(ObjectiveTestResult result, IDictionary? screens)
+    internal static IEnumerable<(string Key, object Source)> EnumerateScreens(ObjectiveTestResult result, IDictionary? screens,
+        IReadOnlySet<string>? fixedAxisScreens = null)
     {
         if (screens == null) yield break;
         foreach (DictionaryEntry entry in screens)
@@ -79,6 +80,10 @@ public static class ObjectiveTestCsvRowCollector
                     source = missing;
                 }
             }
+            // Keep custom screens in their original optical, image, then pixel coordinate order.
+            if (source is OpticCenterTestResult center && !KeyedTestResultDictionary.IsKey(key, OpticCenterProcessConfig.DefaultKey)
+                && fixedAxisScreens?.Contains(key) != true)
+                source = OpticCenterBatchResults.GetItems(center);
             yield return (key, source);
         }
     }

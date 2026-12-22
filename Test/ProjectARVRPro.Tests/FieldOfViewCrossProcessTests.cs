@@ -69,7 +69,10 @@ public sealed class FieldOfViewCrossProcessTests : IDisposable
         process.SetProcessConfig(JsonConvert.SerializeObject(process.GetProcessConfig()));
         Assert.True(await process.Execute(ctx));
         Assert.Equal(passed, ctx.Result.Result);
-        Assert.Equal(3, ctx.ObjectiveTestResult.DynamicTestResults["Center_R"].Count);
+        Assert.Empty(ctx.ObjectiveTestResult.DynamicTestResults);
+        Assert.Equal(47, ctx.ObjectiveTestResult.OpticCenterTestResults["Center_R"].OptCenterX!.Value);
+        Assert.Equal(120, ctx.ObjectiveTestResult.OpticCenterTestResults["Center_R"].OptCenterY!.Value);
+        Assert.Null(ctx.ObjectiveTestResult.OpticCenterTestResult);
 
         ResultProcessResolver.Capture(ctx.Result, process);
         process.Config.RecipeConfig.OptCenterX = new();
@@ -95,9 +98,15 @@ public sealed class FieldOfViewCrossProcessTests : IDisposable
         Assert.True(await process.Execute(ctx));
         Assert.True(ctx.Result.Result);
         var rows = process.GetObjectiveCsvRows(ctx.Result);
-        Assert.Equal(7, rows.Count);
+        Assert.Equal(8, rows.Count);
         Assert.Contains(rows, row => row.TestItem == "OptCenterX" && row.TestValue == "0" && row.Unit == "px");
+        Assert.Contains(rows, row => row.TestItem == "OptCenterY" && row.TestValue == "61" && row.Unit == "px");
         var old = Newtonsoft.Json.Linq.JObject.Parse(ctx.Result.ViewResultJson!);
+        var savedCenter = (Newtonsoft.Json.Linq.JObject)old["Center"]!;
+        old["Coordinates"] = new Newtonsoft.Json.Linq.JArray(savedCenter["OptCenterX"]!);
+        savedCenter.Remove("OptCenterX");
+        savedCenter.Remove("OptCenterY");
+        Assert.Equal(7, process.GetObjectiveCsvRows(new ProjectARVRReuslt { ViewResultJson = old.ToString() }).Count);
         old.Remove("Coordinates");
         Assert.Equal(6, process.GetObjectiveCsvRows(new ProjectARVRReuslt { ViewResultJson = old.ToString() }).Count);
     }
@@ -150,16 +159,18 @@ public sealed class FieldOfViewCrossProcessTests : IDisposable
         Assert.Equal(0, saved.OpticCenterTestResults["Optical_Center"].OptCenterXTilt.Value);
         Assert.Equal(-0.0625, saved.OpticCenterTestResult.OptCenterYTilt.Value);
         Assert.Equal(0.125, saved.OpticCenterTestResult.OptCenterRotation.Value);
-        Assert.Equal(6, ObjectiveTestResultCsvExporter.CollectRows(saved, true).Count);
+        Assert.Equal(93, saved.OpticCenterTestResult.OptCenterX!.Value);
+        Assert.Equal(61, saved.OpticCenterTestResults["Optical_Center"].OptCenterY!.Value);
+        Assert.Equal(8, ObjectiveTestResultCsvExporter.CollectRows(saved, true).Count);
 
         ResultProcessResolver.Capture(ctx.Result, process);
         process.Config.Key = "Edited";
         process.Config.CenterKey = "EditedCenter";
         var rows = new ProjectARVRResultCsvExporter.FlowCsvReader([process]).CollectRows([ctx.Result]);
-        Assert.Equal(6, rows.Count);
-        Assert.Equal(6, rows.Select(row => row.MetricKey).Distinct().Count());
+        Assert.Equal(8, rows.Count);
+        Assert.Equal(8, rows.Select(row => row.MetricKey).Distinct().Count());
         Assert.Equal(3, rows.Count(row => row.TestScreen == screen));
-        Assert.Equal(3, rows.Count(row => row.TestScreen == "Optical_Center"));
+        Assert.Equal(5, rows.Count(row => row.TestScreen == "Optical_Center"));
         Assert.Contains(rows, row => row.TestItem == "OptCenterXTilt" && row.TestValue == "0");
     }
 
@@ -187,9 +198,9 @@ public sealed class FieldOfViewCrossProcessTests : IDisposable
         Assert.False(ctx.Result.Result);
         Assert.Equal(13, objective.FieldOfViewTestResults["FOV_R"].HorizontalFieldOfViewAngle.Value);
         Assert.Equal(-0.09375, objective.OpticCenterTestResults["Center_R"].OptCenterYTilt.Value);
-        Assert.Contains(objective.DynamicTestResults["Center_R"], item => item.Name == "OptCenterYTilt" && item.Value == -0.09375);
+        Assert.Empty(objective.DynamicTestResults);
         var rows = process.GetObjectiveCsvRows(ctx.Result);
-        Assert.Equal(6, rows.Count);
+        Assert.Equal(8, rows.Count);
         Assert.Equal(fovFails ? "FOV_R" : "Center_R", Assert.Single(rows, row => row.TestResult == "fail").TestScreen);
         Assert.Equal(24, objective.W51TestResult.HorizontalFieldOfViewAngle.Value);
         Assert.Equal(-0.0625, objective.OpticCenterTestResult.OptCenterYTilt.Value);

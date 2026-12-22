@@ -11,7 +11,7 @@ namespace ProjectARVRPro.Process.OpticCenter
             if (ctx?.Result == null || ctx.ObjectiveTestResult == null)
                 return Task.FromResult(false);
 
-            string outputName = GetOutputName();
+            string outputName = OpticCenterProcessConfig.NormalizeKey(Config.Name);
 
             try
             {
@@ -29,10 +29,11 @@ namespace ProjectARVRPro.Process.OpticCenter
                 }
 
                 OpticCenterDynamicViewTestResult testResult = new();
+                testResult.OpticCenterTestResult.Key = outputName;
                 bool passed = OpticCenterBatchResults.Apply(ctx, ctx.ReadMasterResults(), testResult.OpticCenterTestResult, Config.RecipeConfig, Config.ShowConfig, Config.Unit, out _);
                 testResult.Items = new(OpticCenterBatchResults.GetItems(testResult.OpticCenterTestResult));
                 string snapshot = JsonConvert.SerializeObject(testResult);
-                (ctx.ObjectiveTestResult.DynamicTestResults ??= new())[outputName] = testResult.Items;
+                OpticCenterProcess.Publish(ctx.ObjectiveTestResult, testResult.OpticCenterTestResult);
                 ctx.Result.ViewResultJson = snapshot;
                 ctx.Result.Result &= passed;
                 return Task.FromResult(true);
@@ -49,14 +50,14 @@ namespace ProjectARVRPro.Process.OpticCenter
         public override Task<bool> ExecuteFailure(IProcessExecutionContext ctx)
         {
             if (ctx?.Result != null && ctx.ObjectiveTestResult != null)
-                Reject(ctx, GetOutputName(), string.IsNullOrWhiteSpace(ctx.Result.Msg) ? "光学中心流程未成功完成。" : ctx.Result.Msg);
+                Reject(ctx, OpticCenterProcessConfig.NormalizeKey(Config.Name), string.IsNullOrWhiteSpace(ctx.Result.Msg) ? "光学中心流程未成功完成。" : ctx.Result.Msg);
             return Task.FromResult(false);
         }
 
         private static void Reject(IProcessExecutionContext ctx, string outputName, string message)
         {
             OpticCenterBatchResults.Reject(ctx, message);
-            ctx.ObjectiveTestResult.DynamicTestResults?.Remove(outputName);
+            OpticCenterProcess.ClearOutput(ctx.ObjectiveTestResult, outputName);
         }
 
         public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result) =>

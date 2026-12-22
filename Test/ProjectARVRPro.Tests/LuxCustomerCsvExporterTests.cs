@@ -138,6 +138,35 @@ public sealed class LuxCustomerCsvExporterTests
     }
 
     [Fact]
+    public void KeyedCentersRetainAllMeasuredItemsAndOnlyLuxReplyStepsUseTheFixedAxisNames()
+    {
+        var result = new ObjectiveTestResult();
+        var center = new OpticCenterTestResult
+        {
+            Key = "Panel", OptCenterXTilt = Item("OptCenterXTilt", 0), OptCenterYTilt = Item("OptCenterYTilt", 1),
+            OptCenterRotation = Item("OptCenterRotation", 2), ImageCenterRotation = Item("ImageCenterRotation", 3),
+            OptCenterX = Item("OptCenterX", 0), OptCenterY = Item("OptCenterY", 61.5)
+        };
+        center.OptCenterX.Unit = center.OptCenterY.Unit = "px";
+        result.OpticCenterTestResults[center.Key] = center;
+        Assert.All(CustomerRows(result), rows => Assert.Equal(
+            new[] { "OptCenterXTilt", "OptCenterYTilt", "OptCenterRotation", "ImageCenterRotation", "OptCenterX", "OptCenterY" },
+            rows.Select(row => row.TestItem)));
+        var step = new ProjectARVRReuslt { FlowStatus = FlowStatus.Completed };
+        ResultProcessResolver.Capture(step, new OpticCenterLuxProcess { Config = new() { Key = center.Key } });
+        var reports = new[]
+        {
+            LuxCsvProjector.CollectRows(result, LuxCsvFormat.Current, [step]),
+            SzCsvProjector.CollectRows(result, [step], UniformityDisplayFormat.Percentage)
+        };
+        foreach (var rows in reports)
+        {
+            Assert.Equal(new[] { "Tilt_x", "Tilt_y", "Rotation", "OptCenterX", "OptCenterY" }, rows.Select(row => row.TestItem));
+            Assert.Equal("Panel,OptCenterX,0,px,0,0,pass", rows[3].ToCsvLine());
+        }
+    }
+
+    [Fact]
     public void TypedCenterWithoutItsFixedCopyUsesTheCustomerAxisNamesAndLeavesOtherMetricsAlone()
     {
         var result = new ObjectiveTestResult();

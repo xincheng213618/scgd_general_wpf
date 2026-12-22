@@ -34,6 +34,7 @@ internal static class LuxCsvProjector
         var rows = new List<ObjectiveTestCsvRow>();
         Dictionary<string, JObject> chessboards = ReadChessboardSnapshots(flowResults);
         var mtfSnapshots = LuxMtfCsvProjection.ReadSnapshots(flowResults);
+        var fixedAxisScreens = ReadFixedAxisScreens(flowResults);
         object? white = KeyedTestResultDictionary.TryGetValue(result.LuminanceChromaticityTestResults, "White", out var keyedWhite)
             ? keyedWhite : result.W255TestResult;
         object? fov = (object?)FieldOfViewCompatibility.FindKeyedWhite(result) ?? result.W51TestResult;
@@ -66,7 +67,7 @@ internal static class LuxCsvProjector
             string screen = property.GetCustomAttribute<DisplayNameAttribute>()?.DisplayName ?? property.Name;
             if (value is IDictionary dictionary)
             {
-                foreach (var (key, source) in ObjectiveTestCsvRowCollector.EnumerateScreens(result, dictionary))
+                foreach (var (key, source) in ObjectiveTestCsvRowCollector.EnumerateScreens(result, dictionary, fixedAxisScreens))
                 {
                     if (property.Name == nameof(ObjectiveTestResult.ChessboardTestResults) && chessboards.ContainsKey(key.Trim()))
                         continue;
@@ -97,6 +98,31 @@ internal static class LuxCsvProjector
             }
         }
         return rows;
+    }
+
+    // Only a LUX reply step uses the legacy axis labels for a custom screen.
+    internal static HashSet<string> ReadFixedAxisScreens(IReadOnlyList<ProjectARVRReuslt>? results)
+    {
+        var screens = new HashSet<string>(StringComparer.Ordinal);
+        if (results == null) return screens;
+        foreach (var step in results.OrderBy(step => step.Id))
+        {
+            bool lux = step.ProcessTypeFullName == typeof(OpticCenterLuxProcess).FullName;
+            bool combined = step.ProcessTypeFullName == typeof(FieldOfViewCrossProcess).FullName;
+            if ((!lux && !combined && step.ProcessTypeFullName != typeof(OpticCenterProcess).FullName)
+                || step.FlowStatus != FlowStatus.Completed || string.IsNullOrWhiteSpace(step.ProcessConfigJson))
+                continue;
+            try
+            {
+                var config = JObject.Parse(step.ProcessConfigJson);
+                if (config[combined ? "CenterKey" : "Key"] is not JValue { Value: string name }) continue;
+                string key = OpticCenterProcessConfig.NormalizeKey(name);
+                if (lux) screens.Add(key);
+                else screens.Remove(key);
+            }
+            catch (JsonException) { } // Unreadable metadata still leaves the measured fields available.
+        }
+        return screens;
     }
 
     private static Dictionary<string, JObject> ReadChessboardSnapshots(IReadOnlyList<ProjectARVRReuslt>? results)
@@ -234,6 +260,8 @@ internal static class LuxCsvProjector
             rows.Add(ItemRow(center.OptCenterXTilt, screen, "Tilt_x", "degree", 1));
             rows.Add(ItemRow(center.OptCenterYTilt, screen, "Tilt_y", "degree", 1));
             rows.Add(ItemRow(center.OptCenterRotation, screen, "Rotation", "degree", 1));
+            if (center.OptCenterX != null) rows.Add(ItemRow(center.OptCenterX, screen, nameof(center.OptCenterX), "px", 1));
+            if (center.OptCenterY != null) rows.Add(ItemRow(center.OptCenterY, screen, nameof(center.OptCenterY), "px", 1));
             return;
         }
 

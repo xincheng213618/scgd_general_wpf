@@ -18,9 +18,9 @@ ColorVision 的 AR/VR 光学检测项目包，运行时加载 `ProjectARVRPro.dl
 - “图像保存”默认跟随“结果输出目录”。关闭“跟随结果输出目录”后可单独设置图像目录，标记图、原图和原图快捷方式仍按原来的日期及 SN 规则组织。
 - 自动化本地 VID 聚焦的采样 CSV 需要 ColorVision 1.4.17.127 或更高版本。在“图像保存”启用“保存 VID 对焦图像”，CSV 与两张对焦图归档到所选图像目录下的同一测量文件夹。
 - 同一张图同时测视场角和光学中心时，选择“ARVR → 光学与几何 → FOV + 十字”。同批需要各一条 FOV 与单十字 FindCross（模板 `optCenter`）。从 White 51 或视场角切换时保留原有 FOV 配置，默认画面 Key 分别为 `W51`、`Optical_Center`。保存前请按图像方向确认视场角和十字三轴的限值。
-- 在“Recipe → 光学中心”中可分别设置“十字中心 X (px)”和“十字中心 Y (px)”。使用全图像素坐标，按实测值 × K + B 判定。每个轴的上下限默认均为 0，表示不启用。只填一边时仅检查该边。启用后缺少有效中心坐标会报解析失败。坐标修正不移动图上标记。
+- 普通光学中心、光学中心（回包）与 FOV + 十字共用十字中心坐标。有效时输出 `OptCenterX`、`OptCenterY`（px），数值为全图坐标 × K + B，标记保留实测位置。每轴可独立设限，0 表示该侧不限。启用任一限值后缺少有效中心会报解析失败。
 - 需要三轴回包的步骤选择“ARVR → 光学与几何 → 光学中心（回包）”，切换后核对 Recipe 限值和 K/B；已有配置不会自动换类型。选择类型即启用回包，设备号只决定前缀、可保持默认 `H03`，SocketCode 按步骤配置，避开 `00`、`01`、`31`。三轴回包只读本次流程快照，缺值不沿用旧结果。FindCross 模板仍使用 `optCenter` / `ImageCenter` 名称区分光学中心与图像中心。
-- “畸变”输出到 `DistortionTestResults[Key]`。旧配置无 Key 或留空时默认用 `Distortion`，同时保留 `DistortionTestResult`。多画面可填 `Distortion_R`、`Distortion_G` 等，继续兼容 `DynamicTestResults[Key]`。光学中心写入 `OpticCenterTestResults[Key]`，缺省或留空时用 `Optical_Center`，同步写入 `OpticCenterTestResult`。相同 Key 重测会覆盖该组。加载或导入旧配置会把动态类型合并到普通类型，原名称转为 Key，保留配方。光学中心（回包）从本次快照取三轴值。
+- 畸变、光学中心分别写入 `DistortionTestResults[Key]` 和 `OpticCenterTestResults[Key]`。只有默认画面 `Distortion`、`Optical_Center` 同步写旧单值字段。自定义 Key 不再写入 `DynamicTestResults`，对接端请改读对应结果字典。导入旧动态配置时自动把名称转为 Key 并保留配方。
 - “棋盘格”的输出 Key 缺省或留空时使用 `Chessboard`，对外 JSON 同时写入 `ChessboardTestResult` 和 `ChessboardTestResults["Chessboard"]`。自定义 Key 只写入对应字典项，不覆盖默认值或其他画面。加载旧动态棋盘格流程时自动转为普通棋盘格，保留配置、配方和 Key。历史快照仍可读取。
 - 畸变只使用 TV 点位绘图，本地点阵按实际行列连线。旧服务未提供行列时按 3×3 连接九点。没有 TV 点位时仍可判定其他实测项。
 - 在“模组检测设置 → 结果保存”开启“保存客户报表”，选择 `LUX_Current_CSV` 或 `LUX_Legacy_CSV` 导出 LUX 客户报表。Legacy 的“MTF 点位格式”可选 058（0F/0.5F/0.8F，默认）或 048（0F/0.4F/0.8F）。LUX TCP 生成的 C_、VID 的 B_ 和光通量的 D_ 共用“结果输出目录”，在同一 Text 端口发送 JSON `set` / `get` 可设置或读取 `ResultSavePath`。普通 Pro 测试可设置独立报表目录，留空使用结果输出目录。POI 没有单独限值时用默认 `0/0` 计算 pass/fail，未生成的固定字段使用各格式定义的默认值。

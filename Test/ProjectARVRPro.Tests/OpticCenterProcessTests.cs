@@ -16,6 +16,9 @@ namespace ProjectARVRPro.Tests;
 public sealed class OpticCenterProcessTests
 {
     private const string OutputKey = "Center_A";
+    private const string WithCenter = """
+        {"result":[{"center":{"x":0,"y":61.5},"tilt":{"tilt_x":0,"tilt_y":-0.0625},"rotationAngle":0.125}]}
+        """;
     private const string ValidAngles = """
         {"Result":[{"name":"different item name","Tilt":{"tilt_x":"0","tilt_y":-0.0625},"RotationAngle":0.125}]}
         """;
@@ -78,6 +81,57 @@ public sealed class OpticCenterProcessTests
     }
 
     [Fact]
+    public async Task OpticalCoordinatesUseOnlyTheOpticalCrossAndKeepTheLuxWireFormat()
+    {
+        using var data = new BatchData();
+        data.AddCross("optCenter", WithCenter);
+        data.AddCross("ImageCenter", WithCenter.Replace("61.5", "999"));
+        data.AddFusion(0, new BinocularFusionModel { XDegree = 0, YDegree = -0.0625f, ZDegree = 0.125f });
+        var ctx = data.CreateContext();
+        var process = new OpticCenterLuxProcess();
+        Assert.True(await process.Execute(ctx));
+        var payload = SerializeData(ctx.ObjectiveTestResult);
+        Assert.Equal(0, (double?)payload.SelectToken("OpticCenterTestResult.OptCenterX.Value"));
+        Assert.Equal(61.5, (double?)payload.SelectToken("OpticCenterTestResults.Optical_Center.OptCenterY.Value"));
+        Assert.Equal("px", (string?)payload.SelectToken("OpticCenterTestResult.OptCenterY.Unit"));
+        Assert.True(JToken.DeepEquals(payload["OpticCenterTestResult"], payload.SelectToken("OpticCenterTestResults.Optical_Center")));
+        Assert.True(ctx.Result.Result);
+
+        process.Config.Key = OutputKey;
+        process.Config.RecipeConfig.OptCenterY = new(0, 121, 2, -1);
+        Assert.True(await process.Execute(ctx));
+        Assert.False(ctx.Result.Result);
+        var custom = ctx.ObjectiveTestResult.OpticCenterTestResults[OutputKey];
+        Assert.Equal(122, custom.OptCenterY!.Value);
+        Assert.False(custom.OptCenterY.TestResult);
+        Assert.True(custom.OptCenterX!.TestResult);
+        Assert.Equal(61.5, ctx.ObjectiveTestResult.OpticCenterTestResult.OptCenterY!.Value);
+        Assert.Empty(ctx.ObjectiveTestResult.DynamicTestResults);
+        Assert.Equal(8, process.GetObjectiveCsvRows(ctx.Result).Count);
+        Assert.Equal($"H0321,SN,{0.125},{0},{-0.0625},00;", process.BuildCompletedResponse(new("H03", "21", "SN", ctx.Result))!.Text);
+    }
+
+    [Fact]
+    public async Task ImageCenterCannotSupplyMissingOpticalPixelsAndOldDynamicStepsUseTheTypedKey()
+    {
+        using var data = new BatchData();
+        data.AddCross("optCenter", ValidAngles);
+        data.AddCross("ImageCenter", WithCenter);
+        var ctx = data.CreateContext();
+        var old = new OpticCenterDynamicProcess { Config = new() { Name = " Center_A " } };
+        Assert.True(await old.Execute(ctx));
+        Assert.Null(ctx.ObjectiveTestResult.OpticCenterTestResult);
+        Assert.Null(SerializeData(ctx.ObjectiveTestResult).SelectToken("OpticCenterTestResults.Center_A.OptCenterY"));
+        Assert.Equal(6, old.GetObjectiveCsvRows(ctx.Result).Count);
+        Assert.Empty(ctx.ObjectiveTestResult.DynamicTestResults);
+        var process = new OpticCenterProcess { Config = new() { Key = OutputKey } };
+        process.Config.RecipeConfig.OptCenterX.Max = 1;
+        Assert.False(await process.Execute(ctx));
+        Assert.Contains("center.x / center.y", ctx.Result.Msg);
+        Assert.Empty(ctx.ObjectiveTestResult.OpticCenterTestResults);
+    }
+
+    [Fact]
     public async Task KeyedCentersCanBeReplacedOrRejectedSeparatelyAndKeepTheOriginalCsvOrder()
     {
         using var data = new BatchData();
@@ -90,18 +144,19 @@ public sealed class OpticCenterProcessTests
         process.Config.Key = " Optical_Center_G ";
         process.Config.Unit = "degree";
         Assert.True(await process.Execute(ctx));
-        var green = ctx.ObjectiveTestResult.DynamicTestResults["Optical_Center_G"];
+        var green = ctx.ObjectiveTestResult.OpticCenterTestResults["Optical_Center_G"];
         var rows = process.GetObjectiveCsvRows(ctx.Result);
         Assert.Equal(6, rows.Count);
-        Assert.Equal(green.Select(i => i.Name), rows.Select(row => row.TestItem));
+        Assert.Equal(new[] { "OptCenterXTilt", "OptCenterYTilt", "OptCenterRotation", "ImageCenterXTilt", "ImageCenterYTilt", "ImageCenterRotation" },
+            rows.Select(row => row.TestItem));
         Assert.All(rows, row => Assert.Equal("Optical_Center_G", row.TestScreen));
         Assert.All(rows, row => Assert.Equal("degree", row.Unit));
         process.Config.Key = "Optical_Center_R";
         Assert.True(await process.Execute(ctx));
         process.Config.RecipeConfig.OptCenterXTilt.B = 0.03125;
         Assert.True(await process.Execute(ctx));
-        Assert.Equal(0.03125, ctx.ObjectiveTestResult.DynamicTestResults["Optical_Center_R"][0].Value);
-        Assert.Equal(0, green[0].Value);
+        Assert.Empty(ctx.ObjectiveTestResult.DynamicTestResults);
+        Assert.Equal(0, green.OptCenterXTilt.Value);
         var payload = SerializeData(ctx.ObjectiveTestResult);
         Assert.Equal(0, (double?)payload.SelectToken("OpticCenterTestResult.OptCenterXTilt.Value"));
         Assert.Equal(0, (double?)payload.SelectToken("OpticCenterTestResults.Optical_Center_G.OptCenterXTilt.Value"));
@@ -114,11 +169,12 @@ public sealed class OpticCenterProcessTests
         Assert.Same(single, ctx.ObjectiveTestResult.OpticCenterTestResults["Optical_Center"]);
         Assert.False(ctx.ObjectiveTestResult.OpticCenterTestResults.ContainsKey("Optical_Center_R"));
         Assert.Equal(0, ctx.ObjectiveTestResult.OpticCenterTestResults["Optical_Center_G"].OptCenterXTilt.Value);
-        Assert.Same(green, Assert.Single(ctx.ObjectiveTestResult.DynamicTestResults).Value);
+        Assert.Same(green, ctx.ObjectiveTestResult.OpticCenterTestResults["Optical_Center_G"]);
+        Assert.Empty(ctx.ObjectiveTestResult.DynamicTestResults);
     }
 
     [Fact]
-    public async Task FailedKeyedCenterPreservesASameNamedLuxOutput()
+    public async Task CustomLuxAndOrdinaryCentersOnlyOwnTheTypedKey()
     {
         const string key = "Center_A";
         using var data = new BatchData();
@@ -126,17 +182,20 @@ public sealed class OpticCenterProcessTests
         var ctx = data.CreateContext();
         var single = new OpticCenterLuxProcess { Config = new() { Key = key } };
         Assert.True(await single.Execute(ctx));
-        var typed = Assert.IsType<OpticCenterTestResult>(ctx.ObjectiveTestResult.OpticCenterTestResult);
+        Assert.Null(ctx.ObjectiveTestResult.OpticCenterTestResult);
+        var typed = Assert.Single(ctx.ObjectiveTestResult.OpticCenterTestResults).Value;
         Assert.Equal(key, typed.GetOutputKey());
         Assert.Empty(ctx.ObjectiveTestResult.DynamicTestResults);
 
         var keyed = new OpticCenterProcess { Config = new() { Key = key } };
+        ctx.ObjectiveTestResult.DynamicTestResults[key] = [new() { Name = "Other", Value = 42 }];
+        keyed.Config.RecipeConfig.OptCenterXTilt.B = 0.03125;
         Assert.True(await keyed.Execute(ctx));
-        Assert.Equal(key, Assert.Single(ctx.ObjectiveTestResult.DynamicTestResults).Key);
+        Assert.Equal(0.03125, ctx.ObjectiveTestResult.OpticCenterTestResults[key].OptCenterXTilt.Value);
+        Assert.Equal(42, Assert.Single(ctx.ObjectiveTestResult.DynamicTestResults[key]).Value);
         Assert.False(await keyed.ExecuteFailure(ctx));
-        Assert.Empty(ctx.ObjectiveTestResult.DynamicTestResults);
-        Assert.Same(typed, ctx.ObjectiveTestResult.OpticCenterTestResult);
-        Assert.Same(typed, ctx.ObjectiveTestResult.OpticCenterTestResults[key]);
+        Assert.Empty(ctx.ObjectiveTestResult.OpticCenterTestResults);
+        Assert.Equal(42, Assert.Single(ctx.ObjectiveTestResult.DynamicTestResults[key]).Value);
         Assert.False(await single.ExecuteFailure(ctx));
         Assert.Null(ctx.ObjectiveTestResult.OpticCenterTestResult);
         Assert.Empty(ctx.ObjectiveTestResult.OpticCenterTestResults);
@@ -287,8 +346,8 @@ public sealed class OpticCenterProcessTests
 
         Assert.True(await process.Execute(ctx));
         Assert.False(ctx.Result.Result);
-        var items = ctx.ObjectiveTestResult.DynamicTestResults[OutputKey];
-        Assert.Equal(6, items.Count);
+        var items = OpticCenterBatchResults.GetItems(ctx.ObjectiveTestResult.OpticCenterTestResults[OutputKey]);
+        Assert.Equal(6, items.Count());
         Assert.Equal(0, Assert.Single(items, item => item.Name == "OptCenterXTilt").Value);
     }
 
@@ -338,8 +397,9 @@ public sealed class OpticCenterProcessTests
         ctx.Result.ViewResultJson = "previous snapshot";
         ctx.ObjectiveTestResult.OpticCenterTestResult = new() { Key = dynamic ? "OtherCenter" : "optical_center" };
         ctx.ObjectiveTestResult.DynamicTestResults["Other"] = [];
-        if (dynamic)
-            ctx.ObjectiveTestResult.DynamicTestResults[OutputKey] = [];
+        string key = dynamic ? OutputKey : OpticCenterProcessConfig.DefaultKey;
+        ctx.ObjectiveTestResult.OpticCenterTestResults[key] = new() { Key = key };
+        ctx.ObjectiveTestResult.DynamicTestResults[key] = [new() { Name = "OtherMetric" }];
     }
 
     private static void AssertRejected(IProcess process, IProcessExecutionContext ctx, bool dynamic, string error)
@@ -349,7 +409,9 @@ public sealed class OpticCenterProcessTests
         Assert.Contains(error, ctx.Result.Msg);
         Assert.Equal(string.Empty, ctx.Result.ViewResultJson);
         Assert.Empty(process.GetObjectiveCsvRows(ctx.Result));
-        Assert.Equal("Other", Assert.Single(ctx.ObjectiveTestResult.DynamicTestResults).Key);
+        Assert.Empty(ctx.ObjectiveTestResult.OpticCenterTestResults);
+        Assert.True(ctx.ObjectiveTestResult.DynamicTestResults.ContainsKey("Other"));
+        Assert.Equal("OtherMetric", Assert.Single(ctx.ObjectiveTestResult.DynamicTestResults[dynamic ? OutputKey : OpticCenterProcessConfig.DefaultKey]).Name);
         if (dynamic)
             Assert.Equal("OtherCenter", ctx.ObjectiveTestResult.OpticCenterTestResult.Key);
         else

@@ -7,6 +7,14 @@ namespace ProjectARVRPro.Process.OpticCenter
 {
     public class OpticCenterRecipeConfig : ViewModelBase, IRecipeConfig
     {
+        [Category("OpticCenter"), DisplayName("十字中心 X (px)")]
+        [Description("全图横坐标按 X × K + B 输出。上下限均为 0 时只测量，启用限值后缺测判失败。")]
+        public RecipeBase OptCenterX { get => field; set { field = value; OnPropertyChanged(); } } = new();
+
+        [Category("OpticCenter"), DisplayName("十字中心 Y (px)")]
+        [Description("全图纵坐标按 Y × K + B 输出。上下限均为 0 时只测量，启用限值后缺测判失败。")]
+        public RecipeBase OptCenterY { get => field; set { field = value; OnPropertyChanged(); } } = new();
+
         [Category("OpticCenter")]
         public RecipeBase OptCenterXTilt { get => _OptCenterXTilt; set { _OptCenterXTilt = value; OnPropertyChanged(); } }
         private RecipeBase _OptCenterXTilt = new RecipeBase(-0.16, 0.16);
