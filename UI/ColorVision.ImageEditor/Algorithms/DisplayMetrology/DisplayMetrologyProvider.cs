@@ -63,6 +63,7 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
             else if (context.Descriptor.Id == DisplayMetrologyIds.Eyebox) MeasureEyebox(context, (EyeboxScanParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.Dust) MeasureDust(context, (DustDetectionParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.TrailingWidth) MeasureTrailingWidth(first, context.Invocation.Roi, (TrailingWidthParameters)p, artifacts, cancellationToken);
+            else if (context.Descriptor.Id == DisplayMetrologyIds.LineGhost) MeasureLineGhost(first, context.Invocation.Roi, (LineGhostParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.FieldSfr) MeasureFieldSfr(first, (FieldSfrParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.RingGhost)
             {

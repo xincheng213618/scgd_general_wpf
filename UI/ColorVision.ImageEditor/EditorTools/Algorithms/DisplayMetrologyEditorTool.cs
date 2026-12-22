@@ -328,6 +328,9 @@ internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
 
     internal static string Label(string name, AlgorithmId algorithmId) => name switch
     {
+        "line-ghost" => LocalizedText.Get("五点重影明细"),
+        _ when algorithmId == DisplayMetrologyIds.LineGhost && name.StartsWith("X_", StringComparison.Ordinal) => $"竖线 X  {name[2..]}",
+        _ when algorithmId == DisplayMetrologyIds.LineGhost && name.StartsWith("Y_", StringComparison.Ordinal) => $"横线 Y  {name[2..]}",
         "bright_point_candidates" => LocalizedText.Get("亮点候选数"), "dark_point_candidates" => LocalizedText.Get("暗点候选数"),
         "line_candidates" => LocalizedText.Get("线缺陷候选数"), "mura_candidates" => LocalizedText.Get("Mura 候选数"),
         "excluded_border" => LocalizedText.Get("排除边界宽度"), "analyzed_pixels" => LocalizedText.Get("有效分析像素数"),
@@ -372,6 +375,17 @@ public sealed class RgbCrossRectangleContextMenu(ImageProcessingContext image, D
 
     public IEnumerable<MenuItem> GetContextMenuItems(object obj) =>
         new DisplayMetrologyEditorTool(image, draw).RectangleMenu(obj, AlgorithmId, "十字 RGB 分离...");
+}
+
+public sealed class LineGhostRectangleContextMenu(ImageProcessingContext image, DrawEditorContext draw) : IDVContextMenu, IAlgorithmCatalogBoundMenu
+{
+    public AlgorithmInteractiveGroupPresentation AnalysisGroup => AlgorithmMenuGroups.Defects;
+    public AlgorithmId AlgorithmId => DisplayMetrologyIds.LineGhost;
+    public bool RequiresRoi => true;
+    public Type ContextType => typeof(IRectangle);
+
+    public IEnumerable<MenuItem> GetContextMenuItems(object obj) =>
+        new DisplayMetrologyEditorTool(image, draw).RectangleMenu(obj, AlgorithmId, "Algorithm_LineGhost");
 }
 
 public sealed class TrailingWidthRectangleContextMenu(ImageProcessingContext image, DrawEditorContext draw) : IDVContextMenu, IAlgorithmCatalogBoundMenu

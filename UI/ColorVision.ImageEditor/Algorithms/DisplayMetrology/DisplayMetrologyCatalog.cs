@@ -18,13 +18,14 @@ public static class DisplayMetrologyIds
     public static readonly AlgorithmId Ghost = new("colorvision.display.ghost-measurement");
     public static readonly AlgorithmId RingGhost = new("colorvision.display.ring-ghost-measurement");
     public static readonly AlgorithmId TrailingWidth = new("colorvision.display.trailing-width");
+    public static readonly AlgorithmId LineGhost = new("colorvision.display.line-ghost");
     public static readonly AlgorithmId Defects = new("colorvision.display.defects");
     public static readonly AlgorithmId Dust = new("colorvision.display.dust-detection");
     public static readonly AlgorithmId Binocular = new("colorvision.display.binocular-quality");
     public static readonly AlgorithmId Eyebox = new("colorvision.display.eyebox-scan");
     public static readonly AlgorithmId FieldSfr = new("colorvision.display.field-sfr");
     public static IReadOnlySet<AlgorithmId> All { get; } = new HashSet<AlgorithmId>
-        { RgbRegistration, RgbCrossRegistration, WhiteFrameChromaticAberration, Ghost, RingGhost, TrailingWidth, Defects, Dust, Binocular, Eyebox, FieldSfr };
+        { RgbRegistration, RgbCrossRegistration, WhiteFrameChromaticAberration, Ghost, RingGhost, TrailingWidth, LineGhost, Defects, Dust, Binocular, Eyebox, FieldSfr };
 }
 
 internal static class DisplayMetrologyCatalog
@@ -41,6 +42,7 @@ internal static class DisplayMetrologyCatalog
         Add(catalog, DisplayMetrologyIds.Ghost, "鬼影与杂散光评价", new GhostMeasurementParameters(), 1, 1, 4, AlgorithmMenuGroups.Defects, "Algorithm_GhostMetrology");
         Add(catalog, DisplayMetrologyIds.RingGhost, "圆环鬼影亮度比", new RingGhostMeasurementParameters(), 1, 1, 5, AlgorithmMenuGroups.Defects, "Algorithm_RingGhostMetrology");
         Add(catalog, DisplayMetrologyIds.TrailingWidth, "方块拖尾宽度", new TrailingWidthParameters(), 1, 1, 6, AlgorithmMenuGroups.Defects, "Algorithm_TrailingWidth");
+        Add(catalog, DisplayMetrologyIds.LineGhost, "五点重影间距", new LineGhostParameters(), 1, 1, 7, AlgorithmMenuGroups.Defects, "Algorithm_LineGhost");
         Add(catalog, DisplayMetrologyIds.Defects, "亮暗点 / 线缺陷 / Mura", new DisplayDefectParameters(), 1, 1, 2, AlgorithmMenuGroups.Defects, "Algorithm_DisplayDefects");
         Add(catalog, DisplayMetrologyIds.Dust, "灰尘 / 脏污检测", new DustDetectionParameters(), 1, 1, 3, AlgorithmMenuGroups.Defects, "Algorithm_DustDetection");
         Add(catalog, DisplayMetrologyIds.Binocular, "左右眼对准与信号一致性", new BinocularQualityParameters(), 2, 2, 2, AlgorithmMenuGroups.Stereo, "Algorithm_BinocularQuality");
@@ -54,7 +56,7 @@ internal static class DisplayMetrologyCatalog
             p.Name, p.PropertyType.Name, AlgorithmJson.ToElement(p.GetValue(parameters)),
             Description: p.GetCustomAttribute<DescriptionAttribute>()?.Description ?? p.GetCustomAttribute<DisplayNameAttribute>()?.DisplayName)).ToArray();
         bool whiteFrame = id == DisplayMetrologyIds.WhiteFrameChromaticAberration;
-        bool supportsRoi = whiteFrame || id == DisplayMetrologyIds.RgbCrossRegistration || id == DisplayMetrologyIds.TrailingWidth;
+        bool supportsRoi = whiteFrame || id == DisplayMetrologyIds.RgbCrossRegistration || id == DisplayMetrologyIds.TrailingWidth || id == DisplayMetrologyIds.LineGhost;
         bool requiresColor = whiteFrame || id == DisplayMetrologyIds.RgbRegistration || id == DisplayMetrologyIds.RgbCrossRegistration;
         var formats = Enum.GetValues<AlgorithmImageFormat>().Where(f => (!requiresColor || f.Channels() >= 3)
             && (!whiteFrame || !f.IsFloatingPoint())
@@ -64,6 +66,7 @@ internal static class DisplayMetrologyCatalog
             : id == DisplayMetrologyIds.Dust ? new AlgorithmVersion(1, 0, 1)
             : whiteFrame ? new AlgorithmVersion(1, 2, 0) : new AlgorithmVersion(1, 0, 0), name, "显示计量",
             whiteFrame ? "定位黑底白框（含曲边/非完整四边形）的三通道线条，支持矩形 ROI，输出原图像素位置和水平色差角。"
+                : id == DisplayMetrologyIds.LineGhost ? "单张黑底五点线图。竖线测 X，横线测 Y，按左上、右上、中心、左下、右下输出间距。重叠记 0 px，选区须含五点。"
                 : id == DisplayMetrologyIds.TrailingWidth ? "黑底亮方块阵列。逐列取均值，测量左右边缘从峰值的 30% 到 80% 的列间距，单位为原图像素。"
                 : "离线图案评价；输出像素坐标与相对信号，不附带客户 Recipe、量产合格判定或绝对光度标定。", parameters.GetType(),
             new AlgorithmParameterSchema(1, fields, AlgorithmJson.ToElement(parameters)), formats,
