@@ -22,19 +22,12 @@ namespace ProjectARVRPro.Process.Distortion
 
                 var testResult = new DistortionViewTestResult();
                 string outputKey = Config.GetOutputKey();
-                bool useDynamicOutput = outputKey != DistortionProcessConfig.DefaultKey;
                 // The original single-screen result put % in TestValue instead of Unit.
-                bool percentSuffix = !useDynamicOutput && Config.Unit == "%";
+                bool percentSuffix = outputKey == DistortionProcessConfig.DefaultKey && Config.Unit == "%";
                 bool passed = DistortionBatchResults.Apply(ctx, testResult, Config.RecipeConfig,
                     Config.ShowConfig, percentSuffix ? null : Config.Unit, percentSuffix ? "%" : string.Empty);
                 string snapshot = JsonConvert.SerializeObject(testResult);
-                var measured = testResult.ToObjectiveResult();
-                var objective = ctx.ObjectiveTestResult;
-                (objective.DistortionTestResults ??= new())[outputKey] = measured;
-                if (useDynamicOutput)
-                    (objective.DynamicTestResults ??= new())[outputKey] = new(DistortionBatchResults.GetItems(measured));
-                else
-                    objective.DistortionTestResult = measured;
+                Publish(ctx.ObjectiveTestResult, outputKey, testResult.ToObjectiveResult());
                 ctx.Result.ViewResultJson = snapshot;
                 ctx.Result.Result &= passed;
                 return Task.FromResult(true);
@@ -48,6 +41,13 @@ namespace ProjectARVRPro.Process.Distortion
             }
         }
 
+        internal static void Publish(ObjectiveTestResult objective, string outputKey, DistortionTestResult measured)
+        {
+            (objective.DistortionTestResults ??= new())[outputKey] = measured;
+            if (outputKey == DistortionProcessConfig.DefaultKey)
+                objective.DistortionTestResult = measured;
+        }
+
         public override Task<bool> ExecuteFailure(IProcessExecutionContext ctx)
         {
             if (ctx?.Result != null && ctx.ObjectiveTestResult != null)
@@ -58,12 +58,14 @@ namespace ProjectARVRPro.Process.Distortion
         private void Reject(IProcessExecutionContext ctx, string message)
         {
             DistortionBatchResults.Reject(ctx, message);
-            string outputKey = Config.GetOutputKey();
-            ctx.ObjectiveTestResult.DistortionTestResults?.Remove(outputKey);
+            ClearOutput(ctx.ObjectiveTestResult, Config.GetOutputKey());
+        }
+
+        internal static void ClearOutput(ObjectiveTestResult objective, string outputKey)
+        {
+            objective.DistortionTestResults?.Remove(outputKey);
             if (outputKey == DistortionProcessConfig.DefaultKey)
-                ctx.ObjectiveTestResult.DistortionTestResult = null!;
-            else
-                ctx.ObjectiveTestResult.DynamicTestResults?.Remove(outputKey);
+                objective.DistortionTestResult = null!;
         }
 
         public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result) =>

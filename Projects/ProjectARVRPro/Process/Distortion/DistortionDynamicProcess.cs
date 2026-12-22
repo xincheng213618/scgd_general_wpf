@@ -12,7 +12,7 @@ namespace ProjectARVRPro.Process.Distortion
             if (ctx?.Result == null || ctx.ObjectiveTestResult == null)
                 return Task.FromResult(false);
 
-            string outputName = GetOutputName();
+            string outputName = DistortionProcessConfig.NormalizeKey(Config.Name);
             try
             {
                 if (ctx.Batch == null)
@@ -28,7 +28,7 @@ namespace ProjectARVRPro.Process.Distortion
                 bool passed = DistortionBatchResults.Apply(ctx, view, Config.RecipeConfig, Config.ShowConfig, Config.Unit, string.Empty);
                 testResult.Items = CollectItems(view);
                 string snapshot = JsonConvert.SerializeObject(testResult);
-                (ctx.ObjectiveTestResult.DynamicTestResults ??= new())[outputName] = testResult.Items;
+                DistortionProcess.Publish(ctx.ObjectiveTestResult, outputName, view.ToObjectiveResult());
                 ctx.Result.ViewResultJson = snapshot;
                 ctx.Result.Result &= passed;
                 return Task.FromResult(true);
@@ -45,14 +45,14 @@ namespace ProjectARVRPro.Process.Distortion
         public override Task<bool> ExecuteFailure(IProcessExecutionContext ctx)
         {
             if (ctx?.Result != null && ctx.ObjectiveTestResult != null)
-                Reject(ctx, GetOutputName(), string.IsNullOrWhiteSpace(ctx.Result.Msg) ? "畸变流程未成功完成。" : ctx.Result.Msg);
+                Reject(ctx, DistortionProcessConfig.NormalizeKey(Config.Name), string.IsNullOrWhiteSpace(ctx.Result.Msg) ? "畸变流程未成功完成。" : ctx.Result.Msg);
             return Task.FromResult(false);
         }
 
         private static void Reject(IProcessExecutionContext ctx, string outputName, string message)
         {
             DistortionBatchResults.Reject(ctx, message);
-            ctx.ObjectiveTestResult.DynamicTestResults?.Remove(outputName);
+            DistortionProcess.ClearOutput(ctx.ObjectiveTestResult, outputName);
         }
 
         public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result) =>

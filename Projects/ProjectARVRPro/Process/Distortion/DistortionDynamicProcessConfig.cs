@@ -18,7 +18,7 @@ namespace ProjectARVRPro.Process.Distortion
 
         [Category("导出配置")]
         [DisplayName("输出Key")]
-        [Description("导出CSV和DynamicTestResults时显示的测试画面名称")]
+        [Description("畸变结果字典和 CSV 中的画面名称。")]
         public string Name { get => _Name; set { _Name = value; OnPropertyChanged(); } }
         private string _Name = "Distortion";
 

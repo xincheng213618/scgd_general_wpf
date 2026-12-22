@@ -12,9 +12,11 @@ namespace ProjectARVRPro.Process.Distortion
         public string Key { get => _key; set { _key = value; OnPropertyChanged(); } }
         private string _key = DefaultKey;
 
-        public string GetOutputKey()
+        public string GetOutputKey() => NormalizeKey(Key);
+
+        internal static string NormalizeKey(string? value)
         {
-            string key = KeyedTestResultDictionary.NormalizeKey(Key, DefaultKey);
+            string key = KeyedTestResultDictionary.NormalizeKey(value, DefaultKey);
             return KeyedTestResultDictionary.IsKey(key, DefaultKey) ? DefaultKey : key;
         }
 

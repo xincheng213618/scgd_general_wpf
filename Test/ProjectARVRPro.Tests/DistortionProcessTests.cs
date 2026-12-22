@@ -74,6 +74,22 @@ public sealed class DistortionProcessTests
     }
 
     [Fact]
+    public async Task ArchivedParserWritesOnlyTheTypedScreenWithoutTouchingSameNamedDynamicData()
+    {
+        using var files = new DistortionFiles(ValidTv);
+        var ctx = CreateContext(files.OpenDatabase());
+        var process = new DistortionDynamicProcess { Config = new() { Name = " Panel " } };
+        var fixedOutput = ctx.ObjectiveTestResult.DistortionTestResult;
+        Assert.True(await process.Execute(ctx));
+        Assert.Equal("Panel", Assert.Single(ctx.ObjectiveTestResult.DistortionTestResults).Key);
+        Assert.Same(fixedOutput, ctx.ObjectiveTestResult.DistortionTestResult);
+        Assert.Equal("previous", Assert.Single(ctx.ObjectiveTestResult.DynamicTestResults["Panel"]).Name);
+        Assert.False(await process.ExecuteFailure(ctx));
+        Assert.Empty(ctx.ObjectiveTestResult.DistortionTestResults);
+        Assert.Equal("previous", Assert.Single(ctx.ObjectiveTestResult.DynamicTestResults["Panel"]).Name);
+    }
+
+    [Fact]
     public async Task KeyedDistortionKeepsOtherScreensAndPreservesTheFullLocalTvGrid()
     {
         var points = Enumerable.Range(0, 35).Select(i => new { x = i % 7 * 50.5, y = i / 7 * 40.25 }).ToArray();
@@ -95,7 +111,7 @@ public sealed class DistortionProcessTests
         var snapshot = JsonConvert.DeserializeObject<DistortionViewTestResult>(ctx.Result.ViewResultJson!)!;
         Assert.Equal((5, 7), (snapshot.GridRows, snapshot.GridColumns));
         Assert.Equal(points.Select(p => new System.Windows.Point(p.x, p.y)), snapshot.Points);
-        var red = ctx.ObjectiveTestResult.DynamicTestResults["Distortion_R"];
+        var red = ctx.ObjectiveTestResult.DistortionTestResults["Distortion_R"];
         var rows = process.GetObjectiveCsvRows(ctx.Result);
         Assert.Equal(3, rows.Count);
         Assert.All(rows, row => Assert.Equal("Distortion_R", row.TestScreen));
@@ -105,7 +121,7 @@ public sealed class DistortionProcessTests
         Assert.Equal(0.125, (double?)payload.SelectToken("DistortionTestResult.HorizontalTVDistortion.Value"));
         Assert.Equal(0.125, (double?)payload.SelectToken("DistortionTestResults.Distortion.HorizontalTVDistortion.Value"));
         Assert.Equal(0.375, (double?)payload.SelectToken("DistortionTestResults.Distortion_R.HorizontalTVDistortion.Value"));
-        Assert.Equal(0.375, (double?)payload.SelectToken("DynamicTestResults.Distortion_R[0].Value"));
+        Assert.Null(payload.SelectToken("DynamicTestResults.Distortion_R"));
         var saved = payload.ToObject<ObjectiveTestResult>()!;
         Assert.Single(ObjectiveTestResultCsvExporter.CollectRows(saved, true),
             row => row.TestScreen == "Distortion_R" && row.TestItem == "HorizontalTVDistortion");
@@ -118,7 +134,7 @@ public sealed class DistortionProcessTests
         Assert.False(ctx.ObjectiveTestResult.DynamicTestResults.ContainsKey("Distortion_B"));
         Assert.False(ctx.ObjectiveTestResult.DistortionTestResults.ContainsKey("Distortion_B"));
         Assert.Equal(0.375, ctx.ObjectiveTestResult.DistortionTestResults["Distortion_R"].HorizontalTVDistortion.Value);
-        Assert.Same(red, ctx.ObjectiveTestResult.DynamicTestResults["Distortion_R"]);
+        Assert.Same(red, ctx.ObjectiveTestResult.DistortionTestResults["Distortion_R"]);
         Assert.Same(single, ctx.ObjectiveTestResult.DistortionTestResult);
     }
 
@@ -240,9 +256,8 @@ public sealed class DistortionProcessTests
             rows.Select(row => row.TestItem));
         Assert.Equal(("1.25", "°", "fail"), (rows[2].TestValue, rows[2].Unit, rows[2].TestResult));
         Assert.Equal(("0", "%", "pass"), (rows[3].TestValue, rows[3].Unit, rows[3].TestResult));
-        var items = dynamic
-            ? ctx.ObjectiveTestResult.DynamicTestResults["Panel"]
-            : DistortionBatchResults.GetItems(ctx.ObjectiveTestResult.DistortionTestResult);
+        var items = DistortionBatchResults.GetItems(ctx.ObjectiveTestResult.DistortionTestResults[dynamic ? "Panel" : "Distortion"]);
+        Assert.Equal("previous", Assert.Single(ctx.ObjectiveTestResult.DynamicTestResults["Panel"]).Name);
         Assert.Equal(rows.Select(row => row.TestItem), items.Select(item => item.Name));
     }
 
@@ -280,6 +295,8 @@ public sealed class DistortionProcessTests
         var ctx = CreateContext(files.OpenDatabase());
         var fixedOutput = ctx.ObjectiveTestResult.DistortionTestResult;
         var dynamicOutput = ctx.ObjectiveTestResult.DynamicTestResults["Panel"];
+        ctx.ObjectiveTestResult.DistortionTestResults["Panel"] = new();
+        ctx.ObjectiveTestResult.DistortionTestResults["Distortion"] = fixedOutput;
         var other = ctx.ObjectiveTestResult.DynamicTestResults["panel"];
         ctx.Result.ViewResultJson = "previous snapshot";
 
@@ -290,16 +307,12 @@ public sealed class DistortionProcessTests
         Assert.Equal(string.Empty, ctx.Result.ViewResultJson);
         Assert.Empty(process.GetObjectiveCsvRows(ctx.Result));
         Assert.Same(other, ctx.ObjectiveTestResult.DynamicTestResults["panel"]);
+        Assert.Same(dynamicOutput, ctx.ObjectiveTestResult.DynamicTestResults["Panel"]);
+        Assert.Equal(dynamic ? "Distortion" : "Panel", Assert.Single(ctx.ObjectiveTestResult.DistortionTestResults).Key);
         if (dynamic)
-        {
             Assert.Same(fixedOutput, ctx.ObjectiveTestResult.DistortionTestResult);
-            Assert.False(ctx.ObjectiveTestResult.DynamicTestResults.ContainsKey("Panel"));
-        }
         else
-        {
-            Assert.Same(dynamicOutput, ctx.ObjectiveTestResult.DynamicTestResults["Panel"]);
             Assert.Null(ctx.ObjectiveTestResult.DistortionTestResult);
-        }
         return ctx.Result.Msg;
     }
 
