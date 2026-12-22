@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import secrets
 import sqlite3
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
@@ -20,6 +21,7 @@ SESSION_IDLE_TIMEOUT = timedelta(days=30)
 SECURITY_HISTORY_RETENTION = timedelta(days=30)
 BACKUP_SECURITY_SCRUB_VERSION = 1
 TRANSIENT_SECURITY_TABLES = (
+    "two_factor_challenges",
     "user_sessions",
     "login_attempts",
     "registration_rate_limits",
@@ -53,6 +55,7 @@ def cleanup_account_security_data(
     db = cache.get_db()
     try:
         db.execute("BEGIN IMMEDIATE")
+        db.execute("DELETE FROM two_factor_challenges WHERE expires_at <= ?", (int(current.timestamp()),))
         sessions_expired = db.execute(
             """UPDATE user_sessions
                SET revoked_at = ?, revoke_reason = 'inactive_expired'
@@ -137,6 +140,9 @@ def scrub_account_security_database(db_path: Path) -> dict[str, Any]:
             for row in db.execute("PRAGMA table_info(users)").fetchall()
         }
         if "auth_version" in user_columns and scrub_version < BACKUP_SECURITY_SCRUB_VERSION:
+            if db.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='two_factor_accounts'").fetchone():
+                db.execute("UPDATE two_factor_accounts SET version=? WHERE subject=0 AND version<>0",
+                           (secrets.randbits(62) + 1,))
             accounts_invalidated = max(
                 0,
                 int(db.execute(

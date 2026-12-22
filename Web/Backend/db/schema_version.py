@@ -12,7 +12,7 @@ from __future__ import annotations
 import sqlite3
 from typing import Any
 
-CURRENT_SCHEMA_VERSION = 31
+CURRENT_SCHEMA_VERSION = 32
 
 
 def read_schema_version(db: sqlite3.Connection) -> int | None:
@@ -117,6 +117,8 @@ def _run_migrations(db: sqlite3.Connection, from_version: int):
         _migration_v30(db)
     if from_version < 31:
         _migration_v31(db)
+    if from_version < 32:
+        _migration_v32(db)
 
 
 def _migration_v1(db: sqlite3.Connection):
@@ -834,6 +836,39 @@ def _table_exists(db: sqlite3.Connection, table: str) -> bool:
         "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?",
         (table,),
     ).fetchone() is not None
+
+
+def _migration_v32(db: sqlite3.Connection):
+    """Optional browser factors. Subject 0 is the single configured administrator."""
+    db.executescript("""
+        CREATE TABLE IF NOT EXISTS two_factor_accounts (
+            subject INTEGER PRIMARY KEY,
+            user_id INTEGER UNIQUE REFERENCES users(id) ON DELETE CASCADE,
+            version INTEGER NOT NULL DEFAULT 0,
+            seed BLOB,
+            last_step INTEGER NOT NULL DEFAULT -1,
+            failures INTEGER NOT NULL DEFAULT 0,
+            window_start INTEGER NOT NULL DEFAULT 0,
+            locked_until INTEGER NOT NULL DEFAULT 0,
+            CHECK (subject = COALESCE(user_id, 0))
+        );
+        CREATE TABLE IF NOT EXISTS two_factor_recovery (
+            subject INTEGER NOT NULL REFERENCES two_factor_accounts(subject) ON DELETE CASCADE,
+            digest BLOB NOT NULL,
+            PRIMARY KEY (subject, digest)
+        );
+        CREATE TABLE IF NOT EXISTS two_factor_challenges (
+            id TEXT PRIMARY KEY,
+            subject INTEGER NOT NULL REFERENCES two_factor_accounts(subject) ON DELETE CASCADE,
+            credential_version TEXT NOT NULL,
+            expires_at INTEGER NOT NULL,
+            setup_seed BLOB,
+            destination TEXT NOT NULL DEFAULT '',
+            remember INTEGER NOT NULL DEFAULT 0
+        );
+        CREATE INDEX IF NOT EXISTS idx_factor_expiry ON two_factor_challenges(expires_at);
+        CREATE INDEX IF NOT EXISTS idx_factor_subject ON two_factor_challenges(subject);
+    """)
 
 
 def _add_column_if_missing(db: sqlite3.Connection, table: str, column_def: str):

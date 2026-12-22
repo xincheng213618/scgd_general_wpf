@@ -52,6 +52,9 @@ class AdminDataRetentionTests(unittest.TestCase):
                    VALUES ('backup-user', 'restorable-password-hash', 'user', 1, ?)""",
                 (timestamp,),
             ).lastrowid
+            db.execute("INSERT INTO two_factor_accounts(subject,user_id) VALUES(?,?)", (user_id, user_id))
+            db.execute("""INSERT INTO two_factor_challenges(id,subject,credential_version,expires_at)
+                          VALUES ('pending-login',?,'0',2000000000)""", (user_id,))
             db.execute(
                 """INSERT INTO user_sessions
                        (id, user_id, auth_version, ip_address, user_agent,
@@ -156,12 +159,13 @@ class AdminDataRetentionTests(unittest.TestCase):
 
         self.assertEqual(result["errors"], [])
         self.assertEqual(result["backups"], 1)
-        self.assertEqual(result["deleted"], 5)
+        self.assertEqual(result["deleted"], 6)
         self.assertEqual(result["accountsInvalidated"], 1)
         self.assertEqual(
             result["results"][0]["tables"],
             {
                 "user_sessions": 1,
+                "two_factor_challenges": 1,
                 "login_attempts": 1,
                 "registration_rate_limits": 1,
                 "password_recovery_rate_limits": 1,
@@ -340,8 +344,8 @@ class AdminDataRetentionTests(unittest.TestCase):
         self.assertEqual(first["backup_name"], "marketplace_backup_20260812_120000.db")
         self.assertEqual(second["backup_name"], "marketplace_backup_20260812_120001.db")
         self.assertGreater(first["backup_size_bytes"], 0)
-        self.assertEqual(first["security_rows_deleted"], 5)
-        self.assertEqual(second["security_rows_deleted"], 5)
+        self.assertEqual(first["security_rows_deleted"], 6)
+        self.assertEqual(second["security_rows_deleted"], 6)
         self.assertEqual(first["security_accounts_invalidated"], 1)
         self.assertEqual(second["security_accounts_invalidated"], 1)
 
@@ -356,6 +360,7 @@ class AdminDataRetentionTests(unittest.TestCase):
                 ).fetchone()[0]
                 for table_name in (
                     "user_sessions",
+                    "two_factor_challenges",
                     "login_attempts",
                     "registration_rate_limits",
                     "password_recovery_rate_limits",
@@ -384,7 +389,7 @@ class AdminDataRetentionTests(unittest.TestCase):
         )
         self.assertEqual(result["status"], "success")
         self.assertIn("Created marketplace_backup_", result["summary"])
-        self.assertIn("scrubbed 5 transient security rows", result["summary"])
+        self.assertIn("scrubbed 6 transient security rows", result["summary"])
         self.assertEqual(len(list_manual_db_backups(self.root)), 3)
 
     def test_new_backup_is_removed_when_security_scrub_fails(self):

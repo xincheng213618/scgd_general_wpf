@@ -8,6 +8,7 @@ state and keep the historical /login and /logout URLs usable.
 from __future__ import annotations
 
 import hmac
+import time
 from dataclasses import dataclass
 from pathlib import Path
 from typing import Any, Callable
@@ -18,6 +19,9 @@ from flask import Blueprint, current_app, g, jsonify, redirect, request, send_fr
 from db_cache import CacheManager
 from routes.auth_adapters import is_configured_admin_session
 from services.browser_session import remember_login
+from services import two_factor_service as factors
+from services.csrf_protection import issue_csrf_token
+from services.login_throttle_service import clear_login_failures, get_login_throttle_status, record_login_failure
 
 
 @dataclass(frozen=True)
@@ -100,7 +104,6 @@ def _serve_spa_index():
 
 
 def _session_payload() -> dict[str, Any]:
-    from services.csrf_protection import issue_csrf_token
     from services.account_settings import is_public_registration_enabled
     from transfer_files import get_anonymous_transfer_max_bytes, is_anonymous_transfer_upload_enabled
 
@@ -130,6 +133,7 @@ def _session_payload() -> dict[str, Any]:
     config = _get_ctx().config_getter()
     return {
         "authenticated": is_user,
+        **({"two_factor_required": True} if session.get("factor_until", 0) > time.time() else {}),
         "is_admin": is_admin,
         "is_config_admin": is_configured_admin_session(_get_ctx().get_upload_auth()[0]),
         "can_access_admin": can_access_admin,
@@ -160,13 +164,16 @@ def _set_login_session(user: dict[str, Any], *, remember: bool = False) -> dict[
         session["auth_version"] = int(user.get("auth_version") or 0)
         from services.session_service import create_user_session
 
-        session["login_session_id"] = create_user_session(
+        session["login_session_id"] = user.get("login_session_id") or create_user_session(
             _get_ctx().cache,
             int(user["id"]),
             auth_version=int(user.get("auth_version") or 0),
             ip_address=request.remote_addr or "",
             user_agent=request.headers.get("User-Agent", ""),
         )
+    elif user.get("factor_version"):
+        session["factor_version"] = user["factor_version"]
+        session["config_tag"] = _config_identity()[1]
     if is_admin:
         session["authenticated"] = True
     if remember:
@@ -190,13 +197,19 @@ def _session_account_requires_validation(path: str) -> bool:
 
 
 def _synchronize_session_account() -> None:
-    """Clear disabled database-backed sessions and refresh their role metadata."""
+    """Check configuration changes or validate the database user's active session."""
     g.pop("validated_session_account", None)
-    if not session.get("user_authenticated") or not _session_account_requires_validation(request.path):
+    if not (session.get("user_authenticated") or session.get("authenticated")):
         return
 
     user_id = session.get("user_id")
     if user_id is None:
+        version = factors.config_version(_get_ctx().cache)
+        if (session.get("factor_version", 0) != version
+                or (version and session.get("config_tag") != _config_identity()[1])):
+            session.clear()
+        return
+    if not _session_account_requires_validation(request.path):
         return
     try:
         normalized_user_id = int(user_id)
@@ -360,12 +373,46 @@ def _finalize_registration_rate_limit(source_ip: str, reservation, *, succeeded:
     return finalized
 
 
-def _login(username: str, password: str, *, remember: bool) -> LoginOutcome:
-    from services.login_throttle_service import (
-        clear_login_failures,
-        get_login_throttle_status,
-        record_login_failure,
-    )
+def _config_identity():
+    # Bind pending logins and post-enrollment cookies to the current configuration.
+    username, password = _get_ctx().get_upload_auth()
+    key = current_app.secret_key
+    material = f"configured-admin\0{username}\0{password}".encode()
+    return username, hmac.digest(key.encode() if isinstance(key, str) else key, material, "sha256").hex()
+
+
+def _client_info():
+    return request.remote_addr or "", request.headers.get("User-Agent", "")[:200]
+
+
+def _password_account(username, password):
+    from services.auth_service import verify_user_credentials
+
+    configured, expected = _get_ctx().get_upload_auth()
+    if _same_username(username, configured):
+        if expected and _same_secret(password, expected):
+            return {"username": configured, "role": "admin"}
+        return None
+    return verify_user_credentials(_get_ctx().cache, username, password)
+
+
+def _finish_login(user, remember, *, second_factor=""):
+    ctx = _get_ctx()
+    clear_login_failures(ctx.cache, user["username"])
+    payload = _set_login_session(user, remember=remember)
+    ip, agent = _client_info()
+    detail = f"role={user['role']}"
+    if user.get("id") is None:
+        detail += ";source=config"
+    if second_factor:
+        detail += f";second_factor={second_factor}"
+    ctx.cache.write_audit(actor_type="user", actor_id=user["username"], action="login_success",
+                          target_type="session", target_id=session.get("login_session_id", ""),
+                          detail=detail, ip=ip, user_agent=agent)
+    return payload
+
+
+def _login(username: str, password: str, *, remember: bool, destination: str) -> LoginOutcome:
 
     ctx = _get_ctx()
     source_ip = request.remote_addr or ""
@@ -380,45 +427,21 @@ def _login(username: str, password: str, *, remember: bool) -> LoginOutcome:
             attempts_remaining=0,
         )
 
-    expected_username, expected_password = ctx.get_upload_auth()
-    is_config_admin = _same_username(username, expected_username)
-    if is_config_admin and expected_password and _same_secret(password, expected_password):
-        clear_login_failures(ctx.cache, username)
-        payload = _set_login_session({"username": expected_username, "role": "admin"}, remember=remember)
-        ctx.cache.write_audit(
-            actor_type="user",
-            actor_id=expected_username,
-            action="login_success",
-            target_type="session",
-            detail="role=admin;source=config",
-            ip=source_ip,
-            user_agent=user_agent,
-        )
-        return LoginOutcome(payload=payload, status_code=200)
-
-    user: dict[str, Any] | None = None
-    if not is_config_admin:
-        try:
-            from services.auth_service import verify_user_credentials
-
-            user = verify_user_credentials(ctx.cache, username, password)
-        except Exception:
-            pass
-
+    user = _password_account(username, password)
     if user:
-        clear_login_failures(ctx.cache, username)
-        payload = _set_login_session(user, remember=remember)
-        ctx.cache.write_audit(
-            actor_type="user",
-            actor_id=str(user.get("username") or ""),
-            action="login_success",
-            target_type="session",
-            target_id=str(session.get("login_session_id") or ""),
-            detail=f"role={user.get('role') or 'user'}",
-            ip=source_ip,
-            user_agent=user_agent,
-        )
-        return LoginOutcome(payload=payload, status_code=200)
+        factors.cancel(ctx.cache, session.get("factor_login"))
+        try:
+            account, token = factors.start_login(ctx.cache, user, *_config_identity(), destination,
+                                                 remember, source_ip, user_agent)
+        except factors.FactorError as exc:
+            return LoginOutcome(None, exc.status, str(exc), exc.retry_after)
+        if token:
+            session.clear()
+            session["factor_login"] = token
+            session["factor_until"] = int(time.time()) + factors.CHALLENGE_SECONDS
+            return LoginOutcome({"authenticated": False, "two_factor_required": True,
+                                 "csrf_token": issue_csrf_token(), "expires_in": factors.CHALLENGE_SECONDS}, 202)
+        return LoginOutcome(_finish_login(account, remember), 200)
 
     throttle = record_login_failure(ctx.cache, username, source_ip)
     ctx.cache.write_audit(
@@ -468,7 +491,9 @@ def login_page():
         username = str(data.get("username", "")).strip()
         password = str(data.get("password", ""))
         next_url = _safe_next_url(str(data.get("next", "") or request.args.get("next", "")))
-        outcome = _login(username, password, remember=data.get("remember") is True)
+        outcome = _login(username, password, remember=data.get("remember") is True, destination=next_url)
+        if outcome.status_code == 202:
+            return jsonify(outcome.payload), 202
         if outcome.payload:
             outcome.payload["next"] = _redirect_for_role(next_url, outcome.payload)
             return jsonify(outcome.payload)
@@ -477,7 +502,9 @@ def login_page():
     username = request.form.get("username", "").strip()
     password = request.form.get("password", "")
     next_url = _safe_next_url(request.form.get("next") or request.args.get("next"))
-    outcome = _login(username, password, remember=request.form.get("remember") in {"on", "1", "true"})
+    outcome = _login(username, password, remember=request.form.get("remember") in {"on", "1", "true"}, destination=next_url)
+    if outcome.status_code == 202:
+        return redirect("/login?step=2fa", code=303)
     if outcome.payload:
         return redirect(_redirect_for_role(next_url, outcome.payload))
     query = {"next": next_url}
@@ -502,11 +529,129 @@ def api_auth_login():
     username = str(data.get("username", "")).strip()
     password = str(data.get("password", ""))
     next_url = _safe_next_url(str(data.get("next", "") or ""))
-    outcome = _login(username, password, remember=data.get("remember") is True)
+    outcome = _login(username, password, remember=data.get("remember") is True, destination=next_url)
+    if outcome.status_code == 202:
+        return jsonify(outcome.payload), 202
     if outcome.payload:
         outcome.payload["next"] = _redirect_for_role(next_url, outcome.payload)
         return jsonify(outcome.payload)
     return _login_error_response(outcome)
+
+
+@public_pages.after_request
+def _protect_login_responses(response):
+    if request.path == "/login" or request.path.startswith(("/api/auth/", "/api/account/2fa")):
+        response.headers["Cache-Control"] = "no-store"
+    return response
+
+
+@public_pages.errorhandler(factors.FactorError)
+def _factor_error(error):
+    if error.status == 410:
+        if request.path == "/api/auth/2fa/verify":
+            session.pop("factor_login", None)
+            session.pop("factor_until", None)
+        else:
+            session.pop("factor_setup", None)
+    ip, agent = _client_info()
+    _get_ctx().cache.write_audit(actor_type="user" if session.get("username") else "anonymous",
+                                actor_id=session.get("username", ""), action="two_factor_failed",
+                                target_type="session", ip=ip, user_agent=agent,
+                                detail=f"status={error.status};endpoint={request.endpoint}")
+    return _login_error_response(LoginOutcome(None, error.status, str(error), error.retry_after))
+
+
+def _factor_data():
+    # Pre-authentication cookies are deliberately anonymous to the general CSRF policy.
+    expected = session.get("_csrf_token", "")
+    if not expected or not _same_secret(expected, request.headers.get("X-CSRF-Token", "")):
+        raise factors.FactorError("页面已失效，请刷新后重试", 403)
+    data = request.get_json(silent=True)
+    if not isinstance(data, dict):
+        raise factors.FactorError("请求格式错误")
+    return data
+
+
+@public_pages.post("/api/auth/2fa/verify")
+def verify_login_factor():
+    data = _factor_data()
+    account, destination, remember, recovery = factors.complete_login(
+        _get_ctx().cache, session.get("factor_login"), str(data.get("code", "")).strip(),
+        *_config_identity(), *_client_info())
+    payload = _finish_login(account, remember, second_factor="recovery" if recovery else "totp")
+    payload["next"] = _redirect_for_role(_safe_next_url(destination), payload)
+    return jsonify(payload)
+
+
+@public_pages.post("/api/auth/2fa/cancel")
+def cancel_login_factor():
+    _factor_data()
+    factors.cancel(_get_ctx().cache, session.pop("factor_login", None))
+    session.pop("factor_until", None)
+    return jsonify({"status": "cancelled"})
+
+
+def _factor_owner():
+    if session.get("user_authenticated") and not session.get("must_change_password"):
+        if session.get("user_id") is not None:
+            return int(session["user_id"]), str(session["auth_version"])
+        name, tag = _config_identity()
+        if is_configured_admin_session(name):
+            return 0, tag
+    raise factors.FactorError("请先登录", 401)
+
+
+@public_pages.get("/api/account/2fa")
+def account_factor_status():
+    subject, _ = _factor_owner()
+    return jsonify(factors.status(_get_ctx().cache, subject))
+
+
+def _reauthenticate(subject, password):
+    cache = _get_ctx().cache
+    name = session["username"]
+    throttle = get_login_throttle_status(cache, name)
+    if not throttle.locked:
+        user = _password_account(name, password)
+        if user and user.get("id", 0) == subject:
+            return
+        throttle = record_login_failure(cache, name, request.remote_addr or "")
+    if throttle.locked:
+        raise factors.FactorError("登录尝试过于频繁，请稍后再试", 429, throttle.retry_after)
+    raise factors.FactorError("当前密码不正确")
+
+
+@public_pages.post("/api/account/2fa/<action>")
+def manage_account_factor(action):
+    subject, version = _factor_owner()
+    data = _factor_data()
+    ctx = _get_ctx()
+    if action == "cancel":
+        factors.cancel(ctx.cache, session.pop("factor_setup", None))
+        return jsonify({"status": "cancelled"})
+    if action not in {"setup", "confirm", "disable", "recovery"}:
+        return jsonify({"error": "未知操作"}), 404
+    if action != "confirm":
+        _reauthenticate(subject, str(data.get("password", "")))
+    if action == "setup":
+        storage = Path(ctx.config_getter()["storage_path"]).resolve()
+        if ctx.cache.db_path.resolve().parent.is_relative_to(storage):
+            raise factors.FactorError("请将服务器账号数据目录移到文件存储目录之外，再开启两步验证", 503)
+        token, uri = factors.begin_setup(ctx.cache, subject, version, *_config_identity())
+        session["factor_setup"] = token
+        return jsonify({"uri": uri, "expires_in": factors.CHALLENGE_SECONDS})
+
+    ip, agent = _client_info()
+    user, result = factors.change_factor(ctx.cache, action, subject, version, *_config_identity(),
+                                         session.get("factor_setup"), str(data.get("code", "")).strip(), ip, agent)
+    deadline = session.get("remember_until")
+    payload = _set_login_session(user)
+    if deadline:
+        session["remember_until"] = deadline
+    clear_login_failures(ctx.cache, user["username"])
+    ctx.cache.write_audit(actor_type="user", actor_id=user["username"], action=f"two_factor_{action}",
+                          target_type="account", ip=ip, user_agent=agent)
+    return jsonify({**result, "csrf_token": payload["csrf_token"]})
 
 
 @public_pages.route("/api/auth/register", methods=["POST"])
@@ -945,6 +1090,8 @@ def logout_page():
 
 
 def _clear_login_session() -> None:
+    for key in ("factor_login", "factor_setup"):
+        factors.cancel(_get_ctx().cache, session.get(key))
     username = str(session.get("username") or "")
     user_id = session.get("user_id")
     login_session_id = str(session.get("login_session_id") or "")

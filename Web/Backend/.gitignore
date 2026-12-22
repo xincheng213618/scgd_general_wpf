@@ -1,4 +1,5 @@
 marketplace.db
+two-factor.key
 storage/
 .operations-relay-window-snapshots/
 __pycache__/

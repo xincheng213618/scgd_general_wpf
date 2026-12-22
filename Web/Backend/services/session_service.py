@@ -42,34 +42,25 @@ def create_user_session(
     user_agent: str,
 ) -> str:
     """Create a new active session and return its opaque identifier."""
+    with closing(cache.get_db()) as db, db:
+        return insert_user_session(db, user_id, auth_version, ip_address, user_agent)
+
+
+def insert_user_session(db: sqlite3.Connection, user_id: int, auth_version: int,
+                        ip_address: str, user_agent: str) -> str:
+    """Allow a login to consume a one-time credential and issue a session atomically."""
     now = _now_iso()
-    db = cache.get_db()
-    try:
-        for _ in range(3):
-            session_id = secrets.token_urlsafe(32)
-            try:
-                db.execute(
-                    """INSERT INTO user_sessions
-                           (id, user_id, auth_version, ip_address, user_agent,
-                            created_at, last_seen_at)
-                       VALUES (?, ?, ?, ?, ?, ?, ?)""",
-                    (
-                        session_id,
-                        user_id,
-                        auth_version,
-                        ip_address[:64],
-                        user_agent[:300],
-                        now,
-                        now,
-                    ),
-                )
-                db.commit()
-                return session_id
-            except sqlite3.IntegrityError:
-                continue
-        raise RuntimeError("Unable to allocate a login session identifier")
-    finally:
-        db.close()
+    for _ in range(3):
+        session_id = secrets.token_urlsafe(32)
+        inserted = db.execute(
+            """INSERT INTO user_sessions
+                   (id, user_id, auth_version, ip_address, user_agent, created_at, last_seen_at)
+               VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(id) DO NOTHING""",
+            (session_id, user_id, auth_version, ip_address[:64], user_agent[:300], now, now),
+        )
+        if inserted.rowcount:
+            return session_id
+    raise RuntimeError("Unable to allocate a login session identifier")
 
 
 def validate_user_session(

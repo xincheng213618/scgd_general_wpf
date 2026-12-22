@@ -16,7 +16,7 @@ from app_setup import (
     RuntimeOverrides, create_app_and_context, register_all_blueprints, register_slow_request_logging,
 )
 from config_loader import DEFAULT_CONFIG
-from db.schema_version import read_schema_version
+from db.schema_version import CURRENT_SCHEMA_VERSION, read_schema_version
 from db.repositories.update_history import SUBMIT_DEVICE_LIMIT
 from db.repositories.update_requests import UpdateRequestEvent, write_update_request
 from routes.update_history import MAX_UPDATE_HISTORY_BYTES, UPDATE_HISTORY_PATH
@@ -936,7 +936,7 @@ class UpdateHistoryTests(unittest.TestCase):
         self.assertEqual(self.submit_install(str(uuid4()), self.event()).status_code, 200)
         self.record_request(device_id, "2026-12-10T01:08:00+00:00", client_version="1.4.18.79", report_ip="198.51.100.1")
         with closing(self.ctx.get_db()) as db, db:
-            self.assertEqual(read_schema_version(db), 31)
+            self.assertEqual(read_schema_version(db), CURRENT_SCHEMA_VERSION)
             db.execute("DROP TABLE update_history")
             db.execute("DROP TABLE update_history_submit_rate_limits")
             for table in ("update_install_history", "update_request_log"):
@@ -956,7 +956,7 @@ class UpdateHistoryTests(unittest.TestCase):
         self.assertIsNone(observed["reportIp"])
         self.assertIsNone(observed["reportLocation"])
         with closing(self.ctx.get_db()) as db:
-            self.assertEqual(read_schema_version(db), 31)
+            self.assertEqual(read_schema_version(db), CURRENT_SCHEMA_VERSION)
             self.assertEqual(db.execute("SELECT plugin_id FROM download_log").fetchone()[0], "legacy")
 
         self.assertEqual(self.client.get("/api/health").json["status"], "ok")
