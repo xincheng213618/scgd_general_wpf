@@ -1,5 +1,11 @@
 # CHANGELOG
 
+## [1.1.8.155] 2026.12.22
+
+1. 新增五点重影间距，竖线图测水平间距，横线图测垂直间距，重叠记 0 px。中心和四角可分别设限。请先升级 ColorVision 至 1.4.18.171 或更高版本。
+2. 光学中心和 FOV + 十字测得中心点时输出 OptCenterX、OptCenterY（px），两轴可独立设限，三轴回包格式保持不变。
+3. 畸变和光学中心仅默认画面保留旧单值字段。自定义画面不再写入 DynamicTestResults，请按画面 Key 从 DistortionTestResults 和 OpticCenterTestResults 读取。
+
 ## [1.1.8.154] 2026.12.22
 
 1. 新增独立的 MTF 048-H（横条纹）和 MTF 048-V（竖条纹）解析。按中心、0.4F 和 0.8F 的限值分别判定九点，输出 MTFH1～9 和 MTFV1～9。
