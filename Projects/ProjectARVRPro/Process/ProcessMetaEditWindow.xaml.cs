@@ -244,6 +244,7 @@ namespace ProjectARVRPro.Process
         public ObservableCollection<string> Categories { get; } = new();
         public IReadOnlyList<string> Subcategories { get; }
         public IReadOnlyList<ProcessTypeOption> VisibleProcesses { get; private set; } = [];
+        public int ProcessCardColumns => VisibleProcesses.Count > 0 && VisibleProcesses.All(option => option.Subcategory == ProcessTypeCatalog.MtfSubcategory) ? 3 : 2;
         private readonly Dictionary<ProcessTypeOption, IProcess> _drafts = new();
 
         public bool IsEditMode { get; }
@@ -624,8 +625,10 @@ namespace ProjectARVRPro.Process
                 ? option.DisplayName.Contains(query, StringComparison.OrdinalIgnoreCase)
                     || option.TypeName.Contains(query, StringComparison.OrdinalIgnoreCase)
                     || option.Capabilities.Contains(query, StringComparison.OrdinalIgnoreCase)
+                    || (option.Subcategory == ProcessTypeCatalog.MtfSubcategory && option.Description.Contains(query, StringComparison.OrdinalIgnoreCase))
                 : option.Category == SelectedCategory && (!ShowSubcategories || option.Subcategory == SelectedSubcategory)).ToArray();
             OnPropertyChanged(nameof(VisibleProcesses));
+            OnPropertyChanged(nameof(ProcessCardColumns));
             SelectedOption = selection != null && VisibleProcesses.Contains(selection) ? selection : null;
             OnPropertyChanged(nameof(SelectedOption));
         }

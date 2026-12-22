@@ -66,7 +66,7 @@ namespace ProjectARVRPro.Process.MTF
                 foreach (var master in ctx.ReadMasterResults().Where(m => m.ImgFileType == ViewResultAlgType.MTF && m.version == "2.0"))
                 {
                     var details = ctx.ReadDetails(DeatilCommonDao.Instance, master.Id);
-                    if (MtfRecordStatus.SkipFailed(master, details, MtfResultRole.Flat, ctx.Log) || details.Count != 1)
+                    if (MtfRecordStatus.SkipFailedForFlatMtf(master, details, ctx.Log) || details.Count != 1)
                         continue;
 
                     var detail = new MTFDetailViewReslut(details[0]);

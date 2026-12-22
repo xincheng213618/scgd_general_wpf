@@ -58,9 +58,20 @@ namespace ProjectARVRPro.Process
                 .Select(group => CreateOption(group.First()))
                 .OrderBy(option => GetCategoryOrder(option.Category))
                 .ThenBy(option => GetSubcategoryOrder(option.Subcategory))
+                .ThenBy(option => GetMtfOrder(option.TypeName))
                 .ThenBy(option => option.DisplayName, StringComparer.CurrentCultureIgnoreCase)
                 .ToList();
         }
+
+        // Keep each pattern's HV, H and V together, independent of the UI language.
+        private static int GetMtfOrder(string typeName) => typeName switch
+        {
+            "MTFHV048Process" => 0, "MTFH048Process" => 1, "MTFV048Process" => 2,
+            "MTFHV058Process" => 3, "MTFHProcess" => 4, "MTFVProcess" => 5,
+            "MTFHVProcess" => 6, "MTFH07Process" => 7, "MTFV07Process" => 8,
+            "MTFHV0478_5Process" => 9, "MTFProcess" => 10, "VRMtfPartitionProcess" => 11,
+            _ => int.MaxValue
+        };
 
         public static string GetCategory(Type processType)
         {
@@ -167,17 +178,18 @@ namespace ProjectARVRPro.Process
             "FieldOfViewCrossProcess" => ("FOV + 十字", "同图读取 FOV 和 FindCross（optCenter），判定三个视场角和十字三轴角度。可按全图像素坐标分别限制十字中心 X、Y。", "视场角 · 光学中心 · FindCross"),
             "LuminanceChromaticityProcess" => ("亮色度", "解析关键点亮度与色度结果，用于亮度、色坐标及均匀性评价。", "亮度 · 色度 · 均匀性 · 点位叠加"),
             "LuminanceChromaticityYWProcess" => ("YW亮色度（12X7 + 8X7）", "分别解析YW的12X7与8X7两组POI，并直接计算平均亮度、亮度均匀性和色度均匀性。", "双POI组 · 本地均匀性计算 · 独立Recipe · 强类型Key"),
-            "MTFProcess" => ("MTF 通用", "解析通用 MTF 结果，按测量点输出清晰度评价。", "MTF 解析 · 阈值判定 · 区域叠加 · 文本结果"),
-            "VRMtfPartitionProcess" => ("VR MTF 分区", "按自然点名顺序组成方形网格，计算互斥A/B/C/D区域的最小值、最大值与平均值。", "VR圆环分区 · 12项独立Recipe · 独立输出Key · 原始点叠加"),
-            "MTFHProcess" => ("MTF 058-H（横条纹）", "使用一张横条纹图，分别读取中心、0.5F 和 0.8F 共九个区域的 MTF。", "横条纹 · 九点 · 逐点限值"),
-            "MTFVProcess" => ("MTF 058-V（竖条纹）", "使用一张竖条纹图，分别读取中心、0.5F 和 0.8F 共九个区域的 MTF。", "竖条纹 · 九点 · 逐点限值"),
-            "MTFH07Process" => ("MTFH07（横条纹）", "解析07测试点位方案的横条纹结果；中心0F和四角0.7F分别配置解析Key与Recipe。", "横条纹 · 5个固定点位 · 逐点Recipe · 独立输出Key"),
-            "MTFV07Process" => ("MTFV07（竖条纹）", "解析07测试点位方案的竖条纹结果；中心0F和四角0.7F分别配置解析Key与Recipe。", "竖条纹 · 5个固定点位 · 逐点Recipe · 独立输出Key"),
-            "MTFHVProcess" => ("MTF-HV 0368（特殊图案）", "每组含横竖交错的四块条纹。按中心、0.3F、0.6F、0.8F 分别读取水平和垂直 MTF。", "四部图案 · 十三组 · 双向"),
-            "MTFHVDynamicProcess" => ("动态 MTF-HV（特殊图案）", "同一图案的每个命名区域同时输出水平和垂直 MTF。分开采集的横条纹和竖条纹请分别解析。", "动态区域 · 双向 · 输出 Key"),
-            "MTFHV048Process" => ("MTF-HV 048（特殊图案）", "每组含横竖交错的四块条纹。按中心、0.4F 和 0.8F 共九组读取水平和垂直 MTF。", "四部图案 · 九组 · 双向"),
-            "MTFHV0478_5Process" => ("MTFHV 0478_5", "解析 SZ 特殊图卡的 11 个点，按 0F、0.4F、0.7F、0.85F 分别判定水平和垂直 MTF。", "11 点 · 四视场独立限值 · SZ CSV"),
-            "MTFHV058Process" => ("MTF-HV 058（特殊图案）", "每组含横竖交错的四块条纹。按中心、0.5F 和 0.8F 共九组读取水平、垂直及平均 MTF。", "四部图案 · 九组 · 双向及均值"),
+            "MTFProcess" => ("MTF 通用", "按测量点解析 MTF，支持阈值判定、区域叠加和文本结果。", "按点名解析"),
+            "VRMtfPartitionProcess" => ("VR MTF 分区", "按自然点名顺序组成方形网格，计算互斥 A/B/C/D 区域的最小值、最大值与平均值，支持独立输出 Key。", "圆环分区 · 12 项"),
+            "MTFHProcess" => ("MTF 058-H", "使用一张横条纹图，分别读取中心、0.5F 和 0.8F 共九个区域的 MTF。", "9 点 · 横条纹"),
+            "MTFVProcess" => ("MTF 058-V", "使用一张竖条纹图，分别读取中心、0.5F 和 0.8F 共九个区域的 MTF。", "9 点 · 竖条纹"),
+            "MTFH048Process" => ("MTF 048-H", "从横条纹图读取 0F、0.4F、0.8F 的 MTFH1～9。逐点设置限值和 K/B，可选填光机基准。", "9 点 · 横条纹"),
+            "MTFV048Process" => ("MTF 048-V", "从竖条纹图读取 0F、0.4F、0.8F 的 MTFV1～9。逐点设置限值和 K/B，可选填光机基准。", "9 点 · 竖条纹"),
+            "MTFH07Process" => ("MTF 07-H", "从横条纹图读取中心 0F 和四角 0.7F，分别配置解析 Key 与 Recipe。", "5 点 · 横条纹"),
+            "MTFV07Process" => ("MTF 07-V", "从竖条纹图读取中心 0F 和四角 0.7F，分别配置解析 Key 与 Recipe。", "5 点 · 竖条纹"),
+            "MTFHVProcess" => ("MTF 0368-HV", "四部图每组包含交错的横竖条纹。按中心、0.3F、0.6F、0.8F 分别读取水平和垂直 MTF。", "13 组 · 双向"),
+            "MTFHV048Process" => ("MTF 048-HV", "四部图每组包含交错的横竖条纹。按中心、0.4F 和 0.8F 共九组读取水平和垂直 MTF。", "9 组 · 双向"),
+            "MTFHV0478_5Process" => ("MTF 0478_5-HV", "解析 SZ 图卡的 11 个点，按 0F、0.4F、0.7F、0.85F 分别判定水平和垂直 MTF。", "11 点 · SZ CSV"),
+            "MTFHV058Process" => ("MTF 058-HV", "四部图每组包含交错的横竖条纹。按中心、0.5F 和 0.8F 共九组读取水平、垂直及平均 MTF。", "9 组 · 双向及均值"),
             "RgbCrossProcess" => ("十字 RGB 分离", "读取十字测量 JSON，绘制 RGB 边缘；默认只测量，可由本项目配置分离判定。", "单十字/矩阵 · JSON 解析 · RGB 边缘叠加 · 可选判定"),
             "WhiteFrameChromaticAberrationProcess" => ("白框横向色差", "解析黑底白框同侧红蓝角度分离，可判定指定侧或左右较大值。", "Δa · 角度标定 · 独立 Recipe · 严格上限"),
             "OpticCenterProcess" => ("光学中心", "读取十字的水平倾角、垂直倾角和旋转角。默认 Key 为 Optical_Center，同时输出旧版字段。多画面可分别填 Optical_Center_G、Optical_Center_R 等。", "三轴角度 · 按 Key 分组"),

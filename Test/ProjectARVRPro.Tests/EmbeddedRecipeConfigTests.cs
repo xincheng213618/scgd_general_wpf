@@ -9,11 +9,11 @@ using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
 using ProjectARVRPro.Process.MTF;
+using ProjectARVRPro.Process.MTF.MTF048;
 using ProjectARVRPro.Process.MTF.MTFH;
 using ProjectARVRPro.Process.MTF.MTFHV;
 using ProjectARVRPro.Process.MTF.MTFHV048;
 using ProjectARVRPro.Process.MTF.MTFHV058;
-using ProjectARVRPro.Process.MTF.MTFHVDynamic;
 using ProjectARVRPro.Process.MTF.MTFV;
 using ProjectARVRPro.Process.OpticCenter;
 using ProjectARVRPro.Process.W255;
@@ -52,9 +52,10 @@ public sealed class EmbeddedRecipeConfigTests
         { typeof(White255Process), typeof(W255RecipeConfig) },
         { typeof(MTFProcess), typeof(MTFRecipeConfig) },
         { typeof(MTFHProcess), typeof(MTFHRecipeConfig) },
+        { typeof(MTFH048Process), typeof(MTF048RecipeConfig) },
+        { typeof(MTFV048Process), typeof(MTF048RecipeConfig) },
         { typeof(MTFHV048Process), typeof(MTFHV048RecipeConfig) },
         { typeof(MTFHV058Process), typeof(MTFHV058RecipeConfig) },
-        { typeof(MTFHVDynamicProcess), typeof(MTFHVDynamicRecipeConfig) },
         { typeof(MTFVProcess), typeof(MTFVRecipeConfig) },
         { typeof(DynamicMTFV07Process), typeof(DynamicMTFV07RecipeConfig) },
         { typeof(AOIProcess), typeof(AoiRecipeConfig) },

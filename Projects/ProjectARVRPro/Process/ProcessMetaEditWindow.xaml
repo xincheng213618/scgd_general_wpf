@@ -309,16 +309,12 @@
                                  ScrollViewer.HorizontalScrollBarVisibility="Disabled" ScrollViewer.VerticalScrollBarVisibility="Auto"
                                  ItemContainerStyle="{StaticResource TypeCardItemStyle}" BorderThickness="0" Padding="0" Background="Transparent">
                             <ListBox.ItemsPanel>
-                                <ItemsPanelTemplate><UniformGrid Columns="2" VerticalAlignment="Top"/></ItemsPanelTemplate>
+                                <ItemsPanelTemplate><UniformGrid Columns="{Binding ProcessCardColumns}" VerticalAlignment="Top"/></ItemsPanelTemplate>
                             </ListBox.ItemsPanel>
                             <ListBox.ItemTemplate>
                                 <DataTemplate>
-                                    <Grid ToolTip="{Binding Description}">
-                                        <Grid.ColumnDefinitions>
-                                            <ColumnDefinition Width="Auto"/>
-                                            <ColumnDefinition Width="*"/>
-                                        </Grid.ColumnDefinitions>
-                                        <Border VerticalAlignment="Center" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}"
+                                    <DockPanel ToolTip="{Binding Description}">
+                                        <Border x:Name="Thumbnail" VerticalAlignment="Center" HorizontalAlignment="Center" BorderThickness="1" BorderBrush="{DynamicResource BorderBrush}"
                                                 Margin="0 0 10 0" Padding="2" CornerRadius="4">
                                             <Border.Style>
                                                 <Style TargetType="Border">
@@ -329,17 +325,28 @@
                                                     </Style.Triggers>
                                                 </Style>
                                             </Border.Style>
-                                            <Image Source="{Binding ReferenceImage}" Width="72" Height="45"/>
+                                            <Image x:Name="Pattern" Source="{Binding ReferenceImage}" Width="72" Height="45"/>
                                         </Border>
-                                        <StackPanel Grid.Column="1" VerticalAlignment="Center">
+                                        <StackPanel x:Name="CardText" VerticalAlignment="Center">
                                             <TextBlock Text="{Binding DisplayName}" FontWeight="SemiBold" FontSize="13"
                                                        TextTrimming="CharacterEllipsis" ToolTip="{Binding DisplayName}"/>
-                                            <TextBlock Text="{Binding Capabilities}" ToolTip="{Binding Capabilities}"
+                                            <TextBlock x:Name="Summary" Text="{Binding Capabilities}" ToolTip="{Binding Capabilities}"
                                                        Foreground="{DynamicResource SecondaryTextBrush}" FontSize="11"
                                                        Margin="0 5 0 0" TextWrapping="Wrap" TextTrimming="CharacterEllipsis"
                                                        LineHeight="15" LineStackingStrategy="BlockLineHeight" MaxHeight="30"/>
                                         </StackPanel>
-                                    </Grid>
+                                    </DockPanel>
+                                    <DataTemplate.Triggers>
+                                        <DataTrigger Binding="{Binding DataContext.ProcessCardColumns, RelativeSource={RelativeSource AncestorType=ListBox}}" Value="3">
+                                            <Setter TargetName="Thumbnail" Property="DockPanel.Dock" Value="Top"/>
+                                            <Setter TargetName="Thumbnail" Property="Margin" Value="0 0 0 4"/>
+                                            <Setter TargetName="Pattern" Property="Width" Value="64"/>
+                                            <Setter TargetName="Pattern" Property="Height" Value="40"/>
+                                            <Setter TargetName="CardText" Property="HorizontalAlignment" Value="Center"/>
+                                            <Setter TargetName="CardText" Property="TextBlock.TextAlignment" Value="Center"/>
+                                            <Setter TargetName="Summary" Property="Margin" Value="0 2 0 0"/>
+                                        </DataTrigger>
+                                    </DataTemplate.Triggers>
                                 </DataTemplate>
                             </ListBox.ItemTemplate>
                         </ListBox>

@@ -156,13 +156,20 @@ internal static class ProcessReferenceImage
                 case "MTFProcess":
                 case "MTFHProcess":
                 case "MTFVProcess":
+                case "MTFH048Process":
+                case "MTFV048Process":
                 case "MTFH07Process":
                 case "MTFV07Process":
                     Stripes(field, !type.StartsWith("MTFV", StringComparison.Ordinal));
                     if (marked)
                     {
                         dc.DrawRectangle(null, amber, new(146, 86, 28, 28));
-                        double[] fields = type.Contains("07", StringComparison.Ordinal) ? [.7] : [.5, .8];
+                        double[] fields = type switch
+                        {
+                            "MTFH07Process" or "MTFV07Process" => [.7],
+                            "MTFH048Process" or "MTFV048Process" => [.4, .8],
+                            _ => [.5, .8]
+                        };
                         foreach (double f in fields)
                             foreach (int dx in new[] { -1, 1 })
                                 foreach (int dy in new[] { -1, 1 })
@@ -170,7 +177,6 @@ internal static class ProcessReferenceImage
                     }
                     break;
                 case "MTFHVProcess":
-                case "MTFHVDynamicProcess":
                 case "MTFHV048Process":
                 case "MTFHV058Process":
                     FourPart(160, 100);

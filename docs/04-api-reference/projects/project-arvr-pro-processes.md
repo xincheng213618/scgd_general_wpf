@@ -86,9 +86,11 @@ Flow 执行、项目解析和最终判定分别有状态。`IProcess.Execute` �
 
 `RecipeBase` 使用 `Min` / `Max` 表示限值，`Fix` / `B` 表示线性修正，`Apply(value) = value × Fix + B`。具体 Process 决定对哪些值应用修正和怎样聚合判定，不能把所有客户判定都推断为统一公式。
 
-Recipe 按 `[下限] ≤ x ≤ [上限]` 判定修正值 `x`，某侧限值为 `0` 表示该侧不限。
+未另行指定时，Recipe 按 `下限 ≤ x ≤ 上限` 判定修正值 `x`，某侧限值为 `0` 表示该侧不限。
 
-MTF 点位或分区应用 Recipe 的 K/B 后按 0～1 比例判定。固定点位、动态 HV 与分区的配方跟随算法单位。修正后的有限值越界时限幅并记录警告，非有限值使解析失败。图像标注和原始点位保留算法尺度。
+MTF 经 K/B 修正后按比例限幅到 0～1。越界记警告，非有限值判失败。分区和固定点位的配方沿用算法单位，原始点和标注保留原尺度，分图 048 除外。
+
+**MTF 048-H、MTF 048-V** 各有九套上下限和 K/B。原配方的中心、0.4F、0.8F 下限自动分配到第 1、2～5、6～9 点。原值先转比例，逐点修正、限幅。光机基准留空用修正后的模组值，填写后再除以基准。按 `下限 < 最终值 ≤ 上限` 判定，只有上限可填 0 表示不限。
 
 通用 `MTFProcess` 的算法原值和配方可独立选择比例或百分数。自动模式读取原值参数，旧服务 `CalcMethod=0` 按 `MTF.schema.json` 在缺省 `PercentageDisplay` 时取 true，本地 StripeMtf 保留自身参数。没有明确单位时只接受 0～1，原值超出所选范围则报错。自动配方以任一限值大于 1 为百分数，否则为比例。先把原值换到配方单位再应用 K/B，最后把修正值和限值换为比例。含非零 B 或小于等于 1% 限值的旧配方请明确选择单位并复核。
 
@@ -112,7 +114,7 @@ W255 和按 Key 亮色度可在 **显示配置** 中分别设置 **亮度均匀�
 
 旧配置没有 `DisplayTemplate` 时，普通亮色度关注点保留全部 CIE 字段和原小数位，YW 与棋盘格只显示 `Y` 两位小数。MTF、畸变和缺陷图层各自定义显示内容。
 
-在 **ProcessManager → 流程解析映射 → Process → 显示配置 → 图像文字颜色** 可为对应的 MTF-HV 058 实例选择数值文字颜色。重新打开结果图时应用所选颜色，适用于重新绘制的图层。已保存的标记图包含绘制后的像素。
+在 **ProcessManager → 流程解析映射 → Process → 显示配置 → 图像文字颜色** 选择 MTF 058-HV 的数值颜色。重新打开结果图时生效，已保存的标记图不变。
 
 **Process → 输出配置 → 输出Key** 缺省或留空时，White 51、视场角、黑画面分别用 `W51`、`White`、`Black`。前两者共享视场角字典，配方独立。Key 去首尾空白，同字典忽略大小写覆盖，失败只清对应 Key。
 
@@ -203,13 +205,13 @@ JSON 文件限制为 32 MiB；解析检查点位数量与配置布局、编号�
 | 方块拖尾宽度 | `TrailingWidthProcess`，`Ghost/` | 默认 3×3 逐点显示拖尾和整体 Max，保留 18 个侧边值 |
 | 动态 POI | `PoiDynamicProcess`，`POI/` | 解析当前批次的 `POI_XYZ`。填写“算法名称过滤”后，仅汇总 `TName` 包含该文本的记录，忽略大小写。没有匹配点位时，默认判失败并清除本步旧输出。关闭“无关注点判失败”后可保留空结果 |
 | 杂散光 | `StrayLightProcess`，`POI/` | 按主像和杂散光 POI 亮度计算比值，背景光可选 |
-| 通用 MTF | `MTFProcess`，`MTF/` | 判定 MTF 2.0 的 `result[].mtfValue`，至少需要一个实测点。缺测、非有限值或匹配平铺的记录执行码非零时失败，并清除该输出 Key。实测零值按配方判断 |
+| MTF 通用 | `MTFProcess` | 要求 `result[].mtfValue` 有限，零值有效。缺测、无效或平铺结果执行码非零时失败并清除该 Key。失败记录先看明细，无明细依据时只认本地 `StripeMtf` 显式图案，仅分组的跳过，归属不明记警告 |
 | VR MTF 分区 | `VRMtfPartitionProcess`，`MTF/VRPartition/` | H/V 实例分别配置网格、圆环及输出 Key，各区 Min/Max/Average 使用独立 Recipe |
-| HV 特殊图案 | `MTFHVProcess` / `MTFHV048Process` / `MTFHV058Process` | 分别对应 0368、048、058 点位方案 |
-| MTFHV 0478_5 | ARVR → MTF | 狮子项目 0F、0.4F、0.7F、0.85F 共 11 个点位，每点分别判定 H/V |
-| 动态 HV | `MTFHVDynamicProcess` | 至少需要一个命名的 `resultChild` 分组，每组须有有限的 `horizontalAverage` 和 `verticalAverage`。H/V 各按配方判定，实测零值有效。缺测、无效数据或匹配分组的记录执行码非零时失败，并清除该输出 Key。两种通用解析优先按明细确定角色，缺少可用明细时只使用本地 `StripeMtf` 显式图案，无法归属的非零执行码记录警告 |
-| 058 条纹 | `MTFHProcess` / `MTFVProcess` | 横条纹或竖条纹的 058 方案 |
-| 07 条纹 | `MTFH07Process` / `MTFV07Process` | 中心 0F 和四角 0.7F，共五个点位 |
+| MTF 048-HV / H / V | `MTFHV048Process` / `MTFH048Process` / `MTFV048Process` | 分图输出 MTFH1～9、MTFV1～9 |
+| MTF 058-HV / H / V | `MTFHV058Process` / `MTFHProcess` / `MTFVProcess` | 0、0.5、0.8F |
+| MTF 0368-HV | `MTFHVProcess` | 同图双向，13 组 |
+| MTF 07-H / V | `MTFH07Process` / `MTFV07Process` | 中心和 0.7F 四角 |
+| MTF 0478_5-HV | `MTFHV0478_5Process` | 狮子项目 11 点双向 |
 | 屏幕缺陷 | `DetectScreenDefectsProcess` | 选择批次中最新匹配的检测主记录。非零 `ResultCode` 表示执行失败，清除当前输出。未写入执行码的旧记录继续校验最新明细。内联或文件结果须含非负整数 `DefectCount`。实测为零且无缺陷框时通过，正计数判失败且缺陷框可省略。明细缺失、损坏或零计数与缺陷框矛盾时，解析失败并清除当前输出 |
 | AOI | `AOIProcess` | OLED AOI 结果。同一 SN 的原图和算法附件保存在同一目录。已有同名文件时，新附件使用 `_2`、`_3` 等后缀，已有证据保留 |
 | Demura | `DemuraProcess` / `DemuraAoiProcess` | 补偿准备与[烧录](./project-arvr-pro-demura.md)，或补偿后的 AOI 判定。选中的 W255 图像关联记录执行码非零时，跳过该图像的均匀性计算。W255 必需时报告数据错误，选配时记录警告。执行码缺省的旧记录继续校验图像 |
@@ -233,9 +235,9 @@ H/V 使用两个独立实例和不同输出 Key，如 `VRMTFH`、`VRMTFV`。以 
 
 配置完成后用现场 Flow 和测量批次核对点名排序及网格方向。
 
-### MTFHV 0478_5
+### MTF 0478_5-HV
 
-在流程步骤或解析映射中选择 **ARVR → MTF → MTFHV 0478_5**，上游沿用现有分组 H/V MTF 节点。解析读取 MTF 2.0 的 `resultChild`，用分组的 `horizontalAverage`、`verticalAverage` 分别作为 H、V 实测值。有多份 MTF 结果时可配置结果主记录名称筛选。上游分组按下表使用点位全名。
+在流程步骤或解析映射中选择 **ARVR → MTF → MTF 0478_5-HV**。从 MTF 2.0 的 `resultChild` 读取 `horizontalAverage`、`verticalAverage`。有多份结果时可按主记录名称筛选。上游分组按下表使用点位全名。
 
 | 视场 | 分组点名（报表顺序） | Recipe 默认下限 |
 | --- | --- | --- |
@@ -256,9 +258,9 @@ H/V 使用两个独立实例和不同输出 Key，如 `VRMTFH`、`VRMTFV`。以 
 - 固定 W255 未测 FOV 时只判亮色度，步骤 CSV 省略视场角。有 FOV 时按 White 51 的规则逐条校验，任一无效则判解析失败并清除本步旧输出。
 - 固定 W255、按 Key 亮色度和 YW 的均匀性在快照中保留比例。标准步骤 CSV 与旧聚合的标准导出按快照单位写值和上下限，单位为 `%` 时将比例乘以 100，小数模式直接写比例。历史重放以保存的单位为准。LUX 客户 CSV 和批次指标继续沿用各自的取值格式。
 - Demura AOI 的 `W255LuminanceUniformity` 在标准步骤 CSV 中也按百分数输出测量值和上下限。光谱仪原生百分数直接使用实测值。
-- 固定 HV 0368 需要 0F/0.3F/0.6F/0.8F 共十三组，048 需要 0F/0.4F/0.8F 共九组，058 需要 0F/0.5F/0.8F 共九组。每组都须有有限的 `horizontalAverage` 和 `verticalAverage`，058 HV 额外要求有限的 `Average`。058 条纹 H/V 的九个配置点各须有有限的 `mtfValue`。
-- 实测零值按配方判定。缺点、缺少实测值或匹配点位的主记录返回非零执行码时，步骤判失败并清除对应的旧结果。0368 使用独立单项输出，048 和无输出 Key 的 058 HV 保留旧版列表格式，列表仅清除本解析实例写入当前汇总的条目。
-- H 表示横条纹，V 表示竖条纹，HV 是独立特殊图案。07 的五个点各用自己的解析 Key 与 Recipe。五点均读到有限值后才按画面 Key 写入 `MTFH07TestResults` 或 `MTFV07TestResults`，实测零值参与正常判定。缺测、解析失败，或匹配当前点位的记录明确返回非零执行码时，该画面判失败并清除同一输出 Key 的旧测量。无法匹配点位的失败记录记入日志。
+- 048、058 各行依次为 HV（同图双向）、H（横条纹）、V（竖条纹）。048 测 0/0.4/0.8F，058 测 0/0.5/0.8F，各九组。0368-HV 测 0/0.3/0.6/0.8F。每组须有有限的 `horizontalAverage`、`verticalAverage`，058-HV 另需 `Average`。分图各需九个有限的 `mtfValue`。
+- 实测零值按配方判定。缺点、缺值或匹配主记录执行码非零时失败并清除旧结果。0368-HV 输出单项，048-HV 和无 Key 的 058-HV 沿用列表，仅清除本实例的条目。
+- 07 五点各有解析 Key 与 Recipe。五个有限值齐全后按画面 Key 写入 `MTFH07TestResults` 或 `MTFV07TestResults`。缺测、解析失败或匹配当前点位的执行码非零时，该画面判失败并清除同 Key 旧值。无法匹配点位的失败记录记入日志。
 - 同一结果字典应配置不同输出 Key。通用 MTF 多个启用步骤同名时，最后一步保留原 Key，之前的步骤追加 `_StepN`（N 为组内从 1 起的步骤位置，若与已有通用 MTF Key 冲突则追加下划线）。生效名称写入步骤快照，原流程配置不变。其他解析器同名仍写到同一项。
 
 ## 雷鸟切图

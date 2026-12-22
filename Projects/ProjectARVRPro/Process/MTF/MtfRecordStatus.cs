@@ -8,17 +8,11 @@ using System.IO;
 
 namespace ProjectARVRPro.Process.MTF;
 
-[Flags]
-internal enum MtfResultRole
-{
-    Unknown = 0,
-    Flat = 1,
-    Grouped = 2,
-}
-
 internal static class MtfRecordStatus
 {
-    internal static bool SkipFailed(AlgResultMasterModel master, IReadOnlyList<DetailCommonModel> details, MtfResultRole expectedRole, ILog log)
+    private enum MtfResultRole { Unknown, Flat, GroupedOnly }
+
+    internal static bool SkipFailedForFlatMtf(AlgResultMasterModel master, IReadOnlyList<DetailCommonModel> details, ILog log)
     {
         if (master.ResultCode is not int code || code == 0)
             return false;
@@ -26,7 +20,7 @@ internal static class MtfRecordStatus
         MtfResultRole role = ReadDetailRole(details);
         if (role == MtfResultRole.Unknown)
             role = ReadLocalRole(master.Params);
-        if ((role & expectedRole) != 0)
+        if (role == MtfResultRole.Flat)
             throw new InvalidDataException($"MTF 结果 ID {master.Id} 的算法执行失败（ResultCode={code}）。");
         if (role == MtfResultRole.Unknown)
             log.Warn($"MTF 结果 ID {master.Id} 的算法执行失败（ResultCode={code}），无法从明细或本地参数确定结果角色。");
@@ -45,14 +39,13 @@ internal static class MtfRecordStatus
                 return MtfResultRole.Unknown;
 
             var document = JObject.Parse(File.ReadAllText(path));
-            MtfResultRole role = MtfResultRole.Unknown;
             if (document.GetValue(nameof(MTFResult.result), StringComparison.OrdinalIgnoreCase) is JArray { Count: > 0 })
-                role |= MtfResultRole.Flat;
+                return MtfResultRole.Flat;
             if (document.GetValue(nameof(MTFResult.resultChild), StringComparison.OrdinalIgnoreCase) is JArray groups
                 && groups.OfType<JObject>().Any(group => group.GetValue(nameof(ResultChildItem.name), StringComparison.OrdinalIgnoreCase) is JValue name
                     && !string.IsNullOrWhiteSpace(name.ToString())))
-                role |= MtfResultRole.Grouped;
-            return role;
+                return MtfResultRole.GroupedOnly;
+            return MtfResultRole.Unknown;
         }
         catch (Exception error) when (error is JsonException or IOException or UnauthorizedAccessException)
         {
@@ -73,9 +66,7 @@ internal static class MtfRecordStatus
                 && snapshot["Parameters"] is JObject parameters
                 && parameters["pattern"] is JValue { Type: JTokenType.Integer } pattern)
             {
-                if (JToken.DeepEquals(pattern, new JValue(5)))
-                    return MtfResultRole.Flat | MtfResultRole.Grouped;
-                if (JToken.DeepEquals(pattern, new JValue(1)) || JToken.DeepEquals(pattern, new JValue(2)))
+                if (JToken.DeepEquals(pattern, new JValue(1)) || JToken.DeepEquals(pattern, new JValue(2)) || JToken.DeepEquals(pattern, new JValue(5)))
                     return MtfResultRole.Flat;
             }
         }

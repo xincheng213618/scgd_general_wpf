@@ -1,7 +1,14 @@
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Chessboard;
 using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.Ghost;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
+using ProjectARVRPro.Process.MTF.MTF048;
+using ProjectARVRPro.Process.MTF.MTFH;
+using ProjectARVRPro.Process.MTF.MTFHV;
+using ProjectARVRPro.Process.MTF.MTFHV048;
+using ProjectARVRPro.Process.MTF.MTFHV058;
+using ProjectARVRPro.Process.MTF.MTFV;
 using ProjectARVRPro.Process.OpticCenter;
 using ProjectARVRPro.Process.W51;
 using System.Windows;
@@ -13,6 +20,26 @@ namespace ProjectARVRPro.Tests;
 
 public sealed class ProcessPickerTests
 {
+    [Fact]
+    public void MtfPickerKeepsMatchingDirectionsInOneRowAndOffersOneKeyedChessboard()
+    {
+        var editor = new ProcessMetaEditViewModel([],
+            [new MTFVProcess(), new MTFH048Process(), new MTFHVProcess(), new MTFHV058Process(), new MTFV048Process(),
+             new MTFHV048Process(), new MTFHProcess(), new ChessboardDynamicProcess(), new ChessboardProcess()],
+            "MTF", "", new MTFH048Process(), true, true, true, ProcessMetaEditTarget.Process);
+
+        Assert.Equal(3, editor.ProcessCardColumns);
+        Assert.Equal(new[] { "MTF 048-HV", "MTF 048-H", "MTF 048-V", "MTF 058-HV", "MTF 058-H", "MTF 058-V", "MTF 0368-HV" },
+            editor.VisibleProcesses.Select(item => item.DisplayName));
+        editor.ProcessSearchText = "048";
+        Assert.Equal(new[] { typeof(MTFHV048Process), typeof(MTFH048Process), typeof(MTFV048Process) },
+            editor.VisibleProcesses.Select(item => item.Process.GetType()));
+        editor.ProcessSearchText = "棋盘格";
+        Assert.Equal(2, editor.ProcessCardColumns);
+        var chessboard = Assert.IsType<ChessboardProcess>(Assert.Single(editor.VisibleProcesses).Process);
+        Assert.Equal("Chessboard", chessboard.Config.GetOutputKey());
+    }
+
     [Fact]
     public void AddingCrossToW51KeepsTheExistingRecipeAndDoesNotEditTheOriginalStep()
     {

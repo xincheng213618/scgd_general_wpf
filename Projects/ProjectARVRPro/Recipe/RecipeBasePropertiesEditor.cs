@@ -9,6 +9,9 @@ using System.Windows.Data;
 
 namespace ProjectARVRPro.Recipe
 {
+    [AttributeUsage(AttributeTargets.Class)]
+    internal sealed class ExclusiveRecipeLowerLimitAttribute : Attribute { }
+
     public class RecipeBasePropertiesEditor : IPropertyEditor
     {
         static RecipeBasePropertiesEditor()
@@ -20,6 +23,7 @@ namespace ProjectARVRPro.Recipe
         {
             if (property.GetValue(obj) is not RecipeBase recipeBase) return null;
 
+            bool exclusiveLower = obj.GetType().IsDefined(typeof(ExclusiveRecipeLowerLimitAttribute), inherit: true);
             var rm = PropertyEditorHelper.GetResourceManager(obj);
             var row = new DockPanel();
             var label = PropertyEditorHelper.CreateLabel(property, rm);
@@ -71,15 +75,15 @@ namespace ProjectARVRPro.Recipe
             bindingMin.UpdateSourceTrigger = UpdateSourceTrigger.Default;
             bindingMin.StringFormat = "0.0################";
             var textboxMin = PropertyEditorHelper.CreateSmallTextBox(bindingMin);
-            textboxMin.ToolTip = LocalizedText.Get("下限：结果需大于或等于此值");
+            textboxMin.ToolTip = LocalizedText.Get(exclusiveLower ? "结果必须大于下限，等于下限不通过" : "下限：结果需大于或等于此值");
             textboxMin.PreviewKeyDown += PropertyEditorHelper.TextBox_PreviewKeyDown;
             Grid.SetColumn(textboxMin, 0);
             grid.Children.Add(textboxMin);
 
             var labelRange = new TextBlock
             {
-                Text = "≤ x ≤",
-                ToolTip = LocalizedText.Get("x 表示应用 K/B 修正后的判定值"),
+                Text = exclusiveLower ? "< x ≤" : "≤ x ≤",
+                ToolTip = LocalizedText.Get(exclusiveLower ? "x 表示最终判定值，上限填 0 表示不限" : "x 表示应用 K/B 修正后的判定值"),
                 Style = labelStyle
             };
             Grid.SetColumn(labelRange, 1);
