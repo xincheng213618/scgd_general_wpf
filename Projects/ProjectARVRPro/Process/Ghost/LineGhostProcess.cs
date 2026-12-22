@@ -5,7 +5,6 @@ using ColorVision.Engine.Templates.Jsons.LineGhost;
 using ColorVision.ImageEditor.Algorithms;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process.KeyedResults;
-using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.IO;
@@ -31,18 +30,20 @@ public sealed class LineGhostProcessConfig : ProcessConfigBase<LineGhostRecipeCo
     public LineGhostDirection Direction { get => direction; set { direction = value; OnPropertyChanged(); } }
     private LineGhostDirection direction = LineGhostDirection.Vertical;
 
-    [Category("导出配置"), DisplayName("输出 Key 前缀"), Description("自动追加 V（竖线图）或 H（横线图），默认 LineGhostV 和 LineGhostH。")]
-    public string KeyPrefix { get => keyPrefix; set { keyPrefix = value; OnPropertyChanged(); } }
-    private string keyPrefix = "LineGhost";
+    [Category("输出配置"), DisplayName("输出 Key"), Description("留空时竖线图用 LineGhostV，横线图用 LineGhostH。自定义时请为两个方向使用不同的 Key，同名重测覆盖该组。")]
+    public string Key { get => field; set { field = value; OnPropertyChanged(); } } = string.Empty;
+
+    public string GetOutputKey() => KeyedTestResultDictionary.NormalizeKey(Key,
+        Direction == LineGhostDirection.Vertical ? "LineGhostV" : "LineGhostH");
 }
+
+public sealed record LineGhostTestResult(ObjectiveTestItem P1, ObjectiveTestItem P2, ObjectiveTestItem P3,
+    ObjectiveTestItem P4, ObjectiveTestItem P5);
 
 public sealed class LineGhostProcess : ProcessWithRecipeBase<LineGhostProcessConfig, LineGhostRecipeConfig>
 {
     private sealed record Snapshot(string OutputKey, int? SourceMasterId, LineGhostMeasurement? Measurement,
-        ObservableCollection<ObjectiveTestItem> Items, string? Error);
-
-    private string OutputKey => KeyedTestResultDictionary.NormalizeKey(Config.KeyPrefix, "LineGhost")
-        + (Config.Direction == LineGhostDirection.Vertical ? "V" : "H");
+        ObjectiveTestItem[] Items, string? Error);
 
     public override Task<bool> Execute(IProcessExecutionContext ctx)
     {
@@ -62,14 +63,14 @@ public sealed class LineGhostProcess : ProcessWithRecipeBase<LineGhostProcessCon
             var measurement = LineGhostHistory.Read(ctx.ReadDetails(DeatilCommonDao.Instance, master.Id), master.Id);
             if (measurement.Direction != Config.Direction)
                 throw new InvalidDataException("五点重影实测方向与配置不符，请核对横线图和竖线图的流程映射。");
-            var items = new ObservableCollection<ObjectiveTestItem>(measurement.Points.Select(p => Item(p.Point, p.DistancePx)));
+            var items = measurement.Points.Select(p => Item(p.Point, p.DistancePx)).ToArray();
             ctx.Result.FileName = master.ImgFile;
             ctx.Result.ImageWidth = measurement.ImageWidth;
             ctx.Result.ImageHeight = measurement.ImageHeight;
             bool pass = items.All(item => item.TestResult);
             ctx.Result.Result &= pass;
             ctx.ObjectiveTestResult.TotalResult &= pass;
-            Save(ctx, new(OutputKey, master.Id, measurement, items, null));
+            Save(ctx, new(Config.GetOutputKey(), master.Id, measurement, items, null));
             return Task.FromResult(true);
         }
         catch (Exception error)
@@ -93,7 +94,9 @@ public sealed class LineGhostProcess : ProcessWithRecipeBase<LineGhostProcessCon
     private static void Save(IProcessExecutionContext ctx, Snapshot snapshot)
     {
         ctx.Result.ViewResultJson = JsonConvert.SerializeObject(snapshot);
-        KeyedTestResultDictionary.Set(ctx.ObjectiveTestResult.DynamicTestResults ??= new(), snapshot.OutputKey, snapshot.Items);
+        var items = snapshot.Items;
+        var result = new LineGhostTestResult(items[0], items[1], items[2], items[3], items[4]);
+        KeyedTestResultDictionary.Set(ctx.ObjectiveTestResult.LineGhostTestResults ??= new(), snapshot.OutputKey, result);
     }
 
     public override Task<bool> ExecuteFailure(IProcessExecutionContext ctx) => ctx?.Result == null || ctx.ObjectiveTestResult == null
@@ -105,8 +108,8 @@ public sealed class LineGhostProcess : ProcessWithRecipeBase<LineGhostProcessCon
         ctx.Result.Msg = error;
         ctx.Result.FileName = null;
         ctx.Result.ImageWidth = ctx.Result.ImageHeight = null;
-        var missing = new ObservableCollection<ObjectiveTestItem>(Enumerable.Range(1, 5).Select(i => Item(i, null)));
-        Save(ctx, new(OutputKey, null, null, missing, error));
+        var missing = Enumerable.Range(1, 5).Select(i => Item(i, null)).ToArray();
+        Save(ctx, new(Config.GetOutputKey(), null, null, missing, error));
         return Task.FromResult(false);
     }
 

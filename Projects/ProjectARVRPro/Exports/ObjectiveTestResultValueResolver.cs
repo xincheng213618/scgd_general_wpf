@@ -27,6 +27,7 @@ namespace ProjectARVRPro.Exports
                 FindKeyedResult(_result.FieldOfViewTestResults, testScreenName, itemName) ??
                 FindKeyedResult(_result.BlackTestResults, testScreenName, itemName) ??
                 FindKeyedResult(_result.RingGhostTestResults, testScreenName, itemName) ??
+                FindKeyedResult(_result.LineGhostTestResults, testScreenName, itemName) ??
                 FindKeyedResult(_result.LuminanceChromaticityTestResults, testScreenName, itemName) ??
                 FindKeyedResult(_result.LuminanceChromaticityYWTestResults, testScreenName, itemName) ??
                 FindKeyedResult(_result.ChessboardTestResults, testScreenName, itemName) ??
@@ -92,6 +93,7 @@ namespace ProjectARVRPro.Exports
                     property.Name == nameof(ObjectiveTestResult.DistortionTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.OpticCenterTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.RingGhostTestResults) ||
+                    property.Name == nameof(ObjectiveTestResult.LineGhostTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.DragGhostTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.ChessboardTestResults))
                     continue;

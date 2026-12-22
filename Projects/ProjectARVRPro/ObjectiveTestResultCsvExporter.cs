@@ -156,6 +156,7 @@ namespace ProjectARVRPro
                     prop.Name == nameof(ObjectiveTestResult.DistortionTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.OpticCenterTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.RingGhostTestResults) ||
+                    prop.Name == nameof(ObjectiveTestResult.LineGhostTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.StrayLightTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.DragGhostTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.ChessboardTestResults))
@@ -235,6 +236,7 @@ namespace ProjectARVRPro
             foreach (var (key, source) in ObjectiveTestCsvRowCollector.EnumerateScreens(results, results.OpticCenterTestResults))
                 rows.AddRange(ObjectiveTestCsvRowCollector.FromObject(source, key, useUniformityDisplayUnits));
             CollectRowsFromKeyedResults(results.RingGhostTestResults, rows, useUniformityDisplayUnits);
+            CollectRowsFromKeyedResults(results.LineGhostTestResults, rows, useUniformityDisplayUnits);
             if (results.StrayLightTestResults != null)
             {
                 foreach (var (screen, item) in results.StrayLightTestResults)

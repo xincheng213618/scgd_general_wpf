@@ -61,6 +61,10 @@ namespace ProjectARVRPro
         [DisplayName("圆环鬼影")]
         public Dictionary<string, Process.Ghost.RingGhostTestResult> RingGhostTestResults { get; set; } = new();
 
+        [DisplayName("五点重影间距")]
+        public Dictionary<string, Process.Ghost.LineGhostTestResult> LineGhostTestResults { get; set; } = new();
+        public bool ShouldSerializeLineGhostTestResults() => LineGhostTestResults is { Count: > 0 };
+
         [DisplayName("杂散光")]
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public Dictionary<string, ObjectiveTestItem>? StrayLightTestResults { get; set; }

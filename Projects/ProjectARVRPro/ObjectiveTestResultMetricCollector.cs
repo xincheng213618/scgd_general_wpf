@@ -103,6 +103,7 @@ namespace ProjectARVRPro
             CollectKeyedObjects(result.DistortionTestResults, addMetric);
             CollectKeyedObjects(result.OpticCenterTestResults, addMetric);
             CollectKeyedObjects(result.RingGhostTestResults, addMetric);
+            CollectKeyedObjects(result.LineGhostTestResults, addMetric);
             if (result.StrayLightTestResults != null)
             {
                 foreach (var (screen, item) in result.StrayLightTestResults)
@@ -142,6 +143,7 @@ namespace ProjectARVRPro
                    propertyName == nameof(ObjectiveTestResult.DistortionTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.OpticCenterTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.RingGhostTestResults) ||
+                   propertyName == nameof(ObjectiveTestResult.LineGhostTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.StrayLightTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.DragGhostTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.ChessboardTestResults);
