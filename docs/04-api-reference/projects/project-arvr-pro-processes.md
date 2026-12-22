@@ -114,9 +114,11 @@ W255 和按 Key 亮色度可在 **显示配置** 中分别设置 **亮度均匀�
 
 在 **ProcessManager → 流程解析映射 → Process → 显示配置 → 图像文字颜色** 可为对应的 MTF-HV 058 实例选择数值文字颜色。重新打开结果图时应用所选颜色，适用于重新绘制的图层。已保存的标记图包含绘制后的像素。
 
-**White 51**、**视场角** 和 **黑画面** 在 **Process → 输出配置 → 输出Key** 分别默认使用 `W51`、`White` 和 `Black`。旧配置缺少 Key 或留空时沿用各自默认值。前两者共用视场角字典，保留各自的 Recipe。要保留多个画面，请配置不同 Key。写入时去掉首尾空白，同一字典内忽略大小写覆盖，解析失败只清除对应 Key。
+**Process → 输出配置 → 输出Key** 缺省或留空时，White 51、视场角、黑画面分别用 `W51`、`White`、`Black`。前两者共享视场角字典，配方独立。Key 去首尾空白，同字典忽略大小写覆盖，失败只清对应 Key。
 
-`White51Process` 按结果类型读取 FOV 和四个发光区角点。W51 和视场角均要求批次至少有一条 FOV 主记录。逐条校验执行码和唯一明细，旧记录允许省略执行码，结果文件须包含有限的 `clolorVisionH_Fov`、`clolorVisionV_Fov`、`D_Fov`。实测零值参与正常判定。任一记录执行码非零、明细不齐或缺测时解析失败。W51 的 **绘制FOV** 默认开启，使用历史角度和角点绘制四边形、中轴与对角线。关闭时只绘制发光区边界。
+White 51 和视场角至少需要一条 FOV。每条须有唯一明细和有限的 `clolorVisionH_Fov`、`clolorVisionV_Fov`、`D_Fov`，实测零参与判定。非零执行码判失败，旧记录可缺执行码。W51 默认按四个发光区角点和历史角度绘制边界、中轴与对角线，关闭 **绘制FOV** 只留边界。
+
+**FOV + 十字** 需同批同图各一条 FOV 和单十字 `FindCross`（`optCenter`），缺路径仅兼容单图。任一支解析失败清两组输出。默认按 `W51` 和 `Optical_Center` 双写兼容字段，六项独立应用 K/B 和限值，超限保留读数并判 NG。十字标记需要实测中心坐标。切换自 White 51 或视场角时保留 FOV 配置，不启用 LUX 回包。
 
 畸变仅画 `TV_distortion.finalPoints`。无 TV 点时不画，其他指标仍参与判定。本地 V2 按保存的行列数连线，无行列信息时仅对九点按 3×3 连线。点序无效或关闭连线时只标点。
 
@@ -124,7 +126,7 @@ W255 和按 Key 亮色度可在 **显示配置** 中分别设置 **亮度均匀�
 
 同批有多条畸变 2.0 记录时，每条都须有有效实测项。各项按读取顺序合并。后续记录缺少某个几何项时保留先前实测值，整批都没测到的项不输出。同一项重复实测时，快照和标准 CSV 展示最后读到的值，包括零。判定会累计每条记录的结果，先前的超限仍会使本步失败。
 
-光学中心读取非 `2.0` 的 `FindCross` 主记录，以 `optCenter` 和 `ImageCenter` 区分光学中心与图像中心。旧双目融合仍可提供光学中心。单十字取唯一明细的首个 `result` 项，须有有限的 `tilt_x`、`tilt_y` 和 `rotationAngle`。两类中心可单独输出，批次至少要有一组三轴实测，实测零参与配方判定。匹配记录的非零 `ResultCode`（含本地 `1.0` 失败主记录 `LocalFindCross`）或缺测会使解析失败并清除本步旧输出。未写执行码的旧记录继续校验实测。仅有 `ImageCenter` 时，LUX 三轴回包仍只返回前缀。
+光学中心按非 `2.0` 的 `FindCross` 模板名区分 `optCenter`、`ImageCenter`，也支持旧双目融合。单十字取唯一明细首项的 `tilt_x`、`tilt_y` 和 `rotationAngle`。至少一组三轴须实测且有限，零值有效。非零执行码（含本地 `1.0` 失败记录 `LocalFindCross`）或缺测会清除本步旧输出。旧记录可缺执行码。仅有 `ImageCenter` 时 LUX 只回前缀。
 
 ### 十字 RGB 分离
 
@@ -180,6 +182,7 @@ JSON 文件限制为 32 MiB；解析检查点位数量与配置布局、编号�
 | 黑态亮度 | `BlackLuminanceProcess`，`BlackLuminance/` | 独立采集纯黑图，输出 `BlackLuminance` 分组的最大、最小和 `Ldark` 平均亮度 |
 | 按 Key 亮色度 | `LuminanceChromaticityProcess`，`KeyedResults/LuminanceChromaticity/` | 独立输出 Key、中心点 Key；`Key=White` 同时写入 W255 兼容结果 |
 | YW 亮色度 | `LuminanceChromaticityYWProcess`，同上 | 12×7 与 8×7 两组 POI、均匀性及独立 Recipe；同批次同点数候选重复时取结果主表 Id 最大的后生成结果 |
+| FOV + 十字 | `FieldOfViewCrossProcess`，`KeyedResults/FieldOfView/` | 同图六项，分组导出 |
 | 按 Key 视场角 | `FieldOfViewProcess`，`KeyedResults/FieldOfView/` | 水平、垂直、对角 FOV；`Key=White` 同时写入 W51 兼容结果 |
 | 棋盘格 | `ChessboardProcess` / `ChessboardDynamicProcess` | 固定或动态点位的棋盘格对比度 |
 | 畸变 | `DistortionProcess` | 批次内每条畸变 2.0 记录均需唯一可读的结果明细和至少一个有限实测指标。非零执行码直接使步骤失败。旧记录未填执行码时仍校验明细。TV 比值按水平和垂直成对读取。缺省的可选指标省略，实测零值保留 |
@@ -240,7 +243,7 @@ H/V 使用两个独立实例和不同输出 Key，如 `VRMTFH`、`VRMTFV`。以 
 - 按 Key 亮色度默认 `Key=White`、`CenterKey=P_5`。固定 W255 默认 `Key_Center=P_5`。若 W25 模板使用 `P_9`，按实际点名配置。中心点必须包含有限的 `Y`、`x`、`y`、`u`、`v`、`CCT` 实测值。实测零值沿用既有非正值处理和配方判断。中心色温 K/B 修正后参与步骤判定，默认范围为 6000–7000 K，边界值通过，限值为 0 的一侧不限。
 - 固定 W255 和按 Key 亮色度均使用当前 POI 修正后的实测亮度，分别取算术平均值 `AverageLuminance`、最大值 `MaximumLuminance` 和最小值 `MinimumLuminance`，单位为 nit。各项分别应用 Recipe 的 K/B 和上下限，参与步骤和批次判定。边界值通过，默认 `0/0` 表示两侧不限。结果详情、标准 CSV 和嵌套 Socket 输出值、限值和判定，旧快照缺项时省略。
 - 黑态亮度使用本步骤 `POI_XYZ` / `POI_Y` 的实测 Y（含 0）。`Ldark` 平均全部点位，狮子 1.0 使用 `Leo10_test_dark.bmp` 和九点模板。各项独立应用 Recipe K/B 和限值，写入详情、标准与 SZ CSV。旧快照缺项省略。POI 执行失败、明细为空或缺少实测 Y 时，本步骤失败并清除旧输出。
-- 固定 W255 在没有 FOV 主记录时仍可执行亮色度判定，标准步骤 CSV 省略未测量的视场角。批次中有 FOV 时逐条校验，执行码缺省的旧记录和执行码为 `0` 的记录均须有且仅有一条结果明细，包含有限的 `clolorVisionH_Fov`、`clolorVisionV_Fov`、`D_Fov`。实测零值参与正常配方判定，并保留在 CSV 中。任一记录执行码非零、明细不完整或实测值无效时，W255 解析失败并清除本步骤的旧输出。
+- 固定 W255 未测 FOV 时只判亮色度，步骤 CSV 省略视场角。有 FOV 时按 White 51 的规则逐条校验，任一无效则判解析失败并清除本步旧输出。
 - 固定 W255、按 Key 亮色度和 YW 的均匀性在快照中保留比例。标准步骤 CSV 与旧聚合的标准导出按快照单位写值和上下限，单位为 `%` 时将比例乘以 100，小数模式直接写比例。历史重放以保存的单位为准。LUX 客户 CSV 和批次指标继续沿用各自的取值格式。
 - Demura AOI 的 `W255LuminanceUniformity` 在标准步骤 CSV 中也按百分数输出测量值和上下限。光谱仪原生百分数直接使用实测值。
 - 固定 HV 0368 需要 0F/0.3F/0.6F/0.8F 共十三组，048 需要 0F/0.4F/0.8F 共九组，058 需要 0F/0.5F/0.8F 共九组。每组都须有有限的 `horizontalAverage` 和 `verticalAverage`，058 HV 额外要求有限的 `Average`。058 条纹 H/V 的九个配置点各须有有限的 `mtfValue`。

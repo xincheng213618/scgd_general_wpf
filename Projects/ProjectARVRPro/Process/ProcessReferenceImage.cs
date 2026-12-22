@@ -81,6 +81,13 @@ internal static class ProcessReferenceImage
                         Sample(181, 86, 10, amber);
                     }
                     break;
+                case "FieldOfViewCrossProcess":
+                    var boundary = new Rect(24, 24, 272, 152);
+                    dc.DrawRectangle(Brushes.WhiteSmoke, marked ? edge : null, boundary);
+                    Cross(new Pen(dark, 9), 160, 100, 48);
+                    Points(2, 2, boundary, ink, 7);
+                    Sample(160, 100, 16, amber);
+                    break;
                 case "FieldOfViewProcess":
                 case "White51Process":
                     dc.DrawRectangle(Brushes.WhiteSmoke, null, new(24, 24, 272, 152));

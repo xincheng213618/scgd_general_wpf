@@ -22,9 +22,11 @@ namespace ProjectARVRPro.Process.OpticCenter
         public string? Unit { get => _unit; set { _unit = value; OnPropertyChanged(); } }
         private string? _unit;
 
-        public string GetOutputKey()
+        public string GetOutputKey() => NormalizeKey(Key);
+
+        internal static string NormalizeKey(string? value)
         {
-            string key = KeyedTestResultDictionary.NormalizeKey(Key, DefaultKey);
+            string key = KeyedTestResultDictionary.NormalizeKey(value, DefaultKey);
             return KeyedTestResultDictionary.IsKey(key, DefaultKey) ? DefaultKey : key;
         }
     }

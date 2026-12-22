@@ -28,15 +28,9 @@ namespace ProjectARVRPro.Process.OpticCenter
                     ctx.Result.FileName = values[0].FileUrl;
 
                 OpticCenterTestResult testResult = new() { Key = outputKey };
-                bool passed = OpticCenterBatchResults.Apply(ctx, testResult, Config.RecipeConfig, Config.ShowConfig, Config.Unit);
+                bool passed = OpticCenterBatchResults.Apply(ctx, ctx.ReadMasterResults(), testResult, Config.RecipeConfig, Config.ShowConfig, Config.Unit, out _);
                 ctx.Result.ViewResultJson = JsonConvert.SerializeObject(testResult);
-                var objective = ctx.ObjectiveTestResult;
-                (objective.OpticCenterTestResults ??= new())[outputKey] = testResult;
-                if (UseDynamicProjection(outputKey))
-                    (objective.DynamicTestResults ??= new())[outputKey] = new(OpticCenterBatchResults.GetItems(testResult));
-                // A custom LUX screen keeps its legacy single result unless the default screen owns it.
-                else if (outputKey == OpticCenterProcessConfig.DefaultKey || !objective.OpticCenterTestResults.ContainsKey(OpticCenterProcessConfig.DefaultKey))
-                    objective.OpticCenterTestResult = testResult;
+                Publish(ctx.ObjectiveTestResult, testResult, UseDynamicProjection(outputKey));
                 ctx.Result.Result &= passed;
                 return Task.FromResult(true);
             }
@@ -49,6 +43,17 @@ namespace ProjectARVRPro.Process.OpticCenter
             }
         }
 
+        internal static void Publish(ObjectiveTestResult objective, OpticCenterTestResult testResult, bool useDynamicProjection)
+        {
+            string outputKey = testResult.Key;
+            (objective.OpticCenterTestResults ??= new())[outputKey] = testResult;
+            if (useDynamicProjection)
+                (objective.DynamicTestResults ??= new())[outputKey] = new(OpticCenterBatchResults.GetItems(testResult));
+            // A custom LUX screen keeps its legacy single result unless the default screen owns it.
+            else if (outputKey == OpticCenterProcessConfig.DefaultKey || !objective.OpticCenterTestResults.ContainsKey(OpticCenterProcessConfig.DefaultKey))
+                objective.OpticCenterTestResult = testResult;
+        }
+
         public override Task<bool> ExecuteFailure(IProcessExecutionContext ctx)
         {
             if (ctx?.Result != null && ctx.ObjectiveTestResult != null)
@@ -59,9 +64,13 @@ namespace ProjectARVRPro.Process.OpticCenter
         private void Reject(IProcessExecutionContext ctx, string outputKey, string message)
         {
             OpticCenterBatchResults.Reject(ctx, message);
-            var objective = ctx.ObjectiveTestResult;
+            ClearOutput(ctx.ObjectiveTestResult, outputKey, UseDynamicProjection(outputKey));
+        }
+
+        internal static void ClearOutput(ObjectiveTestResult objective, string outputKey, bool useDynamicProjection)
+        {
             objective.OpticCenterTestResults?.Remove(outputKey);
-            if (UseDynamicProjection(outputKey))
+            if (useDynamicProjection)
             {
                 objective.DynamicTestResults?.Remove(outputKey);
                 if (objective.OpticCenterTestResult is { } lux && lux.GetOutputKey() == outputKey)

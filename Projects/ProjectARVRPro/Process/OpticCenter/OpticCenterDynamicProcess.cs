@@ -29,7 +29,7 @@ namespace ProjectARVRPro.Process.OpticCenter
                 }
 
                 OpticCenterDynamicViewTestResult testResult = new();
-                bool passed = OpticCenterBatchResults.Apply(ctx, testResult.OpticCenterTestResult, Config.RecipeConfig, Config.ShowConfig, Config.Unit);
+                bool passed = OpticCenterBatchResults.Apply(ctx, ctx.ReadMasterResults(), testResult.OpticCenterTestResult, Config.RecipeConfig, Config.ShowConfig, Config.Unit, out _);
                 testResult.Items = new(OpticCenterBatchResults.GetItems(testResult.OpticCenterTestResult));
                 string snapshot = JsonConvert.SerializeObject(testResult);
                 (ctx.ObjectiveTestResult.DynamicTestResults ??= new())[outputName] = testResult.Items;

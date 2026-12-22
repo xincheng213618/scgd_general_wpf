@@ -1,7 +1,9 @@
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.Ghost;
+using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.OpticCenter;
+using ProjectARVRPro.Process.W51;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
@@ -12,6 +14,35 @@ namespace ProjectARVRPro.Tests;
 public sealed class ProcessPickerTests
 {
     [Fact]
+    public void AddingCrossToW51KeepsTheExistingRecipeAndDoesNotEditTheOriginalStep()
+    {
+        var original = new White51Process();
+        original.SetProcessConfig("""
+            {"Key":"W51","DrawFovOverlay":false,"SaveCsv":true,
+             "RecipeConfig":{"HorizontalFieldOfViewAngle":{"Min":18,"Max":25,"Fix":1.2,"B":0.4},
+                             "VerticalFieldOfViewAngle":{"Min":8,"Max":14},
+                             "DiagonalFieldOfViewAngle":{"Min":22.5,"Max":24.5}}}
+            """);
+        var editor = new ProcessMetaEditViewModel([], [new White51Process(), new FieldOfViewCrossProcess()],
+            "FOV", "White51_Test", original, true, true, true, ProcessMetaEditTarget.Process);
+        editor.ProcessSearchText = "FindCross";
+        editor.SelectedOption = Assert.Single(editor.VisibleProcesses);
+        var draft = Assert.IsType<FieldOfViewCrossProcess>(editor.SelectedProcess);
+        Assert.Equal("W51", draft.Config.Key);
+        Assert.Equal("Optical_Center", draft.Config.CenterKey);
+        Assert.True(draft.Config.SaveCsv);
+        Assert.False(draft.Config.DrawFovOverlay);
+        var recipe = draft.Config.RecipeConfig;
+        Assert.Equal(18, recipe.HorizontalFieldOfViewAngle.Min);
+        Assert.Equal(1.2, recipe.HorizontalFieldOfViewAngle.Fix);
+        Assert.Equal(0.4, recipe.HorizontalFieldOfViewAngle.B);
+        Assert.Equal(14, recipe.VerticalFieldOfViewAngle.Max);
+        Assert.Equal(24.5, recipe.DiagonalFieldOfViewAngle.Max);
+        recipe.HorizontalFieldOfViewAngle.Min = 3;
+        Assert.Equal(18, original.Config.RecipeConfig.HorizontalFieldOfViewAngle.Min);
+    }
+
+    [Fact]
     public void SearchingAndComparingTypesKeepsTheChosenDraftAndUpdatesThePreview()
     {
         ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
@@ -19,7 +50,7 @@ public sealed class ProcessPickerTests
             var original = new DistortionProcess();
             original.Config.Key = "Distortion_W";
             var editor = new ProcessMetaEditWindow([], [new DistortionProcess(), new OpticCenterProcess(), new TrailingWidthProcess(),
-                new DistortionDynamicProcess(), new OpticCenterDynamicProcess()],
+                new FieldOfViewCrossProcess(), new DistortionDynamicProcess(), new OpticCenterDynamicProcess()],
                 "处理类型", process: original, isEdit: true, editTarget: ProcessMetaEditTarget.Process);
             var brushes = new ResourceDictionary { ["GlobalTextBrush"] = Brushes.Black };
             Application.Current.Resources.MergedDictionaries.Add(brushes);
@@ -67,7 +98,28 @@ public sealed class ProcessPickerTests
                 Assert.Same(trailing, editor.SelectedProcess);
                 search.Text = "光学中心";
                 Refresh();
-                Assert.Single(cards.Items);
+                var centers = cards.Items.Cast<ProcessTypeOption>().ToList();
+                Assert.Equal(2, centers.Count);
+                Assert.Contains(centers, option => option.Process is OpticCenterProcess);
+                var combined = Assert.Single(centers, option => option.Process is FieldOfViewCrossProcess);
+                Assert.Equal("FOV + 十字", combined.DisplayName);
+                Assert.Equal(ProcessTypeCatalog.GeometrySubcategory, combined.Subcategory);
+                foreach (string keyword in new[] { "FOV", "视场角", "十字", "FindCross" })
+                {
+                    search.Text = keyword;
+                    Refresh();
+                    Assert.Contains(combined, cards.Items.Cast<ProcessTypeOption>());
+                }
+                cards.SelectedItem = combined;
+                Refresh();
+                Assert.IsType<FieldOfViewCrossProcess>(editor.SelectedProcess);
+                Assert.NotNull(combined.InputPattern);
+                Assert.Same(combined.InputPattern, preview.Source);
+                marks.IsChecked = true;
+                Refresh();
+                Assert.NotNull(combined.ReferenceImage);
+                Assert.Same(combined.ReferenceImage, preview.Source);
+                Assert.NotSame(combined.InputPattern, combined.ReferenceImage);
                 search.Text = "畸变";
                 Refresh();
                 Assert.Single(cards.Items);

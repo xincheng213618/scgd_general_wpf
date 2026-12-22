@@ -108,7 +108,7 @@ namespace ProjectARVRPro.Process
 
             if (typeName.StartsWith("Distortion", StringComparison.Ordinal)
                 || typeName.StartsWith("OpticCenter", StringComparison.Ordinal)
-                || typeName is "FieldOfViewProcess" or "RgbCrossProcess" or "WhiteFrameChromaticAberrationProcess")
+                || typeName is "FieldOfViewProcess" or "FieldOfViewCrossProcess" or "RgbCrossProcess" or "WhiteFrameChromaticAberrationProcess")
             {
                 return GeometrySubcategory;
             }
@@ -163,6 +163,7 @@ namespace ProjectARVRPro.Process
             "ChessboardDynamicProcess" => ("动态棋盘格", "解析动态棋盘格结果，适合运行时生成点位的棋盘格对比度评价。", "动态点位 · 对比度 · 阈值判定 · 图形叠加"),
             "DistortionProcess" => ("畸变", "默认 Key 为 Distortion，留空也会输出旧版 TV 畸变字段。多画面可分别填 Distortion_R、Distortion_G 等。", "点阵连线 · 按 Key 分组"),
             "FieldOfViewProcess" => ("视场角", "解析视场角关键结果，计算水平、垂直及对角视场并显示边界。", "FOV 计算 · 阈值判定 · 边界叠加 · 结构化结果"),
+            "FieldOfViewCrossProcess" => ("FOV + 十字", "同一张图需要 FOV 和 FindCross（optCenter）两路结果。分别判定水平、垂直、对角视场角和中心十字的三轴角度。", "视场角 · 光学中心 · FindCross"),
             "LuminanceChromaticityProcess" => ("亮色度", "解析关键点亮度与色度结果，用于亮度、色坐标及均匀性评价。", "亮度 · 色度 · 均匀性 · 点位叠加"),
             "LuminanceChromaticityYWProcess" => ("YW亮色度（12X7 + 8X7）", "分别解析YW的12X7与8X7两组POI，并直接计算平均亮度、亮度均匀性和色度均匀性。", "双POI组 · 本地均匀性计算 · 独立Recipe · 强类型Key"),
             "MTFProcess" => ("MTF 通用", "解析通用 MTF 结果，按测量点输出清晰度评价。", "MTF 解析 · 阈值判定 · 区域叠加 · 文本结果"),

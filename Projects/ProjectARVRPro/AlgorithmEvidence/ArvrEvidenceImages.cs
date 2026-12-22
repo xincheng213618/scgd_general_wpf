@@ -1,4 +1,5 @@
 using FlowEngineLib;
+using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using ProjectARVRPro.Process.W51;
 using ProjectARVRPro.Process.OpticCenter;
 using ProjectARVRPro.Process.Distortion;
@@ -18,6 +19,8 @@ internal static partial class ArvrEvidenceImages
     {
         // Operators can rename a workflow. Prefer its recorded type when it identifies a supported pattern.
         string? type = record.ProcessTypeFullName;
+        if (type == typeof(FieldOfViewCrossProcess).FullName)
+            return category is EvidenceCategory.LuminousArea or EvidenceCategory.RgbCross;
         if (type == typeof(White51Process).FullName) return category == EvidenceCategory.LuminousArea;
         if (type == typeof(RgbCrossProcess).FullName || type == typeof(OpticCenterProcess).FullName
             || type == typeof(OpticCenterDynamicProcess).FullName || type == typeof(OpticCenterLuxProcess).FullName)

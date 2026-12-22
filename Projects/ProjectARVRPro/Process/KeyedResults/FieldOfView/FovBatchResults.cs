@@ -16,12 +16,12 @@ internal readonly record struct FovAngles(double Horizontal, double Vertical, do
 
 internal static class FovBatchResults
 {
-    internal static (List<FovAngles> Angles, List<AlgResultLightAreaModel> Corners) Load(IProcessExecutionContext ctx)
+    internal static (List<FovAngles> Angles, List<AlgResultLightAreaModel> Corners) Load(IProcessExecutionContext ctx, IEnumerable<AlgResultMasterModel> masters)
     {
         int batchId = ctx.Batch.Id;
         List<FovAngles> angles = [];
         List<AlgResultLightAreaModel> corners = [];
-        foreach (var master in ctx.ReadMasterResults())
+        foreach (var master in masters)
         {
             if (master.ImgFileType == ViewResultAlgType.FindLightArea)
                 corners = ctx.ReadDetails(AlgResultLightAreaDao.Instance, master.Id);

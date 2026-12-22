@@ -5,6 +5,8 @@ using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
 using ColorVision.UI;
 using Newtonsoft.Json;
+using ProjectARVRPro.Process.KeyedResults.FieldOfView;
+using ProjectARVRPro.Process.W51;
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
@@ -576,13 +578,19 @@ namespace ProjectARVRPro.Process
             RefreshVisibleProcesses();
         }
 
-        private static IProcess CreateProcessDraft(IProcess source)
+        private IProcess CreateProcessDraft(IProcess source)
         {
             IProcess draft = source.CreateInstance();
-            object? config = source.GetProcessConfig();
+            // Keep the existing screen name, FOV calibration and limits when adding a cross to this step.
+            var seed = source is FieldOfViewCrossProcess && _originalOption != null && _originalProcess is White51Process or FieldOfViewProcess
+                ? _drafts.GetValueOrDefault(_originalOption) ?? _originalProcess
+                : source;
+            object? config = seed.GetProcessConfig();
             if (config != null)
             {
                 draft.SetProcessConfig(JsonConvert.SerializeObject(config));
+                if (draft is FieldOfViewCrossProcess combined && seed is FieldOfViewProcess fov)
+                    combined.Config.Key = fov.Config.GetOutputKey();
             }
 
             return draft;
