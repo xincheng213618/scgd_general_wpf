@@ -1,8 +1,12 @@
+using AvalonDock;
+using AvalonDock.Serializer.Xml;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Licenses;
 using ColorVision.Notifications;
+using ColorVision.Solution.Workspace;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Windows;
 using System.Windows.Threading;
 
@@ -10,6 +14,87 @@ namespace ColorVision.UI.Tests;
 
 public sealed class NotificationTests
 {
+    [Fact]
+    public void StartupUsesCurrentRemindersAndLaterChangesOnlyCloseAnEmptyPanel()
+    {
+        using var workspace = new CalibrationTestWorkspace();
+        WpfTestHost.Invoke(() =>
+        {
+            var previous = (WorkspaceManager.LayoutManager, WorkspaceManager.layoutRoot,
+                WorkspaceManager.LayoutDocumentPane, WorkspaceManager.DealyLoad);
+            var cameras = PhyCameraManager.GetInstance().PhyCameras;
+            var camera = workspace.CreateCamera("CAM-STARTUP");
+            var second = workspace.CreateCamera("CAM-LATER");
+            var provider = new NotificationPanelProvider();
+            var meta = Assert.Single(provider.GetStatusBarIconMetadata());
+
+            DockLayoutManager Start(string savedLayout)
+            {
+                var layout = new DockLayoutManager(new DockingManager());
+                WorkspaceManager.LayoutManager = layout;
+                WorkspaceManager.DealyLoad = [];
+                provider.RegisterPanels();
+                layout.RestoreLayout(new StringReader(savedLayout));
+                foreach (var action in WorkspaceManager.DealyLoad) action();
+                WorkspaceManager.DealyLoad.Clear();
+                return layout;
+            }
+
+            try
+            {
+                var dock = new DockingManager();
+                var old = new DockLayoutManager(dock);
+                old.RegisterPanel(meta.Id, new object(), meta.Name, PanelPosition.Right);
+                old.ShowPanel(meta.Id);
+                using var open = new StringWriter();
+                new XmlLayoutSerializer(dock).Serialize(open);
+                old.TogglePanel(meta.Id);
+                using var hidden = new StringWriter();
+                new XmlLayoutSerializer(dock).Serialize(hidden);
+
+                var layout = Start(open.ToString());
+                Assert.False(layout.IsPanelVisible(meta.Id));
+                camera.CameraLicenseModel = new LicenseModel { LicenseValue = "opaque", ExpiryDate = DateTime.Now.AddDays(-1) };
+                cameras.Add(camera);
+                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
+                var bell = Assert.IsType<NotificationBell>(meta.ContentFactory!());
+                var center = Assert.IsType<NotificationCenter>(bell.DataContext);
+                Assert.Equal(1, center.UnreadCount);
+                Assert.False(layout.IsPanelVisible(meta.Id));
+
+                layout = Start(hidden.ToString());
+                Assert.True(layout.IsPanelVisible(meta.Id));
+                second.CameraLicenseModel = new LicenseModel { LicenseValue = "opaque", ExpiryDate = DateTime.Now.AddDays(1) };
+                cameras.Add(second);
+                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
+                center.DismissCommand.Execute(center.Items.Single(item => item.License.CameraCode == second.Code));
+                Assert.True(layout.IsPanelVisible(meta.Id));
+                layout.TogglePanel(meta.Id);
+                camera.CameraLicenseModel = new LicenseModel { LicenseValue = "opaque", ExpiryDate = DateTime.Now.AddDays(5) };
+                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
+                Assert.False(layout.IsPanelVisible(meta.Id));
+                bell.Command.Execute(null);
+                Assert.True(layout.IsPanelVisible(meta.Id));
+                center.DismissCommand.Execute(Assert.Single(center.Items));
+                Assert.False(layout.IsPanelVisible(meta.Id));
+
+                camera.CameraLicenseModel = new LicenseModel { LicenseValue = "opaque", ExpiryDate = DateTime.Now.AddDays(-2) };
+                bell.Command.Execute(null);
+                Assert.True(layout.IsPanelVisible(meta.Id));
+                center.ClearAllCommand.Execute(null);
+                Assert.False(layout.IsPanelVisible(meta.Id));
+            }
+            finally
+            {
+                cameras.Remove(camera);
+                cameras.Remove(second);
+                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
+                (WorkspaceManager.LayoutManager, WorkspaceManager.layoutRoot,
+                    WorkspaceManager.LayoutDocumentPane, WorkspaceManager.DealyLoad) = previous;
+            }
+        });
+    }
+
     [Fact]
     public void OnlyCameraLicensesWithKnownExpiryInsideTheReminderWindowAppear()
     {
@@ -50,6 +135,8 @@ public sealed class NotificationTests
             Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
             Assert.Empty(center.Items);
             Assert.Equal(0, center.UnreadCount);
+            using (var nextSession = new NotificationCenter(cameras))
+                Assert.Equal(1, nextSession.UnreadCount);
 
             camera.CameraLicenseModel = new LicenseModel { LicenseValue = "opaque", ExpiryDate = now.AddDays(-1) };
             Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
