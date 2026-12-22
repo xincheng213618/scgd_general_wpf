@@ -38,6 +38,7 @@ namespace ColorVision.Engine.FlowProcessing.Algorithms
             cancellationToken.ThrowIfCancellationRequested();
 
             bool orientToResult = invocation.AlgorithmId == DisplayMetrologyIds.WhiteFrameChromaticAberration
+                || invocation.AlgorithmId == DisplayMetrologyIds.LineGhost
                 || invocation.AlgorithmId == DisplayMetrologyIds.TrailingWidth;
             AlgorithmInput input = CreateRawInput(frame, "source", orientToResult);
             return runtime.Runner.RunAsync(new AlgorithmRunRequest
