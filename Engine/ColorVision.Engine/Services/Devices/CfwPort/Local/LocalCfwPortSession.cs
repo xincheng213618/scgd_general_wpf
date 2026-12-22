@@ -106,22 +106,22 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
         SetStatus(DeviceStatusType.Busy);
         try
         {
-            int actual = -1;
-            Exception? failure = null;
             for (int attempt = 0; ; attempt++)
             {
                 token.ThrowIfCancellationRequested();
-                actual = -1;
-                failure = null;
+                int actual = -1;
+                Exception? failure = null;
+                string step = "切位";
                 try
                 {
                     if (operation == "SetPort")
                     {
-                        transport.SetPort(port!.Value);
+                        transport.SetPort(port!.Value, config.Timeout);
                         if (config.Delay != 0) token.WaitHandle.WaitOne(config.Delay);
                         token.ThrowIfCancellationRequested();
                     }
-                    actual = transport.ReadPort(2000);
+                    step = "NOW 读位";
+                    actual = transport.ReadPort(config.Timeout);
                 }
                 catch (Exception error) when (error is TimeoutException or IOException) { failure = error; }
 
@@ -131,11 +131,19 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
                     RecordConfirmation(actual);
                     return actual;
                 }
-                if (attempt >= config.RetryCount) break;
-            }
+                if (attempt < config.RetryCount)
+                {
+                    if (failure is TimeoutException)
+                        MQTTServiceBase.log.Warn($"本地滤色轮 {config.PortName} {step}超时（{config.Timeout} ms），准备重试 {attempt + 1}/{config.RetryCount}。");
+                    continue;
+                }
 
-            string detail = failure is TimeoutException ? "等待串口回包超时。" : failure?.Message ?? $"实际孔位 {actual}。";
-            throw new InvalidOperationException($"滤色轮{(operation == "SetPort" ? "定位" : "读位")}失败，{detail} 目标孔位 {port?.ToString() ?? "读取"}。", failure);
+                string detail = failure is TimeoutException
+                    ? $"{step}超时（{config.Timeout} ms）。"
+                    : failure?.Message ?? $"实际孔位 {actual}。";
+                string action = operation == "SetPort" ? $"定位到孔位 {port}" : "读位";
+                throw new InvalidOperationException($"滤色轮 {config.PortName} {action}失败，{detail} 共尝试 {attempt + 1L} 次。", failure);
+            }
         }
         finally { SetStatus(DeviceStatusType.Opened); }
     }
@@ -205,7 +213,7 @@ internal sealed class LocalCfwPortSession(ILocalCfwPortTransport? transport = nu
         if (target is < 0 || target >= connection.Ports) throw new ArgumentOutOfRangeException(nameof(target), "滤色轮孔位超出配置范围。");
         if (target.HasValue)
         {
-            transport.SetCameraPort(target.Value, connection.Timeout);
+            transport.SetPort(target.Value, connection.Timeout);
             if (connection.Delay > 0) Thread.Sleep(connection.Delay);
         }
         int position = transport.ReadPort(connection.Timeout);

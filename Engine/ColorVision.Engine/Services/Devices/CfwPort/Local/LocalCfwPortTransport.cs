@@ -8,8 +8,7 @@ internal interface ILocalCfwPortTransport
 {
     void Open(LocalCfwPortConnection config);
     void Close();
-    void SetPort(int port);
-    void SetCameraPort(int port, int timeout) => SetPort(port);
+    void SetPort(int port, int timeout);
     int ReadPort(int timeout);
 }
 
@@ -38,10 +37,7 @@ internal sealed class LocalCfwPortTransport : ILocalCfwPortTransport
         serialPort = null;
     }
 
-    public void SetPort(int port) => SendPosition(port, 10000);
-    public void SetCameraPort(int port, int timeout) => SendPosition(port, timeout);
-
-    private void SendPosition(int port, int timeout)
+    public void SetPort(int port, int timeout)
     {
         serialPort!.DiscardInBuffer();
         // The wheel uses one byte for all positions: '0' plus the zero-based index.

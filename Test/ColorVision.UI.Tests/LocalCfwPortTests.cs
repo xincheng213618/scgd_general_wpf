@@ -1,4 +1,5 @@
 using ColorVision.Engine.Services;
+using ColorVision.Engine.Services.Devices.CfwPort;
 using ColorVision.Engine.Services.Devices.CfwPort.Local;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.Devices.Spectrum.Local;
@@ -87,17 +88,38 @@ public sealed class LocalCfwPortTests
         finally { nd.Disconnect(); }
     }
 
-    [Fact]
-    public async Task FailedSetDoesNotReadBackOrReportSuccess()
+    [Theory]
+    [InlineData(null, 2)]
+    [InlineData(0, 1)]
+    [InlineData(3, 4)]
+    public async Task FailedSetHonorsRetryCountWithoutReadingBackOrReportingSuccess(int? retries, int expectedAttempts)
     {
         var native = new FakeTransport { FailSet = true };
         await using var session = new LocalCfwPortSession(native);
-        var config = Connection();
+        var settings = new ConfigCfwPort { SzComName = Connection().PortName };
+        if (retries.HasValue) settings.RetryCount = retries.Value;
+        var config = LocalCfwPortConnection.From(settings);
 
-        await Assert.ThrowsAsync<InvalidOperationException>(() => session.ExecuteAsync("SetPort", config, 3, autoConnect: true));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => session.ExecuteAsync("SetPort", config, 5, autoConnect: true));
 
-        Assert.Equal(config.RetryCount + 1, native.Sets);
+        Assert.Equal(expectedAttempts, native.Sets);
         Assert.Equal(1, native.Reads);
+    }
+
+    [Fact]
+    public async Task MoveAndPositionQueriesUseTheConfiguredTimeout()
+    {
+        var config = Connection() with { Timeout = 3700 };
+        var native = new FakeTransport();
+        await using var session = new LocalCfwPortSession(native);
+
+        Assert.Equal(0, await session.ExecuteAsync("Open", config));
+        Assert.Equal(config.Timeout, native.ReadTimeout);
+        Assert.Equal(5, await session.ExecuteAsync("SetPort", config, 5));
+        Assert.Equal(config.Timeout, native.SetTimeout);
+        Assert.Equal(config.Timeout, native.ReadTimeout);
+        Assert.Equal(5, await session.ExecuteAsync("GetPort", config));
+        Assert.Equal(config.Timeout, native.ReadTimeout);
     }
 
     [Fact]
@@ -135,9 +157,9 @@ public sealed class LocalCfwPortTests
 
     private sealed class FakeTransport : ILocalCfwPortTransport
     {
-        public int Opens, Closes, Sets, CameraSets, Reads, Port;
+        public int Opens, Closes, Sets, Reads, Port;
         public bool FailSet, ReadTimesOut;
-        public int ReadTimeout;
+        public int ReadTimeout, SetTimeout;
         public Action? OnGet;
         public LocalCfwPortConnection? Connection;
         public void Open(LocalCfwPortConnection config)
@@ -151,19 +173,12 @@ public sealed class LocalCfwPortTests
             Closes++;
         }
 
-        public void SetPort(int port)
+        public void SetPort(int port, int timeout)
         {
+            SetTimeout = timeout;
             Sets++;
             if (FailSet) throw new TimeoutException();
             Port = port;
-        }
-
-        public int CameraTimeout;
-        public void SetCameraPort(int port, int timeout)
-        {
-            CameraTimeout = timeout;
-            CameraSets++;
-            SetPort(port);
         }
 
         public int ReadPort(int timeout)

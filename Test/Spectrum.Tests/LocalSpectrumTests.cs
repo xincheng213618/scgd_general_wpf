@@ -1993,7 +1993,7 @@ public sealed class LocalSpectrumTests
         internal int CloseCalls { get; private set; }
         public void Open(LocalCfwPortConnection config) => OpenCalls++;
         public void Close() => CloseCalls++;
-        public void SetPort(int port) => this.port = port;
+        public void SetPort(int port, int timeout) => this.port = port;
         public int ReadPort(int timeout) => port;
     }
 

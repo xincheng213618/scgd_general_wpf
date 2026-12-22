@@ -29,7 +29,7 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
 
         [LocalizedDisplayName(nameof(Resources.RetryCount))]
         public int RetryCount { get => _RetryCount; set { _RetryCount = value; OnPropertyChanged(); } }
-        private int _RetryCount =3;
+        private int _RetryCount = 1;
 
         [LocalizedDisplayName(nameof(Resources.FilterWheelCount))]
         public int Ports { get => _Ports; set { _Ports = value; OnPropertyChanged(); } } 
