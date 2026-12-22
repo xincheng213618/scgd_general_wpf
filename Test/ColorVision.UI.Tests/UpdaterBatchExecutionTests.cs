@@ -2,6 +2,7 @@ using ColorVision.Update;
 using ColorVision.UI.Plugins;
 using System.Diagnostics;
 using System.IO;
+using System.Reflection;
 using System.Text;
 
 namespace ColorVision.UI.Tests
@@ -16,6 +17,51 @@ namespace ColorVision.UI.Tests
         {
             Directory.CreateDirectory(_rootDirectory);
             Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+        }
+
+        [Theory]
+        [InlineData(null, true)]
+        [InlineData(@"Assets\data.txt", false)]
+        [InlineData("ColorVision.exe", false)]
+        [InlineData("ColorVision.dll", true)] // An identical DLL can stay loaded.
+        public async Task IncrementalBatchOnlySwitchesHostAfterApplicationCopySucceeds(string? lockedFile, bool shouldSucceed)
+        {
+            string root = Path.Combine(_rootDirectory, "Update Stage");
+            string stage = Path.Combine(root, "ColorVision");
+            string target = Path.Combine(_rootDirectory, "程序 %PATH%! & ^");
+            string state = Path.Combine(_rootDirectory, "State");
+            string[] hostFiles = ["ColorVision.exe", "ColorVision.dll"];
+            foreach (string directory in new[] { stage, target })
+            {
+                Directory.CreateDirectory(Path.Combine(directory, "Assets"));
+                foreach (string file in hostFiles.Append("ColorVision.UI.Desktop.dll").Append(@"Assets\data.txt"))
+                    File.WriteAllText(Path.Combine(directory, file), directory == stage ? "new" : "old");
+            }
+            if (lockedFile != null && shouldSucceed)
+                File.Copy(Path.Combine(stage, lockedFile), Path.Combine(target, lockedFile), overwrite: true);
+
+            string batchPath = Path.Combine(root, "update.bat");
+            File.WriteAllText(batchPath, string.Empty);
+            var handoff = ExitUpdateHandoff.Prepare(target, root, state);
+            ApplicationUpdateJournal.Prepare(handoff, new Version(1, 0), new Version(1, 1), true, root, []);
+            var generate = typeof(AutoUpdater).GetMethod("CreateIncrementalUpdateBatch", BindingFlags.Static | BindingFlags.NonPublic)!;
+            string batch = (string)generate.Invoke(null, [stage, root, target, "ColorVision.exe", int.MaxValue, handoff, false, false, null, null])!;
+            ExternalUpdateBatchScript.Write(batchPath, ShortenBatchWaits(batch));
+
+            using var heldFile = lockedFile == null ? null : File.OpenRead(Path.Combine(target, lockedFile));
+            BatchResult result = await RunBatchAsync(batchPath, workingDirectory: root);
+
+            Assert.True(result.ExitCode == (shouldSucceed ? 0 : 1), result.ToString());
+            foreach (string file in hostFiles)
+                Assert.Equal(shouldSucceed ? "new" : "old", File.ReadAllText(Path.Combine(target, file)));
+            Assert.Empty(Directory.EnumerateFiles(target, "*.cv-update-*"));
+            if (shouldSucceed)
+            {
+                Assert.Null(ApplicationUpdateJournal.Read(target, state));
+                Assert.Equal("new", File.ReadAllText(Path.Combine(target, "ColorVision.UI.Desktop.dll")));
+            }
+            else
+                Assert.Equal(ApplicationUpdatePhase.CopyingFiles, ApplicationUpdateJournal.Read(target, state)?.Phase);
         }
 
         [Fact]
@@ -46,6 +92,7 @@ namespace ColorVision.UI.Tests
 
         // Keep the production cleanup delay: its detached process must outlive the parent batch.
         private static string ShortenBatchWaits(string batch) => batch
+            .Replace("/R:10 /W:1", "/R:0 /W:1", StringComparison.Ordinal)
             .Replace("ping -n 2 127.0.0.1", "ping -n 1 127.0.0.1", StringComparison.Ordinal)
             .Replace("call :schedule_cleanup", "if exist \"%UPDATE_LOG%\" type \"%UPDATE_LOG%\"" + Environment.NewLine + "call :schedule_cleanup", StringComparison.Ordinal);
 

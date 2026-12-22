@@ -1192,9 +1192,21 @@ namespace ColorVision.Update
             sb.AppendLine("if errorlevel 1 goto fail");
             sb.AppendLine();
             ApplicationUpdateJournal.AppendBegin(sb, handoffState);
+
+            // Neither locked-DLL preparation nor a partially completed bulk copy may publish
+            // the new host before its dependencies. CurrentVersion comes from ColorVision.dll.
+            const string hostSuffix = ".cv-update-%UPDATE_TOKEN%.new";
+            string[] hostFiles = new[] { "ColorVision.exe", "ColorVision.dll" }
+                .Where(name => File.Exists(Path.Combine(stageDirectory, name))).ToArray();
+            foreach (string name in hostFiles)
+                sb.AppendLine($"ren \"%STAGE%\\{name}\" \"{name}{hostSuffix}\" || goto fail");
+
             ApplicationUpdateFilePreparation.AppendToBatch(sb);
             sb.AppendLine("call :copy_application_files");
-            sb.AppendLine("if errorlevel 1 goto fail");
+            sb.AppendLine("if not \"%ERRORLEVEL%\"==\"0\" goto fail");
+            foreach (string name in hostFiles)
+                sb.AppendLine($"call :activate_host_file {name} || goto fail");
+
             var pluginTransaction = new StringBuilder();
             PluginUpdater.AppendPreparedManifestDirectoryTransaction(
                 pluginTransaction,
@@ -1224,6 +1236,7 @@ namespace ColorVision.Update
             sb.AppendLine("set \"ROBOCOPY_LOG=%UPDATE_ROOT%\\robocopy.log\"");
             sb.AppendLine("robocopy \"%STAGE%\" \"%TARGET%\" *.* /E /IS /IT /XF ColorVision.ShellExtension* /NDL /NP /NJH /NJS /R:10 /W:1 >\"%ROBOCOPY_LOG%\" 2>&1");
             sb.AppendLine("set \"ROBOCOPY_EXIT=%ERRORLEVEL%\"");
+            sb.AppendLine("if %ROBOCOPY_EXIT% LSS 0 goto copy_application_files_robocopy_failed");
             sb.AppendLine("if %ROBOCOPY_EXIT% GEQ 8 goto copy_application_files_robocopy_failed");
             sb.AppendLine("del /f /q \"%ROBOCOPY_LOG%\" >nul 2>nul");
             sb.AppendLine("exit /b 0");
@@ -1233,8 +1246,30 @@ namespace ColorVision.Update
             sb.AppendLine("exit /b %ROBOCOPY_EXIT%");
             sb.AppendLine(":copy_application_files_xcopy");
             sb.AppendLine("xcopy /y /e /i \"%STAGE%\\*\" \"%TARGET%\\\" >nul");
-            sb.AppendLine("if errorlevel 1 exit /b 1");
+            sb.AppendLine("exit /b %ERRORLEVEL%");
+            sb.AppendLine();
+            sb.AppendLine(":activate_host_file");
+            sb.AppendLine("set \"HOST_FILE=%TARGET%\\%1\"");
+            sb.AppendLine($"set \"HOST_PENDING=%TARGET%\\%1{hostSuffix}\"");
+            sb.AppendLine("set /a HOST_RETRIES=10");
+            sb.AppendLine(":activate_host_retry");
+            sb.AppendLine("if not exist \"%HOST_PENDING%\" goto activate_host_failed");
+            sb.AppendLine("if exist \"%HOST_FILE%\\\" goto activate_host_failed");
+            sb.AppendLine("move /y \"%HOST_PENDING%\" \"%HOST_FILE%\" >nul 2>>\"%UPDATE_LOG%\"");
+            sb.AppendLine("if not errorlevel 1 exit /b 0");
+            sb.AppendLine("if %HOST_RETRIES% LEQ 0 goto compare_locked_host");
+            sb.AppendLine("set /a HOST_RETRIES-=1");
+            sb.AppendLine("ping -n 2 127.0.0.1 >nul");
+            sb.AppendLine("goto activate_host_retry");
+            // The host was renamed before DLL preparation. Keep an identical locked file here too.
+            sb.AppendLine(":compare_locked_host");
+            sb.AppendLine("\"%SystemRoot%\\System32\\fc.exe\" /b \"%HOST_PENDING%\" \"%HOST_FILE%\" >nul 2>nul");
+            sb.AppendLine("if not \"%ERRORLEVEL%\"==\"0\" goto activate_host_failed");
+            sb.AppendLine("del /f /q \"%HOST_PENDING%\" >nul 2>nul");
             sb.AppendLine("exit /b 0");
+            sb.AppendLine(":activate_host_failed");
+            ExternalUpdateBatchScript.AppendLog(sb, "Failed to replace %1 after application file copy.");
+            sb.AppendLine("exit /b 1");
             sb.AppendLine();
             ApplicationUpdateJournal.AppendPhaseFunction(sb);
             AppendServiceHostRepairBatch(sb);
@@ -1248,6 +1283,8 @@ namespace ColorVision.Update
             sb.AppendLine("exit /b 0");
             sb.AppendLine();
             sb.AppendLine(":fail");
+            foreach (string name in hostFiles)
+                sb.AppendLine($"if not exist \"%TARGET%\\{name}{hostSuffix}\\\" del /f /q \"%TARGET%\\{name}{hostSuffix}\" >nul 2>nul");
             ApplicationUpdateJournal.AppendFailure(sb);
             ExternalUpdateBatchScript.AppendLog(sb, "Application update failed.");
             sb.AppendLine("call :complete_handoff");
