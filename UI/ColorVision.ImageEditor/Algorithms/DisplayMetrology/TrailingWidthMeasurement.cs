@@ -33,7 +33,7 @@ public static class TrailingWidthOverlayRenderer
             bool valid = b.LeftPx.HasValue && b.RightPx.HasValue && string.IsNullOrEmpty(b.Reason);
             shapes.Add(new(id, AlgorithmGeometryKind.Rectangle, [new(b.X, b.Y), new(b.X + b.Width, b.Y + b.Height)]));
             overlays.Add(new(id, new AlgorithmOverlayStyle(valid ? "#FF48CFE0" : "#FFFF6060",
-                Label: valid ? $"{id} L{b.LeftPx} R{b.RightPx}" : $"{id} N/A")));
+                Label: valid ? $"{id} {Math.Max(b.LeftPx!.Value, b.RightPx!.Value)} px" : $"{id} N/A")));
             Mark("L-30", b.Left30X, "#FFFFB020");
             Mark("L-80", b.Left80X, "#FF48DB80");
             Mark("R-30", b.Right30X, "#FFFFB020");

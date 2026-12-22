@@ -50,7 +50,10 @@ public static class TrailingWidthHistory
 
 public sealed class ViewHandleTrailingWidth : IResultHandleBase
 {
-    private sealed record PointView(TrailingWidthMeasurement Measurement, TrailingWidthBlock Block) : IViewResult;
+    private sealed record PointView(TrailingWidthMeasurement Measurement, TrailingWidthBlock Block) : IViewResult
+    {
+        public int WidthPx => Math.Max(Block.LeftPx!.Value, Block.RightPx!.Value);
+    }
 
     public override string Name => "方块拖尾宽度";
     public override List<ViewResultAlgType> CanHandle { get; } = [ViewResultAlgType.TrailingWidth];
@@ -73,13 +76,15 @@ public sealed class ViewHandleTrailingWidth : IResultHandleBase
         {
             context.LeftGridViewColumnVisibilitys.Clear();
             grid.Columns.Clear();
-            foreach (var (header, property) in new[] { ("点位", "Point"), ("左 (px)", "LeftPx"), ("右 (px)", "RightPx"),
+            grid.Columns.Add(new GridViewColumn { Header = "点位", DisplayMemberBinding = new Binding("Block.Point") });
+            grid.Columns.Add(new GridViewColumn { Header = "拖尾 (px)", DisplayMemberBinding = new Binding(nameof(PointView.WidthPx)) });
+            foreach (var (header, property) in new[] { ("左 (px)", "LeftPx"), ("右 (px)", "RightPx"),
                 ("左 30% 列", "Left30X"), ("左 80% 列", "Left80X"), ("右 80% 列", "Right80X"), ("右 30% 列", "Right30X") })
                 grid.Columns.Add(new GridViewColumn { Header = header, DisplayMemberBinding = new Binding("Block." + property) });
         }
         context.ListView.ItemsSource = rows;
         context.SideTextBox.Visibility = Visibility.Visible;
-        context.SideTextBox.Text = $"最大拖尾宽度  左 {measurement.Blocks.Max(b => b.LeftPx)} px，右 {measurement.Blocks.Max(b => b.RightPx)} px";
+        context.SideTextBox.Text = $"最大拖尾宽度  Max {rows.OfType<PointView>().Max(p => p.WidthPx)} px";
         _ = RenderAsync();
 
         async Task RenderAsync()

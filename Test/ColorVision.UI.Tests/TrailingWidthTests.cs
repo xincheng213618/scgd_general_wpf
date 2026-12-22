@@ -1,5 +1,6 @@
 using ColorVision.Algorithms;
 using ColorVision.ImageEditor.Algorithms;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
 using System.Runtime.InteropServices;
 using System.Text.Json;
 
@@ -36,6 +37,15 @@ public sealed class TrailingWidthTests
         }
         Assert.Equal(14, result.Artifacts.OfType<AlgorithmMeasurementArtifact>().SelectMany(a => a.Measurements)
             .Single(m => m.Name == "maximum_trailing_width").Value);
+        var summary = AnalysisWorkbenchMeasurement.Summary(result).Split(Environment.NewLine);
+        Assert.Equal(4, summary.Length);
+        Assert.EndsWith("14 px", summary[0]);
+        var overlays = result.GetArtifact<AlgorithmOverlayArtifact>("trailing-edges")!;
+        for (int i = 0; i < rows.Count; i++)
+        {
+            Assert.Matches($@"P{i + 1}\s+{6 + i} px", summary[1 + i / 3]);
+            Assert.Equal($"P{i + 1} {6 + i} px", overlays.Items.Single(o => o.GeometryId == $"P{i + 1}").Style.Label);
+        }
     }
 
     [Fact]
@@ -60,6 +70,7 @@ public sealed class TrailingWidthTests
         Assert.Equal(71, row["left80_x"].GetInt32());
         Assert.Equal(10, row["left_px"].GetInt32());
         Assert.Equal(1, row["right_px"].GetInt32());
+        Assert.Matches(@"P1\s+10 px", AnalysisWorkbenchMeasurement.Summary(result));
     }
 
     [Fact]
@@ -97,6 +108,10 @@ public sealed class TrailingWidthTests
         Assert.Equal(JsonValueKind.Null, rows[0]["max_px"].ValueKind);
         Assert.Equal(1, rows[1]["max_px"].GetInt32());
         Assert.DoesNotContain(partial.Artifacts.OfType<AlgorithmMeasurementArtifact>().SelectMany(a => a.Measurements), m => m.Name == "maximum_trailing_width");
+        var summary = AnalysisWorkbenchMeasurement.Summary(partial).Split(Environment.NewLine);
+        Assert.Contains("—", summary[0]);
+        Assert.Matches(@"P1\s+N/A", summary[1]);
+        Assert.Matches(@"P2\s+1 px", summary[1]);
         using var missing = await Measure(image, new());
         Assert.Equal(AlgorithmResultStatus.Failed, missing.Status);
     }

@@ -23,6 +23,17 @@ internal sealed class AnalysisWorkbenchMeasurement : IDisposable
 
     internal static string Summary(AlgorithmResult result)
     {
+        if (TrailingWidthSummary.From(result) is { } widths)
+        {
+            string heading = widths.Maximum == null
+                ? $"{DisplayText.Get("最大拖尾宽度")}  —    {DisplayText.Get("无效方块数")}  {widths.Points.Count(p => p.Width == null)}"
+                : $"{DisplayText.Get("最大拖尾宽度")}   {widths.Maximum} px";
+            int digits = widths.Maximum?.Length ?? 0;
+            var rows = widths.Points.Chunk(widths.Columns).Select(row =>
+                string.Join("      ", row.Select(p => p.Width == null
+                    ? $"{p.Point}   N/A" : $"{p.Point}   {p.Width.PadLeft(digits, '\u2007')} px")));
+            return string.Join(Environment.NewLine, rows.Prepend(heading));
+        }
         var metrics = result.Artifacts.OfType<AlgorithmMeasurementArtifact>().SelectMany(a => a.Measurements);
         var lines = metrics.Select(m =>
         {

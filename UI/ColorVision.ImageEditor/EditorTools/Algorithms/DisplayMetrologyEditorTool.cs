@@ -214,6 +214,23 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
     }
 }
 
+internal sealed record TrailingWidthSummary(int Columns, string? Maximum, (string Point, string? Width)[] Points)
+{
+    public static TrailingWidthSummary? From(AlgorithmResult result)
+    {
+        if (result.AlgorithmId != DisplayMetrologyIds.TrailingWidth ||
+            result.GetArtifact<AlgorithmTableArtifact>("trailing-width") is not { } table ||
+            result.GetArtifact<AlgorithmStructuredDataArtifact>("trailing-measurement") is not { } grid)
+            return null;
+
+        var maximum = result.Artifacts.OfType<AlgorithmMeasurementArtifact>().SelectMany(a => a.Measurements)
+            .FirstOrDefault(m => m.Name == "maximum_trailing_width");
+        var points = table.Rows.Select(row => (row["point"].ToString(),
+            row["valid"].GetBoolean() ? row["max_px"].ToString() : null)).ToArray();
+        return new(grid.Data.GetProperty("columns").GetInt32(), maximum?.Value.ToString("G8", CultureInfo.InvariantCulture), points);
+    }
+}
+
 internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
 {
     private readonly AlgorithmResult _result;
@@ -264,8 +281,17 @@ internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
         var tabs = content.Children.OfType<TabControl>().Single();
         var summary = new DataTable();
         summary.Columns.Add("指标"); summary.Columns.Add("数值"); summary.Columns.Add("单位");
-        foreach (var metric in result.Artifacts.OfType<AlgorithmMeasurementArtifact>().SelectMany(a => a.Measurements))
-            summary.Rows.Add(Label(metric.Name), metric.Value.ToString("G8", CultureInfo.InvariantCulture), metric.Unit);
+        if (TrailingWidthSummary.From(result) is { } widths)
+        {
+            summary.Rows.Add(Label("maximum_trailing_width"), widths.Maximum ?? "—", "px");
+            foreach (var (point, width) in widths.Points)
+                summary.Rows.Add(point, width ?? "N/A", "px");
+        }
+        else
+        {
+            foreach (var metric in result.Artifacts.OfType<AlgorithmMeasurementArtifact>().SelectMany(a => a.Measurements))
+                summary.Rows.Add(Label(metric.Name), metric.Value.ToString("G8", CultureInfo.InvariantCulture), metric.Unit);
+        }
         tabs.Items.Insert(0, new TabItem { Header = LocalizedText.Get("测量汇总"), Content = CreateTable(summary) });
         int position = 1;
         foreach (var artifact in result.Artifacts.OfType<AlgorithmTableArtifact>())
