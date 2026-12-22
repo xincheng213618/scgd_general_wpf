@@ -46,7 +46,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
         /// </summary>
         public double ND { get => _ND; set { _ND = value; OnPropertyChanged(); OnPropertyChanged(nameof(NDShow)); } }
         private double _ND;
-        public string NDShow { get => $"ND{_ND}"; set { } }
+        public string NDShow { get => $"ND{FormatNumber(_ND, CultureInfo.CurrentCulture)}"; set { } }
 
 
         public double ShotType { get => _ShotType; set { _ShotType = value; OnPropertyChanged(); } }
@@ -55,9 +55,16 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
         /// <summary>
         /// 焦距
         /// </summary>
-        public double FocalLength { get => _FocalLength; set { _FocalLength = value; OnPropertyChanged(); } }
+        public double FocalLength { get => _FocalLength; set { _FocalLength = value; OnPropertyChanged(); OnPropertyChanged(nameof(FocalLengthShow)); } }
         private double _FocalLength = 95;
-        public string FocalLengthShow { get => $"{_FocalLength}mm"; set { } }
+        public string FocalLengthShow { get => $"{FormatNumber(_FocalLength, CultureInfo.CurrentCulture)}mm"; set { } }
+
+        // 旧校正包可能将单精度数值扩展成 double。仅按原精度显示，保留配置中的原值。
+        internal static string FormatNumber(double value, CultureInfo culture)
+        {
+            float single = (float)value;
+            return value == single ? single.ToString(culture) : value.ToString(culture);
+        }
 
         /// <summary>
         /// 对焦距离 
@@ -406,6 +413,51 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
             SysResourceDao.Instance.ReplaceGroupResources(Id, VisualChildren.OfType<CalibrationResource>().Select(item => item.Id));
             base.Save();
         }
+
+        internal static void RefreshSavedOptics(PhyCamera camera)
+        {
+            Dictionary<int, SysResourceModel> saved;
+            try
+            {
+                saved = SysResourceDao.Instance.GetAllByParam(new()
+                {
+                    ["pid"] = camera.Id,
+                    ["type"] = (int)ServiceTypes.Group
+                }, local: SysResourceDao.IsLocalId(camera.Id)).ToDictionary(row => row.Id);
+            }
+            catch (Exception ex)
+            {
+                log4net.LogManager.GetLogger(typeof(GroupResource)).Warn($"无法读取相机 {camera.Id} 的校正组，保留当前参数。", ex);
+                return;
+            }
+
+            foreach (var group in camera.VisualChildren.OfType<GroupResource>())
+            {
+                var model = group.SysResourceModel;
+                if (!saved.TryGetValue(group.Id, out var row) || row.IsDelete || !row.IsEnable
+                    || row.Pid != model.Pid || row.TenantId != model.TenantId || row.Name != model.Name || row.Code != model.Code
+                    || string.IsNullOrWhiteSpace(row.Value) || row.Value == model.Value)
+                    continue;
+
+                try
+                {
+                    // 以最近一次读取或保存的配置为准，逐项保留当前窗口尚未保存的输入。
+                    var previous = string.IsNullOrWhiteSpace(model.Value) ? new ConfigGroup() : JsonConvert.DeserializeObject<ConfigGroup>(model.Value);
+                    if (previous == null) continue;
+                    var latest = JsonConvert.DeserializeAnonymousType(row.Value, new { ND = (double?)null, FocalLength = (double?)null });
+                    if (group.Config.ND == previous.ND && latest?.ND is double nd && double.IsFinite(nd) && nd != previous.ND)
+                        group.Config.ND = nd;
+                    if (group.Config.FocalLength == previous.FocalLength && latest?.FocalLength is double focal && double.IsFinite(focal) && focal != previous.FocalLength)
+                        group.Config.FocalLength = focal;
+                    model.Value = row.Value;
+                }
+                catch (JsonException ex)
+                {
+                    log4net.LogManager.GetLogger(typeof(GroupResource)).Warn($"无法刷新校正组 {group.Id} 的 ND 和焦距。", ex);
+                }
+            }
+        }
+
         public void SetCalibrationResource() => SetCalibrationResource(initializeFromFileName: true);
 
         internal void SetCalibrationResource(bool initializeFromFileName)

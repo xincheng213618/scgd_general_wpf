@@ -4,6 +4,7 @@ using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.PhyCameras.Calibration.Editing;
 using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Services.Types;
+using ColorVision.Themes;
 using ColorVision.UI.Authorizations;
 using log4net;
 using log4net.Appender;
@@ -15,6 +16,8 @@ using System.Globalization;
 using System.IO;
 using System.Text;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
 
@@ -65,6 +68,96 @@ public sealed class CalibrationDocumentEditorTests : IDisposable
                 CalibrationResource.CalibrationResources.Remove(resource);
             }
         });
+
+    [Fact]
+    public Task GroupEditsUpdateTheOpenTemplateAndSurviveRefresh() => WpfTestHost.Invoke(async () =>
+    {
+        using var workspace = new CalibrationTestWorkspace();
+        var camera = workspace.CreateCamera("SIM-CAM");
+        var group = Assert.IsType<GroupResource>(GroupResource.AddGroupResource(camera, "0ND"));
+        group.Config.FocalLength = 0.7f;
+        var second = Assert.IsType<GroupResource>(GroupResource.AddGroupResource(camera, "8ND"));
+        second.Config.ND = 8;
+        second.Config.FocalLength = 35;
+        second.Save();
+        var theme = ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase)
+            .Select(uri => new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) }).ToArray();
+        try
+        {
+            foreach (var dictionary in theme)
+                Application.Current.Resources.MergedDictionaries.Add(dictionary);
+            var template = new CalibrationParam { CalibrationMode = group.Name };
+            template.Normal.Uniformity.FilePath = "custom.dat";
+            camera.CalibrationParams.Add(new("Template", template));
+            var control = new CalibrationControl(camera, template);
+            control.Initializedsss(template);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            var labels = Descendants(control).OfType<TextBlock>().ToArray();
+            Assert.Contains("ND0", labels.Select(label => label.Text));
+            Assert.Contains("0.7mm", labels.Select(label => label.Text));
+            var editor = new CalibrationEdit(camera);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            var focal = (TextBox)editor.FindName("FocalLengthTextBox");
+            Assert.Equal("0.7", focal.Text);
+            Assert.Equal((double)0.7f, group.Config.FocalLength);
+            ((TextBox)editor.FindName("NdTextBox")).SetCurrentValue(TextBox.TextProperty, "8");
+            focal.SetCurrentValue(TextBox.TextProperty, "0.75");
+            editor.Close();
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+            Assert.Contains("ND8", labels.Select(label => label.Text));
+            Assert.Contains("0.75mm", labels.Select(label => label.Text));
+            Assert.Contains("--", labels.Select(label => label.Text));
+            var other = new GroupResource(SysResourceDao.Instance.GetById(group.Id)!);
+            Assert.Equal(8, other.Config.ND);
+            Assert.Equal(0.75, other.Config.FocalLength);
+            Assert.Null(other.Config.FocusDistance);
+
+            other.Config.ND = 64;
+            other.Config.FocalLength = 0.7;
+            other.Save();
+            var invalid = SysResourceDao.Instance.GetById(second.Id)!;
+            invalid.Value = "{";
+            SysResourceDao.Instance.Save(invalid);
+            var refresh = Descendants(control).OfType<Button>().Single(button => Equals(button.Content, Engine.Properties.Resources.刷新));
+            refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.Contains("ND64", labels.Select(label => label.Text));
+            Assert.Contains("0.7mm", labels.Select(label => label.Text));
+            Assert.Null(group.Config.FocusDistance);
+
+            group.Config.FocalLength = 0.7123456789;
+            other.Config.ND = 1000;
+            other.Config.FocalLength = 1.5;
+            other.Save();
+            refresh.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.Contains("ND1000", labels.Select(label => label.Text));
+            Assert.Contains("0.7123456789mm", labels.Select(label => label.Text));
+            control.Initializedsss(new CalibrationParam { CalibrationMode = second.Name });
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.Contains("ND8", labels.Select(label => label.Text));
+            Assert.Contains("35mm", labels.Select(label => label.Text));
+            control.Initializedsss(template);
+            await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+            Assert.Contains("ND1000", labels.Select(label => label.Text));
+            Assert.Equal("custom.dat", template.Normal.Uniformity.FilePath);
+        }
+        finally
+        {
+            foreach (var dictionary in theme)
+                Application.Current.Resources.MergedDictionaries.Remove(dictionary);
+        }
+
+        static IEnumerable<DependencyObject> Descendants(DependencyObject parent)
+        {
+            foreach (var child in LogicalTreeHelper.GetChildren(parent).OfType<DependencyObject>())
+            {
+                yield return child;
+                foreach (var item in Descendants(child)) yield return item;
+            }
+        }
+    });
 
     public static IEnumerable<object[]> JsonTypes => new[]
     {

@@ -371,7 +371,11 @@ namespace ColorVision.Engine.Services.PhyCameras.Group
 
         internal event System.Action<int>? TemplateUpdated;
 
-        private void RefreshCalibrationGroups_Click(object sender, System.Windows.RoutedEventArgs e) => RefreshCalibrationGroups();
+        private void RefreshCalibrationGroups_Click(object sender, System.Windows.RoutedEventArgs e)
+        {
+            GroupResource.RefreshSavedOptics(PhyCamera);
+            RefreshCalibrationGroups();
+        }
 
         private void RefreshCalibrationGroups()
         {
