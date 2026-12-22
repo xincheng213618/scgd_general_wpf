@@ -382,22 +382,19 @@ internal sealed class LocalSpectrumSession : IDisposable
             // Keep a newly captured zero provisional until the light capture and optical checks succeed.
             DarkSpectrum? capturedDark = null;
             bool ndMoveAttempted = false;
-            // A serial shutter can still be in the previous direction after the user changes the mapping.
-            // Run the same one-shot zero as the manual command before starting the exposure search.
-            bool zeroBeforeSearch = parameters.AutoIntegration && captureDark
-                && config.IsShutterEnable && !config.ShutterCfg.UseFilterWheel;
+            bool confirmSerialLight = parameters.AutoIntegration && captureDark && config.IsShutterEnable && !config.ShutterCfg.UseFilterWheel;
             try
             {
-                if (zeroBeforeSearch)
-                    capturedDark = CaptureDark(parameters.WithSyncFrequencyTiming(settings), config, ndOperation, opticalScope, cancellationToken);
                 if (parameters.AutoIntegration)
                 {
-                    if (dual != null && captureDark && observed != dual.MeasurementPort)
-                    {
-                        cancellationToken.ThrowIfCancellationRequested();
-                        opticalScope!.EnsureCurrent();
+                    cancellationToken.ThrowIfCancellationRequested();
+                    opticalScope?.EnsureCurrent();
+                    // The blade may still be blocking light after a direction change.
+                    if (confirmSerialLight)
+                        shutter.SetTransmitting(true, config.ShutterCfg, opticalScope);
+                    else if (dual != null && captureDark && observed != dual.MeasurementPort)
                         ndOperation!.SetPort(dual.MeasurementPort);
-                    }
+
                     float time = withNd
                         ? FindNdAutoTime(ndOperation!, initialNdPort!.Value, config, cancellationToken, ref ndMoveAttempted, opticalScope)
                         : FindAutoTime(config, cancellationToken, opticalScope);
@@ -417,15 +414,15 @@ internal sealed class LocalSpectrumSession : IDisposable
                     effective = parameters.WithSyncFrequencyTiming(settings);
                 }
                 cancellationToken.ThrowIfCancellationRequested();
-                if (!zeroBeforeSearch && captureDark)
+                if (captureDark)
                     capturedDark = CaptureDark(effective, config,
                         UsesNdDarkPath(config, opticalScope) ? ndOperation : null, opticalScope, cancellationToken);
                 var (measurementDark, darkSource) = ResolveMeasurementDark(effective, wavelengthCount, capturedDark);
                 cancellationToken.ThrowIfCancellationRequested();
                 opticalScope?.EnsureCurrent();
                 var result = native.Capture(handle, effective, settings, measurementDark.Samples);
-                if (zeroBeforeSearch)
-                    Log.Info($"本地光谱仪 {config.Code} 校零后自动积分，正式采集积分时间={effective.IntegralTime} ms，峰值={result.Data.fIp}");
+                if (confirmSerialLight)
+                    Log.Info($"本地光谱仪 {config.Code} 自动积分后校零，正式采集积分时间={effective.IntegralTime} ms，峰值={result.Data.fIp}");
                 result.EffectiveAverageCount = effective.NumberOfAverage;
                 result.UsedSyncFrequency = settings.IsSyncFrequencyEnabled;
                 result.NDPort = ndPort;

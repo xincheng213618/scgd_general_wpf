@@ -206,18 +206,21 @@ public sealed class LocalSpectrumTests
     }
 
     [Theory]
-    [InlineData(25f, 30f, 2)]
-    [InlineData(4f, 10f / 3f, 18)]
-    public void SynchronizedCaptureUsesTheSameEffectiveTimingForDarkAndLight(float requestedTime, float effectiveTime, int effectiveAverage)
+    [InlineData(25f, 30f, 2, false)]
+    [InlineData(4f, 10f / 3f, 18, false)]
+    [InlineData(4f, 10f / 3f, 18, true)]
+    public void SynchronizedCaptureUsesTheSameEffectiveTimingForDarkAndLight(float time, float effectiveTime, int effectiveAverage, bool autoIntegration)
     {
         using var files = new CalibrationFiles();
         files.Config.GetDataConfig.IsSyncFrequencyEnabled = true;
         files.Config.GetDataConfig.Syncfreq = 100;
         files.Config.GetDataConfig.SyncfreqFactor = 3;
-        var native = new FakeNative();
-        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore);
+        files.Config.IsShutterEnable = autoIntegration;
+        var native = new FakeNative { AutoTimes = new([time]), DarkSampleValue = exposure => exposure };
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore,
+            shutter: new(_ => new FakeShutterPort(native.Calls), waitForSettle: _ => { }));
         session.Open(files.Config);
-        var parameters = new LocalSpectrumParameters { IntegralTime = requestedTime, NumberOfAverage = 2, AutoInitDark = true };
+        var parameters = new LocalSpectrumParameters { IntegralTime = autoIntegration ? 100 : time, NumberOfAverage = 2, AutoInitDark = true, AutoIntegration = autoIntegration };
 
         var result = session.Capture(parameters, files.Config);
 
@@ -226,7 +229,8 @@ public sealed class LocalSpectrumTests
         Assert.Equal((effectiveTime, effectiveAverage), native.CaptureTiming);
         Assert.Equal(effectiveTime, result.IntegralTime);
         Assert.Equal(effectiveAverage, LocalSpectrumResultService.CreateModel(result, parameters).iAveNum);
-        Assert.Equal(requestedTime, parameters.IntegralTime);
+        Assert.Equal(effectiveTime, native.LastCaptureDark[0]);
+        Assert.Equal(time, parameters.IntegralTime);
         Assert.Equal(2, parameters.NumberOfAverage);
     }
 
@@ -459,11 +463,12 @@ public sealed class LocalSpectrumTests
         Assert.Equal(240, result.IntegralTime);
         string[] expected = useFilterWheel
             ? ["smoothing", "wave", "magnitude", "auto", "shutter-dark", "dark", "shutter-light", "capture"]
-            : ["smoothing", "wave", "magnitude", "shutter-dark", "shutter-settled", "dark", "shutter-light", "shutter-settled", "auto", "capture"];
+            : ["smoothing", "wave", "magnitude", "shutter-light", "shutter-settled", "auto", "shutter-dark", "shutter-settled", "dark", "shutter-light", "shutter-settled", "capture"];
         Assert.Equal(expected, native.Calls);
-        Assert.Equal((useFilterWheel ? 240f : 100f, 1), Assert.Single(native.DarkCaptureSettings));
+        Assert.Equal((240f, 1), Assert.Single(native.DarkCaptureSettings));
         Assert.Equal((240f, 1), native.CaptureTiming);
-        Assert.Equal(useFilterWheel ? 0 : 2, port.DiscardCalls);
+        Assert.Equal(240f, files.DarkStore.LoadMeasured(files.Config.SN)!.IntegralTime);
+        Assert.Equal(useFilterWheel ? 0 : 3, port.DiscardCalls);
         if (useFilterWheel)
         {
             Assert.Empty(port.Commands);
@@ -472,7 +477,7 @@ public sealed class LocalSpectrumTests
         }
         else
         {
-            string[] expectedCommands = reverseLocalShutter ? ["b", "a"] : ["a", "b"];
+            string[] expectedCommands = reverseLocalShutter ? ["a", "b", "a"] : ["b", "a", "b"];
             Assert.Equal(expectedCommands, port.Commands);
         }
         session.Close();
@@ -721,20 +726,26 @@ public sealed class LocalSpectrumTests
     }
 
     [Theory]
-    [InlineData(true, 0)]
-    [InlineData(false, 1)]
-    public void FailedShutterAcknowledgementPreventsAutoIntegrationAndCapture(bool failsWhenBlocking, int expectedDarkCaptures)
+    [InlineData(1)]
+    [InlineData(2)]
+    [InlineData(3)]
+    public void FailedShutterAcknowledgementStopsCombinedCaptureAtTheFailedStep(int failedCommand)
     {
         using var files = new CalibrationFiles();
         files.Config.IsShutterEnable = true;
         var native = new FakeNative();
-        var port = new FakeShutterPort(native.Calls) { Reply = _ => [failsWhenBlocking ? "turn off" : "turn on"] };
+        var port = new FakeShutterPort(native.Calls);
+        port.Reply = command =>
+        {
+            if (port.Commands.Count == failedCommand) command = command == "a" ? "b" : "a";
+            return [command == "a" ? "turn on" : "turn off"];
+        };
         using var session = new LocalSpectrumSession(native, adaptiveDarkStore: files.DarkStore, shutter: new(_ => port, waitForSettle: _ => { }));
         session.Open(files.Config);
         Assert.Throws<InvalidOperationException>(() => session.Capture(new() { AutoIntegration = true, AutoInitDark = true }, files.Config));
-        Assert.Equal(new[] { "a", "b" }, port.Commands);
-        Assert.DoesNotContain("auto", native.Calls);
-        Assert.Equal(expectedDarkCaptures, native.DarkCalls);
+        Assert.Equal(failedCommand == 1 ? ["b"] : new[] { "b", "a", "b" }, port.Commands);
+        Assert.Equal(failedCommand > 1, native.Calls.Contains("auto"));
+        Assert.Equal(failedCommand == 3 ? 1 : 0, native.DarkCalls);
         Assert.Equal(0, native.CaptureCalls);
     }
 
@@ -754,7 +765,7 @@ public sealed class LocalSpectrumTests
         native.CaptureFails = !autoIntegrationFails;
 
         Assert.Throws<InvalidOperationException>(() => session.Capture(new() { AutoIntegration = true, AutoInitDark = true }, files.Config));
-        Assert.Equal(new[] { (55f, 1), (100f, 1) }, native.DarkCaptureSettings);
+        Assert.Equal(autoIntegrationFails ? [(55f, 1)] : new[] { (55f, 1), (240f, 1) }, native.DarkCaptureSettings);
         Assert.Equal(17, files.DarkStore.LoadMeasured(files.Config.SN)!.Samples.Span[0]);
 
         native.CaptureFails = false;
