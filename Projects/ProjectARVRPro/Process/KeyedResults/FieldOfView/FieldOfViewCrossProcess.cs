@@ -15,7 +15,7 @@ namespace ProjectARVRPro.Process.KeyedResults.FieldOfView;
 
 public sealed class FieldOfViewCrossRecipeConfig : W51RecipeConfig
 {
-    // The single optCenter cross contributes three angles. ImageCenter has no role in this pattern.
+    // Share only the three optCenter angles with the standalone recipe.
     internal OpticCenterRecipeConfig Center { get; } = new();
 
     [Category("光学中心"), DisplayName("十字水平倾角 (°)")]
@@ -26,6 +26,14 @@ public sealed class FieldOfViewCrossRecipeConfig : W51RecipeConfig
 
     [Category("光学中心"), DisplayName("十字旋转角 (°)")]
     public RecipeBase OptCenterRotation { get => Center.OptCenterRotation; set { Center.OptCenterRotation = value; OnPropertyChanged(); } }
+
+    [Category("光学中心"), DisplayName("十字中心 X (px)")]
+    [Description("全图横坐标，按 X × K + B 判定。上下限均为 0 时不启用，单边为 0 时忽略该边。")]
+    public RecipeBase OptCenterX { get => field; set { field = value; OnPropertyChanged(); } } = new();
+
+    [Category("光学中心"), DisplayName("十字中心 Y (px)")]
+    [Description("全图纵坐标，按 Y × K + B 判定。上下限均为 0 时不启用，单边为 0 时忽略该边。")]
+    public RecipeBase OptCenterY { get => field; set { field = value; OnPropertyChanged(); } } = new();
 }
 
 public sealed class FieldOfViewCrossProcessConfig : ProcessConfigBase<FieldOfViewCrossRecipeConfig>
@@ -47,7 +55,12 @@ public sealed class FieldOfViewCrossProcessConfig : ProcessConfigBase<FieldOfVie
 
 public sealed class FieldOfViewCrossProcess : ProcessWithRecipeBase<FieldOfViewCrossProcessConfig, FieldOfViewCrossRecipeConfig>
 {
-    private sealed record Snapshot(string FovKey, W51ViewTestResult Fov, OpticCenterTestResult Center, Point? CrossPosition);
+    private sealed record Snapshot(string FovKey, W51ViewTestResult Fov, OpticCenterTestResult Center, Point? CrossPosition)
+    {
+        // Keep recipe-adjusted values separate from the image position and the public three-angle result.
+        public List<ObjectiveTestItem> Coordinates { get; init; } = [];
+    }
+
     private string FovKey => KeyedTestResultDictionary.NormalizeKey(Config.Key, W51ProcessConfig.DefaultKey);
     private string CenterKey => OpticCenterProcessConfig.NormalizeKey(Config.CenterKey);
 
@@ -70,19 +83,22 @@ public sealed class FieldOfViewCrossProcess : ProcessWithRecipeBase<FieldOfViewC
                 ctx.Result.FileName = image;
 
             stage = "FOV";
+            var recipe = Config.RecipeConfig;
             var (view, fovPassed) = White51Process.Measure(ctx, masters.Where(m =>
-                m.ImgFileType != ViewResultAlgType.FindLightArea || SameImage(m.ImgFile, image)), Config.RecipeConfig);
+                m.ImgFileType != ViewResultAlgType.FindLightArea || SameImage(m.ImgFile, image)), recipe);
             stage = "十字";
             var center = new OpticCenterTestResult { Key = CenterKey };
-            bool centerPassed = OpticCenterBatchResults.Apply(ctx, [cross], center, Config.RecipeConfig.Center, "F4", "degree", out var position);
+            bool centerPassed = OpticCenterBatchResults.Apply(ctx, [cross], center, recipe.Center, "F4", "degree", out var position);
+            var snapshot = new Snapshot(FovKey, view, center, position);
+            AddCoordinate(snapshot, nameof(recipe.OptCenterX), position?.X, recipe.OptCenterX);
+            AddCoordinate(snapshot, nameof(recipe.OptCenterY), position?.Y, recipe.OptCenterY);
 
             // Publish only after both branches and the complete replay snapshot are available.
             stage = "FOV + 十字";
-            var snapshot = new Snapshot(FovKey, view, center, position);
             ctx.Result.ViewResultJson = JsonConvert.SerializeObject(snapshot);
             White51Process.Publish(ctx.ObjectiveTestResult, snapshot.FovKey, view);
-            OpticCenterProcess.Publish(ctx.ObjectiveTestResult, center, center.Key != OpticCenterProcessConfig.DefaultKey);
-            ctx.Result.Result &= fovPassed && centerPassed;
+            OpticCenterProcess.Publish(ctx.ObjectiveTestResult, center);
+            ctx.Result.Result &= fovPassed && centerPassed && snapshot.Coordinates.All(item => item.TestResult);
             return Task.FromResult(true);
         }
         catch (Exception error)
@@ -92,6 +108,17 @@ public sealed class FieldOfViewCrossProcess : ProcessWithRecipeBase<FieldOfViewC
             Reject(ctx, message);
             return Task.FromResult(false);
         }
+    }
+
+    private static void AddCoordinate(Snapshot snapshot, string name, double? measured, RecipeBase recipe)
+    {
+        if (recipe.Min == 0 && recipe.Max == 0) return;
+        if (measured == null)
+            throw new InvalidDataException("已启用十字中心坐标卡控，FindCross 缺少有效的全图中心坐标 center.x / center.y。");
+        if (!double.IsFinite(recipe.Min) || !double.IsFinite(recipe.Max)
+            || (recipe.Min != 0 && recipe.Max != 0 && recipe.Min > recipe.Max))
+            throw new InvalidDataException($"十字中心 {name} 的配方限值无效。");
+        snapshot.Coordinates.Add(OpticCenterBatchResults.Build(name, measured.Value, recipe, "0.####", "px"));
     }
 
     private static AlgResultMasterModel RequireSingle(IEnumerable<AlgResultMasterModel> matches, string name)
@@ -138,7 +165,7 @@ public sealed class FieldOfViewCrossProcess : ProcessWithRecipeBase<FieldOfViewC
     private void Reject(IProcessExecutionContext ctx, string message)
     {
         FovBatchResults.Reject(ctx, FovKey, message, isWhite51: true);
-        OpticCenterProcess.ClearOutput(ctx.ObjectiveTestResult, CenterKey, CenterKey != OpticCenterProcessConfig.DefaultKey);
+        OpticCenterProcess.ClearOutput(ctx.ObjectiveTestResult, CenterKey);
     }
 
     public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result)
@@ -148,15 +175,19 @@ public sealed class FieldOfViewCrossProcess : ProcessWithRecipeBase<FieldOfViewC
             : ObjectiveTestCsvRowCollector.ReadResult<Snapshot>(result?.ViewResultJson);
         if (snapshot is not { Fov: not null, Center: not null }) return [];
 
+        var centerItems = OpticCenterBatchResults.GetItems(snapshot.Center).Concat(snapshot.Coordinates);
         return [.. ObjectiveTestCsvRowCollector.FromObject(snapshot.Fov, snapshot.FovKey),
-            .. ObjectiveTestCsvRowCollector.FromObject(OpticCenterBatchResults.GetItems(snapshot.Center), snapshot.Center.GetOutputKey())];
+            .. ObjectiveTestCsvRowCollector.FromObject(centerItems, snapshot.Center.GetOutputKey())];
     }
 
     public override void GenText(IProcessExecutionContext ctx, Paragraph paragraph, Brush foreground, double fontSize)
     {
         var output = new StringBuilder("FOV + 十字");
         foreach (var row in GetObjectiveCsvRows(ctx.Result))
-            output.AppendLine().Append($"{row.TestScreen} · {row.TestItem}  {row.MetricValue}°  [{row.LowerLimit}, {row.UpperLimit}]  {row.TestResult}");
+        {
+            string unit = row.Unit == "degree" ? "°" : $" {row.Unit}";
+            output.AppendLine().Append($"{row.TestScreen} · {row.TestItem}  {row.MetricValue}{unit}  [{row.LowerLimit}, {row.UpperLimit}]  {row.TestResult}");
+        }
         AppendPlainText(paragraph, output.ToString(), foreground, fontSize);
     }
 

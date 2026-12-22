@@ -118,7 +118,9 @@ W255 和按 Key 亮色度可在 **显示配置** 中分别设置 **亮度均匀�
 
 White 51 和视场角至少需要一条 FOV。每条须有唯一明细和有限的 `clolorVisionH_Fov`、`clolorVisionV_Fov`、`D_Fov`，实测零参与判定。非零执行码判失败，旧记录可缺执行码。W51 默认按四个发光区角点和历史角度绘制边界、中轴与对角线，关闭 **绘制FOV** 只留边界。
 
-**FOV + 十字** 需同批同图各一条 FOV 和单十字 `FindCross`（`optCenter`），缺路径仅兼容单图。任一支解析失败清两组输出。默认按 `W51` 和 `Optical_Center` 双写兼容字段，六项独立应用 K/B 和限值，超限保留读数并判 NG。十字标记需要实测中心坐标。切换自 White 51 或视场角时保留 FOV 配置，不启用 LUX 回包。
+**FOV + 十字** 需同批同图各一条 FOV 和单十字 `FindCross`（`optCenter`），缺路径仅兼容单图。任一支解析失败清两组输出。默认按 `W51` 和 `Optical_Center` 双写兼容字段，六项角度独立应用 K/B 和限值，超限保留读数并判 NG。切换自 White 51 或视场角时保留 FOV 配置，不启用 LUX 回包。
+
+**Recipe → 光学中心** 可对 `result[0].center` 的全图像素坐标分别设限。每轴用实测值 × K + B 判定，0 表示该侧不限，两侧均为 0 时停用该轴。启用后中心缺失或非有限则解析失败，超限判 NG。步骤详情、历史和步骤 CSV 按十字 Key 保留已启用的 `OptCenterX`、`OptCenterY`（px）。标记沿用实测位置，对外汇总 JSON 不新增字段。
 
 畸变仅画 `TV_distortion.finalPoints`。无 TV 点时不画，其他指标仍参与判定。本地 V2 按保存的行列数连线，无行列信息时仅对九点按 3×3 连线。点序无效或关闭连线时只标点。
 
@@ -182,7 +184,7 @@ JSON 文件限制为 32 MiB；解析检查点位数量与配置布局、编号�
 | 黑态亮度 | `BlackLuminanceProcess`，`BlackLuminance/` | 独立采集纯黑图，输出 `BlackLuminance` 分组的最大、最小和 `Ldark` 平均亮度 |
 | 按 Key 亮色度 | `LuminanceChromaticityProcess`，`KeyedResults/LuminanceChromaticity/` | 独立输出 Key、中心点 Key；`Key=White` 同时写入 W255 兼容结果 |
 | YW 亮色度 | `LuminanceChromaticityYWProcess`，同上 | 12×7 与 8×7 两组 POI、均匀性及独立 Recipe；同批次同点数候选重复时取结果主表 Id 最大的后生成结果 |
-| FOV + 十字 | `FieldOfViewCrossProcess`，`KeyedResults/FieldOfView/` | 同图六项，分组导出 |
+| FOV + 十字 | `FieldOfViewCrossProcess`，`KeyedResults/FieldOfView/` | 同图六项角度，可选中心 X、Y，分组导出 |
 | 按 Key 视场角 | `FieldOfViewProcess`，`KeyedResults/FieldOfView/` | 水平、垂直、对角 FOV；`Key=White` 同时写入 W51 兼容结果 |
 | 棋盘格 | `ChessboardProcess` / `ChessboardDynamicProcess` | 固定或动态点位的棋盘格对比度 |
 | 畸变 | `DistortionProcess` | 批次内每条畸变 2.0 记录均需唯一可读的结果明细和至少一个有限实测指标。非零执行码直接使步骤失败。旧记录未填执行码时仍校验明细。TV 比值按水平和垂直成对读取。缺省的可选指标省略，实测零值保留 |

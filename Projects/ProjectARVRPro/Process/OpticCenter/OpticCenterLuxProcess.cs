@@ -6,7 +6,7 @@ namespace ProjectARVRPro.Process.OpticCenter;
 public class OpticCenterLuxProcess : OpticCenterProcess, ILuxFlowResponseProvider
 {
     // LUX/SZ customer reports map the typed result to Tilt_x, Tilt_y and Rotation.
-    private protected override bool UseDynamicProjection(string key) => false;
+    private protected override bool PreferFixedOutput => true;
 
     public string GetResponsePrefix(LuxFlowResponseContext context) => $"{context.MachineNo}{context.SocketCode},{context.SerialNumber}";
 

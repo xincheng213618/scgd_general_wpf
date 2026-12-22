@@ -121,7 +121,7 @@ internal static class OpticCenterBatchResults
         return double.IsFinite(value);
     }
 
-    private static ObjectiveTestItem Build(string name, double measured, RecipeBase recipe, string format, string? unit)
+    internal static ObjectiveTestItem Build(string name, double measured, RecipeBase recipe, string format, string? unit)
     {
         double value = recipe.Apply(measured);
         if (!double.IsFinite(value))

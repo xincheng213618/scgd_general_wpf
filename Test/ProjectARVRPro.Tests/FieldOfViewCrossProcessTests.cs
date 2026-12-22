@@ -7,6 +7,8 @@ using Newtonsoft.Json;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
 using System.IO;
+using System.Windows.Documents;
+using System.Windows.Media;
 
 namespace ProjectARVRPro.Tests;
 
@@ -20,12 +22,20 @@ public sealed class FieldOfViewCrossProcessTests : IDisposable
         var ctx = CreateContext(Fov(), Cross(), new AlgResultMasterModel
             { Id = 3, ImgFileType = ViewResultAlgType.FindLightArea, ImgFile = "capture.tif" });
         var process = new FieldOfViewCrossProcess();
+        process.Config.RecipeConfig.OptCenterX = new(80, 100, 1, 3);
+        process.Config.RecipeConfig.OptCenterY = new(30, 50, 0.5, 0.5);
         Assert.True(await process.Execute(ctx));
         var saved = new ProjectARVRReuslt { ViewResultJson = ctx.Result.ViewResultJson };
         ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
         {
             using ImageView image = new();
             var replay = new IProcessExecutionContext { ImageView = image, Result = saved };
+            var paragraph = new Paragraph();
+            process.GenText(replay, paragraph, Brushes.Black, 12);
+            string text = new TextRange(paragraph.ContentStart, paragraph.ContentEnd).Text;
+            Assert.Contains("96 px", text);
+            Assert.Contains("31 px", text);
+            Assert.Contains("°", text);
             process.Render(replay);
             process.Render(replay);
             Assert.Single(image.ImageShow.Visuals.OfType<DVPolygon>());
@@ -42,6 +52,79 @@ public sealed class FieldOfViewCrossProcessTests : IDisposable
             Assert.Single(image.ImageShow.Visuals.OfType<DVPolygon>());
             Assert.Empty(image.ImageShow.Visuals.OfType<DVLine>());
         });
+    }
+
+    [Theory]
+    [InlineData(47, 120, true)]
+    [InlineData(47.01, 120, false)]
+    [InlineData(47, 119.99, false)]
+    public async Task CoordinateLimitsJudgeCorrectedPixelsAndReplayTheSavedValues(double xMin, double yMax, bool passed)
+    {
+        var ctx = CreateContext(Fov(), Cross());
+        var process = new FieldOfViewCrossProcess();
+        process.Config.CenterKey = " Center_R ";
+        process.Config.DrawCrossOverlay = false;
+        process.Config.RecipeConfig.OptCenterX = new(xMin, 50, 0.5, 0.5);
+        process.Config.RecipeConfig.OptCenterY = new(110, yMax, 2, -2);
+        process.SetProcessConfig(JsonConvert.SerializeObject(process.GetProcessConfig()));
+        Assert.True(await process.Execute(ctx));
+        Assert.Equal(passed, ctx.Result.Result);
+        Assert.Equal(3, ctx.ObjectiveTestResult.DynamicTestResults["Center_R"].Count);
+
+        ResultProcessResolver.Capture(ctx.Result, process);
+        process.Config.RecipeConfig.OptCenterX = new();
+        process.Config.RecipeConfig.OptCenterY = new();
+        process.Config.CenterKey = "Edited";
+        var rows = new ProjectARVRResultCsvExporter.FlowCsvReader([process]).CollectRows([ctx.Result]);
+        Assert.Equal(8, rows.Count);
+        var x = Assert.Single(rows, row => row.TestItem == "OptCenterX");
+        var y = Assert.Single(rows, row => row.TestItem == "OptCenterY");
+        Assert.Equal(("Center_R", "47", "px", xMin > 47 ? "fail" : "pass"), (x.TestScreen, x.TestValue, x.Unit, x.TestResult));
+        Assert.Equal(("Center_R", "120", "px", yMax < 120 ? "fail" : "pass"), (y.TestScreen, y.TestValue, y.Unit, y.TestResult));
+        Assert.Equal(passed ? 0 : 1, rows.Count(row => row.TestResult == "fail"));
+    }
+
+    [Fact]
+    public async Task OneSidedLimitAcceptsARealZeroAndOldSnapshotsDoNotGainCoordinateRows()
+    {
+        var ctx = CreateContext(Fov(), Cross());
+        File.WriteAllText(Path.Combine(directory.FullName, "2.json"),
+            """{"result":[{"x":42,"y":50,"center":{"x":0,"y":61},"tilt":{"tilt_x":0,"tilt_y":0},"rotationAngle":0}]}""");
+        var process = new FieldOfViewCrossProcess();
+        process.Config.RecipeConfig.OptCenterX.Max = 1;
+        Assert.True(await process.Execute(ctx));
+        Assert.True(ctx.Result.Result);
+        var rows = process.GetObjectiveCsvRows(ctx.Result);
+        Assert.Equal(7, rows.Count);
+        Assert.Contains(rows, row => row.TestItem == "OptCenterX" && row.TestValue == "0" && row.Unit == "px");
+        var old = Newtonsoft.Json.Linq.JObject.Parse(ctx.Result.ViewResultJson!);
+        old.Remove("Coordinates");
+        Assert.Equal(6, process.GetObjectiveCsvRows(new ProjectARVRReuslt { ViewResultJson = old.ToString() }).Count);
+    }
+
+    [Theory]
+    [InlineData("null")]
+    [InlineData("""{"x":93}""")]
+    [InlineData("""{"x":93,"y":"NaN"}""")]
+    public async Task MissingCoordinatesOnlyRejectARecipeWithAnActiveLimit(string center)
+    {
+        var ctx = CreateContext(Fov(), Cross());
+        File.WriteAllText(Path.Combine(directory.FullName, "2.json"),
+            $$"""{"result":[{"center":{{center}},"tilt":{"tilt_x":0,"tilt_y":0},"rotationAngle":0}]}""");
+        var process = new FieldOfViewCrossProcess();
+        process.SetProcessConfig("""{"RecipeConfig":{"OptCenterXTilt":{"Min":-0.16,"Max":0.16}}}""");
+        Assert.True(await process.Execute(ctx));
+        Assert.True(ctx.Result.Result);
+        Assert.Equal(6, process.GetObjectiveCsvRows(ctx.Result).Count);
+        process.Config.RecipeConfig.OptCenterY.Min = 10;
+        Assert.False(await process.Execute(ctx));
+        Assert.False(ctx.Result.Result);
+        Assert.Contains("center.x / center.y", ctx.Result.Msg);
+        Assert.Empty(process.GetObjectiveCsvRows(ctx.Result));
+        Assert.Null(ctx.ObjectiveTestResult.W51TestResult);
+        Assert.Null(ctx.ObjectiveTestResult.OpticCenterTestResult);
+        Assert.Empty(ctx.ObjectiveTestResult.FieldOfViewTestResults);
+        Assert.Empty(ctx.ObjectiveTestResult.OpticCenterTestResults);
     }
 
     [Theory]
