@@ -402,9 +402,6 @@
   <data name="DLL位置" xml:space="preserve">
     <value>DLL位置</value>
   </data>
-  <data name="← 请从左侧列表中选择一个条目查看详情" xml:space="preserve">
-    <value>← 請從左側列表中選擇一個條目查看詳情</value>
-  </data>
   <data name="从 CSV/TXT 导入" xml:space="preserve">
     <value>從 CSV/TXT 導入</value>
   </data>
@@ -414,17 +411,11 @@
   <data name="停止测试" xml:space="preserve">
     <value>停止測試</value>
   </data>
-  <data name="光谱仪帮助文档" xml:space="preserve">
-    <value>光譜儀幫助文檔</value>
-  </data>
   <data name="光谱仪直连测试" xml:space="preserve">
     <value>光譜儀直連測試</value>
   </data>
   <data name="光谱校正" xml:space="preserve">
     <value>光譜校正</value>
-  </data>
-  <data name="全部" xml:space="preserve">
-    <value>全部</value>
   </data>
   <data name="关闭" xml:space="preserve">
     <value>關閉</value>
@@ -558,9 +549,6 @@
   <data name="清空标准值" xml:space="preserve">
     <value>清空標準值</value>
   </data>
-  <data name="清除搜索" xml:space="preserve">
-    <value>清除搜索</value>
-  </data>
   <data name="滤色轮" xml:space="preserve">
     <value>濾色輪</value>
   </data>
@@ -654,26 +642,11 @@
   <data name="验证" xml:space="preserve">
     <value>驗證</value>
   </data>
-  <data name="📖 术语" xml:space="preserve">
-    <value>📖 術語</value>
-  </data>
-  <data name="🔍 搜索术语或功能..." xml:space="preserve">
-    <value>🔍 搜索術語或功能...</value>
-  </data>
-  <data name="🔧 指南" xml:space="preserve">
-    <value>🔧 指南</value>
-  </data>
   <data name="原始" xml:space="preserve">
     <value>原始</value>
   </data>
   <data name="重新计算" xml:space="preserve">
     <value>重新計算</value>
-  </data>
-  <data name="IP (积分峰值比)" xml:space="preserve">
-    <value>IP (積分峯值比)</value>
-  </data>
-  <data name="SP100 参数设置" xml:space="preserve">
-    <value>SP100 參數設置</value>
   </data>
   <data name="Spectrum 更新" xml:space="preserve">
     <value>Spectrum 更新</value>
@@ -693,9 +666,6 @@
   <data name="✓ {0} 点, 积分={1}ms" xml:space="preserve">
     <value>✓ {0} 點, 積分={1}ms</value>
   </data>
-  <data name="三刺激值 CIE XYZ" xml:space="preserve">
-    <value>三刺激值 CIE XYZ</value>
-  </data>
   <data name="下载和完整性校验已完成。请保存工作后重启安装。" xml:space="preserve">
     <value>下載和完整性校驗已完成。請保存工作後重啓安裝。</value>
   </data>
@@ -704,12 +674,6 @@
   </data>
   <data name="下载更新" xml:space="preserve">
     <value>下載更新</value>
-  </data>
-  <data name="主波长 Ld (Dominant Wavelength)" xml:space="preserve">
-    <value>主波長 Ld (Dominant Wavelength)</value>
-  </data>
-  <data name="亮度 Lv (Luminance)" xml:space="preserve">
-    <value>亮度 Lv (Luminance)</value>
   </data>
   <data name="亮度校正比例：{0:G8}。" xml:space="preserve">
     <value>亮度校正比例：{0:G8}。</value>
@@ -731,9 +695,6 @@
   <data name="停止连续" xml:space="preserve">
     <value>停止連續</value>
   </data>
-  <data name="光效 (Luminous Efficacy)" xml:space="preserve">
-    <value>光效 (Luminous Efficacy)</value>
-  </data>
   <data name="光谱仪原生日志" xml:space="preserve">
     <value>光譜儀原生日誌</value>
   </data>
@@ -749,18 +710,6 @@
   <data name="光谱图表" xml:space="preserve">
     <value>光譜圖表</value>
   </data>
-  <data name="光通量 Φv (Luminous Flux)" xml:space="preserve">
-    <value>光通量 Φv (Luminous Flux)</value>
-  </data>
-  <data name="光通量模式 (EQE 模式)" xml:space="preserve">
-    <value>光通量模式 (EQE 模式)</value>
-  </data>
-  <data name="共 {0} / {1} 条" xml:space="preserve">
-    <value>共 {0} / {1} 條</value>
-  </data>
-  <data name="兴奋纯度 pe (Excitation Purity)" xml:space="preserve">
-    <value>興奮純度 pe (Excitation Purity)</value>
-  </data>
   <data name="切换日志面板" xml:space="preserve">
     <value>切換日誌面板</value>
   </data>
@@ -770,9 +719,6 @@
   <data name="刷新" xml:space="preserve">
     <value>刷新</value>
   </data>
-  <data name="半波宽 FWHM (Full Width at Half Maximum)" xml:space="preserve">
-    <value>半波寬 FWHM (Full Width at Half Maximum)</value>
-  </data>
   <data name="参数已设置 | Int={0:F3}ms | Avg={1}" xml:space="preserve">
     <value>參數已設置 | Int={0:F3}ms | Avg={1}</value>
   </data>
@@ -781,12 +727,6 @@
   </data>
   <data name="取消下载" xml:space="preserve">
     <value>取消下載</value>
-  </data>
-  <data name="同步频率测量" xml:space="preserve">
-    <value>同步頻率測量</value>
-  </data>
-  <data name="外量子效率 EQE (External Quantum Efficiency)" xml:space="preserve">
-    <value>外量子效率 EQE (External Quantum Efficiency)</value>
   </data>
   <data name="完整光谱校正预览完成。" xml:space="preserve">
     <value>完整光譜校正預覽完成。</value>
@@ -803,9 +743,6 @@
   <data name="导出失败：{0}" xml:space="preserve">
     <value>導出失敗：{0}</value>
   </data>
-  <data name="峰值波长 Lp (Peak Wavelength)" xml:space="preserve">
-    <value>峯值波長 Lp (Peak Wavelength)</value>
-  </data>
   <data name="已导入 {0} 个标准谱点。" xml:space="preserve">
     <value>已導入 {0} 個標準譜點。</value>
   </data>
@@ -820,9 +757,6 @@
   </data>
   <data name="已连接 | Index={0} | SN={1}" xml:space="preserve">
     <value>已連接 | Index={0} | SN={1}</value>
-  </data>
-  <data name="帮助文档" xml:space="preserve">
-    <value>幫助文檔</value>
   </data>
   <data name="应用窗口布局" xml:space="preserve">
     <value>應用窗口布局</value>
@@ -866,9 +800,6 @@
   <data name="日志" xml:space="preserve">
     <value>日誌</value>
   </data>
-  <data name="显色性指数 Ra (Color Rendering Index)" xml:space="preserve">
-    <value>顯色性指數 Ra (Color Rendering Index)</value>
-  </data>
   <data name="暗数据" xml:space="preserve">
     <value>暗數據</value>
   </data>
@@ -901,9 +832,6 @@
   </data>
   <data name="标定文件加载成功" xml:space="preserve">
     <value>標定文件加載成功</value>
-  </data>
-  <data name="标定文件管理" xml:space="preserve">
-    <value>標定文件管理</value>
   </data>
   <data name="标定配置未完成" xml:space="preserve">
     <value>標定配置未完成</value>
@@ -951,9 +879,6 @@
   <data name="生成成功：{0}" xml:space="preserve">
     <value>生成成功：{0}</value>
   </data>
-  <data name="相关色温 CCT (Correlated Color Temperature)" xml:space="preserve">
-    <value>相關色溫 CCT (Correlated Color Temperature)</value>
-  </data>
   <data name="确定要删除数据库中所有记录吗？此操作不可恢复。" xml:space="preserve">
     <value>確定要刪除數據庫中所有記錄嗎？此操作不可恢復。</value>
   </data>
@@ -969,35 +894,11 @@
   <data name="确认重置" xml:space="preserve">
     <value>確認重置</value>
   </data>
-  <data name="绝对光谱系数 fPlambda" xml:space="preserve">
-    <value>絕對光譜系數 fPlambda</value>
-  </data>
   <data name="编辑" xml:space="preserve">
     <value>編輯</value>
   </data>
-  <data name="自动校零（暗电流校正）" xml:space="preserve">
-    <value>自動校零（暗電流校正）</value>
-  </data>
-  <data name="自动积分时间" xml:space="preserve">
-    <value>自動積分時間</value>
-  </data>
-  <data name="色差 dC" xml:space="preserve">
-    <value>色差 dC</value>
-  </data>
-  <data name="色度坐标 CIE 1931 (x, y)" xml:space="preserve">
-    <value>色度座標 CIE 1931 (x, y)</value>
-  </data>
-  <data name="色度坐标 CIE 1976 (u', v')" xml:space="preserve">
-    <value>色度座標 CIE 1976 (u', v')</value>
-  </data>
-  <data name="色纯度 (Color Purity)" xml:space="preserve">
-    <value>色純度 (Color Purity)</value>
-  </data>
   <data name="获取亮数据失败：{0}" xml:space="preserve">
     <value>獲取亮數據失敗：{0}</value>
-  </data>
-  <data name="蓝光比 (Blue Light Ratio)" xml:space="preserve">
-    <value>藍光比 (Blue Light Ratio)</value>
   </data>
   <data name="许可证目录: {0}" xml:space="preserve">
     <value>許可證目錄: {0}</value>
@@ -1013,12 +914,6 @@
   </data>
   <data name="请先选择要导出的数据。" xml:space="preserve">
     <value>請先選擇要導出的數據。</value>
-  </data>
-  <data name="辐射通量 Φe (Radiant Flux)" xml:space="preserve">
-    <value>輻射通量 Φe (Radiant Flux)</value>
-  </data>
-  <data name="连续测量" xml:space="preserve">
-    <value>連續測量</value>
   </data>
   <data name="选择幅值标定文件保存路径" xml:space="preserve">
     <value>選擇幅值標定文件保存路徑</value>
