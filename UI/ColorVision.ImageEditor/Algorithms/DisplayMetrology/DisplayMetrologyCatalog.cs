@@ -63,12 +63,13 @@ internal static class DisplayMetrologyCatalog
             && (id != DisplayMetrologyIds.Dust || f.Channels() <= 3)).ToHashSet();
         catalog.Register(new AlgorithmDescriptor(id, id == DisplayMetrologyIds.RgbCrossRegistration ? new AlgorithmVersion(1, 6, 3)
             : id == DisplayMetrologyIds.RingGhost ? new AlgorithmVersion(1, 4, 0)
+            : id == DisplayMetrologyIds.TrailingWidth ? new AlgorithmVersion(1, 3, 0)
             : id == DisplayMetrologyIds.LineGhost ? new AlgorithmVersion(1, 4, 0)
             : id == DisplayMetrologyIds.Dust ? new AlgorithmVersion(1, 0, 1)
             : whiteFrame ? new AlgorithmVersion(1, 2, 0) : new AlgorithmVersion(1, 0, 0), name, "显示计量",
             whiteFrame ? "定位黑底白框（含曲边/非完整四边形）的三通道线条，支持矩形 ROI，输出原图像素位置和水平色差角。"
                 : id == DisplayMetrologyIds.LineGhost ? "优先使用校正亮度 Y，未校正图使用 G 通道或灰度。选区须含五点。竖线测列间距，横线测行间距。双击结果点位查看曲线。0 px 表示未分辨出稳定副线。"
-                : id == DisplayMetrologyIds.TrailingWidth ? "黑底亮方块阵列。逐列取均值，测量左右边缘从峰值的 30% 到 80% 的列间距，单位为原图像素。"
+                : id == DisplayMetrologyIds.TrailingWidth ? "优先使用校正亮度 Y，未校正图使用 G 通道或灰度。自动定位方块阵列或按 POI 逐点测量。按列均值测左右，按行均值测上下，分别输出四边的过渡宽度（原图 px），阈值默认 30%～80%。"
                 : "离线图案评价；输出像素坐标与相对信号，不附带客户 Recipe、量产合格判定或绝对光度标定。", parameters.GetType(),
             new AlgorithmParameterSchema(1, fields, AlgorithmJson.ToElement(parameters)), formats,
             Capabilities | (supportsRoi ? AlgorithmHostCapabilities.Roi : AlgorithmHostCapabilities.None) | (maximum > 1 ? AlgorithmHostCapabilities.MultiInput : 0), minimum, maximum,

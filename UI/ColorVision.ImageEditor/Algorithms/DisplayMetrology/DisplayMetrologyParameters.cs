@@ -31,27 +31,58 @@ public class DisplayGridParameters : DisplayMetrologyParameters
     [Category("图案网格"), DisplayName("行数")]
     public int Rows { get; set; } = 3;
     [Category("图案网格"), DisplayName("最小信号跨度 (满量程比例)")]
-    public double MinimumContrast { get; set; } = 0.02;
+    public virtual double MinimumContrast { get; set; } = 0.02;
 
-    public override AlgorithmValidationResult Validate()
+    public override AlgorithmValidationResult Validate() => ValidateGrid(checkDimensions: true);
+
+    protected AlgorithmValidationResult ValidateGrid(bool checkDimensions)
     {
         var result = base.Validate();
-        Range(result, nameof(Columns), Columns, 1, 16);
-        Range(result, nameof(Rows), Rows, 1, 16);
+        if (checkDimensions)
+        {
+            Range(result, nameof(Columns), Columns, 1, 16);
+            Range(result, nameof(Rows), Rows, 1, 16);
+        }
         Range(result, nameof(MinimumContrast), MinimumContrast, 0.000001, 1);
         return result;
     }
 }
 
+/// <summary>Centre of a bright block in original image pixels, in the operator's measurement order.</summary>
+public sealed record TrailingWidthPoi(double X, double Y, string? Name = null);
+
 public sealed class TrailingWidthParameters : DisplayGridParameters
 {
-    [Category("边缘取样"), DisplayName("中央取样高度比例"), Description("以方块中心为基准，沿高度方向选取用于计算各列均值的范围。0.5 表示中央一半。")]
+    [Category("图案网格"), DisplayName("最小信号跨度"), Description("定位亮块和检查信号用。校正图按亮度跨度取比例，未校正图按满量程取比例。误检暗杂点时可适当调高，过高会漏掉暗块。")]
+    public override double MinimumContrast { get => base.MinimumContrast; set => base.MinimumContrast = value; }
+
+    [Browsable(false), System.Text.Json.Serialization.JsonIgnore, Newtonsoft.Json.JsonIgnore]
+    public override int Channel { get => 1; set { } }
+
+    [Browsable(false), System.Text.Json.Serialization.JsonIgnore, Newtonsoft.Json.JsonIgnore]
+    public override double DecodeExponent { get => 1; set { } }
+
+    // Invocation input only. Do not persist coordinates in the editor's preferences.
+    [Browsable(false), Newtonsoft.Json.JsonIgnore]
+    public TrailingWidthPoi[]? PoiPoints { get; set; }
+
+    [Category("边缘取样"), DisplayName("低阈值比例"), Description("相对各自剖面峰值的暗侧阈值，默认 0.3。须大于 0 且小于高阈值比例。")]
+    public double LowRatio { get; set; } = 0.3;
+
+    [Category("边缘取样"), DisplayName("高阈值比例"), Description("相对各自剖面峰值的亮侧阈值，默认 0.8。须大于低阈值比例且不超过 1。")]
+    public double HighRatio { get; set; } = 0.8;
+
+    [Category("边缘取样"), DisplayName("中央取样比例"), Description("测左右时按高度取样计算列均值，测上下时按宽度取样计算行均值。0.5 表示中央一半。")]
     public double SampleHeightRatio { get; set; } = 0.5;
 
     public override AlgorithmValidationResult Validate()
     {
-        var result = base.Validate();
+        var result = ValidateGrid(checkDimensions: PoiPoints == null);
         Range(result, nameof(SampleHeightRatio), SampleHeightRatio, 0.01, 1);
+        if (!(LowRatio > 0 && LowRatio < HighRatio && HighRatio <= 1))
+            result.Add(nameof(LowRatio), "invalid_thresholds", "阈值比例须满足 0 < 低阈值比例 < 高阈值比例 ≤ 1。");
+        if (PoiPoints is { Length: 0 or > 256 })
+            result.Add(nameof(PoiPoints), "invalid_poi_count", "请在 1 至 256 个方块的亮区内各放置一个 POI。");
         return result;
     }
 }

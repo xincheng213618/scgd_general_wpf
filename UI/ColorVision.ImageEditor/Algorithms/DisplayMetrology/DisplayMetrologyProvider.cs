@@ -44,7 +44,7 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
             var p = context.Parameters;
             if (!p.Validate().IsValid) throw new MeasurementException("invalid_parameters", "参数未通过校验。");
             var first = context.Inputs[0].Image;
-            bool calibratedLuminance = (p is RingGhostMeasurementParameters or LineGhostParameters)
+            bool calibratedLuminance = (p is RingGhostMeasurementParameters or LineGhostParameters or TrailingWidthParameters)
                 && context.Inputs[0].ColorSpace == AlgorithmInput.CieLuminance;
             if (calibratedLuminance && first.Format != AlgorithmImageFormat.Gray32Float)
                 throw new MeasurementException("invalid_luminance_input", "校准亮度输入需要单平面 32 位浮点 Y。");
@@ -64,7 +64,7 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
             else if (context.Descriptor.Id == DisplayMetrologyIds.Binocular) MeasureBinocular(context, (BinocularQualityParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.Eyebox) MeasureEyebox(context, (EyeboxScanParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.Dust) MeasureDust(context, (DustDetectionParameters)p, artifacts, cancellationToken);
-            else if (context.Descriptor.Id == DisplayMetrologyIds.TrailingWidth) MeasureTrailingWidth(first, context.Invocation.Roi, (TrailingWidthParameters)p, artifacts, cancellationToken);
+            else if (context.Descriptor.Id == DisplayMetrologyIds.TrailingWidth) MeasureTrailingWidth(first, context.Invocation.Roi, (TrailingWidthParameters)p, calibratedLuminance, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.LineGhost) MeasureLineGhost(first, context.Invocation.Roi, (LineGhostParameters)p, calibratedLuminance, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.FieldSfr) MeasureFieldSfr(first, (FieldSfrParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.RingGhost)
