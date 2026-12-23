@@ -3,6 +3,7 @@ using ColorVision.Engine.Templates.Jsons;
 using ColorVision.Engine.Templates.POI.AlgorithmImp;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Calibration;
 using ProjectARVRPro.Process.Chessboard;
 using SqlSugar;
 using System.IO;
@@ -11,6 +12,73 @@ namespace ProjectARVRPro.Tests;
 
 public sealed class ChessboardProcessTests
 {
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EngineContrastReplacesStrayLightBeforeRecipeForServiceAndLocal(bool service)
+    {
+        // 本地亮格 100，暗格 (0.5 + 3.5) / 2 = 2，和服务原值 50 一致。
+        using var inputs = new ChessboardInputs("""{"Y":0.5}""", service ? """{"result":{"Value":50}}""" : null);
+        var context = CreateContext(inputs.OpenDatabase());
+        context.ObjectiveTestResult = ObjectiveTestResult.StartSession(DateTime.UtcNow, new OpticalCalibration { Name = "A", ChessboardContrast = 1000 });
+        var process = (ChessboardProcess)inputs.CreateProcess(false, correction: true);
+        process.Config.StrayLightCoefficient = .015;
+        Assert.True(await process.Execute(context), context.Result.Msg);
+        var result = GetMeasurement(context, false);
+        Assert.Equal(100 / 1.9 * 2 + 60, result.ChessboardContrast!.Value, 10);
+        if (!service) Assert.Equal(1.9, result.AverageBlackLuminance!.Value, 10);
+    }
+
+    [Theory]
+    [InlineData(true, 50, true, false)]
+    [InlineData(false, 50, true, false)]
+    [InlineData(true, 25, false, false)]
+    [InlineData(false, 25, false, false)]
+    [InlineData(true, 25, true, true)]
+    [InlineData(false, 25, true, true)]
+    public async Task EngineCompensationRespectsZeroAndNegativeDarkRules(bool service, double reference, bool allowNegative, bool success)
+    {
+        using var inputs = new ChessboardInputs("""{"Y":0.5}""", service ? """{"result":{"Value":50}}""" : null);
+        var context = CreateContext(inputs.OpenDatabase());
+        context.ObjectiveTestResult = ObjectiveTestResult.StartSession(DateTime.UtcNow, new OpticalCalibration { Name = "A", ChessboardContrast = reference });
+        var process = (ChessboardProcess)inputs.CreateProcess(false);
+        process.Config.AllowNegativeCorrectedDarkLuminance = allowNegative;
+        Assert.Equal(success, await process.Execute(context));
+        if (success) Assert.Equal(-50d, GetMeasurement(context, false).ChessboardContrast!.Value);
+        else Assert.False(context.Result.Result);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task EqualNonIntegralContrastsCannotProduceAHugeFiniteResult(bool service)
+    {
+        // 100 * (1 / (100 / 3.5)) 与 3.5 相差一个浮点舍入单位，直接相减会误判为有效暗格。
+        using var inputs = new ChessboardInputs("""{"Y":3.5}""", service ? """{"result":{"Value":28.571428571428573}}""" : null);
+        var context = CreateContext(inputs.OpenDatabase());
+        context.ObjectiveTestResult = ObjectiveTestResult.StartSession(DateTime.UtcNow,
+            new OpticalCalibration { Name = "A", ChessboardContrast = 100 / 3.5 });
+        var process = (ChessboardProcess)inputs.CreateProcess(false);
+        process.Config.AllowNegativeCorrectedDarkLuminance = true;
+        Assert.False(await process.Execute(context));
+        Assert.False(context.Result.Result);
+        Assert.Contains("为零", context.Result.Msg);
+    }
+
+    [Theory]
+    [InlineData(true, 50)]
+    [InlineData(false, 100)]
+    public async Task WithoutEngineContrastOnlyLocalUsesLegacyCoefficient(bool service, double expected)
+    {
+        using var inputs = new ChessboardInputs("""{"Y":0.5}""", service ? """{"result":{"Value":50}}""" : null);
+        var context = CreateContext(inputs.OpenDatabase());
+        context.ObjectiveTestResult = ObjectiveTestResult.StartSession(DateTime.UtcNow, new OpticalCalibration { Name = "A", FluxLumens = 2 });
+        var process = (ChessboardProcess)inputs.CreateProcess(false);
+        process.Config.StrayLightCoefficient = .01;
+        Assert.True(await process.Execute(context), context.Result.Msg);
+        Assert.Equal(expected, GetMeasurement(context, false).ChessboardContrast!.Value);
+    }
+
     [Theory]
     [InlineData(false, null)]
     [InlineData(false, """{"y":0.1}""")]

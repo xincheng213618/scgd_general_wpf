@@ -33,6 +33,7 @@ namespace ProjectARVRPro.Process.Chessboard
                 if (ctx.Batch == null)
                     throw new InvalidDataException("棋盘格缺少测量批次。");
 
+                double? engineContrast = ctx.ObjectiveTestResult.OpticalCalibration?.ChessboardContrast;
                 log?.Info($"开始棋盘格解析 [{outputKey}]");
 
                 var values = ctx.GetMeasureResults();
@@ -52,6 +53,9 @@ namespace ProjectARVRPro.Process.Chessboard
                     {
                         databaseContrastFound = true;
                         double measured = ChessboardBatchResults.ReadTemplateContrast(ctx, master, contrastResultName);
+                        if (engineContrast is double baseline && ChessboardContrastCalculator.CompensateContrast(
+                            measured, baseline, config.AllowNegativeCorrectedDarkLuminance, out measured) is { } error)
+                            throw new InvalidDataException(error);
                         double corrected = ChessboardBatchResults.ApplyRecipe(measured, recipeConfig.ChessboardContrast);
                         testResult.ChessboardContrast = BuildContrast(corrected);
                         ctx.Result.Result &= testResult.ChessboardContrast.TestResult;
@@ -64,7 +68,7 @@ namespace ProjectARVRPro.Process.Chessboard
                     calculation = invalidPoiData == null
                         ? ChessboardContrastCalculator.Calculate(
                             testResult.PoixyuvDatas, config.RowCount, config.ColumnCount, config.FirstPointColor,
-                            config.StrayLightCoefficient, config.AllowNegativeCorrectedDarkLuminance)
+                            config.StrayLightCoefficient, config.AllowNegativeCorrectedDarkLuminance, engineContrast)
                         : new ChessboardContrastCalculationResult { ErrorMessage = invalidPoiData };
                     if (!calculation.Success)
                     {

@@ -63,7 +63,7 @@ namespace ProjectARVRPro.Process.Chessboard
 
         [Category("棋盘格对比度")]
         [DisplayName("杂散光系数")]
-        [Description("本地计算时先求暗格平均亮度LD，再使用LD'=LD-LB*a修正均值；单格POI保持原值，默认0表示不补偿。")]
+        [Description("本地按暗格均值减去亮格均值乘以该系数，默认 0。启用光机棋盘格对比度时用其倒数替代此系数。")]
         public double StrayLightCoefficient { get => _StrayLightCoefficient; set { _StrayLightCoefficient = value; OnPropertyChanged(); } }
         private double _StrayLightCoefficient;
 
