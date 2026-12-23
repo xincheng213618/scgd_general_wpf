@@ -186,6 +186,10 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
             if (descriptor.Id == DisplayMetrologyIds.Eyebox) { source.Image.Dispose(); inputs.Clear(); }
             RectangleAlgorithmRoi? roi = rectangleDip is Rect selected
                 ? new(selected.X * source.Image.DpiX / 96, selected.Y * source.Image.DpiY / 96, selected.Width * source.Image.DpiX / 96, selected.Height * source.Image.DpiY / 96) : null;
+            var review = parameters is TrailingWidthParameters or LineGhostParameters
+                ? new PointProfileReview(new(image, new(document, revision, source.Image.Width, source.Image.Height, source.Image.DpiX, source.Image.DpiY)),
+                    roi == null ? null : AlgorithmPixelRoi.Create(roi, source.Image), source.Image.Format, source.ColorSpace == AlgorithmInput.CieLuminance)
+                : null;
             invocation = AlgorithmInvocation.Create(descriptor.Id, parameters, roi);
             if (SupportsInlineParameters(descriptor)) LocalAlgorithmPreferences.Current.Commit(parameters);
             cancellation = ImageAlgorithmAnalysisSession.Begin(image, document, revision, Guid.NewGuid(), invocation.InvocationId);
@@ -228,11 +232,11 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
             }
             if (workbench != null)
             {
-                workbench(result, value => new DisplayMetrologyResultWindow(value, descriptor.Name, image, null));
+                workbench(result, value => new DisplayMetrologyResultWindow(value, descriptor.Name, image, null, review));
                 return;
             }
             presented = AlgorithmAnalysisResultWindowTransaction.TryShow(result, owner,
-                value => new DisplayMetrologyResultWindow(value, descriptor.Name, image, descriptor.Id == DisplayMetrologyIds.Eyebox ? null : draw),
+                value => new DisplayMetrologyResultWindow(value, descriptor.Name, image, descriptor.Id == DisplayMetrologyIds.Eyebox ? null : draw, review),
                 window => ImageAlgorithmAnalysisSession.Present(image, invocation.InvocationId, window),
                 () => ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId), previous, out var failure);
             if (failure != null) throw failure;
@@ -293,7 +297,8 @@ internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
     private IDisposable? _overlay;
     private bool _disposed;
 
-    public DisplayMetrologyResultWindow(AlgorithmResult result, string title, ImageProcessingContext image, DrawEditorContext? draw)
+    public DisplayMetrologyResultWindow(AlgorithmResult result, string title, ImageProcessingContext image, DrawEditorContext? draw,
+        PointProfileReview? review = null)
     {
         _result = result;
         try
@@ -308,14 +313,14 @@ internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
                 SetResourceReference(ForegroundProperty, "GlobalTextBrush");
                 Content = DefaultAlgorithmAnalysisResultPresenter.CreateContent(_presentation, RingGhostResultView.Create(result));
             }
-            else Content = CreateMeasurementTables(_presentation);
+            else Content = CreateMeasurementTables(_presentation, review);
             if (draw != null) _overlay = AlgorithmOverlayRenderer.Apply(image, draw, result);
             Closed += (_, _) => Dispose();
         }
         catch { Dispose(); throw; }
     }
 
-    private DockPanel CreateMeasurementTables(AlgorithmAnalysisResultPresentation presentation)
+    private DockPanel CreateMeasurementTables(AlgorithmAnalysisResultPresentation presentation, PointProfileReview? review)
     {
         var result = presentation.Result;
         var content = (DockPanel)DefaultAlgorithmAnalysisResultPresenter.CreateContent(presentation);
@@ -337,6 +342,15 @@ internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
         var summary = new DataTable();
         summary.Columns.Add("指标"); summary.Columns.Add("数值"); summary.Columns.Add("单位");
         var widths = TrailingWidthSummary.From(result);
+        var lines = review != null && result.AlgorithmId == DisplayMetrologyIds.LineGhost
+            && result.GetArtifact<AlgorithmStructuredDataArtifact>("line-ghost-measurement") is { } data
+            ? AlgorithmJson.Deserialize<LineGhostMeasurement>(data.Data) : null;
+        if (review != null && (widths != null || lines != null))
+        {
+            var hint = new TextBlock { Text = review.Hint(lines != null), Margin = new Thickness(10, 4, 10, 6), TextWrapping = TextWrapping.Wrap };
+            DockPanel.SetDock(hint, Dock.Bottom);
+            content.Children.Insert(content.Children.IndexOf(tabs), hint);
+        }
         if (widths != null)
         {
             foreach (string direction in new[] { "上", "下", "左", "右" })
@@ -354,7 +368,11 @@ internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
             foreach (var metric in result.Artifacts.OfType<AlgorithmMeasurementArtifact>().SelectMany(a => a.Measurements))
                 summary.Rows.Add(Label(metric.Name), metric.Value.ToString("G8", CultureInfo.InvariantCulture), metric.Unit);
         }
-        tabs.Items.Insert(0, new TabItem { Header = LocalizedText.Get("测量汇总"), Content = CreateTable(summary) });
+        var summaryGrid = CreateTable(summary);
+        if (widths != null && review != null)
+            review.Attach(this, summaryGrid, summary, widths.Measurement, firstPointRow: 1);
+        if (lines != null) review!.Attach(this, summaryGrid, summary, lines);
+        tabs.Items.Insert(0, new TabItem { Header = LocalizedText.Get("测量汇总"), Content = summaryGrid });
         int position = 1;
         foreach (var artifact in result.Artifacts.OfType<AlgorithmTableArtifact>())
         {
@@ -363,7 +381,12 @@ internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
             foreach (var row in artifact.Rows)
                 table.Rows.Add(artifact.Columns.Select(column => row.TryGetValue(column.Name, out var value) && value.ValueKind != JsonValueKind.Null
                     ? value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) ? number.ToString("G8", CultureInfo.InvariantCulture) : value.ToString() : "—").ToArray());
-            tabs.Items.Insert(position++, new TabItem { Header = Label(artifact.Name), Content = CreateTable(table) });
+            var grid = CreateTable(table);
+            if (widths != null && review != null && artifact.Name == "trailing-width")
+                review.Attach(this, grid, table, widths.Measurement, firstPointRow: 0);
+            if (lines != null && artifact.Name == "line-ghost")
+                review!.Attach(this, grid, table, lines);
+            tabs.Items.Insert(position++, new TabItem { Header = Label(artifact.Name), Content = grid });
         }
         tabs.SelectedIndex = 0;
         RenderOptions.SetBitmapScalingMode(content, BitmapScalingMode.NearestNeighbor);

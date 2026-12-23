@@ -95,6 +95,37 @@ public sealed class TrailingWidthTests
     }
 
     [Fact]
+    public async Task ProfileReviewSamplesOnlyTheMeasuredStripsAndRejectsAChangedSource()
+    {
+        using var source = FourEdgeRampImage();
+        var roi = new RectangleAlgorithmRoi(30, 15, 132, 160);
+        var parameters = new TrailingWidthParameters { Rows = 1, Columns = 1, SampleHeightRatio = 0.25, LowRatio = 0.2, HighRatio = 0.9 };
+        using var result = await Measure(source, parameters, roi);
+        var measurement = TrailingWidthSummary.From(result)!.Measurement;
+        var block = Assert.Single(measurement.Blocks);
+        await WpfTestHost.Invoke(async () =>
+        {
+            using var view = CalibratedRawDisplayTests.CreateView();
+            var bitmap = BitmapSource.Create(source.Width, source.Height, 96, 96, PixelFormats.Gray8, null, source.Data.ToArray(), source.Stride);
+            view.SetImageSource(bitmap, false, false);
+            var image = view.EditorContext.ProcessingContext;
+            var scope = TransientRoiSelectionSession.CaptureSourceScope(image)!;
+            var review = new PointProfileReview(new(image, scope), AlgorithmPixelRoi.Create(roi, source), source.Format, false);
+            var (x, y) = await review.ReadAsync(measurement, 0, CancellationToken.None);
+            Assert.Equal((30, 132), (x.First, x.Samples.Length));
+            Assert.Equal((15, 160), (y.First, y.Samples.Length));
+            Assert.Equal(block.Peak!.Value, x.Samples.Max(), 7);
+            Assert.Equal(block.VerticalPeak!.Value, y.Samples.Max(), 7);
+            Assert.Equal(0.2, x.Samples[block.Left30X!.Value - x.First] / block.Peak.Value, 6);
+            Assert.Equal(0.9, x.Samples[block.Right80X!.Value - x.First] / block.Peak.Value, 6);
+            Assert.Equal(0.2, y.Samples[block.Top30Y!.Value - y.First] / block.VerticalPeak.Value, 6);
+            Assert.Equal(0.9, y.Samples[block.Bottom80Y!.Value - y.First] / block.VerticalPeak.Value, 6);
+            view.SetImageSource(new WriteableBitmap(bitmap), false, false);
+            await Assert.ThrowsAsync<InvalidOperationException>(() => review.ReadAsync(measurement, 0, CancellationToken.None));
+        });
+    }
+
+    [Fact]
     public async Task UncalibratedColorUsesLinearGreenEvenWithLegacyChannelSettings()
     {
         using var source = FourEdgeRampImage();

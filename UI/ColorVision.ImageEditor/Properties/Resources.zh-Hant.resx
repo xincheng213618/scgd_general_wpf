@@ -3761,6 +3761,17 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   <data name="按 POI 运行时只测选中的点、圆心或矩形中心。取消选择可测量全部 POI。" xml:space="preserve"><value>按 POI 執行時只測選取的點、圓心或矩形中心。取消選取可測量全部 POI。</value></data>
   <data name="方块拖尾宽度（仅此 POI）" xml:space="preserve"><value>方塊拖尾寬度（僅此 POI）</value></data>
   <data name="请选择要测量的点、圆或矩形，或取消选择后测量全部 POI。" xml:space="preserve"><value>請選擇要測量的點、圓或矩形，或取消選取後測量全部 POI。</value></data>
+  <data name="双击点位行查看该方块的四方向灰度曲线。" xml:space="preserve"><value>按兩下點位列查看該方塊的四方向灰度曲線。</value></data>
+  <data name="该方块没有完整的四边测量结果，请重新测量。" xml:space="preserve"><value>此方塊沒有完整的四邊測量結果，請重新測量。</value></data>
+  <data name="原图已切换或发生变化，请重新测量后查看曲线。" xml:space="preserve"><value>原圖已切換或發生變化，請重新測量後查看曲線。</value></data>
+  <data name="拖尾灰度曲线" xml:space="preserve"><value>拖尾灰度曲線</value></data>
+  <data name="正在读取方块灰度…" xml:space="preserve"><value>正在讀取方塊灰度…</value></data>
+  <data name="拖尾宽度" xml:space="preserve"><value>拖尾寬度</value></data>
+  <data name="峰值" xml:space="preserve"><value>峰值</value></data>
+  <data name="原图行号 Y (px)" xml:space="preserve"><value>原圖列號 Y (px)</value></data>
+  <data name="原图列号 X (px)" xml:space="preserve"><value>原圖欄號 X (px)</value></data>
+  <data name="平均灰度（归一化）" xml:space="preserve"><value>平均灰度（正規化）</value></data>
+  <data name="上 {0}   下 {1}   左 {2}   右 {3}" xml:space="preserve"><value>上 {0}   下 {1}   左 {2}   右 {3}</value></data>
   <data name="上" xml:space="preserve"><value>上</value></data>
   <data name="下" xml:space="preserve"><value>下</value></data>
   <data name="左" xml:space="preserve"><value>左</value></data>
@@ -3821,4 +3832,23 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   <data name="已根据点阵排列排除阵列外的候选点。" xml:space="preserve"><value>已根據點陣排列排除陣列外的候選點。</value></data>
   <data name="等待服务返回…" xml:space="preserve"><value>等待服務回傳…</value></data>
   <data name="使用原图文件" xml:space="preserve"><value>使用原圖檔案</value></data>
+  <data name="重置视图" xml:space="preserve"><value>重設檢視</value></data>
+  <data name="正在读取曲线…" xml:space="preserve"><value>正在讀取曲線…</value></data>
+  <data name="校正亮度 Y (cd/m²)" xml:space="preserve"><value>校正亮度 Y (cd/m²)</value></data>
+  <data name="灰度（归一化）" xml:space="preserve"><value>灰度（正規化）</value></data>
+  <data name="G 通道（归一化）" xml:space="preserve"><value>G 通道（正規化）</value></data>
+  <data name="双击点位行查看主像和重影的位置与曲线。" xml:space="preserve"><value>按兩下點位列查看主像和重影的位置與曲線。</value></data>
+  <data name="双击点位行查看该方块的四方向曲线。" xml:space="preserve"><value>按兩下點位列查看該方塊的四方向曲線。</value></data>
+  <data name="五点重影检测（线图）" xml:space="preserve"><value>五點重影檢測（線圖）</value></data>
+  <data name="竖线图（测 X）" xml:space="preserve"><value>豎線圖（測 X）</value></data>
+  <data name="横线图（测 Y）" xml:space="preserve"><value>橫線圖（測 Y）</value></data>
+  <data name="主像" xml:space="preserve"><value>主像</value></data>
+  <data name="重影" xml:space="preserve"><value>重影</value></data>
+  <data name="未分辨出稳定重影，仅标记主像。" xml:space="preserve"><value>未分辨出穩定重影，僅標記主像。</value></data>
+  <data name="重影在主像{0}侧，{1}/5 个采样带支持。" xml:space="preserve"><value>重影在主像{0}側，{1}/5 個取樣帶支援。</value></data>
+  <data name="标线为拟合位置，重叠时实测曲线可能只有一个峰。" xml:space="preserve"><value>標線為擬合位置，重疊時實測曲線可能只有一個峰。</value></data>
+  <data name="重影间距" xml:space="preserve"><value>重影間距</value></data>
+  <data name="五带对齐均值" xml:space="preserve"><value>五帶對齊均值</value></data>
+  <data name="无法读取本次测量的校正亮度 Y，请重新加载原图。" xml:space="preserve"><value>無法讀取本次量測的校正亮度 Y，請重新載入原圖。</value></data>
+  <data name="拖尾曲线" xml:space="preserve"><value>拖尾曲線</value></data>
 </root>

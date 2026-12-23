@@ -3761,6 +3761,17 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="按 POI 运行时只测选中的点、圆心或矩形中心。取消选择可测量全部 POI。" xml:space="preserve"><value>Run POIs measures the selected points and circle or rectangle centers. Clear the selection to measure all POIs.</value></data>
   <data name="方块拖尾宽度（仅此 POI）" xml:space="preserve"><value>Square trailing width (this POI only)</value></data>
   <data name="请选择要测量的点、圆或矩形，或取消选择后测量全部 POI。" xml:space="preserve"><value>Select a point, circle or rectangle, or clear the selection to measure all POIs.</value></data>
+  <data name="双击点位行查看该方块的四方向灰度曲线。" xml:space="preserve"><value>Double-click a point row to view the grayscale profiles of its four edges.</value></data>
+  <data name="该方块没有完整的四边测量结果，请重新测量。" xml:space="preserve"><value>This square has incomplete edge measurements. Measure it again.</value></data>
+  <data name="原图已切换或发生变化，请重新测量后查看曲线。" xml:space="preserve"><value>The source image has changed. Measure again to view the profiles.</value></data>
+  <data name="拖尾灰度曲线" xml:space="preserve"><value>Trailing edge profiles</value></data>
+  <data name="正在读取方块灰度…" xml:space="preserve"><value>Reading intensity samples…</value></data>
+  <data name="拖尾宽度" xml:space="preserve"><value>Trailing width</value></data>
+  <data name="峰值" xml:space="preserve"><value>Peak</value></data>
+  <data name="原图行号 Y (px)" xml:space="preserve"><value>Source row Y (px)</value></data>
+  <data name="原图列号 X (px)" xml:space="preserve"><value>Source column X (px)</value></data>
+  <data name="平均灰度（归一化）" xml:space="preserve"><value>Mean intensity (normalized)</value></data>
+  <data name="上 {0}   下 {1}   左 {2}   右 {3}" xml:space="preserve"><value>Top {0}   Bottom {1}   Left {2}   Right {3}</value></data>
   <data name="上" xml:space="preserve"><value>Top</value></data>
   <data name="下" xml:space="preserve"><value>Bottom</value></data>
   <data name="左" xml:space="preserve"><value>Left</value></data>
@@ -3821,4 +3832,23 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="已根据点阵排列排除阵列外的候选点。" xml:space="preserve"><value>Non-grid candidates were excluded by topology validation.</value></data>
   <data name="等待服务返回…" xml:space="preserve"><value>Waiting for the service…</value></data>
   <data name="使用原图文件" xml:space="preserve"><value>Using original file</value></data>
+  <data name="重置视图" xml:space="preserve"><value>Reset view</value></data>
+  <data name="正在读取曲线…" xml:space="preserve"><value>Loading curve…</value></data>
+  <data name="校正亮度 Y (cd/m²)" xml:space="preserve"><value>Calibrated Y (cd/m²)</value></data>
+  <data name="灰度（归一化）" xml:space="preserve"><value>Gray (normalized)</value></data>
+  <data name="G 通道（归一化）" xml:space="preserve"><value>Green (normalized)</value></data>
+  <data name="双击点位行查看主像和重影的位置与曲线。" xml:space="preserve"><value>Double-click a point to see the profile and the primary and ghost positions.</value></data>
+  <data name="双击点位行查看该方块的四方向曲线。" xml:space="preserve"><value>Double-click a point to inspect all four edge profiles.</value></data>
+  <data name="五点重影检测（线图）" xml:space="preserve"><value>Five-point ghosting (lines)</value></data>
+  <data name="竖线图（测 X）" xml:space="preserve"><value>Vertical lines (X)</value></data>
+  <data name="横线图（测 Y）" xml:space="preserve"><value>Horizontal lines (Y)</value></data>
+  <data name="主像" xml:space="preserve"><value>Primary</value></data>
+  <data name="重影" xml:space="preserve"><value>Ghost</value></data>
+  <data name="未分辨出稳定重影，仅标记主像。" xml:space="preserve"><value>No stable ghost was resolved. Only the primary is marked.</value></data>
+  <data name="重影在主像{0}侧，{1}/5 个采样带支持。" xml:space="preserve"><value>Ghost direction: {0}. Supported by {1}/5 bands.</value></data>
+  <data name="标线为拟合位置，重叠时实测曲线可能只有一个峰。" xml:space="preserve"><value>The lines mark fitted positions. Overlapping images can produce a single peak.</value></data>
+  <data name="重影间距" xml:space="preserve"><value>Separation</value></data>
+  <data name="五带对齐均值" xml:space="preserve"><value>Aligned mean of five bands</value></data>
+  <data name="无法读取本次测量的校正亮度 Y，请重新加载原图。" xml:space="preserve"><value>Calibrated Y is unavailable for this measurement. Reload the original image.</value></data>
+  <data name="拖尾曲线" xml:space="preserve"><value>Trailing edge profiles</value></data>
 </root>
