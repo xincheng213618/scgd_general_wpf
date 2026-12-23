@@ -14,13 +14,21 @@ using System.Windows;
 
 namespace ColorVision.Engine.Services.Devices.Spectrum;
 
-public partial class DeviceSpectrum
+public partial class DeviceSpectrum : ILocalAutoConnect
 {
     internal SpectrumBackendState SpectrumBackend { get; private set; } = null!;
     internal LocalSpectrumSession LocalSession { get; }
     private LocalSpectrumWindow? localWindow;
     private volatile bool localDisposed;
     internal bool IsDisposed => localDisposed;
+
+    MsgRecord? ILocalAutoConnect.TryConnectAtStartup()
+    {
+        if (IsDisposed || !DisplayConfig.UseLocalSpectrum || !DisplayConfig.LocalAutoConnect || !SpectrumBackend.CanAutoConnect)
+            return null;
+        return RunLocalSpectrumCommand("Open");
+    }
+
     public event Action<LocalSpectrumCapture, bool>? LocalResultAvailable;
     public event Action<string>? LocalCaptureFailed;
     [Browsable(false)]

@@ -53,6 +53,10 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
         public bool UseLocalSpectrum { get => _useLocalSpectrum; set { _useLocalSpectrum = value; OnPropertyChanged(); } }
         private bool _useLocalSpectrum = true;
 
+        [DisplayName("AutoConnect"), Description("LocalAutoConnectHint"), PropertyVisibility(nameof(UseLocalSpectrum))]
+        public bool LocalAutoConnect { get => _localAutoConnect; set => SetProperty(ref _localAutoConnect, value); }
+        private bool _localAutoConnect;
+
         [DisplayName("SpectrumReverseLocalShutter")]
         [Description("对调本地串口快门的遮光和通光动作。确认方向后请重新校零。")]
         public bool ReverseLocalShutter { get => _reverseLocalShutter; set { _reverseLocalShutter = value; OnPropertyChanged(); } }
@@ -344,7 +348,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
                 window.Owner = Application.Current.GetActiveWindow();
                 window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
                 var audit = new DeviceConfigurationAudit(DisplayConfig,
-                    [nameof(DisplaySpectrumConfig.UseLocalSpectrum), nameof(DisplaySpectrumConfig.IsLuminousFluxMode),
+                    [nameof(DisplaySpectrumConfig.UseLocalSpectrum), nameof(DisplaySpectrumConfig.LocalAutoConnect), nameof(DisplaySpectrumConfig.IsLuminousFluxMode),
                         nameof(DisplaySpectrumConfig.Divisor), nameof(DisplaySpectrumConfig.ReverseLocalShutter)]);
                 if (window.ShowDialog() == true && window.OpeningConfigurationTarget is { } target
                     && TryAdmitConfigurationEdit(target, window.Owner))

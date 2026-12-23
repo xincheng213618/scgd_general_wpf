@@ -143,7 +143,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Configs
         private string _SN;
 
 
-        [DisplayName("DeviceAutoConnect")]
+        [DisplayName("ServiceAutoConnect")]
         [Category("SpectrumDeviceConnection")]
         public bool IsAutoOpen { get => _IsAutoOpen; set { _IsAutoOpen = value; OnPropertyChanged(); } }
         private bool _IsAutoOpen;
