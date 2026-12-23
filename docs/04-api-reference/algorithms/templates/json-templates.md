@@ -61,9 +61,10 @@ JSON 模板将一条参数保存为数据库 `ModMasterModel.JsonVal`，由 `ITe
 | `properties`、`items` | 按对象路径和数组路径匹配说明；不会创建 JSON 中不存在的字段 |
 | `title`、`description`、`unit`、`examples` | 参数标签、提示和检索信息 |
 | `enum`、`x-enumDescriptions` | 枚举选择及说明；已有值不在枚举中时可显示为未选中，不会自动改成第一项 |
+| `type: "number"` | 数值输入框允许小数，即使模板中原值写成整数。例如缺陷检测 V2 的亮点倍率可从 `2` 改为 `2.2`。未声明为 `number` 的整数值仍按整数编辑 |
 | `minimum`、`maximum` | 数值输入变化时检查范围；不扫描文本模式的所有值，也不逐项验证简单数组 |
 | `x-provider.jsonPath`、`x-colorvision` 来源信息 | 路径匹配与来源/维护状态说明；不是 DLL 版本或参数兼容性验证 |
-| `default`、`type`、`required`、`additionalProperties`、`exclusiveMinimum` / `exclusiveMaximum`、`$ref` | 不作为完整约束执行；不补默认值、不解析外部引用，输入控件类型仍来自现有 JSON 值 |
+| `default`、其他 `type` 声明、`required`、`additionalProperties`、`exclusiveMinimum` / `exclusiveMaximum`、`$ref` | 不作为完整约束执行；不补默认值、不解析外部引用，输入控件类型仍来自现有 JSON 值 |
 | `x-ui.group` / `order` / `advanced` | 当前控件不消费这些分组、排序或高级选项声明 |
 
 没有 Schema 时仍可按现有对象编辑；Schema 中未声明的普通字段留在对象中，不会因缺少声明被自动删除。不过以下输入不具备任意 JSON 往返保证：

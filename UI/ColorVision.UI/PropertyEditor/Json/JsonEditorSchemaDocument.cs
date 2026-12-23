@@ -160,6 +160,7 @@ namespace ColorVision.UI.PropertyEditor.Json
             string title,
             string description,
             string unit,
+            bool allowsFractionalInput,
             double? minimum,
             double? maximum,
             IReadOnlyList<JsonEditorSchemaEnumItem> enumItems,
@@ -169,6 +170,7 @@ namespace ColorVision.UI.PropertyEditor.Json
             Title = title;
             Description = description;
             Unit = unit;
+            AllowsFractionalInput = allowsFractionalInput;
             Minimum = minimum;
             Maximum = maximum;
             EnumItems = enumItems;
@@ -182,6 +184,8 @@ namespace ColorVision.UI.PropertyEditor.Json
         public string Description { get; }
 
         public string Unit { get; }
+
+        public bool AllowsFractionalInput { get; }
 
         public double? Minimum { get; }
 
@@ -207,6 +211,7 @@ namespace ColorVision.UI.PropertyEditor.Json
                 schema["title"]?.Value<string>() ?? string.Empty,
                 schema["description"]?.Value<string>() ?? string.Empty,
                 schema["unit"]?.Value<string>() ?? string.Empty,
+                schema["type"] is JValue { Value: "number" },
                 schema["minimum"]?.Value<double?>(),
                 schema["maximum"]?.Value<double?>(),
                 enumItems,
