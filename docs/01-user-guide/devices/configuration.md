@@ -3,8 +3,8 @@ knowledge_id: "operations.device-configuration"
 knowledge_type: "topic"
 status: "current"
 summary: "终端与设备配置引用、创建、保存、重启和删除清理；保存不保证远端已应用配置，未保存的活对象改动可影响运行，删除不保证显示项和通信对象一并释放。"
-aliases: ["创建设备","添加设备","保存设备","删除设备","设备配置引用","通信订阅清理","设备Code","设备配置保存失败","配置审计","配置审计记录","SettingsChanged","RestartRCService","SaveConfig","DeviceService","DeviceServiceConfig","DeviceServiceCreateContext","TryDeserializeConfig","txt_value","SQL修改设备配置"]
-code_paths: ["Engine/ColorVision.Engine/Dao/SysResourceModel.cs","Engine/ColorVision.Engine/Services/DeviceService.cs","Engine/ColorVision.Engine/Services/DeviceConfigurationAudit.cs","Engine/ColorVision.Engine/Services/Core/ServiceObjectBaseExtensions.cs","Engine/ColorVision.Engine/Services/Core/MQTTServiceBase.cs","Engine/ColorVision.Engine/Services/Devices/MQTTDeviceService.cs","Engine/ColorVision.Engine/Services/Devices/DeviceServiceConfig.cs","Engine/ColorVision.Engine/Services/Devices/DeviceServiceFactory.cs","Engine/ColorVision.Engine/Services/PhyCameras/Licenses/PhyLicenseDao.cs","Engine/ColorVision.Engine/Services/Devices/SMU/DeviceSMU.cs","Engine/ColorVision.Engine/Services/Devices/SMU/MQTTSMU.cs","Engine/ColorVision.Engine/Services/CreateDeviceWindow.xaml.cs","Engine/ColorVision.Engine/Services/DeviceCreationSession.cs","Engine/ColorVision.Engine/Services/Terminal/TerminalDeviceCreation.cs","Engine/ColorVision.Engine/Services/Terminal/TerminalService.cs","Engine/ColorVision.Engine/Services/RC/MQTTRCService.cs"]
+aliases: ["自动连接","服务自动连接","设备自动连接","LocalAutoConnect","IsAutoOpen","IsAutoStart","创建设备","添加设备","保存设备","删除设备","设备配置引用","通信订阅清理","设备Code","设备配置保存失败","配置审计","配置审计记录","SettingsChanged","RestartRCService","SaveConfig","DeviceService","DeviceServiceConfig","DeviceServiceCreateContext","TryDeserializeConfig","txt_value","SQL修改设备配置"]
+code_paths: ["Engine/ColorVision.Engine/Dao/SysResourceModel.cs","Engine/ColorVision.Engine/Services/DeviceService.cs","Engine/ColorVision.Engine/Services/DeviceConfigurationAudit.cs","Engine/ColorVision.Engine/Services/ServiceInitializer.cs","Engine/ColorVision.Engine/Services/Devices/ILocalAutoConnect.cs","Engine/ColorVision.Engine/Services/DisplayConfigManager.cs","Engine/ColorVision.Engine/Services/DeviceCreationFields.cs","Engine/ColorVision.Engine/Services/Devices/Camera/CameraAcquisitionSettingsDraft.cs","Engine/ColorVision.Engine/Services/Devices/CfwPort/CfwPortConfigurationDraft.cs","Engine/ColorVision.Engine/Services/Devices/Spectrum/SpectrumConfigurationDraft.cs","Engine/ColorVision.Engine/Services/Devices/SMU/SmuConfigurationDraft.cs","Engine/ColorVision.Engine/Services/Core/ServiceObjectBaseExtensions.cs","Engine/ColorVision.Engine/Services/Core/MQTTServiceBase.cs","Engine/ColorVision.Engine/Services/Devices/MQTTDeviceService.cs","Engine/ColorVision.Engine/Services/Devices/DeviceServiceConfig.cs","Engine/ColorVision.Engine/Services/Devices/DeviceServiceFactory.cs","Engine/ColorVision.Engine/Services/PhyCameras/Licenses/PhyLicenseDao.cs","Engine/ColorVision.Engine/Services/Devices/SMU/DeviceSMU.cs","Engine/ColorVision.Engine/Services/Devices/SMU/MQTTSMU.cs","Engine/ColorVision.Engine/Services/CreateDeviceWindow.xaml.cs","Engine/ColorVision.Engine/Services/DeviceCreationSession.cs","Engine/ColorVision.Engine/Services/Terminal/TerminalDeviceCreation.cs","Engine/ColorVision.Engine/Services/Terminal/TerminalService.cs","Engine/ColorVision.Engine/Services/RC/MQTTRCService.cs"]
 related: ["engine.devices","engine.mqtt","engine.rc-registration","ui.property-grid","operations.acceptance"]
 ---
 
@@ -79,7 +79,24 @@ related: ["engine.devices","engine.mqtt","engine.rc-registration","ui.property-g
 
 在「设备控制管理」点击设备名称旁的编辑按钮，可以只修改设备名称。操作沿用设备配置权限，在原配置库更新资源名称和配置 JSON 的 `Name`，保留其余字段。保存后更新设备的界面标题，设备连接和运行继续，服务无需重启。
 
-源表、PG、通用传感器和独立滤色轮开启本地模式后，配置窗口隐藏 **SN** 和 **自动连接**。切回服务模式时，这两项恢复显示原值。相机和光谱仪沿用各自的配置界面。
+### 自动连接
+
+相机、独立滤色轮、光谱仪、源表的 **修改配置** 按当前连接模式显示一个开关。切换模式会保留两边各自的值。
+
+| 模式 | 显示的开关 | 生效范围 |
+| --- | --- | --- |
+| 本地 | **自动连接** | 仅保存在本机的设备显示配置 `LocalAutoConnect`。默认关闭。开启后，ColorVision 启动时在设备目录首次就绪后尝试连接一次。 |
+| 服务 | **服务自动连接** | 由设备服务读取原配置。相机、滤色轮、光谱仪用 `IsAutoOpen`，源表用 `IsAutoStart`。创建设备向导也使用此名称。 |
+
+本机不会按上次退出时的连接状态恢复设备。已连接、正在操作或已知被服务占用时跳过自动连接。手动关闭后刷新设备目录不会再次连接。流程节点仍可按需连接。
+
+相机和光谱仪绑定同一只本地滤色轮时，通常只需开启主设备的自动连接。若希望在测量前就看到孔位，也可开启滤色轮的自动连接。已有连接会复用，正在连接时等它确认孔位，无需手动安排顺序。
+
+**切换到本地模式会隐藏服务开关，原来启用的服务自动连接仍然有效。** 如果服务重启后抢占设备，先在服务模式关闭 **服务自动连接**，保存并确认服务已应用、设备已释放，再切回本地模式。
+
+源表和独立滤色轮在本地模式隐藏服务 SN。PG 和通用传感器在本地模式仍隐藏 SN 和自动连接。
+
+### 保存范围
 
 相机、校正和算法的 **修改配置** 使用同一单页布局，字段集中在 **设备与连接**。相机、光谱仪和校正模块同时提供各自的本机设置。设备配置仍保存到原配置库，本机选项继续按设备 Code 保存在 `DisplayConfigManager`。只修改本机选项时，无需写入设备配置库或重启服务。设备面板的界面状态和内部运行值继续由各自的功能管理。
 
