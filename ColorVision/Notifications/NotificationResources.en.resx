@@ -8,9 +8,17 @@
   <data name="TotalCount" xml:space="preserve"><value>Total: {0}</value></data>
   <data name="Unread" xml:space="preserve"><value>Notifications, {0} unread</value></data>
   <data name="Expiry" xml:space="preserve"><value>Expires  {0:yyyy-MM-dd HH:mm:ss}</value></data>
-  <data name="Dismiss" xml:space="preserve"><value>Dismiss notification</value></data>
+  <data name="DaysRemaining" xml:space="preserve"><value>{0} days remaining</value></data>
+  <data name="WithinOneDay" xml:space="preserve"><value>Expires within 24 hours</value></data>
+  <data name="RemindAtSevenDays" xml:space="preserve"><value>Remind me 7 days before expiry</value></data>
+  <data name="RemindAtOneDay" xml:space="preserve"><value>Remind me 1 day before expiry</value></data>
+  <data name="RemindAtExpiry" xml:space="preserve"><value>Remind me at expiry</value></data>
+  <data name="MuteExpired" xml:space="preserve"><value>Stop reminders for this license</value></data>
+  <data name="SaveFailed" xml:space="preserve"><value>Could not save reminder settings. Please try again.</value></data>
+  <data name="Dismiss" xml:space="preserve"><value>Dismiss this notification for this session only</value></data>
   <data name="Details" xml:space="preserve"><value>View renewal details</value></data>
   <data name="ClearAll" xml:space="preserve"><value>Clear All</value></data>
+  <data name="ClearAllHint" xml:space="preserve"><value>Clear current notifications for this session only</value></data>
   <data name="Empty" xml:space="preserve"><value>No notifications available.</value></data>
   <data name="Usb2Title" xml:space="preserve"><value>Camera connected via USB 2.0</value></data>
   <data name="Usb2Advice" xml:space="preserve"><value>Image transfer may be slower. Check the USB 3.x port, cable and hub.</value></data>

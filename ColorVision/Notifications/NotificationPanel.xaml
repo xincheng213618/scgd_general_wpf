@@ -12,6 +12,7 @@
     <Grid>
         <Grid.RowDefinitions>
             <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
             <RowDefinition Height="*" />
         </Grid.RowDefinitions>
 
@@ -22,25 +23,42 @@
                         Foreground="{DynamicResource CV.Accent.Primary}"
                         Margin="8,0,0,0"
                         Content="{x:Static local:NotificationText.ClearAll}"
+                        ToolTip="{x:Static local:NotificationText.ClearAllHint}"
                         Command="{Binding ClearAllCommand}" />
                 <TextBlock Text="{Binding TotalCount}"
                            VerticalAlignment="Center" TextTrimming="CharacterEllipsis" />
             </DockPanel>
         </Border>
 
-        <ScrollViewer Grid.Row="1" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+        <TextBlock Grid.Row="1" Text="{Binding SaveError}" TextWrapping="Wrap" Margin="10,0"
+                   Foreground="{DynamicResource CV.Status.Error}" AutomationProperties.LiveSetting="Polite">
+            <TextBlock.Style>
+                <Style TargetType="TextBlock">
+                    <Style.Triggers>
+                        <DataTrigger Binding="{Binding SaveError}" Value="{x:Null}">
+                            <Setter Property="Visibility" Value="Collapsed"/>
+                        </DataTrigger>
+                    </Style.Triggers>
+                </Style>
+            </TextBlock.Style>
+        </TextBlock>
+        <ScrollViewer Grid.Row="2" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
             <ItemsControl x:Name="Notifications" ItemsSource="{Binding Items}">
                 <ItemsControl.ItemTemplate>
                     <DataTemplate>
                         <Border BorderBrush="{DynamicResource CV.Border.Weak}" BorderThickness="0,0,0,1">
                             <Grid Margin="4">
+                                <Grid.RowDefinitions>
+                                    <RowDefinition Height="Auto"/>
+                                    <RowDefinition Height="Auto"/>
+                                </Grid.RowDefinitions>
                                 <Button Cursor="Hand" Background="Transparent" Foreground="{DynamicResource CV.Text.Primary}"
                                         Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                         CommandParameter="{Binding}" AutomationProperties.Name="{Binding Title}"
                                         AutomationProperties.HelpText="{Binding Serial}">
                                     <Button.Template>
                                         <ControlTemplate TargetType="Button">
-                                            <Border Background="{TemplateBinding Background}" Padding="8,9" CornerRadius="6">
+                                            <Border Background="{TemplateBinding Background}" Padding="8,9,8,5" CornerRadius="6">
                                                 <ContentPresenter/>
                                             </Border>
                                             <ControlTemplate.Triggers>
@@ -54,7 +72,7 @@
                                         </ControlTemplate>
                                     </Button.Template>
                                     <DockPanel>
-                                        <TextBlock x:Name="Severity" DockPanel.Dock="Left" Margin="0,2,8,0" FontSize="16"
+                                        <TextBlock x:Name="Severity" DockPanel.Dock="Left" VerticalAlignment="Top" Margin="0,2,8,0" FontSize="16"
                                                    FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets" Text="&#xE7BA;" Foreground="#DE9100"/>
                                         <StackPanel>
                                             <DockPanel Margin="0,0,24,6">
@@ -64,14 +82,12 @@
                                             </DockPanel>
                                             <TextBlock Text="{Binding CameraLabel}" TextWrapping="Wrap"/>
                                             <DockPanel Margin="0,3,0,0" FlowDirection="LeftToRight">
-                                                <TextBlock Text="SN" FontSize="12" Margin="0,0,6,0" Foreground="{DynamicResource CV.Text.Secondary}"/>
+                                                <TextBlock Text="SN" FontSize="12" VerticalAlignment="Top" Margin="0,0,6,0" Foreground="{DynamicResource CV.Text.Secondary}"/>
                                                 <TextBlock Text="{Binding Serial}" TextWrapping="Wrap"
                                                            FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"/>
                                             </DockPanel>
                                             <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Margin="0,3,0,0"
                                                        Foreground="{DynamicResource CV.Text.Secondary}"/>
-                                            <TextBlock x:Name="ActionLink" Text="{Binding ActionText}" Margin="0,7,0,0"
-                                                       TextWrapping="Wrap" Foreground="{DynamicResource CV.Accent.Primary}"/>
                                         </StackPanel>
                                     </DockPanel>
                                 </Button>
@@ -82,11 +98,32 @@
                                         ToolTip="{x:Static local:NotificationText.Dismiss}" AutomationProperties.Name="{x:Static local:NotificationText.Dismiss}"
                                         Command="{Binding DataContext.DismissCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
                                         CommandParameter="{Binding}"/>
+                                <WrapPanel Grid.Row="1" Margin="32,0,4,4">
+                                    <WrapPanel.Resources>
+                                        <Style TargetType="Button" BasedOn="{StaticResource CV.Button.Text}">
+                                            <Setter Property="Foreground" Value="{DynamicResource CV.Accent.Primary}"/>
+                                            <Setter Property="Padding" Value="0,3,12,3"/>
+                                            <Setter Property="CommandParameter" Value="{Binding}"/>
+                                            <Setter Property="AutomationProperties.HelpText" Value="{Binding Serial}"/>
+                                        </Style>
+                                    </WrapPanel.Resources>
+                                    <Button x:Name="ActionLink" IsTabStop="False" AutomationProperties.Name="{Binding ActionText}"
+                                            Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                                        <TextBlock Text="{Binding ActionText}" TextWrapping="Wrap"/>
+                                    </Button>
+                                    <Button x:Name="MuteButton" AutomationProperties.Name="{Binding MuteText}"
+                                            Command="{Binding DataContext.MuteCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}">
+                                        <TextBlock Text="{Binding MuteText}" TextWrapping="Wrap"/>
+                                    </Button>
+                                </WrapPanel>
                             </Grid>
                         </Border>
                         <DataTemplate.Triggers>
                             <DataTrigger Binding="{Binding ActionText}" Value="{x:Null}">
                                 <Setter TargetName="ActionLink" Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding MuteText}" Value="{x:Null}">
+                                <Setter TargetName="MuteButton" Property="Visibility" Value="Collapsed"/>
                             </DataTrigger>
                             <DataTrigger Binding="{Binding IsExpired}" Value="True">
                                 <Setter TargetName="Severity" Property="Text" Value="&#xEA39;"/>
@@ -101,7 +138,7 @@
                 </ItemsControl.ItemTemplate>
             </ItemsControl>
         </ScrollViewer>
-        <TextBlock Grid.Row="1" Text="{x:Static local:NotificationText.Empty}"
+        <TextBlock Grid.Row="2" Text="{x:Static local:NotificationText.Empty}"
                    HorizontalAlignment="Center" VerticalAlignment="Center"
                    TextAlignment="Center" TextWrapping="Wrap" Margin="12">
             <TextBlock.Style>

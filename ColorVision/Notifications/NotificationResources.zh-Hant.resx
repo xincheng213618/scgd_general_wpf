@@ -8,9 +8,17 @@
   <data name="TotalCount" xml:space="preserve"><value>總數為 {0}</value></data>
   <data name="Unread" xml:space="preserve"><value>通知，{0} 則未讀</value></data>
   <data name="Expiry" xml:space="preserve"><value>到期時間  {0:yyyy-MM-dd HH:mm:ss}</value></data>
-  <data name="Dismiss" xml:space="preserve"><value>清除此通知</value></data>
+  <data name="DaysRemaining" xml:space="preserve"><value>剩餘 {0} 天</value></data>
+  <data name="WithinOneDay" xml:space="preserve"><value>將在 24 小時內到期</value></data>
+  <data name="RemindAtSevenDays" xml:space="preserve"><value>剩餘 7 天時再提醒</value></data>
+  <data name="RemindAtOneDay" xml:space="preserve"><value>剩餘 1 天時再提醒</value></data>
+  <data name="RemindAtExpiry" xml:space="preserve"><value>到期時再提醒</value></data>
+  <data name="MuteExpired" xml:space="preserve"><value>不再提醒此授權</value></data>
+  <data name="SaveFailed" xml:space="preserve"><value>無法儲存提醒設定，請重試。</value></data>
+  <data name="Dismiss" xml:space="preserve"><value>清除此通知，僅本次執行有效</value></data>
   <data name="Details" xml:space="preserve"><value>查看續期資訊</value></data>
   <data name="ClearAll" xml:space="preserve"><value>全部清除</value></data>
+  <data name="ClearAllHint" xml:space="preserve"><value>清除目前所有通知，僅本次執行有效</value></data>
   <data name="Empty" xml:space="preserve"><value>沒有可用的通知。</value></data>
   <data name="Usb2Title" xml:space="preserve"><value>相機正在使用 USB 2.0</value></data>
   <data name="Usb2Advice" xml:space="preserve"><value>影像傳輸可能較慢。請檢查 USB 3.x 連接埠、線材和集線器。</value></data>

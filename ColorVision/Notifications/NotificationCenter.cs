@@ -1,6 +1,7 @@
 using ColorVision.Common.MVVM;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.PhyCameras;
+using ColorVision.UI;
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
@@ -12,24 +13,11 @@ using System.Windows.Threading;
 
 namespace ColorVision.Notifications;
 
-internal sealed record CameraNotification(string CameraCode, string? CameraLabel, string Serial,
-    CameraLicenseExpiry? License, string? ActionText, bool IsUnread = true)
-{
-    public bool IsExpired => License?.IsExpired == true;
-    public string Title => License?.Title ?? NotificationText.Usb2Title;
-    public string Description => License == null ? NotificationText.Usb2Advice : NotificationText.Expiry(License.ExpiryDate);
-}
-
 internal sealed class NotificationCenter : ViewModelBase, IDisposable
 {
-    // A renewal or a transition from expiring to expired is a new message.
-    private readonly record struct Key(string Code, DateTime? Expiry, bool Expired)
-    {
-        public Key(CameraNotification item) : this(item.CameraCode.ToUpperInvariant(), item.License?.ExpiryDate, item.IsExpired) { }
-    }
-
-    private readonly HashSet<Key> read = [];
-    private readonly HashSet<Key> dismissed = [];
+    private readonly HashSet<NotificationKey> read = [];
+    private readonly HashSet<NotificationKey> dismissed = [];
+    private readonly ConfigHandler config;
     private readonly ObservableCollection<PhyCamera> cameras;
     private readonly DispatcherTimer timer;
     private readonly List<PhyCamera> observed = [];
@@ -41,32 +29,37 @@ internal sealed class NotificationCenter : ViewModelBase, IDisposable
     public string Badge => UnreadCount > 99 ? "99+" : UnreadCount.ToString(System.Globalization.CultureInfo.CurrentCulture);
     public string BellText => UnreadCount == 0 ? NotificationText.Title : NotificationText.Unread(UnreadCount);
     public string TotalCount => NotificationText.TotalCount(Items.Count);
+    public string? SaveError { get; private set => SetProperty(ref field, value); }
     public RelayCommand OpenCommand { get; }
     public RelayCommand DismissCommand { get; }
+    public RelayCommand MuteCommand { get; }
     public RelayCommand ClearAllCommand { get; }
 
-    internal NotificationCenter(ObservableCollection<PhyCamera> cameras)
+    internal NotificationCenter(ObservableCollection<PhyCamera> cameras, ConfigHandler config)
     {
         this.cameras = cameras;
+        this.config = config;
         OpenCommand = new RelayCommand(parameter =>
         {
-            if (parameter is not CameraNotification item) return;
-            Refresh();
-            var key = new Key(item);
-            var current = Items.FirstOrDefault(entry => new Key(entry) == key);
-            if (current == null) return;
-            if (read.Add(key)) Refresh();
+            if (FindCurrent(parameter) is not { } current) return;
+            if (read.Add(current.Key)) Refresh();
             if (current.License is { } license) license.ShowDetails();
             else cameras.FirstOrDefault(camera => camera.DetectedUsbVersion == 2 &&
                 string.Equals(camera.Code, current.CameraCode, StringComparison.OrdinalIgnoreCase))?.ShowInManager();
         });
         DismissCommand = new RelayCommand(parameter =>
         {
-            if (parameter is CameraNotification item && dismissed.Add(new Key(item))) Refresh();
+            if (parameter is CameraNotification item && dismissed.Add(item.Key)) Refresh();
+        });
+        MuteCommand = new RelayCommand(parameter =>
+        {
+            if (FindCurrent(parameter) is not { MuteText: not null } item) return;
+            if (config.GetRequiredService<NotificationConfig>().TryMute(item.Key, config)) Refresh();
+            else SaveError = NotificationText.SaveFailed;
         });
         ClearAllCommand = new RelayCommand(_ =>
         {
-            foreach (var item in Items) dismissed.Add(new Key(item));
+            foreach (var item in Items) dismissed.Add(item.Key);
             Refresh();
         }, _ => Items.Count != 0);
 
@@ -74,13 +67,24 @@ internal sealed class NotificationCenter : ViewModelBase, IDisposable
         timer = new DispatcherTimer(DispatcherPriority.Background) { Interval = TimeSpan.FromMinutes(1) };
         timer.Tick += OnTick;
         cameras.CollectionChanged += OnDirectoryChanged;
+        config.ConfigsReloaded += OnConfigReloaded;
         Refresh();
         timer.Start();
+    }
+
+    private CameraNotification? FindCurrent(object parameter)
+    {
+        if (disposed || parameter is not CameraNotification item) return null;
+        // A click on an old card must never act on a renewal or a more urgent stage.
+        Refresh();
+        return Items.FirstOrDefault(entry => entry.Key == item.Key);
     }
 
     private void OnTick(object sender, EventArgs e) => Refresh();
 
     private void OnDirectoryChanged(object sender, NotifyCollectionChangedEventArgs e) => QueueRefresh();
+
+    private void OnConfigReloaded(object sender, EventArgs e) => QueueRefresh();
 
     private void OnCameraChanged(object sender, PropertyChangedEventArgs e)
     {
@@ -116,20 +120,22 @@ internal sealed class NotificationCenter : ViewModelBase, IDisposable
             .OrderByDescending(license => license.IsExpired)
             .ThenBy(license => license.ExpiryDate)
             .DistinctBy(license => license.CameraCode, StringComparer.OrdinalIgnoreCase)
-            .Select(license => new CameraNotification(license.CameraCode!, license.CameraModel, license.CameraCode!, license, NotificationText.Details))
-            .ToDictionary(item => new Key(item));
+            .Select(license => CameraNotification.ForLicense(license, now))
+            .ToDictionary(item => item.Key);
         foreach (var camera in cameras)
         {
             if (camera.DetectedUsbVersion != 2 || string.IsNullOrWhiteSpace(camera.Code)) continue;
-            var item = new CameraNotification(camera.Code, camera.Name, camera.DetectedCameraId ?? camera.Code,
-                null, camera.CanShowInManager ? NotificationText.ShowCamera : null);
-            active.TryAdd(new Key(item), item);
+            var item = CameraNotification.ForUsb2(camera);
+            active.TryAdd(item.Key, item);
         }
         read.IntersectWith(active.Keys);
         dismissed.IntersectWith(active.Keys);
-        var items = active.Where(pair => !dismissed.Contains(pair.Key))
+        var preferences = config.GetRequiredService<NotificationConfig>();
+        var items = active.Where(pair => !dismissed.Contains(pair.Key) &&
+                (pair.Value.MuteText == null || !preferences.IsMuted(pair.Key)))
             .Select(pair => pair.Value with { IsUnread = !read.Contains(pair.Key) }).ToArray();
         if (Items.SequenceEqual(items)) return;
+        SaveError = null;
         Items = items;
         OnPropertyChanged(nameof(Items));
         OnPropertyChanged(nameof(UnreadCount));
@@ -144,6 +150,7 @@ internal sealed class NotificationCenter : ViewModelBase, IDisposable
         disposed = true;
         timer.Stop();
         cameras.CollectionChanged -= OnDirectoryChanged;
+        config.ConfigsReloaded -= OnConfigReloaded;
         foreach (var camera in observed) camera.PropertyChanged -= OnCameraChanged;
         observed.Clear();
     }

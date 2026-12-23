@@ -9,6 +9,7 @@ using cvColorVision;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
+using System.Windows.Controls;
 using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
@@ -118,6 +119,92 @@ public sealed class NotificationTests
     }
 
     [Fact]
+    public void EachReminderLastsUntilTheNextBoundaryForTheSameExpiry()
+    {
+        using var workspace = new CalibrationTestWorkspace();
+        var camera = workspace.CreateCamera("CAM-STAGES");
+        DateTime expiry = new(2026, 9, 10, 12, 31, 0);
+        camera.CameraLicenseModel = new LicenseModel { LicenseValue = "opaque", ExpiryDate = expiry };
+        var config = new ConfigHandler { ConfigFilePath = Path.Combine(workspace.Root, "settings.json") };
+        var preferences = config.GetRequiredService<NotificationConfig>();
+        CameraNotification At(DateTime now) => CameraNotification.ForLicense(CameraLicenseExpiry.GetReminder(camera, now)!, now);
+
+        var current = At(expiry.AddDays(-30).AddSeconds(1));
+        Assert.Equal(NotificationText.RemindAtSevenDays, current.MuteText);
+        var boundaries = new[]
+        {
+            (7, NotificationText.RemindAtOneDay),
+            (1, NotificationText.RemindAtExpiry),
+            (0, NotificationText.MuteExpired)
+        };
+        foreach (var (days, action) in boundaries)
+        {
+            Assert.True(preferences.TryMute(current.Key, config));
+            DateTime boundary = expiry.AddDays(-days);
+            Assert.True(preferences.IsMuted(At(boundary.AddSeconds(-1)).Key));
+            current = At(boundary);
+            Assert.False(preferences.IsMuted(current.Key));
+            Assert.Equal(action, current.MuteText);
+        }
+        Assert.True(preferences.TryMute(current.Key, config));
+        Assert.True(preferences.IsMuted(At(expiry.AddYears(1)).Key));
+    }
+
+    [Fact]
+    public void OnlyAnExplicitSavedChoiceSurvivesRestartAndRenewalRestoresTheReminder()
+    {
+        using var workspace = new CalibrationTestWorkspace();
+        WpfTestHost.Invoke(() =>
+        {
+            string path = Path.Combine(workspace.Root, "settings.json");
+            var camera = workspace.CreateCamera("CAM-MUTE");
+            var other = workspace.CreateCamera("CAM-OTHER");
+            DateTime end = DateTime.Now.AddDays(18);
+            camera.CameraLicenseModel = new LicenseModel { LicenseValue = "opaque-license", ExpiryDate = end };
+            other.CameraLicenseModel = new LicenseModel { LicenseValue = "other", ExpiryDate = end };
+            var cameras = new ObservableCollection<PhyCamera> { camera, other };
+            using (var center = new NotificationCenter(cameras, new ConfigHandler { ConfigFilePath = path }))
+            {
+                var item = Assert.Single(center.Items, item => item.CameraCode == camera.Code);
+                Assert.Contains(NotificationText.DaysRemaining(18), item.Description);
+                var panel = new NotificationPanel { DataContext = center };
+                panel.Measure(new Size(290, 500));
+                panel.Arrange(new Rect(0, 0, 290, 500));
+                panel.UpdateLayout();
+                var card = Assert.IsType<ContentPresenter>(panel.Notifications.ItemContainerGenerator.ContainerFromItem(item));
+                var button = Assert.IsType<Button>(card.ContentTemplate.FindName("MuteButton", card));
+                Assert.Equal(Visibility.Visible, button.Visibility);
+                Assert.Equal(NotificationText.RemindAtSevenDays, Assert.IsType<TextBlock>(button.Content).Text);
+
+                File.WriteAllText(path, "{");
+                button.Command.Execute(button.CommandParameter);
+                Assert.Equal(NotificationText.SaveFailed, center.SaveError);
+                Assert.Equal(2, center.UnreadCount);
+                File.WriteAllText(path, "{}");
+                button.Command.Execute(button.CommandParameter);
+                Assert.Null(center.SaveError);
+                Assert.Equal(other.Code, Assert.Single(center.Items).CameraCode);
+                center.ClearAllCommand.Execute(null);
+                Assert.Empty(center.Items);
+            }
+
+            Assert.DoesNotContain("opaque-license", File.ReadAllText(path));
+            var saved = new ConfigHandler { ConfigFilePath = path };
+            saved.LoadConfigs();
+            using var restarted = new NotificationCenter(cameras, saved);
+            var visible = Assert.Single(restarted.Items);
+            Assert.Equal(other.Code, visible.CameraCode);
+            Assert.True(visible.IsUnread);
+            other.CameraLicenseModel = new LicenseModel { LicenseValue = "other", ExpiryDate = end.AddDays(1) };
+            restarted.MuteCommand.Execute(visible);
+            Assert.Equal(end.AddDays(1), Assert.Single(restarted.Items).License!.ExpiryDate);
+            camera.CameraLicenseModel = new LicenseModel { LicenseValue = "renewed", ExpiryDate = end.AddDays(1) };
+            restarted.Refresh();
+            Assert.Equal(2, restarted.UnreadCount);
+        });
+    }
+
+    [Fact]
     public void DismissalSurvivesDirectoryReloadAndRenewalRemovesTheOldReminder()
     {
         using var workspace = new CalibrationTestWorkspace();
@@ -127,7 +214,8 @@ public sealed class NotificationTests
             var cameras = new ObservableCollection<PhyCamera>();
             DateTime now = DateTime.Now;
             camera.CameraLicenseModel = new LicenseModel { LicenseValue = "opaque", ExpiryDate = now.AddDays(3) };
-            using var center = new NotificationCenter(cameras);
+            var config = new ConfigHandler();
+            using var center = new NotificationCenter(cameras, config);
             cameras.Add(camera);
             Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
             center.DismissCommand.Execute(Assert.Single(center.Items));
@@ -136,7 +224,7 @@ public sealed class NotificationTests
             Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
             Assert.Empty(center.Items);
             Assert.Equal(0, center.UnreadCount);
-            using (var nextSession = new NotificationCenter(cameras))
+            using (var nextSession = new NotificationCenter(cameras, config))
                 Assert.Equal(1, nextSession.UnreadCount);
 
             camera.CameraLicenseModel = new LicenseModel { LicenseValue = "opaque", ExpiryDate = now.AddDays(-1) };
@@ -164,7 +252,7 @@ public sealed class NotificationTests
             manager.PhyCameras.Add(camera);
             try
             {
-                using var center = new NotificationCenter([camera]);
+                using var center = new NotificationCenter([camera], new ConfigHandler { ConfigFilePath = Path.Combine(workspace.Root, "settings.json") });
                 void Connect(string id, int? version)
                 {
                     manager.ReportOpenedUsbVersion(CameraModel.HK_USB, id, version);
@@ -183,10 +271,10 @@ public sealed class NotificationTests
                 panel.Measure(new Size(290, 500));
                 panel.Arrange(new Rect(0, 0, 290, 500));
                 panel.UpdateLayout();
-                var card = Assert.IsType<System.Windows.Controls.ContentPresenter>(
-                    panel.Notifications.ItemContainerGenerator.ContainerFromItem(usb));
-                var title = Assert.IsType<System.Windows.Controls.TextBlock>(card.ContentTemplate.FindName("Title", card));
+                var card = Assert.IsType<ContentPresenter>(panel.Notifications.ItemContainerGenerator.ContainerFromItem(usb));
+                var title = Assert.IsType<TextBlock>(card.ContentTemplate.FindName("Title", card));
                 Assert.Equal(NotificationText.Usb2Title, title.Text);
+                Assert.Equal(Visibility.Collapsed, Assert.IsType<Button>(card.ContentTemplate.FindName("MuteButton", card)).Visibility);
                 center.DismissCommand.Execute(usb);
                 Connect(serial, 2);
                 Assert.NotNull(Assert.Single(center.Items).License);
@@ -196,6 +284,9 @@ public sealed class NotificationTests
                 Assert.Equal(2, center.UnreadCount);
                 Connect(serial, null);
                 Assert.NotNull(Assert.Single(center.Items).License);
+                center.MuteCommand.Execute(center.Items[0]);
+                Connect(serial, 2);
+                Assert.Equal(NotificationText.Usb2Title, Assert.Single(center.Items).Title);
             }
             finally { manager.PhyCameras.Remove(camera); }
         });
@@ -209,7 +300,7 @@ public sealed class NotificationTests
         {
             var camera = workspace.CreateCamera("QHY-01");
             camera.Config.CameraModel = CameraModel.QHY_USB;
-            using var center = new NotificationCenter([camera]);
+            using var center = new NotificationCenter([camera], new ConfigHandler());
             var scan = new cvCameraCSLib.CameraDiscoverySummary();
             scan.Models.Add(new() { CameraModel = CameraModel.QHY_USB, Success = true });
             var observation = new cvCameraCSLib.CameraDiscoveryItem
@@ -251,7 +342,7 @@ public sealed class NotificationTests
             expired.CameraLicenseModel = new LicenseModel { LicenseValue = "opaque", ExpiryDate = DateTime.Now.AddDays(-1) };
             var duplicate = workspace.CreateCamera("cam-04");
             duplicate.CameraLicenseModel = expired.CameraLicenseModel;
-            using var center = new NotificationCenter([soon, expired, duplicate]);
+            using var center = new NotificationCenter([soon, expired, duplicate], new ConfigHandler());
             var panel = new NotificationPanel { DataContext = center };
             var bell = new NotificationBell { DataContext = center };
             panel.Measure(new Size(290, 500));

@@ -16,7 +16,7 @@ public sealed class NotificationPanelProvider : IDockPanelProvider, IStatusBarPr
     // Dock and status providers are discovered separately. Keep state across host rebuilds.
     private static readonly Lazy<NotificationCenter> Center = new(() =>
     {
-        var center = new NotificationCenter(PhyCameraManager.GetInstance().PhyCameras);
+        var center = new NotificationCenter(PhyCameraManager.GetInstance().PhyCameras, ConfigHandler.GetInstance());
         center.PropertyChanged += (_, e) =>
         {
             // Reading the last unread message must not close a panel that still has items.
