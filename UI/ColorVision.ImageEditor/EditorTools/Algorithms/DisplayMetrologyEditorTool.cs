@@ -176,7 +176,7 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
             var source = parameters switch
             {
                 RingGhostMeasurementParameters => await ImageAlgorithmInputFactory.AcquireForRingGhostAsync(image, expectedScope, CancellationToken.None),
-                LineGhostParameters or TrailingWidthParameters => await ImageAlgorithmInputFactory.TryAcquireLuminanceAsync(image, expectedScope, CancellationToken.None)
+                LineGhostParameters or TrailingWidthParameters or FieldSfrParameters => await ImageAlgorithmInputFactory.TryAcquireLuminanceAsync(image, expectedScope, CancellationToken.None)
                     ?? ImageAlgorithmInputFactory.Acquire(image, expectedScope),
                 _ => ImageAlgorithmInputFactory.Acquire(image, expectedScope, descriptor.Id == DisplayMetrologyIds.Binocular ? "left" : "source")
             };
@@ -189,6 +189,10 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
             var review = parameters is TrailingWidthParameters or LineGhostParameters
                 ? new PointProfileReview(new(image, new(document, revision, source.Image.Width, source.Image.Height, source.Image.DpiX, source.Image.DpiY)),
                     roi == null ? null : AlgorithmPixelRoi.Create(roi, source.Image), source.Image.Format, source.ColorSpace == AlgorithmInput.CieLuminance)
+                : null;
+            var curves = parameters is FieldSfrParameters or WhiteFrameChromaticAberrationParameters or RgbCrossRegistrationParameters
+                ? new DisplayCurveReview(new(image, new(document, revision, source.Image.Width, source.Image.Height, source.Image.DpiX, source.Image.DpiY)),
+                    parameters, source.Image.Format, source.ColorSpace == AlgorithmInput.CieLuminance)
                 : null;
             invocation = AlgorithmInvocation.Create(descriptor.Id, parameters, roi);
             if (SupportsInlineParameters(descriptor)) LocalAlgorithmPreferences.Current.Commit(parameters);
@@ -232,11 +236,11 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
             }
             if (workbench != null)
             {
-                workbench(result, value => new DisplayMetrologyResultWindow(value, descriptor.Name, image, null, review));
+                workbench(result, value => new DisplayMetrologyResultWindow(value, descriptor.Name, image, null, review, curves));
                 return;
             }
             presented = AlgorithmAnalysisResultWindowTransaction.TryShow(result, owner,
-                value => new DisplayMetrologyResultWindow(value, descriptor.Name, image, descriptor.Id == DisplayMetrologyIds.Eyebox ? null : draw, review),
+                value => new DisplayMetrologyResultWindow(value, descriptor.Name, image, descriptor.Id == DisplayMetrologyIds.Eyebox ? null : draw, review, curves),
                 window => ImageAlgorithmAnalysisSession.Present(image, invocation.InvocationId, window),
                 () => ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId), previous, out var failure);
             if (failure != null) throw failure;
@@ -298,7 +302,7 @@ internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
     private bool _disposed;
 
     public DisplayMetrologyResultWindow(AlgorithmResult result, string title, ImageProcessingContext image, DrawEditorContext? draw,
-        PointProfileReview? review = null)
+        PointProfileReview? review = null, DisplayCurveReview? curves = null)
     {
         _result = result;
         try
@@ -313,14 +317,14 @@ internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
                 SetResourceReference(ForegroundProperty, "GlobalTextBrush");
                 Content = DefaultAlgorithmAnalysisResultPresenter.CreateContent(_presentation, RingGhostResultView.Create(result));
             }
-            else Content = CreateMeasurementTables(_presentation, review);
+            else Content = CreateMeasurementTables(_presentation, review, curves);
             if (draw != null) _overlay = AlgorithmOverlayRenderer.Apply(image, draw, result);
             Closed += (_, _) => Dispose();
         }
         catch { Dispose(); throw; }
     }
 
-    private DockPanel CreateMeasurementTables(AlgorithmAnalysisResultPresentation presentation, PointProfileReview? review)
+    private DockPanel CreateMeasurementTables(AlgorithmAnalysisResultPresentation presentation, PointProfileReview? review, DisplayCurveReview? curves)
     {
         var result = presentation.Result;
         var content = (DockPanel)DefaultAlgorithmAnalysisResultPresenter.CreateContent(presentation);
@@ -369,6 +373,13 @@ internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
                 summary.Rows.Add(Label(metric.Name), metric.Value.ToString("G8", CultureInfo.InvariantCulture), metric.Unit);
         }
         var summaryGrid = CreateTable(summary);
+        if (curves != null)
+        {
+            curves.AttachSummary(this, result, summary, summaryGrid);
+            var hint = new TextBlock { Text = curves.Hint, Margin = new Thickness(10, 4, 10, 6), TextWrapping = TextWrapping.Wrap };
+            DockPanel.SetDock(hint, Dock.Bottom);
+            content.Children.Insert(content.Children.IndexOf(tabs), hint);
+        }
         if (widths != null && review != null)
             review.Attach(this, summaryGrid, summary, widths.Measurement, firstPointRow: 1);
         if (lines != null) review!.Attach(this, summaryGrid, summary, lines);
@@ -382,6 +393,7 @@ internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
                 table.Rows.Add(artifact.Columns.Select(column => row.TryGetValue(column.Name, out var value) && value.ValueKind != JsonValueKind.Null
                     ? value.ValueKind == JsonValueKind.Number && value.TryGetDouble(out var number) ? number.ToString("G8", CultureInfo.InvariantCulture) : value.ToString() : "—").ToArray());
             var grid = CreateTable(table);
+            curves?.AttachTable(this, result, artifact, table, grid);
             if (widths != null && review != null && artifact.Name == "trailing-width")
                 review.Attach(this, grid, table, widths.Measurement, firstPointRow: 0);
             if (lines != null && artifact.Name == "line-ghost")
@@ -414,6 +426,7 @@ internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
     internal static string Label(string name, AlgorithmId algorithmId) => name switch
     {
         "line-ghost" => LocalizedText.Get("五点重影明细"),
+        "RGB-cross-profile-quality" => LocalizedText.Get("十字采样线明细"),
         _ when algorithmId == DisplayMetrologyIds.LineGhost && name.StartsWith("X_", StringComparison.Ordinal) => $"竖线 X  {name[2..]}",
         _ when algorithmId == DisplayMetrologyIds.LineGhost && name.StartsWith("Y_", StringComparison.Ordinal) => $"横线 Y  {name[2..]}",
         "bright_point_candidates" => LocalizedText.Get("亮点候选数"), "dark_point_candidates" => LocalizedText.Get("暗点候选数"),

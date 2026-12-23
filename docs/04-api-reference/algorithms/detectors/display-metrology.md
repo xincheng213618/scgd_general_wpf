@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "本地显示图案计量的入口、共享输入与 RGB 套色、外部鬼影、五点重影间距、方块拖尾宽度、屏体缺陷、灰尘、双目和 Eyebox 等口径。十字 RGB、白框横向色差与圆环鬼影另有独立主题。"
 aliases: ["RGB套色", "RGB分通道", "Eyebox", "眼盒", "低灰阶Mura", "灰尘检测", "脏污检测", "DustDetectionParameters", "方块拖尾宽度", "拖影宽度", "TrailingWidthParameters", "五点重影间距", "LineGhost", "LineGhostParameters", "显示计量", "全视场清晰度", "左右眼对准", "DisplayMetrologyProvider", "generate_display_metrology_samples"]
-code_paths: ["UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/DisplayMetrologyEditorTool.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/PointProfileReview.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/TrailingWidthProfileWindow.xaml", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/TrailingWidthProfileWindow.xaml.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MeasurementCurveWindow.xaml", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MeasurementCurveWindow.xaml.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalTrailingWidthNode.cs", "Engine/ColorVision.Engine/Templates/Jsons/TrailingWidth/", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalLineGhostNode.cs", "Engine/ColorVision.Engine/Templates/Jsons/LineGhost/", "Scripts/generate_display_metrology_samples.py"]
+code_paths: ["UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/DisplayMetrologyEditorTool.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/PointProfileReview.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/TrailingWidthProfileWindow.xaml", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/TrailingWidthProfileWindow.xaml.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/DisplayCurveReview.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MeasurementCurveWindow.xaml", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MeasurementCurveWindow.xaml.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalTrailingWidthNode.cs", "Engine/ColorVision.Engine/Templates/Jsons/TrailingWidth/", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalLineGhostNode.cs", "Engine/ColorVision.Engine/Templates/Jsons/LineGhost/", "Scripts/generate_display_metrology_samples.py"]
 related: ["algorithms.platform", "algorithms.local-native-analysis", "algorithms.fov-local", "algorithms.rgb-cross", "algorithms.white-frame-chromatic-aberration", "algorithms.ring-ghost"]
 ---
 
@@ -163,6 +163,8 @@ POI 取中心 3×3 像素均值的一半与 **最小信号跨度** 中较大者�
 ImageView 优先用校正亮度 Y，按整图正亮度峰值统一缩放，使所有格子的最小信号跨度共用同一参考值。校正时忽略设备通道与解码指数。没有校正时沿用所选通道和解码指数，灰度图取唯一通道。切换输入来源可能改变有效格和 MTF50，应复核原判定限。
 
 每格至少 40×32 像素（水平模式先转置），包含一条斜率绝对值 0.02..0.35 的独立斜边，边缘两侧需保留约 15 像素支撑。用行梯度质心拟合边线，将样本沿边法线投影到 4 倍过采样 ESF，中心差分为 LSF，再加 Hamming 窗计算 DFT 和差分响应修正。固定支撑为边缘两侧约 12 像素，输出到 0.5 cycles/pixel，步距为 1/128 cycles/pixel。
+
+在测量汇总、分区明细或频率表中双击分区行或按 Enter，打开该区的 65 个原始频率点和 MTF50 标记。界面 P1 对应表中 `cell=0`。无效格显示原因。曲线直接使用本次 SFR 结果，无需重算。
 
 结果中 `MTF50` 是 Nyquist 以内第一次下降穿过 0.5 的频率；未穿过时保留空值及原因，不伪造零或外推频率。多边缘、噪声过大、无斜率、低对比度、非直线和亚像素覆盖不足会拒绝该格。当前是有限图案范围的本地评价实现，不宣称 ISO 12233 符合性，不代替现有原生 SFR 的全部能力；无任意靶标自动寻边、扫描焦点控制、测量链去卷积或 cycles/degree 自动换算。
 

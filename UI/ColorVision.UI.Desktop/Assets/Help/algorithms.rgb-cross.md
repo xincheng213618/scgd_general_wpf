@@ -93,6 +93,8 @@ ImageView 和节点共用事务式 `RgbCrossConfigurationWindow`，常用区域�
 
 ### 导出与适用边界 {#limits}
 
+ImageView 结果窗中双击点位、十字分离明细或采样线行，或选中后按 Enter，查看沿十字臂取样的 R、G、B 曲线。可按左右或上下及原图坐标切换采样线。圆点标记该线已测得的边缘，点位汇总取有效边缘的中位数。换图或修改像素后须重新测量。
+
 ImageView 独立执行不入库；结果窗口关闭后保留 `rgb-cross-measurements` 持久叠图，由用户清除，换图时按文档生命周期移除。“导出十字 JSON”输出 `colorvision.rgb-cross-measurement`：新结果统一使用 `1.2.0`，包含 `grid.rows/columns` 和 `referenceChannel: "G"`，点数组必须覆盖配置的全部点位（缺失点保留 INVALID），坐标均为原图像素；固定导出字段不含产品阈值、OK/NG 或内部截面诊断。每点 `comparisons.R-G/B-G` 含 `status`、四条带符号的 `left/right/top/bottomEdgeOffsetPx`（被测通道减 G）和 `maximumAbsoluteEdgeOffsetPx`。通道对独立有效，缺 B 时仍可保留 R-G；无效对所有偏移为 null，不能填零。旧 `separation` 和汇总三通道极差不改变语义。公共 artifact 导出仍可用于内部诊断。
 
 明显倾斜、弯曲、宽条纹、互相交叠的行列包络以及过细的候选不在当前可靠索引范围。输出仍是相机像素，不含像素到角度的自动换算；相机与镜头色差、模组姿态和眼点位置须通过实际采集与标定复核。合成图测量和导出成功不能替代现场误报、漏报和重复性验收。

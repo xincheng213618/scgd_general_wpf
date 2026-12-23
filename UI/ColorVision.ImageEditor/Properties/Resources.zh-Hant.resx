@@ -3853,6 +3853,17 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   <data name="{0} 个完整周期" xml:space="preserve"><value>{0} 個完整週期</value></data>
   <data name="平均灰度" xml:space="preserve"><value>平均灰階值</value></data>
   <data name="谷值" xml:space="preserve"><value>谷值</value></data>
+  <data name="双击分区行或按 Enter 查看 SFR 曲线和 MTF50。" xml:space="preserve"><value>按兩下分區列或按 Enter 檢視 SFR 曲線和 MTF50。</value></data>
+  <data name="双击点位或采样行，查看十字臂的 RGB 曲线和边缘。" xml:space="preserve"><value>按兩下點位或取樣列，檢視十字臂的 RGB 曲線和邊緣。</value></data>
+  <data name="双击测量行或通道行，查看白框两侧的 RGB 曲线和线心。" xml:space="preserve"><value>按兩下測量列或通道列，檢視白框兩側的 RGB 曲線和線心。</value></data>
+  <data name="Nyquist 范围内未达到 MTF50" xml:space="preserve"><value>Nyquist 範圍內未達到 MTF50</value></data>
+  <data name="白框横向色差" xml:space="preserve"><value>白框橫向色差</value></data>
+  <data name="采样带均值与估计线心" xml:space="preserve"><value>取樣帶均值與估計線心</value></data>
+  <data name="采样带均值与测量轴上的线心" xml:space="preserve"><value>取樣帶均值與測量軸上的線心</value></data>
+  <data name="没有可用的采样线" xml:space="preserve"><value>沒有可用的取樣線</value></data>
+  <data name="圆点标出单线边缘，汇总使用有效边缘的中位数。" xml:space="preserve"><value>圓點標出單線邊緣，彙總使用有效邊緣的中位數。</value></data>
+  <data name="归一化信号" xml:space="preserve"><value>正規化訊號</value></data>
+  <data name="十字采样线明细" xml:space="preserve"><value>十字取樣線明細</value></data>
   <data name="校正亮度 Y (cd/m²)" xml:space="preserve"><value>校正亮度 Y (cd/m²)</value></data>
   <data name="灰度（归一化）" xml:space="preserve"><value>灰度（正規化）</value></data>
   <data name="G 通道（归一化）" xml:space="preserve"><value>G 通道（正規化）</value></data>

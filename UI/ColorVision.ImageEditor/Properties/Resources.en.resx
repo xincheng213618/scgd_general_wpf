@@ -3853,6 +3853,17 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="{0} 个完整周期" xml:space="preserve"><value>{0} complete periods</value></data>
   <data name="平均灰度" xml:space="preserve"><value>Mean gray level</value></data>
   <data name="谷值" xml:space="preserve"><value>Valley</value></data>
+  <data name="双击分区行或按 Enter 查看 SFR 曲线和 MTF50。" xml:space="preserve"><value>Double-click a region or press Enter to view its SFR curve and MTF50.</value></data>
+  <data name="双击点位或采样行，查看十字臂的 RGB 曲线和边缘。" xml:space="preserve"><value>Double-click a point or sample to view RGB profiles and edges across the cross arm.</value></data>
+  <data name="双击测量行或通道行，查看白框两侧的 RGB 曲线和线心。" xml:space="preserve"><value>Double-click a measurement or channel to inspect RGB profiles and line centers on both sides of the white frame.</value></data>
+  <data name="Nyquist 范围内未达到 MTF50" xml:space="preserve"><value>MTF50 not reached by Nyquist</value></data>
+  <data name="白框横向色差" xml:space="preserve"><value>White frame lateral chromatic aberration</value></data>
+  <data name="采样带均值与估计线心" xml:space="preserve"><value>Mean band profiles and estimated line centers</value></data>
+  <data name="采样带均值与测量轴上的线心" xml:space="preserve"><value>Mean band profiles and line centers at the measurement axis</value></data>
+  <data name="没有可用的采样线" xml:space="preserve"><value>No scan line available</value></data>
+  <data name="圆点标出单线边缘，汇总使用有效边缘的中位数。" xml:space="preserve"><value>Dots mark edges on this scan line. The summary uses median valid edge positions.</value></data>
+  <data name="归一化信号" xml:space="preserve"><value>Normalized signal</value></data>
+  <data name="十字采样线明细" xml:space="preserve"><value>Cross scan lines</value></data>
   <data name="校正亮度 Y (cd/m²)" xml:space="preserve"><value>Calibrated Y (cd/m²)</value></data>
   <data name="灰度（归一化）" xml:space="preserve"><value>Gray (normalized)</value></data>
   <data name="G 通道（归一化）" xml:space="preserve"><value>Green (normalized)</value></data>

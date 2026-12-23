@@ -190,6 +190,7 @@
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/PointProfileReview.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/TrailingWidthProfileWindow.xaml",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/TrailingWidthProfileWindow.xaml.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/DisplayCurveReview.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MeasurementCurveWindow.xaml",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MeasurementCurveWindow.xaml.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalTrailingWidthNode.cs",

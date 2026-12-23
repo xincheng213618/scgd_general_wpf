@@ -735,6 +735,14 @@ public sealed partial class DisplayMetrologyProvider
         }
     }
 
+    internal static (double[] Samples, double Threshold) ReadCrossProfile(AlgorithmImageBuffer line, int channel,
+        RgbCrossRegistrationParameters parameters, CancellationToken token)
+    {
+        double[] samples = Array.ConvertAll(ReadSignal(line, channel, parameters.DecodeExponent, token), v => (double)v);
+        double low = CrossProfileMedian((double[])samples.Clone(), !line.Format.IsFloatingPoint(), token);
+        return (samples, low + (samples.Max() - low) * parameters.TargetThreshold);
+    }
+
     private static double CrossProfileMedian(double[] values, bool integerSignal, CancellationToken token)
     {
         int middle = values.Length / 2;

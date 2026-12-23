@@ -41,8 +41,8 @@
     "relativePath": "algorithms.rgb-cross.html",
     "markdownRelativePath": "algorithms.rgb-cross.md",
     "onlineUrl": "https://xincheng213618.github.io/scgd_general_wpf/04-api-reference/algorithms/detectors/rgb-cross#algorithm-principles",
-    "sourceSha256": "da85b1f1c3326477c53bc603e565436e076d7dfd21adcaf47d53ee1855b3d836",
-    "markdownSha256": "fe41233455ffff551edae193feec5b91e51b7132d405536987ec535a02aef14c"
+    "sourceSha256": "b36394a3a58d6ee48606eb0bff740497ca695137d9c75097df6580cddf8d919a",
+    "markdownSha256": "48b11743e79061bda97bb72ad42456b3e0ea3173a623f18e064d0334a90b4088"
   },
   {
     "id": "algorithms.white-frame-chromatic-aberration",
@@ -50,8 +50,8 @@
     "relativePath": "algorithms.white-frame-chromatic-aberration.html",
     "markdownRelativePath": "algorithms.white-frame-chromatic-aberration.md",
     "onlineUrl": "https://xincheng213618.github.io/scgd_general_wpf/04-api-reference/algorithms/detectors/white-frame-chromatic-aberration#algorithm-principles",
-    "sourceSha256": "deadaf99d3de3120fd681a37cc3206d3b0779839fcba34c96b1cf442205e2fa1",
-    "markdownSha256": "8e162b5dd86ca9a664c37279501bc68697ee0970b52e52cacb94c3d21297c75e"
+    "sourceSha256": "1a372fbec317f300b4c41576b4896171fdeeb4ba9c16107b1e88c4a7318acd7e",
+    "markdownSha256": "23f76f04cf9d35d5833b0ae5e494a2770a527e3bd30445571ba3da6ea92b5697"
   },
   {
     "id": "algorithms.find-cross",

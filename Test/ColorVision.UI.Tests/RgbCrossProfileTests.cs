@@ -167,6 +167,19 @@ public sealed class RgbCrossProfileTests
         var profiles = result.GetArtifact<AlgorithmTableArtifact>("RGB-cross-profile-quality")!.Rows;
         Assert.Contains(profiles, row => row["status"].GetString() == "valid");
         Assert.Contains(profiles, row => row["status"].GetString() == "low_contrast");
+        var red = profiles.First(row => row["channel"].GetString() == "R" && row["arm"].GetString() == "vertical" && row["status"].GetString() == "valid");
+        int start = measurement["roiX_px"].GetInt32(), length = measurement["roiWidth_px"].GetInt32();
+        int offsetInData = red["samplePosition_px"].GetInt32() * stride + start * format.BytesPerPixel();
+        int size = length * format.BytesPerPixel();
+        using var strip = new AlgorithmImageBuffer(length, 1, size, format, data.AsSpan(offsetInData, size).ToArray());
+        var (line, level) = DisplayMetrologyProvider.ReadCrossProfile(strip, 2, new() { DecodeExponent = exponent }, default);
+        Assert.Equal((float)Math.Pow(.8, exponent), line.Max(), 6);
+        foreach (string key in new[] { "firstEdge_px", "lastEdge_px" })
+        {
+            double position = red[key].GetDouble() - start;
+            int x = (int)Math.Floor(position);
+            Assert.Equal(level, line[x] + (position - x) * (line[x + 1] - line[x]), 10);
+        }
         foreach (var row in profiles)
         {
             Assert.Equal(9, row.Count);

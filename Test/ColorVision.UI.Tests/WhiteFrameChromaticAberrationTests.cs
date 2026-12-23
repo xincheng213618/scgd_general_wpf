@@ -52,6 +52,22 @@ public sealed class WhiteFrameChromaticAberrationTests
     }
 
     [Fact]
+    public async Task BandReviewPreservesRgbOrderAndTheAppliedLeakageCorrection()
+    {
+        using var frame = DrawFrame(false);
+        var parameters = new WhiteFrameChromaticAberrationParameters { BlueIntoRed = .1 };
+        using var result = await Run(frame, parameters);
+        var measurement = Read(result);
+        int height = measurement.SampleBottom - measurement.SampleTop + 1;
+        var data = frame.Data.Slice(measurement.SampleTop * frame.Stride, height * frame.Stride).ToArray();
+        using var band = new AlgorithmImageBuffer(frame.Width, height, frame.Stride, frame.Format, data);
+        var rgb = DisplayMetrologyProvider.ReadWhiteFrameBand(band, measurement, parameters, default);
+        Assert.Equal(Math.Round((200 + .1 * 255) / 1.1), rgb[0][49]);
+        Assert.Equal(160, rgb[1][47]);
+        Assert.Equal(120, rgb[2][45]);
+    }
+
+    [Fact]
     public async Task UncalibratedImageReturnsPixelsWithoutAngles()
     {
         using var frame = DrawFrame(true);
