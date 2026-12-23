@@ -2,12 +2,36 @@ using ColorVision.UI.Desktop.Feedback;
 using System.IO;
 using System.Net;
 using System.Net.Sockets;
+using System.Reflection;
 using System.Text;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class FeedbackReceiptTests
 {
+    [Fact]
+    public void NewFeedbackAndReceiptReportTheRunningApplicationVersion()
+    {
+        StaTest.Run(() =>
+        {
+            var window = new FeedbackWindow("Offline", null);
+            try
+            {
+                string version = Assembly.GetEntryAssembly()!.GetName().Version!.ToString();
+                const BindingFlags flags = BindingFlags.Instance | BindingFlags.NonPublic;
+                var fields = (Dictionary<string, string>)typeof(FeedbackWindow).GetMethod("CreateFields", flags)!.Invoke(window, ["Offline"])!;
+                Assert.Equal(version, fields["appVersion"]);
+
+                typeof(FeedbackWindow).GetMethod("ShowReceipt", flags)!.Invoke(window, ["offline-id", fields]);
+                Assert.Contains(version, window.ReceiptDetailsText.Text);
+            }
+            finally
+            {
+                window.Close();
+            }
+        });
+    }
+
     [Theory]
     [InlineData("""{"feedbackId":"offline-id","message":"Feedback received"}""", "offline-id")]
     [InlineData("""{"message":"Feedback received"}""", null)]

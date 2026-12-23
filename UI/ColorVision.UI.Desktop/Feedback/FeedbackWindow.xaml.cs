@@ -9,6 +9,7 @@ using System.Collections.ObjectModel;
 using System.ComponentModel;
 using System.Globalization;
 using System.IO;
+using System.Reflection;
 using System.Runtime.CompilerServices;
 using System.Text;
 using System.Windows;
@@ -531,7 +532,7 @@ namespace ColorVision.UI.Desktop.Feedback
                 ["message"] = message,
                 ["userName"] = Environment.UserName,
                 ["machineName"] = Environment.MachineName,
-                ["appVersion"] = typeof(FeedbackWindow).Assembly.GetName().Version?.ToString() ?? "",
+                ["appVersion"] = Assembly.GetEntryAssembly()?.GetName().Version?.ToString() ?? string.Empty,
                 ["machineInfo"] = $"{Environment.MachineName} / {Environment.OSVersion}",
                 ["clientSubmittedAt"] = FormatFeedbackTimestamp(DateTimeOffset.UtcNow)
             };

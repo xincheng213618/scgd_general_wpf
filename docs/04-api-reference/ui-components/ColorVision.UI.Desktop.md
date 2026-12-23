@@ -94,7 +94,9 @@ Engine 提供默认勾选的“MVS 日志”来源，沿用统一天数范围，
 
 点击“发送反馈”后匿名提交。本地 RBAC、Windows 用户名和机器名仅用于诊断信息，不构成 Web 账号归属。客户端同时提交结构化 `machineName`、`clientSubmittedAt`，日志包实际完成时才提交 `diagnosticsCollectedAt`；后续查看和下载见[反馈归属、查询与诊断附件下载](../../02-developer-guide/backend/feedback.md)。
 
-带附件时显示服务器已确认的字节，收到最终编号后才显示 100%。可点“暂停上传”和“继续上传”。关闭窗口或重启软件后，从帮助菜单打开空白反馈窗口，选择“恢复未完成的反馈”，核对后再点“继续上传”。本机续传记录通过 Windows 当前用户加密保存在 `%LocalAppData%/ColorVision/FeedbackUploads`。记录含正文、会话键、路径及 SHA-256，不复制附件，续传要求原文件仍在且内容一致。临时附件如被其他模块清理则需重新准备。“放弃续传”只移除本机记录并恢复编辑，保留附件。旧服务器回退模式不显示百分比且不支持断点。 成功回执显示可复制的反馈编号、机器、版本和附件数，便于现场向研发提供定位依据。
+带附件时显示服务器已确认的字节，收到最终编号后才显示 100%。可点“暂停上传”和“继续上传”。关闭窗口或重启软件后，从帮助菜单打开空白反馈窗口，选择“恢复未完成的反馈”，核对后再点“继续上传”。本机续传记录通过 Windows 当前用户加密保存在 `%LocalAppData%/ColorVision/FeedbackUploads`。记录含正文、会话键、路径及 SHA-256，不复制附件，续传要求原文件仍在且内容一致。临时附件如被其他模块清理则需重新准备。“放弃续传”只移除本机记录并恢复编辑，保留附件。旧服务器回退模式不显示百分比且不支持断点。
+
+成功回执显示可复制的反馈编号、机器、版本和附件数。新反馈的 `appVersion` 和回执版本均取自正在运行的主程序入口程序集，续传沿用首次提交的值。旧客户端可能上报 `ColorVision.UI.Desktop` 的版本，可在诊断包的 `SystemInfo.txt` 中查看 `Application` 下的 `Version` 核对主程序版本。
 
 默认选中的配置收集器把当前 `ConfigHandler.ConfigFilePath` 读取为 JSON，在反馈 ZIP 中写为 `Config/ColorVisionConfig.json`。“流程前后处理配置”同时收集 `PreProcessConfig.json`、`PostProcessConfig.json`；加载 ProjectARVRPro 后，“ARVRPro 流程配置”按项目实际配置目录收集 `ProjectARVRProProcessGroups.json`，保留流程组、切图等待、相机覆盖参数与 Recipe。配置始终采集当前已保存文件，不受日志天数或文件修改时间限制，也不扫描历史备份、其他项目、认证文件或整个配置目录。
 
