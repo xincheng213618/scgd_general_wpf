@@ -404,11 +404,13 @@ public sealed class AlgorithmSideDataFilesTests
 
                 LuminousAreaPoint[] corners = [new(10, 20), new(210, 20), new(210, 120), new(10, 120)];
                 string[] cornerNames = ["LT", "RT", "RB", "LB"];
+                // A saved centre chord crosses the tilted sides well before their tips.
+                // Replaying it must not substitute today's detected corner pair.
                 FovBoundaryGeometry boundary = new()
                 {
-                    Center = new(110, 70), Left = new(35, 70), Right = new(185, 70), Top = new(110, 35), Bottom = new(110, 105),
-                    DiagonalPoints = corners,
-                    Contour = [corners[0], new(110, 35), corners[1], new(185, 70), corners[2], new(110, 105), corners[3], new(35, 70)]
+                    Center = new(110, 70), Left = new(35, 70), Right = new(185, 70), Top = new(110, 20), Bottom = new(110, 120),
+                    DiagonalPoints = [corners[0], new(170, 40), corners[2], new(50, 100)],
+                    Contour = [corners[0], new(160, 20), corners[2], new(60, 120)]
                 };
                 string sidePath = Path.Combine(files.RootDirectory, "fov-measurement.json");
                 File.WriteAllText(sidePath, """{"result":{"D_Fov":26.125,"H_Fov":24.375,"V_FOV":10.625,"clolorVisionH_Fov":24.25,"clolorVisionV_Fov":9.75,"leftDownToRightUp":26,"leftUpToRightDown":26.25}}""");
@@ -467,6 +469,9 @@ public sealed class AlgorithmSideDataFilesTests
                     double scaleY = 96 / bitmap.DpiY;
                     Assert.Equal((curved ? boundary.Contour : corners).Select(point => new Point(point.X * scaleX, point.Y * scaleY)), outline.Attribute.Points);
                     Assert.Equal(4, overlay.OfType<DVLine>().Count());
+                    var diagonal = curved ? boundary.DiagonalPoints : corners;
+                    Assert.Contains(overlay.OfType<DVLine>(), line => line.Attribute.Points.SequenceEqual(
+                        new[] { diagonal[3], diagonal[1] }.Select(p => new Point(p.X * scaleX, p.Y * scaleY))));
                     DVCircleText[] labels = overlay.OfType<DVCircleText>().ToArray();
                     Assert.Equal(curved ? 3 : 7, labels.Length);
                     Assert.Contains(labels, label => label.Attribute.Msg == $"H {24.25:F4}°");

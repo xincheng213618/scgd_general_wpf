@@ -51,7 +51,7 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
 
         [Category("FOV")]
         [DisplayName("测量模式")]
-        [Description("默认四角模式保持原有计算；轮廓模式支持曲边、圆形、椭圆等完整填充轮廓，独立读图测量中心水平、垂直及斜向跨度，使用相同的相机角度参数。")]
+        [Description("四角模式保持原有计算。轮廓模式测量中心水平和垂直跨度，四个折角清晰时连接相对折角，否则沿两条中心斜线测量。")]
         public FovMeasurementMode MeasurementMode
         {
             get => measurementMode;
@@ -391,6 +391,12 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
         {
             FovMeasurement measurement = result.Calculation?.Measurement
                 ?? throw new InvalidOperationException("FOV result is missing a measurement.");
+            var (first, second, mode) = (measurement.Mode, result.Calculation.UsedContourCorners) switch
+            {
+                (FovMeasurementMode.FourCorners, _) => ("LB-RT", "LT-RB", "四角"),
+                (_, true) => ("轮廓折角 LB-RT", "轮廓折角 LT-RB", "轮廓（D 为两条折角连线的角度均值）"),
+                _ => ("中心斜向 /", "中心斜向 \\", "轮廓（D 为两条中心斜线的角度均值）")
+            };
             return string.Join(Environment.NewLine,
             [
                 $"HorizontalFieldOfViewAngle: {measurement.DirectionalHorizontalFovDegrees:F4}",
@@ -399,13 +405,13 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
                 string.Empty,
                 $"H_Fov{(measurement.Boundary == null ? "" : "（轮廓横向包络）")}: {measurement.HorizontalFovDegrees:F4}",
                 $"V_FOV{(measurement.Boundary == null ? "" : "（轮廓纵向包络）")}: {measurement.VerticalFovDegrees:F4}",
-                $"{(measurement.Boundary == null ? "LB-RT" : "中心斜向 /")}: {measurement.LeftDownToRightUpDegrees:F4}",
-                $"{(measurement.Boundary == null ? "LT-RB" : "中心斜向 \\")}: {measurement.LeftUpToRightDownDegrees:F4}",
+                $"{first}: {measurement.LeftDownToRightUpDegrees:F4}",
+                $"{second}: {measurement.LeftUpToRightDownDegrees:F4}",
                 string.Empty,
                 $"FovDist: {measurement.FovDist:G12}",
                 $"cameraDegrees: {measurement.CameraDegrees:G12}",
                 $"{(measurement.Mode == FovMeasurementMode.CurvedBoundary ? "最弱弧边缘对比度（参考）" : "定位可信度")}: {result.Calculation!.Detection?.Confidence?.ToString("F3") ?? "N/A"}",
-                $"测量模式: {(measurement.Mode == FovMeasurementMode.CurvedBoundary ? "轮廓（实际中心边界，D 为两条中心斜向跨度均值）" : "四角")}",
+                $"测量模式: {mode}",
                 $"边界来源: {result.Calculation!.BoundaryMode}",
                 $"耗时: {result.TotalTime} ms"
             ]);

@@ -241,7 +241,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         internal static FovBoundaryGeometry? ReadBoundary(JToken? token)
         {
             var boundary = token?.ToObject<FovBoundaryGeometry>(JsonSerializer.CreateDefault(ContourSettings));
-            return boundary != null && ValidBoundary(boundary) ? boundary : null;
+            return boundary != null && ValidBoundary(boundary, allowContourCorners: true) ? boundary : null;
         }
 
         internal static LocalLuminousAreaContourResult? ReadContour(AlgResultMasterModel? master)
@@ -262,15 +262,19 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             }
         }
 
-        private static bool ValidBoundary(FovBoundaryGeometry boundary)
+        private static bool ValidBoundary(FovBoundaryGeometry boundary, bool allowContourCorners = false)
         {
             var (x, y) = boundary.Center;
             return boundary.Contour is { Count: >= 3 } && boundary.Contour.All(IsFinite) &&
                 boundary.DiagonalPoints is { Count: 4 } d && d.All(IsFinite) &&
                 IsFinite(boundary.Center) && IsFinite(boundary.Left) && IsFinite(boundary.Right) && IsFinite(boundary.Top) && IsFinite(boundary.Bottom) &&
                 boundary.Left.X < x && x < boundary.Right.X && boundary.Top.Y < y && y < boundary.Bottom.Y &&
-                d[0].X < x && d[0].Y < y && d[1].X > x && d[1].Y < y &&
-                d[2].X > x && d[2].Y > y && d[3].X < x && d[3].Y > y;
+                // Only FOV history can contain rotated corner pairs. The upstream
+                // luminous-area result still supplies one centre ray per quadrant.
+                ((d[0].X < x && d[0].Y < y && d[1].X > x && d[1].Y < y &&
+                  d[2].X > x && d[2].Y > y && d[3].X < x && d[3].Y > y)
+                 || (allowContourCorners && LuminousAreaResultParser.TryValidateOrderedCorners(d, out _)
+                     && d.All(boundary.Contour.Contains)));
         }
 
         private static bool IsFinite(LuminousAreaPoint point) => double.IsFinite(point.X) && double.IsFinite(point.Y);

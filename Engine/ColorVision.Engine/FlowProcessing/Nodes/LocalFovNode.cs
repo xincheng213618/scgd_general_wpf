@@ -359,7 +359,7 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
         }
 
         [Category("FOV")]
-        [STNodeProperty("测量模式", "默认四角模式保持原有计算；轮廓模式独立读图，支持曲边及非四边形，测量中心水平、垂直与斜向跨度。相机角度参数不变。", true)]
+        [STNodeProperty("测量模式", "四角模式保持原有计算。轮廓模式测量中心水平和垂直跨度，四个折角清晰时连接相对折角，否则沿两条中心斜线测量。", true)]
         public FovMeasurementMode MeasurementMode
         {
             get => measurementMode;
