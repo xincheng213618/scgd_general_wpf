@@ -15,14 +15,14 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
         public static string? SpectrumWarning(double? peakAd)
         {
             if (!peakAd.HasValue)
-                return "缺少峰值 AD，无法判断光谱饱和度";
+                return EngineLocalization.Get("缺少峰值 AD，无法判断光谱饱和度");
             double percent = IpPercent(peakAd)!.Value;
             if (!double.IsFinite(percent) || percent < 0 || percent > 100)
                 throw new InvalidOperationException("光谱峰值 AD 必须在 0～65535 之间。");
             if (percent < 30)
-                return $"IP {percent:F2}% 偏低（要求 30%～95%），请增加积分时间或调整 ND 后重采";
+                return EngineLocalization.Format($"IP {percent:F2}% 偏低（要求 30%～95%），请增加积分时间或调整 ND 后重采");
             if (percent > 95)
-                return $"IP {percent:F2}% 偏高（要求 30%～95%），请降低积分时间或调整 ND 后重采";
+                return EngineLocalization.Format($"IP {percent:F2}% 偏高（要求 30%～95%），请降低积分时间或调整 ND 后重采");
             return null;
         }
 

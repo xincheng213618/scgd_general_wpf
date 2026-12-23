@@ -7675,4 +7675,68 @@ Continue investigating with the original error below.</value></data>
   <data name="未能读取 MTF 测量值，请检查结果文件。" xml:space="preserve"><value>Could not read the MTF measurements. Check the result file.</value></data>
   <data name="完整结果请在算法历史中查看。" xml:space="preserve"><value>See the algorithm history for full results.</value></data>
   <data name="仅显示前 100 项，完整结果请在算法历史中查看。" xml:space="preserve"><value>Showing the first 100 fields. See the algorithm history for full results.</value></data>
+  <data name="选择模板，自动带入原文件" xml:space="preserve"><value>Select a template to load its file</value></data>
+  <data name="从模板带入或手动选择 .dat / .json 文件" xml:space="preserve"><value>Use a template or select a .dat or .json file</value></data>
+  <data name="采集前请在设备面板确认 ND 档位。" xml:space="preserve"><value>Check the ND position on the device panel before measuring.</value></data>
+  <data name="切换模式会清空本次测量数据。" xml:space="preserve"><value>Switching modes clears this set of measurements.</value></data>
+  <data name="{0} · 测量数据" xml:space="preserve"><value>{0} · Measurements</value></data>
+  <data name="转到 {0} →" xml:space="preserve"><value>Go to {0} →</value></data>
+  <data name="请先选择校正模板或原校正文件" xml:space="preserve"><value>Select a template or an original calibration file</value></data>
+  <data name="相机取图需要选择相机和校正模板" xml:space="preserve"><value>Select a camera and calibration template to capture an image.</value></data>
+  <data name="请先选择相机。" xml:space="preserve"><value>Select a camera first.</value></data>
+  <data name="请选择光谱仪。" xml:space="preserve"><value>Select a spectrometer.</value></data>
+  <data name="选择校正模板" xml:space="preserve"><value>Select template</value></data>
+  <data name="已录入相机数值" xml:space="preserve"><value>Camera values entered</value></data>
+  <data name="为 {0} 取图或导入图像" xml:space="preserve"><value>Capture or import an image for {0}</value></data>
+  <data name="校正模板可带入原文件，也可以从本地选择文件。" xml:space="preserve"><value>Use the file from the template or select a local file.</value></data>
+  <data name="重新取图或导入将替换当前相机数值。" xml:space="preserve"><value>A new capture or import replaces these camera values.</value></data>
+  <data name="在图像上拖动绘制 POI，或应用下方的 POI 模板。" xml:space="preserve"><value>Drag on the image to draw a POI or apply a POI template below.</value></data>
+  <data name="待复核：{0}" xml:space="preserve"><value>Review required for {0}</value></data>
+  <data name="更换原文件会清空所有色块的相机数据。" xml:space="preserve"><value>Changing the file clears camera data for all samples.</value></data>
+  <data name="选择原校正文件后，即可取图或导入图像。" xml:space="preserve"><value>Select the original file before capture or import.</value></data>
+  <data name="可另存为新文件，或替换原文件并重启服务。" xml:space="preserve"><value>Save a copy or replace the original and restart services.</value></data>
+  <data name="数据已齐全，请核对后计算校正。" xml:space="preserve"><value>Review the measurements and calculate calibration.</value></data>
+  <data name="{0} 数据已齐全，可继续测量 {1}。" xml:space="preserve"><value>{0} is complete. Continue with {1}.</value></data>
+  <data name="请检查测量数据中的输入。" xml:space="preserve"><value>Check the measurement values.</value></data>
+  <data name="采集光谱、选择已有记录或直接录入光谱数值。" xml:space="preserve"><value>Acquire a spectrum, choose a record or enter the spectrum values.</value></data>
+  <data name="取图、导入图像或直接录入相机数值。" xml:space="preserve"><value>Capture or import an image, or enter the camera values.</value></data>
+  <data name="相机 · {0}" xml:space="preserve"><value>Camera · {0}</value></data>
+  <data name="光谱 · {0}" xml:space="preserve"><value>Spectrum · {0}</value></data>
+  <data name="相机 · 待绘制 POI" xml:space="preserve"><value>Draw a POI</value></data>
+  <data name="相机 · 待取图或录入" xml:space="preserve"><value>Camera · Capture or enter values</value></data>
+  <data name="光谱 · 待采集或录入" xml:space="preserve"><value>Spectrum · Acquire or enter values</value></data>
+  <data name="UserCalibration_Capture" xml:space="preserve"><value>Capture</value></data>
+  <data name="UserCalibration_Import" xml:space="preserve"><value>Import</value></data>
+  <data name="UserCalibration_Latest" xml:space="preserve"><value>Import latest</value></data>
+  <data name="UserCalibration_Recent" xml:space="preserve"><value>Recent</value></data>
+  <data name="选择相机" xml:space="preserve"><value>Select camera</value></data>
+  <data name="四色文件（a…i）" xml:space="preserve"><value>RGBW file (a…i)</value></data>
+  <data name="多色文件（Gain / pa）" xml:space="preserve"><value>Multicolor file (Gain / pa)</value></data>
+  <data name="手动值" xml:space="preserve"><value>Manual</value></data>
+  <data name="{0} · 中心 ({1}, {2}) · {3} × {4} px" xml:space="preserve"><value>{0} · Center ({1}, {2}) · {3} × {4} px</value></data>
+  <data name="尚未绘制" xml:space="preserve"><value>Not drawn</value></data>
+  <data name="IP {0:F2}% · 合格" xml:space="preserve"><value>IP {0:F2}% · In range</value></data>
+  <data name="IP {0:F2}% · 待复核" xml:space="preserve"><value>IP {0:F2}% · Review</value></data>
+  <data name="IP 未知" xml:space="preserve"><value>IP unknown</value></data>
+  <data name="缺少峰值 AD，无法判断光谱饱和度" xml:space="preserve"><value>Peak AD unavailable. Check spectrum saturation.</value></data>
+  <data name="IP {0:F2}% 偏低（要求 30%～95%），请增加积分时间或调整 ND 后重采" xml:space="preserve"><value>IP {0:F2}% is below 30%. Increase integration time or adjust ND and measure again.</value></data>
+  <data name="IP {0:F2}% 偏高（要求 30%～95%），请降低积分时间或调整 ND 后重采" xml:space="preserve"><value>IP {0:F2}% exceeds 95%. Reduce integration time or adjust ND and measure again.</value></data>
+  <data name="相机 · 检查输入" xml:space="preserve"><value>Check camera</value></data>
+  <data name="相机 · 待取图" xml:space="preserve"><value>No image</value></data>
+  <data name="相机 · 手动" xml:space="preserve"><value>Camera · Manual</value></data>
+  <data name="相机 Y  {0:G6}" xml:space="preserve"><value>Camera Y  {0:G6}</value></data>
+  <data name="光谱 · 检查输入" xml:space="preserve"><value>Check spectrum</value></data>
+  <data name="光谱 · 待采集" xml:space="preserve"><value>No spectrum</value></data>
+  <data name="光谱 · 手动" xml:space="preserve"><value>Spectrum · Manual</value></data>
+  <data name="光谱 · 待复核" xml:space="preserve"><value>Review spectrum</value></data>
+  <data name="光谱 Y  {0:G6}" xml:space="preserve"><value>Spectrum Y  {0:G6}</value></data>
+  <data name="选择已有光谱…" xml:space="preserve"><value>Spectrum history…</value></data>
+  <data name="手动绘制" xml:space="preserve"><value>Draw manually</value></data>
+  <data name="相机图像与 POI" xml:space="preserve"><value>Camera image and POI</value></data>
+  <data name="相机取图或导入图像" xml:space="preserve"><value>Capture or import an image</value></data>
+  <data name="上次区域 · ({0}, {1}) · {2} × {3} px" xml:space="preserve"><value>Last POI · ({0}, {1}) · {2} × {3} px</value></data>
+  <data name="已用上次的 POI 重新测量，请核对位置。" xml:space="preserve"><value>Measured the new image at the previous POI. Check its position.</value></data>
+  <data name="上次区域与当前图像不匹配，请重新绘制 POI。" xml:space="preserve"><value>The last region does not fit this image. Draw a new POI.</value></data>
+  <data name="取图或导入后自动应用 POI 模板“{0}”。" xml:space="preserve"><value>POI template “{0}” will be applied on capture or import.</value></data>
+  <data name="图像尺寸相同时将自动使用上次的 POI。" xml:space="preserve"><value>The last POI will be reused if the image dimensions match.</value></data>
 </root>

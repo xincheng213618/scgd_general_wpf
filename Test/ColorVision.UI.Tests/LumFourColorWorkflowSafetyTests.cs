@@ -7,6 +7,7 @@ using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.PhyCameras.Calibration;
 using ColorVision.Engine.Services.POI;
+using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.POI;
 using System.IO;
 using ColorVision.FileIO;
@@ -18,6 +19,49 @@ namespace ColorVision.UI.Tests;
 
 public sealed class LumFourColorWorkflowSafetyTests
 {
+    [Fact]
+    public void SavedCalibrationChoicesSurviveSerializationAndNeverSelectAReplacementByNameOrIndex()
+    {
+        WpfTestHost.Invoke(() =>
+        {
+            var calibration = new TemplateModel<CalibrationParam>("ND10", new CalibrationParam { Id = 18 });
+            var poi = new TemplateModel<PoiParam>("Center", new PoiParam { Id = -8 });
+            var settings = new LumFourColorPoiOptions
+            {
+                UseRectangle = true,
+                LastSelection = new("Camera1", "Physical1", "SP100", CalibrationTemplateChoice.From(calibration),
+                    "example.dat", CalibrationTemplateChoice.From(poi)),
+            };
+            var restored = JObject.FromObject(settings).ToObject<LumFourColorPoiOptions>()!;
+            Assert.Equal(settings.LastSelection, restored.LastSelection);
+            Assert.True(restored.UseRectangle);
+            var replacement = new TemplateModel<PoiParam>("Center", new PoiParam { Id = 8 });
+            var choice = restored.LastSelection!.PoiTemplate!;
+            Assert.Same(poi, choice.Find(new[] { replacement, poi }));
+            Assert.Null(choice.Find(new[] { replacement }));
+            poi.Key = "Corner";
+            Assert.Null(choice.Find(new[] { poi }));
+        });
+    }
+
+    [Fact]
+    public void ManualPoiReuseRequiresSameCameraSourceAndImageSize()
+    {
+        var settings = new LumFourColorPoiOptions
+        {
+            LastRegion = new("Camera1", "Physical1", "original.dat", 640, 480, new(320, 240, 40, 40, PoiMeasurementShape.Circle))
+        };
+        var region = JObject.FromObject(settings).ToObject<LumFourColorPoiOptions>()!.LastRegion!;
+        Assert.Equal(settings.LastRegion, region);
+        Assert.True(region.Matches("Camera1", "Physical1", "original.dat"));
+        Assert.False(region.Matches("Camera2", "Physical1", "original.dat"));
+        Assert.False(region.Matches("Camera1", "Physical2", "original.dat"));
+        Assert.False(region.Matches("Camera1", "Physical1", "other.dat"));
+        Assert.True(region.Fits(640, 480));
+        Assert.False(region.Fits(1280, 960));
+        Assert.False((region with { Point = region.Point with { X = 0 } }).Fits(640, 480));
+    }
+
     [Theory]
     [InlineData(29.9, true)]
     [InlineData(30, false)]
@@ -54,6 +98,30 @@ public sealed class LumFourColorWorkflowSafetyTests
         sample.SetSpectrumMeasurement(LumFourColorSpectrumCapture.FromMeasurement(source with { CapturedAt = default }));
         Assert.Null(sample.SpectrumCapturedAt);
         Assert.Contains(sample.GetWarnings("source"), warning => warning.Contains("采集时间", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public void SampleOverviewDistinguishesReviewFromMissingOrManuallyEditedMeasurements()
+    {
+        var sample = new LumFourColorCalibrationSample(LumFourColorCorrectionTarget.Red);
+        string noImage = sample.CameraState;
+        sample.SetFrame(Frame("source"), null!);
+        Assert.NotEqual(noImage, sample.CameraState);
+        Assert.Contains("POI", sample.CameraState);
+
+        FillSample(sample, "source", 42);
+        Assert.Contains("Y", sample.CameraState);
+        Assert.Contains("Y", sample.SpectrumState);
+        foreach (var capture in new[] { Spectrum(1) with { PeakAd = 64000 }, Spectrum(2) with { PeakAd = null }, Spectrum(3) with { CapturedAt = default } })
+        {
+            sample.SetSpectrumMeasurement(capture);
+            Assert.True(sample.IsComplete);
+            Assert.Equal(EngineLocalization.Get("光谱 · 待复核"), sample.SpectrumState);
+            sample.ReferenceYInput = "7";
+            Assert.Equal(EngineLocalization.Get("光谱 · 手动"), sample.SpectrumState);
+            sample.RestoreReference();
+            Assert.Equal(EngineLocalization.Get("光谱 · 待复核"), sample.SpectrumState);
+        }
     }
 
     [Fact]

@@ -5,11 +5,13 @@ using ColorVision.Engine.FlowProcessing;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.PhyCameras.Group;
+using ColorVision.Engine.Services.POI;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.POI;
 using ColorVision.Themes;
 using Microsoft.Win32;
 using System;
+using System.Collections.Generic;
 using System.ComponentModel;
 using System.IO;
 using System.Linq;
@@ -35,8 +37,11 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
         private bool replacing;
 
         private LumFourColorCalibrationSample? SelectedSample => SampleList.SelectedItem as LumFourColorCalibrationSample;
+        private LumFourColorCalibrationSample? NextIncomplete => session.Samples.FirstOrDefault(item => item != SelectedSample && !item.IsComplete);
 
-        public LumFourColorCalibrationWorkflowWindow(string? sourcePath = null)
+        public LumFourColorCalibrationWorkflowWindow(string? sourcePath = null) : this(sourcePath, null) { }
+
+        private LumFourColorCalibrationWorkflowWindow(string? sourcePath, DeviceCamera? camera)
         {
             var devices = ServiceManager.GetInstance().DeviceServices;
             var cameras = devices.OfType<DeviceCamera>().ToList();
@@ -48,16 +53,60 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
             poiEditor = new LumFourColorPoiEditor(CieImageView, poiOptions, message => StatusText.Text = message);
             poiEditor.TemplateRequested += OpenPoiTemplates;
             poiEditor.DrawRequested += ChoosePoiShape;
+            poiEditor.ManualPoiChanged += RememberManualPoi;
             PoiTemplateCombo.ItemsSource = TemplatePoi.Params;
             PoiShapeCombo.SelectedIndex = poiOptions.UseRectangle ? 1 : 0;
             this.ApplyCaption();
-            SourcePathBox.Text = sourcePath ?? string.Empty;
             SampleList.ItemsSource = session.Samples;
+            SetMode(LumFourColorCorrectionMode.SinglePoint);
             CameraCombo.ItemsSource = cameras;
             SpectrumCombo.ItemsSource = spectrums;
-            CameraCombo.SelectedIndex = CameraCombo.Items.Count == 1 ? 0 : -1;
-            SpectrumCombo.SelectedIndex = SpectrumCombo.Items.Count == 1 ? 0 : -1;
-            SetMode(LumFourColorCorrectionMode.MatlabRgbw);
+            var last = poiOptions.LastSelection;
+            if (camera != null) SelectCamera(camera);
+            else CameraCombo.SelectedItem = InitialDevice(cameras, item => !string.IsNullOrWhiteSpace(last?.CameraCode) &&
+                item.Config.Code == last.CameraCode && item.Config.CameraCode == last.PhysicalCameraCode);
+            SpectrumCombo.SelectedItem = InitialDevice(spectrums, item => !string.IsNullOrWhiteSpace(last?.SpectrumCode) && item.Config.Code == last.SpectrumCode);
+            RestoreSelection(sourcePath);
+        }
+
+        private static T? InitialDevice<T>(List<T> devices, Func<T, bool> matches) where T : DeviceService
+        {
+            if (devices.Count == 1) return devices[0];
+            var candidates = devices.Where(matches).Take(2).ToArray();
+            return candidates.Length == 1 ? candidates[0] : null;
+        }
+
+        private DeviceCamera? SelectedCamera => CameraCombo.SelectedItem as DeviceCamera;
+
+        private void RestoreSelection(string? sourcePath)
+        {
+            var last = poiOptions.LastSelection;
+            var camera = SelectedCamera?.Config;
+            if (last != null && last.CameraCode == camera?.Code && last.PhysicalCameraCode == camera?.CameraCode)
+            {
+                PoiTemplateCombo.SelectedItem = last.PoiTemplate?.Find(TemplatePoi.Params);
+                if (string.IsNullOrWhiteSpace(sourcePath))
+                {
+                    CalibrationCombo.SelectedItem = last.Calibration?.Find(CalibrationCombo.Items.OfType<TemplateModel<CalibrationParam>>());
+                    // A template owns its current file. Never fall back to a previous template's path.
+                    if (last.Calibration == null || CalibrationCombo.SelectedItem != null) sourcePath = last.ManualSource;
+                }
+            }
+            if (!string.IsNullOrWhiteSpace(sourcePath))
+            {
+                sourceFromTemplate = false;
+                SourcePathBox.Text = sourcePath;
+            }
+            RefreshActions();
+        }
+
+        private void SaveSelection()
+        {
+            var camera = SelectedCamera?.Config;
+            poiOptions.LastSelection = new(camera?.Code, camera?.CameraCode, (SpectrumCombo.SelectedItem as DeviceSpectrum)?.Config.Code,
+                CalibrationTemplateChoice.From(CalibrationCombo.SelectedItem), sourceFromTemplate ? null : sourceSnapshot?.Path,
+                CalibrationTemplateChoice.From(PoiTemplateCombo.SelectedItem));
+            ConfigService.Instance?.Save<LumFourColorPoiOptions>();
         }
 
         public static void ShowWindow(string? sourcePath = null, DeviceCamera? camera = null)
@@ -80,12 +129,11 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
             }
 
             Window? owner = Application.Current.GetActiveWindow();
-            LumFourColorCalibrationWorkflowWindow window = new(sourcePath)
+            LumFourColorCalibrationWorkflowWindow window = new(sourcePath, camera)
             {
                 Owner = owner,
                 WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner,
             };
-            if (camera != null) window.SelectCamera(camera);
             window.Show();
         }
 
@@ -113,11 +161,26 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
 
         private void SourcePathBox_TextChanged(object sender, TextChangedEventArgs e) => ReloadSource();
 
+        private ComboBox? SetupSelector => CameraCombo.HasItems && CameraCombo.SelectedItem == null ? CameraCombo
+            : CalibrationCombo.HasItems && CalibrationCombo.SelectedItem == null ? CalibrationCombo : null;
+
+        private void Setup_Click(object sender, RoutedEventArgs e)
+        {
+            if (busy) return;
+            if (SetupSelector is { } selector)
+            {
+                selector.Focus();
+                selector.IsDropDownOpen = true;
+            }
+            else BrowseSource_Click(sender, e);
+        }
+
         private void ReloadSource()
         {
             if (SourceStateText == null)
                 return;
             CancelDrawMode();
+            StatusText.Text = "";
             InvalidateCalculation();
             sourceSnapshot = null;
             foreach (var sample in session.Samples)
@@ -129,15 +192,15 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
                 else
                 {
                     sourceSnapshot = LumFourColorSourceSnapshot.Load(SourcePathBox.Text.Trim());
-                    SourceStateText.Text = LocalizedText.Format($"已读取{sourceSnapshot.CalibrationFile.FormatDescription}");
+                    SourceStateText.Text = LocalizedText.Format($"已读取{LocalizedText.Get(sourceSnapshot.CalibrationFile.FormatDescription)}");
                 }
             }
             catch (Exception ex)
             {
                 SourceStateText.Text = ex.Message;
             }
+            SourceStateText.SetResourceReference(ForegroundProperty, sourceSnapshot == null ? "CV.Status.Error" : "UpdateDialog.TextSecondary");
             RefreshSelectedSample();
-            RefreshActions();
         }
 
         private void CorrectionMode_Checked(object sender, RoutedEventArgs e)
@@ -167,11 +230,13 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
                 return;
             if (sourceFromTemplate) SourcePathBox.Text = string.Empty;
             sourceFromTemplate = false;
+            RecentToggle.IsChecked = false;
             RecentImagesCombo.ItemsSource = null;
             DeviceCamera? camera = CameraCombo.SelectedItem as DeviceCamera;
             CalibrationCombo.ItemsSource = camera?.PhyCamera?.CalibrationParams;
-            // A template must be selected deliberately; the first item may belong to a different calibration group.
+            // Never substitute the first template: it may belong to another calibration group.
             CalibrationCombo.SelectedIndex = -1;
+            PoiTemplateCombo.SelectedIndex = -1;
             ClearCameraSamples();
         }
 
@@ -187,7 +252,6 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
                     sourceFromTemplate = true;
                     if (string.Equals(SourcePathBox.Text, path, StringComparison.OrdinalIgnoreCase)) ReloadSource();
                     else SourcePathBox.Text = path;
-                    if (sourceSnapshot != null) SourceStateText.Text = $"{sourceSnapshot.CalibrationFile.FormatDescription} · {template.Key}";
                 }
                 else
                 {
@@ -265,7 +329,31 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
             PoiTemplateCombo.IsDropDownOpen = true;
         }
 
-        private void PoiTemplateCombo_SelectionChanged(object sender, SelectionChangedEventArgs e) => RefreshActions();
+        private LumFourColorRegion? PreviousRegion =>
+            session.IsSinglePoint && sourceSnapshot != null && PoiTemplateCombo.SelectedItem == null &&
+            poiOptions.LastRegion is { } region && region.Matches(SelectedCamera?.Config.Code, SelectedCamera?.Config.CameraCode, sourceSnapshot.Path)
+                ? region : null;
+
+        private void RememberManualPoi(PoiMeasurementPoint? point)
+        {
+            if (!session.IsSinglePoint || PoiTemplateCombo.SelectedItem != null || sourceSnapshot == null || SelectedSample?.Frame is not { } frame) return;
+            var camera = SelectedCamera?.Config;
+            poiOptions.LastRegion = point == null ? null : new(camera?.Code, camera?.CameraCode, sourceSnapshot.Path, frame.Width, frame.Height, point.Value);
+            RefreshActions();
+        }
+
+        private void PoiTemplateCombo_SelectionChanged(object sender, SelectionChangedEventArgs e)
+        {
+            if (PoiTemplateCombo.SelectedItem != null) poiOptions.LastRegion = null;
+            RefreshActions();
+        }
+
+        private void ForgetPoi_Click(object sender, RoutedEventArgs e)
+        {
+            poiOptions.LastRegion = null;
+            PoiTemplateCombo.SelectedIndex = -1;
+            RefreshActions();
+        }
 
         private void ChoosePoiShape(bool useRectangle)
         {
@@ -286,7 +374,20 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
 
         private async Task ApplySelectedPoiTemplateAsync()
         {
-            if (PoiTemplateCombo.SelectedItem is not TemplateModel<PoiParam> selected) { BeginDrawMode(); return; }
+            if (PoiTemplateCombo.SelectedItem is not TemplateModel<PoiParam> selected)
+            {
+                if (PreviousRegion is { } region && SelectedSample?.Frame is { } frame)
+                {
+                    if (!region.Fits(frame.Width, frame.Height))
+                    {
+                        StatusText.Text = LocalizedText.Get("上次区域与当前图像不匹配，请重新绘制 POI。");
+                        return;
+                    }
+                    poiEditor!.ApplyPoint(region.Point);
+                    StatusText.Text = LocalizedText.Get("已用上次的 POI 重新测量，请核对位置。");
+                }
+                return;
+            }
             poiEditor!.ClearPoi();
             PoiParam source = selected.Value;
             var points = source.Id > 0 ? await Task.Run(() => (source.Storage ?? PoiTemplateStorage.Default).ReadPoints(source.Id)) : source.PoiPoints.ToList();
@@ -300,6 +401,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
         private void SampleList_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             CancelDrawMode();
+            StatusText.Text = "";
             RefreshSelectedSample();
             if (!busy && SelectedSample is { HasImage: true, HasCameraMeasurement: false }) BeginDrawMode();
         }
@@ -378,6 +480,12 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
         }
 
         private void RecentImages_SelectionChanged(object sender, SelectionChangedEventArgs e) => RefreshActions();
+
+        private async void RecentToggle_Checked(object sender, RoutedEventArgs e)
+        {
+            if (!RecentImagesCombo.HasItems) await RefreshRecentImagesAsync();
+        }
+
         private async void RefreshRecentImages_Click(object sender, RoutedEventArgs e) => await RefreshRecentImagesAsync();
 
         internal async Task RefreshRecentImagesAsync()
@@ -523,13 +631,13 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
                 }
                 sourceSnapshot.EnsureUnchanged();
                 correctedConfig = session.Calculate(sourceSnapshot.Config);
-                RefreshActions();
                 StatusText.Text = LocalizedText.Get("计算完成");
             }
             catch (Exception ex)
             {
                 ShowError(ex.Message);
             }
+            finally { RefreshActions(); }
         }
 
         private void SaveAs_Click(object sender, RoutedEventArgs e)
@@ -597,8 +705,9 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
             LumFourColorCalibrationSample? sample = SelectedSample;
             MeasurementPanel.DataContext = sample;
             poiEditor?.ShowSample(sample);
-            CurrentTargetText.Text = sample == null ? LocalizedText.Get("相机图像") : LocalizedText.Format($"{sample.Name} · 相机图像与 POI");
-            CameraQualityText.Text = sample?.Frame == null ? "" :
+            CurrentTargetText.Text = sample == null || session.IsSinglePoint ? LocalizedText.Get("相机图像与 POI") : LocalizedText.Format($"{sample.Name} · 相机图像与 POI");
+            MeasurementTitle.Text = sample == null || session.IsSinglePoint ? LocalizedText.Get("测量数据") : LocalizedText.Format($"{sample.Name} · 测量数据");
+            CameraRecordQuality.Text = CameraQualityText.Text = sample?.Frame == null ? "" :
                 sample.Frame.CalibrationHash == null ? LocalizedText.Get("模板待核对：导入图像未记录所用校正文件的内容指纹。") :
                 sample.Frame.CalibrationHash == sourceSnapshot?.Hash ? LocalizedText.Get("图像所用色度校正文件与原文件一致。") : LocalizedText.Get("模板不一致：当前图像使用了另一份色度校正文件。");
             EmptyImagePanel.Visibility = sample?.HasImage == true ? Visibility.Collapsed : Visibility.Visible;
@@ -616,6 +725,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
             CaptureCameraButton.IsEnabled = !busy && sourceSnapshot != null && sample != null && CameraCombo.SelectedItem != null && CalibrationCombo.SelectedItem != null;
             LoadCieButton.IsEnabled = !busy && sourceSnapshot != null && sample != null;
             bool canReadRecent = !busy && CameraCombo.SelectedItem != null;
+            RecentToggle.IsEnabled = canReadRecent;
             RecentImagesCombo.IsEnabled = canReadRecent;
             RefreshRecentImagesButton.IsEnabled = canReadRecent;
             LoadLatestImageButton.IsEnabled = canReadRecent && sourceSnapshot != null && sample != null;
@@ -626,12 +736,96 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
             ReferenceInputsPanel.IsEnabled = !busy && sample != null;
             CameraInputsPanel.IsEnabled = !busy && sample != null;
             ApplyPoiTemplateButton.IsEnabled = !busy && sample?.HasImage == true && PoiTemplateCombo.SelectedItem != null;
-            NextSampleButton.IsEnabled = !busy && session.Samples.Any(item => item != sample && !item.IsComplete);
+            var previousRegion = PreviousRegion;
+            PoiPlaceholder.Visibility = PoiTemplateCombo.SelectedItem == null ? Visibility.Visible : Visibility.Collapsed;
+            PoiPlaceholder.Text = previousRegion == null ? LocalizedText.Get("手动绘制") :
+                LocalizedText.Format($"上次区域 · ({previousRegion.Point.X}, {previousRegion.Point.Y}) · {previousRegion.Point.Width} × {previousRegion.Point.Height} px");
+            ForgetPoiButton.Visibility = previousRegion != null || PoiTemplateCombo.SelectedItem != null ? Visibility.Visible : Visibility.Collapsed;
+            ForgetPoiButton.IsEnabled = !busy;
+            var next = NextIncomplete;
+            NextSampleButton.Visibility = next == null ? Visibility.Collapsed : Visibility.Visible;
+            NextSampleButton.IsEnabled = !busy && next != null;
+            NextSampleButton.Content = next == null ? "" : LocalizedText.Format($"转到 {next.Name} →");
             CalculateButton.IsEnabled = !busy && session.IsComplete && sourceSnapshot != null;
             SaveButton.IsEnabled = !busy && correctedConfig != null;
             ReplaceButton.IsEnabled = !busy && correctedConfig != null;
             int complete = session.Samples.Count(item => item.IsComplete);
             ProgressText.Text = LocalizedText.Format($"已完成 {complete} / {session.Samples.Count}");
+            if (sample != null) RefreshGuidance(sample, next);
+        }
+
+        private void RefreshGuidance(LumFourColorCalibrationSample sample, LumFourColorCalibrationSample? next)
+        {
+            bool hasSource = sourceSnapshot != null;
+            bool needsTemplate = CameraCombo.SelectedItem == null || CalibrationCombo.SelectedItem == null;
+            string chooseFile = LocalizedText.Get("请先选择校正模板或原校正文件");
+            string chooseTemplate = LocalizedText.Get("相机取图需要选择相机和校正模板");
+            CaptureCameraButton.ToolTip = !hasSource ? chooseFile : needsTemplate ? chooseTemplate : null;
+            LoadCieButton.ToolTip = hasSource ? "CVRAW / CVCIE" : chooseFile;
+            LoadLatestImageButton.ToolTip = !hasSource ? chooseFile : CameraCombo.SelectedItem == null ? LocalizedText.Get("请先选择相机。") : null;
+            CaptureSpectrumButton.ToolTip = SelectSpectrumButton.ToolTip = SpectrumCombo.SelectedItem == null ? LocalizedText.Get("请选择光谱仪。") : null;
+            SetupButton.Visibility = hasSource ? Visibility.Collapsed : Visibility.Visible;
+            SetupButton.IsEnabled = !busy;
+            var selector = SetupSelector;
+            SetupButton.Content = LocalizedText.Get(selector == CameraCombo ? "选择相机" : selector == CalibrationCombo ? "选择校正模板" : "选择文件");
+            EmptyTitle.Text = !hasSource ? chooseFile : sample.HasCameraMeasurement ? LocalizedText.Get("已录入相机数值")
+                : session.IsSinglePoint ? LocalizedText.Get("相机取图或导入图像") : LocalizedText.Format($"为 {sample.Name} 取图或导入图像");
+            EmptyHint.Text = !hasSource && SourceStateText.Text.Length > 0 ? SourceStateText.Text
+                : !hasSource ? LocalizedText.Get("校正模板可带入原文件，也可以从本地选择文件。")
+                : sample.HasCameraMeasurement ? LocalizedText.Get("重新取图或导入将替换当前相机数值。")
+                : PoiTemplateCombo.SelectedItem is TemplateModel<PoiParam> selected ? LocalizedText.Format($"取图或导入后自动应用 POI 模板“{selected.Key}”。")
+                : PreviousRegion != null ? LocalizedText.Get("图像尺寸相同时将自动使用上次的 POI。")
+                : LocalizedText.Get("在图像上拖动绘制 POI，或应用下方的 POI 模板。");
+
+            RefreshMeasurementSummary(sample);
+            // Use the same review conditions as Calculate, only for finished samples.
+            string[] pending = sourceSnapshot == null || correctedConfig != null ? [] : session.Samples
+                .Where(item => item.IsComplete && item.GetWarnings(sourceSnapshot.Hash).Count != 0)
+                .Select(item => item.Name).ToArray();
+            ReviewText.Visibility = pending.Length == 0 || busy ? Visibility.Collapsed : Visibility.Visible;
+            ReviewText.Text = LocalizedText.Format($"待复核：{string.Join(" / ", pending)}");
+            GuidanceText.Visibility = busy ? Visibility.Collapsed : Visibility.Visible;
+            GuidanceText.Text = GetNextStep(sample, next);
+            CalculateButton.ToolTip = CalculateButton.IsEnabled ? null : !hasSource ? chooseFile : GuidanceText.Text;
+        }
+
+        private string GetNextStep(LumFourColorCalibrationSample sample, LumFourColorCalibrationSample? next)
+        {
+            if (sourceSnapshot == null)
+                return session.Samples.Any(item => item.IsCameraEdited)
+                    ? LocalizedText.Get("更换原文件会清空所有色块的相机数据。")
+                    : LocalizedText.Get("选择原校正文件后，即可取图或导入图像。");
+            if (correctedConfig != null) return LocalizedText.Get("可另存为新文件，或替换原文件并重启服务。");
+            if (session.IsComplete) return LocalizedText.Get("数据已齐全，请核对后计算校正。");
+            if (sample.IsComplete && next != null) return LocalizedText.Format($"{sample.Name} 数据已齐全，可继续测量 {next.Name}。");
+            if (sample.CameraInputError.Length > 0 || sample.ReferenceInputError.Length > 0) return LocalizedText.Get("请检查测量数据中的输入。");
+            if (sample.HasCameraMeasurement) return LocalizedText.Get("采集光谱、选择已有记录或直接录入光谱数值。");
+            return sample.HasImage ? LocalizedText.Get("在图像上拖动绘制 POI，或应用下方的 POI 模板。")
+                : LocalizedText.Get("取图、导入图像或直接录入相机数值。");
+        }
+
+        private void RefreshMeasurementSummary(LumFourColorCalibrationSample sample)
+        {
+            CameraSummary.Text = sample.IsCameraEdited ? LocalizedText.Format($"相机 · {sample.CameraQuality}")
+                : sample.HasCameraMeasurement ? sample.PoiDescription
+                : LocalizedText.Get(sample.HasImage ? "相机 · 待绘制 POI" : "相机 · 待取图或录入");
+            CameraSummary.SetResourceReference(ForegroundProperty, sample.CameraInputError.Length > 0 ? "CV.Status.Error" : "UpdateDialog.TextSecondary");
+            CameraQualityText.Visibility = sample.Frame != null && sample.Frame.CalibrationHash != sourceSnapshot?.Hash && !sample.IsCameraEdited
+                ? Visibility.Visible : Visibility.Collapsed;
+
+            string? warning = null;
+            if (sample.IsReferenceEdited) SpectrumSummary.Text = LocalizedText.Format($"光谱 · {sample.SpectrumQuality}");
+            else if (!sample.HasSpectrumMeasurement) SpectrumSummary.Text = LocalizedText.Get("光谱 · 待采集或录入");
+            else
+            {
+                warning = LumFourColorDataChecks.SpectrumWarning(sample.SpectrumPeakAd);
+                string summary = warning ?? sample.SpectrumQuality;
+                if (sample.SpectrumIntegrationTime is double time) summary += $"  ·  {time:G7} ms";
+                if (sample.SpectrumNdPort is int port) summary += $"  ·  {LocalizedText.Get("SpectrumNdIndex")} {port}";
+                SpectrumSummary.Text = summary;
+            }
+            SpectrumSummary.SetResourceReference(ForegroundProperty, warning != null || sample.ReferenceInputError.Length > 0
+                ? "CV.Status.Error" : "UpdateDialog.TextSecondary");
         }
 
         private void SetBusy(bool value, string? message)
@@ -673,12 +867,12 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
         {
             InvalidateCalculation();
             StatusText.Text = message;
+            RefreshActions();
         }
 
         private void NextSample_Click(object sender, RoutedEventArgs e)
         {
-            var next = session.Samples.FirstOrDefault(item => item != SelectedSample && !item.IsComplete);
-            if (next != null) SampleList.SelectedItem = next;
+            if (NextIncomplete is { } next) SampleList.SelectedItem = next;
         }
 
         private async void SelectSpectrum_Click(object sender, RoutedEventArgs e)
@@ -692,6 +886,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
                 var history = SpectrumColorMeasurementHistory.Capture(device);
                 var results = await history.ReadRecentAsync();
                 if (!CanApplySpectrumHistory(sample, device, history)) return;
+                StatusText.Text = "";
                 var dialog = new LumFourColorSpectrumSelectionWindow(device.Name, sample.Name, results) { Owner = this };
                 if (dialog.ShowDialog() != true || dialog.SelectedResult == null) return;
                 if (!CanApplySpectrumHistory(sample, device, history)) return;
@@ -738,6 +933,7 @@ namespace ColorVision.Engine.Services.PhyCameras.Calibration
             foreach (var sample in session.Samples) sample.Changed -= Sample_Changed;
             captureCancellation?.Cancel();
             captureCancellation?.Dispose();
+            SaveSelection();
         }
     }
 }
