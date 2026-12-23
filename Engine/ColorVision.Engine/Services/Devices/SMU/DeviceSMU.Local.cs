@@ -15,12 +15,23 @@ using ColorVision.UI;
 
 namespace ColorVision.Engine.Services.Devices.SMU;
 
-public partial class DeviceSMU
+public partial class DeviceSMU : ILocalAutoConnect
 {
     internal SmuBackendState SmuBackend { get; private set; } = null!;
     internal LocalSmuSession LocalSession { get; }
     private bool localDisposed;
     internal bool IsDisposed => localDisposed;
+
+    MsgRecord? ILocalAutoConnect.TryConnectAtStartup()
+    {
+        if (IsDisposed || !DisplayConfig.UseLocalSmu || !DisplayConfig.LocalAutoConnect) return null;
+        lock (SmuBackend.Sync)
+        {
+            if (!SmuBackend.CanSwitch || !SmuBackend.OpensLocally) return null;
+            return RunLocalSmuCommand(new MsgSend { EventName = "Open" });
+        }
+    }
+
     private LocalSmuWindow? localWindow;
     internal event Action<LocalSmuCapture>? LocalResultAvailable;
     [CommandDisplay("本地源表", Order = -2, CategoryOrder = 0), Category("DeviceConnection")]

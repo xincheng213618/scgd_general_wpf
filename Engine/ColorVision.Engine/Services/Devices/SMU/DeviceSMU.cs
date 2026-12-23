@@ -51,6 +51,10 @@ namespace ColorVision.Engine.Services.Devices.SMU
         public bool UseLocalSmu { get => _useLocalSmu; set => SetProperty(ref _useLocalSmu, value); }
         private bool _useLocalSmu = true;
 
+        [Category("AcquisitionDisplay"), DisplayName("AutoConnect"), Description("LocalAutoConnectHint"), PropertyVisibility(nameof(UseLocalSmu))]
+        public bool LocalAutoConnect { get => _localAutoConnect; set => SetProperty(ref _localAutoConnect, value); }
+        private bool _localAutoConnect;
+
         [Category("AcquisitionDisplay"), DisplayName("本地串口波特率"), PropertyVisibility(nameof(UseLocalSmu))]
         [Description("仅本地串口连接生效，须与仪器设置一致；修改后关闭连接再重新打开。Keithley 2600/2604 支持到 115200，2400 支持到 57600。")]
         public SMUSerialBaudRate LocalBaudRate { get => _localBaudRate; set => SetProperty(ref _localBaudRate, value); }
@@ -147,8 +151,9 @@ namespace ColorVision.Engine.Services.Devices.SMU
             EditCommand = new RelayCommand(a =>
             {
                 var window = new EditSMU(this) { Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
-                var audit = new DeviceConfigurationAudit(DisplayConfig, [nameof(DisplaySMUConfig.UseLocalSmu), nameof(DisplaySMUConfig.LocalBaudRate),
-                    nameof(DisplaySMUConfig.IsUseLimitSigned), nameof(DisplaySMUConfig.IsSourceV), nameof(DisplaySMUConfig.Channel)]);
+                var audit = new DeviceConfigurationAudit(DisplayConfig,
+                    [nameof(DisplaySMUConfig.UseLocalSmu), nameof(DisplaySMUConfig.LocalAutoConnect), nameof(DisplaySMUConfig.LocalBaudRate),
+                        nameof(DisplaySMUConfig.IsUseLimitSigned), nameof(DisplaySMUConfig.IsSourceV), nameof(DisplaySMUConfig.Channel)]);
                 if (window.ShowDialog() == true && window.OpeningConfigurationTarget is { } target
                     && TryAdmitConfigurationEdit(target, window.Owner))
                 {

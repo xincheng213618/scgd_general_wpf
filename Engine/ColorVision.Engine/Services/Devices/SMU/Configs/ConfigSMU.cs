@@ -11,7 +11,7 @@ namespace ColorVision.Engine.Services.Devices.SMU.Configs
 
     public class ConfigSMU : DeviceServiceConfig
     {
-        [DisplayName("自动连接")]
+        [DisplayName("ServiceAutoConnect")]
         public bool IsAutoStart { get => _IsAutoStart; set { _IsAutoStart = value; OnPropertyChanged(); } }
         private bool _IsAutoStart;
 

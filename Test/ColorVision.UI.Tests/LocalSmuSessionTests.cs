@@ -1,4 +1,7 @@
+using ColorVision.Engine.Messages;
 using ColorVision.Engine.Services;
+using ColorVision.Engine.Services.Devices;
+using ColorVision.Engine.Services.Devices.SMU;
 using ColorVision.Engine.Services.Devices.SMU.Local;
 using cvColorVision;
 using Newtonsoft.Json.Linq;
@@ -12,6 +15,34 @@ public sealed class LocalSmuSessionTests
 {
     private static LocalSmuConnection Config() => new(false, "synthetic-" + Guid.NewGuid(), Pss_Type.Keithley_2600, 10, true, false);
     private static LocalSmuParameters Point(Channel channel = Channel.A) => new() { Channel = channel, MeasureValue = 5, LimitValue = 10 };
+
+    [Fact]
+    public Task LocalStartupConnectsOnlyAnIdleSmuWithoutSourcingOrMeasuring() => WpfTestHost.Invoke(async () =>
+    {
+        var sdk = new FakeNative();
+        using var device = new DeviceSMU(new() { Id = -2, Code = "startup-smu-" + Guid.NewGuid(), Value = "{}" }, new(sdk));
+        device.Config.DevType = Pss_Type.Keithley_2600;
+        device.Config.DevName = "COM965";
+        device.Config.IsAutoStart = true;
+        ILocalAutoConnect startup = device;
+        Assert.Null(startup.TryConnectAtStartup());
+        device.DisplayConfig.LocalAutoConnect = true;
+        device.DisplayConfig.UseLocalSmu = false;
+        Assert.Null(startup.TryConnectAtStartup());
+        device.DisplayConfig.UseLocalSmu = true;
+        device.SmuBackend.ObserveService(DeviceStatusType.Busy);
+        Assert.Null(startup.TryConnectAtStartup());
+        device.SmuBackend.ObserveService(DeviceStatusType.Closed);
+        device.Config.IsAutoStart = false;
+        var record = startup.TryConnectAtStartup();
+        Assert.NotNull(record);
+        Assert.Equal(MsgRecordState.Success, await record.LegacyNotificationCompletion.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Null(startup.TryConnectAtStartup());
+        Assert.Equal("COM965", sdk.OpenedConnection?.DeviceName);
+        Assert.Equal(["open"], sdk.Events);
+        Assert.Equal(0, sdk.Reads);
+        Assert.Empty(sdk.ClosedOutputs);
+    });
 
     [Theory]
     [InlineData(2, 9.909999530030929e37, "电流")]
@@ -244,7 +275,7 @@ public sealed class LocalSmuSessionTests
         public int SetDelay(int h, double delay) { AppliedDelays.Add(delay); return 1; }
         public int SetNplc(int h, double nplc, Pss_Type type) { AppliedNplc.Add(nplc); return NplcCode; }
         public int SetChannel(int h, bool channelA) { channel = channelA ? Channel.A : Channel.B; return 1; }
-        public int SetSource(int h, bool voltage) => 1;
+        public int SetSource(int h, bool voltage) { Events.Add("source"); return 1; }
         private void Capture()
         {
             Measurements++;

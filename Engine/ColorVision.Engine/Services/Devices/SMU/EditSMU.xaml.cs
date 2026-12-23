@@ -33,7 +33,7 @@ namespace ColorVision.Engine.Services.Devices.SMU
             AddFields(LicenseFields, EditConfig, nameof(ConfigSMU.SN));
             AddFields(DeviceTypeFields, EditConfig, nameof(ConfigSMU.DevType));
             AddFields(AutoConnectFields, EditConfig, nameof(ConfigSMU.IsAutoStart));
-            AddFields(LocalFields, Draft.DisplayConfig, nameof(DisplaySMUConfig.UseLocalSmu));
+            AddFields(LocalFields, Draft.DisplayConfig, nameof(DisplaySMUConfig.UseLocalSmu), nameof(DisplaySMUConfig.LocalAutoConnect));
             AddFields(SerialFields, Draft, nameof(SmuConfigurationDraft.SerialPortName));
             AddFields(BaudRateFields, Draft.DisplayConfig, nameof(DisplaySMUConfig.LocalBaudRate));
             AddFields(MeasurementFields, EditConfig, nameof(ConfigSMU.Is4Wire), nameof(ConfigSMU.IsFront), nameof(ConfigSMU.DelayTime));

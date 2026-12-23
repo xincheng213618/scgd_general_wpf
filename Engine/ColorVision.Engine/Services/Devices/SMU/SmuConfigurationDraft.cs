@@ -16,7 +16,7 @@ namespace ColorVision.Engine.Services.Devices.SMU
         private static readonly JsonSerializerSettings CopySettings = new() { ObjectCreationHandling = ObjectCreationHandling.Replace };
         private JObject appliedServiceSettings;
         private string appliedAddress;
-        private (bool UseLocalSmu, SMUSerialBaudRate LocalBaudRate, bool IsUseLimitSigned, bool IsSourceV, SMUChannelType Channel) appliedDisplaySettings;
+        private (bool UseLocalSmu, bool LocalAutoConnect, SMUSerialBaudRate LocalBaudRate, bool IsUseLimitSigned, bool IsSourceV, SMUChannelType Channel) appliedDisplaySettings;
         internal const string DefaultIpAddress = "192.168.100.100";
         public ConfigSMU Config { get; }
         public DisplaySMUConfig DisplayConfig { get; }
@@ -88,6 +88,7 @@ namespace ColorVision.Engine.Services.Devices.SMU
 
             // Only apply fields changed in this draft. Keep live readings and per-channel measurement values.
             var previousDisplaySettings = GetDisplaySettings(displayTarget);
+            if (displaySettings.LocalAutoConnect != appliedDisplaySettings.LocalAutoConnect) displayTarget.LocalAutoConnect = displaySettings.LocalAutoConnect;
             if (displaySettings.LocalBaudRate != appliedDisplaySettings.LocalBaudRate) displayTarget.LocalBaudRate = displaySettings.LocalBaudRate;
             if (displaySettings.IsUseLimitSigned != appliedDisplaySettings.IsUseLimitSigned) displayTarget.IsUseLimitSigned = displaySettings.IsUseLimitSigned;
             if (displaySettings.IsSourceV != appliedDisplaySettings.IsSourceV) displayTarget.IsSourceV = displaySettings.IsSourceV;
@@ -100,8 +101,8 @@ namespace ColorVision.Engine.Services.Devices.SMU
 
         private string SelectedAddress => (IsNet ? IpAddress : SerialPortName)?.Trim() ?? string.Empty;
 
-        private static (bool UseLocalSmu, SMUSerialBaudRate LocalBaudRate, bool IsUseLimitSigned, bool IsSourceV, SMUChannelType Channel) GetDisplaySettings(DisplaySMUConfig config)
-            => (config.UseLocalSmu, config.LocalBaudRate, config.IsUseLimitSigned, config.IsSourceV, config.Channel);
+        private static (bool UseLocalSmu, bool LocalAutoConnect, SMUSerialBaudRate LocalBaudRate, bool IsUseLimitSigned, bool IsSourceV, SMUChannelType Channel) GetDisplaySettings(DisplaySMUConfig config)
+            => (config.UseLocalSmu, config.LocalAutoConnect, config.LocalBaudRate, config.IsUseLimitSigned, config.IsSourceV, config.Channel);
 
         private bool TryPrepare(out string address, out string error)
         {
