@@ -37,7 +37,10 @@ namespace ColorVision.ImageEditor.Draw.Special
         /// <summary>
         /// 斜十字模式 - 显示相对当前角度偏移45°的对角线十字（X形）
         /// </summary>
-        DiagonalCross = 3
+        DiagonalCross = 3,
+
+        // 旧配置中 4 是已移除的遮罩，网格线保留原编号。
+        GridLines = 5
     }
 
     public class DVLineDVContextMenu : IDVContextMenu
@@ -109,6 +112,8 @@ namespace ColorVision.ImageEditor.Draw.Special
         public double Ratio { get; set; } = 1;
         public double ActualWidth { get; set; }
         public double ActualHeight { get; set; }
+        internal Rect? VisibleRect { get; set; }
+        internal DefalutTextAttribute? Calibration { get; set; }
 
         public bool IsRMouseDown { get; set; }
         public bool IsLMouseDown { get; set; }
@@ -264,6 +269,10 @@ namespace ColorVision.ImageEditor.Draw.Special
                 FormattedText formattedText = new(angle.ToString("F3") + "°", CultureInfo.CurrentCulture, textAttribute.FlowDirection, new Typeface(textAttribute.FontFamily, textAttribute.FontStyle, textAttribute.FontWeight, textAttribute.FontStretch), textAttribute.FontSize, textAttribute.Brush, VisualTreeHelper.GetDpi(this).PixelsPerDip);
                 dc.DrawText(formattedText, RMouseDownP + new Vector(a, a));
             }
+            else if (Mode == ReferenceLineMode.GridLines)
+            {
+                DrawGridLines(dc, pen);
+            }
 
             if (Attribute.IsMapping)
             {
@@ -320,6 +329,41 @@ namespace ColorVision.ImageEditor.Draw.Special
                 );
                 double padding = 8 / Ratio;
                 dc.DrawText(lockText, new Point(Math.Max(padding, ActualWidth - lockText.Width - padding), padding));
+            }
+        }
+
+        private void DrawGridLines(DrawingContext dc, Pen pen)
+        {
+            Rect visible = VisibleRect ?? new Rect(0, 0, ActualWidth, ActualHeight);
+            if (visible.IsEmpty || visible.Width <= 0 || visible.Height <= 0) return;
+
+            // 按原图整数像素取步长，平移只改变可见范围，刻度始终从图像左上角起算。
+            double step = Math.Max(1, Math.Floor(40 / Ratio));
+            double offset = 4 / Ratio;
+            double unitLength = Calibration is { IsUsePhysicalUnit: true } calibration ? calibration.ActualLength : 1;
+            TextAttribute style = new();
+            Typeface typeface = new(style.FontFamily, style.FontStyle, style.FontWeight, style.FontStretch);
+            double pixelsPerDip = VisualTreeHelper.GetDpi(this).PixelsPerDip;
+            FormattedText Label(double coordinate) => new((coordinate * unitLength).ToString("F0", CultureInfo.CurrentCulture),
+                CultureInfo.CurrentCulture, style.FlowDirection, typeface, 15 / Ratio, style.Brush, pixelsPerDip);
+
+            double nextLabelX = visible.Left;
+            for (double y = Math.Ceiling(visible.Top / step) * step; y <= visible.Bottom; y += step)
+            {
+                dc.DrawLine(pen, new Point(0, y), new Point(ActualWidth, y));
+                FormattedText label = Label(y);
+                dc.DrawText(label, new Point(visible.Left + offset, y + offset));
+                if (y < visible.Top + label.Height)
+                    nextLabelX = visible.Left + label.Width + offset;
+            }
+
+            for (double x = Math.Ceiling(visible.Left / step) * step; x <= visible.Right; x += step)
+            {
+                dc.DrawLine(pen, new Point(x, 0), new Point(x, ActualHeight));
+                if (x < nextLabelX) continue;
+                FormattedText label = Label(x);
+                dc.DrawText(label, new Point(x + offset, visible.Top + offset));
+                nextLabelX = x + label.Width + offset;
             }
         }
 
@@ -540,6 +584,7 @@ namespace ColorVision.ImageEditor.Draw.Special
         private Zoombox ZoomboxSub => EditorContext.Zoombox;
         private DrawCanvas Image => EditorContext.DrawCanvas;
         private Matrix _overlayMatrix;
+        private Size _overlayViewport;
         private readonly ImageView? _profileView;
         private readonly IDisposable? _settingsRegistration;
         private ReferenceLine? _referenceLine;
@@ -741,8 +786,9 @@ namespace ColorVision.ImageEditor.Draw.Special
                     Image.MouseMove += MouseMove;
                     Image.PreviewMouseLeftButtonDown += PreviewMouseLeftButtonDown;
                     Image.PreviewMouseUp += PreviewMouseUp;
-                    ZoomboxSub.LayoutUpdated += ZoomboxSub_LayoutUpdated;
-
+                    ZoomboxSub.LayoutUpdated += OnViewportChanged;
+                    ZoomboxSub.ContentMatrixChanged += OnViewportChanged;
+                    EditorContext.Calibration.PropertyChanged += OnCalibrationChanged;
                 }
                 else
                 {
@@ -750,7 +796,9 @@ namespace ColorVision.ImageEditor.Draw.Special
                     Image.MouseMove -= MouseMove;
                     Image.PreviewMouseLeftButtonDown -= PreviewMouseLeftButtonDown;
                     Image.PreviewMouseUp -= PreviewMouseUp;
-                    ZoomboxSub.LayoutUpdated -= ZoomboxSub_LayoutUpdated;
+                    ZoomboxSub.LayoutUpdated -= OnViewportChanged;
+                    ZoomboxSub.ContentMatrixChanged -= OnViewportChanged;
+                    EditorContext.Calibration.PropertyChanged -= OnCalibrationChanged;
                     ReferenceLine.IsRMouseDown = false;
                     ReferenceLine.IsLMouseDown = false;
                 }
@@ -758,20 +806,26 @@ namespace ColorVision.ImageEditor.Draw.Special
             }
         }
 
-        private void ZoomboxSub_LayoutUpdated(object? sender, EventArgs e) => RefreshOverlay(force: false);
+        private void OnViewportChanged(object? sender, EventArgs e) => RefreshOverlay(force: false);
+
+        private void OnCalibrationChanged(object? sender, PropertyChangedEventArgs e)
+        {
+            if (ReferenceLine.Mode == ReferenceLineMode.GridLines) RefreshOverlay();
+        }
 
         private void RefreshOverlay(bool force = true)
         {
             if (!IsChecked || !Image.HasImage) return;
 
             Matrix matrix = ZoomboxSub.ContentMatrix;
-            if (!force && _overlayMatrix == matrix && ReferenceLine.ActualWidth == Image.ActualWidth
+            if (!force && _overlayMatrix == matrix && _overlayViewport == ZoomboxSub.RenderSize
+                && ReferenceLine.ActualWidth == Image.ActualWidth
                 && ReferenceLine.ActualHeight == Image.ActualHeight && Image.ContainsVisual(ReferenceLine))
                 return;
 
             _overlayMatrix = matrix;
+            _overlayViewport = ZoomboxSub.RenderSize;
             UpdateReferenceLineView(matrix);
-            ReferenceLine.Render();
             DrawVisualImageControl(true);
         }
 
@@ -781,6 +835,15 @@ namespace ColorVision.ImageEditor.Draw.Special
             ReferenceLine.Ratio = ratio;
             ReferenceLine.ActualWidth = Image.ActualWidth;
             ReferenceLine.ActualHeight = Image.ActualHeight;
+            ReferenceLine.Calibration = EditorContext.Calibration;
+            ReferenceLine.VisibleRect = Rect.Empty;
+            if (matrix.HasInverse)
+            {
+                matrix.Invert();
+                Rect viewport = Rect.Transform(new Rect(_overlayViewport), matrix);
+                ReferenceLine.VisibleRect = Rect.Intersect(viewport, new Rect(Image.RenderSize));
+            }
+            // Assign the pen last. Its property change renders the updated view once.
             ReferenceLine.Attribute.Pen = new Pen(ReferenceLine.Attribute.Brush, ReferenceLine.Attribute.LineWidth / ratio);
         }
 

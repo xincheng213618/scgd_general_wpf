@@ -337,6 +337,9 @@
   <data name="Draw_Lock" xml:space="preserve">
     <value>Lock</value>
   </data>
+  <data name="GridLines" xml:space="preserve">
+    <value>Grid lines</value>
+  </data>
   <data name="Draw_ResetToImageCenter" xml:space="preserve">
     <value>Reset to Image Center</value>
   </data>

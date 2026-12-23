@@ -589,6 +589,9 @@
   <data name="Draw_Lock" xml:space="preserve">
     <value>锁定</value>
   </data>
+  <data name="GridLines" xml:space="preserve">
+    <value>网格线</value>
+  </data>
   <data name="Draw_ResetToImageCenter" xml:space="preserve">
     <value>重置为图像中心</value>
   </data>

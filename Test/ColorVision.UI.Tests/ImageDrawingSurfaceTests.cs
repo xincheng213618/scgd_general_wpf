@@ -2,6 +2,7 @@ using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Documents;
 using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.Draw.Special;
 using ColorVision.ImageEditor.Presentation;
 using System.IO;
 using System.Windows;
@@ -13,6 +14,43 @@ namespace ColorVision.UI.Tests;
 
 public sealed class ImageDrawingSurfaceTests
 {
+    [Fact]
+    public void GridLinesStayAnchoredToTheImageAndUseTheViewsCalibration() => WpfTestHost.Invoke(() =>
+    {
+        using DrawCanvas canvas = new() { Source = new WriteableBitmap(640, 480, 96, 96, PixelFormats.Gray8, null) };
+        Zoombox viewport = new() { Child = canvas };
+        viewport.Measure(new Size(150, 110));
+        viewport.Arrange(new Rect(0, 0, 150, 110));
+        DrawEditorContext context = new(canvas, viewport);
+        using ToolReferenceLine tool = new(context);
+        ReferenceLine line = tool.ReferenceLine;
+        line.Attribute.IsShowLockedText = false;
+        line.Mode = (ReferenceLineMode)5;
+        tool.IsChecked = true;
+
+        static IEnumerable<Drawing> Leaves(Drawing drawing) =>
+            drawing is DrawingGroup group ? group.Children.SelectMany(Leaves) : [drawing];
+        IEnumerable<LineGeometry> Lines() => Leaves(line.Drawing).OfType<GeometryDrawing>()
+            .Select(drawing => drawing.Geometry).OfType<LineGeometry>();
+        IEnumerable<string> Labels() => Leaves(line.Drawing).OfType<GlyphRunDrawing>()
+            .Select(drawing => new string(drawing.GlyphRun.Characters.ToArray()));
+
+        Assert.Equal(ReferenceLineMode.GridLines, line.Mode);
+        Assert.Contains(Lines(), l => l.StartPoint.X == 40 && l.EndPoint.X == 40);
+        Assert.Contains(Lines(), l => l.StartPoint.Y == 40 && l.EndPoint.Y == 40);
+        viewport.Zoom(new Point(), new Vector(2, 2));
+        viewport.Pan(new Vector(-170, -90));
+        Assert.Contains(Lines(), l => l.StartPoint.X == 100 && l.EndPoint.X == 100);
+        Assert.Contains(Lines(), l => l.StartPoint.Y == 60 && l.EndPoint.Y == 60);
+        Assert.Contains("100", Labels());
+        context.Calibration.ActualLength = 0.5;
+        context.Calibration.IsUsePhysicalUnit = true;
+        Assert.Contains("50", Labels());
+        Assert.DoesNotContain("100", Labels());
+
+        viewport.Pan(new Vector(1000, 0));
+        Assert.Empty(Lines());
+    });
 
     [Theory]
     [InlineData(192, 48, 1.125, 3.0, 1.25, 5.75, 2, 1, 3, 4, false)]
