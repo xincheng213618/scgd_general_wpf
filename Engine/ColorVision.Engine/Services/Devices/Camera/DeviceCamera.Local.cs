@@ -1,3 +1,4 @@
+using ColorVision.Engine.Messages;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Camera.Templates.CameraRunParam;
 using ColorVision.Engine.Services.Devices.Camera.Views;
@@ -13,8 +14,19 @@ using System.Windows.Threading;
 
 namespace ColorVision.Engine.Services.Devices.Camera
 {
-    public partial class DeviceCamera
+    public partial class DeviceCamera : ILocalAutoConnect
     {
+        MsgRecord? ILocalAutoConnect.TryConnectAtStartup()
+        {
+            if (IsDisposed || !DisplayConfig.UseLocalCamera || !DisplayConfig.LocalAutoConnect) return null;
+            lock (CameraBackendState.OwnershipSync)
+            {
+                if (!CameraBackend.OpensLocally || CameraBackend.LocalOwned || CameraBackend.VideoOwned || CameraBackend.IsCommandRunning)
+                    return null;
+                return OpenLocalCamera(Config.CameraID, Config.TakeImageMode, (int)Config.ImageBpp);
+            }
+        }
+
         private void PhysicalCameraIdentityChanged(object? sender, PropertyChangedEventArgs e)
         {
             if (!IsDisposed && ReferenceEquals(sender, _subscribedPhyCamera?.Config) && e.PropertyName == nameof(Configs.ConfigCamera.CameraID))

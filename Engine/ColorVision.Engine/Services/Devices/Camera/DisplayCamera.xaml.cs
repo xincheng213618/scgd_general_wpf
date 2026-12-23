@@ -69,6 +69,10 @@ namespace ColorVision.Engine.Services.Devices.Camera
         }
         private bool _useLocalCamera = true;
 
+        [Category("AcquisitionDisplay"), DisplayName("AutoConnect"), Description("LocalAutoConnectHint"), PropertyVisibility(nameof(UseLocalCamera))]
+        public bool LocalAutoConnect { get => _localAutoConnect; set => SetProperty(ref _localAutoConnect, value); }
+        private bool _localAutoConnect;
+
         [Category("AcquisitionDisplay"), LocalizedDisplayName("Camera_UseHikMvs")]
         [LocalizedDescription("Camera_UseHikMvsHint")]
         public bool UseHikMvs

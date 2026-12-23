@@ -37,7 +37,7 @@ internal static class DeviceCreationFields
         {
             case ConfigCamera camera:
                 AddCameraPicker(panel, camera.CameraCode, item => !IsBound(item.DeviceCamera), code => camera.CameraCode = code);
-                AddLabeledField(panel, camera, nameof(ConfigCamera.IsAutoOpen), Resources.DeviceAutoConnect);
+                AddLabeledField(panel, camera, nameof(ConfigCamera.IsAutoOpen), EngineLocalization.Get("ServiceAutoConnect"));
                 break;
             case ConfigCalibration calibration:
                 AddCameraPicker(panel, calibration.CameraCode, _ => true, code => calibration.CameraCode = code);

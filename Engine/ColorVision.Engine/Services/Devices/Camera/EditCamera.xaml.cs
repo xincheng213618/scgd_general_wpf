@@ -7,7 +7,10 @@ using System;
 using System.Collections.Generic;
 using System.Linq;
 using System.Windows;
+using System.Windows.Automation;
 using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
+using System.Windows.Data;
 using System.Windows.Input;
 
 
@@ -63,12 +66,28 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
             foreach (string name in CameraAcquisitionSettingsDraft.EditableProperties)
             {
-                var field = PropertyEditorHelper.GenProperties(acquisitionDraft.Settings, name, Properties.Resources.ResourceManager);
+                var field = AddField(acquisitionDraft.Settings, name);
+                if (name == nameof(DisplayCameraConfig.LocalAutoConnect))
+                {
+                    var serviceAutoConnect = AddField(EditConfig, nameof(ConfigCamera.IsAutoOpen));
+                    serviceAutoConnect.SetBinding(VisibilityProperty, new Binding(nameof(DisplayCameraConfig.UseLocalCamera))
+                    {
+                        Source = acquisitionDraft.Settings, Converter = PropertyEditorHelper.Bool2VisibilityReConverter
+                    });
+                }
                 if (name == nameof(DisplayCameraConfig.FitScoreTolerancePercent))
                     fitToleranceEditor = field.Children.OfType<TextBox>().Single();
+            }
+
+            DockPanel AddField(object config, string name)
+            {
+                var field = PropertyEditorHelper.GenProperties(config, name, Properties.Resources.ResourceManager);
+                if (field.Children.OfType<ToggleButton>().FirstOrDefault() is { } toggle && field.Children.OfType<TextBlock>().FirstOrDefault() is { } label)
+                    AutomationProperties.SetName(toggle, label.Text);
                 field.Margin = new Thickness(0, 3, 0, 5);
                 field.MinHeight = 28;
                 AcquisitionFields.Children.Add(field);
+                return field;
             }
         }
 

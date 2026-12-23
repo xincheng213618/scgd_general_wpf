@@ -3,7 +3,6 @@
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
         xmlns:i18n="clr-namespace:ColorVision.Engine"
         xmlns:properties="clr-namespace:ColorVision.Engine.Properties"
-        xmlns:controls="clr-namespace:ColorVision.Themes.Controls;assembly=ColorVision.Themes"
         xmlns:hc="https://handyorg.github.io/handycontrol"
         Title="{x:Static properties:Resources.TitleEditCameraConfig}"
         Width="650" Height="500" MinWidth="580" MinHeight="320" WindowStartupLocation="CenterOwner"
@@ -49,12 +48,6 @@
                         <hc:ComboBox x:Name="CameraPhyID" IsEditable="True" Text="{Binding CameraCode}" Margin="5,0,0,0"
                                      Style="{StaticResource ComboBox.Small}" SelectionChanged="CameraPhyID_SelectionChanged"
                                      AutomationProperties.Name="{x:Static properties:Resources.PhysicalCamera}" hc:InfoElement.ShowClearButton="True"/>
-                    </DockPanel>
-                    <DockPanel Style="{StaticResource FieldRowStyle}">
-                        <TextBlock Text="{x:Static properties:Resources.DeviceAutoConnect}" Style="{StaticResource FieldLabelStyle}"/>
-                        <controls:ToggleSwitch HorizontalAlignment="Right" VerticalAlignment="Center" Background="DodgerBlue"
-                                               AutomationProperties.Name="{x:Static properties:Resources.DeviceAutoConnect}"
-                                               IsChecked="{Binding IsAutoOpen, Mode=TwoWay}"/>
                     </DockPanel>
                     <StackPanel x:Name="AcquisitionFields"/>
                 </StackPanel>

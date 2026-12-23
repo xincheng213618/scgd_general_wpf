@@ -94,6 +94,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Configs
         [Browsable(false)]
         public FileServerCfg FileServerCfg { get; set; } = new FileServerCfg();
 
+        [DisplayName("ServiceAutoConnect")]
         public bool IsAutoOpen { get => _IsAutoOpen; set { _IsAutoOpen = value; OnPropertyChanged(); } }
         private bool _IsAutoOpen;
 

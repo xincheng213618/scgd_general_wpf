@@ -784,6 +784,12 @@
   <data name="FilterWheelCount" xml:space="preserve">
     <value>總孔位數（6 或 12）</value>
   </data>
+  <data name="ServiceAutoConnect" xml:space="preserve">
+    <value>服務自動連線</value>
+  </data>
+  <data name="LocalAutoConnectHint" xml:space="preserve">
+    <value>啟動 ColorVision 時在本機嘗試連線一次。僅儲存在本機，不會變更服務自動連線設定。</value>
+  </data>
   <data name="AutoConnect" xml:space="preserve">
     <value>自動連線</value>
   </data>

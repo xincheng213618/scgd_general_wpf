@@ -864,6 +864,12 @@
   <data name="FilterWheelCount" xml:space="preserve">
     <value>Total positions (6 or 12)</value>
   </data>
+  <data name="ServiceAutoConnect" xml:space="preserve">
+    <value>Service auto-connect</value>
+  </data>
+  <data name="LocalAutoConnectHint" xml:space="preserve">
+    <value>Try to connect once when ColorVision starts on this computer. This setting is local and leaves service auto-connect unchanged.</value>
+  </data>
   <data name="AutoConnect" xml:space="preserve">
     <value>Automatic Connection</value>
   </data>
