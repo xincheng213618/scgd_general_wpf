@@ -21,6 +21,7 @@ namespace ProjectARVRPro.Process
         public ObservableCollection<ProcessMeta> ProcessMetas { get; set; } = new();
 
         internal string? OpticalCalibrationId { get; set; }
+        internal bool OpticalCalibrationEnabled { get; set; }
 
         internal string? GetDuplicateMtfOutputKeyError()
         {

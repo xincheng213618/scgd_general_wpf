@@ -15,7 +15,8 @@ internal sealed class OpticalCalibrationDraft : ViewModelBase
         Name = _original.Name;
         Flux = Format(_original.FluxLumens);
         Uniformity = OriginalUniformityText;
-        SetPoints(_original.Points);
+        Contrast = Format(_original.ChessboardContrast);
+        Rows = _original.Fields.Select((f, i) => new PointRow(f, _original.Points.ElementAtOrDefault(i))).ToList();
     }
 
     internal bool IsNew { get; }
@@ -24,32 +25,30 @@ internal sealed class OpticalCalibrationDraft : ViewModelBase
     public string Name { get; set => SetProperty(ref field, value); } = string.Empty;
     public string Flux { get; set; }
     public string Uniformity { get; set; }
+    public string Contrast { get; set; }
     public List<PointRow> Rows { get; private set => SetProperty(ref field, value); } = [];
 
-    internal sealed class PointRow
+    internal sealed class PointRow(OpticalMtfField field, OpticalMtfPoint? point = null)
     {
-        public required string Label { get; init; }
-        public required string H { get; set; }
-        public required string V { get; set; }
-        public required string Average { get; set; }
+        internal OpticalMtfField Field { get; } = field;
+        public string Label => Field.Label;
+        public string H { get; set; } = Format(point?.H);
+        public string V { get; set; } = Format(point?.V);
+        public string Average { get; set; } = Format(point?.Average);
         internal bool Empty => string.IsNullOrWhiteSpace(H) && string.IsNullOrWhiteSpace(V) && string.IsNullOrWhiteSpace(Average);
     }
 
-    internal void SetPoints(IReadOnlyList<OpticalMtfPoint> points)
+    internal void SetPoints(IReadOnlyList<OpticalMtfPoint> points) =>
+        Rows = Rows.Select((row, i) => new PointRow(row.Field, points.ElementAtOrDefault(i))).ToList();
+
+    internal void RemoveField(PointRow row) => Rows = Rows.Where(r => r != row).ToList();
+
+    internal int AddFields(IEnumerable<OpticalMtfField> fields)
     {
-        string[] positions = ["0F 中心", "0.4F 左上", "0.4F 右上", "0.4F 左下", "0.4F 右下",
-            "0.8F 左上", "0.8F 右上", "0.8F 左下", "0.8F 右下"];
-        Rows = positions.Select((position, index) =>
-        {
-            var point = points.ElementAtOrDefault(index);
-            return new PointRow
-            {
-                Label = $"P{index + 1}   {DisplayText.Get(position)}",
-                H = Format(point?.H),
-                V = Format(point?.V),
-                Average = Format(point?.Average)
-            };
-        }).ToList();
+        var added = fields.Except(Rows.Select(row => row.Field)).Select(f => new PointRow(f)).ToArray();
+        if (added.Length != 0)
+            Rows = Rows.Concat(added).OrderBy(r => r.Field.Radius).ThenBy(r => r.Field.Position).ToList();
+        return added.Length;
     }
 
     internal string? Read(out OpticalCalibration profile)
@@ -72,13 +71,21 @@ internal sealed class OpticalCalibrationDraft : ViewModelBase
             profile.Uniformity = ratio;
         }
 
+        if (string.IsNullOrWhiteSpace(Contrast))
+            profile.ChessboardContrast = null;
+        else if (double.TryParse(Contrast, NumberStyles.Float, CultureInfo.InvariantCulture, out double contrast))
+            profile.ChessboardContrast = contrast;
+        else
+            return DisplayText.Get("请填写光机棋盘格对比度或留空。");
+
+        var fields = Rows.Select(row => row.Field).ToList();
+        profile.MtfFields = fields.SequenceEqual(OpticalMtfField.Default048) ? null : fields;
         profile.Points.Clear();
         if (Rows.All(row => row.Empty))
             return profile.GetError();
-        for (int i = 0; i < Rows.Count; i++)
+        foreach (var row in Rows)
         {
-            var row = Rows[i];
-            if (!OpticalMtfClipboard.TryPoint(i, row.H, row.V, row.Average, out var point, out string error))
+            if (!OpticalMtfClipboard.TryPoint(row.Label, row.H, row.V, row.Average, out var point, out string error))
                 return error;
             profile.Points.Add(point);
         }

@@ -1,4 +1,5 @@
 using ColorVision.Themes;
+using System.Globalization;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Controls;
@@ -10,21 +11,26 @@ internal sealed partial class OpticalCalibrationWindow : Window
 {
     internal IReadOnlyList<OpticalCalibration> Profiles { get; private set; } = [];
     internal string? SelectedId { get; private set; }
+    internal bool CalibrationEnabled => EnableCalibration.IsChecked == true;
     private OpticalCalibrationDraft? Selected => ProfileList.SelectedItem as OpticalCalibrationDraft;
 
-    internal OpticalCalibrationWindow(IReadOnlyList<OpticalCalibration> profiles, string? selectedId)
+    internal OpticalCalibrationWindow(IReadOnlyList<OpticalCalibration> profiles, string? selectedId, bool enabled)
     {
         InitializeComponent();
         this.ApplyCaption();
+        Width = Math.Min(Width, SystemParameters.WorkArea.Width);
+        Height = Math.Min(Height, SystemParameters.WorkArea.Height);
         foreach (var profile in profiles)
             ProfileList.Items.Add(new OpticalCalibrationDraft(profile));
-        ProfileList.SelectedIndex = 0;
-        if (ProfileList.Items.OfType<OpticalCalibrationDraft>().FirstOrDefault(p => p.Id == selectedId) is { } draft)
-            ProfileList.SelectedItem = draft;
+        EnableCalibration.IsChecked = enabled;
+        ProfileList.SelectedItem = ProfileList.Items.OfType<OpticalCalibrationDraft>().FirstOrDefault(p => p.Id == selectedId);
+        RefreshSelection();
         DataObject.AddPastingHandler(Editor, OnPasting);
     }
 
-    private void ProfileList_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void ProfileList_SelectionChanged(object sender, SelectionChangedEventArgs e) => RefreshSelection();
+
+    private void RefreshSelection()
     {
         var draft = Selected;
         Editor.DataContext = draft;
@@ -32,7 +38,7 @@ internal sealed partial class OpticalCalibrationWindow : Window
         DisabledMessage.Visibility = draft == null ? Visibility.Visible : Visibility.Collapsed;
         DiscardButton.Visibility = draft?.IsNew == true ? Visibility.Visible : Visibility.Collapsed;
         Editor.ScrollToTop();
-        SetStatus(DisplayText.Get("保存全部修改，并将左侧选项应用到当前流程组。"));
+        SetStatus(DisplayText.Get("关闭标定会保留所选光机和已填参数，仅影响本组后续测试。"));
     }
 
     private void Add_Click(object sender, RoutedEventArgs e)
@@ -57,7 +63,41 @@ internal sealed partial class OpticalCalibrationWindow : Window
     private void Clear_Click(object sender, RoutedEventArgs e)
     {
         Selected?.SetPoints([]);
-        SetStatus(DisplayText.Get("已清空九点基准，光通量和均匀性保持不变。"));
+        SetStatus(DisplayText.Get("已清空 MTF 数值，保留视场布局及其他光机参数。"));
+    }
+
+    private void RemoveField_Click(object sender, RoutedEventArgs e)
+    {
+        if (Selected is not { } draft || sender is not Button { DataContext: OpticalCalibrationDraft.PointRow row }) return;
+        draft.RemoveField(row);
+        SetStatus(DisplayText.Format($"已移除 {row.Label}，当前共 {draft.Rows.Count} 行。"));
+    }
+
+    private void RestoreFields_Click(object sender, RoutedEventArgs e) => AddFields(OpticalMtfField.Default048);
+
+    private void AddField_Click(object sender, RoutedEventArgs e)
+    {
+        string text = FieldRadius.Text.Trim().TrimEnd('f', 'F');
+        if (!decimal.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out decimal radius) || radius is < 0 or > 1)
+        {
+            SetStatus(DisplayText.Get("视场值须在 0 到 1 之间，0 表示中心。"), true);
+            FieldRadius.Focus();
+            return;
+        }
+        if (radius == 0)
+            AddFields([new(0, MtfPosition.Center)]);
+        else if (FieldPosition.SelectedItem is ComboBoxItem { Tag: MtfPosition position })
+            AddFields([new(radius, position)]);
+        else
+            AddFields(OpticalMtfField.Corners(radius));
+    }
+
+    private void AddFields(IEnumerable<OpticalMtfField> fields)
+    {
+        if (Selected is not { } draft) return;
+        int count = draft.AddFields(fields);
+        SetStatus(count == 0 ? DisplayText.Get("所选视场已存在，原有数值已保留。")
+            : DisplayText.Format($"已添加 {count} 行，当前共 {draft.Rows.Count} 行。"));
     }
 
     protected override void OnPreviewKeyDown(KeyEventArgs e)
@@ -99,13 +139,13 @@ internal sealed partial class OpticalCalibrationWindow : Window
     {
         if (Selected is not { } draft)
             return;
-        if (!OpticalMtfClipboard.TryParse(text, PasteScale.SelectedIndex == 1, out var points, out string error))
+        if (!OpticalMtfClipboard.TryParse(text, PasteScale.SelectedIndex == 1, draft.Rows.Select(r => r.Field).ToArray(), out var points, out string error))
         {
             SetStatus(error, true);
             return;
         }
         draft.SetPoints(points);
-        SetStatus(DisplayText.Get("已粘贴 9 组 H、V，保存前请核对点号、方向和比例。"));
+        SetStatus(DisplayText.Format($"已粘贴 {points.Count} 组 H、V，保存前请核对视场、方向和比例。"));
     }
 
     private void SetStatus(string message, bool error = false)
@@ -116,6 +156,11 @@ internal sealed partial class OpticalCalibrationWindow : Window
 
     private void Save_Click(object sender, RoutedEventArgs e)
     {
+        if (CalibrationEnabled && Selected == null)
+        {
+            SetStatus(DisplayText.Get("启用前请选择或新增一套光机标定。"), true);
+            return;
+        }
         var profiles = new List<OpticalCalibration>();
         var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         foreach (var draft in ProfileList.Items.OfType<OpticalCalibrationDraft>())

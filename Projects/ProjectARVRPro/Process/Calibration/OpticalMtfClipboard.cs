@@ -8,11 +8,14 @@ internal static class OpticalMtfClipboard
 {
     private enum Column { Unknown, Point, H, V, Average }
 
-    internal static bool TryParse(string text, bool percent, out List<OpticalMtfPoint> points, out string error)
+    internal static bool TryParse(string text, bool percent, IReadOnlyList<OpticalMtfField> fields,
+        out List<OpticalMtfPoint> points, out string error)
     {
         points = [];
-        error = DisplayText.Get("请复制 9 个点的 H、V 和可选平均值，可带一行表头或转置粘贴。");
-        if (string.IsNullOrWhiteSpace(text) || text.Length > 16384)
+        int count = fields.Count;
+        error = count == 0 ? DisplayText.Get("请先添加视场。")
+            : DisplayText.Format($"请按当前视场复制 {count} 行 H、V 和可选平均值，可带表头或转置粘贴。");
+        if (count == 0 || string.IsNullOrWhiteSpace(text) || text.Length > 16384)
             return false;
 
         string[][] cells = text.ReplaceLineEndings("\n").Trim('\n').Split('\n')
@@ -20,12 +23,15 @@ internal static class OpticalMtfClipboard
         int width = cells[0].Length;
         if (cells.Any(row => row.Length != width))
             return false;
-        if (cells.Length is >= 2 and <= 4 && width is 9 or 10)
+        bool Fits(int rows, int columns) => (rows == count || rows == count + 1) && columns is >= 2 and <= 4;
+        // 短表两种方向可能同时成立，优先识别 H、V 表头，无表头时按行粘贴。
+        if (Fits(width, cells.Length) && (!Fits(cells.Length, width) ||
+            width == count + 1 && cells.Any(r => GetColumn(r[0]) == Column.H) && cells.Any(r => GetColumn(r[0]) == Column.V)))
             cells = Enumerable.Range(0, width).Select(i => cells.Select(row => row[i]).ToArray()).ToArray();
-        if (cells.Length is not (9 or 10) || cells[0].Length is < 2 or > 4)
+        if (!Fits(cells.Length, cells[0].Length))
             return false;
 
-        string[]? header = cells.Length == 10 ? cells[0] : null;
+        string[]? header = cells.Length == count + 1 ? cells[0] : null;
         if (header != null)
             cells = cells[1..];
         Column[] columns = header?.Select(GetColumn).ToArray() ?? InferColumns(cells);
@@ -40,17 +46,17 @@ internal static class OpticalMtfClipboard
         }
 
         bool IsPercent(int column) => percent || header != null && column >= 0 && header[column].IndexOfAny(['%', '％']) >= 0;
-        var ordered = new OpticalMtfPoint[9];
-        for (int i = 0; i < 9; i++)
+        var ordered = new OpticalMtfPoint[count];
+        for (int i = 0; i < count; i++)
         {
             string[] row = cells[i];
-            int index = id == -1 ? i : GetPointIndex(row[id]);
+            int index = id == -1 ? i : FindField(row[id], fields);
             if (index < 0 || ordered[index] != null)
             {
-                error = DisplayText.Get("点号须为 P1 到 P9 或 1 到 9，每个点只能出现一次。");
+                error = DisplayText.Get("视场重复或与当前布局不一致。请核对视场，或按表格顺序只粘贴 H、V 列。");
                 return false;
             }
-            if (!TryPoint(index, row[h], row[v], avg < 0 ? string.Empty : row[avg], out var point, out error,
+            if (!TryPoint(fields[index].Label, row[h], row[v], avg < 0 ? string.Empty : row[avg], out var point, out error,
                 IsPercent(h), IsPercent(v), IsPercent(avg)))
                 return false;
             ordered[index] = point;
@@ -60,13 +66,13 @@ internal static class OpticalMtfClipboard
         return true;
     }
 
-    internal static bool TryPoint(int index, string h, string v, string average, [NotNullWhen(true)] out OpticalMtfPoint? point,
+    internal static bool TryPoint(string label, string h, string v, string average, [NotNullWhen(true)] out OpticalMtfPoint? point,
         out string error, bool hPercent = false, bool vPercent = false, bool avgPercent = false)
     {
         point = null;
         if (!TryRatio(h, hPercent, out double horizontal) || !TryRatio(v, vPercent, out double vertical))
         {
-            error = DisplayText.Format($"P{index + 1} 的 H、V 均须大于 0 且不超过 1，请检查数据和单位。");
+            error = DisplayText.Format($"{label} 的 H、V 须大于 0 且不超过 1。不测该视场时请移除该行。");
             return false;
         }
         double? avg = null;
@@ -74,7 +80,7 @@ internal static class OpticalMtfClipboard
         {
             if (!TryRatio(average, avgPercent, out double value))
             {
-                error = DisplayText.Format($"P{index + 1} 的平均值须大于 0 且不超过 1，也可留空。");
+                error = DisplayText.Format($"{label} 的平均值须大于 0 且不超过 1，也可留空。");
                 return false;
             }
             avg = value;
@@ -91,9 +97,21 @@ internal static class OpticalMtfClipboard
         if (rows[0].Length == 4)
             return [Column.Point, Column.H, Column.V, Column.Average];
         // 三列也可能是完整的 H、V、平均值，H 全部等于 1 时不能误判为点号。
-        bool hasLabels = rows.Any(row => row[0].StartsWith("P", StringComparison.OrdinalIgnoreCase))
+        bool hasLabels = rows.Any(row => row[0].StartsWith("P", StringComparison.OrdinalIgnoreCase) || row[0].Contains('F', StringComparison.OrdinalIgnoreCase))
             || rows.All(row => GetPointIndex(row[0]) >= 0) && rows.Any(row => GetPointIndex(row[0]) > 0);
         return hasLabels ? [Column.Point, Column.H, Column.V] : [Column.H, Column.V, Column.Average];
+    }
+
+    private static int FindField(string value, IReadOnlyList<OpticalMtfField> fields)
+    {
+        // 旧 Excel 点号始终对应原始 048 方位，删行后不重新编号。
+        int index = GetPointIndex(value);
+        string label = value.Replace(" ", "");
+        for (int i = 0; i < fields.Count; i++)
+            if (index >= 0 ? fields[i] == OpticalMtfField.Default048[index]
+                : label.Equals(fields[i].Label.Replace(" ", ""), StringComparison.OrdinalIgnoreCase))
+                return i;
+        return -1;
     }
 
     private static int GetPointIndex(string value)
@@ -117,7 +135,7 @@ internal static class OpticalMtfClipboard
             "H" or "HORIZONTAL" or "水平" or "水平值" or "竖线" or "竖条纹" => Column.H,
             "V" or "VERTICAL" or "垂直" or "垂直值" or "横线" or "横条纹" => Column.V,
             "AVG" or "AVERAGE" or "MEAN" or "平均" or "平均值" or "均值" => Column.Average,
-            "" or "P" or "POI" or "POINT" or "ID" or "NO" or "序号" or "点位" or "编号" or "点号" or "方向" or "测点" => Column.Point,
+            "" or "P" or "POI" or "POINT" or "ID" or "NO" or "序号" or "点位" or "编号" or "点号" or "方向" or "测点" or "视场" => Column.Point,
             _ => Column.Unknown,
         };
     }

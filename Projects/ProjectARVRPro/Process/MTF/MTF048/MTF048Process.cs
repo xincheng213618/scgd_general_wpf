@@ -2,6 +2,7 @@ using ColorVision.Engine;
 using ColorVision.Engine.Templates.Jsons;
 using ColorVision.Engine.Templates.Jsons.MTF2;
 using Newtonsoft.Json;
+using ProjectARVRPro.Process.Calibration;
 using ProjectARVRPro.Process.KeyedResults;
 using System.Collections.ObjectModel;
 using System.Globalization;
@@ -85,7 +86,7 @@ public abstract class MTF048Process(string axis) : ProcessWithRecipeBase<MTF048P
                 if (matches.Length != 1 || matches[0].mtfValue is not double measured)
                     throw new InvalidDataException($"{name} 测量点 [{key}] 缺失、重复或无实测值。");
                 double module = correction.Apply(measured, recipe, key);
-                var point = calibration?.Points is { Count: 9 } shared ? shared[i] : null;
+                var point = calibration?.FindReference(OpticalMtfField.Default048[i]);
                 double? reference = Horizontal ? point?.H : point?.V;
                 double value = reference.HasValue ? module / reference.Value : module;
                 if (!double.IsFinite(value))

@@ -64,21 +64,22 @@ namespace ProjectARVRPro.Process
 
         internal IReadOnlyList<OpticalCalibration> OpticalCalibrations { get; private set; } = [];
 
-        internal OpticalCalibration? ActiveOpticalCalibration => ActiveGroup?.OpticalCalibrationId is { } id
+        internal OpticalCalibration? ActiveOpticalCalibration => ActiveGroup is { OpticalCalibrationEnabled: true, OpticalCalibrationId: { } id }
             ? OpticalCalibrations.FirstOrDefault(profile => profile.Id == id) : null;
 
         public string OpticalCalibrationLabel => ActiveOpticalCalibration is { } profile
-            ? $"{profile.Name} · v{profile.Version}" : ActiveGroup?.OpticalCalibrationId == null ? "" : LocalizedText.Get("标定缺失");
+            ? $"{profile.Name} · v{profile.Version}" : ActiveGroup?.OpticalCalibrationEnabled == true ? LocalizedText.Get("标定缺失")
+            : ActiveGroup?.OpticalCalibrationId == null ? "" : LocalizedText.Get("未启用");
 
         internal string? GetOpticalCalibrationError()
         {
-            if (ActiveGroup?.OpticalCalibrationId == null) return null;
+            if (ActiveGroup?.OpticalCalibrationEnabled != true) return null;
             var profile = ActiveOpticalCalibration;
             return profile == null ? "当前流程组引用的光机标定不存在，请重新选择。" : profile.GetError();
         }
 
         internal bool TrySetOpticalCalibrations(ProcessGroup group, IReadOnlyList<OpticalCalibration> profiles,
-            string? selectedId, out string errorMessage)
+            string? selectedId, bool enabled, out string errorMessage)
         {
             if (!ReferenceEquals(ActiveGroup, group))
             {
@@ -89,6 +90,7 @@ namespace ProjectARVRPro.Process
             var candidate = CreateProcessGroupsRoot();
             candidate.OpticalCalibrations = [.. profiles];
             candidate.Groups[ActiveGroupIndex].OpticalCalibrationId = selectedId;
+            candidate.Groups[ActiveGroupIndex].OpticalCalibrationEnabled = enabled;
             if (!ValidateOpticalCalibrations(candidate, out errorMessage)) return false;
 
             var updated = new List<OpticalCalibration>();
@@ -105,6 +107,7 @@ namespace ProjectARVRPro.Process
             {
                 OpticalCalibrations = updated;
                 group.OpticalCalibrationId = selectedId;
+                group.OpticalCalibrationEnabled = enabled;
                 OnPropertyChanged(nameof(OpticalCalibrationLabel));
             }, out errorMessage);
         }
@@ -323,6 +326,7 @@ namespace ProjectARVRPro.Process
                     return false;
                 }
                 group.OpticalCalibrationId = source.OpticalCalibrationId;
+                group.OpticalCalibrationEnabled = source.OpticalCalibrationEnabled;
                 foreach (var step in source.ProcessMetas)
                     group.ProcessMetas.Add(CloneProcessMeta(step, step.Name));
             }
@@ -1427,7 +1431,7 @@ namespace ProjectARVRPro.Process
 
             foreach (var gp in root.Groups)
             {
-                var group = new ProcessGroup { Name = gp.Name, OpticalCalibrationId = gp.OpticalCalibrationId };
+                var group = new ProcessGroup { Name = gp.Name, OpticalCalibrationId = gp.OpticalCalibrationId, OpticalCalibrationEnabled = gp.OpticalCalibrationEnabled };
                 foreach (var item in gp.Metas)
                 {
                     var meta = DeserializeProcessMeta(item, out bool changed);
@@ -1823,6 +1827,7 @@ namespace ProjectARVRPro.Process
                 {
                     Name = g.Name,
                     OpticalCalibrationId = g.OpticalCalibrationId,
+                    OpticalCalibrationEnabled = g.OpticalCalibrationEnabled,
                     Metas = g.ProcessMetas.Select(CreateProcessMetaPersist).ToList()
                 }).ToList(),
                 ResultParsers = resultParsers.Select(CreateProcessMetaPersist).ToList()
@@ -1945,7 +1950,8 @@ namespace ProjectARVRPro.Process
             }
             foreach (var group in root.Groups)
             {
-                if (group?.OpticalCalibrationId is { } id && !ids.Contains(id))
+                if (group is { OpticalCalibrationEnabled: true, OpticalCalibrationId: null } ||
+                    group?.OpticalCalibrationId is { } id && !ids.Contains(id))
                 {
                     errorMessage = $"流程组“{group.Name}”引用的光机标定不存在。";
                     return false;
@@ -1970,7 +1976,8 @@ namespace ProjectARVRPro.Process
                 var group = new ProcessGroup
                 {
                     Name = GetUniqueGroupName(groupPersist.Name, usedNames),
-                    OpticalCalibrationId = groupPersist.OpticalCalibrationId
+                    OpticalCalibrationId = groupPersist.OpticalCalibrationId,
+                    OpticalCalibrationEnabled = groupPersist.OpticalCalibrationEnabled
                 };
 
                 foreach (var metaPersist in groupPersist.Metas ?? new List<ProcessMetaPersist>())

@@ -189,7 +189,7 @@
                         </Button>
                         <Border Width="1" Height="18" Background="{DynamicResource CV.Border.Control}" Margin="8 0"/>
                         <Button Style="{StaticResource ToolAction}" Click="OpticalCalibration_Click"
-                                ToolTip="{display:DisplayText Key='选择当前组的光机标定，或从 Excel 粘贴九点 MTF 基准'}">
+                                ToolTip="{display:DisplayText Key='管理本组光机标定，按视场粘贴 MTF 基准'}">
                             <StackPanel Orientation="Horizontal">
                                 <TextBlock Text="{display:DisplayText Key='光机标定'}"/>
                                 <TextBlock Text="{Binding OpticalCalibrationLabel}" MaxWidth="118" TextTrimming="CharacterEllipsis"

@@ -513,6 +513,40 @@ public sealed class FixedMtfProcessTests
     }
 
     [Fact]
+    public async Task Stripe048OnlyDividesMatchingFieldsWhenRowsAreRemovedOrReplaced()
+    {
+        using var files = new MtfResults();
+        files.Add(new JObject { ["result"] = Stripe048() });
+        var calibration = new OpticalCalibration
+        {
+            Name = "half",
+            MtfFields = [new(.4m, MtfPosition.RightUp), new(.8m, MtfPosition.RightDown), new(.3m, MtfPosition.LeftUp)],
+            Points = [new(.75, .5), new(.5, .8), new(.1, .2)]
+        };
+        var ctx = files.CreateContext();
+        ctx.ObjectiveTestResult = ObjectiveTestResult.StartSession(DateTime.Now, calibration);
+        var h = new MTFH048Process();
+        h.Config.RecipeConfig.Point2 = new(.4, .75, .5, .2);
+        Assert.True(await h.Execute(ctx), ctx.Result.Msg);
+        Assert.True(await new MTFV048Process().Execute(ctx), ctx.Result.Msg);
+        var objective = ctx.ObjectiveTestResult;
+        var horizontal = objective.DynamicTestResults["MTFH"];
+        var vertical = objective.DynamicTestResults["MTFV"];
+        Assert.Equal(.6, horizontal[0].Value);
+        Assert.Equal(.5, horizontal[1].Value);
+        Assert.Equal(.8, horizontal[2].Value, 10);
+        Assert.Equal(1.2, horizontal[8].Value, 10);
+        Assert.Equal(.6, vertical[1].Value);
+        Assert.Equal(1.2, vertical[2].Value, 10);
+        Assert.Equal(.75, vertical[8].Value, 10);
+        Assert.Null(objective.Mtf048!.H!.Waveguide[1]);
+        Assert.Equal(.8, objective.Mtf048.H.Waveguide[2]!.Value, 10);
+        Assert.NotNull(objective.Mtf048.ModuleMin);
+        Assert.Null(objective.Mtf048.WaveguideMin);
+        Assert.Null(objective.Mtf048.V!.WaveguideMin);
+    }
+
+    [Fact]
     public async Task Stripe048HistoryOnlyReportsTheFinalPairWithinEachSession()
     {
         using var files = new MtfResults();

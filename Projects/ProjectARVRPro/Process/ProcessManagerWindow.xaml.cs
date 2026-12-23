@@ -63,8 +63,8 @@ namespace ProjectARVRPro.Process
         private void OpticalCalibration_Click(object sender, RoutedEventArgs e)
         {
             if (DataContext is not ProcessManager manager || manager.ActiveGroup is not { } group) return;
-            var editor = new Calibration.OpticalCalibrationWindow(manager.OpticalCalibrations, group.OpticalCalibrationId) { Owner = this };
-            if (editor.ShowDialog() == true && !manager.TrySetOpticalCalibrations(group, editor.Profiles, editor.SelectedId, out string error))
+            var editor = new Calibration.OpticalCalibrationWindow(manager.OpticalCalibrations, group.OpticalCalibrationId, group.OpticalCalibrationEnabled) { Owner = this };
+            if (editor.ShowDialog() == true && !manager.TrySetOpticalCalibrations(group, editor.Profiles, editor.SelectedId, editor.CalibrationEnabled, out string error))
                 MessageBox.Show(this, error, LocalizedText.Get("光机标定"), MessageBoxButton.OK, MessageBoxImage.Warning);
         }
 

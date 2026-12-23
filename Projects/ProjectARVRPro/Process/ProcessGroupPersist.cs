@@ -6,6 +6,10 @@ namespace ProjectARVRPro.Process
         public string Name { get; set; }
         [Newtonsoft.Json.JsonProperty(NullValueHandling = Newtonsoft.Json.NullValueHandling.Ignore)]
         public string? OpticalCalibrationId { get; set; }
+        // 旧版仅在显式应用标定后记录 ID。保留已应用的选择，新流程组默认关闭。
+        public bool OpticalCalibrationEnabled { get => _enabled ?? OpticalCalibrationId != null; set => _enabled = value; }
+        private bool? _enabled;
+        public bool ShouldSerializeOpticalCalibrationEnabled() => OpticalCalibrationId != null || OpticalCalibrationEnabled;
         public List<ProcessMetaPersist> Metas { get; set; } = new();
     }
 
