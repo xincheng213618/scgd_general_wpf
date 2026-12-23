@@ -25,7 +25,7 @@ public partial class EditCfwPort : Window
         this.ApplyCaption();
         WheelCountSelector.ItemsSource = new[] { 1, 2 };
         DataContext = Draft;
-        AddFields(LocalModeField, nameof(Draft.UseLocalCfwPort));
+        AddFields(LocalModeField, nameof(Draft.UseLocalCfwPort), nameof(Draft.LocalAutoConnect));
         AddFields(AutoConnectField, nameof(Draft.IsAutoOpen));
         AddFields(DeviceFields, nameof(Draft.SzComName), nameof(Draft.BaudRate), nameof(Draft.Timeout), nameof(Draft.Ports), nameof(Draft.RetryCount));
         AddFields(LicenseFields, nameof(Draft.SN));

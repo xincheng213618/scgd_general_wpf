@@ -1,9 +1,13 @@
+using ColorVision.Engine.Messages;
 using ColorVision.Engine.Services;
+using ColorVision.Engine.Services.Devices;
 using ColorVision.Engine.Services.Devices.CfwPort;
 using ColorVision.Engine.Services.Devices.CfwPort.Local;
+using ColorVision.Engine.Services.Devices.Spectrum;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.Devices.Spectrum.Local;
 using System.IO;
+using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
 
@@ -12,6 +16,146 @@ public sealed class LocalCfwPortTests
 {
     private static int nextPort = 5000;
     private static LocalCfwPortConnection Connection() => new("COM" + Interlocked.Increment(ref nextPort), 9600, 5000, 1, 6, 0);
+
+    [Fact]
+    public Task OnlyTheFirstDirectoryStartsTheWheelAndRefreshDoesNotReopenIt() => WpfTestHost.Invoke(async () =>
+    {
+        _ = ServiceManager.GetInstance();
+        var manager = new ServiceManager(Dispatcher.CurrentDispatcher);
+        var snapshot = new ServiceManager.ServiceHierarchySnapshot([], new([], [], [], []), 0);
+        var transport = new FakeTransport { Port = 2 };
+        using var wheel = new DeviceCfwPort(new() { Id = -2, Code = "startup-wheel-" + Guid.NewGuid(), Value = "{}" }, new(transport));
+        wheel.Config.SzComName = Connection().PortName;
+        wheel.DisplayConfig.UseLocalCfwPort = wheel.DisplayConfig.LocalAutoConnect = true;
+        var confirmed = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        wheel.PropertyChanged += (_, args) =>
+        {
+            if (args.PropertyName == nameof(wheel.ConfirmedPort) && wheel.ConfirmedPort is int port) confirmed.TrySetResult(port);
+        };
+        ServiceInitializer.ConnectLocalDevicesAtStartup(manager);
+        Assert.True(await manager.ReloadServicesAsync(() => snapshot, () => true, () => manager.DeviceServices = [wheel]));
+        Assert.Equal(2, await confirmed.Task.WaitAsync(TimeSpan.FromSeconds(5)));
+        Assert.Equal(1, transport.Opens);
+        Assert.Equal(MsgRecordState.Success, await wheel.DService.Clsoe().LegacyNotificationCompletion.WaitAsync(TimeSpan.FromSeconds(5)));
+        manager.DeviceServices.Clear();
+        Assert.True(await manager.ReloadServicesAsync(() => snapshot, () => true, () => manager.DeviceServices = [wheel]));
+        Assert.False(wheel.CfwBackend.LocalOwned);
+        Assert.Equal(1, transport.Opens);
+    });
+
+    [Fact]
+    public Task StartupConnectsTheLocalWheelOnceWithoutMovingIt() => WpfTestHost.Invoke(async () =>
+    {
+        var transport = new FakeTransport { Port = 3 };
+        using var device = new DeviceCfwPort(new() { Id = -2, Code = "startup-wheel-" + Guid.NewGuid(), Value = "{}" }, new(transport));
+        device.Config.SzComName = Connection().PortName;
+        device.Config.IsAutoOpen = true;
+        ILocalAutoConnect startup = device;
+        device.DisplayConfig.UseLocalCfwPort = true;
+        Assert.Null(startup.TryConnectAtStartup());
+        device.DisplayConfig.LocalAutoConnect = true;
+        device.DisplayConfig.UseLocalCfwPort = false;
+        Assert.Null(startup.TryConnectAtStartup());
+        device.DisplayConfig.UseLocalCfwPort = true;
+        device.CfwBackend.ObserveService(DeviceStatusType.Opened);
+        Assert.Null(startup.TryConnectAtStartup());
+        device.CfwBackend.ObserveService(DeviceStatusType.Closed);
+        device.Config.IsAutoOpen = false;
+        var record = startup.TryConnectAtStartup();
+        Assert.NotNull(record);
+        Assert.Null(startup.TryConnectAtStartup());
+        Assert.Equal(MsgRecordState.Success, await record.WorkerCompletion!.WaitAsync(TimeSpan.FromSeconds(5)));
+        await Dispatcher.Yield(DispatcherPriority.Background);
+        Assert.Null(startup.TryConnectAtStartup());
+        Assert.Equal(3, device.ConfirmedPort);
+        Assert.Equal((1, 1, 0), (transport.Opens, transport.Reads, transport.Sets));
+    });
+
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public Task BoundDevicesShareTheInitialWheelRead(bool useSpectrum, bool failRead) => WpfTestHost.Invoke(async () =>
+    {
+        var manager = ServiceManager.GetInstance();
+        var probing = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        using var reply = new ManualResetEventSlim();
+        var transport = new FakeTransport { Port = 3, ReadTimesOut = failRead };
+        transport.OnGet = () =>
+        {
+            probing.TrySetResult();
+            if (!reply.Wait(TimeSpan.FromSeconds(5))) throw new TimeoutException("Test did not release initial read.");
+        };
+        using var wheel = new DeviceCfwPort(new() { Id = -2, Code = "shared-wheel-" + Guid.NewGuid(), Value = "{}" }, new(transport));
+        wheel.Config.SzComName = Connection().PortName;
+        wheel.Config.RetryCount = 0;
+        wheel.DisplayConfig.UseLocalCfwPort = wheel.DisplayConfig.LocalAutoConnect = true;
+        using var spectrum = new DeviceSpectrum(new() { Id = -3, Code = "shared-spectrum-" + Guid.NewGuid(), Value = "{}" });
+        spectrum.Config.NDConfig = new NDConfig { IsBingNDDevice = true, NDBindDeviceCode = wheel.Code };
+        manager.DeviceServices.Add(wheel);
+        try
+        {
+            var scope = useSpectrum ? LocalSpectrumOpticalScope.Capture(spectrum, spectrum.Config, includeShutter: false) : null;
+            var opening = ((ILocalAutoConnect)wheel).TryConnectAtStartup();
+            Assert.NotNull(opening);
+            await probing.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            Assert.Same(opening, wheel.DService.Open());
+            var started = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+            var read = Task.Run(() =>
+            {
+                started.SetResult();
+                if (scope != null)
+                {
+                    using var nd = new LocalSpectrumNd().Acquire(spectrum.Config.NDConfig, scope);
+                    return nd.GetPort();
+                }
+                using var camera = wheel.ReserveLocalCameraCapture();
+                return camera.Execute(null);
+            });
+            await started.Task.WaitAsync(TimeSpan.FromSeconds(5));
+            await Assert.ThrowsAsync<TimeoutException>(() => read.WaitAsync(TimeSpan.FromMilliseconds(100)));
+            reply.Set();
+            if (failRead)
+            {
+                var failure = await Assert.ThrowsAsync<InvalidOperationException>(() => read.WaitAsync(TimeSpan.FromSeconds(5)));
+                Assert.Contains(wheel.Config.SzComName, failure.Message);
+                Assert.Equal((1, 1, 1, 0), (transport.Opens, transport.Closes, transport.Reads, transport.Sets));
+                transport.ReadTimesOut = false;
+                using var retry = await Task.Run(() => wheel.ReserveLocalCameraCapture());
+                Assert.Equal(3, retry.Execute(null));
+                Assert.Equal(2, transport.Opens);
+            }
+            else
+            {
+                Assert.Equal(3, await read.WaitAsync(TimeSpan.FromSeconds(5)));
+                Assert.Equal((1, 2, 0), (transport.Opens, transport.Reads, transport.Sets));
+            }
+        }
+        finally
+        {
+            reply.Set();
+            manager.DeviceServices.Remove(wheel);
+        }
+    });
+
+    [Fact]
+    public Task CameraFirstSkipsStandaloneOpenAndKeepsExclusiveControl() => WpfTestHost.Invoke(async () =>
+    {
+        var transport = new FakeTransport { Port = 4 };
+        using var wheel = new DeviceCfwPort(new() { Id = -2, Code = "camera-wheel-" + Guid.NewGuid(), Value = "{}" }, new(transport));
+        wheel.Config.SzComName = Connection().PortName;
+        wheel.DisplayConfig.UseLocalCfwPort = wheel.DisplayConfig.LocalAutoConnect = true;
+        ILocalAutoConnect startup = wheel;
+        using (var camera = await Task.Run(() => wheel.ReserveLocalCameraCapture()))
+        {
+            Assert.Null(startup.TryConnectAtStartup());
+            Assert.Equal(MsgRecordState.Fail, wheel.DService.SetPort(1).MsgRecordState);
+            Assert.Throws<InvalidOperationException>(() => wheel.DService.ReserveForCalibration());
+            Assert.Equal(4, camera.Execute(null));
+        }
+        Assert.Null(startup.TryConnectAtStartup());
+        Assert.Equal((1, 2, 0), (transport.Opens, transport.Reads, transport.Sets));
+    });
 
     [Theory]
     [InlineData('4', 4)]

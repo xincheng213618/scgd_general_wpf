@@ -8,6 +8,10 @@ public sealed class DisplayCfwPortConfig : IDisplayConfigBase
     public bool UseLocalCfwPort { get => useLocalCfwPort; set => SetProperty(ref useLocalCfwPort, value); }
     private bool useLocalCfwPort;
 
+    [DisplayName("AutoConnect"), Description("LocalAutoConnectHint"), PropertyVisibility(nameof(UseLocalCfwPort))]
+    public bool LocalAutoConnect { get => localAutoConnect; set => SetProperty(ref localAutoConnect, value); }
+    private bool localAutoConnect;
+
     public int WheelCount { get => wheelCount; set { if (wheelCount != value) SetProperty(ref wheelCount, value); } }
     private int wheelCount = 1;
 

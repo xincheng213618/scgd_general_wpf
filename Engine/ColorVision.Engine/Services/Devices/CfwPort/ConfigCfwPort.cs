@@ -11,7 +11,7 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
         [PropertyEditorType(typeof(FilterWheelLicensePropertiesEditor))]
         public override string SN { get => base.SN; set => base.SN = value; }
 
-        [LocalizedDisplayName(nameof(Resources.AutoConnect))]
+        [LocalizedDisplayName("ServiceAutoConnect")]
         public bool IsAutoOpen { get => _IsAutoOpen; set { _IsAutoOpen = value; OnPropertyChanged(); } }
         private bool _IsAutoOpen;
 

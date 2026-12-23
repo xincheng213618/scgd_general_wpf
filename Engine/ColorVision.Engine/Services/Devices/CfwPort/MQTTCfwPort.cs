@@ -66,6 +66,7 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
 
         private readonly object commandGate = new();
         private CalibrationReservation? reservation;
+        private (LocalCfwPortConnection Connection, MsgRecord Record)? localOpening;
         private int pendingCommands;
 
         internal async Task<int?> ExecuteLocalAsync(string operation, LocalCfwPortConnection config, int? port, CancellationToken token, bool autoConnect = true)
@@ -82,14 +83,29 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
 
         internal IDisposable ReserveForCalibration(bool allowThreadCommands = true)
         {
+            CalibrationReservation lease;
+            MsgRecord? opening;
             lock (commandGate)
             {
                 if (reservation != null || pendingCommands != 0)
                     throw new InvalidOperationException("滤色轮正在执行其他操作，请稍后重试。");
                 // Spectrum sends commands on its owning thread. A camera lease performs I/O directly
                 // from SDK callbacks, so even the reserving thread must not submit ordinary commands.
-                return reservation = new CalibrationReservation(this, allowThreadCommands ? Environment.CurrentManagedThreadId : null);
+                lease = reservation = new CalibrationReservation(this, allowThreadCommands ? Environment.CurrentManagedThreadId : null);
+                opening = localOpening?.Record;
             }
+            if (opening == null) return lease;
+
+            // Keep the lease while the initial position is confirmed. Never wait under a lock
+            // or depend on the WPF dispatcher to finish the local serial operation.
+            try
+            {
+                if (opening.WorkerCompletion!.GetAwaiter().GetResult() != MsgRecordState.Success)
+                    throw new InvalidOperationException($"本地滤色轮连接失败：{opening.MsgReturn?.Message}");
+                ObjectDisposedException.ThrowIf(disposed, this);
+                return lease;
+            }
+            catch { lease.Dispose(); throw; }
         }
 
         private sealed class CalibrationReservation(MQTTCfwPort owner, int? commandThread) : IDisposable
@@ -186,15 +202,31 @@ namespace ColorVision.Engine.Services.Devices.CfwPort
         }
 
 
-        public MsgRecord Open()
+        public MsgRecord Open() => TryOpenLocal(atStartup: false) ?? SendCommand(new MsgSend { EventName = "Open" });
+
+        internal MsgRecord? TryOpenLocal(bool atStartup)
         {
-
-            MsgSend msg = new MsgSend()
+            // Only a standalone local Open can be shared. Moves, closes and calibration commands
+            // retain the normal command gate, and startup never falls back to an MQTT request.
+            lock (CfwPortBackendState.Sync)
             {
-                EventName = "Open",
-            };
-
-            return SendCommand(msg);
+                if (disposed || Device == null || !Device.CfwBackend.OpensLocally || (atStartup && Device.CfwBackend.LocalOwned))
+                    return null;
+                lock (commandGate)
+                {
+                    if (reservation != null || pendingCommands != 0) return null;
+                    var connection = Device.LocalConnection;
+                    if (localOpening is { } pending)
+                    {
+                        if (pending.Connection != connection) throw new InvalidOperationException("滤色轮配置已改变，请关闭连接后重新连接。");
+                        return pending.Record;
+                    }
+                    var record = PublishAsyncClient(new MsgSend { EventName = "Open", CompleteWithoutDispatcher = true });
+                    localOpening = (connection, record);
+                    record.BeforeWorkerCompletion(_ => { lock (commandGate) localOpening = null; });
+                    return record;
+                }
+            }
         }
 
         public MsgRecord SetPort(int port)

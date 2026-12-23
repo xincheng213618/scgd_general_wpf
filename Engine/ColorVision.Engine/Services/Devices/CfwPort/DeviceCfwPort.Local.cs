@@ -39,12 +39,19 @@ internal sealed class LocalCameraWheelLease(Func<int?, int> execute, Action rele
     }
 }
 
-public partial class DeviceCfwPort
+public partial class DeviceCfwPort : ILocalAutoConnect
 {
     internal LocalCfwPortSession LocalSession { get; }
     internal LocalCfwPortConnection LocalConnection => LocalCfwPortConnection.From(Config);
     internal CfwPortBackendState CfwBackend { get; private set; } = null!;
     private volatile bool localDisposed;
+
+    MsgRecord? ILocalAutoConnect.TryConnectAtStartup()
+    {
+        if (localDisposed || !DisplayConfig.UseLocalCfwPort || !DisplayConfig.LocalAutoConnect) return null;
+        var service = DService;
+        return ReferenceEquals(service.Device, this) ? service.TryOpenLocal(atStartup: true) : null;
+    }
 
     internal LocalCameraWheelLease ReserveLocalCameraCapture(Action? ensureBinding = null)
     {
