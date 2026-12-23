@@ -1,6 +1,13 @@
 using ColorVision.Database;
+using ColorVision.Engine.FlowProcessing.Editor;
 using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.MQTT;
+using ColorVision.Engine.PropertyEditor;
+using ColorVision.Engine.Services;
+using ColorVision.Engine.Services.Devices.Algorithm;
+using ColorVision.Engine.Services.Devices.Camera;
+using ColorVision.Engine.Services.Devices.Sensor;
+using ColorVision.Engine.Services.PhyCameras.Group;
 using ColorVision.Engine.Templates.Flow;
 using ColorVision.ImageEditor.Algorithms.Mtf;
 using FlowEngineLib;
@@ -12,20 +19,112 @@ using FlowEngineLib.Start;
 using ST.Library.UI.NodeContainer;
 using ST.Library.UI.NodeEditor;
 using System.IO;
+using System.Windows;
+using System.Windows.Controls;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class FlowTemplatePresetTests
 {
+    private static void WithDeviceDirectory(Action<ServiceManager> test) => WpfTestHost.Invoke(() =>
+    {
+        var manager = ServiceManager.GetInstance();
+        var original = manager.DeviceServices;
+        try
+        {
+            manager.DeviceServices = [];
+            test(manager);
+        }
+        finally { manager.DeviceServices = original; }
+    });
+
+    [Fact]
+    public void PresetsSaveTheFirstMatchingDeviceAndReopenWithThatCameraSelected() => WithDeviceDirectory(manager =>
+    {
+        using var sensor = new DeviceSensor(new() { Id = -2, Code = "sensor", Value = "{}" });
+        using var first = new DeviceCamera(new() { Id = -3, Code = "camera-B", Name = "相机乙", Value = "{}" });
+        using var second = new DeviceCamera(new() { Id = -4, Code = "camera-A", Name = "相机甲", Value = "{}" });
+        using var algorithm = new DeviceAlgorithm(new() { Id = -5, Code = "algorithm", Value = "{}" });
+        manager.DeviceServices = [sensor, first, second, algorithm];
+        first.DisplayConfig.ExpTime = 38.25;
+        first.DisplayConfig.Gain = 7.5f;
+        first.DisplayConfig.AvgCount = 4;
+        first.DisplayConfig.FlipMode = CVImageFlipMode.Y;
+        var drafts = FlowTemplatePresets.All.Select(FlowTemplatePresets.CreateDraft).ToArray();
+
+        // Reordering before load distinguishes a saved choice from constructor defaults.
+        manager.DeviceServices.Move(2, 0);
+        var resources = new ResourceDictionary { ["ComboBox.Small"] = new Style(typeof(ComboBox)) };
+        Application.Current.Resources.MergedDictionaries.Add(resources);
+        var previousAlgorithm = AlgorithmObjType.instance.algorithmType;
+        try
+        {
+            foreach (var draft in drafts)
+            {
+                using var editor = new STNodeEditor();
+                editor.LoadCanvas(Convert.FromBase64String(draft.DataBase64));
+                foreach (var node in editor.Nodes.OfType<IFlowDeviceNode>())
+                {
+                    string expected = node switch
+                    {
+                        LocalCameraNode or LVCameraNode => first.Code,
+                        LocalSensorNode => sensor.Code,
+                        CVBaseServerNode => algorithm.Code,
+                        _ => string.Empty
+                    };
+                    Assert.Equal(expected, node.DeviceCode);
+                    if (node is LocalCameraNode local)
+                        Assert.Equal((38.25f, 7.5f, 4, CVImageFlipMode.Y, ""), (local.ExpTime, local.Gain, local.AvgCount, local.FlipMode, local.CalibTempName));
+                    if (node is LVCameraNode lv)
+                        Assert.Equal((38.25f, 7.5f, 4, CVImageFlipMode.Y, ""), (lv.ExpTime, lv.Gain, lv.AvgCount, lv.FlipMode, lv.CaliTempName));
+                }
+                if (draft.CreationPreset!.Source.Id != "flow-camera-capture") continue;
+                var camera = Assert.Single(editor.Nodes.OfType<LocalCameraNode>());
+                var property = typeof(LocalCameraNode).GetProperty(nameof(LocalCameraNode.DeviceCode))!;
+                var panel = new DeviceNameEditor().GenProperties(property, camera);
+                Assert.Same(first, Assert.Single(panel.Children.OfType<ComboBox>()).SelectedItem);
+            }
+        }
+        finally
+        {
+            AlgorithmObjType.instance.algorithmType = previousAlgorithm;
+            Application.Current.Resources.MergedDictionaries.Remove(resources);
+        }
+    });
+
+    [Fact]
+    public void CameraCaptureKeepsTheSameCalibrationAndGroupGainAsRightClickCreation() => WithDeviceDirectory(manager =>
+    {
+        using var workspace = new CalibrationTestWorkspace();
+        var physical = workspace.CreateCamera("preset-physical");
+        physical.VisualChildren.Add(new GroupResource(new() { Name = "ND2", Value = """{"Gain":23}""" }));
+        physical.CalibrationParams.Add(new("校正一", new() { Id = 1 }));
+        physical.CalibrationParams.Add(new("校正二", new() { Id = 2, CalibrationMode = "ND2" }));
+        using var device = new DeviceCamera(new() { Id = -6, Code = "preset-calibrated", Value = "{}" }) { PhyCamera = physical };
+        manager.DeviceServices.Add(device);
+        device.DisplayConfig.Gain = 5;
+        device.DisplayConfig.CalibrationTemplateIndex = 2;
+        var manual = Assert.IsType<LocalCameraNode>(FlowNodeContextMenuService.CreateInitializedNode(typeof(LocalCameraNode), default));
+        var draft = FlowTemplatePresets.CreateDraft(FlowTemplatePresets.Find("flow-camera-capture")!);
+
+        device.DisplayConfig.CalibrationTemplateIndex = 0;
+        device.DisplayConfig.Gain = 9;
+        using var editor = new STNodeEditor();
+        editor.LoadCanvas(Convert.FromBase64String(draft.DataBase64));
+        var camera = Assert.Single(editor.Nodes.OfType<LocalCameraNode>());
+        Assert.Equal(("校正二", 23f), (manual.CalibTempName, manual.Gain));
+        Assert.Equal((manual.CalibTempName, manual.Gain), (camera.CalibTempName, camera.Gain));
+    });
 
     [Theory]
+    [InlineData("flow-camera-capture", 3)]
     [InlineData("flow-luminance-uniformity", 5)]
     [InlineData("flow-image-mtf", 4)]
     [InlineData("flow-image-luminous-area", 4)]
     [InlineData("flow-sensor-command", 3)]
-    public void RepresentativeFlowsReopenWithConnectedNodesAndNoFieldDeviceBindings(string id, int expectedCount)
+    public void WithoutDevicesPresetsReopenWithConnectedNodesAndBlankCodes(string id, int expectedCount)
     {
-        WpfTestHost.Invoke(() =>
+        WithDeviceDirectory(_ =>
         {
             var preset = Assert.IsType<FlowTemplatePreset>(FlowTemplatePresets.Find(id));
             var draft = FlowTemplatePresets.CreateDraft(preset);
@@ -60,7 +159,7 @@ public sealed class FlowTemplatePresetTests
     [InlineData("flow-camera-mtf-roi", true)]
     public void CameraExamplesReopenWithTheIntendedAlgorithmsAndInputSources(string id, bool hasRoi)
     {
-        WpfTestHost.Invoke(() =>
+        WithDeviceDirectory(_ =>
         {
             var preset = Assert.IsType<FlowTemplatePreset>(FlowTemplatePresets.Find(id));
             AlgorithmType previousAlgorithm = AlgorithmObjType.instance.algorithmType;

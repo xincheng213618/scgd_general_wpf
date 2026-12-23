@@ -28,6 +28,6 @@ public abstract class LocalDeviceFlowNodeBase : LocalFlowNodeBase, IFlowDeviceNo
     protected void SelectFirstAvailableDevice<TDevice>() where TDevice : DeviceService
         => DeviceCode = GetFirstAvailableDeviceCode<TDevice>();
 
-    protected static string GetFirstAvailableDeviceCode<TDevice>() where TDevice : DeviceService
+    protected internal static string GetFirstAvailableDeviceCode<TDevice>() where TDevice : DeviceService
         => ServiceManager.Current?.DeviceServices.OfType<TDevice>().FirstOrDefault()?.Code ?? string.Empty;
 }

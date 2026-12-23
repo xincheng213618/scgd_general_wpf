@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "Flow 本地 SQLite 与 MySQL 配置存储、保存基线、导出/删除勾选范围、cvflow v3 包兼容，以及版本/搜索侧车的失败边界。"
 aliases: ["Flow模板保存后参数为什么丢失","TemplateFlow","FlowPackageHelper","cvflow","FlowKey","FlowTemplateSaveCondition","FlowTemplateConcurrencyException","导入流程","关联模板","流程删除范围","流程多选导出","模板勾选项","StnV1NeutralCodec","动态端口索引","逻辑与索引警告","本地流程","离线流程模板","LocalFlowTemplateStorage","流程封面","流程平铺","FlowTemplateManagerWindow"]
-code_paths: ["Engine/ColorVision.Engine/Templates/TemplateControl.cs","Engine/ColorVision.Engine/Templates/Flow/TemplateFlow.cs","Engine/ColorVision.Engine/Templates/Flow/LocalFlowTemplateStorage.cs","Engine/ColorVision.Engine/Templates/Flow/FlowParam.cs","Engine/ColorVision.Engine/Templates/Flow/FlowTemplateSaveCondition.cs","Engine/ColorVision.Engine/Templates/Flow/FlowPackageHelper.cs","Engine/ColorVision.Engine/Templates/Flow/FlowTemplateManagerWindow.cs","Engine/ColorVision.Engine/Templates/Browser","Engine/ColorVision.Engine/Templates/Flow/FlowTemplateCover.cs","Engine/ColorVision.Engine/Templates/Flow/FlowTemplateCoverService.cs","Engine/ColorVision.Engine/Templates/Flow/Versioning","Engine/ColorVision.Engine/FlowProcessing/Compilation/FlowCanvasCatalogBuilder.cs","Engine/ColorVision.Engine/FlowProcessing/Compilation/StnV1NeutralCodec.cs","Engine/ColorVision.Engine/Templates/Flow/FlowTemplateCoverRenderer.cs"]
+code_paths: ["Engine/ColorVision.Engine/Templates/TemplateControl.cs","Engine/ColorVision.Engine/Templates/Flow/TemplateFlow.cs","Engine/ColorVision.Engine/Templates/Flow/FlowTemplatePresets.cs","Engine/ColorVision.Engine/Templates/Flow/LocalFlowTemplateStorage.cs","Engine/ColorVision.Engine/Templates/Flow/FlowParam.cs","Engine/ColorVision.Engine/Templates/Flow/FlowTemplateSaveCondition.cs","Engine/ColorVision.Engine/Templates/Flow/FlowPackageHelper.cs","Engine/ColorVision.Engine/Templates/Flow/FlowTemplateManagerWindow.cs","Engine/ColorVision.Engine/Templates/Browser","Engine/ColorVision.Engine/Templates/Flow/FlowTemplateCover.cs","Engine/ColorVision.Engine/Templates/Flow/FlowTemplateCoverService.cs","Engine/ColorVision.Engine/Templates/Flow/Versioning","Engine/ColorVision.Engine/FlowProcessing/Compilation/FlowCanvasCatalogBuilder.cs","Engine/ColorVision.Engine/FlowProcessing/Compilation/StnV1NeutralCodec.cs","Engine/ColorVision.Engine/Templates/Flow/FlowTemplateCoverRenderer.cs"]
 related: ["flow.architecture","flow.workspace","flow.session","flow.measurement","engine.template-design","engine.results"]
 ---
 
@@ -36,9 +36,9 @@ Flow 使用本次工位固定的模板来源。本地工位直接加载 SQLite�
 
 流程新建窗口的“创建来源”只提供“内置流程”和“现有模板”两个分区，页签显示当前搜索匹配数量；不列出默认模板或文件来源卡片。打开时选中首个可用内置流程并显示预览；现有模板分区按源索引准备独立副本。切换分区和搜索保留手动输入的名称；空分区或搜索无匹配时清空旧预览并禁用创建，Enter 也不能使用隐藏的旧来源创建。管理窗口原有导入入口及已准备的复制/导入来源仍可使用。内置库不可用时显示错误，只允许使用现有模板，不回退到默认模板。
 
-新建窗口从随包只读 `Assets/Templates/BasicTemplates.db` 读取内置业务流程，包含相机取图、拍照与 POI、亮度和色度均匀性、棋盘格对比度、条纹 MTF、发光区定位、通用传感器控制及 TV 畸变。“拍照与 TV 畸变”使用相机到 AI 算法的串联结构。“拍照、布点与 MTF”同时将 L/BV 相机接到关注点布点和 AI 算法的 `IN_IMG`，并将布点结果接到 `IN_ROI`。`FlowTemplatePresets` 将 `flow-recipe` 中的固定节点与具名端口映射到 STN 草稿。新流程按本机设备、服务、校正及参数模板配置。
+新建窗口从随包只读 `Assets/Templates/BasicTemplates.db` 读取内置业务流程，包含相机取图、拍照与 POI、亮度和色度均匀性、棋盘格对比度、条纹 MTF、发光区定位、通用传感器控制及 TV 畸变。“拍照与 TV 畸变”使用相机到 AI 算法的串联结构。“拍照、布点与 MTF”同时将 L/BV 相机接到关注点布点和 AI 算法的 `IN_IMG`，并将布点结果接到 `IN_ROI`。`FlowTemplatePresets` 将 `flow-recipe` 中的固定节点与具名端口映射到 STN 草稿。相机（含 L/BV）、传感器和算法节点按本机设备列表顺序预选首个同类型设备，没有匹配项时设备代码留空。生成草稿时，“相机取图”和 L/BV 相机与右键新建节点一样，从预选相机面板读取一次曝光时间、增益、平均次数、校正模板和图像翻转。校正组指定增益时优先使用组增益。没有相机或采集参数无效时沿用预设值。打开、复制和导入已有流程保留原设备代码与参数。
 
-右侧直接生成结构缩略图并显示运行前配置清单，不打开运行画布、不执行流程、不写封面缓存或用户模板库，也不自动创建关联参数模板。点击创建才按当前本地/MySQL 存储规则保存新流程，重复创建拥有独立身份；取消只丢弃草稿。创建后双击流程打开编辑器，按清单选择本机设备、校正与 POI/分析参数。
+右侧直接生成结构缩略图并显示运行前配置清单，不打开运行画布、不执行流程、不写封面缓存或用户模板库，也不自动创建关联参数模板。点击创建才按当前本地/MySQL 存储规则保存新流程，重复创建拥有独立身份；取消只丢弃草稿。创建后双击流程打开编辑器，按清单核对设备，选择校正与 POI/分析参数。
 
 基础流程统一使用 `MQTTStartNode`（Start），服务器和端口取应用统一 MQTT 默认值，与右键新建 Start 一致。所选起点只通向本地执行节点时可直接启动，无需 MQTT 就绪；其设备、结果存储或校正依赖仍由具体节点决定。均匀性、棋盘格、TV 畸变和双输入 MTF 示例含服务端算法节点，运行前须确保对应 MQTT 服务可用、配置算法设备并选择参数模板。所有预设都是待配置的业务起点。
 

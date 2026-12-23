@@ -7751,9 +7751,9 @@
   <data name="PG,POWER,OFF；下电熄屏。" xml:space="preserve"><value>PG,POWER,OFF；下電熄屏。</value></data>
   <data name="PG,POWER,ON；上电点屏；用于支持此文本协议的 PG 或驱动板。" xml:space="preserve"><value>PG,POWER,ON；上電點屏；用於支持此文本協議的 PG 或驅動板。</value></data>
   <data name="POI 分析" xml:space="preserve"><value>POI 分析</value></data>
-  <data name="POI 分析：选择本机算法设备，并在 POI 分析模板中创建“亮度均匀性 min/max”，然后在分析节点选择该参数模板。" xml:space="preserve"><value>POI 分析：選擇本機算法設備，並在 POI 分析模板中創建“亮度均勻性 min/max”，然後在分析節點選擇該參數模板。</value></data>
-  <data name="POI 分析：选择本机算法设备，并在 POI 分析模板中创建“色度均匀性（uv）”，然后在分析节点选择该参数模板。" xml:space="preserve"><value>POI 分析：選擇本機算法設備，並在 POI 分析模板中創建“色度均勻性（uv）”，然後在分析節點選擇該參數模板。</value></data>
-  <data name="POI 分析：选择本机算法设备，并在 POI 分析模板中创建“首格白 · 4×4 对比度 或 首格黑 · 4×4 对比度”，然后在分析节点选择该参数模板。" xml:space="preserve"><value>POI 分析：選擇本機算法設備，並在 POI 分析模板中創建“首格白 · 4×4 對比度 或 首格黑 · 4×4 對比度”，然後在分析節點選擇該參數模板。</value></data>
+  <data name="POI 分析：核对算法设备，并在 POI 分析模板中创建“亮度均匀性 min/max”，然后在分析节点选择该参数模板。" xml:space="preserve"><value>POI 分析：核對算法設備，並在 POI 分析模板中創建“亮度均勻性 min/max”，然後在分析節點選擇該參數模板。</value></data>
+  <data name="POI 分析：核对算法设备，并在 POI 分析模板中创建“色度均匀性（uv）”，然后在分析节点选择该参数模板。" xml:space="preserve"><value>POI 分析：核對算法設備，並在 POI 分析模板中創建“色度均勻性（uv）”，然後在分析節點選擇該參數模板。</value></data>
+  <data name="POI 分析：核对算法设备，并在 POI 分析模板中创建“首格白 · 4×4 对比度 或 首格黑 · 4×4 对比度”，然后在分析节点选择该参数模板。" xml:space="preserve"><value>POI 分析：核對算法設備，並在 POI 分析模板中創建“首格白 · 4×4 對比度 或 首格黑 · 4×4 對比度”，然後在分析節點選擇該參數模板。</value></data>
   <data name="POI 布点" xml:space="preserve"><value>POI 布點</value></data>
   <data name="POI 测量" xml:space="preserve"><value>POI 測量</value></data>
   <data name="SA 灯控" xml:space="preserve"><value>SA 燈控</value></data>
@@ -7797,7 +7797,13 @@
   <data name="切换到设备已有的 w0.png 黑图片。 需先在设备上准备同名图片。" xml:space="preserve"><value>切換到設備已有的 w0.png 黑圖片。 需先在設備上準備同名圖片。</value></data>
   <data name="切换到设备已有的 w128.png 灰阶图片。 需先在设备上准备同名图片。" xml:space="preserve"><value>切換到設備已有的 w128.png 灰階圖片。 需先在設備上準備同名圖片。</value></data>
   <data name="切换到设备已有的 w255.png 全白图片。 需先在设备上准备同名图片。" xml:space="preserve"><value>切換到設備已有的 w255.png 全白圖片。 需先在設備上準備同名圖片。</value></data>
-  <data name="创建的是已连线、可编辑的业务流程。设备代码、校正模板、参数模板和图片路径留待本机配置；选择和预览仅准备草稿，运行依赖对应节点需要的设备、数据库或算法服务。" xml:space="preserve"><value>創建的是已連線、可編輯的業務流程。設備代碼、校正模板、參數模板和圖片路徑留待本機配置；選擇和預覽僅準備草稿，運行依賴對應節點需要的設備、數據庫或算法服務。</value></data>
+  <data name="预览只生成可编辑的流程草稿。需要设备的节点会预选本机列表中首个同类型设备，找不到时留空。运行前请按需配置校正模板、参数模板和图片路径，并确认设备、数据库和服务可用。" xml:space="preserve"><value>預覽只產生可編輯的流程草稿。需要設備的節點會預選本機清單中首個同類型設備，找不到時留空。執行前請按需設定校正模板、參數模板和圖片路徑，並確認設備、資料庫和服務可用。</value></data>
+  <data name="默认预选本机列表中的首台相机和首个算法设备，找不到时留空。运行前请核对设备并选择畸变参数模板。" xml:space="preserve"><value>預設選取本機清單中的首台相機和首個演算法設備，找不到時留空。執行前請核對設備並選擇畸變參數模板。</value></data>
+  <data name="默认预选本机列表中的首台相机和首个算法设备，找不到时留空。运行前请核对设备并选择布点与 MTF 参数模板。" xml:space="preserve"><value>預設選取本機清單中的首台相機和首個演算法設備，找不到時留空。執行前請核對設備並選擇布點與 MTF 參數模板。</value></data>
+  <data name="L/BV 相机会沿用所选相机面板的曝光时间、增益、平均次数、翻转和校正模板。运行前请核对这些设置。" xml:space="preserve"><value>L/BV 相機會沿用所選相機面板的曝光時間、增益、平均次數、翻轉和校正模板。執行前請核對這些設定。</value></data>
+  <data name="在 AI 算法节点核对算法设备，选择适用于当前图案的 TV 畸变参数模板。" xml:space="preserve"><value>在 AI 演算法節點核對演算法設備，選擇適用於目前圖案的 TV 畸變參數模板。</value></data>
+  <data name="在关注点布点节点核对算法设备，按图案配置布点参数及数据库输出。" xml:space="preserve"><value>在關注點布點節點核對演算法設備，按圖案設定布點參數及資料庫輸出。</value></data>
+  <data name="在 AI 算法2 节点核对算法设备，选择 MTF 参数模板，保留图像与 ROI 两路输入。" xml:space="preserve"><value>在 AI 演算法2 節點核對演算法設備，選擇 MTF 參數模板，保留圖像與 ROI 兩路輸入。</value></data>
   <data name="加载图片：选择实际存在的图片文件，核对图像位深、方向和尺寸。" xml:space="preserve"><value>加載圖片：選擇實際存在的圖片文件，覈對圖像位深、方向和尺寸。</value></data>
   <data name="发光区定位：检查搜索区域和最小置信度；需要保存四角 POI 时再选择 POI 保存模板。" xml:space="preserve"><value>發光區定位：檢查搜索區域和最小置信度；需要保存四角 POI 時再選擇 POI 保存模板。</value></data>
   <data name="发送已有模板中的关灯示例值，保留指令末尾的 LF。" xml:space="preserve"><value>發送已有模板中的關燈示例值，保留指令末尾的 LF。</value></data>
@@ -7829,7 +7835,7 @@
   <data name="棋盘格对比度" xml:space="preserve"><value>棋盤格對比度</value></data>
   <data name="棋盘格对比度流程" xml:space="preserve"><value>棋盤格對比度流程</value></data>
   <data name="棋盘格：配置按顺序排列的 16 个采样点，并核对首格黑白；调整棋盘数量时同时修改采样点与分析参数。" xml:space="preserve"><value>棋盤格：配置按順序排列的 16 個採樣點，並覈對首格黑白；調整棋盤數量時同時修改採樣點與分析參數。</value></data>
-  <data name="模板 → 流程 → 新建，选择本业务；创建后双击流程，按下方清单绑定设备和参数，再使用运行命令。" xml:space="preserve"><value>模板 → 流程 → 新建，選擇本業務；創建後雙擊流程，按下方清單綁定設備和參數，再使用運行命令。</value></data>
+  <data name="模板 → 流程 → 新建。创建后双击打开流程，按下方清单核对设备和参数，再运行流程。" xml:space="preserve"><value>模板 → 流程 → 新建。建立後雙擊開啟流程，按下方清單核對設備和參數，再執行流程。</value></data>
   <data name="流程选择“本地设备 → 本地通用传感器”，选择目标传感器设备和本模板。TCP 地址、端口或串口参数在设备配置中设置。" xml:space="preserve"><value>流程選擇“本地設備 → 本地通用傳感器”，選擇目標傳感器設備和本模板。TCP 地址、端口或串口參數在設備配置中設置。</value></data>
   <data name="测试图 1by4" xml:space="preserve"><value>測試圖 1by4</value></data>
   <data name="测试图 2by4" xml:space="preserve"><value>測試圖 2by4</value></data>
@@ -7838,8 +7844,8 @@
   <data name="灯控关灯（SA）" xml:space="preserve"><value>燈控關燈（SA）</value></data>
   <data name="灯控开灯（SA）" xml:space="preserve"><value>燈控開燈（SA）</value></data>
   <data name="灰阶图 w128" xml:space="preserve"><value>灰階圖 w128</value></data>
-  <data name="相机取图：选择属于该相机的有效校正模板；POI：选择与图像尺寸和采样位置相符的 POI 模板。" xml:space="preserve"><value>相機取圖：選擇屬於該相機的有效校正模板；POI：選擇與圖像尺寸和採樣位置相符的 POI 模板。</value></data>
-  <data name="相机取图：选择本机相机设备，核对曝光、增益和平均次数；初始曝光为 15.67 ms。" xml:space="preserve"><value>相機取圖：選擇本機相機設備，覈對曝光、增益和平均次數；初始曝光爲 15.67 ms。</value></data>
+  <data name="确认校正模板适用于所选相机，并选择与图像尺寸和采样位置相符的 POI 模板。" xml:space="preserve"><value>確認校正模板適用於所選相機，並選擇與圖像尺寸和採樣位置相符的 POI 模板。</value></data>
+  <data name="相机取图会沿用所选相机面板的曝光时间、增益、平均次数、翻转和校正模板。没有可用相机或采集参数无效时，曝光回退到 15.67 ms。" xml:space="preserve"><value>相機取圖會沿用所選相機面板的曝光時間、增益、平均次數、翻轉和校正模板。沒有可用相機或擷取參數無效時，曝光回復為 15.67 ms。</value></data>
   <data name="相机拍照" xml:space="preserve"><value>相機拍照</value></data>
   <data name="相机设备 → 自动曝光模板；流程中选择相机的自动曝光功能，再选此模板。" xml:space="preserve"><value>相機設備 → 自動曝光模板；流程中選擇相機的自動曝光功能，再選此模板。</value></data>
   <data name="相机设备的曝光模板，或流程的拍照节点 → 曝光模板。选择目标相机后使用本模板。" xml:space="preserve"><value>相機設備的曝光模板，或流程的拍照節點 → 曝光模板。選擇目標相機後使用本模板。</value></data>
@@ -7863,7 +7869,7 @@
   <data name="选择 POI 文件输出（PoiOutput）的参数模板；流程执行到文件输出时使用，输出目录沿原流程设置。" xml:space="preserve"><value>選擇 POI 文件輸出（PoiOutput）的參數模板；流程執行到文件輸出時使用，輸出目錄沿原流程設置。</value></data>
   <data name="选择发光区定位（FindLightArea）的参数模板，将亮屏图像连接到算法输入。" xml:space="preserve"><value>選擇發光區定位（FindLightArea）的參數模板，將亮屏圖像連接到算法輸入。</value></data>
   <data name="通用传感器控制" xml:space="preserve"><value>通用傳感器控制</value></data>
-  <data name="通用传感器：选择本机传感器设备，核对 TCP/串口连接参数。" xml:space="preserve"><value>通用傳感器：選擇本機傳感器設備，覈對 TCP/串口連接參數。</value></data>
+  <data name="通用传感器：核对传感器和 TCP/串口连接参数。" xml:space="preserve"><value>通用傳感器：核對傳感器和 TCP/串口連接參數。</value></data>
   <data name="阈值使用图像原始灰度；需根据位深、曝光、亮区尺寸调整。使用图案 1、拟合定位（aaLocationWay=1）。" xml:space="preserve"><value>閾值使用圖像原始灰度；需根據位深、曝光、亮區尺寸調整。使用圖案 1、擬合定位（aaLocationWay=1）。</value></data>
   <data name="需要含色度的 POI 测量结果；该计算不是 CIE x/y 极差或色差 ΔE。" xml:space="preserve"><value>需要含色度的 POI 測量結果；該計算不是 CIE x/y 極差或色差 ΔE。</value></data>
   <data name="需要四角区域输入，不能把任意图像直接当成四角坐标。点尺寸以像素为单位，需按实际图像调整。" xml:space="preserve"><value>需要四角區域輸入，不能把任意圖像直接當成四角座標。點尺寸以像素爲單位，需按實際圖像調整。</value></data>
