@@ -346,13 +346,24 @@ internal sealed class LocalSpectrumSession : IDisposable
                 throw new InvalidOperationException(rangeError);
             SpectrumSmoothing.Validate(settings.SmoothingMethod, settings.FilterBW);
             var effective = parameters.AutoIntegration ? parameters : parameters.WithSyncFrequencyTiming(settings);
-            bool withNd = parameters.IsWithND && config.NDConfig.IsNDPort;
+            bool autoNd = parameters.AutoIntegration && parameters.IsWithND && config.NDConfig.IsNDPort;
             using var ndOperation = config.NDConfig.HasConfiguredWheel ? nd.Acquire(config.NDConfig, opticalScope) : null;
             var dual = opticalScope?.DualWheel;
             int? observed = ndOperation?.GetPort();
-            int? ndPort = dual == null ? observed : dual.ResolveNdPort(observed!.Value);
+            int? confirmedNd = dual == null ? observed : dual.ConfirmedNdPort(observed!.Value);
+            int[]? autoPorts = autoNd ? GetAutoNdPorts(config, opticalScope) : null;
+            int? ndPort = confirmedNd ?? dual?.InitialNdTarget(config, autoPorts);
             LocalSpectrumNd.Calibration? calibration = ndPort.HasValue ? LocalSpectrumNd.ResolveCalibration(config, ndPort.Value,
-                allowUnassociated: dual == null && config.NDConfig.HasBoundWheel && !(withNd && parameters.AutoIntegration)) : null;
+                allowUnassociated: dual == null && config.NDConfig.HasBoundWheel && !autoNd) : null;
+            if (confirmedNd == null && ndPort is int target)
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                opticalScope!.EnsureCurrent();
+                observed = ndOperation!.SetPort(target);
+                if (observed != target) throw new InvalidOperationException($"ND 未确认到达初始孔位 {target}，实际孔位为 {observed}。");
+                Log.Info($"本地光谱仪 {config.Code} 本次连接首次确认 ND 孔位 {target}，标定分组 {calibration!.GroupName}。");
+                cancellationToken.ThrowIfCancellationRequested();
+            }
             string wave = calibration?.WavelengthFile ?? ResolvePath(config.WavelengthFile), magnitude = calibration?.MagnitudeFile ?? ResolvePath(config.MaguideFile);
             int wavelengthCount = calibration?.WavelengthCount ?? 0;
             if (calibration == null && DeviceSpectrum.ValidateMeasurementCalibrationFiles(wave, magnitude, out wavelengthCount) is string error)
@@ -395,13 +406,14 @@ internal sealed class LocalSpectrumSession : IDisposable
                     else if (dual != null && captureDark && observed != dual.MeasurementPort)
                         ndOperation!.SetPort(dual.MeasurementPort);
 
-                    float time = withNd
-                        ? FindNdAutoTime(ndOperation!, initialNdPort!.Value, config, cancellationToken, ref ndMoveAttempted, opticalScope)
+                    float time = autoPorts != null
+                        ? FindNdAutoTime(ndOperation!, initialNdPort!.Value, autoPorts, config, cancellationToken, ref ndMoveAttempted, opticalScope)
                         : FindAutoTime(config, cancellationToken, opticalScope);
-                    if (withNd)
+                    if (autoPorts != null)
                     {
                         int confirmed = ndOperation!.GetPort();
-                        ndPort = dual?.ResolveNdPort(confirmed) ?? confirmed;
+                        ndPort = dual == null ? confirmed : dual.ConfirmedNdPort(confirmed)
+                            ?? throw new InvalidOperationException("自动换档后无法确认 ND 轮档位，请检查滤色轮连接。");
                         calibration = LocalSpectrumNd.ResolveCalibration(config, ndPort.Value)!;
                         wave = calibration.WavelengthFile;
                         magnitude = calibration.MagnitudeFile;
@@ -656,8 +668,7 @@ internal sealed class LocalSpectrumSession : IDisposable
         return time;
     }
 
-    private float FindNdAutoTime(ILocalSpectrumNdOperation operation, int current, ConfigSpectrum config, CancellationToken token,
-        ref bool moveAttempted, LocalSpectrumOpticalScope? opticalScope)
+    private static int[] GetAutoNdPorts(ConfigSpectrum config, LocalSpectrumOpticalScope? opticalScope)
     {
         NDConfig settings = config.NDConfig;
         var rates = settings.LocalNDRates;
@@ -677,7 +688,13 @@ internal sealed class LocalSpectrumSession : IDisposable
         int[] ports = rates.OrderBy(entry => entry.Value).Select(entry => entry.Key).ToArray();
         // Validate every candidate before moving the filter wheel.
         foreach (int candidate in ports) LocalSpectrumNd.ResolveCalibration(config, candidate);
-        if (settings.EnableResetND && current != ports[0])
+        return ports;
+    }
+
+    private float FindNdAutoTime(ILocalSpectrumNdOperation operation, int current, int[] ports, ConfigSpectrum config,
+        CancellationToken token, ref bool moveAttempted, LocalSpectrumOpticalScope? opticalScope)
+    {
+        if (config.NDConfig.EnableResetND && current != ports[0])
         {
             token.ThrowIfCancellationRequested();
             opticalScope?.EnsureCurrent();
