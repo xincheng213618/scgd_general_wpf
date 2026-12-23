@@ -25,6 +25,8 @@ namespace ProjectARVRPro.Process.W255
             AverageLuminance = AverageLuminance,
             MaximumLuminance = MaximumLuminance,
             MinimumLuminance = MinimumLuminance,
+            WaveguideEfficiency = WaveguideEfficiency,
+            WaveguideUniformity = WaveguideUniformity,
             CenterCIE1931ChromaticCoordinatesx = CenterCIE1931ChromaticCoordinatesx,
             CenterCIE1931ChromaticCoordinatesy = CenterCIE1931ChromaticCoordinatesy,
             CenterCIE1976ChromaticCoordinatesu = CenterCIE1976ChromaticCoordinatesu,
@@ -78,6 +80,10 @@ namespace ProjectARVRPro.Process.W255
         public ObjectiveTestItem? MaximumLuminance { get; set; }
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public ObjectiveTestItem? MinimumLuminance { get; set; }
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public ObjectiveTestItem? WaveguideEfficiency { get; set; }
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public ObjectiveTestItem? WaveguideUniformity { get; set; }
 
         /// <summary>
         /// CenterCIE1931ChromaticCoordinatesx

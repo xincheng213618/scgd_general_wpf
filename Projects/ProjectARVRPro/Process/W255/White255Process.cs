@@ -151,6 +151,9 @@ namespace ProjectARVRPro.Process.W255
                 testResult.MaximumLuminance = LuminanceChromaticityBatchResults.CreateLuminanceItem(nameof(testResult.MaximumLuminance), luminances.Max(), recipeConfig.MaximumLuminance);
                 testResult.MinimumLuminance = LuminanceChromaticityBatchResults.CreateLuminanceItem(nameof(testResult.MinimumLuminance), luminances.Min(), recipeConfig.MinimumLuminance);
                 ctx.Result.Result &= testResult.AverageLuminance.TestResult && testResult.MaximumLuminance.TestResult && testResult.MinimumLuminance.TestResult;
+                (testResult.WaveguideEfficiency, testResult.WaveguideUniformity) = LuminanceChromaticityBatchResults.MeasureWaveguide(
+                    ctx, testResult.ViewPoixyuvDatas, testResult.AverageLuminance, testResult.LuminanceUniformity,
+                    recipeConfig.WaveguideEfficiency, recipeConfig.WaveguideUniformity);
 
                 ctx.Result.ViewResultJson = JsonConvert.SerializeObject(testResult);
                 // The view model is local to Execute. Its objective items now belong to the session result.
@@ -304,7 +307,8 @@ namespace ProjectARVRPro.Process.W255
             outtext += $"ColorCenterRmsToD65:{testResult.ColorCenterRmsToD65.TestValue} LowLimit:{testResult.ColorCenterRmsToD65.LowLimit} UpLimit:{testResult.ColorCenterRmsToD65.UpLimit},Rsult{(testResult.ColorCenterRmsToD65.TestResult ? "PASS" : "Fail")}{Environment.NewLine}";
             outtext += $"CenterCorrelatedColorTemperature:{testResult.CenterCorrelatedColorTemperature.TestValue} LowLimit:{testResult.CenterCorrelatedColorTemperature.LowLimit} UpLimit:{testResult.CenterCorrelatedColorTemperature.UpLimit},Rsult{(testResult.CenterCorrelatedColorTemperature.TestResult ? "PASS" : "Fail")}{Environment.NewLine}";
 
-            foreach (var item in new[] { testResult.AverageLuminance, testResult.MaximumLuminance, testResult.MinimumLuminance })
+            foreach (var item in new[] { testResult.AverageLuminance, testResult.MaximumLuminance, testResult.MinimumLuminance,
+                testResult.WaveguideEfficiency, testResult.WaveguideUniformity })
             {
                 if (item != null)
                     outtext += $"{item.Name}:{item.TestValue} {item.Unit} LowLimit:{item.LowLimit} UpLimit:{item.UpLimit},Result:{(item.TestResult ? "PASS" : "FAIL")}{Environment.NewLine}";

@@ -47,6 +47,9 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
                     ctx.Result.Result &= testResult.ColorCenterRmsToD65.TestResult;
 
                 PopulateUniformity(ctx, testResult);
+                (testResult.WaveguideEfficiency, testResult.WaveguideUniformity) = LuminanceChromaticityBatchResults.MeasureWaveguide(
+                    ctx, testResult.ViewPoixyuvDatas, testResult.AverageLuminance!, testResult.LuminanceUniformity,
+                    Config.RecipeConfig.WaveguideEfficiency, Config.RecipeConfig.WaveguideUniformity);
 
                 string snapshot = JsonConvert.SerializeObject(testResult);
                 var objectiveResult = JsonConvert.DeserializeObject<LuminanceChromaticityTestResult>(snapshot)
@@ -259,6 +262,8 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
             AppendResult(output, testResult.AverageLuminance);
             AppendResult(output, testResult.MaximumLuminance);
             AppendResult(output, testResult.MinimumLuminance);
+            AppendResult(output, testResult.WaveguideEfficiency);
+            AppendResult(output, testResult.WaveguideUniformity);
             AppendPlainText(paragraph, output.ToString(), foreground, fontSize);
         }
 

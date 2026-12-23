@@ -321,6 +321,8 @@ White 51 和视场角均以默认 Key 执行时，字典保留两份结果，兼
 
 五点重影只写 `LineGhostTestResults[Key]`。自定义 Key 不追加方向后缀，横竖两步应使用不同的 Key。`P1`～`P5` 依次为左上、右上、中心、左下、右下。先检查 `MeasurementUnavailable`，为真时按缺测处理。有效的 `Value` 为原像与最亮有效同向重影的亮度质心间距（px），重叠记 0。定位标记不参与测量。
 
+启用光机标定时，`Data.OpticalCalibration` 保存本轮 `Id`、`Name`、`Version`、光通量 `FluxLumens`、均匀性比例 `Uniformity` 和 P1～P9 的 `Points`（H、V、Average）。只标定光通量或均匀性时点表为空。W255 和按 Key 亮色度新增可选 `WaveguideEfficiency`（nit/lm）和 `WaveguideUniformity`（比例），沿用原项目的显示单位规则。Legacy 回包不扩展。
+
 畸变和光学中心的 Key 为空、缺省或仅大小写与默认名不同时，统一为表中默认名，同时写入字典和旧字段。自定义画面只写入 `DistortionTestResults[Key]` 或 `OpticCenterTestResults[Key]`，包括光学中心（回包）和 FOV + 十字中的十字分支。对接端应从这两个字典读取，`DynamicTestResults[Key]` 仅用于兼容历史几何结果或其他动态测量。无结果时省略相应字典。
 
 十字中心有效时，光学中心结果增加 `OptCenterX`、`OptCenterY`，单位 px，零值有效。缺测时省略两项，不采用 `ImageCenter` 或双目融合数据补值。LUX 三轴回包不含像素坐标。Legacy 扁平模式仍只取默认画面的 `HorizontalTVDistortion`、`VerticalTVDistortion`、`FlowDistortionTestReslut`、`XTilt`、`YTilt`、`Rotation` 和 `FlowOpticCenterTestReslut`。

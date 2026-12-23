@@ -93,6 +93,50 @@ internal static class LuminanceChromaticityBatchResults
         };
     }
 
+    internal static (ObjectiveTestItem? Efficiency, ObjectiveTestItem? Uniformity) MeasureWaveguide(
+        IProcessExecutionContext ctx, IReadOnlyList<PoiResultCIExyuvData> points,
+        ObjectiveTestItem average, ObjectiveTestItem uniformity, RecipeBase efficiencyLimits, RecipeBase uniformityLimits)
+    {
+        var profile = ctx.ObjectiveTestResult.OpticalCalibration;
+        bool requireEfficiency = efficiencyLimits.Min != 0 || efficiencyLimits.Max != 0;
+        bool requireUniformity = uniformityLimits.Min != 0 || uniformityLimits.Max != 0;
+        if (requireEfficiency && profile?.FluxLumens == null)
+            throw new InvalidDataException("已设置波导光效限值，请先配置光机光通量。");
+        if (requireUniformity && profile?.Uniformity == null)
+            throw new InvalidDataException("已设置波导亮度均匀性限值，请先配置光机均匀性。");
+        if (profile == null || profile.FluxLumens == null && profile.Uniformity == null) return default;
+        if (profile.GetError() is string error) throw new InvalidDataException(error);
+
+        // A group may also contain non-nine-point screens. Never report those as W30 measurements.
+        if (points.Count != 9 || points.Any(p => string.IsNullOrWhiteSpace(p.Name)) ||
+            points.Select(p => p.Name.Trim()).Distinct(StringComparer.OrdinalIgnoreCase).Count() != 9)
+        {
+            const string message = "波导光效和亮度均匀性需要 9 个不同的有效 POI。";
+            if (requireEfficiency || requireUniformity) throw new InvalidDataException(message);
+            ctx.Log.Warn($"跳过光机扣除，{message}");
+            return default;
+        }
+
+        var efficiency = profile.FluxLumens is double flux
+            ? Measure("WaveguideEfficiency", average.Value / flux, efficiencyLimits, "nit/lm") : null;
+        var waveguideUniformity = profile.Uniformity is double baseline
+            ? Measure("WaveguideUniformity", uniformity.Value / baseline, uniformityLimits, uniformity.Unit) : null;
+        ctx.Result.Result &= (efficiency?.TestResult ?? true) && (waveguideUniformity?.TestResult ?? true);
+        return (efficiency, waveguideUniformity);
+
+        static ObjectiveTestItem Measure(string name, double ratio, RecipeBase limits, string unit)
+        {
+            double value = limits.Apply(ratio);
+            double display = unit == "%" ? value * 100 : value;
+            if (!double.IsFinite(display)) throw new InvalidDataException($"光机扣除结果 [{name}] 无效。");
+            return new ObjectiveTestItem
+            {
+                Name = name, Value = value, TestValue = display.ToString("F4"), Unit = unit,
+                LowLimit = limits.Min, UpLimit = limits.Max
+            };
+        }
+    }
+
     private static bool TryReadFiniteMeasurement(JToken token, out double numeric)
     {
         if (token.Type is JTokenType.Integer or JTokenType.Float)

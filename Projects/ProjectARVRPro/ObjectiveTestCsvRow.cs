@@ -242,7 +242,8 @@ public static class ObjectiveTestCsvRowCollector
 
         Type? resultType = property.DeclaringType;
         if (resultType == typeof(W255TestResult) || resultType == typeof(LuminanceChromaticityTestResult))
-            return property.Name is nameof(W255TestResult.LuminanceUniformity) or nameof(W255TestResult.ColorUniformity) ? 100 : 1;
+            return property.Name is nameof(W255TestResult.LuminanceUniformity) or nameof(W255TestResult.ColorUniformity)
+                or nameof(W255TestResult.WaveguideUniformity) ? 100 : 1;
 
         if (resultType == typeof(LuminanceChromaticityYWTestResult))
             return property.Name is nameof(LuminanceChromaticityYWTestResult.LuminanceUniformity12X7)

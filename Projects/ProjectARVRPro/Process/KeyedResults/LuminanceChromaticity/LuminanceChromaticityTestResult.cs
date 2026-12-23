@@ -23,6 +23,10 @@ namespace ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity
         public ObjectiveTestItem? MaximumLuminance { get; set; }
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public ObjectiveTestItem? MinimumLuminance { get; set; }
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public ObjectiveTestItem? WaveguideEfficiency { get; set; }
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public ObjectiveTestItem? WaveguideUniformity { get; set; }
         public ObjectiveTestItem CenterCIE1931ChromaticCoordinatesx { get; set; } = new();
         public ObjectiveTestItem CenterCIE1931ChromaticCoordinatesy { get; set; } = new();
         public ObjectiveTestItem CenterCIE1976ChromaticCoordinatesu { get; set; } = new();
