@@ -588,6 +588,7 @@ namespace ColorVision.Engine.Media
             ReplaceMeasurementBuffer(measurementBuffer);
 
             RegisterBufferLifecycle(imageView);
+            InstallProfileSources(measurementBuffer, null);
 
             imageView.Config.SetImageMetadata("FileExtType", CVType.CIE, nameof(CVRawOpen), "当前视图以本地内存 CVCIE 结果接入");
             imageView.Config.SetOpenerRuntime("IsCVCIE", true, nameof(CVRawOpen), "当前视图是否由 CVCIE 打开器接管");

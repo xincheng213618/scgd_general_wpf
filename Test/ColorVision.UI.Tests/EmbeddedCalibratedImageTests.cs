@@ -81,6 +81,21 @@ public sealed class EmbeddedCalibratedImageTests
                 await SelectFileLayer(view, layers.Single(l => l.Id == "cie-y"));
                 // The profile must read original XYZ while the displayed Y proxy is normalized.
                 Assert.Same(sources, Assert.Single(view.EditorContext.ProcessingContext.ProfileMeasurementSources!));
+                var image = view.EditorContext.ProcessingContext;
+                var full = Assert.IsType<AlgorithmInput>(await ImageAlgorithmInputFactory.TryAcquireLuminanceAsync(image, null, default));
+                using (full.Image)
+                {
+                    var strip = Assert.IsType<AlgorithmInput>(await ImageAlgorithmInputFactory.TryAcquireLuminanceRegionAsync(image, new(1, 0, 1, 2), default));
+                    using (strip.Image)
+                    {
+                        Assert.Equal(AlgorithmInput.CieLuminance, strip.ColorSpace);
+                        Assert.Equal(full.SourceRevision, strip.SourceRevision);
+                        Assert.Equal((1, 2, AlgorithmImageFormat.Gray32Float), (strip.Image.Width, strip.Image.Height, strip.Image.Format));
+                        var values = MemoryMarshal.Cast<byte, float>(full.Image.Data.Span).ToArray();
+                        Assert.Equal(new[] { values[1], values[3] }, MemoryMarshal.Cast<byte, float>(strip.Image.Data.Span).ToArray());
+                        Assert.Equal((float)profile.Read(1, 0, channels == 1 ? 1 : 4), values[1]);
+                    }
+                }
                 var profileParameters = new ImageProfileParameters { SampleSpacingPixels = 0.5 };
                 var invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.ImageProfile, profileParameters, new PolylineAlgorithmRoi([new(0, 0), new(1, 0)]));
                 using var result = new ImageProfileAlgorithmProvider().ExecuteMeasurement(invocation, profileParameters, profile,
@@ -268,6 +283,13 @@ public sealed class EmbeddedCalibratedImageTests
                 Assert.Equal(new[] { blue, green, red, red, green, blue, 300d, 200d, 100d, 100d, 200d, 300d }, samples);
                 for (int channel = 0; channel < profile.RawChannelCount; channel++)
                     Assert.Equal(samples[channel], profile.Read(centerX, centerY, channel));
+                var strip = Assert.IsType<AlgorithmInput>(await ImageAlgorithmInputFactory.TryAcquireLuminanceRegionAsync(
+                    view.EditorContext.ProcessingContext, new(100, 30, 525, 3), default));
+                using (strip.Image)
+                {
+                    Assert.Equal(Enumerable.Range(0, 525 * 3).Select(i => (float)(200 + ((30 + i / 525) & 31))),
+                        MemoryMarshal.Cast<byte, float>(strip.Image.Data.Span).ToArray());
+                }
                 Assert.True(raw.HasDeferredBitmap);
 
                 string[] previewIds = ["cie-x", "cie-y", "cie-z"];
@@ -596,13 +618,16 @@ public sealed class EmbeddedCalibratedImageTests
             if (reason == "unknown-schema") parameters.Schema = "ColorVision.CVImage/999";
             if (reason == "display") parameters.PixelRole = "display";
             await WpfTestHost.Invoke(() => Publish(view, new(pixels, parameters, "fixture.tif")));
-            WpfTestHost.Invoke(() =>
+            await WpfTestHost.Invoke(async () =>
             {
                 Assert.False(view.Config.GetProperties<bool>("HasCieMeasurements"));
                 Assert.Empty(view.ImageContentCapability!.GetEditorTools());
                 Assert.NotNull(view.Config.GetProperties<ColorCalibrationSnapshot>(RawCalibrationInformationProvider.MetadataKey));
                 Assert.NotNull(view.ViewBitmapSource);
                 Assert.Null(view.EditorContext.ProcessingContext.ProfileMeasurementSources);
+                var image = view.EditorContext.ProcessingContext;
+                Assert.Null(await ImageAlgorithmInputFactory.TryAcquireLuminanceAsync(image, null, default));
+                Assert.Null(await ImageAlgorithmInputFactory.TryAcquireLuminanceRegionAsync(image, new(0, 0, 1, 2), default));
             });
         }
         finally { WpfTestHost.Invoke(view.Dispose); }
@@ -835,6 +860,10 @@ public sealed class EmbeddedCalibratedImageTests
                 CvcieProbeResult probe = Assert.IsType<CvcieProbeResult>(await state.Opener.CalculateProbeAsync(
                     new(0, 0, 1, 1, PoiMeasurementShape.Point), default));
                 Assert.Equal(7, probe.Measurement.Y);
+                var strip = Assert.IsType<AlgorithmInput>(await ImageAlgorithmInputFactory.TryAcquireLuminanceRegionAsync(
+                    view.EditorContext.ProcessingContext, new(0, 1, 2, 1), default));
+                using (strip.Image)
+                    Assert.Equal(new float[] { 9, 10 }, MemoryMarshal.Cast<byte, float>(strip.Image.Data.Span).ToArray());
             });
         }
         finally { WpfTestHost.Invoke(view.Dispose); }
