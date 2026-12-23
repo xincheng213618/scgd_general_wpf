@@ -15,6 +15,7 @@ using System.IO;
 using System.Text;
 using Microsoft.Win32;
 using ProjectARVRPro.Process.Blank;
+using ProjectARVRPro.Process.Calibration;
 using ProjectARVRPro.Process.Chessboard;
 using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.Ghost;
@@ -61,6 +62,53 @@ namespace ProjectARVRPro.Process
 
         public RecipeConfig RecipeConfig { get; private set; } = new();
 
+        internal IReadOnlyList<OpticalCalibration> OpticalCalibrations { get; private set; } = [];
+
+        internal OpticalCalibration? ActiveOpticalCalibration => ActiveGroup?.OpticalCalibrationId is { } id
+            ? OpticalCalibrations.FirstOrDefault(profile => profile.Id == id) : null;
+
+        public string OpticalCalibrationLabel => ActiveOpticalCalibration is { } profile
+            ? $"{profile.Name} · v{profile.Version}" : ActiveGroup?.OpticalCalibrationId == null ? "" : LocalizedText.Get("标定缺失");
+
+        internal string? GetOpticalCalibrationError()
+        {
+            if (ActiveGroup?.OpticalCalibrationId == null) return null;
+            var profile = ActiveOpticalCalibration;
+            return profile == null ? "当前流程组引用的光机标定不存在，请重新选择。" : profile.GetError();
+        }
+
+        internal bool TrySetOpticalCalibrations(ProcessGroup group, IReadOnlyList<OpticalCalibration> profiles,
+            string? selectedId, out string errorMessage)
+        {
+            if (!ReferenceEquals(ActiveGroup, group))
+            {
+                errorMessage = LocalizedText.Get("流程组已切换，请重新打开光机标定。");
+                return false;
+            }
+
+            var candidate = CreateProcessGroupsRoot();
+            candidate.OpticalCalibrations = [.. profiles];
+            candidate.Groups[ActiveGroupIndex].OpticalCalibrationId = selectedId;
+            if (!ValidateOpticalCalibrations(candidate, out errorMessage)) return false;
+
+            var updated = new List<OpticalCalibration>();
+            foreach (var draft in profiles)
+            {
+                var profile = draft.Clone();
+                profile.Name = profile.Name.Trim();
+                var previous = OpticalCalibrations.FirstOrDefault(p => p.Id == profile.Id);
+                profile.Version = previous == null ? 1 : previous.Version + (profile.HasSameValues(previous) ? 0 : 1);
+                updated.Add(profile);
+            }
+            candidate.OpticalCalibrations = updated;
+            return TryApplyGroupChange(candidate, () =>
+            {
+                OpticalCalibrations = updated;
+                group.OpticalCalibrationId = selectedId;
+                OnPropertyChanged(nameof(OpticalCalibrationLabel));
+            }, out errorMessage);
+        }
+
         /// <summary>
         /// 当前激活的组索引
         /// </summary>
@@ -80,6 +128,7 @@ namespace ProjectARVRPro.Process
                     ParserCopyStatus = string.Empty;
                     OnPropertyChanged();
                     OnPropertyChanged(nameof(ActiveGroup));
+                    OnPropertyChanged(nameof(OpticalCalibrationLabel));
                     OnPropertyChanged(nameof(ProcessMetas));
                     // Hook new group events
                     HookProcessMetasEvents();
@@ -273,6 +322,7 @@ namespace ProjectARVRPro.Process
                     errorMessage = LocalizedText.Get("流程组已不存在，请关闭后重新选择。");
                     return false;
                 }
+                group.OpticalCalibrationId = source.OpticalCalibrationId;
                 foreach (var step in source.ProcessMetas)
                     group.ProcessMetas.Add(CloneProcessMeta(step, step.Name));
             }
@@ -318,6 +368,7 @@ namespace ProjectARVRPro.Process
                 ParserCopyStatus = string.Empty;
                 OnPropertyChanged(nameof(ActiveGroupIndex));
                 OnPropertyChanged(nameof(ActiveGroup));
+                OnPropertyChanged(nameof(OpticalCalibrationLabel));
                 OnPropertyChanged(nameof(ProcessMetas));
                 HookProcessMetasEvents();
                 ActiveGroupChanged?.Invoke(this, EventArgs.Empty);
@@ -1338,6 +1389,7 @@ namespace ProjectARVRPro.Process
             {
                 log.Error($"加载{GroupPersistFileName}失败", ex);
                 ProcessGroups.Clear();
+                OpticalCalibrations = [];
                 RecipeConfig = new RecipeConfig();
             }
 
@@ -1370,11 +1422,12 @@ namespace ProjectARVRPro.Process
             }
 
             RecipeConfig = root.RecipeConfig ?? new RecipeConfig();
+            OpticalCalibrations = root.OpticalCalibrations ?? [];
             bool upgraded = false;
 
             foreach (var gp in root.Groups)
             {
-                var group = new ProcessGroup { Name = gp.Name };
+                var group = new ProcessGroup { Name = gp.Name, OpticalCalibrationId = gp.OpticalCalibrationId };
                 foreach (var item in gp.Metas)
                 {
                     var meta = DeserializeProcessMeta(item, out bool changed);
@@ -1754,7 +1807,7 @@ namespace ProjectARVRPro.Process
             return CreateProcessGroupsRoot(RecipeConfig, ProcessGroups, ResultParserMetas, _ActiveGroupIndex);
         }
 
-        private static ProcessGroupsRoot CreateProcessGroupsRoot(
+        private ProcessGroupsRoot CreateProcessGroupsRoot(
             RecipeConfig recipeConfig,
             IEnumerable<ProcessGroup> processGroups,
             IEnumerable<ProcessMeta> resultParsers,
@@ -1765,9 +1818,11 @@ namespace ProjectARVRPro.Process
                 Version = 3,
                 ActiveGroupIndex = activeGroupIndex,
                 RecipeConfig = recipeConfig,
+                OpticalCalibrations = [.. OpticalCalibrations],
                 Groups = processGroups.Select(g => new ProcessGroupPersist
                 {
                     Name = g.Name,
+                    OpticalCalibrationId = g.OpticalCalibrationId,
                     Metas = g.ProcessMetas.Select(CreateProcessMetaPersist).ToList()
                 }).ToList(),
                 ResultParsers = resultParsers.Select(CreateProcessMetaPersist).ToList()
@@ -1868,11 +1923,42 @@ namespace ProjectARVRPro.Process
                 return false;
             }
 
+            return ValidateOpticalCalibrations(groupsRoot, out errorMessage);
+        }
+
+        private static bool ValidateOpticalCalibrations(ProcessGroupsRoot root, out string errorMessage)
+        {
+            var ids = new HashSet<string>(StringComparer.Ordinal);
+            var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            foreach (var profile in root.OpticalCalibrations ?? [])
+            {
+                if (profile == null || profile.GetError() is not null)
+                {
+                    errorMessage = profile?.GetError() ?? "光机标定为空。";
+                    return false;
+                }
+                if (!ids.Add(profile.Id) || !names.Add(profile.Name.Trim()))
+                {
+                    errorMessage = $"光机标定“{profile.Name}”的名称或编号重复。";
+                    return false;
+                }
+            }
+            foreach (var group in root.Groups)
+            {
+                if (group?.OpticalCalibrationId is { } id && !ids.Contains(id))
+                {
+                    errorMessage = $"流程组“{group.Name}”引用的光机标定不存在。";
+                    return false;
+                }
+            }
+            errorMessage = string.Empty;
             return true;
         }
 
         internal void ApplyImportedGroups(ProcessGroupsRoot importedGroups, RecipeConfig? importedRecipe)
         {
+            if (!ValidateOpticalCalibrations(importedGroups, out string error))
+                throw new InvalidDataException(error);
             var importedProcessGroups = new List<ProcessGroup>();
             var importedResultParsers = new List<ProcessMeta>();
             var usedNames = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -1883,7 +1969,8 @@ namespace ProjectARVRPro.Process
 
                 var group = new ProcessGroup
                 {
-                    Name = GetUniqueGroupName(groupPersist.Name, usedNames)
+                    Name = GetUniqueGroupName(groupPersist.Name, usedNames),
+                    OpticalCalibrationId = groupPersist.OpticalCalibrationId
                 };
 
                 foreach (var metaPersist in groupPersist.Metas ?? new List<ProcessMetaPersist>())
@@ -1922,6 +2009,7 @@ namespace ProjectARVRPro.Process
                 importedProcessGroups,
                 importedResultParsers,
                 importedActiveGroupIndex);
+            candidateRoot.OpticalCalibrations = importedGroups.OpticalCalibrations?.Select(profile => profile.Clone()).ToList() ?? [];
             if (!SavePersistedGroups(candidateRoot))
                 throw new IOException($"保存导入的 {GroupPersistFileName} 失败，当前配置未被替换。");
 
@@ -1943,6 +2031,8 @@ namespace ProjectARVRPro.Process
             }
 
             _ActiveGroupIndex = importedActiveGroupIndex;
+            OpticalCalibrations = candidateRoot.OpticalCalibrations;
+            OnPropertyChanged(nameof(OpticalCalibrationLabel));
             ParserCopyStatus = string.Empty;
             RecipeConfig = candidateRecipeConfig;
 

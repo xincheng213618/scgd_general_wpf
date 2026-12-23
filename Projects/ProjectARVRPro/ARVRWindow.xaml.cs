@@ -230,8 +230,10 @@ namespace ProjectARVRPro
 
         private string InitializeTestSession(string? serialNumber)
         {
+            if (ProcessManager.GetOpticalCalibrationError() is string error)
+                throw new InvalidOperationException(error);
             ResetStepProgress();
-            ObjectiveTestResult = global::ProjectARVRPro.ObjectiveTestResult.StartSession(DateTime.Now);
+            ObjectiveTestResult = global::ProjectARVRPro.ObjectiveTestResult.StartSession(DateTime.Now, ProcessManager.ActiveOpticalCalibration);
             ObjectiveTestResultRecordId = 0;
             _lastObjectiveSummaryStep = null;
             _objectiveSessionCompleted = false;
@@ -3060,9 +3062,10 @@ namespace ProjectARVRPro
         }
 
         internal string? GetRunAllConfigurationError() =>
-            ViewResultManager.Config is { IsSaveCustomXlsx: true, CustomOutputProfile: CustomTestResultOutputProfile.SZ_CSV }
+            ProcessManager.GetOpticalCalibrationError() ??
+            (ViewResultManager.Config is { IsSaveCustomXlsx: true, CustomOutputProfile: CustomTestResultOutputProfile.SZ_CSV }
                 ? ProcessManager.ActiveGroup?.GetDuplicateMtfOutputKeyError()
-                : null;
+                : null);
 
         internal static string GetRunAllMessage(FlowRunResult result, bool started, string name, string template) =>
             result.Status switch

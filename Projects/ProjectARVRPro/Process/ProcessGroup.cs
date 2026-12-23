@@ -20,6 +20,8 @@ namespace ProjectARVRPro.Process
         /// </summary>
         public ObservableCollection<ProcessMeta> ProcessMetas { get; set; } = new();
 
+        internal string? OpticalCalibrationId { get; set; }
+
         internal string? GetDuplicateMtfOutputKeyError()
         {
             var stepsByKey = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);

@@ -8,6 +8,7 @@ using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Black;
+using ProjectARVRPro.Process.Calibration;
 using ProjectARVRPro.Process.Chessboard;
 using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.OpticCenter;
@@ -25,6 +26,74 @@ public sealed class ProcessManagerPersistenceTestGroup
 [Collection(ProcessManagerPersistenceTestGroup.Name)]
 public sealed class ProcessManagerPersistenceTests
 {
+    [Fact]
+    public void OpticalProfilesFollowTheGroupAndFreezeAtSessionStart()
+    {
+        RunInTemporaryPersistenceDirectory(() =>
+        {
+            var manager = new ProcessManager();
+            var original = manager.ActiveGroup!;
+            var optics = new OpticalCalibration
+            {
+                Name = "LE-1", FluxLumens = 2, Uniformity = 0.86,
+                Points = Enumerable.Range(1, 9).Select(i => new OpticalMtfPoint(i / 10d, 0.8, 0.73)).ToList()
+            };
+            var spare = new OpticalCalibration { Name = "LE-2", FluxLumens = 3 };
+            Assert.True(manager.TrySetOpticalCalibrations(original, [optics, spare], optics.Id, out var error), error);
+            var session = ObjectiveTestResult.StartSession(DateTime.Now, manager.ActiveOpticalCalibration);
+            Assert.True(manager.TryDuplicateGroup(original, out error), error);
+            var copy = manager.ActiveGroup!;
+            Assert.Equal(optics.Id, copy.OpticalCalibrationId);
+            Assert.True(manager.TrySetOpticalCalibrations(copy, [optics, spare], spare.Id, out error), error);
+            Assert.Equal(1, manager.ActiveOpticalCalibration!.Version);
+            optics.FluxLumens = 4;
+            optics.Points[0] = new(0.92, 0.71);
+            Assert.True(manager.TrySetOpticalCalibrations(copy, [optics, spare], null, out error), error);
+            Assert.Null(manager.ActiveOpticalCalibration);
+            var reloaded = new ProcessManager();
+            Assert.Null(reloaded.ActiveOpticalCalibration);
+            reloaded.ActiveGroupIndex = 0;
+            Assert.Equal(2, reloaded.ActiveOpticalCalibration!.Version);
+            Assert.Equal(4d, reloaded.ActiveOpticalCalibration.FluxLumens);
+            Assert.Equal(optics.Points, reloaded.ActiveOpticalCalibration.Points);
+            Assert.Equal(1, reloaded.OpticalCalibrations[1].Version);
+
+            var step = new ProjectARVRReuslt { ObjectiveSessionKey = session.ObjectiveSessionKey };
+            var record = ObjectiveTestResultRecord.Create(step, session);
+            var saved = JsonConvert.DeserializeObject<ObjectiveTestResult>(record.ObjectiveTestResultJson!)!.OpticalCalibration!;
+            Assert.Equal(1, saved.Version);
+            Assert.Equal(2d, saved.FluxLumens);
+            Assert.Equal(new OpticalMtfPoint(0.1, 0.8, 0.73), saved.Points[0]);
+            Assert.DoesNotContain("OpticalCalibration", JsonConvert.SerializeObject(ObjectiveTestResult.StartSession(DateTime.Now)));
+            var imported = JsonConvert.DeserializeObject<ProcessGroupsRoot>(File.ReadAllText(ProcessManager.GroupPersistFilePath),
+                new JsonSerializerSettings { TypeNameHandling = TypeNameHandling.All })!;
+            manager.ApplyImportedGroups(imported, null);
+            Assert.Equal(optics.Id, manager.ActiveOpticalCalibration!.Id);
+            Assert.Equal(2, manager.ActiveOpticalCalibration.Version);
+        });
+    }
+
+    [Fact]
+    public void BadProfileOrUnresolvableImportDoesNotReplaceTheExistingBinding()
+    {
+        RunInTemporaryPersistenceDirectory(() =>
+        {
+            var manager = new ProcessManager();
+            var group = manager.ActiveGroup!;
+            var profile = new OpticalCalibration { Name = "unit", Uniformity = 0.84 };
+            Assert.True(manager.TrySetOpticalCalibrations(group, [profile], profile.Id, out var error), error);
+            string before = File.ReadAllText(ProcessManager.GroupPersistFilePath);
+            profile.Points.Add(new(0.4, 0.8));
+            Assert.False(manager.TrySetOpticalCalibrations(group, [profile], profile.Id, out _));
+            Assert.False(manager.TrySetOpticalCalibrations(group, [], profile.Id, out _));
+            var badImport = new ProcessGroupsRoot { Groups = [new() { Name = "New", OpticalCalibrationId = "missing" }] };
+            Assert.Throws<InvalidDataException>(() => manager.ApplyImportedGroups(badImport, null));
+            Assert.Equal(before, File.ReadAllText(ProcessManager.GroupPersistFilePath));
+            Assert.Same(group, manager.ActiveGroup);
+            Assert.Empty(manager.ActiveOpticalCalibration!.Points);
+        });
+    }
+
     [Fact]
     public void GeometryUpgradePreservesGroupsRecipesAndIndependentResultParsersAcrossReloadAndImport()
     {

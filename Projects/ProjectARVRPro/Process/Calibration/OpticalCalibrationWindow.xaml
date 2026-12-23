@@ -1,0 +1,170 @@
+<Window x:Class="ProjectARVRPro.Process.Calibration.OpticalCalibrationWindow" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:display="clr-namespace:ProjectARVRPro"
+        xmlns:local="clr-namespace:ProjectARVRPro.Process.Calibration"
+        Title="{display:DisplayText Key='光机标定管理'}"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" UseLayoutRounding="True"
+        Width="900" Height="700" MinWidth="780" MinHeight="490"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
+        FontFamily="{DynamicResource CV.Font.UI}" FontSize="13">
+    <Window.Resources>
+        <ResourceDictionary>
+            <ResourceDictionary.MergedDictionaries>
+                <ResourceDictionary Source="/ColorVision.Themes;component/Themes/Components/Dialog.xaml"/>
+            </ResourceDictionary.MergedDictionaries>
+            <Style x:Key="Help" TargetType="TextBlock">
+                <Setter Property="TextWrapping" Value="Wrap"/>
+                <Setter Property="Foreground" Value="{DynamicResource CV.Text.Secondary}"/>
+            </Style>
+            <Style x:Key="Field" TargetType="TextBox" BasedOn="{StaticResource TextBox.Small}">
+                <Setter Property="MinHeight" Value="28"/>
+                <Setter Property="Padding" Value="7,3"/>
+                <Setter Property="VerticalContentAlignment" Value="Center"/>
+                <Setter Property="Margin" Value="0,2,6,2"/>
+            </Style>
+            <DataTemplate DataType="{x:Type local:OpticalCalibrationDraft}">
+                <DockPanel Margin="2,5">
+                    <TextBlock DockPanel.Dock="Right" Margin="8,0,0,0" Text="{Binding VersionLabel}" Opacity=".75"/>
+                    <TextBlock ToolTip="{Binding Name}" TextTrimming="CharacterEllipsis">
+                        <TextBlock.Style>
+                            <Style TargetType="TextBlock">
+                                <Setter Property="Text" Value="{Binding Name}"/>
+                                <Style.Triggers>
+                                    <DataTrigger Binding="{Binding Name}" Value="">
+                                        <Setter Property="Text" Value="{display:DisplayText Key='未命名光机'}"/>
+                                    </DataTrigger>
+                                </Style.Triggers>
+                            </Style>
+                        </TextBlock.Style>
+                    </TextBlock>
+                </DockPanel>
+            </DataTemplate>
+        </ResourceDictionary>
+    </Window.Resources>
+    <Grid>
+        <Grid.RowDefinitions>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid>
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition Width="210"/>
+                <ColumnDefinition Width="*"/>
+            </Grid.ColumnDefinitions>
+            <Border BorderThickness="0,0,1,0" BorderBrush="{DynamicResource CV.Border.Weak}" Padding="14,18">
+                <DockPanel>
+                    <TextBlock DockPanel.Dock="Top" Text="{display:DisplayText Key='本组使用的标定'}" Margin="4,0,0,12"
+                               FontWeight="SemiBold" FontSize="15"/>
+                    <Button DockPanel.Dock="Bottom" x:Name="AddButton" Content="{display:DisplayText Key='新增标定'}"
+                            Click="Add_Click" Style="{StaticResource CV.Button.Secondary}" Margin="0,12,0,0"/>
+                    <ListBox x:Name="ProfileList" BorderThickness="0" Background="Transparent"
+                             HorizontalContentAlignment="Stretch" ScrollViewer.HorizontalScrollBarVisibility="Disabled"
+                             SelectionChanged="ProfileList_SelectionChanged">
+                        <ListBoxItem Content="{display:DisplayText Key='不启用标定'}" Padding="6,7"/>
+                    </ListBox>
+                </DockPanel>
+            </Border>
+            <StackPanel Grid.Column="1" x:Name="DisabledMessage" VerticalAlignment="Center" Margin="30">
+                <TextBlock FontSize="18" FontWeight="SemiBold" Text="{display:DisplayText Key='沿用原流程配置'}"/>
+                <TextBlock Style="{StaticResource Help}" Margin="0,9,0,0"
+                           Text="{display:DisplayText Key='选择左侧已有标定，或新增一套光机标定。保存后，本流程组的 MTF、光效和均匀性共用所选标定。'}"/>
+            </StackPanel>
+            <ScrollViewer Grid.Column="1" x:Name="Editor" VerticalScrollBarVisibility="Auto"
+                          HorizontalScrollBarVisibility="Disabled" Visibility="Collapsed" Padding="22,17,16,12">
+                <StackPanel>
+                    <DockPanel>
+                        <Button DockPanel.Dock="Right" x:Name="DiscardButton" Content="{display:DisplayText Key='放弃新增'}"
+                                Style="{StaticResource CV.Button.Text}" Click="Discard_Click"/>
+                        <TextBlock Text="{display:DisplayText Key='光机参数'}" FontSize="16" FontWeight="SemiBold"/>
+                    </DockPanel>
+                    <TextBlock Text="{display:DisplayText Key='修改已有标定会同步影响所有使用它的流程组。更换光机请新增标定。'}"
+                               Style="{StaticResource Help}" Margin="0,5,0,12"/>
+                    <Grid>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="1.4*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <StackPanel>
+                            <TextBlock x:Name="NameLabel" Text="{display:DisplayText Key='标定名称 / 光机编号'}"/>
+                            <TextBox x:Name="NameBox" Style="{StaticResource Field}" Text="{Binding Name, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.LabeledBy="{Binding ElementName=NameLabel}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="1">
+                            <TextBlock x:Name="FluxLabel" Text="{display:DisplayText Key='积分球光通量 (lm)'}"/>
+                            <TextBox x:Name="FluxBox" Style="{StaticResource Field}" Text="{Binding Flux, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.LabeledBy="{Binding ElementName=FluxLabel}"/>
+                        </StackPanel>
+                        <StackPanel Grid.Column="2">
+                            <TextBlock x:Name="UniformityLabel" Text="{display:DisplayText Key='光机均匀性 (%)'}"/>
+                            <TextBox x:Name="UniformityBox" Style="{StaticResource Field}" Text="{Binding Uniformity, UpdateSourceTrigger=PropertyChanged}"
+                                     AutomationProperties.LabeledBy="{Binding ElementName=UniformityLabel}"/>
+                        </StackPanel>
+                    </Grid>
+                    <DockPanel Margin="0,16,6,8">
+                        <Button DockPanel.Dock="Right" x:Name="PasteButton" Click="Paste_Click"
+                                Style="{StaticResource CV.Button.Secondary}" Padding="12,6"
+                                Content="{display:DisplayText Key='粘贴九点  Ctrl+V'}"/>
+                        <ComboBox x:Name="PasteScale" DockPanel.Dock="Right" SelectedIndex="0" MinWidth="135" Margin="4,0,8,0"
+                                  AutomationProperties.Name="{display:DisplayText Key='粘贴数字单位'}">
+                            <ComboBoxItem Content="{display:DisplayText Key='粘贴比例  0–1'}"/>
+                            <ComboBoxItem Content="{display:DisplayText Key='粘贴百分数  0–100'}"/>
+                        </ComboBox>
+                        <TextBlock VerticalAlignment="Center" FontSize="16" FontWeight="SemiBold" Text="{display:DisplayText Key='MTF 048 光机基准'}"/>
+                    </DockPanel>
+                    <TextBlock Style="{StaticResource Help}" Margin="0,0,8,10"
+                               Text="{display:DisplayText Key='在 Excel 复制 H、V 两列，可带点号和平均值，也支持转置。带 % 的值自动换算，表格按比例编辑。'}"/>
+                    <Grid Margin="0,0,0,4">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="132"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                            <ColumnDefinition Width="*"/>
+                        </Grid.ColumnDefinitions>
+                        <TextBlock Text="{display:DisplayText Key='点位 / 视场'}"/>
+                        <TextBlock Grid.Column="1" Text="{display:DisplayText Key='H · 竖线'}" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="2" Text="{display:DisplayText Key='V · 横线'}" FontWeight="SemiBold"/>
+                        <TextBlock Grid.Column="3" Text="{display:DisplayText Key='平均（仅留档）'}"/>
+                    </Grid>
+                    <ItemsControl x:Name="PointRows" ItemsSource="{Binding Rows}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="132"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <TextBlock VerticalAlignment="Center" Text="{Binding Label}"/>
+                                    <TextBox Grid.Column="1" Style="{StaticResource Field}" Text="{Binding H, UpdateSourceTrigger=PropertyChanged}"
+                                             AutomationProperties.Name="{Binding Label, StringFormat='H {0}'}"/>
+                                    <TextBox Grid.Column="2" Style="{StaticResource Field}" Text="{Binding V, UpdateSourceTrigger=PropertyChanged}"
+                                             AutomationProperties.Name="{Binding Label, StringFormat='V {0}'}"/>
+                                    <TextBox Grid.Column="3" Style="{StaticResource Field}" Text="{Binding Average, UpdateSourceTrigger=PropertyChanged}"
+                                             AutomationProperties.Name="{Binding Label, StringFormat='AVG {0}'}"/>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                    <DockPanel Margin="0,8,6,0">
+                        <Button x:Name="ClearButton" DockPanel.Dock="Right" Style="{StaticResource CV.Button.Text}" Click="Clear_Click"
+                                Content="{display:DisplayText Key='清空 MTF'}"/>
+                        <TextBlock Style="{StaticResource Help}" VerticalAlignment="Center" Text="{display:DisplayText Key='仅标定光通量或均匀性时，九点表可全部留空。'}"/>
+                    </DockPanel>
+                </StackPanel>
+            </ScrollViewer>
+        </Grid>
+        <Border Grid.Row="1" BorderThickness="0,1,0,0" BorderBrush="{DynamicResource CV.Border.Weak}" Padding="20,12">
+            <DockPanel>
+                <Button DockPanel.Dock="Right" x:Name="SaveButton" Content="{display:DisplayText Key='保存并应用'}"
+                        Style="{StaticResource CV.Button.Primary}" Click="Save_Click"/>
+                <Button DockPanel.Dock="Right" Content="{display:DisplayText Key='取消'}" IsCancel="True"
+                        Style="{StaticResource CV.Button.Secondary}" Margin="0,0,10,0"/>
+                <TextBlock x:Name="Status" AutomationProperties.LiveSetting="Polite" VerticalAlignment="Center"
+                           Margin="0,0,10,0" TextWrapping="Wrap"/>
+            </DockPanel>
+        </Border>
+    </Grid>
+</Window>

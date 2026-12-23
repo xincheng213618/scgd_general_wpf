@@ -1,6 +1,7 @@
 using ColorVision.Common.MVVM;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Black;
+using ProjectARVRPro.Process.Calibration;
 using ProjectARVRPro.Process.Chessboard;
 using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.Demura;
@@ -33,11 +34,16 @@ namespace ProjectARVRPro
         [JsonIgnore]
         internal string? ObjectiveSessionKey { get; private init; }
 
-        internal static ObjectiveTestResult StartSession(DateTime startedAt) => new()
+        internal static ObjectiveTestResult StartSession(DateTime startedAt, OpticalCalibration? calibration = null) => new()
         {
             SessionStartTime = startedAt,
             ObjectiveSessionKey = Guid.NewGuid().ToString("N"),
+            OpticalCalibration = calibration?.Clone(),
         };
+
+        [DisplayName("光机标定")]
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public OpticalCalibration? OpticalCalibration { get; init; }
 
         [DisplayName("W51")]
         public W51TestResult W51TestResult { get; set; }
