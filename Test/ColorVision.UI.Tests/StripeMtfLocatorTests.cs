@@ -1,4 +1,6 @@
+using ColorVision.Algorithms;
 using ColorVision.Core;
+using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Algorithms.Mtf;
 using OpenCvSharp;
 
@@ -6,6 +8,53 @@ namespace ColorVision.UI.Tests;
 
 public sealed class StripeMtfLocatorTests
 {
+    [Theory]
+    [InlineData(StripeMtfMethod.PeriodProfile)]
+    [InlineData(StripeMtfMethod.TailMean)]
+    [InlineData(StripeMtfMethod.TrimmedExtrema)]
+    public void CalibratedFourPartPreservesFractionalPeaksAndChildCoordinates(StripeMtfMethod method)
+    {
+        using Mat raw = PatternWithDarkTexture();
+        using Mat y = new();
+        raw.ConvertTo(y, MatType.CV_32F, 1d / 512, .125);
+        using var plane = AlgorithmImageInterop.FromMat(y);
+        var input = new AlgorithmInput { Name = "source", Image = plane, ColorSpace = AlgorithmInput.CieLuminance };
+        StripeMtfParameters options = new() { Method = method };
+        var result = StripeMtfAnalyzer.CalculateLuminance(input, options, [new("P1", 10, 4, y.Cols - 20, y.Rows - 8)]);
+        Assert.Equal(4, result["result"]!.Count());
+        foreach (var row in result["result"]!)
+        {
+            var roi = new MtfRoi("P1", row.Value<int>("x"), row.Value<int>("y"), row.Value<int>("w"), row.Value<int>("h"));
+            var trace = StripeMtfAnalyzer.InspectLuminance(input, roi, options);
+            const double low = 10000d / 512 + .125, high = 50000d / 512 + .125;
+            Assert.Equal((high - low) / (high + low), trace.Contrast, 12);
+            Assert.Equal(row.Value<double>("mtfValue"), trace.Contrast, 12);
+            if (trace is StripeProfile profile)
+            {
+                Assert.Equal(low, profile.Levels.Min());
+                Assert.Equal(high, profile.Levels.Max());
+            }
+            else
+            {
+                var histogram = Assert.IsType<StripeHistogram>(trace);
+                Assert.Equal(roi.w * roi.h, histogram.Counts.Sum());
+                Assert.Equal((low, high), (histogram.Low, histogram.High));
+            }
+        }
+    }
+
+    [Fact]
+    public void UntaggedFloatOrNonfiniteYCannotMasqueradeAsCalibratedMtf()
+    {
+        using Mat invalid = new(2, 10, MatType.CV_32FC1, Scalar.All(1));
+        invalid.Set(0, 1, float.NaN);
+        using var plane = AlgorithmImageInterop.FromMat(invalid);
+        var options = new StripeMtfParameters { Pattern = StripeMtfPattern.Horizontal, Method = StripeMtfMethod.TrimmedExtrema };
+        MtfRoi[] roi = [new("P1", 0, 0, 10, 2)];
+        Assert.Throws<ArgumentException>(() => StripeMtfAnalyzer.CalculateLuminance(new() { Name = "source", Image = plane }, options, roi));
+        Assert.Throws<InvalidOperationException>(() => StripeMtfAnalyzer.CalculateLuminance(new() { Name = "source", Image = plane, ColorSpace = AlgorithmInput.CieLuminance }, options, roi));
+    }
+
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -21,6 +70,11 @@ public sealed class StripeMtfLocatorTests
         var result = StripeMtfAnalyzer.Calculate(Borrow(image), options, [new("Center", 0, 0, image.Cols, image.Rows)]);
         // Two complete cycles, (120-30)/150 and (180-60)/240.
         Assert.Equal(.55, result["result"]![0]!.Value<double>("mtfValue"), 12);
+        var trace = Assert.IsType<StripeProfile>(StripeMtfAnalyzer.Inspect(Borrow(image), new("Center", 0, 0, image.Cols, image.Rows), options, ColorConversionCodes.BGR2GRAY));
+        Assert.Equal(transpose, trace.AlongY);
+        Assert.Equal(levels.Select(v => (double)v), trace.Levels);
+        Assert.Equal(.55, trace.Contrast, 12);
+        Assert.Equal([new StripePeriod(1, 5, 1, 3, .6), new StripePeriod(5, 9, 5, 7, .5)], trace.Periods);
     }
 
     [Theory]
@@ -54,6 +108,45 @@ public sealed class StripeMtfLocatorTests
         Assert.Equal(.8, Measure("""{"pattern":1}"""), 12);
         Assert.Equal(.8, Measure("""{"pattern":1,"CalcMethod":0}"""), 12);
         Assert.Equal(.9, Measure("""{"pattern":1,"CalcMethod":1}"""), 12);
+    }
+
+    [Fact]
+    public void ReviewUsesTheLocatedChildWithoutRelocatingOrApplyingPercentageTwice()
+    {
+        using Mat image = PatternWithDarkTexture();
+        StripeMtfParameters options = new() { PercentageDisplay = true, FirstIsHorizontal = false };
+        var result = StripeMtfAnalyzer.Calculate(Borrow(image), options, [new("P1", 0, 0, image.Cols, image.Rows)]);
+        foreach (var row in result["result"]!)
+        {
+            var roi = new MtfRoi("P1", row.Value<int>("x"), row.Value<int>("y"), row.Value<int>("w"), row.Value<int>("h"));
+            var trace = Assert.IsType<StripeProfile>(StripeMtfAnalyzer.Inspect(Borrow(image), roi, options, ColorConversionCodes.BGR2GRAY));
+            Assert.Equal(row.Value<double>("mtfValue"), trace.Contrast * 100, 12);
+            Assert.Equal(row.Value<int>("id") % 2 == 0, trace.AlongY);
+            Assert.All(trace.Periods, cycle =>
+            {
+                Assert.Equal(50000, trace.Levels[cycle.Peak]);
+                Assert.Equal(10000, trace.Levels[cycle.Valley]);
+            });
+        }
+    }
+
+    [Theory]
+    [InlineData(StripeMtfMethod.TailMean, 2, 25, 175)]
+    [InlineData(StripeMtfMethod.TrimmedExtrema, 1, 20, 180)]
+    public void HistogramReviewShowsTheSameTrimmedSamplesEvenWithoutPeriodicStripes(StripeMtfMethod method, int count, int low, int high)
+    {
+        using Mat image = new(1, 20, MatType.CV_16UC1, Scalar.All(100));
+        foreach (var (x, value) in new[] { (0, 0), (1, 20), (2, 30), (17, 170), (18, 180), (19, 65535) })
+            image.Set(0, x, (ushort)value);
+        StripeMtfParameters options = new() { Pattern = StripeMtfPattern.Vertical, Method = method, WhiteNoiseRatio = .05, BlackNoiseRatio = .05 };
+        MtfRoi roi = new("P1", 0, 0, 20, 1);
+        var trace = Assert.IsType<StripeHistogram>(StripeMtfAnalyzer.Inspect(Borrow(image), roi, options, ColorConversionCodes.BGR2GRAY));
+        Assert.Equal((count, (double)low, (double)high), (trace.TakenPerTail, trace.Low, trace.High));
+        Assert.Equal(20, trace.Counts.Sum());
+        Assert.Equal(14, trace.Counts[100]);
+        var result = StripeMtfAnalyzer.Calculate(Borrow(image), options, [roi]);
+        Assert.Equal(trace.Contrast, result["result"]![0]!.Value<double>("mtfValue"));
+        Assert.Equal(["resultType", "result"], result.Properties().Select(p => p.Name));
     }
 
     [Fact]

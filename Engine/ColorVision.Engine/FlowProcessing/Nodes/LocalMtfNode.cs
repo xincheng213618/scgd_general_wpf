@@ -1,4 +1,5 @@
-using ColorVision.Core;
+using ColorVision.Algorithms;
+using ColorVision.Engine.FlowProcessing.Algorithms;
 using ColorVision.ImageEditor.Algorithms.Mtf;
 using ColorVision.Database;
 using ColorVision.Engine.FlowProcessing.Diagnostics;
@@ -34,7 +35,7 @@ internal interface ILocalMtfNodeServices
 {
     LocalRealPoiParameters LoadPoi(int masterId, int resultType, MySqlConnectedEndpoint endpoint);
     LocalFlowFrame LoadFrame(string path);
-    JObject Calculate(HImage image, StripeMtfParameters parameters, MtfRoi[] regions);
+    (JObject Result, bool Calibrated) Calculate(LocalFlowFrameLease frame, StripeMtfParameters parameters, MtfRoi[] regions);
     LocalMtfPersistenceResult Persist(LocalMtfPersistenceRequest request);
     void Publish(string serialNumber, string nodeId, int zIndex, int masterId, MySqlConnectedEndpoint endpoint);
 }
@@ -45,7 +46,18 @@ internal sealed class LocalMtfNodeServices : ILocalMtfNodeServices
     public LocalRealPoiParameters LoadPoi(int masterId, int resultType, MySqlConnectedEndpoint endpoint)
         => LocalRealPoiInputResolver.Resolve(masterId, resultType, "IN_IMG", endpoint);
     public LocalFlowFrame LoadFrame(string path) => LocalFrameFileService.Load(path);
-    public JObject Calculate(HImage image, StripeMtfParameters parameters, MtfRoi[] regions) => StripeMtfAnalyzer.Calculate(image, parameters, regions);
+    public (JObject Result, bool Calibrated) Calculate(LocalFlowFrameLease frame, StripeMtfParameters parameters, MtfRoi[] regions)
+    {
+        var input = LocalFlowImageAlgorithmAdapter.TryCreateLuminanceInput(frame);
+        if (input != null)
+        {
+            using var plane = input.Image;
+            return (StripeMtfAnalyzer.CalculateLuminance(input, parameters, regions), true);
+        }
+        if (!frame.IsFlipApplied) throw new InvalidOperationException("MTF 输入图像的方向变换尚未完成。");
+        var raw = LocalFindLuminousAreaNode.CreateBorrowedImage(frame);
+        return (StripeMtfAnalyzer.Calculate(raw, parameters, regions), false);
+    }
     public LocalMtfPersistenceResult Persist(LocalMtfPersistenceRequest request) => LocalMtfResultPersistence.Save(request);
     public void Publish(string serialNumber, string nodeId, int zIndex, int masterId, MySqlConnectedEndpoint endpoint) => ResultMessageBus.Default.PublishPersisted(
         ResultRoutes.LocalFlow, ResultKinds.Algorithm, string.Empty, "MTF", serialNumber, nodeId, zIndex, masterId, (int)ViewResultAlgType.MTF, endpoint);
@@ -84,9 +96,9 @@ internal static class LocalMtfResultPersistence
 }
 
 [STNode("Flow_LocalAlgorithms", "MTF计算(V2)", CategoryOrder = 9910, NodeOrder = 60)]
-[FlowEngineLib.FlowNodeDocumentation("在原始灰度测量框内计算条纹亮暗对比度，支持单独 H、V 与四部图案。",
+[FlowEngineLib.FlowNodeDocumentation("在测量框内计算条纹亮暗对比度，支持单独 H、V 与四部图案。",
     Usage = "图像连接 IN_IMG，布点结果或 Start 连接 IN_POI；直接编辑算法参数并核对输出比例或百分数。",
-    Notes = "只接收方向已确定的 8/16 位 RAW。此条纹对比度不生成斜边 SFR 曲线或 MTF50。",
+    Notes = "优先使用校正亮度 Y，未校正时使用方向已确定的 8/16 位 RAW。条纹对比度不生成斜边 SFR 曲线或 MTF50。",
     TopicId = "algorithms.stripe-mtf")]
 public sealed class LocalMtfNode : LocalFlowNodeBase
 {
@@ -144,21 +156,18 @@ public sealed class LocalMtfNode : LocalFlowNodeBase
                 frame.MasterId = imageMasterId;
             }
             using LocalFlowFrameLease lease = frame.Acquire();
-            if (!lease.IsFlipApplied) throw new InvalidOperationException("MTF 输入图像的方向变换尚未完成。");
-            if (lease.Metadata.PrimaryBufferKind != LocalFrameBufferKind.CvRaw)
-                throw new NotSupportedException("本地 MTF 2.0 当前只接收 RAW 图像；请连接相机或本地图片输出。");
-            HImage image = LocalFindLuminousAreaNode.CreateBorrowedImage(lease);
+            int width = lease.Metadata.Width, height = lease.Metadata.Height;
             MtfRoi[] regions;
-            if (poi != null) regions = LocalMtfRoiAdapter.BuildRegions(poi.Poi.PoiPoints, image.cols, image.rows);
+            if (poi != null) regions = LocalMtfRoiAdapter.BuildRegions(poi.Poi.PoiPoints, width, height);
             else
             {
-                RoiRect configured = LocalFindLuminousAreaNode.ResolveRoi(configuredRegion, image.cols, image.rows);
+                var configured = LocalFindLuminousAreaNode.ResolveRoi(configuredRegion, width, height);
                 regions = [new("Center", configured.X, configured.Y,
-                    configured.Width == 0 ? image.cols : configured.Width, configured.Height == 0 ? image.rows : configured.Height)];
+                    configured.Width == 0 ? width : configured.Width, configured.Height == 0 ? height : configured.Height)];
             }
             string? imageFile = frame.ResolveResultImageFilePath();
             Stopwatch timer = Stopwatch.StartNew();
-            JObject result = FlowNodeTiming.Run("CalculateMTF", () => services.Calculate(image, parameters, regions));
+            var (result, calibrated) = FlowNodeTiming.Run("CalculateMTF", () => services.Calculate(lease, parameters, regions));
             timer.Stop();
             int elapsed = checked((int)Math.Min(timer.ElapsedMilliseconds, int.MaxValue));
             var audit = new
@@ -166,7 +175,8 @@ public sealed class LocalMtfNode : LocalFlowNodeBase
                 Algorithm = "StripeMtf", SourceMasterId = lease.MasterId,
                 FormulaVersion = StripeMtfAnalyzer.GetFormulaVersion(parameters.Method),
                 POISourceMasterId = poi?.SourceMasterId ?? 0, Parameters = parameters.ToJson(), RoiRects = regions,
-                ImageWidth = image.cols, ImageHeight = image.rows, Bpp = image.depth, Channels = image.channels,
+                ImageWidth = width, ImageHeight = height, Bpp = calibrated ? 32 : lease.Metadata.SourceBpp, Channels = calibrated ? 1 : lease.Metadata.Channels,
+                MeasurementDomain = calibrated ? AlgorithmInput.CieLuminance : "encoded-device-values",
                 ImageRead = ownedFrame != null, MemoryOnly = string.IsNullOrWhiteSpace(imageFile)
             };
             LocalMtfPersistenceResult saved = FlowNodeTiming.Run("SaveResult", () => services.Persist(

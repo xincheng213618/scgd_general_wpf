@@ -1,4 +1,3 @@
-using ColorVision.Core;
 using ColorVision.Database;
 using ColorVision.Engine;
 using ColorVision.Engine.FlowProcessing;
@@ -13,11 +12,33 @@ using FlowEngineLib.Base;
 using Newtonsoft.Json.Linq;
 using SqlSugar;
 using System.IO;
+using System.Runtime.InteropServices;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class LocalMtfDatabaseTests
 {
+    [Theory]
+    [InlineData(false, false, .5)]
+    [InlineData(true, false, .75)]
+    [InlineData(true, true, .75)]
+    public void MtfPrefersTheMeasuredYPlaneAndKeepsTheUncalibratedRawPath(bool hasCie, bool cieOnly, double expected)
+    {
+        var metadata = new LocalFrameMetadata
+        {
+            Width = 2, Height = 1, SourceBpp = 8, CieBpp = 32, Channels = 3,
+            PrimaryBufferKind = cieOnly ? LocalFrameBufferKind.CvCie : LocalFrameBufferKind.CvRaw
+        };
+        using var frame = LocalFlowFrame.Allocate(metadata, cieOnly ? 0 : 6, hasCie ? 6 * sizeof(float) : 0);
+        using var lease = frame.Acquire();
+        if (!cieOnly) Marshal.Copy(new byte[] { 30, 30, 30, 90, 90, 90 }, 0, lease.RawPointer, 6);
+        if (hasCie) Marshal.Copy(new float[] { 4, 5, .125f, .875f, 72, 80 }, 0, lease.CiePointer, 6);
+        var options = new StripeMtfParameters { Pattern = StripeMtfPattern.Horizontal, Method = StripeMtfMethod.TrimmedExtrema };
+        var (result, calibrated) = LocalMtfNodeServices.Instance.Calculate(lease, options, [new("P1", 0, 0, 2, 1)]);
+        Assert.Equal(hasCie, calibrated);
+        Assert.Equal(expected, result["result"]![0]!.Value<double>("mtfValue"), 12);
+    }
+
     [Theory]
     [InlineData(false, false)]
     [InlineData(true, false)]
@@ -157,11 +178,11 @@ public sealed class LocalMtfDatabaseTests
             return frame;
         }
 
-        public JObject Calculate(HImage image, StripeMtfParameters parameters, MtfRoi[] regions)
+        public (JObject Result, bool Calibrated) Calculate(LocalFlowFrameLease frame, StripeMtfParameters parameters, MtfRoi[] regions)
         {
             Rois = regions;
-            DetectedWidth = image.cols;
-            return new JObject { ["source"] = "synthetic" };
+            DetectedWidth = frame.Metadata.Width;
+            return (new JObject { ["source"] = "synthetic" }, false);
         }
 
         public LocalMtfPersistenceResult Persist(LocalMtfPersistenceRequest request) => LocalMtfNodeServices.Instance.Persist(request);

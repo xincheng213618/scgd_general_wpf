@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "ImageView 与 Flow 共用的本地条纹亮暗对比度：取样、四部定位、比例与百分数、输入限制及 MTF 2.0 结果兼容。"
 aliases: ["条纹MTF", "StripeMtfAnalyzer", "ImageView MTF", "H/V条纹", "本地MTF", "LocalMtfNode", "MTF计算(V2)", "StripeMtf.TrimmedHistogram/1"]
-code_paths: ["UI/ColorVision.ImageEditor/Algorithms/Mtf", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/Mtf", "Engine/ColorVision.Engine/PropertyEditor/LocalMtfConfigurationEditor.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalMtfNode.cs", "Engine/ColorVision.Engine/Services/Devices/Algorithm/LocalMtf"]
+code_paths: ["UI/ColorVision.ImageEditor/Algorithms/Mtf", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/Mtf", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MeasurementCurveWindow.xaml", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MeasurementCurveWindow.xaml.cs", "Engine/ColorVision.Engine/PropertyEditor/LocalMtfConfigurationEditor.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalMtfNode.cs", "Engine/ColorVision.Engine/Services/Devices/Algorithm/LocalMtf"]
 related: ["algorithms.arvr", "engine.results", "flow.node-extension"]
 ---
 
@@ -17,9 +17,11 @@ related: ["algorithms.arvr", "engine.results", "flow.node-extension"]
 
 ### 输入和测量区域 {#inputs}
 
-Flow 的 `LocalMtfNode` 位于自定义节点 **MTF计算(V2)**。图像连接 `IN_IMG`，运行时布点结果连接 `IN_POI`，两个输入须属于同一批次且均到达。直接编辑 **算法参数**；参数 JSON 随流程保存，**结果名称**仅用于结果主表命名。没有运行时布点时，把 Start 接到 `IN_POI`，配置 **测量区域**，`0,0,0,0` 表示整图。优先借用方向变换完成的上游 RAW 内存帧，无内存帧时才读取历史图像。接受 8/16 位、1/3 通道以及有行步长的 RAW，不把 CIE 或显示伪彩图当作测量输入。POI 中心矩形和左上角矩形按原服务的单精度坐标及 `Convert.ToInt32` 规则转换；名称须非空且唯一，矩形完整位于图内。
+ImageView 和本地 Flow 优先读取校正亮度 CIE Y（cd/m²）。已有 Y 或 XYZ 平面时取 Y，带可回放校正参数的原图可按原参数计算 Y。切换显示图层、伪彩色和显示拉伸不参与测量。无校正时沿用 8/16 位单通道灰度或三通道转灰度。若校正平面尺寸错误、校正回放失败或测量区存在非有限 Y，先检查原图和校正数据。
 
-单独 H、V 把每个输入矩形作为实际测量框；四部模式把每个输入矩形作为一整组图案的搜索框，再定位四个小框。至少提供一个输入区域，区域名称须非空且唯一，宽高为正且完整位于原图内，像素数须能用 Int32 表示。算法只读取测量区域，不修改或重采样其测量像素。
+Flow 自定义节点 **MTF计算(V2)** 对应 `LocalMtfNode`。图像连接 `IN_IMG`，运行时布点结果连接 `IN_POI`，两个输入须同批次且均到达。优先使用内存帧，缺少时读取历史图像。测量前须完成图像方向变换。直接编辑 **算法参数**，参数 JSON 随流程保存，**结果名称**仅用于结果主表命名。无运行时布点时，把 Start 接到 `IN_POI`，配置 **测量区域**，`0,0,0,0` 表示整图。POI 中心矩形和左上角矩形按原服务的单精度坐标及 `Convert.ToInt32` 规则转换。
+
+单独 H、V 把每个输入矩形作为实际测量框；四部模式把每个输入矩形作为一整组图案的搜索框，再定位四个小框。至少提供一个输入区域，区域名称须非空且唯一，宽高为正且完整位于原图内，像素数须能用 Int32 表示。算法不修改或重采样测量区像素。
 
 ### 亮暗取样与对比度 {#contrast}
 
@@ -43,11 +45,11 @@ Flow 的 `LocalMtfNode` 位于自定义节点 **MTF计算(V2)**。图像连接 `
 <figcaption>图 1 理想亮暗条纹示意。实际亮暗代表值由配置的去噪及取样方式确定。</figcaption>
 </figure>
 
-**条纹周期剖面法**适合等间距的横条或竖条。每框分别计算逐行、逐列的平均灰度，选标准差较大的曲线。将曲线取整后用 Otsu 阈值找上升沿，相邻两次上升沿之间为一个完整周期。使用未取整的曲线计算每个完整周期的峰谷对比度，最后取算术平均。两端不完整的条纹不计入。H、V 及四部的分组仍由图案设置决定。
+**条纹周期剖面法**适合等间距的横条或竖条。每框分别计算逐行、逐列的平均亮度或灰度，选标准差较大的曲线。对灰度曲线取整，或将 Y 曲线最小值到最大值映射至 0..65535，用 Otsu 阈值找上升沿，相邻两次上升沿之间为一个完整周期。使用未取整的曲线计算每个完整周期的峰谷对比度，最后取算术平均。两端不完整的条纹不计入。H、V 及四部的分组仍由图案设置决定。
 
 建议每框至少覆盖三对明暗条纹。少于两个完整周期或任一周期间距偏离中位数超过 20% 时，结果提示异常框。请检查框的范围、条纹倾斜和清晰度。20% 是本地算法的周期检查条件，不是产品合格线。
 
-剖面法按文件 BGR 或编辑器 Rgb24、Rgb48 的实际通道顺序转灰度。两个历史方法保留原有 BGR 灰度权重和取样方式，彩色图在不同入口的数值可能有差异。亮值 H 与暗值 L 的对比度公式为
+未校正时，剖面法按文件 BGR 或编辑器 Rgb24、Rgb48 的实际通道顺序转灰度。两个历史方法保留原有 BGR 灰度权重和取样方式，彩色图在不同入口的数值可能有差异。校正时，两种历史方法直接对浮点 Y 排序取样，保留暗部负残差。H + L 必须为正，L 为负时对比度可能超过 1。亮值 H 与暗值 L 的对比度公式为
 
 $$
 C=\frac{H-L}{H+L}
@@ -63,7 +65,7 @@ $$
 
 ### 四部定位和 H V 汇总 {#four-part}
 
-`pattern=5` 为四部横竖条纹：定位平面进行 5×5 高斯平滑、CLAHE、阈值分割和 15×15 椭圆闭运算，仅在满足最小面积、不贴边且能容纳四个取样框的完整候选中选择最大轮廓，过滤邻近图案的边缘残片与孤立小目标。参考阈值未定位到完整目标时，自动回退到未增强定位平面的 Otsu 分割，适应信号变暗及背景增强导致的误判；8 位图使用超出 255 的参考值时直接自动估算，不要求换算默认阈值。两次定位都找不到完整目标时提示圈住整组图案并留出边距。正常定位继续使用原处理路径，不增加用户参数。按轮廓质心及偏移量，沿四个对角方向放置测量框，编号为左上、右上、右下、左下；`distanceToRect` 是小框中心到目标中心的距离。测量仍使用未增强的原始灰度。`firstIsHor` 决定左上/右下归入 H 或 V。定位阈值 5000 为优先尝试的默认参考值；默认运行可自动重试，阈值仅在高级设置中供调整。`PercentageDisplay` 决定输出比例或百分数，下游判定限须使用同一单位。此测量不是斜边 SFR 曲线，也不输出 MTF50/MTF10。
+`pattern=5` 为四部横竖条纹：定位平面进行 5×5 高斯平滑、CLAHE、阈值分割和 15×15 椭圆闭运算，仅在满足最小面积、不贴边且能容纳四个取样框的完整候选中选择最大轮廓，过滤邻近图案的边缘残片与孤立小目标。参考阈值未定位到完整目标时，自动回退到未增强定位平面的 Otsu 分割，适应信号变暗及背景增强导致的误判；8 位图使用超出 255 的参考值时直接自动估算，不要求换算默认阈值。两次定位都找不到完整目标时提示圈住整组图案并留出边距。正常定位继续使用原处理路径，不增加用户参数。按轮廓质心及偏移量，沿四个对角方向放置测量框，编号为左上、右上、右下、左下；`distanceToRect` 是小框中心到目标中心的距离。校正图仅在定位时按搜索框内的正峰值缩放为 16 位，实际测量使用未增强的浮点 Y 或原始灰度。`firstIsHor` 决定左上/右下归入 H 或 V。定位阈值 5000 为优先尝试的默认参考值；默认运行可自动重试，阈值仅在高级设置中供调整。`PercentageDisplay` 决定输出比例或百分数，下游判定限须使用同一单位。此测量不是斜边 SFR 曲线，也不输出 MTF50/MTF10。
 
 四个框编号按 **0 左上、1 右上、2 右下、3 左下**。`FirstIsHorizontal=true` 时 H 为 0、2 两框的均值，V 为 1、3；为 false 时两组交换。它是配置的分组约定，不能凭输出名称证明软件已自动识别条纹方向。
 
@@ -94,7 +96,9 @@ $$
 
 ImageView 的 **分析测量 → 清晰度与频域 → 条纹 MTF（H / V / 四部）**、矩形右键菜单、分析面板与本地节点共用 `StripeMtfAnalyzer`。可直接选择“图案”和“计算方式”。展开“高级设置”可调整输出单位、相应方法的取样参数及四部定位。切换方法会保留已填写的参数，剖面法不使用直方图取样参数。
 
-主菜单测量画面上的全部矩形，没有矩形时使用整图。显示坐标按 DPI 转换为原图像素，旋转矩形拒绝测量。结果窗显示计算方式及各框数值，四部模式另列 H、V、整体均值。切图或新请求会清除临时叠图。此入口不需要设备、数据库或供应商 DLL。
+主菜单测量画面上的全部矩形，没有矩形时使用整图。显示坐标按 DPI 转换为原图像素，旋转矩形拒绝测量。结果窗显示信号来源、计算方式及各框数值，四部模式另列 H、V、整体均值。切图或新请求会清除临时叠图。此入口不需要设备、数据库或供应商 DLL。
+
+双击测量行或选中后按 Enter 可打开曲线。四部模式可从汇总进入，切换同一组的四个小框。周期剖面显示 Otsu 阈值和计入的峰谷，移动鼠标可查看周期宽度与对比度。另两种方法显示像素分布和实际 H、L，浮点分箱只用于显示。曲线按测量时的参数和已定位矩形重读原图，换图或修改像素后须重新测量。曲线不写入结果 JSON。
 
 四部搜索框须包含完整图案与边距。定位失败、小框越界、取样不足或无有效亮度时停止。恒定的非零亮度图在均值法和极值法下输出零，剖面法因缺少周期而失败。额外的 `sensorRatio` 校正及启用的 `mathMaskRect` 不受支持。
 
@@ -102,7 +106,7 @@ ImageView 的 **分析测量 → 清晰度与频域 → 条纹 MTF（H / V / 四
 
 ## 流程结果与兼容
 
-成功结果保持类型 `MTF`、版本 `2.0`、一条含 `ResultFileName` 的 `DetailCommon` 明细及既有 JSON 字段：`result` 保存各矩形，四部模式另有 `resultChild`、`childRects`、`Average`、`horizontalAverage`、`verticalAverage`。`ViewHandleMTF2` 和客户解析可沿用此结构。自研算法版本、实际参数、ROI 和内存/文件来源记录在主表参数中。**结构兼容不代表数值逐位相同**：定位预处理及直方图端点处理可能与旧 DLL 有差异；本地极值法也不能假定等同于未公开的供应商 `CalcMethod=1`。替换生产流程前，应使用相同原图和 ROI 对照数值并核对判定限。
+成功结果保持类型 `MTF`、版本 `2.0`、一条含 `ResultFileName` 的 `DetailCommon` 明细及既有 JSON 字段：`result` 保存各矩形，四部模式另有 `resultChild`、`childRects`、`Average`、`horizontalAverage`、`verticalAverage`。`ViewHandleMTF2` 和客户解析可沿用此结构。测量来源 `MeasurementDomain`、自研算法版本、实际参数、ROI 和内存/文件来源记录在主表参数中。**结构兼容不代表数值逐位相同**：切换到校正 Y 可改变定位和对比度，定位及端点处理也可能与旧 DLL 有差异；本地极值法也不能假定等同于未公开的供应商 `CalcMethod=1`。替换生产流程前，应使用相同原图和 ROI 对照数值并核对判定限。
 
 结果目录默认位于当前用户 `LocalAppData/ColorVision/Results/MTF`。先写文件，再事务保存主表与明细；数据库失败回滚并清理本次文件，持久化完成后发布 `local-flow` 通知并向后续节点输出结果 ID。计算失败不产生成功记录；业务上下限仍由客户流程处理。没有与内存帧对应的已保存图片时，历史结果可能没有原图。原有远端模板算法入口见 [ARVR 模板与请求](../templates/arvr-template.md)。
 

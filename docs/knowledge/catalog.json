@@ -1548,6 +1548,8 @@
       "code_paths": [
         "UI/ColorVision.ImageEditor/Algorithms/Mtf",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/Mtf",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MeasurementCurveWindow.xaml",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MeasurementCurveWindow.xaml.cs",
         "Engine/ColorVision.Engine/PropertyEditor/LocalMtfConfigurationEditor.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalMtfNode.cs",
         "Engine/ColorVision.Engine/Services/Devices/Algorithm/LocalMtf"

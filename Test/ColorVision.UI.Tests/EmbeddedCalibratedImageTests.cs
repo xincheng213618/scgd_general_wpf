@@ -5,6 +5,9 @@ using ColorVision.FileIO;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Abstractions;
 using ColorVision.ImageEditor.Algorithms;
+using ColorVision.ImageEditor.Algorithms.Mtf;
+using ColorVision.ImageEditor.EditorTools.Algorithms;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.Mtf;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.Layers;
 using ColorVision.ImageEditor.Tif;
@@ -25,6 +28,51 @@ namespace ColorVision.UI.Tests;
 /// <summary>Protects the format-neutral sample binding and content invalidation boundary.</summary>
 public sealed class EmbeddedCalibratedImageTests
 {
+    [Fact]
+    public async Task StripeMtfAndReviewReadTheSameCalibratedYWhileTheDisplayedRgbHasDifferentContrast()
+    {
+        var previous = ConfigService.Instance;
+        ImageView view = WpfTestHost.Invoke(CreateView);
+        try
+        {
+            TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
+            // Only red has stripes. G and B stay constant.
+            const int width = 17, height = 4;
+            var raw = new byte[width * height * 3];
+            for (int pixel = 0; pixel < width * height; pixel++)
+            {
+                raw[3 * pixel] = pixel % width % 4 is 1 or 2 ? (byte)140 : (byte)20;
+                raw[3 * pixel + 1] = raw[3 * pixel + 2] = 100;
+            }
+            var pixels = BitmapSource.Create(width, height, 96, 96, PixelFormats.Rgb24, null, raw, width * 3);
+            pixels.Freeze();
+            var matrix = new ColorCalibrationSnapshot
+            {
+                Width = width, Height = height, RawBpp = 8, Channels = 3, TransformKind = 0,
+                Coefficients = [0, 1, 0, .25, 0, 0, 0, 0, 1], Exposure = [1, 1, 1]
+            };
+            await WpfTestHost.Invoke(() => Publish(view, new(pixels, Parameters(pixels, matrix, 3), "stripes.png")));
+            await WpfTestHost.Invoke(async () =>
+            {
+                var options = new StripeMtfParameters { Pattern = StripeMtfPattern.Horizontal, PercentageDisplay = true };
+                IReadOnlyList<AnalysisWorkbenchMetric>? metrics = null;
+                string summary = "";
+                await StripeMtfImageViewRunner.RunCurrentAsync(view.EditorContext, options, (text, _, _, values) => { summary = text; metrics = values; });
+                Assert.True(metrics != null, summary);
+                Assert.Equal(75, Assert.Single(metrics).Value);
+                var image = view.EditorContext.ProcessingContext;
+                var row = new StripeMtfRow("P1", null, 75, 1, 0, width - 1, height);
+                var curve = await row.ReadAsync(new(image, TransientRoiSelectionSession.CaptureSourceScope(image)!), options,
+                    new(true, false, OpenCvSharp.ColorConversionCodes.RGB2GRAY), default);
+                Assert.Equal(1, curve.X[0]);
+                Assert.Equal(5, Assert.Single(curve.Lines).Values.Min());
+                Assert.Equal(35, Assert.Single(curve.Lines).Values.Max());
+                Assert.Contains("75", curve.Value);
+            });
+        }
+        finally { WpfTestHost.Invoke(view.Dispose); TestEnvironment.SetConfig(previous); }
+    }
+
     [Theory]
     [InlineData(8, 1, "png")]
     [InlineData(16, 3, "png")]

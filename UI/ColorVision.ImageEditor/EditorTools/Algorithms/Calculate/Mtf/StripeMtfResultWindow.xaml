@@ -5,7 +5,7 @@
         Title="{display:DisplayText Key='条纹 MTF 结果'}" Width="900" Height="620" MinWidth="680" MinHeight="420" WindowStartupLocation="CenterOwner">
     <Grid Margin="16">
         <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="*"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
-        <TextBlock x:Name="Summary" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,8"/>
+        <TextBlock x:Name="Summary" FontSize="17" FontWeight="SemiBold" Margin="0,0,0,8" TextWrapping="Wrap"/>
         <TextBlock Grid.Row="1" Text="{display:DisplayText Key='按原图像素测量条纹对比度；不是 SFR 的 MTF50。单独 H/V 输出各框数值，四部图案另列方向均值。'}" TextWrapping="Wrap" Margin="0,0,0,12"/>
         <TabControl Grid.Row="2">
             <TabItem Header="{display:DisplayText Key='各框数值'}"><DataGrid x:Name="Measurements" AutoGenerateColumns="False" IsReadOnly="True" CanUserAddRows="False" ClipboardCopyMode="IncludeHeader">
@@ -25,6 +25,9 @@
             </DataGrid></TabItem>
             <TabItem Header="{display:DisplayText Key='结果 JSON'}"><TextBox x:Name="JsonText" IsReadOnly="True" AcceptsReturn="True" FontFamily="Consolas" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"/></TabItem>
         </TabControl>
-        <Button Grid.Row="3" Content="{display:DisplayText Key='复制结果 JSON'}" Click="CopyJson" HorizontalAlignment="Left" Padding="14,6" Margin="0,12,0,0"/>
+        <DockPanel Grid.Row="3" Margin="0,12,0,0">
+            <Button Content="{display:DisplayText Key='复制结果 JSON'}" Click="CopyJson" Padding="14,6"/>
+            <TextBlock x:Name="ReviewHint" Margin="16,0,0,0" TextWrapping="Wrap" VerticalAlignment="Center"/>
+        </DockPanel>
     </Grid>
 </Window>

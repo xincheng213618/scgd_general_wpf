@@ -85,17 +85,37 @@ internal static class StripeMtfImageViewRunner
                 try
                 {
                     StripeMtfParameters options = StripeMtfParameters.FromJson(draft.ToJson().ToString());
-                    ImageFrameLease lease = image.AcquireImageFrame() ?? throw new InvalidOperationException("请先打开原始图像。");
-                    try
-                    {
-                        MtfRoi[] regions = selected.Length > 0 ? selected : [new("Center", 0, 0, lease.Image.cols, lease.Image.rows)];
-                        StripeMtfAnalyzer.ValidateRegions(regions, lease.Image.cols, lease.Image.rows);
-                        LocalAlgorithmPreferences.Current.Commit(options);
-                        await RunAsync(editor, state, lease, options, regions, document, revision, request, report);
-                    }
-                    catch { lease.Dispose(); throw; }
+                    var scope = TransientRoiSelectionSession.CaptureSourceScope(image) ?? throw new InvalidOperationException("请先打开原始图像。");
+                    var provider = image.LuminanceSource;
+                    var luminance = await ImageAlgorithmInputFactory.TryAcquireLuminanceAsync(image, scope, default);
+                    using var plane = luminance?.Image;
+                    if (!IsCurrent(image, draw, document, revision, request)) return;
+                    using var lease = luminance == null ? image.AcquireImageFrame() ?? throw new InvalidOperationException("请先打开原始图像。") : null;
+                    int width = plane?.Width ?? lease!.Image.cols, height = plane?.Height ?? lease!.Image.rows;
+                    MtfRoi[] regions = selected.Length > 0 ? selected : [new("Center", 0, 0, width, height)];
+                    StripeMtfAnalyzer.ValidateRegions(regions, width, height);
+                    LocalAlgorithmPreferences.Current.Commit(options);
+
+                    // WPF stores RGB pixels in their original order. Preserve the historical histogram conversions.
+                    bool rgb = options.Method == StripeMtfMethod.PeriodProfile && lease?.Image.channels == 3
+                        && image.CaptureSourceState()?.Source is BitmapSource bitmap
+                        && (bitmap.Format == PixelFormats.Rgb48 || bitmap.Format == PixelFormats.Rgb24);
+                    var signal = new StripeMtfSignal(luminance != null, lease?.Image.channels == 1,
+                        rgb ? ColorConversionCodes.RGB2GRAY : ColorConversionCodes.BGR2GRAY);
+                    Stopwatch watch = Stopwatch.StartNew();
+                    JObject result = await Task.Run(() => luminance != null
+                        ? StripeMtfAnalyzer.CalculateLuminance(luminance, options, regions)
+                        : StripeMtfAnalyzer.Calculate(lease!.Image, options, regions, signal.Conversion));
+                    watch.Stop();
+                    if (!IsCurrent(image, draw, document, revision, request) || !ReferenceEquals(provider, image.LuminanceSource)) return;
+                    using AlgorithmResult overlay = CreateOverlay(result, options.PercentageDisplay);
+                    state.Overlay = AlgorithmOverlayRenderer.Apply(image, draw, overlay);
+                    Present(editor, new(image, scope), signal, result, options, watch.Elapsed.TotalMilliseconds, report);
                 }
-                catch (Exception error) { ShowFailure(error.Message, LocalizedText.Get("MTF 参数或图像无效")); }
+                catch (Exception error)
+                {
+                    if (IsCurrent(image, draw, document, revision, request)) ShowFailure(error.Message, LocalizedText.Get("条纹 MTF"));
+                }
             }
         }
         catch (Exception error) { ShowFailure(error.Message, LocalizedText.Get("条纹 MTF")); }
@@ -110,40 +130,17 @@ internal static class StripeMtfImageViewRunner
     internal static bool IsCurrent(ImageProcessingContext image, DrawEditorContext draw, Guid document, long revision, long request) =>
         image.DocumentInstanceId == document && image.IsCurrentImageRevision(revision) && AlgorithmResultOverlay.IsCurrentRequest(draw, OverlayName, request);
 
-    private static Task RunAsync(EditorContext editor, State state, ImageFrameLease lease, StripeMtfParameters options,
-        MtfRoi[] regions, Guid document, long revision, long request, AnalysisWorkbenchReport? report)
+    private static void Present(EditorContext editor, CurveSource source, StripeMtfSignal signal, JObject result,
+        StripeMtfParameters options, double elapsedMs, AnalysisWorkbenchReport? report)
     {
-        // WPF copies RGB pixels into the lease. Keep the two historical histogram paths unchanged.
-        bool rgb = options.Method == StripeMtfMethod.PeriodProfile && lease.Image.channels == 3
-            && editor.ProcessingContext.CaptureSourceState()?.Source is BitmapSource bitmap
-            && (bitmap.Format == PixelFormats.Rgb48 || bitmap.Format == PixelFormats.Rgb24);
-        ColorConversionCodes conversion = rgb ? ColorConversionCodes.RGB2GRAY : ColorConversionCodes.BGR2GRAY;
-        return Task.Run(async () =>
+        void ShowDetails()
         {
-            JObject? result = null; Exception? error = null;
-            Stopwatch watch = Stopwatch.StartNew();
-            try { using (lease) result = StripeMtfAnalyzer.Calculate(lease.Image, options, regions, conversion); }
-            catch (Exception failure) { error = failure; }
-            watch.Stop();
-            await editor.ProcessingContext.Dispatcher.InvokeAsync(() =>
-            {
-                ImageProcessingContext image = editor.ProcessingContext; DrawEditorContext draw = editor.DrawEditorContext;
-                if (!IsCurrent(image, draw, document, revision, request)) return;
-                if (result == null)
-                {
-                    string message = error?.Message ?? LocalizedText.Get("MTF 计算失败。");
-                    if (report != null) report(message, true, null);
-                    else MessageBox.Show(editor.OwnerWindow, message, LocalizedText.Get("条纹 MTF"), MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return;
-                }
-                using AlgorithmResult overlay = CreateOverlay(result, options.PercentageDisplay);
-                state.Overlay = AlgorithmOverlayRenderer.Apply(image, draw, overlay);
-                double elapsedMs = watch.Elapsed.TotalMilliseconds;
-                void ShowDetails() => new StripeMtfResultWindow(result, options, elapsedMs) { Owner = editor.OwnerWindow }.Show();
-                if (report == null) ShowDetails();
-                else report(BuildSummary(result, options, elapsedMs), false, ShowDetails, CollectMetrics(result, options));
-            });
-        });
+            var window = new StripeMtfResultWindow(result, options, elapsedMs) { Owner = editor.OwnerWindow };
+            window.EnableReview(source, options, signal);
+            window.Show();
+        }
+        if (report == null) ShowDetails();
+        else report(signal.Label + " · " + BuildSummary(result, options, elapsedMs), false, ShowDetails, CollectMetrics(result, options));
     }
 
     private static List<AnalysisWorkbenchMetric> CollectMetrics(JObject result, StripeMtfParameters options)

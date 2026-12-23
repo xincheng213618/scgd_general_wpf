@@ -1,3 +1,4 @@
+using ColorVision.Algorithms;
 using ColorVision.Core;
 using Newtonsoft.Json.Linq;
 using OpenCvSharp;
@@ -10,6 +11,11 @@ using System.Threading;
 using System.Threading.Tasks;
 
 namespace ColorVision.ImageEditor.Algorithms.Mtf;
+
+internal readonly record struct StripePeriod(int Start, int End, int Peak, int Valley, double Contrast);
+internal abstract record StripeMtfTrace(double Contrast);
+internal sealed record StripeProfile(double Contrast, bool AlongY, double[] Levels, double Threshold, StripePeriod[] Periods) : StripeMtfTrace(Contrast);
+internal sealed record StripeHistogram(double Contrast, double FirstLevel, double Step, int[] Counts, double Low, double High, int TakenPerTail) : StripeMtfTrace(Contrast);
 
 /// <summary>ROI-only stripe contrast analysis. Borrows input pixels; never normalizes, resizes or modifies measurement pixels.</summary>
 public static class StripeMtfAnalyzer
@@ -25,14 +31,31 @@ public static class StripeMtfAnalyzer
 
     internal static JObject Calculate(HImage image, StripeMtfParameters options, IReadOnlyList<MtfRoi> regions, ColorConversionCodes grayConversion)
     {
+        using Mat source = BorrowSource(image);
+        return Calculate(source, options, regions, grayConversion);
+    }
+
+    /// <summary>Only explicitly calibrated Y planes can enter the floating-point path.</summary>
+    public static JObject CalculateLuminance(AlgorithmInput input, StripeMtfParameters options, IReadOnlyList<MtfRoi> regions)
+    {
+        using var source = BorrowLuminance(input);
+        return Calculate(source.Mat, options, regions, ColorConversionCodes.BGR2GRAY);
+    }
+
+    private static AlgorithmImageMatLease BorrowLuminance(AlgorithmInput input)
+    {
+        if (input.ColorSpace != AlgorithmInput.CieLuminance || input.Image.Format != AlgorithmImageFormat.Gray32Float)
+            throw new ArgumentException("MTF 校正亮度输入需要单平面 32 位浮点 CIE Y。");
+        return AlgorithmImageInterop.BorrowReadOnly(input.Image);
+    }
+
+    private static JObject Calculate(Mat source, StripeMtfParameters options, IReadOnlyList<MtfRoi> regions, ColorConversionCodes grayConversion)
+    {
         options = StripeMtfParameters.FromJson(options.ToJson().ToString());
-        ValidateRegions(regions, image.cols, image.rows);
-        if (image.pData == IntPtr.Zero || image.depth is not (8 or 16) || image.channels is not (1 or 3)
-            || image.stride < checked(image.cols * image.channels * (image.depth / 8)))
-            throw new ArgumentException("MTF 需要 8/16 位、1/3 通道原始图像，不接受伪彩色或浮点显示图。");
-        using Mat source = Mat.FromPixelData(image.rows, image.cols, MatType.MakeType(image.depth == 8 ? 0 : 2, image.channels), image.pData, image.stride);
+        ValidateRegions(regions, source.Cols, source.Rows);
+        int depth = source.ElemSize1() * 8;
         JArray rectangles = new(), groups = new();
-        int workers = options.IsFourPart && image.depth == 16 && regions.Count >= 4
+        int workers = options.IsFourPart && depth == 16 && regions.Count >= 4
             && regions.All(region => (long)region.w * region.h <= 1_048_576)
             && regions.Sum(region => (long)region.w * region.h) >= 786_432
             ? Math.Min(2, Math.Min(Environment.ProcessorCount, Cv2.GetNumThreads()))
@@ -50,7 +73,7 @@ public static class StripeMtfAnalyzer
                     int first = work.Length * worker / workers, end = work.Length * (worker + 1) / workers;
                     try
                     {
-                        using RegionScratch scratch = new(image.depth, options);
+                        using RegionScratch scratch = new(depth, options);
                         for (int index = first; index < end; index++)
                             CalculateRegion(source, grayConversion, work[index], options, scratch, batch.Rectangles, batch.Groups);
                     }
@@ -72,7 +95,7 @@ public static class StripeMtfAnalyzer
         }
         else
         {
-            using RegionScratch scratch = new(image.depth, options);
+            using RegionScratch scratch = new(depth, options);
             foreach (MtfRoi region in regions)
                 CalculateRegion(source, grayConversion, region, options, scratch, rectangles, groups);
         }
@@ -88,18 +111,61 @@ public static class StripeMtfAnalyzer
         public ExceptionDispatchInfo? Failure { get; set; }
     }
 
+    private static Mat BorrowSource(HImage image)
+    {
+        if (image.pData == IntPtr.Zero || image.depth is not (8 or 16) || image.channels is not (1 or 3)
+            || image.stride < checked(image.cols * image.channels * (image.depth / 8)))
+            throw new ArgumentException("MTF 需要 8/16 位、1/3 通道原始图像，不接受伪彩色或浮点显示图。");
+        return Mat.FromPixelData(image.rows, image.cols, MatType.MakeType(image.depth == 8 ? 0 : 2, image.channels), image.pData, image.stride);
+    }
+
+    private static Mat GrayRegion(Mat source, MtfRoi region, ColorConversionCodes grayConversion)
+    {
+        Rect bounds = new(region.x, region.y, region.w, region.h);
+        if (source.Channels() == 1) return new Mat(source, bounds);
+        using Mat input = new(source, bounds);
+        var gray = new Mat();
+        try
+        {
+            Cv2.CvtColor(input, gray, grayConversion);
+            return gray;
+        }
+        catch { gray.Dispose(); throw; }
+    }
+
+    // The result rectangle is already a measurement ROI, even for a four-part target.
+    internal static StripeMtfTrace Inspect(HImage image, MtfRoi region, StripeMtfParameters options, ColorConversionCodes grayConversion)
+    {
+        options.Validate();
+        ValidateRegions([region], image.cols, image.rows);
+        using Mat source = BorrowSource(image);
+        using Mat sample = GrayRegion(source, region, grayConversion);
+        MeasureSample(sample, region.name, options, options.Method == StripeMtfMethod.PeriodProfile ? [] : new int[image.depth == 8 ? 256 : 65536],
+            capture: true, out var trace);
+        return trace!;
+    }
+
+    internal static StripeMtfTrace InspectLuminance(AlgorithmInput input, MtfRoi region, StripeMtfParameters options)
+    {
+        options.Validate();
+        ValidateRegions([region], input.Image.Width, input.Image.Height);
+        using var source = BorrowLuminance(input);
+        using var sample = new Mat(source.Mat, new Rect(region.x, region.y, region.w, region.h));
+        CheckLuminance(sample);
+        MeasureSample(sample, region.name, options, [], capture: true, out var trace);
+        return trace!;
+    }
+
+    private static void CheckLuminance(Mat sample)
+    {
+        if (!Cv2.CheckRange(sample, quiet: true)) throw new InvalidOperationException("MTF 测量范围内存在非有限的校正亮度 Y。");
+    }
+
     private static void CalculateRegion(Mat source, ColorConversionCodes grayConversion, MtfRoi region, StripeMtfParameters options, RegionScratch scratch,
         ICollection<JToken> rectangles, ICollection<JToken> groups)
     {
-        using Mat input = new(source, new Rect(region.x, region.y, region.w, region.h));
-        using Mat gray = new();
-        // A one-channel ROI remains a borrowed view; only color ROIs need a gray buffer.
-        Mat measurement = input;
-        if (source.Channels() == 3)
-        {
-            Cv2.CvtColor(input, gray, grayConversion);
-            measurement = gray;
-        }
+        using Mat measurement = GrayRegion(source, region, grayConversion);
+        if (measurement.Depth() == MatType.CV_32F) CheckLuminance(measurement);
         Rect[] localRects = options.IsFourPart ? Locate(measurement, options, scratch.Clahe!, scratch.Kernel!) : [new(0, 0, region.w, region.h)];
         JArray children = new();
         double[] values = new double[localRects.Length];
@@ -109,9 +175,8 @@ public static class StripeMtfAnalyzer
             if (rect.X < 0 || rect.Y < 0 || (long)rect.X + rect.Width > region.w || (long)rect.Y + rect.Height > region.h)
                 throw new InvalidOperationException($"MTF 小框超出搜索区域：{region.name}。请调整搜索框或四部参数。");
             using Mat sample = new(measurement, rect);
-            double contrast = options.Method == StripeMtfMethod.PeriodProfile
-                ? ProfileContrast(sample, options.IsFourPart ? $"{region.name} [{id}]" : region.name)
-                : HistogramContrast(sample, options, scratch.Histogram);
+            string name = options.Method == StripeMtfMethod.PeriodProfile && options.IsFourPart ? $"{region.name} [{id}]" : region.name;
+            double contrast = MeasureSample(sample, name, options, scratch.Histogram, capture: false, out _);
             values[id] = contrast * (options.PercentageDisplay ? 100 : 1);
             JObject item = new() { ["name"] = region.name, ["x"] = region.x + rect.X, ["y"] = region.y + rect.Y,
                 ["w"] = rect.Width, ["h"] = rect.Height, ["mtfValue"] = values[id] };
@@ -135,7 +200,7 @@ public static class StripeMtfAnalyzer
 
         public RegionScratch(int depth, StripeMtfParameters options)
         {
-            Histogram = options.Method == StripeMtfMethod.PeriodProfile ? [] : ArrayPool<int>.Shared.Rent(depth == 8 ? 256 : 65536);
+            Histogram = options.Method == StripeMtfMethod.PeriodProfile || depth == 32 ? [] : ArrayPool<int>.Shared.Rent(depth == 8 ? 256 : 65536);
             try
             {
                 if (options.IsFourPart)
@@ -173,7 +238,16 @@ public static class StripeMtfAnalyzer
     {
         // Smooth only the locator. Contrast always uses the original gray pixels.
         using Mat locator = new(), enhanced = new(), mask = new(), binary = new(), closed = new();
-        Cv2.GaussianBlur(gray, locator, new Size(5, 5), 0, 0, BorderTypes.Reflect101 | BorderTypes.Isolated);
+        if (gray.Depth() == MatType.CV_32F)
+        {
+            // CLAHE and Otsu need integer codes. Scale only the locator, never the measured Y.
+            Cv2.MinMaxLoc(gray, out _, out double peak);
+            if (peak <= 0) throw new InvalidOperationException("MTF 搜索范围没有正亮度。");
+            using Mat codes = new();
+            gray.ConvertTo(codes, MatType.CV_16U, ushort.MaxValue / peak);
+            Cv2.GaussianBlur(codes, locator, new Size(5, 5), 0, 0, BorderTypes.Reflect101 | BorderTypes.Isolated);
+        }
+        else Cv2.GaussianBlur(gray, locator, new Size(5, 5), 0, 0, BorderTypes.Reflect101 | BorderTypes.Isolated);
         Size imageSize = gray.Size();
         Point[]? FindTarget()
         {
@@ -221,8 +295,12 @@ public static class StripeMtfAnalyzer
             && cy - distance - options.RectHeight / 2.0 >= bounds.Top && cy + distance + options.RectHeight / 2.0 <= bounds.Bottom;
     }
 
-    private static double ProfileContrast(Mat image, string name)
+    private static double MeasureSample(Mat image, string name, StripeMtfParameters options, int[] histogram, bool capture, out StripeMtfTrace? trace)
     {
+        bool luminance = image.Depth() == MatType.CV_32F;
+        if (options.Method != StripeMtfMethod.PeriodProfile)
+            return luminance ? LuminanceTails(image, options, capture, out trace) : HistogramContrast(image, options, histogram, capture, out trace);
+
         // H/V labels determine grouping. Project along the bars in each individual ROI.
         using Mat columns = new(), rows = new();
         Cv2.Reduce(image, columns, ReduceDimension.Row, ReduceTypes.Avg, MatType.CV_64F);
@@ -233,8 +311,14 @@ public static class StripeMtfAnalyzer
 
         // Only quantize for Otsu segmentation. Use unrounded gray levels for the peaks and valleys.
         using Mat binary = new();
-        profile.ConvertTo(binary, image.Type());
-        Cv2.Threshold(binary, binary, 0, 1, ThresholdTypes.Binary | ThresholdTypes.Otsu);
+        double origin = 0, scale = 1;
+        if (luminance)
+        {
+            Cv2.MinMaxLoc(profile, out origin, out double peak);
+            if (peak > origin) scale = ushort.MaxValue / (peak - origin);
+        }
+        profile.ConvertTo(binary, luminance ? MatType.CV_16U : image.Type(), scale, -origin * scale);
+        double threshold = origin + Cv2.Threshold(binary, binary, 0, 1, ThresholdTypes.Binary | ThresholdTypes.Otsu) / scale;
         if (binary.Depth() != MatType.CV_8U) binary.ConvertTo(binary, MatType.CV_8U);
         ReadOnlySpan<byte> levels = binary.AsSpan<byte>();
         ReadOnlySpan<double> signal = profile.AsSpan<double>();
@@ -246,6 +330,7 @@ public static class StripeMtfAnalyzer
 
         int count = edges.Count - 1;
         int[] periods = new int[count];
+        StripePeriod[]? cycles = capture ? new StripePeriod[count] : null;
         double total = 0;
         for (int i = 0; i < count; i++)
         {
@@ -257,17 +342,65 @@ public static class StripeMtfAnalyzer
                 low = Math.Min(low, level);
                 high = Math.Max(high, level);
             }
-            total += (high - low) / (high + low);
+            double contrast = Contrast(low, high);
+            total += contrast;
+            if (cycles != null)
+                cycles[i] = new(edges[i], edges[i + 1], edges[i] + cycle.IndexOf(high), edges[i] + cycle.IndexOf(low), contrast);
         }
         Array.Sort(periods);
         double median = (periods[(count - 1) / 2] + (double)periods[count / 2]) / 2;
         const double spacingTolerance = 0.20;
         if (median - periods[0] > median * spacingTolerance || periods[^1] - median > median * spacingTolerance)
             throw new InvalidOperationException($"测量框 {name} 的条纹间距不均匀。请检查条纹方向和测量框范围。");
+        trace = cycles == null ? null : new StripeProfile(total / count, ReferenceEquals(profile, rows), signal.ToArray(), threshold, cycles);
         return total / count;
     }
 
-    private static unsafe double HistogramContrast(Mat image, StripeMtfParameters options, int[] histogram)
+    private static double Contrast(double low, double high)
+    {
+        if (high + low <= 0) throw new InvalidOperationException("MTF 区域没有有效亮度信号。");
+        return (high - low) / (high + low);
+    }
+
+    private static (int Take, int SkipLow, int SkipHigh) TailSizes(int count, StripeMtfParameters options)
+    {
+        int take = options.Method == StripeMtfMethod.TailMean ? Math.Max(1, (int)(count * options.TailRatio)) : 1;
+        int skipLow = (int)(count * options.BlackNoiseRatio), skipHigh = (int)(count * options.WhiteNoiseRatio);
+        if (2L * take + skipLow + skipHigh > count) throw new InvalidOperationException("MTF 区域太小，无法取得互不重叠的明暗样本。");
+        return (take, skipLow, skipHigh);
+    }
+
+    private static double LuminanceTails(Mat image, StripeMtfParameters options, bool capture, out StripeMtfTrace? trace)
+    {
+        int count = checked(image.Rows * image.Cols);
+        var (take, skipLow, skipHigh) = TailSizes(count, options);
+        // Sort an owned copy to preserve fractional luminance, including signed dark residuals.
+        using var copy = image.Clone();
+        var levels = copy.AsSpan<float>();
+        levels.Sort();
+        double low = 0, high = 0;
+        for (int i = 0; i < take; i++)
+        {
+            low += levels[skipLow + i];
+            high += levels[count - 1 - skipHigh - i];
+        }
+        low /= take;
+        high /= take;
+        double contrast = Contrast(low, high);
+        trace = null;
+        if (capture)
+        {
+            // The binned histogram is purely for display. Neither tail is taken from it.
+            double first = levels[0], last = levels[^1];
+            int[] counts = new int[first == last ? 1 : 512];
+            double step = counts.Length == 1 ? 1 : (last - first) / (counts.Length - 1);
+            foreach (float value in levels) counts[(int)Math.Round((value - first) / step)]++;
+            trace = new StripeHistogram(contrast, first, step, counts, low, high, take);
+        }
+        return contrast;
+    }
+
+    private static unsafe double HistogramContrast(Mat image, StripeMtfParameters options, int[] histogram, bool capture, out StripeMtfTrace? trace)
     {
         int bins = image.Depth() == MatType.CV_8U ? 256 : 65536;
         Array.Clear(histogram, 0, bins);
@@ -310,12 +443,11 @@ public static class StripeMtfAnalyzer
             min = counts.IndexOfAnyExcept(0);
             max = counts.LastIndexOfAnyExcept(0);
         }
-        int take = options.Method == StripeMtfMethod.TailMean ? Math.Max(1, (int)(count * options.TailRatio)) : 1;
-        int skipLow = (int)(count * options.BlackNoiseRatio), skipHigh = (int)(count * options.WhiteNoiseRatio);
-        if (2L * take + skipLow + skipHigh > count) throw new InvalidOperationException("MTF 区域太小，无法取得互不重叠的明暗样本。");
+        var (take, skipLow, skipHigh) = TailSizes(count, options);
         double low = TailMean(histogram, min, max, 1, skipLow, take), high = TailMean(histogram, max, min, -1, skipHigh, take);
-        if (high + low <= 0) throw new InvalidOperationException("MTF 区域没有有效亮度信号。");
-        return (high - low) / (high + low);
+        double contrast = Contrast(low, high);
+        trace = capture ? new StripeHistogram(contrast, min, 1, histogram[min..(max + 1)], low, high, take) : null;
+        return contrast;
     }
 
     private static double TailMean(int[] histogram, int start, int end, int step, int skip, int take)

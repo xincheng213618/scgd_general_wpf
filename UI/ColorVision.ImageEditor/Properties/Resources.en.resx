@@ -3837,6 +3837,22 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="使用原图文件" xml:space="preserve"><value>Using original file</value></data>
   <data name="重置视图" xml:space="preserve"><value>Reset view</value></data>
   <data name="正在读取曲线…" xml:space="preserve"><value>Loading curve…</value></data>
+  <data name="双击测量行或按 Enter 查看条纹取样曲线。" xml:space="preserve"><value>Double-click a measurement or press Enter to inspect the stripe samples.</value></data>
+  <data name="左上" xml:space="preserve"><value>Top left</value></data>
+  <data name="右上" xml:space="preserve"><value>Top right</value></data>
+  <data name="右下" xml:space="preserve"><value>Bottom right</value></data>
+  <data name="左下" xml:space="preserve"><value>Bottom left</value></data>
+  <data name="明暗两端均值" xml:space="preserve"><value>Tail means</value></data>
+  <data name="去噪后最亮 / 最暗" xml:space="preserve"><value>Trimmed extrema</value></data>
+  <data name="条纹周期剖面（推荐）" xml:space="preserve"><value>Stripe profile by period (recommended)</value></data>
+  <data name="每端取 {0} 个像素" xml:space="preserve"><value>{0} pixels per tail</value></data>
+  <data name="灰度级" xml:space="preserve"><value>Gray level</value></data>
+  <data name="像素数" xml:space="preserve"><value>Pixel count</value></data>
+  <data name="非完整周期，未计入" xml:space="preserve"><value>Partial period, excluded</value></data>
+  <data name="周期 {0} · {1} px" xml:space="preserve"><value>Period {0} · {1} px</value></data>
+  <data name="{0} 个完整周期" xml:space="preserve"><value>{0} complete periods</value></data>
+  <data name="平均灰度" xml:space="preserve"><value>Mean gray level</value></data>
+  <data name="谷值" xml:space="preserve"><value>Valley</value></data>
   <data name="校正亮度 Y (cd/m²)" xml:space="preserve"><value>Calibrated Y (cd/m²)</value></data>
   <data name="灰度（归一化）" xml:space="preserve"><value>Gray (normalized)</value></data>
   <data name="G 通道（归一化）" xml:space="preserve"><value>Green (normalized)</value></data>
@@ -3854,4 +3870,6 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="五带对齐均值" xml:space="preserve"><value>Aligned mean of five bands</value></data>
   <data name="无法读取本次测量的校正亮度 Y，请重新加载原图。" xml:space="preserve"><value>Calibrated Y is unavailable for this measurement. Reload the original image.</value></data>
   <data name="拖尾曲线" xml:space="preserve"><value>Trailing edge profiles</value></data>
+  <data name="原图灰度" xml:space="preserve"><value>Source gray levels</value></data>
+  <data name="加权灰度" xml:space="preserve"><value>Weighted grayscale</value></data>
 </root>

@@ -3837,6 +3837,22 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   <data name="使用原图文件" xml:space="preserve"><value>使用原圖檔案</value></data>
   <data name="重置视图" xml:space="preserve"><value>重設檢視</value></data>
   <data name="正在读取曲线…" xml:space="preserve"><value>正在讀取曲線…</value></data>
+  <data name="双击测量行或按 Enter 查看条纹取样曲线。" xml:space="preserve"><value>按兩下測量列或按 Enter 檢視條紋取樣曲線。</value></data>
+  <data name="左上" xml:space="preserve"><value>左上</value></data>
+  <data name="右上" xml:space="preserve"><value>右上</value></data>
+  <data name="右下" xml:space="preserve"><value>右下</value></data>
+  <data name="左下" xml:space="preserve"><value>左下</value></data>
+  <data name="明暗两端均值" xml:space="preserve"><value>明暗兩端均值</value></data>
+  <data name="去噪后最亮 / 最暗" xml:space="preserve"><value>去噪後最亮 / 最暗</value></data>
+  <data name="条纹周期剖面（推荐）" xml:space="preserve"><value>條紋週期剖面（推薦）</value></data>
+  <data name="每端取 {0} 个像素" xml:space="preserve"><value>每端取 {0} 個像素</value></data>
+  <data name="灰度级" xml:space="preserve"><value>灰階值</value></data>
+  <data name="像素数" xml:space="preserve"><value>像素數</value></data>
+  <data name="非完整周期，未计入" xml:space="preserve"><value>非完整週期，未計入</value></data>
+  <data name="周期 {0} · {1} px" xml:space="preserve"><value>週期 {0} · {1} px</value></data>
+  <data name="{0} 个完整周期" xml:space="preserve"><value>{0} 個完整週期</value></data>
+  <data name="平均灰度" xml:space="preserve"><value>平均灰階值</value></data>
+  <data name="谷值" xml:space="preserve"><value>谷值</value></data>
   <data name="校正亮度 Y (cd/m²)" xml:space="preserve"><value>校正亮度 Y (cd/m²)</value></data>
   <data name="灰度（归一化）" xml:space="preserve"><value>灰度（正規化）</value></data>
   <data name="G 通道（归一化）" xml:space="preserve"><value>G 通道（正規化）</value></data>
@@ -3854,4 +3870,6 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   <data name="五带对齐均值" xml:space="preserve"><value>五帶對齊均值</value></data>
   <data name="无法读取本次测量的校正亮度 Y，请重新加载原图。" xml:space="preserve"><value>無法讀取本次量測的校正亮度 Y，請重新載入原圖。</value></data>
   <data name="拖尾曲线" xml:space="preserve"><value>拖尾曲線</value></data>
+  <data name="原图灰度" xml:space="preserve"><value>原圖灰階</value></data>
+  <data name="加权灰度" xml:space="preserve"><value>加權灰階</value></data>
 </root>
