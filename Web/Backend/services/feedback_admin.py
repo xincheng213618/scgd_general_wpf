@@ -12,14 +12,19 @@ import threading
 import time
 import uuid
 from collections import Counter
+from concurrent.futures import ThreadPoolExecutor
 from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from functools import cached_property
 from pathlib import Path
 from types import MappingProxyType
-from typing import Any, Literal, Mapping, Sequence
+from typing import Any, Iterator, Literal, Mapping, Sequence
 from urllib.parse import quote
 
+from services.feedback_queue import (
+    FOCUS_FILTERS, FeedbackQueueFilters, FeedbackSearchText, focus_filters, group_descriptions,
+    project_feedback_item, queue_breakdown,
+)
 from services.request_context import Actor
 from services.update_history import MAX_MACHINE_LENGTH, is_update_device_id
 
@@ -69,6 +74,10 @@ def can_manage_feedback(actor: Actor) -> bool:
 @dataclass(frozen=True)
 class _FeedbackInventorySnapshot:
     records: tuple[Mapping[str, Any], ...]
+
+    @cached_property
+    def descriptions(self):
+        return group_descriptions(self.records)
 
     @cached_property
     def _summary(self) -> dict[str, Any]:
@@ -157,11 +166,11 @@ def _utc_iso(timestamp: float) -> str:
 def _parse_timestamp(value: str) -> datetime | None:
     try:
         parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
-    except (AttributeError, TypeError, ValueError):
+        if parsed.tzinfo is None:
+            parsed = parsed.replace(tzinfo=timezone.utc)
+        return parsed.astimezone(timezone.utc)
+    except (AttributeError, TypeError, ValueError, OverflowError):
         return None
-    if parsed.tzinfo is None:
-        parsed = parsed.replace(tzinfo=timezone.utc)
-    return parsed.astimezone(timezone.utc)
 
 
 def _bounded_text(value: Any, maximum: int = 4000) -> str:
@@ -180,7 +189,7 @@ def _received_at(metadata: Mapping[str, Any], directory_name: str) -> str:
             zone = timezone(timedelta(hours=8)) if match[2] else timezone.utc
             timestamp = datetime.strptime(match[1], "%Y%m%d_%H%M%S").replace(tzinfo=zone)
             return timestamp.astimezone(timezone.utc).isoformat()
-        except ValueError:
+        except (ValueError, OverflowError):
             pass
     return ""
 
@@ -193,7 +202,7 @@ def _read_json_object(path: Path) -> tuple[dict[str, Any] | None, bool]:
         with path.open(encoding="utf-8") as stream:
             value = json.load(stream)
         return (value, True) if isinstance(value, dict) else (None, False)
-    except (OSError, UnicodeError, json.JSONDecodeError):
+    except (OSError, ValueError, RecursionError):
         return None, False
 
 
@@ -239,6 +248,16 @@ def _child_directories(directory: Path) -> list[Path]:
         ]
 
 
+def _dated_feedback_record(directory: Path) -> bool:
+    if not re.match(r"^\d{8}_\d{6}_", directory.name):
+        return False
+    try:
+        info = (directory / _METADATA_NAME).lstat()
+    except FileNotFoundError:
+        return False
+    return stat.S_ISREG(info.st_mode) and not _is_reparse_point(info)
+
+
 def _feedback_directories(storage: Path, *, require_available: bool = False) -> list[Path]:
     """Read both historical flat records and machine/record directories, at most two levels."""
     try:
@@ -248,7 +267,10 @@ def _feedback_directories(storage: Path, *, require_available: bool = False) -> 
         result = []
         for parent in _child_directories(root):
             groups = _child_directories(parent)
-            if (parent / _METADATA_NAME).exists() or re.match(r"^\d{8}_\d{6}_", parent.name) or not groups:
+            # Some historical machine slugs look like old flat IDs. A dated child with
+            # feedback.json distinguishes these from a flat record's diagnostic folders.
+            if (not groups or (parent / _METADATA_NAME).exists()
+                    or (re.match(r"^\d{8}_\d{6}_", parent.name) and not any(map(_dated_feedback_record, groups)))):
                 result.append(parent)
             else:
                 result.extend(groups)
@@ -298,35 +320,40 @@ def _attachments(directory: Path, *, include_hashes: bool = False) -> list[dict[
     try:
         with os.scandir(directory) as entries:
             children = list(entries)
-        resolved_directory = directory.resolve(strict=True)
     except OSError:
         return items
+    resolved_directory = None
     for child in children:
         if _is_internal_name(child.name):
             continue
         try:
             if not child.is_file(follow_symlinks=False):
                 continue
-            path = Path(child.path)
-            if path.resolve(strict=True).parent != resolved_directory:
-                continue
-            info = path.lstat()
+            # A listing only needs the direct child's directory entry. Resolve the actual
+            # destination for reparse points and before opening any file for hashing.
+            info = child.stat(follow_symlinks=False)
             if not stat.S_ISREG(info.st_mode):
                 continue
-            if _is_reparse_point(info):
-                info = path.stat()
+            if include_hashes or _is_reparse_point(info):
+                path = Path(child.path)
+                if resolved_directory is None:
+                    resolved_directory = directory.resolve(strict=True)
+                if path.resolve(strict=True).parent != resolved_directory:
+                    continue
+                info = path.lstat()
+                if not stat.S_ISREG(info.st_mode):
+                    continue
+                if _is_reparse_point(info):
+                    info = path.stat()
+            item = {
+                "name": child.name,
+                "size_bytes": info.st_size,
+                "modified_at": _utc_iso(info.st_mtime),
+            }
+            if include_hashes:
+                item["sha256"] = _sha256(path)
         except OSError:
             continue
-        item = {
-            "name": child.name,
-            "size_bytes": info.st_size,
-            "modified_at": _utc_iso(info.st_mtime),
-        }
-        if include_hashes:
-            try:
-                item["sha256"] = _sha256(path)
-            except OSError:
-                continue
         items.append(item)
     return sorted(items, key=lambda item: item["name"].casefold())
 
@@ -382,6 +409,23 @@ def _record_from_directory(
             "diagnostics_collected_at": _bounded_text(metadata.get("diagnosticsCollectedAt"), 100) or None,
             "attachments": attachments,
         })
+    else:
+        # A damaged handling section must not appear verified or match an internal search.
+        # Its independently readable status is still usable.
+        try:
+            _, handling = _parse_handling_state(state, record["state_valid"])
+            handling_valid = True
+        except OSError:
+            handling = {}
+            handling_valid = False
+        record["_search"] = FeedbackSearchText(
+            message, tuple(file["name"] for file in attachments),
+            _bounded_text(handling.get("conclusion")).strip(),
+            _bounded_text(handling.get("fixed_version"), 100).strip(),
+            _bounded_text(handling.get("verification")).strip(),
+            _bounded_text(handling.get("actor_id"), 200).strip(),
+            handling_valid,
+        )
     return record
 
 
@@ -392,12 +436,27 @@ def _record_sort_key(record: Mapping[str, Any]) -> tuple[datetime, str]:
     )
 
 
-def _all_feedback(
-    storage: Path, *, include_details: bool = False, require_available: bool = False,
-) -> list[dict[str, Any]]:
-    records: list[dict[str, Any]] = []
-    for directory in _feedback_directories(storage, require_available=require_available):
-        records.append(_record_from_directory(directory, include_details=include_details))
+def _inventory_rows(
+    storage: Path, *, for_share_index: bool = False, require_available: bool = False,
+) -> Iterator[tuple[Path, dict[str, Any]]]:
+    directories = _feedback_directories(storage, require_available=require_available)
+
+    def read(directory: Path) -> tuple[Path, dict[str, Any]]:
+        return directory, _record_from_directory(directory, include_details=for_share_index, include_hashes=False)
+
+    if len(directories) < 64:
+        yield from map(read, directories)
+        return
+
+    # Overlap cold metadata reads without queuing a future for every record on a large share.
+    # Each scan keeps the directory paired with its own row, including duplicate legacy IDs.
+    with ThreadPoolExecutor(max_workers=4, thread_name_prefix="feedback-inventory") as pool:
+        for start in range(0, len(directories), 128):
+            yield from pool.map(read, directories[start:start + 128])
+
+
+def _all_feedback(storage: Path, *, require_available: bool = False) -> list[dict[str, Any]]:
+    records = [record for _, record in _inventory_rows(storage, require_available=require_available)]
     records.sort(key=_record_sort_key, reverse=True)
     return records
 
@@ -410,10 +469,13 @@ def write_feedback_index(storage: Path) -> Path:
     with _write_lock:
         rows = []
         beijing = timezone(timedelta(hours=8))
-        for directory in _feedback_directories(storage):
-            record = _record_from_directory(directory, include_details=True, include_hashes=False)
+        for directory, record in _inventory_rows(storage, for_share_index=True, require_available=True):
             sort_key = _record_sort_key(record)
-            received = sort_key[0].astimezone(beijing).strftime("%Y-%m-%d %H:%M:%S") if record["created_at"] else "未知"
+            try:
+                received = sort_key[0].astimezone(beijing).strftime("%Y-%m-%d %H:%M:%S") if record["created_at"] else "未知"
+            except OverflowError:
+                # A legacy UTC instant near year 9999 can exceed datetime's range in Beijing.
+                received = sort_key[0].strftime("%Y-%m-%d %H:%M:%S UTC")
             relative = quote(directory.relative_to(root).as_posix())
             links = "<br>".join(
                 f'<a href="{relative}/{quote(item["name"])}">{html.escape(item["name"])}</a>'
@@ -535,8 +597,10 @@ def query_feedback(
     created_to: str | None = None,
     inventory_index: FeedbackInventoryIndex | None = None,
     view: Literal["page", "summary", "selection"] = "page",
+    full_text: bool = False,
+    queue: FeedbackQueueFilters | None = None,
 ) -> dict[str, Any]:
-    if owner_user_id is not None and (device_id is not None or legacy_machine is not None):
+    if owner_user_id is not None and (device_id is not None or legacy_machine is not None or queue is not None):
         raise FeedbackDeviceFilterForbidden("Full feedback access required for device filters")
     if device_id is not None and not is_update_device_id(device_id):
         raise ValueError("device_id must be a complete lowercase update device ID")
@@ -554,8 +618,11 @@ def query_feedback(
 
     normalized_machine = (machine or "").strip()
     normalized_version = (app_version or "").strip()
-    if len(normalized_machine) > _MAX_QUERY_LENGTH:
-        raise ValueError(f"machine must not exceed {_MAX_QUERY_LENGTH} characters")
+    machine_limit = MAX_MACHINE_LENGTH if queue else _MAX_QUERY_LENGTH
+    if queue and ((queue.exact_machine and not normalized_machine) or (queue.exact_version and not normalized_version)):
+        raise ValueError("Exact matching requires a non-empty machine or version")
+    if len(normalized_machine) > machine_limit:
+        raise ValueError(f"machine must not exceed {machine_limit} characters")
     if len(normalized_version) > _MAX_QUERY_LENGTH:
         raise ValueError(f"app_version must not exceed {_MAX_QUERY_LENGTH} characters")
     from_timestamp = _parse_timestamp(created_from) if created_from else None
@@ -567,8 +634,23 @@ def query_feedback(
     if from_timestamp and to_timestamp and from_timestamp >= to_timestamp:
         raise ValueError("created_from must be earlier than created_to")
 
-    snapshot = inventory_index.snapshot(storage) if inventory_index is not None else None
-    records = snapshot.records if snapshot is not None else _all_feedback(storage)
+    enhanced = full_text or queue is not None
+    snapshot = inventory_index.snapshot(storage, require_available=enhanced) if inventory_index is not None else None
+    records = snapshot.records if snapshot is not None else _all_feedback(storage, require_available=enhanced)
+    labels = _machine_display_names(storage) if queue and queue.show_display_names else {}
+    descriptions = {}
+    if queue:
+        descriptions = snapshot.descriptions if snapshot else group_descriptions(records)
+        source = queue.same_description
+        if source is not None:
+            if not _valid_feedback_id(source) or sum(item["feedback_id"] == source for item in records) != 1:
+                raise ValueError("无法唯一定位原反馈，请刷新后重试")
+            group = descriptions.get(source)
+            records = [item for item in group.records if item["feedback_id"] != source] if group else []
+
+    def display_name(item):
+        return labels.get(item["machine_name"].strip().casefold(), "")
+
     if owner_user_id is not None:
         records = [item for item in records if item["owner_user_id"] == owner_user_id]
     if device_id is not None:
@@ -581,10 +663,17 @@ def query_feedback(
         ]
     if normalized_machine:
         needle = normalized_machine.casefold()
-        records = [item for item in records if needle in item["machine_name"].casefold()]
+        if queue and queue.exact_machine:
+            records = [item for item in records if needle == item["machine_name"].strip().casefold()]
+        else:
+            records = [item for item in records
+                       if needle in item["machine_name"].casefold() or needle in display_name(item).casefold()]
     if normalized_version:
-        needle = normalized_version.casefold()
-        records = [item for item in records if needle in item["app_version"].casefold()]
+        if queue and queue.exact_version:
+            records = [item for item in records if normalized_version == item["app_version"].strip()]
+        else:
+            needle = normalized_version.casefold()
+            records = [item for item in records if needle in item["app_version"].casefold()]
     if from_timestamp or to_timestamp:
         filtered_by_time = []
         for item in records:
@@ -597,6 +686,33 @@ def query_feedback(
                 continue
             filtered_by_time.append(item)
         records = filtered_by_time
+
+    def matches_status(item):
+        if status == "open":
+            return item["status"] != "resolved"
+        return not status or item["status"] == status
+
+    search = normalized_query.casefold()
+    if enhanced and search:
+        records = [item for item in records if item["_search"].match(
+            item, search, internal=queue is not None, display_name=display_name(item),
+        )]
+
+    if queue:
+        now = datetime.now(timezone.utc)
+        week_ago = now - timedelta(days=7)
+        counts = dict.fromkeys(FOCUS_FILTERS, 0)
+        focused = []
+        for item in records:
+            choices = tuple(focus_filters(item, week_ago, item["feedback_id"] in descriptions))
+            if view == "page" and matches_status(item):
+                for choice in choices:
+                    counts[choice] += 1
+            if not queue.focus or queue.focus in choices:
+                focused.append(item)
+        if queue.focus:
+            records = focused
+
     summary = None
     if view != "selection":
         summary = (
@@ -606,16 +722,11 @@ def query_feedback(
     if view == "summary":
         return {"summary": summary}
 
-    filtered = records
-    if status == "open":
-        filtered = [item for item in filtered if item["status"] != "resolved"]
-    elif status:
-        filtered = [item for item in filtered if item["status"] == status]
-    if normalized_query:
-        needle = normalized_query.casefold()
+    filtered = [item for item in records if matches_status(item)] if status else records
+    if search and not enhanced:
         filtered = [
             item for item in filtered
-            if needle in "\n".join((
+            if search in "\n".join((
                 item["feedback_id"],
                 item["user_name"],
                 item["app_version"],
@@ -625,7 +736,17 @@ def query_feedback(
     if view == "selection":
         return {"feedback_ids": [item["feedback_id"] for item in filtered[:MAX_FEEDBACK_SELECTION]], "total": len(filtered)}
 
-    items = [dict(item) for item in filtered[offset:offset + limit]]
+    extras = {}
+    if queue:
+        extras = {"focus_counts": counts, "breakdown": queue_breakdown(filtered, labels, now)}
+        if queue.sort == "oldest":
+            # Ascending receipt time must still leave undated legacy submissions at the end.
+            filtered = sorted(filtered, key=lambda item: (not item["created_at"], _record_sort_key(item)))
+        elif queue.sort == "largest":
+            filtered = sorted(filtered, key=lambda item: item["attachment_bytes"], reverse=True)
+    items = [project_feedback_item(item, search if enhanced else "", internal=queue is not None,
+                                   display_name=display_name(item), same_description=descriptions.get(item["feedback_id"]))
+             for item in filtered[offset:offset + limit]]
     if owner_user_id is not None:
         for item in items:
             item.pop("update_device_id", None)
@@ -635,6 +756,7 @@ def query_feedback(
         "limit": limit,
         "offset": offset,
         "summary": summary,
+        **extras,
     }
 
 
@@ -929,6 +1051,15 @@ def validate_feedback_handling_payload(payload: Any) -> dict[str, Any]:
     return result
 
 
+def _valid_handling_entry(entry: Any) -> bool:
+    return (
+        isinstance(entry, dict) and type(entry.get("revision")) is int and entry["revision"] >= 0
+        and all(isinstance(entry.get(field), str) for field in _HANDLING_LIMITS)
+        and all(isinstance(entry.get(field, ""), str) for field in ("actor_type", "actor_id"))
+        and (entry.get("updated_at") is None or isinstance(entry["updated_at"], str))
+    )
+
+
 def _parse_handling_state(state: dict[str, Any] | None, valid: bool) -> tuple[dict[str, Any], dict[str, Any]]:
     if not valid:
         raise OSError("Unable to read feedback management state")
@@ -937,7 +1068,8 @@ def _parse_handling_state(state: dict[str, Any] | None, valid: bool) -> tuple[di
     if handling is None:
         handling = {**dict.fromkeys(_HANDLING_LIMITS, ""), "revision": 0,
                     "updated_at": None, "actor_type": "", "actor_id": "", "history": []}
-    if not isinstance(handling, dict) or type(handling.get("revision")) is not int or not isinstance(handling.get("history"), list):
+    if (not _valid_handling_entry(handling) or not isinstance(handling.get("history"), list)
+            or not all(_valid_handling_entry(entry) for entry in handling["history"])):
         raise OSError("Unable to read feedback handling record")
     return state, handling
 

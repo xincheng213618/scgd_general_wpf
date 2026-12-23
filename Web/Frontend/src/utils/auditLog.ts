@@ -62,6 +62,7 @@ const actionDefinitions: Record<string, AuditActionMeta> = {
   transfer_upload: { label: '上传中转文件', category: '文件', color: 'blue', security: false },
   transfer_delete: { label: '删除中转文件', category: '文件', color: 'volcano', security: false },
   feedback_attachment_download: { label: '下载反馈附件', category: '反馈', color: 'blue', security: false },
+  feedback_attachment_preview: { label: '预览反馈附件', category: '反馈', color: 'blue', security: false },
   feedback_status_update: { label: '更新反馈状态', category: '反馈', color: 'cyan', security: false },
   'operations.heartbeat': { label: '运维终端心跳', category: '终端运维', color: 'green', security: false },
   'operations.task.create': { label: '创建运维任务', category: '终端运维', color: 'purple', security: false },

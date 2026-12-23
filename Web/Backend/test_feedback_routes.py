@@ -544,6 +544,159 @@ class FeedbackRouteTests(unittest.TestCase):
         finally:
             db.close()
 
+    def test_queue_searches_full_message_names_and_current_handling_without_leaking_into_own_view(self):
+        admin, owner, reader = (self.app.test_client() for _ in range(3))
+        self._login(admin, "config-admin", "test-secret")
+        self._login(owner, "alice-user", "alice password phrase 123")
+        self._login(reader, "sdk-developer", "developer password 789")
+        identifier = self._submit(owner, machine="TEST-B", message="长描述" * 90 + "冷启动超时").json["feedbackId"]
+        self._submit(admin, machine="TEST-C", message="冷启动超时")
+        (self.storage / "Feedback" / "机器备注.md").write_text(
+            "| 机器名 | 客户 | 远程软件 | 远程设备代码 | 备注 | 信息记录日期 | 设备显示名 |\n"
+            "|---|---|---|---|---|---|---|\n| TEST-B | | | | 仅供维护 | | 三号工位 |\n", encoding="utf-8")
+        url = "/api/admin/feedback-queue"
+        self.assertEqual(self.app.test_client().get(url).status_code, 401)
+        self.assertEqual(owner.get(url).status_code, 403)
+        self.assertEqual(admin.get(url + "?scope=own").status_code, 400)
+        self.assertEqual(reader.get(url + "?view=selection&status=new").status_code, 403)
+        self.assertEqual(admin.get(url + "?view=selection&status=resolved").status_code, 400)
+        for field in ("focus", "sort", "view"):
+            self.assertEqual(admin.get(url, query_string={field: "unknown"}).status_code, 400)
+        for malformed in ("exact_machine=yes&machine=A", "exact_machine=true", "exact_version=true&app_version=%20",
+                          "status=resolved", "query=one&query=two", "machineName=wrong"):
+            self.assertEqual(admin.get(url + "?view=selection&status=open&" + malformed).status_code, 400)
+
+        update = f"/api/admin/feedback/{identifier}/handling"
+        for revision, conclusion in enumerate(("旧的排查结论", "内部处理建议")):
+            self.assertEqual(admin.put(update, json={
+                "conclusion": conclusion, "fixed_version": "1.5.21.9", "verification": "复测正常", "revision": revision,
+            }).status_code, 200)
+        with mock.patch("services.feedback_admin._sha256", side_effect=AssertionError("list must not read file bodies")):
+            labels = admin.get(url, query_string={"machine": "三号"}).json
+            self.assertEqual(labels["total"], 1)
+            self.assertEqual(labels["items"][0]["machine_display_name"], "三号工位")
+            self.assertEqual(labels["breakdown"]["machines"], [{"value": "TEST-B", "label": "三号工位", "count": 1}])
+            self.assertEqual(admin.get(url, query_string={"query": "仅供维护"}).json["total"], 0)
+            self.assertEqual(reader.get(url, query_string={"query": "三号工位"}).json["total"], 0)
+            self.assertEqual(reader.get(url, query_string={"query": "旧的排查结论"}).json["total"], 0)
+            for needle, field in (("内部处理", "conclusion"), ("复测正常", "verification"), ("1.5.21.9", "fixed_version"),
+                                  ("alice-user", "owner_username"), ("diagnostics.ZIP", "attachment")):
+                result = reader.get(url, query_string={"query": needle, "machine": "test-b"})
+                self.assertEqual(result.status_code, 200)
+                self.assertEqual(result.headers["Cache-Control"], "no-store")
+                self.assertEqual(result.json["access"], {"scope": "all", "can_manage": False})
+                self.assertEqual(result.json["summary"]["records"], 1)
+                item = result.json["items"][0]
+                self.assertEqual(item["matched_field"], field)
+                self.assertEqual(item["handling_summary"]["fixed_version"], "1.5.21.9")
+                for hidden in ("_search", "machine_display_name", "handling", "message", "attachments"):
+                    self.assertNotIn(hidden, item)
+
+        for needle in ("三号工位", "内部处理", "1.5.21.9", "复测正常"):
+            self.assertEqual(owner.get("/api/feedback", query_string={"query": needle, "scope": "own", "search": "full"})
+                             .json["total"], 0)
+        result = owner.get("/api/feedback", query_string={"scope": "own", "search": "full", "query": "冷启动"}).json
+        self.assertEqual(result["summary"]["records"], 1)
+        self.assertEqual(result["items"][0]["feedback_id"], identifier)
+        self.assertIn("冷启动", result["items"][0]["message_preview"])
+        self.assertNotIn("handling_summary", result["items"][0])
+        self.assertEqual(owner.get("/api/feedback", query_string={"query": "冷启动"}).json["total"], 0)
+        for client in (owner, reader, admin):
+            public = client.get("/api/feedback?search=full").get_data(as_text=True)
+            for secret in ("三号工位", "内部处理", "1.5.21.9", "handling_summary", "_search"):
+                self.assertNotIn(secret, public)
+
+    def test_matching_descriptions_use_full_text_and_do_not_expose_other_owners_to_personal_pages(self):
+        admin, owner = self.app.test_client(), self.app.test_client()
+        self._login(admin, "config-admin", "test-secret")
+        self._login(owner, "alice-user", "alice password phrase 123")
+        prefix = "图像预览异常" * 32
+        base = self._submit(owner, machine="QA-1", message=prefix + "\n  Error 42").json["feedbackId"]
+        other = self._submit(admin, machine="QA-2", message=prefix + " Error   42").json["feedbackId"]
+        for suffix in (" Error 43", " error 42", " Error 42。"):
+            self._submit(admin, machine="QA-2", message=prefix + suffix)
+        for _ in range(2):
+            self._submit(admin, machine="QA-2", message="")
+        self.assertEqual(admin.put(f"/api/admin/feedback/{other}/status", json={"status": "resolved"}).status_code, 200)
+        url = "/api/admin/feedback-queue"
+        result = admin.get(url, query_string={"status": "open", "machine": "QA-1", "focus": "repeated"}).json
+        self.assertEqual(result["total"], 1)
+        self.assertEqual(result["items"][0]["same_description"], {"other_count": 1, "resolved_count": 1})
+        self.assertEqual(admin.get(url + "?focus=repeated").json["total"], 2)
+        matches = admin.get(url, query_string={"same_description": base, "status": "resolved"}).json
+        self.assertEqual([item["feedback_id"] for item in matches["items"]], [other])
+        self.assertEqual(matches["items"][0]["same_description"]["resolved_count"], 0)
+        self.assertEqual(admin.get(url + "?same_description=missing").status_code, 400)
+        self.assertEqual(admin.get(url + "?view=selection&status=open&same_description=" + base).status_code, 400)
+        self.assertEqual(owner.get(url + "?same_description=" + base).status_code, 403)
+        personal = owner.get("/api/feedback?scope=own&search=full&query=Error").json
+        self.assertEqual(personal["total"], 1)
+        self.assertNotIn("same_description", personal["items"][0])
+        self.assertNotIn(other, json.dumps(personal))
+
+    def test_queue_selection_keeps_status_search_and_focus_and_rejects_unavailable_storage(self):
+        admin = self.app.test_client()
+        self._login(admin, "config-admin", "test-secret")
+        url = "/api/admin/feedback-queue"
+        matched = [self._submit(admin, machine="TEST-1", message="图像异常").json["feedbackId"] for _ in range(4)]
+        self._submit(admin, machine="TEST-11", message="图像异常")
+        self._submit(admin, machine="TEST-1", message="其他问题")
+        admin.post("/api/feedback", data={"machineName": "TEST-1", "message": "图像异常"})
+        for identifier, status in zip(matched[2:], ("in_progress", "resolved")):
+            self.assertEqual(admin.put(f"/api/admin/feedback/{identifier}/status", json={"status": status}).status_code, 200)
+        filters = {"machine": "test-1", "exact_machine": "true", "query": "图像", "status": "new",
+                   "focus": "has_files", "limit": 1, "offset": 1}
+        page = admin.get(url, query_string=filters).json
+        self.assertEqual(page["total"], 2)
+        self.assertEqual(len(page["items"]), 1)
+        self.assertEqual(page["summary"]["status_counts"], {"new": 2, "in_progress": 1, "resolved": 1})
+        self.assertEqual(page["focus_counts"]["no_files"], 1)
+        self.assertEqual(page["breakdown"]["machines"][0]["count"], 2)
+        for status, expected in (("new", matched[:2]), ("in_progress", matched[2:3]), ("open", matched[:3])):
+            selection = admin.get(url, query_string={**filters, "status": status, "view": "selection"}).json
+            self.assertEqual(selection["total"], len(expected))
+            self.assertCountEqual(selection["feedback_ids"], expected)
+        with mock.patch.object(self.ctx.feedback_inventory, "snapshot", side_effect=PermissionError):
+            self.assertEqual(admin.get(url).status_code, 503)
+            self.assertEqual(admin.get(url, query_string={**filters, "view": "selection"}).status_code, 503)
+
+    def test_account_submission_requires_a_database_session_for_every_request_and_never_falls_back_to_anonymous(self):
+        customer, anon, admin = (self.app.test_client() for _ in range(3))
+        self._login(admin, "config-admin", "test-secret")
+        login = self._login(customer, "alice-user", "alice password phrase 123")
+        csrf = {"Origin": "http://localhost", "X-CSRF-Token": login["csrf_token"]}
+        chunks = "/api/account/feedback/uploads"
+        upload = {**csrf, "X-Feedback-Upload": "1" * 64}
+        manifest = {"message": "支持多附件", "machineName": "QA", "ownerUserId": str(self.bob["id"]),
+                    "files": [{"name": "note.txt", "size": 4, "sha256": hashlib.sha256(b"test").hexdigest()}]}
+        for client in (anon, admin):
+            self.assertEqual(client.post(chunks, json=manifest, headers={"X-Feedback-Upload": "1" * 64}).status_code, 401)
+        self.assertFalse((self.storage / "Feedback").exists())
+        self.assertEqual(customer.post(chunks, json=manifest, headers={"Origin": "http://localhost"}).status_code, 403)
+        text_headers = {**csrf, "X-Feedback-Upload": "2" * 64}
+        note = {"message": "图\n" * 1999 + "异常", "ownerUsername": "bob-user", "files": []}
+        self.assertEqual(anon.post(chunks, json=note, headers=text_headers).status_code, 401)
+        self.assertEqual(customer.post("/api/feedback/uploads", json=note, headers=text_headers).status_code, 400)
+        self.assertEqual(customer.post(chunks, json={**note, "message": "  "}, headers=text_headers).status_code, 400)
+        self.assertEqual(customer.post(chunks, json=note, headers=text_headers).json["total"], 0)
+        text = customer.post(chunks + "/complete", headers=text_headers)
+        self.assertEqual(text.status_code, 201)
+        recovered = customer.post(chunks, json=note, headers={**text_headers, "X-Feedback-Require-Existing": "1"})
+        self.assertEqual(recovered.json, text.json)
+        detail = customer.get(f"/api/feedback/{text.json['feedbackId']}?scope=own").json
+        self.assertEqual(detail["message"], note["message"])
+        self.assertEqual(detail["attachments"], [])
+        self.assertEqual(detail["owner_username"], "alice-user")
+        self.assertEqual(customer.post(chunks, json=manifest, headers=upload).json["offset"], 0)
+        self.assertEqual(anon.put(chunks, headers={**upload, "Upload-Offset": "0"}, data=b"test").status_code, 401)
+        self.assertEqual(customer.put(chunks, headers={**upload, "Upload-Offset": "0"}, data=b"test").json["offset"], 4)
+        self.assertEqual(anon.post(chunks + "/complete", headers=upload).status_code, 401)
+        receipt = customer.post(chunks + "/complete", headers=upload)
+        self.assertEqual(receipt.status_code, 201)
+        page = customer.get("/api/feedback?scope=own").json
+        self.assertEqual({item["feedback_id"] for item in page["items"]}, {text.json["feedbackId"], receipt.json["feedbackId"]})
+        self.assertTrue(all(item["owner_user_id"] == self.alice["id"] for item in page["items"]))
+
     def test_browser_login_submission_binds_verified_account_not_forged_form_owner(self):
         client = self.app.test_client()
         login = self._login(client, "alice-user", "alice password phrase 123")
@@ -720,6 +873,30 @@ class FeedbackRouteTests(unittest.TestCase):
                 response = anonymous.get(url, headers={"Authorization": f"Bearer {key['key']}"})
                 self.assertEqual(response.status_code, 200)
                 self.assertEqual(response.json["access"], {"scope": "all", "can_manage": can_manage})
+
+    def test_personal_session_remains_owner_only_during_feedback_permission_edits(self):
+        owner = self.app.test_client()
+        login = self._login(owner, "alice-user", "alice password phrase 123")
+        identifier = self._submit(owner, machine="PC-OWNER", message="own").json["feedbackId"]
+        root = "/api/admin/feedback"
+        record = f"{root}/{identifier}"
+        for scope in ("feedback:read", "feedback:manage"):
+            _, error = replace_role_permissions(self.cache, "user", [scope])
+            self.assertIsNone(error)
+            for url in (root, root + "-queue", record, record + "/handling", record + "/drawer",
+                        record + "/preview?filename=diagnostics.zip", record + "/attachments/diagnostics.zip"):
+                with self.subTest(scope=scope, url=url):
+                    self.assertEqual(owner.get(url).status_code, 403)
+            headers = {"Origin": "http://localhost", "X-CSRF-Token": login["csrf_token"], "X-ColorVision-Web": "1"}
+            for url, payload in (
+                (record + "/handling", {"conclusion": "private", "verification": "", "fixed_version": "", "revision": 0}),
+                (record + "/status", {"status": "resolved"}),
+                (root + "/status", {"status": "resolved", "feedback_ids": [identifier]}),
+            ):
+                self.assertEqual(owner.put(url, json=payload, headers=headers).status_code, 403)
+            personal = owner.get(f"/api/feedback/{identifier}").json
+            self.assertEqual(personal["access"], {"scope": "own", "can_manage": False})
+            self.assertEqual(personal["status"], "new")
 
     def test_admin_drawer_keeps_detail_when_handling_is_unreadable(self):
         admin = self.app.test_client()

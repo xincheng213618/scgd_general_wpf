@@ -817,7 +817,7 @@ namespace ColorVision.UI.Desktop.Properties {
         }
 
         /// <summary>
-        ///   查找类似 发送时会自动打包所选项目；也可先打包，离线复制。 的本地化字符串。
+        ///   查找类似 发送时会打包所选项目，可能包含日志和通信内容。可先打包核对或离线复制。 的本地化字符串。
         /// </summary>
         public static string FeedbackDiagnosticsHint {
             get {
@@ -853,7 +853,7 @@ namespace ColorVision.UI.Desktop.Properties {
         }
         
         /// <summary>
-        ///   查找类似 请补充操作步骤、实际现象和预期结果。 的本地化字符串。
+        ///   查找类似 请注明发生时间、操作步骤、实际现象和预期结果。请勿填写密码或密钥。 的本地化字符串。
         /// </summary>
         public static string FeedbackMessageHint {
             get {
@@ -889,7 +889,7 @@ namespace ColorVision.UI.Desktop.Properties {
         }
 
         /// <summary>
-        ///   查找类似 诊断包已加入附件。修改诊断选项后，请移除旧包并重新打包。 的本地化字符串。
+        ///   查找类似 将使用附件中的诊断包，不再自动采集。如需当前数据，可手动打包。 的本地化字符串。
         /// </summary>
         public static string FeedbackPackageReadyHint {
             get {
@@ -2324,6 +2324,36 @@ namespace ColorVision.UI.Desktop.Properties {
         public static string FeedbackResume => ResourceManager.GetString("FeedbackResume", resourceCulture);
         public static string FeedbackRetrying => ResourceManager.GetString("FeedbackRetrying", resourceCulture);
         public static string FeedbackSaving => ResourceManager.GetString("FeedbackSaving", resourceCulture);
+        public static string FeedbackPackageIncomplete => ResourceManager.GetString("FeedbackPackageIncomplete", resourceCulture);
+        public static string FeedbackResumeHint => ResourceManager.GetString("FeedbackResumeHint", resourceCulture);
+        public static string FeedbackNoDiagnostics => ResourceManager.GetString("FeedbackNoDiagnostics", resourceCulture);
+        public static string FeedbackRepack => ResourceManager.GetString("FeedbackRepack", resourceCulture);
+        public static string FeedbackReviewChanged => ResourceManager.GetString("FeedbackReviewChanged", resourceCulture);
+        public static string FeedbackReservePackageSlot => ResourceManager.GetString("FeedbackReservePackageSlot", resourceCulture);
+        public static string FeedbackPackageEmpty => ResourceManager.GetString("FeedbackPackageEmpty", resourceCulture);
+        public static string FeedbackPackedAt => ResourceManager.GetString("FeedbackPackedAt", resourceCulture);
+        public static string FeedbackMessageTooLong => ResourceManager.GetString("FeedbackMessageTooLong", resourceCulture);
+        public static string FeedbackReceiptDetails => ResourceManager.GetString("FeedbackReceiptDetails", resourceCulture);
+        public static string FeedbackReceiptId => ResourceManager.GetString("FeedbackReceiptId", resourceCulture);
+        public static string FeedbackCopyReceipt => ResourceManager.GetString("FeedbackCopyReceipt", resourceCulture);
+        public static string FeedbackReceiptHint => ResourceManager.GetString("FeedbackReceiptHint", resourceCulture);
+        public static string FeedbackReceiptCopied => ResourceManager.GetString("FeedbackReceiptCopied", resourceCulture);
+        public static string FeedbackReceiptCopyFailed => ResourceManager.GetString("FeedbackReceiptCopyFailed", resourceCulture);
+        public static string FeedbackReviewPackage => ResourceManager.GetString("FeedbackReviewPackage", resourceCulture);
+        public static string FeedbackReviewBeforeSend => ResourceManager.GetString("FeedbackReviewBeforeSend", resourceCulture);
+        public static string FeedbackReviewFiles => ResourceManager.GetString("FeedbackReviewFiles", resourceCulture);
+        public static string FeedbackReviewNoFiles => ResourceManager.GetString("FeedbackReviewNoFiles", resourceCulture);
+        public static string FeedbackReviewHint => ResourceManager.GetString("FeedbackReviewHint", resourceCulture);
+        public static string FeedbackReviewSummary => ResourceManager.GetString("FeedbackReviewSummary", resourceCulture);
+        public static string FeedbackCollectorInterrupted => ResourceManager.GetString("FeedbackCollectorInterrupted", resourceCulture);
+        public static string FeedbackSkippedFiles => ResourceManager.GetString("FeedbackSkippedFiles", resourceCulture);
+        public static string FeedbackCollectorError => ResourceManager.GetString("FeedbackCollectorError", resourceCulture);
+        public static string FeedbackCollectorPartial => ResourceManager.GetString("FeedbackCollectorPartial", resourceCulture);
+        public static string FeedbackCheckReport => ResourceManager.GetString("FeedbackCheckReport", resourceCulture);
+        public static string FeedbackSourceFiles => ResourceManager.GetString("FeedbackSourceFiles", resourceCulture);
+        public static string FeedbackReturnToEdit => ResourceManager.GetString("FeedbackReturnToEdit", resourceCulture);
+        public static string FeedbackSendWithoutPackage => ResourceManager.GetString("FeedbackSendWithoutPackage", resourceCulture);
+        public static string FeedbackReviewSendHint => ResourceManager.GetString("FeedbackReviewSendHint", resourceCulture);
         public static string FeedbackTooManyFiles => ResourceManager.GetString("FeedbackTooManyFiles", resourceCulture);
         public static string FeedbackUploadPaused => ResourceManager.GetString("FeedbackUploadPaused", resourceCulture);
 

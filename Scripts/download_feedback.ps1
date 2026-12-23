@@ -77,14 +77,32 @@ function Get-FeedbackTimestamp {
     return $null
 }
 
+function Test-DatedFeedbackChild {
+    param([IO.DirectoryInfo[]]$Children)
+    foreach ($child in $Children) {
+        if ($child.Name -notmatch '^\d{8}_\d{6}_') { continue }
+        try {
+            $metadata = Get-Item -LiteralPath (Join-Path $child.FullName 'feedback.json') -Force -ErrorAction Stop
+        } catch [System.Management.Automation.ItemNotFoundException] { continue }
+        if ($metadata -is [IO.FileInfo] -and -not ($metadata.Attributes -band [IO.FileAttributes]::ReparsePoint)) {
+            return $true
+        }
+    }
+    return $false
+}
+
 function Get-LocalFeedback {
     $root = Get-Item -LiteralPath $LocalRoot
     if ($root.Attributes -band [IO.FileAttributes]::ReparsePoint) { throw 'LocalRoot cannot be a reparse point.' }
     $directories = foreach ($parent in Get-ChildItem -LiteralPath $root.FullName -Directory) {
         if ($parent.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
         $children = @(Get-ChildItem -LiteralPath $parent.FullName -Directory | Where-Object { -not ($_.Attributes -band [IO.FileAttributes]::ReparsePoint) })
-        if ((Test-Path -LiteralPath (Join-Path $parent.FullName 'feedback.json')) -or $parent.Name -match '^\d{8}_\d{6}_' -or $children.Count -eq 0) { $parent }
-        else { $children }
+        # A machine label can look like an old flat ID. Only a dated child with
+        # its own regular metadata file distinguishes that case from diagnostic folders.
+        if ($children.Count -eq 0 -or (Test-Path -LiteralPath (Join-Path $parent.FullName 'feedback.json')) -or
+            ($parent.Name -match '^\d{8}_\d{6}_' -and -not (Test-DatedFeedbackChild $children))) {
+            $parent
+        } else { $children }
     }
     $records = foreach ($directory in $directories) {
         if ($directory.Attributes -band [IO.FileAttributes]::ReparsePoint) { continue }
@@ -343,7 +361,14 @@ try {
         }
     }
 
-    $manifestPath = [IO.Path]::Combine($feedbackDirectory, 'feedback-manifest.json')
+    # An attachment may itself be a downloaded manifest. Choose the same free
+    # name on retries, including on case-insensitive filesystems.
+    $manifestName = 'feedback-manifest.json'
+    $attachmentNames = @($detail.attachments.name)
+    for ($suffix = 1; $attachmentNames -icontains $manifestName; $suffix++) {
+        $manifestName = "feedback-manifest-$suffix.json"
+    }
+    $manifestPath = [IO.Path]::Combine($feedbackDirectory, $manifestName)
     if (-not [IO.File]::Exists($manifestPath)) {
         $manifestTemporary = "$manifestPath.part.$([Guid]::NewGuid().ToString('N'))"
         try {

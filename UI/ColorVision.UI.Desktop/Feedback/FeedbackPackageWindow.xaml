@@ -1,0 +1,118 @@
+<Window x:Class="ColorVision.UI.Desktop.Feedback.FeedbackPackageWindow" x:ClassModifier="internal"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:properties="clr-namespace:ColorVision.UI.Desktop.Properties"
+        Title="{x:Static properties:Resources.FeedbackReviewPackage}"
+        Background="{DynamicResource GlobalBackground}"
+        Width="790" Height="540" MinWidth="630" MinHeight="390"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False"
+        KeyboardNavigation.TabNavigation="Cycle"
+        FocusManager.FocusedElement="{Binding ElementName=SourceList}">
+    <Window.Resources>
+        <Style TargetType="TextBlock">
+            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style x:Key="ReviewStatus" TargetType="TextBlock" BasedOn="{StaticResource {x:Type TextBlock}}">
+            <Setter Property="Foreground" Value="{DynamicResource SecondaryTextBrush}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Margin" Value="0,3,0,0"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding HasWarning}" Value="True">
+                    <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
+                    <Setter Property="FontWeight" Value="SemiBold"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="ReviewWarning" TargetType="TextBlock">
+            <Setter Property="Visibility" Value="Collapsed"/>
+            <Setter Property="FontFamily" Value="Segoe MDL2 Assets"/>
+            <Setter Property="Text" Value="&#xE7BA;"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+            <Setter Property="Foreground" Value="{DynamicResource WarningBrush}"/>
+            <Setter Property="Margin" Value="0,0,6,0"/>
+            <Style.Triggers>
+                <DataTrigger Binding="{Binding HasWarning}" Value="True">
+                    <Setter Property="Visibility" Value="Visible"/>
+                </DataTrigger>
+            </Style.Triggers>
+        </Style>
+        <Style x:Key="ReviewList" TargetType="ListBox" BasedOn="{StaticResource {x:Type ListBox}}">
+            <Setter Property="HorizontalContentAlignment" Value="Stretch"/>
+            <Setter Property="ScrollViewer.HorizontalScrollBarVisibility" Value="Disabled"/>
+            <Setter Property="VirtualizingPanel.VirtualizationMode" Value="Recycling"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource GlobalBorderBrush1}"/>
+            <Setter Property="BorderThickness" Value="1"/>
+        </Style>
+    </Window.Resources>
+    <Grid Margin="18">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="Auto"/>
+            <RowDefinition Height="*"/>
+            <RowDefinition Height="Auto"/>
+        </Grid.RowDefinitions>
+        <Grid.ColumnDefinitions>
+            <ColumnDefinition Width="2*"/>
+            <ColumnDefinition Width="3*"/>
+        </Grid.ColumnDefinitions>
+        <StackPanel Grid.ColumnSpan="2">
+            <TextBlock x:Name="SummaryText" FontSize="16" FontWeight="SemiBold"/>
+            <TextBlock x:Name="ReviewHint" Foreground="{DynamicResource SecondaryTextBrush}" Margin="0,5,0,0"/>
+        </StackPanel>
+        <TextBlock Grid.Row="1" Text="{x:Static properties:Resources.DiagnosticItems}" Margin="0,16,0,7" FontWeight="SemiBold"/>
+        <TextBlock Grid.Row="1" Grid.Column="1" Text="{x:Static properties:Resources.FeedbackReviewFiles}" Margin="0,16,0,7" FontWeight="SemiBold"/>
+        <ListBox Grid.Row="2" x:Name="SourceList" Style="{StaticResource ReviewList}" Margin="0,0,12,0"
+                 AutomationProperties.Name="{x:Static properties:Resources.DiagnosticItems}">
+            <ListBox.ItemTemplate>
+                <DataTemplate>
+                    <StackPanel Margin="6,5">
+                        <DockPanel>
+                            <TextBlock Style="{StaticResource ReviewWarning}"/>
+                            <TextBlock Text="{Binding Name}" FontWeight="SemiBold"/>
+                        </DockPanel>
+                        <TextBlock Text="{Binding Status}" Style="{StaticResource ReviewStatus}"/>
+                    </StackPanel>
+                </DataTemplate>
+            </ListBox.ItemTemplate>
+        </ListBox>
+        <Grid Grid.Row="2" Grid.Column="1">
+            <ListBox x:Name="FileList" Style="{StaticResource ReviewList}"
+                     ItemsSource="{Binding SelectedItem.Files, ElementName=SourceList}"
+                     AutomationProperties.Name="{x:Static properties:Resources.FeedbackReviewFiles}">
+                <ListBox.ItemTemplate>
+                    <DataTemplate>
+                        <StackPanel Margin="6,5">
+                            <DockPanel>
+                                <TextBlock Style="{StaticResource ReviewWarning}"/>
+                                <TextBlock Text="{Binding EntryPath}"/>
+                            </DockPanel>
+                            <TextBlock Text="{Binding Status}" Style="{StaticResource ReviewStatus}"/>
+                        </StackPanel>
+                    </DataTemplate>
+                </ListBox.ItemTemplate>
+            </ListBox>
+            <TextBlock Text="{x:Static properties:Resources.FeedbackReviewNoFiles}" HorizontalAlignment="Center"
+                       VerticalAlignment="Center" Foreground="{DynamicResource SecondaryTextBrush}">
+                <TextBlock.Style>
+                    <Style TargetType="TextBlock">
+                        <Setter Property="Visibility" Value="Collapsed"/>
+                        <Style.Triggers>
+                            <DataTrigger Binding="{Binding HasItems, ElementName=FileList}" Value="False">
+                                <Setter Property="Visibility" Value="Visible"/>
+                            </DataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </TextBlock.Style>
+            </TextBlock>
+        </Grid>
+        <DockPanel Grid.Row="3" Grid.ColumnSpan="2" Margin="0,14,0,0">
+            <Button x:Name="ConfirmButton" DockPanel.Dock="Right" Content="{x:Static properties:Resources.SendFeedback}"
+                    Click="Confirm_Click" Margin="10,0,0,0" Padding="18,6" Visibility="Collapsed"
+                    Background="{DynamicResource PrimaryBrush}" BorderBrush="{DynamicResource PrimaryBrush}" Foreground="White"/>
+            <Button x:Name="DoneButton" DockPanel.Dock="Right" Content="{x:Static properties:Resources.Finish}"
+                    Click="Done_Click" Padding="18,6" IsCancel="True"/>
+            <TextBlock x:Name="ActionHint" Foreground="{DynamicResource SecondaryTextBrush}" VerticalAlignment="Center" Margin="0,0,12,0"/>
+        </DockPanel>
+    </Grid>
+</Window>

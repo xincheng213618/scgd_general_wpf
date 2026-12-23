@@ -2949,7 +2949,7 @@
       "knowledge_id": "delivery.backend-feedback",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "反馈提交按服务端账号归属，普通用户只读本人记录，研发只读账号/API key可下载全部诊断附件，管理员独立更新状态；新目录使用北京时间和机器标识。",
+      "summary": "桌面和网页反馈的采集、续传、回执与账号归属。后台按权限检索完整描述、对照历史处理记录和预览诊断附件，脚本按服务端接收时间下载与核验。",
       "aliases": [
         "反馈收件箱",
         "我的反馈",
@@ -2969,7 +2969,13 @@
         ".admin.json",
         "反馈设备",
         "scope=own",
-        "feedback-devices"
+        "feedback-devices",
+        "诊断预览",
+        "反馈筛选",
+        "相同描述",
+        "feedback-queue",
+        "反馈回执",
+        "feedback_attachment_preview"
       ],
       "code_paths": [
         "Web/Backend/feedback_service.py",
@@ -2986,7 +2992,25 @@
         "UI/ColorVision.UI.Desktop/Feedback",
         "Web/Frontend/src/pages/PersonalFeedbackPage.tsx",
         "Web/Frontend/src/components/FeedbackSubmitter.tsx",
-        "Web/Frontend/src/components/AccountFeedbackDevices.tsx"
+        "Web/Frontend/src/components/AccountFeedbackDevices.tsx",
+        "Web/Backend/services/feedback_queue.py",
+        "Web/Backend/services/feedback_preview.py",
+        "Web/Backend/routes/public_pages.py",
+        "Web/Frontend/src/components/FeedbackQueueControls.tsx",
+        "Web/Frontend/src/components/FeedbackQueueTable.tsx",
+        "Web/Frontend/src/components/FeedbackReview.tsx",
+        "Web/Frontend/src/components/RelatedFeedback.tsx",
+        "Web/Frontend/src/components/FeedbackHandlingCard.tsx",
+        "Web/Frontend/src/components/FeedbackPreview.tsx",
+        "Web/Frontend/src/components/FeedbackCompose.tsx",
+        "Web/Frontend/src/services/feedbackPreview.ts",
+        "Web/Frontend/src/services/feedbackUpload.ts",
+        "Web/Frontend/src/utils/feedback.ts",
+        "Web/Frontend/src/utils/feedbackHandling.ts",
+        "Web/Frontend/src/utils/feedbackPreview.ts",
+        "Web/Frontend/src/components/FeedbackMessagePreview.tsx",
+        "Web/Frontend/src/components/FeedbackCopy.tsx",
+        "Web/Frontend/src/utils/clipboard.ts"
       ],
       "related": [
         "delivery.backend",
@@ -3571,7 +3595,8 @@
         "Web/Frontend/src/components/TransferPanel.tsx",
         "Web/Frontend/src/services/transferUpload.ts",
         "Web/Frontend/src/services/transferShares.ts",
-        "Web/Frontend/src/utils/transferAccess.ts"
+        "Web/Frontend/src/utils/transferAccess.ts",
+        "Web/Frontend/src/utils/clipboard.ts"
       ],
       "related": [
         "delivery.backend",

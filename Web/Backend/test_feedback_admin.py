@@ -1,10 +1,12 @@
 import json
 import tempfile
 import unittest
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from unittest import mock
 
 from services.feedback_admin import (
+    get_feedback_drawer,
     get_feedback_detail,
     query_account_feedback_devices,
     query_feedback,
@@ -22,6 +24,7 @@ from services.feedback_admin import (
     FeedbackInventoryIndex,
     MAX_FEEDBACK_SELECTION,
 )
+from services.feedback_queue import FeedbackQueueFilters
 
 
 class FeedbackAdminTests(unittest.TestCase):
@@ -219,6 +222,96 @@ class FeedbackAdminTests(unittest.TestCase):
         (directory / "report.zip").write_bytes(b"diagnostic")
         return directory
 
+    def test_inbox_shortcuts_distinguish_missing_records_from_unreadable_handling(self):
+        missing = self._create_feedback("missing")
+        damaged = self._create_feedback("damaged")
+        verified = self._create_feedback("verified")
+        (damaged / ".admin.json").write_text(json.dumps({
+            "status": "resolved", "handling": {"revision": 1, "verification": "not reliable", "fixed_version": "bad"},
+        }), encoding="utf-8")
+        for directory in (missing, verified):
+            update_feedback_status(self.storage, directory.name, "resolved")
+        update_feedback_handling(self.storage, "verified", {
+            "conclusion": "fixed", "fixed_version": "1.2.3.5", "verification": "passed", "revision": 0,
+        }, actor_type="session", actor_id="dev")
+        inventory = FeedbackInventoryIndex()
+
+        def queue(focus="", query=None):
+            return query_feedback(self.storage, queue=FeedbackQueueFilters(focus=focus), query=query, inventory_index=inventory)
+
+        self.assertIsNone(get_feedback_drawer(self.storage, "damaged")[1])
+        self.assertEqual(queue(query="not reliable")["total"], 0)
+        for focus in ("unverified", "no_handling"):
+            self.assertEqual([item["feedback_id"] for item in queue(focus)["items"]], ["missing"])
+        invalid = queue("invalid")
+        self.assertEqual(invalid["total"], 1)
+        item = invalid["items"][0]
+        self.assertEqual(item["status"], "resolved")
+        self.assertTrue(item["state_valid"])
+        self.assertTrue(item["handling_invalid"])
+        self.assertNotIn("handling_summary", item)
+        self.assertNotIn("handling_invalid", json.dumps(query_feedback(self.storage, inventory_index=inventory)))
+
+    def test_damaged_handling_history_retains_original_detail_without_advertising_a_fix(self):
+        directory = self._create_feedback("broken-history")
+        path = directory / ".admin.json"
+        payload = dict(conclusion="untrusted fix", fixed_version="1.4.2", verification="passed", revision=1)
+        for invalid in (None, {**payload, "actor_id": {}}, {**payload, "verification": []}):
+            with self.subTest(invalid=invalid):
+                original = json.dumps({"status": "resolved", "handling": {**payload, "history": [invalid]}})
+                path.write_text(original, encoding="utf-8")
+                detail, handling = get_feedback_drawer(self.storage, directory.name)
+                self.assertEqual(detail["status"], "resolved")
+                self.assertEqual(detail["attachment_count"], 1)
+                self.assertIsNone(handling)
+                invalid_queue = query_feedback(self.storage, queue=FeedbackQueueFilters(focus="invalid"))
+                self.assertTrue(invalid_queue["items"][0]["handling_invalid"])
+                self.assertEqual(query_feedback(self.storage, queue=FeedbackQueueFilters(), query="untrusted fix")["total"], 0)
+                with self.assertRaises(OSError):
+                    update_feedback_handling(self.storage, directory.name, payload, actor_type="user", actor_id="qa")
+                self.assertEqual(path.read_text(encoding="utf-8"), original)
+
+    def test_queue_distribution_uses_receipt_day_in_beijing_and_ignores_undated_records(self):
+        zone = timezone(timedelta(hours=8))
+        today = datetime.now(zone).replace(hour=0, minute=0, second=0, microsecond=0)
+        yesterday = (today - timedelta(minutes=1)).astimezone(timezone.utc)
+        self._create_feedback("yesterday", created_at=yesterday.isoformat())
+        self._create_feedback("today", created_at=today.astimezone(timezone.utc).isoformat())
+        old = self._create_feedback("old", created_at=(today - timedelta(days=15)).isoformat())
+        (old / "report.zip").write_bytes(b"large" * 60)
+        self._create_feedback("undated", created_at="not-a-time")
+        self._create_feedback("far-future", created_at="9999-12-31T23:59:59Z")
+        page = query_feedback(self.storage, queue=FeedbackQueueFilters(sort="largest"), limit=1)
+        self.assertEqual(page["items"][0]["feedback_id"], "old")
+        self.assertEqual(page["total"], 5)
+        days = page["breakdown"]["daily"]
+        self.assertEqual(len(days), 14)
+        self.assertEqual(sum(day["count"] for day in days), 2)
+        self.assertIn({"date": today.date().isoformat(), "count": 1}, days)
+        self.assertIn({"date": yesterday.astimezone(zone).date().isoformat(), "count": 1}, days)
+        self.assertEqual(page["breakdown"]["versions"], [{"value": "1.2.3.4", "count": 5}])
+        oldest = query_feedback(self.storage, queue=FeedbackQueueFilters(sort="oldest"))
+        self.assertEqual([item["feedback_id"] for item in oldest["items"]], ["old", "yesterday", "today", "far-future", "undated"])
+        self.assertEqual(oldest["focus_counts"]["week_open"], 1)
+        self.assertEqual(query_feedback(self.storage, queue=FeedbackQueueFilters(focus="week_open"))["total"], 1)
+
+    def test_queue_filters_only_attachments_and_exact_version_without_changing_legacy_summary(self):
+        self._create_feedback("typical")
+        directory = self._create_feedback("files")
+        (directory / "feedback.json").write_text(json.dumps({
+            "feedbackId": "files", "message": "  ", "appVersion": "1.2.3.40",
+        }), encoding="utf-8")
+        legacy = query_feedback(self.storage, query="startup")
+        self.assertEqual((legacy["total"], legacy["summary"]["records"]), (1, 2))
+        full = query_feedback(self.storage, query="startup", full_text=True)
+        self.assertEqual((full["total"], full["summary"]["records"]), (1, 1))
+        self.assertEqual(query_feedback(self.storage, app_version="1.2.3.4")["total"], 2)
+        exact = query_feedback(self.storage, queue=FeedbackQueueFilters(exact_version=True), app_version="1.2.3.4")
+        self.assertEqual([item["feedback_id"] for item in exact["items"]], ["typical"])
+        files = query_feedback(self.storage, queue=FeedbackQueueFilters(focus="only_files"))
+        self.assertEqual([item["feedback_id"] for item in files["items"]], ["files"])
+        self.assertEqual(files["focus_counts"]["has_files"], 2)
+
     def test_query_summarizes_and_filters_without_exposing_details(self):
         self._create_feedback()
         legacy = self.feedback_root / "legacy-folder"
@@ -294,6 +387,25 @@ class FeedbackAdminTests(unittest.TestCase):
         self.assertEqual([item["feedback_id"] for item in result["items"]], [newer.name, older.name, unknown.name])
         self.assertEqual(result["items"][-1]["created_at"], "")
 
+    def test_large_inbox_keeps_each_attachment_with_its_receipt_across_pages_and_in_the_share_index(self):
+        first = datetime(2026, 8, 12, tzinfo=timezone.utc)
+        expected = []
+        for index in range(150):
+            received = first + timedelta(minutes=(index * 17) % 150)
+            directory = self._create_feedback(f"receipt-{index:03}", received.isoformat())
+            filename = f"diagnostics-{index:03}.log"
+            (directory / filename).write_bytes(b"X" * (index + 1))
+            expected.append((received, directory.name, filename, index + 1 + len(b"diagnostic")))
+        expected.sort(reverse=True)
+        inventory = FeedbackInventoryIndex()
+        pages = [query_feedback(self.storage, inventory_index=inventory, queue=FeedbackQueueFilters(),
+                                limit=100, offset=offset) for offset in (0, 100)]
+        self.assertEqual([(item["feedback_id"], item["attachment_bytes"]) for page in pages for item in page["items"]],
+                         [(identifier, size) for _, identifier, _, size in expected])
+        index_html = write_feedback_index(self.storage).read_text("utf-8")
+        for _, identifier, filename, _ in expected:
+            self.assertIn(f'href="{identifier}/{filename}"', index_html)
+
     def test_invalid_metadata_time_falls_back_to_legacy_id_not_mtime(self):
         legacy = self._create_feedback("20260919_083417_8465929f5134", "invalid")
         result = get_feedback_detail(self.storage, legacy.name)
@@ -316,6 +428,25 @@ class FeedbackAdminTests(unittest.TestCase):
         self.assertIn(f'{directory.name}/report.zip', document)
         self.assertEqual(metadata_path.read_bytes(), before)
         self.assertEqual(query_feedback(self.storage)["total"], 1)
+
+    def test_dated_machine_folder_keeps_child_receipts_and_flat_records_are_not_scanned_recursively(self):
+        machine = self.feedback_root / "20261223_093958_PC"
+        grouped = machine / "20261223_093959_BJT_demo"
+        grouped.mkdir(parents=True)
+        (grouped / "feedback.json").write_text(json.dumps({
+            "feedbackId": grouped.name, "ownerUserId": 42, "machineName": machine.name, "message": "grouped",
+        }), encoding="utf-8")
+        flat = self._create_feedback("20261223_093960_flat")
+        nested = flat / "20261223_100000_nested"
+        nested.mkdir()
+        (nested / "feedback.json").write_text("{}", encoding="utf-8")
+        damaged = self.feedback_root / "20261223_100001_old"
+        (damaged / "Logs").mkdir(parents=True)
+        result = query_feedback(self.storage, queue=FeedbackQueueFilters())
+        self.assertCountEqual([item["feedback_id"] for item in result["items"]], [grouped.name, flat.name, damaged.name])
+        own = query_feedback(self.storage, owner_user_id=42)
+        self.assertEqual([item["feedback_id"] for item in own["items"]], [grouped.name])
+        self.assertEqual(get_feedback_detail(self.storage, grouped.name, owner_user_id=42)["message"], "grouped")
 
     def test_machine_grouping_preserves_record_id_downloads_and_status_after_directory_rename(self):
         old = self._create_feedback("20260919_083417_8465929f5134", "2026-09-19T08:34:17Z")
@@ -350,7 +481,14 @@ class FeedbackAdminTests(unittest.TestCase):
         directory = self._create_feedback()
         (directory / ".feedback.json.abcd.tmp").write_bytes(b"metadata temp")
         (directory / ".admin.json.abcd.tmp").write_bytes(b"state temp")
+        (directory / "nested").mkdir()
+        (directory / "nested" / "private.txt").write_bytes(b"not an attachment")
         detail = get_feedback_detail(self.storage, directory.name)
+        page = query_feedback(self.storage, queue=FeedbackQueueFilters())
+        self.assertEqual(page["items"][0]["attachment_count"], 1)
+        self.assertEqual(page["items"][0]["attachment_bytes"], detail["attachments"][0]["size_bytes"])
+        self.assertEqual(query_feedback(self.storage, query="private.txt", full_text=True)["total"], 0)
+        self.assertEqual(query_feedback(self.storage, query="abcd.tmp", full_text=True)["total"], 0)
         self.assertEqual(detail["message"], "startup problem")
         self.assertEqual(detail["attachments"][0]["name"], "report.zip")
         self.assertEqual(detail["attachments"][0]["sha256"], "5a695eea5b00a31f8aef7dbb89c8f798fab371246ac1549afe84b16420707b99")

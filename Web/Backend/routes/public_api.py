@@ -132,11 +132,15 @@ def api_feedback():
         )
     except FeedbackValidationError as exc:
         return jsonify({"error": exc.message}), 400
+    except OSError:
+        return jsonify({"error": "Feedback storage unavailable"}), 503
     finally:
         ctx.feedback_inventory.invalidate()
     return jsonify({"feedbackId": result.feedback_id, "message": "Feedback received"}), 201
 
 
+@public_api.route("/api/account/feedback/uploads", methods=["POST", "PUT"])
+@public_api.post("/api/account/feedback/uploads/complete")
 @public_api.route("/api/feedback/uploads", methods=["POST", "PUT"])
 @public_api.route("/api/feedback/uploads/complete", methods=["POST"])
 def api_feedback_upload():
@@ -149,6 +153,9 @@ def api_feedback_upload():
     if ctx.request_context_factory().session_must_change_password:
         return jsonify({"error": "Password change required", "code": "password_change_required"}), 403
     owner_id, username = _verified_feedback_owner()
+    account_only = request.path.startswith("/api/account/")
+    if account_only and owner_id is None:
+        return jsonify({"error": "请登录个人账号后再提交反馈"}), 401
     token = request.headers.get("X-Feedback-Upload", "")
     try:
         if request.method == "PUT":
@@ -178,6 +185,7 @@ def api_feedback_upload():
             )
             result = handle_upload(ctx.storage, token, owner_id, manifest=manifest, metadata=metadata,
                                    require_existing=request.headers.get("X-Feedback-Require-Existing") == "1",
+                                   allow_text_only=account_only,
                                    sanitize_filename=ctx.sanitize_filename)
     except FeedbackValidationError as exc:
         return jsonify({"error": exc.message}), 400
@@ -242,9 +250,12 @@ def api_feedback_inbox():
             created_from=request.args.get("created_from", "").strip() or None,
             created_to=request.args.get("created_to", "").strip() or None,
             view=view if view in ("summary", "selection") else "page",
+            full_text=request.args.get("search") == "full",
         )
     except FeedbackDeviceFilterForbidden as exc:
         return jsonify({"error": str(exc), "code": "insufficient_scope", "required": ["feedback:read"], "status": 403}), 403
+    except OSError:
+        return jsonify({"error": "暂时无法读取反馈目录，请稍后重试"}), 503
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
     if view != "selection":

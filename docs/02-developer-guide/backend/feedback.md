@@ -2,9 +2,9 @@
 knowledge_id: "delivery.backend-feedback"
 knowledge_type: "topic"
 status: "current"
-summary: "反馈提交按服务端账号归属，普通用户只读本人记录，研发只读账号/API key可下载全部诊断附件，管理员独立更新状态；新目录使用北京时间和机器标识。"
-aliases: ["反馈收件箱", "我的反馈", "Feedback Inbox", "反馈上传", "反馈断点续传", "X-Feedback-Upload", "FeedbackUploadClient", "feedback:read", "feedback:manage", "feedback_attachment_download", "download_feedback.ps1", "ownerUserId", "machineName", "serverReceivedAt", "feedback.json", ".admin.json", "反馈设备", "scope=own", "feedback-devices"]
-code_paths: ["Web/Backend/feedback_service.py", "Web/Backend/services/feedback_uploads.py", "Web/Backend/services/feedback_admin.py", "Web/Backend/routes/public_api.py", "Web/Backend/routes/admin_api.py", "Web/Backend/services/permission_service.py", "Web/Backend/services/api_key_service.py", "Web/Frontend/src/pages/FeedbackPage.tsx", "Web/Frontend/src/services/admin.ts", "Scripts/download_feedback.ps1", "Scripts/configure_feedback.ps1", "UI/ColorVision.UI.Desktop/Feedback", "Web/Frontend/src/pages/PersonalFeedbackPage.tsx", "Web/Frontend/src/components/FeedbackSubmitter.tsx", "Web/Frontend/src/components/AccountFeedbackDevices.tsx"]
+summary: "桌面和网页反馈的采集、续传、回执与账号归属。后台按权限检索完整描述、对照历史处理记录和预览诊断附件，脚本按服务端接收时间下载与核验。"
+aliases: ["反馈收件箱", "我的反馈", "Feedback Inbox", "反馈上传", "反馈断点续传", "X-Feedback-Upload", "FeedbackUploadClient", "feedback:read", "feedback:manage", "feedback_attachment_download", "download_feedback.ps1", "ownerUserId", "machineName", "serverReceivedAt", "feedback.json", ".admin.json", "反馈设备", "scope=own", "feedback-devices", "诊断预览", "反馈筛选", "相同描述", "feedback-queue", "反馈回执", "feedback_attachment_preview"]
+code_paths: ["Web/Backend/feedback_service.py", "Web/Backend/services/feedback_uploads.py", "Web/Backend/services/feedback_admin.py", "Web/Backend/routes/public_api.py", "Web/Backend/routes/admin_api.py", "Web/Backend/services/permission_service.py", "Web/Backend/services/api_key_service.py", "Web/Frontend/src/pages/FeedbackPage.tsx", "Web/Frontend/src/services/admin.ts", "Scripts/download_feedback.ps1", "Scripts/configure_feedback.ps1", "UI/ColorVision.UI.Desktop/Feedback", "Web/Frontend/src/pages/PersonalFeedbackPage.tsx", "Web/Frontend/src/components/FeedbackSubmitter.tsx", "Web/Frontend/src/components/AccountFeedbackDevices.tsx", "Web/Backend/services/feedback_queue.py", "Web/Backend/services/feedback_preview.py", "Web/Backend/routes/public_pages.py", "Web/Frontend/src/components/FeedbackQueueControls.tsx", "Web/Frontend/src/components/FeedbackQueueTable.tsx", "Web/Frontend/src/components/FeedbackReview.tsx", "Web/Frontend/src/components/RelatedFeedback.tsx", "Web/Frontend/src/components/FeedbackHandlingCard.tsx", "Web/Frontend/src/components/FeedbackPreview.tsx", "Web/Frontend/src/components/FeedbackCompose.tsx", "Web/Frontend/src/services/feedbackPreview.ts", "Web/Frontend/src/services/feedbackUpload.ts", "Web/Frontend/src/utils/feedback.ts", "Web/Frontend/src/utils/feedbackHandling.ts", "Web/Frontend/src/utils/feedbackPreview.ts", "Web/Frontend/src/components/FeedbackMessagePreview.tsx", "Web/Frontend/src/components/FeedbackCopy.tsx", "Web/Frontend/src/utils/clipboard.ts"]
 related: ["delivery.backend", "delivery.backend-auth", "delivery.backend-accounts", "delivery.artifact-delivery", "ui.desktop"]
 ---
 
@@ -20,18 +20,18 @@ related: ["delivery.backend", "delivery.backend-auth", "delivery.backend-account
 
 桌面反馈窗口直接匿名提交。Backend 仍兼容其他已登录客户端的 Session 归属，但 ColorVision 本地 RBAC 用户、Windows 用户名和机器名与 Web 账号不是同一身份，不能据此自动认领。
 
-桌面附件使用分块会话，按服务器确认的附件净字节计算进度、速度和剩余时间。全部字节收到后等待保存，只有收到完成回执和反馈编号才显示 100%。纯文本沿用 `POST /api/feedback`。新提交首次创建会话遇到旧服务器的 404/405 时回退到原单次 multipart 请求，显示不定进度，超时 4 小时，无法续传。已建立的会话不自动回退。
+桌面附件使用分块会话，按服务器确认的附件净字节计算进度、速度和剩余时间。全部字节收到后等待保存，只有收到完成回执和反馈编号才显示 100%。纯文本沿用 `POST /api/feedback`。新提交首次创建会话遇到旧服务器的 404/405 时回退到原单次 multipart 请求，显示不定进度，超时 4 小时，无法续传。已建立的会话不自动回退。无论是否续传，收到有效回执后均可在窗口复制反馈编号。诊断清单只在当前窗口内显示。
 
 | 字段 | 契约 |
 | --- | --- |
-| `message`、`userName`、`appVersion`、`machineInfo` | 每项最多 4000 字符 |
+| `message`、`userName`、`appVersion`、`machineInfo` | 每项最多 4000 个 Unicode 码点 |
 | `machineName` | 最多 255 字符；仅用于显示、筛选与安全目录标签 |
 | `X-Update-Device-Id` / `updateDeviceId` | 可选。桌面端仅对官方服务的会话清单或原提交请求附带公开更新设备号，不随重定向转发，接口也接受表单字段 `updateDeviceId`。有效的 64 位小写十六进制编号保存在 `feedback.json.updateDeviceId`。缺失或无效时照常接收反馈。 |
 | `clientSubmittedAt`、`diagnosticsCollectedAt` | 可选 ISO 8601，必须带时区，服务端归一为 UTC；未知时不从复制时间猜测 |
 | 文件 | 每条反馈最多 10 个附件，净化后仍须有有效正文或附件 |
 | 请求 | 原 multipart 接口不使用其他上传接口的 500 MiB 全局 `MAX_CONTENT_LENGTH` 上限。分块协议限制单次请求大小。代理或 WSGI 服务可能另有限制 |
 
-附件名在净化后拒绝大小写变体的 `feedback.json`、`.admin.json` 及其内部临时命名空间。`feedback.json` 用同目录临时文件、flush/fsync 和 `os.replace` 完成。旧 multipart 接口失败时可能留下不完整的目录。
+附件名净化后拒绝 Windows 保留设备名、大小写变体的 `feedback.json`、`.admin.json` 及内部临时命名空间。元数据使用同目录临时文件、flush/fsync 和 `os.replace` 写入。传统提交先校验所有文件名，在制品根的私有临时目录写齐附件和元数据，再以目录重命名一次发布。首次提交连同机器目录发布，避免未完成的记录出现在列表。服务进程须可在制品根创建临时目录，并与 `Feedback` 位于同一可重命名的文件系统。写入或跨卷发布失败返回 503，既有反馈不覆盖。意外退出后可能遗留收件箱外的 `.feedback-*` 暂存。
 
 ### 反馈断点续传
 
@@ -43,7 +43,11 @@ related: ["delivery.backend", "delivery.backend-auth", "delivery.backend-account
 | `PUT /api/feedback/uploads` | 原始二进制块，必须声明长度和 `Upload-Offset`，按全部附件累计，单块不跨文件且至多 4 MiB。服务端同步文件并原子更新断点后返回 `offset`、`total`、`complete`。位置冲突返回 409 |
 | `POST /api/feedback/uploads/complete` | 收齐后逐文件核对大小和 SHA-256，再把完整目录移入收件箱并刷新索引。成功返回 201、`complete=true` 和 `feedbackId`。重复查询或提交复用同一编号。校验失败返回 422 并重置断点 |
 
-桌面首块 64 KiB，按确认耗时调整至 64 KiB–4 MiB。单块超时 60 秒，临时故障连续退避重试至多 5 次，每次先重新查询断点。服务端在制品根的 `.feedback-uploads` 暂存文件和回执，单进程内串行处理同一会话的写入。创建或查询时每小时至多清理一次超过 7 天未活动的记录。过期的未完成上传可从头开始；发起过最终提交后，客户端查询时带 `X-Feedback-Require-Existing: 1`，回执丢失且会话已清理时返回 410，先核对收件箱再决定是否重发。
+桌面和网页首块 64 KiB，按确认耗时调整至 64 KiB–4 MiB。单块超时 60 秒，临时故障连续退避重试至多 5 次，每次先重新查询断点。服务端在制品根的 `.feedback-uploads` 暂存文件和回执，单进程内串行处理同一会话的写入。校验附件后先保存编号，再沿用传统提交的目录发布逻辑。发布失败可用原会话恢复并重新确认，首次写入失败不会在收件箱产生空记录。创建或查询时每小时至多清理一次超过 7 天未活动的记录。过期的未完成上传可从头开始；发起过最终提交后，客户端查询时带 `X-Feedback-Require-Existing: 1`，回执丢失且会话已清理时返回 410，先核对收件箱再决定是否重发。
+
+网页“我的反馈”只在会话声明 `feedback_features` 含 `submit` 时提供提交入口。用户可拖入附件或在提交面板粘贴 PNG/JPEG 截图，确认后手动发送。网页将上述三个会话请求的路径前缀改为 `/api/account/feedback/uploads`，每个请求均核对数据库账号会话和浏览器 CSRF。正文非空时允许 `files: []`，以便纯文字提交也能取回同一编号。原 `/api/feedback/uploads` 仍要求至少一个文件。账号到期、切换或没有权限时停止，禁止自动改成匿名提交。
+
+网页保留同页草稿和暂停进度。上传使用原文件引用、分段 SHA-256 和同一随机会话键。已发出最终请求时，迟到或丢失的回执须按同一会话查询。若服务端返回 410，先核对“我的反馈”再明确决定是否重新提交。收起面板可继续，离开、刷新或换账号后本页草稿和续传信息不保留。HTTP 为明文通道，提交前需移除敏感资料。
 
 ## 目录名与时间口径
 
@@ -53,13 +57,13 @@ related: ["delivery.backend", "delivery.backend-auth", "delivery.backend-account
 Feedback/<安全机器标识>/yyyyMMdd_HHmmss_BJT_<12位唯一后缀>/
 ```
 
-日期时间明确使用北京时间 UTC+08:00，机器标签只保留 ASCII 字母、数字、连字符和下划线并限制长度；唯一后缀避免机器标签清洗或同秒提交碰撞。示例中的时间是 **服务端接收时间**，不是日志采集完成时间。`feedback.json.serverReceivedAt` 保留带偏移的 UTC 事实时间；页面明确按北京时间显示，筛选日期也按北京时间日界线转换为 UTC。
+机器标签保留 ASCII 字母、数字、连字符和下划线，最多 32 字符。净化后以日期编号格式开头或匹配 Windows 设备名时加 `PC-` 前缀，原始机器名不变。目录使用服务端接收时间的北京时间 UTC+08:00 表示。`feedback.json.serverReceivedAt` 保存 UTC 时间。页面显示与日期边界按北京时间处理，诊断采集和客户端提交时间单独显示。
 
-旧平铺目录仍可读取，升级本身不触发迁移。查询与附件定位只扫描旧平铺和“机器／反馈”两层，不递归扫描任意深度，不跟随符号链接或 Windows junction。相同稳定编号对应多个目录时拒绝详情和下载，避免误选另一台机器的附件。接收时间依次使用有效的 `serverReceivedAt`、`createdAt` 和目录名中的时间：含 `_BJT_` 的名称按北京时间解释，早期 `yyyyMMdd_HHmmss_<后缀>` 按 UTC 解释。全部缺失或无效则显示未知并排在最后，绝不使用文件或目录修改时间。比较前统一为 UTC，避免带不同时区的字符串排序出错。机器名优先读 `machineName`，旧记录可从形如 `机器名 / Windows...` 的 `machineInfo` 恢复；旧版客户端的新提交也使用这个机器名生成目录标签。恢复出的机器信息只用于展示和筛选，缺失显示“未知机器”。
+旧平铺目录仍可读取，升级本身不触发迁移。查询与附件定位只扫描旧平铺和“机器／反馈”两层，不递归扫描任意深度，不跟随符号链接或 Windows junction。父目录自身含 `feedback.json` 时优先按平铺记录读取。日期前缀父目录缺少元数据时，只有存在日期前缀的安全子目录且内含普通 `feedback.json` 文件才按机器分组。下载脚本沿用同一规则。相同稳定编号对应多个目录时拒绝详情和下载，避免误选另一台机器的附件。接收时间依次使用有效的 `serverReceivedAt`、`createdAt` 和目录名中的时间：含 `_BJT_` 的名称按北京时间解释，早期 `yyyyMMdd_HHmmss_<后缀>` 按 UTC 解释。全部缺失或无效则显示未知并排在最后，绝不使用文件或目录修改时间。比较前统一为 UTC，避免带不同时区的字符串排序出错。机器名优先读 `machineName`，旧记录可从形如 `机器名 / Windows...` 的 `machineInfo` 恢复；旧版客户端的新提交也使用这个机器名生成目录标签。恢复出的机器信息只用于展示和筛选，缺失显示“未知机器”。
 
 仅当用户明确要求整理历史目录时，才将旧目录迁移到上述命名格式，并先保存完整新旧路径对照表、检查目标路径和重名。保留原唯一后缀，不改写附件或原始 `feedback.json`；其中的历史 `feedbackId` 始终是 API 使用的编号，移动目录不改变它。没有有效 metadata 的历史目录放入 `UNKNOWN`，保留原二级目录名作为编号，不猜测机器身份。完成后刷新索引，并核对文件数量、大小和原始 metadata。
 
-提交成功后刷新 `Feedback/index.html`，提供按北京时间倒序排列的机器、提交版本、反馈编号和附件链接，可从共享目录直接打开、用 Ctrl+F 查找。索引更新失败记录警告，但不会把已经保存的反馈报告为上传失败。部署已有目录时可单独调用 `services.feedback_admin.write_feedback_index(storage)` 生成初始索引；它只替换派生索引，不改写原反馈及其 ID。
+提交成功后刷新 `Feedback/index.html`，提供按北京时间倒序排列的机器、提交版本、反馈编号和附件链接，可从共享目录直接打开、用 Ctrl+F 查找。机器目录无法枚举时保留上次索引，后续刷新成功时补齐。索引更新失败记录警告，已保存的反馈仍返回回执。部署已有目录时可单独调用 `services.feedback_admin.write_feedback_index(storage)` 生成初始索引；它只替换派生索引，不改写原反馈及其 ID。极端历史时间超出北京时间可表达范围时，索引以标注 UTC 的原时间显示。
 
 ## 读取范围与权限
 
@@ -70,6 +74,7 @@ Feedback/<安全机器标识>/yyyyMMdd_HHmmss_BJT_<12位唯一后缀>/
 | `GET /api/feedback` | 仅 `ownerUserId` 等于当前账号 | 全部，包括历史未绑定 | 全部 |
 | `GET /api/feedback/<id>` | 仅本人 | 全部 | 全部 |
 | `GET /api/feedback/<id>/attachments/<filename>` | 仅本人 | 全部 | 全部 |
+| `GET /api/admin/feedback-queue`、`GET /api/admin/feedback/<id>/preview` | 拒绝 | 允许全量查询与受限预览 | 允许 |
 | `PUT /api/admin/feedback/<id>/status` | 拒绝 | 默认拒绝 | 需要 `feedback:manage` |
 | `PUT /api/admin/feedback/status` | 拒绝 | 默认拒绝 | 批量更新，需要 `feedback:manage` |
 
@@ -81,11 +86,30 @@ Feedback/<安全机器标识>/yyyyMMdd_HHmmss_BJT_<12位唯一后缀>/
 
 ## 查询、统计与页面
 
-列表支持 `status`、`query`、`machine`、`app_version`、`created_from`、`created_to`、`limit` 和 `offset`。时间边界必须是 ISO 8601；`created_to` 为排他上界。服务先按调用者归属、机器、版本和时间范围裁剪，再计算 summary、搜索、分页，所以普通用户不能从总数、状态统计、附件字节数或搜索结果推断其他账号数据。
+列表支持 `status`、`query`、`machine`、`app_version`、`created_from`、`created_to`、`limit` 和 `offset`。时间边界使用 ISO 8601，`created_to` 为排他上界。服务先按调用者归属、设备、机器、版本和时间裁剪，再处理搜索和统计，个人视图不会计入其他账号。
 
-目录投影在每个应用进程内缓存 15 秒。列表和统计请求读取同一份快照，复用其中的全量汇总和设备关联计数。按归属、设备、机器、版本或时间限定范围时，反馈汇总按实际范围计算。本进程提交反馈、更新状态或处理记录后立即使索引失效；其他进程或共享目录上的修改会在缓存到期后的下一次查询重建时可见。目录仍是事实源，重启只丢弃派生缓存，不迁移数据库或反馈。详情和附件下载继续即时检查原目录、归属与路径，不依赖列表缓存。`GET /api/feedback?view=summary` 沿用相同认证和筛选，只返回 `summary` 与 `access`，供后台概览使用。
+目录投影在每个应用进程内缓存 15 秒。重建列表或共享索引时，达到 64 条的目录按批次最多并行读取 4 条反馈的元数据，统一按接收时间和编号排序。列表和统计请求读取同一份快照，复用其中的全量汇总和设备关联计数。按归属、设备、机器、版本或时间限定范围时，反馈汇总按实际范围计算。本进程提交反馈、更新状态或处理记录后立即使索引失效；其他进程或共享目录上的修改会在缓存到期后的下一次查询重建时可见。目录仍是事实源，重启只丢弃派生缓存，不迁移数据库或反馈。普通附件的列表信息来自目录项，遇到重解析点或要计算哈希时再核对实际路径。详情、预览和下载均即时定位原目录，按权限校验归属，读取附件内容前核对路径，不依赖列表缓存。`GET /api/feedback?view=summary` 沿用相同认证和筛选，只返回 `summary` 与 `access`，供后台概览使用。
 
-`query` 最多 200 字符，匹配反馈 ID、客户端提交者、版本和前 160 字符问题摘要。`status=open` 表示未解决；前端“全部”会省略 status，不发送无效的 `all`。详情附件清单来自目录里的真实直接文件，不信任 metadata 的 `files`。默认详情为每个附件计算 SHA-256，供下载脚本校验；网页查看详情显式使用 `include_hashes=false`，仅读取附件名称、大小和修改时间。列表和状态更新也不读取大附件计算 hash。
+原接口的 `query` 最多 200 字符，匹配编号、客户端用户名、版本和前 160 字符问题摘要，汇总在关键词和状态筛选前计算。网页在支持 `queue` 的服务上使用 `GET /api/feedback?scope=own&search=full` 检索本人完整描述、账号、机器名和附件名，统计纳入关键词。管理端和个人页都展示正文命中位置附近的文字，能定位原文时会高亮关键词。打开详情可在完整问题描述内逐处跳转，分享详情链接不会携带关键词。`status=open` 表示未解决，“全部”省略 status。
+
+详情附件来自目录里的实际直接文件，不信任元数据中的 `files`。默认详情为每个附件计算 SHA-256，供下载脚本校验。网页详情显式使用 `include_hashes=false`。打开列表、统计和更新状态不读取附件正文。
+
+### 研发收件箱
+
+`GET /api/admin/feedback-queue` 仅供全量反馈读者使用，附加检索当前处理结论、修复版本、验证结果和修改人，不索引历史快照。只有同时具有设备更新读取权限时才使用设备显示名。机器名精确筛选忽略大小写，版本精确筛选区分大小写，对应 `exact_machine=true` 和 `exact_version=true`。默认按接收时间倒序，可用 `sort=oldest` 或 `largest` 切换为最早接收或附件总量最大。时间排序将未知时间放在末尾。重复或未知筛选参数返回 400，目录无法读取返回 503。
+
+- `focus` 支持满七天未解决、相同描述、只有附件、有／无附件、未填处理记录、已解决未填验证、记录异常。处理内容无法读取时计入异常，不能据此判断已验证或未填写。
+- 状态计数纳入关键词与特征，特征计数纳入关键词与状态。点“查看分布”可按当前匹配集查看近 14 个北京时间自然日和前五个机器名、版本，点击条目可筛选。机器名分组包含全部同名工作站。
+- “相同描述”对照全量反馈中非空的完整正文，去除首尾空白、合并连续空白，保留大小写、数字和标点。以 `same_description=<稳定编号>` 查找其他匹配项，排除原记录。正文相同不能证明根因相同。历史处理记录只在展开时读取，不能自动合并或改写其他反馈。个人页不提供匹配数量或内容。
+- 详情支持在打开时的本页顺序中切换，处理中的记录离开筛选后仍可继续看下一条。详情链接只带编号和必要的页面状态。排查摘要包含机器、上报版本、时间、状态、附件数和原始描述，对外发送前应核对正文。浏览器拒绝写入剪贴板时，弹窗展示可手动复制的内容。
+
+### 诊断附件预览
+
+后台详情的“诊断附件”按需加载。全量读者可用 `GET /api/admin/feedback/<id>/preview?filename=<附件名>` 读取 ZIP 目录或日志节选，追加 `entry=<包内路径>` 可查看单个日志。响应设置 `Cache-Control: no-store`。成功预览写入 `feedback_attachment_preview`，对象是反馈编号，详情只记录外层附件名和预览类型，不写入内部路径或正文。
+
+- ZIP 只读目录及选中文件，不落盘解压。目录读取上限 1 MiB，单次累计读取最多 18 MiB，优先展示可预览的条目，最多 1000 项。仅对无重名、未加密且采用存储或 Deflate 的普通文件开放文本预览。
+- `.log`、`.log.N` 和 `.txt` 支持 UTF-8、带 BOM 的 UTF-16 和 GB18030，通常显示末尾至多 128 KiB。ZIP 内超过 16 MiB 的文本只读取开头节选。错误行、告警行与搜索仅在当前节选内定位。疑似配置文件禁止预览，常见口令和令牌字段所在行会被隐藏，其他内容仍可能含有敏感信息。节选不能替代完整附件校验。
+- 独立 PNG、JPEG 附件点击“查看原图”时才通过原下载接口读取，沿用 `feedback_attachment_download` 审计。网页限制为 12 MiB、单边 8192 像素、总计 16,777,216 像素。图片内容不脱敏。预览不支持或超限时仍可按权限下载原件。
 
 ### 关联设备更新记录
 
@@ -105,11 +129,11 @@ Feedback/<安全机器标识>/yyyyMMdd_HHmmss_BJT_<12位唯一后缀>/
 
 反馈全量查询可以用 `device_id` 筛选公开设备号，或用 `legacy_machine` 按完整机器名找缺少设备号的历史反馈。两种筛选口径独立。旧反馈跳往设备页时按完整历史机器名展示候选，同名的不同设备分别显示。设备号只用于排查关联，Web 账号归属和附件访问沿用各自的鉴权。直连与跳板使用不同更新源时，设备号也可能不同。
 
-前台 `/feedback` 是个人只读页面，未登录先进入登录流程，配置管理员转到后台收件箱。后台 `/admin/feedback` 按原权限加载收件箱。自定义研发角色若保留反馈读取权限但没有后台入口，仍可通过账号菜单「反馈收件箱」访问 `/feedback?view=inbox`。收件箱仅在 API 返回 `can_manage=true` 时显示状态动作。个人页与收件箱均支持状态、北京时间日期范围、机器、版本和文本筛选，通过受控 fetch 下载附件，遇到 401、403、404 或传输失败会显示错误。
+前台 `/feedback` 供账号提交和查询本人反馈。未登录先登录，配置管理员转到后台。后台 `/admin/feedback` 按权限读取收件箱。具备全量反馈读取权限但没有后台入口的研发可从账号菜单访问 `/feedback?view=inbox`，该入口不提供内部处理记录和受限预览。旧服务未声明对应功能时，网页继续使用原列表和下载接口。只有 API 返回 `can_manage=true` 才显示状态操作。
 
-管理员可在列表直接标记已解决或重新打开，也可在详情开始处理、标记已解决和刷新。状态更新只合并当前反馈的状态及更新时间，保留详情权限和附件；迟到响应不能替换另一个反馈或重新打开已关闭的详情。更新后重新请求列表与统计。列表和详情读取超时会显示错误并允许重试，“处理中”计数使用静态时钟图标，不表示网络请求仍在加载。
+管理员可在列表直接标记已解决或重新打开，也可在详情开始处理、标记已解决和刷新。状态更新只合并当前反馈的状态及更新时间，保留详情权限和附件；迟到响应不能替换另一个反馈或重新打开已关闭的详情。更新后重新请求列表与统计。列表和详情读取超时会显示错误并允许重试。
 
-批量操作支持勾选记录或“一键解决当前筛选”。后一操作用 `GET /api/feedback?view=selection&status=open` 按当前筛选一次读取同一目录快照，返回完整匹配数 `total` 和最多 500 个 `feedback_ids`，忽略列表页码。该视图要求管理范围。超过 500 条时先缩小筛选范围；用户确认后发送固定编号集合，之后的新反馈不包含在本次更新内。批量请求正文接受不重复的 `feedback_ids` 和 `status`；服务端逐条返回成功、未变化或失败，为实际变化写审计；失败项保留勾选供重试。
+批量操作支持跨页勾选和“按筛选批量解决”。后者沿用列表路径，以 `view=selection` 和相同筛选获取最多 500 个编号和匹配总数。待处理、处理中分别保留 `new`、`in_progress`，只有“全部”转成 `open`，已解决不可再批量解决。关键词尚未应用、请求失败或列表过期时禁止按当前条件确认。超过 500 条时先缩小范围。管理员确认后仅发送核对过的固定编号集合，新到反馈不受影响。批量接口逐条返回成功、未变化或失败，为实际变化写审计，失败项保留勾选。
 
 ## 开发电脑读取反馈
 
@@ -144,7 +168,7 @@ pwsh -NoProfile -File .\Scripts\download_feedback.ps1 -Latest -Source Remote -Al
   -OutputDirectory 'D:\ColorVisionFeedback'
 ```
 
-地址优先使用显式 `-BaseUrl`，其次 `COLORVISION_FEEDBACK_BASE_URL`，最后才是当前服务默认地址。显式使用 API key 兼容路径时，脚本读取指定的进程环境变量；Windows 上也读取当前用户的已保存环境变量。默认下载缓存为用户 LocalApplicationData 下的 `ColorVision/Feedback/<反馈编号>`。它先取详情清单，再把每个附件流式写入同目录随机 `.part` 文件，核对字节数和服务端 SHA-256 后以原子 rename 落盘，最后写不可覆盖的 `feedback-manifest.json`。已存在且 hash 一致的附件会复用；内容不同则停止，不覆盖。失败临时文件会删除，未验证文件不会冒充完成。脚本只读反馈附件，不导入或覆盖 ColorVision / ARVRPro 正在运行的数据库。
+地址优先使用显式 `-BaseUrl`，其次 `COLORVISION_FEEDBACK_BASE_URL`，最后才是当前服务默认地址。显式使用 API key 兼容路径时，脚本读取指定的进程环境变量；Windows 上也读取当前用户的已保存环境变量。默认下载缓存为用户 LocalApplicationData 下的 `ColorVision/Feedback/<反馈编号>`。它先取详情清单，再把每个附件流式写入同目录随机 `.part` 文件，核对字节数和服务端 SHA-256 后以原子 rename 落盘，最后写不可覆盖的 `feedback-manifest.json`。与附件重名时按大小写不敏感的规则依次避让到 `feedback-manifest-1.json`、`feedback-manifest-2.json` 等，实际路径见返回的 `Manifest`。已存在且 hash 一致的附件会复用；内容不同则停止，不覆盖。失败临时文件会删除，未验证文件不会冒充完成。脚本只读反馈附件，不导入或覆盖 ColorVision / ARVRPro 正在运行的数据库。
 
 HTTPS 始终优先。现有 HTTP 部署只能在用户明确选择 `-AllowInsecureHttp` 或保存 `COLORVISION_FEEDBACK_ALLOW_HTTP=1` 后使用；`-AllowInsecureLocalhost` 仍仅限模拟测试。HTTP 不加密固定账号密码、API key 或诊断附件；仓库内固定账号只阻止没有凭据的请求。脚本不跟随重定向，也不会绕过 TLS 证书校验。后续配置 HTTPS 时更新服务地址并取消 HTTP 选项。
 
@@ -158,9 +182,9 @@ HTTPS 始终优先。现有 HTTP 部署只能在用户明确选择 `-AllowInsecu
 
 反馈详情支持 `id` 查询参数，复制链接、直接访问或刷新后可重新打开同一稳定编号；未登录时登录返回地址保留编号和状态筛选。后台有全量读取权限且会话声明 `feedback_drawer_supported` 时，打开抽屉用 `GET /api/admin/feedback/<id>/drawer` 一次读取详情和内部处理记录。接口即时定位原目录，处理记录无效时详情仍可打开。之后两个区块可独立刷新，`GET /api/admin/feedback/<id>/handling` 要求 `feedback:read` 或 `feedback:manage`，`PUT` 要求 `feedback:manage` 并沿用浏览器 CSRF 检查。公共 `/feedback` 及其详情、列表和附件接口不交付内部记录。
 
-处理记录 PUT 严格接受 `conclusion`（最多 4000 字符）、`fixed_version`（100 字符）、`verification`（4000 字符）及非负整数 `revision`；三个文本字段允许空值，状态仍可独立更新。操作人从已验证请求身份取得，客户端不能指定。记录保存在 `.admin.json.handling`，包含最新内容、操作人、UTC 修改时间、递增修订号和最近 20 次实际内容修改的快照；界面明确显示此历史上限。相同内容不新增历史或审计，状态切换和批量解决保留处理记录。写入与状态更新共用进程内锁并原子替换 sidecar；修订号不匹配返回 409，表单保留草稿供核对。当前锁不提供多进程并发写入保护。SQLite 审计仅记录反馈编号和修订号，不复制处理正文，也不与 sidecar 构成同一事务。
+处理记录 PUT 严格接受 `conclusion`（最多 4000 字符）、`fixed_version`（100 字符）、`verification`（4000 字符）及非负整数 `revision`；三个文本字段允许空值，状态仍可独立更新。操作人从已验证请求身份取得，客户端不能指定。记录保存在 `.admin.json.handling`，包含最新内容、操作人、UTC 修改时间、递增修订号和最近 20 次实际内容修改的快照；界面明确显示此历史上限。相同内容不新增历史或审计，状态切换和批量解决保留处理记录。写入与状态更新共用进程内锁并原子替换 sidecar；修订号不匹配返回 409，界面保留草稿并读取最新版，按字段对照初始值、本地草稿和服务器记录。只有一方修改的字段预选该方，两方修改结果不同时逐项选择。确认后仅更新表单及基准修订号，仍要手动保存。当前锁不提供多进程并发写入保护。SQLite 审计仅记录反馈编号和修订号，不复制处理正文，也不与 sidecar 构成同一事务。
 
-已有 `.admin.json` 无法解析时，状态更新与处理记录保存均拒绝覆盖；批量操作把该条记为失败，保留管理文件供排查，避免用空状态覆盖已有处理记录。
+已有 `.admin.json` 无法解析时，状态更新与处理记录保存均拒绝覆盖；批量操作把该条记为失败，保留管理文件供排查，避免用空状态覆盖已有处理记录。 若状态可读但处理内容或修改历史已损坏，后台标记处理记录异常，保留原状态、反馈详情与附件，拒绝覆盖损坏的处理记录。
 
 附件解析拒绝路径穿越、内部文件、符号链接、子目录和解析后越界。HTTP 路由在开始发送前写 `feedback_attachment_download` 审计，并使用 `<feedback_id>__<原附件名>` 作为浏览器下载名；Flask 对该 GET 路由的默认 HEAD 请求也会进入同一处审计，因此审计存在仍不证明客户端完整落盘。开发脚本的完成标准是本地 size 与 SHA-256 均匹配且临时文件已原子落盘。
 

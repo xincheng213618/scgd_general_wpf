@@ -1,0 +1,42 @@
+.feedback-message-preview {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+}
+
+.feedback-message-hit {
+  overflow-wrap: anywhere;
+}
+
+.feedback-message-hit mark,
+.feedback-description mark {
+  background: #ffe89c;
+  color: #513607;
+  border-radius: 2px;
+}
+
+.feedback-description {
+  position: relative;
+  max-height: min(12.25em, 34vh);
+  overflow: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  line-height: 1.75;
+}
+
+.feedback-description-controls,
+.feedback-description-controls > span {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 13px;
+}
+
+.feedback-description-controls {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  margin-bottom: 8px;
+  color: var(--cv-muted-text);
+}

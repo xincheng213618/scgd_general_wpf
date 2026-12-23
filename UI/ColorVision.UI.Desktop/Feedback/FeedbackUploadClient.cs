@@ -153,7 +153,7 @@ internal sealed class FeedbackUploadClient(HttpClient http, Uri endpoint, Feedba
         }
     }
 
-    internal static async Task SendLegacyAsync(Uri endpoint, Dictionary<string, string> fields, string[] paths,
+    internal static async Task<string> SendLegacyAsync(Uri endpoint, Dictionary<string, string> fields, string[] paths,
         string? deviceId, CancellationToken token)
     {
         using var form = new MultipartFormDataContent();
@@ -165,7 +165,9 @@ internal sealed class FeedbackUploadClient(HttpClient http, Uri endpoint, Feedba
         using var response = await client.PostAsync(endpoint, form, token).ConfigureAwait(false);
         response.EnsureSuccessStatusCode();
         var receipt = await response.Content.ReadFromJsonAsync<Dictionary<string, string>>(token).ConfigureAwait(false);
-        if (string.IsNullOrWhiteSpace(receipt?.GetValueOrDefault("feedbackId")))
+        string? feedbackId = receipt?.GetValueOrDefault("feedbackId");
+        if (string.IsNullOrWhiteSpace(feedbackId))
             throw new InvalidDataException(Properties.Resources.FeedbackInvalidReceipt);
+        return feedbackId;
     }
 }

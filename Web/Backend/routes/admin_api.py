@@ -19,6 +19,7 @@ Per-endpoint scope requirements:
   - GET  /operations/overview → operations:manage
   - GET  /activation/licenses/* → configured administrator only
   - GET  /feedback            → feedback:read
+  - GET  /feedback-queue      → full feedback access, selection requires feedback:manage
   - GET  /feedback/*          → feedback:read
   - PUT  /feedback/*/status   → feedback:manage
   - GET  /stats/overview      → stats:read
@@ -99,12 +100,14 @@ ENDPOINT_SCOPES: dict[str, list[str]] = {
     "activation_licenses": ["admin:*"],
     "activation_devices": ["admin:*"],
     "feedback_inbox": ["feedback:read"],
+    "feedback_queue": ["feedback:read"],
     "feedback_detail": ["feedback:read"],
     "feedback_attachment": ["feedback:read"],
     "update_feedback_status": ["feedback:manage"],
     "bulk_feedback_status": ["feedback:manage"],
     "feedback_handling": ["feedback:read"],
     "feedback_drawer": ["feedback:read"],
+    "feedback_preview": ["feedback:read"],
     "save_feedback_handling": ["feedback:manage"],
     "benchmark_leaderboard": ["benchmark:read"],
     "benchmark_device_history": ["benchmark:read"],
@@ -217,11 +220,14 @@ def _require_admin_auth(required_scopes: list[str] | None = None):
     )
     if not decision.allowed and decision.reason == "insufficient_scope" and request.endpoint in {
         "admin_api.feedback_handling", "admin_api.feedback_drawer",
+        "admin_api.feedback_preview", "admin_api.feedback_queue",
     }:
         decision = ctx.auth_policy.authorize(request_context, ["feedback:manage"], allow_user_session=True)
-    if decision.allowed and request.endpoint in {
-        "admin_api.feedback_drawer", "admin_api.user_feedback_devices", "admin_api.save_device_display_name",
-    }:
+    # Ordinary accounts always use the owner-scoped API, including during a role edit.
+    if decision.allowed and (
+        "feedback:read" in scopes_to_check or "feedback:manage" in scopes_to_check
+        or request.endpoint == "admin_api.user_feedback_devices"
+    ):
         from services.feedback_admin import has_full_feedback_access
 
         if not has_full_feedback_access(decision.principal, session.get("user_id")):
@@ -976,6 +982,58 @@ def operations_overview():
 _FEEDBACK_HANDLING_READ_ERROR = "无法读取处理记录，请检查反馈管理文件"
 
 
+@admin_api.get("/feedback-queue")
+def feedback_queue():
+    """Privileged searches can match internal notes. Keep this off the public/owner API."""
+    from services.feedback_admin import can_manage_feedback, query_feedback
+    from services.feedback_queue import FeedbackQueueFilters
+
+    ctx = _get_ctx()
+    actor = current_request_context().actor
+    can_manage = can_manage_feedback(actor)
+    view = request.args.get("view", "page")
+    status = request.args.get("status", "").strip() or None
+    if view == "selection" and not can_manage:
+        return jsonify({"error": "Feedback management required", "code": "insufficient_scope",
+                        "required": ["feedback:manage"], "status": 403}), 403
+    if view not in ("page", "selection") or (view == "selection" and status not in ("open", "new", "in_progress")):
+        return jsonify({"error": "Select an unresolved feedback status"}), 400
+    if "scope" in request.args:
+        return jsonify({"error": "Use /api/feedback?scope=own for personal feedback"}), 400
+    allowed = {"view", "status", "query", "focus", "sort", "machine", "app_version", "exact_machine", "exact_version",
+               "device_id", "legacy_machine", "created_from", "created_to", "limit", "offset"}
+    if view == "page":
+        allowed.add("same_description")
+    if any(key not in allowed or len(request.args.getlist(key)) != 1 for key in request.args):
+        return jsonify({"error": "Unknown or repeated feedback filter"}), 400
+    if any(request.args.get(key, "false") not in ("true", "false") for key in ("exact_machine", "exact_version")):
+        return jsonify({"error": "Exact matching must be true or false"}), 400
+    try:
+        filters = FeedbackQueueFilters(
+            focus=request.args.get("focus", ""),
+            sort=request.args.get("sort", "newest"),
+            exact_machine=request.args.get("exact_machine") == "true",
+            exact_version=request.args.get("exact_version") == "true",
+            same_description=request.args.get("same_description"),
+            show_display_names=actor.is_admin or "updates:history:read" in actor.scopes,
+        )
+        result = query_feedback(
+            ctx.storage_getter(), inventory_index=ctx.feedback_inventory, queue=filters, view=view, status=status,
+            query=request.args.get("query"), machine=request.args.get("machine"), app_version=request.args.get("app_version"),
+            device_id=request.args.get("device_id"), legacy_machine=request.args.get("legacy_machine"),
+            created_from=request.args.get("created_from"), created_to=request.args.get("created_to"),
+            limit=_query_int_arg("limit", 20, minimum=1, maximum=100),
+            offset=_query_int_arg("offset", 0, minimum=0),
+        )
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except OSError:
+        return jsonify({"error": "暂时无法读取反馈目录，请稍后重试"}), 503
+    if view == "page":
+        result["access"] = {"scope": "all", "can_manage": can_manage}
+    return jsonify(result), 200, {"Cache-Control": "no-store"}
+
+
 @admin_api.route("/feedback", methods=["GET"])
 def feedback_inbox():
     from services.feedback_admin import query_feedback
@@ -1020,6 +1078,37 @@ def feedback_drawer(feedback_id: str):
     detail["access"] = {"scope": "all", "can_manage": can_manage_feedback(current_request_context().actor)}
     detail["handling"] = {"error": _FEEDBACK_HANDLING_READ_ERROR} if handling is None else {"record": handling}
     return jsonify(detail), 200, {"Cache-Control": "no-store"}
+
+
+@admin_api.get("/feedback/<feedback_id>/preview")
+def feedback_preview(feedback_id: str):
+    from services.feedback_preview import PreviewError, preview_feedback_attachment
+
+    headers = {"Cache-Control": "no-store", "X-Content-Type-Options": "nosniff"}
+    if (set(request.args) - {"filename", "entry"} or len(request.args.getlist("filename")) != 1
+            or len(request.args.getlist("entry")) > 1 or not request.args["filename"] or request.args.get("entry") == ""):
+        return jsonify({"error": "请指定一个附件和至多一个包内文件", "code": "preview_bad_request"}), 400, headers
+
+    ctx = _get_ctx()
+    filename = request.args["filename"]
+    entry = request.args.get("entry")
+    try:
+        result = preview_feedback_attachment(ctx.storage_getter(), feedback_id, filename, entry)
+    except FileNotFoundError:
+        return jsonify({"error": "未找到附件或包内文件", "code": "preview_not_found"}), 404, headers
+    except PreviewError as exc:
+        return jsonify({"error": str(exc), "code": exc.code}), exc.status, headers
+    except OSError:
+        return jsonify({"error": "暂时无法读取附件，请稍后重试", "code": "preview_unavailable"}), 503, headers
+
+    # Keep diagnostic contents and internal paths out of the audit log.
+    ctx.cache.write_audit(
+        actor_type=_actor_type(), actor_id=_actor_id(), action="feedback_attachment_preview",
+        target_type="feedback", target_id=feedback_id,
+        detail=f"attachment={filename}; preview={'member' if entry else result['kind']}",
+        ip=request.remote_addr or "", user_agent=request.headers.get("User-Agent", "")[:200],
+    )
+    return jsonify(result), 200, headers
 
 
 @admin_api.route("/feedback/<feedback_id>/attachments/<path:filename>", methods=["GET"])

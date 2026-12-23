@@ -20,6 +20,7 @@ import {
 import { AuthRequiredError } from '../services/request'
 import { uploadTransferFile, UploadCanceledError } from '../services/transferUpload'
 import type { TransferFile, TransferFilesResponse } from '../types/site'
+import { writeClipboard } from '../utils/clipboard'
 import { humanSize, shortDate } from '../utils/format'
 
 type QueueStatus = 'waiting' | 'uploading' | 'success' | 'error' | 'canceled'
@@ -63,22 +64,6 @@ function formatRemainingTime(seconds: number) {
   if (seconds < 60) return `约 ${Math.ceil(seconds)} 秒`
   if (seconds < 3600) return `约 ${Math.ceil(seconds / 60)} 分钟`
   return `约 ${(seconds / 3600).toFixed(1)} 小时`
-}
-
-async function writeClipboard(text: string) {
-  if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text)
-    return
-  }
-  const input = document.createElement('textarea')
-  input.value = text
-  input.style.position = 'fixed'
-  input.style.opacity = '0'
-  document.body.appendChild(input)
-  input.select()
-  const copied = document.execCommand('copy')
-  input.remove()
-  if (!copied) throw new Error('copy failed')
 }
 
 function queueItemMeta(item: UploadQueueItem, anonymousUpload: boolean) {

@@ -13,13 +13,67 @@ import {
   feedbackUpdateFilterFromSearch,
   feedbackUpdateHistoryPath,
   feedbackDownloadCutoff,
+  feedbackFiltersFromSearch,
+  applyFeedbackFilters,
+  statusForFeedbackFocus,
+  feedbackSummaryText,
 } from '../src/utils/feedback.ts'
 import {
   feedbackAttachmentUrl, getFeedbackDetail, getFeedbackInbox, getPersonalFeedbackDetail, getPersonalFeedbackInbox,
-  getDeviceUpdateOverview, getLegacyFeedbackMachines,
+  getDeviceUpdateOverview, getLegacyFeedbackMachines, getFeedbackSelection,
 } from '../src/services/admin.ts'
 import type { FeedbackDetail } from '../src/types/admin.ts'
+import { writeClipboard } from '../src/utils/clipboard.ts'
 import { updateDeviceIdentity } from '../src/utils/updateDevices.ts'
+
+test('copying feedback preserves plain text and reports a failed clipboard write', async (t) => {
+  let clipboard = '上次复制的编号'
+  let permitted = true
+  Object.defineProperty(navigator, 'clipboard', {
+    configurable: true,
+    value: { writeText: async (value: string) => {
+      if (!permitted) throw new Error('access denied')
+      clipboard = value
+    } },
+  })
+  t.after(() => { Reflect.deleteProperty(navigator, 'clipboard') })
+  const fullText = '采集超时\n  <第二次>\t📷\n' + '原始描述'.repeat(900)
+  await writeClipboard(fullText)
+  assert.equal(clipboard, fullText)
+  permitted = false
+  await assert.rejects(writeClipboard('另一个编号'), /access denied/)
+  assert.equal(clipboard, fullText)
+})
+
+test('HTTP copy cleans up the temporary selection on success and failure', async (t) => {
+  class Control {
+    focused = false
+    focus() { this.focused = true }
+  }
+  const trigger = new Control()
+  let selection = ''
+  let attached = false
+  let copied = false
+  const page = {
+    activeElement: trigger,
+    createElement: () => ({ value: '', style: {}, select() { selection = this.value }, remove() { attached = false } }),
+    body: { appendChild() { attached = true } },
+    execCommand: (command: string) => command === 'copy' && attached && copied,
+  }
+  Object.defineProperty(globalThis, 'HTMLElement', { configurable: true, value: Control })
+  Object.defineProperty(globalThis, 'document', { configurable: true, value: page })
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, 'document')
+    Reflect.deleteProperty(globalThis, 'HTMLElement')
+  })
+  await assert.rejects(writeClipboard('编号 1'))
+  assert.equal(attached, false)
+  assert.ok(trigger.focused)
+  copied = true
+  await writeClipboard('编号 2')
+  assert.equal(selection, '编号 2')
+  assert.equal(attached, false)
+})
 
 test('device titles prefer the display name, then Windows machine name, then short ID', () => {
   const device = { deviceId: 'a'.repeat(64), machineName: 'DESKTOP-TEST001' }
@@ -62,6 +116,13 @@ test('feedback links preserve selected filter and encode the stable record ID', 
   assert.equal(feedbackFilterFromSearch('?status=new'), 'new')
   assert.equal(feedbackFilterFromSearch('?status=all'), 'all')
   assert.equal(feedbackFilterFromSearch('?status=in_progress'), 'in_progress')
+})
+
+test('feedback detail links share only the destination, valid inbox status and stable ID', () => {
+  const search = '?view=inbox&status=in_progress&query=internal&machine=LAB&device_id=serial&app_version=private&id=old'
+  assert.equal(feedbackDetailPath('/feedback', 'new', search), '/feedback?view=inbox&status=in_progress&id=new')
+  assert.equal(feedbackDetailPath('/admin/feedback', 'new', search), '/admin/feedback?status=in_progress&id=new')
+  assert.equal(feedbackDetailPath('/feedback', 'new', '?view=secret&status=internal'), '/feedback?id=new')
 })
 
 test('personal feedback requests explicitly scope pages, detail and attachments without changing admin requests', async (t) => {
@@ -183,4 +244,77 @@ test('feedback date filters use Beijing calendar-day boundaries across UTC dates
 test('feedback receive time is rendered explicitly in Beijing time', () => {
   assert.equal(feedbackBeijingTime('2026-09-15T16:01:02Z'), '2026-09-16 00:01:02 BJT')
   assert.equal(feedbackBeijingTime('unknown'), '-')
+})
+
+test('queue links preserve the device, exact filters and real Beijing dates across edits', () => {
+  const deviceId = 'e'.repeat(64)
+  const original = new URLSearchParams({ status: 'in_progress', device_id: deviceId })
+  const filters = {
+    machine: '检测台 A+B', exactMachine: true, appVersion: '1.4.19+local', exactVersion: true,
+    start: '2024-02-29', end: '2024-03-01', sort: 'largest', focus: 'only_files',
+  } as const
+  const search = applyFeedbackFilters(original, filters)
+  assert.deepEqual(feedbackFiltersFromSearch(new URLSearchParams(String(search)), true), filters)
+  assert.deepEqual(Object.fromEntries(applyFeedbackFilters(search, {})), Object.fromEntries(original))
+  assert.equal(feedbackFiltersFromSearch(search, false).focus, undefined)
+  assert.equal(feedbackFiltersFromSearch(search, false).exactMachine, false)
+  const unknown = feedbackFiltersFromSearch(new URLSearchParams('focus=constructor&sort=bad&start=2026-02-29'), true)
+  assert.equal(unknown.focus, undefined)
+  assert.equal(unknown.sort, undefined)
+  assert.equal(unknown.start, undefined)
+  assert.equal(feedbackDateBounds('2026-02-29').createdFrom, undefined)
+  assert.equal(statusForFeedbackFocus('new', 'unverified'), 'resolved')
+  assert.equal(statusForFeedbackFocus('resolved', 'week_open'), 'open')
+  assert.equal(statusForFeedbackFocus('in_progress', 'week_open'), 'in_progress')
+  assert.equal(statusForFeedbackFocus('all', 'unverified'), 'all')
+})
+
+test('queue selection keeps every active filter and never expands one status to all unresolved records', async (t) => {
+  const requests: URL[] = []
+  t.mock.method(globalThis, 'fetch', async (url) => {
+    requests.push(new URL(String(url), 'http://localhost'))
+    return Response.json({ access: { scope: 'all', can_manage: true }, focus_counts: {}, breakdown: {}, feedback_ids: [], total: 0 })
+  })
+  const filter = {
+    queue: true, status: 'new', current: 2, pageSize: 10, query: '同一 & 处理人', deviceId: 'a'.repeat(64),
+    focus: 'has_files', machine: 'PC+1', exactMachine: true, appVersion: '1.2', exactVersion: true,
+    sort: 'oldest', ...feedbackDateBounds('2026-12-23', '2026-12-23'),
+  } as const
+  await getFeedbackInbox(filter)
+  await getFeedbackSelection(filter)
+  await getFeedbackSelection({ ...filter, status: 'in_progress' })
+  await getFeedbackSelection({ ...filter, status: 'all' })
+  assert.deepEqual(await getFeedbackSelection({ ...filter, status: 'resolved' }), { feedback_ids: [], total: 0 })
+  assert.equal(requests.length, 4)
+  assert.ok(requests.every((request) => request.pathname === '/api/admin/feedback-queue'))
+  const common = {
+    query: filter.query, device_id: filter.deviceId, focus: 'has_files', sort: 'oldest', machine: 'PC+1',
+    exact_machine: 'true', app_version: '1.2', exact_version: 'true',
+    created_from: '2026-12-22T16:00:00.000Z', created_to: '2026-12-23T16:00:00.000Z',
+  }
+  assert.deepEqual(Object.fromEntries(requests[0].searchParams), { ...common, status: 'new', limit: '10', offset: '10' })
+  for (const [index, status] of ['new', 'in_progress', 'open'].entries()) {
+    assert.deepEqual(Object.fromEntries(requests[index + 1].searchParams), { ...common, status, view: 'selection' })
+  }
+})
+
+test('privileged queue never falls back to a page with unknown or personal search scope', async (t) => {
+  for (const payload of [{ access: { scope: 'all' } }, { access: { scope: 'own' }, focus_counts: {}, breakdown: {} }]) {
+    const fetch = t.mock.method(globalThis, 'fetch', async () => Response.json(payload))
+    await assert.rejects(getFeedbackInbox({ queue: true, query: '结论' }), /筛选结果/)
+    fetch.mock.restore()
+  }
+})
+
+test('copying a triage summary includes the issue, never private handling or account fields', () => {
+  const detail = {
+    feedback_id: 'feedback-1234', message: '启动超时', created_at: '2026-12-23T00:00:00Z', status: 'in_progress',
+    machine_name: 'LINE-A', app_version: '1.2.3', attachment_count: 2, owner_username: 'private-user', user_name: 'private-user',
+    client_ip: 'private-ip', update_device_id: 'private-id', handling: { conclusion: 'private-conclusion' },
+  } as unknown as FeedbackDetail
+  const text = feedbackSummaryText(detail)
+  for (const word of ['feedback-1234', '启动超时', '08:00:00 BJT', '处理中', 'LINE-A', '1.2.3', '2 个']) {
+    assert.ok(text.includes(word))
+  }
+  assert.ok(!text.includes('private'))
 })

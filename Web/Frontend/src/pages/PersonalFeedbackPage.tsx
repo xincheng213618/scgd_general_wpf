@@ -3,14 +3,18 @@ import {
   App, Button, Card, Descriptions, Drawer, Empty, Flex, Form, Input, Modal, Pagination, Select, Spin, Tag, Typography,
 } from 'antd'
 import { useCallback, useState } from 'react'
-import { Link, useSearchParams } from 'react-router-dom'
+import { Link, useOutletContext, useSearchParams } from 'react-router-dom'
+import { FeedbackCompose } from '../components/FeedbackCompose'
+import { FeedbackCopy } from '../components/FeedbackCopy'
+import { FeedbackDescription, FeedbackMessagePreview } from '../components/FeedbackMessagePreview'
 import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import { downloadFeedbackAttachment, getPersonalFeedbackDetail, getPersonalFeedbackInbox } from '../services/admin'
 import { ApiRequestError } from '../services/request'
 import type { FeedbackInboxFilter, FeedbackItem } from '../types/admin'
+import type { AccountContext } from '../utils/accountNavigation'
 import {
-  feedbackBeijingTime, feedbackDateBounds, feedbackDetailPath, feedbackFilterFromSearch,
+  feedbackBeijingTime, feedbackDateBounds, feedbackDetailPath, feedbackFilterFromSearch, feedbackMatchLabels,
   feedbackStatusColors, feedbackStatusLabels,
 } from '../utils/feedback'
 import { humanSize } from '../utils/format'
@@ -54,13 +58,21 @@ function FeedbackFilters({ filters, onApply }: { filters: Filters; onApply: (val
   )
 }
 
-function FeedbackRow({ item, search }: { item: FeedbackItem; search: string }) {
+function FeedbackStatusTag({ item }: { item: FeedbackItem }) {
+  if (item.state_valid === false) return <Tag color="orange">状态未知</Tag>
+  return <Tag color={feedbackStatusColors[item.status]}>{feedbackStatusLabels[item.status]}</Tag>
+}
+
+function FeedbackRow({ item, search, query }: { item: FeedbackItem; search: string; query: string }) {
   return (
     <li>
       <Link className="personal-feedback-row" to={feedbackDetailPath('/feedback', item.feedback_id, search)}>
-        <Tag color={feedbackStatusColors[item.status]}>{feedbackStatusLabels[item.status]}</Tag>
-        <span className="personal-feedback-summary">{item.message_preview || '仅包含诊断附件'}</span>
+        <FeedbackStatusTag item={item} />
+        <span className="personal-feedback-summary">
+          <FeedbackMessagePreview item={item} query={query} />
+        </span>
         <span className="personal-feedback-meta">
+          {item.matched_field && item.matched_field !== 'message' && <Tag color="blue">匹配{feedbackMatchLabels[item.matched_field]}</Tag>}
           <span><DesktopOutlined /> {item.machine_name || '未知机器'}</span>
           {item.app_version && <span>版本 {item.app_version}</span>}
           {item.attachment_count > 0 && <span><PaperClipOutlined /> {item.attachment_count} 个附件</span>}
@@ -72,7 +84,7 @@ function FeedbackRow({ item, search }: { item: FeedbackItem; search: string }) {
   )
 }
 
-function PersonalFeedbackDrawer({ id, onClose }: { id: string; onClose: () => void }) {
+function PersonalFeedbackDrawer({ id, query, onClose }: { id: string; query: string; onClose: () => void }) {
   const { message } = App.useApp()
   const [downloading, setDownloading] = useState('')
   const load = useCallback(async (signal: AbortSignal) => {
@@ -92,14 +104,17 @@ function PersonalFeedbackDrawer({ id, onClose }: { id: string; onClose: () => vo
       {detail && (
         <section className="personal-feedback-detail">
           <Flex align="center" wrap gap={8}>
-            <Tag color={feedbackStatusColors[detail.status]}>{feedbackStatusLabels[detail.status]}</Tag>
+            <FeedbackStatusTag item={detail} />
             <Typography.Text type="secondary">接收于 {feedbackBeijingTime(detail.created_at)}</Typography.Text>
           </Flex>
-          <Typography.Paragraph style={{ whiteSpace: 'pre-wrap' }}>{detail.message || '仅包含诊断附件'}</Typography.Paragraph>
+          {detail.message
+            ? <FeedbackDescription key={detail.feedback_id} text={detail.message} query={query} />
+            : <span>{detail.attachment_count ? '仅提交诊断附件' : '未填写问题描述'}</span>}
           <Descriptions size="small" column={1}>
             <Descriptions.Item label="反馈编号">
-              <Typography.Text copyable>{detail.feedback_id}</Typography.Text>
+              <FeedbackCopy text={detail.feedback_id} />
             </Descriptions.Item>
+            {detail.updated_at && <Descriptions.Item label="状态更新">{feedbackBeijingTime(detail.updated_at)}</Descriptions.Item>}
             <Descriptions.Item label="机器名称">{detail.machine_name || '未知机器'}</Descriptions.Item>
             <Descriptions.Item label="应用版本">{detail.app_version || '未提供'}</Descriptions.Item>
             {detail.machine_info && <Descriptions.Item label="机器信息">{detail.machine_info}</Descriptions.Item>}
@@ -128,9 +143,12 @@ function PersonalFeedbackDrawer({ id, onClose }: { id: string; onClose: () => vo
 }
 
 export function PersonalFeedbackPage() {
+  const { session } = useOutletContext<AccountContext>()
+  const fullText = session.feedback_features?.includes('queue') === true
   const [params, setParams] = useSearchParams()
   const id = params.get('id')
   const status = feedbackFilterFromSearch(params.toString(), true)
+  const [searchText, setSearchText] = useState('')
   const [query, setQuery] = useState('')
   const [filters, setFilters] = useState<Filters>({})
   const [paging, setPaging] = useState({ status, page: 1 })
@@ -138,24 +156,47 @@ export function PersonalFeedbackPage() {
   const setCurrent = (page: number) => setPaging({ status, page })
   const [pageSize, setPageSize] = useState(10)
   const load = useCallback((signal: AbortSignal) => getPersonalFeedbackInbox({
-    current, pageSize, status, query, machine: filters.machine, appVersion: filters.appVersion,
+    current, pageSize, status, query, fullText, machine: filters.machine, appVersion: filters.appVersion,
     ...feedbackDateBounds(filters.start, filters.end),
-  }, signal), [current, pageSize, status, query, filters])
-  const inbox = useAsyncResource(true, load, { requestKey: JSON.stringify([current, pageSize, status, query, filters]) })
+  }, signal), [current, pageSize, status, query, fullText, filters])
+  const inbox = useAsyncResource(true, load, { requestKey: JSON.stringify([current, pageSize, status, query, fullText, filters]) })
   const page = inbox.data
   const advanced = [filters.machine, filters.appVersion, filters.start && `从 ${filters.start}`, filters.end && `至 ${filters.end}`]
     .filter(Boolean).join(' · ')
+  // A submission with a lost receipt can be hidden by the previous status, query or page.
+  const checkRecent = () => {
+    setSearchText('')
+    if (current === 1 && status === 'all' && !query && !advanced) {
+      inbox.reload()
+      return
+    }
+    setQuery('')
+    setFilters({})
+    setPaging({ status: 'all', page: 1 })
+    setParams({ status: 'all' }, { replace: true })
+  }
 
   return (
     <section className="personal-feedback">
       <Flex justify="space-between" align="center" wrap gap={8}>
         <h1>我的反馈</h1>
-        <ResourceRefresh {...inbox} label="刷新我的反馈" />
+        <Flex align="center" wrap gap={12}>
+          <ResourceRefresh {...inbox} label="刷新我的反馈" />
+          {session.feedback_features?.includes('submit') && (
+            <FeedbackCompose username={session.username} onSubmitted={inbox.reload} onCheckRecent={checkRecent} onView={(feedbackId) => {
+              const next = new URLSearchParams(params)
+              next.set('id', feedbackId)
+              setParams(next)
+            }} />
+          )}
+        </Flex>
       </Flex>
       <p>仅显示用当前账号提交的反馈。桌面端匿名提交的反馈不会出现在这里。</p>
       <Card>
         <div className="personal-feedback-controls">
-          <Input.Search allowClear maxLength={200} aria-label="搜索反馈" placeholder="搜索问题描述、反馈编号或版本"
+          <Input.Search allowClear maxLength={200} aria-label="搜索反馈" value={searchText}
+            onChange={(event) => setSearchText(event.target.value)}
+            placeholder={fullText ? '搜索问题描述、附件名、反馈编号或版本' : '搜索问题描述、反馈编号或版本'}
             onSearch={(value) => { setCurrent(1); setQuery(value.trim()) }} />
           <Select<FeedbackInboxFilter> value={status} aria-label="反馈状态" onChange={(next) => {
             setPaging({ status: next, page: 1 })
@@ -175,7 +216,7 @@ export function PersonalFeedbackPage() {
         {inbox.initialLoading && <Spin aria-label="加载我的反馈" />}
         {page && (page.items.length ? (
           <ul className="personal-feedback-list">
-            {page.items.map((item) => <FeedbackRow key={item.feedback_id} item={item} search={params.toString()} />)}
+            {page.items.map((item) => <FeedbackRow key={item.feedback_id} item={item} search={params.toString()} query={query} />)}
           </ul>
         ) : <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={query || advanced || status !== 'all'
           ? '没有符合条件的反馈' : '此账号暂无反馈'} />)}
@@ -185,7 +226,7 @@ export function PersonalFeedbackPage() {
             onChange={(next, size) => { setPageSize(size); setCurrent(size === pageSize ? next : 1) }} />
         )}
       </Card>
-      {id && <PersonalFeedbackDrawer id={id} onClose={() => {
+      {id && <PersonalFeedbackDrawer id={id} query={query} onClose={() => {
         const next = new URLSearchParams(params)
         next.delete('id')
         setParams(next, { replace: true })
