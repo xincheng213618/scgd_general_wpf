@@ -12,4 +12,7 @@
   <data name="Details" xml:space="preserve"><value>查看续期信息</value></data>
   <data name="ClearAll" xml:space="preserve"><value>全部消除</value></data>
   <data name="Empty" xml:space="preserve"><value>没有可用的通知。</value></data>
+  <data name="Usb2Title" xml:space="preserve"><value>相机正在使用 USB 2.0</value></data>
+  <data name="Usb2Advice" xml:space="preserve"><value>图像传输可能较慢。请检查 USB 3.x 接口、线缆和集线器。</value></data>
+  <data name="ShowCamera" xml:space="preserve"><value>查看物理相机</value></data>
 </root>

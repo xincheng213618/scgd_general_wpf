@@ -2406,6 +2406,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             }
 
             Device.EnsureLocalCameraLicense();
+            LocalCameraNative.ReportUsbVersion(m_hCamHandle, cameraId, cameraModel, cameraMode, useHikMvs);
             _legacyVideoColorOrder = CameraRealtimeFramePipeline.ResolveHikColorOrder(cameraModel, cameraMode, useHikMvs, outputBgr);
             errorMessage = string.Empty;
             return true;

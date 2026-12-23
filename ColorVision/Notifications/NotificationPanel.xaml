@@ -36,8 +36,8 @@
                             <Grid Margin="4">
                                 <Button Cursor="Hand" Background="Transparent" Foreground="{DynamicResource CV.Text.Primary}"
                                         Command="{Binding DataContext.OpenCommand, RelativeSource={RelativeSource AncestorType=ItemsControl}}"
-                                        CommandParameter="{Binding}" AutomationProperties.Name="{Binding License.Title}"
-                                        AutomationProperties.HelpText="{Binding License.CameraCode}">
+                                        CommandParameter="{Binding}" AutomationProperties.Name="{Binding Title}"
+                                        AutomationProperties.HelpText="{Binding Serial}">
                                     <Button.Template>
                                         <ControlTemplate TargetType="Button">
                                             <Border Background="{TemplateBinding Background}" Padding="8,9" CornerRadius="6">
@@ -60,17 +60,17 @@
                                             <DockPanel Margin="0,0,24,6">
                                                 <Ellipse x:Name="Unread" Width="7" Height="7" DockPanel.Dock="Right" Margin="5,0"
                                                          Fill="{DynamicResource CV.Accent.Primary}"/>
-                                                <TextBlock x:Name="Title" Text="{Binding License.Title}" TextWrapping="Wrap" FontWeight="SemiBold"/>
+                                                <TextBlock x:Name="Title" Text="{Binding Title}" TextWrapping="Wrap" FontWeight="SemiBold"/>
                                             </DockPanel>
-                                            <TextBlock Text="{Binding License.CameraModel}" TextWrapping="Wrap"/>
+                                            <TextBlock Text="{Binding CameraLabel}" TextWrapping="Wrap"/>
                                             <DockPanel Margin="0,3,0,0" FlowDirection="LeftToRight">
                                                 <TextBlock Text="SN" FontSize="12" Margin="0,0,6,0" Foreground="{DynamicResource CV.Text.Secondary}"/>
-                                                <TextBlock Text="{Binding License.CameraCode}" TextWrapping="Wrap"
+                                                <TextBlock Text="{Binding Serial}" TextWrapping="Wrap"
                                                            FontFamily="Consolas" FontSize="12" VerticalAlignment="Center"/>
                                             </DockPanel>
-                                            <TextBlock Text="{Binding ExpiryText}" TextWrapping="Wrap" Margin="0,3,0,0"
+                                            <TextBlock Text="{Binding Description}" TextWrapping="Wrap" Margin="0,3,0,0"
                                                        Foreground="{DynamicResource CV.Text.Secondary}"/>
-                                            <TextBlock Text="{x:Static local:NotificationText.Details}" Margin="0,7,0,0"
+                                            <TextBlock x:Name="ActionLink" Text="{Binding ActionText}" Margin="0,7,0,0"
                                                        TextWrapping="Wrap" Foreground="{DynamicResource CV.Accent.Primary}"/>
                                         </StackPanel>
                                     </DockPanel>
@@ -85,7 +85,10 @@
                             </Grid>
                         </Border>
                         <DataTemplate.Triggers>
-                            <DataTrigger Binding="{Binding License.IsExpired}" Value="True">
+                            <DataTrigger Binding="{Binding ActionText}" Value="{x:Null}">
+                                <Setter TargetName="ActionLink" Property="Visibility" Value="Collapsed"/>
+                            </DataTrigger>
+                            <DataTrigger Binding="{Binding IsExpired}" Value="True">
                                 <Setter TargetName="Severity" Property="Text" Value="&#xEA39;"/>
                                 <Setter TargetName="Severity" Property="Foreground" Value="#E5484D"/>
                             </DataTrigger>

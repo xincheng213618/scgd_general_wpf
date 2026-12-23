@@ -11,6 +11,8 @@ namespace cvColorVision
         public unsafe static extern bool CM_IsOpen(IntPtr handle);
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_GetDeviceOnline", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public unsafe static extern bool CM_GetDeviceOnline(IntPtr handle);
+        [DllImport(LIBRARY_CVCAMERA, CallingConvention = CallingConvention.StdCall)]
+        public static extern int CM_GetComputerUsbType(IntPtr handle, out int usbVersion);
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_SetTakeImageMode", CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]
         public unsafe static extern int CM_SetTakeImageMode(IntPtr handle, TakeImageMode eTakeImageMode);
         [DllImport(LIBRARY_CVCAMERA, EntryPoint = "CM_Open",  CharSet = CharSet.Ansi, CallingConvention = CallingConvention.StdCall)]

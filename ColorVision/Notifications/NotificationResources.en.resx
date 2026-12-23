@@ -12,4 +12,7 @@
   <data name="Details" xml:space="preserve"><value>View renewal details</value></data>
   <data name="ClearAll" xml:space="preserve"><value>Clear All</value></data>
   <data name="Empty" xml:space="preserve"><value>No notifications available.</value></data>
+  <data name="Usb2Title" xml:space="preserve"><value>Camera connected via USB 2.0</value></data>
+  <data name="Usb2Advice" xml:space="preserve"><value>Image transfer may be slower. Check the USB 3.x port, cable and hub.</value></data>
+  <data name="ShowCamera" xml:space="preserve"><value>View physical camera</value></data>
 </root>

@@ -5,6 +5,7 @@ using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Licenses;
 using ColorVision.Notifications;
 using ColorVision.Solution.Workspace;
+using cvColorVision;
 using System.Collections.ObjectModel;
 using System.IO;
 using System.Windows;
@@ -67,7 +68,7 @@ public sealed class NotificationTests
                 second.CameraLicenseModel = new LicenseModel { LicenseValue = "opaque", ExpiryDate = DateTime.Now.AddDays(1) };
                 cameras.Add(second);
                 Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
-                center.DismissCommand.Execute(center.Items.Single(item => item.License.CameraCode == second.Code));
+                center.DismissCommand.Execute(center.Items.Single(item => item.CameraCode == second.Code));
                 Assert.True(layout.IsPanelVisible(meta.Id));
                 layout.TogglePanel(meta.Id);
                 camera.CameraLicenseModel = new LicenseModel { LicenseValue = "opaque", ExpiryDate = DateTime.Now.AddDays(5) };
@@ -140,12 +141,101 @@ public sealed class NotificationTests
 
             camera.CameraLicenseModel = new LicenseModel { LicenseValue = "opaque", ExpiryDate = now.AddDays(-1) };
             Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
-            Assert.True(Assert.Single(center.Items).License.IsExpired);
+            Assert.True(Assert.Single(center.Items).IsExpired);
             Assert.Equal(1, center.UnreadCount);
             camera.CameraLicenseModel = new LicenseModel { LicenseValue = "renewed", ExpiryDate = now.AddMonths(6) };
             Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
             Assert.Empty(center.Items);
             Assert.False(center.ClearAllCommand.CanExecute(null));
+        });
+    }
+
+    [Fact]
+    public void UsbReminderTracksTheOpenedCameraAndIsIndependentFromLicenseDismissal()
+    {
+        using var workspace = new CalibrationTestWorkspace();
+        WpfTestHost.Invoke(() =>
+        {
+            const string serial = "HK-LOCAL-01";
+            var camera = workspace.CreateCamera(Common.Utilities.Tool.GetMD5(serial));
+            camera.Config.CameraModel = CameraModel.HK_USB;
+            camera.CameraLicenseModel = new LicenseModel { LicenseValue = "opaque", ExpiryDate = DateTime.Now.AddDays(5) };
+            var manager = PhyCameraManager.GetInstance();
+            manager.PhyCameras.Add(camera);
+            try
+            {
+                using var center = new NotificationCenter([camera]);
+                void Connect(string id, int? version)
+                {
+                    manager.ReportOpenedUsbVersion(CameraModel.HK_USB, id, version);
+                    Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
+                }
+
+                Connect("another-camera", 2);
+                Assert.Single(center.Items);
+                Connect(serial, 2);
+                Assert.Equal("USB 2.0", camera.DetectedTransport);
+                Assert.Equal(2, center.UnreadCount);
+                var usb = Assert.Single(center.Items, item => item.Title == NotificationText.Usb2Title);
+                Assert.Equal(serial, usb.Serial);
+                Assert.Equal(NotificationText.Usb2Advice, usb.Description);
+                var panel = new NotificationPanel { DataContext = center };
+                panel.Measure(new Size(290, 500));
+                panel.Arrange(new Rect(0, 0, 290, 500));
+                panel.UpdateLayout();
+                var card = Assert.IsType<System.Windows.Controls.ContentPresenter>(
+                    panel.Notifications.ItemContainerGenerator.ContainerFromItem(usb));
+                var title = Assert.IsType<System.Windows.Controls.TextBlock>(card.ContentTemplate.FindName("Title", card));
+                Assert.Equal(NotificationText.Usb2Title, title.Text);
+                center.DismissCommand.Execute(usb);
+                Connect(serial, 2);
+                Assert.NotNull(Assert.Single(center.Items).License);
+                Connect(serial, 3);
+                Assert.Equal("USB 3.0", camera.DetectedTransport);
+                Connect(serial, 2);
+                Assert.Equal(2, center.UnreadCount);
+                Connect(serial, null);
+                Assert.NotNull(Assert.Single(center.Items).License);
+            }
+            finally { manager.PhyCameras.Remove(camera); }
+        });
+    }
+
+    [Fact]
+    public void DiscoveryOnlyWarnsForKnownUsb2AndClearsWhenTheCameraDisappears()
+    {
+        using var workspace = new CalibrationTestWorkspace();
+        WpfTestHost.Invoke(() =>
+        {
+            var camera = workspace.CreateCamera("QHY-01");
+            camera.Config.CameraModel = CameraModel.QHY_USB;
+            using var center = new NotificationCenter([camera]);
+            var scan = new cvCameraCSLib.CameraDiscoverySummary();
+            scan.Models.Add(new() { CameraModel = CameraModel.QHY_USB, Success = true });
+            var observation = new cvCameraCSLib.CameraDiscoveryItem
+            {
+                CameraModel = CameraModel.QHY_USB, MD5Id = camera.Code, CameraId = "physical-01", Transport = "USB"
+            };
+            scan.Cameras.Add(observation);
+            void Publish()
+            {
+                PhyCameraManager.ApplyDiscoveryStatus(scan, [camera]);
+                Dispatcher.CurrentDispatcher.Invoke(() => { }, DispatcherPriority.Background);
+            }
+            Publish();
+            Assert.Empty(center.Items);
+            observation.UsbVersion = 2;
+            Publish();
+            Assert.Equal(NotificationText.Usb2Title, Assert.Single(center.Items).Title);
+            observation.UsbVersion = 3;
+            Publish();
+            Assert.Empty(center.Items);
+            observation.UsbVersion = 2;
+            Publish();
+            Assert.Equal(1, center.UnreadCount);
+            scan.Cameras.Clear();
+            Publish();
+            Assert.Empty(center.Items);
         });
     }
 
@@ -170,14 +260,14 @@ public sealed class NotificationTests
             bell.UpdateLayout();
             Assert.Equal(2, panel.Notifications.Items.Count);
             Assert.Equal(2, center.UnreadCount);
-            Assert.True(center.Items[0].License.IsExpired);
+            Assert.True(center.Items[0].IsExpired);
             try
             {
                 center.OpenCommand.Execute(center.Items[1]);
                 center.OpenCommand.Execute(center.Items[1]);
                 var dialog = Assert.Single(Application.Current.Windows.OfType<CameraLicenseExpiredWindow>());
                 Assert.Equal(soon.Code, dialog.SerialValue.Text);
-                Assert.Equal(center.Items[1].License.Title, dialog.Heading.Text);
+                Assert.Equal(center.Items[1].Title, dialog.Heading.Text);
                 Assert.Equal(1, center.UnreadCount);
                 Assert.Equal(NotificationText.Unread(1), bell.ToolTip);
                 Assert.True(center.Items[0].IsUnread);

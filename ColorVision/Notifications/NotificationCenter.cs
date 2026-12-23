@@ -12,17 +12,20 @@ using System.Windows.Threading;
 
 namespace ColorVision.Notifications;
 
-internal sealed record CameraLicenseNotification(CameraLicenseExpiry License, bool IsUnread)
+internal sealed record CameraNotification(string CameraCode, string? CameraLabel, string Serial,
+    CameraLicenseExpiry? License, string? ActionText, bool IsUnread = true)
 {
-    public string ExpiryText => NotificationText.Expiry(License.ExpiryDate);
+    public bool IsExpired => License?.IsExpired == true;
+    public string Title => License?.Title ?? NotificationText.Usb2Title;
+    public string Description => License == null ? NotificationText.Usb2Advice : NotificationText.Expiry(License.ExpiryDate);
 }
 
 internal sealed class NotificationCenter : ViewModelBase, IDisposable
 {
     // A renewal or a transition from expiring to expired is a new message.
-    private readonly record struct Key(string Code, DateTime Expiry, bool Expired)
+    private readonly record struct Key(string Code, DateTime? Expiry, bool Expired)
     {
-        public Key(CameraLicenseExpiry license) : this(license.CameraCode!.ToUpperInvariant(), license.ExpiryDate, license.IsExpired) { }
+        public Key(CameraNotification item) : this(item.CameraCode.ToUpperInvariant(), item.License?.ExpiryDate, item.IsExpired) { }
     }
 
     private readonly HashSet<Key> read = [];
@@ -33,7 +36,7 @@ internal sealed class NotificationCenter : ViewModelBase, IDisposable
     private int refreshPending;
     private bool disposed;
 
-    public IReadOnlyList<CameraLicenseNotification> Items { get; private set; } = [];
+    public IReadOnlyList<CameraNotification> Items { get; private set; } = [];
     public int UnreadCount => Items.Count(item => item.IsUnread);
     public string Badge => UnreadCount > 99 ? "99+" : UnreadCount.ToString(System.Globalization.CultureInfo.CurrentCulture);
     public string BellText => UnreadCount == 0 ? NotificationText.Title : NotificationText.Unread(UnreadCount);
@@ -47,21 +50,23 @@ internal sealed class NotificationCenter : ViewModelBase, IDisposable
         this.cameras = cameras;
         OpenCommand = new RelayCommand(parameter =>
         {
-            if (parameter is not CameraLicenseNotification item) return;
+            if (parameter is not CameraNotification item) return;
             Refresh();
-            var current = Items.FirstOrDefault(entry => entry.License.ExpiryDate == item.License.ExpiryDate &&
-                string.Equals(entry.License.CameraCode, item.License.CameraCode, StringComparison.OrdinalIgnoreCase));
+            var key = new Key(item);
+            var current = Items.FirstOrDefault(entry => new Key(entry) == key);
             if (current == null) return;
-            current.License.ShowDetails();
-            if (read.Add(new Key(current.License))) Refresh();
+            if (read.Add(key)) Refresh();
+            if (current.License is { } license) license.ShowDetails();
+            else cameras.FirstOrDefault(camera => camera.DetectedUsbVersion == 2 &&
+                string.Equals(camera.Code, current.CameraCode, StringComparison.OrdinalIgnoreCase))?.ShowInManager();
         });
         DismissCommand = new RelayCommand(parameter =>
         {
-            if (parameter is CameraLicenseNotification item && dismissed.Add(new Key(item.License))) Refresh();
+            if (parameter is CameraNotification item && dismissed.Add(new Key(item))) Refresh();
         });
         ClearAllCommand = new RelayCommand(_ =>
         {
-            foreach (var item in Items) dismissed.Add(new Key(item.License));
+            foreach (var item in Items) dismissed.Add(new Key(item));
             Refresh();
         }, _ => Items.Count != 0);
 
@@ -79,7 +84,8 @@ internal sealed class NotificationCenter : ViewModelBase, IDisposable
 
     private void OnCameraChanged(object sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(PhyCamera.CameraLicenseModel)) QueueRefresh();
+        if (e.PropertyName is nameof(PhyCamera.CameraLicenseModel) or nameof(PhyCamera.DetectedUsbVersion)
+            or nameof(PhyCamera.DetectedCameraId)) QueueRefresh();
     }
 
     private void QueueRefresh()
@@ -110,11 +116,19 @@ internal sealed class NotificationCenter : ViewModelBase, IDisposable
             .OrderByDescending(license => license.IsExpired)
             .ThenBy(license => license.ExpiryDate)
             .DistinctBy(license => license.CameraCode, StringComparer.OrdinalIgnoreCase)
-            .ToDictionary(license => new Key(license));
+            .Select(license => new CameraNotification(license.CameraCode!, license.CameraModel, license.CameraCode!, license, NotificationText.Details))
+            .ToDictionary(item => new Key(item));
+        foreach (var camera in cameras)
+        {
+            if (camera.DetectedUsbVersion != 2 || string.IsNullOrWhiteSpace(camera.Code)) continue;
+            var item = new CameraNotification(camera.Code, camera.Name, camera.DetectedCameraId ?? camera.Code,
+                null, camera.CanShowInManager ? NotificationText.ShowCamera : null);
+            active.TryAdd(new Key(item), item);
+        }
         read.IntersectWith(active.Keys);
         dismissed.IntersectWith(active.Keys);
         var items = active.Where(pair => !dismissed.Contains(pair.Key))
-            .Select(pair => new CameraLicenseNotification(pair.Value, !read.Contains(pair.Key))).ToArray();
+            .Select(pair => pair.Value with { IsUnread = !read.Contains(pair.Key) }).ToArray();
         if (Items.SequenceEqual(items)) return;
         Items = items;
         OnPropertyChanged(nameof(Items));

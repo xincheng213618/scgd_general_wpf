@@ -133,24 +133,27 @@ namespace ColorVision.Engine.Services.PhyCameras
             }
         }
 
-        private string? detectedTransport;
-        public string? DetectedTransport
+        public string? DetectedTransport { get; private set; }
+        public string? DetectedCameraId { get; private set; }
+        public int? DetectedUsbVersion { get; private set; }
+
+        internal void SetDetectedCamera(cvCameraCSLib.CameraDiscoveryItem? observation)
         {
-            get => detectedTransport;
-            internal set
-            {
-                if (detectedTransport != value) SetProperty(ref detectedTransport, value);
-            }
+            var previous = (DetectedCameraId, DetectedTransport, DetectedUsbVersion);
+            DetectedCameraId = observation?.CameraId;
+            DetectedTransport = observation?.TransportDisplay;
+            DetectedUsbVersion = observation?.Transport == "USB" ? observation.UsbVersion : null;
+            if (previous.DetectedCameraId != DetectedCameraId) OnPropertyChanged(nameof(DetectedCameraId));
+            if (previous.DetectedTransport != DetectedTransport) OnPropertyChanged(nameof(DetectedTransport));
+            if (previous.DetectedUsbVersion != DetectedUsbVersion) OnPropertyChanged(nameof(DetectedUsbVersion));
         }
 
-        private string? detectedCameraId;
-        public string? DetectedCameraId
+        public bool CanShowInManager => AccessControl.Evaluate("physical-camera.manage", PermissionMode.Administrator, Code).Allowed;
+
+        public void ShowInManager()
         {
-            get => detectedCameraId;
-            internal set
-            {
-                if (detectedCameraId != value) SetProperty(ref detectedCameraId, value);
-            }
+            if (!CanShowInManager) return;
+            new PhyCameraManagerWindow(Code) { Owner = WindowHelpers.GetActiveWindow() }.ShowDialog();
         }
 
         internal bool CanConfigure => ServiceAuthorization.Can("physical-camera.configure", SysResourceModel);

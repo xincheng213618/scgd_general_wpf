@@ -15,6 +15,9 @@ internal static class NotificationText
     public static string Expiry(DateTime date) => string.Format(CultureInfo.CurrentCulture, Get(nameof(Expiry)), date);
     public static string Dismiss => Get(nameof(Dismiss));
     public static string Details => Get(nameof(Details));
+    public static string Usb2Title => Get(nameof(Usb2Title));
+    public static string Usb2Advice => Get(nameof(Usb2Advice));
+    public static string ShowCamera => Get(nameof(ShowCamera));
     public static string ClearAll => Get(nameof(ClearAll));
     public static string Empty => Get(nameof(Empty));
 
