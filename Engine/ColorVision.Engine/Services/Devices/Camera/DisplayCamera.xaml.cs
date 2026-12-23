@@ -150,6 +150,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
         public string LocalAutoFocusOriginalName { get; set; } = string.Empty;
         internal void NotifyLocalAutoFocusApplied() => OnPropertyChanged(nameof(LocalAutoFocusJson));
 
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        internal VidRangeFocusParameters VidRangeFocus { get; set; } = new();
+
         public double OpenTime { get; set; } = 10;
         public double CloseTime { get; set; } = 10;
         public double LocalVideoOpenTime { get; set; } = 3000;
@@ -438,6 +441,10 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Capture.AutoFocusButton.Click += AutoFocus_Click;
             Capture.FineFocusButton.Click += (sender, _) => StartAutoFocus(sender, fineOnly: true);
             Capture.EditFocusButton.Click += (_, _) => EditAutoFocus();
+            Capture.VidRangeStrategy.SelectedIndex = DisplayCameraConfig.VidRangeFocus.Fast ? 1 : 0;
+            Capture.VidRangeStrategy.SelectionChanged += VidRangeStrategyChanged;
+            Capture.EditVidRangeButton.Click += (_, _) => EditVidRangeFocus();
+            Capture.VidRangeFocusButton.Click += (sender, _) => StartAutoFocus(sender);
             Capture.BindMotorPositions(DisplayCameraConfig);
             Capture.SavedMotorPositionsChanged += SaveMotorPositions;
             Capture.MoveButton.Click += Move_Click;
@@ -1088,6 +1095,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
             Capture.MotorSpeedSettingsButton.IsEnabled = motorStatus.CanRead && !state.Busy && Device.CanConfigure && Device.LocalCameraSession.CanEditVidMotorSpeedParameters;
             Capture.VidTargetPanel.Visibility = Visible(Device.CameraBackend.LocalOwned
                 && motor.IsUseMotor && motor.VID?.IsUseVID == true);
+            Capture.VidRangePanel.Visibility = Visible(Capture.VidTargetPanel.Visibility == Visibility.Visible
+                && !string.IsNullOrWhiteSpace(motor.VID?.MappingFileName));
             Capture.AveragePanel.Visibility = Visible(!previewing && !Device.CameraBackend.VideoOwned);
             bool calibrationGain = DisplayCameraConfig.IsGainControlledByCalibrationGroup;
             Capture.GainPanel.IsEnabled = previewing || !calibrationGain;
@@ -1459,7 +1468,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 return;
             }
             if (_panelOperation != null || _isOpeningLocalVideo || !Device.CameraBackend.LocalOwned) return;
-            if (!LocalAutoFocusParameters.HasDeviceParameters(DisplayCameraConfig) &&
+            bool vidRange = ReferenceEquals(button, Capture.VidRangeFocusButton);
+            if (!vidRange && !LocalAutoFocusParameters.HasDeviceParameters(DisplayCameraConfig) &&
                 !LocalAutoFocusParameters.HasLegacySelection(DisplayCameraConfig))
             {
                 EditAutoFocus();
@@ -1470,7 +1480,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
             bool resumePreview = _sharedVideoActive && DisplayCameraConfig.IsLocalVideoOpen;
             try
             {
-                msgRecord = Device.RunPanelAutoFocus(cancellation.Token, fineOnly, Capture.IsHardwareFocusRoiTestSelected);
+                msgRecord = vidRange ? Device.RunPanelVidRangeFocus(cancellation.Token)
+                    : Device.RunPanelAutoFocus(cancellation.Token, fineOnly, Capture.IsHardwareFocusRoiTestSelected);
             }
             catch { cancellation.Dispose(); throw; }
             _resumeLocalVideoAfterAutoFocus = resumePreview;
@@ -1523,6 +1534,31 @@ namespace ColorVision.Engine.Services.Devices.Camera
             if (Device.CameraBackend.OpensLocally || Capture.ComboxAutoFocus.SelectedIndex < 0) return;
             DisplayCameraConfig.AutoFocusTemplateIndex = Capture.ComboxAutoFocus.SelectedIndex;
             SaveDisplayConfig();
+        }
+
+        private void VidRangeStrategyChanged(object sender, SelectionChangedEventArgs e)
+        {
+            int index = Capture.VidRangeStrategy.SelectedIndex;
+            var previous = DisplayCameraConfig.VidRangeFocus;
+            if (index < 0 || previous.Fast == (index == 1)) return;
+            try
+            {
+                DisplayCameraConfig.VidRangeFocus = previous with { Fast = index == 1 };
+                SaveDisplayConfig();
+            }
+            catch (Exception error)
+            {
+                DisplayCameraConfig.VidRangeFocus = previous;
+                Capture.VidRangeStrategy.SelectedIndex = previous.Fast ? 1 : 0;
+                MessageBox.Show(Window.GetWindow(this), error.Message, "ColorVision");
+            }
+        }
+
+        private void EditVidRangeFocus()
+        {
+            var motor = Device.PhyCamera?.Config.MotorConfig ?? Device.Config.MotorConfig;
+            var editor = new VidRangeFocusWindow(DisplayCameraConfig, LocalMotorSettings.FromConfig(motor)) { Owner = Window.GetWindow(this) };
+            editor.ShowDialog();
         }
 
         private void EditAutoFocus()
@@ -1813,6 +1849,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             DService.DeviceStatusChanged -= DService_DeviceStatusChanged;
             TemplateAutoExpTime.Params.CollectionChanged -= AutoExpTimeTemplateParams_CollectionChanged;
             Capture.ComboxAutoFocus.SelectionChanged -= FocusSourceChanged;
+            Capture.VidRangeStrategy.SelectionChanged -= VidRangeStrategyChanged;
             DisplayCameraConfig.PropertyChanged -= DisplayCameraConfig_PropertyChanged;
             DisplayCameraConfig.RealtimeFocus.PropertyChanged -= RealtimeFocusChanged;
 

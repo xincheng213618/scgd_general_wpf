@@ -5936,6 +5936,28 @@ Active cache operations will finish first. Disk files will be kept, and the cach
   <data name="CameraPanel_VidMoveHint" xml:space="preserve"><value>Enter a signed distance in millimeters. The mapping is solved within the configured motor range.</value></data>
   <data name="CameraPanel_VidMoveInvalid" xml:space="preserve"><value>Enter a valid VID distance in millimeters.</value></data>
   <data name="CameraPanel_VidMoveDisabled" xml:space="preserve"><value>Enable VID and configure its mapping file first.</value></data>
+  <data name="VidRange_Title" xml:space="preserve"><value>VID range focus</value></data>
+  <data name="VidRange_Settings" xml:space="preserve"><value>VID range focus settings</value></data>
+  <data name="VidRange_Hint" xml:space="preserve"><value>Manual test on this camera only. Opposite signs span infinity. Zero metres is invalid. Uses the current panel exposure and gain.</value></data>
+  <data name="VidRange_Strategy" xml:space="preserve"><value>VID scan mode</value></data>
+  <data name="VidRange_Standard" xml:space="preserve"><value>Standard</value></data>
+  <data name="VidRange_Fast" xml:space="preserve"><value>Fast</value></data>
+  <data name="VidRange_StandardRule" xml:space="preserve"><value>Scan both endpoints and all fine positions around the peak. Verify a valid five-point quadratic fit with a new frame.</value></data>
+  <data name="VidRange_FastRule" xml:space="preserve"><value>Sample alternate fine positions, then complete five points around the peak and verify the fit. Complete the fine scan for edge or competing peaks.</value></data>
+  <data name="VidRange_Start" xml:space="preserve"><value>First VID endpoint (m)</value></data>
+  <data name="VidRange_End" xml:space="preserve"><value>Second VID endpoint (m)</value></data>
+  <data name="VidRange_Coarse" xml:space="preserve"><value>Coarse step (D)</value></data>
+  <data name="VidRange_Fine" xml:space="preserve"><value>Fine step (D)</value></data>
+  <data name="VidRange_Preview" xml:space="preserve"><value>Current camera calibration</value></data>
+  <data name="VidRange_PreviewText" xml:space="preserve"><value>{0:+0.###;-0.###;0} D to {1:+0.###;-0.###;0} D · {5} coarse points&#xA;Motor {2} → {3} · Span {4} pulses</value></data>
+  <data name="VidRange_InvalidEndpoints" xml:space="preserve"><value>Enter two distinct, nonzero VID endpoints.</value></data>
+  <data name="VidRange_InvalidSteps" xml:space="preserve"><value>Both steps must be positive and the coarse step must exceed the fine step.</value></data>
+  <data name="VidRange_InvalidSettings" xml:space="preserve"><value>Check the evaluation, nonnegative minimum score, and positive timeout.</value></data>
+  <data name="VidRange_InvalidNumber" xml:space="preserve"><value>Enter valid numbers.</value></data>
+  <data name="VidRange_Unreachable" xml:space="preserve"><value>VID endpoint {0} m is unreachable within travel [{1}, {2}]. Check the calibration and range.</value></data>
+  <data name="VidRange_InvalidMapping" xml:space="preserve"><value>This interval must map uniquely and monotonically to at least five valid positions. Check calibration branches and endpoints.</value></data>
+  <data name="VidRange_TooMany" xml:space="preserve"><value>Too many sample positions. Increase the step or narrow the VID range.</value></data>
+  <data name="VidRange_Changed" xml:space="preserve"><value>Motor travel or VID calibration has changed. Reconnect the camera and retry.</value></data>
   <data name="CameraPanel_VidMoveUnreachable" xml:space="preserve"><value>No position in the configured motor range {0}–{1} can reach the target VID.</value></data>
   <data name="CameraPanel_MotorMoveCaptureFailed" xml:space="preserve"><value>The motor reached position {0}, but image capture failed: {1}</value></data>
   <data name="CameraPanel_AutoExposureND" xml:space="preserve"><value>AE + ND</value></data>

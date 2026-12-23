@@ -135,6 +135,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Controls
             MotorMovementPanel.IsEnabled = !busy;
             EditFocusButton.IsEnabled = !busy;
             ComboxAutoFocus.IsEnabled = !busy;
+            EditVidRangeButton.IsEnabled = !busy;
+            VidRangeStrategy.IsEnabled = !busy;
             MotorPowerButton.Visibility = motorPowerEnabled.HasValue ? Visibility.Visible : Visibility.Collapsed;
             MotorPowerButton.IsEnabled = motorConnected && !busy;
             ReadPositionButton.IsEnabled = motorConnected && !busy;
@@ -155,6 +157,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Controls
             if (!hardwareFocusRoiSupported) HardwareFocusRoiTestCheckBox.IsChecked = false;
             AutoFocusButton.IsEnabled = motionEnabled && !busy || ReferenceEquals(activeFocus, AutoFocusButton) && canStop;
             FineFocusButton.IsEnabled = motionEnabled && !busy || ReferenceEquals(activeFocus, FineFocusButton) && canStop;
+            VidRangeFocusButton.IsEnabled = motionEnabled && !busy || ReferenceEquals(activeFocus, VidRangeFocusButton) && canStop;
             if (activeFocus == null) return;
             activeFocus.Content = EngineLocalization.Get(stopping ? "CameraPanel_AutoFocusStopping" : "CameraPanel_StopAutoFocus");
             activeFocus.ToolTip = EngineLocalization.Get("CameraPanel_StopAutoFocusHint");
@@ -162,6 +165,12 @@ namespace ColorVision.Engine.Services.Devices.Camera.Controls
 
         internal void ResetFocusButton(Button button)
         {
+            if (ReferenceEquals(button, VidRangeFocusButton))
+            {
+                button.Content = EngineLocalization.Get("VidRange_Title");
+                button.ToolTip = EngineLocalization.Get("VidRange_Hint");
+                return;
+            }
             bool fine = ReferenceEquals(button, FineFocusButton);
             button.Content = fine ? EngineLocalization.Get("CameraPanel_FineFocus") : Properties.Resources.AutoFocus;
             button.ToolTip = fine ? EngineLocalization.Get("CameraPanel_FineFocusHint") : null;

@@ -760,12 +760,12 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
             finally { lock (focusSync) focusCancellation = null; }
         });
 
-        internal LocalAutoFocusResult AutoFocus(LocalAutoFocusSettings settings, float exposure, float gain, CancellationToken stop = default,
+        internal LocalAutoFocusResult AutoFocus(LocalFocusSettings settings, float exposure, float gain, CancellationToken stop = default,
             Action<LocalAutoFocusFrame>? preview = null, Action<int, double?, double?>? progress = null, bool includeVid = true,
             bool previewBestPosition = false) => UseOpened(manager =>
         {
             stop.ThrowIfCancellationRequested();
-            motor.EnsureConfiguration(getMotorConfig(), useTemplateTravel: true);
+            motor.EnsureConfiguration(getMotorConfig(), useTemplateTravel: settings is LocalAutoFocusSettings);
             motor.EnsureMotionAllowed();
             using var cancellation = CancellationTokenSource.CreateLinkedTokenSource(stop);
             lock (focusSync)
@@ -785,14 +785,19 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 }
                 cancellation.Token.ThrowIfCancellationRequested();
                 string roiDetails = settings.UseHardwareFocusRoiTest ? $" HardwareRoi={HardwareFocusTestRegion}" : string.Empty;
-                string stepDetails = !settings.FineOnly && settings.Method == FindFuncModel.FindMaxDiff
-                    ? FormattableString.Invariant($" MaxDiffStep={settings.MaxDiffStep:R} FitScoreTolerancePercent={settings.FitScoreTolerancePercent:R} FitMode={settings.FitMode}") : string.Empty;
-                log.Info(FormattableString.Invariant($"[LocalAutoFocus] Begin Camera={OpenedCameraId} Method={settings.Method} FineOnly={settings.FineOnly} Evaluation={settings.Evaluation} Range=[{settings.Minimum},{settings.Maximum}] InitialStep={settings.InitialStep} FineStep={settings.FineStep} Reduction={settings.Reduction} StopStep={settings.StopStep} MinimumScore={settings.MinimumScore} TimeoutMs={settings.Timeout} ExposureMs={exposure} Gain={gain} Preview={preview != null}{roiDetails}{stepDetails} ScoreModel=FocusV1"));
+                if (settings is LocalAutoFocusSettings legacy)
+                {
+                    string stepDetails = !legacy.FineOnly && legacy.Method == FindFuncModel.FindMaxDiff
+                        ? FormattableString.Invariant($" MaxDiffStep={legacy.MaxDiffStep:R} FitScoreTolerancePercent={legacy.FitScoreTolerancePercent:R} FitMode={legacy.FitMode}") : string.Empty;
+                    log.Info(FormattableString.Invariant($"[LocalAutoFocus] Begin Camera={OpenedCameraId} Method={legacy.Method} FineOnly={legacy.FineOnly} Evaluation={legacy.Evaluation} Range=[{legacy.Minimum},{legacy.Maximum}] InitialStep={legacy.InitialStep} FineStep={legacy.FineStep} Reduction={legacy.Reduction} StopStep={legacy.StopStep} MinimumScore={legacy.MinimumScore} TimeoutMs={legacy.Timeout} ExposureMs={exposure} Gain={gain} Preview={preview != null}{roiDetails}{stepDetails} ScoreModel=FocusV1"));
+                }
+                else if (settings is VidRangeFocusPlan plan)
+                    log.Info($"[VidRangeFocus] Begin Camera={OpenedCameraId} Range=[{plan.Minimum},{plan.Maximum}] ExposureMs={exposure} Gain={gain} {plan.Parameters}");
                 JObject? mapping = null;
                 var result = settings.UseHardwareFocusRoiTest ? RunHardwareFocusRoiTest(manager, RunFocus, cancellation.Token) : RunFocus();
-                if (mapping != null)
+                if (mapping != null && settings is LocalAutoFocusSettings historySettings)
                 {
-                    result = vidHistory.ResolveAndRecord(OpenedCameraId!, settings, result, mapping, cancellation.Token);
+                    result = vidHistory.ResolveAndRecord(OpenedCameraId!, historySettings, result, mapping, cancellation.Token);
                     progress?.Invoke(result.ResultPosition, result.VidPosition, null);
                 }
                 string vidSource = result.VidPointOverride.HasValue ? "ResultPosition" : result.ActualPosition.HasValue ? "ActualPosition" : "TargetPosition";
@@ -800,7 +805,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 if (result.VidPosition is double vid)
                     vidDetails += FormattableString.Invariant($" VidMm={vid:R} VidSource={vidSource}");
                 if (result.Boundary != FocusBoundary.None)
-                    log.Warn(FormattableString.Invariant($"[LocalAutoFocus] SearchBoundary Camera={OpenedCameraId} Boundary={result.Boundary} Position={result.Position} TemplateRange=[{settings.Minimum},{settings.Maximum}] FineOnly={settings.FineOnly} Score={result.Score}{vidDetails}"));
+                    log.Warn(FormattableString.Invariant($"[LocalAutoFocus] SearchBoundary Camera={OpenedCameraId} Boundary={result.Boundary} Position={result.Position} TemplateRange=[{settings.Minimum},{settings.Maximum}] FineOnly={settings is LocalAutoFocusSettings { FineOnly: true }} Score={result.Score}{vidDetails}"));
                 log.Info(FormattableString.Invariant($"[LocalAutoFocus] Completed Camera={OpenedCameraId} Position={result.Position} Score={result.Score} Samples={result.Samples} TotalMs={result.TotalTime}{vidDetails}{roiDetails}"));
                 return result;
 

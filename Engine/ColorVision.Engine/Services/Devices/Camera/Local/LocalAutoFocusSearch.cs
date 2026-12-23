@@ -10,8 +10,28 @@ using System.Threading;
 
 namespace ColorVision.Engine.Services.Devices.Camera.Local;
 
+internal abstract record LocalFocusSettings(EvaFunc Evaluation, int Minimum, int Maximum, int Timeout)
+{
+    internal bool UseHardwareFocusRoiTest { get; init; }
+    internal abstract void Validate();
+
+    internal int Remaining(long elapsedMilliseconds, CancellationToken token, string operation = "搜索")
+    {
+        token.ThrowIfCancellationRequested();
+        long remaining = Timeout - elapsedMilliseconds;
+        if (remaining <= 0)
+        {
+            if (this is VidRangeFocusPlan)
+                throw new TimeoutException($"VID 区间自动聚焦已达到总超时 {Timeout} ms（{operation}），请增加总超时或缩小 VID 区间。");
+            throw new TimeoutException($"本地自动对焦已达到模板总超时 {Timeout} ms（{operation}），已停止后续移动和取图。请增加自动对焦模板的超时或缩小搜索范围。");
+        }
+        return (int)Math.Min(remaining, int.MaxValue);
+    }
+}
+
 internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel Method, int Minimum, int Maximum,
     int InitialStep, double FineStep, double Reduction, int StopStep, double MinimumScore, int Timeout)
+    : LocalFocusSettings(Evaluation, Minimum, Maximum, Timeout)
 {
     internal bool FineOnly { get; init; }
     internal bool UseMotorReadbackForVid { get; init; } = true;
@@ -19,7 +39,6 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
     internal FocusFitMode FitMode { get; init; } = FocusFitMode.FullRangeQuadratic;
     internal const double DefaultFitScoreTolerancePercent = 1;
     internal double FitScoreTolerancePercent { get; init; } = DefaultFitScoreTolerancePercent;
-    internal bool UseHardwareFocusRoiTest { get; init; }
     internal int? MaxDiffStepOverride { get; init; }
     internal double MaxDiffStep => MaxDiffStepOverride ?? FineStep * Reduction;
     internal int MicroInitialStep => (int)Math.Clamp(Math.Floor(FineStep * Reduction), StopStep, InitialStep - 1d);
@@ -42,7 +61,7 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
 
     internal static bool IsValidFitTolerance(double percent) => percent is >= 0 and <= 100;
 
-    internal void Validate()
+    internal override void Validate()
     {
         if (!Enum.IsDefined(Evaluation) || !Enum.IsDefined(Method)) throw new ArgumentException("自动对焦评价算法或搜索方式无效。");
         if (Minimum >= Maximum)
@@ -64,15 +83,6 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
         }
         if (!double.IsFinite(EarlyStopRatio) || EarlyStopRatio < 0 || EarlyStopRatio >= 1 || EarlyStopCount < 1)
             throw new ArgumentException("粗扫提前停止比例须在 0（关闭）到 1 之间，连续低点数至少为 1。");
-    }
-
-    internal int Remaining(long elapsedMilliseconds, CancellationToken token, string operation = "搜索")
-    {
-        token.ThrowIfCancellationRequested();
-        long remaining = Timeout - elapsedMilliseconds;
-        if (remaining <= 0)
-            throw new TimeoutException($"本地自动对焦已达到模板总超时 {Timeout} ms（{operation}），已停止后续移动和取图。请增加自动对焦模板的超时或缩小搜索范围。");
-        return (int)Math.Min(remaining, int.MaxValue);
     }
 }
 
@@ -312,6 +322,15 @@ internal static class LocalAutoFocusSearch
             upper = points[3].Position;
         }
 
+        return FocusPeakFit.Quadratic(points, fineMinimum, fineMaximum, lower, upper);
+    }
+}
+
+internal static class FocusPeakFit
+{
+    internal static (int Position, double Score)? Quadratic(IReadOnlyList<(int Position, double Score)> points,
+        int fineMinimum, int fineMaximum, int lower, int upper)
+    {
         // Center and scale the coordinate before solving the same quadratic least-squares fit as the native code.
         double scale = ((long)fineMaximum - fineMinimum) / 2d;
         double center = fineMinimum + scale;

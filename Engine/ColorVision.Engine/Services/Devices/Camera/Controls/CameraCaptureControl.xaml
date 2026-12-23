@@ -246,6 +246,18 @@
                                   ToolTip="{engine:EngineLang CameraPanel_HardwareFocusRoiTestHint}"/>
                         <Button x:Name="MotorPowerButton" Visibility="Collapsed" Margin="0,3,0,0" Padding="3,1"/>
                     </WrapPanel>
+                    <DockPanel x:Name="VidRangePanel" Visibility="Collapsed" Margin="0,5,0,0">
+                        <Button x:Name="VidRangeFocusButton" DockPanel.Dock="Right" Padding="5,1"
+                                Content="{engine:EngineLang VidRange_Title}" ToolTip="{engine:EngineLang VidRange_Hint}"/>
+                        <Button x:Name="EditVidRangeButton" DockPanel.Dock="Right" Width="22" Padding="0" Margin="4,0"
+                                FontFamily="Segoe MDL2 Assets" Content="&#xE713;"
+                                ToolTip="{engine:EngineLang VidRange_Settings}" AutomationProperties.Name="{engine:EngineLang VidRange_Settings}"/>
+                        <ComboBox x:Name="VidRangeStrategy" Style="{StaticResource ComboBox.Small}"
+                                  AutomationProperties.Name="{engine:EngineLang VidRange_Strategy}">
+                            <ComboBoxItem Content="{engine:EngineLang VidRange_Standard}"/>
+                            <ComboBoxItem Content="{engine:EngineLang VidRange_Fast}"/>
+                        </ComboBox>
+                    </DockPanel>
                 </StackPanel>
             </StackPanel>
         </StackPanel>

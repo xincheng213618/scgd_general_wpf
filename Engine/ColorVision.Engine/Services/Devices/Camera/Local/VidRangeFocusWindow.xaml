@@ -1,0 +1,62 @@
+<Window x:Class="ColorVision.Engine.Services.Devices.Camera.Local.VidRangeFocusWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:e="clr-namespace:ColorVision.Engine"
+        Title="{e:EngineLang VidRange_Settings}" Width="564" MinWidth="470" MinHeight="360"
+        SizeToContent="Height" WindowStartupLocation="CenterOwner"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}">
+    <Window.Resources>
+        <Style x:Key="Label" TargetType="TextBlock">
+            <Setter Property="Margin" Value="0,12,0,5"/>
+            <Setter Property="TextWrapping" Value="Wrap"/>
+        </Style>
+        <Style TargetType="TextBox" BasedOn="{StaticResource {x:Type TextBox}}">
+            <Setter Property="MinHeight" Value="30"/>
+            <Setter Property="VerticalContentAlignment" Value="Center"/>
+        </Style>
+    </Window.Resources>
+    <DockPanel Margin="20,16">
+        <DockPanel DockPanel.Dock="Bottom" Margin="0,16,0,0" LastChildFill="False">
+            <Button x:Name="ApplyButton" DockPanel.Dock="Right" Content="{e:EngineLang Focus_Edit_Apply}" Click="Apply_Click"
+                    Padding="13,5" Background="{DynamicResource PrimaryBrush}" BorderBrush="{DynamicResource PrimaryBrush}" Foreground="White"/>
+            <Button DockPanel.Dock="Right" Content="{e:EngineLang Cancel}" IsCancel="True" MinWidth="76" Margin="0,0,8,0" Padding="10,5"/>
+        </DockPanel>
+        <ScrollViewer VerticalScrollBarVisibility="Auto">
+            <StackPanel x:Name="Form">
+                <TextBlock x:Name="Strategy" FontSize="16" FontWeight="SemiBold"/>
+                <TextBlock x:Name="Rule" TextWrapping="Wrap" Margin="0,5,0,0"/>
+                <Grid>
+                    <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="20"/><ColumnDefinition/></Grid.ColumnDefinitions>
+                    <StackPanel>
+                        <TextBlock Text="{e:EngineLang VidRange_Start}" Style="{StaticResource Label}"/>
+                        <TextBox x:Name="StartMeters" AutomationProperties.Name="{e:EngineLang VidRange_Start}"/>
+                        <TextBlock Text="{e:EngineLang VidRange_Coarse}" Style="{StaticResource Label}"/>
+                        <TextBox x:Name="Coarse" AutomationProperties.Name="{e:EngineLang VidRange_Coarse}"/>
+                        <TextBlock Text="{e:EngineLang Focus_Edit_Evaluation}" Style="{StaticResource Label}"/>
+                        <ComboBox x:Name="Evaluation" MinHeight="30" AutomationProperties.Name="{e:EngineLang Focus_Edit_Evaluation}"/>
+                        <TextBlock Text="{e:EngineLang Focus_Edit_FitTolerance}" Style="{StaticResource Label}" ToolTip="{e:EngineLang Focus_Edit_FitToleranceHint}"/>
+                        <TextBox x:Name="Tolerance" AutomationProperties.Name="{e:EngineLang Focus_Edit_FitTolerance}"/>
+                    </StackPanel>
+                    <StackPanel Grid.Column="2">
+                        <TextBlock Text="{e:EngineLang VidRange_End}" Style="{StaticResource Label}"/>
+                        <TextBox x:Name="EndMeters" AutomationProperties.Name="{e:EngineLang VidRange_End}"/>
+                        <TextBlock Text="{e:EngineLang VidRange_Fine}" Style="{StaticResource Label}"/>
+                        <TextBox x:Name="Fine" AutomationProperties.Name="{e:EngineLang VidRange_Fine}"/>
+                        <TextBlock Text="{e:EngineLang Focus_Edit_Score}" Style="{StaticResource Label}"/>
+                        <TextBox x:Name="Score" AutomationProperties.Name="{e:EngineLang Focus_Edit_Score}"/>
+                        <TextBlock Text="{e:EngineLang Focus_Edit_Timeout}" Style="{StaticResource Label}"/>
+                        <TextBox x:Name="TimeoutSeconds" AutomationProperties.Name="{e:EngineLang Focus_Edit_Timeout}"/>
+                    </StackPanel>
+                </Grid>
+                <Border Padding="12,10" CornerRadius="5" Margin="0,16,0,0">
+                    <Border.Background><SolidColorBrush Color="{DynamicResource CV.Color.Accent.Primary}" Opacity="0.09"/></Border.Background>
+                    <StackPanel>
+                        <TextBlock Text="{e:EngineLang VidRange_Preview}" FontWeight="SemiBold"/>
+                        <TextBlock x:Name="Status" TextWrapping="Wrap" Margin="0,5,0,0" AutomationProperties.LiveSetting="Polite"/>
+                    </StackPanel>
+                </Border>
+                <TextBlock Text="{e:EngineLang VidRange_Hint}" TextWrapping="Wrap" Margin="0,10,0,0"/>
+            </StackPanel>
+        </ScrollViewer>
+    </DockPanel>
+</Window>

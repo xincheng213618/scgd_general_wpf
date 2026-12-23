@@ -6885,6 +6885,28 @@
   <data name="CameraPanel_VidMoveHint" xml:space="preserve"><value>輸入帶正負號的 VID 毫米值，在設定的馬達移動區間內依映射換算並移動馬達。</value></data>
   <data name="CameraPanel_VidMoveInvalid" xml:space="preserve"><value>請輸入有效的 VID 毫米值。</value></data>
   <data name="CameraPanel_VidMoveDisabled" xml:space="preserve"><value>請先啟用 VID 並設定映射檔案。</value></data>
+  <data name="VidRange_Title" xml:space="preserve"><value>VID 區間自動聚焦</value></data>
+  <data name="VidRange_Settings" xml:space="preserve"><value>VID 區間自動聚焦設定</value></data>
+  <data name="VidRange_Hint" xml:space="preserve"><value>僅供目前相機手動試測。正負端點跨越無窮遠，0 m 無效。曝光和增益沿用目前面板值。</value></data>
+  <data name="VidRange_Strategy" xml:space="preserve"><value>VID 掃描方式</value></data>
+  <data name="VidRange_Standard" xml:space="preserve"><value>標準掃描</value></data>
+  <data name="VidRange_Fast" xml:space="preserve"><value>快速掃描</value></data>
+  <data name="VidRange_StandardRule" xml:space="preserve"><value>粗掃涵蓋兩端，峰值附近完整細掃。條件滿足時做五點二次擬合並實拍複測。</value></data>
+  <data name="VidRange_FastRule" xml:space="preserve"><value>細掃先隔點取樣，再補齊峰值附近五點擬合並實拍複測。邊界峰或疑似多峰時補掃。</value></data>
+  <data name="VidRange_Start" xml:space="preserve"><value>VID 端點一（m）</value></data>
+  <data name="VidRange_End" xml:space="preserve"><value>VID 端點二（m）</value></data>
+  <data name="VidRange_Coarse" xml:space="preserve"><value>粗掃間隔（D）</value></data>
+  <data name="VidRange_Fine" xml:space="preserve"><value>細掃間隔（D）</value></data>
+  <data name="VidRange_Preview" xml:space="preserve"><value>目前相機標定換算</value></data>
+  <data name="VidRange_PreviewText" xml:space="preserve"><value>{0:+0.###;-0.###;0} D 至 {1:+0.###;-0.###;0} D　·　粗掃 {5} 點&#xA;電機位置 {2} → {3}　·　跨度 {4} 脈衝</value></data>
+  <data name="VidRange_InvalidEndpoints" xml:space="preserve"><value>請填寫兩個不同的非零 VID 端點。</value></data>
+  <data name="VidRange_InvalidSteps" xml:space="preserve"><value>粗掃間隔必須大於細掃間隔，兩者均須為正數。</value></data>
+  <data name="VidRange_InvalidSettings" xml:space="preserve"><value>請核對評價方式、非負評價值下限和正數逾時。</value></data>
+  <data name="VidRange_InvalidNumber" xml:space="preserve"><value>請填寫有效數字。</value></data>
+  <data name="VidRange_Unreachable" xml:space="preserve"><value>VID 端點 {0} m 在電機行程 [{1}, {2}] 內不可達，請檢查標定和區間。</value></data>
+  <data name="VidRange_InvalidMapping" xml:space="preserve"><value>此區間無法唯一、單調地換算為至少 5 個有效電機位置，請核對標定分段和端點。</value></data>
+  <data name="VidRange_TooMany" xml:space="preserve"><value>規劃取樣點過多，請增大掃描間隔或縮小 VID 區間。</value></data>
+  <data name="VidRange_Changed" xml:space="preserve"><value>電機行程或 VID 標定已更改，請重連相機後重試。</value></data>
   <data name="CameraPanel_VidMoveUnreachable" xml:space="preserve"><value>目標 VID 在設定的馬達移動區間 {0}–{1} 內沒有可達位置。</value></data>
   <data name="CameraPanel_MotorMoveCaptureFailed" xml:space="preserve"><value>馬達已到位置 {0}，取圖失敗：{1}</value></data>
   <data name="CameraPanel_AutoExposureND" xml:space="preserve"><value>自曝 ND</value></data>

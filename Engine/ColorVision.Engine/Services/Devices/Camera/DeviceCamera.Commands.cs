@@ -310,7 +310,19 @@ namespace ColorVision.Engine.Services.Devices.Camera
             return StartLocalAutoFocus(settings, stop, captureEvidence, $"Template Name={template.Name} Id={template.Id}");
         }
 
-        private MsgRecord StartLocalAutoFocus(LocalAutoFocusSettings settings, CancellationToken stop, bool captureEvidence, string source, bool panelResult = false)
+        internal MsgRecord RunPanelVidRangeFocus(CancellationToken stop)
+        {
+            VidRangeFocusPlan plan;
+            try
+            {
+                var motor = LocalMotorSettings.FromConfig(PhyCamera?.Config.MotorConfig ?? Config.MotorConfig);
+                plan = VidRangeFocusPlan.Create(DisplayConfig.VidRangeFocus, motor);
+            }
+            catch (Exception ex) { return RunLocalCommand("AutoFocus", () => throw ex); }
+            return StartLocalAutoFocus(plan, stop, captureEvidence: false, "Source=PanelVidRange", panelResult: true);
+        }
+
+        private MsgRecord StartLocalAutoFocus(LocalFocusSettings settings, CancellationToken stop, bool captureEvidence, string source, bool panelResult = false)
         {
             float exposure = (float)(Config.CameraMode == CameraMode.CV_MODE ? DisplayConfig.ExpTimeR : DisplayConfig.ExpTime);
             float gain = DisplayConfig.Gain;
@@ -370,11 +382,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         internal bool HasVisibleCameraView => _view is { IsVisible: true, Current: ViewCamera };
 
-        internal LocalAutoFocusResult ExecuteLocalAutoFocus(LocalAutoFocusSettings settings, float exposure, float gain,
+        internal LocalAutoFocusResult ExecuteLocalAutoFocus(LocalFocusSettings settings, float exposure, float gain,
             CancellationToken stop = default, bool showProgress = false, List<KeyValuePair<int, double>>? evidenceSamples = null,
             bool previewBestPosition = false)
         {
-            settings = settings.WithCameraPreferences(DisplayConfig);
+            if (settings is LocalAutoFocusSettings legacy) settings = legacy.WithCameraPreferences(DisplayConfig);
             // Preview delivery coalesces frames. Tag the whole ROI run, not just its first callback.
             Guid? focusRoiSession = settings.UseHardwareFocusRoiTest ? Guid.NewGuid() : null;
             Action<LocalAutoFocusFrame>? preview = showProgress ? source =>
