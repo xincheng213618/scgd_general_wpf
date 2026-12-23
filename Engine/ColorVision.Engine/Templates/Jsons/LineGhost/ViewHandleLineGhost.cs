@@ -57,7 +57,7 @@ public sealed class ViewHandleLineGhost : IResultHandleBase
 {
     private sealed record PointView(LineGhostMeasurement Measurement, LineGhostPoint Position) : IViewResult;
 
-    public override string Name => "五点重影间距";
+    public override string Name => "五点重影检测（线图）";
     public override List<ViewResultAlgType> CanHandle { get; } = [ViewResultAlgType.Ghost];
     public override bool CanHandle1(ViewResultAlg result) => base.CanHandle1(result) && result.Version == LineGhostHistory.Version;
 

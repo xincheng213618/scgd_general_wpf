@@ -13,16 +13,15 @@ using ST.Library.UI.NodeEditor;
 using System;
 using System.ComponentModel;
 using System.Diagnostics;
-using System.IO;
 using System.Linq;
 using System.Windows;
 
 namespace ColorVision.Engine.FlowProcessing.Nodes;
 
-[STNode("Flow_LocalAlgorithms", "五点重影间距", CategoryOrder = 9910, NodeOrder = 84)]
-[FlowEngineLib.FlowNodeDocumentation("方块、圆点仅定位。测量五条线与各自最亮同向重影的质心间距。",
+[STNode("Flow_LocalAlgorithms", "五点重影检测（线图）", CategoryOrder = 9910, NodeOrder = 84)]
+[FlowEngineLib.FlowNodeDocumentation("方块、圆点仅定位。分离时测质心间距，重叠时增强并拟合线条。",
     Usage = "横线、竖线各用一个取图步骤。搜索区域须覆盖全部五点及检测框，ARVRPro 解析需要保存结果。",
-    Processing = "左上、右上、中心、左下、右下依次输出。竖线测 X，横线测 Y，单条稳定线记 0 px。",
+    Processing = "优先使用已校正或可从 RAW 恢复的亮度 Y。无校正时取灰度或彩色图的 G 通道，解码指数固定为 1。左上、右上、中心、左下、右下依次输出。竖线测 X 方向间距，横线测 Y 方向间距。0 px 表示未分辨出稳定副线。",
     Notes = "单位为原图像素，检测框宽高设为 0 时按线长估计。缺点、截断或不稳定时失败。")]
 public sealed class LocalLineGhostNode : LocalFlowNodeBase
 {
@@ -30,7 +29,7 @@ public sealed class LocalLineGhostNode : LocalFlowNodeBase
     private readonly LineGhostParameters parameters = new();
     private Int32Rect searchRegion;
 
-    public LocalLineGhostNode() : base("五点重影间距", "LocalLineGhost", "Ghost") { }
+    public LocalLineGhostNode() : base("五点重影检测（线图）", "LocalLineGhost", "Ghost") { }
 
     [Category("图案"), STNodeProperty("搜索区域", "包含五个检测框的原图矩形，0,0,0,0 使用全图。", true, DescriptorType = typeof(Int32RectNodePropertyDescriptor))]
     public Int32Rect SearchRegion { get => searchRegion; set { searchRegion = value; OnPropertyChanged(); } }
@@ -41,24 +40,23 @@ public sealed class LocalLineGhostNode : LocalFlowNodeBase
     [Category("图案"), STNodeProperty("检测框高度 (px)", "每个测点的检测高度，0 自动，手动至少 9 px。", true)]
     public int BoxHeight { get => parameters.BoxHeight; set { parameters.BoxHeight = value; OnPropertyChanged(); } }
 
-    [Category("测量"), STNodeProperty("最小原像对比度", "原像相对背景的最小跨度，以满量程为 1。", true)]
+    [Category("测量"), STNodeProperty("最小原像对比度", "原像与背景的最小差值。校正 Y 按搜索区峰值与背景的差值取比例，未校正图按满量程取比例。", true)]
     public double MinimumContrast { get => parameters.MinimumContrast; set { parameters.MinimumContrast = value; OnPropertyChanged(); } }
 
     [Browsable(false), STNodeProperty("副峰最小突出度比例", "仅保留旧流程配置，测量时不按主副峰亮度比例筛选。", false, true)]
     public double MinimumProminence { get => parameters.MinimumProminence; set { parameters.MinimumProminence = value; OnPropertyChanged(); } }
 
-    [Category("测量"), STNodeProperty("测量通道", "灰度图取唯一通道，彩色图 B=0、G=1、R=2。", true)]
-    public int Channel { get => parameters.Channel; set { parameters.Channel = value; OnPropertyChanged(); } }
+    [Browsable(false), STNodeProperty("测量通道", "兼容旧流程。无校正的彩色图固定取 G。", false, true)]
+    public int Channel { get => parameters.Channel; set { } }
 
-    [Category("测量"), STNodeProperty("输入解码指数", "线性原图用 1。", true)]
-    public double DecodeExponent { get => parameters.DecodeExponent; set { parameters.DecodeExponent = value; OnPropertyChanged(); } }
+    [Browsable(false), STNodeProperty("输入解码指数", "兼容旧流程。解码指数固定为 1。", false, true)]
+    public double DecodeExponent { get => parameters.DecodeExponent; set { } }
 
     protected override string GetCompactSummaryValue() => BoxWidth == 0 && BoxHeight == 0 ? "五点 · 自动框" : $"五点 · {BoxWidth}×{BoxHeight}";
 
     protected override object CaptureExecutionParameters(CVStartCFC action) => new Settings(new()
     {
-        BoxWidth = BoxWidth, BoxHeight = BoxHeight, MinimumContrast = MinimumContrast,
-        Channel = Channel, DecodeExponent = DecodeExponent
+        BoxWidth = BoxWidth, BoxHeight = BoxHeight, MinimumContrast = MinimumContrast
     }, SearchRegion);
 
     protected override string BuildRunPayload(CVStartCFC action) =>
@@ -74,21 +72,19 @@ public sealed class LocalLineGhostNode : LocalFlowNodeBase
         {
             if (frame == null)
             {
-                var path = ResolveRawImageFile(endpoint, sourceId, resultType) ?? throw new FileNotFoundException("找不到可测量五点重影的原图。");
+                string path = ResolveLuminanceOrRawImageFile(action, endpoint, sourceId, resultType);
                 ownedFrame = LocalFrameFileService.Load(path);
                 ownedFrame.MasterId = sourceId;
                 frame = ownedFrame;
             }
 
             using var lease = frame.Acquire();
-            if (!lease.HasRaw || lease.IsBufferFlipFailed(LocalFrameBufferKind.CvRaw))
-                throw new InvalidOperationException("五点重影测量需要方向变换正常的 RAW 原图。");
             var roi = LocalFindLuminousAreaNode.ResolveRoi(settings.SearchRegion, lease.Metadata.Width, lease.Metadata.Height);
             RectangleAlgorithmRoi? rectangle = roi.Width == 0 ? null : new(roi.X, roi.Y, roi.Width, roi.Height);
             var invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.LineGhost, settings.Parameters, rectangle);
             var timer = Stopwatch.StartNew();
             var token = action.RuntimeResources.StopToken;
-            using var result = LocalFlowImageAlgorithmAdapter.ExecuteRawAsync(lease, invocation, cancellationToken: token).AsTask().GetAwaiter().GetResult();
+            using var result = LocalFlowImageAlgorithmAdapter.ExecuteLuminanceOrRawAsync(lease, invocation, cancellationToken: token).AsTask().GetAwaiter().GetResult();
             token.ThrowIfCancellationRequested();
             if (result.Status != AlgorithmResultStatus.Succeeded)
                 throw new InvalidOperationException(string.Join("；", result.Failures.Select(f => f.Message)));

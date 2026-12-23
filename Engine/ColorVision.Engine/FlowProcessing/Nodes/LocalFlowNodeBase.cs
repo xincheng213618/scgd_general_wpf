@@ -288,6 +288,17 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             return false;
         }
 
+        // A persisted camera/calibration result puts its CIE file first. The light-area result
+        // instead stores the image used for detection, which can also be a calibrated image.
+        private protected string ResolveLuminanceOrRawImageFile(CVStartCFC action, MySqlConnectedEndpoint? endpoint, int sourceId, int resultType)
+        {
+            string? path = resultType == (int)ViewResultAlgType.FindLightArea && endpoint != null && sourceId > 0
+                ? ReadLightAreaImageFile(endpoint, sourceId)
+                : ResolveInputImageFilePath(action, 0, endpoint);
+            if (!File.Exists(path)) throw new FileNotFoundException("找不到原图，请连接相机取图、校正、寻找发光区或加载图片节点。", path);
+            return path;
+        }
+
         // RAW measurements must prefer the original frame over a CIE result or display preview.
         private protected static string? ResolveRawImageFile(MySqlConnectedEndpoint? endpoint, int sourceId, int resultType)
         {
@@ -301,15 +312,21 @@ namespace ColorVision.Engine.FlowProcessing.Nodes
             }
             if (resultType == (int)ViewResultAlgType.FindLightArea)
             {
-                using var db = endpoint.CreateDbClient();
-                var lightArea = db.Queryable<AlgResultMasterModel>().InSingle(sourceId)
-                    ?? throw new InvalidOperationException($"找不到上游发光区记录 {sourceId}。");
-                return IsReadable(lightArea.ImgFile) ? lightArea.ImgFile : null;
+                string? path = ReadLightAreaImageFile(endpoint, sourceId);
+                return IsReadable(path) ? path : null;
             }
             throw new InvalidOperationException(missing);
 
             static bool IsReadable(string? path) => !string.IsNullOrWhiteSpace(path) && File.Exists(path)
                 && !string.Equals(Path.GetExtension(path), ".cvcie", StringComparison.OrdinalIgnoreCase);
+        }
+
+        private static string? ReadLightAreaImageFile(MySqlConnectedEndpoint endpoint, int sourceId)
+        {
+            using var db = endpoint.CreateDbClient();
+            var lightArea = db.Queryable<AlgResultMasterModel>().InSingle(sourceId)
+                ?? throw new InvalidOperationException($"找不到上游发光区记录 {sourceId}。");
+            return lightArea.ImgFile;
         }
 
         private static int ReadActionInt(CVStartCFC action, string key)

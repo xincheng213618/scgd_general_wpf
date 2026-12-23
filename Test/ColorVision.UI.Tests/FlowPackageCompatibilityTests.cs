@@ -1,5 +1,6 @@
 using ColorVision.Database;
 using ColorVision.Engine;
+using ColorVision.Engine.FlowProcessing.Nodes;
 using ColorVision.Engine.Templates;
 using ColorVision.Engine.Templates.Flow;
 using ColorVision.Engine.Templates.POI;
@@ -221,6 +222,19 @@ public class FlowPackageCompatibilityTests
             Assert.Equal(original, replacementResult);
         });
     }
+
+    [Fact]
+    public void TrailingWidthRegionAndLayoutTravelAsSeparatePoiReferences() => StaTest.Run(() =>
+    {
+        using var editor = new STNodeEditor();
+        var node = new LocalTrailingWidthNode { SearchRegionPoiTemplate = "Area-A", PoiTemplateName = "Points-A" };
+        node.Create();
+        editor.Nodes.Add(node);
+        byte[] data = editor.GetCanvasData();
+        Assert.True(FlowPackageHelper.ExtractTemplateNames(data).SetEquals(["Area-A", "Points-A"]));
+        byte[] renamed = FlowPackageHelper.ReplaceTemplateNames(data, new() { ["Area-A"] = "Area-B" });
+        Assert.True(FlowPackageHelper.ExtractTemplateNames(renamed).SetEquals(["Area-B", "Points-A"]));
+    });
 
     [Fact]
     public void TemplateExtractionCoversCurrentReferencePropertyNames()

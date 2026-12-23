@@ -116,6 +116,7 @@ namespace ColorVision.Engine.Templates.Flow
             "SubPixelTemplateName",
             "OutputTempName",
             "PoiTemplateName",
+            "SearchRegionPoiTemplate",
         };
 
         /// <summary>
