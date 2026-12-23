@@ -16,7 +16,7 @@ namespace ProjectARVRPro.Process.Ghost;
 
 public sealed class TrailingWidthRecipeConfig : ViewModelBase, IRecipeConfig
 {
-    [DisplayName("拖尾宽度上限 (px)"), Description("每点取左右较大值，仅整体 Max 参与判定。上限为 0 时仅测量，填写正数后 Max 须严格小于上限。")]
+    [DisplayName("拖尾宽度上限 (px)"), Description("每点取左、右、上、下四边最大值，仅整体 Max 参与判定。上限为 0 时仅测量，填写正数后 Max 须严格小于上限。")]
     public double UpperLimitPx { get => upperLimitPx; set { upperLimitPx = value; OnPropertyChanged(); } }
     private double upperLimitPx;
 }
@@ -45,20 +45,23 @@ public sealed class TrailingWidthProcess : ProcessWithRecipeBase<TrailingWidthPr
             if (ctx.Batch == null || ctx.Batch.Id <= 0) throw new InvalidDataException("缺少当前流程批次。");
             var masters = ctx.ReadMasterResults().Where(m => m.BatchId == ctx.Batch.Id && m.ImgFileType == ViewResultAlgType.TrailingWidth).ToArray();
             if (masters.Length != 1 || masters[0].Id <= 0 || masters[0].ResultCode != 0 || masters[0].version != TrailingWidthHistory.Version)
-                throw new InvalidDataException("当前批次须有唯一的有效拖尾结果，请检查方块拖尾节点和流程入库状态。");
+                throw new InvalidDataException("当前批次须有唯一的四方向拖尾结果，请检查宿主版本、方块拖尾节点和流程入库状态。");
             var master = masters[0];
             var measurement = TrailingWidthHistory.Read(ctx.ReadDetails(DeatilCommonDao.Instance, master.Id), master.Id);
             var items = new ObservableCollection<ObjectiveTestItem>();
-            int max = 0;
+            var maximum = Item("MaxTrailingWidth", measurement.Blocks.Max(b => b.MaxPx!.Value), limit);
+            items.Add(maximum);
             foreach (var block in measurement.Blocks)
             {
-                int left = block.LeftPx!.Value, right = block.RightPx!.Value;
-                max = Math.Max(max, Math.Max(left, right));
-                items.Add(Item($"P{block.Point}_L", left));
-                items.Add(Item($"P{block.Point}_R", right));
+                items.Add(Item($"P{block.Point}_L", block.LeftPx!.Value));
+                items.Add(Item($"P{block.Point}_R", block.RightPx!.Value));
             }
-            var maximum = Item("MaxTrailingWidth", max, limit);
-            items.Insert(0, maximum);
+            // Keep the existing Max and L/R rows in their original export order.
+            foreach (var block in measurement.Blocks)
+            {
+                items.Add(Item($"P{block.Point}_T", block.TopPx!.Value));
+                items.Add(Item($"P{block.Point}_B", block.BottomPx!.Value));
+            }
             ctx.Result.FileName = master.ImgFile;
             ctx.Result.ImageWidth = measurement.ImageWidth;
             ctx.Result.ImageHeight = measurement.ImageHeight;
@@ -130,10 +133,12 @@ public sealed class TrailingWidthProcess : ProcessWithRecipeBase<TrailingWidthPr
         string status = max.UpLimit > 0 ? $"要求 < {max.UpLimit:G} px  {(max.TestResult ? "PASS" : "FAIL")}" : "仅测量";
         var lines = new List<string> { $"方块拖尾宽度  Max {max.TestValue} px  {status}" };
         foreach (var row in measurement.Blocks.Chunk(measurement.Columns))
-            lines.Add(string.Join("    ", row.Select(b => $"P{b.Point} {Math.Max(b.LeftPx!.Value, b.RightPx!.Value),3} px")));
+            lines.Add(string.Join("    ", row.Select(b => $"P{b.Point} {b.MaxPx,3} px")));
         AppendPlainText(paragraph, string.Join(Environment.NewLine, lines), foreground, fontSize);
 
-        var caption = new Run("展开左右明细");
+        bool fourEdges = measurement.Blocks[0].SampleWidth.HasValue;
+        string detailName = fourEdges ? "四方向明细" : "左右明细";
+        var caption = new Run("展开" + detailName);
         var toggle = new Hyperlink(caption) { Foreground = foreground, FontSize = fontSize };
         var details = new Span { Foreground = foreground, FontSize = fontSize };
         toggle.Click += (_, _) =>
@@ -141,15 +146,17 @@ public sealed class TrailingWidthProcess : ProcessWithRecipeBase<TrailingWidthPr
             if (details.Inlines.Count > 0)
             {
                 details.Inlines.Clear();
-                caption.Text = "展开左右明细";
+                caption.Text = "展开" + detailName;
                 return;
             }
             foreach (var block in measurement.Blocks)
             {
                 details.Inlines.Add(new LineBreak());
-                details.Inlines.Add(new Run($"P{block.Point}  左 {block.LeftPx,3} px  右 {block.RightPx,3} px"));
+                string values = $"P{block.Point}  左 {block.LeftPx,3} px  右 {block.RightPx,3} px";
+                if (fourEdges) values += $"  上 {block.TopPx,3} px  下 {block.BottomPx,3} px";
+                details.Inlines.Add(new Run(values));
             }
-            caption.Text = "收起左右明细";
+            caption.Text = "收起" + detailName;
         };
         paragraph.Inlines.Add(new LineBreak());
         paragraph.Inlines.Add(toggle);

@@ -311,7 +311,7 @@ AOI 使用本地 Flow 的「外部切图」节点（右键添加节点 → Proje
 | White 51 | `FieldOfViewTestResults["W51"]` | `W51TestResult` |
 | 视场角 | `FieldOfViewTestResults["White"]` | `W51TestResult` |
 | 黑画面 | `BlackTestResults["Black"]` | `BlackTestResult` |
-| 五点重影间距 | `LineGhostTestResults["LineGhostV"]`（竖线测 X）、`LineGhostTestResults["LineGhostH"]`（横线测 Y） | 无 |
+| 五点重影检测（线图） | `LineGhostTestResults["LineGhostV"]`（竖线测 X）、`LineGhostTestResults["LineGhostH"]`（横线测 Y） | 无 |
 | 畸变 | `DistortionTestResults["Distortion"]` | `DistortionTestResult` |
 | 光学中心 | `OpticCenterTestResults["Optical_Center"]` | `OpticCenterTestResult` |
 | 亮色度 | `LuminanceChromaticityTestResults["White"]` | `W255TestResult` |
@@ -319,7 +319,7 @@ AOI 使用本地 Flow 的「外部切图」节点（右键添加节点 → Proje
 
 White 51 和视场角均以默认 Key 执行时，字典保留两份结果，兼容字段取后写入的一份。White 51 显式配置为 `White` 也会更新兼容字段。其他自定义画面从字典读取。黑场每项包含 `PoixyuvDatas` 和可空的 `FOFOContrast`，未测得对比度时不能按零处理。没有黑场结果时可省略 `BlackTestResults`。
 
-五点重影只写 `LineGhostTestResults[Key]`。自定义 Key 不追加方向后缀，横竖两步应使用不同的 Key。`P1`～`P5` 依次为左上、右上、中心、左下、右下。先检查 `MeasurementUnavailable`，为真时按缺测处理。有效的 `Value` 为原像与最亮有效同向重影的亮度质心间距（px），重叠记 0。定位标记不参与测量。
+五点重影只写 `LineGhostTestResults[Key]`。自定义 Key 不追加方向后缀，横竖两步应使用不同的 Key。`P1`～`P5` 依次为左上、右上、中心、左下、右下。先检查 `MeasurementUnavailable`，为真时按缺测处理。有效的 `Value` 为主、副线间距（相机原图 px）。独立峰按亮度质心测量，部分重叠时可用增强后的拟合线测量。0 表示未分辨出稳定副线。定位标记不参与测量。
 
 启用光机标定时，`Data.OpticalCalibration` 保存本轮 `Id`、`Name`、`Version`、光通量 `FluxLumens`、均匀性比例 `Uniformity` 和 P1～P9 的 `Points`（H、V、Average）。只标定光通量或均匀性时点表为空。W255 和按 Key 亮色度新增可选 `WaveguideEfficiency`（nit/lm）和 `WaveguideUniformity`（比例），沿用原项目的显示单位规则。Legacy 回包不扩展。
 

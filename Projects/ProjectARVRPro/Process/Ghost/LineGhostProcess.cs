@@ -75,7 +75,7 @@ public sealed class LineGhostProcess : ProcessWithRecipeBase<LineGhostProcessCon
         }
         catch (Exception error)
         {
-            ctx.Log.Error("五点重影间距解析失败", error);
+            ctx.Log.Error("五点重影检测（线图）解析失败", error);
             return Fail(ctx, error.Message);
         }
     }
@@ -134,7 +134,7 @@ public sealed class LineGhostProcess : ProcessWithRecipeBase<LineGhostProcessCon
         if (ReadSaved(ctx.Result) is not { } saved) return;
         if (saved.Error != null || saved.Measurement is not { } measurement)
         {
-            AppendPlainText(paragraph, $"五点重影间距  {saved.Error ?? "数据不完整"}", foreground, fontSize);
+            AppendPlainText(paragraph, $"五点重影检测（线图）  {saved.Error ?? "数据不完整"}", foreground, fontSize);
             return;
         }
         string direction = measurement.Direction == LineGhostDirection.Vertical ? "竖线图 · 水平间距 X" : "横线图 · 垂直间距 Y";

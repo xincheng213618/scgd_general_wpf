@@ -142,6 +142,8 @@ internal static class ProcessReferenceImage
                                     {
                                         Line(amber, x + s * 19, y - 10, x + s * 19, y + 10);
                                         Line(ink, x + s * 13, y - 10, x + s * 13, y + 10);
+                                        Line(amber, x - 10, y + s * 19, x + 10, y + s * 19);
+                                        Line(ink, x - 10, y + s * 13, x + 10, y + s * 13);
                                     }
                             }
                         }
