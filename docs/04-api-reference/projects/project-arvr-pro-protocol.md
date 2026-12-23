@@ -323,6 +323,8 @@ White 51 和视场角均以默认 Key 执行时，字典保留两份结果，兼
 
 启用光机标定时，`Data.OpticalCalibration` 保存本轮 `Id`、`Name`、`Version`、光通量 `FluxLumens`、均匀性比例 `Uniformity` 和 P1～P9 的 `Points`（H、V、Average）。只标定光通量或均匀性时点表为空。W255 和按 Key 亮色度新增可选 `WaveguideEfficiency`（nit/lm）和 `WaveguideUniformity`（比例），沿用原项目的显示单位规则。Legacy 回包不扩展。
 
+分图 048 保留 `DynamicTestResults` 的逐点判定。`Data.Mtf048.H` 与 `V` 各带 `OutputKey`、九项 `Module`、`Waveguide` 和两个最小值 `ModuleMin`、`WaveguideMin`。最小值含 `Point` 和 `Value`。无基准的波导值为 null，基准不全不报对应的波导最小值。仅同轮单组 H、V 且输出 Key 不同时，`Data.Mtf048` 下的最小值汇总两方向。完整标定时标准 CSV 增加扣除前后数值、最小值和点号。
+
 畸变和光学中心的 Key 为空、缺省或仅大小写与默认名不同时，统一为表中默认名，同时写入字典和旧字段。自定义画面只写入 `DistortionTestResults[Key]` 或 `OpticCenterTestResults[Key]`，包括光学中心（回包）和 FOV + 十字中的十字分支。对接端应从这两个字典读取，`DynamicTestResults[Key]` 仅用于兼容历史几何结果或其他动态测量。无结果时省略相应字典。
 
 十字中心有效时，光学中心结果增加 `OptCenterX`、`OptCenterY`，单位 px，零值有效。缺测时省略两项，不采用 `ImageCenter` 或双目融合数据补值。LUX 三轴回包不含像素坐标。Legacy 扁平模式仍只取默认画面的 `HorizontalTVDistortion`、`VerticalTVDistortion`、`FlowDistortionTestReslut`、`XTilt`、`YTilt`、`Rotation` 和 `FlowOpticCenterTestReslut`。

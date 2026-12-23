@@ -2,6 +2,7 @@ using ColorVision.Common.MVVM;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Black;
 using ProjectARVRPro.Process.Calibration;
+using ProjectARVRPro.Process.MTF.MTF048;
 using ProjectARVRPro.Process.Chessboard;
 using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.Demura;
@@ -44,6 +45,10 @@ namespace ProjectARVRPro
         [DisplayName("光机标定")]
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public OpticalCalibration? OpticalCalibration { get; init; }
+
+        [DisplayName("MTF 048 H/V")]
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public Mtf048Result? Mtf048 { get; set; }
 
         [DisplayName("W51")]
         public W51TestResult W51TestResult { get; set; }

@@ -89,6 +89,9 @@ namespace ProjectARVRPro
             }
 
             CollectDynamicItems(result.DynamicTestResults, addMetric);
+            if (result.Mtf048 != null)
+                foreach (var row in result.Mtf048.GetRows())
+                    addMetric(row.TestScreen, row.TestItem, row.MetricValue);
             CollectKeyedObjects(result.DynamicMTFHV058TestResults, addMetric);
             if (result.MTFHV0478_5TestResults != null)
                 foreach (var (screen, mtf) in result.MTFHV0478_5TestResults)
@@ -127,7 +130,9 @@ namespace ProjectARVRPro
 
         private static bool IsSeparatelyCollectedProperty(string propertyName)
         {
-            return propertyName == nameof(ObjectiveTestResult.DynamicTestResults) ||
+            return propertyName == nameof(ObjectiveTestResult.OpticalCalibration) ||
+                   propertyName == nameof(ObjectiveTestResult.Mtf048) ||
+                   propertyName == nameof(ObjectiveTestResult.DynamicTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.DemuraTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.DynamicPoixyuvDatas) ||
                    propertyName == nameof(ObjectiveTestResult.DynamicScreenDefectResults) ||

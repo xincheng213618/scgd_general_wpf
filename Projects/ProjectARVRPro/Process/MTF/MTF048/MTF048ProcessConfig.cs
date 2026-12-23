@@ -50,7 +50,7 @@ public sealed class MTF048RecipeConfig : ViewModelBase, IRecipeConfig
 
 public sealed class MTF048ProcessConfig : ProcessConfigBase<MTF048RecipeConfig>
 {
-    [Category("解析配置"), DisplayName("输出 Key"), Description("留空时横条纹用 MTFH，竖条纹用 MTFV。不同画面请使用不同的 Key。")]
+    [Category("解析配置"), DisplayName("输出 Key"), Description("留空时竖条纹测水平用 MTFH，横条纹测垂直用 MTFV。不同画面请使用不同的 Key。")]
     public string OutputKey { get; set => SetProperty(ref field, value); } = "";
 
     [Category("解析配置"), DisplayName("MTF 结果名称"), Description("同批次有多个 MTF 2.0 节点时，填写本方向节点的结果名称。")]
@@ -59,7 +59,7 @@ public sealed class MTF048ProcessConfig : ProcessConfigBase<MTF048RecipeConfig>
     [Category("解析配置"), DisplayName("算法原值单位")]
     public MtfScale InputScale { get; set => SetProperty(ref field, value); }
 
-    private const string ReferenceHelp = "填写光机 MTF 比例（大于 0 且不超过 1）。先按该点 K/B 修正模组 MTF。填写后再除以光机基准，留空直接输出修正后的模组值。";
+    private const string ReferenceHelp = "流程组光机标定包含 MTF 时优先使用该方向九点基准。否则按本项比例（大于 0 且不超过 1）扣除光机，留空直接输出 K/B 修正后的模组值。";
 
     [Category("光机基准（比例，选填）"), DisplayName("1 · 0F 中心"), Description(ReferenceHelp)]
     public double? Reference1 { get; set => SetProperty(ref field, value); }

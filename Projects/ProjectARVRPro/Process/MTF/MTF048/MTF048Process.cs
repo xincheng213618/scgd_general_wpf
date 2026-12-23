@@ -17,9 +17,28 @@ public sealed class MTFV048Process() : MTF048Process("MTFV");
 public abstract class MTF048Process(string axis) : ProcessWithRecipeBase<MTF048ProcessConfig, MTF048RecipeConfig>
 {
     private sealed record Point(MTFItem Source, double Module, double? Reference);
-    private sealed record Snapshot(string OutputKey, Point[] Points, ObservableCollection<ObjectiveTestItem> Items);
+    private sealed record Snapshot(string OutputKey, Point[] Points, ObservableCollection<ObjectiveTestItem> Items)
+    {
+        public Mtf048Result? Summary { get; set; }
+
+        public Mtf048AxisResult MeasureAxis()
+        {
+            double[] module = Points.Select(p => p.Module).ToArray();
+            double?[] waveguide = Points.Select((p, i) => p.Reference.HasValue ? (double?)Items[i].Value : null).ToArray();
+            int lowest = Array.IndexOf(module, module.Min());
+            var moduleMin = new Mtf048Minimum(Items[lowest].Name, module[lowest]);
+            Mtf048Minimum? waveguideMin = null;
+            if (waveguide.All(v => v.HasValue))
+            {
+                var lowestPoint = Items.MinBy(item => item.Value)!;
+                waveguideMin = new(lowestPoint.Name, lowestPoint.Value);
+            }
+            return new(OutputKey, module, waveguide, moduleMin, waveguideMin);
+        }
+    }
 
     private string OutputKey => KeyedTestResultDictionary.NormalizeKey(Config.OutputKey, axis);
+    private bool Horizontal => axis == "MTFH";
 
     public override Task<bool> Execute(IProcessExecutionContext ctx)
     {
@@ -44,11 +63,16 @@ public abstract class MTF048Process(string axis) : ProcessWithRecipeBase<MTF048P
             var input = new MTFProcessConfig { InputScale = Config.InputScale, RecipeScale = MtfScale.Ratio };
             var correction = new MtfRecipeCorrection(master, ctx.Log, input);
             var points = Config.GetPoints();
+            var calibration = ctx.ObjectiveTestResult.OpticalCalibration;
+            if (calibration?.GetError() is { } errorMessage)
+                throw new InvalidDataException(errorMessage);
             var saved = new Snapshot(OutputKey, new Point[points.Length], []);
             var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < points.Length; i++)
             {
                 var (key, reference, recipe) = points[i];
+                if (calibration?.Points is { Count: 9 } shared)
+                    reference = Horizontal ? shared[i].H : shared[i].V;
                 string name = $"{axis}{i + 1}";
                 if (string.IsNullOrWhiteSpace(key) || !keys.Add(key.Trim()))
                     throw new InvalidDataException($"{name} 解析点名为空或重复。");
@@ -73,9 +97,14 @@ public abstract class MTF048Process(string axis) : ProcessWithRecipeBase<MTF048P
                 });
             }
 
+            var objective = ctx.ObjectiveTestResult;
+            var summary = (objective.Mtf048 ?? new Mtf048Result()).WithAxis(Horizontal, saved.OutputKey, saved.MeasureAxis());
+            // Each step exports just its own axis; the completing step also stores the pair's minima for replay.
+            saved.Summary = Horizontal ? summary with { V = null } : summary with { H = null };
             ctx.Result.FileName = ctx.GetMeasureResults().FirstOrDefault()?.FileUrl ?? master.ImgFile;
             ctx.Result.ViewResultJson = JsonConvert.SerializeObject(saved);
-            KeyedTestResultDictionary.Set(ctx.ObjectiveTestResult.DynamicTestResults ??= new(), saved.OutputKey, saved.Items);
+            KeyedTestResultDictionary.Set(objective.DynamicTestResults ??= new(), saved.OutputKey, saved.Items);
+            objective.Mtf048 = summary;
             bool passed = saved.Items.All(item => item.TestResult);
             ctx.Result.Result &= passed;
             ctx.ObjectiveTestResult.TotalResult &= passed;
@@ -100,6 +129,11 @@ public abstract class MTF048Process(string axis) : ProcessWithRecipeBase<MTF048P
         var results = ctx.ObjectiveTestResult.DynamicTestResults;
         if (results?.Keys.FirstOrDefault(k => KeyedTestResultDictionary.IsKey(k, OutputKey)) is { } key)
             results.Remove(key);
+        if (ctx.ObjectiveTestResult.Mtf048 is { } existing)
+        {
+            var remaining = existing.WithAxis(Horizontal, OutputKey, null);
+            ctx.ObjectiveTestResult.Mtf048 = remaining.H == null && remaining.V == null ? null : remaining;
+        }
         return Task.FromResult(false);
     }
 
@@ -107,8 +141,15 @@ public abstract class MTF048Process(string axis) : ProcessWithRecipeBase<MTF048P
         ? ObjectiveTestCsvRowCollector.ReadResult<Snapshot>(reader)
         : ObjectiveTestCsvRowCollector.ReadResult<Snapshot>(result.ViewResultJson);
 
-    public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result) => ReadSaved(result) is { } saved
-        ? ObjectiveTestCsvRowCollector.FromObject(saved.Items, saved.OutputKey) : [];
+    public override IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result) =>
+        GetObjectiveCsvRows(result, includeOverall: true);
+
+    internal static IReadOnlyList<ObjectiveTestCsvRow> GetObjectiveCsvRows(ProjectARVRReuslt result, bool includeOverall)
+    {
+        if (ReadSaved(result) is not { } saved) return [];
+        var judged = ObjectiveTestCsvRowCollector.FromObject(saved.Items, saved.OutputKey);
+        return saved.Summary == null ? judged : [.. judged, .. saved.Summary.GetRows(includeOverall)];
+    }
 
     public override void Render(IProcessExecutionContext ctx)
     {
@@ -126,6 +167,13 @@ public abstract class MTF048Process(string axis) : ProcessWithRecipeBase<MTF048P
     {
         if (ReadSaved(ctx.Result) is not { } saved) return;
         var lines = new List<string> { $"{saved.OutputKey}  048   K/B 修正模组值，选填光机基准后再相除" };
+        if (saved.Summary is { } summary && (summary.H ?? summary.V) is { } current)
+        {
+            string direction = summary.H != null ? "水平 H（竖条纹）" : "垂直 V（横条纹）";
+            lines.Add($"{direction}  模组最小值 {Minimum(current.ModuleMin)}    波导最小值 {Minimum(current.WaveguideMin)}");
+            if (summary.ModuleMin != null)
+                lines.Add($"整体 18 点  模组最小值 {Minimum(summary.ModuleMin)}    波导最小值 {Minimum(summary.WaveguideMin)}");
+        }
         for (int i = 0; i < saved.Items.Count; i++)
         {
             var item = saved.Items[i];
@@ -136,4 +184,6 @@ public abstract class MTF048Process(string axis) : ProcessWithRecipeBase<MTF048P
         }
         AppendPlainText(paragraph, string.Join(Environment.NewLine, lines), foreground, fontSize);
     }
+
+    private static string Minimum(Mtf048Minimum? min) => min == null ? "—（基准不全）" : $"{min.Value:G6} ({min.Point})";
 }

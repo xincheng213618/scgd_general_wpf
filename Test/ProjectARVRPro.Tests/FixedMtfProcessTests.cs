@@ -3,6 +3,7 @@ using ColorVision.Engine.Templates.Jsons;
 using Newtonsoft.Json;
 using Newtonsoft.Json.Linq;
 using ProjectARVRPro.Process;
+using ProjectARVRPro.Process.Calibration;
 using ProjectARVRPro.Process.MTF;
 using ProjectARVRPro.Process.MTF.MTF048;
 using ProjectARVRPro.Process.MTF.MTFH;
@@ -429,6 +430,141 @@ public sealed class FixedMtfProcessTests
         Assert.False(ctx.Result.Result);
         Assert.False(ctx.ObjectiveTestResult.TotalResult);
         Assert.Same(h, ctx.ObjectiveTestResult.DynamicTestResults["MTFH"]);
+        var summary = Assert.IsType<Mtf048Result>(ctx.ObjectiveTestResult.Mtf048);
+        Assert.Equal(new Mtf048Minimum("MTFH9", 0.25), summary.ModuleMin);
+        Assert.Null(summary.WaveguideMin);
+        Assert.Null(summary.H!.WaveguideMin);
+        Assert.Null(summary.H.Waveguide[1]);
+        Assert.Equal(0.5, summary.H.Waveguide[8]);
+        Assert.Null(summary.V!.WaveguideMin);
+        Assert.Equal(1.2, summary.V.Waveguide[1]);
+    }
+
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Stripe048UsesOneFrozenCalibrationAndFindsMinimaAfterPointwiseCorrection(bool horizontalFirst)
+    {
+        using var files = new MtfResults();
+        var hRows = Stripe048();
+        var vRows = Stripe048();
+        hRows[0]!["mtfValue"] = 0.45; // P9
+        vRows[6]!["mtfValue"] = 0.25; // P3
+        files.Add(new JObject { ["result"] = hRows }, resultName: "vertical stripes");
+        files.Add(new JObject { ["result"] = vRows }, resultName: "horizontal stripes");
+        var calibration = new OpticalCalibration
+        {
+            Name = "Engine 7",
+            Points = Enumerable.Range(1, 9).Select(i => new OpticalMtfPoint(
+                i == 9 ? 1 : i == 2 ? 0.8 : 0.4, i == 3 ? 0.5 : 0.8, 0.7)).ToList()
+        };
+        var ctx = files.CreateContext();
+        var objective = ctx.ObjectiveTestResult = ObjectiveTestResult.StartSession(DateTime.UtcNow, calibration);
+        calibration.Points.Clear();
+        var h = new MTFH048Process();
+        h.Config.ResultName = "vertical stripes";
+        h.Config.OutputKey = "LeftH";
+        h.Config.Reference2 = 0.1;
+        h.Config.RecipeConfig.Point2 = new(0.4, 0.5, 0.5, 0.1);
+        var v = new MTFV048Process();
+        v.Config.ResultName = "horizontal stripes";
+        v.Config.OutputKey = "LeftV";
+        MTF048Process first = horizontalFirst ? h : v;
+        MTF048Process second = horizontalFirst ? v : h;
+        Assert.True(await first.Execute(ctx), ctx.Result.Msg);
+        Assert.Null(objective.Mtf048!.ModuleMin);
+        Assert.Null(objective.Mtf048.WaveguideMin);
+        var firstRows = first.GetObjectiveCsvRows(ctx.Result);
+        Assert.DoesNotContain(firstRows, row => row.TestScreen == "MTF048");
+        Assert.True(await second.Execute(ctx), ctx.Result.Msg);
+        Assert.True(objective.TotalResult);
+        Assert.Equal(9, objective.DynamicTestResults["LeftH"].Count);
+        Assert.Equal(0.5, objective.DynamicTestResults["LeftH"][1].Value);
+        Assert.Equal(0.5, objective.DynamicTestResults["LeftV"][2].Value);
+        var restored = JsonConvert.DeserializeObject<ObjectiveTestResult>(JsonConvert.SerializeObject(objective))!;
+        var summary = Assert.IsType<Mtf048Result>(restored.Mtf048);
+        Assert.Equal(new Mtf048Minimum("MTFH2", 0.4), summary.H!.ModuleMin);
+        Assert.Equal(new Mtf048Minimum("MTFH9", 0.45), summary.H.WaveguideMin);
+        Assert.Equal(1.5, summary.H.Waveguide[0]!.Value, 12);
+        Assert.Equal(new Mtf048Minimum("MTFV3", 0.25), summary.V!.ModuleMin);
+        Assert.Equal(new Mtf048Minimum("MTFV3", 0.5), summary.V.WaveguideMin);
+        Assert.Equal(summary.V.ModuleMin, summary.ModuleMin);
+        Assert.Equal(summary.H.WaveguideMin, summary.WaveguideMin);
+
+        var steps = firstRows.Concat(second.GetObjectiveCsvRows(ctx.Result)).ToArray();
+        Assert.Equal(18, steps.Count(r => r.TestItem.EndsWith("_Module", StringComparison.Ordinal)));
+        Assert.Equal(18, steps.Count(r => r.TestItem.EndsWith("_Waveguide", StringComparison.Ordinal)));
+        Assert.Equal("MTFV3", Assert.Single(steps, r => r.MetricHeader == "MTF048_ModuleMinPoint").TestValue);
+        Assert.Equal("MTFH9", Assert.Single(steps, r => r.MetricHeader == "MTF048_WaveguideMinPoint").TestValue);
+        var csv = ObjectiveTestResultCsvExporter.CollectRows(restored, false);
+        Assert.Equal("0.45", Assert.Single(csv, r => r.MetricHeader == "MTF048_WaveguideMin").TestValue);
+        var metrics = ObjectiveTestResultMetricCollector.Collect(restored);
+        Assert.Equal("0.25", Assert.Single(metrics, r => r.Header == "MTF048_ModuleMin").Value);
+
+        Assert.False(await h.ExecuteFailure(ctx));
+        Assert.Null(objective.Mtf048!.H);
+        Assert.NotNull(objective.Mtf048.V);
+        Assert.Null(objective.Mtf048.ModuleMin);
+        Assert.Null(objective.Mtf048.WaveguideMin);
+    }
+
+    [Fact]
+    public async Task Stripe048HistoryOnlyReportsTheFinalPairWithinEachSession()
+    {
+        using var files = new MtfResults();
+        files.Add(new JObject { ["result"] = Stripe048() });
+        var ctx = files.CreateContext();
+        var optics = new OpticalCalibration { Name = "A", Points = Enumerable.Repeat(new OpticalMtfPoint(0.9, 0.8), 9).ToList() };
+        var h = new MTFH048Process();
+        var v = new MTFV048Process();
+        var history = new List<ProjectARVRReuslt>();
+        async Task Measure(MTF048Process process)
+        {
+            ctx.Result = new ProjectARVRReuslt
+            {
+                Id = history.Count + 1, Result = true, ObjectiveSessionKey = ctx.ObjectiveTestResult.ObjectiveSessionKey
+            };
+            ResultProcessResolver.Capture(ctx.Result, process);
+            Assert.True(await process.Execute(ctx), ctx.Result.Msg);
+            history.Add(ctx.Result);
+        }
+        ctx.ObjectiveTestResult = ObjectiveTestResult.StartSession(DateTime.Now, optics);
+        await Measure(h);
+        await Measure(v);
+        h.Config.RecipeConfig.Point3.Fix = 0;
+        await Measure(h);
+        var rows = ProjectARVRResultCsvExporter.CollectRows(history);
+        Assert.Equal("MTFH3", Assert.Single(rows, row => row.MetricHeader == "MTF048_ModuleMinPoint").TestValue);
+        h.Config.OutputKey = "SecondPanel";
+        await Measure(h);
+        Assert.DoesNotContain(ProjectARVRResultCsvExporter.CollectRows(history), row => row.TestScreen == "MTF048");
+
+        ctx.ObjectiveTestResult = ObjectiveTestResult.StartSession(DateTime.Now, optics);
+        await Measure(v);
+        await Measure(h);
+        Assert.Single(ProjectARVRResultCsvExporter.CollectRows(history), row => row.MetricHeader == "MTF048_ModuleMinPoint");
+    }
+
+    [Fact]
+    public async Task Stripe048RetriesReplaceOnlyTheSameKeyAndDoNotPairMultiplePanels()
+    {
+        using var files = new MtfResults();
+        files.Add(new JObject { ["result"] = Stripe048() });
+        var ctx = files.CreateContext();
+        var h = new MTFH048Process();
+        var v = new MTFV048Process();
+        Assert.True(await h.Execute(ctx), ctx.Result.Msg);
+        h.Config.RecipeConfig.Point3.Fix = 0;
+        Assert.True(await h.Execute(ctx), ctx.Result.Msg);
+        Assert.True(await v.Execute(ctx), ctx.Result.Msg);
+        Assert.Equal(new Mtf048Minimum("MTFH3", 0), ctx.ObjectiveTestResult.Mtf048!.ModuleMin);
+        h.Config.OutputKey = "OtherH";
+        Assert.True(await h.Execute(ctx), ctx.Result.Msg);
+        Assert.Null(ctx.ObjectiveTestResult.Mtf048.ModuleMin);
+        Assert.Equal("OtherH", ctx.ObjectiveTestResult.Mtf048.H!.OutputKey);
+        Assert.Equal(3, ctx.ObjectiveTestResult.DynamicTestResults.Count);
+        Assert.True(await v.Execute(ctx), ctx.Result.Msg);
+        Assert.Null(ctx.ObjectiveTestResult.Mtf048.ModuleMin);
     }
 
     [Fact]

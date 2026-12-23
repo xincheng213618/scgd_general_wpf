@@ -140,7 +140,9 @@ namespace ProjectARVRPro
             foreach (var prop in results.GetType().GetProperties())
             {
                 // Skip dynamic dictionaries - handled separately below
-                if (prop.Name == nameof(ObjectiveTestResult.DynamicTestResults) ||
+                if (prop.Name == nameof(ObjectiveTestResult.OpticalCalibration) ||
+                    prop.Name == nameof(ObjectiveTestResult.Mtf048) ||
+                    prop.Name == nameof(ObjectiveTestResult.DynamicTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.DemuraTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.DynamicPoixyuvDatas) ||
                     prop.Name == nameof(ObjectiveTestResult.DynamicScreenDefectResults) ||
@@ -221,6 +223,7 @@ namespace ProjectARVRPro
                 }
             }
 
+            if (results.Mtf048 != null) rows.AddRange(results.Mtf048.GetRows());
             CollectRowsFromKeyedResults(results.DynamicMTFHV058TestResults, rows, useUniformityDisplayUnits);
             if (results.MTFHV0478_5TestResults != null)
                 foreach (var (screen, mtf) in results.MTFHV0478_5TestResults)

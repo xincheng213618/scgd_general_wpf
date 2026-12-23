@@ -171,7 +171,8 @@ internal static class ProcessReferenceImage
                 case "MTFV048Process":
                 case "MTFH07Process":
                 case "MTFV07Process":
-                    Stripes(field, !type.StartsWith("MTFV", StringComparison.Ordinal));
+                    // 048 names the measurement axis, perpendicular to the stripes.
+                    Stripes(field, horizontal: type is "MTFV048Process" or "MTFHProcess" or "MTFH07Process" or "MTFProcess");
                     if (marked)
                     {
                         dc.DrawRectangle(null, amber, new(146, 86, 28, 28));

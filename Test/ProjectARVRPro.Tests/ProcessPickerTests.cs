@@ -14,12 +14,37 @@ using ProjectARVRPro.Process.W51;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Media;
+using System.Windows.Media.Imaging;
 using System.Windows.Threading;
 
 namespace ProjectARVRPro.Tests;
 
 public sealed class ProcessPickerTests
 {
+    [Fact]
+    public void Stripe048PickerNamesTheMeasurementAxisPerpendicularToTheInputStripes()
+    {
+        ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
+        {
+            foreach (var option in ProcessTypeCatalog.CreateOptions([new MTFH048Process(), new MTFV048Process()]))
+            {
+                bool horizontal = option.Process is MTFH048Process;
+                Assert.Contains(horizontal ? "竖条纹" : "横条纹", option.Capabilities);
+                var visual = new DrawingVisual();
+                using (var dc = visual.RenderOpen())
+                    dc.DrawImage(option.InputPattern, new Rect(0, 0, 64, 40));
+                var bitmap = new RenderTargetBitmap(64, 40, 96, 96, PixelFormats.Pbgra32);
+                bitmap.Render(visual);
+                var pixels = new int[40 * 64];
+                bitmap.CopyPixels(pixels, 64 * 4, 0);
+                bool variesAcross = Enumerable.Range(1, 62).Any(x => pixels[64 + x] != pixels[65]);
+                bool variesDown = Enumerable.Range(1, 38).Any(y => pixels[64 * y + 1] != pixels[65]);
+                Assert.Equal(horizontal, variesAcross);
+                Assert.Equal(!horizontal, variesDown);
+            }
+        });
+    }
+
     [Fact]
     public void MtfPickerKeepsMatchingDirectionsInOneRowAndOffersOneKeyedChessboard()
     {

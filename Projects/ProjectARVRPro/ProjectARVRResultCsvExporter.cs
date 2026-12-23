@@ -1,6 +1,7 @@
 using Newtonsoft.Json;
 using ProjectARVRPro.Process;
 using ProjectARVRPro.Process.Ghost;
+using ProjectARVRPro.Process.MTF.MTF048;
 using ProjectARVRPro.Process.OpticCenter;
 using System.IO;
 
@@ -100,7 +101,9 @@ public static class ProjectARVRResultCsvExporter
             ArgumentNullException.ThrowIfNull(results);
 
             IEnumerable<IProcess> processTemplates = templates ?? (IEnumerable<IProcess>)ProcessManager.GetInstance().Processes;
-            foreach (ProjectARVRReuslt result in results.OrderBy(item => item.Id))
+            var ordered = results.OrderBy(item => item.Id).ToArray();
+            Dictionary<string, ProjectARVRReuslt>? lastStripeSteps = null;
+            foreach (ProjectARVRReuslt result in ordered)
             {
                 // Exact replay requires the process and config snapshots captured with the row.
                 // Older rows fall back to the aggregate ObjectiveTestResult exporter at the caller.
@@ -117,6 +120,16 @@ public static class ProjectARVRResultCsvExporter
                     yield return ghost.ReadCsvSnapshot(result);
                 else if (process is DragGhostProcess dragGhost && result.ProcessTypeFullName == typeof(DragGhostProcess).FullName)
                     yield return dragGhost.ReadCsvSnapshot(result);
+                else if (process is MTF048Process)
+                {
+                    // A retry, a failed step or a second output key can invalidate an earlier pair.
+                    lastStripeSteps ??= ordered.Where(r => r.ProcessTypeFullName == typeof(MTFH048Process).FullName ||
+                            r.ProcessTypeFullName == typeof(MTFV048Process).FullName)
+                        .GroupBy(r => r.ObjectiveSessionKey ?? string.Empty)
+                        .ToDictionary(group => group.Key, group => group.Last());
+                    var last = lastStripeSteps.GetValueOrDefault(result.ObjectiveSessionKey ?? string.Empty);
+                    yield return (MTF048Process.GetObjectiveCsvRows(result, ReferenceEquals(last, result)), true);
+                }
                 else if (process != null)
                     yield return (process.GetObjectiveCsvRows(result), false);
                 else
