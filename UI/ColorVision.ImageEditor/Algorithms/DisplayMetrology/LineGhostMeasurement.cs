@@ -17,13 +17,20 @@ public enum LineGhostDirection
 
 public sealed class LineGhostParameters : DisplayMetrologyParameters
 {
+    // Older callers can still set these properties. Neither value is a recipe option now.
+    [Browsable(false), System.Text.Json.Serialization.JsonIgnore, Newtonsoft.Json.JsonIgnore]
+    public override int Channel { get => 1; set { } }
+
+    [Browsable(false), System.Text.Json.Serialization.JsonIgnore, Newtonsoft.Json.JsonIgnore]
+    public override double DecodeExponent { get => 1; set { } }
+
     [Category("五点检测框"), DisplayName("检测框宽度 (px)"), Description("每个点的原图像素宽度。0 为按线长自动设置，手动设置至少 9 px。")]
     public int BoxWidth { get; set; }
 
     [Category("五点检测框"), DisplayName("检测框高度 (px)"), Description("每个点的原图像素高度。0 为按线长自动设置，手动设置至少 9 px。")]
     public int BoxHeight { get; set; }
 
-    [Category("检测"), DisplayName("最小原像对比度"), Description("原像相对背景的最小信号跨度，以满量程为 1。")]
+    [Category("检测"), DisplayName("最小原像对比度"), Description("原像与背景的最小差值。校正 Y 按搜索区峰值与背景的差值取比例，未校正图按满量程取比例。")]
     public double MinimumContrast { get; set; } = 0.02;
 
     // Retained for callers compiled against the original parameters. Never gate a ghost by its ratio to the primary.

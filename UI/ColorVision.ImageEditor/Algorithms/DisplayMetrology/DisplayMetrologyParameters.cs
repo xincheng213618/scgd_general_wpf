@@ -10,10 +10,10 @@ namespace ColorVision.ImageEditor.Algorithms;
 public abstract class DisplayMetrologyParameters : StandardAlgorithmParameters
 {
     [Category("输入"), DisplayName("输入解码指数"), Description("线性图填 1；仅在已知编码为幂函数时填写对应指数。不能自动推断亮度标定。")]
-    public double DecodeExponent { get; set; } = 1;
+    public virtual double DecodeExponent { get; set; } = 1;
 
     [Category("输入"), DisplayName("测量通道 (B=0/G=1/R=2)"), Description("灰度图固定取唯一通道；彩色图按此通道取相对信号，不输出 CIE 亮度或色度。")]
-    public int Channel { get; set; } = 1;
+    public virtual int Channel { get; set; } = 1;
 
     public override AlgorithmValidationResult Validate()
     {

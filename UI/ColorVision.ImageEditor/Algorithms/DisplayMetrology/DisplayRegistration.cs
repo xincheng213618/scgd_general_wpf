@@ -126,6 +126,22 @@ public sealed partial class DisplayMetrologyProvider
             return (first | second | third).AsUInt16();
         }
 
+        public void AccumulateColumnMaxima(int y, Span<ushort> maxima)
+        {
+            maxima = maxima[.._width];
+            ReadOnlySpan<byte> row = Row(y);
+            ref byte source = ref MemoryMarshal.GetReference(row);
+            ref ushort output = ref MemoryMarshal.GetReference(maxima);
+            int x = 0;
+            for (; x <= maxima.Length - Vector128<ushort>.Count; x += Vector128<ushort>.Count)
+            {
+                var current = Vector128.LoadUnsafe(ref output, (nuint)x);
+                Sse41.Max(current, ReadCodes(ref source, x * 6)).StoreUnsafe(ref output, (nuint)x);
+            }
+            for (; x < maxima.Length; x++)
+                maxima[x] = Math.Max(maxima[x], BinaryPrimitives.ReadUInt16LittleEndian(row[(x * 6 + _channelOffset)..]));
+        }
+
         public (ushort Minimum, ushort Maximum) FindExtrema(CancellationToken token)
         {
             Vector128<ushort> minima = Vector128.Create(ushort.MaxValue), maxima = Vector128<ushort>.Zero;

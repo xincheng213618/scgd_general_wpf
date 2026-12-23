@@ -948,7 +948,7 @@
   <data name="Algorithm_Eyebox" xml:space="preserve"><value>眼盒掃描評估（Eyebox）…</value></data>
   <data name="Algorithm_FieldSfr" xml:space="preserve"><value>全視場斜邊 SFR…</value></data>
   <data name="Algorithm_DustDetection" xml:space="preserve"><value>灰塵 / 髒汙檢測…</value></data>
-  <data name="Algorithm_LineGhost" xml:space="preserve"><value>五點重影間距…</value></data>
+  <data name="Algorithm_LineGhost" xml:space="preserve"><value>五點重影檢測（線圖）…</value></data>
   <data name="Algorithm_TrailingWidth" xml:space="preserve"><value>方塊拖尾寬度…</value></data>
   <data name="有效方块数" xml:space="preserve"><value>有效方塊數</value></data>
   <data name="无效方块数" xml:space="preserve"><value>無效方塊數</value></data>

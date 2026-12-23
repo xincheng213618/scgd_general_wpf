@@ -44,8 +44,10 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
             var p = context.Parameters;
             if (!p.Validate().IsValid) throw new MeasurementException("invalid_parameters", "参数未通过校验。");
             var first = context.Inputs[0].Image;
-            bool calibratedRingLuminance = context.Descriptor.Id == DisplayMetrologyIds.RingGhost
+            bool calibratedLuminance = (p is RingGhostMeasurementParameters or LineGhostParameters)
                 && context.Inputs[0].ColorSpace == AlgorithmInput.CieLuminance;
+            if (calibratedLuminance && first.Format != AlgorithmImageFormat.Gray32Float)
+                throw new MeasurementException("invalid_luminance_input", "校准亮度输入需要单平面 32 位浮点 Y。");
             if (context.Inputs.Any(i => i.Image.Width < 32 || i.Image.Height < 32))
                 throw new MeasurementException("image_budget_exceeded", "图像最小为 32×32。");
             bool whiteFrame = context.Descriptor.Id == DisplayMetrologyIds.WhiteFrameChromaticAberration;
@@ -63,15 +65,13 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
             else if (context.Descriptor.Id == DisplayMetrologyIds.Eyebox) MeasureEyebox(context, (EyeboxScanParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.Dust) MeasureDust(context, (DustDetectionParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.TrailingWidth) MeasureTrailingWidth(first, context.Invocation.Roi, (TrailingWidthParameters)p, artifacts, cancellationToken);
-            else if (context.Descriptor.Id == DisplayMetrologyIds.LineGhost) MeasureLineGhost(first, context.Invocation.Roi, (LineGhostParameters)p, artifacts, cancellationToken);
+            else if (context.Descriptor.Id == DisplayMetrologyIds.LineGhost) MeasureLineGhost(first, context.Invocation.Roi, (LineGhostParameters)p, calibratedLuminance, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.FieldSfr) MeasureFieldSfr(first, (FieldSfrParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.RingGhost)
             {
-                if (calibratedRingLuminance && first.Format != AlgorithmImageFormat.Gray32Float)
-                    throw new MeasurementException("invalid_luminance_input", "校准亮度输入需要单平面 32 位浮点 Y。");
                 var ring = (RingGhostMeasurementParameters)p;
-                float[] signal = ReadRingSignal(first, ring.Channel, calibratedRingLuminance ? 1 : ring.DecodeExponent, cancellationToken);
-                MeasureRingGhost(signal, first, ring, calibratedRingLuminance, artifacts, cancellationToken);
+                float[] signal = ReadRingSignal(first, ring.Channel, calibratedLuminance ? 1 : ring.DecodeExponent, cancellationToken);
+                MeasureRingGhost(signal, first, ring, calibratedLuminance, artifacts, cancellationToken);
             }
             else if (context.Descriptor.Id == DisplayMetrologyIds.Ghost) MeasureGhost(first, (GhostMeasurementParameters)p, artifacts, cancellationToken);
             else
@@ -82,7 +82,7 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
             }
             artifacts.Add(new AlgorithmStructuredDataArtifact("measurement-context", "colorvision.display.context/v1", AlgorithmJson.ToElement(new
             {
-                measurementDomain = calibratedRingLuminance ? AlgorithmInput.CieLuminance : "decoded-relative-device-signal",
+                measurementDomain = calibratedLuminance ? AlgorithmInput.CieLuminance : "decoded-relative-device-signal",
                 spatialUnit = p is WhiteFrameChromaticAberrationParameters { FovDist: > 0 } frameParameters
                     && (frameParameters.CalibrationImageWidth == 0 || frameParameters.CalibrationImageWidth == first.Width) ? "pixel-and-degree" : "pixel",
                 validationScope = whiteFrame ? "algorithm" : "analytical-and-synthetic",
