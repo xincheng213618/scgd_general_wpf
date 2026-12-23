@@ -52,7 +52,21 @@ public sealed partial class DisplayMetrologyProvider
 
     private sealed record EdgeSfr(bool Valid, string Reason, double Slope = 0, double Residual = 0, double? Mtf50 = null, double[]? Mtf = null);
 
-    private static void MeasureFieldSfr(AlgorithmImageBuffer image, FieldSfrParameters p, List<AlgorithmArtifact> artifacts, CancellationToken token)
+    private static float[] ReadSfrLuminance(AlgorithmImageBuffer image, CancellationToken token)
+    {
+        var signal = ReadFloatSignal(image, 0, 1, token);
+        // Keep MinimumContrast relative, using the same scale across all cells. Preserve signed dark noise.
+        float peak = signal.Max();
+        if (peak <= 0) throw new MeasurementException("invalid_signal", "全视场 SFR 图像没有正亮度。");
+        for (int y = 0, index = 0; y < image.Height; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            for (int x = 0; x < image.Width; x++, index++) signal[index] /= peak;
+        }
+        return signal;
+    }
+
+    private static void MeasureFieldSfr(AlgorithmImageBuffer image, FieldSfrParameters p, bool calibrated, List<AlgorithmArtifact> artifacts, CancellationToken token)
     {
         int width = image.Width, height = image.Height;
         // Opaque integer samples require no content validation. Decode only the
@@ -60,7 +74,8 @@ public sealed partial class DisplayMetrologyProvider
         var packed = image.Format == AlgorithmImageFormat.Bgr48 && (uint)p.Channel < 3 && p.DecodeExponent == 1 && !p.HorizontalEdge
             && (long)width * height >= 512 * 1024 && BitConverter.IsLittleEndian && Avx2.IsSupported && Ssse3.IsSupported
             ? new FieldSfrBgr48(image, p.Channel) : null;
-        float[]? signal = packed == null ? ReadSignal(image, p.Channel, p.DecodeExponent, token) : null;
+        float[]? signal = calibrated ? ReadSfrLuminance(image, token)
+            : packed == null ? ReadSignal(image, p.Channel, p.DecodeExponent, token) : null;
         var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
         var curves = new List<IReadOnlyDictionary<string, JsonElement>>();
         var shapes = new List<AlgorithmGeometry>();

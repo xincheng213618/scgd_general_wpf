@@ -7,6 +7,43 @@ namespace ColorVision.UI.Tests;
 
 public sealed class FieldSfrMeasurementTests
 {
+    [Fact]
+    public async Task CalibratedYUsesOneLinearScaleForAllFrequenciesAndSkipsDeviceDecoding()
+    {
+        const int width = 137, height = 65, stride = width * 4 + 8;
+        byte[] pixels = new byte[stride * height];
+        async Task<AlgorithmResult> Run(float peak, bool calibrated)
+        {
+            for (int y = 0; y < height; y++)
+            for (int x = 0; x < width; x++)
+            {
+                float edge = Math.Clamp(.5f + (x - 68 - .1f * (y - 32)) / 4, 0, 1);
+                BinaryPrimitives.WriteSingleLittleEndian(pixels.AsSpan(y * stride + x * 4), peak * (.125f + .875f * edge));
+            }
+            using var plane = new AlgorithmImageBuffer(width, height, stride, AlgorithmImageFormat.Gray32Float, pixels);
+            return await ImageAlgorithmPlatform.Runner.RunAsync(new AlgorithmRunRequest
+            {
+                Invocation = AlgorithmInvocation.Create(DisplayMetrologyIds.FieldSfr,
+                    new FieldSfrParameters { Columns = 1, Rows = 1, Channel = 2, DecodeExponent = calibrated ? 2.2 : 1 }),
+                Inputs = [new AlgorithmInput { Name = "source", Image = plane, ColorSpace = calibrated ? AlgorithmInput.CieLuminance : "encoded-device-values" }],
+                RequiredCapabilities = AlgorithmHostCapabilities.Headless | AlgorithmHostCapabilities.Local
+            });
+        }
+
+        using var reference = await Run(1, false);
+        using var actual = await Run(512, true);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, reference.Status);
+        Assert.Equal(AlgorithmResultStatus.Succeeded, actual.Status);
+        Assert.Equal(AlgorithmInput.CieLuminance, actual.GetArtifact<AlgorithmStructuredDataArtifact>("measurement-context")!.Data.GetProperty("measurementDomain").GetString());
+        Assert.Equal(65, actual.GetArtifact<AlgorithmTableArtifact>("sfr-curves")!.Rows.Count);
+        foreach (string name in new[] { "field-sfr", "sfr-curves" })
+            Assert.Equal(JsonSerializer.Serialize(reference.GetArtifact<AlgorithmTableArtifact>(name)!.Rows),
+                JsonSerializer.Serialize(actual.GetArtifact<AlgorithmTableArtifact>(name)!.Rows));
+
+        using var untagged = await Run(512, false);
+        Assert.Equal(AlgorithmResultStatus.Failed, untagged.Status);
+    }
+
     [Theory]
     [InlineData(0, 137, 65, 1)]
     [InlineData(1, 137, 65, 1)]

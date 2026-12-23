@@ -65,6 +65,7 @@ internal static class DisplayMetrologyCatalog
             : id == DisplayMetrologyIds.RingGhost ? new AlgorithmVersion(1, 4, 0)
             : id == DisplayMetrologyIds.TrailingWidth ? new AlgorithmVersion(1, 3, 0)
             : id == DisplayMetrologyIds.LineGhost ? new AlgorithmVersion(1, 4, 0)
+            : id == DisplayMetrologyIds.FieldSfr ? new AlgorithmVersion(1, 1, 0)
             : id == DisplayMetrologyIds.Dust ? new AlgorithmVersion(1, 0, 1)
             : whiteFrame ? new AlgorithmVersion(1, 2, 0) : new AlgorithmVersion(1, 0, 0), name, "显示计量",
             whiteFrame ? "定位黑底白框（含曲边/非完整四边形）的三通道线条，支持矩形 ROI，输出原图像素位置和水平色差角。"

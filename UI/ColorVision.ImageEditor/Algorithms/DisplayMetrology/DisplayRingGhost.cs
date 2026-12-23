@@ -35,7 +35,7 @@ public sealed partial class DisplayMetrologyProvider
     private static unsafe float[] ReadRingSignal(AlgorithmImageBuffer image, int channel, double exponent, CancellationToken token)
     {
         if (image.Format.IsFloatingPoint())
-            return ReadFloatRingSignal(image, channel, exponent, token);
+            return ReadFloatSignal(image, channel, exponent, token);
 
         const int minimumPixels = 8 * 1024 * 1024;
         int count = checked(image.Width * image.Height);
@@ -83,7 +83,7 @@ public sealed partial class DisplayMetrologyProvider
         return signal;
     }
 
-    private static float[] ReadFloatRingSignal(AlgorithmImageBuffer image, int channel, double exponent, CancellationToken token)
+    private static float[] ReadFloatSignal(AlgorithmImageBuffer image, int channel, double exponent, CancellationToken token)
     {
         int channels = image.Format.Channels();
         if (channels == 1) channel = 0;

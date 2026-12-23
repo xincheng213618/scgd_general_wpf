@@ -242,6 +242,12 @@ public sealed class EyeboxScanParameters : DisplayMetrologyParameters
 
 public sealed class FieldSfrParameters : DisplayGridParameters
 {
+    [Category("输入"), DisplayName("输入解码指数"), Description("仅用于未校正图像。校正亮度 Y 已为线性信号，不再解码。")]
+    public override double DecodeExponent { get => base.DecodeExponent; set => base.DecodeExponent = value; }
+
+    [Category("输入"), DisplayName("测量通道 (B=0/G=1/R=2)"), Description("仅用于未校正彩色图。优先使用校正亮度 Y，灰度图取唯一通道。")]
+    public override int Channel { get => base.Channel; set => base.Channel = value; }
+
     [Category("斜边"), DisplayName("水平边缘"), Description("默认每格为接近竖直的单条斜边；启用后先转置每格再测量。斜率须为 0.02..0.35。")]
     public bool HorizontalEdge { get; set; }
 }
