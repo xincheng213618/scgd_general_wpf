@@ -46,11 +46,14 @@ public abstract class MTF048Process(string axis) : ProcessWithRecipeBase<MTF048P
         try
         {
             if (ctx.Batch == null) throw new InvalidDataException("缺少测量批次。");
-            var sources = ctx.ReadMasterResults().Where(m => m.ImgFileType == ViewResultAlgType.MTF && m.version == "2.0" &&
-                (string.IsNullOrWhiteSpace(Config.ResultName) || KeyedTestResultDictionary.IsKey(m.TName, Config.ResultName.Trim()))).ToList();
-            if (sources.Count != 1)
-                throw new InvalidDataException($"匹配到 {sources.Count} 条 MTF 2.0 结果，请核对本方向的结果名称。");
+            var sources = ctx.ReadMasterResults()
+                .Where(m => m.ImgFileType == ViewResultAlgType.MTF && m.version == "2.0")
+                .OrderBy(m => m.Id).ToList();
+            if (sources.Count == 0)
+                throw new InvalidDataException("当前批次缺少 MTF 2.0 结果。");
             var master = sources[0];
+            if (sources.Count > 1)
+                ctx.Log.Info($"{axis} 048 批次ID={ctx.Batch.Id}，共 {sources.Count} 条 MTF 2.0 结果，按结果ID升序取第一条，结果ID={master.Id}。");
             if (master.ResultCode is int status && status != 0)
                 throw new InvalidDataException($"MTF 结果 {master.Id} 执行失败，ResultCode={status}。");
             var details = ctx.ReadDetails(DeatilCommonDao.Instance, master.Id);
@@ -70,22 +73,20 @@ public abstract class MTF048Process(string axis) : ProcessWithRecipeBase<MTF048P
             var keys = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             for (int i = 0; i < points.Length; i++)
             {
-                var (key, reference, recipe) = points[i];
-                if (calibration?.Points is { Count: 9 } shared)
-                    reference = Horizontal ? shared[i].H : shared[i].V;
+                var (key, recipe) = points[i];
                 string name = $"{axis}{i + 1}";
                 if (string.IsNullOrWhiteSpace(key) || !keys.Add(key.Trim()))
                     throw new InvalidDataException($"{name} 解析点名为空或重复。");
                 if (recipe == null || !double.IsFinite(recipe.Min) || !double.IsFinite(recipe.Max) ||
                     recipe.Min < 0 || recipe.Max < 0 || (recipe.Max > 0 && recipe.Max <= recipe.Min))
                     throw new InvalidDataException($"{name} 上下限须为非负比例，上限须大于下限或填 0 表示不限。");
-                if (reference is double baseline && (!double.IsFinite(baseline) || baseline <= 0 || baseline > 1))
-                    throw new InvalidDataException($"{name} 光机基准须大于 0 且不超过 1，不扣除光机时请留空。");
 
                 var matches = byName[key.Trim()].ToArray();
                 if (matches.Length != 1 || matches[0].mtfValue is not double measured)
                     throw new InvalidDataException($"{name} 测量点 [{key}] 缺失、重复或无实测值。");
                 double module = correction.Apply(measured, recipe, key);
+                var point = calibration?.Points is { Count: 9 } shared ? shared[i] : null;
+                double? reference = Horizontal ? point?.H : point?.V;
                 double value = reference.HasValue ? module / reference.Value : module;
                 if (!double.IsFinite(value))
                     throw new InvalidDataException($"{name} 光机基准导致计算结果无效。");
@@ -166,7 +167,7 @@ public abstract class MTF048Process(string axis) : ProcessWithRecipeBase<MTF048P
     public override void GenText(IProcessExecutionContext ctx, Paragraph paragraph, Brush foreground, double fontSize)
     {
         if (ReadSaved(ctx.Result) is not { } saved) return;
-        var lines = new List<string> { $"{saved.OutputKey}  048   K/B 修正模组值，选填光机基准后再相除" };
+        var lines = new List<string> { $"{saved.OutputKey}  048   模组值经 K/B 修正，波导值 = 模组值 ÷ 光机基准" };
         if (saved.Summary is { } summary && (summary.H ?? summary.V) is { } current)
         {
             string direction = summary.H != null ? "水平 H（竖条纹）" : "垂直 V（横条纹）";
