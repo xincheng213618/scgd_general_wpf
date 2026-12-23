@@ -211,18 +211,26 @@
                         <Button DockPanel.Dock="Right" x:Name="PreviewButton" Click="RunClicked" Visibility="Collapsed"
                                 Content="{local:DisplayText Key=预览}" Height="34" Padding="10,0"/>
                         <StackPanel VerticalAlignment="Center">
-                            <Button x:Name="SelectRegionButton" Click="RunClicked" Style="{StaticResource Flat}"
-                                    Visibility="Collapsed" HorizontalAlignment="Left" Height="34" Padding="8,0"
-                                    Foreground="{DynamicResource PrimaryBrush}" Background="{DynamicResource GlobalBackground}"
-                                    IsEnabled="{Binding IsEnabled, ElementName=RunButton}"
-                                    AutomationProperties.Name="{local:DisplayText Key=选区并运行}"
-                                    ToolTip="{local:DisplayText Key=在原图上选区，Esc 取消。}">
-                                <StackPanel Orientation="Horizontal">
-                                    <Rectangle Width="15" Height="12" StrokeThickness="1.5" StrokeDashArray="2,1"
-                                               Stroke="{DynamicResource PrimaryBrush}" Margin="0,0,7,0"/>
-                                    <TextBlock Text="{local:DisplayText Key=选区并运行}" Foreground="{DynamicResource PrimaryBrush}" FontWeight="SemiBold"/>
-                                </StackPanel>
-                            </Button>
+                            <WrapPanel>
+                                <Button x:Name="SelectRegionButton" Click="RunClicked" Style="{StaticResource Flat}"
+                                        Visibility="Collapsed" HorizontalAlignment="Left" Height="34" Padding="8,0"
+                                        Foreground="{DynamicResource PrimaryBrush}" Background="{DynamicResource GlobalBackground}"
+                                        IsEnabled="{Binding IsEnabled, ElementName=RunButton}"
+                                        AutomationProperties.Name="{local:DisplayText Key=选区并运行}"
+                                        ToolTip="{local:DisplayText Key=在原图上选区，Esc 取消。}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <Rectangle Width="15" Height="12" StrokeThickness="1.5" StrokeDashArray="2,1"
+                                                   Stroke="{DynamicResource PrimaryBrush}" Margin="0,0,7,0"/>
+                                        <TextBlock Text="{local:DisplayText Key=选区并运行}" Foreground="{DynamicResource PrimaryBrush}" FontWeight="SemiBold"/>
+                                    </StackPanel>
+                                </Button>
+                                <Button x:Name="PoiRunButton" Click="RunClicked" Style="{StaticResource Flat}"
+                                        Visibility="Collapsed" Height="34" Padding="8,0" FontWeight="SemiBold"
+                                        Foreground="{DynamicResource PrimaryBrush}" Background="{DynamicResource GlobalBackground}"
+                                        IsEnabled="{Binding IsEnabled, ElementName=RunButton}"
+                                        Content="{local:DisplayText Key='按 POI 运行'}"
+                                        ToolTip="{local:DisplayText Key='请先加载 POI 模板，或在每个亮方块中心画圆或矩形。'}"/>
+                            </WrapPanel>
                             <TextBlock x:Name="StatusText" TextWrapping="Wrap">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">

@@ -1,9 +1,11 @@
 using ColorVision.Engine;
 using ColorVision.Engine.Services.Devices.Algorithm;
 using ColorVision.Engine.Templates.Jsons.MTF2;
+using ColorVision.Engine.Templates.POI;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Algorithms.Mtf;
+using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.EditorTools.Algorithms;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindCross;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.Mtf;
@@ -37,9 +39,11 @@ public sealed class AnalysisWorkbenchModeTests
             panel.AnalysisModeButton.IsChecked = true;
             panel.SearchBox.Text = DisplayMetrologyIds.TrailingWidth.Value;
             Assert.Equal(Visibility.Visible, panel.SelectRegionButton.Visibility);
+            Assert.Equal(Visibility.Visible, panel.PoiRunButton.Visibility);
             Assert.Equal(DisplayText.Get("全图运行"), panel.RunLabel.Text);
             panel.SearchBox.Text = DisplayMetrologyIds.Dust.Value;
             Assert.Equal(Visibility.Collapsed, panel.SelectRegionButton.Visibility);
+            Assert.Equal(Visibility.Collapsed, panel.PoiRunButton.Visibility);
             Assert.Equal(DisplayText.Get("运行"), panel.RunLabel.Text);
         }
         finally
@@ -47,6 +51,54 @@ public sealed class AnalysisWorkbenchModeTests
             foreach (var resource in theme) Application.Current.Resources.MergedDictionaries.Remove(resource);
             TestEnvironment.SetConfig(previous);
         }
+    });
+
+    [Fact]
+    public void TrailingWidthUsesCurrentDrawingsInOrderWithoutSavingPointsOrReadingOverlays() => WpfTestHost.Invoke(() =>
+    {
+        using var view = CalibratedRawDisplayTests.CreateView();
+        view.SetImageSource(new WriteableBitmap(180, 120, 144, 192, PixelFormats.Gray8, null), false, false);
+        var draft = new TrailingWidthParameters { LowRatio = 0.2, HighRatio = 0.9 };
+        view.ImageShow.AddOverlayVisual(new DVRectangle(new RectangleProperties { Rect = new Rect(1, 1, 5, 5) }));
+        Assert.Throws<InvalidOperationException>(() => DisplayMetrologyEditorTool.WithCanvasPois(view.EditorContext, draft));
+        view.ImageShow.AddVisual(new DVRectangle(new RectangleProperties { Rect = new Rect(54, 14, 12, 8), Name = "R" }));
+        var circle = new DVCircle(new CircleProperties { Center = new Point(14, 30), Name = "C" });
+        view.ImageShow.AddVisual(circle);
+        var snapshot = DisplayMetrologyEditorTool.WithCanvasPois(view.EditorContext, draft);
+        Assert.Equal(new[] { new TrailingWidthPoi(90, 36, "R"), new TrailingWidthPoi(21, 60, "C") }, snapshot.PoiPoints);
+        Assert.Equal((0.2, 0.9), (snapshot.LowRatio, snapshot.HighRatio));
+        Assert.Null(draft.PoiPoints);
+        Assert.Null(LocalAlgorithmPreferences.Snapshot(snapshot)[nameof(TrailingWidthParameters.PoiPoints)]);
+        circle.Center = new Point(30, 35);
+        Assert.Equal(new TrailingWidthPoi(45, 70, "C"), DisplayMetrologyEditorTool.WithCanvasPois(view.EditorContext, draft).PoiPoints![1]);
+        Assert.Equal(21, snapshot.PoiPoints![1].X);
+    });
+
+    [Fact]
+    public void TrailingWidthCanRemeasureJustTheSelectedRectangleWithoutRemovingOtherPoints() => WpfTestHost.Invoke(() =>
+    {
+        using var view = CalibratedRawDisplayTests.CreateView();
+        view.SetImageSource(new WriteableBitmap(180, 120, 144, 192, PixelFormats.Gray8, null), false, false);
+        var selected = new DVRectangle(new RectangleProperties { Rect = new Rect(54, 14, 12, 8), Name = "R" });
+        view.ImageShow.AddVisual(new DVCircle(new CircleProperties { Center = new Point(14, 30), Name = "C" }));
+        view.ImageShow.AddVisual(selected);
+        var selection = view.EditorContext.DrawEditorContext.SelectionVisual;
+        selection.SetRender(selected);
+        var snapshot = DisplayMetrologyEditorTool.WithCanvasPois(view.EditorContext, new());
+        Assert.Equal(new TrailingWidthPoi(90, 36, "R"), Assert.Single(snapshot.PoiPoints!));
+        selection.ClearRender();
+        Assert.Equal(2, DisplayMetrologyEditorTool.WithCanvasPois(view.EditorContext, new()).PoiPoints!.Length);
+    });
+
+    [Fact]
+    public void TrailingWidthReadsNamedTemplatePointAndLeftTopRectangleCenters() => WpfTestHost.Invoke(() =>
+    {
+        using var view = CalibratedRawDisplayTests.CreateView();
+        view.SetImageSource(new WriteableBitmap(180, 120, 96, 96, PixelFormats.Gray8, null), false, false);
+        PoiOverlayRenderer.Add(view, new PoiPoint(4, 0, "Point A", PoiShape.Point, 80, 30, 0, 0));
+        PoiOverlayRenderer.Add(view, new PoiPoint(2, 0, "Block B", PoiShape.LeftTopRect, 15, 55, 10, 20));
+        var snapshot = DisplayMetrologyEditorTool.WithCanvasPois(view.EditorContext, new());
+        Assert.Equal(new[] { new TrailingWidthPoi(80, 30, "Point A"), new TrailingWidthPoi(20, 65, "Block B") }, snapshot.PoiPoints);
     });
 
     [Fact]

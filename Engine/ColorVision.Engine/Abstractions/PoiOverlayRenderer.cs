@@ -129,6 +129,7 @@ namespace ColorVision.Engine
             {
                 Center = new Point(point.PixelX, point.PixelY),
                 Radius = style.PointRadius,
+                Name = point.Name,
                 Brush = style.Stroke,
                 Pen = new Pen(style.Stroke, style.StrokeThickness),
                 Id = point.Id,

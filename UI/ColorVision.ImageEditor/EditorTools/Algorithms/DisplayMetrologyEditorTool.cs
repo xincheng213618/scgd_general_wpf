@@ -56,6 +56,43 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
     internal static IAlgorithmParameters CreateParameters(AlgorithmDescriptor descriptor) =>
         ReadParameters(descriptor, descriptor.ParameterSchema.Defaults);
 
+    internal static TrailingWidthParameters WithCanvasPois(EditorContext editor, TrailingWidthParameters draft)
+    {
+        var scope = TransientRoiSelectionSession.CaptureSourceScope(editor.ProcessingContext)
+            ?? throw new InvalidOperationException(LocalizedText.Get("请先打开待分析图像。"));
+        var selected = editor.DrawEditorContext.SelectionVisual?.SelectVisuals.OfType<IDrawingVisual>().ToHashSet();
+        return WithPois(editor.DrawingVisualLists, scope, draft, selected);
+    }
+
+    private static TrailingWidthParameters WithPois(IEnumerable<IDrawingVisual> drawings, ImageSelectionScope scope,
+        TrailingWidthParameters draft, HashSet<IDrawingVisual>? selected = null)
+    {
+        // Only editable drawings participate, in canvas order even when selected in a different order.
+        var points = new List<TrailingWidthPoi>();
+        foreach (var visual in drawings)
+        {
+            if (selected is { Count: > 0 } && !selected.Contains(visual)) continue;
+            var properties = visual.BaseAttribute;
+            Point center;
+            if (properties is CircleProperties circle) center = circle.Center; // Includes POI point markers.
+            else if (properties is RectangleProperties rectangle)
+            {
+                Rect r = rectangle.Rect;
+                center = new(r.Left + r.Width / 2, r.Top + r.Height / 2);
+            }
+            else continue;
+            string? name = properties is ITextProperties text && !string.IsNullOrWhiteSpace(text.Text) ? text.Text : properties.Name;
+            points.Add(new(center.X * scope.DpiX / 96, center.Y * scope.DpiY / 96, name));
+        }
+        if (points.Count == 0 && selected is { Count: > 0 })
+            throw new InvalidOperationException(LocalizedText.Get("请选择要测量的点、圆或矩形，或取消选择后测量全部 POI。"));
+        if (points.Count == 0)
+            throw new InvalidOperationException(LocalizedText.Get("请先加载 POI 模板，或在每个亮方块中心画圆或矩形。"));
+        var parameters = AlgorithmJson.Deserialize<TrailingWidthParameters>(AlgorithmJson.ToElement(draft));
+        parameters.PoiPoints = points.ToArray();
+        return parameters;
+    }
+
     internal IEnumerable<MenuItem> RectangleMenu(object obj, AlgorithmId id, string header)
     {
         if (obj is not IRectangle rectangle || !image.AlgorithmRuntime.Catalog.TryResolve(id, out var descriptor) || descriptor == null) return [];
@@ -65,7 +102,17 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
             ImageSelectionScope? scope = TransientRoiSelectionSession.CaptureSourceScope(image);
             if (scope != null) await ExecuteAsync(descriptor, rectangleDip: rectangle.Rect, expectedScope: scope);
         };
-        return [item];
+        if (id != DisplayMetrologyIds.TrailingWidth || obj is not IDrawingVisual { BaseAttribute: RectangleProperties } visual)
+            return [item];
+        var single = new MenuItem { Header = LocalizedText.Get("方块拖尾宽度（仅此 POI）") };
+        single.Click += async (_, _) =>
+        {
+            var scope = TransientRoiSelectionSession.CaptureSourceScope(image);
+            if (scope == null) return;
+            var parameters = WithPois([visual], scope, LocalAlgorithmPreferences.Current.Create<TrailingWidthParameters>());
+            await ExecuteAsync(descriptor, expectedScope: scope, inlineParameters: parameters);
+        };
+        return [single, item];
     }
 
     private static IAlgorithmParameters ReadParameters(AlgorithmDescriptor descriptor, JsonElement values) =>
@@ -126,9 +173,13 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
                 throw new InvalidDataException("编辑后的扫描行列数与清单文件数不一致。");
             Guid document = image.DocumentInstanceId;
             var luminanceSource = image.LuminanceSource;
-            var source = descriptor.Id == DisplayMetrologyIds.RingGhost
-                ? await ImageAlgorithmInputFactory.AcquireForRingGhostAsync(image, expectedScope, CancellationToken.None)
-                : ImageAlgorithmInputFactory.Acquire(image, expectedScope, descriptor.Id == DisplayMetrologyIds.Binocular ? "left" : "source");
+            var source = parameters switch
+            {
+                RingGhostMeasurementParameters => await ImageAlgorithmInputFactory.AcquireForRingGhostAsync(image, expectedScope, CancellationToken.None),
+                LineGhostParameters or TrailingWidthParameters => await ImageAlgorithmInputFactory.TryAcquireLuminanceAsync(image, expectedScope, CancellationToken.None)
+                    ?? ImageAlgorithmInputFactory.Acquire(image, expectedScope),
+                _ => ImageAlgorithmInputFactory.Acquire(image, expectedScope, descriptor.Id == DisplayMetrologyIds.Binocular ? "left" : "source")
+            };
             inputs.Add(source);
             if (!long.TryParse(source.SourceRevision, NumberStyles.Integer, CultureInfo.InvariantCulture, out long revision))
                 throw new InvalidDataException("无法取得当前图像版本。");
@@ -214,20 +265,24 @@ internal sealed class DisplayMetrologyEditorTool(ImageProcessingContext image, D
     }
 }
 
-internal sealed record TrailingWidthSummary(int Columns, string? Maximum, (string Point, string? Width)[] Points)
+internal sealed record TrailingWidthSummary(TrailingWidthMeasurement Measurement, string? Maximum)
 {
+    public static string PointName(TrailingWidthBlock block)
+    {
+        string id = $"P{block.Point}";
+        string? name = block.PoiName?.ReplaceLineEndings(" ").Trim();
+        return string.IsNullOrEmpty(name) || name == id ? id : $"{id} ({name})";
+    }
+
     public static TrailingWidthSummary? From(AlgorithmResult result)
     {
         if (result.AlgorithmId != DisplayMetrologyIds.TrailingWidth ||
-            result.GetArtifact<AlgorithmTableArtifact>("trailing-width") is not { } table ||
             result.GetArtifact<AlgorithmStructuredDataArtifact>("trailing-measurement") is not { } grid)
             return null;
 
         var maximum = result.Artifacts.OfType<AlgorithmMeasurementArtifact>().SelectMany(a => a.Measurements)
             .FirstOrDefault(m => m.Name == "maximum_trailing_width");
-        var points = table.Rows.Select(row => (row["point"].ToString(),
-            row["valid"].GetBoolean() ? row["max_px"].ToString() : null)).ToArray();
-        return new(grid.Data.GetProperty("columns").GetInt32(), maximum?.Value.ToString("G8", CultureInfo.InvariantCulture), points);
+        return new(AlgorithmJson.Deserialize<TrailingWidthMeasurement>(grid.Data), maximum?.Value.ToString("G8", CultureInfo.InvariantCulture));
     }
 }
 
@@ -281,11 +336,18 @@ internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
         var tabs = content.Children.OfType<TabControl>().Single();
         var summary = new DataTable();
         summary.Columns.Add("指标"); summary.Columns.Add("数值"); summary.Columns.Add("单位");
-        if (TrailingWidthSummary.From(result) is { } widths)
+        var widths = TrailingWidthSummary.From(result);
+        if (widths != null)
         {
+            foreach (string direction in new[] { "上", "下", "左", "右" })
+                summary.Columns.Add($"{LocalizedText.Get(direction)} (px)");
             summary.Rows.Add(Label("maximum_trailing_width"), widths.Maximum ?? "—", "px");
-            foreach (var (point, width) in widths.Points)
-                summary.Rows.Add(point, width ?? "N/A", "px");
+            foreach (var b in widths.Measurement.Blocks)
+                summary.Rows.Add(TrailingWidthSummary.PointName(b), b.MaxPx?.ToString() ?? "N/A", "px",
+                    b.TopPx, b.BottomPx, b.LeftPx, b.RightPx);
+            foreach (var metric in result.Artifacts.OfType<AlgorithmMeasurementArtifact>().SelectMany(a => a.Measurements)
+                .Where(m => m.Name is "maximum_left_width" or "maximum_right_width" or "maximum_top_width" or "maximum_bottom_width"))
+                summary.Rows.Add(Label(metric.Name), metric.Value.ToString("G8", CultureInfo.InvariantCulture), metric.Unit);
         }
         else
         {
@@ -354,6 +416,7 @@ internal sealed class DisplayMetrologyResultWindow : Window, IDisposable
         "valid_edge_cells" => LocalizedText.Get("有效斜边分区"), "invalid_edge_cells" => LocalizedText.Get("无效斜边分区"),
         "valid_blocks" => LocalizedText.Get("有效方块数"), "invalid_blocks" => LocalizedText.Get("无效方块数"),
         "maximum_left_width" => LocalizedText.Get("有效方块左侧最大拖尾宽度"), "maximum_right_width" => LocalizedText.Get("有效方块右侧最大拖尾宽度"),
+        "maximum_top_width" => LocalizedText.Get("有效方块上侧最大拖尾宽度"), "maximum_bottom_width" => LocalizedText.Get("有效方块下侧最大拖尾宽度"),
         "maximum_trailing_width" => LocalizedText.Get("最大拖尾宽度"), "trailing-width" => LocalizedText.Get("方块拖尾明细"),
         "mtf50_crossing_cells" => LocalizedText.Get("测得 MTF50 的分区"), "minimum_field_mtf50" => LocalizedText.Get("视场最小 MTF50"),
         "maximum_field_mtf50" => LocalizedText.Get("视场最大 MTF50"), "RGB-displacement" => LocalizedText.Get("RGB 位移明细"), "RGB-cross-separation" => LocalizedText.Get("十字 RGB 分离明细"),

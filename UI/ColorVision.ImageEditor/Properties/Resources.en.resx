@@ -954,6 +954,8 @@ Double-click object: Focus</value>
   <data name="无效方块数" xml:space="preserve"><value>Invalid blocks</value></data>
   <data name="有效方块左侧最大拖尾宽度" xml:space="preserve"><value>Maximum left trailing width (valid blocks)</value></data>
   <data name="有效方块右侧最大拖尾宽度" xml:space="preserve"><value>Maximum right trailing width (valid blocks)</value></data>
+  <data name="有效方块上侧最大拖尾宽度" xml:space="preserve"><value>Maximum top trailing width (valid blocks)</value></data>
+  <data name="有效方块下侧最大拖尾宽度" xml:space="preserve"><value>Maximum bottom trailing width (valid blocks)</value></data>
   <data name="最大拖尾宽度" xml:space="preserve"><value>Maximum trailing width</value></data>
   <data name="方块拖尾明细" xml:space="preserve"><value>Trailing width by block</value></data>
   <data name="ImageView_ContextSettings" xml:space="preserve"><value>Settings…</value></data>
@@ -3754,6 +3756,15 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="恢复默认参数" xml:space="preserve"><value>Reset parameters</value></data>
   <data name="选区并运行" xml:space="preserve"><value>Select ROI and run</value></data>
   <data name="全图运行" xml:space="preserve"><value>Full image</value></data>
+  <data name="按 POI 运行" xml:space="preserve"><value>Run POIs</value></data>
+  <data name="请先加载 POI 模板，或在每个亮方块中心画圆或矩形。" xml:space="preserve"><value>Load a POI template or draw a circle or rectangle centered on each bright square.</value></data>
+  <data name="按 POI 运行时只测选中的点、圆心或矩形中心。取消选择可测量全部 POI。" xml:space="preserve"><value>Run POIs measures the selected points and circle or rectangle centers. Clear the selection to measure all POIs.</value></data>
+  <data name="方块拖尾宽度（仅此 POI）" xml:space="preserve"><value>Square trailing width (this POI only)</value></data>
+  <data name="请选择要测量的点、圆或矩形，或取消选择后测量全部 POI。" xml:space="preserve"><value>Select a point, circle or rectangle, or clear the selection to measure all POIs.</value></data>
+  <data name="上" xml:space="preserve"><value>Top</value></data>
+  <data name="下" xml:space="preserve"><value>Bottom</value></data>
+  <data name="左" xml:space="preserve"><value>Left</value></data>
+  <data name="右" xml:space="preserve"><value>Right</value></data>
   <data name="分析中…" xml:space="preserve"><value>Analyzing…</value></data>
   <data name="请选择算法" xml:space="preserve"><value>Select an algorithm</value></data>
   <data name="测量全部矩形，无矩形时使用全图。" xml:space="preserve"><value>Uses all rectangles, or the full image if none are drawn.</value></data>

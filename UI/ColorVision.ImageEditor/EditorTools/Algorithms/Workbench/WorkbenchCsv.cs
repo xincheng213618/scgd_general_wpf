@@ -1,4 +1,5 @@
 using ColorVision.Algorithms;
+using ColorVision.ImageEditor.EditorTools.Algorithms;
 using ColorVision.ImageEditor.Output;
 using Microsoft.Win32;
 using System;
@@ -14,14 +15,30 @@ namespace ColorVision.ImageEditor;
 /// <summary>One independent image measurement per table. No recipe limits or pass/fail decisions.</summary>
 internal sealed record WorkbenchCsv(string Screen, string? ImageFile, DateTime MeasuredAt, IReadOnlyList<AnalysisWorkbenchMetric> Metrics)
 {
-    internal static AnalysisWorkbenchMetric[] Collect(AlgorithmResult result) =>
-        result.Artifacts.OfType<AlgorithmMeasurementArtifact>().SelectMany(a => a.Measurements).Select(m =>
+    internal static AnalysisWorkbenchMetric[] Collect(AlgorithmResult result)
+    {
+        var metrics = result.Artifacts.OfType<AlgorithmMeasurementArtifact>().SelectMany(a => a.Measurements).Select(m =>
         {
             string name = m.Channel is int channel ? $"{m.Name}[{channel}]" : m.Name;
             if (m.Qualifiers is { Count: > 0 })
                 name += "[" + string.Join(",", m.Qualifiers.OrderBy(p => p.Key, StringComparer.Ordinal).Select(p => $"{p.Key}={p.Value}")) + "]";
             return new AnalysisWorkbenchMetric(name, m.Value, m.Unit ?? "");
-        }).ToArray();
+        }).ToList();
+        if (TrailingWidthSummary.From(result) is { } widths)
+        {
+            metrics.Add(new("low_ratio", widths.Measurement.LowRatio));
+            metrics.Add(new("high_ratio", widths.Measurement.HighRatio));
+            foreach (var block in widths.Measurement.Blocks)
+            {
+                string point = TrailingWidthSummary.PointName(block);
+                metrics.Add(new($"{point}.top_px", block.TopPx, "px"));
+                metrics.Add(new($"{point}.bottom_px", block.BottomPx, "px"));
+                metrics.Add(new($"{point}.left_px", block.LeftPx, "px"));
+                metrics.Add(new($"{point}.right_px", block.RightPx, "px"));
+            }
+        }
+        return metrics.ToArray();
+    }
 
     internal void Save(Window? owner)
     {

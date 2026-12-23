@@ -479,7 +479,9 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         _extension = action != null && _session == _analysis ? _session.GetExtension(action, reset) : null;
         _draft = _extension?.Parameters ?? (action == null ? null : _session.GetDraft(action, reset));
         AlgorithmTitle.Text = action?.Title ?? Get("请选择算法");
-        ScopeText.Text = Processing && _draft != null ? Get("应用会替换当前图像并清除旧测量结果，原文件不变。") : _extension?.Scope;
+        ScopeText.Text = Processing && _draft != null ? Get("应用会替换当前图像并清除旧测量结果，原文件不变。")
+            : _draft is TrailingWidthParameters ? Get("按 POI 运行时只测选中的点、圆心或矩形中心。取消选择可测量全部 POI。")
+            : _extension?.Scope;
         ScopeText.ToolTip = ScopeText.Text;
         ScopeText.Visibility = string.IsNullOrEmpty(ScopeText.Text) ? Visibility.Collapsed : Visibility.Visible;
         GlobalButton.Visibility = _extension?.RestoreGlobal == null ? Visibility.Collapsed : Visibility.Visible;
@@ -493,6 +495,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         bool optionalRectangle = _session == _analysis && _draft is IAlgorithmParameters &&
             action?.Provider is AlgorithmsContextMenu menu && menu.GetWorkbenchDescriptor(action.Id)?.SupportsRectangleRoi == true;
         SelectRegionButton.Visibility = optionalRectangle ? Visibility.Visible : Visibility.Collapsed;
+        PoiRunButton.Visibility = optionalRectangle && _draft is TrailingWidthParameters ? Visibility.Visible : Visibility.Collapsed;
         RunLabel.Text = Service && IsSpecialized ? Get("打开服务算法") : IsSpecialized ? Get("打开专用工具") : Processing ? Get("应用") : _extension != null ? Get("保存并运行")
             : optionalRectangle ? Get("全图运行")
             : action != null && AnalysisWorkbenchSession.Selection(action.Id) != null ? Get("选区并运行") : Get("运行");
@@ -821,8 +824,13 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
                 return;
             }
 
-            object? snapshot = _draft is IAlgorithmParameters && current.Provider is AlgorithmsContextMenu || _draft == null ? _draft
-                : PropertyEditSession.Create(_draft, PropertyEditorEditMode.Transactional).EditableObject;
+            object? snapshot = _draft switch
+            {
+                TrailingWidthParameters trailing when sender == PoiRunButton => DisplayMetrologyEditorTool.WithCanvasPois(_editor, trailing),
+                IAlgorithmParameters when current.Provider is AlgorithmsContextMenu => _draft,
+                null => null,
+                _ => PropertyEditSession.Create(_draft, PropertyEditorEditMode.Transactional).EditableObject
+            };
             SelectResult? selection = null;
             var selectionShape = sender == SelectRegionButton ? SelectShapeType.Rectangle : AnalysisWorkbenchSession.Selection(current.Id);
             if (selectionShape is { } shape)

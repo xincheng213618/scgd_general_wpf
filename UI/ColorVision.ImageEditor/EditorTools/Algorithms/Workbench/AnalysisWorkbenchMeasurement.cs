@@ -25,13 +25,21 @@ internal sealed class AnalysisWorkbenchMeasurement : IDisposable
     {
         if (TrailingWidthSummary.From(result) is { } widths)
         {
+            var measurement = widths.Measurement;
+            if (measurement.UsePoi)
+            {
+                string thresholds = $"POI   {measurement.LowRatio:0.####%}–{measurement.HighRatio:0.####%}   (px)";
+                var points = measurement.Blocks.Select(b => $"{TrailingWidthSummary.PointName(b)}   " +
+                    DisplayText.Format($"上 {b.TopPx?.ToString() ?? "N/A"}   下 {b.BottomPx?.ToString() ?? "N/A"}   左 {b.LeftPx?.ToString() ?? "N/A"}   右 {b.RightPx?.ToString() ?? "N/A"}"));
+                return string.Join(Environment.NewLine, points.Prepend(thresholds));
+            }
             string heading = widths.Maximum == null
-                ? $"{DisplayText.Get("最大拖尾宽度")}  —    {DisplayText.Get("无效方块数")}  {widths.Points.Count(p => p.Width == null)}"
+                ? $"{DisplayText.Get("最大拖尾宽度")}  —    {DisplayText.Get("无效方块数")}  {measurement.Blocks.Count(p => p.MaxPx == null)}"
                 : $"{DisplayText.Get("最大拖尾宽度")}   {widths.Maximum} px";
             int digits = widths.Maximum?.Length ?? 0;
-            var rows = widths.Points.Chunk(widths.Columns).Select(row =>
-                string.Join("      ", row.Select(p => p.Width == null
-                    ? $"{p.Point}   N/A" : $"{p.Point}   {p.Width.PadLeft(digits, '\u2007')} px")));
+            var rows = measurement.Blocks.Chunk(measurement.Columns).Select(row =>
+                string.Join("      ", row.Select(b => b.MaxPx is int width
+                    ? $"P{b.Point}   {width.ToString().PadLeft(digits, '\u2007')} px" : $"P{b.Point}   N/A")));
             return string.Join(Environment.NewLine, rows.Prepend(heading));
         }
         var metrics = result.Artifacts.OfType<AlgorithmMeasurementArtifact>().SelectMany(a => a.Measurements);

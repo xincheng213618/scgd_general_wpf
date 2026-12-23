@@ -954,6 +954,8 @@
   <data name="无效方块数" xml:space="preserve"><value>無效方塊數</value></data>
   <data name="有效方块左侧最大拖尾宽度" xml:space="preserve"><value>有效方塊左側最大拖尾寬度</value></data>
   <data name="有效方块右侧最大拖尾宽度" xml:space="preserve"><value>有效方塊右側最大拖尾寬度</value></data>
+  <data name="有效方块上侧最大拖尾宽度" xml:space="preserve"><value>有效方塊上側最大拖尾寬度</value></data>
+  <data name="有效方块下侧最大拖尾宽度" xml:space="preserve"><value>有效方塊下側最大拖尾寬度</value></data>
   <data name="最大拖尾宽度" xml:space="preserve"><value>最大拖尾寬度</value></data>
   <data name="方块拖尾明细" xml:space="preserve"><value>方塊拖尾明細</value></data>
   <data name="ImageView_ContextSettings" xml:space="preserve"><value>設定…</value></data>
@@ -3754,6 +3756,15 @@ ORB 特徵上限: {6:N0}    最少匹配/內點: {7}/{8}    重投影閾值: {9:
   <data name="恢复默认参数" xml:space="preserve"><value>還原預設參數</value></data>
   <data name="选区并运行" xml:space="preserve"><value>選區並執行</value></data>
   <data name="全图运行" xml:space="preserve"><value>全圖執行</value></data>
+  <data name="按 POI 运行" xml:space="preserve"><value>按 POI 執行</value></data>
+  <data name="请先加载 POI 模板，或在每个亮方块中心画圆或矩形。" xml:space="preserve"><value>請先載入 POI 範本，或在每個亮方塊中心畫圓或矩形。</value></data>
+  <data name="按 POI 运行时只测选中的点、圆心或矩形中心。取消选择可测量全部 POI。" xml:space="preserve"><value>按 POI 執行時只測選取的點、圓心或矩形中心。取消選取可測量全部 POI。</value></data>
+  <data name="方块拖尾宽度（仅此 POI）" xml:space="preserve"><value>方塊拖尾寬度（僅此 POI）</value></data>
+  <data name="请选择要测量的点、圆或矩形，或取消选择后测量全部 POI。" xml:space="preserve"><value>請選擇要測量的點、圓或矩形，或取消選取後測量全部 POI。</value></data>
+  <data name="上" xml:space="preserve"><value>上</value></data>
+  <data name="下" xml:space="preserve"><value>下</value></data>
+  <data name="左" xml:space="preserve"><value>左</value></data>
+  <data name="右" xml:space="preserve"><value>右</value></data>
   <data name="分析中…" xml:space="preserve"><value>分析中…</value></data>
   <data name="请选择算法" xml:space="preserve"><value>請選擇演算法</value></data>
   <data name="测量全部矩形，无矩形时使用全图。" xml:space="preserve"><value>測量全部矩形，無矩形時使用全圖。</value></data>
