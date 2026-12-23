@@ -161,7 +161,7 @@
       "knowledge_id": "algorithms.display-metrology",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "本地显示图案计量的入口、共享输入与 RGB 套色、外部鬼影、方块拖尾宽度、屏体缺陷、灰尘、双目和 Eyebox 等口径。十字 RGB、白框横向色差与圆环鬼影另有独立主题。",
+      "summary": "本地显示图案计量的入口、共享输入与 RGB 套色、外部鬼影、五点重影间距、方块拖尾宽度、屏体缺陷、灰尘、双目和 Eyebox 等口径。十字 RGB、白框横向色差与圆环鬼影另有独立主题。",
       "aliases": [
         "RGB套色",
         "RGB分通道",
@@ -174,6 +174,9 @@
         "方块拖尾宽度",
         "拖影宽度",
         "TrailingWidthParameters",
+        "五点重影间距",
+        "LineGhost",
+        "LineGhostParameters",
         "显示计量",
         "全视场清晰度",
         "左右眼对准",
@@ -186,6 +189,8 @@
         "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalTrailingWidthNode.cs",
         "Engine/ColorVision.Engine/Templates/Jsons/TrailingWidth",
+        "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalLineGhostNode.cs",
+        "Engine/ColorVision.Engine/Templates/Jsons/LineGhost",
         "Scripts/generate_display_metrology_samples.py"
       ],
       "related": [

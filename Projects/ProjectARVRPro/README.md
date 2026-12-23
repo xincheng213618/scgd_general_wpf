@@ -21,7 +21,7 @@ ColorVision 的 AR/VR 光学检测项目包，运行时加载 `ProjectARVRPro.dl
 - 普通光学中心、光学中心（回包）与 FOV + 十字共用十字中心坐标。有效时输出 `OptCenterX`、`OptCenterY`（px），数值为全图坐标 × K + B，标记保留实测位置。每轴可独立设限，0 表示该侧不限。启用任一限值后缺少有效中心会报解析失败。
 - 需要三轴回包的步骤选择“ARVR → 光学与几何 → 光学中心（回包）”，切换后核对 Recipe 限值和 K/B；已有配置不会自动换类型。选择类型即启用回包，设备号只决定前缀、可保持默认 `H03`，SocketCode 按步骤配置，避开 `00`、`01`、`31`。三轴回包只读本次流程快照，缺值不沿用旧结果。FindCross 模板仍使用 `optCenter` / `ImageCenter` 名称区分光学中心与图像中心。
 - 畸变、光学中心分别写入 `DistortionTestResults[Key]` 和 `OpticCenterTestResults[Key]`。只有默认画面 `Distortion`、`Optical_Center` 同步写旧单值字段。自定义 Key 不再写入 `DynamicTestResults`，对接端请改读对应结果字典。导入旧动态配置时自动把名称转为 Key 并保留配方。
-- 五点重影间距要求 Flow 保存对应的五点重影结果。竖线图测 X、横线图测 Y，默认分别写入 `LineGhostTestResults["LineGhostV"]` 和 `LineGhostTestResults["LineGhostH"]`。自定义 Key 应分别命名。P1～P5 依次为左上、右上、中心、左下、右下，重叠记 0 px，缺测留空。
+- 五点重影间距需同步更新宿主的 Flow 节点。方块和圆点仅用于定位。原像与最亮有效同向重影按亮度质心测间距，不按相对亮度过滤。竖线图测 X、横线图测 Y，分别写入 `LineGhostTestResults["LineGhostV"]` 和 `LineGhostTestResults["LineGhostH"]`。自定义 Key 应分别命名。P1～P5 依次为左上、右上、中心、左下、右下，重叠记 0 px，缺测留空。已保存的旧测量需用原图重新计算才能得到新算法结果。
 - “棋盘格”的输出 Key 缺省或留空时使用 `Chessboard`，对外 JSON 同时写入 `ChessboardTestResult` 和 `ChessboardTestResults["Chessboard"]`。自定义 Key 只写入对应字典项，不覆盖默认值或其他画面。加载旧动态棋盘格流程时自动转为普通棋盘格，保留配置、配方和 Key。历史快照仍可读取。
 - 畸变只使用 TV 点位绘图，本地点阵按实际行列连线。旧服务未提供行列时按 3×3 连接九点。没有 TV 点位时仍可判定其他实测项。
 - 在“模组检测设置 → 结果保存”开启“保存客户报表”，选择 `LUX_Current_CSV` 或 `LUX_Legacy_CSV` 导出 LUX 客户报表。Legacy 的“MTF 点位格式”可选 058（0F/0.5F/0.8F，默认）或 048（0F/0.4F/0.8F）。LUX TCP 生成的 C_、VID 的 B_ 和光通量的 D_ 共用“结果输出目录”，在同一 Text 端口发送 JSON `set` / `get` 可设置或读取 `ResultSavePath`。普通 Pro 测试可设置独立报表目录，留空使用结果输出目录。POI 没有单独限值时用默认 `0/0` 计算 pass/fail，未生成的固定字段使用各格式定义的默认值。

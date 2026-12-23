@@ -12,6 +12,7 @@ namespace ColorVision.ImageEditor.Algorithms;
 public sealed partial class DisplayMetrologyProvider
 {
     private readonly record struct LineTarget(double X, double Y, int Length, double Peak, bool Vertical);
+    private sealed record LineChart(LineTarget[] Lines, Rect[] Markers);
 
     private static void MeasureLineGhost(AlgorithmImageBuffer image, AlgorithmRoi? roi, LineGhostParameters p,
         List<AlgorithmArtifact> artifacts, CancellationToken token)
@@ -23,24 +24,23 @@ public sealed partial class DisplayMetrologyProvider
             throw new MeasurementException("invalid_roi", "五点重影搜索区域须在原图内。");
         var search = new Rect(region.MinimumX, region.MinimumY, region.MaximumXExclusive - region.MinimumX, region.MaximumYExclusive - region.MinimumY);
         var signal = ReadSignal(image, p.Channel, p.DecodeExponent, token);
-        var targets = LocateLineChart(signal, image.Width, search, p.MinimumContrast, token);
-        var direction = targets[0].Vertical ? LineGhostDirection.Vertical : LineGhostDirection.Horizontal;
+        var chart = LocateLineChart(signal, image.Width, search, p.MinimumContrast, token);
+        var direction = chart.Lines[0].Vertical ? LineGhostDirection.Vertical : LineGhostDirection.Horizontal;
         var points = new LineGhostPoint[5];
         for (int i = 0; i < points.Length; i++)
-            points[i] = MeasureLineTarget(signal, image.Width, search, targets[i], i + 1, p, token);
+            points[i] = MeasureLineTarget(signal, image.Width, search, chart, i + 1, p, token);
 
         var measurement = new LineGhostMeasurement(image.Width, image.Height, direction, points);
-        string axis = targets[0].Vertical ? "X" : "Y";
+        string axis = direction == LineGhostDirection.Vertical ? "X" : "Y";
         Metrics(artifacts, points.Select(b => ($"{axis}_P{b.Point}", b.DistancePx, "px")).ToArray());
-        Table(artifacts, "line-ghost", ["point", "direction", "axis", "distance_px", "primary_px", "ghost_px", "separated_bands"],
+        Table(artifacts, "line-ghost", ["point", "direction", "axis", "distance_px"],
             points.Select(b => (IReadOnlyDictionary<string, System.Text.Json.JsonElement>)Row(("point", $"P{b.Point}"),
-                ("direction", direction.ToString()), ("axis", axis), ("distance_px", b.DistancePx), ("primary_px", b.Primary),
-                ("ghost_px", b.Ghost), ("separated_bands", b.SeparatedBands))).ToList());
+                ("direction", direction.ToString()), ("axis", axis), ("distance_px", b.DistancePx))).ToList());
         artifacts.Add(new AlgorithmStructuredDataArtifact("line-ghost-measurement", LineGhostMeasurement.Schema, AlgorithmJson.ToElement(measurement)));
         artifacts.AddRange(LineGhostOverlayRenderer.CreateArtifacts(measurement));
     }
 
-    private static LineTarget[] LocateLineChart(float[] signal, int stride, Rect search, double contrast, CancellationToken token)
+    private static LineChart LocateLineChart(float[] signal, int stride, Rect search, double contrast, CancellationToken token)
     {
         // Max-pool for localization only. A sparse decimation can miss a one-pixel line entirely.
         int step = 1 + (Math.Max(search.Width, search.Height) - 1) / 2400;
@@ -62,7 +62,8 @@ public sealed partial class DisplayMetrologyProvider
                 background.Add(locator[y * w + x]);
         double floor = Median(background), peak = locator.Max();
         var mask = new byte[locator.Length];
-        foreach (double fraction in new[] { 0.08, 0.025, 0.16 })
+        LineChart? unmarked = null;
+        foreach (double fraction in new[] { 0.08, 0.025, 0.16, 0.0 })
         {
             double threshold = floor + Math.Max(contrast, (peak - floor) * fraction);
             int count = 0;
@@ -70,29 +71,34 @@ public sealed partial class DisplayMetrologyProvider
             {
                 if ((i & 65535) == 0) token.ThrowIfCancellationRequested();
                 if (locator[i] >= threshold) { mask[i] = 255; count++; }
+                else mask[i] = 0;
             }
             if (count < 5 || count > locator.Length / 2) continue;
             var candidates = new List<LineTarget>();
+            var markers = new List<Rect>();
             foreach (var component in Components(mask, locator, w, h, token, new int[count]))
             {
                 var r = component.Bounds;
+                if (r.Left == 0 || r.Top == 0 || r.Right == w || r.Bottom == h) continue;
                 int length = Math.Max(r.Width, r.Height), thickness = Math.Min(r.Width, r.Height);
-                // Excludes the square and disc, even when the markers are much brighter than the lines.
-                if (length < 5 || length * step < 9 || length < 3 * thickness || component.Area < 0.28 * length * thickness
-                    || r.Left == 0 || r.Top == 0 || r.Right == w || r.Bottom == h) continue;
+                if (thickness >= 3 && length <= 1.5 * thickness && component.Area >= 0.5 * length * thickness)
+                    markers.Add(new(search.Left + r.X * step, search.Top + r.Y * step, r.Width * step, r.Height * step));
+                if (length < 5 || length * step < 9 || length < 3 * thickness || component.Area < 0.28 * length * thickness) continue;
                 candidates.Add(new(search.Left + (r.X + r.Width * 0.5) * step - 0.5,
                     search.Top + (r.Y + r.Height * 0.5) * step - 0.5, length * step, component.Peak - floor, r.Height > r.Width));
             }
-            var chart = MatchLineChart(candidates.OrderByDescending(t => t.Peak * t.Length).Take(48).ToArray());
-            if (chart != null) return chart;
+            var chart = MatchLineChart(candidates.OrderByDescending(t => t.Peak * t.Length).Take(48).ToArray(),
+                markers.OrderByDescending(r => r.Width * r.Height).Take(48).ToArray());
+            if (chart?.Markers.Length > 0) return chart;
+            unmarked ??= chart;
         }
-        throw new MeasurementException("line_chart_not_found", "未找到同方向的四角及中心五条完整细线，请检查选区、原像对比度和图卡方向。");
+        return unmarked ?? throw new MeasurementException("line_chart_not_found", "未找到同方向的四角及中心五条完整细线，请检查选区、原像对比度和图卡方向。");
     }
 
-    private static LineTarget[]? MatchLineChart(LineTarget[] candidates)
+    private static LineChart? MatchLineChart(LineTarget[] candidates, Rect[] markers)
     {
         // Hypothesize the diagonal, then check the opposite corners and centre. No fixed image centre or aspect ratio.
-        LineTarget[]? best = null;
+        LineChart? best = null;
         double bestScore = 0;
         foreach (var a in candidates)
         foreach (var b in candidates)
@@ -120,14 +126,33 @@ public sealed partial class DisplayMetrologyProvider
                 if (merit == 0) { score = 0; break; }
                 score += merit;
             }
-            if (score > bestScore) { bestScore = score; best = points; }
+            if (score == 0) continue;
+            // Square and disc lie on opposite edge midpoints, also after a quarter turn.
+            double cx = a.X + dx / 2, cy = a.Y + dy / 2;
+            Rect first = MarkerAt(cx, a.Y), second = MarkerAt(cx, b.Y);
+            if (first.Width == 0 || second.Width == 0)
+            {
+                first = MarkerAt(a.X, cy);
+                second = MarkerAt(b.X, cy);
+            }
+            bool marked = first.Width > 0 && second.Width > 0;
+            bool bestMarked = best?.Markers.Length > 0;
+            if (bestMarked && !marked) continue;
+            if (bestMarked == marked && score <= bestScore) continue;
+            bestScore = score;
+            best = new(points, marked ? [first, second] : []);
+
+            Rect MarkerAt(double x, double y) => Array.Find(markers, r =>
+                Math.Abs(r.X + (r.Width - 1) / 2.0 - x) <= tolerance &&
+                Math.Abs(r.Y + (r.Height - 1) / 2.0 - y) <= tolerance);
         }
         return best;
     }
 
-    private static LineGhostPoint MeasureLineTarget(float[] signal, int stride, Rect search, LineTarget target, int point,
+    private static LineGhostPoint MeasureLineTarget(float[] signal, int stride, Rect search, LineChart chart, int point,
         LineGhostParameters p, CancellationToken token)
     {
+        var target = chart.Lines[point - 1];
         bool vertical = target.Vertical;
         int auto = Math.Max(15, target.Length);
         int width = p.BoxWidth == 0 ? auto : p.BoxWidth;
@@ -142,8 +167,19 @@ public sealed partial class DisplayMetrologyProvider
         int along = Math.Min(vertical ? height : width, Math.Max(bands, (int)(target.Length * 0.65)));
         int bandSize = along / bands, length = bandSize * bands;
         int start = (int)Math.Round((vertical ? target.Y : target.X) - (length - 1) / 2.0);
-        var primary = new double[bands];
-        var shifts = new List<double>();
+        // A wide manual box can include the registration marks. Keep them out of the line profile.
+        int stop = origin + across;
+        foreach (var r in chart.Markers)
+        {
+            if ((vertical ? r.Bottom : r.Right) <= start || (vertical ? r.Top : r.Left) >= start + length) continue;
+            double axis = vertical ? target.X : target.Y;
+            if ((vertical ? r.Right : r.Bottom) < axis) origin = Math.Max(origin, vertical ? r.Right : r.Bottom);
+            if ((vertical ? r.Left : r.Top) > axis) stop = Math.Min(stop, vertical ? r.Left : r.Top);
+        }
+        across = stop - origin;
+        if (across < 9) throw new MeasurementException("line_clipped", $"P{point} 定位标记与测量线过近。");
+        var primary = new LineCentroid[bands];
+        var secondary = new List<LineCentroid>[bands];
         var profile = new double[across];
         for (int band = 0; band < bands; band++)
         {
@@ -157,91 +193,145 @@ public sealed partial class DisplayMetrologyProvider
                 for (int k = 0; k < across; k++) profile[k] += signal[offset + k * increment];
             }
             for (int k = 0; k < across; k++) profile[k] /= bandSize;
-            var (main, secondary) = FindLinePeaks(profile, p, point);
-            primary[band] = main;
-            if (secondary.HasValue) shifts.Add(secondary.Value - main);
+            var lines = FindLineCentroids(profile, p.MinimumContrast, point);
+            primary[band] = lines.MaxBy(line => line.Peak);
+            lines.Remove(primary[band]);
+            secondary[band] = lines;
         }
 
-        // Intercept at the middle of the line. Compare signed separations before taking their magnitude.
-        double slope = (2 * (primary[4] - primary[0]) + primary[3] - primary[1]) / (10 * bandSize);
-        double center = primary.Average();
+        // Fit the primary axis first. Project every band back to the middle of the line before weighting by signal.
+        double slope = (2 * (primary[4].Center - primary[0].Center) + primary[3].Center - primary[1].Center) / (10 * bandSize);
+        double midpoint = primary.Average(p => p.Center);
+        double moment = 0, mass = 0;
         for (int i = 0; i < bands; i++)
-            if (Math.Abs(primary[i] - center - (i - 2) * bandSize * slope) > 1.5)
-                throw new MeasurementException("unstable_primary", $"P{point} 原像中心线不稳定，请检查检测框内是否混入其他图案。");
-        double shift = 0;
-        if (shifts.Count >= 2)
         {
-            shift = Median(shifts);
-            double tolerance = Math.Max(1, Math.Abs(shift) * 0.1);
-            if (shifts.Count(s => Math.Abs(s - shift) <= tolerance) < 4)
-                throw new MeasurementException("unstable_ghost", $"P{point} 副峰未形成稳定的平行线，请检查图像或调整副峰最小突出度。");
+            double intercept = primary[i].Center - (i - 2) * bandSize * slope;
+            if (Math.Abs(intercept - midpoint) > 1.5)
+                throw new MeasurementException("unstable_primary", $"P{point} 原像中心线不稳定，请检查检测框内是否混入其他图案。");
+            moment += (intercept - midpoint) * primary[i].Mass;
+            mass += primary[i].Mass;
         }
-        // A single isolated peak in just one band is not a line. An intact single trace is overlap (0 px).
+        double center = midpoint + moment / mass;
+        var (ghost, separated) = BrightestParallelLine(secondary, center, slope * bandSize, point);
         double drift = Math.Abs(slope) * (length - 1) / 2;
-        if (Math.Min(center, center + shift) - drift <= 0 || Math.Max(center, center + shift) + drift >= across - 1)
+        if (Math.Min(center, ghost) - drift <= 0 || Math.Max(center, ghost) + drift >= across - 1)
             throw new MeasurementException("line_clipped", $"P{point} 线条超出检测框，请增大检测框。");
-        return new(point, left, top, width, height, start, length, origin + center, origin + center + shift, slope, shifts.Count);
+        return new(point, left, top, width, height, start, length, origin + center, origin + ghost, slope, separated);
     }
 
-    private static (double Main, double? Secondary) FindLinePeaks(double[] values, LineGhostParameters p, int point)
+    private readonly record struct LineCentroid(double Center, double Peak, double Mass, double Noise);
+
+    private static (double Center, int Bands) BrightestParallelLine(List<LineCentroid>[] bands, double primary, double step, int point)
     {
+        // Compare complete parallel traces, not the brightest pixel in each band. Each band contributes at most once.
+        double brightest = 0, center = 0;
+        int matched = 0;
+        Span<int> nearestIndex = stackalloc int[bands.Length];
+        for (int b = 0; b < bands.Length; b++)
+        {
+            nearestIndex.Clear();
+            foreach (var seed in bands[b])
+            {
+                double axis = seed.Center - (b - 2) * step;
+                double tolerance = Math.Max(1, Math.Abs(axis - primary) * 0.1);
+                double moment = 0, mass = 0, brightness = 0, variance = 0;
+                int count = 0;
+                for (int i = 0; i < bands.Length; i++)
+                {
+                    var lines = bands[i];
+                    if (lines.Count == 0) continue;
+                    double expected = axis + (i - 2) * step;
+                    // The centroids are in scan order, so the nearest index can only advance.
+                    ref int k = ref nearestIndex[i];
+                    while (k + 1 < lines.Count && lines[k + 1].Center - expected < expected - lines[k].Center) k++;
+                    var nearest = lines[k];
+                    if (Math.Abs(nearest.Center - expected) > (nearest.Peak > 5 * nearest.Noise ? tolerance : 1)) continue;
+                    count++;
+                    moment += (nearest.Center - expected) * nearest.Mass;
+                    mass += nearest.Mass;
+                    brightness += nearest.Peak;
+                    variance += nearest.Noise * nearest.Noise;
+                }
+                if (count < 4 || brightness <= brightest || brightness <= 5 * Math.Sqrt(variance)) continue;
+                brightest = brightness;
+                center = axis + moment / mass;
+                matched = count;
+            }
+        }
+        if (matched > 0) return (center, matched);
+        // Distinct but incomplete traces are not an overlap. One isolated spot is not a line.
+        int occupied = bands.Count(lines => lines.Any(line => line.Peak > 5 * line.Noise));
+        if (occupied >= 2)
+            throw new MeasurementException("unstable_ghost", $"P{point} 未找到稳定的同向重影，请检查图像和检测框。");
+        return (primary, occupied);
+    }
+
+    private static List<LineCentroid> FindLineCentroids(double[] values, double minimumContrast, int point)
+    {
+        // Estimate the background gradient from opposite margins. Otherwise a wide box on a sloping
+        // black level can turn ordinary noise on the brighter side into a coherent secondary trace.
+        var gradients = new List<double>();
+        for (int i = 0; i < values.Length / 3; i++)
+        {
+            int opposite = values.Length - 1 - i;
+            gradients.Add((values[opposite] - values[i]) / (opposite - i));
+        }
+        double gradient = Median(gradients);
+        if (gradient != 0)
+            for (int i = 0; i < values.Length; i++) values[i] -= gradient * i;
         double background = Median(values.ToList());
-        int peak = Array.IndexOf(values, values.Max());
-        double contrast = values[peak] - background;
-        if (contrast < p.MinimumContrast)
+        double contrast = values.Max() - background;
+        if (contrast < minimumContrast)
             throw new MeasurementException("no_primary", $"P{point} 原像对比度不足，请检查曝光和检测框。");
         var differences = new List<double>(values.Length - 1);
         for (int i = 1; i < values.Length; i++) differences.Add(Math.Abs(values[i] - values[i - 1]));
-        double threshold = Math.Max(p.MinimumProminence * contrast, 5 * Median(differences));
-        if (threshold >= contrast)
+        // Compare with local noise only. Even a very weak separated line counts on a flat background.
+        // Robust sigma estimates from adjacent differences and from the background median.
+        double deviation = Math.Min(Median(differences) / 0.954, Median(values.Select(v => Math.Abs(v - background)).ToList()) / 0.6745);
+        double distinct = 5 * deviation;
+        if (distinct >= contrast)
             throw new MeasurementException("noisy_profile", $"P{point} 截面噪声过高或检测框过窄。");
+        if (values[0] - background > distinct || values[^1] - background > distinct)
+            throw new MeasurementException("line_clipped", $"P{point} 线条到达检测框边界，请增大检测框。");
 
-        int end = peak;
-        while (end + 1 < values.Length && values[end + 1] == values[peak]) end++;
-        if (peak == 0 || end == values.Length - 1)
-            throw new MeasurementException("line_clipped", $"P{point} 原像到达检测框边界。");
-        double main = Center(peak, end);
-        double? secondary = null;
-        double strongest = 0;
-        Scan(peak, -1);
-        Scan(end, 1);
-        return (main, secondary);
-
-        // For a flat-topped line use the plateau midpoint; otherwise interpolate the vertex using adjacent samples.
-        double Center(int a, int b)
+        // Separate neighbouring lobes at the intervening valley. Integrate only positive signal above the local floor.
+        // A weak peak must be corroborated by the other sections before it is accepted as a line.
+        double noise = 1.5 * deviation;
+        var lines = new List<LineCentroid>();
+        int left = 0;
+        for (int i = 1; i < values.Length; i++)
         {
-            if (a != b) return (a + b) * 0.5;
-            double l = values[a - 1], r = values[a + 1];
-            return a + 0.5 * (l - r) / (l - 2 * values[a] + r);
-        }
+            if (values[i] < values[left]) left = i;
+            if (values[i] - values[left] <= noise) continue;
+            int peak = i;
+            while (++i < values.Length && values[peak] - values[i] <= noise)
+                if (values[i] > values[peak]) peak = i;
+            if (i == values.Length) break;
 
-        void Scan(int from, int direction)
-        {
-            double valley = values[from];
-            int candidate = -1, last = -1;
-            for (int i = from + direction; (uint)i < (uint)values.Length; i += direction)
+            int right = i;
+            while (i + 1 < values.Length && values[i + 1] - values[right] <= noise)
             {
-                double value = values[i];
-                if (candidate < 0)
-                {
-                    valley = Math.Min(valley, value);
-                    if (value - valley >= threshold && value - background >= threshold) candidate = last = i;
-                }
-                else if (value > values[candidate]) candidate = last = i;
-                else if (value == values[candidate] && last + direction == i) last = i;
-                else if (values[candidate] - value >= threshold)
-                {
-                    if (values[candidate] > strongest)
-                    {
-                        strongest = values[candidate];
-                        secondary = Center(candidate, last);
-                    }
-                    candidate = -1;
-                    valley = value;
-                }
+                i++;
+                if (values[i] < values[right]) right = i;
             }
-            if (candidate >= 0)
-                throw new MeasurementException("line_clipped", $"P{point} 副峰在检测框边缘未回落，请调整检测框。");
+            double floor = Math.Max(background, Math.Max(values[left], values[right]));
+            if (values[peak] - floor > noise)
+            {
+                int first = peak;
+                while (first > left && values[first - 1] > floor) first--;
+                double moment = 0, mass = 0;
+                for (int j = first; j < right && values[j] > floor; j++)
+                {
+                    double signal = values[j] - floor;
+                    moment += (j - peak) * signal;
+                    mass += signal;
+                }
+                lines.Add(new(peak + moment / mass, values[peak] - background, mass, deviation));
+            }
+            left = right;
         }
+        if (lines.Count == 0)
+            throw new MeasurementException("no_primary", $"P{point} 未找到完整原像，请检查曝光和检测框。");
+        return lines;
     }
 }

@@ -78,8 +78,7 @@ public sealed class ViewHandleLineGhost : IResultHandleBase
         {
             context.LeftGridViewColumnVisibilitys.Clear();
             grid.Columns.Clear();
-            foreach (var (label, field) in new[] { ("点位", "Point"), ("间距 (px)", "DistancePx"),
-                ("原像中心 (px)", "Primary"), ("鬼影中心 (px)", "Ghost"), ("分离截面数", "SeparatedBands") })
+            foreach (var (label, field) in new[] { ("点位", "Point"), ("间距 (px)", "DistancePx") })
                 grid.Columns.Add(new GridViewColumn { Header = label, DisplayMemberBinding = new Binding("Position." + field) { StringFormat = "0.###" } });
         }
         context.ListView.ItemsSource = rows;

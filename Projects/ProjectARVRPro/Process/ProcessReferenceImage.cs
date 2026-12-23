@@ -110,9 +110,9 @@ internal static class ProcessReferenceImage
                         }
                     break;
                 case "LineGhostProcess":
-                    dc.DrawRectangle(Brushes.White, null, new(92, 92, 16, 16));
-                    dc.DrawEllipse(Brushes.White, null, new(220, 100), 8, 8);
-                    foreach (var (x, y) in new[] { (100, 36), (220, 36), (160, 100), (100, 164), (220, 164) })
+                    dc.DrawRectangle(Brushes.White, null, new(152, 46, 16, 16));
+                    dc.DrawEllipse(Brushes.White, null, new(160, 146), 8, 8);
+                    foreach (var (x, y) in new[] { (44, 54), (276, 54), (160, 100), (44, 146), (276, 146) })
                     {
                         Line(new Pen(Brushes.White, 3), x, y - 15, x, y + 15);
                         if (!marked) continue;

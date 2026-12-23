@@ -26,7 +26,8 @@ public sealed class LineGhostParameters : DisplayMetrologyParameters
     [Category("检测"), DisplayName("最小原像对比度"), Description("原像相对背景的最小信号跨度，以满量程为 1。")]
     public double MinimumContrast { get; set; } = 0.02;
 
-    [Category("检测"), DisplayName("副峰最小突出度比例"), Description("副峰相对两峰之间谷底的高度至少占主峰净高度的比例。降低可检测更弱的重影，也更易受噪声影响。")]
+    // Retained for callers compiled against the original parameters. Never gate a ghost by its ratio to the primary.
+    [Browsable(false), System.Text.Json.Serialization.JsonIgnore, Newtonsoft.Json.JsonIgnore]
     public double MinimumProminence { get; set; } = 0.02;
 
     public override AlgorithmValidationResult Validate()
@@ -35,7 +36,6 @@ public sealed class LineGhostParameters : DisplayMetrologyParameters
         if (BoxWidth != 0 && BoxWidth < 9) result.Add(nameof(BoxWidth), "invalid_width", "检测框宽度须为 0 或至少 9 px。");
         if (BoxHeight != 0 && BoxHeight < 9) result.Add(nameof(BoxHeight), "invalid_height", "检测框高度须为 0 或至少 9 px。");
         Range(result, nameof(MinimumContrast), MinimumContrast, 0.000001, 1);
-        Range(result, nameof(MinimumProminence), MinimumProminence, 0.000001, 1);
         return result;
     }
 }

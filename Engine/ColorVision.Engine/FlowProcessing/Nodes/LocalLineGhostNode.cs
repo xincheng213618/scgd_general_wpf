@@ -20,7 +20,7 @@ using System.Windows;
 namespace ColorVision.Engine.FlowProcessing.Nodes;
 
 [STNode("Flow_LocalAlgorithms", "五点重影间距", CategoryOrder = 9910, NodeOrder = 84)]
-[FlowEngineLib.FlowNodeDocumentation("单图自动识别五个横线或竖线测点，测量原像与鬼影中心间距。",
+[FlowEngineLib.FlowNodeDocumentation("方块、圆点仅定位。测量五条线与各自最亮同向重影的质心间距。",
     Usage = "横线、竖线各用一个取图步骤。搜索区域须覆盖全部五点及检测框，ARVRPro 解析需要保存结果。",
     Processing = "左上、右上、中心、左下、右下依次输出。竖线测 X，横线测 Y，单条稳定线记 0 px。",
     Notes = "单位为原图像素，检测框宽高设为 0 时按线长估计。缺点、截断或不稳定时失败。")]
@@ -44,7 +44,7 @@ public sealed class LocalLineGhostNode : LocalFlowNodeBase
     [Category("测量"), STNodeProperty("最小原像对比度", "原像相对背景的最小跨度，以满量程为 1。", true)]
     public double MinimumContrast { get => parameters.MinimumContrast; set { parameters.MinimumContrast = value; OnPropertyChanged(); } }
 
-    [Category("测量"), STNodeProperty("副峰最小突出度比例", "相对峰间谷底的副峰高度占主峰净高度的最小比例。", true)]
+    [Browsable(false), STNodeProperty("副峰最小突出度比例", "仅保留旧流程配置，测量时不按主副峰亮度比例筛选。", false, true)]
     public double MinimumProminence { get => parameters.MinimumProminence; set { parameters.MinimumProminence = value; OnPropertyChanged(); } }
 
     [Category("测量"), STNodeProperty("测量通道", "灰度图取唯一通道，彩色图 B=0、G=1、R=2。", true)]
@@ -57,7 +57,7 @@ public sealed class LocalLineGhostNode : LocalFlowNodeBase
 
     protected override object CaptureExecutionParameters(CVStartCFC action) => new Settings(new()
     {
-        BoxWidth = BoxWidth, BoxHeight = BoxHeight, MinimumContrast = MinimumContrast, MinimumProminence = MinimumProminence,
+        BoxWidth = BoxWidth, BoxHeight = BoxHeight, MinimumContrast = MinimumContrast,
         Channel = Channel, DecodeExponent = DecodeExponent
     }, SearchRegion);
 

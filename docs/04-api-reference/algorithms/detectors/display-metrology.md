@@ -2,9 +2,9 @@
 knowledge_id: "algorithms.display-metrology"
 knowledge_type: "topic"
 status: "current"
-summary: "本地显示图案计量的入口、共享输入与 RGB 套色、外部鬼影、方块拖尾宽度、屏体缺陷、灰尘、双目和 Eyebox 等口径。十字 RGB、白框横向色差与圆环鬼影另有独立主题。"
-aliases: ["RGB套色", "RGB分通道", "Eyebox", "眼盒", "低灰阶Mura", "灰尘检测", "脏污检测", "DustDetectionParameters", "方块拖尾宽度", "拖影宽度", "TrailingWidthParameters", "显示计量", "全视场清晰度", "左右眼对准", "DisplayMetrologyProvider", "generate_display_metrology_samples"]
-code_paths: ["UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/DisplayMetrologyEditorTool.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalTrailingWidthNode.cs", "Engine/ColorVision.Engine/Templates/Jsons/TrailingWidth/", "Scripts/generate_display_metrology_samples.py"]
+summary: "本地显示图案计量的入口、共享输入与 RGB 套色、外部鬼影、五点重影间距、方块拖尾宽度、屏体缺陷、灰尘、双目和 Eyebox 等口径。十字 RGB、白框横向色差与圆环鬼影另有独立主题。"
+aliases: ["RGB套色", "RGB分通道", "Eyebox", "眼盒", "低灰阶Mura", "灰尘检测", "脏污检测", "DustDetectionParameters", "方块拖尾宽度", "拖影宽度", "TrailingWidthParameters", "五点重影间距", "LineGhost", "LineGhostParameters", "显示计量", "全视场清晰度", "左右眼对准", "DisplayMetrologyProvider", "generate_display_metrology_samples"]
+code_paths: ["UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/DisplayMetrologyEditorTool.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalTrailingWidthNode.cs", "Engine/ColorVision.Engine/Templates/Jsons/TrailingWidth/", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalLineGhostNode.cs", "Engine/ColorVision.Engine/Templates/Jsons/LineGhost/", "Scripts/generate_display_metrology_samples.py"]
 related: ["algorithms.platform", "algorithms.local-native-analysis", "algorithms.fov-local", "algorithms.rgb-cross", "algorithms.white-frame-chromatic-aberration", "algorithms.ring-ghost"]
 ---
 
@@ -16,7 +16,7 @@ related: ["algorithms.platform", "algorithms.local-native-analysis", "algorithms
 
 ## 输入与操作
 
-1. 打开对应测试图像。十字 RGB 分离、方块拖尾宽度与白框横向色差默认全图执行。局部执行先绘制矩形，再使用矩形右键菜单。区域应包住待测目标（白框紧贴发光区外接框时会自动向外读取相邻背景）。其他功能先裁到完整图案或有效均匀显示区。
+1. 打开对应测试图像。十字 RGB 分离、方块拖尾宽度、五点重影间距与白框横向色差默认全图执行。局部执行先绘制矩形，再使用矩形右键菜单。区域应包住待测目标（白框紧贴发光区外接框时会自动向外读取相邻背景）。其他功能先裁到完整图案或有效均匀显示区。
 2. 在 **分析测量 → 色彩与套色 → 十字 RGB 分离测量...** 默认全图执行；局部执行仅通过已绘制矩形的右键菜单进入。RGB 图案套色位于同组；鬼影与杂散光、显示缺陷位于 **缺陷与鬼影**；左右眼与 Eyebox 位于 **双目与视区**；全视场斜边 SFR 位于 **清晰度与频域**。参数编辑是事务式提交，取消不运行。
 3. 设置输入解码指数：线性信号为 `1`；仅在编码是已知幂函数时指定对应指数。普通照片、自动曝光、局部色调映射或显示拉伸不自动变成线性测量输入。
 4. 选择图案网格、检测阈值或扫描清单。双目模式将当前图像作为 `left`，再选择 `right`。
@@ -35,6 +35,7 @@ related: ["algorithms.platform", "algorithms.local-native-analysis", "algorithms
 | 白框横向色差 | `white-frame-chromatic-aberration` | 黑底白框彩色实拍（支持曲边/切角边框与矩形 ROI），输出原图三通道左右线位及两侧红蓝分离。填写角度标定后输出三通道水平 FOV 和同侧红蓝色差角 |
 | 鬼影与杂散光评价 | `ghost-measurement` | 单图与显式主像矩形/背景；输出外部候选位置、面积、峰值比和积分比 |
 | 圆环鬼影亮度比 | `ring-ghost-measurement` | 完整主亮环及内侧完整弱环；自动精修偏心椭圆、输出区域平均信号比、局部对比和测量边界；不自动推断光路阶次 |
+| 五点重影间距 | `line-ghost` | 黑底五条同向线，横线测 Y，竖线测 X。输出原像与最亮同向重影的质心间距，单位 px |
 | 方块拖尾宽度 | `trailing-width` | 黑底亮方块阵列或矩形选区。按列均值测量每块左右边缘 30% 到 80% 的像素间距 |
 | 亮暗点 / 线缺陷 / Mura | `defects` | 均匀场；输出两种空间尺度上的缺陷候选、分析边界与区域框图 |
 | 灰尘 / 脏污检测 | `dust-detection` | 自动识别最大成像区，输出暗斑候选、原图坐标、检测范围与候选掩膜 |
@@ -65,6 +66,14 @@ related: ["algorithms.platform", "algorithms.local-native-analysis", "algorithms
 ### 圆环鬼影 {#圆环鬼影}
 
 完整主环与内侧弱环的区域均值、偏心椭圆精修、饱和告警、物理阶次以及 Flow 正常未检出输出零的专用约定，见[圆环鬼影](./ring-ghost.md)。原有外部候选鬼影和圆环鬼影为独立算法。
+
+### 五点重影间距
+
+横线图和竖线图各测一次。矩形选区应覆盖四角、中心以及各自的检测框。白方块和圆点只辅助定位，支持上下或左右布局。旧图缺少定位标记时可直接匹配五条同向线。检测框宽高填 0 会按线长估计，手动设置须至少 9 px。
+
+每点沿线取五个截面，扣除局部背景后以信号加权求质心。候选重影须在至少四个截面形成稳定平行线，多条候选按各截面的净峰值之和取最亮一条。只检查局部噪声和线条稳定性，旧参数 `MinimumProminence` 不再用主像亮度比例排除弱重影。单条完整稳定线按重合记 0 px。缺点、截断、原像对比度不足或分离不稳定时测量失败。
+
+左上、右上、中心、左下、右下依次为 P1～P5。Flow 节点 `LocalLineGhostNode` 开启保存后，`LineV1` 明细保留历史叠图所需的线位，项目只导出五点间距。现场验收需用同曝光的重合、弱重影和多重影原图复核。
 
 ### 方块拖尾宽度
 
