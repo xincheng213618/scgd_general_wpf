@@ -77,12 +77,13 @@ namespace ColorVision.UI
                 MinWidth = LabelMinWidth,
                 ToolTip = string.IsNullOrWhiteSpace(desc) ? null : desc
             };
-            if (PropertyLabelWidthContext.Value is double labelWidth)
+            if (PropertyLabelContext.Value is { } label)
             {
                 tb.HorizontalAlignment = HorizontalAlignment.Left;
-                tb.MinWidth = labelWidth;
-                tb.MaxWidth = labelWidth;
-                tb.TextTrimming = TextTrimming.CharacterEllipsis;
+                tb.MinWidth = label.Width;
+                tb.MaxWidth = label.Width;
+                if (label.Wrap) tb.TextWrapping = TextWrapping.Wrap;
+                else tb.TextTrimming = TextTrimming.CharacterEllipsis;
                 tb.ToolTip ??= tb.Text;
             }
             tb.SetResourceReference(TextBlock.ForegroundProperty, "GlobalTextBrush");
@@ -121,6 +122,7 @@ namespace ColorVision.UI
                 Margin = new Thickness(5, 0, 0, 0),
                 Style = TextBoxSmallStyle
             };
+            if (PropertyLabelContext.Value is { Wrap: true }) tb.VerticalAlignment = VerticalAlignment.Center;
             tb.SetBinding(TextBox.TextProperty, binding);
             return tb;
         }

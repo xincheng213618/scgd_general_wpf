@@ -41,5 +41,8 @@ namespace ColorVision.UI
 
         /// <summary>Sets a compact label width for an owning inspector.</summary>
         public double? PropertyLabelWidth { get; init; }
+
+        /// <summary>Wrap long captions within the fixed label column instead of truncating them.</summary>
+        public bool WrapPropertyLabels { get; init; }
     }
 }
