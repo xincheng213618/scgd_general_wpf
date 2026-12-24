@@ -634,6 +634,12 @@ namespace ColorVision.Engine.Services
 
             PropertyCommand = new RelayCommand(parameter =>
             {
+                if (PropertyEditorHelper.IsOnlyVisibleCommand(this, nameof(EditCommand), nameof(DeleteCommand)) && EditCommand.CanExecute(null))
+                {
+                    EditCommand.Execute(null);
+                    return;
+                }
+
                 Window? owner = ResolveCommandWindow(parameter) ?? Application.Current.GetActiveWindow();
                 new DevicePropertyWindow(this)
                 {
