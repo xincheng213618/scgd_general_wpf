@@ -14,13 +14,15 @@ namespace ColorVision.ImageEditor.Algorithms;
 
 public sealed partial class DisplayMetrologyProvider
 {
-    private static void MeasureDust(AlgorithmExecutionContext context, DustDetectionParameters p, List<AlgorithmArtifact> artifacts, CancellationToken token)
+    private static void MeasureDust(MeasurementRegion image, AlgorithmExecutionContext context, DustDetectionParameters p,
+        List<AlgorithmArtifact> artifacts, CancellationToken token)
     {
-        AlgorithmImageBuffer image = context.Inputs[0].Image;
-        using AlgorithmImageMatLease source = AlgorithmImageInterop.BorrowReadOnly(image);
+        using AlgorithmImageMatLease frame = AlgorithmImageInterop.BorrowReadOnly(context.Inputs[0].Image);
+        using Mat? crop = image.IsFullImage ? null : new Mat(frame.Mat, new Rect(image.X, image.Y, image.Width, image.Height));
+        Mat source = crop ?? frame.Mat;
         bool floating = image.Format.IsFloatingPoint();
         // OpenCV orders signed zeros separately and rounds its exclusive upper limit to the source depth.
-        if (floating && !Cv2.CheckRange(source.Mat, true, out _, double.NegativeZero, MathF.BitIncrement(1f)))
+        if (floating && !Cv2.CheckRange(source, true, out _, double.NegativeZero, MathF.BitIncrement(1f)))
             throw new MeasurementException("invalid_signal", "浮点输入必须为有限的 [0,1] 相对信号。");
         double reduction = Math.Min(1, (double)p.MaximumAnalysisDimension / Math.Max(image.Width, image.Height));
         int width = Math.Max(1, (int)Math.Round(image.Width * reduction));
@@ -28,7 +30,7 @@ public sealed partial class DisplayMetrologyProvider
         if (Math.Min(width, height) <= p.BorderMargin * 2 + 8)
             throw new MeasurementException("analysis_region_too_small", "内缩后的分析区域太小，请减小边界内缩或增加分析分辨率。");
         using Mat smoothed = new();
-        using Mat mask = PrepareDustAnalysisMask(source.Mat, new Size(width, height), smoothed, p, token, out double foregroundThreshold, out byte[] analysisMaskData);
+        using Mat mask = PrepareDustAnalysisMask(source, new Size(width, height), smoothed, p, token, out double foregroundThreshold, out byte[] analysisMaskData);
         int analyzedPixels = Cv2.CountNonZero(mask);
         if (analyzedPixels < 64)
             throw new MeasurementException("no_analysis_region", "没有足够的有效成像区域，请检查成像阈值与边界内缩。");
@@ -104,7 +106,7 @@ public sealed partial class DisplayMetrologyProvider
             using Mat acceptedRoi = new(candidateMask, box);
             Cv2.BitwiseOr(acceptedRoi, component, acceptedRoi);
             string id = $"dust-{rows.Count + 1}";
-            double x = box.X * scaleX, y = box.Y * scaleY, w = box.Width * scaleX, h = box.Height * scaleY;
+            double x = image.X + box.X * scaleX, y = image.Y + box.Y * scaleY, w = box.Width * scaleX, h = box.Height * scaleY;
             rows.Add(Row(("编号", rows.Count + 1), ("原图X_px", x), ("原图Y_px", y), ("原图宽_px", w), ("原图高_px", h),
                 ("分析面积_px2", area), ("原图等效面积_px2", area * scaleX * scaleY), ("最大暗差_%", peak * 100)));
             geometry.Add(new AlgorithmGeometry(id, AlgorithmGeometryKind.Rectangle, [new(x, y), new(x + w, y + h)]));
@@ -115,7 +117,8 @@ public sealed partial class DisplayMetrologyProvider
         {
             string id = $"dust-boundary-{geometry.Count}";
             Point[] simplified = Cv2.ApproxPolyDP(border, 1.5, true);
-            geometry.Add(new AlgorithmGeometry(id, AlgorithmGeometryKind.Polygon, simplified.Select(v => new AlgorithmPoint(v.X * scaleX, v.Y * scaleY)).ToArray()));
+            geometry.Add(new AlgorithmGeometry(id, AlgorithmGeometryKind.Polygon,
+                simplified.Select(v => new AlgorithmPoint(image.X + v.X * scaleX, image.Y + v.Y * scaleY)).ToArray()));
             overlays.Add(new AlgorithmOverlayItem(id, new AlgorithmOverlayStyle("#FF20C8E6")));
         }
         Table(artifacts, "灰尘候选", ["编号", "原图X_px", "原图Y_px", "原图宽_px", "原图高_px", "分析面积_px2", "原图等效面积_px2", "最大暗差_%"], rows);
@@ -123,6 +126,7 @@ public sealed partial class DisplayMetrologyProvider
             ("边界截断候选数", rejectedBoundary, "count"), ("分析图宽", width, "px"), ("分析图高", height, "px"));
         var metadata = new Dictionary<string, string> { ["sourcePixelsPerAnalysisPixelX"] = scaleX.ToString("R", System.Globalization.CultureInfo.InvariantCulture),
             ["sourcePixelsPerAnalysisPixelY"] = scaleY.ToString("R", System.Globalization.CultureInfo.InvariantCulture) };
+        AddRegionMetadata(image, metadata);
         token.ThrowIfCancellationRequested();
         artifacts.Add(new AlgorithmImageArtifact("有效成像区域", "visualization",
             new AlgorithmImageBuffer(width, height, width, AlgorithmImageFormat.Gray8, analysisMaskData), metadata));
@@ -130,13 +134,21 @@ public sealed partial class DisplayMetrologyProvider
             new AlgorithmImageBuffer(width, height, width, AlgorithmImageFormat.Gray8, candidateMaskData), metadata));
         artifacts.Add(new AlgorithmGeometryArtifact("dust-regions", AlgorithmCoordinateSpace.Pixel, geometry));
         artifacts.Add(new AlgorithmOverlayArtifact("dust-candidates", AlgorithmOverlayLifetime.Transient, overlays));
-        artifacts.Add(new AlgorithmStructuredDataArtifact("dust-analysis", "colorvision.dust-detection/v1", AlgorithmJson.ToElement(new
+        var summary = new Dictionary<string, object>
         {
-            sourceWidth = image.Width, sourceHeight = image.Height, analysisWidth = width, analysisHeight = height,
-            sourcePixelsPerAnalysisPixelX = scaleX, sourcePixelsPerAnalysisPixelY = scaleY, foregroundThreshold,
-            parameters = p, candidateCount = rows.Count, rejectedBoundary,
-            note = "仅检测有效成像区内的暗斑候选；小于分析分辨率、过宽或过浅的污斑及排除边缘可能漏检；不判定灰尘成因或产品合格。",
-        })));
+            ["sourceWidth"] = image.SourceWidth, ["sourceHeight"] = image.SourceHeight,
+            ["analysisWidth"] = width, ["analysisHeight"] = height,
+            ["sourcePixelsPerAnalysisPixelX"] = scaleX, ["sourcePixelsPerAnalysisPixelY"] = scaleY,
+            ["foregroundThreshold"] = foregroundThreshold, ["parameters"] = p, ["candidateCount"] = rows.Count,
+            ["rejectedBoundary"] = rejectedBoundary,
+            ["note"] = "仅检测有效成像区内的暗斑候选；小于分析分辨率、过宽或过浅的污斑及排除边缘可能漏检；不判定灰尘成因或产品合格。",
+        };
+        if (!image.IsFullImage)
+        {
+            summary["originX"] = image.X;
+            summary["originY"] = image.Y;
+        }
+        artifacts.Add(new AlgorithmStructuredDataArtifact("dust-analysis", "colorvision.dust-detection/v1", AlgorithmJson.ToElement(summary)));
     }
 
     private static unsafe void AccumulateDustScore(Mat image, Mat background, Mat score, CancellationToken token)
@@ -187,6 +199,7 @@ public sealed partial class DisplayMetrologyProvider
             using Mat? channel = source.Channels() == 1 ? null : new Mat();
             if (channel != null) Cv2.ExtractChannel(analysisSource, channel, p.Channel);
             long channelBytes = source.ElemSize1();
+            // Own the selected raster before any filtering. A submatrix must not supply pixels outside the ROI.
             (channel ?? analysisSource).ConvertTo(signal, MatType.CV_32FC1, channelBytes == 1 ? 1.0 / 255 : channelBytes == 2 ? 1.0 / 65535 : 1);
         }
 

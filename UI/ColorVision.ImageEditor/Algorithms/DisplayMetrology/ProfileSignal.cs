@@ -42,7 +42,7 @@ public sealed partial class DisplayMetrologyProvider
             }
             // Retain whole-frame finite-value and opacity validation even for a small search ROI.
             if (_channels == 4 || image.Format.IsFloatingPoint() || !BitConverter.IsLittleEndian)
-                _decoded = ReadSignal(image, _channel, 1, token);
+                _decoded = ReadSignal(new(image), _channel, 1, token);
             else
                 _lookup = CreateIntegerSignalDecoder(image.Format, 1, search.Width * search.Height);
         }
@@ -107,7 +107,7 @@ public sealed partial class DisplayMetrologyProvider
         private void PoolRows(Rect search, int step, int width, float[] locator, int first, int endRow, CancellationToken token)
         {
             var data = _image.Data.Span;
-            var rgb48 = UseRgb48 ? new Rgb48TargetTile(_image, _channel, search) : default;
+            var rgb48 = UseRgb48 ? new Rgb48TargetTile(new(_image), _channel, search) : default;
             var maxima = new ushort[search.Width];
             for (int y = first; y < endRow; y++)
             {

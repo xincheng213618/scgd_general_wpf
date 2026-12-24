@@ -18,7 +18,7 @@ public sealed partial class DisplayMetrologyProvider
     // this does not infer effective depth or saturation from image maxima.
     private const ushort RingGhostNearFullScale16 = ushort.MaxValue - byte.MaxValue;
 
-    private static string? GetPrimaryRingSaturationWarning(AlgorithmImageBuffer image, int channel, RotatedRect ellipse,
+    private static string? GetPrimaryRingSaturationWarning(MeasurementRegion image, int channel, RotatedRect ellipse,
         RingBand band, double step, CancellationToken token)
     {
         if (image.Format.IsFloatingPoint()) return null;

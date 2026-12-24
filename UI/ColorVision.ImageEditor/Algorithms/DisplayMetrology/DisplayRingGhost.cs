@@ -32,7 +32,7 @@ public sealed partial class DisplayMetrologyProvider
         RotatedRect? Region = null, bool Estimated = false, double[]? AlignedProfile = null, int AlignedFirstRadius = 0,
         RingOuterClamp? OuterClamp = null);
 
-    private static unsafe float[] ReadRingSignal(AlgorithmImageBuffer image, int channel, double exponent, CancellationToken token)
+    private static unsafe float[] ReadRingSignal(MeasurementRegion image, int channel, double exponent, CancellationToken token)
     {
         if (image.Format.IsFloatingPoint())
             return ReadFloatSignal(image, channel, exponent, token);
@@ -83,7 +83,7 @@ public sealed partial class DisplayMetrologyProvider
         return signal;
     }
 
-    private static float[] ReadFloatSignal(AlgorithmImageBuffer image, int channel, double exponent, CancellationToken token)
+    private static float[] ReadFloatSignal(MeasurementRegion image, int channel, double exponent, CancellationToken token)
     {
         int channels = image.Format.Channels();
         if (channels == 1) channel = 0;
@@ -106,7 +106,7 @@ public sealed partial class DisplayMetrologyProvider
                 for (int c = 0; c < channels; c++)
                 {
                     if (!float.IsFinite(row[offset + c]))
-                        throw new MeasurementException("invalid_signal", $"像素 ({x},{y}) 通道 {c} 包含非有限浮点值。");
+                        throw new MeasurementException("invalid_signal", $"像素 ({x + image.X},{y + image.Y}) 通道 {c} 包含非有限浮点值。");
                 }
                 if (hasAlpha && row[offset + 3] != 1f)
                     throw TransparentInput();
@@ -120,9 +120,10 @@ public sealed partial class DisplayMetrologyProvider
     }
 
     // Dedicated complete inner-annulus measurement, with independent ghost geometry refinement.
-    private static void MeasureRingGhost(float[] signal, AlgorithmImageBuffer image, RingGhostMeasurementParameters p, bool calibratedLuminance,
+    private static void MeasureRingGhost(MeasurementRegion image, RingGhostMeasurementParameters p, bool calibratedLuminance,
         List<AlgorithmArtifact> artifacts, CancellationToken token)
     {
+        float[] signal = ReadRingSignal(image, p.Channel, calibratedLuminance ? 1 : p.DecodeExponent, token);
         int width = image.Width, height = image.Height;
         RotatedRect ellipse = LocatePrimaryRing(signal, width, height, token);
         double radius = (ellipse.Size.Width + ellipse.Size.Height) / 4.0;
@@ -235,8 +236,8 @@ public sealed partial class DisplayMetrologyProvider
         var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
         var alignedRows = new List<IReadOnlyDictionary<string, JsonElement>>();
         var shapes = new List<AlgorithmGeometry>();
-        AddRingBoundary(shapes, "主像内边界", ellipse, mainBand.Left * step);
-        AddRingBoundary(shapes, "主像外边界", ellipse, mainBand.Right * step);
+        AddRingBoundary(shapes, image, "主像内边界", ellipse, mainBand.Left * step);
+        AddRingBoundary(shapes, image, "主像外边界", ellipse, mainBand.Right * step);
         var warnings = new List<string>
         {
             calibratedLuminance
@@ -267,7 +268,7 @@ public sealed partial class DisplayMetrologyProvider
             rows.Add(Row(("候选", label), ("阶次", order), ("平均信号比_%", ratio), ("扣局部背景对比_%", contrast),
                 ("环半径_px", v.Band.Peak * step), ("内边界_px", v.Band.Left * step), ("外边界_px", v.Band.Right * step),
                 ("环区平均信号", v.Mean), ("局部背景信号", v.Background), ("圆周支持率", v.Coverage),
-                ("中心X_px", (v.Region ?? ellipse).Center.X), ("中心Y_px", (v.Region ?? ellipse).Center.Y),
+                ("中心X_px", (v.Region ?? ellipse).Center.X + image.X), ("中心Y_px", (v.Region ?? ellipse).Center.Y + image.Y),
                 ("轴宽_px", (v.Region ?? ellipse).Size.Width), ("轴高_px", (v.Region ?? ellipse).Size.Height),
                 ("旋转_deg", (v.Region ?? ellipse).Angle), ("独立椭圆精修", v.Region.HasValue && !v.Estimated), ("弱环估计", v.Estimated)));
             if (v.AlignedProfile is { Length: > 1 } alignedProfile)
@@ -275,8 +276,8 @@ public sealed partial class DisplayMetrologyProvider
                 for (int r = 0; r < alignedProfile.Length; r++)
                     alignedRows.Add(Row(("候选", chartKey), ("半径_px", (v.AlignedFirstRadius + r) * step), ("对齐中位信号", alignedProfile[r])));
             }
-            AddRingBoundary(shapes, label + "内边界", v.Region ?? ellipse, v.Band.Left * step);
-            AddRingBoundary(shapes, label + "外边界", v.Region ?? ellipse, v.Band.Right * step, v.OuterClamp);
+            AddRingBoundary(shapes, image, label + "内边界", v.Region ?? ellipse, v.Band.Left * step);
+            AddRingBoundary(shapes, image, label + "外边界", v.Region ?? ellipse, v.Band.Right * step, v.OuterClamp);
             if (calibratedLuminance && order.HasValue) Metrics(artifacts, ($"GMR{order}_percent", ratio, "%"));
             Metrics(artifacts, ($"ring_candidate_{(char)('A' + i)}_percent", ratio, "%"));
         }
@@ -310,7 +311,7 @@ public sealed partial class DisplayMetrologyProvider
             outerRingEstimated,
             signalScale,
             signalUnit,
-            centerX = ellipse.Center.X, centerY = ellipse.Center.Y,
+            centerX = ellipse.Center.X + image.X, centerY = ellipse.Center.Y + image.Y,
             axisWidth = ellipse.Size.Width, axisHeight = ellipse.Size.Height, angleDegrees = ellipse.Angle,
             primaryMean = primary.Mean, primaryBackground = primary.Background,
             primaryInnerRadius = mainBand.Left * step, primaryOuterRadius = mainBand.Right * step,
@@ -325,7 +326,7 @@ public sealed partial class DisplayMetrologyProvider
         if (unresolvedInnerRing is { } contour)
         {
             var boundary = new List<AlgorithmGeometry>(1);
-            AddRingBoundary(boundary, UnresolvedInnerRingLabel, contour, (contour.Size.Width + contour.Size.Height) / 4.0);
+            AddRingBoundary(boundary, image, UnresolvedInnerRingLabel, contour, (contour.Size.Width + contour.Size.Height) / 4.0);
             artifacts.Add(new AlgorithmGeometryArtifact(UnresolvedInnerRingArtifact, AlgorithmCoordinateSpace.Pixel, boundary));
             overlays.Add(new AlgorithmOverlayItem(UnresolvedInnerRingLabel, new AlgorithmOverlayStyle(
                 Stroke: UnresolvedInnerRingStroke, Label: UnresolvedInnerRingLabel)));
@@ -697,12 +698,14 @@ public sealed partial class DisplayMetrologyProvider
         return low;
     }
 
-    private static void AddRingBoundary(List<AlgorithmGeometry> shapes, string id, RotatedRect ellipse, double radius,
+    private static void AddRingBoundary(List<AlgorithmGeometry> shapes, MeasurementRegion image, string id, RotatedRect ellipse, double radius,
         RingOuterClamp? outerClamp = null)
         => shapes.Add(new AlgorithmGeometry(id, AlgorithmGeometryKind.Polyline,
             Enumerable.Range(0, 181).Select(i =>
             {
                 double angle = i * 2 * Math.PI / 180;
-                return RingPoint(ellipse, ClampRadiusAlongRay(ellipse, radius, angle, outerClamp), angle);
+                // Clamp against the neighboring ellipse in the same local space before translating the outline.
+                var point = RingPoint(ellipse, ClampRadiusAlongRay(ellipse, radius, angle, outerClamp), angle);
+                return new AlgorithmPoint(point.X + image.X, point.Y + image.Y);
             }).ToArray()));
 }

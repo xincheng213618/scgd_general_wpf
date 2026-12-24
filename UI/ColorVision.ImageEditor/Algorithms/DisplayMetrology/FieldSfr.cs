@@ -9,6 +9,7 @@ using System.Buffers.Binary;
 using System.Collections.Generic;
 using System.Linq;
 using System.Runtime.CompilerServices;
+using System.Runtime.InteropServices;
 using System.Runtime.Intrinsics;
 using System.Runtime.Intrinsics.X86;
 using System.Text.Json;
@@ -52,30 +53,48 @@ public sealed partial class DisplayMetrologyProvider
 
     private sealed record EdgeSfr(bool Valid, string Reason, double Slope = 0, double Residual = 0, double? Mtf50 = null, double[]? Mtf = null);
 
-    private static float[] ReadSfrLuminance(AlgorithmImageBuffer image, CancellationToken token)
+    private static float[] ReadSfrLuminance(AlgorithmImageBuffer image, MeasurementRegion region, CancellationToken token)
     {
-        var signal = ReadFloatSignal(image, 0, 1, token);
-        // Keep MinimumContrast relative, using the same scale across all cells. Preserve signed dark noise.
-        float peak = signal.Max();
-        if (peak <= 0) throw new MeasurementException("invalid_signal", "全视场 SFR 图像没有正亮度。");
-        for (int y = 0, index = 0; y < image.Height; y++)
+        // MinimumContrast uses the complete calibrated frame's peak, even when remeasuring just one cell.
+        var source = image.Data.Span;
+        float peak = float.NegativeInfinity;
+        for (int y = 0; y < image.Height; y++)
         {
             token.ThrowIfCancellationRequested();
-            for (int x = 0; x < image.Width; x++, index++) signal[index] /= peak;
+            var row = MemoryMarshal.Cast<byte, float>(source.Slice(y * image.Stride, image.Width * sizeof(float)));
+            for (int x = 0; x < row.Length; x++)
+            {
+                float sample = row[x];
+                if (!float.IsFinite(sample))
+                    throw new MeasurementException("invalid_signal", $"像素 ({x},{y}) 通道 0 包含非有限浮点值。");
+                if (sample > peak) peak = sample;
+            }
+        }
+        if (peak <= 0) throw new MeasurementException("invalid_signal", "全视场 SFR 图像没有正亮度。");
+
+        // Normalize only selected pixels. Negative dark noise is part of the linear Y signal.
+        var signal = new float[checked(region.Width * region.Height)];
+        for (int y = 0, index = 0; y < region.Height; y++)
+        {
+            token.ThrowIfCancellationRequested();
+            var row = MemoryMarshal.Cast<byte, float>(region.Data.Span.Slice(y * region.Stride, region.Width * sizeof(float)));
+            foreach (float sample in row) signal[index++] = sample / peak;
         }
         return signal;
     }
 
-    private static void MeasureFieldSfr(AlgorithmImageBuffer image, FieldSfrParameters p, bool calibrated, List<AlgorithmArtifact> artifacts, CancellationToken token)
+    private static void MeasureFieldSfr(AlgorithmImageBuffer image, AlgorithmRoi? roi, FieldSfrParameters p, bool calibrated,
+        List<AlgorithmArtifact> artifacts, CancellationToken token)
     {
-        int width = image.Width, height = image.Height;
+        var region = new MeasurementRegion(image, roi);
+        int width = region.Width, height = region.Height;
         // Opaque integer samples require no content validation. Decode only the
         // rows and projection samples the estimator reads.
         var packed = image.Format == AlgorithmImageFormat.Bgr48 && (uint)p.Channel < 3 && p.DecodeExponent == 1 && !p.HorizontalEdge
             && (long)width * height >= 512 * 1024 && BitConverter.IsLittleEndian && Avx2.IsSupported && Ssse3.IsSupported
-            ? new FieldSfrBgr48(image, p.Channel) : null;
-        float[]? signal = calibrated ? ReadSfrLuminance(image, token)
-            : packed == null ? ReadSignal(image, p.Channel, p.DecodeExponent, token) : null;
+            ? new FieldSfrBgr48(region, p.Channel) : null;
+        float[]? signal = calibrated ? ReadSfrLuminance(image, region, token)
+            : packed == null ? ReadSignal(region, p.Channel, p.DecodeExponent, token) : null;
         var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
         var curves = new List<IReadOnlyDictionary<string, JsonElement>>();
         var shapes = new List<AlgorithmGeometry>();
@@ -107,7 +126,8 @@ public sealed partial class DisplayMetrologyProvider
         {
             token.ThrowIfCancellationRequested();
             EdgeSfr result = parallelResults?[index] ?? SlantedEdge(signal, width, bounds, p, token, packed);
-            rows.Add(Row(("cell", index), ("centerX_px", bounds.X + (bounds.Width - 1) / 2.0), ("centerY_px", bounds.Y + (bounds.Height - 1) / 2.0),
+            var original = new Rect(region.X + bounds.X, region.Y + bounds.Y, bounds.Width, bounds.Height);
+            rows.Add(Row(("cell", index), ("centerX_px", original.X + (bounds.Width - 1) / 2.0), ("centerY_px", original.Y + (bounds.Height - 1) / 2.0),
                 ("valid", result.Valid), ("reason", result.Reason), ("slope", result.Valid ? result.Slope : null),
                 ("edgeFitRms_px", result.Valid ? result.Residual : null), ("mtf50_cyclesPerPixel", result.Mtf50)));
             if (!result.Valid) continue;
@@ -129,7 +149,7 @@ public sealed partial class DisplayMetrologyProvider
                     ["mtf"] = mtf,
                 });
             }
-            shapes.Add(Box($"SFR-{index}", bounds));
+            shapes.Add(Box($"SFR-{index}", original));
         }
         if (valid == 0) throw new MeasurementException("no_valid_slanted_edges", "没有有效斜边。每格须包含一条完整、接近竖直（或启用水平）的斜边，且边缘两侧均有稳定平台。");
         Table(artifacts, "field-sfr", ["cell", "centerX_px", "centerY_px", "valid", "reason", "slope", "edgeFitRms_px", "mtf50_cyclesPerPixel"], rows);
@@ -264,7 +284,7 @@ public sealed partial class DisplayMetrologyProvider
         return new(true, crossing.HasValue ? "" : "mtf50_not_reached_below_nyquist", slope, rms, crossing, mtf);
     }
 
-    private sealed class FieldSfrBgr48(AlgorithmImageBuffer image, int channel)
+    private sealed class FieldSfrBgr48(MeasurementRegion image, int channel)
     {
         private readonly int _channelOffset = channel * sizeof(ushort);
         private readonly Vector128<byte> _firstMask = SelectBgr48ChannelBytes(channel * sizeof(ushort), 0);

@@ -44,8 +44,8 @@ public sealed partial class DisplayMetrologyProvider
         else
         {
             baseline = decoder != null
-                ? ReadOpaqueUInt16Signal(reference, p.Channel, decoder, token, new float[pixelCount])
-                : ReadSignal(reference, p.Channel, p.DecodeExponent, token);
+                ? ReadOpaqueUInt16Signal(new(reference), p.Channel, decoder, token, new float[pixelCount])
+                : ReadSignal(new(reference), p.Channel, p.DecodeExponent, token);
             if (vectorLinear)
                 (validPixels, baselineSum) = PrepareLinearEyeboxCutoffs(baseline, p.ReferenceSignalFloor, p.MinimumPixelRatio, token);
             else
@@ -88,7 +88,7 @@ public sealed partial class DisplayMetrologyProvider
                 (sum, covered) = MeasureEyeboxIntegerFrame(context.Inputs[index].Image, baseline!, decoder, p, token);
             else
             {
-                movingSignal = ReadSignal(context.Inputs[index].Image, p.Channel, p.DecodeExponent, token, movingSignal);
+                movingSignal = ReadSignal(new(context.Inputs[index].Image), p.Channel, p.DecodeExponent, token, movingSignal);
                 (sum, covered) = MeasureEyeboxDecodedFrame(movingSignal, baseline!, p, token);
             }
             double meanRatio = sum / baselineSum, coverage = (double)covered / validPixels;

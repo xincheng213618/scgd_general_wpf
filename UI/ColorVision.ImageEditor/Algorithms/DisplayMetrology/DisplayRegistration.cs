@@ -19,7 +19,10 @@ namespace ColorVision.ImageEditor.Algorithms;
 
 public sealed partial class DisplayMetrologyProvider
 {
-    private sealed record Target(bool Valid, string Reason, double X = 0, double Y = 0);
+    private sealed record Target(bool Valid, string Reason, double X = 0, double Y = 0)
+    {
+        public AlgorithmPoint InImage(MeasurementRegion region) => new(region.X + X, region.Y + Y);
+    }
 
     private struct TargetScratch
     {
@@ -35,7 +38,7 @@ public sealed partial class DisplayMetrologyProvider
         return AnalyzeTarget(values, tile, contrast, threshold, token, ref scratch);
     }
 
-    private static Target LocateIntegerRgbTarget(AlgorithmImageBuffer image, int channel, float[] decoder,
+    private static Target LocateIntegerRgbTarget(MeasurementRegion image, int channel, float[] decoder,
         Rect tile, double contrast, double threshold, CancellationToken token, ref TargetScratch scratch)
     {
         if (image.Format == AlgorithmImageFormat.Bgr48 && tile.Width * tile.Height >= 128 * 1024
@@ -66,7 +69,7 @@ public sealed partial class DisplayMetrologyProvider
         return AnalyzeTarget(values, tile, contrast, threshold, token, ref scratch);
     }
 
-    private static Target LocatePackedRgb48Target(AlgorithmImageBuffer image, int channel, float[] decoder,
+    private static Target LocatePackedRgb48Target(MeasurementRegion image, int channel, float[] decoder,
         Rect tile, double contrast, double threshold, CancellationToken token, ref TargetScratch scratch)
     {
         var source = new Rgb48TargetTile(image, channel, tile);
@@ -103,7 +106,7 @@ public sealed partial class DisplayMetrologyProvider
         private readonly int _stride, _start, _width, _height, _channelOffset;
         private readonly Vector128<byte> _firstMask, _secondMask, _thirdMask;
 
-        public Rgb48TargetTile(AlgorithmImageBuffer image, int channel, Rect tile)
+        public Rgb48TargetTile(MeasurementRegion image, int channel, Rect tile)
         {
             _data = image.Data.Span;
             _stride = image.Stride;
@@ -346,7 +349,7 @@ public sealed partial class DisplayMetrologyProvider
 
     private static void MeasureRgb(AlgorithmExecutionContext context, RgbRegistrationParameters p, List<AlgorithmArtifact> artifacts, CancellationToken token)
     {
-        var input = context.Inputs[0].Image;
+        var input = new MeasurementRegion(context.Inputs[0].Image, context.Invocation.Roi);
         // Integer BGR needs no full-image signal validation before locating targets.
         float[]? decoder = CreateIntegerSignalDecoder(input.Format, p.DecodeExponent, input.Width * input.Height);
         float[]? green = decoder == null ? ReadSignal(input, 1, p.DecodeExponent, token) : null;
@@ -370,14 +373,14 @@ public sealed partial class DisplayMetrologyProvider
                     : LocateIntegerRgbTarget(input, channel, decoder, bounds, p.MinimumContrast, p.TargetThreshold, token, ref scratch);
                 bool valid = reference.Valid && target.Valid;
                 double dx = target.X - reference.X, dy = target.Y - reference.Y;
+                var anchor = reference.InImage(input);
                 string pair = channel == 2 ? "R-G" : "B-G";
                 rows.Add(Row(("cell", index), ("pair", pair), ("valid", valid), ("reason", !reference.Valid ? "G:" + reference.Reason : target.Reason),
-                    ("referenceX_px", reference.Valid ? reference.X : null), ("referenceY_px", reference.Valid ? reference.Y : null),
+                    ("referenceX_px", reference.Valid ? anchor.X : null), ("referenceY_px", reference.Valid ? anchor.Y : null),
                     ("dx_px", valid ? dx : null), ("dy_px", valid ? dy : null), ("distance_px", valid ? Math.Sqrt(dx * dx + dy * dy) : null)));
                 if (!valid) continue;
                 errors.Add(Math.Sqrt(dx * dx + dy * dy));
-                shapes.Add(new AlgorithmGeometry($"{pair}-{index}", AlgorithmGeometryKind.Line,
-                    [new AlgorithmPoint(reference.X, reference.Y), new AlgorithmPoint(target.X, target.Y)]));
+                shapes.Add(new AlgorithmGeometry($"{pair}-{index}", AlgorithmGeometryKind.Line, [anchor, target.InImage(input)]));
             }
         }
         if (errors.Count == 0) throw new MeasurementException("no_valid_targets", "没有可测目标。每个网格中必须有一个完整、独立的亮目标。");
@@ -395,7 +398,7 @@ public sealed partial class DisplayMetrologyProvider
         return sum / ((long)tile.Width * tile.Height);
     }
 
-    private static (double Blue, double Green, double Red) IntegerColorTileMeans(AlgorithmImageBuffer image,
+    private static (double Blue, double Green, double Red) IntegerColorTileMeans(MeasurementRegion image,
         Rect tile, float[] decoder, CancellationToken token)
     {
         double blue = 0, green = 0, red = 0;
@@ -431,8 +434,8 @@ public sealed partial class DisplayMetrologyProvider
         return (blue / area, green / area, red / area);
     }
 
-    private static (double Left, double Right)[,]? BinocularIntegerColorMeans(AlgorithmImageBuffer left,
-        AlgorithmImageBuffer right, BinocularQualityParameters p, CancellationToken token)
+    private static (double Left, double Right)[,]? BinocularIntegerColorMeans(MeasurementRegion left,
+        MeasurementRegion right, BinocularQualityParameters p, CancellationToken token)
     {
         float[]? decoder = CreateIntegerSignalDecoder(left.Format, p.DecodeExponent, left.Width * left.Height);
         if (decoder == null) return null;
@@ -449,7 +452,7 @@ public sealed partial class DisplayMetrologyProvider
         return means;
     }
 
-    private static (Target Target, (double Blue, double Green, double Red) Means) MeasureIntegerColorTarget(AlgorithmImageBuffer image,
+    private static (Target Target, (double Blue, double Green, double Red) Means) MeasureIntegerColorTarget(MeasurementRegion image,
         Rect tile, float[] decoder, BinocularQualityParameters p, CancellationToken token, ref TargetScratch scratch)
     {
         float[] values = GetTargetValues(tile, ref scratch);
@@ -499,8 +502,9 @@ public sealed partial class DisplayMetrologyProvider
     {
         if (context.Inputs[0].Name != "left" || context.Inputs[1].Name != "right")
             throw new MeasurementException("invalid_input_names", "按 left、right 顺序提供左右眼图像。");
-        var leftInput = context.Inputs[0].Image;
-        var rightInput = context.Inputs[1].Image;
+        // Project once so different DPI metadata never shifts the right-hand sampling grid.
+        var leftInput = new MeasurementRegion(context.Inputs[0].Image, context.Invocation.Roi);
+        var rightInput = new MeasurementRegion(context.Inputs[1].Image, leftInput);
         bool color = leftInput.Format.Channels() >= 3;
         float[]? alignmentDecoder = color && p.MeasureAlignment
             ? CreateIntegerSignalDecoder(leftInput.Format, p.DecodeExponent, leftInput.Width * leftInput.Height) : null;
@@ -543,7 +547,7 @@ public sealed partial class DisplayMetrologyProvider
             if (valid)
             {
                 pairs.Add((a, b));
-                shapes.Add(new AlgorithmGeometry($"L-R-{index}", AlgorithmGeometryKind.Line, [new(a.X, a.Y), new(b.X, b.Y)]));
+                shapes.Add(new AlgorithmGeometry($"L-R-{index}", AlgorithmGeometryKind.Line, [a.InImage(leftInput), b.InImage(rightInput)]));
             }
         }
         if (p.MeasureAlignment)
@@ -566,6 +570,9 @@ public sealed partial class DisplayMetrologyProvider
                 ("mean_horizontal_disparity", rx - lx, "px"), ("mean_vertical_disparity", ry - ly, "px"),
                 ("right_over_left_scale", Math.Sqrt(a * a + b * b), "ratio"), ("right_rotation_clockwise", Math.Atan2(b, a) * 180 / Math.PI, "degree"),
                 ("similarity_residual_rms", residual, "px"));
+            // Keep the centered fit and its residual in local coordinates. Report t + originRight - A * originLeft.
+            tx += rightInput.X - a * leftInput.X + b * leftInput.Y;
+            ty += rightInput.Y - b * leftInput.X - a * leftInput.Y;
             artifacts.Add(new AlgorithmStructuredDataArtifact("left-to-right-fit", "colorvision.display.binocular-fit/v1", AlgorithmJson.ToElement(new
             { matrix = new[] { a, -b, tx, b, a, ty, 0, 0, 1 }, semantics = "left-pixel-center-to-right-pixel-center", imagesWarped = false })));
         }

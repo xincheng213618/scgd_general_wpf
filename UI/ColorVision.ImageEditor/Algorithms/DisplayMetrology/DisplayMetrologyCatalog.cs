@@ -56,18 +56,18 @@ internal static class DisplayMetrologyCatalog
             p.Name, p.PropertyType.Name, AlgorithmJson.ToElement(p.GetValue(parameters)),
             Description: p.GetCustomAttribute<DescriptionAttribute>()?.Description ?? p.GetCustomAttribute<DisplayNameAttribute>()?.DisplayName)).ToArray();
         bool whiteFrame = id == DisplayMetrologyIds.WhiteFrameChromaticAberration;
-        bool supportsRoi = whiteFrame || id == DisplayMetrologyIds.RgbCrossRegistration || id == DisplayMetrologyIds.TrailingWidth || id == DisplayMetrologyIds.LineGhost;
+        // The Eyebox reference is a frame in a scan manifest, independent of the editor's image.
+        bool supportsRoi = id != DisplayMetrologyIds.Eyebox;
         bool requiresColor = whiteFrame || id == DisplayMetrologyIds.RgbRegistration || id == DisplayMetrologyIds.RgbCrossRegistration;
         var formats = Enum.GetValues<AlgorithmImageFormat>().Where(f => (!requiresColor || f.Channels() >= 3)
             && (!whiteFrame || !f.IsFloatingPoint())
             && (id != DisplayMetrologyIds.Dust || f.Channels() <= 3)).ToHashSet();
         catalog.Register(new AlgorithmDescriptor(id, id == DisplayMetrologyIds.RgbCrossRegistration ? new AlgorithmVersion(1, 6, 3)
-            : id == DisplayMetrologyIds.RingGhost ? new AlgorithmVersion(1, 4, 0)
+            : id == DisplayMetrologyIds.RingGhost ? new AlgorithmVersion(1, 5, 0)
             : id == DisplayMetrologyIds.TrailingWidth ? new AlgorithmVersion(1, 3, 0)
             : id == DisplayMetrologyIds.LineGhost ? new AlgorithmVersion(1, 4, 0)
-            : id == DisplayMetrologyIds.FieldSfr ? new AlgorithmVersion(1, 1, 0)
-            : id == DisplayMetrologyIds.Dust ? new AlgorithmVersion(1, 0, 1)
-            : whiteFrame ? new AlgorithmVersion(1, 2, 0) : new AlgorithmVersion(1, 0, 0), name, "显示计量",
+            : id == DisplayMetrologyIds.FieldSfr || whiteFrame ? new AlgorithmVersion(1, 2, 0)
+            : id == DisplayMetrologyIds.Eyebox ? new AlgorithmVersion(1, 0, 0) : new AlgorithmVersion(1, 1, 0), name, "显示计量",
             whiteFrame ? "定位黑底白框（含曲边/非完整四边形）的三通道线条，支持矩形 ROI，输出原图像素位置和水平色差角。"
                 : id == DisplayMetrologyIds.FieldSfr ? "优先使用校正亮度 Y，未校正时按原通道和解码指数测量。双击分区行查看 SFR 曲线和 MTF50。"
                 : id == DisplayMetrologyIds.LineGhost ? "优先使用校正亮度 Y，未校正图使用 G 通道或灰度。选区须含五点。竖线测列间距，横线测行间距。双击结果点位查看曲线。0 px 表示未分辨出稳定副线。"

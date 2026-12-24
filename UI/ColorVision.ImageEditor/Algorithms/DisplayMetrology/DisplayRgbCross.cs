@@ -738,7 +738,7 @@ public sealed partial class DisplayMetrologyProvider
     internal static (double[] Samples, double Threshold) ReadCrossProfile(AlgorithmImageBuffer line, int channel,
         RgbCrossRegistrationParameters parameters, CancellationToken token)
     {
-        double[] samples = Array.ConvertAll(ReadSignal(line, channel, parameters.DecodeExponent, token), v => (double)v);
+        double[] samples = Array.ConvertAll(ReadSignal(new(line), channel, parameters.DecodeExponent, token), v => (double)v);
         double low = CrossProfileMedian((double[])samples.Clone(), !line.Format.IsFloatingPoint(), token);
         return (samples, low + (samples.Max() - low) * parameters.TargetThreshold);
     }
@@ -786,22 +786,6 @@ public sealed partial class DisplayMetrologyProvider
         return (true, first, last, band.RunCount);
     }
 
-    internal static Rect ResolveCrossSearchRegion(AlgorithmRoi? roi, AlgorithmImageBuffer input)
-    {
-        if (roi == null) return new Rect(0, 0, input.Width, input.Height);
-        if (roi is not RectangleAlgorithmRoi rectangle || !rectangle.Validate().IsValid)
-            throw new MeasurementException("rectangle_roi_required", "十字仅支持有效的矩形搜索区域。");
-        AlgorithmPoint start = AlgorithmCoordinates.ToPixel(new(rectangle.X, rectangle.Y), rectangle.CoordinateSpace, input.DpiX, input.DpiY);
-        AlgorithmPoint end = AlgorithmCoordinates.ToPixel(new(rectangle.X + rectangle.Width, rectangle.Y + rectangle.Height), rectangle.CoordinateSpace, input.DpiX, input.DpiY);
-        if (start.X < 0 || start.Y < 0 || end.X > input.Width || end.Y > input.Height || !double.IsFinite(end.X) || !double.IsFinite(end.Y))
-            throw new MeasurementException("roi_out_of_bounds", "搜索区域必须完全位于原图内，不自动裁切。");
-        int left = (int)Math.Floor(start.X), top = (int)Math.Floor(start.Y);
-        int right = (int)Math.Ceiling(end.X), bottom = (int)Math.Ceiling(end.Y);
-        if (right - left < 32 || bottom - top < 32)
-            throw new MeasurementException("roi_too_small", "十字搜索区域至少为 32×32 像素。");
-        return new Rect(left, top, right - left, bottom - top);
-    }
-
     private static void MeasureRgbCross(
         AlgorithmExecutionContext context,
         RgbCrossRegistrationParameters parameters,
@@ -812,7 +796,7 @@ public sealed partial class DisplayMetrologyProvider
         string[] channelNames = ["R", "G", "B"];
         int[] channelIndexes = [2, 1, 0];
         string[] channelColors = ["#FFFF4040", "#FF40D060", "#FF4090FF"];
-        Rect search = ResolveCrossSearchRegion(context.Invocation.Roi, input);
+        Rect search = ResolveSearchRegion(context.Invocation.Roi, input);
         var locator = CrossLocatorImage(input, search, parameters.DecodeExponent, token);
         float[][] signals = locator.Channels;
         CrossSlot[] slots = LocateCrossArray(input, signals, locator.Width, locator.Height, locator.Step, search, parameters, token, out int candidateCount);

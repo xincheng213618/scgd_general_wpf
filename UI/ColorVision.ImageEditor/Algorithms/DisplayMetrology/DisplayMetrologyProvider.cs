@@ -58,28 +58,20 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
                 || context.Inputs.Any(i => !string.Equals(i.ColorSpace, context.Inputs[0].ColorSpace, StringComparison.OrdinalIgnoreCase))))
                 throw new MeasurementException("color_space_mismatch", "多帧必须明确使用相同的信号编码。");
 
+            var roi = context.Invocation.Roi;
             if (context.Descriptor.Id == DisplayMetrologyIds.RgbRegistration) MeasureRgb(context, (RgbRegistrationParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.RgbCrossRegistration) MeasureRgbCross(context, (RgbCrossRegistrationParameters)p, artifacts, cancellationToken);
-            else if (whiteFrame) MeasureWhiteFrame(first, (WhiteFrameChromaticAberrationParameters)p, context.Invocation.Roi, artifacts, cancellationToken);
+            else if (whiteFrame) MeasureWhiteFrame(first, (WhiteFrameChromaticAberrationParameters)p, roi, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.Binocular) MeasureBinocular(context, (BinocularQualityParameters)p, artifacts, cancellationToken);
             else if (context.Descriptor.Id == DisplayMetrologyIds.Eyebox) MeasureEyebox(context, (EyeboxScanParameters)p, artifacts, cancellationToken);
-            else if (context.Descriptor.Id == DisplayMetrologyIds.Dust) MeasureDust(context, (DustDetectionParameters)p, artifacts, cancellationToken);
-            else if (context.Descriptor.Id == DisplayMetrologyIds.TrailingWidth) MeasureTrailingWidth(first, context.Invocation.Roi, (TrailingWidthParameters)p, calibratedLuminance, artifacts, cancellationToken);
-            else if (context.Descriptor.Id == DisplayMetrologyIds.LineGhost) MeasureLineGhost(first, context.Invocation.Roi, (LineGhostParameters)p, calibratedLuminance, artifacts, cancellationToken);
-            else if (context.Descriptor.Id == DisplayMetrologyIds.FieldSfr) MeasureFieldSfr(first, (FieldSfrParameters)p, calibratedLuminance, artifacts, cancellationToken);
-            else if (context.Descriptor.Id == DisplayMetrologyIds.RingGhost)
-            {
-                var ring = (RingGhostMeasurementParameters)p;
-                float[] signal = ReadRingSignal(first, ring.Channel, calibratedLuminance ? 1 : ring.DecodeExponent, cancellationToken);
-                MeasureRingGhost(signal, first, ring, calibratedLuminance, artifacts, cancellationToken);
-            }
-            else if (context.Descriptor.Id == DisplayMetrologyIds.Ghost) MeasureGhost(first, (GhostMeasurementParameters)p, artifacts, cancellationToken);
-            else
-            {
-                if (context.Descriptor.Id == DisplayMetrologyIds.Defects && p is DisplayDefectParameters defect)
-                    MeasureDefects(ReadSignal(first, defect.Channel, defect.DecodeExponent, cancellationToken), first.Width, first.Height, defect, artifacts, cancellationToken);
-                else throw new MeasurementException("unsupported_algorithm", "不支持的显示计量算法。");
-            }
+            else if (context.Descriptor.Id == DisplayMetrologyIds.Dust) MeasureDust(new(first, roi), context, (DustDetectionParameters)p, artifacts, cancellationToken);
+            else if (context.Descriptor.Id == DisplayMetrologyIds.TrailingWidth) MeasureTrailingWidth(first, roi, (TrailingWidthParameters)p, calibratedLuminance, artifacts, cancellationToken);
+            else if (context.Descriptor.Id == DisplayMetrologyIds.LineGhost) MeasureLineGhost(first, roi, (LineGhostParameters)p, calibratedLuminance, artifacts, cancellationToken);
+            else if (context.Descriptor.Id == DisplayMetrologyIds.FieldSfr) MeasureFieldSfr(first, roi, (FieldSfrParameters)p, calibratedLuminance, artifacts, cancellationToken);
+            else if (context.Descriptor.Id == DisplayMetrologyIds.RingGhost) MeasureRingGhost(new(first, roi), (RingGhostMeasurementParameters)p, calibratedLuminance, artifacts, cancellationToken);
+            else if (context.Descriptor.Id == DisplayMetrologyIds.Ghost) MeasureGhost(new(first, roi), (GhostMeasurementParameters)p, artifacts, cancellationToken);
+            else if (context.Descriptor.Id == DisplayMetrologyIds.Defects) MeasureDefects(new(first, roi), (DisplayDefectParameters)p, artifacts, cancellationToken);
+            else throw new MeasurementException("unsupported_algorithm", "不支持的显示计量算法。");
             artifacts.Add(new AlgorithmStructuredDataArtifact("measurement-context", "colorvision.display.context/v1", AlgorithmJson.ToElement(new
             {
                 measurementDomain = calibratedLuminance ? AlgorithmInput.CieLuminance : "decoded-relative-device-signal",
@@ -120,6 +112,59 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
         public string Code { get; } = code;
     }
 
+    // A view over the immutable input. Rows keep the source stride, even at the bottom-right corner.
+    private readonly struct MeasurementRegion
+    {
+        private readonly AlgorithmImageBuffer _source;
+        private readonly Rect _area;
+
+        public MeasurementRegion(AlgorithmImageBuffer image, AlgorithmRoi? roi = null)
+            : this(image, ResolveSearchRegion(roi, image)) { }
+
+        // Paired images have already passed the common size/format check. Use the same pixels even if DPI differs.
+        public MeasurementRegion(AlgorithmImageBuffer image, MeasurementRegion sameArea)
+            : this(image, sameArea._area) { }
+
+        private MeasurementRegion(AlgorithmImageBuffer image, Rect area)
+        {
+            _source = image;
+            _area = area;
+            int pixelBytes = image.Format.BytesPerPixel();
+            Data = image.Data.Slice(area.Y * image.Stride + area.X * pixelBytes,
+                (area.Height - 1) * image.Stride + area.Width * pixelBytes);
+        }
+
+        public int X => _area.X;
+        public int Y => _area.Y;
+        public int Width => _area.Width;
+        public int Height => _area.Height;
+        public int SourceWidth => _source.Width;
+        public int SourceHeight => _source.Height;
+        public int Stride => _source.Stride;
+        public bool IsFullImage => Width == SourceWidth && Height == SourceHeight;
+        public AlgorithmImageFormat Format => _source.Format;
+        public double DpiX => _source.DpiX;
+        public double DpiY => _source.DpiY;
+        public ReadOnlyMemory<byte> Data { get; }
+    }
+
+    private static Rect ResolveSearchRegion(AlgorithmRoi? roi, AlgorithmImageBuffer input)
+    {
+        if (roi == null) return new Rect(0, 0, input.Width, input.Height);
+        if (roi is not RectangleAlgorithmRoi rectangle || !rectangle.Validate().IsValid ||
+            rectangle.CoordinateSpace is not (AlgorithmCoordinateSpace.Pixel or AlgorithmCoordinateSpace.Physical))
+            throw new MeasurementException("rectangle_roi_required", "请选择有效的矩形搜索区域。");
+        AlgorithmPoint start = AlgorithmCoordinates.ToPixel(new(rectangle.X, rectangle.Y), rectangle.CoordinateSpace, input.DpiX, input.DpiY);
+        AlgorithmPoint end = AlgorithmCoordinates.ToPixel(new(rectangle.X + rectangle.Width, rectangle.Y + rectangle.Height), rectangle.CoordinateSpace, input.DpiX, input.DpiY);
+        if (start.X < 0 || start.Y < 0 || end.X > input.Width || end.Y > input.Height || !double.IsFinite(end.X) || !double.IsFinite(end.Y))
+            throw new MeasurementException("roi_out_of_bounds", "搜索区域必须完全位于原图内，不自动裁切。");
+        int left = (int)Math.Floor(start.X), top = (int)Math.Floor(start.Y);
+        int right = (int)Math.Ceiling(end.X), bottom = (int)Math.Ceiling(end.Y);
+        if (right - left < 32 || bottom - top < 32)
+            throw new MeasurementException("roi_too_small", "搜索区域至少为 32×32 像素。");
+        return new Rect(left, top, right - left, bottom - top);
+    }
+
     private sealed record UShortSignalDecoder(double Exponent, float[] Values);
     private static UShortSignalDecoder? LatestUShortSignalDecoder;
 
@@ -147,7 +192,7 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
         return decoder;
     }
 
-    private static float[] ReadSignal(AlgorithmImageBuffer image, int channel, double exponent, CancellationToken token, float[]? destination = null)
+    private static float[] ReadSignal(MeasurementRegion image, int channel, double exponent, CancellationToken token, float[]? destination = null)
     {
         int channels = image.Format.Channels();
         if (channels == 1) channel = 0;
@@ -172,7 +217,7 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
                         : bytes == 2 ? BinaryPrimitives.ReadUInt16LittleEndian(data.Slice(offset + c * bytes, 2)) / 65535.0
                         : BitConverter.Int32BitsToSingle(BinaryPrimitives.ReadInt32LittleEndian(data.Slice(offset + c * bytes, 4)));
                     if (!double.IsFinite(value) || value < 0 || value > 1)
-                        throw new MeasurementException("invalid_signal", $"像素 ({x},{y}) 通道 {c} 不在有限 [0,1] 标称范围内。");
+                        throw new MeasurementException("invalid_signal", $"像素 ({image.X + x},{image.Y + y}) 通道 {c} 不在有限 [0,1] 标称范围内。");
                     if (channels == 4 && c == 3 && value != 1)
                         throw TransparentInput();
                     if (c == channel) signal[y * image.Width + x] = (float)Math.Pow(value, exponent);
@@ -182,7 +227,7 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
         return signal;
     }
 
-    private static float[] ReadByteSignal(AlgorithmImageBuffer image, int channel, int channels, double exponent, CancellationToken token, float[] signal)
+    private static float[] ReadByteSignal(MeasurementRegion image, int channel, int channels, double exponent, CancellationToken token, float[] signal)
     {
         ReadOnlySpan<byte> data = image.Data.Span;
         bool hasAlpha = channels == 4;
@@ -215,7 +260,7 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
         return signal;
     }
 
-    private static float[] ReadUInt16Signal(AlgorithmImageBuffer image, int channel, int channels, double exponent, CancellationToken token, float[] signal)
+    private static float[] ReadUInt16Signal(MeasurementRegion image, int channel, int channels, double exponent, CancellationToken token, float[] signal)
     {
         token.ThrowIfCancellationRequested();
         ReadOnlySpan<byte> data = image.Data.Span;
@@ -260,7 +305,7 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
         return signal;
     }
 
-    private static unsafe float[] ReadDecodedUInt16Signal(AlgorithmImageBuffer image, int channel, int channels,
+    private static unsafe float[] ReadDecodedUInt16Signal(MeasurementRegion image, int channel, int channels,
         float[] decoder, CancellationToken token, float[] signal)
     {
         int pixelBytes = channels * sizeof(ushort);
@@ -306,7 +351,7 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
         return signal;
     }
 
-    private static float[] ReadOpaqueUInt16Signal(AlgorithmImageBuffer image, int channel, float[] decoder, CancellationToken token, float[] signal)
+    private static float[] ReadOpaqueUInt16Signal(MeasurementRegion image, int channel, float[] decoder, CancellationToken token, float[] signal)
     {
         const int pixelBytes = 4 * sizeof(ushort);
         int channelOffset = channel * sizeof(ushort);
@@ -326,7 +371,7 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
         return signal;
     }
 
-    private static float[] ReadLinearGray16Signal(AlgorithmImageBuffer image, ReadOnlySpan<byte> data, CancellationToken token, float[] signal)
+    private static float[] ReadLinearGray16Signal(MeasurementRegion image, ReadOnlySpan<byte> data, CancellationToken token, float[] signal)
     {
         int lanes = Vector256<ushort>.Count;
         Vector256<float> peak = Vector256.Create((float)ushort.MaxValue);
@@ -351,7 +396,7 @@ public sealed partial class DisplayMetrologyProvider : IImageAlgorithmProvider, 
         return signal;
     }
 
-    private static float[] ReadLinearBgr48Signal(AlgorithmImageBuffer image, ReadOnlySpan<byte> data, int channel, CancellationToken token, float[] signal)
+    private static float[] ReadLinearBgr48Signal(MeasurementRegion image, ReadOnlySpan<byte> data, int channel, CancellationToken token, float[] signal)
     {
         int channelOffset = channel * sizeof(ushort);
         Vector128<byte> firstMask = SelectBgr48ChannelBytes(channelOffset, 0);

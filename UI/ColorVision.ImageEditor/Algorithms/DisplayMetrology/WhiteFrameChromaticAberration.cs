@@ -133,7 +133,7 @@ public sealed partial class DisplayMetrologyProvider
         AlgorithmRoi? roi, List<AlgorithmArtifact> artifacts, CancellationToken cancellationToken)
     {
         int width = image.Width, height = image.Height;
-        var (search, hasExplicitRoi) = ResolveWhiteFrameSearchRegion(roi, image);
+        var search = ResolveSearchRegion(roi, image);
         double axisY = parameters.HorizontalAxis * (height - 1);
         if (axisY < search.Top || axisY > search.Bottom - 1)
             throw new MeasurementException("axis_outside_roi", "搜索区域须包含原图的水平测量线，请调整 ROI 或测量线位置。");
@@ -151,7 +151,7 @@ public sealed partial class DisplayMetrologyProvider
         int clipThreshold = is16Bit ? RingGhostNearFullScale16 : byte.MaxValue;
         double contrast = parameters.MinimumContrast * fullScale;
         int maxWidth = Math.Max(4, search.Width / 24);
-        var bounds = LocateWhiteFrame(image, search, hasExplicitRoi, centerY, radius, contrast, maxWidth, cancellationToken);
+        var bounds = LocateWhiteFrame(image, search, roi != null, centerY, radius, contrast, maxWidth, cancellationToken);
         if (bounds == null) throw new MeasurementException("white_frame_lines_missing", "未找到与测量轴相交的白框，请检查画面、ROI 或曝光设置。");
         var (leftAnchor, rightAnchor) = bounds.Value;
         int split = Math.Clamp((leftAnchor + rightAnchor) / 2, 4, width - 4);
@@ -271,22 +271,6 @@ public sealed partial class DisplayMetrologyProvider
         var (geometryArtifact, overlayArtifact) = WhiteFrameChromaticAberrationOverlayRenderer.CreateArtifacts(result);
         artifacts.Add(geometryArtifact);
         artifacts.Add(overlayArtifact);
-    }
-
-    internal static (OpenCvSharp.Rect Search, bool HasExplicitRoi) ResolveWhiteFrameSearchRegion(AlgorithmRoi? roi, AlgorithmImageBuffer input)
-    {
-        if (roi == null) return (new OpenCvSharp.Rect(0, 0, input.Width, input.Height), false);
-        if (roi is not RectangleAlgorithmRoi rectangle || !rectangle.Validate().IsValid)
-            throw new MeasurementException("rectangle_roi_required", "白框色差仅支持有效的矩形搜索区域。");
-        AlgorithmPoint start = AlgorithmCoordinates.ToPixel(new(rectangle.X, rectangle.Y), rectangle.CoordinateSpace, input.DpiX, input.DpiY);
-        AlgorithmPoint end = AlgorithmCoordinates.ToPixel(new(rectangle.X + rectangle.Width, rectangle.Y + rectangle.Height), rectangle.CoordinateSpace, input.DpiX, input.DpiY);
-        if (start.X < 0 || start.Y < 0 || end.X > input.Width || end.Y > input.Height || !double.IsFinite(end.X) || !double.IsFinite(end.Y))
-            throw new MeasurementException("roi_out_of_bounds", "搜索区域必须完全位于原图内，不自动裁切。");
-        int left = (int)Math.Floor(start.X), top = (int)Math.Floor(start.Y);
-        int right = (int)Math.Ceiling(end.X), bottom = (int)Math.Ceiling(end.Y);
-        if (right - left < 32 || bottom - top < 32)
-            throw new MeasurementException("roi_too_small", "白框搜索区域至少为 32×32 像素。");
-        return (new OpenCvSharp.Rect(left, top, right - left, bottom - top), true);
     }
 
     private readonly record struct HorizontalBorder(int Left, int Right, int LeftY, int RightY);

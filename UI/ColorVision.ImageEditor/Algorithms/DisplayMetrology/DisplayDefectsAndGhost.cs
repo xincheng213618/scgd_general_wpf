@@ -5,6 +5,7 @@ using ColorVision.Algorithms;
 using OpenCvSharp;
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Linq;
 using System.Numerics;
 using System.Runtime.CompilerServices;
@@ -27,8 +28,23 @@ public sealed partial class DisplayMetrologyProvider
         return values;
     }
 
-    private static void MeasureDefects(float[] signal, int width, int height, DisplayDefectParameters p, List<AlgorithmArtifact> artifacts, CancellationToken token)
+    private static Rect SourceBounds(Rect bounds, MeasurementRegion image)
+        => new(bounds.X + image.X, bounds.Y + image.Y, bounds.Width, bounds.Height);
+
+    private static void AddRegionMetadata(MeasurementRegion image, Dictionary<string, string> metadata)
     {
+        if (image.IsFullImage) return;
+        metadata["originX"] = image.X.ToString(CultureInfo.InvariantCulture);
+        metadata["originY"] = image.Y.ToString(CultureInfo.InvariantCulture);
+        metadata["sourceWidth"] = image.SourceWidth.ToString(CultureInfo.InvariantCulture);
+        metadata["sourceHeight"] = image.SourceHeight.ToString(CultureInfo.InvariantCulture);
+    }
+
+    private static void MeasureDefects(MeasurementRegion image, DisplayDefectParameters p, List<AlgorithmArtifact> artifacts, CancellationToken token)
+    {
+        // Decode the selected raster before filtering. Reflect101 must never borrow the surrounding scene.
+        float[] signal = ReadSignal(image, p.Channel, p.DecodeExponent, token);
+        int width = image.Width, height = image.Height;
         int margin = p.BackgroundRadius;
         if (width <= margin * 2 + 8 || height <= margin * 2 + 8)
             throw new MeasurementException("background_region_too_small", "图像须大于背景排除边界两倍加 8 像素；请减小背景平滑尺度。");
@@ -81,10 +97,11 @@ public sealed partial class DisplayMetrologyProvider
                     else continue;
                     bool clipped = region.Bounds.X == margin || region.Bounds.Y == margin
                         || region.Bounds.Right == width - margin || region.Bounds.Bottom == height - margin;
-                    rows.Add(Row(("kind", kind), ("x_px", region.Bounds.X), ("y_px", region.Bounds.Y), ("width_px", region.Bounds.Width),
+                    var bounds = SourceBounds(region.Bounds, image);
+                    rows.Add(Row(("kind", kind), ("x_px", bounds.X), ("y_px", bounds.Y), ("width_px", bounds.Width),
                         ("height_px", region.Bounds.Height), ("area_px2", region.Area), ("peakResidual", region.Peak),
                         ("meanResidual", region.Sum / region.Area), ("touchesAnalysisBoundary", clipped)));
-                    shapes.Add(Box($"{kind}-{rows.Count}", region.Bounds));
+                    shapes.Add(Box($"{kind}-{rows.Count}", bounds));
                     candidateBounds.Add((region.Bounds, lowFrequency ? (byte)127 : (byte)255));
                 }
             }
@@ -99,8 +116,10 @@ public sealed partial class DisplayMetrologyProvider
         Metrics(artifacts, ("bright_point_candidates", brightPoints, "count"), ("dark_point_candidates", darkPoints, "count"),
             ("line_candidates", lines, "count"), ("mura_candidates", mura, "count"), ("excluded_border", margin, "px"),
             ("analyzed_pixels", (double)(width - 2 * margin) * (height - 2 * margin), "px²"));
-        artifacts.Add(new AlgorithmImageArtifact("candidate-bounds", "visualization", new AlgorithmImageBuffer(width, height, width, AlgorithmImageFormat.Gray8, classification),
-            new Dictionary<string, string> { ["semantics"] = "bounding-box-map; 255=point-or-line; 127=mura; not-pixel-segmentation" }));
+        var metadata = new Dictionary<string, string> { ["semantics"] = "bounding-box-map; 255=point-or-line; 127=mura; not-pixel-segmentation" };
+        AddRegionMetadata(image, metadata);
+        artifacts.Add(new AlgorithmImageArtifact("candidate-bounds", "visualization",
+            new AlgorithmImageBuffer(width, height, width, AlgorithmImageFormat.Gray8, classification), metadata));
         Overlay(artifacts, shapes);
     }
 
@@ -193,7 +212,7 @@ public sealed partial class DisplayMetrologyProvider
         return table;
     }
 
-    private static void MeasureGhost(AlgorithmImageBuffer image, GhostMeasurementParameters p,
+    private static void MeasureGhost(MeasurementRegion image, GhostMeasurementParameters p,
         List<AlgorithmArtifact> artifacts, CancellationToken token)
     {
         int width = image.Width, height = image.Height;
@@ -201,6 +220,7 @@ public sealed partial class DisplayMetrologyProvider
         bool usePacked = image.Format == AlgorithmImageFormat.Gray16 && p.DecodeExponent == 1 && p.Background > 0
             && pixelCount >= 1024 * 1024 && BitConverter.IsLittleEndian;
         float[]? signal = usePacked ? null : ReadSignal(image, p.Channel, p.DecodeExponent, token);
+        // The primary fractions and the outside-region denominator refer to the same analysis window.
         var primary = new Rect((int)Math.Floor(p.PrimaryX * width), (int)Math.Floor(p.PrimaryY * height),
             (int)Math.Floor(p.PrimaryWidth * width), (int)Math.Floor(p.PrimaryHeight * height));
         if (primary.Width < 3 || primary.Height < 3) throw new MeasurementException("primary_too_small", "主像区域至少需要 3×3 像素。");
@@ -211,7 +231,7 @@ public sealed partial class DisplayMetrologyProvider
             ? ScanDecodedGhost(signal, width, height, primary, p.Background, p.RelativeThreshold, token)
             : ScanPackedGhost(packed, width, height, primary, p.RelativeThreshold, token);
         var rows = new List<IReadOnlyDictionary<string, JsonElement>>();
-        var shapes = new List<AlgorithmGeometry> { Box("primary", primary) };
+        var shapes = new List<AlgorithmGeometry> { Box("primary", SourceBounds(primary, image)) };
         IEnumerable<Component> candidates = [];
         if (scan.Mask is { } mask)
         {
@@ -224,10 +244,10 @@ public sealed partial class DisplayMetrologyProvider
             bool touchesPrimary = candidate.Bounds.IntersectsWith(new Rect(Math.Max(0, primary.X - 1), Math.Max(0, primary.Y - 1), primary.Width + 2, primary.Height + 2));
             double aspect = (double)Math.Max(candidate.Bounds.Width, candidate.Bounds.Height) / Math.Min(candidate.Bounds.Width, candidate.Bounds.Height);
             string kind = touchesPrimary ? "connected_flare_candidate" : aspect >= 5 ? "streak_candidate" : "ghost_or_stray_light_candidate";
-            rows.Add(Row(("kind", kind), ("x_px", candidate.X), ("y_px", candidate.Y), ("area_px2", candidate.Area),
+            rows.Add(Row(("kind", kind), ("x_px", candidate.X + image.X), ("y_px", candidate.Y + image.Y), ("area_px2", candidate.Area),
                 ("width_px", candidate.Bounds.Width), ("height_px", candidate.Bounds.Height),
                 ("peakOverPrimaryPeak", candidate.Peak / scan.PrimaryPeak), ("energyOverPrimaryRegion", candidate.Sum / scan.PrimarySum)));
-            shapes.Add(Box($"{kind}-{rows.Count}", candidate.Bounds));
+            shapes.Add(Box($"{kind}-{rows.Count}", SourceBounds(candidate.Bounds, image)));
         }
         Table(artifacts, "stray-light-candidates", ["kind", "x_px", "y_px", "area_px2", "width_px", "height_px", "peakOverPrimaryPeak", "energyOverPrimaryRegion"], rows);
         Metrics(artifacts, ("candidate_count", rows.Count, "count"), ("primary_peak_above_background", scan.PrimaryPeak, "relative-signal"),
@@ -325,7 +345,7 @@ public sealed partial class DisplayMetrologyProvider
         private readonly double _background;
         public readonly float[] Residuals;
 
-        public PackedGhostSamples(AlgorithmImageBuffer image, double background, CancellationToken token)
+        public PackedGhostSamples(MeasurementRegion image, double background, CancellationToken token)
         {
             token.ThrowIfCancellationRequested();
             _data = image.Data.Span;
