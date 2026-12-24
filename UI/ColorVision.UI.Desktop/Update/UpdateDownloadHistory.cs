@@ -34,7 +34,7 @@ public static class UpdateDownloadHistory
     private static string QueueDirectory => Path.Combine(UpdateHistoryDeviceIdentity.StorageDirectory, "Installations",
         ExitUpdateHandoff.GetInstallationKey(AppContext.BaseDirectory), "PendingDownloads");
 
-    internal static void TryFlushForRequest(Uri? requestUri)
+    public static void TryFlushForRequest(Uri? requestUri)
     {
         Uri? endpoint = requestUri == null ? null : UpdateHistoryDeviceIdentity.TryGetHistoryEndpointForRequest(requestUri);
         if (endpoint != null)

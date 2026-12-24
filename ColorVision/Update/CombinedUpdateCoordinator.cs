@@ -276,7 +276,11 @@ namespace ColorVision.Update
             config.PropertyChanged -= AutoUpdateSettingChanged;
             config.PropertyChanged += AutoUpdateSettingChanged;
             if (!config.IsAutoUpdate)
+            {
+                foreach (string source in MarketplaceConfig.ServiceBaseUrls)
+                    UpdateDownloadHistory.TryFlushForRequest(new Uri(source));
                 return;
+            }
 
             await _locker.WaitAsync(cancellationToken);
             try
