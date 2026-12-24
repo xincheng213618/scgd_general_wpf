@@ -66,6 +66,8 @@ namespace ColorVision.Engine
 
             listView1.ItemsSource = ViewResultImages;
             listView2.ItemsSource = ViewResultAlgs;
+            listView1.ContextMenuOpening += ResultRowContextMenu.OnOpening;
+            listView2.ContextMenuOpening += ResultRowContextMenu.OnOpening;
 
         }
         private void Page_LifetimeLoaded(object sender, RoutedEventArgs e)
@@ -307,12 +309,6 @@ namespace ColorVision.Engine
             if (e.Parameter is ViewResultAlg result)
                 AlgorithmResultDataSaver.PromptAndSave(_algorithmResultContext, new[] { result });
             e.Handled = true;
-        }
-
-        private void AlgorithmResult_ContextMenuOpening(object sender, ContextMenuEventArgs e)
-        {
-            if (sender is ListViewItem { DataContext: ViewResultAlg result })
-                AlgorithmResultDataSaver.EnsureContextMenu(result);
         }
 
         private void GridViewColumnSort(object sender, RoutedEventArgs e)

@@ -74,7 +74,6 @@
                                 </ListView.Resources>
                                 <ListView.ItemContainerStyle>
                                     <Style BasedOn="{StaticResource ListViewItemBaseStyle.Small}" TargetType="{x:Type ListViewItem}">
-                                        <Setter Property="ContextMenu" Value="{Binding ContextMenu}" />
                                         <Setter Property="Opacity" Value="1" />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsFileExists}" Value="False">
@@ -213,9 +212,7 @@
                                 </ListView.Resources>
                                 <ListView.ItemContainerStyle>
                                     <Style BasedOn="{StaticResource ListViewItemBaseStyle.Small}" TargetType="{x:Type ListViewItem}">
-                                        <Setter Property="ContextMenu" Value="{Binding ContextMenu}" />
                                         <Setter Property="Opacity" Value="1" />
-                                        <EventSetter Event="ContextMenuOpening" Handler="AlgorithmResult_ContextMenuOpening" />
                                         <Style.Triggers>
                                             <DataTrigger Binding="{Binding IsFileExists}" Value="False">
                                                 <Setter Property="Opacity" Value="0.7" />
@@ -252,13 +249,6 @@
                                             <GridViewColumn.CellTemplate>
                                                 <DataTemplate DataType="{x:Type se:ViewResultAlg}">
                                                     <TextBlock Text="{Binding ResultDesc}" ToolTip="{Binding ResultDesc}" />
-                                                </DataTemplate>
-                                            </GridViewColumn.CellTemplate>
-                                        </GridViewColumn>
-                                        <GridViewColumn Width="160" Header="{x:Static properties:Resources.BatchNumber}">
-                                            <GridViewColumn.CellTemplate>
-                                                <DataTemplate DataType="{x:Type se:ViewResultAlg}">
-                                                    <TextBlock Text="{Binding Batch}" />
                                                 </DataTemplate>
                                             </GridViewColumn.CellTemplate>
                                         </GridViewColumn>

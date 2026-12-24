@@ -144,6 +144,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
             }
 
             listView1.ItemsSource = ViewResults;
+            listView1.ContextMenuOpening += ResultRowContextMenu.OnOpening;
             listView1.CommandBindings.Add(new CommandBinding(ApplicationCommands.Delete, (s, e) => Delete(), (s, e) => e.CanExecute = listView1.SelectedIndex > -1));
             listView1.CommandBindings.Add(new CommandBinding(ApplicationCommands.SelectAll, (s, e) => listView1.SelectAll(), (s, e) => e.CanExecute = true));
             listView1.CommandBindings.Add(new CommandBinding(ApplicationCommands.Copy, ListViewUtils.Copy, (s, e) => e.CanExecute = true));
@@ -425,17 +426,6 @@ namespace ColorVision.Engine.Services.Devices.Algorithm.Views
             if (e.Parameter is ViewResultAlg result)
                 AlgorithmResultDataSaver.PromptAndSave(ViewResultContext, new[] { result });
             e.Handled = true;
-        }
-
-        private void AlgorithmResult_ContextMenuOpening(object sender, ContextMenuEventArgs e)
-        {
-            if (sender is ListViewItem { DataContext: ViewResultAlg result } item)
-            {
-                AlgorithmResultDataSaver.EnsureContextMenu(result);
-                result.ContextMenu.PlacementTarget = item;
-                result.ContextMenu.IsOpen = true;
-                e.Handled = true;
-            }
         }
 
         private void GridViewColumnSort(object sender, RoutedEventArgs e)

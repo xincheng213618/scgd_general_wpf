@@ -122,10 +122,6 @@
                 </ListView.Resources>
                 <ListView.ItemContainerStyle>
                     <Style TargetType="{x:Type ListViewItem}" BasedOn="{StaticResource ListViewItemBaseStyle.Small}">
-                        <Setter Property="ContextMenu">
-                            <Setter.Value><ContextMenu /></Setter.Value>
-                        </Setter>
-                        <EventSetter Event="ContextMenuOpening" Handler="Result_ContextMenuOpening" />
                         <Setter Property="Background" Value="Transparent"/>
                         <Setter Property="Opacity" Value="1"/>
                         <Style.Triggers>

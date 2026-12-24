@@ -5300,6 +5300,7 @@
         "Engine/ColorVision.Engine/Services/Results/ResultMessageBus.cs",
         "Engine/ColorVision.Engine/Services/Results/AlgorithmResultPresenter.cs",
         "Engine/ColorVision.Engine/Services/Results/AlgorithmResultDataSaver.cs",
+        "Engine/ColorVision.Engine/Services/Results/ResultRowContextMenu.cs",
         "Engine/ColorVision.Engine/Services/Results/AlgorithmSideDataFiles.cs",
         "Engine/ColorVision.Engine/Templates/POI/AlgorithmImp/PoiHistoryDetails.cs",
         "Engine/ColorVision.Engine/Services/Devices/Algorithm/AlgorithmResultImageDimensions.cs",
@@ -5313,6 +5314,7 @@
         "UI/ColorVision.ImageEditor/Contexts/ImageProcessingContext.cs",
         "UI/ColorVision.ImageEditor/ImageView.xaml.cs",
         "UI/ColorVision.ImageEditor/Operations/ImageOperationCoordinator.cs",
+        "Engine/ColorVision.Engine/Dao/MeasureBatchPage.xaml",
         "Engine/ColorVision.Engine/Dao/MeasureBatchPage.xaml.cs",
         "Engine/ColorVision.Engine/Services/Core/ViewResultImage.cs"
       ],

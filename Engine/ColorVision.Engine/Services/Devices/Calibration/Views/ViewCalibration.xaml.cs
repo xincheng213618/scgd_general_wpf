@@ -121,6 +121,7 @@ namespace ColorVision.Engine.Services.Devices.Calibration.Views
             _isInitialized = true;
             ImageView.StatusBarItemsChanged += ImageView_StatusBarItemsChanged;
             listView1.ItemsSource = ViewResults;
+            listView1.ContextMenuOpening += ResultRowContextMenu.OnOpening;
 
             if (listView1.View is GridView gridView)
             {

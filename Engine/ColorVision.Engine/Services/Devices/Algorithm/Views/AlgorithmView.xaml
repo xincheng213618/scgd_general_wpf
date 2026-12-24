@@ -108,11 +108,7 @@
                     <ListView.ItemContainerStyle>
                         <Style BasedOn="{StaticResource ListViewItemBaseStyle.Small}" TargetType="{x:Type ListViewItem}">
                             <Setter Property="Background" Value="Transparent"/>
-                            <Setter Property="ContextMenu">
-                                <Setter.Value><ContextMenu /></Setter.Value>
-                            </Setter>
                             <Setter Property="Opacity" Value="1" />
-                            <EventSetter Event="ContextMenuOpening" Handler="AlgorithmResult_ContextMenuOpening" />
                             <Style.Triggers>
                                 <DataTrigger Binding="{Binding IsFileExists}" Value="False">
                                     <Setter Property="Opacity" Value="0.7" />
@@ -185,15 +181,6 @@
                                     </DataTemplate>
                                 </GridViewColumn.CellTemplate>
                             </GridViewColumn>
-                            <GridViewColumn Width="160" Header="{x:Static properties:Resources.BatchNumber}">
-                                <GridViewColumn.CellTemplate>
-                                    <DataTemplate DataType="{x:Type se:ViewResultAlg}">
-                                        <TextBlock Text="{Binding Batch}" />
-                                    </DataTemplate>
-                                </GridViewColumn.CellTemplate>
-                            </GridViewColumn>
-
-
                         </GridView>
                     </ListView.View>
                 </ListView>

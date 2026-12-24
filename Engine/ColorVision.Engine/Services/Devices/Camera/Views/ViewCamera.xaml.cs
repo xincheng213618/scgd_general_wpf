@@ -95,16 +95,6 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             if (IsVisible) EnsureInitialized();
         }
 
-        private void Result_ContextMenuOpening(object sender, ContextMenuEventArgs e)
-        {
-            if (sender is ListViewItem { DataContext: ViewResultImage result } item)
-            {
-                result.ContextMenu.PlacementTarget = item;
-                result.ContextMenu.IsOpen = true;
-                e.Handled = true;
-            }
-        }
-
         private void View_IsVisibleChanged(object sender, DependencyPropertyChangedEventArgs e)
         {
             if (IsLoaded && IsVisible) EnsureInitialized();
@@ -140,6 +130,7 @@ namespace ColorVision.Engine.Services.Devices.Camera.Views
             ImageView.ConfigurationCode = Device.ImageViewConfigurationCode;
 
             listView1.ItemsSource = ViewResults;
+            listView1.ContextMenuOpening += ResultRowContextMenu.OnOpening;
 
             if (listView1.View is GridView gridView)
             {
