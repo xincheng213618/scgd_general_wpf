@@ -20,6 +20,8 @@ public partial class ImageView
     private bool _publishingDecodedContent;
     private long _cameraRecordContentVersion = -1;
     public Task ImageOpenCompletion { get; private set; } = Task.CompletedTask;
+    /// <summary>The file request has replaced the metadata, but the canvas still holds the preceding pixels.</summary>
+    public bool IsDisplayingPreviousImage => _document.RetainedSnapshotMetadata.HasValue;
     public IImageContentCapability? ImageContentCapability => _document.Capability;
     public DecodedImageContent? ImageContent => _document.Content;
     public long ContentVersion => _document.ContentVersion;

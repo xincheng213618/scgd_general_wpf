@@ -4,7 +4,7 @@ using System.Windows.Input;
 
 namespace ColorVision.ImageEditor.Tooling;
 
-internal enum WorkbenchMode
+public enum WorkbenchMode
 {
     Analysis,
     Processing,
@@ -26,7 +26,7 @@ internal sealed class AnalysisAction(string id, string title, string group, ICom
 
     private static string Compact(string text) => new(text.Where(c => !char.IsWhiteSpace(c) && c != '·').ToArray());
 
-    public bool CanExecute() => !context.ProcessingContext.IsDisposed && context.DrawCanvas.HasImage
+    public bool CanExecute() => !context.ProcessingContext.IsDisposed && context.DrawCanvas.HasImage && !context.ImageView.IsDisplayingPreviousImage
         && ImageContextMenuComposer.CanExecute(command, context.ImageView);
 
     public void Execute()

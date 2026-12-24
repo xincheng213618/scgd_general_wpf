@@ -1,3 +1,4 @@
+using ColorVision.Core;
 using System;
 using System.Collections.Generic;
 using System.Threading.Tasks;
@@ -29,4 +30,7 @@ public sealed record AnalysisWorkbenchEditor(
 {
     // Providers compiled against the text-only callback continue to work unchanged.
     public Func<AnalysisWorkbenchReport, Task>? RunWithMetricsAsync { get; init; }
+
+    /// <summary>Optional alternative to the whole-image run. The rectangle is in original image pixels.</summary>
+    public Func<RoiRect, AnalysisWorkbenchReport, Task>? RunWithRectangleAsync { get; init; }
 }

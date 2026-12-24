@@ -5,6 +5,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Threading;
 
 namespace ColorVision.ImageEditor.Algorithms
 {
@@ -336,6 +337,7 @@ namespace ColorVision.ImageEditor.Algorithms
         private readonly CancellationTokenSource _cancellation;
         private readonly ProgressBar _progress;
         private readonly TextBlock _status;
+        private DispatcherTimer? _showDelay;
         private bool _completed;
 
         public ImageAlgorithmProgressWindow(string title, CancellationTokenSource cancellation)
@@ -374,6 +376,25 @@ namespace ColorVision.ImageEditor.Algorithms
 
         public bool WasCancelled { get; private set; }
 
+        // In the workbench the running state is already visible. Keep cancellation available for longer runs.
+        internal void ShowDelayed()
+        {
+            if (_completed || WasCancelled || IsVisible || _showDelay != null) return;
+            _showDelay = new DispatcherTimer(TimeSpan.FromMilliseconds(450), DispatcherPriority.Background, (_, _) =>
+            {
+                StopDelay();
+                if (_completed || WasCancelled || _cancellation.IsCancellationRequested || Dispatcher.HasShutdownStarted) return;
+                try { Show(); }
+                catch (InvalidOperationException) { Cancel(); } // The owner may have closed during the delay.
+            }, Dispatcher);
+        }
+
+        private void StopDelay()
+        {
+            _showDelay?.Stop();
+            _showDelay = null;
+        }
+
         public void Report(AlgorithmProgress progress)
         {
             if (_completed || WasCancelled) return;
@@ -385,6 +406,7 @@ namespace ColorVision.ImageEditor.Algorithms
         {
             if (_completed) return;
             _completed = true;
+            StopDelay();
             Close();
         }
 
@@ -392,6 +414,7 @@ namespace ColorVision.ImageEditor.Algorithms
         {
             if (WasCancelled) return;
             WasCancelled = true;
+            StopDelay();
             _status.Text = LocalizedText.Get("正在取消...");
             _cancellation.Cancel();
         }
