@@ -89,7 +89,7 @@ ImageView 的“允许的最大边缘分离”默认留空，结果为 `MEASURED
 | `MinimumContrast` | 0.02 | 0.000001～1，定位使用的最小满量程信号跨度 |
 | `DecodeExponent` | 1 | 0.1～5；线性图用 1，仅在明确编码时修改 |
 
-ImageView 和节点共用事务式 `RgbCrossConfigurationWindow`，常用区域显示行列，其余六项位于默认折叠的高级参数；表单与 JSON 校验一致，默认值取参数对象。两个入口不共享一次性编辑值。RGB 固定测量三通道，编辑器不提供单通道选择。节点的 `算法参数` 保存于 `ParameterJson`，不选择或读取 FindCross 模板，旧 `TemplateName` 加载时忽略。应用前与执行前均校验，取消不回写，无效或未知字段不静默忽略。ImageView 的本次像素阈值判定不写入节点参数，节点产品判定仍由 ARVRPro 配方负责。
+在 **算法分析台 → 高级 → 十字 RGB 分离测量** 直接设置行列。测量局部时选择 **矩形 ROI** 并框住完整目标，按 `Ctrl+Enter` 运行。工作台与流程节点的 `RgbCrossConfigurationWindow` 共用 `RgbCrossConfigurationEditor`，高级参数默认折叠，表单与 JSON 共用校验规则和默认值。两个入口不共享一次性编辑值。RGB 固定测量三通道，编辑器不提供单通道选择。节点的 `算法参数` 保存于 `ParameterJson`，不选择或读取 FindCross 模板，旧 `TemplateName` 加载时忽略。应用前与执行前均校验，取消不回写，无效或未知字段不静默忽略。ImageView 的本次像素阈值判定不写入节点参数，节点产品判定仍由 ARVRPro 配方负责。
 
 ### 导出与适用边界 {#limits}
 

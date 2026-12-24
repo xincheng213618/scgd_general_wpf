@@ -53,7 +53,7 @@
 <h3 id="inputs" tabindex="-1">原图与搜索区域 <a class="header-anchor" href="#inputs" aria-label="Permalink to &quot;原图与搜索区域 {#inputs}&quot;">&ZeroWidthSpace;</a></h3>
 <ul>
 <li>使用黑底白框的 8 或 16 位彩色原图，左右框线外侧需保留黑色背景。支持直边、桶形和枕形曲边、圆瞳切角。整帧须有完整的像素缓冲区。</li>
-<li>在 ImageView 选择 <strong>分析测量 → 色彩与套色 → 白框横向色差</strong>，可用整图或矩形右键搜索。流程中使用 <strong>本地算法 → 白框横向色差</strong>，连接相机取图、寻找发光区或加载图片节点。</li>
+<li>在 ImageView 选择 <strong>算法分析台 → 高级 → 色彩与套色 → 白框横向色差</strong>，按全图或矩形 ROI 搜索。流程中使用 <strong>本地算法 → 白框横向色差</strong>，连接相机取图、寻找发光区或加载图片节点。</li>
 <li>流程可指定 <strong>搜索区域关注点</strong>，例如曲边发光区输出的 POI 模板。未选模板时使用固定矩形 <code>SearchRegion</code>，留空使用整图。</li>
 <li>水平测量线的行坐标为 <code>HorizontalAxis × (原图高度 − 1)</code>，默认在原图中间。搜索框至少 32×32 像素，须包含测量线和左右线心。局部框不会移动测量线或光心，算法可读取框外的相邻背景。</li>
 </ul>

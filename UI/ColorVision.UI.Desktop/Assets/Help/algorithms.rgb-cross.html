@@ -153,7 +153,7 @@
 </tr>
 </tbody>
 </table></div>
-<p>ImageView 和节点共用事务式 <code>RgbCrossConfigurationWindow</code>，常用区域显示行列，其余六项位于默认折叠的高级参数；表单与 JSON 校验一致，默认值取参数对象。两个入口不共享一次性编辑值。RGB 固定测量三通道，编辑器不提供单通道选择。节点的 <code>算法参数</code> 保存于 <code>ParameterJson</code>，不选择或读取 FindCross 模板，旧 <code>TemplateName</code> 加载时忽略。应用前与执行前均校验，取消不回写，无效或未知字段不静默忽略。ImageView 的本次像素阈值判定不写入节点参数，节点产品判定仍由 ARVRPro 配方负责。</p>
+<p>在 <strong>算法分析台 → 高级 → 十字 RGB 分离测量</strong> 直接设置行列。测量局部时选择 <strong>矩形 ROI</strong> 并框住完整目标，按 <code>Ctrl+Enter</code> 运行。工作台与流程节点的 <code>RgbCrossConfigurationWindow</code> 共用 <code>RgbCrossConfigurationEditor</code>，高级参数默认折叠，表单与 JSON 共用校验规则和默认值。两个入口不共享一次性编辑值。RGB 固定测量三通道，编辑器不提供单通道选择。节点的 <code>算法参数</code> 保存于 <code>ParameterJson</code>，不选择或读取 FindCross 模板，旧 <code>TemplateName</code> 加载时忽略。应用前与执行前均校验，取消不回写，无效或未知字段不静默忽略。ImageView 的本次像素阈值判定不写入节点参数，节点产品判定仍由 ARVRPro 配方负责。</p>
 <h3 id="limits" tabindex="-1">导出与适用边界 <a class="header-anchor" href="#limits" aria-label="Permalink to &quot;导出与适用边界 {#limits}&quot;">&ZeroWidthSpace;</a></h3>
 <p>ImageView 结果窗中双击点位、十字分离明细或采样线行，或选中后按 Enter，查看沿十字臂取样的 R、G、B 曲线。可按左右或上下及原图坐标切换采样线。圆点标记该线已测得的边缘，点位汇总取有效边缘的中位数。换图或修改像素后须重新测量。</p>
 <p>ImageView 独立执行不入库；结果窗口关闭后保留 <code>rgb-cross-measurements</code> 持久叠图，由用户清除，换图时按文档生命周期移除。“导出十字 JSON”输出 <code>colorvision.rgb-cross-measurement</code>：新结果统一使用 <code>1.2.0</code>，包含 <code>grid.rows/columns</code> 和 <code>referenceChannel: &quot;G&quot;</code>，点数组必须覆盖配置的全部点位（缺失点保留 INVALID），坐标均为原图像素；固定导出字段不含产品阈值、OK/NG 或内部截面诊断。每点 <code>comparisons.R-G/B-G</code> 含 <code>status</code>、四条带符号的 <code>left/right/top/bottomEdgeOffsetPx</code>（被测通道减 G）和 <code>maximumAbsoluteEdgeOffsetPx</code>。通道对独立有效，缺 B 时仍可保留 R-G；无效对所有偏移为 null，不能填零。旧 <code>separation</code> 和汇总三通道极差不改变语义。公共 artifact 导出仍可用于内部诊断。</p>

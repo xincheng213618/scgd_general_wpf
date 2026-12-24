@@ -145,8 +145,12 @@
 </table></div>
 <p><code>result[].mtfValue</code> 是各框数值；四部结果另有 <code>horizontalAverage</code>、<code>verticalAverage</code>、<code>Average</code>。例如 H=50000、L=10000，比例结果为约 0.6667，百分数结果为约 66.67；下游判定限必须采用相同单位。<code>结果名称</code>只为结果主表命名，不查询算法模板。</p>
 <h3 id="limits" tabindex="-1">使用与无效边界 <a class="header-anchor" href="#limits" aria-label="Permalink to &quot;使用与无效边界 {#limits}&quot;">&ZeroWidthSpace;</a></h3>
-<p>ImageView 的 <strong>分析测量 → 清晰度与频域 → 条纹 MTF（H / V / 四部）</strong>、矩形右键菜单、分析面板与本地节点共用 <code>StripeMtfAnalyzer</code>。可直接选择“图案”和“计算方式”。展开“高级设置”可调整输出单位、相应方法的取样参数及四部定位。切换方法会保留已填写的参数，剖面法不使用直方图取样参数。</p>
-<p>主菜单测量画面上的全部矩形，没有矩形时使用整图。显示坐标按 DPI 转换为原图像素，旋转矩形拒绝测量。结果窗显示信号来源、计算方式及各框数值，四部模式另列 H、V、整体均值。切图或新请求会清除临时叠图。此入口不需要设备、数据库或供应商 DLL。</p>
+<p>在 ImageView 右侧工具栏进入 <strong>算法分析台 → 高级 → 条纹 MTF（H / V / 四部）</strong>，选择“图案”和“计算方式”。展开“高级设置”可调整输出单位、相应方法的取样参数及四部定位。切换方法会保留已填写的参数，剖面法不使用直方图取样参数。工作台、已绘矩形的右键菜单与本地节点共用 <code>StripeMtfAnalyzer</code>。</p>
+<ul>
+<li><strong>画布矩形</strong> 测量画面上的全部绘制矩形，没有矩形时使用整图。要单独测量其中一个框，可右键该矩形执行同名命令。</li>
+<li><strong>矩形 ROI</strong> 只测本次指定的区域，不叠加其他绘制矩形。点 <strong>选区</strong> 拖框，或选中一个轴对齐矩形后点 <strong>用已选图形</strong>。按 <code>Ctrl+Enter</code> 运行，尚未指定区域时先框选，按 <code>Esc</code> 可取消。选区只在同一图像和源图版本内复用。</li>
+</ul>
+<p>坐标按 DPI 转换为原图像素，旋转矩形拒绝测量。工作台显示信号来源和读数，点 <strong>查看详情</strong> 核对计算方式和各框数值。四部模式另列 H、V 和整体均值。切图或新请求会清除临时叠图。此入口不需要设备、数据库或供应商 DLL。</p>
 <p>双击测量行或选中后按 Enter 可打开曲线。四部模式可从汇总进入，切换同一组的四个小框。周期剖面显示 Otsu 阈值和计入的峰谷，移动鼠标可查看周期宽度与对比度。另两种方法显示像素分布和实际 H、L，浮点分箱只用于显示。曲线按测量时的参数和已定位矩形重读原图，换图或修改像素后须重新测量。曲线不写入结果 JSON。</p>
 <p>四部搜索框须包含完整图案与边距。定位失败、小框越界、取样不足或无有效亮度时停止。恒定的非零亮度图在均值法和极值法下输出零，剖面法因缺少周期而失败。额外的 <code>sensorRatio</code> 校正及启用的 <code>mathMaskRect</code> 不受支持。</p>
 </article>
