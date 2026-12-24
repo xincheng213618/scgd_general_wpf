@@ -1,4 +1,5 @@
 using ColorVision.Algorithms;
+using ColorVision.Core;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Algorithms.Mtf;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate;
@@ -41,6 +42,8 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     private IReadOnlyList<AnalysisAction> _actions = [];
     private AnalysisAction? _selected;
     private AnalysisWorkbenchEditor? _extension;
+    private readonly Dictionary<(IIEditorToolContextMenu Provider, string Id), WorkbenchToolEditor> _toolEditors = new();
+    private (RgbCrossRegistrationParameters Draft, RgbCrossConfigurationEditor Editor)? _rgb;
     private IServiceWorkbenchEditor? _serviceEditor;
     private CancellationTokenSource? _serviceWait;
     private bool _suspended;
@@ -50,9 +53,13 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     private bool _busy;
     private TransientRoiSelectionSession? _selection;
     private bool _refreshPending;
-    private bool _catalogVisible = true;
-    private bool _compact;
+    private bool _wideCatalogVisible = true;
+    private bool _compactCatalogVisible = true;
+    private bool _compact = true;
+    private bool CatalogVisible => _compact ? _compactCatalogVisible : _wideCatalogVisible;
+    private bool? _parametersExpanded;
     private bool IsSpecialized => _selected != null && _serviceEditor == null && _draft == null && (_session != _analysis || !AnalysisWorkbenchSession.Parameterless(_selected));
+    private bool IsBatch => Processing && _selected is { Id: "BatchImageProcessing", Provider: AlgorithmsContextMenu };
     private bool HasParameters => _serviceEditor != null || _draft is not (null or NoAlgorithmParameters);
 
     internal AnalysisWorkbenchPanel(EditorContext editor, AnalysisWorkbenchSession session)
@@ -69,6 +76,10 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         AnalysisModeButton.Checked += ChangeMode;
         ProcessingModeButton.Checked += ChangeMode;
         ServiceModeButton.Checked += ChangeMode;
+        RegionText.MouseEnter += (_, _) => { if (!_busy) PreviewRegion(); };
+        RegionText.MouseLeave += (_, _) => ClearRegionPreview();
+        ReuseRegionButton.MouseEnter += (_, _) => { if (!_busy && ReusableRegion() is { } region) PreviewRegion(region); };
+        ReuseRegionButton.MouseLeave += (_, _) => ClearRegionPreview();
         Parameters.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler(ParameterChanged), true);
         Parameters.AddHandler(Selector.SelectionChangedEvent, new SelectionChangedEventHandler(ParameterChanged), true);
         Parameters.AddHandler(ToggleButton.CheckedEvent, new RoutedEventHandler(ParameterChanged), true);
@@ -81,6 +92,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
                 if (!_busy) PreferredModeButton.IsChecked = true;
                 return;
             }
+            ClearRegionPreview();
             _editor.DrawCanvas.MarksHidden = false;
             CancelPreview();
         };
@@ -97,9 +109,17 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
             Refresh();
         };
         Inspector.SizeChanged += (_, _) => SizeParameterArea();
+        InspectorHeader.SizeChanged += (_, _) => SizeParameterArea();
+        InspectorFooter.SizeChanged += (_, _) => SizeParameterArea();
+        ResultText.AddHandler(ScrollViewer.ScrollChangedEvent, new ScrollChangedEventHandler((_, e) =>
+        {
+            if (e.ExtentHeightChange != 0) SizeParameterArea();
+        }));
         SizeChanged += (_, e) => { if (e.WidthChanged) LayoutPanel(); };
         editor.DrawCanvas.IsVisibleChanged += CanvasVisibilityChanged;
+        editor.DrawEditorContext.SelectionVisual.SelectionChanged += CanvasSelectionChanged;
         editor.ImageView.ImageSourceLoaded += ImageLoaded;
+        editor.Config.Cleared += SourceMetadataCleared;
         editor.ImageView.ClearImageEventHandler += ImageCleared;
         editor.ProcessingContext.DocumentScopeChanged += InvalidateResult;
         editor.ImageView.ConfigurationCodeChanged += ConfigurationChanged;
@@ -113,8 +133,12 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         _closed = true;
         ReleaseServiceEditor();
         _selection?.Cancel();
+        ClearRegionPreview();
+        ClearToolEditors();
+        _editor.DrawEditorContext.SelectionVisual.SelectionChanged -= CanvasSelectionChanged;
         _editor.DrawCanvas.IsVisibleChanged -= CanvasVisibilityChanged;
         _editor.ImageView.ImageSourceLoaded -= ImageLoaded;
+        _editor.Config.Cleared -= SourceMetadataCleared;
         _editor.ImageView.ClearImageEventHandler -= ImageCleared;
         _editor.ProcessingContext.DocumentScopeChanged -= InvalidateResult;
         _editor.ImageView.ConfigurationCodeChanged -= ConfigurationChanged;
@@ -179,7 +203,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         _actions = _menus.GetAnalysisActions(next.Mode);
         Select(PreferredAction());
         LibraryScroll.ScrollToVerticalOffset(next.ScrollOffset);
-        if (!_catalogVisible) ToggleLibrary(this, e);
+        if (!CatalogVisible) ToggleLibrary(this, e);
         if (_preferences.LastMode != next.Mode)
         {
             _preferences.LastMode = next.Mode;
@@ -313,6 +337,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
 
     private void ClearAnalysisMarks()
     {
+        ClearRegionPreview();
         // Registered artifacts and older tagged visuals have different owners. Keep annotations and readings.
         _editor.ProcessingContext.AlgorithmOverlays.Clear();
         AlgorithmResultOverlay.ClearMeasurementTags(_editor.DrawCanvas);
@@ -371,14 +396,18 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
 
     private void ToggleLibrary(object sender, RoutedEventArgs e)
     {
-        _catalogVisible = !_catalogVisible;
+        if (_compact) _compactCatalogVisible = !_compactCatalogVisible;
+        else _wideCatalogVisible = !_wideCatalogVisible;
         LayoutPanel();
     }
 
     private void LayoutPanel()
     {
         if (ActualWidth <= 0) return;
-        _compact = ActualWidth < 522;
+        bool compact = ActualWidth < 522;
+        // A narrow catalog replaces the inspector. Keep an active form or reading in view on resize.
+        if (compact && !_compact) _compactCatalogVisible = _selected == null || SearchBox.IsKeyboardFocusWithin;
+        _compact = compact;
         bool narrow = ActualWidth < 460;
         AnalysisModeButton.Padding = ProcessingModeButton.Padding = ServiceModeButton.Padding =
             narrow ? new Thickness(5) : new Thickness(10, 5, 10, 5);
@@ -393,12 +422,12 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
             if (TitleBar.DesiredSize.Width - SourceText.DesiredSize.Width + 42 > ActualWidth)
                 ToggleMarksText.Visibility = ClearMarksText.Visibility = ReloadText.Visibility = Visibility.Collapsed;
         }
-        bool listOnly = _compact && _catalogVisible;
-        LibraryColumn.Width = new GridLength(_catalogVisible && !_compact ? 206 : 0);
+        bool listOnly = _compact && CatalogVisible;
+        LibraryColumn.Width = new GridLength(CatalogVisible && !_compact ? 206 : 0);
         Grid.SetColumnSpan(Catalog, listOnly ? 2 : 1);
-        Catalog.Visibility = _catalogVisible ? Visibility.Visible : Visibility.Collapsed;
+        Catalog.Visibility = CatalogVisible ? Visibility.Visible : Visibility.Collapsed;
         Inspector.Visibility = listOnly ? Visibility.Collapsed : Visibility.Visible;
-        ShortcutText.Visibility = ActualWidth - (_catalogVisible ? 206 : 0) < 346 ? Visibility.Collapsed : Visibility.Visible;
+        ShortcutText.Visibility = ActualWidth - LibraryColumn.Width.Value < 346 ? Visibility.Collapsed : Visibility.Visible;
     }
 
     private void CanvasVisibilityChanged(object sender, DependencyPropertyChangedEventArgs e) => UpdateStatus();
@@ -406,6 +435,12 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     private void ImageLoaded(object? sender, ImageViewImageSourceLoadedEventArgs e) => ScheduleRefresh();
 
     private void ImageCleared(object? sender, EventArgs e) => ScheduleRefresh();
+
+    private void SourceMetadataCleared(object? sender, EventArgs e)
+    {
+        // A file request may fail without ever publishing a new frame or advancing the pixel revision.
+        if (!_closed && _editor.ImageView.IsDisplayingPreviousImage) InvalidateResult(sender, e);
+    }
 
     private void ScheduleRefresh()
     {
@@ -439,8 +474,9 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         }
     }
 
-    private bool DraftChanged(AnalysisAction action) => _extension == null && _draft != null &&
-        !Parameters.IsKeyboardFocusWithin && !HasInvalidInput(Parameters) && !ReferenceEquals(_draft, _session.GetDraft(action));
+    private bool DraftChanged(AnalysisAction action) => _draft is WorkbenchToolEditor tool ? !_toolEditors.ContainsValue(tool) :
+        _extension == null && _draft != null && !Parameters.IsKeyboardFocusWithin && !HasInvalidInput(Parameters) &&
+        !ReferenceEquals(_draft, _session.GetDraft(action));
 
     private static bool SameAction(AnalysisAction? current, AnalysisAction? selected) =>
         current?.Id == selected?.Id && current?.Title == selected?.Title && ReferenceEquals(current?.Provider, selected?.Provider);
@@ -466,10 +502,35 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
 
     private void ServiceStatusChanged(object? sender, EventArgs e) => UpdateStatus();
 
+    private WorkbenchToolEditor? GetToolEditor(AnalysisAction action, bool reset)
+    {
+        if (Service || action.Provider == null) return null;
+        var key = (action.Provider, WorkbenchRegion.DraftId(action));
+        if (_toolEditors.TryGetValue(key, out var existing))
+        {
+            if (!reset || existing.TryResetParameters()) return existing;
+            _toolEditors.Remove(key);
+            existing.Dispose();
+        }
+        WorkbenchToolEditor? editor = Processing ? WorkbenchCorrectionEditor.Create(_editor, action) :
+            WorkbenchImageInputEditor.Create(_editor, action) ??
+            WorkbenchDefectEditor.Create(_editor, action) ??
+            WorkbenchP2Editor.Create(_editor, action);
+        if (editor != null) _toolEditors.Add(key, editor);
+        return editor;
+    }
+
+    private void ClearToolEditors()
+    {
+        foreach (var editor in _toolEditors.Values) editor.Dispose();
+        _toolEditors.Clear();
+    }
+
     private void Select(AnalysisAction? action, bool reset = false)
     {
         StopPreview();
         ReleaseServiceEditor();
+        if (!SameAction(action, _selected)) _parametersExpanded = null;
         _selected = action;
         if (Service && !_suspended && action?.Provider is IServiceWorkbenchProvider provider)
         {
@@ -477,28 +538,20 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
             if (_serviceEditor != null) _serviceEditor.CanRunChanged += ServiceStatusChanged;
         }
         _extension = action != null && _session == _analysis ? _session.GetExtension(action, reset) : null;
-        _draft = _extension?.Parameters ?? (action == null ? null : _session.GetDraft(action, reset));
-        AlgorithmTitle.Text = action?.Title ?? Get("请选择算法");
-        ScopeText.Text = Processing && _draft != null ? Get("应用会替换当前图像并清除旧测量结果，原文件不变。")
-            : _draft is TrailingWidthParameters ? Get("按 POI 运行时只测选中的点、圆心或矩形中心。取消选择可测量全部 POI。")
-            : _extension?.Scope;
+        _draft = _extension?.Parameters ?? (action == null ? null : GetToolEditor(action, reset) ?? _session.GetDraft(action, reset));
+        AlgorithmTitle.Text = action == null ? Get("请选择算法") : WorkbenchRegion.Title(action);
+        ScopeText.Text = (_draft as WorkbenchToolEditor)?.Scope ?? (Processing && _draft != null
+            ? Get("应用会替换当前图像并清除旧测量结果，原文件不变。") : _extension?.Scope);
         ScopeText.ToolTip = ScopeText.Text;
         ScopeText.Visibility = string.IsNullOrEmpty(ScopeText.Text) ? Visibility.Collapsed : Visibility.Visible;
-        GlobalButton.Visibility = _extension?.RestoreGlobal == null ? Visibility.Collapsed : Visibility.Visible;
-        ResetButton.Visibility = _serviceEditor == null ? Visibility.Visible : Visibility.Collapsed;
         ParameterBar.Visibility = HasParameters ? Visibility.Visible : Visibility.Collapsed;
         ToolHint.Visibility = !HasParameters && action != null ? Visibility.Visible : Visibility.Collapsed;
         ToolHint.Text = Service && IsSpecialized ? Get("服务读取原图文件。请在服务算法窗口中选择模板并计算。")
+            : IsBatch ? Get("在批量处理窗口中添加多张图像，设置处理步骤和输出目录。")
             : IsSpecialized ? Get("此算法需要在专用工具中完成设置。") : Get("无需设置参数，可直接运行。");
         ShowParameters();
-        PreviewButton.Visibility = Processing && _draft != null ? Visibility.Visible : Visibility.Collapsed;
-        bool optionalRectangle = _session == _analysis && _draft is IAlgorithmParameters &&
-            action?.Provider is AlgorithmsContextMenu menu && menu.GetWorkbenchDescriptor(action.Id)?.SupportsRectangleRoi == true;
-        SelectRegionButton.Visibility = optionalRectangle ? Visibility.Visible : Visibility.Collapsed;
-        PoiRunButton.Visibility = optionalRectangle && _draft is TrailingWidthParameters ? Visibility.Visible : Visibility.Collapsed;
-        RunLabel.Text = Service && IsSpecialized ? Get("打开服务算法") : IsSpecialized ? Get("打开专用工具") : Processing ? Get("应用") : _extension != null ? Get("保存并运行")
-            : optionalRectangle ? Get("全图运行")
-            : action != null && AnalysisWorkbenchSession.Selection(action.Id) != null ? Get("选区并运行") : Get("运行");
+        PreviewButton.Visibility = Processing && _draft is IAlgorithmParameters ? Visibility.Visible : Visibility.Collapsed;
+        ConfigureRegions();
         ShowResult();
         RenderLibrary();
         UpdateStatus();
@@ -507,17 +560,30 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     private void ShowParameters()
     {
         var tone = _draft is BasicAdjustmentParameters parameters ? new WorkbenchToneEditor(parameters) : null;
-        Parameters.Content = _serviceEditor != null ? _serviceEditor.View
-            : !HasParameters ? null : PropertyEditorHelper.GenPropertyEditorControl(tone ?? _draft!,
-                advancedOptions: new PropertyEditorAdvancedOptions(_ => false) { ShowFirstCategoryHeader = false, PropertyLabelWidth = tone == null ? 120 : 96 });
+        Parameters.Content = _serviceEditor?.View ?? (_draft switch
+        {
+            null or NoAlgorithmParameters => null,
+            WorkbenchToolEditor tool => tool,
+            RgbCrossRegistrationParameters rgb => GetRgbEditor(rgb),
+            _ => WorkbenchToolEditor.ParameterForm(tone ?? _draft)
+        });
         if (tone != null) tone.PropertyChanged += PreviewAdjustment;
         ParametersScroll.ScrollToTop();
     }
 
-    private bool CanAnalyze => !_closed && !_busy && !_editor.ProcessingContext.IsDisposed &&
+    private RgbCrossConfigurationEditor GetRgbEditor(RgbCrossRegistrationParameters draft)
+    {
+        if (_rgb is { } saved && ReferenceEquals(saved.Draft, draft)) return saved.Editor;
+        var editor = new RgbCrossConfigurationEditor(draft);
+        _rgb = (draft, editor);
+        return editor;
+    }
+
+    private bool CanAnalyze => !_closed && !_busy && !_editor.ProcessingContext.IsDisposed && !_editor.ImageView.IsDisplayingPreviousImage &&
         _editor.DrawCanvas.IsVisible && _editor.DrawCanvas.HasImage && _editor.ViewBitmapSource is BitmapSource;
 
-    private string EmptyLibraryMessage() => !_editor.DrawCanvas.HasImage ? Get("请先打开待分析图像。")
+    private string EmptyLibraryMessage() => _editor.ImageView.IsDisplayingPreviousImage ? Get("新图尚未载入，仍显示上一张。")
+        : !_editor.DrawCanvas.HasImage ? Get("请先打开待分析图像。")
         : !Service ? Get("暂无可用算法")
         : string.IsNullOrWhiteSpace(_editor.Config.FilePath) ? Get("请先打开图像文件。")
         : Get("暂无可用的服务算法。");
@@ -525,8 +591,10 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     private void UpdateStatus()
     {
         var bitmap = _editor.ViewBitmapSource as BitmapSource;
-        string path = _editor.Config.FilePath;
-        string source = string.IsNullOrWhiteSpace(path) ? Get("当前图像") : System.IO.Path.GetFileName(path);
+        var view = _editor.ImageView;
+        string path = view.IsDisplayingPreviousImage ? "" : _editor.Config.FilePath;
+        string source = view.IsDisplayingPreviousImage ? Get("上一张图像")
+            : string.IsNullOrWhiteSpace(path) ? Get("当前图像") : System.IO.Path.GetFileName(path);
         SourceText.Text = bitmap == null ? Get("请先打开待分析图像。") : $"{source}    ·    {bitmap.PixelWidth} × {bitmap.PixelHeight} px";
         SourceText.ToolTip = string.IsNullOrWhiteSpace(path) ? SourceText.Text : path;
         if (Service && _selected != null)
@@ -536,7 +604,6 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
             ScopeText.ToolTip = path;
             ScopeText.Visibility = Visibility.Visible;
         }
-        var view = _editor.ImageView;
         bool canReload = bitmap != null && view.ImageOpenCompletion.IsCompletedSuccessfully && view.CanRestoreOriginalImage;
         bool hidden = _editor.DrawCanvas.MarksHidden;
         ToggleMarksButton.IsEnabled = ClearMarksButton.IsEnabled = CanAnalyze;
@@ -552,21 +619,28 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         bool inResults = _selected?.Matches(SearchBox.Text) == true;
         RunButton.IsEnabled = CanAnalyze && inResults && _selected?.CanExecute() == true && _serviceEditor?.CanRun != false;
         PreviewButton.IsEnabled = RunButton.IsEnabled;
+        RegionBar.IsEnabled = CanAnalyze && inResults;
         PreviewButton.Content = _imageProcessing.IsPreviewing || _tonePreview != null ? Get("取消预览") : Get("预览");
         ResetButton.IsEnabled = GlobalButton.IsEnabled = Parameters.IsEnabled = !_busy && HasParameters && inResults;
         Catalog.IsEnabled = AnalysisModeButton.IsEnabled = ProcessingModeButton.IsEnabled = ServiceModeButton.IsEnabled = !_busy;
+        bool outside = WorkbenchRegion.IsOutsideSearchArea(_selected, CurrentRegion, out _);
+        RegionText.SetResourceReference(ForegroundProperty, outside ? "DangerBrush" : "SecondaryTextBrush");
         StatusText.Text = _selection != null ? Get("在原图上选区，Esc 取消。")
             : _busy && _serviceEditor != null ? Get("等待服务返回…")
             : _busy ? Get(Processing ? "处理中…" : Service ? "打开服务算法" : "分析中…")
             : bitmap == null ? Get("请先打开待分析图像。")
-            : _actions.Count == 0 ? EmptyLibraryMessage()
+            : view.IsDisplayingPreviousImage || _actions.Count == 0 ? EmptyLibraryMessage()
             : _selected == null || !inResults ? Get("请选择算法")
             : _serviceEditor != null ? Get("使用原图文件")
             : IsSpecialized ? _selected.Group
             : Processing ? (_imageProcessing.IsPreviewing ? Get("预览中 · Esc 取消") : "")
+            : outside ? Get("请在图像内选择有效的区域。")
+            : _session.ResultFor(_selected) is { Warning: false } last && RangeChanged(last) ? Get("范围已变，请重新运行。")
+            : _shape != null ? SelectionHint()
+            : UsePois ? Get("按 POI 运行时只测选中的点、圆心或矩形中心。取消选择可测量全部 POI。")
             : _draft is StripeMtfParameters ? Get("测量全部矩形，无矩形时使用全图。")
-            : AnalysisWorkbenchSession.Selection(_selected.Id) != null ? Get("点击运行后在原图上选区，Esc 取消。")
-            : SelectRegionButton.Visibility == Visibility.Visible ? ""
+            : _draft is BmwSfrRoiSettings ? Get("测量选中的矩形，未选择时测量全部矩形。")
+            : _optionalRectangle ? ""
             : Get("分析范围 · 全图");
     }
 
@@ -586,11 +660,15 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
             bool first = true;
             foreach (var item in actions)
             {
-                if (!item.Matches(query) || !seen.Add(item.Id)) continue;
+                if (!item.Matches(query)) continue;
+                bool variants = WorkbenchRegion.HasVariants(item);
+                if (!seen.Add(variants ? item.Provider!.GetType().FullName! : item.Id)) continue;
                 if (first) AddHeading(title);
                 first = false;
-                _firstMatch ??= item.Id;
-                AddRow(item);
+                var representative = variants && _selected != null && ReferenceEquals(item.Provider, _selected.Provider)
+                    && _selected.Matches(query) ? _selected : item;
+                _firstMatch ??= representative.Id;
+                AddRow(representative);
             }
         }
     }
@@ -603,7 +681,8 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     private void AddRow(AnalysisAction item)
     {
         var row = new DockPanel { Margin = new Thickness(0, 1, 0, 1) };
-        bool favorite = _session.Favorites.Contains(item.Id);
+        string title = WorkbenchRegion.Title(item);
+        bool favorite = RelatedIds(item).Any(_session.Favorites.Contains);
         bool active = _selected?.Id == item.Id;
         var star = new Button
         {
@@ -612,24 +691,26 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
             Opacity = favorite ? 1 : .55, Padding = new Thickness(4, 6, 4, 6)
         };
         star.SetResourceReference(ForegroundProperty, favorite ? "PrimaryBrush" : "SecondaryTextBrush");
-        AutomationProperties.SetName(star, $"{star.ToolTip} {item.Title}");
+        AutomationProperties.SetName(star, $"{star.ToolTip} {title}");
         string id = item.Id;
-        star.Click += (_, _) => ToggleFavorite(id);
+        star.Click += (_, _) => ToggleFavorite(item);
         DockPanel.SetDock(star, Dock.Right);
         row.Children.Add(star);
 
         var label = new DockPanel();
-        label.Children.Add(new TextBlock { Text = item.Title, TextTrimming = TextTrimming.CharacterEllipsis,
+        label.Children.Add(new TextBlock { Text = title, TextTrimming = TextTrimming.CharacterEllipsis,
             FontWeight = active ? FontWeights.SemiBold : FontWeights.Normal });
         var button = new Button
         {
             Tag = id, Content = label, Style = (Style)FindResource("Flat"), Padding = new Thickness(7, 6, 2, 6),
             ToolTip = $"{item.Title} · {item.Group}"
         };
-        AutomationProperties.SetName(button, item.Title);
+        AutomationProperties.SetName(button, title);
         button.Click += (_, _) => Choose(id);
         if (active)
         {
+            // Running an algorithm moves it into Recent. Reveal its new row after the list has been laid out.
+            row.Loaded += (_, _) => { if (row.IsVisible && SearchBox.Text.Length == 0) row.BringIntoView(); };
             var accent = new Border { Width = 3, Margin = new Thickness(0, 5, 0, 5), CornerRadius = new CornerRadius(2) };
             accent.SetResourceReference(BackgroundProperty, "PrimaryBrush");
             row.Children.Add(accent);
@@ -639,10 +720,14 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         Library.Children.Add(row);
     }
 
-    private void ToggleFavorite(string id)
+    private IEnumerable<string> RelatedIds(AnalysisAction action) => WorkbenchRegion.HasVariants(action)
+        ? _actions.Where(a => ReferenceEquals(a.Provider, action.Provider)).Select(a => a.Id) : [action.Id];
+
+    private void ToggleFavorite(AnalysisAction action)
     {
         var previous = _session.Favorites;
-        _session.Favorites = previous.Contains(id) ? previous.Where(x => x != id).ToArray() : [.. previous, id];
+        var related = RelatedIds(action).ToHashSet();
+        _session.Favorites = previous.Any(related.Contains) ? previous.Where(x => !related.Contains(x)).ToArray() : [.. previous, action.Id];
         if (!SavePreferences()) _session.Favorites = previous;
     }
 
@@ -692,7 +777,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     {
         if (Keyboard.Modifiers == ModifierKeys.Control && e.Key == Key.F)
         {
-            if (!_catalogVisible) ToggleLibrary(this, e);
+            if (!CatalogVisible) ToggleLibrary(this, e);
             SearchBox.Focus();
             SearchBox.SelectAll();
         }
@@ -717,8 +802,45 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         if (action == null) { Refresh(); return; }
         Select(action);
         _preferences.Choose(_session.Mode, id);
-        if (_compact && _catalogVisible) ToggleLibrary(this, new RoutedEventArgs());
+        if (_compact && CatalogVisible) ToggleLibrary(this, new RoutedEventArgs());
         RunButton.Focus();
+    }
+
+    internal void OpenAction(WorkbenchMode mode, string id, SelectResult? selection, bool? closePath)
+    {
+        if (_closed || _busy) return;
+        var button = mode switch
+        {
+            WorkbenchMode.Processing => ProcessingModeButton,
+            WorkbenchMode.Service => ServiceModeButton,
+            _ => AnalysisModeButton
+        };
+        button.IsChecked = true;
+        if (!_actions.Any(a => a.Id == id && a.Matches(SearchBox.Text))) SearchBox.Clear();
+        Choose(id);
+        if (_selected?.Id != id) return;
+        if (closePath is bool closed && _draft is ImageProfileParameters profile && profile.ClosePath != closed)
+        {
+            profile.ClosePath = closed;
+            ShowParameters();
+        }
+        if (selection?.SourceScope is { HasPixels: true } scope &&
+            TransientRoiSelectionSession.IsSourceScopeCurrent(_editor.ProcessingContext, scope))
+        {
+            if (_optionalRectangle && selection.ShapeType == SelectShapeType.Rectangle) SelectRegionButton.IsChecked = true;
+            if (_shape != selection.ShapeType) return;
+            try
+            {
+                RememberRegion(_selected, selection);
+            }
+            catch (InvalidOperationException error)
+            {
+                _regions.Remove(id);
+                UpdateRegion();
+                UpdateStatus();
+                StatusText.Text = error.Message;
+            }
+        }
     }
 
     private void ResetClicked(object sender, RoutedEventArgs e) => Select(_selected, reset: true);
@@ -735,10 +857,12 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         if (!CanAnalyze || _selected == null || !_selected.Matches(SearchBox.Text)) return;
         bool preview = sender == PreviewButton;
         if (preview && (_imageProcessing.IsPreviewing || _tonePreview != null)) { CancelPreview(); return; }
-        if (_compact && _catalogVisible) ToggleLibrary(this, e);
+        if (_compact && CatalogVisible) ToggleLibrary(this, e);
         RunButton.Focus();
-        if (HasInvalidInput(Parameters))
+        if ((Parameters.Content is RgbCrossConfigurationEditor rgb && !rgb.TryApply()) || HasInvalidInput(Parameters))
         {
+            _parametersExpanded = true;
+            SizeParameterArea();
             StatusText.Text = Get("请检查标红的参数。");
             return;
         }
@@ -752,7 +876,16 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         }
         var service = _serviceEditor;
         if (service?.CanRun == false) return;
+        var tool = _draft as WorkbenchToolEditor;
+        try { tool?.ValidateInput(); }
+        catch (Exception error)
+        {
+            _session.Record(current, error.Message, true, null);
+            ShowResult();
+            return;
+        }
         // A new analysis may ask for a region on the canvas before it draws results.
+        ClearRegionPreview();
         if (_session == _analysis) _editor.DrawCanvas.MarksHidden = false;
         _busy = true;
         UpdateStatus();
@@ -760,14 +893,18 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         long revision = image.ImageRevision;
         var extension = _extension;
         string? imageFile = _editor.Config.FilePath;
+        var selection = CurrentRegion;
+        bool byPoi = UsePois;
+        bool IsCurrentInput() => !_closed && !image.IsDisposed && !_editor.ImageView.IsDisplayingPreviousImage && image.IsCurrentImageRevision(revision);
+
         void Present(AlgorithmResult result, Func<AlgorithmResult, Window> create)
         {
-            if (_closed || image.IsDisposed || !image.IsCurrentImageRevision(revision)) { result.Dispose(); return; }
+            if (!IsCurrentInput()) { result.Dispose(); return; }
             try
             {
                 var text = AnalysisWorkbenchMeasurement.Summary(result);
                 var measurement = new AnalysisWorkbenchMeasurement(_editor, result, create);
-                _session.Record(current, text, false, measurement.ShowDetails, measurement, WorkbenchCsv.Collect(result), imageFile);
+                _session.Record(current, text, false, measurement.ShowDetails, measurement, WorkbenchCsv.Collect(result), imageFile, selection, byPoi);
             }
             catch { result.Dispose(); throw; }
             if (SameAction(current, _selected)) ShowResult();
@@ -775,9 +912,9 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
 
         void Report(string text, bool warning, Action? details, IReadOnlyList<AnalysisWorkbenchMetric>? metrics)
         {
-            if (_closed || image.IsDisposed || !image.IsCurrentImageRevision(revision) || extension?.IsCurrent() == false) return;
+            if (!IsCurrentInput() || extension?.IsCurrent() == false) return;
             if (service != null && (service != _serviceEditor || !service.IsCurrent || _serviceWait?.IsCancellationRequested == true)) return;
-            _session.Record(current, text, warning, details, metrics: metrics, imageFile: imageFile);
+            _session.Record(current, text, warning, details, metrics: metrics, imageFile: imageFile, selection: selection, byPoi: byPoi);
             if (SameAction(current, _selected)) ShowResult();
         }
 
@@ -804,7 +941,7 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
             if (Processing && _draft is IAlgorithmParameters parameters)
             {
                 if (!await _imageProcessing.RunAsync(image, current, parameters, apply: !preview)
-                    || _closed || image.IsDisposed) return;
+                    || _closed || image.IsDisposed || _editor.ImageView.IsDisplayingPreviousImage) return;
                 if (preview) _processing.ClearWarning(current);
                 else
                 {
@@ -816,45 +953,35 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
                 if (Processing && SameAction(current, _selected)) ShowResult();
                 return;
             }
+            if (_shape is { } shape && selection == null)
+            {
+                selection = await DrawRegionAsync(current, shape);
+                if (selection == null || !IsCurrentInput() || extension?.IsCurrent() == false) return;
+            }
+            var run = new WorkbenchRun(selection, Report, Present);
+            _session.Remember(current.Id);
+            if (tool != null)
+            {
+                await tool.RunAsync(run);
+                return;
+            }
             if (extension != null)
             {
-                _session.Remember(current.Id);
-                if (extension.RunWithMetricsAsync != null) await extension.RunWithMetricsAsync(Report);
+                if (run.Rectangle is { } roi && extension.RunWithRectangleAsync != null)
+                    await extension.RunWithRectangleAsync(roi, Report);
+                else if (extension.RunWithMetricsAsync != null) await extension.RunWithMetricsAsync(Report);
                 else await extension.RunAsync((text, warning, details) => Report(text, warning, details, null));
                 return;
             }
 
             object? snapshot = _draft switch
             {
-                TrailingWidthParameters trailing when sender == PoiRunButton => DisplayMetrologyEditorTool.WithCanvasPois(_editor, trailing),
+                TrailingWidthParameters trailing when byPoi => DisplayMetrologyEditorTool.WithCanvasPois(_editor, trailing),
                 IAlgorithmParameters when current.Provider is AlgorithmsContextMenu => _draft,
                 null => null,
                 _ => PropertyEditSession.Create(_draft, PropertyEditorEditMode.Transactional).EditableObject
             };
-            SelectResult? selection = null;
-            var selectionShape = sender == SelectRegionButton ? SelectShapeType.Rectangle : AnalysisWorkbenchSession.Selection(current.Id);
-            if (selectionShape is { } shape)
-            {
-                var workbench = Window.GetWindow(this) as AnalysisWorkbenchWindow;
-                _selection = new TransientRoiSelectionSession(_editor.DrawEditorContext, shape);
-                UpdateStatus();
-                try
-                {
-                    workbench?.SetSelecting(true);
-                    _editor.DrawCanvas.Focus();
-                    selection = await _selection.Start();
-                }
-                finally
-                {
-                    _selection = null;
-                    workbench?.SetSelecting(false);
-                }
-                if (_closed || selection?.SourceScope is not { } scope ||
-                    !TransientRoiSelectionSession.IsSourceScopeCurrent(image, scope)) return;
-                UpdateStatus();
-            }
-            _session.Remember(current.Id);
-            await AnalysisWorkbenchSession.RunAsync(_editor, current, snapshot, selection, Report, Present);
+            await AnalysisWorkbenchSession.RunAsync(_editor, current, snapshot, run);
         }
         catch (Exception error) { Report(error.Message, true, null, null); }
         finally
@@ -876,9 +1003,16 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
     {
         StopPreview();
         _serviceWait?.Cancel();
+        _selection?.Cancel();
+        _regions.Clear();
+        _recentRegions.Clear();
+        _regionModes.Clear();
+        ClearToolEditors();
         _editor.DrawCanvas.MarksHidden = false;
         ClearResults();
         if (Results.Visibility == Visibility.Visible) ShowResult();
+        ConfigureRegions();
+        ScheduleRefresh();
         UpdateStatus();
     }
 
@@ -889,11 +1023,34 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         _service.ClearResults();
     }
 
+    private void ParameterToggleClicked(object sender, RoutedEventArgs e)
+    {
+        _parametersExpanded = ParametersScroll.Visibility != Visibility.Visible;
+        SizeParameterArea();
+    }
+
     private void SizeParameterArea()
     {
         bool hasReading = Results.Visibility == Visibility.Visible;
         ParameterRow.Height = hasReading ? GridLength.Auto : new GridLength(1, GridUnitType.Star);
-        ParametersScroll.MaxHeight = hasReading ? Math.Max(70, (Inspector.ActualHeight - 156) * .53) : double.PositiveInfinity;
+        double available = Inspector.ActualHeight - InspectorHeader.ActualHeight - InspectorHeader.Margin.Top -
+            InspectorHeader.Margin.Bottom - InspectorFooter.ActualHeight;
+        // Keep a usable reading on a short window. Expanding a form never rebuilds its editors or drops edits.
+        bool expanded = !hasReading || (_parametersExpanded ?? (available >= 170 || _session.ResultFor(_selected)?.Warning == true));
+        ParameterTitle.Visibility = hasReading ? Visibility.Collapsed : Visibility.Visible;
+        ParameterToggle.Visibility = hasReading ? Visibility.Visible : Visibility.Collapsed;
+        ParameterArrow.Text = expanded ? "\uE70D" : "\uE76C";
+        ParameterToggle.ToolTip = expanded ? Get("收起参数") : Get("展开参数");
+        AutomationProperties.SetName(ParameterToggle, (string)ParameterToggle.ToolTip);
+        var tools = expanded ? Visibility.Visible : Visibility.Hidden;
+        ResetButton.Visibility = _serviceEditor == null ? tools : Visibility.Collapsed;
+        GlobalButton.Visibility = _extension?.RestoreGlobal == null ? Visibility.Collapsed : tools;
+        ParametersScroll.Visibility = HasParameters && expanded ? Visibility.Visible : Visibility.Collapsed;
+        // Short summaries give unused space back to the form. Long readings and long forms scroll independently.
+        double readingHeight = available * .47;
+        if (ResultText.ExtentHeight > 0 && ResultText.ActualHeight > 0)
+            readingHeight = Math.Min(readingHeight, Results.ActualHeight - ResultText.ActualHeight + ResultText.ExtentHeight);
+        ParametersScroll.MaxHeight = hasReading ? Math.Max(48, available - Math.Max(80, Math.Ceiling(readingHeight))) : double.PositiveInfinity;
     }
 
     private void ShowResult()
@@ -901,14 +1058,23 @@ internal partial class AnalysisWorkbenchPanel : UserControl, IDisposable
         var result = _session.ResultFor(_selected);
         Results.Visibility = result == null ? Visibility.Collapsed : Visibility.Visible;
         ResultRow.Height = result == null ? new GridLength(0) : new GridLength(1, GridUnitType.Star);
-        ParametersScroll.Visibility = HasParameters ? Visibility.Visible : Visibility.Collapsed;
+        if (result?.Warning == true) _parametersExpanded = null;
         SizeParameterArea();
         ResultText.Text = result?.Text ?? "";
         ResultText.ScrollToHome();
         DetailsButton.Visibility = result?.Details == null ? Visibility.Collapsed : Visibility.Visible;
         ExportCsvButton.Visibility = result?.Csv == null ? Visibility.Collapsed : Visibility.Visible;
-        ResultTitle.Text = result == null ? "" :
-            (result.Warning ? Get("运行结果 · 需复核") : Get("运行结果")) + $"   {result.Time:HH:mm:ss}";
+        UpdateResultTitle(result);
+    }
+
+    private void UpdateResultTitle(AnalysisWorkbenchSession.Reading? result)
+    {
+        if (result == null) { ResultTitle.Text = ""; return; }
+        var title = result.Warning ? Get("运行结果 · 需复核") : RangeChanged(result) ? Get("上次结果") : Get("运行结果");
+        ResultTitle.Text = $"{title}   {result.Time:HH:mm:ss}";
+        var scope = result.Selection != null && _selected != null ? WorkbenchRegion.Describe(result.Selection, _selected)
+            : result.ByPoi ? Get("画布 POI") : _optionalRectangle ? DefaultRegionButton.Content as string : null;
+        ResultTitle.ToolTip = scope == null ? ResultTitle.Text : $"{ResultTitle.Text}\n{Get("范围")}   {scope}";
     }
 
     private void ShowDetails(object sender, RoutedEventArgs e)

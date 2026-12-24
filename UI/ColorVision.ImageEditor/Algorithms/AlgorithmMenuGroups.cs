@@ -8,6 +8,8 @@ namespace ColorVision.ImageEditor.Algorithms;
 /// <summary>Shared ImageView categories for catalog projections and dedicated analysis tools.</summary>
 public static class AlgorithmMenuGroups
 {
+    internal const string ProcessingRootId = "Algorithms";
+    internal const string AnalysisRootId = "AlgorithmsCall";
     public const string ServiceRootId = "DisplayAlgorithm.Recalculate";
 
     public static readonly AlgorithmInteractiveGroupPresentation Tone = new("AlgorithmTone", 1, "灰度与色彩", "Algorithm_GroupTone");
@@ -28,5 +30,5 @@ public static class AlgorithmMenuGroups
         Array.AsReadOnly(new[] { Localization, FieldGeometry, ImageQuality, ColorRegistration, Defects, Statistics, Stereo });
 
     public static string GetOwnerGuid(AlgorithmInteractiveGroupPresentation group) =>
-        Analysis.Any(item => string.Equals(item.Id, group.Id, StringComparison.OrdinalIgnoreCase)) ? "AlgorithmsCall" : "Algorithms";
+        Analysis.Any(item => string.Equals(item.Id, group.Id, StringComparison.OrdinalIgnoreCase)) ? AnalysisRootId : ProcessingRootId;
 }

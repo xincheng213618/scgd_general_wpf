@@ -3,6 +3,8 @@ using ColorVision.Algorithms;
 using ColorVision.Common.MVVM;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
+using ColorVision.ImageEditor.Tooling;
 using ColorVision.UI;
 using ColorVision.UI.Menus;
 using System;
@@ -13,6 +15,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 using System.Windows.Media.Imaging;
 
 namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
@@ -22,18 +25,33 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
     {
         private readonly Guid _ownerId = Guid.NewGuid();
 
-        public async void Execute(SelectShapeType shapeType)
-        {
-            AlgorithmAnalysisWindowOwner windowOwner = AlgorithmAnalysisWindowOwner.Capture();
-            RoiStatisticsParameters? parameters = EditParameters(windowOwner.Current);
-            if (parameters == null) return;
+        public void Execute(SelectShapeType shapeType) =>
+            AnalysisWorkbenchTool.Open(image, WorkbenchMode.Analysis, ActionId(shapeType));
 
-            SelectResult? selection = await new TransientRoiSelectionSession(draw, shapeType).Start();
-            if (selection == null) return;
-            AlgorithmRoi roi = FromSelection(selection, image.ViewBitmapSource as BitmapSource);
-            await ExecuteAsync(roi, parameters, selection.SourceScope, windowOwner);
+        internal static string ActionId(SelectShapeType shapeType) => shapeType switch
+        {
+            SelectShapeType.Rectangle => "RoiStatisticsRectangle",
+            SelectShapeType.Circle => "RoiStatisticsCircle",
+            SelectShapeType.Polygon => "RoiStatisticsPolygon",
+            _ => throw new NotSupportedException($"ROI selection type {shapeType} is unsupported."),
+        };
+
+        internal IEnumerable<MenuItem> DrawingItems(object target, SelectResult selection, bool supported)
+        {
+            if (target is Visual visual && !image.ImageShow.ContainsVisual(visual) ||
+                TransientRoiSelectionSession.CaptureSourceScope(image) is not { HasPixels: true } scope) return [];
+            selection.SourceScope = scope;
+            MenuItem item = new() { Header = LocalizedText.Get("ROI 统计...") };
+            item.Click += (_, _) =>
+            {
+                if (supported) AnalysisWorkbenchTool.Open(image, WorkbenchMode.Analysis, ActionId(selection.ShapeType), selection);
+                else if (TransientRoiSelectionSession.IsSourceScopeCurrent(image, scope))
+                    Execute(FromSelection(selection, image.ViewBitmapSource as BitmapSource));
+            };
+            return [item];
         }
 
+        // External callers may supply physical units or exact pixel coordinates that cannot round-trip through a canvas selection.
         public async void Execute(AlgorithmRoi roi)
         {
             AlgorithmAnalysisWindowOwner windowOwner = AlgorithmAnalysisWindowOwner.Capture();
@@ -74,6 +92,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
             }
             catch (Exception exception)
             {
+                if (workbench != null) throw;
                 AlgorithmAnalysisMessageBox.Show(windowOwner, exception.Message, LocalizedText.Get("ROI 统计"), MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
@@ -81,6 +100,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
             if (!long.TryParse(input.SourceRevision, NumberStyles.Integer, CultureInfo.InvariantCulture, out long sourceRevision))
             {
                 input.Image.Dispose();
+                if (workbench != null) throw new InvalidOperationException(LocalizedText.Get("无法确定当前图像 revision。"));
                 AlgorithmAnalysisMessageBox.Show(windowOwner, LocalizedText.Get("无法确定当前图像 revision。"), LocalizedText.Get("ROI 统计"), MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
@@ -97,7 +117,8 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
                 progressWindow = new ImageAlgorithmProgressWindow("ROI 统计", cancellation);
                 if (!windowOwner.TryAssign(progressWindow))
                     throw new InvalidOperationException("发起 ROI 统计的窗口已关闭，请重试。");
-                progressWindow.Show();
+                if (workbench == null) progressWindow.Show();
+                else progressWindow.ShowDelayed();
             }
             catch (Exception exception)
             {
@@ -105,6 +126,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
                 AlgorithmAnalysisResultWindowTransaction.CaptureCleanupFailure(() => progressWindow?.Complete(), ref ignored);
                 AlgorithmAnalysisResultWindowTransaction.CaptureCleanupFailure(input.Image.Dispose, ref ignored);
                 AlgorithmAnalysisResultWindowTransaction.CaptureCleanupFailure(() => ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId), ref ignored);
+                if (workbench != null) throw;
                 AlgorithmAnalysisMessageBox.Show(windowOwner, exception.Message, LocalizedText.Get("ROI 统计"), MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
@@ -123,11 +145,13 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
             }
             catch (Exception exception)
             {
+                bool cancelled = progressWindow.WasCancelled || cancellation.IsCancellationRequested;
                 Exception? ignored = null;
                 AlgorithmAnalysisResultWindowTransaction.CaptureCleanupFailure(input.Image.Dispose, ref ignored);
                 AlgorithmAnalysisResultWindowTransaction.CaptureCleanupFailure(() => ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId), ref ignored);
-                if (!progressWindow.WasCancelled)
-                    AlgorithmAnalysisMessageBox.Show(windowOwner, exception.Message, LocalizedText.Get("ROI 统计"), MessageBoxButton.OK, MessageBoxImage.Error);
+                if (cancelled) return;
+                if (workbench != null) throw;
+                AlgorithmAnalysisMessageBox.Show(windowOwner, exception.Message, LocalizedText.Get("ROI 统计"), MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
             finally
@@ -154,6 +178,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
                 string message = string.Join(Environment.NewLine, result.Failures.Select(failure => $"[{failure.Code}] {failure.Message}"));
                 result.Dispose();
                 ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId);
+                if (workbench != null) throw new InvalidOperationException(message);
                 AlgorithmAnalysisMessageBox.Show(windowOwner, message, LocalizedText.Get("ROI 统计失败"), MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
@@ -167,6 +192,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
             if (workbench != null)
             {
                 try { workbench(result, value => new RoiStatisticsResultWindow(value, image, null)); }
+                catch { result.Dispose(); throw; }
                 finally { ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId); }
                 return;
             }
@@ -250,20 +276,20 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
             return
             [
                 new MenuItemMetadata { OwnerGuid = AlgorithmMenuGroups.Statistics.Id, GuidId = "RoiStatistics", Order = 1, Header = LocalizedText.Get("ROI 统计") },
-                Item("RoiStatisticsRectangle", "矩形 ROI...", 0, () => tool.Execute(SelectShapeType.Rectangle)),
-                Item("RoiStatisticsCircle", "圆形 ROI...", 1, () => tool.Execute(SelectShapeType.Circle)),
-                Item("RoiStatisticsPolygon", "多边形 ROI...", 2, () => tool.Execute(SelectShapeType.Polygon)),
+                Item(SelectShapeType.Rectangle, "矩形 ROI...", 0),
+                Item(SelectShapeType.Circle, "圆形 ROI...", 1),
+                Item(SelectShapeType.Polygon, "多边形 ROI...", 2),
             ];
-        }
 
-        private static MenuItemMetadata Item(string id, string header, int order, Action execute) => new()
-        {
-            OwnerGuid = "RoiStatistics",
-            GuidId = id,
-            Order = order,
-            Header = header,
-            Command = new RelayCommand(_ => execute()),
-        };
+            MenuItemMetadata Item(SelectShapeType shape, string header, int order) => new()
+            {
+                OwnerGuid = "RoiStatistics",
+                GuidId = RoiStatisticsEditorTool.ActionId(shape),
+                Order = order,
+                Header = header,
+                Command = new RelayCommand(_ => tool.Execute(shape)),
+            };
+        }
     }
 
     public sealed class RoiStatisticsRectangleDrawingContextMenu(ImageProcessingContext image, DrawEditorContext draw) : IDVContextMenu, IAlgorithmCatalogBoundMenu
@@ -279,10 +305,10 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
         public IEnumerable<MenuItem> GetContextMenuItems(object obj)
         {
             if (obj is not IRectangle rectangle) return [];
-            (double x, double y) = RoiStatisticsEditorTool.PixelScale(image.ViewBitmapSource as BitmapSource);
-            MenuItem item = new() { Header = LocalizedText.Get("ROI 统计...") };
-            item.Click += (_, _) => new RoiStatisticsEditorTool(image, draw).Execute(RoiStatisticsEditorTool.Rectangle(rectangle.Rect, x, y));
-            return [item];
+            if (WorkbenchRegion.TryRectangle(image, obj, out var bounds, out var scope))
+                return [WorkbenchRegion.RectangleItem(image, RoiStatisticsEditorTool.ActionId(SelectShapeType.Rectangle), LocalizedText.Get("ROI 统计..."), bounds, scope)];
+            var selection = new SelectResult { ShapeType = SelectShapeType.Rectangle, Rect = rectangle.Rect };
+            return new RoiStatisticsEditorTool(image, draw).DrawingItems(obj, selection, supported: false);
         }
     }
 
@@ -299,10 +325,16 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
         public IEnumerable<MenuItem> GetContextMenuItems(object obj)
         {
             if (obj is not ICircle circle) return [];
-            (double x, double y) = RoiStatisticsEditorTool.PixelScale(image.ViewBitmapSource as BitmapSource);
-            MenuItem item = new() { Header = LocalizedText.Get("ROI 统计...") };
-            item.Click += (_, _) => new RoiStatisticsEditorTool(image, draw).Execute(RoiStatisticsEditorTool.Circle(circle.Center, circle.Radius, x, y));
-            return [item];
+            var properties = obj switch
+            {
+                IDrawingVisual drawing => drawing.BaseAttribute as CircleProperties,
+                IDrawingVisualDatum datum => datum.BaseAttribute as CircleProperties,
+                _ => obj as CircleProperties
+            };
+            bool finite = ShapeGeometry.TryGetEllipseBounds(circle.Center, circle.Radius, circle.Radius, out var bounds);
+            var selection = new SelectResult { ShapeType = SelectShapeType.Circle, Center = circle.Center, Radius = circle.Radius, Rect = bounds };
+            return new RoiStatisticsEditorTool(image, draw).DrawingItems(obj, selection,
+                finite && circle.Radius > 0 && (properties == null || properties.RadiusX == properties.RadiusY));
         }
     }
 
@@ -319,10 +351,10 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics
         public IEnumerable<MenuItem> GetContextMenuItems(object obj)
         {
             if (obj is not DVPolygon polygon || polygon.Points.Count < 3) return [];
-            (double x, double y) = RoiStatisticsEditorTool.PixelScale(image.ViewBitmapSource as BitmapSource);
-            MenuItem item = new() { Header = LocalizedText.Get("ROI 统计...") };
-            item.Click += (_, _) => new RoiStatisticsEditorTool(image, draw).Execute(RoiStatisticsEditorTool.Polygon(polygon.Points, x, y));
-            return [item];
+            var selection = new SelectResult { ShapeType = SelectShapeType.Polygon, Points = [.. polygon.Points] };
+            selection.Rect = PointCollectionGeometry.GetBounds(selection.Points);
+            return new RoiStatisticsEditorTool(image, draw).DrawingItems(obj, selection,
+                polygon.Attribute.Rotation == 0 && polygon.IsComple && TransientRoiSelectionSession.IsValidPolygon(selection.Points));
         }
     }
 

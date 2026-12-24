@@ -1,8 +1,10 @@
 using ColorVision.Engine;
 using ColorVision.Engine.Services.Devices.Algorithm;
+using ColorVision.Engine.Templates.Jsons.FOV2;
 using ColorVision.Engine.Templates.Jsons.MTF2;
 using ColorVision.Engine.Templates.POI;
 using ColorVision.ImageEditor;
+using ColorVision.ImageEditor.Abstractions;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Algorithms.Mtf;
 using ColorVision.ImageEditor.Draw;
@@ -42,6 +44,10 @@ public sealed class AnalysisWorkbenchModeTests
             Assert.Equal(Visibility.Visible, panel.PoiRunButton.Visibility);
             Assert.Equal(DisplayText.Get("全图运行"), panel.RunLabel.Text);
             panel.SearchBox.Text = DisplayMetrologyIds.Dust.Value;
+            Assert.Equal(Visibility.Visible, panel.SelectRegionButton.Visibility);
+            Assert.Equal(Visibility.Collapsed, panel.PoiRunButton.Visibility);
+            Assert.Equal(DisplayText.Get("全图运行"), panel.RunLabel.Text);
+            panel.SearchBox.Text = DisplayMetrologyIds.Eyebox.Value;
             Assert.Equal(Visibility.Collapsed, panel.SelectRegionButton.Visibility);
             Assert.Equal(Visibility.Collapsed, panel.PoiRunButton.Visibility);
             Assert.Equal(DisplayText.Get("运行"), panel.RunLabel.Text);
@@ -126,7 +132,7 @@ public sealed class AnalysisWorkbenchModeTests
             Assert.Equal(18, Options().FocusLengthMillimeters);
             ImageViewPreferences.Flush();
             settings.LoadConfigs();
-            var reopened = FindCrossImageViewOptionsStore.Get(context.ProcessingContext);
+            var reopened = Assert.IsType<FindCrossImageViewOptions>(new AnalysisWorkbenchSession().GetDraft(action));
             Assert.Equal(6, reopened.AngleToleranceDegrees);
             Assert.Equal(new FindCrossImageViewOptions().FocusLengthMillimeters, reopened.FocusLengthMillimeters);
             Assert.Equal(0, reopened.DistortionFxPixels);
@@ -258,6 +264,75 @@ public sealed class AnalysisWorkbenchModeTests
         }
         finally
         {
+            TestEnvironment.SetConfig(previous);
+        }
+    });
+
+    private sealed class PendingOpen : IAsyncImageOpen
+    {
+        public TaskCompletionSource Completion { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
+        public long? GetCachedFileLength(string filePath) => 1;
+        public void OpenImage(EditorContext context, string? filePath) => throw new NotSupportedException();
+        public Task OpenImageAsync(EditorContext context, string? filePath, CancellationToken cancellationToken = default) => Completion.Task;
+    }
+
+    [Fact]
+    public Task PendingOrFailedReplacementCannotPairTheNewFileWithPreviousPixels() => WpfTestHost.Invoke<Task>(async () =>
+    {
+        var previous = ConfigService.Instance;
+        var host = new Window { ShowActivated = false, ShowInTaskbar = false, Opacity = 0, Width = 600, Height = 640 };
+        var theme = ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase)
+            .Select(uri => new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) }).ToArray();
+        try
+        {
+            TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
+            foreach (var resource in theme) Application.Current.Resources.MergedDictionaries.Add(resource);
+            using var view = CalibratedRawDisplayTests.CreateView();
+            var original = new WriteableBitmap(48, 32, 120, 96, PixelFormats.Gray8, null);
+            view.SetImageSource(original, false, false);
+            var context = view.EditorContext;
+            var service = new DisplayAlgorithmImageContextMenu(context);
+            var fov = new CMFovV2(context);
+            view.IEditorToolFactory.IIEditorToolContextMenus = [new AlgorithmsContextMenu(context.ProcessingContext), service, fov];
+            using var panel = new AnalysisWorkbenchPanel(context, new());
+            host.Content = new Grid { Children = { view, panel } };
+            host.Show();
+            host.UpdateLayout();
+            panel.AnalysisModeButton.IsChecked = true;
+            var action = new ImageContextMenuComposer(context).GetAnalysisActions(WorkbenchMode.Analysis).First(a => a.CanExecute());
+            Assert.True(panel.RunButton.IsEnabled);
+            var before = fov.CreateWorkbenchEditor("FOV2.Local")!;
+            var opener = new PendingOpen();
+            view.IEditorToolFactory.IImageOpens[".hold"] = opener;
+            Assert.True(view.TryOpenImage(Path.Combine(Path.GetTempPath(), "not-ready.hold")));
+            Assert.Same(original, view.ViewBitmapSource);
+            Assert.Same(opener, context.IImageOpen);
+            Assert.EndsWith("not-ready.hold", context.Config.FilePath);
+            bool hasCommandsWhilePending = service.GetContextMenuItems().Count != 0;
+            bool canUseOldCalibration = before.IsCurrent();
+            bool canRunWhilePending = panel.RunButton.IsEnabled || action.CanExecute();
+            string pendingHint = panel.StatusText.Text;
+            opener.Completion.SetException(new InvalidDataException("Test decode failed."));
+            await Assert.ThrowsAsync<InvalidDataException>(() => view.ImageOpenCompletion);
+            Assert.False(hasCommandsWhilePending);
+            Assert.False(canUseOldCalibration);
+            Assert.False(canRunWhilePending);
+            Assert.False(panel.RunButton.IsEnabled);
+            Assert.DoesNotContain("not-ready.hold", panel.SourceText.Text);
+            Assert.Equal(ColorVision.ImageEditor.Properties.Resources.ResourceManager.GetString("新图尚未载入，仍显示上一张。"), pendingHint);
+            Assert.Empty(service.GetContextMenuItems());
+            Assert.False(fov.CreateWorkbenchEditor("FOV2.Local")!.IsCurrent());
+            view.ReleaseImageContent();
+            view.SetImageSource(new WriteableBitmap(64, 64, 96, 96, PixelFormats.Gray8, null), false, false);
+            panel.Refresh();
+            Assert.True(panel.RunButton.IsEnabled);
+            Assert.Contains("64 × 64", panel.SourceText.Text);
+            Assert.True(fov.CreateWorkbenchEditor("FOV2.Local")!.IsCurrent());
+        }
+        finally
+        {
+            host.Close();
+            foreach (var resource in theme) Application.Current.Resources.MergedDictionaries.Remove(resource);
             TestEnvironment.SetConfig(previous);
         }
     });

@@ -25,10 +25,6 @@
 
         <DockPanel Grid.Row="0" LastChildFill="False" Margin="0,0,0,10">
             <StackPanel DockPanel.Dock="Left" Orientation="Horizontal">
-                <Button Content="{display:DisplayText Key='选择右图...'}" Click="SelectRightImage_Click"/>
-                <Button Content="{display:DisplayText Key='加载标定 JSON...'}" Click="LoadCalibration_Click"/>
-                <Button x:Name="RunButton" Content="{display:DisplayText Key='运行融合'}" Click="RunButton_Click"/>
-                <Button Content="{display:DisplayText Key='清除 Overlay'}" Click="ClearOverlay_Click"/>
                 <Button Content="{display:DisplayText Key='复制配置'}" Click="CopyConfig_Click"/>
                 <Button Content="{display:DisplayText Key='复制结果'}" Click="CopyResult_Click"/>
             </StackPanel>
@@ -84,13 +80,8 @@
             <Border Grid.Column="0" Background="{DynamicResource CV.Surface.Control}"
                     BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="1"
                     CornerRadius="6" Padding="8">
-                <DockPanel>
-                    <TextBlock DockPanel.Dock="Top" Text="{display:DisplayText Key='融合配置 JSON（标定值必须替换为真实数据）'}"
-                               FontWeight="SemiBold" Margin="2,0,0,8"/>
-                    <TextBox x:Name="ConfigText" AcceptsReturn="True" AcceptsTab="True"
-                             FontFamily="Consolas" FontSize="12" TextWrapping="NoWrap"
-                             HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"/>
-                </DockPanel>
+                <TextBox x:Name="Settings" IsReadOnly="True" FontFamily="Consolas" FontSize="12"
+                         HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto" VerticalContentAlignment="Top"/>
             </Border>
             <Border Grid.Column="2" Background="{DynamicResource CV.Surface.Control}"
                     BorderBrush="{DynamicResource CV.Border.Control}" BorderThickness="1"

@@ -3,6 +3,7 @@ using ColorVision.ImageEditor.Abstractions;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.Draw.Special;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
 using ColorVision.ImageEditor.Properties;
 using ColorVision.UI.Menus;
 using log4net;
@@ -46,7 +47,18 @@ namespace ColorVision.ImageEditor.Tooling
             }
             else
             {
-                AddMetadataItems(GetStandardItems(hasImage));
+                var items = GetStandardItems(hasImage);
+                if (hasImage && _context.IEditorToolFactory.GetExactTool<AnalysisWorkbenchTool>() is { } workbench)
+                {
+                    items.Add(new MenuItemMetadata
+                    {
+                        GuidId = workbench.GuidId,
+                        Order = 103,
+                        Header = DisplayText.Get("算法工作台"),
+                        Command = workbench.Command
+                    });
+                }
+                AddMetadataItems(items);
             }
 
             e.Handled = _context.ContextMenu.Items.Count == 0;
@@ -171,14 +183,14 @@ namespace ColorVision.ImageEditor.Tooling
 
         internal IReadOnlyList<AnalysisAction> GetAnalysisActions(WorkbenchMode mode = WorkbenchMode.Analysis)
         {
-            if (!_context.DrawCanvas.HasImage || _context.ProcessingContext.IsDisposed) return [];
+            if (!_context.DrawCanvas.HasImage || _context.ProcessingContext.IsDisposed || _context.ImageView.IsDisplayingPreviousImage) return [];
             List<AnalysisAction> actions = [];
             Dictionary<MenuItemMetadata, IIEditorToolContextMenu> providers = [];
             string rootId = mode switch
             {
-                WorkbenchMode.Processing => "Algorithms",
+                WorkbenchMode.Processing => AlgorithmMenuGroups.ProcessingRootId,
                 WorkbenchMode.Service => AlgorithmMenuGroups.ServiceRootId,
-                _ => "AlgorithmsCall"
+                _ => AlgorithmMenuGroups.AnalysisRootId
             };
             foreach (var root in BuildMenu(GetStandardItems(hasImage: true, providers), rootId))
             {
@@ -219,22 +231,27 @@ namespace ColorVision.ImageEditor.Tooling
 
         private sealed record MenuEntry(MenuItemMetadata Item, MenuEntry[] Children);
 
-        private MenuEntry[] BuildMenu(IEnumerable<MenuItemMetadata> metadata, string? rootId = null)
+        private MenuEntry[] BuildMenu(IEnumerable<MenuItemMetadata> metadata, string? workbenchRoot = null)
         {
             var groups = metadata.Where(item => item.Visibility == Visibility.Visible && item.OwnerGuid != null)
                 .OrderBy(item => item.Order)
                 .GroupBy(item => item.OwnerGuid!)
                 .ToDictionary(group => group.Key);
 
-            return BuildChildren(MenuItemConstants.Menu, rootId);
+            return BuildChildren(MenuItemConstants.Menu);
 
-            MenuEntry[] BuildChildren(string ownerGuid, string? onlyId = null)
+            // Keep the extension hierarchy for workbench discovery without building it on right click.
+            bool IncludeRoot(string? id) => workbenchRoot != null
+                ? id == workbenchRoot
+                : id is not (AlgorithmMenuGroups.ProcessingRootId or AlgorithmMenuGroups.AnalysisRootId or AlgorithmMenuGroups.ServiceRootId);
+
+            MenuEntry[] BuildChildren(string ownerGuid)
             {
                 if (!groups.Remove(ownerGuid, out var children)) return [];
                 List<MenuEntry> entries = [];
                 foreach (MenuItemMetadata item in children)
                 {
-                    if (onlyId != null && item.GuidId != onlyId) continue;
+                    if (ownerGuid == MenuItemConstants.Menu && !IncludeRoot(item.GuidId)) continue;
                     try
                     {
                         if (!CanExecute(item.Command, _context.ImageView)) continue;

@@ -15,6 +15,7 @@ using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.CircleFit;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.DistortionP9;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageComparison;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageProfile;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.LineFit;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.SFR;
@@ -58,16 +59,23 @@ internal sealed class AnalysisWorkbenchSession(WorkbenchMode mode = WorkbenchMod
     private readonly Dictionary<(Type?, string), Draft> _drafts = [];
     private readonly Dictionary<string, (IAnalysisWorkbenchProvider Provider, AnalysisWorkbenchEditor Editor)> _extensions = [];
     private readonly Dictionary<(Type?, string), Reading> _readings = [];
-    internal sealed record Reading(string Text, bool Warning, DateTime Time, Action? Details, AnalysisWorkbenchMeasurement? Measurement, WorkbenchCsv? Csv);
+    internal sealed record Reading(string Text, bool Warning, DateTime Time, Action? Details,
+        AnalysisWorkbenchMeasurement? Measurement, WorkbenchCsv? Csv, SelectResult? Selection, bool ByPoi);
 
     internal void Record(AnalysisAction action, string text, bool warning, Action? details, AnalysisWorkbenchMeasurement? measurement = null,
-        IReadOnlyList<AnalysisWorkbenchMetric>? metrics = null, string? imageFile = null)
+        IReadOnlyList<AnalysisWorkbenchMetric>? metrics = null, string? imageFile = null, SelectResult? selection = null, bool byPoi = false)
     {
         var key = (action.Provider?.GetType(), action.Id);
         ClearResult(action);
+        // A comparison owns two input frames and a difference image. Keep only the latest completed shape.
+        if (action.Provider is ImageComparisonContextMenu && measurement != null)
+        {
+            foreach (var prior in _readings.Keys.Where(k => k.Item1 == key.Item1).ToArray())
+                if (_readings.Remove(prior, out var reading)) reading.Measurement?.Dispose();
+        }
         DateTime time = DateTime.Now;
         var csv = metrics is { Count: > 0 } ? new WorkbenchCsv(action.Id, imageFile, time, metrics.ToArray()) : null;
-        _readings[key] = new(text, warning, time, details, measurement, csv);
+        _readings[key] = new(text, warning, time, details, measurement, csv, selection, byPoi);
     }
 
     internal Reading? ResultFor(AnalysisAction? action) =>
@@ -101,7 +109,7 @@ internal sealed class AnalysisWorkbenchSession(WorkbenchMode mode = WorkbenchMod
             {
                 if (!reset) return saved.Editor;
             }
-            else _readings.Remove((action.Provider.GetType(), action.Id));
+            else ClearResult(action);
             _extensions.Remove(action.Id);
         }
         var editor = provider.CreateWorkbenchEditor(action.Id);
@@ -145,7 +153,7 @@ internal sealed class AnalysisWorkbenchSession(WorkbenchMode mode = WorkbenchMod
     public object? GetDraft(AnalysisAction action, bool reset = false)
     {
         if (Mode == WorkbenchMode.Service) return null;
-        var key = (action.Provider?.GetType(), action.Id);
+        var key = (action.Provider?.GetType(), WorkbenchRegion.DraftId(action));
         string? command = Mode == WorkbenchMode.Processing ? action.Id : null;
         var preferences = LocalAlgorithmPreferences.Current;
         if (_drafts.TryGetValue(key, out var draft) && !reset)
@@ -178,6 +186,7 @@ internal sealed class AnalysisWorkbenchSession(WorkbenchMode mode = WorkbenchMod
         {
             CMFindLuminousArea when action.Id == "FindLuminousAreaCorner" => new FindLuminousAreaOptions(),
             AlgorithmsContextMenu when action.Id == "SFR" => new SfrAnalysisOptions(),
+            AlgorithmsContextMenu when action.Id == "BmwSfr" => new BmwSfrRoiSettings(),
             AlgorithmsContextMenu when action.Id == "Artculation" => new ArtculationConfig(),
             ImageProfileContextMenu => new ImageProfileParameters(),
             LineFitContextMenu => new LineFitParameters(),
@@ -199,48 +208,41 @@ internal sealed class AnalysisWorkbenchSession(WorkbenchMode mode = WorkbenchMod
     internal static bool Parameterless(AnalysisAction action) => action.Provider is CMDistortionP9
         || action.Provider is CMFindLuminousArea && action.Id == "FindLuminousAreaCurvedBoundary";
 
-    public static SelectShapeType? Selection(string id) => id switch
-    {
-        "SFR" or "ImageProfileHorizontal" or "ImageProfileVertical" or "SubpixelEdgeHorizontal" or "SubpixelEdgeVertical" or
-        "RoiStatisticsRectangle" or "BlobAnalysisRectangle" or "ContourAnalysisRectangle" => SelectShapeType.Rectangle,
-        "RoiStatisticsCircle" or "BlobAnalysisCircle" or "ContourAnalysisCircle" => SelectShapeType.Circle,
-        "ImageProfilePolyline" or "SubpixelEdgePolyline" or "CircleFit" or "LineFit" or
-        "RoiStatisticsPolygon" or "BlobAnalysisPolygon" or "ContourAnalysisPolygon" => SelectShapeType.Polygon,
-        _ => null
-    };
-
-    internal static Task RunAsync(EditorContext editor, AnalysisAction action, object? snapshot, SelectResult? selection,
-        AnalysisWorkbenchReport report, Action<AlgorithmResult, Func<AlgorithmResult, Window>> present)
+    internal static Task RunAsync(EditorContext editor, AnalysisAction action, object? snapshot, WorkbenchRun run)
     {
         var image = editor.ProcessingContext;
         var draw = editor.DrawEditorContext;
+        var (selection, report, present) = run;
+        RoiRect? rectangle = run.Rectangle;
         if (action.Provider is CMDistortionP9)
-            return DistortionP9AnalysisRunner.RunAsync(image, default, draw, report);
+            return DistortionP9AnalysisRunner.RunAsync(image, rectangle.GetValueOrDefault(), draw, report);
         if (action.Provider is CMFindLuminousArea && action.Id == "FindLuminousAreaCurvedBoundary")
             snapshot = new FindLuminousAreaCorner { Algorithm = LuminousAreaDetectionMode.CurvedBoundary };
-        if (snapshot is SfrAnalysisOptions sfr && selection?.SourceScope is { } scope)
-            return SfrAnalysisRunner.RunAsync(image, SfrAnalysisRunner.PixelRoi(selection.Rect, scope), report, sfr);
+        if (snapshot is SfrAnalysisOptions sfr && rectangle is { } edgeRoi)
+            return SfrAnalysisRunner.RunAsync(image, edgeRoi, report, sfr);
         if (selection != null && snapshot is ImageProfileParameters or SubpixelEdgeParameters or LineFitParameters or CircleFitParameters)
             return RunPathAsync(image, draw, action.Id, snapshot, selection, present);
         if (snapshot is IAlgorithmParameters parameters && action.Provider is AlgorithmsContextMenu menu &&
             menu.GetWorkbenchDescriptor(action.Id) is { } descriptor)
-            return new DisplayMetrologyEditorTool(image, draw).ExecuteAsync(descriptor, selection?.Rect, selection?.SourceScope, parameters, present);
+            return new DisplayMetrologyEditorTool(image, draw).ExecuteAsync(descriptor, parameters, selection?.Rect, selection?.SourceScope, present);
 
         AlgorithmRoi? roi = selection == null ? null : RoiStatisticsEditorTool.FromSelection(selection, image.ViewBitmapSource as BitmapSource);
         switch (snapshot)
         {
             case FindLuminousAreaCorner luminous:
-                return new Calculate.FindLuminousArea.FindLuminousArea(image, draw).Execute(luminous, default, report);
+                return new Calculate.FindLuminousArea.FindLuminousArea(image, draw).Execute(luminous, rectangle.GetValueOrDefault(), report);
             case ArtculationConfig focus:
-                return new ArtculationEditorTool(image).ExecuteAsync(focus, report);
+                return new ArtculationEditorTool(image).ExecuteAsync(focus, report, rectangle);
+            case BmwSfrRoiSettings settings:
+                return BmwDrawingAnalysisRunner.RunCurrentAsync(editor, settings, report, rectangle);
             case FindCrossImageViewOptions cross:
-                return FindCrossImageViewRunner.RunAsync(image, draw, default, cross, report);
+                return FindCrossImageViewRunner.RunAsync(image, draw, rectangle.GetValueOrDefault(), cross, report);
             case GridDistortionOptions grid:
-                return GridDistortionImageViewRunner.RunAsync(image, draw, default, grid, report);
+                return GridDistortionImageViewRunner.RunAsync(image, draw, rectangle.GetValueOrDefault(), grid, report);
             case StripeMtfParameters mtf:
-                return StripeMtfImageViewRunner.RunCurrentAsync(editor, mtf, report);
+                return StripeMtfImageViewRunner.RunCurrentAsync(editor, mtf, report, rectangle);
             case FindLightBeadsConfig beads:
-                return new FindLightBeads(image, draw).ExecuteAsync(beads, default, report);
+                return new FindLightBeads(image, draw).ExecuteAsync(beads, rectangle.GetValueOrDefault(), report);
             case RoiStatisticsParameters statistics when roi != null:
                 return new RoiStatisticsEditorTool(image, draw).ExecuteAsync(roi, statistics, selection?.SourceScope, workbench: present);
             case BlobAnalysisParameters blobs:
@@ -258,8 +260,8 @@ internal sealed class AnalysisWorkbenchSession(WorkbenchMode mode = WorkbenchMod
         if (image.ViewBitmapSource is not BitmapSource bitmap) return Task.CompletedTask;
         var (sx, sy) = ImageProfileEditorTool.PixelScale(bitmap);
         var rect = selection.Rect;
-        double x = (rect.Left + rect.Width / 2) * sx;
-        double y = (rect.Top + rect.Height / 2) * sy;
+        double x = rect.Left * sx + rect.Width * sx / 2;
+        double y = rect.Top * sy + rect.Height * sy / 2;
         PolylineAlgorithmRoi path = id switch
         {
             "ImageProfileHorizontal" => new([new(0, y), new(bitmap.PixelWidth - 1, y)]),

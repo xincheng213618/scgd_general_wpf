@@ -5,6 +5,8 @@ using ColorVision.Core;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Algorithms.Mtf;
 using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
+using ColorVision.ImageEditor.Tooling;
 using ColorVision.UI;
 using ColorVision.UI.Menus;
 using Newtonsoft.Json.Linq;
@@ -48,15 +50,15 @@ internal static class StripeMtfImageViewRunner
 
     public static void ShowOptions(EditorContext editor, IEnumerable<IRectangle> rectangles) => _ = StartAsync(editor, rectangles, null, null);
 
-    internal static Task RunCurrentAsync(EditorContext editor, StripeMtfParameters draft, AnalysisWorkbenchReport report)
+    internal static Task RunCurrentAsync(EditorContext editor, StripeMtfParameters draft, AnalysisWorkbenchReport report, RoiRect? roi = null)
     {
         ArgumentNullException.ThrowIfNull(draft);
         ArgumentNullException.ThrowIfNull(report);
-        return StartAsync(editor, editor.DrawEditorContext.DrawingVisualLists.OfType<IRectangle>(), draft, report);
+        return StartAsync(editor, editor.DrawEditorContext.DrawingVisualLists.OfType<IRectangle>(), draft, report, roi);
     }
 
     private static async Task StartAsync(EditorContext editor, IEnumerable<IRectangle> rectangles, StripeMtfParameters? inlineDraft,
-        AnalysisWorkbenchReport? report)
+        AnalysisWorkbenchReport? report, RoiRect? roi = null)
     {
         ImageProcessingContext image = editor.ProcessingContext;
         DrawEditorContext draw = editor.DrawEditorContext;
@@ -66,7 +68,9 @@ internal static class StripeMtfImageViewRunner
         long revision = image.ImageRevision; Guid document = image.DocumentInstanceId;
         try
         {
-            MtfRoi[] selected = Capture(rectangles, image.Config.GetProperties<double>(ImageViewPropertyKeys.DpiX), image.Config.GetProperties<double>(ImageViewPropertyKeys.DpiY));
+            MtfRoi[] selected = roi is { } area
+                ? [new("ROI", area.X, area.Y, area.Width, area.Height)]
+                : Capture(rectangles, image.Config.GetProperties<double>(ImageViewPropertyKeys.DpiX), image.Config.GetProperties<double>(ImageViewPropertyKeys.DpiY));
             if (inlineDraft != null)
             {
                 await SubmitAsync(inlineDraft);
@@ -193,11 +197,13 @@ internal static class StripeMtfImageViewRunner
 
 public sealed class CMStripeMtf(EditorContext editor) : IIEditorToolContextMenu
 {
+    private const string ActionId = "StripeMtf.Local";
+
     public List<MenuItemMetadata> GetContextMenuItems() => [new()
     {
-        OwnerGuid = AlgorithmMenuGroups.ImageQuality.Id, GuidId = "StripeMtf.Local", Order = 12,
+        OwnerGuid = AlgorithmMenuGroups.ImageQuality.Id, GuidId = ActionId, Order = 12,
         Header = LocalizedText.Get("条纹 MTF（H / V / 四部）…"),
-        Command = new RelayCommand(_ => StripeMtfImageViewRunner.ShowOptions(editor, editor.DrawEditorContext.DrawingVisualLists.OfType<IRectangle>()))
+        Command = new RelayCommand(_ => AnalysisWorkbenchTool.Open(editor.ProcessingContext, WorkbenchMode.Analysis, ActionId))
     }];
 }
 

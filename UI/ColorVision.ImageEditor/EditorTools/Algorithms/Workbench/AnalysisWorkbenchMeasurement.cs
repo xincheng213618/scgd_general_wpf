@@ -43,14 +43,40 @@ internal sealed class AnalysisWorkbenchMeasurement : IDisposable
             return string.Join(Environment.NewLine, rows.Prepend(heading));
         }
         var metrics = result.Artifacts.OfType<AlgorithmMeasurementArtifact>().SelectMany(a => a.Measurements);
+        if (result.AlgorithmId == DisplayMetrologyIds.RgbCrossRegistration)
+        {
+            // Lead with the measured separation. Counts and diagnostics remain available below and in the export.
+            metrics = metrics.OrderBy(m => m.Name switch
+            {
+                "maximum_cross_edge_separation" => 0,
+                "overall_threshold_result" => 1,
+                "configured_edge_separation_limit" => 2,
+                "maximum_r_to_g_edge_offset" or "maximum_b_to_g_edge_offset" => 3,
+                _ => 4
+            });
+        }
         var lines = metrics.Select(m =>
         {
+            if (m.Name == "overall_threshold_result") return $"{DisplayText.Get("十字总体判定")}   {(m.Value == 1 ? "OK" : "NG")}";
             string label = m.Name switch
             {
+                "threshold_configured" => "",
                 "roi.pixel_count" => DisplayText.Get("有效分析像素数"),
                 "roi.bad_pixel_candidate_count" => DisplayText.Get("坏点候选"),
                 "profile.sample_count" => DisplayText.Get("采样点数"),
                 "profile.path_length_pixels" or "profile.path_length_millimetres" => DisplayText.Get("路径长度"),
+                "comparison.mse" => "MSE",
+                "comparison.rmse" => "RMSE",
+                "comparison.ssim" => "SSIM",
+                "comparison.psnr_db" => "PSNR",
+                "comparison.max_abs_difference" => DisplayText.Get("最大绝对差"),
+                "registration.match_count" => DisplayText.Get("匹配点数"),
+                "registration.inlier_count" => DisplayText.Get("内点数"),
+                "registration.geometric_rmse" => DisplayText.Get("几何 RMSE"),
+                "registration.photometric_rmse" => DisplayText.Get("光度 RMSE"),
+                "registration.confidence" => DisplayText.Get("置信度"),
+                _ when m.Name.StartsWith("comparison.", StringComparison.Ordinal)
+                    || m.Name.StartsWith("registration.", StringComparison.Ordinal) => "",
                 "channel.minimum" => DisplayText.Get("最小值"),
                 "channel.maximum" => DisplayText.Get("最大值"),
                 "channel.mean" => DisplayText.Get("平均值"),
@@ -59,7 +85,13 @@ internal sealed class AnalysisWorkbenchMeasurement : IDisposable
                 _ => DisplayMetrologyResultWindow.Label(m.Name, result.AlgorithmId)
             };
             string channel = m.Channel is int number ? $"[{number}] " : "";
-            return label.Length == 0 ? null : $"{channel}{label}   {m.Value:G8} {m.Unit}".TrimEnd();
+            string? unit = m.Unit switch
+            {
+                "ratio" or "heuristic-ratio" or "count" or "pixels" => "",
+                "relative-signal" => DisplayText.Get("相对信号"),
+                _ => m.Unit
+            };
+            return label.Length == 0 ? null : $"{channel}{label}   {m.Value:G8} {unit}".TrimEnd();
         }).OfType<string>().Take(32);
         return string.Join(Environment.NewLine, lines.DefaultIfEmpty(DisplayText.Get("查看详情")));
     }
@@ -84,9 +116,10 @@ internal sealed class AnalysisWorkbenchMeasurement : IDisposable
         };
         try
         {
+            var owner = AlgorithmAnalysisWindowOwner.Capture().Current;
             var detail = _create(copy);
             _window = detail;
-            detail.Owner = Application.Current.GetActiveWindow();
+            detail.Owner = owner;
             detail.Closed += (_, _) => _window = null;
             detail.Show();
         }

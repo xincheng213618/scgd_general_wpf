@@ -1,11 +1,11 @@
 using LocalizedText = global::ColorVision.ImageEditor.DisplayText;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.Common.MVVM;
-using ColorVision.Core;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
+using ColorVision.ImageEditor.Tooling;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.UI.Menus;
 using System.Collections.Generic;
-using System.Windows;
 
 namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.P2
 {
@@ -14,36 +14,21 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.P2
         DrawEditorContext DrawContext,
         ImageViewConfig Config) : IIEditorToolContextMenu
     {
+        internal const string ActionId = "P2StereoBinocularLocalAnalysis";
+
         public List<MenuItemMetadata> GetContextMenuItems()
         {
-            RelayCommand command = new(_ => Open());
             return new List<MenuItemMetadata>
             {
                 new()
                 {
                     OwnerGuid = AlgorithmMenuGroups.Stereo.Id,
-                    GuidId = "P2StereoBinocularLocalAnalysis",
+                    GuidId = ActionId,
                     Order = 1,
                     Header = LocalizedText.Get("双目标定融合..."),
-                    Command = command
+                    Command = new RelayCommand(_ => AnalysisWorkbenchTool.Open(ImageContext, WorkbenchMode.Analysis, ActionId))
                 }
             };
-        }
-
-        private void Open()
-        {
-            using ImageFrameLease? lease = ImageContext.AcquireImageFrame();
-            if (lease == null)
-            {
-                MessageBox.Show(LocalizedText.Get("当前没有可作为左图的图像。"), LocalizedText.Get("双目标定融合"), MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            StereoFusionDebugWindow window = new(ImageContext, DrawContext, Config)
-            {
-                Owner = Application.Current.GetActiveWindow()
-            };
-            window.Show();
         }
     }
 }

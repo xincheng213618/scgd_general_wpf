@@ -5,6 +5,9 @@ using ColorVision.ImageEditor.Algorithms;
 using ColorVision.Common.MVVM;
 using ColorVision.Core;
 using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.SFR;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
+using ColorVision.ImageEditor.Tooling;
 using ColorVision.UI;
 using ColorVision.UI.Menus;
 using System;
@@ -233,128 +236,60 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindLuminousA
             }
         }
     }
+
     public class DVCMFindLuminousArea : IDVContextMenu
     {
-        public AlgorithmInteractiveGroupPresentation AnalysisGroup => AlgorithmMenuGroups.Localization;
-
         private readonly ImageProcessingContext _imageContext;
         private readonly DrawEditorContext _drawContext;
-        private readonly ImageViewConfig _config;
 
         public DVCMFindLuminousArea(ImageProcessingContext imageContext, DrawEditorContext drawContext, ImageViewConfig config)
         {
             _imageContext = imageContext;
             _drawContext = drawContext;
-            _config = config;
         }
 
+        public AlgorithmInteractiveGroupPresentation AnalysisGroup => AlgorithmMenuGroups.Localization;
         public Type ContextType => typeof(IRectangle);
 
         public IEnumerable<MenuItem> GetContextMenuItems(object obj)
         {
-            List<MenuItem> menuItems = new();
-            if (obj is not IRectangle dvRectangle) return menuItems;
+            if (!WorkbenchRegion.TryRectangle(_imageContext, obj, out var bounds, out var scope)) return [];
+            RoiRect roi = SfrAnalysisRunner.PixelRoi(bounds, scope);
+            if (roi.Width <= 0 || roi.Height <= 0) return [];
 
-            using ImageFrameLease? lease = _imageContext.AcquireImageFrame();
-            if (lease == null) return menuItems;
-            HImage hImage = lease.Image;
-            double DpiScaleX = LuminousAreaDetector.GetDipToPixelScale(
-                _config.GetProperties<double>(ImageViewPropertyKeys.DpiX));
-            double DpiScaleY = LuminousAreaDetector.GetDipToPixelScale(
-                _config.GetProperties<double>(ImageViewPropertyKeys.DpiY));
-
-            // 图像尺寸
-            int imgWidth = hImage.cols;
-            int imgHeight = hImage.rows;
-
-            // 用户绘制的矩形
-            double left = dvRectangle.Rect.Left * DpiScaleX;
-            double top = dvRectangle.Rect.Top * DpiScaleY;
-            double right = dvRectangle.Rect.Right * DpiScaleX;
-            double bottom = dvRectangle.Rect.Bottom * DpiScaleY;
-            int x = (int)Math.Floor(left);
-            int y = (int)Math.Floor(top);
-            int w = (int)Math.Ceiling(right) - x;
-            int h = (int)Math.Ceiling(bottom) - y;
-
-            // 先保证宽高为正
-            if (w <= 0 || h <= 0)
+            var corner = WorkbenchRegion.RectangleItem(_imageContext, CMFindLuminousArea.ActionId, Properties.Resources.Algorithm_FindLuminousArea + "...", bounds, scope);
+            MenuItem curved = new() { Header = FindLuminousArea.CurvedMenuHeader };
+            curved.Click += (_, _) =>
             {
-                return menuItems;
-            }
-
-            // 与图像交集：裁剪到 [0, imgWidth/Height)
-            int x2 = x + w;
-            int y2 = y + h;
-
-            int roiX = Math.Max(0, x);
-            int roiY = Math.Max(0, y);
-            int roiX2 = Math.Min(imgWidth, x2);
-            int roiY2 = Math.Min(imgHeight, y2);
-
-            int roiW = roiX2 - roiX;
-            int roiH = roiY2 - roiY;
-
-            // 如果没有交集或太小，则直接提示
-            if (roiW <= 0 || roiH <= 0)
-            {
-                return menuItems;
-            }
-
-            RoiRect roi = new(roiX, roiY, roiW, roiH);
-            var menuItem = new MenuItem { Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindLuminousArea + "..." };
-            menuItem.Click += (s, e) =>
-            {
-                var findLuminousAreaCorner = LocalAlgorithmPreferences.Current.Create<FindLuminousAreaOptions>();
-                var PropertyEditorWindow = new PropertyEditorWindow(findLuminousAreaCorner) { Title = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindLuminousArea, Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
-                PropertyEditorWindow.Submitted += (_, _) =>
-                {
-                    new FindLuminousArea(_imageContext, _drawContext).Execute(findLuminousAreaCorner, roi);
-                };
-                PropertyEditorWindow.ShowDialog();
+                if (TransientRoiSelectionSession.IsSourceScopeCurrent(_imageContext, scope))
+                    new FindLuminousArea(_imageContext, _drawContext).ExecuteCurved(roi);
             };
-            menuItems.Add(menuItem);
-
-            MenuItem curvedItem = new() { Header = FindLuminousArea.CurvedMenuHeader };
-            curvedItem.Click += (_, _) => new FindLuminousArea(_imageContext, _drawContext).ExecuteCurved(roi);
-            menuItems.Add(curvedItem);
-            return menuItems;
+            return [corner, curved];
         }
     }
 
     public record class CMFindLuminousArea(ImageProcessingContext ImageContext, DrawEditorContext DrawContext) : IIEditorToolContextMenu
     {
-        public List<MenuItemMetadata> GetContextMenuItems()
-        {
-            var MenuItemMetadatas = new List<MenuItemMetadata>();
+        internal const string ActionId = "FindLuminousAreaCorner";
 
-            RelayCommand FindLuminousAreaCommand = new(o =>
-            {
-                var findLuminousAreaCorner = LocalAlgorithmPreferences.Current.Create<FindLuminousAreaOptions>();
-                var PropertyEditorWindow = new PropertyEditorWindow(findLuminousAreaCorner) { Title = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindLuminousArea, Owner = Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner };
-                PropertyEditorWindow.Submitted += (_, _) =>
-                {
-                    new FindLuminousArea(ImageContext, DrawContext).Execute(findLuminousAreaCorner, new RoiRect());
-                };
-                PropertyEditorWindow.ShowDialog();
-            });
-            MenuItemMetadatas.Add(new MenuItemMetadata()
+        public List<MenuItemMetadata> GetContextMenuItems() =>
+        [
+            new()
             {
                 OwnerGuid = AlgorithmMenuGroups.Localization.Id,
-                GuidId = "FindLuminousAreaCorner",
+                GuidId = ActionId,
                 Order = 2,
-                Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindLuminousArea + "...",
-                Command = FindLuminousAreaCommand
-            });
-            MenuItemMetadatas.Add(new MenuItemMetadata()
+                Header = Properties.Resources.Algorithm_FindLuminousArea + "...",
+                Command = new RelayCommand(_ => AnalysisWorkbenchTool.Open(ImageContext, WorkbenchMode.Analysis, ActionId))
+            },
+            new()
             {
                 OwnerGuid = AlgorithmMenuGroups.Localization.Id,
                 GuidId = "FindLuminousAreaCurvedBoundary",
                 Order = 2,
                 Header = FindLuminousArea.CurvedMenuHeader,
                 Command = new RelayCommand(_ => new FindLuminousArea(ImageContext, DrawContext).ExecuteCurved(default))
-            });
-            return MenuItemMetadatas;
-        }
+            }
+        ];
     }
 }

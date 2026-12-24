@@ -31,6 +31,7 @@ internal sealed class LocalAlgorithmPreferences : ViewModelBase
         FindCrossImageViewOptions p => JObject.FromObject(new { p.ExpectedAngleDegrees, p.AngleToleranceDegrees, p.ShowResultDialog }),
         GhostMeasurementParameters p => JObject.FromObject(new { p.Channel, p.DecodeExponent, p.RelativeThreshold, p.MinimumArea }),
         RingGhostMeasurementParameters p => JObject.FromObject(new { p.Channel, p.DecodeExponent }),
+        RgbCrossRegistrationParameters p => JObject.Parse(RgbCrossConfigurationDraft.SerializeParameters(p)),
         WhiteFrameChromaticAberrationParameters p => JObject.FromObject(new { p.MinimumContrast }),
         ImageProfileParameters p => JObject.FromObject(new
         {
@@ -52,6 +53,7 @@ internal sealed class LocalAlgorithmPreferences : ViewModelBase
             if (options is GridDistortionOptions grid && !grid.TryValidate(out _)) return defaults;
             if (options is StripeMtfParameters mtf) mtf.Validate();
             if (options is SfrAnalysisOptions sfr) sfr.Validate();
+            if (options is BmwSfrRoiSettings bmw) bmw.Validate();
             return options ?? defaults;
         }
         catch (Exception error) when (error is JsonException or ArgumentException) { return previous ?? defaults; }

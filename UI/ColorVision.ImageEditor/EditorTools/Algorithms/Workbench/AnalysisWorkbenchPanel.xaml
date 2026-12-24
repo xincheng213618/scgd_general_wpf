@@ -43,6 +43,38 @@
                 </Setter.Value>
             </Setter>
         </Style>
+        <Style x:Key="RegionChoice" TargetType="RadioButton">
+            <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
+            <Setter Property="Background" Value="{DynamicResource GlobalBackground}"/>
+            <Setter Property="BorderBrush" Value="{DynamicResource BorderBrush}"/>
+            <Setter Property="FontSize" Value="12"/>
+            <Setter Property="Padding" Value="9,4"/>
+            <Setter Property="Margin" Value="0,2,4,2"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="RadioButton">
+                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
+                                BorderThickness="1" CornerRadius="4" Padding="{TemplateBinding Padding}">
+                            <ContentPresenter VerticalAlignment="Center" HorizontalAlignment="Center"/>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsKeyboardFocused" Value="True">
+                                <Setter Property="BorderBrush" Value="{DynamicResource GlobalTextBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsChecked" Value="True">
+                                <Setter Property="Foreground" Value="White"/>
+                                <Setter Property="Background" Value="{DynamicResource PrimaryBrush}"/>
+                                <Setter Property="BorderBrush" Value="{DynamicResource PrimaryBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False"><Setter Property="Opacity" Value=".6"/></Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
         <Style x:Key="Flat" TargetType="Button">
             <Setter Property="Background" Value="Transparent"/>
             <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
@@ -155,9 +187,46 @@
                     <RowDefinition x:Name="ResultRow" Height="0"/>
                     <RowDefinition Height="Auto"/>
                 </Grid.RowDefinitions>
-                <StackPanel Margin="14,12,12,4">
+                <StackPanel x:Name="InspectorHeader" Margin="14,12,12,4">
                     <TextBlock x:Name="AlgorithmTitle" FontSize="17" FontWeight="SemiBold" TextWrapping="Wrap"/>
                     <TextBlock x:Name="ScopeText" Style="{StaticResource Hint}" TextWrapping="Wrap" Margin="0,4,0,0" Visibility="Collapsed"/>
+                    <Grid x:Name="RegionBar" Visibility="Collapsed" Margin="0,7,0,0">
+                        <Grid.RowDefinitions>
+                            <RowDefinition Height="Auto"/>
+                            <RowDefinition Height="Auto"/>
+                        </Grid.RowDefinitions>
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition/>
+                            <ColumnDefinition Width="Auto"/>
+                        </Grid.ColumnDefinitions>
+                        <Button x:Name="ReuseRegionButton" Grid.Column="1" Style="{StaticResource Flat}" Visibility="Collapsed"
+                                FontSize="12" Foreground="{DynamicResource PrimaryBrush}" Content="{local:DisplayText Key=沿用选区}"
+                                Padding="5,4" Click="ReuseRegionClicked"/>
+                        <DockPanel x:Name="RegionChoices">
+                            <TextBlock Text="{local:DisplayText Key=范围}" FontWeight="SemiBold" Margin="0,0,10,0"/>
+                            <WrapPanel x:Name="RegionModes">
+                                <RadioButton x:Name="DefaultRegionButton" Style="{StaticResource RegionChoice}" Checked="RegionModeChanged"/>
+                                <RadioButton x:Name="SelectRegionButton" Style="{StaticResource RegionChoice}" Checked="RegionModeChanged"
+                                             Content="{local:DisplayText Key='矩形 ROI'}" ToolTip="{local:DisplayText Key=在原图上选区，Esc 取消。}"/>
+                                <RadioButton x:Name="PoiRunButton" Style="{StaticResource RegionChoice}" Checked="RegionModeChanged"
+                                             Content="{local:DisplayText Key='画布 POI'}" ToolTip="{local:DisplayText Key='请先加载 POI 模板，或在每个亮方块中心画圆或矩形。'}"/>
+                            </WrapPanel>
+                        </DockPanel>
+                        <DockPanel x:Name="RegionDetails" Grid.Row="1" Margin="0,2,0,0">
+                            <Button x:Name="DrawRegionButton" DockPanel.Dock="Right" Style="{StaticResource Flat}"
+                                    Foreground="{DynamicResource PrimaryBrush}" Padding="6,4" Click="DrawRegionClicked">
+                                <StackPanel Orientation="Horizontal">
+                                    <Rectangle Width="14" Height="11" StrokeThickness="1.5" StrokeDashArray="2,1"
+                                               Stroke="{DynamicResource PrimaryBrush}" Margin="0,0,5,0"/>
+                                    <TextBlock x:Name="DrawRegionText" FontSize="12" Foreground="{DynamicResource PrimaryBrush}"/>
+                                </StackPanel>
+                            </Button>
+                            <Button x:Name="UseDrawingButton" DockPanel.Dock="Right" Style="{StaticResource Flat}" Visibility="Collapsed"
+                                    Content="{local:DisplayText Key=用已选图形}" FontSize="12" Foreground="{DynamicResource PrimaryBrush}"
+                                    Click="UseDrawingClicked" Padding="5,4"/>
+                            <TextBlock x:Name="RegionText" Style="{StaticResource Hint}" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                        </DockPanel>
+                    </Grid>
                     <DockPanel x:Name="ParameterBar" Margin="0,7,0,0">
                         <Button x:Name="ResetButton" DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="ResetClicked">
                             <TextBlock Text="{local:DisplayText Key=恢复默认参数}" Style="{StaticResource Hint}"/>
@@ -165,7 +234,17 @@
                         <Button x:Name="GlobalButton" DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="RestoreGlobal" Visibility="Collapsed">
                             <TextBlock Text="{local:DisplayText Key=恢复到全局}" Style="{StaticResource Hint}"/>
                         </Button>
-                        <TextBlock Text="{local:DisplayText Key=参数}" FontWeight="SemiBold"/>
+                        <Grid>
+                            <TextBlock x:Name="ParameterTitle" Text="{local:DisplayText Key=参数}" FontWeight="SemiBold"/>
+                            <Button x:Name="ParameterToggle" HorizontalAlignment="Left" Style="{StaticResource Flat}" Padding="0,4,7,4"
+                                    Visibility="Collapsed" Click="ParameterToggleClicked">
+                                <StackPanel Orientation="Horizontal">
+                                    <TextBlock Text="{local:DisplayText Key=参数}" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="ParameterArrow" Margin="6,0,0,0" FontFamily="Segoe MDL2 Assets" FontSize="11"
+                                               Foreground="{DynamicResource SecondaryTextBrush}"/>
+                                </StackPanel>
+                            </Button>
+                        </Grid>
                     </DockPanel>
                     <TextBlock x:Name="ToolHint" Style="{StaticResource Hint}" Margin="0,8,0,6" TextWrapping="Wrap"/>
                 </StackPanel>
@@ -184,7 +263,7 @@
                                     Content="{local:DisplayText Key='导出 CSV'}" FontSize="12" Padding="5,5" Foreground="{DynamicResource PrimaryBrush}"/>
                             <Button x:Name="DetailsButton" DockPanel.Dock="Right" Style="{StaticResource Flat}" Click="ShowDetails"
                                     Content="{local:DisplayText Key=查看详情}" FontSize="12" Foreground="{DynamicResource PrimaryBrush}"/>
-                            <TextBlock x:Name="ResultTitle" TextTrimming="CharacterEllipsis" FontWeight="SemiBold" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                            <TextBlock x:Name="ResultTitle" TextTrimming="CharacterEllipsis" FontWeight="SemiBold"/>
                         </DockPanel>
                         <TextBox x:Name="ResultText" Grid.Row="1" IsReadOnly="True" TextWrapping="Wrap" AcceptsReturn="True"
                                  VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled"
@@ -198,7 +277,7 @@
                         </TextBox>
                     </Grid>
                 </Border>
-                <Border Grid.Row="3" Padding="12,10" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
+                <Border Grid.Row="3" x:Name="InspectorFooter" Padding="12,10" BorderBrush="{DynamicResource BorderBrush}" BorderThickness="0,1,0,0">
                     <DockPanel>
                         <Button DockPanel.Dock="Right" x:Name="RunButton" Click="RunClicked" Background="{DynamicResource PrimaryBrush}"
                                 Style="{StaticResource Flat}" Height="34" Padding="14,0" Margin="8,0,0,0" IsEnabled="False" ToolTip="Ctrl+Enter">
@@ -211,26 +290,6 @@
                         <Button DockPanel.Dock="Right" x:Name="PreviewButton" Click="RunClicked" Visibility="Collapsed"
                                 Content="{local:DisplayText Key=预览}" Height="34" Padding="10,0"/>
                         <StackPanel VerticalAlignment="Center">
-                            <WrapPanel>
-                                <Button x:Name="SelectRegionButton" Click="RunClicked" Style="{StaticResource Flat}"
-                                        Visibility="Collapsed" HorizontalAlignment="Left" Height="34" Padding="8,0"
-                                        Foreground="{DynamicResource PrimaryBrush}" Background="{DynamicResource GlobalBackground}"
-                                        IsEnabled="{Binding IsEnabled, ElementName=RunButton}"
-                                        AutomationProperties.Name="{local:DisplayText Key=选区并运行}"
-                                        ToolTip="{local:DisplayText Key=在原图上选区，Esc 取消。}">
-                                    <StackPanel Orientation="Horizontal">
-                                        <Rectangle Width="15" Height="12" StrokeThickness="1.5" StrokeDashArray="2,1"
-                                                   Stroke="{DynamicResource PrimaryBrush}" Margin="0,0,7,0"/>
-                                        <TextBlock Text="{local:DisplayText Key=选区并运行}" Foreground="{DynamicResource PrimaryBrush}" FontWeight="SemiBold"/>
-                                    </StackPanel>
-                                </Button>
-                                <Button x:Name="PoiRunButton" Click="RunClicked" Style="{StaticResource Flat}"
-                                        Visibility="Collapsed" Height="34" Padding="8,0" FontWeight="SemiBold"
-                                        Foreground="{DynamicResource PrimaryBrush}" Background="{DynamicResource GlobalBackground}"
-                                        IsEnabled="{Binding IsEnabled, ElementName=RunButton}"
-                                        Content="{local:DisplayText Key='按 POI 运行'}"
-                                        ToolTip="{local:DisplayText Key='请先加载 POI 模板，或在每个亮方块中心画圆或矩形。'}"/>
-                            </WrapPanel>
                             <TextBlock x:Name="StatusText" TextWrapping="Wrap">
                                 <TextBlock.Style>
                                     <Style TargetType="TextBlock" BasedOn="{StaticResource Hint}">

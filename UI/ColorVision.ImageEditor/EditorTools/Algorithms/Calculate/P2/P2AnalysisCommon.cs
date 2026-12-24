@@ -139,55 +139,6 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.P2
     {
         public static RoiRect WholeImage(HImage image) => new(0, 0, image.cols, image.rows);
 
-        public static RoiRect Normalize(RoiRect roi, HImage image)
-        {
-            return roi.Width > 0 && roi.Height > 0 ? roi : WholeImage(image);
-        }
-
-        public static bool TryFromRectangle(IRectangle rectangle, HImage image, ImageViewConfig config, out RoiRect roi)
-        {
-            roi = default;
-            double dpiScaleX = config.GetProperties<double>("DpiX") / 96.0;
-            double dpiScaleY = config.GetProperties<double>("DpiY") / 96.0;
-            if (!double.IsFinite(dpiScaleX) || dpiScaleX <= 0.0) dpiScaleX = 1.0;
-            if (!double.IsFinite(dpiScaleY) || dpiScaleY <= 0.0) dpiScaleY = 1.0;
-
-            int x = (int)Math.Round(rectangle.Rect.X * dpiScaleX);
-            int y = (int)Math.Round(rectangle.Rect.Y * dpiScaleY);
-            int width = (int)Math.Round(rectangle.Rect.Width * dpiScaleX);
-            int height = (int)Math.Round(rectangle.Rect.Height * dpiScaleY);
-            int left = Math.Max(0, x);
-            int top = Math.Max(0, y);
-            int right = Math.Min(image.cols, checked(x + width));
-            int bottom = Math.Min(image.rows, checked(y + height));
-            if (right <= left || bottom <= top)
-            {
-                return false;
-            }
-
-            roi = new RoiRect(left, top, right - left, bottom - top);
-            return true;
-        }
-
-        public static BitmapSource CropCurrentBitmap(ImageProcessingContext context, RoiRect roi)
-        {
-            if (context.ImageShow.Source is not BitmapSource source)
-            {
-                throw new InvalidOperationException("当前显示图像不能作为模板。");
-            }
-
-            Int32Rect crop = new(roi.X, roi.Y, roi.Width, roi.Height);
-            if (crop.X < 0 || crop.Y < 0 || crop.Width <= 0 || crop.Height <= 0 ||
-                crop.X + crop.Width > source.PixelWidth || crop.Y + crop.Height > source.PixelHeight)
-            {
-                throw new InvalidOperationException("模板 ROI 超出当前显示图像范围。");
-            }
-
-            WriteableBitmap bitmap = new(new CroppedBitmap(source, crop));
-            bitmap.Freeze();
-            return bitmap;
-        }
-
         public static string Describe(RoiRect roi) => $"X={roi.X}, Y={roi.Y}, W={roi.Width}, H={roi.Height}";
     }
 

@@ -2,6 +2,8 @@
 using ColorVision.ImageEditor.Abstractions;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.Draw.Special;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
+using ColorVision.ImageEditor.Tooling;
 using ColorVision.Themes;
 using System;
 using System.Collections.Generic;
@@ -180,6 +182,16 @@ namespace ColorVision.ImageEditor
         public void SetImageEditMode(bool value)
         {
             ImageView.ImageEditMode = value;
+        }
+
+        /// <summary>Open a provider's editor on this canvas, without running the algorithm or saving any parameters.</summary>
+        public void OpenWorkbench(WorkbenchMode mode, string actionId) => AnalysisWorkbenchTool.Open(ProcessingContext, mode, actionId);
+
+        /// <summary>Bind a rectangular analysis command to the current drawing and image revision.</summary>
+        public MenuItem? CreateRectangleAnalysisItem(string actionId, string header, object drawing)
+        {
+            if (!WorkbenchRegion.TryRectangle(ProcessingContext, drawing, out var bounds, out var scope, requireContained: true)) return null;
+            return WorkbenchRegion.RectangleItem(ProcessingContext, actionId, header, bounds, scope);
         }
 
         public Task<SelectResult> BeginSelectAsync(SelectShapeType shapeType)

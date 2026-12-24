@@ -2,8 +2,12 @@ using ColorVision.Algorithms;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.BatchProcessing;
 using ColorVision.ImageEditor.EditorTools.Algorithms;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
+using ColorVision.ImageEditor.Tooling;
 using System.Runtime.InteropServices;
 using System.Text.Json;
+using System.Windows.Media;
+using System.Windows.Media.Imaging;
 
 namespace ColorVision.UI.Tests;
 
@@ -52,17 +56,22 @@ public sealed class FormatDependentParameterContractTests
     }
 
     [Fact]
-    public void ImageViewAndBatchProjectTheSameCurrentThresholdDefaults()
+    public void ImageViewAndBatchProjectTheSameCurrentThresholdDefaults() => WpfTestHost.Invoke(() =>
     {
+        using var view = CalibratedRawDisplayTests.CreateView();
+        view.SetImageSource(new WriteableBitmap(16, 16, 96, 96, PixelFormats.Gray16, null), false, false);
+        view.IEditorToolFactory.IIEditorToolContextMenus = [new AlgorithmsContextMenu(view.EditorContext.ProcessingContext)];
+        var action = new ImageContextMenuComposer(view.EditorContext).GetAnalysisActions(WorkbenchMode.Processing)
+            .Single(item => item.Id == "Threshold");
         ThresholdParameters catalogDefaults = new();
-        ThresholdParameters interactive = ThresholdWindow.CreateParameters(catalogDefaults.Threshold);
+        var interactive = Assert.IsType<ThresholdParameters>(WorkbenchImageProcessing.CreateDraft(action));
         ThresholdParameters batch = Assert.IsType<ThresholdParameters>(BatchImageAlgorithms.CreateAll(ImageAlgorithmPlatform.Runtime)
             .Single(item => item.Descriptor?.Id == StandardAlgorithmIds.Threshold)
             .Options);
 
         Assert.Equal(AlgorithmJson.ToElement(catalogDefaults).ToString(), AlgorithmJson.ToElement(interactive).ToString());
         Assert.Equal(AlgorithmJson.ToElement(catalogDefaults).ToString(), AlgorithmJson.ToElement(batch).ToString());
-    }
+    });
 
     [Fact]
     public void SchemaOneMigratorsRetainAbsoluteDnCompatibilityMode()

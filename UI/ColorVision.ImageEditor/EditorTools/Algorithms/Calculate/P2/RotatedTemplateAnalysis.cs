@@ -4,10 +4,13 @@ using ColorVision.ImageEditor.Algorithms;
 using ColorVision.Common.MVVM;
 using ColorVision.Core;
 using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
+using ColorVision.ImageEditor.Tooling;
 using ColorVision.UI.Menus;
 using System;
 using System.Collections.Generic;
 using System.Runtime.CompilerServices;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 
@@ -18,15 +21,17 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.P2
         DrawEditorContext DrawContext,
         ImageViewConfig Config) : IIEditorToolContextMenu
     {
+        internal const string ActionId = "P2RotatedTemplateLocalAnalysis";
+
         public List<MenuItemMetadata> GetContextMenuItems()
         {
-            RelayCommand command = new(_ => RotatedTemplateLocalAnalysis.Open(ImageContext, DrawContext, Config, default));
+            RelayCommand command = new(_ => AnalysisWorkbenchTool.Open(ImageContext, WorkbenchMode.Analysis, ActionId));
             return new List<MenuItemMetadata>
             {
                 new()
                 {
                     OwnerGuid = AlgorithmMenuGroups.Localization.Id,
-                    GuidId = "P2RotatedTemplateLocalAnalysis",
+                    GuidId = ActionId,
                     Order = 4,
                     Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_RotatedTemplate + "...",
                     Command = command
@@ -41,7 +46,6 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.P2
 
         private readonly ImageProcessingContext _imageContext;
         private readonly DrawEditorContext _drawContext;
-        private readonly ImageViewConfig _config;
 
         public RotatedTemplateLocalAnalysisIDVContextMenu(
             ImageProcessingContext imageContext,
@@ -50,7 +54,6 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.P2
         {
             _imageContext = imageContext;
             _drawContext = drawContext;
-            _config = config;
         }
 
         public Type ContextType => typeof(IRectangle);
@@ -58,16 +61,19 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.P2
         public IEnumerable<MenuItem> GetContextMenuItems(object obj)
         {
             using ImageFrameLease? lease = _imageContext.AcquireImageFrame();
-            if (obj is not IRectangle rectangle || lease == null ||
-                !P2RoiHelper.TryFromRectangle(rectangle, lease.Image, _config, out RoiRect roi))
+            if (lease == null || !WorkbenchRegion.TryRoundedRectangle(_imageContext, obj, out var roi, out var scope) ||
+                lease.Revision != scope.SourceRevision)
             {
                 return Array.Empty<MenuItem>();
             }
 
             MenuItem setTemplate = new() { Header = LocalizedText.Get("设为旋转匹配模板") };
-            setTemplate.Click += (_, _) => SetTemplate(roi);
-            MenuItem matchInRoi = new() { Header = LocalizedText.Get("在此 ROI 执行旋转模板匹配") };
-            matchInRoi.Click += (_, _) => RotatedTemplateLocalAnalysis.Open(_imageContext, _drawContext, _config, roi);
+            setTemplate.Click += (_, _) =>
+            {
+                if (TransientRoiSelectionSession.IsSourceScopeCurrent(_imageContext, scope)) SetTemplate(roi);
+            };
+            var matchInRoi = WorkbenchRegion.RectangleItem(_imageContext, CMRotatedTemplateLocalAnalysis.ActionId,
+                LocalizedText.Get("在此 ROI 执行旋转模板匹配"), WorkbenchRegion.CanvasBounds(roi, scope), scope);
             return new[] { setTemplate, matchInRoi };
         }
 
@@ -78,8 +84,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.P2
                 using ImageFrameLease lease = _imageContext.AcquireImageFrame() ?? throw new InvalidOperationException("没有可用源图像。");
                 TemplateMatchingImage template = TemplateMatchingImage.Capture(lease.Image, roi);
                 RotatedTemplateSession session = RotatedTemplateSessionStore.Get(_drawContext);
-                session.Template = template;
-                session.Description = $"当前图像 ROI: {P2RoiHelper.Describe(roi)}";
+                session.SetTemplate(template, roi);
                 MessageBox.Show(
                     LocalizedText.Format($"模板已设置：{template.Width} x {template.Height}\n{session.Description}"),
                     ColorVision.ImageEditor.Properties.Resources.Algorithm_RotatedTemplate,
@@ -95,9 +100,17 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.P2
 
     internal sealed class RotatedTemplateSession
     {
-        public TemplateMatchingImage? Template { get; set; }
+        public TemplateMatchingImage? Template { get; private set; }
 
-        public string Description { get; set; } = string.Empty;
+        public string Description { get; private set; } = string.Empty;
+        internal event EventHandler? TemplateChanged;
+
+        internal void SetTemplate(TemplateMatchingImage template, RoiRect roi)
+        {
+            Template = template;
+            Description = $"当前图像 ROI: {P2RoiHelper.Describe(roi)}";
+            TemplateChanged?.Invoke(this, EventArgs.Empty);
+        }
     }
 
     internal static class RotatedTemplateSessionStore
@@ -109,25 +122,16 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.P2
 
     internal static class RotatedTemplateLocalAnalysis
     {
-        public static void Open(
-            ImageProcessingContext imageContext,
-            DrawEditorContext drawContext,
-            ImageViewConfig config,
-            RoiRect requestedRoi)
+        internal static async Task<TemplateMatchingResult> MatchAsync(ImageProcessingContext image, long revision,
+            TemplateMatchingDocument snapshot, RoiRect region)
         {
-            using ImageFrameLease? lease = imageContext.AcquireImageFrame();
-            if (lease == null)
-            {
-                MessageBox.Show(LocalizedText.Get("当前没有可匹配的图像。"), ColorVision.ImageEditor.Properties.Resources.Algorithm_RotatedTemplate, MessageBoxButton.OK, MessageBoxImage.Warning);
-                return;
-            }
-
-            RotatedTemplateSession session = RotatedTemplateSessionStore.Get(drawContext);
-            TemplateMatchingWindow window = new(imageContext, drawContext, config, requestedRoi, session.Template)
-            {
-                Owner = Application.Current.GetActiveWindow()
-            };
-            window.Show();
+            using var lease = image.AcquireImageFrame() ?? throw new InvalidOperationException(LocalizedText.Get("没有可用源图像。"));
+            if (lease.Revision != revision)
+                throw new InvalidOperationException(LocalizedText.Get("计算期间源图已变化，结果已丢弃。"));
+            var result = await Task.Run(() => TemplateMatching.Run(lease.Image, snapshot, region));
+            if (!image.IsCurrentImageRevision(revision))
+                throw new InvalidOperationException(LocalizedText.Get("计算期间源图已变化，结果已丢弃。"));
+            return result;
         }
     }
 }

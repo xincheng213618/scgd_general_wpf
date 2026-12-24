@@ -3,7 +3,8 @@ using ColorVision.Algorithms;
 using ColorVision.Common.MVVM;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Draw;
-using ColorVision.UI;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
+using ColorVision.ImageEditor.Tooling;
 using ColorVision.UI.Menus;
 using System;
 using System.Collections.Generic;
@@ -15,67 +16,41 @@ using System.Windows.Media.Imaging;
 
 namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageProfile
 {
-    public sealed class ImageProfileEditorTool(ImageProcessingContext image, DrawEditorContext draw)
+    public sealed class ImageProfileEditorTool
     {
         private readonly Guid _ownerId = Guid.NewGuid();
+        private readonly ImageProcessingContext _image;
 
-        public async void ExecuteHorizontal()
-        {
-            AlgorithmAnalysisWindowOwner windowOwner = AlgorithmAnalysisWindowOwner.Capture();
-            ImageProfileParameters? parameters = EditParameters(closePath: false, windowOwner.Current);
-            if (parameters == null || image.ViewBitmapSource is not BitmapSource bitmap) return;
-            SelectResult? selection = await new TransientRoiSelectionSession(draw, SelectShapeType.Rectangle).Start();
-            if (selection == null) return;
-            (double scaleX, double scaleY) = PixelScale(bitmap);
-            double y = selection.Rect.Top * scaleY + selection.Rect.Height * scaleY / 2;
-            await ExecuteAsync(new PolylineAlgorithmRoi([new AlgorithmPoint(0, y), new AlgorithmPoint(bitmap.PixelWidth - 1, y)]), parameters, selection.SourceScope, windowOwner);
-        }
+        // The workbench resolves the drawing layer from the initiating image.
+        public ImageProfileEditorTool(ImageProcessingContext image, DrawEditorContext draw) => _image = image;
 
-        public async void ExecuteVertical()
-        {
-            AlgorithmAnalysisWindowOwner windowOwner = AlgorithmAnalysisWindowOwner.Capture();
-            ImageProfileParameters? parameters = EditParameters(closePath: false, windowOwner.Current);
-            if (parameters == null || image.ViewBitmapSource is not BitmapSource bitmap) return;
-            SelectResult? selection = await new TransientRoiSelectionSession(draw, SelectShapeType.Rectangle).Start();
-            if (selection == null) return;
-            (double scaleX, double scaleY) = PixelScale(bitmap);
-            double x = selection.Rect.Left * scaleX + selection.Rect.Width * scaleX / 2;
-            await ExecuteAsync(new PolylineAlgorithmRoi([new AlgorithmPoint(x, 0), new AlgorithmPoint(x, bitmap.PixelHeight - 1)]), parameters, selection.SourceScope, windowOwner);
-        }
+        public void ExecuteHorizontal() =>
+            AnalysisWorkbenchTool.Open(_image, WorkbenchMode.Analysis, "ImageProfileHorizontal", closePath: false);
 
-        public async void ExecutePolyline()
-        {
-            AlgorithmAnalysisWindowOwner windowOwner = AlgorithmAnalysisWindowOwner.Capture();
-            ImageProfileParameters? parameters = EditParameters(closePath: false, windowOwner.Current);
-            if (parameters == null || image.ViewBitmapSource is not BitmapSource bitmap) return;
-            SelectResult? selection = await new TransientRoiSelectionSession(draw, SelectShapeType.Polygon).Start();
-            if (selection == null || selection.Points.Count < 2) return;
-            (double scaleX, double scaleY) = PixelScale(bitmap);
-            PolylineAlgorithmRoi roi = new(selection.Points.Select(point => new AlgorithmPoint(point.X * scaleX, point.Y * scaleY)).ToArray());
-            await ExecuteAsync(roi, parameters, selection.SourceScope, windowOwner);
-        }
+        public void ExecuteVertical() =>
+            AnalysisWorkbenchTool.Open(_image, WorkbenchMode.Analysis, "ImageProfileVertical", closePath: false);
 
-        public async void Execute(IReadOnlyList<Point> points, bool closePath)
+        public void ExecutePolyline() =>
+            AnalysisWorkbenchTool.Open(_image, WorkbenchMode.Analysis, "ImageProfilePolyline", closePath: false);
+
+        public void Execute(IReadOnlyList<Point> points, bool closePath)
         {
-            AlgorithmAnalysisWindowOwner windowOwner = AlgorithmAnalysisWindowOwner.Capture();
-            ImageSelectionScope? sourceScope = TransientRoiSelectionSession.CaptureSourceScope(image);
-            if (points.Count < 2 || sourceScope == null) return;
-            ImageProfileParameters? parameters = EditParameters(closePath, windowOwner.Current);
-            if (parameters == null) return;
-            double scaleX = SafeDpi(sourceScope.DpiX) / 96;
-            double scaleY = SafeDpi(sourceScope.DpiY) / 96;
-            PolylineAlgorithmRoi roi = new(points.Select(point => new AlgorithmPoint(point.X * scaleX, point.Y * scaleY)).ToArray());
-            await ExecuteAsync(roi, parameters, sourceScope, windowOwner);
+            if (points.Count < 2 || TransientRoiSelectionSession.CaptureSourceScope(_image) is not { HasPixels: true } scope) return;
+            // The original drawing may move while the editor is open. Preserve order and use the path flag, not a duplicate vertex.
+            var selection = new SelectResult { ShapeType = SelectShapeType.Polygon, SourceScope = scope, Points = [.. points] };
+            selection.Rect = PointCollectionGeometry.GetBounds(selection.Points);
+            AnalysisWorkbenchTool.Open(_image, WorkbenchMode.Analysis, "ImageProfilePolyline", selection, closePath);
         }
 
         internal async Task ExecuteAsync(
             PolylineAlgorithmRoi roi,
             ImageProfileParameters parameters,
-            ImageSelectionScope? expectedScope = null,
+            ImageSelectionScope? expectedScope,
+            Action<AlgorithmResult, Func<AlgorithmResult, Window>> workbench,
             AlgorithmAnalysisWindowOwner? windowOwner = null,
-            int? selectedSource = null,
-            Action<AlgorithmResult, Func<AlgorithmResult, Window>>? workbench = null)
+            int? selectedSource = null)
         {
+            var image = _image;
             windowOwner ??= AlgorithmAnalysisWindowOwner.Capture();
             AlgorithmInvocation invocation = AlgorithmInvocation.Create(StandardAlgorithmIds.ImageProfile, parameters, roi);
             Guid documentId = image.DocumentInstanceId;
@@ -126,6 +101,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageProfile
             {
                 input?.Image.Dispose();
                 displaySlice?.Dispose();
+                if (selectedSource == null) throw;
                 AlgorithmAnalysisMessageBox.Show(windowOwner, exception.Message, LocalizedText.Get("剖面分析"), MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
@@ -143,7 +119,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageProfile
                 progressWindow = new ImageAlgorithmProgressWindow("剖面分析", cancellation);
                 if (!windowOwner.TryAssign(progressWindow))
                     throw new InvalidOperationException("发起剖面分析的窗口已关闭，请重试。");
-                progressWindow.Show();
+                progressWindow.ShowDelayed();
             }
             catch (Exception exception)
             {
@@ -151,6 +127,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageProfile
                 AlgorithmAnalysisResultWindowTransaction.CaptureCleanupFailure(() => progressWindow?.Complete(), ref ignored);
                 AlgorithmAnalysisResultWindowTransaction.CaptureCleanupFailure(() => input?.Image.Dispose(), ref ignored);
                 AlgorithmAnalysisResultWindowTransaction.CaptureCleanupFailure(() => ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId), ref ignored);
+                if (selectedSource == null) throw;
                 AlgorithmAnalysisMessageBox.Show(windowOwner, exception.Message, LocalizedText.Get("剖面分析"), MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
@@ -194,11 +171,13 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageProfile
             }
             catch (Exception exception)
             {
+                bool cancelled = progressWindow.WasCancelled || cancellation.IsCancellationRequested;
                 Exception? ignored = null;
                 AlgorithmAnalysisResultWindowTransaction.CaptureCleanupFailure(() => input?.Image.Dispose(), ref ignored);
                 AlgorithmAnalysisResultWindowTransaction.CaptureCleanupFailure(() => ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId), ref ignored);
-                if (!progressWindow.WasCancelled && !cancellation.IsCancellationRequested)
-                    AlgorithmAnalysisMessageBox.Show(windowOwner, exception.Message, LocalizedText.Get("剖面分析"), MessageBoxButton.OK, MessageBoxImage.Error);
+                if (cancelled) return;
+                if (selectedSource == null) throw;
+                AlgorithmAnalysisMessageBox.Show(windowOwner, exception.Message, LocalizedText.Get("剖面分析"), MessageBoxButton.OK, MessageBoxImage.Error);
                 return;
             }
             finally
@@ -221,55 +200,21 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageProfile
                 string message = string.Join(Environment.NewLine, result.Failures.Select(failure => $"[{failure.Code}] {failure.Message}"));
                 result.Dispose();
                 ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId);
+                if (selectedSource == null) throw new InvalidOperationException(message);
                 AlgorithmAnalysisMessageBox.Show(windowOwner, message, LocalizedText.Get("剖面分析失败"), MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
-            if (!ImageAlgorithmAnalysisSession.CanPresent(image, documentId, sourceRevision, invocation.InvocationId, out Window? previous))
-            {
-                result.Dispose();
-                ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId);
                 return;
             }
             Window CreateWindow(AlgorithmResult value)
             {
-                ImageProfileResultWindow window = new(value, image, workbench == null ? draw : null);
+                ImageProfileResultWindow window = new(value, image, null);
                 if (sources.Length > 0)
                     window.ConfigureSources(sources.Select(source => source.Name).Append("当前显示图像").ToArray(), sourceIndex,
-                        index => _ = ExecuteAsync(roi, parameters, scope, windowOwner, index, workbench));
+                        index => _ = ExecuteAsync(roi, parameters, scope, workbench, windowOwner, index));
                 return window;
             }
-            if (workbench != null)
-            {
-                try { workbench(result, CreateWindow); }
-                finally { ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId); }
-                return;
-            }
-            bool shown = AlgorithmAnalysisResultWindowTransaction.TryShow(
-                result,
-                windowOwner,
-                CreateWindow,
-                window => ImageAlgorithmAnalysisSession.Present(image, invocation.InvocationId, window),
-                () => ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId),
-                previous,
-                out Exception? presentationFailure);
-            if (!shown && presentationFailure != null)
-                AlgorithmAnalysisMessageBox.Show(windowOwner, presentationFailure.Message, LocalizedText.Get("剖面分析结果"), MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-
-        private static ImageProfileParameters? EditParameters(bool closePath, Window? owner)
-        {
-            var parameters = LocalAlgorithmPreferences.Current.Create<ImageProfileParameters>();
-            parameters.ClosePath = closePath;
-            PropertyEditorWindow window = new(parameters)
-            {
-                Title = LocalizedText.Get("剖面采样参数"),
-                Owner = owner,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            };
-            bool submitted = false;
-            window.Submitted += (_, _) => submitted = true;
-            window.ShowDialog();
-            return submitted ? parameters : null;
+            try { workbench(result, CreateWindow); }
+            catch { result.Dispose(); throw; }
+            finally { ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId); }
         }
 
         internal static (double X, double Y) PixelScale(BitmapSource bitmap)

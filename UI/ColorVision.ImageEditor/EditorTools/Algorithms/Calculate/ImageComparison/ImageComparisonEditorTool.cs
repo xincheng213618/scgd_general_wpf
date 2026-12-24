@@ -3,16 +3,14 @@ using ColorVision.Algorithms;
 using ColorVision.Common.MVVM;
 using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.Draw;
-using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.RoiStatistics;
-using ColorVision.UI;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
+using ColorVision.ImageEditor.Tooling;
 using ColorVision.UI.Menus;
-using Microsoft.Win32;
 using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.IO;
 using System.Linq;
-using System.Threading;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Media.Imaging;
@@ -20,209 +18,110 @@ using System.Windows.Media.Imaging;
 namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageComparison
 {
     /// <summary>ImageView adapter for strict two-input image comparison.</summary>
-    public sealed class ImageComparisonEditorTool(ImageProcessingContext image, DrawEditorContext draw)
+    public sealed class ImageComparisonEditorTool
     {
+        private readonly ImageProcessingContext _image;
         private readonly Guid _ownerId = Guid.NewGuid();
 
-        public async void Execute() => await ExecuteCoreAsync(null);
+        // Keep the public constructor for existing callers. The image's workbench now owns ROI drawing.
+        public ImageComparisonEditorTool(ImageProcessingContext image, DrawEditorContext draw) => _image = image;
 
-        public async void Execute(SelectShapeType shapeType) => await ExecuteCoreAsync(shapeType);
+        public void Execute() => AnalysisWorkbenchTool.Open(_image, WorkbenchMode.Analysis, ActionId(null));
 
-        private async Task ExecuteCoreAsync(SelectShapeType? shapeType)
+        public void Execute(SelectShapeType shapeType) =>
+            AnalysisWorkbenchTool.Open(_image, WorkbenchMode.Analysis, ActionId(shapeType));
+
+        internal static string ActionId(SelectShapeType? shape) => shape switch
         {
-            AlgorithmAnalysisWindowOwner windowOwner = AlgorithmAnalysisWindowOwner.Capture();
-            ImageComparisonParameters? parameters = EditParameters(windowOwner.Current);
-            if (parameters == null) return;
-            OpenFileDialog dialog = new()
-            {
-                Title = LocalizedText.Get("选择要与当前图像比较的图像"),
-                Filter = "图像文件|*.bmp;*.gif;*.ico;*.jpg;*.jpeg;*.png;*.tif;*.tiff;*.webp|所有文件|*.*",
-                CheckFileExists = true,
-                Multiselect = false,
-            };
-            if (dialog.ShowDialog(windowOwner.Current) != true) return;
-
-            AlgorithmRoi? roi = null;
-            ImageSelectionScope? expectedScope = null;
-            if (shapeType.HasValue)
-            {
-                SelectResult? selection = await new TransientRoiSelectionSession(draw, shapeType.Value).Start();
-                if (selection == null) return;
-                roi = RoiStatisticsEditorTool.FromSelection(selection, image.ViewBitmapSource as BitmapSource);
-                expectedScope = selection.SourceScope;
-            }
-            await ExecuteAsync(dialog.FileName, parameters, roi, expectedScope, windowOwner);
-        }
+            null => "ImageComparisonWhole",
+            SelectShapeType.Rectangle => "ImageComparisonRectangle",
+            SelectShapeType.Circle => "ImageComparisonCircle",
+            SelectShapeType.Polygon => "ImageComparisonPolygon",
+            _ => throw new NotSupportedException($"ROI selection type {shape} is unsupported."),
+        };
 
         internal async Task ExecuteAsync(
             string candidatePath,
             ImageComparisonParameters parameters,
             AlgorithmRoi? roi,
-            ImageSelectionScope? expectedScope = null,
-            AlgorithmAnalysisWindowOwner? windowOwner = null)
+            ImageSelectionScope? expectedScope,
+            Action<AlgorithmResult, Func<AlgorithmResult, Window>> workbench)
         {
             ArgumentException.ThrowIfNullOrWhiteSpace(candidatePath);
             ArgumentNullException.ThrowIfNull(parameters);
-            windowOwner ??= AlgorithmAnalysisWindowOwner.Capture();
-            Guid documentId = image.DocumentInstanceId;
-            AlgorithmInput? referenceInput = null;
-            AlgorithmInput? candidateInput = null;
-            BitmapSource referenceSnapshot;
-            BitmapSource candidateSnapshot;
-            try
-            {
-                referenceInput = ImageAlgorithmInputFactory.Acquire(image, expectedScope, "reference");
-                referenceSnapshot = Snapshot(image.ViewBitmapSource as BitmapSource
-                    ?? throw new InvalidOperationException("当前 ImageView 没有可比较的位图。"));
-                candidateSnapshot = await Task.Run(() => Load(candidatePath));
-                candidateInput = new AlgorithmInput
-                {
-                    Name = "candidate",
-                    Image = ImageAlgorithmInputFactory.Copy(candidateSnapshot),
-                    Ownership = AlgorithmInputOwnership.Transferred,
-                    SourceUri = Path.GetFullPath(candidatePath),
-                    ColorSpace = "encoded-device-values",
-                };
-            }
-            catch (Exception exception)
-            {
-                referenceInput?.Image.Dispose();
-                candidateInput?.Image.Dispose();
-                AlgorithmAnalysisMessageBox.Show(windowOwner, exception.Message, LocalizedText.Get("图像比较"), MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
+            if (parameters.Validate() is { IsValid: false } invalid)
+                throw new InvalidDataException(string.Join(Environment.NewLine, invalid.Issues.Select(issue => issue.Message)));
 
-            if (!long.TryParse(referenceInput.SourceRevision, NumberStyles.Integer, CultureInfo.InvariantCulture, out long sourceRevision)
-                || !image.IsCurrentImageRevision(sourceRevision))
-            {
-                referenceInput.Image.Dispose();
-                candidateInput.Image.Dispose();
-                AlgorithmAnalysisMessageBox.Show(windowOwner, LocalizedText.Get("当前图像在创建比较快照时已改变，请重试。"), LocalizedText.Get("图像比较"), MessageBoxButton.OK, MessageBoxImage.Information);
-                return;
-            }
+            var owner = AlgorithmAnalysisWindowOwner.Capture();
+            Guid documentId = _image.DocumentInstanceId;
+            var reference = ImageAlgorithmInputFactory.Acquire(_image, expectedScope, "reference");
+            using var referenceBuffer = reference.Image;
+            var referenceSnapshot = Snapshot(_image.ViewBitmapSource as BitmapSource
+                ?? throw new InvalidOperationException("当前 ImageView 没有可比较的位图。"));
+            var candidateSnapshot = await Task.Run(() => Load(candidatePath));
+            if (!long.TryParse(reference.SourceRevision, NumberStyles.Integer, CultureInfo.InvariantCulture, out long revision)
+                || _image.IsDisposed || _image.DocumentInstanceId != documentId || !_image.IsCurrentImageRevision(revision))
+                throw new InvalidOperationException(LocalizedText.Get("当前图像在创建比较快照时已改变，请重试。"));
 
-            AlgorithmInvocation invocation = new()
+            using var candidateBuffer = ImageAlgorithmInputFactory.Copy(candidateSnapshot);
+            var candidate = new AlgorithmInput
+            {
+                Name = "candidate",
+                Image = candidateBuffer,
+                Ownership = AlgorithmInputOwnership.Transferred,
+                SourceUri = Path.GetFullPath(candidatePath),
+                ColorSpace = "encoded-device-values",
+            };
+            var invocation = new AlgorithmInvocation
             {
                 AlgorithmId = StandardAlgorithmIds.ImageComparison,
                 ParameterSchemaVersion = parameters.SchemaVersion,
                 Parameters = AlgorithmJson.ToElement(parameters),
                 Inputs =
                 [
-                    new AlgorithmInputReference("reference", Revision: referenceInput.SourceRevision),
-                    new AlgorithmInputReference("candidate", Uri: candidateInput.SourceUri),
+                    new AlgorithmInputReference("reference", Revision: reference.SourceRevision),
+                    new AlgorithmInputReference("candidate", Uri: candidate.SourceUri),
                 ],
                 Roi = roi,
                 Metadata = ImageComparisonOutputPlan.CreateMetadata(ImageComparisonArtifactOutputs.InteractiveVisualizations),
             };
-            using CancellationTokenSource cancellation = ImageAlgorithmAnalysisSession.Begin(
-                image,
-                documentId,
-                sourceRevision,
-                _ownerId,
-                invocation.InvocationId);
-            ImageAlgorithmProgressWindow? progressWindow = null;
-            try
-            {
-                progressWindow = new ImageAlgorithmProgressWindow("图像比较", cancellation);
-                if (!windowOwner.TryAssign(progressWindow))
-                    throw new InvalidOperationException("发起图像比较的窗口已关闭，请重试。");
-                progressWindow.Show();
-            }
-            catch (Exception exception)
-            {
-                Exception? ignored = null;
-                AlgorithmAnalysisResultWindowTransaction.CaptureCleanupFailure(() => progressWindow?.Complete(), ref ignored);
-                AlgorithmAnalysisResultWindowTransaction.CaptureCleanupFailure(referenceInput.Image.Dispose, ref ignored);
-                AlgorithmAnalysisResultWindowTransaction.CaptureCleanupFailure(candidateInput.Image.Dispose, ref ignored);
-                AlgorithmAnalysisResultWindowTransaction.CaptureCleanupFailure(() => ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId), ref ignored);
-                AlgorithmAnalysisMessageBox.Show(windowOwner, exception.Message, LocalizedText.Get("图像比较"), MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
-
+            using var cancellation = ImageAlgorithmAnalysisSession.Begin(_image, documentId, revision, _ownerId, invocation.InvocationId);
+            ImageAlgorithmProgressWindow? progress = null;
             AlgorithmResult? result = null;
             try
             {
-                Progress<AlgorithmProgress> progress = new(value => progressWindow.Report(value));
-                result = await image.AlgorithmRuntime.Runner.RunAsync(new AlgorithmRunRequest
+                if (cancellation.IsCancellationRequested) return;
+                progress = new ImageAlgorithmProgressWindow(LocalizedText.Get("图像比较"), cancellation);
+                if (!owner.TryAssign(progress)) return;
+                progress.ShowDelayed();
+                result = await _image.AlgorithmRuntime.Runner.RunAsync(new AlgorithmRunRequest
                 {
                     Invocation = invocation,
-                    Inputs = [referenceInput, candidateInput],
+                    Inputs = [reference, candidate],
                     RequiredCapabilities = AlgorithmInvocationCapabilities.Derive(
                         AlgorithmHostCapabilities.Interactive | AlgorithmHostCapabilities.Local,
                         inputCount: 2,
                         hasRoi: roi != null),
-                    Progress = progress,
+                    Progress = new Progress<AlgorithmProgress>(progress.Report),
                 }, cancellation.Token);
+                progress.Complete();
+                if (result.Status == AlgorithmResultStatus.Cancelled || cancellation.IsCancellationRequested
+                    || !ImageAlgorithmAnalysisSession.IsCurrent(_image, documentId, revision, invocation.InvocationId)) return;
+                if (result.Status != AlgorithmResultStatus.Succeeded)
+                    throw new InvalidDataException(string.Join(Environment.NewLine, result.Failures.Select(f => $"[{f.Code}] {f.Message}")));
+
+                string candidateName = Path.GetFileName(candidatePath);
+                workbench(result, value => new ImageComparisonResultWindow(value, referenceSnapshot, candidateSnapshot, candidateName, _image, draw: null));
+                result = null;
             }
-            catch (Exception exception)
-            {
-                Exception? ignored = null;
-                AlgorithmAnalysisResultWindowTransaction.CaptureCleanupFailure(referenceInput.Image.Dispose, ref ignored);
-                AlgorithmAnalysisResultWindowTransaction.CaptureCleanupFailure(candidateInput.Image.Dispose, ref ignored);
-                AlgorithmAnalysisResultWindowTransaction.CaptureCleanupFailure(() => ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId), ref ignored);
-                if (!progressWindow.WasCancelled)
-                    AlgorithmAnalysisMessageBox.Show(windowOwner, exception.Message, LocalizedText.Get("图像比较"), MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
+            catch (OperationCanceledException) when (cancellation.IsCancellationRequested) { }
             finally
             {
-                Exception? ignored = null;
-                AlgorithmAnalysisResultWindowTransaction.CaptureCleanupFailure(progressWindow.Complete, ref ignored);
-                AlgorithmAnalysisResultWindowTransaction.CaptureCleanupFailure(() => ImageAlgorithmAnalysisSession.CompleteRun(image, invocation.InvocationId, cancellation), ref ignored);
+                result?.Dispose();
+                progress?.Complete();
+                ImageAlgorithmAnalysisSession.CompleteRun(_image, invocation.InvocationId, cancellation);
+                ImageAlgorithmAnalysisSession.Release(_image, invocation.InvocationId);
             }
-
-            if (result.Status == AlgorithmResultStatus.Cancelled || progressWindow.WasCancelled)
-            {
-                result.Dispose();
-                ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId);
-                return;
-            }
-            if (!ImageAlgorithmAnalysisSession.IsCurrent(image, documentId, sourceRevision, invocation.InvocationId))
-            {
-                result.Dispose();
-                ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId);
-                return;
-            }
-            if (result.Status != AlgorithmResultStatus.Succeeded)
-            {
-                string message = string.Join(Environment.NewLine, result.Failures.Select(failure => $"[{failure.Code}] {failure.Message}"));
-                result.Dispose();
-                ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId);
-                AlgorithmAnalysisMessageBox.Show(windowOwner, message, LocalizedText.Get("图像比较失败"), MessageBoxButton.OK, MessageBoxImage.Error);
-                return;
-            }
-            if (!ImageAlgorithmAnalysisSession.CanPresent(image, documentId, sourceRevision, invocation.InvocationId, out Window? previous))
-            {
-                result.Dispose();
-                ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId);
-                return;
-            }
-
-            bool shown = AlgorithmAnalysisResultWindowTransaction.TryShow(
-                result,
-                windowOwner,
-                value => new ImageComparisonResultWindow(value, referenceSnapshot, candidateSnapshot, Path.GetFileName(candidatePath), image, draw),
-                window => ImageAlgorithmAnalysisSession.Present(image, invocation.InvocationId, window),
-                () => ImageAlgorithmAnalysisSession.Release(image, invocation.InvocationId),
-                previous,
-                out Exception? presentationFailure);
-            if (!shown && presentationFailure != null)
-                AlgorithmAnalysisMessageBox.Show(windowOwner, presentationFailure.Message, LocalizedText.Get("图像比较结果"), MessageBoxButton.OK, MessageBoxImage.Error);
-        }
-
-        private static ImageComparisonParameters? EditParameters(Window? owner)
-        {
-            ImageComparisonParameters parameters = new();
-            PropertyEditorWindow window = new(parameters)
-            {
-                Title = LocalizedText.Get("图像比较参数"),
-                Owner = owner,
-                WindowStartupLocation = WindowStartupLocation.CenterOwner,
-            };
-            bool submitted = false;
-            window.Submitted += (_, _) => submitted = true;
-            window.ShowDialog();
-            return submitted ? parameters : null;
         }
 
         internal static BitmapSource Load(string filePath)
@@ -262,21 +161,25 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageComparis
                     Order = 3,
                     Header = LocalizedText.Get("图像比较"),
                 },
-                Item("ImageComparisonWhole", "全图比较...", 0, tool.Execute, hasRoi: false),
-                Item("ImageComparisonRectangle", "矩形 ROI...", 1, () => tool.Execute(SelectShapeType.Rectangle), hasRoi: true),
-                Item("ImageComparisonCircle", "圆形 ROI...", 2, () => tool.Execute(SelectShapeType.Circle), hasRoi: true),
-                Item("ImageComparisonPolygon", "多边形 ROI...", 3, () => tool.Execute(SelectShapeType.Polygon), hasRoi: true),
+                Item(null, "全图比较...", 0),
+                Item(SelectShapeType.Rectangle, "矩形 ROI...", 1),
+                Item(SelectShapeType.Circle, "圆形 ROI...", 2),
+                Item(SelectShapeType.Polygon, "多边形 ROI...", 3),
             ];
-        }
 
-        private MenuItemMetadata Item(string id, string header, int order, Action execute, bool hasRoi) => new()
-        {
-            OwnerGuid = "ImageComparison",
-            GuidId = id,
-            Order = order,
-            Header = header,
-            Command = new RelayCommand(_ => execute(), _ => CanExecute(hasRoi)),
-        };
+            MenuItemMetadata Item(SelectShapeType? shape, string header, int order) => new()
+            {
+                OwnerGuid = "ImageComparison",
+                GuidId = ImageComparisonEditorTool.ActionId(shape),
+                Order = order,
+                Header = header,
+                Command = new RelayCommand(_ =>
+                {
+                    if (shape.HasValue) tool.Execute(shape.Value);
+                    else tool.Execute();
+                }, _ => CanExecute(shape.HasValue)),
+            };
+        }
 
         private bool CanExecute(bool hasRoi)
             => image.AlgorithmRuntime.Catalog.TryResolve(AlgorithmId, out AlgorithmDescriptor? descriptor)

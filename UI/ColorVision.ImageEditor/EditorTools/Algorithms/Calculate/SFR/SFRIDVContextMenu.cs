@@ -3,6 +3,8 @@ using ColorVision.ImageEditor.Algorithms;
 using ColorVision.Algorithms;
 using ColorVision.Core;
 using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
+using ColorVision.ImageEditor.Tooling;
 using System;
 using System.Collections.Generic;
 using System.Linq;
@@ -16,17 +18,14 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.SFR;
 
 public sealed class SFREditorTool(ImageProcessingContext image, DrawEditorContext? draw = null)
 {
-    public void Execute() => _ = ExecuteAsync();
+    internal const string ActionId = "SFR";
 
-    private async Task ExecuteAsync()
+    public void Execute()
     {
         try
         {
-            if (draw == null) { SfrAnalysisRunner.Run(image, new RoiRect()); return; }
-            var selection = await new TransientRoiSelectionSession(draw, SelectShapeType.Rectangle).Start();
-            if (selection?.SourceScope is not { } scope || !TransientRoiSelectionSession.IsSourceScopeCurrent(image, scope)) return;
-            RoiRect roi = SfrAnalysisRunner.PixelRoi(selection.Rect, scope);
-            if (roi.Width > 0 && roi.Height > 0) SfrAnalysisRunner.Run(image, roi);
+            if (draw == null) SfrAnalysisRunner.Run(image, new RoiRect());
+            else AnalysisWorkbenchTool.Open(image, WorkbenchMode.Analysis, ActionId);
         }
         catch (Exception ex) { MessageBox.Show(ex.Message, LocalizedText.Get("斜边清晰度"), MessageBoxButton.OK, MessageBoxImage.Error); }
     }
@@ -41,11 +40,8 @@ internal static class SfrAnalysisRunner
 
     public static RoiRect PixelRoi(Rect rect, ImageSelectionScope scope)
     {
-        int left = Math.Clamp((int)Math.Floor(rect.Left * scope.DpiX / 96), 0, scope.PixelWidth);
-        int top = Math.Clamp((int)Math.Floor(rect.Top * scope.DpiY / 96), 0, scope.PixelHeight);
-        int right = Math.Clamp((int)Math.Ceiling(rect.Right * scope.DpiX / 96), 0, scope.PixelWidth);
-        int bottom = Math.Clamp((int)Math.Ceiling(rect.Bottom * scope.DpiY / 96), 0, scope.PixelHeight);
-        return new(left, top, Math.Max(0, right - left), Math.Max(0, bottom - top));
+        var bounds = scope.PixelBounds(Rect.Intersect(rect, new Rect(0, 0, scope.CanvasWidth, scope.CanvasHeight)));
+        return new(bounds.X, bounds.Y, bounds.Width, bounds.Height);
     }
 
     internal static async Task RunAsync(ImageProcessingContext context, RoiRect requested, AnalysisWorkbenchReport report,
@@ -140,7 +136,8 @@ internal static class SfrAnalysisRunner
             bool full = requested.X == 0 && requested.Y == 0 && requested.Width == 0 && requested.Height == 0;
             RoiRect roi = full ? new(0, 0, image.cols, image.rows) : requested;
             ValidateRoi(image, roi);
-            var window = new SfrSimplePlotWindow(lease, roi, context.DocumentInstanceId, measurement) { Owner = Application.Current.GetActiveWindow() };
+            var owner = AlgorithmAnalysisWindowOwner.Capture().Current;
+            var window = new SfrSimplePlotWindow(lease, roi, context.DocumentInstanceId, measurement) { Owner = owner };
             window.Show();
         }
         catch (Exception ex)
@@ -161,16 +158,8 @@ public sealed class SFRIDVContextMenu : IDVContextMenu
 
     public IEnumerable<MenuItem> GetContextMenuItems(object obj)
     {
-        if (obj is not IRectangle rectangle) return [];
-        var item = new MenuItem { Header = Properties.Resources.Algorithm_SfrMtfAnalysis + "…" };
-        item.Click += (_, _) =>
-        {
-            ImageSelectionScope? scope = TransientRoiSelectionSession.CaptureSourceScope(_image);
-            if (scope == null) return;
-            RoiRect roi = SfrAnalysisRunner.PixelRoi(rectangle.Rect, scope);
-            if (roi.Width > 0 && roi.Height > 0) SfrAnalysisRunner.Run(_image, roi);
-        };
-        return [item];
+        if (!WorkbenchRegion.TryRectangle(_image, obj, out var bounds, out var scope)) return [];
+        return [WorkbenchRegion.RectangleItem(_image, SFREditorTool.ActionId, Properties.Resources.Algorithm_SfrMtfAnalysis + "…", bounds, scope)];
     }
 }
 

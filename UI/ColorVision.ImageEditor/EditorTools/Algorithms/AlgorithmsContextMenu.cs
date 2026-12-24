@@ -5,12 +5,10 @@ using ColorVision.ImageEditor.BatchProcessing;
 using ColorVision.ImageEditor.Draw;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.SFR;
-using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GeometricTransform;
-using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImageRegistration;
-using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.LensDistortionCorrection;
-using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.ImagingCorrection;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FrequencySpectrum;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.MoireAnalysis;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
+using ColorVision.ImageEditor.Tooling;
 using ColorVision.UI;
 using ColorVision.UI.Menus;
 using System;
@@ -44,37 +42,36 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
 
         public List<MenuItemMetadata> GetContextMenuItems(bool hasImage)
         {
+            // The workbench needs an image. Batch processing can choose its own inputs on an empty canvas.
+            MenuItemMetadata batch = new()
+            {
+                OwnerGuid = hasImage ? AlgorithmMenuGroups.ProcessingRootId : MenuItemConstants.Menu,
+                GuidId = "BatchImageProcessing",
+                Order = hasImage ? 0 : 103,
+                Header = ColorVision.ImageEditor.Properties.Resources.ImageView_BatchProcessing,
+                Command = new RelayCommand(_ => ShowBatchWindow()),
+            };
+            if (!hasImage) return [batch];
+
             List<MenuItemMetadata> items =
             [
                 new()
                 {
-                    GuidId = "Algorithms",
+                    GuidId = AlgorithmMenuGroups.ProcessingRootId,
                     Order = 103,
                     Header = ColorVision.ImageEditor.Properties.Resources.ImageAlgorithm,
                 },
+                batch,
                 new()
                 {
-                    OwnerGuid = "Algorithms",
-                    GuidId = "BatchImageProcessing",
-                    Order = 0,
-                    Header = ColorVision.ImageEditor.Properties.Resources.ImageView_BatchProcessing,
-                    Command = new RelayCommand(_ => ShowBatchWindow()),
-                },
-            ];
-            if (!hasImage) return items;
-
-            items.AddRange(
-            [
-                new()
-                {
-                    GuidId = "AlgorithmsCall",
+                    GuidId = AlgorithmMenuGroups.AnalysisRootId,
                     Order = 104,
                     Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_AlgorithmCalls,
                 },
                 new()
                 {
                     OwnerGuid = AlgorithmMenuGroups.ImageQuality.Id,
-                    GuidId = "SFR",
+                    GuidId = SFREditorTool.ActionId,
                     Order = 1,
                     Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_SfrMtfAnalysis,
                     Command = new RelayCommand(_ => new SFREditorTool(imageContext, _drawContext).Execute()),
@@ -87,15 +84,16 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
                     Header = ColorVision.ImageEditor.Properties.Resources.Artculation_MenuHeader,
                     Command = new RelayCommand(_ => new ArtculationEditorTool(imageContext).Execute()),
                 },
-            ]);
+            ];
 
+            const string bmwSfrActionId = "BmwSfr";
             items.Add(new MenuItemMetadata
             {
                 OwnerGuid = AlgorithmMenuGroups.ImageQuality.Id,
-                GuidId = "BmwSfr",
+                GuidId = bmwSfrActionId,
                 Order = 2,
                 Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_FourEdgeSfr,
-                Command = new RelayCommand(_ => BmwDrawingAnalysisRunner.Run(imageContext, _drawContext, BmwDrawingAnalysisRunner.SelectRectangles(_drawContext))),
+                Command = new RelayCommand(_ => AnalysisWorkbenchTool.Open(imageContext, WorkbenchMode.Analysis, bmwSfrActionId)),
             });
 
             AlgorithmInteractiveCatalogEntry[] interactiveEntries = AlgorithmCatalogProjection.ForInteractiveMenu(Runtime.Catalog)
@@ -121,7 +119,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
 
             foreach (AlgorithmInteractiveCatalogEntry entry in interactiveEntries)
             {
-                string ownerGuid = entry.Presentation.Group?.Id ?? "Algorithms";
+                string ownerGuid = entry.Presentation.Group?.Id ?? AlgorithmMenuGroups.ProcessingRootId;
                 items.Add(new MenuItemMetadata
                 {
                     OwnerGuid = ownerGuid,
@@ -152,59 +150,67 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
             AlgorithmCatalogProjection.ForInteractiveMenu(Runtime.Catalog)
                 .FirstOrDefault(entry => entry.Presentation.CompatibilityId == compatibilityId);
 
+        internal (AlgorithmDescriptor Descriptor, string PresetName)? GetCorrectionDescriptor(string compatibilityId)
+        {
+            var entry = FindInteractiveEntry(compatibilityId);
+            if (entry == null || CorrectionPresetName(entry) is not { } name || !CanExecuteDescriptor(entry.Descriptor)) return null;
+            return (entry.Descriptor, name);
+        }
+
+        private static string? CorrectionPresetName(AlgorithmInteractiveCatalogEntry entry)
+        {
+            if (entry.Presentation.Group != AlgorithmMenuGroups.Correction || !UsesSpecializedAdapter(entry.Descriptor)) return null;
+            AlgorithmId id = entry.Descriptor.Id;
+            return entry.Presentation.CompatibilityId switch
+            {
+                "GeometricTransform" when id == StandardAlgorithmIds.GeometricTransform => "geometric-transform",
+                "LensDistortionCorrection" when id == StandardAlgorithmIds.LensDistortionCorrection => "lens-distortion-correction",
+                "ImageRegistration" when id == StandardAlgorithmIds.ImageRegistration => "image-registration",
+                "ImagingCorrection" when id == StandardAlgorithmIds.ImagingCorrection => "imaging-correction",
+                _ => null
+            };
+        }
+
+        private static bool IsProcessingEntry(AlgorithmInteractiveCatalogEntry entry)
+        {
+            var group = entry.Presentation.Group;
+            return (group == AlgorithmMenuGroups.Tone || group == AlgorithmMenuGroups.Filters || group == AlgorithmMenuGroups.Morphology)
+                && entry.Descriptor.ResultSemantics == AlgorithmResultSemantics.ImageTransform && UsesSpecializedAdapter(entry.Descriptor);
+        }
+
         internal AlgorithmDescriptor? GetProcessingDescriptor(string compatibilityId)
         {
             var entry = FindInteractiveEntry(compatibilityId);
-            var group = entry?.Presentation.Group;
-            if (entry == null || (group != AlgorithmMenuGroups.Tone && group != AlgorithmMenuGroups.Filters
-                && group != AlgorithmMenuGroups.Morphology)) return null;
-            var descriptor = entry.Descriptor;
-            return descriptor.ResultSemantics == AlgorithmResultSemantics.ImageTransform
-                && UsesSpecializedAdapter(descriptor) && CanExecuteDescriptor(descriptor) ? descriptor : null;
+            return entry != null && IsProcessingEntry(entry) && CanExecuteDescriptor(entry.Descriptor) ? entry.Descriptor : null;
         }
 
         private RelayCommand CreateCommand(AlgorithmInteractiveCatalogEntry entry)
         {
             string compatibilityId = entry.Presentation.CompatibilityId;
-            if (DisplayMetrologyIds.All.Contains(entry.Descriptor.Id) && UsesSpecializedAdapter(entry.Descriptor))
-                return new RelayCommand(_ => _ = new DisplayMetrologyEditorTool(imageContext, _drawContext).ExecuteAsync(entry.Descriptor),
-                    _ => CanExecuteDescriptor(entry.Descriptor));
             AlgorithmId id = entry.Descriptor.Id;
-            if (!UsesSpecializedAdapter(entry.Descriptor))
-                return new RelayCommand(
-                    _ => _ = ExecuteCatalogDefaultAsync(entry.Descriptor),
+            if (DisplayMetrologyEditorTool.SupportsInlineParameters(entry.Descriptor) && entry.Presentation.Group is { } group
+                && AlgorithmMenuGroups.GetOwnerGuid(group) == AlgorithmMenuGroups.AnalysisRootId)
+                return new RelayCommand(_ => AnalysisWorkbenchTool.Open(imageContext, WorkbenchMode.Analysis, compatibilityId),
                     _ => CanExecuteDescriptor(entry.Descriptor));
-            RelayCommand specialized = (id, compatibilityId) switch
+
+            // Only redirect commands that the corresponding page can edit. Direct operations keep their one-click semantics.
+            if (CorrectionPresetName(entry) != null || (entry.Descriptor.ParameterType != typeof(NoAlgorithmParameters) && IsProcessingEntry(entry)))
+                return new RelayCommand(_ => AnalysisWorkbenchTool.Open(imageContext, WorkbenchMode.Processing, compatibilityId),
+                    _ => CanExecuteDescriptor(entry.Descriptor) && (id != StandardAlgorithmIds.WhiteBalance || IsColorImage()));
+
+            string? specialized = UsesSpecializedAdapter(entry.Descriptor) ? compatibilityId : null;
+            Action execute = specialized switch
             {
-                (var algorithmId, "InvertImage") when algorithmId == StandardAlgorithmIds.Invert => new RelayCommand(_ => new InvertEditorTool(imageContext).Execute()),
-                (var algorithmId, "AutoLevelsAdjust") when algorithmId == StandardAlgorithmIds.AutoLevels => new RelayCommand(_ => new AutoLevelsAdjustEditorTool(imageContext).Execute()),
-                (var algorithmId, "WhiteBalance") when algorithmId == StandardAlgorithmIds.WhiteBalance => new RelayCommand(_ => ShowWindow(new WhiteBalanceWindow(imageContext)), _ => IsColorImage()),
-                (var algorithmId, "BasicAdjustment") when algorithmId == StandardAlgorithmIds.BasicAdjustment => new RelayCommand(_ => ShowWindow(new BasicAdjustmentWindow(imageContext))),
-                (var algorithmId, "Threshold") when algorithmId == StandardAlgorithmIds.Threshold => new RelayCommand(_ => ShowWindow(new ThresholdWindow(imageContext))),
-                (var algorithmId, "RemoveMoire") when algorithmId == StandardAlgorithmIds.RemoveMoire => new RelayCommand(_ => new RemoveMoireEditorTool(imageContext).Execute()),
-                (var algorithmId, "Sharpen") when algorithmId == StandardAlgorithmIds.Sharpen => new RelayCommand(_ => new SharpenEditorTool(imageContext).Execute()),
-                (var algorithmId, "GaussianBlur") when algorithmId == StandardAlgorithmIds.GaussianBlur => new RelayCommand(_ => ShowWindow(new GaussianBlurWindow(imageContext))),
-                (var algorithmId, "MedianBlur") when algorithmId == StandardAlgorithmIds.MedianBlur => new RelayCommand(_ => ShowWindow(new MedianBlurWindow(imageContext))),
-                (var algorithmId, "EdgeDetection") when algorithmId == StandardAlgorithmIds.Canny => new RelayCommand(_ => ShowWindow(new EdgeDetectionWindow(imageContext))),
-                (var algorithmId, "HistogramEqualization") when algorithmId == StandardAlgorithmIds.HistogramEqualization => new RelayCommand(_ => new HistogramEqualizationEditorTool(imageContext).Execute()),
-                (var algorithmId, "Erode") when algorithmId == StandardAlgorithmIds.Morphology => new RelayCommand(_ => ShowWindow(new MorphologyWindow(imageContext, 0))),
-                (var algorithmId, "Dilate") when algorithmId == StandardAlgorithmIds.Morphology => new RelayCommand(_ => ShowWindow(new MorphologyWindow(imageContext, 1))),
-                (var algorithmId, "MorphologyEx") when algorithmId == StandardAlgorithmIds.Morphology => new RelayCommand(_ => ShowWindow(new MorphologyWindow(imageContext, 2))),
-                (var algorithmId, "BilateralFilter") when algorithmId == StandardAlgorithmIds.Denoise => new RelayCommand(_ => ShowWindow(new FilterDenoiseWindow(imageContext, 0))),
-                (var algorithmId, "Blur") when algorithmId == StandardAlgorithmIds.Denoise => new RelayCommand(_ => ShowWindow(new FilterDenoiseWindow(imageContext, 1))),
-                (var algorithmId, "GeometricTransform") when algorithmId == StandardAlgorithmIds.GeometricTransform => new RelayCommand(_ => _ = new GeometricTransformEditorTool(imageContext).ExecuteAsync()),
-                (var algorithmId, "ImageRegistration") when algorithmId == StandardAlgorithmIds.ImageRegistration => new RelayCommand(_ => _ = new ImageRegistrationEditorTool(imageContext, _drawContext).ExecuteAsync()),
-                (var algorithmId, "LensDistortionCorrection") when algorithmId == StandardAlgorithmIds.LensDistortionCorrection => new RelayCommand(_ => _ = new LensDistortionCorrectionEditorTool(imageContext).ExecuteAsync()),
-                (var algorithmId, "ImagingCorrection") when algorithmId == StandardAlgorithmIds.ImagingCorrection => new RelayCommand(_ => _ = new ImagingCorrectionEditorTool(imageContext).ExecuteAsync()),
-                (var algorithmId, "FrequencySpectrum") when algorithmId == StandardAlgorithmIds.FrequencySpectrum => new RelayCommand(_ => _ = new FrequencySpectrumEditorTool(imageContext).ExecuteAsync()),
-                (var algorithmId, "MoireAnalysis") when algorithmId == StandardAlgorithmIds.MoireAnalysis => new RelayCommand(_ => _ = new MoireAnalysisEditorTool(imageContext).ExecuteAsync()),
-                _ => new RelayCommand(
-                    _ => _ = ExecuteCatalogDefaultAsync(entry.Descriptor),
-                    _ => CanExecuteDescriptor(entry.Descriptor)),
+                "InvertImage" when id == StandardAlgorithmIds.Invert => () => new InvertEditorTool(imageContext).Execute(),
+                "AutoLevelsAdjust" when id == StandardAlgorithmIds.AutoLevels => () => new AutoLevelsAdjustEditorTool(imageContext).Execute(),
+                "RemoveMoire" when id == StandardAlgorithmIds.RemoveMoire => () => new RemoveMoireEditorTool(imageContext).Execute(),
+                "Sharpen" when id == StandardAlgorithmIds.Sharpen => () => new SharpenEditorTool(imageContext).Execute(),
+                "HistogramEqualization" when id == StandardAlgorithmIds.HistogramEqualization => () => new HistogramEqualizationEditorTool(imageContext).Execute(),
+                "FrequencySpectrum" when id == StandardAlgorithmIds.FrequencySpectrum => () => _ = new FrequencySpectrumEditorTool(imageContext).ExecuteAsync(),
+                "MoireAnalysis" when id == StandardAlgorithmIds.MoireAnalysis => () => _ = new MoireAnalysisEditorTool(imageContext).ExecuteAsync(),
+                _ => () => _ = ExecuteCatalogDefaultAsync(entry.Descriptor),
             };
-            return new RelayCommand(
-                parameter => specialized.Execute(parameter),
-                parameter => CanExecuteDescriptor(entry.Descriptor) && specialized.CanExecute(parameter));
+            return new RelayCommand(_ => execute(), _ => CanExecuteDescriptor(entry.Descriptor));
         }
 
         private bool CanExecuteDescriptor(AlgorithmDescriptor descriptor)
@@ -241,13 +247,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
 
         private bool IsColorImage() => imageContext.Config.GetProperties<int>("Channel") > 1;
 
-        private static void ShowWindow(Window window)
-        {
-            window.Owner = Application.Current.GetActiveWindow();
-            window.ShowDialog();
-        }
-
-        internal async Task<AlgorithmResultStatus> ExecuteCatalogDefaultAsync(AlgorithmDescriptor descriptor)
+        private async Task ExecuteCatalogDefaultAsync(AlgorithmDescriptor descriptor)
         {
             try
             {
@@ -264,14 +264,14 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
                     };
                     editor.Submitted += (_, _) => submitted = true;
                     editor.ShowDialog();
-                    if (!submitted) return AlgorithmResultStatus.Cancelled;
+                    if (!submitted) return;
                 }
 
                 AlgorithmValidationResult validation = parameters.Validate();
                 if (!validation.IsValid)
                 {
                     MessageBox.Show(string.Join("; ", validation.Issues), descriptor.Name, MessageBoxButton.OK, MessageBoxImage.Warning);
-                    return AlgorithmResultStatus.Failed;
+                    return;
                 }
 
                 AlgorithmInvocation invocation = AlgorithmInvocation.Create(descriptor.Id, parameters);
@@ -285,14 +285,11 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms
                 {
                     MessageBox.Show(string.Join("; ", result.Failures), descriptor.Name, MessageBoxButton.OK, MessageBoxImage.Warning);
                 }
-                return result.Status;
             }
             catch (Exception exception)
             {
                 MessageBox.Show(exception.Message, descriptor.Name, MessageBoxButton.OK, MessageBoxImage.Error);
-                return AlgorithmResultStatus.Failed;
             }
         }
-
     }
 }

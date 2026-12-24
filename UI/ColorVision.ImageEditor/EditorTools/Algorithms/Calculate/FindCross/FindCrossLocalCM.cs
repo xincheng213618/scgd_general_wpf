@@ -4,13 +4,14 @@ using ColorVision.ImageEditor.Algorithms;
 using ColorVision.Common.MVVM;
 using ColorVision.Core;
 using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
+using ColorVision.ImageEditor.Tooling;
 using ColorVision.UI;
 using ColorVision.UI.Menus;
 using System;
 using System.Collections.Generic;
 using System.ComponentModel;
 using System.Linq;
-using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
@@ -128,42 +129,19 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindCross
         }
     }
 
-    internal static class FindCrossImageViewOptionsStore
-    {
-        private static readonly ConditionalWeakTable<ImageProcessingContext, FindCrossImageViewOptions> Options = new();
-
-        public static FindCrossImageViewOptions Get(ImageProcessingContext imageContext)
-        {
-            // Optical calibration remains local to the image view.
-            Options.TryGetValue(imageContext, out var previous);
-            var options = LocalAlgorithmPreferences.Current.Create<FindCrossImageViewOptions>(previous);
-            Options.AddOrUpdate(imageContext, options);
-            return options;
-        }
-    }
-
     internal static class FindCrossImageViewRunner
     {
-        public static void Run(ImageProcessingContext imageContext, DrawEditorContext drawContext, RoiRect requestedRoi, FindCrossImageViewOptions uiOptions)
-            => _ = RunAsync(imageContext, drawContext, requestedRoi, uiOptions);
-
         internal static async Task RunAsync(
             ImageProcessingContext imageContext,
             DrawEditorContext drawContext,
             RoiRect requestedRoi,
             FindCrossImageViewOptions uiOptions,
-            AnalysisWorkbenchReport? report = null)
+            AnalysisWorkbenchReport report)
         {
-            void Fail(string message, MessageBoxImage icon = MessageBoxImage.Warning)
-            {
-                if (report != null) report(message, true);
-                else MessageBox.Show(message, ColorVision.ImageEditor.Properties.Resources.Algorithm_FindCross, MessageBoxButton.OK, icon);
-            }
-
             FindCrossLocalOptions options = uiOptions.ToOptions();
             if (!options.TryValidate(out string validationError))
             {
-                Fail(validationError);
+                report(validationError, true);
                 return;
             }
 
@@ -175,7 +153,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindCross
             if (!TryNormalizeRoi(requestedRoi, lease.Image, out RoiRect roi))
             {
                 lease.Dispose();
-                Fail(LocalizedText.Get("所选 ROI 与当前图像没有有效交集。"));
+                report(LocalizedText.Get("所选 ROI 与当前图像没有有效交集。"), true);
                 return;
             }
 
@@ -198,26 +176,24 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindCross
 
                         if (!result.Success || result.Items.Count == 0)
                         {
-                            Fail(GetFailureMessage(result));
+                            report(GetFailureMessage(result), true);
                             return;
                         }
 
                         RenderResult(imageContext, drawContext, result);
-                        if (report != null)
-                        {
-                            var item = result.Items[0];
-                            var center = result.Diagnostics.CenterSubpixel ?? item.Center;
-                            report(BuildSummary(result), result.Diagnostics.Warnings.Count > 0, metrics:
-                            [
-                                new("CenterX", center.X, "px"), new("CenterY", center.Y, "px"),
-                                new("RotationAngle", item.RotationAngle, "°"), new("TiltX", item.TiltX, "°"), new("TiltY", item.TiltY, "°"),
-                                new("Confidence", result.Diagnostics.Confidence), new("PatternContrast", result.Diagnostics.PatternContrast),
-                                new("OrthogonalityError", result.Diagnostics.OrthogonalityError, "°")
-                            ]);
-                        }
+                        var item = result.Items[0];
+                        var center = result.Diagnostics.CenterSubpixel ?? item.Center;
+                        string summary = BuildSummary(result);
+                        report(summary, result.Diagnostics.Warnings.Count > 0, metrics:
+                        [
+                            new("CenterX", center.X, "px"), new("CenterY", center.Y, "px"),
+                            new("RotationAngle", item.RotationAngle, "°"), new("TiltX", item.TiltX, "°"), new("TiltY", item.TiltY, "°"),
+                            new("Confidence", result.Diagnostics.Confidence), new("PatternContrast", result.Diagnostics.PatternContrast),
+                            new("OrthogonalityError", result.Diagnostics.OrthogonalityError, "°")
+                        ]);
                         if (uiOptions.ShowResultDialog)
                         {
-                            MessageBox.Show(BuildSummary(result), LocalizedText.Get("本地 FindCross 结果"), MessageBoxButton.OK, MessageBoxImage.Information);
+                            MessageBox.Show(summary, LocalizedText.Get("本地 FindCross 结果"), MessageBoxButton.OK, MessageBoxImage.Information);
                         }
                     });
                 }
@@ -228,7 +204,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindCross
                         if (!imageContext.IsCurrentImageRevision(revision) ||
                             !AlgorithmResultOverlay.IsCurrentRequest(drawContext, AlgorithmResultOverlay.FindCrossTag, requestId)) return;
 
-                        Fail(LocalizedText.Format($"本地 FindCross 计算异常：{ex.Message}"), MessageBoxImage.Error);
+                        report(LocalizedText.Format($"本地 FindCross 计算异常：{ex.Message}"), true);
                     });
                 }
             });
@@ -444,109 +420,38 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.FindCross
 
     public sealed class DVCMFindCrossLocal : IDVContextMenu
     {
-        public AlgorithmInteractiveGroupPresentation AnalysisGroup => AlgorithmMenuGroups.Localization;
-
         private readonly ImageProcessingContext _imageContext;
-        private readonly DrawEditorContext _drawContext;
-        private readonly ImageViewConfig _config;
 
-        public DVCMFindCrossLocal(
-            ImageProcessingContext imageContext,
-            DrawEditorContext drawContext,
-            ImageViewConfig config)
-        {
-            _imageContext = imageContext;
-            _drawContext = drawContext;
-            _config = config;
-        }
+        public DVCMFindCrossLocal(ImageProcessingContext imageContext, DrawEditorContext drawContext, ImageViewConfig config)
+            => _imageContext = imageContext;
 
+        public AlgorithmInteractiveGroupPresentation AnalysisGroup => AlgorithmMenuGroups.Localization;
         public Type ContextType => typeof(IRectangle);
 
         public IEnumerable<MenuItem> GetContextMenuItems(object obj)
         {
-            if (obj is not IRectangle rectangle || !TryGetRoi(rectangle, out RoiRect roi))
-            {
-                return Array.Empty<MenuItem>();
-            }
-
-            MenuItem menuItem = new() { Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindCross + "..." };
-            menuItem.Click += (_, _) => ShowOptionsAndRun(roi);
-            return new[] { menuItem };
-        }
-
-        private bool TryGetRoi(IRectangle rectangle, out RoiRect roi)
-        {
-            roi = new RoiRect();
-            using ImageFrameLease? lease = _imageContext.AcquireImageFrame();
-            if (lease == null) return false;
-
-            double dipToPixelX = LuminousAreaDetector.GetDipToPixelScale(
-                _config.GetProperties<double>(ImageViewPropertyKeys.DpiX));
-            double dipToPixelY = LuminousAreaDetector.GetDipToPixelScale(
-                _config.GetProperties<double>(ImageViewPropertyKeys.DpiY));
-            double left = rectangle.Rect.Left * dipToPixelX;
-            double top = rectangle.Rect.Top * dipToPixelY;
-            double right = rectangle.Rect.Right * dipToPixelX;
-            double bottom = rectangle.Rect.Bottom * dipToPixelY;
-            RoiRect requested = new(
-                (int)Math.Floor(left),
-                (int)Math.Floor(top),
-                (int)Math.Ceiling(right) - (int)Math.Floor(left),
-                (int)Math.Ceiling(bottom) - (int)Math.Floor(top));
-            return FindCrossImageViewRunner.TryNormalizeRoi(requested, lease.Image, out roi);
-        }
-
-        private void ShowOptionsAndRun(RoiRect roi)
-        {
-            var options = FindCrossImageViewOptionsStore.Get(_imageContext);
-            PropertyEditorWindow window = new(options, PropertyEditorEditMode.Transactional)
-            {
-                Title = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindCross,
-                Owner = Application.Current.GetActiveWindow(),
-                WindowStartupLocation = WindowStartupLocation.CenterOwner
-            };
-            window.Submitted += (_, _) => FindCrossImageViewRunner.Run(_imageContext, _drawContext, roi, options);
-            window.ShowDialog();
+            if (!WorkbenchRegion.TryRectangle(_imageContext, obj, out var bounds, out var scope)) return [];
+            return [WorkbenchRegion.RectangleItem(_imageContext, CMFindCrossLocal.ActionId, Properties.Resources.Algorithm_FindCross + "...", bounds, scope)];
         }
     }
 
     public sealed class CMFindCrossLocal : IIEditorToolContextMenu
     {
+        internal const string ActionId = "FindCrossLocal";
         private readonly ImageProcessingContext _imageContext;
-        private readonly DrawEditorContext _drawContext;
 
-        public CMFindCrossLocal(ImageProcessingContext imageContext, DrawEditorContext drawContext)
-        {
-            _imageContext = imageContext;
-            _drawContext = drawContext;
-        }
+        public CMFindCrossLocal(ImageProcessingContext imageContext, DrawEditorContext drawContext) => _imageContext = imageContext;
 
-        public List<MenuItemMetadata> GetContextMenuItems()
-        {
-            RelayCommand command = new(_ =>
+        public List<MenuItemMetadata> GetContextMenuItems() =>
+        [
+            new()
             {
-                var options = FindCrossImageViewOptionsStore.Get(_imageContext);
-                PropertyEditorWindow window = new(options, PropertyEditorEditMode.Transactional)
-                {
-                    Title = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindCross,
-                    Owner = Application.Current.GetActiveWindow(),
-                    WindowStartupLocation = WindowStartupLocation.CenterOwner
-                };
-                window.Submitted += (_, _) => FindCrossImageViewRunner.Run(_imageContext, _drawContext, new RoiRect(), options);
-                window.ShowDialog();
-            });
-
-            return new List<MenuItemMetadata>
-            {
-                new()
-                {
-                    OwnerGuid = AlgorithmMenuGroups.Localization.Id,
-                    GuidId = "FindCrossLocal",
-                    Order = 1,
-                    Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_FindCross + "...",
-                    Command = command
-                }
-            };
-        }
+                OwnerGuid = AlgorithmMenuGroups.Localization.Id,
+                GuidId = ActionId,
+                Order = 1,
+                Header = Properties.Resources.Algorithm_FindCross + "...",
+                Command = new RelayCommand(_ => AnalysisWorkbenchTool.Open(_imageContext, WorkbenchMode.Analysis, ActionId))
+            }
+        ];
     }
 }

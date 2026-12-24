@@ -4,6 +4,8 @@ using ColorVision.ImageEditor.Algorithms;
 using ColorVision.Common.MVVM;
 using ColorVision.Core;
 using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
+using ColorVision.ImageEditor.Tooling;
 using ColorVision.UI;
 using ColorVision.UI.Menus;
 using System;
@@ -18,36 +20,14 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GridDistortio
 {
     internal static class GridDistortionImageViewRunner
     {
-        public static void ShowOptions(ImageProcessingContext imageContext, DrawEditorContext drawContext, RoiRect roi)
-        {
-            // Opening a new request also invalidates an older in-flight result, including when cancelled.
-            AlgorithmResultOverlay.InvalidateRequest(drawContext, AlgorithmResultOverlay.GridDistortionTag);
-            AlgorithmResultOverlay.ClearTagged(drawContext, AlgorithmResultOverlay.GridDistortionTag);
-            var options = LocalAlgorithmPreferences.Current.Create<GridDistortionOptions>();
-            PropertyEditorWindow window = new(options, PropertyEditorEditMode.Transactional)
-            {
-                Title = ColorVision.ImageEditor.Properties.Resources.Algorithm_GridDistortion,
-                Owner = Application.Current.GetActiveWindow(),
-                WindowStartupLocation = WindowStartupLocation.CenterOwner
-            };
-            window.Submitted += (_, _) => _ = RunAsync(imageContext, drawContext, roi, options);
-            window.ShowDialog();
-        }
-
         internal static async Task RunAsync(ImageProcessingContext imageContext, DrawEditorContext drawContext, RoiRect roi,
-            GridDistortionOptions options, AnalysisWorkbenchReport? report = null)
+            GridDistortionOptions options, AnalysisWorkbenchReport report)
         {
-            void ShowFailure(string message, string title)
-            {
-                if (report != null) report(message, true, null);
-                else MessageBox.Show(message, title, MessageBoxButton.OK, MessageBoxImage.Warning);
-            }
-
             long request = AlgorithmResultOverlay.BeginRequest(drawContext, AlgorithmResultOverlay.GridDistortionTag);
             AlgorithmResultOverlay.ClearTagged(drawContext, AlgorithmResultOverlay.GridDistortionTag);
             if (!options.TryValidate(out string error))
             {
-                ShowFailure(error, LocalizedText.Get("点阵畸变参数无效"));
+                report(error, true);
                 return;
             }
             GridDistortionOptions snapshot = new()
@@ -59,7 +39,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GridDistortio
             ImageFrameLease? lease = imageContext.AcquireImageFrame();
             if (lease == null)
             {
-                ShowFailure(LocalizedText.Get("请先打开待分析图像。"), LocalizedText.Get("点阵畸变"));
+                report(LocalizedText.Get("请先打开待分析图像。"), true);
                 return;
             }
             LocalAlgorithmPreferences.Current.Commit(snapshot);
@@ -92,11 +72,7 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GridDistortio
                     var metrics = analysis == null ? null : CollectMetrics(analysis);
                     var csv = metrics == null ? null : new WorkbenchCsv("GridDistortionV2", imageContext.Config.FilePath, DateTime.Now, metrics);
                     void ShowDetails() => new GridDistortionResultWindow(result, analysis, csv) { Owner = Application.Current.GetActiveWindow() }.Show();
-                    if (report == null) ShowDetails();
-                    else
-                    {
-                        report(BuildWorkbenchSummary(result, analysis), !result.Success || result.Warnings.Count > 0, ShowDetails, metrics);
-                    }
+                    report(BuildWorkbenchSummary(result, analysis), !result.Success || result.Warnings.Count > 0, ShowDetails, metrics);
                 });
             });
         }
@@ -173,45 +149,38 @@ namespace ColorVision.ImageEditor.EditorTools.Algorithms.Calculate.GridDistortio
 
     public sealed class CMGridDistortion : IIEditorToolContextMenu
     {
+        internal const string ActionId = "GridDistortionV2";
         private readonly ImageProcessingContext _imageContext;
-        private readonly DrawEditorContext _drawContext;
-        public CMGridDistortion(ImageProcessingContext imageContext, DrawEditorContext drawContext)
-        { _imageContext = imageContext; _drawContext = drawContext; }
 
-        public List<MenuItemMetadata> GetContextMenuItems() => new()
-        {
+        public CMGridDistortion(ImageProcessingContext imageContext, DrawEditorContext drawContext) => _imageContext = imageContext;
+
+        public List<MenuItemMetadata> GetContextMenuItems() =>
+        [
             new()
             {
-                OwnerGuid = AlgorithmMenuGroups.FieldGeometry.Id, GuidId = "GridDistortionV2", Order = 2, Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_GridDistortion + "...",
-                Command = new RelayCommand(_ => GridDistortionImageViewRunner.ShowOptions(_imageContext, _drawContext, new RoiRect()))
+                OwnerGuid = AlgorithmMenuGroups.FieldGeometry.Id,
+                GuidId = ActionId,
+                Order = 2,
+                Header = Properties.Resources.Algorithm_GridDistortion + "...",
+                Command = new RelayCommand(_ => AnalysisWorkbenchTool.Open(_imageContext, WorkbenchMode.Analysis, ActionId))
             }
-        };
+        ];
     }
 
     public sealed class DVCMGridDistortion : IDVContextMenu
     {
-        public AlgorithmInteractiveGroupPresentation AnalysisGroup => AlgorithmMenuGroups.FieldGeometry;
-
         private readonly ImageProcessingContext _imageContext;
-        private readonly DrawEditorContext _drawContext;
-        private readonly ImageViewConfig _config;
+
         public DVCMGridDistortion(ImageProcessingContext imageContext, DrawEditorContext drawContext, ImageViewConfig config)
-        { _imageContext = imageContext; _drawContext = drawContext; _config = config; }
+            => _imageContext = imageContext;
+
+        public AlgorithmInteractiveGroupPresentation AnalysisGroup => AlgorithmMenuGroups.FieldGeometry;
         public Type ContextType => typeof(IRectangle);
 
         public IEnumerable<MenuItem> GetContextMenuItems(object obj)
         {
-            if (obj is not IRectangle rectangle) return Array.Empty<MenuItem>();
-            double scaleX = LuminousAreaDetector.GetDipToPixelScale(_config.GetProperties<double>(ImageViewPropertyKeys.DpiX));
-            double scaleY = LuminousAreaDetector.GetDipToPixelScale(_config.GetProperties<double>(ImageViewPropertyKeys.DpiY));
-            double left = Math.Floor(rectangle.Rect.Left * scaleX), top = Math.Floor(rectangle.Rect.Top * scaleY);
-            double right = Math.Ceiling(rectangle.Rect.Right * scaleX), bottom = Math.Ceiling(rectangle.Rect.Bottom * scaleY);
-            if (!double.IsFinite(left) || !double.IsFinite(top) || !double.IsFinite(right) || !double.IsFinite(bottom) ||
-                left < 0 || top < 0 || right > int.MaxValue || bottom > int.MaxValue || right <= left || bottom <= top) return Array.Empty<MenuItem>();
-            RoiRect roi = new((int)left, (int)top, (int)(right - left), (int)(bottom - top));
-            MenuItem item = new() { Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_GridDistortion + "..." };
-            item.Click += (_, _) => GridDistortionImageViewRunner.ShowOptions(_imageContext, _drawContext, roi);
-            return new[] { item };
+            if (!WorkbenchRegion.TryRectangle(_imageContext, obj, out var bounds, out var scope, requireContained: true)) return [];
+            return [WorkbenchRegion.RectangleItem(_imageContext, CMGridDistortion.ActionId, Properties.Resources.Algorithm_GridDistortion + "...", bounds, scope)];
         }
     }
 }
