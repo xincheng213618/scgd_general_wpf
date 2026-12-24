@@ -36,7 +36,10 @@ namespace ColorVision.Engine.Services
         {
             InitializeComponent();
             PropertyEditorHelper.ConfigureCommandCards(DeviceContent, (Style)DeviceContent.FindResource("DeviceActionCard"),
-                nameof(ServiceObjectBase.DeleteCommand), nameof(DeviceSpectrum.OpenPhysicalSpectrumManagerCommand));
+                nameof(ServiceObjectBase.DeleteCommand), nameof(DeviceSpectrum.OpenPhysicalSpectrumManagerCommand),
+                nameof(DeviceSpectrum.ApplyCalibrationGroupCommand), nameof(DeviceSpectrum.GetSpectrSerialNumberCommand),
+                nameof(DeviceSpectrum.SelfAdaptionInitDarkCommand), nameof(DeviceSpectrum.SelfAdaptionInitDarkSettingCommand),
+                nameof(DeviceSpectrum.EmissionSP100SettingCommand));
             this.ApplyCaption();
         }
 
