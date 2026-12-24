@@ -635,7 +635,7 @@ namespace ColorVision.Engine.Services
             PropertyCommand = new RelayCommand(parameter =>
             {
                 Window? owner = ResolveCommandWindow(parameter) ?? Application.Current.GetActiveWindow();
-                new DevicePropertyWindow(Name, Code, GetDeviceInfo(), DeleteCommand)
+                new DevicePropertyWindow(this)
                 {
                     Owner = owner,
                     WindowStartupLocation = owner == null ? WindowStartupLocation.CenterScreen : WindowStartupLocation.CenterOwner

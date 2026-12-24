@@ -192,23 +192,27 @@
             </Border>
             <GridSplitter Grid.Column="1" Width="8" HorizontalAlignment="Stretch" Background="Transparent"/>
             <Border Grid.Column="2" Style="{StaticResource PaneBorder}" Padding="10">
+                <Border.Resources>
+                    <ResourceDictionary Source="DeviceDetails.xaml"/>
+                </Border.Resources>
                 <Grid>
                     <Grid.RowDefinitions>
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="*"/>
                     </Grid.RowDefinitions>
-                    <Grid x:Name="DetailHeader" Margin="2,0,2,8">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="*"/>
-                            <ColumnDefinition Width="Auto"/>
-                        </Grid.ColumnDefinitions>
-                        <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontSize="16" FontWeight="SemiBold"
-                                   Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
-                        <TextBlock x:Name="DetailSubtitle" Grid.Column="1" FontSize="12" Margin="10,0,0,0" MaxWidth="170"
-                                   Opacity="0.65" Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center"
-                                   TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
-                    </Grid>
-                    <Grid x:Name="StackPanelShow" Grid.Row="1"/>
+                    <DockPanel x:Name="DetailHeader" Margin="2,0,2,8" Visibility="Collapsed">
+                        <ContentControl DockPanel.Dock="Right" Margin="12,0,0,0" VerticalAlignment="Center"
+                                        Content="{Binding}" ContentTemplate="{StaticResource DeviceHeaderActions}"/>
+                        <WrapPanel VerticalAlignment="Center">
+                            <TextBlock Text="{Binding Name}" ToolTip="{Binding Name}" FontSize="16" FontWeight="SemiBold" Margin="0,0,10,0"
+                                       Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"/>
+                            <TextBlock x:Name="DetailSubtitle" FontSize="12" Opacity="0.65"
+                                       Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center"
+                                       TextTrimming="CharacterEllipsis" ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+                        </WrapPanel>
+                    </DockPanel>
+                    <ContentControl x:Name="DeviceContent" Grid.Row="1"
+                                    HorizontalContentAlignment="Stretch" VerticalContentAlignment="Stretch"/>
                 </Grid>
             </Border>
         </Grid>

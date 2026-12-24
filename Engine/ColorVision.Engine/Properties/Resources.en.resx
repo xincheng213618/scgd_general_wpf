@@ -405,7 +405,7 @@
 
 
   <data name="ManagePhysicalCamera" xml:space="preserve">
-    <value>Managing Physical Cameras</value>
+    <value>Manage physical cameras</value>
   </data>
 
   <data name="OpenFile" xml:space="preserve">
@@ -2342,7 +2342,7 @@ Please close camera or other programs using this serial port, or check device co
   </data>
 
   <data name="TitleEditCameraConfig" xml:space="preserve">
-    <value>TitleEditCameraConfig</value>
+    <value>Edit camera configuration</value>
   </data>
   <data name="TitleSearchCameraType" xml:space="preserve">
     <value>TitleSearchCameraType</value>
@@ -7075,6 +7075,16 @@ Continue investigating with the original error below.</value></data>
     <value>The settings or camera source have changed. Reopen the parameter window.</value>
   </data>
   <data name="DeviceDataPathInvalid" xml:space="preserve"><value>Enter a valid full path, such as D:\CVTest.</value></data>
+  <data name="本地光谱仪管理" xml:space="preserve"><value>Local spectrometer</value></data>
+  <data name="CommandEditPhysicalCameraHint" xml:space="preserve"><value>Adjust settings for the linked physical camera</value></data>
+  <data name="CommandLocalSmuHint" xml:space="preserve"><value>Connect to a local SMU and view measurement results</value></data>
+  <data name="CommandLocalSpectrumHint" xml:space="preserve"><value>Connect to a local spectrometer and capture spectra</value></data>
+  <data name="DeviceCardLinkedCamera" xml:space="preserve"><value>Linked camera</value></data>
+  <data name="DeviceCardCameraParameters" xml:space="preserve"><value>Camera settings</value></data>
+  <data name="DeviceCardCameraParametersHint" xml:space="preserve"><value>Mode, bit depth and channels</value></data>
+  <data name="DeviceCardCache" xml:space="preserve"><value>Local cache</value></data>
+  <data name="DeviceCardCacheHint" xml:space="preserve"><value>View and clear cache</value></data>
+  <data name="DeviceCardCalibrationHint" xml:space="preserve"><value>Single-point or RGBW calibration</value></data>
   <data name="DeviceDataPathConfigure" xml:space="preserve"><value>Configure Path</value></data>
   <data name="WorkstationSourceLocal" xml:space="preserve"><value>Local SQLite</value></data>
   <data name="WorkstationSourceActive" xml:space="preserve"><value>Current source: {0}</value></data>

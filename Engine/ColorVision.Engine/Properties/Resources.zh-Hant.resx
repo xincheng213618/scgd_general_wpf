@@ -8024,6 +8024,16 @@
     <value>設定或相機來源已更新，請重新開啟參數視窗。</value>
   </data>
   <data name="DeviceDataPathInvalid" xml:space="preserve"><value>請輸入有效的完整路徑，例如 D:\CVTest。</value></data>
+  <data name="本地光谱仪管理" xml:space="preserve"><value>本機光譜儀管理</value></data>
+  <data name="CommandEditPhysicalCameraHint" xml:space="preserve"><value>調整目前裝置關聯的實體相機參數</value></data>
+  <data name="CommandLocalSmuHint" xml:space="preserve"><value>連線到本機源表並檢視量測結果</value></data>
+  <data name="CommandLocalSpectrumHint" xml:space="preserve"><value>連線到本機光譜儀並擷取光譜</value></data>
+  <data name="DeviceCardLinkedCamera" xml:space="preserve"><value>關聯相機</value></data>
+  <data name="DeviceCardCameraParameters" xml:space="preserve"><value>相機參數</value></data>
+  <data name="DeviceCardCameraParametersHint" xml:space="preserve"><value>模式、位元深度與通道</value></data>
+  <data name="DeviceCardCache" xml:space="preserve"><value>本機快取</value></data>
+  <data name="DeviceCardCacheHint" xml:space="preserve"><value>檢視和釋放快取</value></data>
+  <data name="DeviceCardCalibrationHint" xml:space="preserve"><value>單點或 RGBW 校正</value></data>
   <data name="DeviceDataPathConfigure" xml:space="preserve"><value>設定路徑</value></data>
   <data name="WorkstationSourceLocal" xml:space="preserve"><value>本機 SQLite</value></data>
   <data name="WorkstationSourceActive" xml:space="preserve"><value>本次設定來源：{0}</value></data>

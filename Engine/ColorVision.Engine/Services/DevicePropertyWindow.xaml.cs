@@ -1,22 +1,23 @@
 using ColorVision.Themes;
 using ColorVision.UI;
+using System;
 using System.Windows;
-using System.Windows.Controls;
-using System.Windows.Input;
 
 namespace ColorVision.Engine.Services
 {
     public partial class DevicePropertyWindow : Window
     {
-        internal DevicePropertyWindow(string? name, string? code, UserControl content, ICommand deleteCommand)
+        internal DevicePropertyWindow(DeviceService device)
         {
             InitializeComponent();
-            DeviceTitle.Text = string.IsNullOrWhiteSpace(name) ? Properties.Resources.Property : name;
-            DeviceCode.Text = code ?? string.Empty;
-            DeviceCode.Visibility = string.IsNullOrWhiteSpace(code) ? Visibility.Collapsed : Visibility.Visible;
-            DeleteButton.Command = deleteCommand;
-            PropertyEditorHelper.ConfigureCommandPanel(DeviceContent, nameof(ServiceObjectBase.DeleteCommand), dense: true);
-            DeviceContent.Content = content;
+            MaxWidth = Math.Min(720, SystemParameters.WorkArea.Width * 0.9);
+            MaxHeight = SystemParameters.WorkArea.Height * 0.9;
+            DeviceTitle.Text = string.IsNullOrWhiteSpace(device.Name) ? Properties.Resources.Property : device.Name;
+            DeviceCode.Text = device.Code ?? string.Empty;
+            DeviceCode.Visibility = string.IsNullOrWhiteSpace(device.Code) ? Visibility.Collapsed : Visibility.Visible;
+            DeviceActions.Content = device;
+            PropertyEditorHelper.ConfigureCommandCards(DeviceContent, (Style)FindResource("DeviceActionCard"), nameof(ServiceObjectBase.DeleteCommand));
+            DeviceContent.Content = device.GetDeviceInfo();
             this.ApplyCaption();
         }
     }

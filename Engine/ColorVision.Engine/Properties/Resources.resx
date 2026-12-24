@@ -4615,6 +4615,16 @@
     <value>配置或相机来源已更新，请重新打开参数窗口。</value>
   </data>
   <data name="DeviceDataPathInvalid" xml:space="preserve"><value>请输入有效的完整路径，例如 D:\CVTest。</value></data>
+  <data name="本地光谱仪管理" xml:space="preserve"><value>本地光谱仪管理</value></data>
+  <data name="CommandEditPhysicalCameraHint" xml:space="preserve"><value>调整当前设备关联的物理相机参数</value></data>
+  <data name="CommandLocalSmuHint" xml:space="preserve"><value>连接本机源表并查看测量结果</value></data>
+  <data name="CommandLocalSpectrumHint" xml:space="preserve"><value>连接本机光谱仪并采集光谱</value></data>
+  <data name="DeviceCardLinkedCamera" xml:space="preserve"><value>关联相机</value></data>
+  <data name="DeviceCardCameraParameters" xml:space="preserve"><value>相机参数</value></data>
+  <data name="DeviceCardCameraParametersHint" xml:space="preserve"><value>模式、位深与通道</value></data>
+  <data name="DeviceCardCache" xml:space="preserve"><value>本地缓存</value></data>
+  <data name="DeviceCardCacheHint" xml:space="preserve"><value>查看和释放缓存</value></data>
+  <data name="DeviceCardCalibrationHint" xml:space="preserve"><value>单点或 RGBW 校正</value></data>
   <data name="DeviceDataPathConfigure" xml:space="preserve"><value>配置路径</value></data>
   <data name="WorkstationSourceLocal" xml:space="preserve"><value>本地 SQLite</value></data>
   <data name="WorkstationSourceActive" xml:space="preserve"><value>本次配置来源：{0}</value></data>

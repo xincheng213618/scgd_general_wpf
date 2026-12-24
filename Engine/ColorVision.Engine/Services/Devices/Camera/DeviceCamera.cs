@@ -270,6 +270,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
         [CommandDisplay("TitleEditCameraConfig", CategoryOrder = 0)]
         [Category("DeviceConnection")]
+        [Description("CommandEditPhysicalCameraHint")]
         public RelayCommand EditPhyCameraConfigCommand { get; set; }
 
         [RequiresPermission(PermissionMode.Administrator, ActionId = "physical-camera.manage")]

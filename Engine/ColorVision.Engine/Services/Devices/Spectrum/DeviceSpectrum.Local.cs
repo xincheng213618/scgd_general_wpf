@@ -41,6 +41,7 @@ public partial class DeviceSpectrum : ILocalAutoConnect
     }
 
     [CommandDisplay("本地光谱仪管理", Order = -2, CategoryOrder = 0), Category("DeviceConnection")]
+    [Description("CommandLocalSpectrumHint")]
     public RelayCommand OpenLocalSpectrumManagerCommand { get; private set; } = null!;
 
     [Browsable(false)]

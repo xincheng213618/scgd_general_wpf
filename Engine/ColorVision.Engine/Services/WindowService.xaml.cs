@@ -35,7 +35,8 @@ namespace ColorVision.Engine.Services
         public WindowService()
         {
             InitializeComponent();
-            PropertyEditorHelper.ConfigureCommandPanel(StackPanelShow, nameof(DeviceSpectrum.OpenPhysicalSpectrumManagerCommand), dense: true);
+            PropertyEditorHelper.ConfigureCommandCards(DeviceContent, (Style)DeviceContent.FindResource("DeviceActionCard"),
+                nameof(ServiceObjectBase.DeleteCommand), nameof(DeviceSpectrum.OpenPhysicalSpectrumManagerCommand));
             this.ApplyCaption();
         }
 
@@ -59,15 +60,11 @@ namespace ColorVision.Engine.Services
         private void DevicesList_SelectionChanged(object sender, SelectionChangedEventArgs e)
         {
             var device = DevicesList.SelectedItem as DeviceService;
-            StackPanelShow.Children.Clear();
             DetailHeader.DataContext = device;
             DetailHeader.Visibility = device == null ? Visibility.Collapsed : Visibility.Visible;
             DetailSubtitle.Text = device?.Code ?? string.Empty;
             DetailSubtitle.Visibility = string.IsNullOrEmpty(DetailSubtitle.Text) ? Visibility.Collapsed : Visibility.Visible;
-            if (device != null)
-            {
-                StackPanelShow.Children.Add(device.GetDeviceInfo());
-            }
+            DeviceContent.Content = device?.GetDeviceInfo();
         }
 
         private void ConfigureDataPath_Click(object sender, RoutedEventArgs e)

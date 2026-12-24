@@ -35,6 +35,7 @@ public partial class DeviceSMU : ILocalAutoConnect
     private LocalSmuWindow? localWindow;
     internal event Action<LocalSmuCapture>? LocalResultAvailable;
     [CommandDisplay("本地源表", Order = -2, CategoryOrder = 0), Category("DeviceConnection")]
+    [Description("CommandLocalSmuHint")]
     public RelayCommand OpenLocalSmuManagerCommand { get; private set; } = null!;
     public string LocalDeviceIdentity
     {
