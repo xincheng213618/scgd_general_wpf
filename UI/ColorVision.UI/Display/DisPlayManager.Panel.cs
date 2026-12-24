@@ -55,8 +55,6 @@ namespace ColorVision.UI
                 return;
             }
 
-            ViewHelper.FindVisualChild<DisplayPinButton>(card)?.SetCurrentValue(ToggleButton.IsCheckedProperty, IsPinned(control));
-
             int currentIndex = panel.Children.IndexOf(card);
             int targetIndex = GetControlsInGroup(GetGroupKey(control)).OfType<UserControl>().ToList().IndexOf(card);
             if (currentIndex == targetIndex)

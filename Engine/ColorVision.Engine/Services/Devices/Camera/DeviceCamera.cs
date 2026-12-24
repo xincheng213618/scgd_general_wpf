@@ -115,19 +115,11 @@ namespace ColorVision.Engine.Services.Devices.Camera
             OpenCameraLogCommand = new RelayCommand(a => OpenCameraLog());
             ReleaseLocalCalibrationCacheCommand = new RelayCommand(_ => LocalCalibrationCacheManagerWindow.OpenWindow());
 
-            this.ContextMenu.Items.Add(new MenuItem
-            {
-                Header = "Log",
-                Command = new RelayCommand(_ => FlowEngineManager.GetInstance().WindowsServiceX64.OpenLog())
-            });
-            this.ContextMenu.Items.Add(new MenuItem() { Header = "CameraLog", Command = OpenCameraLogCommand });
-
-
-            MenuItem menuItem = new MenuItem() { Header = "Local" };
-            menuItem.Click += (s, e) => OpenLocalCameraWindow();
-
-            ContextMenu.Items.Add(menuItem);
-            ContextMenu.Items.Add(new MenuItem() { Header = LocalizedText.Get("本地缓存管理"), Command = ReleaseLocalCalibrationCacheCommand });
+            ContextMenu.Items.Add(new Separator());
+            AddMenuAction(LocalizedText.Get("运行日志"), "\uE9F9", new RelayCommand(_ => FlowEngineManager.GetInstance().WindowsServiceX64.OpenLog()));
+            AddMenuAction(Properties.Resources.CameraLog, "\uE8A5", OpenCameraLogCommand);
+            AddMenuAction(Properties.Resources.LocalCamera, "\uE722", new RelayCommand(_ => OpenLocalCameraWindow()));
+            AddMenuAction(LocalizedText.Get("本地缓存管理"), "\uEDA2", ReleaseLocalCalibrationCacheCommand);
 
         }
 

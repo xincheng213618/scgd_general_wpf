@@ -58,7 +58,7 @@ public partial class DeviceSMU : ILocalAutoConnect
     private void InitializeLocalSmu()
     {
         OpenLocalSmuManagerCommand = new RelayCommand(_ => OpenLocalSmuWindow());
-        ContextMenu.Items.Add(new System.Windows.Controls.MenuItem { Header = "本地源表", Command = OpenLocalSmuManagerCommand });
+        AddMenuAction(EngineLocalization.Get("本地源表"), "\uE9D9", OpenLocalSmuManagerCommand);
         SmuBackend = new SmuBackendState(DisplayConfig.UseLocalSmu);
         SmuBackend.Changed += RefreshSmuBackendStatus;
         LocalSession.StatusChanged += LocalSmuStatusChanged;

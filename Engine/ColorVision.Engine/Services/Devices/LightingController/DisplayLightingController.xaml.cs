@@ -25,8 +25,6 @@ namespace ColorVision.Engine.Services.Devices.LightingController
 
         private void UserControl_Initialized(object sender, EventArgs e)
         {
-            ContextMenu = new ContextMenu();
-            ContextMenu.Items.Add(new MenuItem { Header = Properties.Resources.Property, Command = Device.PropertyCommand });
             ApplyDeviceStatus(DService.DeviceStatus);
             DService.DeviceStatusChanged += DService_DeviceStatusChanged;
             this.ApplyChangedSelectedColor(DisPlayBorder);

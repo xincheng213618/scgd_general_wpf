@@ -23,6 +23,7 @@ using System.Runtime.CompilerServices;
 using System.Threading;
 using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media;
 
 namespace ColorVision.Engine.Services
 {
@@ -301,9 +302,7 @@ namespace ColorVision.Engine.Services
         [CommandDisplayAttribute("Copy", Order = -10), BrowsableAttribute(false)]
         public RelayCommand CopyCommand { get; set; }
 
-        [CommandDisplayAttribute("RestartService",Order =-2, CategoryOrder = 4), Browsable(false)]
-        [Category("MaintenanceDiagnostics")]
-        [Description("CommandRestartHint")]
+        [Browsable(false)]
         public RelayCommand RefreshCommand { get; set; }
 
         [CommandDisplayAttribute("ModifyConfiguration",Order =-3, CategoryOrder = 0)]
@@ -650,13 +649,22 @@ namespace ColorVision.Engine.Services
             RefreshCommand = new RelayCommand(_ => TryConfigurationAction(Application.Current.GetActiveWindow(), Save));
             SaveCommand = RefreshCommand;
 
-            ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.RestartService, Command = RefreshCommand });
-            ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.Property, Command = PropertyCommand });
+            AddMenuAction(Properties.Resources.Property, "\uE713", PropertyCommand);
 
             Config = ServiceObjectBaseExtensions.TryDeserializeConfig<T>(SysResourceModel.Value);
 
             Config.Code = SysResourceModel.Code ?? string.Empty;
             Config.Name = SysResourceModel.Name ?? string.Empty;
+        }
+
+        private protected void AddMenuAction(string header, string glyph, RelayCommand command)
+        {
+            ContextMenu.Items.Add(new MenuItem
+            {
+                Header = header,
+                Icon = new TextBlock { Text = glyph, FontFamily = new FontFamily("Segoe Fluent Icons, Segoe MDL2 Assets") },
+                Command = command
+            });
         }
 
         public event EventHandler ConfigChanged;

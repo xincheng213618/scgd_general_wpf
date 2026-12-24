@@ -5,20 +5,10 @@
                 Focusable="False">
     <ContentControl.Template>
         <ControlTemplate TargetType="ContentControl">
-            <Grid>
-                <Grid.ColumnDefinitions>
-                    <ColumnDefinition Width="Auto"/>
-                    <ColumnDefinition Width="Auto"/>
-                </Grid.ColumnDefinitions>
-                <display:DisplayPinButton x:Name="PinButton"/>
-                <ContentPresenter x:Name="PropertyAction" Grid.Column="1"/>
-            </Grid>
-            <ControlTemplate.Triggers>
-                <Trigger SourceName="PinButton" Property="IsChecked" Value="True">
-                    <Setter TargetName="PinButton" Property="Grid.Column" Value="1"/>
-                    <Setter TargetName="PropertyAction" Property="Grid.Column" Value="0"/>
-                </Trigger>
-            </ControlTemplate.Triggers>
+            <StackPanel Orientation="Horizontal">
+                <display:DisplayPinButton/>
+                <ContentPresenter/>
+            </StackPanel>
         </ControlTemplate>
     </ContentControl.Template>
 </ContentControl>

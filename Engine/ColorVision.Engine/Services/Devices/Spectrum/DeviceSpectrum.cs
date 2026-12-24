@@ -387,9 +387,10 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             OpenSpectrumCorrectionCommand = new RelayCommand(async _ => await OpenSpectrumCorrectionAsync());
 
             OpenSpectrumLogCommand = new RelayCommand(a => OpenSpectrumLog());
-            ContextMenu.Items.Add(new MenuItem() { Header = LocalizedText.Get("本地光谱仪"), Command = OpenLocalSpectrumManagerCommand });
-            ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.SpectrumLog, Command = OpenSpectrumLogCommand });
-            ContextMenu.Items.Add(new MenuItem() { Header = Properties.Resources.CalibrationGroup, Command = OpenCalibrationGroupWindowCommand });
+            ContextMenu.Items.Add(new Separator());
+            AddMenuAction(LocalizedText.Get("本地光谱仪"), "\uE9D9", OpenLocalSpectrumManagerCommand);
+            AddMenuAction(Properties.Resources.SpectrumLog, "\uE8A5", OpenSpectrumLogCommand);
+            AddMenuAction(Properties.Resources.CalibrationGroup, "\uE9E9", OpenCalibrationGroupWindowCommand);
         }
 
         public async Task OpenSpectrumCorrectionAsync(CancellationToken cancellationToken = default)
