@@ -49,6 +49,8 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             {
                 Margin = new Thickness(5, 0, 3, 0);
                 FrameBorder.BorderThickness = FrameBorder.Padding = new Thickness(0);
+                VerticalAlignment = VerticalAlignment.Top;
+                StatusOverlay.Background = null;
                 ContentScroll.VerticalScrollBarVisibility = ScrollBarVisibility.Disabled;
                 ContentScroll.MaxHeight = double.PositiveInfinity;
             }
@@ -150,6 +152,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             StatusContent.Content = content;
             bool isVisible = content != null;
             StatusOverlay.Visibility = isVisible ? Visibility.Visible : Visibility.Collapsed;
+            if (_isCurrent != null) ContentScroll.Visibility = isVisible ? Visibility.Collapsed : Visibility.Visible;
             AlgorithmContent.IsEnabled = !isVisible;
             CanRunChanged?.Invoke(this, EventArgs.Empty);
         }

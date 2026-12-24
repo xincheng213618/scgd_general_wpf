@@ -1,5 +1,6 @@
 using ColorVision.Database;
 using ColorVision.Engine;
+using ColorVision.Engine.Media;
 using ColorVision.Engine.Messages;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Algorithm;
@@ -69,6 +70,8 @@ public sealed class ServiceWorkbenchTests
             Assert.Same(card.CB_Algorithms.Items[0], card.CB_Algorithms.SelectedItem);
 
             using var view = CalibratedRawDisplayTests.CreateView();
+            // The image toolbar normally replaces the POI list from storage on the next dispatcher tick.
+            PoiImageViewComponent.SetIsTemplateSelectorEnabled(view, false);
             view.IEditorToolFactory.IIEditorToolContextMenus = [new DisplayAlgorithmImageContextMenu(view.EditorContext)];
             WriteTestImage(image);
             Assert.True(view.TryOpenImage(image));
@@ -80,10 +83,20 @@ public sealed class ServiceWorkbenchTests
             panel.SearchBox.Text = meta.DisplayName;
             host.UpdateLayout();
             Assert.True(panel.RunButton.IsEnabled);
+            if (type == typeof(AlgorithmDetectScreenDefects))
+            {
+                var roi = Descendants(panel.Parameters).OfType<ComboBox>().Single(c => c.IsVisible && System.Windows.Automation.AutomationProperties.GetName(c) == "ROI");
+                Assert.Equal(-1, roi.SelectedIndex);
+                Assert.Contains(Descendants(panel.Parameters).OfType<TextBlock>(), value => value.Text == Engine.Properties.Resources.TemplateBrowserNoSelection);
+                roi.SetCurrentValue(ComboBox.SelectedIndexProperty, 0);
+                Assert.Equal("Center", roi.Text);
+            }
             panel.RunButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
             Assert.Equal(eventName, service.EventName);
             Assert.Equal(image, service.Request.Value<string>("ImgFileName"));
             Assert.Equal(type == typeof(AlgorithmLedCheck2) ? "LED" : "Screen", service.Request["TemplateParam"]?["Name"]?.ToString());
+            if (type == typeof(AlgorithmDetectScreenDefects))
+                Assert.Equal("Center", service.Request["POITemplateParam"]?["Name"]?.ToString());
             service.Pending.CompleteWithResponse(new MsgReturn { Code = 0 });
             await WaitForReady(panel);
         }
@@ -137,6 +150,7 @@ public sealed class ServiceWorkbenchTests
             }).ExecuteReturnIdentity();
             db.Insertable(new DetailCommonModel { PId = id, ResultJson = new JObject { ["ResultFileName"] = json }.ToString() }).ExecuteCommand();
             using var view = CalibratedRawDisplayTests.CreateView();
+            PoiImageViewComponent.SetIsTemplateSelectorEnabled(view, false);
             view.IEditorToolFactory.IIEditorToolContextMenus = [new DisplayAlgorithmImageContextMenu(view.EditorContext)];
             WriteTestImage(image);
             File.Copy(image, second);
@@ -152,6 +166,7 @@ public sealed class ServiceWorkbenchTests
             host.UpdateLayout();
             var controls = Descendants(panel.Parameters).OfType<ComboBox>().Where(c => c.IsVisible).ToArray();
             Assert.Equal(2, controls.Length);
+            Assert.Equal("POI_MTF_H", controls[1].Text);
             controls[0].SelectedIndex = 1;
             service.DeviceStatus = DeviceStatusType.Unauthorized;
             await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);

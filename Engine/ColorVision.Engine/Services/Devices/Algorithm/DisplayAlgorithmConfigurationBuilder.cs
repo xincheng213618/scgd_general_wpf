@@ -165,7 +165,26 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
                 Margin = new Thickness(5, 0, 24, 0),
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
-            missing.SetBinding(TextBlock.TextProperty, new Binding(nameof(selection.MissingMessage)) { Source = selection });
+            var hint = new Binding(nameof(selection.MissingMessage)) { Source = selection };
+            if (showLabel)
+            {
+                // Never auto-select an optional ROI. A missing saved template still takes precedence over the placeholder.
+                hint.TargetNullValue = Properties.Resources.TemplateBrowserNoSelection;
+                missing.SetResourceReference(TextBlock.ForegroundProperty, "SecondaryTextBrush");
+                missing.Style = new Style(typeof(TextBlock))
+                {
+                    Setters = { new Setter(UIElement.VisibilityProperty, Visibility.Collapsed) },
+                    Triggers =
+                    {
+                        new DataTrigger
+                        {
+                            Binding = new Binding(nameof(comboBox.SelectedIndex)) { Source = comboBox }, Value = -1,
+                            Setters = { new Setter(UIElement.VisibilityProperty, Visibility.Visible) }
+                        }
+                    }
+                };
+            }
+            missing.SetBinding(TextBlock.TextProperty, hint);
             comboBox.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(selection.MissingMessage)) { Source = selection, TargetNullValue = selection.DisplayName });
             Grid.SetColumn(missing, 1);
             row.Children.Add(missing);

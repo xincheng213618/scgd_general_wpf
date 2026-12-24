@@ -1,6 +1,7 @@
 using ColorVision.Common.MVVM;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Algorithms;
+using ColorVision.ImageEditor.Tooling;
 using ColorVision.UI.Menus;
 using System;
 using System.Collections.Generic;
@@ -101,13 +102,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
                 return;
             }
 
-            DisplayAlgorithmManager.GetInstance().OpenWindow(
-                new DisplayAlgorithmParam
-                {
-                    Type = meta.Type,
-                    ImageFilePath = imageFilePath
-                },
-                context.OwnerWindow);
+            context.OpenWorkbench(WorkbenchMode.Service, ActionId(meta));
         }
 
         private bool TryGetImageFilePath(out string imageFilePath)
@@ -118,7 +113,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
 
         private bool IsImageFilePathCurrent(string imageFilePath)
         {
-            return context.IImageOpen != null &&
+            return context.IImageOpen != null && !context.ImageView.IsDisplayingPreviousImage &&
                    context.ImageView.ViewBitmapSource != null &&
                    !string.IsNullOrWhiteSpace(imageFilePath) &&
                    string.Equals(context.Config.FilePath, imageFilePath, StringComparison.OrdinalIgnoreCase);
