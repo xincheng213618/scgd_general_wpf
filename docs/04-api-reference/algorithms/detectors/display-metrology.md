@@ -4,31 +4,31 @@ knowledge_type: "topic"
 status: "current"
 summary: "本地显示图案计量的入口、共享输入与 RGB 套色、外部鬼影、五点重影间距、方块拖尾宽度、屏体缺陷、灰尘、双目和 Eyebox 等口径。十字 RGB、白框横向色差与圆环鬼影另有独立主题。"
 aliases: ["RGB套色", "RGB分通道", "Eyebox", "眼盒", "低灰阶Mura", "灰尘检测", "脏污检测", "DustDetectionParameters", "方块拖尾宽度", "拖影宽度", "TrailingWidthParameters", "五点重影间距", "LineGhost", "LineGhostParameters", "显示计量", "全视场清晰度", "左右眼对准", "DisplayMetrologyProvider", "generate_display_metrology_samples"]
-code_paths: ["UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/DisplayMetrologyEditorTool.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/PointProfileReview.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/TrailingWidthProfileWindow.xaml", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/TrailingWidthProfileWindow.xaml.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/DisplayCurveReview.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MeasurementCurveWindow.xaml", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MeasurementCurveWindow.xaml.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalTrailingWidthNode.cs", "Engine/ColorVision.Engine/Templates/Jsons/TrailingWidth/", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalLineGhostNode.cs", "Engine/ColorVision.Engine/Templates/Jsons/LineGhost/", "Scripts/generate_display_metrology_samples.py"]
+code_paths: ["UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/DisplayMetrologyEditorTool.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchImageInputEditor.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/PointProfileReview.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/TrailingWidthProfileWindow.xaml", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/TrailingWidthProfileWindow.xaml.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/DisplayCurveReview.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MeasurementCurveWindow.xaml", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MeasurementCurveWindow.xaml.cs", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalTrailingWidthNode.cs", "Engine/ColorVision.Engine/Templates/Jsons/TrailingWidth/", "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalLineGhostNode.cs", "Engine/ColorVision.Engine/Templates/Jsons/LineGhost/", "Scripts/generate_display_metrology_samples.py"]
 related: ["algorithms.platform", "algorithms.local-native-analysis", "algorithms.fov-local", "algorithms.rgb-cross", "algorithms.white-frame-chromatic-aberration", "algorithms.ring-ghost"]
 ---
 
 # 显示图案计量
 
-显示计量用于离线评价 AR 波导、Micro OLED/Micro LED 与双目整机的指定测试图案。入口位于 ImageView 图像右键的 **分析测量**，按色彩与套色、缺陷与鬼影等已有分组展示，通过统一 Catalog、Runner 和中立结果 artifact 执行，结果窗口提供测量汇总、逐项表格、图像、JSON/CSV 导出及临时叠图。
+显示计量用于离线评价 AR 波导、Micro OLED/Micro LED 与双目整机的指定测试图案。入口位于 ImageView 右侧工具栏的 **算法分析台 → 高级**，按色彩与套色、缺陷与鬼影等已有分组展示，通过统一 Catalog、Runner 和中立结果 artifact 执行，结果窗口提供测量汇总、逐项表格、图像、JSON/CSV 导出及临时叠图。
 
 结果的单位取决于测量方式。像素位置以原图为坐标系，白框横向色差可使用显式配置的相机标定换算角度，圆环鬼影支持校准亮度。ImageView 独立分析不入库；专用 Flow 入口的结果持久化见对应算法主题。十字 RGB 分离的 OK/NG 使用本次分析输入的像素阈值，客户 Recipe 在项目中判定。没有现场图像时，可以用公开原理及已知真值的合成图验证计算。**合成测试不证明真实模组的检出率、重复性、绝对测量精度或标准符合性。**
 
 ## 输入与操作
 
-1. 打开对应测试图像。十字 RGB 分离、方块拖尾宽度、五点重影检测（线图）与白框横向色差默认全图执行。局部执行先绘制矩形，再使用矩形右键菜单。区域应包住待测目标（白框紧贴发光区外接框时会自动向外读取相邻背景）。其他功能先裁到完整图案或有效均匀显示区。
-2. 在 **分析测量 → 色彩与套色 → 十字 RGB 分离测量...** 默认全图执行；局部执行仅通过已绘制矩形的右键菜单进入。RGB 图案套色位于同组；鬼影与杂散光、显示缺陷位于 **缺陷与鬼影**；左右眼与 Eyebox 位于 **双目与视区**；全视场斜边 SFR 位于 **清晰度与频域**。参数编辑是事务式提交，取消不运行。
+1. 除按清单测量的 Eyebox 外，各项默认用**全图**。选**矩形 ROI** 后框住完整目标，或点**用已选图形**、**沿用选区**取同图矩形。标注“越界”时按原坐标显示请求尺寸，须重选到图内。白框紧贴发光区时会向外读取相邻背景。
+2. 在 **色彩与套色 → 十字 RGB 分离测量** 设置行列和高级参数，也可编辑 JSON 并检查配置。可选判定仅用于本次测量。RGB 图案套色位于同组，鬼影与杂散光、显示缺陷位于 **缺陷与鬼影**，左右眼与 Eyebox 位于 **双目与视区**，全视场斜边 SFR 位于 **清晰度与频域**。按 `Ctrl+Enter` 运行。
 3. 对使用设备通道的算法，线性信号的输入解码指数填 `1`，仅在编码是已知幂函数时指定对应指数。校正亮度 Y 跳过解码。普通照片、自动曝光、局部色调映射或显示拉伸不自动变成线性测量输入。
-4. 选择图案网格、检测阈值或扫描清单。双目模式将当前图像作为 `left`，再选择 `right`。
+4. 图案网格按所选区域内的行列数设置。左右眼模式将当前图像作为 `left`，再选择 `right`。两图共用按左图换算的原图像素框，右图的 DPI 不改变范围。
 5. 查看汇总和逐项有效状态。无效点以原因及空值输出，不能解释为零误差；十字 RGB 分离即使全部无效也保留诊断表，此时没有分离最大值/RMS；其他模式全部无效时失败。
 
 支持 Gray8/16/32F 与 BGR/BGRA 8/16/32F；RGB 几何功能均要求彩色输入，白框横向色差使用 8 位或 16 位整数像素。灰尘检测只接收 Gray/BGR。四通道图应完全不透明。普通相对信号浮点样本须有限且处于 `[0,1]`，灰度图取唯一通道，支持选通道的彩色测量默认取 G。圆环鬼影、五点重影、方块拖尾和全视场 SFR 可使用标明 `cie-luminance` 的单平面浮点校正 Y，亮度可超过 1，保留有限的暗部负残差。
 
-单帧至少 32×32，像素缓冲区须能完整表示图像及行跨度。导入和计算不按固定的单帧像素数、累计像素数或总字节数拒绝输入。多帧要求同尺寸、同格式及相同且非空的编码标签，按原尺寸、原坐标和原曝光处理。JSON 扫描清单限 64 KiB。十字 RGB 分离的逐目标判定见[输入约束](./rgb-cross.md#inputs)，圆环鬼影见[输入约束](./ring-ghost.md#inputs)。灰尘检测的分析分辨率由参数控制。
+单帧至少 32×32。套色、左右眼、全视场 SFR、鬼影与杂散光、圆环、显示缺陷和灰尘的局部框也至少 32×32，且须完全位于图内。输入保留原图行跨度，结果点位、轮廓和位移均用原图坐标。导入和计算不按固定的单帧像素数、累计像素数或总字节数拒绝输入。多帧要求同尺寸、同格式及相同且非空的编码标签，按原尺寸、原坐标和原曝光处理。JSON 扫描清单限 64 KiB。十字 RGB 分离的逐目标判定见[输入约束](./rgb-cross.md#inputs)，圆环鬼影见[输入约束](./ring-ghost.md#inputs)。灰尘检测的分析分辨率由参数控制。
 
 ## 功能与测量口径
 
-| 菜单 | 稳定 ID 后缀（前缀 `colorvision.display.`） | 输入与输出 |
+| 算法 | 稳定 ID 后缀（前缀 `colorvision.display.`） | 输入与输出 |
 | --- | --- | --- |
 | RGB 图案套色 | `rgb-registration` | 单幅彩色图，每格一个亮目标；G 为参考，输出 R−G、B−G 的原图坐标差、距离和矢量叠图 |
 | 十字 RGB 分离 | `rgb-cross-registration` | 自动定位指定行列的亮十字；默认 3×3，单个使用 1×1；输出 R/G/B 定位预览、原分辨率臂边缘、通道偏移、逐点质量与可选阈值结果 |
@@ -45,9 +45,9 @@ related: ["algorithms.platform", "algorithms.local-native-analysis", "algorithms
 
 ### RGB 与双目几何
 
-图像按给定行列等分，每格至少 24×24 像素。目标定位用本格最小值作为背景、峰值跨度乘目标阈值提取四连通区域，再求背景扣除后的强度质心。像素中心原点在左上，x 向右、y 向下。主要目标面积至少 3 像素；存在强度积分超过最大目标 5% 的第二个合格目标时拒绝，目标触边时拒绝，低于最小信号跨度时拒绝。
+所选区域按给定行列等分，每格至少 24×24 像素。目标定位用本格最小值作为背景、峰值跨度乘目标阈值提取四连通区域，再求背景扣除后的强度质心。像素中心原点在左上，x 向右、y 向下。主要目标面积至少 3 像素；存在强度积分超过最大目标 5% 的第二个合格目标时拒绝，目标触边时拒绝，低于最小信号跨度时拒绝。
 
-这适用于已知行列、每格一个完整亮点/亮十字/孤立亮图形；不提供自然图像匹配、任意点阵索引恢复或不同靶标形状间的对应保证。阈值截取质心会受光斑形状影响；每视场的像素位移要结合相机光学畸变及角度标定才能转成模块色差角。
+RGB 图案套色固定以 G 为基准，比较 R−G 和 B−G。适用于已知行列、每格一个完整亮点/亮十字/孤立亮图形；不提供自然图像匹配、任意点阵索引恢复或不同靶标形状间的对应保证。阈值截取质心会受光斑形状影响；每视场的像素位移要结合相机光学畸变及角度标定才能转成模块色差角。
 
 十字 RGB 分离的逐通道原图边缘、G 参考偏移、质量与独立有效状态，以及 ImageView/Flow 输入、参数、导出和持久化契约，见[十字 RGB 分离](./rgb-cross.md)。
 
@@ -59,9 +59,9 @@ related: ["algorithms.platform", "algorithms.local-native-analysis", "algorithms
 
 ### 鬼影与杂散光
 
-主像矩形用全图归一化坐标指定，外部区域不能为空。背景为用户提供的解码后相对信号，建议来自独立暗场或已知空白区域。逐像素扣背景并将负值截为零；主像出现满量程像素或主像无有效信号时拒绝。
+主像矩形的归一化坐标相对于当前测量范围，未选区时相对于整图，外部区域不能为空。背景为用户提供的解码后相对信号，建议来自独立暗场或已知空白区域。逐像素扣背景并将负值截为零；主像出现满量程像素或主像无有效信号时拒绝。
 
-候选以 `RelativeThreshold × 主像区域峰值` 分割主像外信号。峰值比的分母是主像峰值，能量比的分母是主像矩形内积分；另外报告整个外部区域积分比与平均值比，两者有不同面积含义。候选形态区分连接泛光、细长光条和离散鬼影/杂散光，但不能仅凭一幅图确定光学成因；外部亮目标、相机自身杂散光和真实模组鬼影仍须通过测试图案及参考测量区分。
+候选以 `RelativeThreshold × 主像区域峰值` 分割测量范围内的主像外信号。峰值比的分母是主像峰值，能量比的分母是主像矩形内积分；另外报告整个外部区域积分比与平均值比，两者有不同面积含义。候选形态区分连接泛光、细长光条和离散鬼影/杂散光，但不能仅凭一幅图确定光学成因；外部亮目标、相机自身杂散光和真实模组鬼影仍须通过测试图案及参考测量区分。
 
 ### 圆环鬼影 {#圆环鬼影}
 
@@ -91,9 +91,9 @@ related: ["algorithms.platform", "algorithms.local-native-analysis", "algorithms
 
 ### 方块拖尾宽度
 
-在 **分析测量 → 缺陷与鬼影 → 方块拖尾宽度** 打开黑底亮方块图，默认 3 行 3 列。分析台 **高级** 页可点 **选区并运行**，在原图拖框包住完整阵列及周围暗背景，松开即测。`Esc` 取消，**全图运行** 或 `Ctrl+Enter` 仍测全图。单块复核时将行列都设为 1。支持行步长，结果坐标始终相对原图。请使用未缩放的采集图，定量比较时保持相机、分辨率、曝光、方向及取样比例一致。
+在 **算法分析台 → 高级 → 缺陷与鬼影 → 方块拖尾宽度** 打开黑底亮方块图，默认 3 行 3 列。选 **矩形 ROI → 选区并运行**，在原图拖框包住完整阵列及周围暗背景，松开即测。`Esc` 取消，`Ctrl+Enter` 按当前范围运行，切回 **全图** 可重新测全图。单块复核时将行列都设为 1。支持行步长，结果坐标始终相对原图。请使用未缩放的采集图，定量比较时保持相机、分辨率、曝光、方向及取样比例一致。
 
-**按 POI 测量**。在亮块中心画圆、矩形或加载 [POI 模板](../templates/poi-template.md)。**按 POI 运行** 只测选中的点、圆心和矩形中心。取消选择后可按画布顺序测全部 1～256 点。右键矩形，选 **分析测量 → 缺陷与鬼影 → 方块拖尾宽度（仅此 POI）** 可独立测这一个中心点。矩形大小只影响标记外观。移动后需重新运行，点位不会随算法偏好套用到下一张图。
+**按 POI 测量**。在亮块中心画圆、矩形或加载 [POI 模板](../templates/poi-template.md)。选择 **画布 POI** 后点 **按 POI 运行**，只测选中的点、圆心和矩形中心。取消选择后可按画布顺序测全部 1～256 点。右键矩形，选 **分析测量 → 缺陷与鬼影 → 方块拖尾宽度（仅此 POI）** 可独立测这一个中心点。矩形大小只影响标记外观。移动后需重新运行，点位不会随算法偏好套用到下一张图。
 
 POI 取中心 3×3 像素均值的一半与 **最小信号跨度** 中较大者为定位阈值。沿水平、竖直方向分别平均相邻三行、三列，向两侧找出亮芯范围。定位不使用拖尾的高低阈值。点在图外、未找到亮芯或亮块重叠时会提示对应点位。自动定位和 POI 定位得到的取样范围可能不同，比较时保持定位方式一致。
 
@@ -116,7 +116,7 @@ POI 取中心 3×3 像素均值的一半与 **最小信号跨度** 中较大者�
 
 ### 屏体缺陷
 
-用 σ=2 像素的平滑图提取窄尺度残差，用配置背景尺度的高斯平滑图提取宽尺度残差：
+在选区内用 σ=2 像素的平滑图提取窄尺度残差，用配置背景尺度的高斯平滑图提取宽尺度残差。局部输出的候选掩模按选区尺寸保存，`originX`、`originY` 标明原图偏移，`sourceWidth`、`sourceHeight` 记录原图尺寸。
 
 - 窄尺度 `原图−σ2平滑`：按面积识别亮/暗点候选，按长度与长宽比识别亮/暗线候选。
 - 宽尺度 `σ2平滑−背景平滑`：按面积识别 Mura 候选，排除细长区域。
@@ -126,7 +126,7 @@ POI 取中心 3×3 像素均值的一半与 **最小信号跨度** 中较大者�
 
 ### 灰尘与脏污候选
 
-在 **分析测量 → 缺陷与鬼影 → 灰尘 / 脏污检测...** 打开事务式参数编辑器。取消不取图、不运行；提交后只读分析，红框标记候选，青线标记有效检测边界。结果窗口显示数量、范围、原图坐标、面积与相对背景暗差，提供 JSON/CSV 导出；窗口关闭或换图时清除临时叠图，不修补或覆盖原图。
+在 **算法分析台 → 高级 → 缺陷与鬼影 → 灰尘 / 脏污检测** 编辑参数。有效边界的内缩、降采样和局部背景估计在选定范围内执行。红框标记候选，青线标记有效检测边界。结果窗口显示数量、范围、原图坐标、面积与相对背景暗差，提供 JSON/CSV 导出；重跑替换测量标记，换图时清除临时叠图，不修补或覆盖原图。
 
 大图用面积插值将最长边限制到默认 3200（可设 256–4096），不放大小图。采样后的选定通道按输入指数解码，采用 σ=0.8 分析像素的高斯滤波抑制噪声。用 σ=3 平滑图第 95 百分位的默认 30% 分割成像区，取最大外轮廓并填充内部孔洞；轮廓保留外部缺口，不用理想圆或凸包替代实际成像范围。默认内缩 65 分析像素，同时排除图像四边。没有成像信号、内缩后范围不足或非法浮点输入会失败，不返回“零灰尘”的成功结论。
 
@@ -138,7 +138,7 @@ POI 取中心 3×3 像素均值的一半与 **最小信号跨度** 中较大者�
 
 ### Eyebox
 
-先在已知步距、相同 eye relief、相同姿态和曝光设置下采集规则 XY 网格。图像必须使用同一坐标方向和相同视场采样，算法不代替运动控制或瞳孔标定。提供清单：
+该项逐帧读取清单中的独立图像，参考帧也由清单指定，不套用当前画布选区。先在已知步距、相同 eye relief、相同姿态和曝光设置下采集规则 XY 网格。图像必须使用同一坐标方向和相同视场采样，算法不代替运动控制或瞳孔标定。提供清单：
 
 ```json
 {
@@ -160,7 +160,7 @@ POI 取中心 3×3 像素均值的一半与 **最小信号跨度** 中较大者�
 
 ### 全视场 SFR
 
-ImageView 优先用校正亮度 Y，按整图正亮度峰值统一缩放，使所有格子的最小信号跨度共用同一参考值。校正时忽略设备通道与解码指数。没有校正时沿用所选通道和解码指数，灰度图取唯一通道。切换输入来源可能改变有效格和 MTF50，应复核原判定限。
+选区内按行列划分视场并测量各格斜边。ImageView 优先用校正亮度 Y，按整图正亮度峰值统一缩放，使所有格子的最小信号跨度共用同一参考值，选区外的非有限校正值同样会使输入校验失败。校正时忽略设备通道与解码指数。没有校正时沿用所选通道和解码指数，灰度图取唯一通道。切换输入来源可能改变有效格和 MTF50，应复核原判定限。
 
 每格至少 40×32 像素（水平模式先转置），包含一条斜率绝对值 0.02..0.35 的独立斜边，边缘两侧需保留约 15 像素支撑。用行梯度质心拟合边线，将样本沿边法线投影到 4 倍过采样 ESF，中心差分为 LSF，再加 Hamming 窗计算 DFT 和差分响应修正。固定支撑为边缘两侧约 12 像素，输出到 0.5 cycles/pixel，步距为 1/128 cycles/pixel。
 

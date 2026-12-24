@@ -4,7 +4,7 @@ knowledge_type: "reference"
 status: "current"
 summary: "ROI统计的区域选择、Float32大图精确百分位和直方图、坏点候选以及CSV导出。"
 aliases: ["ROI 统计", "区域统计", "ROI直方图", "ROI百分位", "ROI坏点候选", "ROI 统计导出", "直方图分箱数", "最多返回坏点候选", "RoiStatistics", "ROIStatistics", "RoiStatisticsRectangle", "RoiStatisticsCircle", "RoiStatisticsPolygon", "RoiStatisticsParameters", "RoiStatisticsAlgorithmProvider", "RoiStatisticsEditorTool", "RoiStatisticsResultWindow", "HistogramBins", "Percentiles", "DetectBadPixelCandidates", "BadPixelNeighborhoodRadius", "BadPixelSigmaThreshold", "BadPixelMinimumDeviationFraction", "MaximumBadPixelCandidates", "StdDevPopulation", "roi.bad_pixel_candidate_count", "roi.bad_pixel_channel_candidate_count", "roi_required", "roi_empty_after_clip", "roi_exact_float_statistics_budget_exceeded", "bad_pixel_candidates_truncated"]
-code_paths: ["UI/ColorVision.ImageEditor/Algorithms/RoiStatisticsAlgorithmProvider.cs", "UI/ColorVision.ImageEditor/Algorithms/RoiStatisticsAlgorithmProvider.FloatRanks.cs", "UI/ColorVision.ImageEditor/Algorithms/RoiStatisticsParameters.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmPixelRoi.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmInputFactory.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmResultExporter.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/RoiStatistics", "UI/ColorVision.ImageEditor/TransientRoiSelectionSession.cs", "UI/ColorVision.Algorithms/AlgorithmInvocation.cs", "UI/ColorVision.Algorithms/AlgorithmResults.cs", "UI/ColorVision.Algorithms/AlgorithmExecution.cs", "UI/ColorVision.ImageEditor/BatchProcessing/BatchAlgorithmAnalysisProcessor.cs", "Engine/ColorVision.Engine/FlowProcessing/Algorithms/LocalFlowImageAlgorithmAdapter.cs", "UI/ColorVision.ImageEditor/EditorTools/Histogram/HistogramEditorTool.cs", "UI/ColorVision.Common/Utilities/ImageUtils.cs"]
+code_paths: ["UI/ColorVision.ImageEditor/Algorithms/RoiStatisticsAlgorithmProvider.cs", "UI/ColorVision.ImageEditor/Algorithms/RoiStatisticsAlgorithmProvider.FloatRanks.cs", "UI/ColorVision.ImageEditor/Algorithms/RoiStatisticsParameters.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmPixelRoi.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmInputFactory.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmResultExporter.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/RoiStatistics", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchTool.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchSession.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchRegion.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchPanel.Regions.cs", "UI/ColorVision.ImageEditor/TransientRoiSelectionSession.cs", "UI/ColorVision.Algorithms/AlgorithmInvocation.cs", "UI/ColorVision.Algorithms/AlgorithmResults.cs", "UI/ColorVision.Algorithms/AlgorithmExecution.cs", "UI/ColorVision.ImageEditor/BatchProcessing/BatchAlgorithmAnalysisProcessor.cs", "Engine/ColorVision.Engine/FlowProcessing/Algorithms/LocalFlowImageAlgorithmAdapter.cs", "UI/ColorVision.ImageEditor/EditorTools/Histogram/HistogramEditorTool.cs", "UI/ColorVision.Common/Utilities/ImageUtils.cs"]
 related: ["algorithms.platform", "algorithms.index", "algorithms.image-profile", "algorithms.image-comparison"]
 ---
 
@@ -16,8 +16,8 @@ ROI 统计计算所选矩形、圆形或多边形内的通道统计、百分位�
 
 ## 在 ImageView 中选择区域
 
-1. 打开图像，在图像区域菜单选择“算法调用 → ROI 统计”，选择“矩形 ROI…”“圆形 ROI…”或“多边形 ROI…”。
-2. 在“ROI 统计参数”窗口设置直方图、百分位和坏点参数，提交后开始选择；关闭参数窗口而不提交则结束。
+1. 打开图像，从右侧工具栏进入 **算法分析台 → 高级 → ROI 统计**，选择矩形、圆形或多边形。
+2. 调整直方图、百分位和坏点参数。点 **选区** 可先选择范围，也可按 `Ctrl+Enter` 选区并运行。
 3. 按入口完成选择：
 
    | 入口 | 操作 |
@@ -26,11 +26,17 @@ ROI 统计计算所选矩形、圆形或多边形内的通道统计、百分位�
    | 圆形 | 按下位置是圆心，拖到半径端点后松开；直径须大于 1 DIP |
    | 多边形 | 逐点单击，按 Enter/Space 或右键结束；至少三点、非零面积、相邻点不重复且不自交 |
 
-4. 等待分析；进度窗口可以取消。成功后打开“ROI 统计结果”，并在图像上标出 ROI 和本次返回的候选点。
+4. 工作台显示统计摘要，图像上标出 ROI 和候选点。点 **查看详情** 查看完整统计。
 
-无效选择会继续等待；Esc 取消当前选择。已有矩形、圆和多边形图元可右键选择“ROI 统计…”，省去重新绘制区域。现有多边形入口按点集统计闭合区域，不依据图元的 `IsComple` 再决定是否闭合。
+无效选择会继续等待，`Esc` 可取消。选中轴对齐矩形、圆或未旋转的闭合多边形后，可点 **用已选图形**。也可以右键单击这些图元，选择 **ROI 统计…**，直接在工作台核对范围和参数后运行。选区保留打开菜单时的几何快照，移动图元后请重新选择。
 
-分析不修改原图，结果窗口关闭后释放结果并移除该临时 overlay。路径和执行绑定当前 document/revision，切图、修改源像素或新分析会按[统一 session 规则](./image-algorithm-platform-v1.md#m0-执行与所有权规则)使旧请求失效。
+分析保留原图。关闭详情后工作台保留读数和标记。选区和执行绑定当前文档及源图版本，切图或修改源像素后不能再用旧菜单带入选区。请求替换规则见[统一 session 规则](./image-algorithm-platform-v1.md#m0-执行与所有权规则)。
+
+### 精确 ROI 和兼容入口
+
+直接调用 `RoiStatisticsEditorTool.Execute(AlgorithmRoi)` 仍使用独立参数与结果窗口，保留传入的像素或物理坐标，避免经画布反算产生误差。关闭该结果窗口会释放本次结果和临时标记。
+
+工作台不能等价呈现的图元仍沿用原菜单取值。旋转矩形使用原 `Rect`，椭圆取圆心和单一 `Radius`，旋转或未闭合多边形直接使用原 `Points` 作为区域。它们的统计范围可能与屏幕轮廓不同。需要按实际轮廓统计时，请在图像上重新绘制多边形。
 
 交互式统计复制选区裁剪后的像素包围框，按实际选区筛选样本。打开 Gray32Float TIFF 时，即使界面用归一化 Gray16 显示，ROI 也会读取当前图像保留的原始 Float32 像素。编辑或替换源像素后，统计读取当前编辑源。坏点、叠加层和导出沿用图像坐标和尺寸。
 

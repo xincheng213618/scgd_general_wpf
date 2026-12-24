@@ -4,7 +4,7 @@ knowledge_type: "reference"
 status: "current"
 summary: "定位 HImage 所有权、OpenCV/CUDA PInvoke、ImageCompute 融合分流、位图桥接与默认关闭的原生日志。"
 aliases: ["原生图像调用缺少DLL","ColorVision.Core","HImage","OpenCVMediaHelper","ImageCompute","NativeLogBridge","原生日志初始化","BmwSfrAnalyzer","SfrChromaticAberration"]
-code_paths: ["UI/ColorVision.Core/HImage.cs","UI/ColorVision.Core/HImageExtension.cs","UI/ColorVision.Core/OpenCVMediaHelper.cs","UI/ColorVision.Core/OpenCVCuda.cs","UI/ColorVision.Core/ImageCompute.cs","UI/ColorVision.Core/NativeLogBridge.cs","UI/ColorVision.Core/ColorVision.Core.csproj","UI/ColorVision.Core/README.md","UI/ColorVision.Core/BmwSfrAnalyzer.cs","UI/ColorVision.Core/SfrChromaticAberration.cs"]
+code_paths: ["UI/ColorVision.Core/HImage.cs","UI/ColorVision.Core/HImageExtension.cs","UI/ColorVision.Core/OpenCVMediaHelper.cs","UI/ColorVision.Core/OpenCVCuda.cs","UI/ColorVision.Core/ImageCompute.cs","UI/ColorVision.Core/NativeLogBridge.cs","UI/ColorVision.Core/ColorVision.Core.csproj","UI/ColorVision.Core/README.md","UI/ColorVision.Core/BmwSfrAnalyzer.cs","UI/ColorVision.Core/SfrChromaticAberration.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/SFR/BmwSfrDrawingContextMenu.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/SFR/BmwSfrOverlay.cs"]
 related: ["ui.index","engine.native-integration","ui.image-editor","ui.image-fusion","ui.image-frames"]
 ---
 
@@ -48,7 +48,12 @@ V2 斜边定位采用逐行低通后的导数峰值及亚像素插值，再拟�
 
 `SfrChromaticAberration.Analyze(SfrAnalysisResult?, RoiRect)` 接受同一 ROI 的 V2 SFR 结果，计算 R−G、R−B、G−B 的 50% 边缘位移，单位为输入像素。V2 的 ESF 横坐标已经按各通道拟合线居中并投影，因此先用斜率、截距与 ROI 中间行恢复公共坐标，不能直接相减居中后的交点。公共法线优先采用有效 G，其次 L 或其余有效通道；90° 旋转方向按 native 定义恢复原图 X/Y 方向。结果保留轴向差、法线差、法线向量和对齐 ESF。仅接受中心 ±12 px 内的唯一 50% 交点，缺失通道、无效拟合、方向冲突、多交点均返回空值及原因，并保留 SFR 质量警告。该量不等同于 ΔE、面积色差或纯镜头径向色差。 产品阈值和存档由调用插件负责。
 
-ImageEditor 使用普通绘制矩形作为搜索外框：一个外框包含一个完整 BMW，或将所需棋盘格交叉点放在框中心，定位后生成左、上、右、下四个内部 SFR 测量框。矩形右键只提供 **四边 SFR…** 一个入口，调用后先弹出“图卡与测量框”配置，在其中选择 BMW、棋盘格交叉点或自动识别，并可调整框尺寸和中心距离。确认后分析调用时的原图快照；取消不计算、不修改原设置。同一编辑器下次调用沿用上次确认的配置，结果窗口的“测量框与显示”仍可调整这些设置。矩形上执行时处理该框，右键命中多选中的矩形时处理选中组；图像空白处的 **算法调用 → 四边 SFR…** 使用相同流程，优先处理选中的矩形，无选中项时处理全部已画矩形。矩形在同一编辑器内重复执行、移动或单框执行仍保留 ID；越界外框保留 INVALID，不裁切后计算。旋转矩形以原图轴对齐包围框作为搜索范围。
+ImageEditor 右侧工具栏的 **算法分析台 → 高级 → 四边 SFR** 可直接选择 BMW、棋盘格交叉点或自动识别，并设置内部测量框的尺寸和中心距离。每个搜索外框应包含一个完整 BMW，或让待测棋盘格交叉点处于框中心。定位成功后在左、上、右、下生成四个内部测量框。
+
+- **画布矩形** 优先测量已选中的矩形，未选中时使用全部绘制矩形。没有矩形时需先画框或切换到 **矩形 ROI**。已绘矩形保留各自的 ID，旋转矩形使用原图轴对齐包围框。越界外框保留 INVALID，不裁切后计算。
+- **矩形 ROI** 仅测一个临时外框。点 **选区** 在原图拖框，或选中轴对齐矩形后点 **用已选图形**。按 `Ctrl+Enter` 运行，尚未选区时先拖框，按 `Esc` 取消。临时选区不增加绘图或撤销记录，只在同一图像和源图版本内复用。
+
+工作台保存可复用的图卡和测量框参数，不保存搜索框位置。运行后可查看各边的 MTF50，点 **查看详情** 打开结果窗口。已绘矩形的右键命令 **四边 SFR…** 仍会打开“图卡与测量框”窗口，使用该编辑器独立保留的设置。右击多选组中的矩形时处理整组，其他情况处理该框。确认后分析原图快照，取消不计算、不改设置。
 
 主图显示四个内部测量框及各边的 MTF50（cy/px）。结果窗口的 **回显通道** 可选择 L、R、G、B，默认 L；切换后同步更新这组主图标注、汇总表、当前边的大号指标及预览拟合线，并供同一编辑器后续执行沿用，无需重新计算。选定通道无效、缺失或未交叉时保留原因或空值，不用其它通道代替。移动、删除外框或源图像变化后清除旧叠加；独立结果窗口继续查看其持有的固定快照。窗口汇总所有目标与边，选择一边即可查看原像素裁图、L/R/G/B 的 MTF50/10、指定频率响应、MTF/ESF/LSF 曲线及完整采样数据。曲线复选框独立控制各通道的显示，无效通道保留诊断行但不伪造曲线，部分通道失败不会隐藏其它有效通道。
 

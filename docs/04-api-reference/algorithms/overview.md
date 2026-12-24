@@ -27,7 +27,7 @@ related: ["algorithms.index","engine.template-design","flow.templates","engine.r
 
 模板发现、构造注册与数据加载是不同阶段，统一见[模板核心契约](../../03-architecture/components/templates/design.md)。模板菜单、搜索与 `DisplayAlgorithmTemplateSelection.EditCommand` 打开编辑器；`DisplayAlgorithmConfigurationBuilder` 根据算法 `Configuration` 生成手动参数。`DisplayAlgorithmEditor` 为分析台和独立窗口提供设备及模板选择，分析台通过 `IServiceWorkbenchProvider` 嵌入编辑器，两个入口均调用原算法的 `Execute()`。
 
-图像右键、算法分析台、历史调试和设备卡片共用手动算法偏好。请求发出或成功后，按设备 Code 和算法一起记住主模板与辅助模板。浏览、取消或发送失败不覆盖已有组合。再次打开时按名称唯一匹配，缺失或重名时需重新选择。图片路径、未提交的编辑和结果保留在本窗口。同步选择不会发送请求，流程节点仍使用自己的配置。
+算法分析台的服务页、历史调试和设备卡片共用手动算法偏好。请求发出或成功后，按设备 Code 和算法一起记住主模板与辅助模板。浏览、取消或发送失败不覆盖已有组合。再次打开时按名称唯一匹配，缺失或重名时需重新选择。图片路径、未提交的编辑和结果保留在本窗口。同步选择不会发送请求，流程节点仍使用自己的配置。
 
 服务型 `Algorithm*` 在 `SendCommand` 中打包 `CVTemplateParam`、文件路径和设备信息，经 `MQTTAlgorithm` 发给执行端。计算实现、路径可见性和服务版本不一定都在本仓库中；文档中的请求字段不能证明服务支持所有组合。
 

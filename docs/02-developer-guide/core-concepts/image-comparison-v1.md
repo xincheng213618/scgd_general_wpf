@@ -4,7 +4,7 @@ knowledge_type: "reference"
 status: "current"
 summary: "图像比较的操作、参数范围、ROI、差分、SSIM、对齐预检和 PNG/JSON/CSV 导出。全幅图像输出按需分配，无固定总字节上限。"
 aliases: ["图像比较", "ImageComparison", "CompareImage", "ImageDiff", "ImageComparisonAlgorithmProvider", "ImageComparisonParameters", "ImageComparisonEditorTool", "ImageComparisonResultWindow", "ImageComparisonQualityAnalyzer", "ImageComparisonOutputPlan", "差分热力图", "有符号差", "SSIM", "PSNR", "对齐预检", "IncludeAlphaInMetrics", "FloatPeakValue", "HeatmapMaximum", "EnableSsim", "SsimWindowSize", "SsimK1", "SsimK2", "SsimMinimumValidFraction", "EnableAlignmentPrecheck", "AlignmentSearchRadius", "AlignmentWarningThresholdPixels", "AlignmentMinimumOverlapFraction", "AlignmentMaximumSamples", "comparison_output_budget_exceeded", "float_difference_artifact_overflow", "alignment_precheck_inconclusive", "comparison_roi_empty", "comparison_roi_clipped", "comparison_output_plan_invalid", "colorvision.image-comparison.requested-artifacts"]
-code_paths: ["UI/ColorVision.ImageEditor/Algorithms/ImageComparisonAlgorithmProvider.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageComparisonQualityAnalyzer.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageComparisonParameterMigrator.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageComparisonOutputPlan.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmParameters.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmInputFactory.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmPixelRoi.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmResultExporter.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImageComparison"]
+code_paths: ["UI/ColorVision.ImageEditor/Algorithms/ImageComparisonAlgorithmProvider.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageComparisonQualityAnalyzer.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageComparisonParameterMigrator.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageComparisonOutputPlan.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmParameters.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmInputFactory.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmPixelRoi.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmResultExporter.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImageComparison", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchTool.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchRegion.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchImageInputEditor.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchFileRow.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchMeasurement.cs"]
 related: ["algorithms.platform","algorithms.index","algorithms.image-registration","algorithms.lens-distortion-correction"]
 ---
 
@@ -16,13 +16,15 @@ related: ["algorithms.platform","algorithms.index","algorithms.image-registratio
 
 ## 在 ImageView 中比较图像
 
-1. 打开作为参考的图像。在图像区域菜单中选择“算法调用 → 图像比较”，再选择“全图比较…”或“矩形 ROI…”“圆形 ROI…”“多边形 ROI…”。
-2. 在“图像比较参数”窗口调整参数并提交。此入口每次创建一组默认参数；关闭而不提交则结束操作。
-3. 在“选择要与当前图像比较的图像”中选择一张候选文件。候选加载器使用 WPF 解码器，保留像素格式并读取第一帧；文件筛选器列出某种扩展名不保证本机可解码，也不代表支持多帧逐帧比较。
-4. 使用 ROI 入口时，在选择候选文件之后圈定当前参考图上的区域；全图入口直接执行。进度窗口可取消分析。
-5. 完成后查看结果窗口。若快照期间参考图已改变，会提示重试；分析中的切图、revision 改变或新调用按共享 analysis session 规则使旧结果失效。
+1. 打开参考图像，从图像右侧工具栏进入“算法分析台 → 高级 → 图像比较”。
+2. 在“对比图像”行选择或拖入一张候选文件，在同一栏调整参数。WPF 解码器按原像素格式读取第一帧，文件筛选器列出扩展名不保证本机有对应的解码器。
+3. 在参数上方切换全图、矩形、圆形或多边形。局部比较可在参考图上绘制 ROI，或选中匹配的图元后点击“用已选图形”。按 Esc 取消本次绘制。选区只在同一源图版本内复用。
+4. 点击运行按钮或按 Ctrl+Enter。较长任务会显示可取消的进度窗口。若快照期间参考图发生改变，重新核对源图和选区后再执行。
+5. 在工作台查看误差和质量摘要。点击“查看详情”打开下表中的差分、Blink、Split 和导出功能。
 
-`ImageComparisonEditorTool` 取得当前图与候选图的独立快照，调用 Runner；此分析不把候选图或差分图应用到原图。结果窗口关闭时停止 Blink、移除本次 transient overlay 并释放 Result。通用的 revision、抢占和所有权规则见[平台执行与所有权](./image-algorithm-platform-v1.md#m0-执行与所有权规则)。
+已有调用方可继续使用 `ImageComparisonEditorTool.Execute()` 打开当前图像的全图比较，或用 `Execute(SelectShapeType)` 选中矩形、圆形或多边形。四个命令使用同一工作台，切换范围时保留当前文档的候选文件和参数。打开命令后由用户确认范围并运行。
+
+运行时 `ImageComparisonEditorTool` 取得参考图与候选图的独立快照并调用 Runner。原图保持不变。关闭详情会停止 Blink 并释放详情持有的图像，工作台仍持有分析结果和图层。换图或更新源图版本会使旧结果失效。调用抢占和资源管理见[平台执行与所有权](./image-algorithm-platform-v1.md#m0-执行与所有权规则)。
 
 ### 查看结果
 
@@ -164,7 +166,7 @@ ImageView 固定请求三张全幅 BGR24 显示图，合计 `宽×高×9` 字节
 | `comparison_output_budget_exceeded` | 单张输出图所需的字节数超过 .NET 数组长度上限。核对全图尺寸和请求的输出格式 |
 | SSIM 为 N/A、偏移为零 | 分别检查 EnableSsim/有效窗口数、对齐 Status/Confidence，不能直接判定图像相同 |
 
-用真实窗口核对文件选择、参数预览、差分结果、导出和图层生命周期。
+用真实窗口核对文件选择、范围切换、参数编辑、差分结果、导出和图层生命周期。
 
 比较性能时保持输入与配置一致，分别记录 CPU、内存、对齐、SSIM、heatmap 和三图窗口成本。
 

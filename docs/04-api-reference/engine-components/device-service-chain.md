@@ -162,7 +162,7 @@ related: ["engine.index","platform.runtime","operations.device-configuration","e
 
 相机、算法和校准详情的底部结果列表提供 **在新窗口中打开图像**，对右键点击的结果行生效。算法和校准的结果工具栏也可打开选中行的图像。只有能取得实际图像的记录可单独打开。
 
-算法设备卡片的手动计算下拉框不提供 FOV2.0、MTF2.0、Ghost2.0、键盘检测、十字定位（`FindCross`）、[亚像素级灯珠检测](../algorithms/templates/led-detection.md#亚像素级灯珠检测)和[屏幕缺陷检测](../algorithms/templates/arvr-template.md#flow-接入)。旧配置若选中其中一项，卡片打开时改选列表首项。需要手动计算时，在算法分析台的 **服务** 页选择算法并点击 **运行**。流程计算、结果解析、图像右键重算和历史结果调试继续使用已登记的算法。
+算法设备卡片的手动计算下拉框不提供 FOV2.0、MTF2.0、Ghost2.0、键盘检测、十字定位（`FindCross`）、[亚像素级灯珠检测](../algorithms/templates/led-detection.md#亚像素级灯珠检测)和[屏幕缺陷检测](../algorithms/templates/arvr-template.md#flow-接入)。旧配置若选中其中一项，卡片打开时改选列表首项。需要手动计算时，在算法分析台的 **服务** 页选择算法并点击 **运行**。流程计算、结果解析和历史结果调试继续使用已登记的算法。
 
 ## 各模块的独立契约
 

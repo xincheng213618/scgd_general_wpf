@@ -127,11 +127,11 @@ $$
 
 ## 执行灯珠检测
 
-1. 在图像右键菜单选择“分析测量 → 定位与几何 → 灯珠定位...”，分析全图；只分析局部时，绘制矩形并右键该矩形，选择“灯珠定位...”。矩形与图像无有效交集时不提供该命令。
-2. 在参数窗口调整阈值、尺寸和行列数，点击“确定”。参数窗口使用临时配置；关闭窗口而未提交不会发起检测，参数不在此保存。
+1. 在 **算法分析台 → 高级 → 定位与几何 → 灯珠定位** 选择全图或矩形 ROI。右键图内的轴对齐矩形并选择同名命令，可将矩形带入工作台。
+2. 调整阈值、尺寸和行列数，点 **运行** 或按 `Ctrl+Enter`。
 3. 默认执行不亮/偏暗检测，显示总数、正常数、不亮/偏暗数和逐点表格；正常点为绿色，不良点为红色。表格支持只看不良/异常点，并分别导出全部或不良 CSV。关闭“不良检测”时仅显示亮点定位和旧 native 暗区候选。需要输出标注时，等 `ExecuteAsync` 完成后使用[图像编辑器输出](../../ui-components/ColorVision.ImageEditor.md#保存前分清输出语义)；检测不会改写源图。
 
-`FindLightBeadsCM.cs` 的 `CMFindLightBeads` 提供全图命令（父项 `AnalysisLocalization` 即“定位与几何”），`DVCMFindLightBeads` 提供 `IRectangle` 右键命令；两者在属性窗口 `Submitted` 事件中调用 `FindLightBeads.ExecuteAsync`。
+`FindLightBeadsCM.cs` 的 `CMFindLightBeads` 为工作台提供“定位与几何”目录项，`DVCMFindLightBeads` 提供 `IRectangle` 右键命令。两者共用 `FindLightBeads.ExecuteAsync`。
 
 发现由 `EditorToolFactory.cs` 扫描其实际程序集集合并构造上下文实例。这两个菜单不实现 `IAlgorithmCatalogBoundMenu`，因此 `IsAlgorithmMenuExecutable` 不对它们执行统一 Runtime 的 provider 检查；实际发现集合仍限制哪些类可以显示。
 
@@ -156,7 +156,7 @@ ImageEditor 通过 `ProjectReference` 引用 `UI/ColorVision.Core`。`OpenCVMedi
 
 `ExecuteAsync` 从当前 `ViewBitmapSource` 经 `ImageAlgorithmInputFactory.Copy` 取得格式规范化快照，以图像 revision 拒绝过期结果。直接复制 WPF 源一次，不额外建立完整 HImage 缓存；后台只在 native 调用与采样期间固定该快照。RGB24/RGB48 交换为 BGR，调色板展开，预乘 Alpha 还原。这不是重新读取磁盘原始 TIFF，也不经过统一 Runner 的 provider 门禁。
 
-- 矩形入口在生成右键菜单时，将矩形乘配置中的 `DpiX/DpiY ÷ 96` 并四舍五入到像素坐标，再与当时帧的图像边界求交；宽高非正或无交集时不添加菜单。保存下来的 ROI 到参数提交时不会再按新帧重新裁剪。
+- 图元入口在生成右键菜单时，按原图横纵 DPI 把起点及宽高分别四舍五入为像素，再与图像求交。空矩形不提供命令。工作台保存这次选区，换图后旧菜单和选区失效。
 - native 只在 ROI 宽高为正且完整位于图内时裁剪；空 ROI、部分越界和完全越界都回退到全图，而不是自动求交或报 ROI 错误。全图菜单传默认零 ROI。
 - native 坐标相对于实际使用的工作图。共享托管包装拒绝越界 ROI，并且只加一次有效 ROI 偏移；UI 和 Flow 消费绝对源像素坐标。直接绕过托管包装调用 native 的越界回退行为仍存在。
 
@@ -189,7 +189,7 @@ native 在调用期间借用帧，托管 `using (lease)` 在调用结束或异�
 
 `DensePointVisual` 用一个批量图层和一次撤销记录承载整批点，避免每点一个编辑对象、事件通知和历史记录。检测完成时按源图位置分块，冻结圆轮廓并生成显示用的静态位图缓存；缩放和平移只变换已有图块，不重建点集合、圆轮廓或缓存，也不为此启动缩放刷新定时器。半径和线宽按源像素定义，随图像一起缩放。过大半径的图块保留静态矢量显示以限制位图分配；后台 rendered 保存使用完整矢量轮廓，全部坐标始终保留。此图层不支持逐圆编辑，仍可整批撤销、重做、清空及保存 rendered 图像；不会截获图像的鼠标命中。
 
-右键入口将定位结果作为可撤销标注追加。算法分析台通过 `AlgorithmOverlayManager` 单独管理 `ImageView.FindLightBeads.Result` 临时层，重跑只替换本层，保留原有标注和撤销记录，换图释放。两种入口均不提交源像素或自动保存文件。保存 source 与 rendered 的差别见[图像编辑器输出](../../ui-components/ColorVision.ImageEditor.md)。
+工作台及矩形菜单共用 `AlgorithmOverlayManager` 的 `ImageView.FindLightBeads.Result` 临时层，重跑只替换本层，保留原有标注和撤销记录，换图释放。直接调用无报告回调的 `FindLightBeads.ExecuteAsync` 仍将结果作为可撤销标注追加。保存 source 与 rendered 的差别见[图像编辑器输出](../../ui-components/ColorVision.ImageEditor.md)。
 
 导出先将输出指针置空。无效图像/空参数返回 `-1`，内部算法失败为 `-2`，分配失败为 `-3`，JSON 格式/类型异常为 `-4`，OpenCV、标准和其他 native 异常分别映射为 `-5/-6/-7`。UI 捕获整个异步任务的异常，只在源图仍有效时显示错误。
 

@@ -98,7 +98,7 @@ related: ["engine.index","engine.mqtt","engine.devices","ui.image-editor","algor
 
 尺寸可恢复时，`ResultImagePlaceholderCache` 提供白色矢量底图并保留坐标空间。它不是恢复出的原始像素，也不提供可重新计算算法的图像帧。文件缺失且尺寸恢复失败后仍会继续调用 `Handle`，所以不能从图像准备方法返回推断最终已经有图。
 
-历史结果完成切图后，右键本地算法取得的帧必须对应当前 `ViewBitmapSource`。ImageView 在取帧时会核对缓存所属的源图对象；源图已替换而缓存仍指向上一条结果时，先使旧 revision 失效并从当前位图重建帧。
+历史结果完成切图后，工作台与图元右键调用本地算法取得的帧必须对应当前 `ViewBitmapSource`。ImageView 在取帧时会核对缓存所属的源图对象；源图已替换而缓存仍指向上一条结果时，先使旧 revision 失效并从当前位图重建帧。
 
 `PoiHistoryDetails` 仅在数据库查询和整批明细转换成功后缓存 POI、实时 POI 和 KB 明细。明细不可用时仍显示该结果可读取的图像，同时提示检查数据库连接或运行日志。重新选择结果或保存数据列会重试。读取失败时不发布数据列，查询成功但没有明细时可按原格式导出表头。
 

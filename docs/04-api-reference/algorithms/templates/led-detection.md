@@ -14,7 +14,7 @@ related: ["algorithms.index","algorithms.json-templates","engine.results"]
 
 算法设备卡片不提供 **亚像素级灯珠检测** 的直接计算入口。流程中的 **LED定位** 仍使用 `TemplateLedCheck2` JSON 模板，编码为 `FindLED`，字典号为 `18`。已有流程可继续计算，点阵结果由 `ResultOLED_RebuildPixelsMem` 解析。编辑 JSON 模板的方式见[模板菜单与配置宿主](./template-menu-entries.md)。
 
-手动计算可在 **算法分析台 → 服务 → 定位算法 → 亚像素级灯珠检测** 中点击 **运行**，也可从图像右键菜单重算。两处均通过 `Event_OLED_FindDotsArrayMem_GetData` 发送模板、颜色、FDA 类型和四个固定 LED 点位。
+手动计算可在 **算法分析台 → 服务 → 定位算法 → 亚像素级灯珠检测** 中点击 **运行**。工作台通过 `Event_OLED_FindDotsArrayMem_GetData` 发送模板、颜色、FDA 类型和四个固定 LED 点位。
 
 规则灯珠阵列的本地定位和不亮、偏暗检验见[灯珠定位与完整网格判定](../detectors/light-beads.md)。该流程使用本次运行的内存 POI 点集，可接本地 POI 测量。
 

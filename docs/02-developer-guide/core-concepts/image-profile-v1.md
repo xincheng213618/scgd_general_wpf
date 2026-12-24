@@ -4,7 +4,7 @@ knowledge_type: "reference"
 status: "current"
 summary: "灰度/RGB、CVCIE 及带校正参数 CVRAW 的多通道叠加剖面、主题适配、统计和完整 JSON/CSV 导出；包含精度、单位、失效规则及采样数量设置。"
 aliases: ["CIE Y", "CIE Yxy", "CIE x/y", "原始亮度剖面", "灰度与颜色剖面", "水平剖面", "垂直剖面", "任意折线剖面", "切面图", "截面图", "剖面采样参数", "剖面导出", "剖面采样数据", "剖面曲线", "ImageProfile", "LineProfile", "SectionalDrawing", "ImageProfileAlgorithmProvider", "ImageProfileParameters", "ImageProfileEditorTool", "ImageProfileResultWindow", "ProfileDataExtractor", "ProfileData", "ProfileChartWindow", "ImageProfileInterpolation", "ImageProfileBoundaryMode", "SampleSpacingPixels", "IncludeLuminance", "IncludeAlpha", "ImageProfileParameters.MaximumSamples", "ImageProfileParameters.ClosePath", "ImageProfileParameters.BoundaryMode", "ImageProfileParameters.Interpolation", "profile_path_required", "profile_path_degenerate", "profile_sample_limit_exceeded", "profile_sample_out_of_bounds", "profile_no_samples"]
-code_paths: ["UI/ColorVision.ImageEditor/Algorithms/IImageProfileMeasurementSource.cs", "Engine/ColorVision.Engine/Media/CvcieProfileSource.cs", "Engine/ColorVision.Engine/Media/CvRawProfileSource.cs", "Engine/ColorVision.Engine/Media/CombinedProfileSource.cs", "Engine/ColorVision.Engine/Media/CVRawOpen.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageProfileAlgorithmProvider.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageProfileParameters.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmInputFactory.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmImageInterop.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmResultExporter.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImageProfile", "UI/ColorVision.ImageEditor/TransientRoiSelectionSession.cs", "UI/ColorVision.ImageEditor/EditorToolFactory.cs", "UI/ColorVision.ImageEditor/Draw/Line/ProfileDataExtractor.cs", "UI/ColorVision.ImageEditor/Draw/Line/ProfileData.cs", "UI/ColorVision.ImageEditor/Draw/Line/ProfileChartWindow.xaml", "UI/ColorVision.ImageEditor/Draw/Line/ProfileChartWindow.xaml.cs", "UI/ColorVision.ImageEditor/Draw/Line/DVLineDVContextMenu.cs", "UI/ColorVision.ImageEditor/Draw/Polygon/DVPolygonDVContextMenu.cs", "UI/ColorVision.ImageEditor/BatchProcessing/BatchAlgorithmAnalysisProcessor.cs", "Engine/ColorVision.Engine/FlowProcessing/Algorithms/LocalFlowImageAlgorithmAdapter.cs"]
+code_paths: ["UI/ColorVision.ImageEditor/Algorithms/IImageProfileMeasurementSource.cs", "Engine/ColorVision.Engine/Media/CvcieProfileSource.cs", "Engine/ColorVision.Engine/Media/CvRawProfileSource.cs", "Engine/ColorVision.Engine/Media/CombinedProfileSource.cs", "Engine/ColorVision.Engine/Media/CVRawOpen.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageProfileAlgorithmProvider.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageProfileParameters.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmInputFactory.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmImageInterop.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmResultExporter.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImageProfile", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchTool.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchSession.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchRegion.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchPanel.Regions.cs", "UI/ColorVision.ImageEditor/TransientRoiSelectionSession.cs", "UI/ColorVision.ImageEditor/EditorToolFactory.cs", "UI/ColorVision.ImageEditor/Draw/Line/ProfileDataExtractor.cs", "UI/ColorVision.ImageEditor/Draw/Line/ProfileData.cs", "UI/ColorVision.ImageEditor/Draw/Line/ProfileChartWindow.xaml", "UI/ColorVision.ImageEditor/Draw/Line/ProfileChartWindow.xaml.cs", "UI/ColorVision.ImageEditor/Draw/Line/DVLineDVContextMenu.cs", "UI/ColorVision.ImageEditor/Draw/Polygon/DVPolygonDVContextMenu.cs", "UI/ColorVision.ImageEditor/BatchProcessing/BatchAlgorithmAnalysisProcessor.cs", "Engine/ColorVision.Engine/FlowProcessing/Algorithms/LocalFlowImageAlgorithmAdapter.cs"]
 related: ["algorithms.platform", "algorithms.index", "algorithms.roi-statistics", "algorithms.image-comparison"]
 ---
 
@@ -16,8 +16,8 @@ related: ["algorithms.platform", "algorithms.index", "algorithms.roi-statistics"
 
 ## 在 ImageView 中取得剖面
 
-1. 打开图像，在图像区域菜单选择“算法调用 → 灰度与颜色剖面”。
-2. 选择“水平剖面…”“垂直剖面…”或“任意折线剖面…”。在“剖面采样参数”窗口设置间距、插值、越界规则和通道，提交后开始选择路径；关闭参数窗口而不提交则结束。
+1. 打开图像，进入右侧工具栏的 **算法分析台 → 高级 → 灰度与颜色剖面**。
+2. 选择 **水平**、**垂直** 或 **折线**，在工作台设置间距、插值、越界规则和通道。点 **选区** 可先确定路径，也可按 `Ctrl+Enter` 选区并运行。
 3. 根据入口完成选择：
 
    | 入口 | 选择方式与实际路径 |
@@ -26,19 +26,19 @@ related: ["algorithms.platform", "algorithms.index", "algorithms.roi-statistics"
    | 垂直剖面 | 拖出矩形后松开，以矩形中心的 X 坐标采样整幅图的 `y=0..高-1`，不受矩形上下边界限制 |
    | 任意折线剖面 | 逐次单击添加点，按 Enter/Space 或右键尝试结束，Esc 取消；最终是否闭合由 `ClosePath` 决定 |
 
-4. 等待分析完成；进度窗口可以取消。结果窗口显示曲线、统计摘要、样本表和路径长度，图像上出现本次路径 overlay。分析不修改原图；关闭结果窗口会释放结果并移除该临时 overlay。
+4. 在工作台查看采样点数、路径长度和临时标记。点 **查看详情** 打开曲线、统计摘要和样本表。关闭详情后工作台仍保留读数和标记。
 
 水平/垂直中心坐标可落在亚像素位置，读数由插值参数决定。对当前显示图像，水平和垂直剖面最多复制两行或两列，局部折线使用其包围区域。默认 ImageView 对包围区域很大且采样点较少的折线，会在启动分析前只复制各采样点所需的插值邻域。采样位置和导出坐标仍以整幅图为准。矩形选择器要求显示坐标的宽和高都大于 1 DIP，过小选择会等待重新绘制。
 
-**任意折线入口有选择器限制。** 当前复用 `TransientRoiSelectionSession` 的多边形模式，必须至少三点、闭合投影面积非零、相邻点不重复且不自交，即使 `ClosePath=false` 也执行这项检查。两点线和共线点无法在这个入口完成选择；需要局部直线时，可使用已有线图元右键“切面图”，或由调用方直接提供两点 Polyline ROI。底层算法支持两点路径，选择器限制是当前界面与算法之间的差异。
+**折线** 可用两个不同的点定义线段，也可连续选择多个点。坐标必须有限，相邻点不能重复。点 **用已选图形** 可直接读取已选线图元或折线。闭合区域仍要求至少三个点、面积非零且不自交。
 
-已有直线和多边形图元的“切面图”（资源键 `SectionalDrawing`，也常称截面图）进入同一参数窗口；直线默认不闭合，多边形按 `IsComple` 初始化闭合选项。工厂创建时注入当前图像/绘图上下文，旧构造方式的区别见兼容接口小节。
+右键单击已有直线或多边形，选择 **切面图**（资源键 `SectionalDrawing`）即可在同一工作台打开折线剖面。工作台复制点击时的点列和顺序。直线默认不闭合，多边形每次打开都按 `IsComple` 初始化 **闭合路径**。运行前可调整这项设置。之后移动原图元不会改写已选路径，需要测量新位置时请重新选择图元。
 
 选择与执行通过图像 document/revision 绑定；切图、原图 revision 改变或新分析会按[平台 session 规则](./image-algorithm-platform-v1.md#m0-执行与所有权规则)失效旧请求，不能把旧路径直接用于新图。
 
 ## CVCIE 亮度与色度剖面
 
-工具栏和菜单保留同一个剖面入口。CVCIE 默认采样文件内全部 XYZ、x/y；存在尺寸匹配的关联 CVRAW 时，同时保留原始 B/G/R。带可重放色度校正参数的 CVRAW 提供 B/G/R、CIE X/Y/Z、CIE x/y，共八条曲线；单通道 RAW 只输出 Gray 和校正后的 CIE Y。普通图片及无可重放参数的 CVRAW 继续采样当前显示图像。测量通道不取显示转换或 MinMax 归一化后的数值。
+算法分析台和图元右键共用剖面采样能力。CVCIE 默认采样文件内全部 XYZ、x/y；存在尺寸匹配的关联 CVRAW 时，同时保留原始 B/G/R。带可重放色度校正参数的 CVRAW 提供 B/G/R、CIE X/Y/Z、CIE x/y，共八条曲线；单通道 RAW 只输出 Gray 和校正后的 CIE Y。普通图片及无可重放参数的 CVRAW 继续采样当前显示图像。测量通道不取显示转换或 MinMax 归一化后的数值。
 
 具有 CIE Y 时默认只显示 B/G/R（有原图时）和 CIE Y，不额外输出 Rec.601 Luminance；CIE X、Z、x、y 默认不勾选。结果窗口使用勾选框叠加或隐藏曲线，提供“全部”“RGB”“XYZ”“x/y”快捷组合。切换显示组合不重算、不改变统计及导出内容；RGB、XYZ、x/y 按原始值使用独立纵轴，当前只有一组时使用左轴，叠加后增加右轴；不能把 RGB 的 DN 与 XYZ 当作相同物理单位。图表背景、坐标文字、网格、图例和通道颜色跟随明暗主题。
 
@@ -138,7 +138,7 @@ Geometry 保留原始路径转换后的 Pixel 点，不随 Clamp/Skip 裁剪。�
 
 | 现象 | 检查顺序 |
 | --- | --- |
-| 框选松手或按完成键没有结果 | 矩形是否过小；多点选择是否达到三点、非零面积且不自交。失败的选择会继续等待，不代表 Provider 正在计算 |
+| 框选松手或按完成键没有结果 | 检查矩形大小。开放折线至少需要两个点且相邻点不能重复，闭合区域至少需要三个点、面积非零且不自交。仅点“选区”完成后还需运行 |
 | `profile_path_required` | 是否提供 PolylineAlgorithmRoi；Rectangle ROI 不能直接作为剖面路径 |
 | 路径越界或没有样本 | 原路径坐标、输入尺寸/DPI及 BoundaryMode；不要把空数据当作全零图像 |
 | 曲线只有 2000 点 | 查看摘要完整数量并导出采样 CSV；这是预览限制 |
@@ -170,10 +170,10 @@ ImageView、Batch 与本地 Flow adapter 复用同一 Provider，但参数、格
 
 Indexed8 按调色板返回 RGB 和 Rec.601 亮度曲线。
 
-工厂创建的线/多边形菜单优先使用上下文构造，进入 `ImageProfileResultWindow`；仅用 DrawCanvas 的旧菜单构造仍走 Extractor 和 `ProfileChartWindow`。旧窗口 X 轴为样本序号，提供 `Save Chart as Image...`、`Save Data as CSV...` 和通道显示开关；旧 CSV 只含序号与曲线值，按当前区域设置格式化，直接写目标并可覆盖文件，不包含统一结果的坐标、距离、Status 和诊断。
+工厂为线和多边形菜单注入图像及绘图上下文。用户在工作台运行后，点 **查看详情** 打开 `ImageProfileResultWindow`。仅传入 `DrawCanvas` 的旧菜单仍调用 Extractor 和 `ProfileChartWindow`。旧窗口 X 轴为样本序号，提供 `Save Chart as Image...`、`Save Data as CSV...` 和通道显示开关。旧 CSV 只含序号与曲线值，按当前区域设置格式化，直接写目标并可覆盖文件，不包含统一结果的坐标、距离、Status 和诊断。
 
 ## 验证范围
 
 剖面验证须包含实际位深与短路径。默认 500 步在极短路径上的表现需单独观察。
 
-这验证共享选择器，不证明“任意折线”入口已支持这些路径。现有用例也不能替代完整鼠标流程、预览遗漏尖峰、导出关闭/提交竞态和极短路径容差的验证。交付门禁见[统一平台](./image-algorithm-platform-v1.md#m0-验收门禁)。
+在非等向 DPI 下，用同一多边形分别检查开放与闭合路径。若每边为 30 px 的四边形按 1 px 间距采样，开放时三边共 90 px、91 个样本，闭合时四边共 120 px、120 个样本。另需核对完整鼠标流程、预览遗漏尖峰、导出关闭与提交竞态及极短路径容差。交付门禁见[统一平台](./image-algorithm-platform-v1.md#m0-验收门禁)。

@@ -4,7 +4,7 @@ knowledge_type: "reference"
 status: "current"
 summary: "LensDistortionCorrection 的输入、参数、结果、宿主接入与定向验证契约。"
 aliases: ["镜头畸变如何校正以及标定参数怎么保存","LensDistortionCorrection","LensDistortionCorrectionAlgorithmProvider"]
-code_paths: ["UI/ColorVision.ImageEditor/Algorithms/LensDistortionCorrectionAlgorithmProvider.cs","UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs","UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs"]
+code_paths: ["UI/ColorVision.ImageEditor/Algorithms/LensDistortionCorrectionAlgorithmProvider.cs","UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs","UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs","UI/ColorVision.ImageEditor/Algorithms/LensDistortionCorrectionParameters.cs","UI/ColorVision.ImageEditor/Algorithms/LensDistortionCorrectionPresetSerializer.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/LensDistortionCorrection","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImagingCorrection/CorrectionApplication.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchCorrectionEditor.cs"]
 related: ["algorithms.platform","algorithms.index"]
 ---
 
@@ -44,14 +44,15 @@ Preset 由 `LensDistortionCorrectionPresetSerializer` 保存，严格校验 Algo
 
 ## 宿主接入
 
-- ImageView：“算法 → 镜头畸变校正...”在打开参数/preset 窗口前绑定源图会话，确认后按[平台单次应用契约](./image-algorithm-platform-v1.md#m0-执行与所有权规则)执行并提交。结果窗口显示校正图、mask、相机矩阵和系数，可保存 PNG、导出 CSV/JSON；关闭窗口释放 Result 图像。
+- 在 ImageView 右侧工具栏打开“算法分析台 → 基础 → 镜头畸变校正”。在右栏输入焦距、主点模式和畸变系数，或加载 JSON 预设。主点模式为 `Explicit` 时填写 Cx、Cy。保存预设须使用新文件名。
+- 点击“应用”或按 Ctrl+Enter，按[平台单次应用契约](./image-algorithm-platform-v1.md#m0-执行与所有权规则)绑定源图并提交。结果窗口显示校正图、mask、相机矩阵和系数，可保存 PNG、导出 CSV/JSON。关闭窗口释放 Result 图像，已提交的校正保留。
 - Batch：这是单输入、确定性、同尺寸像素算法，由 Catalog 自动投影到批处理列表，和交互入口使用同一参数对象与 provider；输出文件格式仍由 Batch 输出策略决定。
 - Flow：`LocalFlowImageAlgorithmAdapter.ExecuteRawAsync` 复用同一 Invocation/Runner/Result 与本地 frame lease，不改变旧远端 MQTT/device `AlgorithmNode` execution plane。
 - Copilot：未进入显式白名单；Catalog alias 或反射发现不会赋予执行权限。
 
 ## 验证、取消与资源预算
 
-参数和结果窗口须按真实交互验收。光学参数还须用实物和标定参考核对。
+在实际工作台核对参数切换、预设加载、应用和结果导出。光学参数还须用实物和标定参考核对。
 
 可选性能门禁 `LensDistortionCorrectionPipelineProbe` 在 4K Gray16/Bgra32 上执行非零畸变。管理内存预算只允许一份校正输出、一份 Gray8 mask 和固定 16 MiB 余量；native 侧仍需要两份 float map 与 OpenCV 输出工作区。取消在 map 前后、mask 每 32 行及 remap 前后检查；单次不可中断的 OpenCV 调用结束后会立即观察取消并释放临时 Mat。
 

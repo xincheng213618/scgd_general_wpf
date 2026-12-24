@@ -2,9 +2,9 @@
 knowledge_id: "algorithms.imaging-correction"
 knowledge_type: "reference"
 status: "current"
-summary: "成像校正的参考图、固定阶段、参数/preset、执行并提交、mask与PNG/CSV/JSON保存；明确Alpha裁剪、无效样本、精确复制和批量只保存主图的边界。"
-aliases: ["成像校正", "暗场校正", "平场校正", "坏点校正", "成像校正参考图", "成像校正preset", "执行并提交", "有效性mask", "ImagingCorrection", "DarkNoiseCalibration", "DarkFrameCorrection", "FlatFieldCorrection", "ShadingCorrection", "BadPixelCorrection", "ImagingCorrectionAlgorithmProvider", "ImagingCorrectionParameters", "ImagingCorrectionEditorTool", "ImagingCorrectionParametersWindow", "ImagingCorrectionResultWindow", "ImagingCorrectionPresetSerializer", "AlgorithmReferenceImageLoader", "EnableDarkFrame", "EnableFlatField", "EnableShading", "EnableBadPixelCorrection", "CorrectAlpha", "BadPixelThresholdNormalized", "BadPixelRadius", "MinimumValidReferenceFraction", "InvalidReferencePolicy", "PreserveSource", "OutputRangePolicy", "CalibrationChecksum", "imaging_correction_identity", "reference_input_missing", "reference_size_mismatch", "reference_format_mismatch", "reference_color_space_mismatch", "bad_pixel_map_format_mismatch", "reference_valid_fraction_too_low", "correction_no_valid_pixels", "correction_valid_fraction_too_low", "invalid_reference_pixel", "invalid_output_sample", "bad_pixel_unresolved", "disabled_reference_supplied"]
-code_paths: ["UI/ColorVision.ImageEditor/Algorithms/ImagingCorrectionAlgorithmProvider.cs", "UI/ColorVision.ImageEditor/Algorithms/ImagingCorrectionParameters.cs", "UI/ColorVision.ImageEditor/Algorithms/ImagingCorrectionPresetSerializer.cs", "UI/ColorVision.ImageEditor/Algorithms/StrictAlgorithmParameterPresetSerializer.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmReferenceImageLoader.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmApplier.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPreviewSession.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmInputFactory.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmResultExporter.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImagingCorrection", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/AlgorithmsContextMenu.cs", "UI/ColorVision.ImageEditor/BatchProcessing/BatchImageAlgorithms.cs", "Engine/ColorVision.Engine/FlowProcessing/Algorithms/LocalFlowImageAlgorithmAdapter.cs", "Native/opencv_helper/algorithm/calibration/calibration_basic.cpp"]
+summary: "成像校正的参考图、固定阶段、工作台预设与应用、mask与PNG/CSV/JSON保存；明确Alpha裁剪、无效样本、精确复制和批量只保存主图的边界。"
+aliases: ["成像校正", "暗场校正", "平场校正", "坏点校正", "成像校正参考图", "成像校正preset", "执行并提交", "有效性mask", "ImagingCorrection", "DarkNoiseCalibration", "DarkFrameCorrection", "FlatFieldCorrection", "ShadingCorrection", "BadPixelCorrection", "ImagingCorrectionAlgorithmProvider", "ImagingCorrectionParameters", "WorkbenchCorrectionEditor", "CorrectionApplication", "ImagingCorrectionResultWindow", "ImagingCorrectionPresetSerializer", "AlgorithmReferenceImageLoader", "EnableDarkFrame", "EnableFlatField", "EnableShading", "EnableBadPixelCorrection", "CorrectAlpha", "BadPixelThresholdNormalized", "BadPixelRadius", "MinimumValidReferenceFraction", "InvalidReferencePolicy", "PreserveSource", "OutputRangePolicy", "CalibrationChecksum", "imaging_correction_identity", "reference_input_missing", "reference_size_mismatch", "reference_format_mismatch", "reference_color_space_mismatch", "bad_pixel_map_format_mismatch", "reference_valid_fraction_too_low", "correction_no_valid_pixels", "correction_valid_fraction_too_low", "invalid_reference_pixel", "invalid_output_sample", "bad_pixel_unresolved", "disabled_reference_supplied"]
+code_paths: ["UI/ColorVision.ImageEditor/Algorithms/ImagingCorrectionAlgorithmProvider.cs", "UI/ColorVision.ImageEditor/Algorithms/ImagingCorrectionParameters.cs", "UI/ColorVision.ImageEditor/Algorithms/ImagingCorrectionPresetSerializer.cs", "UI/ColorVision.ImageEditor/Algorithms/StrictAlgorithmParameterPresetSerializer.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmReferenceImageLoader.cs", "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmApplier.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPreviewSession.cs", "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmInputFactory.cs", "UI/ColorVision.ImageEditor/Algorithms/AlgorithmResultExporter.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImagingCorrection", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/AlgorithmsContextMenu.cs", "UI/ColorVision.ImageEditor/BatchProcessing/BatchImageAlgorithms.cs", "Engine/ColorVision.Engine/FlowProcessing/Algorithms/LocalFlowImageAlgorithmAdapter.cs", "Native/opencv_helper/algorithm/calibration/calibration_basic.cpp", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchCorrectionEditor.cs", "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchFileRow.cs"]
 related: ["algorithms.platform", "algorithms.index", "operations.calibration"]
 ---
 
@@ -18,15 +18,15 @@ related: ["algorithms.platform", "algorithms.index", "operations.calibration"]
 
 ## 在 ImageView 中执行
 
-1. 打开需要处理的图像，在图像算法菜单选择“成像校正…”。
-2. 勾选需要的阶段，通过各行“选择…”设置参考图，或“加载 preset…”恢复一组参数。选择文件会自动勾选对应阶段；四个阶段默认全部关闭。
-3. 用“高级参数…”设置参考保护、增益、坏点、输出范围和追溯字段。高级参数窗口使用事务编辑，取消不提交本次编辑。
-4. 核对源图和参考图后点击“执行并提交”。参考加载成功后开始处理；成功会替换主窗口内存图像、推进 source revision，然后打开“成像校正结果”。
+1. 打开需要处理的图像，从图像右侧工具栏进入“算法分析台 → 基础 → 成像校正”。
+2. 在暗场、平场、亮度参考或坏点图一行选择或拖入参考文件，也可用“加载预设”恢复参数。四个阶段默认关闭。选择文件会启用对应阶段，取消勾选可暂时停用并保留路径，清空文件会同时停用该阶段。
+3. 在右栏选择无效参考策略和输出范围。展开“高级参数”设置参考保护、增益、坏点和追溯字段。
+4. 核对源图和参考图后点击“应用”或按 Ctrl+Enter。参考加载成功后开始处理，成功会替换主窗口内存图像、推进 source revision，然后打开“成像校正结果”。
 5. 在结果窗口检查校正图、有效性 mask、阶段统计和参考追溯，按需保存图像或导出结果。
 
 **执行成功即已提交。** 结果窗口不是提交前确认页，关闭它只释放本次结果，不撤销主图，也不自动保存原始图像文件。保留磁盘输出需使用保存按钮或批量输出。
 
-当前专用入口没有可交互的计算进度/取消按钮。“取消”用于执行前的参数窗口；内部 preview session 的取消和过期检查属于执行保护。入口在打开参数窗口前建立会话，保留源图快照并绑定 document、source revision 和调用所有权，贯穿参数确认及异步参考加载。期间切图、刷新源图或其它算法取得调用所有权时，本次操作返回 `commit_superseded` 并释放已加载的 transferred 参考；只有绑定仍有效时才开始计算与提交。参数取消、加载失败或异常都会释放会话；已过期会话的清理不会恢复掉后继预览。开始处理后的有效性继续遵循[平台 session 契约](./image-algorithm-platform-v1.md#m0-执行与所有权规则)。
+工作台编辑期间不预览校正结果。点击“应用”时冻结参数，保留源图快照并绑定 document、source revision 和调用所有权，再异步加载参考文件。加载期间切图、刷新源图或其它算法取得调用所有权时，旧操作返回 `commit_superseded` 并释放已加载的 transferred 参考。加载失败或异常都会释放会话。已过期会话的清理不会恢复掉后继预览。有效性检查见[平台 session 契约](./image-algorithm-platform-v1.md#m0-执行与所有权规则)。
 
 ## 准备参考图
 
@@ -117,11 +117,11 @@ map 值按 `Gray8值/255 > BadPixelThresholdNormalized` 标记，默认阈值 0.
 
 ## Preset 与参考追溯
 
-“保存 preset…”只保存参数、路径提示和 preset ID，不复制参考图，也不验证每个启用路径已经可用。保存用新文件名，已有文件会拒绝覆盖；“加载 preset…”要求算法 ID 匹配、算法主版本兼容、参数 schema 相同，并严格检查 JSON 字段、重复键、类型和参数范围。
+“保存预设”只保存参数、路径提示和 preset ID，不复制参考图，也不验证每个启用路径已经可用。保存须使用新文件名。“加载预设”或向预设栏拖入 JSON 时，要求算法 ID 匹配、算法主版本兼容、参数 schema 相同，并严格检查 JSON 字段、重复键、类型和参数范围。加载失败会保留原草稿。
 
 相对参考路径由进程当前工作目录解析，不按 preset 文件所在目录解析。移动 preset 到另一台机器或目录后，先检查四个参考路径。文件选择通常写入绝对路径。
 
-加载后直接修改阶段开关或路径仍可能保留原 PresetId；提交高级参数会清空 ID，另存 preset 后使用新文件名作为 ID。因此 PresetId 是追溯标签，不证明参数与最初文件完全一致；核对结果中实际参数和输入 checksum。
+工作台只有在参数、开关与路径均匹配最近加载或保存的预设时才传入 `PresetId`。修改后恢复原值可重新匹配，另存时以新文件名去掉扩展名作为 ID。参考文件内容可以变化，追溯时须核对结果中的实际参数和输入 checksum。
 
 参考加载器记录绝对路径、原始编码文件的 SHA-256 和 `encoded-device-values` 标签；同一个 `FileShare.Read` 句柄覆盖哈希、第一帧解码、快照及规范像素复制。按 Windows 文件共享语义，它允许其它读取者，拒绝已有写句柄，并阻止持有期间新增的写入打开；被占用时沿宿主现有失败路径报告错误，不继续使用可能变化的参考。成功返回或读取失败后都会关闭句柄；成功结果拥有独立像素缓冲，后续原文件改变不影响该输入及已记录的校验和。需要复现时仍保留参考文件及匹配校验和。ImageView 的 source 通常记录 revision，无参考文件式哈希；API/Flow 可提供自身 URI、revision、checksum，字段缺失不能补写成已验证来源。
 

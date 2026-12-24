@@ -4,7 +4,7 @@ knowledge_type: "reference"
 status: "current"
 summary: "ImageRegistration 的输入、参数、结果、宿主接入与定向验证契约。"
 aliases: ["图像配准如何求变换和输出配准质量","ImageRegistration","ImageRegistrationAlgorithmProvider"]
-code_paths: ["UI/ColorVision.ImageEditor/Algorithms/ImageRegistrationAlgorithmProvider.cs","UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs","UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs"]
+code_paths: ["UI/ColorVision.ImageEditor/Algorithms/ImageRegistrationAlgorithmProvider.cs","UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs","UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs","UI/ColorVision.ImageEditor/Algorithms/ImageRegistrationParameters.cs","UI/ColorVision.ImageEditor/Algorithms/ImageRegistrationPresetSerializer.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImageRegistration","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchCorrectionEditor.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchMeasurement.cs"]
 related: ["algorithms.platform","algorithms.index"]
 ---
 
@@ -59,7 +59,8 @@ reference 与 moving 可以不同尺寸。provider 使用 ORB、双向最近邻�
 
 `ImageRegistrationPresetSerializer` 保存并严格验证 AlgorithmId、算法版本、参数 schema 版本、PresetId 与参数 JSON，拒绝缺失版本、其他算法或未来 schema 的 preset。
 
-- ImageView：“算法 → 图像配准...”以当前图像为 reference，选择文件作为 moving；参数窗口可加载/保存不覆盖已有文件的 preset。统一 analysis session 负责取消、文档 revision 和 latest-wins。结果窗口显示配准图、mask、矩阵、匹配表和 transient overlay，可保存 PNG、导出 CSV/JSON；关闭窗口同时释放 overlay 和 Result 图像。
+- 在 ImageView 右侧工具栏打开“算法分析台 → 基础 → 图像配准”。当前图像作为 reference，在“待配准图像”行选择或拖入 moving 图像。可在右栏加载或保存参数预设，保存时须使用新文件名。待配准图像独立于预设，同一图像上恢复默认参数会保留文件选择。
+- 选择配准方法并调整对应参数，点击“运行”或按 Ctrl+Enter。工作台显示测量摘要和图层，当前图像保持不变。“查看详情”显示配准图、mask、矩阵、匹配表，并提供 PNG 保存及 CSV/JSON 导出。关闭详情后可重新打开，换图或更新源图版本会清除旧结果。统一 analysis session 负责取消和调用抢占。
 - Flow：`LocalFlowImageAlgorithmAdapter.ExecuteRawPairAsync` 是可执行的双帧 adapter，复用同一 Invocation/Runner/Result 和 frame lease。它不是新的生产 STNode，也不改变旧远端 MQTT/device execution plane。
 - Batch：V1 没有定义文件夹内 reference/moving 配对规则，因此不声明 Batch 能力，也不会出现在单输入 Batch 列表。
 - Copilot：配准未进入显式白名单。Catalog、alias 或反射发现都不会自动产生 Copilot 执行权限。

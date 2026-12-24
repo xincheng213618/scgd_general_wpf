@@ -4,7 +4,7 @@ knowledge_type: "topic"
 status: "current"
 summary: "本地 FOV V2 的默认四角与独立轮廓模式、相机角度参数、中心截线及包络口径、叠图和 FOV 2.0 结果兼容契约。"
 aliases: ["本地FOV计算(V2)","FOV 计算 (V2)","FovDist","cameraDegrees","LocalFovNode","FovCalculator","FovImageViewRunner","HorizontalFieldOfViewAngle","DiagonalFieldOfViewAngle"]
-code_paths: ["UI/ColorVision.Core/FovCalculation.cs","UI/ColorVision.Core/FovCurvedBoundaryDetection.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalFovNode.cs","Engine/ColorVision.Engine/PropertyEditor/CameraDegreesPropertiesEditor.cs","Engine/ColorVision.Engine/Templates/Jsons/FOV2","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/AlgorithmResultOverlay.cs","UI/ColorVision.ImageEditor/Draw/FovOverlayRenderer.cs"]
+code_paths: ["UI/ColorVision.Core/FovCalculation.cs","UI/ColorVision.Core/FovCurvedBoundaryDetection.cs","Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalFovNode.cs","Engine/ColorVision.Engine/PropertyEditor/CameraDegreesPropertiesEditor.cs","Engine/ColorVision.Engine/Templates/Jsons/FOV2","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/AlgorithmResultOverlay.cs","UI/ColorVision.ImageEditor/Draw/FovOverlayRenderer.cs","UI/ColorVision.ImageEditor/EditorContext.cs","UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchRegion.cs"]
 related: ["algorithms.find-light-area","algorithms.roi-routes","engine.results","flow.node-extension"]
 ---
 
@@ -42,7 +42,7 @@ FOV 节点把所选几何跨度换算为角度，单位为 **°**。四角模式
 
 ## 参数归属
 
-`FovDist` 和 `cameraDegrees` 都是与相机及镜头标定相关的 FOV 运行参数。`FovDist` 是参考像素跨度（px），`cameraDegrees` 是该参考跨度对应的标定角度（°），两者必须配对使用。Flow 和 ImageView 均直接展示并允许调整，默认值分别为 `9410` 和 `74.2`；不从物理相机配置隐式覆盖。
+工作台显示的“参考跨度 (px)”对应 `FovDist`，“标定角度 (°)”对应 `cameraDegrees`，默认值分别为 `9410` 和 `74.2`。两项必须来自同一相机和镜头的配对标定。Flow 和 ImageView 均可调整，物理相机配置不会自动覆盖它们。
 
 本地 FOV 默认测量稳定发光区四角对应的几何视场。`LuminanceBoundaryRatio` 仅保留旧配置读取兼容，不显示为 FOV 参数，也不参与定位或计算。画面内部亮度下降不能自动改写几何边界；若产品规范要求亮度或对比度限定的有效视场，应另行确认参考量、阈值、扫描方向和测量条件，不能将任意等亮度线的四边拟合视为标准测量。
 
@@ -126,7 +126,9 @@ $$
 
 算法分析台运行 FOV 后，可点“导出 CSV”保存七项角度，单位为度。前三项 `HorizontalFieldOfViewAngle`、`VerticalFieldOfViewAngle`、`DiagonalFieldOfViewAngle` 分别是中心横向、中心纵向和对角平均值。辅助项 `H_Fov`、`V_FOV` 在四角模式下取对应两边角度的均值，在轮廓模式下取整个轮廓的横纵包络对应角度。`LB-RT`、`LT-RB` 分别为左下到右上、左上到右下的斜向视场角。导出使用本次独立测量值，未套用客户配方。
 
-打开图像，在图像右键选择 **分析测量 → 视场与畸变 → 视场角测量（FOV）...**；矩形区域右键直接选择同名命令。矩形入口将选择框作为搜索区域；整图入口搜索完整图像。独立入口自行定位并直接计算，ImageView 绘制本次几何边界：
+打开图像，从右侧工具栏进入 **算法分析台 → 高级 → 视场角测量（FOV）**。选择 **全图** 搜索整幅图像，或选 **矩形 ROI**，点 **选区** 在原图拖框。已选中轴对齐矩形时可点 **用已选图形**。按 `Ctrl+Enter` 保存参数并运行，若尚未选区则先框选，按 `Esc` 可取消。选区只在当前图像和源图版本内复用，不写入相机或全局设置。选择框仅限定定位范围，不改变 `FovDist` 或 `cameraDegrees`。
+
+右键已绘制的轴对齐矩形可把搜索范围带入同一工作台。菜单中的选区快照仅用于当前源图版本。四角模式显示以下标记。
 
 - LT、RT、RB、LB 四角标签及蓝色四边形；
 - 橙色水平中轴、绿色垂直中轴；
@@ -135,15 +137,15 @@ $$
 
 FOV 标签圆的直径与当前结果文字字号一致；修改固定结果字号时圆和文字同步缩放，启用图层自动刷新时二者也随视图缩放保持一致。该规则只用于 FOV 结果标签，不改变普通测量圆的几何半径。
 
-ImageView 的 FOV 选项包含 `FovDist`、`cameraDegrees` 和测量模式。四角模式另显示 **最低可信度**，用于 `RobustV2` 自动定位。窗口标题以 `保存到：全局` 或 `保存到：<相机标识>` 显示本次参数的保存范围。整图与矩形入口按相同规则查找参数，流程节点从各自的流程配置读取参数。
+ImageView 的 FOV 选项包含 `FovDist`、`cameraDegrees` 和测量模式。四角模式另显示 **最低可信度**，用于 `RobustV2` 自动定位。工作台的算法名下方显示 `保存到：全局` 或 `保存到：<相机标识>`。整图与矩形入口按相同规则查找参数，流程节点从各自的流程配置读取参数。
 
 当前图像有 ColorVision 采集记录时，优先使用其中的物理相机标识 `CameraId`，其次使用逻辑设备编码 `DeviceCode`。图像未提供这两项时，相机视图依次查找已打开的物理相机标识、配置中的物理相机标识和绑定设备的编码。其他图片使用全局默认。
 
-每台相机起始使用当前全局默认。在相机范围内确认的参数与当前全局值有差异时，仅为该相机保存专属参数。四项相等时清除该相机的专属参数，继续沿用全局默认。全局范围内确认修改会更新全局默认。单击 **确定** 时先校验当前草稿，通过后才保存到本机，供下次打开和重启后使用。取消或关闭窗口会保留上次保存的值。
+每台相机起始使用当前全局默认。在相机范围内确认的参数与当前全局值有差异时，仅为该相机保存专属参数。四项相等时清除该相机的专属参数，继续沿用全局默认。全局范围内确认修改会更新全局默认。工作台运行时先核对图像、选区、相机和标定参数，校验通过后先保存到本机再测量。定位失败不会回滚已保存的参数。未运行时关闭工作台不会提交草稿。
 
-**重置**恢复打开窗口时的值。相机范围内的 **恢复到全局** 将当前全局默认填入草稿，确认这组参数后继续继承全局默认。全局范围内的 **恢复到默认** 将草稿设为出厂默认值 `FovDist=9410`、`cameraDegrees=74.2`、四角模式（`FourCorners`）和最低可信度 `0.25`。
+工作台的 **恢复默认参数** 重新读取当前保存范围的配置。相机范围内的 **恢复到全局** 将当前全局默认填入草稿，确认运行后继续继承全局默认。初始出厂参数为 `FovDist=9410`、`cameraDegrees=74.2`、四角模式（`FourCorners`）和最低可信度 `0.25`。
 
-轮廓模式绘制蓝色实测轮廓、橙色与绿色中心截线以及两条紫色虚线。结果窗口分别标明 **轮廓折角 LB-RT / LT-RB** 或 **中心斜向**，并显示包络和 **最弱弧边缘对比度（参考）**。四角标签仅在四角模式显示。
+轮廓模式绘制蓝色实测轮廓、橙色与绿色中心截线以及两条紫色虚线。读数区分别标明 **轮廓折角 LB-RT / LT-RB** 或 **中心斜向**，并显示包络和 **最弱弧边缘对比度（参考）**。四角标签仅在四角模式显示。
 
 新的 FOV 运行会清除上一组 FOV 叠图，打开新图也会清除旧结果。ImageView 只计算、绘制并显示本次结果，不查询测量批次、不写数据库，也不发布流程结果。流程节点继续使用严格结果链；持久化失败会使节点失败，不能把只有内存数值的运行交给后续节点。
 

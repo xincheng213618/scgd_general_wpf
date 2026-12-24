@@ -186,6 +186,7 @@
       "code_paths": [
         "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/DisplayMetrologyEditorTool.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchImageInputEditor.cs",
         "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/PointProfileReview.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/TrailingWidthProfileWindow.xaml",
@@ -369,7 +370,9 @@
         "Engine/ColorVision.Engine/PropertyEditor/CameraDegreesPropertiesEditor.cs",
         "Engine/ColorVision.Engine/Templates/Jsons/FOV2",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/AlgorithmResultOverlay.cs",
-        "UI/ColorVision.ImageEditor/Draw/FovOverlayRenderer.cs"
+        "UI/ColorVision.ImageEditor/Draw/FovOverlayRenderer.cs",
+        "UI/ColorVision.ImageEditor/EditorContext.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchRegion.cs"
       ],
       "related": [
         "algorithms.find-light-area",
@@ -429,7 +432,12 @@
       "code_paths": [
         "UI/ColorVision.ImageEditor/Algorithms/GeometricTransformAlgorithmProvider.cs",
         "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs",
-        "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs"
+        "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs",
+        "UI/ColorVision.ImageEditor/Algorithms/GeometricTransformParameters.cs",
+        "UI/ColorVision.ImageEditor/Algorithms/GeometricTransformPresetSerializer.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/GeometricTransform",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImagingCorrection/CorrectionApplication.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchCorrectionEditor.cs"
       ],
       "related": [
         "algorithms.platform",
@@ -554,7 +562,12 @@
         "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmInputFactory.cs",
         "UI/ColorVision.ImageEditor/Algorithms/AlgorithmPixelRoi.cs",
         "UI/ColorVision.ImageEditor/Algorithms/AlgorithmResultExporter.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImageComparison"
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImageComparison",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchTool.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchRegion.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchImageInputEditor.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchFileRow.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchMeasurement.cs"
       ],
       "related": [
         "algorithms.platform",
@@ -630,6 +643,10 @@
         "UI/ColorVision.ImageEditor/Algorithms/AlgorithmImageInterop.cs",
         "UI/ColorVision.ImageEditor/Algorithms/AlgorithmResultExporter.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImageProfile",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchTool.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchSession.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchRegion.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchPanel.Regions.cs",
         "UI/ColorVision.ImageEditor/TransientRoiSelectionSession.cs",
         "UI/ColorVision.ImageEditor/EditorToolFactory.cs",
         "UI/ColorVision.ImageEditor/Draw/Line/ProfileDataExtractor.cs",
@@ -670,7 +687,12 @@
       "code_paths": [
         "UI/ColorVision.ImageEditor/Algorithms/ImageRegistrationAlgorithmProvider.cs",
         "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs",
-        "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs"
+        "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs",
+        "UI/ColorVision.ImageEditor/Algorithms/ImageRegistrationParameters.cs",
+        "UI/ColorVision.ImageEditor/Algorithms/ImageRegistrationPresetSerializer.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImageRegistration",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchCorrectionEditor.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchMeasurement.cs"
       ],
       "related": [
         "algorithms.platform",
@@ -689,7 +711,7 @@
       "knowledge_id": "algorithms.imaging-correction",
       "knowledge_type": "reference",
       "status": "current",
-      "summary": "成像校正的参考图、固定阶段、参数/preset、执行并提交、mask与PNG/CSV/JSON保存；明确Alpha裁剪、无效样本、精确复制和批量只保存主图的边界。",
+      "summary": "成像校正的参考图、固定阶段、工作台预设与应用、mask与PNG/CSV/JSON保存；明确Alpha裁剪、无效样本、精确复制和批量只保存主图的边界。",
       "aliases": [
         "成像校正",
         "暗场校正",
@@ -707,8 +729,8 @@
         "BadPixelCorrection",
         "ImagingCorrectionAlgorithmProvider",
         "ImagingCorrectionParameters",
-        "ImagingCorrectionEditorTool",
-        "ImagingCorrectionParametersWindow",
+        "WorkbenchCorrectionEditor",
+        "CorrectionApplication",
         "ImagingCorrectionResultWindow",
         "ImagingCorrectionPresetSerializer",
         "AlgorithmReferenceImageLoader",
@@ -754,7 +776,9 @@
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/AlgorithmsContextMenu.cs",
         "UI/ColorVision.ImageEditor/BatchProcessing/BatchImageAlgorithms.cs",
         "Engine/ColorVision.Engine/FlowProcessing/Algorithms/LocalFlowImageAlgorithmAdapter.cs",
-        "Native/opencv_helper/algorithm/calibration/calibration_basic.cpp"
+        "Native/opencv_helper/algorithm/calibration/calibration_basic.cpp",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchCorrectionEditor.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchFileRow.cs"
       ],
       "related": [
         "algorithms.platform",
@@ -903,7 +927,12 @@
       "code_paths": [
         "UI/ColorVision.ImageEditor/Algorithms/LensDistortionCorrectionAlgorithmProvider.cs",
         "UI/ColorVision.ImageEditor/Algorithms/StandardAlgorithmCatalog.cs",
-        "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs"
+        "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmPlatform.cs",
+        "UI/ColorVision.ImageEditor/Algorithms/LensDistortionCorrectionParameters.cs",
+        "UI/ColorVision.ImageEditor/Algorithms/LensDistortionCorrectionPresetSerializer.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/LensDistortionCorrection",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/ImagingCorrection/CorrectionApplication.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchCorrectionEditor.cs"
       ],
       "related": [
         "algorithms.platform",
@@ -1009,7 +1038,7 @@
       "knowledge_id": "algorithms.local-native-analysis",
       "knowledge_type": "topic",
       "status": "current",
-      "summary": "本地 Ghost、旋转模板匹配和双目标定融合的直接 native 操作、结果显示与生命周期限制；灯珠定位由独立主题维护。",
+      "summary": "ImageView 在算法分析台运行本地 Ghost、表面缺陷（Mura）、旋转模板匹配和双目标定融合时的参数、选区与结果生命周期。",
       "aliases": [
         "直接native分析",
         "P2",
@@ -1026,10 +1055,17 @@
         "Ghost 本地分析",
         "设为旋转匹配模板",
         "运行融合",
-        "P2 复制结果"
+        "P2 复制结果",
+        "表面缺陷检测（Mura）",
+        "M_DetectSurfaceDefects",
+        "框选模板"
       ],
       "code_paths": [
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/P2",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/DefectConfigurationEditor.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/SurfaceDefect",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchDefectEditor.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchP2Editor.cs",
         "UI/ColorVision.ImageEditor/EditorToolFactory.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/AlgorithmsContextMenu.cs",
         "UI/ColorVision.ImageEditor/ImageView.xaml.cs",
@@ -1086,6 +1122,8 @@
         "UI/ColorVision.Core/TemplateMatching.cs",
         "UI/ColorVision.Core/TemplateMatchingFile.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/P2/TemplateMatchingWindow.xaml.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/P2/TemplateMatchingEditor.xaml.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchP2Editor.cs",
         "Native/opencv_helper/algorithm/matching/rotated_template_matching.cpp",
         "Native/opencv_helper/algorithm/matching/rotated_template_matching.h"
       ],
@@ -1184,9 +1222,9 @@
         "ImageAlgorithmPreviewSession",
         "StartForCatalogPreview",
         "ImageAlgorithmApplier",
-        "BasicAdjustmentWindow",
-        "WhiteBalanceWindow",
-        "ThresholdWindow",
+        "WorkbenchImageProcessing",
+        "AnalysisWorkbenchTool",
+        "WorkbenchRegion",
         "算法预览",
         "应用与保存",
         "基础调整",
@@ -1220,15 +1258,6 @@
         "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmApplier.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/README.md",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/AlgorithmsContextMenu.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/AlgorithmParameterInputs.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/BasicAdjustmentWindow.xaml.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/WhiteBalanceWindow.xaml.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/ThresholdWindow.xaml.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/GaussianBlurWindow.xaml.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MedianBlurWindow.xaml.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/EdgeDetectionWindow.xaml.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/FilterDenoiseWindow.xaml.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/MorphologyWindow.xaml.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/InvertEditorTool.cs",
         "Engine/ColorVision.Engine/Media/CVRawBatchImageLoader.cs",
         "ColorVision/Copilot/Agent/Tools/Application/CopilotConvertBatchImagesTool.cs",
@@ -1236,7 +1265,16 @@
         "ColorVision/Copilot/Skills/colorvision-batch-image-conversion",
         "Engine/ColorVision.Engine/FlowProcessing/Algorithms/LocalFlowImageAlgorithmAdapter.cs",
         "UI/ColorVision.ImageEditor/Operations/ImageOperationCoordinator.cs",
-        "UI/ColorVision.ImageEditor/Contexts/ImageProcessingContext.cs"
+        "UI/ColorVision.ImageEditor/Contexts/ImageProcessingContext.cs",
+        "UI/ColorVision.ImageEditor/Tooling/ImageContextMenuComposer.cs",
+        "UI/ColorVision.ImageEditor/Algorithms/AlgorithmMenuGroups.cs",
+        "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmAnalysisSession.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchPanel.xaml.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchImageProcessing.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchToneEditor.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchToolEditor.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchCorrectionEditor.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchTool.cs"
       ],
       "related": [
         "algorithms.index",
@@ -1366,6 +1404,8 @@
         "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/DisplayRgbCross.cs",
         "UI/ColorVision.ImageEditor/Algorithms/DisplayMetrology/RgbCrossMeasurementExporter.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/RgbCrossConfigurationDraft.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/RgbCrossConfigurationEditor.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/JsonParameterEditor.xaml",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/RgbCrossConfigurationWindow.xaml",
         "Engine/ColorVision.Engine/FlowProcessing/Nodes/LocalRgbCrossNode.cs",
         "Scripts/validate_rgb_cross.ps1",
@@ -1504,6 +1544,10 @@
         "UI/ColorVision.ImageEditor/Algorithms/ImageAlgorithmInputFactory.cs",
         "UI/ColorVision.ImageEditor/Algorithms/AlgorithmResultExporter.cs",
         "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/RoiStatistics",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchTool.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchSession.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/WorkbenchRegion.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench/AnalysisWorkbenchPanel.Regions.cs",
         "UI/ColorVision.ImageEditor/TransientRoiSelectionSession.cs",
         "UI/ColorVision.Algorithms/AlgorithmInvocation.cs",
         "UI/ColorVision.Algorithms/AlgorithmResults.cs",
@@ -9482,7 +9526,9 @@
         "UI/ColorVision.Core/ColorVision.Core.csproj",
         "UI/ColorVision.Core/README.md",
         "UI/ColorVision.Core/BmwSfrAnalyzer.cs",
-        "UI/ColorVision.Core/SfrChromaticAberration.cs"
+        "UI/ColorVision.Core/SfrChromaticAberration.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/SFR/BmwSfrDrawingContextMenu.cs",
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Calculate/SFR/BmwSfrOverlay.cs"
       ],
       "related": [
         "ui.index",
@@ -9492,7 +9538,8 @@
         "ui.image-frames"
       ],
       "code_scopes": [
-        "UI/ColorVision.Core"
+        "UI/ColorVision.Core",
+        "UI/ColorVision.ImageEditor"
       ],
       "domain": "ui",
       "title": "ColorVision.Core",
@@ -10092,7 +10139,8 @@
         "UI/ColorVision.ImageEditor/Navigation",
         "UI/ColorVision.ImageEditor/Draw/ImageDrawingPresentation.cs",
         "UI/ColorVision.ImageEditor/Tooling/ImageContextMenuComposer.cs",
-        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench"
+        "UI/ColorVision.ImageEditor/EditorTools/Algorithms/Workbench",
+        "UI/ColorVision.ImageEditor/ImageView.Content.cs"
       ],
       "related": [
         "ui.discovery",
