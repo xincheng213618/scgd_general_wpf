@@ -4550,6 +4550,8 @@
         "Engine/ColorVision.Engine/Services/WindowService.xaml",
         "Engine/ColorVision.Engine/Services/DevicePropertyWindow.xaml",
         "Engine/ColorVision.Engine/Services/DevicePropertyWindow.xaml.cs",
+        "Engine/ColorVision.Engine/Services/DeviceDetails.xaml",
+        "Engine/ColorVision.Engine/Services/DeviceCardConverter.cs",
         "Engine/ColorVision.Engine/Services/Devices/DeviceServiceFactory.cs",
         "Engine/ColorVision.Engine/Services/Type/TypeService.cs",
         "Engine/ColorVision.Engine/Services/DeviceService.cs",
