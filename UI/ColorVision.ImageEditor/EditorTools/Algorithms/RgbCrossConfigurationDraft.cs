@@ -4,6 +4,7 @@ using System.ComponentModel;
 using System.Globalization;
 using System.Linq;
 using System.Text.Json;
+using static ColorVision.ImageEditor.DisplayText;
 
 namespace ColorVision.ImageEditor.EditorTools.Algorithms;
 
@@ -58,48 +59,67 @@ public sealed class RgbCrossConfigurationDraft
         try
         {
             using var document = JsonDocument.Parse(json);
-            if (document.RootElement.ValueKind != JsonValueKind.Object) throw new ArgumentException("配置必须为 JSON 对象。");
+            if (document.RootElement.ValueKind != JsonValueKind.Object) throw new ArgumentException(Get("配置 JSON 必须是对象。"));
             var next = new RgbCrossConfigurationDraft(includeJudgment) { originalJson = json };
             var names = new System.Collections.Generic.HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var property in document.RootElement.EnumerateObject())
             {
                 string? name = next.ActiveProperties.FirstOrDefault(n => string.Equals(n, property.Name, StringComparison.OrdinalIgnoreCase));
-                if (name == null) throw new ArgumentException("不支持的十字参数：" + property.Name);
-                if (!names.Add(name)) throw new ArgumentException("配置字段重复：" + property.Name);
+                if (name == null) throw new ArgumentException(Format($"不支持的十字参数 {property.Name}。"));
+                if (!names.Add(name)) throw new ArgumentException(Format($"配置字段重复 {property.Name}。"));
                 if (name == nameof(MaximumEdgeSeparationPixels) && property.Value.ValueKind == JsonValueKind.Null) continue;
-                if (property.Value.ValueKind != JsonValueKind.Number) throw new ArgumentException(property.Name + " 必须是数字。");
+                if (property.Value.ValueKind != JsonValueKind.Number) throw new ArgumentException(Format($"{property.Name} 必须是数字。"));
                 typeof(RgbCrossConfigurationDraft).GetProperty(name)!.SetValue(next, property.Value.GetRawText());
             }
             next.initialState = next.State();
             draft = next; error = ""; return true;
         }
         catch (Exception ex) when (ex is JsonException or ArgumentException)
-        { error = "十字配置无效：" + ex.Message; return false; }
+        { error = Format($"十字配置无效。{ex.Message}"); return false; }
     }
 
     public bool TryGetParameters(out RgbCrossRegistrationParameters parameters, out string error)
     {
-        parameters = new(); ErrorProperty = "";
+        parameters = new();
+        return TryApplyTo(parameters, out error);
+    }
+
+    internal bool TryApplyTo(RgbCrossRegistrationParameters parameters, out string error)
+    {
+        ErrorProperty = "";
         try
         {
-            parameters.Rows = GridCount(Rows, nameof(Rows), "行数");
-            parameters.Columns = GridCount(Columns, nameof(Columns), "列数");
-            parameters.TargetThreshold = Number(TargetThreshold, nameof(TargetThreshold), "前景阈值比例", 0.1, 0.9);
-            parameters.MinimumArmSpanFraction = Number(MinimumArmSpanFraction, nameof(MinimumArmSpanFraction), "最小十字跨度比例", 0.1, 0.9);
-            parameters.AxisBandThreshold = Number(AxisBandThreshold, nameof(AxisBandThreshold), "轴带支持阈值", 0.1, 0.9);
-            parameters.MinimumArmCoverage = Number(MinimumArmCoverage, nameof(MinimumArmCoverage), "最小臂截面覆盖率", 0.1, 1);
-            parameters.MinimumContrast = Number(MinimumContrast, nameof(MinimumContrast), "最小信号跨度", 1e-06, 1);
-            parameters.DecodeExponent = Number(DecodeExponent, nameof(DecodeExponent), "输入解码指数", 0.1, 5);
-            if (includeJudgment && !string.IsNullOrWhiteSpace(MaximumEdgeSeparationPixels))
-                parameters.MaximumEdgeSeparationPixels = Number(MaximumEdgeSeparationPixels, nameof(MaximumEdgeSeparationPixels), "最大边缘分离", 0, 1000);
+            // An incomplete edit must never partially replace the workbench's last valid draft.
+            int rows = GridCount(Rows, nameof(Rows), "行数");
+            int columns = GridCount(Columns, nameof(Columns), "列数");
+            double threshold = Number(TargetThreshold, nameof(TargetThreshold), "前景阈值比例", 0.1, 0.9);
+            double span = Number(MinimumArmSpanFraction, nameof(MinimumArmSpanFraction), "最小十字跨度比例", 0.1, 0.9);
+            double axisBand = Number(AxisBandThreshold, nameof(AxisBandThreshold), "轴带支持阈值", 0.1, 0.9);
+            double coverage = Number(MinimumArmCoverage, nameof(MinimumArmCoverage), "最小臂截面覆盖率", 0.1, 1);
+            double contrast = Number(MinimumContrast, nameof(MinimumContrast), "最小信号跨度", 1e-06, 1);
+            double exponent = Number(DecodeExponent, nameof(DecodeExponent), "输入解码指数", 0.1, 5);
+            double? limit = includeJudgment && !string.IsNullOrWhiteSpace(MaximumEdgeSeparationPixels)
+                ? Number(MaximumEdgeSeparationPixels, nameof(MaximumEdgeSeparationPixels), "最大边缘分离 (px)", 0, 1000) : null;
+
+            parameters.Rows = rows;
+            parameters.Columns = columns;
+            parameters.TargetThreshold = threshold;
+            parameters.MinimumArmSpanFraction = span;
+            parameters.AxisBandThreshold = axisBand;
+            parameters.MinimumArmCoverage = coverage;
+            parameters.MinimumContrast = contrast;
+            parameters.DecodeExponent = exponent;
+            parameters.MaximumEdgeSeparationPixels = limit;
             error = ""; return true;
         }
         catch (ArgumentException ex) { error = ex.Message; return false; }
     }
-    public bool TryGetJson(out string json, out string error)
+    public bool TryGetJson(out string json, out string error) => TryApplyTo(new(), out json, out error);
+
+    internal bool TryApplyTo(RgbCrossRegistrationParameters parameters, out string json, out string error)
     {
         json = originalJson;
-        if (!TryGetParameters(out var parameters, out error)) return false;
+        if (!TryApplyTo(parameters, out error)) return false;
         if (State() != initialState)
             json = SerializeParameters(parameters, includeJudgment);
         return true;
@@ -108,7 +128,7 @@ public sealed class RgbCrossConfigurationDraft
     private int GridCount(string text, string property, string label)
     {
         double value = Number(text, property, label, 1, 16);
-        if (value != Math.Truncate(value)) { ErrorProperty = property; throw new ArgumentException(label + "必须是整数。"); }
+        if (value != Math.Truncate(value)) { ErrorProperty = property; throw new ArgumentException(Format($"{Get(label)}必须是整数。")); }
         return (int)value;
     }
     private double Number(string text, string property, string label, double min, double max)
@@ -116,7 +136,7 @@ public sealed class RgbCrossConfigurationDraft
         if (!double.TryParse(text, NumberStyles.Float, CultureInfo.InvariantCulture, out double value) || !double.IsFinite(value) || value < min || value > max)
         {
             ErrorProperty = property;
-            throw new ArgumentException($"{label}必须为 {min:G} 到 {max:G} 的有限数字，小数点使用 .。");
+            throw new ArgumentException(Format($"{Get(label)}必须为 {min:G} 到 {max:G} 的有限数字，小数点使用 .。", CultureInfo.InvariantCulture));
         }
         return value;
     }

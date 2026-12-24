@@ -1,10 +1,74 @@
+using ColorVision.ImageEditor.Algorithms;
 using ColorVision.ImageEditor.EditorTools.Algorithms;
+using ColorVision.Themes;
 using System.Text.Json.Nodes;
+using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Controls.Primitives;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class LocalRgbCrossConfigurationTests
 {
+    [Fact]
+    public void EmbeddedFormAndJsonShareTheValidatedDraftWithoutStartingAMeasurement() => WpfTestHost.Invoke(() =>
+    {
+        var theme = ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase)
+            .Select(uri => new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) }).ToArray();
+        var host = new Window { ShowActivated = false, ShowInTaskbar = false, Opacity = 0, Width = 320, Height = 540 };
+        try
+        {
+            foreach (var resource in theme) Application.Current.Resources.MergedDictionaries.Add(resource);
+            var parameters = new RgbCrossRegistrationParameters { TargetThreshold = 0.65 };
+            var editor = new RgbCrossConfigurationEditor(parameters);
+            host.Content = editor;
+            host.Show();
+            editor.JudgmentSection.IsExpanded = true;
+            host.UpdateLayout();
+            var limit = Assert.Single(editor.JudgmentForm.Children.OfType<Grid>().SelectMany(row => row.Children.OfType<TextBox>()));
+            limit.SetCurrentValue(TextBox.TextProperty, "2.5");
+            Assert.Equal(2.5, parameters.MaximumEdgeSeparationPixels);
+            editor.JsonMode.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Assert.True(editor.JsonText.IsVisible);
+            Assert.Equal(2.5, JsonNode.Parse(editor.JsonText.Text)!["MaximumEdgeSeparationPixels"]!.GetValue<double>());
+            editor.JsonText.Text = "{\"Rows\":1, \"TargetThreshold\":0.95}";
+            Assert.False(editor.TryApply());
+            Assert.Equal(3, parameters.Rows);
+            Assert.Equal(0.65, parameters.TargetThreshold);
+            Assert.Equal(2.5, parameters.MaximumEdgeSeparationPixels);
+            editor.JsonText.Text = "{broken";
+            editor.JsonMode.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Assert.True(editor.JsonText.IsVisible);
+            Assert.True(editor.Status.IsVisible);
+            Assert.False(editor.TryApply());
+            editor.JsonText.Text = "{\"Rows\":1,\"Columns\":1,\"MinimumArmCoverage\":0}";
+            editor.JsonMode.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Assert.True(editor.AdvancedSection.IsExpanded);
+            Assert.False(editor.TryApply());
+            var coverage = editor.AdvancedForm.Children.OfType<Grid>().SelectMany(row => row.Children.OfType<TextBox>())
+                .Single(box => box.GetBindingExpression(TextBox.TextProperty)?.ParentBinding.Path.Path == nameof(parameters.MinimumArmCoverage));
+            coverage.SetCurrentValue(TextBox.TextProperty, "0.7");
+            editor.CheckButton.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            Assert.True(editor.TryApply());
+            Assert.Equal((1, 1, 0.7), (parameters.Rows, parameters.Columns, parameters.MinimumArmCoverage));
+            Assert.Null(parameters.MaximumEdgeSeparationPixels);
+
+            const string source = "{ \"rows\": 2, \"Columns\": 2 }";
+            var flow = new RgbCrossConfigurationEditor(source, includeJudgment: false);
+            Assert.Equal(Visibility.Collapsed, flow.JudgmentSection.Visibility);
+            Assert.True(flow.TryApply());
+            Assert.Equal(source, flow.ConfigurationJson);
+            flow.JsonMode.RaiseEvent(new RoutedEventArgs(ButtonBase.ClickEvent));
+            flow.JsonText.Text = "{\"MaximumEdgeSeparationPixels\":1}";
+            Assert.False(flow.TryApply());
+        }
+        finally
+        {
+            host.Close();
+            foreach (var resource in theme) Application.Current.Resources.MergedDictionaries.Remove(resource);
+        }
+    });
+
     [Theory]
     [InlineData("{broken")]
     [InlineData("[]")]
