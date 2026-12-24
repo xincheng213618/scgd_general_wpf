@@ -610,26 +610,11 @@
   <data name="Artculation_MenuHeader" xml:space="preserve">
     <value>Sharpness Evaluation</value>
   </data>
-  <data name="Artculation_ParamSettings" xml:space="preserve">
-    <value>Sharpness Evaluation Parameters</value>
-  </data>
-  <data name="Artculation_ResultTitle" xml:space="preserve">
-    <value>Sharpness Evaluation</value>
-  </data>
   <data name="Artculation_ResultMsg" xml:space="preserve">
     <value>Image sharpness evaluation result:</value>
   </data>
   <data name="Algorithm_Apply" xml:space="preserve">
     <value>Apply</value>
-  </data>
-  <data name="Algorithm_Cancel" xml:space="preserve">
-    <value>Cancel</value>
-  </data>
-  <data name="Algorithm_BrightnessContrastTitle" xml:space="preserve">
-    <value>Basic Adjustment</value>
-  </data>
-  <data name="Algorithm_AdjustBrightnessContrast" xml:space="preserve">
-    <value>Adjust exposure, brightness offset, contrast, and Gamma from the original image</value>
   </data>
   <data name="Algorithm_Brightness" xml:space="preserve">
     <value>Brightness offset (%)</value>
@@ -639,60 +624,6 @@
   </data>
   <data name="Algorithm_Exposure" xml:space="preserve">
     <value>Exposure (EV)</value>
-  </data>
-  <data name="Algorithm_Reset" xml:space="preserve">
-    <value>Reset</value>
-  </data>
-  <data name="Algorithm_Preview" xml:space="preserve">
-    <value>Preview</value>
-  </data>
-  <data name="Algorithm_EdgeDetectionTitle" xml:space="preserve">
-    <value>Edge Detection (Canny)</value>
-  </data>
-  <data name="Algorithm_LowThreshold" xml:space="preserve">
-    <value>Low Threshold:</value>
-  </data>
-  <data name="Algorithm_HighThreshold" xml:space="preserve">
-    <value>High Threshold:</value>
-  </data>
-  <data name="Algorithm_WhiteBalanceTitle" xml:space="preserve">
-    <value>White Balance Adjustment</value>
-  </data>
-  <data name="Algorithm_AdjustWhiteBalance" xml:space="preserve">
-    <value>Adjust White Balance</value>
-  </data>
-  <data name="Algorithm_Red" xml:space="preserve">
-    <value>Red</value>
-  </data>
-  <data name="Algorithm_Green" xml:space="preserve">
-    <value>Green</value>
-  </data>
-  <data name="Algorithm_Blue" xml:space="preserve">
-    <value>Blue</value>
-  </data>
-  <data name="Algorithm_GaussianBlurTitle" xml:space="preserve">
-    <value>Gaussian Blur</value>
-  </data>
-  <data name="Algorithm_KernelSizeOdd" xml:space="preserve">
-    <value>Kernel Size (must be odd):</value>
-  </data>
-  <data name="Algorithm_SigmaStdDev" xml:space="preserve">
-    <value>Sigma (Standard Deviation):</value>
-  </data>
-  <data name="Algorithm_MedianBlurTitle" xml:space="preserve">
-    <value>Median Blur</value>
-  </data>
-  <data name="Algorithm_GammaValue" xml:space="preserve">
-    <value>Gamma Value</value>
-  </data>
-  <data name="Algorithm_ThresholdTitle" xml:space="preserve">
-    <value>Threshold Processing</value>
-  </data>
-  <data name="Algorithm_AdjustThreshold" xml:space="preserve">
-    <value>Adjust Threshold</value>
-  </data>
-  <data name="Algorithm_ThresholdValue" xml:space="preserve">
-    <value>Threshold</value>
   </data>
   <data name="Draw_Delete" xml:space="preserve">
     <value>Delete</value>
@@ -1825,9 +1756,6 @@ Wavelength / Purity: Not Applicable</value>
   <data name="运行" xml:space="preserve">
     <value>Run</value>
   </data>
-  <data name="选择..." xml:space="preserve">
-    <value>Select...</value>
-  </data>
   <data name="通道" xml:space="preserve">
     <value>Channel</value>
   </data>
@@ -1961,9 +1889,6 @@ The current result is the system response from one image. Acquisition repeatabil
   <data name="保存 mask..." xml:space="preserve">
     <value>Save Mask...</value>
   </data>
-  <data name="保存 preset..." xml:space="preserve">
-    <value>Save Preset...</value>
-  </data>
   <data name="保存功率图..." xml:space="preserve">
     <value>Save Power Image...</value>
   </data>
@@ -2027,17 +1952,11 @@ The current result is the system response from one image. Acquisition repeatabil
   <data name="列 (0起)" xml:space="preserve">
     <value>Column (0-based)</value>
   </data>
-  <data name="刷新前清除旧 Overlay" xml:space="preserve">
-    <value>Clear Previous Overlay Before Refresh</value>
-  </data>
   <data name="削顶比例" xml:space="preserve">
     <value>Clipping Ratio</value>
   </data>
   <data name="功率频谱" xml:space="preserve">
     <value>Power Spectrum</value>
-  </data>
-  <data name="加载 preset..." xml:space="preserve">
-    <value>Load Preset...</value>
   </data>
   <data name="加载标定 JSON..." xml:space="preserve">
     <value>Load Calibration JSON...</value>
@@ -2122,9 +2041,6 @@ The current result is the system response from one image. Acquisition repeatabil
   </data>
   <data name="圆拟合结果" xml:space="preserve">
     <value>Circle Fitting Results</value>
-  </data>
-  <data name="均值模糊" xml:space="preserve">
-    <value>Mean Blur</value>
   </data>
   <data name="坏点候选" xml:space="preserve">
     <value>Bad-pixel Candidates</value>
@@ -2216,12 +2132,6 @@ The current result is the system response from one image. Acquisition repeatabil
   <data name="序列" xml:space="preserve">
     <value>Series</value>
   </data>
-  <data name="开运算" xml:space="preserve">
-    <value>Opening</value>
-  </data>
-  <data name="当前图像作为 reference；随后选择的图像作为 moving。参数可保存为严格版本化的 V1 preset。" xml:space="preserve">
-    <value>The current image is the reference; the next selected image is the moving image. Parameters can be saved as a strictly versioned V1 preset.</value>
-  </data>
   <data name="形态学" xml:space="preserve">
     <value>Morphology</value>
   </data>
@@ -2242,9 +2152,6 @@ The current result is the system response from one image. Acquisition repeatabil
   </data>
   <data name="所有目标与四边 · MTF50 (cy/px)" xml:space="preserve">
     <value>All Targets and Four Edges · MTF50 (cy/px)</value>
-  </data>
-  <data name="执行并提交" xml:space="preserve">
-    <value>Execute and Commit</value>
   </data>
   <data name="拟合 RMS (px)" xml:space="preserve">
     <value>Fit RMS (px)</value>
@@ -2327,9 +2234,6 @@ The current result is the system response from one image. Acquisition repeatabil
   <data name="校正图像" xml:space="preserve">
     <value>Corrected Image</value>
   </data>
-  <data name="校正顺序固定为 Dark-frame → Flat-field → Shading/Non-uniformity → Bad-pixel。参考图必须与源图尺寸和格式一致；坏点 map 必须为 Gray8。" xml:space="preserve">
-    <value>The correction order is fixed: Dark-frame → Flat-field → Shading/Non-uniformity → Bad-pixel. Reference images must match the source size and format; the bad-pixel map must be Gray8.</value>
-  </data>
   <data name="梯度" xml:space="preserve">
     <value>Gradient</value>
   </data>
@@ -2338,9 +2242,6 @@ The current result is the system response from one image. Acquisition repeatabil
   </data>
   <data name="检测亮缺陷" xml:space="preserve">
     <value>Detect Bright Defects</value>
-  </data>
-  <data name="检测后刷新 Overlay" xml:space="preserve">
-    <value>Refresh Overlay After Detection</value>
   </data>
   <data name="检测暗缺陷" xml:space="preserve">
     <value>Detect Dark Defects</value>
@@ -2380,9 +2281,6 @@ The current result is the system response from one image. Acquisition repeatabil
   </data>
   <data name="清除 Overlay" xml:space="preserve">
     <value>Clear Overlay</value>
-  </data>
-  <data name="滤波/去噪" xml:space="preserve">
-    <value>Filtering / Denoising</value>
   </data>
   <data name="灰度与颜色剖面" xml:space="preserve">
     <value>Grayscale and Color Profiles</value>
@@ -2462,26 +2360,17 @@ The current result is the system response from one image. Acquisition repeatabil
   <data name="统计摘要" xml:space="preserve">
     <value>Statistics Summary</value>
   </data>
-  <data name="编辑参数..." xml:space="preserve">
-    <value>Edit Parameters...</value>
-  </data>
   <data name="缺陷列表" xml:space="preserve">
     <value>Defect List</value>
   </data>
   <data name="背景尺度" xml:space="preserve">
     <value>Background Scale</value>
   </data>
-  <data name="自动清除上次结果" xml:space="preserve">
-    <value>Automatically Clear Previous Results</value>
-  </data>
   <data name="融合配置 JSON（标定值必须替换为真实数据）" xml:space="preserve">
     <value>Fusion Configuration JSON (Replace Calibration Values with Real Data)</value>
   </data>
   <data name="行 (0起)" xml:space="preserve">
     <value>Row (0-based)</value>
-  </data>
-  <data name="表面缺陷/Mura 检测" xml:space="preserve">
-    <value>Surface Defect / Mura Detection</value>
   </data>
   <data name="视角" xml:space="preserve">
     <value>View</value>
@@ -2504,20 +2393,8 @@ The current result is the system response from one image. Acquisition repeatabil
   <data name="轮廓提取结果" xml:space="preserve">
     <value>Contour Extraction Results</value>
   </data>
-  <data name="输入 Brown-Conrady 相机内参与畸变系数。参数按图像像素中心坐标定义；V1 不从图像猜测标定，也不隐式缩放内参。" xml:space="preserve">
-    <value>Enter Brown-Conrady camera intrinsics and distortion coefficients. Parameters use image pixel center coordinates. V1 does not infer calibration from images or implicitly scale intrinsics.</value>
-  </data>
-  <data name="输入范围" xml:space="preserve">
-    <value>Input Range</value>
-  </data>
   <data name="边" xml:space="preserve">
     <value>Edge</value>
-  </data>
-  <data name="运行融合" xml:space="preserve">
-    <value>Run Fusion</value>
-  </data>
-  <data name="选择 moving..." xml:space="preserve">
-    <value>Choose Moving Image...</value>
   </data>
   <data name="选择右图..." xml:space="preserve">
     <value>Choose Right Image...</value>
@@ -2573,9 +2450,6 @@ The current result is the system response from one image. Acquisition repeatabil
   <data name="高级参数" xml:space="preserve">
     <value>Advanced Parameters</value>
   </data>
-  <data name="高级参数..." xml:space="preserve">
-    <value>Advanced Parameters...</value>
-  </data>
   <data name="黑帽" xml:space="preserve">
     <value>Black Hat</value>
   </data>
@@ -2611,9 +2485,6 @@ RMS / minimum point spacing: {11:F6} · Fit iterations: {12}
   </data>
   <data name="(未命名)" xml:space="preserve">
     <value>(Unnamed)</value>
-  </data>
-  <data name="(未提供)" xml:space="preserve">
-    <value>(Not provided)</value>
   </data>
   <data name="9点畸变" xml:space="preserve">
     <value>9-point Distortion</value>
@@ -2690,33 +2561,6 @@ RMS / minimum point spacing: {11:F6} · Fit iterations: {12}
   </data>
   <data name="Overlay 已清除。" xml:space="preserve">
     <value>Overlay cleared.</value>
-  </data>
-  <data name="Preset: {0}&#10;内参: Fx={1:G10}px  Fy={2:G10}px  主点={3} ({4:G10}, {5:G10})px&#10;畸变: K1={6:G8}  K2={7:G8}  P1={8:G8}  P2={9:G8}  K3={10:G8}  K4={11:G8}  K5={12:G8}  K6={13:G8}&#10;输出: {14}  Alpha={15:G5}  插值={16}  边界={17}&#10;标定: source={18}  version={19}  checksum={20}" xml:space="preserve">
-    <value>Preset: {0}
-Intrinsics: Fx={1:G10}px  Fy={2:G10}px  Principal point={3} ({4:G10}, {5:G10})px
-Distortion: K1={6:G8}  K2={7:G8}  P1={8:G8}  P2={9:G8}  K3={10:G8}  K4={11:G8}  K5={12:G8}  K6={13:G8}
-Output: {14}  Alpha={15:G5}  Interpolation={16}  Border={17}
-Calibration: source={18}  version={19}  checksum={20}</value>
-  </data>
-  <data name="Preset: {0}&#10;方法: {1}    插值: {2}    边界: {3}&#10;相位最小响应: {4:G6}    最大平移: {5:G8}px&#10;ORB 特征上限: {6:N0}    最少匹配/内点: {7}/{8}    重投影阈值: {9:G6}px" xml:space="preserve">
-    <value>Preset: {0}
-Method: {1}    Interpolation: {2}    Border: {3}
-Minimum phase response: {4:G6}    Maximum translation: {5:G8}px
-ORB feature limit: {6:N0}    Minimum matches/inliers: {7}/{8}    Reprojection threshold: {9:G6}px</value>
-  </data>
-  <data name="Preset: {0}&#10;无效参考: {1}；增益 {2:G5}..{3:G5}；输出 {4}&#10;校正来源: {5}；版本: {6}" xml:space="preserve">
-    <value>Preset: {0}
-Invalid reference: {1}; Gain {2:G5}..{3:G5}; Output {4}
-Correction source: {5}; Version: {6}</value>
-  </data>
-  <data name="Preset: {0}&#10;类型: {1}    画布: {2}    插值: {3}    边界: {4}&#10;[{5:G8}, {6:G8}, {7:G8}]&#10;[{8:G8}, {9:G8}, {10:G8}]&#10;[{11:G8}, {12:G8}, {13:G8}]&#10;显式尺寸: {14} × {15}    自动留白: {16}px&#10;最大输出: {17:N0} pixels" xml:space="preserve">
-    <value>Preset: {0}
-Type: {1}    Canvas: {2}    Interpolation: {3}    Border: {4}
-[{5:G8}, {6:G8}, {7:G8}]
-[{8:G8}, {9:G8}, {10:G8}]
-[{11:G8}, {12:G8}, {13:G8}]
-Explicit size: {14} × {15}    Automatic padding: {16}px
-Maximum output: {17:N0} pixels</value>
   </data>
   <data name="R-G 最大边缘分离" xml:space="preserve">
     <value>Maximum R-G Edge Separation</value>
@@ -2838,20 +2682,11 @@ Maximum output: {17:N0} pixels</value>
   <data name="准备执行..." xml:space="preserve">
     <value>Preparing to Run...</value>
   </data>
-  <data name="几何变换参数" xml:space="preserve">
-    <value>Geometric Transform Parameters</value>
-  </data>
   <data name="剖面分析" xml:space="preserve">
     <value>Profile Analysis</value>
   </data>
   <data name="剖面分析失败" xml:space="preserve">
     <value>Profile Analysis Failed</value>
-  </data>
-  <data name="剖面分析结果" xml:space="preserve">
-    <value>Profile Analysis Results</value>
-  </data>
-  <data name="剖面采样参数" xml:space="preserve">
-    <value>Profile Sampling Parameters</value>
   </data>
   <data name="加载双目标定 JSON" xml:space="preserve">
     <value>Load Stereo Calibration JSON</value>
@@ -2895,9 +2730,6 @@ Maximum output: {17:N0} pixels</value>
   <data name="双目标定融合..." xml:space="preserve">
     <value>Stereo Calibration Fusion...</value>
   </data>
-  <data name="双目检测与三角化计算中..." xml:space="preserve">
-    <value>Stereo detection and triangulation in progress...</value>
-  </data>
   <data name="发光区定位" xml:space="preserve">
     <value>LightArea-Localization</value>
   </data>
@@ -2912,9 +2744,6 @@ Maximum output: {17:N0} pixels</value>
   </data>
   <data name="可计算通道 {0}/{1}；{2}" xml:space="preserve">
     <value>Computable Channels {0}/{1}; {2}</value>
-  </data>
-  <data name="右图已加载；请确认标定矩阵、畸变、旋转和平移均与这对图像一致。" xml:space="preserve">
-    <value>Right image loaded; verify that calibration matrices, distortion, rotation, and translation correspond to this image pair.</value>
   </data>
   <data name="右图：{0} ({1} x {2})" xml:space="preserve">
     <value>Right Image: {0} ({1} x {2})</value>
@@ -2939,21 +2768,6 @@ Maximum output: {17:N0} pixels</value>
   </data>
   <data name="四通道均可计算；MTF50/10 未在 Nyquist 内交叉时保留空值。" xml:space="preserve">
     <value>All four channels are computable; MTF50/10 values remain empty if no crossing occurs within Nyquist.</value>
-  </data>
-  <data name="图像比较参数" xml:space="preserve">
-    <value>Image Comparison Parameters</value>
-  </data>
-  <data name="图像比较失败" xml:space="preserve">
-    <value>Image Comparison Failed</value>
-  </data>
-  <data name="图像比较结果" xml:space="preserve">
-    <value>Image Comparison Results</value>
-  </data>
-  <data name="图像配准参数" xml:space="preserve">
-    <value>Image Registration Parameters</value>
-  </data>
-  <data name="图像配准失败" xml:space="preserve">
-    <value>Image Registration Failed</value>
   </data>
   <data name="圆心：({0:G8}, {1:G8})px；半径：{2:G8}px；有效点：{3:N0}/{4:N0}；RMS：{5:G8}px；角覆盖：{6:G6}°；质量：{7:G6}。质量不是统计概率。" xml:space="preserve">
     <value>Center: ({0:G8}, {1:G8})px; Radius: {2:G8}px; Valid points: {3:N0}/{4:N0}; RMS: {5:G8}px; Angular coverage: {6:G6}°; Quality: {7:G6}. Quality is not a statistical probability.</value>
@@ -3073,20 +2887,8 @@ Maximum output: {17:N0} pixels</value>
   <data name="当前图像在创建配准快照时已改变，请重试。" xml:space="preserve">
     <value>The image changed while creating the registration snapshot; retry.</value>
   </data>
-  <data name="当前没有可作为左图的图像。" xml:space="preserve">
-    <value>No image is available as the left image.</value>
-  </data>
-  <data name="当前没有可分析的图像。" xml:space="preserve">
-    <value>No image is available for analysis.</value>
-  </data>
-  <data name="当前没有可匹配的图像。" xml:space="preserve">
-    <value>No image is available for matching.</value>
-  </data>
   <data name="当前没有可检测的图像。" xml:space="preserve">
     <value>No image is available for detection.</value>
-  </data>
-  <data name="成像校正高级参数" xml:space="preserve">
-    <value>Advanced Imaging Correction Parameters</value>
   </data>
   <data name="截图失败" xml:space="preserve">
     <value>Image Capture Failed</value>
@@ -3189,9 +2991,6 @@ Maximum output: {17:N0} pixels</value>
   <data name="未交叉" xml:space="preserve">
     <value>No Crossing</value>
   </data>
-  <data name="未检测" xml:space="preserve">
-    <value>Not Tested</value>
-  </data>
   <data name="未检测到超过阈值的非直流峰值；逆变换 RMSE={0:G8}。频谱图是显示归一化结果，数值结果请使用表格/导出。" xml:space="preserve">
     <value>No non-DC peak above threshold detected; inverse transform RMSE={0:G8}. The spectrum image is display-normalized; use tables or export for numerical results.</value>
   </data>
@@ -3215,12 +3014,6 @@ Maximum output: {17:N0} pixels</value>
   </data>
   <data name="条纹 MTF（H / V / 四部）…" xml:space="preserve">
     <value>Stripe MTF (H / V / Four Regions)…</value>
-  </data>
-  <data name="检测中..." xml:space="preserve">
-    <value>Checking...</value>
-  </data>
-  <data name="检测结果 JSON 已复制。" xml:space="preserve">
-    <value>Inspection result JSON copied.</value>
   </data>
   <data name="模型已导出：{0}" xml:space="preserve">
     <value>Model exported: {0}</value>
@@ -3297,9 +3090,6 @@ Input encoding: {3}; measured pixels are not automatically smoothed or resampled
   </data>
   <data name="点阵畸变" xml:space="preserve">
     <value>Grid Distortion</value>
-  </data>
-  <data name="点阵畸变参数无效" xml:space="preserve">
-    <value>Invalid Grid Distortion Parameters</value>
   </data>
   <data name="状态: {0}    点数: {1} / 候选: {2}" xml:space="preserve">
     <value>Status: {0}    Points: {1} / Candidates: {2}</value>
@@ -3385,9 +3175,6 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="视场清晰度" xml:space="preserve">
     <value>Field Sharpness</value>
   </data>
-  <data name="计算中..." xml:space="preserve">
-    <value>Calculating...</value>
-  </data>
   <data name="设为旋转匹配模板" xml:space="preserve">
     <value>Set as Rotation Matching Template</value>
   </data>
@@ -3415,15 +3202,6 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="请输入上述范围内的整数。" xml:space="preserve">
     <value>Enter an integer in the specified range.</value>
   </data>
-  <data name="请选择右图并加载真实标定参数。当前 JSON 中的焦距和基线仅为界面调试示例，不能用于测量。" xml:space="preserve">
-    <value>Select the right image and load real calibration parameters. The focal length and baseline in the current JSON are UI debug examples and cannot be used for measurement.</value>
-  </data>
-  <data name="调整 JSON 参数后点击运行；Overlay 仅用于当前调试窗口。" xml:space="preserve">
-    <value>Adjust JSON parameters and click Run; overlays apply only to this debug window.</value>
-  </data>
-  <data name="调整参数后点击检测；结果会以临时 overlay 画在当前图上。" xml:space="preserve">
-    <value>Adjust parameters and click Detect; results appear as temporary overlays on the current image.</value>
-  </data>
   <data name="距中心 {0:F1} px" xml:space="preserve">
     <value>Center Distance {0:F1} px</value>
   </data>
@@ -3445,9 +3223,6 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="选择 Eyebox 扫描清单（行优先排列）" xml:space="preserve">
     <value>Select Eyebox Scan List (Row-major Order)</value>
   </data>
-  <data name="选择 moving 图像" xml:space="preserve">
-    <value>Select Moving Image</value>
-  </data>
   <data name="选择双目右图" xml:space="preserve">
     <value>Select Stereo Right Image</value>
   </data>
@@ -3457,9 +3232,6 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="配置 JSON 已复制。" xml:space="preserve">
     <value>Configuration JSON copied.</value>
   </data>
-  <data name="配置无效" xml:space="preserve">
-    <value>Invalid Configuration</value>
-  </data>
   <data name="配置有效。" xml:space="preserve">
     <value>Configuration valid.</value>
   </data>
@@ -3468,9 +3240,6 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   </data>
   <data name="采样点：{0:N0}；界面预览：{1:N0}；路径：{2:G8} px / {3:G8} mm。统计按完整数据计算并排除非有限值；标准差为总体标准差。" xml:space="preserve">
     <value>Sample points: {0:N0}; UI preview: {1:N0}; Path: {2:G8} px / {3:G8} mm. Statistics use complete data and exclude nonfinite values; standard deviation is population standard deviation.</value>
-  </data>
-  <data name="镜头畸变校正参数" xml:space="preserve">
-    <value>Lens Distortion Correction Parameters</value>
   </data>
   <data name="闭合" xml:space="preserve">
     <value>Close</value>
@@ -3555,26 +3324,16 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="新建模板" xml:space="preserve"><value>New Template</value></data>
   <data name="本地模板匹配" xml:space="preserve"><value>Local Template Matching</value></data>
   <data name="模板名称" xml:space="preserve"><value>Template Name</value></data>
-  <data name="清除结果" xml:space="preserve"><value>Clear Results</value></data>
   <data name="角度(°)" xml:space="preserve"><value>Angle (°)</value></data>
-  <data name="运行匹配" xml:space="preserve"><value>Run Matching</value></data>
   <data name="重置参数" xml:space="preserve"><value>Reset Parameters</value></data>
   <data name="{0} × {1} · {2} 位 · {3} 通道" xml:space="preserve"><value>{0} × {1} · {2} bits · {3} channels</value></data>
-  <data name="参考图与参数随流程节点保存" xml:space="preserve"><value>The reference image and parameters are saved with the flow node</value></data>
-  <data name="可导入参考图进行试匹配；导出 .cvtm 后可在流程节点中导入使用。" xml:space="preserve"><value>Import a reference image to test matching. Export a .cvtm file to use it in a flow node.</value></data>
   <data name="图像文件|*.png;*.tif;*.tiff;*.bmp;*.jpg;*.jpeg|所有文件|*.*" xml:space="preserve"><value>Image Files|*.png;*.tif;*.tiff;*.bmp;*.jpg;*.jpeg|All Files|*.*</value></data>
-  <data name="在图像编辑器中打开模板匹配，可对当前图像试运行。" xml:space="preserve"><value>Open template matching in the image editor to test the current image.</value></data>
   <data name="导入参考图，或在图像中框选目标并设为模板。" xml:space="preserve"><value>Import a reference image, or select a target in the image and set it as the template.</value></data>
   <data name="尚未导出" xml:space="preserve"><value>Not Exported</value></data>
   <data name="应用到节点" xml:space="preserve"><value>Apply to Node</value></data>
-  <data name="当前图像 · 搜索区域：{0}" xml:space="preserve"><value>Current Image · Search Region: {0}</value></data>
   <data name="成功" xml:space="preserve"><value>Succeeded</value></data>
   <data name="未匹配" xml:space="preserve"><value>No Match</value></data>
-  <data name="模板已导出。点击“应用到节点”才会更新当前节点。" xml:space="preserve"><value>Template exported. Click Apply to Node to update the current node.</value></data>
-  <data name="模板已导出，可在本地模板匹配节点中导入。" xml:space="preserve"><value>Template exported. It can be imported into a local template matching node.</value></data>
-  <data name="正在匹配…" xml:space="preserve"><value>Matching…</value></data>
   <data name="没有可用源图像。" xml:space="preserve"><value>No source image is available.</value></data>
-  <data name="源图已变化，请重新打开模板匹配窗口以核对搜索区域。" xml:space="preserve"><value>The source image changed. Reopen template matching to check the search region.</value></data>
   <data name="编辑完成后点击“应用到节点”，再保存流程；取消或关闭不会修改节点。" xml:space="preserve"><value>After editing, click Apply to Node, then save the flow. Canceling or closing leaves the node unchanged.</value></data>
   <data name="计算期间源图已变化，结果已丢弃。" xml:space="preserve"><value>The source image changed during calculation. Results were discarded.</value></data>
   <data name="请修正参数中的错误输入。" xml:space="preserve"><value>Correct invalid parameter input.</value></data>
@@ -3754,6 +3513,7 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="二阶已检出，测量环带待复核。" xml:space="preserve"><value>Second-order ghost detected. Review the measurement band.</value></data>
   <data name="二阶初测" xml:space="preserve"><value>Preliminary second-order result</value></data>
   <data name="算法分析台" xml:space="preserve"><value>Analysis workbench</value></data>
+  <data name="算法工作台" xml:space="preserve"><value>Analysis workbench</value></data>
   <data name="搜索算法或分类" xml:space="preserve"><value>Search tools or categories</value></data>
   <data name="清空搜索" xml:space="preserve"><value>Clear search</value></data>
   <data name="恢复默认参数" xml:space="preserve"><value>Reset parameters</value></data>
@@ -3883,4 +3643,225 @@ A single image contains no left/right eye pairing; DIFF_H / DIFF_V are not gener
   <data name="拖尾曲线" xml:space="preserve"><value>Trailing edge profiles</value></data>
   <data name="原图灰度" xml:space="preserve"><value>Source gray levels</value></data>
   <data name="加权灰度" xml:space="preserve"><value>Weighted grayscale</value></data>
+  <data name="1 到 16，按图案的实际列数设置。" xml:space="preserve"><value>Enter the number of columns in the pattern (1–16).</value></data>
+  <data name="1 到 16，按图案的实际行数设置。" xml:space="preserve"><value>Enter the number of rows in the pattern (1–16).</value></data>
+  <data name="背景标准差" xml:space="preserve"><value>Background sigma</value></data>
+  <data name="背景尺度必须是正整数列表，例如 31,61,121。" xml:space="preserve"><value>Enter positive integers for the background scales, e.g. 31,61,121.</value></data>
+  <data name="背景尺度请用逗号分隔。" xml:space="preserve"><value>Separate background scales with commas.</value></data>
+  <data name="大于 1 时按百分比计算，否则按比例。" xml:space="preserve"><value>Values above 1 are percentages. Values up to 1 are ratios.</value></data>
+  <data name="背景核大小" xml:space="preserve"><value>Background kernel size</value></data>
+  <data name="多尺度比例" xml:space="preserve"><value>Scale factor</value></data>
+  <data name="多尺度层数" xml:space="preserve"><value>Scale levels</value></data>
+  <data name="多尺度阈值比例" xml:space="preserve"><value>Threshold scale factor</value></data>
+  <data name="范围 0.000001 到 1，按满量程比例设置。" xml:space="preserve"><value>Enter a fraction of the full scale from 0.000001 to 1.</value></data>
+  <data name="范围 0.1 到 0.9。" xml:space="preserve"><value>Range 0.1–0.9.</value></data>
+  <data name="范围 0.1 到 1。低于此覆盖率时给出警告，仍使用可测截面计算。" xml:space="preserve"><value>Range 0.1–1. A lower coverage triggers a warning. Valid sections still contribute to the measurement.</value></data>
+  <data name="范围 0.1 到 5。线性图使用 1，仅在已知编码时修改。" xml:space="preserve"><value>Range 0.1–5. Use 1 for linear images. Change it only if you know the encoding.</value></data>
+  <data name="方向置信度" xml:space="preserve"><value>Use directional confidence</value></data>
+  <data name="更多参数可在 JSON 中编辑。" xml:space="preserve"><value>Edit more options in JSON.</value></data>
+  <data name="固定" xml:space="preserve"><value>Fixed</value></data>
+  <data name="鬼影阈值" xml:space="preserve"><value>Ghost threshold</value></data>
+  <data name="鬼影阈值模式" xml:space="preserve"><value>Ghost threshold mode</value></data>
+  <data name="鬼影最大面积" xml:space="preserve"><value>Max. ghost area</value></data>
+  <data name="鬼影最小面积" xml:space="preserve"><value>Min. ghost area</value></data>
+  <data name="距亮源最小距离 (px)" xml:space="preserve"><value>Min. source distance (px)</value></data>
+  <data name="亮源列数" xml:space="preserve"><value>Source columns</value></data>
+  <data name="亮源行数" xml:space="preserve"><value>Source rows</value></data>
+  <data name="亮源阈值" xml:space="preserve"><value>Source threshold</value></data>
+  <data name="亮源阈值模式" xml:space="preserve"><value>Source threshold mode</value></data>
+  <data name="亮源遮罩扩展 (px)" xml:space="preserve"><value>Source mask padding (px)</value></data>
+  <data name="亮源最大面积" xml:space="preserve"><value>Max. source area</value></data>
+  <data name="亮源最小面积" xml:space="preserve"><value>Min. source area</value></data>
+  <data name="留空仅测量。" xml:space="preserve"><value>Leave blank for measurement only.</value></data>
+  <data name="配置 JSON 必须是对象。" xml:space="preserve"><value>The JSON configuration must be an object.</value></data>
+  <data name="曝光归一化" xml:space="preserve"><value>Normalize exposure</value></data>
+  <data name="曝光上分位" xml:space="preserve"><value>Upper exposure percentile</value></data>
+  <data name="曝光下分位" xml:space="preserve"><value>Lower exposure percentile</value></data>
+  <data name="前景阈值比例" xml:space="preserve"><value>Foreground threshold</value></data>
+  <data name="输入解码指数" xml:space="preserve"><value>Decoding exponent</value></data>
+  <data name="轴带支持阈值" xml:space="preserve"><value>Axis band threshold</value></data>
+  <data name="自动" xml:space="preserve"><value>Auto</value></data>
+  <data name="最大边缘分离 (px)" xml:space="preserve"><value>Max. edge separation (px)</value></data>
+  <data name="最低方向置信度" xml:space="preserve"><value>Min. directional confidence</value></data>
+  <data name="最小臂截面覆盖率" xml:space="preserve"><value>Min. arm coverage</value></data>
+  <data name="最小十字跨度比例" xml:space="preserve"><value>Min. cross span ratio</value></data>
+  <data name="最小相对强度" xml:space="preserve"><value>Min. relative intensity</value></data>
+  <data name="最小信号跨度" xml:space="preserve"><value>Min. signal span</value></data>
+  <data name="Close Kernel" xml:space="preserve"><value>Closing kernel</value></data>
+  <data name="Critical" xml:space="preserve"><value>Critical</value></data>
+  <data name="Major" xml:space="preserve"><value>Major</value></data>
+  <data name="Minor" xml:space="preserve"><value>Minor</value></data>
+  <data name="Open Kernel" xml:space="preserve"><value>Opening kernel</value></data>
+  <data name="{0} 的值无效。" xml:space="preserve"><value>Invalid value for {0}.</value></data>
+  <data name="亮源 {0} · 鬼影 {1} · 最大严重度 {2:F3} · 平均置信度 {3:F3}" xml:space="preserve"><value>Sources {0} · Ghosts {1} · Max. severity {2:F3} · Mean confidence {3:F3}</value></data>
+  <data name="缺陷 {0} · 暗 {1} · 亮 {2} · 最大严重度 {3:F4} · 等级 {4}" xml:space="preserve"><value>Defects {0} · Dark {1} · Bright {2} · Max. severity {3:F4} · Grade {4}</value></data>
+  <data name="缺陷 {0}" xml:space="preserve"><value>Defects {0}</value></data>
+  <data name="不支持的十字参数 {0}。" xml:space="preserve"><value>Unsupported cross parameter {0}.</value></data>
+  <data name="配置字段重复 {0}。" xml:space="preserve"><value>Duplicate configuration field {0}.</value></data>
+  <data name="{0} 必须是数字。" xml:space="preserve"><value>{0} must be a number.</value></data>
+  <data name="十字配置无效。{0}" xml:space="preserve"><value>Invalid cross configuration. {0}</value></data>
+  <data name="{0}必须是整数。" xml:space="preserve"><value>{0} must be an integer.</value></data>
+  <data name="{0}必须为 {1:G} 到 {2:G} 的有限数字，小数点使用 .。" xml:space="preserve"><value>Enter a finite number from {1:G} to {2:G} for {0}. Use a period for the decimal point.</value></data>
+  <data name="图案布局" xml:space="preserve"><value>Pattern layout</value></data>
+  <data name="检测参数" xml:space="preserve"><value>Detection settings</value></data>
+  <data name="请在图像内选择有效的区域。" xml:space="preserve"><value>Select a valid region within the image.</value></data>
+  <data name="当前图像已经关闭或切换。" xml:space="preserve"><value>The current image has been closed or replaced.</value></data>
+  <data name="计算期间当前图像发生了切换，结果已丢弃。" xml:space="preserve"><value>The image changed during measurement. The result was discarded.</value></data>
+  <data name="表面缺陷/Mura 检测失败，返回码: {0}。{1}" xml:space="preserve"><value>Surface defect/Mura detection failed with code {0}. {1}</value></data>
+  <data name="表面缺陷/Mura 检测结果解析失败。" xml:space="preserve"><value>Failed to read the surface defect/Mura result.</value></data>
+  <data name="参数或图像无效。" xml:space="preserve"><value>Invalid parameters or image.</value></data>
+  <data name="配置 JSON 无效。" xml:space="preserve"><value>Invalid JSON configuration.</value></data>
+  <data name="OpenCV 计算异常。" xml:space="preserve"><value>OpenCV processing error.</value></data>
+  <data name="native 标准异常。" xml:space="preserve"><value>The native library reported an exception.</value></data>
+  <data name="native 未知异常。" xml:space="preserve"><value>The native library reported an unknown exception.</value></data>
+  <data name="请检查图像、ROI 和参数设置。" xml:space="preserve"><value>Check the image, ROI, and parameters.</value></data>
+  <data name="范围" xml:space="preserve"><value>Region</value></data>
+  <data name="矩形 ROI" xml:space="preserve"><value>Rectangular ROI</value></data>
+  <data name="画布 POI" xml:space="preserve"><value>Canvas POI</value></data>
+  <data name="画布矩形" xml:space="preserve"><value>Canvas rectangles</value></data>
+  <data name="用已选图形" xml:space="preserve"><value>Use selected shape</value></data>
+  <data name="选区" xml:space="preserve"><value>Select</value></data>
+  <data name="重选" xml:space="preserve"><value>Reselect</value></data>
+  <data name="在图上拖出圆形" xml:space="preserve"><value>Drag a circle on the image</value></data>
+  <data name="逐点单击，Enter 完成" xml:space="preserve"><value>Click points, then press Enter</value></data>
+  <data name="在图上拖出矩形" xml:space="preserve"><value>Drag a rectangle on the image</value></data>
+  <data name="运行时选区，Esc 取消。" xml:space="preserve"><value>Select on run. Esc cancels.</value></data>
+  <data name="使用当前选区" xml:space="preserve"><value>Using selected region</value></data>
+  <data name="测量选中的矩形，未选择时测量全部矩形。" xml:space="preserve"><value>Measures selected rectangles, or all if none are selected.</value></data>
+  <data name="折线 · {0} 点" xml:space="preserve"><value>Polyline · {0} points</value></data>
+  <data name="多边形 · {0} 点" xml:space="preserve"><value>Polygon · {0} points</value></data>
+  <data name="圆形" xml:space="preserve"><value>Circle</value></data>
+  <data name="折线" xml:space="preserve"><value>Polyline</value></data>
+  <data name="全图" xml:space="preserve"><value>Full image</value></data>
+  <data name="选择文件" xml:space="preserve"><value>Choose file</value></data>
+  <data name="图像文件不存在。" xml:space="preserve"><value>The image file does not exist.</value></data>
+  <data name="扫描清单" xml:space="preserve"><value>Scan manifest</value></data>
+  <data name="对比图像" xml:space="preserve"><value>Comparison image</value></data>
+  <data name="右眼图像" xml:space="preserve"><value>Right-eye image</value></data>
+  <data name="找不到文件：{0}" xml:space="preserve"><value>File not found: {0}</value></data>
+  <data name="编辑后的扫描行列数与清单文件数不一致。" xml:space="preserve"><value>The edited grid size does not match the number of files in the manifest.</value></data>
+  <data name="最大绝对差" xml:space="preserve"><value>Max. absolute difference</value></data>
+  <data name="匹配点数" xml:space="preserve"><value>Matches</value></data>
+  <data name="内点数" xml:space="preserve"><value>Inliers</value></data>
+  <data name="几何 RMSE" xml:space="preserve"><value>Geometric RMSE</value></data>
+  <data name="光度 RMSE" xml:space="preserve"><value>Photometric RMSE</value></data>
+  <data name="置信度" xml:space="preserve"><value>Confidence</value></data>
+  <data name="加载预设" xml:space="preserve"><value>Load preset</value></data>
+  <data name="保存预设" xml:space="preserve"><value>Save preset</value></data>
+  <data name="待配准图像" xml:space="preserve"><value>Moving image</value></data>
+  <data name="当前图像作为参考，仅查看配准结果。请先选择待配准图像。" xml:space="preserve"><value>Choose a moving image to register against the current image. The result is view-only.</value></data>
+  <data name="参考图像尺寸和格式须与当前图像一致，坏点图使用 Gray8。" xml:space="preserve"><value>Match the reference size and format to the current image. Use Gray8 for the bad pixel map.</value></data>
+  <data name="暗场" xml:space="preserve"><value>Dark frame</value></data>
+  <data name="平场" xml:space="preserve"><value>Flat field</value></data>
+  <data name="亮度参考" xml:space="preserve"><value>Shading reference</value></data>
+  <data name="坏点图" xml:space="preserve"><value>Bad pixel map</value></data>
+  <data name="框选模板" xml:space="preserve"><value>Select template area</value></data>
+  <data name="右图" xml:space="preserve"><value>Right image</value></data>
+  <data name="标定 JSON" xml:space="preserve"><value>Calibration JSON</value></data>
+  <data name="参考图" xml:space="preserve"><value>Reference image</value></data>
+  <data name="当前左图已经关闭或切换。" xml:space="preserve"><value>The left image has been closed or replaced.</value></data>
+  <data name="计算期间左图发生了切换，结果已丢弃。" xml:space="preserve"><value>The left image changed during processing. The result was discarded.</value></data>
+  <data name="标定 JSON 必须是对象。" xml:space="preserve"><value>Calibration JSON must be an object.</value></data>
+  <data name="在批量处理窗口中添加多张图像，设置处理步骤和输出目录。" xml:space="preserve"><value>Add images, set the processing steps and choose an output folder in the batch window.</value></data>
+  <data name="打开批量处理" xml:space="preserve"><value>Open batch processing</value></data>
+  <data name="JSON 文件|*.json|所有文件|*.*" xml:space="preserve"><value>JSON files|*.json|All files|*.*</value></data>
+  <data name="图像文件|*.bmp;*.gif;*.ico;*.jpg;*.jpeg;*.png;*.tif;*.tiff;*.webp|所有文件|*.*" xml:space="preserve"><value>Image files|*.bmp;*.gif;*.ico;*.jpg;*.jpeg;*.png;*.tif;*.tiff;*.webp|All files|*.*</value></data>
+  <data name="图像文件|*.bmp;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.webp|所有文件|*.*" xml:space="preserve"><value>Image files|*.bmp;*.png;*.jpg;*.jpeg;*.tif;*.tiff;*.webp|All files|*.*</value></data>
+  <data name="图像文件|*.png;*.tif;*.tiff;*.bmp" xml:space="preserve"><value>Image files|*.png;*.tif;*.tiff;*.bmp</value></data>
+  <data name="收起参数" xml:space="preserve"><value>Collapse parameters</value></data>
+  <data name="展开参数" xml:space="preserve"><value>Expand parameters</value></data>
+  <data name="十字总体判定" xml:space="preserve"><value>Overall cross judgment</value></data>
+  <data name="搜索像素数" xml:space="preserve"><value>Pixels searched</value></data>
+  <data name="已设置判定阈值" xml:space="preserve"><value>Threshold configured</value></data>
+  <data name="候选圆环数" xml:space="preserve"><value>Ring candidates</value></data>
+  <data name="主环半径" xml:space="preserve"><value>Primary ring radius</value></data>
+  <data name="主环平均信号" xml:space="preserve"><value>Mean primary ring signal</value></data>
+  <data name="检测突出度" xml:space="preserve"><value>Detection prominence</value></data>
+  <data name="候选圆环" xml:space="preserve"><value>Ring candidate</value></data>
+  <data name="光学" xml:space="preserve"><value>Optics</value></data>
+  <data name="预期角度 (°)" xml:space="preserve"><value>Expected angle (°)</value></data>
+  <data name="最大允许旋转偏差 (±°)" xml:space="preserve"><value>Rotation tolerance (±°)</value></data>
+  <data name="标准中心使用图像中心" xml:space="preserve"><value>Use image center as reference</value></data>
+  <data name="启用镜头畸变校正" xml:space="preserve"><value>Correct lens distortion</value></data>
+  <data name="像元尺寸 (μm)" xml:space="preserve"><value>Pixel size (μm)</value></data>
+  <data name="弹窗显示结果" xml:space="preserve"><value>Show results in a window</value></data>
+  <data name="本次配置" xml:space="preserve"><value>Run configuration</value></data>
+  <data name="输出缺陷数量" xml:space="preserve"><value>Reported defect count</value></data>
+  <data name="暗缺陷数量" xml:space="preserve"><value>Dark defect count</value></data>
+  <data name="亮缺陷数量" xml:space="preserve"><value>Bright defect count</value></data>
+  <data name="最大严重度" xml:space="preserve"><value>Maximum severity</value></data>
+  <data name="平均严重度" xml:space="preserve"><value>Mean severity</value></data>
+  <data name="综合等级" xml:space="preserve"><value>Overall grade</value></data>
+  <data name="输入图像尺寸" xml:space="preserve"><value>Input image size</value></data>
+  <data name="实际计算区域" xml:space="preserve"><value>Measured region</value></data>
+  <data name="沿用选区" xml:space="preserve"><value>Reuse ROI</value></data>
+  <data name="选区必须同时位于左右图内。" xml:space="preserve"><value>The selection must lie inside both images.</value></data>
+  <data name="上次结果" xml:space="preserve"><value>Previous result</value></data>
+  <data name="范围已变，请重新运行。" xml:space="preserve"><value>Range changed. Run again.</value></data>
+  <data name="左右图使用同一像素选区。" xml:space="preserve"><value>Same pixel ROI in both images.</value></data>
+  <data name="行列数按选区内的图案设置。" xml:space="preserve"><value>Set rows and columns for the ROI.</value></data>
+  <data name="请框住完整主环和周围背景。" xml:space="preserve"><value>Include the full ring and its background.</value></data>
+  <data name="主像坐标相对选区归一化。" xml:space="preserve"><value>Main image bounds are relative to the ROI.</value></data>
+  <data name="水平测量线位置" xml:space="preserve"><value>Horizontal scan line</value></data>
+  <data name="最小线条对比度" xml:space="preserve"><value>Min. line contrast</value></data>
+  <data name="角度标定" xml:space="preserve"><value>Angle calibration</value></data>
+  <data name="参考跨度 (px)" xml:space="preserve"><value>Reference span (px)</value></data>
+  <data name="参考视场角 (°)" xml:space="preserve"><value>Reference FOV (°)</value></data>
+  <data name="标定图像宽度 (px)" xml:space="preserve"><value>Calibration width (px)</value></data>
+  <data name="通道标定" xml:space="preserve"><value>Channel calibration</value></data>
+  <data name="纯红图 B/R" xml:space="preserve"><value>B/R in red field</value></data>
+  <data name="纯蓝图 R/B" xml:space="preserve"><value>R/B in blue field</value></data>
+  <data name="水平光轴位置" xml:space="preserve"><value>Horizontal optical axis</value></data>
+  <data name="五点检测框" xml:space="preserve"><value>Five-point windows</value></data>
+  <data name="检测框宽度 (px)" xml:space="preserve"><value>Window width (px)</value></data>
+  <data name="检测框高度 (px)" xml:space="preserve"><value>Window height (px)</value></data>
+  <data name="最小原像对比度" xml:space="preserve"><value>Min. source contrast</value></data>
+  <data name="暗斑对比度 (%)" xml:space="preserve"><value>Dark spot contrast (%)</value></data>
+  <data name="最小面积 (分析像素²)" xml:space="preserve"><value>Min. area (analysis px²)</value></data>
+  <data name="最大面积 (分析像素²)" xml:space="preserve"><value>Max. area (analysis px²)</value></data>
+  <data name="成像区域" xml:space="preserve"><value>Image area</value></data>
+  <data name="成像阈值 (%)" xml:space="preserve"><value>Image threshold (%)</value></data>
+  <data name="边界内缩 (分析像素)" xml:space="preserve"><value>Inset (analysis px)</value></data>
+  <data name="分析图最长边 (px)" xml:space="preserve"><value>Longest side (px)</value></data>
+  <data name="最大背景窗口 (分析像素，奇数)" xml:space="preserve"><value>Max. background window (odd px)</value></data>
+  <data name="测量通道 (B=0/G=1/R=2)" xml:space="preserve"><value>Channel (B=0, G=1, R=2)</value></data>
+  <data name="图案网格" xml:space="preserve"><value>Pattern grid</value></data>
+  <data name="最小信号跨度 (满量程比例)" xml:space="preserve"><value>Min. span (fraction of full scale)</value></data>
+  <data name="边缘取样" xml:space="preserve"><value>Edge sampling</value></data>
+  <data name="低阈值比例" xml:space="preserve"><value>Low threshold ratio</value></data>
+  <data name="高阈值比例" xml:space="preserve"><value>High threshold ratio</value></data>
+  <data name="中央取样比例" xml:space="preserve"><value>Center sample ratio</value></data>
+  <data name="目标阈值比例" xml:space="preserve"><value>Target threshold ratio</value></data>
+  <data name="十字检测" xml:space="preserve"><value>Cross detection</value></data>
+  <data name="分离判定" xml:space="preserve"><value>Separation limits</value></data>
+  <data name="允许的最大边缘分离 (px)" xml:space="preserve"><value>Max. edge separation (px)</value></data>
+  <data name="测量目标位置" xml:space="preserve"><value>Measure positions</value></data>
+  <data name="主像区域" xml:space="preserve"><value>Main image region</value></data>
+  <data name="左边界 (0..1)" xml:space="preserve"><value>Left (0–1)</value></data>
+  <data name="上边界 (0..1)" xml:space="preserve"><value>Top (0–1)</value></data>
+  <data name="宽度 (0..1)" xml:space="preserve"><value>Width (0–1)</value></data>
+  <data name="高度 (0..1)" xml:space="preserve"><value>Height (0–1)</value></data>
+  <data name="候选阈值 / 主像峰值" xml:space="preserve"><value>Threshold / main peak</value></data>
+  <data name="最小候选面积 (px²)" xml:space="preserve"><value>Min. area (px²)</value></data>
+  <data name="背景信号 (满量程比例)" xml:space="preserve"><value>Background (fraction of full scale)</value></data>
+  <data name="背景平滑尺度 (px)" xml:space="preserve"><value>Smoothing scale (px)</value></data>
+  <data name="局部偏差比例" xml:space="preserve"><value>Local deviation ratio</value></data>
+  <data name="绝对偏差下限 (满量程比例)" xml:space="preserve"><value>Min. deviation (fraction of full scale)</value></data>
+  <data name="亮暗点最大面积 (px²)" xml:space="preserve"><value>Max. spot area (px²)</value></data>
+  <data name="Mura 最小面积 (px²)" xml:space="preserve"><value>Min. mura area (px²)</value></data>
+  <data name="线缺陷最小长度 (px)" xml:space="preserve"><value>Min. line length (px)</value></data>
+  <data name="线缺陷最小长宽比" xml:space="preserve"><value>Min. line aspect ratio</value></data>
+  <data name="扫描网格" xml:space="preserve"><value>Scan grid</value></data>
+  <data name="X 步距 (mm)" xml:space="preserve"><value>X step (mm)</value></data>
+  <data name="Y 步距 (mm)" xml:space="preserve"><value>Y step (mm)</value></data>
+  <data name="参考帧序号 (从 0 开始)" xml:space="preserve"><value>Reference index (from 0)</value></data>
+  <data name="最低平均信号 / 参考帧" xml:space="preserve"><value>Min. mean / reference</value></data>
+  <data name="像素最低信号 / 参考帧对应像素" xml:space="preserve"><value>Min. signal / reference pixel</value></data>
+  <data name="最低有效视场覆盖比例" xml:space="preserve"><value>Min. usable field coverage</value></data>
+  <data name="参考帧最低有效信号" xml:space="preserve"><value>Min. reference signal</value></data>
+  <data name="斜边" xml:space="preserve"><value>Slanted edge</value></data>
+  <data name="水平边缘" xml:space="preserve"><value>Horizontal edge</value></data>
+  <data name="新图尚未载入，仍显示上一张。" xml:space="preserve"><value>The new image has not loaded. The previous image is still visible.</value></data>
+  <data name="上一张图像" xml:space="preserve"><value>Previous image</value></data>
+  <data name="越界" xml:space="preserve"><value>Out of bounds</value></data>
 </root>
