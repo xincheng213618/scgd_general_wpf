@@ -4,6 +4,8 @@ using ColorVision.Engine.Messages;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Algorithm;
 using ColorVision.Engine.Templates.Jsons;
+using ColorVision.Engine.Templates.Jsons.DetectScreenDefects;
+using ColorVision.Engine.Templates.Jsons.LedCheck2;
 using ColorVision.Engine.Templates.Jsons.MTF2;
 using ColorVision.Engine.Templates.POI;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Workbench;
@@ -25,13 +27,76 @@ public sealed class ServiceWorkbenchTests
     {
         internal MsgRecord Pending { get; private set; } = null!;
         internal JObject Request { get; private set; } = null!;
+        internal string? EventName { get; private set; }
 
         internal override MsgRecord PublishAsyncClient(MsgSend message, double timeout = 30000)
         {
+            EventName = message.EventName;
             Request = JObject.FromObject((object)message.Params);
             return Pending = new MsgRecord(completeWithoutDispatcher: true) { MsgRecordState = MsgRecordState.Sended };
         }
     }
+
+    [Theory]
+    [InlineData(typeof(AlgorithmLedCheck2), "FindDotsArray")]
+    [InlineData(typeof(AlgorithmDetectScreenDefects), "ARVR.DetectScreenDefects")]
+    public Task WorkbenchRunsDetectionsRemovedFromDevicePanel(Type type, string eventName) => WpfTestHost.Invoke<Task>(async () =>
+    {
+        var previous = ConfigService.Instance;
+        var original = (TemplateLedCheck2.Params, TemplateDetectScreenDefects.Params, TemplatePoi.Params);
+        var theme = ThemeManager.ResourceDictionaryWhite.Concat(ThemeManager.ResourceDictionaryBase)
+            .Select(uri => new ResourceDictionary { Source = new Uri(uri, UriKind.RelativeOrAbsolute) }).ToArray();
+        var manager = ServiceManager.GetInstance();
+        var devices = manager.DeviceServices;
+        var host = new Window { ShowActivated = false, ShowInTaskbar = false, Opacity = 0, Width = 600, Height = 640 };
+        string image = Path.Combine(Path.GetTempPath(), $"cv-detection-{Guid.NewGuid():N}.png");
+        try
+        {
+            TestEnvironment.SetConfig(new ConfigHandler { IsAutoSave = false });
+            foreach (var resource in theme) Application.Current.Resources.MergedDictionaries.Add(resource);
+            TemplateLedCheck2.Params = [new("LED", new() { Name = "LED" })];
+            TemplateDetectScreenDefects.Params = [new("Screen", new() { Name = "Screen" })];
+            TemplatePoi.Params = [new("Center", new() { Name = "Center" })];
+            using var device = new DeviceAlgorithm(new SysResourceModel { Id = -2, Code = "offline", Value = "{}" });
+            device.DService.Dispose();
+            var service = new OfflineService(device.Config) { DeviceStatus = DeviceStatusType.Opened };
+            device.DService = service;
+            manager.DeviceServices = [device];
+            var meta = Assert.Single(DisplayAlgorithmManager.GetInstance().AlgorithmMetas, item => item.Type == type);
+            device.DisplayConfig.LastSelectTemplate = meta.Name;
+            var card = Assert.IsType<DisplayAlgorithm>(device.GetDisplayControl());
+            Assert.DoesNotContain(card.CB_Algorithms.Items.Cast<DisplayAlgorithmMeta>(), item => item.Type == type);
+            Assert.Same(card.CB_Algorithms.Items[0], card.CB_Algorithms.SelectedItem);
+
+            using var view = CalibratedRawDisplayTests.CreateView();
+            view.IEditorToolFactory.IIEditorToolContextMenus = [new DisplayAlgorithmImageContextMenu(view.EditorContext)];
+            WriteTestImage(image);
+            Assert.True(view.TryOpenImage(image));
+            await view.ImageOpenCompletion;
+            using var panel = new AnalysisWorkbenchPanel(view.EditorContext, new());
+            host.Content = new Grid { Children = { view, panel } };
+            host.Show();
+            panel.ServiceModeButton.IsChecked = true;
+            panel.SearchBox.Text = meta.DisplayName;
+            host.UpdateLayout();
+            Assert.True(panel.RunButton.IsEnabled);
+            panel.RunButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+            Assert.Equal(eventName, service.EventName);
+            Assert.Equal(image, service.Request.Value<string>("ImgFileName"));
+            Assert.Equal(type == typeof(AlgorithmLedCheck2) ? "LED" : "Screen", service.Request["TemplateParam"]?["Name"]?.ToString());
+            service.Pending.CompleteWithResponse(new MsgReturn { Code = 0 });
+            await WaitForReady(panel);
+        }
+        finally
+        {
+            host.Close();
+            manager.DeviceServices = devices;
+            (TemplateLedCheck2.Params, TemplateDetectScreenDefects.Params, TemplatePoi.Params) = original;
+            foreach (var resource in theme) Application.Current.Resources.MergedDictionaries.Remove(resource);
+            TestEnvironment.SetConfig(previous);
+            File.Delete(image);
+        }
+    });
 
     [Fact]
     public Task MtfRunsInPlaceAndDisplaysOnlyTheSubmittedImagesReading() => WpfTestHost.Invoke<Task>(async () =>
@@ -73,9 +138,7 @@ public sealed class ServiceWorkbenchTests
             db.Insertable(new DetailCommonModel { PId = id, ResultJson = new JObject { ["ResultFileName"] = json }.ToString() }).ExecuteCommand();
             using var view = CalibratedRawDisplayTests.CreateView();
             view.IEditorToolFactory.IIEditorToolContextMenus = [new DisplayAlgorithmImageContextMenu(view.EditorContext)];
-            var png = new PngBitmapEncoder();
-            png.Frames.Add(BitmapFrame.Create(new WriteableBitmap(20, 20, 96, 96, PixelFormats.Gray8, null)));
-            using (var stream = File.Create(image)) png.Save(stream);
+            WriteTestImage(image);
             File.Copy(image, second);
             Assert.True(view.TryOpenImage(image));
             await view.ImageOpenCompletion;
@@ -171,6 +234,14 @@ public sealed class ServiceWorkbenchTests
             Directory.Delete(directory);
         }
     });
+
+    private static void WriteTestImage(string image)
+    {
+        var png = new PngBitmapEncoder();
+        png.Frames.Add(BitmapFrame.Create(new WriteableBitmap(20, 20, 96, 96, PixelFormats.Gray8, null)));
+        using var stream = File.Create(image);
+        png.Save(stream);
+    }
 
     private static async Task WaitForReady(AnalysisWorkbenchPanel panel)
     {

@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:displayUi="clr-namespace:ColorVision.UI;assembly=ColorVision.UI"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:devices="clr-namespace:ColorVision.Engine.Services.Devices"
              xmlns:hc="https://handyorg.github.io/handycontrol"
              xmlns:local="clr-namespace:ColorVision.Engine.Services.Devices.Calibration"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
@@ -38,7 +39,7 @@
                 <TextBlock x:Name="TextBlockUnknow" HorizontalAlignment="Left" Text="{x:Static properties:Resources.UnknownStatus}"  />
                 <TextBlock x:Name="TextBlockUnInit" HorizontalAlignment="Left" Text="{x:Static properties:Resources.SeviceClosed}" />
                 <Button x:Name="ButtonUnauthorized" HorizontalAlignment="Left"  Margin="0,0,0,3" Command="{Binding EditCommand}" Content="{Binding LicenseFailureText}" />
-                <Grid x:Name="StackPanelContent">
+                <devices:DeviceCalculationGrid x:Name="StackPanelContent">
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
@@ -49,8 +50,7 @@
                         <RowDefinition Height="Auto" />
                         <RowDefinition Height="Auto" />
                     </Grid.RowDefinitions>
-                    <themeControls:FilePathTextBox x:Name="ImageFile" Height="24" MinWidth="0" Margin="0,0,0,4"
-                                                   hc:InfoElement.Placeholder="{x:Static themeProperties:Resources.Upload_SelectFile}" Style="{DynamicResource CV.FilePathTextBox.Small}" />
+                    <themeControls:FilePathTextBox x:Name="ImageFile" Margin="0,0,0,4" Style="{DynamicResource CV.DeviceControl.FilePath}" />
                     <Button Grid.Column="1" Width="24" Height="24" Margin="5,0,0,4" Padding="0" Click="Open_File" Content="..."
                             ToolTip="{x:Static themeProperties:Resources.Upload_SelectFile}" AutomationProperties.Name="{x:Static themeProperties:Resources.Upload_SelectFile}" />
                     <StackPanel x:Name="ExposurePanel" Grid.Row="1" Grid.ColumnSpan="3" Visibility="Collapsed">
@@ -101,7 +101,7 @@
                             Click="MenuItem_Template" Tag="Calibration" ToolTip="{x:Static properties:Resources.Template}" AutomationProperties.Name="{x:Static properties:Resources.Template}" />
                     <Button x:Name="CalibrationButton" Grid.Row="2" Grid.Column="2" Height="24" Margin="5,0,0,0" Padding="8,2"
                             Click="Calibration_Click" Content="{x:Static properties:Resources.Calculate}" />
-                </Grid>
+                </devices:DeviceCalculationGrid>
             </StackPanel>
         </Border>
     </StackPanel>

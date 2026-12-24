@@ -3,6 +3,7 @@
              xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
              xmlns:displayUi="clr-namespace:ColorVision.UI;assembly=ColorVision.UI"
              xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+             xmlns:devices="clr-namespace:ColorVision.Engine.Services.Devices"
              xmlns:local="clr-namespace:ColorVision.Engine.Services.Devices.Algorithm"
              xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
              xmlns:properties="clr-namespace:ColorVision.Engine.Properties"
@@ -35,13 +36,18 @@
             <StackPanel>
                 <TextBlock x:Name="TextBlockUnknow"  Text="{x:Static properties:Resources.UnknownStatus}"  HorizontalAlignment="Left"/>
                 <Button x:Name="ButtonUnauthorized" Margin="0,0,0,3" Command="{Binding EditCommand}" Content="{Binding LicenseFailureText}"  HorizontalAlignment="Left" />
-                <StackPanel x:Name="StackPanelContent">
-                    <DockPanel Margin="0,2">
-                        <ContentControl x:Name="CalculateAction" DockPanel.Dock="Right" Margin="5,0,0,0" VerticalAlignment="Center" />
-                        <ComboBox x:Name="CB_Algorithms" Height="24" MinWidth="0" DisplayMemberPath="DisplayName" ToolTip="{Binding SelectedItem.DisplayName, RelativeSource={RelativeSource Self}}" Style="{StaticResource ComboBox.Small}" />
+                <devices:DeviceCalculationGrid x:Name="StackPanelContent">
+                    <Grid.RowDefinitions>
+                        <RowDefinition Height="Auto" />
+                        <RowDefinition Height="Auto" />
+                    </Grid.RowDefinitions>
+                    <DockPanel Margin="0,2" HorizontalAlignment="Left">
+                        <ContentControl x:Name="CalculateAction" DockPanel.Dock="Right" Margin="5,0,0,0" Height="24" VerticalContentAlignment="Stretch" />
+                        <ComboBox x:Name="CB_Algorithms" Height="24" MinWidth="100" MaxWidth="176" DisplayMemberPath="DisplayName"
+                                  ToolTip="{Binding SelectedItem.DisplayName, RelativeSource={RelativeSource Self}}" Style="{StaticResource ComboBox.Small}" />
                     </DockPanel>
-                    <StackPanel x:Name="CB_StackPanel" />
-                </StackPanel>
+                    <ContentControl Grid.Row="1" x:Name="PanelParameters" HorizontalContentAlignment="Stretch" />
+                </devices:DeviceCalculationGrid>
             </StackPanel>
         </Border>
     </StackPanel>

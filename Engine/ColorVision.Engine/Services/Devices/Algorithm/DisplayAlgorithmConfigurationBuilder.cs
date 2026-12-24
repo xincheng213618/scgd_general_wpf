@@ -17,7 +17,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
 {
     public sealed class DisplayAlgorithmConfigurationBuilder
     {
-        private const double LabelWidth = 110;
+        internal bool ShowTemplateLabels { get; init; } = true;
 
         public FrameworkElement Build(DisplayAlgorithmConfigBase configuration) => Build(configuration, includeImagePath: true);
 
@@ -36,7 +36,7 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             int depth,
             bool includeImagePath = true)
         {
-            IEnumerable<PropertyInfo> properties = source.GetType()
+            var properties = source.GetType()
                 .GetProperties(BindingFlags.Instance | BindingFlags.Public)
                 .Where(property =>
                     property.CanRead &&
@@ -66,10 +66,9 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             int depth)
         {
             object? value = property.GetValue(source);
-
-            if (value is DisplayAlgorithmTemplateSelection templateSelection)
+            if (value is DisplayAlgorithmTemplateSelection selection)
             {
-                return CreateTemplateEditor(templateSelection);
+                return CreateTemplateEditor(selection, ShowTemplateLabels);
             }
 
             if (property.GetCustomAttribute<DisplayAlgorithmFileAttribute>() is DisplayAlgorithmFileAttribute fileAttribute)
@@ -104,13 +103,12 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
                 value is ICommand command &&
                 property.GetCustomAttribute<CommandDisplayAttribute>() is CommandDisplayAttribute commandDisplay)
             {
-                return new Button
+                return CreateRow(string.Empty, new Button
                 {
                     Content = PropertyEditorHelper.GetLocalizedString(PropertyEditorHelper.GetResourceManager(source), commandDisplay.DisplayName),
                     Command = command,
-                    HorizontalAlignment = HorizontalAlignment.Left,
-                    Margin = new Thickness(LabelWidth, 2, 0, 2)
-                };
+                    HorizontalAlignment = HorizontalAlignment.Left
+                });
             }
 
             if (value != null && propertyType.IsClass && propertyType != typeof(Type) && depth < 3)
@@ -134,11 +132,8 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             return null;
         }
 
-        private static FrameworkElement CreateTemplateEditor(DisplayAlgorithmTemplateSelection selection)
+        private static FrameworkElement CreateTemplateEditor(DisplayAlgorithmTemplateSelection selection, bool showLabel)
         {
-            Grid row = CreateSelectionRow(showLabel: true);
-            row.Children.Add(CreateLabel(selection.DisplayName));
-
             ComboBox comboBox = new()
             {
                 Height = 24,
@@ -156,16 +151,13 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
 
             Button editButton = new()
             {
-                Margin = new Thickness(5, 0, 0, 0),
                 Command = selection.EditCommand,
                 ToolTip = selection.DisplayName
             };
             editButton.SetResourceReference(FrameworkElement.StyleProperty, "CV.Button.SettingsIcon");
             System.Windows.Automation.AutomationProperties.SetName(editButton, selection.DisplayName);
 
-            Grid.SetColumn(comboBox, 1);
-            Grid.SetColumn(editButton, 2);
-            row.Children.Add(comboBox);
+            Grid row = CreateRow(showLabel ? selection.DisplayName : null, comboBox, editButton);
             var missing = new TextBlock
             {
                 IsHitTestVisible = false,
@@ -173,13 +165,10 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
                 Margin = new Thickness(5, 0, 24, 0),
                 TextTrimming = TextTrimming.CharacterEllipsis
             };
-            var warning = new Binding(nameof(selection.MissingMessage)) { Source = selection };
-            missing.SetBinding(TextBlock.TextProperty, warning);
-            comboBox.SetBinding(FrameworkElement.ToolTipProperty, warning);
+            missing.SetBinding(TextBlock.TextProperty, new Binding(nameof(selection.MissingMessage)) { Source = selection });
+            comboBox.SetBinding(FrameworkElement.ToolTipProperty, new Binding(nameof(selection.MissingMessage)) { Source = selection, TargetNullValue = selection.DisplayName });
             Grid.SetColumn(missing, 1);
             row.Children.Add(missing);
-            row.Children.Add(editButton);
-
             return row;
         }
 
@@ -188,26 +177,18 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             PropertyInfo property,
             DisplayAlgorithmFileAttribute attribute)
         {
-            bool showLabel = property.Name != nameof(DisplayAlgorithmConfigBase.ImageFilePath);
-            Grid row = CreateSelectionRow(showLabel);
-            if (showLabel)
-            {
-                row.Children.Add(CreateLabel(GetDisplayName(source, property)));
-            }
-            var textBox = new FilePathTextBox { Height = 24, MinWidth = 0 };
-            textBox.SetResourceReference(FrameworkElement.StyleProperty, "CV.FilePathTextBox.Small");
+            string? label = property.Name == nameof(DisplayAlgorithmConfigBase.ImageFilePath) ? null : GetDisplayName(source, property);
+            var textBox = new FilePathTextBox();
+            textBox.SetResourceReference(FrameworkElement.StyleProperty, "CV.DeviceControl.FilePath");
             textBox.SetBinding(TextBox.TextProperty, CreateBinding(source, property.Name));
-            HandyControl.Controls.InfoElement.SetPlaceholder(textBox, ColorVision.Themes.Properties.Resources.Upload_SelectFile);
-            System.Windows.Automation.AutomationProperties.SetName(textBox,
-                property.Name == nameof(DisplayAlgorithmConfigBase.ImageFilePath) ? Properties.Resources.Image : GetDisplayName(source, property));
+            System.Windows.Automation.AutomationProperties.SetName(textBox, label ?? Properties.Resources.Image);
             Button browseButton = new()
             {
                 Content = "...",
                 Width = 24,
                 Height = 24,
                 Padding = new Thickness(0),
-                ToolTip = ColorVision.Themes.Properties.Resources.Upload_SelectFile,
-                Margin = new Thickness(5, 0, 0, 0)
+                ToolTip = ColorVision.Themes.Properties.Resources.Upload_SelectFile
             };
             System.Windows.Automation.AutomationProperties.SetName(browseButton, ColorVision.Themes.Properties.Resources.Upload_SelectFile);
             browseButton.Click += (_, _) =>
@@ -221,51 +202,29 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
                 };
 
                 string? currentPath = property.GetValue(source) as string;
-                if (OpenFilePicker.ShowDialog(dialog, Window.GetWindow(row), currentPath, "DisplayAlgorithm") is string selectedPath)
+                if (OpenFilePicker.ShowDialog(dialog, Window.GetWindow(browseButton), currentPath, "DisplayAlgorithm") is string selectedPath)
                 {
                     property.SetValue(source, selectedPath);
                     textBox.SetCurrentValue(TextBox.TextProperty, selectedPath);
                 }
             };
 
-            int editorColumn = showLabel ? 1 : 0;
-            Grid.SetColumn(textBox, editorColumn);
-            Grid.SetColumn(browseButton, editorColumn + 1);
-            row.Children.Add(textBox);
-            row.Children.Add(browseButton);
-            return row;
-        }
-
-        private static Grid CreateSelectionRow(bool showLabel)
-        {
-            Grid row = new() { Margin = new Thickness(0, 2, 0, 2) };
-            if (showLabel)
-                row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(LabelWidth) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(1, GridUnitType.Star) });
-            row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
-            return row;
+            return CreateRow(label, textBox, browseButton);
         }
 
         private static FrameworkElement CreateBooleanEditor(object source, PropertyInfo property)
         {
-            DockPanel row = CreateRow();
-            TextBlock label = CreateLabel(GetDisplayName(source, property));
             CheckBox checkBox = new()
             {
                 VerticalAlignment = VerticalAlignment.Center,
                 HorizontalAlignment = HorizontalAlignment.Left
             };
             checkBox.SetBinding(System.Windows.Controls.Primitives.ToggleButton.IsCheckedProperty, CreateBinding(source, property.Name));
-            DockPanel.SetDock(label, Dock.Left);
-            row.Children.Add(label);
-            row.Children.Add(checkBox);
-            return row;
+            return CreateRow(GetDisplayName(source, property), checkBox);
         }
 
         private static FrameworkElement CreateEnumEditor(object source, PropertyInfo property, Type enumType)
         {
-            DockPanel row = CreateRow();
-            TextBlock label = CreateLabel(GetDisplayName(source, property));
             var resources = PropertyEditorHelper.GetResourceManager(source);
             var enumResources = PropertyEditorHelper.GetResourceManager(enumType);
             ComboBox comboBox = new()
@@ -283,53 +242,44 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             comboBox.SetBinding(
                 System.Windows.Controls.Primitives.Selector.SelectedValueProperty,
                 CreateBinding(source, property.Name));
-            DockPanel.SetDock(label, Dock.Left);
-            row.Children.Add(label);
-            row.Children.Add(comboBox);
-            return row;
+            return CreateRow(GetDisplayName(source, property), comboBox);
         }
 
         private static FrameworkElement CreateTextEditor(object source, PropertyInfo property)
         {
-            DockPanel row = CreateRow();
-            TextBlock label = CreateLabel(GetDisplayName(source, property));
-            TextBox textBox = CreateTextBox(source, property);
-            DockPanel.SetDock(label, Dock.Left);
-            row.Children.Add(label);
-            row.Children.Add(textBox);
-            return row;
-        }
-
-        private static TextBox CreateTextBox(object source, PropertyInfo property)
-        {
-            TextBox textBox = new();
-            textBox.MinWidth = 0;
-            textBox.HorizontalAlignment = HorizontalAlignment.Stretch;
+            TextBox textBox = new() { MinWidth = 0 };
             textBox.SetResourceReference(FrameworkElement.StyleProperty, "TextBox.Small");
             textBox.SetBinding(TextBox.TextProperty, CreateBinding(source, property.Name));
-            return textBox;
+            return CreateRow(GetDisplayName(source, property), textBox);
         }
 
-        private static DockPanel CreateRow()
+        private static Grid CreateRow(string? label, FrameworkElement editor, Button? action = null)
         {
-            return new DockPanel
+            Grid row = new() { Margin = new Thickness(0, 2, 0, 2) };
+            row.ColumnDefinitions.Add(new ColumnDefinition { Width = new GridLength(label == null ? 0 : 110) });
+            row.ColumnDefinitions.Add(new ColumnDefinition());
+            if (!string.IsNullOrEmpty(label))
             {
-                LastChildFill = true,
-                Margin = new Thickness(0, 2, 0, 2)
-            };
-        }
+                row.Children.Add(new TextBlock
+                {
+                    Text = label,
+                    ToolTip = label,
+                    VerticalAlignment = VerticalAlignment.Center,
+                    TextWrapping = TextWrapping.Wrap,
+                    TextTrimming = TextTrimming.CharacterEllipsis
+                });
+            }
 
-        private static TextBlock CreateLabel(string text)
-        {
-            return new TextBlock
+            Grid.SetColumn(editor, 1);
+            row.Children.Add(editor);
+            if (action != null)
             {
-                Text = text,
-                Width = LabelWidth,
-                VerticalAlignment = VerticalAlignment.Center,
-                TextWrapping = TextWrapping.Wrap,
-                TextTrimming = TextTrimming.CharacterEllipsis,
-                ToolTip = text
-            };
+                action.Margin = new Thickness(5, 0, 0, 0);
+                Grid.SetColumn(action, 2);
+                row.ColumnDefinitions.Add(new ColumnDefinition { Width = GridLength.Auto });
+                row.Children.Add(action);
+            }
+            return row;
         }
 
         private static Binding CreateBinding(object source, string propertyName)

@@ -159,7 +159,7 @@ public sealed class DisplayAlgorithmSelectionTests
     private static void Submit(DisplayAlgorithmConfigBase config, MsgRecordState state = MsgRecordState.Sended)
     {
         var view = new DisplayAlgorithmControl(new OfflineAlgorithm(config, state));
-        view.DetachCalculateButton().RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
+        view.CalculateButton.RaiseEvent(new RoutedEventArgs(Button.ClickEvent));
     }
 
     private sealed class OfflineAlgorithm(DisplayAlgorithmConfigBase config, MsgRecordState state) : IDisplayAlgorithm

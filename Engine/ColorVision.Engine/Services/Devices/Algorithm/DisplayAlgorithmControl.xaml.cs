@@ -19,13 +19,6 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             ConfigurationContent.Content = new DisplayAlgorithmConfigurationBuilder().Build(algorithm.Configuration);
         }
 
-        internal Button DetachCalculateButton()
-        {
-            CalculateButtonHost.Content = null;
-            CalculateButtonHost.Visibility = Visibility.Collapsed;
-            return CalculateButton;
-        }
-
         internal static MsgRecord? Submit(IDisplayAlgorithm algorithm)
         {
             var config = algorithm.Configuration as SingleTemplateDisplayAlgorithmConfig;
@@ -36,19 +29,18 @@ namespace ColorVision.Engine.Services.Devices.Algorithm
             return record;
         }
 
-        private void CalculateButton_Click(object sender, RoutedEventArgs e)
+        private void CalculateButton_Click(object sender, RoutedEventArgs e) => Calculate(_algorithm, CalculateButton);
+
+        internal static void Calculate(IDisplayAlgorithm algorithm, Button button)
         {
             try
             {
-                if (Submit(_algorithm) is { } record) ServicesHelper.SendCommand(CalculateButton, record);
+                if (Submit(algorithm) is { } record) ServicesHelper.SendCommand(button, record);
             }
             catch (Exception ex)
             {
-                log.Error($"Could not execute display algorithm {_algorithm.GetType().FullName}.", ex);
-                MessageBox1.Show(
-                    Window.GetWindow(this),
-                    ex.Message,
-                    "ColorVision");
+                log.Error($"Could not execute display algorithm {algorithm.GetType().FullName}.", ex);
+                MessageBox1.Show(Window.GetWindow(button), ex.Message, "ColorVision");
             }
         }
     }

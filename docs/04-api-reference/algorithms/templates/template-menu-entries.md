@@ -48,7 +48,7 @@ related: ["algorithms.index","algorithms.template-management","ui.discovery","ui
 
 `DisplayAlgorithmManager` 查找带 `DisplayAlgorithmAttribute` 的 `IDisplayAlgorithm` 实现；`DisplayAlgorithmControl` 根据算法 `Configuration` 生成界面，执行按钮调用 `Execute()`；请求后的结果处理见[结果链](../../engine-components/result-handoff-chain.md)。
 
-设备面板恢复上次选中的算法。选择图像和模板后点击 **计算**。主模板旁的齿轮打开模板编辑器，附加模板各有编辑入口。
+设备面板恢复上次选中的可用算法。选择图像和模板后点击 **计算**。设备面板的主模板和附加模板下拉框从上到下排列，省略左侧标签。悬停可查看模板用途，每行的齿轮打开对应的模板编辑器。算法分析台的 **服务** 页和独立重算窗口保留模板标签及完整参数。
 
 `DisplayAlgorithmTemplateSelection` 保存模板与条目来源，提供 `SelectedIndex`、`SelectedValue`、`SelectedName`、`IsSelectionValid`、`TryGetValue<T>`。它的 `EditCommand` 将 `SelectedIndex + editorIndexOffset` 传给 `Template.CreateManagerWindow`；主 POI 和流程进入专用浏览窗口，其他模板仍使用 `TemplateEditorWindow`；空项或特殊条目来源需检查索引偏移，不能照搬另一个算法的选中索引。
 
