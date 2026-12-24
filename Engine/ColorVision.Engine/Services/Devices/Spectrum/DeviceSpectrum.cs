@@ -94,19 +94,27 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
 
 
         [DisplayName("SpectrumIntegrationTime")]
-        public double IntTime { get => _IntTime; set { _IntTime = value; OnPropertyChanged(); } }
+        public double IntTime { get => _IntTime; set { _IntTime = value; OnPropertyChanged(); OnPropertyChanged(nameof(PanelIntTime)); } }
         private double _IntTime = 100;
+
+        // A calculated duration can exceed the manual slider range. Clamp only user edits on the card.
+        [Browsable(false), JsonIgnore]
+        public double PanelIntTime
+        {
+            get => IntTime;
+            set => IntTime = double.IsFinite(value) ? Math.Clamp(value, 0, Math.Max(0, MaxIntTime)) : IntTime;
+        }
 
         [Display(Name = nameof(Properties.Resources.Engine_PG_MaxIntegrationTime), ResourceType = typeof(Properties.Resources))]
         public double MaxIntTime { get => _MaxIntTime; set { _MaxIntTime = value; OnPropertyChanged(); } }
         private double _MaxIntTime = 6000;
 
         [DisplayName("AverageTimes")]
-        public int AveNum { get => _AveNum; set { _AveNum = value; OnPropertyChanged(); } }
+        public int AveNum { get => _AveNum; set { _AveNum = Math.Max(1, value); OnPropertyChanged(); } }
         private int _AveNum = 1;
 
         [Display(Name = nameof(Properties.Resources.Engine_PG_MaxAveragingCount), ResourceType = typeof(Properties.Resources))]
-        public int MaxAveNum { get => _MaxAveNum; set { _MaxAveNum = value; OnPropertyChanged(); } }
+        public int MaxAveNum { get => _MaxAveNum; set { _MaxAveNum = Math.Max(1, value); OnPropertyChanged(); } }
         private int _MaxAveNum = 10;
 
         // Confirmed position only. A saved drop-down selection is not a hardware reading.
@@ -345,6 +353,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum
             {
                 if (!CanConfigure) return;
                 EditSpectrum window = new EditSpectrum(this);
+                if (a is "Acquisition") window.AcquisitionTab.IsSelected = true;
                 window.Owner = Application.Current.GetActiveWindow();
                 window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
                 var audit = new DeviceConfigurationAudit(DisplayConfig,

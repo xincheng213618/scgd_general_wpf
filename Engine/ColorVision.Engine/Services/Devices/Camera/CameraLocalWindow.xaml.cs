@@ -771,7 +771,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
         }
 
         private string BuildAutoExposureConfiguration() =>
-            LocalCameraAutoExposure.BuildDeviceConfiguration(Device.DisplayConfig, _sourceNode?.AutoExposureJson);
+            _sourceNode == null ? LocalAutoExposureTemplate.BuildManualConfiguration(Device.DisplayConfig)
+                : LocalCameraAutoExposure.BuildDeviceConfiguration(Device.DisplayConfig, _sourceNode.AutoExposureJson);
 
         private void EditAutoExposure_Click(object sender, RoutedEventArgs e)
         {

@@ -455,7 +455,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
         {
             CameraRunParam parameters = BuildLocalCameraParameters(calibration: calibration);
             string configuration;
-            try { configuration = LocalCameraAutoExposure.BuildDeviceConfiguration(DisplayConfig); }
+            try { configuration = LocalAutoExposureTemplate.BuildManualConfiguration(DisplayConfig); }
             catch (Exception ex) { return RunLocalCommand("GetAutoExpTime", () => throw ex); }
             return RunLocalCommand("GetAutoExpTime", () =>
             {
@@ -479,7 +479,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
 
             CameraRunParam parameters = BuildLocalCameraParameters(exposure, calibration);
             string? configuration;
-            try { configuration = autoExposure ? LocalCameraAutoExposure.BuildDeviceConfiguration(DisplayConfig) : null; }
+            try { configuration = autoExposure ? LocalAutoExposureTemplate.BuildManualConfiguration(DisplayConfig) : null; }
             catch (Exception ex) { return RunLocalCommand("GetData", () => throw ex); }
             LocalCameraCaptureRequest request = new()
             {

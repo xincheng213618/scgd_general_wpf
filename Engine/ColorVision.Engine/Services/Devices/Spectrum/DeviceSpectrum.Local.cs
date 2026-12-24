@@ -43,12 +43,17 @@ public partial class DeviceSpectrum : ILocalAutoConnect
     [CommandDisplay("本地光谱仪管理", Order = -2, CategoryOrder = 0), Category("DeviceConnection")]
     public RelayCommand OpenLocalSpectrumManagerCommand { get; private set; } = null!;
 
+    [Browsable(false)]
+    public RelayCommand CalculateIntegrationTimeCommand { get; private set; } = null!;
+
     private void InitializeLocalSpectrum()
     {
         SpectrumBackend = new SpectrumBackendState(DisplayConfig.UseLocalSpectrum);
         SpectrumBackend.Changed += RefreshLocalSpectrumStatus;
         DisplayConfig.PropertyChanged += LocalDisplayConfigChanged;
         OpenLocalSpectrumManagerCommand = new RelayCommand(_ => OpenLocalSpectrumWindow());
+        CalculateIntegrationTimeCommand = new RelayCommand(async _ => await CalculateIntegrationTimeAsync(),
+            _ => !localDisposed && SpectrumBackend.IsLocalIdle);
         LocalSpectrumFlowExecution.Register();
     }
 
@@ -60,6 +65,39 @@ public partial class DeviceSpectrum : ILocalAutoConnect
     {
         DService?.RefreshBackendStatus();
         OnPropertyChanged(nameof(IsLocalSpectrumBackend));
+        CalculateIntegrationTimeCommand.RaiseCanExecuteChanged();
+    }
+
+    private async Task CalculateIntegrationTimeAsync()
+    {
+        if (localDisposed || !SpectrumBackend.IsLocalIdle) return;
+        try
+        {
+            var optics = SnapshotLocalOptics("AutoIntegration");
+            double initialTime = DisplayConfig.IntTime;
+            SpectrumBackend.BeginLocalCommand();
+            try
+            {
+                CalculateIntegrationTimeCommand.RaiseCanExecuteChanged();
+                var token = SpectrumBackend.LocalCancellationToken;
+                float time = await Task.Run(() => LocalSession.CalculateIntegrationTime(optics.Configuration, token, optics), token);
+                // Keep the unquantized setting for the next measurement's sync-frequency conversion.
+                if (!token.IsCancellationRequested && optics.IsDeviceCurrent && optics.IsCurrent && DisplayConfig.IntTime == initialTime)
+                    DisplayConfig.IntTime = time;
+            }
+            finally
+            {
+                SpectrumBackend.EndLocalCommand();
+                CalculateIntegrationTimeCommand.RaiseCanExecuteChanged();
+            }
+        }
+        catch (OperationCanceledException) { }
+        catch (Exception error)
+        {
+            log.Error(error);
+            if (!localDisposed) MessageBox.Show(Application.Current.GetActiveWindow(), error.Message, Properties.Resources.AutoIntegra,
+                MessageBoxButton.OK, MessageBoxImage.Error);
+        }
     }
 
     public void OpenLocalSpectrumWindow(ColorVision.Engine.FlowProcessing.Nodes.LocalSpectrumNode? node = null)
@@ -102,7 +140,7 @@ public partial class DeviceSpectrum : ILocalAutoConnect
     internal LocalSpectrumOpticalScope SnapshotLocalOptics(string operation)
     {
         ConfigSpectrum config = SnapshotLocalConfiguration();
-        bool measures = operation is "GetData" or "EQE.GetData" or "GetDataAuto" or "EQE.GetDataAuto" or "InitDark" or "InitAutoDark" or "CheckShutterDirection";
+        bool measures = operation is "GetData" or "EQE.GetData" or "GetDataAuto" or "EQE.GetDataAuto" or "InitDark" or "InitAutoDark" or "CheckShutterDirection" or "AutoIntegration";
         return LocalSpectrumOpticalScope.Capture(this, config,
             includeNd: operation == "Open" ? config.NDConfig.HasDirectWheel : measures && config.NDConfig.HasConfiguredWheel,
             includeShutter: measures || operation is "ShutterConnect" or "ShutterDoOpen" or "ShutterDoClose");

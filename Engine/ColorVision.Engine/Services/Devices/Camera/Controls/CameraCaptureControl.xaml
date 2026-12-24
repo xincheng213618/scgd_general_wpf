@@ -10,7 +10,17 @@
              xmlns:winf="clr-namespace:System.Windows.Forms;assembly=System.Windows.Forms"
              x:Class="ColorVision.Engine.Services.Devices.Camera.Controls.CameraCaptureControl" MinWidth="240" mc:Ignorable="d">
     <StackPanel>
-        <StackPanel x:Name="ExposurePanel">
+        <Grid x:Name="ExposurePanel">
+            <Grid.ColumnDefinitions>
+                <ColumnDefinition/>
+                <ColumnDefinition Width="Auto"/>
+            </Grid.ColumnDefinitions>
+            <StackPanel Grid.Column="1" Orientation="Horizontal" Margin="2,0,0,2" VerticalAlignment="Center"
+                        Visibility="{Binding ElementName=CaptureOnlyPanel, Path=Visibility}">
+                <Button x:Name="AutoExposureButton" Style="{DynamicResource CV.Button.AutoIcon}"
+                        ToolTip="{x:Static properties:Resources.AutoExposure}" AutomationProperties.Name="{x:Static properties:Resources.AutoExposure}"/>
+                <Button x:Name="EditExposureButton" Style="{DynamicResource CV.Button.SettingsIcon}" ToolTip="{engine:EngineLang 自动曝光参数}"/>
+            </StackPanel>
             <StackPanel x:Name="SingleExposure">
                 <DockPanel Margin="0,0,0,2">
                     <TextBlock MinWidth="50" Margin="0,0,5,0" HorizontalAlignment="Center" VerticalAlignment="Center" Text="{x:Static properties:Resources.Exposure}"/>
@@ -35,7 +45,7 @@
                     <hc:PreviewSlider IsSnapToTickEnabled="True" LargeChange="0.001" Maximum="{Binding Config.ExpTimeMaxLog}" Minimum="{Binding Config.ExpTimeMinLog}" SmallChange="0.001" TickFrequency="0.001" Value="{Binding DisplayConfig.ExpTimeBLog}"/>
                 </DockPanel>
             </StackPanel>
-        </StackPanel>
+        </Grid>
         <DockPanel x:Name="AcquisitionParameters" Margin="0,0,0,2">
             <DockPanel x:Name="GainPanel" DockPanel.Dock="Left" Margin="0,0,5,0" ToolTipService.ShowOnDisabled="True">
                 <TextBlock Text="{x:Static properties:Resources.Gain}" Margin="0,0,3,0"/>
@@ -52,15 +62,6 @@
         </DockPanel>
         <StackPanel x:Name="CaptureOnlyPanel">
             <StackPanel x:Name="CaptureActionsPanel">
-                <DockPanel Margin="0,0,0,2">
-                    <Button Content="{x:Static properties:Resources.AutoExposure}" Padding="3,1" x:Name="AutoExposureButton" DockPanel.Dock="Right"/>
-                    <DockPanel x:Name="AutoExposureTemplatePanel">
-                        <Button Width="24" Height="24" Margin="4,0,0,0" Padding="2" ToolTip="{x:Static properties:Resources.Property}" DockPanel.Dock="Right" x:Name="EditExposureButton">
-                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="" FontSize="14" HorizontalAlignment="Center"/>
-                        </Button>
-                        <ComboBox d:DataContext="{d:DesignInstance local:DisplayCameraConfig}" x:Name="ComboxAutoExpTimeParamTemplate" ToolTip="{Binding SelectedItem.DisplayName, RelativeSource={RelativeSource Self}}" DisplayMemberPath="DisplayName" SelectedIndex="{Binding ExpTimeParamTemplateIndex}" SelectedValuePath="Value" Style="{StaticResource ComboBox.Small}"/>
-                    </DockPanel>
-                </DockPanel>
                 <Grid>
                     <Grid.ColumnDefinitions>
                         <ColumnDefinition Width="*"/>
@@ -70,16 +71,14 @@
                         <RowDefinition Height="Auto"/>
                         <RowDefinition Height="Auto"/>
                     </Grid.RowDefinitions>
-                    <DockPanel Grid.Row="0" Margin="0,0,0,2" ToolTip="{engine:EngineLang 拍照前自动曝光模板}" x:Name="CaptureAutoExposureTemplatePanel">
-                        <Button Width="24" Height="24" Margin="4,0,0,0" Padding="2" ToolTip="{x:Static properties:Resources.Property}" DockPanel.Dock="Right" x:Name="EditCaptureExposureButton">
-                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="" FontSize="14" HorizontalAlignment="Center"/>
-                        </Button>
+                    <DockPanel Grid.Row="0" Margin="0,0,0,2" ToolTip="{engine:EngineLang 拍照前自动曝光模板}">
+                        <Button x:Name="EditCaptureExposureButton" DockPanel.Dock="Right" Margin="4,0,0,0"
+                                Style="{DynamicResource CV.Button.SettingsIcon}" ToolTip="{engine:EngineLang 拍照前自动曝光模板}"/>
                         <ComboBox d:DataContext="{d:DesignInstance local:DisplayCameraConfig}" x:Name="ComboxAutoExpTimeParamTemplate1" DisplayMemberPath="DisplayName" SelectedIndex="{Binding ExpTimeParamTemplate1Index, FallbackValue=0}" SelectedValuePath="Value" Style="{StaticResource ComboBox.Small}"/>
                     </DockPanel>
                     <DockPanel Grid.Row="1" Margin="0,0,0,2">
-                        <Button Width="24" Height="24" Margin="4,0,0,0" Padding="2" ToolTip="{x:Static properties:Resources.Property}" DockPanel.Dock="Right" x:Name="EditCalibrationButton">
-                            <TextBlock FontFamily="Segoe MDL2 Assets" Text="" FontSize="14" HorizontalAlignment="Center"/>
-                        </Button>
+                        <Button x:Name="EditCalibrationButton" DockPanel.Dock="Right" Margin="4,0,0,0"
+                                Style="{DynamicResource CV.Button.SettingsIcon}" ToolTip="{x:Static properties:Resources.CalibrationTemplate}"/>
                         <ComboBox d:DataContext="{d:DesignInstance local:DisplayCameraConfig}" x:Name="ComboxCalibrationTemplate" ToolTip="{Binding GainSourceHint}" SelectedIndex="{Binding CalibrationTemplateIndex, FallbackValue=0}" SelectedValuePath="Value" Style="{StaticResource ComboBox.Small}">
                             <ComboBox.ItemTemplate>
                                 <DataTemplate>
@@ -138,10 +137,8 @@
                         <Button Content="{x:Static properties:Resources.AutoFocus}" Padding="5,1" DockPanel.Dock="Right" x:Name="AutoFocusButton"/>
                         <Button x:Name="FineFocusButton" DockPanel.Dock="Right" Margin="0,0,3,0" Padding="5,1"
                                 Content="{engine:EngineLang CameraPanel_FineFocus}" ToolTip="{engine:EngineLang CameraPanel_FineFocusHint}"/>
-                        <Grid Width="20" Margin="5,0" HorizontalAlignment="Left" DockPanel.Dock="Right">
-                            <TextBlock HorizontalAlignment="Center" FontFamily="Segoe MDL2 Assets" FontSize="16" Foreground="{DynamicResource GlobalTextBrush}" Text=""/>
-                            <Button Width="20" Background="Transparent" BorderBrush="Transparent" BorderThickness="0" x:Name="EditFocusButton" ToolTip="{engine:EngineLang Focus_Edit_Title}"/>
-                        </Grid>
+                        <Button x:Name="EditFocusButton" DockPanel.Dock="Right" Margin="4,0"
+                                Style="{DynamicResource CV.Button.SettingsIcon}" ToolTip="{engine:EngineLang Focus_Edit_Title}"/>
                         <ComboBox x:Name="ComboxAutoFocus" DisplayMemberPath="Key" Style="{StaticResource ComboBox.Small}"/>
                     </DockPanel>
                     <StackPanel x:Name="MotorMovementPanel">
@@ -223,8 +220,8 @@
                                     Content="{engine:EngineLang CameraPanel_MotorReadPosition}"
                                     ToolTip="{x:Static properties:Resources.AcquirePosition}"
                                     AutomationProperties.Name="{x:Static properties:Resources.AcquirePosition}"/>
-                            <Button x:Name="MotorSpeedSettingsButton" DockPanel.Dock="Right" Padding="0" Width="22" Margin="0,0,3,0" Visibility="Collapsed"
-                                    FontFamily="Segoe MDL2 Assets" Content="&#xE713;"
+                            <Button x:Name="MotorSpeedSettingsButton" DockPanel.Dock="Right" Margin="0,0,3,0" Visibility="Collapsed"
+                                    Style="{DynamicResource CV.Button.SettingsIcon}"
                                     ToolTip="{engine:EngineLang CameraMotor_SpeedSettings}"
                                     AutomationProperties.Name="{engine:EngineLang CameraMotor_SpeedSettings}"/>
                             <TextBlock Text="{engine:EngineLang CameraPanel_MotorPosition}"/>
@@ -249,8 +246,8 @@
                     <DockPanel x:Name="VidRangePanel" Visibility="Collapsed" Margin="0,5,0,0">
                         <Button x:Name="VidRangeFocusButton" DockPanel.Dock="Right" Padding="5,1"
                                 Content="{engine:EngineLang VidRange_Title}" ToolTip="{engine:EngineLang VidRange_Hint}"/>
-                        <Button x:Name="EditVidRangeButton" DockPanel.Dock="Right" Width="22" Padding="0" Margin="4,0"
-                                FontFamily="Segoe MDL2 Assets" Content="&#xE713;"
+                        <Button x:Name="EditVidRangeButton" DockPanel.Dock="Right" Margin="4,0"
+                                Style="{DynamicResource CV.Button.SettingsIcon}"
                                 ToolTip="{engine:EngineLang VidRange_Settings}" AutomationProperties.Name="{engine:EngineLang VidRange_Settings}"/>
                         <ComboBox x:Name="VidRangeStrategy" Style="{StaticResource ComboBox.Small}"
                                   AutomationProperties.Name="{engine:EngineLang VidRange_Strategy}">

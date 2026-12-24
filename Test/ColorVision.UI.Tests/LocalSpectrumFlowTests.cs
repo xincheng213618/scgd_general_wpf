@@ -12,6 +12,27 @@ namespace ColorVision.UI.Tests;
 public sealed class LocalSpectrumFlowTests
 {
     [Fact]
+    public void StandaloneIntegrationSearchUsesTheOpenSessionWithoutDarkOrMeasurement()
+    {
+        var native = new CancelableDarkNative();
+        using var session = new LocalSpectrumSession(native, adaptiveDarkStore: new(Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString("N"))));
+        var config = new ConfigSpectrum { SN = "Synthetic", BeginIntegralTime = 12.5f, IsShutterEnable = false };
+        Assert.Throws<InvalidOperationException>(() => session.CalculateIntegrationTime(config, CancellationToken.None));
+        session.Open(config);
+        Assert.Equal(42.25f, session.CalculateIntegrationTime(config, CancellationToken.None));
+        Assert.Equal(12.5f, config.BeginIntegralTime);
+        Assert.Equal(0, native.DarkCalls);
+        Assert.False(native.Measured);
+
+        using var stop = new CancellationTokenSource();
+        native.AfterSearch = stop.Cancel;
+        Assert.Throws<OperationCanceledException>(() => session.CalculateIntegrationTime(config, stop.Token));
+        native.AfterSearch = null;
+        native.SearchResult = float.NaN;
+        Assert.Throws<InvalidOperationException>(() => session.CalculateIntegrationTime(config, CancellationToken.None));
+    }
+
+    [Fact]
     public void CanceledDarkCalibrationDoesNotStartOrReplaceThePreviousDarkData()
     {
         var native = new CancelableDarkNative();
@@ -138,6 +159,9 @@ public sealed class LocalSpectrumFlowTests
         public int DarkCalls { get; private set; }
         public float AppliedDark { get; private set; }
         public Action? AfterDark { get; set; }
+        public Action? AfterSearch { get; set; }
+        public float SearchResult { get; set; } = 42.25f;
+        public bool Measured { get; private set; }
 
         public int CaptureRaw(IntPtr handle, float time, int average, float[] data, out int sampleCount)
         {
@@ -156,9 +180,16 @@ public sealed class LocalSpectrumFlowTests
         public int LoadMagnitude(IntPtr handle, string path) => 1;
         public int Configure(IntPtr handle, SetEmissionSP100Config config) => 1;
         public int ConfigureSmoothing(IntPtr handle, SpectrumSmoothingMethod method, int filterWidth) => 1;
-        public int AutoTime(IntPtr handle, ref float time, ConfigSpectrum config, CancellationToken cancellationToken) => throw new NotSupportedException();
+        public int AutoTime(IntPtr handle, ref float time, ConfigSpectrum config, CancellationToken cancellationToken)
+        {
+            Assert.Equal(config.BeginIntegralTime, time);
+            time = SearchResult;
+            AfterSearch?.Invoke();
+            return 1;
+        }
         public LocalSpectrumCapture Capture(IntPtr handle, LocalSpectrumParameters parameters, GetDataConfig settings, float[] dark)
         {
+            Measured = true;
             AppliedDark = dark[0];
             return new LocalSpectrumCapture();
         }

@@ -107,9 +107,7 @@
                                 </Path.RenderTransform>
                             </Path>
                         </Button>
-                        <Button Style="{StaticResource CV.Results.Action}" Command="{Binding EditCommand}" ToolTip="{x:Static properties:Resources.CameraViewConfig}">
-                            <TextBlock Text="&#xE713;" FontSize="14" Style="{DynamicResource CV.Text.WorkspaceIcon}"/>
-                        </Button>
+                        <Button Style="{DynamicResource CV.Button.SettingsIcon}" Command="{Binding EditCommand}" ToolTip="{x:Static properties:Resources.CameraViewConfig}"/>
                     </StackPanel>
                 </Grid>
             </Border>

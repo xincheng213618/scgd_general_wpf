@@ -7751,4 +7751,5 @@ Continue investigating with the original error below.</value></data>
   <data name="上次区域与当前图像不匹配，请重新绘制 POI。" xml:space="preserve"><value>The last region does not fit this image. Draw a new POI.</value></data>
   <data name="取图或导入后自动应用 POI 模板“{0}”。" xml:space="preserve"><value>POI template “{0}” will be applied on capture or import.</value></data>
   <data name="图像尺寸相同时将自动使用上次的 POI。" xml:space="preserve"><value>The last POI will be reused if the image dimensions match.</value></data>
+  <data name="Spectrum_CalculateIntegrationTime" xml:space="preserve"><value>Calculate and fill in the integration time once using the current light path. Make sure the path is open.</value></data>
 </root>

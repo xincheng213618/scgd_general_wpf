@@ -655,6 +655,21 @@ internal sealed class LocalSpectrumSession : IDisposable
         }
     }
 
+    internal float CalculateIntegrationTime(ConfigSpectrum config, CancellationToken token, LocalSpectrumOpticalScope? opticalScope = null)
+    {
+        lock (gate)
+        {
+            token.ThrowIfCancellationRequested();
+            EnsureOpen(config);
+            opticalScope?.EnsureCurrent();
+            // Hold the current light path steady without moving the shutter or selecting another ND.
+            using var wheel = config.NDConfig.HasConfiguredWheel ? nd.Acquire(config.NDConfig, opticalScope) : null;
+            using var lightPath = config.IsShutterEnable && !SharesNdShutter(config, opticalScope)
+                ? shutter.AcquireOperation(config.ShutterCfg, opticalScope) : null;
+            return FindAutoTime(config, token, opticalScope);
+        }
+    }
+
     private float FindAutoTime(ConfigSpectrum config, CancellationToken token, LocalSpectrumOpticalScope? opticalScope)
     {
         token.ThrowIfCancellationRequested();

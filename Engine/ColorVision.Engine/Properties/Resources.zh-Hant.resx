@@ -8700,4 +8700,5 @@
   <data name="上次区域与当前图像不匹配，请重新绘制 POI。" xml:space="preserve"><value>上次區域與目前影像不符，請重新繪製 POI。</value></data>
   <data name="取图或导入后自动应用 POI 模板“{0}”。" xml:space="preserve"><value>取圖或匯入後自動套用 POI 範本「{0}」。</value></data>
   <data name="图像尺寸相同时将自动使用上次的 POI。" xml:space="preserve"><value>影像尺寸相同時將自動使用上次的 POI。</value></data>
+  <data name="Spectrum_CalculateIntegrationTime" xml:space="preserve"><value>按目前光路計算一次積分時間並填入。請先確認通光。</value></data>
 </root>
