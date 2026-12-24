@@ -12,6 +12,98 @@ namespace ColorVision.UI.Tests;
 public sealed class AlgorithmOverlayManagerTests
 {
     [Fact]
+    public void PixelMarksLabelsAndPhysicalCirclesCoincideAcrossImageDpi()
+    {
+        using TestImageView host = new();
+        WpfTestHost.Invoke(() =>
+        {
+            const int width = 192, height = 144;
+            byte[] Render(int dpiX, int dpiY)
+            {
+                var source = new WriteableBitmap(width * dpiX / 96, height * dpiY / 96, dpiX, dpiY, PixelFormats.Bgra32, null);
+                host.View.SetImageSource(source, enableEditorImageServices: false, configureDefaultLayerController: false);
+                var viewport = host.View.Zoombox1;
+                viewport.Measure(new Size(width, height));
+                viewport.Arrange(new Rect(0, 0, width, height));
+                viewport.ZoomNone();
+                Assert.Equal(new Size(width, height), host.View.ImageShow.RenderSize);
+
+                AlgorithmPoint Pixel(double x, double y) => new(x * dpiX / 96, y * dpiY / 96);
+                using var result = new AlgorithmResult
+                {
+                    InvocationId = Guid.NewGuid(), AlgorithmId = StandardAlgorithmIds.RoiStatistics,
+                    AlgorithmVersion = new(1, 0, 0), Status = AlgorithmResultStatus.Succeeded,
+                    Artifacts =
+                    [
+                        new AlgorithmGeometryArtifact("points", AlgorithmCoordinateSpace.Pixel,
+                        [
+                            new("point", AlgorithmGeometryKind.Point, [Pixel(12, 12)]),
+                            new("line", AlgorithmGeometryKind.Line, [Pixel(16, 56), Pixel(60, 42)]),
+                            new("box", AlgorithmGeometryKind.Rectangle, [Pixel(68, 22), Pixel(118, 58)]),
+                            new("path", AlgorithmGeometryKind.Polyline, [Pixel(12, 88), Pixel(54, 80), Pixel(92, 115)])
+                        ]),
+                        new AlgorithmGeometryArtifact("mm", AlgorithmCoordinateSpace.Physical,
+                            [new("ring", AlgorithmGeometryKind.Circle, [new(38.1, 25.4)], Radius: 6.35)]),
+                        new AlgorithmOverlayArtifact("marks", AlgorithmOverlayLifetime.Transient,
+                            [new("point", new(Label: "P1")), new("line", new()), new("box", new()), new("path", new()), new("ring", new(Fill: "#FFFF0000"))])
+                    ]
+                };
+                var editor = host.View.EditorContext;
+                using var session = AlgorithmOverlayRenderer.Apply(editor.ProcessingContext, editor.DrawEditorContext, result);
+                var rendered = new RenderTargetBitmap(width, height, 96, 96, PixelFormats.Pbgra32);
+                rendered.Render(host.View.ImageShow);
+                var pixels = new byte[width * height * 4];
+                rendered.CopyPixels(pixels, width * 4, 0);
+                return pixels;
+            }
+
+            byte[] baseline = Render(96, 96);
+            // The text starts to the right of the point. The physical circle is centred at (144, 96) DIP.
+            Assert.Contains(Enumerable.Range(12, 18), y => Enumerable.Range(18, 16).Any(x => baseline[(y * width + x) * 4 + 2] > 0));
+            Assert.Equal(255, baseline[(96 * width + 144) * 4 + 2]);
+            Assert.Equal(baseline, Render(192, 144));
+        });
+    }
+
+    [Fact]
+    public void PixelCircleCoversTheSameSourcePixelsAlongBothAxesOfAnAnisotropicBitmap()
+    {
+        using TestImageView host = new();
+        WpfTestHost.Invoke(() =>
+        {
+            const int width = 192, height = 144;
+            var source = new WriteableBitmap(width, height, 192, 96, PixelFormats.Bgra32, null);
+            host.View.SetImageSource(source, enableEditorImageServices: false, configureDefaultLayerController: false);
+            var canvas = host.View.ImageShow;
+            canvas.Measure(new Size(source.Width, source.Height));
+            canvas.Arrange(new Rect(0, 0, source.Width, source.Height));
+            host.View.Zoombox1.ZoomNone();
+            using var result = new AlgorithmResult
+            {
+                InvocationId = Guid.NewGuid(), AlgorithmId = StandardAlgorithmIds.RoiStatistics,
+                AlgorithmVersion = new(1, 0, 0), Status = AlgorithmResultStatus.Succeeded,
+                Artifacts =
+                [
+                    new AlgorithmGeometryArtifact("pixels", AlgorithmCoordinateSpace.Pixel,
+                        [new("circle", AlgorithmGeometryKind.Circle, [new(96, 72)], Radius: 24)]),
+                    new AlgorithmOverlayArtifact("marker", AlgorithmOverlayLifetime.Transient, [new("circle", new(Fill: "#FFFF0000"))])
+                ]
+            };
+            var editor = host.View.EditorContext;
+            using var session = AlgorithmOverlayRenderer.Apply(editor.ProcessingContext, editor.DrawEditorContext, result);
+            var rendered = new RenderTargetBitmap(width, height, source.DpiX, source.DpiY, PixelFormats.Pbgra32);
+            rendered.Render(canvas);
+            var pixels = new byte[width * height * 4];
+            rendered.CopyPixels(pixels, width * 4, 0);
+            byte Red(int x, int y) => pixels[(y * width + x) * 4 + 2];
+            Assert.Equal(255, Red(96 + 20, 72));
+            Assert.Equal(255, Red(96, 72 + 20));
+            Assert.Equal(0, Red(96 + 28, 72));
+            Assert.Equal(0, Red(96, 72 + 28));
+        });
+    }
+
+    [Fact]
     public void ApplyChangedFailureRollsBackTheStoreMutation()
     {
         AlgorithmOverlayStore store = new();

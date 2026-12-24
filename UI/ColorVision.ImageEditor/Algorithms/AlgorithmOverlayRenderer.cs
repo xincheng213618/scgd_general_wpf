@@ -110,8 +110,9 @@ namespace ColorVision.ImageEditor.Algorithms
                     context.DrawLine(pen, first, ToPoint(points[1], space, dpiX, dpiY));
                     break;
                 case AlgorithmGeometryKind.Circle when count >= 1 && geometry.Radius is double sourceRadius:
-                    double radiusX = space == AlgorithmCoordinateSpace.Pixel ? sourceRadius : sourceRadius * dpiX / 25.4;
-                    double radiusY = space == AlgorithmCoordinateSpace.Pixel ? sourceRadius : sourceRadius * dpiY / 25.4;
+                    // Pixel radii follow per-axis DPI. A physical radius is measured in millimetres.
+                    double radiusX = space == AlgorithmCoordinateSpace.Pixel ? sourceRadius * (96 / dpiX) : sourceRadius * 96 / 25.4;
+                    double radiusY = space == AlgorithmCoordinateSpace.Pixel ? sourceRadius * (96 / dpiY) : sourceRadius * 96 / 25.4;
                     context.DrawEllipse(fill, pen, first, radiusX, radiusY);
                     break;
                 case AlgorithmGeometryKind.Rectangle when count >= 2:
@@ -151,7 +152,8 @@ namespace ColorVision.ImageEditor.Algorithms
         private static Point ToPoint(AlgorithmPoint point, AlgorithmCoordinateSpace space, double dpiX, double dpiY)
         {
             AlgorithmPoint pixel = AlgorithmCoordinates.ToPixel(point, space, dpiX, dpiY);
-            return new Point(pixel.X, pixel.Y);
+            // DrawCanvas uses the bitmap's natural size in DIPs. Zoombox scales image and marks together.
+            return new Point(pixel.X * (96 / dpiX), pixel.Y * (96 / dpiY));
         }
 
         private static Brush ParseBrush(string value, Brush fallback)
