@@ -8711,4 +8711,9 @@
   <data name="取图或导入后自动应用 POI 模板“{0}”。" xml:space="preserve"><value>取圖或匯入後自動套用 POI 範本「{0}」。</value></data>
   <data name="图像尺寸相同时将自动使用上次的 POI。" xml:space="preserve"><value>影像尺寸相同時將自動使用上次的 POI。</value></data>
   <data name="Spectrum_CalculateIntegrationTime" xml:space="preserve"><value>按目前光路計算一次積分時間並填入。請先確認通光。</value></data>
+  <data name="参考跨度 (px)" xml:space="preserve"><value>參考跨度 (px)</value></data>
+  <data name="标定角度 (°)" xml:space="preserve"><value>標定角度 (°)</value></data>
+  <data name="FovDist 为标定角度对应的像素跨度，默认 9410。请使用同一相机和镜头的标定值。" xml:space="preserve"><value>FovDist 為標定角度對應的像素跨度，預設為 9410。請使用同一相機和鏡頭的標定值。</value></data>
+  <data name="cameraDegrees 为参考跨度对应的标定角度，默认 74.2°，应大于 0° 且小于 180°。" xml:space="preserve"><value>cameraDegrees 為參考跨度對應的標定角度，預設為 74.2°，應大於 0° 且小於 180°。</value></data>
+  <data name="四角模式保持原有计算。轮廓模式测量中心水平和垂直跨度，四个折角清晰时连接相对折角，否则沿两条中心斜线测量。" xml:space="preserve"><value>四角模式保持原有計算。輪廓模式測量中心水平和垂直跨度，四個折角清晰時連接相對折角，否則沿兩條中心斜線測量。</value></data>
 </root>

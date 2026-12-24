@@ -7,6 +7,7 @@ using ColorVision.Engine.PropertyEditor;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Draw;
+using ColorVision.ImageEditor.Tooling;
 using ColorVision.ImageEditor.EditorTools.Algorithms.Calculate;
 using ColorVision.UI;
 using ColorVision.UI.Menus;
@@ -17,8 +18,8 @@ using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using System.Runtime.CompilerServices;
 using System.Threading.Tasks;
-using System.Windows;
 using System.Windows.Controls;
+using System.Windows.Media.Imaging;
 
 namespace ColorVision.Engine.Templates.Jsons.FOV2
 {
@@ -31,8 +32,8 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
         private double luminanceBoundaryRatio = FovLuminousAreaDetector.DefaultBoundaryRatio;
 
         [Category("FOV")]
-        [DisplayName("FovDist")]
-        [Description("FOV 计算系数，默认 9410；应与当前相机及镜头标定一致。")]
+        [DisplayName("参考跨度 (px)")]
+        [Description("FovDist 为标定角度对应的像素跨度，默认 9410。请使用同一相机和镜头的标定值。")]
         public double FovDist
         {
             get => fovDist;
@@ -40,8 +41,8 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
         }
 
         [Category("FOV")]
-        [DisplayName("cameraDegrees")]
-        [Description("相机镜头有效像素范围对应的标定角度，默认 74.2，范围 0 到 180 度。")]
+        [DisplayName("标定角度 (°)")]
+        [Description("cameraDegrees 为参考跨度对应的标定角度，默认 74.2°，应大于 0° 且小于 180°。")]
         [PropertyEditorType(typeof(CameraDegreesPropertiesEditor))]
         public double CameraDegrees
         {
@@ -133,21 +134,6 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
             return FovImageViewCamera.FromIdentity(cameraId, host.Code, host.Config.Name);
         }
 
-        public static void ShowOptions(EditorContext editorContext, RoiRect roi)
-        {
-            DrawEditorContext drawContext = editorContext.DrawEditorContext;
-            AlgorithmResultOverlay.InvalidateRequest(drawContext, AlgorithmResultOverlay.FovTag);
-            AlgorithmResultOverlay.ClearTagged(drawContext, AlgorithmResultOverlay.FovTag);
-
-            FovImageViewCamera? camera = ResolveCamera(editorContext.ImageView);
-            PropertyEditorWindow window = CreateOptionsEditor(ConfigService.Instance as ConfigHandler, camera,
-                () => string.Equals(camera?.Key, ResolveCamera(editorContext.ImageView)?.Key, StringComparison.OrdinalIgnoreCase));
-            window.Owner = editorContext.OwnerWindow;
-            window.WindowStartupLocation = WindowStartupLocation.CenterOwner;
-            window.Submitted += (_, _) => _ = RunAsync(editorContext, roi, (FovImageViewOptions)window.Config);
-            window.ShowDialog();
-        }
-
         private sealed class OptionsScope(ConfigHandler? config, FovImageViewCamera? camera)
         {
             private readonly FovImageViewCameraOptions? _cameras = camera == null ? null
@@ -177,36 +163,6 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
             }
         }
 
-        internal static PropertyEditorWindow CreateOptionsEditor(ConfigHandler? config, FovImageViewCamera? camera = null, Func<bool>? isCurrentCamera = null)
-        {
-            OptionsScope scope = new(config, camera);
-            FovImageViewOptions options = camera == null ? scope.Global : CopyOptions(scope.Current);
-            PropertyEditorWindow window = new(options, PropertyEditorEditMode.Transactional)
-            {
-                Title = $"{ColorVision.ImageEditor.Properties.Resources.Algorithm_FieldOfView} · {scope.Destination}"
-            };
-            if (camera != null)
-                window.ConfigureResetToDefaults(LocalizedText.Get("恢复到全局"), () => scope.Global);
-
-            window.Submitting += (_, args) =>
-            {
-                if (isCurrentCamera?.Invoke() == false || !scope.IsCurrent)
-                {
-                    args.Cancel = true;
-                    args.ErrorMessage = LocalizedText.Get("配置已更新，请重新打开参数窗口。");
-                    return;
-                }
-
-                // Save the working copy before the editor commits it to the live options.
-                if (!scope.TrySave((FovImageViewOptions)window.EditConfig, out string error))
-                {
-                    args.Cancel = true;
-                    args.ErrorMessage = error;
-                }
-            };
-            return window;
-        }
-
         internal static AnalysisWorkbenchEditor CreateWorkbenchEditor(EditorContext editor)
         {
             var config = ConfigService.Instance;
@@ -216,12 +172,12 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
             var baseline = OptionValues(scope.Current);
             var globalBaseline = OptionValues(scope.Global);
 
-            bool IsCurrent() => !editor.ProcessingContext.IsDisposed
+            bool IsCurrent() => !editor.ProcessingContext.IsDisposed && !editor.ImageView.IsDisplayingPreviousImage
                 && string.Equals(camera?.Key, ResolveCamera(editor.ImageView)?.Key, StringComparison.OrdinalIgnoreCase)
                 && ReferenceEquals(config, ConfigService.Instance) && scope.IsCurrent
                 && baseline.Equals(OptionValues(scope.Current)) && globalBaseline.Equals(OptionValues(scope.Global));
 
-            Task SaveAndRun(AnalysisWorkbenchReport report)
+            Task SaveAndRun(AnalysisWorkbenchReport report, RoiRect? roi = null)
             {
                 if (!IsCurrent())
                 {
@@ -231,6 +187,14 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
                 if (!editor.DrawCanvas.HasImage)
                 {
                     report(LocalizedText.Get("请先打开待计算图像。"), true, null);
+                    return Task.CompletedTask;
+                }
+                // A zero-sized native rectangle means the entire image. Never save or measure an invalid selection.
+                if (roi is { } area && (editor.ViewBitmapSource is not BitmapSource source ||
+                    area.X < 0 || area.Y < 0 || area.Width <= 0 || area.Height <= 0 ||
+                    area.X > source.PixelWidth - area.Width || area.Y > source.PixelHeight - area.Height))
+                {
+                    report(Properties.Resources.VideoCrossGuide_InvalidRoi, true);
                     return Task.CompletedTask;
                 }
                 long revision = editor.ProcessingContext.ImageRevision;
@@ -244,12 +208,16 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
                 baseline = OptionValues(snapshot);
                 globalBaseline = OptionValues(scope.Global);
                 if (!IsCurrent() || !editor.ProcessingContext.IsCurrentImageRevision(revision)) return Task.CompletedTask;
-                return RunAsync(editor, default, snapshot, report, IsCurrent);
+                return RunAsync(editor, roi.GetValueOrDefault(), snapshot, report, IsCurrent);
             }
 
             return new(draft, scope.Destination, IsCurrent,
                 legacy => SaveAndRun((text, warning, details, _) => legacy(text, warning, details)),
-                camera == null ? null : () => CopyOptions(scope.Global, draft)) { RunWithMetricsAsync = SaveAndRun };
+                camera == null ? null : () => CopyOptions(scope.Global, draft))
+            {
+                RunWithMetricsAsync = report => SaveAndRun(report),
+                RunWithRectangleAsync = (area, report) => SaveAndRun(report, area)
+            };
         }
 
         private static bool SaveCameraOptions(ConfigHandler? config, FovImageViewCameraOptions current, string key,
@@ -291,19 +259,12 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
             (options.FovDist, options.CameraDegrees, options.MeasurementMode, options.MinimumConfidence);
 
         private static async Task RunAsync(EditorContext editorContext, RoiRect roi, FovImageViewOptions options,
-            AnalysisWorkbenchReport? report = null, Func<bool>? isCurrent = null)
+            AnalysisWorkbenchReport report, Func<bool> isCurrent)
         {
             ImageProcessingContext imageContext = editorContext.ProcessingContext;
             DrawEditorContext drawContext = editorContext.DrawEditorContext;
             long requestId = AlgorithmResultOverlay.BeginRequest(drawContext, AlgorithmResultOverlay.FovTag);
             AlgorithmResultOverlay.ClearTagged(drawContext, AlgorithmResultOverlay.FovTag);
-
-            void ShowResult(string message, string title, bool failed)
-            {
-                if (report != null) report(message, failed, null);
-                else MessageBox.Show(editorContext.OwnerWindow, message, title, MessageBoxButton.OK,
-                    failed ? MessageBoxImage.Warning : MessageBoxImage.Information);
-            }
 
             try
             {
@@ -311,14 +272,14 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
             }
             catch (Exception ex) when (ex is InvalidOperationException or ArgumentException)
             {
-                ShowResult(ex.Message, LocalizedText.Get("FOV 参数无效"), true);
+                report(ex.Message, true);
                 return;
             }
 
             ImageFrameLease? lease = imageContext.AcquireImageFrame();
             if (lease == null)
             {
-                ShowResult(LocalizedText.Get("请先打开待计算图像。"), LocalizedText.Get("FOV 计算"), true);
+                report(LocalizedText.Get("请先打开待计算图像。"), true);
                 return;
             }
 
@@ -363,16 +324,15 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
             });
             if (imageContext.IsDisposed || !imageContext.IsCurrentImageRevision(revision)
                 || !AlgorithmResultOverlay.IsCurrentRequest(drawContext, AlgorithmResultOverlay.FovTag, requestId)
-                || isCurrent?.Invoke() == false) return;
+                || !isCurrent()) return;
             if (result.Calculation == null)
             {
-                ShowResult(result.Error ?? LocalizedText.Get("FOV 计算失败。"), LocalizedText.Get("FOV 计算"), true);
+                report(result.Error ?? LocalizedText.Get("FOV 计算失败。"), true);
                 return;
             }
             var measurement = result.Calculation.Measurement;
-            Render(imageContext, drawContext, measurement);
-            if (report == null) ShowResult(BuildResultMessage(result), LocalizedText.Get("FOV 计算结果"), false);
-            else report(BuildResultMessage(result), false, metrics:
+            FovOverlayRenderer.Render(imageContext, drawContext, measurement);
+            report(BuildResultMessage(result), false, metrics:
             [
                 new("HorizontalFieldOfViewAngle", measurement.DirectionalHorizontalFovDegrees, "°"),
                 new("VerticalFieldOfViewAngle", measurement.DirectionalVerticalFovDegrees, "°"),
@@ -380,11 +340,6 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
                 new("H_Fov", measurement.HorizontalFovDegrees, "°"), new("V_FOV", measurement.VerticalFovDegrees, "°"),
                 new("LB-RT", measurement.LeftDownToRightUpDegrees, "°"), new("LT-RB", measurement.LeftUpToRightDownDegrees, "°")
             ]);
-        }
-
-        internal static void Render(ImageProcessingContext imageContext, DrawEditorContext drawContext, FovMeasurement measurement)
-        {
-            FovOverlayRenderer.Render(imageContext, drawContext, measurement);
         }
 
         internal static string BuildResultMessage(FovImageViewRunResult result)
@@ -421,7 +376,7 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
 
     public sealed class CMFovV2(EditorContext editorContext) : IIEditorToolContextMenu, IAnalysisWorkbenchProvider
     {
-        private const string ActionId = "FOV2.Local";
+        internal const string ActionId = "FOV2.Local";
 
         public AnalysisWorkbenchEditor? CreateWorkbenchEditor(string actionId) =>
             actionId == ActionId ? FovImageViewRunner.CreateWorkbenchEditor(editorContext) : null;
@@ -434,36 +389,24 @@ namespace ColorVision.Engine.Templates.Jsons.FOV2
                 GuidId = ActionId,
                 Order = 1,
                 Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_FieldOfView + "...",
-                Command = new RelayCommand(_ => FovImageViewRunner.ShowOptions(editorContext, new RoiRect()))
+                Command = new RelayCommand(_ => editorContext.OpenWorkbench(WorkbenchMode.Analysis, ActionId))
             }
         ];
     }
 
-    public sealed class DVCMFovV2(EditorContext editorContext, ImageViewConfig config) : IDVContextMenu
+    public sealed class DVCMFovV2 : IDVContextMenu
     {
-        public AlgorithmInteractiveGroupPresentation AnalysisGroup => AlgorithmMenuGroups.FieldGeometry;
+        private readonly EditorContext _editor;
 
+        public DVCMFovV2(EditorContext editorContext, ImageViewConfig config) => _editor = editorContext;
+
+        public AlgorithmInteractiveGroupPresentation AnalysisGroup => AlgorithmMenuGroups.FieldGeometry;
         public Type ContextType => typeof(IRectangle);
 
         public IEnumerable<MenuItem> GetContextMenuItems(object obj)
         {
-            if (obj is not IRectangle rectangle) return Array.Empty<MenuItem>();
-            double scaleX = GetDipToPixelScale(config.GetProperties<double>(ImageViewPropertyKeys.DpiX));
-            double scaleY = GetDipToPixelScale(config.GetProperties<double>(ImageViewPropertyKeys.DpiY));
-            double left = Math.Floor(rectangle.Rect.Left * scaleX);
-            double top = Math.Floor(rectangle.Rect.Top * scaleY);
-            double right = Math.Ceiling(rectangle.Rect.Right * scaleX);
-            double bottom = Math.Ceiling(rectangle.Rect.Bottom * scaleY);
-            if (!double.IsFinite(left) || !double.IsFinite(top) || !double.IsFinite(right) || !double.IsFinite(bottom)
-                || left < 0 || top < 0 || right > int.MaxValue || bottom > int.MaxValue || right <= left || bottom <= top)
-                return Array.Empty<MenuItem>();
-            RoiRect roi = new((int)left, (int)top, (int)(right - left), (int)(bottom - top));
-            MenuItem item = new() { Header = ColorVision.ImageEditor.Properties.Resources.Algorithm_FieldOfView + "..." };
-            item.Click += (_, _) => FovImageViewRunner.ShowOptions(editorContext, roi);
-            return new[] { item };
+            var item = _editor.CreateRectangleAnalysisItem(CMFovV2.ActionId, ColorVision.ImageEditor.Properties.Resources.Algorithm_FieldOfView + "...", obj);
+            return item == null ? [] : [item];
         }
-
-        private static double GetDipToPixelScale(double dpi) =>
-            double.IsFinite(dpi) && dpi > 0 ? dpi / 96 : 1;
     }
 }
