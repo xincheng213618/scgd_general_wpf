@@ -101,11 +101,17 @@ export interface DeviceUpdateOverviewItem {
   requestCount: number
   downloadCount: number
   lastReportedAppVersion: string | null
+  installedAppVersionAfterReport?: string | null
   latestDownload: Pick<DeviceUpdateHistoryItem, 'updatedAt' | 'fromVersion' | 'toVersion' | 'componentType' | 'componentId'> | null
   latestUpdateSource?: {
     kind: 'installed' | 'observed' | 'baseline'
     updatedAt: string
     reportIp: string | null
+    reportLocation: string | null
+  } | null
+  fallbackCheckSource?: {
+    requestedAt: string
+    reportIp: string
     reportLocation: string | null
   } | null
   feedbackSummary?: { count: number, legacyCount?: number, machineDisplayName?: string } | null

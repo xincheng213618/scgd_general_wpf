@@ -120,6 +120,19 @@ export function RequestResults({ items, onFilter, isPhone }: { items: DeviceUpda
   )
 }
 
+export function DeviceAppVersion({ device, inline = false }: { device: DeviceUpdateOverviewItem; inline?: boolean }) {
+  const { installedAppVersionAfterReport: installed, lastReportedAppVersion: reported } = device
+  if (!installed && !reported) return <Typography.Text type="secondary">暂无上报</Typography.Text>
+  return (
+    <Flex vertical={!inline} wrap={inline} gap={inline ? 8 : 2} style={wrapText}>
+      {installed && <Typography.Text>已安装 {installed}</Typography.Text>}
+      {reported && reported !== installed && (
+        <Typography.Text type={installed ? 'secondary' : undefined}>上次运行 {reported}</Typography.Text>
+      )}
+    </Flex>
+  )
+}
+
 export function LatestDeviceDownload({ download, emptyLabel = '暂无主程序下载回执' }: {
   download: DeviceUpdateOverviewItem['latestDownload']
   emptyLabel?: string

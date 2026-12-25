@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DeviceDisplayNameEditor } from '../components/DeviceDisplayNameEditor'
 import { DeviceUpdateFilters } from '../components/DeviceUpdateFilters'
-import { LatestDeviceDownload, UpdateResults } from '../components/DeviceUpdateResults'
+import { DeviceAppVersion, LatestDeviceDownload, UpdateResults } from '../components/DeviceUpdateResults'
 import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
@@ -22,10 +22,14 @@ type SearchValues = Pick<DeviceUpdateHistoryQuery, 'machine' | 'componentType'>
 type OverviewContext = { overviewSearch: string; componentType?: UpdateHistoryComponentType; reloadAfterEdit?: () => void }
 
 const wrapText = { overflowWrap: 'anywhere' } as const
-const reportedVersionLabel = <Tooltip title="客户端最近一次上报的主程序版本"><span>运行版本</span></Tooltip>
+const appVersionLabel = (
+  <Tooltip title="显示上次上报的运行版本。主程序安装完成时间晚于该次上报时，优先显示已安装版本。">
+    <span>主程序版本</span>
+  </Tooltip>
+)
 const updateSourceLabel = (
-  <Tooltip title="按整台设备的更新历史，显示最近一次安装回执或版本变化时的来源 IP。仅有首次运行记录时单独标明。经过代理时可能显示代理出口。">
-    <span>更新来源 IP</span>
+  <Tooltip title="优先显示最近一次安装回执、版本变化或首次上报的来源 IP。该次未记录 IP 时，标明最近一次有 IP 的主程序查版及其时间。经过代理时可能显示代理出口。">
+    <span>来源 IP</span>
   </Tooltip>
 )
 const sourceLabels = { installed: '安装回执', observed: '版本变化', baseline: '首次上报' }
@@ -60,16 +64,18 @@ function DeviceIdentity({ device, context }: { device: DeviceUpdateOverviewItem;
   )
 }
 
-function DeviceUpdateSource({ source }: { source: DeviceUpdateOverviewItem['latestUpdateSource'] }) {
+function DeviceUpdateSource({ device }: { device: DeviceUpdateOverviewItem }) {
+  const { latestUpdateSource: source, fallbackCheckSource: check } = device
   if (!source) return <Typography.Text type="secondary">暂无上报</Typography.Text>
-  const { reportIp, reportLocation, kind, updatedAt } = source
+  const { reportIp, reportLocation } = check ?? source
+  const time = check?.requestedAt ?? source.updatedAt
   return (
     <Flex vertical gap={2} style={{ maxWidth: 250, ...wrapText }}>
       {reportIp ? <Typography.Text copyable={{ text: reportIp }}>{reportIp}</Typography.Text>
         : <Typography.Text type="secondary">未记录</Typography.Text>}
       {reportIp && reportLocation && <Typography.Text type="secondary">{reportLocation}</Typography.Text>}
       <Typography.Text type="secondary" style={{ fontSize: 12 }}>
-        {sourceLabels[kind]} · <time dateTime={updatedAt}>{formatDeviceUpdateTime(updatedAt)}</time>
+        {check ? '最近查版' : sourceLabels[source.kind]} · <time dateTime={time}>{formatDeviceUpdateTime(time)}</time>
       </Typography.Text>
     </Flex>
   )
@@ -118,8 +124,8 @@ function DeviceListResults({ items, isPhone, canViewFeedback, context }: {
   )
   const columns: TableColumnsType<DeviceUpdateOverviewItem> = [
     { title: canViewFeedback ? '显示名 / 机器名' : '机器名 / 设备号', key: 'device', width: 275, render: (_, device) => <DeviceIdentity device={device} context={context} /> },
-    { title: reportedVersionLabel, dataIndex: 'lastReportedAppVersion', width: 115, render: (version: string | null) => version || '暂无上报' },
-    { title: updateSourceLabel, key: 'source', width: 245, render: (_, device) => <DeviceUpdateSource source={device.latestUpdateSource} /> },
+    { title: appVersionLabel, key: 'appVersion', width: 165, render: (_, device) => <DeviceAppVersion device={device} /> },
+    { title: updateSourceLabel, key: 'source', width: 245, render: (_, device) => <DeviceUpdateSource device={device} /> },
     { title: '最近请求', key: 'requests', width: 180, render: (_, device) => <DeviceRequests device={device} context={context} /> },
     { title: latestDownloadLabel, key: 'download', render: (_, device) => <LatestDeviceDownload download={device.latestDownload} emptyLabel={emptyLabel} /> },
   ]
@@ -129,8 +135,8 @@ function DeviceListResults({ items, isPhone, canViewFeedback, context }: {
       <Flex vertical gap={8} style={{ width: '100%', ...wrapText }}>
         <DeviceIdentity device={device} context={context} />
         <Descriptions size="small" column={1}>
-          <Descriptions.Item label={reportedVersionLabel}>{device.lastReportedAppVersion || '暂无上报'}</Descriptions.Item>
-          <Descriptions.Item label={updateSourceLabel}><DeviceUpdateSource source={device.latestUpdateSource} /></Descriptions.Item>
+          <Descriptions.Item label={appVersionLabel}><DeviceAppVersion device={device} /></Descriptions.Item>
+          <Descriptions.Item label={updateSourceLabel}><DeviceUpdateSource device={device} /></Descriptions.Item>
           <Descriptions.Item label="最近请求"><DeviceRequests device={device} context={context} /></Descriptions.Item>
           <Descriptions.Item label={latestDownloadLabel}><LatestDeviceDownload download={device.latestDownload} emptyLabel={emptyLabel} /></Descriptions.Item>
           {canViewFeedback && <Descriptions.Item label="反馈"><DeviceFeedbackLinks device={device} context={context} /></Descriptions.Item>}

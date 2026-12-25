@@ -4,6 +4,7 @@ import json
 from contextlib import closing
 
 from db.repositories.update_history import latest_update_source
+from db.repositories.update_requests import latest_app_check_source
 from services.update_history import is_update_device_id
 
 
@@ -43,6 +44,7 @@ def list_update_devices(
     parameters = {
         "machine": machine,
         "component_type": component_type,
+        "include_update_source": include_update_source,
         "download_component": component_type or "app",
         "page_size": page_size,
         "offset": (page - 1) * page_size,
@@ -144,17 +146,26 @@ def list_update_devices(
                    ) AS machineName,
                    page.last_request_at AS lastRequestAt, page.last_download_at AS lastDownloadAt,
                    page.request_count AS requestCount, page.download_count AS downloadCount,
-                   (
-                       SELECT client_version FROM update_request_log
-                       WHERE device_id = page.device_id AND TRIM(client_version) <> ''
-                       ORDER BY requested_at DESC, id DESC LIMIT 1
-                   ) AS lastReportedAppVersion,
+                   last_report.client_version AS lastReportedAppVersion,
+                   CASE WHEN :include_update_source THEN (
+                       SELECT json_extract(part.value, '$.toVersion')
+                       FROM update_install_history AS receipt, json_each(receipt.components_json) AS part
+                       WHERE receipt.device_id = page.device_id
+                         AND receipt.completed_at > COALESCE({_request_time_as_utc("last_report.requested_at")}, '')
+                         AND json_extract(part.value, '$.componentType') = 'app'
+                       ORDER BY receipt.completed_at DESC, receipt.operation_id DESC LIMIT 1
+                   ) END AS installedAppVersionAfterReport,
                    latest_download.updated_at AS download_updated_at,
                    latest_download.from_version AS download_from_version,
                    latest_download.to_version AS download_to_version,
                    latest_download.component_type AS download_component_type,
                    latest_download.component_id AS download_component_id
             FROM totals LEFT JOIN page ON 1 = 1
+            LEFT JOIN update_request_log AS last_report ON last_report.id = (
+                SELECT id FROM update_request_log
+                WHERE device_id = page.device_id AND TRIM(client_version) <> ''
+                ORDER BY requested_at DESC, id DESC LIMIT 1
+            )
             LEFT JOIN update_history AS latest_download
                 ON latest_download.device_id = page.device_id
                 AND latest_download.event_id = (
@@ -168,9 +179,15 @@ def list_update_devices(
         ).fetchall()
 
         items = [dict(row) for row in rows if row["deviceId"] is not None]
-        if include_update_source:
-            for item in items:
-                item["latestUpdateSource"] = latest_update_source(db, item["deviceId"])
+        for item in items:
+            if not include_update_source:
+                del item["installedAppVersionAfterReport"]
+                continue
+            source = latest_update_source(db, item["deviceId"])
+            item["latestUpdateSource"] = source
+            item["fallbackCheckSource"] = (
+                latest_app_check_source(db, item["deviceId"]) if source and not source["reportIp"] else None
+            )
 
     for item in items:
         del item["total"]

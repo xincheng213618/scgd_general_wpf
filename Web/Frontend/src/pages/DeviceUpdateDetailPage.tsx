@@ -4,7 +4,7 @@ import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { DeviceDisplayNameEditor } from '../components/DeviceDisplayNameEditor'
-import { HistoryResults, RequestResults } from '../components/DeviceUpdateResults'
+import { DeviceAppVersion, HistoryResults, RequestResults } from '../components/DeviceUpdateResults'
 import { DeviceUpdateTimeline } from '../components/DeviceUpdateTimeline'
 import { FeedbackSubmitter } from '../components/FeedbackSubmitter'
 import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
@@ -16,7 +16,7 @@ import type { DeviceUpdateHistoryQuery, FeedbackItem } from '../types/admin'
 import type { AuthSession } from '../types/site'
 import { deviceFeedbackPath, feedbackBeijingTime, feedbackDetailPath, feedbackStatusColors, feedbackStatusLabels } from '../utils/feedback'
 import { canLinkFeedbackAndUpdates, hasPermission } from '../utils/permissions'
-import { devicesOverviewPath, normalizeUpdateDeviceId, updateDeviceIdentity } from '../utils/updateDevices'
+import { devicesOverviewPath, formatDeviceUpdateTime, normalizeUpdateDeviceId, updateDeviceIdentity } from '../utils/updateDevices'
 
 const wrapText = { overflowWrap: 'anywhere' } as const
 const tabs = {
@@ -36,7 +36,7 @@ function describeError(error: unknown, timedOut: boolean) {
 
 function useDeviceDetails(deviceId: string, canViewFeedback: boolean) {
   const load = useCallback(async (signal: AbortSignal) => {
-    const result = await getDeviceUpdateOverview({ machine: deviceId, page: 1, pageSize: 1 }, canViewFeedback, signal)
+    const result = await getDeviceUpdateOverview({ machine: deviceId, page: 1, pageSize: 1, includeUpdateSource: true }, canViewFeedback, signal)
     return result.items.find((item) => item.deviceId === deviceId) ?? null
   }, [deviceId, canViewFeedback])
   return useAsyncResource(true, load, { requestKey: `${deviceId}:${canViewFeedback}`, describeError })
@@ -104,6 +104,7 @@ function DeviceDetails({ deviceId, session }: { deviceId: string; session: AuthS
   const details = useDeviceDetails(deviceId, canViewFeedback)
   const records = useDeviceRecords(view, { machine: deviceId, componentType, page, pageSize: paging.pageSize })
   const device = details.data
+  const check = device?.fallbackCheckSource
   const identity = device && updateDeviceIdentity(device)
   const feedbackCount = device?.feedbackSummary?.count ?? (records.data?.view === 'feedback' ? records.data.total : undefined)
   const feedbackMachine = device?.machineName || (records.data?.view === 'feedback' ? records.data.items[0]?.machine_name : undefined)
@@ -191,10 +192,15 @@ function DeviceDetails({ deviceId, session }: { deviceId: string; session: AuthS
               {device && canViewFeedback && hasPermission(session, 'feedback:manage') && (
                 <DeviceDisplayNameEditor key={device.machineName} device={device} reload={details.reload} />
               )}
-              {device?.lastReportedAppVersion && <Tag color="blue">最近运行版本 {device.lastReportedAppVersion}</Tag>}
+              {device && (device.lastReportedAppVersion || device.installedAppVersionAfterReport) && <DeviceAppVersion device={device} inline />}
               {device?.feedbackOnly && <Tag>仅有反馈 · 运行版本暂无上报</Tag>}
             </Flex>
             {identity?.secondaryMachine && <Typography.Text type="secondary">机器名 {identity.secondaryMachine}</Typography.Text>}
+            {check && (
+              <Typography.Text type="secondary" copyable={{ text: check.reportIp }}>
+                最近查版 IP {check.reportIp}{check.reportLocation && ` · ${check.reportLocation}`} · {formatDeviceUpdateTime(check.requestedAt)}（北京时间）
+              </Typography.Text>
+            )}
             <Typography.Text type="secondary" copyable={{ text: deviceId }}>更新设备标识 {deviceId}</Typography.Text>
           </Flex>
           {details.initialLoading && <div role="status"><Spin size="small" /> 正在读取设备概况…</div>}

@@ -226,12 +226,62 @@ class UpdateHistoryTests(unittest.TestCase):
         self.assertNotIn("reportIp", summary)
         self.assertNotIn("reportLocation", summary)
         self.assertNotIn("latestUpdateSource", summary)
+        self.assertNotIn("fallbackCheckSource", summary)
+        self.assertNotIn("installedAppVersionAfterReport", summary)
         [device] = self.query(DEVICES_PATH, includeUpdateSource="true")["items"]
+        self.assertEqual(device["installedAppVersionAfterReport"], "1.4.18.80")
+        self.assertIsNone(device["fallbackCheckSource"])
         self.assertEqual(device["latestUpdateSource"], {
             "kind": "installed", "updatedAt": row["completedAt"], "reportIp": "198.51.100.42",
             "reportLocation": "中国 · 北京市 · 中国联通",
         })
         lookup.assert_called_once()
+
+    def test_device_separates_newer_app_install_from_last_version_report(self):
+        device_id = hashlib.sha256(DEVICE_KEY.encode()).hexdigest()
+
+        def device():
+            [item] = self.query(DEVICES_PATH, machine=device_id, includeUpdateSource="true", componentType="plugin")["items"]
+            return item
+
+        self.record_request(device_id, "2026-12-10T04:00:01.123456+00:00", component="plugin", client_version="1.4.18.125")
+        app = self.event(fromVersion="1.4.18.125", toVersion="1.4.18.186")
+        plugin = self.event(componentType="plugin", componentId="Fixture.Plugin", toVersion="2.0")
+        self.assertEqual(self.submit(app).status_code, 200)
+        self.assertIsNone(device()["installedAppVersionAfterReport"])
+        self.assertEqual(self.submit_install(str(uuid4()), plugin, app).status_code, 200)
+        later = self.event(componentType="plugin", componentId="Fixture.Plugin", updatedAt="2026-12-10T05:00:00Z")
+        self.assertEqual(self.submit_install(str(uuid4()), later).status_code, 200)
+        self.record_request(device_id, "2026-12-10T06:00:00+00:00", component="plugin")
+        item = device()
+        self.assertEqual(item["lastReportedAppVersion"], "1.4.18.125")
+        self.assertEqual(item["installedAppVersionAfterReport"], "1.4.18.186")
+
+        # A new report can also reflect a manual rollback. An older receipt must not override it.
+        self.record_request(device_id, "2026-12-10T07:00:00+00:00", client_version="1.4.18.120")
+        item = device()
+        self.assertEqual(item["lastReportedAppVersion"], "1.4.18.120")
+        self.assertIsNone(item["installedAppVersionAfterReport"])
+
+    @patch("db.repositories.update_requests.lookup_update_ip_location", return_value="中国 · 上海市")
+    def test_missing_baseline_ip_shows_separate_latest_check_without_rewriting_history(self, _lookup):
+        device_id = "a" * 64
+        version = "1.4.18.108"
+        self.record_request(device_id, "2026-12-11T07:59:50+00:00", client_version=version)
+        self.record_request(device_id, "2026-12-24T09:40:48+00:00", client_version=version, report_ip="192.0.2.1")
+        self.record_request(device_id, "2026-12-25T09:40:48+00:00", client_version=version, report_ip="192.0.2.2", status=304)
+        self.record_request(device_id, "2026-12-25T09:41:00+00:00", component="plugin", client_version=version)
+        self.record_request("b" * 64, "2026-12-25T09:42:00+00:00", client_version=version, report_ip="192.0.2.3")
+        [item] = self.query(DEVICES_PATH, machine=device_id, includeUpdateSource="true")["items"]
+        self.assertEqual(item["latestUpdateSource"], {
+            "kind": "baseline", "updatedAt": "2026-12-11T07:59:50.0000000Z", "reportIp": None, "reportLocation": None,
+        })
+        self.assertEqual(item["fallbackCheckSource"], {
+            "requestedAt": "2026-12-25T09:40:48+00:00", "reportIp": "192.0.2.2", "reportLocation": "中国 · 上海市",
+        })
+        [baseline] = self.query(view="timeline", machine=device_id)["items"]
+        self.assertIsNone(baseline["reportIp"])
+        self.assertEqual(baseline["firstReportedAt"], "2026-12-11T07:59:50+00:00")
 
     def test_device_source_matches_latest_change_even_after_other_checks_or_downloads(self):
         device_id = hashlib.sha256(DEVICE_KEY.encode()).hexdigest()
@@ -250,6 +300,8 @@ class UpdateHistoryTests(unittest.TestCase):
         self.assertEqual(self.submit_install(str(uuid4()), self.event(), address="192.0.2.2").status_code, 200)
         self.record_request(device_id, "2026-12-10T04:10:00+00:00", client_version="1.4.18.80", report_ip="192.0.2.3")
         self.assertEqual(source()["reportIp"], "192.0.2.2")
+        [device] = self.query(DEVICES_PATH, machine=device_id, includeUpdateSource="true")["items"]
+        self.assertIsNone(device["fallbackCheckSource"])
         self.record_request(device_id, "2026-12-10T05:00:00+00:00", client_version="1.4.18.81", report_ip="2001:db8::4")
         self.record_request(device_id, "2026-12-10T05:02:00+00:00", client_version="1.4.18.81", report_ip="192.0.2.5")
         self.record_request(device_id, "2026-12-10T06:00:00+00:00", client_version="1.4.18.82", status=503)
