@@ -7799,4 +7799,5 @@ Continue investigating with the original error below.</value></data>
   <data name="FovDist 为标定角度对应的像素跨度，默认 9410。请使用同一相机和镜头的标定值。" xml:space="preserve"><value>FovDist is the pixel span for the calibration angle. The default is 9410. Use values calibrated with the same camera and lens.</value></data>
   <data name="cameraDegrees 为参考跨度对应的标定角度，默认 74.2°，应大于 0° 且小于 180°。" xml:space="preserve"><value>cameraDegrees is the angle for the reference span. The default is 74.2°. Enter a value greater than 0° and less than 180°.</value></data>
   <data name="四角模式保持原有计算。轮廓模式测量中心水平和垂直跨度，四个折角清晰时连接相对折角，否则沿两条中心斜线测量。" xml:space="preserve"><value>Four-corner mode uses the original calculation. Contour mode measures horizontal and vertical spans through the center. It connects opposite corners if all four are clear, or measures along the two center diagonals.</value></data>
+  <data name="已移除 {0} 个越界或尺寸无效的测量区域。" xml:space="preserve"><value>Removed {0} measurement regions outside the image or with invalid dimensions.</value></data>
 </root>

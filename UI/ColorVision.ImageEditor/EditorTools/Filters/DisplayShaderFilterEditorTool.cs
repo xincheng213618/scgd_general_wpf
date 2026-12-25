@@ -51,6 +51,12 @@ namespace ColorVision.ImageEditor.EditorTools.Filters
                 ImageToolMenu.CreateModeMenu(SettingsText.ThresholdMode, () => State.ThresholdMode, mode => State.ThresholdMode = mode, SettingsText.FilterMode),
                 ImageToolMenu.CreateModeMenu(SettingsText.PseudoColorMode, () => State.PseudoColorMode, mode => State.PseudoColorMode = mode, SettingsText.FilterMode),
                 new Separator(),
+                new MenuItem
+                {
+                    Header = DisplayText.Get("灰度增益曲线…"),
+                    Command = new RelayCommand(_ => _context.ProcessingContext.DisplayEffects.GrayGain.Edit(
+                        _context.SelectionVisual.PrimarySelectedVisual as IDrawingVisual), _ => _context.DrawCanvas.HasImage)
+                },
                 new MenuItem { Header = Resources.ImageView_ContextSettings, Command = OpenSettingsCommand }
             ]);
             return _toolControl;

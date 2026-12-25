@@ -215,6 +215,50 @@ public sealed class PoiEditorRoundTripTests
     }
 
     [Fact]
+    public async Task SaveRemovesInvalidMeasurementsFromCanvasAndStorageButPreservesPointRowsAndEdgeBoxes()
+    {
+        using var files = new FusionFixture();
+        var storage = Offline(files);
+        storage.Save(NewTemplate(
+            Point("valid", PoiShape.Circle, 30, 40, 10, 10),
+            Point("empty width", PoiShape.Rect, w: 0),
+            Point("empty height", PoiShape.LeftTopRect, h: 0),
+            Point("zero diameter", PoiShape.Circle, w: 0, h: 0),
+            Point("single", PoiShape.Point, w: 0, h: 0),
+            Point("corner", PoiShape.Quadrilateral, w: 0, h: 0),
+            Point("outside", PoiShape.Rect, 2, 80, 10, 10),
+            Point("outside circle", PoiShape.Circle, 238, 90, 10, 10),
+            Point("outside left top", PoiShape.LeftTopRect, 236, 130, 10, 10),
+            Point("legacy", PoiShape.Rect, 4, 160, 9, 9),
+            Point("touch", PoiShape.Rect, 235, 175, 10, 10)));
+
+        await EditAsync(Assert.Single(storage.Load()), editor => Assert.Equal(9, editor.DrawingVisualLists.Count),
+            editor => Assert.Equal(3, editor.DrawingVisualLists.Count));
+
+        var saved = Assert.Single(storage.Load()).PoiPoints;
+        Assert.Equal(["valid", "single", "corner", "legacy", "touch"], saved.Select(point => point.Name));
+    }
+
+    [Fact]
+    public async Task FailedSaveKeepsInvalidRegionsAvailableForCorrection()
+    {
+        using var files = new FusionFixture();
+        var storage = Offline(files);
+        storage.Save(NewTemplate(Point("box", PoiShape.Rect, 45, 30, 20, 10)));
+        var selected = Assert.Single(storage.Load());
+        bool stillOnCanvas = false;
+        await Assert.ThrowsAsync<InvalidDataException>(() => EditAsync(selected, editor =>
+        {
+            var box = Assert.IsType<DVRectangleText>(Assert.Single(editor.DrawingVisualLists));
+            box.Attribute.Rect = new Rect(20, 10, 0, 8);
+            editor.Closing += (_, _) => stillOnCanvas = editor.DrawingVisualLists.Contains(box) && editor.ImageShow.ContainsVisual(box);
+            selected.Id = -10000;
+        }));
+        Assert.True(stillOnCanvas);
+        Assert.Equal(20, Assert.Single(Assert.Single(storage.Load()).PoiPoints).PixWidth);
+    }
+
+    [Fact]
     public async Task FailedStorageWriteLeavesTheLivePointCollectionIntact()
     {
         using var files = new FusionFixture();

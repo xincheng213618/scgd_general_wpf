@@ -3864,4 +3864,21 @@ RMS / 最小點距：{11:F6}；擬合迭代：{12}
   <data name="新图尚未载入，仍显示上一张。" xml:space="preserve"><value>新圖尚未載入，仍顯示上一張。</value></data>
   <data name="上一张图像" xml:space="preserve"><value>上一張影像</value></data>
   <data name="越界" xml:space="preserve"><value>越界</value></data>
+  <data name="灰度增益曲线…" xml:space="preserve"><value>灰階增益曲線…</value></data>
+  <data name="局部灰度增益…" xml:space="preserve"><value>局部灰階增益…</value></data>
+  <data name="清除灰度增益" xml:space="preserve"><value>清除灰階增益</value></data>
+  <data name="灰度增益曲线" xml:space="preserve"><value>灰階增益曲線</value></data>
+  <data name="预览增益" xml:space="preserve"><value>預覽增益</value></data>
+  <data name="作用范围" xml:space="preserve"><value>作用範圍</value></data>
+  <data name="整幅图像" xml:space="preserve"><value>整幅影像</value></data>
+  <data name="选中区域" xml:space="preserve"><value>選取區域</value></data>
+  <data name="单击添加锚点，拖动调整，右键删除。仅影响显示，测量使用原始数据。" xml:space="preserve"><value>按一下新增錨點，拖曳調整，右鍵刪除。僅影響顯示，量測使用原始資料。</value></data>
+  <data name="载入曲线" xml:space="preserve"><value>載入曲線</value></data>
+  <data name="保存曲线" xml:space="preserve"><value>儲存曲線</value></data>
+  <data name="重置" xml:space="preserve"><value>重設</value></data>
+  <data name="灰度 {0}" xml:space="preserve"><value>灰階 {0}</value></data>
+  <data name="曲线文件过大。" xml:space="preserve"><value>曲線檔案過大。</value></data>
+  <data name="曲线必须包含灰度 0 和 255 两个端点。" xml:space="preserve"><value>曲線必須包含灰階 0 和 255 兩個端點。</value></data>
+  <data name="灰度必须递增，增益范围为 0.1 到 20。" xml:space="preserve"><value>灰階必須遞增，增益範圍為 0.1 到 20。</value></data>
+  <data name="当前环境不支持灰度增益所需的像素着色器。" xml:space="preserve"><value>目前環境不支援灰階增益所需的像素著色器。</value></data>
 </root>

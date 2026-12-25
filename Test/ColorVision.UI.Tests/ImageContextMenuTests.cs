@@ -43,7 +43,7 @@ public sealed class ImageContextMenuTests
 
         Assert.Equal(new[] { "BatchImageProcessing", "ImageViewSettings" }, OpenMenu());
         view.SetImageSource(new WriteableBitmap(16, 16, 96, 96, PixelFormats.Gray8, null), false, false);
-        Assert.Equal(new[] { "Extension.Action", "BitmapScalingMode", "AnalysisWorkbench", "ImageViewSettings" }, OpenMenu());
+        Assert.Equal(new[] { "Extension.Action", "BitmapScalingMode", "AnalysisWorkbench", "GrayGainCurve", "ImageViewSettings" }, OpenMenu());
         var shortcut = Assert.Single(editor.ContextMenu.Items.OfType<MenuItem>(), item => item.Command == workbench.Command);
         Assert.Equal(DisplayText.Get("算法工作台"), shortcut.Header);
         Assert.False(shortcut.HasItems);

@@ -989,8 +989,11 @@ namespace ColorVision.Engine.Templates.POI
             if (_isSavingPoi || _isLoadingPoi || _poiLoadFailed) return;
             try
             {
-                await SaveTemplateAsync();
-                if (!_isClosing) MessageBox.Show(this, PoiTemplateStorage.IsLocalId(PoiParam.Id) ? LocalizedText.Get("已保存到本地模板库") : LocalizedText.Get("保存成功"), "ColorVision");
+                int removed = await SaveTemplateAsync();
+                if (_isClosing) return;
+                string message = PoiTemplateStorage.IsLocalId(PoiParam.Id) ? LocalizedText.Get("已保存到本地模板库") : LocalizedText.Get("保存成功");
+                if (removed != 0) message += Environment.NewLine + LocalizedText.Format($"已移除 {removed} 个越界或尺寸无效的测量区域。");
+                MessageBox.Show(this, message, "ColorVision");
             }
             catch (Exception ex)
             {
@@ -1012,18 +1015,38 @@ namespace ColorVision.Engine.Templates.POI
                 start == center - size / 2 && (start >= 0 || start == -0.5 && size % 2 == 1 && center == Math.Truncate(center));
         }
 
-        private Queue<TemplateRow> CaptureDrawings()
+        private static bool InvalidMeasurement(IDrawingVisual item, PoiPoint? source, Rect image)
+        {
+            // Points and search corners may legitimately have zero width and height.
+            if (item.BaseAttribute is CircleTextProperties circle)
+            {
+                double r = circle.Radius;
+                return !(r > 0) || !image.Contains(new Rect(circle.Center.X - r, circle.Center.Y - r, 2 * r, 2 * r));
+            }
+            if (item.BaseAttribute is RectangleTextProperties rectangle)
+            {
+                Rect box = rectangle.Rect;
+                return !(box.Width > 0 && box.Height > 0)
+                    || (!image.Contains(box) && !IsStoredEdgeRectangle(source, box, image));
+            }
+            return false;
+        }
+
+        private Queue<TemplateRow> CaptureDrawings(List<IDrawingVisual> rejected)
         {
             var points = new Queue<TemplateRow>(DrawingVisualLists.Count);
             Rect image = new(0, 0, PoiParam.Width, PoiParam.Height);
             foreach (var item in DrawingVisualLists)
             {
                 _drawingSources.TryGetValue(item, out var source);
+                if (InvalidMeasurement(item, source, image))
+                {
+                    rejected.Add(item);
+                    continue;
+                }
                 if (item.BaseAttribute is CircleTextProperties circle)
                 {
                     double diameter = circle.Radius * 2;
-                    if (!image.Contains(new Rect(circle.Center.X - circle.Radius, circle.Center.Y - circle.Radius, diameter, diameter)))
-                        continue;
                     points.Enqueue(new(item, new PoiPoint
                     {
                         Id = source?.Id ?? 0, Name = circle.Text, PointType = PoiShape.Circle,
@@ -1033,7 +1056,6 @@ namespace ColorVision.Engine.Templates.POI
                 else if (item.BaseAttribute is RectangleTextProperties rectangle)
                 {
                     Rect box = rectangle.Rect;
-                    if (!image.Contains(box) && !IsStoredEdgeRectangle(source, box, image)) continue;
                     bool leftTop = source?.PointType == PoiShape.LeftTopRect;
                     points.Enqueue(new(item, new PoiPoint
                     {
@@ -1048,11 +1070,11 @@ namespace ColorVision.Engine.Templates.POI
             return points;
         }
 
-        private PoiParam CaptureTemplate(out List<TemplateRow> rows)
+        private PoiParam CaptureTemplate(out List<TemplateRow> rows, List<IDrawingVisual> rejected)
         {
             // Only drawings follow the visible list's order and explicit deletions.
             // Preserve the slots of non-drawable details, including ordered search corners.
-            var drawings = CaptureDrawings();
+            var drawings = CaptureDrawings(rejected);
             var visible = drawings.Select(row => row.Drawing).ToHashSet();
             rows = new(Math.Max(_savedRows.Count, drawings.Count));
             int[] slots = [-1, -1, -1, -1];
@@ -1098,12 +1120,13 @@ namespace ColorVision.Engine.Templates.POI
             return snapshot;
         }
 
-        internal async Task SaveTemplateAsync()
+        internal async Task<int> SaveTemplateAsync()
         {
             if (_isLoadingPoi || _poiLoadFailed || _isSavingPoi) throw new InvalidOperationException("模板正在读取、保存或读取失败，不能保存。");
             var target = PoiParam;
             var current = target.PoiPoints;
-            var snapshot = CaptureTemplate(out var rows);
+            List<IDrawingVisual> rejected = [];
+            var snapshot = CaptureTemplate(out var rows, rejected);
             var storage = target.Storage ?? PoiTemplateStorage.Default;
             _isSavingPoi = true;
             SavePoiButton.IsEnabled = false;
@@ -1125,6 +1148,22 @@ namespace ColorVision.Engine.Templates.POI
                     current.Clear();
                     foreach (var point in snapshot.PoiPoints) current.Add(point);
                 }
+
+                // A failed write must not alter the canvas. Do not remove a region fixed during the write.
+                if (_isClosing) return 0;
+                int removed = 0;
+                Rect image = new(0, 0, target.Width, target.Height);
+                foreach (var item in rejected)
+                {
+                    _drawingSources.TryGetValue(item, out var source);
+                    if (!InvalidMeasurement(item, source, image)) continue;
+                    if (item is Visual visual && ImageShow.ContainsVisual(visual))
+                        ImageShow.RemoveVisualCommand(visual); // The canvas removal event also updates the list.
+                    else if (!DrawingVisualLists.Remove(item))
+                        continue;
+                    removed++;
+                }
+                return removed;
             }
             finally
             {
