@@ -16,6 +16,23 @@ namespace ColorVision.UI.Tests;
 
 public sealed class CalibratedRawDisplayTests
 {
+    [Fact]
+    public void CaptureLabelFollowsMeasurementPlanesEvenWhenTheRgbLayoutDoesNotChange() => WpfTestHost.Invoke(() =>
+    {
+        using var view = CreateView();
+        foreach (var (planes, expected) in new[] { (3, "RAW+"), (0, "RAW"), (1, "RAW+") })
+        {
+            using var frame = LocalFlowFrame.Allocate(new LocalFrameMetadata
+            {
+                Width = 3, Height = 2, Channels = 3, SourceBpp = 8, CieBpp = 32, Exposure = [1, 1, 1],
+                PrimaryBufferKind = planes == 0 ? LocalFrameBufferKind.CvRaw : LocalFrameBufferKind.CvCie,
+            }, 18, 6 * planes * sizeof(float));
+            Assert.True(LocalCameraPreview.Create(frame).Show(view));
+            var source = Assert.Single(view.ComboBoxLayers.Items.Cast<ImageLayerDescriptor>(), layer => layer.Id == "composite");
+            Assert.Equal(expected, source.DisplayName);
+        }
+    });
+
     [Theory]
     [InlineData(8, true, true)]
     [InlineData(8, false, false)]
@@ -57,11 +74,16 @@ public sealed class CalibratedRawDisplayTests
             await DisplayAsync(view, () => view.OpenImage(path));
             WpfTestHost.Invoke(() => Assert.Equal(enableTrueColor ? "cie-srgb" : "composite", view.SelectedLayer!.Id));
             if (!enableTrueColor) await SelectLayer("cie-srgb");
-            WpfTestHost.Invoke(() => AssertTrueColor(view));
+            WpfTestHost.Invoke(() =>
+            {
+                AssertTrueColor(view);
+                Assert.Contains("CIE XYZ", Assert.IsType<string>(view.ComboBoxLayers.ToolTip));
+            });
             await SelectLayer("composite");
             WpfTestHost.Invoke(() =>
             {
                 AssertRawComposite(view, bpp, full);
+                Assert.Equal("RAW+", view.SelectedLayer?.DisplayName);
                 Assert.False(view.Config.GetProperties<bool>("IsCVCIE"));
                 Assert.True(view.Config.GetProperties<bool>("HasCieMeasurements"));
                 Assert.Equal(CVType.Raw, Assert.IsType<CVCIEFile>(view.Config.GetProperties<CVCIEFile>("meta")).FileExtType);
@@ -132,6 +154,8 @@ public sealed class CalibratedRawDisplayTests
             WpfTestHost.Invoke(() =>
             {
                 Assert.Equal("composite", view.SelectedLayer!.Id);
+                Assert.Equal("RAW+", view.SelectedLayer.DisplayName);
+                if (channels == 1) Assert.Contains("CIE Y", Assert.IsType<string>(view.ComboBoxLayers.ToolTip));
                 Assert.Equal(16 * channels, Assert.IsType<WriteableBitmap>(view.ViewBitmapSource).Format.BitsPerPixel);
                 Assert.True(view.Config.GetProperties<bool>("HasCieMeasurements"));
                 Assert.Equal(channels == 3, view.ComboBoxLayers.Items.Cast<ImageLayerDescriptor>().Any(layer => layer.Id == "cie-srgb"));

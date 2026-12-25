@@ -126,6 +126,8 @@ public sealed class EmbeddedCalibratedImageTests
             await WpfTestHost.Invoke(async () =>
             {
                 var layers = ((IReadOnlyList<ImageLayerDescriptor>)view.ComboBoxLayers.ItemsSource).ToArray();
+                Assert.Equal(extension.ToUpperInvariant() + "+", view.SelectedLayer?.DisplayName);
+                Assert.Contains(channels == 1 ? "CIE Y" : "CIE XYZ", Assert.IsType<string>(view.ComboBoxLayers.ToolTip));
                 await SelectFileLayer(view, layers.Single(l => l.Id == "cie-y"));
                 // The profile must read original XYZ while the displayed Y proxy is normalized.
                 Assert.Same(sources, Assert.Single(view.EditorContext.ProcessingContext.ProfileMeasurementSources!));
@@ -670,6 +672,7 @@ public sealed class EmbeddedCalibratedImageTests
             {
                 Assert.False(view.Config.GetProperties<bool>("HasCieMeasurements"));
                 Assert.Empty(view.ImageContentCapability!.GetEditorTools());
+                Assert.Equal("TIF", view.SelectedLayer?.DisplayName);
                 Assert.NotNull(view.Config.GetProperties<ColorCalibrationSnapshot>(RawCalibrationInformationProvider.MetadataKey));
                 Assert.NotNull(view.ViewBitmapSource);
                 Assert.Null(view.EditorContext.ProcessingContext.ProfileMeasurementSources);
@@ -697,6 +700,8 @@ public sealed class EmbeddedCalibratedImageTests
             await WpfTestHost.Invoke(() => Publish(view, new(pixels, parameters, "y.tif")));
             await WpfTestHost.Invoke(async () =>
             {
+                Assert.Equal("TIF+", view.SelectedLayer?.DisplayName);
+                Assert.Contains("CIE Y", Assert.IsType<string>(view.ComboBoxLayers.ToolTip));
                 var layers = view.ComboBoxLayers.Items.Cast<ImageLayerDescriptor>().ToArray();
                 await SelectFileLayer(view, Assert.Single(layers, layer => layer.Id == "cie-y"));
                 Assert.Equal(PixelFormats.Gray8, Assert.IsType<WriteableBitmap>(view.ViewBitmapSource).Format);

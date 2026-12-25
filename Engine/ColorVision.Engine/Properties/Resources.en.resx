@@ -5371,6 +5371,9 @@ Open the spectrum log?</value>
   <data name="相机视场角计算" xml:space="preserve">
     <value>Camera Field of View Calculation</value>
   </data>
+  <data name="可测亮度和色度（CIE XYZ）" xml:space="preserve"><value>Luminance and chromaticity available (CIE XYZ)</value></data>
+  <data name="仅可测亮度（CIE Y）" xml:space="preserve"><value>Luminance only (CIE Y)</value></data>
+  <data name="无可用的 CIE 测量数据" xml:space="preserve"><value>No CIE measurement data available</value></data>
   <data name="真彩 sRGB（XYZ）" xml:space="preserve">
     <value>True-color sRGB (XYZ)</value>
   </data>

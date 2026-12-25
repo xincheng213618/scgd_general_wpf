@@ -261,7 +261,33 @@
                                          Grid.ColumnSpan="2"
                                          IsHitTestVisible="False" ClipToBounds="True" Opacity="0.9"/>
 
-                <ComboBox x:Name="ComboBoxLayers" Grid.Column="1" Margin="5,5,0,0" HorizontalAlignment="Left" VerticalAlignment="Top" x:FieldModifier="public" BorderThickness="0" DisplayMemberPath="DisplayName" Opacity="0.6" SelectedIndex="0" Style="{StaticResource ComboBox.Small}" Visibility="Collapsed" />
+                <ComboBox x:Name="ComboBoxLayers" Margin="5,5,0,0" HorizontalAlignment="Left" VerticalAlignment="Top"
+                          x:FieldModifier="public" BorderThickness="0" DisplayMemberPath="DisplayName" SelectedIndex="0" Visibility="Collapsed">
+                    <ComboBox.Style>
+                        <Style TargetType="ComboBox" BasedOn="{StaticResource ComboBox.Small}">
+                            <Setter Property="Opacity" Value="0.85" />
+                            <Style.Triggers>
+                                <Trigger Property="IsMouseOver" Value="True">
+                                    <Setter Property="Opacity" Value="1" />
+                                </Trigger>
+                                <DataTrigger Binding="{Binding Items.Count, RelativeSource={RelativeSource Self}}" Value="1">
+                                    <Setter Property="Focusable" Value="False" />
+                                    <Setter Property="IsHitTestVisible" Value="False" />
+                                    <Setter Property="Template">
+                                        <Setter.Value>
+                                            <ControlTemplate TargetType="ComboBox">
+                                                <Border Background="{DynamicResource CV.Surface.Control}" CornerRadius="4" Padding="7,2">
+                                                    <TextBlock Foreground="{DynamicResource CV.Text.Primary}" VerticalAlignment="Center"
+                                                               Text="{Binding SelectedItem.DisplayName, RelativeSource={RelativeSource TemplatedParent}}" />
+                                                </Border>
+                                            </ControlTemplate>
+                                        </Setter.Value>
+                                    </Setter>
+                                </DataTrigger>
+                            </Style.Triggers>
+                        </Style>
+                    </ComboBox.Style>
+                </ComboBox>
                 <ToolBar x:Name="ToolBarAl" Grid.Row="0" HorizontalAlignment="Left" VerticalAlignment="Bottom" x:FieldModifier="public" Background="Transparent" Opacity="0.8" Style="{StaticResource ToolBarBaseStyle}" ToolBarTray.IsLocked="True" Loaded="ImageToolBar_Loaded" Visibility="{Binding Config.IsToolBarAlVisible, Converter={StaticResource bool2VisibilityConverter}}" />
 
                 <!-- Leave the top toolbar and the two vertical overflow buttons accessible on small canvases. -->

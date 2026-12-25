@@ -1111,7 +1111,7 @@ namespace ColorVision.ImageEditor
             => SetImageSourceCore(imageSource, enableEditorImageServices, configureDefaultLayerController, ImageDocumentMutationKind.ImageSourceReplaced);
 
         private void SetImageSourceCore(ImageSource imageSource, bool enableEditorImageServices, bool configureDefaultLayerController,
-            ImageDocumentMutationKind mutationKind, bool? hasPixelEdits = null)
+            ImageDocumentMutationKind mutationKind, bool? hasPixelEdits = null, string? filePath = null)
         {
             if (mutationKind != ImageDocumentMutationKind.DisplayLayerChanged) _drawing.CancelPendingZoom();
             _channels.CancelPending();
@@ -1126,7 +1126,7 @@ namespace ColorVision.ImageEditor
             if (configureDefaultLayerController)
             {
                 EditorContext.ProcessingContext.ProfileMeasurementSources = null;
-                SetLayerController(BitmapImageLayerController.CreateForCurrentImage(this));
+                SetLayerController(BitmapImageLayerController.CreateForCurrentImage(this, filePath));
             }
             else
             {
@@ -1211,8 +1211,11 @@ namespace ColorVision.ImageEditor
 
         private void UpdateLayerSelectorVisibility()
         {
-            bool hasMultipleLayers = _layerController != null && _layerController.Layers.Count > 1;
-            ComboBoxLayers.Visibility = _isLayerSelectorEnabled && hasMultipleLayers ? Visibility.Visible : Visibility.Collapsed;
+            var layers = _layerController?.Layers;
+            string? source = layers is { Count: > 0 } ? layers[0].SourceDescription : null;
+            ComboBoxLayers.ToolTip = source;
+            ComboBoxLayers.Visibility = _isLayerSelectorEnabled && (layers?.Count > 1 || source != null)
+                ? Visibility.Visible : Visibility.Collapsed;
         }
 
         public void AddVisual(Visual visual) => _drawing.AddVisual(visual);

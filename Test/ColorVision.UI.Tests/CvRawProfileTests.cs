@@ -85,7 +85,13 @@ public sealed class CvRawProfileTests
             Assert.Throws<ObjectDisposedException>(() => option.Open(default));
             CameraFileTestData.WriteCalibration(path, snapshot, canReplay: false);
             await OpenRawAsync(view, path);
-            WpfTestHost.Invoke(() => Assert.Null(view.EditorContext.ProcessingContext.ProfileMeasurementSources));
+            WpfTestHost.Invoke(() =>
+            {
+                Assert.Null(view.EditorContext.ProcessingContext.ProfileMeasurementSources);
+                Assert.Equal("RAW", view.SelectedLayer?.DisplayName);
+                Assert.Equal(System.Windows.Visibility.Visible, view.ComboBoxLayers.Visibility);
+                Assert.Equal(channels == 3, view.ComboBoxLayers.IsHitTestVisible);
+            });
         }
         finally
         {

@@ -18,11 +18,11 @@ namespace ColorVision.ImageEditor.Layers
 
         public ImageLayerDescriptor? DefaultLayer => Layers.Count > 0 ? Layers[0] : null;
 
-        public static IImageLayerController CreateForCurrentImage(ImageView imageView)
+        public static IImageLayerController CreateForCurrentImage(ImageView imageView, string? filePath)
         {
             int channelCount = imageView.Config.GetProperties<int>(ImageViewPropertyKeys.Channel);
             PixelFormat pixelFormat = imageView.Config.GetProperties<PixelFormat>(ImageViewPropertyKeys.PixelFormat);
-            return new BitmapImageLayerController(imageView, BuildLayers(channelCount, pixelFormat));
+            return new BitmapImageLayerController(imageView, BuildLayers(channelCount, pixelFormat, ImageLayerDescriptor.GetFileFormatLabel(filePath)));
         }
 
         public void SelectLayer(ImageLayerDescriptor layer)
@@ -30,14 +30,15 @@ namespace ColorVision.ImageEditor.Layers
             _imageView.ExtractChannel(layer.SourceChannelIndex ?? -1);
         }
 
-        private static IReadOnlyList<ImageLayerDescriptor> BuildLayers(int channelCount, PixelFormat pixelFormat)
+        private static IReadOnlyList<ImageLayerDescriptor> BuildLayers(int channelCount, PixelFormat pixelFormat, string? format)
         {
             List<ImageLayerDescriptor> layers = new()
             {
                 new ImageLayerDescriptor
                 {
                     Id = "composite",
-                    DisplayName = "Composite",
+                    DisplayName = format ?? "Composite",
+                    SourceDescription = format,
                     Kind = ImageLayerKind.Composite,
                 }
             };

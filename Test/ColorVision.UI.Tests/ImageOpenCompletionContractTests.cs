@@ -2,6 +2,7 @@ using ColorVision.FileIO;
 using ColorVision.ImageEditor;
 using ColorVision.ImageEditor.Tif;
 using ColorVision.ImageEditor.Abstractions;
+using ColorVision.ImageEditor.Layers;
 using ColorVision.Engine.Media;
 using ColorVision.Engine.Services.POI;
 using ColorVision.ImageEditor.Draw.Special;
@@ -183,6 +184,8 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
                 Assert.Equal(1, loadedCount);
                 Assert.Same(opener, view.EditorContext.IImageOpen);
                 Assert.Same(opener, view.ImageContentCapability);
+                Assert.Equal("RAW", view.SelectedLayer?.DisplayName);
+                Assert.Equal(Visibility.Collapsed, view.ComboBoxLayers.Visibility);
                 Assert.Equal(path, view.Config.FilePath);
                 Assert.Equal(path, view.Config.GetProperties<string>(ImageViewPropertyKeys.FileSource));
                 Assert.Equal(Path.GetFileName(path), view.Config.GetProperties<string>(ImageViewPropertyKeys.FileName));
@@ -271,6 +274,7 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
             {
                 Assert.Equal(1, loadedCount);
                 Assert.Equal("cie-y", view!.SelectedLayer?.Id);
+                Assert.Equal("CIE", Assert.IsType<ImageLayerDescriptor>(view.ComboBoxLayers.Items[0]).DisplayName);
                 var bitmap = Assert.IsType<WriteableBitmap>(view.ViewBitmapSource);
                 Assert.Equal(PixelFormats.Gray8, bitmap.Format);
                 Assert.False(bitmap.IsFrozen);
@@ -419,11 +423,17 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
     }
 
     [Theory]
-    [InlineData(".png", typeof(CommonImageOpen))]
-    [InlineData(".tiff", typeof(Opentif))]
+    [InlineData(".png", typeof(CommonImageOpen), "PNG")]
+    [InlineData(".BMP", typeof(CommonImageOpen), "BMP")]
+    [InlineData(".jpg", typeof(CommonImageOpen), "JPG")]
+    [InlineData(".JPEG", typeof(CommonImageOpen), "JPG")]
+    [InlineData(".gif", typeof(CommonImageOpen), "GIF")]
+    [InlineData(".tif", typeof(Opentif), "TIF")]
+    [InlineData(".tiff", typeof(Opentif), "TIF")]
     public async Task OpenImage_SuccessRaisesOneCompletionWithFinalState(
         string extension,
-        Type expectedOpenerType)
+        Type expectedOpenerType,
+        string expectedFormat)
     {
         string filePath = Path.Combine(
             Path.GetTempPath(),
@@ -465,6 +475,8 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
                 Assert.Equal(length, imageView!.Config.GetProperties<long>(ImageViewPropertyKeys.FileSize));
                 Assert.Equal(created, imageView.Config.GetProperties<DateTime>(ImageViewPropertyKeys.FileCreationTime));
                 Assert.Equal(modified, imageView.Config.GetProperties<DateTime>(ImageViewPropertyKeys.FileModifiedTime));
+                Assert.Equal(expectedFormat, imageView.SelectedLayer?.DisplayName);
+                Assert.Equal(Visibility.Visible, imageView.ComboBoxLayers.Visibility);
                 return CaptureState(imageView, completionCount);
             });
 
@@ -654,7 +666,10 @@ public sealed class ImageOpenCompletionContractTests(ITestOutputHelper output)
         BitmapEncoder encoder = Path.GetExtension(filePath).ToLowerInvariant() switch
         {
             ".png" => new PngBitmapEncoder(),
-            ".tiff" => new TiffBitmapEncoder(),
+            ".bmp" => new BmpBitmapEncoder(),
+            ".jpg" or ".jpeg" => new JpegBitmapEncoder(),
+            ".gif" => new GifBitmapEncoder(),
+            ".tif" or ".tiff" => new TiffBitmapEncoder(),
             _ => throw new InvalidOperationException($"Unsupported test image extension: {filePath}"),
         };
         encoder.Frames.Add(BitmapFrame.Create(source));

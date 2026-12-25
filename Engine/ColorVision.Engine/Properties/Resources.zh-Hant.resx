@@ -6320,6 +6320,9 @@
   <data name="相机视场角计算" xml:space="preserve">
     <value>相機視場角計算</value>
   </data>
+  <data name="可测亮度和色度（CIE XYZ）" xml:space="preserve"><value>可測亮度和色度（CIE XYZ）</value></data>
+  <data name="仅可测亮度（CIE Y）" xml:space="preserve"><value>僅可測亮度（CIE Y）</value></data>
+  <data name="无可用的 CIE 测量数据" xml:space="preserve"><value>無可用的 CIE 測量資料</value></data>
   <data name="真彩 sRGB（XYZ）" xml:space="preserve">
     <value>真彩 sRGB（XYZ）</value>
   </data>

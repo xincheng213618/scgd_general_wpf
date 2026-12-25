@@ -10108,6 +10108,7 @@
         "UI/ColorVision.ImageEditor/EditorTools/FullScreen",
         "UI/ColorVision.ImageEditor/ImageView.xaml",
         "UI/ColorVision.ImageEditor/ImageView.xaml.cs",
+        "UI/ColorVision.ImageEditor/Layers",
         "UI/ColorVision.ImageEditor/ImageViewLifecycleEventArgs.cs",
         "UI/ColorVision.ImageEditor/ImageView.Snapshot.cs",
         "UI/ColorVision.ImageEditor/EditorContext.cs",

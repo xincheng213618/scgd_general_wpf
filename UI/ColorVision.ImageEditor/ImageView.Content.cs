@@ -96,7 +96,7 @@ public partial class ImageView
             {
                 WriteableBitmap publishedSource = displaySource is WriteableBitmap writable ? writable : new WriteableBitmap(displaySource);
                 long revision = _document.Revision;
-                SetImageSource(publishedSource);
+                SetImageSourceCore(publishedSource, EnableEditorImageServices, true, ImageDocumentMutationKind.ImageSourceReplaced, filePath: content.FilePath);
                 cancellationToken.ThrowIfCancellationRequested();
                 // Source publication can synchronously clear or replace this content, even
                 // with the same bitmap and path. Only our own single replacement may proceed.
