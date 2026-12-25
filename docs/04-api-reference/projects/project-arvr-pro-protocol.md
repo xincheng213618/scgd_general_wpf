@@ -341,6 +341,17 @@ W128 文件可能达到数 MB，调用端应按「TCP 消息边界」累计接�
 
 两个 WPF 客户端主动启动时，收到原请求 `EventName` 和 `MsgID` 均匹配的负 `Code` 即结束接收并丢弃暂存终态。初始化拒绝的事件为 `ProjectARVRInit`，成功的首条回复为 `SwitchPG`。
 
+### 自定义 MTF
+
+选 **ARVR → MTF → MTF 自定义组合 → 编辑视场与点位**。可套用 0478_5 布局，把左右两点所在行改成 `0.65`，四角行改成 `0.8`，或直接套用狮子布局。配置只解析已有测量结果。采样区域和图卡仍须在上游 Flow 中核实。
+
+- H、V 读取 MTF 2.0 的 `result[].mtfValue`。HV 按组读取 `resultChild[].horizontalAverage`、`verticalAverage`。如批次中多个结果都匹配，填写唯一的 MTF 结果名称。
+- 默认源点名如 `Left_0.65F`，单向追加 `_H` 或 `_V`，也可映射到 `P_9` 等名称。原始值按结果参数转换为比例，再乘 K 加 B。每个方向独立判定，等于任一限值或缺测均失败。先检查 `MeasurementUnavailable` 再读取 `Value`。
+- 标准回包按 `Data.CustomMTFTestResults[画面 Key][指标名]` 返回 `ObjectiveTestItem`。标准和 SZ CSV 分别以画面 Key 和指标名作为画面和测试项。未使用该处理类型时省略此字段。Legacy 和 LUX 定制报表不扩展。
+- 每个启用步骤使用不同画面 Key。**导出解析** 合并当前步骤和同组其他启用的自定义 MTF 画面。独立解析映射只导出当前画面。同名结果类须有相同的指标集合。修改方向、位置、视场或画面 Key 后重新导出，更新接收端的 C# 定义。
+
+例如 `MTF048S` 和 `MTF048T` 可共用 `MTF048TestResult`，狮子画面使用 `MTFLionTestResult`。生成代码可直接访问 `reply.Data?.CustomMTFTestResults?.MTF_Lion?.MTF_H_Left_0_65F`。含特殊字符的 Key 由生成代码映射到 C# 属性。
+
 ## 错误与无响应排查
 
 | 现象 | 首查内容 |

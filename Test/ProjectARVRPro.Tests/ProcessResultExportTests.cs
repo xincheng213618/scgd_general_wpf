@@ -10,6 +10,7 @@ using ProjectARVRPro.Process.MTF.MTF07.MTFH;
 using ProjectARVRPro.Process.MTF.MTFHV058;
 using ProjectARVRPro.Process.POI;
 using System.Collections.ObjectModel;
+using System.IO;
 using System.Reflection;
 
 namespace ProjectARVRPro.Tests;
@@ -26,16 +27,63 @@ public sealed class ProcessResultExportTests
         var sources = types.Select(type =>
         {
             var process = (IProcess)Activator.CreateInstance(type)!;
-            string code = ProcessResultCodeExporter.Generate(process);
-            return CSharpSyntaxTree.ParseText(code, new CSharpParseOptions(LanguageVersion.CSharp9), type.Name + ".cs");
+            return (type.Name, ProcessResultCodeExporter.Generate(process));
         });
+        var errors = Compile(sources).GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error);
+        Assert.Empty(errors);
+    }
+
+    private static CSharpCompilation Compile(IEnumerable<(string Name, string Code)> sources)
+    {
         Assembly[] dependencies = [typeof(object).Assembly, Assembly.Load("System.Runtime"),
             typeof(ObservableCollection<>).Assembly, typeof(JsonConvert).Assembly];
-        var compilation = CSharpCompilation.Create("Receiver", sources,
+        var options = new CSharpParseOptions(LanguageVersion.CSharp9);
+        return CSharpCompilation.Create("Receiver",
+            sources.Select(source => CSharpSyntaxTree.ParseText(source.Code, options, source.Name + ".cs")),
             dependencies.Select(assembly => MetadataReference.CreateFromFile(assembly.Location)),
             new CSharpCompilationOptions(OutputKind.DynamicallyLinkedLibrary));
-        var errors = compilation.GetDiagnostics().Where(d => d.Severity == DiagnosticSeverity.Error);
-        Assert.Empty(errors);
+    }
+
+    [Fact]
+    public void CustomMtfReceiverParsesMultipleScreensThroughTheirConfiguredTypes()
+    {
+        var vertical = new CustomMTFConfig
+        {
+            OutputKey = "Near-A", ResultClassName = "NearResult", Direction = "V",
+            Fields = [new() { Radius = 0.55m, Right = true }]
+        };
+        string code = ProcessResultCodeExporter.GenerateCustomMtf(
+            [new(), new() { OutputKey = "MTF_Blue" }, vertical]);
+        const string client = """
+            using ArvrResults.CustomMTFProcess;
+            public static class Client
+            {
+                public static double[] Read(string json)
+                {
+                    var screens = ProjectARVRResult.Parse(json).Data.CustomMTFTestResults;
+                    MTFLionTestResult lion = screens.MTF_Lion;
+                    MTFLionTestResult blue = screens.MTF_Blue;
+                    NearResult near = screens.Near_A;
+                    return new[] { lion.MTF_H_Left_0_65F.Value, blue.MTF_V_RightUp_0_8F.Value, near.MTF_V_Right_0_55F.Value };
+                }
+            }
+            """;
+        using var image = new MemoryStream();
+        var compilation = Compile([("Mtf", code), ("Client", client)]).Emit(image);
+        Assert.True(compilation.Success, string.Join(Environment.NewLine, compilation.Diagnostics));
+        var read = Assembly.Load(image.ToArray()).GetType("Client")!.GetMethod("Read")!.CreateDelegate<Func<string, double[]>>();
+
+        var result = new ObjectiveTestResult
+        {
+            CustomMTFTestResults = new()
+            {
+                ["MTF_Lion"] = new() { ["MTF_H_Left_0_65F"] = new() { Value = 0.62 } },
+                ["MTF_Blue"] = new() { ["MTF_V_RightUp_0_8F"] = new() { Value = 0.47 } },
+                ["Near-A"] = new() { ["MTF_V_Right_0_55F"] = new() { Value = 0.71 } }
+            }
+        };
+        string json = JsonConvert.SerializeObject(new { EventName = "ProjectARVRResult", Data = result });
+        Assert.Equal(new[] { 0.62, 0.47, 0.71 }, read(json));
     }
 
     [Fact]

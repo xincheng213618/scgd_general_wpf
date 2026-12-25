@@ -61,7 +61,8 @@ internal static class SzCsvProjector
                 continue;
             if (property.Name == nameof(ObjectiveTestResult.DemuraTestResults))
                 continue; // File payloads are not measurement rows.
-            if (property.Name is nameof(ObjectiveTestResult.StrayLightTestResults) or nameof(ObjectiveTestResult.MTFHV0478_5TestResults))
+            if (property.Name is nameof(ObjectiveTestResult.StrayLightTestResults) or nameof(ObjectiveTestResult.MTFHV0478_5TestResults)
+                or nameof(ObjectiveTestResult.CustomMTFTestResults))
                 continue; // SZ exports these results explicitly.
 
             object? value = property.GetValue(result);
@@ -111,6 +112,7 @@ internal static class SzCsvProjector
         if (result.MTFHV0478_5TestResults is { } mtfResults)
             foreach (var (key, value) in mtfResults)
                 rows.AddRange(ObjectiveTestCsvRowCollector.FromObject(value, key));
+        ObjectiveTestResultCsvExporter.AddCustomMtfRows(result, rows);
         return rows;
     }
 

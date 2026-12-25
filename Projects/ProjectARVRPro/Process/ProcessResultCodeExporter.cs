@@ -1,37 +1,59 @@
 using Newtonsoft.Json;
 using Newtonsoft.Json.Serialization;
+using ProjectARVRPro.Process.MTF;
 using System.Text;
 
 namespace ProjectARVRPro.Process;
 
 /// <summary>从标准回包的 Json.NET 契约生成独立的接收端类型，不包含界面基类和本地快照。</summary>
-internal static class ProcessResultCodeExporter
+internal static partial class ProcessResultCodeExporter
 {
     private static readonly DefaultContractResolver Contracts = new();
 
     internal static string Generate(IProcess process)
     {
+        if (process is CustomMTFProcess custom)
+            return GenerateCustomMtf([custom.Config]);
+
         var outputs = ProcessResultOutputs.Get(process);
         if (outputs.Count == 0)
             throw new InvalidOperationException(DisplayText.Get(ProcessTypeCatalog.IsBlankProcess(process)
                 ? "空流程没有可导出的业务结果。" : "当前处理类型暂不支持导出解析。"));
 
+        bool observable = outputs.Any(o => o.PropertyName is nameof(ObjectiveTestResult.DynamicTestResults) or nameof(ObjectiveTestResult.DynamicPoixyuvDatas));
+        var code = BeginCode(process.GetType().Name, observable);
+        AppendExample(code, outputs);
+        var types = new List<Type>();
+        AppendClass(code, typeof(ObjectiveTestResult), ResultProperties(outputs.Select(o => o.PropertyName).Distinct()), types);
+        return CompleteCode(code, types);
+    }
+
+    private static StringBuilder BeginCode(string processName, bool observable = false)
+    {
         var code = new StringBuilder();
         code.AppendLine("// ProjectARVRResult 标准嵌套回包 · C# 9+ · NuGet: Newtonsoft.Json")
             .AppendLine("#nullable enable")
             .AppendLine("using Newtonsoft.Json;")
             .AppendLine("using System.Collections.Generic;");
-        if (outputs.Any(o => o.PropertyName is nameof(ObjectiveTestResult.DynamicTestResults) or nameof(ObjectiveTestResult.DynamicPoixyuvDatas)))
+        if (observable)
             code.AppendLine("using System.Collections.ObjectModel;");
-        code.AppendLine().AppendLine($"namespace ArvrResults.{process.GetType().Name}").AppendLine("{");
-        AppendExample(code, outputs);
+        return code.AppendLine().AppendLine($"namespace ArvrResults.{processName}").AppendLine("{")
+            .AppendLine("    // json 为完整回包。先核对 SerialNumber，再检查 Code 和总判定。")
+            .AppendLine("    // var reply = ProjectARVRResult.Parse(json);")
+            .AppendLine("    // var data = reply.Data;")
+            .AppendLine("    // bool passed = reply.Code == 0 && data?.TotalResult == true;");
+    }
 
+    private static IEnumerable<JsonProperty> ResultProperties(IEnumerable<string> outputNames)
+    {
         var root = (JsonObjectContract)Contracts.ResolveContract(typeof(ObjectiveTestResult));
-        var names = outputs.Select(o => o.PropertyName).Distinct().Concat(
+        var names = outputNames.Concat(
             [nameof(ObjectiveTestResult.TotalResult), nameof(ObjectiveTestResult.TotalResultString), nameof(ObjectiveTestResult.Msg)]);
-        var fields = names.Select(name => root.Properties.First(p => p.UnderlyingName == name));
-        var types = new List<Type>();
-        AppendClass(code, typeof(ObjectiveTestResult), fields, types);
+        return names.Select(name => root.Properties.First(p => p.UnderlyingName == name));
+    }
+
+    private static string CompleteCode(StringBuilder code, List<Type> types, bool ignoreMetadata = false)
+    {
         // 按首次引用顺序展开字典值、列表元素和嵌套对象，每个类型只声明一次。
         for (int i = 0; i < types.Count; i++)
         {
@@ -39,7 +61,9 @@ internal static class ProcessResultCodeExporter
             AppendClass(code, types[i], contract.Properties, types);
         }
 
-        code.AppendLine("""
+        // 自定义画面名可以是 $id、$ref 等，接收时将它们作为普通属性。
+        string settings = ignoreMetadata ? ", new JsonSerializerSettings { MetadataPropertyHandling = MetadataPropertyHandling.Ignore }" : "";
+        code.AppendLine($$"""
                 public class ProjectARVRResult
                 {
                     public string? EventName { get; set; }
@@ -50,7 +74,7 @@ internal static class ProcessResultCodeExporter
 
                     public static ProjectARVRResult Parse(string json)
                     {
-                        var reply = JsonConvert.DeserializeObject<ProjectARVRResult>(json);
+                        var reply = JsonConvert.DeserializeObject<ProjectARVRResult>(json{{settings}});
                         if (reply?.EventName != "ProjectARVRResult" || reply.Data == null)
                             throw new JsonSerializationException("缺少 ProjectARVRResult 回包或 Data。");
                         return reply;
@@ -63,10 +87,6 @@ internal static class ProcessResultCodeExporter
 
     private static void AppendExample(StringBuilder code, IReadOnlyList<ProcessResultOutput> outputs)
     {
-        code.AppendLine("    // json 为完整回包。先核对 SerialNumber，再检查 Code 和总判定。")
-            .AppendLine("    // var reply = ProjectARVRResult.Parse(json);")
-            .AppendLine("    // var data = reply.Data;")
-            .AppendLine("    // bool passed = reply.Code == 0 && data?.TotalResult == true;");
         for (int i = 0; i < outputs.Count; i++)
         {
             var output = outputs[i];
@@ -95,7 +115,8 @@ internal static class ProcessResultCodeExporter
         foreach (var property in properties.Where(p => p.Readable && !p.Ignored))
         {
             var memberType = property.PropertyType!;
-            string name = TypeName(memberType, types);
+            string name = type == typeof(ObjectiveTestResult) && property.UnderlyingName == nameof(ObjectiveTestResult.CustomMTFTestResults)
+                ? "CustomMTFResults" : TypeName(memberType, types);
             bool initialize = memberType.IsGenericType && !memberType.IsValueType && property.NullValueHandling != NullValueHandling.Ignore;
             // 缺测时保留 null，避免构造一个看似测量值为 0 的 ObjectiveTestItem。
             if (!initialize && !memberType.IsValueType) name += "?";

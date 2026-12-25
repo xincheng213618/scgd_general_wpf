@@ -70,6 +70,7 @@ namespace ProjectARVRPro.Process
             "MTFHV058Process" => 3, "MTFHProcess" => 4, "MTFVProcess" => 5,
             "MTFHVProcess" => 6, "MTFH07Process" => 7, "MTFV07Process" => 8,
             "MTFHV0478_5Process" => 9, "MTFProcess" => 10, "VRMtfPartitionProcess" => 11,
+            "CustomMTFProcess" => 12,
             _ => int.MaxValue
         };
 
@@ -101,7 +102,7 @@ namespace ProjectARVRPro.Process
                 return category;
 
             string typeName = processType.Name;
-            if (typeName.StartsWith("MTF", StringComparison.Ordinal) || typeName == "VRMtfPartitionProcess")
+            if (typeName.StartsWith("MTF", StringComparison.Ordinal) || typeName is "VRMtfPartitionProcess" or "CustomMTFProcess")
                 return MtfSubcategory;
 
             if (typeName.StartsWith("Chessboard", StringComparison.Ordinal))
@@ -179,6 +180,7 @@ namespace ProjectARVRPro.Process
             "LuminanceChromaticityProcess" => ("亮色度", "解析关键点亮度与色度结果，用于亮度、色坐标及均匀性评价。", "亮度 · 色度 · 均匀性 · 点位叠加"),
             "LuminanceChromaticityYWProcess" => ("YW亮色度（12X7 + 8X7）", "分别解析YW的12X7与8X7两组POI，并直接计算平均亮度、亮度均匀性和色度均匀性。", "双POI组 · 本地均匀性计算 · 独立Recipe · 强类型Key"),
             "MTFProcess" => ("MTF 通用", "按测量点解析 MTF，支持阈值判定、区域叠加和文本结果。", "按点名解析"),
+            "CustomMTFProcess" => ("MTF 自定义组合", "自由组合视场和点位，按 H、V 或 HV 解析。支持多画面导出 C# 结果类。", "自定义点位 · 强类型导出"),
             "VRMtfPartitionProcess" => ("VR MTF 分区", "按自然点名顺序组成方形网格，计算互斥 A/B/C/D 区域的最小值、最大值与平均值，支持独立输出 Key。", "圆环分区 · 12 项"),
             "MTFHProcess" => ("MTF 058-H", "使用一张横条纹图，分别读取中心、0.5F 和 0.8F 共九个区域的 MTF。", "9 点 · 横条纹"),
             "MTFVProcess" => ("MTF 058-V", "使用一张竖条纹图，分别读取中心、0.5F 和 0.8F 共九个区域的 MTF。", "9 点 · 竖条纹"),

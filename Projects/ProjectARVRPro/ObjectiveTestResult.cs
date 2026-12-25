@@ -104,6 +104,10 @@ namespace ProjectARVRPro
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
         public Dictionary<string, MTFHV0478_5TestResult>? MTFHV0478_5TestResults { get; set; }
 
+        [DisplayName("MTF 自定义组合")]
+        [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
+        public Dictionary<string, Dictionary<string, ObjectiveTestItem>>? CustomMTFTestResults { get; set; }
+
         [DisplayName("MTF058")]
         public List<MTFHV058TestResult> MTFHV058TestResults { get; set; } = new List<MTFHV058TestResult>();
 

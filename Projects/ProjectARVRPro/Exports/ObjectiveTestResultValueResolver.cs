@@ -38,6 +38,10 @@ namespace ProjectARVRPro.Exports
             if (keyedItem != null)
                 return keyedItem;
 
+            if (KeyedTestResultDictionary.TryGetValue(_result.CustomMTFTestResults, testScreenName, out var items) &&
+                KeyedTestResultDictionary.TryGetValue(items, itemName, out var metric))
+                return metric;
+
             object? screen = FindScreenObject(testScreenName);
             return FindItem(screen, itemName) ??
                 FindKeyedResult(_result.DistortionTestResults, testScreenName, itemName) ??
@@ -84,6 +88,7 @@ namespace ProjectARVRPro.Exports
                     property.Name == nameof(ObjectiveTestResult.DynamicPoixyuvDatas) ||
                     property.Name == nameof(ObjectiveTestResult.DynamicScreenDefectResults) ||
                     property.Name == nameof(ObjectiveTestResult.DynamicMTFHV058TestResults) ||
+                    property.Name == nameof(ObjectiveTestResult.CustomMTFTestResults) ||
                     property.Name == nameof(ObjectiveTestResult.MTFH07TestResults) ||
                     property.Name == nameof(ObjectiveTestResult.MTFV07TestResults) ||
                     property.Name == nameof(ObjectiveTestResult.LuminanceChromaticityTestResults) ||

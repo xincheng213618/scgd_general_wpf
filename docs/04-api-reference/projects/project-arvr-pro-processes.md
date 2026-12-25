@@ -218,6 +218,7 @@ JSON 文件限制为 32 MiB；解析检查点位数量与配置布局、编号�
 | MTF 0368-HV | `MTFHVProcess` | 同图双向，13 组 |
 | MTF 07-H / V | `MTFH07Process` / `MTFV07Process` | 中心和 0.7F 四角 |
 | MTF 0478_5-HV | `MTFHV0478_5Process` | 狮子项目 11 点双向 |
+| MTF 自定义组合 | `CustomMTFProcess` | [点位、方向、限值和多画面导出](./project-arvr-pro-protocol.md#自定义-mtf) |
 | 屏幕缺陷 | `DetectScreenDefectsProcess` | 选择批次中最新匹配的检测主记录。非零 `ResultCode` 表示执行失败，清除当前输出。未写入执行码的旧记录继续校验最新明细。内联或文件结果须含非负整数 `DefectCount`。实测为零且无缺陷框时通过，正计数判失败且缺陷框可省略。明细缺失、损坏或零计数与缺陷框矛盾时，解析失败并清除当前输出 |
 | AOI | `AOIProcess` | OLED AOI 结果。同一 SN 的原图和算法附件保存在同一目录。已有同名文件时，新附件使用 `_2`、`_3` 等后缀，已有证据保留 |
 | Demura | `DemuraProcess` / `DemuraAoiProcess` | 补偿准备与[烧录](./project-arvr-pro-demura.md)，或补偿后的 AOI 判定。选中的 W255 图像关联记录执行码非零时，跳过该图像的均匀性计算。W255 必需时报告数据错误，选配时记录警告。执行码缺省的旧记录继续校验图像 |

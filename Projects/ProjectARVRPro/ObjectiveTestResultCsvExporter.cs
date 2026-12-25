@@ -149,6 +149,7 @@ namespace ProjectARVRPro
                     prop.Name == nameof(ObjectiveTestResult.DynamicRgbCrossResults) ||
                     prop.Name == nameof(ObjectiveTestResult.DynamicMTFHV058TestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.MTFHV0478_5TestResults) ||
+                    prop.Name == nameof(ObjectiveTestResult.CustomMTFTestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.MTFH07TestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.MTFV07TestResults) ||
                     prop.Name == nameof(ObjectiveTestResult.LuminanceChromaticityTestResults) ||
@@ -228,6 +229,7 @@ namespace ProjectARVRPro
             if (results.MTFHV0478_5TestResults != null)
                 foreach (var (screen, mtf) in results.MTFHV0478_5TestResults)
                     rows.AddRange(ObjectiveTestCsvRowCollector.FromObject(mtf, screen));
+            AddCustomMtfRows(results, rows);
             CollectRowsFromKeyedResults(results.MTFH07TestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.MTFV07TestResults, rows, useUniformityDisplayUnits);
             CollectRowsFromKeyedResults(results.LuminanceChromaticityTestResults, rows, useUniformityDisplayUnits);
@@ -260,6 +262,18 @@ namespace ProjectARVRPro
             }
 
             return rows;
+        }
+
+        internal static void AddCustomMtfRows(ObjectiveTestResult result, List<ObjectiveTestCsvRow> rows)
+        {
+            if (result.CustomMTFTestResults == null) return;
+            foreach (var (screen, items) in result.CustomMTFTestResults)
+            {
+                if (items == null) continue;
+                foreach (var (name, item) in items)
+                    if (item != null)
+                        rows.Add(CreateCsvRow(screen, name, item, item.DisplayAsPercentage ? 100 : 1));
+            }
         }
     }
 

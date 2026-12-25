@@ -97,6 +97,16 @@ namespace ProjectARVRPro
                 foreach (var (screen, mtf) in result.MTFHV0478_5TestResults)
                     foreach (var item in mtf?.Items ?? [])
                         AddItem(screen, item.Name, item, addMetric);
+            if (result.CustomMTFTestResults != null)
+            {
+                foreach (var (screen, items) in result.CustomMTFTestResults)
+                {
+                    if (items == null) continue;
+                    foreach (var (name, item) in items)
+                        if (item != null)
+                            AddItem(screen, name, item, addMetric);
+                }
+            }
             CollectKeyedObjects(result.MTFH07TestResults, addMetric);
             CollectKeyedObjects(result.MTFV07TestResults, addMetric);
             CollectKeyedObjects(result.LuminanceChromaticityTestResults, addMetric);
@@ -139,6 +149,7 @@ namespace ProjectARVRPro
                    propertyName == nameof(ObjectiveTestResult.DynamicRgbCrossResults) ||
                    propertyName == nameof(ObjectiveTestResult.DynamicMTFHV058TestResults) ||
                    propertyName == nameof(ObjectiveTestResult.MTFHV0478_5TestResults) ||
+                   propertyName == nameof(ObjectiveTestResult.CustomMTFTestResults) ||
                    propertyName == nameof(ObjectiveTestResult.MTFH07TestResults) ||
                    propertyName == nameof(ObjectiveTestResult.MTFV07TestResults) ||
                    propertyName == nameof(ObjectiveTestResult.LuminanceChromaticityTestResults) ||

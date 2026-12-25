@@ -9,6 +9,7 @@ using ColorVision.UI;
 using FlowEngineLib;
 using FlowEngineLib.Start;
 using Newtonsoft.Json;
+using ProjectARVRPro.Process.MTF;
 using ST.Library.UI.NodeEditor;
 using System.ComponentModel;
 using System.Collections.Specialized;
@@ -67,13 +68,23 @@ namespace ProjectARVRPro.Process
             {
                 var group = ReferenceEquals(meta, manager.SelectedResultParserMeta) ? null : manager.ProcessMetas;
                 var process = meta.GetProcessForExecution(group) ?? throw new InvalidOperationException(LocalizedText.Get("请选择一个处理类型。"));
-                string code = ProcessResultCodeExporter.Generate(process);
+                string code = process is CustomMTFProcess mtf
+                    ? ProcessResultCodeExporter.GenerateCustomMtf([mtf.Config, .. OtherMtfScreens(manager, meta)])
+                    : ProcessResultCodeExporter.Generate(process);
                 new ProcessResultExportWindow(meta, code) { Owner = this }.ShowDialog();
             }
             catch (Exception ex) when (ex is InvalidOperationException or JsonException)
             {
                 MessageBox.Show(this, ex.Message, LocalizedText.Get("导出解析"), MessageBoxButton.OK, MessageBoxImage.Warning);
             }
+        }
+
+        private static IEnumerable<CustomMTFConfig> OtherMtfScreens(ProcessManager manager, ProcessMeta selected)
+        {
+            if (ReferenceEquals(selected, manager.SelectedResultParserMeta)) yield break;
+            foreach (var step in manager.ProcessMetas)
+                if (step.IsEnabled && step != selected && step.Process is CustomMTFProcess mtf)
+                    yield return mtf.Config;
         }
 
         private void OpticalCalibration_Click(object sender, RoutedEventArgs e)
@@ -585,6 +596,46 @@ namespace ProjectARVRPro.Process
             {
                 AddPlaceholderText(ResultProcessPanel, "请选择一个解析映射");
                 AddPlaceholderText(ResultRecipePanel, "请选择一个解析映射");
+            }
+
+            if (selectedMeta.Process is CustomMTFProcess mtf)
+            {
+                void Edit(object sender, RoutedEventArgs e)
+                {
+                    var editor = new CustomMTFWindow(mtf.Config, OtherMtfScreens(manager!, selectedMeta)) { Owner = this };
+                    if (editor.ShowDialog() != true) return;
+                    mtf.Config = editor.Draft;
+                    selectedMeta.ConfigJson = JsonConvert.SerializeObject(mtf.Config);
+                    RefreshConfigPanels();
+                }
+                foreach (var panel in new[] { processPanel, recipePanel })
+                {
+                    var edit = new Button
+                    {
+                        Content = "编辑视场与点位", HorizontalAlignment = HorizontalAlignment.Left,
+                        Padding = new Thickness(14, 7, 14, 7), Margin = new Thickness(0, 8, 0, 12)
+                    };
+                    edit.Click += Edit;
+                    panel.Children.Add(edit);
+                    var config = mtf.Config;
+                    panel.Children.Add(new TextBlock
+                    {
+                        Text = $"{config.OutputKey}   ·   {config.Direction}   ·   {config.ResultClassName}",
+                        FontWeight = FontWeights.SemiBold, TextWrapping = TextWrapping.Wrap
+                    });
+                    foreach (var field in config.Fields)
+                    {
+                        string names = string.Join("  ", field.Points(config.Direction).Select(p => p.Position));
+                        panel.Children.Add(new TextBlock
+                        {
+                            Text = $"{field.Label}   {names}      ({field.Min:G}, {field.Max:G})",
+                            TextWrapping = TextWrapping.Wrap, Margin = new Thickness(0, 8, 0, 0)
+                        });
+                    }
+                }
+                if (!isResultParser)
+                    AddPictureSwitchConfigToPanel(selectedMeta.PictureSwitchConfig, PictureSwitchPanel);
+                return;
             }
 
             var recipeConfig = selectedMeta.Process?.GetRecipeConfig();

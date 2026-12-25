@@ -712,7 +712,7 @@ public sealed class FixedMtfProcessTests
     private static JArray Stripe048() => new(Enumerable.Range(1, 9).Reverse().Select(i =>
         new JObject { ["name"] = $"P_{i}", ["mtfValue"] = 0.6, ["x"] = i * 30, ["y"] = 10, ["w"] = 20, ["h"] = 20 }));
 
-    private sealed class MtfResults : IDisposable
+    internal sealed class MtfResults : IDisposable
     {
         private const int BatchId = 31;
         private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("cv-mtf-058-");

@@ -3063,6 +3063,7 @@ namespace ProjectARVRPro
 
         internal string? GetRunAllConfigurationError() =>
             ProcessManager.GetOpticalCalibrationError() ??
+            ProcessManager.ActiveGroup?.GetCustomMtfError() ??
             (ViewResultManager.Config is { IsSaveCustomXlsx: true, CustomOutputProfile: CustomTestResultOutputProfile.SZ_CSV }
                 ? ProcessManager.ActiveGroup?.GetDuplicateMtfOutputKeyError()
                 : null);

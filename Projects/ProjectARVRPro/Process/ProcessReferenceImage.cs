@@ -198,15 +198,16 @@ internal static class ProcessReferenceImage
                     else Diagonals(type == "MTFHV048Process" ? .4 : .5);
                     Diagonals(.8);
                     break;
+                case "CustomMTFProcess":
                 case "MTFHV0478_5Process":
                     FourPart(160, 100);
                     foreach (int s in new[] { -1, 1 })
                     {
                         FourPart(160 + s * 64, 100);
                         FourPart(160, 100 + s * 40);
-                        FourPart(160 + s * 112, 100);
+                        FourPart(160 + s * (type == "CustomMTFProcess" ? 104 : 112), 100);
                     }
-                    Diagonals(.85);
+                    Diagonals(type == "CustomMTFProcess" ? .8 : .85);
                     break;
                 case "VRMtfPartitionProcess":
                     Stripes(field, true);
