@@ -1692,4 +1692,15 @@ Source: {0}</value>
   <data name="全部分类的搜索结果" xml:space="preserve"><value>Results across all categories</value></data>
   <data name="没有匹配的处理类型" xml:space="preserve"><value>No matching process types</value></data>
   <data name="放大" xml:space="preserve"><value>Enlarge</value></data>
+  <data name="导出解析" xml:space="preserve"><value>Export parser</value></data>
+  <data name="查看并复制 C# 解析示例和结果类型" xml:space="preserve"><value>View and copy the C# parsing example and result types</value></data>
+  <data name="C# 解析示例和结果类型" xml:space="preserve"><value>C# parsing example and result types</value></data>
+  <data name="解析 ProjectARVRResult.Data 的标准嵌套 JSON，使用 C# 9 或更高版本和 Newtonsoft.Json。" xml:space="preserve"><value>Parse the standard nested JSON in ProjectARVRResult.Data with C# 9 or later and Newtonsoft.Json.</value></data>
+  <data name="当前已启用 Legacy 扁平输出，此示例不适用于该格式。" xml:space="preserve"><value>Legacy flat output is enabled. This example cannot parse that format.</value></data>
+  <data name="另存为 .cs" xml:space="preserve"><value>Save as .cs</value></data>
+  <data name="复制全部" xml:space="preserve"><value>Copy all</value></data>
+  <data name="解析代码已复制。" xml:space="preserve"><value>Parser code copied.</value></data>
+  <data name="已保存到 {0}" xml:space="preserve"><value>Saved to {0}</value></data>
+  <data name="空流程没有可导出的业务结果。" xml:space="preserve"><value>A blank process has no measurement results to export.</value></data>
+  <data name="当前处理类型暂不支持导出解析。" xml:space="preserve"><value>Parser export is not available for this process type.</value></data>
 </root>

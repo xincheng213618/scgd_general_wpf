@@ -10,7 +10,7 @@ namespace ProjectARVRPro.Process.BlackLuminance;
 
 public sealed class BlackLuminanceProcess : ProcessWithRecipeBase<BlackLuminanceProcessConfig, BlackLuminanceRecipeConfig>
 {
-    private const string OutputKey = "BlackLuminance";
+    internal const string OutputKey = "BlackLuminance";
     private sealed record ResultSnapshot(ObjectiveTestItem MaximumLuminance, ObjectiveTestItem MinimumLuminance, ObjectiveTestItem? Ldark);
 
     public override Task<bool> Execute(IProcessExecutionContext ctx)

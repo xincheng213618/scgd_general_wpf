@@ -60,6 +60,22 @@ namespace ProjectARVRPro.Process
             PreProcessManager.GetInstance().Edit();
         }
 
+        private void ExportResultCode_Click(object sender, RoutedEventArgs e)
+        {
+            if (DataContext is not ProcessManager manager || manager.SelectedConfigurationMeta is not { } meta) return;
+            try
+            {
+                var group = ReferenceEquals(meta, manager.SelectedResultParserMeta) ? null : manager.ProcessMetas;
+                var process = meta.GetProcessForExecution(group) ?? throw new InvalidOperationException(LocalizedText.Get("请选择一个处理类型。"));
+                string code = ProcessResultCodeExporter.Generate(process);
+                new ProcessResultExportWindow(meta, code) { Owner = this }.ShowDialog();
+            }
+            catch (Exception ex) when (ex is InvalidOperationException or JsonException)
+            {
+                MessageBox.Show(this, ex.Message, LocalizedText.Get("导出解析"), MessageBoxButton.OK, MessageBoxImage.Warning);
+            }
+        }
+
         private void OpticalCalibration_Click(object sender, RoutedEventArgs e)
         {
             if (DataContext is not ProcessManager manager || manager.ActiveGroup is not { } group) return;

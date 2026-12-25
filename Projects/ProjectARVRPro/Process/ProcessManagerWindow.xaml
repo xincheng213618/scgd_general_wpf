@@ -374,6 +374,8 @@
                                             <Button DockPanel.Dock="Right" Content="{display:DisplayText Key='切换'}" Style="{StaticResource ToolAction}" HorizontalAlignment="Right"
                                                     ToolTip="{display:DisplayText Key='修改处理类型'}" Command="{Binding EditMetaProcessCommand}"
                                                     CommandParameter="{Binding SelectedProcessMeta}"/>
+                                            <Button DockPanel.Dock="Right" Content="{display:DisplayText Key='导出解析'}" Style="{StaticResource ToolAction}"
+                                                    ToolTip="{display:DisplayText Key='查看并复制 C# 解析示例和结果类型'}" Click="ExportResultCode_Click"/>
                                             <TextBox TextWrapping="Wrap" MaxLines="2" ToolTip="{Binding SelectedProcessMeta.ProcessTypeFullName}">
                                                 <TextBox.Style>
                                                     <Style TargetType="TextBox" BasedOn="{StaticResource CopyableTextBoxStyle}">
@@ -650,6 +652,8 @@
                                 <DockPanel DockPanel.Dock="Top" Margin="0 8 0 0">
                                     <TextBlock Text="{display:DisplayText Key='处理类型'}" Foreground="{DynamicResource CV.Text.Secondary}"
                                                VerticalAlignment="Center" Margin="0 0 16 0"/>
+                                    <Button DockPanel.Dock="Right" Content="{display:DisplayText Key='导出解析'}" Style="{StaticResource ToolAction}"
+                                            ToolTip="{display:DisplayText Key='查看并复制 C# 解析示例和结果类型'}" Click="ExportResultCode_Click"/>
                                     <TextBox TextWrapping="Wrap" MaxLines="2" ToolTip="{Binding SelectedResultParserMeta.ProcessTypeFullName}">
                                         <TextBox.Style>
                                             <Style TargetType="TextBox" BasedOn="{StaticResource CopyableTextBoxStyle}">

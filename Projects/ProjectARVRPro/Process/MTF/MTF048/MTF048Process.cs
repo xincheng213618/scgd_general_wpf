@@ -38,7 +38,7 @@ public abstract class MTF048Process(string axis) : ProcessWithRecipeBase<MTF048P
         }
     }
 
-    private string OutputKey => KeyedTestResultDictionary.NormalizeKey(Config.OutputKey, axis);
+    internal string OutputKey => KeyedTestResultDictionary.NormalizeKey(Config.OutputKey, axis);
     private bool Horizontal => axis == "MTFH";
 
     public override Task<bool> Execute(IProcessExecutionContext ctx)

@@ -1706,4 +1706,15 @@
   <data name="全部分类的搜索结果" xml:space="preserve"><value>全部分類的搜尋結果</value></data>
   <data name="没有匹配的处理类型" xml:space="preserve"><value>沒有相符的處理類型</value></data>
   <data name="放大" xml:space="preserve"><value>放大</value></data>
+  <data name="导出解析" xml:space="preserve"><value>匯出解析</value></data>
+  <data name="查看并复制 C# 解析示例和结果类型" xml:space="preserve"><value>檢視並複製 C# 解析範例和結果型別</value></data>
+  <data name="C# 解析示例和结果类型" xml:space="preserve"><value>C# 解析範例和結果型別</value></data>
+  <data name="解析 ProjectARVRResult.Data 的标准嵌套 JSON，使用 C# 9 或更高版本和 Newtonsoft.Json。" xml:space="preserve"><value>解析 ProjectARVRResult.Data 的標準巢狀 JSON，使用 C# 9 或更新版本和 Newtonsoft.Json。</value></data>
+  <data name="当前已启用 Legacy 扁平输出，此示例不适用于该格式。" xml:space="preserve"><value>目前已啟用 Legacy 扁平輸出，此範例不適用於該格式。</value></data>
+  <data name="另存为 .cs" xml:space="preserve"><value>另存為 .cs</value></data>
+  <data name="复制全部" xml:space="preserve"><value>複製全部</value></data>
+  <data name="解析代码已复制。" xml:space="preserve"><value>已複製解析程式碼。</value></data>
+  <data name="已保存到 {0}" xml:space="preserve"><value>已儲存至 {0}</value></data>
+  <data name="空流程没有可导出的业务结果。" xml:space="preserve"><value>空流程沒有可匯出的業務結果。</value></data>
+  <data name="当前处理类型暂不支持导出解析。" xml:space="preserve"><value>目前的處理類型暫不支援匯出解析。</value></data>
 </root>

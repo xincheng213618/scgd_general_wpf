@@ -1,0 +1,43 @@
+<Window x:Class="ProjectARVRPro.Process.ProcessResultExportWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:display="clr-namespace:ProjectARVRPro"
+        Title="{display:DisplayText Key='导出解析'}" Width="1080" Height="720" MinWidth="560" MinHeight="380"
+        WindowStartupLocation="CenterOwner" ShowInTaskbar="False" UseLayoutRounding="True"
+        Background="{DynamicResource GlobalBackground}" Foreground="{DynamicResource GlobalTextBrush}"
+        FontFamily="{DynamicResource CV.Font.UI}" FontSize="13">
+    <Window.Resources>
+        <ResourceDictionary Source="/ColorVision.Themes;component/Themes/Components/Dialog.xaml"/>
+    </Window.Resources>
+    <DockPanel Margin="20 16">
+        <StackPanel DockPanel.Dock="Top" Margin="0 0 0 12">
+            <TextBlock x:Name="SourceName" FontWeight="SemiBold" FontSize="18" TextTrimming="CharacterEllipsis"
+                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}"/>
+            <TextBlock x:Name="ProcessName" Foreground="{DynamicResource CV.Accent.Primary}" Margin="0 4 0 8"/>
+            <TextBlock Text="{display:DisplayText Key='解析 ProjectARVRResult.Data 的标准嵌套 JSON，使用 C# 9 或更高版本和 Newtonsoft.Json。'}"
+                       Foreground="{DynamicResource CV.Text.Secondary}" TextWrapping="Wrap"/>
+            <TextBlock x:Name="LegacyWarning" Visibility="Collapsed" Margin="0 6 0 0" Foreground="{DynamicResource DangerBrush}"
+                       TextWrapping="Wrap" Text="{display:DisplayText Key='当前已启用 Legacy 扁平输出，此示例不适用于该格式。'}"/>
+        </StackPanel>
+        <DockPanel DockPanel.Dock="Bottom" Margin="0 14 0 0">
+            <StackPanel DockPanel.Dock="Right" Orientation="Horizontal" Margin="12 0 0 0">
+                <Button Content="{display:DisplayText Key='关闭'}" IsCancel="True" MinWidth="78" Padding="14 7"
+                        Style="{StaticResource CV.Button.Text}"/>
+                <Button Content="{display:DisplayText Key='另存为 .cs'}" Click="Save_Click" MinWidth="94" Margin="8 0" Padding="14 7"
+                        Style="{StaticResource CV.Button.Secondary}"/>
+                <Button Content="{display:DisplayText Key='复制全部'}" Click="Copy_Click" MinWidth="100" Padding="14 7"
+                        Style="{StaticResource CV.Button.Primary}"/>
+            </StackPanel>
+            <TextBlock x:Name="Feedback" VerticalAlignment="Center" TextTrimming="CharacterEllipsis"
+                       ToolTip="{Binding Text, RelativeSource={RelativeSource Self}}" AutomationProperties.LiveSetting="Polite"/>
+        </DockPanel>
+        <Border Background="{DynamicResource CV.Surface.Control}" BorderBrush="{DynamicResource CV.Border.Weak}"
+                BorderThickness="1" CornerRadius="8" Padding="4">
+            <TextBox x:Name="CodeBox" IsReadOnly="True" IsReadOnlyCaretVisible="True" AcceptsReturn="True"
+                     AutomationProperties.Name="{display:DisplayText Key='C# 解析示例和结果类型'}"
+                     FontFamily="Cascadia Mono, Consolas" FontSize="13" Padding="8" Background="Transparent"
+                     Foreground="{DynamicResource CV.Text.Primary}" BorderThickness="0" VerticalContentAlignment="Top"
+                     TextWrapping="NoWrap" HorizontalScrollBarVisibility="Auto" VerticalScrollBarVisibility="Auto"/>
+        </Border>
+    </DockPanel>
+</Window>

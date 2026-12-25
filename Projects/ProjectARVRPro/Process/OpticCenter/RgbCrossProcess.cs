@@ -53,11 +53,13 @@ public sealed class RgbCrossProcess : ProcessWithRecipeBase<RgbCrossProcessConfi
 {
     private static readonly ConditionalWeakTable<ImageView, List<DrawingVisual>> Overlays = new();
 
+    internal string OutputKey => string.IsNullOrWhiteSpace(Config.Name) ? "RgbCross" : Config.Name.Trim();
+
     public override async Task<bool> Execute(IProcessExecutionContext ctx)
     {
         if (ctx?.Result == null || ctx.ObjectiveTestResult == null) return false;
         ctx.ObjectiveTestResult.DynamicRgbCrossResults ??= new();
-        string outputName = string.IsNullOrWhiteSpace(Config.Name) ? "RgbCross" : Config.Name.Trim();
+        string outputName = OutputKey;
         var result = new RgbCrossViewResult { ExportName = outputName };
         try
         {

@@ -62,8 +62,8 @@ public sealed class FieldOfViewCrossProcess : ProcessWithRecipeBase<FieldOfViewC
         public List<ObjectiveTestItem>? Coordinates { get; init; }
     }
 
-    private string FovKey => KeyedTestResultDictionary.NormalizeKey(Config.Key, W51ProcessConfig.DefaultKey);
-    private string CenterKey => OpticCenterProcessConfig.NormalizeKey(Config.CenterKey);
+    internal string FovKey => KeyedTestResultDictionary.NormalizeKey(Config.Key, W51ProcessConfig.DefaultKey);
+    internal string CenterKey => OpticCenterProcessConfig.NormalizeKey(Config.CenterKey);
 
     public override Task<bool> Execute(IProcessExecutionContext ctx)
     {

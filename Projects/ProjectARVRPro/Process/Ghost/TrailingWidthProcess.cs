@@ -33,7 +33,7 @@ public sealed class TrailingWidthProcess : ProcessWithRecipeBase<TrailingWidthPr
     private sealed record Snapshot(string OutputKey, int? SourceMasterId, TrailingWidthMeasurement? Measurement,
         ObservableCollection<ObjectiveTestItem> Items, string? Error);
 
-    private string OutputKey => KeyedTestResultDictionary.NormalizeKey(Config.OutputKey, "TrailingWidth");
+    internal string OutputKey => KeyedTestResultDictionary.NormalizeKey(Config.OutputKey, "TrailingWidth");
 
     public override Task<bool> Execute(IProcessExecutionContext ctx)
     {

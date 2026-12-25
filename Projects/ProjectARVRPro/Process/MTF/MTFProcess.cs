@@ -14,7 +14,7 @@ namespace ProjectARVRPro.Process.MTF
     {
         public override IRecipeConfig GetRecipeConfig() => Config.RecipeConfig;
 
-        private string OutputKey => string.IsNullOrWhiteSpace(Config.Name) ? "MTF" : Config.Name.Trim();
+        internal string OutputKey => string.IsNullOrWhiteSpace(Config.Name) ? "MTF" : Config.Name.Trim();
 
         // Preserve the last writer at the original protocol key. Save earlier steps under
         // deterministic keys in their execution snapshots, without changing the shared recipe.

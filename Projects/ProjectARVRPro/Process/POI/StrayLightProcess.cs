@@ -144,7 +144,11 @@ public sealed class StrayLightProcess : ProcessWithRecipeBase<StrayLightProcessC
         return Task.FromResult(false);
     }
 
-    private string GetOutputKey() => KeyedTestResultDictionary.NormalizeKey(Config.Name, "StrayLight");
+    internal string GetOutputKey() => KeyedTestResultDictionary.NormalizeKey(Config.Name, "StrayLight");
+
+    internal IEnumerable<string> GetPoiOutputKeys(string prefix) => GetSelections(prefix)
+        .Where(group => !group.Optional || group.IsConfigured)
+        .Select(group => group.OutputKey);
 
     private GroupSelection[] GetSelections(string prefix)
     {
