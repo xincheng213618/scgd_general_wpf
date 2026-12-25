@@ -160,10 +160,10 @@ public partial class DeviceSMU : ILocalAutoConnect
         var resultDatabase = WorkstationConfiguration.ConnectedEndpoint;
         message.MsgID ??= Guid.NewGuid().ToString(); message.DeviceCode ??= Code;
         var record = new MsgRecord { MsgID = message.MsgID, SendTime = DateTime.Now, MsgSend = message, MsgRecordState = MsgRecordState.Sended };
-        var config = LocalSmuConnection.From(Config);
         var data = message.Params == null ? new JObject() : JObject.FromObject(message.Params);
-        if (message.EventName == "Open") config = config with { IsNet = data.Value<bool?>("IsNet") ?? config.IsNet, DeviceName = data.Value<string>("DevName")?.Trim() ?? config.DeviceName };
-        config = config with { BaudRate = config.IsNet ? 9600 : (int)DisplayConfig.LocalBaudRate };
+        var open = message.EventName == "Open" ? data : null;
+        var config = LocalSmuConnection.From(Config, (int)DisplayConfig.LocalBaudRate,
+            open?.Value<bool?>("IsNet"), open?.Value<string>("DevName"));
         bool checkLimits = DisplayConfig.IsUseLimitSigned;
         async Task Run()
         {

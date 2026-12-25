@@ -2,6 +2,7 @@ using ColorVision.Engine.Messages;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices;
 using ColorVision.Engine.Services.Devices.SMU;
+using ColorVision.Engine.Services.Devices.SMU.Configs;
 using ColorVision.Engine.Services.Devices.SMU.Local;
 using cvColorVision;
 using Newtonsoft.Json.Linq;
@@ -15,6 +16,28 @@ public sealed class LocalSmuSessionTests
 {
     private static LocalSmuConnection Config() => new(false, "synthetic-" + Guid.NewGuid(), Pss_Type.Keithley_2600, 10, true, false);
     private static LocalSmuParameters Point(Channel channel = Channel.A) => new() { Channel = channel, MeasureValue = 5, LimitValue = 10 };
+
+    [Fact]
+    public async Task NetworkIgnoresSerialSettingsAndSwitchingBackRestoresConfiguredBaudRate()
+    {
+        var sdk = new FakeNative();
+        await using var session = new LocalSmuSession(sdk);
+        var device = new ConfigSMU { DevType = Pss_Type.Keithley_2600, IsNet = false, DevName = "COM965" };
+        var network = LocalSmuConnection.From(device, 115200, isNet: true, deviceName: " 192.0.2.10 ");
+        await session.OpenAsync(network);
+        Assert.True(sdk.OpenedConnection!.IsNet);
+        Assert.Equal("192.0.2.10", sdk.OpenedConnection.DeviceName);
+        Assert.Equal(0, sdk.OpenedConnection.BaudRate);
+
+        await session.OpenAsync(network with { BaudRate = 57600 });
+        Assert.Equal(1, sdk.Opens);
+        await session.OpenAsync(LocalSmuConnection.From(device, 115200));
+        Assert.False(sdk.OpenedConnection.IsNet);
+        Assert.Equal("COM965", sdk.OpenedConnection.DeviceName);
+        Assert.Equal(115200, sdk.OpenedConnection.BaudRate);
+        await session.OpenAsync(LocalSmuConnection.From(device, 9600));
+        Assert.Equal(9600, sdk.OpenedConnection.BaudRate);
+    }
 
     [Fact]
     public Task LocalStartupConnectsOnlyAnIdleSmuWithoutSourcingOrMeasuring() => WpfTestHost.Invoke(async () =>

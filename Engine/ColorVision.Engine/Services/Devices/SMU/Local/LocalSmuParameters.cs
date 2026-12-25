@@ -8,7 +8,16 @@ namespace ColorVision.Engine.Services.Devices.SMU.Local;
 internal sealed record LocalSmuConnection(bool IsNet, string DeviceName, Pss_Type DeviceType, double DelayTime, bool Is4Wire, bool IsFront, int BaudRate = 9600)
 {
     public double Nplc { get; init; } = ConfigSMU.DefaultNplc(DeviceType);
-    internal static LocalSmuConnection From(ConfigSMU config, int baudRate = 9600) => new(config.IsNet, config.DevName?.Trim() ?? string.Empty, config.DevType, config.DelayTime, config.Is4Wire, config.IsFront, config.IsNet ? 9600 : baudRate) { Nplc = config.Nplc };
+    internal static LocalSmuConnection From(ConfigSMU config, int baudRate = 9600, bool? isNet = null, string? deviceName = null)
+    {
+        bool network = isNet ?? config.IsNet;
+        string address = (deviceName ?? config.DevName)?.Trim() ?? string.Empty;
+        // The native ABI takes an integer for both transports. Zero means no serial port on LAN.
+        return new(network, address, config.DevType, config.DelayTime, config.Is4Wire, config.IsFront, network ? 0 : baudRate)
+        {
+            Nplc = config.Nplc
+        };
+    }
     internal string Endpoint => $"{(IsNet ? "NET" : "COM")}:{DeviceName.ToUpperInvariant()}";
     internal void Validate()
     {

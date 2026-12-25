@@ -123,7 +123,11 @@ internal sealed class LocalSmuSession : IAsyncDisposable
         try
         {
             handle = native.Open(config);
-            if (handle < 0) throw new InvalidOperationException($"SDK 返回 {handle}。请核对连接地址、串口占用和仪器面板波特率，修正后重新连接。");
+            if (handle < 0)
+            {
+                string hint = config.IsNet ? "请核对 IP 地址和网络连接。" : "请核对连接地址、串口占用和仪器面板波特率，修正后重新连接。";
+                throw new InvalidOperationException($"SDK 返回 {handle}。{hint}");
+            }
             stage = "设置接线";
             Check(native.SetWiring(handle, config.Is4Wire, config.IsFront), "设置源表接线");
             stage = "设置延时";
@@ -429,7 +433,7 @@ internal sealed class LocalSmuSession : IAsyncDisposable
 
     private bool MatchesOpenSettings(LocalSmuConnection config) => connection is { } opened
         && opened.IsNet == config.IsNet && opened.DeviceName == config.DeviceName
-        && opened.DeviceType == config.DeviceType && opened.BaudRate == config.BaudRate
+        && opened.DeviceType == config.DeviceType && (config.IsNet || opened.BaudRate == config.BaudRate)
         && opened.Is4Wire == config.Is4Wire && opened.IsFront == config.IsFront;
 
     private void EnsureConnection(LocalSmuConnection config, bool reconnect)

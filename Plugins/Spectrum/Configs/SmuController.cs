@@ -198,7 +198,7 @@ namespace Spectrum.Configs
             try
             {
                 byte[] error = new byte[4096];
-                int handle = PassSx.OpenNetDeviceWithError(network, deviceName, type, baudRate, out int failure, error, error.Length);
+                int handle = PassSx.OpenNetDeviceWithError(network, deviceName, type, network ? 0 : baudRate, out int failure, error, error.Length);
                 if (handle >= 0) return handle;
                 int end = Array.IndexOf(error, (byte)0);
                 string detail = Encoding.UTF8.GetString(error, 0, end < 0 ? error.Length : end).Trim();
@@ -206,6 +206,7 @@ namespace Spectrum.Configs
                 {
                     1 => DisplayText.Get("连接参数无效，请核对设备类型和连接设置。"),
                     2 => DisplayText.Get("串口打开、配置或读写失败。请检查串口占用和接线。"),
+                    3 when network => DisplayText.Get("等待仪器响应超时。请检查电源、网络连接和 IP 地址。"),
                     3 => DisplayText.Get("等待仪器响应超时。请检查电源、接线和波特率。"),
                     4 => DisplayText.Get("仪器返回 TSP 错误，初始化未完成。"),
                     5 => DisplayText.Get("仪器响应不符合预期。请核对设备型号和连接设置。"),
@@ -288,7 +289,7 @@ namespace Spectrum.Configs
             double delay = Config.DelayTime;
             double nplc = Config.Nplc;
             string address = SmuConfig.ValidateConnectionSettings(type, isNet, Config.DevName, baudRate, delay, nplc);
-            int devId = OpenLocalDevice(isNet, address, type, isNet ? 9600 : baudRate);
+            int devId = OpenLocalDevice(isNet, address, type, baudRate);
             if (devId < 0) throw new InvalidOperationException(BuildPassSxError("连接源表", devId));
 
             Interlocked.Increment(ref outputGeneration);
@@ -490,7 +491,8 @@ namespace Spectrum.Configs
             LastErrorMessage = exception is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException
                 ? DisplayText.Get("源表原生驱动无法加载，请检查安装包中的驱动文件。")
                 : exception.Message;
-            log.Warn($"源表连接失败: Type={Config.DevType}, Address={Config.DevName}, BaudRate={Config.BaudRate}", exception);
+            string transport = Config.IsNet ? "LAN" : $"Serial, BaudRate={Config.BaudRate}";
+            log.Warn($"源表连接失败: Type={Config.DevType}, Address={Config.DevName}, Transport={transport}", exception);
             RefreshStateProperties();
             return false;
         }
