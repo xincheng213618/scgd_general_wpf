@@ -6144,7 +6144,10 @@ Continue investigating with the original error below.</value></data>
   <data name="PG IP 地址或主机名" xml:space="preserve"><value>PG IP Address or Host Name</value></data>
   <data name="PG 类型" xml:space="preserve"><value>PG Type</value></data>
   <data name="PG 配置" xml:space="preserve"><value>PG Configuration</value></data>
-  <data name="USB 转串口也选择串口；本地波特率须与仪器设置一致。" xml:space="preserve"><value>For USB-to-serial adapters, also select Serial Port. The local baud rate must match the instrument.</value></data>
+  <data name="SmuSerialPortHint" xml:space="preserve"><value>For USB-to-serial adapters, also select Serial Port. The baud rate must match the instrument.</value></data>
+  <data name="本地串口波特率" xml:space="preserve"><value>Local baud rate</value></data>
+  <data name="服务端串口波特率" xml:space="preserve"><value>Service baud rate</value></data>
+  <data name="仅服务端串口连接使用。请与仪器设置保持一致，保存后重新连接。" xml:space="preserve"><value>Applies only to the service's serial connection. Match the instrument's baud rate, then save and reconnect.</value></data>
   <data name="V/I 曲线" xml:space="preserve"><value>V/I Curve</value></data>
   <data name="X / 列" xml:space="preserve"><value>X / Column</value></data>
   <data name="Y / 行" xml:space="preserve"><value>Y / Row</value></data>

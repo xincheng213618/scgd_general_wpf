@@ -29,6 +29,11 @@ namespace ColorVision.Engine.Services.Devices.SMU.Configs
         [JsonIgnore, DisplayName("串口"), PropertyEditorType(typeof(TextSerialPortPropertiesEditor)), PropertyVisibility(nameof(IsNet), true)]
         public string SerialPort { get => DevName; set => DevName = value; }
 
+        [DisplayName("服务端串口波特率"), PropertyVisibility(nameof(IsNet), true)]
+        [Description("仅服务端串口连接使用。请与仪器设置保持一致，保存后重新连接。")]
+        public SMUSerialBaudRate BaudRate { get => baudRate; set => SetProperty(ref baudRate, value); }
+        private SMUSerialBaudRate baudRate = SMUSerialBaudRate.Baud9600;
+
         [JsonIgnore, DisplayName("源表 IP 地址"), PropertyVisibility(nameof(IsNet))]
         [Description("填写仪器 LAN 页面显示的 IP 地址，例如 192.168.1.100；不含协议或端口。Keithley 使用 TCP 5025，当前连接所在电脑须能访问该地址。")]
         [PropertyEditorType(typeof(IPAddressPropertiesEditor))]

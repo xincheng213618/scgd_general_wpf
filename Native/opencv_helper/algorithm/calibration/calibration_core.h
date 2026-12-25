@@ -14,7 +14,7 @@
 
 namespace cvcore::calibration {
 
-// Values intentionally match cvCamera's long-lived CalibrationType ABI.
+// Keep the desktop ABI stable. Newer cvCamera versions assign Lut and AngleShift differently.
 enum class CalibrationType : std::int32_t {
     DarkNoise = 0,
     DefectWPoint = 1,
@@ -32,6 +32,7 @@ enum class CalibrationType : std::int32_t {
     LineArity = 13,
     ColorDiff = 14,
     AngleShift = 15,
+    Lut = 16,
 };
 
 struct ImageView {

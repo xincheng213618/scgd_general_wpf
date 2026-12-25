@@ -34,10 +34,9 @@ Use the persisted enum values in `Native/include/opencv_media_export.h` and thei
 
 Reuse the calibration context while the ordered correction files, their contents and the source layout are unchanged. Create with `M_CalibrationCreate`, load the ordered files with `M_CalibrationLoadFileW`, execute, read the last error before destroying the context on failure, and release it with `M_CalibrationDestroy`. Caller-owned buffers and lifetime rules are below.
 
-Supported legacy calibration values are `0` through `9` and `11` through `15`:
-DarkNoise, three defect-point variants, DSNU, Uniformity, Luminance, OneColor,
-FourColor, MultiColor, Distortion, ColorShift, LineArity, ColorDiff, and
-AngleShift. Value `10` (`LumColor`) is reserved and intentionally rejected.
+Types 0–9 cover DarkNoise, three defect variants, DSNU, Uniformity, Luminance, OneColor, FourColor and MultiColor. Type 10 (LumColor) is reserved and rejected. Types 11–15 remain Distortion, ColorShift, LineArity, ColorDiff and AngleShift.
+
+Native type 16 (Lut) maps every RAW sample. Supply 65536 unsigned 16-bit entries, one decimal per nonempty CSV line, or a little-endian `LUT1` file with four uint32 fields (version 1, depth 16, count 65536, payload CRC32) followed by the table. For 8-bit input use integer division `(table[v * 257] + 128) / 257`.
 
 Native RAW stages run in caller-supplied order. When preparing a local camera template, Engine places the DSNU offset subtraction before the DarkNoise multiplier. DarkNoise multiplies every delivered RAW sample by the finite numeric `DarkNoiseRatio`, then saturates and truncates to the working unsigned depth. A template can include one luminance or color transform. Color-transform exposures must be finite and positive.
 

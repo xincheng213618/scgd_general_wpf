@@ -10,6 +10,27 @@ namespace ColorVision.UI.Tests;
 // Protect cancel/apply isolation, separate configuration ownership and the service's IsNet + DevName contract.
 public sealed class SmuConfigurationDraftTests
 {
+    [Fact]
+    public void ServiceBaudRateDefaultsTo9600AndSavesAsAnIntegerWithoutChangingLocalSettings()
+    {
+        var config = JsonConvert.DeserializeObject<ConfigSMU>("""{"DevType":"Keithley_2600","DevName":"COM7"}""")!;
+        var display = new DisplaySMUConfig { UseLocalSmu = false, LocalBaudRate = SMUSerialBaudRate.Baud19200 };
+        var draft = new SmuConfigurationDraft(config, display);
+        Assert.Equal(SMUSerialBaudRate.Baud9600, draft.Config.BaudRate);
+        draft.Config.BaudRate = SMUSerialBaudRate.Baud115200;
+        Assert.Equal(SMUSerialBaudRate.Baud9600, config.BaudRate);
+        Assert.True(draft.TryApply(config, display, out string error), error);
+        Assert.True(draft.ServiceSettingsChanged);
+        Assert.False(draft.DisplaySettingsChanged);
+        Assert.Equal(SMUSerialBaudRate.Baud19200, display.LocalBaudRate);
+        var payload = JObject.Parse(JsonConvert.SerializeObject(config));
+        Assert.Equal(JTokenType.Integer, payload["BaudRate"]!.Type);
+        Assert.Equal(115200, payload.Value<int>("BaudRate"));
+        Assert.Null(payload["LocalBaudRate"]);
+        Assert.Null(JObject.FromObject(display)["BaudRate"]);
+        Assert.Equal(SMUSerialBaudRate.Baud115200, payload.ToObject<ConfigSMU>()!.BaudRate);
+    }
+
     [Theory]
     [InlineData(Pss_Type.Keithley_2400, 0.01)]
     [InlineData(Pss_Type.Keithley_2600, 1)]
