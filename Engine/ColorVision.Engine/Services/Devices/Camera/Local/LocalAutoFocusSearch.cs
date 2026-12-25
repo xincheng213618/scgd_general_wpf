@@ -56,8 +56,7 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
     internal LocalAutoFocusSettings WithCameraPreferences(DisplayCameraConfig display) => this with
     {
         UseMotorReadbackForVid = display.UseMotorReadbackForVid,
-        UseUniqueAutoFocusPosition = display.UseUniqueAutoFocusPosition,
-        FitScoreTolerancePercent = display.FitScoreTolerancePercent
+        UseUniqueAutoFocusPosition = display.UseUniqueAutoFocusPosition
     };
 
     internal static bool IsValidFitTolerance(double percent) => percent is >= 0 and <= 100;

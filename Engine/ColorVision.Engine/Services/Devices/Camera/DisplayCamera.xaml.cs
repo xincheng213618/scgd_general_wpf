@@ -114,17 +114,13 @@ namespace ColorVision.Engine.Services.Devices.Camera
         [PropertyVisibility(nameof(UseLocalCamera))]
         public bool UseUniqueAutoFocusPosition { get; set; }
 
-        [Category("AcquisitionDisplay"), LocalizedDisplayName("Focus_Edit_FitMode")]
-        [LocalizedDescription("Focus_Edit_FitModeHint")]
-        [PropertyVisibility(nameof(UseLocalCamera))]
+        [Browsable(false)]
         public FocusFitMode FocusFitMode { get; set; } = FocusFitMode.FullRangeQuadratic;
 
         [Browsable(false)]
         public double FocusFitSigmaSteps { get; set; } = LocalAutoFocusSettings.DefaultFitSigmaSteps;
 
-        [Category("AcquisitionDisplay"), LocalizedDisplayName("Focus_Edit_FitTolerance")]
-        [LocalizedDescription("Focus_Edit_FitToleranceHint")]
-        [PropertyVisibility(nameof(UseLocalCamera))]
+        [Browsable(false)]
         public double FitScoreTolerancePercent { get; set; } = LocalAutoFocusSettings.DefaultFitScoreTolerancePercent;
 
         [Category("AcquisitionDisplay"), LocalizedDisplayName("CameraFocusChart_AutoSave")]

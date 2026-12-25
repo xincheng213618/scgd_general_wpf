@@ -5181,7 +5181,7 @@
   <data name="Focus_Edit_FindDichotomyHelp" xml:space="preserve"><value>从当前位置开始试探，评分上升就继续前进。评分未上升或到达边界时反向并将步长减半，达到停止步长后取实测最高分。</value></data>
   <data name="Focus_Edit_ScoreHelp" xml:space="preserve"><value>Variance 衡量灰度的分散程度。&#xA;Tenengrad 取水平和垂直 Sobel 梯度平方和的均值。&#xA;Laplace 取二阶差分绝对值的均值。&#xA;CalResol 取最亮和最暗各 1% 像素的均值之差除以两者之和。各算法的评分尺度不同。</value></data>
   <data name="Focus_Edit_FitHelp" xml:space="preserve"><value>全区间（默认）用全部精扫点等权拟合一条抛物线。&#xA;自适应小窗口先取峰旁 5 点，靠边时平移窗口。峰形不清时用已有的 7、9 点依次重试。&#xA;高斯距离加权使用全部精扫点，按距实测峰的距离降低权重。σ 越小，远处的点影响越小。&#xA;后两种方式遇到端点峰时直接选中并标记边界，不向外推算。</value></data>
-  <data name="Focus_Edit_VerificationHelp" xml:space="preserve"><value>有效的拟合峰位会复拍一次。复拍分提高或降幅在相机容差（当前 {0}%）内且高于下限时采用拟合位置。容差为 0 时只接受更高分。其余情况保留精扫最高分位置。</value></data>
+  <data name="Focus_Edit_VerificationHelp" xml:space="preserve"><value>有效的拟合峰位会复拍一次。复拍分提高或降幅在拟合评分容差（当前 {0}%）内且高于下限时采用拟合位置。容差为 0 时只接受更高分。其余情况保留精扫最高分位置。</value></data>
   <data name="Focus_Edit_Duration" xml:space="preserve"><value>预计对焦 {0:0.0}–{1:0.0} 秒（参考最近 {2} 次成功记录）</value></data>
   <data name="Focus_Edit_DurationHint" xml:space="preserve"><value>同一相机、同一评价方式最近最多 5 次成功对焦的单点平均耗时，取中位数乘预计采样点数。曝光时间、电机速度变化会影响估算。</value></data>
   <data name="Focus_Edit_TimeoutWarning" xml:space="preserve"><value>　可能超过总超时</value></data>

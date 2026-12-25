@@ -21,6 +21,9 @@ internal sealed record LocalAutoFocusParameters(EvaFunc Evaluation, int Minimum,
     [JsonProperty(Required = Required.Default, NullValueHandling = NullValueHandling.Ignore)]
     public double? FitSigmaSteps { get; init; }
 
+    [JsonProperty(Required = Required.Default, NullValueHandling = NullValueHandling.Ignore)]
+    public double? FitScoreTolerancePercent { get; init; }
+
     internal static LocalAutoFocusParameters FromTemplate(AutoFocusParam template)
     {
         ArgumentNullException.ThrowIfNull(template);
@@ -119,19 +122,22 @@ internal sealed record LocalAutoFocusParameters(EvaFunc Evaluation, int Minimum,
 
     internal void Apply(DisplayCameraConfig display, Action persist)
     {
-        var previous = (display.LocalAutoFocusJson, display.UseLocalAutoFocus, display.FocusFitMode, display.FocusFitSigmaSteps);
+        var previous = (display.LocalAutoFocusJson, display.UseLocalAutoFocus, display.FocusFitMode,
+            display.FocusFitSigmaSteps, display.FitScoreTolerancePercent);
         try
         {
-            // The acquisition settings and the device editor share a single per-camera fit choice.
+            // Keep the existing per-camera keys as the single source for recipes that inherit these values.
             display.FocusFitMode = FitMode ?? display.FocusFitMode;
             display.FocusFitSigmaSteps = FitSigmaSteps ?? display.FocusFitSigmaSteps;
-            display.LocalAutoFocusJson = (this with { FitMode = null, FitSigmaSteps = null }).ToJson();
+            display.FitScoreTolerancePercent = FitScoreTolerancePercent ?? display.FitScoreTolerancePercent;
+            display.LocalAutoFocusJson = (this with { FitMode = null, FitSigmaSteps = null, FitScoreTolerancePercent = null }).ToJson();
             display.UseLocalAutoFocus = true;
             persist();
         }
         catch
         {
-            (display.LocalAutoFocusJson, display.UseLocalAutoFocus, display.FocusFitMode, display.FocusFitSigmaSteps) = previous;
+            (display.LocalAutoFocusJson, display.UseLocalAutoFocus, display.FocusFitMode,
+                display.FocusFitSigmaSteps, display.FitScoreTolerancePercent) = previous;
             throw;
         }
         display.NotifyLocalAutoFocusApplied();
@@ -146,6 +152,7 @@ internal sealed record LocalAutoFocusParameters(EvaFunc Evaluation, int Minimum,
             EarlyStopCount = motor.FocusEarlyStopCount,
             FitMode = FitMode ?? display?.FocusFitMode ?? FocusFitMode.FullRangeQuadratic,
             FitSigmaSteps = FitSigmaSteps ?? display?.FocusFitSigmaSteps ?? LocalAutoFocusSettings.DefaultFitSigmaSteps,
+            FitScoreTolerancePercent = FitScoreTolerancePercent ?? display?.FitScoreTolerancePercent ?? LocalAutoFocusSettings.DefaultFitScoreTolerancePercent,
             MaxDiffStepOverride = MaxDiffStepOverride
         };
         settings.Validate();

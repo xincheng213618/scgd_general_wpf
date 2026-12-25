@@ -41,6 +41,9 @@ public partial class LocalAutoFocusConfigurationWindow : Window
         this.store = store ?? new LocalTemplateStore(LocalTemplateStore.DefaultDatabasePath);
         maxDiff = motor.FindFuncModel == FindFuncModel.FindMaxDiff;
         InitializeComponent();
+        HelpButton.MouseLeave += (_, _) => HelpTip.IsOpen = false;
+        HelpButton.LostKeyboardFocus += (_, _) => HelpTip.IsOpen = false;
+        Deactivated += (_, _) => HelpTip.IsOpen = false;
         if (NodeJson != null)
         {
             ApplyButton.Content = EngineLocalization.Get("应用到节点");
@@ -50,12 +53,11 @@ public partial class LocalAutoFocusConfigurationWindow : Window
         MaxHeight = Math.Max(MinHeight, SystemParameters.WorkArea.Height - 24);
         MethodLabel.Text = Text(motor.FindFuncModel.ToString());
         SearchHelp.Text = Text(motor.FindFuncModel + "Help");
-        VerificationHelp.Text = Text("VerificationHelp", display.FitScoreTolerancePercent);
         if (!maxDiff)
         {
             StepLabel.Text = Text("Initial");
             FineLabel.Text = Text("Stop");
-            StopPanel.Visibility = FitPanel.Visibility = FitHelp.Visibility = Visibility.Collapsed;
+            StopPanel.Visibility = FitPanel.Visibility = FitHelp.Visibility = TolerancePanel.Visibility = Visibility.Collapsed;
         }
         Evaluation.ItemsSource = Enum.GetValues<EvaFunc>();
         FitMode.ItemsSource = new Dictionary<FocusFitMode, string>
@@ -152,6 +154,7 @@ public partial class LocalAutoFocusConfigurationWindow : Window
             Score.Text = value.MinimumScore.ToString("R");
             Evaluation.SelectedItem = value.Evaluation;
             FitMode.SelectedValue = value.FitMode ?? display.FocusFitMode;
+            Tolerance.Text = (value.FitScoreTolerancePercent ?? display.FitScoreTolerancePercent).ToString("R");
             SigmaSteps.Text = (value.FitSigmaSteps ?? display.FocusFitSigmaSteps).ToString("R");
             TimeoutSeconds.Text = (value.Timeout / 1000m).ToString();
             Stop.Text = value.StopStep.ToString();
@@ -228,6 +231,7 @@ public partial class LocalAutoFocusConfigurationWindow : Window
                 Integer(maxDiff ? Stop : Fine), Number(Score), (int)(seconds * 1000), step)
             {
                 FitMode = maxDiff ? mode : null,
+                FitScoreTolerancePercent = maxDiff ? Number(Tolerance) : null,
                 FitSigmaSteps = maxDiff && mode == FocusFitMode.GaussianWeightedQuadratic ? Number(SigmaSteps) : null
             };
             settings = parameters.Build(motor, display);
@@ -247,6 +251,7 @@ public partial class LocalAutoFocusConfigurationWindow : Window
             ? Visibility.Visible : Visibility.Collapsed;
         Rule.Text = Text(!maxDiff ? "OtherRule" : linked ? "LinkedRule" : "ManualRule");
         bool valid = TryRead(out _, out var settings);
+        VerificationHelp.Text = valid ? Text("VerificationHelp", settings.FitScoreTolerancePercent) : Text("FitToleranceHint");
         previewSettings = valid ? settings : null;
         UpdateDuration();
         ApplyButton.IsEnabled = SaveAsButton.IsEnabled = SaveButton.IsEnabled = valid;
@@ -282,8 +287,11 @@ public partial class LocalAutoFocusConfigurationWindow : Window
         DurationText.Visibility = Visibility.Visible;
     }
 
-    private void Help_Click(object sender, RoutedEventArgs e) =>
-        HelpPanel.Visibility = HelpPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
+    private void Help_Click(object sender, RoutedEventArgs e)
+    {
+        HelpTip.PlacementTarget = HelpButton;
+        HelpTip.IsOpen = true;
+    }
 
     private void ShowStatus(string message, bool error = false)
     {

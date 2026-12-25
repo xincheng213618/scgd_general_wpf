@@ -192,18 +192,24 @@ public class LocalAutoFocusConfigurationTests
         var motor = new MotorConfig();
         var device = new DisplayCameraConfig();
         var legacy = LocalAutoFocusParameters.FromTemplate(Example());
-        var weighted = legacy with { FitMode = FocusFitMode.GaussianWeightedQuadratic, FitSigmaSteps = 1.25 };
+        var weighted = legacy with { FitMode = FocusFitMode.GaussianWeightedQuadratic, FitSigmaSteps = 1.25, FitScoreTolerancePercent = 2.5 };
         Assert.Throws<IOException>(() => weighted.Apply(device, () => throw new IOException()));
         Assert.Equal(FocusFitMode.FullRangeQuadratic, device.FocusFitMode);
         Assert.Equal(1, device.FocusFitSigmaSteps);
+        Assert.Equal(1, device.FitScoreTolerancePercent);
         weighted.Apply(device, () => { });
         var inherited = LocalAutoFocusParameters.FromJson(legacy.ToJson()).Build(motor, device).WithCameraPreferences(device);
         Assert.Equal(FocusFitMode.GaussianWeightedQuadratic, inherited.FitMode);
         Assert.Equal(1.25, inherited.FitSigmaSteps);
-        var node = legacy with { FitMode = FocusFitMode.FullRangeQuadratic };
-        Assert.Equal(FocusFitMode.FullRangeQuadratic, LocalAutoFocusParameters.FromJson(node.ToJson()).Build(motor, device).WithCameraPreferences(device).FitMode);
+        Assert.Equal(2.5, inherited.FitScoreTolerancePercent);
+        var node = legacy with { FitMode = FocusFitMode.FullRangeQuadratic, FitScoreTolerancePercent = 0 };
+        var explicitSettings = LocalAutoFocusParameters.FromJson(node.ToJson()).Build(motor, device).WithCameraPreferences(device);
+        Assert.Equal(FocusFitMode.FullRangeQuadratic, explicitSettings.FitMode);
+        Assert.Equal(0, explicitSettings.FitScoreTolerancePercent);
         device.FocusFitMode = FocusFitMode.LocalFivePointQuadratic;
-        Assert.Equal(device.FocusFitMode, LocalAutoFocusParameters.ResolveSelection(device, motor, () => { }, out _).FitMode);
+        var current = LocalAutoFocusParameters.ResolveSelection(device, motor, () => { }, out _);
+        Assert.Equal(device.FocusFitMode, current.FitMode);
+        Assert.Equal(2.5, current.FitScoreTolerancePercent);
     }
 
     [Fact]
@@ -223,7 +229,14 @@ public class LocalAutoFocusConfigurationTests
             editor.SigmaSteps.Text = "0";
             Assert.False(editor.ApplyButton.IsEnabled);
             editor.SigmaSteps.Text = 1.25m.ToString();
+            editor.Advanced.IsExpanded = true;
+            editor.Tolerance.Text = "101";
+            Assert.False(editor.ApplyButton.IsEnabled);
+            editor.Tolerance.Text = 0.75m.ToString();
+            editor.Score.Text = "12";
             Assert.True(editor.TryRead(out var parameters, out var settings), editor.Status.Text);
+            Assert.Equal(0.75, settings.FitScoreTolerancePercent);
+            Assert.Equal(12, settings.MinimumScore);
             Assert.Equal(32500, settings.Timeout);
             Assert.Equal(EvaFunc.Laplace, settings.Evaluation);
             Assert.Equal(FocusFitMode.GaussianWeightedQuadratic, settings.FitMode);
@@ -232,6 +245,13 @@ public class LocalAutoFocusConfigurationTests
         }
         finally { editor.Close(); }
     });
+
+    [Fact]
+    public void CameraConfigurationLeavesBothFitOptionsToTheFocusEditor()
+    {
+        Assert.DoesNotContain(nameof(DisplayCameraConfig.FocusFitMode), CameraAcquisitionSettingsDraft.EditableProperties);
+        Assert.DoesNotContain(nameof(DisplayCameraConfig.FitScoreTolerancePercent), CameraAcquisitionSettingsDraft.EditableProperties);
+    }
 
     [Fact]
     public void NewNodeOpensWithMotorDefaultsAndKeepsTheFineStepWhileEditingTimeout() => WpfTestHost.Invoke(() =>

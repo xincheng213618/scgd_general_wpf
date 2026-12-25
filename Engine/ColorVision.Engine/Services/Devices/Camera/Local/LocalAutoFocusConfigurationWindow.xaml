@@ -31,7 +31,24 @@
                 <DockPanel>
                     <TextBlock Text="{e:EngineLang Focus_Edit_Source}" VerticalAlignment="Center" Margin="0,0,10,0"/>
                     <Button x:Name="HelpButton" DockPanel.Dock="Right" Content="?" FontWeight="SemiBold" MinWidth="32" Margin="8,0,0,0"
-                            Click="Help_Click" ToolTip="{e:EngineLang Focus_Edit_Help}" AutomationProperties.Name="{e:EngineLang Focus_Edit_Help}"/>
+                            Click="Help_Click" AutomationProperties.Name="{e:EngineLang Focus_Edit_Help}"
+                            ToolTipService.InitialShowDelay="250" ToolTipService.ShowDuration="120000" ToolTipService.Placement="Right">
+                        <Button.ToolTip>
+                            <ToolTip x:Name="HelpTip" MaxWidth="440" Padding="12,10" Placement="Right" FontWeight="Normal">
+                                <StackPanel>
+                                    <TextBlock x:Name="MethodLabel" FontWeight="SemiBold"/>
+                                    <TextBlock x:Name="SearchHelp" Margin="0,4,0,0" TextWrapping="Wrap"/>
+                                    <TextBlock Text="{e:EngineLang Focus_Edit_Evaluation}" FontWeight="SemiBold" Margin="0,8,0,4"/>
+                                    <TextBlock Text="{e:EngineLang Focus_Edit_ScoreHelp}" TextWrapping="Wrap"/>
+                                    <StackPanel x:Name="FitHelp">
+                                        <TextBlock Text="{e:EngineLang Focus_Edit_FitMode}" FontWeight="SemiBold" Margin="0,8,0,4"/>
+                                        <TextBlock Text="{e:EngineLang Focus_Edit_FitHelp}" TextWrapping="Wrap"/>
+                                        <TextBlock x:Name="VerificationHelp" Margin="0,6,0,0" TextWrapping="Wrap"/>
+                                    </StackPanel>
+                                </StackPanel>
+                            </ToolTip>
+                        </Button.ToolTip>
+                    </Button>
                     <Button x:Name="SaveAsButton" DockPanel.Dock="Right" Content="{e:EngineLang Focus_Edit_SaveAs}" Click="SaveAs_Click" Padding="10,4" Margin="8,0,0,0"/>
                     <ComboBox x:Name="Sources" DisplayMemberPath="Label" SelectionChanged="Sources_SelectionChanged" MinHeight="30"/>
                 </DockPanel>
@@ -41,22 +58,6 @@
                     <Button Content="{e:EngineLang Cancel}" Click="CancelSave_Click" DockPanel.Dock="Right" Padding="10,4" Margin="8,0,0,0"/>
                     <TextBox x:Name="PresetName" MaxLength="80" Style="{StaticResource Number}"/>
                 </DockPanel>
-                <Border x:Name="HelpPanel" Padding="12,10" CornerRadius="4" Margin="0,10,0,0" Visibility="Collapsed">
-                    <Border.Background>
-                        <SolidColorBrush Color="{DynamicResource CV.Color.Accent.Primary}" Opacity="0.07"/>
-                    </Border.Background>
-                    <StackPanel>
-                        <TextBlock x:Name="MethodLabel" FontWeight="SemiBold"/>
-                        <TextBlock x:Name="SearchHelp" Margin="0,4,0,0" TextWrapping="Wrap"/>
-                        <TextBlock Text="{e:EngineLang Focus_Edit_Evaluation}" FontWeight="SemiBold" Margin="0,8,0,4"/>
-                        <TextBlock Text="{e:EngineLang Focus_Edit_ScoreHelp}" TextWrapping="Wrap"/>
-                        <StackPanel x:Name="FitHelp">
-                            <TextBlock Text="{e:EngineLang Focus_Edit_FitMode}" FontWeight="SemiBold" Margin="0,8,0,4"/>
-                            <TextBlock Text="{e:EngineLang Focus_Edit_FitHelp}" TextWrapping="Wrap"/>
-                            <TextBlock x:Name="VerificationHelp" Margin="0,6,0,0" TextWrapping="Wrap"/>
-                        </StackPanel>
-                    </StackPanel>
-                </Border>
                 <StackPanel x:Name="Form">
                     <Grid>
                         <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
@@ -94,11 +95,7 @@
                             <TextBlock Text="{e:EngineLang Focus_Edit_Evaluation}" Style="{StaticResource FieldLabel}"/>
                             <ComboBox x:Name="Evaluation" MinHeight="30" SelectionChanged="OptionChanged"/>
                         </StackPanel>
-                        <StackPanel Grid.Row="2" Grid.Column="2">
-                            <TextBlock Text="{e:EngineLang Focus_Edit_Score}" Style="{StaticResource FieldLabel}"/>
-                            <TextBox x:Name="Score" Style="{StaticResource Number}"/>
-                        </StackPanel>
-                        <StackPanel x:Name="SigmaPanel" Grid.Row="2" Grid.Column="4" Visibility="Collapsed" ToolTip="{e:EngineLang Focus_Edit_SigmaHint}">
+                        <StackPanel x:Name="SigmaPanel" Grid.Row="2" Grid.Column="2" Visibility="Collapsed" ToolTip="{e:EngineLang Focus_Edit_SigmaHint}">
                             <TextBlock Text="{e:EngineLang Focus_Edit_Sigma}" Style="{StaticResource FieldLabel}"/>
                             <TextBox x:Name="SigmaSteps" Style="{StaticResource Number}"/>
                         </StackPanel>
@@ -115,7 +112,7 @@
                     <Expander x:Name="Advanced" Header="{e:EngineLang 高级参数}">
                         <Grid>
                             <Grid.ColumnDefinitions><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/><ColumnDefinition Width="12"/><ColumnDefinition/></Grid.ColumnDefinitions>
-                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
+                            <Grid.RowDefinitions><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/></Grid.RowDefinitions>
                             <StackPanel x:Name="StopPanel" Grid.Column="4">
                                 <TextBlock Text="{e:EngineLang Focus_Edit_Stop}" Style="{StaticResource FieldLabel}"/>
                                 <TextBox x:Name="Stop" Style="{StaticResource Number}"/>
@@ -128,10 +125,17 @@
                                 <TextBlock Text="{e:EngineLang Focus_Edit_Reduction}" Style="{StaticResource FieldLabel}"/>
                                 <TextBox x:Name="Reduction" Style="{StaticResource Number}"/>
                             </StackPanel>
-                            <StackPanel Grid.Row="1" Grid.ColumnSpan="5" Opacity="0.8" Margin="0,7,0,0">
-                                <TextBlock x:Name="Summary" TextWrapping="Wrap"/>
-                                <TextBlock x:Name="Rule" TextWrapping="Wrap" Margin="0,3,0,0"/>
+                            <StackPanel Grid.Row="1">
+                                <TextBlock Text="{e:EngineLang Focus_Edit_Score}" Style="{StaticResource FieldLabel}"/>
+                                <TextBox x:Name="Score" Style="{StaticResource Number}" AutomationProperties.Name="{e:EngineLang Focus_Edit_Score}"/>
                             </StackPanel>
+                            <StackPanel x:Name="TolerancePanel" Grid.Row="1" Grid.Column="2" ToolTip="{e:EngineLang Focus_Edit_FitToleranceHint}">
+                                <TextBlock Text="{e:EngineLang Focus_Edit_FitTolerance}" Style="{StaticResource FieldLabel}"/>
+                                <TextBox x:Name="Tolerance" Style="{StaticResource Number}" AutomationProperties.Name="{e:EngineLang Focus_Edit_FitTolerance}"/>
+                            </StackPanel>
+                            <TextBlock x:Name="Summary" Grid.Row="1" Grid.Column="4" Opacity="0.8" VerticalAlignment="Bottom"
+                                       TextWrapping="Wrap" Margin="0,0,0,7"/>
+                            <TextBlock x:Name="Rule" Grid.Row="2" Grid.ColumnSpan="5" Opacity="0.8" TextWrapping="Wrap" Margin="0,7,0,0"/>
                         </Grid>
                     </Expander>
                 </StackPanel>

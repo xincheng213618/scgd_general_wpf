@@ -8590,7 +8590,7 @@
   <data name="Focus_Edit_FindDichotomyHelp" xml:space="preserve"><value>從目前位置開始試探，評分上升就繼續前進。評分未上升或到達邊界時反向並將步長減半，達到停止步長後取實測最高分。</value></data>
   <data name="Focus_Edit_ScoreHelp" xml:space="preserve"><value>Variance 衡量灰階的分散程度。&#xA;Tenengrad 取水平和垂直 Sobel 梯度平方和的均值。&#xA;Laplace 取二階差分絕對值的均值。&#xA;CalResol 取最亮和最暗各 1% 像素的均值之差除以兩者之和。各演算法的評分尺度不同。</value></data>
   <data name="Focus_Edit_FitHelp" xml:space="preserve"><value>全區間（預設）用全部精掃點等權擬合一條拋物線。&#xA;自適應小視窗先取峰旁 5 點，靠邊時平移視窗。峰形不清時用已有的 7、9 點依次重試。&#xA;高斯距離加權使用全部精掃點，按距實測峰的距離降低權重。σ 越小，遠處的點影響越小。&#xA;後兩種方式遇到端點峰時直接選中並標記邊界，不向外推算。</value></data>
-  <data name="Focus_Edit_VerificationHelp" xml:space="preserve"><value>有效的擬合峰位會複拍一次。複拍分提高或降幅在相機容差（目前 {0}%）內且高於下限時採用擬合位置。容差為 0 時只接受更高分。其餘情況保留精掃最高分位置。</value></data>
+  <data name="Focus_Edit_VerificationHelp" xml:space="preserve"><value>有效的擬合峰位會複拍一次。複拍分提高或降幅在擬合評分容差（目前 {0}%）內且高於下限時採用擬合位置。容差為 0 時只接受更高分。其餘情況保留精掃最高分位置。</value></data>
   <data name="Focus_Edit_Duration" xml:space="preserve"><value>預計對焦 {0:0.0}–{1:0.0} 秒（參考最近 {2} 次成功記錄）</value></data>
   <data name="Focus_Edit_DurationHint" xml:space="preserve"><value>同一相機、同一評價方式最近最多 5 次成功對焦的單點平均耗時，取中位數乘預計取樣點數。曝光時間、馬達速度變化會影響估算。</value></data>
   <data name="Focus_Edit_TimeoutWarning" xml:space="preserve"><value>　可能超過總逾時</value></data>
