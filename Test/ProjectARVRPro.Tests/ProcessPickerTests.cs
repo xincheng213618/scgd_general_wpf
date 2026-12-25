@@ -3,6 +3,7 @@ using ProjectARVRPro.Process.Chessboard;
 using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.Ghost;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
+using ProjectARVRPro.Process.MTF;
 using ProjectARVRPro.Process.MTF.MTF048;
 using ProjectARVRPro.Process.MTF.MTFH;
 using ProjectARVRPro.Process.MTF.MTFHV;
@@ -92,6 +93,51 @@ public sealed class ProcessPickerTests
         Assert.Equal(24.5, recipe.DiagonalFieldOfViewAngle.Max);
         recipe.HorizontalFieldOfViewAngle.Min = 3;
         Assert.Equal(18, original.Config.RecipeConfig.HorizontalFieldOfViewAngle.Min);
+    }
+
+    [Fact]
+    public void SwitchingToCustomMtfOffersTheLayoutEditorAndPreservesTheDraftAcrossCards()
+    {
+        ArvrDrawingOverlayCompatibilityTests.RunOnStaThread(() =>
+        {
+            var original = new CustomMTFProcess();
+            var editor = new ProcessMetaEditWindow([], [new MTFHV048Process(), new CustomMTFProcess()],
+                "修改处理类型", process: original, isEdit: true, editTarget: ProcessMetaEditTarget.Process);
+            var brushes = new ResourceDictionary { ["GlobalTextBrush"] = Brushes.Black };
+            Application.Current.Resources.MergedDictionaries.Add(brushes);
+            try
+            {
+                var cards = Assert.IsType<ListBox>(editor.FindName("ProcessCards"));
+                var panel = Assert.IsType<StackPanel>(editor.FindName("DraftProcessConfigPanel"));
+                var preview = Assert.IsType<Image>(editor.FindName("ReferencePreview"));
+                var marks = Assert.IsType<CheckBox>(editor.FindName("ShowMarks"));
+                void Select<T>()
+                {
+                    cards.SelectedItem = cards.Items.Cast<ProcessTypeOption>().Single(option => option.Process is T);
+                    editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                }
+                editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                var draft = Assert.IsType<CustomMTFProcess>(editor.SelectedProcess);
+                draft.Config.Fields = [new() { Center = true }];
+                draft.Config.Direction = "V";
+                Select<MTFHV048Process>();
+                Select<CustomMTFProcess>();
+                var summary = Assert.IsType<CustomMTFPanel>(Assert.Single(panel.Children.Cast<UIElement>()));
+                Assert.True(Assert.IsType<Button>(summary.FindName("EditLayout")).IsEnabled);
+                Assert.Same(draft, editor.SelectedProcess);
+                Assert.Equal("MTF_V_Center_0F", Assert.Single(draft.Config.GetMetricKeys()));
+                var marked = Assert.IsType<DrawingImage>(preview.Source);
+                marks.IsChecked = false;
+                editor.Dispatcher.Invoke(() => { }, DispatcherPriority.ContextIdle);
+                Assert.NotSame(marked, Assert.IsType<DrawingImage>(preview.Source));
+                Assert.Equal(22, original.Config.GetMetricKeys().Count());
+            }
+            finally
+            {
+                editor.Close();
+                Application.Current.Resources.MergedDictionaries.Remove(brushes);
+            }
+        });
     }
 
     [Fact]

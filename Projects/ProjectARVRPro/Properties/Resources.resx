@@ -1697,4 +1697,18 @@
   <data name="已保存到 {0}" xml:space="preserve"><value>已保存到 {0}</value></data>
   <data name="空流程没有可导出的业务结果。" xml:space="preserve"><value>空流程没有可导出的业务结果。</value></data>
   <data name="当前处理类型暂不支持导出解析。" xml:space="preserve"><value>当前处理类型暂不支持导出解析。</value></data>
+  <data name="编辑视场与点位" xml:space="preserve"><value>编辑视场与点位</value></data>
+  <data name="画面 Key" xml:space="preserve"><value>画面 Key</value></data>
+  <data name="C# 结果类名" xml:space="preserve"><value>C# 结果类名</value></data>
+  <data name="MTF 结果名称" xml:space="preserve"><value>MTF 结果名称</value></data>
+  <data name="自动匹配" xml:space="preserve"><value>自动匹配</value></data>
+  <data name="视场" xml:space="preserve"><value>视场</value></data>
+  <data name="点位" xml:space="preserve"><value>点位</value></data>
+  <data name="判定范围" xml:space="preserve"><value>判定范围</value></data>
+  <data name="中心" xml:space="preserve"><value>中心</value></data>
+  <data name="左" xml:space="preserve"><value>左</value></data>
+  <data name="上" xml:space="preserve"><value>上</value></data>
+  <data name="右" xml:space="preserve"><value>右</value></data>
+  <data name="下" xml:space="preserve"><value>下</value></data>
+  <data name="{0} · {1} 个点位 · {2} 个指标" xml:space="preserve"><value>{0} · {1} 个点位 · {2} 个指标</value></data>
 </root>

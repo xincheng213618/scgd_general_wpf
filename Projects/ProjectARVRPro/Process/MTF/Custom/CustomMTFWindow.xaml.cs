@@ -15,6 +15,14 @@ public partial class CustomMTFWindow : Window
     private bool refreshPending;
     internal CustomMTFConfig Draft { get; }
 
+    internal static bool TryEdit(Window? owner, CustomMTFProcess process, IEnumerable<CustomMTFConfig> otherScreens)
+    {
+        var editor = new CustomMTFWindow(process.Config, otherScreens) { Owner = owner };
+        if (editor.ShowDialog() != true) return false;
+        process.Config = editor.Draft;
+        return true;
+    }
+
     internal CustomMTFWindow(CustomMTFConfig source, IEnumerable<CustomMTFConfig> otherScreens)
     {
         Draft = JsonConvert.DeserializeObject<CustomMTFConfig>(JsonConvert.SerializeObject(source))!;

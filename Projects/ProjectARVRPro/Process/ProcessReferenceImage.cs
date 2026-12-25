@@ -1,3 +1,4 @@
+using ProjectARVRPro.Process.MTF;
 using System.Windows;
 using System.Windows.Media;
 
@@ -6,7 +7,7 @@ namespace ProjectARVRPro.Process;
 // Illustrations only. Neither the acquisition template nor a customer image is opened by the picker.
 internal static class ProcessReferenceImage
 {
-    public static DrawingImage? Create(string type, bool marked)
+    public static DrawingImage? Create(string type, bool marked, CustomMTFConfig? custom = null)
     {
         var drawing = new DrawingGroup();
         using (var dc = drawing.Open())
@@ -198,16 +199,29 @@ internal static class ProcessReferenceImage
                     else Diagonals(type == "MTFHV048Process" ? .4 : .5);
                     Diagonals(.8);
                     break;
-                case "CustomMTFProcess":
+                case nameof(CustomMTFProcess):
+                    custom ??= new CustomMTFConfig();
+                    foreach (var point in custom.Points())
+                    {
+                        double radius = (double)point.Field.Radius;
+                        double x = 160 + point.X * radius * 142, y = 100 + point.Y * radius * 82;
+                        if (custom.Direction == "HV")
+                            FourPart(x, y);
+                        else
+                            Stripes(new(x - 13, y - 13, 26, 26), horizontal: custom.Direction == "H");
+                        if (marked && custom.Direction != "HV")
+                            dc.DrawRectangle(null, amber, new(x - 15, y - 15, 30, 30));
+                    }
+                    break;
                 case "MTFHV0478_5Process":
                     FourPart(160, 100);
                     foreach (int s in new[] { -1, 1 })
                     {
                         FourPart(160 + s * 64, 100);
                         FourPart(160, 100 + s * 40);
-                        FourPart(160 + s * (type == "CustomMTFProcess" ? 104 : 112), 100);
+                        FourPart(160 + s * 112, 100);
                     }
-                    Diagonals(type == "CustomMTFProcess" ? .8 : .85);
+                    Diagonals(.85);
                     break;
                 case "VRMtfPartitionProcess":
                     Stripes(field, true);

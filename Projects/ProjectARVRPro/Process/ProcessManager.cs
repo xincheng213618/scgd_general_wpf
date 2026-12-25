@@ -21,6 +21,7 @@ using ProjectARVRPro.Process.Distortion;
 using ProjectARVRPro.Process.Ghost;
 using ProjectARVRPro.Process.KeyedResults;
 using ProjectARVRPro.Process.KeyedResults.LuminanceChromaticity;
+using ProjectARVRPro.Process.MTF;
 using ProjectARVRPro.Process.OpticCenter;
 using ProjectARVRPro.Recipe;
 
@@ -838,6 +839,14 @@ namespace ProjectARVRPro.Process
             processManagerWindow.ShowDialog();
         }
 
+        internal IEnumerable<CustomMTFConfig> OtherMtfScreens(ProcessMeta? selected = null)
+        {
+            if (selected != null && !ProcessMetas.Contains(selected)) yield break;
+            foreach (var step in ProcessMetas)
+                if (step.IsEnabled && step != selected && step.Process is CustomMTFProcess mtf)
+                    yield return mtf.Config;
+        }
+
         private void AddMeta()
         {
             if (ActiveGroup == null) return;
@@ -848,6 +857,7 @@ namespace ProjectARVRPro.Process
                 "新增流程项",
                 isMetaNameTaken: name => HasDuplicateMetaName(name))
             {
+                OtherMtfScreens = OtherMtfScreens(),
                 Owner = Application.Current.GetActiveWindow(),
                 WindowStartupLocation = WindowStartupLocation.CenterOwner
             };
@@ -1056,6 +1066,7 @@ namespace ProjectARVRPro.Process
                 isEdit: true,
                 editTarget: editTarget)
             {
+                OtherMtfScreens = OtherMtfScreens(meta),
                 Owner = Application.Current.GetActiveWindow(),
                 WindowStartupLocation = WindowStartupLocation.CenterOwner
             };

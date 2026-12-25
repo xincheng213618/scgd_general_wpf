@@ -6,11 +6,13 @@ using ColorVision.Engine.Templates.Flow;
 using ColorVision.UI;
 using Newtonsoft.Json;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
+using ProjectARVRPro.Process.MTF;
 using ProjectARVRPro.Process.W51;
 using System.Collections.ObjectModel;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Input;
+using System.Windows.Media;
 
 namespace ProjectARVRPro.Process
 {
@@ -23,6 +25,7 @@ namespace ProjectARVRPro.Process
         public IProcess? SelectedProcess => _viewModel.SelectedProcess;
         public bool IsMetaEnabled => _viewModel.IsEnabled;
         internal bool IsEditingProcessType => _viewModel.IsProcessPage;
+        internal IEnumerable<CustomMTFConfig> OtherMtfScreens { get; init; } = [];
 
         public ProcessMetaEditWindow(
             IEnumerable<TemplateModel<FlowParam>> templates,
@@ -195,6 +198,17 @@ namespace ProjectARVRPro.Process
 
             DraftProcessConfigPanel.Children.Clear();
             ConfigScroll.ScrollToTop();
+            if (SelectedProcess is CustomMTFProcess mtf)
+            {
+                // Only change this card's draft. The outer Save commits it to the step.
+                DraftProcessConfigPanel.Children.Add(new CustomMTFPanel(mtf, OtherMtfScreens, () =>
+                {
+                    _viewModel.RefreshPreview();
+                    RefreshDraftConfigPanel();
+                }));
+                return;
+            }
+
             object? config = SelectedProcess?.GetProcessConfig();
             if (config == null)
             {
@@ -402,12 +416,29 @@ namespace ProjectARVRPro.Process
                 _selectedProcessDraft = value == null ? null : _drafts.GetValueOrDefault(value) ?? CreateProcessDraft(value.Process);
                 OnPropertyChanged();
                 OnPropertyChanged(nameof(SelectedProcess));
+                RefreshPreview();
             }
         }
         private ProcessTypeOption? _selectedOption;
         private IProcess? _selectedProcessDraft;
 
         public IProcess? SelectedProcess => _selectedProcessDraft;
+
+        private bool _showMarks = true;
+        public bool ShowMarks
+        {
+            get => _showMarks;
+            set
+            {
+                if (SetProperty(ref _showMarks, value)) RefreshPreview();
+            }
+        }
+
+        public DrawingImage? Preview => SelectedProcess is CustomMTFProcess mtf
+            ? ProcessReferenceImage.Create(nameof(CustomMTFProcess), ShowMarks, mtf.Config)
+            : ShowMarks ? SelectedOption?.ReferenceImage : SelectedOption?.InputPattern;
+
+        internal void RefreshPreview() => OnPropertyChanged(nameof(Preview));
 
         public bool IsCreateBasicsPage => CurrentPage == ProcessMetaEditPage.CreateBasics;
         public bool IsEditChoicePage => CurrentPage == ProcessMetaEditPage.EditChoice;
@@ -573,6 +604,7 @@ namespace ProjectARVRPro.Process
             _selectedCategory = _originalOption?.Category ?? ProcessTypeCatalog.ArvrCategory;
             OnPropertyChanged(nameof(SelectedOption));
             OnPropertyChanged(nameof(SelectedProcess));
+            RefreshPreview();
             OnPropertyChanged(nameof(SelectedCategory));
             OnPropertyChanged(nameof(ShowSubcategories));
             RefreshSubcategories(_originalOption?.Subcategory);

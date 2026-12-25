@@ -1703,4 +1703,18 @@ Source: {0}</value>
   <data name="已保存到 {0}" xml:space="preserve"><value>Saved to {0}</value></data>
   <data name="空流程没有可导出的业务结果。" xml:space="preserve"><value>A blank process has no measurement results to export.</value></data>
   <data name="当前处理类型暂不支持导出解析。" xml:space="preserve"><value>Parser export is not available for this process type.</value></data>
+  <data name="编辑视场与点位" xml:space="preserve"><value>Edit fields and points</value></data>
+  <data name="画面 Key" xml:space="preserve"><value>Screen key</value></data>
+  <data name="C# 结果类名" xml:space="preserve"><value>C# result class</value></data>
+  <data name="MTF 结果名称" xml:space="preserve"><value>MTF result name</value></data>
+  <data name="自动匹配" xml:space="preserve"><value>Auto match</value></data>
+  <data name="视场" xml:space="preserve"><value>Field</value></data>
+  <data name="点位" xml:space="preserve"><value>Points</value></data>
+  <data name="判定范围" xml:space="preserve"><value>Limits</value></data>
+  <data name="中心" xml:space="preserve"><value>Center</value></data>
+  <data name="左" xml:space="preserve"><value>Left</value></data>
+  <data name="上" xml:space="preserve"><value>Top</value></data>
+  <data name="右" xml:space="preserve"><value>Right</value></data>
+  <data name="下" xml:space="preserve"><value>Bottom</value></data>
+  <data name="{0} · {1} 个点位 · {2} 个指标" xml:space="preserve"><value>{0} · {1} points · {2} metrics</value></data>
 </root>

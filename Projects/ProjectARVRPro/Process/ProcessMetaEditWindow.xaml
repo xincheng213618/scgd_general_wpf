@@ -398,23 +398,12 @@
                                 </StackPanel.Style>
                                 <Button Click="ShowReference_Click" Padding="3" Cursor="Hand"
                                         ToolTip="{display:DisplayText Key='点击放大参考图'}" AutomationProperties.Name="{display:DisplayText Key='点击放大参考图'}">
-                                    <Image x:Name="ReferencePreview" Width="192" Height="120">
-                                        <Image.Style>
-                                            <Style TargetType="Image">
-                                                <Setter Property="Source" Value="{Binding SelectedOption.ReferenceImage}"/>
-                                                <Style.Triggers>
-                                                    <DataTrigger Binding="{Binding IsChecked, ElementName=ShowMarks}" Value="False">
-                                                        <Setter Property="Source" Value="{Binding SelectedOption.InputPattern}"/>
-                                                    </DataTrigger>
-                                                </Style.Triggers>
-                                            </Style>
-                                        </Image.Style>
-                                    </Image>
+                                    <Image x:Name="ReferencePreview" Width="192" Height="120" Source="{Binding Preview}"/>
                                 </Button>
                                 <DockPanel Margin="2 6 0 0">
                                     <Button DockPanel.Dock="Right" Padding="8 2" Click="ShowReference_Click"
                                             Content="{display:DisplayText Key='放大'}"/>
-                                    <CheckBox x:Name="ShowMarks" IsChecked="True" VerticalAlignment="Center"
+                                    <CheckBox x:Name="ShowMarks" IsChecked="{Binding ShowMarks}" VerticalAlignment="Center"
                                               Content="{display:DisplayText Key='显示测量标记'}"/>
                                 </DockPanel>
                             </StackPanel>
