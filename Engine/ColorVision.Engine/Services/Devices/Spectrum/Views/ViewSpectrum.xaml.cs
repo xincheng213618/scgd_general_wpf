@@ -25,6 +25,27 @@ using System.Windows.Input;
 
 namespace ColorVision.Engine.Services.Devices.Spectrum.Views
 {
+    internal sealed class SpectrumExposureConverter : IMultiValueConverter
+    {
+        private sealed record Indicator(string Text, string Symbol, string Color);
+        private static readonly Indicator Unknown = new("—", "", "Transparent");
+
+        public object Convert(object[] values, Type targetType, object parameter, CultureInfo culture)
+        {
+            if (values is not [ViewResultSpectrum { IpPercent: double ip }, double lower, double upper, _] ||
+                !ViewSpectrumConfig.AreExposureThresholdsValid(lower, upper))
+                return Unknown;
+
+            // The workspace background and accent can both be customized independently of the theme.
+            bool dark = values[3] is System.Windows.Media.Color bg && bg.R * .2126 + bg.G * .7152 + bg.B * .0722 < 128;
+            if (ip > upper) return new Indicator(EngineLocalization.Get("过曝"), "▲", dark ? "#FF7981" : "#C52638");
+            if (ip < lower) return new Indicator(EngineLocalization.Get("欠曝"), "▼", dark ? "#74BCFF" : "#125FC5");
+            return new Indicator(EngineLocalization.Get("正常"), "●", dark ? "#4AD596" : "#087647");
+        }
+
+        public object[] ConvertBack(object value, Type[] targetTypes, object parameter, CultureInfo culture) => throw new NotSupportedException();
+    }
+
     public class BoolToWidthConverter : IValueConverter
     {
         public object Convert(object value, Type targetType, object parameter, CultureInfo culture)

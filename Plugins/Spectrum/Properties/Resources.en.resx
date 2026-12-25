@@ -1092,4 +1092,19 @@ File: {0}</value>
   <data name="使用自适应暗表" xml:space="preserve"><value>Use dark table</value></data>
   <data name="测量前自动积分" xml:space="preserve"><value>Auto integrate</value></data>
   <data name="CalibrationGroup_SelectMappedPosition" xml:space="preserve"><value>Select a configured position for group “{0}” or unlink the wheel.</value></data>
+  <data name="光谱仪视图配置" xml:space="preserve"><value>Spectrometer View Settings</value></data>
+  <data name="View" xml:space="preserve"><value>View</value></data>
+  <data name="Spectrum" xml:space="preserve"><value>Spectrometer</value></data>
+  <data name="查询数量" xml:space="preserve"><value>Query count</value></data>
+  <data name="自动刷新" xml:space="preserve"><value>Auto refresh</value></data>
+  <data name="防负亮度" xml:space="preserve"><value>Guard against negative luminance</value></data>
+  <data name="亮度最小值" xml:space="preserve"><value>Minimum luminance</value></data>
+  <data name="IP 过曝阈值 (%)" xml:space="preserve"><value>IP overexposure threshold (%)</value></data>
+  <data name="IP 欠曝阈值 (%)" xml:space="preserve"><value>IP underexposure threshold (%)</value></data>
+  <data name="曝光状态" xml:space="preserve"><value>IP exposure status</value></data>
+  <data name="过曝" xml:space="preserve"><value>Overexposed</value></data>
+  <data name="正常" xml:space="preserve"><value>Normal</value></data>
+  <data name="欠曝" xml:space="preserve"><value>Underexposed</value></data>
+  <data name="请检查标记的输入项。" xml:space="preserve"><value>Check the highlighted field.</value></data>
+  <data name="Spectrum_InvalidExposureThresholds" xml:space="preserve"><value>Enter thresholds from 0% to 100%. The underexposure threshold must be lower than the overexposure threshold.</value></data>
 </root>

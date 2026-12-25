@@ -8547,6 +8547,12 @@
   <data name="ResultView_SpectrumTitle" xml:space="preserve"><value>光譜儀檢視設定</value></data>
   <data name="ResultView_SmuTitle" xml:space="preserve"><value>源表檢視設定</value></data>
   <data name="ResultView_InvalidField" xml:space="preserve"><value>請檢查標示的輸入欄位。</value></data>
+  <data name="Spectrum_ExposureStatus" xml:space="preserve"><value>曝光狀態</value></data>
+  <data name="Spectrum_OverexposureThreshold" xml:space="preserve"><value>IP 過曝閾值 (%)</value></data>
+  <data name="Spectrum_UnderexposureThreshold" xml:space="preserve"><value>IP 欠曝閾值 (%)</value></data>
+  <data name="Spectrum_InvalidExposureThresholds" xml:space="preserve"><value>兩個閾值均應在 0% 到 100% 之間，且欠曝閾值須低於過曝閾值。</value></data>
+  <data name="过曝" xml:space="preserve"><value>過曝</value></data>
+  <data name="欠曝" xml:space="preserve"><value>欠曝</value></data>
   <data name="Focus_Edit_Title" xml:space="preserve"><value>自動聚焦參數</value></data>
   <data name="Focus_Edit_Source" xml:space="preserve"><value>參數來源</value></data>
   <data name="Focus_Edit_Name" xml:space="preserve"><value>本機範本名稱</value></data>

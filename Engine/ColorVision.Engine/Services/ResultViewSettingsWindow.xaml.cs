@@ -37,6 +37,7 @@ public partial class ResultViewSettingsWindow : Window
 
         if (config is ViewSpectrumConfig)
             AddRows(nameof(ViewSpectrumConfig.IsShowSpectrumFill), nameof(ViewSpectrumConfig.IsShowColorRendering),
+                nameof(ViewSpectrumConfig.OverexposureThreshold), nameof(ViewSpectrumConfig.UnderexposureThreshold),
                 nameof(ViewSpectrumConfig.EnableNegativeLuminanceGuard), nameof(ViewSpectrumConfig.MinLuminanceValue));
     }
 
@@ -101,8 +102,17 @@ public partial class ResultViewSettingsWindow : Window
                 input.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
             if (!Validation.GetHasError(input)) continue;
 
+            ValidationMessage.Text = EngineLocalization.Get("ResultView_InvalidField");
             ValidationMessage.Visibility = Visibility.Visible;
             input.Focus();
+            return;
+        }
+
+        if (_session.EditableObject is ViewSpectrumConfig spectrum &&
+            !ViewSpectrumConfig.AreExposureThresholdsValid(spectrum.UnderexposureThreshold, spectrum.OverexposureThreshold))
+        {
+            ValidationMessage.Text = EngineLocalization.Get("Spectrum_InvalidExposureThresholds");
+            ValidationMessage.Visibility = Visibility.Visible;
             return;
         }
 

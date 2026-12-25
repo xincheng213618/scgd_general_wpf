@@ -1107,4 +1107,19 @@
   <data name="使用自适应暗表" xml:space="preserve"><value>使用自適應暗表</value></data>
   <data name="测量前自动积分" xml:space="preserve"><value>測量前自動積分</value></data>
   <data name="CalibrationGroup_SelectMappedPosition" xml:space="preserve"><value>請為分組「{0}」選擇已設定的孔位，或取消關聯。</value></data>
+  <data name="光谱仪视图配置" xml:space="preserve"><value>光譜儀視圖設定</value></data>
+  <data name="View" xml:space="preserve"><value>檢視</value></data>
+  <data name="Spectrum" xml:space="preserve"><value>光譜儀</value></data>
+  <data name="查询数量" xml:space="preserve"><value>查詢數量</value></data>
+  <data name="自动刷新" xml:space="preserve"><value>自動重新整理</value></data>
+  <data name="防负亮度" xml:space="preserve"><value>防負亮度</value></data>
+  <data name="亮度最小值" xml:space="preserve"><value>亮度最小值</value></data>
+  <data name="IP 过曝阈值 (%)" xml:space="preserve"><value>IP 過曝閾值 (%)</value></data>
+  <data name="IP 欠曝阈值 (%)" xml:space="preserve"><value>IP 欠曝閾值 (%)</value></data>
+  <data name="曝光状态" xml:space="preserve"><value>曝光狀態</value></data>
+  <data name="过曝" xml:space="preserve"><value>過曝</value></data>
+  <data name="正常" xml:space="preserve"><value>正常</value></data>
+  <data name="欠曝" xml:space="preserve"><value>欠曝</value></data>
+  <data name="请检查标记的输入项。" xml:space="preserve"><value>請檢查標示的輸入欄位。</value></data>
+  <data name="Spectrum_InvalidExposureThresholds" xml:space="preserve"><value>兩個閾值均應在 0% 到 100% 之間，且欠曝閾值須低於過曝閾值。</value></data>
 </root>

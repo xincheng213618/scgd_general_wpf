@@ -5138,6 +5138,12 @@
   <data name="ResultView_SpectrumTitle" xml:space="preserve"><value>光谱仪视图配置</value></data>
   <data name="ResultView_SmuTitle" xml:space="preserve"><value>源表视图配置</value></data>
   <data name="ResultView_InvalidField" xml:space="preserve"><value>请检查标记的输入项。</value></data>
+  <data name="Spectrum_ExposureStatus" xml:space="preserve"><value>曝光状态</value></data>
+  <data name="Spectrum_OverexposureThreshold" xml:space="preserve"><value>IP 过曝阈值 (%)</value></data>
+  <data name="Spectrum_UnderexposureThreshold" xml:space="preserve"><value>IP 欠曝阈值 (%)</value></data>
+  <data name="Spectrum_InvalidExposureThresholds" xml:space="preserve"><value>两个阈值均应在 0% 到 100% 之间，且欠曝阈值须低于过曝阈值。</value></data>
+  <data name="过曝" xml:space="preserve"><value>过曝</value></data>
+  <data name="欠曝" xml:space="preserve"><value>欠曝</value></data>
   <data name="Focus_Edit_Title" xml:space="preserve"><value>自动聚焦参数</value></data>
   <data name="Focus_Edit_Source" xml:space="preserve"><value>参数来源</value></data>
   <data name="Focus_Edit_Name" xml:space="preserve"><value>本地模板名</value></data>

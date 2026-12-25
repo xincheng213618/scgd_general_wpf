@@ -11,12 +11,15 @@ using SqlSugar;
 using System.Collections.Concurrent;
 using System.Collections.ObjectModel;
 using System.ComponentModel;
+using System.ComponentModel.DataAnnotations;
 using System.Diagnostics;
 using System.IO;
 using System.Windows;
+using System.Windows.Data;
 
 namespace Spectrum.Data
 {
+    [DisplayName("光谱仪视图配置")]
     public class ViewResultManagerConfig : ViewModelBase, IConfig
     {
         public static ViewResultManagerConfig Instance => ConfigService.Instance.GetRequiredService<ViewResultManagerConfig>();
@@ -28,6 +31,15 @@ namespace Spectrum.Data
         [DisplayName("自动刷新"), Category("View")]
         public bool AutoRefresh { get => _AutoRefresh; set { _AutoRefresh = value; OnPropertyChanged(); } }
         private bool _AutoRefresh = true;
+
+        [DisplayName("IP 过曝阈值 (%)"), Category("View"), DisplayFormat(DataFormatString = "G")]
+        public double OverexposureThreshold { get => field; set => SetProperty(ref field, value); } = 90;
+
+        [DisplayName("IP 欠曝阈值 (%)"), Category("View"), DisplayFormat(DataFormatString = "G")]
+        public double UnderexposureThreshold { get => field; set => SetProperty(ref field, value); } = 10;
+
+        internal static bool AreExposureThresholdsValid(double lower, double upper)
+            => lower >= 0 && lower < upper && upper <= 100;
 
         [DisplayName("防负亮度"), Category("Spectrum")]
         public bool EnableNegativeLuminanceGuard { get => _EnableNegativeLuminanceGuard; set { _EnableNegativeLuminanceGuard = value; OnPropertyChanged(); } }
@@ -174,8 +186,26 @@ namespace Spectrum.Data
 
         public void EditConfig()
         {
-            new PropertyEditorWindow(Config) { Owner =Application.Current.GetActiveWindow(), WindowStartupLocation = WindowStartupLocation.CenterOwner }.ShowDialog();
-            ConfigService.Instance.SaveConfigs();
+            var editor = new PropertyEditorWindow(Config, PropertyEditorEditMode.Transactional)
+            {
+                Owner = Application.Current.GetActiveWindow(),
+                WindowStartupLocation = WindowStartupLocation.CenterOwner
+            };
+            editor.Submitting += (_, args) =>
+            {
+                var inputs = BindingOperations.GetSourceUpdatingBindings(editor);
+                foreach (var input in inputs)
+                    if (input.IsDirty) input.UpdateSource();
+
+                var draft = (ViewResultManagerConfig)editor.EditConfig;
+                if (inputs.Any(input => input.HasError))
+                    args.ErrorMessage = LocalizedText.Get("请检查标记的输入项。");
+                else if (!ViewResultManagerConfig.AreExposureThresholdsValid(draft.UnderexposureThreshold, draft.OverexposureThreshold))
+                    args.ErrorMessage = LocalizedText.Get("Spectrum_InvalidExposureThresholds");
+                args.Cancel = args.ErrorMessage != null;
+            };
+            editor.Submitted += (_, _) => ConfigService.Instance.SaveConfigs();
+            editor.ShowDialog();
         }
         public void ViewReslutsClear()
         {

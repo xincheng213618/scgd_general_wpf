@@ -184,7 +184,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
 
         private void SetPhotometry(double? minimumLuminance)
         {
-            IP = Math.Round(fIp / 65535 * 100, 2).ToString() + "%";
+            IP = RoundedIpPercent.ToString() + "%";
             float safeLuminance = minimumLuminance is double minimum && fPh < minimum ? (float)minimum : fPh;
             Lv = safeLuminance.ToString();
         }
@@ -447,7 +447,7 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
             fRR = item.fRR ?? 0;
             fGR = item.fGR ?? 0;
             fBR = item.fBR ?? 0;
-            fIp = item.fIp ?? 0;
+            _peakAd = item.fIp;
             fPh = item.fPh ?? 0;
             fPhe = item.fPhe ?? 0;
             fPlambda = item.fPlambda ?? 0;
@@ -624,6 +624,10 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
         /// IP
         /// </summary>
         public string IP { get; set; }
+
+        // Use the displayed precision for threshold comparisons. A missing peak is distinct from a measured zero.
+        private double RoundedIpPercent => Math.Round(fIp / 65535 * 100, 2);
+        internal double? IpPercent => Failure == null && _peakAd.HasValue && float.IsFinite(fIp) ? RoundedIpPercent : null;
         /// <summary>
         /// 亮度Lv(cd/m2)
         /// </summary>
@@ -690,7 +694,8 @@ namespace ColorVision.Engine.Services.Devices.Spectrum.Views
         /// <summary>
         /// 峰值AD
         /// </summary>
-        public float fIp { get; set; }
+        public float fIp { get => _peakAd ?? 0; set => _peakAd = value; }
+        private float? _peakAd;
         /// <summary>
         /// 光度值
         /// </summary>

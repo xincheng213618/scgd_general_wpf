@@ -6,12 +6,53 @@ using ColorVision.Engine.Services.Devices.Spectrum.Views;
 using ColorVision.Themes;
 using SqlSugar;
 using System.Windows;
+using System.Windows.Controls;
+using System.Windows.Media;
+using System.Windows.Threading;
 
 namespace ColorVision.UI.Tests;
 
 public sealed class SpectrumHistoryQueryTests
 {
     private static readonly TimeSpan Deadline = TimeSpan.FromSeconds(10);
+
+    [Fact]
+    public Task ExposureColumnUsesDisplayedIpAndUpdatesExistingRows() => WithAdvancedHistory(async view =>
+    {
+        var list = (ListView)view.FindName("listView1");
+        var columns = ((GridView)list.View).Columns;
+        int ip = columns.IndexOf(columns.Single(c => Equals(c.Header, "IP")));
+        Assert.Equal(EngineLocalization.Get("Spectrum_ExposureStatus"), columns[ip - 1].Header);
+
+        ViewSpectrum.Config.Height = 360;
+        // 6553 and 58982 fall just outside the limits before rounding to 10% and 90%.
+        foreach (float? peak in new float?[] { 65876, 6553, 58982, 0, null, float.NaN })
+            view.ViewResults.Add(ViewResultSpectrum.CreateHistorySummary(new SpectumResultEntity { fIp = peak }, null));
+        view.ViewResults.Add(ViewResultSpectrum.CreateHistorySummary(new SpectumResultEntity { fIp = 65535 }, null, "failed"));
+        list.Measure(new Size(900, 360));
+        list.Arrange(new Rect(0, 0, 900, 360));
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+
+        string Status(int index)
+        {
+            var row = list.ItemContainerGenerator.ContainerFromIndex(index);
+            var presenter = ViewHelper.FindVisualChild<GridViewRowPresenter>(row);
+            return CellText(VisualTreeHelper.GetChild(presenter, ip - 1));
+        }
+
+        static string CellText(DependencyObject node) => node is TextBlock text ? text.Text :
+            string.Concat(Enumerable.Range(0, VisualTreeHelper.GetChildrenCount(node)).Select(i => CellText(VisualTreeHelper.GetChild(node, i))));
+
+        string normal = "●" + EngineLocalization.Get("正常");
+        string under = "▼" + EngineLocalization.Get("欠曝");
+        string over = "▲" + EngineLocalization.Get("过曝");
+        Assert.Equal(new[] { over, normal, normal, under, "—", "—", "—" }, Enumerable.Range(0, 7).Select(Status));
+        ViewSpectrum.Config.UnderexposureThreshold = 11;
+        ViewSpectrum.Config.OverexposureThreshold = 89;
+        await Dispatcher.Yield(DispatcherPriority.ApplicationIdle);
+        Assert.Equal(under, Status(1));
+        Assert.Equal(over, Status(2));
+    });
 
     [Theory]
     [InlineData(false)]

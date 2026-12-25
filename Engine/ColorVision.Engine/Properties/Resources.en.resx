@@ -7598,6 +7598,12 @@ Continue investigating with the original error below.</value></data>
   <data name="ResultView_SpectrumTitle" xml:space="preserve"><value>Spectrometer View Settings</value></data>
   <data name="ResultView_SmuTitle" xml:space="preserve"><value>SMU View Settings</value></data>
   <data name="ResultView_InvalidField" xml:space="preserve"><value>Check the highlighted field.</value></data>
+  <data name="Spectrum_ExposureStatus" xml:space="preserve"><value>IP exposure status</value></data>
+  <data name="Spectrum_OverexposureThreshold" xml:space="preserve"><value>IP overexposure threshold (%)</value></data>
+  <data name="Spectrum_UnderexposureThreshold" xml:space="preserve"><value>IP underexposure threshold (%)</value></data>
+  <data name="Spectrum_InvalidExposureThresholds" xml:space="preserve"><value>Enter thresholds from 0% to 100%. The underexposure threshold must be lower than the overexposure threshold.</value></data>
+  <data name="过曝" xml:space="preserve"><value>Overexposed</value></data>
+  <data name="欠曝" xml:space="preserve"><value>Underexposed</value></data>
   <data name="Focus_Edit_Title" xml:space="preserve"><value>Autofocus settings</value></data>
   <data name="Focus_Edit_Source" xml:space="preserve"><value>Source</value></data>
   <data name="Focus_Edit_Name" xml:space="preserve"><value>Local preset name</value></data>

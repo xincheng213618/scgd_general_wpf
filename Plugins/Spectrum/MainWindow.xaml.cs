@@ -1669,7 +1669,7 @@ namespace Spectrum
             var visibleColumns = new List<(string Header, string BindingPath)>();
             foreach (var col in gridView.Columns)
             {
-                if (col.Width == 0) continue; // hidden column
+                if (col.Width == 0 || col == ColExposureStatus) continue; // Exposure is a visual cue only.
                 string header = col.Header?.ToString() ?? "";
                 string path = "";
 

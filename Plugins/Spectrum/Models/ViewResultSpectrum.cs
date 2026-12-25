@@ -100,7 +100,9 @@ namespace Spectrum.Models
             _spectralDatas = null;
             SpectrumRevision++;
 
-            IP = Math.Round(fIp / 65535 * 100, 2).ToString() + "%";
+            double percent = Math.Round(fIp / 65535 * 100, 2);
+            IP = percent.ToString() + "%";
+            IpPercent = double.IsFinite(percent) ? percent : null;
 
             float safeLuminance = GetSafeLuminanceValue(fPh);
             Lv = safeLuminance.ToString();
@@ -495,6 +497,7 @@ namespace Spectrum.Models
         /// </summary>
         [DisplayName("IP")]
         public string IP { get; set; }
+        internal double? IpPercent { get; private set; }
         /// <summary>
         /// 亮度Lv(cd/m2)
         /// 

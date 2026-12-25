@@ -11,6 +11,8 @@
         xmlns:local="clr-namespace:Spectrum"
         xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
         xmlns:models="clr-namespace:Spectrum.Models"
+        xmlns:data="clr-namespace:Spectrum.Data"
+        xmlns:sorts="clr-namespace:ColorVision.UI.Sorts;assembly=ColorVision.UI"
         xmlns:properties="clr-namespace:Spectrum.Properties"
         xmlns:uiProperties="clr-namespace:ColorVision.UI.Properties;assembly=ColorVision.UI"
         xmlns:xcad="https://github.com/Dirkster99/AvalonDock"
@@ -30,6 +32,22 @@
                 <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
                 <Setter Property="VerticalAlignment" Value="Center" />
             </Style>
+            <local:SpectrumExposureConverter x:Key="SpectrumExposure"/>
+            <DataTemplate x:Key="ExposureCell" DataType="{x:Type models:ViewResultSpectrum}">
+                <DockPanel MinWidth="60">
+                    <DockPanel.DataContext>
+                        <MultiBinding Converter="{StaticResource SpectrumExposure}">
+                            <Binding/>
+                            <Binding Source="{x:Static data:ViewResultManagerConfig.Instance}" Path="UnderexposureThreshold"/>
+                            <Binding Source="{x:Static data:ViewResultManagerConfig.Instance}" Path="OverexposureThreshold"/>
+                            <Binding RelativeSource="{RelativeSource AncestorType=ListView}" Path="Background.Color"/>
+                        </MultiBinding>
+                    </DockPanel.DataContext>
+                    <TextBlock Text="{Binding Symbol}" Foreground="{Binding Color}" FontFamily="Segoe UI Symbol"
+                               FontSize="11" TextAlignment="Center" Width="12" Margin="0,0,4,0"/>
+                    <TextBlock Text="{Binding Text}"/>
+                </DockPanel>
+            </DataTemplate>
             <Style TargetType="Expander">
                 <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}" />
                 <Setter Property="IsExpanded" Value="True" />
@@ -573,7 +591,7 @@
 
                                             <TextBlock Grid.Row="1" Margin="8,2,8,5" Style="{StaticResource DeviceErrorTextStyle}"
                                                        Text="{Binding ViewResultManager.HistoryWarning}" />
-                                            <ListView x:Name="ViewResultList" Grid.Row="2" Padding="2" BorderThickness="0" PreviewKeyDown="listView1_PreviewKeyDown" SelectedIndex="{Binding ViewResultManager.ViewReslutsSelectedIndex}" SelectionChanged="listView1_SelectionChanged" SelectionMode="Extended" Style="{StaticResource ListView.Small}">
+                                            <ListView x:Name="ViewResultList" Grid.Row="2" Padding="2" BorderThickness="0" Background="{DynamicResource CV.Surface.Window}" PreviewKeyDown="listView1_PreviewKeyDown" SelectedIndex="{Binding ViewResultManager.ViewReslutsSelectedIndex}" SelectionChanged="listView1_SelectionChanged" SelectionMode="Extended" Style="{StaticResource ListView.Small}">
                                                 <ListView.ItemContainerStyle>
                                                     <Style TargetType="ListViewItem" BasedOn="{StaticResource ListViewItemBaseStyle.Small}">
                                                         <Setter Property="ContextMenu"><Setter.Value><ContextMenu/></Setter.Value></Setter>
@@ -614,10 +632,12 @@
                                                                 </DataTemplate>
                                                             </GridViewColumn.CellTemplate>
                                                         </GridViewColumn>
+                                                        <GridViewColumn x:Name="ColExposureStatus" Header="{display:DisplayText Key=曝光状态}"
+                                                                        CellTemplate="{StaticResource ExposureCell}" sorts:SortableExtension.SortMemberPath="fIp"/>
                                                         <GridViewColumn Header="IP">
                                                             <GridViewColumn.CellTemplate>
                                                                 <DataTemplate DataType="{x:Type models:ViewResultSpectrum}">
-                                                                    <TextBlock Text="{Binding IP}" />
+                                                                    <TextBlock Text="{Binding IP}" MinWidth="62" />
                                                                 </DataTemplate>
                                                             </GridViewColumn.CellTemplate>
                                                         </GridViewColumn>
