@@ -48,7 +48,7 @@ public sealed class LineGhostProcessTests
             Insert(11, LineGhostDirection.Vertical, 6);
             Insert(12, LineGhostDirection.Horizontal, 8);
             var total = new ObjectiveTestResult { TotalResult = true };
-            Assert.Null(JObject.FromObject(total)["LineGhostTestResults"]);
+            Assert.False(Assert.IsType<JObject>(JObject.FromObject(total)["LineGhostTestResults"]).HasValues);
             IProcessExecutionContext Step(int id) => new(Open)
             {
                 Batch = new MeasureBatchModel { Id = id }, Result = new() { Result = true, BatchId = id }, ObjectiveTestResult = total

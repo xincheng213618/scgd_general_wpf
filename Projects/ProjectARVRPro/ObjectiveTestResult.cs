@@ -61,7 +61,6 @@ namespace ProjectARVRPro
 
         [DisplayName("黑场测试")]
         public Dictionary<string, BlackTestResult> BlackTestResults { get; set; } = new();
-        public bool ShouldSerializeBlackTestResults() => BlackTestResults is { Count: > 0 };
 
         [DisplayName("Demura")]
         public Dictionary<string, DemuraTestResult> DemuraTestResults { get; set; } = new();
@@ -74,7 +73,6 @@ namespace ProjectARVRPro
 
         [DisplayName("五点重影检测（线图）")]
         public Dictionary<string, Process.Ghost.LineGhostTestResult> LineGhostTestResults { get; set; } = new();
-        public bool ShouldSerializeLineGhostTestResults() => LineGhostTestResults is { Count: > 0 };
 
         [DisplayName("杂散光")]
         [JsonProperty(NullValueHandling = NullValueHandling.Ignore)]
