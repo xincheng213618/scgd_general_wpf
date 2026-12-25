@@ -6,7 +6,7 @@ import type { ReactNode } from 'react'
 import { Link, useSearchParams } from 'react-router-dom'
 import { DeviceDisplayNameEditor } from '../components/DeviceDisplayNameEditor'
 import { DeviceUpdateFilters } from '../components/DeviceUpdateFilters'
-import { DeviceAppVersion, LatestDeviceDownload, UpdateResults } from '../components/DeviceUpdateResults'
+import { LatestDeviceDownload, UpdateResults } from '../components/DeviceUpdateResults'
 import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
@@ -16,14 +16,14 @@ import type { DeviceUpdateHistoryQuery, DeviceUpdateOverviewItem, LegacyFeedback
 import type { AuthSession } from '../types/site'
 import { deviceFeedbackPath } from '../utils/feedback'
 import { canLinkFeedbackAndUpdates, hasPermission } from '../utils/permissions'
-import { formatDeviceUpdateTime, normalizeUpdateDeviceId, updateDeviceDetailPath, updateDeviceIdentity } from '../utils/updateDevices'
+import { deviceAppVersion, formatDeviceUpdateTime, normalizeUpdateDeviceId, updateDeviceDetailPath, updateDeviceIdentity } from '../utils/updateDevices'
 
 type SearchValues = Pick<DeviceUpdateHistoryQuery, 'machine' | 'componentType'>
 type OverviewContext = { overviewSearch: string; componentType?: UpdateHistoryComponentType; reloadAfterEdit?: () => void }
 
 const wrapText = { overflowWrap: 'anywhere' } as const
 const appVersionLabel = (
-  <Tooltip title="显示上次上报的运行版本。主程序安装完成时间晚于该次上报时，优先显示已安装版本。">
+  <Tooltip title="按接收时间显示客户端最近上报或安装的主程序版本。点击版本号查看查版与安装记录。">
     <span>主程序版本</span>
   </Tooltip>
 )
@@ -34,7 +34,7 @@ const updateSourceLabel = (
 )
 const sourceLabels = { installed: '安装回执', observed: '版本变化', baseline: '首次上报' }
 
-function deviceDetailLocation(deviceId: string, componentType?: UpdateHistoryComponentType, view?: 'feedback' | 'requests') {
+function deviceDetailLocation(deviceId: string, componentType?: UpdateHistoryComponentType, view?: 'feedback' | 'requests' | 'versions') {
   const search = new URLSearchParams()
   if (componentType) search.set('componentType', componentType)
   if (view) search.set('view', view)
@@ -61,6 +61,17 @@ function DeviceIdentity({ device, context }: { device: DeviceUpdateOverviewItem;
         {!usesIdAsTitle && <Typography.Text type="secondary" title={device.deviceId} copyable={{ text: device.deviceId }}>{shortId}</Typography.Text>}
       </Flex>
     </Flex>
+  )
+}
+
+function DeviceVersionLink({ device, context }: { device: DeviceUpdateOverviewItem; context: OverviewContext }) {
+  const version = deviceAppVersion(device)
+  if (!version) return <Typography.Text type="secondary">暂无上报</Typography.Text>
+  const id = normalizeUpdateDeviceId(device.deviceId)
+  if (!id) return version
+  return (
+    <Link to={deviceDetailLocation(id, undefined, 'versions')} state={{ overviewSearch: context.overviewSearch }}
+      title="查看版本与 IP 记录" style={wrapText}>{version}</Link>
   )
 }
 
@@ -124,7 +135,7 @@ function DeviceListResults({ items, isPhone, canViewFeedback, context }: {
   )
   const columns: TableColumnsType<DeviceUpdateOverviewItem> = [
     { title: canViewFeedback ? '显示名 / 机器名' : '机器名 / 设备号', key: 'device', width: 275, render: (_, device) => <DeviceIdentity device={device} context={context} /> },
-    { title: appVersionLabel, key: 'appVersion', width: 165, render: (_, device) => <DeviceAppVersion device={device} /> },
+    { title: appVersionLabel, key: 'appVersion', width: 120, render: (_, device) => <DeviceVersionLink device={device} context={context} /> },
     { title: updateSourceLabel, key: 'source', width: 245, render: (_, device) => <DeviceUpdateSource device={device} /> },
     { title: '最近请求', key: 'requests', width: 180, render: (_, device) => <DeviceRequests device={device} context={context} /> },
     { title: latestDownloadLabel, key: 'download', render: (_, device) => <LatestDeviceDownload download={device.latestDownload} emptyLabel={emptyLabel} /> },
@@ -135,7 +146,7 @@ function DeviceListResults({ items, isPhone, canViewFeedback, context }: {
       <Flex vertical gap={8} style={{ width: '100%', ...wrapText }}>
         <DeviceIdentity device={device} context={context} />
         <Descriptions size="small" column={1}>
-          <Descriptions.Item label={appVersionLabel}><DeviceAppVersion device={device} /></Descriptions.Item>
+          <Descriptions.Item label={appVersionLabel}><DeviceVersionLink device={device} context={context} /></Descriptions.Item>
           <Descriptions.Item label={updateSourceLabel}><DeviceUpdateSource device={device} /></Descriptions.Item>
           <Descriptions.Item label="最近请求"><DeviceRequests device={device} context={context} /></Descriptions.Item>
           <Descriptions.Item label={latestDownloadLabel}><LatestDeviceDownload download={device.latestDownload} emptyLabel={emptyLabel} /></Descriptions.Item>

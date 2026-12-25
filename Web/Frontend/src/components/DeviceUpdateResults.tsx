@@ -1,7 +1,7 @@
 import { Button, Descriptions, Flex, List, Table, Tag, Typography } from 'antd'
 import type { TableColumnsType } from 'antd'
 import type { ReactNode } from 'react'
-import type { DeviceUpdateHistoryItem, DeviceUpdateOverviewItem, DeviceUpdateRequestItem, UpdateHistoryComponentType } from '../types/admin'
+import type { DeviceUpdateHistoryItem, DeviceUpdateOverviewItem, DeviceUpdateRequestItem, DeviceVersionRecord, UpdateHistoryComponentType } from '../types/admin'
 import { formatDeviceUpdateTime as dateTime } from '../utils/updateDevices'
 
 type DeviceFilter = (value: string) => void
@@ -120,16 +120,42 @@ export function RequestResults({ items, onFilter, isPhone }: { items: DeviceUpda
   )
 }
 
-export function DeviceAppVersion({ device, inline = false }: { device: DeviceUpdateOverviewItem; inline?: boolean }) {
-  const { installedAppVersionAfterReport: installed, lastReportedAppVersion: reported } = device
-  if (!installed && !reported) return <Typography.Text type="secondary">暂无上报</Typography.Text>
+function recordTime(item: DeviceVersionRecord) {
   return (
-    <Flex vertical={!inline} wrap={inline} gap={inline ? 8 : 2} style={wrapText}>
-      {installed && <Typography.Text>已安装 {installed}</Typography.Text>}
-      {reported && reported !== installed && (
-        <Typography.Text type={installed ? 'secondary' : undefined}>上次运行 {reported}</Typography.Text>
-      )}
+    <Flex gap={6} align="baseline" wrap>
+      <time dateTime={item.recordedAt}>{dateTime(item.recordedAt)}</time>
+      {item.timeSource === 'completed' && <Tag>安装完成时间</Tag>}
     </Flex>
+  )
+}
+
+function recordSource(item: DeviceVersionRecord) {
+  return item.kind === 'installed' ? <Tag color="green">安装回执</Tag> : <Tag color="blue">查版请求</Tag>
+}
+
+function recordIp(item: DeviceVersionRecord) {
+  return item.reportIp ? <Typography.Text copyable style={wrapText}>{item.reportIp}</Typography.Text>
+    : <Typography.Text type="secondary">未记录</Typography.Text>
+}
+
+export function VersionResults({ items, isPhone }: { items: DeviceVersionRecord[]; isPhone: boolean }) {
+  const columns: TableColumnsType<DeviceVersionRecord> = [
+    { title: '时间（北京时间）', key: 'time', width: 280, render: (_, item) => recordTime(item) },
+    { title: '来源', key: 'source', width: 110, render: (_, item) => recordSource(item) },
+    { title: '主程序版本', key: 'version', width: 135, render: (_, item) => item.version || '未上报' },
+    { title: 'IP', key: 'ip', width: 200, render: (_, item) => recordIp(item) },
+    { title: '归属地', key: 'location', render: (_, item) => item.reportLocation || emptyValue },
+  ]
+  return (
+    <UpdateResults items={items} columns={columns} rowKey={(item) => `${item.kind}-${item.id}`} isPhone={isPhone}
+      renderPhone={(item) => (
+        <Flex vertical gap={6} style={{ width: '100%', ...wrapText }}>
+          <Flex gap={4} align="baseline">{recordSource(item)}<Typography.Text strong>{item.version || '未上报'}</Typography.Text></Flex>
+          {recordTime(item)}
+          <Flex gap={8} align="baseline" wrap>IP {recordIp(item)}</Flex>
+          <Typography.Text type="secondary">归属地 {item.reportLocation || emptyValue}</Typography.Text>
+        </Flex>
+      )} />
   )
 }
 

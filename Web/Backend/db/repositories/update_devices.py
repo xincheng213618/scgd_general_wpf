@@ -8,12 +8,52 @@ from db.repositories.update_requests import latest_app_check_source
 from services.update_history import is_update_device_id
 
 
+# Receipts predating server timestamps only have the client's installation time.
+_APP_INSTALLS = """
+    SELECT receipt.device_id, receipt.operation_id,
+           COALESCE(receipt.received_at, receipt.completed_at) AS recorded_at,
+           receipt.received_at IS NULL AS use_completion_time,
+           json_extract(part.value, '$.toVersion') AS version, receipt.report_ip, receipt.report_location
+    FROM update_install_history AS receipt, json_each(receipt.components_json) AS part
+    WHERE json_extract(part.value, '$.componentType') = 'app'
+"""
+
+
 def _request_time_as_utc(value: str) -> str:
     # The request writer saves UTC with zero or six fractional digits. Receipts
     # use seven digits and a Z suffix. Match that format for the same sort order.
     return f"""SUBSTR({value}, 1, 19) || '.' ||
         CASE WHEN SUBSTR({value}, 20, 1) = '.' THEN SUBSTR({value}, 21, 6) || '0'
              ELSE '0000000' END || 'Z'"""
+
+
+def list_device_versions(get_db, *, device_id: str, page: int, page_size: int, before: str | None = None) -> dict:
+    """Keep every main app check and each unique installation, including repeated versions."""
+    records = f"""
+        WITH app_installs AS ({_APP_INSTALLS}),
+        records AS (
+            SELECT id, 'check' AS kind, {_request_time_as_utc("requested_at")} AS recordedAt,
+                   'received' AS timeSource, client_version AS version, report_ip AS reportIp,
+                   report_location AS reportLocation
+            FROM update_request_log
+            WHERE device_id = :device_id AND component_type = 'app' AND request_kind = 'check'
+            UNION ALL
+            SELECT operation_id, 'installed', recorded_at,
+                   CASE WHEN use_completion_time THEN 'completed' ELSE 'received' END,
+                   version, report_ip, report_location
+            FROM app_installs WHERE device_id = :device_id
+        )
+    """
+    where = "WHERE recordedAt <= :before" if before else ""
+    params = {"device_id": device_id, "before": before, "limit": page_size, "offset": (page - 1) * page_size}
+    with closing(get_db()) as db:
+        db.execute("BEGIN")
+        total = db.execute(f"{records} SELECT COUNT(*) FROM records {where}", params).fetchone()[0]
+        rows = db.execute(f"""
+            {records} SELECT * FROM records {where}
+            ORDER BY recordedAt DESC, kind, id DESC LIMIT :limit OFFSET :offset
+        """, params).fetchall()
+    return {"items": [dict(row) for row in rows], "total": total, "page": page, "pageSize": page_size}
 
 
 def list_update_devices(
@@ -60,7 +100,8 @@ def list_update_devices(
             )
         rows = db.execute(
             f"""
-            WITH feedback_devices AS (
+            WITH app_installs AS ({_APP_INSTALLS}),
+            feedback_devices AS (
                 SELECT key AS device_id, json_extract(value, '$[0]') AS machine_name,
                        json_extract(value, '$[1]') AS received_at
                 FROM json_each(:feedback)
@@ -148,12 +189,10 @@ def list_update_devices(
                    page.request_count AS requestCount, page.download_count AS downloadCount,
                    last_report.client_version AS lastReportedAppVersion,
                    CASE WHEN :include_update_source THEN (
-                       SELECT json_extract(part.value, '$.toVersion')
-                       FROM update_install_history AS receipt, json_each(receipt.components_json) AS part
-                       WHERE receipt.device_id = page.device_id
-                         AND receipt.completed_at > COALESCE({_request_time_as_utc("last_report.requested_at")}, '')
-                         AND json_extract(part.value, '$.componentType') = 'app'
-                       ORDER BY receipt.completed_at DESC, receipt.operation_id DESC LIMIT 1
+                       SELECT version FROM app_installs
+                       WHERE device_id = page.device_id
+                         AND recorded_at > COALESCE({_request_time_as_utc("last_report.requested_at")}, '')
+                       ORDER BY recorded_at DESC, operation_id DESC LIMIT 1
                    ) END AS installedAppVersionAfterReport,
                    latest_download.updated_at AS download_updated_at,
                    latest_download.from_version AS download_from_version,

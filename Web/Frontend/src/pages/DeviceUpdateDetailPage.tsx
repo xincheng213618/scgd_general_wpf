@@ -4,23 +4,24 @@ import { useCallback, useState } from 'react'
 import type { ReactNode } from 'react'
 import { Link, useLocation, useParams, useSearchParams } from 'react-router-dom'
 import { DeviceDisplayNameEditor } from '../components/DeviceDisplayNameEditor'
-import { DeviceAppVersion, HistoryResults, RequestResults } from '../components/DeviceUpdateResults'
+import { HistoryResults, RequestResults, VersionResults } from '../components/DeviceUpdateResults'
 import { DeviceUpdateTimeline } from '../components/DeviceUpdateTimeline'
 import { FeedbackSubmitter } from '../components/FeedbackSubmitter'
 import { ResourceError, ResourceRefresh } from '../components/ResourceRefresh'
 import { useAsyncResource } from '../hooks/useAsyncResource'
 import { usePhoneLayout } from '../hooks/usePhoneLayout'
-import { getDeviceUpdateTimeline, getDeviceUpdateHistory, getDeviceUpdateOverview, getDeviceUpdateRequests, getFeedbackInbox } from '../services/admin'
+import { getDeviceUpdateTimeline, getDeviceUpdateHistory, getDeviceUpdateOverview, getDeviceUpdateRequests, getDeviceVersionRecords, getFeedbackInbox } from '../services/admin'
 import { ApiRequestError, AuthRequiredError } from '../services/request'
 import type { DeviceUpdateHistoryQuery, FeedbackItem } from '../types/admin'
 import type { AuthSession } from '../types/site'
 import { deviceFeedbackPath, feedbackBeijingTime, feedbackDetailPath, feedbackStatusColors, feedbackStatusLabels } from '../utils/feedback'
 import { canLinkFeedbackAndUpdates, hasPermission } from '../utils/permissions'
-import { devicesOverviewPath, formatDeviceUpdateTime, normalizeUpdateDeviceId, updateDeviceIdentity } from '../utils/updateDevices'
+import { deviceAppVersion, devicesOverviewPath, formatDeviceUpdateTime, normalizeUpdateDeviceId, updateDeviceIdentity } from '../utils/updateDevices'
 
 const wrapText = { overflowWrap: 'anywhere' } as const
 const tabs = {
   updates: { label: '更新历史', empty: '该设备暂无更新或运行版本记录' },
+  versions: { label: '版本与 IP', empty: '该设备暂无主程序查版或安装记录' },
   history: { label: '下载回执', empty: '该设备暂无下载回执' },
   feedback: { label: '反馈', empty: '该设备暂无反馈' },
   requests: { label: '版本请求', empty: '该设备暂无版本请求' },
@@ -46,6 +47,7 @@ function useDeviceRecords(view: DeviceView, { machine, componentType, page, page
   const load = useCallback(async (signal: AbortSignal) => {
     const query = { machine, componentType, page, pageSize }
     if (view === 'updates') return { view, ...await getDeviceUpdateTimeline(query, signal) }
+    if (view === 'versions') return { view, ...await getDeviceVersionRecords(query, signal) }
     if (view === 'history') return { view, ...await getDeviceUpdateHistory(query, signal) }
     if (view === 'requests') return { view, ...await getDeviceUpdateRequests(query, signal) }
     const { access, items, total, limit, offset } = await getFeedbackInbox({ deviceId: machine, status: 'all', current: page, pageSize }, signal)
@@ -94,7 +96,8 @@ function DeviceDetails({ deviceId, session }: { deviceId: string; session: AuthS
   }
   const returnState = { overviewSearch: returnSearch.toString() }
   const selected = searchParams.get('view')
-  const view = (selected === 'feedback' && canViewFeedback) || selected === 'requests' || selected === 'history' ? selected : 'updates'
+  const view = (selected === 'feedback' && canViewFeedback) || selected === 'requests' || selected === 'history'
+    || selected === 'versions' ? selected : 'updates'
   const inDiagnostics = view === 'history' || view === 'requests'
   const component = searchParams.get('componentType')
   const componentType = inDiagnostics && (component === 'app' || component === 'plugin') ? component : undefined
@@ -104,6 +107,7 @@ function DeviceDetails({ deviceId, session }: { deviceId: string; session: AuthS
   const details = useDeviceDetails(deviceId, canViewFeedback)
   const records = useDeviceRecords(view, { machine: deviceId, componentType, page, pageSize: paging.pageSize })
   const device = details.data
+  const version = device && deviceAppVersion(device)
   const check = device?.fallbackCheckSource
   const identity = device && updateDeviceIdentity(device)
   const feedbackCount = device?.feedbackSummary?.count ?? (records.data?.view === 'feedback' ? records.data.total : undefined)
@@ -128,6 +132,8 @@ function DeviceDetails({ deviceId, session }: { deviceId: string; session: AuthS
     content = <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={records.data.total ? '当前页暂无记录' : tabs[view].empty} />
   } else if (records.data?.view === 'updates') {
     content = <DeviceUpdateTimeline key={records.data.page} items={records.data.items} />
+  } else if (records.data?.view === 'versions') {
+    content = <VersionResults items={records.data.items} isPhone={isPhone} />
   } else if (records.data?.view === 'history') {
     content = <HistoryResults items={records.data.items} isPhone={isPhone} />
   } else if (records.data?.view === 'requests') {
@@ -138,6 +144,11 @@ function DeviceDetails({ deviceId, session }: { deviceId: string; session: AuthS
 
   const panel = (
     <Flex vertical gap={16}>
+      {view === 'versions' && (
+        <Typography.Text type="secondary">
+          每次主程序查版和安装各记一条，按接收时间倒序显示。旧回执缺少接收时间时显示安装完成时间。时间均为北京时间。
+        </Typography.Text>
+      )}
       {view === 'feedback' && (
         <Flex align="baseline" gap={10} wrap>
           <Typography.Text type="secondary">以下反馈按设备标识匹配。提交账号仅代表当次反馈的提交人。</Typography.Text>
@@ -192,7 +203,7 @@ function DeviceDetails({ deviceId, session }: { deviceId: string; session: AuthS
               {device && canViewFeedback && hasPermission(session, 'feedback:manage') && (
                 <DeviceDisplayNameEditor key={device.machineName} device={device} reload={details.reload} />
               )}
-              {device && (device.lastReportedAppVersion || device.installedAppVersionAfterReport) && <DeviceAppVersion device={device} inline />}
+              {version && <Tag color="blue">主程序版本 {version}</Tag>}
               {device?.feedbackOnly && <Tag>仅有反馈 · 运行版本暂无上报</Tag>}
             </Flex>
             {identity?.secondaryMachine && <Typography.Text type="secondary">机器名 {identity.secondaryMachine}</Typography.Text>}
@@ -212,6 +223,7 @@ function DeviceDetails({ deviceId, session }: { deviceId: string; session: AuthS
           selectView(nextView === 'diagnostics' ? 'history' : nextView === 'feedback' ? 'feedback' : 'updates')
         }} items={[
           { key: 'updates', label: tabs.updates.label, children: view === 'updates' ? panel : null },
+          { key: 'versions', label: tabs.versions.label, children: view === 'versions' ? panel : null },
           ...(canViewFeedback ? [{ key: 'feedback', label: feedbackCount ? `反馈 (${feedbackCount})` : '反馈', children: view === 'feedback' ? panel : null }] : []),
           { key: 'diagnostics', label: '诊断记录', children: inDiagnostics ? panel : null },
         ]} />

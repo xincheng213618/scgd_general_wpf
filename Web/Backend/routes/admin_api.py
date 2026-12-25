@@ -1350,7 +1350,8 @@ def _parse_update_detail_filters() -> tuple[str, str, int, int]:
 
 @admin_api.get("/stats/update-history")
 def stats_update_history():
-    """Return raw downloads or the device timeline of installations and observed versions."""
+    """Return downloads, the device timeline or individual main app version records."""
+    from db.repositories.update_devices import list_device_versions
     from db.repositories.update_history import SqliteUpdateHistoryRepository
     from services.update_history import is_update_device_id, normalize_update_timestamp
 
@@ -1359,16 +1360,20 @@ def stats_update_history():
         supplied_before = request.args.get("before")
         before = normalize_update_timestamp(supplied_before, field="before") if supplied_before is not None else None
         view = request.args.get("view")
-        if view not in (None, "timeline"):
-            raise ValueError("view must be timeline when provided")
+        if view not in (None, "timeline", "versions"):
+            raise ValueError("view must be timeline or versions when provided")
         if view and not is_update_device_id(machine.lower()):
-            raise ValueError("update timeline requires an exact update device ID")
+            raise ValueError("device history requires an exact update device ID")
         if view and component_type:
-            raise ValueError("update timeline lists complete operations without a component filter")
+            raise ValueError("device history does not accept a component filter")
     except ValueError as exc:
         return jsonify({"error": str(exc), "status": 400}), 400
     history = SqliteUpdateHistoryRepository(_get_ctx().get_db)
-    if view:
+    if view == "versions":
+        result = list_device_versions(
+            _get_ctx().cache.get_read_db, device_id=machine.lower(), page=page, page_size=page_size, before=before,
+        )
+    elif view == "timeline":
         result = history.query_timeline(machine.lower(), page, page_size, before=before)
     else:
         result = history.query(machine, component_type, page, page_size, before=before)

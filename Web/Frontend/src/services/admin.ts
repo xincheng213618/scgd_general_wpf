@@ -25,6 +25,7 @@ import type {
   DeviceUpdatePage,
   DeviceUpdateRequestItem,
   DeviceUpdateTimelineItem,
+  DeviceVersionRecord,
   FeedbackDetail,
   FeedbackDrawerDetail,
   FeedbackHandling,
@@ -111,6 +112,12 @@ export function getDeviceUpdateTimeline(query: DeviceUpdateHistoryQuery, signal?
   const search = updateHistorySearch(query)
   search.set('view', 'timeline')
   return getJson<DeviceUpdatePage<DeviceUpdateTimelineItem>>(`/api/admin/stats/update-history?${search}`, signal)
+}
+
+export function getDeviceVersionRecords(query: DeviceUpdateHistoryQuery, signal?: AbortSignal) {
+  const search = updateHistorySearch(query)
+  search.set('view', 'versions')
+  return getJson<DeviceUpdatePage<DeviceVersionRecord>>(`/api/admin/stats/update-history?${search}`, signal)
 }
 
 export function getDeviceUpdateOverview(query: DeviceUpdateHistoryQuery & { includeUpdateSource?: boolean }, includeFeedback: boolean, signal?: AbortSignal) {

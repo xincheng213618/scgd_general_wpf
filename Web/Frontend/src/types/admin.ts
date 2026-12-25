@@ -77,6 +77,16 @@ export interface DeviceInstalledUpdate {
 
 export type DeviceUpdateTimelineItem = DeviceInstalledUpdate | (DeviceReportedAppVersion & { kind: 'observed' })
 
+export interface DeviceVersionRecord {
+  id: number | string
+  kind: 'check' | 'installed'
+  recordedAt: string
+  timeSource: 'received' | 'completed'
+  version: string | null
+  reportIp: string | null
+  reportLocation: string | null
+}
+
 export interface DeviceUpdateRequestItem {
   id: number
   requestedAt: string

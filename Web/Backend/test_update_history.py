@@ -5,6 +5,7 @@ import json
 import tempfile
 import unittest
 from contextlib import closing, redirect_stdout
+from datetime import datetime, timezone
 from importlib import import_module
 from io import StringIO
 from pathlib import Path
@@ -237,7 +238,9 @@ class UpdateHistoryTests(unittest.TestCase):
         })
         lookup.assert_called_once()
 
-    def test_device_separates_newer_app_install_from_last_version_report(self):
+    @patch("db.repositories.update_history.datetime")
+    def test_device_separates_newer_app_install_from_last_version_report(self, clock):
+        clock.now.return_value = datetime(2026, 12, 10, 4, 0, 2, tzinfo=timezone.utc)
         device_id = hashlib.sha256(DEVICE_KEY.encode()).hexdigest()
 
         def device():
@@ -262,6 +265,51 @@ class UpdateHistoryTests(unittest.TestCase):
         item = device()
         self.assertEqual(item["lastReportedAppVersion"], "1.4.18.120")
         self.assertIsNone(item["installedAppVersionAfterReport"])
+
+    @patch("db.repositories.update_requests.lookup_update_ip_location", return_value="中国 · 上海市")
+    @patch("db.repositories.update_history.lookup_update_ip_location", return_value="中国 · 北京市")
+    @patch("db.repositories.update_history.datetime")
+    def test_version_records_retain_each_check_and_use_first_receipt_even_for_downgrades(self, clock, *_):
+        device = hashlib.sha256(DEVICE_KEY.encode()).hexdigest()
+        params = {"machine": device, "view": "versions", "pageSize": 2}
+        self.assertEqual(self.client.get(ADMIN_PATH, query_string=params).status_code, 401)
+        for invalid in ({"machine": "UNIT-PC"}, {"machine": ""}, {"componentType": "plugin"}):
+            response = self.client.get(ADMIN_PATH, headers=self.history_headers, query_string={**params, **invalid})
+            self.assertEqual(response.status_code, 400)
+        stamp = "2026-12-10T07:00:00+00:00"
+        self.record_request(device, stamp, client_version="1.4.18.186", report_ip="192.0.2.1")
+        self.record_request(device, stamp, client_version="1.4.18.186", report_ip="192.0.2.2", status=304)
+        self.record_request("b" * 64, stamp, client_version="1.2.3", report_ip="192.0.2.3")
+        self.record_request(device, stamp, component="plugin", client_version="1.4.18.186")
+        self.record_request(device, stamp, kind="full")
+        self.assertEqual(self.submit(self.event()).status_code, 200)
+
+        # Installation clocks can lag the server. Accept the most recently received version, even if lower.
+        clock.now.return_value = datetime(2026, 12, 10, 8, tzinfo=timezone.utc)
+        upgrade = self.event(toVersion="1.4.18.187", updatedAt="2026-12-10T09:00:00Z")
+        first = str(uuid4())
+        self.assertEqual(self.submit_install(first, upgrade, address="192.0.2.4").status_code, 200)
+        clock.now.return_value = datetime(2026, 12, 10, 8, 1, tzinfo=timezone.utc)
+        downgrade = self.event(fromVersion="1.4.18.187", toVersion="1.4.18.125")
+        plugin = self.event(componentType="plugin", componentId="Fixture.Plugin")
+        self.assertEqual(self.submit_install(str(uuid4()), downgrade, plugin, address="192.0.2.5").status_code, 200)
+        clock.now.return_value = datetime(2026, 12, 10, 8, 2, tzinfo=timezone.utc)
+        self.assertEqual(self.submit_install(first, upgrade, address="192.0.2.6").status_code, 200)
+        [overview] = self.query(DEVICES_PATH, machine=device, includeUpdateSource="true")["items"]
+        self.assertEqual(overview["installedAppVersionAfterReport"], "1.4.18.125")
+        first_page, second_page = (self.query(**params, page=page) for page in (1, 2))
+        self.assertEqual(first_page["total"], 4)
+        self.assertEqual([(item["kind"], item["version"], item["reportIp"]) for item in
+                          first_page["items"] + second_page["items"]], [
+            ("installed", "1.4.18.125", "192.0.2.5"), ("installed", "1.4.18.187", "192.0.2.4"),
+            ("check", "1.4.18.186", "192.0.2.2"), ("check", "1.4.18.186", "192.0.2.1"),
+        ])
+        self.assertEqual(first_page["items"][0]["recordedAt"], "2026-12-10T08:01:00.0000000Z")
+        self.assertEqual(first_page["items"][0]["timeSource"], "received")
+        self.assertEqual(first_page["items"][0]["reportLocation"], "中国 · 北京市")
+        self.assertEqual(second_page["items"][0]["reportLocation"], "中国 · 上海市")
+        self.assertEqual(self.query(**params, before=stamp)["total"], 2)
+        self.assertEqual(self.query(**params, page=3)["items"], [])
 
     @patch("db.repositories.update_requests.lookup_update_ip_location", return_value="中国 · 上海市")
     def test_missing_baseline_ip_shows_separate_latest_check_without_rewriting_history(self, _lookup):
@@ -991,6 +1039,7 @@ class UpdateHistoryTests(unittest.TestCase):
             self.assertEqual(read_schema_version(db), CURRENT_SCHEMA_VERSION)
             db.execute("DROP TABLE update_history")
             db.execute("DROP TABLE update_history_submit_rate_limits")
+            db.execute("ALTER TABLE update_install_history DROP COLUMN received_at")
             for table in ("update_install_history", "update_request_log"):
                 db.execute(f"ALTER TABLE {table} DROP COLUMN report_location")
                 db.execute(f"ALTER TABLE {table} DROP COLUMN report_ip")
@@ -1007,6 +1056,12 @@ class UpdateHistoryTests(unittest.TestCase):
         self.assertEqual(observed["kind"], "observed")
         self.assertIsNone(observed["reportIp"])
         self.assertIsNone(observed["reportLocation"])
+        old_install, old_check = self.query(view="versions", machine=device_id)["items"]
+        self.assertEqual(old_install["recordedAt"], installed["completedAt"])
+        self.assertEqual(old_install["timeSource"], "completed")
+        self.assertIsNone(old_check["reportIp"])
+        [device] = self.query(DEVICES_PATH, machine=device_id, includeUpdateSource="true")["items"]
+        self.assertEqual(device["installedAppVersionAfterReport"], old_install["version"])
         with closing(self.ctx.get_db()) as db:
             self.assertEqual(read_schema_version(db), CURRENT_SCHEMA_VERSION)
             self.assertEqual(db.execute("SELECT plugin_id FROM download_log").fetchone()[0], "legacy")

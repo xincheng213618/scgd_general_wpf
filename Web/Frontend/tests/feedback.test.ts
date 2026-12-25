@@ -24,7 +24,7 @@ import {
 } from '../src/services/admin.ts'
 import type { FeedbackDetail } from '../src/types/admin.ts'
 import { writeClipboard } from '../src/utils/clipboard.ts'
-import { updateDeviceIdentity } from '../src/utils/updateDevices.ts'
+import { deviceAppVersion, updateDeviceIdentity } from '../src/utils/updateDevices.ts'
 
 test('copying feedback preserves plain text and reports a failed clipboard write', async (t) => {
   let clipboard = '上次复制的编号'
@@ -86,6 +86,14 @@ test('device titles prefer the display name, then Windows machine name, then sho
   assert.equal(named.secondaryMachine, device.machineName)
   assert.equal(updateDeviceIdentity({ ...device, feedbackSummary: { count: 1, machineDisplayName: ' ' } }).title, device.machineName)
   assert.equal(updateDeviceIdentity({ ...device, machineName: null }).title, 'aaaaaaaa…aaaaaa')
+})
+
+test('the device shows a single version from the latest report, including a lower installed version', () => {
+  const reported = { lastReportedAppVersion: '1.4.18.186' }
+  assert.equal(deviceAppVersion(reported), '1.4.18.186')
+  assert.equal(deviceAppVersion({ ...reported, installedAppVersionAfterReport: '1.4.18.187' }), '1.4.18.187')
+  assert.equal(deviceAppVersion({ ...reported, installedAppVersionAfterReport: '1.4.18.125' }), '1.4.18.125')
+  assert.equal(deviceAppVersion({ lastReportedAppVersion: null }), null)
 })
 
 test('the device overview opts into feedback and legacy name groups have a separate paged query', async (t) => {
