@@ -3864,4 +3864,21 @@ RMS / 最小点距：{11:F6}；拟合迭代：{12}
   <data name="新图尚未载入，仍显示上一张。" xml:space="preserve"><value>新图尚未载入，仍显示上一张。</value></data>
   <data name="上一张图像" xml:space="preserve"><value>上一张图像</value></data>
   <data name="越界" xml:space="preserve"><value>越界</value></data>
+  <data name="灰度增益曲线…" xml:space="preserve"><value>灰度增益曲线…</value></data>
+  <data name="局部灰度增益…" xml:space="preserve"><value>局部灰度增益…</value></data>
+  <data name="清除灰度增益" xml:space="preserve"><value>清除灰度增益</value></data>
+  <data name="灰度增益曲线" xml:space="preserve"><value>灰度增益曲线</value></data>
+  <data name="预览增益" xml:space="preserve"><value>预览增益</value></data>
+  <data name="作用范围" xml:space="preserve"><value>作用范围</value></data>
+  <data name="整幅图像" xml:space="preserve"><value>整幅图像</value></data>
+  <data name="选中区域" xml:space="preserve"><value>选中区域</value></data>
+  <data name="单击添加锚点，拖动调整，右键删除。仅影响显示，测量使用原始数据。" xml:space="preserve"><value>单击添加锚点，拖动调整，右键删除。仅影响显示，测量使用原始数据。</value></data>
+  <data name="载入曲线" xml:space="preserve"><value>载入曲线</value></data>
+  <data name="保存曲线" xml:space="preserve"><value>保存曲线</value></data>
+  <data name="重置" xml:space="preserve"><value>重置</value></data>
+  <data name="灰度 {0}" xml:space="preserve"><value>灰度 {0}</value></data>
+  <data name="曲线文件过大。" xml:space="preserve"><value>曲线文件过大。</value></data>
+  <data name="曲线必须包含灰度 0 和 255 两个端点。" xml:space="preserve"><value>曲线必须包含灰度 0 和 255 两个端点。</value></data>
+  <data name="灰度必须递增，增益范围为 0.1 到 20。" xml:space="preserve"><value>灰度必须递增，增益范围为 0.1 到 20。</value></data>
+  <data name="当前环境不支持灰度增益所需的像素着色器。" xml:space="preserve"><value>当前环境不支持灰度增益所需的像素着色器。</value></data>
 </root>

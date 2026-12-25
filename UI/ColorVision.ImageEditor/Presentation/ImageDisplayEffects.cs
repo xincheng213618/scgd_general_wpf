@@ -1,4 +1,5 @@
 using ColorVision.ImageEditor.Abstractions;
+using ColorVision.ImageEditor.EditorTools.Filters;
 using ColorVision.ImageEditor.Presentation.PseudoColor;
 using System;
 
@@ -19,10 +20,12 @@ namespace ColorVision.ImageEditor.Presentation
             _pseudoColorController = new PseudoColorController(context, PseudoColor);
             _pseudoColorController.RefreshPreview();
             Shader = new ImageShaderPresentation(context.Presentation);
+            GrayGain = new GrayGainController(context.ImageShow);
         }
 
         public PseudoColorState PseudoColor { get; }
         public ImageShaderPresentation Shader { get; }
+        internal GrayGainController GrayGain { get; }
 
         public bool TryCapturePseudoColorRequest(out PseudoColorFrameRequest request)
             => _pseudoColorController.TryCaptureFrameRequest(out request);
@@ -37,7 +40,11 @@ namespace ColorVision.ImageEditor.Presentation
 
         internal void Invalidate() => _pseudoColorController.Invalidate();
 
-        internal void ResetForSourceChange() => _pseudoColorController.Reset();
+        internal void ResetForSourceChange()
+        {
+            GrayGain.Reset();
+            _pseudoColorController.Reset();
+        }
 
         public void Dispose()
         {
@@ -46,6 +53,7 @@ namespace ColorVision.ImageEditor.Presentation
             _pseudoColorController.Dispose();
             PseudoColor.UnbindPreferences();
             Shader.Dispose();
+            GrayGain.Reset();
         }
     }
 }

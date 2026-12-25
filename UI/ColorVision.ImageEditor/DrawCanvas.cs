@@ -46,6 +46,12 @@ namespace ColorVision.ImageEditor
         // The image has its own rendering surface. Annotation collections, selection and
         // undo history contain only editor visuals, while Image still owns layout/stretch.
         private readonly DrawingVisual imageVisual = new();
+        // Apply image-only effects below annotations, without modifying Source or the render proxy.
+        internal System.Windows.Media.Effects.Effect? ImageEffect
+        {
+            get => imageVisual.Effect;
+            set => imageVisual.Effect = value;
+        }
         private DrawingGroup? _rgb48ImageDrawing;
         private BitmapSource? _renderProxy;
         private BitmapSource? _interactivePreview;
@@ -282,7 +288,7 @@ namespace ColorVision.ImageEditor
         internal void RenderSnapshot(RenderTargetBitmap target)
         {
             if (_rgb48ImageDrawing is not { } imageDrawing || Source is not BitmapSource bitmap
-                || ActiveRenderProxy != null || Effect != null || CacheMode != null || OpacityMask != null
+                || ActiveRenderProxy != null || ImageEffect != null || Effect != null || CacheMode != null || OpacityMask != null
                 || RenderTransform?.Value.IsIdentity == false || LayoutTransform?.Value.IsIdentity == false
                 || FlowDirection != FlowDirection.LeftToRight
                 || target.PixelWidth != bitmap.PixelWidth || target.PixelHeight != bitmap.PixelHeight
