@@ -31,30 +31,30 @@
                 <ToggleButton x:Name="DisplayHeaderToggle" Content="{Binding Config.Name}" IsChecked="True" Style="{DynamicResource CV.DeviceControl.HeaderToggle}" ToolTip="{Binding DService.DeviceStatus}" />
             </DockPanel>
         </displayUi:DisplayControlHeader>
-        <Border x:Name="DisPlayBorder" Style="{DynamicResource CV.DeviceControl.Body}" Visibility="{Binding ElementName=DisplayHeaderToggle, Path=IsChecked, Converter={StaticResource bool2VisibilityConverter}}">
+        <Border x:Name="DisPlayBorder" Style="{DynamicResource CV.DeviceControl.Body}" Padding="5,4" Visibility="{Binding ElementName=DisplayHeaderToggle, Path=IsChecked, Converter={StaticResource bool2VisibilityConverter}}">
             <StackPanel>
                 <TextBlock x:Name="TextBlockUnknow" HorizontalAlignment="Left" Text="{x:Static properties:Resources.UnknownStatus}" />
                 <Button x:Name="ButtonUnauthorized" HorizontalAlignment="Left" Margin="0,0,0,3" Command="{Binding EditCommand}" Content="{Binding LicenseFailureText}" />
                 <TextBlock x:Name="TextBlockOffLine" HorizontalAlignment="Left" Text="{x:Static properties:Resources.offline}" />
-                <DockPanel x:Name="StackPanelContent" Margin="0,0,0,3" LastChildFill="False">
+                <DockPanel x:Name="StackPanelContent" LastChildFill="False">
                     <Button x:Name="ButtonSourceMeter1" DockPanel.Dock="Left" HorizontalAlignment="Left" Height="24" VerticalAlignment="Center" Click="ButtonSourceMeter1_Click" Content="{x:Static properties:Resources.Open}" />
                     <Button x:Name="ConfigureButton" DockPanel.Dock="Left" Margin="5,0,0,0" Style="{DynamicResource CV.Button.SettingsIcon}"
                             Command="{Binding EditCommand}" ToolTip="{i18n:EngineLang Key='修改源表配置'}" AutomationProperties.Name="{i18n:EngineLang Key='修改源表配置'}" />
                     <TextBlock DockPanel.Dock="Right" Margin="6,0,0,0" MaxWidth="110" FontSize="12" Opacity="0.8"
                                Text="{Binding LocalDeviceModel}" ToolTip="{Binding LocalDeviceIdentity}" />
                 </DockPanel>
-                <DockPanel x:Name="ManualMeasurementOptions" Margin="0,0,0,3" Visibility="{Binding Visibility, ElementName=StackPanelContent}">
-                    <TextBlock x:Name="ManualChannelLabel" Text="{x:Static properties:Resources.Channel}" Margin="0,0,6,0" />
-                    <ComboBox Name="CbChannel" Width="80" SelectedValue="{Binding DisplayConfig.Channel}" Style="{StaticResource ComboBox.Small}"
-                              AutomationProperties.LabeledBy="{Binding ElementName=ManualChannelLabel}" />
-                    <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
-                        <RadioButton Margin="0,0,3,0" Content="{x:Static properties:Resources.V}" IsChecked="{Binding DisplayConfig.IsSourceV}"
-                                     ToolTip="{i18n:EngineLang Key='电压源'}" AutomationProperties.Name="{i18n:EngineLang Key='电压源'}" />
-                        <RadioButton Content="{x:Static properties:Resources.I}" IsChecked="{Binding DisplayConfig.IsSourceV, Converter={StaticResource inverseBooleanConverter}}"
-                                     ToolTip="{i18n:EngineLang Key='电流源'}" AutomationProperties.Name="{i18n:EngineLang Key='电流源'}" />
-                    </StackPanel>
-                </DockPanel>
-                <StackPanel x:Name="StackPanelOpen">
+                <StackPanel x:Name="StackPanelOpen" Margin="0,3,0,0">
+                    <DockPanel Margin="0,0,0,3">
+                        <TextBlock x:Name="ManualChannelLabel" Text="{x:Static properties:Resources.Channel}" Margin="0,0,6,0" />
+                        <ComboBox Name="CbChannel" Width="80" SelectedValue="{Binding DisplayConfig.Channel}" Style="{StaticResource ComboBox.Small}"
+                                  AutomationProperties.LabeledBy="{Binding ElementName=ManualChannelLabel}" />
+                        <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+                            <RadioButton Margin="0,0,3,0" Content="{x:Static properties:Resources.V}" IsChecked="{Binding DisplayConfig.IsSourceV}"
+                                         ToolTip="{i18n:EngineLang Key='电压源'}" AutomationProperties.Name="{i18n:EngineLang Key='电压源'}" />
+                            <RadioButton Content="{x:Static properties:Resources.I}" IsChecked="{Binding DisplayConfig.IsSourceV, Converter={StaticResource inverseBooleanConverter}}"
+                                         ToolTip="{i18n:EngineLang Key='电流源'}" AutomationProperties.Name="{i18n:EngineLang Key='电流源'}" />
+                        </StackPanel>
+                    </DockPanel>
                     <StackPanel Margin="0,0,0,3">
                         <DockPanel Margin="0,0,0,3">
                             <TextBlock Width="60" Margin="0,0,3,0" Text="{x:Static properties:Resources.SourceValue}" />

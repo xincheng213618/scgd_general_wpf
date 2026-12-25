@@ -7,33 +7,33 @@
               Checked="OpenMenu" Unchecked="CloseMenu" Unloaded="Button_Unloaded">
     <ToggleButton.Resources>
         <DataTemplate x:Key="CardMenuTemplate">
-            <Grid Margin="8,6,8,10" MinWidth="192" UseLayoutRounding="True">
-                <Border Style="{DynamicResource MenuPopupShadowStyle}" CornerRadius="12"/>
-                <Border Background="{DynamicResource ContextMenuBackground}" CornerRadius="12" Padding="5"
-                        BorderBrush="{DynamicResource ContextMenuBorderBrush}" BorderThickness="1">
+            <Grid Margin="8" UseLayoutRounding="True">
+                <Border Style="{DynamicResource MenuPopupShadowStyle}" CornerRadius="14"/>
+                <Border Background="{DynamicResource CV.Surface.Alternate}" CornerRadius="14" Padding="5"
+                        BorderBrush="{DynamicResource CV.Border.Workspace}" BorderThickness="1">
                     <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
                         <ItemsControl ItemsSource="{Binding}" KeyboardNavigation.TabNavigation="Cycle"
                                       KeyboardNavigation.DirectionalNavigation="Cycle" Focusable="False">
                             <ItemsControl.Resources>
                                 <Style TargetType="Separator" BasedOn="{StaticResource {x:Static MenuItem.SeparatorStyleKey}}"/>
                                 <Style TargetType="Button">
-                                    <Setter Property="FontSize" Value="14"/>
-                                    <Setter Property="Foreground" Value="{DynamicResource GlobalTextBrush}"/>
+                                    <Setter Property="MinHeight" Value="28"/>
+                                    <Setter Property="FontSize" Value="13"/>
+                                    <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}"/>
                                     <Setter Property="FocusVisualStyle" Value="{x:Null}"/>
                                     <Setter Property="Template">
                                         <Setter.Value>
                                             <ControlTemplate TargetType="Button">
-                                                <Border x:Name="Surface" CornerRadius="9" Background="Transparent" Padding="9,7"
-                                                        BorderThickness="1" BorderBrush="Transparent">
+                                                <Border x:Name="Surface" CornerRadius="10" Background="Transparent" Padding="8,4">
                                                     <DockPanel>
-                                                        <TextBlock Text="{Binding}" FontFamily="Segoe Fluent Icons, Segoe MDL2 Assets"
-                                                                   FontSize="15" Width="25" VerticalAlignment="Center"/>
+                                                        <TextBlock Text="{Binding}" Style="{StaticResource CV.Text.WorkspaceIcon}"
+                                                                   FontSize="14" Width="21" VerticalAlignment="Center"/>
                                                         <ContentPresenter VerticalAlignment="Center"/>
                                                     </DockPanel>
                                                 </Border>
                                                 <ControlTemplate.Triggers>
                                                     <Trigger Property="IsKeyboardFocused" Value="True">
-                                                        <Setter TargetName="Surface" Property="BorderBrush" Value="{DynamicResource CV.Border.WorkspaceSelection}"/>
+                                                        <Setter TargetName="Surface" Property="Background" Value="{DynamicResource EnvironmentCommandBarMenuItemMouseOver}"/>
                                                     </Trigger>
                                                     <Trigger Property="IsMouseOver" Value="True">
                                                         <Setter TargetName="Surface" Property="Background" Value="{DynamicResource EnvironmentCommandBarMenuItemMouseOver}"/>
@@ -61,9 +61,10 @@
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="ToggleButton">
-                        <Border Background="{TemplateBinding Background}" BorderBrush="{TemplateBinding BorderBrush}"
-                                BorderThickness="{TemplateBinding BorderThickness}" CornerRadius="12">
-                            <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                        <Border Background="Transparent" Padding="2">
+                            <Border Background="{TemplateBinding Background}" CornerRadius="10">
+                                <ContentPresenter HorizontalAlignment="Center" VerticalAlignment="Center"/>
+                            </Border>
                         </Border>
                     </ControlTemplate>
                 </Setter.Value>
@@ -72,10 +73,10 @@
                 <Trigger Property="IsChecked" Value="True">
                     <Setter Property="IsHitTestVisible" Value="True"/>
                     <Setter Property="Foreground" Value="{DynamicResource CV.Text.Primary}"/>
-                    <Setter Property="Background" Value="{DynamicResource CV.Surface.WorkspaceHover}"/>
+                    <Setter Property="Background" Value="{DynamicResource CV.Surface.WorkspacePressed}"/>
                 </Trigger>
                 <Trigger Property="IsPressed" Value="True">
-                    <Setter Property="Background" Value="{DynamicResource CV.Surface.WorkspacePressed}"/>
+                    <Setter Property="Background" Value="{DynamicResource EnvironmentCommandBarMenuItemMouseOver}"/>
                 </Trigger>
             </Style.Triggers>
         </Style>

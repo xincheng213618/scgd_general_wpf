@@ -54,9 +54,11 @@ public sealed class DisplayCardMenuTests
                     Assert.False(card.ContextMenu.IsOpen);
                     var buttons = ViewHelper.FindVisualChild<ItemsControl>(overlay).Items.OfType<Button>().ToArray();
                     Assert.Equal(commands, buttons.Skip(1).Select(button => button.Command));
+                    double widest = buttons.Max(button => button.DesiredSize.Width);
                     Assert.All(buttons, button =>
                     {
                         Assert.True(button.ActualHeight > 0);
+                        Assert.Equal(widest, button.ActualWidth, tolerance: 1);
                         var bounds = button.TransformToVisual(root).TransformBounds(new Rect(button.RenderSize));
                         Assert.True(new Rect(root.RenderSize).Contains(bounds));
                     });

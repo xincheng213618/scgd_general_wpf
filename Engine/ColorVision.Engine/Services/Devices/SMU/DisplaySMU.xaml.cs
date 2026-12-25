@@ -64,9 +64,7 @@ namespace ColorVision.Engine.Services.Devices.SMU
             }
             // Default state
             HideAllButtons();
-            bool ready = e is DeviceStatusType.Opened or DeviceStatusType.LiveOpened or DeviceStatusType.Free;
-            StackPanelOpen.IsEnabled = ready;
-            ManualMeasurementOptions.IsEnabled = ready || e is DeviceStatusType.UnInit or DeviceStatusType.Closed;
+            StackPanelOpen.IsEnabled = e is DeviceStatusType.Opened or DeviceStatusType.LiveOpened or DeviceStatusType.Free;
             ButtonSourceMeter1.IsEnabled = e is not (DeviceStatusType.Opening or DeviceStatusType.Closing)
                 && (e != DeviceStatusType.Busy || Device.SmuBackend.LocalOwned);
 
