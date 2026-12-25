@@ -1170,6 +1170,9 @@ namespace ProjectARVRPro.IntegrationDemo
         {
             return "常用光学参数说明\r\n" +
                    "\r\n" +
+                   "方块拖尾从 Data.DynamicTestResults[\"TrailingWidth\"] 按 Name 取值。MaxTrailingWidth 为整体最大宽度，P1_L、P1_R、P1_T、P1_B 分别为第 1 点左、右、上、下宽度（px）。\r\n" +
+                   "五点重影（线图）从 Data.LineGhostTestResults 读取。LineGhostV 测 X，LineGhostH 测 Y。P1～P5 依次为左上、右上、中心、左下、右下的间距（px）。\r\n" +
+                   "以上为默认输出 Key，请按流程配置取值。MeasurementUnavailable 为 true 时按缺测处理，实测 0 px 保留。\r\n\r\n" +
                    "FOV / Field Of View: 视场角，Horizontal/Vertical/Diagonal 分别表示水平、垂直、对角方向，单位 degree。\r\n" +
                    "LuminanceUniformity: 亮度均匀性，通常为最小亮度/最大亮度*100%，越高越均匀。\r\n" +
                    "ColorUniformity: 色度均匀性，通常为最大 Delta u'v'，越小越均匀。\r\n" +

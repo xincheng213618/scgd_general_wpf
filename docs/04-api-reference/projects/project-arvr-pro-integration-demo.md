@@ -14,7 +14,7 @@ related: ["projects.arvr-pro","projects.arvr-pro-protocol","projects.index"]
 
 ## 项目定位
 
-这是一个独立的 .NET Framework 4.8 WPF + CLI 示例。Demo 版本为 `1.0.5`，配套 ProjectARVRPro `1.1.8.140` 的标准嵌套结果。交付时从 `Projects/ProjectARVRPro/ProjectARVRPro.csproj` 读取插件 `VersionPrefix`，另行记录实际联调版本。
+这是一个独立的 .NET Framework 4.8 WPF + CLI 示例。Demo 版本为 `1.0.6`，使用 ProjectARVRPro 的标准嵌套结果。交付时从 `Projects/ProjectARVRPro/ProjectARVRPro.csproj` 读取插件 `VersionPrefix`，另行记录实际联调版本。
 
 ## 主要能力
 
@@ -32,13 +32,18 @@ related: ["projects.arvr-pro","projects.arvr-pro-protocol","projects.index"]
 
 | 结果类别 | 顶层字段 | 维护要点 |
 | --- | --- | --- |
-| 键化结果 | `FieldOfViewTestResults`、`BlackTestResults`、`DistortionTestResults`、`OpticCenterTestResults`、`LuminanceChromaticityTestResults`、`LuminanceChromaticityYWTestResults`、`ChessboardTestResults`、`RingGhostTestResults`、`StrayLightTestResults`、`DragGhostTestResults`、`MTFHV0478_5TestResults`、`DynamicMTFHV058TestResults`、`MTFH07TestResults`、`MTFV07TestResults` | 第一层 Key 来自流程配置，应枚举实际返回值。 |
+| 键化结果 | `FieldOfViewTestResults`、`BlackTestResults`、`DistortionTestResults`、`OpticCenterTestResults`、`LuminanceChromaticityTestResults`、`LuminanceChromaticityYWTestResults`、`ChessboardTestResults`、`LineGhostTestResults`、`RingGhostTestResults`、`StrayLightTestResults`、`DragGhostTestResults`、`MTFHV0478_5TestResults`、`DynamicMTFHV058TestResults`、`MTFH07TestResults`、`MTFV07TestResults` | 第一层 Key 来自流程配置，应枚举实际返回值。 |
 | 动态结果 | `DynamicTestResults`、`DynamicPoixyuvDatas`、`DynamicScreenDefectResults`、`DynamicRgbCrossResults` | 分别承载动态测试项、POI 光色数据、屏幕缺陷汇总/缺陷框和十字 RGB 分离结果。 |
 | 固定/兼容结果 | W51、W255、Black、Chessboard、MTF、Distortion、OpticCenter 等结果 | 默认画面 `W51` 和 `White` 的视场角共用 W51 兼容字段，`Black` 和亮色度 `White` 分别保留 Black、W255 兼容字段。 |
 
 `LuminanceChromaticityTestResults[实际配置 Key].ColorCenterRmsToD65` 和 `W255TestResult.ColorCenterRmsToD65` 是有效 POI 相对 D65 的均方根色度距离，与 `ColorUniformity` 独立；亮色度 Key 为 `White` 时同步到 W255 兼容结果。当前服务端为兼容历史数据，`ColorUniformity.Name` 可能保留 `Conlor_Uniformity(Δu'v'max)` 拼写；客户程序应按 JSON 属性取值，不要把 `Name` 当固定键。`ChessboardTestResult` 同时包含 `ChessboardContrast` 与 `AverageBlackLuminance`。随 Demo 提供的标准样例包含键化结果、YW 双 POI 组、动态测试项、动态 POI、屏幕缺陷、十字 RGB 结果、键化亮色度与 W255 D65 RMS 和棋盘格字段；字段名与结构以样例 JSON 和 `Contracts/` 为准。
 
-畸变和光学中心读取 `Data.DistortionTestResults[画面 Key]` 和 `Data.OpticCenterTestResults[画面 Key]`。仅默认画面同步写入 `Data.DistortionTestResult` 或 `Data.OpticCenterTestResult`。自定义画面只写对应字典，旧动态数组仍可读。有效的十字中心从 `OptCenterX`、`OptCenterY` 读取（px）。五点重影读取 `Data.LineGhostTestResults[画面 Key]` 的 `P1`～`P5`。
+畸变和光学中心读取 `Data.DistortionTestResults[画面 Key]` 和 `Data.OpticCenterTestResults[画面 Key]`。仅默认画面同步写入 `Data.DistortionTestResult` 或 `Data.OpticCenterTestResult`。自定义画面只写对应字典，旧动态数组仍可读。有效的十字中心从 `OptCenterX`、`OptCenterY` 读取（px）。
+
+默认样例 `Samples/project-arvr-result.json` 包含方块拖尾和五点重影。以下为默认输出 Key，自定义画面请按实际 Key 读取。缺测时 `MeasurementUnavailable` 为真，表格和 CSV 数值留空。
+
+- 方块拖尾在 `Data.DynamicTestResults["TrailingWidth"]` 数组中按 `Name` 查找。`MaxTrailingWidth` 为整体最大宽度，`P1_L`、`P1_R`、`P1_T`、`P1_B` 为第一点左、右、上、下宽度。样例中九点共 37 项，最大值为 `P8_T` 的 4 px。
+- 五点重影从 `Data.LineGhostTestResults` 的 `LineGhostV`（竖线测 X）和 `LineGhostH`（横线测 Y）读取 `P1`～`P5`。样例中中心 `P3` 分别为 0 px 和 0.75 px。
 
 固定 W255 的亮度字段位于 `Data.W255TestResult`。按 Key 亮色度从 `Data.LuminanceChromaticityTestResults[画面 Key]` 读取。两者均支持 `AverageLuminance`、`MaximumLuminance`、`MinimumLuminance`，单位为 nit。三项中与 `White` 对应项完全相同的兼容副本只在测试项表格和 CSV 中显示一次，原始 JSON 与强类型对象保留两份。旧报文缺项时保留 `null`，实测零值照常读取。
 

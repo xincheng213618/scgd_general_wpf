@@ -2,7 +2,7 @@
 
 这个目录是给外部系统、客户 MES、PLC 上位机或自动化中控使用的最小对接示例。它是 .NET Framework 4.8 + WPF 窗口项目，不依赖 ColorVision、ARVRPro 内部项目、算法 DLL、数据库、流程配置或 NuGet 包，只保留可以公开给客户的通信和结果契约。
 
-Demo 版本为 `1.0.5`，配套 ProjectARVRPro `1.1.8.140` 的标准嵌套结果。Socket 协议版本仍为 `1.0`。ZIP 内的 `package-info.json` 记录打包时的插件版本，现场联调结果需单独核对。
+Demo 版本为 `1.0.6`，使用 ProjectARVRPro 的标准嵌套结果。Socket 协议版本仍为 `1.0`。ZIP 内的 `package-info.json` 记录打包时的插件版本，现场联调结果需单独核对。
 
 它演示五件事：
 
@@ -11,6 +11,33 @@ Demo 版本为 `1.0.5`，配套 ProjectARVRPro `1.1.8.140` 的标准嵌套结果
 3. 同步发送 `SwitchGroup` / `GetProcessEnable` / `SetProcessEnable` 管理命令并读取对应响应。
 4. 用 WPF 窗口查看 `ProjectARVRResult`、测试项表格和 `W51TestResult`。
 5. 收到最终 `ProjectARVRResult` 后自动保存原始 JSON 并导出扁平 CSV。
+
+## 读取方块拖尾和五点重影（鬼影）
+
+启动 Demo 后会自动加载 `Samples/project-arvr-result.json`。在测试项表格或导出 CSV 的 `Screen` 列查找下面的默认画面名。现场改过输出 Key 时，请使用实际名称。
+
+| 项目 | 标准回包中的位置 | 样例核对 |
+| --- | --- | --- |
+| 方块拖尾 | `Data.DynamicTestResults["TrailingWidth"]` 是数组，按 `Name` 查找测试项 | `MaxTrailingWidth` 为 4 px，来自第 8 点上边 `P8_T`。9 个点共 36 项方向值，另有 1 项整体最大值 |
+| 五点重影，竖线测 X | `Data.LineGhostTestResults["LineGhostV"]` | 中心 `P3.Value` 为 0 px，表示未分辨出稳定副线 |
+| 五点重影，横线测 Y | `Data.LineGhostTestResults["LineGhostH"]` | 中心 `P3.Value` 为 0.75 px |
+
+拖尾的 `_L`、`_R`、`_T`、`_B` 分别表示左、右、上、下。仅整体最大值参与上限判定，旧记录可能只有左右两边。`DragGhostTestResults` 保存历史拖影亮度比。五点重影的 `P1`～`P5` 依次为左上、右上、中心、左下、右下。
+
+以下代码在 Demo 内使用 `System.Linq`。取值前检查 `MeasurementUnavailable`，缺测或缺项时返回 `null`，有效零值保留。整机判定仍须检查最终回包的 `Code` 和 `Data.TotalResult`。
+
+```csharp
+var data = ResultParser.Parse(json).Data;
+double? maxPx = null, centerXPx = null, centerYPx = null;
+if (data?.DynamicTestResults?.TryGetValue("TrailingWidth", out var items) == true)
+    maxPx = items?.FirstOrDefault(x => x?.Name == "MaxTrailingWidth" && !x.MeasurementUnavailable)?.Value;
+if (data?.LineGhostTestResults?.TryGetValue("LineGhostV", out var vertical) == true &&
+    vertical?.P3?.MeasurementUnavailable == false)
+    centerXPx = vertical.P3.Value;
+if (data?.LineGhostTestResults?.TryGetValue("LineGhostH", out var horizontal) == true &&
+    horizontal?.P3?.MeasurementUnavailable == false)
+    centerYPx = horizontal.P3.Value;
+```
 
 ## 下载源码和读取 W255 亮度
 
@@ -60,11 +87,11 @@ public class W51TestResult : ViewModelBase
 
 | 类型 | 顶层字段 | 说明 |
 | --- | --- | --- |
-| 键化结果 | `BlackTestResults`、`FieldOfViewTestResults`、`DistortionTestResults`、`OpticCenterTestResults`、`LuminanceChromaticityTestResults`、`LuminanceChromaticityYWTestResults`、`ChessboardTestResults`、`RingGhostTestResults`、`StrayLightTestResults`、`DragGhostTestResults`、`MTFHV0478_5TestResults`、`DynamicMTFHV058TestResults`、`MTFH07TestResults`、`MTFV07TestResults` | 第一层 Key 是流程配置的输出名称，应枚举实际返回的画面。YW 结果内分别保存 12X7、8X7 两组 POI，以及各组平均亮度、亮度均匀性和色度均匀性。 |
+| 键化结果 | `BlackTestResults`、`FieldOfViewTestResults`、`DistortionTestResults`、`OpticCenterTestResults`、`LuminanceChromaticityTestResults`、`LuminanceChromaticityYWTestResults`、`ChessboardTestResults`、`LineGhostTestResults`、`RingGhostTestResults`、`StrayLightTestResults`、`DragGhostTestResults`、`MTFHV0478_5TestResults`、`DynamicMTFHV058TestResults`、`MTFH07TestResults`、`MTFV07TestResults` | 第一层 Key 是流程配置的输出名称，应枚举实际返回的画面。YW 结果内分别保存 12X7、8X7 两组 POI，以及各组平均亮度、亮度均匀性和色度均匀性。 |
 | 动态结果 | `DynamicTestResults`、`DynamicPoixyuvDatas`、`DynamicScreenDefectResults`、`DynamicRgbCrossResults` | 分别承载动态 `ObjectiveTestItem`、POI 光色数据、屏幕缺陷汇总/缺陷框，以及十字 RGB 边缘和 G 基准通道对比结果。 |
 | 固定与兼容结果 | `W51TestResult`、`W255TestResult`、`BlackTestResult`、`ChessboardTestResult`、`MTFHVTestResult`、`MTFHV048TestResults`、`MTFHV058TestResults`、`DistortionTestResult`、`OpticCenterTestResult` | 默认画面保留兼容字段。只返回旧字段的历史报文仍可解析。 |
 
-按实际画面 Key 读取 `Data.DistortionTestResults` 和 `Data.OpticCenterTestResults`。仅默认 `Distortion`、`Optical_Center` 同步写入旧单值字段。自定义 Key 只写专属字典，旧报文的动态数组仍可读取。实测十字中心位于 `OptCenterX` 和 `OptCenterY`（px）。五点重影从 `Data.LineGhostTestResults[Key]` 读取 `P1`～`P5`，`MeasurementUnavailable` 为真表示缺测。
+按实际画面 Key 读取 `Data.DistortionTestResults` 和 `Data.OpticCenterTestResults`。仅默认 `Distortion`、`Optical_Center` 同步写入旧单值字段。自定义 Key 只写专属字典，旧报文的动态数组仍可读取。实测十字中心位于 `OptCenterX` 和 `OptCenterY`（px）。
 
 旧 `OpticCenterTestResult` 使用自身的 `Key`，为空或缺省时按 `Optical_Center` 读取。样例中默认画面同时包含光学中心和图像中心的 X 倾角、Y 倾角、旋转角，`Optical_Center_G` 只包含光学中心三轴。
 
