@@ -7093,7 +7093,10 @@
   <data name="PG IP 地址或主机名" xml:space="preserve"><value>PG IP 地址或主機名</value></data>
   <data name="PG 类型" xml:space="preserve"><value>PG 類型</value></data>
   <data name="PG 配置" xml:space="preserve"><value>PG 配置</value></data>
-  <data name="USB 转串口也选择串口；本地波特率须与仪器设置一致。" xml:space="preserve"><value>USB 轉串口也選擇串口；本地波特率須與儀器設置一致。</value></data>
+  <data name="SmuSerialPortHint" xml:space="preserve"><value>使用 USB 轉串口時也選擇串口。波特率須與儀器設定一致。</value></data>
+  <data name="本地串口波特率" xml:space="preserve"><value>本機串口波特率</value></data>
+  <data name="服务端串口波特率" xml:space="preserve"><value>伺服器串口波特率</value></data>
+  <data name="仅服务端串口连接使用。请与仪器设置保持一致，保存后重新连接。" xml:space="preserve"><value>僅供伺服器串口連線使用。請與儀器設定保持一致，儲存後重新連線。</value></data>
   <data name="V/I 曲线" xml:space="preserve"><value>V/I 曲線</value></data>
   <data name="X / 列" xml:space="preserve"><value>X / 列</value></data>
   <data name="Y / 行" xml:space="preserve"><value>Y / 行</value></data>

@@ -113,8 +113,10 @@ public sealed class SmuDeviceDiscoveryTests
         Assert.False(creation.CaptureChanges().HasValues);
     }
 
-    [Fact]
-    public Task WizardOpensSmuEditorDirectlyAndCommitsLocalPreferencesOnlyOnCreate() => WpfTestHost.Invoke(async () =>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public Task WizardCommitsLocalNetworkOrServiceSerialSettingsOnlyOnCreate(bool local) => WpfTestHost.Invoke(async () =>
     {
         var previousDao = SysResourceDao.Instance;
         var previousConfig = ConfigService.Instance;
@@ -141,8 +143,10 @@ public sealed class SmuDeviceDiscoveryTests
             var device = Assert.IsType<DeviceSMU>(wizard.CreatedDevice);
             Assert.Same(device, Assert.Single(manager.DeviceServices));
             Assert.Equal("SMU", device.Name);
-            Assert.Equal("192.0.2.12", device.Config.DevName);
-            Assert.True(device.Config.IsNet);
+            Assert.Equal(local, device.DisplayConfig.UseLocalSmu);
+            Assert.Equal(local ? "192.0.2.12" : "COM7", device.Config.DevName);
+            Assert.Equal(local, device.Config.IsNet);
+            Assert.Equal(local ? SMUSerialBaudRate.Baud9600 : SMUSerialBaudRate.Baud57600, device.Config.BaudRate);
             Assert.Equal(Pss_Type.Keithley_2600, device.Config.DevType);
             Assert.Equal(0.01, device.Config.Nplc);
             Assert.Equal(SMUSerialBaudRate.Baud19200, device.DisplayConfig.LocalBaudRate);
@@ -167,10 +171,31 @@ public sealed class SmuDeviceDiscoveryTests
                                 Assert.Empty(editor.SearchResults.Items);
                                 Assert.False(editor.Draft.IsNet);
                                 editor.Draft.DisplayConfig.LocalBaudRate = SMUSerialBaudRate.Baud19200;
-                                editor.SearchResults.ItemsSource = SmuDeviceDiscovery.GetDevices([new Host("192.0.2.12", new Service("2604B", "K12"))]);
-                                editor.UpdateLayout();
-                                var choose = ViewHelper.FindVisualChild<Button>(editor.SearchResults);
-                                choose.Command.Execute(choose.CommandParameter);
+                                if (local)
+                                {
+                                    editor.SearchResults.ItemsSource = SmuDeviceDiscovery.GetDevices([new Host("192.0.2.12", new Service("2604B", "K12"))]);
+                                    editor.UpdateLayout();
+                                    var choose = ViewHelper.FindVisualChild<Button>(editor.SearchResults);
+                                    choose.Command.Execute(choose.CommandParameter);
+                                }
+                                else
+                                {
+                                    editor.EditConfig.DevType = Pss_Type.Keithley_2600;
+                                    editor.Draft.SerialPortName = "COM7";
+                                    var localRate = ViewHelper.FindVisualChild<ComboBox>(editor.BaudRateFields);
+                                    Assert.True(localRate.IsVisible);
+                                    editor.Draft.DisplayConfig.UseLocalSmu = false;
+                                    editor.UpdateLayout();
+                                    var serviceRate = ViewHelper.FindVisualChild<ComboBox>(editor.ServiceBaudRateFields);
+                                    Assert.False(localRate.IsVisible);
+                                    Assert.True(serviceRate.IsVisible);
+                                    Assert.Equal(SMUSerialBaudRate.Baud9600, serviceRate.SelectedValue);
+                                    serviceRate.SetCurrentValue(Selector.SelectedValueProperty, SMUSerialBaudRate.Baud57600);
+                                    editor.Draft.IsNet = true;
+                                    Assert.False(serviceRate.IsVisible);
+                                    editor.Draft.IsNet = false;
+                                    Assert.Equal(SMUSerialBaudRate.Baud57600, serviceRate.SelectedValue);
+                                }
                                 if (save)
                                 {
                                     Assert.Equal(1, editor.EditConfig.Nplc);

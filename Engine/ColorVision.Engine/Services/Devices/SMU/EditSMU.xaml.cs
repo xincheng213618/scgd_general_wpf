@@ -57,6 +57,7 @@ namespace ColorVision.Engine.Services.Devices.SMU
             AddFields(NetworkFields, EditConfig, nameof(ConfigSMU.IsNet));
             AddFields(SerialFields, Draft, nameof(SmuConfigurationDraft.SerialPortName));
             AddFields(BaudRateFields, Draft.DisplayConfig, nameof(DisplaySMUConfig.LocalBaudRate));
+            AddFields(ServiceBaudRateFields, EditConfig, nameof(ConfigSMU.BaudRate));
             AddFields(MeasurementFields, EditConfig, nameof(ConfigSMU.Is4Wire), nameof(ConfigSMU.IsFront), nameof(ConfigSMU.DelayTime));
             AddFields(NplcFields, EditConfig, nameof(ConfigSMU.Nplc));
             AddFields(DisplayFields, Draft.DisplayConfig, nameof(DisplaySMUConfig.IsUseLimitSigned));

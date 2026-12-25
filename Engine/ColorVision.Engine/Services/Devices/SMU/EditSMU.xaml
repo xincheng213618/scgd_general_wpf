@@ -75,8 +75,9 @@
                         <StackPanel x:Name="AutoConnectFields" Visibility="{Binding Draft.DisplayConfig.UseLocalSmu, Converter={StaticResource bool2VisibilityConverter1}}"/>
                         <StackPanel x:Name="NetworkFields"/>
                         <StackPanel x:Name="SerialSection" Visibility="{Binding EditConfig.IsNet, Converter={StaticResource bool2VisibilityConverter1}}">
-                            <StackPanel x:Name="SerialFields" ToolTip="{i18n:EngineLang Key='USB 转串口也选择串口；本地波特率须与仪器设置一致。'}"/>
+                            <StackPanel x:Name="SerialFields" ToolTip="{i18n:EngineLang Key='SmuSerialPortHint'}"/>
                             <StackPanel x:Name="BaudRateFields"/>
+                            <StackPanel x:Name="ServiceBaudRateFields" Visibility="{Binding Draft.DisplayConfig.UseLocalSmu, Converter={StaticResource bool2VisibilityConverter1}}"/>
                         </StackPanel>
                         <DockPanel x:Name="NetworkSection" Margin="0,3,0,5" Visibility="{Binding EditConfig.IsNet, Converter={StaticResource VisibleWhen}}">
                             <Button x:Name="IpEditButton" DockPanel.Dock="Right" Margin="8,0,0,0" Content="{x:Static properties:Resources.Edit}" Style="{StaticResource ToolbarButtonStyle}" MinWidth="58" Height="30" Click="IpEdit_Click"/>
