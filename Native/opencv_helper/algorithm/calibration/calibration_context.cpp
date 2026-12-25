@@ -1025,7 +1025,7 @@ bool isSupportedCalibration(CalibrationType type) noexcept
 {
     const auto value = static_cast<std::int32_t>(type);
     return value >= static_cast<std::int32_t>(CalibrationType::DarkNoise)
-        && value <= static_cast<std::int32_t>(CalibrationType::AngleShift)
+        && value <= static_cast<std::int32_t>(CalibrationType::Lut)
         && type != CalibrationType::LumColor;
 }
 

@@ -2896,6 +2896,80 @@ void verifyDarkNoise(const std::filesystem::path& directory)
     }
 }
 
+void verifyLut(const std::filesystem::path& directory)
+{
+    constexpr int lut = 16;
+    const auto binaryPath = directory / "table.lut";
+    const auto csvPath = directory / "table.CsV";
+    // Independent CRC32 of the little-endian permutation below. Every output value occurs once.
+    const std::array<std::uint32_t, 5> header{0x3154554c, 1, 16, 65536, 0xa23969bb};
+    std::string binary(reinterpret_cast<const char*>(header.data()), sizeof(header));
+    std::string csv = "\xEF\xBB\xBF";
+    constexpr const char* separators[] = {"\r\n", "\r", "\n"};
+    std::vector<std::uint16_t> table(65536), source(65536);
+    for (std::size_t i = 0; i < table.size(); ++i) {
+        source[i] = static_cast<std::uint16_t>(i);
+        table[i] = static_cast<std::uint16_t>(i * 25173 + 13849);
+        csv += std::to_string(table[i]);
+        if (i + 1 < table.size()) csv += separators[i % 3];
+    }
+    binary.append(reinterpret_cast<const char*>(table.data()), table.size() * sizeof(table[0]));
+    writeText(binaryPath, binary);
+    writeText(csvPath, csv);
+
+    for (const auto& path : {binaryPath, csvPath}) {
+        const auto* bytes = reinterpret_cast<const std::uint8_t*>(source.data());
+        std::vector<std::uint8_t> mono(bytes, bytes + source.size() * sizeof(source[0]));
+        verifyReadOnlySingle(lut, path, 256, 256, 16, 1, mono);
+        runOne(lut, path, 256, 256, 16, 1, mono);
+        if (std::memcmp(mono.data(), table.data(), mono.size()) != 0)
+            throw std::runtime_error("16-bit LUT lookup mismatch");
+
+        std::vector<std::uint8_t> color(256 * 3);
+        for (std::size_t i = 0; i < color.size(); ++i) color[i] = static_cast<std::uint8_t>(i);
+        verifyReadOnlySingle(lut, path, 16, 16, 8, 3, color);
+        runOne(lut, path, 16, 16, 8, 3, color, nullptr, false);
+        for (std::size_t i = 0; i < color.size(); ++i) {
+            const auto expected = std::lround(table[(i % 256) * 257] * 255.0 / 65535.0);
+            if (color[i] != expected) throw std::runtime_error("8-bit LUT scaling or channel mismatch");
+        }
+    }
+
+    Context context = createContext();
+    requireResult(M_CalibrationLoadFileW(context.get(), lut, binaryPath.c_str()), context.get(), "load LUT");
+    std::uint32_t depth = 99;
+    requireResult(M_CalibrationGetInputDepthV1(context.get(), &depth), context.get(), "LUT depth");
+    if (depth != 0) throw std::runtime_error("LUT unexpectedly constrained input depth");
+    const auto reject = [&](const char* name, const std::string& data) {
+        const auto path = directory / name;
+        writeText(path, data);
+        if (M_CalibrationLoadFileW(context.get(), lut, path.c_str()) != M_CALIBRATION_LOAD_FAILED
+            || nativeError(context.get()).empty() || M_CalibrationGetItemCount(context.get()) != 1)
+            throw std::runtime_error(std::string("Invalid LUT changed the prepared context: ") + name);
+    };
+    for (const auto offset : {0, 4, 8, 12, 20}) {
+        auto corrupt = binary;
+        corrupt[offset] ^= 1;
+        reject("corrupt.lut", corrupt);
+    }
+    reject("short.lut", binary.substr(0, binary.size() - 1));
+    const auto tail = csv.substr(csv.find('\n') + 1);
+    reject("short.csv", tail);
+    reject("long.csv", csv + "\n1\n");
+    for (const char* value : {"bad", "-1", "65536", "3,4", "5.2"}) {
+        reject("invalid.csv", std::string(value) + "\n" + tail);
+    }
+
+    const auto gain = directory / "after-lut.json";
+    writeText(gain, R"({"DarkNoiseRatio":0.5})");
+    requireResult(M_CalibrationLoadFileW(context.get(), 0, gain.c_str()), context.get(), "load gain after LUT");
+    std::vector<std::uint8_t> raw{0, 1, 255};
+    execute(context.get(), RawImage{3, 1, 8, 1}, raw);
+    // LUT gives 54, 237, 211. The following gain truncates after multiplication.
+    if (raw != std::vector<std::uint8_t>{27, 118, 105})
+        throw std::runtime_error("LUT was lost after a rejected load or applied out of order");
+}
+
 void runSyntheticCoverage()
 {
     TemporaryDirectory directory(
@@ -2928,6 +3002,7 @@ void runSyntheticCoverage()
     verifyActualFrameColorRange(directory.path);
 
     verifyDarkNoise(directory.path);
+    verifyLut(directory.path);
 
     const auto defects = directory.path / "defects.dat";
     {
