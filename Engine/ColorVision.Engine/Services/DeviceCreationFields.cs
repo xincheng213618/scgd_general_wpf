@@ -7,7 +7,6 @@ using ColorVision.Engine.Services.Devices.LightingController;
 using ColorVision.Engine.Services.Devices.Motor;
 using ColorVision.Engine.Services.Devices.PG;
 using ColorVision.Engine.Services.Devices.Sensor;
-using ColorVision.Engine.Services.Devices.SMU.Configs;
 using ColorVision.Engine.Services.Devices.Spectrum.Configs;
 using ColorVision.Engine.Services.PhyCameras;
 using ColorVision.Engine.Services.PhyCameras.Configs;
@@ -55,13 +54,6 @@ internal static class DeviceCreationFields
                 AddFields(panel, spectrum, nameof(ConfigSpectrum.BaudRate), nameof(ConfigSpectrum.IsAutoOpen),
                     nameof(ConfigSpectrum.BeginIntegralTime), nameof(ConfigSpectrum.MaxIntegralTime));
                 break;
-            case ConfigSMU smu:
-                AddFields(panel, smu, nameof(ConfigSMU.DevType), nameof(ConfigSMU.IsNet));
-                AddTextField(panel, smu, nameof(ConfigSMU.SerialPort));
-                AddFields(panel, smu, nameof(ConfigSMU.IpAddress));
-                AddFields(panel, smu, nameof(ConfigSMU.IsAutoStart), nameof(ConfigSMU.Is4Wire), nameof(ConfigSMU.IsFront),
-                    nameof(ConfigSMU.DelayTime), nameof(ConfigSMU.Nplc));
-                break;
             case ConfigSensor sensor:
                 AddTextField(panel, sensor, nameof(ConfigSensor.Category), Resources.传感器类型);
                 AddLabeledField(panel, sensor, nameof(ConfigSensor.IsNet), EngineLocalization.Get("网口"));
@@ -87,7 +79,7 @@ internal static class DeviceCreationFields
                 break;
         }
 
-        if (config is ConfigAlgorithm or ConfigPG or ConfigSMU or ConfigSensor or ConfigCfwPort or ConfigMotor or ConfigLightingController)
+        if (config is ConfigAlgorithm or ConfigPG or ConfigSensor or ConfigCfwPort or ConfigMotor or ConfigLightingController)
             AddCameraLicensePicker(panel, config, licenseChoices);
     }
 
@@ -120,7 +112,7 @@ internal static class DeviceCreationFields
 
     private static bool IsBound(DeviceService? device) => device is { IsConfigurationRetired: false };
 
-    private static void AddCameraLicensePicker(Panel panel, DeviceServiceConfig config, IReadOnlyList<DeviceCreationLicenseChoice> licenses)
+    internal static void AddCameraLicensePicker(Panel panel, DeviceServiceConfig config, IReadOnlyList<DeviceCreationLicenseChoice> licenses)
     {
         var physicalCameras = PhyCameraManager.Current?.PhyCameras;
         bool useLocal = SysResourceDao.Instance.UseLocal;
@@ -236,6 +228,37 @@ internal static class DeviceCreationFields
         row.Children.OfType<TextBlock>().First().SetBinding(TextBlock.TextProperty, binding);
         foreach (var editor in row.Children.OfType<Control>())
             editor.SetBinding(AutomationProperties.NameProperty, binding);
+    }
+
+    internal static bool TryCommitSettings(DependencyObject element)
+    {
+        if (element is UIElement { Visibility: not Visibility.Visible } or UIElement { IsEnabled: false }) return true;
+
+        switch (element)
+        {
+            case TextBox textBox:
+                textBox.GetBindingExpression(TextBox.TextProperty)?.UpdateSource();
+                break;
+            case ComboBox { IsEditable: true } comboBox:
+                comboBox.GetBindingExpression(ComboBox.TextProperty)?.UpdateSource();
+                break;
+        }
+
+        if (Validation.GetHasError(element))
+        {
+            if (element is FrameworkElement field)
+            {
+                field.BringIntoView();
+                field.Focus();
+            }
+            return false;
+        }
+
+        for (int index = 0; index < VisualTreeHelper.GetChildrenCount(element); index++)
+        {
+            if (!TryCommitSettings(VisualTreeHelper.GetChild(element, index))) return false;
+        }
+        return true;
     }
 
     private static void AddRow(Panel panel, DockPanel row)

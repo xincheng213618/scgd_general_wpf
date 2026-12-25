@@ -152,7 +152,9 @@ internal sealed class DeviceCreationSession
                 throw new InvalidOperationException("The existing terminal was rebound before device registration.");
 
             var displayConfigs = DisplayConfigManager.Instance;
-            bool displayInitialized = DeviceServiceFactoryRegistry.TryInitializeNewDeviceDisplayConfig(type.ServiceTypes, code, displayConfigs);
+            bool displayInitialized = draft.SmuDisplay is { } smuDisplay
+                ? displayConfigs.TryInitializeDisplayConfig(code, smuDisplay)
+                : DeviceServiceFactoryRegistry.TryInitializeNewDeviceDisplayConfig(type.ServiceTypes, code, displayConfigs);
             var created = factory.CreateService(rows.Device);
             created.ResultDatabaseEndpoint = target.Endpoint;
             created.LocalConfigurationResourceDao = target.LocalResources;

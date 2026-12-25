@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "generated_at": "2026-12-18T10:02:32.090967+00:00",
+  "generated_at": "2026-12-25T09:48:52.737642+00:00",
   "shared_files": [
     "Anthropic.dll",
     "Assets/Help/algorithm-help.css",
@@ -268,6 +268,7 @@
     "System.Management.dll",
     "System.Memory.Data.dll",
     "System.Numerics.Tensors.dll",
+    "System.Reactive.dll",
     "System.ServiceProcess.ServiceController.dll",
     "Tasks/RegisterFileAssociations.ps1",
     "Tasks/RegisterThumbnail.ps1",
@@ -292,6 +293,7 @@
     "WpfHexEditor.ProgressBar.dll",
     "WpfMath.dll",
     "XamlMath.Shared.dll",
+    "Zeroconf.dll",
     "ca-ES/AvalonDock.resources.dll",
     "cs-CZ/AvalonDock.resources.dll",
     "cs/Microsoft.CodeAnalysis.CSharp.resources.dll",
