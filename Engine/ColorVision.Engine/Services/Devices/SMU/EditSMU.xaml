@@ -13,6 +13,17 @@
                 <ResourceDictionary Source="/ColorVision.Engine;component/Services/PhyCameras/PhyCameraConsoleStyles.xaml"/>
             </ResourceDictionary.MergedDictionaries>
             <BooleanToVisibilityConverter x:Key="VisibleWhen"/>
+            <Style x:Key="SelectSmuStyle" TargetType="Button" BasedOn="{StaticResource ToolbarButtonStyle}">
+                <Setter Property="Content" Value="{x:Static properties:Resources.Choice}"/>
+                <Setter Property="MinWidth" Value="78"/>
+                <Setter Property="Margin" Value="8,0,0,0"/>
+                <Style.Triggers>
+                    <Trigger Property="IsEnabled" Value="False">
+                        <Setter Property="Content" Value="{i18n:EngineLang Key='已选择'}"/>
+                        <Setter Property="Foreground" Value="{DynamicResource PrimaryBrush}"/>
+                    </Trigger>
+                </Style.Triggers>
+            </Style>
             <Style x:Key="CardStyle" TargetType="Border">
                 <Setter Property="Background" Value="{DynamicResource ButtonBackground}"/>
                 <Setter Property="BorderBrush" Value="{DynamicResource GlobalBorderBrush1}"/>
@@ -28,27 +39,46 @@
             <RowDefinition Height="*"/><RowDefinition Height="Auto"/><RowDefinition Height="Auto"/>
         </Grid.RowDefinitions>
         <ScrollViewer VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
-            <StackPanel>
+            <StackPanel x:Name="Settings">
                 <Border Style="{StaticResource CardStyle}">
                     <StackPanel>
-                        <TextBlock Text="{i18n:EngineLang Key='设备与连接'}" Style="{StaticResource SectionTitleStyle}"/>
+                        <DockPanel Margin="0,0,0,6">
+                            <Button x:Name="SearchButton" DockPanel.Dock="Right" Style="{StaticResource ToolbarButtonStyle}" Margin="0"
+                                    Visibility="{Binding Draft.DisplayConfig.UseLocalSmu, Converter={StaticResource VisibleWhen}}"
+                                    Content="{i18n:EngineLang Key='搜索网口源表'}" Click="Search_Click"/>
+                            <TextBlock Text="{i18n:EngineLang Key='设备与连接'}" Style="{StaticResource SectionTitleStyle}" Margin="0" VerticalAlignment="Center"/>
+                        </DockPanel>
+                        <StackPanel Visibility="{Binding Draft.DisplayConfig.UseLocalSmu, Converter={StaticResource VisibleWhen}}">
+                            <TextBlock x:Name="SearchStatus" Visibility="Collapsed" Margin="0,0,0,6" TextWrapping="Wrap"
+                                       Foreground="{DynamicResource GlobalTextBrush}" AutomationProperties.LiveSetting="Polite"/>
+                            <ScrollViewer MaxHeight="120" VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled">
+                                <ItemsControl x:Name="SearchResults">
+                                    <ItemsControl.ItemTemplate>
+                                        <DataTemplate>
+                                            <DockPanel Margin="0,0,0,6">
+                                                <Button DockPanel.Dock="Right" Style="{StaticResource SelectSmuStyle}" CommandParameter="{Binding}"
+                                                        Command="{Binding SelectDeviceCommand, RelativeSource={RelativeSource AncestorType=Window}}"/>
+                                                <TextBlock Width="125" Text="{Binding Model, StringFormat=Keithley {0}}" FontWeight="SemiBold" VerticalAlignment="Center"/>
+                                                <TextBlock Width="140" Text="{Binding IpAddress}" VerticalAlignment="Center"/>
+                                                <TextBlock Text="{Binding SerialNumber, StringFormat=SN {0}}" ToolTip="{Binding SerialNumber}"
+                                                           TextTrimming="CharacterEllipsis" VerticalAlignment="Center" Opacity="0.75"/>
+                                            </DockPanel>
+                                        </DataTemplate>
+                                    </ItemsControl.ItemTemplate>
+                                </ItemsControl>
+                            </ScrollViewer>
+                        </StackPanel>
                         <StackPanel x:Name="NameFields"/>
                         <StackPanel x:Name="LicenseFields" Visibility="{Binding Draft.DisplayConfig.UseLocalSmu, Converter={StaticResource bool2VisibilityConverter1}}"/>
                         <StackPanel x:Name="DeviceTypeFields"/>
                         <StackPanel x:Name="LocalFields"/>
                         <StackPanel x:Name="AutoConnectFields" Visibility="{Binding Draft.DisplayConfig.UseLocalSmu, Converter={StaticResource bool2VisibilityConverter1}}"/>
-                        <DockPanel Margin="0,6,0,10">
-                            <TextBlock Text="{i18n:EngineLang Key='连接方式（IsNet）'}" Width="125" Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center"/>
-                            <WrapPanel>
-                                <RadioButton x:Name="SerialMode" Content="{i18n:EngineLang Key='串口'}" IsChecked="{Binding Draft.IsSerialConnection, Mode=TwoWay}" Margin="0,0,24,0"/>
-                                <RadioButton x:Name="NetworkMode" Content="{i18n:EngineLang Key='网口'}" IsChecked="{Binding Draft.IsNet, Mode=TwoWay}"/>
-                            </WrapPanel>
-                        </DockPanel>
-                        <StackPanel x:Name="SerialSection" Visibility="{Binding Draft.IsSerialConnection, Converter={StaticResource VisibleWhen}}">
+                        <StackPanel x:Name="NetworkFields"/>
+                        <StackPanel x:Name="SerialSection" Visibility="{Binding EditConfig.IsNet, Converter={StaticResource bool2VisibilityConverter1}}">
                             <StackPanel x:Name="SerialFields" ToolTip="{i18n:EngineLang Key='USB 转串口也选择串口；本地波特率须与仪器设置一致。'}"/>
                             <StackPanel x:Name="BaudRateFields"/>
                         </StackPanel>
-                        <DockPanel x:Name="NetworkSection" Margin="0,3,0,5" Visibility="{Binding Draft.IsNet, Converter={StaticResource VisibleWhen}}">
+                        <DockPanel x:Name="NetworkSection" Margin="0,3,0,5" Visibility="{Binding EditConfig.IsNet, Converter={StaticResource VisibleWhen}}">
                             <Button x:Name="IpEditButton" DockPanel.Dock="Right" Margin="8,0,0,0" Content="{x:Static properties:Resources.Edit}" Style="{StaticResource ToolbarButtonStyle}" MinWidth="58" Height="30" Click="IpEdit_Click"/>
                             <TextBlock Text="{i18n:EngineLang Key='IP 地址'}" Width="125" Foreground="{DynamicResource GlobalTextBrush}" VerticalAlignment="Center"/>
                             <controls:IPAddressBox x:Name="IpAddressBox" Text="{Binding Draft.IpAddress, UpdateSourceTrigger=PropertyChanged}" IsReadOnly="True" MinHeight="30" PreviewKeyDown="IpAddress_PreviewKeyDown" ToolTip="{i18n:EngineLang Key='只填写仪器 IP；Keithley 使用固定端口 5025。'}" AutomationProperties.Name="{i18n:EngineLang Key='源表 IP 地址'}"/>
@@ -73,11 +103,11 @@
         <TextBlock Grid.Row="1" x:Name="StatusText" Foreground="{DynamicResource DangerBrush}" TextWrapping="Wrap" Margin="0,0,4,8"/>
         <Border Grid.Row="2" BorderBrush="{DynamicResource GlobalBorderBrush1}" BorderThickness="0,1,0,0" Padding="0,12">
             <DockPanel>
-                <TextBlock Text="{i18n:EngineLang Key='修改连接参数后请重新连接。'}" Foreground="{DynamicResource GlobalTextBrush}" Opacity="0.65" FontSize="12" VerticalAlignment="Center"/>
-                <StackPanel Orientation="Horizontal" HorizontalAlignment="Right">
-                    <Button Content="{x:Static properties:Resources.OK}" Style="{StaticResource PrimaryToolbarButtonStyle}" MinWidth="90" Height="34" IsDefault="True" Click="Ok_Click"/>
+                <StackPanel Orientation="Horizontal" DockPanel.Dock="Right" HorizontalAlignment="Right">
+                    <Button x:Name="OkButton" Content="{x:Static properties:Resources.OK}" Style="{StaticResource PrimaryToolbarButtonStyle}" MinWidth="90" Height="34" IsDefault="True" Click="Ok_Click"/>
                     <Button Content="{x:Static properties:Resources.Cancel}" Style="{StaticResource ToolbarButtonStyle}" MinWidth="90" Height="34" IsCancel="True" Margin="6,0,0,0"/>
                 </StackPanel>
+                <TextBlock x:Name="ConnectionHint" Text="{i18n:EngineLang Key='修改连接参数后请重新连接。'}" Foreground="{DynamicResource GlobalTextBrush}" Opacity="0.65" FontSize="12" VerticalAlignment="Center" TextWrapping="Wrap" Margin="0,0,8,0"/>
             </DockPanel>
         </Border>
     </Grid>

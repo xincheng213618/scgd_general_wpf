@@ -3828,7 +3828,13 @@
   <data name="运行前配置" xml:space="preserve"><value>运行前配置</value></data>
   <data name="运行日志" xml:space="preserve"><value>运行日志</value></data>
   <data name="连接方式" xml:space="preserve"><value>连接方式</value></data>
-  <data name="连接方式（IsNet）" xml:space="preserve"><value>连接方式（IsNet）</value></data>
+  <data name="搜索网口源表" xml:space="preserve"><value>搜索网口源表</value></data>
+  <data name="已选择" xml:space="preserve"><value>已选择</value></data>
+  <data name="创建源表" xml:space="preserve"><value>创建源表</value></data>
+  <data name="关闭自动连接时，可先创建设备，稍后再填写连接地址。" xml:space="preserve"><value>关闭自动连接时，可先创建设备，稍后再填写连接地址。</value></data>
+  <data name="正在搜索局域网中的 Keithley 源表…" xml:space="preserve"><value>正在搜索局域网中的 Keithley 源表…</value></data>
+  <data name="未找到源表。请检查电脑与仪器是否在同一网段、仪器是否启用 mDNS，也可手动填写 IP 地址。" xml:space="preserve"><value>未找到源表。请检查电脑与仪器是否在同一网段、仪器是否启用 mDNS，也可手动填写 IP 地址。</value></data>
+  <data name="搜索源表失败：{0}" xml:space="preserve"><value>搜索源表失败：{0}</value></data>
   <data name="连接设置" xml:space="preserve"><value>连接设置</value></data>
   <data name="适用条件" xml:space="preserve"><value>适用条件</value></data>
   <data name="适用设备 / 协议" xml:space="preserve"><value>适用设备 / 协议</value></data>

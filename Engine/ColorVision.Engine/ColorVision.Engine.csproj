@@ -33,6 +33,7 @@
 		<PackageReference Include="SqlSugarCore" Version="5.1.4.221" />
 		<PackageReference Include="System.IO.Ports" Version="10.0.15" />
 		<PackageReference Include="System.ServiceProcess.ServiceController" Version="10.0.15" />
+		<PackageReference Include="Zeroconf" Version="3.7.16" />
 	</ItemGroup>
 
 	<ItemGroup>
