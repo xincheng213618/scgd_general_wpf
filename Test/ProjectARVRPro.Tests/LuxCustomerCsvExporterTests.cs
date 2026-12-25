@@ -554,11 +554,17 @@ public sealed class LuxCustomerCsvExporterTests
     }
 
     [Fact]
-    public void SzCustomerReportStartsWithTheLuxCurrentLayoutAndIncludesRingGhostAndWhiteFrameColorDifference()
+    public void SzCustomerReportKeepsLuxCurrentLayoutWithSzWhiteLabelsAndMeasuredAnglesOnly()
     {
         var result = new ObjectiveTestResult
         {
-            W255TestResult = new() { LuminanceUniformity = Item("LuminanceUniformity", 0.8, 0.9, 1) },
+            W255TestResult = new()
+            {
+                PoixyuvDatas = [new() { Name = "P_9", u = 0.2, v = 0.47 }],
+                CenterCIE1976ChromaticCoordinatesu = Item("Center_CIE_1976Chromatic_Coordinates_u'", 0.21),
+                CenterCIE1976ChromaticCoordinatesv = Item("Center_CIE_1976Chromatic_Coordinates_v'", 0.48),
+                LuminanceUniformity = Item("LuminanceUniformity", 0.8, 0.9, 1)
+            },
             MTFHV048TestResults = [new() { MTF_HV_H_LeftUp_0_4F = Item("mtf", 0.53, 0.4) }],
             RingGhostTestResults =
             {
@@ -591,8 +597,14 @@ public sealed class LuxCustomerCsvExporterTests
             string[] szLines = File.ReadAllLines(expectedPath);
             Assert.Contains("W255,Horizontal_Field_Of_View_Angle,0,degree,0,0,pass", luxLines);
             Assert.Contains("W255,Vertical_Field of_View_Angle,0,degree,0,0,pass", luxLines);
-            Assert.Equal(luxLines.Where(line => !line.StartsWith("W255,Horizontal_Field_", StringComparison.Ordinal)
-                && !line.StartsWith("W255,Vertical_Field ", StringComparison.Ordinal)), szLines);
+            var expected = luxLines.Where(line => !line.StartsWith("W255,Horizontal_Field_", StringComparison.Ordinal)
+                && !line.StartsWith("W255,Vertical_Field ", StringComparison.Ordinal))
+                .Select(line => line.Replace("u'", "u", StringComparison.Ordinal).Replace("v'", "v", StringComparison.Ordinal));
+            Assert.Equal(expected, szLines);
+            Assert.Contains("W255,P9(u),0.2,,0,0,pass", szLines);
+            Assert.Contains("W255,P9(v),0.47,,0,0,pass", szLines);
+            Assert.Contains("W255,Center_CIE_1976Chromatic_Coordinates_u,0.21,,0,0,pass", szLines);
+            Assert.Contains("W255,Center_CIE_1976Chromatic_Coordinates_v,0.48,,0,0,pass", szLines);
             Assert.Equal("RingGhost,GMR1,0.75,%,0,1,pass", Assert.Single(szLines, line => line.StartsWith("RingGhost,GMR1,", StringComparison.Ordinal)));
             Assert.Equal("RingGhost,GMR2,0.625,%,0,0.5,fail", Assert.Single(szLines, line => line.StartsWith("RingGhost,GMR2,", StringComparison.Ordinal)));
             Assert.Equal("LCA,DeltaA,0.18,degree,0,0.18,fail", Assert.Single(szLines, line => line.StartsWith("LCA,DeltaA,", StringComparison.Ordinal)));

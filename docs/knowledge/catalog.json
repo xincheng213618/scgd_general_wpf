@@ -8852,6 +8852,8 @@
         "LUX Legacy",
         "LUX_Current_CSV",
         "LUX_Legacy_CSV",
+        "SZ_CSV",
+        "狮子报表",
         "旧Lux导出",
         "CSV导出格式",
         "保存客户报表",
@@ -8859,6 +8861,7 @@
       ],
       "code_paths": [
         "Projects/ProjectARVRPro/Exports/Lux",
+        "Projects/ProjectARVRPro/Exports/Sz",
         "Projects/ProjectARVRPro/Exports/CustomTestResultExportService.cs",
         "Projects/ProjectARVRPro/Exports/ITestResultCustomExporter.cs",
         "Projects/ProjectARVRPro/Exports/CustomTestResultExportOptions.cs",

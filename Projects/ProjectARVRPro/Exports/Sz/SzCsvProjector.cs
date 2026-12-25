@@ -303,6 +303,11 @@ internal static class SzCsvProjector
             string name = row.TestItem.Trim() switch
             {
                 "Center_Lunimance" or "CenterLuminance" or "CenterLunimance" => "Center_Luminance",
+                SzCsvSchema.CenterU + "'" => SzCsvSchema.CenterU,
+                SzCsvSchema.CenterV + "'" => SzCsvSchema.CenterV,
+                "Color_Center_RMS_To_D65(Δu'v')" => "Color_Center_RMS_To_D65(DeltaUV)",
+                var point when point.EndsWith("(u')", StringComparison.Ordinal) => point[..^4] + "(u)",
+                var point when point.EndsWith("(v')", StringComparison.Ordinal) => point[..^4] + "(v)",
                 "Conlor_Uniformity(Δu'v'max)" or "ColorUniformity" => "Color_Uniformity(uv_max)",
                 "Luminance_Uniformity(min/max*100%)" or "LuminanceUniformity" => "Luminance_Uniformity(min_max_100)",
                 "HorizontalTVDistortion" => "SMIA_TV_Distortion_Horizontal",

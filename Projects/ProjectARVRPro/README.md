@@ -25,7 +25,7 @@ ColorVision 的 AR/VR 光学检测项目包，运行时加载 `ProjectARVRPro.dl
 - “棋盘格”的输出 Key 缺省或留空时使用 `Chessboard`，对外 JSON 同时写入 `ChessboardTestResult` 和 `ChessboardTestResults["Chessboard"]`。自定义 Key 只写入对应字典项，不覆盖默认值或其他画面。加载旧动态棋盘格流程时自动转为普通棋盘格，保留配置、配方和 Key。历史快照仍可读取。
 - 畸变只使用 TV 点位绘图，本地点阵按实际行列连线。旧服务未提供行列时按 3×3 连接九点。没有 TV 点位时仍可判定其他实测项。
 - 在“模组检测设置 → 结果保存”开启“保存客户报表”，选择 `LUX_Current_CSV` 或 `LUX_Legacy_CSV` 导出 LUX 客户报表。Legacy 的“MTF 点位格式”可选 058（0F/0.5F/0.8F，默认）或 048（0F/0.4F/0.8F）。LUX TCP 生成的 C_、VID 的 B_ 和光通量的 D_ 共用“结果输出目录”，在同一 Text 端口发送 JSON `set` / `get` 可设置或读取 `ResultSavePath`。普通 Pro 测试可设置独立报表目录，留空使用结果输出目录。POI 没有单独限值时用默认 `0/0` 计算 pass/fail，未生成的固定字段使用各格式定义的默认值。
-- SZ 客户报表选 `SZ_CSV`，采用七列布局，按 `C_<SN>.csv` 保存。圆环鬼影 `GMR1`、`GMR2` 及白框色差 `DeltaA` 随本次测量结果逐项导出。
+- 狮子客户报表选 `SZ_CSV`，采用七列布局，按 `C_<SN>.csv` 保存。按名称取值时，点位色度使用 `P_9(u)`、`P_9(v)` 等名称，固定白场使用 `P9(u)`、`P9(v)` 等名称，中心坐标 `Center_CIE_1976Chromatic_Coordinates_u` 和 `Center_CIE_1976Chromatic_Coordinates_v` 末尾不带单引号。D65 色差使用 `Color_Center_RMS_To_D65(DeltaUV)`。圆环鬼影 `GMR1`、`GMR2` 及白框色差 `DeltaA` 随本次测量结果逐项导出。
 - 真实运行可能切换图案、控制设备及写入结果。Demura 默认“仅返回CSV”，W128 文件存在且可读取即通过；关闭该选项后，完整处理的 `BurnAfterGenerate` 默认开启，须核对源文件和目标设备操作范围。
 
 旧 AOI 模板升级时，将仅用于中转的通用传感器切图节点替换为「ProjectARVRPro → 外部切图」，核对等待超时及完成后延时，并保留外部客户端的主 Socket 连接。旧服务端 Flow 需改为宿主进程内执行。模板不会自动迁移；确认无其它指令引用后再清理专用传感器配置。协议事件名保持 `AoiSwitchPG` / `AOITestSwitchImageComplete`。

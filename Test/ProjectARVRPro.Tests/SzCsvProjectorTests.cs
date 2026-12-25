@@ -1,5 +1,6 @@
 using FlowEngineLib;
 using Newtonsoft.Json;
+using ProjectARVRPro.Exports.Lux;
 using ProjectARVRPro.Exports.Sz;
 using ProjectARVRPro.Process.Chessboard;
 using ProjectARVRPro.Process.KeyedResults.FieldOfView;
@@ -9,6 +10,46 @@ namespace ProjectARVRPro.Tests;
 
 public sealed class SzCsvProjectorTests
 {
+    [Fact]
+    public void KeyedLightScreenUsesPlainUvAndDeltaUVOnlyInSz()
+    {
+        var result = new ObjectiveTestResult();
+        result.LuminanceChromaticityTestResults["Light_max"] = new()
+        {
+            PoixyuvDatas = [new() { Name = "P_9", Y = 400, x = 0.31, y = 0.33, u = 0.2, v = 0.47 }],
+            LuminanceUniformity = new() { Name = "Luminance_uniformity(%)", Unit = "%", Value = 0.85, LowLimit = 0.8 },
+            ColorUniformity = new() { Name = "Color_uniformity", Value = 0.002 },
+            ColorCenterRmsToD65 = new() { Name = "Color_Center_RMS_To_D65(Δu'v')", Value = 0.004, UpLimit = 0.003 },
+            CenterCIE1976ChromaticCoordinatesu = new() { Name = "Center_CIE_1976Chromatic_Coordinates_u'", Value = 0.21 },
+            CenterCIE1976ChromaticCoordinatesv = new() { Name = "Center_CIE_1976Chromatic_Coordinates_v'", Value = 0.48 }
+        };
+
+        var rows = SzCsvProjector.CollectRows(result, null, UniformityDisplayFormat.Percentage);
+        Assert.Equal(new[]
+        {
+            "Light_max,P_9(Lv),400,cd/m2,0,0,pass",
+            "Light_max,P_9(Cx),0.31,,0,0,pass",
+            "Light_max,P_9(Cy),0.33,,0,0,pass",
+            "Light_max,P_9(u),0.2,,0,0,pass",
+            "Light_max,P_9(v),0.47,,0,0,pass",
+            "Light_max,Luminance_uniformity(%),0.85,%,0.8,0,pass",
+            "Light_max,Color_uniformity,0.002,,0,0,pass",
+            "Light_max,Color_Center_RMS_To_D65(DeltaUV),0.004,,0,0.003,fail"
+        }, rows.Take(8).Select(row => row.ToCsvLine()));
+        Assert.Contains(rows, row => row.ToCsvLine() == "Light_max,Center_CIE_1976Chromatic_Coordinates_u,0.21,,0,0,pass");
+        Assert.Contains(rows, row => row.ToCsvLine() == "Light_max,Center_CIE_1976Chromatic_Coordinates_v,0.48,,0,0,pass");
+
+        foreach (var format in new[] { LuxCsvFormat.Current, LuxCsvFormat.Legacy })
+        {
+            var lux = LuxCsvProjector.CollectRows(result, format);
+            Assert.Equal(new[] { "P_9(Lv)", "P_9(Cx)", "P_9(Cy)", "P_9(u')", "P_9(v')",
+                "Luminance_uniformity(%)", "Color_uniformity", "Color_Center_RMS_To_D65(Δu'v')" },
+                lux.Take(8).Select(row => row.TestItem));
+            Assert.Contains(lux, row => row.TestItem == "Center_CIE_1976Chromatic_Coordinates_u'");
+            Assert.Contains(lux, row => row.TestItem == "Center_CIE_1976Chromatic_Coordinates_v'");
+        }
+    }
+
     [Theory]
     [InlineData(null, "W255")]
     [InlineData("White", "W255")]
