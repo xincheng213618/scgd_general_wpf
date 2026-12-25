@@ -7,6 +7,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Threading.Tasks;
 using System.Windows;
 using System.Windows.Controls;
 using System.Windows.Controls.Primitives;
@@ -27,10 +28,12 @@ public partial class LocalAutoFocusConfigurationWindow : Window
     private bool linked;
     private int? savedOverride;
     private bool followDevice;
+    private LocalAutoFocusTiming? timing;
+    private LocalAutoFocusSettings? previewSettings;
     internal string? NodeJson { get; private set; }
 
     internal LocalAutoFocusConfigurationWindow(DisplayCameraConfig display, MotorConfig motor, LocalTemplateStore? store = null,
-        string? nodeJson = null, string? legacyName = null)
+        string? nodeJson = null, string? legacyName = null, string? cameraId = null)
     {
         this.display = display;
         this.motor = motor;
@@ -46,15 +49,32 @@ public partial class LocalAutoFocusConfigurationWindow : Window
         this.ApplyCaption();
         MaxHeight = Math.Max(MinHeight, SystemParameters.WorkArea.Height - 24);
         MethodLabel.Text = Text(motor.FindFuncModel.ToString());
+        SearchHelp.Text = Text(motor.FindFuncModel + "Help");
+        VerificationHelp.Text = Text("VerificationHelp", display.FitScoreTolerancePercent);
         if (!maxDiff)
         {
             StepLabel.Text = Text("Initial");
             FineLabel.Text = Text("Stop");
-            StopPanel.Visibility = Visibility.Collapsed;
+            StopPanel.Visibility = FitPanel.Visibility = FitHelp.Visibility = Visibility.Collapsed;
         }
         Evaluation.ItemsSource = Enum.GetValues<EvaFunc>();
+        FitMode.ItemsSource = new Dictionary<FocusFitMode, string>
+        {
+            [FocusFitMode.FullRangeQuadratic] = Text("FitFullRange"),
+            [FocusFitMode.LocalFivePointQuadratic] = Text("FitLocalFive"),
+            [FocusFitMode.GaussianWeightedQuadratic] = Text("FitGaussian")
+        };
         Form.AddHandler(TextBoxBase.TextChangedEvent, new TextChangedEventHandler(FieldChanged));
         RefreshSources(legacyName: legacyName);
+        if (maxDiff && !string.IsNullOrWhiteSpace(cameraId))
+        {
+            Loaded += async (_, _) =>
+            {
+                string? path = ColorVision.UI.Environments.DirLog;
+                timing = await Task.Run(() => LocalAutoFocusTiming.ReadRecent(path, cameraId.Trim()));
+                if (IsLoaded) UpdateDuration();
+            };
+        }
     }
 
     private static string Text(string key, params object[] values) =>
@@ -124,12 +144,15 @@ public partial class LocalAutoFocusConfigurationWindow : Window
         try
         {
             var value = source.Read();
+            Form.Visibility = Visibility.Visible;
             Form.IsEnabled = true;
             Minimum.Text = value.Minimum.ToString();
             Maximum.Text = value.Maximum.ToString();
             Initial.Text = value.InitialStep.ToString();
             Score.Text = value.MinimumScore.ToString("R");
             Evaluation.SelectedItem = value.Evaluation;
+            FitMode.SelectedValue = value.FitMode ?? display.FocusFitMode;
+            SigmaSteps.Text = (value.FitSigmaSteps ?? display.FocusFitSigmaSteps).ToString("R");
             TimeoutSeconds.Text = (value.Timeout / 1000m).ToString();
             Stop.Text = value.StopStep.ToString();
             Swing.Text = value.Swing.ToString("R");
@@ -140,7 +163,11 @@ public partial class LocalAutoFocusConfigurationWindow : Window
         }
         catch (Exception ex)
         {
+            Form.Visibility = Visibility.Collapsed;
             Form.IsEnabled = ApplyButton.IsEnabled = SaveAsButton.IsEnabled = false;
+            previewSettings = null;
+            PreviewText.Text = Summary.Text = string.Empty;
+            UpdateDuration();
             ShowStatus(ex.Message, true);
             return;
         }
@@ -162,7 +189,7 @@ public partial class LocalAutoFocusConfigurationWindow : Window
         Sources.SelectedItem = Sources.Items.OfType<SourceItem>().First(item => item.FollowDevice);
     }
 
-    private void Evaluation_SelectionChanged(object sender, SelectionChangedEventArgs e)
+    private void OptionChanged(object sender, SelectionChangedEventArgs e)
     {
         if (updating) return;
         followDevice = false;
@@ -194,10 +221,16 @@ public partial class LocalAutoFocusConfigurationWindow : Window
                 || seconds <= 0 || seconds > int.MaxValue / 1000m || seconds * 1000 != decimal.Truncate(seconds * 1000))
                 throw new FormatException(Text("InvalidTimeout"));
             if (Evaluation.SelectedItem is not EvaFunc evaluation) throw new FormatException(Text("EvaluationRequired"));
+            var mode = FitMode.SelectedValue as FocusFitMode?;
+            if (maxDiff && mode == null) throw new FormatException(Text("InvalidFitMode"));
             int? step = maxDiff ? (linked ? null : Integer(Fine)) : savedOverride;
             parameters = new(evaluation, Integer(Minimum), Integer(Maximum), Integer(Initial), Number(Swing), Number(Reduction),
-                Integer(maxDiff ? Stop : Fine), Number(Score), (int)(seconds * 1000), step);
-            settings = parameters.Build(motor);
+                Integer(maxDiff ? Stop : Fine), Number(Score), (int)(seconds * 1000), step)
+            {
+                FitMode = maxDiff ? mode : null,
+                FitSigmaSteps = maxDiff && mode == FocusFitMode.GaussianWeightedQuadratic ? Number(SigmaSteps) : null
+            };
+            settings = parameters.Build(motor, display);
             return true;
         }
         catch (Exception ex) when (ex is FormatException or ArgumentException)
@@ -210,13 +243,17 @@ public partial class LocalAutoFocusConfigurationWindow : Window
     private void UpdatePreview()
     {
         LinkButton.Visibility = maxDiff && !linked ? Visibility.Visible : Visibility.Collapsed;
+        SigmaPanel.Visibility = maxDiff && FitMode.SelectedValue is FocusFitMode.GaussianWeightedQuadratic
+            ? Visibility.Visible : Visibility.Collapsed;
         Rule.Text = Text(!maxDiff ? "OtherRule" : linked ? "LinkedRule" : "ManualRule");
         bool valid = TryRead(out _, out var settings);
+        previewSettings = valid ? settings : null;
+        UpdateDuration();
         ApplyButton.IsEnabled = SaveAsButton.IsEnabled = SaveButton.IsEnabled = valid;
-        if (maxDiff && linked)
+        if (maxDiff && linked && valid)
         {
             updating = true;
-            Fine.Text = valid ? Math.Max(1, settings.MaxDiffStep).ToString("R") : string.Empty;
+            Fine.Text = Math.Max(1, settings.MaxDiffStep).ToString("R");
             updating = false;
         }
         if (!valid)
@@ -228,10 +265,25 @@ public partial class LocalAutoFocusConfigurationWindow : Window
         PreviewText.Text = counts is { } n
             ? Text("Estimate", n.Coarse, n.MinFine == n.MaxFine ? n.MinFine.ToString() : $"{n.MinFine}–{n.MaxFine}")
             : Text(maxDiff ? "Variable" : motor.FindFuncModel == FindFuncModel.FindDichotomy ? "Dichotomy" : "MaxSearch");
-        Summary.Text = Text("Summary", settings.Timeout / 1000m, settings.MicroInitialStep);
+        Summary.Text = Text("Summary", settings.MicroInitialStep);
         ShowStatus(NodeJson == null ? Text("Scope") : EngineLocalization.Get(followDevice
             ? "载入设备参数，点击应用后恢复跟随设备。" : "默认跟随设备。修改后应用，参数将随流程保存。"));
     }
+
+    private void UpdateDuration()
+    {
+        DurationText.Visibility = Visibility.Collapsed;
+        if (previewSettings is not { } settings || LocalAutoFocusParameters.Estimate(settings) is not { } points
+            || timing?.Estimate(settings.Evaluation, points) is not { } estimate) return;
+        bool warn = estimate.MaximumMs > settings.Timeout;
+        DurationText.Text = Text("Duration", estimate.MinimumMs / 1000, estimate.MaximumMs / 1000, estimate.Runs)
+            + (warn ? Text("TimeoutWarning") : string.Empty);
+        DurationText.SetResourceReference(TextBlock.ForegroundProperty, warn ? "WarningBrush" : "GlobalTextBrush");
+        DurationText.Visibility = Visibility.Visible;
+    }
+
+    private void Help_Click(object sender, RoutedEventArgs e) =>
+        HelpPanel.Visibility = HelpPanel.Visibility == Visibility.Visible ? Visibility.Collapsed : Visibility.Visible;
 
     private void ShowStatus(string message, bool error = false)
     {

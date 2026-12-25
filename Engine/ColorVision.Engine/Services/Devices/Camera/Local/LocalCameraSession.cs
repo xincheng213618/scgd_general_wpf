@@ -789,6 +789,8 @@ namespace ColorVision.Engine.Services.Devices.Camera.Local
                 {
                     string stepDetails = !legacy.FineOnly && legacy.Method == FindFuncModel.FindMaxDiff
                         ? FormattableString.Invariant($" MaxDiffStep={legacy.MaxDiffStep:R} FitScoreTolerancePercent={legacy.FitScoreTolerancePercent:R} FitMode={legacy.FitMode}") : string.Empty;
+                    if (stepDetails.Length != 0 && legacy.FitMode == FocusFitMode.GaussianWeightedQuadratic)
+                        stepDetails += FormattableString.Invariant($" FitSigmaSteps={legacy.FitSigmaSteps:R}");
                     log.Info(FormattableString.Invariant($"[LocalAutoFocus] Begin Camera={OpenedCameraId} Method={legacy.Method} FineOnly={legacy.FineOnly} Evaluation={legacy.Evaluation} Range=[{legacy.Minimum},{legacy.Maximum}] InitialStep={legacy.InitialStep} FineStep={legacy.FineStep} Reduction={legacy.Reduction} StopStep={legacy.StopStep} MinimumScore={legacy.MinimumScore} TimeoutMs={legacy.Timeout} ExposureMs={exposure} Gain={gain} Preview={preview != null}{roiDetails}{stepDetails} ScoreModel=FocusV1"));
                 }
                 else if (settings is VidRangeFocusPlan plan)

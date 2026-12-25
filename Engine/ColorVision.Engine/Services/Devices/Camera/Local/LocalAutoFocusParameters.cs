@@ -14,6 +14,13 @@ internal sealed record LocalAutoFocusParameters(EvaFunc Evaluation, int Minimum,
     double Swing, double Reduction, int StopStep, double MinimumScore, int Timeout,
     [property: JsonProperty(Required = Required.AllowNull)] int? MaxDiffStepOverride = null)
 {
+    // Older recipes inherit the camera preference. Explicit node and preset choices take priority.
+    [JsonProperty(Required = Required.Default, NullValueHandling = NullValueHandling.Ignore)]
+    public FocusFitMode? FitMode { get; init; }
+
+    [JsonProperty(Required = Required.Default, NullValueHandling = NullValueHandling.Ignore)]
+    public double? FitSigmaSteps { get; init; }
+
     internal static LocalAutoFocusParameters FromTemplate(AutoFocusParam template)
     {
         ArgumentNullException.ThrowIfNull(template);
@@ -85,10 +92,10 @@ internal sealed record LocalAutoFocusParameters(EvaFunc Evaluation, int Minimum,
     internal static LocalAutoFocusSettings ResolveSelection(DisplayCameraConfig display, MotorConfig motor, Action persist, out string source)
     {
         source = "Source=Device";
-        if (HasDeviceParameters(display)) return FromJson(display.LocalAutoFocusJson).Build(motor);
+        if (HasDeviceParameters(display)) return FromJson(display.LocalAutoFocusJson).Build(motor, display);
 
         var parameters = ReadLegacy(display, null, out string key) ?? throw new InvalidOperationException(EngineLocalization.Get("Focus_Edit_Missing"));
-        var settings = parameters.Build(motor);
+        var settings = parameters.Build(motor, display);
         var previous = (display.LocalAutoFocusCopies, display.LocalAutoFocusOriginalName);
         try
         {
@@ -112,28 +119,33 @@ internal sealed record LocalAutoFocusParameters(EvaFunc Evaluation, int Minimum,
 
     internal void Apply(DisplayCameraConfig display, Action persist)
     {
-        var previous = (display.LocalAutoFocusJson, display.UseLocalAutoFocus);
+        var previous = (display.LocalAutoFocusJson, display.UseLocalAutoFocus, display.FocusFitMode, display.FocusFitSigmaSteps);
         try
         {
-            display.LocalAutoFocusJson = ToJson();
+            // The acquisition settings and the device editor share a single per-camera fit choice.
+            display.FocusFitMode = FitMode ?? display.FocusFitMode;
+            display.FocusFitSigmaSteps = FitSigmaSteps ?? display.FocusFitSigmaSteps;
+            display.LocalAutoFocusJson = (this with { FitMode = null, FitSigmaSteps = null }).ToJson();
             display.UseLocalAutoFocus = true;
             persist();
         }
         catch
         {
-            (display.LocalAutoFocusJson, display.UseLocalAutoFocus) = previous;
+            (display.LocalAutoFocusJson, display.UseLocalAutoFocus, display.FocusFitMode, display.FocusFitSigmaSteps) = previous;
             throw;
         }
         display.NotifyLocalAutoFocusApplied();
     }
 
-    internal LocalAutoFocusSettings Build(MotorConfig motor)
+    internal LocalAutoFocusSettings Build(MotorConfig motor, DisplayCameraConfig? display = null)
     {
         var settings = new LocalAutoFocusSettings(Evaluation, motor.FindFuncModel, Minimum, Maximum, InitialStep,
             Swing, Reduction, StopStep, MinimumScore, Timeout)
         {
             EarlyStopRatio = motor.FocusEarlyStopRatio,
             EarlyStopCount = motor.FocusEarlyStopCount,
+            FitMode = FitMode ?? display?.FocusFitMode ?? FocusFitMode.FullRangeQuadratic,
+            FitSigmaSteps = FitSigmaSteps ?? display?.FocusFitSigmaSteps ?? LocalAutoFocusSettings.DefaultFitSigmaSteps,
             MaxDiffStepOverride = MaxDiffStepOverride
         };
         settings.Validate();

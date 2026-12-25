@@ -7628,9 +7628,23 @@ Continue investigating with the original error below.</value></data>
   <data name="Focus_Edit_Evaluation" xml:space="preserve"><value>Sharpness metric</value></data>
   <data name="Focus_Edit_Score" xml:space="preserve"><value>Score threshold</value></data>
   <data name="Focus_Edit_FitMode" xml:space="preserve"><value>Peak fit</value></data>
-  <data name="Focus_Edit_FitModeHint" xml:space="preserve"><value>Local Maximum Difference autofocus uses all fine samples by default. The five-point fit uses two samples on each side of the best sample. If either side has too few samples or the vertex lies outside the nearest neighbors, the measured best is kept.</value></data>
+  <data name="Focus_Edit_FitModeHint" xml:space="preserve"><value>Full range gives all fine samples equal weight. Adaptive starts with 5 near the peak and can expand to 7 or 9. Gaussian uses every fine sample and favors those near the measured peak.</value></data>
   <data name="Focus_Edit_FitFullRange" xml:space="preserve"><value>Full-range quadratic</value></data>
-  <data name="Focus_Edit_FitLocalFive" xml:space="preserve"><value>Local 5-point quadratic</value></data>
+  <data name="Focus_Edit_FitLocalFive" xml:space="preserve"><value>Adaptive local quadratic</value></data>
+  <data name="Focus_Edit_FitGaussian" xml:space="preserve"><value>Gaussian-weighted quadratic</value></data>
+  <data name="Focus_Edit_Sigma" xml:space="preserve"><value>Gaussian σ (fine steps)</value></data>
+  <data name="Focus_Edit_SigmaHint" xml:space="preserve"><value>The default is one fine step. Smaller σ favors the peak. Larger σ gives distant samples more influence.</value></data>
+  <data name="Focus_Edit_InvalidSigma" xml:space="preserve"><value>Gaussian σ must be greater than zero.</value></data>
+  <data name="Focus_Edit_Help" xml:space="preserve"><value>How autofocus works</value></data>
+  <data name="Focus_Edit_FindMaxDiffHelp" xml:space="preserve"><value>Scan the motor range at the coarse step, then scan within one coarse step of the best position on each side. Only fine samples enter the fit. The final measured score must exceed the minimum.</value></data>
+  <data name="Focus_Edit_FindMaxSearchHelp" xml:space="preserve"><value>Scan the range, then narrow it around the best measured position and reduce the step each round. Finish after scanning at the stop step and take the highest measured score.</value></data>
+  <data name="Focus_Edit_FindDichotomyHelp" xml:space="preserve"><value>Start at the current position and continue while the score improves. Reverse and halve the step at a boundary or when the score stops improving. Use the best measurement when the stop step is reached.</value></data>
+  <data name="Focus_Edit_ScoreHelp" xml:space="preserve"><value>Variance measures intensity spread.&#xA;Tenengrad averages the sum of squared horizontal and vertical Sobel gradients.&#xA;Laplace averages the absolute second derivative response.&#xA;CalResol divides the difference of the brightest and darkest 1% means by their sum. Score scales differ.</value></data>
+  <data name="Focus_Edit_FitHelp" xml:space="preserve"><value>Full range (default) fits a parabola to all fine samples with equal weights.&#xA;Adaptive starts with 5 points, shifting near an edge. If the peak is unclear it retries with 7, then 9 existing samples.&#xA;Gaussian uses all fine samples. Weights fall with distance from the measured peak. Smaller σ reduces the influence of distant samples.&#xA;Adaptive and Gaussian select and flag endpoint peaks without extrapolation.</value></data>
+  <data name="Focus_Edit_VerificationHelp" xml:space="preserve"><value>A valid vertex is measured once. Use it if the score improves or stays above the minimum and within the camera tolerance (currently {0}%). Zero tolerance requires improvement. Otherwise keep the best fine sample.</value></data>
+  <data name="Focus_Edit_Duration" xml:space="preserve"><value>Estimated focus time {0:0.0}–{1:0.0} s ({2} recent successful runs)</value></data>
+  <data name="Focus_Edit_DurationHint" xml:space="preserve"><value>Estimated samples times the median time per sample from up to five successful runs on this camera with the same metric. Changes to exposure or motor speed affect accuracy.</value></data>
+  <data name="Focus_Edit_TimeoutWarning" xml:space="preserve"><value> — May exceed timeout</value></data>
   <data name="Focus_Edit_InvalidFitMode" xml:space="preserve"><value>Select a valid focus fit mode.</value></data>
   <data name="Focus_Edit_FitTolerance" xml:space="preserve"><value>Fit score tolerance (%)</value></data>
   <data name="Focus_Edit_FitToleranceHint" xml:space="preserve"><value>How far the measured score at the fitted position may fall below the best fine scan score, as a percentage. Set to 0 to accept only higher scores.</value></data>
@@ -7654,7 +7668,7 @@ Continue investigating with the original error below.</value></data>
   <data name="Focus_Edit_LinkedRule" xml:space="preserve"><value>Fine step uses swing × reduction, with at least one step of motion. Stop step affects fine focus only.</value></data>
   <data name="Focus_Edit_ManualRule" xml:space="preserve"><value>A manual fine step affects maximum difference only. Fine focus keeps the advanced settings.</value></data>
   <data name="Focus_Edit_Estimate" xml:space="preserve"><value>Estimated samples    Coarse {0}    Fine {1}    Fit check 0–1</value></data>
-  <data name="Focus_Edit_Summary" xml:space="preserve"><value>Timeout {0} s    Initial fine focus step {1}</value></data>
+  <data name="Focus_Edit_Summary" xml:space="preserve"><value>Initial fine focus step {0}</value></data>
   <data name="Focus_Edit_Variable" xml:space="preserve"><value>The number of samples depends on the coarse peak and step rounding.</value></data>
   <data name="Focus_Edit_Dichotomy" xml:space="preserve"><value>Search from the current position, halving the step when reversing direction.</value></data>
   <data name="Focus_Edit_MaxSearch" xml:space="preserve"><value>Scan from the nearer end and reduce the step around the best position.</value></data>

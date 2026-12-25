@@ -8577,9 +8577,23 @@
   <data name="Focus_Edit_Evaluation" xml:space="preserve"><value>清晰度評估方式</value></data>
   <data name="Focus_Edit_Score" xml:space="preserve"><value>評估值下限</value></data>
   <data name="Focus_Edit_FitMode" xml:space="preserve"><value>擬合方式</value></data>
-  <data name="Focus_Edit_FitModeHint" xml:space="preserve"><value>本機「最大差異」對焦預設使用全部細掃點。局部模式使用最高點及其左右各兩點，鄰點不足或峰位超出相鄰兩點時保留實測最高點。</value></data>
+  <data name="Focus_Edit_FitModeHint" xml:space="preserve"><value>全區間對所有精掃點等權擬合。自適應小視窗從峰旁 5 點開始，必要時擴至 7、9 點。高斯加權使用全部精掃點，越靠近實測峰權重越大。</value></data>
   <data name="Focus_Edit_FitFullRange" xml:space="preserve"><value>全區間二次擬合</value></data>
-  <data name="Focus_Edit_FitLocalFive" xml:space="preserve"><value>局部 5 點二次擬合</value></data>
+  <data name="Focus_Edit_FitLocalFive" xml:space="preserve"><value>自適應小視窗二次擬合</value></data>
+  <data name="Focus_Edit_FitGaussian" xml:space="preserve"><value>高斯距離加權二次擬合</value></data>
+  <data name="Focus_Edit_Sigma" xml:space="preserve"><value>高斯寬度 σ（精掃步數）</value></data>
+  <data name="Focus_Edit_SigmaHint" xml:space="preserve"><value>σ 預設為 1 個精掃步長。減小 σ 更看重峰頂，增大 σ 會讓兩側遠處的點影響更大。</value></data>
+  <data name="Focus_Edit_InvalidSigma" xml:space="preserve"><value>高斯寬度 σ 必須大於 0。</value></data>
+  <data name="Focus_Edit_Help" xml:space="preserve"><value>自動聚焦原理</value></data>
+  <data name="Focus_Edit_FindMaxDiffHelp" xml:space="preserve"><value>先按粗定位步進掃描馬達範圍，再在粗掃最高分左右各一個粗步內精掃。只用精掃資料擬合峰位，最終實拍分須高於評價值下限。</value></data>
+  <data name="Focus_Edit_FindMaxSearchHelp" xml:space="preserve"><value>先粗掃，再圍繞目前最高分縮小範圍，逐輪減小步長，直到用停止步長掃完。取實測分最高的位置。</value></data>
+  <data name="Focus_Edit_FindDichotomyHelp" xml:space="preserve"><value>從目前位置開始試探，評分上升就繼續前進。評分未上升或到達邊界時反向並將步長減半，達到停止步長後取實測最高分。</value></data>
+  <data name="Focus_Edit_ScoreHelp" xml:space="preserve"><value>Variance 衡量灰階的分散程度。&#xA;Tenengrad 取水平和垂直 Sobel 梯度平方和的均值。&#xA;Laplace 取二階差分絕對值的均值。&#xA;CalResol 取最亮和最暗各 1% 像素的均值之差除以兩者之和。各演算法的評分尺度不同。</value></data>
+  <data name="Focus_Edit_FitHelp" xml:space="preserve"><value>全區間（預設）用全部精掃點等權擬合一條拋物線。&#xA;自適應小視窗先取峰旁 5 點，靠邊時平移視窗。峰形不清時用已有的 7、9 點依次重試。&#xA;高斯距離加權使用全部精掃點，按距實測峰的距離降低權重。σ 越小，遠處的點影響越小。&#xA;後兩種方式遇到端點峰時直接選中並標記邊界，不向外推算。</value></data>
+  <data name="Focus_Edit_VerificationHelp" xml:space="preserve"><value>有效的擬合峰位會複拍一次。複拍分提高或降幅在相機容差（目前 {0}%）內且高於下限時採用擬合位置。容差為 0 時只接受更高分。其餘情況保留精掃最高分位置。</value></data>
+  <data name="Focus_Edit_Duration" xml:space="preserve"><value>預計對焦 {0:0.0}–{1:0.0} 秒（參考最近 {2} 次成功記錄）</value></data>
+  <data name="Focus_Edit_DurationHint" xml:space="preserve"><value>同一相機、同一評價方式最近最多 5 次成功對焦的單點平均耗時，取中位數乘預計取樣點數。曝光時間、馬達速度變化會影響估算。</value></data>
+  <data name="Focus_Edit_TimeoutWarning" xml:space="preserve"><value>　可能超過總逾時</value></data>
   <data name="Focus_Edit_InvalidFitMode" xml:space="preserve"><value>請選擇有效的對焦擬合方式。</value></data>
   <data name="Focus_Edit_FitTolerance" xml:space="preserve"><value>擬合評分容差（%）</value></data>
   <data name="Focus_Edit_FitToleranceHint" xml:space="preserve"><value>允許擬合點實拍分數低於細掃最高分的百分比。設為 0 時只接受更高分。</value></data>
@@ -8603,7 +8617,7 @@
   <data name="Focus_Edit_LinkedRule" xml:space="preserve"><value>精定位步進沿用擺動步長與縮減係數的乘積，最小移動 1 步。停止步長只影響微對焦。</value></data>
   <data name="Focus_Edit_ManualRule" xml:space="preserve"><value>手動填寫的精定位步進只用於最大差異搜尋，微對焦仍使用進階參數。</value></data>
   <data name="Focus_Edit_Estimate" xml:space="preserve"><value>預計取樣　粗掃 {0} 點　精掃 {1} 點　擬合複測 0–1 次</value></data>
-  <data name="Focus_Edit_Summary" xml:space="preserve"><value>總逾時 {0} 秒　微對焦起步 {1}</value></data>
+  <data name="Focus_Edit_Summary" xml:space="preserve"><value>微對焦起步 {0}</value></data>
   <data name="Focus_Edit_Variable" xml:space="preserve"><value>實際取樣點數取決於粗掃峰位與步進取整。</value></data>
   <data name="Focus_Edit_Dichotomy" xml:space="preserve"><value>從目前位置找峰，改變方向時步長減半。</value></data>
   <data name="Focus_Edit_MaxSearch" xml:space="preserve"><value>從較近一端掃描，在最佳位置附近逐輪縮小步長。</value></data>

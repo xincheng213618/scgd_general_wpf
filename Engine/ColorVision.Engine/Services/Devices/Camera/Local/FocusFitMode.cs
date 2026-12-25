@@ -8,5 +8,8 @@ public enum FocusFitMode
     FullRangeQuadratic = 0,
 
     [LocalizedDescription("Focus_Edit_FitLocalFive")]
-    LocalFivePointQuadratic = 1
+    LocalFivePointQuadratic = 1,
+
+    [LocalizedDescription("Focus_Edit_FitGaussian")]
+    GaussianWeightedQuadratic = 2
 }

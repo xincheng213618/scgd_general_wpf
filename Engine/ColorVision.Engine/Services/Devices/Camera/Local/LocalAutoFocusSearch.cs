@@ -37,6 +37,8 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
     internal bool UseMotorReadbackForVid { get; init; } = true;
     internal bool UseUniqueAutoFocusPosition { get; init; }
     internal FocusFitMode FitMode { get; init; } = FocusFitMode.FullRangeQuadratic;
+    internal const double DefaultFitSigmaSteps = 1;
+    internal double FitSigmaSteps { get; init; } = DefaultFitSigmaSteps;
     internal const double DefaultFitScoreTolerancePercent = 1;
     internal double FitScoreTolerancePercent { get; init; } = DefaultFitScoreTolerancePercent;
     internal int? MaxDiffStepOverride { get; init; }
@@ -48,14 +50,13 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
     internal double EarlyStopRatio { get; init; }
     internal int EarlyStopCount { get; init; } = 2;
 
-    internal static LocalAutoFocusSettings FromTemplate(AutoFocusParam template, MotorConfig motor) =>
-        LocalAutoFocusParameters.FromTemplate(template).Build(motor);
+    internal static LocalAutoFocusSettings FromTemplate(AutoFocusParam template, MotorConfig motor, DisplayCameraConfig? display = null) =>
+        LocalAutoFocusParameters.FromTemplate(template).Build(motor, display);
 
     internal LocalAutoFocusSettings WithCameraPreferences(DisplayCameraConfig display) => this with
     {
         UseMotorReadbackForVid = display.UseMotorReadbackForVid,
         UseUniqueAutoFocusPosition = display.UseUniqueAutoFocusPosition,
-        FitMode = display.FocusFitMode,
         FitScoreTolerancePercent = display.FitScoreTolerancePercent
     };
 
@@ -78,6 +79,8 @@ internal sealed record LocalAutoFocusSettings(EvaFunc Evaluation, FindFuncModel 
         if (Method == FindFuncModel.FindMaxDiff && !FineOnly)
         {
             if (!Enum.IsDefined(FitMode)) throw new ArgumentException(EngineLocalization.Get("Focus_Edit_InvalidFitMode"));
+            if (FitMode == FocusFitMode.GaussianWeightedQuadratic && (!double.IsFinite(FitSigmaSteps) || FitSigmaSteps <= 0))
+                throw new ArgumentException(EngineLocalization.Get("Focus_Edit_InvalidSigma"));
             if (!IsValidFitTolerance(FitScoreTolerancePercent))
                 throw new ArgumentException(EngineLocalization.Get("Focus_Edit_InvalidFitTolerance"));
         }
@@ -207,7 +210,7 @@ internal static class LocalAutoFocusSearch
             return points;
         }
 
-        // Only the full search range (or the micro-focus neighborhood) limits the final target.
+        // Report limits of the actual search: template, micro-focus neighborhood or local fine scan.
         int searchMinimum = settings.Minimum, searchMaximum = settings.Maximum;
         void ClimbNearby(int start)
         {
@@ -249,9 +252,27 @@ internal static class LocalAutoFocusSearch
             int maximum = (int)Math.Min(settings.Maximum, (long)center + settings.InitialStep);
             var fine = ScanLegacy(minimum, maximum, settings.MaxDiffStep, center);
             var scanBest = fine.MaxBy(point => point.Score);
+            (int Position, double Score)? candidate;
+            if (settings.FitMode is FocusFitMode.LocalFivePointQuadratic or FocusFitMode.GaussianWeightedQuadratic)
+            {
+                // The fine scan can end inside the template range or one step short of its upper limit.
+                searchMinimum = fine[0].Position;
+                searchMaximum = fine[^1].Position;
+                int peak = LocalPeakIndex(fine, fine.IndexOf(scanBest));
+                scanBest = fine[peak];
+                if (peak == 0 || peak == fine.Count - 1) candidate = null;
+                else if (settings.FitMode == FocusFitMode.GaussianWeightedQuadratic)
+                    candidate = FocusPeakFit.Quadratic(fine, searchMinimum, searchMaximum, searchMinimum, searchMaximum,
+                        gaussian: (peak, Math.Max(1, settings.MaxDiffStep), settings.FitSigmaSteps));
+                else candidate = FitLocalPeak(fine, peak);
+            }
+            else
+            {
+                candidate = fine.Count < 3 ? null : FocusPeakFit.Quadratic(fine, minimum, maximum, settings.Minimum, settings.Maximum);
+            }
             (bestPosition, bestScore) = scanBest;
 
-            if (FitFinePeak(fine, scanBest, minimum, maximum, settings) is { } fitted)
+            if (candidate is { } fitted)
             {
                 // Always capture a new frame, even when a scan already visited the fitted position.
                 double score = AcquireSample(fitted.Position, Remaining());
@@ -303,50 +324,64 @@ internal static class LocalAutoFocusSearch
         };
     }
 
-    private static (int Position, double Score)? FitFinePeak(List<(int Position, double Score)> points,
-        (int Position, double Score) scanBest, int fineMinimum, int fineMaximum, LocalAutoFocusSettings settings)
+    private static int LocalPeakIndex(List<(int Position, double Score)> points, int first)
     {
-        if (points.Count < 3) return null;
+        // Center a contiguous plateau without averaging across a valley between two peaks.
+        int last = first;
+        while (last + 1 < points.Count && points[last + 1].Score == points[first].Score) last++;
+        if (first == 0 && last < points.Count - 1) return first;
+        if (last == points.Count - 1 && first > 0) return last;
+        return first + (last - first) / 2;
+    }
 
-        // The original fit may extrapolate within the full search range. A local fit must
-        // have two samples on either side and keep the vertex between the nearest neighbors.
-        int lower = settings.Minimum, upper = settings.Maximum;
-        if (settings.FitMode == FocusFitMode.LocalFivePointQuadratic)
+    private static (int Position, double Score)? FitLocalPeak(List<(int Position, double Score)> points, int peak)
+    {
+        // Shift the window near an edge. Only reuse existing samples, and verify at most one candidate.
+        for (int count = 5; count <= 9 && count <= points.Count; count += 2)
         {
-            int peakIndex = points.IndexOf(scanBest);
-            if (peakIndex < 2 || peakIndex + 2 >= points.Count) return null;
-            points = points.GetRange(peakIndex - 2, 5);
-            fineMinimum = points[0].Position;
-            fineMaximum = points[4].Position;
-            lower = points[1].Position;
-            upper = points[3].Position;
+            int start = Math.Clamp(peak - count / 2, 0, points.Count - count);
+            var window = points.GetRange(start, count);
+            int lower = window[0].Position, upper = window[^1].Position;
+            var fit = FocusPeakFit.Quadratic(window, lower, upper, lower, upper, checkCurvature: true);
+            if (fit != null) return fit;
         }
-
-        return FocusPeakFit.Quadratic(points, fineMinimum, fineMaximum, lower, upper);
+        return null;
     }
 }
 
 internal static class FocusPeakFit
 {
     internal static (int Position, double Score)? Quadratic(IReadOnlyList<(int Position, double Score)> points,
-        int fineMinimum, int fineMaximum, int lower, int upper)
+        int fineMinimum, int fineMaximum, int lower, int upper, bool checkCurvature = false,
+        (int Peak, double Step, double Sigma)? gaussian = null)
     {
         // Center and scale the coordinate before solving the same quadratic least-squares fit as the native code.
-        double scale = ((long)fineMaximum - fineMinimum) / 2d;
-        double center = fineMinimum + scale;
-        double scoreOrigin = points[0].Score;
+        double scale = gaussian?.Step ?? ((long)fineMaximum - fineMinimum) / 2d;
+        var origin = points[gaussian?.Peak ?? 0];
+        double center = gaussian.HasValue ? origin.Position : fineMinimum + scale;
+        double scoreOrigin = origin.Score;
         var matrix = new double[points.Count, 3];
         var values = new double[points.Count, 1];
+        int usable = 0;
         for (int index = 0; index < points.Count; index++)
         {
             var (position, score) = points[index];
             double x = (position - center) / scale;
-            matrix[index, 0] = 1;
-            matrix[index, 1] = x;
-            matrix[index, 2] = x * x;
-            values[index, 0] = score - scoreOrigin;
+            // Scale both sides by sqrt(weight). An inserted coarse peak can be off the nominal grid.
+            double factor = 1;
+            if (gaussian is { } kernel)
+            {
+                double distance = x / kernel.Sigma;
+                factor = Math.Exp(-0.25 * distance * distance);
+                if (factor > 0) usable++;
+            }
+            matrix[index, 0] = factor;
+            matrix[index, 1] = x * factor;
+            matrix[index, 2] = x * x * factor;
+            values[index, 0] = (score - scoreOrigin) * factor;
         }
 
+        if (gaussian.HasValue && usable < 3) return null;
         using var design = Mat.FromArray(matrix);
         using var input = Mat.FromArray(values);
         using var coefficients = new Mat();
@@ -357,6 +392,21 @@ internal static class FocusPeakFit
 
         double peak = center - linear / (2 * quadratic) * scale;
         if (!(peak >= lower && peak <= upper)) return null;
+
+        if (checkCurvature)
+        {
+            // On [-1, 1], -quadratic is the height above the chord at the midpoint.
+            // Resolve a peak only when that height exceeds the residual standard error.
+            double intercept = coefficients.At<double>(0, 0);
+            double squaredError = 0;
+            for (int i = 0; i < points.Count; i++)
+            {
+                double x = matrix[i, 1];
+                double error = values[i, 0] - (intercept + x * (linear + x * quadratic));
+                squaredError += error * error;
+            }
+            if (-quadratic <= Math.Sqrt(squaredError / (points.Count - 3))) return null;
+        }
 
         int target = (int)peak;
         double offset = (target - center) / scale;

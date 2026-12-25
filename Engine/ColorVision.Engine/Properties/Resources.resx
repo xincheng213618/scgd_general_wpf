@@ -5168,9 +5168,23 @@
   <data name="Focus_Edit_Evaluation" xml:space="preserve"><value>清晰度评价方式</value></data>
   <data name="Focus_Edit_Score" xml:space="preserve"><value>评价值下限</value></data>
   <data name="Focus_Edit_FitMode" xml:space="preserve"><value>拟合方式</value></data>
-  <data name="Focus_Edit_FitModeHint" xml:space="preserve"><value>本地“最大差异”对焦默认用全部细扫点。局部模式用最高点及其左右各两点，邻点不足或峰位超出相邻两点时保留实测最高点。</value></data>
+  <data name="Focus_Edit_FitModeHint" xml:space="preserve"><value>全区间对所有精扫点等权拟合。自适应小窗口从峰旁 5 点开始，必要时扩至 7、9 点。高斯加权使用全部精扫点，越靠近实测峰权重越大。</value></data>
   <data name="Focus_Edit_FitFullRange" xml:space="preserve"><value>全区间二次拟合</value></data>
-  <data name="Focus_Edit_FitLocalFive" xml:space="preserve"><value>局部 5 点二次拟合</value></data>
+  <data name="Focus_Edit_FitLocalFive" xml:space="preserve"><value>自适应小窗口二次拟合</value></data>
+  <data name="Focus_Edit_FitGaussian" xml:space="preserve"><value>高斯距离加权二次拟合</value></data>
+  <data name="Focus_Edit_Sigma" xml:space="preserve"><value>高斯宽度 σ（精扫步数）</value></data>
+  <data name="Focus_Edit_SigmaHint" xml:space="preserve"><value>σ 默认是 1 个精扫步长。减小 σ 更看重峰顶，增大 σ 会让两侧远处的点影响更大。</value></data>
+  <data name="Focus_Edit_InvalidSigma" xml:space="preserve"><value>高斯宽度 σ 必须大于 0。</value></data>
+  <data name="Focus_Edit_Help" xml:space="preserve"><value>自动聚焦原理</value></data>
+  <data name="Focus_Edit_FindMaxDiffHelp" xml:space="preserve"><value>先按粗定位步进扫描电机范围，再在粗扫最高分左右各一个粗步内精扫。只用精扫数据拟合峰位，最终实拍分须高于评价值下限。</value></data>
+  <data name="Focus_Edit_FindMaxSearchHelp" xml:space="preserve"><value>先粗扫，再围绕当前最高分缩小范围，逐轮减小步长，直到用停止步长扫完。取实测分最高的位置。</value></data>
+  <data name="Focus_Edit_FindDichotomyHelp" xml:space="preserve"><value>从当前位置开始试探，评分上升就继续前进。评分未上升或到达边界时反向并将步长减半，达到停止步长后取实测最高分。</value></data>
+  <data name="Focus_Edit_ScoreHelp" xml:space="preserve"><value>Variance 衡量灰度的分散程度。&#xA;Tenengrad 取水平和垂直 Sobel 梯度平方和的均值。&#xA;Laplace 取二阶差分绝对值的均值。&#xA;CalResol 取最亮和最暗各 1% 像素的均值之差除以两者之和。各算法的评分尺度不同。</value></data>
+  <data name="Focus_Edit_FitHelp" xml:space="preserve"><value>全区间（默认）用全部精扫点等权拟合一条抛物线。&#xA;自适应小窗口先取峰旁 5 点，靠边时平移窗口。峰形不清时用已有的 7、9 点依次重试。&#xA;高斯距离加权使用全部精扫点，按距实测峰的距离降低权重。σ 越小，远处的点影响越小。&#xA;后两种方式遇到端点峰时直接选中并标记边界，不向外推算。</value></data>
+  <data name="Focus_Edit_VerificationHelp" xml:space="preserve"><value>有效的拟合峰位会复拍一次。复拍分提高或降幅在相机容差（当前 {0}%）内且高于下限时采用拟合位置。容差为 0 时只接受更高分。其余情况保留精扫最高分位置。</value></data>
+  <data name="Focus_Edit_Duration" xml:space="preserve"><value>预计对焦 {0:0.0}–{1:0.0} 秒（参考最近 {2} 次成功记录）</value></data>
+  <data name="Focus_Edit_DurationHint" xml:space="preserve"><value>同一相机、同一评价方式最近最多 5 次成功对焦的单点平均耗时，取中位数乘预计采样点数。曝光时间、电机速度变化会影响估算。</value></data>
+  <data name="Focus_Edit_TimeoutWarning" xml:space="preserve"><value>　可能超过总超时</value></data>
   <data name="Focus_Edit_InvalidFitMode" xml:space="preserve"><value>请选择有效的对焦拟合方式。</value></data>
   <data name="Focus_Edit_FitTolerance" xml:space="preserve"><value>拟合评分容差（%）</value></data>
   <data name="Focus_Edit_FitToleranceHint" xml:space="preserve"><value>允许拟合点实拍分低于细扫最高分的百分比。设为 0 时只接受更高分。</value></data>
@@ -5194,7 +5208,7 @@
   <data name="Focus_Edit_LinkedRule" xml:space="preserve"><value>精定位步进沿用摆动步长与缩减系数的乘积，最小移动 1 步。停止步长只影响微对焦。</value></data>
   <data name="Focus_Edit_ManualRule" xml:space="preserve"><value>手填的精定位步进只用于最大差异搜索，微对焦仍使用高级参数。</value></data>
   <data name="Focus_Edit_Estimate" xml:space="preserve"><value>预计采样　粗扫 {0} 点　精扫 {1} 点　拟合复测 0–1 次</value></data>
-  <data name="Focus_Edit_Summary" xml:space="preserve"><value>总超时 {0} 秒　微对焦起步 {1}</value></data>
+  <data name="Focus_Edit_Summary" xml:space="preserve"><value>微对焦起步 {0}</value></data>
   <data name="Focus_Edit_Variable" xml:space="preserve"><value>实际采样点数取决于粗扫峰位与步进取整。</value></data>
   <data name="Focus_Edit_Dichotomy" xml:space="preserve"><value>从当前位置找峰，改变方向时步长减半。</value></data>
   <data name="Focus_Edit_MaxSearch" xml:space="preserve"><value>从较近一端扫描，在最佳位置附近逐轮缩小步长。</value></data>

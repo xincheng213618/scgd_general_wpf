@@ -1,8 +1,10 @@
+using ColorVision.Database;
 using ColorVision.Engine.Services;
 using ColorVision.Engine.Services.Devices.Camera;
 using ColorVision.Engine.Services.Devices.Camera.Local;
 using ColorVision.Engine.Services.Devices.Camera.Templates.AutoFocus;
 using ColorVision.Engine.Services.PhyCameras.Configs;
+using cvColorVision;
 using Newtonsoft.Json;
 using System.IO;
 
@@ -10,6 +12,13 @@ namespace ColorVision.UI.Tests;
 
 public class LocalAutoFocusConfigurationTests
 {
+    private sealed class TempDirectory : IDisposable
+    {
+        private readonly DirectoryInfo directory = Directory.CreateTempSubdirectory("AutoFocus-");
+        public string Path => directory.FullName;
+        public void Dispose() => directory.Delete(recursive: true);
+    }
+
     private static AutoFocusParam Example() => new()
     {
         MinPosition = 120000, MaxPosition = 150000, CurStep = 5000, Forwardparam = 500,
@@ -176,6 +185,92 @@ public class LocalAutoFocusConfigurationTests
         }
         finally { TemplateAutoFocus.Params = previous; }
     });
+
+    [Fact]
+    public void ExplicitFitOverridesTheDeviceAndLegacyRecipesStillInheritItsPreference()
+    {
+        var motor = new MotorConfig();
+        var device = new DisplayCameraConfig();
+        var legacy = LocalAutoFocusParameters.FromTemplate(Example());
+        var weighted = legacy with { FitMode = FocusFitMode.GaussianWeightedQuadratic, FitSigmaSteps = 1.25 };
+        Assert.Throws<IOException>(() => weighted.Apply(device, () => throw new IOException()));
+        Assert.Equal(FocusFitMode.FullRangeQuadratic, device.FocusFitMode);
+        Assert.Equal(1, device.FocusFitSigmaSteps);
+        weighted.Apply(device, () => { });
+        var inherited = LocalAutoFocusParameters.FromJson(legacy.ToJson()).Build(motor, device).WithCameraPreferences(device);
+        Assert.Equal(FocusFitMode.GaussianWeightedQuadratic, inherited.FitMode);
+        Assert.Equal(1.25, inherited.FitSigmaSteps);
+        var node = legacy with { FitMode = FocusFitMode.FullRangeQuadratic };
+        Assert.Equal(FocusFitMode.FullRangeQuadratic, LocalAutoFocusParameters.FromJson(node.ToJson()).Build(motor, device).WithCameraPreferences(device).FitMode);
+        device.FocusFitMode = FocusFitMode.LocalFivePointQuadratic;
+        Assert.Equal(device.FocusFitMode, LocalAutoFocusParameters.ResolveSelection(device, motor, () => { }, out _).FitMode);
+    }
+
+    [Fact]
+    public void EditorKeepsMetricNamesAndReadsFitAndFractionalSecondsIntoANode() => WpfTestHost.Invoke(() =>
+    {
+        using var directory = new TempDirectory();
+        var store = new LocalTemplateStore(Path.Combine(directory.Path, "presets.db"));
+        var editor = new LocalAutoFocusConfigurationWindow(new DisplayCameraConfig(), new MotorConfig(), store,
+            nodeJson: LocalAutoFocusParameters.FromTemplate(Example()).ToJson());
+        try
+        {
+            Assert.Equal(FocusFitMode.FullRangeQuadratic, editor.FitMode.SelectedValue);
+            editor.FitMode.SelectedValue = FocusFitMode.GaussianWeightedQuadratic;
+            editor.Evaluation.SelectedItem = EvaFunc.Laplace;
+            Assert.Equal("Laplace", editor.Evaluation.Text);
+            editor.TimeoutSeconds.Text = 32.5m.ToString();
+            editor.SigmaSteps.Text = "0";
+            Assert.False(editor.ApplyButton.IsEnabled);
+            editor.SigmaSteps.Text = 1.25m.ToString();
+            Assert.True(editor.TryRead(out var parameters, out var settings), editor.Status.Text);
+            Assert.Equal(32500, settings.Timeout);
+            Assert.Equal(EvaFunc.Laplace, settings.Evaluation);
+            Assert.Equal(FocusFitMode.GaussianWeightedQuadratic, settings.FitMode);
+            Assert.Equal(1.25, settings.FitSigmaSteps);
+            Assert.Equal(parameters, LocalAutoFocusParameters.FromJson(parameters.ToJson()));
+        }
+        finally { editor.Close(); }
+    });
+
+    [Fact]
+    public void NewNodeOpensWithMotorDefaultsAndKeepsTheFineStepWhileEditingTimeout() => WpfTestHost.Invoke(() =>
+    {
+        using var directory = new TempDirectory();
+        var store = new LocalTemplateStore(Path.Combine(directory.Path, "presets.db"));
+        var display = new DisplayCameraConfig { AutoFocusTemplateIndex = -1 };
+        var editor = new LocalAutoFocusConfigurationWindow(display, new MotorConfig(), store, nodeJson: "");
+        try
+        {
+            Assert.Equal("Variance", editor.Evaluation.Text);
+            Assert.Equal("0", editor.Minimum.Text);
+            Assert.Equal("7800", editor.Maximum.Text);
+            Assert.Equal("5000", editor.Initial.Text);
+            Assert.Equal("600", editor.Fine.Text);
+            Assert.Equal("30", editor.TimeoutSeconds.Text);
+            editor.TimeoutSeconds.Clear();
+            Assert.Equal("600", editor.Fine.Text);
+            Assert.False(editor.ApplyButton.IsEnabled);
+        }
+        finally { editor.Close(); }
+    });
+
+    [Fact]
+    public void TimingUsesTheLastFiveMatchingSuccessfulScansAndIncludesAnOptionalVerification()
+    {
+        using var directory = new TempDirectory();
+        string file = Path.Combine(directory.Path, "20261102.txt");
+        const string begin = "[LocalAutoFocus] Begin Camera=A Method=FindMaxDiff FineOnly=False Evaluation=Variance Range=[0,1000]";
+        const string end = "[LocalAutoFocus] Completed Camera=A Position=500 Score=50 Samples=10 TotalMs=";
+        File.WriteAllLines(file, new[] { 100, 100, 200, 300, 400, 9000 }.SelectMany(ms => new[] { begin, end + ms })
+            .Concat([begin.Replace("Camera=A", "Camera=AB"), end.Replace("Camera=A", "Camera=AB") + "8888",
+                begin + " HardwareRoi=50", end + "8888", begin.Replace("FineOnly=False", "FineOnly=True"), end + "9999",
+                begin, "[LocalAutoFocus] Failed Camera=A", begin.Replace("Variance", "Laplace"), end + "500"]));
+        var history = LocalAutoFocusTiming.ReadRecent(file, "A");
+        Assert.Equal((330d, 540d, 5), history.Estimate(EvaFunc.Variance, (2, 9, 15)));
+        Assert.Equal((550d, 900d, 1), history.Estimate(EvaFunc.Laplace, (2, 9, 15)));
+        Assert.Null(history.Estimate(EvaFunc.Tenengrad, (2, 9, 15)));
+    }
 
     [Fact]
     public void DeviceSettingsSurviveReloadWithoutChangingSharedTemplateIndex()

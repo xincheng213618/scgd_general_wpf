@@ -44,6 +44,6 @@ internal static class LocalFlowFocus
         if (string.IsNullOrEmpty(json) && string.IsNullOrWhiteSpace(legacyName)) return device.ResolveDeviceFocus(fineOnly, out _);
         var parameters = !string.IsNullOrEmpty(json) ? LocalAutoFocusParameters.FromJson(json)
             : LocalAutoFocusParameters.ReadLegacy(device.DisplayConfig, legacyName, out _) ?? throw new InvalidOperationException($"找不到自动对焦模板：{legacyName}");
-        return parameters.Build(device.PhyCamera?.Config.MotorConfig ?? device.Config.MotorConfig) with { FineOnly = fineOnly };
+        return parameters.Build(device.PhyCamera?.Config.MotorConfig ?? device.Config.MotorConfig, device.DisplayConfig) with { FineOnly = fineOnly };
     }
 }

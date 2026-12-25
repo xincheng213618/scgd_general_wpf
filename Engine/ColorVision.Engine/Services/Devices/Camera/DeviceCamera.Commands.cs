@@ -304,7 +304,7 @@ namespace ColorVision.Engine.Services.Devices.Camera
             LocalAutoFocusSettings settings;
             try
             {
-                settings = LocalAutoFocusSettings.FromTemplate(template, PhyCamera?.Config.MotorConfig ?? Config.MotorConfig) with { FineOnly = fineOnly };
+                settings = LocalAutoFocusSettings.FromTemplate(template, PhyCamera?.Config.MotorConfig ?? Config.MotorConfig, DisplayConfig) with { FineOnly = fineOnly };
             }
             catch (Exception ex) { return RunLocalCommand("AutoFocus", () => throw ex); }
             return StartLocalAutoFocus(settings, stop, captureEvidence, $"Template Name={template.Name} Id={template.Id}");

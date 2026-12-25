@@ -119,6 +119,9 @@ namespace ColorVision.Engine.Services.Devices.Camera
         [PropertyVisibility(nameof(UseLocalCamera))]
         public FocusFitMode FocusFitMode { get; set; } = FocusFitMode.FullRangeQuadratic;
 
+        [Browsable(false)]
+        public double FocusFitSigmaSteps { get; set; } = LocalAutoFocusSettings.DefaultFitSigmaSteps;
+
         [Category("AcquisitionDisplay"), LocalizedDisplayName("Focus_Edit_FitTolerance")]
         [LocalizedDescription("Focus_Edit_FitToleranceHint")]
         [PropertyVisibility(nameof(UseLocalCamera))]
@@ -1552,7 +1555,8 @@ namespace ColorVision.Engine.Services.Devices.Camera
                 new TemplateEditorWindow(new TemplateAutoFocus(), DisplayCameraConfig.AutoFocusTemplateIndex) { Owner = owner }.ShowDialog();
                 return;
             }
-            var editor = new LocalAutoFocusConfigurationWindow(DisplayCameraConfig, Device.PhyCamera?.Config.MotorConfig ?? Device.Config.MotorConfig) { Owner = owner };
+            var editor = new LocalAutoFocusConfigurationWindow(DisplayCameraConfig, Device.PhyCamera?.Config.MotorConfig ?? Device.Config.MotorConfig,
+                cameraId: Device.LocalCameraSession.OpenedCameraId ?? Device.Config.CameraID) { Owner = owner };
             editor.ShowDialog();
         }
 
